@@ -153,7 +153,7 @@ GoReleaser 使用官方 schema 和默认构建隔离目录；显式保留 `-trim
 | beta.1 canary run `41825635367` | provider 观察 inconclusive，当时 tag gate 因此失败 | workflow failure 不等于观察证明了业务错误 |
 | Go 工具链提升 | 旧本地副本 Go1.25.3 曾报告30个可达标准库漏洞；GO-2026-6809 修复版本是 Go1.26.10 | 升级有可达安全依据；旧扫描的零可达结论不代替以后每次正式 scanner |
 | beta.2，`b6e7829` | release `41829485059`、canary `41829485063` 成功，16资产；相对 beta.1 仅 workflow／文档变化，模块 API 相同 | beta.1 保留 tag-only，不删除或补发；这些历史状态不改写 |
-| 2026-11-09 GoReleaser 接入 | 本地15项构建／checksum、5入口 smoke、候选打包解包／只读复验、正式 API 差异与质量脚本曾通过 | 没有执行远端 Environment 审批／上传或真实 RPC canary，不宣称 EthClient complete |
+| 2026-11-09 GoReleaser 接入 | 本地15项构建／checksum、5入口 smoke、候选打包解包／只读复验、正式 API 差异与质量脚本曾通过 | 没有执行远端 Environment 审批／上传或真实 RPC canary，不宣称完整 geth 兼容 |
 | 同批 fuzz 诊断 | duration 到期错误未生成反例；8-worker 最小化 EOF 根因未定，改为第2节计数预算、2-worker串行 | 不忽略引擎错误、不减少目标执行次数；参数与当前入口以第2节为准 |
 | 2026-11-28 beta.4，`cdb8f2b` | release run `46136001861` 在候选与审批保护校验返回 `gh: Not Found (HTTP 404)`；查询仓库环境列表仅有 `copilot`，`release` 环境查询返回 404。补充环境配置说明、明确只读权限及候选校验错误上下文 | GoReleaser 仅安装成功，质量、fuzz、构建与发布步骤未运行；未创建 beta.4 tag / Release。本地回归不能代替配置环境后重新 dispatch 的远端证据 |
 | 2026-11-28 beta.4，`6a0f392` | release run `46139411620` 明确报告缺少 `release` Environment；维护者确认长期单人管理，决定取消双人审批及环境配置前置，改为手动 dispatch 授权、自动验证通过后发布 | 取代旧环境审批合同；保留固定 SHA、版本唯一、质量门禁和产物校验。本次失败未进入构建或发布；新流程仍须重新 dispatch 取得远端证据 |

@@ -4,9 +4,9 @@
 
 ## 1. 计数与类型口径
 
-上游 ethclient.Client 有48个导出 receiver 方法，Client() 底层访问器明确排除，剩余47项含 Close。`scripts/ethclient-method-diff.sh` 检查名称集合，TestEthClientBusinessSignatures 按项目生成类型合同检查完整签名。27是注册读RPC数，一个RPC可以服务多个普通／AtHash／Pending入口；写入、订阅、派生和root扩展分别记账。
+上游 ethclient.Client 有48个导出 receiver 方法，Client() 底层访问器明确排除，剩余47项含 Close。`TestIndependentLockedGethFullBusinessMethodSurface` 核对 adapter 名称与完整 geth 签名。27是注册读RPC数，一个RPC可以服务多个普通／AtHash／Pending入口；写入、订阅、派生和root扩展分别记账。
 
-公开业务模型统一为 ethapi，写入使用 BinaryTransaction。view 有对应业务方法形态但不承诺 geth Go 名义类型身份。Root 返回业务值、CallResult、error；view省略CallResult。NewHead、Logs和Receipts在两入口均使用显式policy及Next/Basis/Close交付路径与证据，内容流另有CommittedTip。Logs新接口已于2026-11-24本地验收，Receipts已于2026-11-25本地验收；原生表面提供Default*SubscriptionPolicy但不提供channel；外围ethadapter桥已于2026-11-28本地验收。CreateAccessList的any请求仍是明确扩展，不是未完成的geth类型迁移。
+原生`ethguard.Client`以审计补全的ethapi模型执行，返回业务值、CallResult和error；`ethadapter.Client`转换geth输入输出，额外证据按次从context取得。原生NewHead／Logs／Receipts交付原子路径，可省略policy使用默认；Adapter交付channel，遇回撤以ErrReorgDetected终止。两面共享执行和生命周期。CreateAccessList的any请求仍是明确扩展。下列历史验收日期保留原证据范围，不替代当前新beta的完整门禁。
 
 2026-11-28 S5：`ethadapter` 的 44 项非订阅方法逐项精确签名及 26 项独立合同测试通过，主控 adapter／methods／facade／root 四包 race 通过。HTTP 消费矩阵包含状态／调用、完整块 uncle、五类交易及 pending／sender、非空 BlockReceipts 三引用形式、FeeHistory／SyncProgress、模拟结果与同步广播。FeeHistory 共享 typed 入口现统一数量字符串和已知负标签；原生 raw Call 接受域不变。该验收不覆盖 S6 channel 桥、Windows 实际运行或新增公网 provider 观察。
 
@@ -14,15 +14,15 @@
 
 ## 2. 覆盖分类与证据状态
 
-Root／View记录入口，RPC记录plan或写入执行路径，HTTP/WSS记录request能力，Subscription记录独立流式能力。Evidence分别覆盖值、裁定、错误、reference、材料与生命周期，不能由Registered推出。
+Root／Adapter记录入口，RPC记录plan或写入执行路径，HTTP/WSS记录request能力，Subscription记录独立流式能力。Evidence分别覆盖值、裁定、错误、reference、材料与生命周期，不能由Registered推出。
 
 多源订阅使用构造期声明支持有界订阅的固定来源 snapshot 与 strict quorum；当前支持 WSS 与 IPC，能力发现不按 URL scheme 筛选。Unix IPC 的单源及 WSS+IPC 三类订阅已通过本地验收，Windows pipe 尚待实际运行。NewHead每源一个当前Tip，沿验证后的父链计票，按hash补齐连续路径与完整重组，路径证人与对象供应独立记录；Logs和Receipts复用私有Head并按hash取得完整块/收据证明，Receipts另对实际交付的规范官方字段作固定Q裁定。内容流不依赖原生logs/transactionReceipts推送。NewHead的SourceSession是订阅会话代次，不是TCP连接ID。没有独立Selected订阅模式，multi-source Client 只有一个可订阅来源时拒绝，单源 Client 保持 Forwarded。NewHead已于2026-11-23验收，Logs已于2026-11-24验收；Receipts已于2026-11-25验收，其余S1待办见订阅合同。
 
 ## 项目 catalog 与现有切面
 
-| RPC 方法 | Catalog | Root | View | HTTP/WSS request | Subscription | 主要实现 | 当前缺口 |
+| RPC 方法 | Catalog | Root | Adapter | HTTP/WSS request | Subscription | 主要实现 | 当前缺口 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `eth_chainId` | Registered | `ChainID` | `ChainID` | native HTTP/WSS raw call | 不适用 | `state_reads.go`, `ethclient_view.go`, `internal/methods` | 跨 transport 同 fixture 结果矩阵 |
+| `eth_chainId` | Registered | `ChainID` | `ChainID` | native HTTP/WSS raw call | 不适用 | `state_reads.go`, `ethadapter`, `internal/methods` | 跨 transport 同 fixture 结果矩阵 |
 | `eth_getBlockByHash` | Registered | `BlockByHash` | `BlockByHash` | native HTTP/WSS raw call | 不适用 | `block_reads.go`, `internal/typed` | full/header、uncle 和大区块成本 |
 | `eth_getBlockByNumber` | Registered | `BlockByNumber` | `BlockByNumber` | native HTTP/WSS raw call | 不适用 | `block_reads.go`, `anchor.go`, `internal/typed` | moving tag、pending-local、历史块跨 transport |
 | `eth_getBalance` | Registered | `BalanceAt` | `BalanceAt` | native HTTP/WSS raw call | 不适用 | `state_reads.go`, `internal/typed` | null、历史高度和跨 transport |
@@ -45,7 +45,7 @@ Root／View记录入口，RPC记录plan或写入执行路径，HTTP/WSS记录req
 | `eth_blockNumber` | Registered | `BlockNumber` | `BlockNumber` | native HTTP/WSS raw call | 不适用 | `block_reads.go`, `anchor.go` | reference 附带事实、跨 transport |
 | `eth_createAccessList` | Registered | `CreateAccessList` | 不暴露 | native HTTP/WSS raw call | 不适用 | `contract_execution.go`, `internal/typed` | extension 的官方生态边界 |
 | `net_peerCount` | Registered | `PeerCount` | `PeerCount` | native HTTP/WSS raw call | 不适用 | `state_reads.go`, `internal/typed` | source-local selected 语义 |
-| `eth_syncing` | Registered | `SyncProgress` | `SyncProgress` | native HTTP/WSS raw call | 不适用 | `state_reads.go`, `internal/typed` | 官方三个字段已迁生成模型；`TestSyncProgressTransportProjectionAndDone` 覆盖 Root／EthClient、HTTP／raw WSS、完整来源证据及三类 remaining counter 的独立检查；真实 provider 对象形态仍未观察 |
+| `eth_syncing` | Registered | `SyncProgress` | `SyncProgress` | native HTTP/WSS raw call | 不适用 | `state_reads.go`, `internal/typed` | 官方三个字段已迁生成模型；`TestSyncProgressTransportProjectionAndDone` 覆盖 Root／Adapter、HTTP／raw WSS、完整来源证据及三类 remaining counter 的独立检查；真实 provider 对象形态仍未观察 |
 | `net_version` | Registered | `NetworkID` | `NetworkID` | native HTTP/WSS raw call | 不适用 | `state_reads.go`, `internal/typed` | decimal identity 与 ChainID 关系 |
 | `net_listening` | Registered | `Call` only | 不暴露 | raw dynamic read path | 不适用 | `call.go`, catalog | 没有 typed wrapper；需明确是否继续 Call-only |
 | `eth_sendRawTransaction` | Write | `SendRawTransaction` | `SendTransaction` | native HTTP/WSS raw call | 不适用 | `write.go`, write pipeline | accepted/unknown/rejected 与 receipt 关系 |
@@ -59,7 +59,7 @@ Root／View记录入口，RPC记录plan或写入执行路径，HTTP/WSS记录req
 
 | RPC 方法 | Owner 文件（internal/methods） | 执行类别 | 公开入口（共享同一 plan） |
 | --- | --- | --- | --- |
-| `eth_simulateV1` | `simulate.go` | strict + reference / pending-local | `Client.SimulateV1`、`EthClient.SimulateV1`、Raw Call |
+| `eth_simulateV1` | `simulate.go` | strict + reference / pending-local | `Client.SimulateV1`、`ethadapter.Client.SimulateV1`、Raw Call |
 | `eth_getTransactionByHash` | `transaction_by_hash.go` | strict 事务对象 | `TransactionByHash` |
 | `eth_getTransactionByBlockHashAndIndex` | `transaction_in_block.go` | strict 事务对象 | `TransactionInBlock`、`TransactionSender` |
 | `eth_chainId` | `chain_id.go` | strict quantity（canonical bytes） | `ChainID` |
@@ -106,12 +106,12 @@ Root／View记录入口，RPC记录plan或写入执行路径，HTTP/WSS记录req
 
 ## go-ethereum v1.17.10 官方 ethclient 方法
 
-2026-11-25按锁定模块源码重新核对：`scripts/ethclient-method-diff.sh`实际输出上游48项、本项目view47项、业务缺失0；`TestEthClientMethodSetIsExact`与`TestEthClientBusinessSignatures`本轮重新通过。该检查覆盖receiver方法名称和项目声明的完整签名，并不包含上游包级函数，也不意味着所有参数选择与使用方式相同。
+现行方法集合门禁为 `ethadapter` 的独立反射测试，逐项比较锁定 geth 的名称、参数、返回值与 variadic 标志。方法集合通过不代表所有参数或错误语义相同。
 
 | 用户可调用选择 | 本仓库表面及限制 |
 | --- | --- |
 | 47项业务receiver方法（含Close） | 全部有入口；普通/AtHash/Pending、gas估算、同步写入、Simulate与三种订阅均在集合内 |
-| 上游`Client()`与`NewClient(*rpc.Client)` | 不提供底层geth RPC访问器，也不接管任意geth连接；本仓库使用`New(config, opts...)`与`Client.EthClient()` |
+| 上游`Client()`与`NewClient(*rpc.Client)` | 不提供底层geth RPC访问器，也不接管任意geth连接；本仓库使用共享 `Config` 的 `Open` 或零配置 `Dial` |
 | 包级`Dial`、`DialContext`、`Open`、`OpenContext` | 惰性构造：0 源拒绝、1 源 Forwarded、2+ 不同源 Majority；Open 接收 Go Option，Context 仅检查入口取消；重复端点拒绝，掉源不降级。当前支持 HTTP(S)/WS(S)/IPC；Unix socket 已实测，Windows pipe 运行验收待 CI |
 | geth名义类型及bind接口 | 原生表面采用`ethapi`；外围`ethadapter`的47项精确签名、DeployBackend与ContractBackend编译／消费测试已通过本地验收 |
 | 数字高度、hash、latest/safe/finalized/earliest | 有对应入口和selector；moving tag按本项目reference策略建立证据，finalized preset的default/latest采用保守finalized算法；不能按上游单源latest保证解释 |
@@ -128,7 +128,7 @@ Revert helper差异已用实际Go程序核对：``&ethguard.RevertError{Data: []
 `Client()` 只作为显式排除项记录。方法名出现在 facade 后，仍须逐项闭合语义证据；
 入口接入或计数完整不能将“待验收”当作已完成。
 
-| 官方方法 | 当前 View | Root/项目映射 | 分类 |
+| 官方方法 | 当前 Adapter | Root/项目映射 | 分类 |
 | --- | --- | --- | --- |
 | `Close()` | 已有 | `Client.Close` | 生命周期 |
 | `Client()` | 明确排除 | 无映射 | 上游基础设施访问器，不属于业务兼容面 |
@@ -139,9 +139,9 @@ Revert helper差异已用实际Go程序核对：``&ethguard.RevertError{Data: []
 | `PeerCount` | 已有 | `Client.PeerCount` | 入口已接入；逐方法证据仍按本清单验收 |
 | `BlockReceipts` | 已有 | `Client.BlockReceipts` | 入口已接入；逐方法证据仍按本清单验收 |
 | `HeaderByHash` | 已验收 | `Client.HeaderByHash` | 2026-11-23保留实现；header-only/fullTx=false、请求hash绑定与共享官方Header内核核对，定向普通/race通过；不证明完整body |
-| `HeaderByNumber` | 已验收 | `Client.HeaderByNumber` | 2026-11-23显式高度/pending及默认preset的nil/latest/safe/finalized→hash pin验收；新增root/view的reference失败零业务请求、业务失败留Reference与capture反例，普通/race通过；finalized preset例外归reference合同 |
+| `HeaderByNumber` | 已验收 | `Client.HeaderByNumber` | 显式高度及nil/latest/safe/finalized均保留请求语义并建立hash参考；参考失败零业务请求，业务失败保留Reference与capture；当前不保留锚定preset |
 | `TransactionByHash` | 已有 | `Client.TransactionByHash` | 入口已接入；逐方法证据仍按本清单验收 |
-| `TransactionSender` | 已验收 | `Client.TransactionSender` | 2026-11-23输入/hash/block/index、null/错误及声明sender合同验收；`TestTransactionSenderFromOnlyConflictAcrossTransports`和`TestTransactionSenderDeliversReportedSenderAcrossTransports`覆盖仅from异值/共同声明、HTTP+raw WSS、root/view及capture；11项定向普通/race通过，未新增真实provider证据 |
+| `TransactionSender` | 已验收 | `Client.TransactionSender` | 2026-11-23输入/hash/block/index、null/错误及声明sender合同验收；`TestTransactionSenderFromOnlyConflictAcrossTransports`和`TestTransactionSenderDeliversReportedSenderAcrossTransports`覆盖仅from异值/共同声明、HTTP+raw WSS、原生入口及capture；11项定向普通/race通过，未新增真实provider证据 |
 | `TransactionCount` | 已有 | `Client.TransactionCount` | 值/null/Conflict/Malformed 已有 facade 断言（`TestTransactionCountMultiSourceConflictKeepsEvidence`、`TestTransactionCountMultiSourceMalformedFailsWithoutValue`）；跨 transport 负向 fixture 仍待补 |
 | `TransactionInBlock` | 已有 | `Client.TransactionInBlock` | 值/null/Conflict/Malformed 已有 facade 断言（`TestTransactionInBlockMultiSourceConflictKeepsEvidence`、`TestTransactionInBlockMultiSourceMalformedFailsWithFaults`）；inclusion envelope 跨 transport 负向 fixture 仍待补 |
 | `TransactionReceipt` | 已有 | `Client.TransactionReceipt` | 入口已接入；逐方法证据仍按本清单验收 |
@@ -157,8 +157,8 @@ Revert helper差异已用实际Go程序核对：``&ethguard.RevertError{Data: []
 | `NonceAtHash` | 已有 | `Client.NonceAtHash` | 已接入；EIP-1898 hash object |
 | `FilterLogs` | 已有 | `Client.FilterLogs` | 入口已接入；逐方法证据仍按本清单验收 |
 | `SubscribeTransactionReceipts` | 已有（WSS 单源/多源） | `Client.SubscribeTransactionReceipts` | policy+Next完整连续流已迁移；Head路径、完整块承诺与固定Q官方字段支持分离；2026-11-25本地验收通过，真实provider证据独立 |
-| `SubscribeNewHead` | 已验收（WSS 单源/多源） | `Client.SubscribeNewHead`、view同合同 | 固定Tip+DAG、Q路径证人与独立hash对象供应、完整连续delta/reorg、审计及显式预算；`TestSubscribeNewHeadPublicEntrypointsUsePathWitnessesAndHashRecovery`覆盖root/view本地真实WSS，`newhead_integration_test.go`覆盖恢复活性、取消、慢消费、长期回收；2026-11-23全仓普通/race通过，未新增真实provider证据 |
-| `SubscribeFilterLogs` | 已完成本地方法验收（2026-11-24） | `Client.SubscribeFilterLogs` / view，同一policy+Next/Basis/Close | 私有Head出生路径、独立版本与队列、完整块撤回和零命中；交易/收据根验证后冻结过滤、构造全部Log定位字段；root/view×单/多源真实WSS、终态审计、预算/生命周期和全仓普通/race通过 |
+| `SubscribeNewHead` | 已验收（WSS 单源/多源） | 原生`Client.SubscribeNewHead`路径流；Adapter为channel | 固定Tip+DAG、Q路径证人与独立hash对象供应、完整连续delta/reorg、审计及显式预算；`TestSubscribeNewHeadPublicEntrypointsUsePathWitnessesAndHashRecovery`覆盖原生入口本地真实WSS，`newhead_integration_test.go`覆盖恢复活性、取消、慢消费、长期回收；2026-11-23全仓普通/race通过，未新增真实provider证据 |
+| `SubscribeFilterLogs` | 已完成本地方法验收（2026-11-24） | 原生`Client.SubscribeFilterLogs`使用Next/Basis/Close；Adapter为channel | 私有Head出生路径、独立版本与队列、完整块撤回和零命中；交易/收据根验证后冻结过滤、构造全部Log定位字段；原生入口×单/多源真实WSS、终态审计、预算/生命周期和全仓普通/race通过 |
 | `PendingBalanceAt` | 已有 | `Client.PendingBalanceAt` | pending-local；跨 transport 证据待补 |
 | `PendingStorageAt` | 已有 | `Client.PendingStorageAt` | pending-local；跨 transport 证据待补 |
 | `PendingCodeAt` | 已有 | `Client.PendingCodeAt` | pending-local；跨 transport 证据待补 |
@@ -174,12 +174,12 @@ Revert helper差异已用实际Go程序核对：``&ethguard.RevertError{Data: []
 | `EstimateGas` | 已有 | `Client.EstimateGas` | 入口已接入；逐方法证据仍按本清单验收 |
 | `EstimateGasAtBlock` | 已有 | `Client.EstimateGasAtBlock` | 参数/错误/跨 transport 证据待补 |
 | `EstimateGasAtBlockHash` | 已有 | `Client.EstimateGasAtBlockHash` | EIP-1898/跨 transport 证据待补 |
-| `SendTransaction` | 已有 | `Client.SendRawTransaction` / view SendTransaction | 入口已接入；逐方法证据仍按本清单验收 |
+| `SendTransaction` | 已有 | 原生`Client.SendRawTransaction` / Adapter `SendTransaction` | 入口已接入；逐方法证据仍按本清单验收 |
 | `SendTransactionSync` | 已有且方法级验收 | `Client.SendTransactionSync` | broadcast+receipt polling；取消/期限/最后尝试与最近观察已验收，不扩张为inclusion/finality/reorg保证 |
 | `SendRawTransactionSync` | 已有且方法级验收 | `Client.SendRawTransactionSync` | 同上，四入口共享一次广播和客户端receipt观察 |
-| `SimulateV1` | native 入口已接入；语义验收待完成 | `Client.SimulateV1` / view / Raw Call 共用注册计划 | 请求为 `ethapi.SimulateV1Request`，返回 `[]ethapi.SimulateBlock`；base 为 `*ethapi.SimulateBlockReference`，nil 表示 latest；强类型和方法数闭合均不等于逐方法语义验收 |
+| `SimulateV1` | native 入口已接入；语义验收待完成 | 原生`Client.SimulateV1` / Adapter / Raw Call共用注册计划 | 请求为 `ethapi.SimulateV1Request`，返回 `[]ethapi.SimulateBlock`；base 为 `*ethapi.SimulateBlockReference`，nil 表示 latest；强类型和方法数闭合均不等于逐方法语义验收 |
 
-`go-ethereum/ethclient/gethclient` 还提供扩展方法，例如 `GetProof`、`CallContract` overrides、`Trace*`、`SubscribePendingTransactions` 和调试统计。它们不自动进入 EthClient；必须单独决定是否属于项目的生态承诺。
+`go-ethereum/ethclient/gethclient` 还提供扩展方法，例如 `GetProof`、`CallContract` overrides、`Trace*`、`SubscribePendingTransactions` 和调试统计。它们不自动进入 ethadapter.Client；必须单独决定是否属于项目的生态承诺。
 
 ## 当前 transport 事实
 

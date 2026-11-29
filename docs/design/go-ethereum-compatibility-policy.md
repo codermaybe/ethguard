@@ -1,13 +1,11 @@
 # 官方业务语义与 go-ethereum 覆盖政策
 
-状态：2026-11-28。原生 Client／EthClient 的 47 项业务方法名称集合已闭合。外围 `ethadapter` 的 47 项精确签名、三类 channel 订阅、`bind/v2.ContractBackend`／`DeployBackend` 消费及默认订阅预算已通过 S5／S6 本地验收与最终全仓普通／race。逐方法语义、真实 provider 与平台运行证据分别记账；PR #13 的 Windows adapter race 与真实 named pipe CI 已通过。
-
-## 1. 三个调用表面，一个执行 owner
+状态：2026-11-29，DX 收束实现中的现行合同。过去 beta.4 的测试与 CI 证据仅证明对应历史提交；本轮更改必须重新验收。
+## 1. 两个调用表面，一个执行 owner
 
 | 调用表面 | 业务类型与交付 | 适用场景 |
 | --- | --- | --- |
 | `ethguard.Client` | 生成 `ethapi` 模型、业务值与 `CallResult`；原生连续路径订阅 | 需要逐次裁决、证据或原子重组增量 |
-| `ethguard.EthClient` | 同一 `ethapi` 模型，省略直接返回的 `CallResult`；保留原生订阅 | 使用标准模型的轻量调用方 |
 | `ethadapter.Client` | 锁定 geth 类型与业务签名；调用同一个 `*ethguard.Client` | 复用 go-ethereum 查询、发送、合约调用代码 |
 
 `ethadapter.New(core)` 与 `Core()` 共享生命周期，`Close()` 关闭同一个核心客户端。适配器没有独立连接、投票器或裸 `*gethrpc.Client` 访问器；只通过公开 root／ethapi／rpc 消费核心，核心不能反向依赖适配器。原 geth transport adapter 与公共 gethcompat 仍已退出，新适配器是业务类型消费者，不恢复旧执行路径。
@@ -18,11 +16,11 @@
 
 参考是 `go.mod` 锁定的 go-ethereum v1.17.10。`ethclient.Client` 有 48 个导出 receiver 方法，排除底层 `Client()` 访问器后目标为 47 项（含 `Close`）。包级构造函数与 `RevertErrorData` 不计入分母。
 
-`scripts/ethclient-method-diff.sh` 检查原生 view 名称集合，`TestEthClientBusinessSignatures` 检查项目类型合同；适配器的独立反射测试逐项比较锁定 geth 的精确参数、返回值与 variadic 签名。S5 包含 44 项非订阅方法，S6 补齐三项订阅。方法集合与编译接口不证明参数接受域或逐方法行为完全相同。
+适配器的独立反射测试逐项比较锁定 geth 的精确参数、返回值与 variadic 签名。S5 包含 44 项非订阅方法，S6 补齐三项订阅。方法集合与编译接口不证明参数接受域或逐方法行为完全相同。
 
 S5 独立 26 项顶层合同测试及 adapter／methods／facade／root 四包 race 通过。测试覆盖精确签名、五类真实签名交易、历史 high-s 与大整数、全字段 Header、完整块内容根及 uncle、HTTP 实际请求、同步发送一次性与审计隔离。后续 PR #13 的 Windows job `140931942348` 已实际通过 adapter 整包 race 与真实 named pipe 测试。
 
-验收同时修复核心 typed `FeeHistory` 的既有 wire 问题：blockCount 统一发送十六进制数量字符串，lastBlock 复用公共标签转换；root／view／adapter 三表面与合法标签、未知负值的 18 个子例通过。raw Call 原有数值输入接受域不变。
+验收同时修复核心 typed `FeeHistory` 的既有 wire 问题：blockCount 统一发送十六进制数量字符串，lastBlock 复用公共标签转换；native／adapter 两表面与合法标签、未知负值的 18 个子例通过。raw Call 原有数值输入接受域不变。
 
 适配器自有的引用转换也接受锁定 geth 的 `EarliestBlockNumber(-5)`，与根入口一致映射为 `"0x0"`。该规则覆盖纯 FilterQuery 转换、FilterLogs／SubscribeFilterLogs、BlockReceipts 和 SimulateV1；未知负标签及超出 int64 的负值仍本地拒绝。最初本地验收漏测了这条转换路径，后续独立终审已补充公开入口反例并修复。
 
@@ -39,7 +37,7 @@ S5 验收覆盖 `bind/v2.DeployBackend` 与无订阅依赖的 `ethereum` 读写�
 - 完整 Block 自动消费本次 `Decision.Provenance` 的同源 uncle 数组；逐项重验 uncle header 与 hash，并验证 uncle、transaction、withdrawals 根。纯 `ToGethBlock` 同样要求完整匹配的 uncle 证据，不能静默返回残缺块；不要求开启原始来源材料保留。
 - geth 对象无法承载的 RPC 上下文、扩展或存在性区别通过 `ConversionReport` 交付。纯转换直接返回报告，Client 调用只有配置审计时才交付报告。未观察到 Forwarded 的扩展载体不等于证明没有扩展损失。
 
-`WithAudit` 优先于 `WithLogger`，二者只观察，不改变执行或转换政策。审计事件区分 `CallResult`／核心错误与适配层转换错误；默认日志仅记录结果摘要。回调必须及时返回，不重入订阅关闭；观察 panic 不得把成功广播改成可重试失败。不开审计不构造 `AuditEvent` 或记录计时。
+共享 `Config.Logger` 与 `WithAudit` 独立生效，二者只观察，不改变执行或转换政策。审计事件区分 `CallResult`／核心错误与适配层转换错误；默认日志仅记录结果摘要。显式 Audit 回调必须及时返回，不重入订阅关闭；观察 panic 不得把成功广播改成可重试失败。没有 Logger 与 Audit 时跳过观察事件和计时。
 
 适配器直接调用原生方法，不重套 `WithResult`。外层 capture 始终记录核心真实结论：核心成功后转换失败，capture 仍是核心成功，方法返回转换错误。`WithSourceEvidence` 原样生效。完整两层交付合同见[返回值合同](return-value-design.md)。
 
@@ -60,7 +58,7 @@ S5 验收覆盖 `bind/v2.DeployBackend` 与无订阅依赖的 `ethereum` 读写�
 
 首个确定的终止原因胜出，随后观察到的撤回或错误可记录审计但不覆盖终态。原生 Terminated 已就绪时，读取失败路径采用其稳定原因（主动取消为 nil），不把取消引发的移交失败改判为桥故障；桥已确定的失败不会被后来原生关闭覆盖。携带审计的错误发布到调用方可见的缓冲 Err channel 后释放内部租约，不等待调用方实际接收；接口没有接收确认合同。停止与一个已经开始的 channel 发送竞争时，该次发送可能完成；Err 关闭、Unsubscribe 或客户端 Close 返回后不再发送。
 
-订阅 `AuditEvent.Subscription` 以 setup／event／terminal 阶段携带固定 Basis 和对应原生事件，不能把空的 unary CallResult 解释成流裁决。setup 审计使用原始建流 context；event／terminal 只继承其值，去掉建流取消、Deadline 和 Cause，不把已经结束的建立期限带进长期观察。该 context 仅用于观察，不控制订阅生命周期。WithAudit 优先于 WithLogger；日志仅输出摘要。观察者需及时返回且不重入关闭，保留事件后由观察者承担该内存；回调 panic 和字段修改不改变已形成的重组／转换结论。
+订阅 `AuditEvent.Subscription` 以 setup／event／terminal 阶段携带固定 Basis 和对应原生事件，不能把空的 unary CallResult 解释成流裁决。setup 审计使用原始建流 context；event／terminal 只继承其值，去掉建流取消、Deadline 和 Cause，不把已经结束的建立期限带进长期观察。该 context 仅用于观察，不控制订阅生命周期。WithAudit 与共享 Logger 独立生效、逐接收器隔离 panic；已建立订阅的日志统一由共享 Status worker 输出固定标量生命周期和异常摘要，不在待关闭的桥接工作线程调用宿主 Logger。显式 Audit 需及时返回且不重入关闭，保留事件后由观察者承担该内存；回调 panic 和字段修改不改变已形成的重组／转换结论。
 
 业务收到重组终态后仍需自行回滚或回扫；停止流不会撤销已落库数据。需要完整原子 Retracted＋Appended 的调用方使用 `Core().Subscribe*`。预算数值与原生所有权、终态及关闭边界归[订阅合同](subscription-contract.md)，实施门禁见[接入设计](access-plane-ipc-adapter.md#6-默认订阅策略与-ethadapter-channel-订阅桥合同)。
 

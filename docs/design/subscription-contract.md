@@ -4,7 +4,7 @@
 
 ## 1. 公开接口与来源
 
-Root Client 与 EthClient view 共用以下 NewHead 接口：
+原生 Root Client 提供以下 NewHead 接口；policy 可省略以使用内置默认，显式传入零值策略仍会被拒绝：
 
 ~~~go
 SubscribeNewHead(context.Context, HeadSubscriptionPolicy) (*HeadSubscription, error)

@@ -45,8 +45,7 @@ reviews:
         Keep this document semantically aligned with README.md. Review the
         Chinese wording for the same boundaries: ReadPlan declares the runtime
         execution contract, rpc exposes data contracts, execution belongs to
-        internal/rpcengine, the ethclient-shaped adapter is the root EthClient
-        view, and WSS provides raw calls and bounded notifications with explicit
+        internal/rpcengine, the go-ethereum compatibility surface is ethadapter.Client, and WSS provides raw calls and bounded notifications with explicit
         lifecycle limits.
 
     - path: "docs/design/**"

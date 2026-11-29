@@ -86,7 +86,7 @@ NotFound、Conflict、InsufficientSupport 和 GuaranteeNotMet 均允许继续观
 
 ## 4. 请求参考、pending 与错误
 
-- 默认strict preset的latest／safe／finalized在调用内建立相应reference；显式WithFinalizedAnchoring的default/latest走finalized算法，现行例外见[reference合同](reference-freshness-policy.md)。不跨调用缓存，建立失败不切换level。显式hash／高度不换块，EIP-1898的presence与逐方法规则见[引用矩阵](moving-tag-matrix.md)。
+- latest／safe／finalized在调用内按原请求语义建立共同reference，不隐式改换标签；见[reference合同](reference-freshness-policy.md)。不跨调用缓存，建立失败不切换level。显式hash／高度不换块，EIP-1898的presence与逐方法规则见[引用矩阵](moving-tag-matrix.md)。
 - 请求错误在 reference 和业务 fan-out 前拒绝。reference 失败保留已形成的诊断，不发业务请求。
 - pending-local 不建立 moving reference。它可以收集多个成员，但选取第一个可用本地观察，Selected 封顶；Support 恰为所选来源，Participants 仍表达实际冻结成员。
 - typed pending block/header、pending logs 和 block receipts 的拒绝与普通 pending 状态读取分别维护，不概括成全支持或全拒绝。

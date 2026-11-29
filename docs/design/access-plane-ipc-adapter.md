@@ -1,5 +1,7 @@
 # 用户接入平面、单源语义、IPC 与 `ethadapter` 设计合同
 
+> 本文保存 beta.4 接入实施与验收历史。2026-11-29 后的构造入口、两个公共面及观察者组合以 [现行 DX 合同](developer-experience.md) 为准；文中的第三面与旧 With* 不再是当前 API。
+
 状态：**S0–S6 已实施并通过本地及 PR #13 远端验收**，2026-11-28。修复提交 `3fdb6b7` 的 CodeQL、Linux CI、Windows adapter race 与真实 named pipe 测试全部通过；PR 已以 `7fdda4b` 合入 master。Windows 运行门禁已关闭；beta.4 尚待最终文档提交入远端 master 后执行独立发布门禁，详情见第 8 节。
 基线：`refactor/convergence-continuation`（`3e3f353` 之后；S0 `rpcwire.DecodeSubscriptionNotification` 与 WSS 通知版本校验及首次终止者/closing abort 合同已于 2026-11-28 完成验收，随本次提交保存）。
 范围：单源初始化与 moving-tag 业务语义、极简 `config` 与端点解析、共享双工传输核、`internal/transport/ipc`、独立公开包 `ethadapter` 与默认订阅策略。
@@ -23,7 +25,7 @@ flowchart LR
     A -->|需要 ChainID / YAML / 高级 Option| B["ethguard.Open / LoadFile<br/>+ ethadapter.New(core, opts...)"]
     A -->|需要 CallResult / 原子重组增量流| C["adapter.Core()<br/>→ *ethguard.Client"]
     B --> C
-    D[纯 ethapi / 零 geth 依赖用户] --> C
+    D[原生 ethapi 模型用户] --> C
     C -->|省略 CallResult 轻量视图| E["core.EthClient()"]
 ```
 

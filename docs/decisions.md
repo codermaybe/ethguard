@@ -1,5 +1,7 @@
 # Decisions
 
+> 2026-11-29 当前接口以 [DX 开发者体验合同](design/developer-experience.md) 为准。下列编号记录保留历史决策；0066/0067 的 EthClient、旧构造 With*、隐式 finalized preset 与观察者覆盖优先级已由本轮收束取代，不是现行用法。
+
 This is the historical decision/ADR archive. IDs, dates, original judgments and supersession records remain intact. An Accepted or Implemented status describes that decision at the recorded time; it is not a live inventory or an instruction to restore an older implementation.
 
 Current contracts are indexed in [the documentation guide](design/README.md). Read the current contract for behavior, ownership, open choices and implementation gaps; use this archive for rationale. The 2026-11-17 documentation checkpoint consolidates the following former documents without changing executable behavior:

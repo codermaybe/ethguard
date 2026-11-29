@@ -4,14 +4,14 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | eth_chainId | none | none | none | strict | quantity | canonical-bytes | canonical |
 | eth_getBlockByHash | none | none | none | strict | method-specific | canonical-bytes | canonical |
-| eth_getBlockByNumber | none | none | local-observation | strict | method-specific | canonical-bytes | canonical |
+| eth_getBlockByNumber | hash@0 | none | local-observation | strict | method-specific | canonical-bytes | canonical |
 | eth_getBalance | hash@1 | eip1898 | local-observation | strict | quantity | canonical-bytes | canonical |
 | eth_getTransactionReceipt | none | none | none | strict | method-specific | canonical-bytes | canonical |
 | eth_getTransactionByHash | none | none | none | strict | method-specific | canonical-bytes | canonical |
 | eth_getBlockReceipts | hash@0 | eip1898 | local-reject | strict | method-specific | canonical-bytes | canonical |
 | eth_getTransactionCount | hash@1 | eip1898 | local-observation | strict | quantity | canonical-bytes | canonical |
 | eth_getBlockTransactionCountByHash | none | none | none | strict | quantity | normalizer | canonical |
-| eth_getBlockTransactionCountByNumber | height@0 | none | local-observation | strict | quantity | canonical-bytes | canonical |
+| eth_getBlockTransactionCountByNumber | hash@0 | none | local-observation | strict | quantity | canonical-bytes | canonical |
 | eth_getTransactionByBlockHashAndIndex | none | none | none | strict | method-specific | canonical-bytes | canonical |
 | eth_getStorageAt | hash@2 | eip1898 | local-observation | strict | method-specific | canonical-bytes | canonical |
 | eth_getCode | hash@1 | eip1898 | local-observation | strict | method-specific | canonical-bytes | canonical |
@@ -23,7 +23,7 @@
 | eth_gasPrice | none | none | none | median | quantity | none | canonical |
 | eth_maxPriorityFeePerGas | none | none | none | median | quantity | none | canonical |
 | eth_blobBaseFee | none | none | none | median | quantity | none | canonical |
-| eth_blockNumber | none | none | none | median | quantity | none | canonical |
+| eth_blockNumber | none | none | none | strict | quantity | canonical-bytes | canonical |
 | eth_createAccessList | hash@1 | eip1898 | local-observation | strict | method-specific | canonical-bytes | canonical |
 | net_peerCount | none | none | none | local | quantity | none | canonical |
 | eth_syncing | none | none | none | local | object | none | canonical |

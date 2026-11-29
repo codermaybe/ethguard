@@ -256,8 +256,8 @@ v1 固定值：
    （`schema_error`），不联网。
 2. 抓取 registry，固定 selected 与 `voting_basis_sha256`；不足 3 个成员时
    结束为 `inconclusive`。
-3. 构造客户端：selected 顺序、`WithFinalizedAnchoring(max_lag_blocks)`、
-   `WithCollectTimeout(step_ms)`，不启用 anchor cache。
+3. 通过共享 Config 按 selected 顺序构造客户端。每步用自己的 context 总预算；
+   finalized 由请求明确表达，不配置隐式标签替换或后台 tip 探测。
 4. 依次执行 §5.2 步骤；每个步骤使用独立 context deadline，并捕获本次
    prepared request、decision、reference、typed 结果和 per-source evidence。
    identity 未达到期望状态时停止；reference 未建立 corroborated 时停止；
@@ -459,7 +459,7 @@ provenance，不是可选传输配置。
 
 | 字段 | 生产用途 |
 | --- | --- |
-| `policy` | v1 固定 `finalized`；配置 `WithFinalizedAnchoring` |
+| `policy` | v1 固定 `finalized`；参考步骤明确请求 finalized |
 | `max_lag_blocks` | 配置 finalized lag bound；32 为现有默认 |
 
 `plan`：
