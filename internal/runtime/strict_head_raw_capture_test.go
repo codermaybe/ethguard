@@ -45,7 +45,7 @@ func TestStrictHeadMalformedResponsesKeepRawBytes(t *testing.T) {
 	}
 	capture := internaluncertain.NewCollector(internaluncertain.Config{BudgetBytes: 1 << 20})
 	ctx := internaluncertain.WithCollector(context.Background(), capture)
-	decision, err := bundle.Aggregator.Aggregate(ctx, rpc.Request{
+	decision, err := bundle.aggregator.Aggregate(ctx, rpc.Request{
 		Method: methods.MethodGetBalance,
 		Params: []any{"0x1", "latest"},
 	})
@@ -112,7 +112,7 @@ func TestStrictHeadWellFormedResponsesKeepOneRawRecordPerMember(t *testing.T) {
 	}
 	capture := internaluncertain.NewCollector(internaluncertain.Config{BudgetBytes: 1 << 20})
 	ctx := internaluncertain.WithCollector(context.Background(), capture)
-	if _, err := bundle.Aggregator.Aggregate(ctx, rpc.Request{
+	if _, err := bundle.aggregator.Aggregate(ctx, rpc.Request{
 		Method: methods.MethodGetBalance,
 		Params: []any{"0x1", "latest"},
 	}); err != nil {

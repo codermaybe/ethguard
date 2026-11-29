@@ -30,7 +30,7 @@ internal/runtime、internal/reference、internal/typed、internal/pool 等）都
 
 adapter 文件 `wss.go` 使用 `context`、`fmt`、`net/url`、`time`。
 
-`streamrpc` 生产文件仅允许标准库、`internal/rpcwire`、`internal/transport` 与 `rpc`；
+`streamrpc` 生产文件仅允许标准库、`internal/transport/rpcwire`、`internal/transport` 与 `rpc`；
 禁止导入 WSS、IPC 或上层执行模块，根架构互锁同步约束。
 
 ## 3. 第三方 WebSocket 库

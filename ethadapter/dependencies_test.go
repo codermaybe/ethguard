@@ -17,16 +17,17 @@ func TestAdapterProductionDependenciesAcrossPlatforms(t *testing.T) {
 		t.Fatal(err)
 	}
 	allowed := map[string]bool{
-		"github.com/codermaybe/ethguard":             true,
-		"github.com/codermaybe/ethguard/ethapi":      true,
-		"github.com/codermaybe/ethguard/rpc":         true,
-		"github.com/ethereum/go-ethereum":            true,
-		"github.com/ethereum/go-ethereum/common":     true,
-		"github.com/ethereum/go-ethereum/core/types": true,
-		"github.com/ethereum/go-ethereum/crypto":     true,
-		"github.com/ethereum/go-ethereum/trie":       true,
-		"github.com/ethereum/go-ethereum/ethclient":  true,
-		"github.com/ethereum/go-ethereum/rpc":        true,
+		"github.com/codermaybe/ethguard":                              true,
+		"github.com/codermaybe/ethguard/ethapi":                       true,
+		"github.com/codermaybe/ethguard/internal/subscription/bridge": true,
+		"github.com/codermaybe/ethguard/rpc":                          true,
+		"github.com/ethereum/go-ethereum":                             true,
+		"github.com/ethereum/go-ethereum/common":                      true,
+		"github.com/ethereum/go-ethereum/core/types":                  true,
+		"github.com/ethereum/go-ethereum/crypto":                      true,
+		"github.com/ethereum/go-ethereum/trie":                        true,
+		"github.com/ethereum/go-ethereum/ethclient":                   true,
+		"github.com/ethereum/go-ethereum/rpc":                         true,
 	}
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {

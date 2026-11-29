@@ -292,7 +292,6 @@ func (c *Client) PeerCount(ctx context.Context) (uint64, CallResult, error) {
 func (c *Client) peerCountExec(ctx context.Context) (uint64, CallResult, error) {
 	decision, err := c.callTyped(ctx, methods.MethodPeerCount)
 	if err != nil {
-		decision.Value = nil
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
 	value, projectErr := c.decodedQuantity(methods.MethodPeerCount, decision)
@@ -314,7 +313,6 @@ func (c *Client) SyncProgress(ctx context.Context) (*ethapi.SyncProgress, CallRe
 func (c *Client) syncProgressExec(ctx context.Context) (*ethapi.SyncProgress, CallResult, error) {
 	decision, err := c.callTyped(ctx, methods.MethodSyncing)
 	if err != nil {
-		decision.Value = nil
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
 	progress, projectErr := typed.DecodeSyncProgress(decision.Value)

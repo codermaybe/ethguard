@@ -192,12 +192,5 @@ func writeOperation(c *Client, ctx context.Context, body func(opCtx context.Cont
 // completion can happen. An empty tag means the default reference. Each call
 // establishes afresh and keeps any partial evidence beside the error.
 func (c *Client) establishAnchor(ctx context.Context, tag string) (rpc.ReferenceEvidence, error) {
-	return c.reference.ReferenceForTag(ctx, tag)
-}
-
-// establishBusinessReference obtains a moving-tag pin through the same stage
-// as standalone anchors, with the business admissibility contract. It never
-// binds or completes the enclosing operation's capture.
-func (c *Client) establishBusinessReference(ctx context.Context, tag string) (rpc.ReferenceEvidence, error) {
-	return c.reference.BusinessReferenceForTag(ctx, tag)
+	return c.runtime.Anchor(ctx, tag)
 }

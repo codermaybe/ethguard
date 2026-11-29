@@ -214,7 +214,7 @@ jobs:
       - name: JSON safety
         run: go test ./internal/jsonsafe -run=^$ -fuzz=FuzzValidateClassifies -fuzztime=1000000x -parallel=2 -timeout=10m
       - name: JSON-RPC response decoder
-        run: go test ./internal/rpcwire -run=^$ -fuzz=FuzzDecodeResponse -fuzztime=1000000x -parallel=2 -timeout=10m
+        run: go test ./internal/transport/rpcwire -run=^$ -fuzz=FuzzDecodeResponse -fuzztime=1000000x -parallel=2 -timeout=10m
       - name: WebSocket frame stream
         run: go test ./internal/transport/wss -run=^$ -fuzz=FuzzFrameStream -fuzztime=1000000x -parallel=2 -timeout=10m
       - name: WebSocket frame writer
@@ -242,7 +242,7 @@ jobs:
           name: fuzz-corpus-${{ github.run_id }}
           path: |
             internal/jsonsafe/testdata/fuzz/
-            internal/rpcwire/testdata/fuzz/
+            internal/transport/rpcwire/testdata/fuzz/
             internal/transport/wss/testdata/fuzz/
             internal/transport/ipc/testdata/fuzz/
             internal/ethobject/accesslist/testdata/fuzz/

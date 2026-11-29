@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/codermaybe/ethguard/internal/rpcwire"
 	"github.com/codermaybe/ethguard/internal/transport"
+	"github.com/codermaybe/ethguard/internal/transport/rpcwire"
 )
 
 // Notification is the transport-neutral subscription notification. The raw

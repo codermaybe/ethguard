@@ -143,7 +143,7 @@ Audit.First/Last 定义交付范围，通过 All() 逐条读取。不要把直�
 | 终态已返回后的 Next | ErrHeadTerminalReturned |
 | HeadSubscription.Close | 丢弃未消费队列，取消并等待自身任务退出 |
 | Next(ctx) 取消 | 主动取消该订阅、丢弃队列并等待退出 |
-| Client / view Close | 取消 owner、关闭 pool，并等待通过 AttachSubscription 登记的交付；直接创建的原生流仍须调用自身 Close 取得完成屏障 |
+| Client / view Close | 取消 owner、关闭 pool 并等待内置桥接登记的交付。直接创建的原生流通过自身 Close 取得完成屏障 |
 
 主动关闭可覆盖生产端失败后的排空状态。即使生产任务已经结束，owner 随后关闭仍会清理未消费队列。Next 串行化消费者；业务上应由一个消费循环按序处理。
 
@@ -151,7 +151,7 @@ Audit.First/Last 定义交付范围，通过 All() 逐条读取。不要把直�
 
 `Terminated` 在 producer 确立终态时关闭，独立于未读 FIFO、网络清理和 Next 消费。信号关闭后 `TerminalError` 原因稳定；主动取消为 nil，已有真实故障不会被随后 Close 覆写。该观察只保留原因，不持有带审计所有权的终态包装。完整终态审计仍由 Next 按 FIFO 交付；显式 Close 可丢弃它。
 
-外围交付通过 `Client.AttachSubscription` 在建立前登记 `Stop`／`Done`：Stop 幂等且非阻塞；Done 仅在原生 Close、交付任务退出及 Err 关闭后关闭。Client.Close 先封闭登记并停止全部已登记项，再关闭 pool、等待全部 Done；并发 Close 共享同一个完成屏障。登记锁不覆盖 Stop、网络清理或等待。提前 detach 不生效，不能让未完成交付逃离屏障。此边界由 ethadapter 自动使用，原生流不因此隐式登记。
+内置适配器通过 `internal/subscription/bridge` 将交付 worker 随建立 context 传入原生入口。原生客户端在建流前登记 `Stop` 和 `Done`，并将交付进度绑定到原生状态记录。`Client.Close` 封闭登记、取消 owner 并停止已登记项，再关闭 pool 和等待全部 `Done`。登记锁外执行停止及等待，并发 Close 共享同一完成屏障。只有在原生 Close、交付退出及 Err 关闭后，worker 才关闭 `Done` 并解除登记。
 
 `NextWithBudget` 在释放源账本前调用目标 `SubscriptionMemoryBudget.Reserve`，成功后由接收方持有 release，租约可以跨越原生 Close。Reserve 必须非阻塞且不重入订阅，调用时不持原生主控制锁；Close 会等待正在移交的读取退出。目标拒绝时 payload 留在原生 FIFO；Head 的失败审计以返回的 release 单独交付，Logs/Receipts 保留完整事件及审计待重试。消费者对成功或失败返回的 release 均负责最终释放。
 

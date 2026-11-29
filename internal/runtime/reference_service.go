@@ -91,13 +91,6 @@ func (s *ReferenceService) ReferenceForTag(ctx context.Context, tag string) (rpc
 	return s.establish(ctx, rpc.ReferenceKindForTag(tag), rpcengine.ReferencePurposeStandaloneAnchor)
 }
 
-// BusinessReferenceForTag establishes the pin for a composite business read.
-// It shares the standalone query's stage and frozen construction rule, while
-// permitting honest Forwarded evidence on a singleton basis.
-func (s *ReferenceService) BusinessReferenceForTag(ctx context.Context, tag string) (rpc.ReferenceEvidence, error) {
-	return s.establish(ctx, rpc.ReferenceKindForTag(tag), rpcengine.ReferencePurposeBusiness)
-}
-
 // establish runs the shared stage on a fresh invocation with the current
 // members and this service's fixed rule. The stage returns its evidence
 // beside the error, preserving partial evidence from failed rounds.

@@ -1,14 +1,4 @@
-// Package runtime owns the production composition of the source pool with its
-// transport dialers, the corroboration policy, the reference establishment
-// stage, the RPC method catalog, typed observation projectors, and the
-// aggregate execution pipeline.
-//
-// It deliberately does not expose a public client. The ethguard facade parses
-// business options and hands them to Compose; method binding, the reference
-// stage, and the anchor readers all live here, which makes the assembly
-// visible in the single Composition Root: method policies receive
-// consumption-only anchor readers bound to the stage, so no method holds a
-// callback that fans out its own network round.
+// Package runtime assembles and owns the execution graph for one client.
 package runtime
 
 import (
@@ -32,17 +22,14 @@ type Inputs struct {
 	Corroboration  rpcengine.Corroboration
 }
 
-// Bundle is the internal execution graph consumed by the root facade. It is
-// intentionally data-only: callers still use the facade's public Client.
-// Build preserves the explicit corroboration rule used by its aggregator;
-// Compose also fills the pool and standalone reference service.
-type Bundle struct {
-	Pool          *pool.Pool
-	Corroboration rpcengine.Corroboration
-	Reference     *ReferenceService
-	Plans         map[string]rpcengine.ReadPlan
-	Aggregator    *aggregator.Aggregator
-	Stage         *ReferenceStage
+// Runtime owns the assembled execution graph for one client.
+type Runtime struct {
+	pool           *pool.Pool
+	corroboration  rpcengine.Corroboration
+	reference      *ReferenceService
+	plans          map[string]rpcengine.ReadPlan
+	aggregator     *aggregator.Aggregator
+	collectTimeout time.Duration
 }
 
 // Build assembles the method catalog, the reference stage, typed observation
@@ -51,7 +38,7 @@ type Bundle struct {
 // default registry drives every registered read from its explicit execution
 // plan. Business and strict reference reads consume the invocation's frozen
 // rule; each requested tag retains its own common-path evidence.
-func Build(in Inputs) (*Bundle, error) {
+func Build(in Inputs) (*Runtime, error) {
 	if in.Pool == nil {
 		return nil, fmt.Errorf("runtime: nil pool")
 	}
@@ -75,15 +62,17 @@ func Build(in Inputs) (*Bundle, error) {
 	if err != nil {
 		return nil, fmt.Errorf("runtime: %w", err)
 	}
-	return &Bundle{
-		Plans:         plans,
-		Corroboration: in.Corroboration,
-		Aggregator: aggregator.New(in.Pool, in.Corroboration,
+	return &Runtime{
+		pool:           in.Pool,
+		plans:          plans,
+		corroboration:  in.Corroboration,
+		reference:      NewReferenceService(stage, in.Corroboration),
+		collectTimeout: in.CollectTimeout,
+		aggregator: aggregator.New(in.Pool, in.Corroboration,
 			aggregator.WithRecorder(in.Recorder),
 			aggregator.WithCollectTimeout(in.CollectTimeout),
 			aggregator.WithReferenceStage(stage),
 			aggregator.WithPlans(plans),
 			aggregator.WithProjectors(projectors)),
-		Stage: stage,
 	}, nil
 }

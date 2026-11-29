@@ -3,9 +3,6 @@ package ethguard
 import (
 	"context"
 
-	"github.com/codermaybe/ethguard/internal/aggregator"
-	"github.com/codermaybe/ethguard/internal/pool"
-	"github.com/codermaybe/ethguard/internal/rpcengine"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -20,10 +17,10 @@ type SourceSnapshot struct {
 // Sources returns configured members in construction order, including members
 // currently paused by scheduling gates. Each call owns its returned slice.
 func (c *Client) Sources() []SourceSnapshot {
-	sources := c.pool.Sources()
+	sources := c.runtime.Sources()
 	snapshots := make([]SourceSnapshot, len(sources))
 	for i, source := range sources {
-		snapshots[i] = SourceSnapshot{Source: aggregator.SourceRefOf(source), Health: source.Health()}
+		snapshots[i] = SourceSnapshot(source)
 	}
 	return snapshots
 }
@@ -42,14 +39,6 @@ func (c *Client) Sample(ctx context.Context, method string, params ...any) ([]rp
 	if c.isClosed() {
 		return nil, ErrPoolClosed
 	}
-	frozen, _, err := rpcengine.FreezeParams(params)
-	if err != nil {
-		return nil, err
-	}
-	emissions, err := c.pool.Collect(ctx, method, frozen, pool.CollectOptions{Timeout: c.collectTimeout})
-	observations := make([]rpc.Observation, len(emissions))
-	for i, emission := range emissions {
-		observations[i] = rpc.Observation{Attempted: emission.Attempted, Source: aggregator.SourceRefOf(emission.Src), Response: emission.Response.Clone()}
-	}
+	observations, err := c.runtime.Sample(ctx, method, params)
 	return observations, mapLifecycleError(ctx, err)
 }

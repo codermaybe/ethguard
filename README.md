@@ -2,30 +2,36 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-EthGuard is a multi-source Ethereum RPC client for Go. It validates provider responses, aligns reads to a common block, and evaluates answers across a fixed set of sources. Applications supply endpoints and requests; EthGuard handles reference selection, source delays, and bounded recovery.
+EthGuard is an Ethereum execution RPC client for Go. It compares answers from the RPC endpoints you configure. For a read against a moving block tag such as `latest`, EthGuard first establishes a common reference block. It checks the responses it receives against the method’s rules before returning a value.
+
+With three configured sources, if two agree on a value at the same block and the third times out, a method that requires majority agreement can still succeed. If only one source answers, the required majority stays at two. With a single configured source, the client applies the method’s checks and reports the successful read as `Forwarded`. A `Corroborated` result records agreement among configured providers. Its scope is provider evidence, independent of Ethereum consensus or protocol finality.
+
+## Choose a client
+
+| Client | Calls | Subscriptions |
+| --- | --- | --- |
+| `ethadapter.Client` for go-ethereum and `bind/v2` | geth types and familiar `(value, error)` signatures | geth channels that terminate with `ErrReorgDetected` on a path retraction |
+| `ethguard.Client` for direct access to evidence | `ethapi` models for structured values, with `CallResult` alongside the value and error | `Next(ctx)` returns atomic path changes with `Retracted` and `Appended` |
+
+`CallResult` exposes the evidence formed during a call, including the reference block, which sources supported the result, and source faults when available. The adapter delegates execution to a native client and converts the arguments, results, and subscription delivery. Use `ethadapter.New(core)` to wrap an existing client or `client.Core()` to access the native client behind an adapter. Both share its connections and `Close` lifecycle.
 
 ## Topology
 
 ```text
-go-ethereum / bind/v2                  Native applications
-          │                                    │
-   ethadapter.Client                           │
-   types + channels                            │
-          └─────────────────┬──────────────────┘
-                      ethguard.Client
-             ethapi · CallResult · atomic reorgs
-                            │
-          common reference · validation · adjudication
-                            │
-                   HTTP(S) · WS(S) · IPC
+ethadapter.Client
+  └─ delegates to ethguard.Client
+       ├─ internal/runtime
+       │   ├─ registered reads ─▶ internal/aggregator
+       │   ├─ reference establishment ─▶ internal/reference
+       │   └─ writes and raw sampling ─▶ internal/pool
+       └─ internal/subscription
+           ├─ path selection ─▶ internal/reference
+           └─ source capabilities supplied by internal/runtime
+
+internal/pool ─▶ internal/transport ─▶ HTTP(S) / WS(S) / IPC sources
 ```
 
-| Surface | Calls | Subscriptions |
-| --- | --- | --- |
-| `ethadapter.Client` | geth types, `(value, error)` | geth channels |
-| `ethguard.Client` | audited generated `ethapi` types, `(value, CallResult, error)` | atomic `Retracted` + `Appended` events |
-
-Both surfaces share one execution owner. The reference layer is independent of individual methods and serves both RPC reads and subscriptions. See the [module topology](docs/design/codebase-topology.md) for implementation details.
+`internal/runtime` owns the source pool, read plans, and transaction submission. It assembles the method plans from `internal/methods`. The aggregator executes each read in one invocation and uses `internal/rpcengine` for adjudication. Subscriptions track a continuous block path and can deliver logs or receipts along it. Reads and subscriptions share the path selection algorithm in `internal/reference`. Subscriptions use WebSocket or IPC source capabilities. See the [module topology](docs/design/codebase-topology.md) for object validation, typed results, and execution stages.
 
 ## Usage
 
@@ -43,7 +49,7 @@ balance, err := client.BalanceAt(ctx, common.HexToAddress("0x0000000000000000000
 
 Use `github.com/codermaybe/ethguard/ethadapter` with geth's `common` and `core/types` packages. Reuse the client across calls and goroutines; each call's context sets its total waiting deadline. [Runnable example](examples/basic/main.go).
 
-`nil` requests `latest`: EthGuard chooses the highest block supported by the fixed majority's verified paths, then reads at that block. Explicit heights, hashes, and `safe` / `finalized` retain their meaning. One configured source uses `Forwarded`; multiple sources never silently fall back to single-source success. `Corroborated` is provider agreement, not Ethereum consensus or cryptographic finality.
+For `BalanceAt`, `nil` requests `latest`. If three sources report heights 103, 102, and 101 on the same verified path, the highest block supported by two sources is 102. The client reads the balance at that block. Explicit heights, hashes, `safe`, and `finalized` keep the meaning defined for each method. See the [reference contract](docs/design/reference-freshness-policy.md).
 
 ### Configure once
 
@@ -68,11 +74,11 @@ if err != nil { return err }
 defer client.Close()
 ```
 
-Fields, defaults, named sources, logging, metrics, and audit callbacks are covered in the **[configuration guide](config/README.md)**. Start a YAML file from [sample.yaml](config/sample.yaml).
+Use `Endpoints` for URL or IPC strings, or `Upstreams` for named sources. Start with the [sample YAML](config/sample.yaml). Set `Logger` and `Recorder` on the config in Go, and use `ethadapter.WithAudit` for an adapter audit callback. See [configuration and observation](docs/design/developer-experience.md#construction-and-ownership).
 
 ### Subscribe
 
-For multi-source subscriptions, configure at least two WSS/IPC sources, as above.
+For multi-source subscriptions, configure at least two WebSocket or IPC sources, as above.
 
 ```go
 headers := make(chan *types.Header, 16)
@@ -117,7 +123,7 @@ balance, err := client.BalanceAt(callCtx, common.HexToAddress("0x000000000000000
 result, published, captureErr := capture.Result()
 ```
 
-`err` is the business outcome; `captureErr` concerns capture. Use a fresh capture for each call. Optional `WithSourceEvidence` adds bounded raw responses for that call; see the [configuration guide](config/README.md#per-call-evidence).
+`err` reports the business outcome, while `captureErr` reports a capture failure. Use a fresh capture for each call. To include raw source responses up to a byte budget, call `WithSourceEvidence` on the context before invoking the method. See the [evidence example](examples/migration/main.go).
 
 Native callers receive the result directly:
 
@@ -129,10 +135,10 @@ defer core.Close()
 balance, result, err := core.BalanceAt(ctx, ethapi.Address("0x000000000000000000000000000000000000dead"), nil)
 ```
 
-Use `ethguard.Open(cfg)` for the same configuration. `ethadapter.New(core)` wraps an existing core; `client.Core()` returns the shared owner.
+Use `ethguard.Open(cfg)` to open a native client from the same configuration.
 
 ## Further reading
 
-- [Configuration](config/README.md) · [YAML + evidence example](examples/migration/main.go)
+- [Configuration and diagnostics](docs/design/developer-experience.md) · [YAML and evidence example](examples/migration/main.go)
 - [Compatibility and bind/v2](docs/design/go-ethereum-compatibility-policy.md) · [Method coverage](docs/design/method-transport-coverage.md)
 - [Reference semantics](docs/design/reference-freshness-policy.md) · [Documentation index](docs/design/README.md)

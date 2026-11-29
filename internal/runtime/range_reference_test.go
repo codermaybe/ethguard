@@ -58,7 +58,7 @@ func TestMixedLogRangeFreezesBothEndpointsAndPreservesEmptyPath(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			decision, err := bundle.Aggregator.Aggregate(context.Background(), rpc.Request{Method: methods.MethodGetLogs, Params: []any{map[string]any{"fromBlock": tc.from, "toBlock": tc.to}}})
+			decision, err := bundle.aggregator.Aggregate(context.Background(), rpc.Request{Method: methods.MethodGetLogs, Params: []any{map[string]any{"fromBlock": tc.from, "toBlock": tc.to}}})
 			if decision.Reference == nil || decision.Reference.RangeEnd == nil {
 				t.Fatalf("missing endpoint evidence: %+v %v", decision, err)
 			}
@@ -118,7 +118,7 @@ func TestMixedLogRangeEndpointsShareOriginalDeadline(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
-	decision, err := bundle.Aggregator.Aggregate(ctx, rpc.Request{Method: methods.MethodGetLogs, Params: []any{map[string]any{"fromBlock": "safe", "toBlock": "latest"}}})
+	decision, err := bundle.aggregator.Aggregate(ctx, rpc.Request{Method: methods.MethodGetLogs, Params: []any{map[string]any{"fromBlock": "safe", "toBlock": "latest"}}})
 	if !errors.Is(err, context.DeadlineExceeded) || upperCalls.Load() == 0 || upperCalls.Load() > int32(len(nodes)) {
 		t.Fatalf("endpoint budget reset or replayed after deadline: err=%v upper calls=%d", err, upperCalls.Load())
 	}

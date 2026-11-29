@@ -26,7 +26,6 @@ func (c *Client) simulateV1Exec(ctx context.Context, payload ethapi.SimulateV1Re
 	// All entry points share the plan's one input snapshot and schema checks.
 	decision, err := c.callTyped(ctx, methods.MethodSimulateV1, payload, reference)
 	if err != nil {
-		decision.Value = nil
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
 	result, err := ethapi.NewSimulateV1Result(decision.Value)

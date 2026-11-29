@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/pool"
+	"github.com/codermaybe/ethguard/internal/runtime"
 	"github.com/codermaybe/ethguard/internal/transport"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
@@ -46,7 +47,12 @@ func sampleClient(t *testing.T, timeout time.Duration, callbacks ...func(context
 		t.Fatal(err)
 	}
 	life, cancel := context.WithCancelCause(context.Background())
-	c := &Client{pool: p, collectTimeout: timeout, lifeCtx: life, cancelLife: cancel}
+	engine, err := runtime.Build(runtime.Inputs{Pool: p, CollectTimeout: timeout})
+	if err != nil {
+		p.Close()
+		t.Fatal(err)
+	}
+	c := &Client{runtime: engine, lifeCtx: life, cancelLife: cancel}
 	t.Cleanup(c.Close)
 	return c
 }

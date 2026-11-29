@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/codermaybe/ethguard/internal/rpcwire"
+	"github.com/codermaybe/ethguard/internal/transport/rpcwire"
 )
 
 func newPendingTestTransport(t *testing.T) *Transport {

@@ -3,7 +3,6 @@ package ethguard
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/rpc"
@@ -30,29 +29,10 @@ import (
 // demand beyond the method's own contract.
 func (c *Client) Call(ctx context.Context, method string, params ...any) (CallResult, error) {
 	_, result, err := operation(c, ctx, func(opCtx context.Context) (struct{}, CallResult, error) {
-		if err := c.checkCallRoute(method); err != nil {
-			return struct{}{}, CallResult{}, err
-		}
-		decision, err := c.aggregator.Aggregate(opCtx, rpc.Request{Method: method, Params: params})
-		if err != nil {
-			// A failed aggregation clears the public value; every formed
-			// fact stays.
-			decision.Value = nil
-		}
-		return struct{}{}, CallResult{Decision: decisionOf(decision)}, err
+		decision, err := c.runtime.Read(opCtx, rpc.Request{Method: method, Params: params})
+		return struct{}{}, CallResult{Decision: decision}, err
 	})
 	return result, err
-}
-
-// checkCallRoute is the pre-network route check of Call.
-func (c *Client) checkCallRoute(method string) error {
-	if _, planned := c.plans[method]; planned {
-		return nil
-	}
-	if method == rpc.WriteMethodEthSendRawTransaction {
-		return fmt.Errorf("ethguard: %s is a write method; use SendRawTransaction: %w", method, rpc.ErrInvalidRequest)
-	}
-	return fmt.Errorf("ethguard: %s is not a registered executable read: %w", method, rpc.ErrInvalidRequest)
 }
 
 // DecodeBlock delegates the public root decoding entry point to the shared

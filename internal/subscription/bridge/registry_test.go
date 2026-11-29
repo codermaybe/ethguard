@@ -1,14 +1,10 @@
-package ethguard_test
+package bridge
 
 import (
-	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/codermaybe/ethguard"
-	"github.com/codermaybe/ethguard/rpctest"
 )
 
 type independentLifecycle struct {
@@ -28,16 +24,17 @@ func (l *independentLifecycle) Stop() {
 }
 func (l *independentLifecycle) Done() <-chan struct{} { return l.done }
 
-func independentLifecycleClient(t *testing.T) *ethguard.Client {
-	t.Helper()
-	node := rpctest.NewNode(1)
-	t.Cleanup(node.Close)
-	client, err := ethguard.Dial(node.URL())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(client.Close)
-	return client
+type registryOwner struct {
+	Registry
+	closeOnce sync.Once
+}
+
+func (o *registryOwner) close() {
+	o.closeOnce.Do(func() {
+		stop, wait := o.Seal()
+		stop()
+		wait()
+	})
 }
 
 func independentClosed(t *testing.T, ch <-chan struct{}, what string) {
@@ -50,17 +47,17 @@ func independentClosed(t *testing.T, ch <-chan struct{}, what string) {
 }
 
 func TestIndependentSubscriptionLifecycleEarlyDetachCannotEscapeCloseBarrier(t *testing.T) {
-	client := independentLifecycleClient(t)
+	owner := new(registryOwner)
 	life := &independentLifecycle{stopped: make(chan struct{}), done: make(chan struct{})}
 	finish := sync.OnceFunc(func() { close(life.done) })
 	t.Cleanup(finish)
-	detach, err := client.AttachSubscription(life)
-	if err != nil {
-		t.Fatal(err)
+	detach, ok := owner.Attach(life)
+	if !ok {
+		t.Fatal("open registry rejected worker")
 	}
 	detach()
 	closed := make(chan struct{})
-	go func() { client.Close(); close(closed) }()
+	go func() { owner.close(); close(closed) }()
 	independentClosed(t, life.stopped, "registered lifecycle stop")
 	select {
 	case <-closed:
@@ -71,30 +68,30 @@ func TestIndependentSubscriptionLifecycleEarlyDetachCannotEscapeCloseBarrier(t *
 	independentClosed(t, closed, "Close barrier")
 	detach()
 	detach()
-	if _, err := client.AttachSubscription(&independentLifecycle{stopped: make(chan struct{}), done: make(chan struct{})}); !errors.Is(err, ethguard.ErrPoolClosed) {
-		t.Fatalf("closed owner admitted new work: %v", err)
+	if _, ok := owner.Attach(&independentLifecycle{stopped: make(chan struct{}), done: make(chan struct{})}); ok {
+		t.Fatal("closed owner admitted new work")
 	}
 }
 
 func TestIndependentSubscriptionLifecycleStopRunsOutsideRegistryLock(t *testing.T) {
-	client := independentLifecycleClient(t)
+	owner := new(registryOwner)
 	life := &independentLifecycle{stopped: make(chan struct{}), done: make(chan struct{})}
-	callback := make(chan error, 1)
+	callback := make(chan bool, 1)
 	life.onStop = func() {
 		other := &independentLifecycle{stopped: make(chan struct{}), done: make(chan struct{})}
-		_, err := client.AttachSubscription(other)
-		callback <- err
+		_, ok := owner.Attach(other)
+		callback <- ok
 		close(life.done)
 	}
-	if _, err := client.AttachSubscription(life); err != nil {
-		t.Fatal(err)
+	if _, ok := owner.Attach(life); !ok {
+		t.Fatal("open registry rejected worker")
 	}
 	closed := make(chan struct{})
-	go func() { client.Close(); close(closed) }()
+	go func() { owner.close(); close(closed) }()
 	select {
-	case err := <-callback:
-		if !errors.Is(err, ethguard.ErrPoolClosed) {
-			t.Fatalf("stop callback observed open registry: %v", err)
+	case ok := <-callback:
+		if ok {
+			t.Fatal("stop callback observed open registry")
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("Stop callback blocked on registry lock")
@@ -104,7 +101,7 @@ func TestIndependentSubscriptionLifecycleStopRunsOutsideRegistryLock(t *testing.
 
 func TestIndependentSubscriptionLifecycleConcurrentAttachAndCloseShareBarrier(t *testing.T) {
 	for round := 0; round < 20; round++ {
-		client := independentLifecycleClient(t)
+		owner := new(registryOwner)
 		start := make(chan struct{})
 		var wg sync.WaitGroup
 		var accepted atomic.Int32
@@ -114,11 +111,8 @@ func TestIndependentSubscriptionLifecycleConcurrentAttachAndCloseShareBarrier(t 
 				<-start
 				life := &independentLifecycle{stopped: make(chan struct{}), done: make(chan struct{})}
 				life.onStop = func() { stopped.Add(1); close(life.done) }
-				detach, err := client.AttachSubscription(life)
-				if err != nil {
-					if !errors.Is(err, ethguard.ErrPoolClosed) {
-						t.Errorf("attach race: %v", err)
-					}
+				detach, ok := owner.Attach(life)
+				if !ok {
 					return
 				}
 				accepted.Add(1)
@@ -128,7 +122,7 @@ func TestIndependentSubscriptionLifecycleConcurrentAttachAndCloseShareBarrier(t 
 			})
 		}
 		for range 4 {
-			wg.Go(func() { <-start; client.Close() })
+			wg.Go(func() { <-start; owner.close() })
 		}
 		close(start)
 		done := make(chan struct{})

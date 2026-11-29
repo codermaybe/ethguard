@@ -99,7 +99,7 @@ func traceAggregator(t *testing.T, p *pool.Pool) (*aggregator.Aggregator, *trace
 	if err != nil {
 		t.Fatal(err)
 	}
-	recorded := &traceRecorder{inner: bundle.Stage}
+	recorded := &traceRecorder{inner: bundle.reference.stage}
 	plan.Prepare = recorded.observe
 	return aggregator.New(p, mustCorroboration(t, rpc.CorroborationMajority, 2), aggregator.WithPlans(map[string]rpcengine.ReadPlan{
 		methods.MethodGetBalance: plan,

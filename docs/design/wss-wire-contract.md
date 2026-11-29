@@ -6,7 +6,7 @@ adapter 文件已存在；本文不再保留完成阶段的逐提交计划，也
 
 本文件拥有 WSS wire、物理连接生命周期和实现范围；共享双工状态机由
 `internal/transport/streamrpc` 实现，合同归 [transport-contract.md](transport-contract.md)。JSON-RPC 语义由
-`internal/rpcwire` 独占。订阅聚合由 [subscription-contract.md](subscription-contract.md)
+`internal/transport/rpcwire` 独占。订阅聚合由 [subscription-contract.md](subscription-contract.md)
 拥有；真实 provider 的 dated observations 与未观察项由
 [wss-provider-evidence.md](wss-provider-evidence.md) 拥有，不能反向扩大兼容性承诺。
 
@@ -173,7 +173,7 @@ Subscribe 的调用 context 只约束建立；直接 OpenNotificationStream 的 
 | RFC6455、malformed、长度/UTF-8/read limit、分片 | `websocket_frame_test.go`、`websocket_frame_fuzz_test.go` |
 | 单 reader、控制帧、写串行化与连接失败 | `websocket_connection_test.go`、`write_wedge_test.go` |
 | pending demux、取消、Close、不重放、presence 与通知隔离 | `../streamrpc/{call_contract,lifecycle,message_conn_contract}_test.go`；WSS `wss_contract_test.go`、`lifecycle_test.go`、`notification_test.go` 保留真实连接验证 |
-| 通知版本/形状/presence、原文所有权、FIFO终态、unary隔离、建立失败清理 | `internal/rpcwire/notification_test.go`、`../streamrpc/notification_protocol_test.go` |
+| 通知版本/形状/presence、原文所有权、FIFO终态、unary隔离、建立失败清理 | `internal/transport/rpcwire/notification_test.go`、`../streamrpc/notification_protocol_test.go` |
 | 通知字节/条数上限、pre-bind总额、租约交接、生产失败后主动释放 | `../streamrpc/notification_budget_test.go`、`../streamrpc/notification_pending_test.go`；历史验收不替代各次变更检查 |
 | 外部实现互操作 | `gorilla_interop_test.go`；测试 peer 不能充当真实 provider 证据 |
 

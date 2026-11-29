@@ -146,7 +146,7 @@ func LoadFile(path string, opts ...Option) (*Client, error)
 在已验收的 `rpcwire.DecodeSubscriptionNotification` 基础上，将 `internal/transport/wss/wss.go` 中传输无关的双工 RPC 状态机抽为独立切片 `internal/transport/streamrpc`：
 
 - **职责划分**：
-  - `internal/rpcwire`：独占 JSON-RPC 2.0 请求编码、响应校验、协议错误 presence 与 `DecodeSubscriptionNotification`；
+  - `internal/transport/rpcwire`：独占 JSON-RPC 2.0 请求编码、响应校验、协议错误 presence 与 `DecodeSubscriptionNotification`；
   - `internal/transport/streamrpc`：独占 `pending` 表、request-ID demux、`NotificationStream`、有界队列与 `Release` 租约、pre-bind 未知 ID 缓冲与预算、setup 取消清理、graceful `Close` / `drainCloseIfSettled` / `abort` 及 `ChainID`；**严禁 import `wss` 或 `ipc`**，不负责自动重连或重放；
   - `internal/transport/wss`：保留 RFC6455 握手、帧 codec、控制帧与物理 `Conn` + 薄包装；
   - `internal/transport/ipc`：保留平台拨号、有界 JSON 帧扫描器与物理 `Conn` + 薄包装。
@@ -210,7 +210,7 @@ type MessageConn interface {
 - 允许依赖：`ethguard`、`ethapi`、`rpc`、`go-ethereum` 业务类型（`common`、`core/types`、`ethereum`）；转换校验可用 `trie.NewStackTrie` 配合 `types.DeriveSha` 复核内容承诺，使用 `crypto.ValidateSignatureValues` 及 `common/hexutil` 处理签名与编码边界；这些算法／编码依赖逐项进入白名单。完整对齐 `BlockReceipts`/`SimulateV1` 签名所需的 `go-ethereum/rpc.BlockNumberOrHash` 与 `ethclient.SimulateOptions` 仅在 `ethadapter` 精确声明并锁定白名单。
 - **硬性隔离（纳入 `architecture_interlock_test.go` 与 Windows 交叉构建检查）**：
   - 核心包（根 `ethguard`、`ethapi`、`rpc`、`config`、`observe`、`internal/*`）**永远禁止 import `ethadapter`**；
-  - `ethadapter` **禁止直接 import 本仓库任何 `internal/*` 包**（所有数据经公开 `ethguard` / `ethapi` / `rpc` 消费）；
+  - `ethadapter` 经公开的 `ethguard`、`ethapi` 和 `rpc` 消费业务数据，内部依赖限于 `internal/subscription/bridge`；
   - `go list -deps . ./internal/runtime ./ethapi ./internal/transport/wss` 的 link-time gate 保持零 `ethadapter`、零 `ethclient`、零 `bind/v2`（`bind/v2` 接口满足性断言放 `ethadapter` 的 `_test.go`）。
 
 ### 5.2 极简公开 API（零选择开关）
@@ -318,19 +318,12 @@ func DefaultReceiptsSubscriptionPolicy() ReceiptsSubscriptionPolicy
 
 仅有 core 的生命周期取消与 pool 关闭不能证明外围 channel 发送协程已经退出。S6 已增加订阅专用的生命周期登记边界，由 `ethadapter` 自动使用；它不是用户配置选项，也不改变订阅建流 context 的作用域。直接创建的原生流不隐式登记，仍通过各自 `Close()` 等待完整清理。
 
-```go
-// ethguard 根包：仅用于把外围订阅交付接入同一个关闭屏障。
-type SubscriptionLifecycle interface {
-    Stop()                 // 幂等、非阻塞；取消建流并解除发送阻塞
-    Done() <-chan struct{} // 固定 channel；原生 Close、交付协程退出、Err 关闭均完成后关闭
-}
-func (c *Client) AttachSubscription(life SubscriptionLifecycle) (detach func(), err error)
-```
+适配器通过 `internal/subscription/bridge` 将交付 worker 随建立 context 传入原生订阅入口。原生入口在建流前登记该 worker，并把交付进度关联到同一条原生状态记录。
 
-- 登记与 `Client.Close()` 在同一锁下协调；开始关闭后拒绝新登记。适配器先登记可取消的建流生命周期，再开始原生建流，建流失败同样必须完成 `Done`。
+- 登记与 `Client.Close()` 在同一锁下协调，开始关闭后拒绝新登记。建流失败同样必须完成 `Done`。
 - `Close()` 先封闭登记、取消 owner 并对全部已登记项执行 `Stop()`，再关闭 pool、等待全部 `Done`。调用 `Stop`、等待 `Done` 以及原生 `Close` 均不得持有登记锁；并发重复 `Close()` 共享最终完成屏障。
 - `detach` 只在 `Done` 已关闭后移除登记；它不能使尚未结束的交付逃离 core 关闭屏障。实现须覆盖登记／建流／解除登记与 `Close` 的并发测试。
-- root 仅依赖上述小接口，永远不引用 `ethadapter`；不把这一需求扩展成通用任务管理器。适配器审计回调不得在被登记的工作中重入 `Close()`，沿用 §5.3 的观测合同。
+- 原生客户端与适配器共同依赖内部桥接包。适配器审计回调沿用 §5.3 的观测合同，避免在已登记的工作中重入 `Close()`。
 - 有界交接队列满时须终止订阅并报告资源错误，原生读取不能无限等待发送方腾位。这样即使用户永久不读 channel，终态和停止路径也仍可推进。
 - 三类原生订阅增加 `Terminated() <-chan struct{}` 与 `TerminalError() error` 只读观察：信号在 producer 确立终态时关闭，不等待 FIFO 排空或网络清理；错误原因在该信号关闭后稳定，不因 `Next` 消费终态或 `Close` 清理改变。`Next` 原有 FIFO 排空行为与 `Close` 完成屏障保持各自职责。适配器通过该信号独立中断用户发送，不能把原 `EventQueue.Done()` 的排空／abort 信号当作 producer 终态。
 - 桥预算必须覆盖移交后的完整事件、转换过程工作区和待发送 geth 对象；固定队列条数不替代字节上界，不先做无界序列化再检查大小。
@@ -345,7 +338,7 @@ func (c *Client) AttachSubscription(life SubscriptionLifecycle) (detach func(), 
 
 | 顺序 | 切片 | 改动模块 | 核心验收门禁 |
 |---|---|---|---|
-| **S0** | （已验收）WSS 通知信封校验与终止合同 | `internal/rpcwire`、`internal/transport/wss` | 缺失/非 `"2.0"` `jsonrpc` 或带 `id` 的通知被拒绝；首次终止者拥有失败原因、graceful closing 期间仍允许真实故障 abort；合法通知/预算/取消无回归。 |
+| **S0** | （已验收）WSS 通知信封校验与终止合同 | `internal/transport/rpcwire`、`internal/transport/wss` | 缺失/非 `"2.0"` `jsonrpc` 或带 `id` 的通知被拒绝；首次终止者拥有失败原因、graceful closing 期间仍允许真实故障 abort；合法通知/预算/取消无回归。 |
 | **S1** | 单源业务 Reference 与统一入口（方案 X + A1） | `internal/rpcengine`、`internal/runtime`、root `dial.go`/`client.go`/`execution.go`/`block_reads.go` | `Dial`/`DialContext`/`Open`/`OpenContext` 统一 1+ 端点且保持惰性、退役 `DialUncorroborated`；单源 HTTP/WSS 跑通 `latest`/`safe`/`finalized`/`BlockNumber`/`EstimateGas`/`FilterLogs`；单源 + `WithFinalizedAnchoring` 构造期拒；独立 `Anchor*` 仍要求 `Corroborated`；多源不因可用源减少降级且 Median/Local/pending-local/Write 既有合同不变；重复端点不坍缩。 |
 | **S2** | 统一端点解析、极简 `config` 与订阅能力声明 | `internal/endpoint`、`config`、`internal/pool`、`internal/runtime` | YAML 省略 `transport`/`id` 可用且自动 `rpc-N` 跳号；消除 `Validate`/`Compose` 矛盾；IPC 多拼写去重 + 相对路径构造期按 `cwd` 冻结（改 `cwd` 不偏离）；`geth.ipc`/`http:/node`/`https:node`/`localhost:8545/path` 均明确拒绝；`SubscriptionSources` 按构造期不可变能力筛选。 |
 | **S3** | 共享双工核抽取 | `internal/transport/streamrpc`、`internal/transport/wss`、依赖互锁 | `MessageConn` 全部 5 条所有权/写结果真值表合同测试通过；S0 首次终止者与 graceful closing 期间真实故障 abort 合同不回归；WSS 全套合同/race/fuzz/互操作零回归；WSS 仍零第三方依赖。 |

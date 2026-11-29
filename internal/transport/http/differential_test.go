@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/codermaybe/ethguard/internal/rpcwire"
 	gethadapter "github.com/codermaybe/ethguard/internal/testkit/gethoracle"
 	"github.com/codermaybe/ethguard/internal/transport"
+	"github.com/codermaybe/ethguard/internal/transport/rpcwire"
 	"github.com/codermaybe/ethguard/rpc"
 )
 

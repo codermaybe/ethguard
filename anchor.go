@@ -26,29 +26,6 @@ func anchorResult(ref rpc.ReferenceEvidence, err error) CallResult {
 	}}
 }
 
-// attachEstablishedReference carries a composite read's successfully
-// established anchor evidence onto the business decision. The top-level
-// decision keeps stating the business phase — the reference's supporters
-// never join the business source tables — but the prerequisite the read
-// actually rode stays visible on Decision.Reference for both success and
-// later business failure.
-func attachEstablishedReference(decision *rpc.Decision, ref rpc.ReferenceEvidence) {
-	if decision != nil && decision.Reference == nil {
-		decision.Reference = anchorReference(ref)
-	}
-}
-
-// anchorReference exposes a failed establishment's evidence for a composite
-// read's result: whatever the anchor round formed travels on the decision.
-// A zero evidence maps to nil.
-func anchorReference(ref rpc.ReferenceEvidence) *rpc.ReferenceEvidence {
-	if ref.Status == rpc.Unknown && ref.Hash == "" && ref.Height == 0 && len(ref.Faults) == 0 && len(ref.SourceFaults) == 0 && len(ref.CollectionFaults) == 0 && len(ref.Sources) == 0 && len(ref.Participants) == 0 && len(ref.Support) == 0 && len(ref.Reject) == 0 && ref.Adjudication.Basis == 0 && ref.Adjudication.Required == 0 && len(ref.Adjudication.Candidates) == 0 && ref.Adjudication.Reason == rpc.ReasonUnassessed {
-		return nil
-	}
-	evidence := ref.Clone()
-	return &evidence
-}
-
 // AnchorBlockHash returns a newly established corroborated block reference
 // behind moving-tag reads through the library-owned anchor strategy.
 func (c *Client) AnchorBlockHash(ctx context.Context) (string, CallResult, error) {

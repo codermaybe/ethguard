@@ -1,4 +1,4 @@
-package ethguard
+package runtime
 
 import (
 	"testing"
@@ -10,12 +10,12 @@ import (
 // The composition root owns the corroboration default: a multi-upstream
 // client runs majority with the support floor of two (decision 0029), a
 // single-upstream client forwards with no floor (decision 0030). The
-// derivation lives in internal/runtime's composition; these facade tests pin
-// it end to end, so a silent change to either default fails here first.
+// derivation lives in internal/runtime's composition; these tests pin
+// the composed runtime, so a silent change to either default fails here first.
 // Verification ownership and gates are recorded in
 // docs/design/method-verification-pipeline.md.
 func TestDefaultCorroborationFloorIsTwo(t *testing.T) {
-	client, err := Open(Config{Upstreams: []config.Upstream{
+	client, err := Compose(Composition{Upstreams: []config.Upstream{
 		{ID: "a", Endpoint: "http://a.example"},
 		{ID: "b", Endpoint: "http://b.example"},
 	}})
@@ -23,7 +23,7 @@ func TestDefaultCorroborationFloorIsTwo(t *testing.T) {
 		t.Fatalf("multi-upstream client construction failed: %v", err)
 	}
 	t.Cleanup(client.Close)
-	snap := client.corrob
+	snap := client.corroboration
 	if snap.Mode != rpc.CorroborationMajority {
 		t.Fatalf("mode = %v, want majority", snap.Mode)
 	}
@@ -31,19 +31,19 @@ func TestDefaultCorroborationFloorIsTwo(t *testing.T) {
 		t.Fatalf("support floor = %d, want the frozen default 2", snap.Floor)
 	}
 	if client.Mode() != rpc.CorroborationMajority {
-		t.Fatalf("public mode = %v, want majority", client.Mode())
+		t.Fatalf("runtime mode = %v, want majority", client.Mode())
 	}
 }
 
 func TestSingleUpstreamCorroborationForwardsWithoutFloor(t *testing.T) {
-	client, err := Open(Config{Upstreams: []config.Upstream{
+	client, err := Compose(Composition{Upstreams: []config.Upstream{
 		{ID: "single", Endpoint: "http://a.example"},
 	}})
 	if err != nil {
 		t.Fatalf("single-upstream client construction failed: %v", err)
 	}
 	t.Cleanup(client.Close)
-	snap := client.corrob
+	snap := client.corroboration
 	if snap.Mode != rpc.CorroborationForwarded {
 		t.Fatalf("mode = %v, want forwarded", snap.Mode)
 	}

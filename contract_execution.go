@@ -37,7 +37,6 @@ func (c *Client) callContractExec(ctx context.Context, msg ethapi.CallMsg, block
 	}
 	decision, err := c.callTyped(ctx, methods.MethodCall, call, blockArg)
 	if err != nil {
-		decision.Value = nil
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
 	data, err := decodeCallDecision(decision)
@@ -61,7 +60,6 @@ func (c *Client) callContractAtHashExec(ctx context.Context, msg ethapi.CallMsg,
 	}
 	decision, err := c.callTyped(ctx, methods.MethodCall, call, hashBlockArg(blockHash))
 	if err != nil {
-		decision.Value = nil
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
 	data, err := decodeCallDecision(decision)
@@ -79,7 +77,6 @@ func (c *Client) pendingCallContractExec(ctx context.Context, msg ethapi.CallMsg
 	}
 	decision, err := c.callTyped(ctx, methods.MethodCall, call, "pending")
 	if err != nil {
-		decision.Value = nil
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
 	data, err := decodeCallDecision(decision)
@@ -195,7 +192,6 @@ func (c *Client) estimateGasExec(ctx context.Context, msg ethapi.CallMsg) (uint6
 	}
 	decision, err := c.callTyped(ctx, methods.MethodEstimateGas, call, "latest")
 	if err != nil {
-		decision.Value = nil
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
 	gas, err := typed.DecodeGasEstimate(decision.Value)
@@ -245,7 +241,6 @@ func (c *Client) estimateGasAtBlockHashExec(ctx context.Context, msg ethapi.Call
 func (c *Client) estimateGasWithArgExec(ctx context.Context, call map[string]any, blockArg any) (uint64, CallResult, error) {
 	decision, err := c.callTyped(ctx, methods.MethodEstimateGas, call, blockArg)
 	if err != nil {
-		decision.Value = nil
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
 	gas, err := typed.DecodeGasEstimate(decision.Value)
@@ -283,7 +278,6 @@ func (c *Client) feeHistoryExec(ctx context.Context, blockCount uint64, lastBloc
 	}
 	decision, err := c.callTyped(ctx, methods.MethodFeeHistory, hexutil.EncodeUint64(blockCount), lastRef, rewardPercentiles)
 	if err != nil {
-		decision.Value = nil
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
 	history, projectErr := typed.DecodeFeeHistory(decision.Value)
@@ -309,7 +303,6 @@ func (c *Client) CreateAccessList(ctx context.Context, msg any, blockNrOrHash ..
 		}
 		decision, err := c.callTyped(opCtx, methods.MethodCreateAccessList, params...)
 		if err != nil {
-			decision.Value = nil
 			return nil, CallResult{Decision: decisionOf(decision)}, err
 		}
 		result, err := typed.DecodeAccessListResult(decision.Value)

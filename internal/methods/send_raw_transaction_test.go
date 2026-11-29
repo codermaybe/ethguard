@@ -1,4 +1,4 @@
-package ethguard
+package methods
 
 import (
 	"context"
@@ -50,7 +50,7 @@ func TestWriteAnswerPreservesErrorData(t *testing.T) {
 				}
 				source := rpc.SourceRef{Name: "source"}
 				response := rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.ProtocolAnswer(err)}
-				answer := writeAnswer(source, &response)
+				answer := InterpretSendRawTransaction(source, &response)
 				if answer.Source != source || answer.Hash != "" || answer.Rejection == nil {
 					t.Fatalf("protocol error misclassified: %+v", answer)
 				}
@@ -67,7 +67,7 @@ func TestWriteAnswerPreservesErrorData(t *testing.T) {
 				if t.Failed() {
 					return
 				}
-				second := writeAnswer(source, &response)
+				second := InterpretSendRawTransaction(source, &response)
 				if len(rejection.Data) > 0 {
 					rejection.Data[0] = '!'
 					if string(second.Rejection.Data) != tc.data {
@@ -94,6 +94,9 @@ func TestWriteAnswerClassification(t *testing.T) {
 		hash        string
 	}{
 		{"hash", `"` + hash + `"`, nil, strings.ToLower(hash)},
+		{"uppercase prefix", `"0X` + hash[2:] + `"`, nil, strings.ToLower(hash)},
+		{"bare hash", `"` + hash[2:] + `"`, nil, strings.ToLower(hash[2:])},
+		{"non-hex hash", `"0xgg` + hash[4:] + `"`, nil, ""},
 		{"invalid result", `"already known"`, nil, ""},
 		{"null result", `null`, nil, ""},
 		{"silence", "", nil, ""},
@@ -106,7 +109,7 @@ func TestWriteAnswerClassification(t *testing.T) {
 				response.Exchange.Progress = rpc.ExchangeCompleted
 				response.Answer = rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(tc.value)}
 			}
-			got := writeAnswer(source, &response)
+			got := InterpretSendRawTransaction(source, &response)
 			if got.Source != source || got.Hash != tc.hash || got.Rejection != nil {
 				t.Fatalf("answer=%+v, want hash %q without rejection", got, tc.hash)
 			}
@@ -128,7 +131,7 @@ func TestWritePreservesMissingAndCanceledAnswers(t *testing.T) {
 		{"completed result then canceled", rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted, Cause: context.Canceled}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"` + hash + `"`)}}, rpc.AnswerResult, rpc.ReasonUnassessed, rpc.ErrNoValidResponse},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			answer := writeAnswer(rpc.SourceRef{ID: "a"}, &tc.response)
+			answer := InterpretSendRawTransaction(rpc.SourceRef{ID: "a"}, &tc.response)
 			answer.Attempted = true
 			decision, err := rpcengine.ResolveWriteBroadcast(1, rpcengine.Corroboration{Floor: 1}, hash, []rpc.SourceAnswer{answer}, nil)
 			if !errors.Is(err, tc.want) || decision.Adjudication.Reason != tc.reason || decision.Status != rpc.WriteUnconfirmed {

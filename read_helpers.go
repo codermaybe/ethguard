@@ -5,9 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
-	"strings"
 
-	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 
 	"github.com/codermaybe/ethguard/ethapi"
@@ -22,7 +20,7 @@ import (
 // the two never share a requirement carrier. Forwarded mode and the
 // pending-local route keep their documented exemptions.
 func (c *Client) callTyped(ctx context.Context, method string, params ...any) (rpc.Decision, error) {
-	return c.aggregator.AggregateStrict(ctx, rpc.Request{Method: method, Params: params})
+	return c.runtime.ReadStrict(ctx, rpc.Request{Method: method, Params: params})
 }
 
 // aggregateInto runs one corroborated read and decodes the resolved value
@@ -32,7 +30,6 @@ func (c *Client) callTyped(ctx context.Context, method string, params ...any) (r
 func aggregateInto[T any](ctx context.Context, c *Client, method string, params ...any) (*T, rpc.Decision, error) {
 	decision, err := c.callTyped(ctx, method, params...)
 	if err != nil {
-		decision.Value = nil
 		return nil, decision, err
 	}
 	var out T
@@ -62,7 +59,6 @@ func readQuantity(ctx context.Context, c *Client, method string, params ...any) 
 func readQuantityExec(ctx context.Context, c *Client, method string, params ...any) (*big.Int, CallResult, error) {
 	decision, err := c.callTyped(ctx, method, params...)
 	if err != nil {
-		decision.Value = nil
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
 	value, projectErr := c.decodedQuantity(method, decision)
@@ -141,39 +137,6 @@ func hashBlockArg(blockHash ethapi.Hash) map[string]any {
 		"blockHash":        string(blockHash),
 		"requireCanonical": false,
 	}
-}
-
-// freezeBlockReference re-validates one caller-supplied generated reference
-// through the generated constructor and returns the frozen canonical value.
-// Directly constructed unions can select zero or several branches; the
-// marshal-reparse cycle is the single acceptance gate before any wire
-// spelling is derived.
-func freezeBlockReference(blockRef ethapi.BlockReference) (ethapi.BlockReference, error) {
-	raw, err := json.Marshal(blockRef)
-	if err != nil {
-		return ethapi.BlockReference{}, fmt.Errorf("ethguard: block reference: %w", ErrInvalidRequest)
-	}
-	frozen, err := ethapi.NewBlockReference(raw)
-	if err != nil {
-		return ethapi.BlockReference{}, fmt.Errorf("ethguard: block reference: %w", ErrInvalidRequest)
-	}
-	return frozen, nil
-}
-
-// isBareBlockHash reports whether one bare reference string is the
-// 32-byte-word spelling: exactly "0x" plus 64 lowercase-or-uppercase hex
-// characters. This is the overlap between the quantity and hash anyOf
-// branches, resolved by shape, not by first-match parsing.
-func isBareBlockHash(ref string) bool {
-	if len(ref) != 2+2*common.HashLength || !strings.HasPrefix(ref, "0x") {
-		return false
-	}
-	for _, r := range ref[2:] {
-		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f' || r >= 'A' && r <= 'F') {
-			return false
-		}
-	}
-	return true
 }
 
 // toBlockNumArg mirrors go-ethereum's conversion of a block number argument.

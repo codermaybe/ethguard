@@ -45,7 +45,7 @@ type Composition struct {
 // single-source fleet — decisions 0029 and 0030), the reference establishment
 // resolver, the method catalog, and the aggregate execution pipeline. Dialing
 // each source is deferred until its first call.
-func Compose(in Composition) (*Bundle, error) {
+func Compose(in Composition) (*Runtime, error) {
 	if len(in.Upstreams) == 0 {
 		return nil, fmt.Errorf("at least one upstream is required")
 	}
@@ -121,8 +121,6 @@ func Compose(in Composition) (*Bundle, error) {
 	if err != nil {
 		return nil, err
 	}
-	bundle.Pool = rpcPool
-	bundle.Reference = NewReferenceService(bundle.Stage, corrob)
 	composed = true
 	return bundle, nil
 }

@@ -6,14 +6,11 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
-	"sync/atomic"
-	"time"
 
 	"github.com/codermaybe/ethguard/config"
-	"github.com/codermaybe/ethguard/internal/aggregator"
-	"github.com/codermaybe/ethguard/internal/pool"
-	"github.com/codermaybe/ethguard/internal/rpcengine"
 	"github.com/codermaybe/ethguard/internal/runtime"
+	sub "github.com/codermaybe/ethguard/internal/subscription"
+	"github.com/codermaybe/ethguard/internal/subscription/bridge"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -23,28 +20,10 @@ import (
 // corroboration contract. Multiple goroutines may use one Client concurrently;
 // connections are owned and reused by the internal RPC management pool.
 type Client struct {
-	statusMu       sync.Mutex
-	statusRecords  map[string]*subscriptionRecord
-	statusHistory  []string
-	statusSequence uint64
-	statusDone     chan struct{}
-	statusStop     chan struct{}
-	statusWake     chan struct{}
-	logger         *slog.Logger
-	pool           *pool.Pool
-	aggregator     *aggregator.Aggregator
-	// plans are the read methods driven by explicit execution plans; their
-	// Normalize capability supplies standalone comparison keys.
-	plans map[string]rpcengine.ReadPlan
-	// reference is the runtime-owned anchor establishment service; the facade
-	// only queries it (AnchorBlockHash and friends), never replaces it.
-	reference *runtime.ReferenceService
-	// corrob is the construction-time adjudication rule; callers do not
-	// configure its mode or support floor.
-	corrob rpcengine.Corroboration
-	// collectTimeout bounds each write and diagnostic fan-out; the read aggregator owns its
-	// own copy supplied at construction.
-	collectTimeout time.Duration
+	subscriptionStatus *sub.StatusTracker
+	delivery           bridge.Registry
+	logger             *slog.Logger
+	runtime            *runtime.Runtime
 	// lifeCtx is the owner lifecycle signal: Close cancels it with the
 	// ErrPoolClosed cause, every public operation's merged context watches
 	// it, and in-flight network work converges without depending on what
@@ -56,10 +35,6 @@ type Client struct {
 	// cancellation, and the shared pool close — a single atomic step;
 	// concurrent and repeated calls share the same complete close barrier.
 	closeOnce sync.Once
-	// closed is the closed mark new operations gate on.
-	closed         atomic.Bool
-	subscriptionMu sync.Mutex
-	subscriptions  map[*attachedSubscription]struct{}
 }
 
 // Config configures one execution owner. Endpoints and Upstreams are mutually
@@ -103,7 +78,7 @@ func open(cfg Config) (*Client, error) {
 		logger = observe.NewLog(cfg.Logger)
 	}
 	recorder := observe.Combine(logger, cfg.Recorder)
-	runtimeBundle, err := runtime.Compose(runtime.Composition{
+	engine, err := runtime.Compose(runtime.Composition{
 		ChainID:   normalized.ChainID,
 		Upstreams: normalized.Upstreams,
 		Recorder:  recorder,
@@ -113,21 +88,17 @@ func open(cfg Config) (*Client, error) {
 	}
 	lifeCtx, cancelLife := context.WithCancelCause(context.Background())
 	return &Client{
-		pool:           runtimeBundle.Pool,
-		aggregator:     runtimeBundle.Aggregator,
-		plans:          runtimeBundle.Plans,
-		reference:      runtimeBundle.Reference,
-		corrob:         runtimeBundle.Corroboration,
-		collectTimeout: 0,
-		logger:         cfg.Logger,
-		lifeCtx:        lifeCtx,
-		cancelLife:     cancelLife,
+		runtime:            engine,
+		logger:             cfg.Logger,
+		subscriptionStatus: sub.NewStatusTracker(lifeCtx, cfg.Logger, statusError),
+		lifeCtx:            lifeCtx,
+		cancelLife:         cancelLife,
 	}, nil
 }
 
 // VotingMembers reports the currently configured membership. It is a
 // diagnostic snapshot; an invocation already in flight keeps its own basis.
-func (c *Client) VotingMembers() int { return c.pool.Len() }
+func (c *Client) VotingMembers() int { return c.runtime.VotingMembers() }
 
 // Normalize reduces one raw response through the owning method's canonical
 // form — the single owner of value parsing for a corroborated method.
@@ -135,11 +106,7 @@ func (c *Client) VotingMembers() int { return c.pool.Len() }
 // method normalizes through its plan's resolver; an unregistered method has
 // no canonical form and fails the call.
 func (c *Client) Normalize(method string, raw json.RawMessage) (string, error) {
-	plan, ok := c.plans[method]
-	if !ok {
-		return "", fmt.Errorf("ethguard: %s has no canonical normalizer: %w", method, rpc.ErrInvalidRequest)
-	}
-	return plan.Normalize(raw)
+	return c.runtime.Normalize(method, raw)
 }
 
 // Close stops the client: it marks the client closed, cancels the owner
@@ -154,35 +121,20 @@ func (c *Client) Normalize(method string, raw json.RawMessage) (string, error) {
 // does not wait for callers to finish processing already received results.
 func (c *Client) Close() {
 	c.closeOnce.Do(func() {
-		c.subscriptionMu.Lock()
-		c.closed.Store(true)
-		attached := make([]*attachedSubscription, 0, len(c.subscriptions))
-		for entry := range c.subscriptions {
-			attached = append(attached, entry)
+		stopDelivery, waitDelivery := c.delivery.Seal()
+		c.cancelLife(ErrPoolClosed)
+		stopDelivery()
+		c.runtime.Close()
+		waitDelivery()
+		if c.subscriptionStatus != nil {
+			c.subscriptionStatus.Close()
 		}
-		c.subscriptions = nil
-		c.subscriptionMu.Unlock()
-		c.cancelLife(pool.ErrClosed)
-		for _, entry := range attached {
-			entry.life.Stop()
-		}
-		c.pool.Close()
-		for _, entry := range attached {
-			<-entry.done
-		}
-		c.statusMu.Lock()
-		if c.statusStop != nil {
-			close(c.statusStop)
-		}
-		c.statusMu.Unlock()
-		// A host log handler may itself call Close. The bounded status logger
-		// finishes independently; joining it here would wait on that handler.
 	})
 }
 
 // isClosed reports the closed mark new operations gate on.
-func (c *Client) isClosed() bool { return c.closed.Load() }
+func (c *Client) isClosed() bool { return c.delivery.Closed() }
 
 // Mode reports the internally selected adapter route. It is derived from the
 // configured source count and cannot be changed by callers.
-func (c *Client) Mode() rpc.CorroborationMode { return c.corrob.Mode }
+func (c *Client) Mode() rpc.CorroborationMode { return c.runtime.Mode() }

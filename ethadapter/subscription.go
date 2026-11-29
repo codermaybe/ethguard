@@ -8,6 +8,7 @@ import (
 
 	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/subscription/bridge"
 	ethereum "github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/core/types"
 )
@@ -72,7 +73,7 @@ type deliveryBatch[T any] struct {
 }
 
 type channelSubscription[T any] struct {
-	progress        *ethguard.SubscriptionDelivery
+	delivery        *bridge.Setup
 	life            context.Context
 	cancel          context.CancelFunc
 	done            chan struct{}
@@ -85,7 +86,6 @@ type channelSubscription[T any] struct {
 	coreErr         error
 	adapterErr      error
 	terminalRelease func()
-	detach          func()
 }
 
 func newChannelSubscription[T any]() *channelSubscription[T] {
@@ -114,7 +114,7 @@ func (s *channelSubscription[T]) stop(coreErr, adapterErr error) bool {
 	return accepted
 }
 func (s *channelSubscription[T]) complete() {
-	s.progress.Stop(s.coreErr, s.adapterErr)
+	s.delivery.Stop(s.coreErr, s.adapterErr)
 	if s.cause != nil {
 		// Enqueueing in the caller-visible buffered channel transfers ownership;
 		// completion does not wait for the caller to receive or acknowledge it.
@@ -127,9 +127,7 @@ func (s *channelSubscription[T]) complete() {
 	s.cause, s.coreErr, s.adapterErr = nil, nil, nil
 	close(s.err)
 	close(s.done)
-	if s.detach != nil {
-		s.detach()
-	}
+	s.delivery.Detach()
 }
 func (s *channelSubscription[T]) send(ch chan<- T) {
 	for {
@@ -145,7 +143,7 @@ func (s *channelSubscription[T]) send(ch chan<- T) {
 					}
 					select {
 					case ch <- value:
-						s.progress.Delivered()
+						s.delivery.Delivered()
 					case <-s.life.Done():
 						return
 					}
@@ -178,18 +176,8 @@ func startChannel[E, T any](c *Client, ctx context.Context, method string, ch ch
 		return nil, preErr
 	}
 	s := newChannelSubscription[T]()
-	detach, err := c.core.AttachSubscription(s)
-	if err != nil {
-		s.Stop()
-		s.complete()
-		if c.observing() {
-			c.observeSubscription(ctx, method, started, &SubscriptionAudit{Phase: "setup"}, ConversionReport{}, err, nil)
-		}
-		return nil, err
-	}
-	s.detach = detach
 	setupCtx, cancelSetup := context.WithCancel(ctx)
-	setupCtx, s.progress = c.core.TrackSubscriptionDelivery(setupCtx)
+	setupCtx, s.delivery = bridge.WithSetup(setupCtx, s)
 	stopSetup := context.AfterFunc(s.life, cancelSetup)
 	native, err := setup(setupCtx)
 	if err != nil && s.life.Err() != nil {
@@ -310,7 +298,7 @@ func startChannel[E, T any](c *Client, ctx context.Context, method string, ch ch
 					convertedRelease()
 					continue
 				}
-				s.progress.Pending(len(values))
+				s.delivery.Pending(len(values))
 				batch := deliveryBatch[T]{values: values, release: convertedRelease}
 				select {
 				case <-s.life.Done():

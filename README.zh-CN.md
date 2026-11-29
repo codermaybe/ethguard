@@ -2,30 +2,36 @@
 
 [English](README.md) · **简体中文**
 
-EthGuard 是 Go 的多源 Ethereum RPC 客户端。它校验上游响应，将读取锚定到共同区块，再按固定来源集合评估答案。应用提供端点和请求，EthGuard 负责参考点选择、来源延迟处理与有界恢复。
+EthGuard 是面向 Go 应用的 Ethereum 执行层 RPC 客户端。它用你配置的 RPC 端点交叉核对结果。读取指定 `latest` 一类的可变区块标签时，EthGuard 先确定共同参考区块，再按方法规则校验各来源的响应并决定能否返回业务值。
 
-## 拓扑
+例如，配置三个来源后，两个来源对同一区块上的值给出一致回答，第三个超时，要求多数一致的方法仍可成功。若只有一个来源回答，多数门槛仍是两个。只配置一个来源时，客户端照常执行该方法适用的检查，成功的读取标记为 `Forwarded`。`Corroborated` 记录的是所配置来源之间的一致性，证据范围限于这些 RPC 来源。
+
+## 选择客户端
+
+| 客户端 | 调用 | 订阅 |
+| --- | --- | --- |
+| `ethadapter.Client`，适用于 go-ethereum 和 `bind/v2` | geth 类型和熟悉的 `(value, error)` 签名 | 通过 geth channel 交付，路径回撤时以 `ErrReorgDetected` 终止 |
+| `ethguard.Client`，适用于直接读取证据 | 结构化数据使用 `ethapi` 模型，随业务值和错误返回 `CallResult` | 通过 `Next(ctx)` 一次交付路径变化的 `Retracted` 和 `Appended` |
+
+`CallResult` 记录当次调用实际形成的证据，包括参考区块、支持结果的来源和来源故障。适配器将调用委托给原生客户端，负责转换参数、结果和订阅交付。`ethadapter.New(core)` 可以包装已有的原生客户端，`client.Core()` 可以取回适配器背后的实例。两种入口共享这个实例的连接和 `Close` 生命周期。
+
+## 执行拓扑
 
 ```text
-go-ethereum / bind/v2                  Native applications
-          │                                    │
-   ethadapter.Client                           │
-   types + channels                            │
-          └─────────────────┬──────────────────┘
-                      ethguard.Client
-             ethapi · CallResult · atomic reorgs
-                            │
-          common reference · validation · adjudication
-                            │
-                   HTTP(S) · WS(S) · IPC
+ethadapter.Client
+  └─ 委托给 ethguard.Client
+       ├─ internal/runtime
+       │   ├─ 已注册读取 ─▶ internal/aggregator
+       │   ├─ 建立参考点 ─▶ internal/reference
+       │   └─ 写入及原始采样 ─▶ internal/pool
+       └─ internal/subscription
+           ├─ 路径选择 ─▶ internal/reference
+           └─ 由 internal/runtime 提供来源能力
+
+internal/pool ─▶ internal/transport ─▶ HTTP(S) / WS(S) / IPC 来源
 ```
 
-| 接口 | 调用 | 订阅 |
-| --- | --- | --- |
-| `ethadapter.Client` | geth 类型，`(value, error)` | geth channel |
-| `ethguard.Client` | 经过审计补全的生成 `ethapi` 类型，`(value, CallResult, error)` | 原子 `Retracted` + `Appended` 事件 |
-
-两个面共享一个执行所有者。锚定层独立于具体方法，同时服务 RPC 读取与订阅。实现分工见[模块拓扑](docs/design/codebase-topology.md)。
+`internal/runtime` 持有来源池、读取计划和交易提交执行，并从 `internal/methods` 装配方法计划。聚合器在一次调用内执行读取，使用 `internal/rpcengine` 裁决响应。订阅跟踪持续变化的区块路径，并按需交付该路径上的日志或回执。读取和订阅共用 `internal/reference` 的路径选择算法。订阅使用 WebSocket 或 IPC 来源能力。对象校验、类型交付和各执行阶段见[模块拓扑](docs/design/codebase-topology.md)。
 
 ## 使用
 
@@ -43,7 +49,7 @@ balance, err := client.BalanceAt(ctx, common.HexToAddress("0x0000000000000000000
 
 使用 `github.com/codermaybe/ethguard/ethadapter`，配合 geth 的 `common`、`core/types` 包。多个调用和 goroutine 复用同一个客户端；每次调用通过 context 设置总等待期限。[完整示例](examples/basic/main.go)。
 
-`nil` 表示 `latest`：EthGuard 从已验证路径中选择固定多数支持的最高区块，再读取该区块的值。显式高度、哈希及 `safe` / `finalized` 保留原意。单个来源使用 `Forwarded`；多源不会因运行时故障静默退化为单源成功。`Corroborated` 表示来源间互证，不代表 Ethereum 共识或密码学终局性。
+对 `BalanceAt` 来说，`nil` 表示 `latest`。如果三个来源在同一条已验证路径上分别报出 103、102、101，得到两个来源支持的最高区块是 102，客户端会在该区块读取余额。显式高度、哈希以及 `safe`、`finalized` 按各方法的定义处理。详见[参考点契约](docs/design/reference-freshness-policy.md)。
 
 ### 集中配置
 
@@ -68,11 +74,11 @@ if err != nil { return err }
 defer client.Close()
 ```
 
-字段、默认行为、来源命名、日志、指标与审计回调统一见 **[配置总览](config/README.zh-CN.md)**。YAML 可从 [sample.yaml](config/sample.yaml) 开始。
+可以用 `Endpoints` 传入 URL 或 IPC 地址，也可以用 `Upstreams` 给来源命名。YAML 可参考[配置样例](config/sample.yaml)。在 Go 中设置 `Logger` 和 `Recorder`，适配器的审计回调通过 `ethadapter.WithAudit` 添加。详见[配置与观测](docs/design/developer-experience.md#construction-and-ownership)。
 
 ### 订阅
 
-多源订阅至少配置两个 WSS/IPC 来源，上面的配置即可使用。
+多源订阅至少配置两个支持 WebSocket 或 IPC 的来源，上面的配置即可使用。
 
 ```go
 headers := make(chan *types.Header, 16)
@@ -117,7 +123,7 @@ balance, err := client.BalanceAt(callCtx, common.HexToAddress("0x000000000000000
 result, published, captureErr := capture.Result()
 ```
 
-`err` 是业务结论，`captureErr` 描述捕获本身；每次调用使用新的捕获器。可选 `WithSourceEvidence` 为该次调用保留有界原始响应，详见[配置总览](config/README.zh-CN.md#单次调用取证)。
+`err` 表示业务结论，`captureErr` 表示捕获过程中的错误。每次调用使用新的捕获器。需要原始来源响应时，可以在调用前给 context 加上 `WithSourceEvidence` 并指定字节预算。参见[证据示例](examples/migration/main.go)。
 
 原生调用直接返回结果：
 
@@ -129,10 +135,10 @@ defer core.Close()
 balance, result, err := core.BalanceAt(ctx, ethapi.Address("0x000000000000000000000000000000000000dead"), nil)
 ```
 
-`ethguard.Open(cfg)` 使用相同配置。`ethadapter.New(core)` 复用已有 Core；`client.Core()` 返回同一执行所有者。
+也可以用 `ethguard.Open(cfg)` 从同一份配置创建原生客户端。
 
 ## 延伸阅读
 
-- [配置总览](config/README.zh-CN.md) · [YAML 与证据示例](examples/migration/main.go)
+- [配置与诊断](docs/design/developer-experience.md) · [YAML 与证据示例](examples/migration/main.go)
 - [兼容性与 bind/v2](docs/design/go-ethereum-compatibility-policy.md) · [方法覆盖](docs/design/method-transport-coverage.md)
 - [参考点语义](docs/design/reference-freshness-policy.md) · [文档索引](docs/design/README.md)

@@ -497,13 +497,19 @@ func TestTypedBlockByNumberNegativeTagsAnchorFirst(t *testing.T) {
 	defer cancel()
 
 	for num, want := range map[int64]uint64{-2: 16, -4: 17, -3: 18} {
-		block, _, err := client.BlockByNumber(ctx, big.NewInt(num))
+		block, result, err := client.BlockByNumber(ctx, big.NewInt(num))
 		if err != nil {
 			t.Fatalf("BlockByNumber(%d): %v", num, err)
 		}
 		height, heightErr := rpc.ParseHexQuantity(string(block.Number))
 		if heightErr != nil || height != want {
 			t.Fatalf("BlockByNumber(%d) = height %d (%v), want %d (level downgraded?)", num, height, heightErr, want)
+		}
+		decision := result.Decision
+		if decision == nil || decision.Reference == nil || decision.Prepared == nil ||
+			decision.Reference.Hash != string(block.Hash) || decision.BlockRef != string(block.Hash) ||
+			decision.Prepared.Method != methods.MethodGetBlockByHash {
+			t.Fatalf("BlockByNumber(%d) did not retain the pin and prepared hash read: %+v", num, decision)
 		}
 	}
 	seenTags := map[string]bool{}

@@ -8,7 +8,7 @@
 // websocket_frame.go, websocket_connection.go) and implemented on the Go
 // standard library only; see docs/design/wss-wire-contract.md.
 //
-// Response frames are validated by internal/rpcwire, the same project-owned
+// Response frames are validated by internal/transport/rpcwire, the same project-owned
 // codec the native HTTP adapter uses, so protocol errors keep the exact
 // error-data presence (missing, null, value) the wire carried. This adapter
 // does not change any adjudication semantics: method policy, quorum,

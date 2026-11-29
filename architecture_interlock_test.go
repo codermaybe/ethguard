@@ -14,6 +14,7 @@ import (
 )
 
 const modulePath = "github.com/codermaybe/ethguard"
+const subscriptionBridgePath = modulePath + "/internal/subscription/bridge"
 
 func inPackageTree(path, root string) bool {
 	return path == root || strings.HasPrefix(path, root+"/")
@@ -113,7 +114,7 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 
 		if inPackageTree(pkg.ImportPath, modulePath+"/ethadapter") {
 			for imp := range imports {
-				if inPackageTree(imp, modulePath+"/internal") {
+				if inPackageTree(imp, modulePath+"/internal") && imp != subscriptionBridgePath {
 					t.Errorf("adapter %s imports private package %s", pkg.ImportPath, imp)
 				}
 			}
@@ -156,7 +157,7 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 					continue
 				}
 				switch imp {
-				case modulePath, modulePath + "/ethapi", modulePath + "/rpc",
+				case modulePath, modulePath + "/ethapi", modulePath + "/rpc", subscriptionBridgePath,
 					"github.com/ethereum/go-ethereum", "github.com/ethereum/go-ethereum/common",
 					"github.com/ethereum/go-ethereum/core/types", "github.com/ethereum/go-ethereum/crypto",
 					"github.com/ethereum/go-ethereum/trie", "github.com/ethereum/go-ethereum/ethclient", "github.com/ethereum/go-ethereum/rpc":
@@ -174,6 +175,11 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 			}
 		case modulePath:
 			rootUsesRuntime = imports[modulePath+"/internal/runtime"]
+			for _, execution := range []string{"internal/aggregator", "internal/rpcengine"} {
+				if imports[modulePath+"/"+execution] {
+					t.Errorf("root facade imports %s; runtime owns the assembled executor", execution)
+				}
+			}
 
 			if imports[modulePath+"/internal/transport/http"] || imports[modulePath+"/internal/transport/wss"] || imports[modulePath+"/internal/transport/ipc"] {
 				t.Error("root facade imports a concrete transport; the composition root assembles them in internal/runtime")
@@ -250,7 +256,7 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 					continue
 				}
 				switch imp {
-				case modulePath + "/internal/rpcwire", modulePath + "/internal/transport", modulePath + "/rpc":
+				case modulePath + "/internal/transport/rpcwire", modulePath + "/internal/transport", modulePath + "/rpc":
 				default:
 					t.Errorf("streamrpc imports %s; duplex RPC must depend only on its wire codec and neutral ports", imp)
 				}
@@ -399,7 +405,11 @@ func TestSubscriptionOwnerSurface(t *testing.T) {
 			continue
 		}
 		if method.Recv == nil || len(method.Recv.List) != 1 {
-			t.Errorf("root subscription entry retains private helper %s", method.Name.Name)
+			switch method.Name.Name {
+			case "DefaultHeadSubscriptionPolicy", "DefaultLogsSubscriptionPolicy", "DefaultReceiptsSubscriptionPolicy":
+			default:
+				t.Errorf("root subscription entry retains private helper %s", method.Name.Name)
+			}
 			continue
 		}
 		receiver, ok := method.Recv.List[0].Type.(*ast.StarExpr)

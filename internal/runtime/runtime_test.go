@@ -21,18 +21,18 @@ func TestBuildAssemblesRegisteredRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bundle.Aggregator == nil {
+	if bundle.aggregator == nil {
 		t.Fatal("runtime bundle has no aggregator")
 	}
 	// The default registry drives every registered method from its explicit
 	// execution plan and generates no decorator chains: the plans partition
 	// the whole catalog, and the policy registry stays empty for unknown
 	// methods' transparent forwarding.
-	if len(bundle.Plans) != len(methods.RegisteredNames()) {
-		t.Fatalf("runtime registered %d plans, want %d", len(bundle.Plans), len(methods.RegisteredNames()))
+	if len(bundle.plans) != len(methods.RegisteredNames()) {
+		t.Fatalf("runtime registered %d plans, want %d", len(bundle.plans), len(methods.RegisteredNames()))
 	}
 	for _, method := range methods.RegisteredNames() {
-		if err := bundle.Plans[method].ValidateExecution(); err != nil {
+		if err := bundle.plans[method].ValidateExecution(); err != nil {
 			t.Fatalf("runtime omitted the %s plan", method)
 		}
 	}

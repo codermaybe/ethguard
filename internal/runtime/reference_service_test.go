@@ -23,8 +23,8 @@ func composedReferenceService(t *testing.T, nodes []*rpctest.Node) *ReferenceSer
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(bundle.Pool.Close)
-	return bundle.Reference
+	t.Cleanup(bundle.pool.Close)
+	return bundle.reference
 }
 
 func TestComposedReferenceServicePreservesRequestedTags(t *testing.T) {

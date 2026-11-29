@@ -6,8 +6,45 @@ import (
 
 	"github.com/codermaybe/ethguard/ethapi"
 	sub "github.com/codermaybe/ethguard/internal/subscription"
-	"github.com/codermaybe/ethguard/rpc"
+	"github.com/codermaybe/ethguard/internal/subscription/bridge"
 )
+
+// SubscriptionMemoryBudget admits ownership transferred by NextWithBudget.
+// Reserve must be nonblocking and must not synchronously Close the same stream.
+// Its returned release must be idempotent.
+type SubscriptionMemoryBudget = sub.MemoryBudget
+
+// DefaultHeadSubscriptionPolicy returns the bounded Head preset.
+func DefaultHeadSubscriptionPolicy() HeadSubscriptionPolicy {
+	return sub.DefaultHeadSubscriptionPolicy()
+}
+
+// DefaultLogsSubscriptionPolicy returns the bounded live-logs preset.
+func DefaultLogsSubscriptionPolicy() LogsSubscriptionPolicy {
+	return sub.DefaultLogsSubscriptionPolicy()
+}
+
+// DefaultReceiptsSubscriptionPolicy returns the bounded receipt preset.
+func DefaultReceiptsSubscriptionPolicy() ReceiptsSubscriptionPolicy {
+	return sub.DefaultReceiptsSubscriptionPolicy()
+}
+
+// beginSubscription attaches built-in channel delivery before native setup
+// starts and binds both forms of progress to one status entry.
+func (c *Client) beginSubscription(ctx context.Context, method string) (context.Context, *sub.DeliveryStatus, error) {
+	setup := bridge.FromContext(ctx)
+	if setup == nil {
+		ctx, progress := c.subscriptionStatus.Start(ctx, method, false)
+		return ctx, progress, nil
+	}
+	detach, ok := c.delivery.Attach(setup.Worker())
+	if !ok {
+		return ctx, nil, ErrPoolClosed
+	}
+	ctx, progress := c.subscriptionStatus.Start(ctx, method, true)
+	setup.Bind(detach, progress)
+	return ctx, progress, nil
+}
 
 // subscriptionSources captures the fixed bounded-subscription membership used by one
 // subscription. The returned identities are stable for the pool lifetime;
@@ -16,15 +53,7 @@ func (c *Client) subscriptionSources() ([]sub.Source, error) {
 	if c.isClosed() {
 		return nil, ErrPoolClosed
 	}
-	sources, err := c.pool.SubscriptionSources()
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", rpc.ErrInvalidRequest, err)
-	}
-	out := make([]sub.Source, len(sources))
-	for i, source := range sources {
-		out[i] = source
-	}
-	return out, nil
+	return c.runtime.SubscriptionSources()
 }
 
 // SubscribeNewHead opens a typed stream of atomic path changes.
@@ -36,7 +65,10 @@ func (c *Client) SubscribeNewHead(ctx context.Context, policies ...HeadSubscript
 	if len(policies) == 1 {
 		policy = policies[0]
 	}
-	ctx, progress := c.startSubscriptionStatus(ctx, "eth_subscribe:newHeads")
+	ctx, progress, err := c.beginSubscription(ctx, "eth_subscribe:newHeads")
+	if err != nil {
+		return nil, err
+	}
 	stream, err := sub.NewHead(c.lifeCtx, ctx, c.subscriptionSources, policy, c.Mode())
 	if err != nil {
 		progress.StopCore(err)
@@ -57,7 +89,10 @@ func (c *Client) SubscribeFilterLogs(ctx context.Context, q ethapi.FilterQuery, 
 	if len(policies) == 1 {
 		policy = policies[0]
 	}
-	ctx, progress := c.startSubscriptionStatus(ctx, "eth_subscribe:logs")
+	ctx, progress, err := c.beginSubscription(ctx, "eth_subscribe:logs")
+	if err != nil {
+		return nil, err
+	}
 	stream, err := sub.NewLogs(c.lifeCtx, ctx, c.subscriptionSources, q, policy, c.Mode())
 	if err != nil {
 		progress.StopCore(err)
@@ -77,7 +112,10 @@ func (c *Client) SubscribeTransactionReceipts(ctx context.Context, q *ethapi.Tra
 	if len(policies) == 1 {
 		policy = policies[0]
 	}
-	ctx, progress := c.startSubscriptionStatus(ctx, "eth_subscribe:transactionReceipts")
+	ctx, progress, err := c.beginSubscription(ctx, "eth_subscribe:transactionReceipts")
+	if err != nil {
+		return nil, err
+	}
 	stream, err := sub.NewReceipts(c.lifeCtx, ctx, c.subscriptionSources, q, policy, c.Mode())
 	if err != nil {
 		progress.StopCore(err)

@@ -13,7 +13,7 @@ import (
 	"strings"
 
 	"github.com/codermaybe/ethguard/internal/methods"
-	"github.com/codermaybe/ethguard/internal/rpcwire"
+	"github.com/codermaybe/ethguard/internal/transport/rpcwire"
 	"github.com/codermaybe/ethguard/rpc"
 )
 

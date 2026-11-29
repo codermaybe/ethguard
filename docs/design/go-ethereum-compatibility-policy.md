@@ -8,7 +8,7 @@
 | `ethguard.Client` | 生成 `ethapi` 模型、业务值与 `CallResult`；原生连续路径订阅 | 需要逐次裁决、证据或原子重组增量 |
 | `ethadapter.Client` | 锁定 geth 类型与业务签名；调用同一个 `*ethguard.Client` | 复用 go-ethereum 查询、发送、合约调用代码 |
 
-`ethadapter.New(core)` 与 `Core()` 共享生命周期，`Close()` 关闭同一个核心客户端。适配器没有独立连接、投票器或裸 `*gethrpc.Client` 访问器；只通过公开 root／ethapi／rpc 消费核心，核心不能反向依赖适配器。原 geth transport adapter 与公共 gethcompat 仍已退出，新适配器是业务类型消费者，不恢复旧执行路径。
+`ethadapter.New(core)` 与 `Core()` 共享生命周期，`Close()` 关闭同一个核心客户端。适配器通过公开 `ethguard`、`ethapi` 和 `rpc` 消费业务数据。内置订阅通过 `internal/subscription/bridge` 接入同一客户端的关闭屏障和状态记录。连接、投票与原生执行归核心客户端。
 
 原生业务模型仍以固定 execution-apis 原始来源及审核勘误生成；它们不具有 geth Go 名义类型身份。写入接受 `BinaryTransaction`，geth transaction 可提供其冻结签名字节。runtime 保持唯一生产装配点，未知公开 Call 本地拒绝。
 
