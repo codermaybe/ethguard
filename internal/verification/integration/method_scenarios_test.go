@@ -545,9 +545,8 @@ func TestVerificationMethodScenarioGetLogsNullIsMalformed(t *testing.T) {
 }
 
 // t09CallRevertDimensionMatrix keeps eth_call's second dimension in the
-// matrix: three sources carry the same data, two omit it. Execution is
-// unanimous; missing data abstains rather than rejecting empty bytes, and the
-// data cluster reaches Q=3.
+// matrix: three sources carry the same data, two omit it. An observed
+// omission abstains. The data is returned when all three concrete votes arrive.
 func TestVerificationMethodScenarioCallRevertDimensions(t *testing.T) {
 	fleet := t09NewFleet(t, t09MatrixN)
 	for i, node := range fleet.nodes {
@@ -562,21 +561,29 @@ func TestVerificationMethodScenarioCallRevertDimensions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if decision.Status != rpc.Corroborated || decision.Revert == nil || string(decision.Value) != `{"data":"0xdead"}` {
-		t.Fatalf("revert decision = %+v, Value = %s", decision, decision.Value)
+	if decision.Status != rpc.Corroborated || decision.Revert == nil || decision.Adjudication.Required != 3 || len(decision.Faults) != 0 {
+		t.Fatalf("revert decision = %+v", decision)
 	}
 	if len(decision.Dimensions) != 2 {
 		t.Fatalf("dimensions = %+v", decision.Dimensions)
 	}
 	execution, data := decision.Dimensions[0], decision.Dimensions[1]
-	if execution.Name != "execution" || len(execution.Support) != t09MatrixN || !execution.Returned {
+	if execution.Name != "execution" || len(execution.Support) != t09ObservedCount(t, decision, t09MatrixN) || len(execution.Reject) != 0 || !execution.Returned {
 		t.Fatalf("execution dimension = %+v", execution)
 	}
-	if data.Name != "data" || len(data.Support) != 3 || len(data.Reject) != 0 || len(data.Abstain) != 2 || !data.Returned {
-		t.Fatalf("data dimension = %+v", data)
+	t09AssertSourceRefs(t, "call revert", "execution support", execution.Support, fleet, t09ObservedIndices(decision, fleet, t09AllIndices(t09MatrixN)))
+	support := t09ObservedIndices(decision, fleet, []int{0, 1, 2})
+	abstain := t09ObservedIndices(decision, fleet, []int{3, 4})
+	returned := len(support) == 3
+	wantValue := `{}`
+	if returned {
+		wantValue = `{"data":"0xdead"}`
 	}
-	t09AssertSourceRefs(t, "call revert", "data support", data.Support, fleet, []int{0, 1, 2})
-	t09AssertSourceRefs(t, "call revert", "data abstain", data.Abstain, fleet, []int{3, 4})
+	if data.Name != "data" || len(data.Reject) != 0 || data.Returned != returned || string(decision.Value) != wantValue {
+		t.Fatalf("data dimension = %+v, value = %s, want %s", data, decision.Value, wantValue)
+	}
+	t09AssertSourceRefs(t, "call revert", "data support", data.Support, fleet, support)
+	t09AssertSourceRefs(t, "call revert", "data abstain", data.Abstain, fleet, abstain)
 }
 
 // TestVerificationQuorumFloorInterlock pins the floor behavior from both sides at the

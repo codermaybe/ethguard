@@ -480,14 +480,17 @@ func checkSyncReceiptTimeoutEvidence(t *testing.T, entry syncWriteEntrypoint, co
 			t.Fatalf("unexpected or repeated observation source: %+v", source)
 		}
 		seen[source.Source.URL] = true
-		if errors.Is(source.Exchange.Cause, rpc.ErrDecisionComplete) || errors.Is(source.Answer.Interpretation.Cause, rpc.ErrDecisionComplete) {
+		if cancelledAfterDecision(source) {
 			if source.Relation == rpc.VerdictSupported || source.Relation == rpc.VerdictDissented {
 				t.Fatalf("cancelled receipt source acquired vote: %+v", source)
 			}
 			continue
 		}
-		if source.Exchange.Cause != nil {
-			if !errors.Is(source.Exchange.Cause, context.DeadlineExceeded) || source.Relation == rpc.VerdictSupported || source.Relation == rpc.VerdictDissented {
+		exchangeErr, admissionErr := source.Exchange.Cause, source.Answer.Interpretation.Cause
+		if exchangeErr != nil || admissionErr != nil {
+			if (exchangeErr != nil && !errors.Is(exchangeErr, context.DeadlineExceeded)) ||
+				(admissionErr != nil && !errors.Is(admissionErr, context.DeadlineExceeded)) ||
+				source.Relation == rpc.VerdictSupported || source.Relation == rpc.VerdictDissented {
 				t.Fatalf("interrupted observation source acquired a vote: %+v", source)
 			}
 			continue
@@ -562,7 +565,7 @@ func checkSyncReceiptTimeoutEvidence(t *testing.T, entry syncWriteEntrypoint, co
 	// The deadline can fall between polls or interrupt the final poll. Keep
 	// its transport errors separate from the completed receipt observations.
 	successful, _, _ := assertSyncTimeoutRawEvidence(t, material, nodes, wait.LastAttempt, wantRaw)
-	assertSyncRawEvidence(t, successful, nodes, hash, wantRaw, 2)
+	assertSyncRawEvidence(t, successful, nodes, hash, wantRaw, 2, nil)
 }
 
 func assertSyncTimeoutRawEvidence(t *testing.T, material *ethguard.UncertainResult, nodes []*rpctest.Node, last *ethguard.ReceiptAttempt, wantRaw map[string]json.RawMessage) (*ethguard.UncertainResult, int, int) {
@@ -582,7 +585,7 @@ func assertSyncTimeoutRawEvidence(t *testing.T, material *ethguard.UncertainResu
 		}
 	}
 	for _, item := range material.Raw {
-		if item.Stage == "admission" && (item.Error == context.Canceled.Error() || item.Error == rpc.ErrDecisionComplete.Error()) {
+		if item.Stage == "admission" && (item.Error == context.Canceled.Error() || item.Error == context.DeadlineExceeded.Error() || item.Error == rpc.ErrDecisionComplete.Error()) {
 			if item.Method != methods.MethodGetTransactionReceipt || item.Source.ID == "" {
 				t.Fatalf("unexpected admission cancellation: %+v", item)
 			}
@@ -640,18 +643,44 @@ func assertSyncTimeoutRawEvidence(t *testing.T, material *ethguard.UncertainResu
 	return &successful, len(timedOut), collectTimeouts
 }
 
-func assertSyncRawEvidence(t *testing.T, material *ethguard.UncertainResult, nodes []*rpctest.Node, hash common.Hash, wantRaw map[string]json.RawMessage, minReceipts int) {
+func assertSyncRawEvidence(t *testing.T, material *ethguard.UncertainResult, nodes []*rpctest.Node, hash common.Hash, wantRaw map[string]json.RawMessage, minReceipts int, decision *rpc.Decision) {
 	t.Helper()
 	seen := make(map[string]int)
 	broadcasts := make(map[string]int)
 	for _, item := range material.Raw {
-		if item.Source.ID == "" || item.Truncated || item.Error != "" {
+		want, known := wantRaw[item.Source.URL]
+		if !known || item.Source.ID == "" || item.Truncated {
 			t.Fatalf("unexpected raw evidence metadata: %+v", item)
+		}
+		if item.Error != "" {
+			if decision == nil || item.Error != rpc.ErrDecisionComplete.Error() {
+				t.Fatalf("unexpected raw evidence error: %+v", item)
+			}
+			if item.Method == "anchor" && item.Stage == "response" && len(item.Value) == 0 && decision.Reference != nil && sourceCancelledAfterDecision(decision.Reference.Sources, item.Source.URL) {
+				continue
+			}
+			if !sourceCancelledAfterDecision(decision.Sources, item.Source.URL) {
+				t.Fatalf("raw cancellation lacks the receipt decision's source cause: %+v", item)
+			}
+			switch item.Stage {
+			case "response":
+				if item.Method == methods.MethodGetTransactionReceipt && (len(item.Value) == 0 || string(item.Value) == string(want)) {
+					continue
+				}
+			case "admission":
+				if item.Method == methods.MethodGetTransactionReceipt && len(item.Value) == 0 {
+					continue
+				}
+			case "dependency":
+				if (item.Method == methods.MethodGetBlockByNumber || item.Method == methods.MethodGetBlockByHash) && len(item.Value) == 0 {
+					continue
+				}
+			}
+			t.Fatalf("unexpected canceled raw evidence: %+v", item)
 		}
 		switch item.Method {
 		case methods.MethodGetTransactionReceipt:
-			want, ok := wantRaw[item.Source.URL]
-			if !ok || item.Stage != "response" || string(item.Value) != string(want) {
+			if item.Stage != "response" || string(item.Value) != string(want) {
 				t.Fatalf("receipt raw evidence = %+v, want %s", item, want)
 			}
 			seen[item.Source.URL]++
@@ -674,7 +703,7 @@ func assertSyncRawEvidence(t *testing.T, material *ethguard.UncertainResult, nod
 			if item.Source.URL == nodes[2].URL() {
 				wantHash = syncForeignHash().Hex()
 			}
-			if _, ok := wantRaw[item.Source.URL]; !ok || item.Stage != "broadcast" || string(item.Value) != `"`+wantHash+`"` {
+			if item.Stage != "broadcast" || string(item.Value) != `"`+wantHash+`"` {
 				t.Fatalf("broadcast raw evidence = %+v", item)
 			}
 			broadcasts[item.Source.URL]++
@@ -683,7 +712,8 @@ func assertSyncRawEvidence(t *testing.T, material *ethguard.UncertainResult, nod
 		}
 	}
 	for i, node := range nodes {
-		if (!material.Truncated && seen[node.URL()] < minReceipts) || broadcasts[node.URL()] != 1 {
+		cancelled := decision != nil && sourceCancelledAfterDecision(decision.Sources, node.URL())
+		if (!material.Truncated && !cancelled && seen[node.URL()] < minReceipts) || broadcasts[node.URL()] != 1 {
 			t.Fatalf("node %d retained receipt responses = %d, broadcasts = %d", i, seen[node.URL()], broadcasts[node.URL()])
 		}
 	}
@@ -942,6 +972,7 @@ func TestSyncWriteRootEvidenceWithoutCapture(t *testing.T) {
 		node.ReturnRaw(methods.MethodGetTransactionReceipt, value)
 	}
 	var original *rpc.WriteDecision
+	wantReceiptCalls := make(map[string]int)
 	// These are two steps of one comparison, not independently selectable
 	// subtests: the second call must observe the same fleet as the first.
 	for i, evidence := range []bool{false, true} {
@@ -958,8 +989,17 @@ func TestSyncWriteRootEvidenceWithoutCapture(t *testing.T) {
 		if err != nil || result.Err != nil || receipt == nil || receipt.TransactionHash != ethapi.Hash(hash.Hex()) {
 			t.Fatalf("uncaptured call: receipt=%+v result=%+v error=%v", receipt, result, err)
 		}
-		if result.ReceiptWait == nil || result.ReceiptWait.LastObservation == nil || result.ReceiptWait.LastObservation.Sequence != 1 || result.ReceiptWait.LastObservation.Err != nil {
+		if result.ReceiptWait == nil || result.ReceiptWait.LastObservation == nil || result.ReceiptWait.LastObservation.Sequence != 1 || result.ReceiptWait.LastObservation.Err != nil || result.ReceiptWait.LastObservation.Decision == nil {
 			t.Fatalf("uncaptured operation lost receipt: %+v", result.ReceiptWait)
+		}
+		decision := result.ReceiptWait.LastObservation.Decision
+		if decision.Status != rpc.Corroborated || len(decision.Support) != t09ObservedCount(t, *decision, len(nodes)) || len(decision.Faults) != 0 {
+			t.Fatalf("uncaptured receipt decision = %+v", decision)
+		}
+		for _, source := range decision.Sources {
+			if !cancelledAfterDecision(source) {
+				wantReceiptCalls[source.Source.URL]++
+			}
 		}
 		assertSyncWriteAccepted(t, result, hash, nodes)
 		if !evidence {
@@ -974,12 +1014,14 @@ func TestSyncWriteRootEvidenceWithoutCapture(t *testing.T) {
 			if result.Uncertain == nil || result.Uncertain.Truncated || result.Uncertain.Dropped != 0 {
 				t.Fatalf("root direct result did not retain complete material: %+v", result.Uncertain)
 			}
-			assertSyncRawEvidence(t, result.Uncertain, nodes, hash, wantRaw, 1)
+			assertSyncRawEvidence(t, result.Uncertain, nodes, hash, wantRaw, 1, decision)
 		}
-		// The same fleet serves two operations; each adds exactly one
-		// broadcast and one receipt request per source.
 		assertSyncMethodCalls(t, nodes, methods.MethodSendRawTransaction, i+1)
-		assertSyncMethodCalls(t, nodes, methods.MethodGetTransactionReceipt, i+1)
+		for _, node := range nodes {
+			if got, min := countMethod(node.Calls(), methods.MethodGetTransactionReceipt), wantReceiptCalls[node.URL()]; got < min || got > i+1 {
+				t.Fatalf("%s receipt calls = %d, want %d to %d", node.URL(), got, min, i+1)
+			}
+		}
 		assertSyncReceiptCallsBound(t, nodes, hash)
 	}
 }
@@ -1078,8 +1120,8 @@ func TestSyncWriteRetainsObservationBeforeInterruptedAttempt(t *testing.T) {
 							first.Raw = append(first.Raw, item)
 						}
 					}
-					assertSyncRawEvidence(t, &first, nodes, hash, wantNull, 1)
-					assertSyncRawEvidence(t, &second, nodes, hash, wantConflict, 1)
+					assertSyncRawEvidence(t, &first, nodes, hash, wantNull, 1, nil)
+					assertSyncRawEvidence(t, &second, nodes, hash, wantConflict, 1, nil)
 					if len(first.Raw) > 2*len(nodes) || len(second.Raw) > 2*len(nodes) || (!material.Truncated && (len(first.Raw) != 2*len(nodes) || len(second.Raw) != 2*len(nodes))) {
 						t.Fatalf("completed raw rounds repeated: first=%d, second=%d", len(first.Raw), len(second.Raw))
 					}

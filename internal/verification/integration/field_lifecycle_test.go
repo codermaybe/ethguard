@@ -1570,25 +1570,28 @@ func TestVerificationCallRevertWithheldDataConservation(t *testing.T) {
 // bytes, and concrete data. Missing/null abstain and stay out of data Reject;
 // the concrete split cannot reach Q, so data is withheld.
 func TestVerificationCallRevertAbstainConservation(t *testing.T) {
-	fleet := t09NewFleet(t, 4)
+	// A four-vote quorum requires all four revert answers.
+	fleet := t09NewFleet(t, 6)
 	fleet.nodes[0].FailWithData(methods.MethodCall, 3, "execution reverted", nil, false)
 	fleet.nodes[1].FailWithData(methods.MethodCall, 3, "execution reverted", json.RawMessage(`null`), true)
 	fleet.nodes[2].FailWithData(methods.MethodCall, 3, "execution reverted", json.RawMessage(`"0x"`), true)
 	fleet.nodes[3].FailWithData(methods.MethodCall, 3, "execution reverted", json.RawMessage(`"0xdead"`), true)
+	fleet.nodes[4].Return(methods.MethodCall, "0x01")
+	fleet.nodes[5].Return(methods.MethodCall, "0x01")
 	params := []any{map[string]any{"to": t09Address}, fmt.Sprintf("0x%x", t09AnchorHeight)}
 	decision, err := callDecision(fleet.client.Call(fleet.context(t), methods.MethodCall, params...))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if decision.Status != rpc.Corroborated {
-		t.Fatalf("status = %v", decision.Status)
+	if decision.Status != rpc.Corroborated || decision.Adjudication.Required != 4 || len(decision.Dimensions) != 2 {
+		t.Fatalf("expected a four-vote revert with two dimensions, got %+v", decision)
 	}
 	dataDimension := decision.Dimensions[1]
 	if len(dataDimension.Support) != 1 || len(dataDimension.Reject) != 1 || len(dataDimension.Abstain) != 2 || dataDimension.Returned {
 		t.Fatalf("data dimension = %+v", dataDimension)
 	}
-	if dataDimension.Support[0].Name != fleet.names[2] {
-		t.Fatalf("empty-data support = %+v, want %q", dataDimension.Support, fleet.names[2])
+	if dataDimension.Support[0].Name != fleet.names[2] || dataDimension.Reject[0].Name != fleet.names[3] {
+		t.Fatalf("data support = %+v, reject = %+v", dataDimension.Support, dataDimension.Reject)
 	}
 	for _, source := range dataDimension.Abstain {
 		if source.Name != fleet.names[0] && source.Name != fleet.names[1] {

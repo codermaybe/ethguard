@@ -301,7 +301,7 @@ func t09ObservedIndices(decision rpc.Decision, fleet *t09Fleet, indices []int) [
 		neutral := false
 		for _, source := range decision.Sources {
 			if source.Source.Name == fleet.names[index] {
-				neutral = errors.Is(source.Exchange.Cause, rpc.ErrDecisionComplete) || errors.Is(source.Answer.Interpretation.Cause, rpc.ErrDecisionComplete)
+				neutral = cancelledAfterDecision(source)
 				break
 			}
 		}
@@ -310,6 +310,19 @@ func t09ObservedIndices(decision rpc.Decision, fleet *t09Fleet, indices []int) [
 		}
 	}
 	return out
+}
+
+func cancelledAfterDecision(source rpc.SourceSummary) bool {
+	return errors.Is(source.Exchange.Cause, rpc.ErrDecisionComplete) || errors.Is(source.Answer.Interpretation.Cause, rpc.ErrDecisionComplete)
+}
+
+func sourceCancelledAfterDecision(sources []rpc.SourceSummary, url string) bool {
+	for _, source := range sources {
+		if source.Source.URL == url {
+			return cancelledAfterDecision(source)
+		}
+	}
+	return false
 }
 
 func t09AllIndices(n int) []int {
@@ -476,7 +489,7 @@ func t09ObservedCount(t *testing.T, d rpc.Decision, basis int) int {
 	}
 	n := basis
 	for _, source := range d.Sources {
-		if errors.Is(source.Exchange.Cause, rpc.ErrDecisionComplete) || errors.Is(source.Answer.Interpretation.Cause, rpc.ErrDecisionComplete) {
+		if cancelledAfterDecision(source) {
 			n--
 		}
 	}

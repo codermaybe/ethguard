@@ -361,10 +361,12 @@ func TestExecutorAvailabilityFaultMakesRunInconclusive(t *testing.T) {
 	fleet := newExecutorFleet(t, 3)
 	fleet.scriptAgreeingFleet(t, 100)
 	fleet.nodes[0].FailHTTP("eth_getBalance", 429)
+	// The two healthy responses differ, so the read must assess the 429.
+	fleet.nodes[2].Return("eth_getBalance", "0x2")
 	report := runFixture(t, testExecutor(t, fleet.nodes, 1), testManifest(t), MembershipFixed)
 
 	if report.State != StateInconclusive {
-		t.Fatalf("state=%s, want inconclusive", report.State)
+		t.Fatalf("state=%s reasons=%+v, want inconclusive", report.State, report.StateReasons)
 	}
 	if !hasReason(report.StateReasons, "provider_rate_limited", "node-01") {
 		t.Fatalf("missing source-attributed rate-limit reason: %+v", report.StateReasons)

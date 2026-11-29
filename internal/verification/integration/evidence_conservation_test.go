@@ -3,6 +3,7 @@ package ethguard_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/big"
 	"strings"
@@ -60,18 +61,18 @@ func TestVerificationTransactionNullPresence(t *testing.T) {
 			// Legacy gasPrice and nonce are active, non-nullable fields.
 			for _, field := range []string{"gasPrice", "nonce"} {
 				t.Run(field+"_null_rejected", func(t *testing.T) {
-					fleet := t09NewFleet(t, 3)
+					// Both sources are required so the null response must be assessed.
+					fleet := t09NewFleet(t, 2)
 					fleet.nodes[0].ReturnRaw(method, base)
-					fleet.nodes[1].ReturnRaw(method, base)
-					fleet.nodes[2].ReturnRaw(method, t09SetField(t, base, field, nil))
+					fleet.nodes[1].ReturnRaw(method, t09SetField(t, base, field, nil))
 					decision, err := callDecision(fleet.client.Call(fleet.context(t), method, params...))
-					if err != nil {
-						t.Fatal(err)
+					if !errors.Is(err, rpc.ErrInsufficientSupport) || decision.Status != rpc.Unknown || len(decision.Support) != 1 || len(decision.Reject) != 0 || len(decision.Faults) != 1 || len(decision.Participants) != 2 {
+						t.Fatalf("active non-nullable %s: decision = %+v, err = %v", field, decision, err)
 					}
-					if decision.Status != rpc.Corroborated || len(decision.Support) != 2 || len(decision.Reject) != 0 || len(decision.Faults) != 1 || len(decision.Participants) != 3 {
-						t.Fatalf("active non-nullable %s accepted: %+v", field, decision)
+					if len(decision.SourceFaults) != 1 || decision.SourceFaults[0].Source.Name != fleet.names[1] {
+						t.Fatalf("active non-nullable %s source fault = %+v", field, decision.SourceFaults)
 					}
-					t09AssertSourceAbsent(t, method, fleet.names[2], decision.Support, decision.Reject)
+					t09AssertSourceAbsent(t, method, fleet.names[1], decision.Support, decision.Reject)
 				})
 			}
 		})

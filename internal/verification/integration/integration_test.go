@@ -198,12 +198,33 @@ func TestResultCaptureMaterialIsInvocationScopedAndDefensive(t *testing.T) {
 	}
 }
 
+// assertTwoSourceMajority returns whether the minority answer was assessed.
+func assertTwoSourceMajority(t *testing.T, decision rpc.Decision, minority *rpctest.Node) bool {
+	t.Helper()
+	if decision.Status != rpc.Corroborated || len(decision.Support) != 2 || len(decision.Faults) != 0 || t09ObservedCount(t, decision, 3) != 2+len(decision.Reject) {
+		t.Fatalf("expected a two-source majority over three participants, got %+v", decision)
+	}
+	for _, source := range decision.Sources {
+		if source.Source.URL != minority.URL() {
+			continue
+		}
+		if cancelledAfterDecision(source) && len(decision.Reject) == 0 {
+			return false
+		}
+		if len(decision.Reject) == 1 && decision.Reject[0] == source.Source && source.Relation == rpc.VerdictDissented {
+			return true
+		}
+		break
+	}
+	t.Fatalf("unexpected minority evidence for %s: %+v", minority.URL(), decision)
+	return false
+}
+
 func TestClientMajorityToleratesMinorityDissentOnChainID(t *testing.T) {
 	// Chain validation is disabled (pool side zero) so a disagreeing provider
 	// reaches the aggregation layer instead of being rejected up front. The
 	// default fixed-membership majority (decisions 0028 and 0029) needs
-	// Q = max(2, floor(3/2)+1) = 2: the 2-source cluster corroborates while the
-	// dissenter rides as Reject evidence, not a failure.
+	// Q = max(2, floor(3/2)+1) = 2. An assessed dissenter appears in Reject.
 	client, nodes := fleet(t, 1, 0, 3)
 	nodes[2].Return("eth_chainId", "0x2")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -216,12 +237,16 @@ func TestClientMajorityToleratesMinorityDissentOnChainID(t *testing.T) {
 	if value.Int64() != 1 {
 		t.Fatalf("expected chain id 1, got %v", value)
 	}
-	decision, _ := callDecision(client.Call(ctx, methods.MethodChainID))
-	if decision.Status != rpc.Corroborated || len(decision.Support) != 2 || len(decision.Reject) != 1 {
-		t.Fatalf("expected corroborated 2-source majority with one reject, got %+v", decision)
+	decision, err := callDecision(client.Call(ctx, methods.MethodChainID))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if decision.Diagnostics == nil || len(decision.Diagnostics.Residuals) != 1 {
-		t.Fatalf("expected one residual field diagnostic, got %+v", decision.Diagnostics)
+	wantResiduals := 0
+	if assertTwoSourceMajority(t, decision, nodes[2]) {
+		wantResiduals = 1
+	}
+	if (decision.Diagnostics == nil && wantResiduals != 0) || (decision.Diagnostics != nil && len(decision.Diagnostics.Residuals) != wantResiduals) {
+		t.Fatalf("expected %d residual field diagnostics, got %+v", wantResiduals, decision.Diagnostics)
 	}
 	if string(decision.Value) != `"0x1"` {
 		t.Fatalf("expected majority value in evidence, got %s", decision.Value)
@@ -253,25 +278,21 @@ func TestClientSurvivesHungSourceWithNeutralCancellation(t *testing.T) {
 }
 
 func TestClientQuarantinesPoisonedChainIdentity(t *testing.T) {
-	client, nodes := fleet(t, 1, 1, 3)
-	// One provider reports another chain than configured: the pool rejects it
-	// while the remaining two sources still corroborate cleanly.
-	nodes[1].Handle("eth_chainId", rpctest.Value("0x5"))
+	// The healthy node alone cannot finish the read before identity validation.
+	client, nodes := fleet(t, 1, 1, 2)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	// One fan-out: the poisoned source's rejection rides the same decision
-	// the value decodes from.
-	decision, err := callDecision(client.Call(ctx, methods.MethodChainID))
-	if err != nil {
-		t.Fatal(err)
-	}
-	value := chainIDOf(t, client, decision)
-	if value.Int64() != 1 {
-		t.Fatalf("expected chain id from honest sources, got %v", value)
-	}
-	if len(decision.Faults) == 0 {
-		t.Fatal("expected poisoned provider to be reported in faults")
+	for _, chainID := range []string{"0x5", "0x1"} {
+		// Correcting the reply does not restore a quarantined source.
+		nodes[1].Return(methods.MethodChainID, chainID)
+		decision, err := callDecision(client.Call(ctx, methods.MethodChainID))
+		if !errors.Is(err, rpc.ErrInsufficientSupport) || decision.Status != rpc.Unknown || len(decision.Support) != 1 || decision.Support[0].URL != nodes[0].URL() || len(decision.Participants) != 2 {
+			t.Fatalf("poisoned provider changed the voting basis or vote: decision=%+v err=%v", decision, err)
+		}
+		if len(decision.SourceFaults) != 1 || decision.SourceFaults[0].Source.URL != nodes[1].URL() || !errors.Is(decision.SourceFaults[0].Err, ethguard.ErrChainIDMismatch) {
+			t.Fatalf("expected a source-attributed chain mismatch, got %+v", decision.SourceFaults)
+		}
 	}
 }
 
@@ -291,27 +312,20 @@ func TestClientAnchorsBalanceReadsAcrossDivergentHeads(t *testing.T) {
 		t.Fatalf("expected anchored read to corroborate across three sources, got %+v", decision)
 	}
 
-	// The rewrite must be visible on the wire: every node was asked for the
-	// pinned hash, never for a moving tag.
+	// Every balance call that reached a node must carry the pinned hash.
 	for i, node := range nodes {
 		var sawAnchor bool
 		for _, call := range node.Calls() {
-			if call.Method != methods.MethodGetBalance || len(call.Params) < 2 {
+			if call.Method != methods.MethodGetBalance {
 				continue
 			}
-			tag := objectBlockHash(call)
-			if tag == "" {
-				t.Fatalf("node %d received an unpinned reference %s", i, call.Params[1])
+			if tag := objectBlockHash(call); tag != agreedHeadHash {
+				t.Fatalf("node %d balance reference = %q, want %q (params %s)", i, tag, agreedHeadHash, call.Params)
 			}
-			if tag == "latest" || tag == "safe" || tag == "finalized" {
-				t.Fatalf("node %d received an unrewritten moving tag %q", i, tag)
-			}
-			if tag == agreedHeadHash {
-				sawAnchor = true
-			}
+			sawAnchor = true
 		}
-		if !sawAnchor {
-			t.Fatalf("node %d was never asked for the anchor", i)
+		if !sawAnchor && !sourceCancelledAfterDecision(decision.Sources, node.URL()) {
+			t.Fatalf("node %d has neither an anchored call nor decision-complete cancellation", i)
 		}
 	}
 }
@@ -1062,17 +1076,13 @@ func TestClientAttachesReceiptExtensionsToDecision(t *testing.T) {
 }
 
 func TestClientWithholdsBelowThresholdReceiptExtension(t *testing.T) {
-	client, nodes := fleet(t, 1, 1, 3)
+	// Both core votes are required, including the one carrying the extension.
+	client, nodes := fleet(t, 1, 1, 2)
 	txHash := "0x" + strings.Repeat("44", 32)
 	object := receiptFixture(txHash)
 	object["l1Fee"] = "0x10"
-	for i, node := range nodes {
-		if i == 0 {
-			node.Return(methods.MethodGetTransactionReceipt, object)
-			continue
-		}
-		node.Return(methods.MethodGetTransactionReceipt, receiptFixture(txHash))
-	}
+	nodes[0].Return(methods.MethodGetTransactionReceipt, object)
+	nodes[1].Return(methods.MethodGetTransactionReceipt, receiptFixture(txHash))
 	decision, err := callDecision(client.Call(context.Background(), methods.MethodGetTransactionReceipt, txHash))
 	if err != nil {
 		t.Fatal(err)
@@ -1132,8 +1142,8 @@ func TestClientCorroboratesReceiptAbsenceAsNotFound(t *testing.T) {
 // TestClientResolvesReceiptPresenceSplitByMajority pins decision 0022's
 // interaction with the new default mode: null is a comparable answer, so a
 // presence split adjudicates like ordinary dissent — the fixed-membership
-// majority (0028) corroborates the 2-source object cluster while the null answer
-// rides as Reject evidence.
+// majority (0028) corroborates the 2-source object cluster and records an
+// assessed null answer in Reject.
 func TestClientResolvesReceiptPresenceSplitByMajority(t *testing.T) {
 	client, nodes := fleet(t, 1, 1, 3)
 	receipt := receiptFixture("0x" + strings.Repeat("42", 32))
@@ -1148,13 +1158,11 @@ func TestClientResolvesReceiptPresenceSplitByMajority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if decision.Status != rpc.Corroborated || len(decision.Support) != 2 || len(decision.Reject) != 1 {
-		t.Fatalf("expected corroborated 2-source cluster over one null reject, got %+v", decision)
-	}
+	assertTwoSourceMajority(t, decision, nodes[2])
 }
 
 // TestClientKeepsPresenceSplitOnTheDynamicMajorityPath preserves the object
-// cluster while retaining the null source as reject evidence.
+// cluster while retaining any assessed null answer as reject evidence.
 func TestClientKeepsPresenceSplitOnTheDynamicMajorityPath(t *testing.T) {
 	client, nodes := fleet(t, 1, 1, 3)
 	receipt := receiptFixture("0x" + strings.Repeat("42", 32))
@@ -1169,9 +1177,7 @@ func TestClientKeepsPresenceSplitOnTheDynamicMajorityPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected dynamic majority to accept the object cluster, got %v", err)
 	}
-	if decision.Status != rpc.Corroborated || len(decision.Support) != 2 || len(decision.Reject) != 1 {
-		t.Fatalf("expected 2 support and 1 reject, got %+v", decision)
-	}
+	assertTwoSourceMajority(t, decision, nodes[2])
 }
 
 func TestClientRejectsUnanimousReceiptMissingRequiredFields(t *testing.T) {
@@ -1648,7 +1654,7 @@ func (events decisionEvents) RecordDecision(event observe.DecisionEvent) { event
 
 func TestClientCorroboratedRevertIsAnObservation(t *testing.T) {
 	events := make(decisionEvents, 8)
-	client, nodes := fleet(t, 1, 1, 3, ethguard.Config{Recorder: events})
+	client, nodes := fleet(t, 1, 1, 2, ethguard.Config{Recorder: events})
 	agreeOnHead(nodes)
 	for _, node := range nodes {
 		node.Fail("eth_call", -32000, "execution reverted")
@@ -1673,7 +1679,7 @@ func TestClientCorroboratedRevertIsAnObservation(t *testing.T) {
 			continue
 		}
 		callEvents++
-		if event.Status != "corroborated" || len(event.Attempts) != 3 {
+		if event.Status != "corroborated" || len(event.Attempts) != len(nodes) {
 			t.Fatalf("unexpected event: %+v", event)
 		}
 		for _, attempt := range event.Attempts {
@@ -1705,8 +1711,9 @@ func TestClientMajorityResolvesCallClassSplit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if decision.Status != rpc.Corroborated || len(decision.Support) != 2 || len(decision.Reject) != 1 {
-		t.Fatalf("expected corroborated 2-source result cluster, got %+v", decision)
+	assertTwoSourceMajority(t, decision, nodes[2])
+	if string(decision.Value) != `"0xdeadbeef"` || decision.Revert != nil {
+		t.Fatalf("expected majority call result, got value=%s revert=%+v", decision.Value, decision.Revert)
 	}
 }
 
