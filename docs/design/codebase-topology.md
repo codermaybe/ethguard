@@ -6,7 +6,7 @@
 
 按工作内容进入目录。
 
-- 调用与执行装配从根包和 `internal/runtime` 进入。单次读取的阶段、方法合同和裁决机制分别由 `internal/aggregator`、`internal/methods` 和 `internal/rpcengine` 维护。
+- 公开签名在根包，客户端实现位于 `internal/client`，执行装配位于 `internal/runtime`。单次读取的阶段、方法合同和裁决机制分别由 `internal/aggregator`、`internal/methods` 和 `internal/rpcengine` 维护。
 - 对象校验从 `internal/ethobject` 进入。定位公开 Go 值的投影看 `internal/typed`，定位来源字段证据的投影看 `internal/projection`。
 - 连接与协议从 `internal/transport` 进入。该目录同时收纳传输接口、HTTP／WSS／IPC 实现、双工状态机和共用 JSON-RPC 信封编解码。
 - 连续订阅从 `internal/subscription` 进入。路径选择算法留在单次读取和订阅共同消费的 `internal/reference`。
@@ -16,7 +16,8 @@
 | Module | 拥有的知识与入口 | 不应拥有 |
 | --- | --- | --- |
 | `ethadapter.Client` | 公开 geth 类型转换、精确业务签名与观察；完整块消费公开 uncle Provenance；通过内置桥接的固定预算和关闭登记将原生订阅转交 geth channel | 网络、投票、订阅执行实现或独立执行 owner |
-| root `ethguard.Client` | 按业务组织的公共 API、单次 CallResult、捕获与 Client 生命周期；Status／Sources／Sample 诊断值；订阅入口注入固定来源能力、稳定类型 alias 和交付关闭登记 | 第二套装配、typed decoder、方法字段表或公开 pool 执行句柄 |
+| root `ethguard.Client` | 公开构造、方法签名、结果与订阅类型，委托给原生客户端实现 | 执行编排、捕获状态机和来源能力 |
+| `internal/client` | 原生客户端生命周期、Go 参数转换、每次调用的结果与证据捕获、订阅入口与交付登记、诊断快照 | 具体传输、读取阶段和裁决算法 |
 | `internal/runtime` | 唯一生产装配入口，持有连接池、方法计划和参考点执行；提供读取、广播、回执等待及原始采样 | 公开调用签名、结果捕获与 geth 类型转换 |
 | `internal/pool` | 固定成员、source 生命周期、健康、调度、fan-out，消费 Transport Port | Ethereum 字段含义、裁决公式 |
 | `internal/aggregator` | invocation 顺序、reference／业务轮、收集与证据装配 | 具体 transport、字段语义、schema 解释 |
@@ -49,17 +50,19 @@
 
 ### 根门面与公开边界
 
-`ethguard.Open` 规范化配置后创建一个 `internal/runtime.Runtime`。运行时持有来源池、裁决配置、读取计划和参考点服务，通过操作交付结果与证据。根包解释 Go 入参、绑定调用生命周期并组装公开的 `CallResult`。
+根包的五个 Go 文件面向调用方。`client.go` 提供构造、生命周期入口和诊断查询，`rpc.go` 声明读写和原始 RPC 方法，`subscription.go` 声明流接口，`result.go` 聚合结果与错误类型，`doc.go` 提供包说明。
+
+`ethguard.Open` 委托给 `internal/client`。该包规范化配置、绑定调用生命周期并组装 `CallResult`。它通过 `internal/runtime` 使用来源池、读取计划和参考点服务。实现白盒测试留在其归属包，公开入口和仓库级契约分别由 `internal/verification/facade` 和 `internal/verification` 验证。
 
 | 操作 | 从哪里读代码 |
 | --- | --- |
-| `BalanceAt` 等常规读取 | [state_reads.go](../../state_reads.go) 等公开方法经 `callTyped` 进入 `internal/aggregator`。运行时从 `internal/methods` 装配 `ReadPlan`，由 aggregator 依次执行参考点建立、收集、准入和裁决。结构化值按方法经 `internal/typed` 交付。 |
-| `Anchor*` 和按移动 tag 查询 Block／Header | 独立锚定经 [anchor.go](../../anchor.go) 调用运行时参考点服务。Block／Header 走同一已注册的读取计划，在同一次调用内建立参考点、按 hash 请求并绑定响应。 |
+| `BalanceAt` 等常规读取 | [state_reads.go](../../internal/client/state_reads.go) 等公开方法经 `callTyped` 进入 `internal/aggregator`。运行时从 `internal/methods` 装配 `ReadPlan`，由 aggregator 依次执行参考点建立、收集、准入和裁决。结构化值按方法经 `internal/typed` 交付。 |
+| `Anchor*` 和按移动 tag 查询 Block／Header | 独立锚定经 [anchor.go](../../internal/client/anchor.go) 调用运行时参考点服务。Block／Header 走同一已注册的读取计划，在同一次调用内建立参考点、按 hash 请求并绑定响应。 |
 | 交易写入 | [internal/runtime/write.go](../../internal/runtime/write.go) 编排广播和同步回执等待。`internal/ethobject/transaction` 校验签名交易并计算哈希，`internal/methods` 解释写入响应。底层发送由 `internal/pool` 执行，传播裁决由 `internal/rpcengine` 执行。 |
-| NewHead、Logs、Receipts 订阅 | [subscription.go](../../subscription.go) 提供公开入口、进度回调及固定成员能力。`internal/subscription` 驱动路径和内容交付，`ethadapter` 将交付转换为 geth channel。 |
-| `Status`、`Sources`、`Sample` | [status.go](../../status.go) 将 `internal/subscription` 的进度快照与已存的来源健康值组合成公开报告。订阅状态历史、停滞判断和日志 worker 随订阅实现维护。`Sources` 和显式发起原始请求的 `Sample` 位于 [diagnostics.go](../../diagnostics.go)。 |
+| NewHead、Logs、Receipts 订阅 | [subscription.go](../../subscription.go) 提供公开入口，[`internal/client`](../../internal/client/subscription.go) 绑定进度回调及固定成员能力。`internal/subscription` 驱动路径和内容交付，`ethadapter` 将交付转换为 geth channel。 |
+| `Status`、`Sources`、`Sample` | [status.go](../../internal/client/status.go) 将 `internal/subscription` 的进度快照与已存的来源健康值组合成公开报告。订阅状态历史、停滞判断和日志 worker 随订阅实现维护。`Sources` 和显式发起原始请求的 `Sample` 位于 [diagnostics.go](../../internal/client/diagnostics.go)。 |
 
-根包公开读取按业务归组。`state_reads.go`拥有身份、账户状态与节点状态；`block_reads.go`拥有block、header与height；`transaction_reads.go`拥有交易、receipt与log查询；`contract_execution.go`拥有call、revert、gas、fee与access-list；`simulate.go`拥有模拟。`read_helpers.go`只集中共享typed读与输入校验。原生`ethguard.Client`直接交付业务值与`CallResult`；外围`ethadapter.Client`消费这些公开入口并转换geth类型，两个面共享同一执行所有者。Block 与 Header 共用运行时的参考点和取数流程，各自由其投影构造公开值。回执的 hash 和高度绑定由已注册计划及对象准入负责。
+`internal/client` 的读取实现按业务归组。`state_reads.go`拥有身份、账户状态与节点状态；`block_reads.go`拥有block、header与height；`transaction_reads.go`拥有交易、receipt与log查询；`contract_execution.go`拥有call、revert、gas、fee与access-list；`simulate.go`拥有模拟。`read_helpers.go`只集中共享typed读与输入校验。原生`ethguard.Client`直接交付业务值与`CallResult`；外围`ethadapter.Client`消费这些公开入口并转换geth类型，两个面共享同一执行所有者。Block 与 Header 共用运行时的参考点和取数流程，各自由其投影构造公开值。回执的 hash 和高度绑定由已注册计划及对象准入负责。
 
 公开SDK只保留原生`ethguard.Client`和兼容`ethadapter.Client`两个执行面，配合ethapi业务模型、rpc数据合同、config、observe及订阅稳定类型。ethadapter 消费 root／ethapi／rpc 公开合同，并使用 `internal/subscription/bridge` 登记交付和上报进度。其依赖受架构互锁限制；根与internal原生执行图不链接ethadapter、ethclient或bind/v2。47项精确签名、channel桥及关闭登记边界均已本地验收。`rpc`不暴露执行计划、resolver或裁决实现。原公开pool／aggregator／rpc方法和投影执行包已移入各自internal owner，无旧路径alias或forwarder；Client.Pool()已退出，诊断首选无I/O的Status，Sources提供健康值快照，Sample显式采集原始响应，均不暴露pool/source执行能力。根包保留订阅入口、类型 alias 和默认策略构造。Head／Logs／Receipts 状态机和状态记录属于 `internal/subscription`。
 
@@ -73,7 +76,7 @@
 
 独立 `Anchor*` 通过运行时参考点服务查询，要求 `Corroborated` 证据。移动 tag 的 Block／Header 查询和其他业务读通过已注册计划进入共享 `ReferenceStage`，单源可使用 `Forwarded` 参考点。建立失败时，读取决策保留该次调用已经形成的参考证据。
 
-`internal/subscription` 是三种订阅的唯一执行 owner，root 只保留公开入口/类型和 Client 生命周期适配。该 owner 通过注入能力编排，不拥有连接实现；固定成员快照回调保持查询/策略验证与成员获取的既有顺序，Source 的订阅、unary 与真实 Response 能力由调用方提供。Logs与Receipts的私有`contentSubscription[E]`只共用typed FIFO、版本提交、预算、请求登记、租约、窗口审计和关闭完成屏障；泛型参数仅表示交付值。各方法保留具体内容准备、过滤、证明、重试和公开事件。Receipts使用`internal/rpcengine.CanonicalOutcomeResolver`固定成员裁定，`pool.Source.Call`保留真实Response，`CallContext`只作投影；不新增通用pipeline或另一套Q算法。旧收据channel、事件Aggregator、Pull探测及累计票据预算已从工作区移除，最终方法验收状态见路线图。
+`internal/subscription` 是三种订阅的唯一执行 owner，root 提供公开入口及类型，`internal/client` 负责与 Client 生命周期接合。该 owner 通过注入能力编排，不拥有连接实现；固定成员快照回调保持查询/策略验证与成员获取的既有顺序，Source 的订阅、unary 与真实 Response 能力由调用方提供。Logs与Receipts的私有`contentSubscription[E]`只共用typed FIFO、版本提交、预算、请求登记、租约、窗口审计和关闭完成屏障；泛型参数仅表示交付值。各方法保留具体内容准备、过滤、证明、重试和公开事件。Receipts使用`internal/rpcengine.CanonicalOutcomeResolver`固定成员裁定，`pool.Source.Call`保留真实Response，`CallContext`只作投影；不新增通用pipeline或另一套Q算法。旧收据channel、事件Aggregator、Pull探测及累计票据预算已从工作区移除，最终方法验收状态见路线图。
 
 Head主锁串行拥有来源会话准入/退休、路径状态和停止；每个runSource唯一拥有inner及锁外退订，生产机会耗尽与wg实际退出分开。reapWork只等待实际工作再释放工作资源，owner watcher独立保护未消费队列，并由各订阅Close单独等待。锁方向为Head→queue/gate/budget、content→budget；网络、等待和Estimate位于主锁外，不引入Head/content嵌套锁。`Client.Close` 封闭内置桥接的登记、取消 owner、关闭 pool，并等待已登记的适配器完成交付。登记锁外执行停止与等待。直接创建的原生流仍以自身Close作为完成屏障。NextWithBudget先取得接收方额度再释放原生租约，Terminated／TerminalError独立发布稳定生产终态；Close仅短暂获取读取锁等待移交结束，清理等待在锁外完成。
 
@@ -111,10 +114,11 @@ Head主锁串行拥有来源会话准入/退休、路径状态和停止；每个
 flowchart TD
     Adapter[兼容 ethadapter.Client] --> Facade[原生 Root Client]
     Adapter --> Bridge[internal/subscription/bridge]
-    Facade --> Bridge
-    Facade --> Runtime[internal/runtime]
-    Facade --> Typed[internal/typed]
-    Facade --> Subscription[internal/subscription]
+    Facade --> Client[internal/client]
+    Client --> Bridge
+    Client --> Runtime[internal/runtime]
+    Client --> Typed[internal/typed]
+    Client --> Subscription[internal/subscription]
     Subscription --> Sources[注入 Source 能力]
     Subscription --> Objects
     Subscription --> RPC

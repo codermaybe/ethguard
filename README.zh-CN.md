@@ -19,19 +19,20 @@ EthGuard 是面向 Go 应用的 Ethereum 执行层 RPC 客户端。它用你配�
 
 ```text
 ethadapter.Client
-  └─ 委托给 ethguard.Client
-       ├─ internal/runtime
-       │   ├─ 已注册读取 ─▶ internal/aggregator
-       │   ├─ 建立参考点 ─▶ internal/reference
-       │   └─ 写入及原始采样 ─▶ internal/pool
-       └─ internal/subscription
-           ├─ 路径选择 ─▶ internal/reference
-           └─ 由 internal/runtime 提供来源能力
+  └─ ethguard.Client（公开入口）
+      └─ internal/client（生命周期和结果交付）
+          ├─ internal/runtime
+          │   ├─ 已注册读取 ─▶ internal/aggregator
+          │   ├─ 建立参考点 ─▶ internal/reference
+          │   └─ 写入及原始采样 ─▶ internal/pool
+          └─ internal/subscription
+              ├─ 路径选择 ─▶ internal/reference
+              └─ 由 internal/runtime 提供来源能力
 
 internal/pool ─▶ internal/transport ─▶ HTTP(S) / WS(S) / IPC 来源
 ```
 
-`internal/runtime` 持有来源池、读取计划和交易提交执行，并从 `internal/methods` 装配方法计划。聚合器在一次调用内执行读取，使用 `internal/rpcengine` 裁决响应。订阅跟踪持续变化的区块路径，并按需交付该路径上的日志或回执。读取和订阅共用 `internal/reference` 的路径选择算法。订阅使用 WebSocket 或 IPC 来源能力。对象校验、类型交付和各执行阶段见[模块拓扑](docs/design/codebase-topology.md)。
+根包提供构造入口、RPC 和订阅方法以及结果类型。`internal/client` 负责客户端生命周期、入参处理和结果捕获。`internal/runtime` 持有来源池、读取计划和交易提交执行，并从 `internal/methods` 装配方法计划。聚合器在一次调用内执行读取，使用 `internal/rpcengine` 裁决响应。订阅跟踪持续变化的区块路径，并按需交付该路径上的日志或回执。读取和订阅共用 `internal/reference` 的路径选择算法。订阅使用 WebSocket 或 IPC 来源能力。对象校验、类型交付和各执行阶段见[模块拓扑](docs/design/codebase-topology.md)。
 
 ## 使用
 

@@ -3,42 +3,20 @@ package ethguard
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
-	"sync"
 
-	"github.com/codermaybe/ethguard/config"
-	"github.com/codermaybe/ethguard/internal/runtime"
-	sub "github.com/codermaybe/ethguard/internal/subscription"
-	"github.com/codermaybe/ethguard/internal/subscription/bridge"
+	"github.com/codermaybe/ethguard/internal/client"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// Client owns native ethapi reads, decisions, atomic subscriptions, and writes.
-// Single-source reads are Forwarded; multi-source reads follow each method's
-// corroboration contract. Multiple goroutines may use one Client concurrently;
-// connections are owned and reused by the internal RPC management pool.
+// Client provides native Ethereum RPC reads, writes, and subscriptions.
 type Client struct {
-	subscriptionStatus *sub.StatusTracker
-	delivery           bridge.Registry
-	logger             *slog.Logger
-	runtime            *runtime.Runtime
-	// lifeCtx is the owner lifecycle signal: Close cancels it with the
-	// ErrPoolClosed cause, every public operation's merged context watches
-	// it, and in-flight network work converges without depending on what
-	// the caller passed as its own context.
-	lifeCtx context.Context
-	// cancelLife fires the lifecycle signal exactly once.
-	cancelLife context.CancelCauseFunc
-	// closeOnce makes the close sequence — the closed mark, the lifecycle
-	// cancellation, and the shared pool close — a single atomic step;
-	// concurrent and repeated calls share the same complete close barrier.
-	closeOnce sync.Once
+	impl *client.Client
 }
 
 // Config configures one execution owner. Endpoints and Upstreams are mutually
-// exclusive. Runtime observers are never decoded from YAML.
+// exclusive. Runtime observers are assigned in Go after loading YAML.
 type Config struct {
 	Endpoints []string
 	Upstreams []Upstream
@@ -47,58 +25,65 @@ type Config struct {
 	Recorder  observe.Recorder
 }
 
-// Upstream names a source and optionally declares its inferred transport.
-type Upstream = config.Upstream
+// Upstream names an endpoint and optionally declares its transport.
+type Upstream = client.Upstream
 
-// Logger returns the logger shared by the core and its adapters.
+// Dial constructs a lazy client from distinct endpoints. One endpoint selects
+// Forwarded operation. Multiple endpoints retain a fixed majority.
+func Dial(endpoints ...string) (*Client, error) {
+	return Open(Config{Endpoints: endpoints})
+}
+
+// DialContext checks cancellation at entry. Later calls use their own contexts.
+func DialContext(ctx context.Context, endpoints ...string) (*Client, error) {
+	return OpenContext(ctx, Config{Endpoints: endpoints})
+}
+
+// Open validates the configuration and constructs a lazy client.
+func Open(cfg Config) (*Client, error) {
+	return wrapClient(client.Open(client.Config(cfg)))
+}
+
+// OpenContext checks cancellation at entry without binding the client's lifetime.
+func OpenContext(ctx context.Context, cfg Config) (*Client, error) {
+	return wrapClient(client.OpenContext(ctx, client.Config(cfg)))
+}
+
+func wrapClient(impl *client.Client, err error) (*Client, error) {
+	if err != nil {
+		return nil, err
+	}
+	return &Client{impl: impl}, nil
+}
+
+// LoadConfig loads static YAML configuration for use with Open.
+func LoadConfig(path string) (Config, error) {
+	cfg, err := client.LoadConfig(path)
+	return Config(cfg), err
+}
+
+// Logger returns the logger shared by the native client and its adapters.
 func (c *Client) Logger() *slog.Logger {
 	if c == nil {
 		return nil
 	}
-	return c.logger
+	return c.impl.Logger()
 }
 
-func open(cfg Config) (*Client, error) {
-	if len(cfg.Endpoints) != 0 && len(cfg.Upstreams) != 0 {
-		return nil, fmt.Errorf("ethguard: Endpoints and Upstreams are mutually exclusive: %w", ErrInvalidRequest)
+// Status reads cached source health and subscription progress.
+func (c *Client) Status() StatusReport {
+	var impl *client.Client
+	if c != nil {
+		impl = c.impl
 	}
-	static := config.Config{ChainID: cfg.ChainID, Upstreams: cfg.Upstreams}
-	if len(cfg.Endpoints) != 0 {
-		static.Upstreams = make([]config.Upstream, len(cfg.Endpoints))
-		for i, endpoint := range cfg.Endpoints {
-			static.Upstreams[i].Endpoint = endpoint
-		}
-	}
-	normalized, err := config.Normalize(static)
-	if err != nil {
-		return nil, err
-	}
-	var logger observe.Recorder
-	if cfg.Logger != nil {
-		logger = observe.NewLog(cfg.Logger)
-	}
-	recorder := observe.Combine(logger, cfg.Recorder)
-	engine, err := runtime.Compose(runtime.Composition{
-		ChainID:   normalized.ChainID,
-		Upstreams: normalized.Upstreams,
-		Recorder:  recorder,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("ethguard: %w", err)
-	}
-	lifeCtx, cancelLife := context.WithCancelCause(context.Background())
-	return &Client{
-		runtime:            engine,
-		logger:             cfg.Logger,
-		subscriptionStatus: sub.NewStatusTracker(lifeCtx, cfg.Logger, statusError),
-		lifeCtx:            lifeCtx,
-		cancelLife:         cancelLife,
-	}, nil
+	return impl.Status()
 }
 
 // VotingMembers reports the currently configured membership. It is a
 // diagnostic snapshot; an invocation already in flight keeps its own basis.
-func (c *Client) VotingMembers() int { return c.runtime.VotingMembers() }
+func (c *Client) VotingMembers() int {
+	return c.impl.VotingMembers()
+}
 
 // Normalize reduces one raw response through the owning method's canonical
 // form — the single owner of value parsing for a corroborated method.
@@ -106,7 +91,7 @@ func (c *Client) VotingMembers() int { return c.runtime.VotingMembers() }
 // method normalizes through its plan's resolver; an unregistered method has
 // no canonical form and fails the call.
 func (c *Client) Normalize(method string, raw json.RawMessage) (string, error) {
-	return c.runtime.Normalize(method, raw)
+	return c.impl.Normalize(method, raw)
 }
 
 // Close stops the client: it marks the client closed, cancels the owner
@@ -120,21 +105,29 @@ func (c *Client) Normalize(method string, raw json.RawMessage) (string, error) {
 // waits for the pool and every attached subscription delivery worker. It
 // does not wait for callers to finish processing already received results.
 func (c *Client) Close() {
-	c.closeOnce.Do(func() {
-		stopDelivery, waitDelivery := c.delivery.Seal()
-		c.cancelLife(ErrPoolClosed)
-		stopDelivery()
-		c.runtime.Close()
-		waitDelivery()
-		if c.subscriptionStatus != nil {
-			c.subscriptionStatus.Close()
-		}
-	})
+	c.impl.Close()
 }
-
-// isClosed reports the closed mark new operations gate on.
-func (c *Client) isClosed() bool { return c.delivery.Closed() }
 
 // Mode reports the internally selected adapter route. It is derived from the
 // configured source count and cannot be changed by callers.
-func (c *Client) Mode() rpc.CorroborationMode { return c.runtime.Mode() }
+func (c *Client) Mode() rpc.CorroborationMode {
+	return c.impl.Mode()
+}
+
+// Sources returns configured members in construction order, including members
+// currently paused by scheduling gates. Each call owns its returned slice.
+func (c *Client) Sources() []SourceSnapshot {
+	return c.impl.Sources()
+}
+
+// Sample sends one raw diagnostic request to each currently eligible source.
+// It uses the collection timeout and the default cooldown and latest-tip gates,
+// accounts transport health, and returns source order without method admission,
+// reference establishment, or adjudication. Evidence is empty. Observations are
+// retained when collection also returns an error.
+//
+// Parameters are frozen before dispatch. Returned result and protocol-error
+// bytes are complete and caller-owned; error causes are immutable shared values.
+func (c *Client) Sample(ctx context.Context, method string, params ...any) ([]rpc.Observation, error) {
+	return c.impl.Sample(ctx, method, params...)
+}

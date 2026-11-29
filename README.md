@@ -19,19 +19,20 @@ With three configured sources, if two agree on a value at the same block and the
 
 ```text
 ethadapter.Client
-  └─ delegates to ethguard.Client
-       ├─ internal/runtime
-       │   ├─ registered reads ─▶ internal/aggregator
-       │   ├─ reference establishment ─▶ internal/reference
-       │   └─ writes and raw sampling ─▶ internal/pool
-       └─ internal/subscription
-           ├─ path selection ─▶ internal/reference
-           └─ source capabilities supplied by internal/runtime
+  └─ ethguard.Client (public entry points)
+      └─ internal/client (lifecycle and result delivery)
+          ├─ internal/runtime
+          │   ├─ registered reads ─▶ internal/aggregator
+          │   ├─ reference establishment ─▶ internal/reference
+          │   └─ writes and raw sampling ─▶ internal/pool
+          └─ internal/subscription
+              ├─ path selection ─▶ internal/reference
+              └─ source capabilities supplied by internal/runtime
 
 internal/pool ─▶ internal/transport ─▶ HTTP(S) / WS(S) / IPC sources
 ```
 
-`internal/runtime` owns the source pool, read plans, and transaction submission. It assembles the method plans from `internal/methods`. The aggregator executes each read in one invocation and uses `internal/rpcengine` for adjudication. Subscriptions track a continuous block path and can deliver logs or receipts along it. Reads and subscriptions share the path selection algorithm in `internal/reference`. Subscriptions use WebSocket or IPC source capabilities. See the [module topology](docs/design/codebase-topology.md) for object validation, typed results, and execution stages.
+The root package exposes constructors, RPC and subscription methods, and result types. `internal/client` owns client lifecycle, argument handling, and result capture. `internal/runtime` owns the source pool, read plans, and transaction submission. It assembles the method plans from `internal/methods`. The aggregator executes each read in one invocation and uses `internal/rpcengine` for adjudication. Subscriptions track a continuous block path and can deliver logs or receipts along it. Reads and subscriptions share the path selection algorithm in `internal/reference`. Subscriptions use WebSocket or IPC source capabilities. See the [module topology](docs/design/codebase-topology.md) for object validation, typed results, and execution stages.
 
 ## Usage
 

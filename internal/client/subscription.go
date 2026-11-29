@@ -1,0 +1,124 @@
+package client
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/codermaybe/ethguard/ethapi"
+	sub "github.com/codermaybe/ethguard/internal/subscription"
+	"github.com/codermaybe/ethguard/internal/subscription/bridge"
+)
+
+// SubscriptionMemoryBudget admits ownership transferred by NextWithBudget.
+// Reserve must be nonblocking and must not synchronously Close the same stream.
+// Its returned release must be idempotent.
+type SubscriptionMemoryBudget = sub.MemoryBudget
+
+// DefaultHeadSubscriptionPolicy returns the bounded Head preset.
+func DefaultHeadSubscriptionPolicy() HeadSubscriptionPolicy {
+	return sub.DefaultHeadSubscriptionPolicy()
+}
+
+// DefaultLogsSubscriptionPolicy returns the bounded live-logs preset.
+func DefaultLogsSubscriptionPolicy() LogsSubscriptionPolicy {
+	return sub.DefaultLogsSubscriptionPolicy()
+}
+
+// DefaultReceiptsSubscriptionPolicy returns the bounded receipt preset.
+func DefaultReceiptsSubscriptionPolicy() ReceiptsSubscriptionPolicy {
+	return sub.DefaultReceiptsSubscriptionPolicy()
+}
+
+// beginSubscription attaches built-in channel delivery before native setup
+// starts and binds both forms of progress to one status entry.
+func (c *Client) beginSubscription(ctx context.Context, method string) (context.Context, *sub.DeliveryStatus, error) {
+	setup := bridge.FromContext(ctx)
+	if setup == nil {
+		ctx, progress := c.subscriptionStatus.Start(ctx, method, false)
+		return ctx, progress, nil
+	}
+	detach, ok := c.delivery.Attach(setup.Worker())
+	if !ok {
+		return ctx, nil, ErrPoolClosed
+	}
+	ctx, progress := c.subscriptionStatus.Start(ctx, method, true)
+	setup.Bind(detach, progress)
+	return ctx, progress, nil
+}
+
+// subscriptionSources captures the fixed bounded-subscription membership used by one
+// subscription. The returned identities are stable for the pool lifetime;
+// source health never changes this denominator.
+func (c *Client) subscriptionSources() ([]sub.Source, error) {
+	if c.isClosed() {
+		return nil, ErrPoolClosed
+	}
+	return c.runtime.SubscriptionSources()
+}
+
+// SubscribeNewHead opens a typed stream of atomic path changes.
+func (c *Client) SubscribeNewHead(ctx context.Context, policies ...HeadSubscriptionPolicy) (*HeadSubscription, error) {
+	if len(policies) > 1 {
+		return nil, fmt.Errorf("%w: at most one subscription policy", ErrInvalidRequest)
+	}
+	policy := DefaultHeadSubscriptionPolicy()
+	if len(policies) == 1 {
+		policy = policies[0]
+	}
+	ctx, progress, err := c.beginSubscription(ctx, "eth_subscribe:newHeads")
+	if err != nil {
+		return nil, err
+	}
+	stream, err := sub.NewHead(c.lifeCtx, ctx, c.subscriptionSources, policy, c.Mode())
+	if err != nil {
+		progress.StopCore(err)
+	}
+	return stream, err
+}
+
+// SubscribeFilterLogs follows the committed Head path from its birth anchor.
+// Each Next result is a complete path delta, including zero-match blocks.
+// Numeric/hash filters select that live path without replaying old history;
+// crossing toBlock does not stop reorg tracking. latest is live, while safe,
+// finalized, pending and unknown filter extensions are rejected locally.
+func (c *Client) SubscribeFilterLogs(ctx context.Context, q ethapi.FilterQuery, policies ...LogsSubscriptionPolicy) (*LogsSubscription, error) {
+	if len(policies) > 1 {
+		return nil, fmt.Errorf("%w: at most one subscription policy", ErrInvalidRequest)
+	}
+	policy := DefaultLogsSubscriptionPolicy()
+	if len(policies) == 1 {
+		policy = policies[0]
+	}
+	ctx, progress, err := c.beginSubscription(ctx, "eth_subscribe:logs")
+	if err != nil {
+		return nil, err
+	}
+	stream, err := sub.NewLogs(c.lifeCtx, ctx, c.subscriptionSources, q, policy, c.Mode())
+	if err != nil {
+		progress.StopCore(err)
+	}
+	return stream, err
+}
+
+// SubscribeTransactionReceipts follows the committed Head path from birth.
+// nil, unset, and empty transaction hashes select all live receipts. A nonempty
+// filter selects complete, proven block receipts locally; no older history is
+// replayed. Each Next result atomically includes retractions and empty blocks.
+func (c *Client) SubscribeTransactionReceipts(ctx context.Context, q *ethapi.TransactionReceiptsQuery, policies ...ReceiptsSubscriptionPolicy) (*ReceiptsSubscription, error) {
+	if len(policies) > 1 {
+		return nil, fmt.Errorf("%w: at most one subscription policy", ErrInvalidRequest)
+	}
+	policy := DefaultReceiptsSubscriptionPolicy()
+	if len(policies) == 1 {
+		policy = policies[0]
+	}
+	ctx, progress, err := c.beginSubscription(ctx, "eth_subscribe:transactionReceipts")
+	if err != nil {
+		return nil, err
+	}
+	stream, err := sub.NewReceipts(c.lifeCtx, ctx, c.subscriptionSources, q, policy, c.Mode())
+	if err != nil {
+		progress.StopCore(err)
+	}
+	return stream, err
+}

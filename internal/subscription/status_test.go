@@ -14,7 +14,7 @@ import (
 
 const statusTextLimit = 512
 
-var testReorg = errors.New("reorg")
+var errTestReorg = errors.New("reorg")
 
 func testStatusError(err error) ErrorSummary {
 	if err == nil {
@@ -22,7 +22,7 @@ func testStatusError(err error) ErrorSummary {
 	}
 	code := "error"
 	switch {
-	case errors.Is(err, testReorg):
+	case errors.Is(err, errTestReorg):
 		code = "reorg"
 	case errors.Is(err, ErrRecoveryExhausted):
 		code = "recovery_exhausted"
@@ -87,7 +87,7 @@ func TestStatusKeepsNativeAndAdapterProgressDistinct(t *testing.T) {
 	if s := onlySubscription(t, c); s.Phase != "active" || s.PendingDelivery != 1 {
 		t.Fatalf("premature completion=%+v", s)
 	}
-	bridge.Stop(nil, testReorg)
+	bridge.Stop(nil, errTestReorg)
 	bridge.Delivered()
 	s := onlySubscription(t, c)
 	if s.Phase != "failed" || s.AdapterErr.Code != "reorg" || s.CoreErr.Code != "" || s.PendingDelivery != 0 || s.EndedAt.IsZero() {
@@ -206,9 +206,11 @@ func TestStatusWaitsForAdapterAfterImmediateNativeTermination(t *testing.T) {
 
 func TestStatusLoggerReportsLifecycleAndSeparateTerminalCauses(t *testing.T) {
 	var output bytes.Buffer
-	c := NewStatusTracker(nil, slog.New(slog.NewJSONHandler(&output, nil)), testStatusError)
-	ctx := context.Background()
-	_, bridge := c.Start(ctx, "eth_subscribe:newHeads", true)
+	owner, cancelOwner := context.WithCancel(t.Context())
+	// Flush each transition explicitly so log assertions have a fixed order.
+	cancelOwner()
+	c := NewStatusTracker(owner, slog.New(slog.NewJSONHandler(&output, nil)), testStatusError)
+	_, bridge := c.Start(t.Context(), "eth_subscribe:newHeads", true)
 	now := time.Now()
 	c.flushSubscriptionStatus(now)
 	for n := uint64(1); n <= 100; n++ {
@@ -219,7 +221,7 @@ func TestStatusLoggerReportsLifecycleAndSeparateTerminalCauses(t *testing.T) {
 		c.flushSubscriptionStatus(now)
 	}
 	c.recordSubscriptionProgress(bridge.id, Progress{Stage: "head_terminal", At: now, Error: ErrRecoveryExhausted})
-	bridge.Stop(ErrRecoveryExhausted, testReorg)
+	bridge.Stop(ErrRecoveryExhausted, errTestReorg)
 	c.flushSubscriptionStatus(now)
 	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
 	if len(lines) != 3 {

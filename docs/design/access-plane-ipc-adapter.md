@@ -208,7 +208,7 @@ type MessageConn interface {
 
 - 公开包路径：`github.com/codermaybe/ethguard/ethadapter`。
 - 允许依赖：`ethguard`、`ethapi`、`rpc`、`go-ethereum` 业务类型（`common`、`core/types`、`ethereum`）；转换校验可用 `trie.NewStackTrie` 配合 `types.DeriveSha` 复核内容承诺，使用 `crypto.ValidateSignatureValues` 及 `common/hexutil` 处理签名与编码边界；这些算法／编码依赖逐项进入白名单。完整对齐 `BlockReceipts`/`SimulateV1` 签名所需的 `go-ethereum/rpc.BlockNumberOrHash` 与 `ethclient.SimulateOptions` 仅在 `ethadapter` 精确声明并锁定白名单。
-- **硬性隔离（纳入 `architecture_interlock_test.go` 与 Windows 交叉构建检查）**：
+- **硬性隔离（纳入 `internal/verification/architecture_interlock_test.go` 与 Windows 交叉构建检查）**：
   - 核心包（根 `ethguard`、`ethapi`、`rpc`、`config`、`observe`、`internal/*`）**永远禁止 import `ethadapter`**；
   - `ethadapter` 经公开的 `ethguard`、`ethapi` 和 `rpc` 消费业务数据，内部依赖限于 `internal/subscription/bridge`；
   - `go list -deps . ./internal/runtime ./ethapi ./internal/transport/wss` 的 link-time gate 保持零 `ethadapter`、零 `ethclient`、零 `bind/v2`（`bind/v2` 接口满足性断言放 `ethadapter` 的 `_test.go`）。
