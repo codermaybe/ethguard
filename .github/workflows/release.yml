@@ -136,7 +136,7 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: release-candidate-${{ github.run_id }}-${{ github.run_attempt }}
           path: candidate/release-evidence
