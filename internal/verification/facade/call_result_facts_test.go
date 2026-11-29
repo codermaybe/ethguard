@@ -381,7 +381,7 @@ func TestCallResultCompositeReadCarriesReferenceOnSuccess(t *testing.T) {
 			if full || ref != "latest" {
 				return nil, rpctest.RPCError(-32602, "unexpected probe "+ref)
 			}
-			return map[string]any{"number": "0x10", "hash": blockHashOf(t, head)}, nil
+			return head, nil
 		})
 		node.Handle(methods.MethodGetBlockByHash, func(c rpctest.Call) (any, error) {
 			var hash string

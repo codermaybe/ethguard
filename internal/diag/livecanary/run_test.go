@@ -42,14 +42,31 @@ func (f *executorFleet) scriptAgreeingFleet(t *testing.T, height uint64) {
 	if len(f.nodes) == 0 {
 		t.Fatal("fleet has no nodes")
 	}
-	blockJSON, hash := fullBlockJSON(t, int64(height))
+	parentJSON, parentHash := fullBlockJSON(t, int64(height-1))
+	blockJSON, _ := fullBlockJSON(t, int64(height))
+	var head types.Header
+	raw, err := json.Marshal(blockJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &head); err != nil {
+		t.Fatal(err)
+	}
+	head.ParentHash = common.HexToHash(parentHash)
+	blockJSON["parentHash"] = parentHash
+	blockJSON["hash"] = head.Hash().Hex()
 	f.block = blockJSON
 	for _, node := range f.nodes {
 		node.Handle("eth_getBlockByNumber", func(rpctest.Call) (any, error) {
-			return map[string]any{"number": fmt.Sprintf("0x%x", height), "hash": hash}, nil
+			return blockJSON, nil
 		})
 		node.Return("eth_getBalance", "0x1")
-		node.Handle("eth_getBlockByHash", func(rpctest.Call) (any, error) {
+		node.Handle("eth_getBlockByHash", func(call rpctest.Call) (any, error) {
+			var hash string
+			_ = json.Unmarshal(call.Params[0], &hash)
+			if hash == parentHash {
+				return parentJSON, nil
+			}
 			return blockJSON, nil
 		})
 		node.Handle("eth_feeHistory", func(rpctest.Call) (any, error) {
@@ -58,8 +75,8 @@ func (f *executorFleet) scriptAgreeingFleet(t *testing.T, height uint64) {
 			// the member only when no percentiles are requested).
 			return map[string]any{
 				"oldestBlock":   fmt.Sprintf("0x%x", height-1),
-				"baseFeePerGas": []string{"0x1", "0x2", "0x3"},
-				"gasUsedRatio":  []float64{0.5, 0.6},
+				"baseFeePerGas": []string{"0x0", "0x0", "0x3"},
+				"gasUsedRatio":  []float64{0, 0},
 				"reward":        [][]string{{"0x1", "0x2", "0x3"}, {"0x1", "0x2", "0x3"}},
 			}, nil
 		})
@@ -164,15 +181,7 @@ func testExecutor(t *testing.T, nodes []*rpctest.Node, chainID uint64) Executor 
 					Endpoint: node.URL(),
 				})
 			}
-			return ethguard.New(
-				config.Config{
-					ChainID:   chainID,
-					Upstreams: upstreams,
-					Anchoring: &config.AnchoringConfig{Preset: "finalized", MaxLag: manifest.Reference.MaxLagBlocks},
-				},
-				ethguard.WithCollectTimeout(time.Duration(manifest.Timeouts.StepMS)*time.Millisecond),
-				ethguard.WithFinalizedAnchoring(ethguard.WithMaxFinalizedLag(manifest.Reference.MaxLagBlocks)),
-			)
+			return ethguard.Open(ethguard.Config{ChainID: chainID, Upstreams: upstreams})
 		},
 	}
 }
@@ -224,7 +233,7 @@ func TestExecutorPassedRunBuildsEvidenceReport(t *testing.T) {
 	}
 	runHash := referenceStep.Reference.Hash
 	runHeight := referenceStep.Reference.Height
-	if referenceStep.PreparedRequest == nil || paramText(referenceStep.PreparedRequest.Params, 1) != runHash {
+	if referenceStep.PreparedRequest == nil || referenceParamHash(referenceStep.PreparedRequest.Params, 1) != runHash {
 		t.Fatalf("balance was not pinned to the run reference: %+v", referenceStep.PreparedRequest)
 	}
 	if paramText(referenceStep.LogicalRequest.Params, 1) != "finalized" {
@@ -311,6 +320,18 @@ func TestExecutorMinorityRejectDegradesButPasses(t *testing.T) {
 	fleet := newExecutorFleet(t, 3)
 	fleet.scriptAgreeingFleet(t, 100)
 	fleet.nodes[2].Return("eth_getBalance", "0x2")
+	// Let the dissenting response arrive before the supporting majority.
+	// A source canceled after a complete decision is unassessed, not dissent.
+	for _, node := range fleet.nodes[:2] {
+		node.Handle("eth_getBalance", func(call rpctest.Call) (any, error) {
+			select {
+			case <-time.After(100 * time.Millisecond):
+				return "0x1", nil
+			case <-call.Context.Done():
+				return nil, call.Context.Err()
+			}
+		})
+	}
 	report := runFixture(t, testExecutor(t, fleet.nodes, 1), testManifest(t), MembershipFixed)
 
 	if report.State != StatePassed || len(report.StateReasons) != 0 {
@@ -790,4 +811,15 @@ func TestFaultClassificationVocabulary(t *testing.T) {
 			}
 		})
 	}
+}
+
+func referenceParamHash(params []any, index int) string {
+	if index >= len(params) {
+		return ""
+	}
+	if object, ok := params[index].(map[string]any); ok {
+		value, _ := object["blockHash"].(string)
+		return value
+	}
+	return paramText(params, index)
 }

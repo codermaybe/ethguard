@@ -43,6 +43,7 @@ func receiptWireSchema(t *testing.T, method string) any {
 
 func replayReceiptWire(t *testing.T, raw json.RawMessage, hash ethapi.Hash) {
 	t.Helper()
+	header := receiptReplayHeader(t, raw)
 	schema := receiptWireSchema(t, methods.MethodGetTransactionReceipt)
 	if err := conformance.ValidateResult(schema, raw); err != nil {
 		t.Fatalf("input is not official wire: %v", err)
@@ -51,19 +52,25 @@ func replayReceiptWire(t *testing.T, raw json.RawMessage, hash ethapi.Hash) {
 	escaped := bytes.ReplaceAll(raw, []byte(`"0x`), []byte(`"\u0030x`))
 	peers := []*sourceWirePeer{
 		newSourceWirePeer(t, false, func(req sourceWireRequest) string {
+			if req.Method == methods.MethodGetBlockByNumber || req.Method == methods.MethodGetBlockByHash {
+				return `"result":` + string(header)
+			}
 			if req.Method == methods.MethodGetTransactionReceipt {
 				return `"result":` + string(raw)
 			}
 			return `"result":"0x1"`
 		}),
 		newSourceWirePeer(t, true, func(req sourceWireRequest) string {
+			if req.Method == methods.MethodGetBlockByNumber || req.Method == methods.MethodGetBlockByHash {
+				return `"result":` + string(header)
+			}
 			if req.Method == methods.MethodGetTransactionReceipt {
 				return `"result":` + string(escaped)
 			}
 			return `"result":"0x1"`
 		}),
 	}
-	client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+	client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 		{ID: "http", Endpoint: peers[0].endpoint},
 		{ID: "wss", Endpoint: peers[1].endpoint, Transport: config.TransportWSS},
 	}})
@@ -263,8 +270,8 @@ func TestReceiptWireDoesNotMergeDistinctClaims(t *testing.T) {
 				}
 				ref := string(hash)
 				if method == methods.MethodGetBlockReceipts {
-					a = append(append(json.RawMessage{'['}, a...), ']')
-					b = append(append(json.RawMessage{'['}, b...), ']')
+					a = append(append(json.RawMessage{'['}, receiptAtReference(t, a)...), ']')
+					b = append(append(json.RawMessage{'['}, receiptAtReference(t, b)...), ']')
 					ref = "0x10"
 				}
 				schema := receiptWireSchema(t, method)
@@ -288,4 +295,50 @@ func TestReceiptWireDoesNotMergeDistinctClaims(t *testing.T) {
 			})
 		}
 	}
+}
+
+// Preserve the captured receipt bytes and obtain its actual independently
+// captured containing block, instead of inventing a header with that hash.
+func receiptReplayHeader(t *testing.T, receipt json.RawMessage) json.RawMessage {
+	t.Helper()
+	var row struct {
+		BlockHash string `json:"blockHash"`
+	}
+	if err := json.Unmarshal(receipt, &row); err != nil {
+		t.Fatal(err)
+	}
+	if row.BlockHash == "" {
+		raw, err := json.Marshal(referenceHeader(16))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	_, records, err := replay.LoadBatch(filepath.Join("..", "..", "diag", "rpcsample", "testdata", "block-receipt-tx", "2026-09-23"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, record := range records {
+		if record.Method != methods.MethodGetBlockByHash && record.Method != methods.MethodGetBlockByNumber {
+			continue
+		}
+		failed, body, err := replay.BodyOf(record)
+		if err != nil || failed {
+			continue
+		}
+		var envelope struct {
+			Result json.RawMessage `json:"result"`
+		}
+		if json.Unmarshal(body, &envelope) != nil {
+			continue
+		}
+		var block struct {
+			Hash string `json:"hash"`
+		}
+		if json.Unmarshal(envelope.Result, &block) == nil && block.Hash == row.BlockHash {
+			return envelope.Result
+		}
+	}
+	t.Fatalf("missing complete recorded header for receipt %s", row.BlockHash)
+	return nil
 }

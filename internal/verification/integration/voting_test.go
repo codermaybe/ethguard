@@ -64,10 +64,16 @@ func TestMajorityThresholdsOnChainID(t *testing.T) {
 				if err != nil {
 					t.Fatalf("expected success, got %v", err)
 				}
-				if value.Int64() != 1 || decision.Status != rpc.Corroborated || len(decision.Support) != tc.wantSupport {
+				if value.Int64() != 1 || decision.Status != rpc.Corroborated || len(decision.Support) < tc.n/2+1 || len(decision.Support) > tc.wantSupport {
 					t.Fatalf("expected corroborated cluster of %d, got %+v %v", tc.wantSupport, decision, err)
 				}
-				if len(decision.Reject) != tc.n-tc.wantSupport {
+				observedRejects := 0
+				for _, source := range decision.Sources[tc.wantSupport:] {
+					if !errors.Is(source.Exchange.Cause, rpc.ErrDecisionComplete) && !errors.Is(source.Answer.Interpretation.Cause, rpc.ErrDecisionComplete) {
+						observedRejects++
+					}
+				}
+				if len(decision.Reject) != observedRejects {
 					t.Fatalf("expected %d rejects, got %+v", tc.n-tc.wantSupport, decision.Reject)
 				}
 			} else if !errors.Is(err, ethguard.ErrConflict) {
@@ -97,8 +103,7 @@ func TestUnavailableMembersStayInDenominator(t *testing.T) {
 					continue
 				}
 			}
-			// Restore the correct answer: the member is gated, not fixed.
-			node.Return(methods.MethodChainID, "0x1")
+			// Keep the outage in place so a half-open recovery cannot create a valid vote.
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -117,7 +122,7 @@ func TestUnavailableMembersStayInDenominator(t *testing.T) {
 				// These probes accumulate member failures; quorum success varies as members cool.
 				_, _ = client.Call(context.Background(), methods.MethodChainID)
 			}
-			node.Return(methods.MethodChainID, "0x1")
+			// Outage remains; half-open probes must not manufacture healthy votes.
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -148,7 +153,7 @@ func TestUnavailableMembersStayInDenominator(t *testing.T) {
 				Endpoint: endpoint,
 			})
 		}
-		client, err := ethguard.New(cfg)
+		client, err := ethguard.Open(ethguard.Config{ChainID: cfg.ChainID, Upstreams: cfg.Upstreams})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -222,7 +227,7 @@ func TestNoExtraVotes(t *testing.T) {
 			{ID: "a", Endpoint: node.URL()},
 			{ID: "b", Endpoint: node.URL() + "/"}, // same endpoint after normalization
 		}}
-		if _, err := ethguard.New(cfg); err == nil ||
+		if _, err := ethguard.Open(ethguard.Config{ChainID: cfg.ChainID, Upstreams: cfg.Upstreams}); err == nil ||
 			!strings.Contains(err.Error(), "same member as upstreams[0]") {
 			t.Fatalf("expected normalized-duplicate rejection, got %v", err)
 		}
@@ -254,8 +259,8 @@ func TestNoExtraVotes(t *testing.T) {
 				t.Fatal(err)
 			}
 			decision, _ := callDecision(client.Call(ctx, methods.MethodChainID))
-			if len(decision.Support) != 3 {
-				t.Fatalf("call %d: expected exactly the basis as support, got %+v", i, decision)
+			if len(decision.Participants) != 3 || decision.Adjudication.Required != 2 || len(decision.Support) < 2 || len(decision.Support) > 3 {
+				t.Fatalf("call %d: unexpected basis or support, got %+v", i, decision)
 			}
 		}
 		if len(client.Sources()) != 3 {
@@ -280,7 +285,7 @@ func TestNoExtraVotes(t *testing.T) {
 			for _, id := range order {
 				cfg.Upstreams = append(cfg.Upstreams, config.Upstream{ID: id, Endpoint: endpoints[id]})
 			}
-			client, err := ethguard.New(cfg)
+			client, err := ethguard.Open(ethguard.Config{ChainID: cfg.ChainID, Upstreams: cfg.Upstreams})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -310,12 +315,19 @@ func TestNoExtraVotes(t *testing.T) {
 			for _, s := range decision.Reject {
 				got.reject[s.Name] = true
 			}
+			for _, source := range decision.Sources {
+				if source.Source.Name == "c" && !got.reject["c"] && !errors.Is(source.Exchange.Cause, rpc.ErrDecisionComplete) && !errors.Is(source.Answer.Interpretation.Cause, rpc.ErrDecisionComplete) {
+					t.Fatalf("dissent disappeared without cancellation: %+v", decision)
+				}
+			}
+			if len(got.reject) > 1 || (len(got.reject) == 1 && !got.reject["c"]) {
+				t.Fatalf("unexpected dissent: %+v", got)
+			}
 			outcomes = append(outcomes, got)
 		}
 		first := outcomes[0]
 		if first.status != rpc.Corroborated || first.value != `"0x1"` ||
-			len(first.support) != 2 || !first.support["a"] || !first.support["b"] ||
-			len(first.reject) != 1 || !first.reject["c"] {
+			len(first.support) != 2 || !first.support["a"] || !first.support["b"] {
 			t.Fatalf("unexpected decision shape: %+v", first)
 		}
 		for i, got := range outcomes[1:] {
@@ -375,7 +387,6 @@ func TestPoolVotingBasisExample(t *testing.T) {
 				// These probes accumulate member failures; quorum success varies as members cool.
 				_, _ = client.Call(context.Background(), methods.MethodChainID)
 			}
-			node.Return(methods.MethodChainID, "0x1")
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -395,7 +406,6 @@ func TestPoolVotingBasisExample(t *testing.T) {
 				// These probes accumulate member failures; quorum success varies as members cool.
 				_, _ = client.Call(context.Background(), methods.MethodChainID)
 			}
-			node.Return(methods.MethodChainID, "0x1")
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

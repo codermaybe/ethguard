@@ -24,7 +24,7 @@ import (
 // out-of-range height.
 func TestBlockReceiptsBareHashReferenceKeepsHashBinding(t *testing.T) {
 	client, nodes := fleet(t, 3)
-	pin := "0x" + strings.Repeat("11", 32)
+	pin := referenceHeader(16).Hash().Hex()
 	txHash := ethapi.Hash("0x" + strings.Repeat("42", 32))
 	raw := fixtureReceipt(t, txHash, 16)
 	for _, node := range nodes {
@@ -60,14 +60,14 @@ func TestBlockReceiptsBareHashReferenceKeepsHashBinding(t *testing.T) {
 // is never misread as a height.
 func TestBlockReceiptsBareHashReferenceRejectsForeignBlock(t *testing.T) {
 	client, nodes := fleet(t, 3)
-	pin := "0x" + strings.Repeat("11", 32)
+	pin := referenceHeader(16).Hash().Hex()
 	txHash := ethapi.Hash("0x" + strings.Repeat("42", 32))
 	foreign := fixtureReceipt(t, txHash, 16)
 	// Rewrite the whole receipt to a coherent foreign block: the object
 	// admission binds every log's blockHash to the receipt's, so the JSON
 	// must change everywhere before the facade binding is reached.
 	foreignRaw := bytes.ReplaceAll(foreign,
-		[]byte("0x"+strings.Repeat("11", 32)),
+		[]byte(referenceHeader(16).Hash().Hex()),
 		[]byte("0x"+strings.Repeat("33", 32)))
 	if !bytes.Contains(foreignRaw, []byte("0x"+strings.Repeat("33", 32))) {
 		t.Fatal("fixture does not carry the expected block hash spelling")

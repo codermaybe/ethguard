@@ -21,7 +21,7 @@ func blockTransactionCountByNumberSpec() MethodSpec {
 		Encode:      standardNullableQuantityEncoding(ethapi.NewGetBlockTransactionCountByNumberResult, false),
 		KeySource:   rpcengine.RuleKeyCanonicalBytes,
 		CompareKind: rpcengine.RuleCompareQuantity,
-		Reference:   ReferenceSpec{Kind: ReferenceShapeHeightAt, Positions: []int{0}},
+		Reference:   ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{0}, HashMethod: MethodGetBlockTransactionCountByHash},
 		Pending:     PendingSpec{Mode: PendingObserve, Pos: 0},
 	}
 }

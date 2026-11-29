@@ -11,7 +11,7 @@ import (
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/ethcodec"
 	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
-	"github.com/codermaybe/ethguard/rpc"
+	"github.com/codermaybe/ethguard/internal/ethobject/transaction"
 )
 
 // DecodeWithEvidence checks a direct raw block and constructs its official
@@ -46,26 +46,26 @@ func DecodeWithEvidence(raw, evidence json.RawMessage) (*ethapi.Block, error) {
 	}
 	var body struct {
 		Transactions []json.RawMessage `json:"transactions"`
-		UncleHashes  []common.Hash     `json:"uncles"`
+		UncleHashes  []string          `json:"uncles"`
 	}
 	if err := json.Unmarshal(normalized, &body); err != nil {
 		return nil, decodeError("decode block body", err)
 	}
 	// The direct entry validates every private transaction payload,
-	// now over the canonical transaction bytes: geth's decoder rejects
-	// unsupported transaction types, quantities beyond their width, and
-	// malformed signatures — checks the generated schema cannot express.
+	// now over canonical ethapi transaction values. The calculation bridge
+	// checks widths and signature arithmetic without introducing a second
+	// JSON acceptance grammar.
 	// The failure class stays the response class; the trie proof stays with
 	// the admission owner.
 	for i, item := range body.Transactions {
 		if len(item) > 0 && item[0] == '"' {
 			return nil, decodeError("hash-only transaction list; request the block with full transactions", nil)
 		}
-		tx := new(types.Transaction)
-		if err := json.Unmarshal(item, tx); err != nil {
-			if errors.Is(err, types.ErrTxTypeNotSupported) {
-				return nil, errors.Join(rpc.ErrUnsupportedTypedObject, err)
-			}
+		candidate, err := transaction.Prepare(item)
+		if err == nil {
+			_, err = candidate.Calculation()
+		}
+		if err != nil {
 			return nil, decodeError(fmt.Sprintf("decode transaction %d", i), err)
 		}
 	}
@@ -91,10 +91,12 @@ func DecodeWithEvidence(raw, evidence json.RawMessage) (*ethapi.Block, error) {
 		}
 		uncles := make([]*types.Header, len(uncleRaw))
 		for i, item := range uncleRaw {
-			if err := json.Unmarshal(item, &uncles[i]); err != nil || uncles[i] == nil {
+			var err error
+			uncles[i], err = objectheader.Decode(item)
+			if err != nil {
 				return nil, decodeError(fmt.Sprintf("decode uncle %d", i), err)
 			}
-			if uncles[i].Hash() != body.UncleHashes[i] {
+			if uncles[i].Hash() != common.HexToHash(body.UncleHashes[i]) {
 				return nil, decodeError(fmt.Sprintf("uncle %d hash mismatch", i), nil)
 			}
 		}

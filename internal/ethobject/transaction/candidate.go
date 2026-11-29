@@ -8,7 +8,9 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 
+	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/ethcodec"
+	"github.com/codermaybe/ethguard/internal/ethobject/calculation"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -48,6 +50,16 @@ func Prepare(raw json.RawMessage) (Candidate, error) {
 // slice: no read ever changes the candidate's later output.
 func (c Candidate) Canonical() json.RawMessage {
 	return append(json.RawMessage(nil), c.canonical...)
+}
+
+// Calculation constructs the signed-payload algorithm input through the
+// audited native model, without invoking geth's JSON acceptance grammar.
+func (c Candidate) Calculation() (*types.Transaction, error) {
+	v, err := ethapi.NewTransaction(c.canonical)
+	if err != nil {
+		return nil, err
+	}
+	return calculation.Transaction(v)
 }
 
 // Pending reports whether the candidate's inclusion context is a pending
@@ -90,17 +102,14 @@ type validatedContext struct {
 // re-encode or second schema parse. Admission classifies these failures with
 // rpc.ErrMalformedResponse, then reuses the checked context for binding.
 func validatePrepared(c Candidate) (validatedContext, error) {
-	var tx *types.Transaction
-	if err := json.Unmarshal(c.canonical, &tx); err != nil || tx == nil {
-		if errors.Is(err, types.ErrTxTypeNotSupported) {
-			return validatedContext{}, errors.Join(rpc.ErrUnsupportedTypedObject, err)
-		}
-		return validatedContext{}, fmt.Errorf("transaction: invalid payload")
+	tx, err := c.Calculation()
+	if err != nil {
+		return validatedContext{}, fmt.Errorf("transaction: invalid payload: %w", err)
 	}
 	var wireValue struct {
-		Hash             *common.Hash    `json:"hash"`
-		From             *common.Address `json:"from"`
-		BlockHash        *common.Hash    `json:"blockHash"`
+		Hash             *string         `json:"hash"`
+		From             *string         `json:"from"`
+		BlockHash        *string         `json:"blockHash"`
 		BlockNumber      json.RawMessage `json:"blockNumber"`
 		TransactionIndex json.RawMessage `json:"transactionIndex"`
 	}
@@ -113,7 +122,7 @@ func validatePrepared(c Candidate) (validatedContext, error) {
 	if _, err := ethcodec.ValidateWireFixedHex(c.fields["hash"], 64, "hash"); err != nil {
 		return validatedContext{}, fmt.Errorf("transaction: hash: %w", err)
 	}
-	if *wireValue.Hash != tx.Hash() {
+	if common.HexToHash(*wireValue.Hash) != tx.Hash() {
 		return validatedContext{}, fmt.Errorf("transaction: hash does not match signed payload")
 	}
 	if tx.Type() == types.LegacyTxType && tx.Protected() {
@@ -159,7 +168,12 @@ func validatePrepared(c Candidate) (validatedContext, error) {
 	if wireValue.BlockHash != nil && (!blockSet || !indexSet) {
 		return validatedContext{}, fmt.Errorf("transaction: incomplete inclusion context")
 	}
-	return validatedContext{hash: *wireValue.Hash, blockHash: wireValue.BlockHash, index: index, indexPresent: indexSet}, nil
+	var blockHash *common.Hash
+	if wireValue.BlockHash != nil {
+		v := common.HexToHash(*wireValue.BlockHash)
+		blockHash = &v
+	}
+	return validatedContext{hash: common.HexToHash(*wireValue.Hash), blockHash: blockHash, index: index, indexPresent: indexSet}, nil
 }
 
 // AdmitByHash binds a prepared candidate to a by-hash request. A root null

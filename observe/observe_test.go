@@ -15,7 +15,7 @@ func TestLogLevelsMatchOutcome(t *testing.T) {
 		want  string
 	}{
 		{"clean", DecisionEvent{Method: "m", Status: "corroborated"}, "level=DEBUG"},
-		{"faulted", DecisionEvent{Method: "m", Status: "corroborated", Faults: 1}, "level=INFO"},
+		{"faulted", DecisionEvent{Method: "m", Status: "corroborated", Faults: 1}, "level=WARN"},
 		{"conflict", DecisionEvent{Method: "m", Status: "failed", Conflict: true}, "level=WARN"},
 		{"failed", DecisionEvent{Method: "m", Status: "failed"}, "level=WARN"},
 	}

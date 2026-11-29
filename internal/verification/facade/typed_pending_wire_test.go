@@ -93,20 +93,16 @@ func TestPendingLocalCompatEntriesSmoke(t *testing.T) {
 
 // TestEstimateGasAtBlockLocalRejectionCarriesTheCallResult pins the
 // CallResult.Err contract on the local rejection path: an unsupported block
-// number fails before any network contact, and both the root and the view
-// surface the same classified error through Err.
+// number fails before any network contact, with a matching classified error.
 func TestEstimateGasAtBlockLocalRejectionCarriesTheCallResult(t *testing.T) {
 	client, nodes := fleet(t, 3)
-	view := client.EthClient()
+
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	_, rootResult, rootErr := client.EstimateGasAtBlock(ctx, ethapi.CallMsg{}, big.NewInt(-6))
-	_, viewErr := view.EstimateGasAtBlock(ctx, ethapi.CallMsg{}, big.NewInt(-6))
-	if !errors.Is(rootErr, ethguard.ErrInvalidRequest) || !errors.Is(viewErr, ethguard.ErrInvalidRequest) {
-		t.Fatalf("expected ErrInvalidRequest locally, got root %v view %v", rootErr, viewErr)
-	}
-	if rootResult.Err == nil || !errors.Is(rootResult.Err, ethguard.ErrInvalidRequest) {
+
+	if !errors.Is(rootErr, ethguard.ErrInvalidRequest) || !errors.Is(rootResult.Err, ethguard.ErrInvalidRequest) {
 		t.Fatalf("root CallResult.Err = %v, want the classified rejection", rootResult.Err)
 	}
 	for _, node := range nodes {

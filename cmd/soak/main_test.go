@@ -16,7 +16,7 @@ import (
 )
 
 func TestReportsReturnOutputFailures(t *testing.T) {
-	client, err := ethguard.New(config.Config{Upstreams: []config.Upstream{{ID: "report-source", Endpoint: "http://127.0.0.1:1"}}})
+	client, err := ethguard.Open(ethguard.Config{Upstreams: []config.Upstream{{ID: "report-source", Endpoint: "http://127.0.0.1:1"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestDeepDiveMakesAnotherFullSampleAndNormalizesClusters(t *testing.T) {
 		node.Return("eth_chainId", value)
 		cfg.Upstreams = append(cfg.Upstreams, config.Upstream{ID: value, Endpoint: node.URL()})
 	}
-	client, err := ethguard.New(cfg)
+	client, err := ethguard.Open(ethguard.Config{ChainID: cfg.ChainID, Upstreams: cfg.Upstreams})
 	if err != nil {
 		t.Fatal(err)
 	}

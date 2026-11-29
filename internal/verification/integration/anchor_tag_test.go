@@ -17,23 +17,22 @@ import (
 // locally before any upstream contact.
 func TestAnchorBlockHashForTagKeepsTagLevels(t *testing.T) {
 	client, nodes := fleet(t, 1, 1, 3)
-	pins := map[string]string{
-		"latest":    "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-		"safe":      "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-		"finalized": "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+	heights := map[string]uint64{"latest": 16, "safe": 32, "finalized": 24}
+	pins := map[string]string{}
+	for tag, n := range heights {
+		pins[tag] = referenceHeader(n, 0).Hash().Hex()
 	}
-	heights := map[string]string{"latest": "0x10", "safe": "0x20", "finalized": "0x18"}
 	for _, node := range nodes {
 		node.Handle("eth_getBlockByNumber", func(c rpctest.Call) (any, error) {
 			var tag string
 			if err := json.Unmarshal(c.Params[0], &tag); err != nil {
 				return nil, err
 			}
-			pin, ok := pins[tag]
+			_, ok := pins[tag]
 			if !ok {
 				return nil, rpctest.RPCError(-32602, "unexpected anchor tag "+tag)
 			}
-			return map[string]any{"number": heights[tag], "hash": pin}, nil
+			return referenceHeader(heights[tag], 0), nil
 		})
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

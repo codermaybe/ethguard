@@ -260,6 +260,7 @@ func t09AccessList() json.RawMessage {
 // verification is disabled so every response fixture stays visible to the
 // policy instead of being rejected at the pool identity gate.
 type t09Fleet struct {
+	header json.RawMessage
 	client *ethguard.Client
 	nodes  []*rpctest.Node
 	names  []string
@@ -272,22 +273,43 @@ func t09NewFleet(t *testing.T, count int) *t09Fleet {
 	names := make([]string, 0, count)
 	for i := 0; i < count; i++ {
 		node := rpctest.NewNode(0)
+		chain := t09NewChain(t)
+		block, _ := chain.block(t09AnchorHeight, 1_700_000_000, 21_000)
+		node.Handle("eth_getBlockByNumber", func(call rpctest.Call) (any, error) {
+			var tag string
+			if len(call.Params) > 0 {
+				_ = json.Unmarshal(call.Params[0], &tag)
+			}
+			if tag == "latest" || tag == "safe" || tag == "finalized" || tag == "0x10" {
+				return block, nil
+			}
+			return defaultReference(call)
+		})
+		node.ReturnRaw("eth_getBlockByHash", block)
+
 		t.Cleanup(node.Close)
 		name := fmt.Sprintf("s%d", i)
 		nodes = append(nodes, node)
 		names = append(names, name)
 		cfg.Upstreams = append(cfg.Upstreams, config.Upstream{ID: name, Endpoint: node.URL()})
 	}
-	client, err := ethguard.New(cfg, ethguard.WithCollectTimeout(5*time.Second))
+	client, err := ethguard.Open(ethguard.Config{ChainID: cfg.ChainID, Upstreams: cfg.Upstreams})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(client.Close)
 	return &t09Fleet{
 		client: client,
+		header: t09HeaderFor(t),
 		nodes:  nodes,
 		names:  names,
 	}
+}
+
+func t09HeaderFor(t *testing.T) json.RawMessage {
+	t.Helper()
+	block, _ := t09NewChain(t).block(t09AnchorHeight, 1_700_000_000, 21_000)
+	return block
 }
 
 func (f *t09Fleet) context(t *testing.T) context.Context {
@@ -297,24 +319,66 @@ func (f *t09Fleet) context(t *testing.T) context.Context {
 	return ctx
 }
 
-func (f *t09Fleet) returnRaw(method string, payloads []json.RawMessage) {
-	for i, node := range f.nodes {
-		node.ReturnRaw(method, payloads[i])
+// wireMethod follows the production number-to-hash rewrite while preserving
+// pending reads, which remain source-local number requests.
+func t09WireMethod(method string) string {
+	switch method {
+	case "eth_getBlockByNumber":
+		return "eth_getBlockByHash"
+	case "eth_getBlockTransactionCountByNumber":
+		return "eth_getBlockTransactionCountByHash"
+	default:
+		return method
 	}
 }
 
-func (f *t09Fleet) returnOne(method string, payload json.RawMessage) {
-	for _, node := range f.nodes {
+func (f *t09Fleet) returnAt(method string, index int, payload json.RawMessage) {
+	node := f.nodes[index]
+	node.ReturnRaw(t09WireMethod(method), payload)
+	if method == "eth_getBlockByNumber" {
+		header := f.header
+		node.Handle(method, func(call rpctest.Call) (any, error) {
+			var tag string
+			_ = json.Unmarshal(call.Params[0], &tag)
+			if tag == "pending" {
+				return payload, nil
+			}
+			// The reference header is independently valid even when a business body
+			// is malformed. Binding and admission must assess that body afterwards.
+			chain := header
+			if tag == "latest" || tag == "safe" || tag == "finalized" || tag == "0x10" {
+				return chain, nil
+			}
+			return defaultReference(call)
+		})
+	}
+	if method == "eth_getBlockTransactionCountByNumber" {
 		node.ReturnRaw(method, payload)
 	}
 }
 
+func (f *t09Fleet) returnRaw(method string, payloads []json.RawMessage) {
+	if method == "eth_feeHistory" {
+		installFeePath(f.nodes)
+	}
+	for i := range f.nodes {
+		f.returnAt(method, i, payloads[i])
+	}
+}
+
+func (f *t09Fleet) returnOne(method string, payload json.RawMessage) {
+	f.returnRaw(method, t09Repeat(payload, len(f.nodes)))
+}
+
 func (f *t09Fleet) failHTTP(method string, index int) {
-	f.nodes[index].FailHTTP(method, 500)
+	f.nodes[index].FailHTTP(t09WireMethod(method), 500)
+	if method == "eth_getBlockTransactionCountByNumber" {
+		f.nodes[index].FailHTTP(method, 500)
+	}
 }
 
 func (f *t09Fleet) failProvider(method string, index int) {
-	f.nodes[index].Fail(method, -32603, "t09 synthetic provider failure")
+	f.nodes[index].Fail(t09WireMethod(method), -32603, "t09 synthetic provider failure")
 }
 
 func (f *t09Fleet) calls(method string) int {

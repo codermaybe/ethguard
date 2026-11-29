@@ -145,7 +145,7 @@ func TestSendRawTransactionForwardedUsesOneSourceBasis(t *testing.T) {
 }
 
 func TestSingleSourceClientConstructsForwardedMode(t *testing.T) {
-	client, err := ethguard.New(config.Config{Upstreams: []config.Upstream{{ID: "single", Endpoint: "http://127.0.0.1:1"}}})
+	client, err := ethguard.Open(ethguard.Config{Upstreams: []config.Upstream{{ID: "single", Endpoint: "http://127.0.0.1:1"}}})
 	if err != nil {
 		t.Fatalf("single-source client construction failed: %v", err)
 	}
@@ -209,7 +209,7 @@ func TestWriteResultZeroValueIsNotAccepted(t *testing.T) {
 }
 
 func TestSendRawTransactionRejectsInvalidBytesBeforeContact(t *testing.T) {
-	client, err := ethguard.New(config.Config{Upstreams: []config.Upstream{{ID: "unused", Endpoint: "http://127.0.0.1:1"}}})
+	client, err := ethguard.Open(ethguard.Config{Upstreams: []config.Upstream{{ID: "unused", Endpoint: "http://127.0.0.1:1"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

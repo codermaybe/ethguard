@@ -80,6 +80,7 @@ type headFetch struct {
 // HeadSubscription owns all work for one stream. Next transfers event ownership;
 // active Close discards queued events and joins every network operation.
 type HeadSubscription struct {
+	progress        progressObserver
 	life            context.Context
 	cancel          context.CancelFunc
 	done            chan struct{}
@@ -167,6 +168,9 @@ func (s *HeadSubscription) nextTyped(ctx context.Context, destination MemoryBudg
 		}
 		out.Path.Appended[i] = HeadDelivery{Node: a.Node, Header: h, ObjectSupplier: a.ObjectSupplier, Tier: e.EvidenceTier}
 	}
+	s.mu.Lock()
+	s.progress.report(Progress{Stage: "head_delivered"})
+	s.mu.Unlock()
 	return out, release, nil
 }
 
@@ -188,6 +192,7 @@ func (s *HeadSubscription) abort() {
 	s.finishLocked(nil)
 	// An already failed producer still needs its unread FIFO discarded.
 	s.queue.Abort()
+	s.progress.report(Progress{Stage: "head_discarded"})
 	s.mu.Unlock()
 }
 func (s *HeadSubscription) Close() error {
@@ -216,6 +221,7 @@ func (s *HeadSubscription) finishLocked(err error) {
 	}
 	s.stopping = true
 	s.terminalCause = stableTerminalCause(err)
+	s.progress.report(Progress{Stage: "head_terminal", Error: s.terminalCause})
 	close(s.terminated)
 	s.cancel()
 	for _, f := range s.fetches {
@@ -306,7 +312,9 @@ func startNewHeadSubscription(ownerCtx, setupCtx context.Context, sources []Sour
 		return nil, err
 	}
 	life, cancel := context.WithCancel(ownerCtx)
-	s := &HeadSubscription{life: life, cancel: cancel, done: make(chan struct{}), terminated: make(chan struct{}), watcherDone: make(chan struct{}), queue: NewEventQueue(budget), budget: budget, arena: NewPayloadArena(budget), tracker: tracker, sessions: sessions, sources: append([]Source(nil), sources...), policy: policy, wake: make(chan struct{}, 1), gateDuration: policy.Gate.Initial, sourceProducers: len(sources), sampleWake: make(chan struct{}, 1), fixedRelease: fixedRelease}
+	s := &HeadSubscription{progress: observerFrom(setupCtx), life: life, cancel: cancel, done: make(chan struct{}), terminated: make(chan struct{}), watcherDone: make(chan struct{}), queue: NewEventQueue(budget), budget: budget, arena: NewPayloadArena(budget), tracker: tracker, sessions: sessions, sources: append([]Source(nil), sources...), policy: policy, wake: make(chan struct{}, 1), gateDuration: policy.Gate.Initial, sourceProducers: len(sources), sampleWake: make(chan struct{}, 1), fixedRelease: fixedRelease}
+	basis := tracker.Basis()
+	s.progress.report(Progress{Stage: "basis", Required: basis.Quorum, Basis: len(basis.Members)})
 	s.mu.Lock()
 	for _, source := range sources {
 		s.launchLocked(func() { s.runSource(source) })
@@ -509,6 +517,8 @@ func (s *HeadSubscription) readSource(session SourceSession, inner transport.Sub
 				err = s.tracker.Observe(TipObservation{Session: session, ReadSequence: sequence, Node: node, Header: lease}, now)
 				if errors.Is(err, ErrInvalidCandidate) {
 					err = s.tracker.Reject(session, sequence, now)
+				} else if err == nil {
+					s.progress.report(Progress{Stage: "source", At: now})
 				}
 			}
 			if err != nil && !errors.Is(err, ErrSessionStale) && !errors.Is(err, ErrReadSequence) {
@@ -564,11 +574,15 @@ func (s *HeadSubscription) driveLocked(now time.Time) {
 			break
 		}
 		target := *p.Event.Evaluation.Target
+		support := len(p.Event.Evaluation.Witnesses)
 		spread, count := s.tracker.ArrivalSample(target)
 		if err = s.tracker.Publish(s.queue, p); err != nil {
 			s.finishLocked(err)
 			return
 		}
+		state := s.tracker.State()
+		basis := s.tracker.Basis()
+		s.progress.report(Progress{Stage: "path", At: now, Block: state.Tip, Version: state.PathVersion, Support: support, Required: basis.Quorum, Basis: len(basis.Members)})
 		s.gateDeadline = time.Time{}
 		if s.policy.Gate.Estimate != nil && count >= 2 {
 			s.sample = &HeadCommittedSample{Node: target, ArrivalSpread: spread, Sources: count}

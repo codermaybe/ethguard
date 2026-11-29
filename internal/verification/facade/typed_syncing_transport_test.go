@@ -105,7 +105,7 @@ func TestSyncProgressTransportProjectionAndDone(t *testing.T) {
 						}
 						upstreams = append(upstreams, upstream)
 					}
-					client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: upstreams})
+					client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: upstreams})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -113,63 +113,60 @@ func TestSyncProgressTransportProjectionAndDone(t *testing.T) {
 					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 					defer cancel()
 
-					for _, view := range []string{"Root", "EthClient"} {
-						t.Run(view, func(t *testing.T) {
-							var progress *ethapi.SyncProgress
-							base, evidenceErr := ethguard.WithSourceEvidence(ctx, 1<<20)
-							if evidenceErr != nil {
-								t.Fatal(evidenceErr)
+					t.Run("native", func(t *testing.T) {
+						var progress *ethapi.SyncProgress
+						base, evidenceErr := ethguard.WithSourceEvidence(ctx, 1<<20)
+						if evidenceErr != nil {
+							t.Fatal(evidenceErr)
+						}
+						capturedCtx, capture := ethguard.WithResult(base)
+						var err error
+
+						var result ethguard.CallResult
+						progress, result, err = client.SyncProgress(capturedCtx)
+						if err == nil {
+							if result.Decision == nil || result.Decision.Status != rpc.Selected {
+								t.Fatalf("decision = %+v, want selected", result.Decision)
 							}
-							capturedCtx, capture := ethguard.WithResult(base)
-							var err error
-							if view == "Root" {
-								var result ethguard.CallResult
-								progress, result, err = client.SyncProgress(capturedCtx)
-								if err == nil {
-									if result.Decision == nil || result.Decision.Status != rpc.Selected {
-										t.Fatalf("decision = %+v, want selected", result.Decision)
-									}
-								}
-							} else {
-								progress, err = client.EthClient().SyncProgress(capturedCtx)
-							}
-							if err != nil {
+						}
+
+						if err != nil {
+							t.Fatal(err)
+						}
+						var want *ethapi.SyncProgress
+						if tc.want != nil {
+							starting := ethapi.Quantity(fmt.Sprintf("0x%x", tc.want.StartingBlock))
+							current := ethapi.Quantity(fmt.Sprintf("0x%x", tc.want.CurrentBlock))
+							highest := ethapi.Quantity(fmt.Sprintf("0x%x", tc.want.HighestBlock))
+							want = &ethapi.SyncProgress{StartingBlock: &starting, CurrentBlock: &current, HighestBlock: &highest}
+						}
+						if !reflect.DeepEqual(progress, want) {
+							t.Fatalf("official core = %+v, want %+v", progress, want)
+						}
+						result, published, captureErr := capture.Result()
+						if !published || captureErr != nil || result.Decision == nil || result.Decision.Status != rpc.Selected || result.Uncertain == nil || len(result.Uncertain.Raw) == 0 {
+							t.Fatalf("source material missing: %+v, %v", result, captureErr)
+						}
+						if tc.want != nil {
+							// Compare the exact provider keys independently of the generated model.
+							var raw map[string]json.RawMessage
+							if err := json.Unmarshal(result.Uncertain.Raw[0].Value, &raw); err != nil {
 								t.Fatal(err)
 							}
-							var want *ethapi.SyncProgress
-							if tc.want != nil {
-								starting := ethapi.Quantity(fmt.Sprintf("0x%x", tc.want.StartingBlock))
-								current := ethapi.Quantity(fmt.Sprintf("0x%x", tc.want.CurrentBlock))
-								highest := ethapi.Quantity(fmt.Sprintf("0x%x", tc.want.HighestBlock))
-								want = &ethapi.SyncProgress{StartingBlock: &starting, CurrentBlock: &current, HighestBlock: &highest}
+							var expectedRaw map[string]json.RawMessage
+							if err := json.Unmarshal([]byte(tc.raw), &expectedRaw); err != nil {
+								t.Fatal(err)
 							}
-							if !reflect.DeepEqual(progress, want) {
-								t.Fatalf("official core = %+v, want %+v", progress, want)
+							if !reflect.DeepEqual(raw, expectedRaw) {
+								t.Fatalf("source counters changed: %s", result.Uncertain.Raw[0].Value)
 							}
-							result, published, captureErr := capture.Result()
-							if !published || captureErr != nil || result.Decision == nil || result.Decision.Status != rpc.Selected || result.Uncertain == nil || len(result.Uncertain.Raw) == 0 {
-								t.Fatalf("source material missing: %+v, %v", result, captureErr)
+							if done := syncSourceReady(t, raw); done != tc.done {
+								t.Fatalf("preserved provider readiness = %v, want %v", done, tc.done)
 							}
-							if tc.want != nil {
-								// Compare the exact provider keys independently of the generated model.
-								var raw map[string]json.RawMessage
-								if err := json.Unmarshal(result.Uncertain.Raw[0].Value, &raw); err != nil {
-									t.Fatal(err)
-								}
-								var expectedRaw map[string]json.RawMessage
-								if err := json.Unmarshal([]byte(tc.raw), &expectedRaw); err != nil {
-									t.Fatal(err)
-								}
-								if !reflect.DeepEqual(raw, expectedRaw) {
-									t.Fatalf("source counters changed: %s", result.Uncertain.Raw[0].Value)
-								}
-								if done := syncSourceReady(t, raw); done != tc.done {
-									t.Fatalf("preserved provider readiness = %v, want %v", done, tc.done)
-								}
-							}
+						}
 
-						})
-					}
+					})
+
 				})
 			}
 		})

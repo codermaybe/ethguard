@@ -30,6 +30,8 @@ func transactionByHashSpec() MethodSpec {
 		KeySource:              rpcengine.RuleKeyCanonicalBytes,
 		CompareKind:            rpcengine.RuleCompareMethodSpecific,
 		ProcessCanonical:       processTransactionByHash,
+		Reference:              ReferenceSpec{ImplicitTag: "latest"},
+		Bind:                   bindInclusion,
 		ObservationProjectorID: ProjectorTransaction,
 	}
 }

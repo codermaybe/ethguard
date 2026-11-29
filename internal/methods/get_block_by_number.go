@@ -27,8 +27,10 @@ func getBlockByNumberSpec() MethodSpec {
 		Encode:                 blockobject.Encode,
 		KeySource:              rpcengine.RuleKeyCanonicalBytes,
 		CompareKind:            rpcengine.RuleCompareMethodSpecific,
+		Reference:              ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{0}, HashMethod: MethodGetBlockByHash},
 		Pending:                PendingSpec{Mode: PendingObserve, Pos: 0},
 		Admit:                  admitBlockByNumberResponse,
+		Bind:                   bindReferenceBlock,
 		ObservationProjectorID: ProjectorBlock,
 	}
 }
@@ -48,5 +50,5 @@ func getBlockByNumberDescriptor() MethodDescriptor {
 // admitBlockByNumberResponse binds the number-addressed block identity
 // explicitly instead of inferring it from the request method.
 func admitBlockByNumberResponse(ctx context.Context, req rpc.Request, value json.RawMessage, call rpc.AdmissionCaller) (json.RawMessage, error) {
-	return admitBlockResponse(ctx, req, value, false, call)
+	return admitBlockResponse(ctx, req, value, req.Method == MethodGetBlockByHash, call)
 }

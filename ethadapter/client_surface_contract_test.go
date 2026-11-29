@@ -161,6 +161,7 @@ func TestIndependentHTTPStateAndContractMethodsUseNativeExecution(t *testing.T) 
 		node.Return(method, value)
 	}
 	node.Return("eth_syncing", false)
+	node.Return("eth_getBlockByNumber", contractBaseHeader())
 	client := contractClient(t, node)
 	address, key := common.HexToAddress("0x99"), common.HexToHash("0x88")
 	msg := ethereum.CallMsg{To: &address, Data: []byte{1}}
@@ -232,27 +233,72 @@ func TestIndependentHTTPStateAndContractMethodsUseNativeExecution(t *testing.T) 
 func TestIndependentHTTPFilterDefaultsReachWire(t *testing.T) {
 	node := rpctest.NewNode(1)
 	t.Cleanup(node.Close)
-	contractInstallBlock(t, node, contractBaseHeader(), nil, nil)
+	var chain []*types.Header
+	parent := common.Hash{}
+	for height := int64(0); height <= 17; height++ {
+		head := contractBaseHeader()
+		head.Number = big.NewInt(height)
+		head.ParentHash = parent
+		parent = head.Hash()
+		chain = append(chain, head)
+	}
+	contractInstallHeaderPath(t, node, chain)
 	node.Return("eth_getLogs", []any{})
-	client := contractClient(t, node)
-	logs, err := client.FilterLogs(t.Context(), ethereum.FilterQuery{})
+	logs, err := contractClient(t, node).FilterLogs(t.Context(), ethereum.FilterQuery{})
 	if err != nil || len(logs) != 0 {
 		t.Fatalf("default filter failed: %v %v", logs, err)
 	}
+	seen := map[common.Hash]bool{}
 	for _, call := range node.Calls() {
 		if call.Method != "eth_getLogs" {
 			continue
 		}
 		var fields map[string]json.RawMessage
 		if len(call.Params) != 1 || json.Unmarshal(call.Params[0], &fields) != nil {
-			t.Fatalf("invalid filter request: %#v", call)
+			t.Fatalf("invalid filter: %+v", call)
 		}
-		if string(fields["fromBlock"]) != `"0x0"` || string(fields["toBlock"]) != `"0x11"` || fields["address"] != nil || fields["topics"] != nil {
-			t.Fatalf("geth default range/presence changed before native pinned execution: %s", call.Params[0])
+		var hash common.Hash
+		if json.Unmarshal(fields["blockHash"], &hash) != nil || fields["fromBlock"] != nil || fields["toBlock"] != nil || fields["address"] != nil || fields["topics"] != nil {
+			t.Fatalf("default filter lost immutable range semantics: %s", call.Params[0])
 		}
-		return
+		if seen[hash] {
+			t.Fatalf("duplicate block read: %s", hash)
+		}
+		seen[hash] = true
 	}
-	t.Fatal("no filter request reached HTTP")
+	for _, head := range chain {
+		if !seen[head.Hash()] {
+			t.Fatalf("default genesis-to-latest range omitted %s", head.Number)
+		}
+	}
+	if len(seen) != len(chain) {
+		t.Fatalf("range expanded outside requested blocks: %v", seen)
+	}
+}
+
+func contractInstallHeaderPath(t *testing.T, node *rpctest.Node, chain []*types.Header) {
+	t.Helper()
+	byHash := map[string]json.RawMessage{}
+	byNumber := map[string]json.RawMessage{}
+	for _, head := range chain {
+		raw := contractJSON(t, contractHeaderFields(t, head))
+		byHash[head.Hash().Hex()] = raw
+		byNumber[fmt.Sprintf("0x%x", head.Number)] = raw
+	}
+	tip := contractJSON(t, contractHeaderFields(t, chain[len(chain)-1]))
+	node.Handle("eth_getBlockByHash", func(call rpctest.Call) (any, error) {
+		var hash string
+		_ = json.Unmarshal(call.Params[0], &hash)
+		return byHash[hash], nil
+	})
+	node.Handle("eth_getBlockByNumber", func(call rpctest.Call) (any, error) {
+		var ref string
+		_ = json.Unmarshal(call.Params[0], &ref)
+		if raw, ok := byNumber[ref]; ok {
+			return raw, nil
+		}
+		return tip, nil
+	})
 }
 
 func TestIndependentBindDeployBackendConsumesHTTPAdapter(t *testing.T) {
@@ -309,8 +355,11 @@ func TestIndependentHTTPTransactionContextAndSenderForEverySignedType(t *testing
 		t.Run(fmt.Sprintf("type_%d", tx.Type()), func(t *testing.T) {
 			node := rpctest.NewNode(1)
 			t.Cleanup(node.Close)
-			block := common.HexToHash("0xab")
+			head := contractBaseHeader()
+			contractInstallBlock(t, node, head, nil, nil)
+			block := head.Hash()
 			fields := contractTransactionFields(t, tx)
+			fields["blockHash"] = contractJSON(t, block)
 			node.ReturnRaw("eth_getTransactionByHash", contractJSON(t, fields))
 			node.ReturnRaw("eth_getTransactionByBlockHashAndIndex", contractJSON(t, fields))
 			var last ethadapter.AuditEvent
@@ -344,6 +393,14 @@ func TestIndependentHTTPFeeHistoryAndSyncProgressConversion(t *testing.T) {
 	t.Cleanup(node.Close)
 	node.ReturnRaw("eth_feeHistory", json.RawMessage(`{"oldestBlock":"0x10","baseFeePerGas":["0x100000000000000000000","0x2","0x3"],"gasUsedRatio":[0.25,0.75],"reward":[["0x4"],["0x100000000000000000000"]],"baseFeePerBlobGas":["0x5","0x6","0x7"],"blobGasUsedRatio":[0,0.5]}`))
 	node.Return("eth_syncing", false)
+	old, head := contractBaseHeader(), contractBaseHeader()
+	old.Number = big.NewInt(16)
+	old.BaseFee = new(big.Int).Lsh(big.NewInt(1), 80)
+	old.GasUsed = old.GasLimit / 4
+	head.ParentHash = old.Hash()
+	head.BaseFee = big.NewInt(2)
+	head.GasUsed = head.GasLimit * 3 / 4
+	contractInstallHeaderPath(t, node, []*types.Header{old, head})
 	var last ethadapter.AuditEvent
 	client := contractClient(t, node, ethadapter.WithAudit(func(_ context.Context, event ethadapter.AuditEvent) { last = event }))
 	history, err := client.FeeHistory(t.Context(), 2, big.NewInt(17), []float64{50})
@@ -374,7 +431,7 @@ func TestIndependentHTTPFeeHistoryAndSyncProgressConversion(t *testing.T) {
 }
 
 func TestIndependentFeeHistoryTypedEntriesShareTagAndWireContract(t *testing.T) {
-	for _, entry := range []string{"root", "view", "adapter"} {
+	for _, entry := range []string{"root", "adapter"} {
 		for _, test := range []struct {
 			name   string
 			number *big.Int
@@ -390,7 +447,10 @@ func TestIndependentFeeHistoryTypedEntriesShareTagAndWireContract(t *testing.T) 
 			t.Run(entry+"/"+test.name, func(t *testing.T) {
 				node := rpctest.NewNode(1)
 				t.Cleanup(node.Close)
-				contractInstallBlock(t, node, contractBaseHeader(), nil, nil)
+				head := contractBaseHeader()
+				head.BaseFee = big.NewInt(2)
+				head.GasUsed = head.GasLimit / 4
+				contractInstallBlock(t, node, head, nil, nil)
 				node.ReturnRaw("eth_feeHistory", json.RawMessage(`{"oldestBlock":"0x11","baseFeePerGas":["0x2","0x3"],"gasUsedRatio":[0.25]}`))
 				client := contractClient(t, node)
 				ctx, capture := ethguard.WithResult(t.Context())
@@ -398,8 +458,7 @@ func TestIndependentFeeHistoryTypedEntriesShareTagAndWireContract(t *testing.T) 
 				switch entry {
 				case "root":
 					_, _, err = client.Core().FeeHistory(ctx, 1, test.number, nil)
-				case "view":
-					_, err = client.Core().EthClient().FeeHistory(ctx, 1, test.number, nil)
+
 				case "adapter":
 					_, err = client.FeeHistory(ctx, 1, test.number, nil)
 				}
@@ -489,7 +548,7 @@ func TestIndependentHTTPBlockReceiptsReferenceForms(t *testing.T) {
 					if err := json.Unmarshal(call.Params[0], &fields); err != nil || fields.BlockHash != head.Hash() || fields.RequireCanonical != test.canonical {
 						t.Fatalf("receipt hash reference/canonicality changed: %s %v", call.Params[0], err)
 					}
-				} else if string(call.Params[0]) != `"0x11"` {
+				} else if string(call.Params[0]) != `{"blockHash":"`+head.Hash().Hex()+`"}` {
 					t.Fatalf("receipt number changed: %s", call.Params[0])
 				}
 				return
@@ -506,6 +565,7 @@ func TestIndependentSynchronousWritesKeepSingleBroadcastAndReceiptEvidence(t *te
 			t.Cleanup(node.Close)
 			tx := contractSignedTransactions(t)[0]
 			head := contractBaseHeader()
+			contractInstallBlock(t, node, head, nil, nil)
 			receipt := &types.Receipt{Status: 1, CumulativeGasUsed: 21000, GasUsed: 21000, TxHash: tx.Hash(), BlockHash: head.Hash(), BlockNumber: head.Number, EffectiveGasPrice: big.NewInt(1), Logs: []*types.Log{}}
 			node.Return("eth_sendRawTransaction", tx.Hash().Hex())
 			node.ReturnRaw("eth_getTransactionReceipt", contractJSON(t, contractReceipt(t, receipt)))

@@ -3,6 +3,7 @@ package rpcengine
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/codermaybe/ethguard/rpc"
@@ -42,8 +43,8 @@ func TestPlanRequirementDeclaresMovingTagsAtDeclaredPositions(t *testing.T) {
 		{"latest", []any{"0x1", "latest"}, rpc.ReferenceLatest, true},
 		{"safe", []any{"0x1", "Safe"}, rpc.ReferenceSafe, true},
 		{"finalized", []any{"0x1", "finalized"}, rpc.ReferenceFinalized, true},
-		{"number", []any{"0x1", "0x5"}, "", false},
-		{"hash", []any{"0x1", "0xabc"}, "", false},
+		{"number", []any{"0x1", "0x5"}, rpc.ReferenceHeight, true},
+		{"hash", []any{"0x1", "0x" + strings.Repeat("ab", 32)}, "", false},
 		{"pending", []any{"0x1", "pending"}, "", false},
 		{"out of range", []any{"0x1"}, "", false},
 	}
@@ -106,7 +107,7 @@ func TestPlanRequirementFieldsDefaultMissingBoundsToLatest(t *testing.T) {
 	}{
 		{"both moving", map[string]any{"fromBlock": "latest", "toBlock": "latest"}, rpc.ReferenceLatest, true},
 		{"missing toBlock", map[string]any{"fromBlock": "0x5"}, rpc.ReferenceLatest, true},
-		{"explicit numbers", map[string]any{"fromBlock": "0x5", "toBlock": "0x6"}, "", false},
+		{"explicit numbers", map[string]any{"fromBlock": "0x5", "toBlock": "0x6"}, rpc.ReferenceHeight, true},
 		{"hash pin", map[string]any{"blockHash": "0xabc"}, "", false},
 		{"not an object", nil, "", false},
 	}
@@ -139,9 +140,9 @@ func TestPlanPrepareRewritesHashPositions(t *testing.T) {
 	if pin != "0xabc" {
 		t.Fatalf("pin=%q, want the established hash", pin)
 	}
-	// Explicit numbers, hashes, and pending pass through untouched, and no
+	// Explicit hashes and pending pass through untouched, and no
 	// pin is invented for them.
-	for _, passthrough := range []any{"0x5", "0xabc", "pending"} {
+	for _, passthrough := range []any{"0x" + strings.Repeat("ab", 32), "pending"} {
 		params := []any{"0x1", passthrough}
 		prepared, pin, err := plan.PrepareWithReference(rpc.Request{Method: plan.Method, Params: params}, planEvidence("latest"), false, planTestBasis())
 		if err != nil {

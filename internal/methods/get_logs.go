@@ -34,6 +34,7 @@ func getLogsSpec() MethodSpec {
 		Pending:                PendingSpec{Mode: PendingRefuse, Pos: 0},
 		Prepare:                func(_ context.Context, req rpc.Request) (rpc.Request, error) { return req, validateLogRequest(req) },
 		Admit:                  admitLogs,
+		Read:                   readLogsOnReference,
 		ObservationProjectorID: ProjectorLogs,
 	}
 }

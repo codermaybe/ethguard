@@ -9,7 +9,7 @@ import (
 // record per aggregate decision with per-source attempts folded in as a
 // group, so log volume scales with decisions rather than fleet size.
 //
-// Levels: clean successes log at Debug, successes carrying faults at Info,
+// Levels: clean successes log at Debug, successes carrying faults at Warn,
 // conflicts and failed calls at Warn.
 type Log struct {
 	Logger *slog.Logger
@@ -37,7 +37,7 @@ func (l Log) RecordDecision(e DecisionEvent) {
 	case e.Conflict || e.Status == "failed":
 		level = slog.LevelWarn
 	case e.Faults > 0:
-		level = slog.LevelInfo
+		level = slog.LevelWarn
 	}
 
 	attrs := make([]slog.Attr, 0, 7)

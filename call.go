@@ -29,7 +29,7 @@ import (
 // entry: it applies no typed object decoding and makes no corroboration
 // demand beyond the method's own contract.
 func (c *Client) Call(ctx context.Context, method string, params ...any) (CallResult, error) {
-	_, result, err := operation(c, ctx, false, func(opCtx context.Context) (struct{}, CallResult, error) {
+	_, result, err := operation(c, ctx, func(opCtx context.Context) (struct{}, CallResult, error) {
 		if err := c.checkCallRoute(method); err != nil {
 			return struct{}{}, CallResult{}, err
 		}

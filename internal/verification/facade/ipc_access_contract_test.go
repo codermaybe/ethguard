@@ -237,25 +237,11 @@ func TestIPCForwardedMovingReadsUseTheSharedReferencePipeline(t *testing.T) {
 				peer.mu.Lock()
 				requests := append([]subscriptionPeerRequest(nil), peer.requests...)
 				peer.mu.Unlock()
-				if len(requests) != 2 || requests[0].Method != "eth_getBlockByNumber" || string(requests[0].Params[0]) != fmt.Sprintf("%q", selector.tag) {
-					t.Fatalf("IPC reference round=%+v", requests)
+				calls := make([]sourceWireRequest, len(requests))
+				for i, request := range requests {
+					calls[i] = sourceWireRequest{Method: request.Method, Params: request.Params}
 				}
-				business := requests[1]
-				switch method {
-				case "HeaderByNumber", "BlockByNumber", "BlockNumber":
-					if business.Method != "eth_getBlockByHash" || string(business.Params[0]) != fmt.Sprintf("%q", hash) {
-						t.Fatalf("block read lost hash pin: %+v", business)
-					}
-				case "FilterLogs":
-					var filter map[string]string
-					if json.Unmarshal(business.Params[0], &filter) != nil || filter["fromBlock"] != fmt.Sprintf("0x%x", selector.height) || filter["toBlock"] != fmt.Sprintf("0x%x", selector.height) {
-						t.Fatalf("logs lost height pin: %+v", business)
-					}
-				default:
-					if len(business.Params) != 2 || string(business.Params[1]) != fmt.Sprintf("%q", hash) {
-						t.Fatalf("read lost hash pin: %+v", business)
-					}
-				}
+				assertReferenceRequests(t, calls, method, selector, hash, false)
 				if peer.connections.Load() != 1 || client.Mode() != rpc.CorroborationForwarded || client.VotingMembers() != 1 {
 					t.Fatal("single-source IPC changed connection ownership or confidence mode")
 				}
@@ -266,170 +252,164 @@ func TestIPCForwardedMovingReadsUseTheSharedReferencePipeline(t *testing.T) {
 
 func TestIPCAndWSSSubscriptionsKeepTheSameEvidenceBasis(t *testing.T) {
 	for _, single := range []bool{true, false} {
-		for _, view := range []bool{false, true} {
-			for _, method := range []string{"heads", "logs", "receipts"} {
-				t.Run(fmt.Sprintf("single=%v/view=%v/%s", single, view, method), func(t *testing.T) {
-					block, receipts, hash := logsFacadeBlock(t)
-					responses := map[string][]byte{"eth_chainId": []byte(`"0x1"`), "eth_getBlockByHash": block, "eth_getBlockReceipts": receipts}
-					ipcPeer := newUnixFacadePeer(t, "", func(request sourceWireRequest) string {
-						if raw, ok := responses[request.Method]; ok {
-							return `"result":` + string(raw)
-						}
-						return ""
-					})
-					ipcPeer.queueNotification(block)
-					peers := []*subscriptionPeer{ipcPeer.subscriptionPeer}
-					endpoints := []string{ipcPeer.endpoint}
-					if !single {
-						ws := newSubscriptionPeer(t, responses)
-						ws.queueNotification(block)
-						peers = append(peers, ws)
-						endpoints = append(endpoints, ws.endpoint)
+
+		for _, method := range []string{"heads", "logs", "receipts"} {
+			t.Run(fmt.Sprintf("single=%v/%s", single, method), func(t *testing.T) {
+				block, receipts, hash := logsFacadeBlock(t)
+				responses := map[string][]byte{"eth_chainId": []byte(`"0x1"`), "eth_getBlockByHash": block, "eth_getBlockReceipts": receipts}
+				ipcPeer := newUnixFacadePeer(t, "", func(request sourceWireRequest) string {
+					if raw, ok := responses[request.Method]; ok {
+						return `"result":` + string(raw)
 					}
-					client, err := ethguard.Dial(endpoints...)
+					return ""
+				})
+				ipcPeer.queueNotification(block)
+				peers := []*subscriptionPeer{ipcPeer.subscriptionPeer}
+				endpoints := []string{ipcPeer.endpoint}
+				if !single {
+					ws := newSubscriptionPeer(t, responses)
+					ws.queueNotification(block)
+					peers = append(peers, ws)
+					endpoints = append(endpoints, ws.endpoint)
+				}
+				client, err := ethguard.Dial(endpoints...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(client.Close)
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				defer cancel()
+				// This transport integration includes the first schema load in
+				// a fresh race process. It does not test a one-second content
+				// deadline; keep both content phases bounded with cold-start room.
+				logsPolicy := logsFacadePolicy()
+				logsPolicy.RequestTimeout, logsPolicy.RecoveryTimeout = 5*time.Second, 5*time.Second
+				receiptsPolicy := receiptsFacadePolicy()
+				receiptsPolicy.RequestTimeout, receiptsPolicy.RecoveryTimeout = 5*time.Second, 5*time.Second
+				var basis ethguard.HeadEvidenceBasis
+				switch method {
+				case "heads":
+					var sub *ethguard.HeadSubscription
+
+					sub, err = client.SubscribeNewHead(ctx, logsFacadePolicy().Head)
+
 					if err != nil {
 						t.Fatal(err)
 					}
-					t.Cleanup(client.Close)
-					ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-					defer cancel()
-					// This transport integration includes the first schema load in
-					// a fresh race process. It does not test a one-second content
-					// deadline; keep both content phases bounded with cold-start room.
-					logsPolicy := logsFacadePolicy()
-					logsPolicy.RequestTimeout, logsPolicy.RecoveryTimeout = 5*time.Second, 5*time.Second
-					receiptsPolicy := receiptsFacadePolicy()
-					receiptsPolicy.RequestTimeout, receiptsPolicy.RecoveryTimeout = 5*time.Second, 5*time.Second
-					var basis ethguard.HeadEvidenceBasis
-					switch method {
-					case "heads":
-						var sub *ethguard.HeadSubscription
-						if view {
-							sub, err = client.EthClient().SubscribeNewHead(ctx, logsFacadePolicy().Head)
-						} else {
-							sub, err = client.SubscribeNewHead(ctx, logsFacadePolicy().Head)
-						}
-						if err != nil {
-							t.Fatal(err)
-						}
-						defer func() { _ = sub.Close() }()
-						basis = sub.Basis()
-						event, err := sub.Next(ctx)
-						if err != nil || len(event.Path.Appended) != 1 || string(event.Path.Appended[0].Header.Hash) != hash.Hex() {
-							t.Fatalf("head event=%+v err=%v", event, err)
-						}
-						wantTier := ethguard.HeadCorroborated
-						if single {
-							wantTier = ethguard.HeadForwarded
-						}
-						if event.Path.Appended[0].Tier != wantTier {
-							t.Fatalf("head tier=%v want=%v", event.Path.Appended[0].Tier, wantTier)
-						}
-						if !single {
-							// A disconnected IPC member must not shrink the basis or
-							// turn a later WSS-only head into corroborated progress.
-							ipcPeer.stop()
-							var next types.Header
-							if err := json.Unmarshal(block, &next); err != nil {
-								t.Fatal(err)
-							}
-							if next.Hash() != hash {
-								t.Fatal("fixture header hash does not match the validated block")
-							}
-							next.ParentHash, next.Number = hash, big.NewInt(18)
-							raw, err := json.Marshal(&next)
-							if err != nil {
-								t.Fatal(err)
-							}
-							ws := peers[1]
-							ws.mu.Lock()
-							push := ws.push
-							ws.headResponse = raw
-							ws.mu.Unlock()
-							if err := push(raw); err != nil {
-								t.Fatal(err)
-							}
-							wait, stop := context.WithTimeout(ctx, 100*time.Millisecond)
-							defer stop()
-							if event, err := sub.Next(wait); err == nil {
-								t.Fatalf("one surviving source advanced strict mixed subscription: %+v", event)
-							}
-							if !reflect.DeepEqual(sub.Basis(), basis) {
-								t.Fatal("disconnect changed the subscription evidence basis")
-							}
-						}
-					case "logs":
-						query := mustFilterQuery(t, `{"address":"0xcccccccccccccccccccccccccccccccccccccccc"}`)
-						var sub *ethguard.LogsSubscription
-						if view {
-							sub, err = client.EthClient().SubscribeFilterLogs(ctx, query, logsPolicy)
-						} else {
-							sub, err = client.SubscribeFilterLogs(ctx, query, logsPolicy)
-						}
-						if err != nil {
-							t.Fatal(err)
-						}
-						defer func() { _ = sub.Close() }()
-						basis = sub.Basis()
-						event, err := sub.Next(ctx)
-						if err != nil || len(event.Path.Appended) != 1 || len(event.Path.Appended[0].Logs) != 1 || event.Path.Appended[0].Proof != ethguard.LogsBlockCommitment {
-							t.Fatalf("log event=%+v err=%v IPC methods=%v", event, err, ipcPeer.requestedMethods())
-						}
-						if event.Path.Appended[0].Node.Hash != hash {
-							t.Fatal("log proof detached from witnessed block")
-						}
-					case "receipts":
-						var sub *ethguard.ReceiptsSubscription
-						if view {
-							sub, err = client.EthClient().SubscribeTransactionReceipts(ctx, nil, receiptsPolicy)
-						} else {
-							sub, err = client.SubscribeTransactionReceipts(ctx, nil, receiptsPolicy)
-						}
-						if err != nil {
-							t.Fatal(err)
-						}
-						defer func() { _ = sub.Close() }()
-						basis = sub.Basis()
-						event, err := sub.Next(ctx)
-						if err != nil || len(event.Path.Appended) != 1 || len(event.Path.Appended[0].Receipts) != 1 || event.Path.Appended[0].Proof != ethguard.ReceiptsBlockCommitment {
-							t.Fatalf("receipt event=%+v err=%v", event, err)
-						}
-						delivery := event.Path.Appended[0]
-						wantStatus := rpc.Corroborated
-						if single {
-							wantStatus = rpc.Forwarded
-						}
-						if delivery.Node.Hash != hash || delivery.ReceiptSupport.Status != wantStatus || delivery.ReceiptSupport.Basis != len(peers) || len(delivery.ReceiptSupport.Suppliers) != len(peers) {
-							t.Fatalf("receipt support=%+v", delivery.ReceiptSupport)
-						}
+					defer func() { _ = sub.Close() }()
+					basis = sub.Basis()
+					event, err := sub.Next(ctx)
+					if err != nil || len(event.Path.Appended) != 1 || string(event.Path.Appended[0].Header.Hash) != hash.Hex() {
+						t.Fatalf("head event=%+v err=%v", event, err)
 					}
 					wantTier := ethguard.HeadCorroborated
 					if single {
 						wantTier = ethguard.HeadForwarded
 					}
-					if basis.Tier != wantTier || len(basis.Members) != len(peers) || basis.Quorum != len(peers) {
-						t.Fatalf("fixed subscription basis=%+v", basis)
+					if event.Path.Appended[0].Tier != wantTier {
+						t.Fatalf("head tier=%v want=%v", event.Path.Appended[0].Tier, wantTier)
 					}
-					for _, peer := range peers {
-						registered := false
-						peer.mu.Lock()
-						requests := append([]subscriptionPeerRequest(nil), peer.requests...)
-						peer.mu.Unlock()
-						for _, request := range requests {
-							if request.Method == "eth_subscribe" {
-								registered = true
-								if len(request.Params) != 1 || string(request.Params[0]) != `"newHeads"` {
-									t.Fatalf("unexpected subscription owner: %+v", request)
-								}
+					if !single {
+						// A disconnected IPC member must not shrink the basis or
+						// turn a later WSS-only head into corroborated progress.
+						ipcPeer.stop()
+						var next types.Header
+						if err := json.Unmarshal(block, &next); err != nil {
+							t.Fatal(err)
+						}
+						if next.Hash() != hash {
+							t.Fatal("fixture header hash does not match the validated block")
+						}
+						next.ParentHash, next.Number = hash, big.NewInt(18)
+						raw, err := json.Marshal(&next)
+						if err != nil {
+							t.Fatal(err)
+						}
+						ws := peers[1]
+						ws.mu.Lock()
+						push := ws.push
+						ws.headResponse = raw
+						ws.mu.Unlock()
+						if err := push(raw); err != nil {
+							t.Fatal(err)
+						}
+						wait, stop := context.WithTimeout(ctx, 100*time.Millisecond)
+						defer stop()
+						if event, err := sub.Next(wait); err == nil {
+							t.Fatalf("one surviving source advanced strict mixed subscription: %+v", event)
+						}
+						if !reflect.DeepEqual(sub.Basis(), basis) {
+							t.Fatal("disconnect changed the subscription evidence basis")
+						}
+					}
+				case "logs":
+					query := mustFilterQuery(t, `{"address":"0xcccccccccccccccccccccccccccccccccccccccc"}`)
+					var sub *ethguard.LogsSubscription
+
+					sub, err = client.SubscribeFilterLogs(ctx, query, logsPolicy)
+
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer func() { _ = sub.Close() }()
+					basis = sub.Basis()
+					event, err := sub.Next(ctx)
+					if err != nil || len(event.Path.Appended) != 1 || len(event.Path.Appended[0].Logs) != 1 || event.Path.Appended[0].Proof != ethguard.LogsBlockCommitment {
+						t.Fatalf("log event=%+v err=%v IPC methods=%v", event, err, ipcPeer.requestedMethods())
+					}
+					if event.Path.Appended[0].Node.Hash != hash {
+						t.Fatal("log proof detached from witnessed block")
+					}
+				case "receipts":
+					var sub *ethguard.ReceiptsSubscription
+
+					sub, err = client.SubscribeTransactionReceipts(ctx, nil, receiptsPolicy)
+
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer func() { _ = sub.Close() }()
+					basis = sub.Basis()
+					event, err := sub.Next(ctx)
+					if err != nil || len(event.Path.Appended) != 1 || len(event.Path.Appended[0].Receipts) != 1 || event.Path.Appended[0].Proof != ethguard.ReceiptsBlockCommitment {
+						t.Fatalf("receipt event=%+v err=%v", event, err)
+					}
+					delivery := event.Path.Appended[0]
+					wantStatus := rpc.Corroborated
+					if single {
+						wantStatus = rpc.Forwarded
+					}
+					if delivery.Node.Hash != hash || delivery.ReceiptSupport.Status != wantStatus || delivery.ReceiptSupport.Basis != len(peers) || len(delivery.ReceiptSupport.Suppliers) != len(peers) {
+						t.Fatalf("receipt support=%+v", delivery.ReceiptSupport)
+					}
+				}
+				wantTier := ethguard.HeadCorroborated
+				if single {
+					wantTier = ethguard.HeadForwarded
+				}
+				if basis.Tier != wantTier || len(basis.Members) != len(peers) || basis.Quorum != len(peers) {
+					t.Fatalf("fixed subscription basis=%+v", basis)
+				}
+				for _, peer := range peers {
+					registered := false
+					peer.mu.Lock()
+					requests := append([]subscriptionPeerRequest(nil), peer.requests...)
+					peer.mu.Unlock()
+					for _, request := range requests {
+						if request.Method == "eth_subscribe" {
+							registered = true
+							if len(request.Params) != 1 || string(request.Params[0]) != `"newHeads"` {
+								t.Fatalf("unexpected subscription owner: %+v", request)
 							}
 						}
-						if !registered {
-							t.Fatal("mixed basis included a peer that never subscribed")
-						}
 					}
-				})
-			}
+					if !registered {
+						t.Fatal("mixed basis included a peer that never subscribed")
+					}
+				}
+			})
 		}
+
 	}
 }
 
@@ -441,15 +421,15 @@ func TestHTTPAndIPCStrictSubscriptionsRejectBeforeDial(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(client.Close)
-	for _, view := range []bool{false, true} {
-		for _, method := range []string{"heads", "logs", "receipts"} {
-			t.Run(fmt.Sprintf("view=%v/%s", view, method), func(t *testing.T) {
-				if err := subscriptionRejectionCall(t, client, method, view, false); !errors.Is(err, ethguard.ErrInvalidRequest) {
-					t.Fatalf("strict subscription with only one capable member: %v", err)
-				}
-			})
-		}
+
+	for _, method := range []string{"heads", "logs", "receipts"} {
+		t.Run(method, func(t *testing.T) {
+			if err := subscriptionRejectionCall(t, client, method, false); !errors.Is(err, ethguard.ErrInvalidRequest) {
+				t.Fatalf("strict subscription with only one capable member: %v", err)
+			}
+		})
 	}
+
 	if http.httpConnections.Load() != 0 || http.requests.Load() != 0 || ipcPeer.connections.Load() != 0 || len(ipcPeer.requestedMethods()) != 0 {
 		t.Fatal("local subscription rejection probed an HTTP or IPC endpoint")
 	}
@@ -472,10 +452,10 @@ func TestIPCConstructorsFreezeRelativePathsBeforeDeferredDial(t *testing.T) {
 			case "Dial":
 				client, err = ethguard.Dial(relative)
 			case "Open":
-				client, err = ethguard.Open([]string{relative})
+				client, err = ethguard.Open(ethguard.Config{Endpoints: []string{relative}})
 			case "New":
 				input := config.Config{Upstreams: []config.Upstream{{Endpoint: relative}}}
-				client, err = ethguard.New(input)
+				client, err = ethguard.Open(ethguard.Config{ChainID: input.ChainID, Upstreams: input.Upstreams})
 				if input.Upstreams[0].Endpoint != relative || input.Upstreams[0].Transport != "" {
 					t.Fatal("New mutated caller-owned relative endpoint")
 				}
@@ -485,7 +465,11 @@ func TestIPCConstructorsFreezeRelativePathsBeforeDeferredDial(t *testing.T) {
 				if err := os.WriteFile(file, body, 0o600); err != nil {
 					t.Fatal(err)
 				}
-				client, err = ethguard.LoadFile(file)
+				var loaded ethguard.Config
+				loaded, err = ethguard.LoadConfig(file)
+				if err == nil {
+					client, err = ethguard.Open(loaded)
+				}
 			case "ParseYAML", "FromEndpoints":
 				var cfg config.Config
 				if entry == "ParseYAML" {
@@ -495,7 +479,7 @@ func TestIPCConstructorsFreezeRelativePathsBeforeDeferredDial(t *testing.T) {
 				}
 				if err == nil {
 					t.Chdir(later) // Even the later client constructor must retain the parsed target.
-					client, err = ethguard.New(cfg)
+					client, err = ethguard.Open(ethguard.Config{ChainID: cfg.ChainID, Upstreams: cfg.Upstreams})
 				}
 			case "URI":
 				client, err = ethguard.Dial((&url.URL{Scheme: "ipc", Path: peer.endpoint}).String())

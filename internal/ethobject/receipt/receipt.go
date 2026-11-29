@@ -14,6 +14,7 @@ import (
 
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/ethcodec"
+	"github.com/codermaybe/ethguard/internal/ethobject/calculation"
 	"github.com/codermaybe/ethguard/internal/ethobject/log"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 )
@@ -216,8 +217,12 @@ func decodeWithCanonicalJSONChecked(value json.RawMessage) (json.RawMessage, *ty
 	if err != nil {
 		return nil, nil, err
 	}
-	var r *types.Receipt
-	if err := json.Unmarshal(canonical, &r); err != nil || r == nil {
+	native, err := ethapi.NewReceipt(canonical)
+	if err != nil {
+		return nil, nil, fmt.Errorf("receipt: invalid payload")
+	}
+	r, err := calculation.Receipt(native)
+	if err != nil {
 		return nil, nil, fmt.Errorf("receipt: invalid payload")
 	}
 	if r.TxHash == (common.Hash{}) || r.BlockHash == (common.Hash{}) {

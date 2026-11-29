@@ -60,6 +60,18 @@ func (r ReferenceEvidence) Clone() ReferenceEvidence {
 	r.Faults = cloneErrors(r.Faults)
 	r.SourceFaults = cloneSourceFaults(r.SourceFaults)
 	r.CollectionFaults = cloneErrors(r.CollectionFaults)
+	if r.Paths != nil {
+		paths := make([]ReferencePath, len(r.Paths))
+		for i, path := range r.Paths {
+			paths[i] = path
+			paths[i].Hashes = append([]string(nil), path.Hashes...)
+		}
+		r.Paths = paths
+	}
+	if r.RangeEnd != nil {
+		end := r.RangeEnd.Clone()
+		r.RangeEnd = &end
+	}
 	return r
 }
 

@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ethereum/go-ethereum/ethclient"
@@ -14,6 +15,7 @@ import (
 	gethadapter "github.com/codermaybe/ethguard/internal/testkit/gethoracle"
 	upstream "github.com/codermaybe/ethguard/internal/transport"
 	nativehttp "github.com/codermaybe/ethguard/internal/transport/http"
+	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
 )
 
@@ -516,37 +518,36 @@ func TestCollectDoesNotBlameSourceThatNeverAcquiredConcurrencySlot(t *testing.T)
 }
 
 func TestCollectLatencyExcludesConcurrencyQueueTime(t *testing.T) {
-	tracker := &callTracker{delay: 20 * time.Millisecond}
-	d := &newFakeDialer{
-		dials: make(map[string]int),
-		track: tracker,
-	}
-	p := testPool(t, 0, WithDialer(d))
-	for _, name := range []string{"a", "b", "c", "d", "e"} {
-		if _, err := p.join(name, "https://"+name+".example"); err != nil {
-			t.Fatal(err)
+	synctest.Test(t, func(t *testing.T) {
+		const callTime = 20 * time.Millisecond
+		peer := &recoveryPeer{call: func(context.Context, string, ...any) rpc.Response {
+			time.Sleep(callTime)
+			return recoveredAnswer()
+		}}
+		p := testPool(t, 0, WithDialer(&contractDialer{transport: peer}))
+		for _, name := range []string{"a", "b", "c", "d", "e"} {
+			if _, err := p.join(name, "https://"+name+".example"); err != nil {
+				t.Fatal(err)
+			}
 		}
-	}
 
-	if _, err := p.Collect(context.Background(), "eth_blockNumber", nil, CollectOptions{
-		MaxConcurrent: 1,
-	}); err != nil {
-		t.Fatalf("Collect: %v", err)
-	}
-
-	var minRTT, maxRTT time.Duration
-	for i, src := range p.Sources() {
-		rtt := src.Health().LatencyEWMA
-		if i == 0 || rtt < minRTT {
-			minRTT = rtt
+		// The virtual clock advances only while every goroutine is blocked.
+		// Five serialized calls therefore create exact 20/40/60/80ms queue
+		// waits, independently of race instrumentation or machine load.
+		started := time.Now()
+		emissions, err := p.Collect(t.Context(), "eth_blockNumber", nil, CollectOptions{MaxConcurrent: 1})
+		if err != nil {
+			t.Fatalf("Collect: %v", err)
 		}
-		if rtt > maxRTT {
-			maxRTT = rtt
+		if len(emissions) != 5 || time.Since(started) != 5*callTime {
+			t.Fatalf("fixture did not serialize five calls: count=%d elapsed=%v", len(emissions), time.Since(started))
 		}
-	}
-	if maxRTT > minRTT*3 {
-		t.Fatalf("latency appears to include queue time: min=%v max=%v", minRTT, maxRTT)
-	}
+		for _, emission := range emissions {
+			if emission.RTT != callTime || emission.Src.Health().LatencyEWMA != callTime {
+				t.Fatalf("source %s includes queue time: RTT=%v EWMA=%v, want %v", emission.Src.ID(), emission.RTT, emission.Src.Health().LatencyEWMA, callTime)
+			}
+		}
+	})
 }
 
 func TestCollectLatencyExcludesLazyDialOnFirstSample(t *testing.T) {

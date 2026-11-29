@@ -24,25 +24,40 @@ type Client struct {
 // Option configures observation, never execution or conversion policy.
 type Option func(*Client)
 
-// WithAudit installs a synchronous observer, taking precedence over WithLogger.
-// Observers must return promptly and must not call Close from a subscription
-// callback. Panics are isolated and never change the business result.
+// WithAudit installs a synchronous observer, independently of the shared logger.
+// Observers must return promptly and must not call Close or Unsubscribe from a
+// subscription callback. Panics are isolated and never change the business result.
 func WithAudit(fn func(context.Context, AuditEvent)) Option {
 	return func(c *Client) { c.audit = fn }
 }
 
-// WithLogger records call outcomes when no audit callback is configured.
-func WithLogger(l *slog.Logger) Option { return func(c *Client) { c.logger = l } }
-
 // New shares core's lifecycle. A nil core is rejected by calls before execution.
 func New(core *ethguard.Client, opts ...Option) *Client {
-	c := &Client{core: core}
+	c := &Client{core: core, logger: core.Logger()}
 	for _, opt := range opts {
 		if opt != nil {
 			opt(c)
 		}
 	}
 	return c
+}
+
+// Open constructs a core and adapter from one configuration.
+func Open(cfg ethguard.Config, opts ...Option) (*Client, error) {
+	core, err := ethguard.Open(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return New(core, opts...), nil
+}
+
+// OpenContext checks entry cancellation without binding the client lifetime.
+func OpenContext(ctx context.Context, cfg ethguard.Config, opts ...Option) (*Client, error) {
+	core, err := ethguard.OpenContext(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return New(core, opts...), nil
 }
 
 // Dial constructs a lazy client from one or more immutable endpoints.
@@ -69,6 +84,11 @@ func (c *Client) Core() *ethguard.Client {
 		return nil
 	}
 	return c.core
+}
+
+// Status returns the shared execution owner's memory-only status snapshot.
+func (c *Client) Status() ethguard.StatusReport {
+	return c.Core().Status()
 }
 
 // Close closes the shared core and its upstream connections.
@@ -117,12 +137,14 @@ func (c *Client) observe(ctx context.Context, method string, started time.Time, 
 			report.add("Decision.Extensions", "provider extensions remain in CallResult and are not embedded in geth objects")
 		}
 	}
-	event := AuditEvent{Method: method, Duration: time.Since(started), CallResult: result, ConversionReport: report, CoreErr: coreErr, AdapterErr: adapterErr, EvidenceScope: scope}
+	event := AuditEvent{Method: method, Duration: time.Since(started), CallResult: result.Clone(), ConversionReport: ConversionReport{Omissions: append([]ConversionOmission(nil), report.Omissions...)}, CoreErr: coreErr, AdapterErr: adapterErr, EvidenceScope: scope}
 	if c.audit != nil {
-		c.audit(ctx, event)
+		func() { defer func() { _ = recover() }(); c.audit(ctx, event) }()
+	}
+	if c.logger == nil {
 		return
 	}
-	attrs := []slog.Attr{slog.String("method", method), slog.Duration("duration", event.Duration), slog.Any("core_error", coreErr), slog.Any("adapter_error", adapterErr), slog.Any("omissions", report.Omissions), slog.Any("evidence_scope", scope)}
+	attrs := []slog.Attr{slog.String("method", method), slog.Duration("duration", event.Duration), slog.Any("core_error", coreErr), slog.Any("adapter_error", adapterErr), slog.Int("omissions", len(report.Omissions)), slog.Any("evidence_scope", scope)}
 	if d := result.Decision; d != nil {
 		attrs = append(attrs, slog.String("status", d.Status.String()), slog.Int("support", len(d.Support)), slog.Int("basis", d.Adjudication.Basis))
 	}
@@ -135,7 +157,11 @@ func (c *Client) observe(ctx context.Context, method string, started time.Time, 
 		}
 		attrs = append(attrs, slog.String("write_status", d.Status.String()), slog.Int("support", support), slog.Int("basis", d.Adjudication.Basis), slog.String("transaction_hash", d.Hash))
 	}
-	c.logger.LogAttrs(ctx, slog.LevelInfo, "ethadapter call", attrs...)
+	level := slog.LevelDebug
+	if coreErr != nil || adapterErr != nil {
+		level = slog.LevelWarn
+	}
+	c.logger.LogAttrs(ctx, level, "ethadapter call", attrs...)
 }
 
 // execute deliberately does not install WithResult: an existing outer capture

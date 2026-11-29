@@ -120,10 +120,7 @@ func TestTransactionSenderRejectsIllegalInputLocally(t *testing.T) {
 			if result.Decision != nil || result.Err != err { //nolint:errorlint // The result must retain the exact error returned to the caller.
 				t.Fatalf("root result = %+v, want nil decision with equal Err", result)
 			}
-			viewSender, viewErr := client.EthClient().TransactionSender(ctx, tc.tx, blockHash, 1)
-			if !errors.Is(viewErr, ethguard.ErrInvalidRequest) || viewSender != "" {
-				t.Fatalf("view = %q, %v, want ErrInvalidRequest", viewSender, viewErr)
-			}
+
 			for _, node := range nodes {
 				if calls := node.Calls(); len(calls) != 0 {
 					t.Fatalf("illegal input contacted upstream: %+v", calls)
@@ -138,9 +135,7 @@ func TestTransactionSenderRejectsIllegalInputLocally(t *testing.T) {
 	if _, result, err := client.TransactionSender(ctx, nil, blockHash, 1); !errors.Is(err, ethguard.ErrInvalidRequest) || result.Decision != nil {
 		t.Fatalf("nil input = %v, %+v", err, result)
 	}
-	if _, err := client.EthClient().TransactionSender(ctx, nil, blockHash, 1); !errors.Is(err, ethguard.ErrInvalidRequest) {
-		t.Fatalf("view nil input = %v", err)
-	}
+
 	for _, node := range nodes {
 		if calls := node.Calls(); len(calls) != 0 {
 			t.Fatalf("nil input contacted upstream: %+v", calls)
@@ -203,10 +198,6 @@ func TestTransactionSenderConsumesCanonicalCopy(t *testing.T) {
 	}
 	if result.Decision == nil {
 		t.Fatalf("successful read lost its decision: %+v", result)
-	}
-	viewSender, viewErr := client.EthClient().TransactionSender(ctx, &upperTx, blockHash, 1)
-	if viewErr != nil || viewSender != ethapi.Address(strings.ToLower(from)) {
-		t.Fatalf("view canonical-equivalent sender = %q, %v", viewSender, viewErr)
 	}
 
 	// Snapshot BEFORE the mismatch call: the assertion is that the local

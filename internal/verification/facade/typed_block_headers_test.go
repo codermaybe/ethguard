@@ -31,6 +31,9 @@ func TestTypedHeaderByHashUsesHeaderOnlyRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err != nil || header == nil {
+		t.Fatalf("header=%v err=%v", header, err)
+	}
 	height, heightErr := rpc.ParseHexQuantity(string(header.Number))
 	if header == nil || heightErr != nil || height != 16 || !result.IsCorroborated() {
 		t.Fatalf("header=%v result=%+v", header, result.Decision)
@@ -48,23 +51,23 @@ func TestTypedHeaderByHashUsesHeaderOnlyRequest(t *testing.T) {
 	}
 }
 
-func TestTypedHeaderByNumberMatchesViewAndRejectsPending(t *testing.T) {
+func TestTypedHeaderByNumberRejectsPending(t *testing.T) {
 	client, nodes := fleet(t, 3)
 	raw := fixtureBlock(t, 17)
 	for _, node := range nodes {
 		node.Return(methods.MethodGetBlockByNumber, raw)
+		node.Return(methods.MethodGetBlockByHash, raw)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	header, _, err := client.HeaderByNumber(ctx, big.NewInt(17))
+	if err != nil || header == nil {
+		t.Fatalf("header=%v err=%v", header, err)
+	}
 	height, heightErr := rpc.ParseHexQuantity(string(header.Number))
 	if err != nil || header == nil || heightErr != nil || height != 17 {
 		t.Fatalf("root header=%v err=%v", header, err)
-	}
-	viewHeader, err := client.EthClient().HeaderByNumber(ctx, big.NewInt(17))
-	if err != nil || viewHeader == nil || viewHeader.Hash != header.Hash {
-		t.Fatalf("view header=%v err=%v", viewHeader, err)
 	}
 
 	before := make([]int, len(nodes))
@@ -93,7 +96,7 @@ func TestTypedHeaderMovingTagsPinHashAndCaptureReference(t *testing.T) {
 		{"safe", big.NewInt(-4), "safe", 17},
 		{"finalized", big.NewInt(-3), "finalized", 18},
 	} {
-		for _, surface := range []string{"root", "view"} {
+		for _, surface := range []string{"root"} {
 			t.Run(tc.name+"/"+surface, func(t *testing.T) {
 				client, nodes := fleet(t, 2)
 				raw := fixtureBlock(t, tc.height)
@@ -104,7 +107,7 @@ func TestTypedHeaderMovingTagsPinHashAndCaptureReference(t *testing.T) {
 							t.Errorf("anchor request = %s, want [%q,false]", call.Params, tc.tag)
 							return nil, rpctest.RPCError(-32602, "unexpected anchor request")
 						}
-						return map[string]any{"number": fmt.Sprintf("0x%x", tc.height), "hash": hash}, nil
+						return raw, nil
 					})
 					node.Handle(methods.MethodGetBlockByHash, func(call rpctest.Call) (any, error) {
 						if len(call.Params) != 2 || wireString(t, call.Params[0]) != hash || string(call.Params[1]) != "false" {
@@ -120,11 +123,9 @@ func TestTypedHeaderMovingTagsPinHashAndCaptureReference(t *testing.T) {
 				var header *ethapi.Header
 				var direct ethguard.CallResult
 				var err error
-				if surface == "root" {
-					header, direct, err = client.HeaderByNumber(ctx, tc.number)
-				} else {
-					header, err = client.EthClient().HeaderByNumber(ctx, tc.number)
-				}
+
+				header, direct, err = client.HeaderByNumber(ctx, tc.number)
+
 				if err != nil || header == nil || string(header.Hash) != hash || string(header.Number) != fmt.Sprintf("0x%x", tc.height) {
 					t.Fatalf("header = %+v err:%v, want pinned %s at %d", header, err, hash, tc.height)
 				}
@@ -161,7 +162,7 @@ func TestTypedHeaderMovingTagsPinHashAndCaptureReference(t *testing.T) {
 
 func TestTypedHeaderFailuresKeepReferenceAndCapture(t *testing.T) {
 	for _, phase := range []string{"reference", "business"} {
-		for _, surface := range []string{"root", "view"} {
+		for _, surface := range []string{"root"} {
 			t.Run(phase+"/"+surface, func(t *testing.T) {
 				client, nodes := fleet(t, 2)
 				raw := fixtureBlock(t, 17)
@@ -170,7 +171,8 @@ func TestTypedHeaderFailuresKeepReferenceAndCapture(t *testing.T) {
 					if phase == "reference" {
 						node.Fail(methods.MethodGetBlockByNumber, -32603, "reference unavailable")
 					} else {
-						node.Return(methods.MethodGetBlockByNumber, map[string]any{"number": "0x11", "hash": hash})
+						node.Return(methods.MethodGetBlockByNumber, raw)
+						node.Return(methods.MethodGetBlockByHash, raw)
 					}
 					node.Fail(methods.MethodGetBlockByHash, -32603, "header unavailable")
 				}
@@ -180,11 +182,9 @@ func TestTypedHeaderFailuresKeepReferenceAndCapture(t *testing.T) {
 				var header *ethapi.Header
 				var direct ethguard.CallResult
 				var err error
-				if surface == "root" {
-					header, direct, err = client.HeaderByNumber(ctx, big.NewInt(-4))
-				} else {
-					header, err = client.EthClient().HeaderByNumber(ctx, big.NewInt(-4))
-				}
+
+				header, direct, err = client.HeaderByNumber(ctx, big.NewInt(-4))
+
 				if err == nil || header != nil {
 					t.Fatalf("%s failure = header:%+v err:%v", phase, header, err)
 				}

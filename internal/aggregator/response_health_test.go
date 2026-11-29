@@ -6,12 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/codermaybe/ethguard/internal/rpcengine"
 
 	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/internal/pool"
-	nativehttp "github.com/codermaybe/ethguard/internal/transport/http"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
 )
@@ -27,7 +27,7 @@ func responseHealthAggregator(t *testing.T, plan rpcengine.ReadPlan, mode string
 		nodes = append(nodes, node)
 		members = append(members, pool.Member{Name: fmt.Sprintf("health-%d", i), URL: node.URL()})
 	}
-	p := fixedPoolWith(t, 0, []pool.PoolOption{pool.WithDialer(nativehttp.NewDialer())}, members...)
+	p := collectedResponsePool(t, 0, "m", members, nil)
 	plan.Method = "m"
 	opts := []Option{WithPlans(map[string]rpcengine.ReadPlan{"m": plan})}
 	corrob := rpcengine.Corroboration{Floor: 1}
@@ -89,7 +89,7 @@ func TestResponseHealthMalformedReachesGateWithFixedBasis(t *testing.T) {
 			}
 			for range 2 {
 				d, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})
-				if err != nil || len(d.Participants) != 3 || len(d.Support) != 2 || len(d.SourceFaults) != 1 || !errors.Is(d.SourceFaults[0].Err, pool.ErrSourceGated) {
+				if err != nil || len(d.Participants) != 3 || len(d.Support) != 2 || len(d.SourceFaults) != 0 || len(d.Sources) != 3 || d.Sources[2].Attempted || !errors.Is(d.Sources[2].Exchange.Cause, rpc.ErrDecisionComplete) {
 					t.Fatalf("gated fixed basis: decision=%+v err=%v", d, err)
 				}
 			}
@@ -97,8 +97,10 @@ func TestResponseHealthMalformedReachesGateWithFixedBasis(t *testing.T) {
 				t.Fatalf("gated source was attempted or penalized: health=%+v calls=%d", h, len(nodes[2].Calls()))
 			}
 			strict := New(agg.pool, mustCorroboration(t, rpc.CorroborationMajority, 3), WithPlans(agg.plans))
-			d, err := strict.Aggregate(context.Background(), rpc.Request{Method: "m"})
-			if !errors.Is(err, rpc.ErrInsufficientSupport) || len(d.Participants) != 3 || len(d.Support) != 2 {
+			bounded, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+			defer cancel()
+			d, err := strict.Aggregate(bounded, rpc.Request{Method: "m"})
+			if err == nil || d.Status != rpc.Unknown || d.Adjudication.Required != 3 || len(d.Participants) != 3 || len(d.Support) != 2 {
 				t.Fatalf("gate weakened floor: decision=%+v err=%v", d, err)
 			}
 		})
@@ -217,8 +219,14 @@ func TestResponseHealthEarlyExitsAndCancellation(t *testing.T) {
 					if h.Successes != 1 || h.Failures != 0 {
 						t.Fatalf("successful transport lost on cancellation: %+v", h)
 					}
-				} else if h.Successes != 0 || h.Failures != 1 {
-					t.Fatalf("early exit not accounted once: %+v", h)
+				} else {
+					wantFailures := uint64(1)
+					if exit == "transport-failure" && mode != "forward" {
+						wantFailures = 3
+					}
+					if h.Successes != 0 || h.Failures != wantFailures {
+						t.Fatalf("attempt accounting: %+v, want %d failures", h, wantFailures)
+					}
 				}
 			})
 		}

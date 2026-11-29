@@ -122,6 +122,21 @@ type ReferenceEvidence struct {
 	// be attributed to one source.
 	SourceFaults     []SourceFault
 	CollectionFaults []error
+	// Paths records current source observations supporting the selected block
+	// through verified ancestry. Object suppliers do not gain support votes.
+	// Raw provider material remains in the optional per-call source capture.
+	Paths []ReferencePath
+	// RangeEnd is the independently frozen upper endpoint of a mixed range.
+	// Its voting basis is identical; it is not an additional business vote.
+	RangeEnd *ReferenceEvidence
+}
+
+// ReferencePath is a bounded, payload-free witness for one source's support.
+// Hashes runs from the observed tip to the selected reference, inclusive.
+type ReferencePath struct {
+	Source    SourceRef
+	TipHeight uint64
+	Hashes    []string
 }
 
 // Decision carries the selected result and its adjudication. Sources exposes

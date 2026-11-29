@@ -61,7 +61,7 @@ func newSingleSourceReferenceClient(t *testing.T, endpoint string) *ethguard.Cli
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := ethguard.New(cfg)
+	client, err := ethguard.Open(ethguard.Config{ChainID: cfg.ChainID, Upstreams: cfg.Upstreams})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,8 +116,13 @@ func TestSingleSourceMovingReadsPinForwardedReference(t *testing.T) {
 					hash := blockHashOf(t, raw)
 					peer, recorded := singleSourceReferencePeer(t, ws, func(req sourceWireRequest) string {
 						switch req.Method {
-						case "eth_getBlockByNumber", "eth_getBlockByHash":
+						case "eth_getBlockByNumber":
 							return `"result":` + string(raw)
+						case "eth_getBlockByHash":
+							if wireString(t, req.Params[0]) == hash {
+								return `"result":` + string(raw)
+							}
+							return referenceWire(req)
 						case "eth_getBalance":
 							return `"result":"0x2a"`
 						case "eth_estimateGas":
@@ -203,33 +208,7 @@ func TestSingleSourceMovingReadsPinForwardedReference(t *testing.T) {
 						t.Fatalf("capture did not publish the one core operation: done=%v err=%v captured=%+v direct=%+v", done, captureErr, captured, result)
 					}
 					calls := recorded()
-					if len(calls) != 2 || calls[0].Method != "eth_getBlockByNumber" || len(calls[0].Params) != 2 || string(calls[0].Params[0]) != fmt.Sprintf("%q", selector.tag) || string(calls[0].Params[1]) != "false" {
-						t.Fatalf("read must establish its own tag then issue one pinned business request: %+v", calls)
-					}
-					business := calls[1]
-					switch method {
-					case "HeaderByNumber", "BlockByNumber", "BlockNumber":
-						full := "true"
-						if method == "HeaderByNumber" {
-							full = "false"
-						}
-						if business.Method != "eth_getBlockByHash" || len(business.Params) != 2 || string(business.Params[0]) != fmt.Sprintf("%q", hash) || string(business.Params[1]) != full {
-							t.Fatalf("block/header request lost the established hash: %+v", business)
-						}
-					case "FilterLogs":
-						var filter map[string]string
-						from := fmt.Sprintf("0x%x", selector.height)
-						if selector.name == "nil" {
-							from = "0x0" // The public typed query defaults to genesis..latest.
-						}
-						if business.Method != "eth_getLogs" || len(business.Params) != 1 || json.Unmarshal(business.Params[0], &filter) != nil || filter["fromBlock"] != from || filter["toBlock"] != fmt.Sprintf("0x%x", selector.height) {
-							t.Fatalf("filter lost its height snapshot: %+v", business)
-						}
-					default:
-						if len(business.Params) != 2 || string(business.Params[1]) != fmt.Sprintf("%q", hash) {
-							t.Fatalf("business request did not use the established hash: %+v", business)
-						}
-					}
+					assertReferenceRequests(t, calls, method, selector, hash, selector.name == "nil")
 					if ws && peer.connections.Load() == 0 || !ws && peer.httpConnections.Load() == 0 {
 						t.Fatal("test did not exercise the selected real transport")
 					}

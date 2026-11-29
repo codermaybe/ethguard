@@ -99,6 +99,7 @@ type invocationState struct {
 
 	emissions  []pool.Emission
 	collectErr error
+	admitted   bool
 
 	observations []rpc.Observation
 	participants []rpc.SourceRef
@@ -205,7 +206,21 @@ func (a *Aggregator) collectPhase(state *invocationState, members []*pool.Source
 		TipFreshness: state.freshness,
 		DeferHealth:  true,
 	}
+	if state.plan.Read != nil && state.reference != nil {
+		opts.Read = func(ctx context.Context, src *pool.Source) (json.RawMessage, error) {
+			call := func(ctx context.Context, method string, params []any) (json.RawMessage, error) {
+				raw, err := a.pool.CallSource(ctx, src, method, params)
+				if state.collector != nil {
+					state.collector.Record("dependency", method, SourceRefOf(src), raw, evidenceError(ctx, err))
+				}
+				return raw, err
+			}
+			return state.plan.Read(ctx, state.admissionRequest, state.reference, call)
+		}
+	}
 	switch {
+	case opts.Read != nil:
+		a.collectVotingProcessed(state, members, opts)
 	case state.forwarded(), singleSourcePolicy(state.resolverPolicy()):
 		// The frozen mode or the resolver's single-source declaration forwards.
 		state.emissions, state.collectErr = a.pool.Forward(state.ctx, state.preparedMethod, state.wireParams, opts)
@@ -213,7 +228,7 @@ func (a *Aggregator) collectPhase(state *invocationState, members []*pool.Source
 		// A corroborated read collects over the fixed voting basis — every
 		// member occupies the denominator even when a scheduling gate
 		// skipped its request (decisions 0025 and 0062).
-		state.emissions, state.collectErr = a.pool.CollectVoting(state.ctx, state.preparedMethod, state.wireParams, opts)
+		a.collectVotingProcessed(state, members, opts)
 	default:
 		state.emissions, state.collectErr = a.pool.Collect(state.ctx, state.preparedMethod, state.wireParams, opts)
 	}
@@ -277,13 +292,25 @@ func (a *Aggregator) runPerSourceStage(state *invocationState, stage func(i int)
 // routes produce.
 func (state *invocationState) recordAdmissionFault(i int, cause error) {
 	if state.collector != nil {
-		state.collector.Record("admission", state.preparedMethod, SourceRefOf(state.emissions[i].Src), nil, cause.Error())
+		state.collector.Record("admission", state.preparedMethod, SourceRefOf(state.emissions[i].Src), nil, evidenceError(state.ctx, cause))
 	}
 	judgment := rpc.InterpretationRejected
 	if errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) {
 		judgment = rpc.InterpretationUnassessed
 	}
 	state.emissions[i].Response.Answer.Interpretation = rpc.Interpretation{State: judgment, Cause: fmt.Errorf("admission: %w", cause)}
+}
+
+// evidenceError distinguishes locally completed work from a caller cancellation
+// in captured material. The underlying response and transport error stay intact.
+func evidenceError(ctx context.Context, err error) string {
+	if err == nil {
+		return ""
+	}
+	if errors.Is(err, context.Canceled) && errors.Is(context.Cause(ctx), rpc.ErrDecisionComplete) {
+		return rpc.ErrDecisionComplete.Error()
+	}
+	return err.Error()
 }
 
 // admitPhase preserves the raw responses, rejects structurally unsafe JSON,
@@ -295,23 +322,38 @@ func (state *invocationState) recordAdmissionFault(i int, cause error) {
 // routes keep the same concurrency, source slots, same-source caller,
 // deadline, Close, and dependency-capture semantics.
 func (a *Aggregator) admitPhase(state *invocationState) {
+	if state.admitted {
+		return
+	}
 	// Capture every primary response before admission records its judgment.
 	// Uncertain keeps these raw bytes with admission and resolver outcomes
 	// recorded as separate stages below.
 	if state.collector != nil {
 		for _, emission := range state.emissions {
 			source := SourceRefOf(emission.Src)
-			errText := ""
-			if emission.Response.Err() != nil {
-				errText = emission.Response.Err().Error()
-			}
-			state.collector.Record("response", state.preparedMethod, source, emission.Response.Answer.Result, errText)
+			state.collector.Record("response", state.preparedMethod, source, emission.Response.Answer.Result, evidenceError(state.ctx, emission.Response.Err()))
 		}
 		if state.collectErr != nil {
 			state.collector.Record("collect", state.preparedMethod, rpc.SourceRef{}, nil, state.collectErr.Error())
 		}
 	}
 	RejectUnsafeJSON(state.emissions)
+	if state.plan != nil && state.plan.Bind != nil && state.reference != nil {
+		// Only structurally and cryptographically admitted candidates may
+		// request reference dependencies. Keep the original response bytes as
+		// binding input and evidence; canonical processing has already checked
+		// their meaning before this deferred stage runs.
+		defer func() {
+			a.runPerSourceStage(state, func(i int) {
+				if err := state.plan.Bind(state.ctx, state.admissionRequest, state.reference, state.emissions[i].Response.Answer.Result, a.sameSourceCaller(state, i)); err != nil {
+					state.recordAdmissionFault(i, err)
+					if state.processorRoute != nil {
+						state.canonicalObservations[i], _ = rpcengine.NewCanonicalObservation(ObservationFromEmission(state.emissions[i]), rpcengine.CanonicalResult{})
+					}
+				}
+			})
+		}()
+	}
 	if state.processorRoute != nil {
 		// A route frozen onto a composition already found broken never
 		// processes: the internal fault is set and the resolution exit
@@ -416,11 +458,7 @@ func (a *Aggregator) sameSourceCaller(state *invocationState, i int) rpc.Admissi
 		raw, callErr := a.pool.CallSource(callCtx, state.emissions[i].Src, method, params)
 		if state.collector != nil {
 			source := SourceRefOf(state.emissions[i].Src)
-			errText := ""
-			if callErr != nil {
-				errText = callErr.Error()
-			}
-			state.collector.Record("dependency", method, source, raw, errText)
+			state.collector.Record("dependency", method, source, raw, evidenceError(callCtx, callErr))
 		}
 		return raw, callErr
 	}

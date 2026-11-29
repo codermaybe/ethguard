@@ -21,21 +21,21 @@ import (
 	"github.com/codermaybe/ethguard/rpctest"
 )
 
-const (
-	wireHashLatest    = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	wireHashSafe      = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	wireHashFinalized = "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+var (
+	wireHashLatest    = referenceHeader(16).Hash().Hex()
+	wireHashSafe      = referenceHeader(32).Hash().Hex()
+	wireHashFinalized = referenceHeader(24).Hash().Hex()
 	wireHashExplicit  = "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
 )
 
-func tagHead(tag string) map[string]any {
+func tagHead(tag string) any {
 	switch tag {
 	case "safe":
-		return map[string]any{"number": "0x20", "hash": wireHashSafe}
+		return referenceHeader(32)
 	case "finalized":
-		return map[string]any{"number": "0x18", "hash": wireHashFinalized}
+		return referenceHeader(24)
 	default:
-		return map[string]any{"number": "0x10", "hash": wireHashLatest}
+		return referenceHeader(16)
 	}
 }
 
@@ -79,7 +79,7 @@ func wireObject(t *testing.T, raw json.RawMessage) map[string]any {
 }
 
 func TestStateRefMovingTagsRewriteToAnchorHash(t *testing.T) {
-	client, nodes := fleet(t, 3)
+	client, nodes := fleet(t, 2)
 	for _, node := range nodes {
 		node.Handle(methods.MethodGetBlockByNumber, func(c rpctest.Call) (any, error) {
 			return tagHead(wireString(t, c.Params[0])), nil
@@ -129,7 +129,7 @@ func TestStateRefMovingTagsRewriteToAnchorHash(t *testing.T) {
 			if len(bus) != 1 {
 				t.Fatalf("%s calls = %d, want 1", method, len(bus))
 			}
-			if got := wireString(t, bus[0].Params[e.pos]); got != wireHashLatest {
+			if got := referenceHash(bus[0].Params[e.pos]); got != wireHashLatest {
 				t.Fatalf("%s ref = %q, want anchor hash %q", method, got, wireHashLatest)
 			}
 			// Anchor establishment precedes the business read on every node.
@@ -152,7 +152,7 @@ func TestStateRefMovingTagsRewriteToAnchorHash(t *testing.T) {
 // TestStateRefSafeFinalizedKeepTheirLevel guards the downgrade the matrix
 // forbids: safe/finalized must anchor at their own reference, never latest.
 func TestStateRefSafeFinalizedKeepTheirLevel(t *testing.T) {
-	client, nodes := fleet(t, 3)
+	client, nodes := fleet(t, 2)
 	for _, node := range nodes {
 		node.Handle(methods.MethodGetBlockByNumber, func(c rpctest.Call) (any, error) {
 			return tagHead(wireString(t, c.Params[0])), nil
@@ -199,7 +199,7 @@ func TestStateRefSafeFinalizedKeepTheirLevel(t *testing.T) {
 		}
 		refs := map[string]bool{}
 		for _, b := range bus {
-			refs[wireString(t, b.Params[1])] = true
+			refs[referenceHash(b.Params[1])] = true
 		}
 		if !refs[wireHashSafe] || !refs[wireHashFinalized] {
 			t.Fatalf("business refs = %v, want safe and finalized pins", refs)
@@ -214,9 +214,9 @@ func TestStateRefSafeFinalizedKeepTheirLevel(t *testing.T) {
 }
 
 // TestStateRefEIP1898ObjectPreservedOnWire pins the standard form: a caller
-// object reaches providers byte-equivalent, with no anchor rewrite.
+// hash object reaches providers unchanged; number objects bind a same-height hash.
 func TestStateRefEIP1898ObjectPreservedOnWire(t *testing.T) {
-	client, nodes := fleet(t, 3)
+	client, nodes := fleet(t, 2)
 	for _, node := range nodes {
 		node.Return(methods.MethodGetBalance, "0x64")
 	}
@@ -240,8 +240,8 @@ func TestStateRefEIP1898ObjectPreservedOnWire(t *testing.T) {
 	}
 	for _, node := range nodes {
 		calls := node.Calls()
-		if len(anchorCalls(calls)) != 0 {
-			t.Fatalf("explicit object triggered anchor establishment: %+v", calls)
+		if len(anchorCalls(calls)) != 2 {
+			t.Fatalf("number objects must establish exactly two references: %+v", calls)
 		}
 		bus := businessCalls(calls, methods.MethodGetBalance)
 		if len(bus) != 4 {
@@ -250,8 +250,8 @@ func TestStateRefEIP1898ObjectPreservedOnWire(t *testing.T) {
 		for i, want := range []map[string]any{
 			{"blockHash": wireHashExplicit},
 			{"blockHash": wireHashExplicit, "requireCanonical": true},
-			{"blockNumber": "0x10", "requireCanonical": true},
-			{"blockNumber": "0x10"},
+			{"blockHash": headFixtureHash, "requireCanonical": true},
+			{"blockHash": headFixtureHash},
 		} {
 			got := wireObject(t, bus[i].Params[1])
 			if len(got) != len(want) {
@@ -270,7 +270,7 @@ func TestStateRefEIP1898ObjectPreservedOnWire(t *testing.T) {
 // {blockNumber: tag} becomes {blockHash: anchor} — an object, never a bare
 // string — with requireCanonical preserved across the rewrite.
 func TestStateRefObjectTagRewritesToHashObject(t *testing.T) {
-	client, nodes := fleet(t, 3)
+	client, nodes := fleet(t, 2)
 	for _, node := range nodes {
 		node.Handle(methods.MethodGetBlockByNumber, func(c rpctest.Call) (any, error) {
 			return tagHead(wireString(t, c.Params[0])), nil
@@ -312,7 +312,7 @@ func TestStateRefObjectTagRewritesToHashObject(t *testing.T) {
 // pending is never rewritten into a mined-state read (full 0035 local
 // semantics remain deferred, see the matrix).
 func TestStateRefPendingPassesThroughUnrewritten(t *testing.T) {
-	client, nodes := fleet(t, 3)
+	client, nodes := fleet(t, 2)
 	for _, node := range nodes {
 		node.Return(methods.MethodGetBalance, "0x64")
 	}
@@ -339,7 +339,7 @@ func TestStateRefPendingPassesThroughUnrewritten(t *testing.T) {
 // TestStateRefAnchorFailureSendsNoBusinessRequest: a failed establishment
 // must fail the call before any business fan-out, with an Unknown decision.
 func TestStateRefAnchorFailureSendsNoBusinessRequest(t *testing.T) {
-	client, nodes := fleet(t, 3)
+	client, nodes := fleet(t, 2)
 	for _, node := range nodes {
 		node.Fail(methods.MethodGetBlockByNumber, -32000, "anchor down")
 		node.Handle(methods.MethodGetBalance, func(c rpctest.Call) (any, error) {
@@ -367,7 +367,7 @@ func TestStateRefAnchorFailureSendsNoBusinessRequest(t *testing.T) {
 // TestStateRefContradictoryObjectRejectedLocally: a moving tag mixed with an
 // explicit hash fails before any upstream contact.
 func TestStateRefContradictoryObjectRejectedLocally(t *testing.T) {
-	client, nodes := fleet(t, 3)
+	client, nodes := fleet(t, 2)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -384,10 +384,10 @@ func TestStateRefContradictoryObjectRejectedLocally(t *testing.T) {
 	}
 }
 
-// TestStateRefEarliestAndNumberPassThrough: immutable references never
-// consult the anchor.
-func TestStateRefEarliestAndNumberPassThrough(t *testing.T) {
-	client, nodes := fleet(t, 3)
+// TestStateRefEarliestAndNumberBindSameHeightHash: immutable references never
+// preserve their height while resolving block identity.
+func TestStateRefEarliestAndNumberBindSameHeightHash(t *testing.T) {
+	client, nodes := fleet(t, 2)
 	for _, node := range nodes {
 		node.Return(methods.MethodGetBalance, "0x64")
 	}
@@ -402,17 +402,17 @@ func TestStateRefEarliestAndNumberPassThrough(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, node := range nodes {
-		if len(anchorCalls(node.Calls())) != 0 {
-			t.Fatal("explicit reference consulted the anchor")
+		if len(anchorCalls(node.Calls())) != 2 {
+			t.Fatal("explicit references did not establish their block identities")
 		}
 		bus := businessCalls(node.Calls(), methods.MethodGetBalance)
 		if len(bus) != 2 {
 			t.Fatalf("balance calls = %d, want 2", len(bus))
 		}
-		if got := wireString(t, bus[0].Params[1]); got != "0x0" {
+		if got := referenceHash(bus[0].Params[1]); got != referenceHeader(0).Hash().Hex() {
 			t.Fatalf("earliest on wire = %q, want \"0x0\"", got)
 		}
-		if got := wireString(t, bus[1].Params[1]); got != "0x10" {
+		if got := referenceHash(bus[1].Params[1]); got != headFixtureHash {
 			t.Fatalf("number on wire = %q, want \"0x10\"", got)
 		}
 	}
@@ -421,7 +421,7 @@ func TestStateRefEarliestAndNumberPassThrough(t *testing.T) {
 // TestFeeHistoryRejectsHashBeforeUpstream: a hash must fail locally instead
 // of riding the BlockNumber position to providers.
 func TestFeeHistoryRejectsHashBeforeUpstream(t *testing.T) {
-	client, nodes := fleet(t, 3)
+	client, nodes := fleet(t, 2)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -443,7 +443,7 @@ func TestFeeHistoryRejectsHashBeforeUpstream(t *testing.T) {
 // a different block), no moving tag reaches a business call, and the anchor
 // request carries the original tag.
 func TestTypedBlockByNumberNegativeTagsAnchorFirst(t *testing.T) {
-	client, nodes := fleet(t, 3)
+	client, nodes := fleet(t, 2)
 	latestFixture := fixtureBlock(t, 16)
 	safeFixture := fixtureBlock(t, 17)
 	finalizedFixture := fixtureBlock(t, 18)
@@ -472,11 +472,11 @@ func TestTypedBlockByNumberNegativeTagsAnchorFirst(t *testing.T) {
 			}
 			switch ref {
 			case "latest":
-				return map[string]any{"number": "0x10", "hash": blockHashOf(t, latestFixture)}, nil
+				return latestFixture, nil
 			case "safe":
-				return map[string]any{"number": "0x11", "hash": blockHashOf(t, safeFixture)}, nil
+				return safeFixture, nil
 			case "finalized":
-				return map[string]any{"number": "0x12", "hash": blockHashOf(t, finalizedFixture)}, nil
+				return finalizedFixture, nil
 			default:
 				return nil, rpctest.RPCError(-32602, "unexpected anchor tag "+ref)
 			}
@@ -545,7 +545,7 @@ func TestTypedBlockByNumberNegativeTagsAnchorFirst(t *testing.T) {
 // TestAdapterBlockByNumberRejectsUnknownNegativesLocally: unknown or
 // out-of-range negatives fail before any upstream contact.
 func TestTypedBlockByNumberRejectsUnknownNegativesLocally(t *testing.T) {
-	client, nodes := fleet(t, 3)
+	client, nodes := fleet(t, 2)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -565,7 +565,7 @@ func TestTypedBlockByNumberRejectsUnknownNegativesLocally(t *testing.T) {
 // TestAdapterBlockByNumberTagAnchorFailureSendsNoBusinessRequest: a failed
 // tag-aware establishment fails the call before any business fan-out.
 func TestTypedBlockByNumberTagAnchorFailureSendsNoBusinessRequest(t *testing.T) {
-	client, nodes := fleet(t, 3)
+	client, nodes := fleet(t, 2)
 	for _, node := range nodes {
 		node.Fail(methods.MethodGetBlockByNumber, -32000, "anchor down")
 		node.Handle(methods.MethodGetBlockByHash, func(c rpctest.Call) (any, error) {
@@ -589,7 +589,7 @@ func TestTypedBlockByNumberTagAnchorFailureSendsNoBusinessRequest(t *testing.T) 
 // TestTypedDecodeFailureClearsSuccessStatus: a value that corroborates but
 // cannot be shaped at the typed boundary returns Unknown, never Corroborated.
 func TestTypedDecodeFailureClearsSuccessStatus(t *testing.T) {
-	client, nodes := fleet(t, 3)
+	client, nodes := fleet(t, 2)
 	for _, node := range nodes {
 		node.Handle(methods.MethodGetBlockByNumber, func(c rpctest.Call) (any, error) {
 			return tagHead("latest"), nil

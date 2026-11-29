@@ -138,16 +138,16 @@ func TestLogsPendingDoesNotConsultAnchor(t *testing.T) {
 }
 
 func TestLogsHistoricalRangePreparesWithoutPendingRejection(t *testing.T) {
-	// An explicit historical range declares no reference need: it prepares
-	// without establishment and stays untouched.
+	// An explicit historical range resolves the ending block identity while
+	// preserving both requested heights.
 	plan := compiledPlan(t, MethodGetLogs)
 	req := rpc.Request{Method: MethodGetLogs, Params: []any{
 		map[string]any{"fromBlock": "0x1", "toBlock": "0x10", "address": "0x0000000000000000000000000000000000000001"},
 	}}
-	if _, needed := plan.ReferenceRequirement(req); needed {
-		t.Fatal("an explicit historical range declared a reference need")
+	if got, needed := plan.ReferenceRequirement(req); !needed || got.Kind != rpc.ReferenceHeight || got.Height != 16 {
+		t.Fatalf("historical range reference = %+v, needed=%v", got, needed)
 	}
-	prepared, _, err := plan.PrepareWithReference(req, rpc.ReferenceEvidence{}, false, planTestBasis())
+	prepared, _, err := plan.PrepareWithReference(req, rpc.ReferenceEvidence{Tag: "0x10", Hash: fixtureHash, Height: 16, Status: rpc.Corroborated}, true, planTestBasis())
 	if err != nil {
 		t.Fatal(err)
 	}

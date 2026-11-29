@@ -14,7 +14,6 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/internal/pool"
-	nativehttp "github.com/codermaybe/ethguard/internal/transport/http"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
 )
@@ -28,7 +27,7 @@ func TestAggregateRejectedEncodingDoesNotChangeVotingBasis(t *testing.T) {
 		node.Return(method, json.RawMessage(body))
 		members = append(members, pool.Member{Name: fmt.Sprintf("source-%d", i), URL: node.URL()})
 	}
-	sources := fixedPoolWith(t, 1, []pool.PoolOption{pool.WithDialer(nativehttp.NewDialer())}, members...)
+	sources := collectedResponsePool(t, 1, method, members, nil)
 	policy := rpcengine.Strict(func(raw json.RawMessage) (string, error) {
 		var x struct {
 			Key string `json:"key"`

@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/codermaybe/ethguard/config"
 	upstream "github.com/codermaybe/ethguard/internal/transport"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -114,6 +113,9 @@ func (s TipFreshnessScope) gatesLatestTip() bool {
 
 // CollectOptions configures one fan-out. Zero value is a sensible default.
 type CollectOptions struct {
+	// Read is a source-local, idempotent composite operation used by the
+	// read pipeline. Each dependent request still uses CallSource scheduling.
+	Read func(context.Context, *Source) (json.RawMessage, error)
 	// Sources fixes the exact source objects captured by an outer invocation.
 	// Closed members remain visible as failed emissions instead of being
 	// replaced by a later membership configuration.
@@ -187,9 +189,19 @@ func (e *SourceGateError) Unwrap() error { return ErrSourceGated }
 // the fan-out timeout unset. Every fan-out path shares this preamble.
 func boundedFanout(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
 	if timeout <= 0 {
-		timeout = config.DefaultCollectTimeout()
+		return OperationContext(ctx)
 	}
 	return context.WithTimeout(ctx, timeout)
+}
+
+// OperationContext preserves an existing total deadline. Independent internal
+// entry points use the same conservative fallback only when no caller bound
+// exists; nested stages therefore consume the original remaining budget.
+func OperationContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if _, bounded := ctx.Deadline(); bounded {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, 30*time.Second)
 }
 
 // gateDeadline distinguishes a scheduling pause from a caller deadline: an
@@ -347,36 +359,37 @@ func dispatchOne(callCtx, parent context.Context, sem chan struct{}, i int, src 
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-
-		var response rpc.Response
-		var err error
-		var rtt time.Duration
-		attempted := false
-		select {
-		case sem <- struct{}{}:
-			if err = callCtx.Err(); err == nil {
-				var release func()
-				release, err = src.acquireRequest(callCtx)
-				err = gateDeadline(parent, err)
-				if err == nil {
-					attempted = true
-					// Released by defer: a panic below must not leak the
-					// scheduling slot and slowly wedge this source.
-					defer release()
-					response, rtt = collectOne(callCtx, src, method, params)
-				}
-			}
-			<-sem
-		case <-callCtx.Done():
-			err = callCtx.Err()
-		}
-
-		if !attempted {
-			response.Exchange.Cause = err
-		}
-		emissions[i] = Emission{Src: src, Response: response, RTT: rtt, Attempted: attempted}
-		accountEmission(parent, &emissions[i], deferHealth)
+		emissions[i] = requestEmission(callCtx, parent, sem, src, method, params, deferHealth)
 	}()
+}
+
+func requestEmission(callCtx, parent context.Context, sem chan struct{}, src *Source, method string, params []any, deferHealth bool) Emission {
+	var response rpc.Response
+	var err error
+	var rtt time.Duration
+	attempted := false
+	select {
+	case sem <- struct{}{}:
+		defer func() { <-sem }()
+		if err = callCtx.Err(); err == nil {
+			var release func()
+			release, err = src.acquireRequest(callCtx)
+			err = gateDeadline(parent, err)
+			if err == nil {
+				attempted = true
+				defer release()
+				response, rtt = collectOne(callCtx, src, method, params)
+			}
+		}
+	case <-callCtx.Done():
+		err = callCtx.Err()
+	}
+	if !attempted {
+		response.Exchange.Cause = err
+	}
+	emission := Emission{Src: src, Response: response, RTT: rtt, Attempted: attempted}
+	accountEmission(parent, &emission, deferHealth)
+	return emission
 }
 
 // collectPlan selects which eligibility rules one collection applies. User
@@ -516,16 +529,28 @@ func (p *Pool) CallSource(ctx context.Context, src *Source, method string, param
 	// Admission dependencies are part of validating one primary response;
 	// malformed or unavailable optional content must not alter source health,
 	// but they still consume the source's shared scheduling budget.
-	release, err := src.acquireRequest(ctx)
-	if err != nil {
-		return nil, err
+	for attempt := 0; attempt < 3; attempt++ {
+		one, cancel := context.WithTimeout(ctx, 2*time.Second)
+		release, err := src.acquireRequest(one)
+		if err != nil {
+			cancel()
+			return nil, err
+		}
+		response, _ := collectOne(one, src, method, params)
+		release()
+		cancel()
+		if !retryableReadResponse(ctx, response) || attempt == 2 {
+			return response.Answer.Result, response.Err()
+		}
+		timer := time.NewTimer(time.Duration(50*(1<<attempt)) * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
 	}
-	defer release()
-	response, _ := collectOne(ctx, src, method, params)
-	if err := response.Err(); err != nil {
-		return nil, err
-	}
-	return response.Answer.Result, nil
+	panic("unreachable read retry")
 }
 
 func shouldRecordFailure(parent context.Context, err error) bool {

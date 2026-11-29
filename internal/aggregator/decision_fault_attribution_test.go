@@ -330,9 +330,9 @@ func TestEmptyLogsRetainsAcceptedRootBeforeStandardProjection(t *testing.T) {
 		nodes[i].ReturnRaw(methods.MethodGetLogs, json.RawMessage(`[]`))
 		members[i] = pool.Member{Name: fmt.Sprintf("source-%d", i), URL: nodes[i].URL()}
 	}
-	p := fixedPoolWith(t, 0, []pool.PoolOption{pool.WithDialer(nativehttp.NewDialer())}, members...)
+	p := collectedResponsePool(t, 0, methods.MethodGetLogs, members, nil)
 	agg := New(p, mustMajorityRule(t), WithPlans(map[string]rpcengine.ReadPlan{methods.MethodGetLogs: plan}), WithProjectors(map[string]rpcengine.ObservationProjector{plan.ProjectorID: projector}))
-	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: methods.MethodGetLogs, Params: []any{map[string]any{"fromBlock": "0x1", "toBlock": "0x1"}}})
+	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: methods.MethodGetLogs, Params: []any{map[string]any{"blockHash": "0x" + strings.Repeat("11", 32)}}})
 	if err != nil || decision.Status != rpc.Corroborated || string(decision.Value) != `[]` {
 		t.Fatalf("empty logs result = %+v / %v", decision, err)
 	}

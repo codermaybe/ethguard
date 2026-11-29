@@ -34,6 +34,7 @@ func getBlockReceiptsSpec() MethodSpec {
 			return req, validateBlockReceiptsRequest(ctx, req)
 		},
 		ProcessCanonical:       processBlockReceipts,
+		Bind:                   bindReferenceReceipts,
 		ObservationProjectorID: ProjectorBlockReceipts,
 	}
 }

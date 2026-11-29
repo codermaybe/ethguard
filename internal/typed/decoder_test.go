@@ -272,7 +272,14 @@ func TestDecodeBlockWithEvidenceAdmitsSameSourceUncles(t *testing.T) {
 	if _, err := DecodeBlockWithEvidence(block, nil); err == nil || !strings.Contains(err.Error(), "uncle headers were not admitted") {
 		t.Fatalf("uncles without evidence = %v", err)
 	}
-	foreign, err := json.Marshal([]json.RawMessage{json.RawMessage(`{"parentHash":"0x` + strings.Repeat("99", 32) + `","sha3Uncles":"` + types.EmptyUncleHash.Hex() + `","stateRoot":"0x` + strings.Repeat("9a", 32) + `","transactionsRoot":"` + types.EmptyTxsHash.Hex() + `","receiptsRoot":"0x` + strings.Repeat("9b", 32) + `","difficulty":"0x1","number":"0xf","gasLimit":"0x1c9c380","gasUsed":"0x0","timestamp":"0x4","extraData":"0x","mixHash":"0x` + strings.Repeat("9c", 32) + `","nonce":"0x0000000000000000","logsBloom":"0x` + strings.Repeat("00", 256) + `","miner":"0x` + strings.Repeat("00", 20) + `","hash":"0x` + strings.Repeat("9d", 32) + `"}`)})
+	var original []*types.Header
+	if err := json.Unmarshal(evidence, &original); err != nil {
+		t.Fatal(err)
+	}
+	// Keep the foreign header internally self-consistent so this exercises
+	// binding to the block's uncle list, beyond the header hash check.
+	original[0].ParentHash = common.HexToHash("0x99")
+	foreign, err := json.Marshal(original)
 	if err != nil {
 		t.Fatal(err)
 	}

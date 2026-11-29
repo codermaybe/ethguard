@@ -15,10 +15,10 @@ func TestValidateRejectsDuplicateUpstreamDisplayNames(t *testing.T) {
 	}
 }
 
-// TestValidateDomainMatchesEthguardNew pins the contract both construction
-// paths share: a Config that passes Validate must be usable by ethguard.New
+// TestValidateDomainMatchesEthguardOpen pins the contract both construction
+// paths share: a Config that passes Validate must be usable by ethguard.Open
 // without a second failure mode, so every domain decision lives here.
-func TestValidateDomainMatchesEthguardNew(t *testing.T) {
+func TestValidateDomainMatchesEthguardOpen(t *testing.T) {
 	upstreams := []Upstream{
 		{ID: "a", Endpoint: "https://a.example"},
 		{ID: "b", Endpoint: "https://b.example"},
@@ -37,19 +37,7 @@ func TestValidateDomainMatchesEthguardNew(t *testing.T) {
 			{ID: "a", Endpoint: "https://a.example"},
 			{ID: "b", Endpoint: "https://a.example"},
 		}}, "same member as upstreams[0]"},
-		{"unknown preset", Config{Upstreams: upstreams, Anchoring: &AnchoringConfig{Preset: "aggressive"}}, "must be strict or finalized"},
-		{"non-positive collect timeout", Config{Upstreams: upstreams, CollectTimeout: "0s"}, "collect_timeout"},
-		{"garbage collect timeout", Config{Upstreams: upstreams, CollectTimeout: "later"}, "collect_timeout"},
-		{"non-positive tip interval", Config{Upstreams: upstreams, TipTracking: &TipTrackingConfig{Interval: "0s"}}, "tip_tracking.interval"},
-		{"garbage tip interval", Config{Upstreams: upstreams, TipTracking: &TipTrackingConfig{Interval: "sometimes"}}, "tip_tracking.interval"},
 		{"valid minimal", Config{Upstreams: upstreams}, ""},
-		{"valid preset spellings", Config{Upstreams: upstreams, Anchoring: &AnchoringConfig{Preset: " FINALIZED "}}, ""},
-		{"valid every knob", Config{
-			Upstreams:      upstreams,
-			Anchoring:      &AnchoringConfig{Preset: "strict", MaxLag: 16},
-			TipTracking:    &TipTrackingConfig{Interval: "5s", MaxBehind: 8},
-			CollectTimeout: "10s",
-		}, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -87,5 +75,13 @@ func TestParseYAMLRejectsUnknownFields(t *testing.T) {
 	input := "chain_id: 1\ncorroboratin: majority\nupstreams:\n  - id: a\n    endpoint: https://a.example\n"
 	if _, err := ParseYAML([]byte(input)); err == nil || !strings.Contains(err.Error(), "parse yaml") {
 		t.Fatalf("expected unknown-field YAML to fail parsing, got %v", err)
+	}
+}
+
+func TestRetiredRuntimePolicyFieldsAreRejected(t *testing.T) {
+	for _, field := range []string{"collect_timeout: 30s", "anchoring: {preset: finalized}", "tip_tracking: {interval: 10s}", "logger: anything", "recorder: anything"} {
+		if _, err := ParseYAML([]byte("upstreams:\n  - endpoint: https://a.example\n" + field + "\n")); err == nil {
+			t.Fatalf("accepted retired/runtime field %q", field)
+		}
 	}
 }

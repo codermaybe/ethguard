@@ -27,10 +27,8 @@ func tipScopedFleet(t *testing.T) (*pool.Pool, []*rpctest.Node, []*pool.Source, 
 		node := rpctest.NewNode(1)
 		t.Cleanup(node.Close)
 		node.Handle("eth_blockNumber", rpctest.Value(height))
-		node.Handle("eth_getBlockByNumber", rpctest.Value(map[string]any{
-			"number": fmt.Sprintf("0x%x", 100),
-			"hash":   "0xabc",
-		}))
+		head, _ := equivHeader(t, 100, "0x1")
+		node.Handle("eth_getBlockByNumber", rpctest.Value(head))
 		nodes[i] = node
 		members = append(members, pool.Member{Name: fmt.Sprintf("node-%d", i), URL: node.URL()})
 	}

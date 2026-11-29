@@ -5,18 +5,10 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/codermaybe/ethguard/internal/endpoint"
 
 	"gopkg.in/yaml.v3"
-)
-
-const (
-	defaultCollectTimeout = 30 * time.Second
-	defaultTipInterval    = 10 * time.Second
-	defaultTipMaxBehind   = 32
-	defaultFinalizedLag   = 32
 )
 
 // CanonicalEndpoint returns the shared endpoint identity used by configuration
@@ -95,14 +87,6 @@ func Normalize(c Config) (Config, error) {
 		return Config{}, fmt.Errorf("config: at least one upstream is required")
 	}
 	c.Upstreams = append([]Upstream(nil), c.Upstreams...)
-	if c.Anchoring != nil {
-		copy := *c.Anchoring
-		c.Anchoring = &copy
-	}
-	if c.TipTracking != nil {
-		copy := *c.TipTracking
-		c.TipTracking = &copy
-	}
 	seenIDs := make(map[string]struct{}, len(c.Upstreams))
 	for i, upstream := range c.Upstreams {
 		if upstream.ID == "" {
@@ -155,40 +139,5 @@ func Normalize(c Config) (Config, error) {
 			}
 		}
 	}
-	if c.Anchoring != nil {
-		preset := strings.ToLower(strings.TrimSpace(c.Anchoring.Preset))
-		if preset != "" && preset != "strict" && preset != "finalized" {
-			return Config{}, fmt.Errorf("config: anchoring.preset must be strict or finalized, got %q", c.Anchoring.Preset)
-		}
-	}
-
-	if c.CollectTimeout != "" {
-		if d, err := time.ParseDuration(c.CollectTimeout); err != nil || d <= 0 {
-			return Config{}, fmt.Errorf("config: collect_timeout must be a positive duration: %q", c.CollectTimeout)
-		}
-	}
-	if c.TipTracking != nil && c.TipTracking.Interval != "" {
-		if d, err := time.ParseDuration(c.TipTracking.Interval); err != nil || d <= 0 {
-			return Config{}, fmt.Errorf("config: tip_tracking.interval must be a positive duration: %q", c.TipTracking.Interval)
-		}
-	}
 	return c, nil
 }
-
-// DefaultCollectTimeout is the collect window applied when configuration
-// omits collect_timeout. Composition roots should use this rather than
-// duplicating the constant.
-func DefaultCollectTimeout() time.Duration { return defaultCollectTimeout }
-
-// DefaultTipInterval is the tip-sampling period applied when configuration
-// omits tip_tracking.interval.
-func DefaultTipInterval() time.Duration { return defaultTipInterval }
-
-// DefaultTipMaxBehind is the lag, in blocks, beyond which a source is
-// treated as stale when configuration omits tip_tracking.max_behind.
-func DefaultTipMaxBehind() uint64 { return defaultTipMaxBehind }
-
-// DefaultFinalizedLag is the maximum distance from the fleet's finalized
-// reference that an anchored read may lag when configuration omits
-// anchoring.max_lag.
-func DefaultFinalizedLag() uint64 { return defaultFinalizedLag }

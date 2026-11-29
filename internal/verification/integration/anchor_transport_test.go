@@ -39,9 +39,9 @@ type anchorHead struct {
 }
 
 var agreedHeads = map[string]anchorHead{
-	"latest":    {number: "0x10", hash: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", height: 16},
-	"safe":      {number: "0x20", hash: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", height: 32},
-	"finalized": {number: "0x18", hash: "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", height: 24},
+	"latest":    {number: "0x10", hash: referenceHeader(16, 0).Hash().Hex(), height: 16},
+	"safe":      {number: "0x20", hash: referenceHeader(32, 0).Hash().Hex(), height: 32},
+	"finalized": {number: "0x18", hash: referenceHeader(24, 0).Hash().Hex(), height: 24},
 }
 
 type scriptCall struct {
@@ -80,7 +80,11 @@ func (a *scriptAPI) GetBlockByNumber(number string, full bool) (any, error) {
 	return a.node.dispatch("eth_getBlockByNumber", []any{number, full})
 }
 
-func (a *scriptAPI) GetBalance(address string, block string) (any, error) {
+func (a *scriptAPI) GetBlockByHash(hash string, full bool) (any, error) {
+	return a.node.dispatch("eth_getBlockByHash", []any{hash, full})
+}
+
+func (a *scriptAPI) GetBalance(address string, block json.RawMessage) (any, error) {
 	return a.node.dispatch("eth_getBalance", []any{address, block})
 }
 
@@ -182,7 +186,7 @@ func newAnchorFleetOn(t *testing.T, kind anchorTransport, count int, channel anc
 	if channel != channelNative {
 		t.Fatalf("unknown anchor channel %q", channel)
 	}
-	client, err := ethguard.New(cfg)
+	client, err := ethguard.Open(ethguard.Config{ChainID: cfg.ChainID, Upstreams: cfg.Upstreams})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +206,7 @@ func newDeadFleet(t *testing.T, scheme string) *ethguard.Client {
 	if scheme == "ws" || scheme == "wss" {
 		transport = config.TransportWSS
 	}
-	client, err := ethguard.New(config.Config{Upstreams: []config.Upstream{
+	client, err := ethguard.Open(ethguard.Config{Upstreams: []config.Upstream{
 		{ID: "node-0", Endpoint: scheme + "://127.0.0.1:1", Transport: transport},
 		{ID: "node-1", Endpoint: scheme + "://127.0.0.1:2", Transport: transport},
 	}})
@@ -252,16 +256,24 @@ func agreedHeadHandler(method string, args []any) (any, error) {
 		if !ok {
 			return nil, scriptRPCError{code: -32602, msg: "unexpected anchor tag " + tag}
 		}
-		return map[string]any{"number": head.number, "hash": head.hash}, nil
+		return referenceHeader(head.height, 0), nil
+	case "eth_getBlockByHash":
+		hash, _ := args[0].(string)
+		for _, head := range agreedHeads {
+			if referenceHeader(head.height, 0).Hash().Hex() == hash {
+				return referenceHeader(head.height, 0), nil
+			}
+		}
+		return nil, nil
 	case "eth_getBalance":
 		return "0x64", nil
 	case "eth_getLogs":
 		return []any{}, nil
 	case "eth_feeHistory":
 		return map[string]any{
-			"oldestBlock":   "0x1",
-			"baseFeePerGas": []string{"0x1", "0x2"},
-			"gasUsedRatio":  []float64{0.5},
+			"oldestBlock":   args[1],
+			"baseFeePerGas": []string{"0x0", "0x0"},
+			"gasUsedRatio":  []float64{0},
 		}, nil
 	default:
 		return nil, errScriptPass
@@ -350,7 +362,7 @@ func assertNoBusiness(t *testing.T, nodes []*scriptNode) {
 	for _, node := range nodes {
 		for _, call := range node.snapshot() {
 			switch call.Method {
-			case "eth_chainId", "eth_getBlockByNumber":
+			case "eth_chainId", "eth_getBlockByNumber", "eth_getBlockByHash":
 			default:
 				t.Fatalf("business call %s after anchor failure\n%s", call.Method, dumpCalls(nodes))
 			}
@@ -416,18 +428,25 @@ func callMethod(ctx context.Context, client *ethguard.Client, method string, par
 // Value keeps the source's own 0X spelling. Folding only the comparison key,
 // or lowercasing the Value as well, fails this test.
 func TestAnchorRequestHashIsLowercase(t *testing.T) {
-	const (
-		number = "0x10"
-		upper  = "0Xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-		lower  = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	)
+	raw := json.RawMessage(fixtureBlock(t, 16))
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &object); err != nil {
+		t.Fatal(err)
+	}
+	var lower string
+	if err := json.Unmarshal(object["hash"], &lower); err != nil {
+		t.Fatal(err)
+	}
+	upper := "0X" + strings.TrimPrefix(lower, "0x")
+	object["hash"] = json.RawMessage(fmt.Sprintf("%q", upper))
+
 	for _, channel := range []anchorChannel{channelNative} {
 		t.Run(string(channel), func(t *testing.T) {
 			client, nodes := newAnchorFleetOn(t, transportHTTP, 2, channel)
 			scriptSame(nodes, func(method string, args []any) (any, error) {
 				switch method {
-				case "eth_getBlockByNumber":
-					return map[string]any{"number": number, "hash": upper}, nil
+				case "eth_getBlockByNumber", "eth_getBlockByHash":
+					return object, nil
 				case "eth_getBalance":
 					return "0x64", nil
 				default:
@@ -449,7 +468,7 @@ func TestAnchorRequestHashIsLowercase(t *testing.T) {
 					if call.Method != methods.MethodGetBalance {
 						continue
 					}
-					block, _ := call.Args[1].(string)
+					block, _ := filterField(call.Args[1], "blockHash")
 					if block != lower {
 						t.Fatalf("balance block = %q, want lowercase %s", block, lower)
 					}
@@ -474,10 +493,9 @@ func TestAnchorRequestHashIsLowercase(t *testing.T) {
 }
 
 func TestAnchorRequestHashStableWhenSourceOrderSwaps(t *testing.T) {
-	const (
-		upper = "0Xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-		lower = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	)
+	lower := referenceHeader(16, 0).Hash().Hex()
+	upper := "0X" + strings.TrimPrefix(lower, "0x")
+
 	for _, channel := range []anchorChannel{channelNative} {
 		t.Run(string(channel), func(t *testing.T) {
 			run := func(spellings []string) string {
@@ -488,7 +506,13 @@ func TestAnchorRequestHashStableWhenSourceOrderSwaps(t *testing.T) {
 					node.setHandler(func(method string, args []any) (any, error) {
 						switch method {
 						case "eth_getBlockByNumber":
-							return map[string]any{"number": "0x10", "hash": spelling}, nil
+							raw, _ := json.Marshal(referenceHeader(16, 0))
+							var obj map[string]json.RawMessage
+							if err := json.Unmarshal(raw, &obj); err != nil {
+								return nil, err
+							}
+							obj["hash"] = json.RawMessage(fmt.Sprintf("%q", spelling))
+							return obj, nil
 						case "eth_getBalance":
 							return "0x64", nil
 						default:
@@ -503,7 +527,7 @@ func TestAnchorRequestHashStableWhenSourceOrderSwaps(t *testing.T) {
 				for _, node := range nodes {
 					for _, call := range node.snapshot() {
 						if call.Method == "eth_getBalance" && len(call.Args) > 1 {
-							if hash, ok := call.Args[1].(string); ok {
+							if hash, ok := filterField(call.Args[1], "blockHash"); ok {
 								return hash
 							}
 						}
@@ -574,7 +598,7 @@ func exerciseTag(t *testing.T, ctx context.Context, client *ethguard.Client, nod
 			if call.Method != methods.MethodGetBalance {
 				continue
 			}
-			block, _ := call.Args[1].(string)
+			block, _ := filterField(call.Args[1], "blockHash")
 			if block != head.hash {
 				t.Fatalf("balance block = %q, want hash %s\n%s", block, head.hash, dumpCalls(nodes))
 			}
@@ -599,7 +623,8 @@ func exerciseTag(t *testing.T, ctx context.Context, client *ethguard.Client, nod
 			}
 			fromBlock, okFrom := filterField(call.Args[0], "fromBlock")
 			toBlock, okTo := filterField(call.Args[0], "toBlock")
-			if !okFrom || !okTo || fromBlock != heightHex || toBlock != heightHex {
+			hash, hashOK := filterField(call.Args[0], "blockHash")
+			if okFrom || okTo || !hashOK || hash != head.hash {
 				t.Fatalf("logs bounds = %q %q, want %s\n%s", fromBlock, toBlock, heightHex, dumpCalls(nodes))
 			}
 		}
@@ -658,7 +683,7 @@ func TestAnchorTransportFailuresMatchAcrossHTTPAndWSS(t *testing.T) {
 	t.Run("malformed-head", func(t *testing.T) {
 		// An empty head fails normalization. The shared class is
 		// ErrNoValidResponse, not ErrMalformedResponse.
-		assertScriptedFailure(t, "no-valid", "missing number or hash", func(method string, args []any) (any, error) {
+		assertScriptedFailure(t, "malformed", "reference header", func(method string, args []any) (any, error) {
 			if method == "eth_getBlockByNumber" {
 				return map[string]any{}, nil
 			}
@@ -672,10 +697,7 @@ func TestAnchorTransportFailuresMatchAcrossHTTPAndWSS(t *testing.T) {
 				if method != "eth_getBlockByNumber" {
 					return nil, errScriptPass
 				}
-				return map[string]any{
-					"number": fmt.Sprintf("0x%x", 16+index),
-					"hash":   fmt.Sprintf("0x%064x", index+1),
-				}, nil
+				return referenceHeader(16, byte(index)), nil
 			}
 		})
 	})

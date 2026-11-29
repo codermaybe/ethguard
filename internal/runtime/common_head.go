@@ -1,0 +1,318 @@
+package runtime
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/codermaybe/ethguard/internal/aggregator"
+	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
+	"github.com/codermaybe/ethguard/internal/pool"
+	"github.com/codermaybe/ethguard/internal/reference"
+	"github.com/codermaybe/ethguard/internal/rpcengine"
+	"github.com/codermaybe/ethguard/internal/uncertain"
+	"github.com/codermaybe/ethguard/rpc"
+)
+
+// A reference call has a bounded ancestry working set. Missing ancestry is an
+// execution limit, never permission to reduce the fixed quorum. Ordinary head
+// skew reuses the observed headers and usually requires no dependent request.
+const maxReferenceAncestors = 256
+
+type commonHeadRound struct {
+	emissions []pool.Emission
+	tips      map[string]reference.PathNode
+	objects   map[string]reference.PathNode
+	target    reference.PathNode
+	found     bool
+	err       error
+}
+
+// decodeReferenceNode uses the audited header owner, including its commitment
+// check. Bare number/hash identities cannot establish ancestry or a new pin.
+func decodeReferenceNode(raw json.RawMessage) (reference.PathNode, error) {
+	_, header, err := objectheader.DecodeWithCanonical(raw)
+	if err != nil {
+		return reference.PathNode{}, fmt.Errorf("%w: reference header: %v", rpc.ErrMalformedResponse, err)
+	}
+	if !header.Number.IsUint64() {
+		return reference.PathNode{}, fmt.Errorf("%w: reference height exceeds uint64", rpc.ErrMalformedResponse)
+	}
+	return reference.PathNode{Number: header.Number.Uint64(), Hash: header.Hash().Hex(), ParentHash: header.ParentHash.Hex()}, nil
+}
+
+// collectCommon drives IO only. The independent reference module owns path
+// traversal and highest-supported selection; it has no pool or method imports.
+func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*pool.Source, snap rpcengine.Corroboration, tag string) commonHeadRound {
+	r := commonHeadRound{emissions: make([]pool.Emission, len(members)), tips: make(map[string]reference.PathNode), objects: make(map[string]reference.PathNode)}
+	ids := make([]string, len(members))
+	indexes := make(map[string]int, len(members))
+	for i, src := range members {
+		ids[i], indexes[src.ID()], r.emissions[i] = src.ID(), i, pool.Emission{Src: src}
+	}
+	stream, err := e.pool.StreamVoting(ctx, "eth_getBlockByNumber", []any{tag, false}, pool.CollectOptions{Sources: members, Timeout: e.timeout, TipFreshness: referenceTipFreshness(tag), DeferHealth: true})
+	if err != nil {
+		r.err = err
+		return r
+	}
+	defer stream.Close()
+	consume := func(emission pool.Emission) {
+		index := indexes[emission.Src.ID()]
+		if raw, candidateErr := emission.Response.Candidate(false); candidateErr == nil {
+			node, decodeErr := decodeReferenceNode(raw)
+			if decodeErr == nil && strings.HasPrefix(tag, "0x") {
+				want, parseErr := rpc.ParseHexQuantity(tag)
+				if parseErr != nil || node.Number != want {
+					decodeErr = fmt.Errorf("%w: %w: reference returned height %d for %s", rpc.ErrMalformedResponse, rpc.ErrAnchorMismatch, node.Number, tag)
+				}
+			}
+			if decodeErr != nil {
+				emission.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationRejected, Cause: decodeErr}
+			} else {
+				r.tips[emission.Src.ID()], r.objects[node.Hash] = node, node
+				emission.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationAdmitted}
+			}
+		}
+		r.emissions[index] = emission
+		emission.FinalizeHealth(emission.Response.Err())
+	}
+	required := snap.Required(len(members))
+	if snap.Mode == rpc.CorroborationForwarded {
+		required = 1
+	}
+	choose := func(closed bool) bool {
+		if snap.Mode == rpc.CorroborationUnanimity && !closed {
+			return false
+		}
+		need := required
+		if snap.Mode == rpc.CorroborationUnanimity {
+			need = max(need, len(r.tips))
+		}
+		r.target, r.found = reference.HighestSupported(ids, need, func(id string) []reference.PathNode {
+			tip, ok := r.tips[id]
+			if !ok {
+				return nil
+			}
+			return reference.Path(tip, r.objects)
+		}, func(n reference.PathNode) (string, uint64) { return n.Hash, n.Number })
+		return r.found
+	}
+	type lookupResult struct {
+		node reference.PathNode
+		err  error
+	}
+	lookupCtx, stopLookup := context.WithCancel(ctx)
+	defer stopLookup()
+	lookup := make(chan lookupResult, 1)
+	active := false
+	queries := 0
+	tried := make(map[string]bool)
+	results := stream.Results()
+	for {
+		// Consume completions already available before selecting. This avoids
+		// discarding known evidence without waiting for a blocked minority.
+		for results != nil {
+			select {
+			case emission, ok := <-results:
+				if !ok {
+					results = nil
+				} else {
+					consume(emission)
+				}
+			default:
+				goto evaluated
+			}
+		}
+	evaluated:
+		if ctx.Err() != nil {
+			r.err = ctx.Err()
+			break
+		}
+		if choose(results == nil) {
+			break
+		}
+		if !active && len(r.tips) >= required && queries < maxReferenceAncestors && !strings.HasPrefix(tag, "0x") {
+			var frontier reference.PathNode
+			found := false
+			for _, id := range ids {
+				tip, ok := r.tips[id]
+				if !ok {
+					continue
+				}
+				path := reference.Path(tip, r.objects)
+				last := path[len(path)-1]
+				if last.Number == 0 || last.ParentHash == "" || tried[last.ParentHash] {
+					continue
+				}
+				if !found || last.Number > frontier.Number {
+					frontier, found = last, true
+				}
+			}
+			if found {
+				tried[frontier.ParentHash] = true
+				queries++
+				active = true
+				go func(frontier reference.PathNode) {
+					node, err := e.lookupParent(lookupCtx, members, frontier)
+					lookup <- lookupResult{node: node, err: err}
+				}(frontier)
+			}
+		}
+		if results == nil && !active {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			r.err = ctx.Err()
+		case emission, ok := <-results:
+			if !ok {
+				results = nil
+			} else {
+				consume(emission)
+			}
+		case result := <-lookup:
+			active = false
+			if result.err == nil {
+				r.objects[result.node.Hash] = result.node
+			}
+		}
+	}
+	stopLookup()
+	if active {
+		<-lookup
+	}
+	stream.Close()
+	for emission := range stream.Results() {
+		if r.found && ctx.Err() == nil && errors.Is(emission.Response.Exchange.Cause, context.Canceled) {
+			if emission.Response.Exchange.Progress == rpc.ExchangeCompleted && emission.Response.Answer.Kind != rpc.AnswerUnassessed {
+				emission.Response.Exchange.Cause = nil
+			} else {
+				emission.Response.Exchange.Cause = rpc.ErrDecisionComplete
+			}
+		}
+		consume(emission)
+	}
+	if ctx.Err() != nil {
+		r.err, r.found = ctx.Err(), false
+	}
+	return r
+}
+
+// commonOutcome judges the actual tip observations. It never substitutes an
+// ancestor response for the source's original wire answer. The path witnesses
+// separately explain why a higher tip supports the selected ancestor.
+func commonOutcome(r commonHeadRound, snap rpcengine.Corroboration) (rpcengine.Outcome, []rpc.ReferencePath, error) {
+	obs := make([]rpc.Observation, len(r.emissions))
+	for i, emission := range r.emissions {
+		obs[i] = aggregator.ObservationFromEmission(emission)
+	}
+	outcome := rpcengine.UnassessedOutcome(obs)
+	if !r.found {
+		return outcome, nil, r.err
+	}
+	outcome.Decision.Status = rpc.Corroborated
+	outcome.Decision.Adjudication = rpc.Adjudication{Basis: len(obs), Required: snap.Required(len(obs)), Reason: rpc.ReasonAccepted}
+	if snap.Mode == rpc.CorroborationForwarded {
+		outcome.Decision.Status = rpc.Forwarded
+		outcome.Decision.Adjudication.Required = 1
+	}
+	var paths []rpc.ReferencePath
+	dissent := make(map[string]int)
+	outcome.Decision.Adjudication.Candidates = []rpc.CandidateGroup{{}}
+	for i, input := range obs {
+		tip, valid := r.tips[input.Source.ID]
+		if !valid {
+			continue
+		}
+		path := reference.Path(tip, r.objects)
+		witness := rpc.ReferencePath{Source: input.Source, TipHeight: tip.Number}
+		var atHeight string
+		for _, node := range path {
+			witness.Hashes = append(witness.Hashes, node.Hash)
+			if node.Number == r.target.Number {
+				atHeight = node.Hash
+				break
+			}
+		}
+		verdict := &outcome.Verdicts[i]
+		verdict.Method = rpc.Interpretation{State: rpc.InterpretationValidated}
+		switch {
+		case atHeight == r.target.Hash:
+			verdict.Kind = rpc.VerdictSupported
+			outcome.Decision.Support = append(outcome.Decision.Support, input.Source)
+			outcome.Decision.Adjudication.Candidates[0].Sources = append(outcome.Decision.Adjudication.Candidates[0].Sources, input.Source)
+			paths = append(paths, witness)
+		case atHeight != "":
+			verdict.Kind = rpc.VerdictDissented
+			outcome.Decision.Reject = append(outcome.Decision.Reject, input.Source)
+			index, ok := dissent[atHeight]
+			if !ok {
+				index = len(outcome.Decision.Adjudication.Candidates)
+				dissent[atHeight] = index
+				outcome.Decision.Adjudication.Candidates = append(outcome.Decision.Adjudication.Candidates, rpc.CandidateGroup{})
+			}
+			outcome.Decision.Adjudication.Candidates[index].Sources = append(outcome.Decision.Adjudication.Candidates[index].Sources, input.Source)
+		default:
+			verdict.Kind = rpc.VerdictExcluded
+			verdict.Method = rpc.Interpretation{State: rpc.InterpretationExcluded, Cause: fmt.Errorf("source has no verified path to selected reference")}
+		}
+	}
+	if err := outcome.Validate(obs); err != nil {
+		return rpcengine.UnassessedOutcome(obs), nil, errors.Join(rpc.ErrInvalidOutcome, err)
+	}
+	outcome.ProjectSources(obs)
+	return outcome, paths, nil
+}
+
+// lookupParent races object suppliers, not votes. A slow supplier cannot
+// consume the complete operation budget while another has the needed object.
+// Every attempt is joined before returning and all object identities are
+// checked against the already verified child commitment.
+func (e *StrictHeadEstablishment) lookupParent(ctx context.Context, members []*pool.Source, child reference.PathNode) (reference.PathNode, error) {
+	attempt, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	type result struct {
+		node reference.PathNode
+		err  error
+	}
+	completed := make(chan result, len(members))
+	for _, src := range members {
+		go func(src *pool.Source) {
+			raw, err := e.pool.CallSource(attempt, src, "eth_getBlockByHash", []any{child.ParentHash, false})
+			if capture := uncertain.CollectorFromContext(ctx); capture != nil {
+				message := ""
+				if err != nil {
+					message = err.Error()
+				}
+				capture.Record("dependency", "eth_getBlockByHash", aggregator.SourceRefOf(src), raw, message)
+			}
+			var node reference.PathNode
+			if err == nil {
+				node, err = decodeReferenceNode(raw)
+			}
+			if err == nil && (node.Hash != child.ParentHash || node.Number != child.Number-1) {
+				err = fmt.Errorf("%w: ancestor does not match child", rpc.ErrAnchorMismatch)
+			}
+			completed <- result{node, err}
+		}(src)
+	}
+	var selected reference.PathNode
+	var fault error
+	found := false
+	for range members {
+		result := <-completed
+		if result.err == nil && !found {
+			selected, found = result.node, true
+			cancel()
+		} else if result.err != nil {
+			fault = errors.Join(fault, result.err)
+		}
+	}
+	if found {
+		return selected, nil
+	}
+	return reference.PathNode{}, fault
+}

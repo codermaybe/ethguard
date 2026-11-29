@@ -48,7 +48,6 @@ func TestComposeRejectsCollapsedBasis(t *testing.T) {
 			{ID: "a", Endpoint: "https://node.example"},
 			{ID: "b", Endpoint: "https://node.example:443"},
 		},
-		TipTracking: &TipTracking{Interval: time.Hour},
 	}
 	// Repetition makes leaked sampler goroutines dominate unrelated runtime
 	// activity; the bounded wait accommodates their asynchronous exit.

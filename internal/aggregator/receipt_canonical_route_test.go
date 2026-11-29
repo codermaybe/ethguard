@@ -272,7 +272,11 @@ type receiptRouteRun struct {
 // members, runs the real coordinator once, and captures material and health.
 func receiptRouteAggregate(t *testing.T, plan rpcengine.ReadPlan, members []pool.Member, req rpc.Request, mode rpc.CorroborationMode, floor int) receiptRouteRun {
 	t.Helper()
-	p := fixedPoolWith(t, 0, []pool.PoolOption{pool.WithDialer(nativehttp.NewDialer())}, members...)
+	// This fixture owns canonical evidence and accounting. Reference and
+	// inclusion binding have independent runtime/integration witnesses.
+	plan.Reference, plan.Bind = rpcengine.ReferenceSpec{}, nil
+
+	p := collectedResponsePool(t, 0, req.Method, members, nil)
 	shared, err := rpcengine.NewCorroboration(mode, floor)
 	if err != nil {
 		t.Fatal(err)
@@ -660,6 +664,8 @@ func receiptRouteBenchPool(b *testing.B, members []pool.Member) *pool.Pool {
 // receiptRouteBenchAggregator installs one plan and the production projector.
 func receiptRouteBenchAggregator(b *testing.B, p *pool.Pool, plan rpcengine.ReadPlan, mode rpc.CorroborationMode, floor int) *Aggregator {
 	b.Helper()
+	plan.Reference, plan.Bind = rpcengine.ReferenceSpec{}, nil
+
 	shared, err := rpcengine.NewCorroboration(mode, floor)
 	if err != nil {
 		b.Fatal(err)
@@ -724,14 +730,15 @@ func TestReceiptAdmissionRetainsResponseFacts(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				members := receiptRouteMembers(t, []json.RawMessage{tc.raw})
-				p := fixedPoolWith(t, 0, []pool.PoolOption{pool.WithDialer(nativehttp.NewDialer())}, members...)
 				req := receiptRouteRequest(hash)
+				p := collectedResponsePool(t, 0, req.Method, members, nil)
 				emissions, err := p.Collect(context.Background(), req.Method, req.Params, pool.CollectOptions{})
 				if err != nil || len(emissions) != 1 {
 					t.Fatalf("collect: %v (%d responses)", err, len(emissions))
 				}
 				before := emissions[0].Response
 				plan := receiptRouteCompiledPlan(t)
+				plan.Bind = nil // This witness isolates canonical admission facts.
 				state := &invocationState{ctx: context.Background(), plan: &plan, admissionRequest: req, preparedMethod: req.Method, processorRoute: plan.Canonical.Process, emissions: emissions}
 				New(p, rpcengine.Corroboration{Floor: 1}).admitPhase(state)
 				got := state.emissions[0].Response

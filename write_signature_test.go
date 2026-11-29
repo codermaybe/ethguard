@@ -41,7 +41,7 @@ func TestWriteSignatureRejectsEncodableUnsignedBeforeBusinessNetwork(t *testing.
 			if r.Sign() != 0 || s.Sign() != 0 {
 				t.Fatal("fixture unexpectedly signed")
 			}
-			for _, entry := range []string{"raw", "raw sync", "typed", "typed sync", "view typed", "view typed sync"} {
+			for _, entry := range []string{"raw", "raw sync", "typed", "typed sync"} {
 				t.Run(entry, func(t *testing.T) {
 					client, nodes := dialFleet(t, 2)
 					var result CallResult
@@ -55,10 +55,7 @@ func TestWriteSignatureRejectsEncodableUnsignedBeforeBusinessNetwork(t *testing.
 						result, err = client.SendTransaction(context.Background(), tx)
 					case "typed sync":
 						_, result, err = client.SendTransactionSync(context.Background(), tx, nil)
-					case "view typed":
-						err = client.EthClient().SendTransaction(context.Background(), tx)
-					case "view typed sync":
-						_, err = client.EthClient().SendTransactionSync(context.Background(), tx, nil)
+
 					}
 					if !errors.Is(err, rpc.ErrInvalidRequest) {
 						t.Fatalf("error=%v, want local ErrInvalidRequest", err)

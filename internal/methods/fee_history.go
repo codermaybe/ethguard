@@ -37,6 +37,7 @@ func feeHistorySpec() MethodSpec {
 			return req, validateFeeHistoryRequest(req)
 		},
 		Admit:                  admitFeeHistory,
+		Bind:                   bindFeeHistory,
 		ObservationProjectorID: ProjectorFeeHistory,
 	}
 }

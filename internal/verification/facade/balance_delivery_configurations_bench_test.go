@@ -6,32 +6,16 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard"
+	"github.com/codermaybe/ethguard/ethadapter"
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/rpctest"
+	"github.com/ethereum/go-ethereum/common"
 )
 
-// The delivery-configuration baseline for one corroborated balance read: the
-// same anchored read runs through the root facade and the ethclient-shaped
-// view under the delivery configurations a caller can choose — no capture or
-// evidence, a bound ResultCapture, configured source evidence without a
-// capture, and evidence delivered through a capture. The evidence-without-
-// capture view row is the diagnostic the delivery contract cares about: the
-// view omits collection for having no consumer, and the row quantifies what
-// the omission actually saves against the native row that delivers on its
-// returned result.
-//
-// The sources are scripted same-process nodes, so absolute times carry no
-// provider-network meaning; the value is the same-harness cross-configuration
-// comparison and the allocation profile of the delivery layer. Each
-// configuration derives its per-call context inside the measured loop —
-// WithResult is invocation-scoped, so per-call derivation is the real usage,
-// not overhead padding.
-//
-// The upstream request count per operation is reported alongside: every row
-// rides the same anchored shape (one establishment round plus one business
-// round per member), so a request-count drift between rows would mean the
-// rows stopped measuring the same read.
+// Compare native and adapter delivery with optional per-call capture and source
+// evidence. Nodes run in-process; timings describe relative delivery overhead,
+// not provider latency. Every requested evidence graph is invocation-scoped.
 
 // balanceDeliveryFleet builds a three-member fleet whose anchor
 // establishment and balance read answer deterministically.
@@ -51,7 +35,7 @@ func balanceDeliveryFleet(b *testing.B) (*ethguard.Client, []*rpctest.Node) {
 			if full || ref != "latest" {
 				return nil, rpctest.RPCError(-32602, "unexpected anchor probe "+ref)
 			}
-			return map[string]any{"number": "0x10", "hash": "0x1111111111111111111111111111111111111111111111111111111111111111"}, nil
+			return referenceHeader(16), nil
 		})
 		node.Return(methods.MethodGetBalance, "0x64")
 	}
@@ -65,12 +49,13 @@ type balanceDeliveryConfig struct {
 	capture  bool
 }
 
-func benchmarkBalanceAtDelivery(b *testing.B, view bool, cfg balanceDeliveryConfig) {
+func benchmarkBalanceAtDelivery(b *testing.B, adapter bool, cfg balanceDeliveryConfig) {
 	client, nodes := balanceDeliveryFleet(b)
 	account := ethapi.Address("0x0000000000000000000000000000000000000dad")
+	bridge := ethadapter.New(client)
 	run := func(ctx context.Context) error {
-		if view {
-			_, err := client.EthClient().BalanceAt(ctx, account, nil)
+		if adapter {
+			_, err := bridge.BalanceAt(ctx, common.HexToAddress(string(account)), nil)
 			return err
 		}
 		_, _, err := client.BalanceAt(ctx, account, nil)
@@ -111,11 +96,11 @@ func benchmarkBalanceAtDelivery(b *testing.B, view bool, cfg balanceDeliveryConf
 // through both facades and every caller-chosen delivery configuration.
 func BenchmarkBalanceAtDeliveryConfigurations(b *testing.B) {
 	for _, surface := range []struct {
-		name string
-		view bool
+		name    string
+		adapter bool
 	}{
 		{"native", false},
-		{"view", true},
+		{"adapter", true},
 	} {
 		for _, cfg := range []balanceDeliveryConfig{
 			{name: "no-capture-no-evidence"},
@@ -124,7 +109,7 @@ func BenchmarkBalanceAtDeliveryConfigurations(b *testing.B) {
 			{name: "source-evidence-with-capture", evidence: true, capture: true},
 		} {
 			b.Run(surface.name+"/"+cfg.name, func(b *testing.B) {
-				benchmarkBalanceAtDelivery(b, surface.view, cfg)
+				benchmarkBalanceAtDelivery(b, surface.adapter, cfg)
 			})
 		}
 	}

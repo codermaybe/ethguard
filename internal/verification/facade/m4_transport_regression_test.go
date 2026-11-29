@@ -37,7 +37,7 @@ func TestCreateAccessListNativeHTTPAndRawWSSTransport(t *testing.T) {
 		newSourceWirePeer(t, false, answer(&requests[0])),
 		newSourceWirePeer(t, true, answer(&requests[1])),
 	}
-	client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+	client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 		{ID: "http", Endpoint: peers[0].endpoint},
 		{ID: "wss", Endpoint: peers[1].endpoint, Transport: config.TransportWSS},
 	}})
@@ -97,7 +97,7 @@ func TestCreateAccessListTransportNullAndMalformedStayTypedErrors(t *testing.T) 
 					return `"result":"0x1"`
 				}),
 			}
-			client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+			client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 				{ID: "http", Endpoint: peers[0].endpoint},
 				{ID: "wss", Endpoint: peers[1].endpoint, Transport: config.TransportWSS},
 			}})
@@ -138,7 +138,7 @@ func TestSendTransactionNativeHTTPAndRawWSSParity(t *testing.T) {
 		newSourceWirePeer(t, false, answer(&requests[0])),
 		newSourceWirePeer(t, true, answer(&requests[1])),
 	}
-	client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+	client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 		{ID: "http", Endpoint: peers[0].endpoint},
 		{ID: "wss", Endpoint: peers[1].endpoint, Transport: config.TransportWSS},
 	}})

@@ -32,7 +32,7 @@ func TestEstimateGasNativeHTTPAndRawWSSWireAndQuantity(t *testing.T) {
 		newSourceWirePeer(t, false, estimateGasTransportAnswer(rawBlock, answers[0], &records[0])),
 		newSourceWirePeer(t, true, estimateGasTransportAnswer(rawBlock, answers[1], &records[1])),
 	}
-	client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+	client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 		{ID: "http", Endpoint: peers[0].endpoint},
 		{ID: "wss", Endpoint: peers[1].endpoint, Transport: config.TransportWSS},
 	}})
@@ -106,7 +106,7 @@ func TestEstimateGasNativeHTTPAndRawWSSMalformedAndAllError(t *testing.T) {
 				newSourceWirePeer(t, false, answer(&records[0])),
 				newSourceWirePeer(t, true, answer(&records[1])),
 			}
-			client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+			client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 				{ID: "http", Endpoint: peers[0].endpoint},
 				{ID: "wss", Endpoint: peers[1].endpoint, Transport: config.TransportWSS},
 			}})
@@ -168,9 +168,7 @@ func assertEstimateGasWire(t *testing.T, loaded any, blockHash string, msg ether
 			}
 		}
 	}
-	if err := json.Unmarshal(req.Params[1], &ref); err != nil {
-		t.Fatalf("source %d block ref=%s: %v", source, req.Params[1], err)
-	}
+	ref = referenceHash(req.Params[1])
 	if from != msg.From.Hex() || to != msg.To.Hex() || input != "0xdead" || ref != blockHash {
 		t.Fatalf("source %d wire object/ref = from:%q to:%q input:%q value:%q gas:%q gasPrice:%q ref:%q, want pinned %q", source, from, to, input, value, gas, gasPrice, ref, blockHash)
 	}

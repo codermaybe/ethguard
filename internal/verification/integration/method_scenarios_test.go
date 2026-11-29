@@ -1,6 +1,7 @@
 package ethguard_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	ethereum "github.com/ethereum/go-ethereum"
 
@@ -289,9 +291,7 @@ func TestVerificationMethodScenarioGetLogs(t *testing.T) {
 func TestVerificationMethodScenarioFeeHistory(t *testing.T) {
 	row := t09FieldRowFor(t, methods.MethodFeeHistory)
 	a, b := row.variants[0], row.other
-	// The ratio sorts after the canonical answer, so a 2|2 tie retains the
-	// a-cluster deterministically.
-	b = t09SetField(t, b, "gasUsedRatio", []float64{0.75, 0.25})
+	// Rewards may differ without contradicting the header-committed ratio.
 	mc := t09MethodCase{Method: row.method, Params: row.params, Typed: t09TypedFeeHistory, TypedWant: t09TypedWantFee}
 	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
 	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
@@ -346,18 +346,59 @@ func TestVerificationMethodScenarioBlobBaseFee(t *testing.T) {
 	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, Note: "median is not gated by the corroboration floor"}})
 }
 
+// BlockNumber is a projection of the frozen common reference, so provider
+// scalar median/mutation scenarios no longer describe its acceptance model.
 func TestVerificationMethodScenarioBlockNumber(t *testing.T) {
-	a, b, c := json.RawMessage(`"0x10"`), json.RawMessage(`"0x11"`), json.RawMessage(`"0x12"`)
-	mc := t09MethodCase{Method: methods.MethodBlockNumber, Typed: t09TypedBlockNumber, TypedWant: t09TypedWantQuantity}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{ethguard.ErrAllSourcesDown}, Participants: 5, Faults: 6, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, c}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{2, 3}, Reject: []int{0, 1, 4}, Representative: 2, ValueFrom: 2, TypedFrom: 2, Note: "lower median is the middle value, not the modal value"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true, Note: "eth_blockNumber has no block parameter; the public typed wrapper derives its height from the anchor"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, Note: "median is not gated by the corroboration floor"}})
+	for _, tc := range []struct {
+		Scenario string
+		heights  []uint64
+		want     uint64
+		broken   int
+		slow     int
+	}{
+		{Scenario: "all-agree", heights: []uint64{16, 16, 16}, want: 16, slow: -1},
+		{Scenario: "staggered", heights: []uint64{18, 17, 16}, want: 17, slow: 2},
+		{Scenario: "single-ahead", heights: []uint64{24, 16, 16}, want: 16, slow: 0},
+		{Scenario: "insufficient", heights: []uint64{16, 16, 16}, broken: 2, slow: -1},
+		{Scenario: "malformed-reference", heights: []uint64{16, 16, 16}, broken: 3, slow: -1},
+	} {
+		t.Run(tc.Scenario, func(t *testing.T) {
+			client, nodes := fleet(t, 1, 0, len(tc.heights))
+			chain := commonHeads(t, nodes, tc.heights)
+			for _, node := range nodes {
+				node.ReturnRaw(methods.MethodBlockNumber, json.RawMessage(`"0xgarbage"`))
+			}
+			if tc.slow >= 0 {
+				nodes[tc.slow].Hang(methods.MethodGetBlockByNumber, time.Second)
+			}
+			for i := 0; i < tc.broken; i++ {
+				nodes[i].ReturnRaw(methods.MethodGetBlockByNumber, json.RawMessage(`{"number":"0x10","hash":"0x01"}`))
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+			defer cancel()
+			value, result, err := client.BlockNumber(ctx)
+			if tc.broken > 0 {
+				if err == nil || value != 0 || result.Decision == nil || result.Decision.Reference == nil || len(result.Decision.Reference.Participants) != 3 {
+					t.Fatalf("unproven reference yielded height: %d %+v %v", value, result, err)
+				}
+			} else {
+				d := result.Decision
+				if err != nil || value != tc.want || d == nil || d.Status != rpc.Corroborated || d.Reference == nil || d.Reference.Hash != chain[tc.want].Hash().Hex() || d.Reference.Height != tc.want || len(d.Reference.Support) < 2 {
+					t.Fatalf("projection=%d result=%+v err=%v", value, result, err)
+				}
+				rawResult, rawErr := client.Call(ctx, methods.MethodBlockNumber)
+				raw := rawResult.Decision.Value
+				if rawErr != nil || string(raw) != fmt.Sprintf(`"0x%x"`, tc.want) || rawResult.Decision.Status != rpc.Corroborated {
+					t.Fatalf("raw/typed mismatch: %s %+v %v", raw, rawResult, rawErr)
+				}
+			}
+			for _, node := range nodes {
+				if countMethod(node.Calls(), methods.MethodBlockNumber) != 0 {
+					t.Fatal("unbound scalar RPC was queried")
+				}
+			}
+		})
+	}
 }
 
 func TestVerificationMethodScenarioCreateAccessList(t *testing.T) {
@@ -602,7 +643,7 @@ func TestVerificationAnchorSeam(t *testing.T) {
 	if err != nil {
 		t.Fatalf("anchor seam: %v", err)
 	}
-	if decision.Status != rpc.Corroborated || len(decision.Support) != t09MatrixN {
+	if decision.Status != rpc.Corroborated || len(decision.Support) != t09ObservedCount(t, decision, t09MatrixN) {
 		t.Fatalf("anchor seam: decision = %+v", decision)
 	}
 	if decision.BlockRef != hash {
@@ -615,13 +656,13 @@ func TestVerificationAnchorSeam(t *testing.T) {
 	if err := json.Unmarshal(decision.Prepared.Params, &prepared); err != nil || len(prepared) != 2 {
 		t.Fatalf("anchor seam: prepared params %s: %v", decision.Prepared.Params, err)
 	}
-	if got, _ := prepared[1].(string); got != hash {
+	if obj, ok := prepared[1].(map[string]any); !ok || obj["blockHash"] != hash {
 		t.Fatalf("anchor seam: rewritten param = %#v, want %q", prepared[1], hash)
 	}
-	if got := fleet.calls(methods.MethodGetBlockByNumber); got != t09MatrixN {
+	if got := fleet.calls(methods.MethodGetBlockByNumber); got < t09MatrixN/2+1 || got > t09MatrixN {
 		t.Fatalf("anchor seam: %d anchor calls, want %d", got, t09MatrixN)
 	}
-	if got := fleet.calls(methods.MethodGetBalance); got != t09MatrixN {
+	if got := fleet.calls(methods.MethodGetBalance); got < t09MatrixN/2+1 || got > t09MatrixN {
 		t.Fatalf("anchor seam: %d subject calls, want %d", got, t09MatrixN)
 	}
 	value, err := t09DecodeBig(decision.Value)
@@ -738,19 +779,25 @@ func TestVerificationMethodScenarioCoverage(t *testing.T) {
 			}
 			return true
 		})
-		if calls != len(t09ScenarioNames) {
+		expectedScenarios := t09ScenarioNames
+		if method == methods.MethodBlockNumber {
+			expectedScenarios = []string{"all-agree", "staggered", "single-ahead", "insufficient", "malformed-reference"}
+			if calls != 0 {
+				t.Fatal("projected BlockNumber must not use business-response scenario runner")
+			}
+		} else if calls != len(expectedScenarios) {
 			t.Fatalf("%s: %s calls t09CheckScenario %d times, want %d", method, testName, calls, len(t09ScenarioNames))
 		}
-		if len(scenarios) != len(t09ScenarioNames) {
+		if len(scenarios) != len(expectedScenarios) {
 			t.Fatalf("%s: %s names %d scenarios, want exactly %d: %v", method, testName, len(scenarios), len(t09ScenarioNames), scenarios)
 		}
-		for _, name := range t09ScenarioNames {
+		for _, name := range expectedScenarios {
 			if scenarios[name] != 1 {
 				t.Fatalf("%s: %s has %d %q rows, want exactly 1", method, testName, scenarios[name], name)
 			}
 		}
 		for name := range scenarios {
-			if !containsString(t09ScenarioNames, name) {
+			if !containsString(expectedScenarios, name) {
 				t.Fatalf("%s: %s has unknown scenario %q", method, testName, name)
 			}
 		}

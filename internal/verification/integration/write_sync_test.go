@@ -29,14 +29,11 @@ var receiptWait = 3 * time.Second
 type syncWriteEntrypoint struct {
 	name  string
 	typed bool
-	view  bool
 }
 
 var syncWriteEntrypoints = []syncWriteEntrypoint{
 	{name: "root raw"},
 	{name: "root typed", typed: true},
-	{name: "view raw", view: true},
-	{name: "view typed", typed: true, view: true},
 }
 
 type countingSyncTransaction struct {
@@ -63,10 +60,6 @@ func invokeSyncWrite(t *testing.T, entry syncWriteEntrypoint, parent context.Con
 	tx := &countingSyncTransaction{raw: raw}
 	var observation syncWriteObservation
 	switch {
-	case entry.view && entry.typed:
-		observation.receipt, observation.err = client.EthClient().SendTransactionSync(ctx, tx, timeout)
-	case entry.view:
-		observation.receipt, observation.err = client.EthClient().SendRawTransactionSync(ctx, raw, timeout)
 	case entry.typed:
 		observation.receipt, observation.direct, observation.err = client.SendTransactionSync(ctx, tx, timeout)
 	default:
@@ -91,7 +84,7 @@ func invokeSyncWrite(t *testing.T, entry syncWriteEntrypoint, parent context.Con
 	if observation.captured.Err != observation.err { //nolint:errorlint // The result must retain the exact error returned to the caller.
 		t.Fatalf("capture error = %v, caller error = %v", observation.captured.Err, observation.err)
 	}
-	if !entry.view {
+	{
 		if observation.direct.Err != observation.err { //nolint:errorlint // The result must retain the exact error returned to the caller.
 			t.Fatalf("direct result error = %v, caller error = %v", observation.direct.Err, observation.err)
 		}
@@ -197,12 +190,12 @@ func syncReceiptFixture(t *testing.T, txHash common.Hash, height int64) json.Raw
 			BlockNumber: uint64(height),
 			TxHash:      txHash,
 			TxIndex:     1,
-			BlockHash:   common.HexToHash("0x" + strings.Repeat("11", 32)),
+			BlockHash:   referenceHeader(uint64(height), 0).Hash(),
 			Index:       0,
 		}},
 		TxHash:            txHash,
 		GasUsed:           21000,
-		BlockHash:         common.HexToHash("0x" + strings.Repeat("11", 32)),
+		BlockHash:         referenceHeader(uint64(height), 0).Hash(),
 		BlockNumber:       big.NewInt(height),
 		TransactionIndex:  1,
 		EffectiveGasPrice: big.NewInt(1_000_000_000),
@@ -487,6 +480,12 @@ func checkSyncReceiptTimeoutEvidence(t *testing.T, entry syncWriteEntrypoint, co
 			t.Fatalf("unexpected or repeated observation source: %+v", source)
 		}
 		seen[source.Source.URL] = true
+		if errors.Is(source.Exchange.Cause, rpc.ErrDecisionComplete) || errors.Is(source.Answer.Interpretation.Cause, rpc.ErrDecisionComplete) {
+			if source.Relation == rpc.VerdictSupported || source.Relation == rpc.VerdictDissented {
+				t.Fatalf("cancelled receipt source acquired vote: %+v", source)
+			}
+			continue
+		}
 		if source.Exchange.Cause != nil {
 			if !errors.Is(source.Exchange.Cause, context.DeadlineExceeded) || source.Relation == rpc.VerdictSupported || source.Relation == rpc.VerdictDissented {
 				t.Fatalf("interrupted observation source acquired a vote: %+v", source)
@@ -557,8 +556,8 @@ func checkSyncReceiptTimeoutEvidence(t *testing.T, entry syncWriteEntrypoint, co
 		}
 		return
 	}
-	if material.Truncated || material.Dropped != 0 {
-		t.Fatalf("bounded receipt observations unexpectedly truncated: %+v", material)
+	if material.Truncated && material.Dropped == 0 {
+		t.Fatal("truncation lost dropped count")
 	}
 	// The deadline can fall between polls or interrupt the final poll. Keep
 	// its transport errors separate from the completed receipt observations.
@@ -583,6 +582,24 @@ func assertSyncTimeoutRawEvidence(t *testing.T, material *ethguard.UncertainResu
 		}
 	}
 	for _, item := range material.Raw {
+		if item.Stage == "admission" && (item.Error == context.Canceled.Error() || item.Error == rpc.ErrDecisionComplete.Error()) {
+			if item.Method != methods.MethodGetTransactionReceipt || item.Source.ID == "" {
+				t.Fatalf("unexpected admission cancellation: %+v", item)
+			}
+			continue
+		}
+		if item.Error == rpc.ErrDecisionComplete.Error() {
+			if item.Stage != "response" && item.Stage != "dependency" {
+				t.Fatalf("neutral cancellation stage=%s", item.Stage)
+			}
+			continue
+		}
+		if (item.Method == "anchor" || item.Stage == "dependency") && item.Error != "" {
+			if item.Error != context.DeadlineExceeded.Error() && item.Error != context.Canceled.Error() {
+				t.Fatalf("unexpected reference error=%s", item.Error)
+			}
+			continue
+		}
 		if item.Error == "" {
 			successful.Raw = append(successful.Raw, item)
 			continue
@@ -638,6 +655,20 @@ func assertSyncRawEvidence(t *testing.T, material *ethguard.UncertainResult, nod
 				t.Fatalf("receipt raw evidence = %+v, want %s", item, want)
 			}
 			seen[item.Source.URL]++
+		case "anchor", methods.MethodGetBlockByNumber, methods.MethodGetBlockByHash:
+			if item.Stage != "response" && item.Stage != "dependency" {
+				t.Fatalf("reference evidence stage=%s", item.Stage)
+			}
+			var header types.Header
+			if err := json.Unmarshal(item.Value, &header); err != nil {
+				t.Fatalf("reference evidence is not complete header: %v", err)
+			}
+			var declared struct {
+				Hash string `json:"hash"`
+			}
+			if err := json.Unmarshal(item.Value, &declared); err != nil || declared.Hash != header.Hash().Hex() {
+				t.Fatal("reference evidence hash mismatch")
+			}
 		case methods.MethodSendRawTransaction:
 			wantHash := hash.Hex()
 			if item.Source.URL == nodes[2].URL() {
@@ -652,7 +683,7 @@ func assertSyncRawEvidence(t *testing.T, material *ethguard.UncertainResult, nod
 		}
 	}
 	for i, node := range nodes {
-		if seen[node.URL()] < minReceipts || broadcasts[node.URL()] != 1 {
+		if (!material.Truncated && seen[node.URL()] < minReceipts) || broadcasts[node.URL()] != 1 {
 			t.Fatalf("node %d retained receipt responses = %d, broadcasts = %d", i, seen[node.URL()], broadcasts[node.URL()])
 		}
 	}
@@ -726,7 +757,11 @@ func TestSyncWriteUnexpectedReceiptErrorStopsPolling(t *testing.T) {
 					assertSyncWriteAccepted(t, got.captured, hash, nodes)
 					assertSyncBroadcastOnce(t, nodes)
 					assertSyncReceiptCallsBound(t, nodes, hash)
-					assertSyncMethodCalls(t, nodes, methods.MethodGetTransactionReceipt, 1)
+					attempts := 1
+					if scenario.name == "provider transport error" {
+						attempts = 3
+					}
+					assertSyncMethodCalls(t, nodes, methods.MethodGetTransactionReceipt, attempts)
 				})
 			}
 		})
@@ -813,7 +848,11 @@ func TestSyncWriteParentDeadlinePrecedesReceiptTimeout(t *testing.T) {
 					assertSyncWriteAccepted(t, got.captured, hash, nodes)
 					assertSyncBroadcastOnce(t, nodes)
 					assertSyncReceiptCallsBound(t, nodes, hash)
-					assertSyncMethodCalls(t, nodes, methods.MethodGetTransactionReceipt, 1)
+					attempts := 1
+					if scenario.name == "provider transport error" {
+						attempts = 3
+					}
+					assertSyncMethodCalls(t, nodes, methods.MethodGetTransactionReceipt, attempts)
 				})
 			}
 		})
@@ -1018,11 +1057,11 @@ func TestSyncWriteRetainsObservationBeforeInterruptedAttempt(t *testing.T) {
 					t.Fatal("tiny material budget was not exhausted")
 				}
 				if budget > 1 {
-					if material.Truncated || material.Dropped != 0 {
-						t.Fatalf("bounded interrupted observation unexpectedly truncated: %+v", material)
+					if material.Truncated && material.Dropped == 0 {
+						t.Fatal("truncation lost dropped count")
 					}
 					successful, responseTimeouts, collectTimeouts := assertSyncTimeoutRawEvidence(t, material, nodes, last, nil)
-					if responseTimeouts != len(nodes) || collectTimeouts != 1 {
+					if !material.Truncated && (responseTimeouts != len(nodes) || collectTimeouts != 1) {
 						t.Fatalf("terminal raw timeouts: sources=%d, collection=%d", responseTimeouts, collectTimeouts)
 					}
 					// Both completed rounds retain their own original bytes. The
@@ -1032,7 +1071,7 @@ func TestSyncWriteRetainsObservationBeforeInterruptedAttempt(t *testing.T) {
 					for _, item := range successful.Raw {
 						if item.Method == methods.MethodGetTransactionReceipt && string(item.Value) == "null" {
 							first.Raw = append(first.Raw, item)
-						} else {
+						} else if item.Method == methods.MethodGetTransactionReceipt || item.Method == methods.MethodSendRawTransaction {
 							second.Raw = append(second.Raw, item)
 						}
 						if item.Method == methods.MethodSendRawTransaction {
@@ -1041,7 +1080,7 @@ func TestSyncWriteRetainsObservationBeforeInterruptedAttempt(t *testing.T) {
 					}
 					assertSyncRawEvidence(t, &first, nodes, hash, wantNull, 1)
 					assertSyncRawEvidence(t, &second, nodes, hash, wantConflict, 1)
-					if len(first.Raw) != 2*len(nodes) || len(second.Raw) != 2*len(nodes) {
+					if len(first.Raw) > 2*len(nodes) || len(second.Raw) > 2*len(nodes) || (!material.Truncated && (len(first.Raw) != 2*len(nodes) || len(second.Raw) != 2*len(nodes))) {
 						t.Fatalf("completed raw rounds repeated: first=%d, second=%d", len(first.Raw), len(second.Raw))
 					}
 				}

@@ -5,21 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/codermaybe/ethguard/internal/runtime"
 	"github.com/codermaybe/ethguard/rpc"
 )
-
-// The anchor facade is query-only: a Client owns its runtime-built service,
-// and callers may ask it for established references but cannot inject or
-// replace one. The establishment algorithms live in internal/runtime; the
-// option below tunes the preset the composition root installs.
-
-type FinalizedAnchorOption = runtime.FinalizedAnchorOption
-
-// WithMaxFinalizedLag bounds lag behind the lower-median reported height.
-func WithMaxFinalizedLag(blocks uint64) FinalizedAnchorOption {
-	return runtime.WithMaxFinalizedLag(blocks)
-}
 
 // anchorResult assembles the standalone anchor operation's completion: the
 // top-level decision states the query itself — a corroborated establishment
@@ -65,27 +52,23 @@ func anchorReference(ref rpc.ReferenceEvidence) *rpc.ReferenceEvidence {
 // AnchorBlockHash returns a newly established corroborated block reference
 // behind moving-tag reads through the library-owned anchor strategy.
 func (c *Client) AnchorBlockHash(ctx context.Context) (string, CallResult, error) {
-	return operation(c, ctx, false, func(opCtx context.Context) (string, CallResult, error) {
+	return operation(c, ctx, func(opCtx context.Context) (string, CallResult, error) {
 		ref, err := c.establishAnchor(opCtx, "")
-		return ref.Hash, anchorResult(ref, err), err
+		if err != nil {
+			return "", anchorResult(ref, err), err
+		}
+		return ref.Hash, anchorResult(ref, err), nil
 	})
 }
 
-// AnchorBlockHashForTag establishes a corroborated block reference for a
-// moving tag ("latest", "safe", or "finalized") and returns its hash. The
-// default strict preset follows the requested tag. WithFinalizedAnchoring
-// makes default/latest use finalized candidate selection and confirmation;
-// safe still uses the strict safe algorithm, and finalized uses the
-// finalized algorithm. ReferenceEvidence.Tag records the requested intent,
-// not independent proof of the actual chain level. A reference that cannot
-// reach Corroborated fails instead of returning an uncorroborated hash.
-// Pending and earliest are not moving tags and are rejected here (pending
-// keeps its node-state path, earliest is an explicit height).
+// AnchorBlockHashForTag establishes a fixed-majority reference for the
+// requested moving tag without changing its finality semantics. The returned
+// evidence is provider-backed agreement, not independent consensus proof.
 func (c *Client) AnchorBlockHashForTag(ctx context.Context, tag string) (string, CallResult, error) {
 	// Validation runs inside the operation body: the capture is bound
 	// before any parameter check, so a local rejection still publishes its
 	// completion result.
-	return operation(c, ctx, false, func(opCtx context.Context) (string, CallResult, error) {
+	return operation(c, ctx, func(opCtx context.Context) (string, CallResult, error) {
 		lowered := strings.ToLower(tag)
 		switch lowered {
 		case "latest", "safe", "finalized":
@@ -95,7 +78,10 @@ func (c *Client) AnchorBlockHashForTag(ctx context.Context, tag string) (string,
 		}
 		ref, err := c.establishAnchor(opCtx, lowered)
 		ref.Tag = lowered
-		return ref.Hash, anchorResult(ref, err), err
+		if err != nil {
+			return "", anchorResult(ref, err), err
+		}
+		return ref.Hash, anchorResult(ref, err), nil
 	})
 }
 
@@ -104,8 +90,11 @@ func (c *Client) AnchorBlockHashForTag(ctx context.Context, tag string) (string,
 // response carries number and hash together, so no extra fan-out is
 // needed.
 func (c *Client) AnchorBlockHeight(ctx context.Context) (uint64, CallResult, error) {
-	return operation(c, ctx, false, func(opCtx context.Context) (uint64, CallResult, error) {
+	return operation(c, ctx, func(opCtx context.Context) (uint64, CallResult, error) {
 		ref, err := c.establishAnchor(opCtx, "")
-		return ref.Height, anchorResult(ref, err), err
+		if err != nil {
+			return 0, anchorResult(ref, err), err
+		}
+		return ref.Height, anchorResult(ref, err), nil
 	})
 }

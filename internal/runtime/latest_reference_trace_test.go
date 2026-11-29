@@ -84,14 +84,13 @@ func mustCorroboration(t *testing.T, mode rpc.CorroborationMode, floor int) rpce
 // traceAggregator builds the composed read pipeline for the trace fixtures:
 // the compiled balance plan with a Prepare hook recording the invocation,
 // registered beside the recording establishment stage.
-func traceAggregator(t *testing.T, p *pool.Pool, anchoring *AnchoringStrategy) (*aggregator.Aggregator, *traceRecorder) {
+func traceAggregator(t *testing.T, p *pool.Pool) (*aggregator.Aggregator, *traceRecorder) {
 	t.Helper()
 	bundle, err := Build(Inputs{
 		Pool:           p,
 		Recorder:       observe.Nop,
 		CollectTimeout: 2 * time.Second,
 		Corroboration:  mustCorroboration(t, rpc.CorroborationMajority, 2),
-		Anchoring:      anchoring,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -119,24 +118,21 @@ func TestLatestReferenceTraceSharesOneInvocation(t *testing.T) {
 			node.Close()
 		}
 	}()
-	const (
-		headHeight = 100
-		headHash   = "0xabc"
-	)
+	headBody, headHash := equivHeader(t, 100, "0x1")
 	for _, node := range nodes {
 		node.Handle("eth_getBlockByNumber", func(call rpctest.Call) (any, error) {
-			return map[string]any{"number": fmt.Sprintf("0x%x", headHeight), "hash": headHash}, nil
+			return headBody, nil
 		})
 		node.Handle("eth_getBalance", func(call rpctest.Call) (any, error) {
-			var tag string
-			if len(call.Params) == 2 && json.Unmarshal(call.Params[1], &tag) == nil && tag == headHash {
+			var tag map[string]any
+			if len(call.Params) == 2 && json.Unmarshal(call.Params[1], &tag) == nil && tag["blockHash"] == headHash {
 				return "0x64", nil
 			}
 			return "0xdeadbeef", nil
 		})
 	}
 	p := tracePool(t, nodes)
-	aggregate, trace := traceAggregator(t, p, nil)
+	aggregate, trace := traceAggregator(t, p)
 	decision, err := aggregate.Aggregate(context.Background(), rpc.Request{Method: "eth_getBalance", Params: []any{"0x1", "latest"}})
 	if err != nil {
 		t.Fatalf("Aggregate: %v", err)
@@ -186,68 +182,34 @@ func TestLatestReferenceTraceSharesOneInvocation(t *testing.T) {
 				calls++
 			}
 		}
-		if calls != 2 {
-			t.Fatalf("node %d served %d rounds, want exactly head + business", i, calls)
+		if calls > 2 {
+			t.Fatalf("node %d served %d rounds, want at most head + business", i, calls)
 		}
 	}
 }
 
-// The finalized trace: candidate selection, confirmation of the member above
-// the candidate, and the business read pinned to the confirmed height — all
-// inside one invocation.
-func TestFinalizedReferenceTraceConfirmsAndPins(t *testing.T) {
-	nodes := []*rpctest.Node{rpctest.NewNode(1), rpctest.NewNode(1), rpctest.NewNode(1)}
-	defer func() {
-		for _, node := range nodes {
-			node.Close()
-		}
-	}()
-	heads := []int{10000, 9999, 10001}
-	for i, node := range nodes {
-		height := heads[i]
+// A safe request uses the same componentized common-path algorithm while
+// retaining the caller's tag; it never silently substitutes finalized.
+func TestSafeReferenceTracePreservesTagAndPins(t *testing.T) {
+	nodes := equivFleet(t)
+	raw, hash := equivHeader(t, 100, "0x1")
+	for _, node := range nodes {
 		node.Handle("eth_getBlockByNumber", func(call rpctest.Call) (any, error) {
-			tag := ""
-			if len(call.Params) > 0 {
-				_ = json.Unmarshal(call.Params[0], &tag)
+			if string(call.Params[0]) != `"safe"` {
+				return nil, fmt.Errorf("changed tag: %s", call.Params[0])
 			}
-			if tag == "finalized" || tag == "latest" {
-				return map[string]any{"number": fmt.Sprintf("0x%x", height), "hash": fmt.Sprintf("0x%064x", height)}, nil
-			}
-			// A confirmation request names its height as a hex quantity; the
-			// member confirms that height under the fleet's shared hash.
-			height := uint64(0)
-			_, _ = fmt.Sscanf(tag, "0x%x", &height)
-			return map[string]any{"number": fmt.Sprintf("0x%x", height), "hash": fmt.Sprintf("0x%064x", height)}, nil
+			return raw, nil
 		})
-		node.Handle("eth_getBalance", func(call rpctest.Call) (any, error) {
-			hash := ""
-			if len(call.Params) == 2 {
-				_ = json.Unmarshal(call.Params[1], &hash)
-			}
-			if hash == fmt.Sprintf("0x%064x", 9999) {
-				return "0x64", nil
-			}
-			return "0xdeadbeef", nil
-		})
+		node.Return("eth_getBalance", "0x64")
 	}
-	p := tracePool(t, nodes)
-	aggregate, trace := traceAggregator(t, p, &AnchoringStrategy{Finalized: true, MaxLag: 32})
-	decision, err := aggregate.Aggregate(context.Background(), rpc.Request{Method: "eth_getBalance", Params: []any{"0x1", "latest"}})
-	if err != nil {
-		t.Fatalf("Aggregate: %v", err)
-	}
-	if decision.Status != rpc.Corroborated || decision.Reference == nil || decision.Reference.Height != 10000 {
-		t.Fatalf("decision = %+v, want corroboration at height 10000", decision)
+	aggregate, trace := traceAggregator(t, tracePool(t, nodes))
+	decision, err := aggregate.Aggregate(context.Background(), rpc.Request{Method: "eth_getBalance", Params: []any{"0x1", "safe"}})
+	if err != nil || decision.Reference == nil || decision.Reference.Hash != hash || decision.Reference.Tag != "safe" {
+		t.Fatalf("decision=%+v err=%v", decision, err)
 	}
 	_, invocations, kinds := trace.trace()
-	if len(invocations) != 1 || kinds[0] != rpc.ReferenceLatest {
-		// The method declared the default reference; the finalized strategy
-		// implements it through the candidate-selection algorithm, on the one
-		// shared invocation.
-		t.Fatalf("establishment rounds = %v/%v, want one declared-latest round", invocations, kinds)
-	}
-	if decision.Reference.Origin != "reported-finalized" {
-		t.Fatalf("origin = %q, want the finalized algorithm's evidence", decision.Reference.Origin)
+	if len(invocations) != 1 || len(kinds) != 1 || kinds[0] != rpc.ReferenceSafe {
+		t.Fatalf("trace=%v/%v", invocations, kinds)
 	}
 }
 
@@ -264,7 +226,7 @@ func TestReferenceFailureKeepsBusinessFanOutAtZero(t *testing.T) {
 		node.Fail("eth_getBlockByNumber", -32000, "head unavailable")
 	}
 	p := tracePool(t, nodes)
-	aggregate, trace := traceAggregator(t, p, nil)
+	aggregate, trace := traceAggregator(t, p)
 	decision, err := aggregate.Aggregate(context.Background(), rpc.Request{Method: "eth_getBalance", Params: []any{"0x1", "latest"}})
 	if err == nil {
 		t.Fatal("expected the failed establishment to fail the read")

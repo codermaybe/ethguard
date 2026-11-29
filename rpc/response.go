@@ -86,6 +86,10 @@ type Response struct {
 }
 
 var (
+	// ErrDecisionComplete marks locally canceled work after sufficient verified
+	// evidence was obtained. It is retained as a source-slot fact, never a
+	// provider fault or a completed negative observation.
+	ErrDecisionComplete     = errors.New("rpc: request no longer needed after decision")
 	ErrNoResponse           = errors.New("rpc: no response formed")
 	ErrInvalidResponseState = errors.New("rpc: invalid response state")
 )

@@ -72,6 +72,7 @@ type deliveryBatch[T any] struct {
 }
 
 type channelSubscription[T any] struct {
+	progress        *ethguard.SubscriptionDelivery
 	life            context.Context
 	cancel          context.CancelFunc
 	done            chan struct{}
@@ -113,6 +114,7 @@ func (s *channelSubscription[T]) stop(coreErr, adapterErr error) bool {
 	return accepted
 }
 func (s *channelSubscription[T]) complete() {
+	s.progress.Stop(s.coreErr, s.adapterErr)
 	if s.cause != nil {
 		// Enqueueing in the caller-visible buffered channel transfers ownership;
 		// completion does not wait for the caller to receive or acknowledge it.
@@ -143,6 +145,7 @@ func (s *channelSubscription[T]) send(ch chan<- T) {
 					}
 					select {
 					case ch <- value:
+						s.progress.Delivered()
 					case <-s.life.Done():
 						return
 					}
@@ -186,6 +189,7 @@ func startChannel[E, T any](c *Client, ctx context.Context, method string, ch ch
 	}
 	s.detach = detach
 	setupCtx, cancelSetup := context.WithCancel(ctx)
+	setupCtx, s.progress = c.core.TrackSubscriptionDelivery(setupCtx)
 	stopSetup := context.AfterFunc(s.life, cancelSetup)
 	native, err := setup(setupCtx)
 	if err != nil && s.life.Err() != nil {
@@ -306,6 +310,7 @@ func startChannel[E, T any](c *Client, ctx context.Context, method string, ch ch
 					convertedRelease()
 					continue
 				}
+				s.progress.Pending(len(values))
 				batch := deliveryBatch[T]{values: values, release: convertedRelease}
 				select {
 				case <-s.life.Done():

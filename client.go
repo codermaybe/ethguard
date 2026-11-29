@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,14 +18,21 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// Client is EthGuard's only client: typed reads with ethclient-shaped
-// signatures, the generic Call decision entry, and the write broadcast.
+// Client owns native ethapi reads, decisions, atomic subscriptions, and writes.
 // Single-source reads are Forwarded; multi-source reads follow each method's
 // corroboration contract. Multiple goroutines may use one Client concurrently;
 // connections are owned and reused by the internal RPC management pool.
 type Client struct {
-	pool       *pool.Pool
-	aggregator *aggregator.Aggregator
+	statusMu       sync.Mutex
+	statusRecords  map[string]*subscriptionRecord
+	statusHistory  []string
+	statusSequence uint64
+	statusDone     chan struct{}
+	statusStop     chan struct{}
+	statusWake     chan struct{}
+	logger         *slog.Logger
+	pool           *pool.Pool
+	aggregator     *aggregator.Aggregator
 	// plans are the read methods driven by explicit execution plans; their
 	// Normalize capability supplies standalone comparison keys.
 	plans map[string]rpcengine.ReadPlan
@@ -56,162 +62,51 @@ type Client struct {
 	subscriptions  map[*attachedSubscription]struct{}
 }
 
-// Option tunes a Client at construction time.
-type Option func(*clientOptions)
-
-type clientOptions struct {
-	logger         *slog.Logger
-	recorder       observe.Recorder
-	tipEnabled     bool
-	tipInterval    time.Duration
-	tipMaxBehind   uint64
-	collectTimeout time.Duration
-	// anchoring carries the business-read establishment strategy: the
-	// finalized preset selects the candidate-selection algorithm with its
-	// lag bound. Compose also selects the standalone service's rule.
-	useFinalizedAnchoring bool
-	finalizedMaxLag       uint64
-	// chainID pins the client to one Ethereum network when WithChainID was
-	// used. A Go option always wins over the configuration value; nil leaves
-	// cfg.ChainID untouched.
-	chainID *uint64
+// Config configures one execution owner. Endpoints and Upstreams are mutually
+// exclusive. Runtime observers are never decoded from YAML.
+type Config struct {
+	Endpoints []string
+	Upstreams []Upstream
+	ChainID   uint64
+	Logger    *slog.Logger
+	Recorder  observe.Recorder
 }
 
-// WithLogger injects a structured logger receiving one event per aggregate
-// decision (status, conflict, fault count, per-source RTT). It is ignored
-// when WithRecorder supplies an explicit sink.
-func WithLogger(l *slog.Logger) Option {
-	return func(o *clientOptions) { o.logger = l }
-}
+// Upstream names a source and optionally declares its inferred transport.
+type Upstream = config.Upstream
 
-// WithRecorder injects a custom observability sink, such as the collector
-// from ethguard/observe/prometheus. It wins over WithLogger.
-func WithRecorder(r observe.Recorder) Option {
-	return func(o *clientOptions) { o.recorder = r }
-}
-
-// WithCollectTimeout bounds each aggregate collection, diagnostic sample, or
-// forwarded attempt.
-// A non-positive timeout panics: an Option cannot return an error, and a
-// silently ignored timeout would trade a loud construction failure for
-// unbounded collections.
-func WithCollectTimeout(timeout time.Duration) Option {
-	if timeout <= 0 {
-		panic("ethguard: WithCollectTimeout: timeout must be positive")
+// Logger returns the logger shared by the core and its adapters.
+func (c *Client) Logger() *slog.Logger {
+	if c == nil {
+		return nil
 	}
-	return func(o *clientOptions) { o.collectTimeout = timeout }
+	return c.logger
 }
 
-// WithFinalizedAnchoring opts into conservative anchor selection: the block
-// reference is pinned at the lowest finalized height that is still fresh
-// across sources (the runtime's finalized head resolver), so divergent latest
-// tips no longer fail anchored reads. Options tune the freshness bound and
-// similar knobs. Construction rejects this preset with fewer than two sources.
-func WithFinalizedAnchoring(opts ...FinalizedAnchorOption) Option {
-	return func(o *clientOptions) {
-		o.useFinalizedAnchoring = true
-		o.finalizedMaxLag = runtime.FinalizedAnchorLag(opts...)
+func open(cfg Config) (*Client, error) {
+	if len(cfg.Endpoints) != 0 && len(cfg.Upstreams) != 0 {
+		return nil, fmt.Errorf("ethguard: Endpoints and Upstreams are mutually exclusive: %w", ErrInvalidRequest)
 	}
-}
-
-// WithTipTracking enables pool-side block-tip sampling and the freshness
-// eligibility gate: sources trailing the fleet's robust reference height by
-// more than maxBehind blocks are skipped by fan-outs until they catch up or
-// their sample recovers (pool.WithTipTracking). Zero values select the
-// documented defaults (10s sampling, 32-block bound), applied by pool from
-// config's single source of defaults (decision 0004). A single-source client
-// retains periodic health and RTT sampling but has no peer freshness evidence.
-func WithTipTracking(every time.Duration, maxBehind uint64) Option {
-	return func(o *clientOptions) {
-		o.tipEnabled = true
-		o.tipInterval = every
-		o.tipMaxBehind = maxBehind
+	static := config.Config{ChainID: cfg.ChainID, Upstreams: cfg.Upstreams}
+	if len(cfg.Endpoints) != 0 {
+		static.Upstreams = make([]config.Upstream, len(cfg.Endpoints))
+		for i, endpoint := range cfg.Endpoints {
+			static.Upstreams[i].Endpoint = endpoint
+		}
 	}
-}
-
-// WithChainID pins the client to one Ethereum network: sources reporting a
-// foreign chain are rejected before business fan-out (ErrChainIDMismatch).
-// Zero leaves chain identity validation to the caller, matching the
-// configuration field's meaning. The Go option wins over a chain_id in the
-// configuration (New's documented precedence).
-func WithChainID(chainID uint64) Option {
-	return func(o *clientOptions) { o.chainID = &chainID }
-}
-
-// New builds a Client from an already-loaded configuration.
-// Empty or duplicate upstreams are rejected. One upstream selects Forwarded
-// mode; two or more select Majority mode. Dialing each source is deferred until
-// its first call. The finalized anchoring preset requires multiple upstreams.
-//
-// Precedence between the two construction paths: an explicit Go option
-// always wins over a value derived from the configuration, and a zero
-// option value falls through to the documented default. Duration strings
-// in the configuration are validated by config.Normalize before options are
-// applied, so the parses below cannot fail.
-func New(cfg config.Config, opts ...Option) (*Client, error) {
-	normalized, err := config.Normalize(cfg)
+	normalized, err := config.Normalize(static)
 	if err != nil {
 		return nil, err
 	}
-	cfg = normalized
-	co := clientOptions{}
-	for _, opt := range opts {
-		opt(&co)
+	var logger observe.Recorder
+	if cfg.Logger != nil {
+		logger = observe.NewLog(cfg.Logger)
 	}
-	// The Go option always wins over a value derived from the configuration;
-	// a zero option value falls through to the documented default, never to
-	// the configuration (decision 0004's precedence rule).
-	if co.collectTimeout == 0 && cfg.CollectTimeout != "" {
-		co.collectTimeout, _ = time.ParseDuration(cfg.CollectTimeout)
-	}
-	if co.collectTimeout == 0 {
-		co.collectTimeout = config.DefaultCollectTimeout()
-	}
-	if !co.tipEnabled && cfg.TipTracking != nil {
-		co.tipEnabled = true
-		// Empty strings and a zero bound fall through to pool's defaults,
-		// the same ones the Go option path relies on.
-		if cfg.TipTracking.Interval != "" {
-			co.tipInterval, _ = time.ParseDuration(cfg.TipTracking.Interval)
-		}
-		co.tipMaxBehind = cfg.TipTracking.MaxBehind
-	}
-	// The preset comparison mirrors config.Validate's normalization exactly:
-	// a case-spelling that passes validation must select the same strategy
-	// here, or the YAML path silently changes anchoring behavior (decision
-	// 0004's failure mode).
-	if cfg.Anchoring != nil && !co.useFinalizedAnchoring && strings.EqualFold(strings.TrimSpace(cfg.Anchoring.Preset), "finalized") {
-		maxLag := cfg.Anchoring.MaxLag
-		if maxLag == 0 {
-			maxLag = config.DefaultFinalizedLag()
-		}
-		co.useFinalizedAnchoring, co.finalizedMaxLag = true, maxLag
-	}
-	if co.chainID != nil {
-		cfg.ChainID = *co.chainID
-	}
-	rec := co.recorder
-	if rec == nil && co.logger != nil {
-		rec = observe.NewLog(co.logger)
-	}
-	if rec == nil {
-		rec = observe.Nop
-	}
-	var anchoring *runtime.AnchoringStrategy
-	if co.useFinalizedAnchoring {
-		anchoring = &runtime.AnchoringStrategy{Finalized: true, MaxLag: co.finalizedMaxLag}
-	}
-	var tip *runtime.TipTracking
-	if co.tipEnabled {
-		tip = &runtime.TipTracking{Interval: co.tipInterval, MaxBehind: co.tipMaxBehind}
-	}
+	recorder := observe.Combine(logger, cfg.Recorder)
 	runtimeBundle, err := runtime.Compose(runtime.Composition{
-		ChainID:        cfg.ChainID,
-		Upstreams:      cfg.Upstreams,
-		TipTracking:    tip,
-		Recorder:       rec,
-		CollectTimeout: co.collectTimeout,
-		Anchoring:      anchoring,
+		ChainID:   normalized.ChainID,
+		Upstreams: normalized.Upstreams,
+		Recorder:  recorder,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("ethguard: %w", err)
@@ -223,7 +118,8 @@ func New(cfg config.Config, opts ...Option) (*Client, error) {
 		plans:          runtimeBundle.Plans,
 		reference:      runtimeBundle.Reference,
 		corrob:         runtimeBundle.Corroboration,
-		collectTimeout: co.collectTimeout,
+		collectTimeout: 0,
+		logger:         cfg.Logger,
 		lifeCtx:        lifeCtx,
 		cancelLife:     cancelLife,
 	}, nil
@@ -274,6 +170,13 @@ func (c *Client) Close() {
 		for _, entry := range attached {
 			<-entry.done
 		}
+		c.statusMu.Lock()
+		if c.statusStop != nil {
+			close(c.statusStop)
+		}
+		c.statusMu.Unlock()
+		// A host log handler may itself call Close. The bounded status logger
+		// finishes independently; joining it here would wait on that handler.
 	})
 }
 

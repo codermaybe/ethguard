@@ -97,10 +97,10 @@ func TestTransactionOneFaultingSourceKeepsDynamicQuorum(t *testing.T) {
 			if !supported["node-b"] || !supported["node-c"] {
 				t.Fatalf("valid sources lost their support slots: %v", d.Support)
 			}
-			if result.Uncertain == nil || len(result.Uncertain.Raw) != 3 {
-				t.Fatalf("raw evidence table lost a source: %+v", result.Uncertain)
+			if result.Uncertain == nil || len(businessEvidence(result, method)) != 3 {
+				t.Fatalf("raw evidence table lost a source: %+v", businessEvidence(result, method))
 			}
-			for _, source := range result.Uncertain.Raw {
+			for _, source := range businessEvidence(result, method) {
 				if source.Source.Name == "node-a" && source.Value != nil {
 					t.Fatalf("faulting source contributed raw material: %+v", source)
 				}
@@ -138,18 +138,30 @@ func TestTransactionDissentingValidSourceIsNotAFault(t *testing.T) {
 		t.Fatalf("majority read failed: %+v, %v", result, err)
 	}
 	d := result.Decision
-	if len(d.Support) != 2 || len(d.Reject) != 1 || len(d.SourceFaults) != 0 || len(d.Faults) != 0 {
+	if len(d.Participants) != 3 || len(d.Sources) != 3 || d.Adjudication.Basis != 3 || d.Adjudication.Required != 2 || len(d.Support) != 2 || len(d.SourceFaults) != 0 || len(d.Faults) != 0 {
 		t.Fatalf("valid dissent changed the fault tables: %+v", d)
 	}
-	if result.Uncertain == nil || len(result.Uncertain.Raw) != 3 {
-		t.Fatalf("raw evidence table lost the dissenting source: %+v", result.Uncertain)
+	// A majority can finish before the minority's inclusion dependency.
+	// Only our explicit completion cancellation permits an unassessed slot;
+	// any fully assessed valid minority must remain dissent, never a fault.
+	wantReject := []string{"node-c"}
+	for _, source := range d.Sources {
+		if source.Source.Name == "node-c" && (errors.Is(source.Exchange.Cause, rpc.ErrDecisionComplete) || errors.Is(source.Answer.Interpretation.Cause, rpc.ErrDecisionComplete)) {
+			wantReject = nil
+		}
+	}
+	if !sameStringList(names(d.Reject), wantReject) {
+		t.Fatalf("dissent = %v, want %v", names(d.Reject), wantReject)
+	}
+	if result.Uncertain == nil || len(businessEvidence(result, methods.MethodGetTransactionByHash)) != 3 {
+		t.Fatalf("raw evidence table lost the dissenting source: %+v", businessEvidence(result, methods.MethodGetTransactionByHash))
 	}
 }
 
 // TestTransactionAllSourcesDownRecordsCollectionFault pins the transport
 // exit: an unreachable fleet fails the call with the pool sentinel, the
-// decision carries the collection fault once, and no source is blamed for a
-// response it never delivered.
+// reference stage carries the collection fault once, and the business stage
+// contains no fabricated activity because reference establishment failed first.
 func TestTransactionAllSourcesDownRecordsCollectionFault(t *testing.T) {
 	_, hash := transactionHealthFixture(t)
 	client, nodes := fleet(t, 2)
@@ -166,13 +178,19 @@ func TestTransactionAllSourcesDownRecordsCollectionFault(t *testing.T) {
 	if d.Status != rpc.Unknown || len(d.Value) != 0 {
 		t.Fatalf("all-down fleet produced a value: %+v", d)
 	}
-	if len(d.CollectionFaults) != 1 {
-		t.Fatalf("pool-level collection fault: %v", d.CollectionFaults)
+	if d.Reference == nil {
+		t.Fatal("missing reference-stage evidence")
 	}
-	if len(d.SourceFaults) != 2 {
-		t.Fatalf("per-source transport attribution: %v", d.SourceFaults)
+	if len(d.CollectionFaults) != 0 || len(d.SourceFaults) != 0 {
+		t.Fatalf("business stage fabricated activity: collection=%v sources=%v", d.CollectionFaults, d.SourceFaults)
 	}
-	for _, fault := range d.SourceFaults {
+	if len(d.Reference.CollectionFaults) != 1 {
+		t.Fatalf("reference pool-level collection fault: %v", d.Reference.CollectionFaults)
+	}
+	if len(d.Reference.SourceFaults) != 2 {
+		t.Fatalf("reference per-source transport attribution: %v", d.Reference.SourceFaults)
+	}
+	for _, fault := range d.Reference.SourceFaults {
 		if fault.Err == nil || fault.Source.Name == "" {
 			t.Fatalf("transport fault without source attribution: %+v", fault)
 		}

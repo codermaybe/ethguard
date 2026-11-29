@@ -30,7 +30,7 @@ func TestContentBlockAdmissionContract(t *testing.T) {
 		{"header before shape", "rpc: malformed response: block header: header: wire hash disagrees with computed header hash", true},
 		{"request hash", "rpc: malformed response: block hash does not match requested hash", true},
 		{"transaction root", "rpc: malformed response: transactions root mismatch", true},
-		{"signature", "rpc: malformed response: transaction 0: rpc: malformed response\ntransaction: invalid payload", true},
+		{"signature", "rpc: malformed response: transaction 0: rpc: malformed response\ntransaction: invalid payload: transaction: invalid signature values", true},
 		{"hash-only", "rpc: malformed response: transaction 0 is hash-only", true},
 		{"null", "ethguard: full block has no transaction list: <nil>", false},
 		{"spaced null", "rpc: malformed response: block header: header: expected object", true},

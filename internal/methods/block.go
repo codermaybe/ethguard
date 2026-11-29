@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	blockobject "github.com/codermaybe/ethguard/internal/ethobject/block"
+	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -20,6 +21,15 @@ func admitBlockResponse(ctx context.Context, req rpc.Request, value json.RawMess
 	}
 	fullTx := len(req.Params) > 1 && isTrueParam(req.Params[1])
 	if !fullTx {
+		if byHash && len(req.Params) > 0 {
+			head, err := objectheader.Decode(value)
+			if err != nil {
+				return nil, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
+			}
+			if want, ok := req.Params[0].(string); !ok || !strings.EqualFold(want, head.Hash().Hex()) {
+				return nil, fmt.Errorf("%w: block hash does not match request", rpc.ErrAnchorMismatch)
+			}
+		}
 		return nil, nil
 	}
 	full, err := blockobject.AdmitBlock(ctx, req, value, byHash, call)
@@ -44,18 +54,12 @@ func isTrueParam(value any) bool {
 	}
 }
 
-// NormalizeBlockHead exposes the block identity contract to the reference
-// head codec. Reference reads and standalone Normalize calls share this
-// extraction; production block comparison and delivery use complete values.
-func NormalizeBlockHead(value json.RawMessage) (string, error) {
-	return normalizeBlockIdentity(value)
-}
-
 // normalizeBlockIdentity extracts the number/hash identity for standalone
-// Normalize and reference consumers. It ignores other fields and rejects a
-// missing number or hash. Header/body validation and request binding belong to
-// their encoding and admission paths. Both production block specs compare and
-// deliver complete canonical values through WithCanonicalValue.
+// Normalize consumers. It ignores other fields and rejects a missing number
+// or hash; it cannot establish a reference. Runtime verifies complete headers
+// before path selection. Header/body validation and request binding belong to
+// their encoding and admission paths. Both production block specs compare
+// and deliver complete canonical values through WithCanonicalValue.
 //
 // The identity is "<decimal number>|<lowercase hash>". Parsing the height
 // numerically makes equivalent hexadecimal spellings (for example 0x010f and

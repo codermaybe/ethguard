@@ -21,7 +21,7 @@ import (
 // returned as a *RevertError carrying the revert context, while the
 // corroboration claim stays on the decision evidence.
 func (c *Client) CallContract(ctx context.Context, msg ethapi.CallMsg, blockNumber *big.Int) ([]byte, CallResult, error) {
-	return operation(c, ctx, false, func(opCtx context.Context) ([]byte, CallResult, error) {
+	return operation(c, ctx, func(opCtx context.Context) ([]byte, CallResult, error) {
 		return c.callContractExec(opCtx, msg, blockNumber)
 	})
 }
@@ -45,7 +45,7 @@ func (c *Client) callContractExec(ctx context.Context, msg ethapi.CallMsg, block
 }
 
 func (c *Client) CallContractAtHash(ctx context.Context, msg ethapi.CallMsg, blockHash ethapi.Hash) ([]byte, CallResult, error) {
-	return operation(c, ctx, false, func(opCtx context.Context) ([]byte, CallResult, error) {
+	return operation(c, ctx, func(opCtx context.Context) ([]byte, CallResult, error) {
 		return c.callContractAtHashExec(opCtx, msg, blockHash)
 	})
 }
@@ -69,7 +69,7 @@ func (c *Client) callContractAtHashExec(ctx context.Context, msg ethapi.CallMsg,
 }
 
 func (c *Client) PendingCallContract(ctx context.Context, msg ethapi.CallMsg) ([]byte, CallResult, error) {
-	return operation(c, ctx, false, func(opCtx context.Context) ([]byte, CallResult, error) { return c.pendingCallContractExec(opCtx, msg) })
+	return operation(c, ctx, func(opCtx context.Context) ([]byte, CallResult, error) { return c.pendingCallContractExec(opCtx, msg) })
 }
 
 func (c *Client) pendingCallContractExec(ctx context.Context, msg ethapi.CallMsg) ([]byte, CallResult, error) {
@@ -183,7 +183,7 @@ func toCallArg(msg ethapi.CallMsg) (map[string]any, error) {
 // claimed corroborated. A fleet that unanimously fails estimation fails as
 // no-valid-response; the revert is never laundered into a number.
 func (c *Client) EstimateGas(ctx context.Context, msg ethapi.CallMsg) (uint64, CallResult, error) {
-	return operation(c, ctx, false, func(opCtx context.Context) (uint64, CallResult, error) {
+	return operation(c, ctx, func(opCtx context.Context) (uint64, CallResult, error) {
 		return c.estimateGasExec(opCtx, msg)
 	})
 }
@@ -203,7 +203,7 @@ func (c *Client) estimateGasExec(ctx context.Context, msg ethapi.CallMsg) (uint6
 }
 
 func (c *Client) EstimateGasAtBlock(ctx context.Context, msg ethapi.CallMsg, blockNumber *big.Int) (uint64, CallResult, error) {
-	return operation(c, ctx, false, func(opCtx context.Context) (uint64, CallResult, error) {
+	return operation(c, ctx, func(opCtx context.Context) (uint64, CallResult, error) {
 		return c.estimateGasAtBlockExec(opCtx, msg, blockNumber)
 	})
 }
@@ -223,7 +223,7 @@ func (c *Client) estimateGasAtBlockExec(ctx context.Context, msg ethapi.CallMsg,
 }
 
 func (c *Client) EstimateGasAtBlockHash(ctx context.Context, msg ethapi.CallMsg, blockHash ethapi.Hash) (uint64, CallResult, error) {
-	return operation(c, ctx, false, func(opCtx context.Context) (uint64, CallResult, error) {
+	return operation(c, ctx, func(opCtx context.Context) (uint64, CallResult, error) {
 		return c.estimateGasAtBlockHashExec(opCtx, msg, blockHash)
 	})
 }
@@ -255,13 +255,13 @@ func (c *Client) estimateGasWithArgExec(ctx context.Context, call map[string]any
 // SuggestGasTipCap returns the fleet's lower-median priority-fee estimate —
 // a variable result resolved by robust selection, never claimed corroborated.
 func (c *Client) SuggestGasTipCap(ctx context.Context) (*big.Int, CallResult, error) {
-	return readQuantity(ctx, c, false, methods.MethodMaxPriorityFeePerGas)
+	return readQuantity(ctx, c, methods.MethodMaxPriorityFeePerGas)
 }
 
 // SuggestGasPrice returns the fleet's lower-median gas price — a variable
 // result resolved by robust selection, never claimed corroborated.
 func (c *Client) SuggestGasPrice(ctx context.Context) (*big.Int, CallResult, error) {
-	return readQuantity(ctx, c, false, methods.MethodGasPrice)
+	return readQuantity(ctx, c, methods.MethodGasPrice)
 }
 
 // FeeHistory returns the fleet-corroborated fee history ending at the
@@ -271,7 +271,7 @@ func (c *Client) SuggestGasPrice(ctx context.Context) (*big.Int, CallResult, err
 // cross-client percentile rounding of Reward is the known liveness gate and
 // fails closed as conflict until the soak measures it.
 func (c *Client) FeeHistory(ctx context.Context, blockCount uint64, lastBlock *big.Int, rewardPercentiles []float64) (*ethapi.FeeHistoryResult, CallResult, error) {
-	return operation(c, ctx, false, func(opCtx context.Context) (*ethapi.FeeHistoryResult, CallResult, error) {
+	return operation(c, ctx, func(opCtx context.Context) (*ethapi.FeeHistoryResult, CallResult, error) {
 		return c.feeHistoryExec(opCtx, blockCount, lastBlock, rewardPercentiles)
 	})
 }
@@ -294,7 +294,7 @@ func (c *Client) feeHistoryExec(ctx context.Context, blockCount uint64, lastBloc
 // variable result, so the decision is Selected at best, with outliers kept as
 // evidence.
 func (c *Client) BlobBaseFee(ctx context.Context) (*big.Int, CallResult, error) {
-	return readQuantity(ctx, c, false, methods.MethodBlobBaseFee)
+	return readQuantity(ctx, c, methods.MethodBlobBaseFee)
 }
 
 // CreateAccessList creates an EIP-2930 access list for a transaction at the
@@ -302,7 +302,7 @@ func (c *Client) BlobBaseFee(ctx context.Context) (*big.Int, CallResult, error) 
 // This EthGuard typed extension returns the access list alongside its decision
 // evidence in CallResult.
 func (c *Client) CreateAccessList(ctx context.Context, msg any, blockNrOrHash ...any) (*ethapi.AccessListResult, CallResult, error) {
-	return operation(c, ctx, false, func(opCtx context.Context) (*ethapi.AccessListResult, CallResult, error) {
+	return operation(c, ctx, func(opCtx context.Context) (*ethapi.AccessListResult, CallResult, error) {
 		params := []any{msg}
 		if len(blockNrOrHash) > 0 {
 			params = append(params, blockNrOrHash[0])

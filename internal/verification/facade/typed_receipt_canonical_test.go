@@ -55,7 +55,7 @@ func TestCanonicalReceiptLogTimestampThroughAdapter(t *testing.T) {
 		t.Run(timestamp.name, func(t *testing.T) {
 			client, nodes := fleet(t, 3)
 			hash := ethapi.Hash("0x" + strings.Repeat("ab", 32))
-			raw := receiptLogField(t, fixtureReceipt(t, hash, 16), "blockTimestamp", timestamp.raw)
+			raw := receiptLogField(t, receiptAtReference(t, fixtureReceipt(t, hash, 16)), "blockTimestamp", timestamp.raw)
 			for _, node := range nodes {
 				node.Return(methods.MethodGetTransactionReceipt, raw)
 			}
@@ -98,7 +98,7 @@ func TestCanonicalReceiptTimestampDisagreementIsConflict(t *testing.T) {
 		if i == 1 {
 			timestamp = json.RawMessage(`"0x2"`)
 		}
-		node.Return(methods.MethodGetTransactionReceipt, receiptLogField(t, fixtureReceipt(t, hash, 16), "blockTimestamp", timestamp))
+		node.Return(methods.MethodGetTransactionReceipt, receiptLogField(t, receiptAtReference(t, fixtureReceipt(t, hash, 16)), "blockTimestamp", timestamp))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -141,7 +141,7 @@ func TestCanonicalReceiptRemovedCannotDefaultFromNull(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			client, nodes := fleet(t, 3)
 			hash := ethapi.Hash("0x" + strings.Repeat("ab", 32))
-			raw := receiptLogField(t, fixtureReceipt(t, hash, 16), "removed", test.raw)
+			raw := receiptLogField(t, receiptAtReference(t, fixtureReceipt(t, hash, 16)), "removed", test.raw)
 			for _, node := range nodes {
 				node.Return(methods.MethodGetTransactionReceipt, raw)
 			}
@@ -168,7 +168,7 @@ func TestCanonicalReceiptRemovedCannotDefaultFromNull(t *testing.T) {
 func TestCanonicalBlockReceiptsThroughAdapter(t *testing.T) {
 	client, nodes := fleet(t, 3)
 	hash := ethapi.Hash("0x" + strings.Repeat("ab", 32))
-	raw := receiptLogField(t, fixtureReceipt(t, hash, 16), "blockTimestamp", json.RawMessage(`"0xAB"`))
+	raw := receiptLogField(t, receiptAtReference(t, fixtureReceipt(t, hash, 16)), "blockTimestamp", json.RawMessage(`"0xAB"`))
 	for i, node := range nodes {
 		var obj map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &obj); err != nil {
@@ -212,7 +212,7 @@ func TestCanonicalBlockReceiptsBadElementKeepsDenominator(t *testing.T) {
 		t.Run(badKind, func(t *testing.T) {
 			client, nodes := fleet(t, 4)
 			hash := ethapi.Hash("0x" + strings.Repeat("ab", 32))
-			good := fixtureReceipt(t, hash, 16)
+			good := receiptAtReference(t, fixtureReceipt(t, hash, 16))
 			var other map[string]json.RawMessage
 			if err := json.Unmarshal(good, &other); err != nil {
 				t.Fatal(err)
@@ -249,9 +249,9 @@ func TestCanonicalBlockReceiptsBadElementKeepsDenominator(t *testing.T) {
 func TestCanonicalReceiptsAcceptProtectedStringEscapes(t *testing.T) {
 	for _, method := range []string{methods.MethodGetTransactionReceipt, methods.MethodGetBlockReceipts} {
 		t.Run(method, func(t *testing.T) {
-			client, nodes := fleet(t, 3)
+			client, nodes := fleet(t, 2)
 			hash := ethapi.Hash("0x" + strings.Repeat("ab", 32))
-			raw := fixtureReceipt(t, hash, 16)
+			raw := receiptAtReference(t, fixtureReceipt(t, hash, 16))
 			// Escape every protected hex string: hash, quantity, log data, and bloom.
 			escaped := json.RawMessage(strings.ReplaceAll(string(raw), `"0x`, `"\u0030x`))
 			for i, node := range nodes {
@@ -283,7 +283,7 @@ func TestCanonicalReceiptsAcceptProtectedStringEscapes(t *testing.T) {
 				ref = "0x10"
 			}
 			decision, err := callDecision(client.Call(ctx, method, ref))
-			if err != nil || decision.Status != rpc.Corroborated || len(decision.Support) != 3 || bytes.Contains(decision.Value, []byte(`\u0030x`)) {
+			if err != nil || decision.Status != rpc.Corroborated || len(decision.Support) != 2 || bytes.Contains(decision.Value, []byte(`\u0030x`)) {
 				t.Fatalf("decision = %+v err %v", decision, err)
 			}
 		})

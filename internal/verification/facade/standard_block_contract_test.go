@@ -3,6 +3,8 @@ package ethguard_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"github.com/codermaybe/ethguard"
 	"math/big"
 	"testing"
 
@@ -10,8 +12,8 @@ import (
 	"github.com/codermaybe/ethguard/internal/methods"
 )
 
-// A generic false/fullTx read may deliberately return only an identity or a
-// header. Its corroboration is not a claim of complete official Block shape.
+// Generic false/fullTx reads require a complete self-consistent header. An
+// identity-only response cannot establish an authenticated block identity.
 // Exercise all three branches through the public facade so consumer evidence
 // cannot accidentally treat the complete-object fixture as universal coverage.
 func TestStandardBlockConsumptionBranches(t *testing.T) {
@@ -45,7 +47,7 @@ func TestStandardBlockConsumptionBranches(t *testing.T) {
 			client, nodes := fleet(t, 3)
 			for _, node := range nodes {
 				node.Return(methods.MethodGetBlockByHash, tc.raw)
-				node.Return(methods.MethodGetBlockByNumber, tc.raw)
+				node.Return(methods.MethodGetBlockByNumber, full)
 			}
 			ctx := context.Background()
 			for _, request := range []struct {
@@ -56,6 +58,12 @@ func TestStandardBlockConsumptionBranches(t *testing.T) {
 				{methods.MethodGetBlockByNumber, "0x10"},
 			} {
 				result, err := client.Call(ctx, request.method, request.ref, false)
+				if tc.name == "reference" {
+					if !errors.Is(err, ethguard.ErrMalformedResponse) {
+						t.Fatalf("identity-only response accepted: %v", err)
+					}
+					continue
+				}
 				if err != nil || !result.IsCorroborated() || result.Decision == nil {
 					t.Fatalf("generic %s did not retain %s contract: %v %+v", request.method, tc.name, err, result)
 				}

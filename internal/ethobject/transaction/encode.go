@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/ethereum/go-ethereum/core/types"
-
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/ethcodec"
 	"github.com/codermaybe/ethguard/internal/ethobject/wiremask"
@@ -33,9 +31,12 @@ func encodeCanonical(raw json.RawMessage) (json.RawMessage, error) {
 	}
 	value, err := ethapi.NewGetTransactionByHashResult(json.RawMessage(key))
 	if err != nil {
-		var payload types.Transaction
-		if payloadErr := json.Unmarshal(json.RawMessage(key), &payload); errors.Is(payloadErr, types.ErrTxTypeNotSupported) {
-			return nil, errors.Join(rpc.ErrMalformedResponse, rpc.ErrUnsupportedTypedObject, payloadErr)
+		var fields map[string]json.RawMessage
+		_ = json.Unmarshal([]byte(key), &fields)
+		var kind string
+		_ = json.Unmarshal(fields["type"], &kind)
+		if n, parseErr := rpc.ParseHexQuantity(kind); parseErr == nil && n > 4 {
+			return nil, errors.Join(rpc.ErrMalformedResponse, rpc.ErrUnsupportedTypedObject, fmt.Errorf("unsupported transaction type %s", kind))
 		}
 		return nil, fmt.Errorf("%w: transaction information: %v", rpc.ErrMalformedResponse, err)
 	}

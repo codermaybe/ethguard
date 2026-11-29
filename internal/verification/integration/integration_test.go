@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/big"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -61,13 +62,15 @@ func typedReceiptProbe(ctx context.Context, client *ethguard.Client, hash ethapi
 // fleet spins up count fake nodes answering eth_chainId with nodeChainID by
 // default, wires them into one client through the public configuration path,
 // and configures the pool to enforce poolChainID (zero disables the check).
-// Extra opts tune the client like any other construction.
-func fleet(t *testing.T, nodeChainID, poolChainID uint64, count int, opts ...ethguard.Option) (*ethguard.Client, []*rpctest.Node) {
+// Optional runtime settings configure observation without changing the fixture membership.
+func fleet(t *testing.T, nodeChainID, poolChainID uint64, count int, settings ...ethguard.Config) (*ethguard.Client, []*rpctest.Node) {
 	t.Helper()
 	nodes := make([]*rpctest.Node, 0, count)
-	cfg := config.Config{ChainID: poolChainID}
+	cfg := ethguard.Config{ChainID: poolChainID}
 	for i := range count {
 		node := rpctest.NewNode(nodeChainID)
+		node.Handle(methods.MethodGetBlockByNumber, defaultReference)
+		node.Handle(methods.MethodGetBlockByHash, defaultReferenceHash)
 		t.Cleanup(node.Close)
 		nodes = append(nodes, node)
 		cfg.Upstreams = append(cfg.Upstreams, config.Upstream{
@@ -75,7 +78,15 @@ func fleet(t *testing.T, nodeChainID, poolChainID uint64, count int, opts ...eth
 			Endpoint: node.URL(),
 		})
 	}
-	client, err := ethguard.New(cfg, opts...)
+	for _, setting := range settings {
+		if setting.Logger != nil {
+			cfg.Logger = setting.Logger
+		}
+		if setting.Recorder != nil {
+			cfg.Recorder = setting.Recorder
+		}
+	}
+	client, err := ethguard.Open(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,8 +99,7 @@ func fleet(t *testing.T, nodeChainID, poolChainID uint64, count int, opts ...eth
 func balancePinnedAt(nodes []*rpctest.Node, hash string) {
 	for i, node := range nodes {
 		node.Handle("eth_getBalance", func(c rpctest.Call) (any, error) {
-			var tag string
-			if len(c.Params) == 2 && json.Unmarshal(c.Params[1], &tag) == nil && tag == hash {
+			if objectBlockHash(c) == hash {
 				return "0x64", nil // agreed balance at the anchored block
 			}
 			return fmt.Sprintf("0x%x", 100+i), nil // divergent answers elsewhere
@@ -97,28 +107,46 @@ func balancePinnedAt(nodes []*rpctest.Node, hash string) {
 	}
 }
 
-// agreeOnHead scripts every node into one common latest-block head, with
-// balances that agree only at the pinned hash.
-func agreeOnHead(nodes []*rpctest.Node) {
-	head := map[string]any{"number": "0x10", "hash": "0xabc"}
-	for _, node := range nodes {
-		node.Return("eth_getBlockByNumber", head)
-	}
-	balancePinnedAt(nodes, "0xabc")
+// referenceHeader constructs a complete header with a deterministic commitment.
+func referenceHeader(number uint64, branch byte) *types.Header {
+	return &types.Header{Number: new(big.Int).SetUint64(number), Difficulty: new(big.Int), UncleHash: types.EmptyUncleHash, TxHash: types.EmptyTxsHash, ReceiptHash: types.EmptyReceiptsHash, GasLimit: 30_000_000, Time: number * 12, Extra: []byte{branch}}
 }
 
-// scriptFinalizedHeads answers the anchor pipeline's finalized-tag query
-// per node (finalized(i)) while the plain latest tag returns latest(i).
-func scriptFinalizedHeads(t testing.TB, nodes []*rpctest.Node, latest, finalized func(i int) map[string]any) {
+func defaultReference(call rpctest.Call) (any, error) {
+	var tag string
+	if len(call.Params) == 0 || json.Unmarshal(call.Params[0], &tag) != nil {
+		return nil, rpctest.RPCError(-32602, "missing block reference")
+	}
+	n := uint64(16)
+	if tag == "earliest" {
+		n = 0
+	} else if strings.HasPrefix(tag, "0x") {
+		var err error
+		n, err = strconv.ParseUint(tag[2:], 16, 64)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return referenceHeader(n, 0), nil
+}
+
+var agreedHeadHash = referenceHeader(16, 0).Hash().Hex()
+
+func agreeOnHead(nodes []*rpctest.Node) {
+	head := referenceHeader(16, 0)
+	for _, node := range nodes {
+		node.Return(methods.MethodGetBlockByNumber, head)
+	}
+	balancePinnedAt(nodes, head.Hash().Hex())
+}
+
+func scriptFinalizedHeads(t testing.TB, nodes []*rpctest.Node, latest, finalized func(int) *types.Header) {
 	t.Helper()
 	for i, node := range nodes {
-		node.Handle("eth_getBlockByNumber", func(c rpctest.Call) (any, error) {
+		node.Handle(methods.MethodGetBlockByNumber, func(c rpctest.Call) (any, error) {
 			var tag string
-			if len(c.Params) > 0 {
-				if err := json.Unmarshal(c.Params[0], &tag); err != nil {
-					t.Errorf("decode fixture request: %v", err)
-					return nil, err
-				}
+			if len(c.Params) == 0 || json.Unmarshal(c.Params[0], &tag) != nil {
+				return nil, rpctest.RPCError(-32602, "invalid tag")
 			}
 			if tag == "finalized" {
 				return finalized(i), nil
@@ -141,7 +169,7 @@ func TestClientCorroboratesChainIDAcrossSources(t *testing.T) {
 		t.Fatalf("expected chain id 1, got %v", value)
 	}
 	decision, _ := callDecision(client.Call(ctx, methods.MethodChainID))
-	if decision.Status != rpc.Corroborated || len(decision.Support) != 3 {
+	if decision.Status != rpc.Corroborated || len(decision.Support) != t09ObservedCount(t, decision, 3) {
 		t.Fatalf("expected corroborated decision with three supporters, got %+v", decision)
 	}
 }
@@ -200,15 +228,14 @@ func TestClientMajorityToleratesMinorityDissentOnChainID(t *testing.T) {
 	}
 }
 
-func TestClientSurvivesHungSourceWithFaultEvidence(t *testing.T) {
+func TestClientSurvivesHungSourceWithNeutralCancellation(t *testing.T) {
 	client, nodes := fleet(t, 1, 0, 3)
 	nodes[1].Hang("eth_chainId", 3*time.Second)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 
-	// One fan-out: the decision view carries both the fault evidence and the
-	// value, so the hung source's collection fault is not split across two
-	// invocations.
+	// One fan-out completes with the two healthy members. The hung source
+	// keeps its fixed slot with neutral cancellation and no health penalty.
 	decision, err := callDecision(client.Call(ctx, methods.MethodChainID))
 	if err != nil {
 		t.Fatal(err)
@@ -220,8 +247,8 @@ func TestClientSurvivesHungSourceWithFaultEvidence(t *testing.T) {
 	if decision.Status != rpc.Corroborated || len(decision.Support) != 2 {
 		t.Fatalf("expected corroborated id 1 from two healthy sources, got %v %+v", value, decision)
 	}
-	if len(decision.Faults) == 0 {
-		t.Fatal("expected hung source to appear in faults")
+	if len(decision.Faults) != 0 || len(decision.Participants) != 3 || !errors.Is(decision.Sources[1].Exchange.Cause, rpc.ErrDecisionComplete) {
+		t.Fatalf("cancelled minority became fault or disappeared: %+v", decision)
 	}
 }
 
@@ -260,7 +287,7 @@ func TestClientAnchorsBalanceReadsAcrossDivergentHeads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if decision.Status != rpc.Corroborated || len(decision.Support) != 3 {
+	if decision.Status != rpc.Corroborated || len(decision.Support) != t09ObservedCount(t, decision, 3) {
 		t.Fatalf("expected anchored read to corroborate across three sources, got %+v", decision)
 	}
 
@@ -272,14 +299,14 @@ func TestClientAnchorsBalanceReadsAcrossDivergentHeads(t *testing.T) {
 			if call.Method != methods.MethodGetBalance || len(call.Params) < 2 {
 				continue
 			}
-			var tag string
-			if err := json.Unmarshal(call.Params[1], &tag); err != nil {
-				t.Fatalf("node %d received malformed tag %s", i, call.Params[1])
+			tag := objectBlockHash(call)
+			if tag == "" {
+				t.Fatalf("node %d received an unpinned reference %s", i, call.Params[1])
 			}
 			if tag == "latest" || tag == "safe" || tag == "finalized" {
 				t.Fatalf("node %d received an unrewritten moving tag %q", i, tag)
 			}
-			if tag == "0xabc" {
+			if tag == agreedHeadHash {
 				sawAnchor = true
 			}
 		}
@@ -293,9 +320,9 @@ func TestClientFailsWhenHeadsDivergeForAnchoring(t *testing.T) {
 	client, nodes := fleet(t, 1, 1, 3)
 	// Three mutually divergent heads: no cluster reaches the majority bound
 	// Q=2 of the 3-member basis, so anchor establishment fails closed.
-	nodes[0].Return("eth_getBlockByNumber", map[string]any{"number": "0x10", "hash": "0xabc"})
-	nodes[1].Return("eth_getBlockByNumber", map[string]any{"number": "0x11", "hash": "0xfirst"})
-	nodes[2].Return("eth_getBlockByNumber", map[string]any{"number": "0xf", "hash": "0xdifferent"})
+	nodes[0].Return("eth_getBlockByNumber", referenceHeader(16, 0))
+	nodes[1].Return("eth_getBlockByNumber", referenceHeader(16, 1))
+	nodes[2].Return("eth_getBlockByNumber", referenceHeader(16, 2))
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
@@ -313,10 +340,10 @@ func TestClientFailsWhenHeadsDivergeForAnchoring(t *testing.T) {
 // the divergent third head is Reject evidence rather than a conflict.
 func TestClientMajorityAnchorPinsTwoOfThreeHeads(t *testing.T) {
 	client, nodes := fleet(t, 1, 1, 3)
-	nodes[0].Return("eth_getBlockByNumber", map[string]any{"number": "0x10", "hash": "0xabc"})
-	nodes[1].Return("eth_getBlockByNumber", map[string]any{"number": "0x10", "hash": "0xabc"})
-	nodes[2].Return("eth_getBlockByNumber", map[string]any{"number": "0xf", "hash": "0xdifferent"})
-	balancePinnedAt(nodes, "0xabc")
+	nodes[0].Return("eth_getBlockByNumber", referenceHeader(16, 0))
+	nodes[1].Return("eth_getBlockByNumber", referenceHeader(16, 0))
+	nodes[2].Return("eth_getBlockByNumber", referenceHeader(16, 2))
+	balancePinnedAt(nodes, agreedHeadHash)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
@@ -324,7 +351,7 @@ func TestClientMajorityAnchorPinsTwoOfThreeHeads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if decision.Status != rpc.Corroborated || len(decision.Support) != 3 {
+	if decision.Status != rpc.Corroborated || len(decision.Support) != t09ObservedCount(t, decision, 3) {
 		t.Fatalf("expected corroborated read over the majority anchor, got %+v", decision)
 	}
 }
@@ -418,7 +445,7 @@ func TestClientClassifiesFailuresThroughPublicSentinels(t *testing.T) {
 	})
 
 	t.Run("dead fleet is all sources down", func(t *testing.T) {
-		client, err := ethguard.New(config.Config{
+		client, err := ethguard.Open(ethguard.Config{
 			Upstreams: []config.Upstream{
 				{ID: "dead-a", Endpoint: "http://127.0.0.1:1"},
 				{ID: "dead-b", Endpoint: "http://127.0.0.1:2"},
@@ -462,17 +489,17 @@ func TestClientClassifiesFailuresThroughPublicSentinels(t *testing.T) {
 		}
 	})
 
-	t.Run("fleet of unusable payloads is no valid response", func(t *testing.T) {
+	t.Run("fleet of malformed blocks is malformed response", func(t *testing.T) {
 		client, nodes := fleet(t, 1, 1, 3)
 		for _, node := range nodes {
-			node.Return("eth_getBlockByNumber", "not-a-block")
+			node.Return("eth_getBlockByHash", "not-a-block")
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
 		decision, err := callDecision(client.Call(ctx, methods.MethodGetBlockByNumber, "0x10", false))
-		if !errors.Is(err, ethguard.ErrNoValidResponse) {
-			t.Fatalf("expected ErrNoValidResponse, got %v", err)
+		if !errors.Is(err, ethguard.ErrMalformedResponse) {
+			t.Fatalf("expected ErrMalformedResponse, got %v", err)
 		}
 		if len(decision.Faults) == 0 {
 			t.Fatal("expected per-source normalize faults on decision")
@@ -513,8 +540,8 @@ func TestClientClassifiesFailuresThroughPublicSentinels(t *testing.T) {
 
 func TestClientEmitsOneDecisionEventToLogger(t *testing.T) {
 	var buf bytes.Buffer
-	client, _ := fleet(t, 1, 1, 3, ethguard.WithLogger(slog.New(
-		slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))))
+	client, _ := fleet(t, 1, 1, 3, ethguard.Config{Logger: slog.New(
+		slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
@@ -532,14 +559,13 @@ func TestClientEmitsOneDecisionEventToLogger(t *testing.T) {
 	}
 }
 
-// TestRecorderWinsOverLogger pins the documented priority: when both sinks
-// are wired, the recorder receives the events and the logger stays silent.
-func TestRecorderWinsOverLogger(t *testing.T) {
+// Both configured observers receive the same invocation independently.
+func TestRecorderAndLoggerBothReceiveEvents(t *testing.T) {
 	pm := dprom.New()
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	client, _ := fleet(t, 1, 1, 3,
-		ethguard.WithLogger(logger), ethguard.WithRecorder(pm))
+		ethguard.Config{Logger: logger}, ethguard.Config{Recorder: pm})
 	reg := promclient.NewRegistry()
 	if err := reg.Register(pm); err != nil {
 		t.Fatal(err)
@@ -550,8 +576,8 @@ func TestRecorderWinsOverLogger(t *testing.T) {
 	if _, _, err := client.ChainID(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if out := buf.String(); out != "" {
-		t.Fatalf("logger must stay silent when a recorder is wired, got:\n%s", out)
+	if out := buf.String(); !strings.Contains(out, "ethguard decision") {
+		t.Fatalf("logger was suppressed by the recorder: %s", out)
 	}
 	if got := sampleValue(t, reg, "ethguard_decisions_total",
 		map[string]string{"method": "eth_chainId", "status": "corroborated"}); got != 1 {
@@ -599,7 +625,7 @@ func sampleValue(t *testing.T, reg *promclient.Registry, name string, want map[s
 func TestClientExposesDecisionsThroughPrometheus(t *testing.T) {
 	pm := dprom.New()
 	// Identity check off so dissent reaches aggregation.
-	client, nodes := fleet(t, 1, 0, 3, ethguard.WithRecorder(pm))
+	client, nodes := fleet(t, 1, 0, 3, ethguard.Config{Recorder: pm})
 
 	reg := promclient.NewRegistry()
 	if err := reg.Register(pm); err != nil {
@@ -655,7 +681,7 @@ func TestClientExposesDecisionsThroughPrometheus(t *testing.T) {
 // the wire method it fans out with.
 func TestAnchorEventsReportUnderBoundedLabel(t *testing.T) {
 	pm := dprom.New()
-	client, nodes := fleet(t, 1, 1, 3, ethguard.WithRecorder(pm))
+	client, nodes := fleet(t, 1, 1, 3, ethguard.Config{Recorder: pm})
 	agreeOnHead(nodes)
 	reg := promclient.NewRegistry()
 	if err := reg.Register(pm); err != nil {
@@ -672,8 +698,8 @@ func TestAnchorEventsReportUnderBoundedLabel(t *testing.T) {
 		t.Fatalf("decisions_total{anchor,corroborated} = %v, want 1", got)
 	}
 
-	nodes[1].Return("eth_getBlockByNumber", map[string]any{"number": "0x11", "hash": "0xfirst"})
-	nodes[2].Return("eth_getBlockByNumber", map[string]any{"number": "0xf", "hash": "0xdifferent"})
+	nodes[1].Return("eth_getBlockByNumber", referenceHeader(16, 1))
+	nodes[2].Return("eth_getBlockByNumber", referenceHeader(16, 2))
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel2()
 	// Three mutually divergent heads leave no majority: anchoring conflicts.
@@ -704,246 +730,87 @@ func TestAnchorEventsReportUnderBoundedLabel(t *testing.T) {
 	}
 }
 
-// TestFinalizedAnchoringToleratesDivergentTips proves the availability gain
-// of conservative selection: sources sitting on different latest heads would
-// fail strict anchoring, yet agree on finalized state, so the read proceeds
-// pinned to the agreed finalized hash.
-func TestFinalizedAnchoringToleratesDivergentTips(t *testing.T) {
-	pm := dprom.New()
-	client, nodes := fleet(t, 1, 1, 3,
-		ethguard.WithRecorder(pm), ethguard.WithFinalizedAnchoring())
-	scriptFinalizedHeads(t, nodes,
-		func(i int) map[string]any {
-			return map[string]any{"number": fmt.Sprintf("0x%x", 0x65+i), "hash": fmt.Sprintf("0xtip%d", i)}
-		},
-		func(int) map[string]any { return map[string]any{"number": "0x64", "hash": "0xabc"} })
-	balancePinnedAt(nodes, "0xabc")
-	reg := promclient.NewRegistry()
-	if err := reg.Register(pm); err != nil {
-		t.Fatal(err)
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+// Finality tags are request semantics. Latest is never consulted for an
+// explicitly finalized query, and a minority cannot veto its fixed majority.
+func TestFinalizedAnchoringKeepsRequestedSemantics(t *testing.T) {
+	client, nodes := fleet(t, 1, 1, 3)
+	finalized := referenceHeader(100, 0)
+	scriptFinalizedHeads(t, nodes, func(i int) *types.Header { return referenceHeader(110, byte(i+1)) }, func(int) *types.Header { return finalized })
+	balancePinnedAt(nodes, finalized.Hash().Hex())
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	decision, err := callDecision(client.Call(ctx, methods.MethodGetBalance, "0xaddr", "latest"))
-	if err != nil {
-		t.Fatalf("expected divergent tips to anchor at agreed finalized head, got %v", err)
+	decision, err := callDecision(client.Call(ctx, methods.MethodGetBalance, t09Address, "finalized"))
+	if err != nil || decision.Reference == nil || decision.Reference.Height != 100 || decision.Reference.Tag != "finalized" {
+		t.Fatalf("reference=%+v err=%v", decision.Reference, err)
 	}
-	if decision.Status != rpc.Corroborated || len(decision.Support) != 3 {
-		t.Fatalf("expected anchored read to corroborate across three sources, got %+v", decision)
-	}
-	if got := sampleValue(t, reg, "ethguard_decisions_total",
-		map[string]string{"method": "anchor", "status": "corroborated"}); got != 1 {
-		t.Fatalf("decisions_total{anchor,corroborated} = %v, want 1", got)
-	}
-
-	// The rewrite is on the wire: pinned hash in, no moving tag anywhere.
 	for _, node := range nodes {
 		for _, call := range node.Calls() {
-			if call.Method != methods.MethodGetBalance {
-				continue
+			if call.Method == methods.MethodGetBlockByNumber && string(call.Params[0]) != `"finalized"` {
+				t.Fatalf("finalized query used another tag: %s", call.Params[0])
 			}
-			var tag string
-			if err := json.Unmarshal(call.Params[1], &tag); err == nil && (tag == "latest" || tag == "safe" || tag == "finalized") {
-				t.Fatalf("node received an unrewritten moving tag %q", tag)
+			if call.Method == methods.MethodGetBalance && objectBlockHash(call) != finalized.Hash().Hex() {
+				t.Fatalf("balance escaped finalized hash: %s", call.Params)
 			}
 		}
 	}
 }
 
-// TestFinalizedAnchoringIsolatesStaleReporter proves the freshness bound:
-// a provider whose finalized view trails far behind is excluded from pinning
-// the reference without blaming a provider for a valid but inapplicable head.
-func TestFinalizedAnchoringIsolatesStaleReporter(t *testing.T) {
-	pm := dprom.New()
-	client, nodes := fleet(t, 1, 1, 3,
-		ethguard.WithRecorder(pm), ethguard.WithFinalizedAnchoring())
-	scriptFinalizedHeads(t, nodes,
-		func(int) map[string]any { return map[string]any{"number": "0x66", "hash": "0xtip"} },
-		func(i int) map[string]any {
-			if i == 2 {
-				return map[string]any{"number": "0x2", "hash": "0xstale"} // 100 blocks behind
-			}
-			return map[string]any{"number": "0x66", "hash": "0xabc"}
-		})
-	balancePinnedAt(nodes, "0xabc")
-	reg := promclient.NewRegistry()
-	if err := reg.Register(pm); err != nil {
-		t.Fatal(err)
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+func TestFinalizedAnchoringDoesNotBlameLaggingReporter(t *testing.T) {
+	client, nodes := fleet(t, 1, 1, 3)
+	chain := commonHeads(t, nodes, []uint64{102, 102, 2})
+	balancePinnedAt(nodes, chain[102].Hash().Hex())
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	result, err := client.Call(ctx, methods.MethodGetBalance, "0xaddr", "latest")
-	if err != nil {
-		t.Fatal(err)
+	decision, err := callDecision(client.Call(ctx, methods.MethodGetBalance, t09Address, "finalized"))
+	if err != nil || decision.Reference == nil || decision.Reference.Height != 102 {
+		t.Fatalf("reference=%+v err=%v", decision.Reference, err)
 	}
-	if result.Decision == nil || result.Decision.Reference == nil {
-		t.Fatal("missing reference evidence")
-	}
-	ref := result.Decision.Reference
-	if len(ref.SourceFaults) != 0 {
-		t.Fatalf("valid stale head blamed: %+v", ref.SourceFaults)
-	}
-	var excluded int
-	for _, source := range ref.Sources {
-		if source.Answer.Interpretation.State == rpc.InterpretationExcluded {
-			excluded++
-		}
-	}
-	if excluded != 1 {
-		t.Fatalf("stale exclusion evidence = %+v", ref.Sources)
-	}
-	families, err := reg.Gather()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, family := range families {
-		if family.GetName() != "ethguard_faults_total" {
-			continue
-		}
-		for _, metric := range family.Metric {
-			for _, label := range metric.Label {
-				if label.GetName() == "method" && label.GetValue() == "anchor" && metric.GetCounter().GetValue() != 0 {
-					t.Fatalf("stale head recorded as anchor fault: %v", metric)
-				}
-			}
+	for _, fault := range decision.Reference.SourceFaults {
+		if strings.Contains(fault.Err.Error(), "stale") {
+			t.Fatalf("valid lagging source blamed: %+v", fault)
 		}
 	}
 }
 
-// TestFinalizedAnchoringRejectsForkAtPinnedHeight proves dissent at the
-// chosen height still fails closed: two hashes claimed for one finalized
-// height are a fork signal, not something to vote over.
-func TestFinalizedAnchoringRejectsForkAtPinnedHeight(t *testing.T) {
-	client, nodes := fleet(t, 1, 1, 3, ethguard.WithFinalizedAnchoring())
-	hashA := "0x" + strings.Repeat("aa", 32)
-	hashB := "0x" + strings.Repeat("bb", 32)
-	scriptFinalizedHeads(t, nodes,
-		func(int) map[string]any { return map[string]any{"number": "0x66", "hash": "0xtip"} },
-		func(i int) map[string]any {
-			if i < 2 {
-				return map[string]any{"number": "0x64", "hash": hashA}
-			}
-			return map[string]any{"number": "0x64", "hash": hashB}
-		})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	_, err := client.Call(ctx, methods.MethodGetBalance, "0xaddr", "latest")
-	if !errors.Is(err, rpc.ErrConflict) {
-		t.Fatalf("expected conflict on finalized fork, got %v", err)
-	}
-	if got := strings.Count(err.Error(), "anchor:"); got != 1 {
-		t.Fatalf("expected exactly one anchor prefix, got %d in %q", got, err)
-	}
-	// Fail-before-fan-out: the balance read must never reach the wire.
-	for i, node := range nodes {
-		for _, call := range node.Calls() {
-			if call.Method == methods.MethodGetBalance {
-				t.Fatalf("node %d received a balance read despite unresolved anchor", i)
-			}
-		}
-	}
-}
-
-// TestTipTrackingScopesLatestEstablishmentSeparatelyFromPinnedBusiness proves
-// the request-level freshness contract end to end. Stateless reads are exempt.
-// A latest reference establishment skips the lagging source, then the prepared
-// business read is pinned and contacts the complete fixed voting basis.
-func TestTipTrackingScopesLatestEstablishmentSeparatelyFromPinnedBusiness(t *testing.T) {
-	client, nodes := fleet(t, 1, 1, 3, ethguard.WithTipTracking(20*time.Millisecond, 16))
-	for i, node := range nodes {
-		height := fmt.Sprintf("0x%x", 100)
+func TestFinalizedAnchoringAcceptsFixedMajorityDespiteMinorityFork(t *testing.T) {
+	client, nodes := fleet(t, 1, 1, 3)
+	head := referenceHeader(100, 0)
+	scriptFinalizedHeads(t, nodes, func(int) *types.Header { return referenceHeader(110, 0) }, func(i int) *types.Header {
 		if i == 2 {
-			height = "0x10" // 80+ blocks behind
+			return referenceHeader(100, 1)
 		}
-		node.Return("eth_blockNumber", height)
-		node.Return("eth_getBlockByNumber", map[string]any{
-			"number": "0x64",
-			"hash":   "0xabc",
-		})
-	}
-	balancePinnedAt(nodes, "0xabc")
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		return head
+	})
+	balancePinnedAt(nodes, head.Hash().Hex())
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-
-	// First contact warms every source because probes never dial. ChainID has
-	// no block reference and therefore remains exempt from latest-tip gating.
-	if decision, err := callDecision(client.Call(ctx, methods.MethodChainID)); err != nil || len(decision.Support) != 3 {
-		t.Fatalf("stateless read did not use the complete basis: %+v %v", decision.Support, err)
-	}
-	waitSampledTips(t, client, []uint64{100, 100, 16})
-	before := make([]int, len(nodes))
-	for i, node := range nodes {
-		before[i] = len(node.Calls())
-	}
-
-	decision, err := callDecision(client.Call(ctx, methods.MethodGetBalance, "0xaddr", "latest"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if decision.Status != rpc.Corroborated || len(decision.Support) != 3 {
-		t.Fatalf("pinned business read did not use the complete basis: %+v", decision)
-	}
-
-	var laggingHeadCalls, laggingBalanceCalls int
-	for _, call := range nodes[2].Calls()[before[2]:] {
-		switch call.Method {
-		case methods.MethodGetBlockByNumber:
-			laggingHeadCalls++
-		case methods.MethodGetBalance:
-			laggingBalanceCalls++
-			var tag string
-			if len(call.Params) != 2 || json.Unmarshal(call.Params[1], &tag) != nil || tag != "0xabc" {
-				t.Fatalf("lagging source received unpinned business request: %+v", call)
-			}
-		}
-	}
-	if laggingHeadCalls != 0 {
-		t.Fatalf("latest establishment contacted lagging source %d times", laggingHeadCalls)
-	}
-	if laggingBalanceCalls != 1 {
-		t.Fatalf("pinned business round contacted lagging source %d times, want 1", laggingBalanceCalls)
-	}
-
-	// Catching up plus one probe restores eligibility for the next latest
-	// establishment without changing membership, threshold, or request replay.
-	nodes[2].Return("eth_blockNumber", "0x65")
-	waitSampledTips(t, client, []uint64{100, 100, 101})
-	beforeLaggard := len(nodes[2].Calls())
-	if _, err := client.Call(ctx, methods.MethodGetBalance, "0xaddr", "latest"); err != nil {
-		t.Fatal(err)
-	}
-	var recoveredHeadCalls int
-	for _, call := range nodes[2].Calls()[beforeLaggard:] {
-		if call.Method == methods.MethodGetBlockByNumber {
-			recoveredHeadCalls++
-		}
-	}
-	if recoveredHeadCalls == 0 {
-		t.Fatal("recovered source was not readmitted to latest establishment")
+	decision, err := callDecision(client.Call(ctx, methods.MethodGetBalance, t09Address, "finalized"))
+	if err != nil || decision.Reference == nil || decision.Reference.Hash != head.Hash().Hex() || len(decision.Reference.Support) != 2 {
+		t.Fatalf("reference=%+v err=%v", decision.Reference, err)
 	}
 }
 
-func waitSampledTips(t *testing.T, client *ethguard.Client, expected []uint64) {
-	t.Helper()
-	deadline := time.After(3 * time.Second)
-	tick := time.NewTicker(5 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		sources := client.Sources()
-		ready := len(sources) == len(expected)
-		for i, source := range sources {
-			ready = ready && !source.Health.TipObservedAt.IsZero() && source.Health.TipHeight == expected[i]
-		}
-		if ready {
-			return
-		}
-		select {
-		case <-deadline:
-			t.Fatalf("tip sampler did not observe %v: %+v", expected, sources)
-		case <-tick.C:
+// Ordinary reads and Status must not start an idle background tip sampler.
+func TestOrdinaryUseDoesNotStartIdleTipPolling(t *testing.T) {
+	client, nodes := fleet(t, 1, 1, 3)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, _, err := client.ChainID(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for range 10 {
+		_ = client.Status()
+	}
+	select {
+	case <-time.After(50 * time.Millisecond):
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	for _, node := range nodes {
+		for _, call := range node.Calls() {
+			if call.Method != methods.MethodChainID {
+				t.Fatalf("ordinary use started background request: %+v", call)
+			}
 		}
 	}
 }
@@ -1005,7 +872,7 @@ func TestGasPriceAgreementStaysSelected(t *testing.T) {
 	if decision.Status != rpc.Selected {
 		t.Fatalf("unanimous variable result must stay selected, got %v", decision.Status)
 	}
-	if len(decision.Support) != 3 || decision.Reject != nil {
+	if len(decision.Support) != t09ObservedCount(t, decision, 3) || decision.Reject != nil {
 		t.Fatalf("expected the whole fleet in support, got %+v", decision)
 	}
 	if value.Int64() <= 0 {
@@ -1073,7 +940,7 @@ func TestSyncingReportsConsultedSourceState(t *testing.T) {
 // -race, mixing plain and anchored reads through one sink.
 func TestClientHandlesConcurrentCallsUnderSharedRecorder(t *testing.T) {
 	pm := dprom.New()
-	client, nodes := fleet(t, 1, 1, 3, ethguard.WithRecorder(pm))
+	client, nodes := fleet(t, 1, 1, 3, ethguard.Config{Recorder: pm})
 	agreeOnHead(nodes)
 
 	const workers = 6
@@ -1118,7 +985,7 @@ func receiptFixture(txHash string) map[string]any {
 	return map[string]any{
 		"transactionHash":   txHash,
 		"transactionIndex":  "0x1",
-		"blockHash":         "0x" + strings.Repeat("11", 32),
+		"blockHash":         agreedHeadHash,
 		"blockNumber":       "0x10",
 		"from":              "0x" + strings.Repeat("aa", 20),
 		"to":                "0x" + strings.Repeat("bb", 20),
@@ -1147,7 +1014,7 @@ func TestClientCorroboratesReceiptAcrossSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	decision, _ := callDecision(client.Call(ctx, methods.MethodGetTransactionReceipt, txHash))
-	if string(receipt.TransactionHash) != txHash || decision.Status != rpc.Corroborated || len(decision.Support) != 3 {
+	if string(receipt.TransactionHash) != txHash || decision.Status != rpc.Corroborated || len(decision.Support) != t09ObservedCount(t, decision, 3) {
 		t.Fatalf("expected corroborated receipt across three sources, got %+v %+v", receipt, decision)
 	}
 
@@ -1186,7 +1053,7 @@ func TestClientAttachesReceiptExtensionsToDecision(t *testing.T) {
 		t.Fatalf("extensions = %#v, want one extension", decision.Extensions)
 	}
 	extension := decision.Extensions.Fields[0]
-	if extension.Kind != rpc.AcceptedExtension || extension.Path != "/l1Fee" || len(extension.Sources) != 3 {
+	if extension.Kind != rpc.AcceptedExtension || extension.Path != "/l1Fee" || len(extension.Sources) != len(decision.Support) {
 		t.Fatalf("extension = %#v", extension)
 	}
 	if extension.CoreObjectFingerprint == "" {
@@ -1257,7 +1124,7 @@ func TestClientCorroboratesReceiptAbsenceAsNotFound(t *testing.T) {
 	// Unanimous null is corroborated agreement at aggregation; the typed
 	// boundary maps that absence to ethereum.NotFound while the decision view
 	// retains the 3-source agreement on Status/Support/Value.
-	if decision.Status != rpc.Corroborated || len(decision.Support) != 3 {
+	if decision.Status != rpc.Corroborated || len(decision.Support) != t09ObservedCount(t, decision, 3) {
 		t.Fatalf("expected corroborated null agreement behind the NotFound mapping, got %+v", decision)
 	}
 }
@@ -1358,7 +1225,7 @@ func signedTxFixture(t *testing.T, mined bool) json.RawMessage {
 	obj["from"] = json.RawMessage(fmt.Sprintf("%q", crypto.PubkeyToAddress(key.PublicKey).Hex()))
 	if mined {
 		obj["blockNumber"] = json.RawMessage(`"0x10"`)
-		obj["blockHash"] = json.RawMessage(`"0x0000000000000000000000000000000000000000000000000000000000000001"`)
+		obj["blockHash"], _ = json.Marshal(agreedHeadHash)
 		obj["blockTimestamp"] = json.RawMessage(`"0x1"`)
 		obj["transactionIndex"] = json.RawMessage(`"0x0"`)
 	} else {
@@ -1391,7 +1258,7 @@ func TestClientCorroboratesTransactionByHash(t *testing.T) {
 		t.Fatal(err)
 	}
 	decision, _ := callDecision(client.Call(ctx, methods.MethodGetTransactionByHash, want.Hash().Hex()))
-	if typedTransactionBridge(t, tx).Hash() != want.Hash() || decision.Status != rpc.Corroborated || len(decision.Support) != 3 {
+	if typedTransactionBridge(t, tx).Hash() != want.Hash() || decision.Status != rpc.Corroborated || len(decision.Support) != t09ObservedCount(t, decision, 3) {
 		t.Fatalf("expected corroborated transaction across three sources, got %+v %+v", tx, decision)
 	}
 }
@@ -1458,21 +1325,23 @@ func TestClientMapsTransactionAbsenceToNotFound(t *testing.T) {
 func TestClientPinsBlockReceiptsToCorroboratedReference(t *testing.T) {
 	client, nodes := fleet(t, 1, 1, 3)
 	receipt := receiptFixture("0x" + strings.Repeat("42", 32))
-	receipt["blockHash"] = "0x" + strings.Repeat("ab", 32)
+	receipt["blockHash"] = agreedHeadHash
 	receipt["blockNumber"] = "0x10"
 	receipts := []any{receipt}
 	for _, node := range nodes {
-		node.Return("eth_getBlockByNumber", map[string]any{"number": "0x10", "hash": "0x" + strings.Repeat("ab", 32)})
+		node.Return("eth_getBlockByNumber", referenceHeader(16, 0))
 		node.Handle(methods.MethodGetBlockReceipts, func(c rpctest.Call) (any, error) {
-			var ref string
-			if err := json.Unmarshal(c.Params[0], &ref); err != nil {
+			var pin struct {
+				BlockHash string `json:"blockHash"`
+			}
+			if err := json.Unmarshal(c.Params[0], &pin); err != nil {
 				t.Errorf("decode fixture request: %v", err)
 				return nil, err
 			}
-			if ref == "0x"+strings.Repeat("ab", 32) {
+			if pin.BlockHash == agreedHeadHash {
 				return receipts, nil
 			}
-			return fmt.Sprintf("unpinned reference %s", ref), nil // divergence for anything unrewritten
+			return fmt.Sprintf("unpinned reference %s", c.Params[0]), nil // divergence for anything unrewritten
 		})
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -1482,7 +1351,7 @@ func TestClientPinsBlockReceiptsToCorroboratedReference(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if decision.Status != rpc.Corroborated || len(decision.Support) != 3 {
+	if decision.Status != rpc.Corroborated || len(decision.Support) != t09ObservedCount(t, decision, 3) {
 		t.Fatalf("expected anchored receipts read to corroborate across three sources, got %+v", decision)
 	}
 	for i, node := range nodes {
@@ -1490,8 +1359,10 @@ func TestClientPinsBlockReceiptsToCorroboratedReference(t *testing.T) {
 			if call.Method != methods.MethodGetBlockReceipts {
 				continue
 			}
-			var ref string
-			if err := json.Unmarshal(call.Params[0], &ref); err != nil || ref == "latest" || ref == "safe" || ref == "finalized" {
+			var pin struct {
+				BlockHash string `json:"blockHash"`
+			}
+			if err := json.Unmarshal(call.Params[0], &pin); err != nil || pin.BlockHash != agreedHeadHash {
 				t.Fatalf("node %d received unrewritten reference %s", i, call.Params[0])
 			}
 		}
@@ -1562,7 +1433,7 @@ func TestClientCorroboratesNetVersionAcrossSpellings(t *testing.T) {
 		t.Fatal(err)
 	}
 	decision, _ := callDecision(client.Call(ctx, methods.MethodNetVersion))
-	if version.Int64() != 1 || decision.Status != rpc.Corroborated || len(decision.Support) != 3 {
+	if version.Int64() != 1 || decision.Status != rpc.Corroborated || len(decision.Support) != t09ObservedCount(t, decision, 3) {
 		t.Fatalf("expected cross-spelling net_version agreement to corroborate, got %v %+v", version, decision)
 	}
 }
@@ -1625,7 +1496,7 @@ func TestClientBlockNumberDerivesFromCorroboratedReference(t *testing.T) {
 		}
 	})
 
-	t.Run("rejects a fetched block that does not match the anchor", func(t *testing.T) {
+	t.Run("projects the validated reference without a second fetch", func(t *testing.T) {
 		client, nodes := fleet(t, 1, 1, 3)
 		anchored := fixtureBlock(t, 16)
 		wrong := fixtureBlock(t, 17)
@@ -1636,18 +1507,24 @@ func TestClientBlockNumberDerivesFromCorroboratedReference(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
-		if _, _, err := client.BlockNumber(ctx); !errors.Is(err, ethguard.ErrMalformedResponse) {
-			t.Fatalf("expected ErrMalformedResponse for block outside the anchor, got %v", err)
+		if height, _, err := client.BlockNumber(ctx); err != nil || height != 16 {
+			t.Fatalf("validated reference projection=%d err=%v", height, err)
 		}
+		for _, node := range nodes {
+			if countMethod(node.Calls(), methods.MethodGetBlockByHash) != 0 {
+				t.Fatal("redundant block fetch after validated reference")
+			}
+		}
+
 	})
 
 	t.Run("divergent tips fail closed through anchor establishment", func(t *testing.T) {
 		client, nodes := fleet(t, 1, 1, 3)
 		// Three mutually divergent heads: no majority cluster exists, so the
 		// anchor establishment itself conflicts.
-		nodes[0].Return("eth_getBlockByNumber", map[string]any{"number": "0x10", "hash": "0xabc"})
-		nodes[1].Return("eth_getBlockByNumber", map[string]any{"number": "0x11", "hash": "0xfirst"})
-		nodes[2].Return("eth_getBlockByNumber", map[string]any{"number": "0xf", "hash": "0xdifferent"})
+		nodes[0].Return("eth_getBlockByNumber", referenceHeader(16, 0))
+		nodes[1].Return("eth_getBlockByNumber", referenceHeader(16, 1))
+		nodes[2].Return("eth_getBlockByNumber", referenceHeader(16, 2))
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
@@ -1700,8 +1577,7 @@ func balanceDissentAt(nodes []*rpctest.Node, hash, want, dissent string) {
 	for i, node := range nodes {
 		agree := i < 3
 		node.Handle("eth_getBalance", func(c rpctest.Call) (any, error) {
-			var tag string
-			if len(c.Params) == 2 && json.Unmarshal(c.Params[1], &tag) == nil && tag == hash {
+			if objectBlockHash(c) == hash {
 				if agree {
 					return want, nil
 				}
@@ -1718,7 +1594,7 @@ func balanceDissentAt(nodes []*rpctest.Node, hash, want, dissent string) {
 func TestClientDynamicMajorityCoversAnchoredStateReads(t *testing.T) {
 	client, nodes := fleet(t, 1, 1, 5)
 	agreeOnHead(nodes) // anchor establishment still sees full agreement
-	balanceDissentAt(nodes, "0xabc", "0x64", "0x65")
+	balanceDissentAt(nodes, agreedHeadHash, "0x64", "0x65")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
@@ -1726,7 +1602,7 @@ func TestClientDynamicMajorityCoversAnchoredStateReads(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dynamic majority should resolve the anchored read over dissent: %v", err)
 	}
-	if decision.Status != rpc.Corroborated || len(decision.Support) != 3 {
+	if decision.Status != rpc.Corroborated || len(decision.Support) != 3 || len(decision.Participants) != 5 || decision.Adjudication.Required != 3 {
 		t.Fatalf("expected a corroborated 3-source cluster, got %+v", decision)
 	}
 	if string(decision.Value) != `"0x64"` {
@@ -1739,8 +1615,7 @@ func TestClientDynamicMajorityCoversAnchoredStateReads(t *testing.T) {
 func callAt(nodes []*rpctest.Node, hash, want string) {
 	for _, node := range nodes {
 		node.Handle("eth_call", func(c rpctest.Call) (any, error) {
-			var tag string
-			if len(c.Params) == 2 && json.Unmarshal(c.Params[1], &tag) == nil && tag == hash {
+			if objectBlockHash(c) == hash {
 				return want, nil
 			}
 			return nil, rpctest.RPCError(-32000, "execution reverted")
@@ -1751,7 +1626,7 @@ func callAt(nodes []*rpctest.Node, hash, want string) {
 func TestClientCorroboratesCallOutcomeAcrossSources(t *testing.T) {
 	client, nodes := fleet(t, 1, 1, 3)
 	agreeOnHead(nodes)
-	callAt(nodes, "0xabc", "0xdeadbeef")
+	callAt(nodes, agreedHeadHash, "0xdeadbeef")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
@@ -1762,7 +1637,7 @@ func TestClientCorroboratesCallOutcomeAcrossSources(t *testing.T) {
 	if decision.Status != rpc.Corroborated || string(decision.Value) != `"0xdeadbeef"` {
 		t.Fatalf("expected corroborated call result, got %+v", decision)
 	}
-	if decision.BlockRef != "0xabc" {
+	if decision.BlockRef != agreedHeadHash {
 		t.Fatalf("expected the anchored rewrite recorded as block ref, got %q", decision.BlockRef)
 	}
 }
@@ -1773,7 +1648,7 @@ func (events decisionEvents) RecordDecision(event observe.DecisionEvent) { event
 
 func TestClientCorroboratedRevertIsAnObservation(t *testing.T) {
 	events := make(decisionEvents, 8)
-	client, nodes := fleet(t, 1, 1, 3, ethguard.WithRecorder(events))
+	client, nodes := fleet(t, 1, 1, 3, ethguard.Config{Recorder: events})
 	agreeOnHead(nodes)
 	for _, node := range nodes {
 		node.Fail("eth_call", -32000, "execution reverted")
@@ -1819,7 +1694,7 @@ func TestClientCorroboratedRevertIsAnObservation(t *testing.T) {
 func TestClientMajorityResolvesCallClassSplit(t *testing.T) {
 	client, nodes := fleet(t, 1, 1, 3)
 	agreeOnHead(nodes)
-	callAt(nodes, "0xabc", "0xdeadbeef") // two sources answer; the third reverts below
+	callAt(nodes, agreedHeadHash, "0xdeadbeef") // two sources answer; the third reverts below
 	nodes[2].Handle("eth_call", func(c rpctest.Call) (any, error) {
 		return nil, rpctest.RPCError(-32000, "execution reverted")
 	})
@@ -1842,8 +1717,7 @@ func TestEstimateGasIsAnchoredMedian(t *testing.T) {
 	for i, node := range nodes {
 		want := estimates[i]
 		node.Handle("eth_estimateGas", func(c rpctest.Call) (any, error) {
-			var tag string
-			if len(c.Params) == 2 && json.Unmarshal(c.Params[1], &tag) == nil && tag == "0xabc" {
+			if objectBlockHash(c) == agreedHeadHash {
 				return want, nil
 			}
 			return nil, rpctest.RPCError(-32000, "execution reverted")
@@ -1868,7 +1742,7 @@ func TestGetLogsPinsTheFilterRangeOnTheWire(t *testing.T) {
 		"address": "0x0000000000000000000000000000000000000001",
 		"topics":  []string{}, "data": "0x", "blockNumber": "0x10",
 		"transactionHash":  "0x0000000000000000000000000000000000000000000000000000000000000001",
-		"transactionIndex": "0x0", "blockHash": "0x0000000000000000000000000000000000000000000000000000000000000002",
+		"transactionIndex": "0x0", "blockHash": agreedHeadHash,
 		"logIndex": "0x0", "removed": false,
 	}}
 	for _, node := range nodes {
@@ -1880,10 +1754,10 @@ func TestGetLogsPinsTheFilterRangeOnTheWire(t *testing.T) {
 			if err := json.Unmarshal(c.Params[0], &filter); err != nil {
 				return nil, rpctest.RPCError(-32602, "malformed filter")
 			}
-			if filter["fromBlock"] == "0x10" && filter["toBlock"] == "0x10" {
+			if filter["blockHash"] == agreedHeadHash && filter["fromBlock"] == nil && filter["toBlock"] == nil {
 				return logs, nil
 			}
-			return nil, rpctest.RPCError(-32602, "range was not pinned to the corroborated height")
+			return nil, rpctest.RPCError(-32602, "range was not pinned to the corroborated block identity")
 		})
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -1900,11 +1774,11 @@ func TestGetLogsPinsTheFilterRangeOnTheWire(t *testing.T) {
 
 func TestFeeHistoryPinsNewestToTheCorroboratedHeight(t *testing.T) {
 	client, nodes := fleet(t, 1, 1, 3)
-	agreeOnHead(nodes) // head fixture: number 0x10, hash 0xabc
+	installFeePath(nodes)
 	fixture := map[string]any{
-		"oldestBlock":   "0xf",
-		"baseFeePerGas": []string{"0x1", "0x2", "0x3", "0x4"},
-		"gasUsedRatio":  []float64{0.5, 0.6, 0.7},
+		"oldestBlock":   "0xe",
+		"baseFeePerGas": []string{"0x0", "0x1", "0x2", "0x3"},
+		"gasUsedRatio":  []float64{0, 0.5, 0.25},
 	}
 	for _, node := range nodes {
 		node.Handle("eth_feeHistory", func(c rpctest.Call) (any, error) {
@@ -1926,46 +1800,27 @@ func TestFeeHistoryPinsNewestToTheCorroboratedHeight(t *testing.T) {
 	if decision.Status != rpc.Corroborated || decision.BlockRef != "0x10" {
 		t.Fatalf("expected corroborated height-pinned history, got %+v", decision)
 	}
-	if history.OldestBlock != "0xf" || len(history.BaseFeePerGas) != 4 {
+	if history.OldestBlock != "0xe" || len(history.BaseFeePerGas) != 4 {
 		t.Fatalf("unexpected decoded history: %+v", history)
 	}
 }
 
-// TestConfigPresetSpellingSelectsTheSameStrategy pins decision 0004's
-// normalization: "STRICT" passes validation and must select the strict
-// strategy, not silently flip to the finalized preset. Divergent latest
-// heads conflict under strict anchoring and would succeed under finalized.
-func TestConfigPresetSpellingSelectsTheSameStrategy(t *testing.T) {
-	cfg := config.Config{ChainID: 1, Anchoring: &config.AnchoringConfig{Preset: "STRICT"}}
-	nodes := make([]*rpctest.Node, 0, 3)
-	for i := range 3 {
-		node := rpctest.NewNode(1)
-		t.Cleanup(node.Close)
-		nodes = append(nodes, node)
-		cfg.Upstreams = append(cfg.Upstreams, config.Upstream{
-			ID:       fmt.Sprintf("node-%c", 'a'+i),
-			Endpoint: node.URL(),
-		})
-	}
-	scriptFinalizedHeads(t, nodes,
-		func(i int) map[string]any { // divergent latest heads
-			return map[string]any{"number": fmt.Sprintf("0x%x", 16-i), "hash": fmt.Sprintf("0xhead%d", i)}
-		},
-		func(int) map[string]any { // one common finalized head
-			return map[string]any{"number": "0x8", "hash": "0xdead"}
-		},
-	)
-	client, err := ethguard.New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(client.Close)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+// A failed latest query must never be silently reinterpreted as finalized.
+func TestLatestDoesNotFallBackToFinalized(t *testing.T) {
+	client, nodes := fleet(t, 1, 1, 3)
+	scriptFinalizedHeads(t, nodes, func(i int) *types.Header { return referenceHeader(16, byte(i+1)) }, func(int) *types.Header { return referenceHeader(8, 0) })
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-
-	_, err = client.Call(ctx, methods.MethodGetBalance, "0xaddr", "latest")
+	_, err := client.Call(ctx, methods.MethodGetBalance, t09Address, "latest")
 	if !errors.Is(err, ethguard.ErrConflict) {
-		t.Fatalf("expected strict anchoring to fail closed on divergent heads, got %v", err)
+		t.Fatalf("expected conflict, got %v", err)
+	}
+	for _, node := range nodes {
+		for _, call := range node.Calls() {
+			if call.Method == methods.MethodGetBlockByNumber && string(call.Params[0]) == `"finalized"` {
+				t.Fatal("latest fell back to finalized")
+			}
+		}
 	}
 }
 
@@ -2004,20 +1859,13 @@ func TestClientResolvesNewMethods(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	t.Run("eth_blockNumber lower median", func(t *testing.T) {
-		nodes[0].Return("eth_blockNumber", "0x10")
-		nodes[1].Return("eth_blockNumber", "0x20")
-		nodes[2].Return("eth_blockNumber", "0x18")
-
+	t.Run("eth_blockNumber common reference projection", func(t *testing.T) {
+		for _, node := range nodes {
+			node.Return("eth_blockNumber", "0xffff")
+		}
 		d, err := callDecision(client.Call(ctx, "eth_blockNumber"))
-		if err != nil {
-			t.Fatalf("call failed: %v", err)
-		}
-		if d.Status != rpc.Selected {
-			t.Fatalf("status = %v, want Selected", d.Status)
-		}
-		if string(d.Value) != `"0x18"` {
-			t.Fatalf("value = %s, want %s", d.Value, `"0x18"`)
+		if err != nil || d.Status != rpc.Corroborated || string(d.Value) != `"0x10"` || d.Reference == nil || d.Reference.Height != 16 {
+			t.Fatalf("projection=%+v err=%v", d, err)
 		}
 	})
 
@@ -2040,13 +1888,10 @@ func TestClientResolvesNewMethods(t *testing.T) {
 	})
 
 	t.Run("eth_createAccessList anchored corroboration", func(t *testing.T) {
-		headHash := "0x" + strings.Repeat("aa", 32)
+		head := referenceHeader(1, 0)
 		// All nodes answer head block for anchoring
 		for _, n := range nodes {
-			n.Return("eth_getBlockByNumber", map[string]any{
-				"number": "0x1",
-				"hash":   headHash,
-			})
+			n.Return("eth_getBlockByNumber", head)
 			n.Return("eth_createAccessList", map[string]any{
 				"accessList": []map[string]any{
 					{

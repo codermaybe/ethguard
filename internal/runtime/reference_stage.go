@@ -7,7 +7,6 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/aggregator"
 	"github.com/codermaybe/ethguard/internal/pool"
-	"github.com/codermaybe/ethguard/internal/reference"
 	"github.com/codermaybe/ethguard/internal/rpcengine"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
@@ -17,17 +16,12 @@ import (
 // client's reference stage.
 type ReferenceStageConfig struct {
 	Pool     *pool.Pool
-	MaxLag   uint64
 	Timeout  time.Duration
 	Recorder observe.Recorder
-	// FinalizedStrategy selects the candidate-selection algorithm for the
-	// finalized tag. The default (false) establishes every tag through the
-	// strict head algorithm, which is the strict-anchor client's behavior.
-	FinalizedStrategy bool
 }
 
 // ReferenceStage implements the aggregator-owned establishment seam over the
-// two establishment algorithms. One stage is constructed per client; each
+// shared common-path selection algorithm. One stage is constructed per client; each
 // establishment runs on the invoking invocation's frozen basis, so the
 // reference rounds and the business round share members, thresholds, and
 // error assembly — the same assembly the facade's resolver service runs,
@@ -36,26 +30,13 @@ type ReferenceStageConfig struct {
 // that evidence visible to the decision and never starts the business
 // fan-out without its reference.
 type ReferenceStage struct {
-	pool    *pool.Pool
-	maxLag  uint64
-	timeout time.Duration
-	rec     observe.Recorder
-	// finalized selects the candidate algorithm for the finalized tag.
-	finalized bool
-	// strict is the round the strict levels drive.
+	pool   *pool.Pool
 	strict *StrictHeadEstablishment
 }
 
-// NewReferenceStage builds the client's establishment stage.
+// NewReferenceStage builds the client's common-path reference stage.
 func NewReferenceStage(cfg ReferenceStageConfig) *ReferenceStage {
-	return &ReferenceStage{
-		pool:      cfg.Pool,
-		maxLag:    cfg.MaxLag,
-		timeout:   cfg.Timeout,
-		rec:       cfg.Recorder,
-		finalized: cfg.FinalizedStrategy,
-		strict:    NewStrictHeadEstablishment(cfg.Pool, cfg.Recorder, cfg.Timeout),
-	}
+	return &ReferenceStage{pool: cfg.Pool, strict: NewStrictHeadEstablishment(cfg.Pool, cfg.Recorder, cfg.Timeout)}
 }
 
 var _ aggregator.ReferenceStage = (*ReferenceStage)(nil)
@@ -80,6 +61,8 @@ func (s *ReferenceStage) Establish(ctx context.Context, invocation rpcengine.Inv
 }
 
 func (s *ReferenceStage) establish(ctx context.Context, invocation rpcengine.Invocation, request rpc.ReferenceRequest, purpose rpcengine.ReferencePurpose) (*rpc.ReferenceEvidence, error) {
+	ctx, cancel := pool.OperationContext(ctx)
+	defer cancel()
 	if !request.IsValid() {
 		return nil, fmt.Errorf("reference: unknown reference kind %q: %w", request.Kind, rpc.ErrInvalidRequest)
 	}
@@ -95,23 +78,13 @@ func (s *ReferenceStage) establish(ctx context.Context, invocation rpcengine.Inv
 		emissions  []pool.Emission
 		collectErr error
 	)
-	// The finalized strategy pins the default reference (latest) at the
-	// finalized level too — that is the conservative preset's whole point.
-	useFinalizedAlgorithm := s.finalized && request.Kind != rpc.ReferenceSafe
-	switch {
-	case useFinalizedAlgorithm:
-		// The finalized establishment keeps the snapshot's floor and mode,
-		// exactly as the facade path does. The reader wrapper records both
-		// selection and confirmation observations on this invocation's trail.
-		snapshot := invocation.Basis().Corroboration
-		reader := capturedHeadReader{inner: NewPoolHeadReader(s.pool, members), invocation: invocation}
-		ref, err = reference.Finalized(ctx, reader, MethodHeadCodec{}, s.maxLag, snapshot.Floor, snapshot.Mode, s.timeout, s.rec)
-	case request.Kind == rpc.ReferenceLatest || request.Kind == rpc.ReferenceSafe || request.Kind == rpc.ReferenceFinalized:
+	switch request.Kind {
+	case rpc.ReferenceLatest, rpc.ReferenceSafe, rpc.ReferenceFinalized, rpc.ReferenceHeight:
 		// The strict level rides the shared establishment engine: same
 		// members, same snapshot, same assembly as the facade's resolver
 		// service.
 		snapshot := invocation.Basis().Corroboration
-		round, roundErr := s.strict.establish(ctx, members, snapshot, string(request.Kind), purpose)
+		round, roundErr := s.strict.establish(ctx, members, snapshot, request.Spelling(), purpose)
 		ref, emissions, err = round.reference, round.emissions, roundErr
 		collectErr = round.collectErr
 	default:
@@ -124,9 +97,9 @@ func (s *ReferenceStage) establish(ctx context.Context, invocation rpcengine.Inv
 	}
 	// The evidence records the requested tag: latest rides as the default
 	// reference with no tag, every other level names itself.
-	ref.Tag = taggedOriginTag(string(request.Kind))
+	ref.Tag = taggedOriginTag(request.Spelling())
 	if err == nil {
-		err = rpcengine.ValidateReferenceEvidence(purpose, invocation.Basis(), string(request.Kind), ref)
+		err = rpcengine.ValidateReferenceEvidence(purpose, invocation.Basis(), request.Spelling(), ref)
 	}
 	if err != nil {
 		// A failed establishment hands back the evidence it formed: the
@@ -134,6 +107,16 @@ func (s *ReferenceStage) establish(ctx context.Context, invocation rpcengine.Inv
 		// business fan-out. The evidence records the requested tag; the
 		// caller's wrapper owns the "anchor:" prefix.
 		return &ref, err
+	}
+	if request.RangeEnd != nil {
+		end, endErr := s.establish(ctx, invocation, *request.RangeEnd, purpose)
+		ref.RangeEnd = end
+		if endErr != nil {
+			return &ref, endErr
+		}
+		if end.Height < ref.Height {
+			return &ref, fmt.Errorf("%w: range begins after its frozen upper endpoint", rpc.ErrInvalidRequest)
+		}
 	}
 	// The evidence is the caller's: the business read resolves against the
 	// established reference on the same basis, and the caller attaches it to

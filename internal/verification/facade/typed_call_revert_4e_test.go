@@ -201,17 +201,17 @@ func assertRule4e(t *testing.T, tc rule4eCase) {
 	if aggDecision.Status != tc.wantStatus {
 		t.Fatalf("status = %s, want %s", aggDecision.Status, tc.wantStatus)
 	}
-	if !sameStringList(policyDecision.Decision.DeletedFields, aggDecision.DeletedFields) || !sameStringList(aggDecision.DeletedFields, tc.wantDeleted) {
-		t.Fatalf("deleted policy %v aggregator %v want %v", policyDecision.Decision.DeletedFields, aggDecision.DeletedFields, tc.wantDeleted)
+	if !sameStringList(policyDecision.Decision.DeletedFields, tc.wantDeleted) {
+		t.Fatalf("deleted policy %v want %v", policyDecision.Decision.DeletedFields, tc.wantDeleted)
 	}
 	if tc.wantErr != nil {
 		return
 	}
 	assertDataDimension(t, policyDecision.Decision, tc)
-	assertDataDimension(t, aggDecision, tc)
+	assertCompletedRule4e(t, resolver, snap, tc, aggDecision)
 	for _, needle := range tc.absentBytes {
-		if bytes.Contains(aggDecision.Value, []byte(needle)) {
-			t.Fatalf("value still contains %s: %s", needle, aggDecision.Value)
+		if bytes.Contains(policyDecision.Decision.Value, []byte(needle)) {
+			t.Fatalf("value still contains %s: %s", needle, policyDecision.Decision.Value)
 		}
 	}
 	kept := tc.withheldBytes
@@ -219,8 +219,8 @@ func assertRule4e(t *testing.T, tc rule4eCase) {
 		kept = tc.absentBytes
 	}
 	for _, needle := range kept {
-		if !bytes.Contains(aggDecision.Provenance, []byte(needle)) {
-			t.Fatalf("evidence lost %s: %s", needle, aggDecision.Provenance)
+		if !bytes.Contains(policyDecision.Decision.Provenance, []byte(needle)) {
+			t.Fatalf("evidence lost %s: %s", needle, policyDecision.Decision.Provenance)
 		}
 	}
 	for _, needle := range tc.absentBytes {
@@ -230,28 +230,84 @@ func assertRule4e(t *testing.T, tc rule4eCase) {
 				withheld = true
 			}
 		}
-		if !withheld && bytes.Contains(aggDecision.Provenance, []byte(needle)) {
-			t.Fatalf("evidence spliced in %s from another source: %s", needle, aggDecision.Provenance)
+		if !withheld && bytes.Contains(policyDecision.Decision.Provenance, []byte(needle)) {
+			t.Fatalf("evidence spliced in %s from another source: %s", needle, policyDecision.Decision.Provenance)
 		}
 	}
-	_, _, err := adapter.CallContract(ctx, ethapitest.Call(ethereum.CallMsg{To: &to}), nil)
+	_, typedResult, err := adapter.CallContract(ctx, ethapitest.Call(ethereum.CallMsg{To: &to}), nil)
 	var revert *ethguard.RevertError
 	if !errors.As(err, &revert) {
 		t.Fatalf("typed err = %v, want RevertError", err)
 	}
-	switch tc.wantData {
-	case dataAbsent:
+	if typedResult.Decision == nil {
+		t.Fatal("typed call lost decision")
+	}
+	assertCompletedRule4e(t, resolver, snap, tc, *typedResult.Decision)
+	var typedValue struct {
+		Data *string `json:"data"`
+	}
+	if err := json.Unmarshal(typedResult.Decision.Value, &typedValue); err != nil {
+		t.Fatal(err)
+	}
+	if typedValue.Data == nil {
 		if revert.Data != nil || revert.ErrorData() != nil {
 			t.Fatalf("typed data = %x raw %s", revert.Data, revert.DataRaw)
 		}
-	case dataEmpty:
-		if revert.Data == nil || len(revert.Data) != 0 || hexutil.Encode(revert.Data) != "0x" {
-			t.Fatalf("typed empty data = %x", revert.Data)
+	} else if revert.Data == nil || hexutil.Encode(revert.Data) != *typedValue.Data {
+		t.Fatalf("typed data = %s, want %s", hexutil.Encode(revert.Data), *typedValue.Data)
+	}
+}
+
+// The pure resolver above pins the complete-input matrix. A real invocation
+// may cancel outstanding work once its execution majority is established, so
+// replay only its explicitly completed observations while retaining every
+// original voting slot. This never invents abstention or shrinks the quorum.
+func assertCompletedRule4e(t *testing.T, resolver rpcengine.CorroboratingResolver, snap rpcengine.Corroboration, tc rule4eCase, actual rpc.Decision) {
+	t.Helper()
+	if len(actual.Sources) != len(tc.answers) || actual.Adjudication.Basis != len(tc.answers) || actual.Adjudication.Required != snap.Required(len(tc.answers)) {
+		t.Fatalf("changed voting basis: sources=%d adjudication=%+v", len(actual.Sources), actual.Adjudication)
+	}
+	if len(actual.SourceFaults) != 0 || len(actual.Faults) != 0 {
+		t.Fatalf("valid answers or local completion became faults: %v", actual.Faults)
+	}
+	obs := make([]rpc.Observation, len(tc.answers))
+	for i, answer := range tc.answers {
+		obs[i] = observationFor(answer)
+		found := false
+		for _, source := range actual.Sources {
+			if source.Source.Name != answer.name {
+				continue
+			}
+			found = true
+			obs[i].Source = source.Source
+			if errors.Is(source.Exchange.Cause, rpc.ErrDecisionComplete) || errors.Is(source.Answer.Interpretation.Cause, rpc.ErrDecisionComplete) {
+				obs[i].Response = rpc.Response{Exchange: rpc.Exchange{Cause: rpc.ErrDecisionComplete}}
+			}
+			break
 		}
-	case dataHex:
-		if hexutil.Encode(revert.Data) != tc.wantHex {
-			t.Fatalf("typed data = %s, want %s", hexutil.Encode(revert.Data), tc.wantHex)
+		if !found {
+			t.Fatalf("missing source slot %s", answer.name)
 		}
+	}
+	expected, err := resolver.ResolveCorroborated(snap, obs)
+	if err != nil || expected.Decision.Status != actual.Status {
+		t.Fatalf("completed-input oracle = %s/%v, actual %s", expected.Decision.Status, err, actual.Status)
+	}
+	want := expected.Decision
+	if !bytes.Equal(actual.Value, want.Value) || !sameStringList(actual.DeletedFields, want.DeletedFields) || actual.Representative.ID != want.Representative.ID {
+		t.Fatalf("projection = %s deleted %v representative %s; want %s deleted %v representative %s", actual.Value, actual.DeletedFields, actual.Representative.Name, want.Value, want.DeletedFields, want.Representative.Name)
+	}
+	if len(actual.Dimensions) != len(want.Dimensions) {
+		t.Fatalf("dimensions = %v, want %v", actual.Dimensions, want.Dimensions)
+	}
+	for i, dimension := range want.Dimensions {
+		got := actual.Dimensions[i]
+		if got.Name != dimension.Name || got.Returned != dimension.Returned || !sameStringList(names(got.Support), names(dimension.Support)) || !sameStringList(names(got.Reject), names(dimension.Reject)) || !sameStringList(names(got.Abstain), names(dimension.Abstain)) {
+			t.Fatalf("dimension = %+v, want %+v", got, dimension)
+		}
+	}
+	if len(want.DeletedFields) > 0 && !bytes.Equal(actual.Provenance, want.Provenance) {
+		t.Fatalf("withheld provenance = %s, want %s", actual.Provenance, want.Provenance)
 	}
 }
 
@@ -293,6 +349,26 @@ func assertDataDimension(t *testing.T, decision rpc.Decision, tc rule4eCase) {
 	returned := tc.wantData != dataAbsent
 	if data.Returned != returned {
 		t.Fatalf("data returned = %v, want %v", data.Returned, returned)
+	}
+	var value struct {
+		Data *string `json:"data"`
+	}
+	if err := json.Unmarshal(decision.Value, &value); err != nil {
+		t.Fatal(err)
+	}
+	switch tc.wantData {
+	case dataAbsent:
+		if value.Data != nil {
+			t.Fatalf("returned uncorroborated data %s", *value.Data)
+		}
+	case dataEmpty:
+		if value.Data == nil || *value.Data != "0x" {
+			t.Fatalf("expected empty data in %s", decision.Value)
+		}
+	case dataHex:
+		if value.Data == nil || *value.Data != tc.wantHex {
+			t.Fatalf("data in %s, want %s", decision.Value, tc.wantHex)
+		}
 	}
 }
 

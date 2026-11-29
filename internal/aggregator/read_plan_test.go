@@ -77,7 +77,7 @@ func (s *scriptedStage) Establish(ctx context.Context, invocation rpcengine.Invo
 	}
 	ref := s.ref
 	if ref.Tag == "" && request.Kind != rpc.ReferenceLatest {
-		ref.Tag = string(request.Kind)
+		ref.Tag = request.Spelling()
 	}
 	return &ref, nil
 }
@@ -93,7 +93,7 @@ func probeNodes(t *testing.T, value string, n int) ([]*rpctest.Node, *pool.Pool)
 		nodes[i] = node
 		members = append(members, pool.Member{Name: string(rune('a' + i)), URL: node.URL()})
 	}
-	p := fixedPoolWith(t, 1, []pool.PoolOption{pool.WithDialer(nativehttp.NewDialer())}, members...)
+	p := collectedResponsePool(t, 1, probeMethod, members, nil)
 	return nodes, p
 }
 
@@ -179,7 +179,7 @@ func TestPlannedReadExecutesTheFleetFixture(t *testing.T) {
 	if len(decision.Support) != 3 {
 		t.Fatalf("support = %v, want the whole corroborating fleet", decision.Support)
 	}
-	if got := preparedParams(t, decision.Prepared)[1]; got != "0xabc" {
+	if got, ok := preparedParams(t, decision.Prepared)[1].(map[string]any); !ok || got["blockHash"] != "0xabc" {
 		t.Fatalf("prepared request param = %#v, want the established hash", got)
 	}
 	// One establishment round per read.
@@ -194,7 +194,7 @@ func TestPlannedReadExecutesTheFleetFixture(t *testing.T) {
 			if call.Method == probeMethod {
 				probeCalls++
 				params := call.Params
-				if len(params) != 2 || string(params[1]) != `"0xabc"` {
+				if len(params) != 2 || string(params[1]) != `{"blockHash":"0xabc"}` {
 					t.Fatalf("node %d was asked %v, want the established hash", i, params)
 				}
 			}

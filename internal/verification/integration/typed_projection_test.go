@@ -24,6 +24,7 @@ import (
 	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/internal/testkit/ethapitest"
 	"github.com/codermaybe/ethguard/internal/typed"
+	"github.com/codermaybe/ethguard/rpctest"
 )
 
 // Typed summary helpers. Every summary is the production typed shape's own
@@ -557,18 +558,6 @@ func t09TypedBlobBaseFee(t *testing.T, f *t09Fleet, _ []any) (string, error) {
 	return t09SummaryBig(value), nil
 }
 
-func t09TypedBlockNumber(t *testing.T, f *t09Fleet, params []any) (string, error) {
-	raw, err := callIntoJSON(f.context(t), f.client, methods.MethodBlockNumber, params...)
-	if err != nil {
-		return "", err
-	}
-	var value hexutil.Uint64
-	if err := json.Unmarshal(raw, &value); err != nil {
-		return "", err
-	}
-	return t09SummaryQuantity(uint64(value)), nil
-}
-
 func t09TypedAccessList(t *testing.T, f *t09Fleet, params []any) (string, error) {
 	result, _, err := f.client.CreateAccessList(f.context(t), params[0], params[1:]...)
 	if err != nil {
@@ -679,15 +668,38 @@ func TestTypedProjectionPreservesFullUint64BlockNumbers(t *testing.T) {
 					t.Fatal("scripted provider failure was lost")
 				}
 				calls := f.nodes[0].Calls()
-				if len(calls) != 1 || calls[0].Method != tc.method {
-					t.Fatalf("calls = %+v, want one %s request", calls, tc.method)
+				if len(calls) == 0 || calls[0].Method != methods.MethodGetBlockByNumber {
+					t.Fatalf("height resolution missing: %+v", calls)
 				}
 				var got string
-				if err := json.Unmarshal(calls[0].Params[tc.index], &got); err != nil {
+				if err := json.Unmarshal(calls[0].Params[0], &got); err != nil {
 					t.Fatal(err)
 				}
 				if got != block {
-					t.Fatalf("block parameter = %q, want %q", got, block)
+					t.Fatalf("reference height=%q want %q", got, block)
+				}
+				if tc.method != methods.MethodGetBlockByNumber {
+					var business []rpctest.Call
+					for _, call := range calls {
+						if call.Method == tc.method {
+							business = append(business, call)
+						}
+					}
+					if len(business) != 1 {
+						t.Fatalf("business calls=%+v", business)
+					}
+					if tc.method == methods.MethodFeeHistory {
+						if err := json.Unmarshal(business[0].Params[tc.index], &got); err != nil || got != block {
+							t.Fatalf("fee reference=%s", business[0].Params[tc.index])
+						}
+					} else {
+						var pin struct {
+							BlockHash string `json:"blockHash"`
+						}
+						if err := json.Unmarshal(business[0].Params[tc.index], &pin); err != nil || pin.BlockHash != referenceHeader(height, 0).Hash().Hex() {
+							t.Fatalf("state pin=%s", business[0].Params[tc.index])
+						}
+					}
 				}
 			})
 		}
@@ -702,7 +714,12 @@ func TestTypedProjectionPreservesFullUint64FeeCount(t *testing.T) {
 			if _, err := t09TypedFeeHistory(t, f, []any{count, "0x10", []float64{50}}); err == nil {
 				t.Fatal("scripted provider failure was lost")
 			}
-			calls := f.nodes[0].Calls()
+			var calls []rpctest.Call
+			for _, call := range f.nodes[0].Calls() {
+				if call.Method == methods.MethodFeeHistory {
+					calls = append(calls, call)
+				}
+			}
 			if len(calls) != 1 || calls[0].Method != methods.MethodFeeHistory {
 				t.Fatalf("calls = %+v, want one fee history request", calls)
 			}

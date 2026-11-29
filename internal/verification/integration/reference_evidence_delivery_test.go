@@ -98,7 +98,7 @@ func TestReferenceFailureEvidenceMatchesAcrossBothFacades(t *testing.T) {
 	// the capture's delivered result.
 	viewClient, _ := failingAnchorFleet(t)
 	captureCtx, capture := ethguard.WithResult(ctx)
-	if _, viewErr := viewClient.EthClient().BalanceAt(captureCtx, ethapi.Address("0x0000000000000000000000000000000000000dad"), nil); viewErr == nil {
+	if _, _, viewErr := viewClient.BalanceAt(captureCtx, ethapi.Address("0x0000000000000000000000000000000000000dad"), nil); viewErr == nil {
 		t.Fatal("expected the view's anchor failure to fail the read")
 	}
 	delivered, ok, _ := capture.Result()
@@ -120,7 +120,7 @@ func TestReferenceFailureEvidenceMatchesAcrossBothFacades(t *testing.T) {
 	if len(native.participants) != 3 {
 		t.Fatalf("failure evidence lost the round's participants: %+v", native.participants)
 	}
-	if len(native.faults) == 0 || !strings.Contains(native.faults[0], "missing number or hash") {
+	if len(native.faults) == 0 || !strings.Contains(native.faults[0], "reference header") {
 		t.Fatalf("failure evidence lost the anchor cause: %+v", native.faults)
 	}
 }
@@ -147,14 +147,14 @@ func TestReferenceFailureBusinessErrorConsistentWithAndWithoutCapture(t *testing
 	defer cancel()
 
 	bareClient, _ := failingAnchorFleet(t)
-	_, bareErr := bareClient.EthClient().BalanceAt(ctx, account, nil)
+	_, _, bareErr := bareClient.BalanceAt(ctx, account, nil)
 	if bareErr == nil {
 		t.Fatal("expected the anchor failure to fail the view read")
 	}
 
 	capturedClient, _ := failingAnchorFleet(t)
 	captureCtx, capture := ethguard.WithResult(ctx)
-	_, capturedErr := capturedClient.EthClient().BalanceAt(captureCtx, account, nil)
+	_, _, capturedErr := capturedClient.BalanceAt(captureCtx, account, nil)
 	if capturedErr == nil {
 		t.Fatal("expected the anchor failure to fail the captured view read")
 	}

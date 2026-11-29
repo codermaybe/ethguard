@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"time"
 	"unsafe"
+
+	"github.com/codermaybe/ethguard/internal/reference"
 )
 
 // HeadTracker has one serial owner. Time and validated objects are explicit
@@ -419,29 +421,19 @@ func (h *HeadTracker) Evaluate() (EvaluationSnapshot, error) {
 }
 func (h *HeadTracker) evaluate() EvaluationSnapshot {
 	h.evaluation++
-	counts := make(map[[32]byte]int)
-	nodes := make(map[[32]byte]AnchorNode)
-	for _, id := range h.cfg.Members {
+	target, found := reference.HighestSupported(h.cfg.Members, h.cfg.Quorum, func(id string) []AnchorNode {
 		t := h.tips[id]
 		if !t.valid {
-			continue
+			return nil
 		}
 		path, _ := h.path(t.node, [32]byte{})
-		for _, n := range path {
-			counts[n.Hash]++
-			nodes[n.Hash] = n
-		}
-	}
+		return path
+	}, func(n AnchorNode) ([32]byte, uint64) { return n.Hash, n.Number })
 	e := EvaluationSnapshot{Revision: h.evaluation, ObservationRevision: h.revision}
-	for hash, count := range counts {
-		if count >= h.cfg.Quorum && (e.Target == nil || nodes[hash].Number > e.Target.Number) {
-			n := nodes[hash]
-			e.Target = &n
-		}
-	}
-	if e.Target == nil {
+	if !found {
 		return e
 	}
+	e.Target = &target
 	for _, id := range h.cfg.Members {
 		t := h.tips[id]
 		if !t.valid {

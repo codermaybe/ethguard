@@ -56,11 +56,15 @@ func sliceReference(t *testing.T, plan rpcengine.ReadPlan, req rpc.Request, hash
 	if !needed {
 		return rpc.ReferenceEvidence{}, false
 	}
-	tag := string(request.Kind)
+	tag := request.Spelling()
 	if tag == string(rpc.ReferenceLatest) {
 		tag = ""
 	}
-	return rpc.ReferenceEvidence{Hash: hash, Height: 16, Status: rpc.Corroborated, Tag: tag}, true
+	height := uint64(16)
+	if request.Kind == rpc.ReferenceHeight {
+		height = request.Height
+	}
+	return rpc.ReferenceEvidence{Hash: hash, Height: height, Status: rpc.Corroborated, Tag: tag}, true
 }
 
 // prepareSliceRequest prepares one request through the plan's rewrite with
@@ -98,7 +102,7 @@ func TestEIP1898BlockRefSlice(t *testing.T) {
 				if err != nil {
 					t.Fatalf("%s %s: %v", tc.name, tag, err)
 				}
-				if got := prepared.Params[tc.pos]; got != want {
+				if got, ok := prepared.Params[tc.pos].(map[string]any); !ok || got["blockHash"] != want {
 					t.Fatalf("%s %s rewrote to %v, want %s (downgrade?)", tc.name, tag, got, want)
 				}
 			}
@@ -122,7 +126,7 @@ func TestEIP1898BlockRefSlice(t *testing.T) {
 
 	t.Run("explicit strings pass through without establishment", func(t *testing.T) {
 		for _, tc := range slicePlans(t) {
-			for _, ref := range []string{"0x10", testHashExplicit, "pending", "earliest", "0x0"} {
+			for _, ref := range []string{testHashExplicit, "pending"} {
 				// refOK=false: no establishment exists, and none is needed.
 				prepared, _, err := prepareSliceRequest(t, tc, withRef([]any{"0xabc"}, tc.pos, ref), "")
 				if err != nil {
@@ -157,7 +161,7 @@ func TestEIP1898BlockRefSlice(t *testing.T) {
 		}
 	})
 
-	t.Run("explicit number objects pass through with requireCanonical preserved", func(t *testing.T) {
+	t.Run("explicit number objects resolve identity and preserve requireCanonical", func(t *testing.T) {
 		for _, tc := range slicePlans(t) {
 			for _, obj := range []map[string]any{
 				{"blockNumber": "0x10"},
@@ -165,12 +169,16 @@ func TestEIP1898BlockRefSlice(t *testing.T) {
 				{"blockNumber": "pending"},
 				{"blockNumber": "earliest"},
 			} {
-				prepared, _, err := prepareSliceRequest(t, tc, withRef([]any{"0xabc"}, tc.pos, obj), "")
+				prepared, _, err := prepareSliceRequest(t, tc, withRef([]any{"0xabc"}, tc.pos, obj), testHashLatest)
 				if err != nil {
 					t.Fatalf("%s %v: %v", tc.name, obj, err)
 				}
 				got, ok := prepared.Params[tc.pos].(map[string]any)
-				if !ok || got["blockNumber"] != obj["blockNumber"] {
+				valid := ok && got["blockHash"] == testHashLatest
+				if obj["blockNumber"] == "pending" {
+					valid = ok && got["blockNumber"] == "pending"
+				}
+				if !valid {
 					t.Fatalf("%s %v rewritten to %v", tc.name, obj, prepared.Params[tc.pos])
 				}
 				if want, ok := obj["requireCanonical"]; ok && got["requireCanonical"] != want {
@@ -260,8 +268,8 @@ func TestEIP1898BlockRefSlice(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if explicitPin != "" {
-				t.Fatalf("%s explicit pin = %v, want empty", tc.name, explicitPin)
+			if explicitPin != testHashSafe {
+				t.Fatalf("%s explicit pin = %v, want resolved hash", tc.name, explicitPin)
 			}
 			_ = prepared
 		}

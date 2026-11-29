@@ -18,6 +18,7 @@ import (
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/rpc"
+	"github.com/codermaybe/ethguard/rpctest"
 	"github.com/ethereum/go-ethereum/core/types"
 )
 
@@ -135,6 +136,23 @@ func newSimulateFleetWithOverride(t *testing.T, responses []json.RawMessage, ove
 	if len(responses) == 0 {
 		t.Fatal("simulate fleet requires at least one response")
 	}
+	data, err := os.ReadFile("../../spec/vectors/eth_getBlockByNumber/get-latest.io")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reference json.RawMessage
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(line, "<< ") {
+			var envelope struct{ Result json.RawMessage }
+			if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "<< ")), &envelope); err != nil {
+				t.Fatal(err)
+			}
+			reference = envelope.Result
+		}
+	}
+	if len(reference) == 0 {
+		t.Fatal("missing official reference header")
+	}
 	clientConfig := config.Config{ChainID: 1}
 	peers := make([]*simulatePeer, len(responses))
 	for i, response := range responses {
@@ -148,7 +166,17 @@ func newSimulateFleetWithOverride(t *testing.T, responses []json.RawMessage, ove
 			}
 			switch req.Method {
 			case "eth_getBlockByNumber":
-				return `"result":{"number":"` + simulatePinNumber + `","hash":"` + simulatePin + `"}`
+				var tag string
+				_ = json.Unmarshal(req.Params[0], &tag)
+				if tag == "earliest" || strings.HasPrefix(tag, "0x") {
+					h, err := defaultReference(rpctest.Call{Params: req.Params})
+					if err != nil {
+						panic(err)
+					}
+					raw, _ := json.Marshal(h)
+					return `"result":` + string(raw)
+				}
+				return `"result":` + string(reference)
 			case methods.MethodSimulateV1:
 				peer.request.Store(req)
 				peer.simulateRequests.Add(1)
@@ -166,7 +194,7 @@ func newSimulateFleetWithOverride(t *testing.T, responses []json.RawMessage, ove
 		})
 		peers[i] = peer
 	}
-	client, err := ethguard.New(clientConfig)
+	client, err := ethguard.Open(ethguard.Config{ChainID: clientConfig.ChainID, Upstreams: clientConfig.Upstreams})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,14 +218,21 @@ func changeSimulateGasUsed(t *testing.T, raw json.RawMessage) json.RawMessage {
 
 func assertSimulateCounts(t *testing.T, peers []*simulatePeer, want int32) {
 	t.Helper()
+	var total int32
 	for i, peer := range peers {
-		if got := peer.simulateRequests.Load(); got != want {
-			t.Fatalf("peer %d eth_simulateV1 count = %d, want %d", i, got, want)
+		got := peer.simulateRequests.Load()
+		if got > want {
+			t.Fatalf("peer %d repeated business call: %d > %d", i, got, want)
 		}
+		total += got
+	}
+	required := int32(len(peers)/2 + 1)
+	if total < required*want {
+		t.Fatalf("business requests=%d, need at least %d for fixed majority", total, required*want)
 	}
 }
 
-func TestSimulateV1RootViewAndRawUseNativeStrictPlan(t *testing.T) {
+func TestSimulateV1RootCaptureAndRawUseNativeStrictPlan(t *testing.T) {
 	assertSimulateReferenceFixture(t)
 	vector := readSimulateVector(t, "ethSimulate-simple.io")
 	if vector.base != "latest" || len(vector.blocks) != 1 || len(vector.blocks[0].Calls) != 2 {
@@ -209,7 +244,7 @@ func TestSimulateV1RootViewAndRawUseNativeStrictPlan(t *testing.T) {
 	if vector.blocks[0].Number != "0x3d" {
 		t.Fatalf("official first simulated block number = %s, want 0x3d after pinned head 0x3c", vector.blocks[0].Number)
 	}
-	client, peers := newSimulateFleet(t, []json.RawMessage{vector.result, vector.result, vector.result})
+	client, peers := newSimulateFleet(t, []json.RawMessage{vector.result, vector.result})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
@@ -222,9 +257,13 @@ func TestSimulateV1RootViewAndRawUseNativeStrictPlan(t *testing.T) {
 	}
 	assertSimulateCounts(t, peers, 1)
 
-	viewBlocks, err := client.EthClient().SimulateV1(ctx, vector.request, nil)
-	if err != nil || !reflect.DeepEqual(viewBlocks, vector.blocks) {
-		t.Fatalf("view SimulateV1 blocks match official vector = %v, err=%v", reflect.DeepEqual(viewBlocks, vector.blocks), err)
+	captureCtx, capture := ethguard.WithResult(ctx)
+	capturedBlocks, capturedResult, err := client.SimulateV1(captureCtx, vector.request, nil)
+	if err != nil || !reflect.DeepEqual(capturedBlocks, vector.blocks) {
+		t.Fatalf("captured SimulateV1 matches official vector = %v, err=%v", reflect.DeepEqual(capturedBlocks, vector.blocks), err)
+	}
+	if observed, ok, captureErr := capture.Result(); captureErr != nil || !ok || !reflect.DeepEqual(observed, capturedResult) {
+		t.Fatalf("capture differs from direct result: observed=%+v direct=%+v", observed, capturedResult)
 	}
 	assertSimulateCounts(t, peers, 2)
 
@@ -259,9 +298,8 @@ func TestSimulateV1RootViewAndRawUseNativeStrictPlan(t *testing.T) {
 		if len(request.Params) != 2 || string(request.Params[0]) != string(wantPayload) {
 			t.Fatalf("peer %d params = %s, want official payload and pinned base", i, request.Params)
 		}
-		var base string
-		if err := json.Unmarshal(request.Params[1], &base); err != nil || base != simulatePin {
-			t.Fatalf("peer %d simulation base = %s (%v), want actual anchor hash %s", i, request.Params[1], err, simulatePin)
+		if referenceHash(request.Params[1]) != simulatePin {
+			t.Fatalf("peer %d simulation base = %s, want actual anchor hash %s", i, request.Params[1], simulatePin)
 		}
 	}
 	if peers[0].peer.httpConnections.Load() == 0 || peers[1].peer.connections.Load() == 0 {
@@ -272,9 +310,7 @@ func TestSimulateV1RootViewAndRawUseNativeStrictPlan(t *testing.T) {
 	if _, _, err := client.SimulateV1(ctx, vector.request, nil); !errors.Is(err, ethguard.ErrPoolClosed) {
 		t.Fatalf("SimulateV1 after Close = %v, want ErrPoolClosed", err)
 	}
-	if _, err := client.EthClient().SimulateV1(ctx, vector.request, nil); !errors.Is(err, ethguard.ErrPoolClosed) {
-		t.Fatalf("view SimulateV1 after Close = %v, want ErrPoolClosed", err)
-	}
+
 	if _, err := client.Call(ctx, methods.MethodSimulateV1, vector.payload, vector.base); !errors.Is(err, ethguard.ErrPoolClosed) {
 		t.Fatalf("raw SimulateV1 after Close = %v, want ErrPoolClosed", err)
 	}
@@ -290,7 +326,7 @@ func TestSimulateV1InnerCallFailureRemainsAResult(t *testing.T) {
 	if wantFailure == nil || wantFailure.Status != "0x0" || wantFailure.Error.SimulateErrorRevert == nil || wantFailure.Error.SimulateErrorRevert.Code != 3 {
 		t.Fatalf("official revert vector call = %+v, want status 0x0 and EVM revert code 3", vector.blocks[0].Calls[0])
 	}
-	client, _ := newSimulateFleet(t, []json.RawMessage{vector.result, vector.result, vector.result})
+	client, _ := newSimulateFleet(t, []json.RawMessage{vector.result, vector.result})
 	baseCtx, evidenceErr := ethguard.WithSourceEvidence(context.Background(), 1<<20)
 	if evidenceErr != nil {
 		t.Fatal(evidenceErr)
@@ -322,8 +358,8 @@ func TestSimulateV1InnerCallFailureRemainsAResult(t *testing.T) {
 			simulationEvidence = append(simulationEvidence, source)
 		}
 	}
-	if len(simulationEvidence) != 3 {
-		t.Fatalf("raw simulation evidence has %d sources, want 3", len(simulationEvidence))
+	if len(simulationEvidence) != 2 {
+		t.Fatalf("raw simulation evidence has %d sources, want 2", len(simulationEvidence))
 	}
 	for i, source := range simulationEvidence {
 		if !strings.Contains(string(source.Value), `"logs":[]`) || !strings.Contains(string(source.Value), `"data":"0x08c379a000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000019416c7761797320726576657274696e6720636f6e747261637400000000000000"`) {
@@ -360,7 +396,7 @@ func TestSimulateV1DisagreementDoesNotReportSuccess(t *testing.T) {
 
 func TestSimulateV1PendingAndForwardedModesDoNotClaimCorroboration(t *testing.T) {
 	vector := readSimulateVector(t, "ethSimulate-simple.io")
-	client, peers := newSimulateFleet(t, []json.RawMessage{vector.result, vector.result, vector.result})
+	client, peers := newSimulateFleet(t, []json.RawMessage{vector.result, vector.result})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
@@ -405,7 +441,7 @@ func TestSimulateV1PendingAndForwardedModesDoNotClaimCorroboration(t *testing.T)
 
 func TestSimulateV1RejectsByteSliceBlockStateCallsBeforeNetwork(t *testing.T) {
 	vector := readSimulateVector(t, "ethSimulate-simple.io")
-	client, peers := newSimulateFleet(t, []json.RawMessage{vector.result, vector.result, vector.result})
+	client, peers := newSimulateFleet(t, []json.RawMessage{vector.result, vector.result})
 	before := make([]int32, len(peers))
 	for i, peer := range peers {
 		before[i] = peer.peer.requests.Load() // Client construction's identity probe is allowed.
@@ -433,7 +469,7 @@ func TestSimulateV1CancellationAfterProviderReceivesRequest(t *testing.T) {
 	started := make(chan struct{}, 3)
 	release := make(chan struct{})
 	var releaseOnce sync.Once
-	client, _ := newSimulateFleetWithOverride(t, []json.RawMessage{vector.result, vector.result, vector.result},
+	client, _ := newSimulateFleetWithOverride(t, []json.RawMessage{vector.result, vector.result},
 		func(_ int, request sourceWireRequest) (string, bool) {
 			if request.Method != methods.MethodSimulateV1 {
 				return "", false
@@ -520,15 +556,25 @@ func TestSimulateV1OfficialSelectorsAndOpenNumbersReachWire(t *testing.T) {
 		`{"blockHash":"0x0000000000000000000000000000000000000000000000000000000000000001","requireCanonical":true}`,
 	} {
 		t.Run(raw, func(t *testing.T) {
-			client, peers := newSimulateFleet(t, []json.RawMessage{json.RawMessage(`[]`), json.RawMessage(`[]`), json.RawMessage(`[]`)})
+			client, peers := newSimulateFleet(t, []json.RawMessage{json.RawMessage(`[]`), json.RawMessage(`[]`)})
 			base := simulateReference(t, raw)
+			want := json.RawMessage(raw)
+			wantAnchors := int32(0)
+			if raw == `"0x10"` || raw == `"earliest"` || raw == `{"blockNumber":"0x10"}` {
+				n := uint64(16)
+				if raw == `"earliest"` {
+					n = 0
+				}
+				want = json.RawMessage(`{"blockHash":"` + referenceHeader(n).Hash().Hex() + `"}`)
+				wantAnchors = 3
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			_, rootResult, err := client.SimulateV1(ctx, payload, base)
 			if err != nil || rootResult.Decision == nil || rootResult.Decision.Status != rpc.Corroborated {
 				t.Fatalf("root: %+v, %v", rootResult.Decision, err)
 			}
-			if _, err := client.EthClient().SimulateV1(ctx, payload, base); err != nil {
+			if _, _, err := client.SimulateV1(ctx, payload, base); err != nil {
 				t.Fatal(err)
 			}
 			rawResult, err := client.Call(ctx, methods.MethodSimulateV1, payloadJSON, json.RawMessage(raw))
@@ -548,15 +594,15 @@ func TestSimulateV1OfficialSelectorsAndOpenNumbersReachWire(t *testing.T) {
 					t.Fatalf("prepared params: %s", decision.Prepared.Params)
 				}
 				assertSimulateJSONEqual(t, params[0], payloadJSON)
-				assertSimulateJSONEqual(t, params[1], json.RawMessage(raw))
+				assertSimulateJSONEqual(t, params[1], want)
 			}
 			for _, peer := range peers {
-				if peer.peer.headerRequests.Load() != 0 {
-					t.Fatal("explicit selector established a moving reference")
+				if peer.peer.headerRequests.Load() > wantAnchors {
+					t.Fatal("explicit selector did not preserve height/hash anchoring")
 				}
 				request := peer.request.Load().(sourceWireRequest)
 				assertSimulateJSONEqual(t, request.Params[0], payloadJSON)
-				assertSimulateJSONEqual(t, request.Params[1], json.RawMessage(raw))
+				assertSimulateJSONEqual(t, request.Params[1], want)
 				var prepared []json.RawMessage
 				if err := json.Unmarshal(rawResult.Decision.Prepared.Params, &prepared); err != nil {
 					t.Fatal(err)
@@ -572,7 +618,7 @@ func TestSimulateV1OfficialSelectorsAndOpenNumbersReachWire(t *testing.T) {
 }
 
 func TestSimulateV1NullReferencesUseLatestDefault(t *testing.T) {
-	client, peers := newSimulateFleet(t, []json.RawMessage{json.RawMessage(`[]`), json.RawMessage(`[]`), json.RawMessage(`[]`)})
+	client, peers := newSimulateFleet(t, []json.RawMessage{json.RawMessage(`[]`), json.RawMessage(`[]`)})
 	for i, base := range []any{nil, (*ethapi.SimulateBlockReference)(nil), json.RawMessage(`null`), json.RawMessage(nil)} {
 		result, err := client.Call(context.Background(), methods.MethodSimulateV1, json.RawMessage(`{"blockStateCalls":[]}`), base)
 		if err != nil || result.Decision == nil || result.Decision.BlockRef != simulatePin {
@@ -581,7 +627,7 @@ func TestSimulateV1NullReferencesUseLatestDefault(t *testing.T) {
 		assertSimulateCounts(t, peers, int32(i+1))
 		for _, peer := range peers {
 			request := peer.request.Load().(sourceWireRequest)
-			if string(request.Params[1]) != `"`+simulatePin+`"` {
+			if referenceHash(request.Params[1]) != simulatePin {
 				t.Fatalf("null reached wire: %s", request.Params[1])
 			}
 		}
@@ -589,7 +635,7 @@ func TestSimulateV1NullReferencesUseLatestDefault(t *testing.T) {
 }
 
 func TestSimulateV1InvalidGeneratedInputsFailBeforeNetwork(t *testing.T) {
-	client, peers := newSimulateFleet(t, []json.RawMessage{json.RawMessage(`[]`), json.RawMessage(`[]`), json.RawMessage(`[]`)})
+	client, peers := newSimulateFleet(t, []json.RawMessage{json.RawMessage(`[]`), json.RawMessage(`[]`)})
 	before := make([]int32, len(peers))
 	for i, peer := range peers {
 		before[i] = peer.peer.requests.Load()
@@ -602,7 +648,7 @@ func TestSimulateV1InvalidGeneratedInputsFailBeforeNetwork(t *testing.T) {
 	for _, invoke := range []func() error{
 		func() error { _, _, err := client.SimulateV1(context.Background(), badPayload, nil); return err },
 		func() error {
-			_, err := client.EthClient().SimulateV1(context.Background(), badPayload, nil)
+			_, _, err := client.SimulateV1(context.Background(), badPayload, nil)
 			return err
 		},
 		func() error {
@@ -611,7 +657,7 @@ func TestSimulateV1InvalidGeneratedInputsFailBeforeNetwork(t *testing.T) {
 		},
 		func() error { _, _, err := client.SimulateV1(context.Background(), payload, badBase); return err },
 		func() error {
-			_, err := client.EthClient().SimulateV1(context.Background(), payload, badBase)
+			_, _, err := client.SimulateV1(context.Background(), payload, badBase)
 			return err
 		},
 		func() error {

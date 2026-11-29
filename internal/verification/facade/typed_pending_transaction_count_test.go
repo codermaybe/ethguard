@@ -29,10 +29,7 @@ func TestPendingTransactionCountIsSelectedAndUnanchored(t *testing.T) {
 	if result.Decision.Reference != nil || result.Decision.BlockRef != "" {
 		t.Fatalf("pending transaction count established reference: %+v", result.Decision)
 	}
-	viewCount, viewErr := client.EthClient().PendingTransactionCount(ctx)
-	if viewErr != nil || viewCount != 2 {
-		t.Fatalf("view pending transaction count = %d, err=%v", viewCount, viewErr)
-	}
+
 }
 
 func TestPendingTransactionCountNullIsMalformed(t *testing.T) {

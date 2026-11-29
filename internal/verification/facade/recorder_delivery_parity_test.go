@@ -9,10 +9,12 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard"
+	"github.com/codermaybe/ethguard/ethadapter"
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpctest"
+	"github.com/ethereum/go-ethereum/common"
 )
 
 // The monitoring seam must stay a pure consumer of delivered facts: wiring a
@@ -42,9 +44,9 @@ func (s *recorderSink) decisionEvents() []observe.DecisionEvent {
 
 // recorderParityFleet scripts one anchored corroborated balance read; the
 // caller configures the recorder through the options.
-func recorderParityFleet(t *testing.T, opts ...ethguard.Option) (*ethguard.Client, []*rpctest.Node) {
+func recorderParityFleet(t *testing.T, opts ...ethguard.Config) (*ethguard.Client, []*rpctest.Node) {
 	t.Helper()
-	client, nodes := fleet(t, 3, opts...)
+	client, nodes := fleet(t, 2, opts...)
 	for _, node := range nodes {
 		node.Handle(methods.MethodGetBlockByNumber, func(c rpctest.Call) (any, error) {
 			var ref string
@@ -58,7 +60,7 @@ func recorderParityFleet(t *testing.T, opts ...ethguard.Option) (*ethguard.Clien
 			if full || ref != "latest" {
 				return nil, rpctest.RPCError(-32602, "unexpected anchor probe "+ref)
 			}
-			return map[string]any{"number": "0x10", "hash": "0x1111111111111111111111111111111111111111111111111111111111111111"}, nil
+			return referenceHeader(16), nil
 		})
 		node.Return(methods.MethodGetBalance, "0x64")
 	}
@@ -97,7 +99,7 @@ func recorderParityDelivery(t *testing.T, client *ethguard.Client, nodes []*rpct
 func TestRecorderWiringKeepsDeliveryIdentical(t *testing.T) {
 	sink := &recorderSink{}
 	silentClient, silentNodes := recorderParityFleet(t)
-	wiredClient, wiredNodes := recorderParityFleet(t, ethguard.WithRecorder(sink))
+	wiredClient, wiredNodes := recorderParityFleet(t, ethguard.Config{Recorder: sink})
 
 	silentBalance, silentResult, silentCapture, silentRequests := recorderParityDelivery(t, silentClient, silentNodes)
 	wiredBalance, wiredResult, wiredCapture, wiredRequests := recorderParityDelivery(t, wiredClient, wiredNodes)
@@ -121,7 +123,7 @@ func TestRecorderWiringKeepsDeliveryIdentical(t *testing.T) {
 		if event.Status != "corroborated" || event.Conflict || event.Faults != 0 {
 			t.Fatalf("recorded event misreports the delivery: %+v", event)
 		}
-		if len(event.Attempts) != 3 {
+		if len(event.Attempts) != 2 {
 			t.Fatalf("recorded event attempts = %d, want one per voting member", len(event.Attempts))
 		}
 		for _, attempt := range event.Attempts {
@@ -132,17 +134,17 @@ func TestRecorderWiringKeepsDeliveryIdentical(t *testing.T) {
 	}
 }
 
-// The view surface shares the same parity duty with a narrower signature:
+// The adapter shares the same parity duty with a narrower signature:
 // business value and error only. A recorder on the owner client may not
-// change what the ethclient-shaped view returns.
-func TestViewDeliveryIdenticalWithRecorder(t *testing.T) {
+// change what the adapter returns.
+func TestAdapterDeliveryIdenticalWithRecorder(t *testing.T) {
 	run := func(withRecorder bool, sink observe.Recorder) (*big.Int, error) {
-		var opts []ethguard.Option
+		var opts []ethguard.Config
 		if withRecorder {
-			opts = append(opts, ethguard.WithRecorder(sink))
+			opts = append(opts, ethguard.Config{Recorder: sink})
 		}
 		client, _ := recorderParityFleet(t, opts...)
-		return client.EthClient().BalanceAt(context.Background(), ethapi.Address("0x0000000000000000000000000000000000000dad"), nil)
+		return ethadapter.New(client).BalanceAt(context.Background(), common.HexToAddress("0x0000000000000000000000000000000000000dad"), nil)
 	}
 	silentBalance, silentErr := run(false, nil)
 	wiredBalance, wiredErr := run(true, &recorderSink{})
@@ -150,7 +152,7 @@ func TestViewDeliveryIdenticalWithRecorder(t *testing.T) {
 		t.Fatalf("errors: %v vs %v", silentErr, wiredErr)
 	}
 	if silentBalance.Cmp(wiredBalance) != 0 {
-		t.Fatalf("view value drifted with a recorder: %v vs %v", silentBalance, wiredBalance)
+		t.Fatalf("adapter value drifted with a recorder: %v vs %v", silentBalance, wiredBalance)
 	}
 }
 
@@ -216,7 +218,7 @@ func assertMaterialParity(t *testing.T, a, b ethguard.CallResult) {
 // the call completes within the normal timeout even though the sink is
 // invoked between resolve and delivery.
 func TestRecorderSeesCompletedDecisionOnly(t *testing.T) {
-	client, _ := recorderParityFleet(t, ethguard.WithRecorder(&recorderSink{}))
+	client, _ := recorderParityFleet(t, ethguard.Config{Recorder: &recorderSink{}})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if _, _, err := client.BalanceAt(ctx, ethapi.Address("0x0000000000000000000000000000000000000dad"), nil); err != nil {

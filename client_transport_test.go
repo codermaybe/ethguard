@@ -8,7 +8,7 @@ import (
 
 func TestDefaultClientInfersWSSSelection(t *testing.T) {
 	cfg := config.Config{Upstreams: []config.Upstream{{ID: "ws", Endpoint: "wss://provider.example"}}}
-	client, err := New(cfg)
+	client, err := Open(Config{ChainID: cfg.ChainID, Upstreams: cfg.Upstreams})
 	if err != nil {
 		t.Fatalf("New must infer WSS transport: %v", err)
 	}

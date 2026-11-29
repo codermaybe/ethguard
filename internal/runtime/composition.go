@@ -22,15 +22,6 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// TipTracking enables pool-side block-tip sampling and the freshness
-// eligibility gate. Zero values select the documented defaults (10s sampling,
-// 32-block bound), applied by pool from config's single source of defaults
-// (decision 0004).
-type TipTracking struct {
-	Interval  time.Duration
-	MaxBehind uint64
-}
-
 // Composition is the business configuration one client runtime is composed
 // from: the source fleet with its per-source transport, the freshness sampler,
 // the observability sink, and the establishment strategy.
@@ -41,16 +32,11 @@ type Composition struct {
 	// Upstreams is the configured source fleet, already validated by the
 	// configuration layer.
 	Upstreams []config.Upstream
-	// TipTracking enables the freshness sampler when non-nil.
-	TipTracking *TipTracking
 	// Recorder receives one event per aggregate decision. Nil degrades to a
 	// silent sink — the facade resolves its logger fallback before composing.
 	Recorder observe.Recorder
 	// CollectTimeout bounds each aggregate collection and write fan-out.
 	CollectTimeout time.Duration
-	// Anchoring is nil for the strict-head strategy; the finalized preset
-	// passes the strategy with its lag bound.
-	Anchoring *AnchoringStrategy
 }
 
 // Compose assembles one client runtime from business configuration: the
@@ -63,18 +49,13 @@ func Compose(in Composition) (*Bundle, error) {
 	if len(in.Upstreams) == 0 {
 		return nil, fmt.Errorf("at least one upstream is required")
 	}
-	if len(in.Upstreams) == 1 && in.Anchoring != nil && in.Anchoring.Finalized {
-		return nil, fmt.Errorf("finalized anchoring requires at least two distinct upstreams: %w", rpc.ErrInvalidRequest)
-	}
+
 	normalized, err := config.Normalize(config.Config{Upstreams: in.Upstreams})
 	if err != nil {
 		return nil, err
 	}
 	in.Upstreams = normalized.Upstreams
 	poolOpts := make([]pool.PoolOption, 0, 2)
-	if in.TipTracking != nil {
-		poolOpts = append(poolOpts, pool.WithTipTracking(in.TipTracking.Interval, in.TipTracking.MaxBehind))
-	}
 	poolOpts = append(poolOpts, pool.WithDialer(nativehttp.NewDialer()))
 
 	members := make([]pool.Member, 0, len(in.Upstreams))
@@ -136,19 +117,12 @@ func Compose(in Composition) (*Bundle, error) {
 		Recorder:       in.Recorder,
 		CollectTimeout: in.CollectTimeout,
 		Corroboration:  corrob,
-		Anchoring:      in.Anchoring,
 	})
 	if err != nil {
 		return nil, err
 	}
-	referenceRule := corrob
-	if in.Anchoring != nil && in.Anchoring.Finalized {
-		// Standalone finalized queries retain the preset's majority floor,
-		// including strict safe queries.
-		referenceRule = rpcengine.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}
-	}
 	bundle.Pool = rpcPool
-	bundle.Reference = NewReferenceService(bundle.Stage, referenceRule)
+	bundle.Reference = NewReferenceService(bundle.Stage, corrob)
 	composed = true
 	return bundle, nil
 }

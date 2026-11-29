@@ -10,7 +10,7 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// ReferenceShape names the request shape that can carry a moving tag.
+// ReferenceShape names the request shape that carries a block reference.
 type ReferenceShape string
 
 const (
@@ -20,16 +20,20 @@ const (
 	ReferenceShapeHeightFieldsAt ReferenceShape = "height-fields-at"
 )
 
-// ReferenceSpec declares where a request can ride a moving tag. Declaring is
+// ReferenceSpec declares where a request needs a shared block identity. Declaring is
 // all a method does: the aggregator establishes the reference through the
 // reference stage on the invocation's frozen basis, and PrepareWithReference
 // rewrites from the established evidence. A zero spec means the method never
 // needs a reference. See docs/design/codebase-topology.md.
 type ReferenceSpec struct {
-	Kind      ReferenceShape
-	Positions []int
-	ParamPos  int
-	Fields    []string
+	// ImplicitTag binds inclusion/presence reads whose wire request has no
+	// block selector. HashMethod selects an equivalent immutable wire method.
+	ImplicitTag string
+	HashMethod  string
+	Kind        ReferenceShape
+	Positions   []int
+	ParamPos    int
+	Fields      []string
 	// EIP1898 marks the object form {blockNumber: tag} accepted at the
 	// single anchored position, rewritten to {blockHash}.
 	EIP1898 bool
@@ -98,7 +102,7 @@ type ReadPlan struct {
 	// resolver value's own capabilities from diverging.
 	ResolverKind ResolverKind
 
-	// Reference declares where the request can ride a moving tag. A zero
+	// Reference declares where the request needs a shared block identity. A zero
 	// value means the read never needs a reference.
 	Reference ReferenceSpec
 	// Pending declares the pending column the method-rule index records.
@@ -117,6 +121,11 @@ type ReadPlan struct {
 	// Admit runs after collection with the same-source caller the
 	// coordinator supplies. A nil hook admits nothing.
 	Admit func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (json.RawMessage, error)
+	// Read performs a source-local composite read at an established reference.
+	// Bind checks path-dependent result facts after ordinary object admission.
+	Read             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, rpc.AdmissionCaller) (json.RawMessage, error)
+	Bind             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, json.RawMessage, rpc.AdmissionCaller) error
+	ProjectReference func(rpc.ReferenceEvidence) (json.RawMessage, error)
 
 	// ProjectorID names the runtime-bound observation projector. The plan
 	// never carries a factory; the runtime binds the projector by method.
@@ -172,14 +181,16 @@ func (p ReadPlan) ApplyReferenceDefault(req rpc.Request) rpc.Request {
 	return rpc.Request{Method: req.Method, Params: params}
 }
 
-// ReferenceRequirement reports the reference this request needs: which
-// moving tag it rides, and whether establishment is needed at all. The
+// ReferenceRequirement reports the moving tag or fixed height this request
+// needs, and whether establishment is needed at all. The
 // derivation and the rewrite in PrepareWithReference read the same
 // declaration, so a position either declares and rewrites or does neither.
-// Mixed moving tags report "not needed" and let the rewrite own the local
-// rejection.
+// Distinct moving range endpoints carry separate requirements on the same basis.
 func (p ReadPlan) ReferenceRequirement(req rpc.Request) (rpc.ReferenceRequest, bool) {
 	req = p.ApplyReferenceDefault(req)
+	if p.Reference.ImplicitTag != "" {
+		return referenceValue(p.Reference.ImplicitTag)
+	}
 	if p.Reference.EIP1898 {
 		// A hand-assembled plan can declare EIP1898 without a position: the
 		// compiled-plan validator rejects that combination, but this seam
@@ -195,33 +206,63 @@ func (p ReadPlan) ReferenceRequirement(req rpc.Request) (rpc.ReferenceRequest, b
 		if obj, ok := req.Params[pos].(map[string]any); ok {
 			// The object must compose before its tag can declare a need: an
 			// invalid object is the rewrite's local rejection, and a read
-			// that would reject locally never establishes. Explicit pins,
-			// quantities, pending, and earliest need no reference.
-			_, needAnchor, tag, err := rpc.ValidateEIP1898Object(req.Method, obj)
-			if err != nil || !needAnchor {
+			// that would reject locally never establishes. Explicit hashes and
+			// pending need no reference; numeric heights and earliest do.
+			_, _, _, err := rpc.ValidateEIP1898Object(req.Method, obj)
+			if err != nil {
 				return rpc.ReferenceRequest{}, false
 			}
-			return rpc.ReferenceRequest{Kind: rpc.ReferenceKindForTag(tag)}, true
+			return referenceValue(obj["blockNumber"])
 		}
 		// A string at the position belongs to the anchored layer below.
 	}
 	switch p.Reference.Kind {
 	case ReferenceShapeHashAt, ReferenceShapeHeightAt:
-		tag, needed := singleMovingTag(req, p.Reference.Positions)
-		if !needed {
-			return rpc.ReferenceRequest{}, false
+		var selected rpc.ReferenceRequest
+		needed := false
+		for _, pos := range p.Reference.Positions {
+			if pos < 0 || pos >= len(req.Params) {
+				continue
+			}
+			request, ok := referenceValue(req.Params[pos])
+			if ok && needed && request != selected {
+				return rpc.ReferenceRequest{}, false
+			}
+			if ok {
+				selected, needed = request, true
+			}
 		}
-		return rpc.ReferenceRequest{Kind: rpc.ReferenceKindForTag(tag)}, true
+		return selected, needed
 	case ReferenceShapeHeightFieldsAt:
 		return p.fieldsRequirement(req)
 	}
 	return rpc.ReferenceRequest{}, false
 }
 
+func referenceValue(value any) (rpc.ReferenceRequest, bool) {
+	spelling, ok := value.(string)
+	if !ok {
+		return rpc.ReferenceRequest{}, false
+	}
+	lower := strings.ToLower(spelling)
+	if movingTags[lower] {
+		return rpc.ReferenceRequest{Kind: rpc.ReferenceKindForTag(lower)}, true
+	}
+	if lower == "earliest" {
+		return rpc.ReferenceRequest{Kind: rpc.ReferenceHeight}, true
+	}
+	if len(spelling) == 66 {
+		return rpc.ReferenceRequest{}, false // an explicit block hash
+	}
+	if height, err := rpc.ParseHexQuantity(spelling); err == nil {
+		return rpc.ReferenceRequest{Kind: rpc.ReferenceHeight, Height: height}, true
+	}
+	return rpc.ReferenceRequest{}, false
+}
+
 // fieldsRequirement mirrors the field-anchoring declaration: a missing bound
-// defaults to the default reference, an explicit moving tag names its level,
-// and a blockHash pin needs no reference. Contradictory tags report "not
-// needed" so the rewrite owns the rejection.
+// inherits an explicit moving tag or defaults to latest. A blockHash pin needs
+// no establishment; different moving range bounds retain separate evidence.
 func (p ReadPlan) fieldsRequirement(req rpc.Request) (rpc.ReferenceRequest, bool) {
 	if p.Reference.ParamPos < 0 || p.Reference.ParamPos >= len(req.Params) {
 		return rpc.ReferenceRequest{}, false
@@ -233,46 +274,43 @@ func (p ReadPlan) fieldsRequirement(req rpc.Request) (rpc.ReferenceRequest, bool
 	if _, pinned := obj["blockHash"]; pinned {
 		return rpc.ReferenceRequest{}, false
 	}
-	tag := ""
-	missing := false
+	if len(p.Reference.Fields) == 0 {
+		return rpc.ReferenceRequest{}, false
+	}
+	// Missing bounds inherit the other explicit moving level, otherwise
+	// latest. An explicit lower height needs no independent reference; its
+	// identity is established by walking the frozen upper endpoint's path.
+	values := make([]any, len(p.Reference.Fields))
+	defaultTag := "latest"
 	for _, field := range p.Reference.Fields {
-		value, present := obj[field]
-		if !present {
-			// A provider's implicit default is a moving tag in field
-			// clothing; the rewrite fills it with the anchor, so it does not
-			// conflict with an explicit tag — it inherits whatever level the
-			// explicit tags declare.
-			missing = true
-			continue
-		}
-		if value, isStr := value.(string); isStr && movingTags[strings.ToLower(value)] {
-			lowered := strings.ToLower(value)
-			// Same strictness as the rewrite: two different explicit tags
-			// are the rewrite's local rejection, and a read that would
-			// reject locally never establishes. Treating latest as a
-			// wildcard here — the old reading — burned a full anchor round
-			// on {fromBlock: latest, toBlock: safe} before the rewrite
-			// rejected it, in an order-dependent way.
-			if tag != "" && tag != lowered {
-				return rpc.ReferenceRequest{}, false
-			}
-			tag = lowered
+		if tag, ok := obj[field].(string); ok && movingTags[strings.ToLower(tag)] {
+			defaultTag = strings.ToLower(tag)
+			break
 		}
 	}
-	if tag == "" {
-		if !missing {
-			return rpc.ReferenceRequest{}, false
+	for i, field := range p.Reference.Fields {
+		values[i] = obj[field]
+		if _, ok := obj[field]; !ok {
+			values[i] = defaultTag
 		}
-		tag = "latest"
 	}
-	return rpc.ReferenceRequest{Kind: rpc.ReferenceKindForTag(tag)}, true
+	end, ok := referenceValue(values[len(values)-1])
+	if !ok {
+		return rpc.ReferenceRequest{}, false
+	}
+	start, hasStart := referenceValue(values[0])
+	if hasStart && start.Kind != rpc.ReferenceHeight && start != end {
+		start.RangeEnd = &end
+		return start, true
+	}
+	return end, true
 }
 
 // PrepareWithReference rewrites one request for fan-out. The established
 // reference evidence arrives as a value — the plan never establishes, reads
 // no context, and holds no network callback. Basis carries the invocation's
 // frozen members and corroboration rule; refOK is false when the
-// read declared no moving tag. The returned pin is the block reference the
+// read declared no establishment. The returned pin is the block reference the
 // rewrite introduced (empty for reads that rewrote nothing, including
 // pending shapes), so projection records the security-relevant pin.
 //
@@ -317,19 +355,20 @@ func (p ReadPlan) PrepareWithReference(req rpc.Request, ref rpc.ReferenceEvidenc
 }
 
 // prepareEIP1898Object validates one EIP-1898 object at pos and rewrites it
-// when it carries a moving blockNumber. An explicit pin, pending, earliest,
-// and a quantity pass through untouched; contradictory or malformed objects
+// when it carries a moving or numeric blockNumber. An explicit hash and pending
+// pass through untouched; contradictory or malformed objects
 // fail locally before any upstream contact.
 func (p ReadPlan) prepareEIP1898Object(method string, params []any, pos int, obj map[string]any, ref rpc.ReferenceEvidence, refOK bool, basis Basis) (rpc.Request, string, error) {
-	pinned, needAnchor, tag, err := rpc.ValidateEIP1898Object(method, obj)
+	pinned, _, _, err := rpc.ValidateEIP1898Object(method, obj)
 	if err != nil {
 		return rpc.Request{}, "", err
 	}
+	requirement, needAnchor := referenceValue(obj["blockNumber"])
 	if !needAnchor {
 		// Explicit or pending pin: complete, untouched.
 		return rpc.Request{Method: method, Params: params}, "", nil
 	}
-	hash, err := servingReferenceHash(ref, refOK, tag, basis)
+	hash, err := servingReferenceHash(ref, refOK, requirement.Spelling(), basis)
 	if err != nil {
 		return rpc.Request{}, "", err
 	}
@@ -337,18 +376,20 @@ func (p ReadPlan) prepareEIP1898Object(method string, params []any, pos int, obj
 	return rpc.Request{Method: method, Params: params}, hash, nil
 }
 
-// prepareStringPositions rewrites moving tags at the declared string
+// prepareStringPositions rewrites moving tags and fixed heights at declared string
 // positions: hash methods rewrite to the anchor hash, height methods to the
-// anchor height spelled as a hex quantity. Explicit numbers, hashes, and
-// pending pass through untouched; mixed moving tags fail locally.
+// anchor height spelled as a hex quantity. Explicit hashes and pending pass
+// through untouched; contradictory single-reference positions fail locally.
 func (p ReadPlan) prepareStringPositions(req rpc.Request, params []any, ref rpc.ReferenceEvidence, refOK bool, basis Basis) (rpc.Request, string, error) {
-	if !anyMovingTagAt(params, p.Reference.Positions) {
-		return rpc.Request{Method: req.Method, Params: params}, "", nil
-	}
-	anchorTag, err := singleAnchorTag(req.Method, params, p.Reference.Positions)
+	_, err := singleAnchorTag(req.Method, params, p.Reference.Positions)
 	if err != nil {
 		return rpc.Request{}, "", err
 	}
+	need, needed := p.ReferenceRequirement(req)
+	if !needed {
+		return rpc.Request{Method: req.Method, Params: params}, "", nil
+	}
+	anchorTag := need.Spelling()
 	spell, err := servingReferenceSpelling(p.Reference.Kind, ref, refOK, anchorTag, basis)
 	if err != nil {
 		return rpc.Request{}, "", err
@@ -357,8 +398,12 @@ func (p ReadPlan) prepareStringPositions(req rpc.Request, params []any, ref rpc.
 		if pos < 0 || pos >= len(params) {
 			continue
 		}
-		if tag, ok := params[pos].(string); ok && movingTags[strings.ToLower(tag)] {
-			params[pos] = spell
+		if _, ok := referenceValue(params[pos]); ok {
+			if p.Reference.EIP1898 && p.Reference.Kind == ReferenceShapeHashAt {
+				params[pos] = rpc.EIP1898Rewrite(spell, false)
+			} else {
+				params[pos] = spell
+			}
 		}
 	}
 	return rpc.Request{Method: req.Method, Params: params}, spell, nil
@@ -388,46 +433,56 @@ func (p ReadPlan) prepareHeightFields(req rpc.Request, params []any, ref rpc.Ref
 		}
 		return rpc.Request{Method: req.Method, Params: params}, "", nil
 	}
-	rewrite := false
-	anchorTag := ""
-	for _, field := range p.Reference.Fields {
-		value, present := obj[field]
-		if !present {
-			rewrite = true
-			break
-		}
-		if tag, isStr := value.(string); isStr && movingTags[strings.ToLower(tag)] {
-			rewrite = true
-			tag = strings.ToLower(tag)
-			if anchorTag != "" && anchorTag != tag {
-				return rpc.Request{}, "", fmt.Errorf("rpc: %s mixes moving tags %q and %q: %w", req.Method, anchorTag, tag, rpc.ErrInvalidRequest)
-			}
-			anchorTag = tag
-		}
-	}
-	if !rewrite {
+	requirement, needed := p.fieldsRequirement(req)
+	if !needed {
 		return rpc.Request{Method: req.Method, Params: params}, "", nil
 	}
-	spell, err := servingReferenceSpelling(p.Reference.Kind, ref, refOK, anchorTag, basis)
-	if err != nil {
+	if !refOK {
+		return rpc.Request{}, "", rpc.ErrReferenceRequired
+	}
+	if err := ValidateReferenceEvidence(ReferencePurposeBusiness, basis, requirement.Spelling(), ref); err != nil {
 		return rpc.Request{}, "", err
+	}
+	if requirement.RangeEnd != nil {
+		if ref.RangeEnd == nil {
+			return rpc.Request{}, "", rpc.ErrReferenceRequired
+		}
+		if err := ValidateReferenceEvidence(ReferencePurposeBusiness, basis, requirement.RangeEnd.Spelling(), *ref.RangeEnd); err != nil {
+			return rpc.Request{}, "", err
+		}
+		if ref.Height > ref.RangeEnd.Height {
+			return rpc.Request{}, "", fmt.Errorf("%w: range begins after its frozen upper endpoint", rpc.ErrInvalidRequest)
+		}
 	}
 	filtered := make(map[string]any, len(obj))
 	for key, value := range obj {
 		filtered[key] = value
 	}
-	for _, field := range p.Reference.Fields {
+	rewritten := false
+	for i, field := range p.Reference.Fields {
 		value, present := filtered[field]
-		if !present {
-			filtered[field] = spell
-			continue
-		}
-		if tag, isStr := value.(string); isStr && movingTags[strings.ToLower(tag)] {
-			filtered[field] = spell
+		tag, isString := value.(string)
+		if !present || (isString && movingTags[strings.ToLower(tag)]) {
+			selected := ref
+			if requirement.RangeEnd != nil && i == len(p.Reference.Fields)-1 {
+				selected = *ref.RangeEnd
+			}
+			filtered[field] = "0x" + strconv.FormatUint(selected.Height, 16)
+			rewritten = true
 		}
 	}
+	// Numeric lower bounds keep their exact spelling, but cannot exceed the
+	// resolved moving upper endpoint.
+	lower, lowerOK := referenceValue(filtered[p.Reference.Fields[0]])
+	upper, upperOK := referenceValue(filtered[p.Reference.Fields[len(p.Reference.Fields)-1]])
+	if lowerOK && upperOK && lower.Kind == rpc.ReferenceHeight && upper.Kind == rpc.ReferenceHeight && lower.Height > upper.Height {
+		return rpc.Request{}, "", fmt.Errorf("%w: fromBlock is greater than toBlock", rpc.ErrInvalidRequest)
+	}
 	params[pos] = filtered
-	return rpc.Request{Method: req.Method, Params: params}, spell, nil
+	if !rewritten {
+		return rpc.Request{Method: req.Method, Params: params}, "", nil
+	}
+	return rpc.Request{Method: req.Method, Params: params}, "0x" + strconv.FormatUint(ref.Height, 16), nil
 }
 
 // servingReferenceHash is the hash spelling of the establishment contract:
@@ -463,25 +518,14 @@ func servingReferenceSpelling(kind ReferenceShape, ref rpc.ReferenceEvidence, re
 // latest's evidence and vice versa. latest rides as the default reference
 // and records no tag.
 func EvidenceServesTag(ref rpc.ReferenceEvidence, tag string) bool {
+	if height, err := rpc.ParseHexQuantity(tag); err == nil {
+		return ref.Height == height && strings.EqualFold(ref.Tag, tag)
+	}
 	kind := rpc.ReferenceKindForTag(tag)
 	if kind == rpc.ReferenceLatest {
 		return ref.Tag == "" || strings.EqualFold(ref.Tag, string(rpc.ReferenceLatest))
 	}
 	return strings.EqualFold(ref.Tag, string(kind))
-}
-
-// anyMovingTagAt reports whether one of the positions carries a moving tag.
-// Out-of-range positions are skipped.
-func anyMovingTagAt(params []any, positions []int) bool {
-	for _, pos := range positions {
-		if pos < 0 || pos >= len(params) {
-			continue
-		}
-		if tag, ok := params[pos].(string); ok && movingTags[strings.ToLower(tag)] {
-			return true
-		}
-	}
-	return false
 }
 
 // singleAnchorTag names the one moving tag present at the positions, or

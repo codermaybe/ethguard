@@ -94,6 +94,9 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 	state.pendingLocal = planPendingLocalRoute(plan, prepared, state.snap)
 	state.freshness = preparedTipFreshness(plan, prepared)
 	state.preparedMethod = prepared.Method
+	if refOK && plan.Reference.HashMethod != "" {
+		state.preparedMethod = plan.Reference.HashMethod
+	}
 	if plan.Canonical != nil {
 		state.processorRoute = plan.Canonical.Process
 		state.canonicalResolver = plan.Canonical.Resolver
@@ -104,8 +107,11 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 	// prepared for plan queries. A plan with a processor needs the same view
 	// even without an admission hook — the processor receives the identical
 	// semantic request the wire and Decision.Prepared carry.
-	if state.plan.Admit != nil || state.processorRoute != nil {
+	if state.plan.Admit != nil || state.processorRoute != nil || state.plan.Read != nil || state.plan.Bind != nil {
 		state.admissionRequest = rpc.Request{Method: prepared.Method}
+		if refOK && plan.Reference.HashMethod != "" {
+			state.admissionRequest.Method = plan.Reference.HashMethod
+		}
 		if snapshot != nil {
 			decoder := json.NewDecoder(bytes.NewReader(snapshot))
 			decoder.UseNumber()

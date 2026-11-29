@@ -135,7 +135,12 @@ func TestReferenceServiceStrictEvidence(t *testing.T) {
 			if tc.down {
 				nodes[2].Close()
 			}
-			ref, err := establishService(t, nodes, rpcengine.Corroboration{Mode: tc.mode, Floor: tc.floor}, tc.tag)
+			width := len(nodes)
+			if tc.down {
+				width--
+			}
+			stage := NewReferenceStage(ReferenceStageConfig{Pool: collectedHeadPool(t, nodes, width), Timeout: equivTimeout, Recorder: observe.Nop})
+			ref, err := NewReferenceService(stage, rpcengine.Corroboration{Mode: tc.mode, Floor: tc.floor}).ReferenceForTag(context.Background(), tc.tag)
 			if !errors.Is(err, tc.err) || ref.Status != tc.status {
 				t.Fatalf("status/error = %s / %v, want %s / %v", ref.Status, err, tc.status, tc.err)
 			}

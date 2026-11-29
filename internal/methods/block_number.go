@@ -1,9 +1,12 @@
 package methods
 
 import (
+	"encoding/json"
+	"fmt"
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/ethcodec"
 	"github.com/codermaybe/ethguard/internal/rpcengine"
+	"github.com/codermaybe/ethguard/rpc"
 )
 
 // MethodBlockNumber is the JSON-RPC method spelling this file owns: the
@@ -15,8 +18,13 @@ const MethodBlockNumber = "eth_blockNumber"
 // internally. No whole-key compatibility correction applies to this method.
 func blockNumberSpec() MethodSpec {
 	return MethodSpec{
-		Method:      MethodBlockNumber,
-		Resolver:    ResolverMedian,
+		Method:    MethodBlockNumber,
+		Reference: ReferenceSpec{ImplicitTag: "latest"},
+		KeySource: rpcengine.RuleKeyCanonicalBytes,
+		ProjectReference: func(ref rpc.ReferenceEvidence) (json.RawMessage, error) {
+			return json.Marshal(fmt.Sprintf("0x%x", ref.Height))
+		},
+		Resolver:    ResolverStrict,
 		Normalize:   standardQuantityResult(ethapi.NewBlockNumberResult, ethcodec.FoldWireHexCase),
 		Encode:      standardQuantityEncoding(ethapi.NewBlockNumberResult, ethcodec.FoldWireHexCase),
 		CompareKind: rpcengine.RuleCompareQuantity,

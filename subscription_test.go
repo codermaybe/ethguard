@@ -34,7 +34,7 @@ func TestContentSubscriptionRejectsOverflowingConcurrencyBeforeNetwork(t *testin
 				w.WriteHeader(http.StatusServiceUnavailable)
 			}))
 			t.Cleanup(server.Close)
-			client, err := New(config.Config{Upstreams: []config.Upstream{{ID: "budget-source", Endpoint: "ws" + strings.TrimPrefix(server.URL, "http"), Transport: config.TransportWSS}}})
+			client, err := Open(Config{Upstreams: []config.Upstream{{ID: "budget-source", Endpoint: "ws" + strings.TrimPrefix(server.URL, "http"), Transport: config.TransportWSS}}})
 			if err != nil {
 				t.Fatal(err)
 			}

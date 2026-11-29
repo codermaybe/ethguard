@@ -6,7 +6,8 @@
 // Register it into any registry, or serve the built-in handler directly:
 //
 //	pm := prometheus.New()
-//	client, err := ethguard.New(cfg, ethguard.WithRecorder(pm))
+//	cfg.Recorder = pm
+//	client, err := ethguard.Open(cfg)
 //	http.Handle("/metrics", pm.Handler())
 //
 // # Dashboard and alert migration

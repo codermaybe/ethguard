@@ -74,8 +74,8 @@ func NewReferenceService(stage *ReferenceStage, rule rpcengine.Corroboration) *R
 	return &ReferenceService{stage: stage, rule: rule}
 }
 
-// Reference establishes the default moving reference. The finalized preset
-// routes latest through finalized candidate selection and confirmation.
+// Reference establishes the highest currently supported common latest reference.
+// Other moving levels use ReferenceForTag and retain their requested tag.
 // Freshness is per call, with the pool's current voting membership frozen.
 func (s *ReferenceService) Reference(ctx context.Context) (rpc.ReferenceEvidence, error) {
 	return s.establish(ctx, rpc.ReferenceLatest, rpcengine.ReferencePurposeStandaloneAnchor)

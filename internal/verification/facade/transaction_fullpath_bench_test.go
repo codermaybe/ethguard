@@ -48,7 +48,7 @@ func benchFleet(b *testing.B, count int) (*ethguard.Client, []*rpctest.Node) {
 			Endpoint: node.URL(),
 		})
 	}
-	client, err := ethguard.New(cfg)
+	client, err := ethguard.Open(ethguard.Config{ChainID: cfg.ChainID, Upstreams: cfg.Upstreams})
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func benchFleetOnce(b *testing.B, count int) (*ethguard.Client, []*rpctest.Node,
 			Endpoint: node.URL(),
 		})
 	}
-	client, err := ethguard.New(cfg)
+	client, err := ethguard.Open(ethguard.Config{ChainID: cfg.ChainID, Upstreams: cfg.Upstreams})
 	if err != nil {
 		for _, node := range nodes {
 			node.Close()

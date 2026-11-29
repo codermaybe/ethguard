@@ -82,12 +82,12 @@ func TestBlockAdmissionUsesDeclaredIdentity(t *testing.T) {
 		t.Fatalf("hash plan inferred identity from request method: %v", err)
 	}
 
-	// The number identity is equally explicit and accepts the requested
-	// height even when the request label is the hash method.
+	// Number reads are rewritten to the declared hash route before admission.
+	// Admission must validate that frozen hash, not the old input height.
 	numberPlan := compiledPlan(t, MethodGetBlockByNumber)
 	if _, err := numberPlan.Admit(context.Background(), rpc.Request{
 		Method: MethodGetBlockByHash,
-		Params: []any{"0x1", true},
+		Params: []any{hash.Hex(), true},
 	}, raw, nil); err != nil {
 		t.Fatalf("number plan inferred identity from request method: %v", err)
 	}

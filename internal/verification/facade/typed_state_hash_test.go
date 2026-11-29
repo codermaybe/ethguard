@@ -17,7 +17,7 @@ import (
 
 // Hash-specific state reads are explicit pins: they skip anchor
 // establishment and preserve go-ethereum's requireCanonical=false field.
-func TestTypedStateHashWireAndViewMatch(t *testing.T) {
+func TestTypedStateHashWire(t *testing.T) {
 	client, nodes := fleet(t, 3)
 	for _, node := range nodes {
 		node.Return(methods.MethodGetBalance, "0x64")
@@ -46,20 +46,6 @@ func TestTypedStateHashWireAndViewMatch(t *testing.T) {
 	code, _, err := client.CodeAtHash(ctx, addr, hash)
 	if err != nil || string(code) != "\x60\x00" {
 		t.Fatalf("root CodeAtHash = %x, %v", code, err)
-	}
-
-	view := client.EthClient()
-	if got, err := view.BalanceAtHash(ctx, addr, hash); err != nil || got.Int64() != 100 {
-		t.Fatalf("view BalanceAtHash = %v, %v", got, err)
-	}
-	if got, err := view.NonceAtHash(ctx, addr, hash); err != nil || got != 2 {
-		t.Fatalf("view NonceAtHash = %d, %v", got, err)
-	}
-	if got, err := view.StorageAtHash(ctx, addr, key, hash); err != nil || len(got) != 32 {
-		t.Fatalf("view StorageAtHash = %x, %v", got, err)
-	}
-	if got, err := view.CodeAtHash(ctx, addr, hash); err != nil || string(got) != "\x60\x00" {
-		t.Fatalf("view CodeAtHash = %x, %v", got, err)
 	}
 
 	for _, node := range nodes {

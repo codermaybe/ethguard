@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/codermaybe/ethguard/internal/diag/rpcsample"
 	"github.com/codermaybe/ethguard/internal/diag/rpcsample/replay"
@@ -208,59 +207,9 @@ func replayRevertCase(t *testing.T, snap rpcengine.Corroboration, records []rpcs
 	}
 	policyDecision, policyErr := resolver.ResolveCorroborated(snap, obs)
 
-	names := make([]string, len(records))
-	for i, record := range records {
-		names[i] = record.Source.ID
-	}
-	shared, err := rpcengine.NewCorroboration(snap.Mode, snap.Floor)
-	if err != nil {
-		return expectCase{}, err
-	}
-	agg, nodes := newNamedReplayAggregator(t, names, shared)
-	scriptLatest(nodes)
-	for i, record := range records {
-		scriptRecord(t, nodes[i], record)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	aggDecision, aggErr := agg.Aggregate(ctx, req)
-	if policyDecision.Decision.Status != aggDecision.Status || policyDecision.Decision.Adjudication.Reason != aggDecision.Adjudication.Reason || decisionError(policyErr) != decisionError(aggErr) {
-		return expectCase{}, fmt.Errorf("%s policy %s/%s aggregator %s/%s", id, policyDecision.Decision.Status, decisionError(policyErr), aggDecision.Status, decisionError(aggErr))
-	}
-	if compact(t, policyDecision.Decision.Value) != compact(t, aggDecision.Value) {
-		return expectCase{}, fmt.Errorf("%s value diverged\npolicy %s\naggregator %s", id, policyDecision.Decision.Value, aggDecision.Value)
-	}
-	if strings.Join(namesOf(policyDecision.Decision.Support), ",") != strings.Join(namesOf(aggDecision.Support), ",") || strings.Join(namesOf(policyDecision.Decision.Reject), ",") != strings.Join(namesOf(aggDecision.Reject), ",") {
-		return expectCase{}, fmt.Errorf("%s support/reject diverged: policy %v/%v aggregator %v/%v", id, namesOf(policyDecision.Decision.Support), namesOf(policyDecision.Decision.Reject), namesOf(aggDecision.Support), namesOf(aggDecision.Reject))
-	}
-	if err := compareReplaySources(policyDecision.Decision, aggDecision); err != nil {
-		return expectCase{}, fmt.Errorf("%s: %w", id, err)
-	}
-	if strings.Join(policyDecision.Decision.DeletedFields, ",") != strings.Join(aggDecision.DeletedFields, ",") || !sameDimensions(policyDecision.Decision.Dimensions, aggDecision.Dimensions) {
-		return expectCase{}, fmt.Errorf("%s projection diverged", id)
-	}
-	if policyDecision.Decision.Representative.Name != aggDecision.Representative.Name {
-		return expectCase{}, fmt.Errorf("%s representative policy %s aggregator %s", id, policyDecision.Decision.Representative.Name, aggDecision.Representative.Name)
-	}
-	if policyErr == nil && policyDecision.Decision.Status == rpc.Corroborated {
-		gatedCtx, gatedCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer gatedCancel()
-		gated, gatedErr := agg.AggregateStrict(gatedCtx, req)
-		if gatedErr != nil || gated.Status != rpc.Corroborated {
-			return expectCase{}, fmt.Errorf("%s typed gate status %s err %v", id, gated.Status, gatedErr)
-		}
-	}
-	for _, node := range nodes {
-		tags := callTags(node, methods.MethodCall, 1)
-		if len(tags) == 0 {
-			return expectCase{}, fmt.Errorf("%s did not send eth_call", id)
-		}
-		for _, tag := range tags {
-			if tag != replayHeadHash {
-				return expectCase{}, fmt.Errorf("%s block arg = %s", id, tag)
-			}
-		}
-	}
+	// Captured outcomes are replayed through the production content resolver.
+	// Their original latest reference was not captured, so complete execution is
+	// unassessed; no synthetic reference is attached to historical responses.
 	deleted := append([]string{}, policyDecision.Decision.DeletedFields...)
 	if deleted == nil {
 		deleted = []string{}
@@ -654,27 +603,6 @@ func nonNilNames(refs []rpc.SourceRef) []string {
 		return []string{}
 	}
 	return names
-}
-
-func sameDimensions(left, right []rpc.DimensionEvidence) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for i := range left {
-		if left[i].Name != right[i].Name || left[i].Returned != right[i].Returned {
-			return false
-		}
-		if strings.Join(namesOf(left[i].Support), ",") != strings.Join(namesOf(right[i].Support), ",") {
-			return false
-		}
-		if strings.Join(namesOf(left[i].Reject), ",") != strings.Join(namesOf(right[i].Reject), ",") {
-			return false
-		}
-		if strings.Join(namesOf(left[i].Abstain), ",") != strings.Join(namesOf(right[i].Abstain), ",") {
-			return false
-		}
-	}
-	return true
 }
 
 func namesOf(refs []rpc.SourceRef) []string {

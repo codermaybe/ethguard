@@ -68,10 +68,9 @@ func TestBlockReceiptsRequireCanonicalWithMovingTagRejectedLocally(t *testing.T)
 	}
 }
 
-// TestBlockReceiptsExplicitObjectPassesThroughWithRequireCanonical pins the
-// preserved half of the same column: explicit height and hash objects pass
-// through untouched, requireCanonical included.
-func TestBlockReceiptsExplicitObjectPassesThroughWithRequireCanonical(t *testing.T) {
+// TestBlockReceiptsExplicitObjectResolvesIdentityWithRequireCanonical pins the
+// explicit heights resolve to hashes; explicit hashes and requireCanonical survive.
+func TestBlockReceiptsExplicitObjectResolvesIdentityWithRequireCanonical(t *testing.T) {
 	plan := compiledPlan(t, MethodGetBlockReceipts)
 	for _, obj := range []map[string]any{
 		{"blockNumber": "0x10"},
@@ -85,16 +84,17 @@ func TestBlockReceiptsExplicitObjectPassesThroughWithRequireCanonical(t *testing
 			t.Fatalf("%v: explicit object must pass request validation: %v", obj, err)
 		}
 		req = prepared
-		if _, needed := plan.ReferenceRequirement(req); needed {
-			t.Fatalf("%v: explicit object must not need a reference", obj)
+		evidence, needed := sliceReference(t, plan, req, testReceiptsAnchorHash)
+		if needed != (obj["blockNumber"] != nil) {
+			t.Fatalf("reference requirement=%v object=%v", needed, obj)
 		}
-		prepared, _, err = plan.PrepareWithReference(req, rpc.ReferenceEvidence{}, false, planTestBasis())
+		prepared, _, err = plan.PrepareWithReference(req, evidence, needed, planTestBasis())
 		if err != nil {
-			t.Fatalf("%v: pass-through prepare failed: %v", obj, err)
+			t.Fatalf("%v: prepare failed: %v", obj, err)
 		}
 		got, ok := prepared.Params[0].(map[string]any)
-		if !ok || got["blockNumber"] != obj["blockNumber"] || got["blockHash"] != obj["blockHash"] {
-			t.Fatalf("%v: explicit object rewritten: %#v", obj, prepared.Params[0])
+		if !ok || got["blockHash"] != testReceiptsAnchorHash {
+			t.Fatalf("%v: identity not fixed: %#v", obj, prepared.Params[0])
 		}
 		if want, has := obj["requireCanonical"]; has && got["requireCanonical"] != want {
 			t.Fatalf("%v: requireCanonical dropped: %#v", obj, got)

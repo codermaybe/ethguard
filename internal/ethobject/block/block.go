@@ -12,7 +12,9 @@ import (
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/trie"
 
+	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/ethcodec"
+	"github.com/codermaybe/ethguard/internal/ethobject/calculation"
 	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
 	"github.com/codermaybe/ethguard/internal/ethobject/transaction"
 	"github.com/codermaybe/ethguard/rpc"
@@ -45,12 +47,23 @@ func (b *FullBlock) UncleEvidence() json.RawMessage {
 // evidence do not pay for it or acquire an additional failure stage.
 func (b *FullBlock) Transactions() (types.Transactions, error) {
 	var body struct {
-		Transactions types.Transactions `json:"transactions"`
+		Transactions []json.RawMessage `json:"transactions"`
 	}
 	if err := json.Unmarshal(b.canonical, &body); err != nil {
 		return nil, err
 	}
-	return body.Transactions, nil
+	txs := make(types.Transactions, len(body.Transactions))
+	for i, raw := range body.Transactions {
+		candidate, err := transaction.Prepare(raw)
+		if err != nil {
+			return nil, err
+		}
+		txs[i], err = candidate.Calculation()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return txs, nil
 }
 
 // AdmitBlock validates the complete source-local value, request binding and
@@ -89,7 +102,7 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 	// escapes cannot become a contradictory second wire grammar. Keep original
 	// transaction objects separately for Candidate's declaration checks below.
 	var body blockWire
-	if err := json.Unmarshal(canonicalBlock, &body); err != nil {
+	if err := decodeBody(canonicalBlock, &body); err != nil {
 		return nil, malformed("block body", err)
 	}
 	var original struct {
@@ -132,8 +145,8 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 		if err := bindTransaction(canonical, head, i); err != nil {
 			return nil, malformed(fmt.Sprintf("transaction %d context", i), err)
 		}
-		tx := new(types.Transaction)
-		if err := json.Unmarshal(canonical, tx); err != nil {
+		tx, err := candidate.Calculation()
+		if err != nil {
 			return nil, malformed(fmt.Sprintf("transaction %d", i), err)
 		}
 		txs[i] = tx
@@ -211,6 +224,41 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 		return nil, err
 	}
 	return &FullBlock{canonical: canonicalBlock, uncles: encodedEvidence}, nil
+}
+
+// decodeBody constructs private algorithm inputs from audited native values.
+// Raw JSON is decoded only into strings and raw messages, never geth objects.
+func decodeBody(raw json.RawMessage, out *blockWire) error {
+	var body struct {
+		Hash         *string           `json:"hash"`
+		Transactions []json.RawMessage `json:"transactions"`
+		Uncles       []string          `json:"uncles"`
+		Withdrawals  []json.RawMessage `json:"withdrawals"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		return err
+	}
+	if body.Hash != nil {
+		hash := common.HexToHash(*body.Hash)
+		out.Hash = &hash
+	}
+	out.Transactions = body.Transactions
+	out.UncleHashes = make([]common.Hash, len(body.Uncles))
+	for i, h := range body.Uncles {
+		out.UncleHashes[i] = common.HexToHash(h)
+	}
+	out.Withdrawals = make([]*types.Withdrawal, len(body.Withdrawals))
+	for i, row := range body.Withdrawals {
+		v, err := ethapi.NewWithdrawal(row)
+		if err != nil {
+			return err
+		}
+		out.Withdrawals[i], err = calculation.Withdrawal(v)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // validateBlockWireScalars applies context-sensitive wire checks to fields

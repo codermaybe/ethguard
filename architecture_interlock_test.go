@@ -209,16 +209,14 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 				}
 			}
 		case modulePath + "/internal/reference":
-			for banned := range map[string]string{
-				modulePath + "/internal/pool":       "pool",
-				modulePath + "/internal/methods":    "internal/methods",
-				modulePath + "/internal/aggregator": "aggregator",
-				modulePath + "/internal/runtime":    "internal/runtime",
-			} {
-				if imports[banned] {
-					t.Errorf("internal/reference imports %s; reference owns only the head seam and the selection algorithms", banned)
+			// Shared RPC/subscription path selection consumes validated identities;
+			// method semantics, concrete objects and I/O belong to its callers.
+			for _, imp := range pkg.Imports {
+				if inPackageTree(imp, modulePath) || strings.Contains(strings.Split(imp, "/")[0], ".") {
+					t.Errorf("reference path selection imports non-standard dependency %s", imp)
 				}
 			}
+
 		case modulePath + "/internal/aggregator":
 			if imports[modulePath+"/internal/runtime"] {
 				t.Error("aggregator imports internal/runtime; runtime composes aggregator, never the reverse")

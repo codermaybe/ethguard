@@ -13,6 +13,7 @@ import (
 
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/ethcodec"
+	"github.com/codermaybe/ethguard/internal/ethobject/calculation"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 )
 
@@ -139,12 +140,12 @@ func prepare(raw json.RawMessage) (json.RawMessage, *types.Header, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	var head types.Header
-	if err := json.Unmarshal(canonical, &head); err != nil {
+	head, err := calculation.Header(value)
+	if err != nil {
 		return nil, nil, fmt.Errorf("header: invalid payload: %w", err)
 	}
 	if common.HexToHash(declared) != head.Hash() {
 		return nil, nil, fmt.Errorf("header: wire hash disagrees with computed header hash")
 	}
-	return canonical, &head, nil
+	return canonical, head, nil
 }

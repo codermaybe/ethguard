@@ -43,7 +43,7 @@ func TestDialRequiresDistinctEndpoints(t *testing.T) {
 	if client.Mode() != rpc.CorroborationForwarded {
 		t.Fatalf("single mode = %v", client.Mode())
 	}
-	if _, err := Dial(); err == nil || !strings.Contains(err.Error(), "at least one endpoint") {
+	if _, err := Dial(); err == nil || !strings.Contains(err.Error(), "at least one upstream") {
 		t.Fatalf("empty dial must fail, got %v", err)
 	}
 	_, err = Dial("https://a.example", "https://a.example")
@@ -139,25 +139,25 @@ func TestDialContextRespectsCanceledContext(t *testing.T) {
 }
 
 func TestLoadFileSurfacesFileErrors(t *testing.T) {
-	_, err := LoadFile(t.TempDir() + "/missing.yaml")
+	_, err := LoadConfig(t.TempDir() + "/missing.yaml")
 	if err == nil || !strings.Contains(err.Error(), "missing.yaml") {
 		t.Fatalf("file-path errors must surface the path, got %v", err)
 	}
 }
 
-// TestWithChainIDOptionWinsOverConfig pins the Go-option precedence over the
-// configuration value in both directions.
-func TestWithChainIDOptionWinsOverConfig(t *testing.T) {
+// TestConfigPinsExplicitChainID exercises the
+// configured chain identity in both directions.
+func TestConfigPinsExplicitChainID(t *testing.T) {
 	node := rpctest.NewNode(1)
 	t.Cleanup(node.Close)
 
-	// Config pins the wrong chain: the option overrides it and reads work.
+	// Runtime Config supplies the requested chain identity.
 	cfg, err := config.FromEndpoints(node.URL())
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg.ChainID = 999
-	client, err := New(cfg, WithChainID(1))
+	client, err := Open(Config{ChainID: 1, Upstreams: cfg.Upstreams})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,15 +165,15 @@ func TestWithChainIDOptionWinsOverConfig(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if id, _, err := client.ChainID(ctx); err != nil || id.Int64() != 1 {
-		t.Fatalf("WithChainID must override config chain_id, got id=%v err=%v", id, err)
+		t.Fatalf("Config.ChainID must apply, got id=%v err=%v", id, err)
 	}
 
-	// The option pins the wrong chain: sources on the real chain are rejected.
+	// A mismatched configured chain identity rejects the source.
 	cfg, err = config.FromEndpoints(node.URL())
 	if err != nil {
 		t.Fatal(err)
 	}
-	mismatched, err := New(cfg, WithChainID(999))
+	mismatched, err := Open(Config{ChainID: 999, Upstreams: cfg.Upstreams})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestNewRejectsNormalizedDuplicateUpstreams(t *testing.T) {
 	}}
 	// New validates the config first, so the config layer's normalized-
 	// duplicate error fires before composition sees the fold.
-	_, err := New(cfg)
+	_, err := Open(Config{ChainID: cfg.ChainID, Upstreams: cfg.Upstreams})
 	if err == nil {
 		t.Fatal("expected construction to reject the collapsed basis")
 	}
@@ -218,7 +218,7 @@ func TestNewRejectsNormalizedDuplicateUpstreams(t *testing.T) {
 	if err := os.WriteFile(path, []byte(yaml), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadFile(path); err == nil || !strings.Contains(err.Error(), "same member as upstreams[0]") {
+	if _, err := LoadConfig(path); err == nil || !strings.Contains(err.Error(), "same member as upstreams[0]") {
 		t.Fatalf("LoadFile must reject normalized duplicates, got %v", err)
 	}
 
@@ -228,7 +228,7 @@ func TestNewRejectsNormalizedDuplicateUpstreams(t *testing.T) {
 	if err != nil {
 		t.Fatalf("distinct ports and a trailing slash must stay valid: %v", err)
 	}
-	client, err := New(okCfg)
+	client, err := Open(Config{ChainID: okCfg.ChainID, Upstreams: okCfg.Upstreams})
 	if err != nil {
 		t.Fatalf("construction failed: %v", err)
 	}
@@ -243,7 +243,7 @@ func TestNewRejectsNormalizedDuplicateUpstreams(t *testing.T) {
 func TestOpenPassesOptions(t *testing.T) {
 	node := rpctest.NewNode(1)
 	t.Cleanup(node.Close)
-	client, err := Open([]string{node.URL()}, WithChainID(1))
+	client, err := Open(Config{Endpoints: []string{node.URL()}, ChainID: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,11 +254,11 @@ func TestOpenPassesOptions(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if id, _, err := client.ChainID(ctx); err != nil || id.Int64() != 1 {
-		t.Fatalf("WithChainID must apply through Open, got id=%v err=%v", id, err)
+		t.Fatalf("Config.ChainID must apply through Open, got id=%v err=%v", id, err)
 	}
 
 	// A foreign pin still fails the read on the single source.
-	mismatched, err := Open([]string{node.URL()}, WithChainID(999))
+	mismatched, err := Open(Config{Endpoints: []string{node.URL()}, ChainID: 999})
 	if err != nil {
 		t.Fatal(err)
 	}

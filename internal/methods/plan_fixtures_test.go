@@ -66,11 +66,15 @@ func establishedEvidence(t *testing.T, plan rpcengine.ReadPlan, req rpc.Request)
 	if !needed {
 		return rpc.ReferenceEvidence{}, false
 	}
-	tag := string(request.Kind)
+	tag := request.Spelling()
 	if tag == string(rpc.ReferenceLatest) {
 		tag = ""
 	}
-	return rpc.ReferenceEvidence{Hash: fixtureHash, Height: fixtureHeight, Status: rpc.Corroborated, Tag: tag}, true
+	height := fixtureHeight
+	if request.Kind == rpc.ReferenceHeight {
+		height = request.Height
+	}
+	return rpc.ReferenceEvidence{Hash: fixtureHash, Height: height, Status: rpc.Corroborated, Tag: tag}, true
 }
 
 // preparePlanRequest drives the plan's local phases — the method's own

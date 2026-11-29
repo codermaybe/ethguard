@@ -30,7 +30,7 @@ func TestValidatedYAMLWithInferredTransportBuildsWorkingClient(t *testing.T) {
 			if err := cfg.Validate(); err != nil {
 				t.Fatalf("parsed config does not validate: %v", err)
 			}
-			client, err := ethguard.New(cfg)
+			client, err := ethguard.Open(ethguard.Config{ChainID: cfg.ChainID, Upstreams: cfg.Upstreams})
 			if err != nil {
 				t.Fatalf("validated inferred transports cannot compose: %v", err)
 			}
@@ -52,7 +52,7 @@ func TestManualConfigurationInfersSourcesWithoutMutatingCaller(t *testing.T) {
 	http := newSourceWirePeer(t, false, func(sourceWireRequest) string { return `"result":null` })
 	ws := newSourceWirePeer(t, true, func(sourceWireRequest) string { return `"result":null` })
 	input := config.Config{Upstreams: []config.Upstream{{Endpoint: http.endpoint}, {Endpoint: ws.endpoint}}}
-	client, err := ethguard.New(input)
+	client, err := ethguard.Open(ethguard.Config{ChainID: input.ChainID, Upstreams: input.Upstreams})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,20 +82,20 @@ func TestInferredMixedTransportsKeepStrictSubscriptionDenominator(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := ethguard.New(cfg)
+	client, err := ethguard.Open(ethguard.Config{ChainID: cfg.ChainID, Upstreams: cfg.Upstreams})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(client.Close)
-	for _, view := range []bool{false, true} {
-		for _, method := range []string{"heads", "logs", "receipts"} {
-			t.Run(fmt.Sprintf("view=%v/%s", view, method), func(t *testing.T) {
-				if err := subscriptionRejectionCall(t, client, method, view, false); !errors.Is(err, ethguard.ErrInvalidRequest) {
-					t.Fatalf("one subscription-capable source in a majority client: %v", err)
-				}
-			})
-		}
+
+	for _, method := range []string{"heads", "logs", "receipts"} {
+		t.Run(method, func(t *testing.T) {
+			if err := subscriptionRejectionCall(t, client, method, false); !errors.Is(err, ethguard.ErrInvalidRequest) {
+				t.Fatalf("one subscription-capable source in a majority client: %v", err)
+			}
+		})
 	}
+
 	if client.Mode() != rpc.CorroborationMajority || client.VotingMembers() != 2 {
 		t.Fatal("subscription eligibility changed the client mode or unary basis")
 	}

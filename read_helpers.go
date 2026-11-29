@@ -53,8 +53,8 @@ func decisionOf(decision rpc.Decision) *rpc.Decision {
 // readQuantity is the shared shape of the quantity reads: validate inside
 // the operation, aggregate, project through the owning method's normalizer.
 // The projection failure keeps the aggregated facts.
-func readQuantity(ctx context.Context, c *Client, view bool, method string, params ...any) (*big.Int, CallResult, error) {
-	return operation(c, ctx, view, func(opCtx context.Context) (*big.Int, CallResult, error) {
+func readQuantity(ctx context.Context, c *Client, method string, params ...any) (*big.Int, CallResult, error) {
+	return operation(c, ctx, func(opCtx context.Context) (*big.Int, CallResult, error) {
 		return readQuantityExec(opCtx, c, method, params...)
 	})
 }

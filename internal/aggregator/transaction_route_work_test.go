@@ -131,6 +131,9 @@ func minedTransactionVector(tb testing.TB) (json.RawMessage, string, string, str
 // all answering the method with the same official body.
 func transactionWorkFleet(tb testing.TB, method string, plan rpcengine.ReadPlan, body json.RawMessage) *Aggregator {
 	tb.Helper()
+	// Work counters target object processing, independently of reference IO.
+	plan.Reference, plan.Bind = rpcengine.ReferenceSpec{}, nil
+
 	var members []pool.Member
 	for i := range 3 {
 		node := rpctest.NewNode(0)
@@ -138,7 +141,7 @@ func transactionWorkFleet(tb testing.TB, method string, plan rpcengine.ReadPlan,
 		tb.Cleanup(node.Close)
 		members = append(members, pool.Member{Name: fmt.Sprintf("work-%d", i), URL: node.URL()})
 	}
-	p := fixedPoolWith(tb, 0, []pool.PoolOption{pool.WithDialer(nativehttp.NewDialer())}, members...)
+	p := collectedResponsePool(tb, 0, method, members, nil)
 	shared, err := rpcengine.NewCorroboration(rpc.CorroborationMajority, 2)
 	if err != nil {
 		tb.Fatal(err)
@@ -151,6 +154,9 @@ func transactionWorkFleet(tb testing.TB, method string, plan rpcengine.ReadPlan,
 // agreement claimed.
 func forwardedFleet(tb testing.TB, method string, plan rpcengine.ReadPlan, body json.RawMessage) *Aggregator {
 	tb.Helper()
+	// Work counters target object processing, independently of reference IO.
+	plan.Reference, plan.Bind = rpcengine.ReferenceSpec{}, nil
+
 	node := rpctest.NewNode(0)
 	node.ReturnRaw(method, body)
 	tb.Cleanup(node.Close)

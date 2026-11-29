@@ -76,10 +76,10 @@ func TestIndependentEarliestPublicHTTPConsumersReachNativeWire(t *testing.T) {
 				calls++
 				if method == "FilterLogs" {
 					var query map[string]json.RawMessage
-					if len(call.Params) != 1 || json.Unmarshal(call.Params[0], &query) != nil || string(query["fromBlock"]) != `"0x0"` || string(query["toBlock"]) != `"0x0"` {
+					if len(call.Params) != 1 || json.Unmarshal(call.Params[0], &query) != nil || string(query["blockHash"]) != `"`+head.Hash().Hex()+`"` || query["fromBlock"] != nil || query["toBlock"] != nil {
 						t.Fatalf("earliest filter wire changed: %+v", call)
 					}
-				} else if len(call.Params) == 0 || string(call.Params[len(call.Params)-1]) != `"0x0"` {
+				} else if len(call.Params) == 0 || string(call.Params[len(call.Params)-1]) != `{"blockHash":"`+head.Hash().Hex()+`"}` {
 					t.Fatalf("earliest reference wire changed: %+v", call)
 				}
 			}

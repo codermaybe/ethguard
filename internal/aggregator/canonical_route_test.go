@@ -12,7 +12,6 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpcengine"
 
 	"github.com/codermaybe/ethguard/internal/pool"
-	nativehttp "github.com/codermaybe/ethguard/internal/transport/http"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
 )
@@ -77,7 +76,13 @@ func canonicalAggregator(t *testing.T, plan rpcengine.ReadPlan, bodies ...string
 		nodes = append(nodes, node)
 		members = append(members, pool.Member{Name: fmt.Sprintf("proc-%d", i), URL: node.URL()})
 	}
-	p := fixedPoolWith(t, 0, []pool.PoolOption{pool.WithDialer(nativehttp.NewDialer())}, members...)
+	absent := make(map[string]bool)
+	for i, body := range bodies {
+		if body == "" {
+			absent[members[i].URL] = true
+		}
+	}
+	p := collectedResponsePool(t, 0, "m", members, absent)
 	opts := []Option{WithPlans(map[string]rpcengine.ReadPlan{"m": plan})}
 	shared, err := rpcengine.NewCorroboration(rpc.CorroborationMajority, 2)
 	if err != nil {
@@ -405,7 +410,7 @@ func TestCanonicalRouteGatedMemberStaysAbsentWithGateFault(t *testing.T) {
 	}
 	for range 2 {
 		decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})
-		if err != nil || len(decision.Participants) != 3 || len(decision.Support) != 2 || len(decision.SourceFaults) != 1 || !errors.Is(decision.SourceFaults[0].Err, pool.ErrSourceGated) {
+		if err != nil || len(decision.Participants) != 3 || len(decision.Support) != 2 || len(decision.SourceFaults) != 0 || len(decision.Sources) != 3 || decision.Sources[2].Attempted || !errors.Is(decision.Sources[2].Exchange.Cause, rpc.ErrDecisionComplete) {
 			t.Fatalf("gated fixed basis: decision=%+v err=%v", decision, err)
 		}
 	}

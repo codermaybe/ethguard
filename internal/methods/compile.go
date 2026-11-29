@@ -77,14 +77,17 @@ func CompilePlan(spec MethodSpec) (rpcengine.ReadPlan, error) {
 		return rpcengine.ReadPlan{}, err
 	}
 	plan := rpcengine.ReadPlan{
-		Method:       spec.Method,
-		Normalize:    spec.Normalize,
-		ResolverKind: spec.Resolver,
-		Reference:    spec.Reference,
-		Pending:      spec.Pending,
-		Prepare:      spec.Prepare,
-		Admit:        spec.Admit,
-		ProjectorID:  spec.ObservationProjectorID,
+		ProjectReference: spec.ProjectReference,
+		Method:           spec.Method,
+		Read:             spec.Read,
+		Bind:             spec.Bind,
+		Normalize:        spec.Normalize,
+		ResolverKind:     spec.Resolver,
+		Reference:        spec.Reference,
+		Pending:          spec.Pending,
+		Prepare:          spec.Prepare,
+		Admit:            spec.Admit,
+		ProjectorID:      spec.ObservationProjectorID,
 	}
 	if spec.ProcessCanonical != nil {
 		plan.Canonical = &rpcengine.CanonicalRead{Process: spec.ProcessCanonical, Resolver: rpcengine.CanonicalStrict(spec.CompareKind)}

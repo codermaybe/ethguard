@@ -25,7 +25,7 @@ import (
 // ordinary corroborated objects here: while they stay pending, honest sources
 // hold identical payloads.
 func (c *Client) TransactionByHash(ctx context.Context, hash ethapi.Hash) (*ethapi.Transaction, bool, CallResult, error) {
-	return operationPair(c, ctx, false, func(opCtx context.Context) (*ethapi.Transaction, bool, CallResult, error) {
+	return operationPair(c, ctx, func(opCtx context.Context) (*ethapi.Transaction, bool, CallResult, error) {
 		return c.transactionByHashExec(opCtx, hash)
 	})
 }
@@ -59,7 +59,7 @@ func (c *Client) transactionByHashExec(ctx context.Context, hash ethapi.Hash) (*
 // TransactionCount returns the fleet-corroborated transaction count for an
 // immutable block hash. A corroborated JSON null maps to ethereum.NotFound.
 func (c *Client) TransactionCount(ctx context.Context, blockHash ethapi.Hash) (uint, CallResult, error) {
-	return operation(c, ctx, false, func(opCtx context.Context) (uint, CallResult, error) {
+	return operation(c, ctx, func(opCtx context.Context) (uint, CallResult, error) {
 		return c.transactionCountExec(opCtx, blockHash)
 	})
 }
@@ -91,7 +91,7 @@ func (c *Client) transactionCountExec(ctx context.Context, blockHash ethapi.Hash
 // TransactionInBlock returns the transaction at an index in an immutable
 // block, or ethereum.NotFound when the block/index has no transaction.
 func (c *Client) TransactionInBlock(ctx context.Context, blockHash ethapi.Hash, index uint) (*ethapi.Transaction, CallResult, error) {
-	return operation(c, ctx, false, func(opCtx context.Context) (*ethapi.Transaction, CallResult, error) {
+	return operation(c, ctx, func(opCtx context.Context) (*ethapi.Transaction, CallResult, error) {
 		return c.transactionInBlockExec(opCtx, blockHash, index)
 	})
 }
@@ -119,7 +119,7 @@ func (c *Client) transactionInBlockExec(ctx context.Context, blockHash ethapi.Ha
 // the returned address is the RPC-declared sender at this decision's trust
 // level, not a recovered or inclusion-proven identity.
 func (c *Client) TransactionSender(ctx context.Context, tx *ethapi.Transaction, blockHash ethapi.Hash, index uint) (ethapi.Address, CallResult, error) {
-	return operation(c, ctx, false, func(opCtx context.Context) (ethapi.Address, CallResult, error) {
+	return operation(c, ctx, func(opCtx context.Context) (ethapi.Address, CallResult, error) {
 		return c.transactionSenderExec(opCtx, tx, blockHash, index)
 	})
 }
@@ -158,7 +158,7 @@ func (c *Client) transactionSenderExec(ctx context.Context, tx *ethapi.Transacti
 // PendingTransactionCount returns a node-local observation of the pending
 // transaction count. Pending mempools are not a network-wide consensus value.
 func (c *Client) PendingTransactionCount(ctx context.Context) (uint, CallResult, error) {
-	return operation(c, ctx, false, c.pendingTransactionCountExec)
+	return operation(c, ctx, c.pendingTransactionCountExec)
 }
 
 // pendingTransactionCountExec returns the selected local observation of the
@@ -178,7 +178,7 @@ func (c *Client) pendingTransactionCountExec(ctx context.Context) (uint, CallRes
 // receipt yet, matching go-ethereum's own client. The hash addresses immutable
 // content, so no anchoring or freshness machinery applies.
 func (c *Client) TransactionReceipt(ctx context.Context, hash ethapi.Hash) (*ethapi.Receipt, CallResult, error) {
-	return operation(c, ctx, false, func(opCtx context.Context) (*ethapi.Receipt, CallResult, error) {
+	return operation(c, ctx, func(opCtx context.Context) (*ethapi.Receipt, CallResult, error) {
 		return c.transactionReceiptExec(opCtx, hash)
 	})
 }
@@ -222,7 +222,7 @@ func (c *Client) transactionReceiptExec(ctx context.Context, hash ethapi.Hash) (
 // empty block, and nothing here proves the fleet reported every receipt
 // of the block.
 func (c *Client) BlockReceipts(ctx context.Context, blockRef ethapi.BlockReference) ([]ethapi.Receipt, CallResult, error) {
-	return operation(c, ctx, false, func(opCtx context.Context) ([]ethapi.Receipt, CallResult, error) {
+	return operation(c, ctx, func(opCtx context.Context) ([]ethapi.Receipt, CallResult, error) {
 		return c.blockReceiptsExec(opCtx, blockRef)
 	})
 }
@@ -305,8 +305,8 @@ func bindReceiptsToHash(receipts []ethapi.Receipt, hash ethapi.Hash) ([]ethapi.R
 //     requireCanonical member;
 //   - the earliest tag keeps the project's explicit-0x0 contract and binds
 //     like a number;
-//   - a moving tag (latest/safe/finalized) is sent as the tag itself and
-//     binds through the reference the policy pins;
+//   - a moving tag (latest/safe/finalized) passes its requested level to the
+//     execution plan, which establishes that level and sends its frozen hash;
 //   - pending is rejected locally before any contact.
 //
 // The bare quantity and bare hash anyOf branches overlap on the wire: a
@@ -375,7 +375,7 @@ func blockReceiptsWire(ref ethapi.BlockReference) (arg any, bindHash *ethapi.Has
 // the policy rewrites moving tags and defaults missing bounds inside the
 // filter object; a blockHash query addresses immutable content directly.
 func (c *Client) FilterLogs(ctx context.Context, q ethapi.FilterQuery) ([]ethapi.Log, CallResult, error) {
-	return operation(c, ctx, false, func(opCtx context.Context) ([]ethapi.Log, CallResult, error) {
+	return operation(c, ctx, func(opCtx context.Context) ([]ethapi.Log, CallResult, error) {
 		return c.filterLogsExec(opCtx, q)
 	})
 }

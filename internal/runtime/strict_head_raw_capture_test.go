@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -39,7 +38,7 @@ func TestStrictHeadMalformedResponsesKeepRawBytes(t *testing.T) {
 		Pool:           p,
 		Recorder:       observe.Nop,
 		CollectTimeout: 2 * time.Second,
-		Corroboration:  mustCorroboration(t, rpc.CorroborationMajority, 2),
+		Corroboration:  mustCorroboration(t, rpc.CorroborationUnanimity, 2),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +89,7 @@ func TestStrictHeadMalformedResponsesKeepRawBytes(t *testing.T) {
 // keep: a well-formed head still records its raw value exactly once per
 // member, with no error text.
 func TestStrictHeadWellFormedResponsesKeepOneRawRecordPerMember(t *testing.T) {
-	head := json.RawMessage(fmt.Sprintf(`{"number":"0x64","hash":"0x%064x"}`, 100))
+	head, _ := equivHeader(t, 100, "0x1")
 	nodes := []*rpctest.Node{rpctest.NewNode(1), rpctest.NewNode(1), rpctest.NewNode(1)}
 	defer func() {
 		for _, node := range nodes {
@@ -106,7 +105,7 @@ func TestStrictHeadWellFormedResponsesKeepOneRawRecordPerMember(t *testing.T) {
 		Pool:           p,
 		Recorder:       observe.Nop,
 		CollectTimeout: 2 * time.Second,
-		Corroboration:  mustCorroboration(t, rpc.CorroborationMajority, 2),
+		Corroboration:  mustCorroboration(t, rpc.CorroborationUnanimity, 2),
 	})
 	if err != nil {
 		t.Fatal(err)

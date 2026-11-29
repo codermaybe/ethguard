@@ -107,7 +107,7 @@ func TestReturnValueReceiptFromAndSpellingThroughClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	decision, _ := callDecision(client.Call(ctx, methods.MethodGetTransactionReceipt, common.HexToHash(hash).Hex()))
-	if decision.Status != rpc.Corroborated || len(decision.Support) != 3 || string(result.TransactionHash) != hash || !bytes.Contains(decision.Value, []byte(`"from":"0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"`)) || bytes.Contains(decision.Value, []byte(`"vendor"`)) || !bytes.Contains(decision.Value, []byte(`"logs":[]`)) {
+	if decision.Status != rpc.Corroborated || len(decision.Support) != t09ObservedCount(t, decision, 3) || string(result.TransactionHash) != hash || !bytes.Contains(decision.Value, []byte(`"from":"0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"`)) || bytes.Contains(decision.Value, []byte(`"vendor"`)) || !bytes.Contains(decision.Value, []byte(`"logs":[]`)) {
 		t.Fatalf("receipt = %+v decision = %+v", result, decision)
 	}
 }

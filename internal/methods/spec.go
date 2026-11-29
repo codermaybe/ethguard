@@ -84,7 +84,10 @@ const (
 // a new dimension goes through the call-revert escape hatch first, never
 // through a new field for one method.
 type MethodSpec struct {
-	Method string
+	ProjectReference func(rpc.ReferenceEvidence) (json.RawMessage, error)
+	Method           string
+	Read             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, rpc.AdmissionCaller) (json.RawMessage, error)
+	Bind             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, json.RawMessage, rpc.AdmissionCaller) error
 
 	Resolver ResolverKind
 

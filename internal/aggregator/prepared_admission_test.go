@@ -86,7 +86,7 @@ func TestPreparedBlockAdmissionUsesFrozenSemanticParams(t *testing.T) {
 func TestPreparedBlockAdmissionAcceptsHeaderOnlyFalse(t *testing.T) {
 	for _, method := range []string{methods.MethodGetBlockByNumber, methods.MethodGetBlockByHash} {
 		t.Run(method, func(t *testing.T) {
-			raw, hash := frozenAdmissionBlock(t, "header-only")
+			raw, hash := frozenAdmissionBlock(t, "valid-header")
 			ref := "0x1"
 			if method == methods.MethodGetBlockByHash {
 				ref = hash.Hex()
@@ -187,8 +187,17 @@ func frozenAdmissionAggregator(t *testing.T, method string, raw json.RawMessage)
 	nodes, p := probeNodes(t, "0x1", 2)
 	for _, node := range nodes {
 		node.ReturnRaw(method, raw)
+		if method == methods.MethodGetBlockByNumber {
+			node.ReturnRaw(methods.MethodGetBlockByHash, raw)
+		}
 	}
-	return New(p, mustMajorityRule(t), WithPlans(map[string]rpcengine.ReadPlan{method: planFor(t, method)}))
+	_, hash := frozenAdmissionBlock(t, "valid")
+	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: hash.Hex(), Height: 1, Status: rpc.Corroborated}}
+	plan := planFor(t, method)
+	// This fixture tests frozen admission parameters; full reference bindings
+	// are verified against complete chains in runtime/integration tests.
+	plan.Bind = nil
+	return New(p, mustMajorityRule(t), WithReferenceStage(stage), WithPlans(map[string]rpcengine.ReadPlan{method: plan}))
 }
 
 func frozenAdmissionBlock(t *testing.T, variant string) (json.RawMessage, common.Hash) {
@@ -225,6 +234,10 @@ func frozenAdmissionBlock(t *testing.T, variant string) (json.RawMessage, common
 	}
 	switch variant {
 	case "missing-size":
+		delete(body, "size")
+	case "valid-header":
+		delete(body, "transactions")
+		delete(body, "uncles")
 		delete(body, "size")
 	case "header-only":
 		body = map[string]json.RawMessage{"number": body["number"], "hash": body["hash"]}

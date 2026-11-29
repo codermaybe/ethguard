@@ -423,7 +423,7 @@ func openConsumers(t *testing.T, node *anvil.Node) []consumer {
 	}{
 		{"native-http", node.HTTP, config.TransportNativeHTTP}, {"raw-wss", node.WS, config.TransportWSS},
 	} {
-		root, err := ethguard.New(config.Config{ChainID: anvil.ChainID, CollectTimeout: "3s", Upstreams: []config.Upstream{
+		root, err := ethguard.Open(ethguard.Config{ChainID: anvil.ChainID, Upstreams: []config.Upstream{
 			{ID: "anvil-local", Endpoint: transport.endpoint, Transport: transport.kind},
 		}})
 		if err != nil {
@@ -525,7 +525,7 @@ func (c consumer) transaction(t *testing.T, ctx context.Context, evidence *runEv
 		var isPending bool
 		var err error
 		if c.view {
-			tx, isPending, err = c.root.EthClient().TransactionByHash(ctx, ethapi.Hash(signed.Hash().Hex()))
+			tx, isPending, _, err = c.root.TransactionByHash(ctx, ethapi.Hash(signed.Hash().Hex()))
 		} else {
 			tx, isPending, _, err = c.root.TransactionByHash(ctx, ethapi.Hash(signed.Hash().Hex()))
 		}
@@ -544,7 +544,7 @@ func (c consumer) transactionAbsent(t *testing.T, ctx context.Context, evidence 
 		var pending bool
 		var err error
 		if c.view {
-			tx, pending, err = c.root.EthClient().TransactionByHash(ctx, ethapi.Hash(hash.Hex()))
+			tx, pending, _, err = c.root.TransactionByHash(ctx, ethapi.Hash(hash.Hex()))
 		} else {
 			tx, pending, _, err = c.root.TransactionByHash(ctx, ethapi.Hash(hash.Hex()))
 		}
@@ -564,7 +564,7 @@ func (c consumer) receipt(t *testing.T, ctx context.Context, evidence *runEviden
 	}
 	c.observe(t, ctx, evidence, stage+"/TransactionReceipt", want, wantErr, func(ctx context.Context) (any, error) {
 		if c.view {
-			value, err := c.root.EthClient().TransactionReceipt(ctx, ethapi.Hash(hash.Hex()))
+			value, _, err := c.root.TransactionReceipt(ctx, ethapi.Hash(hash.Hex()))
 			payload, bridgeErr := receiptPayload(value)
 			if bridgeErr != nil {
 				return payload, errors.Join(err, bridgeErr)
@@ -620,7 +620,7 @@ func (c consumer) included(t *testing.T, ctx context.Context, evidence *runEvide
 		var tx *ethapi.Transaction
 		var err error
 		if c.view {
-			tx, err = c.root.EthClient().TransactionInBlock(ctx, ethapi.Hash(block.Hash.Hex()), 0)
+			tx, _, err = c.root.TransactionInBlock(ctx, ethapi.Hash(block.Hash.Hex()), 0)
 		} else {
 			tx, _, err = c.root.TransactionInBlock(ctx, ethapi.Hash(block.Hash.Hex()), 0)
 		}
@@ -641,14 +641,14 @@ func (c consumer) included(t *testing.T, ctx context.Context, evidence *runEvide
 			var err error
 			if byHash {
 				if c.view {
-					got, err = c.root.EthClient().BlockByHash(ctx, ethapi.Hash(block.Hash.Hex()))
+					got, _, err = c.root.BlockByHash(ctx, ethapi.Hash(block.Hash.Hex()))
 				} else {
 					got, _, err = c.root.BlockByHash(ctx, ethapi.Hash(block.Hash.Hex()))
 				}
 			} else {
 				number := new(big.Int).SetUint64(uint64(block.Number))
 				if c.view {
-					got, err = c.root.EthClient().BlockByNumber(ctx, number)
+					got, _, err = c.root.BlockByNumber(ctx, number)
 				} else {
 					got, _, err = c.root.BlockByNumber(ctx, number)
 				}
@@ -670,14 +670,20 @@ func (c consumer) account(t *testing.T, ctx context.Context, evidence *runEviden
 	address := ethapi.Address(anvil.Sender)
 	c.observe(t, ctx, evidence, stage+"/BalanceAt", balance, nil, func(ctx context.Context) (any, error) {
 		if c.view {
-			return c.root.EthClient().BalanceAt(ctx, address, block)
+			{
+				nativeValue0, _, nativeErr := c.root.BalanceAt(ctx, address, block)
+				return nativeValue0, nativeErr
+			}
 		}
 		got, _, err := c.root.BalanceAt(ctx, address, block)
 		return got, err
 	})
 	c.observe(t, ctx, evidence, stage+"/NonceAt", nonce, nil, func(ctx context.Context) (any, error) {
 		if c.view {
-			return c.root.EthClient().NonceAt(ctx, address, block)
+			{
+				nativeValue0, _, nativeErr := c.root.NonceAt(ctx, address, block)
+				return nativeValue0, nativeErr
+			}
 		}
 		got, _, err := c.root.NonceAt(ctx, address, block)
 		return got, err

@@ -147,20 +147,7 @@ func (e Executor) clientFor(manifest Manifest) (*ethguard.Client, error) {
 	for _, member := range selected {
 		upstreams = append(upstreams, config.Upstream{ID: member.SourceID, Endpoint: member.URL})
 	}
-	cfg := config.Config{
-		ChainID:   manifest.ChainID,
-		Upstreams: upstreams,
-		Anchoring: &config.AnchoringConfig{
-			Preset: "finalized",
-			MaxLag: manifest.Reference.MaxLagBlocks,
-		},
-		CollectTimeout: fmt.Sprintf("%dms", manifest.Timeouts.StepMS),
-	}
-	opts := []ethguard.Option{
-		ethguard.WithCollectTimeout(time.Duration(manifest.Timeouts.StepMS) * time.Millisecond),
-		ethguard.WithFinalizedAnchoring(ethguard.WithMaxFinalizedLag(manifest.Reference.MaxLagBlocks)),
-	}
-	client, err := ethguard.New(cfg, opts...)
+	client, err := ethguard.Open(ethguard.Config{ChainID: manifest.ChainID, Upstreams: upstreams})
 	if err != nil {
 		return nil, err
 	}

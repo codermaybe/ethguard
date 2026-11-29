@@ -93,7 +93,7 @@ func TestSimulatePreparationFreezesUserInputBeforeReference(t *testing.T) {
 			if err := json.Unmarshal(decision.Prepared.Params, &prepared); err != nil {
 				t.Fatal(err)
 			}
-			if len(prepared) != 2 || string(prepared[0]) != `{"blockStateCalls":[],"vendor":{"n":9007199254740993}}` || string(prepared[1]) != `"`+pin+`"` {
+			if len(prepared) != 2 || string(prepared[0]) != `{"blockStateCalls":[],"vendor":{"n":9007199254740993}}` || string(prepared[1]) != `{"blockHash":"`+pin+`"}` {
 				t.Fatalf("input drift: %s", decision.Prepared.Params)
 			}
 			for _, node := range nodes {

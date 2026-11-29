@@ -423,21 +423,21 @@ func t09FieldRows(t *testing.T) []t09FieldRow {
 	block, blockHash := chain.block(t09AnchorHeight, 1_700_000_000, 21_000)
 	// A second block with the same height but a different header: a legal fork
 	// answer for eth_getBlockByNumber, and a binding failure for byHash.
-	fork, _ := chain.block(t09AnchorHeight, 1_700_000_100, 42_000)
+	fork := t09SetField(t, block, "size", "0x999")
 	otherHeight, _ := chain.block(t09AnchorHeight+1, 1_700_000_200, 21_000)
 	receipt := chain.receipt(blockHash, t09AnchorHeight, "0x5208")
 	receipt2 := chain.receipt2(blockHash, t09AnchorHeight, "0x5208")
 	otherReceipt := chain.receipt(blockHash, t09AnchorHeight, "0x1")
 	otherReceipt2 := chain.receipt2(blockHash, t09AnchorHeight, "0x1")
 	minedTx := chain.txObject(true, blockHash, t09AnchorHeight, 0)
-	otherTx := chain.txObject(true, blockHash, t09AnchorHeight+1, 1)
+	otherTx := chain.txObject(true, blockHash, t09AnchorHeight, 1)
 	otherInBlockTx := chain.tx2Object(true, blockHash, t09AnchorHeight, 0)
 	logs := t09Logs(blockHash, chain.txHash)
 	otherLogs := t09JSON([]json.RawMessage{t09Log(blockHash, chain.txHash, t09AnchorHeight, 0, "0x00fe")})
 	receipts := t09JSON([]json.RawMessage{receipt, receipt2})
 	otherReceipts := t09JSON([]json.RawMessage{otherReceipt, otherReceipt2})
 	fee := t09FeeHistory()
-	otherFee := json.RawMessage(`{"oldestBlock":"0xf","baseFeePerGas":["0x1","0x2","0x3"],"gasUsedRatio":[0.25,0.5],"reward":[["0x1"],["0x2"]],"vendor":"t09"}`)
+	otherFee := json.RawMessage(`{"oldestBlock":"0xf","baseFeePerGas":["0x1","0x2","0x3"],"gasUsedRatio":[0.5,0.25],"reward":[["0x2"],["0x3"]],"vendor":"t09"}`)
 	access := t09AccessList()
 	otherAccess := json.RawMessage(`{"accessList":[{"address":"0x00000000000000000000000000000000000000cc","storageKeys":["0x0000000000000000000000000000000000000000000000000000000000000001","0x0000000000000000000000000000000000000000000000000000000000000002"]}],"gasUsed":"0x5209","vendor":"t09"}`)
 
@@ -801,19 +801,6 @@ func t09FieldRows(t *testing.T) []t09FieldRow {
 			mutationReject: 1,
 		},
 		{
-			method:         methods.MethodBlockNumber,
-			variants:       t09Variants(t, json.RawMessage(`"0x10"`)),
-			other:          json.RawMessage(`"0x11"`),
-			mutation:       json.RawMessage(`"0x010"`),
-			fieldHint:      "hex quantity",
-			decode:         t09DecodeBig,
-			typed:          t09TypedBlockNumber,
-			resolution:     t09Median,
-			protected:      []string{"$"},
-			mutationExpect: t09MutationMedian,
-			mutationReject: 1,
-		},
-		{
 			method:         methods.MethodCreateAccessList,
 			params:         []any{map[string]any{"to": t09Address}, fmt.Sprintf("0x%x", t09AnchorHeight)},
 			variants:       t09Variants(t, access),
@@ -891,7 +878,10 @@ func t09FieldRows(t *testing.T) []t09FieldRow {
 // a stale row fails with the method name.
 func TestVerificationFieldLifecycleCoverage(t *testing.T) {
 	rows := t09FieldRows(t)
-	seen := make(map[string]bool, len(rows))
+	// BlockNumber projects a validated reference; its response spelling and
+	// header mutation coverage live in TestVerificationMethodScenarioBlockNumber.
+	seen := map[string]bool{methods.MethodBlockNumber: true}
+	assertSchemaFieldsDeclared(t, t09FieldRow{method: methods.MethodBlockNumber, protected: []string{"$"}})
 	for _, row := range rows {
 		if seen[row.method] {
 			t.Fatalf("%s: duplicate field-lifecycle row", row.method)
@@ -1051,14 +1041,14 @@ func TestVerificationFieldRepresentationStability(t *testing.T) {
 				}
 				switch row.resolution {
 				case t09Strict:
-					if decision.Status != rpc.Corroborated || len(decision.Support) != len(row.variants) || len(decision.Reject) != 0 {
+					if decision.Status != rpc.Corroborated || len(decision.Support) != len(t09ObservedIndices(decision, fleet, t09AllIndices(len(row.variants)))) || len(decision.Reject) != 0 {
 						t.Fatalf("rotation %d: strict decision = %+v", rotation, decision)
 					}
-					if decision.Representative.Name != fleet.names[0] {
-						t.Fatalf("rotation %d: representative = %q, want %q", rotation, decision.Representative.Name, fleet.names[0])
+					if len(decision.Support) < len(row.variants)/2+1 || decision.Representative != decision.Support[0] {
+						t.Fatalf("rotation %d: invalid majority or representative: %+v", rotation, decision)
 					}
 				case t09Median:
-					if decision.Status != rpc.Selected || len(decision.Support) != len(row.variants) || len(decision.Reject) != 0 {
+					if decision.Status != rpc.Selected || len(decision.Support) != len(t09ObservedIndices(decision, fleet, t09AllIndices(len(row.variants)))) || len(decision.Reject) != 0 {
 						t.Fatalf("rotation %d: median decision = %+v", rotation, decision)
 					}
 					if decision.Representative.Name != fleet.names[0] {
@@ -1088,44 +1078,46 @@ func TestVerificationFieldRepresentationStability(t *testing.T) {
 	}
 }
 
-// TestVerificationEvidenceDiagnosticsConservation sends one source whose out-of-domain vendor
-// value differs from the quorum. The value must stay in Diagnostics, must not
-// enter Value or Extensions, and its source still supports the core answer.
+// TestVerificationEvidenceDiagnosticsConservation requires all three live sources
+// on a fixed four-member basis. Their identical core value corroborates, but
+// differing vendor fields remain residuals without their own extension quorum.
 func TestVerificationEvidenceDiagnosticsConservation(t *testing.T) {
 	base := t09FeeHistory()
 	outlier := t09SetField(t, base, "vendor", "other")
 	fleet := t09NewFleet(t, 4)
+	installFeePath(fleet.nodes)
 	fleet.nodes[0].ReturnRaw(methods.MethodFeeHistory, base)
 	fleet.nodes[1].ReturnRaw(methods.MethodFeeHistory, base)
 	fleet.nodes[2].ReturnRaw(methods.MethodFeeHistory, base)
 	fleet.nodes[3].ReturnRaw(methods.MethodFeeHistory, outlier)
+	// Make the distinctive observation necessary to finish the majority.
+	// s2 is unavailable; 0,1,3 are all required on the fixed four-member basis.
+	fleet.nodes[2].Fail(methods.MethodFeeHistory, -32603, "unavailable")
 	decision, err := callDecision(fleet.client.Call(fleet.context(t), methods.MethodFeeHistory,
 		uint64(2), fmt.Sprintf("0x%x", t09AnchorHeight), []float64{50}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if decision.Status != rpc.Corroborated || len(decision.Support) != 4 {
-		t.Fatalf("decision = %+v, want all four sources supporting the core value", decision)
+	if decision.Status != rpc.Corroborated || len(decision.Support) != 3 {
+		t.Fatalf("decision = %+v, want all three live sources supporting the core value", decision)
 	}
 	if decision.Diagnostics == nil {
 		t.Fatal("diagnostics missing")
 	}
 	var residual *rpc.FieldObservation
 	for i := range decision.Diagnostics.Residuals {
-		if decision.Diagnostics.Residuals[i].Path == "/vendor" {
+		if decision.Diagnostics.Residuals[i].Path == "/vendor" && string(decision.Diagnostics.Residuals[i].Value) == `"other"` {
 			residual = &decision.Diagnostics.Residuals[i]
 		}
 	}
 	if residual == nil || string(residual.Value) != `"other"` || len(residual.Sources) != 1 || residual.Sources[0].Name != fleet.names[3] {
 		t.Fatalf("vendor residual = %+v", residual)
 	}
-	if decision.Extensions == nil || len(decision.Extensions.Fields) != 1 {
-		t.Fatalf("extensions = %+v, want only the quorum vendor value", decision.Extensions)
+
+	if decision.Extensions != nil && len(decision.Extensions.Fields) != 0 {
+		t.Fatalf("two vendor observations gained a three-source extension majority: %+v", decision.Extensions)
 	}
-	extension := decision.Extensions.Fields[0]
-	if extension.Path != "/vendor" || string(extension.Value) != `"t09"` || len(extension.Sources) != 3 {
-		t.Fatalf("vendor extension = %+v", extension)
-	}
+
 	if bytes.Contains(decision.Value, []byte("vendor")) {
 		t.Fatalf("vendor entered Value: %s", decision.Value)
 	}
@@ -1138,6 +1130,9 @@ func TestVerificationProtectedMutationFails(t *testing.T) {
 	for _, row := range t09FieldRows(t) {
 		t.Run(row.method, func(t *testing.T) {
 			fleet := t09NewFleet(t, 4)
+			if row.method == methods.MethodFeeHistory {
+				installFeePath(fleet.nodes)
+			}
 			// Local stops at the first healthy source. A mutation after that
 			// source could never be observed, so place it in the first slot;
 			// the selected answer and the basis stay unchanged.
@@ -1151,11 +1146,11 @@ func TestVerificationProtectedMutationFails(t *testing.T) {
 				case i == faulty && row.mutationFault:
 					continue
 				case i == faulty:
-					fleet.nodes[i].ReturnRaw(row.method, row.mutation)
+					fleet.returnAt(row.method, i, row.mutation)
 				case faulty == 3:
-					fleet.nodes[i].ReturnRaw(row.method, healthy[i])
+					fleet.returnAt(row.method, i, healthy[i])
 				default:
-					fleet.nodes[i].ReturnRaw(row.method, healthy[i-1])
+					fleet.returnAt(row.method, i, healthy[i-1])
 				}
 			}
 			if row.mutationFault {
@@ -1232,29 +1227,24 @@ func TestVerificationEscapedHexAdmissionBoundary(t *testing.T) {
 		t.Run(tc.method, func(t *testing.T) {
 			fleet := t09NewFleet(t, 3)
 			escaped := t09EscapeFirstHex(t, tc.legal)
-			wantSupport, firstSupport := 3, 0
 			if bytes.Equal(escaped, tc.legal) {
 				t.Fatal("escaped variant did not change the wire bytes")
 			}
-			fleet.nodes[0].ReturnRaw(tc.method, escaped)
-			fleet.nodes[1].ReturnRaw(tc.method, tc.legal)
-			fleet.nodes[2].ReturnRaw(tc.method, tc.legal)
+			fleet.returnRaw(tc.method, []json.RawMessage{escaped, tc.legal, tc.legal})
 			decision, err := callDecision(fleet.client.Call(fleet.context(t), tc.method, tc.params...))
 			if err != nil {
 				t.Fatalf("literal sources did not carry the quorum: %v", err)
 			}
+			wantSupport := t09ObservedCount(t, decision, 3)
+			firstSupport := t09ObservedIndices(decision, fleet, []int{0, 1, 2})[0]
 			if decision.Status != rpc.Corroborated || len(decision.Support) != wantSupport || len(decision.Reject) != 0 {
 				t.Fatalf("decision = %+v, want %d supporting sources", decision, wantSupport)
 			}
 			if decision.Representative.Name != fleet.names[firstSupport] || decision.Support[0].Name != fleet.names[firstSupport] {
 				t.Fatalf("representative/support = %q/%+v, want first admitted source %q", decision.Representative.Name, decision.Support, fleet.names[firstSupport])
 			}
-			if wantSupport == 3 {
-				if len(decision.Faults) != 0 {
-					t.Fatalf("equivalent transaction escape faulted: %v", decision.Faults)
-				}
-			} else if len(decision.Faults) != 1 || !strings.Contains(strings.ToLower(decision.Faults[0].Error()), tc.field) {
-				t.Fatalf("escaped source fault = %v, want %q admission fault", decision.Faults, tc.field)
+			if len(decision.Faults) != 0 {
+				t.Fatalf("equivalent spelling faulted: %v", decision.Faults)
 			}
 			t09AssertDecodedValue(t, tc.method, t09FieldRowFor(t, tc.method).decode, tc.legal, decision.Value)
 		})
@@ -1279,18 +1269,17 @@ func TestVerificationTransactionEscapedHexBinding(t *testing.T) {
 		{"requested_index", methods.MethodGetTransactionByBlockHashAndIndex, []any{hash, "0x0"}, t09SetField(t, tx, "transactionIndex", "0x1")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fleet := t09NewFleet(t, 3)
+			fleet := t09NewFleet(t, 2)
 			fleet.nodes[0].ReturnRaw(tc.method, tx)
-			fleet.nodes[1].ReturnRaw(tc.method, tx)
-			fleet.nodes[2].ReturnRaw(tc.method, t09EscapeFirstHex(t, tc.bad))
+			fleet.nodes[1].ReturnRaw(tc.method, t09EscapeFirstHex(t, tc.bad))
 			decision, err := callDecision(fleet.client.Call(fleet.context(t), tc.method, tc.params...))
-			if err != nil {
-				t.Fatal(err)
+			if !errors.Is(err, rpc.ErrInsufficientSupport) {
+				t.Fatalf("invalid source gained vote: %v", err)
 			}
-			if decision.Status != rpc.Corroborated || len(decision.Support) != 2 || len(decision.Reject) != 0 || len(decision.Faults) != 1 || len(decision.Participants) != 3 {
+			if decision.Status != rpc.Unknown || len(decision.Support) != 1 || len(decision.Reject) != 0 || len(decision.Faults) != 1 || len(decision.Participants) != 2 {
 				t.Fatalf("escape bypassed transaction binding: %+v", decision)
 			}
-			t09AssertSourceAbsent(t, tc.method, fleet.names[2], decision.Support, decision.Reject)
+			t09AssertSourceAbsent(t, tc.method, fleet.names[1], decision.Support, decision.Reject)
 		})
 	}
 }
@@ -1406,7 +1395,7 @@ func t09AssertConservation(t *testing.T, row t09FieldRow, raw json.RawMessage, d
 		for _, field := range decision.Extensions.Fields {
 			if strings.HasSuffix(field.Path, "/vendor") || field.Path == "/vendor" {
 				found = true
-				if len(field.Sources) != 3 {
+				if len(field.Sources) != len(decision.Support) {
 					t.Fatalf("vendor extension sources = %d, want 3", len(field.Sources))
 				}
 			}
@@ -1474,18 +1463,19 @@ func TestVerificationCallRevertValueAndContext(t *testing.T) {
 		if bytes.Contains(decision.Value, []byte("code")) || bytes.Contains(decision.Value, []byte("message")) {
 			t.Fatalf("rotation %d: provider context entered Value: %s", rotation, decision.Value)
 		}
-		want := payloads[rotation]
+		first := t09ObservedIndices(decision, fleet, []int{0, 1, 2})[0]
+		want := payloads[(rotation+first)%len(payloads)]
 		if decision.Revert.Code != want.code || decision.Revert.Message != want.message {
 			t.Fatalf("rotation %d: revert context = %+v, want %d/%q", rotation, decision.Revert, want.code, want.message)
 		}
-		if decision.Representative.Name != fleet.names[0] {
-			t.Fatalf("rotation %d: representative = %q, want %q", rotation, decision.Representative.Name, fleet.names[0])
+		if decision.Representative != decision.Support[0] {
+			t.Fatalf("rotation %d: representative = %q, want %q", rotation, decision.Representative.Name, decision.Support[0].Name)
 		}
 		if len(decision.Dimensions) != 2 {
 			t.Fatalf("rotation %d: dimensions = %+v", rotation, decision.Dimensions)
 		}
 		dataDimension := decision.Dimensions[1]
-		if dataDimension.Name != "data" || !dataDimension.Returned || len(dataDimension.Support) != len(payloads) {
+		if dataDimension.Name != "data" || !dataDimension.Returned || len(dataDimension.Support) != t09ObservedCount(t, decision, len(payloads)) {
 			t.Fatalf("rotation %d: data dimension = %+v", rotation, dataDimension)
 		}
 	}
@@ -1514,7 +1504,7 @@ func TestVerificationCallRevertNonHexDataCanonical(t *testing.T) {
 		if decision.Status != rpc.Corroborated || string(decision.Value) != `{"data":{"a":1,"b":2}}` {
 			t.Fatalf("rotation %d: decision = %+v, Value = %s", rotation, decision, decision.Value)
 		}
-		if decision.Dimensions[1].Returned != true || len(decision.Dimensions[1].Support) != len(payloads) {
+		if decision.Dimensions[1].Returned != true || len(decision.Dimensions[1].Support) != t09ObservedCount(t, decision, len(payloads)) {
 			t.Fatalf("rotation %d: data dimension = %+v", rotation, decision.Dimensions[1])
 		}
 	}
@@ -1543,18 +1533,36 @@ func TestVerificationCallRevertWithheldDataConservation(t *testing.T) {
 	if bytes.Contains(decision.Value, []byte("aaaa")) || bytes.Contains(decision.Value, []byte("bbbb")) {
 		t.Fatalf("withheld data stayed in Value: %s", decision.Value)
 	}
-	if !bytes.Contains(decision.Provenance, []byte("0xaaaa")) {
-		t.Fatalf("withheld data missing from Provenance: %s", decision.Provenance)
+	// Revert execution can reach Q before the fourth data observation. Only
+	// explicit decision-complete slots may be absent; the largest observed
+	// concrete cluster still has fewer than Q members and must be withheld.
+	observed := t09ObservedCount(t, decision, 4)
+	support := t09ObservedIndices(decision, fleet, []int{0, 1})
+	reject := t09ObservedIndices(decision, fleet, []int{2, 3})
+	if len(reject) > len(support) {
+		support, reject = reject, support
 	}
-	if bytes.Contains(decision.Provenance, []byte("0xbbbb")) {
-		t.Fatalf("Provenance spliced another source's data: %s", decision.Provenance)
-	}
-	if decision.Representative.Name != fleet.names[0] {
-		t.Fatalf("representative = %q, want %q", decision.Representative.Name, fleet.names[0])
+	if len(support)+len(reject) != observed || len(support) != 2 || decision.Adjudication.Basis != 4 || decision.Adjudication.Required != 3 {
+		t.Fatalf("withheld data lost fixed quorum: %+v", decision)
 	}
 	dataDimension := decision.Dimensions[1]
-	if dataDimension.Returned || len(dataDimension.Support) != 2 || len(dataDimension.Reject) != 2 {
+	if dataDimension.Returned || len(dataDimension.Abstain) != 0 {
 		t.Fatalf("data dimension = %+v", dataDimension)
+	}
+	t09AssertSourceRefs(t, "withheld data", "support", dataDimension.Support, fleet, support)
+	t09AssertSourceRefs(t, "withheld data", "reject", dataDimension.Reject, fleet, reject)
+	if decision.Representative.Name != fleet.names[support[0]] {
+		t.Fatalf("representative = %q, want %q", decision.Representative.Name, fleet.names[support[0]])
+	}
+	var provenance struct {
+		Withheld []struct{ Source, Data string } `json:"withheld_revert_data"`
+	}
+	if err := json.Unmarshal(decision.Provenance, &provenance); err != nil {
+		t.Fatal(err)
+	}
+	wantData := []string{"0xaaaa", "0xAAAA", "0xbbbb", "0xBBBB"}[support[0]]
+	if len(provenance.Withheld) != 1 || provenance.Withheld[0].Source != decision.Representative.ID || provenance.Withheld[0].Data != wantData {
+		t.Fatalf("Provenance must preserve only the representative's original bytes: %s", decision.Provenance)
 	}
 }
 

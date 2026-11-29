@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/codermaybe/ethguard/config"
 	"github.com/codermaybe/ethguard/internal/endpoint"
 	upstream "github.com/codermaybe/ethguard/internal/transport"
 )
@@ -106,7 +105,7 @@ type Member struct {
 // and scheduling may pause requests to a member, but cannot add, remove, or
 // resize the voting basis.
 func NewWithMembers(chainID uint64, members []Member, opts ...PoolOption) (*Pool, error) {
-	cfg := poolConfig{tipInterval: config.DefaultTipInterval(), maxTipLag: config.DefaultTipMaxBehind()}
+	cfg := poolConfig{tipInterval: 10 * time.Second, maxTipLag: 32}
 	for _, opt := range opts {
 		opt(&cfg)
 	}

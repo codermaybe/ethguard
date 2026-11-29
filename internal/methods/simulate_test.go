@@ -57,7 +57,7 @@ func TestSimulateV1ReferenceForms(t *testing.T) {
 		{"null", []any{payload, nil}, true, true},
 		{"safe", []any{payload, "safe"}, true, true},
 		{"pending", []any{payload, "pending"}, true, false},
-		{"number", []any{payload, "0x10"}, true, false},
+		{"number", []any{payload, "0x10"}, true, true},
 		{"hash", []any{payload, hash}, true, false},
 		{"raw payload", []any{json.RawMessage(`{"blockStateCalls":[]}`), "latest"}, true, true},
 		{"missing payload", nil, false, false},
@@ -87,7 +87,7 @@ func TestSimulateV1ReferenceForms(t *testing.T) {
 	req := rpc.Request{Method: MethodSimulateV1, Params: []any{payload}}
 	ref := rpc.ReferenceEvidence{Hash: hash, Height: 16, Status: rpc.Corroborated}
 	prepared, pin, err := plan.PrepareWithReference(req, ref, true, planTestBasis())
-	if err != nil || pin != hash || !reflect.DeepEqual(prepared.Params, []any{payload, hash}) {
+	if err != nil || pin != hash || !reflect.DeepEqual(prepared.Params, []any{payload, map[string]any{"blockHash": hash}}) {
 		t.Fatalf("prepared = %#v, pin %q, err %v", prepared, pin, err)
 	}
 	if len(req.Params) != 1 {

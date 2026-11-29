@@ -23,7 +23,7 @@ import (
 	"github.com/ethereum/go-ethereum/crypto"
 )
 
-const transactionCompatibilityBlock = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+var transactionCompatibilityBlock = referenceHeader(16).Hash().Hex()
 
 var transactionCompatibilityMethods = []string{
 	methods.MethodGetTransactionByHash,
@@ -101,14 +101,6 @@ func transactionCompatibilityRead(ctx context.Context, client *ethguard.Client, 
 	return tx, false, result, err
 }
 
-func transactionCompatibilityView(ctx context.Context, client *ethguard.Client, method string, hash ethapi.Hash) (*ethapi.Transaction, bool, error) {
-	if method == methods.MethodGetTransactionByHash {
-		return client.EthClient().TransactionByHash(ctx, hash)
-	}
-	tx, err := client.EthClient().TransactionInBlock(ctx, ethapi.Hash(transactionCompatibilityBlock), 0)
-	return tx, false, err
-}
-
 func transactionCompatibilityTyped(t *testing.T, got *ethapi.Transaction, want *types.Transaction) {
 	t.Helper()
 	if got == nil {
@@ -177,6 +169,9 @@ func TestTransactionCompatibilityWholeKeysAndVendorTransport(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				answer := func(payload json.RawMessage) func(sourceWireRequest) string {
 					return func(req sourceWireRequest) string {
+						if value := referenceWire(req); value != "" {
+							return value
+						}
 						if req.Method == method {
 							return `"result":` + string(payload)
 						}
@@ -192,7 +187,7 @@ func TestTransactionCompatibilityWholeKeysAndVendorTransport(t *testing.T) {
 				if reverse {
 					upstreams[0], upstreams[1] = upstreams[1], upstreams[0]
 				}
-				client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: upstreams})
+				client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: upstreams})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -224,21 +219,17 @@ func TestTransactionCompatibilityWholeKeysAndVendorTransport(t *testing.T) {
 				if d.Diagnostics == nil || len(d.Diagnostics.Residuals)+len(d.Diagnostics.Conflicts) == 0 {
 					t.Fatal("vendor disagreement lost its ancillary diagnostics")
 				}
-				if result.Uncertain == nil || len(result.Uncertain.Raw) != 2 {
+				if result.Uncertain == nil || len(businessEvidence(result, method)) != 2 {
 					t.Fatalf("source evidence missing: %+v", result.Uncertain)
 				}
-				for _, source := range result.Uncertain.Raw {
+				for _, source := range businessEvidence(result, method) {
 					want := lower
 					if source.Source.Name == "wss" {
 						want = upper
 					}
 					transactionCompatibilityValue(t, source.Value, want)
 				}
-				view, viewPending, err := transactionCompatibilityView(ctx, client, method, ethapi.Hash(signed.Hash().Hex()))
-				if err != nil || viewPending {
-					t.Fatalf("EthClient: pending=%v err=%v", viewPending, err)
-				}
-				transactionCompatibilityTyped(t, view, signed)
+
 				if http.httpConnections.Load() == 0 || wss.connections.Load() == 0 {
 					t.Fatal("HTTP/raw WSS seam was not exercised")
 				}
@@ -276,10 +267,7 @@ func TestTransactionCompatibilityRejectsIdenticalInvalidSources(t *testing.T) {
 				if d.Status != rpc.Unknown || len(d.Value) != 0 || len(d.Support) != 0 || len(d.Faults) != 2 {
 					t.Fatalf("invalid sources voted: %+v", d)
 				}
-				view, _, err := transactionCompatibilityView(ctx, client, method, ethapi.Hash(signed.Hash().Hex()))
-				if view != nil || !errors.Is(err, ethguard.ErrMalformedResponse) {
-					t.Fatalf("EthClient accepted invalid sources: tx=%v err=%v", view, err)
-				}
+
 			})
 		}
 	}
@@ -305,11 +293,7 @@ func TestTransactionCompatibilityPendingExplicitNulls(t *testing.T) {
 		}
 		transactionCompatibilityValue(t, result.Decision.Value, pendingRaw)
 		transactionCompatibilityTyped(t, got, signed)
-		view, viewPending, err := client.EthClient().TransactionByHash(ctx, ethapi.Hash(signed.Hash().Hex()))
-		if err != nil || !viewPending {
-			t.Fatalf("EthClient pending=%v err=%v", viewPending, err)
-		}
-		transactionCompatibilityTyped(t, view, signed)
+
 	})
 	for _, key := range []string{"blockHash", "blockNumber", "blockTimestamp", "transactionIndex"} {
 		t.Run("pending-missing-"+key, func(t *testing.T) {
@@ -341,10 +325,7 @@ func TestTransactionCompatibilityPendingExplicitNulls(t *testing.T) {
 		if got != nil || !errors.Is(err, ethguard.ErrMalformedResponse) || result.Decision == nil || len(result.Decision.Faults) != 2 || len(result.Decision.Support) != 0 {
 			t.Fatalf("pending accepted at block/index: tx=%v result=%+v err=%v", got, result, err)
 		}
-		view, err := client.EthClient().TransactionInBlock(context.Background(), ethapi.Hash(transactionCompatibilityBlock), 0)
-		if view != nil || !errors.Is(err, ethguard.ErrMalformedResponse) {
-			t.Fatalf("EthClient accepted pending at block/index: tx=%v err=%v", view, err)
-		}
+
 	})
 }
 

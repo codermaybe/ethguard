@@ -29,6 +29,7 @@ func TestCallRevertForwardedPublicDelivery(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			node := rpctest.NewNode(1)
 			defer node.Close()
+			node.Handle(methods.MethodGetBlockByNumber, defaultReference)
 			node.FailWithData(methods.MethodCall, 3, "execution reverted", json.RawMessage(tc.data), tc.data != "")
 			client, err := ethguard.Dial(node.URL())
 			if err != nil {
@@ -81,7 +82,7 @@ func TestCallRevertForwardedPublicDelivery(t *testing.T) {
 				switch call.Method {
 				case methods.MethodCall:
 					calls++
-				case methods.MethodChainID:
+				case methods.MethodChainID, methods.MethodGetBlockByNumber:
 				default:
 					t.Fatalf("explicit-height forwarded call made unexpected request: %s", call.Method)
 				}

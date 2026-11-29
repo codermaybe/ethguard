@@ -70,6 +70,7 @@ type queuedContentEvent[E any] struct {
 // block-content streams. Its type parameter only gives the FIFO a typed value.
 // Method-specific proofs, filtering, retry and quorum remain with each producer.
 type contentSubscription[E any] struct {
+	progress                          progressObserver
 	watcherDone                       chan struct{}
 	fixedRelease                      func()
 	life                              context.Context
@@ -154,7 +155,7 @@ func newContentSubscription[E any](owner, setup context.Context, sources []Sourc
 		terminalReserve()
 		return nil, err
 	}
-	s := &contentSubscription[E]{life: life, cancel: cancel, done: make(chan struct{}), terminated: make(chan struct{}), drained: make(chan struct{}), watcherDone: make(chan struct{}), head: head, budget: budget, sources: append([]Source(nil), sources...), slots: make(chan struct{}, concurrency), notify: make(chan struct{}, 1), terminalReserve: terminalReserve, fixedRelease: fixed}
+	s := &contentSubscription[E]{progress: observerFrom(setup), life: life, cancel: cancel, done: make(chan struct{}), terminated: make(chan struct{}), drained: make(chan struct{}), watcherDone: make(chan struct{}), head: head, budget: budget, sources: append([]Source(nil), sources...), slots: make(chan struct{}, concurrency), notify: make(chan struct{}, 1), terminalReserve: terminalReserve, fixedRelease: fixed}
 	go func() {
 		defer close(s.watcherDone)
 		select {
@@ -209,6 +210,7 @@ func (s *contentSubscription[E]) abort() {
 		item.next = nil
 	}
 	s.last = nil
+	s.progress.report(Progress{Stage: "content_discarded"})
 	releaseContentOwnership(s.terminalReleases)
 	s.terminalReleases = nil
 	s.terminal = nil
@@ -234,7 +236,11 @@ func (s *contentSubscription[E]) TerminalError() error {
 	return s.terminalCause
 }
 func (s *contentSubscription[E]) markTerminatedLocked(err error) {
-	s.terminalOnce.Do(func() { s.terminalCause = stableTerminalCause(err); close(s.terminated) })
+	s.terminalOnce.Do(func() {
+		s.terminalCause = stableTerminalCause(err)
+		s.progress.report(Progress{Stage: "content_terminal", Error: s.terminalCause})
+		close(s.terminated)
+	})
 }
 func (s *contentSubscription[E]) Close() error {
 	s.abort()
@@ -300,6 +306,7 @@ func (s *contentSubscription[E]) nextWithBudget(ctx context.Context, destination
 				return zero, nil, nil, err
 			}
 			releaseContentOwnership(item.releases)
+			s.progress.report(Progress{Stage: "content_delivered"})
 			return item.event, item.audit, retained, nil
 		}
 		if s.closed {
@@ -383,6 +390,7 @@ func (s *contentSubscription[E]) publish(event E, base, version uint64, tip Anch
 		s.last.next = item
 	}
 	s.last = item
+	s.progress.report(Progress{Stage: "content", Block: tip, Version: version})
 	s.mu.Unlock()
 	s.signal()
 	return nil

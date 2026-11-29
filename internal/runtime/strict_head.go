@@ -88,17 +88,30 @@ func referenceTipFreshness(tag string) pool.TipFreshnessScope {
 // A failed round returns partial evidence alongside the error: the faults stay
 // on the reference the caller sees.
 func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool.Source, snap rpcengine.Corroboration, tag string, purpose rpcengine.ReferencePurpose) (strictHeadRound, error) {
+	ctx, cancel := pool.OperationContext(ctx)
+	defer cancel()
 	started := time.Now()
 	policy := headAnchorPolicy{e.head}
 	if members == nil {
 		members = e.pool.VotingMembers()
 	}
-	collectOptions := pool.CollectOptions{
-		Timeout:      e.timeout,
-		Sources:      members,
-		TipFreshness: referenceTipFreshness(tag),
+	common := e.collectCommon(ctx, members, snap, tag)
+	emissions, collectErr := common.emissions, common.err
+	if collectErr == nil {
+		answered := false
+		for _, emission := range emissions {
+			answered = answered || emission.Response.Answer.Kind != rpc.AnswerUnassessed
+		}
+		if !answered {
+			collectErr = pool.ErrAllSourcesDown
+			for _, emission := range emissions {
+				if errors.Is(emission.Response.Err(), pool.ErrChainIDMismatch) {
+					collectErr = pool.ErrChainIDMismatch
+					break
+				}
+			}
+		}
 	}
-	emissions, collectErr := e.pool.CollectVoting(ctx, methods.MethodGetBlockByNumber, []any{tag, false}, collectOptions)
 	// Admission's shape-reservation stage runs before resolution, exactly as
 	// the pipeline's does: a malformed body can never win a cluster. The raw
 	// response keeps its original bytes while admission records its judgment.
@@ -115,6 +128,23 @@ func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool
 	decision.Sources, decision.SourceFaults, decision.Faults = slotOutcome.Decision.Sources, slotOutcome.Decision.SourceFaults, slotOutcome.Decision.Faults
 	decision.Adjudication = slotOutcome.Decision.Adjudication
 	decision.Adjudication.Required = snap.Required(len(members))
+	if common.found && collectErr == nil {
+		outcome, paths, err := commonOutcome(common, snap)
+		decision = outcome.Decision
+		decision.Participants = participants
+		ref := evidenceFromDecision(decision, tag)
+		ref.Hash, ref.Height, ref.Paths = common.target.Hash, common.target.Number, paths
+		if err == nil {
+			err = rpcengine.ValidateReferenceEvidence(purpose, rpcengine.FreezeBasis(participants, snap), tag, ref)
+		}
+		if errors.Is(err, rpc.ErrGuaranteeNotMet) {
+			decision.Adjudication.Reason = rpc.ReasonGuaranteeNotMet
+			ref.Adjudication.Reason = rpc.ReasonGuaranteeNotMet
+			ref.Hash, ref.Height, ref.Paths = "", 0, nil
+		}
+		e.record(started, decision, err, emissions, outcome.Verdicts)
+		return strictHeadRound{reference: ref, emissions: emissions}, err
+	}
 	if collectErr != nil && !aggregator.RoundHasUsable(emissions) {
 		// A terminal collection failure with nothing usable returns the pool's
 		// own sentinel, with the round's faults attached.

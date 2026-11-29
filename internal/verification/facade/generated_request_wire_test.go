@@ -36,7 +36,7 @@ func TestGeneratedRequestsPreserveAuthorizationOnHTTPAndWSSAtHash(t *testing.T) 
 			}
 		})
 	}
-	client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+	client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 		{ID: "http", Endpoint: peers[0].endpoint},
 		{ID: "wss", Endpoint: peers[1].endpoint, Transport: config.TransportWSS},
 	}})
@@ -55,9 +55,9 @@ func TestGeneratedRequestsPreserveAuthorizationOnHTTPAndWSSAtHash(t *testing.T) 
 	if err != nil || string(data) != "\x60\x00" || !result.IsCorroborated() {
 		t.Fatalf("CallContractAtHash = %x, %+v, %v", data, result, err)
 	}
-	gas, err := client.EthClient().EstimateGasAtBlockHash(ctx, request, hash)
+	gas, _, err := client.EstimateGasAtBlockHash(ctx, request, hash)
 	if err != nil || gas != 21000 {
-		t.Fatalf("view EstimateGasAtBlockHash = %d, %v", gas, err)
+		t.Fatalf("EstimateGasAtBlockHash = %d, %v", gas, err)
 	}
 	for i, peer := range peers {
 		if peer.headerRequests.Load() != 0 {
@@ -102,7 +102,7 @@ func TestGeneratedInvalidTypedRequestsFailBeforeFanout(t *testing.T) {
 		newSourceWirePeer(t, false, func(sourceWireRequest) string { return `"result":"0x1"` }),
 		newSourceWirePeer(t, true, func(sourceWireRequest) string { return `"result":"0x1"` }),
 	}
-	client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+	client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 		{ID: "http", Endpoint: peers[0].endpoint},
 		{ID: "wss", Endpoint: peers[1].endpoint, Transport: config.TransportWSS},
 	}})

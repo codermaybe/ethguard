@@ -22,13 +22,13 @@ func TestEstimateAndAccessListObjectsOnTheWire(t *testing.T) {
 		agreeOnHead(nodes)
 		for _, node := range nodes {
 			node.Handle(methods.MethodEstimateGas, func(c rpctest.Call) (any, error) {
-				if objectBlockHash(c) == "0xabc" {
+				if objectBlockHash(c) == agreedHeadHash {
 					return "0x66", nil
 				}
 				return nil, rpctest.RPCError(-32602, "object was not pinned")
 			})
 			node.Handle(methods.MethodCreateAccessList, func(c rpctest.Call) (any, error) {
-				if objectBlockHash(c) == "0xabc" {
+				if objectBlockHash(c) == agreedHeadHash {
 					return access, nil
 				}
 				return nil, rpctest.RPCError(-32602, "object was not pinned")
@@ -50,7 +50,7 @@ func TestEstimateAndAccessListObjectsOnTheWire(t *testing.T) {
 					continue
 				}
 				var obj map[string]any
-				if len(seen.Params) != 2 || json.Unmarshal(seen.Params[1], &obj) != nil || obj["blockHash"] != "0xabc" {
+				if len(seen.Params) != 2 || json.Unmarshal(seen.Params[1], &obj) != nil || obj["blockHash"] != agreedHeadHash {
 					t.Fatalf("%s wire = %s", seen.Method, seen.Params)
 				}
 				if _, ok := obj["blockNumber"]; ok {

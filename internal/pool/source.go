@@ -46,6 +46,10 @@ type Source struct {
 	// dialing is non-nil while a goroutine dials on behalf of the source;
 	// it is closed when that dial settles, waking all waiters.
 	dialing chan struct{}
+	// Read recovery shares one half-open attempt across concurrent callers.
+	// A gated source never creates one probe per waiting invocation.
+	readRecovery     chan struct{}
+	lastReadRecovery time.Time
 
 	client upstream.Transport
 	stats  monitor

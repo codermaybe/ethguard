@@ -15,7 +15,7 @@ import (
 // Verification ownership and gates are recorded in
 // docs/design/method-verification-pipeline.md.
 func TestDefaultCorroborationFloorIsTwo(t *testing.T) {
-	client, err := New(config.Config{Upstreams: []config.Upstream{
+	client, err := Open(Config{Upstreams: []config.Upstream{
 		{ID: "a", Endpoint: "http://a.example"},
 		{ID: "b", Endpoint: "http://b.example"},
 	}})
@@ -36,7 +36,7 @@ func TestDefaultCorroborationFloorIsTwo(t *testing.T) {
 }
 
 func TestSingleUpstreamCorroborationForwardsWithoutFloor(t *testing.T) {
-	client, err := New(config.Config{Upstreams: []config.Upstream{
+	client, err := Open(Config{Upstreams: []config.Upstream{
 		{ID: "single", Endpoint: "http://a.example"},
 	}})
 	if err != nil {

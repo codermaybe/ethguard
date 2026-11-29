@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/codermaybe/ethguard/internal/ethcodec"
@@ -40,7 +41,7 @@ func TestStateReadPoliciesPinMovingTagsAndPreserveExplicitReferences(t *testing.
 			if pin != pinned {
 				t.Fatalf("pin = %q, want the established hash", pin)
 			}
-			if got := prepared.Params[tc.pos]; got != pinned {
+			if got, ok := prepared.Params[tc.pos].(map[string]any); !ok || got["blockHash"] != pinned {
 				t.Fatalf("moving reference = %v, want pinned hash", got)
 			}
 		})
@@ -49,7 +50,7 @@ func TestStateReadPoliciesPinMovingTagsAndPreserveExplicitReferences(t *testing.
 	for _, tc := range cases {
 		t.Run(tc.name+" explicit", func(t *testing.T) {
 			plan := compiledPlan(t, tc.method)
-			for _, ref := range []string{"0x" + "33" + "44", "pending"} {
+			for _, ref := range []string{"0x" + strings.Repeat("33", 32), "pending"} {
 				params := append([]any(nil), tc.params...)
 				params[tc.pos] = ref
 				req := rpc.Request{Method: tc.name, Params: params}

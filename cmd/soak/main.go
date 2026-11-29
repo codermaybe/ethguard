@@ -90,34 +90,30 @@ func run() error {
 		chainFlag  = flag.Uint64("chain", 1, "chain id to soak")
 		maxSources = flag.Int("max-sources", 12, "endpoint cap, 0 = all")
 		timeout    = flag.Duration("timeout", 20*time.Second, "per-step request timeout")
-		anchoring  = flag.String("anchoring", "finalized", "anchoring preset: finalized | strict")
+		anchoring  = flag.String("tag", "finalized", "requested reference tag: latest | safe | finalized")
 		asJSON     = flag.Bool("json", false, "emit machine-readable JSON")
 	)
 	flag.Parse()
 
 	endpoints := load(*file, *chainFlag, *maxSources)
-	cfg := config.Config{ChainID: *chainFlag}
+	cfg := ethguard.Config{ChainID: *chainFlag}
 	for i, ep := range endpoints {
 		cfg.Upstreams = append(cfg.Upstreams, config.Upstream{
 			ID:       fmt.Sprintf("node-%02d", i+1),
 			Endpoint: ep.URL,
 		})
 	}
-	var opts []ethguard.Option
-	if *anchoring == "finalized" {
-		opts = append(opts, ethguard.WithFinalizedAnchoring())
-	}
-	client, err := ethguard.New(cfg, opts...)
+	client, err := ethguard.Open(cfg)
 	if err != nil {
 		fail("build client: %v", err)
 	}
 	defer client.Close()
 
-	anchor := mustAnchor(client, *timeout)
+	anchor := mustAnchor(client, *timeout, *anchoring)
 	// The height rides the same establishment as the hash (cached here), so
 	// it survives a sampling conflict and the height-anchored steps keep
 	// testing the real pinned block instead of degrading to genesis.
-	anchorHeight := mustAnchorHeight(client, *timeout)
+	anchorHeight := mustAnchorHeight(client, *timeout, *anchoring)
 	txHash, sampleErr := sampleTx(client, anchor, *timeout)
 	if sampleErr != nil {
 		// Sampling is data, not a prerequisite: report what the fleet said
@@ -486,10 +482,14 @@ func load(file string, chainID uint64, max int) []chainlist.Endpoint {
 	return out
 }
 
-func mustAnchor(client *ethguard.Client, timeout time.Duration) string {
+func mustAnchor(client *ethguard.Client, timeout time.Duration, tags ...string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	anchor, _, err := client.AnchorBlockHash(ctx)
+	tag := "finalized"
+	if len(tags) > 0 {
+		tag = tags[0]
+	}
+	anchor, _, err := client.AnchorBlockHashForTag(ctx, tag)
 	if err != nil {
 		fail("establish anchor: %v", err)
 	}
@@ -520,10 +520,18 @@ func sampleTx(client *ethguard.Client, anchor string, timeout time.Duration) (co
 
 // mustAnchorHeight resolves the pinned reference's height through the
 // corroborated pipeline (AnchorHeightProvider); it shares the anchor cache.
-func mustAnchorHeight(client *ethguard.Client, timeout time.Duration) uint64 {
+func mustAnchorHeight(client *ethguard.Client, timeout time.Duration, tags ...string) uint64 {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	height, _, err := client.AnchorBlockHeight(ctx)
+	tag := "finalized"
+	if len(tags) > 0 {
+		tag = tags[0]
+	}
+	_, result, err := client.AnchorBlockHashForTag(ctx, tag)
+	var height uint64
+	if result.Decision != nil && result.Decision.Reference != nil {
+		height = result.Decision.Reference.Height
+	}
 	if err != nil {
 		fail("establish anchor height: %v", err)
 	}

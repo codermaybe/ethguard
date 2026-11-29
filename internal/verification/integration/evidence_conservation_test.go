@@ -43,10 +43,10 @@ func TestVerificationTransactionNullPresence(t *testing.T) {
 							if err != nil {
 								t.Fatal(err)
 							}
-							if decision.Status != rpc.Corroborated || len(decision.Support) != 2 || len(decision.Reject) != 1 || len(decision.Faults) != 0 || len(decision.Participants) != 3 {
+							if decision.Status != rpc.Corroborated || len(decision.Support) != 2 || len(decision.Reject) != len(t09ObservedIndices(decision, fleet, []int{2})) || len(decision.Faults) != 0 || len(decision.Participants) != 3 {
 								t.Fatalf("null/missing must be legal distinct answers: %+v", decision)
 							}
-							if decision.Reject[0].Name != fleet.names[2] {
+							if len(decision.Reject) > 0 && decision.Reject[0].Name != fleet.names[2] {
 								t.Fatalf("reject = %+v, want minority %q", decision.Reject, fleet.names[2])
 							}
 							value, present := t09FirstObject(t, decision.Value)[field]
@@ -101,9 +101,7 @@ func TestVerificationEvidenceConservationPerObservation(t *testing.T) {
 				return
 			}
 			fleet := t09NewFleet(t, len(row.variants))
-			for index, variant := range row.variants {
-				fleet.nodes[index].ReturnRaw(row.method, variant)
-			}
+			fleet.returnRaw(row.method, row.variants)
 			decision, err := callDecision(fleet.client.Call(fleet.context(t), row.method, row.params...))
 			if err != nil {
 				t.Fatalf("variants: %v", err)
@@ -126,6 +124,9 @@ func TestVerificationEvidenceOutsideDiagnosticsPerObservation(t *testing.T) {
 		}
 		t.Run(row.method, func(t *testing.T) {
 			fleet := t09NewFleet(t, len(row.variants))
+			if row.method == methods.MethodFeeHistory {
+				installFeePath(fleet.nodes)
+			}
 			path := "/vendor"
 			for index, variant := range row.variants {
 				if strings.HasPrefix(strings.TrimSpace(string(variant)), "[") {
@@ -134,7 +135,7 @@ func TestVerificationEvidenceOutsideDiagnosticsPerObservation(t *testing.T) {
 				} else {
 					variant = t09SetField(t, variant, "vendor", fleet.names[index])
 				}
-				fleet.nodes[index].ReturnRaw(row.method, variant)
+				fleet.returnAt(row.method, index, variant)
 			}
 			decision, err := callDecision(fleet.client.Call(fleet.context(t), row.method, row.params...))
 			if err != nil {
@@ -158,7 +159,7 @@ func TestVerificationEvidenceOutsideDiagnosticsPerObservation(t *testing.T) {
 					t.Fatalf("residual %s value = %s, want %q", path, residual.Value, name)
 				}
 			}
-			if seen != len(row.variants) {
+			if seen != len(t09ObservedIndices(decision, fleet, t09AllIndices(len(row.variants)))) {
 				t.Fatalf("residuals for %s = %d, want one per observation %d: %+v", path, seen, len(row.variants), decision.Diagnostics.Residuals)
 			}
 		})
@@ -456,9 +457,7 @@ func TestVerificationCompleteBlockOriginalDeclarationsAreProtected(t *testing.T)
 	for _, method := range []string{methods.MethodGetBlockByHash, methods.MethodGetBlockByNumber} {
 		t.Run(method, func(t *testing.T) {
 			fleet := t09NewFleet(t, 3)
-			fleet.nodes[0].ReturnRaw(method, block)
-			fleet.nodes[1].ReturnRaw(method, changed)
-			fleet.nodes[2].ReturnRaw(method, changed)
+			fleet.returnRaw(method, []json.RawMessage{block, changed, changed})
 			ref := hash
 			if method == methods.MethodGetBlockByNumber {
 				ref = fmt.Sprintf("0x%x", t09AnchorHeight)
@@ -467,7 +466,7 @@ func TestVerificationCompleteBlockOriginalDeclarationsAreProtected(t *testing.T)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if decision.Status != rpc.Corroborated || len(decision.Support) != 2 || len(decision.Reject) != 1 || len(decision.Faults) != 0 || decision.Reject[0].Name != fleet.names[0] {
+			if decision.Status != rpc.Corroborated || len(decision.Support) != 2 || len(decision.Reject) != len(t09ObservedIndices(decision, fleet, []int{0})) || len(decision.Faults) != 0 || (len(decision.Reject) > 0 && decision.Reject[0].Name != fleet.names[0]) {
 				t.Fatalf("complete declarations did not form the actual clusters: %+v", decision)
 			}
 			value, err := ethapi.NewBlock(decision.Value)

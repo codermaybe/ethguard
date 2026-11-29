@@ -75,7 +75,7 @@ func TestTypedScalarTransportMatrix(t *testing.T) {
 		newSourceWirePeer(t, false, scalarTransportAnswer(logs[0])),
 		newSourceWirePeer(t, true, scalarTransportAnswer(logs[1])),
 	}
-	client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+	client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 		{ID: "http", Endpoint: peers[0].endpoint},
 		{ID: "wss", Endpoint: peers[1].endpoint, Transport: config.TransportWSS},
 	}})
@@ -88,7 +88,7 @@ func TestTypedScalarTransportMatrix(t *testing.T) {
 
 	address := ethapi.Address("0x0000000000000000000000000000000000000dad")
 	key := ethapi.Hash("0x0000000000000000000000000000000000000000000000000000000000000001")
-	pin := ethapi.Hash("0x" + strings.Repeat("11", 32))
+	pin := ethapi.Hash(referenceHeader(16).Hash().Hex())
 
 	networkID, networkResult, err := client.NetworkID(ctx)
 	if err != nil || networkID.Cmp(big.NewInt(1)) != 0 || networkResult.Decision == nil || networkResult.Decision.Status != rpc.Corroborated {

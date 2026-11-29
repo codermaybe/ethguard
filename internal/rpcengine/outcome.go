@@ -216,6 +216,9 @@ func (o *Outcome) projectSourceFaults() {
 	}
 	o.Decision.Faults = faults
 	for _, source := range o.Decision.Sources {
+		if errors.Is(source.Exchange.Cause, rpc.ErrDecisionComplete) || errors.Is(source.Answer.Interpretation.Cause, rpc.ErrDecisionComplete) {
+			continue
+		}
 		if source.Answer.Interpretation.State == rpc.InterpretationInternalFailure {
 			continue
 		}

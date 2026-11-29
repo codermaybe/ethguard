@@ -23,10 +23,10 @@ func TestTypedFilterLogsNativeHTTPAndRawWSS(t *testing.T) {
 
 	var records [2]atomic.Value
 	peers := []*sourceWirePeer{
-		newSourceWirePeer(t, false, filterLogsTransportAnswer(rawBlock, rawLogs, &records[0])),
-		newSourceWirePeer(t, true, filterLogsTransportAnswer(rawBlock, rawLogs, &records[1])),
+		newSourceWirePeer(t, false, filterLogsTransportAnswer(rawBlock, rawLogs, &records[0], true)),
+		newSourceWirePeer(t, true, filterLogsTransportAnswer(rawBlock, rawLogs, &records[1], true)),
 	}
-	client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+	client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 		{ID: "http", Endpoint: peers[0].endpoint},
 		{ID: "wss", Endpoint: peers[1].endpoint, Transport: config.TransportWSS},
 	}})
@@ -72,18 +72,8 @@ func TestTypedFilterLogsNativeHTTPAndRawWSS(t *testing.T) {
 		if err := json.Unmarshal(req.Params[0], &filter); err != nil {
 			t.Fatalf("source %d filter: %v", i, err)
 		}
-		var from, to string
-		if err := json.Unmarshal(filter["fromBlock"], &from); err != nil {
-			t.Fatalf("source %d fromBlock: %v", i, err)
-		}
-		if err := json.Unmarshal(filter["toBlock"], &to); err != nil {
-			t.Fatalf("source %d toBlock: %v", i, err)
-		}
-		if from != "0x0" || to != "0x10" {
-			t.Fatalf("source %d range=%q..%q, want pinned 0x0..0x10", i, from, to)
-		}
-		if _, ok := filter["blockHash"]; ok {
-			t.Fatalf("source %d range request unexpectedly carried blockHash: %s", i, req.Params[0])
+		if string(filter["blockHash"]) != `"`+referenceHeader(0).Hash().Hex()+`"` || filter["fromBlock"] != nil || filter["toBlock"] != nil {
+			t.Fatalf("source %d did not finish complete hash-addressed range: %s", i, req.Params[0])
 		}
 		var addresses []string
 		if err := json.Unmarshal(filter["address"], &addresses); err != nil || len(addresses) != 1 || addresses[0] != address {
@@ -113,7 +103,7 @@ func TestTypedFilterLogsNullAndEmptyRemainDistinctAcrossTransports(t *testing.T)
 				newSourceWirePeer(t, false, filterLogsTransportAnswer(rawBlock, []byte(tc.response), &records[0])),
 				newSourceWirePeer(t, true, filterLogsTransportAnswer(rawBlock, []byte(tc.response), &records[1])),
 			}
-			client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+			client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 				{ID: "http", Endpoint: peers[0].endpoint},
 				{ID: "wss", Endpoint: peers[1].endpoint, Transport: config.TransportWSS},
 			}})
@@ -153,7 +143,7 @@ func TestTypedFilterLogsBlockHashAndRangeBinding(t *testing.T) {
 		requested := ethapi.Hash(blockHash)
 		var record atomic.Value
 		peer := newSourceWirePeer(t, true, filterLogsTransportAnswer(rawBlock, rawLogs, &record))
-		client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{{ID: "wss", Endpoint: peer.endpoint, Transport: config.TransportWSS}}})
+		client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{{ID: "wss", Endpoint: peer.endpoint, Transport: config.TransportWSS}}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -198,7 +188,7 @@ func TestTypedFilterLogsBlockHashAndRangeBinding(t *testing.T) {
 		rawLogs := transportLogs(t, actualHash, "0x10")
 		var record atomic.Value
 		peer := newSourceWirePeer(t, true, filterLogsTransportAnswer(rawBlock, rawLogs, &record))
-		client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{{ID: "wss", Endpoint: peer.endpoint, Transport: config.TransportWSS}}})
+		client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{{ID: "wss", Endpoint: peer.endpoint, Transport: config.TransportWSS}}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -228,7 +218,7 @@ func TestTypedFilterLogsBlockHashAndRangeBinding(t *testing.T) {
 			newSourceWirePeer(t, false, filterLogsTransportAnswer(rawBlock, rawLogs, &records[0])),
 			newSourceWirePeer(t, true, filterLogsTransportAnswer(rawBlock, rawLogs, &records[1])),
 		}
-		client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+		client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 			{ID: "http", Endpoint: peers[0].endpoint},
 			{ID: "wss", Endpoint: peers[1].endpoint, Transport: config.TransportWSS},
 		}})
@@ -258,7 +248,7 @@ func TestTypedFilterLogsBlockHashAndRangeBinding(t *testing.T) {
 			newSourceWirePeer(t, false, func(sourceWireRequest) string { return `"result":[]` }),
 			newSourceWirePeer(t, true, func(sourceWireRequest) string { return `"result":[]` }),
 		}
-		client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+		client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 			{ID: "http", Endpoint: peers[0].endpoint},
 			{ID: "wss", Endpoint: peers[1].endpoint, Transport: config.TransportWSS},
 		}})
@@ -294,7 +284,7 @@ func TestTypedFilterLogsRejectsInvalidRangesWithoutUpstreamRequests(t *testing.T
 		newSourceWirePeer(t, false, func(sourceWireRequest) string { return `"result":[]` }),
 		newSourceWirePeer(t, true, func(sourceWireRequest) string { return `"result":[]` }),
 	}
-	client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+	client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 		{ID: "http", Endpoint: peers[0].endpoint},
 		{ID: "wss", Endpoint: peers[1].endpoint, Transport: config.TransportWSS},
 	}})
@@ -339,13 +329,18 @@ func mustFilterQuery(t *testing.T, raw string) ethapi.FilterQuery {
 	return q
 }
 
-func filterLogsTransportAnswer(rawBlock, rawLogs []byte, record *atomic.Value) func(sourceWireRequest) string {
+func filterLogsTransportAnswer(rawBlock, rawLogs []byte, record *atomic.Value, filterByHash ...bool) func(sourceWireRequest) string {
+	var head struct{ Hash string }
+	_ = json.Unmarshal(rawBlock, &head)
 	return func(req sourceWireRequest) string {
-		if req.Method == methods.MethodGetBlockByNumber {
-			return `"result":` + string(rawBlock)
+		if req.Method == methods.MethodGetBlockByNumber || req.Method == methods.MethodGetBlockByHash {
+			return referenceWire(req)
 		}
 		if req.Method == methods.MethodGetLogs {
 			record.Store(req)
+			if len(filterByHash) > 0 && filterByHash[0] && referenceHash(req.Params[0]) != head.Hash {
+				return `"result":[]`
+			}
 			return `"result":` + string(rawLogs)
 		}
 		return `"result":"0x1"`

@@ -422,7 +422,7 @@ func TestMigratedQuantityTieUsesCanonicalKey(t *testing.T) {
 }
 
 func TestMedianSkipsUnencodableQuantity(t *testing.T) {
-	policy := compiledPlan(t, MethodBlockNumber).Resolver
+	policy := compiledPlan(t, MethodBlobBaseFee).Resolver
 	good := rpc.SourceRef{Name: "a", ID: "a"}
 	bad := rpc.SourceRef{Name: "b", ID: "b"}
 	high := rpc.SourceRef{Name: "c", ID: "c"}

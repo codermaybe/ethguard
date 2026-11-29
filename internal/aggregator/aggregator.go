@@ -109,6 +109,8 @@ func (a *Aggregator) AggregateStrict(ctx context.Context, req rpc.Request) (rpc.
 }
 
 func (a *Aggregator) aggregate(ctx context.Context, req rpc.Request, requireCorroboration bool) (rpc.Decision, error) {
+	ctx, cancel := pool.OperationContext(ctx)
+	defer cancel()
 	started := time.Now()
 	// Material collection rides the context's per-call collector, installed
 	// by the operation entry that owns and later snapshots it. Aggregate
@@ -141,6 +143,17 @@ func (a *Aggregator) aggregate(ctx context.Context, req rpc.Request, requireCorr
 
 	if exit := a.planPreparePhase(state, started, req); exit != nil {
 		return exit.decision, exit.err
+	}
+	if plan.ProjectReference != nil && state.reference != nil {
+		if err := state.ctx.Err(); err != nil {
+			exit := a.requestFailureExit(state, started, req, err)
+			return exit.decision, exit.err
+		}
+		ref := state.reference.Clone()
+		value, err := plan.ProjectReference(ref)
+		decision := rpc.Decision{Status: ref.Status, Value: value, Reference: &ref, BlockRef: ref.Hash, Sources: ref.Sources, Adjudication: ref.Adjudication, Participants: ref.Participants, Support: ref.Support, Reject: ref.Reject, Faults: ref.Faults, SourceFaults: ref.SourceFaults, CollectionFaults: ref.CollectionFaults, Prepared: preparedRequest(req.Method, state.preparedJSON)}
+		a.recordDecision(started, req.Method, decision, err, nil, nil)
+		return decision, err
 	}
 	a.collectPhase(state, members)
 	a.admitPhase(state)

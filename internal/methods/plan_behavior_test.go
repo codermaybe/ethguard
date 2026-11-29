@@ -60,11 +60,11 @@ func planPrepareCases(method string) []planPrepareCase {
 		}
 		return []planPrepareCase{
 			{name: "latest string rewrites to the established hash", params: prefixAt("latest"),
-				want: prefixAt(fixtureHash), pin: fixtureHash, establish: true},
+				want: prefixAt(fixtureObjectRewrite(false)), pin: fixtureHash, establish: true},
 			{name: "safe object rewrites to a hash object", params: prefixAt(map[string]any{"blockNumber": "safe", "requireCanonical": true}),
 				want: prefixAt(fixtureObjectRewrite(true)), pin: fixtureHash, establish: true},
-			{name: "explicit number passes through", params: prefixAt("0x10"),
-				want: prefixAt("0x10")},
+			{name: "explicit number resolves identity", params: prefixAt("0x10"),
+				want: prefixAt(fixtureObjectRewrite(false)), pin: fixtureHash, establish: true},
 			{name: "explicit hash object passes through", params: prefixAt(map[string]any{"blockHash": "0x" + repeatAB(32), "requireCanonical": false}),
 				want: prefixAt(map[string]any{"blockHash": "0x" + repeatAB(32), "requireCanonical": false})},
 			{name: "pending passes through without establishment", params: prefixAt("pending"),
@@ -85,13 +85,12 @@ func planPrepareCases(method string) []planPrepareCase {
 		explicitHash := "0x1111111111111111111111111111111111111111111111111111111111111111"
 		return []planPrepareCase{
 			{name: "omitted base defaults to latest and pins the hash", params: []any{payload},
-				want: []any{payload, fixtureHash}, pin: fixtureHash, establish: true},
+				want: []any{payload, fixtureObjectRewrite(false)}, pin: fixtureHash, establish: true},
 			{name: "nil base defaults to latest and pins the hash", params: []any{payload, nil},
-				want: []any{payload, fixtureHash}, pin: fixtureHash, establish: true},
+				want: []any{payload, fixtureObjectRewrite(false)}, pin: fixtureHash, establish: true},
 			{name: "safe base pins the hash", params: []any{payload, "safe"},
-				want: []any{payload, fixtureHash}, pin: fixtureHash, establish: true},
-			{name: "explicit number passes through", params: []any{payload, "0x10"},
-				want: []any{payload, "0x10"}},
+				want: []any{payload, fixtureObjectRewrite(false)}, pin: fixtureHash, establish: true},
+			{name: "explicit number resolves identity", params: []any{payload, "0x10"}, want: []any{payload, fixtureObjectRewrite(false)}, pin: fixtureHash, establish: true},
 			{name: "explicit hash passes through", params: []any{payload, explicitHash},
 				want: []any{payload, explicitHash}},
 			{name: "pending stays a local observation", params: []any{payload, "pending"},
@@ -108,7 +107,7 @@ func planPrepareCases(method string) []planPrepareCase {
 	case MethodGetBlockReceipts:
 		return []planPrepareCase{
 			{name: "latest string rewrites to the established hash", params: []any{"latest"},
-				want: []any{fixtureHash}, pin: fixtureHash, establish: true},
+				want: []any{fixtureObjectRewrite(false)}, pin: fixtureHash, establish: true},
 			{name: "explicit hash passes through", params: []any{"0x" + repeatAB(32)},
 				want: []any{"0x" + repeatAB(32)}},
 			{name: "pending is refused locally", params: []any{"pending"},
@@ -131,17 +130,29 @@ func planPrepareCases(method string) []planPrepareCase {
 		return []planPrepareCase{
 			{name: "latest rewrites to the established height", params: []any{uint64(4), "latest", []any{}},
 				want: []any{uint64(4), "0x10", []any{}}, pin: "0x10", establish: true},
-			{name: "explicit height passes through", params: []any{uint64(4), "0x10", []any{}},
-				want: []any{uint64(4), "0x10", []any{}}},
+			{name: "explicit height resolves identity", params: []any{uint64(4), "0x10", []any{}},
+				want: []any{uint64(4), "0x10", []any{}}, pin: "0x10", establish: true},
 			{name: "pending passes through without establishment", params: []any{uint64(4), "pending", []any{}},
 				want: []any{uint64(4), "pending", []any{}}},
+		}
+	case MethodBlockNumber:
+		return []planPrepareCase{{name: "head height requires a shared latest reference", params: nil, want: nil, establish: true}}
+	case MethodGetBlockByNumber:
+		return []planPrepareCase{
+			{name: "latest block uses the selected hash", params: []any{"latest", true}, want: []any{fixtureHash, true}, pin: fixtureHash, establish: true},
+			{name: "explicit height selects its block identity", params: []any{"0x10", false}, want: []any{fixtureHash, false}, pin: fixtureHash, establish: true},
+			{name: "pending remains local", params: []any{"pending", false}, want: []any{"pending", false}},
+		}
+	case MethodGetTransactionByHash, MethodGetTransactionReceipt:
+		return []planPrepareCase{
+			{name: "transaction identity keeps its hash while inclusion uses a reference", params: []any{"0x" + repeatAB(32)}, want: []any{"0x" + repeatAB(32)}, establish: true},
 		}
 	case MethodGetBlockTransactionCountByNumber:
 		return []planPrepareCase{
 			{name: "latest rewrites to the established height", params: []any{"latest"},
-				want: []any{"0x10"}, pin: "0x10", establish: true},
-			{name: "explicit height passes through", params: []any{"0x10"},
-				want: []any{"0x10"}},
+				want: []any{fixtureHash}, pin: fixtureHash, establish: true},
+			{name: "explicit height resolves identity", params: []any{"0x10"},
+				want: []any{fixtureHash}, pin: fixtureHash, establish: true},
 			{name: "pending passes through without establishment", params: []any{"pending"},
 				want: []any{"pending"}},
 		}
@@ -443,7 +454,7 @@ func TestPlansServeTheDeclaredTag(t *testing.T) {
 			if !needed {
 				t.Fatal("the moving-tag fixture declared no reference need")
 			}
-			tag := string(request.Kind)
+			tag := request.Spelling()
 
 			// Evidence for a different level does not serve the request.
 			wrong := fixtureReference(tag)

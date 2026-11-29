@@ -11,7 +11,7 @@ import (
 // These witnesses explain why local object reuse does not also move Block
 // and Logs to ProcessCanonical: their existing admission and encoding hooks
 // intentionally reject different sets of inputs.
-func TestBlockHashWithoutFullTransactionsKeepsEncodingFailureStage(t *testing.T) {
+func TestBlockHashWithoutFullTransactionsValidatesIdentity(t *testing.T) {
 	spec := getBlockByHashSpec()
 	if spec.ProcessCanonical != nil || spec.Admit == nil || spec.Encode == nil {
 		t.Fatal("block hash route no longer preserves distinct admission and encoding")
@@ -19,8 +19,8 @@ func TestBlockHashWithoutFullTransactionsKeepsEncodingFailureStage(t *testing.T)
 	raw := json.RawMessage(`{"number":"0x1","hash":"bad","transactions":false}`)
 	for _, fullTx := range []any{false, json.RawMessage(`false`)} {
 		req := rpc.Request{Method: MethodGetBlockByHash, Params: []any{"0x" + strings.Repeat("11", 32), fullTx}}
-		if _, err := spec.Admit(t.Context(), req, raw, nil); err != nil {
-			t.Fatalf("hash-only request rejected during admission: %v", err)
+		if _, err := spec.Admit(t.Context(), req, raw, nil); err == nil {
+			t.Fatal("malformed block identity escaped admission")
 		}
 		if _, err := spec.Encode(raw); err == nil {
 			t.Fatal("malformed source escaped the encoding check")

@@ -23,11 +23,6 @@ import (
 // an anchor or a reference round can never bind, consume, or publish on a
 // capture owned by the outer call.
 //
-// The two facades differ only in input shape and delivery: a view operation
-// passes view=true, which omits material collection when no capture is
-// bound (nothing would consume it). A native operation always has an
-// explicit result consumer.
-
 // execution carries one public operation's shared state across its body.
 type execution struct {
 	client *Client
@@ -44,25 +39,22 @@ type execution struct {
 	// normal business contract and only skips publication.
 	publishable bool
 	// collector is this call's material collector; nil when collection is
-	// off (no configuration, or a view call without a capture consumer).
+	// off (no explicit per-call material configuration).
 	collector *uncertain.Capture
 }
 
 // begin starts one public operation. It binds the capture first — before any
 // validation — then assembles the merged context and the material consumer
-// decision. view marks a call made through the ethclient-shaped view: with
-// no capture bound, raw material has no consumer and is omitted; business
-// behavior never changes either way.
-func (c *Client) begin(ctx context.Context, view bool) *execution {
+// decision. Native operations always have an explicit result consumer.
+func (c *Client) begin(ctx context.Context) *execution {
 	e := &execution{client: c, capture: captureFromContext(ctx)}
 	e.publishable = e.capture.bind()
 
 	e.ctx, e.cancel = c.operationContext(ctx)
 
 	// Material collection: the per-call budget is this operation's own.
-	// A view call without a capture has no consumer and omits collection;
-	// a native call always publishes an explicit result.
-	if cfg, ok := uncertain.ConfigFromContext(ctx); ok && (!view || e.publishable) {
+	// A native operation always publishes its explicit result.
+	if cfg, ok := uncertain.ConfigFromContext(ctx); ok {
 		e.collector = uncertain.NewCollector(cfg)
 		e.ctx = uncertain.WithCollector(e.ctx, e.collector)
 	}
@@ -104,11 +96,13 @@ func (e *execution) finish(result CallResult) CallResult {
 // operationContext binds a caller's work to the client lifetime without
 // binding a result capture or choosing a read/write execution path.
 func (c *Client) operationContext(ctx context.Context) (context.Context, func()) {
-	merged, cancel := context.WithCancelCause(ctx)
+	bounded, finish := pool.OperationContext(ctx)
+	merged, cancel := context.WithCancelCause(bounded)
 	stop := context.AfterFunc(c.lifeCtx, func() { cancel(pool.ErrClosed) })
 	return merged, func() {
 		stop()
 		cancel(nil)
+		finish()
 	}
 }
 
@@ -140,8 +134,8 @@ func (e *execution) recoverPanic() {
 // entry rules and returns the business value, the completion result (Err
 // identical to the trailing error), and that error. The generic parameter is
 // the operation's business value.
-func operation[V any](c *Client, ctx context.Context, view bool, body func(opCtx context.Context) (V, CallResult, error)) (V, CallResult, error) {
-	e := c.begin(ctx, view)
+func operation[V any](c *Client, ctx context.Context, body func(opCtx context.Context) (V, CallResult, error)) (V, CallResult, error) {
+	e := c.begin(ctx)
 	defer e.done()
 	defer e.recoverPanic()
 	if result, err := e.closedGate(); err != nil {
@@ -160,8 +154,8 @@ func operation[V any](c *Client, ctx context.Context, view bool, body func(opCtx
 // operationPair is the entry for reads with two business values (the
 // pending-flagged transaction read). It rides the single-value entry with a
 // transient pair, so the entry rules stay defined exactly once.
-func operationPair[A, B any](c *Client, ctx context.Context, view bool, body func(opCtx context.Context) (A, B, CallResult, error)) (A, B, CallResult, error) {
-	out, result, err := operation(c, ctx, view, func(opCtx context.Context) (pairOf[A, B], CallResult, error) {
+func operationPair[A, B any](c *Client, ctx context.Context, body func(opCtx context.Context) (A, B, CallResult, error)) (A, B, CallResult, error) {
+	out, result, err := operation(c, ctx, func(opCtx context.Context) (pairOf[A, B], CallResult, error) {
 		a, b, r, bodyErr := body(opCtx)
 		return pairOf[A, B]{first: a, second: b}, r, bodyErr
 	})
@@ -174,11 +168,9 @@ type pairOf[A, B any] struct {
 }
 
 // writeOperation is the write-shaped entry: the body returns the broadcast
-// result, the entry publishes and returns it with the mapped error. view
-// marks a call made through the ethclient-shaped view: with no capture
-// bound, raw material has no consumer and is omitted.
-func writeOperation(c *Client, ctx context.Context, view bool, body func(opCtx context.Context) (CallResult, error)) (CallResult, error) {
-	e := c.begin(ctx, view)
+// result, the entry publishes and returns it with the mapped error.
+func writeOperation(c *Client, ctx context.Context, body func(opCtx context.Context) (CallResult, error)) (CallResult, error) {
+	e := c.begin(ctx)
 	defer e.done()
 	defer e.recoverPanic()
 	if result, err := e.closedGate(); err != nil {

@@ -13,7 +13,7 @@ import (
 	"github.com/ethereum/go-ethereum"
 )
 
-func TestTransactionCountCorroboratesAndProjectsView(t *testing.T) {
+func TestTransactionCountCorroborates(t *testing.T) {
 	client, nodes := fleet(t, 3)
 	for _, node := range nodes {
 		node.Return(methods.MethodGetBlockTransactionCountByHash, "0x2")
@@ -24,10 +24,7 @@ func TestTransactionCountCorroboratesAndProjectsView(t *testing.T) {
 	if err != nil || count != 2 || result.Decision == nil || result.Decision.Status != rpc.Corroborated {
 		t.Fatalf("root TransactionCount = %d, result=%+v, err=%v", count, result, err)
 	}
-	viewCount, err := client.EthClient().TransactionCount(ctx, hash)
-	if err != nil || viewCount != count {
-		t.Fatalf("view TransactionCount = %d, err=%v; root=%d", viewCount, err, count)
-	}
+
 }
 
 func TestTransactionCountNullMapsToNotFound(t *testing.T) {
@@ -40,10 +37,7 @@ func TestTransactionCountNullMapsToNotFound(t *testing.T) {
 	if count != 0 || result.Decision == nil || !errors.Is(err, ethereum.NotFound) {
 		t.Fatalf("root null TransactionCount = %d, result=%+v, err=%v", count, result, err)
 	}
-	viewCount, viewErr := client.EthClient().TransactionCount(context.Background(), hash)
-	if viewCount != 0 || !errors.Is(viewErr, ethereum.NotFound) {
-		t.Fatalf("view null TransactionCount = %d, err=%v", viewCount, viewErr)
-	}
+
 }
 
 func TestTransactionCountMultiSourceConflictKeepsEvidence(t *testing.T) {

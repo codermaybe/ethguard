@@ -60,6 +60,12 @@ type forwardedCanonicalRun struct {
 
 func forwardedCanonicalAggregate(t *testing.T, ctx context.Context, plan rpcengine.ReadPlan, members []pool.Member, req rpc.Request, capture bool) forwardedCanonicalRun {
 	t.Helper()
+	// Exercise the single-source object-processing route. Reference binding
+	// is tested separately with complete chain fixtures.
+	if req.Method == methods.MethodGetTransactionByHash || req.Method == methods.MethodGetTransactionReceipt {
+		plan.Reference, plan.Bind = rpcengine.ReferenceSpec{}, nil
+	}
+
 	p := fixedPoolWith(t, 0, []pool.PoolOption{pool.WithDialer(nativehttp.NewDialer())}, members...)
 	shared, err := rpcengine.NewCorroboration(rpc.CorroborationForwarded, 0)
 	if err != nil {

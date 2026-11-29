@@ -91,10 +91,7 @@ func TestTransactionInBlock(t *testing.T) {
 	if err != nil || tx == nil || result.Decision == nil || result.Decision.Status != rpc.Corroborated {
 		t.Fatalf("TransactionInBlock = tx:%v result:%+v err:%v", tx, result, err)
 	}
-	viewTx, viewErr := client.EthClient().TransactionInBlock(context.Background(), blockHash, 0)
-	if viewErr != nil || viewTx == nil || txHashOf(viewTx) != txHashOf(tx) {
-		t.Fatalf("view TransactionInBlock = tx:%v err:%v", viewTx, viewErr)
-	}
+
 }
 
 func TestTransactionInBlockNullMapsToNotFound(t *testing.T) {
@@ -161,10 +158,7 @@ func TestTransactionSender(t *testing.T) {
 	if err != nil || string(sender) != strings.ToLower(want.Hex()) || result.Decision == nil || result.Decision.Status != rpc.Corroborated {
 		t.Fatalf("TransactionSender = %s result=%+v err=%v, want %s", sender, result, err, want)
 	}
-	viewSender, viewErr := client.EthClient().TransactionSender(context.Background(), &tx, blockHash, 0)
-	if viewErr != nil || viewSender != sender {
-		t.Fatalf("view TransactionSender = %s err=%v, want %s", viewSender, viewErr, sender)
-	}
+
 }
 
 func TestTransactionSenderRejectsHashMismatch(t *testing.T) {

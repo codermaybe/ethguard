@@ -33,7 +33,7 @@ func collectOnce(t *testing.T, c *Client) ([]rpc.Observation, error) {
 func TestClientUsesNativeHTTP(t *testing.T) {
 	for _, transport := range []config.Transport{"", config.TransportNativeHTTP} {
 		t.Run(string(transport), func(t *testing.T) {
-			c, err := New(config.Config{Upstreams: []config.Upstream{{ID: "a", Endpoint: wrongIDServer(t).URL, Transport: transport}}})
+			c, err := Open(Config{Upstreams: []config.Upstream{{ID: "a", Endpoint: wrongIDServer(t).URL, Transport: transport}}})
 			if err != nil {
 				t.Fatal(err)
 			}

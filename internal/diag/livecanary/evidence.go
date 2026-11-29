@@ -304,6 +304,12 @@ func boundParams(prepared, logical []any, hash string, height *string) bool {
 				expected = *height
 			}
 			value, ok := prepared[i].(string)
+			if !ok && height == nil {
+				object, objectOK := prepared[i].(map[string]any)
+				if objectOK && len(object) == 1 {
+					value, ok = object["blockHash"].(string)
+				}
+			}
 			if !ok || value != expected {
 				return false
 			}

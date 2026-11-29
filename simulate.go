@@ -13,7 +13,7 @@ import (
 // nil base means latest. Inner failed calls are ordinary simulation results;
 // synthetic block/log identities are not claims of real-chain inclusion.
 func (c *Client) SimulateV1(ctx context.Context, payload ethapi.SimulateV1Request, base *ethapi.SimulateBlockReference) ([]ethapi.SimulateBlock, CallResult, error) {
-	return operation(c, ctx, false, func(opCtx context.Context) ([]ethapi.SimulateBlock, CallResult, error) {
+	return operation(c, ctx, func(opCtx context.Context) ([]ethapi.SimulateBlock, CallResult, error) {
 		return c.simulateV1Exec(opCtx, payload, base)
 	})
 }

@@ -14,7 +14,7 @@ import (
 )
 
 // anchoredFleet answers a moving-tag establishment with one coherent head.
-func anchoredFleet(t *testing.T, count int, opts ...ethguard.Option) (*ethguard.Client, []*rpctest.Node) {
+func anchoredFleet(t *testing.T, count int, opts ...ethguard.Config) (*ethguard.Client, []*rpctest.Node) {
 	t.Helper()
 	client, nodes := fleet(t, count, opts...)
 	for _, node := range nodes {
@@ -30,7 +30,7 @@ func anchoredFleet(t *testing.T, count int, opts ...ethguard.Option) (*ethguard.
 			if full || ref != "latest" {
 				return nil, rpctest.RPCError(-32602, "unexpected anchor probe "+ref)
 			}
-			return map[string]any{"number": "0x10", "hash": "0x1111111111111111111111111111111111111111111111111111111111111111"}, nil
+			return referenceHeader(16), nil
 		})
 	}
 	return client, nodes
@@ -119,7 +119,7 @@ func TestCloseConvergesInFlightBackgroundRead(t *testing.T) {
 		node.Handle(methods.MethodGetBlockByNumber, func(c rpctest.Call) (any, error) {
 			once.Do(func() { close(started) })
 			<-blocker
-			return map[string]any{"number": "0x10", "hash": "0x1111111111111111111111111111111111111111111111111111111111111111"}, nil
+			return referenceHeader(16), nil
 		})
 	}
 	done := make(chan error, 1)
@@ -181,7 +181,7 @@ func TestUserCancellationKeepsItsOwnCause(t *testing.T) {
 	for _, node := range nodes {
 		node.Handle(methods.MethodGetBlockByNumber, func(c rpctest.Call) (any, error) {
 			<-blocker
-			return map[string]any{"number": "0x10", "hash": "0x1111111111111111111111111111111111111111111111111111111111111111"}, nil
+			return referenceHeader(16), nil
 		})
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
@@ -210,7 +210,7 @@ func TestOwnerCloseWithLiveCallerContextKeepsBothCauses(t *testing.T) {
 		node.Handle(methods.MethodGetBlockByNumber, func(c rpctest.Call) (any, error) {
 			once.Do(func() { close(started) })
 			<-blocker
-			return map[string]any{"number": "0x10", "hash": "0x1111111111111111111111111111111111111111111111111111111111111111"}, nil
+			return referenceHeader(16), nil
 		})
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -238,7 +238,7 @@ func TestOwnerCloseWithLiveCallerContextKeepsBothCauses(t *testing.T) {
 // TestConcurrentCloseSharesOneCompletion: every concurrent closer returns
 // under the same background-task completion conditions.
 func TestConcurrentCloseSharesOneCompletion(t *testing.T) {
-	client, _ := anchoredFleet(t, 2, ethguard.WithTipTracking(50*time.Millisecond, 8))
+	client, _ := anchoredFleet(t, 2)
 	var wg sync.WaitGroup
 	errs := make(chan struct{}, 3)
 	for i := 0; i < 3; i++ {

@@ -14,6 +14,7 @@ import (
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/rpc"
+	"github.com/codermaybe/ethguard/rpctest"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -37,10 +38,60 @@ func receiptsFacadePolicy() ethguard.ReceiptsSubscriptionPolicy {
 }
 
 func TestSubscribeTransactionReceiptsRejectsInvalidFilterBeforeEstablishing(t *testing.T) {
-	for _, view := range []bool{false, true} {
-		for _, single := range []bool{false, true} {
-			t.Run(fmt.Sprintf("view=%t/single=%t", view, single), func(t *testing.T) {
-				peers := []*subscriptionPeer{newSubscriptionPeer(t, map[string][]byte{"eth_chainId": []byte(`"0x1"`)})}
+
+	for _, single := range []bool{false, true} {
+		t.Run(fmt.Sprintf("single=%t", single), func(t *testing.T) {
+			peers := []*subscriptionPeer{newSubscriptionPeer(t, map[string][]byte{"eth_chainId": []byte(`"0x1"`)})}
+			var client *ethguard.Client
+			if single {
+				var err error
+				client, err = ethguard.Dial(peers[0].endpoint)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(client.Close)
+			} else {
+				peers = append(peers, newSubscriptionPeer(t, map[string][]byte{"eth_chainId": []byte(`"0x1"`)}))
+				client = subscriptionClient(t, peers...)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			invalid := receiptFilterFixture(t, "0x"+strings.Repeat("42", 32), "0x1")
+			var err error
+
+			_, err = client.SubscribeTransactionReceipts(ctx, invalid, receiptsFacadePolicy())
+
+			if !errors.Is(err, ethguard.ErrInvalidRequest) {
+				t.Fatalf("invalid filter: %v", err)
+			}
+			for _, peer := range peers {
+				for _, method := range peer.requestedMethods() {
+					if method == "eth_subscribe" {
+						t.Fatal("invalid filter reached registration")
+					}
+				}
+			}
+		})
+	}
+
+}
+
+func TestSubscribeTransactionReceiptsPublicEntrypointsFollowHeadAndFreezeFilter(t *testing.T) {
+
+	for _, single := range []bool{false, true} {
+		for _, filter := range []string{"nil", "unset", "empty", "match", "zero-match"} {
+			t.Run(fmt.Sprintf("single=%t/filter=%s", single, filter), func(t *testing.T) {
+				block, receipts, hash := logsFacadeBlock(t)
+				var rows []struct {
+					TransactionHash string `json:"transactionHash"`
+				}
+				if err := json.Unmarshal(receipts, &rows); err != nil {
+					t.Fatal(err)
+				}
+				wantHash := rows[0].TransactionHash
+				responses := map[string][]byte{"eth_chainId": []byte(`"0x1"`), "eth_getBlockByHash": block, "eth_getBlockReceipts": receipts}
+				peers := []*subscriptionPeer{newSubscriptionPeer(t, responses)}
+				peers[0].queueNotification(block)
 				var client *ethguard.Client
 				if single {
 					var err error
@@ -50,141 +101,87 @@ func TestSubscribeTransactionReceiptsRejectsInvalidFilterBeforeEstablishing(t *t
 					}
 					t.Cleanup(client.Close)
 				} else {
-					peers = append(peers, newSubscriptionPeer(t, map[string][]byte{"eth_chainId": []byte(`"0x1"`)}))
+					b := newSubscriptionPeer(t, responses)
+					b.queueNotification(block)
+					peers = append(peers, b)
 					client = subscriptionClient(t, peers...)
+				}
+				var query *ethapi.TransactionReceiptsQuery
+				switch filter {
+				case "unset":
+					query = &ethapi.TransactionReceiptsQuery{}
+				case "empty":
+					query = receiptFilterFixture(t)
+				case "match":
+					query = receiptFilterFixture(t, "0X"+strings.ToUpper(strings.TrimPrefix(wantHash, "0x")))
+				case "zero-match":
+					query = receiptFilterFixture(t, "0x"+strings.Repeat("43", 32))
 				}
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
-				invalid := receiptFilterFixture(t, "0x"+strings.Repeat("42", 32), "0x1")
+				var subscription *ethguard.ReceiptsSubscription
 				var err error
-				if view {
-					_, err = client.EthClient().SubscribeTransactionReceipts(ctx, invalid, receiptsFacadePolicy())
-				} else {
-					_, err = client.SubscribeTransactionReceipts(ctx, invalid, receiptsFacadePolicy())
+
+				subscription, err = client.SubscribeTransactionReceipts(ctx, query, receiptsFacadePolicy())
+
+				if err != nil {
+					t.Fatal(err)
 				}
-				if !errors.Is(err, ethguard.ErrInvalidRequest) {
-					t.Fatalf("invalid filter: %v", err)
+				defer subscription.Close() //nolint:errcheck // Subscription cleanup only joins work and releases memory; Close always returns nil.
+				if query != nil && query.TransactionHashes != nil && len(*query.TransactionHashes) != 0 {
+					(*query.TransactionHashes)[0] = ethapi.Hash("0x1")
+				}
+				event, err := subscription.Next(ctx)
+				if err != nil || len(event.Path.Appended) != 1 {
+					t.Fatalf("event=%+v err=%v", event, err)
+				}
+				delivery := event.Path.Appended[0]
+				if delivery.Node.Hash != hash || event.Path.NewVersion != 1 {
+					t.Fatalf("path: %+v", event.Path)
+				}
+				if filter == "zero-match" {
+					if delivery.Receipts == nil || len(delivery.Receipts) != 0 || delivery.Proof != ethguard.ReceiptsTransactionsExcluded || len(delivery.ReceiptSupport.Suppliers) != 0 {
+						t.Fatalf("zero match: %+v", delivery)
+					}
+				} else {
+					if len(delivery.Receipts) != 1 || string(delivery.Receipts[0].TransactionHash) != wantHash || delivery.Proof != ethguard.ReceiptsBlockCommitment {
+						t.Fatalf("receipts: %+v", delivery)
+					}
+					wantStatus := rpc.Corroborated
+					if single {
+						wantStatus = rpc.Forwarded
+					}
+					if delivery.ReceiptSupport.Status != wantStatus || delivery.ReceiptSupport.Basis != len(peers) || len(delivery.ReceiptSupport.Suppliers) != len(peers) {
+						t.Fatalf("support: %+v", delivery.ReceiptSupport)
+					}
+					if _, err := ethapi.NewReceipt(mustMarshalLogs(t, delivery.Receipts[0])); err != nil {
+						t.Fatal(err)
+					}
 				}
 				for _, peer := range peers {
-					for _, method := range peer.requestedMethods() {
-						if method == "eth_subscribe" {
-							t.Fatal("invalid filter reached registration")
+					peer.mu.Lock()
+					requests := append([]subscriptionPeerRequest(nil), peer.requests...)
+					peer.mu.Unlock()
+					registered := false
+					for _, request := range requests {
+						if request.Method == "eth_subscribe" {
+							registered = true
+							if len(request.Params) != 1 || string(request.Params[0]) != `"newHeads"` {
+								t.Fatalf("registration: %s", request.Params)
+							}
 						}
+						if filter == "zero-match" && request.Method == "eth_getBlockReceipts" {
+							t.Fatal("zero-match block fetched receipts")
+						}
+					}
+					if !registered {
+						t.Fatal("missing head registration")
 					}
 				}
 			})
 		}
 	}
-}
 
-func TestSubscribeTransactionReceiptsPublicEntrypointsFollowHeadAndFreezeFilter(t *testing.T) {
-	for _, view := range []bool{false, true} {
-		for _, single := range []bool{false, true} {
-			for _, filter := range []string{"nil", "unset", "empty", "match", "zero-match"} {
-				t.Run(fmt.Sprintf("view=%t/single=%t/filter=%s", view, single, filter), func(t *testing.T) {
-					block, receipts, hash := logsFacadeBlock(t)
-					var rows []struct {
-						TransactionHash string `json:"transactionHash"`
-					}
-					if err := json.Unmarshal(receipts, &rows); err != nil {
-						t.Fatal(err)
-					}
-					wantHash := rows[0].TransactionHash
-					responses := map[string][]byte{"eth_chainId": []byte(`"0x1"`), "eth_getBlockByHash": block, "eth_getBlockReceipts": receipts}
-					peers := []*subscriptionPeer{newSubscriptionPeer(t, responses)}
-					peers[0].queueNotification(block)
-					var client *ethguard.Client
-					if single {
-						var err error
-						client, err = ethguard.Dial(peers[0].endpoint)
-						if err != nil {
-							t.Fatal(err)
-						}
-						t.Cleanup(client.Close)
-					} else {
-						b := newSubscriptionPeer(t, responses)
-						b.queueNotification(block)
-						peers = append(peers, b)
-						client = subscriptionClient(t, peers...)
-					}
-					var query *ethapi.TransactionReceiptsQuery
-					switch filter {
-					case "unset":
-						query = &ethapi.TransactionReceiptsQuery{}
-					case "empty":
-						query = receiptFilterFixture(t)
-					case "match":
-						query = receiptFilterFixture(t, "0X"+strings.ToUpper(strings.TrimPrefix(wantHash, "0x")))
-					case "zero-match":
-						query = receiptFilterFixture(t, "0x"+strings.Repeat("43", 32))
-					}
-					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-					defer cancel()
-					var subscription *ethguard.ReceiptsSubscription
-					var err error
-					if view {
-						subscription, err = client.EthClient().SubscribeTransactionReceipts(ctx, query, receiptsFacadePolicy())
-					} else {
-						subscription, err = client.SubscribeTransactionReceipts(ctx, query, receiptsFacadePolicy())
-					}
-					if err != nil {
-						t.Fatal(err)
-					}
-					defer subscription.Close() //nolint:errcheck // Subscription cleanup only joins work and releases memory; Close always returns nil.
-					if query != nil && query.TransactionHashes != nil && len(*query.TransactionHashes) != 0 {
-						(*query.TransactionHashes)[0] = ethapi.Hash("0x1")
-					}
-					event, err := subscription.Next(ctx)
-					if err != nil || len(event.Path.Appended) != 1 {
-						t.Fatalf("event=%+v err=%v", event, err)
-					}
-					delivery := event.Path.Appended[0]
-					if delivery.Node.Hash != hash || event.Path.NewVersion != 1 {
-						t.Fatalf("path: %+v", event.Path)
-					}
-					if filter == "zero-match" {
-						if delivery.Receipts == nil || len(delivery.Receipts) != 0 || delivery.Proof != ethguard.ReceiptsTransactionsExcluded || len(delivery.ReceiptSupport.Suppliers) != 0 {
-							t.Fatalf("zero match: %+v", delivery)
-						}
-					} else {
-						if len(delivery.Receipts) != 1 || string(delivery.Receipts[0].TransactionHash) != wantHash || delivery.Proof != ethguard.ReceiptsBlockCommitment {
-							t.Fatalf("receipts: %+v", delivery)
-						}
-						wantStatus := rpc.Corroborated
-						if single {
-							wantStatus = rpc.Forwarded
-						}
-						if delivery.ReceiptSupport.Status != wantStatus || delivery.ReceiptSupport.Basis != len(peers) || len(delivery.ReceiptSupport.Suppliers) != len(peers) {
-							t.Fatalf("support: %+v", delivery.ReceiptSupport)
-						}
-						if _, err := ethapi.NewReceipt(mustMarshalLogs(t, delivery.Receipts[0])); err != nil {
-							t.Fatal(err)
-						}
-					}
-					for _, peer := range peers {
-						peer.mu.Lock()
-						requests := append([]subscriptionPeerRequest(nil), peer.requests...)
-						peer.mu.Unlock()
-						registered := false
-						for _, request := range requests {
-							if request.Method == "eth_subscribe" {
-								registered = true
-								if len(request.Params) != 1 || string(request.Params[0]) != `"newHeads"` {
-									t.Fatalf("registration: %s", request.Params)
-								}
-							}
-							if filter == "zero-match" && request.Method == "eth_getBlockReceipts" {
-								t.Fatal("zero-match block fetched receipts")
-							}
-						}
-						if !registered {
-							t.Fatal("missing head registration")
-						}
-					}
-				})
-			}
-		}
-	}
 }
 
 // fixtureSubscriptionLog is an independent canonical logs-subscription event:
@@ -208,56 +205,54 @@ func logsFacadePolicy() ethguard.LogsSubscriptionPolicy {
 // Both public entrypoints follow Head even when no provider pushes a log.
 // A filter outside the birth height still delivers its empty block progress.
 func TestSubscribeFilterLogsPublicEntrypointsDeliverZeroMatchProgress(t *testing.T) {
-	for _, view := range []bool{false, true} {
-		t.Run(fmt.Sprint(view), func(t *testing.T) {
-			raw := fixtureBlock(t, 17)
-			a := newSubscriptionPeer(t, map[string][]byte{"eth_chainId": []byte(`"0x1"`)})
-			b := newSubscriptionPeer(t, map[string][]byte{"eth_chainId": []byte(`"0x1"`)})
-			a.queueNotification(raw)
-			b.queueNotification(raw)
-			client := subscriptionClient(t, a, b)
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			q, err := ethapi.NewFilterQuery(json.RawMessage(`{"fromBlock":"0x20","toBlock":"latest"}`))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var sub *ethguard.LogsSubscription
-			if view {
-				sub, err = client.EthClient().SubscribeFilterLogs(ctx, q, logsFacadePolicy())
-			} else {
-				sub, err = client.SubscribeFilterLogs(ctx, q, logsFacadePolicy())
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer sub.Close() //nolint:errcheck // Subscription cleanup only joins work and releases memory; Close always returns nil.
-			event, err := sub.Next(ctx)
-			if err != nil || len(event.Path.Appended) != 1 || event.Path.Appended[0].Node.Number != 17 || event.Path.Appended[0].Logs == nil || len(event.Path.Appended[0].Logs) != 0 || event.Path.Appended[0].Proof != ethguard.LogsFilterExcluded {
-				t.Fatalf("event=%+v err=%v", event, err)
-			}
-			for _, peer := range []*subscriptionPeer{a, b} {
-				peer.mu.Lock()
-				requests := append([]subscriptionPeerRequest(nil), peer.requests...)
-				peer.mu.Unlock()
-				registered := false
-				for _, req := range requests {
-					if req.Method == "eth_subscribe" {
-						registered = true
-						if len(req.Params) != 1 || string(req.Params[0]) != `"newHeads"` {
-							t.Fatalf("registration=%s", req.Params)
-						}
-					}
-					if req.Method == "eth_getLogs" {
-						t.Fatal("legacy seeded log pull survived")
+
+	t.Run("native", func(t *testing.T) {
+		raw := fixtureBlock(t, 17)
+		a := newSubscriptionPeer(t, map[string][]byte{"eth_chainId": []byte(`"0x1"`)})
+		b := newSubscriptionPeer(t, map[string][]byte{"eth_chainId": []byte(`"0x1"`)})
+		a.queueNotification(raw)
+		b.queueNotification(raw)
+		client := subscriptionClient(t, a, b)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		q, err := ethapi.NewFilterQuery(json.RawMessage(`{"fromBlock":"0x20","toBlock":"latest"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sub *ethguard.LogsSubscription
+
+		sub, err = client.SubscribeFilterLogs(ctx, q, logsFacadePolicy())
+
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sub.Close() //nolint:errcheck // Subscription cleanup only joins work and releases memory; Close always returns nil.
+		event, err := sub.Next(ctx)
+		if err != nil || len(event.Path.Appended) != 1 || event.Path.Appended[0].Node.Number != 17 || event.Path.Appended[0].Logs == nil || len(event.Path.Appended[0].Logs) != 0 || event.Path.Appended[0].Proof != ethguard.LogsFilterExcluded {
+			t.Fatalf("event=%+v err=%v", event, err)
+		}
+		for _, peer := range []*subscriptionPeer{a, b} {
+			peer.mu.Lock()
+			requests := append([]subscriptionPeerRequest(nil), peer.requests...)
+			peer.mu.Unlock()
+			registered := false
+			for _, req := range requests {
+				if req.Method == "eth_subscribe" {
+					registered = true
+					if len(req.Params) != 1 || string(req.Params[0]) != `"newHeads"` {
+						t.Fatalf("registration=%s", req.Params)
 					}
 				}
-				if !registered {
-					t.Fatal("Head subscription absent")
+				if req.Method == "eth_getLogs" {
+					t.Fatal("legacy seeded log pull survived")
 				}
 			}
-		})
-	}
+			if !registered {
+				t.Fatal("Head subscription absent")
+			}
+		}
+	})
+
 }
 
 // TestBlockReceiptsRequireCanonicalPresenceOnWire pins S4 on the real HTTP
@@ -265,7 +260,7 @@ func TestSubscribeFilterLogsPublicEntrypointsDeliverZeroMatchProgress(t *testing
 // explicit false stays false, an explicit true stays true — and the hash
 // binding stays intact in all three states.
 func TestBlockReceiptsRequireCanonicalPresenceOnWire(t *testing.T) {
-	pin := "0x" + strings.Repeat("11", 32)
+	pin := referenceHeader(16).Hash().Hex()
 	txHash := ethapi.Hash("0x" + strings.Repeat("42", 32))
 	raw := fixtureReceipt(t, txHash, 16)
 	cases := []struct {
@@ -275,15 +270,15 @@ func TestBlockReceiptsRequireCanonicalPresenceOnWire(t *testing.T) {
 	}{
 		{"absent", func(t *testing.T) ethapi.BlockReference {
 			return ethapi.BlockReference{Eip1898BlockHashObject: &ethapi.BlockHashReference{BlockHash: ethapi.Hash(pin)}}
-		}, `{"blockHash":"0x` + strings.Repeat("11", 32) + `"}`},
+		}, `{"blockHash":"` + referenceHeader(16).Hash().Hex() + `"}`},
 		{"explicit false", func(t *testing.T) ethapi.BlockReference {
 			falseFlag := false
 			return ethapi.BlockReference{Eip1898BlockHashObject: &ethapi.BlockHashReference{BlockHash: ethapi.Hash(pin), RequireCanonical: &falseFlag}}
-		}, `{"blockHash":"0x` + strings.Repeat("11", 32) + `","requireCanonical":false}`},
+		}, `{"blockHash":"` + referenceHeader(16).Hash().Hex() + `","requireCanonical":false}`},
 		{"explicit true", func(t *testing.T) ethapi.BlockReference {
 			trueFlag := true
 			return ethapi.BlockReference{Eip1898BlockHashObject: &ethapi.BlockHashReference{BlockHash: ethapi.Hash(pin), RequireCanonical: &trueFlag}}
-		}, `{"blockHash":"0x` + strings.Repeat("11", 32) + `","requireCanonical":true}`},
+		}, `{"blockHash":"` + referenceHeader(16).Hash().Hex() + `","requireCanonical":true}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -296,9 +291,8 @@ func TestBlockReceiptsRequireCanonicalPresenceOnWire(t *testing.T) {
 
 			ref := tc.ref(t)
 			rootReceipts, _, rootErr := client.BlockReceipts(ctx, ref)
-			viewReceipts, viewErr := client.EthClient().BlockReceipts(ctx, ref)
-			if rootErr != nil || viewErr != nil || len(rootReceipts) != 1 || len(viewReceipts) != 1 {
-				t.Fatalf("receipts root/view = %d/%d, %v/%v", len(rootReceipts), len(viewReceipts), rootErr, viewErr)
+			if rootErr != nil || len(rootReceipts) != 1 {
+				t.Fatalf("receipts = %d, %v", len(rootReceipts), rootErr)
 			}
 			for _, node := range nodes {
 				var saw string
@@ -355,7 +349,7 @@ func TestFilterLogsWireSpellsCanonicalCopy(t *testing.T) {
 			// which every node must answer.
 			blockHash := "0x" + strings.Repeat("ab", 32)
 			if tc.name != "hash branch" {
-				blockHash = "0x" + strings.Repeat("22", 32)
+				blockHash = referenceHeader(16).Hash().Hex()
 				block := fixtureBlock(t, 16)
 				for _, node := range nodes {
 					node.Return(methods.MethodGetBlockByNumber, block)
@@ -363,16 +357,20 @@ func TestFilterLogsWireSpellsCanonicalCopy(t *testing.T) {
 			}
 			log := fixtureSubscriptionLog(blockHash)
 			for _, node := range nodes {
-				node.Return(methods.MethodGetLogs, []json.RawMessage{log})
+				node.Handle(methods.MethodGetLogs, func(call rpctest.Call) (any, error) {
+					if referenceHash(call.Params[0]) == blockHash {
+						return []json.RawMessage{log}, nil
+					}
+					return []json.RawMessage{}, nil
+				})
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 
 			q := tc.ref(t)
 			rootLogs, _, rootErr := client.FilterLogs(ctx, q)
-			viewLogs, viewErr := client.EthClient().FilterLogs(ctx, q)
-			if rootErr != nil || viewErr != nil || len(rootLogs) != 1 || len(viewLogs) != 1 {
-				t.Fatalf("logs root/view = %d/%d, %v/%v", len(rootLogs), len(viewLogs), rootErr, viewErr)
+			if rootErr != nil || len(rootLogs) != 1 {
+				t.Fatalf("logs = %d, %v", len(rootLogs), rootErr)
 			}
 			for _, node := range nodes {
 				var saw string
@@ -381,8 +379,18 @@ func TestFilterLogsWireSpellsCanonicalCopy(t *testing.T) {
 						continue
 					}
 					saw = string(call.Params[0])
-					if saw != tc.want {
-						t.Fatalf("wire filter = %s, want %s", saw, tc.want)
+					want := tc.want
+					if tc.name != "hash branch" {
+						var fields map[string]any
+						_ = json.Unmarshal([]byte(want), &fields)
+						delete(fields, "fromBlock")
+						delete(fields, "toBlock")
+						fields["blockHash"] = referenceHash(call.Params[0])
+						encoded, _ := json.Marshal(fields)
+						want = string(encoded)
+					}
+					if saw != want {
+						t.Fatalf("wire filter=%s want=%s", saw, want)
 					}
 				}
 				if saw == "" {
@@ -413,10 +421,7 @@ func TestFilterLogsMixedBranchIsLocalInputError(t *testing.T) {
 	if result.Decision != nil || result.Err != err { //nolint:errorlint // The result must retain the exact error returned to the caller.
 		t.Fatalf("local rejection result = %+v, want nil decision and equal Err", result)
 	}
-	viewLogs, viewErr := client.EthClient().FilterLogs(ctx, q)
-	if !errors.Is(viewErr, ethguard.ErrInvalidRequest) || viewLogs != nil {
-		t.Fatalf("view mixed filter = %v, %v", viewLogs, viewErr)
-	}
+
 	for _, node := range nodes {
 		if calls := node.Calls(); len(calls) != 0 {
 			t.Fatalf("mixed filter contacted upstream: %+v", calls)
@@ -450,42 +455,40 @@ func TestSubscribeFilterLogsRejectsUnsupportedQueriesBeforeNetwork(t *testing.T)
 		{name: "multiple address branches", query: ethapi.FilterQuery{FilterByBlockRange: &ethapi.FilterQueryRange{Address: &ethapi.FilterAddress{Address: &address, Addresses: &[]ethapi.Address{address}}}}},
 		{name: "multiple topic branches", query: ethapi.FilterQuery{FilterByBlockRange: &ethapi.FilterQueryRange{Topics: &topicList}}},
 	}
-	for _, view := range []bool{false, true} {
-		for _, tc := range cases {
-			t.Run(fmt.Sprintf("%t/%s", view, tc.name), func(t *testing.T) {
-				a := newSubscriptionPeer(t, map[string][]byte{"eth_chainId": []byte(`"0x1"`)})
-				b := newSubscriptionPeer(t, map[string][]byte{"eth_chainId": []byte(`"0x1"`)})
-				client := subscriptionClient(t, a, b)
-				q := tc.query
-				var err error
-				if tc.raw != "" {
-					q, err = ethapi.NewFilterQuery(json.RawMessage(tc.raw))
-					if err != nil {
-						t.Fatal(err)
-					}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newSubscriptionPeer(t, map[string][]byte{"eth_chainId": []byte(`"0x1"`)})
+			b := newSubscriptionPeer(t, map[string][]byte{"eth_chainId": []byte(`"0x1"`)})
+			client := subscriptionClient(t, a, b)
+			q := tc.query
+			var err error
+			if tc.raw != "" {
+				q, err = ethapi.NewFilterQuery(json.RawMessage(tc.raw))
+				if err != nil {
+					t.Fatal(err)
 				}
-				before := []int{len(a.requestedMethods()), len(b.requestedMethods())}
-				var sub *ethguard.LogsSubscription
-				if view {
-					sub, err = client.EthClient().SubscribeFilterLogs(context.Background(), q, logsFacadePolicy())
-				} else {
-					sub, err = client.SubscribeFilterLogs(context.Background(), q, logsFacadePolicy())
+			}
+			before := []int{len(a.requestedMethods()), len(b.requestedMethods())}
+			var sub *ethguard.LogsSubscription
+
+			sub, err = client.SubscribeFilterLogs(context.Background(), q, logsFacadePolicy())
+
+			if sub != nil {
+				defer sub.Close() //nolint:errcheck // Subscription cleanup only joins work and releases memory; Close always returns nil.
+				t.Fatal("rejected query returned a subscription")
+			}
+			if err == nil || !errors.Is(err, ethguard.ErrInvalidRequest) {
+				t.Fatalf("unexpected result %v", err)
+			}
+			for i, peer := range []*subscriptionPeer{a, b} {
+				if methods := peer.requestedMethods(); len(methods) != before[i] {
+					t.Fatalf("invalid filter added RPCs: before %d, after %v", before[i], methods)
 				}
-				if sub != nil {
-					defer sub.Close() //nolint:errcheck // Subscription cleanup only joins work and releases memory; Close always returns nil.
-					t.Fatal("rejected query returned a subscription")
-				}
-				if err == nil || !errors.Is(err, ethguard.ErrInvalidRequest) {
-					t.Fatalf("unexpected result %v", err)
-				}
-				for i, peer := range []*subscriptionPeer{a, b} {
-					if methods := peer.requestedMethods(); len(methods) != before[i] {
-						t.Fatalf("invalid filter added RPCs: before %d, after %v", before[i], methods)
-					}
-				}
-			})
-		}
+			}
+		})
 	}
+
 }
 
 func logsFacadeBlock(t *testing.T) (json.RawMessage, json.RawMessage, common.Hash) {
@@ -534,8 +537,8 @@ func logsFacadeBlock(t *testing.T) (json.RawMessage, json.RawMessage, common.Has
 }
 
 func TestSubscribeFilterLogsPublicEntrypointsProveNonemptyBlock(t *testing.T) {
-	for _, tc := range []struct{ view, single bool }{{}, {view: true}, {single: true}, {view: true, single: true}} {
-		t.Run(fmt.Sprintf("view=%t/single=%t", tc.view, tc.single), func(t *testing.T) {
+	for _, tc := range []struct{ defaults, single bool }{{}, {defaults: true}, {single: true}, {defaults: true, single: true}} {
+		t.Run(fmt.Sprintf("defaults=%t/single=%t", tc.defaults, tc.single), func(t *testing.T) {
 			block, receipts, hash := logsFacadeBlock(t)
 			responses := map[string][]byte{"eth_chainId": []byte(`"0x1"`), "eth_getBlockByHash": block, "eth_getBlockReceipts": receipts}
 			a := newSubscriptionPeer(t, responses)
@@ -560,8 +563,8 @@ func TestSubscribeFilterLogsPublicEntrypointsProveNonemptyBlock(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			var subscription *ethguard.LogsSubscription
-			if tc.view {
-				subscription, err = client.EthClient().SubscribeFilterLogs(ctx, q, logsFacadePolicy())
+			if tc.defaults {
+				subscription, err = client.SubscribeFilterLogs(ctx, q)
 			} else {
 				subscription, err = client.SubscribeFilterLogs(ctx, q, logsFacadePolicy())
 			}

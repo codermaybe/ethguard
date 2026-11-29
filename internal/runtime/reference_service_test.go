@@ -13,14 +13,11 @@ import (
 	"github.com/codermaybe/ethguard/rpctest"
 )
 
-func composedReferenceService(t *testing.T, nodes []*rpctest.Node, finalized bool) *ReferenceService {
+func composedReferenceService(t *testing.T, nodes []*rpctest.Node) *ReferenceService {
 	t.Helper()
 	in := Composition{Recorder: observe.Nop, CollectTimeout: equivTimeout}
 	for i, node := range nodes {
 		in.Upstreams = append(in.Upstreams, config.Upstream{ID: fmt.Sprintf("node-%d", i), Endpoint: node.URL()})
-	}
-	if finalized {
-		in.Anchoring = &AnchoringStrategy{Finalized: true, MaxLag: DefaultMaxFinalizedLag}
 	}
 	bundle, err := Compose(in)
 	if err != nil {
@@ -30,8 +27,8 @@ func composedReferenceService(t *testing.T, nodes []*rpctest.Node, finalized boo
 	return bundle.Reference
 }
 
-func TestComposedReferenceServicePresetTags(t *testing.T) {
-	for _, finalized := range []bool{false, true} {
+func TestComposedReferenceServicePreservesRequestedTags(t *testing.T) {
+	{
 		for _, tc := range []struct {
 			name   string
 			tag    string
@@ -43,7 +40,7 @@ func TestComposedReferenceServicePresetTags(t *testing.T) {
 			{name: "safe", tag: "safe"},
 			{name: "finalized", tag: "finalized"},
 		} {
-			t.Run(fmt.Sprintf("finalized=%v/%s", finalized, tc.name), func(t *testing.T) {
+			t.Run(tc.name, func(t *testing.T) {
 				heights := map[string]uint64{"latest": 110, "safe": 100, "finalized": 90}
 				bodies := make(map[string]json.RawMessage)
 				hashes := make(map[string]string)
@@ -64,7 +61,7 @@ func TestComposedReferenceServicePresetTags(t *testing.T) {
 						return body, nil
 					})
 				}
-				service := composedReferenceService(t, nodes, finalized)
+				service := composedReferenceService(t, nodes)
 				var ref rpc.ReferenceEvidence
 				var err error
 				if tc.direct {
@@ -76,16 +73,20 @@ func TestComposedReferenceServicePresetTags(t *testing.T) {
 				if wireTag == "" || wireTag == "latest" {
 					wireTag, evidenceTag, origin = "latest", "", "strict-head"
 				}
-				if finalized && wireTag != "safe" {
-					wireTag, origin = "finalized", "reported-finalized"
-				}
 				if err != nil || ref.Status != rpc.Corroborated || ref.Hash != hashes[wireTag] || ref.Height != heights[wireTag] {
 					t.Fatalf("reference = %+v, error = %v; want %s at %d", ref, err, hashes[wireTag], heights[wireTag])
 				}
-				if ref.Tag != evidenceTag || ref.Origin != origin || ref.ObservedAt.IsZero() || ref.Adjudication.Basis != 3 || ref.Adjudication.Required != 2 || len(ref.Support) != 3 || len(ref.Reject) != 0 {
+				if ref.Tag != evidenceTag || ref.Origin != origin || ref.ObservedAt.IsZero() || ref.Adjudication.Basis != 3 || ref.Adjudication.Required != 2 || len(ref.Support) < 2 || len(ref.Reject) != 0 {
 					t.Fatalf("reference evidence = %+v", ref)
 				}
+				if len(ref.Participants) != len(nodes) || len(ref.Sources) != len(nodes) {
+					t.Fatalf("early completion changed frozen membership: %+v", ref)
+				}
+				totalReads := 0
 				for i, node := range nodes {
+					if ref.Participants[i].ID != node.URL() || ref.Sources[i].Source.ID != node.URL() {
+						t.Fatalf("source %d lost its frozen evidence slot: %+v", i, ref)
+					}
 					reads := 0
 					for _, call := range node.Calls() {
 						if call.Method != "eth_getBlockByNumber" {
@@ -96,9 +97,13 @@ func TestComposedReferenceServicePresetTags(t *testing.T) {
 							t.Fatalf("node %d reference request = %+v, want [%q,false]", i, call, wireTag)
 						}
 					}
-					if reads != 1 {
-						t.Fatalf("node %d made %d reference reads, want 1", i, reads)
+					if reads > 1 {
+						t.Fatalf("node %d made %d reference reads, want at most 1", i, reads)
 					}
+					totalReads += reads
+				}
+				if totalReads < ref.Adjudication.Required {
+					t.Fatalf("reference formed without enough observations: reads=%d evidence=%+v", totalReads, ref)
 				}
 			})
 		}
@@ -108,19 +113,12 @@ func TestComposedReferenceServicePresetTags(t *testing.T) {
 // A standalone anchor retains its corroboration guarantee on a singleton.
 func TestComposedReferenceServiceSingleSourceRule(t *testing.T) {
 	nodes := equivFleet(t, nil)
-	service := composedReferenceService(t, nodes, false)
+	service := composedReferenceService(t, nodes)
 	ref, err := service.ReferenceForTag(context.Background(), "safe")
 	if !errors.Is(err, rpc.ErrGuaranteeNotMet) || ref.Status != rpc.Forwarded || ref.Adjudication.Required != 1 || ref.Adjudication.Reason != rpc.ReasonGuaranteeNotMet {
 		t.Fatalf("single-source reference = %+v, error = %v", ref, err)
 	}
 	if ref.Hash != "" || ref.Height != 0 || ref.Tag != "safe" || ref.Origin != "tagged-head" || ref.ObservedAt.IsZero() || ref.Adjudication.Basis != 1 || len(ref.Support) != 1 || len(ref.Reject) != 0 || len(ref.Faults) != 0 {
 		t.Fatalf("single-source failure evidence = %+v", ref)
-	}
-	_, err = Compose(Composition{
-		Upstreams: []config.Upstream{{ID: "node", Endpoint: nodes[0].URL()}},
-		Anchoring: &AnchoringStrategy{Finalized: true, MaxLag: DefaultMaxFinalizedLag},
-	})
-	if !errors.Is(err, rpc.ErrInvalidRequest) {
-		t.Fatalf("single-source finalized must fail construction, got %v", err)
 	}
 }

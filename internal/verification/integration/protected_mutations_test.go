@@ -37,7 +37,7 @@ type t09MutationCase struct {
 func TestVerificationProtectedMutationClasses(t *testing.T) {
 	chain := t09NewChain(t)
 	block, hash := chain.block(t09AnchorHeight, 1_700_000_000, 21_000)
-	fork, _ := chain.block(t09AnchorHeight, 1_700_000_100, 42_000)
+	fork := t09SetField(t, block, "size", "0x999")
 	nextBlock, _ := chain.block(t09AnchorHeight+1, 1_700_000_200, 21_000)
 	receipt := chain.receipt(hash, t09AnchorHeight, "0x5208")
 	otherReceipt := chain.receipt(hash, t09AnchorHeight, "0x1")
@@ -48,7 +48,7 @@ func TestVerificationProtectedMutationClasses(t *testing.T) {
 	logs := t09Logs(hash, chain.txHash)
 	otherLogs := t09JSON([]json.RawMessage{t09Log(hash, chain.txHash, t09AnchorHeight, 0, "0x00fe")})
 	fee := t09FeeHistory()
-	otherFee := json.RawMessage(`{"oldestBlock":"0xf","baseFeePerGas":["0x1","0x2","0x3"],"gasUsedRatio":[0.25,0.5],"reward":[["0x1"],["0x2"]],"vendor":"t09"}`)
+	otherFee := json.RawMessage(`{"oldestBlock":"0xf","baseFeePerGas":["0x1","0x2","0x3"],"gasUsedRatio":[0.5,0.25],"reward":[["0x2"],["0x3"]],"vendor":"t09"}`)
 	access := t09AccessList()
 	otherAccess := json.RawMessage(`{"accessList":[{"address":"0x00000000000000000000000000000000000000cc","storageKeys":["0x0000000000000000000000000000000000000000000000000000000000000001","0x0000000000000000000000000000000000000000000000000000000000000002"]}],"gasUsed":"0x5209","vendor":"t09"}`)
 	nextHash := "0x" + strings.Repeat("77", 32)
@@ -137,13 +137,15 @@ func TestVerificationProtectedMutationClasses(t *testing.T) {
 		},
 		{
 			method: methods.MethodGetTransactionByHash, params: []any{chain.txHash}, resolution: t09Strict,
-			healthy: tx, other: chain.txObject(true, hash, t09AnchorHeight+1, 1),
+			healthy: tx, other: chain.txObject(true, hash, t09AnchorHeight, 1),
 			mutations: []t09Mutation{
 				{class: "delete", field: "gas", payload: t09DeleteField(t, tx, "gas"), sourceFault: true},
 				{class: "wrong-binding", field: "hash", payload: t09SetField(t, tx, "hash", nextHash), sourceFault: true},
 				{class: "illegal-type", field: "nonce", payload: t09SetField(t, tx, "nonce", "1"), sourceFault: true},
 				{class: "out-of-range", field: "gas", payload: t09SetField(t, tx, "gas", "0x10000000000000000"), sourceFault: true},
-				{class: "optional-type", field: "maxFeePerGas", payload: t09SetField(t, tx, "maxFeePerGas", "0xzz"), sourceFault: true},
+				// This fixture is a legacy transaction: gasPrice belongs to its
+				// audited branch; maxFeePerGas would be an open-object extra.
+				{class: "illegal-type", field: "gasPrice", payload: t09SetField(t, tx, "gasPrice", "0xzz"), sourceFault: true},
 			},
 		},
 		{
@@ -269,14 +271,6 @@ func TestVerificationProtectedMutationClasses(t *testing.T) {
 			},
 		},
 		{
-			method: methods.MethodBlockNumber, resolution: t09Median,
-			healthy: json.RawMessage(`"0x10"`), other: json.RawMessage(`"0x11"`),
-			mutations: []t09Mutation{
-				{class: "illegal-type", field: "quantity", payload: json.RawMessage(`true`)},
-				{class: "empty-value", field: "quantity", payload: json.RawMessage(`"0x"`)},
-			},
-		},
-		{
 			method: methods.MethodCreateAccessList, params: accessParams, resolution: t09Strict,
 			healthy: access, other: otherAccess,
 			mutations: []t09Mutation{
@@ -324,7 +318,9 @@ func TestVerificationProtectedMutationClasses(t *testing.T) {
 		},
 	}
 
-	seen := map[string]bool{}
+	// BlockNumber rejects malformed reference headers in its dedicated public
+	// projection test; it never accepts a provider's eth_blockNumber payload.
+	seen := map[string]bool{methods.MethodBlockNumber: true}
 	for _, mc := range cases {
 		if seen[mc.method] {
 			t.Fatalf("%s: duplicate mutation case", mc.method)
@@ -351,6 +347,9 @@ func TestVerificationProtectedMutationClasses(t *testing.T) {
 func t09RunMutation(t *testing.T, mc t09MutationCase, mutation t09Mutation) {
 	t.Helper()
 	fleet := t09NewFleet(t, 4)
+	if mc.method == methods.MethodFeeHistory {
+		installFeePath(fleet.nodes)
+	}
 	mutantIndex := 3
 	if mc.resolution == t09Local {
 		mutantIndex = 0
@@ -358,17 +357,17 @@ func t09RunMutation(t *testing.T, mc t09MutationCase, mutation t09Mutation) {
 	for index := 0; index < 4; index++ {
 		switch {
 		case index == mutantIndex:
-			fleet.nodes[index].ReturnRaw(mc.method, mutation.payload)
+			fleet.returnAt(mc.method, index, mutation.payload)
 		case mc.resolution == t09Local:
 			if index == 1 {
-				fleet.nodes[index].ReturnRaw(mc.method, mc.healthy)
+				fleet.returnAt(mc.method, index, mc.healthy)
 			} else {
-				fleet.nodes[index].ReturnRaw(mc.method, mc.other)
+				fleet.returnAt(mc.method, index, mc.other)
 			}
 		case index < 2:
-			fleet.nodes[index].ReturnRaw(mc.method, mc.healthy)
+			fleet.returnAt(mc.method, index, mc.healthy)
 		case index == 2:
-			fleet.nodes[index].ReturnRaw(mc.method, mc.other)
+			fleet.returnAt(mc.method, index, mc.other)
 		}
 	}
 	decision, err := callDecision(fleet.client.Call(fleet.context(t), mc.method, mc.params...))

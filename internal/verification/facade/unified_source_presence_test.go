@@ -32,13 +32,21 @@ func TestMixedSourcesPreserveCallErrorData(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			peers := []*sourceWirePeer{
 				newSourceWirePeer(t, false, func(req sourceWireRequest) string {
+					if req.Method == "eth_getBlockByNumber" {
+						raw, _ := json.Marshal(referenceHeader(16))
+						return `"result":` + string(raw)
+					}
 					return `"error":{"code":3,"message":"execution reverted"` + tc.httpData + `}`
 				}),
 				newSourceWirePeer(t, true, func(req sourceWireRequest) string {
+					if req.Method == "eth_getBlockByNumber" {
+						raw, _ := json.Marshal(referenceHeader(16))
+						return `"result":` + string(raw)
+					}
 					return `"error":{"code":3,"message":"execution reverted"` + tc.wsData + `}`
 				}),
 			}
-			client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+			client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 				{ID: "http", Endpoint: peers[0].endpoint},
 				{ID: "wss", Endpoint: peers[1].endpoint, Transport: config.TransportWSS},
 			}})
@@ -88,7 +96,7 @@ func TestMixedSourcesPreserveCallErrorData(t *testing.T) {
 				}
 			}
 			for i, source := range client.Sources() {
-				if h := source.Health; h.Failures != 0 || h.Successes != 2 {
+				if h := source.Health; h.Failures != 0 || h.Successes != 3 {
 					t.Fatalf("source %d revert health=%+v", i, h)
 				}
 			}

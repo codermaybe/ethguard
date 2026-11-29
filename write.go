@@ -81,7 +81,7 @@ func writeAnswer(source rpc.SourceRef, response *rpc.Response) rpc.SourceAnswer 
 // on the winning hash once the caller's confirmation policy decides the
 // window.
 func (c *Client) SendRawTransaction(ctx context.Context, rawTx []byte) (CallResult, error) {
-	return writeOperation(c, ctx, false, func(opCtx context.Context) (CallResult, error) {
+	return writeOperation(c, ctx, func(opCtx context.Context) (CallResult, error) {
 		result, err := c.sendRawTransaction(opCtx, rawTx)
 		return result, err
 	})
@@ -215,7 +215,7 @@ func validateWriteSignature(tx *types.Transaction) error {
 // ErrInvalidRequest rejections; acceptance stays a propagation outcome, not a
 // mining or executability claim.
 func (c *Client) SendTransaction(ctx context.Context, tx BinaryTransaction) (CallResult, error) {
-	return writeOperation(c, ctx, false, func(opCtx context.Context) (CallResult, error) {
+	return writeOperation(c, ctx, func(opCtx context.Context) (CallResult, error) {
 		return c.sendTransactionExec(opCtx, tx)
 	})
 }
@@ -313,7 +313,7 @@ func formedReceiptObservation(decision *rpc.Decision) bool {
 // input is the BinaryTransaction contract: the transaction is encoded once,
 // snapshotted, and every later validation consumes the same bytes.
 func (c *Client) SendTransactionSync(ctx context.Context, tx BinaryTransaction, timeout *time.Duration) (*ethapi.Receipt, CallResult, error) {
-	return operation(c, ctx, false, func(opCtx context.Context) (*ethapi.Receipt, CallResult, error) {
+	return operation(c, ctx, func(opCtx context.Context) (*ethapi.Receipt, CallResult, error) {
 		return c.sendTransactionSyncExec(opCtx, tx, timeout)
 	})
 }
@@ -331,7 +331,7 @@ func (c *Client) sendTransactionSyncExec(ctx context.Context, tx BinaryTransacti
 // SendRawTransactionSync broadcasts raw signed bytes and waits for the
 // corresponding receipt.
 func (c *Client) SendRawTransactionSync(ctx context.Context, rawTx []byte, timeout *time.Duration) (*ethapi.Receipt, CallResult, error) {
-	return operation(c, ctx, false, func(opCtx context.Context) (*ethapi.Receipt, CallResult, error) {
+	return operation(c, ctx, func(opCtx context.Context) (*ethapi.Receipt, CallResult, error) {
 		return c.sendRawTransactionSyncExec(opCtx, rawTx, timeout)
 	})
 }

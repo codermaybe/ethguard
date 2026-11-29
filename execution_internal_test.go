@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/ethereum/go-ethereum/core/types"
+	"math/big"
 	"strings"
 	"testing"
 
@@ -33,14 +35,14 @@ func lifecycleFleet(t *testing.T) *Client {
 			if full || ref != "latest" {
 				return nil, rpctest.RPCError(-32602, "unexpected anchor probe "+ref)
 			}
-			return map[string]any{"number": "0x10", "hash": "0x1111111111111111111111111111111111111111111111111111111111111111"}, nil
+			return &types.Header{Number: big.NewInt(16), Difficulty: new(big.Int), UncleHash: types.EmptyUncleHash, TxHash: types.EmptyTxsHash, ReceiptHash: types.EmptyReceiptsHash, GasLimit: 30_000_000}, nil
 		})
 		cfg.Upstreams = append(cfg.Upstreams, config.Upstream{
 			ID:       fmt.Sprintf("node-%c", 'a'+i),
 			Endpoint: node.URL(),
 		})
 	}
-	client, err := New(cfg)
+	client, err := Open(Config{ChainID: cfg.ChainID, Upstreams: cfg.Upstreams})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +84,7 @@ func TestOperationPanicPropagatesAndAbortsCapture(t *testing.T) {
 				t.Fatalf("recovered = %v", r)
 			}
 		}()
-		_, _, _ = operation(client, ctx, false, func(opCtx context.Context) (int, CallResult, error) {
+		_, _, _ = operation(client, ctx, func(opCtx context.Context) (int, CallResult, error) {
 			panic("boom")
 		})
 		t.Fatal("panicking operation returned normally")
@@ -98,7 +100,7 @@ func TestOperationPublishesBusinessFailure(t *testing.T) {
 	client := lifecycleFleet(t)
 	ctx, capture := WithResult(context.Background())
 	sentinel := errors.New("business failure")
-	value, result, err := operation(client, ctx, false, func(opCtx context.Context) (int, CallResult, error) {
+	value, result, err := operation(client, ctx, func(opCtx context.Context) (int, CallResult, error) {
 		return 0, CallResult{Decision: &rpc.Decision{Status: rpc.Unknown}}, sentinel
 	})
 	if value != 0 || err != sentinel || result.Err != sentinel { //nolint:errorlint // Operation and capture must preserve the original business error instance.
@@ -119,14 +121,14 @@ func TestOperationPublishesBusinessFailure(t *testing.T) {
 func TestOperationReuseLetsTheSecondCallRun(t *testing.T) {
 	client := lifecycleFleet(t)
 	ctx, capture := WithResult(context.Background())
-	first, _, err := operation(client, ctx, false, func(opCtx context.Context) (int, CallResult, error) {
+	first, _, err := operation(client, ctx, func(opCtx context.Context) (int, CallResult, error) {
 		return 1, CallResult{}, nil
 	})
 	if err != nil || first != 1 {
 		t.Fatalf("first call = %v, %v", first, err)
 	}
 	ran := false
-	second, _, err := operation(client, ctx, false, func(opCtx context.Context) (int, CallResult, error) {
+	second, _, err := operation(client, ctx, func(opCtx context.Context) (int, CallResult, error) {
 		ran = true
 		return 2, CallResult{}, nil
 	})
@@ -138,14 +140,10 @@ func TestOperationReuseLetsTheSecondCallRun(t *testing.T) {
 	}
 }
 
-// TestOperationMaterialRules: a native call always collects when configured;
-// a view call without a capture omits collection; a view call with a capture
-// collects. Business behavior never changes with any of these.
+// Explicit per-call source evidence is returned independently of capture.
 func TestOperationMaterialRules(t *testing.T) {
 	client := lifecycleFleet(t)
-	// The observable is the returned result's material field: a delivered
-	// result carries the snapshot, an omitted collection leaves it nil.
-	run := func(view bool, withCapture bool) *UncertainResult {
+	for _, withCapture := range []bool{false, true} {
 		ctx, err := WithSourceEvidence(context.Background(), 1<<20)
 		if err != nil {
 			t.Fatal(err)
@@ -153,18 +151,9 @@ func TestOperationMaterialRules(t *testing.T) {
 		if withCapture {
 			ctx, _ = WithResult(ctx)
 		}
-		_, result, _ := operation(client, ctx, view, func(opCtx context.Context) (int, CallResult, error) {
-			return 0, CallResult{}, nil
-		})
-		return result.Uncertain
-	}
-	if got := run(false, false); got == nil {
-		t.Fatal("a native call without a capture must still collect (the returned result is its consumer)")
-	}
-	if got := run(true, false); got != nil {
-		t.Fatal("a view call without a capture must omit collection")
-	}
-	if got := run(true, true); got == nil {
-		t.Fatal("a view call with a capture must collect")
+		_, result, _ := operation(client, ctx, func(context.Context) (int, CallResult, error) { return 0, CallResult{}, nil })
+		if result.Uncertain == nil {
+			t.Fatal("explicit source evidence collection omitted")
+		}
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,7 +21,6 @@ import (
 	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/internal/pool"
 	"github.com/codermaybe/ethguard/internal/projection"
-	nativehttp "github.com/codermaybe/ethguard/internal/transport/http"
 	"github.com/codermaybe/ethguard/internal/uncertain"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
@@ -114,14 +114,27 @@ type blockReceiptsRouteRun struct {
 
 func blockReceiptsRouteAggregate(t *testing.T, plan rpcengine.ReadPlan, members []pool.Member, req rpc.Request) blockReceiptsRouteRun {
 	t.Helper()
-	p := fixedPoolWith(t, 0, []pool.PoolOption{pool.WithDialer(nativehttp.NewDialer())}, members...)
+	p := collectedResponsePool(t, 0, req.Method, members, nil)
 	shared, err := rpcengine.NewCorroboration(rpc.CorroborationMajority, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
 	recorder := &captureRecorder{}
 	projector := &recordingEvaluationProjector{delegate: blockReceiptsRouteProjector(t)}
-	agg := New(p, shared, WithRecorder(recorder), WithPlans(map[string]rpcengine.ReadPlan{req.Method: plan}), WithProjectors(map[string]rpcengine.ObservationProjector{methods.ProjectorBlockReceipts: projector}))
+	fixture := receiptRouteFixture(t)
+	var fields struct {
+		BlockHash   string `json:"blockHash"`
+		BlockNumber string `json:"blockNumber"`
+	}
+	if err := json.Unmarshal(fixture, &fields); err != nil {
+		t.Fatal(err)
+	}
+	height, err := strconv.ParseUint(strings.TrimPrefix(fields.BlockNumber, "0x"), 16, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: fields.BlockHash, Height: height, Status: rpc.Corroborated}}
+	agg := New(p, shared, WithReferenceStage(stage), WithRecorder(recorder), WithPlans(map[string]rpcengine.ReadPlan{req.Method: plan}), WithProjectors(map[string]rpcengine.ObservationProjector{methods.ProjectorBlockReceipts: projector}))
 	collector := uncertain.NewCollector(uncertain.Config{BudgetBytes: 1 << 20})
 	decision, err := agg.Aggregate(uncertain.WithCollector(context.Background(), collector), req)
 	if event := oneEvent(t, recorder); event.Faults != len(decision.Faults) {
@@ -146,6 +159,13 @@ func blockReceiptsRouteExecute(t *testing.T, bodies []json.RawMessage, req rpc.R
 	t.Helper()
 	members, nodes := blockReceiptsRouteNodes(t, bodies)
 	run := blockReceiptsRouteAggregate(t, blockReceiptsRoutePlan(t), members, req)
+	if run.decision.Prepared != nil {
+		var params []any
+		if err := json.Unmarshal(run.decision.Prepared.Params, &params); err != nil {
+			t.Fatal(err)
+		}
+		req.Params = params
+	}
 	assertBlockReceiptsRouteRequests(t, nodes, req, 1)
 	return run
 }
@@ -249,7 +269,7 @@ func TestBlockReceiptsCanonicalRouteHeightBinding(t *testing.T) {
 	foreign := blockReceiptsRouteArray(t, receipt, receiptRouteReplace(t, receipt, "blockNumber", `"0x1"`))
 	for _, reference := range []any{fields.BlockNumber, map[string]any{"blockNumber": fields.BlockNumber}} {
 		run := blockReceiptsRouteExecute(t, []json.RawMessage{valid, valid, foreign}, rpc.Request{Method: blockReceiptsRouteMethod, Params: []any{reference}})
-		if run.err != nil || len(run.decision.SourceFaults) != 1 || !strings.Contains(run.decision.SourceFaults[0].Err.Error(), "receipt 1 block number does not match requested number") {
+		if run.err != nil || len(run.decision.SourceFaults) != 1 || !errors.Is(run.decision.SourceFaults[0].Err, rpc.ErrMalformedResponse) {
 			t.Fatalf("height binding = %+v, %v", run.decision, run.err)
 		}
 	}
@@ -345,7 +365,20 @@ func TestBlockReceiptsCanonicalRouteSafetyBeforeProcessor(t *testing.T) {
 				t.Fatal(err)
 			}
 			recorder := &captureRecorder{}
-			agg := New(p, shared, WithRecorder(recorder), WithPlans(map[string]rpcengine.ReadPlan{blockReceiptsRouteMethod: plan}))
+			fixture := receiptRouteFixture(t)
+			var fields struct {
+				BlockHash   string `json:"blockHash"`
+				BlockNumber string `json:"blockNumber"`
+			}
+			if err := json.Unmarshal(fixture, &fields); err != nil {
+				t.Fatal(err)
+			}
+			height, err := strconv.ParseUint(strings.TrimPrefix(fields.BlockNumber, "0x"), 16, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: fields.BlockHash, Height: height, Status: rpc.Corroborated}}
+			agg := New(p, shared, WithReferenceStage(stage), WithRecorder(recorder), WithPlans(map[string]rpcengine.ReadPlan{blockReceiptsRouteMethod: plan}))
 			d, err := agg.Aggregate(context.Background(), blockReceiptsRouteRequest(t, receipt))
 			if !errors.Is(err, rpc.ErrMalformedResponse) || !strings.Contains(err.Error(), tc.cause.Error()) || d.Status != rpc.Unknown || len(d.SourceFaults) != 1 {
 				t.Fatalf("unsafe response outcome = %+v, %v", d, err)

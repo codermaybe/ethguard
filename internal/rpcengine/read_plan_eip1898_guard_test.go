@@ -35,10 +35,8 @@ func TestEIP1898DeclarationWithoutPositionsNeverPanics(t *testing.T) {
 }
 
 // TestFieldsRequirementMatchesRewriteStrictness pins the requirement
-// derivation to the rewrite's own grammar: contradictory explicit tags
-// decline to establish in both orders (the rewrite owns the local rejection,
-// with no wasted anchor round), and a missing field inherits the explicit
-// tags' level instead of forcing a latest default.
+// derivation to the rewrite's grammar: distinct moving range endpoints both
+// need evidence, and a missing field inherits the explicit tag's level.
 func TestFieldsRequirementMatchesRewriteStrictness(t *testing.T) {
 	plan := ReadPlan{Reference: ReferenceSpec{Kind: ReferenceShapeHeightFieldsAt, ParamPos: 0, Fields: []string{"fromBlock", "toBlock"}}}
 	for _, obj := range []map[string]any{
@@ -46,12 +44,13 @@ func TestFieldsRequirementMatchesRewriteStrictness(t *testing.T) {
 		{"fromBlock": "safe", "toBlock": "latest"},
 	} {
 		req := rpc.Request{Params: []any{obj}}
-		if _, needed := plan.ReferenceRequirement(req); needed {
-			t.Fatalf("%v: contradictory tags must not establish a reference", obj)
+		need, needed := plan.ReferenceRequirement(req)
+		if !needed || need.RangeEnd == nil || need.Spelling() != obj["fromBlock"] || need.RangeEnd.Spelling() != obj["toBlock"] {
+			t.Fatalf("%v: mixed tags lost separate endpoint requirements: %+v", obj, need)
 		}
 		_, _, err := plan.PrepareWithReference(req, rpc.ReferenceEvidence{}, false, planTestBasis())
-		if !errors.Is(err, rpc.ErrInvalidRequest) {
-			t.Fatalf("%v: rewrite must own the mixed-tags rejection, got %v", obj, err)
+		if !errors.Is(err, rpc.ErrReferenceRequired) {
+			t.Fatalf("%v: missing endpoint evidence error=%v", obj, err)
 		}
 	}
 	reqr, needed := plan.ReferenceRequirement(rpc.Request{Params: []any{map[string]any{"fromBlock": "safe"}}})

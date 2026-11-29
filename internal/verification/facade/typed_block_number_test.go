@@ -89,6 +89,7 @@ func TestBlockByNumberPreservesKnownNegativeTagMeaning(t *testing.T) {
 		blockHashOf(t, latestFixture):    latestFixture,
 		blockHashOf(t, safeFixture):      safeFixture,
 		blockHashOf(t, finalizedFixture): finalizedFixture,
+		blockHashOf(t, earliestFixture):  earliestFixture,
 	}
 	for _, node := range nodes {
 		node.Handle(methods.MethodGetBlockByNumber, func(c rpctest.Call) (any, error) {
@@ -112,11 +113,13 @@ func TestBlockByNumberPreservesKnownNegativeTagMeaning(t *testing.T) {
 			}
 			switch ref {
 			case "latest":
-				return map[string]any{"number": "0x10", "hash": blockHashOf(t, latestFixture)}, nil
+				return latestFixture, nil
 			case "safe":
-				return map[string]any{"number": "0x11", "hash": blockHashOf(t, safeFixture)}, nil
+				return safeFixture, nil
 			case "finalized":
-				return map[string]any{"number": "0x12", "hash": blockHashOf(t, finalizedFixture)}, nil
+				return finalizedFixture, nil
+			case "earliest", "0x0":
+				return earliestFixture, nil
 			default:
 				return nil, rpctest.RPCError(-32602, "unexpected tag "+ref)
 			}
@@ -161,10 +164,10 @@ func TestBlockByNumberPreservesKnownNegativeTagMeaning(t *testing.T) {
 			if ref == "pending" {
 				t.Fatal("known negative tag was rewritten to pending")
 			}
+			if ref == "0x0" || ref == "earliest" {
+				sawEarliest = true
+			}
 			if fullTx {
-				if ref == "0x0" {
-					sawEarliest = true
-				}
 				continue
 			}
 			seenTags[ref] = true

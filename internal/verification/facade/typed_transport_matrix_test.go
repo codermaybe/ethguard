@@ -35,7 +35,7 @@ func TestTypedTransportMatrix(t *testing.T) {
 	rawReceipt := fixtureReceipt(t, receiptHash, 17)
 	peers := []*sourceWirePeer{
 		newSourceWirePeer(t, false, func(req sourceWireRequest) string {
-			if req.Method == methods.MethodGetBlockByNumber {
+			if req.Method == methods.MethodGetBlockByNumber || req.Method == methods.MethodGetBlockByHash {
 				return `"result":` + string(rawBlock)
 			}
 			if req.Method == methods.MethodGetTransactionReceipt {
@@ -43,11 +43,14 @@ func TestTypedTransportMatrix(t *testing.T) {
 			}
 			if req.Method == methods.MethodGetBlockReceipts {
 				return `"result":[` + string(rawReceipt) + `]`
+			}
+			if result := referenceWire(req); result != "" {
+				return result
 			}
 			return `"result":"0x1"`
 		}),
 		newSourceWirePeer(t, true, func(req sourceWireRequest) string {
-			if req.Method == methods.MethodGetBlockByNumber {
+			if req.Method == methods.MethodGetBlockByNumber || req.Method == methods.MethodGetBlockByHash {
 				return `"result":` + string(rawBlock)
 			}
 			if req.Method == methods.MethodGetTransactionReceipt {
@@ -56,10 +59,13 @@ func TestTypedTransportMatrix(t *testing.T) {
 			if req.Method == methods.MethodGetBlockReceipts {
 				return `"result":[` + string(rawReceipt) + `]`
 			}
+			if result := referenceWire(req); result != "" {
+				return result
+			}
 			return `"result":"0x1"`
 		}),
 	}
-	client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+	client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 		{ID: "http", Endpoint: peers[0].endpoint},
 		{ID: "wss", Endpoint: peers[1].endpoint, Transport: config.TransportWSS},
 	}})
@@ -125,6 +131,9 @@ func TestTypedTransactionByHashTransportFixture(t *testing.T) {
 				slot.Store(req)
 				return `"result":` + string(rawTx)
 			}
+			if result := referenceWire(req); result != "" {
+				return result
+			}
 			return `"result":"0x1"`
 		}
 	}
@@ -132,7 +141,7 @@ func TestTypedTransactionByHashTransportFixture(t *testing.T) {
 		newSourceWirePeer(t, false, answer(&requests[0])),
 		newSourceWirePeer(t, true, answer(&requests[1])),
 	}
-	client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+	client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 		{ID: "http", Endpoint: peers[0].endpoint},
 		{ID: "wss", Endpoint: peers[1].endpoint, Transport: config.TransportWSS},
 	}})
@@ -170,16 +179,22 @@ func TestTypedTransactionByHashTransportNullParity(t *testing.T) {
 			if req.Method == methods.MethodGetTransactionByHash {
 				return `"result":null`
 			}
+			if result := referenceWire(req); result != "" {
+				return result
+			}
 			return `"result":"0x1"`
 		}),
 		newSourceWirePeer(t, true, func(req sourceWireRequest) string {
 			if req.Method == methods.MethodGetTransactionByHash {
 				return `"result":null`
 			}
+			if result := referenceWire(req); result != "" {
+				return result
+			}
 			return `"result":"0x1"`
 		}),
 	}
-	client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+	client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 		{ID: "http", Endpoint: peers[0].endpoint},
 		{ID: "wss", Endpoint: peers[1].endpoint, Transport: config.TransportWSS},
 	}})
@@ -204,7 +219,7 @@ func TestTypedTransactionByHashTransportNullParity(t *testing.T) {
 // request encoding, inclusion binding, and sender projection at the transport
 // boundary.
 func TestTypedTransactionCompatibilityTransportMatrix(t *testing.T) {
-	blockHash := ethapi.Hash("0x" + strings.Repeat("33", 32))
+	blockHash := ethapi.Hash(referenceHeader(16).Hash().Hex())
 	rawTx := transactionInBlockFixture(t, blockHash, 0)
 	tx, txErr := ethapi.NewTransaction(rawTx)
 	if txErr != nil {
@@ -227,6 +242,9 @@ func TestTypedTransactionCompatibilityTransportMatrix(t *testing.T) {
 				record.sender.Store(req)
 				return `"result":` + string(rawTx)
 			default:
+				if result := referenceWire(req); result != "" {
+					return result
+				}
 				return `"result":"0x1"`
 			}
 		}
@@ -235,7 +253,7 @@ func TestTypedTransactionCompatibilityTransportMatrix(t *testing.T) {
 		newSourceWirePeer(t, false, answer(&records[0])),
 		newSourceWirePeer(t, true, answer(&records[1])),
 	}
-	client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+	client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 		{ID: "http", Endpoint: peers[0].endpoint},
 		{ID: "wss", Endpoint: peers[1].endpoint, Transport: config.TransportWSS},
 	}})
@@ -296,7 +314,7 @@ func TestTransactionSenderFromOnlyConflictAcrossTransports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, surface := range []string{"root", "view"} {
+	for _, surface := range []string{"root"} {
 		t.Run(surface, func(t *testing.T) {
 			input, err := ethapi.NewTransaction(original)
 			if err != nil {
@@ -320,7 +338,7 @@ func TestTransactionSenderFromOnlyConflictAcrossTransports(t *testing.T) {
 				newSourceWirePeer(t, false, answer(0, original)),
 				newSourceWirePeer(t, true, answer(1, changed)),
 			}
-			client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+			client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 				{ID: "http", Endpoint: peers[0].endpoint},
 				{ID: "wss", Endpoint: peers[1].endpoint, Transport: config.TransportWSS},
 			}})
@@ -333,11 +351,9 @@ func TestTransactionSenderFromOnlyConflictAcrossTransports(t *testing.T) {
 			ctx, capture := ethguard.WithResult(base)
 			var sender ethapi.Address
 			var direct ethguard.CallResult
-			if surface == "root" {
-				sender, direct, err = client.TransactionSender(ctx, &input, blockHash, 0)
-			} else {
-				sender, err = client.EthClient().TransactionSender(ctx, &input, blockHash, 0)
-			}
+
+			sender, direct, err = client.TransactionSender(ctx, &input, blockHash, 0)
+
 			if sender != "" || !errors.Is(err, ethguard.ErrConflict) {
 				t.Fatalf("from-only conflict = sender:%s err:%v", sender, err)
 			}
@@ -415,7 +431,7 @@ func TestTransactionSenderDeliversReportedSenderAcrossTransports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, surface := range []string{"root", "view"} {
+	for _, surface := range []string{"root"} {
 		t.Run(surface, func(t *testing.T) {
 			input, err := ethapi.NewTransaction(original)
 			if err != nil {
@@ -439,7 +455,7 @@ func TestTransactionSenderDeliversReportedSenderAcrossTransports(t *testing.T) {
 				newSourceWirePeer(t, false, answer(0)),
 				newSourceWirePeer(t, true, answer(1)),
 			}
-			client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+			client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 				{ID: "http", Endpoint: peers[0].endpoint},
 				{ID: "wss", Endpoint: peers[1].endpoint, Transport: config.TransportWSS},
 			}})
@@ -452,11 +468,9 @@ func TestTransactionSenderDeliversReportedSenderAcrossTransports(t *testing.T) {
 			ctx, capture := ethguard.WithResult(base)
 			var sender ethapi.Address
 			var direct ethguard.CallResult
-			if surface == "root" {
-				sender, direct, err = client.TransactionSender(ctx, &input, blockHash, 0)
-			} else {
-				sender, err = client.EthClient().TransactionSender(ctx, &input, blockHash, 0)
-			}
+
+			sender, direct, err = client.TransactionSender(ctx, &input, blockHash, 0)
+
 			if err != nil || sender != reported {
 				t.Fatalf("sender = %s err:%v, want provider declaration %s (signer %s)", sender, err, reported, signer)
 			}
@@ -507,6 +521,9 @@ func TestTypedTransactionCompatibilityNullParity(t *testing.T) {
 			methods.MethodGetTransactionByBlockHashAndIndex:
 			return `"result":null`
 		default:
+			if result := referenceWire(req); result != "" {
+				return result
+			}
 			return `"result":"0x1"`
 		}
 	}
@@ -514,7 +531,7 @@ func TestTypedTransactionCompatibilityNullParity(t *testing.T) {
 		newSourceWirePeer(t, false, answer),
 		newSourceWirePeer(t, true, answer),
 	}
-	client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+	client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 		{ID: "http", Endpoint: peers[0].endpoint},
 		{ID: "wss", Endpoint: peers[1].endpoint, Transport: config.TransportWSS},
 	}})
@@ -544,12 +561,19 @@ func TestTypedTransactionCompatibilityNullParity(t *testing.T) {
 // this transport seam independent of the moving-head anchor path.
 func TestTypedFeeHistoryTransportFixture(t *testing.T) {
 	var requests [2]atomic.Value
-	const rawHistory = `{"oldestBlock":"0x10","baseFeePerGas":["0x1","0x2","0x3"],"gasUsedRatio":[0.5,0.25],"reward":[["0x3"],["0x4"]]}`
+	const rawHistory = `{"oldestBlock":"0xf","baseFeePerGas":["0x0","0x0","0x3"],"gasUsedRatio":[0,0],"reward":[["0x3"],["0x4"]]}`
 	answer := func(slot *atomic.Value) func(sourceWireRequest) string {
 		return func(req sourceWireRequest) string {
+			if req.Method == methods.MethodGetBlockByNumber {
+				raw, _ := json.Marshal(referenceHeader(16))
+				return `"result":` + string(raw)
+			}
 			if req.Method == methods.MethodFeeHistory {
 				slot.Store(req)
 				return `"result":` + rawHistory
+			}
+			if result := referenceWire(req); result != "" {
+				return result
 			}
 			return `"result":"0x1"`
 		}
@@ -558,7 +582,7 @@ func TestTypedFeeHistoryTransportFixture(t *testing.T) {
 		newSourceWirePeer(t, false, answer(&requests[0])),
 		newSourceWirePeer(t, true, answer(&requests[1])),
 	}
-	client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+	client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 		{ID: "http", Endpoint: peers[0].endpoint},
 		{ID: "wss", Endpoint: peers[1].endpoint, Transport: config.TransportWSS},
 	}})
@@ -569,7 +593,7 @@ func TestTypedFeeHistoryTransportFixture(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	history, result, err := client.FeeHistory(ctx, 2, big.NewInt(16), []float64{50})
-	if err != nil || history == nil || history.OldestBlock != "0x10" || len(history.BaseFeePerGas) != 3 || history.Reward == nil || len(*history.Reward) != 2 || (*history.Reward)[0][0] != "0x3" {
+	if err != nil || history == nil || history.OldestBlock != "0xf" || len(history.BaseFeePerGas) != 3 || history.Reward == nil || len(*history.Reward) != 2 || (*history.Reward)[0][0] != "0x3" {
 		t.Fatalf("FeeHistory = %+v result=%+v err=%v", history, result, err)
 	}
 	if result.Decision == nil || result.Decision.Status != rpc.Corroborated {
@@ -669,19 +693,22 @@ func TestTypedCallContractTransportFixture(t *testing.T) {
 	var httpCall, wssCall atomic.Value
 	answer := func(slot *atomic.Value) func(sourceWireRequest) string {
 		return func(req sourceWireRequest) string {
-			if req.Method == methods.MethodGetBlockByNumber {
+			if req.Method == methods.MethodGetBlockByNumber || req.Method == methods.MethodGetBlockByHash {
 				return `"result":` + string(rawBlock)
 			}
 			if req.Method == methods.MethodCall {
 				slot.Store(req)
 				return `"result":` + string(capturedResult)
 			}
+			if result := referenceWire(req); result != "" {
+				return result
+			}
 			return `"result":"0x1"`
 		}
 	}
 	httpPeer := newSourceWirePeer(t, false, answer(&httpCall))
 	wssPeer := newSourceWirePeer(t, true, answer(&wssCall))
-	client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+	client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 		{ID: "http", Endpoint: httpPeer.endpoint},
 		{ID: "wss", Endpoint: wssPeer.endpoint, Transport: config.TransportWSS},
 	}})
@@ -731,7 +758,7 @@ func TestTypedCallContractTransportFixture(t *testing.T) {
 		_ = json.Unmarshal(object["from"], &from)
 		_ = json.Unmarshal(object["to"], &toWire)
 		_ = json.Unmarshal(object["input"], &input)
-		_ = json.Unmarshal(req.Params[1], &ref)
+		ref = referenceHash(req.Params[1])
 		if from != "0x0000000000000000000000000000000000000000" || toWire != strings.ToLower(to.Hex()) || input != hexutil.Encode(data) || ref != block.Hash {
 			t.Fatalf("%s wire object/ref = from:%q to:%q input:%q ref:%q, want pinned %q", source.name, from, toWire, input, ref, block.Hash)
 		}

@@ -1,0 +1,228 @@
+package pool
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"math/big"
+	"strconv"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/codermaybe/ethguard/rpc"
+)
+
+type recoveryPeer struct {
+	call func(context.Context, string, ...any) rpc.Response
+}
+
+func (p *recoveryPeer) Call(ctx context.Context, m string, a ...any) rpc.Response {
+	return p.call(ctx, m, a...)
+}
+func (*recoveryPeer) ChainID(context.Context) (*big.Int, error) { return big.NewInt(1), nil }
+func (*recoveryPeer) Close()                                    {}
+func recoveredAnswer() rpc.Response {
+	return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x1"`)}}
+}
+func recoveryPool(t *testing.T, p *recoveryPeer) *Pool {
+	t.Helper()
+	pool, err := NewWithMembers(0, []Member{{Name: "one", URL: "https://one.example", Dialer: &contractDialer{transport: p}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+func TestReadStreamRecoversTransientFailuresOnSameFrozenRequest(t *testing.T) {
+	for _, status := range []int{429, 503} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			var calls atomic.Int32
+			peer := &recoveryPeer{call: func(_ context.Context, m string, a ...any) rpc.Response {
+				if m != "eth_getBalance" || a[1] != "fixed-hash" {
+					t.Errorf("retry changed request: %s %v", m, a)
+				}
+				if calls.Add(1) == 1 {
+					return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted, HTTPStatus: status, Cause: errors.New("temporary upstream error")}}
+				}
+				return recoveredAnswer()
+			}}
+			p := recoveryPool(t, peer)
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			stream, err := p.StreamVoting(ctx, "eth_getBalance", []any{"address", "fixed-hash"}, CollectOptions{DeferHealth: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var all []Emission
+			for e := range stream.Results() {
+				all = append(all, e)
+				e.FinalizeHealth(e.Response.Err())
+			}
+			stream.Close()
+			if len(all) != 1 || all[0].Response.Err() != nil || calls.Load() != 2 {
+				t.Fatalf("recovery=%+v calls=%d", all, calls.Load())
+			}
+			if h := all[0].Src.Health(); h.Failures != 1 || h.Successes != 1 {
+				t.Fatalf("lost attempt health: %+v", h)
+			}
+		})
+	}
+}
+
+func TestReadStreamUsesOriginalDeadlineAndJoinsCancellation(t *testing.T) {
+	var calls, active atomic.Int32
+	entered := make(chan struct{}, 1)
+	peer := &recoveryPeer{call: func(ctx context.Context, _ string, _ ...any) rpc.Response {
+		calls.Add(1)
+		active.Add(1)
+		defer active.Add(-1)
+		entered <- struct{}{}
+		<-ctx.Done()
+		return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: ctx.Err()}}
+	}}
+	p := recoveryPool(t, peer)
+	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Millisecond)
+	defer cancel()
+	stream, err := p.StreamVoting(ctx, "eth_getBalance", nil, CollectOptions{DeferHealth: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-entered
+	for e := range stream.Results() {
+		e.FinalizeHealth(e.Response.Err())
+		if !errors.Is(e.Response.Err(), context.DeadlineExceeded) {
+			t.Fatalf("lost deadline: %v", e.Response.Err())
+		}
+	}
+	stream.Close()
+	if calls.Load() != 1 || active.Load() != 0 {
+		t.Fatalf("retry outlived original budget calls=%d active=%d", calls.Load(), active.Load())
+	}
+	if h := p.VotingMembers()[0].Health(); h.Failures != 0 {
+		t.Fatalf("caller deadline penalized provider: %+v", h)
+	}
+}
+
+func TestReadStreamCloseDoesNotPenalizeCanceledMinority(t *testing.T) {
+	entered := make(chan struct{}, 1)
+	peer := &recoveryPeer{call: func(ctx context.Context, _ string, _ ...any) rpc.Response {
+		entered <- struct{}{}
+		<-ctx.Done()
+		return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: ctx.Err()}}
+	}}
+	p := recoveryPool(t, peer)
+	stream, err := p.StreamVoting(t.Context(), "eth_getBalance", nil, CollectOptions{DeferHealth: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-entered
+	stream.Close()
+	for e := range stream.Results() {
+		e.FinalizeHealth(e.Response.Err())
+	}
+	if h := p.VotingMembers()[0].Health(); h.Failures != 0 || h.Successes != 0 {
+		t.Fatalf("local completion was classified as provider failure: %+v", h)
+	}
+}
+
+func TestReadStreamRecoversCoolingSourceWithoutShrinkingBasis(t *testing.T) {
+	peer := &recoveryPeer{call: func(context.Context, string, ...any) rpc.Response { return recoveredAnswer() }}
+	p := recoveryPool(t, peer)
+	src := p.VotingMembers()[0]
+	for range eligibleFailureThreshold {
+		src.stats.observeFailure(errors.New("down"))
+	}
+	src.stats.mu.Lock()
+	src.stats.lastFailure = time.Now().Add(-2 * time.Second)
+	src.stats.mu.Unlock()
+	if src.requestable(time.Now()) {
+		t.Fatal("fixture did not open circuit")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	stream, err := p.StreamVoting(ctx, "eth_getBalance", nil, CollectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for e := range stream.Results() {
+		count++
+		if e.Src != src || e.Response.Err() != nil {
+			t.Fatalf("recovery lost original member: %+v", e)
+		}
+	}
+	stream.Close()
+	if count != 1 || !src.requestable(time.Now()) {
+		t.Fatalf("circuit failed to recover: %+v", src.Health())
+	}
+}
+
+func TestBroadcastDoesNotReplayRetryableFailure(t *testing.T) {
+	var calls atomic.Int32
+	peer := &recoveryPeer{call: func(context.Context, string, ...any) rpc.Response {
+		calls.Add(1)
+		return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted, HTTPStatus: 503, Cause: errors.New("temporary")}}
+	}}
+	p := recoveryPool(t, peer)
+	_, _ = p.Broadcast(t.Context(), "eth_sendRawTransaction", []any{"0x01"})
+	if calls.Load() != 1 {
+		t.Fatalf("broadcast replayed %d times", calls.Load())
+	}
+}
+
+func TestReadStreamRetryBudgetStopsAfterThreeAttempts(t *testing.T) {
+	var calls atomic.Int32
+	peer := &recoveryPeer{call: func(context.Context, string, ...any) rpc.Response {
+		calls.Add(1)
+		return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted, HTTPStatus: 503, Cause: errors.New("still unavailable")}}
+	}}
+	p := recoveryPool(t, peer)
+	stream, err := p.StreamVoting(t.Context(), "eth_getBalance", nil, CollectOptions{DeferHealth: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for e := range stream.Results() {
+		e.FinalizeHealth(e.Response.Err())
+		if e.Response.Err() == nil {
+			t.Fatal("exhausted recovery produced success")
+		}
+	}
+	stream.Close()
+	if calls.Load() != 3 || p.VotingMembers()[0].Health().Failures != 3 {
+		t.Fatalf("recovery budget calls=%d health=%+v", calls.Load(), p.VotingMembers()[0].Health())
+	}
+}
+
+func TestCompositeReadRecoversCoolingSourceWithoutNestedLease(t *testing.T) {
+	var calls atomic.Int32
+	p := recoveryPool(t, &recoveryPeer{call: func(context.Context, string, ...any) rpc.Response {
+		calls.Add(1)
+		return recoveredAnswer()
+	}})
+	src := p.VotingMembers()[0]
+	for range eligibleFailureThreshold {
+		src.stats.observeFailure(errors.New("previous outage"))
+	}
+	src.stats.mu.Lock()
+	src.stats.lastFailure = time.Now().Add(-2 * time.Second)
+	src.stats.mu.Unlock()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	stream, err := p.StreamVoting(ctx, "eth_getLogs", nil, CollectOptions{Read: func(ctx context.Context, member *Source) (json.RawMessage, error) {
+		return p.CallSource(ctx, member, "eth_getBlockByHash", []any{"fixed", false})
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for e := range stream.Results() {
+		if e.Response.Err() != nil {
+			t.Fatalf("composite recovery blocked itself: %v", e.Response.Err())
+		}
+	}
+	stream.Close()
+	if calls.Load() != 1 {
+		t.Fatalf("composite dependency calls=%d, want 1", calls.Load())
+	}
+}

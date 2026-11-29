@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/codermaybe/ethguard/internal/methods"
-	"github.com/codermaybe/ethguard/internal/pool"
 	"github.com/codermaybe/ethguard/internal/rpcengine"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -30,7 +30,7 @@ func TestReviewDecoratedMethods(t *testing.T) {
 			}
 			nodes[2].Return(tc.name, []any{map[string]any{"different": true}})
 			d, err := callDecision(c.Call(context.Background(), tc.name, tc.params...))
-			if err == nil && d.Status == rpc.Corroborated && len(d.Faults) == 0 {
+			if err == nil && d.Status == rpc.Corroborated && len(d.Faults) == 0 && !errors.Is(d.Sources[2].Exchange.Cause, rpc.ErrDecisionComplete) && !errors.Is(d.Sources[2].Answer.Interpretation.Cause, rpc.ErrDecisionComplete) {
 				t.Fatalf("malformed source was not recorded: %+v", d)
 			}
 		})
@@ -46,10 +46,15 @@ func TestReviewDecoratedMethods(t *testing.T) {
 				_, _ = c.Call(context.Background(), methods.MethodChainID)
 			}
 			for _, n := range nodes[:3] {
-				n.Return(methods.MethodChainID, "0x1")
+				n.Fail(tc.name, -32603, "continued outage")
+				n.Fail(methods.MethodGetBlockByNumber, -32603, "continued outage")
 			}
 			d, err := callDecision(c.Call(context.Background(), tc.name, tc.params...))
-			if len(d.Participants) != 5 || (err == nil && d.Status == rpc.Corroborated && len(d.Faults) == 0) {
+			participants := d.Participants
+			if d.Reference != nil {
+				participants = d.Reference.Participants
+			}
+			if len(participants) != 5 || (err == nil && d.Status == rpc.Corroborated && len(d.Faults) == 0) {
 				t.Fatalf("2-of-5 basis lost: %+v %v", d, err)
 			}
 		})
@@ -74,8 +79,10 @@ func TestReviewAllGatedKeepsEvidence(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		_, _ = c.Call(context.Background(), methods.MethodChainID)
 	}
-	d, err := callDecision(c.Call(context.Background(), methods.MethodChainID))
-	if !errors.Is(err, pool.ErrNoEligibleSource) || len(d.Participants) != 3 {
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	d, err := callDecision(c.Call(ctx, methods.MethodChainID))
+	if err == nil || len(d.Participants) != 3 || d.Adjudication.Required != 2 || d.Status == rpc.Corroborated {
 		t.Fatalf("all-gated basis disappeared: %+v %v", d, err)
 	}
 }

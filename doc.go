@@ -1,32 +1,21 @@
-// Package ethguard is a corroborating, security-focused wrapper around go-ethereum's
-// ethclient. It aggregates multiple RPC endpoints so applications can import a
-// single client instead of running a standalone RPC proxy.
+// Package ethguard provides native Ethereum RPC reads, writes, and atomic
+// subscriptions using audited ethapi models and explicit CallResult evidence.
+// It validates provider data and compares answers at a common block reference
+// across a fixed set of sources. Corroboration is provider-backed evidence;
+// it does not establish Ethereum consensus or independent finality.
 //
-// Typical layout of this module:
+// Dial creates a lazy client from endpoints. Open accepts Config for named
+// sources, chain identity, and shared Logger/Recorder observers. LoadConfig
+// reads strict static YAML before runtime observers are assigned. Calls use
+// their context for their total waiting boundary. Close joins owned work.
 //
-//	ethguard             — public Client facade (this package): client.go,
-//	                       call.go, and eth.go form the root facade; it holds
-//	                       no concrete wiring
-//	github.com/codermaybe/ethguard/internal/runtime  — sole Composition Root binding
-//	                       methods, projectors, aggregator, and seams
-//	github.com/codermaybe/ethguard/internal/typed    — sole production typed
-//	                       projection behind the root facade's typed reads
-//	github.com/codermaybe/ethguard/internal/reference — reference algorithm and
-//	                       the Head-Reading Port it consumes
-//	github.com/codermaybe/ethguard/internal/verification — cross-module
-//	                       verification through public seams (not imported by
-//	                       production code)
-//	github.com/codermaybe/ethguard/config      — configuration types, samples, and loaders
-//	github.com/codermaybe/ethguard/internal/pool        — multi-source RPC upstream management
-//	                       and the minimal Transport Port
-//	github.com/codermaybe/ethguard/observe     — observability seam: one decision event per
-//	                       aggregate, log adapter, Prometheus adapter under
-//	                       observe/prometheus
-//	github.com/codermaybe/ethguard/internal/aggregator  — prepare → collect → resolve orchestration
-//	github.com/codermaybe/ethguard/rpc         — public request, response, decision
-//	                       and evidence contracts with pure value helpers
-//	github.com/codermaybe/ethguard/internal/rpcengine — internal resolvers, plans
-//	                       and adjudication algorithms
-//	github.com/codermaybe/ethguard/internal/methods — method semantics and plans
-//	github.com/codermaybe/ethguard/rpctest     — scriptable in-process Ethereum nodes for tests
+// Status returns a memory-only source and subscription snapshot. WithResult
+// and WithSourceEvidence attach bounded, per-call evidence collection to a
+// context. Native subscriptions deliver atomic Retracted and Appended paths.
+//
+// Applications using go-ethereum types and bind/v2 can use the ethadapter
+// package. It shares the same execution owner and adds type conversion and
+// channel delivery; a retraction terminates a channel stream with
+// ErrReorgDetected. Core acceptance is defined by ethapi and method validation,
+// with cryptographic calculations isolated behind internal boundaries.
 package ethguard

@@ -21,6 +21,7 @@ import (
 
 	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/config"
+	"github.com/codermaybe/ethguard/ethadapter"
 	"github.com/codermaybe/ethguard/internal/testkit/wstest"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -184,7 +185,7 @@ func TestUnifiedSourceWriteOutcomes(t *testing.T) {
 				}
 				return `"result":"` + hash + `"`
 			})
-			client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+			client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 				{ID: "http", Endpoint: httpPeer.endpoint},
 				{ID: "wss", Endpoint: wsPeer.endpoint, Transport: config.TransportWSS},
 			}})
@@ -248,7 +249,7 @@ func TestSingleWSSSourceUsesForwardedWriteBasis(t *testing.T) {
 	peer := newSourceWirePeer(t, true, func(req sourceWireRequest) string {
 		return `"result":"` + hash + `"`
 	})
-	client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+	client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 		{ID: "wss", Endpoint: peer.endpoint, Transport: config.TransportWSS},
 	}})
 	if err != nil {
@@ -281,7 +282,7 @@ func TestWriteRejectionDataAcrossEntrypoints(t *testing.T) {
 		{"value", `"0xdead"`, rpc.ErrorDataPresenceValue},
 		{"large integer", `{ "n": 9007199254740993, "v": [1e+09, 123456789012345678901234567890] }`, rpc.ErrorDataPresenceValue},
 	} {
-		for _, entry := range []string{"root raw", "root typed", "view typed"} {
+		for _, entry := range []string{"root raw", "root typed", "adapter typed"} {
 			t.Run(tc.name+"/"+entry, func(t *testing.T) {
 				raw, _ := unifiedSignedTransaction(t)
 				tx := new(types.Transaction)
@@ -300,7 +301,7 @@ func TestWriteRejectionDataAcrossEntrypoints(t *testing.T) {
 				}
 				httpPeer := newSourceWirePeer(t, false, answer)
 				wsPeer := newSourceWirePeer(t, true, answer)
-				client, err := ethguard.New(config.Config{ChainID: 1, Upstreams: []config.Upstream{
+				client, err := ethguard.Open(ethguard.Config{ChainID: 1, Upstreams: []config.Upstream{
 					{ID: "http", Endpoint: httpPeer.endpoint},
 					{ID: "wss", Endpoint: wsPeer.endpoint, Transport: config.TransportWSS},
 				}})
@@ -317,8 +318,8 @@ func TestWriteRejectionDataAcrossEntrypoints(t *testing.T) {
 					result, err = client.SendRawTransaction(ctx, raw)
 				case "root typed":
 					result, err = client.SendTransaction(ctx, tx)
-				case "view typed":
-					err = client.EthClient().SendTransaction(ctx, tx)
+				case "adapter typed":
+					err = ethadapter.New(client).SendTransaction(ctx, tx)
 				}
 				if !errors.Is(err, rpc.ErrNoValidResponse) {
 					t.Fatalf("error=%v, want rejected", err)
@@ -358,7 +359,7 @@ func TestWriteRejectionDataAcrossEntrypoints(t *testing.T) {
 				if t.Failed() {
 					return
 				}
-				if entry != "view typed" {
+				if entry != "adapter typed" {
 					check(result)
 					writeRejections(result.WriteDecision.Sources)[0].Rejection.Message = "mutated"
 					if tc.data != "" {

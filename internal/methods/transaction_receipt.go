@@ -27,6 +27,8 @@ func getTransactionReceiptSpec() MethodSpec {
 		KeySource:              rpcengine.RuleKeyCanonicalBytes,
 		CompareKind:            rpcengine.RuleCompareMethodSpecific,
 		ProcessCanonical:       processReceipt,
+		Reference:              ReferenceSpec{ImplicitTag: "latest"},
+		Bind:                   bindInclusion,
 		ObservationProjectorID: ProjectorReceipt,
 	}
 }

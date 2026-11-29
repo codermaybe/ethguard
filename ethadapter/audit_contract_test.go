@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/big"
+	"strings"
 	"testing"
 
 	"github.com/codermaybe/ethguard"
@@ -34,6 +35,7 @@ func TestIndependentAuditSeparatesPreCoreAndPostConversionFailures(t *testing.T)
 			node := rpctest.NewNode(1)
 			t.Cleanup(node.Close)
 			node.Return("eth_getBalance", "0x2a")
+			node.Return("eth_getBlockByNumber", contractBaseHeader())
 			node.ReturnRaw("eth_syncing", json.RawMessage(`{"startingBlock":"0x0","currentBlock":"0x10000000000000000","highestBlock":"0x10000000000000001"}`))
 			if stage == "core" {
 				node.Fail("eth_getBalance", -32001, "provider refused the request")
@@ -86,26 +88,34 @@ func TestIndependentAuditSeparatesPreCoreAndPostConversionFailures(t *testing.T)
 	}
 }
 
-func TestIndependentAuditHookTakesPrecedenceOverLogger(t *testing.T) {
-	for _, hookLast := range []bool{false, true} {
-		t.Run(fmt.Sprintf("hook_last_%v", hookLast), func(t *testing.T) {
+func TestIndependentAuditAndLoggerBothReceiveCalls(t *testing.T) {
+	for _, panicAudit := range []bool{false, true} {
+		t.Run(fmt.Sprintf("panic_%v", panicAudit), func(t *testing.T) {
 			node := rpctest.NewNode(1)
 			t.Cleanup(node.Close)
 			node.Return("eth_getBalance", "0x2a")
+			node.Return("eth_getBlockByNumber", contractBaseHeader())
+			head := contractBaseHeader()
+			head.Number = big.NewInt(17)
+			node.Return("eth_getBlockByNumber", head)
 			var output bytes.Buffer
 			calls := 0
-			hook := ethadapter.WithAudit(func(context.Context, ethadapter.AuditEvent) { calls++ })
-			logger := ethadapter.WithLogger(slog.New(slog.NewJSONHandler(&output, nil)))
-			opts := []ethadapter.Option{hook, logger}
-			if hookLast {
-				opts = []ethadapter.Option{logger, hook}
+			logger := slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			client, err := ethadapter.Open(ethguard.Config{Endpoints: []string{node.URL()}, Logger: logger}, ethadapter.WithAudit(func(context.Context, ethadapter.AuditEvent) {
+				calls++
+				if panicAudit {
+					panic("observer failed")
+				}
+			}))
+			if err != nil {
+				t.Fatal(err)
 			}
-			client := contractClient(t, node, opts...)
+			t.Cleanup(client.Close)
 			if _, err := client.BalanceAt(t.Context(), common.Address{}, big.NewInt(17)); err != nil {
 				t.Fatal(err)
 			}
-			if calls != 1 || output.Len() != 0 {
-				t.Fatalf("hook/logger precedence depends on option order: hook=%d logger=%q", calls, output.String())
+			if calls != 1 || !strings.Contains(output.String(), "ethadapter call") {
+				t.Fatalf("hook=%d logger=%q", calls, output.String())
 			}
 		})
 	}
@@ -115,6 +125,7 @@ func TestIndependentAuditScopeReflectsExplicitSourceEvidence(t *testing.T) {
 	node := rpctest.NewNode(1)
 	t.Cleanup(node.Close)
 	node.Return("eth_getBalance", "0x2a")
+	node.Return("eth_getBlockByNumber", contractBaseHeader())
 	var event ethadapter.AuditEvent
 	client := contractClient(t, node, ethadapter.WithAudit(func(_ context.Context, observed ethadapter.AuditEvent) { event = observed }))
 	ctx, err := ethguard.WithSourceEvidence(t.Context(), 65536)
@@ -177,6 +188,7 @@ func TestIndependentRevertErrorDataPreservesNativeChainAndEmptyCapture(t *testin
 		t.Run(test.name, func(t *testing.T) {
 			node := rpctest.NewNode(1)
 			t.Cleanup(node.Close)
+			node.Return("eth_getBlockByNumber", contractBaseHeader())
 			node.FailWithData("eth_call", 3, "execution reverted", json.RawMessage(test.raw), test.raw != "")
 			client := contractClient(t, node)
 			ctx, capture := ethguard.WithResult(t.Context())

@@ -16,7 +16,7 @@ import (
 
 // BlockByHash returns the corroborated block with the given hash.
 func (c *Client) BlockByHash(ctx context.Context, hash ethapi.Hash) (*ethapi.Block, CallResult, error) {
-	return operation(c, ctx, false, func(opCtx context.Context) (*ethapi.Block, CallResult, error) {
+	return operation(c, ctx, func(opCtx context.Context) (*ethapi.Block, CallResult, error) {
 		return c.blockByHashExec(opCtx, hash)
 	})
 }
@@ -38,7 +38,7 @@ func (c *Client) blockByHashExec(ctx context.Context, hash ethapi.Hash) (*ethapi
 // fetch directly. Pending (-1) is rejected locally: there is no pending-block
 // typed projection, and -1 is not rewritten into an anchored or ordinary block.
 func (c *Client) BlockByNumber(ctx context.Context, number *big.Int) (*ethapi.Block, CallResult, error) {
-	return operation(c, ctx, false, func(opCtx context.Context) (*ethapi.Block, CallResult, error) {
+	return operation(c, ctx, func(opCtx context.Context) (*ethapi.Block, CallResult, error) {
 		return c.blockByNumberExec(opCtx, number)
 	})
 }
@@ -104,7 +104,7 @@ func (c *Client) blockByNegativeNumber(ctx context.Context, number *big.Int) (*e
 // provider for a header-only response so transaction and uncle bodies are not
 // required or downloaded.
 func (c *Client) HeaderByHash(ctx context.Context, hash ethapi.Hash) (*ethapi.Header, CallResult, error) {
-	return operation(c, ctx, false, func(opCtx context.Context) (*ethapi.Header, CallResult, error) {
+	return operation(c, ctx, func(opCtx context.Context) (*ethapi.Header, CallResult, error) {
 		return c.headerByHashExec(opCtx, hash)
 	})
 }
@@ -124,7 +124,7 @@ func (c *Client) headerByHashExec(ctx context.Context, hash ethapi.Hash) (*ethap
 // remains a local rejection because a pending header has no stable typed
 // inclusion reference in EthGuard's current contract.
 func (c *Client) HeaderByNumber(ctx context.Context, number *big.Int) (*ethapi.Header, CallResult, error) {
-	return operation(c, ctx, false, func(opCtx context.Context) (*ethapi.Header, CallResult, error) {
+	return operation(c, ctx, func(opCtx context.Context) (*ethapi.Header, CallResult, error) {
 		return c.headerByNumberExec(opCtx, number)
 	})
 }
@@ -173,51 +173,20 @@ func (c *Client) headerByNumberExec(ctx context.Context, number *big.Int) (*etha
 	return header, CallResult{Decision: decisionOf(decision)}, headerErr
 }
 
-// BlockNumber returns the height of the current business reference, with a
-// Forwarded decision on a single-source client. In corroborating mode it is a
-// derivation over corroborated primitives, with the following selection rule:
-//
-//   - Sources sit at different heads as a matter of course. A fleet fan-out
-//     of eth_blockNumber would turn routine replication lag into conflict;
-//     divergence here is the common case, not an anomaly, so fail-closed
-//     comparison is the wrong tool for this read.
-//   - The corroborated reference behind moving-tag reads already carries the
-//     fleet's agreement. Its height is the only height with a corroboration
-//     claim behind it — any other answer would be one provider's tip.
-//   - eth_blockNumber therefore stays unregistered on purpose: a raw
-//     fan-out of it falls through to transparent Forwarded, never a
-//     pretended Corroborated on a moving value.
-//
-// Reference establishment follows the client's configured anchoring policy,
-// such as WithFinalizedAnchoring.
+// BlockNumber reports the height of the latest complete header accepted by
+// the fixed source rule. The same method plan serves typed and raw callers.
 func (c *Client) BlockNumber(ctx context.Context) (uint64, CallResult, error) {
-	return operation(c, ctx, false, c.blockNumberExec)
+	return operation(c, ctx, c.blockNumberExec)
 }
-
 func (c *Client) blockNumberExec(ctx context.Context) (uint64, CallResult, error) {
-	ref, err := c.establishBusinessReference(ctx, "")
+	value, result, err := readQuantityExec(ctx, c, "eth_blockNumber")
 	if err != nil {
-		return 0, CallResult{Decision: &rpc.Decision{Status: rpc.Unknown, Reference: anchorReference(ref)}}, err
+		return 0, result, err
 	}
-	// The height lookup rides eth_getBlockByHash even though a "height of
-	// this hash" read feels like eth_getBlockByNumber: the first live soak
-	// run caught public endpoints rejecting a 32-byte hash in the number
-	// position ("hex number > 64 bits"), so hash lookups use the
-	// hash-addressed method, full stop. blockAt applies the same dispatch and
-	// binds the answer to the requested reference.
-	block, decision, blockErr := c.blockAt(ctx, ref.Hash)
-	attachEstablishedReference(&decision, ref)
-	if blockErr != nil {
-		return 0, CallResult{Decision: decisionOf(decision)}, blockErr
+	if !value.IsUint64() {
+		return 0, result, fmt.Errorf("%w: block height exceeds uint64", rpc.ErrMalformedResponse)
 	}
-	// The height converts from the canonical quantity exactly: a value
-	// beyond the uint64 range is reported, never truncated.
-	height, heightErr := typed.QuantityHeight(block.Number)
-	if heightErr != nil {
-		return 0, CallResult{Decision: decisionOf(decision)}, fmt.Errorf("%w: block height %s: %v",
-			rpc.ErrMalformedResponse, block.Number, heightErr)
-	}
-	return height, CallResult{Decision: decisionOf(decision)}, nil
+	return value.Uint64(), result, nil
 }
 
 // blockAt fetches and strictly compares one block identified explicitly by

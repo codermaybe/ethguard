@@ -3,8 +3,6 @@ package rpcengine
 import (
 	"strconv"
 	"strings"
-
-	"github.com/codermaybe/ethguard/rpc"
 )
 
 // movingTags is the anchor-rewrite set: latest, safe, and finalized. It is
@@ -12,7 +10,7 @@ import (
 // other spellings stay local on purpose:
 //
 //   - methods.validateEIP1898Object / isMovingTag: same three tags are
-//     anchored; pending and earliest pass through on EIP-1898 objects.
+//     anchored; pending remains local, earliest selects fixed height zero.
 //   - methods.pendingTag: pending only, including case, JSON, and
 //     {blockNumber: pending}. RejectPending uses rpc.IsPendingReference,
 //     which recognizes that same pending shape.
@@ -27,28 +25,6 @@ var movingTags = map[string]bool{
 	"latest":    true,
 	"safe":      true,
 	"finalized": true,
-}
-
-// singleMovingTag reports the one moving tag present at the positions, or
-// that no rewrite is needed. Two different tags make the request invalid;
-// the declaration stays silent so Prepare owns the rejection.
-func singleMovingTag(req rpc.Request, positions []int) (string, bool) {
-	tag := ""
-	for _, pos := range positions {
-		if pos < 0 || pos >= len(req.Params) {
-			continue
-		}
-		value, ok := req.Params[pos].(string)
-		if !ok || !movingTags[strings.ToLower(value)] {
-			continue
-		}
-		lowered := strings.ToLower(value)
-		if tag != "" && tag != lowered {
-			return "", false
-		}
-		tag = lowered
-	}
-	return tag, tag != ""
 }
 
 func anchorRule(kind string, positions []int) string {

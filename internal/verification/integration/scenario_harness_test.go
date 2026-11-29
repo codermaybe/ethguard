@@ -131,8 +131,8 @@ func t09RunScenarioRow(t *testing.T, mc t09MethodCase, row t09Row) {
 		t.Fatalf("%s/%s: %d answers, want fixed basis %d", mc.Method, row.Scenario, len(row.Answers), t09MatrixN)
 	}
 	fleet := t09NewFleet(t, t09MatrixN)
-	for i, answer := range row.Answers {
-		fleet.nodes[i].ReturnRaw(mc.Method, answer)
+	if len(row.Answers) > 0 {
+		fleet.returnRaw(mc.Method, row.Answers)
 	}
 	for _, index := range row.Faults {
 		fleet.failHTTP(mc.Method, index)
@@ -178,6 +178,22 @@ func t09AssertWant(t *testing.T, mc t09MethodCase, row t09Row, decision rpc.Deci
 	t.Helper()
 	want := row.Want
 	label := mc.Method + "/" + row.Scenario
+	// An early majority may leave only explicitly cancelled slots unobserved.
+	// Keep exact expectations for every response that was actually assessed.
+	want.Support = t09ObservedIndices(decision, fleet, want.Support)
+	want.Reject = t09ObservedIndices(decision, fleet, want.Reject)
+	sourceFaults := t09ObservedIndices(decision, fleet, want.SourceFaults)
+	want.Faults -= len(want.SourceFaults) - len(sourceFaults)
+	want.SourceFaults = sourceFaults
+	if want.Representative >= 0 && len(want.Support) > 0 {
+		want.Representative = want.Support[0]
+	}
+	for i := range want.Dimensions {
+		want.Dimensions[i].Support = t09ObservedIndices(decision, fleet, want.Dimensions[i].Support)
+		want.Dimensions[i].Reject = t09ObservedIndices(decision, fleet, want.Dimensions[i].Reject)
+		want.Dimensions[i].Abstain = t09ObservedIndices(decision, fleet, want.Dimensions[i].Abstain)
+	}
+
 	if decision.Status != want.Status {
 		t.Fatalf("%s: status = %v, want %v (err %v, Value %s)", label, decision.Status, want.Status, err, decision.Value)
 	}
@@ -274,6 +290,34 @@ func t09AssertWant(t *testing.T, mc t09MethodCase, row t09Row, decision rpc.Deci
 			t09AssertSourceRefs(t, label, dim.Name+" abstain", dim.Abstain, fleet, dimWant.Abstain)
 		}
 	}
+}
+
+// t09ObservedIndices excludes only explicit decision-complete cancellation,
+// never a faulty or silently missing response. This makes concurrency visible
+// without weakening fixed membership or evidence attribution checks.
+func t09ObservedIndices(decision rpc.Decision, fleet *t09Fleet, indices []int) []int {
+	out := make([]int, 0, len(indices))
+	for _, index := range indices {
+		neutral := false
+		for _, source := range decision.Sources {
+			if source.Source.Name == fleet.names[index] {
+				neutral = errors.Is(source.Exchange.Cause, rpc.ErrDecisionComplete) || errors.Is(source.Answer.Interpretation.Cause, rpc.ErrDecisionComplete)
+				break
+			}
+		}
+		if !neutral {
+			out = append(out, index)
+		}
+	}
+	return out
+}
+
+func t09AllIndices(n int) []int {
+	out := make([]int, n)
+	for i := range out {
+		out[i] = i
+	}
+	return out
 }
 
 // t09AssertSourceRefs requires the group to name exactly the fleet sources at
@@ -421,4 +465,23 @@ func callIntoJSON(ctx context.Context, client *ethguard.Client, method string, p
 		return nil, fmt.Errorf("call %s carried no decision", method)
 	}
 	return result.Decision.Value, nil
+}
+
+// t09ObservedCount preserves every configured slot and allows missing result
+// membership only where execution explicitly ended unnecessary work.
+func t09ObservedCount(t *testing.T, d rpc.Decision, basis int) int {
+	t.Helper()
+	if len(d.Participants) != basis || len(d.Sources) != basis {
+		t.Fatalf("fixed basis lost: %+v", d)
+	}
+	n := basis
+	for _, source := range d.Sources {
+		if errors.Is(source.Exchange.Cause, rpc.ErrDecisionComplete) || errors.Is(source.Answer.Interpretation.Cause, rpc.ErrDecisionComplete) {
+			n--
+		}
+	}
+	if d.Status == rpc.Corroborated && n < basis/2+1 {
+		t.Fatalf("cancelled required votes: %+v", d)
+	}
+	return n
 }

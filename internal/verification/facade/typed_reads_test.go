@@ -26,12 +26,14 @@ import (
 )
 
 // fleet spins up count scripted nodes behind one adapter client.
-func fleet(t *testing.T, count int, opts ...ethguard.Option) (*ethguard.Client, []*rpctest.Node) {
+func fleet(t *testing.T, count int, settings ...ethguard.Config) (*ethguard.Client, []*rpctest.Node) {
 	t.Helper()
 	nodes := make([]*rpctest.Node, 0, count)
-	cfg := config.Config{ChainID: 1}
+	cfg := ethguard.Config{ChainID: 1}
 	for i := range count {
 		node := rpctest.NewNode(1)
+		node.Handle(methods.MethodGetBlockByNumber, defaultReference)
+		node.Handle(methods.MethodGetBlockByHash, referenceByHash)
 		t.Cleanup(node.Close)
 		nodes = append(nodes, node)
 		cfg.Upstreams = append(cfg.Upstreams, config.Upstream{
@@ -39,7 +41,15 @@ func fleet(t *testing.T, count int, opts ...ethguard.Option) (*ethguard.Client, 
 			Endpoint: node.URL(),
 		})
 	}
-	client, err := ethguard.New(cfg, opts...)
+	for _, setting := range settings {
+		if setting.Logger != nil {
+			cfg.Logger = setting.Logger
+		}
+		if setting.Recorder != nil {
+			cfg.Recorder = setting.Recorder
+		}
+	}
+	client, err := ethguard.Open(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,17 +114,7 @@ func txHashOf(tx *ethapi.Transaction) string {
 // passes against honestly-assembled payloads.
 func fixtureBlock(t *testing.T, number int64) json.RawMessage {
 	t.Helper()
-	head := &types.Header{
-		ParentHash:  common.HexToHash("0x0000000000000000000000000000000000000000000000000000000000000001"),
-		UncleHash:   types.EmptyUncleHash,
-		Root:        common.HexToHash("0x0000000000000000000000000000000000000000000000000000000000000002"),
-		TxHash:      types.EmptyTxsHash,
-		ReceiptHash: common.HexToHash("0x0000000000000000000000000000000000000000000000000000000000000003"),
-		Difficulty:  new(big.Int), // post-merge zero; must survive the round-trip
-		Number:      big.NewInt(number),
-		GasLimit:    30_000_000,
-		Time:        5,
-	}
+	head := referenceHeader(uint64(number))
 	block := types.NewBlockWithHeader(head)
 	raw, err := head.MarshalJSON()
 	if err != nil {
@@ -151,12 +151,11 @@ func TestTypedChainIDIsCorroborated(t *testing.T) {
 
 func TestTypedBalanceAtPinsMovingTag(t *testing.T) {
 	client, nodes := fleet(t, 3)
-	const pinned = "0xabc"
+	pinned := headFixtureHash
 	for i, node := range nodes {
-		node.Return("eth_getBlockByNumber", map[string]any{"number": "0x10", "hash": pinned})
+		node.Return("eth_getBlockByNumber", referenceHeader(16))
 		node.Handle("eth_getBalance", func(c rpctest.Call) (any, error) {
-			var tag string
-			if len(c.Params) == 2 && json.Unmarshal(c.Params[1], &tag) == nil && tag == pinned {
+			if len(c.Params) == 2 && referenceHash(c.Params[1]) == pinned {
 				return "0x64", nil
 			}
 			return fmt.Sprintf("0x%x", 100+i), nil // divergence a moving tag would expose
@@ -268,7 +267,7 @@ func TestTypedBlockByHashRejectsAnotherSelfConsistentBlock(t *testing.T) {
 }
 
 func TestTypedBlockNumberMatchesCorroboratedReference(t *testing.T) {
-	client, nodes := fleet(t, 3, ethguard.WithFinalizedAnchoring())
+	client, nodes := fleet(t, 3)
 	fin := fixtureBlock(t, 42)
 	pin := blockHashOf(t, fin)
 	for _, node := range nodes {
@@ -278,7 +277,7 @@ func TestTypedBlockNumberMatchesCorroboratedReference(t *testing.T) {
 				t.Errorf("decode fixture request: %v", err)
 				return nil, err
 			}
-			if tag == "finalized" || strings.EqualFold(tag, pin) {
+			if tag == "latest" || strings.EqualFold(tag, pin) {
 				return fin, nil
 			}
 			return map[string]any{"number": "0x99", "hash": "0xtip"}, nil // divergent tips
@@ -294,7 +293,7 @@ func TestTypedBlockNumberMatchesCorroboratedReference(t *testing.T) {
 		t.Fatal(err)
 	}
 	if height != 42 {
-		t.Fatalf("expected corroborated finalized reference height 42, got %d", height)
+		t.Fatalf("expected corroborated latest reference height 42, got %d", height)
 	}
 }
 
@@ -303,7 +302,7 @@ func TestTypedSurfacesMalformedClass(t *testing.T) {
 	// Passes head normalization (number and hash present) but cannot become
 	// a block: the failure must surface as the typed-boundary class.
 	for _, node := range nodes {
-		node.Return("eth_getBlockByNumber", map[string]any{"number": "0x10", "hash": "0xabc"})
+		node.Return("eth_getBlockByNumber", referenceHeader(16))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -405,12 +404,12 @@ func fixtureReceipt(t testing.TB, txHash ethapi.Hash, height int64) json.RawMess
 			BlockNumber: uint64(height),
 			TxHash:      gethTxHash,
 			TxIndex:     1,
-			BlockHash:   common.HexToHash("0x" + strings.Repeat("11", 32)),
+			BlockHash:   referenceHeader(uint64(height)).Hash(),
 			Index:       0,
 		}},
 		TxHash:            gethTxHash,
 		GasUsed:           21000,
-		BlockHash:         common.HexToHash("0x" + strings.Repeat("11", 32)),
+		BlockHash:         referenceHeader(uint64(height)).Hash(),
 		BlockNumber:       big.NewInt(height),
 		TransactionIndex:  1,
 		EffectiveGasPrice: big.NewInt(1_000_000_000),
@@ -507,7 +506,7 @@ func signedTxFixture(t *testing.T, mined bool) json.RawMessage {
 		obj[field] = json.RawMessage(`null`)
 	}
 	if mined {
-		obj["blockHash"] = json.RawMessage(`"0x3333333333333333333333333333333333333333333333333333333333333333"`)
+		obj["blockHash"] = json.RawMessage(`"` + referenceHeader(16).Hash().Hex() + `"`)
 		obj["blockNumber"] = json.RawMessage(`"0x10"`)
 		obj["blockTimestamp"] = json.RawMessage(`"0x5"`)
 		obj["transactionIndex"] = json.RawMessage(`"0x0"`)
@@ -577,26 +576,23 @@ func TestTypedTransactionByHashRejectsAnotherTransaction(t *testing.T) {
 
 func TestTypedAnchoredStateReads(t *testing.T) {
 	client, nodes := fleet(t, 3)
-	pinned := "0x" + strings.Repeat("11", 32)
+	pinned := headFixtureHash
 	for i, node := range nodes {
-		node.Return("eth_getBlockByNumber", map[string]any{"number": "0x10", "hash": pinned})
+		node.Return("eth_getBlockByNumber", referenceHeader(16))
 		node.Handle("eth_getTransactionCount", func(c rpctest.Call) (any, error) {
-			var tag string
-			if len(c.Params) == 2 && json.Unmarshal(c.Params[1], &tag) == nil && tag == pinned {
+			if len(c.Params) == 2 && referenceHash(c.Params[1]) == pinned {
 				return "0x7", nil
 			}
 			return fmt.Sprintf("0x%x", 10+i), nil // divergence a moving tag would expose
 		})
 		node.Handle("eth_getStorageAt", func(c rpctest.Call) (any, error) {
-			var tag string
-			if len(c.Params) == 3 && json.Unmarshal(c.Params[2], &tag) == nil && tag == pinned {
+			if len(c.Params) == 3 && referenceHash(c.Params[2]) == pinned {
 				return "0x" + strings.Repeat("ab", 32), nil
 			}
 			return "0x" + strings.Repeat("cd", 32), nil
 		})
 		node.Handle("eth_getCode", func(c rpctest.Call) (any, error) {
-			var tag string
-			if len(c.Params) == 2 && json.Unmarshal(c.Params[1], &tag) == nil && tag == pinned {
+			if len(c.Params) == 2 && referenceHash(c.Params[1]) == pinned {
 				return "0x", nil // externally owned account: empty code is valid data
 			}
 			return "0xdead", nil
@@ -623,11 +619,8 @@ func TestTypedAnchoredStateReads(t *testing.T) {
 		for _, call := range node.Calls() {
 			switch call.Method {
 			case "eth_getTransactionCount", "eth_getStorageAt", "eth_getCode":
-				var ref string
-				if err := json.Unmarshal(call.Params[len(call.Params)-1], &ref); err != nil {
-					t.Fatalf("node %d received malformed reference %s", i, call.Params[len(call.Params)-1])
-				}
-				if ref == "latest" || ref == "safe" || ref == "finalized" {
+				ref := referenceHash(call.Params[len(call.Params)-1])
+				if ref != pinned {
 					t.Fatalf("node %d received an unrewritten moving tag %q for %s", i, ref, call.Method)
 				}
 			}
@@ -654,11 +647,11 @@ func TestTypedSuggestGasTipCapTakesMedian(t *testing.T) {
 
 func TestTypedBlockReceiptsAcceptsNumberTagAndHash(t *testing.T) {
 	client, nodes := fleet(t, 3)
-	pin := "0x" + strings.Repeat("11", 32)
+	pin := headFixtureHash
 	txHash := ethapi.Hash("0x" + strings.Repeat("42", 32))
-	raw := fixtureReceipt(t, txHash, 16)
+	raw := receiptAtReference(t, fixtureReceipt(t, txHash, 16))
 	for _, node := range nodes {
-		node.Return("eth_getBlockByNumber", map[string]any{"number": "0x10", "hash": pin})
+		node.Return("eth_getBlockByNumber", referenceHeader(16))
 		node.Handle("eth_getBlockReceipts", func(c rpctest.Call) (any, error) {
 			var ref string
 			if err := json.Unmarshal(c.Params[0], &ref); err != nil {
@@ -701,15 +694,14 @@ func TestTypedBlockReceiptsAcceptsNumberTagAndHash(t *testing.T) {
 func TestTypedBlockReceiptsBindsEarliestAsExplicitHeightZero(t *testing.T) {
 	client, nodes := fleet(t, 3)
 	txHash := ethapi.Hash("0x" + strings.Repeat("42", 32))
-	raw := fixtureReceipt(t, txHash, 0)
+	raw := receiptAtReference(t, fixtureReceipt(t, txHash, 0))
 	for _, node := range nodes {
 		node.Handle("eth_getBlockReceipts", func(c rpctest.Call) (any, error) {
 			var ref string
 			if err := json.Unmarshal(c.Params[0], &ref); err != nil {
-				t.Errorf("decode fixture request: %v", err)
-				return nil, err
+				ref = referenceHash(c.Params[0])
 			}
-			if ref == "0x0" {
+			if ref == referenceHeader(0).Hash().Hex() {
 				return []json.RawMessage{raw}, nil
 			}
 			return nil, fmt.Errorf("unexpected receipts reference %q", ref)
@@ -879,7 +871,7 @@ func TestTypedBlockReceiptsNumberFormAcceptsEmptyBlock(t *testing.T) {
 // anchored reads rewrite moving tags deterministically.
 func headFixture(nodes []*rpctest.Node) {
 	for _, node := range nodes {
-		node.Return("eth_getBlockByNumber", map[string]any{"number": "0x10", "hash": "0xabc"})
+		node.Return("eth_getBlockByNumber", referenceHeader(16))
 	}
 }
 
@@ -888,8 +880,7 @@ func TestTypedCallContractCorroboratesResultsAndMapsReverts(t *testing.T) {
 	headFixture(nodes)
 	for _, node := range nodes {
 		node.Handle("eth_call", func(c rpctest.Call) (any, error) {
-			var tag string
-			if len(c.Params) == 2 && json.Unmarshal(c.Params[1], &tag) == nil && tag == "0xabc" {
+			if len(c.Params) == 2 && referenceHash(c.Params[1]) == headFixtureHash {
 				return "0xdeadbeef", nil
 			}
 			return nil, rpctest.RPCError(-32000, "execution reverted")
@@ -933,8 +924,7 @@ func TestTypedEstimateGasPinsTagAndTakesMedian(t *testing.T) {
 	for i, node := range nodes {
 		want := estimates[i]
 		node.Handle("eth_estimateGas", func(c rpctest.Call) (any, error) {
-			var tag string
-			if len(c.Params) == 2 && json.Unmarshal(c.Params[1], &tag) == nil && tag == "0xabc" {
+			if len(c.Params) == 2 && referenceHash(c.Params[1]) == headFixtureHash {
 				return want, nil
 			}
 			return nil, rpctest.RPCError(-32602, "tag was not pinned")
@@ -959,7 +949,7 @@ func TestTypedFilterLogsPinsTheFilterRange(t *testing.T) {
 	logs := []map[string]any{{
 		"address":          "0x0000000000000000000000000000000000000002",
 		"blockNumber":      "0x10",
-		"blockHash":        "0x00000000000000000000000000000000000000000000000000000000000000ab",
+		"blockHash":        referenceHeader(16).Hash().Hex(),
 		"transactionHash":  "0x00000000000000000000000000000000000000000000000000000000000000cd",
 		"transactionIndex": "0x0",
 		"logIndex":         "0x0",
@@ -973,10 +963,13 @@ func TestTypedFilterLogsPinsTheFilterRange(t *testing.T) {
 			if len(c.Params) != 1 || json.Unmarshal(c.Params[0], &filter) != nil {
 				return nil, rpctest.RPCError(-32602, "expected filter object")
 			}
-			if filter["fromBlock"] == "0x0" && filter["toBlock"] == "0x10" {
+			if filter["fromBlock"] != nil || filter["toBlock"] != nil || filter["blockHash"] == nil {
+				return nil, rpctest.RPCError(-32602, "range not hash-addressed")
+			}
+			if filter["blockHash"] == referenceHeader(16).Hash().Hex() {
 				return logs, nil
 			}
-			return nil, rpctest.RPCError(-32602, "range was not pinned to the corroborated height")
+			return []any{}, nil
 		})
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -1091,7 +1084,7 @@ func TestDecodeTransactionRejectsUnsigned(t *testing.T) {
 func TestTypedRequiresCorroborationWithoutChangingMethodSignatures(t *testing.T) {
 	client, nodes := fleet(t, 2)
 	for _, node := range nodes {
-		node.Return(methods.MethodGetBlockByNumber, map[string]any{"number": "0x10", "hash": "0xabc"})
+		node.Return(methods.MethodGetBlockByNumber, referenceHeader(16))
 	}
 	nodes[0].Return(methods.MethodGetBalance, "0x1")
 	nodes[1].Fail(methods.MethodGetBalance, -32603, "unavailable")
@@ -1142,7 +1135,7 @@ func TestDecodeTypedTransactionAllowsZeroParity(t *testing.T) {
 			obj["gasPrice"] = json.RawMessage(`"0x1"`)
 		}
 		obj["from"] = json.RawMessage(`"` + crypto.PubkeyToAddress(key.PublicKey).Hex() + `"`)
-		obj["blockHash"] = json.RawMessage(`"0x` + strings.Repeat("33", 32) + `"`)
+		obj["blockHash"] = json.RawMessage(`"` + referenceHeader(16).Hash().Hex() + `"`)
 		obj["blockNumber"] = json.RawMessage(`"0x10"`)
 		obj["blockTimestamp"] = json.RawMessage(`"0x5"`)
 		obj["transactionIndex"] = json.RawMessage(`"0x0"`)
