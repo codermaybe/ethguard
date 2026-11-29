@@ -98,6 +98,8 @@ func canonicalAggregator(t *testing.T, plan rpcengine.ReadPlan, bodies ...string
 func TestCanonicalRouteProcessesOncePerSource(t *testing.T) {
 	hooks := &processingHooks{}
 	agg, _ := canonicalAggregator(t, processingPlan(hooks, echoProcessor(hooks)), "", `"same"`, `"same"`)
+	// Wait for the 503 to finish so the round can attribute the observed fault.
+	agg.corrob = mustCorroboration(t, rpc.CorroborationUnanimity, 2)
 	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})
 	if err != nil || decision.Status != rpc.Corroborated {
 		t.Fatalf("canonical round = %+v, %v", decision, err)

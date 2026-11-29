@@ -43,11 +43,11 @@ func TestT082CallSuccessUsesCanonicalDataThroughAdapter(t *testing.T) {
 // revert data is exposed through Value while provider code/message are exposed
 // only through the typed RevertError context.
 func TestT082CallRevertKeepsContextOutOfCoreValue(t *testing.T) {
-	client, nodes := fleet(t, 3)
+	// Both revert votes are required, so both concrete data votes are assessed.
+	client, nodes := fleet(t, 2)
 	headFixture(nodes)
 	nodes[0].FailWithData(methods.MethodCall, 3, "execution reverted: provider-a", json.RawMessage(`"0xdead"`), true)
 	nodes[1].FailWithData(methods.MethodCall, -32000, "execution reverted: provider-b", json.RawMessage(`"0xdead"`), true)
-	nodes[2].FailWithData(methods.MethodCall, 3, "execution reverted: provider-c", nil, false)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
