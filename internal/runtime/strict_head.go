@@ -184,7 +184,7 @@ func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool
 		candidate.Hash, candidate.Height = hash, height
 		refs := make([]rpc.SourceRef, len(members))
 		for i, member := range members {
-			refs[i] = aggregator.SourceRefOf(member)
+			refs[i] = member.Ref()
 		}
 		err = rpcengine.ValidateReferenceEvidence(purpose, rpcengine.FreezeBasis(refs, snap), tag, candidate)
 		if err == nil {

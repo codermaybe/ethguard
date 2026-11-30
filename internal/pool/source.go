@@ -282,6 +282,14 @@ func (s *Source) URL() string { return s.url }
 // Immutable after construction; no lock required.
 func (s *Source) ID() string { return s.id }
 
+// Ref returns this source's immutable identity, or the zero reference for nil.
+func (s *Source) Ref() rpc.SourceRef {
+	if s == nil {
+		return rpc.SourceRef{}
+	}
+	return rpc.SourceRef{Name: s.name, URL: s.url, ID: s.id}
+}
+
 // Subscribe opens an optional streaming capability on this source. Unary
 // transports remain unchanged; adapters without a subscription capability
 // return a local error before any notification state is created.

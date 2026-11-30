@@ -227,7 +227,7 @@ func attemptClassifier(verdicts []rpcengine.SourceVerdict) func(pool.Emission) b
 		if errors.Is(emission.Response.Err(), rpc.ErrDecisionComplete) {
 			return true
 		}
-		v, ok := index[SourceRefOf(emission.Src).ID]
+		v, ok := index[emission.Src.Ref().ID]
 		if !ok || v.Method.State == rpc.InterpretationInternalFailure || v.Method.State == rpc.InterpretationExcluded {
 			return true
 		}

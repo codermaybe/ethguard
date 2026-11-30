@@ -287,7 +287,7 @@ func (e *StrictHeadEstablishment) lookupParent(ctx context.Context, members []*p
 				if err != nil {
 					message = err.Error()
 				}
-				capture.Record("dependency", "eth_getBlockByHash", aggregator.SourceRefOf(src), raw, message)
+				capture.Record("dependency", "eth_getBlockByHash", src.Ref(), raw, message)
 			}
 			var node reference.PathNode
 			if err == nil {

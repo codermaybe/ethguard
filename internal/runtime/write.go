@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/aggregator"
 	"github.com/codermaybe/ethguard/internal/ethobject/transaction"
 	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/internal/pool"
@@ -57,7 +56,7 @@ func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte) (*rpc.WriteDecisi
 	collector := sourcecapture.CollectorFromContext(ctx)
 	for i := range emissions {
 		emission := &emissions[i]
-		source := aggregator.SourceRefOf(emission.Src)
+		source := emission.Src.Ref()
 		if collector != nil {
 			errText := ""
 			if emission.Response.Err() != nil {
@@ -85,7 +84,7 @@ func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte) (*rpc.WriteDecisi
 	for _, member := range members {
 		if !seen[member.ID()] {
 			answers = append(answers, rpc.SourceAnswer{SourceSummary: rpc.SourceSummary{
-				Source: rpc.SourceRef{ID: member.ID(), Name: member.Name(), URL: member.URL()}, Relation: rpc.VerdictAbsent,
+				Source: member.Ref(), Relation: rpc.VerdictAbsent,
 			}})
 		}
 	}

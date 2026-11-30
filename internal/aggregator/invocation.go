@@ -181,7 +181,7 @@ type earlyExit struct {
 func beginInvocation(snap rpcengine.Corroboration, members []*pool.Source, capture *sourcecapture.Capture, requireCorroboration bool) rpcengine.Invocation {
 	refs := make([]rpc.SourceRef, 0, len(members))
 	for _, member := range members {
-		refs = append(refs, SourceRefOf(member))
+		refs = append(refs, member.Ref())
 	}
 	opts := []rpcengine.InvocationOption{rpcengine.WithInvocationCapture(capture)}
 	if requireCorroboration {
@@ -206,7 +206,7 @@ func (a *Aggregator) collectPhase(state *invocationState, members []*pool.Source
 			call := func(ctx context.Context, method string, params []any) (json.RawMessage, error) {
 				raw, err := a.pool.CallSource(ctx, src, method, params)
 				if state.collector != nil {
-					state.collector.Record("dependency", method, SourceRefOf(src), raw, evidenceError(ctx, err))
+					state.collector.Record("dependency", method, src.Ref(), raw, evidenceError(ctx, err))
 				}
 				return raw, err
 			}
@@ -249,7 +249,7 @@ func (a *Aggregator) collectPhase(state *invocationState, members []*pool.Source
 func (state *invocationState) finalizeHealth() {
 	verdicts := verdictIndexByID(state.verdicts)
 	for _, emission := range state.emissions {
-		v, ok := verdicts[SourceRefOf(emission.Src).ID]
+		v, ok := verdicts[emission.Src.Ref().ID]
 		if !ok || v.Method.State == rpc.InterpretationInternalFailure {
 			emission.FinalizeHealth(nil)
 			continue
@@ -287,7 +287,7 @@ func (a *Aggregator) runPerSourceStage(state *invocationState, stage func(i int)
 // routes produce.
 func (state *invocationState) recordAdmissionFault(i int, cause error) {
 	if state.collector != nil {
-		state.collector.Record("admission", state.preparedMethod, SourceRefOf(state.emissions[i].Src), nil, evidenceError(state.ctx, cause))
+		state.collector.Record("admission", state.preparedMethod, state.emissions[i].Src.Ref(), nil, evidenceError(state.ctx, cause))
 	}
 	judgment := rpc.InterpretationRejected
 	if errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) {
@@ -325,7 +325,7 @@ func (a *Aggregator) admitPhase(state *invocationState) {
 	// recorded as separate stages below.
 	if state.collector != nil {
 		for _, emission := range state.emissions {
-			source := SourceRefOf(emission.Src)
+			source := emission.Src.Ref()
 			state.collector.Record("response", state.preparedMethod, source, emission.Response.Answer.Result, evidenceError(state.ctx, emission.Response.Err()))
 		}
 		if state.collectErr != nil {
@@ -452,7 +452,7 @@ func (a *Aggregator) sameSourceCaller(state *invocationState, i int) rpc.Admissi
 	return func(callCtx context.Context, method string, params []any) (json.RawMessage, error) {
 		raw, callErr := a.pool.CallSource(callCtx, state.emissions[i].Src, method, params)
 		if state.collector != nil {
-			source := SourceRefOf(state.emissions[i].Src)
+			source := state.emissions[i].Src.Ref()
 			state.collector.Record("dependency", method, source, raw, evidenceError(callCtx, callErr))
 		}
 		return raw, callErr

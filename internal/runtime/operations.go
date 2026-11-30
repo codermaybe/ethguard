@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/codermaybe/ethguard/internal/aggregator"
 	"github.com/codermaybe/ethguard/internal/pool"
 	"github.com/codermaybe/ethguard/internal/rpcengine"
 	"github.com/codermaybe/ethguard/internal/subscription"
@@ -63,7 +62,7 @@ func (r *Runtime) Sources() []SourceSnapshot {
 	sources := r.pool.Sources()
 	snapshots := make([]SourceSnapshot, len(sources))
 	for i, source := range sources {
-		snapshots[i] = SourceSnapshot{Source: aggregator.SourceRefOf(source), Health: source.Health()}
+		snapshots[i] = SourceSnapshot{Source: source.Ref(), Health: source.Health()}
 	}
 	return snapshots
 }
@@ -89,7 +88,7 @@ func (r *Runtime) Sample(ctx context.Context, method string, params []any) ([]rp
 	emissions, err := r.pool.Collect(ctx, method, frozen, pool.CollectOptions{Timeout: r.collectTimeout})
 	observations := make([]rpc.Observation, len(emissions))
 	for i, emission := range emissions {
-		observations[i] = rpc.Observation{Attempted: emission.Attempted, Source: aggregator.SourceRefOf(emission.Src), Response: emission.Response.Clone()}
+		observations[i] = rpc.Observation{Attempted: emission.Attempted, Source: emission.Src.Ref(), Response: emission.Response.Clone()}
 	}
 	return observations, err
 }

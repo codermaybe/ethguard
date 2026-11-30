@@ -23,16 +23,7 @@ import (
 // ObservationFromEmission projects one emission into the observation the
 // pipeline resolves against, retaining its response and method evidence.
 func ObservationFromEmission(emission pool.Emission) rpc.Observation {
-	return rpc.Observation{Attempted: emission.Attempted, Source: SourceRefOf(emission.Src), Response: emission.Response, Evidence: emission.Evidence}
-}
-
-// SourceRefOf copies a pool source's identity for evidence records; a nil
-// source (an unattempted emission) yields the zero reference.
-func SourceRefOf(src *pool.Source) rpc.SourceRef {
-	if src == nil {
-		return rpc.SourceRef{}
-	}
-	return rpc.SourceRef{Name: src.Name(), URL: src.URL(), ID: src.ID()}
+	return rpc.Observation{Attempted: emission.Attempted, Source: emission.Src.Ref(), Response: emission.Response, Evidence: emission.Evidence}
 }
 
 // RoundHasUsable reports whether a fan-out produced anything a resolution

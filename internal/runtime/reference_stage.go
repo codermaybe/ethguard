@@ -47,7 +47,7 @@ func (s *ReferenceStage) memberRefs() []rpc.SourceRef {
 	members := s.pool.VotingMembers()
 	refs := make([]rpc.SourceRef, 0, len(members))
 	for _, member := range members {
-		refs = append(refs, aggregator.SourceRefOf(member))
+		refs = append(refs, member.Ref())
 	}
 	return refs
 }
@@ -153,7 +153,7 @@ func captureEmission(invocation rpcengine.Invocation, emissions []pool.Emission,
 			errText = emission.Response.Err().Error()
 		}
 		value := emission.Response.Answer.Result
-		capture.Record("response", anchorMethodName, aggregator.SourceRefOf(emission.Src), value, errText)
+		capture.Record("response", anchorMethodName, emission.Src.Ref(), value, errText)
 	}
 	if collectErr != nil {
 		capture.Record("collect", anchorMethodName, rpc.SourceRef{}, nil, collectErr.Error())

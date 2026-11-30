@@ -149,7 +149,7 @@ func TestPoolCloseAfterFreezePreservesUnattemptedMembers(t *testing.T) {
 				t.Fatalf("frozen membership lost: %+v", decision)
 			}
 			for i, source := range decision.Sources {
-				if source.Source != SourceRefOf(members[i]) || source.Attempted || source.Relation != rpc.VerdictAbsent || source.Exchange != (rpc.Exchange{}) || source.Answer != (rpc.AnswerSummary{}) {
+				if source.Source != members[i].Ref() || source.Attempted || source.Relation != rpc.VerdictAbsent || source.Exchange != (rpc.Exchange{}) || source.Answer != (rpc.AnswerSummary{}) {
 					t.Fatalf("unvisited member acquired response facts: %+v", source)
 				}
 				if health := members[i].Health(); health.Successes != 0 || health.Failures != 0 {
