@@ -18,7 +18,7 @@ EthGuard 生产使用自研 WSS。它是面向 Ethereum JSON-RPC 的窄领域客
 | --- | --- |
 | [wss.go](wss.go)、[capability.go](capability.go) | WSS 入口与装配。拨号取得一条连接，再交给共享双工核。 |
 | [adapters/native](adapters/native) | 自研握手、帧、物理连接及对应白盒测试。`native.DialRaw` 和原始连接类型归此包，采集工具直接使用该入口。 |
-| [../streamrpc](../streamrpc) | WSS 与 IPC 共用的双工 RPC 实现，负责请求 ID、pending、订阅通知、清理和失败分发。适配点是现有的 `MessageConn`。 |
+| [../jsonrpc/streamrpc](../jsonrpc/streamrpc) | WSS 与 IPC 共用的双工 RPC 实现，负责请求 ID、pending、订阅通知、清理和失败分发。适配点是现有的 `MessageConn`。 |
 | [coder 对照与外部实现矩阵](adapters/coder)、[Gorilla 对端](gorilla_interop_test.go) | coder 目录是纯测试包，通过现有入口运行固定版本对照、候选实验与互操作矩阵；Gorilla 独立对端保留根包。 |
 | [testdata](testdata) | coder 的隔离补丁、库内回归和独立评审包，是可重建的实验输入。 |
 
@@ -30,7 +30,7 @@ EthGuard 生产使用自研 WSS。它是面向 Ethereum JSON-RPC 的窄领域客
 
 ### 1. 先稳定 WSS 与 IPC 共用的消息合同
 
-原先的写入布尔值表示本地至少写出了一些字节，同时被用来推断连接可否复用和取消建流后如何清理。第三方整消息写接口无法提供同样的字节进度。共享核收敛成 `WriteSkipped`、`WriteComplete`、`WriteFailed`，分别表达无损写前取消、完整消息本地写完、写失败且连接须退役。失败路径保留已经关联的回答，未知订阅 ID 仍按已发送事实决定是否退役，连接断开后的重建由 pool 和订阅 owner 负责。 [共享消息接口](../streamrpc/streamrpc.go) · [写结果回归](../streamrpc/write_outcome_test.go)
+原先的写入布尔值表示本地至少写出了一些字节，同时被用来推断连接可否复用和取消建流后如何清理。第三方整消息写接口无法提供同样的字节进度。共享核收敛成 `WriteSkipped`、`WriteComplete`、`WriteFailed`，分别表达无损写前取消、完整消息本地写完、写失败且连接须退役。失败路径保留已经关联的回答，未知订阅 ID 仍按已发送事实决定是否退役，连接断开后的重建由 pool 和订阅 owner 负责。 [共享消息接口](../jsonrpc/streamrpc/streamrpc.go) · [写结果回归](../jsonrpc/streamrpc/write_outcome_test.go)
 
 ### 2. 用三方对照分辨库行为和项目合同
 

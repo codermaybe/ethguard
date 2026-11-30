@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/codermaybe/ethguard/internal/testkit/wsscontract"
-	"github.com/codermaybe/ethguard/internal/transport/streamrpc"
+	"github.com/codermaybe/ethguard/internal/transport/jsonrpc/streamrpc"
 	"net"
 	"strings"
 	"testing"

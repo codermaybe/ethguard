@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/transport"
-	"github.com/codermaybe/ethguard/internal/transport/streamrpc"
+	"github.com/codermaybe/ethguard/internal/transport/jsonrpc/streamrpc"
 )
 
 const maxWriteWait = 30 * time.Second

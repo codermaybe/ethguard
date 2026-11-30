@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/transport"
-	"github.com/codermaybe/ethguard/internal/transport/streamrpc"
+	"github.com/codermaybe/ethguard/internal/transport/jsonrpc/streamrpc"
 )
 
 func newPipeConn(t *testing.T) (*Conn, net.Conn) {

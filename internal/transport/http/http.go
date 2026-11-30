@@ -1,7 +1,7 @@
 // Package http implements EthGuard's native HTTP JSON-RPC transport adapter.
 //
 // It implements the HTTP contract in docs/design/transport-contract.md on top
-// of net/http and internal/transport/rpcwire: strict response validation, project-owned
+// of net/http and internal/transport/jsonrpc/rpcwire: strict response validation, project-owned
 // error capabilities, bounded reads with context-first precedence, idempotent
 // Close that rejects new calls, and no automatic JSON-RPC retry or replay.
 //
@@ -23,7 +23,7 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/limits"
 	"github.com/codermaybe/ethguard/internal/transport"
-	"github.com/codermaybe/ethguard/internal/transport/rpcwire"
+	"github.com/codermaybe/ethguard/internal/transport/jsonrpc/rpcwire"
 	"github.com/codermaybe/ethguard/rpc"
 )
 

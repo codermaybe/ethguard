@@ -25,7 +25,7 @@ const modulePath = "github.com/codermaybe/ethguard"
 var allowedInternalImports = map[string]string{
 	modulePath + "/internal/limits":                        "response-size bound shared with HTTP",
 	modulePath + "/internal/transport":                     "transport Port and neutral sentinels",
-	modulePath + "/internal/transport/streamrpc":           "shared duplex RPC owner",
+	modulePath + "/internal/transport/jsonrpc/streamrpc":   "shared duplex RPC owner",
 	modulePath + "/internal/transport/wss/adapters/native": "owned handshake, frames and physical connection",
 }
 

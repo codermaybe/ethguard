@@ -37,7 +37,7 @@ import (
 	gethadapter "github.com/codermaybe/ethguard/internal/testkit/gethoracle"
 	"github.com/codermaybe/ethguard/internal/transport"
 	nativehttp "github.com/codermaybe/ethguard/internal/transport/http"
-	"github.com/codermaybe/ethguard/internal/transport/rpcwire"
+	"github.com/codermaybe/ethguard/internal/transport/jsonrpc/rpcwire"
 	"github.com/codermaybe/ethguard/rpc"
 )
 

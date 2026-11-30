@@ -5,8 +5,8 @@ adapter 文件已存在；本文不再保留完成阶段的逐提交计划，也
 或依赖清理均已完成。
 
 本文件拥有 WSS wire、物理连接生命周期和实现范围；共享双工状态机由
-`internal/transport/streamrpc` 实现，合同归 [transport-contract.md](transport-contract.md)。JSON-RPC 语义由
-`internal/transport/rpcwire` 独占。订阅聚合由 [subscription-contract.md](subscription-contract.md)
+`internal/transport/jsonrpc/streamrpc` 实现，合同归 [transport-contract.md](transport-contract.md)。JSON-RPC 语义由
+`internal/transport/jsonrpc/rpcwire` 独占。订阅聚合由 [subscription-contract.md](subscription-contract.md)
 拥有；真实 provider 的 dated observations 与未观察项由
 [wss-provider-evidence.md](wss-provider-evidence.md) 拥有，不能反向扩大兼容性承诺。
 
@@ -25,7 +25,7 @@ adapter 文件已存在；本文不再保留完成阶段的逐提交计划，也
   只有关联到当前请求的完整消息才能形成该请求的回答；未知ID和通知不能冒充它。
   取消时保留已经关联的回答，最终错误仍由context决定；等待响应或发送前取消不影响其他调用，实际写中故障按下文终止连接。
 - **依赖规则。** 自有生产 wire 层只依赖 Go 标准库与项目内部包
-  （`internal/limits`、`internal/transport`、`internal/transport/streamrpc` 与自研 `internal/transport/wss/adapters/native`），
+  （`internal/limits`、`internal/transport`、`internal/transport/jsonrpc/streamrpc` 与自研 `internal/transport/wss/adapters/native`），
   不得导入或链接第三方 WebSocket 库。`dependencies_test.go` 约束 WSS 包的
   import/link 边界。根包 `gorilla_interop_test.go` 是测试 peer，`adapters/coder/gorilla_message_contract_test.go` 与 `adapters/coder/coder_message_contract_test.go` 分别提供固定版本的测试专用 MessageConn；coder 目录为纯测试包，都不改变生产拨号。
   默认构建不链接 `ethclient` 的既有架构门不变。**范围区别**：`go.mod` 仍列有 gorilla，
@@ -42,7 +42,7 @@ adapter 文件已存在；本文不再保留完成阶段的逐提交计划，也
 | 帧编解码 | `adapters/native/websocket_frame.go` | 帧头、mask、opcode/RSV、fragmentation、UTF-8、close code、双重限制 |
 | 连接与生命周期 | `adapters/native/websocket_connection.go` | 单 reader、控制帧自处理、写串行化、read limit 分类、关闭语义；原始拨号入口 `native.DialRaw` |
 | adapter 绑定 | `wss.go` | 拨号与 shared streamrpc 薄装配；无独立 RPC 状态 |
-| 共享双工核 | `../streamrpc/{transport,notification,subscription}.go` | pending demux、通知预算／租约、setup 清理、graceful／abort |
+| 共享双工核 | `../jsonrpc/streamrpc/{transport,notification,subscription}.go` | pending demux、通知预算／租约、setup 清理、graceful／abort |
 
 分层保持独立；不以阶段编号、migration 文件或临时并行 wire 栈代替职责划分。
 
@@ -176,9 +176,9 @@ Subscribe 的调用 context 只约束建立；直接 OpenNotificationStream 的 
 | Upgrade、TLS、非 101、坏头、超时/取消、重定向/未协商扩展拒绝 | `adapters/native/websocket_handshake_test.go`、`adapters/native/websocket_handshake_ipv6_test.go` |
 | RFC6455、malformed、长度/UTF-8/read limit、分片 | `adapters/native/websocket_frame_test.go`、`adapters/native/websocket_frame_fuzz_test.go` |
 | 单 reader、控制帧、写串行化与连接失败 | `adapters/native/websocket_connection_test.go`、`adapters/native/write_wedge_test.go` |
-| pending demux、取消、Close、不重放、presence 与通知隔离 | `../streamrpc/{call_contract,lifecycle,message_conn_contract}_test.go`；WSS `wss_contract_test.go`、`lifecycle_test.go`、`notification_test.go` 保留真实连接验证 |
-| 通知版本/形状/presence、原文所有权、FIFO终态、unary隔离、建立失败清理 | `internal/transport/rpcwire/notification_test.go`、`../streamrpc/notification_protocol_test.go` |
-| 通知字节/条数上限、pre-bind总额、租约交接、生产失败后主动释放 | `../streamrpc/notification_budget_test.go`、`../streamrpc/notification_pending_test.go`；历史验收不替代各次变更检查 |
+| pending demux、取消、Close、不重放、presence 与通知隔离 | `../jsonrpc/streamrpc/{call_contract,lifecycle,message_conn_contract}_test.go`；WSS `wss_contract_test.go`、`lifecycle_test.go`、`notification_test.go` 保留真实连接验证 |
+| 通知版本/形状/presence、原文所有权、FIFO终态、unary隔离、建立失败清理 | `internal/transport/jsonrpc/rpcwire/notification_test.go`、`../jsonrpc/streamrpc/notification_protocol_test.go` |
+| 通知字节/条数上限、pre-bind总额、租约交接、生产失败后主动释放 | `../jsonrpc/streamrpc/notification_budget_test.go`、`../jsonrpc/streamrpc/notification_pending_test.go`；历史验收不替代各次变更检查 |
 | 外部实现互操作 | 根包 `gorilla_interop_test.go`；共享 `internal/testkit/wsscontract` 套件由 `adapters/native/experiment_contract_test.go` 与 `adapters/coder/three_wire_matrix_test.go` 分别注册自研和外部实现行；`adapters/coder/backend_experiment_test.go` 分开执行回环与授权端点；测试 peer 不能充当真实 provider 证据 |
 
 ## 5. 不变量清单

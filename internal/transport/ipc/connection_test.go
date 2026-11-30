@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/transport"
-	"github.com/codermaybe/ethguard/internal/transport/streamrpc"
+	"github.com/codermaybe/ethguard/internal/transport/jsonrpc/streamrpc"
 )
 
 func pipeConn(t *testing.T, limit int64) (*Conn, net.Conn) {

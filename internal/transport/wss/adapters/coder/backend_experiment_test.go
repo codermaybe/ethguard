@@ -7,7 +7,7 @@ import (
 	"fmt"
 	coder "github.com/coder/websocket"
 	"github.com/codermaybe/ethguard/internal/testkit/wsscontract"
-	"github.com/codermaybe/ethguard/internal/transport/streamrpc"
+	"github.com/codermaybe/ethguard/internal/transport/jsonrpc/streamrpc"
 	"github.com/codermaybe/ethguard/internal/transport/wss/adapters/native"
 	"net/http"
 	"net/http/httptrace"

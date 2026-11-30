@@ -9,7 +9,7 @@ import (
 
 	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/config"
-	"github.com/codermaybe/ethguard/internal/transport/rpcwire"
+	"github.com/codermaybe/ethguard/internal/transport/jsonrpc/rpcwire"
 	"github.com/codermaybe/ethguard/rpc"
 )
 

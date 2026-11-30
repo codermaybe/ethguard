@@ -8,7 +8,7 @@ import (
 	"fmt"
 
 	"github.com/codermaybe/ethguard/internal/transport"
-	"github.com/codermaybe/ethguard/internal/transport/rpcwire"
+	"github.com/codermaybe/ethguard/internal/transport/jsonrpc/rpcwire"
 )
 
 // WriteOutcome reports the disposition of one complete-message write.

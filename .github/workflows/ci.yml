@@ -163,7 +163,7 @@ jobs:
       - name: go vet
         run: go vet ./...
       - name: shared duplex and IPC contracts
-        run: go test -race ./internal/transport/streamrpc ./internal/transport/ipc
+        run: go test -race ./internal/transport/jsonrpc/streamrpc ./internal/transport/ipc
       - name: geth adapter contracts
         run: go test -race ./ethadapter
       - name: real Windows named pipe integration
@@ -195,7 +195,7 @@ jobs:
             exit 1
           fi
       - name: native transport and oracle tests
-        run: go test ./internal/testkit/gethoracle ./internal/transport/http/... ./internal/transport/streamrpc/... ./internal/transport/wss/... ./internal/transport/ipc/...
+        run: go test ./internal/testkit/gethoracle ./internal/transport/http/... ./internal/transport/jsonrpc/streamrpc/... ./internal/transport/wss/... ./internal/transport/ipc/...
 
   # Scheduled fuzzing exercises untrusted JSON and WebSocket frame parsers
   # outside the pull-request critical path. Any discovered input is emitted by
@@ -214,7 +214,7 @@ jobs:
       - name: JSON safety
         run: go test ./internal/jsonsafe -run=^$ -fuzz=FuzzValidateClassifies -fuzztime=1000000x -parallel=2 -timeout=10m
       - name: JSON-RPC response decoder
-        run: go test ./internal/transport/rpcwire -run=^$ -fuzz=FuzzDecodeResponse -fuzztime=1000000x -parallel=2 -timeout=10m
+        run: go test ./internal/transport/jsonrpc/rpcwire -run=^$ -fuzz=FuzzDecodeResponse -fuzztime=1000000x -parallel=2 -timeout=10m
       - name: WebSocket frame stream
         run: go test ./internal/transport/wss/adapters/native -run=^$ -fuzz=FuzzFrameStream -fuzztime=1000000x -parallel=2 -timeout=10m
       - name: WebSocket frame writer
@@ -242,7 +242,7 @@ jobs:
           name: fuzz-corpus-${{ github.run_id }}
           path: |
             internal/jsonsafe/testdata/fuzz/
-            internal/transport/rpcwire/testdata/fuzz/
+            internal/transport/jsonrpc/rpcwire/testdata/fuzz/
             internal/transport/wss/adapters/native/testdata/fuzz/
             internal/transport/ipc/testdata/fuzz/
             internal/ethobject/accesslist/testdata/fuzz/

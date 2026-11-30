@@ -14,7 +14,7 @@ func TestIPCProductionDependenciesStayAtTheWireBoundary(t *testing.T) {
 	const module = "github.com/codermaybe/ethguard"
 	allowed := map[string]bool{
 		module + "/internal/endpoint": true, module + "/internal/jsonsafe": true, module + "/internal/limits": true,
-		module + "/internal/transport": true, module + "/internal/transport/streamrpc": true,
+		module + "/internal/transport": true, module + "/internal/transport/jsonrpc/streamrpc": true,
 	}
 	entries, err := os.ReadDir(".")
 	if err != nil {

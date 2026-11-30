@@ -141,13 +141,13 @@ func LoadFile(path string, opts ...Option) (*Client, error)
   - 单源 `IPC` 或单源 `WSS` 客户端，走单源 `Forwarded` 订阅路径。
 - 内部哨兵 `pool.ErrNoWSSSource` 迁移为语义准确的 `pool.ErrNoSubscriptionSource`（无外部公开包依赖，随受影响内部调用者一并更新）。
 
-### 4.2 共享双工 JSON-RPC 内核（`internal/transport/streamrpc`）
+### 4.2 共享双工 JSON-RPC 内核（`internal/transport/jsonrpc/streamrpc`）
 
-在已验收的 `rpcwire.DecodeSubscriptionNotification` 基础上，将 `internal/transport/wss/wss.go` 中传输无关的双工 RPC 状态机抽为独立切片 `internal/transport/streamrpc`：
+在已验收的 `rpcwire.DecodeSubscriptionNotification` 基础上，原 `internal/transport/wss/wss.go` 中的双工 RPC 状态机已抽成独立包，现位于 `internal/transport/jsonrpc/streamrpc`：
 
 - **职责划分**：
-  - `internal/transport/rpcwire`：独占 JSON-RPC 2.0 请求编码、响应校验、协议错误 presence 与 `DecodeSubscriptionNotification`；
-  - `internal/transport/streamrpc`：独占 `pending` 表、request-ID demux、`NotificationStream`、有界队列与 `Release` 租约、pre-bind 未知 ID 缓冲与预算、setup 取消清理、graceful `Close` / `drainCloseIfSettled` / `abort` 及 `ChainID`；**严禁 import `wss` 或 `ipc`**，不负责自动重连或重放；
+  - `internal/transport/jsonrpc/rpcwire`：独占 JSON-RPC 2.0 请求编码、响应校验、协议错误 presence 与 `DecodeSubscriptionNotification`；
+  - `internal/transport/jsonrpc/streamrpc`：独占 `pending` 表、request-ID demux、`NotificationStream`、有界队列与 `Release` 租约、pre-bind 未知 ID 缓冲与预算、setup 取消清理、graceful `Close` / `drainCloseIfSettled` / `abort` 及 `ChainID`；**严禁 import `wss` 或 `ipc`**，不负责自动重连或重放；
   - `internal/transport/wss`：保留生产入口、能力与共享核装配；RFC6455 握手、帧 codec、控制帧与物理 `Conn` 及其白盒测试归 `internal/transport/wss/adapters/native`；coder 对照与候选实验归 `adapters/coder` 纯测试包，补丁保留根包 `testdata`。
   - `internal/transport/ipc`：保留平台拨号、有界 JSON 帧扫描器与物理 `Conn` + 薄包装。
 

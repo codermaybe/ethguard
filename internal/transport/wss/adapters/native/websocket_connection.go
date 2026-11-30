@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/transport"
-	"github.com/codermaybe/ethguard/internal/transport/streamrpc"
+	"github.com/codermaybe/ethguard/internal/transport/jsonrpc/streamrpc"
 )
 
 // controlWriteTimeout bounds the replies the reader sends outside any call

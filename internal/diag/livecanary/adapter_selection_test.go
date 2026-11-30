@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard"
-	"github.com/codermaybe/ethguard/internal/transport/rpcwire"
+	"github.com/codermaybe/ethguard/internal/transport/jsonrpc/rpcwire"
 )
 
 // Clients admitted for execution use native HTTP.

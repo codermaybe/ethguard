@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/transport"
-	"github.com/codermaybe/ethguard/internal/transport/rpcwire"
+	"github.com/codermaybe/ethguard/internal/transport/jsonrpc/rpcwire"
 )
 
 func TestInvalidNotificationVersionDrainsStreamAndPreservesUnary(t *testing.T) {

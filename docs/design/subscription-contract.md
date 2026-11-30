@@ -236,7 +236,7 @@ pool.Source.Call保留真实Response，CallContext仅投影，不从raw/error重
 
 ## 9. 验证与实现入口
 
-internal/subscription 是 Head/Logs/Receipts 唯一 owner，拥有状态机、worker、队列、session、恢复、内容证明与交付。它通过注入能力编排，不拥有连接实现；Source 接口与固定成员快照回调由 root 的 Client 生命周期适配提供，允许消费中立 transport port，禁止依赖 pool/runtime/methods/具体 transport。root 保留公开入口、稳定类型 alias、默认策略构造及外围交付生命周期登记，view 复用同一执行。私有 contentSubscription[E] 为 Logs/Receipts 共用 typed FIFO、版本提交、预算、实际任务、审计及 Close 完成屏障；具体流各自拥有过滤、证明与重试，receipts 共用 internal/rpcengine 的规范值裁决。共享 FilterQuery 冻结与拼写兼容属于 ethobject/log；unary 保留未知扩展和精确数值，stream 编译时拒绝未知扩展。白盒测试随 owner 移动，公开客户端验收留 root/verification。双工 notification 的缓存与租约由 internal/transport/streamrpc 拥有，注入来源透传中立有界订阅能力并保留真实 Response。
+internal/subscription 是 Head/Logs/Receipts 唯一 owner，拥有状态机、worker、队列、session、恢复、内容证明与交付。它通过注入能力编排，不拥有连接实现；Source 接口与固定成员快照回调由 root 的 Client 生命周期适配提供，允许消费中立 transport port，禁止依赖 pool/runtime/methods/具体 transport。root 保留公开入口、稳定类型 alias、默认策略构造及外围交付生命周期登记，view 复用同一执行。私有 contentSubscription[E] 为 Logs/Receipts 共用 typed FIFO、版本提交、预算、实际任务、审计及 Close 完成屏障；具体流各自拥有过滤、证明与重试，receipts 共用 internal/rpcengine 的规范值裁决。共享 FilterQuery 冻结与拼写兼容属于 ethobject/log；unary 保留未知扩展和精确数值，stream 编译时拒绝未知扩展。白盒测试随 owner 移动，公开客户端验收留 root/verification。双工 notification 的缓存与租约由 internal/transport/jsonrpc/streamrpc 拥有，注入来源透传中立有界订阅能力并保留真实 Response。
 
 反例覆盖共同祖先支持、迟到合票、会话撤票、完整 gap/reorg、证人替换、未知跳高与恢复活性、发布原子性、审计前缀/期限、慢消费者、长期保留、图缩容、并发关闭和 WSS pre-bind/原文释放。合成对象测试、完整 Header、真实本地 WSS peer、Anvil 和真实 provider 是不同证据层；本轮没有新增 Anvil 或 provider 采集。
 

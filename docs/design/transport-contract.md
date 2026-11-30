@@ -26,7 +26,7 @@
 
 ### 共享双工连接合同
 
-`internal/transport/streamrpc` 独占双工 RPC pending/demux、通知队列与租约、绑定前缓存、建立取消及 graceful/abort；只依赖 `rpcwire`、中立 Port 与 `rpc`。WSS 和 IPC 通过 `MessageConn` 提供独立消息字节、物理写锁和立即 Close。
+`internal/transport/jsonrpc/streamrpc` 独占双工 RPC pending/demux、通知队列与租约、绑定前缓存、建立取消及 graceful/abort；只依赖 `rpcwire`、中立 Port 与 `rpc`。WSS 和 IPC 通过 `MessageConn` 提供独立消息字节、物理写锁和立即 Close。
 
 `WriteMessage(ctx, payload) (WriteOutcome, error)` 明确区分连接处置，不报告物理字节数，也不保证远端收到或执行：
 

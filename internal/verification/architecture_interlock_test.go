@@ -275,13 +275,13 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 					t.Errorf("%s imports %s; WSS owns only the raw-call transport seam", pkg.ImportPath, banned)
 				}
 			}
-		case modulePath + "/internal/transport/streamrpc":
+		case modulePath + "/internal/transport/jsonrpc/streamrpc":
 			for _, imp := range pkg.Imports {
 				if !strings.Contains(strings.Split(imp, "/")[0], ".") {
 					continue
 				}
 				switch imp {
-				case modulePath + "/internal/transport/rpcwire", modulePath + "/internal/transport", modulePath + "/rpc":
+				case modulePath + "/internal/transport/jsonrpc/rpcwire", modulePath + "/internal/transport", modulePath + "/rpc":
 				default:
 					t.Errorf("streamrpc imports %s; duplex RPC must depend only on its wire codec and neutral ports", imp)
 				}
@@ -292,7 +292,7 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 					continue
 				}
 				switch imp {
-				case modulePath + "/internal/endpoint", modulePath + "/internal/jsonsafe", modulePath + "/internal/limits", modulePath + "/internal/transport", modulePath + "/internal/transport/streamrpc", "github.com/Microsoft/go-winio":
+				case modulePath + "/internal/endpoint", modulePath + "/internal/jsonsafe", modulePath + "/internal/limits", modulePath + "/internal/transport", modulePath + "/internal/transport/jsonrpc/streamrpc", "github.com/Microsoft/go-winio":
 				default:
 					t.Errorf("ipc imports %s; local framing must not reach execution or another transport", imp)
 				}
@@ -348,7 +348,7 @@ func TestDefaultBuildExcludesEthclient(t *testing.T) {
 			t.Fatalf("default build links gorilla/websocket from %s; only go-ethereum's own packages may carry it", importer)
 		}
 	}
-	wire, err := exec.CommandContext(t.Context(), "go", "list", "-deps", "./internal/transport/streamrpc", "./internal/transport/wss", "./internal/transport/wss/adapters/native", "./cmd/wsscapture").Output()
+	wire, err := exec.CommandContext(t.Context(), "go", "list", "-deps", "./internal/transport/jsonrpc/streamrpc", "./internal/transport/wss", "./internal/transport/wss/adapters/native", "./cmd/wsscapture").Output()
 	if err != nil {
 		t.Fatalf("go list -deps wss/capture: %v", err)
 	}

@@ -11,7 +11,7 @@ import (
 	"github.com/codermaybe/ethguard/internal/endpoint"
 	"github.com/codermaybe/ethguard/internal/limits"
 	"github.com/codermaybe/ethguard/internal/transport"
-	"github.com/codermaybe/ethguard/internal/transport/streamrpc"
+	"github.com/codermaybe/ethguard/internal/transport/jsonrpc/streamrpc"
 )
 
 const DefaultReadLimit = limits.MaxBodyBytes

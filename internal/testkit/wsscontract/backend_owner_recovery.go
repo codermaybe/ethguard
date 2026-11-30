@@ -18,7 +18,7 @@ import (
 	"github.com/codermaybe/ethguard/internal/subscription"
 	"github.com/codermaybe/ethguard/internal/testkit/wstest"
 	"github.com/codermaybe/ethguard/internal/transport"
-	"github.com/codermaybe/ethguard/internal/transport/streamrpc"
+	"github.com/codermaybe/ethguard/internal/transport/jsonrpc/streamrpc"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/ethereum/go-ethereum/core/types"
 )

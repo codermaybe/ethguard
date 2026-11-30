@@ -9,7 +9,7 @@
 | 包 | 用途 |
 | --- | --- |
 | `internal/limits` | 入站消息上限（`MaxBodyBytes`），与 HTTP 层共用同一数字 |
-| `internal/transport/streamrpc` | 共享请求关联、通知预算、订阅建立及优雅关闭／故障终止 |
+| `internal/transport/jsonrpc/streamrpc` | 共享请求关联、通知预算、订阅建立及优雅关闭／故障终止 |
 | `internal/transport` | Port 表面（`Transport`/`Dialer`）与中立哨兵（`ErrConnectionClosed`、`ErrBodyTooLarge`） |
 | `internal/transport/wss/adapters/native` | 根包唯一生产 wire 实现；自研握手、帧和物理连接 |
 
@@ -31,7 +31,7 @@ internal/runtime、internal/reference、internal/typed、internal/pool 等）都
 
 adapter 文件 `wss.go` 使用 `context`、`fmt`、`net/url`、`time`。
 
-`streamrpc` 生产文件仅允许标准库、`internal/transport/rpcwire`、`internal/transport` 与 `rpc`；
+`streamrpc` 生产文件仅允许标准库、`internal/transport/jsonrpc/rpcwire`、`internal/transport` 与 `rpc`；
 禁止导入 WSS、IPC 或上层执行模块，根架构互锁同步约束。
 
 ## 3. 第三方 WebSocket 库
@@ -51,7 +51,7 @@ adapter 文件 `wss.go` 使用 `context`、`fmt`、`net/url`、`time`。
   `go-ethereum/ethclient`；
 - 默认构建（根包依赖图）不链接 `ethclient` 或 `wss/adapters/coder`（既有
   `TestDefaultBuildExcludesEthclient` 与根架构互锁继续生效）；
-- WSS 生产链接约束：`go list -deps ./internal/transport/streamrpc ./internal/transport/wss ./internal/transport/wss/adapters/native ./cmd/wsscapture`
+- WSS 生产链接约束：`go list -deps ./internal/transport/jsonrpc/streamrpc ./internal/transport/wss ./internal/transport/wss/adapters/native ./cmd/wsscapture`
   不包含 `gorilla/websocket` 或 `coder/websocket`。根包依赖图可能通过 geth 的其他算法包间接携带 gorilla，
   仅允许该既有来源；不得误写成整个默认构建图零 gorilla。两类边界分别由
   `TestWireLayerLinkGraph` 与 `TestDefaultBuildExcludesEthclient` 锁定。

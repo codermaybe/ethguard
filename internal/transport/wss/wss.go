@@ -7,7 +7,7 @@
 // connection lifecycle — lives in adapters/native and uses the Go standard
 // library only; see docs/design/wss-wire-contract.md.
 //
-// Response frames are validated by internal/transport/rpcwire, the same project-owned
+// Response frames are validated by internal/transport/jsonrpc/rpcwire, the same project-owned
 // codec the native HTTP adapter uses, so protocol errors keep the exact
 // error-data presence (missing, null, value) the wire carried. This adapter
 // does not change any adjudication semantics: method policy, quorum,
@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/transport"
-	"github.com/codermaybe/ethguard/internal/transport/streamrpc"
+	"github.com/codermaybe/ethguard/internal/transport/jsonrpc/streamrpc"
 	"github.com/codermaybe/ethguard/internal/transport/wss/adapters/native"
 )
 

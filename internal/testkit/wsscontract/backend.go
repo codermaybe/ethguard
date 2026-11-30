@@ -2,7 +2,7 @@ package wsscontract
 
 import (
 	"context"
-	"github.com/codermaybe/ethguard/internal/transport/streamrpc"
+	"github.com/codermaybe/ethguard/internal/transport/jsonrpc/streamrpc"
 )
 
 // BackendSuite supplies physical adapters without importing an experiment library.
