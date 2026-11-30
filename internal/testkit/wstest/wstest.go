@@ -32,12 +32,12 @@ var errClosed = errors.New("wstest: peer closed the connection")
 type ServerConn struct {
 	conn net.Conn
 	br   *bufio.Reader
-	t    *testing.T
+	t    testing.TB
 }
 
 // Upgrade performs the server side of the opening handshake on an incoming
 // HTTP request and returns the hijacked connection. The caller owns Close.
-func Upgrade(t *testing.T, w http.ResponseWriter, r *http.Request) (*ServerConn, error) {
+func Upgrade(t testing.TB, w http.ResponseWriter, r *http.Request) (*ServerConn, error) {
 	t.Helper()
 	key := r.Header.Get("Sec-WebSocket-Key")
 	if key == "" {

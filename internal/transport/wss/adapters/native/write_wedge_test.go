@@ -1,4 +1,4 @@
-package wss
+package native
 
 import (
 	"context"
@@ -53,7 +53,7 @@ func TestDeadlineCallerSurvivesStalledWriter(t *testing.T) {
 		gate:    make(chan struct{}),
 	}
 	result.conn = gated
-	tr := &Transport{Transport: streamrpc.New(newConn(result, DefaultReadLimit), streamrpc.Options{})}
+	tr := streamrpc.New(newConn(result, DefaultReadLimit), streamrpc.Options{})
 	t.Cleanup(tr.Close)
 
 	stalled := make(chan error, 1)

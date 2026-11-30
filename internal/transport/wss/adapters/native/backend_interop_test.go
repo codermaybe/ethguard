@@ -1,4 +1,4 @@
-package wss
+package native
 
 // These experiments never select public endpoints. Live inputs are an explicit
 // authorization list supplied by the operator; loopback fixtures are harness

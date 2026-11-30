@@ -1,4 +1,4 @@
-package wss
+package native
 
 // Fuzz invariants for the frame codec: arbitrary byte streams must never
 // panic the reader, never deliver a message above the limit, never deliver a

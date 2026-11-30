@@ -1,4 +1,4 @@
-package wss
+package native
 
 // Handshake-layer tests. The peer is a raw in-process HTTP server whose
 // handler hijacks the connection and speaks exact bytes, so every acceptance

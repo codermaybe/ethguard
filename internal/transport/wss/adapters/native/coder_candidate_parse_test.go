@@ -1,6 +1,6 @@
 //go:build coder_candidate
 
-package wss
+package native
 
 import (
 	"bytes"

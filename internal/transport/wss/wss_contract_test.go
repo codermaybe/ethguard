@@ -1,13 +1,12 @@
 package wss
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,50 +14,49 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/pool"
+	"github.com/codermaybe/ethguard/internal/testkit/wstest"
 	"github.com/codermaybe/ethguard/internal/transport"
 )
 
-// scriptedPeer is one in-process WebSocket endpoint speaking the owned codec
-// from the server side. The handler owns the response script; requests are
-// delivered in wire order.
+// scriptedPeer serves public adapter contracts without depending on native
+// wire internals. Requests are delivered in wire order.
 type scriptedPeer struct {
 	t        testing.TB
-	conn     net.Conn
-	frames   *serverFrames
+	conn     *wstest.ServerConn
 	requests <-chan []byte
 }
 
 func newScriptedPeer(t testing.TB, serve func(peer *scriptedPeer)) string {
 	t.Helper()
 	requests := make(chan []byte, 32)
-	srv := startRawServer(t, func(t testing.TB, r *http.Request, rw *bufio.ReadWriter, conn net.Conn) {
-		writeUpgradeAccept(t, rw, r)
-		frames := &serverFrames{t: t, conn: conn, br: rw.Reader}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := wstest.Upgrade(t, w, r)
+		if err != nil {
+			t.Errorf("upgrade: %v", err)
+			return
+		}
+		defer conn.Close() //nolint:errcheck // Fixture teardown closes the peer.
 		go func() {
 			defer close(requests)
-			reader := newFrameReader(rw.Reader, serverSide, 1<<20)
 			for {
-				frame, err := reader.readFrame()
+				message, err := conn.ReadMessage()
 				if err != nil {
 					return
 				}
-				switch frame.opcode {
-				case opClose:
-					return
-				case opText, opBinary:
-					requests <- append([]byte(nil), frame.payload...)
-				}
+				requests <- message
 			}
 		}()
-		serve(&scriptedPeer{t: t, conn: conn, frames: frames, requests: requests})
-	})
+		serve(&scriptedPeer{t: t, conn: conn, requests: requests})
+	}))
 	t.Cleanup(srv.Close)
 	return "ws" + strings.TrimPrefix(srv.URL, "http")
 }
 
 func (p *scriptedPeer) writeFrame(frame []byte) {
 	p.t.Helper()
-	p.frames.write(true, opText, frame)
+	if err := p.conn.WriteText(frame); err != nil {
+		p.t.Errorf("write frame: %v", err)
+	}
 }
 
 func (p *scriptedPeer) respond(request []byte, result string) {

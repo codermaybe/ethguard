@@ -1,4 +1,4 @@
-package wss
+package native
 
 // Frame-codec tests. Raw frame bytes are built by hand in this file — not via
 // writeFrame — so the reader is verified against independent encodings, and

@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/transport/streamrpc"
-	"github.com/codermaybe/ethguard/internal/transport/wss"
+	"github.com/codermaybe/ethguard/internal/transport/wss/adapters/native"
 )
 
 func TestUpgradeExchangesFramesWithTheOwnedClient(t *testing.T) {
@@ -38,7 +38,7 @@ func TestUpgradeExchangesFramesWithTheOwnedClient(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	conn, err := wss.DialRaw(context.Background(), "ws"+strings.TrimPrefix(srv.URL, "http"), 5*time.Second, 0)
+	conn, err := native.DialRaw(context.Background(), "ws"+strings.TrimPrefix(srv.URL, "http"), 5*time.Second, 0)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestReadMessageReportsClientClose(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	conn, err := wss.DialRaw(context.Background(), "ws"+strings.TrimPrefix(srv.URL, "http"), 5*time.Second, 0)
+	conn, err := native.DialRaw(context.Background(), "ws"+strings.TrimPrefix(srv.URL, "http"), 5*time.Second, 0)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}

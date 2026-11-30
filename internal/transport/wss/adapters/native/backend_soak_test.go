@@ -1,4 +1,4 @@
-package wss
+package native
 
 // Opt-in evidence, not a backend selection point. Inputs are the existing
 // authorized ETHGUARD_WSS_ENDPOINTS list; no endpoint or raw error is logged.

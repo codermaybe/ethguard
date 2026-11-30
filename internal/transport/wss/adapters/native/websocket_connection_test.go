@@ -1,4 +1,4 @@
-package wss
+package native
 
 // Connection-layer tests. The peer is the raw hijack server from the
 // handshake tests, speaking the owned codec from the server side. The tests

@@ -1,4 +1,4 @@
-package wss
+package native
 
 // The client side of the RFC 6455 opening handshake, implemented directly on
 // the Go standard library: net.Dialer for the TCP connection, crypto/tls for
@@ -23,7 +23,12 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/codermaybe/ethguard/internal/limits"
 )
+
+// DefaultReadLimit bounds one inbound message to the audited HTTP body bound.
+const DefaultReadLimit = limits.MaxBodyBytes
 
 // websocketGUID is the fixed GUID from RFC 6455 §1.3 that both sides combine
 // with Sec-WebSocket-Key to derive Sec-WebSocket-Accept.

@@ -1,4 +1,4 @@
-package wss
+package native
 
 import (
 	"bufio"
@@ -54,7 +54,7 @@ func TestTransportWriteDeadlineAbortsPendingAndRejectsLaterCalls(t *testing.T) {
 		const deadline = 5 * time.Second
 
 		conn, peer := newPipeConn(t)
-		transportValue := &Transport{Transport: streamrpc.New(conn, streamrpc.Options{})}
+		transportValue := streamrpc.New(conn, streamrpc.Options{})
 		t.Cleanup(transportValue.Close)
 
 		firstFrameRead := make(chan struct{})
@@ -96,7 +96,7 @@ func TestTransportWriteDeadlineAbortsPendingAndRejectsLaterCalls(t *testing.T) {
 		if err := <-firstResult; !errors.Is(err, transport.ErrConnectionClosed) {
 			t.Fatalf("pending call after write deadline = %v, want transport.ErrConnectionClosed", err)
 		}
-		if err := transportValue.Call(t.Context(), "eth_after").Decode(&result); !errors.Is(err, ErrTransportClosed) {
+		if err := transportValue.Call(t.Context(), "eth_after").Decode(&result); !errors.Is(err, streamrpc.ErrTransportClosed) {
 			t.Fatalf("call after write deadline = %v, want ErrTransportClosed", err)
 		}
 	})

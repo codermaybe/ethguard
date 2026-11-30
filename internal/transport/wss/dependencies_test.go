@@ -22,9 +22,10 @@ const modulePath = "github.com/codermaybe/ethguard"
 // import in production files. Anything else from the module is owned by an
 // upper layer and must not be reachable from the transport seam.
 var allowedInternalImports = map[string]string{
-	modulePath + "/internal/limits":              "response-size bound shared with HTTP",
-	modulePath + "/internal/transport":           "transport Port and neutral sentinels",
-	modulePath + "/internal/transport/streamrpc": "shared duplex RPC owner",
+	modulePath + "/internal/limits":                        "response-size bound shared with HTTP",
+	modulePath + "/internal/transport":                     "transport Port and neutral sentinels",
+	modulePath + "/internal/transport/streamrpc":           "shared duplex RPC owner",
+	modulePath + "/internal/transport/wss/adapters/native": "owned handshake, frames and physical connection",
 }
 
 // isStdlib reports whether an import path belongs to the Go standard library

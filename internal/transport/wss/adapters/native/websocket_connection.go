@@ -1,4 +1,4 @@
-package wss
+package native
 
 // The owned connection layer: one established WebSocket connection with a
 // single reader, serialized writes, and internal control-frame handling. It

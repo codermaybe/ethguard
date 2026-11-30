@@ -1,4 +1,4 @@
-package wss
+package native
 
 // These adapters are deliberately test-only and use the versions pinned in
 // go.mod. These tests qualify MessageConn consumer behavior, not interchangeable

@@ -1,4 +1,4 @@
-package wss
+package native
 
 // The RFC 6455 frame codec: header parsing, endpoint-direction masking,
 // fragmentation, UTF-8 validation, close-frame semantics, and the two-level

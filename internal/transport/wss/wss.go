@@ -4,9 +4,8 @@
 // demultiplexing, per-call cancellation, notification budgets and lifecycle.
 //
 // The WebSocket wire itself — HTTP Upgrade handshake, frame codec, and
-// connection lifecycle — is EthGuard-owned (websocket_handshake.go,
-// websocket_frame.go, websocket_connection.go) and implemented on the Go
-// standard library only; see docs/design/wss-wire-contract.md.
+// connection lifecycle — lives in adapters/native and uses the Go standard
+// library only; see docs/design/wss-wire-contract.md.
 //
 // Response frames are validated by internal/transport/rpcwire, the same project-owned
 // codec the native HTTP adapter uses, so protocol errors keep the exact
@@ -21,15 +20,15 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/codermaybe/ethguard/internal/limits"
 	"github.com/codermaybe/ethguard/internal/transport"
 	"github.com/codermaybe/ethguard/internal/transport/streamrpc"
+	"github.com/codermaybe/ethguard/internal/transport/wss/adapters/native"
 )
 
 // DefaultReadLimit bounds one inbound message. It matches the audited HTTP
 // response bound so no layer admits a body another layer would reject purely
 // on size.
-const DefaultReadLimit = limits.MaxBodyBytes
+const DefaultReadLimit = native.DefaultReadLimit
 
 const defaultHandshakeTimeout = 10 * time.Second
 
@@ -78,15 +77,11 @@ func (d Dialer) DialContext(ctx context.Context, rawURL string) (transport.Trans
 	if handshake <= 0 {
 		handshake = defaultHandshakeTimeout
 	}
-	result, err := dialWebSocket(ctx, rawURL, dialOptions{handshakeTimeout: handshake})
+	conn, err := native.DialRaw(ctx, rawURL, handshake, d.ReadLimit)
 	if err != nil {
-		return nil, fmt.Errorf("wss: dial: %w", err)
+		return nil, err
 	}
-	limit := d.ReadLimit
-	if limit <= 0 {
-		limit = DefaultReadLimit
-	}
-	return &Transport{Transport: streamrpc.New(newConn(result, limit), streamrpc.Options{
+	return &Transport{Transport: streamrpc.New(conn, streamrpc.Options{
 		PendingMessages: d.PendingMessages, PendingBytes: d.PendingBytes,
 	})}, nil
 }

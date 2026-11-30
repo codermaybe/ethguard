@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/transport/streamrpc"
-	"github.com/codermaybe/ethguard/internal/transport/wss"
+	"github.com/codermaybe/ethguard/internal/transport/wss/adapters/native"
 )
 
 const captureSchema = "ethguard.wss-provider-evidence/v1"
@@ -252,12 +252,12 @@ func probeScenario(ctx context.Context, rawURL, label, endpoint string, sc scena
 	record.Request = redact.text(string(request))
 
 	dialStart := time.Now()
-	conn, err := wss.DialRaw(ctx, rawURL, cfg.Timeout, 0)
+	conn, err := native.DialRaw(ctx, rawURL, cfg.Timeout, 0)
 	if err != nil {
 		record.DataState = "dial-error"
 		record.LatencyMS = time.Since(dialStart).Milliseconds()
 		record.ReadError = redact.text(err.Error())
-		var handshakeErr *wss.HandshakeError
+		var handshakeErr *native.HandshakeError
 		if errors.As(err, &handshakeErr) && handshakeErr.StatusCode != 0 {
 			record.HTTPStatus = handshakeErr.StatusCode
 		}
@@ -295,7 +295,7 @@ func probeScenario(ctx context.Context, rawURL, label, endpoint string, sc scena
 	return record
 }
 
-func probeFollowUp(ctx context.Context, conn *wss.Conn, cfg captureConfig, redact *redactor) *followUp {
+func probeFollowUp(ctx context.Context, conn *native.Conn, cfg captureConfig, redact *redactor) *followUp {
 	const followUpID = 2
 	request, _ := json.Marshal(wireRequest{JSONRPC: "2.0", ID: followUpID, Method: "eth_chainId", Params: []any{}})
 	result := &followUp{Method: "eth_chainId"}
@@ -387,7 +387,7 @@ func classifyErrorData(raw json.RawMessage) (state string, present bool, dataRaw
 }
 
 func closeInfo(err error) (int, string) {
-	var closeErr wss.CloseError
+	var closeErr native.CloseError
 	if errors.As(err, &closeErr) {
 		return closeErr.Code, closeErr.Reason
 	}
