@@ -212,7 +212,7 @@ func TestCollectorFieldWalkStopsAtExhaustion(t *testing.T) {
 	stop := NewCollector(testConfig(1 << 20))
 	// Pre-spend the whole budget so the first member sees an exhausted
 	// budget; the scan must not walk any member at all.
-	stop.bytes = stop.cfg.BudgetBytes
+	stop.evidence.Bytes = stop.evidence.Limit
 	var payload []byte
 	payload = append(payload, '{')
 	for i := 0; i < 1000; i++ {

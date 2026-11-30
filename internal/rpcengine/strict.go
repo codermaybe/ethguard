@@ -226,29 +226,6 @@ func verdictsFromRanked(obs []rpc.Observation, ranked []cluster, skipped []skipp
 	return verdictsFromSources(obs, supported, dissented, skipped)
 }
 
-// verdictsFromClassified is the classified-set entry of the statement
-// builder, for resolvers that compute their own support and dissent sets.
-func verdictsFromClassified(obs []rpc.Observation, supported, dissented map[string]struct{}, skipped []skippedAnswer) []SourceVerdict {
-	return verdictsFromSources(obs, supported, dissented, skipped)
-}
-
-// verdictsFromCanonical is the canonical-route entry of the shared statement
-// builder: the slots come from the canonical observations, failed ones
-// included, so no source loses its statement.
-func verdictsFromCanonical(cobs []CanonicalObservation, ranked []cluster, skipped []skippedAnswer) []SourceVerdict {
-	return verdictsFromRanked(observationsOfCanonical(cobs), ranked, skipped)
-}
-
-// verdictsFromClusters classifies every observation once clustering and
-// adjudication are done: sources in the winning cluster supported, sources in
-// losing clusters dissented, and every remaining attempted source was
-// unusable. A source whose request never started is indistinguishable to the
-// resolver — it sees only observations — so the coordinator reclassifies it
-// as absent from its own attempt bookkeeping.
-func verdictsFromClusters(obs []rpc.Observation, ranked []cluster, skipped []skippedAnswer) []SourceVerdict {
-	return verdictsFromRanked(obs, ranked, skipped)
-}
-
 func containsSourceID(set map[string]struct{}, id string) bool {
 	_, ok := set[id]
 	return ok
@@ -272,35 +249,25 @@ func (f strictFunc) ResolveCorroborated(c Corroboration, obs []rpc.Observation) 
 // remain unassessed; no downstream consumer reruns method checks.
 func adjudicationCore(
 	c Corroboration,
-	attempted int,
+	obs []rpc.Observation,
 	ranked []cluster,
 	skipped []skippedAnswer,
 	clusterErr error,
 	commit func(rpc.Decision, error, []cluster) (rpc.Decision, error),
-	verdicts func([]cluster, []skippedAnswer) []SourceVerdict,
-	failedVerdicts func([]skippedAnswer) []SourceVerdict,
 ) (rpc.Decision, []SourceVerdict, error) {
 	if clusterErr != nil {
-		var stated []SourceVerdict
-		if failedVerdicts != nil {
-			stated = failedVerdicts(skipped)
-		}
-		return rpc.Decision{Status: rpc.Unknown, Adjudication: rankedAdjudication(attempted, c.Required(attempted), nil), Faults: nil}, stated, clusterErr
+		return rpc.Decision{Status: rpc.Unknown, Adjudication: rankedAdjudication(len(obs), c.Required(len(obs)), nil), Faults: nil}, verdictsFromRanked(obs, nil, skipped), clusterErr
 	}
-	decision, err := c.adjudicate(attempted, ranked, nil)
+	decision, err := c.adjudicate(len(obs), ranked, nil)
 	decision, err = commit(decision, err, ranked)
-	return decision, verdicts(ranked, skipped), err
+	return decision, verdictsFromRanked(obs, ranked, skipped), err
 }
 
 // adjudicated is the shared core of resolve and outcome: cluster, adjudicate
 // against the fixed basis, commit canonical bytes, and classify every source.
 func (f strictFunc) adjudicated(c Corroboration, obs []rpc.Observation) (rpc.Decision, []SourceVerdict, error) {
 	ranked, skipped, err := f.cluster(obs)
-	return adjudicationCore(c, len(obs), ranked, skipped, err, f.finish,
-		func(ranked []cluster, skipped []skippedAnswer) []SourceVerdict {
-			return verdictsFromClusters(obs, ranked, skipped)
-		},
-		func(skipped []skippedAnswer) []SourceVerdict { return verdictsFromClusters(obs, nil, skipped) })
+	return adjudicationCore(c, obs, ranked, skipped, err, f.finish)
 }
 
 func (f strictFunc) outcome(c Corroboration, obs []rpc.Observation) (Outcome, error) {
@@ -316,7 +283,7 @@ func (f strictFunc) outcomeValidAnswers(obs []rpc.Observation) (Outcome, error) 
 func (f strictFunc) validAnswersCore(obs []rpc.Observation) (rpc.Decision, []SourceVerdict, error) {
 	ranked, skipped, err := f.cluster(obs)
 	if err != nil {
-		return rpc.Decision{Status: rpc.Unknown, Adjudication: rankedAdjudication(len(obs), 1, nil), Faults: nil}, verdictsFromClusters(obs, nil, skipped), err
+		return rpc.Decision{Status: rpc.Unknown, Adjudication: rankedAdjudication(len(obs), 1, nil), Faults: nil}, verdictsFromRanked(obs, nil, skipped), err
 	}
 	return adjudicateValidAnswers(ranked, skipped, obs, f.finish)
 }
@@ -324,15 +291,10 @@ func (f strictFunc) validAnswersCore(obs []rpc.Observation) (rpc.Decision, []Sou
 // canonicalCore is the corroborated canonical route: the same adjudication
 // and commit kernel as the raw route, over processed results.
 func (f canonicalStrict) canonicalCore(c Corroboration, cobs []CanonicalObservation) (Outcome, error) {
+	obs := observationsOfCanonical(cobs)
 	ranked, skipped, err := clusterCanonical(cobs)
-	decision, verdicts, err := adjudicationCore(c, len(cobs), ranked, skipped, err, commitProcessed,
-		func(ranked []cluster, skipped []skippedAnswer) []SourceVerdict {
-			return verdictsFromCanonical(cobs, ranked, skipped)
-		},
-		func(skipped []skippedAnswer) []SourceVerdict {
-			return verdictsFromCanonical(cobs, nil, skipped)
-		})
-	return completeOutcome(observationsOfCanonical(cobs), decision, verdicts, err)
+	decision, verdicts, err := adjudicationCore(c, obs, ranked, skipped, err, commitProcessed)
+	return completeOutcome(obs, decision, verdicts, err)
 }
 
 func observationsOfCanonical(cobs []CanonicalObservation) []rpc.Observation {

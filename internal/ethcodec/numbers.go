@@ -1,8 +1,7 @@
 package ethcodec
 
 // Shared numeric representation rules. CanonicalRatio serves protected fee
-// history encoding. CanonicalHexByte admits 1-2 hex digits and emits canonical
-// QUANTITY for byte-like fields (type, v, yParity).
+// history encoding.
 
 import (
 	"bytes"
@@ -105,44 +104,4 @@ func sameSignificand(a, b string) bool {
 		i++
 		j++
 	}
-}
-
-// CanonicalHexByte admits the official byte-shaped family (type, v, yParity):
-// 0x with 1-2 hex digits, accepting the compatibility spelling 0X on input.
-// It returns the canonical QUANTITY spelling, so 0x4, 0x04, and the
-// lowercase form of 0x4A all ship as the same canonical bytes.
-func CanonicalHexByte(value json.RawMessage) (string, error) {
-	var text string
-	if err := json.Unmarshal(value, &text); err != nil {
-		return "", fmt.Errorf("hex byte: expected a string")
-	}
-	if len(text) < 2 || !strings.EqualFold(text[:2], "0x") {
-		return "", fmt.Errorf("hex byte: expected 0x plus 1-2 hex digits")
-	}
-	digits := text[2:]
-	if len(digits) == 0 || len(digits) > 2 {
-		return "", fmt.Errorf("hex byte: expected 0x plus 1-2 hex digits")
-	}
-	var parsed byte
-	for i := range digits {
-		var digit byte
-		switch c := digits[i]; {
-		case c >= '0' && c <= '9':
-			digit = c - '0'
-		case c >= 'a' && c <= 'f':
-			digit = c - 'a' + 10
-		case c >= 'A' && c <= 'F':
-			digit = c - 'A' + 10
-		default:
-			return "", fmt.Errorf("hex byte: malformed value")
-		}
-		parsed = parsed<<4 | digit
-	}
-	const hexDigits = "0123456789abcdef"
-	canonical := [4]byte{'0', 'x', hexDigits[parsed>>4], hexDigits[parsed&0xf]}
-	if parsed < 16 {
-		canonical[2] = canonical[3]
-		return string(canonical[:3]), nil
-	}
-	return string(canonical[:]), nil
 }

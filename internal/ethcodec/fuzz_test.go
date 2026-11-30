@@ -8,8 +8,8 @@ import (
 
 // FuzzNormalize exercises the shared normalizers with arbitrary input.
 // Invariants per normalizer on success:
-//  1. output shape: quantities are canonical decimal strings; data/storage
-//     outputs are lowercase 0x-prefixed hex with an even digit count;
+//  1. output shape: quantities are canonical decimal strings; data outputs
+//     are lowercase 0x-prefixed hex with an even digit count;
 //  2. fixpoint: re-normalizing the quoted output yields the output itself;
 //  3. cross-normalizer agreement: quantities accepted by both the strict
 //     wire normalizer and the legacy hex normalizer agree numerically.
@@ -43,19 +43,6 @@ func FuzzNormalize(f *testing.F) {
 		if data, err := NormalizeWireData(value); err == nil {
 			assertHexShape(t, data, in)
 			assertFixpoint(t, value, NormalizeWireData, "NormalizeWireData")
-		}
-
-		if word, err := NormalizeStorageWord(value); err == nil {
-			assertHexShape(t, word, in)
-			assertFixpoint(t, value, NormalizeStorageWord, "NormalizeStorageWord")
-		}
-
-		if dec, err := NormalizeDecimalString(value); err == nil {
-			// Decimal output must itself re-decode as the same decimal.
-			quoted, _ := json.Marshal(dec)
-			if again, err := NormalizeDecimalString(quoted); err != nil || again != dec {
-				t.Fatalf("decimal output %q does not re-decode (err %v, again %q)", dec, err, again)
-			}
 		}
 
 		// CanonicalizeHex must converge: applying it twice is a no-op.

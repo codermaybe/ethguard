@@ -61,8 +61,16 @@ func ToGethTransaction(tx *ethapi.Transaction) (*types.Transaction, ConversionRe
 	if _, err := ethapi.NewTransaction(raw); err != nil {
 		return nil, ConversionReport{}, conversionError("Transaction", "value", "invalid public model", err)
 	}
+	return toGethTransactionAdmitted(raw)
+}
+
+// toGethTransactionAdmitted consumes JSON already accepted by NewTransaction.
+// Admission preserves scalar spellings; geth width, signature and hash checks
+// still belong to this conversion, including for adapter-produced input.
+func toGethTransactionAdmitted(raw json.RawMessage) (*types.Transaction, ConversionReport, error) {
 	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil {
+	err := json.Unmarshal(raw, &fields)
+	if err != nil {
 		return nil, ConversionReport{}, conversionError("Transaction", "value", "invalid JSON", err)
 	}
 	c := converter{kind: "Transaction"}
@@ -262,11 +270,10 @@ func ToGethBlock(b *ethapi.Block, uncles []*ethapi.Header) (*types.Block, Conver
 			if err != nil {
 				return nil, c.report, conversionError("Block", "transactions", "invalid transaction union", err)
 			}
-			tx, err := ethapi.NewTransaction(raw)
-			if err != nil {
+			if _, err := ethapi.NewTransaction(raw); err != nil {
 				return nil, c.report, conversionError("Block", "transactions", "invalid transaction", err)
 			}
-			converted, extra, err := ToGethTransaction(&tx)
+			converted, extra, err := toGethTransactionAdmitted(raw)
 			c.report.merge(extra)
 			if err != nil {
 				return nil, c.report, err
@@ -422,17 +429,40 @@ func ToGethReceipt(r *ethapi.Receipt) (*types.Receipt, ConversionReport, error) 
 		c.report.add("blobGasUsed", "absent becomes Go zero value")
 	}
 	out.BlobGasPrice = c.optionalBig("blobGasPrice", r.BlobGasPrice)
-	out.Logs = make([]*types.Log, len(r.Logs))
-	for i, log := range r.Logs {
-		converted, report, err := ToGethLog(log)
-		c.report.merge(report)
-		if err != nil {
-			return nil, c.report, err
-		}
-		out.Logs[i] = &converted
+	var err error
+	out.Logs, err = c.logPointers(r.Logs)
+	if err != nil {
+		return nil, c.report, err
 	}
 	if c.err != nil {
 		return nil, c.report, c.err
 	}
 	return out, c.report, nil
+}
+
+func (c *converter) logPointers(logs []ethapi.Log) ([]*types.Log, error) {
+	out := make([]*types.Log, len(logs))
+	for i, log := range logs {
+		converted, report, err := ToGethLog(log)
+		c.report.merge(report)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = &converted
+	}
+	return out, nil
+}
+
+func toGethReceipts(rows []ethapi.Receipt) ([]*types.Receipt, ConversionReport, error) {
+	out := make([]*types.Receipt, len(rows))
+	var report ConversionReport
+	for i := range rows {
+		value, item, err := ToGethReceipt(&rows[i])
+		report.merge(item)
+		if err != nil {
+			return nil, report, err
+		}
+		out[i] = value
+	}
+	return out, report, nil
 }

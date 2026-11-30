@@ -29,8 +29,8 @@ type Composition struct {
 	// ChainID optionally constrains upstreams to one Ethereum network. Zero
 	// leaves chain identity validation to the pool.
 	ChainID uint64
-	// Upstreams is the configured source fleet, already validated by the
-	// configuration layer.
+	// Upstreams is the configured source fleet. Compose normalizes it before
+	// assembling the runtime.
 	Upstreams []config.Upstream
 	// Recorder receives one event per aggregate decision. Nil degrades to a
 	// silent sink — the facade resolves its logger fallback before composing.
@@ -44,17 +44,19 @@ type Composition struct {
 // policy (majority with a support floor of two, forwarded with no floor for a
 // single-source fleet — decisions 0029 and 0030), the reference establishment
 // resolver, the method catalog, and the aggregate execution pipeline. Dialing
-// each source is deferred until its first call.
-func Compose(in Composition) (*Runtime, error) {
-	if len(in.Upstreams) == 0 {
-		return nil, fmt.Errorf("at least one upstream is required")
-	}
-
+// each source is deferred until its first call. Configuration errors are returned
+// directly; errors after configuration admission carry the ethguard prefix.
+func Compose(in Composition) (_ *Runtime, err error) {
 	normalized, err := config.Normalize(config.Config{Upstreams: in.Upstreams})
 	if err != nil {
 		return nil, err
 	}
 	in.Upstreams = normalized.Upstreams
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("ethguard: %w", err)
+		}
+	}()
 	poolOpts := make([]pool.PoolOption, 0, 2)
 	poolOpts = append(poolOpts, pool.WithDialer(nativehttp.NewDialer()))
 

@@ -10,22 +10,18 @@ import (
 // CanonicalJSON reduces any JSON value to a comparable canonical form by
 // decoding and re-encoding it, erasing key order and formatting differences.
 func CanonicalJSON(value json.RawMessage) (string, error) {
-	var decoded any
-	if err := jsonsafe.Decode(value, &decoded); err != nil {
-		return "", err
-	}
-	canonical, err := json.Marshal(decoded)
+	canonical, err := EncodeCanonicalJSON(value)
 	return string(canonical), err
 }
 
 // EncodeCanonicalJSON adapts the generic canonical JSON normalizer to the
 // encoder seam used by selected local results.
 func EncodeCanonicalJSON(value json.RawMessage) (json.RawMessage, error) {
-	canonical, err := CanonicalJSON(value)
-	if err != nil {
+	var decoded any
+	if err := jsonsafe.Decode(value, &decoded); err != nil {
 		return nil, err
 	}
-	return json.RawMessage(canonical), nil
+	return json.Marshal(decoded)
 }
 
 // ErrNotCanonicalScalar means the payload is outside the scalar encoder.

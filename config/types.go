@@ -1,5 +1,7 @@
 package config
 
+import "github.com/codermaybe/ethguard/internal/endpoint"
+
 // Config is the top-level EthGuard configuration. The same fields are
 // available to YAML users and are mapped to ethguard.Config by LoadConfig.
 type Config struct {
@@ -14,9 +16,9 @@ type Config struct {
 type Transport string
 
 const (
-	TransportNativeHTTP Transport = "native-http"
-	TransportWSS        Transport = "wss"
-	TransportIPC        Transport = "ipc"
+	TransportNativeHTTP Transport = endpoint.TransportNativeHTTP
+	TransportWSS        Transport = endpoint.TransportWSS
+	TransportIPC        Transport = endpoint.TransportIPC
 )
 
 // Upstream describes a single RPC provider.

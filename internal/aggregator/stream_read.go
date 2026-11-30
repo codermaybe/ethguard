@@ -22,12 +22,16 @@ func (a *Aggregator) collectVotingProcessed(state *invocationState, members []*p
 	}
 	defer stream.Close()
 	state.emissions = make([]pool.Emission, len(members))
-	state.canonicalObservations = make([]rpcengine.CanonicalObservation, len(members))
+	if state.processorRoute != nil {
+		state.canonicalObservations = make([]rpcengine.CanonicalObservation, len(members))
+	}
 	indices := make(map[string]int, len(members))
 	for i, src := range members {
 		indices[src.ID()] = i
 		state.emissions[i] = pool.Emission{Src: src}
-		state.canonicalObservations[i], _ = rpcengine.NewCanonicalObservation(ObservationFromEmission(state.emissions[i]), rpcengine.CanonicalResult{})
+		if state.processorRoute != nil {
+			state.canonicalObservations[i], _ = rpcengine.NewCanonicalObservation(ObservationFromEmission(state.emissions[i]), rpcengine.CanonicalResult{})
+		}
 	}
 	type processed struct {
 		index     int
@@ -82,12 +86,18 @@ func (a *Aggregator) collectVotingProcessed(state *invocationState, members []*p
 				}
 			}
 			state.emissions[result.index] = result.emission
-			state.canonicalObservations[result.index] = result.canonical
+			if state.processorRoute != nil {
+				state.canonicalObservations[result.index] = result.canonical
+			}
 			state.internalFault = errors.Join(state.internalFault, result.fault)
 			if !accepted && state.internalFault == nil && state.snap.Mode != rpc.CorroborationUnanimity {
-				state.observations = make([]rpc.Observation, len(state.emissions))
-				for i, e := range state.emissions {
-					state.observations[i] = ObservationFromEmission(e)
+				if state.observations == nil {
+					state.observations = make([]rpc.Observation, len(state.emissions))
+					for i, e := range state.emissions {
+						state.observations[i] = ObservationFromEmission(e)
+					}
+				} else {
+					state.observations[result.index] = ObservationFromEmission(result.emission)
 				}
 				outcome, resolveErr := state.resolve()
 				if outcome.Decision.Status == rpc.Corroborated && !errors.Is(resolveErr, rpc.ErrInvalidOutcome) && !errors.Is(resolveErr, rpc.ErrInvalidCanonicalResult) && outcome.Validate(state.observations) == nil {

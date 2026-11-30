@@ -2,12 +2,14 @@ package ethcodec_test
 
 import (
 	"encoding/json"
-	"github.com/codermaybe/ethguard/internal/ethcodec"
 	"strings"
 	"testing"
+
+	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/ethcodec"
 )
 
-func TestCanonicalHexByte(t *testing.T) {
+func TestHexByteCompatibilityUsesStandardScalar(t *testing.T) {
 	tests := []struct {
 		name  string
 		input string
@@ -49,15 +51,16 @@ func TestCanonicalHexByte(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := ethcodec.CanonicalHexByte(json.RawMessage(tt.input))
+			value, err := ethapi.NewHexByte(ethcodec.FoldHexSpelling(json.RawMessage(tt.input)))
+			got := string(value)
 			if tt.want == "" {
 				if err == nil {
-					t.Fatalf("CanonicalHexByte(%q) = %q, want an error", tt.input, got)
+					t.Fatalf("hex byte compatibility(%q) = %q, want an error", tt.input, got)
 				}
 				return
 			}
 			if err != nil || got != tt.want {
-				t.Fatalf("CanonicalHexByte(%q) = %q, %v; want %q, nil", tt.input, got, err, tt.want)
+				t.Fatalf("hex byte compatibility(%q) = %q, %v; want %q, nil", tt.input, got, err, tt.want)
 			}
 		})
 	}

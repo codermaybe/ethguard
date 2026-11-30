@@ -9,6 +9,13 @@ import (
 	"strings"
 )
 
+// Transport values identify the raw-call adapter selected by endpoint syntax.
+const (
+	TransportNativeHTTP = "native-http"
+	TransportWSS        = "wss"
+	TransportIPC        = "ipc"
+)
+
 type Kind uint8
 
 const (
@@ -65,7 +72,7 @@ func Parse(raw string) (Endpoint, error) {
 			return Endpoint{}, fmt.Errorf("named pipe endpoint requires a nonempty name")
 		}
 		target := `\\.\pipe\` + strings.ReplaceAll(name, "/", `\`)
-		return Endpoint{kind: NamedPipe, transport: "ipc", dialTarget: target, canonicalID: "ipc://" + strings.ToLower(target)}, nil
+		return Endpoint{kind: NamedPipe, transport: TransportIPC, dialTarget: target, canonicalID: "ipc://" + strings.ToLower(target)}, nil
 	}
 	// Paths are recognized before URL parsing, so filename punctuation and
 	// whitespace retain their literal meaning. Native absolute paths also keep
@@ -98,9 +105,9 @@ func Parse(raw string) (Endpoint, error) {
 	var adapter string
 	switch u.Scheme {
 	case "http", "https":
-		adapter = "native-http"
+		adapter = TransportNativeHTTP
 	case "ws", "wss":
-		adapter = "wss"
+		adapter = TransportWSS
 	default:
 		return Endpoint{}, fmt.Errorf("endpoint scheme %q is not an Ethereum RPC transport: use http, https, ws, or wss, or an explicit IPC path", u.Scheme)
 	}
@@ -125,13 +132,23 @@ func unixPath(raw string) (Endpoint, error) {
 	if strings.ContainsRune(raw, 0) {
 		return Endpoint{}, fmt.Errorf("IPC path contains a NUL byte")
 	}
-	target, err := filepath.Abs(raw)
-	if err != nil {
-		return Endpoint{}, fmt.Errorf("resolve IPC path: %w", err)
+	// Resolve only the base through the OS: Windows FullPath trims literal
+	// trailing spaces and dots from a supplied filename. Clean and Join keep
+	// those bytes while still freezing relative paths and current-volume roots.
+	target := filepath.Clean(raw)
+	if !filepath.IsAbs(target) {
+		base := "."
+		if strings.HasPrefix(target, string(filepath.Separator)) {
+			base = string(filepath.Separator)
+		}
+		base, err := filepath.Abs(base)
+		if err != nil {
+			return Endpoint{}, fmt.Errorf("resolve IPC path: %w", err)
+		}
+		target = filepath.Join(base, target)
 	}
-	target = filepath.Clean(target)
 	identity := (&url.URL{Scheme: "ipc", Path: filepath.ToSlash(target)}).String()
-	return Endpoint{kind: UnixSocket, transport: "ipc", dialTarget: target, canonicalID: identity}, nil
+	return Endpoint{kind: UnixSocket, transport: TransportIPC, dialTarget: target, canonicalID: identity}, nil
 }
 
 func defaultPort(scheme, port string) bool {

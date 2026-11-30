@@ -9,7 +9,6 @@ import (
 	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/ethereum/go-ethereum"
-	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethclient"
 )
 
@@ -108,14 +107,9 @@ func simulateResult(rows []ethapi.SimulateBlock, _ ethguard.CallResult) ([]ethcl
 				result.ReturnValue = c.bytes("calls.returnData", string(success.ReturnData), -1)
 				result.Status = c.u64("calls.status", string(success.Status))
 				max = success.MaxUsedGas
-				result.Logs = make([]*types.Log, len(success.Logs))
-				for k, l := range success.Logs {
-					log, report, err := ToGethLog(l)
-					c.report.merge(report)
-					if err != nil {
-						return nil, c.report, err
-					}
-					result.Logs[k] = &log
+				result.Logs, err = c.logPointers(success.Logs)
+				if err != nil {
+					return nil, c.report, err
 				}
 			} else if failure := call.ResultOfCallFailure; failure != nil {
 				c.report.add("calls.error.data", "the standard simulation error model carries code/message; provider data visibility belongs to CallResult evidence")

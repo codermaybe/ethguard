@@ -80,10 +80,10 @@ func (p callRevertFunc) adjudicated(c Corroboration, validAnswersOnly bool, obs 
 	admitted, skipped, err := p.admit(obs)
 	var faults []error
 	if err != nil {
-		return rpc.Decision{Status: rpc.Unknown, Adjudication: rpc.Adjudication{Basis: len(obs), Required: c.Required(len(obs)), Reason: rpc.ReasonInternalFailure}, Faults: faults}, verdictsFromClassified(obs, nil, nil, skipped), err
+		return rpc.Decision{Status: rpc.Unknown, Adjudication: rpc.Adjudication{Basis: len(obs), Required: c.Required(len(obs)), Reason: rpc.ReasonInternalFailure}, Faults: faults}, verdictsFromSources(obs, nil, nil, skipped), err
 	}
 	if len(admitted) == 0 {
-		return rpc.Decision{Status: rpc.Unknown, Adjudication: rpc.Adjudication{Basis: len(obs), Required: c.Required(len(obs)), Reason: rpc.ReasonNoCandidate}, Faults: faults}, verdictsFromClassified(obs, nil, nil, skipped), noValidResponse("call", len(obs))
+		return rpc.Decision{Status: rpc.Unknown, Adjudication: rpc.Adjudication{Basis: len(obs), Required: c.Required(len(obs)), Reason: rpc.ReasonNoCandidate}, Faults: faults}, verdictsFromSources(obs, nil, nil, skipped), noValidResponse("call", len(obs))
 	}
 	ranked := rankCallAnswers(admitted, func(a callAnswer) string { return a.execution })
 	winner := ranked[0]
@@ -187,7 +187,7 @@ func callExecutionVerdicts(obs []rpc.Observation, winner, rejected []callAnswer,
 	for _, answer := range rejected {
 		dissented[answer.source.ID] = struct{}{}
 	}
-	return verdictsFromClassified(obs, supported, dissented, skipped)
+	return verdictsFromSources(obs, supported, dissented, skipped)
 }
 
 // admit turns observations into call answers, recording every answer that

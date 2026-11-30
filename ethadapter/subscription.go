@@ -54,7 +54,7 @@ func (m *bridgeMemory) Reserve(n uint64) (func(), error) {
 type incomingAdmission struct {
 	memory   *bridgeMemory
 	bytes    uint64
-	rejected error
+	rejected bool
 }
 
 func (a *incomingAdmission) Reserve(n uint64) (func(), error) {
@@ -62,7 +62,7 @@ func (a *incomingAdmission) Reserve(n uint64) (func(), error) {
 	if err == nil {
 		a.bytes = n
 	} else {
-		a.rejected = err
+		a.rejected = true
 	}
 	return release, err
 }
@@ -81,8 +81,6 @@ type channelSubscription[T any] struct {
 	queue           chan deliveryBatch[T]
 	memory          bridgeMemory
 	mu              sync.Mutex
-	stopped         bool
-	cause           error
 	coreErr         error
 	adapterErr      error
 	terminalRelease func()
@@ -99,15 +97,10 @@ func (s *channelSubscription[T]) Unsubscribe()          { s.Stop(); <-s.done }
 func (s *channelSubscription[T]) stop(coreErr, adapterErr error) bool {
 	accepted := false
 	s.mu.Lock()
-	if !s.stopped {
+	if s.life.Err() == nil {
 		accepted = true
-		s.stopped = true
 		s.coreErr = coreErr
 		s.adapterErr = adapterErr
-		s.cause = coreErr
-		if adapterErr != nil {
-			s.cause = adapterErr
-		}
 		s.cancel()
 	}
 	s.mu.Unlock()
@@ -115,16 +108,20 @@ func (s *channelSubscription[T]) stop(coreErr, adapterErr error) bool {
 }
 func (s *channelSubscription[T]) complete() {
 	s.delivery.Stop(s.coreErr, s.adapterErr)
-	if s.cause != nil {
+	cause := s.coreErr
+	if s.adapterErr != nil {
+		cause = s.adapterErr
+	}
+	if cause != nil {
 		// Enqueueing in the caller-visible buffered channel transfers ownership;
 		// completion does not wait for the caller to receive or acknowledge it.
-		s.err <- s.cause
+		s.err <- cause
 	}
 	if s.terminalRelease != nil {
 		s.terminalRelease()
 		s.terminalRelease = nil
 	}
-	s.cause, s.coreErr, s.adapterErr = nil, nil, nil
+	s.coreErr, s.adapterErr = nil, nil
 	close(s.err)
 	close(s.done)
 	s.delivery.Detach()
@@ -245,7 +242,7 @@ func startChannel[E, T any](c *Client, ctx context.Context, method string, ch ch
 					// reservation until complete publishes it in the buffered Err channel.
 					cause := nextErr
 					adapterCause := error(nil)
-					if admission.rejected != nil {
+					if admission.rejected {
 						cause = nil
 						adapterCause = nextErr
 					}
@@ -338,9 +335,6 @@ func (c *Client) SubscribeNewHead(ctx context.Context, ch chan<- *types.Header) 
 	return startChannel(c, ctx, "eth_subscribe:newHeads", ch, nil, func(setup context.Context) (nativeSubscription[ethguard.HeadEvent], error) {
 		return c.core.SubscribeNewHead(setup, ethguard.DefaultHeadSubscriptionPolicy())
 	}, func(event ethguard.HeadEvent) ([]*types.Header, ConversionReport, error) {
-		if len(event.Path.Retracted) != 0 {
-			return nil, ConversionReport{}, ethguard.ErrReorgDetected
-		}
 		out := make([]*types.Header, len(event.Path.Appended))
 		var report ConversionReport
 		for i, delivery := range event.Path.Appended {
@@ -362,9 +356,6 @@ func (c *Client) SubscribeFilterLogs(ctx context.Context, q ethereum.FilterQuery
 	return startChannel(c, ctx, "eth_subscribe:logs", ch, err, func(setup context.Context) (nativeSubscription[ethguard.LogsEvent], error) {
 		return c.core.SubscribeFilterLogs(setup, filter, ethguard.DefaultLogsSubscriptionPolicy())
 	}, func(event ethguard.LogsEvent) ([]types.Log, ConversionReport, error) {
-		if len(event.Path.Retracted) != 0 {
-			return nil, ConversionReport{}, ethguard.ErrReorgDetected
-		}
 		count := 0
 		for _, delivery := range event.Path.Appended {
 			count += len(delivery.Logs)
@@ -399,21 +390,15 @@ func (c *Client) SubscribeTransactionReceipts(ctx context.Context, q *ethereum.T
 	return startChannel(c, ctx, "eth_subscribe:transactionReceipts", ch, nil, func(setup context.Context) (nativeSubscription[ethguard.ReceiptsEvent], error) {
 		return c.core.SubscribeTransactionReceipts(setup, filter, ethguard.DefaultReceiptsSubscriptionPolicy())
 	}, func(event ethguard.ReceiptsEvent) ([][]*types.Receipt, ConversionReport, error) {
-		if len(event.Path.Retracted) != 0 {
-			return nil, ConversionReport{}, ethguard.ErrReorgDetected
-		}
 		out := make([][]*types.Receipt, len(event.Path.Appended))
 		var report ConversionReport
 		for i, delivery := range event.Path.Appended {
-			out[i] = make([]*types.Receipt, len(delivery.Receipts))
-			for j, receipt := range delivery.Receipts {
-				value, r, err := ToGethReceipt(&receipt)
-				report.merge(r)
-				if err != nil {
-					return nil, report, err
-				}
-				out[i][j] = value
+			values, r, err := toGethReceipts(delivery.Receipts)
+			report.merge(r)
+			if err != nil {
+				return nil, report, err
 			}
+			out[i] = values
 		}
 		return out, report, nil
 	}, func(event ethguard.ReceiptsEvent) *SubscriptionAudit { return &SubscriptionAudit{Receipts: &event} })

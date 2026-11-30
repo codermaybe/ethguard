@@ -56,11 +56,11 @@ func NewExtensionSet(coreValue json.RawMessage, accepted []FieldObservation) (Ex
 // CoreObjectFingerprint returns a stable SHA-256 fingerprint of a JSON core
 // object. CanonicalJSON removes object key ordering and formatting differences.
 func CoreObjectFingerprint(value json.RawMessage) (string, error) {
-	canonical, err := CanonicalJSON(value)
+	canonical, err := EncodeCanonicalJSON(value)
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256([]byte(canonical))
+	sum := sha256.Sum256(canonical)
 	return hex.EncodeToString(sum[:]), nil
 }
 

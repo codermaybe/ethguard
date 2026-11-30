@@ -166,7 +166,9 @@ func TestCanonicalReceiptRemovedCannotDefaultFromNull(t *testing.T) {
 }
 
 func TestCanonicalBlockReceiptsThroughAdapter(t *testing.T) {
-	client, nodes := fleet(t, 3)
+	// Keep the support bound at two and require both spellings to participate;
+	// a third lowercase source would let early success bypass the uppercase one.
+	client, nodes := fleet(t, 2)
 	hash := ethapi.Hash("0x" + strings.Repeat("ab", 32))
 	raw := receiptLogField(t, receiptAtReference(t, fixtureReceipt(t, hash, 16)), "blockTimestamp", json.RawMessage(`"0xAB"`))
 	for i, node := range nodes {
@@ -202,7 +204,7 @@ func TestCanonicalBlockReceiptsThroughAdapter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if decision.Status != rpc.Corroborated || len(decision.Support) != 3 || !bytes.Contains(decision.Value, []byte(`"from":"0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"`)) || bytes.Contains(decision.Value, []byte(`"vendor"`)) || !bytes.Contains(decision.Value, []byte(`"blockTimestamp":"0xab"`)) {
+	if decision.Status != rpc.Corroborated || decision.Adjudication.Basis != len(nodes) || decision.Adjudication.Required != 2 || len(decision.Support) != len(nodes) || !bytes.Contains(decision.Value, []byte(`"from":"0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"`)) || bytes.Contains(decision.Value, []byte(`"vendor"`)) || !bytes.Contains(decision.Value, []byte(`"blockTimestamp":"0xab"`)) {
 		t.Fatalf("decision = %+v", decision)
 	}
 }

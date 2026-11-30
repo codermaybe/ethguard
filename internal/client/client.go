@@ -62,16 +62,12 @@ func open(cfg Config) (*Client, error) {
 	if len(cfg.Endpoints) != 0 && len(cfg.Upstreams) != 0 {
 		return nil, fmt.Errorf("ethguard: Endpoints and Upstreams are mutually exclusive: %w", ErrInvalidRequest)
 	}
-	static := config.Config{ChainID: cfg.ChainID, Upstreams: cfg.Upstreams}
+	upstreams := cfg.Upstreams
 	if len(cfg.Endpoints) != 0 {
-		static.Upstreams = make([]config.Upstream, len(cfg.Endpoints))
+		upstreams = make([]Upstream, len(cfg.Endpoints))
 		for i, endpoint := range cfg.Endpoints {
-			static.Upstreams[i].Endpoint = endpoint
+			upstreams[i].Endpoint = endpoint
 		}
-	}
-	normalized, err := config.Normalize(static)
-	if err != nil {
-		return nil, err
 	}
 	var logger observe.Recorder
 	if cfg.Logger != nil {
@@ -79,12 +75,12 @@ func open(cfg Config) (*Client, error) {
 	}
 	recorder := observe.Combine(logger, cfg.Recorder)
 	engine, err := runtime.Compose(runtime.Composition{
-		ChainID:   normalized.ChainID,
-		Upstreams: normalized.Upstreams,
+		ChainID:   cfg.ChainID,
+		Upstreams: upstreams,
 		Recorder:  recorder,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("ethguard: %w", err)
+		return nil, err
 	}
 	lifeCtx, cancelLife := context.WithCancelCause(context.Background())
 	return &Client{

@@ -237,7 +237,8 @@ func errorObject(err error) map[string]any {
 	if len(data) == 0 {
 		data = json.RawMessage("null")
 	}
-	object["data"] = json.RawMessage(append([]byte(nil), data...))
+	// The fixture owns data; serve only borrows it for synchronous encoding.
+	object["data"] = data
 	return object
 }
 

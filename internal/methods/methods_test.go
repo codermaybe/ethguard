@@ -239,8 +239,9 @@ func TestNormalizeHexDataFoldsCaseAndAllowsEmpty(t *testing.T) {
 }
 
 func TestNormalizeStorageWordRequiresExactly32Bytes(t *testing.T) {
+	p := compiledPlan(t, MethodGetStorageAt)
 	word := `"0x00000000000000000000000000000000000000000000000000000000000000AB"`
-	canonical, err := ethcodec.NormalizeStorageWord(json.RawMessage(word))
+	canonical, err := p.Normalize(json.RawMessage(word))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,25 +249,26 @@ func TestNormalizeStorageWordRequiresExactly32Bytes(t *testing.T) {
 		t.Fatalf("unexpected storage word canonical form: %q", canonical)
 	}
 	for _, malformed := range []string{`"0x"`, `"0x01"`, `"0x000000000000000000000000000000000000000000000000000000000000000001"`, `"0x00000000000000000000000000000000000000000000000000000000000000GG"`, `null`} {
-		if _, err := ethcodec.NormalizeStorageWord(json.RawMessage(malformed)); err == nil {
+		if _, err := p.Normalize(json.RawMessage(malformed)); err == nil {
 			t.Fatalf("expected malformed storage word %s to be rejected", malformed)
 		}
 	}
 }
 
 func TestNormalizeDecimalStringComparesNumerically(t *testing.T) {
-	first, err := ethcodec.NormalizeDecimalString(json.RawMessage(`"01"`))
+	p := compiledPlan(t, MethodNetVersion)
+	first, err := p.Normalize(json.RawMessage(`"01"`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := ethcodec.NormalizeDecimalString(json.RawMessage(`"1"`))
+	second, err := p.Normalize(json.RawMessage(`"1"`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if first != second || first != "1" {
 		t.Fatalf("expected numeric equality across spellings, got %q vs %q", first, second)
 	}
-	if _, err := ethcodec.NormalizeDecimalString(json.RawMessage(`"0x1"`)); err == nil {
+	if _, err := p.Normalize(json.RawMessage(`"0x1"`)); err == nil {
 		t.Fatal("expected hex spelling to be rejected")
 	}
 }

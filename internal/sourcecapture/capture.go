@@ -78,19 +78,13 @@ func CollectorFromContext(ctx context.Context) *Capture {
 type Capture struct {
 	mu sync.Mutex
 
-	cfg       Config
-	fields    []rpc.CapturedField
-	responses []rpc.CapturedResponse
-	bytes     int
-	dropped   uint64
-	truncated bool
-	records   int
+	evidence rpc.SourceEvidence
 }
 
 // NewCollector builds the collector for one call under cfg. Callers must
 // have validated cfg.BudgetBytes > 0.
 func NewCollector(cfg Config) *Capture {
-	return &Capture{cfg: cfg}
+	return &Capture{evidence: rpc.SourceEvidence{Limit: cfg.BudgetBytes}}
 }
 
 // metadataText caps one variable metadata text at the metadata bound and
@@ -140,28 +134,28 @@ func (c *Capture) Record(stage, method string, source rpc.SourceRef, value []byt
 	// The entry's metadata is retained text: bill it before the payload and
 	// refuse the whole entry when even the metadata cannot fit.
 	metaBytes := sourceBytes + errBytes + stageBytes + methodBytes
-	if metaBytes > c.cfg.BudgetBytes-c.bytes {
-		c.dropped++
-		c.truncated = true
+	if metaBytes > c.evidence.Limit-c.evidence.Bytes {
+		c.evidence.Dropped++
+		c.evidence.Truncated = true
 		return
 	}
 
 	// At the record limit only counters move; no empty records.
-	if c.records >= maxRecords {
-		c.dropped++
-		c.truncated = true
+	if len(c.evidence.Fields)+len(c.evidence.Raw) >= maxRecords {
+		c.evidence.Dropped++
+		c.evidence.Truncated = true
 		return
 	}
 
 	// Bill the metadata, then retain the payload within what remains.
-	c.bytes += metaBytes
+	c.evidence.Bytes += metaBytes
 	raw, rawTruncated := c.retain(value)
 	if raw == nil && len(value) > 0 && errText == "" {
 		// No payload fit and there is no error text to keep: nothing of
 		// this entry survives, so the metadata billing rolls back.
-		c.bytes -= metaBytes
-		c.dropped++
-		c.truncated = true
+		c.evidence.Bytes -= metaBytes
+		c.evidence.Dropped++
+		c.evidence.Truncated = true
 		return
 	}
 	// Detach even short substrings: their caller-owned backing storage can
@@ -170,7 +164,7 @@ func (c *Capture) Record(stage, method string, source rpc.SourceRef, value []byt
 	source = rpc.SourceRef{Name: strings.Clone(source.Name), URL: strings.Clone(source.URL), ID: strings.Clone(source.ID)}
 	errText = strings.Clone(errText)
 	entryTruncated := rawTruncated || sourceTrunc || errTrunc || stageTrunc || methodTrunc
-	c.responses = append(c.responses, rpc.CapturedResponse{
+	c.evidence.Raw = append(c.evidence.Raw, rpc.CapturedResponse{
 		Stage:     stageText,
 		Method:    methodText,
 		Source:    source,
@@ -178,12 +172,11 @@ func (c *Capture) Record(stage, method string, source rpc.SourceRef, value []byt
 		Error:     errText,
 		Truncated: entryTruncated,
 	})
-	c.records++
 	if entryTruncated {
 		// The logical entry did not survive whole: one drop, no matter how
 		// many of its parts were cut.
-		c.dropped++
-		c.truncated = true
+		c.evidence.Dropped++
+		c.evidence.Truncated = true
 	}
 
 	if errText != "" || len(value) == 0 {
@@ -199,8 +192,8 @@ func (c *Capture) Record(stage, method string, source rpc.SourceRef, value []byt
 func (c *Capture) expandFields(stage, method string, source rpc.SourceRef, value []byte) {
 	baseMeta := len(stage) + len(method) + len(source.Name) + len(source.URL) + len(source.ID)
 	complete := scanObjectMembers(value, func() int {
-		remaining := c.cfg.BudgetBytes - c.bytes - baseMeta
-		if c.records >= maxRecords || remaining <= 0 {
+		remaining := c.evidence.Limit - c.evidence.Bytes - baseMeta
+		if len(c.evidence.Fields)+len(c.evidence.Raw) >= maxRecords || remaining <= 0 {
 			return -1
 		}
 		// Reserve at least one byte for the member value. JSON escapes use
@@ -209,26 +202,25 @@ func (c *Capture) expandFields(stage, method string, source rpc.SourceRef, value
 	}, func(key string, member []byte) bool {
 		path, pathBytes, pathTrunc := metadataText(key)
 		fieldMeta := baseMeta + pathBytes
-		if fieldMeta >= c.cfg.BudgetBytes-c.bytes {
+		if fieldMeta >= c.evidence.Limit-c.evidence.Bytes {
 			return false
 		}
-		c.bytes += fieldMeta
+		c.evidence.Bytes += fieldMeta
 		field, fieldTruncated := c.retain(member)
-		c.fields = append(c.fields, rpc.CapturedField{
+		c.evidence.Fields = append(c.evidence.Fields, rpc.CapturedField{
 			Stage: stage, Method: method, Source: source,
 			Path: strings.Clone(path), Value: field,
 		})
-		c.records++
 		if fieldTruncated || pathTrunc {
-			c.dropped++
-			c.truncated = true
+			c.evidence.Dropped++
+			c.evidence.Truncated = true
 		}
 		return true
 	})
 	if !complete {
 		// Count the abandoned tail once, without walking it.
-		c.dropped++
-		c.truncated = true
+		c.evidence.Dropped++
+		c.evidence.Truncated = true
 	}
 }
 
@@ -401,7 +393,7 @@ func (c *Capture) retain(value []byte) ([]byte, bool) {
 	if len(value) == 0 {
 		return nil, false
 	}
-	remaining := c.cfg.BudgetBytes - c.bytes
+	remaining := c.evidence.Limit - c.evidence.Bytes
 	if remaining <= 0 {
 		return nil, true
 	}
@@ -419,7 +411,7 @@ func (c *Capture) retain(value []byte) ([]byte, bool) {
 		return nil, true
 	}
 	out := append([]byte(nil), value[:n]...)
-	c.bytes += n
+	c.evidence.Bytes += n
 	return out, truncated || n < len(value)
 }
 
@@ -431,12 +423,5 @@ func (c *Capture) Snapshot() rpc.SourceEvidence {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return (rpc.SourceEvidence{
-		Fields:    c.fields,
-		Raw:       c.responses,
-		Bytes:     c.bytes,
-		Limit:     c.cfg.BudgetBytes,
-		Dropped:   c.dropped,
-		Truncated: c.truncated,
-	}).Clone()
+	return c.evidence.Clone()
 }

@@ -69,33 +69,6 @@ func NormalizeHexData(value json.RawMessage) (string, error) {
 	return text, nil
 }
 
-// The 32-byte storage length is an additional method constraint on DATA.
-func NormalizeStorageWord(value json.RawMessage) (string, error) {
-	text, err := NormalizeHexData(value)
-	if err != nil {
-		return "", err
-	}
-	if len(text) != 66 {
-		return "", fmt.Errorf("storage word: expected 32-byte 0x-prefixed data, got %q", text)
-	}
-	return text, nil
-}
-
-func NormalizeDecimalString(value json.RawMessage) (string, error) {
-	text, err := decodedScalarString(value, "decimal string")
-	if err != nil {
-		return "", err
-	}
-	text, err = foldLegacyDecimalText(text)
-	if err != nil {
-		return "", err
-	}
-	if !IsCanonicalDecimal(text) {
-		return "", fmt.Errorf("decimal string: expected nonnegative number")
-	}
-	return text, nil
-}
-
 // canonicalizeHex lowercases hexadecimal casing in decoded JSON so key order
 // and casing differences do not cause false conflicts. It is the shared
 // primitive behind the pruning engine's comparison keys (PruneMethod).

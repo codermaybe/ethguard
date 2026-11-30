@@ -43,14 +43,6 @@ func BenchmarkQuantityPrepare(b *testing.B) {
 					}
 				}
 			})
-			b.Run("encode-folded", func(b *testing.B) {
-				b.ReportAllocs()
-				for i := 0; i < b.N; i++ {
-					if _, err := EncodeFoldedQuantity(value); err != nil {
-						b.Fatal(err)
-					}
-				}
-			})
 		})
 	}
 }

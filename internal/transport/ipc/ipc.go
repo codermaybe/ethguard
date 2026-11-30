@@ -40,7 +40,7 @@ func (d Dialer) DialContext(ctx context.Context, target string) (transport.Trans
 	if err != nil {
 		return nil, fmt.Errorf("ipc: invalid dial target: %w", err)
 	}
-	if parsed.Transport() != "ipc" || parsed.DialTarget() != target {
+	if parsed.Transport() != endpoint.TransportIPC || parsed.DialTarget() != target {
 		return nil, fmt.Errorf("ipc: dial target must already be normalized")
 	}
 	raw, err := dialLocal(ctx, parsed)

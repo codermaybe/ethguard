@@ -76,17 +76,7 @@ func (c *Client) FilterLogs(ctx context.Context, q ethereum.FilterQuery) ([]type
 func (c *Client) BlockReceipts(ctx context.Context, ref gethrpc.BlockNumberOrHash) ([]*types.Receipt, error) {
 	input, err := fromBlockReference(ref)
 	return execute(c, ctx, "BlockReceipts", ConversionReport{}, err, func() ([]ethapi.Receipt, ethguard.CallResult, error) { return c.core.BlockReceipts(ctx, input) }, func(rows []ethapi.Receipt, _ ethguard.CallResult) ([]*types.Receipt, ConversionReport, error) {
-		out := make([]*types.Receipt, len(rows))
-		report := ConversionReport{}
-		for i := range rows {
-			v, item, err := ToGethReceipt(&rows[i])
-			report.merge(item)
-			if err != nil {
-				return nil, report, err
-			}
-			out[i] = v
-		}
-		return out, report, nil
+		return toGethReceipts(rows)
 	})
 }
 

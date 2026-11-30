@@ -49,6 +49,21 @@ func TestRelativePathFreezeDoesNotFollowLaterWorkingDirectory(t *testing.T) {
 	}
 }
 
+func TestRootedPathFreezeKeepsLiteralFilename(t *testing.T) {
+	base := t.TempDir()
+	t.Chdir(base)
+	root := string(filepath.Separator)
+	name := "geth #?%.ipc "
+	parsed, err := endpoint.Parse("/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(filepath.VolumeName(base)+root, name)
+	if parsed.Kind() != endpoint.UnixSocket || parsed.DialTarget() != want {
+		t.Fatalf("rooted path=%q kind=%v, want %q", parsed.DialTarget(), parsed.Kind(), want)
+	}
+}
+
 func TestMalformedEndpointsNeverBecomeLocalPaths(t *testing.T) {
 	for _, input := range []string{
 		"geth.ipc", "localhost:8545/path", "http:/node", "https:node", "ftp://node", "tcp://node",
