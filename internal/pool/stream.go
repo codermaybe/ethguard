@@ -17,11 +17,19 @@ type VotingStream struct {
 	results chan Emission
 	cancel  context.CancelFunc
 	done    chan struct{}
+	err     error
 	cause   error
 	once    sync.Once
 }
 
 func (s *VotingStream) Results() <-chan Emission { return s.results }
+
+// Err reports the context class observed when the fan-out finished. Cause
+// carries the reason separately; custom causes must not replace this class.
+func (s *VotingStream) Err() error {
+	<-s.done
+	return s.err
+}
 
 // Cause reports the fan-out context's terminal cause, frozen before Results
 // closes. It waits for all requests to finish; closing an already completed
@@ -106,7 +114,10 @@ func (p *Pool) StreamVoting(ctx context.Context, method string, params []any, op
 	}
 	go func() {
 		wg.Wait()
-		s.cause = context.Cause(callCtx)
+		s.err = callCtx.Err()
+		if s.err != nil {
+			s.cause = context.Cause(callCtx)
+		}
 		close(s.results)
 		close(s.done)
 	}()

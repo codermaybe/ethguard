@@ -134,3 +134,23 @@ func TestCollectionTimeoutExitClassifiesFromItsOwnRecords(t *testing.T) {
 		}
 	}
 }
+
+func TestVotingCollectionTimeoutKeepsRoundFaultAndSourceHealth(t *testing.T) {
+	agg, nodes := responseHealthAggregator(t, rawHealthPlan(), "voting", `"ok"`, `"ok"`, `"ok"`)
+	agg.collectTimeout = 40 * time.Millisecond
+	for _, node := range nodes {
+		node.Handle("m", func(call rpctest.Call) (any, error) {
+			<-call.Context.Done()
+			return nil, call.Context.Err()
+		})
+	}
+	decision, err := agg.Aggregate(t.Context(), rpc.Request{Method: "m"})
+	if !errors.Is(err, context.DeadlineExceeded) || len(decision.CollectionFaults) != 1 || !errors.Is(decision.CollectionFaults[0], context.DeadlineExceeded) || len(decision.SourceFaults) != len(nodes) {
+		t.Fatalf("voting timeout = %+v, %v", decision, err)
+	}
+	for _, source := range agg.pool.VotingMembers() {
+		if h := source.Health(); h.Failures != 1 || h.Successes != 0 {
+			t.Fatalf("collection deadline must remain a source failure: %+v", h)
+		}
+	}
+}

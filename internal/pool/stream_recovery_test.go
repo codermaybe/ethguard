@@ -275,3 +275,28 @@ func TestCompositeReadRecoversCoolingSourceWithoutNestedLease(t *testing.T) {
 		t.Fatalf("composite dependency calls=%d, want 1", calls.Load())
 	}
 }
+
+func TestReadStreamFreezesContextClassAndCustomCause(t *testing.T) {
+	cause := errors.New("custom fan-out cancellation")
+	entered := make(chan struct{})
+	peer := &recoveryPeer{call: func(ctx context.Context, _ string, _ ...any) rpc.Response {
+		close(entered)
+		<-ctx.Done()
+		return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: ctx.Err()}}
+	}}
+	p := recoveryPool(t, peer)
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	stream, err := p.StreamVoting(ctx, "eth_getBalance", nil, CollectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-entered
+	cancel(cause)
+	for range stream.Results() {
+	}
+	stream.Close()
+	if stream.Err() != context.Canceled || !errors.Is(stream.Cause(), cause) {
+		t.Fatalf("termination = %v / %v", stream.Err(), stream.Cause())
+	}
+}

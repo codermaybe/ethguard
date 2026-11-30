@@ -107,8 +107,13 @@ func (a *Aggregator) collectVotingProcessed(state *invocationState, members []*p
 			}
 		}
 	}
-	if cause := stream.Cause(); cause != nil && !errors.Is(cause, rpc.ErrDecisionComplete) {
-		state.collectErr = cause
+	if err, cause := stream.Err(), stream.Cause(); err != nil && !errors.Is(cause, rpc.ErrDecisionComplete) {
+		// The frozen context class and its reason are different facts. In
+		// particular, WithCancelCause must still match context.Canceled.
+		state.collectErr = err
+		if !errors.Is(cause, err) {
+			state.collectErr = errors.Join(err, cause)
+		}
 	} else if state.ctx.Err() != nil {
 		state.collectErr = state.ctx.Err()
 	} else {
