@@ -1,4 +1,4 @@
-package replay
+package rpcsample
 
 // Offline tests of the batch.json reference_context reading contract
 // (method-verification-pipeline capture contract). Fixtures are synthesized in temporary
@@ -14,8 +14,6 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/codermaybe/ethguard/internal/diag/rpcsample"
 )
 
 type fixtureRecordSpec struct {
@@ -44,19 +42,19 @@ func establishTime() time.Time { return parseTime("2026-10-18T11:59:59Z") }
 // writeFixtureRecords lays records/ and index.json under dir. The index
 // sha256 is computed over the written record bytes exactly like the
 // collector does.
-func writeFixtureRecords(t *testing.T, dir string, records []fixtureRecordSpec) rpcsample.Index {
+func writeFixtureRecords(t *testing.T, dir string, records []fixtureRecordSpec) Index {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(dir, "records"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	var index rpcsample.Index
-	index.Schema = rpcsample.IndexSchema
-	index.PlanSchema = rpcsample.PlanSchema
+	var index Index
+	index.Schema = IndexSchema
+	index.PlanSchema = PlanSchema
 	index.GeneratedAt = mustTime(t, "2026-10-18T12:00:00Z")
-	index.Network = rpcsample.Network{ChainID: 1, Fork: "unspecified"}
+	index.Network = Network{ChainID: 1, Fork: "unspecified"}
 	for _, spec := range records {
 		record := map[string]any{
-			"schema":      rpcsample.RecordSchema,
+			"schema":      RecordSchema,
 			"observed_at": "2026-10-18T12:00:00Z",
 			"network":     map[string]any{"chain_id": 1, "fork": "unspecified"},
 			"source":      map[string]any{"id": spec.SourceID, "endpoint": "[REDACTED]"},
@@ -75,7 +73,7 @@ func writeFixtureRecords(t *testing.T, dir string, records []fixtureRecordSpec) 
 			t.Fatal(err)
 		}
 		sum := sha256.Sum256(encoded)
-		index.Records = append(index.Records, rpcsample.IndexEntry{
+		index.Records = append(index.Records, IndexEntry{
 			RequestID: spec.RequestID, Method: spec.Method, SourceID: spec.SourceID,
 			ObservedAt: index.GeneratedAt, File: name, SHA256: hex.EncodeToString(sum[:]),
 		})
@@ -87,13 +85,13 @@ func writeFixtureRecords(t *testing.T, dir string, records []fixtureRecordSpec) 
 	if err := os.WriteFile(filepath.Join(dir, "index.json"), append(raw, '\n'), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	index.Schema = rpcsample.IndexSchema
+	index.Schema = IndexSchema
 	return index
 }
 
 // fillReferenceSHAs copies the recorded sha256 of every referenced record
 // into the context, so a valid fixture needs no hand-computed digest.
-func fillReferenceSHAs(contexts map[string]BatchReferenceContext, index rpcsample.Index) map[string]BatchReferenceContext {
+func fillReferenceSHAs(contexts map[string]BatchReferenceContext, index Index) map[string]BatchReferenceContext {
 	out := map[string]BatchReferenceContext{}
 	for key, entry := range contexts {
 		for i, ref := range entry.ReferenceRecords {
@@ -128,7 +126,7 @@ func writeBatchJSON(t *testing.T, dir string, contexts map[string]BatchReference
 
 // writeFixtureBatch lays out a complete batch directory and loads it back.
 // Every referenced record's sha256 is filled in from the written index.
-func writeFixtureBatch(t *testing.T, contexts map[string]BatchReferenceContext, records []fixtureRecordSpec) (string, BatchMeta, rpcsample.Index, []rpcsample.Record) {
+func writeFixtureBatch(t *testing.T, contexts map[string]BatchReferenceContext, records []fixtureRecordSpec) (string, BatchMeta, Index, []Record) {
 	t.Helper()
 	dir := t.TempDir()
 	index := writeFixtureRecords(t, dir, records)
@@ -451,9 +449,9 @@ func TestReadBlockrefBatchPinsReferenceAndPreparedRequests(t *testing.T) {
 	assertHexParam(t, business, "fee-finalized", "s1", 1, "", heightHex(26235313))
 }
 
-func assertHexParam(t *testing.T, records []rpcsample.Record, requestID, sourceID string, pos int, field, want string) {
+func assertHexParam(t *testing.T, records []Record, requestID, sourceID string, pos int, field, want string) {
 	t.Helper()
-	var business *rpcsample.Record
+	var business *Record
 	for i := range records {
 		if records[i].RequestID == requestID && records[i].Source.ID == sourceID {
 			business = &records[i]

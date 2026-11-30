@@ -1,4 +1,4 @@
-package replay_test
+package rpcsample_test
 
 import (
 	"bytes"
@@ -16,7 +16,6 @@ import (
 
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/diag/rpcsample"
-	"github.com/codermaybe/ethguard/internal/diag/rpcsample/replay"
 	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/internal/rpcengine"
 	"github.com/codermaybe/ethguard/rpc"
@@ -38,7 +37,7 @@ func TestCapturedBlockValueDigestMigrationPreservesSourceDeclarations(t *testing
 	empty := transition{"0a65860908f65abc926bc32d4289c763d9fab9893a3cca979323254f7a9ea9ef", "5ec66c86bdefe6b32c0fd609e6f9ea5d1b9c276da3f2d872bae6865431192a59", "0x219"}
 	filled := transition{"2707926ac8920dcb7a80d4c26eb3acc0d90b819a90ff08817208ac36cf121f88", "8808768e9b156a65121d3a495076d212c88192650a46a21b0610346d84107f5b", "0x20311"}
 	transitions := map[string]transition{"block-empty-hash": empty, "block-empty-number": empty, "block-filled-hash": filled, "block-filled-number": filled}
-	_, records, err := replay.LoadBatch(batchDir("block-receipt-tx"))
+	_, records, err := rpcsample.LoadBatch(batchDir("block-receipt-tx"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +234,7 @@ func TestCapturedExpectTransportRejectsWSS(t *testing.T) {
 func TestRegisteredMethodSampleStatus(t *testing.T) {
 	archived := map[string]string{}
 	for _, feature := range []string{"revert-data", "block-receipt-tx", "eip1898-object", "read-local", "read-volatile", "read-blockref"} {
-		_, records, err := replay.LoadBatch(batchDir(feature))
+		_, records, err := rpcsample.LoadBatch(batchDir(feature))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -313,15 +312,15 @@ func matchCapturedExpectRaw(t *testing.T, dir string, raw []byte) error {
 func measureCapturedExpect(t *testing.T, feature string, want expectFile) (expectFile, error) {
 	t.Helper()
 	dir := batchDir(feature)
-	index, batch, err := replay.LoadBatch(dir)
+	index, batch, err := rpcsample.LoadBatch(dir)
 	if err != nil {
 		return expectFile{}, err
 	}
-	meta, err := replay.LoadBatchMeta(dir)
+	meta, err := rpcsample.LoadBatchMeta(dir)
 	if err != nil {
 		return expectFile{}, err
 	}
-	records, err := replay.BusinessRecords(meta, index, batch)
+	records, err := rpcsample.BusinessRecords(meta, index, batch)
 	if err != nil {
 		return expectFile{}, err
 	}
@@ -353,7 +352,7 @@ func measureCapturedExpect(t *testing.T, feature string, want expectFile) (expec
 // request and replays the case with it. A block-reference case (contract G2:
 // getLogs / feeHistory with a moving tag) without an entry is a replay
 // failure, not a fallback to an offline simulated height.
-func capturedCase(t *testing.T, meta replay.BatchMeta, batch []rpcsample.Record, mode string, floor int, group []rpcsample.Record) (expectCase, error) {
+func capturedCase(t *testing.T, meta rpcsample.BatchMeta, batch []rpcsample.Record, mode string, floor int, group []rpcsample.Record) (expectCase, error) {
 	t.Helper()
 	entry := lookupReferenceContext(meta, group[0].RequestID)
 	if entry == nil && requiresReferenceContext(group) {
@@ -362,7 +361,7 @@ func capturedCase(t *testing.T, meta replay.BatchMeta, batch []rpcsample.Record,
 	return replayCapturedCase(t, mode, floor, group, batch, entry)
 }
 
-func lookupReferenceContext(meta replay.BatchMeta, requestID string) *replay.BatchReferenceContext {
+func lookupReferenceContext(meta rpcsample.BatchMeta, requestID string) *rpcsample.BatchReferenceContext {
 	if len(meta.ReferenceContext) == 0 {
 		return nil
 	}
@@ -404,7 +403,7 @@ func requiresReferenceContext(group []rpcsample.Record) bool {
 // resolver outcome. It deliberately does not invoke Aggregate: older captures
 // lack the reference/inclusion/parent-path dependencies required by execution.
 // A passing content replay is never a successful complete RPC invocation.
-func replayCapturedCase(t *testing.T, mode string, floor int, group []rpcsample.Record, batch []rpcsample.Record, entry *replay.BatchReferenceContext) (expectCase, error) {
+func replayCapturedCase(t *testing.T, mode string, floor int, group []rpcsample.Record, batch []rpcsample.Record, entry *rpcsample.BatchReferenceContext) (expectCase, error) {
 	t.Helper()
 	if len(group) == 0 {
 		return expectCase{}, fmt.Errorf("empty request group")
@@ -436,7 +435,7 @@ func replayCapturedCase(t *testing.T, mode string, floor int, group []rpcsample.
 			return expectCase{}, err
 		}
 		// This validates historical record identity only, not a current reference.
-		if err := replay.MatchesPreparedRecord(*entry, requestRaw); err != nil {
+		if err := rpcsample.MatchesPreparedRecord(*entry, requestRaw); err != nil {
 			return expectCase{}, fmt.Errorf("%s prepared request does not match the record: %w", id, err)
 		}
 	}
@@ -797,20 +796,20 @@ func anchorSafeResponse(height uint64, hash string) string {
 	return fmt.Sprintf(`{"jsonrpc":"2.0","id":3,"result":{"number":"0x%x","hash":"%s"}}`, height, hash)
 }
 
-func syntheticLogsEntry(shas map[string]string) replay.BatchReferenceContext {
-	return replay.BatchReferenceContext{
-		LogicalRequest: replay.BatchLogicalRequest{
+func syntheticLogsEntry(shas map[string]string) rpcsample.BatchReferenceContext {
+	return rpcsample.BatchReferenceContext{
+		LogicalRequest: rpcsample.BatchLogicalRequest{
 			Method: methods.MethodGetLogs,
 			Params: json.RawMessage(`[{"fromBlock":"safe","toBlock":"safe","topics":null}]`),
 		},
 		Tag:           "safe",
 		EstablishedAt: time.Date(2026, 10, 18, 12, 0, 0, 0, time.UTC),
 		Members:       []string{"s1", "s2"},
-		ReferenceRecords: []replay.BatchRecordRef{
+		ReferenceRecords: []rpcsample.BatchRecordRef{
 			{RequestID: "anchor-safe", SourceID: "s1", SHA256: shas["anchor-safe/s1"]},
 			{RequestID: "anchor-safe", SourceID: "s2", SHA256: shas["anchor-safe/s2"]},
 		},
-		ExpectedReference: replay.BatchExpectedReference{
+		ExpectedReference: rpcsample.BatchExpectedReference{
 			Height:  e2eSafeHeight,
 			Hash:    replaySafeHash,
 			Status:  "corroborated",
@@ -923,7 +922,7 @@ func TestBlockRefCaseWithoutContextFails(t *testing.T) {
 			response: `{"jsonrpc":"2.0","id":11,"result":[]}`},
 	}
 	records, _ := syntheticBatchRecords(t, specs)
-	_, err := capturedCase(t, replay.BatchMeta{}, records, "majority", 2, records)
+	_, err := capturedCase(t, rpcsample.BatchMeta{}, records, "majority", 2, records)
 	if err == nil || !strings.Contains(err.Error(), "reference_context") {
 		t.Fatalf("err = %v, want the missing reference_context failure", err)
 	}

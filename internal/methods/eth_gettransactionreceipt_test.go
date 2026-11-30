@@ -13,7 +13,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 
-	"github.com/codermaybe/ethguard/internal/diag/rpcsample/replay"
+	"github.com/codermaybe/ethguard/internal/diag/rpcsample"
 	receiptobj "github.com/codermaybe/ethguard/internal/ethobject/receipt"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -121,7 +121,7 @@ func TestReceiptCanonicalBytesDisagreeWithinCluster(t *testing.T) {
 
 func sampleReceipt(t *testing.T) json.RawMessage {
 	t.Helper()
-	_, records, err := replay.LoadBatch(filepath.Join("..", "..", "internal", "diag", "rpcsample", "testdata", "block-receipt-tx", "2026-09-23"))
+	_, records, err := rpcsample.LoadBatch(filepath.Join("..", "..", "internal", "diag", "rpcsample", "testdata", "block-receipt-tx", "2026-09-23"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func sampleReceipt(t *testing.T) json.RawMessage {
 		if record.RequestID != "receipt-one" || record.Source.ID != "s1" {
 			continue
 		}
-		_, body, err := replay.BodyOf(record)
+		_, body, err := rpcsample.BodyOf(record)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -271,7 +271,7 @@ func BenchmarkReceiptCanonicalValue(b *testing.B) {
 
 func benchmarkReceipt(b *testing.B) json.RawMessage {
 	b.Helper()
-	_, records, err := replay.LoadBatch(filepath.Join("..", "..", "internal", "diag", "rpcsample", "testdata", "block-receipt-tx", "2026-09-23"))
+	_, records, err := rpcsample.LoadBatch(filepath.Join("..", "..", "internal", "diag", "rpcsample", "testdata", "block-receipt-tx", "2026-09-23"))
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -279,7 +279,7 @@ func benchmarkReceipt(b *testing.B) json.RawMessage {
 		if record.RequestID != "receipt-one" || record.Source.ID != "s1" {
 			continue
 		}
-		_, body, err := replay.BodyOf(record)
+		_, body, err := rpcsample.BodyOf(record)
 		if err != nil {
 			b.Fatal(err)
 		}

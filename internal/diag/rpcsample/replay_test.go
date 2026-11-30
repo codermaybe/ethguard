@@ -1,11 +1,9 @@
-package replay
+package rpcsample
 
 import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/codermaybe/ethguard/internal/diag/rpcsample"
 )
 
 const (
@@ -32,9 +30,9 @@ func featureBatchID(feature string) string {
 
 func batchDir(feature string) string {
 	if id, ok := featureBatchIDs[feature]; ok {
-		return filepath.Join("..", "testdata", feature, id)
+		return filepath.Join("testdata", feature, id)
 	}
-	return filepath.Join("..", "testdata", feature, sampleBatchID)
+	return filepath.Join("testdata", feature, sampleBatchID)
 }
 
 func TestLoadBatchVerifiesRecordSHA256(t *testing.T) {
@@ -63,7 +61,7 @@ func TestLoadBatchVerifiesRecordSHA256(t *testing.T) {
 	}
 }
 
-func hasRecordedError(record rpcsample.Record, kind string) bool {
+func hasRecordedError(record Record, kind string) bool {
 	for _, item := range record.Errors {
 		if item.Kind == kind {
 			return true

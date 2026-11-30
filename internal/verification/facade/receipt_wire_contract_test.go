@@ -15,7 +15,7 @@ import (
 	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/config"
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/diag/rpcsample/replay"
+	"github.com/codermaybe/ethguard/internal/diag/rpcsample"
 	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/internal/spec"
 	"github.com/codermaybe/ethguard/internal/spec/conformance"
@@ -162,7 +162,7 @@ func TestReceiptWireOfficialVectors(t *testing.T) {
 
 // These are dated observations replayed locally, not new provider observations.
 func TestReceiptWireCapturedReplay(t *testing.T) {
-	_, records, err := replay.LoadBatch(filepath.Join("..", "..", "diag", "rpcsample", "testdata", "block-receipt-tx", "2026-09-23"))
+	_, records, err := rpcsample.LoadBatch(filepath.Join("..", "..", "diag", "rpcsample", "testdata", "block-receipt-tx", "2026-09-23"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestReceiptWireCapturedReplay(t *testing.T) {
 			if err := json.Unmarshal([]byte(record.Request), &request); err != nil || len(request.Params) != 1 {
 				t.Fatalf("invalid captured request: %v", err)
 			}
-			isError, body, err := replay.BodyOf(record)
+			isError, body, err := rpcsample.BodyOf(record)
 			if err != nil || isError {
 				t.Fatalf("captured response error: %v, %v", isError, err)
 			}
@@ -314,7 +314,7 @@ func receiptReplayHeader(t *testing.T, receipt json.RawMessage) json.RawMessage 
 		}
 		return raw
 	}
-	_, records, err := replay.LoadBatch(filepath.Join("..", "..", "diag", "rpcsample", "testdata", "block-receipt-tx", "2026-09-23"))
+	_, records, err := rpcsample.LoadBatch(filepath.Join("..", "..", "diag", "rpcsample", "testdata", "block-receipt-tx", "2026-09-23"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +322,7 @@ func receiptReplayHeader(t *testing.T, receipt json.RawMessage) json.RawMessage 
 		if record.Method != methods.MethodGetBlockByHash && record.Method != methods.MethodGetBlockByNumber {
 			continue
 		}
-		failed, body, err := replay.BodyOf(record)
+		failed, body, err := rpcsample.BodyOf(record)
 		if err != nil || failed {
 			continue
 		}

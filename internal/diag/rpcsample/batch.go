@@ -1,4 +1,4 @@
-package replay
+package rpcsample
 
 // Batch metadata reading. batch.json is EthGuard's own capture metadata
 // (ethguard.batch/v1); historical batches lack reference_context, so every
@@ -16,13 +16,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/codermaybe/ethguard/internal/diag/rpcsample"
 )
 
 const batchSchemaV1 = "ethguard.batch/v1"
 
-// BatchMeta is the batch.json reader structure. ReferenceContext is absent
+// BatchMeta is the shared batch.json capture and reader structure. ReferenceContext is absent
 // (nil) for every pre-stage-0 batch; a group-3 block-reference case must
 // carry one entry per business request id, and a missing or invalid entry is
 // a replay failure, not a silent pass.
@@ -37,14 +35,6 @@ type BatchMeta struct {
 	Note              string  `json:"note"`
 
 	ReferenceContext map[string]BatchReferenceContext `json:"reference_context,omitempty"`
-}
-
-// Network is the chain the batch was captured against. Capture batching is
-// per chain: replay nodes and pools are fixed at chain ID 1, and a
-// non-mainnet capture must be its own batch, never merged into one vote.
-type Network struct {
-	ChainID uint64 `json:"chain_id"`
-	Fork    string `json:"fork"`
 }
 
 // BatchReferenceContext is the anchor context of one business request,
@@ -134,7 +124,7 @@ func LoadBatchMeta(dir string) (BatchMeta, error) {
 // It does NOT verify that the recomputed height matches the recorded
 // business request: that is MatchesPreparedRecord, and it runs before any
 // resolver executes (contract: expected_reference must not be injected).
-func ValidateReferenceContext(meta BatchMeta, index rpcsample.Index, records []rpcsample.Record) error {
+func ValidateReferenceContext(meta BatchMeta, index Index, records []Record) error {
 	for id, entry := range meta.ReferenceContext {
 		if err := validateReferenceEntry(id, entry, index, records); err != nil {
 			return err
@@ -143,7 +133,7 @@ func ValidateReferenceContext(meta BatchMeta, index rpcsample.Index, records []r
 	return nil
 }
 
-func validateReferenceEntry(id string, entry BatchReferenceContext, index rpcsample.Index, records []rpcsample.Record) error {
+func validateReferenceEntry(id string, entry BatchReferenceContext, index Index, records []Record) error {
 	if entry.LogicalRequest.Method == "" {
 		return fmt.Errorf("reference_context %s: logical_request.method is empty", id)
 	}
@@ -194,7 +184,7 @@ func validateReferenceEntry(id string, entry BatchReferenceContext, index rpcsam
 	}
 	keyed := false
 	for _, ref := range entry.ReferenceRecords {
-		record := sourceRecord(ref.RequestID, ref.SourceID, records)
+		record := lookupStoredRecord(ref.RequestID, ref.SourceID, records)
 		if record == nil {
 			return fmt.Errorf("reference_context %s: reference record %s/%s has no stored record", id, ref.RequestID, ref.SourceID)
 		}
@@ -232,7 +222,7 @@ func validateReferenceHash(id, hash string) error {
 
 // IndexSHA returns the recorded sha256 for one record, or "" when the index
 // has no such entry.
-func IndexSHA(index rpcsample.Index, requestID, sourceID string) string {
+func IndexSHA(index Index, requestID, sourceID string) string {
 	for _, item := range index.Records {
 		if item.RequestID == requestID && item.SourceID == sourceID {
 			return item.SHA256
@@ -241,7 +231,7 @@ func IndexSHA(index rpcsample.Index, requestID, sourceID string) string {
 	return ""
 }
 
-func sourceRecord(requestID, sourceID string, records []rpcsample.Record) *rpcsample.Record {
+func lookupStoredRecord(requestID, sourceID string, records []Record) *Record {
 	for i := range records {
 		record := records[i]
 		if record.RequestID == requestID && record.Source.ID == sourceID {
@@ -252,7 +242,7 @@ func sourceRecord(requestID, sourceID string, records []rpcsample.Record) *rpcsa
 }
 
 // batchHasSource reports whether any stored record came from sourceID.
-func batchHasSource(sourceID string, records []rpcsample.Record) bool {
+func batchHasSource(sourceID string, records []Record) bool {
 	for _, record := range records {
 		if record.Source.ID == sourceID {
 			return true
@@ -264,7 +254,7 @@ func batchHasSource(sourceID string, records []rpcsample.Record) bool {
 // requestTag extracts the moving tag from a record's wire request when at
 // least one position anchors at a string tag. found is false for hashes and
 // numbers, so a hash-anchored reference record never pretends to be tagged.
-func requestTag(record *rpcsample.Record) (string, bool) {
+func requestTag(record *Record) (string, bool) {
 	var wire struct {
 		Params []json.RawMessage `json:"params"`
 	}
@@ -320,7 +310,7 @@ func ReferenceRequestIDs(meta BatchMeta) map[string]bool {
 // BusinessRecords filters reference-input records out of the batch so the
 // generic grouper never turns an auxiliary anchor request into a business
 // golden case. Without reference_context the records are returned unchanged.
-func BusinessRecords(meta BatchMeta, index rpcsample.Index, records []rpcsample.Record) ([]rpcsample.Record, error) {
+func BusinessRecords(meta BatchMeta, index Index, records []Record) ([]Record, error) {
 	if len(meta.ReferenceContext) == 0 {
 		return records, nil
 	}

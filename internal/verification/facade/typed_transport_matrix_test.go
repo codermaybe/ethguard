@@ -15,7 +15,7 @@ import (
 	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/config"
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/diag/rpcsample/replay"
+	"github.com/codermaybe/ethguard/internal/diag/rpcsample"
 	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/internal/testkit/ethapitest"
 	"github.com/codermaybe/ethguard/rpc"
@@ -624,7 +624,7 @@ func TestTypedFeeHistoryTransportFixture(t *testing.T) {
 // captured call object/result is loaded from the checked-in replay fixture;
 // only the anchor block is the existing self-consistent local block fixture.
 func TestTypedCallContractTransportFixture(t *testing.T) {
-	_, records, err := replay.LoadBatch("../../diag/rpcsample/testdata/eip1898-object/2026-09-23")
+	_, records, err := rpcsample.LoadBatch("../../diag/rpcsample/testdata/eip1898-object/2026-09-23")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -643,7 +643,7 @@ func TestTypedCallContractTransportFixture(t *testing.T) {
 		if request.Method != methods.MethodCall || len(request.Params) != 2 {
 			t.Fatalf("captured request = %+v", request)
 		}
-		isError, body, err := replay.BodyOf(record)
+		isError, body, err := rpcsample.BodyOf(record)
 		if err != nil || isError {
 			t.Fatalf("captured response = error:%v err:%v", isError, err)
 		}

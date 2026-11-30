@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/codermaybe/ethguard/internal/diag/rpcsample/replay"
+	"github.com/codermaybe/ethguard/internal/diag/rpcsample"
 	"github.com/codermaybe/ethguard/internal/ethobject/wiremask"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -193,7 +193,7 @@ func TestWireNormalizeDoesNotRejectUnknownFields(t *testing.T) {
 
 func sampleResults(t *testing.T, dir, requestID string) []json.RawMessage {
 	t.Helper()
-	_, records, err := replay.LoadBatch(filepath.Join("..", "..", "internal", "diag", "rpcsample", "testdata", dir, "2026-09-23"))
+	_, records, err := rpcsample.LoadBatch(filepath.Join("..", "..", "internal", "diag", "rpcsample", "testdata", dir, "2026-09-23"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func sampleResults(t *testing.T, dir, requestID string) []json.RawMessage {
 		if record.RequestID != requestID {
 			continue
 		}
-		_, body, err := replay.BodyOf(record)
+		_, body, err := rpcsample.BodyOf(record)
 		if err != nil {
 			t.Fatal(err)
 		}

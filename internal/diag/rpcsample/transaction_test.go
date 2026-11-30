@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTransactionDiscoveryPreservesFailureAndFreezesTarget(t *testing.T) {
@@ -77,30 +78,18 @@ func TestTransactionDiscoveryPreservesFailureAndFreezesTarget(t *testing.T) {
 	if !strings.Contains(string(body), `"compatibility": "unassessed"`) {
 		t.Fatal("missing evidence-only status")
 	}
-	// Mirror the established strict replay metadata shape without importing
-	// replay (which imports this package). Unknown sidecar fields must not leak.
-	var batch struct {
-		SchemaVersion     string  `json:"schema_version"`
-		BatchID           string  `json:"batch_id"`
-		Feature           string  `json:"feature"`
-		CapturedAt        string  `json:"captured_at"`
-		Network           Network `json:"network"`
-		BlockHeight       *uint64 `json:"block_height"`
-		Web3ClientVersion *string `json:"web3_client_version"`
-		Note              string  `json:"note"`
-	}
-	file, err := os.Open(filepath.Join(out, "batch.json"))
+	batch, err := LoadBatchMeta(out)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer file.Close() //nolint:errcheck // Read-only fixture metadata; Decode owns data errors and Close commits no output.
-	decoder := json.NewDecoder(file)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&batch); err != nil {
-		t.Fatal(err)
-	}
-	if batch.SchemaVersion != "ethguard.batch/v1" || batch.BlockHeight == nil || *batch.BlockHeight != 20000000 {
+	if batch.SchemaVersion != batchSchemaV1 || batch.BlockHeight == nil || *batch.BlockHeight != 20000000 {
 		t.Fatalf("invalid batch metadata: %+v", batch)
+	}
+	if batch.BatchID != filepath.Base(out) || batch.Feature != "transaction" || batch.Network != plan.Network || batch.CapturedAt != idx.GeneratedAt.Format(time.RFC3339Nano) {
+		t.Fatalf("lost batch provenance: %+v", batch)
+	}
+	if batch.Web3ClientVersion != nil || batch.ReferenceContext != nil || batch.Note == "" {
+		t.Fatalf("invalid optional batch metadata: %+v", batch)
 	}
 }
 

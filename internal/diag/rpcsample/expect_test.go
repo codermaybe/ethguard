@@ -1,4 +1,4 @@
-package replay_test
+package rpcsample_test
 
 import (
 	"bytes"
@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/internal/diag/rpcsample"
-	"github.com/codermaybe/ethguard/internal/diag/rpcsample/replay"
 	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/internal/rpcengine"
 	"github.com/codermaybe/ethguard/rpc"
@@ -125,7 +124,7 @@ func matchBatchExpect(t *testing.T, dir string, raw []byte) error {
 	if err := validateExpectHeader(feature, batchID, want); err != nil {
 		return err
 	}
-	_, records, err := replay.LoadBatch(dir)
+	_, records, err := rpcsample.LoadBatch(dir)
 	if err != nil {
 		return err
 	}

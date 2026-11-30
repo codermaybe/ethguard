@@ -19,7 +19,6 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/diag/chainlist"
 	"github.com/codermaybe/ethguard/internal/diag/rpcsample"
-	"github.com/codermaybe/ethguard/internal/diag/rpcsample/replay"
 	"github.com/codermaybe/ethguard/internal/diag/shapeprobe"
 	"github.com/codermaybe/ethguard/internal/limits"
 )
@@ -89,7 +88,7 @@ func main() {
 }
 
 func writeReport(outDir string, anchor uint64, preflight map[string]string, rule string) error {
-	index, records, err := replay.LoadBatch(outDir)
+	index, records, err := rpcsample.LoadBatch(outDir)
 	if err != nil {
 		return err
 	}

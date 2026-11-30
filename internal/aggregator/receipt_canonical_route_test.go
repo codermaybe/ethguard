@@ -17,14 +17,14 @@ import (
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
 
-	"github.com/codermaybe/ethguard/internal/diag/rpcsample/replay"
+	"github.com/codermaybe/ethguard/internal/diag/rpcsample"
 	objectreceipt "github.com/codermaybe/ethguard/internal/ethobject/receipt"
 
 	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/internal/pool"
 	"github.com/codermaybe/ethguard/internal/projection"
-	nativehttp "github.com/codermaybe/ethguard/internal/transport/http"
 	"github.com/codermaybe/ethguard/internal/sourcecapture"
+	nativehttp "github.com/codermaybe/ethguard/internal/transport/http"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
 )
@@ -37,7 +37,7 @@ const receiptRouteMethod = methods.MethodGetTransactionReceipt
 // receiptRouteFixture loads one captured receipt response.
 func receiptRouteFixture(tb testing.TB) json.RawMessage {
 	tb.Helper()
-	_, records, err := replay.LoadBatch(filepath.Join("..", "diag", "rpcsample", "testdata", "block-receipt-tx", "2026-09-23"))
+	_, records, err := rpcsample.LoadBatch(filepath.Join("..", "diag", "rpcsample", "testdata", "block-receipt-tx", "2026-09-23"))
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func receiptRouteFixture(tb testing.TB) json.RawMessage {
 		if record.RequestID != "receipt-one" || record.Source.ID != "s1" {
 			continue
 		}
-		_, body, err := replay.BodyOf(record)
+		_, body, err := rpcsample.BodyOf(record)
 		if err != nil {
 			tb.Fatal(err)
 		}

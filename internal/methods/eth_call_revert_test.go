@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/codermaybe/ethguard/internal/diag/rpcsample/replay"
+	"github.com/codermaybe/ethguard/internal/diag/rpcsample"
 	"github.com/codermaybe/ethguard/internal/rpcengine"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
@@ -162,13 +162,13 @@ func rpcErrorObs(id string, code int, message, data string) rpc.Observation {
 }
 
 func TestRevertSamplesUseDistinctDataKeys(t *testing.T) {
-	_, records, err := replay.LoadBatch(filepath.Join("..", "..", "internal", "diag", "rpcsample", "testdata", "revert-data", "2026-09-23"))
+	_, records, err := rpcsample.LoadBatch(filepath.Join("..", "..", "internal", "diag", "rpcsample", "testdata", "revert-data", "2026-09-23"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	keys := map[string]map[string]bool{}
 	for _, record := range records {
-		_, body, err := replay.BodyOf(record)
+		_, body, err := rpcsample.BodyOf(record)
 		if err != nil {
 			t.Fatal(err)
 		}

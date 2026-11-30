@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/internal/diag/rpcsample"
-	"github.com/codermaybe/ethguard/internal/diag/rpcsample/replay"
 )
 
 // Revert-data samples are an offline replay of one capture from two mainnet
@@ -17,7 +16,7 @@ import (
 // locked by method tests, not by this fixture.
 //
 // The old in-package sha256 loader is frozen. New reads go through
-// replay.LoadBatch so record bytes have one checksum path.
+// rpcsample.LoadBatch so record bytes have one checksum path.
 const revertSampleDir = "testdata/revert-data/2026-09-23"
 
 func TestRevertDataSamplesReplayWithoutEndpoints(t *testing.T) {
@@ -182,7 +181,7 @@ func loadSampleRecords(t *testing.T, dir string) (rpcsample.Index, []rpcsample.R
 		t.Fatal(err)
 	}
 	rejectURL(t, dir+"/index.json", indexRaw)
-	index, records, err := replay.LoadBatch(dir)
+	index, records, err := rpcsample.LoadBatch(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -132,17 +132,17 @@ func (c Collector) CollectTransaction(ctx context.Context, p Plan, out string) (
 	}
 	target := chooseTransactionTarget(records, height, p.Network.ChainID)
 	requests := transactionCaptureRequests(target)
-	// Keep the established batch format readable by replay.LoadBatchMeta.
+	// Capture and replay share the established batch metadata format.
 	blockHeight, _ := strconv.ParseUint(height[2:], 16, 64)
-	batch := map[string]any{
-		"schema_version":      "ethguard.batch/v1",
-		"batch_id":            filepath.Base(out),
-		"feature":             "transaction",
-		"captured_at":         idx.GeneratedAt.Format(time.RFC3339Nano),
-		"network":             p.Network,
-		"block_height":        blockHeight,
-		"web3_client_version": nil,
-		"note":                "Provider observations only; compatibility unassessed. Per-source client versions remain in records.",
+	batch := BatchMeta{
+		SchemaVersion:     batchSchemaV1,
+		BatchID:           filepath.Base(out),
+		Feature:           "transaction",
+		CapturedAt:        idx.GeneratedAt.Format(time.RFC3339Nano),
+		Network:           p.Network,
+		BlockHeight:       &blockHeight,
+		Web3ClientVersion: nil,
+		Note:              "Provider observations only; compatibility unassessed. Per-source client versions remain in records.",
 	}
 	if err := persist("batch.json", batch); err != nil {
 		return idx, err

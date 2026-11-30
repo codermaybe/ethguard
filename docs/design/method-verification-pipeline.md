@@ -131,7 +131,7 @@ internal/diag/rpcsample/testdata/<feature>/<batch-id>/
 - feature 和 batch-id 随批次登记，不能改全局 `sampleBatchID` 而覆盖历史批次。
 - 新 feature 同时加入 `TestRegisteredMethodSampleStatus` 遍历列表、其他 feature
   遍历入口及该批次的 expect 回放入口；不要在目录尚不存在时提前放空占位。
-- 对已归档方法更新 `internal/diag/rpcsample/replay/batch_expect_test.go` 的 `noCapture`。
+- 对已归档方法更新 `internal/diag/rpcsample/batch_expect_test.go` 的 `noCapture`。
   这个 map 的清空不证明必需 case 已全覆盖。
 - `TestRegisteredMethodSampleStatus` 只证明 record 中出现方法，既不证明有 expect，
   也不证明 expect 被执行；必须同时接通真实回放和 case 覆盖断言。
@@ -210,7 +210,7 @@ fork 是独立在线专项，需固定远端 chain、height 与 hash、版本、
 | 工具／资产 | 所有者与职责 |
 | --- | --- |
 | rpcsample | cmd/rpcsample、internal/diag/rpcsample；通用 plan 录制 index/records，transaction scenario 另输出完整批次与 provenance，均不判兼容 passed |
-| replay | internal/diag/rpcsample/replay；摘要、reference_context、policy 与端到端回放 |
+| replay | internal/diag/rpcsample；摘要、reference_context、policy 与端到端回放 |
 | shapeprobe | cmd/shapeprobe、internal/diag/shapeprobe；固定参考上的形态分类，观察不建立业务合同 |
 | livecanary | cmd/livecanary、internal/diag/livecanary；固定 registry／成员／plan、报告及重跑，真实产物在 artifact，不写入 golden |
 | chainlist | internal/diag/chainlist；诊断工具共用的 registry 解析与端点选择 |

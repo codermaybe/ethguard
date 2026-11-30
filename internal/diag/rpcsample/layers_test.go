@@ -1,4 +1,4 @@
-package replay_test
+package rpcsample_test
 
 import (
 	"bytes"
@@ -15,7 +15,6 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/aggregator"
 	"github.com/codermaybe/ethguard/internal/diag/rpcsample"
-	"github.com/codermaybe/ethguard/internal/diag/rpcsample/replay"
 	"github.com/codermaybe/ethguard/internal/rpcengine"
 	"github.com/codermaybe/ethguard/internal/runtime"
 
@@ -34,7 +33,7 @@ var replaySafeHash = replayFixtureHeader(14).Hash().Hex()
 const sampleBatchID = "2026-09-23"
 
 // featureBatchIDs pins each capture feature's authoritative batch id, in the
-// same correspondence as the package-replay copy in replay_test.go. The three
+// same correspondence as the in-package copy in replay_test.go. The three
 // historical batches keep sampleBatchID; a new capture batch adds its own
 // entry and never moves sampleBatchID (method-verification-pipeline capture contract).
 var featureBatchIDs = map[string]string{
@@ -45,9 +44,9 @@ var featureBatchIDs = map[string]string{
 
 func batchDir(feature string) string {
 	if id, ok := featureBatchIDs[feature]; ok {
-		return filepath.Join("..", "testdata", feature, id)
+		return filepath.Join("testdata", feature, id)
 	}
-	return filepath.Join("..", "testdata", feature, sampleBatchID)
+	return filepath.Join("testdata", feature, sampleBatchID)
 }
 
 func TestCapturedContentProcessorsAgreeWithResolvers(t *testing.T) {
@@ -480,7 +479,7 @@ func observationFromRecord(t *testing.T, record rpcsample.Record) rpc.Observatio
 	if strings.TrimSpace(record.Response.Body) == "" {
 		return rpc.Observation{Attempted: true, Source: source, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New(transportFault(record))}}}
 	}
-	isError, body, err := replay.BodyOf(record)
+	isError, body, err := rpcsample.BodyOf(record)
 	if err != nil {
 		return rpc.Observation{Attempted: true, Source: source, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("non-JSON response body")}}}
 	}
@@ -645,7 +644,7 @@ func methodCount(node *rpctest.Node, method string) int {
 
 func loadBatch(t *testing.T, name string) []rpcsample.Record {
 	t.Helper()
-	_, records, err := replay.LoadBatch(batchDir(name))
+	_, records, err := rpcsample.LoadBatch(batchDir(name))
 	if err != nil {
 		t.Fatal(err)
 	}
