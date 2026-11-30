@@ -20,26 +20,6 @@ func writeReject(id string) rpc.SourceAnswer {
 	}
 }
 
-func TestWriteQuorumUsesFixedBasisAndFloor(t *testing.T) {
-	tests := []struct {
-		basis int
-		floor int
-		want  int
-	}{
-		{basis: 1, floor: 0, want: 1},
-		{basis: 2, floor: 0, want: 2},
-		{basis: 3, floor: 0, want: 2},
-		{basis: 4, floor: 0, want: 3},
-		{basis: 5, floor: 4, want: 4},
-		{basis: 5, floor: 8, want: 8},
-	}
-	for _, tt := range tests {
-		if got := WriteQuorum(tt.basis, tt.floor); got != tt.want {
-			t.Fatalf("WriteQuorum(%d, %d) = %d, want %d", tt.basis, tt.floor, got, tt.want)
-		}
-	}
-}
-
 func TestWriteStatusZeroValueIsUnknown(t *testing.T) {
 	if (rpc.WriteStatus(0)).String() != "unknown" || rpc.WriteUnknown != 0 {
 		t.Fatalf("zero write status = %d/%q, want unknown", rpc.WriteUnknown, rpc.WriteStatus(0).String())

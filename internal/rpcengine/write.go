@@ -8,18 +8,6 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// WriteQuorum computes the support a hash cluster must reach for
-// WriteAccepted over a voting basis of n members with caller floor h:
-// Q = max(h, floor(n/2)+1) — the same shape as the read-side
-// Corroboration.Required, applied to propagation rather than value truth.
-func WriteQuorum(n, h int) int {
-	q := n/2 + 1
-	if h > q {
-		q = h
-	}
-	return q
-}
-
 // ResolveWriteBroadcast clusters already interpreted write answers against
 // the frozen basis and binds the winner to the locally submitted transaction.
 // Minority dissent does not defeat a quorum; a foreign winning hash does.
