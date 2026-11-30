@@ -1,4 +1,4 @@
-package native
+package wsscontract
 
 import (
 	"context"
@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	coder "github.com/coder/websocket"
 	"github.com/codermaybe/ethguard/internal/pool"
 	"github.com/codermaybe/ethguard/internal/subscription"
+	"github.com/codermaybe/ethguard/internal/testkit/wstest"
 	"github.com/codermaybe/ethguard/internal/transport"
 	"github.com/codermaybe/ethguard/internal/transport/streamrpc"
 	"github.com/codermaybe/ethguard/rpc"
@@ -26,6 +26,7 @@ import (
 // This dialer exists only in the experiment: production backend selection stays
 // unchanged. Reconnection remains with pool.Source and the subscription owner.
 type recoveryBackendDialer struct {
+	suite   *BackendSuite
 	backend string
 	dials   atomic.Int32
 }
@@ -33,7 +34,7 @@ type recoveryBackendDialer struct {
 func (*recoveryBackendDialer) SupportsBoundedSubscriptions() bool { return true }
 func (d *recoveryBackendDialer) DialContext(ctx context.Context, endpoint string) (transport.Transport, error) {
 	d.dials.Add(1)
-	conn, class := backendInteropDial(ctx, backendInteropConfig{endpoint: endpoint, backend: d.backend})
+	conn, class := d.suite.backendInteropDial(ctx, DialConfig{Endpoint: endpoint, Backend: d.backend})
 	if conn == nil {
 		return nil, fmt.Errorf("recovery dial: %s", class)
 	}
@@ -42,8 +43,8 @@ func (d *recoveryBackendDialer) DialContext(ctx context.Context, endpoint string
 
 // A real socket cut ends a pending call. The existing owner must subscribe on a
 // new pool connection and publish a new-epoch child, without replaying the call.
-func TestBackendPoolAndSubscriptionOwnerRecoverSocketCut(t *testing.T) {
-	for _, backend := range []string{"owned", "coder"} {
+func (b *BackendSuite) TestBackendPoolAndSubscriptionOwnerRecoverSocketCut(t *testing.T) {
+	for _, backend := range b.Backends {
 		t.Run(backend, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 			defer cancel()
@@ -71,19 +72,19 @@ func TestBackendPoolAndSubscriptionOwnerRecoverSocketCut(t *testing.T) {
 			cut := make(chan struct{})
 			serverErrors := make(chan error, 8)
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				conn, err := coder.Accept(w, r, &coder.AcceptOptions{CompressionMode: coder.CompressionDisabled})
+				conn, err := wstest.Upgrade(t, w, r)
 				if err != nil {
 					serverErrors <- err
 					return
 				}
-				defer conn.CloseNow() //nolint:errcheck // Physical test-peer cleanup.
+				defer conn.Close() //nolint:errcheck // Physical test-peer cleanup.
 				n := connections.Add(1)
 				if n > 2 {
 					serverErrors <- fmt.Errorf("unexpected connection %d", n)
 					return
 				}
 				for {
-					_, body, err := conn.Read(ctx)
+					_, body, err := conn.ReadData(ctx)
 					if err != nil {
 						return
 					}
@@ -120,19 +121,19 @@ func TestBackendPoolAndSubscriptionOwnerRecoverSocketCut(t *testing.T) {
 						return
 					}
 					response := []byte(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":%s}`, request.ID, result))
-					if err := conn.Write(ctx, coder.MessageText, response); err != nil {
+					if err := conn.WriteTextContext(ctx, response); err != nil {
 						return
 					}
 					if request.Method == "eth_subscribe" {
 						message := []byte(fmt.Sprintf(`{"jsonrpc":"2.0","method":"eth_subscription","params":{"subscription":"head-%d","result":%s}}`, n, headers[n-1]))
-						if err := conn.Write(ctx, coder.MessageText, message); err != nil {
+						if err := conn.WriteTextContext(ctx, message); err != nil {
 							return
 						}
 					}
 				}
 			}))
 			defer srv.Close()
-			dialer := &recoveryBackendDialer{backend: backend}
+			dialer := &recoveryBackendDialer{suite: b, backend: backend}
 			p, err := pool.NewWithMembers(1, []pool.Member{{Name: "local", URL: "ws" + strings.TrimPrefix(srv.URL, "http"), Dialer: dialer}})
 			if err != nil {
 				t.Fatal(err)

@@ -102,8 +102,8 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 		imports := make(map[string]bool, len(pkg.Imports))
 		for _, imp := range pkg.Imports {
 			imports[imp] = true
-			if (strings.HasPrefix(imp, modulePath+"/internal/verification") ||
-				strings.HasPrefix(imp, modulePath+"/internal/testkit")) &&
+			if (inPackageTree(imp, modulePath+"/internal/verification") ||
+				(inPackageTree(imp, modulePath+"/internal/testkit") && !inPackageTree(pkg.ImportPath, modulePath+"/internal/testkit"))) &&
 				!(pkg.ImportPath == modulePath+"/cmd/nativesmoke" && imp == modulePath+"/internal/testkit/gethoracle") {
 				t.Errorf("production package %s imports verification-only package %s", pkg.ImportPath, imp)
 			}
@@ -258,7 +258,7 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 					t.Errorf("%s imports %s; core packages stay on the transport Port", pkg.ImportPath, imp)
 				}
 			}
-		case modulePath + "/internal/transport/wss":
+		case modulePath + "/internal/transport/wss", modulePath + "/internal/transport/wss/adapters/native":
 			// The WSS adapter is a transport-only seam: it must not reach into
 			// method plans, adjudication, reference establishment, or typed
 			// projection.
@@ -272,7 +272,7 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 				modulePath + "/internal/projection": "internal/projection",
 			} {
 				if imports[banned] {
-					t.Errorf("internal/transport/wss imports %s; WSS owns only the raw-call transport seam", banned)
+					t.Errorf("%s imports %s; WSS owns only the raw-call transport seam", pkg.ImportPath, banned)
 				}
 			}
 		case modulePath + "/internal/transport/streamrpc":
@@ -328,6 +328,9 @@ func TestDefaultBuildExcludesEthclient(t *testing.T) {
 		if line == "github.com/ethereum/go-ethereum/ethclient" || inPackageTree(line, modulePath+"/ethadapter") {
 			t.Fatal("the core dependency graph links ethclient or ethadapter")
 		}
+		if line == "github.com/coder/websocket" {
+			t.Fatal("the default build links the experimental coder WebSocket library")
+		}
 		if line == modulePath+"/internal/testkit/gethoracle" {
 			t.Fatal("the root/runtime dependency graph links the differential oracle")
 		}
@@ -345,7 +348,7 @@ func TestDefaultBuildExcludesEthclient(t *testing.T) {
 			t.Fatalf("default build links gorilla/websocket from %s; only go-ethereum's own packages may carry it", importer)
 		}
 	}
-	wire, err := exec.CommandContext(t.Context(), "go", "list", "-deps", "./internal/transport/streamrpc", "./internal/transport/wss", "./cmd/wsscapture").Output()
+	wire, err := exec.CommandContext(t.Context(), "go", "list", "-deps", "./internal/transport/streamrpc", "./internal/transport/wss", "./internal/transport/wss/adapters/native", "./cmd/wsscapture").Output()
 	if err != nil {
 		t.Fatalf("go list -deps wss/capture: %v", err)
 	}

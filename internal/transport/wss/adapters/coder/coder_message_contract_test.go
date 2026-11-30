@@ -1,10 +1,11 @@
-package native
+package coder_test
 
 import (
 	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"github.com/codermaybe/ethguard/internal/testkit/wstest"
 	"io"
 	"net"
 	"net/http"
@@ -172,7 +173,7 @@ func dialCoderMessageContract(ctx context.Context, endpoint string, client *http
 }
 
 func TestCoderMessageConnClosingCallbackWinsSuccessfulWrite(t *testing.T) {
-	testMessageContractClosingCallbackWinsSuccessfulWrite(t, "coder")
+	contractSuite("coder").ClosingCallbackWinsSuccessfulWrite(t, "coder")
 }
 
 // This is a pinned-library observation, not a passing MessageConn equivalence
@@ -270,7 +271,7 @@ func TestCoderMessageConnFailedWriteRetainsAssociatedAnswerWithoutReplay(t *test
 				go func() { done <- tr.Call(ctx, "associated") }()
 				request := p.readRequest(t, "associated")
 				wire := []byte(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,%s}`, request.ID, tc.payload))
-				if _, err := p.peer.Write(rawServerFrame(true, opText, wire)); err != nil {
+				if _, err := p.peer.Write(wstest.ServerFrame(true, opText, wire)); err != nil {
 					t.Fatal(err)
 				}
 				<-observed.reentered
@@ -327,7 +328,7 @@ func TestCoderMessageConnFailedSubscribeRetiresEvenAssociatedID(t *testing.T) {
 				request := p.readRequest(t, "eth_subscribe")
 				if tc.payload != "" {
 					wire := []byte(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,%s}`, request.ID, tc.payload))
-					if _, err := p.peer.Write(rawServerFrame(true, opText, wire)); err != nil {
+					if _, err := p.peer.Write(wstest.ServerFrame(true, opText, wire)); err != nil {
 						t.Fatal(err)
 					}
 					<-observed.reentered
@@ -417,7 +418,7 @@ func TestCoderMessageConnDataFailureStopsQueuedAutomaticPong(t *testing.T) {
 		synctest.Wait()
 		read := make(chan error, 1)
 		go func() { _, err := p.conn.ReadMessage(); read <- err }()
-		if _, err := p.peer.Write(rawServerFrame(true, opPing, []byte("queued pong"))); err != nil {
+		if _, err := p.peer.Write(wstest.ServerFrame(true, opPing, []byte("queued pong"))); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait() // The ping is consumed; its automatic pong waits on frameMu.
@@ -465,7 +466,7 @@ func TestCoderMessageConnAutomaticPongFailureStopsQueuedData(t *testing.T) {
 		}
 		read := make(chan error, 1)
 		go func() { _, err := p.conn.ReadMessage(); read <- err }()
-		if _, err := p.peer.Write(rawServerFrame(true, opPing, []byte("failed pong"))); err != nil {
+		if _, err := p.peer.Write(wstest.ServerFrame(true, opPing, []byte("failed pong"))); err != nil {
 			t.Fatal(err)
 		}
 		<-failed // Automatic pong really attempted physical I/O and failed.

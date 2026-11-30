@@ -1,190 +1,34 @@
-package native
-
-// These adapters are deliberately test-only and use the versions pinned in
-// go.mod. These tests qualify MessageConn consumer behavior, not interchangeable
-// wire implementations: handshake acceptance, masking, frame-versus-message
-// limits, close codes and protocol-error/control-frame timing are not equated.
-// Both libraries can emit protocol/limit/control replies outside adapter gates.
+// Package wsscontract holds verification-only WebSocket consumer and wire suites.
+package wsscontract
 
 import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/sha1"
-	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/codermaybe/ethguard/internal/limits"
+	"github.com/codermaybe/ethguard/internal/testkit/wstest"
+	"github.com/codermaybe/ethguard/internal/transport"
+	"github.com/codermaybe/ethguard/internal/transport/streamrpc"
 	"io"
 	"net"
-	"net/http"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
-	"time"
-	"unicode/utf8"
-
-	"github.com/codermaybe/ethguard/internal/transport"
-	"github.com/codermaybe/ethguard/internal/transport/streamrpc"
-	"github.com/gorilla/websocket"
 )
 
-// gorillaMessageConn exposes only the three MessageConn operations. writeErr is
-// protected by gate, including the pong/close handlers installed at construction.
-// No concurrent callback assigns Gorilla's ordinary writeDeadline field.
-// Gorilla's own protocol-error replies remain a wire-level difference above.
-type gorillaMessageConn struct {
-	conn      *websocket.Conn
-	gate      chan struct{}
-	done      chan struct{}
-	closeOnce sync.Once
-	writeErr  error
-	readErr   error // Sole reader only.
+const DefaultReadLimit = limits.MaxBodyBytes
+
+type MessageFactory func(*testing.T, net.Conn, int64) streamrpc.MessageConn
+
+type ContractSuite struct {
+	Name    string
+	Factory MessageFactory
 }
-
-var _ streamrpc.MessageConn = (*gorillaMessageConn)(nil)
-
-func newGorillaMessageConn(conn *websocket.Conn, limit int64) *gorillaMessageConn {
-	if limit <= 0 {
-		limit = DefaultReadLimit
-	}
-	c := &gorillaMessageConn{conn: conn, gate: make(chan struct{}, 1), done: make(chan struct{})}
-	conn.SetReadLimit(limit)
-	conn.SetPingHandler(func(data string) error {
-		return c.writeControl(websocket.PongMessage, []byte(data))
-	})
-	conn.SetCloseHandler(func(code int, _ string) error {
-		return c.writeControl(websocket.CloseMessage, websocket.FormatCloseMessage(code, ""))
-	})
-	return c
-}
-
-func (c *gorillaMessageConn) ReadMessage() ([]byte, error) {
-	if c.readErr != nil {
-		return nil, c.readErr
-	}
-	kind, body, err := c.conn.ReadMessage()
-	if err == nil {
-		switch {
-		case kind != websocket.TextMessage:
-			err = errors.New("gorilla message adapter: non-text message")
-		case !utf8.Valid(body):
-			err = errors.New("gorilla message adapter: invalid text UTF-8")
-		default:
-			// Gorilla's ReadMessage allocates the complete message independently;
-			// ownership transfers without another copy or a retained scratch buffer.
-			return body, nil
-		}
-	}
-	if errors.Is(err, websocket.ErrReadLimit) {
-		err = errors.Join(err, transport.ErrBodyTooLarge)
-	}
-	c.readErr = errors.Join(err, transport.ErrConnectionClosed)
-	_ = c.Close()
-	return nil, c.readErr
-}
-
-func (c *gorillaMessageConn) lockWriter(ctx context.Context) error {
-	select {
-	case <-c.done:
-		return transport.ErrConnectionClosed
-	default:
-	}
-	select {
-	case c.gate <- struct{}{}:
-		return nil
-	case <-c.done:
-		return transport.ErrConnectionClosed
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-func (c *gorillaMessageConn) WriteMessage(ctx context.Context, body []byte) (streamrpc.WriteOutcome, error) {
-	if err := c.lockWriter(ctx); err != nil {
-		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
-			return streamrpc.WriteSkipped, ctx.Err()
-		}
-		return streamrpc.WriteFailed, err
-	}
-	defer func() { <-c.gate }()
-	if c.writeErr != nil {
-		return streamrpc.WriteFailed, c.writeErr
-	}
-	select {
-	case <-c.done:
-		return streamrpc.WriteFailed, transport.ErrConnectionClosed
-	default:
-	}
-	if err := ctx.Err(); err != nil {
-		return streamrpc.WriteSkipped, err
-	}
-	deadline := time.Now().Add(maxWriteWait)
-	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
-		deadline = d
-	}
-	// Only the gate holder sets this Gorilla field. Cancellation instead uses
-	// Close, which Gorilla explicitly permits concurrently with all operations.
-	err := c.conn.SetWriteDeadline(deadline)
-	if err == nil {
-		callbackDone := make(chan struct{})
-		stop := context.AfterFunc(ctx, func() {
-			_ = c.Close()
-			close(callbackDone)
-		})
-		err = c.conn.WriteMessage(websocket.TextMessage, body)
-		if !stop() {
-			// Even a complete, nil physical write is terminal if the closing
-			// callback won. Join before publishing the outcome or releasing gate.
-			<-callbackDone
-			err = errors.Join(err, ctx.Err(), transport.ErrConnectionClosed)
-		}
-	}
-	if err == nil {
-		return streamrpc.WriteComplete, nil
-	}
-	c.writeErr = errors.Join(err, transport.ErrConnectionClosed)
-	_ = c.Close()
-	return streamrpc.WriteFailed, c.writeErr
-}
-
-func (c *gorillaMessageConn) writeControl(kind int, body []byte) error {
-	ctx, cancel := context.WithTimeout(context.Background(), controlWriteTimeout)
-	defer cancel()
-	if err := c.lockWriter(ctx); err != nil {
-		return err
-	}
-	defer func() { <-c.gate }()
-	if c.writeErr != nil {
-		return c.writeErr
-	}
-	select {
-	case <-c.done:
-		return transport.ErrConnectionClosed
-	default:
-	}
-	if err := c.conn.WriteControl(kind, body, time.Now().Add(controlWriteTimeout)); err != nil {
-		c.writeErr = errors.Join(err, transport.ErrConnectionClosed)
-		_ = c.Close()
-		return c.writeErr
-	}
-	return nil
-}
-
-func (c *gorillaMessageConn) Close() error {
-	var err error
-	c.closeOnce.Do(func() {
-		close(c.done)
-		err = c.conn.Close()
-	})
-	return err
-}
-
-// The wrappers observe/control actual net.Pipe I/O; they never replace library
-// framing or fabricate a successful physical write. Hooks are installed before
-// starting concurrent operations, after the real library opening handshake.
 type messageContractRaw struct {
 	net.Conn
 	writes      atomic.Int32
@@ -215,76 +59,29 @@ type messageContractPair struct {
 	conn   streamrpc.MessageConn
 	peer   net.Conn
 	raw    *messageContractRaw
-	reader *frameReader
+	reader *wstest.FrameReader
 }
 
-func newMessageContractPair(t *testing.T, factory string, limit int64) *messageContractPair {
+func (s ContractSuite) newMessageContractPair(t *testing.T, _ string, limit int64) *messageContractPair {
 	t.Helper()
 	client, peer := net.Pipe()
 	raw := &messageContractRaw{Conn: client}
 	t.Cleanup(func() { _ = client.Close(); _ = peer.Close() })
-	var conn streamrpc.MessageConn
-	switch factory {
-	case "owned":
-		if limit <= 0 {
-			limit = DefaultReadLimit
-		}
-		conn = newConn(&handshakeResult{conn: raw, br: bufio.NewReader(raw)}, limit)
-	case "gorilla", "coder":
-		// The pinned library performs and validates a complete HTTP Upgrade
-		// over the pipe. No DNS, network listener or external service.
-		upgraded := make(chan error, 1)
-		go func() {
-			request, err := http.ReadRequest(bufio.NewReader(peer))
-			if err != nil {
-				upgraded <- err
-				return
-			}
-			key := request.Header.Get("Sec-WebSocket-Key")
-			accept := sha1.Sum([]byte(key + websocketGUID))
-			_, err = fmt.Fprintf(peer, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n", base64.StdEncoding.EncodeToString(accept[:]))
-			upgraded <- err
-		}()
-		if factory == "coder" {
-			httpTransport := &http.Transport{
-				DialContext: func(context.Context, string, string) (net.Conn, error) {
-					return raw, nil
-				},
-			}
-			t.Cleanup(httpTransport.CloseIdleConnections)
-			native, err := dialCoderMessageContract(t.Context(), "ws://message-contract.invalid/", &http.Client{
-				Transport:     httpTransport,
-				CheckRedirect: rejectCoderMessageContractRedirect,
-			})
-			if err != nil {
-				t.Fatalf("coder pipe handshake: %v", err)
-			}
-			conn = newCoderMessageConn(native, limit)
-		} else {
-			dialer := websocket.Dialer{
-				HandshakeTimeout: 5 * time.Second,
-				NetDialContext: func(context.Context, string, string) (net.Conn, error) {
-					return raw, nil
-				},
-			}
-			native, _, err := dialer.DialContext(t.Context(), "ws://message-contract.invalid/", nil)
-			if err != nil {
-				t.Fatalf("Gorilla pipe handshake: %v", err)
-			}
-			conn = newGorillaMessageConn(native, limit)
-		}
-		if err := <-upgraded; err != nil {
-			t.Fatalf("pipe upgrade response: %v", err)
-		}
-	default:
-		t.Fatalf("unknown message connection factory %q", factory)
+	var upgraded chan error
+	if s.Name != "owned" {
+		upgraded = make(chan error, 1)
+		go func() { upgraded <- wstest.PipeUpgrade(peer) }()
 	}
-	// HTTP Upgrade may return before net/http's request writer has unwound.
-	// Join that bubble activity before installing raw hooks or resetting counts.
+	conn := s.Factory(t, raw, limit)
+	if upgraded != nil {
+		if err := <-upgraded; err != nil {
+			t.Fatal(err)
+		}
+	}
 	synctest.Wait()
-	raw.writes.Store(0) // Exclude the opening HTTP request, not message writes.
+	raw.writes.Store(0)
 	t.Cleanup(func() { _ = conn.Close() })
-	return &messageContractPair{conn: conn, peer: peer, raw: raw, reader: newFrameReader(bufio.NewReader(peer), serverSide, DefaultReadLimit)}
+	return &messageContractPair{conn: conn, peer: peer, raw: raw, reader: wstest.NewFrameReader(bufio.NewReader(peer), DefaultReadLimit)}
 }
 
 type messageContractWrite struct {
@@ -325,25 +122,25 @@ func requireMessageContractWrite(t *testing.T, got messageContractWrite, want st
 
 func (p *messageContractPair) readText(t *testing.T, want string) []byte {
 	t.Helper()
-	kind, body, err := p.reader.readMessage(nil)
-	if err != nil || kind != opText || (want != "" && string(body) != want) {
+	kind, body, err := p.reader.ReadMessage()
+	if err != nil || kind != byte(1) || (want != "" && string(body) != want) {
 		t.Fatalf("peer read=(%#x, %q, %v), want text %q", kind, body, err, want)
 	}
 	return body
 }
 
-func TestMessageConnConsumerContract(t *testing.T) {
+func (s ContractSuite) TestMessageConnConsumerContract(t *testing.T) {
 	cases := []struct {
 		name string
 		run  func(*testing.T, string)
 	}{
-		{name: "skipped_and_completed_writes_keep_next_healthy", run: testMessageContractHealthyWrites},
-		{name: "active_cancel_and_queued_failure_never_reenter_raw", run: testMessageContractActiveCancel},
-		{name: "close_wakes_reader_writer_and_waiter", run: testMessageContractClose},
-		{name: "consumer_skip_and_late_cancel_are_recoverable", run: testMessageContractConsumerHealthy},
-		{name: "consumer_active_cancel_retires_all_dependents", run: testMessageContractConsumerFailure},
+		{name: "skipped_and_completed_writes_keep_next_healthy", run: s.testMessageContractHealthyWrites},
+		{name: "active_cancel_and_queued_failure_never_reenter_raw", run: s.testMessageContractActiveCancel},
+		{name: "close_wakes_reader_writer_and_waiter", run: s.testMessageContractClose},
+		{name: "consumer_skip_and_late_cancel_are_recoverable", run: s.testMessageContractConsumerHealthy},
+		{name: "consumer_active_cancel_retires_all_dependents", run: s.testMessageContractConsumerFailure},
 	}
-	for _, factory := range []string{"owned", "gorilla", "coder"} {
+	for _, factory := range []string{s.Name} {
 		t.Run(factory, func(t *testing.T) {
 			for _, tc := range cases {
 				t.Run(tc.name, func(t *testing.T) {
@@ -354,8 +151,8 @@ func TestMessageConnConsumerContract(t *testing.T) {
 	}
 }
 
-func testMessageContractHealthyWrites(t *testing.T, factory string) {
-	p := newMessageContractPair(t, factory, 0)
+func (s ContractSuite) testMessageContractHealthyWrites(t *testing.T, factory string) {
+	p := s.newMessageContractPair(t, factory, 0)
 	firstCtx, cancelFirst := context.WithCancel(t.Context())
 	defer cancelFirst()
 	first := startMessageContractWrite(p.conn, firstCtx, "first")
@@ -391,8 +188,8 @@ func testMessageContractHealthyWrites(t *testing.T, factory string) {
 	}
 }
 
-func testMessageContractActiveCancel(t *testing.T, factory string) {
-	p := newMessageContractPair(t, factory, 0)
+func (s ContractSuite) testMessageContractActiveCancel(t *testing.T, factory string) {
+	p := s.newMessageContractPair(t, factory, 0)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	active := startMessageContractWrite(p.conn, ctx, "active")
@@ -410,8 +207,8 @@ func testMessageContractActiveCancel(t *testing.T, factory string) {
 	}
 }
 
-func testMessageContractClose(t *testing.T, factory string) {
-	p := newMessageContractPair(t, factory, 0)
+func (s ContractSuite) testMessageContractClose(t *testing.T, factory string) {
+	p := s.newMessageContractPair(t, factory, 0)
 	read := make(chan error, 1)
 	go func() { _, err := p.conn.ReadMessage(); read <- err }()
 	active := startMessageContractWrite(p.conn, t.Context(), "active")
@@ -452,13 +249,13 @@ func (p *messageContractPair) readRequest(t *testing.T, method string) messageCo
 func (p *messageContractPair) respond(t *testing.T, request messageContractRequest, result string) {
 	t.Helper()
 	body := []byte(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":%q}`, request.ID, result))
-	if _, err := p.peer.Write(rawServerFrame(true, opText, body)); err != nil {
+	if _, err := p.peer.Write(wstest.ServerFrame(true, byte(1), body)); err != nil {
 		t.Fatalf("peer response: %v", err)
 	}
 }
 
-func testMessageContractConsumerHealthy(t *testing.T, factory string) {
-	p := newMessageContractPair(t, factory, 0)
+func (s ContractSuite) testMessageContractConsumerHealthy(t *testing.T, factory string) {
+	p := s.newMessageContractPair(t, factory, 0)
 	tr := streamrpc.New(p.conn, streamrpc.Options{})
 	defer tr.Close()
 	firstCtx, cancelFirst := context.WithCancel(t.Context())
@@ -499,8 +296,8 @@ func testMessageContractConsumerHealthy(t *testing.T, factory string) {
 	}
 }
 
-func testMessageContractConsumerFailure(t *testing.T, factory string) {
-	p := newMessageContractPair(t, factory, 0)
+func (s ContractSuite) testMessageContractConsumerFailure(t *testing.T, factory string) {
+	p := s.newMessageContractPair(t, factory, 0)
 	tr := streamrpc.New(p.conn, streamrpc.Options{})
 	defer tr.Close()
 	stream, err := tr.OpenNotificationStream(t.Context(), "source", 1, 2)
@@ -537,13 +334,9 @@ func testMessageContractConsumerFailure(t *testing.T, factory string) {
 	}
 }
 
-func TestGorillaMessageConnClosingCallbackWinsSuccessfulWrite(t *testing.T) {
-	testMessageContractClosingCallbackWinsSuccessfulWrite(t, "gorilla")
-}
-
-func testMessageContractClosingCallbackWinsSuccessfulWrite(t *testing.T, factory string) {
+func (s ContractSuite) ClosingCallbackWinsSuccessfulWrite(t *testing.T, factory string) {
 	synctest.Test(t, func(t *testing.T) {
-		p := newMessageContractPair(t, factory, 0)
+		p := s.newMessageContractPair(t, factory, 0)
 		transferred, releaseWrite := make(chan struct{}), make(chan struct{})
 		closing, releaseClose := make(chan struct{}), make(chan struct{})
 		unblockWrite := sync.OnceFunc(func() { close(releaseWrite) })
@@ -598,19 +391,19 @@ func testMessageContractClosingCallbackWinsSuccessfulWrite(t *testing.T, factory
 	})
 }
 
-func TestMessageConnReadsOwnCompleteText(t *testing.T) {
-	for _, factory := range []string{"owned", "gorilla", "coder"} {
+func (s ContractSuite) TestMessageConnReadsOwnCompleteText(t *testing.T) {
+	for _, factory := range []string{s.Name} {
 		t.Run(factory, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				p := newMessageContractPair(t, factory, 0)
+				p := s.newMessageContractPair(t, factory, 0)
 				want := [][]byte{[]byte("first"), bytes.Repeat([]byte("a"), 8192), []byte("third"), bytes.Repeat([]byte("z"), 16384)}
 				written := make(chan error, 1)
 				go func() {
 					for i, body := range want {
-						wire := rawServerFrame(true, opText, body)
+						wire := wstest.ServerFrame(true, byte(1), body)
 						if i%2 != 0 {
 							mid := len(body) / 2
-							wire = append(rawServerFrame(false, opText, body[:mid]), rawServerFrame(true, opContinuation, body[mid:])...)
+							wire = append(wstest.ServerFrame(false, byte(1), body[:mid]), wstest.ServerFrame(true, byte(0), body[mid:])...)
 						}
 						if _, err := p.peer.Write(wire); err != nil {
 							written <- err
@@ -649,24 +442,24 @@ func TestMessageConnReadsOwnCompleteText(t *testing.T) {
 	}
 }
 
-func TestMessageConnRejectsNonTextAndOversizeWithoutPartialDelivery(t *testing.T) {
+func (s ContractSuite) TestMessageConnRejectsNonTextAndOversizeWithoutPartialDelivery(t *testing.T) {
 	cases := []struct {
 		name  string
 		limit int64
 		wire  []byte
 		large bool
 	}{
-		{name: "binary", wire: rawServerFrame(true, opBinary, []byte("not a text message"))},
-		{name: "invalid_utf8", wire: rawServerFrame(true, opText, []byte{0xff})},
-		{name: "single_frame_limit", limit: 32, wire: rawServerFrame(true, opText, bytes.Repeat([]byte("a"), 33)), large: true},
-		{name: "assembled_limit", limit: 32, wire: append(rawServerFrame(false, opText, bytes.Repeat([]byte("a"), 20)), rawServerFrame(true, opContinuation, bytes.Repeat([]byte("b"), 20))...), large: true},
+		{name: "binary", wire: wstest.ServerFrame(true, byte(2), []byte("not a text message"))},
+		{name: "invalid_utf8", wire: wstest.ServerFrame(true, byte(1), []byte{0xff})},
+		{name: "single_frame_limit", limit: 32, wire: wstest.ServerFrame(true, byte(1), bytes.Repeat([]byte("a"), 33)), large: true},
+		{name: "assembled_limit", limit: 32, wire: append(wstest.ServerFrame(false, byte(1), bytes.Repeat([]byte("a"), 20)), wstest.ServerFrame(true, byte(0), bytes.Repeat([]byte("b"), 20))...), large: true},
 	}
-	for _, factory := range []string{"owned", "gorilla", "coder"} {
+	for _, factory := range []string{s.Name} {
 		t.Run(factory, func(t *testing.T) {
 			for _, tc := range cases {
 				t.Run(tc.name, func(t *testing.T) {
 					synctest.Test(t, func(t *testing.T) {
-						p := newMessageContractPair(t, factory, tc.limit)
+						p := s.newMessageContractPair(t, factory, tc.limit)
 						// Drain any protocol close reply; whether one is sent is not
 						// part of this consumer-contract equivalence claim.
 						drained := make(chan struct{})
@@ -699,11 +492,11 @@ func TestMessageConnRejectsNonTextAndOversizeWithoutPartialDelivery(t *testing.T
 // It is deliberately NOT included in this stronger header-only qualification;
 // the three-backend wire matrix records that missing behavior separately. The
 // common test above still requires its real payload limit and terminal failure.
-func TestMessageConnRejectsDeclaredOversizeBeforePayload(t *testing.T) {
-	for _, factory := range []string{"owned", "gorilla"} {
+func (s ContractSuite) TestMessageConnRejectsDeclaredOversizeBeforePayload(t *testing.T) {
+	for _, factory := range []string{s.Name} {
 		t.Run(factory, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				p := newMessageContractPair(t, factory, 0)
+				p := s.newMessageContractPair(t, factory, 0)
 				drained := make(chan struct{})
 				go func() { _, _ = io.Copy(io.Discard, p.peer); close(drained) }()
 				written := make(chan struct{})

@@ -1,6 +1,6 @@
 //go:build coder_candidate
 
-package native
+package coder_test
 
 import (
 	"context"

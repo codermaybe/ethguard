@@ -1,4 +1,4 @@
-package native
+package wsscontract
 
 import (
 	"context"
@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	coder "github.com/coder/websocket"
 	"github.com/codermaybe/ethguard/internal/pool"
 	"github.com/codermaybe/ethguard/internal/subscription"
+	"github.com/codermaybe/ethguard/internal/testkit/wstest"
 	"github.com/codermaybe/ethguard/internal/transport"
 	"github.com/codermaybe/ethguard/internal/transport/streamrpc"
 	"github.com/codermaybe/ethguard/rpc"
@@ -31,10 +31,10 @@ import (
 type backendOwnerDialContextKey struct{}
 
 type backendOwnerDial struct {
-	Connection int32                   `json:"connection"`
-	AtMS       int64                   `json:"at_ms"`
-	Class      string                  `json:"class"`
-	Phases     backendSoakDialEvidence `json:"phases"`
+	Connection int32            `json:"connection"`
+	AtMS       int64            `json:"at_ms"`
+	Class      string           `json:"class"`
+	Phases     SoakDialEvidence `json:"phases"`
 }
 
 type backendOwnerTerminal struct {
@@ -63,7 +63,8 @@ type backendOwnerEvidence struct {
 }
 
 type backendOwnerDialer struct {
-	cfg        backendInteropConfig
+	suite      *BackendSuite
+	cfg        DialConfig
 	evidence   *backendOwnerEvidence
 	dials      atomic.Int32
 	identities atomic.Int32
@@ -71,7 +72,7 @@ type backendOwnerDialer struct {
 
 func (*backendOwnerDialer) SupportsBoundedSubscriptions() bool { return true }
 func (d *backendOwnerDialer) DialContext(ctx context.Context, endpoint string) (transport.Transport, error) {
-	ctx, cancel := context.WithTimeout(ctx, backendSoakBudget)
+	ctx, cancel := context.WithTimeout(ctx, SoakBudget)
 	defer cancel()
 	// A low-frequency probe cannot accidentally become a recovery mechanism.
 	if d.dials.Load() != 0 && ctx.Value(backendOwnerDialContextKey{}) != "owner" {
@@ -79,15 +80,15 @@ func (d *backendOwnerDialer) DialContext(ctx context.Context, endpoint string) (
 	}
 	n := d.dials.Add(1)
 	cfg := d.cfg
-	cfg.endpoint = endpoint
+	cfg.Endpoint = endpoint
 	var conn streamrpc.MessageConn
 	var class string
-	var phases backendSoakDialEvidence
-	if cfg.proxy == nil {
-		conn, class, phases = backendSoakDial(ctx, cfg)
+	var phases SoakDialEvidence
+	if cfg.Proxy == nil {
+		conn, class, phases = d.suite.backendSoakDial(ctx, cfg)
 	} else {
-		conn, class = backendInteropDial(ctx, cfg)
-		phases = backendSoakUnknownPhases("coder-environment-proxy-unmeasured")
+		conn, class = d.suite.backendInteropDial(ctx, cfg)
+		phases = d.suite.backendSoakUnknownPhases("coder-environment-proxy-unmeasured")
 		if conn != nil {
 			class = "ok"
 		}
@@ -139,7 +140,7 @@ func (s *backendOwnerSource) SubscribeBounded(ctx context.Context, policy transp
 	inner, err := s.Source.SubscribeBounded(context.WithValue(ctx, backendOwnerDialContextKey{}, "owner"), policy, kind, args...)
 	e := s.dialer.evidence
 	e.mu.Lock()
-	e.attempts = append(e.attempts, backendOwnerAttempt{epoch, s.dialer.dials.Load(), time.Since(e.start).Milliseconds(), backendInteropClass(err)})
+	e.attempts = append(e.attempts, backendOwnerAttempt{epoch, s.dialer.dials.Load(), time.Since(e.start).Milliseconds(), s.dialer.suite.backendInteropClass(err)})
 	e.mu.Unlock()
 	if err != nil {
 		return inner, err
@@ -163,7 +164,7 @@ func (s *backendOwnerSource) SubscribeBounded(ctx context.Context, policy transp
 			}
 			class := "stream-ended-without-error"
 			if cause != nil {
-				class = backendInteropClass(cause)
+				class = s.dialer.suite.backendInteropClass(cause)
 			}
 			e.terminals = append(e.terminals, backendOwnerTerminal{Epoch: epoch, AtMS: time.Since(e.start).Milliseconds(), Class: class, Origin: origin, RecoveryMS: -1})
 		}
@@ -216,11 +217,11 @@ type backendOwnerSchedule struct {
 	head     func(int, *pool.Source)
 }
 
-func backendOwnerSession(ctx context.Context, cfg backendInteropConfig, expected *big.Int, schedule backendOwnerSchedule) (out backendOwnerResult) {
+func (b *BackendSuite) backendOwnerSession(ctx context.Context, cfg DialConfig, expected *big.Int, schedule backendOwnerSchedule) (out backendOwnerResult) {
 	e := &backendOwnerEvidence{start: time.Now()}
-	d := &backendOwnerDialer{cfg: cfg, evidence: e}
+	d := &backendOwnerDialer{suite: b, cfg: cfg, evidence: e}
 	notRun := backendOwnerRPC{Class: "not-run", AtMS: -1}
-	out = backendOwnerResult{Backend: cfg.backend, RequestedMS: schedule.duration.Milliseconds(), Setup: "not-run", InitialRPC: notRun, IdleRPC: notRun, EndRPC: notRun, FirstHeadMS: -1, Outcome: "setup-failed"}
+	out = backendOwnerResult{Backend: cfg.Backend, RequestedMS: schedule.duration.Milliseconds(), Setup: "not-run", InitialRPC: notRun, IdleRPC: notRun, EndRPC: notRun, FirstHeadMS: -1, Outcome: "setup-failed"}
 	defer func() {
 		e.mu.Lock()
 		defer e.mu.Unlock()
@@ -231,7 +232,7 @@ func backendOwnerSession(ctx context.Context, cfg backendInteropConfig, expected
 		out.Setup = "unsupported-expected-chain-id"
 		return out
 	}
-	p, err := pool.NewWithMembers(expected.Uint64(), []pool.Member{{Name: "owner-observation", URL: cfg.endpoint, Dialer: d}})
+	p, err := pool.NewWithMembers(expected.Uint64(), []pool.Member{{Name: "owner-observation", URL: cfg.Endpoint, Dialer: d}})
 	if err != nil {
 		out.Setup = "pool-setup-failed"
 		return out
@@ -254,10 +255,10 @@ func backendOwnerSession(ctx context.Context, cfg backendInteropConfig, expected
 		if pending && !initial {
 			return backendOwnerRPC{Class: "not-run-owner-recovery-pending", Connection: before, AtMS: time.Since(e.start).Milliseconds()}
 		}
-		callCtx, cancel := context.WithTimeout(ctx, backendSoakBudget)
+		callCtx, cancel := context.WithTimeout(ctx, SoakBudget)
 		defer cancel()
 		raw, err := source.CallContext(callCtx, "eth_chainId")
-		class := backendInteropClass(err)
+		class := b.backendInteropClass(err)
 		if err == nil {
 			var text string
 			if json.Unmarshal(raw, &text) != nil {
@@ -276,7 +277,7 @@ func backendOwnerSession(ctx context.Context, cfg backendInteropConfig, expected
 	}
 	life, cancel := context.WithCancel(ctx)
 	defer cancel()
-	policy := subscription.HeadSubscriptionPolicy{MemoryBytes: 8 << 20, RetainedNodes: 32, MaxConcurrentRequests: 2, WireMessages: 16, WireBytes: 1 << 20, MaxMessageBytes: 1 << 18, RetryDelay: schedule.retry, RequestTimeout: backendSoakBudget}
+	policy := subscription.HeadSubscriptionPolicy{MemoryBytes: 8 << 20, RetainedNodes: 32, MaxConcurrentRequests: 2, WireMessages: 16, WireBytes: 1 << 20, MaxMessageBytes: 1 << 18, RetryDelay: schedule.retry, RequestTimeout: SoakBudget}
 	head, err := subscription.NewHead(life, ctx, func() ([]subscription.Source, error) { return []subscription.Source{source}, nil }, policy, rpc.CorroborationForwarded)
 	if err != nil {
 		out.Setup = "owner-setup-failed"
@@ -351,7 +352,7 @@ func backendOwnerSession(ctx context.Context, cfg backendInteropConfig, expected
 		select {
 		case next := <-deliveries:
 			if next.err != nil {
-				out.Outcome = "owner-terminal-" + backendInteropClass(next.err)
+				out.Outcome = "owner-terminal-" + b.backendInteropClass(next.err)
 				return out
 			}
 			for _, h := range next.event.Path.Appended {
@@ -386,17 +387,17 @@ func backendOwnerSession(ctx context.Context, cfg backendInteropConfig, expected
 			out.Outcome = "window-local-close"
 			return out
 		case <-ctx.Done():
-			out.Outcome = "scenario-" + backendInteropClass(ctx.Err())
+			out.Outcome = "scenario-" + b.backendInteropClass(ctx.Err())
 			return out
 		}
 	}
 }
 
-func TestBackendOwnerLongConnectionLive(t *testing.T) {
+func (b *BackendSuite) TestBackendOwnerLongConnectionLive(t *testing.T) {
 	if os.Getenv("ETHGUARD_WSS_SOAK_LIVE") != "1" {
 		t.Skip("class=live-not-authorized")
 	}
-	endpoints := backendInteropEndpoints(t, "ETHGUARD_WSS_ENDPOINTS")
+	endpoints := b.backendInteropEndpoints(t, "ETHGUARD_WSS_ENDPOINTS")
 	if len(endpoints) != 3 {
 		t.Fatal("class=three-authorized-endpoints-required")
 	}
@@ -414,13 +415,13 @@ func TestBackendOwnerLongConnectionLive(t *testing.T) {
 	}
 	groups := []group{{"authorized", endpoints}}
 	authCoverage := "not-covered-auth-env-missing"
-	if auth := backendInteropEndpoints(t, "ETHGUARD_WSS_AUTH_ENDPOINTS"); len(auth) != 0 {
+	if auth := b.backendInteropEndpoints(t, "ETHGUARD_WSS_AUTH_ENDPOINTS"); len(auth) != 0 {
 		groups = append(groups, group{"authentication", auth})
 		authCoverage = "authorized-auth-inputs-observed-separately"
 	}
 	type scenario struct {
 		endpoint, group string
-		cfg             backendInteropConfig
+		cfg             DialConfig
 	}
 	var scenarios []scenario
 	proxyCoverage := "not-covered-proxy-not-opted-in-or-HTTPS_PROXY-missing"
@@ -428,8 +429,8 @@ func TestBackendOwnerLongConnectionLive(t *testing.T) {
 	for _, g := range groups {
 		for i, endpoint := range g.endpoints {
 			id := fmt.Sprintf("endpoint-%d", i+1)
-			for _, backend := range []string{"owned", "coder"} {
-				scenarios = append(scenarios, scenario{id, g.name + "-direct", backendInteropConfig{endpoint: endpoint, backend: backend}})
+			for _, backend := range b.Backends {
+				scenarios = append(scenarios, scenario{id, g.name + "-direct", DialConfig{Endpoint: endpoint, Backend: backend}})
 			}
 			if proxyEnabled {
 				u, _ := url.Parse(endpoint)
@@ -445,11 +446,11 @@ func TestBackendOwnerLongConnectionLive(t *testing.T) {
 				if proxyCoverage == "not-covered-proxy-not-opted-in-or-HTTPS_PROXY-missing" {
 					proxyCoverage = "coder-only-environment-selected-proxy-owned-unsupported"
 				}
-				scenarios = append(scenarios, scenario{id, g.name + "-proxy", backendInteropConfig{endpoint: endpoint, backend: "coder", proxy: http.ProxyURL(proxy)}})
+				scenarios = append(scenarios, scenario{id, g.name + "-proxy", DialConfig{Endpoint: endpoint, Backend: "coder", Proxy: http.ProxyURL(proxy)}})
 			}
 		}
 	}
-	expected := backendSoakExpected(t)
+	expected := b.backendSoakExpected(t)
 	results := make([]backendOwnerResult, len(scenarios))
 	var wg sync.WaitGroup
 	start := make(chan struct{})
@@ -458,14 +459,14 @@ func TestBackendOwnerLongConnectionLive(t *testing.T) {
 		go func(i int, sc scenario) {
 			defer wg.Done()
 			<-start
-			out := backendOwnerSession(t.Context(), sc.cfg, expected, backendOwnerSchedule{duration: duration, retry: backendSoakPacing})
+			out := b.backendOwnerSession(t.Context(), sc.cfg, expected, backendOwnerSchedule{duration: duration, retry: SoakPacing})
 			out.Endpoint, out.Group = sc.endpoint, sc.group
 			results[i] = out
 		}(i, sc)
 	}
 	close(start)
 	wg.Wait()
-	backendSoakLog(t, struct {
+	b.backendSoakLog(t, struct {
 		Scenario       string               `json:"scenario"`
 		Authentication string               `json:"authentication_coverage"`
 		Proxy          string               `json:"proxy_coverage"`
@@ -481,8 +482,8 @@ func TestBackendOwnerLongConnectionLive(t *testing.T) {
 // A real loopback TCP cut follows a pending, non-replayable business request.
 // Head acceptance gates the idle probe and the cut; a new-epoch child gates the
 // end probe. There are no sleeps or timer-based synchronization assumptions.
-func TestBackendOwnerSoakLocal(t *testing.T) {
-	for _, backend := range []string{"owned", "coder"} {
+func (b *BackendSuite) TestBackendOwnerSoakLocal(t *testing.T) {
+	for _, backend := range b.Backends {
 		t.Run(backend, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 			defer cancel()
@@ -512,12 +513,12 @@ func TestBackendOwnerSoakLocal(t *testing.T) {
 				parent = h
 			}
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				conn, err := coder.Accept(w, r, &coder.AcceptOptions{CompressionMode: coder.CompressionDisabled})
+				conn, err := wstest.Upgrade(t, w, r)
 				if err != nil {
 					invalid.Add(1)
 					return
 				}
-				defer conn.CloseNow()
+				defer conn.Close()
 				n := connections.Add(1)
 				if n > 2 {
 					invalid.Add(1)
@@ -526,7 +527,7 @@ func TestBackendOwnerSoakLocal(t *testing.T) {
 				isSubscribed := false
 				preSubscribeChains, subscribedChains := 0, 0
 				for {
-					kind, body, err := conn.Read(ctx)
+					kind, body, err := conn.ReadData(ctx)
 					if err != nil {
 						return
 					}
@@ -535,7 +536,7 @@ func TestBackendOwnerSoakLocal(t *testing.T) {
 						Method string            `json:"method"`
 						Params []json.RawMessage `json:"params"`
 					}
-					if kind != coder.MessageText || json.Unmarshal(body, &req) != nil || len(req.ID) == 0 {
+					if kind != byte(1) || json.Unmarshal(body, &req) != nil || len(req.ID) == 0 {
 						invalid.Add(1)
 						return
 					}
@@ -582,16 +583,16 @@ func TestBackendOwnerSoakLocal(t *testing.T) {
 						invalid.Add(1)
 						return
 					}
-					if conn.Write(ctx, coder.MessageText, []byte(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":%s}`, req.ID, result))) != nil {
+					if conn.WriteTextContext(ctx, []byte(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":%s}`, req.ID, result))) != nil {
 						return
 					}
-					if send >= 0 && conn.Write(ctx, coder.MessageText, []byte(fmt.Sprintf(`{"jsonrpc":"2.0","method":"eth_subscription","params":{"subscription":"owner-%d","result":%s}}`, n, headers[send]))) != nil {
+					if send >= 0 && conn.WriteTextContext(ctx, []byte(fmt.Sprintf(`{"jsonrpc":"2.0","method":"eth_subscription","params":{"subscription":"owner-%d","result":%s}}`, n, headers[send]))) != nil {
 						return
 					}
 				}
 			}))
 			defer srv.Close()
-			out := backendOwnerSession(ctx, backendInteropConfig{endpoint: "ws" + strings.TrimPrefix(srv.URL, "http"), backend: backend}, big.NewInt(1), backendOwnerSchedule{
+			out := b.backendOwnerSession(ctx, DialConfig{Endpoint: "ws" + strings.TrimPrefix(srv.URL, "http"), Backend: backend}, big.NewInt(1), backendOwnerSchedule{
 				duration: time.Second, idle: idle, end: end, retry: time.Millisecond,
 				head: func(n int, source *pool.Source) {
 					switch n {
@@ -632,7 +633,7 @@ func TestBackendOwnerSoakLocal(t *testing.T) {
 			if natural != 1 || local != 1 {
 				t.Fatalf("class=terminal-origin-count natural=%d local=%d", natural, local)
 			}
-			backendSoakLog(t, out)
+			b.backendSoakLog(t, out)
 		})
 	}
 }

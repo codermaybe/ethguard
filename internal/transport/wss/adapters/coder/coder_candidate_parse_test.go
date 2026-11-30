@@ -1,13 +1,15 @@
 //go:build coder_candidate
 
-package native
+package coder_test
 
 import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/codermaybe/ethguard/internal/testkit/wstest"
 	"testing"
 	"testing/synctest"
+	"unicode/utf8"
 
 	"github.com/codermaybe/ethguard/internal/transport"
 )
@@ -25,12 +27,12 @@ func TestCoderCandidateRejectsInvalidPeerFrames(t *testing.T) {
 			name: "masked_server_text",
 			// A zero mask keeps the text valid in the unpatched client, which
 			// incorrectly delivers it rather than rejecting the mask direction.
-			wire: rawClientFrame(true, opText, []byte("candidate-masked-payload-must-not-escape"), [4]byte{}),
+			wire: wstest.ClientFrame(true, opText, []byte("candidate-masked-payload-must-not-escape"), [4]byte{}),
 			code: closeProtocolError,
 		},
 		{
 			name: "invalid_close_reason",
-			wire: rawServerFrame(true, opClose, append([]byte{0x03, 0xe8}, badReason...)),
+			wire: wstest.ServerFrame(true, opClose, append([]byte{0x03, 0xe8}, badReason...)),
 			code: closeInvalidPayloadData,
 		},
 	}
@@ -62,8 +64,8 @@ func TestCoderCandidateRejectsDeclaredOversizeBeforePayload(t *testing.T) {
 	}{
 		{"first_frame_limit_plus_one", 16, []byte{0x81, 17}},
 		{"first_frame_extended_length", 16, binary.BigEndian.AppendUint64([]byte{0x81, 127}, 65536)},
-		{"continuation_remaining_plus_one", 16, append(rawServerFrame(false, opText, []byte("0123456789")), 0x80, 7)},
-		{"continuation_nonfinal_remaining_plus_one", 16, append(rawServerFrame(false, opText, []byte("0123456789")), 0x00, 7)},
+		{"continuation_remaining_plus_one", 16, append(wstest.ServerFrame(false, opText, []byte("0123456789")), 0x80, 7)},
+		{"continuation_nonfinal_remaining_plus_one", 16, append(wstest.ServerFrame(false, opText, []byte("0123456789")), 0x00, 7)},
 		{"zero_limit_nonempty", 0, []byte{0x81, 1}},
 	}
 	for _, tc := range cases {
@@ -89,11 +91,11 @@ func TestCoderCandidateReadLimitBoundaries(t *testing.T) {
 		want  string
 		wire  []byte
 	}{
-		{"exact_single_frame", 16, "0123456789abcdef", rawServerFrame(true, opText, []byte("0123456789abcdef"))},
-		{"exact_fragmented", 16, "0123456789abcdef", append(rawServerFrame(false, opText, []byte("0123456789")), rawServerFrame(true, opContinuation, []byte("abcdef"))...)},
-		{"exact_with_empty_final", 16, "0123456789abcdef", append(rawServerFrame(false, opText, []byte("0123456789abcdef")), rawServerFrame(true, opContinuation, nil)...)},
-		{"zero_limit_empty", 0, "", rawServerFrame(true, opText, nil)},
-		{"unlimited", -1, "0123456789abcdef0123456789abcdef0123456789abcdef", rawServerFrame(true, opText, []byte("0123456789abcdef0123456789abcdef0123456789abcdef"))},
+		{"exact_single_frame", 16, "0123456789abcdef", wstest.ServerFrame(true, opText, []byte("0123456789abcdef"))},
+		{"exact_fragmented", 16, "0123456789abcdef", append(wstest.ServerFrame(false, opText, []byte("0123456789")), wstest.ServerFrame(true, opContinuation, []byte("abcdef"))...)},
+		{"exact_with_empty_final", 16, "0123456789abcdef", append(wstest.ServerFrame(false, opText, []byte("0123456789abcdef")), wstest.ServerFrame(true, opContinuation, nil)...)},
+		{"zero_limit_empty", 0, "", wstest.ServerFrame(true, opText, nil)},
+		{"unlimited", -1, "0123456789abcdef0123456789abcdef0123456789abcdef", wstest.ServerFrame(true, opText, []byte("0123456789abcdef0123456789abcdef0123456789abcdef"))},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -129,11 +131,11 @@ func candidateParseExchange(t *testing.T, p *messageContractPair, wire []byte, c
 		read <- candidateParseResult{body: body, err: err}
 	}()
 	type peerClose struct {
-		frame frame
+		frame wstest.Frame
 		err   error
 	}
 	closed := make(chan peerClose, 1)
-	go func() { f, err := p.reader.readFrame(); closed <- peerClose{f, err} }()
+	go func() { f, err := p.reader.ReadFrame(); closed <- peerClose{f, err} }()
 	written := make(chan struct{})
 	go func() { _, _ = p.peer.Write(wire); close(written) }()
 	synctest.Wait()
@@ -141,14 +143,17 @@ func candidateParseExchange(t *testing.T, p *messageContractPair, wire []byte, c
 	// instead settles with a successful body and no peer close. Neither passes.
 	got := messageContractSettled(t, read)
 	peer := messageContractSettled(t, closed)
-	if peer.err != nil || peer.frame.opcode != opClose {
-		t.Fatalf("peer did not receive a real close frame: (%#x, %v)", peer.frame.opcode, peer.err)
+	if peer.err != nil || peer.frame.Opcode != opClose {
+		t.Fatalf("peer did not receive a real close frame: (%#x, %v)", peer.frame.Opcode, peer.err)
 	}
-	closeErr, err := parseCloseFrame(peer.frame.payload)
-	if err != nil || closeErr.Code != code {
-		t.Fatalf("peer close=(%d, %v), want valid UTF-8 close %d", closeErr.Code, err, code)
+	payload := peer.frame.Payload
+	if len(payload) < 2 || !utf8.Valid(payload[2:]) {
+		t.Fatalf("peer close=%x, want valid UTF-8 close %d", payload, code)
 	}
-	got.closePayload = peer.frame.payload
+	if got := int(binary.BigEndian.Uint16(payload)); got != code {
+		t.Fatalf("peer close=%d, want valid UTF-8 close %d", got, code)
+	}
+	got.closePayload = peer.frame.Payload
 	messageContractSettled(t, written)
 	return got
 }

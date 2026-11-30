@@ -1,10 +1,11 @@
-package native
+package coder_test
 
 import (
 	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/codermaybe/ethguard/internal/testkit/wstest"
 	"io"
 	"net"
 	"os"
@@ -34,14 +35,14 @@ func coderControlCases() []coderControlCase {
 	protocolPayload := binary.BigEndian.AppendUint16(nil, uint16(coder.StatusProtocolError))
 	protocolPayload = append(protocolPayload, "received header with unexpected rsv bits set: false:true:false"...)
 	return []coderControlCase{
-		{name: "close_reply", incoming: rawServerFrame(true, opClose, closePayload), opcode: opClose, payload: closePayload},
+		{name: "close_reply", incoming: wstest.ServerFrame(true, opClose, closePayload), opcode: opClose, payload: closePayload},
 		{name: "protocol_error_reply", incoming: []byte{0xa1, 0}, opcode: opClose, payload: protocolPayload},
 	}
 }
 
 func coderControlTimeoutCases() []coderControlCase {
 	return append([]coderControlCase{
-		{name: "automatic_pong", incoming: rawServerFrame(true, opPing, []byte("internal timeout")), opcode: opPong, payload: []byte("internal timeout")},
+		{name: "automatic_pong", incoming: wstest.ServerFrame(true, opPing, []byte("internal timeout")), opcode: opPong, payload: []byte("internal timeout")},
 	}, coderControlCases()...)
 }
 
@@ -104,8 +105,8 @@ func startCoderControlWrite(native *coder.Conn, ctx context.Context, body string
 
 func requireCoderControlFrame(t *testing.T, p *messageContractPair, tc coderControlCase) {
 	t.Helper()
-	got, err := p.reader.readFrame()
-	if err != nil || !got.fin || got.opcode != tc.opcode || !bytes.Equal(got.payload, tc.payload) {
+	got, err := p.reader.ReadFrame()
+	if err != nil || !got.FIN || got.Opcode != tc.opcode || !bytes.Equal(got.Payload, tc.payload) {
 		t.Fatalf("control wire reply=(%#v, %v), want opcode=%#x payload=%q", got, err, tc.opcode, tc.payload)
 	}
 }
@@ -128,7 +129,7 @@ func requireCoderControlRetired(t *testing.T, p *messageContractPair, native *co
 
 func TestCoderControlCloseAndProtocolErrorWireContents(t *testing.T) {
 	cases := coderControlCases()
-	cases = append(cases, coderControlCase{name: "empty_close_reply", incoming: rawServerFrame(true, opClose, nil), opcode: opClose})
+	cases = append(cases, coderControlCase{name: "empty_close_reply", incoming: wstest.ServerFrame(true, opClose, nil), opcode: opClose})
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -394,7 +395,7 @@ func TestCoderControlSuccessfulPongStopsInternalTimeout(t *testing.T) {
 			t.Fatal(err)
 		}
 		requireCoderControlFrame(t, p, ping)
-		if _, err := p.peer.Write(rawServerFrame(true, opText, []byte("after pong"))); err != nil {
+		if _, err := p.peer.Write(wstest.ServerFrame(true, opText, []byte("after pong"))); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()

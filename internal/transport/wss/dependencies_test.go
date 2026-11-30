@@ -3,15 +3,16 @@ package wss
 // The dependency interlock for the owned WSS wire layer. It is the executable
 // form of wire_dependencies.md: production files may import only the Go
 // standard library and the listed project packages, no third-party
-// websocket library may appear anywhere in the package, and the link graph of
-// this package must never reach the go-ethereum client, its rpc package, or
-// the removed gorilla binding.
+// websocket library may appear in production anywhere in the WSS tree, and
+// the production link graph must never reach the go-ethereum client or its
+// rpc package. Test-only adapters do not participate in this graph.
 
 import (
 	"go/parser"
 	"go/token"
-	"os"
+	"io/fs"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -63,15 +64,36 @@ func packageFileImports(t *testing.T, name string) []string {
 	return imports
 }
 
-func TestWireLayerProductionImports(t *testing.T) {
-	entries, err := os.ReadDir(".")
+// productionGoFiles includes native and future adapter subpackages, but never
+// treats retained patch inputs as production source.
+func productionGoFiles(t *testing.T) []string {
+	t.Helper()
+	var files []string
+	err := filepath.WalkDir(".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if entry.Name() == "testdata" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
+			files = append(files, path)
+		}
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, entry := range entries {
-		name := entry.Name()
-		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
+	return files
+}
+
+func TestWireLayerProductionImports(t *testing.T) {
+	for _, name := range productionGoFiles(t) {
+		if strings.HasPrefix(filepath.ToSlash(name), "adapters/coder/") {
+			t.Errorf("%s: coder experiments must remain test-only", name)
 		}
 		for _, imp := range packageFileImports(t, name) {
 			switch {
@@ -89,15 +111,7 @@ func TestWireLayerProductionImports(t *testing.T) {
 }
 
 func TestNoThirdPartyWebSocketLibraryEntersTheWireLayer(t *testing.T) {
-	entries, err := os.ReadDir(".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		name := entry.Name()
-		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
-		}
+	for _, name := range productionGoFiles(t) {
 		for _, imp := range packageFileImports(t, name) {
 			for _, banned := range thirdPartyWebSocketLibraries {
 				if imp == banned {
@@ -109,9 +123,9 @@ func TestNoThirdPartyWebSocketLibraryEntersTheWireLayer(t *testing.T) {
 }
 
 func TestWireLayerLinkGraph(t *testing.T) {
-	out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", ".").Output()
+	out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", ".", "./adapters/native").Output()
 	if err != nil {
-		t.Fatalf("go list -deps .: %v", err)
+		t.Fatalf("go list -deps wss/native: %v", err)
 	}
 	for _, line := range strings.Split(string(out), "\n") {
 		switch line {

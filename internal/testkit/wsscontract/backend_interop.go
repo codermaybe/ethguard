@@ -1,4 +1,4 @@
-package native
+package wsscontract
 
 // These experiments never select public endpoints. Live inputs are an explicit
 // authorization list supplied by the operator; loopback fixtures are harness
@@ -14,7 +14,7 @@ package native
 //   ETHGUARD_WSS_AUTH_ENDPOINTS=<optional separately authorized credential URLs>
 //   ETHGUARD_WSS_INTEROP_PROXY=1  (optional; existing HTTPS_PROXY/NO_PROXY only)
 //   ETHGUARD_WSS_INTEROP_CHAIN_ID=0x1  (optional expected identity)
-//   go test ./internal/transport/wss -run '^TestBackendInteropLive$' -count=1 -v
+//   go test ./internal/transport/wss/adapters/coder -run '^TestBackendInteropLive$' -count=1 -v
 // Authentication URLs may carry path/query credentials. Missing auth inputs are
 // explicitly uncovered, not substituted with synthetic public-provider evidence.
 // URL userinfo is rejected by this harness because owned does not send Basic
@@ -22,7 +22,7 @@ package native
 // logged. Only positional IDs and finite outcome classifications leave it.
 //
 // Local-only harness verification:
-//   go test ./internal/transport/wss -run '^TestBackendInteropLocal$' -count=1 -v
+//   go test ./internal/transport/wss/adapters/coder -run '^TestBackendInteropLocal$' -count=1 -v
 
 import (
 	"context"
@@ -44,22 +44,22 @@ import (
 	"testing"
 	"time"
 
-	coder "github.com/coder/websocket"
+	"github.com/codermaybe/ethguard/internal/testkit/wstest"
 	"github.com/codermaybe/ethguard/internal/transport"
 	"github.com/codermaybe/ethguard/internal/transport/streamrpc"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
 const (
-	backendInteropTimeout = 3 * time.Second
-	backendInteropLimit   = 1 << 20
+	InteropTimeout = 3 * time.Second
+	InteropLimit   = 1 << 20
 )
 
-type backendInteropConfig struct {
-	endpoint string
-	backend  string
-	tls      *tls.Config
-	proxy    func(*http.Request) (*url.URL, error)
+type DialConfig struct {
+	Endpoint string
+	Backend  string
+	TLS      *tls.Config
+	Proxy    func(*http.Request) (*url.URL, error)
 }
 
 type backendInteropOutcome struct {
@@ -67,7 +67,7 @@ type backendInteropOutcome struct {
 	class string
 }
 
-func backendInteropClass(err error) string {
+func (b *BackendSuite) backendInteropClass(err error) string {
 	if err == nil {
 		return "ok"
 	}
@@ -88,26 +88,18 @@ func backendInteropClass(err error) string {
 	if errors.As(err, &record) {
 		return "tls-protocol"
 	}
-	var handshake *HandshakeError
-	if errors.As(err, &handshake) {
-		return backendInteropHTTPClass(handshake.StatusCode)
+	if class := b.ExtraClassify(err); class != "" {
+		return class
 	}
 	var protocol rpc.ProtocolError
 	if errors.As(err, &protocol) {
 		return fmt.Sprintf("rpc-error-%d", protocol.ErrorCode())
 	}
-	if errors.Is(err, transport.ErrBodyTooLarge) || errors.Is(err, ErrFrameTooLarge) {
+	if errors.Is(err, transport.ErrBodyTooLarge) {
 		return "read-limit"
 	}
 	if errors.Is(err, transport.ErrNotificationBackpressure) {
 		return "notification-backpressure"
-	}
-	var ownedClose CloseError
-	if errors.As(err, &ownedClose) {
-		return fmt.Sprintf("peer-close-%d", ownedClose.Code)
-	}
-	if code := coder.CloseStatus(err); code != -1 {
-		return fmt.Sprintf("peer-close-%d", code)
 	}
 	if errors.Is(err, transport.ErrConnectionClosed) {
 		return "connection-closed"
@@ -127,13 +119,10 @@ func backendInteropClass(err error) string {
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 		return "peer-eof"
 	}
-	if errors.Is(err, ErrFrameProtocol) {
-		return "websocket-protocol"
-	}
 	return "transport-or-decode-error"
 }
 
-func backendInteropHTTPClass(status int) string {
+func (b *BackendSuite) backendInteropHTTPClass(status int) string {
 	switch status {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return fmt.Sprintf("http-auth-%d", status)
@@ -149,45 +138,13 @@ func backendInteropHTTPClass(status int) string {
 // No default HTTP client is used: direct must ignore ambient proxies, and the
 // proxy group must use precisely its configured environment-selected proxy.
 // Redirects are denied rather than forwarding credentials to another endpoint.
-func backendInteropDial(ctx context.Context, cfg backendInteropConfig) (streamrpc.MessageConn, string) {
-	if cfg.backend == "owned" {
-		if cfg.proxy != nil {
-			return nil, "unsupported-proxy"
-		}
-		result, err := dialWebSocket(ctx, cfg.endpoint, dialOptions{handshakeTimeout: backendInteropTimeout, tlsConfig: cfg.tls})
-		if err != nil {
-			return nil, backendInteropClass(err)
-		}
-		return newConn(result, backendInteropLimit), "tls-verified-upgrade"
-	}
-	httpTransport := http.DefaultTransport.(*http.Transport).Clone()
-	httpTransport.Proxy = cfg.proxy
-	httpTransport.TLSClientConfig = cfg.tls
-	httpTransport.TLSHandshakeTimeout = backendInteropTimeout
-	httpTransport.ResponseHeaderTimeout = backendInteropTimeout
-	defer httpTransport.CloseIdleConnections()
-	client := &http.Client{
-		Transport: httpTransport,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
-	conn, response, err := coder.Dial(ctx, cfg.endpoint, &coder.DialOptions{HTTPClient: client})
-	if err != nil {
-		if response != nil && response.StatusCode != http.StatusSwitchingProtocols {
-			return nil, backendInteropHTTPClass(response.StatusCode)
-		}
-		return nil, backendInteropClass(err)
-	}
-	return newCoderMessageConn(conn, backendInteropLimit), "tls-verified-upgrade"
-}
 
-func backendInteropChain(ctx context.Context, tr *streamrpc.Transport, expected *big.Int) string {
-	callCtx, cancel := context.WithTimeout(ctx, backendInteropTimeout)
+func (b *BackendSuite) backendInteropChain(ctx context.Context, tr *streamrpc.Transport, expected *big.Int) string {
+	callCtx, cancel := context.WithTimeout(ctx, InteropTimeout)
 	defer cancel()
 	chain, err := tr.ChainID(callCtx)
 	if err != nil {
-		return backendInteropClass(err)
+		return b.backendInteropClass(err)
 	}
 	if chain.Cmp(expected) != 0 {
 		return "chain-mismatch"
@@ -195,11 +152,11 @@ func backendInteropChain(ctx context.Context, tr *streamrpc.Transport, expected 
 	return "ok"
 }
 
-func backendInteropSession(ctx context.Context, cfg backendInteropConfig, expected *big.Int) []backendInteropOutcome {
+func (b *BackendSuite) backendInteropSession(ctx context.Context, cfg DialConfig, expected *big.Int) []backendInteropOutcome {
 	outcomes := make([]backendInteropOutcome, 0, 9)
 	record := func(stage, class string) { outcomes = append(outcomes, backendInteropOutcome{stage, class}) }
-	dialCtx, cancelDial := context.WithTimeout(ctx, backendInteropTimeout)
-	conn, class := backendInteropDial(dialCtx, cfg)
+	dialCtx, cancelDial := context.WithTimeout(ctx, InteropTimeout)
+	conn, class := b.backendInteropDial(dialCtx, cfg)
 	cancelDial()
 	record("tls-upgrade", class)
 	if conn == nil {
@@ -207,20 +164,20 @@ func backendInteropSession(ctx context.Context, cfg backendInteropConfig, expect
 	}
 	tr := streamrpc.New(conn, streamrpc.Options{})
 	defer tr.Close()
-	class = backendInteropChain(ctx, tr, expected)
+	class = b.backendInteropChain(ctx, tr, expected)
 	record("chain-id", class)
 	if class == "ok" {
-		subCtx, cancelSub := context.WithTimeout(ctx, backendInteropTimeout)
+		subCtx, cancelSub := context.WithTimeout(ctx, InteropTimeout)
 		sub, err := tr.SubscribeBounded(subCtx, transport.NotificationPolicy{
-			Messages: 4, Bytes: backendInteropLimit, MaxMessageBytes: backendInteropLimit / 2,
+			Messages: 4, Bytes: InteropLimit, MaxMessageBytes: InteropLimit / 2,
 		}, "newHeads")
 		cancelSub()
-		record("subscribe-new-heads", backendInteropClass(err))
+		record("subscribe-new-heads", b.backendInteropClass(err))
 		if err == nil {
 			// This is the same transport and socket, while its subscription is live.
-			record("chain-id-with-subscription", backendInteropChain(ctx, tr, expected))
-			observeCtx, cancelObserve := context.WithTimeout(ctx, backendInteropTimeout)
-			class = backendInteropObserve(observeCtx, sub)
+			record("chain-id-with-subscription", b.backendInteropChain(ctx, tr, expected))
+			observeCtx, cancelObserve := context.WithTimeout(ctx, InteropTimeout)
+			class = b.backendInteropObserve(observeCtx, sub)
 			cancelObserve()
 			record("finite-observation", class)
 			// Close the owner first: no extra unsubscribe request, and no chance
@@ -230,23 +187,23 @@ func backendInteropSession(ctx context.Context, cfg backendInteropConfig, expect
 		}
 	}
 	tr.Close()
-	record("after-local-close", backendInteropChain(ctx, tr, expected))
+	record("after-local-close", b.backendInteropChain(ctx, tr, expected))
 
 	// Intentionally create a new owner on a new physical connection. Neither
 	// backend nor streamrpc performs this manual step on the caller's behalf.
-	redialCtx, cancelRedial := context.WithTimeout(ctx, backendInteropTimeout)
-	fresh, redialClass := backendInteropDial(redialCtx, cfg)
+	redialCtx, cancelRedial := context.WithTimeout(ctx, InteropTimeout)
+	fresh, redialClass := b.backendInteropDial(redialCtx, cfg)
 	cancelRedial()
 	record("manual-redial-tls-upgrade", redialClass)
 	if fresh != nil {
 		freshTransport := streamrpc.New(fresh, streamrpc.Options{})
-		record("manual-redial-chain-id", backendInteropChain(ctx, freshTransport, expected))
+		record("manual-redial-chain-id", b.backendInteropChain(ctx, freshTransport, expected))
 		freshTransport.Close()
 	}
 	return outcomes
 }
 
-func backendInteropObserve(ctx context.Context, sub transport.Subscription) string {
+func (b *BackendSuite) backendInteropObserve(ctx context.Context, sub transport.Subscription) string {
 	count := 0
 	for count < 2 {
 		select {
@@ -269,7 +226,7 @@ func backendInteropObserve(ctx context.Context, sub transport.Subscription) stri
 			if !ok || err == nil {
 				return "notification-stream-ended"
 			}
-			return backendInteropClass(err)
+			return b.backendInteropClass(err)
 		case <-ctx.Done():
 			if count == 0 {
 				return "window-empty-not-proof-of-no-support"
@@ -280,7 +237,7 @@ func backendInteropObserve(ctx context.Context, sub transport.Subscription) stri
 	return "observed-two-heads"
 }
 
-func backendInteropLog(t *testing.T, outcomes []backendInteropOutcome, requireHeads bool) {
+func (b *BackendSuite) backendInteropLog(t *testing.T, outcomes []backendInteropOutcome, requireHeads bool) {
 	t.Helper()
 	for _, outcome := range outcomes {
 		t.Logf("stage=%s class=%s", outcome.stage, outcome.class)
@@ -302,7 +259,7 @@ func backendInteropLog(t *testing.T, outcomes []backendInteropOutcome, requireHe
 	}
 }
 
-func backendInteropEndpoints(t *testing.T, key string) []string {
+func (b *BackendSuite) backendInteropEndpoints(t *testing.T, key string) []string {
 	t.Helper()
 	raw := strings.TrimSpace(os.Getenv(key))
 	if raw == "" {
@@ -327,7 +284,7 @@ func backendInteropEndpoints(t *testing.T, key string) []string {
 	return parts
 }
 
-func TestBackendInteropLive(t *testing.T) {
+func (b *BackendSuite) TestBackendInteropLive(t *testing.T) {
 	if os.Getenv("ETHGUARD_WSS_INTEROP_LIVE") != "1" {
 		t.Skip("class=live-not-authorized")
 	}
@@ -343,8 +300,8 @@ func TestBackendInteropLive(t *testing.T) {
 		name      string
 		endpoints []string
 	}{
-		{"direct", backendInteropEndpoints(t, "ETHGUARD_WSS_ENDPOINTS")},
-		{"authentication", backendInteropEndpoints(t, "ETHGUARD_WSS_AUTH_ENDPOINTS")},
+		{"direct", b.backendInteropEndpoints(t, "ETHGUARD_WSS_ENDPOINTS")},
+		{"authentication", b.backendInteropEndpoints(t, "ETHGUARD_WSS_AUTH_ENDPOINTS")},
 	}
 	for _, group := range groups {
 		t.Run(group.name, func(t *testing.T) {
@@ -352,9 +309,9 @@ func TestBackendInteropLive(t *testing.T) {
 				t.Skip("class=authorized-input-missing-not-covered")
 			}
 			for i, endpoint := range group.endpoints {
-				for _, backend := range []string{"owned", "coder"} {
+				for _, backend := range b.Backends {
 					t.Run(fmt.Sprintf("endpoint-%d/%s", i+1, backend), func(t *testing.T) {
-						backendInteropLog(t, backendInteropSession(t.Context(), backendInteropConfig{endpoint: endpoint, backend: backend}, expected), false)
+						b.backendInteropLog(t, b.backendInteropSession(t.Context(), DialConfig{Endpoint: endpoint, Backend: backend}, expected), false)
 					})
 				}
 			}
@@ -383,8 +340,8 @@ func TestBackendInteropLive(t *testing.T) {
 					}
 					t.Run("owned", func(t *testing.T) { t.Skip("class=unsupported-proxy-no-proxied-owned-evidence") })
 					t.Run("coder", func(t *testing.T) {
-						backendInteropLog(t, backendInteropSession(t.Context(), backendInteropConfig{
-							endpoint: endpoint, backend: "coder", proxy: http.ProxyURL(proxy),
+						b.backendInteropLog(t, b.backendInteropSession(t.Context(), DialConfig{
+							Endpoint: endpoint, Backend: "coder", Proxy: http.ProxyURL(proxy),
 						}, expected), false)
 					})
 				})
@@ -405,7 +362,7 @@ type backendInteropPeer struct {
 	invalid    atomic.Int64
 }
 
-func backendInteropNewPeer(t *testing.T, authenticate bool) *backendInteropPeer {
+func (b *BackendSuite) backendInteropNewPeer(t *testing.T, authenticate bool) *backendInteropPeer {
 	t.Helper()
 	peer := &backendInteropPeer{}
 	peer.server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -418,18 +375,18 @@ func backendInteropNewPeer(t *testing.T, authenticate bool) *backendInteropPeer 
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		conn, err := coder.Accept(w, r, &coder.AcceptOptions{CompressionMode: coder.CompressionDisabled})
+		conn, err := wstest.Upgrade(t, w, r)
 		if err != nil {
 			peer.invalid.Add(1)
 			return
 		}
-		defer conn.CloseNow()
+		defer conn.Close()
 		peer.upgrades.Add(1)
-		ctx, cancel := context.WithTimeout(r.Context(), 8*backendInteropTimeout)
+		ctx, cancel := context.WithTimeout(r.Context(), 8*InteropTimeout)
 		defer cancel()
 		subscribed := false
 		for {
-			kind, body, err := conn.Read(ctx)
+			kind, body, err := conn.ReadData(ctx)
 			if err != nil {
 				return
 			}
@@ -439,7 +396,7 @@ func backendInteropNewPeer(t *testing.T, authenticate bool) *backendInteropPeer 
 				Method  string            `json:"method"`
 				Params  []json.RawMessage `json:"params"`
 			}
-			if kind != coder.MessageText || json.Unmarshal(body, &request) != nil || request.JSONRPC != "2.0" || len(request.ID) == 0 {
+			if kind != byte(1) || json.Unmarshal(body, &request) != nil || request.JSONRPC != "2.0" || len(request.ID) == 0 {
 				peer.invalid.Add(1)
 				return
 			}
@@ -463,14 +420,14 @@ func backendInteropNewPeer(t *testing.T, authenticate bool) *backendInteropPeer 
 				ID      json.RawMessage `json:"id"`
 				Result  any             `json:"result"`
 			}{"2.0", request.ID, result})
-			if conn.Write(ctx, coder.MessageText, response) != nil {
+			if conn.WriteTextContext(ctx, response) != nil {
 				return
 			}
 			if subscribed && request.Method == "eth_chainId" {
 				peer.coexisting.Add(1)
 				for _, number := range []string{"0x1", "0x2"} {
 					notification := `{"jsonrpc":"2.0","method":"eth_subscription","params":{"subscription":"loopback-subscription","result":{"number":"` + number + `"}}}`
-					if conn.Write(ctx, coder.MessageText, []byte(notification)) != nil {
+					if conn.WriteTextContext(ctx, []byte(notification)) != nil {
 						return
 					}
 				}
@@ -496,7 +453,7 @@ func (p *backendInteropPeer) endpoint(auth bool) string {
 
 // Only the loopback peer's exact authority can be CONNECTed. Two copy loops
 // are joined after either side closes; deadlines bound teardown even on error.
-func backendInteropProxy(t *testing.T, target string) (*url.URL, *atomic.Int64) {
+func (b *BackendSuite) backendInteropProxy(t *testing.T, target string) (*url.URL, *atomic.Int64) {
 	t.Helper()
 	var connects atomic.Int64
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -504,7 +461,7 @@ func backendInteropProxy(t *testing.T, target string) (*url.URL, *atomic.Int64) 
 			http.Error(w, "refused", http.StatusForbidden)
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), backendInteropTimeout)
+		ctx, cancel := context.WithTimeout(r.Context(), InteropTimeout)
 		defer cancel()
 		upstream, err := (&net.Dialer{}).DialContext(ctx, "tcp", target)
 		if err != nil {
@@ -517,7 +474,7 @@ func backendInteropProxy(t *testing.T, target string) (*url.URL, *atomic.Int64) 
 			return
 		}
 		defer client.Close()
-		deadline := time.Now().Add(8 * backendInteropTimeout)
+		deadline := time.Now().Add(8 * InteropTimeout)
 		_ = client.SetDeadline(deadline)
 		_ = upstream.SetDeadline(deadline)
 		if _, err := buffered.WriteString("HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
@@ -543,25 +500,25 @@ func backendInteropProxy(t *testing.T, target string) (*url.URL, *atomic.Int64) 
 	return proxyURL, &connects
 }
 
-func TestBackendInteropLocal(t *testing.T) {
-	for _, backend := range []string{"owned", "coder"} {
+func (b *BackendSuite) TestBackendInteropLocal(t *testing.T) {
+	for _, backend := range b.Backends {
 		t.Run(backend, func(t *testing.T) {
 			t.Run("tls-direct", func(t *testing.T) {
-				peer := backendInteropNewPeer(t, false)
-				backendInteropLog(t, backendInteropSession(t.Context(), backendInteropConfig{
-					endpoint: peer.endpoint(false), backend: backend, tls: peer.tls,
+				peer := b.backendInteropNewPeer(t, false)
+				b.backendInteropLog(t, b.backendInteropSession(t.Context(), DialConfig{
+					Endpoint: peer.endpoint(false), Backend: backend, TLS: peer.tls,
 				}, big.NewInt(1)), true)
 				if peer.upgrades.Load() != 2 || peer.coexisting.Load() != 1 || peer.invalid.Load() != 0 {
 					t.Error("class=loopback-session-invariant")
 				}
 			})
 			t.Run("tls-untrusted", func(t *testing.T) {
-				peer := backendInteropNewPeer(t, false)
-				ctx, cancel := context.WithTimeout(t.Context(), backendInteropTimeout)
+				peer := b.backendInteropNewPeer(t, false)
+				ctx, cancel := context.WithTimeout(t.Context(), InteropTimeout)
 				defer cancel()
-				conn, class := backendInteropDial(ctx, backendInteropConfig{
-					endpoint: peer.endpoint(false), backend: backend,
-					tls: &tls.Config{RootCAs: x509.NewCertPool(), MinVersion: tls.VersionTLS12},
+				conn, class := b.backendInteropDial(ctx, DialConfig{
+					Endpoint: peer.endpoint(false), Backend: backend,
+					TLS: &tls.Config{RootCAs: x509.NewCertPool(), MinVersion: tls.VersionTLS12},
 				})
 				if conn != nil {
 					_ = conn.Close()
@@ -571,10 +528,10 @@ func TestBackendInteropLocal(t *testing.T) {
 				}
 			})
 			t.Run("authentication", func(t *testing.T) {
-				peer := backendInteropNewPeer(t, true)
-				ctx, cancel := context.WithTimeout(t.Context(), backendInteropTimeout)
-				conn, class := backendInteropDial(ctx, backendInteropConfig{
-					endpoint: peer.endpoint(false), backend: backend, tls: peer.tls,
+				peer := b.backendInteropNewPeer(t, true)
+				ctx, cancel := context.WithTimeout(t.Context(), InteropTimeout)
+				conn, class := b.backendInteropDial(ctx, DialConfig{
+					Endpoint: peer.endpoint(false), Backend: backend, TLS: peer.tls,
 				})
 				cancel()
 				if conn != nil {
@@ -583,8 +540,8 @@ func TestBackendInteropLocal(t *testing.T) {
 				if conn != nil || class != "http-auth-401" {
 					t.Errorf("class=%s", class)
 				}
-				backendInteropLog(t, backendInteropSession(t.Context(), backendInteropConfig{
-					endpoint: peer.endpoint(true), backend: backend, tls: peer.tls,
+				b.backendInteropLog(t, b.backendInteropSession(t.Context(), DialConfig{
+					Endpoint: peer.endpoint(true), Backend: backend, TLS: peer.tls,
 				}, big.NewInt(1)), true)
 				if peer.upgrades.Load() != 2 || peer.coexisting.Load() != 1 || peer.invalid.Load() != 0 {
 					t.Error("class=loopback-auth-session-invariant")
@@ -594,11 +551,11 @@ func TestBackendInteropLocal(t *testing.T) {
 				if backend == "owned" {
 					t.Skip("class=unsupported-proxy-no-proxied-owned-evidence")
 				}
-				peer := backendInteropNewPeer(t, true)
+				peer := b.backendInteropNewPeer(t, true)
 				target, _ := url.Parse(peer.server.URL)
-				proxyURL, connects := backendInteropProxy(t, target.Host)
-				backendInteropLog(t, backendInteropSession(t.Context(), backendInteropConfig{
-					endpoint: peer.endpoint(true), backend: backend, tls: peer.tls, proxy: http.ProxyURL(proxyURL),
+				proxyURL, connects := b.backendInteropProxy(t, target.Host)
+				b.backendInteropLog(t, b.backendInteropSession(t.Context(), DialConfig{
+					Endpoint: peer.endpoint(true), Backend: backend, TLS: peer.tls, Proxy: http.ProxyURL(proxyURL),
 				}, big.NewInt(1)), true)
 				if connects.Load() != 2 || peer.upgrades.Load() != 2 || peer.coexisting.Load() != 1 || peer.invalid.Load() != 0 {
 					t.Error("class=loopback-connect-session-invariant")

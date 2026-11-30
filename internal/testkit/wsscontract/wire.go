@@ -1,11 +1,8 @@
-package native
+package wsscontract
 
 import (
-	"bufio"
-	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,105 +14,24 @@ import (
 	"testing"
 	"time"
 
-	coder "github.com/coder/websocket"
+	"github.com/codermaybe/ethguard/internal/testkit/wstest"
 	"github.com/codermaybe/ethguard/internal/transport"
-	"github.com/codermaybe/ethguard/internal/transport/streamrpc"
-	"github.com/gorilla/websocket"
 )
 
 // This is a wire qualification matrix, not a claim that the libraries have the
 // same protocol policy. Raw rows retain library errors; adapter rows additionally
 // expose MessageConn's caller-visible sentinels and write outcomes.
-type threeWireClient struct {
-	read  func() ([]byte, error)
-	write func() (string, error)
-	close func()
+type WireClient struct {
+	Read  func() ([]byte, error)
+	Write func() (string, error)
+	Close func()
 }
 
-func threeWireDial(t *testing.T, backend, layer, url string, cfg *tls.Config, limit int64) (threeWireClient, error) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-	defer cancel()
-	switch backend {
-	case "owned":
-		h, err := dialWebSocket(ctx, url, dialOptions{handshakeTimeout: time.Second, tlsConfig: cfg})
-		if err != nil {
-			return threeWireClient{}, err
-		}
-		c := newConn(h, limit)
-		// A real transport deadline bounds intentionally incomplete frames. This is
-		// not a guessed sleep: the header-only test specifically observes timeout.
-		_ = c.SetReadDeadline(time.Now().Add(400 * time.Millisecond))
-		return threeWireClient{c.ReadMessage, func() (string, error) { o, e := c.WriteMessage(t.Context(), []byte("probe")); return fmt.Sprint(o), e }, func() { _ = c.Close() }}, nil
-	case "gorilla":
-		d := websocket.Dialer{TLSClientConfig: cfg, HandshakeTimeout: time.Second}
-		c, resp, err := d.DialContext(ctx, url, nil)
-		if resp != nil && resp.Body != nil {
-			defer resp.Body.Close()
-		}
-		if err != nil {
-			return threeWireClient{}, err
-		}
-		c.SetReadLimit(limit)
-		_ = c.SetReadDeadline(time.Now().Add(400 * time.Millisecond))
-		if layer == "adapter" {
-			return threeWireAdapter(newGorillaMessageConn(c, limit)), nil
-		}
-		return threeWireClient{func() ([]byte, error) { _, b, e := c.ReadMessage(); return b, e }, func() (string, error) { e := c.WriteMessage(websocket.TextMessage, []byte("probe")); return "raw", e }, func() { _ = c.Close() }}, nil
-	case "coder":
-		var raw net.Conn
-		tr := &http.Transport{TLSClientConfig: cfg, DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			c, e := (&net.Dialer{}).DialContext(ctx, network, address)
-			raw = c
-			return c, e
-		}}
-		// Explicitly disable redirects for every HTTP-based dial path, matching the
-		// owned and Gorilla handshake policy rather than the HTTP default.
-		hc := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		c, resp, err := coder.Dial(ctx, url, &coder.DialOptions{HTTPClient: hc, CompressionMode: coder.CompressionDisabled})
-		if err != nil {
-			tr.CloseIdleConnections()
-			if resp != nil && resp.Body != nil {
-				_ = resp.Body.Close()
-			}
-			return threeWireClient{}, err
-		}
-		c.SetReadLimit(limit)
-		_ = raw.SetReadDeadline(time.Now().Add(400 * time.Millisecond))
-		if layer == "adapter" {
-			return threeWireAdapter(newCoderMessageConn(c, limit)), nil
-		}
-		return threeWireClient{func() ([]byte, error) { _, b, e := c.Read(t.Context()); return b, e }, func() (string, error) {
-			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-			defer cancel()
-			e := c.Write(ctx, coder.MessageText, []byte("probe"))
-			return "raw", e
-		}, func() { _ = c.CloseNow(); tr.CloseIdleConnections() }}, nil
-	}
-	panic("unknown backend")
-}
-
-func threeWireAdapter(c streamrpc.MessageConn) threeWireClient {
-	return threeWireClient{c.ReadMessage, func() (string, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		o, e := c.WriteMessage(ctx, []byte("probe"))
-		return fmt.Sprint(o), e
-	}, func() { _ = c.Close() }}
-}
-
-func threeWireFrame(fin bool, opcode byte, body []byte) []byte {
-	first := opcode
-	if fin {
-		first |= 0x80
-	}
-	b := []byte{first}
-	if len(body) < 126 {
-		b = append(b, byte(len(body)))
-	} else {
-		b = append(b, 126, byte(len(body)>>8), byte(len(body)))
-	}
-	return append(b, body...)
+type WireSuite struct {
+	Backends          []string
+	Dial              func(*testing.T, string, string, string, *tls.Config, int64) (WireClient, error)
+	HandshakeRejected func(error) bool
+	CloseStatus       func(error) int
 }
 
 type threeWirePeerResult struct {
@@ -125,51 +41,11 @@ type threeWirePeerResult struct {
 
 // The peer drains actual client control frames, including masked payloads. It
 // never synthesizes a pong/close observation from a library callback.
-func threeWirePeerRead(r *bufio.Reader) (byte, []byte, error) {
-	var h [2]byte
-	if _, e := io.ReadFull(r, h[:]); e != nil {
-		return 0, nil, e
-	}
-	n := uint64(h[1] & 127)
-	if n == 126 {
-		var x [2]byte
-		if _, e := io.ReadFull(r, x[:]); e != nil {
-			return 0, nil, e
-		}
-		n = uint64(binary.BigEndian.Uint16(x[:]))
-	}
-	if n == 127 {
-		var x [8]byte
-		if _, e := io.ReadFull(r, x[:]); e != nil {
-			return 0, nil, e
-		}
-		n = binary.BigEndian.Uint64(x[:])
-	}
-	if n > 4096 {
-		return 0, nil, fmt.Errorf("peer frame too large: %d", n)
-	}
-	var mask [4]byte
-	if h[1]&128 != 0 {
-		if _, e := io.ReadFull(r, mask[:]); e != nil {
-			return 0, nil, e
-		}
-	}
-	b := make([]byte, int(n))
-	if _, e := io.ReadFull(r, b); e != nil {
-		return 0, nil, e
-	}
-	if h[1]&128 != 0 {
-		for i := range b {
-			b[i] ^= mask[i%4]
-		}
-	}
-	return h[0] & 15, b, nil
-}
 
-func threeWireServer(t *testing.T, wire []byte) (string, <-chan threeWirePeerResult) {
+func (s WireSuite) threeWireServer(t *testing.T, wire []byte) (string, <-chan threeWirePeerResult) {
 	t.Helper()
 	done := make(chan threeWirePeerResult, 1)
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, rw, e := w.(http.Hijacker).Hijack()
 		if e != nil {
 			done <- threeWirePeerResult{Error: e.Error()}
@@ -177,7 +53,7 @@ func threeWireServer(t *testing.T, wire []byte) (string, <-chan threeWirePeerRes
 		}
 		defer c.Close()
 		_ = c.SetDeadline(time.Now().Add(3 * time.Second))
-		_, e = fmt.Fprintf(rw, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n", secWebSocketAccept(r.Header.Get("Sec-WebSocket-Key")))
+		_, e = fmt.Fprintf(rw, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n", wstest.Accept(r.Header.Get("Sec-WebSocket-Key")))
 		if e == nil {
 			_, e = rw.Write(wire)
 		}
@@ -188,7 +64,8 @@ func threeWireServer(t *testing.T, wire []byte) (string, <-chan threeWirePeerRes
 		for e == nil {
 			var op byte
 			var body []byte
-			op, body, e = threeWirePeerRead(rw.Reader)
+			observed, readErr := wstest.NewFrameReader(rw.Reader, 4096).ReadFrame()
+			op, body, e = observed.Opcode, observed.Payload, readErr
 			if e == nil {
 				result.Frames = append(result.Frames, fmt.Sprintf("opcode=%d payload=%x", op, body))
 			}
@@ -198,12 +75,12 @@ func threeWireServer(t *testing.T, wire []byte) (string, <-chan threeWirePeerRes
 		}
 		done <- result
 	}))
-	t.Cleanup(s.Close)
-	return "ws" + strings.TrimPrefix(s.URL, "http"), done
+	t.Cleanup(server.Close)
+	return "ws" + strings.TrimPrefix(server.URL, "http"), done
 }
 
-func TestThreeWireFrames(t *testing.T) {
-	frame := threeWireFrame
+func (s WireSuite) TestThreeWireFrames(t *testing.T) {
+	frame := wstest.ServerFrame
 	join := func(parts ...[]byte) []byte {
 		var b []byte
 		for _, p := range parts {
@@ -240,16 +117,16 @@ func TestThreeWireFrames(t *testing.T) {
 		{name: "server_masked", wire: []byte{0x81, 0x81, 1, 2, 3, 4, 'x' ^ 1}, failure: true, masked: true},
 	}
 	for _, tc := range cases {
-		for _, backend := range []string{"owned", "gorilla", "coder"} {
+		for _, backend := range s.Backends {
 			for _, layer := range []string{"raw", "adapter"} {
 				t.Run(tc.name+"/"+backend+"/"+layer, func(t *testing.T) {
-					url, done := threeWireServer(t, tc.wire)
-					c, e := threeWireDial(t, backend, layer, url, nil, 8)
+					url, done := s.threeWireServer(t, tc.wire)
+					c, e := s.Dial(t, backend, layer, url, nil, 8)
 					if e != nil {
 						t.Fatal(e)
 					}
-					defer c.close()
-					body, first := c.read()
+					defer c.Close()
+					body, first := c.Read()
 					difference := ""
 					rawPayload := layer == "raw" && backend != "owned" && (tc.name == "binary" || tc.name == "text_invalid_utf8")
 					if rawPayload {
@@ -274,7 +151,7 @@ func TestThreeWireFrames(t *testing.T) {
 					var second error
 					var next []byte
 					if !tc.masked {
-						next, second = c.read()
+						next, second = c.Read()
 						if (!tc.failure || rawPayload) && (second != nil || string(next) != "next") {
 							t.Errorf("healthy continuation: %q %v", next, second)
 						}
@@ -292,11 +169,11 @@ func TestThreeWireFrames(t *testing.T) {
 					if tc.limit && layer == "adapter" && !tc.header && !errors.Is(first, transport.ErrBodyTooLarge) {
 						t.Errorf("missing caller body-too-large sentinel: %v", first)
 					}
-					outcome, writeErr := c.write()
+					outcome, writeErr := c.Write()
 					if (!tc.failure || rawPayload) && writeErr != nil {
 						t.Errorf("healthy connection write failed: %v", writeErr)
 					}
-					c.close()
+					c.Close()
 					peer := <-done
 					if tc.pong {
 						found := false
@@ -330,7 +207,7 @@ func TestThreeWireFrames(t *testing.T) {
 							// version accepts the bad reason as normal and echoes it.
 							difference = "coder accepts invalid close-reason UTF-8 as normal closure and echoes invalid bytes"
 							wantReply = "opcode=8 payload=03e8ff"
-							if coder.CloseStatus(first) != coder.StatusNormalClosure {
+							if s.CloseStatus(first) != 1000 {
 								t.Errorf("known close-reason acceptance changed: %v", first)
 							}
 						}
@@ -372,9 +249,9 @@ func TestThreeWireFrames(t *testing.T) {
 	}
 }
 
-func TestThreeWireTLSAndRedirect(t *testing.T) {
+func (s WireSuite) TestThreeWireTLSAndRedirect(t *testing.T) {
 	// Identical trust roots and ServerName overrides reach each real dialer.
-	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/redirect" {
 			http.Redirect(w, r, "/socket", http.StatusTemporaryRedirect)
 			return
@@ -384,14 +261,14 @@ func TestThreeWireTLSAndRedirect(t *testing.T) {
 			return
 		}
 		defer c.Close()
-		_, _ = fmt.Fprintf(rw, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n", secWebSocketAccept(r.Header.Get("Sec-WebSocket-Key")))
+		_, _ = fmt.Fprintf(rw, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n", wstest.Accept(r.Header.Get("Sec-WebSocket-Key")))
 		_ = rw.Flush()
 		// Client closure, not a sleep, releases this handler.
 		_, _ = io.Copy(io.Discard, rw)
 	}))
-	defer s.Close()
+	defer server.Close()
 	roots := x509.NewCertPool()
-	roots.AddCert(s.Certificate())
+	roots.AddCert(server.Certificate())
 	for _, tc := range []struct {
 		name, path string
 		cfg        *tls.Config
@@ -402,11 +279,11 @@ func TestThreeWireTLSAndRedirect(t *testing.T) {
 		{"hostname_mismatch", "/socket", &tls.Config{RootCAs: roots, ServerName: "wrong.invalid"}, false},
 		{"redirect_rejected", "/redirect", &tls.Config{RootCAs: roots}, false},
 	} {
-		for _, backend := range []string{"owned", "gorilla", "coder"} {
+		for _, backend := range s.Backends {
 			t.Run(tc.name+"/"+backend, func(t *testing.T) {
-				c, e := threeWireDial(t, backend, "raw", "wss"+strings.TrimPrefix(s.URL, "https")+tc.path, tc.cfg.Clone(), 8)
+				c, e := s.Dial(t, backend, "raw", "wss"+strings.TrimPrefix(server.URL, "https")+tc.path, tc.cfg.Clone(), 8)
 				if e == nil {
-					c.close()
+					c.Close()
 				}
 				if (e == nil) != tc.accept {
 					t.Errorf("accepted=%v want=%v: %v", e == nil, tc.accept, e)
@@ -415,7 +292,7 @@ func TestThreeWireTLSAndRedirect(t *testing.T) {
 				if e != nil {
 					layer = "handshake"
 				}
-				b, _ := json.Marshal(map[string]any{"case": tc.name, "backend": backend, "rejection_layer": layer, "error": fmt.Sprint(e), "handshake_sentinel": errors.Is(e, errHandshakeRejected)})
+				b, _ := json.Marshal(map[string]any{"case": tc.name, "backend": backend, "rejection_layer": layer, "error": fmt.Sprint(e), "handshake_sentinel": s.HandshakeRejected(e)})
 				t.Log(string(b))
 			})
 		}
@@ -424,7 +301,7 @@ func TestThreeWireTLSAndRedirect(t *testing.T) {
 
 // No extension or subprotocol is offered by any client. A successful Gorilla
 // upgrade here is a recorded acceptance difference, not protocol equivalence.
-func TestThreeWireUnrequestedNegotiation(t *testing.T) {
+func (s WireSuite) TestThreeWireUnrequestedNegotiation(t *testing.T) {
 	for _, tc := range []struct {
 		name, header  string
 		gorillaAccept bool
@@ -434,23 +311,23 @@ func TestThreeWireUnrequestedNegotiation(t *testing.T) {
 		{"subprotocol", "Sec-WebSocket-Protocol: unsolicited\r\n", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				c, rw, err := w.(http.Hijacker).Hijack()
 				if err != nil {
 					return
 				}
 				defer c.Close()
 				_ = c.SetDeadline(time.Now().Add(2 * time.Second))
-				_, _ = fmt.Fprintf(rw, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n%s\r\n", secWebSocketAccept(r.Header.Get("Sec-WebSocket-Key")), tc.header)
+				_, _ = fmt.Fprintf(rw, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n%s\r\n", wstest.Accept(r.Header.Get("Sec-WebSocket-Key")), tc.header)
 				_ = rw.Flush()
 			}))
-			defer s.Close()
-			for _, backend := range []string{"owned", "gorilla", "coder"} {
+			defer server.Close()
+			for _, backend := range s.Backends {
 				for _, layer := range []string{"raw", "adapter"} {
 					t.Run(backend+"/"+layer, func(t *testing.T) {
-						c, err := threeWireDial(t, backend, layer, "ws"+strings.TrimPrefix(s.URL, "http"), nil, 8)
+						c, err := s.Dial(t, backend, layer, "ws"+strings.TrimPrefix(server.URL, "http"), nil, 8)
 						if err == nil {
-							c.close()
+							c.Close()
 						}
 						wantAccept := backend == "gorilla" && tc.gorillaAccept
 						if (err == nil) != wantAccept {
@@ -460,7 +337,7 @@ func TestThreeWireUnrequestedNegotiation(t *testing.T) {
 						if err == nil {
 							rejection = "none"
 						}
-						b, _ := json.Marshal(map[string]any{"case": "unrequested_" + tc.name, "backend": backend, "layer": layer, "accepted": err == nil, "rejection_layer": rejection, "error": fmt.Sprint(err), "handshake_sentinel": errors.Is(err, errHandshakeRejected), "expected_difference": "Gorilla accepts unknown extension/subprotocol but rejects malformed compression negotiation"})
+						b, _ := json.Marshal(map[string]any{"case": "unrequested_" + tc.name, "backend": backend, "layer": layer, "accepted": err == nil, "rejection_layer": rejection, "error": fmt.Sprint(err), "handshake_sentinel": s.HandshakeRejected(err), "expected_difference": "Gorilla accepts unknown extension/subprotocol but rejects malformed compression negotiation"})
 						t.Log(string(b))
 					})
 				}
