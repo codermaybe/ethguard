@@ -152,7 +152,7 @@ func TestOperationMaterialRules(t *testing.T) {
 			ctx, _ = WithResult(ctx)
 		}
 		_, result, _ := operation(client, ctx, func(context.Context) (int, CallResult, error) { return 0, CallResult{}, nil })
-		if result.Uncertain == nil {
+		if result.SourceEvidence == nil {
 			t.Fatal("explicit source evidence collection omitted")
 		}
 	}

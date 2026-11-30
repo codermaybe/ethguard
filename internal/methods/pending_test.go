@@ -180,9 +180,6 @@ func TestPendingLocalSlice(t *testing.T) {
 			if tc.plan.Pending.Mode != rpcengine.PendingObserve {
 				t.Fatalf("%s lost the pending-observation declaration", tc.name)
 			}
-			if agreement, ok := tc.plan.Resolver.(rpcengine.AgreementResolver); !ok || !agreement.RequiresAgreement() {
-				t.Fatalf("%s lost RequiresAgreement (mined-path adapter gate)", tc.name)
-			}
 		}
 	})
 }

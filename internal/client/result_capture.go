@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"sync"
 
-	internaluncertain "github.com/codermaybe/ethguard/internal/uncertain"
+	sourcecapture "github.com/codermaybe/ethguard/internal/sourcecapture"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -153,9 +153,9 @@ func (r CallResult) Clone() CallResult {
 		wait.LastObservation = cloneReceiptAttempt(wait.LastObservation)
 		r.ReceiptWait = &wait
 	}
-	if r.Uncertain != nil {
-		u := cloneUncertainResult(*r.Uncertain)
-		r.Uncertain = &u
+	if r.SourceEvidence != nil {
+		u := r.SourceEvidence.Clone()
+		r.SourceEvidence = &u
 	}
 	r.Err = cloneResultError(r.Err)
 	return r
@@ -211,7 +211,7 @@ func WithSourceEvidence(ctx context.Context, budgetBytes int) (context.Context, 
 	if budgetBytes <= 0 {
 		return ctx, &invalidBudgetError{budgetBytes: budgetBytes}
 	}
-	return internaluncertain.WithConfig(ctx, internaluncertain.Config{BudgetBytes: budgetBytes}), nil
+	return sourcecapture.WithConfig(ctx, sourcecapture.Config{BudgetBytes: budgetBytes}), nil
 }
 
 type invalidBudgetError struct{ budgetBytes int }
@@ -221,20 +221,3 @@ func (e *invalidBudgetError) Error() string {
 }
 
 func (e *invalidBudgetError) Unwrap() error { return rpc.ErrInvalidRequest }
-
-// materialSnapshot converts the collector's snapshot into the public
-// UncertainResult. The snapshot is already a defensive copy.
-func materialSnapshot(c *internaluncertain.Capture) *UncertainResult {
-	if c == nil {
-		return nil
-	}
-	snapshot := c.Snapshot()
-	return &UncertainResult{
-		Fields:    snapshot.Fields,
-		Raw:       snapshot.Raw,
-		Bytes:     snapshot.Bytes,
-		Limit:     snapshot.Limit,
-		Dropped:   snapshot.Dropped,
-		Truncated: snapshot.Truncated,
-	}
-}

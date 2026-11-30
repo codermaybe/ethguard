@@ -37,11 +37,8 @@ type newHeadTestSource struct {
 }
 
 func (s *newHeadTestSource) ID() string { return s.id }
-func (s *newHeadTestSource) Subscribe(context.Context, string, ...any) (transport.Subscription, error) {
+func (s *newHeadTestSource) SubscribeBounded(context.Context, transport.NotificationPolicy, string, ...any) (transport.Subscription, error) {
 	return s.feed, nil
-}
-func (s *newHeadTestSource) SubscribeBounded(ctx context.Context, _ transport.NotificationPolicy, kind string, args ...any) (transport.Subscription, error) {
-	return s.Subscribe(ctx, kind, args...)
 }
 
 func testHeader(block *types.Header) json.RawMessage {
@@ -173,7 +170,7 @@ func TestHeadAncestorNeedsOneObjectAndReturnsAtomicGapDelta(t *testing.T) {
 			if err != nil || len(event.Path.Appended) != 2 || event.Path.Appended[0].Node.Number != 101 || event.Path.Appended[1].Node.Number != 102 {
 				t.Fatalf("gap %+v %v", event, err)
 			}
-			if len(event.Evaluation.Witnesses) != 2 || event.Path.Appended[0].ObjectSupplier.Session.SourceID == "" {
+			if len(event.Evaluation.Witnesses) != 2 || event.Path.Appended[0].ObjectSupplier.Epoch.SourceID == "" {
 				t.Fatal("missing path witnesses or independent object supplier")
 			}
 		})
@@ -422,7 +419,7 @@ func TestHeadDisconnectRevokesBeforeSlowCleanupAndHealthyQuorumContinues(t *test
 	}
 	found := false
 	for record := range e.Audit.All() {
-		if record.Session.SourceID == "a" && record.Kind == SessionDisconnected && record.Reason == ReasonNotificationLimit {
+		if record.Epoch.SourceID == "a" && record.Kind == EpochDisconnected && record.Reason == ReasonNotificationLimit {
 			found = true
 		}
 	}
@@ -463,7 +460,7 @@ func TestHeadInvalidParentHeightRevokesOnlyThatSource(t *testing.T) {
 	}
 	found := false
 	for record := range e.Audit.All() {
-		if record.Session.SourceID == "a" && record.Reason == ReasonInvalidPush {
+		if record.Epoch.SourceID == "a" && record.Reason == ReasonInvalidPush {
 			found = true
 		}
 	}
@@ -494,7 +491,7 @@ func TestHeadDisconnectAuditAdmissionFailureTerminates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.disconnectNow(SourceSession{SourceID: "b", Generation: 1}, errors.New("lost"), false)
+	s.disconnectNow(SourceEpoch{SourceID: "b", Generation: 1}, errors.New("lost"), false)
 	release()
 	if _, err := s.Next(ctx); !errors.Is(err, ErrMemoryBudget) {
 		t.Fatalf("disconnect audit failure disappeared: %v", err)
@@ -818,7 +815,7 @@ func TestHeadCloseJoinsCancelledLookupBeforeReturning(t *testing.T) {
 	}
 }
 
-func TestHeadAncestorResponseCannotBeResignedAfterSessionChange(t *testing.T) {
+func TestHeadAncestorResponseCannotBeResignedAfterEpochChange(t *testing.T) {
 	a, fa := newHeadSource("a")
 	b, fb := newHeadSource("b")
 	n100 := &types.Header{Number: big.NewInt(100), Difficulty: big.NewInt(1)}
@@ -861,15 +858,15 @@ func TestHeadAncestorResponseCannotBeResignedAfterSessionChange(t *testing.T) {
 			t.Fatal("request did not start")
 		}
 	}
-	// Simulate source reconnect while requests from the old physical sessions
-	// remain in flight. These completions must keep their original identity.
+	// Open new source attempts while requests from the old epochs remain in
+	// flight. These completions must keep their original identity.
 	for _, id := range []string{"a", "b"} {
-		session, err := s.sessions.Open(id)
+		epoch, err := s.epochs.Open(id)
 		if err != nil {
 			t.Fatal(err)
 		}
 		s.mu.Lock()
-		err = s.tracker.Bind(session, time.Now())
+		err = s.tracker.Bind(epoch, time.Now())
 		s.mu.Unlock()
 		if err != nil {
 			t.Fatal(err)
@@ -877,7 +874,7 @@ func TestHeadAncestorResponseCannotBeResignedAfterSessionChange(t *testing.T) {
 	}
 	close(release)
 	if event, err := s.Next(ctx); !errors.Is(err, ErrRecoveryExhausted) && !errors.Is(err, ErrAuditTimeout) {
-		t.Fatalf("old sessions entered ancestor quorum: %+v %v", event, err)
+		t.Fatalf("old epochs entered ancestor quorum: %+v %v", event, err)
 	}
 }
 
@@ -931,7 +928,7 @@ func TestHeadAncestorQuorumDoesNotWaitForBlockedMinority(t *testing.T) {
 	// A/B can admit both business candidates without C's vote.
 	deadline := time.Now().Add(time.Second)
 	for {
-		if _, err = s.sessions.Current("c"); err == nil {
+		if _, err = s.epochs.Current("c"); err == nil {
 			break
 		}
 		if time.Now().After(deadline) {

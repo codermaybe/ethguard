@@ -115,6 +115,9 @@ func TestFeeHistoryBindsCommittedFieldsToFrozenPath(t *testing.T) {
 	req := rpc.Request{Method: MethodFeeHistory, Params: []any{"0x2", "0x2", []float64{}}}
 	ref := &rpc.ReferenceEvidence{Height: 2, Hash: h2}
 	good := json.RawMessage(`{"oldestBlock":"0x1","baseFeePerGas":["0xa","0xa","0xb"],"gasUsedRatio":[0.5,0.5]}`)
+	if _, err := admitFeeHistory(t.Context(), req, good, call); err != nil {
+		t.Fatal(err)
+	}
 	if err := bindFeeHistory(t.Context(), req, ref, good, call); err != nil {
 		t.Fatal(err)
 	}
@@ -122,6 +125,9 @@ func TestFeeHistoryBindsCommittedFieldsToFrozenPath(t *testing.T) {
 		`{"oldestBlock":"0x1","baseFeePerGas":["0xa","0xc","0xb"],"gasUsedRatio":[0.5,0.5]}`,
 		`{"oldestBlock":"0x1","baseFeePerGas":["0xa","0xa","0xb"],"gasUsedRatio":[0.5,0.6]}`,
 	} {
+		if _, err := admitFeeHistory(t.Context(), req, json.RawMessage(bad), call); err != nil {
+			t.Fatal(err)
+		}
 		if err := bindFeeHistory(t.Context(), req, ref, json.RawMessage(bad), call); !errors.Is(err, rpc.ErrAnchorMismatch) {
 			t.Fatalf("unbound history accepted: %v", err)
 		}

@@ -90,7 +90,7 @@ func TestResolutionUsesConstructionRuleAndFixedBasis(t *testing.T) {
 			sources := namedSources(t, "a", "b", "c")
 			corrob := mustCorroboration(t, rpc.CorroborationMajority, tc.floor)
 			state := invocationState{snap: corrob,
-				plan:       &rpcengine.ReadPlan{Resolver: rpcengine.Strict(rpc.CanonicalJSON), ResolverKind: rpcengine.ResolverStrict},
+				plan:       &rpcengine.ReadPlan{Resolver: rpcengine.Strict(rpc.CanonicalJSON)},
 				invocation: beginInvocation(corrob, sources, nil, false)}
 			for i, source := range sources {
 				response := rpc.Response{Exchange: rpc.Exchange{Cause: errors.New("dial failed")}}
@@ -122,7 +122,7 @@ func TestPoolCloseAfterFreezePreservesUnattemptedMembers(t *testing.T) {
 				pool.Member{Name: "b", URL: "http://127.0.0.1:9101"},
 			)
 			members := p.VotingMembers()
-			plan := rpcengine.ReadPlan{Method: "m", Resolver: rpcengine.Strict(rpc.CanonicalJSON), ResolverKind: rpcengine.ResolverStrict,
+			plan := rpcengine.ReadPlan{Method: "m", Resolver: rpcengine.Strict(rpc.CanonicalJSON),
 				Prepare: func(_ context.Context, req rpc.Request) (rpc.Request, error) {
 					p.Close()
 					return req, nil

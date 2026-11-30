@@ -27,7 +27,7 @@ func simulateV1Spec() MethodSpec {
 }
 
 func simulateV1Descriptor() MethodDescriptor {
-	return MethodDescriptor{Name: MethodSimulateV1, Kind: RegisteredMethod, Family: FamilyRead, Coverage: CoverageRegistered, Policy: "CompilePlan", Adapter: "SimulateV1", Alignment: "v1.17.10", Notes: "Native execution with generated request/result models and official block-reference forms"}
+	return MethodDescriptor{Adapter: "SimulateV1", Alignment: "v1.17.10", Notes: "Native execution with generated request/result models and official block-reference forms"}
 }
 
 // prepareSimulateV1Request takes one snapshot of user-controlled values before

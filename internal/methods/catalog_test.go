@@ -17,9 +17,6 @@ func TestCatalogHasUniqueNamesAndStableRegistrationSet(t *testing.T) {
 		seen[method.Name] = struct{}{}
 		if method.Kind == RegisteredMethod {
 			registered++
-			if method.Policy == "" {
-				t.Fatalf("registered method %q has no policy", method.Name)
-			}
 		}
 	}
 	if registered != len(RegisteredNames()) {

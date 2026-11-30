@@ -191,24 +191,24 @@ func assertDecisionParity(t *testing.T, a, b ethguard.CallResult) {
 // the counters and every retained raw entry.
 func assertMaterialParity(t *testing.T, a, b ethguard.CallResult) {
 	t.Helper()
-	if (a.Uncertain == nil) != (b.Uncertain == nil) {
-		t.Fatalf("material presence drifted: %v vs %v", a.Uncertain != nil, b.Uncertain != nil)
+	if (a.SourceEvidence == nil) != (b.SourceEvidence == nil) {
+		t.Fatalf("material presence drifted: %v vs %v", a.SourceEvidence != nil, b.SourceEvidence != nil)
 	}
-	if a.Uncertain == nil {
+	if a.SourceEvidence == nil {
 		return
 	}
-	if a.Uncertain.Bytes != b.Uncertain.Bytes || a.Uncertain.Limit != b.Uncertain.Limit ||
-		a.Uncertain.Dropped != b.Uncertain.Dropped || a.Uncertain.Truncated != b.Uncertain.Truncated ||
-		len(a.Uncertain.Raw) != len(b.Uncertain.Raw) {
+	if a.SourceEvidence.Bytes != b.SourceEvidence.Bytes || a.SourceEvidence.Limit != b.SourceEvidence.Limit ||
+		a.SourceEvidence.Dropped != b.SourceEvidence.Dropped || a.SourceEvidence.Truncated != b.SourceEvidence.Truncated ||
+		len(a.SourceEvidence.Raw) != len(b.SourceEvidence.Raw) {
 		t.Fatalf("material snapshot drifted: bytes %d/%d limit %d/%d dropped %d/%d truncated %v/%v raw %d/%d",
-			a.Uncertain.Bytes, b.Uncertain.Bytes, a.Uncertain.Limit, b.Uncertain.Limit,
-			a.Uncertain.Dropped, b.Uncertain.Dropped, a.Uncertain.Truncated, b.Uncertain.Truncated,
-			len(a.Uncertain.Raw), len(b.Uncertain.Raw))
+			a.SourceEvidence.Bytes, b.SourceEvidence.Bytes, a.SourceEvidence.Limit, b.SourceEvidence.Limit,
+			a.SourceEvidence.Dropped, b.SourceEvidence.Dropped, a.SourceEvidence.Truncated, b.SourceEvidence.Truncated,
+			len(a.SourceEvidence.Raw), len(b.SourceEvidence.Raw))
 	}
-	for i := range a.Uncertain.Raw {
-		if string(a.Uncertain.Raw[i].Value) != string(b.Uncertain.Raw[i].Value) ||
-			a.Uncertain.Raw[i].Stage != b.Uncertain.Raw[i].Stage {
-			t.Fatalf("retained raw entry %d drifted: %q vs %q", i, a.Uncertain.Raw[i].Value, b.Uncertain.Raw[i].Value)
+	for i := range a.SourceEvidence.Raw {
+		if string(a.SourceEvidence.Raw[i].Value) != string(b.SourceEvidence.Raw[i].Value) ||
+			a.SourceEvidence.Raw[i].Stage != b.SourceEvidence.Raw[i].Stage {
+			t.Fatalf("retained raw entry %d drifted: %q vs %q", i, a.SourceEvidence.Raw[i].Value, b.SourceEvidence.Raw[i].Value)
 		}
 	}
 }

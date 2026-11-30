@@ -1,9 +1,13 @@
 package typed
 
 import (
+	"bytes"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
+
+	logobject "github.com/codermaybe/ethguard/internal/ethobject/log"
 )
 
 // The typed subscription projection decodes push events through
@@ -41,5 +45,51 @@ func TestSubscriptionLogProjectionKeepsAliasCarriedTimestamp(t *testing.T) {
 	}
 	if _, err := DecodeLog(json.RawMessage(subLogBase() + `,"BlockTimestamp":"oops"}`)); err == nil {
 		t.Fatal("an alias-carried malformed timestamp must reject the subscription event")
+	}
+}
+
+func TestAdmittedLogsReuseCanonicalValues(t *testing.T) {
+	for _, raw := range []json.RawMessage{
+		[]byte(`[]`),
+		[]byte(`[` + subLogBase() + `,"Address":"0x` + strings.Repeat("55", 20) + `","blockTimestamp":null}]`),
+		[]byte(`[` + subLogBase() + `,"BlockTimestamp":"0x2"}]`),
+	} {
+		canonical, err := logobject.Encode(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := DecodeLogs(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := DecodeLogsAdmitted(canonical)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("admitted = %+v, %v; raw = %+v", got, err, want)
+		}
+		for i := range canonical {
+			canonical[i] = ' '
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatal("admitted logs alias input storage")
+		}
+	}
+}
+
+func TestAdmittedLogsKeepTheirDistinctBoundary(t *testing.T) {
+	alias := []byte(`[` + subLogBase() + `,"Address":"0x` + strings.Repeat("55", 20) + `"}]`)
+	if _, err := DecodeLogs(alias); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DecodeLogsAdmitted(alias); err == nil {
+		t.Fatal("admitted projection must not perform provider alias compatibility")
+	}
+	for _, raw := range []json.RawMessage{
+		[]byte(`null`), []byte(" \tnull\n"), []byte(`{}`), []byte(`[null]`),
+		[]byte(`[{"transactionHash":"0x` + strings.Repeat("33", 32) + `","removed":false,"removed":false}]`),
+		bytes.Repeat([]byte{' '}, 2),
+	} {
+		if _, err := DecodeLogsAdmitted(raw); err == nil {
+			t.Fatalf("invalid admitted JSON accepted: %s", raw)
+		}
 	}
 }

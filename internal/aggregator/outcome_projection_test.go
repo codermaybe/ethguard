@@ -135,9 +135,7 @@ func TestStatedVerdictsSkipSecondNormalize(t *testing.T) {
 		err := json.Unmarshal(v, &s)
 		return s, err
 	})
-	p := fixedPoolWith(t, 0, []pool.PoolOption{pool.WithDialer(nativehttp.NewDialer())})
 	rec := &captureRecorder{}
-	a := New(p, rpcengine.Corroboration{Floor: 1}, WithRecorder(rec))
 	sources := namedSources(t, "a")
 	obs := []rpc.Observation{
 		{Attempted: true, Source: rpc.SourceRef{Name: sources[0].Name(), ID: sources[0].ID()}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"1"`)}}},
@@ -150,7 +148,7 @@ func TestStatedVerdictsSkipSecondNormalize(t *testing.T) {
 		t.Fatalf("verdicts = %+v, want the delivered answer supported", outcome.Verdicts)
 	}
 	before := normalizeCalls
-	a.recordDecision(time.Now(), "m", rpc.Decision{Status: rpc.Unknown}, errors.New("failed"),
+	RecordRound(rec, time.Now(), "m", rpc.Decision{Status: rpc.Unknown}, errors.New("failed"),
 		[]pool.Emission{{Src: sources[0], Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"1"`)}}}}, outcome.Verdicts)
 	if normalizeCalls != before {
 		t.Fatalf("observation classification re-ran Normalize %d times", normalizeCalls-before)

@@ -10,13 +10,13 @@ import (
 )
 
 // ResolverKind names the resolution algorithm compiled for a method.
-type ResolverKind = rpcengine.ResolverKind
+type ResolverKind string
 
 const (
-	ResolverStrict     = rpcengine.ResolverStrict
-	ResolverMedian     = rpcengine.ResolverMedian
-	ResolverLocal      = rpcengine.ResolverLocal
-	ResolverCallRevert = rpcengine.ResolverCallRevert
+	ResolverStrict     ResolverKind = "strict"
+	ResolverMedian     ResolverKind = "median"
+	ResolverLocal      ResolverKind = "local"
+	ResolverCallRevert ResolverKind = "call-revert"
 )
 
 // PendingMode declares a method's pending handling at one position.

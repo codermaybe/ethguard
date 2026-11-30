@@ -27,10 +27,10 @@ type CallResult struct {
 	// of a synchronous write. Nil means receipt waiting never began. Its facts
 	// are retained even when optional source-evidence capture is disabled/full.
 	ReceiptWait *ReceiptWaitResult
-	// Uncertain is the optional source-evidence snapshot. WithSourceEvidence
+	// SourceEvidence is the optional source-evidence snapshot. WithSourceEvidence
 	// enables it for root results directly and for view calls with a bound
 	// ResultCapture. Its presence never changes the business outcome.
-	Uncertain *UncertainResult
+	SourceEvidence *rpc.SourceEvidence
 	// Err is the call's final business conclusion, identical to the
 	// operation's trailing error. nil means the operation succeeded.
 	Err error

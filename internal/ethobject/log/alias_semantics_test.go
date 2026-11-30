@@ -25,8 +25,8 @@ func TestAddressAliasOverridesTheEncodedValue(t *testing.T) {
 	if err != nil {
 		t.Fatalf("alias override must encode, got %v", err)
 	}
-	if out.Address != "0x"+strings.Repeat("22", 20) {
-		t.Fatalf("the last occurrence of the member must win, got %s", out.Address)
+	if out.Address == nil || string(*out.Address) != "0x"+strings.Repeat("22", 20) {
+		t.Fatalf("the last occurrence of the member must win, got %v", out.Address)
 	}
 	if err := Validate(json.RawMessage(overridden)); err != nil {
 		t.Fatalf("the admission kernel must keep accepting the alias document, got %v", err)
@@ -60,7 +60,7 @@ func TestDataAliasRejectsMalformedBytesAtTheEncodeStage(t *testing.T) {
 
 func TestTopicsAliasKeepsTheBaselineShape(t *testing.T) {
 	out, err := EncodeOne(json.RawMessage(logBase() + `,"Topics":null}`))
-	if err != nil || out.Topics == nil || len(out.Topics) != 0 {
+	if err != nil || out.Topics == nil || len(*out.Topics) != 0 {
 		t.Fatalf("a null alias over an empty array stays an empty projection: %+v, %v", out, err)
 	}
 }

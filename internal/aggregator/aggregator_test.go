@@ -138,9 +138,7 @@ func eventPolicy(opts ...rpcengine.StrictOption) rpcengine.Resolver {
 
 func TestEventMarksOnlyUnusableAttemptsFailed(t *testing.T) {
 	policy := eventPolicy(rpcengine.WithRPCErrorBodies())
-	a := New(fixedPool(t), rpcengine.Corroboration{Floor: 1}, WithPlans(map[string]rpcengine.ReadPlan{"m": {Method: "m", Resolver: policy}}))
 	rec := &captureRecorder{}
-	a.rec = rec
 
 	sources := namedSources(t, "a", "b", "c", "d", "e", "f")
 	emissions := []pool.Emission{
@@ -151,7 +149,7 @@ func TestEventMarksOnlyUnusableAttemptsFailed(t *testing.T) {
 		{Src: sources[4], Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.ProtocolAnswer(fakeRPCError{-32603, "panic"})}},                     // opt-in: still rejected by the normalizer
 		{Src: sources[5]}, // never acquired a slot: absent from attempts
 	}
-	a.recordDecision(time.Now(), "m", rpc.Decision{Status: rpc.Corroborated}, nil, emissions, resolvedEventVerdicts(t, policy, emissions))
+	RecordRound(rec, time.Now(), "m", rpc.Decision{Status: rpc.Corroborated}, nil, emissions, resolvedEventVerdicts(t, policy, emissions))
 
 	if len(rec.events) != 1 {
 		t.Fatalf("expected exactly one event, got %d", len(rec.events))
@@ -172,26 +170,21 @@ func TestEventMethodDomainExclusionDoesNotBlameSource(t *testing.T) {
 	// Without WithRPCErrorBodies the protocol error is not part of the value
 	// domain, so the attempt provided no usable answer.
 	policy := eventPolicy()
-	a := New(fixedPool(t), rpcengine.Corroboration{Floor: 1}, WithPlans(map[string]rpcengine.ReadPlan{"m": {Method: "m", Resolver: policy}}))
 	rec := &captureRecorder{}
-	a.rec = rec
 
 	sources := namedSources(t, "a")
 	emissions := []pool.Emission{{Src: sources[0], Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.ProtocolAnswer(fakeRPCError{-32000, "execution reverted"})}}}
-	a.recordDecision(time.Now(), "m", rpc.Decision{}, nil, emissions, resolvedEventVerdicts(t, policy, emissions))
+	RecordRound(rec, time.Now(), "m", rpc.Decision{}, nil, emissions, resolvedEventVerdicts(t, policy, emissions))
 	if rec.events[0].Attempts[0].Failed {
 		t.Fatalf("a legal protocol answer excluded from the method domain must not blame the source")
 	}
 }
 
 func TestEventMarksConflictAsFailed(t *testing.T) {
-	policy := eventPolicy()
-	a := New(fixedPool(t), rpcengine.Corroboration{Floor: 1}, WithPlans(map[string]rpcengine.ReadPlan{"m": {Method: "m", Resolver: policy}}))
 	rec := &captureRecorder{}
-	a.rec = rec
 
 	sources := namedSources(t, "a")
-	a.recordDecision(time.Now(), "m", rpc.Decision{Status: rpc.Corroborated},
+	RecordRound(rec, time.Now(), "m", rpc.Decision{Status: rpc.Corroborated},
 		fmt.Errorf("strict: %w", rpc.ErrConflict), []pool.Emission{
 			{Src: sources[0], Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"2"`)}}},
 		}, nil)
@@ -257,4 +250,29 @@ func resolvedEventVerdicts(t *testing.T, policy rpcengine.Resolver, emissions []
 	}
 	outcome, _ := policy.Resolve(obs)
 	return outcome.Verdicts
+}
+
+func TestEventSeparatesDecisionCompletionFromCallerCancellation(t *testing.T) {
+	source := namedSources(t, "a")[0]
+	for _, tc := range []struct {
+		name   string
+		cause  error
+		failed bool
+	}{
+		{name: "decision completed", cause: fmt.Errorf("read: %w", rpc.ErrDecisionComplete)},
+		{name: "caller canceled", cause: context.Canceled, failed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			emissions := []pool.Emission{{Src: source, Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: tc.cause}}}}
+			outcome := RoundOutcome(emissions)
+			rec := &captureRecorder{}
+			RecordRound(rec, time.Now(), "m", outcome.Decision, nil, emissions, outcome.Verdicts)
+			if len(rec.events) != 1 || len(rec.events[0].Attempts) != 1 {
+				t.Fatalf("missing attempt event: %+v", rec.events)
+			}
+			if got := rec.events[0].Attempts[0].Failed; got != tc.failed {
+				t.Fatalf("attempt failure = %v, want %v for %v", got, tc.failed, tc.cause)
+			}
+		})
+	}
 }

@@ -19,7 +19,7 @@ func captureResult() CallResult {
 			Reference: &rpc.ReferenceEvidence{Hash: "0xabc", Status: rpc.Corroborated},
 			Support:   []rpc.SourceRef{{Name: "a"}},
 		},
-		Uncertain: &UncertainResult{Raw: []UncertainResponse{{Stage: "response", Value: json.RawMessage(`"x"`)}}, Bytes: 4, Limit: 16},
+		SourceEvidence: &rpc.SourceEvidence{Raw: []rpc.CapturedResponse{{Stage: "response", Value: json.RawMessage(`"x"`)}}, Bytes: 4, Limit: 16},
 	}
 }
 
@@ -31,7 +31,7 @@ func TestResultCapturePublishesOnceAndIsolatesCopies(t *testing.T) {
 	// Before publication: zero result, false, nil — no waiting, no faked
 	// completed call.
 	result, published, err := capture.Result()
-	if published || err != nil || result.Decision != nil || result.Uncertain != nil {
+	if published || err != nil || result.Decision != nil || result.SourceEvidence != nil {
 		t.Fatalf("unpublished read = %+v, %v, %v", result, published, err)
 	}
 	original := captureResult()
@@ -48,16 +48,16 @@ func TestResultCapturePublishesOnceAndIsolatesCopies(t *testing.T) {
 	if !first.IsCorroborated() || string(first.Decision.Value) != `"0x1"` {
 		t.Fatalf("published decision = %+v", first.Decision)
 	}
-	if first.Uncertain == nil || first.Uncertain.Limit != 16 || len(first.Uncertain.Raw) != 1 || string(first.Uncertain.Raw[0].Value) != `"x"` {
-		t.Fatalf("uncertain material lost or emptied by the clone: %+v", first.Uncertain)
+	if first.SourceEvidence == nil || first.SourceEvidence.Limit != 16 || len(first.SourceEvidence.Raw) != 1 || string(first.SourceEvidence.Raw[0].Value) != `"x"` {
+		t.Fatalf("uncertain material lost or emptied by the clone: %+v", first.SourceEvidence)
 	}
 	// A delivered copy is isolated: mutating it cannot reach the capture or
 	// a second Result copy.
 	first.Decision.Support[0].Name = "caller-mutation"
 	first.Decision.Value[0] = '"'
-	first.Uncertain.Bytes = 999
+	first.SourceEvidence.Bytes = 999
 	second, _, _ := capture.Result()
-	if second.Decision.Support[0].Name != "a" || string(second.Decision.Value) != `"0x1"` || second.Uncertain.Bytes != 4 {
+	if second.Decision.Support[0].Name != "a" || string(second.Decision.Value) != `"0x1"` || second.SourceEvidence.Bytes != 4 {
 		t.Fatalf("capture material leaked into a second read: %+v", second)
 	}
 	if original.Decision.Support[0].Name != "mutated-after-publish" {
@@ -78,7 +78,7 @@ func TestResultCaptureReuseIsPermanentAndDetected(t *testing.T) {
 	capture.mu.Lock()
 	retained := capture.result
 	capture.mu.Unlock()
-	if retained.Decision != nil || retained.WriteDecision != nil || retained.ReceiptWait != nil || retained.Uncertain != nil || retained.Err != nil {
+	if retained.Decision != nil || retained.WriteDecision != nil || retained.ReceiptWait != nil || retained.SourceEvidence != nil || retained.Err != nil {
 		t.Fatalf("invalidated capture retained its old result: %+v", retained)
 	}
 	result, published, err := capture.Result()

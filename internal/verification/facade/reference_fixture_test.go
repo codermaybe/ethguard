@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/codermaybe/ethguard"
+	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
@@ -157,10 +158,10 @@ func assertReferenceRequests(t *testing.T, calls []sourceWireRequest, method str
 	}
 }
 
-func businessEvidence(result ethguard.CallResult, method string) []ethguard.UncertainResponse {
-	var out []ethguard.UncertainResponse
-	if result.Uncertain != nil {
-		for _, row := range result.Uncertain.Raw {
+func businessEvidence(result ethguard.CallResult, method string) []rpc.CapturedResponse {
+	var out []rpc.CapturedResponse
+	if result.SourceEvidence != nil {
+		for _, row := range result.SourceEvidence.Raw {
 			if row.Method == method && row.Stage == "response" {
 				out = append(out, row)
 			}

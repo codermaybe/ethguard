@@ -6,7 +6,6 @@ import (
 	"log/slog"
 
 	"github.com/codermaybe/ethguard/internal/client"
-	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -17,13 +16,7 @@ type Client struct {
 
 // Config configures one execution owner. Endpoints and Upstreams are mutually
 // exclusive. Runtime observers are assigned in Go after loading YAML.
-type Config struct {
-	Endpoints []string
-	Upstreams []Upstream
-	ChainID   uint64
-	Logger    *slog.Logger
-	Recorder  observe.Recorder
-}
+type Config = client.Config
 
 // Upstream names an endpoint and optionally declares its transport.
 type Upstream = client.Upstream
@@ -41,12 +34,12 @@ func DialContext(ctx context.Context, endpoints ...string) (*Client, error) {
 
 // Open validates the configuration and constructs a lazy client.
 func Open(cfg Config) (*Client, error) {
-	return wrapClient(client.Open(client.Config(cfg)))
+	return wrapClient(client.Open(cfg))
 }
 
 // OpenContext checks cancellation at entry without binding the client's lifetime.
 func OpenContext(ctx context.Context, cfg Config) (*Client, error) {
-	return wrapClient(client.OpenContext(ctx, client.Config(cfg)))
+	return wrapClient(client.OpenContext(ctx, cfg))
 }
 
 func wrapClient(impl *client.Client, err error) (*Client, error) {
@@ -58,8 +51,7 @@ func wrapClient(impl *client.Client, err error) (*Client, error) {
 
 // LoadConfig loads static YAML configuration for use with Open.
 func LoadConfig(path string) (Config, error) {
-	cfg, err := client.LoadConfig(path)
-	return Config(cfg), err
+	return client.LoadConfig(path)
 }
 
 // Logger returns the logger shared by the native client and its adapters.

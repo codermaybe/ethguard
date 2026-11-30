@@ -97,7 +97,7 @@ func TestTransactionOneFaultingSourceKeepsDynamicQuorum(t *testing.T) {
 			if !supported["node-b"] || !supported["node-c"] {
 				t.Fatalf("valid sources lost their support slots: %v", d.Support)
 			}
-			if result.Uncertain == nil || len(businessEvidence(result, method)) != 3 {
+			if result.SourceEvidence == nil || len(businessEvidence(result, method)) != 3 {
 				t.Fatalf("raw evidence table lost a source: %+v", businessEvidence(result, method))
 			}
 			for _, source := range businessEvidence(result, method) {
@@ -153,7 +153,7 @@ func TestTransactionDissentingValidSourceIsNotAFault(t *testing.T) {
 	if !sameStringList(names(d.Reject), wantReject) {
 		t.Fatalf("dissent = %v, want %v", names(d.Reject), wantReject)
 	}
-	if result.Uncertain == nil || len(businessEvidence(result, methods.MethodGetTransactionByHash)) != 3 {
+	if result.SourceEvidence == nil || len(businessEvidence(result, methods.MethodGetTransactionByHash)) != 3 {
 		t.Fatalf("raw evidence table lost the dissenting source: %+v", businessEvidence(result, methods.MethodGetTransactionByHash))
 	}
 }

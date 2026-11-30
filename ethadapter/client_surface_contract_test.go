@@ -124,7 +124,7 @@ func TestIndependentClientRestoresAdmittedUnclesWithoutSourceEvidence(t *testing
 					t.Fatal(err)
 				}
 				result, ok, captureErr := capture.Result()
-				if captureErr != nil || !ok || result.Err != nil || result.Uncertain != nil || result.Decision == nil || len(result.Decision.Provenance) == 0 {
+				if captureErr != nil || !ok || result.Err != nil || result.SourceEvidence != nil || result.Decision == nil || len(result.Decision.Provenance) == 0 {
 					t.Fatalf("uncle provenance must be unconditional native result material: %#v %v %v", result, ok, captureErr)
 				}
 				if block.Hash() != head.Hash() || len(block.Uncles()) != 1 || block.Uncles()[0].Hash() != uncle.Hash() {

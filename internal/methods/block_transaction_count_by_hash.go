@@ -28,11 +28,6 @@ func blockTransactionCountByHashSpec() MethodSpec {
 
 func blockTransactionCountByHashDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodGetBlockTransactionCountByHash,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Adapter:   "TransactionCount",
 		Alignment: "v1.17.10",
 	}

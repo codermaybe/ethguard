@@ -57,10 +57,10 @@ func TestStatusStartsIdleAndDoesNotContactSources(t *testing.T) {
 	c := statusClient(t)
 	for range 10 {
 		report := c.Status()
-		if report.Closed || len(report.Sources) != 1 || report.Sources[0].State != "idle" || report.Sources[0].Health.Successes != 0 || report.Sources[0].Health.Failures != 0 {
+		if report.Closed || len(report.Sources) != 1 || report.Sources[0].Activity != "idle" || report.Sources[0].Health.Successes != 0 || report.Sources[0].Health.Failures != 0 {
 			t.Fatalf("unexpected observation=%+v", report)
 		}
-		report.Sources[0].State = "mutated"
+		report.Sources[0].Activity = "mutated"
 	}
 	c.Close()
 	if !c.Status().Closed {

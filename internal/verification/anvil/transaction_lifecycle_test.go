@@ -468,7 +468,7 @@ func (c consumer) observe(t *testing.T, ctx context.Context, evidence *runEviden
 	if result.Decision != nil && len(result.Decision.Support) > 1 {
 		t.Error("local Anvil was counted as multiple sources")
 	}
-	if result.Uncertain == nil || result.Uncertain.Truncated || result.Uncertain.Dropped != 0 {
+	if result.SourceEvidence == nil || result.SourceEvidence.Truncated || result.SourceEvidence.Dropped != 0 {
 		t.Errorf("production raw evidence missing/truncated for %s", operation)
 	}
 	evidence.Production = append(evidence.Production, observation)

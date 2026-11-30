@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/codermaybe/ethguard/internal/client"
-	"github.com/codermaybe/ethguard/rpc"
 )
 
 // CallResult is the execution result carried by every public operation: the
@@ -20,46 +19,7 @@ import (
 // data. Only a main aggregation failure clears Decision.Value on the public
 // result; diagnostics (Support, Reject, Faults) are never erased by a
 // non-nil Err.
-type CallResult struct {
-	// Decision is the read-side result: reference evidence, the resolved
-	// value, status, and diagnostics. nil for writes and for calls that
-	// failed before any read adjudication.
-	Decision *rpc.Decision
-	// WriteDecision is the broadcast result of a write operation. nil for
-	// reads.
-	WriteDecision *rpc.WriteDecision
-	// ReceiptWait records the last query and latest formed receipt observation
-	// of a synchronous write. Nil means receipt waiting never began. Its facts
-	// are retained even when optional source-evidence capture is disabled/full.
-	ReceiptWait *ReceiptWaitResult
-	// Uncertain is the optional source-evidence snapshot. WithSourceEvidence
-	// enables it for root results directly and for view calls with a bound
-	// ResultCapture. Its presence never changes the business outcome.
-	Uncertain *UncertainResult
-	// Err is the call's final business conclusion, identical to the
-	// operation's trailing error. nil means the operation succeeded.
-	Err error
-}
-
-// IsCorroborated reports whether the read reached the Corroborated class.
-// Status records the guarantee level, while Err records the final conclusion.
-// A corroborated revert or receipt-null reports true here while Err carries
-// the classified business error. A write result never reports corroboration.
-func (r CallResult) IsCorroborated() bool {
-	return client.CallResult(r).IsCorroborated()
-}
-
-// IsWriteAccepted reports whether the write reached its support bound with a
-// concrete transaction hash. It does not claim the transaction has been
-// mined: acceptance is propagation, the receipt is a separate later read.
-func (r CallResult) IsWriteAccepted() bool {
-	return client.CallResult(r).IsWriteAccepted()
-}
-
-// Clone returns a caller-owned copy of the result and its mutable evidence.
-func (r CallResult) Clone() CallResult {
-	return CallResult(client.CallResult(r).Clone())
-}
+type CallResult = client.CallResult
 
 // ReceiptWaitResult retains at most two receipt-query outcomes, independently
 // of the number of polls. A later interrupted query does not replace an older
@@ -85,30 +45,7 @@ type ReceiptAttempt = client.ReceiptAttempt
 // (a propagated panic) marks the capture aborted; invalidation wins over an
 // abnormal exit. Capture errors never enter business errors and never
 // replace CallResult.Err.
-type ResultCapture client.ResultCapture
-
-// Result returns the call result once it has been published. Each successful
-// read owns its copy of the data. A failed capture reports its own error.
-func (c *ResultCapture) Result() (CallResult, bool, error) {
-	result, published, err := (*client.ResultCapture)(c).Result()
-	return CallResult(result), published, err
-}
-
-// UncertainResult is an immutable snapshot of one call's collected source
-// evidence: the retained raw responses, their top-level field expansion, and
-// the retention counters. It is delivered on CallResult.Uncertain when the
-// call ran with WithSourceEvidence and a consumer (a bound ResultCapture, or
-// the native result itself) existed. Every slice and byte in a delivered
-// snapshot is owned by the receiver — mutating one can never reach the
-// capture or another copy.
-type UncertainResult = client.UncertainResult
-
-// UncertainField is one source's unnormalized value for a top-level response
-// field.
-type UncertainField = client.UncertainField
-
-// UncertainResponse is one source's original response or error.
-type UncertainResponse = client.UncertainResponse
+type ResultCapture = client.ResultCapture
 
 // StatusReport is a memory-only observation. Its slices belong to the caller.
 // Mode describes the configured rule, not the evidence of a previous call.
@@ -194,8 +131,7 @@ var (
 // The capture alone enables nothing else: raw material collection still
 // needs WithSourceEvidence.
 func WithResult(ctx context.Context) (context.Context, *ResultCapture) {
-	ctx, capture := client.WithResult(ctx)
-	return ctx, (*ResultCapture)(capture)
+	return client.WithResult(ctx)
 }
 
 // WithSourceEvidence configures raw source-evidence retention for the calls

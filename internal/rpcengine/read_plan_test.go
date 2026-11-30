@@ -252,11 +252,10 @@ func TestPlanPendingRejectMatchesTheDecoratorSpellings(t *testing.T) {
 
 func TestPlanMethodRuleProjectsDeclarationsAndResolverRule(t *testing.T) {
 	plan := ReadPlan{
-		Method:       "eth_plan",
-		Resolver:     Strict(func(json.RawMessage) (string, error) { return "", nil }, WithRuleCompareKind(RuleCompareQuantity), WithCanonicalValue(func(json.RawMessage) (json.RawMessage, error) { return nil, nil })),
-		ResolverKind: ResolverStrict,
-		Reference:    ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true},
-		Pending:      PendingSpec{Mode: PendingObserve, Pos: 1},
+		Method:    "eth_plan",
+		Resolver:  Strict(func(json.RawMessage) (string, error) { return "", nil }, WithRuleCompareKind(RuleCompareQuantity), WithCanonicalValue(func(json.RawMessage) (json.RawMessage, error) { return nil, nil })),
+		Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true},
+		Pending:   PendingSpec{Mode: PendingObserve, Pos: 1},
 	}
 	rule := plan.MethodRule()
 	want := MethodRule{

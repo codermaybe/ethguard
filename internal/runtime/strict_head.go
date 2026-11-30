@@ -142,20 +142,20 @@ func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool
 			ref.Adjudication.Reason = rpc.ReasonGuaranteeNotMet
 			ref.Hash, ref.Height, ref.Paths = "", 0, nil
 		}
-		e.record(started, decision, err, emissions, outcome.Verdicts)
+		aggregator.RecordRound(e.rec, started, anchorMethodName, decision, err, emissions, outcome.Verdicts)
 		return strictHeadRound{reference: ref, emissions: emissions}, err
 	}
 	if collectErr != nil && !aggregator.RoundHasUsable(emissions) {
 		// A terminal collection failure with nothing usable returns the pool's
 		// own sentinel, with the round's faults attached.
 		decision = attachRoundFaults(decision, collectErr)
-		e.record(started, decision, collectErr, emissions, slotOutcome.Verdicts)
+		aggregator.RecordRound(e.rec, started, anchorMethodName, decision, collectErr, emissions, slotOutcome.Verdicts)
 		return strictHeadRound{reference: evidenceFromDecision(decision, tag), emissions: emissions, collectErr: collectErr}, collectErr
 	}
 	if collectErr == nil && !aggregator.RoundHasUsable(emissions) {
 		if malformed, malformedErr := aggregator.RoundMalformedFault(emissions); malformed {
 			err := fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, malformedErr)
-			e.record(started, decision, err, emissions, slotOutcome.Verdicts)
+			aggregator.RecordRound(e.rec, started, anchorMethodName, decision, err, emissions, slotOutcome.Verdicts)
 			return strictHeadRound{reference: evidenceFromDecision(decision, tag), emissions: emissions, collectErr: collectErr}, err
 		}
 	}
@@ -175,7 +175,7 @@ func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool
 	decision = attachRoundFaults(decision, collectErr)
 	reference := evidenceFromDecision(decision, tag)
 	if resolveErr != nil {
-		e.record(started, decision, resolveErr, emissions, verdicts)
+		aggregator.RecordRound(e.rec, started, anchorMethodName, decision, resolveErr, emissions, verdicts)
 		return strictHeadRound{reference: reference, emissions: emissions, collectErr: collectErr}, resolveErr
 	}
 	hash, height, err := blockRefFromDecision(decision)
@@ -194,7 +194,7 @@ func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool
 			reference.Adjudication.Reason = rpc.ReasonGuaranteeNotMet
 		}
 	}
-	e.record(started, decision, err, emissions, verdicts)
+	aggregator.RecordRound(e.rec, started, anchorMethodName, decision, err, emissions, verdicts)
 	return strictHeadRound{reference: reference, emissions: emissions, collectErr: collectErr}, err
 }
 
@@ -233,36 +233,4 @@ func evidenceFromDecision(decision rpc.Decision, tag string) rpc.ReferenceEviden
 		SourceFaults:     decision.SourceFaults,
 		CollectionFaults: decision.CollectionFaults,
 	}
-}
-
-// record folds one completed round into exactly one observability event under
-// the anchor method label — the same statement the aggregation pipeline
-// records for the facade service's rounds.
-func (e *StrictHeadEstablishment) record(started time.Time, decision rpc.Decision, resolveErr error, emissions []pool.Emission, verdicts []rpcengine.SourceVerdict) {
-	if e.rec == nil || e.rec == observe.Nop {
-		return
-	}
-	event := observe.DecisionEvent{
-		Method:   anchorMethodName,
-		Duration: time.Since(started),
-		Faults:   len(decision.Faults),
-	}
-	if resolveErr != nil {
-		event.Status = "failed"
-		event.Conflict = errors.Is(resolveErr, rpc.ErrConflict)
-	} else {
-		event.Status = decision.Status.String()
-	}
-	class := aggregator.RoundAttempts(verdicts)
-	for _, emission := range emissions {
-		if !emission.Attempted {
-			continue // never acquired a slot: no attempt, no observation
-		}
-		event.Attempts = append(event.Attempts, observe.SourceEvent{
-			Source: emission.Src.Name(),
-			RTT:    emission.RTT,
-			Failed: !class(emission),
-		})
-	}
-	e.rec.RecordDecision(event)
 }

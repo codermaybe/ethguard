@@ -38,11 +38,6 @@ func transactionByHashSpec() MethodSpec {
 
 func transactionByHashDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodGetTransactionByHash,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Adapter:   "TransactionByHash",
 		Alignment: "v1.17.10",
 	}

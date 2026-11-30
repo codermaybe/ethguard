@@ -123,7 +123,7 @@ NewHead于2026-11-23完成实现与独立验收：单订阅Tip+DAG、连续原�
 - 现行设计文档系列、公开`ethapi`类型迁移和首轮逐模块整理已完成。目标仍为固定go-ethereum v1.17.10的47项目标方法名称集合，已有27个注册读RPC以及独立写入、订阅和派生能力；这些数量不代表完整兼容。
 - A-G 公共管线已验收：准备事实冻结、显式 reference evidence、来源槽位与传输所有权、Outcome 裁定、双 facade 交付/观测均已核对；frozen params transport 仍等待端到端瓶颈证据，exported ReferenceStage 的兼容风险留待发布说明。
 - 两个交易查询、单收据与 BlockReceipts 的 strict canonical 路径已接入；有 canonical 消费能力的 Forwarded 也可复用。receipt 复用已校验 canonical 字节；AccessList 仍使用现有方法规则和生成模型，不以新增 processor 数量衡量完成度。
-- FeeHistory 准入已复用完整解析模型的 count 事实，删除生成后丢弃的比较键和独立 range 重解析；精确小写 reward 绑定仍独立。各阶段没有通用跨调用模型。共享 Log 继续保留 Validate 与 EncodeOne 两段处理，仅去掉方法包装器重复的顶层数组解析。receipt raw 比较键去掉无业务变换的 JSON 往返；默认 canonical processor 不变。
+- FeeHistory 准入保留生成模型，count 绑定复用其事实，标准值不再经过十六进制与十进制往返；十进制只用于历史比较键。Log 交付标准模型，保留精确键准入、别名和 timestamp 的原错误阶段；raw typed 复用检查产物，已准入 typed 仅做安全门与投影。receipt raw 比较键不做无业务变换的 JSON 往返；默认 canonical processor 不变。
 
 ### 已知成本与验证边界
 

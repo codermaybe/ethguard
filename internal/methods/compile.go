@@ -61,12 +61,12 @@ func assembleResolver(spec MethodSpec, opts []rpcengine.StrictOption) (rpcengine
 // CompilePlan assembles one MethodSpec into the explicit execution plan a
 // registry drives through the fixed phase pipeline.
 //
-// The plan carries the method's declared facts — resolver class and value,
-// reference shape, pending handling, hooks, projector binding — and no
-// network callback at all: reference data arrives as established evidence
-// at execution time, and the admission caller is a runtime dependency. The
-// resolver owns adjudication; Normalize remains a separate capability. The plan owns the
-// preparation, admission, reference, and pending declarations.
+// The plan carries the assembled resolver, reference shape, pending handling,
+// hooks, and projector binding, with no network callback: reference data arrives
+// as established evidence at execution time, and the admission caller is a
+// runtime dependency. The resolver owns adjudication; Normalize remains a
+// separate capability. The plan owns preparation, admission, reference, and
+// pending declarations.
 //
 // Compilation rejects an impossible declaration before it can register:
 // a missing comparison key, an unknown resolver class, an illegal
@@ -82,7 +82,6 @@ func CompilePlan(spec MethodSpec) (rpcengine.ReadPlan, error) {
 		Read:             spec.Read,
 		Bind:             spec.Bind,
 		Normalize:        spec.Normalize,
-		ResolverKind:     spec.Resolver,
 		Reference:        spec.Reference,
 		Pending:          spec.Pending,
 		Prepare:          spec.Prepare,

@@ -49,7 +49,7 @@ SubscribeTransactionReceipts(context.Context, *ethapi.TransactionReceiptsQuery, 
 
 ## 2. NewHead 的支持与连续路径
 
-每个来源只有一个有效当前 Tip。来源订阅 SourceSession、会话内 ReadSequence、ObservationRevision、EvaluationRevision、PathVersion 与对象 RequestID 分别表达不同身份。旧会话、旧读取序号和旧请求结果不能覆写新状态；断连先撤销支持，再执行可能等待网络的退订。故障、超时与重连不缩成员或 Q。
+每个来源只有一个有效当前 Tip。`SourceEpoch` 标识单个 Head 订阅内的一次来源 attempt，建立失败也消耗代次；它不是 TCP 连接 ID，也不能跨订阅比较。代次内 ReadSequence、ObservationRevision、EvaluationRevision、PathVersion 与对象 RequestID 分别表达不同身份。旧代次、旧读取序号和旧请求结果不能覆写新状态；断连先撤销支持，再执行可能等待网络的退订。故障、超时与重连不缩成员或 Q。
 
 共享 Header 内核验证声明 hash 与重算 hash；DAG 只沿 parentHash 匹配且高度相差 1 的父边传播支持。同一来源沿祖先路径至多一票。未知父边不推断支持；先到的非法 child 不能反向否定后到的合法 parent。重复 push 不增加票数，可以刷新该来源的本地观测时间。
 
@@ -85,9 +85,9 @@ BirthAnchor 不改变；pre-birth 重组交付了更低的节点后，当前路�
 
 ## 3. 路径证人与对象供应
 
-Q 支持规范头 hash 及其已验证祖先路径。每个 PathWitness 包含来源/session、读取与观察修订、评估修订、实际 Tip 和到目标的路径。它不声称 RPC JSON 可选字段的 presence 已被 Q 源逐字段比较。
+Q 支持规范头 hash 及其已验证祖先路径。每个 PathWitness 包含来源代次、读取与观察修订、评估修订、实际 Tip 和到目标的路径。它不声称 RPC JSON 可选字段的 presence 已被 Q 源逐字段比较。
 
-ObjectSupplier 独立记录提供完整对象的来源/session、Push 或 ByHash、请求 ID 与目标 hash。Session 是发起时绑定并在完成时复核的订阅会话代次，不是 TCP 连接 ID，也不证明 hash 请求与 push 使用同一条 socket。缺失对象可从固定成员中任一合法供应者取回，不要求逐祖先再做 Q 份相同对象投票。供应者可以不在当前证人集中；按 hash 查询不更新其 Tip 或 TTL。
+ObjectSupplier 独立记录提供完整对象的来源代次 Epoch、Push 或 ByHash、请求 ID 与目标 hash。Epoch 是发起时绑定并在完成时复核的来源 attempt 代次，不是 TCP 连接 ID，也不证明 hash 请求与 push 使用同一条 socket。缺失对象可从固定成员中任一合法供应者取回，不要求逐祖先再做 Q 份相同对象投票。供应者可以不在当前证人集中；按 hash 查询不更新其 Tip 或 TTL。
 
 首个合法对象即可推进，其他请求被取消并最终由订阅清理等待。null、错包或失败不剥夺其他成员机会。对象、父 hash 和高度逐跳核验；不能仅按高度查询替代目标 hash 绑定。
 
@@ -186,9 +186,9 @@ Logs 复用私有 Head 的出生锚点和完整 FIFO 路径，拥有独立的内
 | Path.Appended | 按路径顺序排列的 LogsDelivery，每块都有身份及全部匹配日志；零命中是非 nil 空列表 |
 | Path.PreBirthProof / Reason | 保留 Head 的出生前关系证明和路径变化原因 |
 | Evaluation / Audit | 该 Head 路径的冻结证人与窗口审计；Audit 通过 All() 导出 |
-| ContentAudit | Logs/Receipts共用的内容请求事实，含Kind、连续序号、attempt、session、requestID、目标块、原因和时间；不保留原文或任意错误字符串 |
+| ContentAudit | Logs/Receipts共用的内容请求事实，含Kind、连续序号、attempt、epoch、requestID、目标块、原因和时间；不保留原文或任意错误字符串 |
 
-每个 LogsDelivery 记录 Proof、ObjectSupplier 和 ContentSource。Proof 区分范围/hash 排除、Header bloom 否定匹配、完整区块承诺证明；无需取内容时 supplier 为空。供应来源可以不是当前路径证人，但必须属于冻结成员，发起和完成均检查绑定的会话代次。一次完整块供应任务的 RequestID 关联它的按 hash 取数及必要同源依赖调用，不等同于传输 JSON-RPC 请求编号。
+每个 LogsDelivery 记录 Proof 和 ObjectSupplier；供应来源直接读取 `ObjectSupplier.Epoch.SourceID`，不另交付重复的 ContentSource。Proof 区分范围/hash 排除、Header bloom 否定匹配、完整区块承诺证明；无需取内容时 supplier 为空。供应来源可以不是当前路径证人，但必须属于冻结成员，发起和完成均检查绑定的来源代次。一次完整块供应任务的 RequestID 关联它的按 hash 取数及必要同源依赖调用，不等同于传输 JSON-RPC 请求编号。
 
 Header bloom 只能用于否定匹配，阳性不能证明存在或完整性。可能匹配块通过 eth_getBlockByHash(hash,true) 验证完整交易列表的 TransactionsRoot，再通过 eth_getBlockReceipts(hash) 验证完整收据的 ReceiptsRoot；需要时复用完整 block 准入的叔块等依赖检查。首份完整且合法的供应即可使用；失败可以尝试其他固定成员，不改变 Head 的 N/Q。并发额度允许多个供应者同时取数，仍可能收到多份完整载荷；单份证明足够不代表网络永远只传一份。流不依赖原生 logs 推送或 eth_getLogs 子集投票，因而不把共同漏推当作完整性证据。
 
@@ -224,7 +224,7 @@ nil query、TransactionHashes未设置或空列表都表示全量实时收据；
 
 ReceiptsRoot不覆盖from/to、单笔gasUsed、effectiveGasPrice、contractAddress和blob等全部官方字段。这些值获得的是Q份来源一致声明，不是独立执行或链规则验证；不引入ChainConfig，不猜测主网fork。root/status同时提供时，根编码未使用的额外status仍参与Q比较。optional/nullable按既有Receipt/Log Encode合同保留或规范化；例如Log.blockTimestamp的显式null沿既有规则规范化为缺席，不另造统一null政策。仅胜出规范值解码为ethapi.Receipt，provider扩展不自动进入稳定主值。
 
-每成员、每块、每次收据attempt至多一槽，失败、未回答及尚未调度成员仍在固定分母中；重试清除该轮候选，重连不能新增票。成员之间的session generation不要求相等。发起及完成检查既有SessionGate，断连退休先于慢退订；完成接纳先于退休的已证明事实可保留，先退休则拒绝旧结果。显式单源保持Forwarded，不冒称Q多源互证。
+每成员、每块、每次收据attempt至多一槽，失败、未回答及尚未调度成员仍在固定分母中；重试清除该轮候选，重连不能新增票。成员之间的 epoch generation 不要求相等。发起及完成检查 EpochGate，断连退休先于慢退订；完成接纳先于退休的已证明事实可保留，先退休则拒绝旧结果。显式单源保持Forwarded，不冒称Q多源互证。
 
 ReceiptsSubscriptionPolicy.Head管理路径，MemoryBytes管理内容；MaxResponseBytes与MaxConcurrentRequests必须为正。RequestTimeout限制每个供应任务，RecoveryTimeout覆盖当前块的交易供应和收据裁定，RetryDelay=0关闭重试、MaxRecoveryAttempts=0关闭尝试上限。交易供应与收据裁定各自计attempt，共用该块恢复期限和实际并发槽。达Q可取消剩余任务，任务真正退出才归还槽及头/交易租约；慢少数派不必阻塞已达Q交付，但Close等待其清理。单槽或不设置期限时不承诺及时换源或有限时间返回。
 
@@ -232,7 +232,7 @@ pool.Source.Call保留真实Response，CallContext仅投影，不从raw/error重
 
 每次delta全部成功才原子入队并推进版本。生产失败先排空已提交FIFO，再一次返回ReceiptsTerminalError，包含Cause、最后内容提交位置/版本和剩余Head/ContentAudit；终态冻结时记录未退出任务，慢清理不延迟错误可见。主动Close、Next取消及owner关闭丢弃未消费交付；Close等待实际工作、方法资源清理和独立owner watcher。生产工作结束与交付排空是不同事实，producer结束后owner取消仍能释放未消费材料。
 
-旧核心 channel 桥接、事件 Aggregator、同源 Pull 探测和生命期累计票据预算已删除；外围 ethadapter 通过公开原生流消费事件，不恢复旧 owner。Head 的 Mode、SessionGate、队列和滚动所有权预算保留。跨入口生命周期收敛已验收，诊断及真实 provider 观察仍独立待办；没有共享 Hub、跨订阅 single-flight、WAL/Ack/Replay、历史补播或 finality 保证。
+旧核心 channel 桥接、事件 Aggregator、同源 Pull 探测和生命期累计票据预算已删除；外围 ethadapter 通过公开原生流消费事件，不恢复旧 owner。Head 的 Mode、EpochGate、队列和滚动所有权预算保留。跨入口生命周期收敛已验收，诊断及真实 provider 观察仍独立待办；没有共享 Hub、跨订阅 single-flight、WAL/Ack/Replay、历史补播或 finality 保证。
 
 ## 9. 验证与实现入口
 

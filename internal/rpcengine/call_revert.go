@@ -43,8 +43,6 @@ type callRevertFunc struct {
 	encode          CanonicalEncoder
 }
 
-func (p callRevertFunc) RequiresAgreement() bool { return true }
-
 func (p callRevertFunc) IncludeRPCError() bool { return p.includeRPCError }
 
 // MethodRule reports the call-revert resolver and its coarse comparison-key

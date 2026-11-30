@@ -13,7 +13,7 @@ import (
 	"github.com/codermaybe/ethguard/internal/pool"
 	"github.com/codermaybe/ethguard/internal/reference"
 	"github.com/codermaybe/ethguard/internal/rpcengine"
-	"github.com/codermaybe/ethguard/internal/uncertain"
+	"github.com/codermaybe/ethguard/internal/sourcecapture"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -282,7 +282,7 @@ func (e *StrictHeadEstablishment) lookupParent(ctx context.Context, members []*p
 	for _, src := range members {
 		go func(src *pool.Source) {
 			raw, err := e.pool.CallSource(attempt, src, "eth_getBlockByHash", []any{child.ParentHash, false})
-			if capture := uncertain.CollectorFromContext(ctx); capture != nil {
+			if capture := sourcecapture.CollectorFromContext(ctx); capture != nil {
 				message := ""
 				if err != nil {
 					message = err.Error()

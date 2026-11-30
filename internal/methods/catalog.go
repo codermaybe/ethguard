@@ -60,7 +60,6 @@ type MethodDescriptor struct {
 	Kind      MethodKind
 	Family    MethodFamily
 	Coverage  MethodCoverage
-	Policy    string
 	Adapter   string
 	Alignment string
 	Notes     string
@@ -102,45 +101,17 @@ func ValidatePlanCoverage(plans map[string]rpcengine.ReadPlan) error {
 	return nil
 }
 
-var methodCatalog = []MethodDescriptor{
-	chainIDDescriptor(),
-	getBlockByHashDescriptor(),
-	getBlockByNumberDescriptor(),
-	getBalanceDescriptor(),
-	getTransactionReceiptDescriptor(),
-	transactionByHashDescriptor(),
-	getBlockReceiptsDescriptor(),
-	getTransactionCountDescriptor(),
-	blockTransactionCountByHashDescriptor(),
-	blockTransactionCountByNumberDescriptor(),
-	transactionInBlockDescriptor(),
-	getStorageAtDescriptor(),
-	getCodeDescriptor(),
-	callDescriptor(),
-	simulateV1Descriptor(),
-	estimateGasDescriptor(),
-	getLogsDescriptor(),
-	feeHistoryDescriptor(),
-	gasPriceDescriptor(),
-	maxPriorityFeePerGasDescriptor(),
-	blobBaseFeeDescriptor(),
-	blockNumberDescriptor(),
-	createAccessListDescriptor(),
-	peerCountDescriptor(),
-	syncingDescriptor(),
-	netVersionDescriptor(),
-	listeningDescriptor(),
-	// Write path (decision-map #4): a dedicated pipeline outside the read
-	// registry. Broadcast to the full voting basis + relative-trust
-	// adjudication; WriteMethod entries are skipped by ValidateRegistry.
-	sendRawTransactionDescriptor(),
-	// Verification family: eth_getProof stays explicitly unsupported until a
-	// real-provider evidence contract exists (proposal section 8); it is
-	// never a silent omission.
-	getProofDescriptor(),
-	// Stream family: subscriptions are deferred until the native WSS design
-	// lands; the transport Port deliberately carries no Subscribe (frozen
-	// decision D12/D13).
-	// Derivation family: TransactionSender and header projection are local
-	// derivations on the facade side; they register no RPC policy.
-}
+var methodCatalog = func() []MethodDescriptor {
+	catalog := make([]MethodDescriptor, 0, len(readMethods)+2)
+	for _, method := range readMethods {
+		descriptor := method.descriptor()
+		descriptor.Name = method.spec().Method
+		descriptor.Kind = RegisteredMethod
+		descriptor.Family = FamilyRead
+		descriptor.Coverage = CoverageRegistered
+		catalog = append(catalog, descriptor)
+	}
+	// Writes have a dedicated pipeline; verification remains explicitly
+	// unsupported rather than silently falling through to forwarding.
+	return append(catalog, sendRawTransactionDescriptor(), getProofDescriptor())
+}()

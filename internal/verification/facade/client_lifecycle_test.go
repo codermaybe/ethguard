@@ -67,8 +67,8 @@ func TestAnchorOperationPublishesCompletionOnce(t *testing.T) {
 	if result.Decision.Reference == nil || result.Decision.Reference.Status.String() != "corroborated" || result.Decision.Reference.Hash != hash {
 		t.Fatalf("reference evidence = %+v, want the established hash %s", result.Decision.Reference, hash)
 	}
-	if result.Uncertain == nil || len(result.Uncertain.Raw) == 0 {
-		t.Fatalf("configured evidence was not delivered: %+v", result.Uncertain)
+	if result.SourceEvidence == nil || len(result.SourceEvidence.Raw) == 0 {
+		t.Fatalf("configured evidence was not delivered: %+v", result.SourceEvidence)
 	}
 	// A second read returns the same completed delivery — never a fresh
 	// publication or a fake unfinished state.

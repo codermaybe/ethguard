@@ -198,6 +198,6 @@ func (a *Aggregator) prepareFailureExit(state *invocationState, started time.Tim
 func (a *Aggregator) requestFailureExit(state *invocationState, started time.Time, req rpc.Request, err error) *earlyExit {
 	decision := rpc.Decision{Status: rpc.Unknown, Reference: state.establishedReference(), Adjudication: rpc.Adjudication{Basis: state.invocation.Basis().Size(), Required: state.invocation.Basis().Required()}}
 	state.attachFaults(&decision)
-	a.recordDecision(started, req.Method, decision, err, nil, nil)
+	RecordRound(a.rec, started, req.Method, decision, err, nil, nil)
 	return &earlyExit{decision: decision, err: err}
 }

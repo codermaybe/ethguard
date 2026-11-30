@@ -22,7 +22,6 @@ func sendRawTransactionDescriptor() MethodDescriptor {
 		Kind:      WriteMethod,
 		Family:    FamilyWrite,
 		Coverage:  CoverageRegistered,
-		Policy:    "WritePipeline",
 		Adapter:   "SendTransaction",
 		Alignment: "v1.17.10",
 		Notes:     "Root Client.SendRawTransaction; broadcast + relative-trust, no read registry policy.",

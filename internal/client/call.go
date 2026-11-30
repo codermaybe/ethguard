@@ -2,12 +2,8 @@ package client
 
 import (
 	"context"
-	"encoding/json"
 
-	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/rpc"
-
-	"github.com/codermaybe/ethguard/internal/typed"
 )
 
 // Call is the generic decision entry for declared executable reads. The
@@ -33,32 +29,4 @@ func (c *Client) Call(ctx context.Context, method string, params ...any) (CallRe
 		return struct{}{}, CallResult{Decision: decision}, err
 	})
 	return result, err
-}
-
-// DecodeBlock delegates the public root decoding entry point to the shared
-// production typed projection module.
-func DecodeBlock(raw json.RawMessage) (*ethapi.Block, error) {
-	return typed.DecodeBlock(raw)
-}
-
-// DecodeBlockHeaderOnly delegates the header projection of a fullTx=false
-// block response to internal/typed; the public value is the official
-// generated Header.
-func DecodeBlockHeaderOnly(raw json.RawMessage) (*ethapi.Header, error) {
-	return typed.DecodeBlockHeaderOnly(raw)
-}
-
-// DecodeReceipt delegates receipt projection to internal/typed.
-func DecodeReceipt(raw json.RawMessage) (*ethapi.Receipt, error) {
-	return typed.DecodeReceipt(raw)
-}
-
-// DecodeReceipts delegates receipt-list projection to internal/typed.
-func DecodeReceipts(raw json.RawMessage) ([]ethapi.Receipt, error) {
-	return typed.DecodeReceipts(raw)
-}
-
-// DecodeTransaction delegates transaction projection to internal/typed.
-func DecodeTransaction(raw json.RawMessage) (*ethapi.Transaction, bool, error) {
-	return typed.DecodeTransaction(raw)
 }

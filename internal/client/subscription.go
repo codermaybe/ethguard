@@ -9,26 +9,6 @@ import (
 	"github.com/codermaybe/ethguard/internal/subscription/bridge"
 )
 
-// SubscriptionMemoryBudget admits ownership transferred by NextWithBudget.
-// Reserve must be nonblocking and must not synchronously Close the same stream.
-// Its returned release must be idempotent.
-type SubscriptionMemoryBudget = sub.MemoryBudget
-
-// DefaultHeadSubscriptionPolicy returns the bounded Head preset.
-func DefaultHeadSubscriptionPolicy() HeadSubscriptionPolicy {
-	return sub.DefaultHeadSubscriptionPolicy()
-}
-
-// DefaultLogsSubscriptionPolicy returns the bounded live-logs preset.
-func DefaultLogsSubscriptionPolicy() LogsSubscriptionPolicy {
-	return sub.DefaultLogsSubscriptionPolicy()
-}
-
-// DefaultReceiptsSubscriptionPolicy returns the bounded receipt preset.
-func DefaultReceiptsSubscriptionPolicy() ReceiptsSubscriptionPolicy {
-	return sub.DefaultReceiptsSubscriptionPolicy()
-}
-
 // beginSubscription attaches built-in channel delivery before native setup
 // starts and binds both forms of progress to one status entry.
 func (c *Client) beginSubscription(ctx context.Context, method string) (context.Context, *sub.DeliveryStatus, error) {
@@ -57,11 +37,11 @@ func (c *Client) subscriptionSources() ([]sub.Source, error) {
 }
 
 // SubscribeNewHead opens a typed stream of atomic path changes.
-func (c *Client) SubscribeNewHead(ctx context.Context, policies ...HeadSubscriptionPolicy) (*HeadSubscription, error) {
+func (c *Client) SubscribeNewHead(ctx context.Context, policies ...sub.HeadSubscriptionPolicy) (*sub.HeadSubscription, error) {
 	if len(policies) > 1 {
 		return nil, fmt.Errorf("%w: at most one subscription policy", ErrInvalidRequest)
 	}
-	policy := DefaultHeadSubscriptionPolicy()
+	policy := sub.DefaultHeadSubscriptionPolicy()
 	if len(policies) == 1 {
 		policy = policies[0]
 	}
@@ -81,11 +61,11 @@ func (c *Client) SubscribeNewHead(ctx context.Context, policies ...HeadSubscript
 // Numeric/hash filters select that live path without replaying old history;
 // crossing toBlock does not stop reorg tracking. latest is live, while safe,
 // finalized, pending and unknown filter extensions are rejected locally.
-func (c *Client) SubscribeFilterLogs(ctx context.Context, q ethapi.FilterQuery, policies ...LogsSubscriptionPolicy) (*LogsSubscription, error) {
+func (c *Client) SubscribeFilterLogs(ctx context.Context, q ethapi.FilterQuery, policies ...sub.LogsSubscriptionPolicy) (*sub.LogsSubscription, error) {
 	if len(policies) > 1 {
 		return nil, fmt.Errorf("%w: at most one subscription policy", ErrInvalidRequest)
 	}
-	policy := DefaultLogsSubscriptionPolicy()
+	policy := sub.DefaultLogsSubscriptionPolicy()
 	if len(policies) == 1 {
 		policy = policies[0]
 	}
@@ -104,11 +84,11 @@ func (c *Client) SubscribeFilterLogs(ctx context.Context, q ethapi.FilterQuery, 
 // nil, unset, and empty transaction hashes select all live receipts. A nonempty
 // filter selects complete, proven block receipts locally; no older history is
 // replayed. Each Next result atomically includes retractions and empty blocks.
-func (c *Client) SubscribeTransactionReceipts(ctx context.Context, q *ethapi.TransactionReceiptsQuery, policies ...ReceiptsSubscriptionPolicy) (*ReceiptsSubscription, error) {
+func (c *Client) SubscribeTransactionReceipts(ctx context.Context, q *ethapi.TransactionReceiptsQuery, policies ...sub.ReceiptsSubscriptionPolicy) (*sub.ReceiptsSubscription, error) {
 	if len(policies) > 1 {
 		return nil, fmt.Errorf("%w: at most one subscription policy", ErrInvalidRequest)
 	}
-	policy := DefaultReceiptsSubscriptionPolicy()
+	policy := sub.DefaultReceiptsSubscriptionPolicy()
 	if len(policies) == 1 {
 		policy = policies[0]
 	}

@@ -21,8 +21,9 @@ const (
 
 // Upstream describes a single RPC provider.
 type Upstream struct {
-	// ID is a human-readable identifier for diagnostics and metrics. Empty
-	// programmatic values and omitted YAML values receive an unused rpc-N name.
+	// ID is a configured display name for diagnostics and metrics, not the
+	// canonical endpoint identity in rpc.SourceRef.ID. Empty programmatic
+	// values and omitted YAML values receive an unused rpc-N name.
 	ID string `yaml:"id" json:"id"`
 	// Endpoint is a network URL or an explicit local IPC path. Configuration
 	// loading freezes relative paths to an absolute target against process cwd.

@@ -5,7 +5,7 @@ import (
 	"errors"
 
 	"github.com/codermaybe/ethguard/internal/pool"
-	"github.com/codermaybe/ethguard/internal/uncertain"
+	"github.com/codermaybe/ethguard/internal/sourcecapture"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -40,7 +40,7 @@ type execution struct {
 	publishable bool
 	// collector is this call's material collector; nil when collection is
 	// off (no explicit per-call material configuration).
-	collector *uncertain.Capture
+	collector *sourcecapture.Capture
 }
 
 // begin starts one public operation. It binds the capture first — before any
@@ -54,9 +54,9 @@ func (c *Client) begin(ctx context.Context) *execution {
 
 	// Material collection: the per-call budget is this operation's own.
 	// A native operation always publishes its explicit result.
-	if cfg, ok := uncertain.ConfigFromContext(ctx); ok {
-		e.collector = uncertain.NewCollector(cfg)
-		e.ctx = uncertain.WithCollector(e.ctx, e.collector)
+	if cfg, ok := sourcecapture.ConfigFromContext(ctx); ok {
+		e.collector = sourcecapture.NewCollector(cfg)
+		e.ctx = sourcecapture.WithCollector(e.ctx, e.collector)
 	}
 	return e
 }
@@ -85,7 +85,8 @@ func (e *execution) closedGate() (CallResult, error) {
 // delivery it published.
 func (e *execution) finish(result CallResult) CallResult {
 	if e.collector != nil {
-		result.Uncertain = materialSnapshot(e.collector)
+		snapshot := e.collector.Snapshot()
+		result.SourceEvidence = &snapshot
 	}
 	if e.publishable {
 		e.capture.publish(result)

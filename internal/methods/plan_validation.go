@@ -112,36 +112,15 @@ func validatePlanComposition(spec MethodSpec) error {
 	return nil
 }
 
-// validatePlanBindings rejects a compiled plan whose resolver value does
-// not honor the declared class: a corroborating class must resolve under a
-// frozen corroboration snapshot — and state its corroborated outcome through
-// the same value, so per-source verdicts come from the resolver itself and
-// not from a second Normalize guess — a sampling class must claim neither
-// corroboration entry point, and the projected key source must be the
-// declared one. These are the ties that keep the declared facts and the
-// executed capabilities from diverging.
+// validatePlanBindings checks the executable contract and its projected key
+// source. Resolver selection is completed by assembly; execution has no second
+// resolver class or agreement flag to synchronize with the resolver value.
 func validatePlanBindings(plan rpcengine.ReadPlan, spec MethodSpec) error {
 	if err := plan.ValidateExecution(); err != nil {
 		return err
 	}
 	if plan.Canonical != nil {
 		return nil
-	}
-	_, corroborating := plan.Resolver.(rpcengine.CorroboratingResolver)
-	if plan.Corroborating() != corroborating {
-		return fmt.Errorf("methods: %s declares resolver %q, but its value corroborates=%v",
-			spec.Method, spec.Resolver, corroborating)
-	}
-	agreement, hasAgreement := plan.Resolver.(rpcengine.AgreementResolver)
-	agreementRequired := plan.Corroborating()
-	if !hasAgreement {
-		if agreementRequired {
-			return fmt.Errorf("methods: %s declares resolver %q, but its value has no agreement capability",
-				spec.Method, spec.Resolver)
-		}
-	} else if agreement.RequiresAgreement() != agreementRequired {
-		return fmt.Errorf("methods: %s declares resolver %q, but its agreement=%v want %v",
-			spec.Method, spec.Resolver, agreement.RequiresAgreement(), agreementRequired)
 	}
 	if rule, ok := plan.Resolver.(rpcengine.MethodRuleSource); ok {
 		projected := rule.MethodRule()

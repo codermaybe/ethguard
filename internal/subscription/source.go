@@ -10,12 +10,12 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// Source supplies one fixed member's subscription capability. Content and
-// recovery requests use its unary or full-response capability when present;
+// Source supplies one fixed member's bounded subscription capability. Content
+// and recovery requests use its unary or full-response capability when present;
 // the subscription owner never creates or owns the underlying connection.
 type Source interface {
 	ID() string
-	Subscribe(context.Context, string, ...any) (transport.Subscription, error)
+	transport.BoundedSubscriber
 }
 
 type subscriptionUnarySource interface {

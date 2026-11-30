@@ -144,13 +144,13 @@ func TestSyncProgressTransportProjectionAndDone(t *testing.T) {
 							t.Fatalf("official core = %+v, want %+v", progress, want)
 						}
 						result, published, captureErr := capture.Result()
-						if !published || captureErr != nil || result.Decision == nil || result.Decision.Status != rpc.Selected || result.Uncertain == nil || len(result.Uncertain.Raw) == 0 {
+						if !published || captureErr != nil || result.Decision == nil || result.Decision.Status != rpc.Selected || result.SourceEvidence == nil || len(result.SourceEvidence.Raw) == 0 {
 							t.Fatalf("source material missing: %+v, %v", result, captureErr)
 						}
 						if tc.want != nil {
 							// Compare the exact provider keys independently of the generated model.
 							var raw map[string]json.RawMessage
-							if err := json.Unmarshal(result.Uncertain.Raw[0].Value, &raw); err != nil {
+							if err := json.Unmarshal(result.SourceEvidence.Raw[0].Value, &raw); err != nil {
 								t.Fatal(err)
 							}
 							var expectedRaw map[string]json.RawMessage
@@ -158,7 +158,7 @@ func TestSyncProgressTransportProjectionAndDone(t *testing.T) {
 								t.Fatal(err)
 							}
 							if !reflect.DeepEqual(raw, expectedRaw) {
-								t.Fatalf("source counters changed: %s", result.Uncertain.Raw[0].Value)
+								t.Fatalf("source counters changed: %s", result.SourceEvidence.Raw[0].Value)
 							}
 							if done := syncSourceReady(t, raw); done != tc.done {
 								t.Fatalf("preserved provider readiness = %v, want %v", done, tc.done)

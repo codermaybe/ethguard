@@ -1,9 +1,9 @@
-// Package uncertain implements the invocation-scoped source-evidence
+// Package sourcecapture implements the invocation-scoped source-evidence
 // collector: the opt-in, budget-bounded retention of raw upstream material
 // during one logical call. Collection never changes a business outcome —
 // a budget that runs out stops retention only, never a request, a quorum,
 // or a vote.
-package uncertain
+package sourcecapture
 
 import (
 	"context"
@@ -73,43 +73,14 @@ func CollectorFromContext(ctx context.Context) *Capture {
 	return c
 }
 
-// Field is one source's unnormalized value for a top-level response field.
-type Field struct {
-	Stage  string
-	Method string
-	Source rpc.SourceRef
-	Path   string
-	Value  json.RawMessage
-}
-
-// Response is one source's original raw response or transport error.
-type Response struct {
-	Stage     string
-	Method    string
-	Source    rpc.SourceRef
-	Value     json.RawMessage
-	Error     string
-	Truncated bool
-}
-
-// Snapshot is the immutable collection snapshot.
-type Snapshot struct {
-	Fields    []Field
-	Raw       []Response
-	Bytes     int
-	Limit     int
-	Dropped   uint64
-	Truncated bool
-}
-
 // Capture is safe for concurrent recording and reading across one logical
 // invocation. It owns the retention budget of exactly one call.
 type Capture struct {
 	mu sync.Mutex
 
 	cfg       Config
-	fields    []Field
-	responses []Response
+	fields    []rpc.CapturedField
+	responses []rpc.CapturedResponse
 	bytes     int
 	dropped   uint64
 	truncated bool
@@ -199,7 +170,7 @@ func (c *Capture) Record(stage, method string, source rpc.SourceRef, value []byt
 	source = rpc.SourceRef{Name: strings.Clone(source.Name), URL: strings.Clone(source.URL), ID: strings.Clone(source.ID)}
 	errText = strings.Clone(errText)
 	entryTruncated := rawTruncated || sourceTrunc || errTrunc || stageTrunc || methodTrunc
-	c.responses = append(c.responses, Response{
+	c.responses = append(c.responses, rpc.CapturedResponse{
 		Stage:     stageText,
 		Method:    methodText,
 		Source:    source,
@@ -243,7 +214,7 @@ func (c *Capture) expandFields(stage, method string, source rpc.SourceRef, value
 		}
 		c.bytes += fieldMeta
 		field, fieldTruncated := c.retain(member)
-		c.fields = append(c.fields, Field{
+		c.fields = append(c.fields, rpc.CapturedField{
 			Stage: stage, Method: method, Source: source,
 			Path: strings.Clone(path), Value: field,
 		})
@@ -454,27 +425,18 @@ func (c *Capture) retain(value []byte) ([]byte, bool) {
 
 // Snapshot returns a defensive snapshot copy: the caller owns every byte and
 // slice it receives, and later records cannot reach into it.
-func (c *Capture) Snapshot() Snapshot {
+func (c *Capture) Snapshot() rpc.SourceEvidence {
 	if c == nil {
-		return Snapshot{}
+		return rpc.SourceEvidence{}
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	out := Snapshot{
+	return (rpc.SourceEvidence{
+		Fields:    c.fields,
+		Raw:       c.responses,
 		Bytes:     c.bytes,
 		Limit:     c.cfg.BudgetBytes,
 		Dropped:   c.dropped,
 		Truncated: c.truncated,
-	}
-	out.Fields = make([]Field, len(c.fields))
-	for i, item := range c.fields {
-		out.Fields[i] = item
-		out.Fields[i].Value = append(json.RawMessage(nil), item.Value...)
-	}
-	out.Raw = make([]Response, len(c.responses))
-	for i, item := range c.responses {
-		out.Raw[i] = item
-		out.Raw[i].Value = append(json.RawMessage(nil), item.Value...)
-	}
-	return out
+	}).Clone()
 }

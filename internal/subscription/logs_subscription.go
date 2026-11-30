@@ -41,9 +41,8 @@ const (
 type LogsDelivery struct {
 	Node AnchorNode
 	Logs []ethapi.Log
-	// ContentSource is empty when the filter or committed header bloom proves
+	// ObjectSupplier is zero when the filter or committed header bloom proves
 	// the empty result without fetching block content.
-	ContentSource  string
 	ObjectSupplier ObjectSupplier
 	Proof          LogsProofKind
 }
@@ -211,7 +210,6 @@ func (s *LogsSubscription) run() {
 			if s.filter.includes(entry.Node) && s.filter.mayMatch(head.Bloom) {
 				var held []func()
 				delivery.Logs, delivery.ObjectSupplier, held, err = s.fetchBlock(head, headerOwnership, entry.Node)
-				delivery.ContentSource = delivery.ObjectSupplier.Session.SourceID
 				delivery.Proof = LogsBlockCommitment
 				releases = append(releases, held...)
 				if err != nil {
@@ -235,7 +233,6 @@ func (s *LogsSubscription) run() {
 
 type logsFetchResult struct {
 	logs     []ethapi.Log
-	source   string
 	err      error
 	reason   ContentReason
 	release  func()
@@ -319,17 +316,16 @@ func (s *LogsSubscription) fetchBlock(head *types.Header, headerOwnership *conte
 }
 
 func (s *LogsSubscription) fetchSupplier(ctx context.Context, source Source, head *types.Header, supplier ObjectSupplier) (out logsFetchResult) {
-	out.source = source.ID()
 	out.supplier = supplier
-	if err := s.head.sessions.Accept(supplier.Session); err != nil {
+	if err := s.head.epochs.Accept(supplier.Epoch); err != nil {
 		out.err = err
-		out.reason = ContentStaleSession
+		out.reason = ContentStaleEpoch
 		return
 	}
 	defer func() {
-		if err := s.head.sessions.Accept(supplier.Session); err != nil && (out.err == nil || out.reason != ContentInvalid) {
+		if err := s.head.epochs.Accept(supplier.Epoch); err != nil && (out.err == nil || out.reason != ContentInvalid) {
 			out.err = err
-			out.reason = ContentStaleSession
+			out.reason = ContentStaleEpoch
 		}
 		if out.err != nil {
 			if out.release != nil {
@@ -414,7 +410,7 @@ func (s *LogsSubscription) fetchSupplier(ctx context.Context, source Source, hea
 	}
 	// Copy the selected slice so unmatched entries do not remain retained.
 	out.logs = append(make([]ethapi.Log, 0, len(matched)), matched...)
-	out.release, out.err = s.budget.Reserve(logsContentBytes(out.logs) + uint64(len(out.source)))
+	out.release, out.err = s.budget.Reserve(logsContentBytes(out.logs) + uint64(len(out.supplier.Epoch.SourceID)))
 	if out.err == nil {
 		out.reason = ContentVerified
 	}

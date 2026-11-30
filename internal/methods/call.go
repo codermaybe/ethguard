@@ -36,11 +36,6 @@ func callSpec() MethodSpec {
 
 func callDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodCall,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Adapter:   "CallContract",
 		Alignment: "v1.17.10",
 	}

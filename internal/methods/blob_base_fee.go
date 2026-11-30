@@ -25,11 +25,6 @@ func blobBaseFeeSpec() MethodSpec {
 
 func blobBaseFeeDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodBlobBaseFee,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Alignment: "v1.17.10",
 	}
 }

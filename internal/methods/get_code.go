@@ -28,11 +28,6 @@ func getCodeSpec() MethodSpec {
 
 func getCodeDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodGetCode,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Adapter:   "CodeAt",
 		Alignment: "v1.17.10",
 	}

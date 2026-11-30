@@ -17,9 +17,12 @@ type Request struct {
 // depending on pool's connection and health implementation.
 // Strict resolution requires a nonempty, unique ID for every observation.
 type SourceRef struct {
+	// Name is the configured display label (config.Upstream.ID).
 	Name string
 	URL  string
-	ID   string
+	// ID is the canonical endpoint identity used to distinguish voting members;
+	// it is not the configured display label.
+	ID string
 }
 
 // SourceFault attributes one collection-phase error to the source that

@@ -10,20 +10,6 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-func TestTransactionInBlockDefinition(t *testing.T) {
-	spec := transactionInBlockSpec()
-	descriptor := transactionInBlockDescriptor()
-	if spec.Method != MethodGetTransactionByBlockHashAndIndex || descriptor.Name != spec.Method || descriptor.Adapter != "TransactionInBlock" {
-		t.Fatalf("method identity is not self-contained: spec=%+v descriptor=%+v", spec, descriptor)
-	}
-	if spec.Admit != nil || spec.Normalize == nil || spec.Encode != nil || spec.ProcessCanonical == nil || spec.Resolver != ResolverStrict {
-		t.Fatalf("method definition is incomplete: %+v", spec)
-	}
-	if _, err := CompilePlan(spec); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestTransactionInBlockPolicyRejectsPendingWithoutAdmission(t *testing.T) {
 	pending := sampleResults(t, "block-receipt-tx", "tx-one")[0]
 	for _, key := range []string{"blockHash", "blockNumber", "blockTimestamp", "transactionIndex"} {

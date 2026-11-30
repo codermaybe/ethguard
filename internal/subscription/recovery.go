@@ -9,7 +9,7 @@ type ObjectRequest struct {
 }
 type ObjectResult struct {
 	Request ObjectRequest
-	Session SourceSession
+	Epoch   SourceEpoch
 	Node    AnchorNode
 	Header  PayloadLease
 	Err     error

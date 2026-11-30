@@ -361,8 +361,8 @@ func contentReason(err error, otherwise ContentReason) ContentReason {
 	if errors.Is(err, context.Canceled) {
 		return ContentRequestCanceled
 	}
-	if errors.Is(err, ErrSessionStale) || errors.Is(err, ErrSessionClosed) {
-		return ContentStaleSession
+	if errors.Is(err, ErrEpochStale) || errors.Is(err, ErrEpochClosed) {
+		return ContentStaleEpoch
 	}
 	if errors.Is(err, transport.ErrBodyTooLarge) {
 		return ContentResponseTooLarge
@@ -376,14 +376,14 @@ func fatalContentError(err error) bool {
 
 func (s *ReceiptsSubscription) fetchTransactionSupplier(ctx context.Context, source Source, head *types.Header, supplier ObjectSupplier) (out transactionContentResult) {
 	out.supplier, out.reason = supplier, ContentRequestFailure
-	if err := s.head.sessions.Accept(supplier.Session); err != nil {
-		out.err, out.reason = err, ContentStaleSession
+	if err := s.head.epochs.Accept(supplier.Epoch); err != nil {
+		out.err, out.reason = err, ContentStaleEpoch
 		return
 	}
 	defer func() {
-		if err := s.head.sessions.Accept(supplier.Session); err != nil && !fatalContentError(out.err) && (out.err == nil || out.reason != ContentInvalid) {
+		if err := s.head.epochs.Accept(supplier.Epoch); err != nil && !fatalContentError(out.err) && (out.err == nil || out.reason != ContentInvalid) {
 			out.err = err
-			out.reason = ContentStaleSession
+			out.reason = ContentStaleEpoch
 		}
 		if out.err != nil {
 			if out.hold != nil {
@@ -608,8 +608,8 @@ func (s *ReceiptsSubscription) fetchReceiptSupplier(ctx context.Context, source 
 	out.observation = rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: source.ID()}, Response: rpc.Response{Exchange: rpc.Exchange{Cause: errReceiptNotRequested}}}
 	// Local failures before transport keep a truthful not-started response.
 	defer func() {
-		if err := s.head.sessions.Accept(supplier.Session); err != nil && !fatalContentError(out.err) && (out.err == nil || out.reason != ContentInvalid) {
-			out.err, out.reason = err, ContentStaleSession
+		if err := s.head.epochs.Accept(supplier.Epoch); err != nil && !fatalContentError(out.err) && (out.err == nil || out.reason != ContentInvalid) {
+			out.err, out.reason = err, ContentStaleEpoch
 		}
 		if out.err != nil {
 			out.canonical = rpcengine.CanonicalResult{}
@@ -624,8 +624,8 @@ func (s *ReceiptsSubscription) fetchReceiptSupplier(ctx context.Context, source 
 			}
 		}
 	}()
-	if err := s.head.sessions.Accept(supplier.Session); err != nil {
-		out.err, out.reason = err, ContentStaleSession
+	if err := s.head.epochs.Accept(supplier.Epoch); err != nil {
+		out.err, out.reason = err, ContentStaleEpoch
 		return
 	}
 	workspace, err := s.budget.Reserve(s.policy.MaxResponseBytes*256 + 16384)

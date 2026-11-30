@@ -14,7 +14,7 @@ import (
 	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/internal/pool"
 	nativehttp "github.com/codermaybe/ethguard/internal/transport/http"
-	"github.com/codermaybe/ethguard/internal/uncertain"
+	"github.com/codermaybe/ethguard/internal/sourcecapture"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
 )
@@ -270,7 +270,7 @@ func TestUnencodableElementKeepsZeroFanOut(t *testing.T) {
 // business fact and leaves nothing to consume.
 func TestMaterialFollowsTheInstalledCollector(t *testing.T) {
 	request := rpc.Request{Method: "eth_unregistered", Params: []any{"0x1"}}
-	run := func(ctx context.Context) (*uncertain.Snapshot, rpc.Decision, error) {
+	run := func(ctx context.Context) (*rpc.SourceEvidence, rpc.Decision, error) {
 		node := rpctest.NewNode(1)
 		t.Cleanup(node.Close)
 		node.Return("eth_unregistered", "0x64")
@@ -280,8 +280,8 @@ func TestMaterialFollowsTheInstalledCollector(t *testing.T) {
 		decision, err := agg.Aggregate(ctx, request)
 		return nil, decision, err
 	}
-	installed := uncertain.NewCollector(uncertain.Config{BudgetBytes: 1 << 20})
-	_, decision, err := run(uncertain.WithCollector(context.Background(), installed))
+	installed := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1 << 20})
+	_, decision, err := run(sourcecapture.WithCollector(context.Background(), installed))
 	if err != nil || decision.Status == rpc.Unknown || len(decision.Value) == 0 {
 		t.Fatalf("collected read failed: %v, %v", decision.Status, err)
 	}
@@ -296,7 +296,7 @@ func TestMaterialFollowsTheInstalledCollector(t *testing.T) {
 	}
 	// A configuration without a collector must not fabricate one: the call
 	// stays on its business contract with nothing recorded anywhere.
-	_, plainDecision, plainErr := run(uncertain.WithConfig(context.Background(), uncertain.Config{BudgetBytes: 1 << 20}))
+	_, plainDecision, plainErr := run(sourcecapture.WithConfig(context.Background(), sourcecapture.Config{BudgetBytes: 1 << 20}))
 	if plainErr != nil || plainDecision.Status == rpc.Unknown || len(plainDecision.Value) == 0 {
 		t.Fatalf("config-only read changed the business contract: %v, %v", plainDecision.Status, plainErr)
 	}

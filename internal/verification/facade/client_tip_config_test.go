@@ -17,7 +17,7 @@ func TestStatusDoesNotStartTipSampling(t *testing.T) {
 	t.Cleanup(client.Close)
 	for range 10 {
 		status := client.Status()
-		if len(status.Sources) != 1 || status.Sources[0].State != "idle" {
+		if len(status.Sources) != 1 || status.Sources[0].Activity != "idle" {
 			t.Fatalf("status: %+v", status)
 		}
 	}

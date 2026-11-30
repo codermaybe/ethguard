@@ -189,12 +189,12 @@ func TestLogsStreamInvalidSupplierAuditedBeforeValidFallback(t *testing.T) {
 	defer s.Close() //nolint:errcheck // Subscription cleanup only joins work and releases memory; Close always returns nil.
 	pushLogsHead([]*newHeadTestFeed{fa, fb}, f.head)
 	e := nextLogs(t, s)
-	if len(e.Path.Appended[0].Logs) != 1 || e.Path.Appended[0].ContentSource != "b" {
+	if len(e.Path.Appended[0].Logs) != 1 || e.Path.Appended[0].ObjectSupplier.Epoch.SourceID != "b" {
 		t.Fatalf("fallback: %+v", e)
 	}
 	seen := false
 	for _, audit := range e.ContentAudit {
-		if audit.Session.SourceID == "a" && audit.Reason == ContentInvalid && audit.RequestID > 0 {
+		if audit.Epoch.SourceID == "a" && audit.Reason == ContentInvalid && audit.RequestID > 0 {
 			seen = true
 		}
 	}
@@ -231,7 +231,7 @@ func TestLogsStreamSlowMinorityDoesNotDelayDeliveryButCloseJoins(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { releaseOnce(); _ = s.Close() })
-	waitLogs(t, func() bool { _, err := s.head.sessions.Current("c"); return err == nil })
+	waitLogs(t, func() bool { _, err := s.head.epochs.Current("c"); return err == nil })
 	pushLogsHead([]*newHeadTestFeed{fa, fb}, f.head)
 	e := nextLogs(t, s)
 	if len(e.Path.Appended[0].Logs) != 1 {
@@ -406,8 +406,8 @@ func TestLogsPreBirthReorgIncludesNewLowPathAndLaterRetraction(t *testing.T) {
 	}
 }
 
-func TestLogsLateSessionAndTimeoutCannotCommit(t *testing.T) {
-	for _, mode := range []string{"session", "timeout"} {
+func TestLogsLateEpochAndTimeoutCannotCommit(t *testing.T) {
+	for _, mode := range []string{"epoch", "timeout"} {
 		t.Run(mode, func(t *testing.T) {
 			f := makeLogsBlock(t, nil, 100, 1, 1)
 			valid := logsFixtureLookup(t, f)
@@ -426,8 +426,8 @@ func TestLogsLateSessionAndTimeoutCannotCommit(t *testing.T) {
 			t.Cleanup(releaseOnce)
 			pushLogsHead(feeds, f.head)
 			<-started
-			if mode == "session" {
-				_, err := source.head.sessions.Open("a")
+			if mode == "epoch" {
+				_, err := source.head.epochs.Open("a")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -442,7 +442,7 @@ func TestLogsLateSessionAndTimeoutCannotCommit(t *testing.T) {
 			e, err := s.Next(ctx)
 			var audits []ContentAudit
 			if err == nil {
-				if e.Path.Appended[0].ContentSource == "a" {
+				if e.Path.Appended[0].ObjectSupplier.Epoch.SourceID == "a" {
 					t.Fatal("late supplier committed")
 				}
 				audits = e.ContentAudit
@@ -453,13 +453,13 @@ func TestLogsLateSessionAndTimeoutCannotCommit(t *testing.T) {
 				}
 				audits = terminal.ContentAudit
 			}
-			want := ContentStaleSession
+			want := ContentStaleEpoch
 			if mode == "timeout" {
 				want = ContentRequestTimeout
 			}
 			found := false
 			for _, a := range audits {
-				if a.Session.SourceID == "a" && a.Reason == want {
+				if a.Epoch.SourceID == "a" && a.Reason == want {
 					found = true
 				}
 			}
@@ -514,11 +514,11 @@ func TestLogsDisconnectedSupplierCannotCommitDuringSlowUnsubscribe(t *testing.T)
 	}
 	releaseContent()
 	e := nextLogs(t, s)
-	if e.Path.Appended[0].ContentSource != "b" {
+	if e.Path.Appended[0].ObjectSupplier.Epoch.SourceID != "b" {
 		t.Fatal("disconnected source committed while its unsubscribe was blocked")
 	}
 	for _, audit := range e.ContentAudit {
-		if audit.Session.SourceID == "a" && audit.Reason == ContentStaleSession {
+		if audit.Epoch.SourceID == "a" && audit.Reason == ContentStaleEpoch {
 			return
 		}
 	}
@@ -614,7 +614,7 @@ func TestLogsLateCompletionAuditAppearsInFollowingDelta(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { releaseOnce(); _ = s.Close() })
-	waitLogs(t, func() bool { _, err := s.head.sessions.Current("c"); return err == nil })
+	waitLogs(t, func() bool { _, err := s.head.epochs.Current("c"); return err == nil })
 	pushLogsHead([]*newHeadTestFeed{fa, fb}, base.head)
 	_ = nextLogs(t, s)
 	releaseOnce()
@@ -623,7 +623,7 @@ func TestLogsLateCompletionAuditAppearsInFollowingDelta(t *testing.T) {
 	e := nextLogs(t, s)
 	found := false
 	for _, a := range e.ContentAudit {
-		if a.Session.SourceID == "c" && a.Block.Hash == base.head.Hash() && a.Reason == ContentRequestCanceled {
+		if a.Epoch.SourceID == "c" && a.Block.Hash == base.head.Hash() && a.Reason == ContentRequestCanceled {
 			found = true
 		}
 	}

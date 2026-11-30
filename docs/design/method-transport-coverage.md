@@ -16,7 +16,7 @@
 
 Root／Adapter记录入口，RPC记录plan或写入执行路径，HTTP/WSS记录request能力，Subscription记录独立流式能力。Evidence分别覆盖值、裁定、错误、reference、材料与生命周期，不能由Registered推出。
 
-多源订阅使用构造期声明支持有界订阅的固定来源 snapshot 与 strict quorum；当前支持 WSS 与 IPC，能力发现不按 URL scheme 筛选。Unix IPC 的单源及 WSS+IPC 三类订阅已通过本地验收，Windows pipe 尚待实际运行。NewHead每源一个当前Tip，沿验证后的父链计票，按hash补齐连续路径与完整重组，路径证人与对象供应独立记录；Logs和Receipts复用私有Head并按hash取得完整块/收据证明，Receipts另对实际交付的规范官方字段作固定Q裁定。内容流不依赖原生logs/transactionReceipts推送。NewHead的SourceSession是订阅会话代次，不是TCP连接ID。没有独立Selected订阅模式，multi-source Client 只有一个可订阅来源时拒绝，单源 Client 保持 Forwarded。NewHead已于2026-11-23验收，Logs已于2026-11-24验收；Receipts已于2026-11-25验收，其余S1待办见订阅合同。
+多源订阅使用构造期声明支持有界订阅的固定来源 snapshot 与 strict quorum；当前支持 WSS 与 IPC，能力发现不按 URL scheme 筛选。Unix IPC 的单源及 WSS+IPC 三类订阅已通过本地验收，Windows pipe 尚待实际运行。NewHead每源一个当前Tip，沿验证后的父链计票，按hash补齐连续路径与完整重组，路径证人与对象供应独立记录；Logs和Receipts复用私有Head并按hash取得完整块/收据证明，Receipts另对实际交付的规范官方字段作固定Q裁定。内容流不依赖原生logs/transactionReceipts推送。NewHead 的 SourceEpoch 是单个 Head 订阅内的来源 attempt 代次，不是TCP连接ID。没有独立Selected订阅模式，multi-source Client 只有一个可订阅来源时拒绝，单源 Client 保持 Forwarded。NewHead已于2026-11-23验收，Logs已于2026-11-24验收；Receipts已于2026-11-25验收，其余S1待办见订阅合同。
 
 ## 项目 catalog 与现有切面
 
@@ -98,11 +98,11 @@ Root／Adapter记录入口，RPC记录plan或写入执行路径，HTTP/WSS记录
 | 两个独立transaction查询 | 已接入 canonical processor，Candidate 共享表示、检查与绑定；普通 strict 与有能力的 Forwarded 复用；Normalize 独立供辅助及诊断，方法不装配 raw fallback；仅测试消费的旧包级入口已删除 | by-hash 的 pending 与 in-block 的 mined-only 接受域不同；表示转换的重叠按独立合同与成本核对 |
 | 单收据 | 873c5b8 接入 processor，复用 DecodeWithCanonical 已检查字节；2026-11-27 补齐 Forwarded 复用及完整交付对照 | 不扩张为大日志、高来源数或 provider 性能结论 |
 | BlockReceipts | b1ba5b0 接入 processor，复用逐条验证及绑定后的 canonical bytes；当前方法 plan 只声明 canonical 执行，不携带 raw Admit／Encode；对象以 PrepareBlock 拥有逐条准入与输出，旧 AdmitBlock 已删除 | null／空数组／逐条绑定首错、固定 Q、原始诊断与整列表安全门已覆盖；1/16 条本地成本不代表任意大批次或 provider 性能 |
-| FeeHistory／AccessList／共享Log | FeeHistory 复用已解析 count；AccessList 复用已有生成模型与解析成员；logs 包装器只解一次顶层数组，共享 Log 保留独立准入和编码约束 | 更深层平行表示和重复处理需按真实消费者核对；Logs timestamp 的错误阶段未授权变更，不以减少解析次数修改接受域 |
+| FeeHistory／AccessList／共享Log | FeeHistory 保留生成模型并直接编码，十进制数量仅进入历史比较键；AccessList 复用生成模型；Log 编码与 raw typed 共用已检查的标准值，已准入 typed 仅做安全检查与投影 | 保留 ratio gate、required/null、别名与请求关系；Log timestamp 的错误阶段不变，不因模型复用改变接受域 |
 | 完整Block／Header／Transaction／Receipt | 已有生成模型接入及算法／绑定检查 | 对象已归 internal/ethobject 单树；Block 使用 Strict 与 raw Admit，仍须分别验证 fullTx、header/reference 及同源 uncle evidence，尚未接 canonical processor |
 | 标量、Median、Local、CallRevert | 保留各自比较或选择语义、错误阶段及保证范围 | 不以接入processor数量衡量完成，不在文档整理中统一错误归因 |
 
-公开生成模型与内部对象内核是两个验证面。共享Log仍有手写CanonicalLog；完整block admission当前使用transaction Candidate／私有geth处理。旧“Log全路径已生成化”“内嵌交易只做geth往返”等阶段描述不再作为现行事实。
+公开生成模型与内部对象检查仍是两个责任面，但 FeeHistory 与 Log 不再维护第二份官方字段模型。完整 block admission 当前使用 transaction Candidate／私有 geth 处理；这些私有算法表示不等于第二套公开业务模型，也不意味着内嵌交易只做 geth 往返。
 
 ## go-ethereum v1.17.10 官方 ethclient 方法
 

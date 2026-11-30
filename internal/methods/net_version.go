@@ -24,11 +24,6 @@ func netVersionSpec() MethodSpec {
 
 func netVersionDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodNetVersion,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Adapter:   "NetworkID",
 		Alignment: "v1.17.10",
 		Notes:     "Root Client.NetworkID (net_version).",

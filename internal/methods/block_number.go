@@ -33,11 +33,6 @@ func blockNumberSpec() MethodSpec {
 
 func blockNumberDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodBlockNumber,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Adapter:   "BlockNumber",
 		Alignment: "v1.17.10",
 	}

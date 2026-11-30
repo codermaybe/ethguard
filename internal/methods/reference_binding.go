@@ -230,13 +230,11 @@ func rangeHeight(v any) (uint64, error) {
 	return h, nil
 }
 
-// bindFeeHistory verifies the per-block fields that headers actually commit
-// to. Rewards and the forecast entry remain fixed-basis source observations;
-// no atomic-snapshot or state-proof guarantee is manufactured for them.
-func bindFeeHistory(ctx context.Context, req rpc.Request, ref *rpc.ReferenceEvidence, value json.RawMessage, call rpc.AdmissionCaller) error {
-	if _, err := admitFeeHistory(ctx, req, value, call); err != nil {
-		return err
-	}
+// bindFeeHistory consumes an admitted fee history and verifies the per-block
+// fields that headers actually commit to. Rewards and the forecast entry remain
+// fixed-basis source observations; no atomic-snapshot or state-proof guarantee
+// is manufactured for them.
+func bindFeeHistory(ctx context.Context, _ rpc.Request, ref *rpc.ReferenceEvidence, value json.RawMessage, call rpc.AdmissionCaller) error {
 	var body struct {
 		Oldest   string    `json:"oldestBlock"`
 		BaseFee  []string  `json:"baseFeePerGas"`

@@ -38,9 +38,9 @@
 | `internal/transport/{http,wss,ipc}` | 原生 HTTP、WSS 握手／帧、IPC 平台拨号／有界 JSON 边界与物理连接薄装配 | 把 provider 错误重新解释为业务共识；依赖 ethclient |
 | `internal/transport/streamrpc` | 双工 pending/demux、通知租约与 pre-bind、订阅建立清理及 graceful/abort；消费 MessageConn 精确写结果 | 具体 WSS/IPC 依赖、物理写锁、业务裁定、重连／重放 |
 | `internal/transport/rpcwire` | 原生传输共用的JSON-RPC信封、请求ID关联与协议错误保真 | 方法解释、来源健康与裁决 |
-| `internal/subscription` | Head/Logs/Receipts 状态机、Tip+DAG、连续路径/重组、过滤与内容证明、worker/恢复、证人/审计、预算/队列与source/session归属；通过注入能力编排 | 连接实现、pool/runtime/methods 具体依赖、第二套内容投票器、复用unary CallResult假装流式生命周期 |
+| `internal/subscription` | Head/Logs/Receipts 状态机、Tip+DAG、连续路径/重组、过滤与内容证明、worker/恢复、证人/审计、预算/队列与来源 attempt 代次归属；通过注入能力编排 | 连接实现、pool/runtime/methods 具体依赖、第二套内容投票器、复用unary CallResult假装流式生命周期 |
 | `internal/subscription/bridge` | 原生订阅建立时登记适配器 worker，将 channel 交付进度关联到同一个原生状态记录 | 具体客户端、geth 值转换、网络与裁决 |
-| `internal/uncertain` | invocation采集材料、保留预算与截断事实；实现执行入口要求的capture能力 | 方法裁决、source连接与对rpcengine的反依赖 |
+| `internal/sourcecapture` | invocation采集材料、保留预算与截断事实；交付 `rpc.SourceEvidence`，实现执行入口要求的capture能力 | 方法裁决、source连接与对rpcengine的反依赖 |
 | `internal/jsonsafe`／`internal/limits` | JSON结构与资源安全检查／共享响应大小边界 | Ethereum方法字段规则、执行编排 |
 | `internal/verification`、`internal/testkit`、`rpctest` | 公开 seam 的黑盒、跨模块和 fixture 验证 | 被生产 Module 反向导入或成为生产事实源 |
 | `internal/endpoint` | 标准库纯解析；不可变端点类型、传输、拨号目标与规范身份 | 网络、配置装配、运行时与具体传输依赖 |
@@ -52,7 +52,7 @@
 
 根包的五个 Go 文件面向调用方。`client.go` 提供构造、生命周期入口和诊断查询，`rpc.go` 声明读写和原始 RPC 方法，`subscription.go` 声明流接口，`result.go` 聚合结果与错误类型，`doc.go` 提供包说明。
 
-`ethguard.Open` 委托给 `internal/client`。该包规范化配置、绑定调用生命周期并组装 `CallResult`。它通过 `internal/runtime` 使用来源池、读取计划和参考点服务。实现白盒测试留在其归属包，公开入口和仓库级契约分别由 `internal/verification/facade` 和 `internal/verification` 验证。
+`ethguard.Open` 委托给 `internal/client`。该包规范化配置、绑定调用生命周期并组装 `CallResult`。它通过 `internal/runtime` 使用来源池、读取计划和参考点服务。根包仅直接导出纯解码器与订阅类型／默认策略，不承接执行装配。实现白盒测试留在其归属包，公开入口和仓库级契约分别由 `internal/verification/facade` 和 `internal/verification` 验证。
 
 | 操作 | 从哪里读代码 |
 | --- | --- |
@@ -188,6 +188,8 @@ Prepared 参数与实际 fan-out 同字节。准入把冻结 JSON 解码成只�
 `ReferenceStage`由runtime驱动完整头采集、校验和缺失父路径补取，再调用纯路径选择算法。每次invocation建立自己的参考，无跨调用缓存；明确高度保留该高度，safe/finalized保留请求层级。裸number/hash字段不能代替完整头。resolver不读取URL、不持有连接、不建立参考。业务`ReadPlan.Read`与`Bind`在同一调用边界内执行来源依赖：日志按完整冻结路径逐块按hash读取，feeHistory校验窗口头承诺，交易和回执校验来源报告的包含块；失败保留对应阶段证据，不缩小多数分母。
 
 ### Resolver 能力
+
+方法编译声明选择 Strict、Median、Local 等算法；执行计划不再另存 resolver 类别或 `RequiresAgreement` 标志。raw 路线以 `CorroboratingResolver` 的实际能力确定固定成员裁定与保证门，canonical 路线消费自身的处理和裁定合同；描述标签不能替代可执行能力。
 
 | 类别 | 现行能力与语义 |
 | --- | --- |

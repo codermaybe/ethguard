@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/codermaybe/ethguard/internal/rpcengine"
-	"github.com/codermaybe/ethguard/internal/uncertain"
+	"github.com/codermaybe/ethguard/internal/sourcecapture"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -117,7 +117,7 @@ func (s *ReferenceService) establish(ctx context.Context, kind rpc.ReferenceKind
 // is this call's material like any other source round.
 func facadeInvocation(ctx context.Context, refs []rpc.SourceRef, snap rpcengine.Corroboration) rpcengine.Invocation {
 	opts := []rpcengine.InvocationOption(nil)
-	if collector := uncertain.CollectorFromContext(ctx); collector != nil {
+	if collector := sourcecapture.CollectorFromContext(ctx); collector != nil {
 		opts = []rpcengine.InvocationOption{rpcengine.WithInvocationCapture(collector)}
 	}
 	return rpcengine.NewInvocation(rpcengine.NewInvocationID(), rpcengine.FreezeBasis(refs, snap), opts...)

@@ -137,7 +137,7 @@ func TestIndependentAuditScopeReflectsExplicitSourceEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, ok, err := capture.Result()
-	if err != nil || !ok || result.Uncertain == nil || event.CallResult.Uncertain == nil || !event.EvidenceScope.SourceEvidenceObserved || !event.EvidenceScope.Forwarded {
+	if err != nil || !ok || result.SourceEvidence == nil || event.CallResult.SourceEvidence == nil || !event.EvidenceScope.SourceEvidenceObserved || !event.EvidenceScope.Forwarded {
 		t.Fatalf("source evidence was hidden from observation/capture: result=%#v event=%#v ok=%v err=%v", result, event, ok, err)
 	}
 }

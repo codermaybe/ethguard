@@ -11,7 +11,7 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/pool"
 	"github.com/codermaybe/ethguard/internal/rpcengine"
-	"github.com/codermaybe/ethguard/internal/uncertain"
+	"github.com/codermaybe/ethguard/internal/sourcecapture"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -120,7 +120,7 @@ func (a *Aggregator) aggregate(ctx context.Context, req rpc.Request, requireCorr
 	// bound capture) therefore also declines recording here, and a direct
 	// caller that wants material installs its own collector. Without a
 	// collector no material is recorded and no business path changes.
-	collector := uncertain.CollectorFromContext(ctx)
+	collector := sourcecapture.CollectorFromContext(ctx)
 	// Freeze the construction rule and member identities before preparation
 	// or any request. Health and scheduling cannot shrink this basis.
 	snap := a.corrob
@@ -152,7 +152,7 @@ func (a *Aggregator) aggregate(ctx context.Context, req rpc.Request, requireCorr
 		ref := state.reference.Clone()
 		value, err := plan.ProjectReference(ref)
 		decision := rpc.Decision{Status: ref.Status, Value: value, Reference: &ref, BlockRef: ref.Hash, Sources: ref.Sources, Adjudication: ref.Adjudication, Participants: ref.Participants, Support: ref.Support, Reject: ref.Reject, Faults: ref.Faults, SourceFaults: ref.SourceFaults, CollectionFaults: ref.CollectionFaults, Prepared: preparedRequest(req.Method, state.preparedJSON)}
-		a.recordDecision(started, req.Method, decision, err, nil, nil)
+		RecordRound(a.rec, started, req.Method, decision, err, nil, nil)
 		return decision, err
 	}
 	a.collectPhase(state, members)
@@ -219,51 +219,14 @@ func firstMalformedAdmission(emissions []pool.Emission) error {
 	return rpc.ErrMalformedResponse
 }
 
-// recordDecision folds one completed aggregation into exactly one
-// observability event (decision 0008). It lives here — the call site that
-// owns policies — so the per-attempt Failed flag reuses the resolution's own
-// per-source statement when the policy stated one, instead of a second
-// answer classifier living in the observability seam. Policies without the
-// outcome capability keep the validity-contract classification. The no-op
-// sink skips assembly entirely, keeping the default call path free of
-// event-building costs.
-func (a *Aggregator) recordDecision(started time.Time, method string, decision rpc.Decision, resolveErr error, emissions []pool.Emission, verdicts []rpcengine.SourceVerdict) {
-	if a.rec == observe.Nop {
-		return
-	}
-	event := observe.DecisionEvent{
-		Method:   method,
-		Duration: time.Since(started),
-		Faults:   len(decision.Faults),
-	}
-	if resolveErr != nil {
-		// resolveErr is authoritative: a decision carrying evidence but
-		// rejected (for example by conflict detection) reports "failed"
-		// with Conflict set, never a success class.
-		event.Status = "failed"
-		event.Conflict = errors.Is(resolveErr, rpc.ErrConflict)
-	} else {
-		event.Status = decision.Status.String()
-	}
-	attemptClass := attemptClassifier(verdicts)
-	for _, emission := range emissions {
-		if !emission.Attempted {
-			continue // never acquired a slot: no attempt, no observation
-		}
-		event.Attempts = append(event.Attempts, observe.SourceEvent{
-			Source: emission.Src.Name(),
-			RTT:    emission.RTT,
-			Failed: !attemptClass(emission),
-		})
-	}
-	a.rec.RecordDecision(event)
-}
-
 // attemptClassifier projects the recorded source judgment without calling
 // policy hooks. Missing judgments are internal failures handled at the boundary.
 func attemptClassifier(verdicts []rpcengine.SourceVerdict) func(pool.Emission) bool {
 	index := verdictIndexByID(verdicts)
 	return func(emission pool.Emission) bool {
+		if errors.Is(emission.Response.Err(), rpc.ErrDecisionComplete) {
+			return true
+		}
 		v, ok := index[SourceRefOf(emission.Src).ID]
 		if !ok || v.Method.State == rpc.InterpretationInternalFailure || v.Method.State == rpc.InterpretationExcluded {
 			return true

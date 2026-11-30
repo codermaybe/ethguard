@@ -39,13 +39,5 @@ func DecodeLog(raw json.RawMessage) (ethapi.Log, error) {
 	if err != nil {
 		return ethapi.Log{}, wrapMalformed("decode subscription log", err)
 	}
-	encoded, err := json.Marshal(canonical)
-	if err != nil {
-		return ethapi.Log{}, wrapMalformed("decode subscription log", err)
-	}
-	log, err := ethapi.NewLog(encoded)
-	if err != nil {
-		return ethapi.Log{}, wrapMalformed("decode subscription log", err)
-	}
-	return log, nil
+	return canonical, nil
 }

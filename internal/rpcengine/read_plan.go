@@ -58,28 +58,6 @@ type PendingSpec struct {
 	Pos  int
 }
 
-// ResolverKind names the resolver class a plan drives: strict and
-// call-revert corroborate, while median and local sample without clustering.
-type ResolverKind string
-
-const (
-	ResolverStrict     ResolverKind = "strict"
-	ResolverMedian     ResolverKind = "median"
-	ResolverLocal      ResolverKind = "local"
-	ResolverCallRevert ResolverKind = "call-revert"
-)
-
-// corroboratingResolvers reports whether a resolver class resolves under an
-// invocation's frozen corroboration snapshot, and therefore collects over the
-// fixed voting basis.
-func corroboratingResolvers(kind ResolverKind) bool {
-	switch kind {
-	case ResolverStrict, ResolverCallRevert:
-		return true
-	}
-	return false
-}
-
 // ReadPlan is the explicit execution plan of one read method: the facts the
 // fixed phase pipeline reads, and the resolver value those facts select. The
 // plan carries the method-owned hooks (prepare, admit) and the declared
@@ -97,10 +75,6 @@ type ReadPlan struct {
 	// alternative processed-input contract. Exactly one is executable.
 	Resolver  Resolver
 	Canonical *CanonicalRead
-	// ResolverKind is the declared resolver class. It selects the collection
-	// mode and the resolution entry point; plan validation keeps it and the
-	// resolver value's own capabilities from diverging.
-	ResolverKind ResolverKind
 
 	// Reference declares where the request needs a shared block identity. A zero
 	// value means the read never needs a reference.
@@ -142,7 +116,7 @@ type CanonicalRead struct {
 // ValidateExecution rejects missing or mixed contracts before network work.
 func (p ReadPlan) ValidateExecution() error {
 	if p.Canonical != nil {
-		if p.Resolver != nil || p.Admit != nil || p.Canonical.Process == nil || p.Canonical.Resolver == nil || p.ResolverKind != ResolverStrict || p.Pending.Mode == PendingObserve {
+		if p.Resolver != nil || p.Admit != nil || p.Canonical.Process == nil || p.Canonical.Resolver == nil || p.Pending.Mode == PendingObserve {
 			return fmt.Errorf("rpc: invalid canonical execution for %q: %w", p.Method, rpc.ErrInvalidReadPlan)
 		}
 		return nil
@@ -156,11 +130,16 @@ func (p ReadPlan) ValidateExecution() error {
 	return nil
 }
 
-// Corroborating reports whether the plan resolves under an invocation's
-// frozen corroboration snapshot, and therefore collects over the fixed
-// voting basis. The kind — not a type assertion over a chain — is the
-// declaration.
-func (p ReadPlan) Corroborating() bool { return corroboratingResolvers(p.ResolverKind) }
+// Corroborating reports the execution contract's fixed-basis capability.
+// Canonical execution always corroborates; raw execution uses the resolver's
+// corroborated entry point as its only capability declaration.
+func (p ReadPlan) Corroborating() bool {
+	if p.Canonical != nil {
+		return true
+	}
+	_, ok := p.Resolver.(CorroboratingResolver)
+	return ok
+}
 
 // ApplyReferenceDefault materializes an optional positional reference without
 // changing the caller's parameter slice. It is idempotent and method-agnostic.

@@ -12,7 +12,6 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/rpcengine"
 
-	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/internal/pool"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
@@ -47,7 +46,7 @@ func TestAggregateRejectedEncodingDoesNotChangeVotingBasis(t *testing.T) {
 	defer cancel()
 	for _, floor := range []int{3, 4} {
 		corrob := mustCorroboration(t, rpc.CorroborationMajority, floor)
-		agg := New(sources, corrob, WithPlans(map[string]rpcengine.ReadPlan{method: {Method: method, Resolver: policy, ResolverKind: methods.ResolverStrict}}))
+		agg := New(sources, corrob, WithPlans(map[string]rpcengine.ReadPlan{method: {Method: method, Resolver: policy}}))
 		d, err := agg.Aggregate(ctx, rpc.Request{Method: method})
 		if floor == 3 {
 			if err != nil || d.Status != rpc.Corroborated {

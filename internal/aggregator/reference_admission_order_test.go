@@ -11,7 +11,7 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/internal/rpcengine"
-	"github.com/codermaybe/ethguard/internal/uncertain"
+	"github.com/codermaybe/ethguard/internal/sourcecapture"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
 )
@@ -67,8 +67,8 @@ func TestCanceledMinorityBindingRecordsDecisionCompletion(t *testing.T) {
 	}
 	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: hash.Hex(), Height: 1, Status: rpc.Corroborated}}
 	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage), WithPlans(map[string]rpcengine.ReadPlan{method: planFor(t, method)}))
-	capture := uncertain.NewCollector(uncertain.Config{BudgetBytes: 1 << 20})
-	ctx, cancel := context.WithTimeout(uncertain.WithCollector(t.Context(), capture), 2*time.Second)
+	capture := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1 << 20})
+	ctx, cancel := context.WithTimeout(sourcecapture.WithCollector(t.Context(), capture), 2*time.Second)
 	defer cancel()
 	decision, err := agg.Aggregate(ctx, rpc.Request{Method: method, Params: []any{hash.Hex()}})
 	if err != nil || decision.Status != rpc.Corroborated || ctx.Err() != nil || len(decision.SourceFaults) != 0 {

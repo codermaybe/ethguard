@@ -25,11 +25,6 @@ func gasPriceSpec() MethodSpec {
 
 func gasPriceDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodGasPrice,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Adapter:   "SuggestGasPrice",
 		Alignment: "v1.17.10",
 	}

@@ -28,11 +28,6 @@ func blockTransactionCountByNumberSpec() MethodSpec {
 
 func blockTransactionCountByNumberDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodGetBlockTransactionCountByNumber,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Adapter:   "PendingTransactionCount",
 		Alignment: "v1.17.10",
 	}

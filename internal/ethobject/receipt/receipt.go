@@ -99,7 +99,7 @@ func encodeJSONChecked(value json.RawMessage) (json.RawMessage, error) {
 	if err := json.Unmarshal(fields["logs"], &rows); err != nil || rows == nil {
 		return nil, fmt.Errorf("receipt: logs must be an array")
 	}
-	logs := make([]log.CanonicalLog, len(rows))
+	logs := make([]ethapi.Log, len(rows))
 	for i, row := range rows {
 		item, err := log.EncodeOneJSONChecked(row)
 		if err != nil {
@@ -156,13 +156,13 @@ var zeroHash = common.Hash{}.Hex()
 // checkLogBindings binds every log to the receipt that carries it. Both sides
 // are already canonical, so a mismatch is a source disagreeing with itself
 // rather than two spellings of one value.
-func checkLogBindings(logs []log.CanonicalLog, transactionHash, blockHash string) error {
+func checkLogBindings(logs []ethapi.Log, transactionHash, blockHash string) error {
 	for i, item := range logs {
-		if item.TransactionHash != zeroHash && item.TransactionHash != transactionHash {
+		if string(item.TransactionHash) != zeroHash && string(item.TransactionHash) != transactionHash {
 			return fmt.Errorf("receipt logs[%d]: transactionHash %s does not match receipt transactionHash %s", i, item.TransactionHash, transactionHash)
 		}
-		if item.BlockHash != zeroHash && item.BlockHash != blockHash {
-			return fmt.Errorf("receipt logs[%d]: blockHash %s does not match receipt blockHash %s", i, item.BlockHash, blockHash)
+		if string(*item.BlockHash) != zeroHash && string(*item.BlockHash) != blockHash {
+			return fmt.Errorf("receipt logs[%d]: blockHash %s does not match receipt blockHash %s", i, *item.BlockHash, blockHash)
 		}
 	}
 	return nil
@@ -171,7 +171,7 @@ func checkLogBindings(logs []log.CanonicalLog, transactionHash, blockHash string
 // canonicalBloom builds the bloom of the logs this encoder just produced, so
 // the emitted logsBloom is checked against the value EthGuard ships rather
 // than against a second decoding of the source payload.
-func canonicalBloom(logs []log.CanonicalLog) string {
+func canonicalBloom(logs []ethapi.Log) string {
 	var bloom types.Bloom
 	var address [common.AddressLength]byte
 	var topic [common.HashLength]byte
@@ -179,9 +179,9 @@ func canonicalBloom(logs []log.CanonicalLog) string {
 	for _, item := range logs {
 		// The log encoder already proved the exact widths and hex alphabet.
 		// Decode into fixed storage instead of building a second log tree.
-		_, _ = hex.Decode(address[:], []byte(item.Address[2:]))
+		_, _ = hex.Decode(address[:], []byte((*item.Address)[2:]))
 		bloom.AddWithBuffer(address[:], &scratch)
-		for _, text := range item.Topics {
+		for _, text := range *item.Topics {
 			_, _ = hex.Decode(topic[:], []byte(text[2:]))
 			bloom.AddWithBuffer(topic[:], &scratch)
 		}

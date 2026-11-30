@@ -41,11 +41,6 @@ func getLogsSpec() MethodSpec {
 
 func getLogsDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodGetLogs,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Adapter:   "FilterLogs",
 		Alignment: "v1.17.10",
 	}

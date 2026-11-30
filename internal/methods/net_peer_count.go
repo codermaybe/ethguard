@@ -27,11 +27,6 @@ func peerCountSpec() MethodSpec {
 
 func peerCountDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodPeerCount,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Adapter:   "PeerCount",
 		Alignment: "v1.17.10",
 	}

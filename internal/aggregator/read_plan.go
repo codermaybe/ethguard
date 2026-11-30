@@ -43,13 +43,7 @@ func resolvePlannedInvocation(plan *rpcengine.ReadPlan, snap rpcengine.Corrobora
 	if pendingLocal {
 		return rpcengine.ResolveLocalObservation(plan.Normalize, plan.Resolver, obs)
 	}
-	if plan.Corroborating() {
-		resolver, ok := plan.Resolver.(rpcengine.CorroboratingResolver)
-		if !ok {
-			outcome := rpcengine.UnassessedOutcome(obs)
-			outcome.Decision.Adjudication.Reason = rpc.ReasonInternalFailure
-			return outcome, fmt.Errorf("declared corroborating resolver lacks resolution entry: %w", rpc.ErrInvalidOutcome)
-		}
+	if resolver, ok := plan.Resolver.(rpcengine.CorroboratingResolver); ok {
 		return resolver.ResolveCorroborated(snap, obs)
 	}
 	return plan.Resolver.Resolve(obs)

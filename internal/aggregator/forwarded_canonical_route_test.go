@@ -17,7 +17,7 @@ import (
 	"github.com/codermaybe/ethguard/internal/pool"
 	"github.com/codermaybe/ethguard/internal/projection"
 	nativehttp "github.com/codermaybe/ethguard/internal/transport/http"
-	"github.com/codermaybe/ethguard/internal/uncertain"
+	"github.com/codermaybe/ethguard/internal/sourcecapture"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
@@ -87,9 +87,9 @@ func forwardedCanonicalAggregate(t *testing.T, ctx context.Context, plan rpcengi
 		projector = &recordingEvaluationProjector{delegate: delegate}
 		opts = append(opts, WithProjectors(map[string]rpcengine.ObservationProjector{plan.ProjectorID: projector}))
 	}
-	collector := uncertain.NewCollector(uncertain.Config{BudgetBytes: 1 << 20})
+	collector := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1 << 20})
 	if capture {
-		ctx = uncertain.WithCollector(ctx, collector)
+		ctx = sourcecapture.WithCollector(ctx, collector)
 	}
 	d, err := New(p, shared, opts...).Aggregate(ctx, req)
 	if projector != nil && projector.calls != 0 {

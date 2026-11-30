@@ -80,7 +80,7 @@ func TestTransactionCanonicalRoutePendingKeepsOriginalEvidence(t *testing.T) {
 	if !bytes.Contains(result.Decision.Value, []byte(`"blockTimestamp":null`)) {
 		t.Fatalf("committed value lost the derived timestamp: %s", result.Decision.Value)
 	}
-	for _, source := range result.Uncertain.Raw {
+	for _, source := range result.SourceEvidence.Raw {
 		if bytes.Contains(source.Value, []byte("blockTimestamp")) {
 			t.Fatalf("raw evidence was rewritten with the derived member: %s", source.Value)
 		}

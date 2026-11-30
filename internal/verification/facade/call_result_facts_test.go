@@ -150,13 +150,13 @@ func TestCallResultDeliversMaterialEvenWhenEmpty(t *testing.T) {
 	if !published || err != nil {
 		t.Fatalf("delivery = %v, %v", published, err)
 	}
-	if result.Uncertain == nil {
+	if result.SourceEvidence == nil {
 		t.Fatal("configured evidence was not delivered")
 	}
-	if result.Uncertain.Limit != 1<<20 {
-		t.Fatalf("budget = %d", result.Uncertain.Limit)
+	if result.SourceEvidence.Limit != 1<<20 {
+		t.Fatalf("budget = %d", result.SourceEvidence.Limit)
 	}
-	if len(result.Uncertain.Raw) == 0 {
+	if len(result.SourceEvidence.Raw) == 0 {
 		t.Fatal("raw responses were not retained")
 	}
 }
@@ -285,8 +285,8 @@ func TestCallResultWriteDecisionReachesTheCapture(t *testing.T) {
 	if !published.IsWriteAccepted() || published.WriteDecision.Hash != result.WriteDecision.Hash {
 		t.Fatalf("published decision = %+v", published.WriteDecision)
 	}
-	if published.Uncertain == nil || len(published.Uncertain.Raw) == 0 {
-		t.Fatalf("broadcast material = %+v", published.Uncertain)
+	if published.SourceEvidence == nil || len(published.SourceEvidence.Raw) == 0 {
+		t.Fatalf("broadcast material = %+v", published.SourceEvidence)
 	}
 }
 

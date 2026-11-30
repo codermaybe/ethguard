@@ -24,7 +24,7 @@ import (
 	"github.com/codermaybe/ethguard/internal/pool"
 	"github.com/codermaybe/ethguard/internal/projection"
 	nativehttp "github.com/codermaybe/ethguard/internal/transport/http"
-	"github.com/codermaybe/ethguard/internal/uncertain"
+	"github.com/codermaybe/ethguard/internal/sourcecapture"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
 )
@@ -264,7 +264,7 @@ type receiptRouteHealth struct {
 type receiptRouteRun struct {
 	decision rpc.Decision
 	err      error
-	raw      []uncertain.Response
+	raw      []rpc.CapturedResponse
 	health   map[string]receiptRouteHealth
 }
 
@@ -283,8 +283,8 @@ func receiptRouteAggregate(t *testing.T, plan rpcengine.ReadPlan, members []pool
 	}
 	recorder := &captureRecorder{}
 	agg := New(p, shared, WithRecorder(recorder), WithPlans(map[string]rpcengine.ReadPlan{req.Method: plan}), WithProjectors(map[string]rpcengine.ObservationProjector{methods.ProjectorReceipt: receiptRouteProjector(t)}))
-	collector := uncertain.NewCollector(uncertain.Config{BudgetBytes: 1 << 20})
-	ctx := uncertain.WithCollector(context.Background(), collector)
+	collector := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1 << 20})
+	ctx := sourcecapture.WithCollector(context.Background(), collector)
 	decision, err := agg.Aggregate(ctx, req)
 	if event := oneEvent(t, recorder); event.Faults != len(decision.Faults) {
 		t.Fatalf("event faults = %d, decision faults = %d", event.Faults, len(decision.Faults))

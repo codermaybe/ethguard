@@ -4,12 +4,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/projection"
 	"github.com/codermaybe/ethguard/internal/testkit/coverage"
 )
 
 func TestCanonicalLogEncoderCoversOfficialPaths(t *testing.T) {
-	paths := coverage.JSONPaths(CanonicalLog{})
+	paths := coverage.JSONPaths(ethapi.Log{})
 	declared := []projection.StandardField{{Path: "/*"}}
 	for _, path := range paths {
 		declared = append(declared, projection.StandardField{Path: "/*" + path})

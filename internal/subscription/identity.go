@@ -35,13 +35,13 @@ const (
 
 // PathWitness attests to a hash through verified edges, not to optional JSON fields.
 type PathWitness struct {
-	Session                                               SourceSession
+	Epoch                                                 SourceEpoch
 	ReadSequence, ObservationRevision, EvaluationRevision uint64
 	Tip                                                   AnchorNode
 	Path                                                  []AnchorNode
 }
 type ObjectSupplier struct {
-	Session     SourceSession
+	Epoch       SourceEpoch
 	Acquisition Acquisition
 	RequestID   uint64
 	TargetHash  [32]byte
@@ -110,7 +110,7 @@ type EvidenceBasis struct {
 const (
 	TipChanged AuditKind = iota
 	TipInvalidated
-	SessionDisconnected
+	EpochDisconnected
 	InvalidObject
 	RequestFailed
 	EvaluationReplaced
@@ -120,7 +120,7 @@ const (
 // AuditRecord contains bounded identities and reasons; no raw wire payload is retained.
 type AuditRecord struct {
 	Sequence, ObservationRevision, EvaluationRevision, RequestID uint64
-	Session                                                      SourceSession
+	Epoch                                                        SourceEpoch
 	Previous, Current                                            AnchorNode
 	Kind                                                         AuditKind
 	Reason                                                       AuditReason

@@ -46,10 +46,6 @@ type RPCErrorResolver interface {
 // SingleSourceResolver requests ordered forwarding instead of symmetric fan-out.
 type SingleSourceResolver interface{ SingleSource() bool }
 
-// AgreementResolver identifies deterministic answers that require corroboration
-// at an ethclient-shaped boundary, where callers cannot inspect Selected.
-type AgreementResolver interface{ RequiresAgreement() bool }
-
 // MethodRule records the method-rule index declarations. A resolver declares
 // its value semantics; ReadPlan adds reference and pending semantics.
 //

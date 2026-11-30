@@ -129,7 +129,7 @@ func (c *Client) observe(ctx context.Context, method string, started time.Time, 
 	// Observation is not part of the operation's business conclusion. This also
 	// protects successful broadcasts from being made retryable by a bad sink.
 	defer func() { _ = recover() }()
-	scope := EvidenceScope{SourceEvidenceObserved: result.Uncertain != nil}
+	scope := EvidenceScope{SourceEvidenceObserved: result.SourceEvidence != nil}
 	if result.Decision != nil {
 		scope.Forwarded = result.Decision.Status == rpc.Forwarded
 		scope.ExtensionsObserved = result.Decision.Extensions != nil

@@ -14,7 +14,7 @@ One configured source means Forwarded; multiple sources preserve a fixed majorit
 
 ## Independent observation
 
-Logger, Recorder, and Audit are independent. Each sink has isolated panic handling. Mutable per-call result and attempt carriers are copied before reaching the receiver. There is no per-event goroutine. Sinks must be concurrency safe and return promptly. Explicit synchronous subscription Audit callbacks must not call Close or Unsubscribe. Shared subscription lifecycle logs run on the bounded Status worker; Close does not join a host log handler, so a handler may close its client.
+Logger, Recorder, and Audit are independent. Each sink has isolated panic handling. Mutable per-call result and attempt carriers are copied before reaching the receiver. There is no per-event goroutine. Sinks must be concurrency safe and return promptly. Explicit synchronous subscription Audit callbacks must not call Close or Unsubscribe. Shared subscription lifecycle logs run on the bounded Status worker; Close does not join a host log handler, so a handler may close its client. Canceling outstanding work because a corroborated decision is already complete is not recorded as a failed source attempt; actual communication failures retain their failure classification.
 
 | Signal | Level |
 | --- | --- |
@@ -24,11 +24,11 @@ Logger, Recorder, and Audit are independent. Each sink has isolated panic handli
 
 Subscription events are available through the explicit Audit callback. Native lifecycle logging uses a bounded mailbox per subscription and one client worker, so producer locks do not invoke host log handlers. Slow Audit callbacks can delay stream progress and shutdown. Slow log handlers delay only their own delivery; they do not get an unbounded queue. Very fast terminated subscriptions evicted from the recent-history window may no longer have pending diagnostic logs delivered.
 
-`WithResult` is a single-use context capture. `WithSourceEvidence` retains bounded raw responses only for the requested call. Neither is a global configuration switch. Audit retains full events at the observer's own memory cost. Status never retains raw events, audit graphs, payloads, or original error chains.
+`WithResult` is a single-use context capture. `WithSourceEvidence` retains bounded raw responses in `CallResult.SourceEvidence` only for the requested call. The retained material uses `rpc.SourceEvidence`, `CapturedField`, and `CapturedResponse`; it does not classify the business result as uncertain. Neither capture is a global configuration switch. Audit retains full events at the observer's own memory cost. Status never retains raw events, audit graphs, payloads, or original error chains.
 
 ## Status and diagnostic interpretation
 
-`Status()` takes no context and returns a snapshot without error or network I/O. Slices belong to the caller. It reports the configured mode, closed state, source health, all active streams, and up to 32 recently terminated summaries. Source `idle` means no observations yet; `observed` means there are observations, not proof of current reachability; `degraded` means failure is the latest recorded outcome.
+`Status()` takes no context and returns a snapshot without error or network I/O. Slices belong to the caller. It reports the configured mode, closed state, source health, all active streams, and up to 32 recently terminated summaries. `SourceStatus.Activity` is diagnostic activity: `idle` means no observations yet; `observed` means there are observations, not proof of current reachability; `degraded` means failure is the latest recorded outcome. It is not a physical connection state.
 
 Each logical subscription has one ID across the native owner and optional adapter. Starting is handle creation; Active means a first path has been accepted. Stopped is intentional completion; Failed includes bounded CoreErr and AdapterErr summaries. Native producer failure can leave PendingNative events available to Next; the count decreases during FIFO drain or becomes zero when Close discards them.
 

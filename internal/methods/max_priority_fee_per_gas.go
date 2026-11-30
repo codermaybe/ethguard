@@ -26,11 +26,6 @@ func maxPriorityFeePerGasSpec() MethodSpec {
 
 func maxPriorityFeePerGasDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodMaxPriorityFeePerGas,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Adapter:   "SuggestGasTipCap",
 		Alignment: "v1.17.10",
 	}

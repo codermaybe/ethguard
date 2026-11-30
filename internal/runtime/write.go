@@ -13,7 +13,7 @@ import (
 	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/internal/pool"
 	"github.com/codermaybe/ethguard/internal/rpcengine"
-	"github.com/codermaybe/ethguard/internal/uncertain"
+	"github.com/codermaybe/ethguard/internal/sourcecapture"
 	"github.com/codermaybe/ethguard/rpc"
 	ethereum "github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
@@ -54,7 +54,7 @@ func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte) (*rpc.WriteDecisi
 	if collectErr != nil {
 		faults = append(faults, fmt.Errorf("collect: %w", collectErr))
 	}
-	collector := uncertain.CollectorFromContext(ctx)
+	collector := sourcecapture.CollectorFromContext(ctx)
 	for i := range emissions {
 		emission := &emissions[i]
 		source := aggregator.SourceRefOf(emission.Src)

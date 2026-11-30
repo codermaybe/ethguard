@@ -100,11 +100,6 @@ func getBlockReceiptsSpec() MethodSpec {
 
 func getBlockReceiptsDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodGetBlockReceipts,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Adapter:   "BlockReceipts",
 		Alignment: "v1.17.10",
 	}

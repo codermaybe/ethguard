@@ -4,12 +4,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/projection"
 	"github.com/codermaybe/ethguard/internal/testkit/coverage"
 )
 
 func TestCanonicalFeeHistoryEncoderCoversOfficialPaths(t *testing.T) {
-	paths := coverage.JSONPaths(canonical{})
+	paths := coverage.JSONPaths(ethapi.FeeHistoryResult{})
 	declared := make([]projection.StandardField, len(paths))
 	for i, path := range paths {
 		declared[i] = projection.StandardField{Path: path}

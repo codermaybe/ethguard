@@ -188,13 +188,13 @@ func TestResultCaptureMaterialIsInvocationScopedAndDefensive(t *testing.T) {
 	if !published || err != nil {
 		t.Fatalf("delivery = %v, %v", published, err)
 	}
-	if result.Uncertain == nil || len(result.Uncertain.Raw) != 3 || result.Uncertain.Truncated {
-		t.Fatalf("unexpected material snapshot: %+v", result.Uncertain)
+	if result.SourceEvidence == nil || len(result.SourceEvidence.Raw) != 3 || result.SourceEvidence.Truncated {
+		t.Fatalf("unexpected material snapshot: %+v", result.SourceEvidence)
 	}
-	result.Uncertain.Raw[0].Value[0] = 'X'
+	result.SourceEvidence.Raw[0].Value[0] = 'X'
 	second, _, _ := capture.Result()
-	if len(second.Uncertain.Raw) != 3 || second.Uncertain.Raw[0].Value[0] == 'X' {
-		t.Fatalf("capture exposed mutable response storage: %+v", second.Uncertain)
+	if len(second.SourceEvidence.Raw) != 3 || second.SourceEvidence.Raw[0].Value[0] == 'X' {
+		t.Fatalf("capture exposed mutable response storage: %+v", second.SourceEvidence)
 	}
 }
 

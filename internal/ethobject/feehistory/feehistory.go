@@ -15,20 +15,6 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// feeHistoryModel is one parsed fee-history response. Every quantity is held
-// in canonical wire decimal form ("5", not "0x5") and every ratio has already
-// passed the project's CanonicalRatio gate. The comparison key and the
-// protected value render this one model with their own spellings, so the two
-// outputs can never drift apart on which responses are admitted.
-type feeHistoryModel struct {
-	oldest       string
-	base         []string
-	gas          []string
-	reward       [][]string // nil when the response omitted reward
-	baseBlob     []string   // nil when the response omitted baseFeePerBlobGas
-	blobGasRatio []string   // nil when the response omitted blobGasUsedRatio
-}
-
 // parseFeeHistory validates one response against the fee-history object
 // rules shared by the comparison key and the protected value: oldestBlock is
 // a wire quantity, baseFeePerGas tracks gasUsedRatio length plus one, the
@@ -36,7 +22,7 @@ type feeHistoryModel struct {
 // and track gasUsedRatio length, quantities are canonical wire quantities,
 // and ratios pass the project ratio gate. Bare errors; callers add their own
 // stage prefix.
-func parseFeeHistory(value json.RawMessage) (*feeHistoryModel, error) {
+func parseFeeHistory(value json.RawMessage) (*ethapi.FeeHistoryResult, error) {
 	trimmed := bytes.TrimSpace(value)
 	if len(trimmed) == 0 || trimmed[0] != '{' || bytes.Equal(trimmed, []byte("null")) {
 		return nil, errors.New("expected an object")
@@ -52,7 +38,7 @@ func parseFeeHistory(value json.RawMessage) (*feeHistoryModel, error) {
 	if err := json.Unmarshal(value, &raw); err != nil || len(raw.Oldest) == 0 {
 		return nil, errors.New("malformed response")
 	}
-	oldest, err := ethcodec.NormalizeWireQuantity(raw.Oldest)
+	_, err := ethcodec.CanonicalQuantity(raw.Oldest)
 	if err != nil {
 		return nil, fmt.Errorf("oldestBlock: %w", err)
 	}
@@ -65,36 +51,34 @@ func parseFeeHistory(value json.RawMessage) (*feeHistoryModel, error) {
 	if raw.BlobGasRatio != nil && len(raw.BlobGasRatio) != len(raw.Gas) {
 		return nil, errors.New("blobGasUsedRatio must have gasUsedRatio length")
 	}
-	base := make([]string, len(raw.Base))
 	for i, item := range raw.Base {
-		if base[i], err = ethcodec.NormalizeWireQuantity(item); err != nil {
+		if _, err = ethcodec.CanonicalQuantity(item); err != nil {
 			return nil, fmt.Errorf("baseFeePerGas[%d]: %w", i, err)
 		}
 	}
-	baseBlob := make([]string, len(raw.BaseBlob))
 	for i, item := range raw.BaseBlob {
-		if baseBlob[i], err = ethcodec.NormalizeWireQuantity(item); err != nil {
+		if _, err = ethcodec.CanonicalQuantity(item); err != nil {
 			return nil, fmt.Errorf("baseFeePerBlobGas[%d]: %w", i, err)
 		}
 	}
-	gas := make([]string, len(raw.Gas))
 	for i, item := range raw.Gas {
-		if gas[i], err = canonicalRatio(item); err != nil {
+		number, err := ethcodec.CanonicalRatio(item)
+		if err != nil {
 			return nil, fmt.Errorf("gasUsedRatio[%d]: %w", i, err)
 		}
+		raw.Gas[i] = json.RawMessage(number)
 	}
-	blobGasRatio := make([]string, len(raw.BlobGasRatio))
 	for i, item := range raw.BlobGasRatio {
-		if blobGasRatio[i], err = canonicalRatio(item); err != nil {
+		number, err := ethcodec.CanonicalRatio(item)
+		if err != nil {
 			return nil, fmt.Errorf("blobGasUsedRatio[%d]: %w", i, err)
 		}
+		raw.BlobGasRatio[i] = json.RawMessage(number)
 	}
-	var reward [][]string
 	if raw.Reward != nil {
 		if len(raw.Reward) != len(raw.Gas) {
 			return nil, errors.New("reward must have gasUsedRatio length")
 		}
-		reward = make([][]string, len(raw.Reward))
 		width := -1
 		for i, row := range raw.Reward {
 			if width < 0 {
@@ -102,9 +86,8 @@ func parseFeeHistory(value json.RawMessage) (*feeHistoryModel, error) {
 			} else if len(row) != width {
 				return nil, errors.New("reward rows must have equal length")
 			}
-			reward[i] = make([]string, len(row))
 			for j, item := range row {
-				if reward[i][j], err = ethcodec.NormalizeWireQuantity(item); err != nil {
+				if _, err = ethcodec.CanonicalQuantity(item); err != nil {
 					return nil, fmt.Errorf("reward[%d][%d]: %w", i, j, err)
 				}
 			}
@@ -131,17 +114,21 @@ func parseFeeHistory(value json.RawMessage) (*feeHistoryModel, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := ethapi.NewFeeHistoryResult(prepared); err != nil {
+	model, err := ethapi.NewFeeHistoryResult(prepared)
+	if err != nil {
 		return nil, fmt.Errorf("standard feeHistory result: %w", err)
 	}
-	return &feeHistoryModel{
-		oldest:       oldest,
-		base:         base,
-		gas:          gas,
-		reward:       reward,
-		baseBlob:     baseBlob,
-		blobGasRatio: blobGasRatio,
-	}, nil
+	// The standard number owner may choose exponent notation. The narrower
+	// project gate above fixes fee-history ratios to their historical spelling.
+	for i, number := range raw.Gas {
+		model.GasUsedRatio[i] = ethapi.Number(number)
+	}
+	if model.BlobGasUsedRatio != nil {
+		for i, number := range raw.BlobGasRatio {
+			(*model.BlobGasUsedRatio)[i] = ethapi.Number(number)
+		}
+	}
+	return &model, nil
 }
 
 // Normalize reduces one fee-history response to its comparison key. Quantities
@@ -153,42 +140,45 @@ func Normalize(value json.RawMessage) (string, error) {
 		return "", fmt.Errorf("feeHistory: %w", err)
 	}
 	key := struct {
-		Oldest       string        `json:"oldestBlock"`
-		Base         []string      `json:"baseFeePerGas"`
-		Gas          []json.Number `json:"gasUsedRatio"`
-		Reward       [][]string    `json:"reward,omitempty"`
-		BaseBlob     []string      `json:"baseFeePerBlobGas,omitempty"`
-		BlobGasRatio []json.Number `json:"blobGasUsedRatio,omitempty"`
+		Oldest       string           `json:"oldestBlock"`
+		Base         []string         `json:"baseFeePerGas"`
+		Gas          []ethapi.Number  `json:"gasUsedRatio"`
+		Reward       [][]string       `json:"reward,omitempty"`
+		BaseBlob     []string         `json:"baseFeePerBlobGas,omitempty"`
+		BlobGasRatio *[]ethapi.Number `json:"blobGasUsedRatio,omitempty"`
 	}{
-		Oldest:       model.oldest,
-		Base:         model.base,
-		Gas:          decimalNumbers(model.gas),
-		Reward:       model.reward,
-		BaseBlob:     model.baseBlob,
-		BlobGasRatio: decimalNumbers(model.blobGasRatio),
+		Oldest: quantityDecimal(model.OldestBlock),
+		Base:   quantityDecimals(model.BaseFeePerGas),
+		Gas:    model.GasUsedRatio,
+	}
+	if model.Reward != nil {
+		key.Reward = make([][]string, len(*model.Reward))
+		for i, row := range *model.Reward {
+			key.Reward[i] = quantityDecimals(row)
+		}
+	}
+	if model.BaseFeePerBlobGas != nil {
+		key.BaseBlob = quantityDecimals(*model.BaseFeePerBlobGas)
+	}
+	if model.BlobGasUsedRatio != nil && len(*model.BlobGasUsedRatio) != 0 {
+		key.BlobGasRatio = model.BlobGasUsedRatio
 	}
 	encoded, err := json.Marshal(key)
 	return string(encoded), err
 }
 
-// decimalNumbers renders canonical decimals as JSON numbers for the key.
-func decimalNumbers(values []string) []json.Number {
-	out := make([]json.Number, len(values))
-	for i, value := range values {
-		out[i] = json.Number(value)
-	}
-	return out
+// Decimal rendering belongs only to the standalone historical comparison key.
+func quantityDecimal(value ethapi.Quantity) string {
+	decimal, _ := ethcodec.QuantityDecimal(string(value))
+	return decimal
 }
 
-// canonicalRatio 与生成层共用的规范实现：ethcodec.CanonicalRatio。
-// 0.50 与 0.5 同值；最短形式改变十进制原值时失败。超出 [0,1]、NaN、Inf
-// 在这里就是无效响应，不是另一种编码。
-func canonicalRatio(value json.RawMessage) (string, error) {
-	number, err := ethcodec.CanonicalRatio(value)
-	if err != nil {
-		return "", err
+func quantityDecimals(values []ethapi.Quantity) []string {
+	out := make([]string, len(values))
+	for i, value := range values {
+		out[i] = quantityDecimal(value)
 	}
-	return string(number), nil
+	return out
 }
 
 // ValidateForRequest checks the complete response before binding its validated
@@ -200,37 +190,7 @@ func ValidateForRequest(req rpc.Request, value json.RawMessage) error {
 	if err != nil {
 		return fmt.Errorf("feeHistory: %w", err)
 	}
-	return validateBlockCount(req.Params, len(model.gas))
-}
-
-// ValidateRange binds a fee-history response to the requested block count.
-func ValidateRange(req rpc.Request, value json.RawMessage) error {
-	count, err := requestCount(req.Params)
-	if err != nil || count == 0 {
-		return fmt.Errorf("invalid block count")
-	}
-	var response struct {
-		Oldest       json.RawMessage   `json:"oldestBlock"`
-		BaseBlob     []json.RawMessage `json:"baseFeePerBlobGas"`
-		Gas          []json.RawMessage `json:"gasUsedRatio"`
-		BlobGasRatio []json.RawMessage `json:"blobGasUsedRatio"`
-	}
-	if err := json.Unmarshal(value, &response); err != nil {
-		return fmt.Errorf("malformed response")
-	}
-	if err := compareBlockCount(len(response.Gas), count); err != nil {
-		return err
-	}
-	if response.BaseBlob != nil && len(response.BaseBlob) != len(response.Gas)+1 {
-		return fmt.Errorf("baseFeePerBlobGas length %d does not match gasUsedRatio length %d", len(response.BaseBlob), len(response.Gas))
-	}
-	if response.BlobGasRatio != nil && len(response.BlobGasRatio) != len(response.Gas) {
-		return fmt.Errorf("blobGasUsedRatio length %d does not match gasUsedRatio length %d", len(response.BlobGasRatio), len(response.Gas))
-	}
-	if _, err := ethcodec.NormalizeWireQuantity(response.Oldest); err != nil {
-		return fmt.Errorf("oldestBlock: %w", err)
-	}
-	return nil
+	return validateBlockCount(req.Params, len(model.GasUsedRatio))
 }
 
 func validateBlockCount(params []any, gasLength int) error {

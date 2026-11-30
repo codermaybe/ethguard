@@ -30,11 +30,6 @@ func getTransactionCountSpec() MethodSpec {
 
 func getTransactionCountDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodGetTransactionCount,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Adapter:   "NonceAt",
 		Alignment: "v1.17.10",
 	}

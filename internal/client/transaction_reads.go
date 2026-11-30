@@ -208,6 +208,6 @@ func (c *Client) filterLogsExec(ctx context.Context, q ethapi.FilterQuery) ([]et
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
-	logs, err := typed.DecodeLogs(decision.Value)
+	logs, err := typed.DecodeLogsAdmitted(decision.Value)
 	return logs, CallResult{Decision: decisionOf(decision)}, err
 }

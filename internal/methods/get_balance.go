@@ -30,11 +30,6 @@ func getBalanceSpec() MethodSpec {
 
 func getBalanceDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodGetBalance,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Adapter:   "BalanceAt",
 		Alignment: "v1.17.10",
 	}

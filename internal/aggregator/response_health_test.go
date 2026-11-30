@@ -10,7 +10,6 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/rpcengine"
 
-	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/internal/pool"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
@@ -48,7 +47,7 @@ func responseHealthAggregator(t *testing.T, plan rpcengine.ReadPlan, mode string
 func rawHealthPlan() rpcengine.ReadPlan {
 	return rpcengine.ReadPlan{Resolver: rpcengine.Strict(func(raw json.RawMessage) (string, error) {
 		return string(raw), nil
-	}), ResolverKind: methods.ResolverStrict}
+	})}
 }
 
 func TestResponseHealthMalformedReachesGateWithFixedBasis(t *testing.T) {

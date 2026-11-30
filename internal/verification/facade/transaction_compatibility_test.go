@@ -219,8 +219,8 @@ func TestTransactionCompatibilityWholeKeysAndVendorTransport(t *testing.T) {
 				if d.Diagnostics == nil || len(d.Diagnostics.Residuals)+len(d.Diagnostics.Conflicts) == 0 {
 					t.Fatal("vendor disagreement lost its ancillary diagnostics")
 				}
-				if result.Uncertain == nil || len(businessEvidence(result, method)) != 2 {
-					t.Fatalf("source evidence missing: %+v", result.Uncertain)
+				if result.SourceEvidence == nil || len(businessEvidence(result, method)) != 2 {
+					t.Fatalf("source evidence missing: %+v", result.SourceEvidence)
 				}
 				for _, source := range businessEvidence(result, method) {
 					want := lower

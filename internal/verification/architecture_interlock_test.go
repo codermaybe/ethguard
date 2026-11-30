@@ -187,7 +187,14 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 		case modulePath:
 			rootUsesClient = imports[clientPath]
 			for imp := range imports {
-				if inPackageTree(imp, modulePath+"/internal") && imp != clientPath {
+				if !inPackageTree(imp, modulePath+"/internal") {
+					continue
+				}
+				switch imp {
+				case clientPath, modulePath + "/internal/typed", modulePath + "/internal/subscription":
+					// Explicit client methods, pure decoders and subscription
+					// type/default exports remain a facade, not execution assembly.
+				default:
 					t.Errorf("root facade imports implementation package %s directly", imp)
 				}
 			}
@@ -214,9 +221,9 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 					t.Errorf("rpcengine imports its consumer %s", owner)
 				}
 			}
-		case modulePath + "/internal/uncertain":
+		case modulePath + "/internal/sourcecapture":
 			if imports[modulePath+"/internal/rpcengine"] {
-				t.Error("uncertain imports rpcengine; the collector satisfies the invocation capture port directly")
+				t.Error("sourcecapture imports rpcengine; the collector satisfies the invocation capture port directly")
 			}
 		case modulePath + "/internal/subscription":
 			// The owner orchestrates injected source capabilities. It may use

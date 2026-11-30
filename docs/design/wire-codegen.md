@@ -230,7 +230,7 @@ go run ./internal/wiregen -source-dir /tmp/candidate/spec -manifest internal/exe
 
 这轮明确的接受域收紧包括：`net_version` 拒绝负非零值；FeeHistory 拒绝缺失／null 的 required `gasUsedRatio`，拒绝 `reward` 内 null 行。FeeHistory 可选字段的整体 null-as-absence、旧成员拼写和无关字段投影保留；这些属于具名兼容，不能伪称官方 schema 本身允许。`+1`、冗余零与负零等非负等价 net_version 拼写仍可前置转换，typed 可表示范围另验。
 
-AccessList 与 FeeHistory 在有限兼容后执行完整结果根；AccessList 使用上述生成值验证，FeeHistory 保持 JSON 根构造。共享 Log 的 `Validate` 仍是旧方法必填／字段校验，`EncodeOne` 在构造 canonical 候选后执行完整 `NewLog`；GetLogs 的 Encode 路线使用逐项 Log 构造器和数组业务合同，不宣称执行了完整 GetLogs 方法根；不能只调用 Validate 就宣称完整 Log root 消费。交易、区块、收据及 nullable/数组外层分别按实际入口核对，不以“用了字段类型”替代 root，也不把 reference/header 范围写成完整 Block。
+AccessList 与 FeeHistory 在有限兼容后执行完整结果根；AccessList 使用生成值验证，FeeHistory 保留 JSON 根构造后的标准模型。共享 Log 的 `Validate` 保留方法必填／字段校验，`EncodeOne` 在规范候选上执行完整 `NewLog` 并交付该标准值；raw typed 复用此检查产物，已准入结果仅做 JSON 安全门与标准模型投影。GetLogs 的 Encode 路线使用逐项 Log 构造器和数组业务合同，不宣称执行了完整 GetLogs 方法根；不能只调用 Validate 就宣称完整 Log root 消费。交易、区块、收据及 nullable/数组外层分别按实际入口核对，不以“用了字段类型”替代 root，也不把 reference/header 范围写成完整 Block。
 
 更多方法限制和发布行为说明仍归 [方法合同](method-contracts.md)、[返回值合同](return-value-design.md) 和 [路线图](project-roadmap.md)。新增收紧必须在消费审计与发布说明显式列出。
 

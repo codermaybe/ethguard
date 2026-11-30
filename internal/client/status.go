@@ -26,8 +26,9 @@ type StatusReport struct {
 // SourceStatus reuses existing health counters without retaining error chains.
 // Health.LastError is nil; LastError contains the bounded diagnostic text.
 type SourceStatus struct {
-	Source    rpc.SourceRef
-	State     string
+	Source rpc.SourceRef
+	// Activity summarizes historical request health, not connection readiness.
+	Activity  string
 	Health    observe.HealthSnapshot
 	LastError string
 }
@@ -60,7 +61,7 @@ func (c *Client) Status() StatusReport {
 					state = "degraded"
 				}
 			}
-			report.Sources = append(report.Sources, SourceStatus{Source: source.Source, State: state, Health: health, LastError: lastError})
+			report.Sources = append(report.Sources, SourceStatus{Source: source.Source, Activity: state, Health: health, LastError: lastError})
 		}
 	}
 	if c.subscriptionStatus != nil {
@@ -82,7 +83,7 @@ func statusError(err error) (out ErrorSummary) {
 	switch {
 	case errors.Is(err, ErrReorgDetected):
 		out.Code = "reorg"
-	case errors.Is(err, ErrHeadMemoryBudget):
+	case errors.Is(err, sub.ErrMemoryBudget):
 		out.Code = "memory_budget"
 	case errors.Is(err, ErrPoolClosed):
 		out.Code = "pool_closed"
@@ -90,7 +91,7 @@ func statusError(err error) (out ErrorSummary) {
 		out.Code = "canceled"
 	case errors.Is(err, context.DeadlineExceeded):
 		out.Code = "deadline"
-	case errors.Is(err, ErrHeadRecoveryExhausted):
+	case errors.Is(err, sub.ErrRecoveryExhausted):
 		out.Code = "recovery_exhausted"
 	}
 	message := err.Error()

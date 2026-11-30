@@ -64,8 +64,8 @@ type HeadEvent struct {
 	Audit      AuditRange
 }
 type headFetchTarget struct {
-	source  Source
-	session SourceSession
+	source Source
+	epoch  SourceEpoch
 }
 type headFetch struct {
 	request      ObjectRequest
@@ -91,7 +91,7 @@ type HeadSubscription struct {
 	budget          *AtomicMemoryBudget
 	arena           *PayloadArena
 	tracker         *HeadTracker
-	sessions        *SessionGate
+	epochs          *EpochGate
 	sources         []Source
 	policy          HeadSubscriptionPolicy
 	mu              sync.Mutex
@@ -246,7 +246,7 @@ func (s *HeadSubscription) reapWork() {
 	}
 	s.fetches = nil
 	s.tracker.Close()
-	s.sessions.Close()
+	s.epochs.Close()
 	s.sources = nil
 	s.sample = nil
 	s.fixedRelease()
@@ -290,7 +290,7 @@ func startNewHeadSubscription(ownerCtx, setupCtx context.Context, sources []Sour
 		members[i] = p.ID()
 	}
 	budget := NewMemoryBudget(policy.MemoryBytes)
-	// Admit fixed source/session slots, owned control channels and task control
+	// Admit fixed source/epoch slots, owned control channels and task control
 	// allowance before creating the subscription's goroutines.
 	fixedBytes, err := headSubscriptionFixedBytes(uint64(len(sources)))
 	if err != nil {
@@ -305,14 +305,14 @@ func startNewHeadSubscription(ownerCtx, setupCtx context.Context, sources []Sour
 		fixedRelease()
 		return nil, err
 	}
-	sessions, err := NewSessionGate(members)
+	epochs, err := NewEpochGate(members)
 	if err != nil {
 		tracker.Close()
 		fixedRelease()
 		return nil, err
 	}
 	life, cancel := context.WithCancel(ownerCtx)
-	s := &HeadSubscription{progress: observerFrom(setupCtx), life: life, cancel: cancel, done: make(chan struct{}), terminated: make(chan struct{}), watcherDone: make(chan struct{}), queue: NewEventQueue(budget), budget: budget, arena: NewPayloadArena(budget), tracker: tracker, sessions: sessions, sources: append([]Source(nil), sources...), policy: policy, wake: make(chan struct{}, 1), gateDuration: policy.Gate.Initial, sourceProducers: len(sources), sampleWake: make(chan struct{}, 1), fixedRelease: fixedRelease}
+	s := &HeadSubscription{progress: observerFrom(setupCtx), life: life, cancel: cancel, done: make(chan struct{}), terminated: make(chan struct{}), watcherDone: make(chan struct{}), queue: NewEventQueue(budget), budget: budget, arena: NewPayloadArena(budget), tracker: tracker, epochs: epochs, sources: append([]Source(nil), sources...), policy: policy, wake: make(chan struct{}, 1), gateDuration: policy.Gate.Initial, sourceProducers: len(sources), sampleWake: make(chan struct{}, 1), fixedRelease: fixedRelease}
 	basis := tracker.Basis()
 	s.progress.report(Progress{Stage: "basis", Required: basis.Quorum, Basis: len(basis.Members)})
 	s.mu.Lock()
@@ -338,7 +338,7 @@ func startNewHeadSubscription(ownerCtx, setupCtx context.Context, sources []Sour
 func headSubscriptionFixedBytes(sources uint64) (uint64, error) {
 	const (
 		controlBytes = uint64(16384) // Owned control channels and shared task bookkeeping.
-		sourceBytes  = uint64(4608)  // Source/session slots and producer task allowance per member.
+		sourceBytes  = uint64(4608)  // Source/epoch slots and producer task allowance per member.
 	)
 	bytes := uint64(unsafe.Sizeof(HeadSubscription{})) + controlBytes
 	if sources > (^uint64(0)-bytes)/sourceBytes {
@@ -358,30 +358,24 @@ func (s *HeadSubscription) runSource(source Source) {
 		defer s.mu.Unlock()
 		s.sourceProducers--
 		if s.sourceProducers == 0 && !s.stopping {
-			s.finishLocked(fmt.Errorf("ethguard: all head source sessions ended"))
+			s.finishLocked(fmt.Errorf("ethguard: all head source attempts ended"))
 		}
 	}
 	defer exhaust()
 	for {
-		session, admitted := s.admitSourceSession(source.ID())
+		epoch, admitted := s.admitSourceEpoch(source.ID())
 		if !admitted {
 			return
 		}
-		var inner transport.Subscription
-		var err error
-		if bounded, ok := source.(transport.BoundedSubscriber); ok {
-			inner, err = bounded.SubscribeBounded(s.life, transport.NotificationPolicy{Messages: s.policy.WireMessages, Bytes: s.policy.WireBytes, MaxMessageBytes: s.policy.MaxMessageBytes, Reserve: s.budget.Reserve}, "newHeads")
-		} else {
-			err = fmt.Errorf("head source %s lacks bounded subscription capability", source.ID())
-		}
+		inner, err := source.SubscribeBounded(s.life, transport.NotificationPolicy{Messages: s.policy.WireMessages, Bytes: s.policy.WireBytes, MaxMessageBytes: s.policy.MaxMessageBytes, Reserve: s.budget.Reserve}, "newHeads")
 		setupFailed := err != nil
 		if err == nil {
 			err = s.life.Err()
 			if err == nil {
-				err = s.readSource(session, inner)
+				err = s.readSource(epoch, inner)
 			}
 		}
-		s.disconnectNow(session, err, setupFailed)
+		s.disconnectNow(epoch, err, setupFailed)
 		s.mu.Lock()
 		retry := !s.stopping && s.policy.RetryDelay > 0
 		s.mu.Unlock()
@@ -399,41 +393,41 @@ func (s *HeadSubscription) runSource(source Source) {
 	}
 }
 
-// admitSourceSession serializes stopping, generation opening and tracker
-// binding. Once admitted, an in-flight Subscribe may finish after cancellation;
+// admitSourceEpoch serializes stopping, attempt opening and tracker binding.
+// Once admitted, in-flight SubscribeBounded may finish after cancellation;
 // runSource still owns that returned inner and joins its cleanup.
-func (s *HeadSubscription) admitSourceSession(sourceID string) (SourceSession, bool) {
+func (s *HeadSubscription) admitSourceEpoch(sourceID string) (SourceEpoch, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.stopping {
-		return SourceSession{}, false
+		return SourceEpoch{}, false
 	}
 	if s.life.Err() != nil {
 		s.finishLocked(nil)
-		return SourceSession{}, false
+		return SourceEpoch{}, false
 	}
-	session, err := s.sessions.Open(sourceID)
+	epoch, err := s.epochs.Open(sourceID)
 	if err == nil {
-		err = s.tracker.Bind(session, time.Now())
+		err = s.tracker.Bind(epoch, time.Now())
 	}
 	if err != nil {
-		s.sessions.Retire(session)
+		s.epochs.Retire(epoch)
 		s.finishLocked(err)
-		return SourceSession{}, false
+		return SourceEpoch{}, false
 	}
 	s.driveLocked(time.Now())
 	if s.stopping {
-		s.sessions.Retire(session)
-		return SourceSession{}, false
+		s.epochs.Retire(epoch)
+		return SourceEpoch{}, false
 	}
-	return session, true
+	return epoch, true
 }
-func (s *HeadSubscription) disconnectNow(session SourceSession, cause error, setup bool) {
+func (s *HeadSubscription) disconnectNow(epoch SourceEpoch, cause error, setup bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Retire content suppliers before cleanup can block. The gate's generation
-	// check prevents a late disconnect from invalidating a replacement session.
-	s.sessions.Retire(session)
+	// check prevents a late disconnect from invalidating a replacement epoch.
+	s.epochs.Retire(epoch)
 	if s.stopping {
 		return
 	}
@@ -454,13 +448,13 @@ func (s *HeadSubscription) disconnectNow(session SourceSession, cause error, set
 	case setup:
 		reason = ReasonSourceSetupFailure
 	}
-	if err := s.tracker.Disconnect(session, time.Now(), reason); err != nil {
+	if err := s.tracker.Disconnect(epoch, time.Now(), reason); err != nil {
 		s.finishLocked(err)
 		return
 	}
 	s.driveLocked(time.Now())
 }
-func (s *HeadSubscription) readSource(session SourceSession, inner transport.Subscription) error {
+func (s *HeadSubscription) readSource(epoch SourceEpoch, inner transport.Subscription) error {
 	events, errs := inner.Events(), inner.Err()
 	var sequence uint64
 	var terminal error
@@ -480,7 +474,7 @@ func (s *HeadSubscription) readSource(session SourceSession, inner transport.Sub
 				events = nil
 				continue
 			}
-			if (event.SourceID != "" && event.SourceID != session.SourceID) || (event.Generation != 0 && event.Generation != session.Generation) {
+			if (event.SourceID != "" && event.SourceID != epoch.SourceID) || (event.Generation != 0 && event.Generation != epoch.Generation) {
 				if event.Release != nil {
 					event.Release()
 				}
@@ -511,17 +505,17 @@ func (s *HeadSubscription) readSource(session SourceSession, inner transport.Sub
 					if errors.Is(decodeErr, transport.ErrBodyTooLarge) {
 						reason = ReasonMessageTooLarge
 					}
-					err = s.tracker.Reject(session, sequence, now, reason)
+					err = s.tracker.Reject(epoch, sequence, now, reason)
 				}
 			} else {
-				err = s.tracker.Observe(TipObservation{Session: session, ReadSequence: sequence, Node: node, Header: lease}, now)
+				err = s.tracker.Observe(TipObservation{Epoch: epoch, ReadSequence: sequence, Node: node, Header: lease}, now)
 				if errors.Is(err, ErrInvalidCandidate) {
-					err = s.tracker.Reject(session, sequence, now)
+					err = s.tracker.Reject(epoch, sequence, now)
 				} else if err == nil {
 					s.progress.report(Progress{Stage: "source", At: now})
 				}
 			}
-			if err != nil && !errors.Is(err, ErrSessionStale) && !errors.Is(err, ErrReadSequence) {
+			if err != nil && !errors.Is(err, ErrEpochStale) && !errors.Is(err, ErrReadSequence) {
 				s.finishLocked(err)
 			} else {
 				s.driveLocked(now)
@@ -611,7 +605,7 @@ func (s *HeadSubscription) startFetchLocked(r ObjectRequest, now time.Time) {
 	ctx, cancel := context.WithCancel(s.life)
 	f := &headFetch{request: r, ctx: ctx, cancel: cancel, release: release}
 	for _, source := range s.sources {
-		session, err := s.sessions.Current(source.ID())
+		session, err := s.epochs.Current(source.ID())
 		if err == nil {
 			f.targets = append(f.targets, headFetchTarget{source, session})
 		}
@@ -701,7 +695,7 @@ func (s *HeadSubscription) fetchOne(f *headFetch, target headFetchTarget) {
 		return
 	}
 	now := time.Now()
-	if err2 := s.sessions.Accept(target.session); err2 != nil {
+	if err2 := s.epochs.Accept(target.epoch); err2 != nil {
 		lease.Release()
 		lease = PayloadLease{}
 		err = err2
@@ -714,8 +708,8 @@ func (s *HeadSubscription) fetchOne(f *headFetch, target headFetchTarget) {
 	if errors.Is(err, context.DeadlineExceeded) {
 		reason = ReasonRequestTimeout
 	}
-	acceptErr := s.tracker.AcceptObject(ObjectResult{Request: f.request, Session: target.session, Node: node, Header: lease, Err: err, Reason: reason}, now)
-	if acceptErr != nil && !errors.Is(acceptErr, ErrSessionStale) && !errors.Is(acceptErr, ErrStaleAttempt) {
+	acceptErr := s.tracker.AcceptObject(ObjectResult{Request: f.request, Epoch: target.epoch, Node: node, Header: lease, Err: err, Reason: reason}, now)
+	if acceptErr != nil && !errors.Is(acceptErr, ErrEpochStale) && !errors.Is(acceptErr, ErrStaleAttempt) {
 		s.finishLocked(acceptErr)
 		return
 	}

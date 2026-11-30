@@ -71,12 +71,11 @@ func eventBenchResolution(b *testing.B, sources []*pool.Source) (rpcengine.Resol
 func benchmarkDecisionEventAssembly(b *testing.B, rec observe.Recorder) {
 	sources := eventBenchFleet(b)
 	_, decision, emissions, verdicts := eventBenchResolution(b, sources)
-	agg := New(fixedPool(b), rpcengine.Corroboration{Floor: 1}, WithRecorder(rec))
 	started := time.Now()
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		agg.recordDecision(started, "eth_getBalance", decision, nil, emissions, verdicts)
+		RecordRound(rec, started, "eth_getBalance", decision, nil, emissions, verdicts)
 	}
 }
 

@@ -26,11 +26,6 @@ func chainIDSpec() MethodSpec {
 
 func chainIDDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodChainID,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Adapter:   "ChainID",
 		Alignment: "v1.17.10",
 	}

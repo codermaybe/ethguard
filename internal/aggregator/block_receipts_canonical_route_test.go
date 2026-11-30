@@ -21,7 +21,7 @@ import (
 	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/internal/pool"
 	"github.com/codermaybe/ethguard/internal/projection"
-	"github.com/codermaybe/ethguard/internal/uncertain"
+	"github.com/codermaybe/ethguard/internal/sourcecapture"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
 )
@@ -135,8 +135,8 @@ func blockReceiptsRouteAggregate(t *testing.T, plan rpcengine.ReadPlan, members 
 	}
 	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: fields.BlockHash, Height: height, Status: rpc.Corroborated}}
 	agg := New(p, shared, WithReferenceStage(stage), WithRecorder(recorder), WithPlans(map[string]rpcengine.ReadPlan{req.Method: plan}), WithProjectors(map[string]rpcengine.ObservationProjector{methods.ProjectorBlockReceipts: projector}))
-	collector := uncertain.NewCollector(uncertain.Config{BudgetBytes: 1 << 20})
-	decision, err := agg.Aggregate(uncertain.WithCollector(context.Background(), collector), req)
+	collector := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1 << 20})
+	decision, err := agg.Aggregate(sourcecapture.WithCollector(context.Background(), collector), req)
 	if event := oneEvent(t, recorder); event.Faults != len(decision.Faults) {
 		t.Fatalf("event faults = %d, decision faults = %d", event.Faults, len(decision.Faults))
 	}

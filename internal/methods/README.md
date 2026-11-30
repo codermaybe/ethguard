@@ -1,6 +1,6 @@
 # RPC method ownership
 
-Each registered read method owns its RPC name, MethodSpec, read-only descriptor, preparation, finite whole-key compatibility and request binding in its own method file. Public signatures remain on root Client/EthClient. Specs and Catalog collect those definitions; they do not expand a second configuration table.
+Each registered read method owns its RPC name, MethodSpec, preparation, finite whole-key compatibility and request binding in its own method file. One enumerable spec inventory produces Specs, Catalog and RegisteredNames. Per-method adapter, alignment and notes describe independent facts; registration, read authorization and algorithm labels are not maintained as a second handwritten policy table. Public signatures remain on root Client and ethadapter.Client.
 
 Methods reuse object integrity and canonical representation from internal/ethobject, generated models from ethapi, and scalar/JSON primitives from internal/ethcodec, and comparison masks from internal/ethobject/wiremask. A method does not call another method's private preparation or correction. No extra compatibility rule means no empty switch is required.
 
@@ -8,4 +8,4 @@ The by-hash transaction's finite timestamp derivation and the in-block method's 
 
 Current knowledge ownership and route assembly: [topology](../../docs/design/codebase-topology.md). Whole-key rules, algorithm protection and open acceptance-domain issues: [method contracts](../../docs/design/method-contracts.md). Registered behavior and exact generated index are checked through [verification](../../docs/design/method-verification-pipeline.md).
 
-The public generated-model migration is complete. Internal handwritten FeeHistory, AccessList and Log candidates are recorded for the code phase after the documentation checkpoint; this README does not authorize their replacement or a second registry/helper framework.
+FeeHistory, AccessList and Log object owners retain generated ethapi values rather than parallel official-field models. Private comparison-key views retain their own algorithm semantics; sharing a model does not remove method-specific required/null, alias, ratio or request-binding checks.

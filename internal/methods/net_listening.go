@@ -28,11 +28,6 @@ func listeningSpec() MethodSpec {
 
 func listeningDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodListening,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Alignment: "v1.17.10",
 		Notes:     "No typed method; the full decision comes from Client.Call(\"net_listening\").",
 	}

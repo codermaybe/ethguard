@@ -32,11 +32,6 @@ func getBlockByHashSpec() MethodSpec {
 
 func getBlockByHashDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodGetBlockByHash,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Adapter:   "BlockByHash",
 		Alignment: "v1.17.10",
 	}

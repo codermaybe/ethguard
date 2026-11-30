@@ -26,7 +26,7 @@ func newTracker(t testing.TB, retained int) (*HeadTracker, *EventQueue, *AtomicM
 		t.Fatal(err)
 	}
 	for _, id := range []string{"a", "b", "c"} {
-		if err := tr.Bind(SourceSession{id, 1}, time.Unix(0, 0)); err != nil {
+		if err := tr.Bind(SourceEpoch{id, 1}, time.Unix(0, 0)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -132,7 +132,7 @@ func observeTip(t testing.TB, tr *HeadTracker, id string, seq uint64, n AnchorNo
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.Observe(TipObservation{Session: SourceSession{id, 1}, ReadSequence: seq, Node: n, Header: p}, time.Unix(0, int64(seq))); err != nil {
+	if err := tr.Observe(TipObservation{Epoch: SourceEpoch{id, 1}, ReadSequence: seq, Node: n, Header: p}, time.Unix(0, int64(seq))); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -228,18 +228,18 @@ func TestHeadTrackerFixedModesAndStrictMajority(t *testing.T) {
 	}
 }
 
-func TestHeadTrackerRejectsOldSessionAndNonIncreasingReadSequence(t *testing.T) {
+func TestHeadTrackerRejectsOldEpochAndNonIncreasingReadSequence(t *testing.T) {
 	tr, _, _ := newTracker(t, 8)
 	n := chainNode(100, 1, AnchorNode{})
 	observeTip(t, tr, "a", 2, n)
-	if err := tr.Observe(TipObservation{Session: SourceSession{"a", 1}, ReadSequence: 2, Node: n}, time.Unix(0, 3)); !errors.Is(err, ErrReadSequence) {
+	if err := tr.Observe(TipObservation{Epoch: SourceEpoch{"a", 1}, ReadSequence: 2, Node: n}, time.Unix(0, 3)); !errors.Is(err, ErrReadSequence) {
 		t.Fatalf("duplicate read sequence: %v", err)
 	}
-	if err := tr.Bind(SourceSession{"a", 2}, time.Unix(0, 4)); err != nil {
+	if err := tr.Bind(SourceEpoch{"a", 2}, time.Unix(0, 4)); err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.Observe(TipObservation{Session: SourceSession{"a", 1}, ReadSequence: 3, Node: n}, time.Unix(0, 5)); !errors.Is(err, ErrSessionStale) {
-		t.Fatalf("old session accepted: %v", err)
+	if err := tr.Observe(TipObservation{Epoch: SourceEpoch{"a", 1}, ReadSequence: 3, Node: n}, time.Unix(0, 5)); !errors.Is(err, ErrEpochStale) {
+		t.Fatalf("old epoch accepted: %v", err)
 	}
 	if tr.tips["a"].valid {
 		t.Fatal("reconnect inherited old support")
@@ -296,7 +296,7 @@ func supplyObject(t testing.TB, tr *HeadTracker, r *ObjectRequest, node AnchorNo
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.AcceptObject(ObjectResult{Request: *r, Session: SourceSession{"c", 1}, Node: node, Header: p}, time.Unix(0, 50)); err != nil {
+	if err := tr.AcceptObject(ObjectResult{Request: *r, Epoch: SourceEpoch{"c", 1}, Node: node, Header: p}, time.Unix(0, 50)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -463,21 +463,21 @@ func TestWitnessReplacementReusesRecoveryAndFreezesNewSnapshot(t *testing.T) {
 	if err != nil || p != nil || r == nil {
 		t.Fatalf("recovery %v %v %v", p, r, err)
 	}
-	if err := tr.Disconnect(SourceSession{"b", 1}, time.Unix(0, 21)); err != nil {
+	if err := tr.Disconnect(SourceEpoch{"b", 1}, time.Unix(0, 21)); err != nil {
 		t.Fatal(err)
 	}
 	observeTip(t, tr, "c", 1, two)
 	supplyObject(t, tr, r, one)
 	e := commitReady(t, tr, q)
-	if len(e.Evaluation.Witnesses) != 2 || e.Evaluation.Witnesses[1].Session.SourceID != "c" {
+	if len(e.Evaluation.Witnesses) != 2 || e.Evaluation.Witnesses[1].Epoch.SourceID != "c" {
 		t.Fatalf("stale witnesses %+v", e.Evaluation)
 	}
-	if e.Delta.Appended[0].ObjectSupplier.Session.SourceID != "c" {
+	if e.Delta.Appended[0].ObjectSupplier.Epoch.SourceID != "c" {
 		t.Fatal("object supplier missing")
 	}
 	found := false
 	for a := range e.Audit.All() {
-		if a.Kind == SessionDisconnected {
+		if a.Kind == EpochDisconnected {
 			found = true
 		}
 	}
@@ -587,10 +587,10 @@ func TestAuditDeadlineUsesOldestFactAndNonObservationRecordsUseCurrentRevision(t
 	if err := tr.GateExpired(start.Add(8 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.audit(RequestFailed, SourceSession{"b", 1}, AnchorNode{}, AnchorNode{}, 9, start.Add(9*time.Second)); err != nil {
+	if err := tr.audit(RequestFailed, SourceEpoch{"b", 1}, AnchorNode{}, AnchorNode{}, 9, start.Add(9*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.audit(EvaluationReplaced, SourceSession{}, first, first, 0, start.Add(9*time.Second)); err != nil {
+	if err := tr.audit(EvaluationReplaced, SourceEpoch{}, first, first, 0, start.Add(9*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	for a := tr.auditFirst; a != nil; a = a.next {

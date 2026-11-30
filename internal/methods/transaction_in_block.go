@@ -31,11 +31,6 @@ func transactionInBlockSpec() MethodSpec {
 
 func transactionInBlockDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodGetTransactionByBlockHashAndIndex,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Adapter:   "TransactionInBlock",
 		Alignment: "v1.17.10",
 	}

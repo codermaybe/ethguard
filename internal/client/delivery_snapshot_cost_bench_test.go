@@ -37,13 +37,13 @@ func deliveryResultFixture() CallResult {
 			Prepared: &rpc.PreparedRequest{Method: "eth_getBalance", Params: json.RawMessage(`["0x0000000000000000000000000000000000000dad","latest"]`)},
 			Faults:   []error{faultFixture("source timed out")},
 		},
-		Uncertain: &UncertainResult{
-			Raw: []UncertainResponse{
+		SourceEvidence: &rpc.SourceEvidence{
+			Raw: []rpc.CapturedResponse{
 				{Stage: "response", Method: "eth_getBlockByNumber", Source: sourceRefFixture("a"), Value: json.RawMessage(`{"number":"0x10","hash":"0x1111"}`)},
 				{Stage: "response", Method: "eth_getBlockByNumber", Source: sourceRefFixture("b"), Value: json.RawMessage(`{"number":"0x10","hash":"0x1111"}`)},
 				{Stage: "dependency", Method: "eth_getUncleByBlockHashAndIndex", Source: sourceRefFixture("a"), Value: json.RawMessage(`{"number":"0xf"}`)},
 			},
-			Fields: []UncertainField{
+			Fields: []rpc.CapturedField{
 				{Stage: "response", Method: "eth_getBlockByNumber", Source: sourceRefFixture("a"), Path: "number", Value: json.RawMessage(`"0x10"`)},
 				{Stage: "response", Method: "eth_getBlockByNumber", Source: sourceRefFixture("b"), Path: "hash", Value: json.RawMessage(`"0x1111"`)},
 			},
@@ -69,7 +69,7 @@ func BenchmarkDeliveryCallResultClone(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if clone := result.Clone(); clone.Decision == nil || clone.Uncertain == nil {
+		if clone := result.Clone(); clone.Decision == nil || clone.SourceEvidence == nil {
 			b.Fatal("clone lost a fact")
 		}
 	}

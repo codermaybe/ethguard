@@ -33,11 +33,6 @@ func createAccessListSpec() MethodSpec {
 
 func createAccessListDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodCreateAccessList,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Alignment: "v1.17.10",
 	}
 }

@@ -349,11 +349,11 @@ func TestSimulateV1InnerCallFailureRemainsAResult(t *testing.T) {
 		t.Fatal("unmodeled error.data was injected into the generated failure projection")
 	}
 	captured, published, err := capture.Result()
-	if err != nil || !published || captured.Uncertain == nil {
-		t.Fatalf("raw simulation evidence published=%v err=%v uncertain-present=%v", published, err, captured.Uncertain != nil)
+	if err != nil || !published || captured.SourceEvidence == nil {
+		t.Fatalf("raw simulation evidence published=%v err=%v uncertain-present=%v", published, err, captured.SourceEvidence != nil)
 	}
-	var simulationEvidence []ethguard.UncertainResponse
-	for _, source := range captured.Uncertain.Raw {
+	var simulationEvidence []rpc.CapturedResponse
+	for _, source := range captured.SourceEvidence.Raw {
 		if source.Method == methods.MethodSimulateV1 {
 			simulationEvidence = append(simulationEvidence, source)
 		}

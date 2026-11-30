@@ -14,9 +14,9 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// This is the original admission composition, retained as an independent
-// behavior oracle for the shared-model path. Normalize and ValidateRange keep
-// their original contracts and remain independently callable.
+// Retain normalization before request admission as a behavior oracle for the
+// direct admission path: dropping the redundant normalization pass must not
+// change acceptance or failure precedence.
 func admitFeeHistoryViaNormalizedKey(_ context.Context, req rpc.Request, value json.RawMessage, _ rpc.AdmissionCaller) (json.RawMessage, error) {
 	if err := validateFeeHistoryRequest(req); err != nil {
 		return nil, fmt.Errorf("%w: %v", rpc.ErrInvalidRequest, err)
@@ -24,7 +24,7 @@ func admitFeeHistoryViaNormalizedKey(_ context.Context, req rpc.Request, value j
 	if _, err := normalizeFeeHistory(value); err != nil {
 		return nil, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
 	}
-	if err := feehistory.ValidateRange(req, value); err != nil {
+	if err := feehistory.ValidateForRequest(req, value); err != nil {
 		return nil, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
 	}
 	if err := validateFeeHistoryRewardWidth(req, value); err != nil {

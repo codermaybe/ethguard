@@ -272,7 +272,7 @@ func FromGethFilterQuery(q ethereum.FilterQuery) (ethapi.FilterQuery, Conversion
 | 通道 | 归属与行为 |
 |---|---|
 | **外层 `ethguard.WithResult(ctx)`** | `ethadapter` 内部直接调用 `*ethguard.Client` 原生方法直接获取 `CallResult`，**不在同一 context key 上重套 `WithResult`**。外层 capture 永远只记录核心调用的真实结果：若核心成功但 adapter 后置转换失败，外层 capture 仍记录核心成功，adapter 向调用方返回转换错误。 |
-| **`ethadapter.WithAudit` / `WithLogger`** | 接收统一 `AuditEvent`（覆盖转换前失败、核心调用结果、转换后省略 `ConversionReport`、转换失败、订阅终态）：明确分开 `CallResult`（核心裁决/证据）、`ConversionReport`（结构性省略清单，如 `*types.Transaction` 不携带 `BlockHash`/`From`）、`AdapterErr`（适配层错误）与 `EvidenceScope`（明确标示当前是否有 `Extensions` / `Uncertain` 可见——Forwarded 模式下 `Extensions == nil` 绝不宣称“已证明无 provider 扩展损失”）。 |
+| **`ethadapter.WithAudit` / `WithLogger`** | 接收统一 `AuditEvent`（覆盖转换前失败、核心调用结果、转换后省略 `ConversionReport`、转换失败、订阅终态）：明确分开 `CallResult`（核心裁决/证据）、`ConversionReport`（结构性省略清单，如 `*types.Transaction` 不携带 `BlockHash`/`From`）、`AdapterErr`（适配层错误）与 `EvidenceScope`（明确标示当前是否有 `Extensions` / `SourceEvidence` 可见——Forwarded 模式下 `Extensions == nil` 绝不宣称“已证明无 provider 扩展损失”）。 |
 | **未配置审计时** | 零额外 `AuditEvent` 分配与记录开销（诚实声明：不开审计不交付省略报告）。 |
 | **观测故障隔离** | 审计回调在业务结果形成后同步/受控调用，记录失败或日志错误不得将已成功的交易广播改写成可重试业务失败；明确定义回调不应长时间阻塞或回调 `Close()`。 |
 

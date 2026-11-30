@@ -263,7 +263,7 @@ func (s *delayedHeadIdentitySource) SubscribeBounded(context.Context, transport.
 	return s.feed, nil
 }
 
-func TestHeadStopBeforeSessionAdmissionPreventsSubscribe(t *testing.T) {
+func TestHeadStopBeforeEpochAdmissionPreventsSubscribe(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		source, _ := newHeadSource("a")
 		delayed := &delayedHeadIdentitySource{newHeadTestSource: source, beforeAdmission: make(chan struct{}), releaseAdmission: make(chan struct{})}
@@ -280,10 +280,10 @@ func TestHeadStopBeforeSessionAdmissionPreventsSubscribe(t *testing.T) {
 		release()
 		<-closed
 		if delayed.subscriptions.Load() != 0 {
-			t.Fatal("stop lost session admission race")
+			t.Fatal("stop lost epoch admission race")
 		}
-		if _, err := s.sessions.Current("a"); err == nil {
-			t.Fatal("stopped source retained active session")
+		if _, err := s.epochs.Current("a"); err == nil {
+			t.Fatal("stopped source retained active epoch")
 		}
 		select {
 		case <-s.watcherDone:
@@ -296,7 +296,7 @@ func TestHeadStopBeforeSessionAdmissionPreventsSubscribe(t *testing.T) {
 	})
 }
 
-func TestHeadBindFailureRetiresOpenedSessionBeforeOtherCleanup(t *testing.T) {
+func TestHeadBindFailureRetiresOpenedEpochBeforeOtherCleanup(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, fa := newHeadSource("a")
 		b, fb := newHeadSource("b")
@@ -324,7 +324,7 @@ func TestHeadBindFailureRetiresOpenedSessionBeforeOtherCleanup(t *testing.T) {
 		defer hold()
 		releaseAdmission()
 		<-cleaning
-		if _, err := s.sessions.Current("b"); !errors.Is(err, ErrSessionStale) {
+		if _, err := s.epochs.Current("b"); !errors.Is(err, ErrEpochStale) {
 			t.Fatalf("failed Bind retained opened generation: %v", err)
 		}
 		if delayed.subscriptions.Load() != 1 {
@@ -343,7 +343,7 @@ func TestHeadBindFailureRetiresOpenedSessionBeforeOtherCleanup(t *testing.T) {
 	})
 }
 
-func TestHeadSetupFailureRetiresSessionAndKeepsRetryOpportunity(t *testing.T) {
+func TestHeadSetupFailureRetiresEpochAndKeepsRetryOpportunity(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		source, feed := newHeadSource("a")
 		var attempts atomic.Int32
@@ -364,14 +364,14 @@ func TestHeadSetupFailureRetiresSessionAndKeepsRetryOpportunity(t *testing.T) {
 		if attempts.Load() != 1 {
 			t.Fatal("missing failed setup")
 		}
-		if _, err := s.sessions.Current("a"); !errors.Is(err, ErrSessionStale) {
+		if _, err := s.epochs.Current("a"); !errors.Is(err, ErrEpochStale) {
 			t.Fatalf("failed setup remained active: %v", err)
 		}
 		time.Sleep(time.Hour)
 		synctest.Wait()
-		session, err := s.sessions.Current("a")
-		if err != nil || session.Generation != 2 {
-			t.Fatalf("retry session: %+v %v", session, err)
+		epoch, err := s.epochs.Current("a")
+		if err != nil || epoch.Generation != 2 {
+			t.Fatalf("retry epoch: %+v %v", epoch, err)
 		}
 		feed.events <- transport.Notification{Result: testHeader(&types.Header{Number: big.NewInt(100), Difficulty: big.NewInt(1)})}
 		event, err := s.Next(context.Background())
@@ -463,7 +463,7 @@ func TestHeadVisibleOwnerCancellationWinsBeforeWatcherObtainsControl(t *testing.
 		// stop first. A source failure reaching it must observe owner cancellation.
 		s.mu.Lock()
 		cancel()
-		s.finishLocked(errors.New("source sessions ended"))
+		s.finishLocked(errors.New("source attempts ended"))
 		s.mu.Unlock()
 		if _, err := s.Next(context.Background()); !errors.Is(err, ErrClosed) {
 			t.Fatalf("owner cancellation became producer terminal: %v", err)

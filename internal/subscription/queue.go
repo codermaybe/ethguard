@@ -280,11 +280,11 @@ func (q *EventQueue) next(ctx context.Context, destination MemoryBudget) (Event,
 func transferEventBytes(e Event) uint64 {
 	n := eventQueueBytes(e) + deltaBytes(e.Delta) + e.Header.Bytes + e.Evidence.Bytes + transferAuditBytes(e.Audit)
 	for _, w := range e.Evaluation.Witnesses {
-		n = saturatingAdd(n, uint64(len(w.Session.SourceID)))
+		n = saturatingAdd(n, uint64(len(w.Epoch.SourceID)))
 	}
 	if e.Delta != nil {
 		for _, entry := range e.Delta.Appended {
-			n = saturatingAdd(n, saturatingAdd(entry.Header.Bytes+entry.Evidence.Bytes, uint64(len(entry.ObjectSupplier.Session.SourceID))))
+			n = saturatingAdd(n, saturatingAdd(entry.Header.Bytes+entry.Evidence.Bytes, uint64(len(entry.ObjectSupplier.Epoch.SourceID))))
 		}
 	}
 	return n
@@ -293,7 +293,7 @@ func transferEventBytes(e Event) uint64 {
 func transferAuditBytes(a AuditRange) uint64 {
 	var size uint64
 	for entry := a.first; entry != nil && entry.record.Sequence <= a.Last; entry = entry.next {
-		size = saturatingAdd(size, uint64(unsafe.Sizeof(auditEntry{}))+uint64(len(entry.record.Session.SourceID)))
+		size = saturatingAdd(size, uint64(unsafe.Sizeof(auditEntry{}))+uint64(len(entry.record.Epoch.SourceID)))
 	}
 	return size
 }

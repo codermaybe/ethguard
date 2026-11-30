@@ -28,11 +28,6 @@ func getStorageAtSpec() MethodSpec {
 
 func getStorageAtDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodGetStorageAt,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Adapter:   "StorageAt",
 		Alignment: "v1.17.10",
 	}

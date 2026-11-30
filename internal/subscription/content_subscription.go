@@ -22,7 +22,7 @@ const (
 	ContentInvalid
 	ContentRequestTimeout
 	ContentResponseTooLarge
-	ContentStaleSession
+	ContentStaleEpoch
 	ContentRequestCanceled
 	ContentRequestUnfinished
 	ContentVerified
@@ -41,7 +41,7 @@ const (
 type ContentAudit struct {
 	Kind                         ContentRequestKind
 	Sequence, Attempt, RequestID uint64
-	Session                      SourceSession
+	Epoch                        SourceEpoch
 	Block                        AnchorNode
 	Reason                       ContentReason
 	At                           int64
@@ -122,7 +122,7 @@ func newContentSubscription[E any](owner, setup context.Context, sources []Sourc
 	}
 	const (
 		controlBytes     = uint64(16384) // Owned channels, queue control and task bookkeeping.
-		sourceBytes      = uint64(512)   // Fixed content source/session bookkeeping per member.
+		sourceBytes      = uint64(512)   // Fixed content source/epoch bookkeeping per member.
 		requestSlotBytes = uint64(512)   // Active request bookkeeping per admitted concurrency slot.
 	)
 	fixedBytes := uint64(unsafe.Sizeof(contentSubscription[E]{})) + controlBytes
@@ -425,7 +425,7 @@ func (s *contentSubscription[E]) appendAuditLocked(request *contentRequest, reas
 		return
 	}
 	s.auditSequence++
-	entry := &contentAuditEntry{record: ContentAudit{Kind: request.kind, Sequence: s.auditSequence, Attempt: request.attempt, RequestID: request.supplier.RequestID, Session: request.supplier.Session, Block: request.node, Reason: reason, At: time.Now().UnixNano()}, release: request.auditRelease}
+	entry := &contentAuditEntry{record: ContentAudit{Kind: request.kind, Sequence: s.auditSequence, Attempt: request.attempt, RequestID: request.supplier.RequestID, Epoch: request.supplier.Epoch, Block: request.node, Reason: reason, At: time.Now().UnixNano()}, release: request.auditRelease}
 	request.auditRelease = nil
 	if s.auditLast == nil {
 		s.auditFirst = entry
@@ -460,9 +460,9 @@ func (s *contentSubscription[E]) beginRequest(source Source, node AnchorNode, at
 		release()
 		return nil, err
 	}
-	session, _ := s.head.sessions.Current(source.ID())
-	if session.SourceID == "" {
-		session.SourceID = source.ID()
+	epoch, _ := s.head.epochs.Current(source.ID())
+	if epoch.SourceID == "" {
+		epoch.SourceID = source.ID()
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -473,7 +473,7 @@ func (s *contentSubscription[E]) beginRequest(source Source, node AnchorNode, at
 	}
 	s.requestSequence++
 	s.wg.Add(1)
-	request := &contentRequest{kind: kind, supplier: ObjectSupplier{Session: session, Acquisition: ByHash, RequestID: s.requestSequence, TargetHash: node.Hash}, attempt: attempt, node: node, release: release, auditRelease: auditRelease}
+	request := &contentRequest{kind: kind, supplier: ObjectSupplier{Epoch: epoch, Acquisition: ByHash, RequestID: s.requestSequence, TargetHash: node.Hash}, attempt: attempt, node: node, release: release, auditRelease: auditRelease}
 	s.active = append(s.active, request)
 	return request, nil
 }

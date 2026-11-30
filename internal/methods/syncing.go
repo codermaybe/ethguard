@@ -33,11 +33,6 @@ func syncingSpec() MethodSpec {
 
 func syncingDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodSyncing,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Adapter:   "SyncProgress",
 		Alignment: "v1.17.10",
 	}

@@ -204,7 +204,7 @@ func TestProjectionErrorAttribution(t *testing.T) {
 		pool.Member{Name: "a", URL: a.URL()},
 		pool.Member{Name: "b", URL: b.URL()},
 	)
-	plan := rpcengine.ReadPlan{Method: "m", Resolver: eventPolicy(rpcengine.WithRPCErrorBodies()), ResolverKind: methods.ResolverStrict, ProjectorID: "m"}
+	plan := rpcengine.ReadPlan{Method: "m", Resolver: eventPolicy(rpcengine.WithRPCErrorBodies()), ProjectorID: "m"}
 	recorder := &captureRecorder{}
 	agg := New(p, mustMajorityRule(t), WithRecorder(recorder), WithProjectors(map[string]rpcengine.ObservationProjector{"m": failingProjector{}}), WithPlans(map[string]rpcengine.ReadPlan{"m": plan}))
 	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})
@@ -238,7 +238,7 @@ func TestProjectionDeliveryStatesAndEventFaults(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			recorder := &captureRecorder{}
-			plan := rpcengine.ReadPlan{Method: "m", Resolver: eventPolicy(), ResolverKind: methods.ResolverStrict}
+			plan := rpcengine.ReadPlan{Method: "m", Resolver: eventPolicy()}
 			if tt.projector != nil {
 				plan.ProjectorID = "projection-state"
 			}
@@ -286,7 +286,7 @@ func (p *recordingEvaluationProjector) ProjectObservation(value json.RawMessage,
 
 func TestCustomProjectorReceivesCompleteAcceptedEvaluation(t *testing.T) {
 	projector := &recordingEvaluationProjector{delegate: projection.NewStandardProjector([]projection.StandardField{{Path: "/known", Required: true}})}
-	plan := rpcengine.ReadPlan{Method: "m", Resolver: rpcengine.Strict(rpc.CanonicalJSON), ResolverKind: methods.ResolverStrict, ProjectorID: "custom"}
+	plan := rpcengine.ReadPlan{Method: "m", Resolver: rpcengine.Strict(rpc.CanonicalJSON), ProjectorID: "custom"}
 	agg, _ := faultAggregator(t, plan.Resolver, true, func(_ int, node *rpctest.Node) {
 		node.ReturnRaw("m", json.RawMessage(`{"known":1,"vendor":2}`))
 	}, WithPlans(map[string]rpcengine.ReadPlan{"m": plan}), WithProjectors(map[string]rpcengine.ObservationProjector{"custom": projector}))

@@ -21,13 +21,13 @@ type HeadTrackerConfig struct {
 	MaxRecoveryAttempts                   uint64
 }
 type TipObservation struct {
-	Session      SourceSession
+	Epoch        SourceEpoch
 	ReadSequence uint64
 	Node         AnchorNode
 	Header       PayloadLease
 }
 type sourceTip struct {
-	session            SourceSession
+	epoch              SourceEpoch
 	sequence, revision uint64
 	node               AnchorNode
 	valid              bool
@@ -151,7 +151,7 @@ func (h *HeadTracker) ActiveRequests() int {
 	}
 	return 0
 }
-func (h *HeadTracker) session(s SourceSession) (*sourceTip, error) {
+func (h *HeadTracker) epoch(s SourceEpoch) (*sourceTip, error) {
 	if h.closed {
 		return nil, ErrClosed
 	}
@@ -159,26 +159,26 @@ func (h *HeadTracker) session(s SourceSession) (*sourceTip, error) {
 	if t == nil {
 		return nil, ErrUnknownSource
 	}
-	if s.Generation == 0 || t.session != s || !t.connected {
-		return nil, ErrSessionStale
+	if s.Generation == 0 || t.epoch != s || !t.connected {
+		return nil, ErrEpochStale
 	}
 	return t, nil
 }
-func (h *HeadTracker) audit(kind AuditKind, s SourceSession, old, next AnchorNode, request uint64, now time.Time, reasons ...AuditReason) error {
+func (h *HeadTracker) audit(kind AuditKind, s SourceEpoch, old, next AnchorNode, request uint64, now time.Time, reasons ...AuditReason) error {
 	release, err := h.cfg.Budget.Reserve(uint64(unsafe.Sizeof(auditEntry{})) + 32)
 	if err != nil {
 		return err
 	}
 	h.auditSequence++
 	observation := h.revision
-	if kind == TipChanged || kind == TipInvalidated || kind == SessionDisconnected {
+	if kind == TipChanged || kind == TipInvalidated || kind == EpochDisconnected {
 		observation++
 	}
-	a := &auditEntry{record: AuditRecord{Sequence: h.auditSequence, ObservationRevision: observation, EvaluationRevision: h.evaluation, RequestID: request, Session: s, Previous: old, Current: next, Kind: kind, At: now.UnixNano()}, at: now, release: release}
+	a := &auditEntry{record: AuditRecord{Sequence: h.auditSequence, ObservationRevision: observation, EvaluationRevision: h.evaluation, RequestID: request, Epoch: s, Previous: old, Current: next, Kind: kind, At: now.UnixNano()}, at: now, release: release}
 	switch kind {
 	case TipInvalidated:
 		a.record.Reason = ReasonInvalidPush
-	case SessionDisconnected:
+	case EpochDisconnected:
 		a.record.Reason = ReasonDisconnected
 	case RequestFailed:
 		a.record.Reason = ReasonRequestFailure
@@ -201,7 +201,7 @@ func (h *HeadTracker) audit(kind AuditKind, s SourceSession, old, next AnchorNod
 	h.auditCount++
 	return nil
 }
-func (h *HeadTracker) Bind(s SourceSession, now time.Time) error {
+func (h *HeadTracker) Bind(s SourceEpoch, now time.Time) error {
 	if h.closed {
 		return ErrClosed
 	}
@@ -209,24 +209,24 @@ func (h *HeadTracker) Bind(s SourceSession, now time.Time) error {
 	if t == nil {
 		return ErrUnknownSource
 	}
-	if s.Generation == 0 || s.Generation <= t.session.Generation {
-		return ErrSessionStale
+	if s.Generation == 0 || s.Generation <= t.epoch.Generation {
+		return ErrEpochStale
 	}
-	if t.session.Generation != 0 {
-		if err := h.audit(TipInvalidated, t.session, t.node, AnchorNode{}, 0, now, ReasonReconnect); err != nil {
+	if t.epoch.Generation != 0 {
+		if err := h.audit(TipInvalidated, t.epoch, t.node, AnchorNode{}, 0, now, ReasonReconnect); err != nil {
 			return err
 		}
 	}
-	*t = sourceTip{session: s, connected: true}
+	*t = sourceTip{epoch: s, connected: true}
 	h.revision++
 	return nil
 }
-func (h *HeadTracker) Disconnect(s SourceSession, now time.Time, reason ...AuditReason) error {
-	t, err := h.session(s)
+func (h *HeadTracker) Disconnect(s SourceEpoch, now time.Time, reason ...AuditReason) error {
+	t, err := h.epoch(s)
 	if err != nil {
 		return err
 	}
-	if err = h.audit(SessionDisconnected, s, t.node, AnchorNode{}, 0, now, reason...); err != nil {
+	if err = h.audit(EpochDisconnected, s, t.node, AnchorNode{}, 0, now, reason...); err != nil {
 		return err
 	}
 	t.valid = false
@@ -235,8 +235,8 @@ func (h *HeadTracker) Disconnect(s SourceSession, now time.Time, reason ...Audit
 	h.prune()
 	return nil
 }
-func (h *HeadTracker) Reject(s SourceSession, seq uint64, now time.Time, reason ...AuditReason) error {
-	t, err := h.session(s)
+func (h *HeadTracker) Reject(s SourceEpoch, seq uint64, now time.Time, reason ...AuditReason) error {
+	t, err := h.epoch(s)
 	if err != nil {
 		return err
 	}
@@ -259,7 +259,7 @@ func (h *HeadTracker) Observe(o TipObservation, now time.Time) error {
 			o.Header.Release()
 		}
 	}()
-	t, err := h.session(o.Session)
+	t, err := h.epoch(o.Epoch)
 	if err != nil {
 		return err
 	}
@@ -281,12 +281,12 @@ func (h *HeadTracker) Observe(o TipObservation, now time.Time) error {
 	// admission leaves the source slot untouched and discards the new object.
 	previous := h.graph[o.Node.Hash]
 	addedHeader := previous != nil && previous.header.state == nil
-	entry, created, err := h.insert(o.Node, o.Header, ObjectSupplier{Session: o.Session, Acquisition: Push, TargetHash: o.Node.Hash})
+	entry, created, err := h.insert(o.Node, o.Header, ObjectSupplier{Epoch: o.Epoch, Acquisition: Push, TargetHash: o.Node.Hash})
 	if err != nil {
 		return err
 	}
 	owned = false
-	if err = h.audit(TipChanged, o.Session, t.node, o.Node, 0, now); err != nil {
+	if err = h.audit(TipChanged, o.Epoch, t.node, o.Node, 0, now); err != nil {
 		if created {
 			h.remove(entry.node.Hash)
 		} else if addedHeader {
@@ -441,7 +441,7 @@ func (h *HeadTracker) evaluate() EvaluationSnapshot {
 		}
 		path, ok := h.path(t.node, e.Target.Hash)
 		if ok {
-			e.Witnesses = append(e.Witnesses, PathWitness{Session: t.session, ReadSequence: t.sequence, ObservationRevision: t.revision, EvaluationRevision: e.Revision, Tip: t.node, Path: path})
+			e.Witnesses = append(e.Witnesses, PathWitness{Epoch: t.epoch, ReadSequence: t.sequence, ObservationRevision: t.revision, EvaluationRevision: e.Revision, Tip: t.node, Path: path})
 		}
 	}
 	return e
@@ -453,7 +453,7 @@ func (h *HeadTracker) Tick(now time.Time) error {
 	for _, id := range h.cfg.Members {
 		t := h.tips[id]
 		if t.valid && h.cfg.TipTTL > 0 && !now.Before(t.at.Add(h.cfg.TipTTL)) {
-			if err := h.audit(TipInvalidated, t.session, t.node, AnchorNode{}, 0, now, ReasonTipExpired); err != nil {
+			if err := h.audit(TipInvalidated, t.epoch, t.node, AnchorNode{}, 0, now, ReasonTipExpired); err != nil {
 				return err
 			}
 			t.valid = false
@@ -498,7 +498,7 @@ func (h *HeadTracker) GateExpired(now time.Time) error {
 	if h.auditFirst == nil {
 		return nil
 	}
-	return h.audit(WaitExpired, SourceSession{}, AnchorNode{}, AnchorNode{}, 0, now)
+	return h.audit(WaitExpired, SourceEpoch{}, AnchorNode{}, AnchorNode{}, 0, now)
 }
 func (h *HeadTracker) need(n AnchorNode, now time.Time) (*ObjectRequest, error) {
 	if !h.retryAt.IsZero() {
@@ -543,19 +543,19 @@ func (h *HeadTracker) AcceptObject(r ObjectResult, now time.Time) error {
 	if h.request == nil || *h.request != r.Request {
 		return ErrStaleAttempt
 	}
-	if _, err := h.session(r.Session); err != nil {
+	if _, err := h.epoch(r.Epoch); err != nil {
 		return err
 	}
 	if r.Err != nil {
-		return h.audit(RequestFailed, r.Session, AnchorNode{}, AnchorNode{}, r.Request.ID, now, r.Reason)
+		return h.audit(RequestFailed, r.Epoch, AnchorNode{}, AnchorNode{}, r.Request.ID, now, r.Reason)
 	}
 	if r.Node.Hash != r.Request.Hash || r.Node.Number != r.Request.Number {
-		return h.audit(InvalidObject, r.Session, AnchorNode{}, r.Node, r.Request.ID, now, ReasonWrongTarget)
+		return h.audit(InvalidObject, r.Epoch, AnchorNode{}, r.Node, r.Request.ID, now, ReasonWrongTarget)
 	}
 	if err := h.validateNode(r.Node); err != nil {
-		return h.audit(InvalidObject, r.Session, AnchorNode{}, r.Node, r.Request.ID, now)
+		return h.audit(InvalidObject, r.Epoch, AnchorNode{}, r.Node, r.Request.ID, now)
 	}
-	if _, _, err := h.insert(r.Node, r.Header, ObjectSupplier{Session: r.Session, Acquisition: ByHash, RequestID: r.Request.ID, TargetHash: r.Request.Hash}); err != nil {
+	if _, _, err := h.insert(r.Node, r.Header, ObjectSupplier{Epoch: r.Epoch, Acquisition: ByHash, RequestID: r.Request.ID, TargetHash: r.Request.Hash}); err != nil {
 		return err
 	}
 	owned = false
@@ -610,7 +610,7 @@ func (h *HeadTracker) Prepare(now time.Time) (*PreparedDelta, *ObjectRequest, er
 		}
 	}
 	if e.Target != nil && h.lastEvaluation != nil && *e.Target != *h.lastEvaluation {
-		if err := h.audit(EvaluationReplaced, SourceSession{}, *h.lastEvaluation, *e.Target, 0, now); err != nil {
+		if err := h.audit(EvaluationReplaced, SourceEpoch{}, *h.lastEvaluation, *e.Target, 0, now); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -749,7 +749,7 @@ func (h *HeadTracker) witnesses(target AnchorNode, revision uint64) []PathWitnes
 		}
 		path, ok := h.path(t.node, target.Hash)
 		if ok {
-			out = append(out, PathWitness{Session: t.session, ReadSequence: t.sequence, ObservationRevision: t.revision, EvaluationRevision: revision, Tip: t.node, Path: path})
+			out = append(out, PathWitness{Epoch: t.epoch, ReadSequence: t.sequence, ObservationRevision: t.revision, EvaluationRevision: revision, Tip: t.node, Path: path})
 		}
 	}
 	return out

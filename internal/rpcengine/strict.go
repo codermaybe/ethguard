@@ -130,8 +130,6 @@ type strictFunc struct {
 	objectEncode    CanonicalEncoder
 }
 
-func (f strictFunc) RequiresAgreement() bool { return true }
-
 func (f strictFunc) IncludeRPCError() bool { return f.includeRPCError }
 
 // MethodRule reports strict resolution and the coarse comparison-key class

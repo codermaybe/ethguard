@@ -28,7 +28,7 @@ func ownedDTOBytes(v reflect.Value) uint64 {
 	if v.Type() == auditRangeType {
 		a := v.Interface().(AuditRange)
 		for record := range a.All() {
-			n = saturatingAdd(n, uint64(unsafe.Sizeof(auditEntry{}))+256+uint64(len(record.Session.SourceID)))
+			n = saturatingAdd(n, uint64(unsafe.Sizeof(auditEntry{}))+256+uint64(len(record.Epoch.SourceID)))
 		}
 		return n
 	}

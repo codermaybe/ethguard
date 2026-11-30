@@ -44,11 +44,6 @@ func feeHistorySpec() MethodSpec {
 
 func feeHistoryDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodFeeHistory,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Alignment: "v1.17.10",
 	}
 }

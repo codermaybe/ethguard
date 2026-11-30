@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/methods"
-	internaluncertain "github.com/codermaybe/ethguard/internal/uncertain"
+	"github.com/codermaybe/ethguard/internal/sourcecapture"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
@@ -43,8 +43,8 @@ func TestStrictHeadMalformedResponsesKeepRawBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	capture := internaluncertain.NewCollector(internaluncertain.Config{BudgetBytes: 1 << 20})
-	ctx := internaluncertain.WithCollector(context.Background(), capture)
+	capture := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1 << 20})
+	ctx := sourcecapture.WithCollector(context.Background(), capture)
 	decision, err := bundle.aggregator.Aggregate(ctx, rpc.Request{
 		Method: methods.MethodGetBalance,
 		Params: []any{"0x1", "latest"},
@@ -66,7 +66,7 @@ func TestStrictHeadMalformedResponsesKeepRawBytes(t *testing.T) {
 		}
 	}
 
-	var recorded []internaluncertain.Response
+	var recorded []rpc.CapturedResponse
 	for _, response := range capture.Snapshot().Raw {
 		if response.Stage == "response" && response.Method == anchorMethodName {
 			recorded = append(recorded, response)
@@ -110,8 +110,8 @@ func TestStrictHeadWellFormedResponsesKeepOneRawRecordPerMember(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	capture := internaluncertain.NewCollector(internaluncertain.Config{BudgetBytes: 1 << 20})
-	ctx := internaluncertain.WithCollector(context.Background(), capture)
+	capture := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1 << 20})
+	ctx := sourcecapture.WithCollector(context.Background(), capture)
 	if _, err := bundle.aggregator.Aggregate(ctx, rpc.Request{
 		Method: methods.MethodGetBalance,
 		Params: []any{"0x1", "latest"},

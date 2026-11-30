@@ -29,11 +29,6 @@ func estimateGasSpec() MethodSpec {
 
 func estimateGasDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodEstimateGas,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Adapter:   "EstimateGas",
 		Alignment: "v1.17.10",
 	}

@@ -9,7 +9,6 @@ import (
 
 	"github.com/codermaybe/ethguard/ethapi"
 	objectblock "github.com/codermaybe/ethguard/internal/ethobject/block"
-	objectlog "github.com/codermaybe/ethguard/internal/ethobject/log"
 	objectreceipt "github.com/codermaybe/ethguard/internal/ethobject/receipt"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -62,15 +61,11 @@ func proveBlockLogs(head *types.Header, txs types.Transactions, raw json.RawMess
 		txIndex := ethapi.Quantity(fmt.Sprintf("0x%x", i))
 		for _, entry := range receipt {
 			index := ethapi.Quantity(fmt.Sprintf("0x%x", len(logs)))
-			address, data, removed := ethapi.Address(entry.Address), ethapi.Data(entry.Data), false
-			topics := make([]ethapi.Hash, len(entry.Topics))
-			for j, topic := range entry.Topics {
-				topics[j] = ethapi.Hash(topic)
-			}
+			removed := false
 			// Each delivery owns independent field pointers, even when several
 			// logs share a block or transaction.
 			bh, bn, ts, ti := blockHash, blockNumber, timestamp, txIndex
-			logs = append(logs, ethapi.Log{Address: &address, Topics: &topics, Data: &data, BlockNumber: &bn, TransactionHash: txHash, TransactionIndex: &ti, BlockHash: &bh, LogIndex: &index, Removed: &removed, BlockTimestamp: &ts})
+			logs = append(logs, ethapi.Log{Address: entry.Address, Topics: entry.Topics, Data: entry.Data, BlockNumber: &bn, TransactionHash: txHash, TransactionIndex: &ti, BlockHash: &bh, LogIndex: &index, Removed: &removed, BlockTimestamp: &ts})
 		}
 	}
 	return logs, nil
@@ -78,7 +73,7 @@ func proveBlockLogs(head *types.Header, txs types.Transactions, raw json.RawMess
 
 // proveBlockReceiptRows checks locations across the complete committed batch,
 // before either method applies its filter. Canonical rows retain presence.
-func proveBlockReceiptRows(head *types.Header, txs types.Transactions, raw json.RawMessage) ([]json.RawMessage, [][]objectlog.CanonicalLog, error) {
+func proveBlockReceiptRows(head *types.Header, txs types.Transactions, raw json.RawMessage) ([]json.RawMessage, [][]ethapi.Log, error) {
 	if head == nil || head.Number == nil || !head.Number.IsUint64() {
 		return nil, nil, fmt.Errorf("ethguard: invalid content header")
 	}
@@ -86,19 +81,19 @@ func proveBlockReceiptRows(head *types.Header, txs types.Transactions, raw json.
 	if err != nil {
 		return nil, nil, err
 	}
-	logs := make([][]objectlog.CanonicalLog, len(rows))
+	logs := make([][]ethapi.Log, len(rows))
 	blockHash, blockNumber, timestamp := head.Hash().Hex(), fmt.Sprintf("0x%x", head.Number.Uint64()), fmt.Sprintf("0x%x", head.Time)
 	index := 0
 	for i, row := range rows {
 		txHash, txIndex := txs[i].Hash().Hex(), fmt.Sprintf("0x%x", i)
 		var receipt struct {
-			Logs []objectlog.CanonicalLog `json:"logs"`
+			Logs []ethapi.Log `json:"logs"`
 		}
 		if err := json.Unmarshal(row, &receipt); err != nil {
 			return nil, nil, err
 		}
 		for _, entry := range receipt.Logs {
-			if entry.BlockHash != blockHash || entry.BlockNumber != blockNumber || entry.TransactionHash != txHash || entry.TransactionIndex != txIndex || entry.LogIndex != fmt.Sprintf("0x%x", index) || entry.Removed || (entry.BlockTimestamp != nil && *entry.BlockTimestamp != timestamp) {
+			if string(*entry.BlockHash) != blockHash || string(*entry.BlockNumber) != blockNumber || string(entry.TransactionHash) != txHash || string(*entry.TransactionIndex) != txIndex || string(*entry.LogIndex) != fmt.Sprintf("0x%x", index) || *entry.Removed || (entry.BlockTimestamp != nil && string(*entry.BlockTimestamp) != timestamp) {
 				return nil, nil, fmt.Errorf("ethguard: receipt %d log %d disagrees with proven block location", i, index)
 			}
 			index++

@@ -15,20 +15,6 @@ import (
 	"github.com/ethereum/go-ethereum/core/types"
 )
 
-func TestTransactionByHashDefinition(t *testing.T) {
-	spec := transactionByHashSpec()
-	descriptor := transactionByHashDescriptor()
-	if spec.Method != MethodGetTransactionByHash || descriptor.Name != spec.Method || descriptor.Adapter != "TransactionByHash" {
-		t.Fatalf("method identity is not self-contained: spec=%+v descriptor=%+v", spec, descriptor)
-	}
-	if spec.Admit != nil || spec.Normalize == nil || spec.Encode != nil || spec.ProcessCanonical == nil || spec.Resolver != ResolverStrict {
-		t.Fatalf("method definition is incomplete: %+v", spec)
-	}
-	if _, err := CompilePlan(spec); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestTransactionRequiredFieldsRejectBeforeVoting(t *testing.T) {
 	raw := sampleResults(t, "block-receipt-tx", "tx-one")[0]
 	for _, field := range []string{"blockTimestamp", "yParity", "accessList", "gasPrice"} {

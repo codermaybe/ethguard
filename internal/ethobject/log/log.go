@@ -75,6 +75,15 @@ func validateJSONChecked(value json.RawMessage) error {
 // rejects a missing required field. blockTimestamp is omitted when absent and
 // is not filled with null.
 func Encode(value json.RawMessage) (json.RawMessage, error) {
+	logs, err := Decode(value)
+	if err != nil {
+		return nil, err
+	}
+	return ethcodec.MarshalNoEscape(logs)
+}
+
+// Decode checks raw provider logs and retains their validated standard values.
+func Decode(value json.RawMessage) ([]ethapi.Log, error) {
 	if err := jsonsafe.Validate(value); err != nil {
 		return nil, fmt.Errorf("log JSON: %w", err)
 	}
@@ -86,7 +95,7 @@ func Encode(value json.RawMessage) (json.RawMessage, error) {
 	if err := json.Unmarshal(trimmed, &rows); err != nil || rows == nil {
 		return nil, fmt.Errorf("logs: expected an array")
 	}
-	out := make([]CanonicalLog, len(rows))
+	out := make([]ethapi.Log, len(rows))
 	for i, row := range rows {
 		encoded, err := EncodeOneJSONChecked(row)
 		if err != nil {
@@ -94,17 +103,17 @@ func Encode(value json.RawMessage) (json.RawMessage, error) {
 		}
 		out[i] = encoded
 	}
-	return ethcodec.MarshalNoEscape(out)
+	return out, nil
 }
 
 // EncodeOne checks and canonicalizes one log object. It is the shared per-log
 // encoder for eth_getLogs and for the log embedded in a transaction receipt:
 // requiredness and wire shapes come from Validate, so both callers accept and
 // reject the same payloads with the same messages. The returned canonical
-// field order is the CanonicalLog struct order.
-func EncodeOne(value json.RawMessage) (CanonicalLog, error) {
+// field order is the generated Log struct order.
+func EncodeOne(value json.RawMessage) (ethapi.Log, error) {
 	if err := jsonsafe.Validate(value); err != nil {
-		return CanonicalLog{}, fmt.Errorf("log JSON: %w", err)
+		return ethapi.Log{}, fmt.Errorf("log JSON: %w", err)
 	}
 	return EncodeOneJSONChecked(value)
 }
@@ -114,9 +123,9 @@ func EncodeOne(value json.RawMessage) (CanonicalLog, error) {
 // JSON value) through jsonsafe.Validate. RawMessage extraction preserves that
 // proof; re-encoding does not. Required exact keys are still checked before
 // the separate alias-aware encoding pass, including its timestamp checks.
-func EncodeOneJSONChecked(value json.RawMessage) (CanonicalLog, error) {
+func EncodeOneJSONChecked(value json.RawMessage) (ethapi.Log, error) {
 	if err := validateJSONChecked(value); err != nil {
-		return CanonicalLog{}, err
+		return ethapi.Log{}, err
 	}
 	var raw struct {
 		Address          json.RawMessage   `json:"address"`
@@ -131,91 +140,75 @@ func EncodeOneJSONChecked(value json.RawMessage) (CanonicalLog, error) {
 		BlockTimestamp   json.RawMessage   `json:"blockTimestamp"`
 	}
 	if err := json.Unmarshal(value, &raw); err != nil {
-		return CanonicalLog{}, fmt.Errorf("malformed response")
+		return ethapi.Log{}, fmt.Errorf("malformed response")
 	}
 	address, err := ethcodec.ValidateWireFixedHex(raw.Address, 40, "address")
 	if err != nil {
-		return CanonicalLog{}, fmt.Errorf("address: %w", err)
+		return ethapi.Log{}, fmt.Errorf("address: %w", err)
 	}
-	topics := make([]string, len(raw.Topics))
+	topics := make([]ethapi.Hash, len(raw.Topics))
 	for i, topic := range raw.Topics {
-		topics[i], err = ethcodec.ValidateWireFixedHex(topic, 64, "hash")
+		text, err := ethcodec.ValidateWireFixedHex(topic, 64, "hash")
 		if err != nil {
-			return CanonicalLog{}, fmt.Errorf("topics[%d]: %w", i, err)
+			return ethapi.Log{}, fmt.Errorf("topics[%d]: %w", i, err)
 		}
+		topics[i] = ethapi.Hash(text)
 	}
 	data, err := ethcodec.NormalizeWireData(raw.Data)
 	if err != nil {
-		return CanonicalLog{}, fmt.Errorf("data: %w", err)
+		return ethapi.Log{}, fmt.Errorf("data: %w", err)
 	}
 	blockNumber, err := ethcodec.CanonicalQuantity(raw.BlockNumber)
 	if err != nil {
-		return CanonicalLog{}, fmt.Errorf("blockNumber: %w", err)
+		return ethapi.Log{}, fmt.Errorf("blockNumber: %w", err)
 	}
 	transactionHash, err := ethcodec.ValidateWireFixedHex(raw.TransactionHash, 64, "hash")
 	if err != nil {
-		return CanonicalLog{}, fmt.Errorf("transactionHash: %w", err)
+		return ethapi.Log{}, fmt.Errorf("transactionHash: %w", err)
 	}
 	transactionIndex, err := ethcodec.CanonicalQuantity(raw.TransactionIndex)
 	if err != nil {
-		return CanonicalLog{}, fmt.Errorf("transactionIndex: %w", err)
+		return ethapi.Log{}, fmt.Errorf("transactionIndex: %w", err)
 	}
 	blockHash, err := ethcodec.ValidateWireFixedHex(raw.BlockHash, 64, "hash")
 	if err != nil {
-		return CanonicalLog{}, fmt.Errorf("blockHash: %w", err)
+		return ethapi.Log{}, fmt.Errorf("blockHash: %w", err)
 	}
 	logIndex, err := ethcodec.CanonicalQuantity(raw.LogIndex)
 	if err != nil {
-		return CanonicalLog{}, fmt.Errorf("logIndex: %w", err)
+		return ethapi.Log{}, fmt.Errorf("logIndex: %w", err)
 	}
 	var removed bool
 	if err := json.Unmarshal(raw.Removed, &removed); err != nil {
-		return CanonicalLog{}, fmt.Errorf("removed must be boolean")
+		return ethapi.Log{}, fmt.Errorf("removed must be boolean")
 	}
-	var timestamp *string
+	var timestamp *ethapi.Quantity
 	if ethcodec.PresentNonNull(raw.BlockTimestamp) {
 		text, err := ethcodec.CanonicalQuantity(raw.BlockTimestamp)
 		if err != nil {
-			return CanonicalLog{}, fmt.Errorf("blockTimestamp: %w", err)
+			return ethapi.Log{}, fmt.Errorf("blockTimestamp: %w", err)
 		}
-		timestamp = &text
+		quantity := ethapi.Quantity(text)
+		timestamp = &quantity
 	}
-	out := CanonicalLog{
-		Address:          address,
-		Topics:           topics,
-		Data:             data,
-		BlockNumber:      blockNumber,
-		TransactionHash:  transactionHash,
-		TransactionIndex: transactionIndex,
-		BlockHash:        blockHash,
-		LogIndex:         logIndex,
-		Removed:          removed,
-		BlockTimestamp:   timestamp,
+	// Prepare the finite compatibility result for the strict standard owner.
+	// The returned generated value is also the value used by every consumer.
+	candidate := map[string]any{
+		"address": address, "topics": topics, "data": data,
+		"blockNumber": blockNumber, "transactionHash": transactionHash,
+		"transactionIndex": transactionIndex, "blockHash": blockHash,
+		"logIndex": logIndex, "removed": removed,
 	}
-	candidate, err := ethcodec.MarshalNoEscape(out)
+	if timestamp != nil {
+		candidate["blockTimestamp"] = timestamp
+	}
+	prepared, err := ethcodec.MarshalNoEscape(candidate)
 	if err != nil {
-		return CanonicalLog{}, err
+		return ethapi.Log{}, err
 	}
-	// Method-required fields were checked above. The generated complete Log
-	// schema now verifies the finite case/null/projection compatibility result.
-	if _, err := ethapi.NewLog(candidate); err != nil {
-		return CanonicalLog{}, fmt.Errorf("log standard result: %w", err)
+	out, err := ethapi.NewLog(prepared)
+	if err != nil {
+		return ethapi.Log{}, fmt.Errorf("log standard result: %w", err)
 	}
 	return out, nil
-}
-
-// CanonicalLog is the protected log object shared by eth_getLogs and the log
-// embedded in a transaction receipt. Field order is fixed; blockTimestamp is
-// omitted when the source did not provide it.
-type CanonicalLog struct {
-	Address          string   `json:"address"`
-	Topics           []string `json:"topics"`
-	Data             string   `json:"data"`
-	BlockNumber      string   `json:"blockNumber"`
-	TransactionHash  string   `json:"transactionHash"`
-	TransactionIndex string   `json:"transactionIndex"`
-	BlockHash        string   `json:"blockHash"`
-	LogIndex         string   `json:"logIndex"`
-	Removed          bool     `json:"removed"`
-	BlockTimestamp   *string  `json:"blockTimestamp,omitempty"`
 }

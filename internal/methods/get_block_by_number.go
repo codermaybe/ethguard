@@ -37,11 +37,6 @@ func getBlockByNumberSpec() MethodSpec {
 
 func getBlockByNumberDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodGetBlockByNumber,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Adapter:   "BlockByNumber",
 		Alignment: "v1.17.10",
 	}

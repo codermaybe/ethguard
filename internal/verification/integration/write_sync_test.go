@@ -282,7 +282,7 @@ func TestSyncWriteReceiptSuccess(t *testing.T) {
 				t.Fatalf("receipt success missing: %+v", wait)
 			}
 			assertSyncWriteAccepted(t, got.captured, hash, nodes)
-			if got.captured.Uncertain != nil {
+			if got.captured.SourceEvidence != nil {
 				t.Fatal("capture without source-evidence opt-in retained material")
 			}
 			assertSyncBroadcastOnce(t, nodes)
@@ -549,7 +549,7 @@ func checkSyncReceiptTimeoutEvidence(t *testing.T, entry syncWriteEntrypoint, co
 			t.Fatalf("node %d did not retry its receipt observation: %d", i, calls)
 		}
 	}
-	material := got.captured.Uncertain
+	material := got.captured.SourceEvidence
 	if material == nil || material.Limit != budget || material.Bytes > budget {
 		t.Fatalf("source-evidence budget = %+v", material)
 	}
@@ -568,7 +568,7 @@ func checkSyncReceiptTimeoutEvidence(t *testing.T, entry syncWriteEntrypoint, co
 	assertSyncRawEvidence(t, successful, nodes, hash, wantRaw, 2, nil)
 }
 
-func assertSyncTimeoutRawEvidence(t *testing.T, material *ethguard.UncertainResult, nodes []*rpctest.Node, last *ethguard.ReceiptAttempt, wantRaw map[string]json.RawMessage) (*ethguard.UncertainResult, int, int) {
+func assertSyncTimeoutRawEvidence(t *testing.T, material *rpc.SourceEvidence, nodes []*rpctest.Node, last *ethguard.ReceiptAttempt, wantRaw map[string]json.RawMessage) (*rpc.SourceEvidence, int, int) {
 	t.Helper()
 	successful := *material
 	successful.Raw = nil
@@ -643,7 +643,7 @@ func assertSyncTimeoutRawEvidence(t *testing.T, material *ethguard.UncertainResu
 	return &successful, len(timedOut), collectTimeouts
 }
 
-func assertSyncRawEvidence(t *testing.T, material *ethguard.UncertainResult, nodes []*rpctest.Node, hash common.Hash, wantRaw map[string]json.RawMessage, minReceipts int, decision *rpc.Decision) {
+func assertSyncRawEvidence(t *testing.T, material *rpc.SourceEvidence, nodes []*rpctest.Node, hash common.Hash, wantRaw map[string]json.RawMessage, minReceipts int, decision *rpc.Decision) {
 	t.Helper()
 	seen := make(map[string]int)
 	broadcasts := make(map[string]int)
@@ -1004,17 +1004,17 @@ func TestSyncWriteRootEvidenceWithoutCapture(t *testing.T) {
 		assertSyncWriteAccepted(t, result, hash, nodes)
 		if !evidence {
 			original = result.WriteDecision
-			if result.Uncertain != nil {
-				t.Fatalf("evidence off retained material: %+v", result.Uncertain)
+			if result.SourceEvidence != nil {
+				t.Fatalf("evidence off retained material: %+v", result.SourceEvidence)
 			}
 		} else {
 			if !reflect.DeepEqual(original, result.WriteDecision) {
 				t.Fatalf("evidence opt-in changed WriteDecision: before=%+v after=%+v", original, result.WriteDecision)
 			}
-			if result.Uncertain == nil || result.Uncertain.Truncated || result.Uncertain.Dropped != 0 {
-				t.Fatalf("root direct result did not retain complete material: %+v", result.Uncertain)
+			if result.SourceEvidence == nil || result.SourceEvidence.Truncated || result.SourceEvidence.Dropped != 0 {
+				t.Fatalf("root direct result did not retain complete material: %+v", result.SourceEvidence)
 			}
-			assertSyncRawEvidence(t, result.Uncertain, nodes, hash, wantRaw, 1, decision)
+			assertSyncRawEvidence(t, result.SourceEvidence, nodes, hash, wantRaw, 1, decision)
 		}
 		assertSyncMethodCalls(t, nodes, methods.MethodSendRawTransaction, i+1)
 		for _, node := range nodes {
@@ -1088,7 +1088,7 @@ func TestSyncWriteRetainsObservationBeforeInterruptedAttempt(t *testing.T) {
 						t.Fatalf("interrupted source inherited judgment: %+v", source)
 					}
 				}
-				material := got.captured.Uncertain
+				material := got.captured.SourceEvidence
 				if budget == 0 && material != nil {
 					t.Fatal("default facts required material capture")
 				}

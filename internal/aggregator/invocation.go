@@ -10,7 +10,7 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/pool"
 	"github.com/codermaybe/ethguard/internal/rpcengine"
-	"github.com/codermaybe/ethguard/internal/uncertain"
+	"github.com/codermaybe/ethguard/internal/sourcecapture"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -47,7 +47,7 @@ type invocationState struct {
 	// collector is this invocation's material capture, resolved once at
 	// entry. It is nil when no evidence configuration applies; the per-source
 	// stages consult it instead of re-resolving the context.
-	collector *uncertain.Capture
+	collector *sourcecapture.Capture
 
 	// preparedMethod is the real method of the prepared request. Preparation
 	// must preserve the requested method, and every wire call, record, and
@@ -123,14 +123,10 @@ func (state *invocationState) resolverPolicy() rpcengine.Resolver {
 	return state.plan.Resolver
 }
 
-// requiresAgreement reports whether the read's resolution claims a
-// corroboration-bound agreement: the resolver's own capability.
+// requiresAgreement uses the same execution capability that selects fixed-basis
+// collection and corroborated resolution.
 func (state *invocationState) requiresAgreement() bool {
-	if state.plan != nil && state.plan.Canonical != nil {
-		return true
-	}
-	agreement, ok := state.resolverPolicy().(rpcengine.AgreementResolver)
-	return ok && agreement.RequiresAgreement()
+	return state.plan != nil && state.plan.Corroborating()
 }
 
 // pendingLocalRoute is the invocation's frozen pending-local fact: computed
@@ -182,7 +178,7 @@ type earlyExit struct {
 // captured before any request, the corroboration snapshot, and the raw-data
 // capture. The typed facade's corroboration requirement rides the invocation
 // itself (AggregateStrict); nothing rides the context.
-func beginInvocation(snap rpcengine.Corroboration, members []*pool.Source, capture *uncertain.Capture, requireCorroboration bool) rpcengine.Invocation {
+func beginInvocation(snap rpcengine.Corroboration, members []*pool.Source, capture *sourcecapture.Capture, requireCorroboration bool) rpcengine.Invocation {
 	refs := make([]rpc.SourceRef, 0, len(members))
 	for _, member := range members {
 		refs = append(refs, SourceRefOf(member))
@@ -196,9 +192,8 @@ func beginInvocation(snap rpcengine.Corroboration, members []*pool.Source, captu
 
 // collectPhase fans the prepared request out under the invocation's collection
 // mode: forwarded, single-source, fixed-basis voting, or symmetric collection.
-// A planned read has no single-source shape; its collection mode follows the
-// declared resolver class, and the tip-freshness scope is the invocation's
-// frozen fact from prepare.
+// The resolver's corroborated entry point selects fixed-basis collection;
+// the tip-freshness scope is the invocation's frozen fact from prepare.
 func (a *Aggregator) collectPhase(state *invocationState, members []*pool.Source) {
 	opts := pool.CollectOptions{
 		Timeout:      a.collectTimeout,
@@ -504,7 +499,7 @@ func (a *Aggregator) resolvePhase(state *invocationState, started time.Time) *ea
 		decision.Adjudication = rpc.Adjudication{Basis: state.invocation.Basis().Size(), Required: state.invocation.Basis().Required(), Reason: rpc.ReasonInternalFailure}
 		state.attachFaults(&decision)
 		decision.Faults = append(decision.Faults, fmt.Errorf("canonical: %w", state.internalFault))
-		a.recordDecision(started, state.preparedMethod, decision, state.internalFault, state.emissions, state.verdicts)
+		RecordRound(a.rec, started, state.preparedMethod, decision, state.internalFault, state.emissions, state.verdicts)
 		return &earlyExit{decision: decision, err: state.internalFault}
 	}
 	// A field-aggregation failure only degrades this invocation to a decision
@@ -549,7 +544,7 @@ func (a *Aggregator) unknownExit(state *invocationState, started time.Time, reso
 	decision.Sources, decision.SourceFaults, decision.Faults = outcome.Decision.Sources, outcome.Decision.SourceFaults, outcome.Decision.Faults
 	decision.Adjudication = rpc.Adjudication{Basis: state.invocation.Basis().Size(), Required: state.invocation.Basis().Required()}
 	state.attachFaults(&decision)
-	a.recordDecision(started, state.preparedMethod, decision, resolveErr, state.emissions, state.verdicts)
+	RecordRound(a.rec, started, state.preparedMethod, decision, resolveErr, state.emissions, state.verdicts)
 	return &earlyExit{decision: decision, err: resolveErr}
 }
 
@@ -648,6 +643,6 @@ func (a *Aggregator) projectPhase(state *invocationState, started time.Time, dec
 	// The plan records its pin at rewrite time.
 	decision.BlockRef = state.planPin
 	state.attachFaults(&decision)
-	a.recordDecision(started, state.preparedMethod, decision, resolveErr, state.emissions, state.verdicts)
+	RecordRound(a.rec, started, state.preparedMethod, decision, resolveErr, state.emissions, state.verdicts)
 	return decision, resolveErr
 }

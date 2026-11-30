@@ -44,7 +44,7 @@ func processingPlan(hooks *processingHooks, process rpcengine.CanonicalProcessor
 		hooks.mu.Unlock()
 		return string(raw), nil
 	}
-	return rpcengine.ReadPlan{Method: "m", Normalize: normalize, ResolverKind: rpcengine.ResolverStrict,
+	return rpcengine.ReadPlan{Method: "m", Normalize: normalize,
 		Canonical: &rpcengine.CanonicalRead{Process: process, Resolver: rpcengine.CanonicalStrict(rpcengine.RuleCompareMethodSpecific)}}
 }
 
@@ -625,5 +625,5 @@ func rawProcessingPlan(hooks *processingHooks) rpcengine.ReadPlan {
 		hooks.mu.Unlock()
 		return raw, nil
 	}
-	return rpcengine.ReadPlan{Method: "m", Normalize: normalize, ResolverKind: rpcengine.ResolverStrict, Resolver: rpcengine.Strict(normalize, rpcengine.WithCanonicalValue(encode))}
+	return rpcengine.ReadPlan{Method: "m", Normalize: normalize, Resolver: rpcengine.Strict(normalize, rpcengine.WithCanonicalValue(encode))}
 }

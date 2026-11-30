@@ -174,7 +174,7 @@ func TestStableTerminalCauseStripsJoinedAuditOwners(t *testing.T) {
 
 func TestHeadDestinationIncludesDynamicSourceIdentities(t *testing.T) {
 	id := strings.Repeat("long-source-", 1<<14)
-	event := Event{Evaluation: EvaluationSnapshot{Witnesses: []PathWitness{{Session: SourceSession{SourceID: id}}}}, Delta: &PathDelta{Appended: []DeliveredHeader{{ObjectSupplier: ObjectSupplier{Session: SourceSession{SourceID: id}}}}}, Audit: AuditRange{First: 1, Last: 1, first: &auditEntry{record: AuditRecord{Sequence: 1, Session: SourceSession{SourceID: id}}}}}
+	event := Event{Evaluation: EvaluationSnapshot{Witnesses: []PathWitness{{Epoch: SourceEpoch{SourceID: id}}}}, Delta: &PathDelta{Appended: []DeliveredHeader{{ObjectSupplier: ObjectSupplier{Epoch: SourceEpoch{SourceID: id}}}}}, Audit: AuditRange{First: 1, Last: 1, first: &auditEntry{record: AuditRecord{Sequence: 1, Epoch: SourceEpoch{SourceID: id}}}}}
 	if n := transferEventBytes(event); n < uint64(3*len(id)) {
 		t.Fatalf("dynamic identity bytes missing: %d", n)
 	}

@@ -120,9 +120,9 @@ NotFound、Conflict、InsufficientSupport 和 GuaranteeNotMet 均允许继续观
 
 | 事项 | 已知事实与处理边界 |
 | --- | --- |
-| FeeHistory | 准入复用完整解析模型绑定 count，停止生成后丢弃 key；精确小写 reward 绑定与 struct alias 分开。官方精确 Number 与现行 ratio gate、supported 子区间与请求 count 等长限制、optional 数组 presence 仍须分别裁决 |
+| FeeHistory | 准入保留生成的 `ethapi.FeeHistoryResult`，绑定 count 并直接编码标准值；十进制数量仅用于历史比较键。精确小写 reward 绑定与 struct alias 分开；现行 ratio gate、数组关系、optional presence 和错误顺序保持，不以生成 Number 扩大接受域 |
 | AccessList | 已消费生成的 AccessListItem／AccessListResult，方法适配仍强制 accessList 存在，并将 error／gasUsed 的 null 折合省略；保留基线别名、条目形态检查及错误顺序。适配成本单独实测，不因采用生成类型自动认定性能通过 |
-| 共享 Log | 内核保留手写 CanonicalLog 和完整字段校验；单遍尝试已恢复为基线的 Validate 与 EncodeOne 两段处理，以保留精确键准入、编码别名及错误优先级。生成 Log 的 optional／nullable 不同，后续替换仍需 query、receipt、订阅及 Pull 的等价证据 |
+| 共享 Log | `EncodeOne` 交付已检查的 `ethapi.Log`，不再维护平行 CanonicalLog。raw 精确键准入、别名顺序及 timestamp 编码错误阶段保持；raw typed 复用检查产物，最终已准入结果仅经过 JSON 安全门和标准模型投影，不能将此入口用于未检查的 provider 原文 |
 | 本地观测 | local Provenance、无可尝试来源与 identity 错误优先级仍需逐模块复核，不将旧探针当现行缺陷证明 |
 | net_version（已实施） | 标准结果根接受规范非负十进制，允许零，拒绝负值、加号和冗余前导零。方法先应用具名兼容 `legacy-decimal-nonnegative-v1`，将 `+1`、前导零和 `-0` 折合为规范非负表示，再由生成结果根严格校验；负非零值与 hex 字符串拒绝。这是明确的接受域收紧。方法兼容与 typed 返回类型／范围分别负责，NetworkID 的 `*big.Int` 投影不另造标准规则；NetworkID 与 ChainID 不强制相等、不额外查询。公开边界由 [TestTypedScalarStandardAndFiniteCompatibility](../../internal/verification/facade/standard_scalar_contract_test.go) 验证 |
 

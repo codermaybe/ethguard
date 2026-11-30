@@ -24,7 +24,7 @@ func TestRequestCountAcceptsIntegerTypes(t *testing.T) {
 		}
 	}
 	valid := []byte(`{"oldestBlock":"0x1","gasUsedRatio":[0.1,0.2],"baseFeePerGas":["0x1","0x2","0x3"]}`)
-	if err := ValidateRange(rpc.Request{Params: []any{2, "latest", []any{}}}, valid); err != nil {
+	if err := ValidateForRequest(rpc.Request{Params: []any{2, "latest", []any{}}}, valid); err != nil {
 		t.Fatal(err)
 	}
 }

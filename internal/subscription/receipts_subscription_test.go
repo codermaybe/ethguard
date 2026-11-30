@@ -602,12 +602,12 @@ func TestReceiptsDisconnectedSupplierCannotVoteDuringSlowUnsubscribe(t *testing.
 		releaseContent()
 		e := nextReceipts(t, s)
 		for _, supplier := range e.Path.Appended[0].ReceiptSupport.Suppliers {
-			if supplier.Session.SourceID == "a" {
+			if supplier.Epoch.SourceID == "a" {
 				t.Fatal("retired receipt answer voted")
 			}
 		}
 		for _, audit := range e.ContentAudit {
-			if audit.Kind == ContentReceipts && audit.Session.SourceID == "a" && audit.Reason == ContentStaleSession {
+			if audit.Kind == ContentReceipts && audit.Epoch.SourceID == "a" && audit.Reason == ContentStaleEpoch {
 				return
 			}
 		}

@@ -35,11 +35,6 @@ func getTransactionReceiptSpec() MethodSpec {
 
 func getTransactionReceiptDescriptor() MethodDescriptor {
 	return MethodDescriptor{
-		Name:      MethodGetTransactionReceipt,
-		Kind:      RegisteredMethod,
-		Family:    FamilyRead,
-		Coverage:  CoverageRegistered,
-		Policy:    "CompilePlan",
 		Adapter:   "TransactionReceipt",
 		Alignment: "v1.17.10",
 	}

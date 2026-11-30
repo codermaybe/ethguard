@@ -1,11 +1,14 @@
 package aggregator
 
 import (
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/pool"
 	"github.com/codermaybe/ethguard/internal/rpcengine"
+	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -56,9 +59,36 @@ func RoundOutcome(emissions []pool.Emission) rpcengine.Outcome {
 	return rpcengine.UnassessedOutcome(obs)
 }
 
-// RoundAttempts consumes judgments already formed by the round.
-func RoundAttempts(verdicts []rpcengine.SourceVerdict) func(pool.Emission) bool {
-	return attemptClassifier(verdicts)
+// RecordRound projects the round's decision and existing source judgments into
+// one event. Reference establishment and business reads share this projection;
+// no resolver or method policy is invoked again. Silent recorders skip assembly.
+func RecordRound(rec observe.Recorder, started time.Time, method string, decision rpc.Decision, resolveErr error, emissions []pool.Emission, verdicts []rpcengine.SourceVerdict) {
+	if rec == nil || rec == observe.Nop {
+		return
+	}
+	event := observe.DecisionEvent{
+		Method:   method,
+		Duration: time.Since(started),
+		Faults:   len(decision.Faults),
+	}
+	if resolveErr != nil {
+		event.Status = "failed"
+		event.Conflict = errors.Is(resolveErr, rpc.ErrConflict)
+	} else {
+		event.Status = decision.Status.String()
+	}
+	attemptClass := attemptClassifier(verdicts)
+	for _, emission := range emissions {
+		if !emission.Attempted {
+			continue
+		}
+		event.Attempts = append(event.Attempts, observe.SourceEvent{
+			Source: emission.Src.Name(),
+			RTT:    emission.RTT,
+			Failed: !attemptClass(emission),
+		})
+	}
+	rec.RecordDecision(event)
 }
 
 // CollectFault renders one fan-out-level failure the way decision faults
