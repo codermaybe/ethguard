@@ -192,15 +192,24 @@ func EncodeOneJSONChecked(value json.RawMessage) (ethapi.Log, error) {
 		timestamp = &quantity
 	}
 	// Prepare the finite compatibility result for the strict standard owner.
-	// The returned generated value is also the value used by every consumer.
-	candidate := map[string]any{
-		"address": address, "topics": topics, "data": data,
-		"blockNumber": blockNumber, "transactionHash": transactionHash,
-		"transactionIndex": transactionIndex, "blockHash": blockHash,
-		"logIndex": logIndex, "removed": removed,
-	}
-	if timestamp != nil {
-		candidate["blockTimestamp"] = timestamp
+	// A struct avoids the map's interface values and key sorting, but leaves
+	// generated presence, nullability and scalar constraints authoritative.
+	candidate := struct {
+		Address          string           `json:"address"`
+		Topics           []ethapi.Hash    `json:"topics"`
+		Data             string           `json:"data"`
+		BlockNumber      string           `json:"blockNumber"`
+		TransactionHash  string           `json:"transactionHash"`
+		TransactionIndex string           `json:"transactionIndex"`
+		BlockHash        string           `json:"blockHash"`
+		LogIndex         string           `json:"logIndex"`
+		Removed          bool             `json:"removed"`
+		BlockTimestamp   *ethapi.Quantity `json:"blockTimestamp,omitempty"`
+	}{
+		Address: address, Topics: topics, Data: data,
+		BlockNumber: blockNumber, TransactionHash: transactionHash,
+		TransactionIndex: transactionIndex, BlockHash: blockHash,
+		LogIndex: logIndex, Removed: removed, BlockTimestamp: timestamp,
 	}
 	prepared, err := ethcodec.MarshalNoEscape(candidate)
 	if err != nil {
