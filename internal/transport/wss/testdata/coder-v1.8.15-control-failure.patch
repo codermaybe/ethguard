@@ -1,0 +1,98 @@
+--- a/conn.go
++++ b/conn.go
+@@ -65,6 +65,8 @@
+ 	writeBuf       []byte
+ 	writeHeaderBuf [8]byte
+ 	writeHeader    header
++	writeFrameErr  error     // Protected by writeFrameMu; no writes after a frame failure.
++	maskRand       io.Reader // nil uses crypto/rand.Reader; internal deterministic-test seam.
+ 
+ 	// Close handshake state.
+ 	closeStateMu     sync.RWMutex
+--- a/write.go
++++ b/write.go
+@@ -290,21 +290,24 @@
+ 	if err != nil {
+ 		return 0, err
+ 	}
+-	defer c.writeFrameMu.unlock()
+-
++	closeAfterFrame := false
+ 	defer func() {
+-		if c.isClosed() && opcode == opClose && ctx.Err() == nil {
+-			err = nil
+-		}
+-		if err != nil {
+-			if ctx.Err() != nil {
+-				err = ctx.Err()
+-			} else if c.isClosed() {
+-				err = net.ErrClosed
++		c.writeFrameMu.unlock()
++		if closeAfterFrame {
++			if err != nil {
++				// Failure cleanup takes frameMu, msgWriter.writeMu and readMu.
++				// A control or streaming write may still own the latter locks.
++				go c.close()
++			} else {
++				// Preserve synchronous cleanup for a completed close handshake.
++				_ = c.close()
+ 			}
+-			err = fmt.Errorf("failed to write frame: %w", err)
+ 		}
+ 	}()
++
++	if c.writeFrameErr != nil {
++		return 0, fmt.Errorf("failed to write frame: %w", c.writeFrameErr)
++	}
+ 
+ 	c.closeStateMu.Lock()
+ 	closeSentErr := c.closeSentErr
+@@ -318,6 +321,25 @@
+ 		return 0, net.ErrClosed
+ 	default:
+ 	}
++	if err := ctx.Err(); err != nil {
++		return 0, err
++	}
++
++	defer func() {
++		if err != nil {
++			// Latch the original error while still owning the frame gate,
++			// before a queued writer can touch the transport. Gate acquisition
++			// and pre-write cancellation above do not poison the connection.
++			// Close-frame failures are real write failures too; do not turn
++			// them into success merely because shutdown raced with the write.
++			c.writeFrameErr = err
++			closeAfterFrame = !c.isClosed()
++			if ctx.Err() != nil {
++				err = ctx.Err()
++			}
++			err = fmt.Errorf("failed to write frame: %w", err)
++		}
++	}()
+ 	if stop := c.setupWriteTimeout(ctx); stop != nil {
+ 		defer func() {
+ 			if !stop() {
+@@ -336,7 +358,11 @@
+ 
+ 	if c.client {
+ 		c.writeHeader.masked = true
+-		_, err = io.ReadFull(rand.Reader, c.writeHeaderBuf[:4])
++		maskRand := c.maskRand
++		if maskRand == nil {
++			maskRand = rand.Reader
++		}
++		_, err = io.ReadFull(maskRand, c.writeHeaderBuf[:4])
+ 		if err != nil {
+ 			return 0, fmt.Errorf("failed to generate masking key: %w", err)
+ 		}
+@@ -372,8 +398,7 @@
+ 		c.closeStateMu.Unlock()
+ 
+ 		if closeReceived && !c.casClosing() {
+-			c.writeFrameMu.unlock()
+-			_ = c.close()
++			closeAfterFrame = true
+ 		}
+ 	}
+ 

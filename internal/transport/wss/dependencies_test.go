@@ -116,8 +116,8 @@ func TestWireLayerLinkGraph(t *testing.T) {
 		switch line {
 		case "github.com/ethereum/go-ethereum/rpc", "github.com/ethereum/go-ethereum/ethclient":
 			t.Errorf("the WSS package links %s; the transport seam must not reach the go-ethereum client", line)
-		case "github.com/gorilla/websocket":
-			t.Error("the WSS package still links gorilla/websocket; the owned wire stack replaced it")
+		case "github.com/gorilla/websocket", "github.com/coder/websocket":
+			t.Errorf("the WSS production package links third-party WebSocket library %s", line)
 		}
 	}
 }

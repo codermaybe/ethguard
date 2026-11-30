@@ -4,6 +4,7 @@ go 1.26.11
 
 require (
 	github.com/Microsoft/go-winio v0.6.2
+	github.com/coder/websocket v1.8.15
 	github.com/dave/jennifer v1.7.1
 	github.com/ethereum/go-ethereum v1.17.10
 	github.com/evanphx/json-patch/v5 v5.9.11

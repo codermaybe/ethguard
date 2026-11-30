@@ -1,0 +1,326 @@
+--- /dev/null
++++ b/candidate_write_failure_test.go
+@@ -0,0 +1,323 @@
++//go:build !js
++
++package websocket
++
++import (
++	"bufio"
++	"bytes"
++	"context"
++	"errors"
++	"io"
++	"net"
++	"sync"
++	"sync/atomic"
++	"testing"
++	"testing/synctest"
++)
++
++type candidateFailureTransport struct {
++	net.Conn
++	writes atomic.Int64
++	fail   error
++}
++
++func (c *candidateFailureTransport) Write(p []byte) (int, error) {
++	c.writes.Add(1)
++	if c.fail != nil {
++		return 0, c.fail
++	}
++	return c.Conn.Write(p)
++}
++
++type candidateFailureRandom struct {
++	entered chan struct{}
++	release chan struct{}
++	err     error
++	calls   int
++	partial bool
++}
++
++func (r *candidateFailureRandom) Read(p []byte) (int, error) {
++	r.calls++
++	if r.calls == 1 {
++		close(r.entered)
++		<-r.release
++		if r.partial {
++			p[0] = 1
++			return 1, nil
++		}
++		return 0, r.err
++	}
++	if r.partial && r.calls == 2 {
++		return 0, io.EOF
++	}
++	// A broken implementation must reach the real pipe, not fail again in
++	// this seam and accidentally pass the no-later-physical-write assertion.
++	clear(p)
++	return len(p), nil
++}
++
++func candidateFailurePipe(t *testing.T, client bool, fault error) (*Conn, *candidateFailureTransport, net.Conn) {
++	t.Helper()
++	local, peer := net.Pipe()
++	raw := &candidateFailureTransport{Conn: local, fail: fault}
++	c := newConn(connConfig{rwc: raw, client: client, br: bufio.NewReader(raw), bw: bufio.NewWriterSize(raw, 16)})
++	t.Cleanup(func() { _ = peer.Close(); _ = c.CloseNow() })
++	return c, raw, peer
++}
++
++func candidateFailureRetired(t *testing.T, c *Conn) {
++	t.Helper()
++	synctest.Wait()
++	select {
++	case <-c.closeTransportDone:
++	default:
++		t.Fatal("failed frame did not retire the physical connection")
++	}
++	// Full cleanup force-locks both resources. This also detects cleanup
++	// deadlocking on a frame, streaming-writer, or reader lock held by itself.
++	if len(c.msgWriter.writeMu.ch) != 1 || len(c.readMu.ch) != 1 {
++		t.Fatal("failed frame cleanup did not finish")
++	}
++}
++
++// This deliberately small whole-message wrapper models only the consumer's
++// write gate and delayed read-error CloseNow. It is not the repository adapter:
++// native retirement must happen even before the consumer reacts to Read's error.
++type candidateFailureMessageConn struct {
++	c    *Conn
++	gate sync.Mutex
++}
++
++func (c *candidateFailureMessageConn) WriteMessage(p []byte) error {
++	c.gate.Lock()
++	defer c.gate.Unlock()
++	return c.c.Write(context.Background(), MessageText, p)
++}
++
++func TestCandidateWriteFailurePongFencesQueuedMessage(t *testing.T) {
++	for _, wrapped := range []bool{false, true} {
++		name := "native"
++		if wrapped {
++			name = "whole_message_wrapper"
++		}
++		t.Run(name, func(t *testing.T) {
++			synctest.Test(t, func(t *testing.T) {
++				c, raw, peer := candidateFailurePipe(t, true, nil)
++				failure := errors.New("candidate masking randomness failed")
++				random := &candidateFailureRandom{entered: make(chan struct{}), release: make(chan struct{}), err: failure}
++				releaseRandom := sync.OnceFunc(func() { close(random.release) })
++				defer releaseRandom()
++				c.maskRand = random
++				readResult := make(chan error, 1)
++				allowConsumerClose := make(chan struct{})
++				consumerClosed := make(chan struct{})
++				releaseConsumer := sync.OnceFunc(func() { close(allowConsumerClose) })
++				defer releaseConsumer()
++				go func() {
++					_, _, err := c.Read(context.Background())
++					readResult <- err
++					<-allowConsumerClose
++					_ = c.CloseNow()
++					close(consumerClosed)
++				}()
++				peerResult := make(chan struct {
++					n   int
++					err error
++				}, 1)
++				go func() {
++					_, _ = peer.Write([]byte{0x89, 1, 'p'})
++					var b [32]byte
++					n, err := peer.Read(b[:])
++					peerResult <- struct {
++						n   int
++						err error
++					}{n, err}
++				}()
++				<-random.entered // Native automatic Pong owns writeFrameMu.
++				writeResult := make(chan error, 1)
++				go func() {
++					if wrapped {
++						adapter := &candidateFailureMessageConn{c: c}
++						writeResult <- adapter.WriteMessage([]byte("business"))
++					} else {
++						writeResult <- c.Write(context.Background(), MessageText, []byte("business"))
++					}
++				}()
++				synctest.Wait()
++				// msgWriter.mu is held only after native Write starts. Together
++				// with quiescence and Pong's occupied gate this proves queue order.
++				if len(c.msgWriter.mu.ch) != 1 || len(c.writeFrameMu.ch) != 1 {
++					t.Fatal("business write was not queued behind the native Pong")
++				}
++				select {
++				case err := <-writeResult:
++					t.Fatalf("queued write returned before randomness failure: %v", err)
++				default:
++				}
++				c.closeMu.Lock()
++				var unlockOnce sync.Once
++				unlockClose := func() { unlockOnce.Do(c.closeMu.Unlock) }
++				defer unlockClose()
++				releaseRandom()
++				// Cleanup cannot publish closed yet: the queued writer must be
++				// rejected by the frame failure fence, not transport retirement.
++				if err := <-readResult; !errors.Is(err, failure) {
++					t.Fatalf("native Read error = %v, want masking error", err)
++				}
++				if err := <-writeResult; err == nil {
++					t.Fatal("queued business write succeeded after failed Pong")
++				}
++				if c.isClosed() {
++					t.Fatal("cleanup bypassed the held close mutex")
++				}
++				if got := raw.writes.Load(); got != 0 {
++					t.Fatalf("queued writer reached physical transport before retirement: %d", got)
++				}
++				unlockClose()
++				if got := <-peerResult; got.n != 0 || got.err == nil {
++					t.Fatalf("peer read = (%d, %v), want no bytes and closure", got.n, got.err)
++				}
++				if got := raw.writes.Load(); got != 0 {
++					t.Fatalf("physical writes after failed mask generation = %d, want 0", got)
++				}
++				if err := c.Write(context.Background(), MessageText, []byte("later")); err == nil {
++					t.Fatal("later native write succeeded on retired connection")
++				}
++				candidateFailureRetired(t, c)
++				releaseConsumer()
++				<-consumerClosed
++			})
++		})
++	}
++}
++
++func TestCandidateWriteFailureControlPathsPreserveMaskError(t *testing.T) {
++	for _, path := range []string{"pong", "close", "protocol_close", "stream_write", "stream_fin", "compressed_write"} {
++		t.Run(path, func(t *testing.T) {
++			synctest.Test(t, func(t *testing.T) {
++				c, raw, _ := candidateFailurePipe(t, true, nil)
++				failure := errors.New("candidate control masking failed")
++				random := &candidateFailureRandom{entered: make(chan struct{}), release: make(chan struct{}), err: failure}
++				close(random.release)
++				c.maskRand = random
++				var err error
++				switch path {
++				case "pong":
++					err = c.writeControl(context.Background(), opPong, []byte("p"))
++				case "close":
++					err = c.Close(StatusNormalClosure, "")
++				case "protocol_close":
++					err = c.writeClose(StatusProtocolError, "bad frame")
++				case "stream_write", "stream_fin":
++					var w io.WriteCloser
++					w, err = c.Writer(context.Background(), MessageText)
++					if err != nil {
++						t.Fatal(err)
++					}
++					if path == "stream_write" {
++						_, err = w.Write([]byte("stream"))
++					} else {
++						err = w.Close()
++					}
++				case "compressed_write":
++					c.copts = CompressionNoContextTakeover.opts()
++					c.flateThreshold = 1
++					err = c.Write(context.Background(), MessageText, []byte("compress this message"))
++				}
++				if !errors.Is(err, failure) {
++					t.Fatalf("write error = %v, want original masking error", err)
++				}
++				candidateFailureRetired(t, c)
++				if raw.writes.Load() != 0 {
++					t.Fatal("failed mask generation reached the physical writer")
++				}
++			})
++		})
++	}
++}
++
++func TestCandidateWriteFailureShortRandomReadRetires(t *testing.T) {
++	synctest.Test(t, func(t *testing.T) {
++		c, raw, _ := candidateFailurePipe(t, true, nil)
++		random := &candidateFailureRandom{entered: make(chan struct{}), release: make(chan struct{}), partial: true}
++		close(random.release)
++		c.maskRand = random
++		err := c.Write(context.Background(), MessageText, []byte("business"))
++		if !errors.Is(err, io.ErrUnexpectedEOF) {
++			t.Fatalf("partial mask key error = %v, want unexpected EOF", err)
++		}
++		candidateFailureRetired(t, c)
++		if raw.writes.Load() != 0 {
++			t.Fatal("partial mask generation reached physical writer")
++		}
++	})
++}
++
++func TestCandidateWriteFailurePhysicalStagesFenceLaterWrites(t *testing.T) {
++	for _, stage := range []string{"header", "payload", "flush"} {
++		t.Run(stage, func(t *testing.T) {
++			synctest.Test(t, func(t *testing.T) {
++				failure := errors.New("candidate physical frame failure")
++				c, raw, _ := candidateFailurePipe(t, false, failure)
++				payload := []byte("small")
++				if stage == "header" {
++					_, _ = c.bw.Write(bytes.Repeat([]byte{'x'}, c.bw.Size()))
++				} else if stage == "payload" {
++					payload = bytes.Repeat([]byte{'x'}, 64)
++				}
++				if err := c.Write(context.Background(), MessageText, payload); !errors.Is(err, failure) {
++					t.Fatalf("frame error = %v, want physical failure", err)
++				}
++				before := raw.writes.Load()
++				if before != 1 {
++					t.Fatalf("initial physical calls = %d, want 1", before)
++				}
++				if err := c.Write(context.Background(), MessageText, []byte("later")); err == nil {
++					t.Fatal("later write succeeded after failed physical frame")
++				}
++				if raw.writes.Load() != before {
++					t.Fatal("later write reached physical writer")
++				}
++				candidateFailureRetired(t, c)
++			})
++		})
++	}
++}
++
++func TestCandidateWriteFailureGateCancellationDoesNotRetire(t *testing.T) {
++	synctest.Test(t, func(t *testing.T) {
++		c, raw, peer := candidateFailurePipe(t, false, nil)
++		c.writeFrameMu.forceLock()
++		ctx, cancel := context.WithCancel(context.Background())
++		result := make(chan error, 1)
++		go func() { result <- c.Write(ctx, MessageText, []byte("canceled")) }()
++		synctest.Wait()
++		cancel()
++		if err := <-result; !errors.Is(err, context.Canceled) {
++			t.Fatalf("gate cancellation = %v", err)
++		}
++		if c.isClosed() || c.writeFrameErr != nil || raw.writes.Load() != 0 {
++			t.Fatal("cancellation before acquiring frame gate poisoned connection")
++		}
++		c.writeFrameMu.unlock()
++		if err := c.Write(ctx, MessageText, []byte("already canceled")); !errors.Is(err, context.Canceled) {
++			t.Fatalf("pre-canceled write = %v", err)
++		}
++		if c.isClosed() || c.writeFrameErr != nil || raw.writes.Load() != 0 {
++			t.Fatal("already canceled write poisoned connection")
++		}
++		read := make(chan []byte, 1)
++		go func() {
++			wire := make([]byte, 4)
++			_, _ = io.ReadFull(peer, wire)
++			read <- wire
++		}()
++		if err := c.Write(context.Background(), MessageText, []byte("ok")); err != nil {
++			t.Fatalf("healthy write after gate cancellation: %v", err)
++		}
++		if wire := <-read; !bytes.Equal(wire, []byte{0x81, 2, 'o', 'k'}) {
++			t.Fatalf("healthy frame = %x", wire)
++		}
++	})
++}

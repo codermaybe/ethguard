@@ -1,0 +1,181 @@
+--- /dev/null
++++ b/candidate_parse_test.go
+@@ -0,0 +1,178 @@
++//go:build !js
++
++package websocket
++
++import (
++	"bufio"
++	"bytes"
++	"compress/flate"
++	"context"
++	"encoding/binary"
++	"errors"
++	"io"
++	"net"
++	"testing"
++	"time"
++)
++
++func candidateParsePipe(t *testing.T, client bool, compressed bool) (*Conn, net.Conn) {
++	t.Helper()
++	local, peer := net.Pipe()
++	cfg := connConfig{rwc: local, client: client, br: bufio.NewReader(local), bw: bufio.NewWriter(local)}
++	if compressed {
++		cfg.copts = CompressionNoContextTakeover.opts()
++	}
++	c := newConn(cfg)
++	t.Cleanup(func() { _ = peer.Close(); _ = c.CloseNow() })
++	return c, peer
++}
++
++func candidateParsePeerClose(peer net.Conn) <-chan error {
++	done := make(chan error, 1)
++	go func() {
++		r := bufio.NewReader(peer)
++		h, err := readFrameHeader(r, make([]byte, 8))
++		if err == nil {
++			if h.opcode != opClose {
++				err = errors.New("peer received a non-close frame")
++			} else {
++				_, err = io.CopyN(io.Discard, r, h.payloadLength)
++			}
++		}
++		done <- err
++	}()
++	return done
++}
++
++func TestCandidateParseMaskDirection(t *testing.T) {
++	for _, client := range []bool{false, true} {
++		name := "unmasked_client"
++		wire := []byte{0x81, 1} // Payload is deliberately absent.
++		if client {
++			name = "masked_server"
++			wire = []byte{0x81, 0x81, 0, 0, 0, 0}
++		}
++		t.Run(name, func(t *testing.T) {
++			c, peer := candidateParsePipe(t, client, false)
++			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
++			defer cancel()
++			_ = peer.SetDeadline(time.Now().Add(time.Second))
++			closed := candidateParsePeerClose(peer)
++			written := make(chan error, 1)
++			go func() { _, err := peer.Write(wire); written <- err }()
++			_, body, err := c.Read(ctx)
++			if err == nil || len(body) != 0 || errors.Is(err, context.DeadlineExceeded) {
++				t.Fatalf("mask direction read=(%q, %v), want rejection without waiting for payload", body, err)
++			}
++			if err := <-closed; err != nil {
++				t.Fatalf("peer close: %v", err)
++			}
++			if err := <-written; err != nil {
++				t.Fatal(err)
++			}
++		})
++	}
++}
++
++func TestCandidateParseCloseUTF8(t *testing.T) {
++	for _, reason := range []string{"\xff", "\xc0\x80", "\xed\xa0\x80", "\xf4\x90\x80\x80", "\xe2\x82"} {
++		p := append([]byte{0x03, 0xe8}, reason...)
++		ce, err := parseClosePayload(p)
++		if !errors.Is(err, errInvalidCloseReason) || ce.Reason != "" {
++			t.Fatalf("invalid close reason accepted or retained: %#v, %v", ce, err)
++		}
++	}
++	for _, reason := range []string{"", "normal", "关闭\U0001f600"} {
++		ce, err := parseClosePayload(append([]byte{0x03, 0xe8}, reason...))
++		if err != nil || ce.Reason != reason || ce.Code != StatusNormalClosure {
++			t.Fatalf("valid close reason rejected: %#v, %v", ce, err)
++		}
++	}
++}
++
++func TestCandidateParseCompressedLimitsUseDecodedBytes(t *testing.T) {
++	for _, fragmented := range []bool{false, true} {
++		t.Run(map[bool]string{false: "single", true: "fragmented"}[fragmented], func(t *testing.T) {
++			c, peer := candidateParsePipe(t, true, true)
++			body := []byte("x")
++			var compressed bytes.Buffer
++			w, err := flate.NewWriter(&compressed, flate.NoCompression)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if _, err := w.Write(body); err != nil {
++				t.Fatal(err)
++			}
++			if err := w.Flush(); err != nil {
++				t.Fatal(err)
++			}
++			wireBody := append([]byte(nil), compressed.Bytes()[:compressed.Len()-4]...)
++			_ = w.Close()
++			if len(wireBody) <= len(body) || len(wireBody) > 125 {
++				t.Fatalf("fixture does not distinguish encoded/decoded budget: %d/%d", len(wireBody), len(body))
++			}
++			wire := append([]byte{0xc1, byte(len(wireBody))}, wireBody...)
++			if fragmented {
++				wire = append([]byte{0x41, 1, wireBody[0], 0x80, byte(len(wireBody) - 1)}, wireBody[1:]...)
++			}
++			c.SetReadLimit(int64(len(body)))
++			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
++			defer cancel()
++			written := make(chan error, 1)
++			go func() { _, err := peer.Write(wire); written <- err }()
++			_, got, err := c.Read(ctx)
++			if err != nil || !bytes.Equal(got, body) {
++				t.Fatalf("compressed exact decoded limit read=(%q, %v), wire bytes=%d", got, err, len(wireBody))
++			}
++			if err := <-written; err != nil {
++				t.Fatal(err)
++			}
++		})
++	}
++}
++
++func TestCandidateParseCompressedStillEnforcesDecodedLimit(t *testing.T) {
++	c, peer := candidateParsePipe(t, true, true)
++	body := bytes.Repeat([]byte("x"), 1024)
++	var compressed bytes.Buffer
++	w, err := flate.NewWriter(&compressed, flate.BestCompression)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if _, err := w.Write(body); err != nil {
++		t.Fatal(err)
++	}
++	if err := w.Flush(); err != nil {
++		t.Fatal(err)
++	}
++	wireBody := append([]byte(nil), compressed.Bytes()[:compressed.Len()-4]...)
++	_ = w.Close()
++	const limit = 64
++	if len(wireBody) >= limit {
++		t.Fatalf("fixture must fit wire budget but exceed decoded budget: %d", len(wireBody))
++	}
++	c.SetReadLimit(limit)
++	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
++	defer cancel()
++	_ = peer.SetDeadline(time.Now().Add(time.Second))
++	closed := candidateParsePeerClose(peer)
++	written := make(chan error, 1)
++	go func() { _, err := peer.Write(append([]byte{0xc1, byte(len(wireBody))}, wireBody...)); written <- err }()
++	_, _, err = c.Read(ctx)
++	if !errors.Is(err, ErrMessageTooBig) {
++		t.Fatalf("decoded overflow lost ErrMessageTooBig: %v", err)
++	}
++	if err := <-closed; err != nil {
++		t.Fatalf("peer close: %v", err)
++	}
++	if err := <-written; err != nil {
++		t.Fatal(err)
++	}
++}
++
++func TestCandidateParseCloseCodeStillValidated(t *testing.T) {
++	p := binary.BigEndian.AppendUint16(nil, uint16(StatusNoStatusRcvd))
++	if _, err := parseClosePayload(p); err == nil {
++		t.Fatal("UTF-8 validation must not accept a reserved wire close code")
++	}
++}

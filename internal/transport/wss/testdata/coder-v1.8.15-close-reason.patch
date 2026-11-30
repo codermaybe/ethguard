@@ -1,0 +1,44 @@
+--- a/read.go
++++ b/read.go
+@@ -342,7 +344,11 @@
+ 	ce, err := parseClosePayload(b)
+ 	if err != nil {
+ 		err = fmt.Errorf("received invalid close payload: %w", err)
+-		c.writeError(StatusProtocolError, err)
++		code := StatusProtocolError
++		if errors.Is(err, errInvalidCloseReason) {
++			code = StatusInvalidFramePayloadData
++		}
++		c.writeError(code, err)
+ 		return err
+ 	}
+ 
+--- a/close.go
++++ b/close.go
+@@ -9,6 +9,7 @@
+ 	"fmt"
+ 	"net"
+ 	"time"
++	"unicode/utf8"
+ 
+ 	"github.com/coder/websocket/internal/errd"
+ )
+@@ -251,6 +252,8 @@
+ 	return nil
+ }
+ 
++var errInvalidCloseReason = errors.New("close reason is not valid UTF-8")
++
+ func parseClosePayload(p []byte) (CloseError, error) {
+ 	if len(p) == 0 {
+ 		return CloseError{
+@@ -270,6 +273,9 @@
+ 	if !validWireCloseCode(ce.Code) {
+ 		return CloseError{}, fmt.Errorf("invalid status code %v", ce.Code)
+ 	}
++	if !utf8.ValidString(ce.Reason) {
++		return CloseError{}, errInvalidCloseReason
++	}
+ 
+ 	return ce, nil
+ }

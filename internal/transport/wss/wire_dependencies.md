@@ -2,7 +2,7 @@
 
 本清单冻结 `internal/transport/wss` 的依赖边界；`dependencies_test.go` 是它的
 可执行形式。规则来源：[wss-wire-contract.md](../../../docs/design/wss-wire-contract.md)
-§0 与 §1。状态：2026-11-30 三态 MessageConn 与固定 Gorilla 测试适配器；共享双工核已分离，测试适配器／对端和生产依赖分别记录。
+§0 与 §1。状态：2026-11-30 三态 MessageConn 与固定 Gorilla／coder 测试适配器；共享双工核已分离，测试适配器／对端和生产依赖分别记录。
 
 ## 1. 允许的项目内部依赖（生产文件）
 
@@ -38,11 +38,11 @@ adapter 文件 `wss.go` 使用 `context`、`fmt`、`net/url`、`time`。
 - 生产代码（非 `_test.go`）禁止导入任何第三方 WebSocket 库，包括但不限于：
   `gorilla/websocket`、`nhooyr.io/websocket`（`coder/websocket`）、
   `golang.org/x/net/websocket`、`fasthttp` 的 upgrade 实现。无过渡期例外。
-  `gorilla_interop_test.go` 使用 Gorilla 作为独立对端；`gorilla_message_contract_test.go` 使用 go.mod 固定版本作为测试专用 MessageConn 适配器，均不进入生产依赖图。
+  `gorilla_interop_test.go` 使用 Gorilla 作为独立对端；`gorilla_message_contract_test.go`、`coder_message_contract_test.go` 使用 go.mod 固定版本作为测试专用 MessageConn 适配器，均不进入生产依赖图。
 - 测试对端使用自有实现：包内测试的 raw hijack server + 同包帧编解码，以及
   `internal/testkit/wstest`（仅测试可导入，架构互锁禁止生产包引用）。
 - `cmd/wsscapture` 经 `wss.DialRaw` 使用同一自有 wire 层。
-- go.mod 仍直接列出 gorilla/websocket，互操作测试和测试适配器使用它；不能把生产 wire 不链接第三方 WS 写成整个模块已移除依赖。默认生产与 WSS 依赖图按下文 interlock 校验。
+- go.mod 直接列出 Gorilla 与 coder v1.8.15，供测试适配器及互操作实验使用；不能把生产 wire 不链接第三方 WS 写成整个模块已移除依赖。默认生产与 WSS 依赖图按下文 interlock 校验。
 
 ## 4. 链接级边界
 
@@ -51,6 +51,6 @@ adapter 文件 `wss.go` 使用 `context`、`fmt`、`net/url`、`time`。
 - 默认构建（根包依赖图）不链接 `ethclient`（既有
   `TestDefaultBuildExcludesEthclient` 继续生效）；
 - WSS 生产链接约束：`go list -deps ./internal/transport/streamrpc ./internal/transport/wss ./cmd/wsscapture`
-  不包含 `gorilla/websocket`。根包依赖图可能通过 geth 的其他算法包间接携带 gorilla，
+  不包含 `gorilla/websocket` 或 `coder/websocket`。根包依赖图可能通过 geth 的其他算法包间接携带 gorilla，
   仅允许该既有来源；不得误写成整个默认构建图零 gorilla。两类边界分别由
   `TestWireLayerLinkGraph` 与 `TestDefaultBuildExcludesEthclient` 锁定。

@@ -1,0 +1,59 @@
+--- a/read.go
++++ b/read.go
+@@ -391,6 +397,9 @@
+ 	}
+ 
+ 	c.msgReader.reset(ctx, h)
++	if err := c.msgReader.checkFrameLimit(h); err != nil {
++		return 0, nil, err
++	}
+ 
+ 	return MessageType(h.opcode), c.msgReader, nil
+ }
+@@ -432,6 +441,15 @@
+ 	mr.maskKey = h.maskKey
+ }
+ 
++// The limit reader reserves one extra byte to distinguish an exact-limit EOF.
++// Only uncompressed payload lengths count against its remaining message budget.
++func (mr *msgReader) checkFrameLimit(h header) error {
++	if !mr.flate && mr.limitReader.n >= 0 && h.payloadLength >= mr.limitReader.n {
++		return mr.limitReader.limitError()
++	}
++	return nil
++}
++
+ func (mr *msgReader) Read(p []byte) (n int, err error) {
+ 	err = mr.c.readMu.lock(mr.ctx)
+ 	if err != nil {
+@@ -473,6 +491,9 @@
+ 				mr.c.writeError(StatusProtocolError, err)
+ 				return 0, err
+ 			}
++			if err := mr.checkFrameLimit(h); err != nil {
++				return 0, err
++			}
+ 			mr.setFrame(h)
+ 
+ 			continue
+@@ -524,9 +545,7 @@
+ 	}
+ 
+ 	if lr.n == 0 {
+-		reason := fmt.Errorf("read limited at %d bytes", lr.limit.Load())
+-		lr.c.writeError(StatusMessageTooBig, reason)
+-		return 0, fmt.Errorf("%w: %v", ErrMessageTooBig, reason)
++		return 0, lr.limitError()
+ 	}
+ 
+ 	if int64(len(p)) > lr.n {
+@@ -539,3 +558,9 @@
+ 	}
+ 	return n, err
+ }
++
++func (lr *limitReader) limitError() error {
++	reason := fmt.Errorf("read limited at %d bytes", lr.limit.Load())
++	lr.c.writeError(StatusMessageTooBig, reason)
++	return fmt.Errorf("%w: %v", ErrMessageTooBig, reason)
++}

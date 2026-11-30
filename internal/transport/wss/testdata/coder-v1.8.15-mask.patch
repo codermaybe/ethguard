@@ -1,0 +1,15 @@
+--- a/read.go
++++ b/read.go
+@@ -193,8 +193,10 @@
+ 			return header{}, err
+ 		}
+ 
+-		if !c.client && !h.masked {
+-			return header{}, errors.New("received unmasked frame from client")
++		if h.masked == c.client {
++			err := fmt.Errorf("received frame with unexpected mask bit: %v", h.masked)
++			c.writeError(StatusProtocolError, err)
++			return header{}, err
+ 		}
+ 
+ 		switch h.opcode {

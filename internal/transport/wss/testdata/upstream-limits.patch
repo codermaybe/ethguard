@@ -1,0 +1,223 @@
+# Baseline: github.com/coder/websocket v1.8.15 (pristine, independent patch)
+# Apply: patch -p1 < upstream-limits.patch
+# Test: go test . -run '^TestUpstreamReadLimit' -count=1 -timeout=10s
+
+--- a/read.go
++++ b/read.go
+@@ -391,6 +397,9 @@
+ 	}
+ 
+ 	c.msgReader.reset(ctx, h)
++	if err := c.msgReader.checkFrameLimit(h); err != nil {
++		return 0, nil, err
++	}
+ 
+ 	return MessageType(h.opcode), c.msgReader, nil
+ }
+@@ -432,6 +441,15 @@
+ 	mr.maskKey = h.maskKey
+ }
+ 
++// The limit reader reserves one extra byte to distinguish an exact-limit EOF.
++// Only uncompressed payload lengths count against its remaining message budget.
++func (mr *msgReader) checkFrameLimit(h header) error {
++	if !mr.flate && mr.limitReader.n >= 0 && h.payloadLength >= mr.limitReader.n {
++		return mr.limitReader.limitError()
++	}
++	return nil
++}
++
+ func (mr *msgReader) Read(p []byte) (n int, err error) {
+ 	err = mr.c.readMu.lock(mr.ctx)
+ 	if err != nil {
+@@ -473,6 +491,9 @@
+ 				mr.c.writeError(StatusProtocolError, err)
+ 				return 0, err
+ 			}
++			if err := mr.checkFrameLimit(h); err != nil {
++				return 0, err
++			}
+ 			mr.setFrame(h)
+ 
+ 			continue
+@@ -524,9 +545,7 @@
+ 	}
+ 
+ 	if lr.n == 0 {
+-		reason := fmt.Errorf("read limited at %d bytes", lr.limit.Load())
+-		lr.c.writeError(StatusMessageTooBig, reason)
+-		return 0, fmt.Errorf("%w: %v", ErrMessageTooBig, reason)
++		return 0, lr.limitError()
+ 	}
+ 
+ 	if int64(len(p)) > lr.n {
+@@ -539,3 +558,9 @@
+ 	}
+ 	return n, err
+ }
++
++func (lr *limitReader) limitError() error {
++	reason := fmt.Errorf("read limited at %d bytes", lr.limit.Load())
++	lr.c.writeError(StatusMessageTooBig, reason)
++	return fmt.Errorf("%w: %v", ErrMessageTooBig, reason)
++}
+--- /dev/null
++++ b/upstream_limits_test.go
+@@ -0,0 +1,157 @@
++//go:build !js
++
++package websocket
++
++import (
++	"bufio"
++	"bytes"
++	"compress/flate"
++	"context"
++	"encoding/binary"
++	"errors"
++	"io"
++	"net"
++	"testing"
++	"time"
++)
++
++func upstreamLimitsPipe(t *testing.T, compressed bool) (*Conn, net.Conn) {
++	t.Helper()
++	local, peer := net.Pipe()
++	cfg := connConfig{rwc: local, client: true, br: bufio.NewReader(local), bw: bufio.NewWriter(local)}
++	if compressed {
++		cfg.copts = CompressionNoContextTakeover.opts()
++	}
++	c := newConn(cfg)
++	t.Cleanup(func() { _ = peer.Close(); _ = c.CloseNow() })
++	_ = peer.SetDeadline(time.Now().Add(time.Second))
++	return c, peer
++}
++
++func upstreamLimitsSend(peer net.Conn, wire []byte, wantClose bool) <-chan error {
++	done := make(chan error, 1)
++	go func() {
++		if _, err := peer.Write(wire); err != nil {
++			done <- err
++			return
++		}
++		if !wantClose {
++			done <- nil
++			return
++		}
++		r := bufio.NewReader(peer)
++		h, err := readFrameHeader(r, make([]byte, 8))
++		if err != nil {
++			done <- err
++			return
++		}
++		p := make([]byte, h.payloadLength)
++		_, err = io.ReadFull(r, p)
++		if err == nil && h.masked {
++			mask(p, h.maskKey)
++		}
++		if err == nil && (h.opcode != opClose || !h.masked || len(p) < 2 || binary.BigEndian.Uint16(p) != uint16(StatusMessageTooBig)) {
++			err = errors.New("expected masked message-too-big close")
++		}
++		done <- err
++	}()
++	return done
++}
++
++func TestUpstreamReadLimitRejectsHeaderBeforePayload(t *testing.T) {
++	for _, tt := range []struct {
++		name string
++		wire []byte
++	}{
++		{"initial", []byte{0x81, 4}},
++		{"continuation", []byte{0x01, 2, 'a', 'b', 0x80, 2}},
++	} {
++		t.Run(tt.name, func(t *testing.T) {
++			c, peer := upstreamLimitsPipe(t, false)
++			c.SetReadLimit(3)
++			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
++			defer cancel()
++			done := upstreamLimitsSend(peer, tt.wire, true)
++			_, _, err := c.Read(ctx)
++			if !errors.Is(err, ErrMessageTooBig) {
++				t.Fatalf("header-only overflow: %v", err)
++			}
++			if err := <-done; err != nil {
++				t.Fatalf("peer: %v", err)
++			}
++		})
++	}
++}
++
++func TestUpstreamReadLimitAcceptsExactFragmentedMessage(t *testing.T) {
++	c, peer := upstreamLimitsPipe(t, false)
++	c.SetReadLimit(3)
++	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
++	defer cancel()
++	done := upstreamLimitsSend(peer, []byte{0x01, 2, 'a', 'b', 0x80, 1, 'c'}, false)
++	typ, body, err := c.Read(ctx)
++	if err != nil || typ != MessageText || string(body) != "abc" {
++		t.Fatalf("exact read=(%v,%q,%v)", typ, body, err)
++	}
++	if err := <-done; err != nil {
++		t.Fatal(err)
++	}
++}
++
++func TestUpstreamReadLimitUsesDecodedBytes(t *testing.T) {
++	for _, overflow := range []bool{false, true} {
++		for _, fragmented := range []bool{false, true} {
++			name := "exact"
++			if overflow {
++				name = "overflow"
++			}
++			if fragmented {
++				name += "/fragmented"
++			} else {
++				name += "/single"
++			}
++			t.Run(name, func(t *testing.T) {
++				c, peer := upstreamLimitsPipe(t, true)
++				body, level, limit := []byte("x"), flate.NoCompression, int64(1)
++				if overflow {
++					body, level, limit = bytes.Repeat([]byte("x"), 1024), flate.BestCompression, 64
++				}
++				var compressed bytes.Buffer
++				w, err := flate.NewWriter(&compressed, level)
++				if err != nil {
++					t.Fatal(err)
++				}
++				if _, err := w.Write(body); err != nil {
++					t.Fatal(err)
++				}
++				if err := w.Flush(); err != nil {
++					t.Fatal(err)
++				}
++				wireBody := append([]byte(nil), compressed.Bytes()[:compressed.Len()-4]...)
++				_ = w.Close()
++				if len(wireBody) > 125 || (!overflow && int64(len(wireBody)) <= limit) || (overflow && int64(len(wireBody)) >= limit) {
++					t.Fatal("fixture does not separate wire and decoded limits")
++				}
++				wire := append([]byte{0xc1, byte(len(wireBody))}, wireBody...)
++				if fragmented {
++					wire = append([]byte{0x41, 1, wireBody[0], 0x80, byte(len(wireBody) - 1)}, wireBody[1:]...)
++				}
++				c.SetReadLimit(limit)
++				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
++				defer cancel()
++				done := upstreamLimitsSend(peer, wire, overflow)
++				typ, got, err := c.Read(ctx)
++				if overflow {
++					if !errors.Is(err, ErrMessageTooBig) {
++						t.Fatalf("decoded overflow: %v", err)
++					}
++				} else if err != nil || typ != MessageText || !bytes.Equal(got, body) {
++					t.Fatalf("exact decoded read=(%v,%q,%v)", typ, got, err)
++				}
++				if err := <-done; err != nil {
++					t.Fatalf("peer: %v", err)
++				}
++			})
++		}
++	}
++}

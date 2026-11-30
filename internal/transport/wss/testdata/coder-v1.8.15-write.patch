@@ -1,0 +1,112 @@
+--- a/conn.go
++++ b/conn.go
+@@ -51,8 +51,7 @@
+ 	br             *bufio.Reader
+ 	bw             *bufio.Writer
+ 
+-	readTimeoutStop  atomic.Pointer[func() bool]
+-	writeTimeoutStop atomic.Pointer[func() bool]
++	readTimeoutStop atomic.Pointer[func() bool]
+ 
+ 	// Read state.
+ 	readMu         *mu
+@@ -77,9 +76,10 @@
+ 	closeReadCtx  context.Context
+ 	closeReadDone chan struct{}
+ 
+-	closing atomic.Bool
+-	closeMu sync.Mutex // Protects following.
+-	closed  chan struct{}
++	closing            atomic.Bool
++	closeMu            sync.Mutex // Protects following.
++	closed             chan struct{}
++	closeTransportDone chan struct{}
+ 
+ 	pingCounter    atomic.Int64
+ 	activePingsMu  sync.Mutex
+@@ -112,10 +112,11 @@
+ 		br: cfg.br,
+ 		bw: cfg.bw,
+ 
+-		closed:         make(chan struct{}),
+-		activePings:    make(map[string]chan<- struct{}),
+-		onPingReceived: cfg.onPingReceived,
+-		onPongReceived: cfg.onPongReceived,
++		closed:             make(chan struct{}),
++		closeTransportDone: make(chan struct{}),
++		activePings:        make(map[string]chan<- struct{}),
++		onPingReceived:     cfg.onPingReceived,
++		onPongReceived:     cfg.onPongReceived,
+ 	}
+ 
+ 	c.readMu = newMu(c)
+@@ -162,29 +163,29 @@
+ 	// from the connection being closed also sees that c.closed is closed and returns
+ 	// closeErr.
+ 	err := c.rwc.Close()
++	// Timeout writers may wait for physical shutdown while holding frameMu.
++	// Signal before cleanup: msgWriter.close and msgReader.close acquire the
++	// frame/write/read locks which those operations still need to release.
++	close(c.closeTransportDone)
+ 	// With the close of rwc, these become safe to close.
+ 	c.msgWriter.close()
+ 	c.msgReader.close()
+ 	return err
+ }
+ 
+-func (c *Conn) setupWriteTimeout(ctx context.Context) bool {
++func (c *Conn) setupWriteTimeout(ctx context.Context) func() bool {
+ 	if ctx.Done() == nil {
+-		return false
++		return nil
+ 	}
+ 
+-	stop := context.AfterFunc(ctx, func() {
+-		c.clearWriteTimeout()
++	// Frame writes are serialized, so the stop function belongs to this write
++	// rather than shared connection state. A failed stop must not join all of
++	// close: its buffer cleanup can be waiting for this write's locks.
++	return context.AfterFunc(ctx, func() {
+ 		c.close()
+ 	})
+-	swapTimeoutStop(&c.writeTimeoutStop, &stop)
+-	return true
+ }
+ 
+-func (c *Conn) clearWriteTimeout() {
+-	swapTimeoutStop(&c.writeTimeoutStop, nil)
+-}
+-
+ func (c *Conn) setupReadTimeout(ctx context.Context) bool {
+ 	if ctx.Done() == nil {
+ 		return false
+--- a/write.go
++++ b/write.go
+@@ -293,7 +293,7 @@
+ 	defer c.writeFrameMu.unlock()
+ 
+ 	defer func() {
+-		if c.isClosed() && opcode == opClose {
++		if c.isClosed() && opcode == opClose && ctx.Err() == nil {
+ 			err = nil
+ 		}
+ 		if err != nil {
+@@ -318,8 +318,16 @@
+ 		return 0, net.ErrClosed
+ 	default:
+ 	}
+-	if c.setupWriteTimeout(ctx) {
+-		defer c.clearWriteTimeout()
++	if stop := c.setupWriteTimeout(ctx); stop != nil {
++		defer func() {
++			if !stop() {
++				// The callback owns cancellation. Wait only for physical close,
++				// not buffer cleanup, which needs frameMu (and possibly readMu
++				// or msgWriter.writeMu) still held by this operation.
++				<-c.closeTransportDone
++				err = ctx.Err()
++			}
++		}()
+ 	}
+ 
+ 	c.writeHeader.fin = fin

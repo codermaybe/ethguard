@@ -10,6 +10,8 @@ adapter 文件已存在；本文不再保留完成阶段的逐提交计划，也
 拥有；真实 provider 的 dated observations 与未观察项由
 [wss-provider-evidence.md](wss-provider-evidence.md) 拥有，不能反向扩大兼容性承诺。
 
+当前实现决策、目录归属与调试历程见 [WSS README](../../internal/transport/wss/README.md)。下文保留此前第三方候选的评估与复现记录。
+
 ## 0. 边界总纲
 
 - **实现 request/response raw-call 与 opt-in notification stream。** 一条长连接、一个
@@ -25,12 +27,12 @@ adapter 文件已存在；本文不再保留完成阶段的逐提交计划，也
 - **依赖规则。** 自有生产 wire 层只依赖 Go 标准库与项目内部包
   （直接依赖 `internal/limits`、`internal/transport`、`internal/transport/streamrpc`），
   不得导入或链接第三方 WebSocket 库。`dependencies_test.go` 约束 WSS 包的
-  import/link 边界。`gorilla_interop_test.go` 是测试 peer，`gorilla_message_contract_test.go` 是固定 go.mod 版本的测试专用 MessageConn；都不改变生产拨号。
+  import/link 边界。`gorilla_interop_test.go` 是测试 peer，`gorilla_message_contract_test.go` 与 `coder_message_contract_test.go` 分别提供固定版本的测试专用 MessageConn；都不改变生产拨号。
   默认构建不链接 `ethclient` 的既有架构门不变。**范围区别**：`go.mod` 仍列有 gorilla，
   不能把“自有 WSS 不链接 gorilla”写成“整个模块已移除 gorilla”；全模块依赖
   去留不是本次文档整理的行为决定。
 
-固定 Gorilla 的共同 MessageConn 验收只覆盖消息所有权、写处置和物理关闭，不能证明 wire 等价。握手拒绝与扩展／子协议、mask 与畸形帧、单帧及拼接消息限界、关闭回复和错误分类仍需独立对照；本轮不把这些未完成的对照登记为通过。生产实现或依赖规则切换须另行决策。
+固定 Gorilla／coder 的共同 MessageConn 验收不等于 wire 等价。`three_wire_matrix_test.go` 分别观察原始库与消息适配器的拒绝层、后续读写和错误哨兵，覆盖 TLS、未请求协商、控制帧、畸形分片与限界；矩阵中的已知差异不能被当作允许生产切换的等价证明。`backend_interop_test.go` 的回环 TLS／认证／代理是 harness 证据，只有显式授权端点的 opt-in 运行属于 provider 观察。生产实现或依赖规则切换须另行决策。
 
 ## 1. 分层与文件
 
@@ -177,7 +179,7 @@ Subscribe 的调用 context 只约束建立；直接 OpenNotificationStream 的 
 | pending demux、取消、Close、不重放、presence 与通知隔离 | `../streamrpc/{call_contract,lifecycle,message_conn_contract}_test.go`；WSS `wss_contract_test.go`、`lifecycle_test.go`、`notification_test.go` 保留真实连接验证 |
 | 通知版本/形状/presence、原文所有权、FIFO终态、unary隔离、建立失败清理 | `internal/transport/rpcwire/notification_test.go`、`../streamrpc/notification_protocol_test.go` |
 | 通知字节/条数上限、pre-bind总额、租约交接、生产失败后主动释放 | `../streamrpc/notification_budget_test.go`、`../streamrpc/notification_pending_test.go`；历史验收不替代各次变更检查 |
-| 外部实现互操作 | `gorilla_interop_test.go`；测试 peer 不能充当真实 provider 证据 |
+| 外部实现互操作 | `gorilla_interop_test.go`、`three_wire_matrix_test.go`、共同 MessageConn 三方测试；`backend_interop_test.go` 分开执行回环与授权端点；测试 peer 不能充当真实 provider 证据 |
 
 ## 5. 不变量清单
 
@@ -195,3 +197,73 @@ Subscribe 的调用 context 只约束建立；直接 OpenNotificationStream 的 
 ## 6. 待后续实现阶段评估
 
 TCP／TLS／Upgrade 的共同握手预算、Subscribe setup deadline 所有权、ReceivedAt 的接收／交付含义，以及 direct dial／proxy 范围仍需逐项设计。这些事项的旧探针没有在本轮重跑，不能直接登记为已复现缺陷；畸形通知的失败范围已在2.5节固定并有真实连接回归。source session 重建、逻辑snapshot与最终错误由订阅owner负责，wire不据此增加自动replay。
+
+### 外部后端验收的规则分层
+
+以下分类不修改现行生产承诺；已知不等价项不能通过修改测试期待而自动获得生产豁免。
+
+| 类别 | 本轮关注项 | 处置 |
+| --- | --- | --- |
+| 协议要求 | server→client 不得 mask；分片／控制帧合法性；文本和 close reason 的 UTF-8 | 必须由库或适配器在交付前执行；消息层无法恢复已丢失的 mask 位 |
+| EthGuard 已承诺 | 无重定向／未请求协商；限界与超限退役；关闭与大小哨兵；三态写处置；失败门与已关联 Answer 分离 | 后端必须满足，或先单独批准合同调整，不能用一次真实接入成功覆盖反例 |
+| 可单独复评的机制／行为 | 在帧头拒绝还是读满额度后拒绝；拒绝时 close 帧细节；内部锁、回调与缓冲策略 | 帧头即拒绝目前仍属现行承诺；机制可替换，外部差异须列明并单独裁决 |
+
+coder 的掩码检查优先在其 `readLoop` 已取得 header 时补客户端方向拒绝，避免在项目外包一套并行帧解析器。帧头超限则涉及单帧和跨分片消息剩余额度；仅调用 `SetReadLimit` 不能证明拒绝时机一致。上游改动／维护 fork 与本地解析包装的成本必须分开评估；本轮没有引入 fork 或第二套 parser。
+
+### 固定 coder v1.8.15 的局部适配与修复成本
+
+`coder_message_contract_test.go` 将应用写的取消回调收归 wrapper：保留较短调用 deadline／30s 写上限，对库调用使用 `WithoutCancel`，回调用 `CloseNow` 中断，返回前 stop／join。原生 `Write(ctx)` 的独立竞争用例允许完整 raw write 返回 nil 前取消回调已经关闭 socket；因此仅检查原生返回值不能判定 Complete。
+
+自动 Pong、close 和协议错误回复仍使用 coder 内部 frame mutex 与超时回调。固定版本的真实物理失败测试覆盖 data↔Pong、data↔close／协议错误回复的后继 raw 封锁。本轮又观察到原生 Pong／协议错误回复的内部 5s 取消竞争可在物理 Close 返回前结束原生 Read；该 Read 返回错误，不能直接记作 `MessageConn` 已误报 Complete。close reply 的关闭锁竞争单独记录，不把释放物理关闭 gate 后的完成顺序当成 held-gate 阻塞证明。随后独立复核已确认非物理失败缺口：自动 Pong 的 mask key 生成失败后原生 Read 报错，后继原生业务 Write 仍能将数据交付同一对端（用户报告 `-race` 三次复现）。现有消息适配器收到读错误会 Close，但这不证明在它 Close 前已排队的写不会进入库底层；该缺口继续阻断生产启用。
+
+| 方案 | 修改边界 | 持续成本／风险 |
+| --- | --- | --- |
+| 上游补 server mask 拒绝 | `read.go/readLoop` 取得 header 后检查客户端方向，覆盖 data/control | 局部检查与回归；等待上游发布，不在本轮声称已修复 |
+| 上游补声明长度早拒绝 | 未压缩消息开始／continuation 的累计剩余额度检查，读 body 前失败 | 覆盖边界、unlimited、`SetReadLimit` sentinel 与分片；压缩不可直接套 wire 长度 |
+| 维护小 fork | 携带上述局部补丁及控制写失败／取消修复 | 持续合并、安全更新与回归；不是零维护替换 |
+| 包裹底层读取并并行解析帧头 | 重建帧长、mask、分片、control 与扩展状态 | 与现有 parser 重复，维护收益不明确；本轮不采用 |
+
+server mask 拒绝是 [RFC 6455 §5.1](https://www.rfc-editor.org/rfc/rfc6455#section-5.1) 的客户端要求，不应降为“常见 provider 不会发送”的兼容性假设。矩阵还区分未知扩展（固定 Gorilla 接受）与缺少协商参数的 `permessage-deflate`（固定 Gorilla 拒绝），不能将单个扩展样本概括为所有扩展均被接受。
+
+扩大矩阵还观察到 coder v1.8.15 对非法 UTF-8 close reason 返回正常关闭码 1000，并将坏 reason 原样回送；它结束连接不等于按协议拒绝。自实现对该样本回送 1007，固定 Gorilla 回送 1002，二者均拒绝坏 reason。coder `close.go/parseClosePayload` 检查状态码但未校验 reason UTF-8；完整消息适配器收到错误时已晚于库内部 close 回复。该缺口需要上游／fork 在解析 close payload 时拒绝，不能只补消息 text 校验或改错误包装。
+
+### coder 生产候选的推进边界（历史评估）
+
+生产默认保持自实现；coder 是唯一继续推进的第三方生产候选，Gorilla 只保留对照矩阵。候选实验不新增生产后端开关，不改变 `MessageConn` 的整消息／三态写结果合同，也不把连接重建或重放下沉到 wire。
+
+候选准入分为两条独立证据线：
+
+- 库内修改：mask 与 close reason 分开准备最小补丁；未压缩消息的声明长度早拒绝单独验证首帧、continuation、额度边界和大小哨兵。应用写和内部 Pong、close、协议错误回复都须验证失败封锁、取消竞争和连接退役。只在现有帧处理／写入路径收敛；若需要库外第二套帧状态或接管整套写调度，停止替换路线。
+- 实际接入：端点 2 交替配对拨号，统一预算，记录可证明的 TCP／TLS／Upgrade 阶段；同组授权端点低频观察首条通知、后续交付和空闲后同连接 RPC。可控断链必须穿过现有 pool／订阅 owner，观察新连接和新 Epoch，固定 Source 身份与证据分母不变；不能用人工重拨代替恢复。现行 chain ID 成功检查按 Source 生命周期缓存，不代表每条新连接重新探测；是否改为连接级检查另行评审。真实自然断连单独登记，未出现不算恢复已验证。
+
+服务端 mask、非法 close reason、超限声明无正文以及控制写失败／取消竞争都是切换阻断项；矩阵能稳定重现差异不等于满足候选合同。拒绝的具体 close code、锁和缓冲方式可逐项复评，但必须先证明协议拒绝、错误分类和退役，并列出调用方可见差异。原有端点 2 人工重拨 deadline 保留，不用后续成功抹除。
+
+优先使用携带修复的可固定上游版本。短期 fork 还须明确更新维护者和安全更新责任，实际代理／部署需求须足以覆盖维护成本；隔离源码副本和补丁实验本身不构成 fork 或生产依赖批准。通过本地候选合同和代表性端点复测后，另行审批生产依赖与少量指定来源启用。每条物理连接建立时选定后端；回滚只影响后续新连接，在途请求仍按现有失败语义结算。默认值最后再按可比的握手、退役和订阅恢复数据决定。
+
+### 隔离候选的复现入口
+
+`internal/transport/wss/testdata/coder-v1.8.15-{mask,close-reason,limits,write}.patch` 只修改固定版本已有的 `read.go`、`close.go`、`conn.go` 和 `write.go`；`coder-v1.8.15-parse-regressions.patch` 携带库内解析回归。把已下载的固定版本复制到可写临时目录，对该目录执行 `patch -p1`，再用临时 modfile 的 `replace github.com/coder/websocket => <副本绝对路径>` 接入；不要修改模块缓存或项目的生产依赖配置。
+
+项目侧 `coder_candidate` build tag 启用候选拒绝／写入竞争验收；固定原版的 `TestThreeWire*` 矩阵仍记录原版差异，`TestCoderNativeWriteCanReturnNilAfterContextClosesSocket` 仍是原版缺陷见证，不能对修复副本直接套用这些旧结果期待。候选定向检查选择 `TestCoderCandidate*`、`TestCoderControl*`、共同 `TestMessageConn*` 及 `TestBackendPoolAndSubscriptionOwner*`；库内选择 `TestCandidateParse*`，分别加 `-race` 检查并发路径。
+
+真实观察只由 `ETHGUARD_WSS_SOAK_LIVE=1` 显式开启，端点沿用授权的 `ETHGUARD_WSS_ENDPOINTS`。`TestBackendPairedDialLive` 对端点 2 做三对交替拨号，每次握手与 chain ID 共用 5s 预算，关闭后间隔 5s；`TestBackendLongConnectionLive` 对三个端点各保持两条后端连接，默认观察 60s（可用 `ETHGUARD_WSS_SOAK_DURATION` 显式指定），每条仅初始／空闲后／结束各一次 chain ID。输出匿名 `backend_soak` JSON，不输出 URL、原始错误或凭据。自实现的现有错误包装不能总是分辨超时阶段，日志须保留该不确定性，不能拿另一次 socket 的阶段测量替代。
+
+### 本地候选验证结论
+
+四份源码补丁及库内回归补丁已从原版 `v1.8.15` 成功重建独立副本；项目生产配置未接入该副本。候选只修改库现有解析／写入路径，没有库外帧状态，也没有替换写调度。
+
+- 解析：实际 peer 收到 mask 拒绝的 1002、非法 reason 拒绝的 1007，坏数据未交付、坏 reason 未回送；首帧和 continuation 的 header-only 超限均保留大小／关闭哨兵。exact bound、空终帧、zero、unlimited 以及压缩 decoded 限额回归通过。
+- 写入：候选把 timeout stop 归属放回单次帧写；取消胜出时等待物理 `rwc.Close()` 返回并传播 context 错误。新 `closeTransportDone` 在所有 buffer／frame 锁清理前关闭，写者只等该信号，不 join 会反向等待帧锁的整段清理。取消／deadline／显式 closer 竞争、成功后旧 timeout、data↔控制写失败封锁及共享 consumer 合同的定向 `-race` 通过；原版缺陷见证保留。
+- 恢复：自实现和 coder 都经真实回环 socket 切断、既有 pool.Source 与订阅 owner 恢复；在途调用失败、不重放，新连接交付新 Epoch 的后继 header，证据分母不变。chain ID 成功缓存仍按现有 Source 生命周期，只观察到一次检查，不宣称重连重新探测。
+
+这些是固定补丁副本的本地证据，不是已发布上游版本、fork 维护承诺或生产切换许可。后续 mask key 非物理失败反例表明，上述物理写失败测试不能推广成“任意控制写失败均封锁”；须在库内帧写门释放前锁存失败，并将连接清理留到释放门之后。解析补丁可独立进入上游评审，候选生产启用仍受控制写回归与目标部署路径验证约束。
+
+### 控制写失败封锁的候选增补
+
+`coder-v1.8.15-control-failure.patch` 是四份源码补丁之后的独立候选增补，不折入解析或写取消的上游评审包。它在现有 `writeFrameMu` 内锁存首个 frame 写错误；排队 writer 取得门后先检查该状态，不能触达 raw。首次失败在放门后异步调用既有关闭清理，不在可能仍持有 `msgWriter.writeMu`／`readMu` 时等待完整清理。正常完成 close handshake 的放门后同步清理保持不变，门前取消不污染健康连接。
+
+候选增补显式移除 close-frame 的失败吞没，以及因并发关闭而覆盖原始 frame 错误的处理；这是待上游单独复评的可观察变化。每连接未导出的 `maskRand` 只提供确定性注入点，默认仍用 `crypto/rand.Reader`，不修改全局随机源或公开 API。成功帧不启动清理 goroutine。
+
+配套 `coder-v1.8.15-control-failure-regressions.patch` 的库内 `TestCandidateWriteFailure*` 使用 Go 1.25+ `synctest`：真实自动 Pong 已持门、业务 Write 已排队后令 mask 生成失败，并阻止物理关闭抢先发生；后继 raw 写次数仍为零，随后对端只观察到关闭、没有数据。native 与最小整消息写门 wrapper 均经三次定向 `-race` 通过；该 wrapper 不冒充仓库消息适配器实测。close／protocol reply、stream、compressed、短随机读、物理 frame 阶段和取消不污染的定向回归亦通过。
+
+三份解析及一份写取消的独立源码＋库内回归包位于 `upstream-{mask,close-reason,limits,write-cancel}.patch`，各自在原版 `v1.8.15` 单独应用并通过定向 `-race`。英文问题／PR 草案、锁序、兼容风险和上游现有 issue 的关系见 [coder-upstream-review.md](coder-upstream-review.md)。尚未对上游投稿或取得固定版本，失败封锁通过也不替代版本、部署路径和 fork 责任的生产审批。

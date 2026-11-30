@@ -1,0 +1,155 @@
+# Baseline: github.com/coder/websocket v1.8.15 (pristine, independent patch)
+# Apply: patch -p1 < upstream-close-reason.patch
+# Test: go test . -run '^TestUpstreamCloseReasonUTF8' -count=1 -timeout=10s
+
+--- a/read.go
++++ b/read.go
+@@ -342,7 +344,11 @@
+ 	ce, err := parseClosePayload(b)
+ 	if err != nil {
+ 		err = fmt.Errorf("received invalid close payload: %w", err)
+-		c.writeError(StatusProtocolError, err)
++		code := StatusProtocolError
++		if errors.Is(err, errInvalidCloseReason) {
++			code = StatusInvalidFramePayloadData
++		}
++		c.writeError(code, err)
+ 		return err
+ 	}
+ 
+--- a/close.go
++++ b/close.go
+@@ -9,6 +9,7 @@
+ 	"fmt"
+ 	"net"
+ 	"time"
++	"unicode/utf8"
+ 
+ 	"github.com/coder/websocket/internal/errd"
+ )
+@@ -251,6 +252,8 @@
+ 	return nil
+ }
+ 
++var errInvalidCloseReason = errors.New("close reason is not valid UTF-8")
++
+ func parseClosePayload(p []byte) (CloseError, error) {
+ 	if len(p) == 0 {
+ 		return CloseError{
+@@ -270,6 +273,9 @@
+ 	if !validWireCloseCode(ce.Code) {
+ 		return CloseError{}, fmt.Errorf("invalid status code %v", ce.Code)
+ 	}
++	if !utf8.ValidString(ce.Reason) {
++		return CloseError{}, errInvalidCloseReason
++	}
+ 
+ 	return ce, nil
+ }
+--- /dev/null
++++ b/upstream_close_reason_test.go
+@@ -0,0 +1,104 @@
++//go:build !js
++
++package websocket
++
++import (
++	"bufio"
++	"context"
++	"encoding/binary"
++	"errors"
++	"io"
++	"net"
++	"testing"
++	"time"
++)
++
++func TestUpstreamCloseReasonUTF8(t *testing.T) {
++	tests := []struct {
++		name    string
++		payload []byte
++		code    StatusCode
++		valid   bool
++	}{
++		{"empty_payload", nil, StatusNoStatusRcvd, true},
++		{"short_payload", []byte{3}, StatusProtocolError, false},
++		{"reserved_code", []byte{3, 237}, StatusProtocolError, false},
++	}
++	for i, reason := range []string{"\xff", "\xc0\x80", "\xed\xa0\x80", "\xf4\x90\x80\x80", "\xe2\x82"} {
++		tests = append(tests, struct {
++			name    string
++			payload []byte
++			code    StatusCode
++			valid   bool
++		}{
++			name: "invalid_" + string(rune('0'+i)), payload: append([]byte{3, 232}, reason...), code: StatusInvalidFramePayloadData,
++		})
++	}
++	for i, reason := range []string{"", "normal", "关闭😀"} {
++		tests = append(tests, struct {
++			name    string
++			payload []byte
++			code    StatusCode
++			valid   bool
++		}{
++			name: "valid_" + string(rune('0'+i)), payload: append([]byte{3, 232}, reason...), code: StatusNormalClosure, valid: true,
++		})
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			local, peer := net.Pipe()
++			c := newConn(connConfig{rwc: local, client: true, br: bufio.NewReader(local), bw: bufio.NewWriter(local)})
++			t.Cleanup(func() { _ = peer.Close(); _ = c.CloseNow() })
++			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
++			defer cancel()
++			_ = peer.SetDeadline(time.Now().Add(time.Second))
++			done := make(chan error, 1)
++			go func() {
++				if _, err := peer.Write(append([]byte{0x88, byte(len(tt.payload))}, tt.payload...)); err != nil {
++					done <- err
++					return
++				}
++				r := bufio.NewReader(peer)
++				h, err := readFrameHeader(r, make([]byte, 8))
++				if err != nil {
++					done <- err
++					return
++				}
++				p := make([]byte, h.payloadLength)
++				_, err = io.ReadFull(r, p)
++				if err == nil && h.masked {
++					mask(p, h.maskKey)
++				}
++				if err == nil && (h.opcode != opClose || !h.masked) {
++					err = errors.New("expected masked close")
++				}
++				if err == nil && tt.code == StatusNoStatusRcvd {
++					if len(p) != 0 {
++						err = errors.New("empty close must remain empty")
++					}
++				} else if err == nil && (len(p) < 2 || binary.BigEndian.Uint16(p) != uint16(tt.code)) {
++					err = errors.New("incorrect close status on wire")
++				}
++				done <- err
++			}()
++			_, body, err := c.Read(ctx)
++			if err == nil || len(body) != 0 || errors.Is(err, context.DeadlineExceeded) {
++				t.Fatalf("close read=(%q,%v)", body, err)
++			}
++			if tt.valid {
++				var ce CloseError
++				if !errors.As(err, &ce) || ce.Code != tt.code {
++					t.Fatalf("valid close lost status: %v", err)
++				}
++				if len(tt.payload) >= 2 && ce.Reason != string(tt.payload[2:]) {
++					t.Fatalf("valid reason changed: %q", ce.Reason)
++				}
++			} else if CloseStatus(err) != -1 {
++				t.Fatalf("invalid close delivered as valid CloseError: %v", err)
++			}
++			if err := <-done; err != nil {
++				t.Fatalf("peer: %v", err)
++			}
++		})
++	}
++}

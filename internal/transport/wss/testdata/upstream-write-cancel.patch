@@ -1,0 +1,231 @@
+# Baseline: github.com/coder/websocket v1.8.15 (pristine, independent patch)
+# Apply: patch -p1 < upstream-write-cancel.patch
+# Test: go test . -run '^TestUpstreamWriteCancellationJoinsPhysicalClose' -count=1 -timeout=10s
+
+--- a/conn.go
++++ b/conn.go
+@@ -51,8 +51,7 @@
+ 	br             *bufio.Reader
+ 	bw             *bufio.Writer
+ 
+-	readTimeoutStop  atomic.Pointer[func() bool]
+-	writeTimeoutStop atomic.Pointer[func() bool]
++	readTimeoutStop atomic.Pointer[func() bool]
+ 
+ 	// Read state.
+ 	readMu         *mu
+@@ -77,9 +76,10 @@
+ 	closeReadCtx  context.Context
+ 	closeReadDone chan struct{}
+ 
+-	closing atomic.Bool
+-	closeMu sync.Mutex // Protects following.
+-	closed  chan struct{}
++	closing            atomic.Bool
++	closeMu            sync.Mutex // Protects following.
++	closed             chan struct{}
++	closeTransportDone chan struct{}
+ 
+ 	pingCounter    atomic.Int64
+ 	activePingsMu  sync.Mutex
+@@ -112,10 +112,11 @@
+ 		br: cfg.br,
+ 		bw: cfg.bw,
+ 
+-		closed:         make(chan struct{}),
+-		activePings:    make(map[string]chan<- struct{}),
+-		onPingReceived: cfg.onPingReceived,
+-		onPongReceived: cfg.onPongReceived,
++		closed:             make(chan struct{}),
++		closeTransportDone: make(chan struct{}),
++		activePings:        make(map[string]chan<- struct{}),
++		onPingReceived:     cfg.onPingReceived,
++		onPongReceived:     cfg.onPongReceived,
+ 	}
+ 
+ 	c.readMu = newMu(c)
+@@ -162,29 +163,29 @@
+ 	// from the connection being closed also sees that c.closed is closed and returns
+ 	// closeErr.
+ 	err := c.rwc.Close()
++	// Timeout writers may wait for physical shutdown while holding frameMu.
++	// Signal before cleanup: msgWriter.close and msgReader.close acquire the
++	// frame/write/read locks which those operations still need to release.
++	close(c.closeTransportDone)
+ 	// With the close of rwc, these become safe to close.
+ 	c.msgWriter.close()
+ 	c.msgReader.close()
+ 	return err
+ }
+ 
+-func (c *Conn) setupWriteTimeout(ctx context.Context) bool {
++func (c *Conn) setupWriteTimeout(ctx context.Context) func() bool {
+ 	if ctx.Done() == nil {
+-		return false
++		return nil
+ 	}
+ 
+-	stop := context.AfterFunc(ctx, func() {
+-		c.clearWriteTimeout()
++	// Frame writes are serialized, so the stop function belongs to this write
++	// rather than shared connection state. A failed stop must not join all of
++	// close: its buffer cleanup can be waiting for this write's locks.
++	return context.AfterFunc(ctx, func() {
+ 		c.close()
+ 	})
+-	swapTimeoutStop(&c.writeTimeoutStop, &stop)
+-	return true
+ }
+ 
+-func (c *Conn) clearWriteTimeout() {
+-	swapTimeoutStop(&c.writeTimeoutStop, nil)
+-}
+-
+ func (c *Conn) setupReadTimeout(ctx context.Context) bool {
+ 	if ctx.Done() == nil {
+ 		return false
+--- a/write.go
++++ b/write.go
+@@ -293,7 +293,7 @@
+ 	defer c.writeFrameMu.unlock()
+ 
+ 	defer func() {
+-		if c.isClosed() && opcode == opClose {
++		if c.isClosed() && opcode == opClose && ctx.Err() == nil {
+ 			err = nil
+ 		}
+ 		if err != nil {
+@@ -318,8 +318,16 @@
+ 		return 0, net.ErrClosed
+ 	default:
+ 	}
+-	if c.setupWriteTimeout(ctx) {
+-		defer c.clearWriteTimeout()
++	if stop := c.setupWriteTimeout(ctx); stop != nil {
++		defer func() {
++			if !stop() {
++				// The callback owns cancellation. Wait only for physical close,
++				// not buffer cleanup, which needs frameMu (and possibly readMu
++				// or msgWriter.writeMu) still held by this operation.
++				<-c.closeTransportDone
++				err = ctx.Err()
++			}
++		}()
+ 	}
+ 
+ 	c.writeHeader.fin = fin
+--- /dev/null
++++ b/upstream_write_cancel_test.go
+@@ -0,0 +1,112 @@
++//go:build !js
++
++package websocket
++
++import (
++	"bufio"
++	"context"
++	"errors"
++	"io"
++	"net"
++	"sync"
++	"testing"
++	"time"
++)
++
++// Hold transport Close before the physical shutdown, while allowing the in-flight
++// Write to succeed. This makes the cancellation callback/write-completion race
++// reproducible without a scheduler-specific or Go-version-specific test API.
++type upstreamCancelTransport struct {
++	net.Conn
++	writeEntered chan struct{}
++	allowWrite   chan struct{}
++	closeEntered chan struct{}
++	allowClose   chan struct{}
++	closeOnce    sync.Once
++}
++
++func (c *upstreamCancelTransport) Write(p []byte) (int, error) {
++	close(c.writeEntered)
++	<-c.allowWrite
++	return c.Conn.Write(p)
++}
++
++func (c *upstreamCancelTransport) Close() error {
++	c.closeOnce.Do(func() { close(c.closeEntered) })
++	<-c.allowClose
++	return c.Conn.Close()
++}
++
++func TestUpstreamWriteCancellationJoinsPhysicalClose(t *testing.T) {
++	local, peer := net.Pipe()
++	rwc := &upstreamCancelTransport{Conn: local, writeEntered: make(chan struct{}), allowWrite: make(chan struct{}), closeEntered: make(chan struct{}), allowClose: make(chan struct{})}
++	var releaseWrite, releaseClose sync.Once
++	unblockWrite := func() { releaseWrite.Do(func() { close(rwc.allowWrite) }) }
++	unblockClose := func() { releaseClose.Do(func() { close(rwc.allowClose) }) }
++	c := newConn(connConfig{rwc: rwc, client: true, br: bufio.NewReader(rwc), bw: bufio.NewWriter(rwc)})
++	t.Cleanup(func() { unblockWrite(); unblockClose(); _ = peer.Close(); _ = c.CloseNow() })
++	ctx, cancel := context.WithCancel(context.Background())
++	defer cancel()
++	done := make(chan error, 1)
++	go func() { done <- c.Write(ctx, MessageText, []byte("x")) }()
++	await := func(ch <-chan struct{}, what string) {
++		t.Helper()
++		select {
++		case <-ch:
++		case <-time.After(time.Second):
++			t.Fatalf("timed out waiting for %s", what)
++		}
++	}
++	await(rwc.writeEntered, "native transport write")
++	cancel()
++	await(rwc.closeEntered, "cancellation callback")
++	peerDone := make(chan error, 1)
++	go func() {
++		_ = peer.SetReadDeadline(time.Now().Add(time.Second))
++		r := bufio.NewReader(peer)
++		h, err := readFrameHeader(r, make([]byte, 8))
++		if err != nil {
++			peerDone <- err
++			return
++		}
++		p := make([]byte, h.payloadLength)
++		_, err = io.ReadFull(r, p)
++		if err == nil && h.masked {
++			mask(p, h.maskKey)
++		}
++		if err == nil && (h.opcode != opText || !h.masked || string(p) != "x") {
++			err = errors.New("peer did not receive the in-flight text")
++		}
++		peerDone <- err
++	}()
++	unblockWrite()
++	if err := <-peerDone; err != nil {
++		t.Fatalf("peer: %v", err)
++	}
++	// The transport write has succeeded, but physical Close is still gated.
++	// Do not join cleanup here: it needs the frame/write locks held by Write.
++	select {
++	case err := <-done:
++		t.Fatalf("Write returned before physical Close completed: %v", err)
++	case <-time.After(20 * time.Millisecond):
++	}
++	unblockClose()
++	select {
++	case err := <-done:
++		if !errors.Is(err, context.Canceled) {
++			t.Fatalf("Write error=%v, want context.Canceled", err)
++		}
++	case <-time.After(time.Second):
++		t.Fatal("Write deadlocked with close cleanup")
++	}
++	if err := c.Write(context.Background(), MessageText, []byte("later")); err == nil {
++		t.Fatal("write succeeded after canceled transport shutdown")
++	}
++	closed := make(chan error, 1)
++	go func() { closed <- c.CloseNow() }()
++	select {
++	case <-closed:
++	case <-time.After(time.Second):
++		t.Fatal("CloseNow deadlocked after Write released its locks")
++	}
++}

@@ -1,0 +1,109 @@
+# Baseline: github.com/coder/websocket v1.8.15 (pristine, independent patch)
+# Apply: patch -p1 < upstream-mask.patch
+# Test: go test . -run '^TestUpstreamMaskDirection' -count=1 -timeout=10s
+
+--- a/read.go
++++ b/read.go
+@@ -193,8 +193,10 @@
+ 			return header{}, err
+ 		}
+ 
+-		if !c.client && !h.masked {
+-			return header{}, errors.New("received unmasked frame from client")
++		if h.masked == c.client {
++			err := fmt.Errorf("received frame with unexpected mask bit: %v", h.masked)
++			c.writeError(StatusProtocolError, err)
++			return header{}, err
+ 		}
+ 
+ 		switch h.opcode {
+--- /dev/null
++++ b/upstream_mask_test.go
+@@ -0,0 +1,87 @@
++//go:build !js
++
++package websocket
++
++import (
++	"bufio"
++	"context"
++	"encoding/binary"
++	"errors"
++	"io"
++	"net"
++	"testing"
++	"time"
++)
++
++func TestUpstreamMaskDirection(t *testing.T) {
++	for _, client := range []bool{false, true} {
++		for _, valid := range []bool{false, true} {
++			name := "server"
++			if client {
++				name = "client"
++			}
++			if valid {
++				name += "/valid"
++			} else {
++				name += "/invalid"
++			}
++			t.Run(name, func(t *testing.T) {
++				local, peer := net.Pipe()
++				c := newConn(connConfig{rwc: local, client: client, br: bufio.NewReader(local), bw: bufio.NewWriter(local)})
++				t.Cleanup(func() { _ = peer.Close(); _ = c.CloseNow() })
++				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
++				defer cancel()
++				_ = peer.SetDeadline(time.Now().Add(time.Second))
++				masked := !client
++				if !valid {
++					masked = !masked
++				}
++				wire := []byte{0x81, 1}
++				if masked {
++					wire = []byte{0x81, 0x81, 0, 0, 0, 0}
++				}
++				// Invalid frames deliberately omit their declared payload.
++				if valid {
++					wire = append(wire, 'x')
++				}
++				done := make(chan error, 1)
++				go func() {
++					if _, err := peer.Write(wire); err != nil {
++						done <- err
++						return
++					}
++					if valid {
++						done <- nil
++						return
++					}
++					r := bufio.NewReader(peer)
++					h, err := readFrameHeader(r, make([]byte, 8))
++					if err != nil {
++						done <- err
++						return
++					}
++					p := make([]byte, h.payloadLength)
++					_, err = io.ReadFull(r, p)
++					if err == nil && h.masked {
++						mask(p, h.maskKey)
++					}
++					if err == nil && (h.opcode != opClose || h.masked != client || len(p) < 2 || binary.BigEndian.Uint16(p) != uint16(StatusProtocolError)) {
++						err = errors.New("expected correctly masked protocol-error close")
++					}
++					done <- err
++				}()
++				typ, body, err := c.Read(ctx)
++				if valid {
++					if err != nil || typ != MessageText || string(body) != "x" {
++						t.Fatalf("valid read=(%v,%q,%v)", typ, body, err)
++					}
++				} else if err == nil || len(body) != 0 || errors.Is(err, context.DeadlineExceeded) {
++					t.Fatalf("invalid mask read=(%q,%v), want immediate rejection", body, err)
++				}
++				if err := <-done; err != nil {
++					t.Fatalf("peer: %v", err)
++				}
++			})
++		}
++	}
++}

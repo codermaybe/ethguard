@@ -350,8 +350,8 @@ func TestDefaultBuildExcludesEthclient(t *testing.T) {
 		t.Fatalf("go list -deps wss/capture: %v", err)
 	}
 	for _, line := range strings.Split(string(wire), "\n") {
-		if line == "github.com/gorilla/websocket" {
-			t.Fatal("the WSS production path still links gorilla/websocket")
+		if line == "github.com/gorilla/websocket" || line == "github.com/coder/websocket" {
+			t.Fatalf("the WSS production path links third-party WebSocket library %s", line)
 		}
 	}
 	if _, err := os.Stat("gethcompat"); !os.IsNotExist(err) {
