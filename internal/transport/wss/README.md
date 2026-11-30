@@ -17,12 +17,14 @@ EthGuard 生产使用自研 WSS。它是面向 Ethereum JSON-RPC 的窄领域客
 | 位置 | 职责 |
 | --- | --- |
 | [wss.go](wss.go)、[capability.go](capability.go) | WSS 入口与装配。拨号取得一条连接，再交给共享双工核。 |
-| [websocket_handshake.go](websocket_handshake.go)、[websocket_frame.go](websocket_frame.go)、[websocket_connection.go](websocket_connection.go) | 自研实现。分别负责 TCP/TLS 与 Upgrade、帧解析和完整消息、物理读写和关闭。 |
+| [adapters/native](adapters/native) | 自研握手、帧、物理连接及对应白盒测试。`native.DialRaw` 和原始连接类型归此包，采集工具直接使用该入口。 |
 | [../streamrpc](../streamrpc) | WSS 与 IPC 共用的双工 RPC 实现，负责请求 ID、pending、订阅通知、清理和失败分发。适配点是现有的 `MessageConn`。 |
-| [coder 对照](coder_message_contract_test.go)、[Gorilla 对端](gorilla_interop_test.go)、[三方矩阵](three_wire_matrix_test.go) | 测试适配器和互操作场景。使用固定版本保留各自的可观察行为。 |
+| [coder 对照与外部实现矩阵](adapters/coder)、[Gorilla 对端](gorilla_interop_test.go) | coder 目录是纯测试包，通过现有入口运行固定版本对照、候选实验与互操作矩阵；Gorilla 独立对端保留根包。 |
 | [testdata](testdata) | coder 的隔离补丁、库内回归和独立评审包，是可重建的实验输入。 |
 
-下一阶段的目录目标是让 `wss` 只负责生产入口与装配，把自研握手、帧、物理连接和相关白盒测试统一收进 `wss/adapters/native/`。`DialRaw` 和原始连接类型归 native，采集工具直接调用该入口。共享双工实现继续归 `streamrpc`。能够通过现有入口独立运行的 coder 对照归入 `wss/adapters/coder/` 的测试包，补丁留在 `testdata/`。Gorilla 保留互操作对端和矩阵用例。上表记录的是拆包前的路径。
+`wss` 根包只负责生产入口、能力与 `streamrpc` 装配；生产始终使用 `adapters/native`，不提供第三方后端选择。自研白盒入口留在 native 包内，不为实验扩充生产 API。共享双工实现继续归 `streamrpc`，coder 补丁仍留在根包 `testdata/`。
+
+共同实验套件位于 [internal/testkit/wsscontract](../../testkit/wsscontract) 的 `wire.go`、`backend_interop.go` 和 `consumer.go`；自研私有行由 `adapters/native/experiment_contract_test.go` 注册，外部实现行由 `adapters/coder/three_wire_matrix_test.go` 注册，完整三方矩阵须同时运行两包。
 
 ## 调试历程
 
@@ -32,7 +34,7 @@ EthGuard 生产使用自研 WSS。它是面向 Ethereum JSON-RPC 的窄领域客
 
 ### 2. 用三方对照分辨库行为和项目合同
 
-自研、固定 Gorilla 和 coder 分别经过原生库与消息适配器的对照，覆盖 TLS、未请求协商、mask、分片、控制帧、UTF-8、限界及错误哨兵。共同消息合同通过的场景说明适配点可用。帧级差异解释了为什么完整消息接口无法补齐所有边界。原版 coder 接受服务端 masked 帧，把非法 UTF-8 close reason 当作正常关闭并原样回送，遇到只有超限帧头的输入会继续等正文。固定 Gorilla 对照既证明常规请求互通，也暴露了未知扩展和子协议的接受差异。 [三方矩阵](three_wire_matrix_test.go) · [差异记录](../../../docs/design/wss-wire-contract.md#外部后端验收的规则分层)
+自研、固定 Gorilla 和 coder 分别经过原生库与消息适配器的对照，覆盖 TLS、未请求协商、mask、分片、控制帧、UTF-8、限界及错误哨兵。共同消息合同通过的场景说明适配点可用。帧级差异解释了为什么完整消息接口无法补齐所有边界。原版 coder 接受服务端 masked 帧，把非法 UTF-8 close reason 当作正常关闭并原样回送，遇到只有超限帧头的输入会继续等正文。固定 Gorilla 对照既证明常规请求互通，也暴露了未知扩展和子协议的接受差异。 [三方矩阵](adapters/coder/three_wire_matrix_test.go) · [差异记录](../../../docs/design/wss-wire-contract.md#外部后端验收的规则分层)
 
 ### 3. 独立对照 Geth 的封装方式
 
@@ -50,4 +52,4 @@ EthGuard 生产使用自研 WSS。它是面向 Ethereum JSON-RPC 的窄领域客
 
 ### 6. 把验证收回到自研主线
 
-本地 TLS 上验证了一个慢 RPC 尚未收到响应时，同连接上的快 RPC 和订阅通知可以先交付。另一次冷启动复核在 `Source` 缓存检查与拨号锁之间复现了重复拨号，归 pool 单独修复。自研 wire 的已复现边界还有重复或漏检的握手响应头、非最短帧长度编码，以及 continuation 声明长度已超累计额度时仍等待正文。这些是主线优先回归的具体行为。高频验证以确定性帧样本、本地 TLS、取消与恢复的 race 回归为主，现有定时 fuzz 和按需运行的第三方矩阵提供补充。 [拨号路径](../../pool/source.go) · [自研帧与握手测试](websocket_frame_test.go) · [定时 fuzz](../../../.github/workflows/ci.yml)
+本地 TLS 上验证了一个慢 RPC 尚未收到响应时，同连接上的快 RPC 和订阅通知可以先交付。另一次冷启动复核在 `Source` 缓存检查与拨号锁之间复现了重复拨号，归 pool 单独修复。自研 wire 的已复现边界还有重复或漏检的握手响应头、非最短帧长度编码，以及 continuation 声明长度已超累计额度时仍等待正文。这些是主线优先回归的具体行为，本次目录迁移不修复或改变这些行为。高频验证以确定性帧样本、本地 TLS、取消与恢复的 race 回归为主，现有定时 fuzz 和按需运行的第三方矩阵提供补充。 [拨号路径](../../pool/source.go) · [自研帧与握手测试](adapters/native/websocket_frame_test.go) · [定时 fuzz](../../../.github/workflows/ci.yml)

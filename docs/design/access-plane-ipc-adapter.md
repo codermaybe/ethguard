@@ -148,7 +148,7 @@ func LoadFile(path string, opts ...Option) (*Client, error)
 - **职责划分**：
   - `internal/transport/rpcwire`：独占 JSON-RPC 2.0 请求编码、响应校验、协议错误 presence 与 `DecodeSubscriptionNotification`；
   - `internal/transport/streamrpc`：独占 `pending` 表、request-ID demux、`NotificationStream`、有界队列与 `Release` 租约、pre-bind 未知 ID 缓冲与预算、setup 取消清理、graceful `Close` / `drainCloseIfSettled` / `abort` 及 `ChainID`；**严禁 import `wss` 或 `ipc`**，不负责自动重连或重放；
-  - `internal/transport/wss`：保留 RFC6455 握手、帧 codec、控制帧与物理 `Conn` + 薄包装；
+  - `internal/transport/wss`：保留生产入口、能力与共享核装配；RFC6455 握手、帧 codec、控制帧与物理 `Conn` 及其白盒测试归 `internal/transport/wss/adapters/native`；coder 对照与候选实验归 `adapters/coder` 纯测试包，补丁保留根包 `testdata`。
   - `internal/transport/ipc`：保留平台拨号、有界 JSON 帧扫描器与物理 `Conn` + 薄包装。
 
 - **`MessageConn` 窄接口与可执行所有权合同**：

@@ -6,6 +6,8 @@ Prepared for **github.com/coder/websocket v1.8.15**, native Go (`!js`, upstream 
 
 Each file under `internal/transport/wss/testdata/upstream-*.patch` starts from a pristine v1.8.15 tree. Do not stack them to demonstrate independence. Each contains its own library-package regression and all helpers it needs, using only the standard library and existing upstream internals. None imports ethguard or depends on `candidate_parse_test.go`, another bundle, Go 1.26 `synctest`, or an additional parser/scheduler. The original `coder-v1.8.15-*.patch` files and the combined candidate have not been changed by this review.
 
+Project-side comparison and candidate tests live in the test-only package `internal/transport/wss/adapters/coder`; run them from the repository root with `go test -race -tags=coder_candidate ./internal/transport/wss/adapters/coder -run='TestCoderCandidate|TestCoderControl|TestMessageConn|TestBackendPoolAndSubscriptionOwner'`. Library-local regressions in these patch bundles still run inside the isolated upstream source copy. Production remains the native adapter; patches remain under `internal/transport/wss/testdata/`.
+
 ## 1. Mask direction
 
 **Issue title:** `Client accepts masked server frames instead of rejecting the mask direction`

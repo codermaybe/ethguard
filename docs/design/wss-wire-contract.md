@@ -25,22 +25,22 @@ adapter 文件已存在；本文不再保留完成阶段的逐提交计划，也
   只有关联到当前请求的完整消息才能形成该请求的回答；未知ID和通知不能冒充它。
   取消时保留已经关联的回答，最终错误仍由context决定；等待响应或发送前取消不影响其他调用，实际写中故障按下文终止连接。
 - **依赖规则。** 自有生产 wire 层只依赖 Go 标准库与项目内部包
-  （直接依赖 `internal/limits`、`internal/transport`、`internal/transport/streamrpc`），
+  （`internal/limits`、`internal/transport`、`internal/transport/streamrpc` 与自研 `internal/transport/wss/adapters/native`），
   不得导入或链接第三方 WebSocket 库。`dependencies_test.go` 约束 WSS 包的
-  import/link 边界。`gorilla_interop_test.go` 是测试 peer，`gorilla_message_contract_test.go` 与 `coder_message_contract_test.go` 分别提供固定版本的测试专用 MessageConn；都不改变生产拨号。
+  import/link 边界。根包 `gorilla_interop_test.go` 是测试 peer，`adapters/coder/gorilla_message_contract_test.go` 与 `adapters/coder/coder_message_contract_test.go` 分别提供固定版本的测试专用 MessageConn；coder 目录为纯测试包，都不改变生产拨号。
   默认构建不链接 `ethclient` 的既有架构门不变。**范围区别**：`go.mod` 仍列有 gorilla，
   不能把“自有 WSS 不链接 gorilla”写成“整个模块已移除 gorilla”；全模块依赖
   去留不是本次文档整理的行为决定。
 
-固定 Gorilla／coder 的共同 MessageConn 验收不等于 wire 等价。`three_wire_matrix_test.go` 分别观察原始库与消息适配器的拒绝层、后续读写和错误哨兵，覆盖 TLS、未请求协商、控制帧、畸形分片与限界；矩阵中的已知差异不能被当作允许生产切换的等价证明。`backend_interop_test.go` 的回环 TLS／认证／代理是 harness 证据，只有显式授权端点的 opt-in 运行属于 provider 观察。生产实现或依赖规则切换须另行决策。
+固定 Gorilla／coder 的共同 MessageConn 验收不等于 wire 等价。共享套件 `internal/testkit/wsscontract/{wire,backend_interop,consumer}.go` 观察原始库与消息适配器的拒绝层、后续读写和错误哨兵，覆盖 TLS、未请求协商、控制帧、畸形分片与限界；`adapters/native/experiment_contract_test.go` 注册自研私有行，`adapters/coder/three_wire_matrix_test.go` 注册外部实现行。矩阵中的已知差异不能被当作允许生产切换的等价证明。`adapters/coder/backend_experiment_test.go` 调用共享套件执行回环 TLS／认证／代理及显式开启的真实端点实验；回环是 harness 证据，只有显式授权端点的 opt-in 运行属于 provider 观察。生产实现或依赖规则切换须另行决策。
 
 ## 1. 分层与文件
 
 | 层 | 文件（`internal/transport/wss/`） | 职责 |
 | --- | --- | --- |
-| 握手 | `websocket_handshake.go` | HTTP Upgrade、ws/wss 拨号、TLS、101 校验、Sec-WebSocket-Accept、deadline/取消 |
-| 帧编解码 | `websocket_frame.go` | 帧头、mask、opcode/RSV、fragmentation、UTF-8、close code、双重限制 |
-| 连接与生命周期 | `websocket_connection.go` | 单 reader、控制帧自处理、写串行化、read limit 分类、关闭语义 |
+| 握手 | `adapters/native/websocket_handshake.go` | HTTP Upgrade、ws/wss 拨号、TLS、101 校验、Sec-WebSocket-Accept、deadline/取消 |
+| 帧编解码 | `adapters/native/websocket_frame.go` | 帧头、mask、opcode/RSV、fragmentation、UTF-8、close code、双重限制 |
+| 连接与生命周期 | `adapters/native/websocket_connection.go` | 单 reader、控制帧自处理、写串行化、read limit 分类、关闭语义；原始拨号入口 `native.DialRaw` |
 | adapter 绑定 | `wss.go` | 拨号与 shared streamrpc 薄装配；无独立 RPC 状态 |
 | 共享双工核 | `../streamrpc/{transport,notification,subscription}.go` | pending demux、通知预算／租约、setup 清理、graceful／abort |
 
@@ -173,13 +173,13 @@ Subscribe 的调用 context 只约束建立；直接 OpenNotificationStream 的 
 | 边界 | 已有源码入口（测试存在不等于本次已执行） |
 | --- | --- |
 | 生产 wire 不依赖第三方 WS/geth client、不得反向导入 internal/{rpcengine,aggregator,methods,projection,runtime,reference,typed} | `dependencies_test.go` 与架构 interlock |
-| Upgrade、TLS、非 101、坏头、超时/取消、重定向/未协商扩展拒绝 | `websocket_handshake_test.go`、`websocket_handshake_ipv6_test.go` |
-| RFC6455、malformed、长度/UTF-8/read limit、分片 | `websocket_frame_test.go`、`websocket_frame_fuzz_test.go` |
-| 单 reader、控制帧、写串行化与连接失败 | `websocket_connection_test.go`、`write_wedge_test.go` |
+| Upgrade、TLS、非 101、坏头、超时/取消、重定向/未协商扩展拒绝 | `adapters/native/websocket_handshake_test.go`、`adapters/native/websocket_handshake_ipv6_test.go` |
+| RFC6455、malformed、长度/UTF-8/read limit、分片 | `adapters/native/websocket_frame_test.go`、`adapters/native/websocket_frame_fuzz_test.go` |
+| 单 reader、控制帧、写串行化与连接失败 | `adapters/native/websocket_connection_test.go`、`adapters/native/write_wedge_test.go` |
 | pending demux、取消、Close、不重放、presence 与通知隔离 | `../streamrpc/{call_contract,lifecycle,message_conn_contract}_test.go`；WSS `wss_contract_test.go`、`lifecycle_test.go`、`notification_test.go` 保留真实连接验证 |
 | 通知版本/形状/presence、原文所有权、FIFO终态、unary隔离、建立失败清理 | `internal/transport/rpcwire/notification_test.go`、`../streamrpc/notification_protocol_test.go` |
 | 通知字节/条数上限、pre-bind总额、租约交接、生产失败后主动释放 | `../streamrpc/notification_budget_test.go`、`../streamrpc/notification_pending_test.go`；历史验收不替代各次变更检查 |
-| 外部实现互操作 | `gorilla_interop_test.go`、`three_wire_matrix_test.go`、共同 MessageConn 三方测试；`backend_interop_test.go` 分开执行回环与授权端点；测试 peer 不能充当真实 provider 证据 |
+| 外部实现互操作 | 根包 `gorilla_interop_test.go`；共享 `internal/testkit/wsscontract` 套件由 `adapters/native/experiment_contract_test.go` 与 `adapters/coder/three_wire_matrix_test.go` 分别注册自研和外部实现行；`adapters/coder/backend_experiment_test.go` 分开执行回环与授权端点；测试 peer 不能充当真实 provider 证据 |
 
 ## 5. 不变量清单
 
@@ -212,7 +212,7 @@ coder 的掩码检查优先在其 `readLoop` 已取得 header 时补客户端方
 
 ### 固定 coder v1.8.15 的局部适配与修复成本
 
-`coder_message_contract_test.go` 将应用写的取消回调收归 wrapper：保留较短调用 deadline／30s 写上限，对库调用使用 `WithoutCancel`，回调用 `CloseNow` 中断，返回前 stop／join。原生 `Write(ctx)` 的独立竞争用例允许完整 raw write 返回 nil 前取消回调已经关闭 socket；因此仅检查原生返回值不能判定 Complete。
+`adapters/coder/coder_message_contract_test.go` 将应用写的取消回调收归 wrapper：保留较短调用 deadline／30s 写上限，对库调用使用 `WithoutCancel`，回调用 `CloseNow` 中断，返回前 stop／join。原生 `Write(ctx)` 的独立竞争用例允许完整 raw write 返回 nil 前取消回调已经关闭 socket；因此仅检查原生返回值不能判定 Complete。
 
 自动 Pong、close 和协议错误回复仍使用 coder 内部 frame mutex 与超时回调。固定版本的真实物理失败测试覆盖 data↔Pong、data↔close／协议错误回复的后继 raw 封锁。本轮又观察到原生 Pong／协议错误回复的内部 5s 取消竞争可在物理 Close 返回前结束原生 Read；该 Read 返回错误，不能直接记作 `MessageConn` 已误报 Complete。close reply 的关闭锁竞争单独记录，不把释放物理关闭 gate 后的完成顺序当成 held-gate 阻塞证明。随后独立复核已确认非物理失败缺口：自动 Pong 的 mask key 生成失败后原生 Read 报错，后继原生业务 Write 仍能将数据交付同一对端（用户报告 `-race` 三次复现）。现有消息适配器收到读错误会 Close，但这不证明在它 Close 前已排队的写不会进入库底层；该缺口继续阻断生产启用。
 
@@ -245,6 +245,8 @@ server mask 拒绝是 [RFC 6455 §5.1](https://www.rfc-editor.org/rfc/rfc6455#se
 `internal/transport/wss/testdata/coder-v1.8.15-{mask,close-reason,limits,write}.patch` 只修改固定版本已有的 `read.go`、`close.go`、`conn.go` 和 `write.go`；`coder-v1.8.15-parse-regressions.patch` 携带库内解析回归。把已下载的固定版本复制到可写临时目录，对该目录执行 `patch -p1`，再用临时 modfile 的 `replace github.com/coder/websocket => <副本绝对路径>` 接入；不要修改模块缓存或项目的生产依赖配置。
 
 项目侧 `coder_candidate` build tag 启用候选拒绝／写入竞争验收；固定原版的 `TestThreeWire*` 矩阵仍记录原版差异，`TestCoderNativeWriteCanReturnNilAfterContextClosesSocket` 仍是原版缺陷见证，不能对修复副本直接套用这些旧结果期待。候选定向检查选择 `TestCoderCandidate*`、`TestCoderControl*`、共同 `TestMessageConn*` 及 `TestBackendPoolAndSubscriptionOwner*`；库内选择 `TestCandidateParse*`，分别加 `-race` 检查并发路径。
+
+项目侧候选命令在仓库根目录选择 `./internal/transport/wss/adapters/coder`，例如 `go test -race -tags=coder_candidate ./internal/transport/wss/adapters/coder -run='TestCoderCandidate|TestCoderControl|TestMessageConn|TestBackendPoolAndSubscriptionOwner'`。完整原版三方矩阵使用 `go test ./internal/transport/wss/adapters/native ./internal/transport/wss/adapters/coder -run='TestThreeWire'`；仅运行 coder 包只覆盖外部实现行。自研帧 fuzz 使用 `go test ./internal/transport/wss/adapters/native -run=^$ -fuzz=FuzzFrameStream -fuzztime=1000000x -parallel=2 -timeout=10m`，写帧目标为同包 `FuzzWriteFrameRoundTrip`。补丁输入路径仍是 `internal/transport/wss/testdata/`。
 
 真实观察只由 `ETHGUARD_WSS_SOAK_LIVE=1` 显式开启，端点沿用授权的 `ETHGUARD_WSS_ENDPOINTS`。`TestBackendPairedDialLive` 对端点 2 做三对交替拨号，每次握手与 chain ID 共用 5s 预算，关闭后间隔 5s；`TestBackendLongConnectionLive` 对三个端点各保持两条后端连接，默认观察 60s（可用 `ETHGUARD_WSS_SOAK_DURATION` 显式指定），每条仅初始／空闲后／结束各一次 chain ID。输出匿名 `backend_soak` JSON，不输出 URL、原始错误或凭据。自实现的现有错误包装不能总是分辨超时阶段，日志须保留该不确定性，不能拿另一次 socket 的阶段测量替代。
 

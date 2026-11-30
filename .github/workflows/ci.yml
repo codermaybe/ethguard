@@ -216,9 +216,9 @@ jobs:
       - name: JSON-RPC response decoder
         run: go test ./internal/transport/rpcwire -run=^$ -fuzz=FuzzDecodeResponse -fuzztime=1000000x -parallel=2 -timeout=10m
       - name: WebSocket frame stream
-        run: go test ./internal/transport/wss -run=^$ -fuzz=FuzzFrameStream -fuzztime=1000000x -parallel=2 -timeout=10m
+        run: go test ./internal/transport/wss/adapters/native -run=^$ -fuzz=FuzzFrameStream -fuzztime=1000000x -parallel=2 -timeout=10m
       - name: WebSocket frame writer
-        run: go test ./internal/transport/wss -run=^$ -fuzz=FuzzWriteFrameRoundTrip -fuzztime=1000000x -parallel=2 -timeout=10m
+        run: go test ./internal/transport/wss/adapters/native -run=^$ -fuzz=FuzzWriteFrameRoundTrip -fuzztime=1000000x -parallel=2 -timeout=10m
       - name: IPC JSON message boundaries
         run: go test ./internal/transport/ipc -run=^$ -fuzz=FuzzIPCMessageScanner -fuzztime=1000000x -parallel=2 -timeout=10m
       - name: access-list encoder
@@ -243,7 +243,7 @@ jobs:
           path: |
             internal/jsonsafe/testdata/fuzz/
             internal/transport/rpcwire/testdata/fuzz/
-            internal/transport/wss/testdata/fuzz/
+            internal/transport/wss/adapters/native/testdata/fuzz/
             internal/transport/ipc/testdata/fuzz/
             internal/ethobject/accesslist/testdata/fuzz/
             internal/ethobject/block/testdata/fuzz/

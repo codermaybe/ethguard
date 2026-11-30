@@ -109,7 +109,7 @@ null。0056.2/0064 的生产决定不受该 golden 门阻塞，生产批准也�
 
 ## 4. 自实现与 coder 接入对照（2026-11-30）
 
-使用 `backend_interop_test.go` 的 opt-in 实验，源码基于本地三态合同提交 `3c0e0a8` 加本轮未提交测试；coder 固定 `v1.8.15`。三个端点由维护者明确授权，按输入顺序匿名编号；不发布路径、查询或凭据。此记录是本机观察，不是不可变 CI attestation。Gorilla 本轮只参加回环矩阵，不参加这些真实端点实验。
+使用 opt-in 实验（现入口 `internal/transport/wss/adapters/coder/backend_experiment_test.go`，共享实现 `internal/testkit/wsscontract/backend_interop.go`），源码基于本地三态合同提交 `3c0e0a8` 加本轮未提交测试；coder 固定 `v1.8.15`。三个端点由维护者明确授权，按输入顺序匿名编号；不发布路径、查询或凭据。此记录是本机观察，不是不可变 CI attestation。Gorilla 本轮只参加回环矩阵，不参加这些真实端点实验。
 
 每后端／路由／端点最多两条连接、三次 `eth_chainId` 和一次 `newHeads` 建立；阶段超时与被动通知窗均为 3s。不广播、不压测、不重放。直连显式绕过代理；coder 代理组使用环境选定的代理。最后的新连接是关闭旧 owner 后的人工重拨，不是 transport 自动恢复，也没有证明 provider 异常断连后的恢复。
 
