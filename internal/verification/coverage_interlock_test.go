@@ -31,6 +31,7 @@ var zeroDirectTestAllowlist = map[string]string{
 	"github.com/codermaybe/ethguard/examples/migration":             "README runnable demo",
 	"github.com/codermaybe/ethguard/internal/spec":                  "data-only embed accessor; validated by spec/builder and spec/conformance",
 	"github.com/codermaybe/ethguard/internal/testkit/coverage":      "table coverage; enforced by the methods inventory interlock",
+	"github.com/codermaybe/ethguard/internal/testkit/wsscontract":   "shared verification suites; executed by transport/wss/adapters/native and transport/wss/adapters/coder tests",
 }
 
 // TestPackageTestInventoryInterlock keeps the zero-direct-test set in sync
