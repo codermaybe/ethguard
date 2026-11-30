@@ -234,3 +234,25 @@ rpcwire 仍依次检查 ID、method、编码 params，再编码小型请求头�
 AccessList HTTP 的旧新区间仍明显重叠：5.82–8.27ms／3.84–6.65ms；分配字节下降约 30.1%，但 −25% 仅是本组中位数，不能认定为稳定网络延迟收益。Transaction HTTP 区间为 6.15–6.20ms／6.18–6.28ms，分配字节下降约 5.9%，耗时没有稳定改善。对象微基准与三源 HTTP 分开解释。
 
 终态另采七个场景的 CPU、alloc_space 和 alloc_objects：Block100 准入、Log64、Receipt64 typed HTTP、AccessList64 HTTP、Transaction Process、Block100 投影和异构 field aggregation。JSON 字符串扫描与解码仍是主要 CPU 成本；Block 的 map／RawMessage 约占采样分配字节的 24%／13%，Log 的 Unmarshal 与 jsonsafe.walk 累计约 49%／23%。投影的 CanonicalJSON 指纹链仍占约 92% 分配字节，异构聚合中的候选收集与 JSON 安全遍历继续显著。这些比例可能重叠，分母也随优化变化，不能相加或直接作为下一轮可删除成本；它们解释为什么本轮不能宣称已经消除所有 JSON 重复工作。原始 profile 与三个视角的文本位于 `final-profile-*`。
+
+## Log 与 FeeHistory 的局部收敛取舍
+
+基线 `c97c101`；Go1.26.11、linux/amd64、Intel Core i5-8300H，benchmark 后缀 `-8`。下列同名基准均使用 `-run '^$' -benchmem -count=3 -benchtime=100ms`，各列报告三次中位数；短测耗时有噪声，不推断真实 provider 延迟。
+
+| 基准 | B/op 基线 → 局部收敛 | allocs/op 基线 → 局部收敛 | ns/op 基线 → 局部收敛 |
+| --- | --- | --- | --- |
+| `BenchmarkLogResultEncode/logs-64`（internal/ethobject/log） | 1,297,163 → 1,194,555 | 24,726 → 22,677 | 4,311,572 → 4,254,482 |
+| `BenchmarkReceiptCanonicalValue/logs-100`（internal/methods） | 2,435,053 → 2,252,693 | 45,635 → 42,431 | 9,091,549 → 8,680,983 |
+
+Log 仅将有限兼容结果的临时 map 改为局部固定 struct，保留 JSON → `ethapi.NewLog`。同源未改写 RawMessage 的安全门复用已存在，不再重复增加入口；精确键检查、请求绑定、struct alias 和可选 timestamp 的编码阶段仍独立。Receipt 与独立解码继续自包含校验。直接构造 Log 无法继承生成对象未来的 presence／nullable 约束，因此不纳入；也不为 Receipt 消除内嵌生成检查新增共享可信组装接口。
+
+FeeHistory 当前 Prepare → Admit → Bind → Encode 中，Admit 构造并丢弃标准模型，Encode 重建，多数试裁决可再次编码。以下是未改生产路线的基线，使用 `-benchmem -benchtime=100ms -count=1`；不是实施收益：
+
+| 基准 | ns/op | B/op | allocs/op |
+| --- | --- | --- | --- |
+| `BenchmarkFeeHistoryRequestAdmission/64/admit` | 601,083 | 185,106 | 4,683 |
+| `BenchmarkFeeHistoryRequestAdmission/64/normalized-key-chain` | 1,207,300 | 374,327 | 10,041 |
+| `BenchmarkFeeHistoryAdmission/64` | 624,178 | 190,380 | 5,357 |
+| `BenchmarkFeeHistoryEncode/64` | 611,230 | 170,775 | 4,782 |
+
+方法准入及独立编码基准分别位于 `internal/methods`、`internal/ethobject/feehistory`。现有 canonical seam 可以复用模型与规范字节，但会将 `TestFeeHistoryUnencodableRatioStaysInTheDenominator` 锁定的 `encode:` 失败改到 `admission:`，同时其执行合同拒绝 PendingObserve。保留阶段和 pending Selected 优先于这项优化，不改变精确小写 reward、count、ratio、同源 header 绑定或独立 Normalize 十进制键；需要复用时先复评阶段／pending 合同或通用的 invocation/source 产物传递，而不是使用共享缓存。

@@ -120,7 +120,7 @@ NotFound、Conflict、InsufficientSupport 和 GuaranteeNotMet 均允许继续观
 
 | 事项 | 已知事实与处理边界 |
 | --- | --- |
-| FeeHistory | 准入保留生成的 `ethapi.FeeHistoryResult`，绑定 count 并直接编码标准值；十进制数量仅用于历史比较键。精确小写 reward 绑定与 struct alias 分开；现行 ratio gate、数组关系、optional presence 和错误顺序保持，不以生成 Number 扩大接受域 |
+| FeeHistory | 准入构造生成的 `ethapi.FeeHistoryResult` 并校验 count，但当前 raw 路线不向 Bind／Encode 传递该模型；Encode 会重新构造并直接编码标准值，试裁决也可能重复编码。独立 Normalize 的十进制数量键保留自己的调用者。精确小写 reward 请求绑定与 struct alias 分开，ratio gate、数组关系、optional presence 和错误阶段保持。现有 canonical seam 拒绝 PendingObserve，且会将部分 `encode:` 失败前移到 `admission:`；本轮不作该迁移，也不借 evidence 或共享缓存偷渡检查产物 |
 | AccessList | 已消费生成的 AccessListItem／AccessListResult，方法适配仍强制 accessList 存在，并将 error／gasUsed 的 null 折合省略；保留基线别名、条目形态检查及错误顺序。适配成本单独实测，不因采用生成类型自动认定性能通过 |
 | 共享 Log | `EncodeOne` 交付已检查的 `ethapi.Log`，不再维护平行 CanonicalLog。raw 精确键准入、别名顺序及 timestamp 编码错误阶段保持；raw typed 复用检查产物，最终已准入结果仅经过 JSON 安全门和标准模型投影，不能将此入口用于未检查的 provider 原文 |
 | 本地观测 | local Provenance、无可尝试来源与 identity 错误优先级仍需逐模块复核，不将旧探针当现行缺陷证明 |

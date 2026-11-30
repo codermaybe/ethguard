@@ -143,6 +143,18 @@ GoReleaser 使用官方 schema 和默认构建隔离目录；显式保留 `-trim
 整模块 API 差异用于升级审阅，不是兼容性通过证明；预发布 notes 必须保留当前外部兼容
 缺口。稳定发布仍需默认严格方法门禁通过。
 
+### 当前预发布升级说明
+
+以下为当前源码相对旧公开面的破坏性迁移，必须同步进入预发布 notes；不是本次才新增的全部 API，也不表示已经发布：
+
+| 旧名称 | 当前名称与含义 |
+| --- | --- |
+| `Uncertain`／`WithUncertain` | `SourceEvidence`／`WithSourceEvidence`；相关保留项为 `CapturedField`、`CapturedResponse`，表示有界来源材料，不是业务不确定状态 |
+| `SourceStatus.State` | `SourceStatus.Activity`；`idle`／`observed`／`degraded` 描述历史观测，不能当作连接就绪性 |
+| 订阅 `SourceSession`／`SessionGate`／`ObjectSupplier.Session` | `SourceEpoch`／`EpochGate`／`ObjectSupplier.Epoch`；同一 Head 订阅内的来源 attempt 代次，不是 socket 身份，也不能跨订阅比较；相关公开事件使用 Epoch 名称 |
+
+多源读取取消保留标准 context 分类与自定义原因；调用方取消与 Client.Close 按先发生的取消归属区分。多数完成后的内部取消不惩罚未完成来源。WSS 的 MessageConn 写入结果、关闭语义与实现选择不在本轮迁移内，另行审查。
+
 ## 6. 日期化发布证据
 
 以下是已发生的诊断和观察，不是本次文档清理重新执行的检查，也不替代当前 SHA 的发布门禁。完整日志与实施过程留在 Git／对应 workflow。

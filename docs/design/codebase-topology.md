@@ -52,7 +52,7 @@
 
 根包的五个 Go 文件面向调用方。`client.go` 提供构造、生命周期入口和诊断查询，`rpc.go` 声明读写和原始 RPC 方法，`subscription.go` 声明流接口，`result.go` 聚合结果与错误类型，`doc.go` 提供包说明。
 
-`ethguard.Open` 委托给 `internal/client`。该包规范化配置、绑定调用生命周期并组装 `CallResult`。它通过 `internal/runtime` 使用来源池、读取计划和参考点服务。根包仅直接导出纯解码器与订阅类型／默认策略，不承接执行装配。实现白盒测试留在其归属包，公开入口和仓库级契约分别由 `internal/verification/facade` 和 `internal/verification` 验证。
+`ethguard.Open` 委托给 `internal/client`。该包转换公开配置、绑定调用生命周期并组装 `CallResult`；静态配置规范化由 `config.Normalize` 拥有，`internal/runtime.Compose` 调用它后装配执行图。根包仅直接导出纯解码器与订阅类型／默认策略，不承接执行装配。实现白盒测试留在其归属包，公开入口和仓库级契约分别由 `internal/verification/facade` 和 `internal/verification` 验证。
 
 | 操作 | 从哪里读代码 |
 | --- | --- |
@@ -78,7 +78,7 @@
 
 `internal/subscription` 是三种订阅的唯一执行 owner，root 提供公开入口及类型，`internal/client` 负责与 Client 生命周期接合。该 owner 通过注入能力编排，不拥有连接实现；固定成员快照回调保持查询/策略验证与成员获取的既有顺序，Source 的订阅、unary 与真实 Response 能力由调用方提供。Logs与Receipts的私有`contentSubscription[E]`只共用typed FIFO、版本提交、预算、请求登记、租约、窗口审计和关闭完成屏障；泛型参数仅表示交付值。各方法保留具体内容准备、过滤、证明、重试和公开事件。Receipts使用`internal/rpcengine.CanonicalOutcomeResolver`固定成员裁定，`pool.Source.Call`保留真实Response，`CallContext`只作投影；不新增通用pipeline或另一套Q算法。旧收据channel、事件Aggregator、Pull探测及累计票据预算已从工作区移除，最终方法验收状态见路线图。
 
-Head主锁串行拥有来源会话准入/退休、路径状态和停止；每个runSource唯一拥有inner及锁外退订，生产机会耗尽与wg实际退出分开。reapWork只等待实际工作再释放工作资源，owner watcher独立保护未消费队列，并由各订阅Close单独等待。锁方向为Head→queue/gate/budget、content→budget；网络、等待和Estimate位于主锁外，不引入Head/content嵌套锁。`Client.Close` 封闭内置桥接的登记、取消 owner、关闭 pool，并等待已登记的适配器完成交付。登记锁外执行停止与等待。直接创建的原生流仍以自身Close作为完成屏障。NextWithBudget先取得接收方额度再释放原生租约，Terminated／TerminalError独立发布稳定生产终态；Close仅短暂获取读取锁等待移交结束，清理等待在锁外完成。
+Head主锁串行拥有来源 SourceEpoch／attempt 代次的准入与退休、路径状态和停止；每个runSource唯一拥有inner及锁外退订，生产机会耗尽与wg实际退出分开。reapWork只等待实际工作再释放工作资源，owner watcher独立保护未消费队列，并由各订阅Close单独等待。锁方向为Head→queue/gate/budget、content→budget；网络、等待和Estimate位于主锁外，不引入Head/content嵌套锁。`Client.Close` 封闭内置桥接的登记、取消 owner、关闭 pool，并等待已登记的适配器完成交付。登记锁外执行停止与等待。直接创建的原生流仍以自身Close作为完成屏障。NextWithBudget先取得接收方额度再释放原生租约，Terminated／TerminalError独立发布稳定生产终态；Close仅短暂获取读取锁等待移交结束，清理等待在锁外完成。
 
 ### 响应事实与裁定的模块归属（2026-11-21，已验收）
 
@@ -90,7 +90,7 @@ Head主锁串行拥有来源会话准入/退休、路径状态和停止；每个
 
 内部执行接口统一为`rpcengine.Resolver.Resolve → rpcengine.Outcome`，声明跨源能力的resolver通过`ResolveCorroborated → Outcome`消费冻结Basis中的构造规则。Outcome拥有本次解释形成的方法判断及来源关系；输入Observation继续拥有通信及协议事实。公开`SourceSummary`把两者投影为Exchange、Answer摘要与Relation，不保留另一份完整result。健康与事件只消费这些判断，不能再次Normalize或CanonicalOf。canonical resolver仍因输入是已处理结果而保留独立入口，它不是可选Outcome旁路。
 
-`rpc/response.go`拥有两层事实及其合法性检查，`rpc/sources.go`拥有公开来源摘要，`rpc/adjudication.go`与`rpc/write.go`拥有可交付的裁定及写入数据。`internal/rpcengine/outcome.go`拥有逐源判断与摘要投影，`internal/rpcengine/adjudicate.go`拥有候选分组及裁定算法，`internal/rpcengine/write.go`拥有传播裁定及本地交易hash绑定。root的`call_result.go`、`write.go`与`result_capture.go`分别拥有操作结果、同步等待状态和复制交付。公开数据合同不导入执行引擎；内部算法直接消费这些合同，不保留旧路径的别名或转发入口。
+`rpc/response.go`拥有两层事实及其合法性检查，`rpc/sources.go`拥有公开来源摘要，`rpc/adjudication.go`与`rpc/write.go`拥有可交付的裁定及写入数据。`internal/rpcengine/outcome.go`拥有逐源判断与摘要投影，`internal/rpcengine/adjudicate.go`拥有候选分组及裁定算法，`internal/rpcengine/write.go`拥有传播裁定及本地交易hash绑定。`internal/client/call_result.go`、`internal/runtime/write.go`与`internal/client/result_capture.go`分别拥有操作结果、同步等待和复制交付；根包只公开相应入口与类型。公开数据合同不导入执行引擎；内部算法直接消费这些合同，不保留旧路径的别名或转发入口。
 
 用户确认无兼容负担，允许直接替换旧接口和结果表示；全部消费者与测试在同一专题迁移，旧出口与临时转换必须删除后才能验收。文件继续按实际业务职责组织，不建立浅层分组包或平行V2实现。详细执行合同在现有module-simplification总纲及ethguard模块记录中维护；整体迁移已通过全仓验收，订阅生命周期专题保持独立。
 
@@ -181,6 +181,8 @@ ApplyReferenceDefault → Prepare／本地拒绝
 
 Prepared 参数与实际 fan-out 同字节。准入把冻结 JSON 解码成只读语义请求，数字保留 `json.Number`，同一请求供各来源共享；调用者 marshaler 不能让网络和准入看到不同 fullTx 或数量。reference 失败不发业务请求。`AdmissionCaller` 是 invocation/source 级依赖，由 coordinator 注入，不能放入静态 spec 或让 resolver 执行网络。
 
+投票 fan-out 在全部请求结束时冻结 context 的终止类别与原因，分别保留 `Err` 和 `Cause`。聚合出口将两者映射为 collection error：自定义原因不替代 `context.Canceled`，调用方 deadline 保留 `context.DeadlineExceeded`；内部采集 deadline 仍是轮次故障。多数完成取消以 `ErrDecisionComplete` 区分，不作为未完成来源的健康失败。Client 生命周期入口只补充先发生的 owner-close 归属，不把调用方先发生的取消改判为关闭。
+
 ### Reference 声明
 
 `ReferenceSpec` 的 `Kind` 表达 none／hash-at／height-at／height-fields-at，`ImplicitTag`声明无显式区块参数但依赖时间观察的请求；`Positions` 是字符串参数位置，`ParamPos` 与 `Fields` 是对象高度字段，`EIP1898` 表示同一位置的对象形态。requirement 和 rewrite 来自同一声明，不再独立猜测。level 来自请求；safe/finalized 不复用 latest evidence。字段缺省、mixed tags、显式 pin、pending 和 requireCanonical 的逐方法行为见 [引用矩阵](moving-tag-matrix.md)。
@@ -203,7 +205,7 @@ SDK 成员与 Corroboration 在构造时确定，aggregator／runtime 接收值�
 
 配置只保留现行能力。旧 AnchorCacheTTL 字段及迁移专用校验已删除；YAML 未知字段仍由通用配置解析拒绝，reference 每次调用重新建立。原始材料捕获必须提供明确预算，不保留过渡默认值。见决策 0075。
 
-Resolver只要求Resolve；Normalize是MethodSpec／ReadPlan独立能力；准备、准入及reference属于ReadPlan。MethodRule直接读取resolver与plan声明，CanonicalOf直接读取编码能力，不再遍历装饰链。Outcome是Resolver本身的强制合同，不是额外的可选能力。编译对resolver kind、实际Go能力、agreement、KeySource与processor配对双向校验，失败不注册；运行时仍对外部装配的能力矛盾和Outcome覆盖矛盾返回内部合同错误。KeySource 不从 encoder 是否存在推断；normalizer+encoder 可表达窄键与较宽值，具体装配见生成索引。Block 方法不再拥有 resolver wrapper；admission 由 spec／plan 直接声明。head 身份、full/header/null、请求绑定和 body 承诺分别验证。
+Resolver只要求Resolve；Normalize是MethodSpec／ReadPlan独立能力；准备、准入及reference属于ReadPlan。MethodRule直接读取resolver与plan声明，CanonicalOf直接读取编码能力，不再遍历装饰链。Outcome是Resolver本身的强制合同，不是额外的可选能力。编译校验resolver种类、KeySource投影以及processor与raw hook／PendingObserve的互斥关系；agreement直接来自可执行能力，不另存或同步第二份agreement标志。运行时对执行合同和Outcome覆盖矛盾返回内部合同错误。KeySource 不从 encoder 是否存在推断；normalizer+encoder 可表达窄键与较宽值，具体装配见生成索引。Block 方法不再拥有 resolver wrapper；admission 由 spec／plan 直接声明。head 身份、full/header/null、请求绑定和 body 承诺分别验证。
 
 ### Canonical 单源处理路线
 
@@ -227,6 +229,26 @@ ReadPlan 的执行合同互斥：raw 路线携带 Resolver 与可选 Admit；can
 先审查 aggregator 的 invocation 状态、阶段结果、fault／health／材料和所有退出路径，再沿调用链逐模块处理。接口应隐藏业务复杂性，减少调用方必须同时掌握的规则；拆包、删除适配器或减少行数不能单独证明改进。实现验收通过真实模块接口，并保留独立反例。
 
 架构 interlock、默认 build 依赖、能力互锁及公开调用链共同验证结构。[方法合同](method-contracts.md)拥有业务保证，[返回值合同](return-value-design.md)拥有结果交付，[验证合同](method-verification-pipeline.md)拥有测试与证据要求。
+
+### 概念归属扫描结论
+
+同一输入在不同信任边界的复核不等于同一事实的重复维护。`transaction.Candidate` 只完成表示准备，尚未取得请求准入；`block.FullBlock` 是完整准入产物；`rpcengine.CanonicalResult` 是方法 processor 的不可变移交值。三者不能统一称为“已验证对象”，也不授权跨调用缓存。
+
+| 当前维护者与重复位置 | 可合并证据／处置 | 必须保留的反例或边界 |
+| --- | --- | --- |
+| methods／feehistory：`ValidateForRequest` 构造模型后丢弃，`Encode` 重建，试裁决再编码 | 确为同源模型重复；本轮保留 raw 路线，不扩展产物传递合同 | 现有 canonical 执行拒绝 PendingObserve，且会将部分 encode 失败前移 admission；count、精确 reward、ratio 和同源 header 绑定不变 |
+| methods／block：`admitBlockResponse` 只返回 `FullBlock.UncleEvidence`，raw resolver 再 Encode | FullBlock 已有规范字节，但 unary 尚未贯通；需复评阶段后再迁移 | fullTx=false、minimal reference、null、by-number pending；`TestBlockAdmissionKeepsTransactionAliasViewAndErrorOrder` 锁定别名和错误顺序 |
+| ethobject／typed／client：交易 Candidate 准入后，`typed/decoder.go` 重检 payload，`transaction_reads.go` 再绑定 hash | 可按 admitted projection 局部减少重复规则；本轮不混入接受域迁移 | 独立 TransactionPayload 是任意用户输入，TransactionSender 仍须检查输入与远端关系；provider、typed、adapter 的错误归属不同 |
+| calculation／typed／ethadapter：交易计算桥分别消费生成 branch 或 geth JSON | 不能仅按同一 hash 合并；统一接受域须另行复评 | `calculation_boundary_test.go` 保留跨分支开放字段反例；原生 ErrMalformedResponse、用户 ErrInvalidRequest、adapter ConversionError 不可混合 |
+| rpcengine／aggregator：Outcome 内完成校验投影，`resolveValue` 再 Validate／ProjectSources | 保留 coordinator 接纳边界；健康、事件、证据继续消费同一 verdict，不重跑方法解释 | 自定义 resolver、冻结成员身份核对及派生 fault 去重不能省略；Outcome 不是可选能力 |
+| rpcengine／runtime／aggregator：ReferenceEvidence 建立、stage 接纳和 rewrite 复核 | 规则已集中于 `reference_evidence.go`，保留不同信任边界 | standalone Anchor 与单源业务 Forwarded 不同；失败的部分证据不等于已建立 reference |
+| subscription：EpochGate 并发有效性、HeadTracker 串行路径、内容网络前后复核 | 保留各自生命周期，不合并为一个状态 | 请求期间退休需要完成后复核；provider 内容坏与内部 fatal error 不可统一成 stale |
+| endpoint／config／runtime／pool：纯身份解析、可变配置规范化、冻结目标装配和成员保存 | 身份算法只有 endpoint 一个 owner；公开配置可被调用者修改，装配重新解析不是第二套算法 | 显示名不等于 canonical endpoint ID；相对 IPC 路径在配置边界冻结，不能借缓存忽略公开字段变更 |
+| observe／pool／client：HealthSnapshot、健康记账和 Activity 展示 | 保留被动数据、生产和显示分工，不增加独立连接状态推断 | observed 不表示就绪，Activity 不决定投票资格；有界错误文本与 Sources 的错误值快照用途不同 |
+| runtime／rpcengine／sourcecapture：写传播、ReceiptWait 的 LastAttempt／LastObservation、外层材料预算 | 保留各阶段；生产写门槛只使用 `Corroboration.Required`，无调用者的 WriteQuorum 副本及其专属测试已删除 | WriteAccepted 不证明入块；后来取消不抹掉已形成观察，不跨 poll 借票；多个内部轮共享同一公开 operation 的材料预算 |
+
+本轮无须改动公开保证、pending 路由或其他失败归属。上述高影响去重候选均已有保留／复评结论，不作为 WSS 实现切换的隐含前置改造；MessageConn 写入结果和关闭语义在下一阶段单独评估。
+
 
 
 ### 可读性与结构诊断的处置（2026-11-25）
