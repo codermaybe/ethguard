@@ -140,7 +140,6 @@ func TestMessageWriteCanceledWhileWaitingForLockReportsNoProgress(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer release()
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		done := make(chan bool, 1)
@@ -158,6 +157,16 @@ func TestMessageWriteCanceledWhileWaitingForLockReportsNoProgress(t *testing.T) 
 			}
 		default:
 			t.Fatal("queued writer cancellation waited for the lock holder")
+		}
+		release()
+		if outcome, err := conn.WriteMessage(t.Context(), []byte("healthy")); outcome != streamrpc.WriteComplete || err != nil {
+			t.Fatalf("queued cancellation poisoned later data: (%v,%v)", outcome, err)
+		}
+		if err := conn.writeControl(opPong, []byte("healthy")); err != nil {
+			t.Fatalf("queued cancellation poisoned later control: %v", err)
+		}
+		if raw.calls.Load() != 2 {
+			t.Fatalf("physical writes=%d, want only later data and control", raw.calls.Load())
 		}
 	})
 }
@@ -325,17 +334,18 @@ func TestCanceledPhysicalWriteWithoutProgressStillRetiresSharedConnection(t *tes
 func TestPhysicalCloseUnblocksReaderWriterAndWriterWaiter(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		conn, _ := newPipeConn(t)
-		reader, writer, waiter := make(chan error, 1), make(chan error, 1), make(chan error, 1)
+		reader, writer, waiter, control := make(chan error, 1), make(chan error, 1), make(chan error, 1), make(chan error, 1)
 		go func() { _, err := conn.ReadMessage(); reader <- err }()
 		go func() { _, err := conn.WriteMessage(t.Context(), []byte("writer")); writer <- err }()
 		synctest.Wait()
 		go func() { _, err := conn.WriteMessage(t.Context(), []byte("waiter")); waiter <- err }()
+		go func() { control <- conn.writeControl(opPong, nil) }()
 		synctest.Wait()
 		if err := conn.Close(); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()
-		for name, done := range map[string]<-chan error{"reader": reader, "writer": writer, "waiter": waiter} {
+		for name, done := range map[string]<-chan error{"reader": reader, "writer": writer, "waiter": waiter, "control waiter": control} {
 			select {
 			case err := <-done:
 				if err == nil {
@@ -366,6 +376,7 @@ func TestPhysicalFailureBlocksQueuedDataAndControlWrites(t *testing.T) {
 					err     error
 				}
 				first, second := make(chan result, 1), make(chan result, 1)
+				control := make(chan error, 1)
 				go func() {
 					if firstControl {
 						first <- result{streamrpc.WriteFailed, conn.writeControl(opPong, nil)}
@@ -376,6 +387,7 @@ func TestPhysicalFailureBlocksQueuedDataAndControlWrites(t *testing.T) {
 				}()
 				<-entered
 				go func() { o, err := conn.WriteMessage(t.Context(), nil); second <- result{o, err} }()
+				go func() { control <- conn.writeControl(opPong, nil) }()
 				synctest.Wait()
 				close(release)
 				for _, ch := range []chan result{first, second} {
@@ -383,6 +395,9 @@ func TestPhysicalFailureBlocksQueuedDataAndControlWrites(t *testing.T) {
 					if r.outcome != streamrpc.WriteFailed || !errors.Is(r.err, broken) {
 						t.Fatalf("result=%+v", r)
 					}
+				}
+				if err := <-control; !errors.Is(err, broken) {
+					t.Fatalf("queued control lost physical failure: %v", err)
 				}
 				if err := conn.writeControl(opPong, nil); !errors.Is(err, broken) {
 					t.Fatal(err)
@@ -440,6 +455,46 @@ func TestSuccessfulWriteJoinsRunningCancellationBeforeNextWrite(t *testing.T) {
 		}
 		if _, _, err := reader.readMessage(nil); err != nil {
 			t.Fatal(err)
+		}
+		if err := <-second; err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestSuccessfulWriteStopsCancellationBeforeNextWrite(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		conn, peer := newPipeConn(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		first := make(chan error, 1)
+		go func() {
+			outcome, err := conn.WriteMessage(ctx, []byte("first"))
+			if outcome != streamrpc.WriteComplete {
+				t.Error(outcome)
+			}
+			first <- err
+		}()
+		reader := newFrameReader(bufio.NewReader(peer), serverSide, DefaultReadLimit)
+		if _, data, err := reader.readMessage(nil); err != nil || string(data) != "first" {
+			t.Fatalf("first message=%q err=%v", data, err)
+		}
+		if err := <-first; err != nil {
+			t.Fatal(err)
+		}
+		second := make(chan error, 1)
+		go func() {
+			outcome, err := conn.WriteMessage(t.Context(), []byte("second"))
+			if outcome != streamrpc.WriteComplete {
+				t.Error(outcome)
+			}
+			second <- err
+		}()
+		synctest.Wait() // The next physical write now owns the gate and is blocked.
+		cancel()
+		synctest.Wait() // The completed caller's stopped callback must not abort it.
+		if _, data, err := reader.readMessage(nil); err != nil || string(data) != "second" {
+			t.Fatalf("message after completed caller canceled=%q err=%v", data, err)
 		}
 		if err := <-second; err != nil {
 			t.Fatal(err)

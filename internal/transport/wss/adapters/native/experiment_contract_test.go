@@ -130,3 +130,7 @@ func nativeBackendSuite() *wsscontract.BackendSuite {
 }
 func TestBackendInteropLocal(t *testing.T)     { nativeBackendSuite().TestBackendInteropLocal(t) }
 func TestBackendSoakHarnessLocal(t *testing.T) { nativeBackendSuite().TestBackendSoakHarnessLocal(t) }
+
+func TestBackendPoolAndSubscriptionOwnerRecoverSocketCut(t *testing.T) {
+	nativeBackendSuite().TestBackendPoolAndSubscriptionOwnerRecoverSocketCut(t)
+}

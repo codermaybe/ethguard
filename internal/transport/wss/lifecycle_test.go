@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/transport"
+	"github.com/codermaybe/ethguard/rpc"
 )
 
 func requestMethod(frame []byte) string {
@@ -72,11 +73,14 @@ func TestReadLimitFailsPendingCallsAndClosesTheTransport(t *testing.T) {
 	tr := dialTestTransport(t, peerURL, 64)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	var value string
-	if err := tr.Call(ctx, "eth_large").Decode(&value); !errors.Is(err, transport.ErrBodyTooLarge) {
-		t.Fatalf("limit: %v", err)
+	response := tr.Call(ctx, "eth_large")
+	if err := response.Err(); !errors.Is(err, transport.ErrBodyTooLarge) || !errors.Is(err, transport.ErrConnectionClosed) {
+		t.Fatalf("limit lost size/connection classifications: %v", err)
 	}
-	if err := tr.Call(ctx, "eth_after").Decode(&value); !errors.Is(err, ErrTransportClosed) {
+	if response.Answer.Kind != rpc.AnswerUnassessed || response.Answer.Result != nil || response.Exchange.Progress == rpc.ExchangeCompleted {
+		t.Fatalf("oversized response became an answer: %+v", response)
+	}
+	if err := tr.Call(ctx, "eth_after").Err(); !errors.Is(err, ErrTransportClosed) {
 		t.Fatalf("read-limited socket reused: %v", err)
 	}
 }

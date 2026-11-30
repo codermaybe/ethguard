@@ -460,6 +460,9 @@ func TestConnectionWriteSkipsBytesWhenDeadlineSetupFails(t *testing.T) {
 	if o, err := conn.WriteMessage(context.Background(), nil); o != streamrpc.WriteFailed || !errors.Is(err, cause) || raw.writes != 0 {
 		t.Fatalf("deadline failure not sticky: (%v,%v) writes=%d", o, err, raw.writes)
 	}
+	if err := conn.writeControl(opPong, nil); !errors.Is(err, cause) || raw.writes != 0 {
+		t.Fatalf("deadline failure allowed control write: err=%v writes=%d", err, raw.writes)
+	}
 }
 
 func TestClosePayloadEncoding(t *testing.T) {
