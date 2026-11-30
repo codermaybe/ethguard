@@ -409,6 +409,33 @@ func TestHandshakeRejectsWrongAcceptKey(t *testing.T) {
 	}
 }
 
+func TestHandshakeRejectsDuplicateAccept(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		same bool
+	}{
+		{name: "same", same: true},
+		{name: "different", same: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := startRawServer(t, func(t testing.TB, r *http.Request, rw *bufio.ReadWriter, conn net.Conn) {
+				key := r.Header.Get("Sec-WebSocket-Key")
+				if !tc.same {
+					key = "not-the-client-key"
+				}
+				writeUpgradeAccept(t, rw, r, "Sec-WebSocket-Accept: "+secWebSocketAccept(key))
+			})
+			result, err := dialWebSocket(context.Background(), wsURL(srv), dialOptions{})
+			if result != nil {
+				defer result.conn.Close() //nolint:errcheck // Close an unexpectedly accepted connection.
+			}
+			if !errors.Is(err, errHandshakeRejected) {
+				t.Fatalf("err = %v, want the rejection sentinel", err)
+			}
+		})
+	}
+}
+
 func TestHandshakeRejectsNegotiatedExtensionAndSubprotocol(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -417,13 +444,18 @@ func TestHandshakeRejectsNegotiatedExtensionAndSubprotocol(t *testing.T) {
 		{name: "permessage-deflate", extra: []string{"Sec-WebSocket-Extensions: permessage-deflate; client_max_window_bits"}},
 		{name: "unknown-extension", extra: []string{"Sec-WebSocket-Extensions: x-webkit-deflate-frame"}},
 		{name: "unrequested-subprotocol", extra: []string{"Sec-WebSocket-Protocol: chat"}},
+		{name: "empty-first-extension", extra: []string{"Sec-WebSocket-Extensions:", "Sec-WebSocket-Extensions: permessage-deflate"}},
+		{name: "empty-first-subprotocol", extra: []string{"Sec-WebSocket-Protocol:", "Sec-WebSocket-Protocol: chat"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := startRawServer(t, func(t testing.TB, r *http.Request, rw *bufio.ReadWriter, conn net.Conn) {
 				writeUpgradeAccept(t, rw, r, tc.extra...)
 			})
-			_, err := dialWebSocket(context.Background(), wsURL(srv), dialOptions{})
+			result, err := dialWebSocket(context.Background(), wsURL(srv), dialOptions{})
+			if result != nil {
+				defer result.conn.Close() //nolint:errcheck // Close an unexpectedly accepted connection.
+			}
 			if !errors.Is(err, errHandshakeRejected) {
 				t.Fatalf("err = %v, want the rejection sentinel", err)
 			}
@@ -579,5 +611,52 @@ func TestTokenListContains(t *testing.T) {
 	}
 	if tokenListContains(header, "Connection", "websocket") {
 		t.Error("token list matched a token that is not present")
+	}
+}
+
+func TestHandshakeDeadlineIncludesDNS(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		handshake time.Duration
+		caller    time.Duration
+	}{
+		{name: "handshake-budget", handshake: 30 * time.Millisecond, caller: time.Second},
+		{name: "earlier-context", handshake: time.Second, caller: 30 * time.Millisecond},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			original := net.DefaultResolver
+			entered := make(chan struct{}, 1)
+			net.DefaultResolver = &net.Resolver{
+				PreferGo: true,
+				Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+					select {
+					case entered <- struct{}{}:
+					default:
+					}
+					<-ctx.Done()
+					return nil, ctx.Err()
+				},
+			}
+			t.Cleanup(func() { net.DefaultResolver = original })
+			ctx, cancel := context.WithTimeout(t.Context(), tc.caller)
+			defer cancel()
+			start := time.Now()
+			result, err := dialWebSocket(ctx, "ws://handshake-budget.invalid", dialOptions{handshakeTimeout: tc.handshake})
+			if result != nil {
+				defer result.conn.Close() //nolint:errcheck // Close an unexpectedly accepted connection.
+			}
+			select {
+			case <-entered:
+			default:
+				t.Fatal("DNS resolver was not entered")
+			}
+			var timeout net.Error
+			if !errors.As(err, &timeout) || !timeout.Timeout() {
+				t.Fatalf("err = %v, want DNS dial timeout", err)
+			}
+			if elapsed := time.Since(start); elapsed >= 500*time.Millisecond {
+				t.Fatalf("DNS dial took %v, want earlier shared handshake budget", elapsed)
+			}
+		})
 	}
 }

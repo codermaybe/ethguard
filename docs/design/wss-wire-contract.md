@@ -56,19 +56,21 @@ adapter 文件已存在；本文不再保留完成阶段的逐提交计划，也
   `Upgrade: websocket`、`Connection: Upgrade`、`Sec-WebSocket-Key`（每连接
   随机 16 字节）、`Sec-WebSocket-Version: 13`。不请求子协议，不请求扩展。
 - 响应校验 fail closed：101 Switching Protocols 之外的状态码（含 3xx 重定向）
-  一律拒绝；`Upgrade`/`Connection` 头错误拒绝；`Sec-WebSocket-Accept` 与
-  `base64(SHA1(key + GUID))` 不符拒绝；响应携带 `Sec-WebSocket-Extensions`
-  （未协商）或未请求的 `Sec-WebSocket-Protocol` 拒绝。
-- 握手 deadline 默认 10s（现 adapter 值）；context 取消即时中止拨号、TLS
-  握手与响应读取。TLS 证书错误原样归类为握手失败，不改写为 transport 失败。
+  一律拒绝；`Upgrade`/`Connection` 头错误拒绝；`Sec-WebSocket-Accept` 必须
+  恰好一个值且精确匹配 `base64(SHA1(key + GUID))`，重复同值或异值均拒绝
+  （RFC6455 §11.3.3）。遍历全部 `Sec-WebSocket-Extensions` 与
+  `Sec-WebSocket-Protocol` 响应头值，任一非空值均拒绝，不接受未请求的协商。
+- 握手 timeout 默认 10s（现 adapter 值）；与 context 较早的 deadline 共同确定
+  一个绝对截止点，覆盖 DNS、TCP 拨号、TLS、Upgrade 请求写入与响应读取，各阶段
+  不重置预算。context 取消中止握手；TLS 证书错误仍归类为握手失败。
 - 拨号 context 只约束握手阶段；成功返回前解除其取消回调。返回后取消
   拨号 context（包括 Pool 清理单次拨号的派生 context）不得关闭已交付的
   共享连接；握手期间取消仍关闭底层 socket，中止 TCP/TLS/Upgrade I/O。
 
 ### 2.2 帧层（RFC6455）
 
-- 基本帧头 2 字节；7-bit / 16-bit / 64-bit payload length；64-bit 长度的
-  最高位必须为 0 且不得超出读上限（溢出即 fail closed）。
+- 基本帧头 2 字节；7-bit / 16-bit / 64-bit payload length 必须采用最短编码；
+  64-bit 长度最高位必须为 0 且不得超出读上限（溢出即 fail closed）。
 - 客户端出站帧必须 mask（随机 4 字节 key，每帧重新生成）；入站帧必须未
   mask（RFC6455 §5.1：server→client 不得 mask，收到 masked 帧按协议错误
   关闭）。
@@ -82,11 +84,12 @@ adapter 文件已存在；本文不再保留完成阶段的逐提交计划，也
   （1000–1003、1007–1011、1012–1014、3000–4999；1004/1005/1006/1015 及
   其他 1016–2999 非法）。截断 close 帧按协议错误分类。
 - 双重限制：单帧 payload 受读上限约束，重组后的完整 message 同样受读上限
-  约束；超限立即失败并终止连接，不保留截断前缀，不把截断字节交给
-  `rpcwire`。
+  约束；continuation 声明长度超出当前消息剩余额度时，在读取正文与分配 payload
+  前拒绝；控制帧不扣消息额度。超限立即失败并终止连接，不保留截断前缀，
+  不把截断字节交给 `rpcwire`。
 - malformed 帧（坏头、坏 mask 位、坏 opcode、坏 continuation、control 分片、
-  64-bit 溢出、UTF-8 错误、超限）→ 对应 close code（1002/1007/1009）发出
-  close 帧后终止连接。
+  非最短长度编码、64-bit 高位非零）按协议错误发送 close 1002；UTF-8 错误发送
+  close 1007。`ErrFrameTooLarge` 直接 abort 连接，不承诺发送 close 1009。
 
 ### 2.3 连接与生命周期层
 

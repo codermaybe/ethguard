@@ -52,4 +52,4 @@ EthGuard 生产使用自研 WSS。它是面向 Ethereum JSON-RPC 的窄领域客
 
 ### 6. 把验证收回到自研主线
 
-本地 TLS 上验证了一个慢 RPC 尚未收到响应时，同连接上的快 RPC 和订阅通知可以先交付。另一次冷启动复核在 `Source` 缓存检查与拨号锁之间复现了重复拨号，归 pool 单独修复。自研 wire 的已复现边界还有重复或漏检的握手响应头、非最短帧长度编码，以及 continuation 声明长度已超累计额度时仍等待正文。这些是主线优先回归的具体行为，本次目录迁移不修复或改变这些行为。高频验证以确定性帧样本、本地 TLS、取消与恢复的 race 回归为主，现有定时 fuzz 和按需运行的第三方矩阵提供补充。 [拨号路径](../../pool/source.go) · [自研帧与握手测试](adapters/native/websocket_frame_test.go) · [定时 fuzz](../../../.github/workflows/ci.yml)
+本地 TLS 上验证了一个慢 RPC 尚未收到响应时，同连接上的快 RPC 和订阅通知可以先交付。另一次冷启动复核在 `Source` 缓存检查与拨号锁之间复现了重复拨号，归 pool 单独修复。自研 wire 现在拒绝重复 `Sec-WebSocket-Accept`，并检查全部扩展／子协议响应头值；握手的同一绝对预算覆盖 DNS、TCP、TLS 与 Upgrade。帧层拒绝非最短长度编码；continuation 声明长度超出消息剩余额度时，在读取正文和分配 payload 前拒绝，不再等待正文。高频验证以确定性帧样本、本地 TLS、取消与恢复的 race 回归为主，现有定时 fuzz 和按需运行的第三方矩阵提供补充；这些局部合同不扩大既有外部源观察。 [拨号路径](../../pool/source.go) · [自研帧与握手测试](adapters/native/websocket_frame_test.go) · [定时 fuzz](../../../.github/workflows/ci.yml)

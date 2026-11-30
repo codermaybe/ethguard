@@ -139,7 +139,7 @@ func (r *frameReader) readFrame() (frame, error) {
 	if r.err != nil {
 		return frame{}, r.err
 	}
-	f, err := r.readFrameOnce()
+	f, err := r.readFrameOnce(-1)
 	if err != nil {
 		r.err = err
 		return frame{}, err
@@ -147,7 +147,8 @@ func (r *frameReader) readFrame() (frame, error) {
 	return f, nil
 }
 
-func (r *frameReader) readFrameOnce() (frame, error) {
+// remaining bounds continuation payloads only; -1 means no message bound.
+func (r *frameReader) readFrameOnce(remaining int64) (frame, error) {
 	var header [2]byte
 	if _, err := io.ReadFull(r.br, header[:]); err != nil {
 		return frame{}, err
@@ -176,6 +177,9 @@ func (r *frameReader) readFrameOnce() (frame, error) {
 			return frame{}, err
 		}
 		length = int64(binary.BigEndian.Uint16(ext[:]))
+		if length < 126 {
+			return frame{}, &frameError{code: closeProtocolError, detail: "non-minimal 16-bit payload length"}
+		}
 	case 127:
 		var ext [8]byte
 		if _, err := io.ReadFull(r.br, ext[:]); err != nil {
@@ -186,9 +190,15 @@ func (r *frameReader) readFrameOnce() (frame, error) {
 			return frame{}, &frameError{code: closeProtocolError, detail: "64-bit payload length has the high bit set"}
 		}
 		length = int64(raw)
+		if raw < 65536 {
+			return frame{}, &frameError{code: closeProtocolError, detail: "non-minimal 64-bit payload length"}
+		}
 	}
 	if r.limit > 0 && length > r.limit {
 		return frame{}, fmt.Errorf("%w: frame payload %d exceeds the limit %d", ErrFrameTooLarge, length, r.limit)
+	}
+	if opcode == opContinuation && remaining >= 0 && length > remaining {
+		return frame{}, fmt.Errorf("%w: continuation payload %d exceeds remaining message limit %d", ErrFrameTooLarge, length, remaining)
 	}
 	var maskKey [4]byte
 	if masked {
@@ -250,7 +260,11 @@ func (r *frameReader) readMessageOnce(onControl func(opcode byte, payload []byte
 	started := false
 	var startOpcode byte
 	for {
-		f, err := r.readFrame()
+		remaining := int64(-1)
+		if started && r.limit > 0 {
+			remaining = r.limit - int64(len(assembled))
+		}
+		f, err := r.readFrameOnce(remaining)
 		if err != nil {
 			return 0, nil, err
 		}

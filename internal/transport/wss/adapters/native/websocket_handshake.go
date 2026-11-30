@@ -118,7 +118,7 @@ func dialWebSocket(ctx context.Context, rawURL string, opts dialOptions) (*hands
 		}
 	}
 
-	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", hostPort)
+	conn, err := (&net.Dialer{Deadline: deadline}).DialContext(ctx, "tcp", hostPort)
 	if err != nil {
 		return nil, contextOutcome(ctx, err, "wss: dial tcp %s: %w", hostPort, err)
 	}
@@ -305,18 +305,24 @@ func validateUpgradeResponse(resp *http.Response, key string) error {
 	if !tokenListContains(resp.Header, "Connection", "upgrade") {
 		return &HandshakeError{StatusCode: resp.StatusCode, Status: resp.Status, Detail: "missing or wrong Connection header"}
 	}
-	accept := resp.Header.Get("Sec-WebSocket-Accept")
+	accept := resp.Header.Values("Sec-WebSocket-Accept")
 	switch {
-	case accept == "":
+	case len(accept) == 0:
 		return &HandshakeError{StatusCode: resp.StatusCode, Status: resp.Status, Detail: "missing Sec-WebSocket-Accept"}
-	case accept != secWebSocketAccept(key):
+	case len(accept) != 1:
+		return &HandshakeError{StatusCode: resp.StatusCode, Status: resp.Status, Detail: "multiple Sec-WebSocket-Accept values"}
+	case accept[0] != secWebSocketAccept(key):
 		return &HandshakeError{StatusCode: resp.StatusCode, Status: resp.Status, Detail: "wrong Sec-WebSocket-Accept"}
 	}
-	if ext := resp.Header.Get("Sec-WebSocket-Extensions"); ext != "" {
-		return &HandshakeError{StatusCode: resp.StatusCode, Status: resp.Status, Detail: "server negotiated an extension the client never offered: " + ext}
+	for _, ext := range resp.Header.Values("Sec-WebSocket-Extensions") {
+		if ext != "" {
+			return &HandshakeError{StatusCode: resp.StatusCode, Status: resp.Status, Detail: "server negotiated an extension the client never offered: " + ext}
+		}
 	}
-	if proto := resp.Header.Get("Sec-WebSocket-Protocol"); proto != "" {
-		return &HandshakeError{StatusCode: resp.StatusCode, Status: resp.Status, Detail: "server selected a subprotocol the client never offered: " + proto}
+	for _, proto := range resp.Header.Values("Sec-WebSocket-Protocol") {
+		if proto != "" {
+			return &HandshakeError{StatusCode: resp.StatusCode, Status: resp.Status, Detail: "server selected a subprotocol the client never offered: " + proto}
+		}
 	}
 	return nil
 }

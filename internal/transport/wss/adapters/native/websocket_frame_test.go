@@ -11,8 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -140,6 +142,42 @@ func TestReadFrameExtendedLengths(t *testing.T) {
 			t.Fatalf("payload mismatch (len %d)", len(data))
 		}
 	})
+}
+
+func TestReadFrameRejectsNonMinimalLengths(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		wire []byte
+	}{
+		{"126 encoding of 125", []byte{0x81, 126, 0, 125}},
+		{"126 encoding of zero", []byte{0x81, 126, 0, 0}},
+		{"127 encoding of 65535", []byte{0x81, 127, 0, 0, 0, 0, 0, 0, 255, 255}},
+		{"127 encoding of 126", []byte{0x81, 127, 0, 0, 0, 0, 0, 0, 0, 126}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reader := frameStream(t, tc.wire, 1<<20)
+			_, _, err := reader.readMessage(nil)
+			var protocol *frameError
+			if !errors.As(err, &protocol) || protocol.code != closeProtocolError {
+				t.Fatalf("err = %v, want protocol close 1002", err)
+			}
+			if _, _, next := reader.readMessage(nil); next != err {
+				t.Fatalf("sticky error = %v, want %v", next, err)
+			}
+		})
+	}
+}
+
+func TestReadFrameLengthBoundaries(t *testing.T) {
+	for _, size := range []int{125, 126, 65535, 65536} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			payload := bytes.Repeat([]byte("x"), size)
+			opcode, data, err := readOneMessage(t, rawServerFrame(true, opText, payload), int64(size))
+			if err != nil || opcode != opText || !bytes.Equal(data, payload) {
+				t.Fatalf("message length = %d, opcode = %d, err = %v", len(data), opcode, err)
+			}
+		})
+	}
 }
 
 func TestReadFrameRejectsProtocolViolations(t *testing.T) {
@@ -340,6 +378,59 @@ func TestMessageLimitAppliesAcrossFragments(t *testing.T) {
 				t.Fatalf("fragment assembly = %d %q %v", opcode, data, err)
 			}
 		})
+	}
+}
+
+func TestContinuationLimitRejectsHeaderWithoutBody(t *testing.T) {
+	for _, size := range []int{2, 126, 65536} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			client, server := net.Pipe()
+			defer client.Close()
+			defer server.Close()
+			reader := newFrameReader(bufio.NewReader(client), clientSide, int64(size))
+			result := make(chan error, 1)
+			go func() {
+				_, _, err := reader.readMessage(nil)
+				result <- err
+			}()
+			wire := rawServerFrame(false, opText, []byte("x"))
+			// Retain only the continuation header: the peer stays open and
+			// never sends its declared body, so neither EOF nor body can help.
+			whole := rawServerFrame(true, opContinuation, make([]byte, size))
+			wire = append(wire, whole[:len(whole)-size]...)
+			if _, err := server.Write(wire); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case err := <-result:
+				if !errors.Is(err, ErrFrameTooLarge) {
+					t.Fatalf("err = %v, want message too large", err)
+				}
+				if _, _, next := reader.readMessage(nil); next != err {
+					t.Fatalf("sticky error = %v, want %v", next, err)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("reader waited for continuation body despite exhausted message budget")
+			}
+		})
+	}
+}
+
+func TestFragmentLimitAllowsPingAndEmptyFinalContinuation(t *testing.T) {
+	wire := rawServerFrame(false, opText, []byte("ab"))
+	wire = append(wire, rawServerFrame(true, opPing, []byte("ok"))...)
+	wire = append(wire, rawServerFrame(true, opContinuation, nil)...)
+	reader := frameStream(t, wire, 2)
+	pings := 0
+	opcode, data, err := reader.readMessage(func(opcode byte, payload []byte) error {
+		if opcode != opPing || string(payload) != "ok" {
+			t.Fatalf("control = %d %q", opcode, payload)
+		}
+		pings++
+		return nil
+	})
+	if err != nil || opcode != opText || string(data) != "ab" || pings != 1 {
+		t.Fatalf("message = %d %q %v, pings = %d", opcode, data, err, pings)
 	}
 }
 
