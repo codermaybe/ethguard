@@ -10,23 +10,18 @@ import (
 
 // DecodeHeader shapes one newHeads subscription payload at the shared typed
 // boundary. The header kernel verifies the declared wire hash against the
-// recomputed hash and canonicalizes the official members; the generated
-// constructor then owns the schema projection. Subscription events are
-// objects; null and malformed payloads are rejected instead of being
-// projected as a zero header.
+// recomputed hash and returns the checked official Header directly.
+// Subscription events are objects; null and malformed payloads are rejected
+// instead of being projected as a zero header.
 func DecodeHeader(raw json.RawMessage) (*ethapi.Header, error) {
 	if jsonNull(raw) {
 		return nil, wrapMalformed("decode subscription header: JSON null", nil)
 	}
-	canonical, err := headerobject.Normalize(raw)
+	header, err := headerobject.DecodeValue(raw)
 	if err != nil {
 		return nil, wrapMalformed("decode subscription header", err)
 	}
-	header, err := ethapi.NewHeader(canonical)
-	if err != nil {
-		return nil, wrapMalformed("decode subscription header", err)
-	}
-	return &header, nil
+	return header, nil
 }
 
 // DecodeLog shapes one logs subscription payload at the shared typed

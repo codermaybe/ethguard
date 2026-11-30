@@ -150,7 +150,7 @@ func TestAllMalformedAttribution(t *testing.T) {
 // human-readable fault and exactly one structured attribution, and no
 // collection fault is claimed.
 func TestPartialSuccessAttribution(t *testing.T) {
-	agg, _ := faultAggregator(t, eventPolicy(), false, func(i int, node *rpctest.Node) {
+	agg, _ := faultAggregator(t, rpcengine.Local(rpc.CanonicalJSON), false, func(i int, node *rpctest.Node) {
 		if i == 0 {
 			node.Return("m", "v1")
 			return

@@ -50,7 +50,7 @@ func TestCandidateBindingsPreserveExactContextKeys(t *testing.T) {
 				if err := candidate.AdmitByHash(byHash); err != nil {
 					t.Fatal(err)
 				}
-				if err := candidate.AdmitInBlock(inBlock); err != nil {
+				if _, err := candidate.AdmitInBlock(inBlock); err != nil {
 					t.Fatal(err)
 				}
 			})
@@ -82,7 +82,7 @@ func TestCandidateInBlockRequestErrorPrecedesPayloadValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, params := range [][]any{nil, {"invalid", "0x0"}, {"0x" + strings.Repeat("22", 32), "invalid"}} {
-		if err := candidate.AdmitInBlock(rpc.Request{Params: params}); !errors.Is(err, rpc.ErrInvalidRequest) || errors.Is(err, rpc.ErrMalformedResponse) {
+		if _, err := candidate.AdmitInBlock(rpc.Request{Params: params}); !errors.Is(err, rpc.ErrInvalidRequest) || errors.Is(err, rpc.ErrMalformedResponse) {
 			t.Fatalf("request grammar lost priority: %v", err)
 		}
 	}

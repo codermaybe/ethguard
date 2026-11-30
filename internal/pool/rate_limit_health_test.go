@@ -114,7 +114,7 @@ func TestRateLimitHealthAcrossTransports(t *testing.T) {
 					t.Fatal(err)
 				}
 				recovered := src.Health()
-				if recovered.ConsecutiveFailures != 0 || recovered.Successes != before.Successes+1 || recovered.Failures != after.Failures || src.State() != SourceReady {
+				if recovered.ConsecutiveFailures != 0 || recovered.Successes != before.Successes+1 || recovered.Failures != after.Failures {
 					t.Fatalf("unsupported method must be healthy: %+v", recovered)
 				}
 			})

@@ -83,11 +83,12 @@ func fieldsOf(raw json.RawMessage) map[string]json.RawMessage {
 	return fields
 }
 
-// validatedContext is local to one admission call. Returning the checked
-// identity avoids parsing canonical bytes again for request binding; it does
-// not cache validation or add mutable state to Candidate.
+// validatedContext is local to one admission call. Retaining the checked
+// identity and payload avoids repeated parsing for binding and trie input;
+// it does not cache validation or add mutable state to Candidate.
 type validatedContext struct {
 	hash         common.Hash
+	payload      *types.Transaction
 	blockHash    *common.Hash
 	index        string
 	indexPresent bool
@@ -173,7 +174,7 @@ func validatePrepared(c Candidate) (validatedContext, error) {
 		v := common.HexToHash(*wireValue.BlockHash)
 		blockHash = &v
 	}
-	return validatedContext{hash: common.HexToHash(*wireValue.Hash), blockHash: blockHash, index: index, indexPresent: indexSet}, nil
+	return validatedContext{hash: common.HexToHash(*wireValue.Hash), payload: tx, blockHash: blockHash, index: index, indexPresent: indexSet}, nil
 }
 
 // AdmitByHash binds a prepared candidate to a by-hash request. A root null
@@ -204,33 +205,34 @@ func (c Candidate) AdmitByHash(req rpc.Request) error {
 // The order is root null, request grammar, payload validation, then inclusion
 // binding. Payload validation checks the declared hash against the signed
 // transaction; inclusion binding checks the requested block hash and index.
-func (c Candidate) AdmitInBlock(req rpc.Request) error {
+// On success it returns the checked payload for this admission, not a cache.
+func (c Candidate) AdmitInBlock(req rpc.Request) (*types.Transaction, error) {
 	if ethcodec.IsJSONNull(c.canonical) {
-		return nil
+		return nil, nil
 	}
 	if len(req.Params) != 2 {
-		return fmt.Errorf("%w: expected block hash and transaction index", rpc.ErrInvalidRequest)
+		return nil, fmt.Errorf("%w: expected block hash and transaction index", rpc.ErrInvalidRequest)
 	}
 	wantHash, err := requestBlockHash(req.Params[0])
 	if err != nil {
-		return err
+		return nil, err
 	}
 	wantIndex, err := requestIndex(req.Params[1])
 	if err != nil {
-		return err
+		return nil, err
 	}
 	context, err := validatePrepared(c)
 	if err != nil {
-		return errors.Join(rpc.ErrMalformedResponse, err)
+		return nil, errors.Join(rpc.ErrMalformedResponse, err)
 	}
 	if context.blockHash == nil || *context.blockHash != wantHash {
-		return fmt.Errorf("%w: transaction block hash does not match requested block", rpc.ErrMalformedResponse)
+		return nil, fmt.Errorf("%w: transaction block hash does not match requested block", rpc.ErrMalformedResponse)
 	}
 	if !context.indexPresent {
-		return fmt.Errorf("%w: transaction missing index", rpc.ErrMalformedResponse)
+		return nil, fmt.Errorf("%w: transaction missing index", rpc.ErrMalformedResponse)
 	}
 	if context.index != fmt.Sprintf("%d", wantIndex) {
-		return fmt.Errorf("%w: transaction index does not match requested index", rpc.ErrMalformedResponse)
+		return nil, fmt.Errorf("%w: transaction index does not match requested index", rpc.ErrMalformedResponse)
 	}
-	return nil
+	return context.payload, nil
 }

@@ -85,42 +85,33 @@ func DecodeBlockAdmitted(raw json.RawMessage) (*ethapi.Block, error) {
 
 // DecodeBlockHeaderOnly decodes the header returned by a fullTx=false block
 // query. The header kernel checks the declared wire hash against the
-// recomputed one before any geth representation exists; the official Header
-// members are then projected explicitly and parsed by the generated
-// constructor. Transaction and uncle bodies are intentionally absent;
+// recomputed one and returns the already checked official Header.
+// Transaction and uncle bodies are intentionally absent;
 // callers must not present this value as a fully content-corroborated block.
 func DecodeBlockHeaderOnly(raw json.RawMessage) (*ethapi.Header, error) {
 	if jsonNull(raw) {
 		return nil, ethereum.NotFound
 	}
-	canonical, err := headerobject.Normalize(raw)
+	header, err := headerobject.DecodeValue(raw)
 	if err != nil {
 		return nil, wrapMalformed("decode block header", err)
 	}
-	header, err := ethapi.NewHeader(canonical)
-	if err != nil {
-		return nil, wrapMalformed("decode block header", err)
-	}
-	return &header, nil
+	return header, nil
 }
 
 // DecodeReceipt projects the shared checked receipt representation onto the
 // official generated Receipt. The object owner keeps requiredness, status
-// and root presence, log bindings and bloom consistency; the projection
-// re-parses the canonical bytes so absence and explicit null stay distinct.
+// and root presence, log bindings and bloom consistency; its checked model
+// preserves absence and explicit null without another JSON parse.
 func DecodeReceipt(raw json.RawMessage) (*ethapi.Receipt, error) {
 	if jsonNull(raw) {
 		return nil, ethereum.NotFound
 	}
-	canonical, err := receiptobject.Encode(raw)
+	value, err := receiptobject.DecodeValue(raw)
 	if err != nil {
 		return nil, wrapMalformed("decode receipt", err)
 	}
-	value, err := ethapi.NewReceipt(canonical)
-	if err != nil {
-		return nil, wrapMalformed("decode receipt", err)
-	}
-	return &value, nil
+	return value, nil
 }
 
 // DecodeReceiptAdmitted projects only a successful receipt read's committed

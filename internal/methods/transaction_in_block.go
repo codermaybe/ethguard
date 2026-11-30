@@ -48,7 +48,7 @@ func processTransactionInBlock(_ context.Context, req rpc.Request, value json.Ra
 	if err != nil {
 		return rpcengine.CanonicalResult{}, err
 	}
-	if err := candidate.AdmitInBlock(req); err != nil {
+	if _, err := candidate.AdmitInBlock(req); err != nil {
 		return rpcengine.CanonicalResult{}, err
 	}
 	return rpcengine.NewCanonicalResult(candidate.Canonical(), nil)

@@ -17,10 +17,19 @@ type VotingStream struct {
 	results chan Emission
 	cancel  context.CancelFunc
 	done    chan struct{}
+	cause   error
 	once    sync.Once
 }
 
 func (s *VotingStream) Results() <-chan Emission { return s.results }
+
+// Cause reports the fan-out context's terminal cause, frozen before Results
+// closes. It waits for all requests to finish; closing an already completed
+// stream cannot invent a cancellation.
+func (s *VotingStream) Cause() error {
+	<-s.done
+	return s.cause
+}
 
 // Close cancels and joins requests. It does not discard their buffered final
 // facts: the owner may drain Results afterwards for complete evidence.
@@ -87,16 +96,17 @@ func (p *Pool) StreamVoting(ctx context.Context, method string, params []any, op
 				} else {
 					e.Response.Exchange = rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: err}
 				}
-				accountEmission(callCtx, &e, opts.DeferHealth)
+				accountEmission(callCtx, ctx, &e, opts.DeferHealth)
 				s.results <- e
 				return
 			}
 			// Internally canceled minority work is not an upstream failure.
-			s.results <- requestReadEmission(callCtx, sem, src, method, params, opts.DeferHealth)
+			s.results <- requestReadEmission(callCtx, ctx, sem, src, method, params, opts.DeferHealth)
 		}(src)
 	}
 	go func() {
 		wg.Wait()
+		s.cause = context.Cause(callCtx)
 		close(s.results)
 		close(s.done)
 	}()
@@ -107,11 +117,11 @@ func (p *Pool) StreamVoting(ctx context.Context, method string, params []any, op
 // communication failures and server/rate-limit failures get two retries under
 // the original total context. Protocol answers and malformed payloads are not
 // retried here; writes never use VotingStream.
-func requestReadEmission(ctx context.Context, sem chan struct{}, src *Source, method string, params []any, deferHealth bool) Emission {
+func requestReadEmission(ctx, parent context.Context, sem chan struct{}, src *Source, method string, params []any, deferHealth bool) Emission {
 	var e Emission
 	for attempt := 0; attempt < 3; attempt++ {
 		one, cancel := context.WithTimeout(ctx, 2*time.Second)
-		e = requestEmission(one, ctx, sem, src, method, params, deferHealth)
+		e = requestEmission(one, parent, sem, src, method, params, deferHealth)
 		cancel()
 		err := e.Response.Err()
 		retry := retryableReadResponse(ctx, e.Response)

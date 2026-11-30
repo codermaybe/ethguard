@@ -73,12 +73,17 @@ func TestCandidateBindingsAcrossOfficialPayloads(t *testing.T) {
 			}, rpc.ErrMalformedResponse, "transaction hash does not match requested hash"},
 			{"by-hash/bad-request", func() error { return candidate.AdmitByHash(rpc.Request{Params: []any{"zz"}}) }, rpc.ErrInvalidRequest, "transaction hash must be a 32-byte hex string"},
 			{"in-block/declared", func() error {
-				return candidate.AdmitInBlock(rpc.Request{Params: []any{fields.BlockHash, fields.Index}})
+				_, err := candidate.AdmitInBlock(rpc.Request{Params: []any{fields.BlockHash, fields.Index}})
+				return err
 			}, nil, ""},
 			{"in-block/other-block", func() error {
-				return candidate.AdmitInBlock(rpc.Request{Params: []any{"0x" + strings.Repeat("33", 32), fields.Index}})
+				_, err := candidate.AdmitInBlock(rpc.Request{Params: []any{"0x" + strings.Repeat("33", 32), fields.Index}})
+				return err
 			}, rpc.ErrMalformedResponse, "transaction block hash does not match requested block"},
-			{"in-block/bad-index", func() error { return candidate.AdmitInBlock(rpc.Request{Params: []any{fields.BlockHash, "zz"}}) }, rpc.ErrInvalidRequest, "transaction index:"},
+			{"in-block/bad-index", func() error {
+				_, err := candidate.AdmitInBlock(rpc.Request{Params: []any{fields.BlockHash, "zz"}})
+				return err
+			}, rpc.ErrInvalidRequest, "transaction index:"},
 		}
 		for _, item := range cases {
 			t.Run(item.name, func(t *testing.T) {
@@ -151,7 +156,7 @@ func TestCandidateBindingErrorOrderPreserved(t *testing.T) {
 	if err := nullCandidate.AdmitByHash(rpc.Request{Method: "eth_getTransactionByHash", Params: []any{"nothex"}}); err != nil {
 		t.Fatalf("root null acquired a binding verdict: %v", err)
 	}
-	if err := nullCandidate.AdmitInBlock(rpc.Request{}); err != nil {
+	if _, err := nullCandidate.AdmitInBlock(rpc.Request{}); err != nil {
 		t.Fatalf("root null acquired an in-block verdict: %v", err)
 	}
 	// Pending state on the candidate: visible to the method, not acted on by
@@ -176,7 +181,7 @@ func TestCandidateBindingErrorOrderPreserved(t *testing.T) {
 	if err := pending.AdmitByHash(rpc.Request{Method: "eth_getTransactionByHash", Params: []any{"0x" + strings.Repeat("11", 32)}}); err == nil {
 		t.Fatal("pending candidate accepted an unrelated requested hash")
 	}
-	if err := pending.AdmitInBlock(rpc.Request{Method: "eth_getTransactionByBlockHashAndIndex", Params: []any{"0x" + strings.Repeat("aa", 32), "0x0"}}); err == nil {
+	if _, err := pending.AdmitInBlock(rpc.Request{Method: "eth_getTransactionByBlockHashAndIndex", Params: []any{"0x" + strings.Repeat("aa", 32), "0x0"}}); err == nil {
 		t.Fatal("pending candidate bound to an immutable block context")
 	}
 }

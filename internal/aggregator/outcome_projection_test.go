@@ -11,7 +11,6 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpcengine"
 
 	"github.com/codermaybe/ethguard/internal/pool"
-	nativehttp "github.com/codermaybe/ethguard/internal/transport/http"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
 )
@@ -61,7 +60,7 @@ func TestDecoratedMandatoryOutcomeParity(t *testing.T) {
 			for i, node := range nodes {
 				members = append(members, pool.Member{Name: fmt.Sprintf("node-%d", i), URL: node.URL()})
 			}
-			p := fixedPoolWith(t, 0, []pool.PoolOption{pool.WithDialer(nativehttp.NewDialer())}, members...)
+			p := collectedResponsePool(t, 0, "eth_chainId", members, nil)
 			policy := quantityStrict(rpcengine.WithQuorum(2))
 			if variant.decorated {
 				policy = decoratedOutcomePolicy{Resolver: policy}

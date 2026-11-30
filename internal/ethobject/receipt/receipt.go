@@ -84,12 +84,31 @@ func Encode(value json.RawMessage) (json.RawMessage, error) {
 	return encodeJSONChecked(value)
 }
 
+// DecodeValue returns the checked official receipt without constructing the
+// mined calculation representation. JSON null remains an absent value.
+func DecodeValue(value json.RawMessage) (*ethapi.Receipt, error) {
+	if err := jsonsafe.Validate(value); err != nil {
+		return nil, fmt.Errorf("receipt JSON: %w", err)
+	}
+	return prepareJSONChecked(value)
+}
+
 // encodeJSONChecked consumes unmodified receipt bytes from a successful
 // jsonsafe.Validate of this value or its enclosing response.
 func encodeJSONChecked(value json.RawMessage) (json.RawMessage, error) {
+	out, err := prepareJSONChecked(value)
+	if err != nil {
+		return nil, err
+	}
+	return ethcodec.MarshalNoEscape(out)
+}
+
+// prepareJSONChecked retains the generated value after all receipt checks.
+// The caller must have validated these unmodified bytes or their enclosure.
+func prepareJSONChecked(value json.RawMessage) (*ethapi.Receipt, error) {
 	trimmed := bytes.TrimSpace(value)
 	if ethcodec.IsJSONNull(trimmed) {
-		return json.RawMessage("null"), nil
+		return nil, nil
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(trimmed, &fields); err != nil || fields == nil {
@@ -143,7 +162,7 @@ func encodeJSONChecked(value json.RawMessage) (json.RawMessage, error) {
 	if string(out.LogsBloom) != canonicalBloom(logs) {
 		return nil, fmt.Errorf("receipt: logsBloom disagrees with logs")
 	}
-	return ethcodec.MarshalNoEscape(out)
+	return &out, nil
 }
 
 // zeroHash is the spelling a source writes when it leaves a hash out. The
@@ -198,11 +217,9 @@ func Decode(value json.RawMessage) (*types.Receipt, error) {
 }
 
 // DecodeWithCanonical runs the complete Decode flow once and also returns
-// the canonical bytes the decode consumed: Encode's checked output, the same
-// bytes the private representation was parsed from. Callers that must bind a
-// receipt to its request keep this way one Encode per response — the bytes
-// are validated, then handed out, never rebuilt. On failure both returns are
-// nil and the error is exactly Decode's.
+// the canonical bytes of the same checked official model used for calculation.
+// Callers bind that canonical value to the request without rebuilding it.
+// On failure both returns are nil and the error is exactly Decode's.
 func DecodeWithCanonical(value json.RawMessage) (json.RawMessage, *types.Receipt, error) {
 	if err := jsonsafe.Validate(value); err != nil {
 		return nil, nil, fmt.Errorf("receipt JSON: %w", err)
@@ -210,18 +227,21 @@ func DecodeWithCanonical(value json.RawMessage) (json.RawMessage, *types.Receipt
 	return decodeWithCanonicalJSONChecked(value)
 }
 
-// decodeWithCanonicalJSONChecked keeps the private geth projection and mined
-// identity checks after encoding, while reusing the enclosing JSON safety gate.
+// decodeWithCanonicalJSONChecked keeps the checked official model for the
+// calculation bridge while reusing only the original bytes' JSON safety gate.
 func decodeWithCanonicalJSONChecked(value json.RawMessage) (json.RawMessage, *types.Receipt, error) {
-	canonical, err := encodeJSONChecked(value)
+	native, err := prepareJSONChecked(value)
 	if err != nil {
 		return nil, nil, err
 	}
-	native, err := ethapi.NewReceipt(canonical)
+	canonical, err := ethcodec.MarshalNoEscape(native)
 	if err != nil {
+		return nil, nil, err
+	}
+	if native == nil {
 		return nil, nil, fmt.Errorf("receipt: invalid payload")
 	}
-	r, err := calculation.Receipt(native)
+	r, err := calculation.Receipt(*native)
 	if err != nil {
 		return nil, nil, fmt.Errorf("receipt: invalid payload")
 	}

@@ -53,7 +53,6 @@ type Source struct {
 
 	client upstream.Transport
 	stats  monitor
-	state  SourceState
 	closed bool
 }
 
@@ -149,7 +148,6 @@ func (s *Source) dial(ctx context.Context) (upstream.Transport, error) {
 		return nil, errors.New("pool: dial returned nil transport")
 	}
 	s.client = transport
-	s.state = SourceReady
 	s.mu.Unlock()
 	return transport, nil
 }
@@ -161,7 +159,6 @@ func (s *Source) discardClient(client upstream.Transport) {
 		return
 	}
 	s.client = nil
-	s.state = SourceDown
 	s.mu.Unlock()
 	client.Close()
 }
@@ -176,7 +173,6 @@ func (s *Source) close() {
 	s.cancelLife() // aborts any in-flight dial via dial's AfterFunc
 	client := s.client
 	s.client = nil
-	s.state = SourceDown
 	s.mu.Unlock()
 
 	if client != nil {
@@ -198,7 +194,6 @@ func (s *Source) recordSuccessfulCall(rtt time.Duration) {
 		return
 	}
 	s.stats.observeSuccess(rtt)
-	s.state = SourceReady
 }
 
 // recordFailedCall updates health on a failed/errored RPC.
@@ -209,7 +204,6 @@ func (s *Source) recordFailedCall(err error) {
 		return
 	}
 	s.stats.observeFailure(err)
-	s.state = SourceDown
 }
 
 // acquireRequest reserves this source's adaptive scheduling budget. Waiting
@@ -275,16 +269,6 @@ func (s *Source) freshTip(now time.Time, maxAge time.Duration) (uint64, time.Tim
 	}
 	return s.stats.tipHeight, s.stats.tipObservedAt, true
 }
-
-// SourceState is the readiness of a managed endpoint.
-type SourceState int
-
-const (
-	// SourceDown has not connected successfully or its last transport attempt failed.
-	SourceDown SourceState = iota
-	// SourceReady is connected and has later observed no transport failure.
-	SourceReady
-)
 
 // Name returns the configured display name.
 // Immutable after construction; no lock required.
@@ -399,13 +383,6 @@ func (s *Source) noteFailedExchange(client upstream.Transport, ctx context.Conte
 	if shouldRecordFailure(ctx, err) {
 		s.recordFailedCall(err)
 	}
-}
-
-// State returns the current readiness state.
-func (s *Source) State() SourceState {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.state
 }
 
 // Health returns a consistent, read-only snapshot of source observations.

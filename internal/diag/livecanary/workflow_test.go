@@ -1,9 +1,11 @@
 package livecanary
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -63,17 +65,30 @@ func TestLiveCanaryRecheckChecksExecutionBeforeSourceCheckout(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "livecanary-current"), []byte(stub), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			cmd := exec.CommandContext(t.Context(), "bash", "-c", gate+"\nprintf 'reached\\n' > \"${RUNNER_TEMP}/after-gate\"\n")
-			cmd.Env = append(os.Environ(), "RUNNER_TEMP="+dir, "SOURCE_DIR="+dir, "GATE_EXIT_CODE="+status)
+			// Derive fixture paths inside the shell: Windows bash may be WSL,
+			// which neither accepts Windows paths nor inherits arbitrary env vars.
+			// Relative paths also work in Git Bash and native Unix shells.
+			setup := "export RUNNER_TEMP=. SOURCE_DIR=. GATE_EXIT_CODE=" + status + "\n"
+			// Feed the script over stdin so Windows launchers cannot reparse
+			// its quotes and expand variables before the export runs.
+			cmd := exec.CommandContext(t.Context(), "bash")
+			cmd.Stdin = strings.NewReader(setup + gate + "\nprintf 'reached\\n' > \"${RUNNER_TEMP}/after-gate\"\n")
+			cmd.Dir = dir
 			output, runErr := cmd.CombinedOutput()
 			if (runErr == nil) != (status == "0") {
 				t.Fatalf("gate status=%s, shell error=%v, output=%s", status, runErr, output)
+			}
+			if status != "0" {
+				var exitErr *exec.ExitError
+				if !errors.As(runErr, &exitErr) || strconv.Itoa(exitErr.ExitCode()) != status {
+					t.Fatalf("gate status=%s, want matching shell exit code, got %v, output=%s", status, runErr, output)
+				}
 			}
 			args, err := os.ReadFile(filepath.Join(dir, "gate-args"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want := "check-rerun\n-manifest\n" + filepath.Join(dir, "manifest.json") + "\n"; string(args) != want {
+			if want := "check-rerun\n-manifest\n./manifest.json\n"; string(args) != want {
 				t.Fatalf("gate arguments = %q, want %q", args, want)
 			}
 			_, markerErr := os.Stat(filepath.Join(dir, "after-gate"))

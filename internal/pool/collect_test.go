@@ -364,12 +364,6 @@ func TestCollectRecordsPerSourceHealthWithoutBlockingSuccess(t *testing.T) {
 	if got := b.Health(); got.Successes != 0 || got.Failures != 1 || !errors.Is(got.LastError, dialErr) {
 		t.Fatalf("unexpected failed source stats: %+v", got)
 	}
-	if a.State() != SourceReady {
-		t.Fatalf("expected successful source ready, got %v", a.State())
-	}
-	if b.State() != SourceDown {
-		t.Fatalf("expected failed source down, got %v", b.State())
-	}
 }
 
 func TestCollectTreatsJSONRPCErrorAsAHealthyResponse(t *testing.T) {
@@ -390,9 +384,6 @@ func TestCollectTreatsJSONRPCErrorAsAHealthyResponse(t *testing.T) {
 	if got := src.Health(); got.Successes != 1 || got.Failures != 0 {
 		t.Fatalf("expected a healthy response observation, got %+v", got)
 	}
-	if src.State() != SourceReady {
-		t.Fatalf("expected source ready after a valid JSON-RPC response, got %v", src.State())
-	}
 }
 
 func TestCollectRecordsJSONRPCProtocolErrorAsFailure(t *testing.T) {
@@ -412,9 +403,6 @@ func TestCollectRecordsJSONRPCProtocolErrorAsFailure(t *testing.T) {
 	}
 	if got := src.Health(); got.Successes != 0 || got.Failures != 1 {
 		t.Fatalf("expected protocol failure observation, got %+v", got)
-	}
-	if src.State() != SourceDown {
-		t.Fatalf("expected source down after protocol failure, got %v", src.State())
 	}
 }
 
@@ -655,8 +643,8 @@ func TestPoolCloseDoesNotBlameOrReviveInFlightSource(t *testing.T) {
 	if err := <-done; err == nil {
 		t.Fatal("expected in-flight collection to stop when pool closes")
 	}
-	if src.State() != SourceDown {
-		t.Fatalf("expected closed source down, got %v", src.State())
+	if !src.isClosed() || src.hasClient() {
+		t.Fatal("expected closed source without a retained connection")
 	}
 	if got := src.Health(); got.Successes != 0 || got.Failures != 0 {
 		t.Fatalf("expected Close not to affect source health, got %+v", got)
@@ -706,8 +694,7 @@ func TestCollectRedialsAfterUnrecoverableClientFailure(t *testing.T) {
 		closeFirst: map[string]bool{"https://a.example": true},
 	}
 	p := testPool(t, 0, WithDialer(d))
-	src, err := p.join("a", "https://a.example")
-	if err != nil {
+	if _, err := p.join("a", "https://a.example"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -719,9 +706,6 @@ func TestCollectRedialsAfterUnrecoverableClientFailure(t *testing.T) {
 	}
 	if got := d.dials["https://a.example"]; got != 2 {
 		t.Fatalf("expected two dials, got %d", got)
-	}
-	if src.State() != SourceReady {
-		t.Fatalf("expected recovered source ready, got %v", src.State())
 	}
 }
 

@@ -181,7 +181,6 @@ func (p *Pool) admit(member Member) (*Source, error) {
 		expectedChainID:       p.expectedChainID,
 		life:                  life,
 		cancelLife:            cancelLife,
-		state:                 SourceDown,
 	}
 	p.sources = append(p.sources, src)
 	p.byID[id] = src

@@ -138,16 +138,13 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 		// Candidate validates the source's signed payload and declarations
 		// before its canonical bytes cross the private geth bridge. JSON
 		// string escapes must not become a second, contradictory wire gate.
-		if err := candidate.AdmitInBlock(rpc.Request{Params: []any{body.Hash.Hex(), fmt.Sprintf("0x%x", i)}}); err != nil {
+		tx, err := candidate.AdmitInBlock(rpc.Request{Params: []any{body.Hash.Hex(), fmt.Sprintf("0x%x", i)}})
+		if err != nil {
 			return nil, malformed(fmt.Sprintf("transaction %d", i), err)
 		}
 		canonical := candidate.Canonical()
 		if err := bindTransaction(canonical, head, i); err != nil {
 			return nil, malformed(fmt.Sprintf("transaction %d context", i), err)
-		}
-		tx, err := candidate.Calculation()
-		if err != nil {
-			return nil, malformed(fmt.Sprintf("transaction %d", i), err)
 		}
 		txs[i] = tx
 	}

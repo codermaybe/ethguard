@@ -74,16 +74,19 @@ func accountAttempt(src *Source, err error, rtt time.Duration, failed bool) {
 }
 
 // accountEmission freezes the transport classification at completion, before
-// later admission work or caller cancellation can change its meaning.
-func accountEmission(parent context.Context, e *Emission, deferred bool) {
+// later admission work or caller cancellation can change its meaning. Local work
+// cancellation is neutral; a collection deadline under a live caller is not.
+func accountEmission(callCtx, parent context.Context, e *Emission, deferred bool) {
 	if !e.Attempted {
 		return
 	}
+	err := e.Response.Err()
+	failed := shouldRecordFailure(parent, err) && !(errors.Is(err, context.Canceled) && callCtx.Err() == context.Canceled)
 	if deferred {
-		e.health = &emissionHealth{src: e.Src, err: e.Response.Err(), rtt: e.RTT, recordFailure: shouldRecordFailure(parent, e.Response.Err())}
+		e.health = &emissionHealth{src: e.Src, err: err, rtt: e.RTT, recordFailure: failed}
 		return
 	}
-	accountAttempt(e.Src, e.Response.Err(), e.RTT, shouldRecordFailure(parent, e.Response.Err()))
+	accountAttempt(e.Src, err, e.RTT, failed)
 }
 
 // TipFreshnessScope tells the pool whether one request's scheduling may
@@ -388,7 +391,7 @@ func requestEmission(callCtx, parent context.Context, sem chan struct{}, src *So
 		response.Exchange.Cause = err
 	}
 	emission := Emission{Src: src, Response: response, RTT: rtt, Attempted: attempted}
-	accountEmission(parent, &emission, deferHealth)
+	accountEmission(callCtx, parent, &emission, deferHealth)
 	return emission
 }
 
@@ -506,7 +509,7 @@ func (p *Pool) Forward(ctx context.Context, method string, params []any, opts Co
 		emission := Emission{Src: src, Response: response, RTT: rtt, Attempted: true}
 		callErr := emission.Response.Err()
 
-		accountEmission(ctx, &emission, opts.DeferHealth)
+		accountEmission(callCtx, ctx, &emission, opts.DeferHealth)
 		emissions = append(emissions, emission)
 
 		if callErr == nil || isJSONRPCResponseError(callErr) {

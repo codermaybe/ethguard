@@ -58,7 +58,7 @@ type collectedResponseTransport struct {
 func (t *collectedResponseTransport) Call(ctx context.Context, method string, params ...any) rpc.Response {
 	response := t.Transport.Call(ctx, method, params...)
 	d := t.owner
-	if method != d.method || response.Err() != nil {
+	if method != d.method || response.CandidateErr(true) != nil {
 		return response
 	}
 	d.mu.Lock()

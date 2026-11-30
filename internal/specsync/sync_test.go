@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -348,6 +349,9 @@ func TestOfflineFixtureGeneratesAndCompilesIsolatedVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	binary := filepath.Join(dir, "specsync")
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
+	}
 	if _, err := command(t.Context(), workspace, true, toolchain.Path, "build", "-trimpath", "-o", binary, "./cmd/specsync"); err != nil {
 		t.Fatal(err)
 	}

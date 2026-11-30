@@ -61,6 +61,9 @@ func TestReadStreamRecoversTransientFailuresOnSameFrozenRequest(t *testing.T) {
 				e.FinalizeHealth(e.Response.Err())
 			}
 			stream.Close()
+			if cause := stream.Cause(); cause != nil {
+				t.Fatalf("completed fan-out acquired a cancellation: %v", cause)
+			}
 			if len(all) != 1 || all[0].Response.Err() != nil || calls.Load() != 2 {
 				t.Fatalf("recovery=%+v calls=%d", all, calls.Load())
 			}
@@ -72,58 +75,104 @@ func TestReadStreamRecoversTransientFailuresOnSameFrozenRequest(t *testing.T) {
 }
 
 func TestReadStreamUsesOriginalDeadlineAndJoinsCancellation(t *testing.T) {
-	var calls, active atomic.Int32
-	entered := make(chan struct{}, 1)
-	peer := &recoveryPeer{call: func(ctx context.Context, _ string, _ ...any) rpc.Response {
-		calls.Add(1)
-		active.Add(1)
-		defer active.Add(-1)
-		entered <- struct{}{}
-		<-ctx.Done()
-		return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: ctx.Err()}}
-	}}
-	p := recoveryPool(t, peer)
-	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Millisecond)
-	defer cancel()
-	stream, err := p.StreamVoting(ctx, "eth_getBalance", nil, CollectOptions{DeferHealth: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	<-entered
-	for e := range stream.Results() {
-		e.FinalizeHealth(e.Response.Err())
-		if !errors.Is(e.Response.Err(), context.DeadlineExceeded) {
-			t.Fatalf("lost deadline: %v", e.Response.Err())
-		}
-	}
-	stream.Close()
-	if calls.Load() != 1 || active.Load() != 0 {
-		t.Fatalf("retry outlived original budget calls=%d active=%d", calls.Load(), active.Load())
-	}
-	if h := p.VotingMembers()[0].Health(); h.Failures != 0 {
-		t.Fatalf("caller deadline penalized provider: %+v", h)
+	for _, tt := range []struct {
+		name       string
+		collection bool
+		failures   uint64
+	}{
+		{name: "caller deadline"},
+		{name: "collection deadline", collection: true, failures: 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var calls, active atomic.Int32
+			entered := make(chan struct{}, 1)
+			peer := &recoveryPeer{call: func(ctx context.Context, _ string, _ ...any) rpc.Response {
+				calls.Add(1)
+				active.Add(1)
+				defer active.Add(-1)
+				entered <- struct{}{}
+				<-ctx.Done()
+				return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: ctx.Err()}}
+			}}
+			p := recoveryPool(t, peer)
+			ctx := t.Context()
+			opts := CollectOptions{DeferHealth: true}
+			if tt.collection {
+				opts.Timeout = 40 * time.Millisecond
+			} else {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, 40*time.Millisecond)
+				defer cancel()
+			}
+			stream, err := p.StreamVoting(ctx, "eth_getBalance", nil, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			<-entered
+			for e := range stream.Results() {
+				e.FinalizeHealth(e.Response.Err())
+				if !errors.Is(e.Response.Err(), context.DeadlineExceeded) {
+					t.Fatalf("lost deadline: %v", e.Response.Err())
+				}
+			}
+			stream.Close()
+			if cause := stream.Cause(); !errors.Is(cause, context.DeadlineExceeded) {
+				t.Fatalf("fan-out cause = %v, want the original deadline", cause)
+			}
+			if calls.Load() != 1 || active.Load() != 0 {
+				t.Fatalf("retry outlived original budget calls=%d active=%d", calls.Load(), active.Load())
+			}
+			if h := p.VotingMembers()[0].Health(); h.Failures != tt.failures || h.Successes != 0 {
+				t.Fatalf("deadline health = %+v, want %d failures and no successes", h, tt.failures)
+			}
+		})
 	}
 }
 
 func TestReadStreamCloseDoesNotPenalizeCanceledMinority(t *testing.T) {
-	entered := make(chan struct{}, 1)
-	peer := &recoveryPeer{call: func(ctx context.Context, _ string, _ ...any) rpc.Response {
-		entered <- struct{}{}
-		<-ctx.Done()
-		return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: ctx.Err()}}
-	}}
-	p := recoveryPool(t, peer)
-	stream, err := p.StreamVoting(t.Context(), "eth_getBalance", nil, CollectOptions{DeferHealth: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	<-entered
-	stream.Close()
-	for e := range stream.Results() {
-		e.FinalizeHealth(e.Response.Err())
-	}
-	if h := p.VotingMembers()[0].Health(); h.Failures != 0 || h.Successes != 0 {
-		t.Fatalf("local completion was classified as provider failure: %+v", h)
+	for _, tt := range []struct {
+		name      string
+		composite bool
+		deferred  bool
+	}{
+		{name: "direct immediate"},
+		{name: "direct deferred", deferred: true},
+		{name: "composite immediate", composite: true},
+		{name: "composite deferred", composite: true, deferred: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			entered := make(chan struct{}, 1)
+			peer := &recoveryPeer{call: func(ctx context.Context, _ string, _ ...any) rpc.Response {
+				entered <- struct{}{}
+				<-ctx.Done()
+				return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: ctx.Err()}}
+			}}
+			p := recoveryPool(t, peer)
+			opts := CollectOptions{DeferHealth: tt.deferred}
+			if tt.composite {
+				opts.Read = func(ctx context.Context, src *Source) (json.RawMessage, error) {
+					return p.CallSource(ctx, src, "eth_getBalance", nil)
+				}
+			}
+			stream, err := p.StreamVoting(t.Context(), "eth_getBalance", nil, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			<-entered
+			stream.Close()
+			for e := range stream.Results() {
+				if !errors.Is(e.Response.Err(), context.Canceled) {
+					t.Fatalf("local cancellation lost its source cause: %v", e.Response.Err())
+				}
+				e.FinalizeHealth(e.Response.Err())
+			}
+			if cause := stream.Cause(); !errors.Is(cause, context.Canceled) {
+				t.Fatalf("fan-out cause = %v, want the local cancellation", cause)
+			}
+			if h := p.VotingMembers()[0].Health(); h.Failures != 0 || h.Successes != 0 {
+				t.Fatalf("local completion was classified as provider failure: %+v", h)
+			}
+		})
 	}
 }
 

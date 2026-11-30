@@ -146,9 +146,6 @@ func TestNativeAdapterPoolHealthyAnswer(t *testing.T) {
 	if got := src.Health(); got.Successes != 2 || got.Failures != 0 {
 		t.Fatalf("health = %+v, want two healthy observations (reverts stay healthy)", got)
 	}
-	if src.State() != SourceReady {
-		t.Fatalf("state = %v, want SourceReady", src.State())
-	}
 }
 
 // TestNativeAdapterPoolRateLimitClassifiesThrottling locks the 429 path: the

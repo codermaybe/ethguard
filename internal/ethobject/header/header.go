@@ -103,18 +103,33 @@ func Decode(raw json.RawMessage) (*types.Header, error) {
 // check. Block admission can reuse the canonical projection without checking
 // the source hash and parsing the header again.
 func DecodeWithCanonical(raw json.RawMessage) (json.RawMessage, *types.Header, error) {
-	return prepare(raw)
+	value, head, err := prepare(raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	canonical, err := ethcodec.MarshalNoEscape(value)
+	if err != nil {
+		return nil, nil, err
+	}
+	return canonical, head, nil
 }
 
 // Normalize checks the original commitment and returns the independent
 // canonical official Header. It never manufactures a header from a
 // number/hash reference or re-encodes geth's self-computed hash as evidence.
 func Normalize(raw json.RawMessage) (json.RawMessage, error) {
-	canonical, _, err := prepare(raw)
+	canonical, _, err := DecodeWithCanonical(raw)
 	return canonical, err
 }
 
-func prepare(raw json.RawMessage) (json.RawMessage, *types.Header, error) {
+// DecodeValue returns the checked official Header with independent ownership,
+// without encoding bytes that a typed consumer does not need.
+func DecodeValue(raw json.RawMessage) (*ethapi.Header, error) {
+	value, _, err := prepare(raw)
+	return value, err
+}
+
+func prepare(raw json.RawMessage) (*ethapi.Header, *types.Header, error) {
 	if err := jsonsafe.Validate(raw); err != nil {
 		return nil, nil, fmt.Errorf("header JSON: %w", err)
 	}
@@ -136,10 +151,6 @@ func prepare(raw json.RawMessage) (json.RawMessage, *types.Header, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("header: %w", err)
 	}
-	canonical, err := ethcodec.MarshalNoEscape(value)
-	if err != nil {
-		return nil, nil, err
-	}
 	head, err := calculation.Header(value)
 	if err != nil {
 		return nil, nil, fmt.Errorf("header: invalid payload: %w", err)
@@ -147,5 +158,5 @@ func prepare(raw json.RawMessage) (json.RawMessage, *types.Header, error) {
 	if common.HexToHash(declared) != head.Hash() {
 		return nil, nil, fmt.Errorf("header: wire hash disagrees with computed header hash")
 	}
-	return canonical, head, nil
+	return &value, head, nil
 }

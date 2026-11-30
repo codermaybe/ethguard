@@ -97,7 +97,9 @@ func (a *Aggregator) collectVotingProcessed(state *invocationState, members []*p
 			}
 		}
 	}
-	if state.ctx.Err() != nil {
+	if cause := stream.Cause(); cause != nil && !errors.Is(cause, rpc.ErrDecisionComplete) {
+		state.collectErr = cause
+	} else if state.ctx.Err() != nil {
 		state.collectErr = state.ctx.Err()
 	} else {
 		answered := false

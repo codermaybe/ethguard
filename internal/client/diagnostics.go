@@ -3,26 +3,18 @@ package client
 import (
 	"context"
 
-	"github.com/codermaybe/ethguard/observe"
+	"github.com/codermaybe/ethguard/internal/runtime"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
 // SourceSnapshot is a value copy of one configured member's identity and health.
 // Error causes in Health are immutable shared values.
-type SourceSnapshot struct {
-	Source rpc.SourceRef
-	Health observe.HealthSnapshot
-}
+type SourceSnapshot = runtime.SourceSnapshot
 
 // Sources returns configured members in construction order, including members
 // currently paused by scheduling gates. Each call owns its returned slice.
 func (c *Client) Sources() []SourceSnapshot {
-	sources := c.runtime.Sources()
-	snapshots := make([]SourceSnapshot, len(sources))
-	for i, source := range sources {
-		snapshots[i] = SourceSnapshot(source)
-	}
-	return snapshots
+	return c.runtime.Sources()
 }
 
 // Sample sends one raw diagnostic request to each currently eligible source.

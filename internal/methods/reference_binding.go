@@ -17,7 +17,7 @@ import (
 // walkReference visits one immutable parent path in descending height order.
 // Each object is checked against its child commitment before it is consumed;
 // the working header set is constant-size even for a long range.
-func walkReference(ctx context.Context, ref *rpc.ReferenceEvidence, low uint64, call rpc.AdmissionCaller, visit func(uint64, string, json.RawMessage) error) error {
+func walkReference(ctx context.Context, ref *rpc.ReferenceEvidence, low uint64, call rpc.AdmissionCaller, visit func(uint64, string, *big.Int, uint64, uint64) error) error {
 	if ref == nil || call == nil {
 		return fmt.Errorf("%w: missing reference path", rpc.ErrReferenceRequired)
 	}
@@ -40,7 +40,7 @@ func walkReference(ctx context.Context, ref *rpc.ReferenceEvidence, low uint64, 
 		if !head.Number.IsUint64() || head.Number.Uint64() != height || !strings.EqualFold(head.Hash().Hex(), hash) {
 			return fmt.Errorf("%w: path header does not match frozen reference", rpc.ErrAnchorMismatch)
 		}
-		if err := visit(height, hash, raw); err != nil {
+		if err := visit(height, hash, head.BaseFee, head.GasUsed, head.GasLimit); err != nil {
 			return err
 		}
 		if height == low {
@@ -180,7 +180,7 @@ func readLogsOnReference(ctx context.Context, req rpc.Request, ref *rpc.Referenc
 	// memory; a response exceeding the normal RPC byte budget fails boundedly.
 	var chunks [][]json.RawMessage
 	total := 2
-	err = walkReference(ctx, end, from, call, func(height uint64, hash string, _ json.RawMessage) error {
+	err = walkReference(ctx, end, from, call, func(height uint64, hash string, _ *big.Int, _, _ uint64) error {
 		if ref.RangeEnd != nil && height == ref.Height && !strings.EqualFold(hash, ref.Hash) {
 			return fmt.Errorf("%w: range endpoints belong to different paths", rpc.ErrAnchorMismatch)
 		}
@@ -250,14 +250,9 @@ func bindFeeHistory(ctx context.Context, _ rpc.Request, ref *rpc.ReferenceEviden
 	if len(body.GasRatio) == 0 || oldest > ref.Height || uint64(len(body.GasRatio)-1) != ref.Height-oldest {
 		return fmt.Errorf("%w: fee history does not end at frozen reference", rpc.ErrAnchorMismatch)
 	}
-	return walkReference(ctx, ref, oldest, call, func(height uint64, _ string, raw json.RawMessage) error {
-		head, err := objectheader.Decode(raw)
-		if err != nil {
-			return err
-		}
+	return walkReference(ctx, ref, oldest, call, func(height uint64, _ string, want *big.Int, gasUsed, gasLimit uint64) error {
 		i := height - oldest
 		fee, ok := new(big.Int).SetString(strings.TrimPrefix(body.BaseFee[i], "0x"), 16)
-		want := head.BaseFee
 		if want == nil {
 			want = new(big.Int)
 		}
@@ -265,8 +260,8 @@ func bindFeeHistory(ctx context.Context, _ rpc.Request, ref *rpc.ReferenceEviden
 			return fmt.Errorf("%w: fee history base fee disagrees with path at %d", rpc.ErrAnchorMismatch, height)
 		}
 		ratio := float64(0)
-		if head.GasLimit > 0 {
-			ratio = float64(head.GasUsed) / float64(head.GasLimit)
+		if gasLimit > 0 {
+			ratio = float64(gasUsed) / float64(gasLimit)
 		}
 		if math.Abs(body.GasRatio[i]-ratio) > 1e-12 {
 			return fmt.Errorf("%w: fee history gas ratio disagrees with path at %d", rpc.ErrAnchorMismatch, height)
