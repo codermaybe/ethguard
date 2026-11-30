@@ -532,13 +532,71 @@ func TestClientClassifiesFailuresThroughPublicSentinels(t *testing.T) {
 
 	t.Run("poisoned identity rides on faults", func(t *testing.T) {
 		client, nodes := fleet(t, 1, 1, 3)
-		nodes[1].Return("eth_chainId", "0x5")
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
-		decision, err := callDecision(client.Call(ctx, methods.MethodChainID))
+		// Hold the healthy business responses until this read's poisoned
+		// handshake has completed, without delaying their identity checks.
+		release := make(chan struct{})
+		resume := sync.OnceFunc(func() { close(release) })
+		defer resume()
+		for _, node := range []*rpctest.Node{nodes[0], nodes[2]} {
+			var identity sync.Once
+			node.Handle(methods.MethodChainID, func(call rpctest.Call) (any, error) {
+				checking := false
+				identity.Do(func() { checking = true })
+				if !checking {
+					select {
+					case <-release:
+					case <-call.Context.Done():
+						return nil, call.Context.Err()
+					}
+				}
+				return "0x1", nil
+			})
+			node.Return(methods.MethodBlockNumber, "0x10")
+		}
+		checking := make(chan struct{})
+		nodes[1].Handle(methods.MethodChainID, func(rpctest.Call) (any, error) {
+			close(checking)
+			return "0x5", nil
+		})
+		type readResult struct {
+			decision rpc.Decision
+			err      error
+		}
+		finished := make(chan readResult, 1)
+		go func() {
+			decision, err := callDecision(client.Call(ctx, methods.MethodChainID))
+			finished <- readResult{decision: decision, err: err}
+		}()
+		select {
+		case <-checking:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		// A concurrent sample joins an in-flight identity check or excludes
+		// the already-quarantined source. Neither path can finish before
+		// the poisoned identity is known; the healthy sample is not blocked.
+		if _, err := client.Sample(ctx, methods.MethodBlockNumber); err != nil {
+			t.Fatal(err)
+		}
+		resume()
+		var completed readResult
+		select {
+		case completed = <-finished:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		decision, err := completed.decision, completed.err
 		if err != nil {
 			t.Fatal(err)
+		}
+		if decision.Status != rpc.Corroborated || decision.Adjudication.Basis != 3 || decision.Adjudication.Required != 2 || len(decision.Support) != 2 {
+			t.Fatalf("expected a two-source majority on the fixed three-member basis, got %+v", decision)
+		}
+		if len(decision.SourceFaults) != 1 || decision.SourceFaults[0].Source.URL != nodes[1].URL() || !errors.Is(decision.SourceFaults[0].Err, ethguard.ErrChainIDMismatch) {
+			t.Fatalf("expected a source-attributed chain mismatch, got %+v", decision.SourceFaults)
 		}
 		poisoned := false
 		for _, fault := range decision.Faults {
