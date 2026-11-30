@@ -1,7 +1,7 @@
 # Transport L1 Contract（连接适配器外部行为规范）
 
 > 状态：2026-11-21 两层响应出口已实施；native HTTP L1 行为起于 2026-10-29。本文件拥有 native HTTP
-> 的 HTTP 外部行为；`internal/transport/contract` 是其可执行形式。历史 geth
+> 的 HTTP 外部行为；`internal/testkit/httpcontract` 是其可执行形式。历史 geth
 > 差分记录仅保留为当时的 geth 对照证据，不构成 native 的运行时依赖或额外承诺。WSS 的帧与连接扩展由
 > [wss-wire-contract.md](wss-wire-contract.md) 拥有，流语义由
 > [subscription-contract.md](subscription-contract.md) 拥有；下方 dated evidence

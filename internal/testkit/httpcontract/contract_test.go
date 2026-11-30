@@ -1,4 +1,4 @@
-package contract
+package httpcontract
 
 import (
 	"encoding/json"

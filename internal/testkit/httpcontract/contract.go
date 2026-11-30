@@ -1,6 +1,6 @@
-// Package contract verifies the L1 transport behavior every connection
-// adapter must share. It is a test harness, not production code: adapters run
-// the suite from their own tests against an in-process scripted server.
+// Package httpcontract verifies the L1 behavior shared by the HTTP adapters.
+// Adapters run the suite from their own tests against an in-process scripted
+// HTTP server.
 //
 // The suite is normative for the EthGuard-native contract
 // (docs/design/transport-contract.md): malformed bodies fail with the
@@ -8,7 +8,7 @@
 // idempotent and blocks new calls, and one call is exactly one JSON-RPC
 // request with no retry. Adapter-specific diagnostics (error text, body
 // retention sizes) are L3 and stay outside this suite.
-package contract
+package httpcontract
 
 import (
 	"context"
