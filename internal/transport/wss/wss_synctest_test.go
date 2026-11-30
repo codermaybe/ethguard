@@ -39,8 +39,8 @@ func TestWriteDeadlineUsesFakeTimeAndUnblocksBlockedWrite(t *testing.T) {
 		defer cancel()
 
 		started := time.Now()
-		_, err := conn.WriteMessage(ctx, []byte(`{"jsonrpc":"2.0"}`))
-		if !errors.Is(err, os.ErrDeadlineExceeded) {
+		outcome, err := conn.WriteMessage(ctx, []byte(`{"jsonrpc":"2.0"}`))
+		if outcome != streamrpc.WriteFailed || !errors.Is(err, os.ErrDeadlineExceeded) {
 			t.Fatalf("err = %v, want os.ErrDeadlineExceeded", err)
 		}
 		if elapsed := time.Since(started); elapsed != deadline {

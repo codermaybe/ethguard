@@ -153,7 +153,7 @@ GoReleaser 使用官方 schema 和默认构建隔离目录；显式保留 `-trim
 | `SourceStatus.State` | `SourceStatus.Activity`；`idle`／`observed`／`degraded` 描述历史观测，不能当作连接就绪性 |
 | 订阅 `SourceSession`／`SessionGate`／`ObjectSupplier.Session` | `SourceEpoch`／`EpochGate`／`ObjectSupplier.Epoch`；同一 Head 订阅内的来源 attempt 代次，不是 socket 身份，也不能跨订阅比较；相关公开事件使用 Epoch 名称 |
 
-多源读取取消保留标准 context 分类与自定义原因；调用方取消与 Client.Close 按先发生的取消归属区分。多数完成后的内部取消不惩罚未完成来源。WSS 的 MessageConn 写入结果、关闭语义与实现选择不在本轮迁移内，另行审查。
+多源读取取消保留标准 context 分类与自定义原因；调用方取消与 Client.Close 按先发生的取消归属区分。多数完成后的内部取消不惩罚未完成来源。WSS／IPC 消息写结果显式区分发送前取消、完整本地写入与连接退役；订阅建立的实际写失败同时发生调用方取消时，错误统一匹配取消与 ErrConnectionClosed，不再区分零字节与部分写。普通 unary 保持 context 优先，物理 Close 与 RPC 排空关闭仍分离。生产 WSS 实现选择与第三方 wire 兼容性另行审查。
 
 ## 6. 日期化发布证据
 

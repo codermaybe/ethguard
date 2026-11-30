@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/transport"
+	"github.com/codermaybe/ethguard/internal/transport/streamrpc"
 )
 
 // controlWriteTimeout bounds the replies the reader sends outside any call
@@ -53,6 +54,7 @@ type Conn struct {
 	writeSem  chan struct{}
 	done      chan struct{}
 	closeOnce sync.Once
+	writeErr  error // Protected by writeSem; only the RPC owner retires the connection.
 
 	// closeReplyOnce guards the protocol-violation close reply: a caller
 	// that ignores the first error and reads again must not push a second
@@ -76,10 +78,20 @@ func newConn(result *handshakeResult, limit int64) *Conn {
 // queueing on the stalled holder.
 func (c *Conn) lockWriter(ctx context.Context) (func(), error) {
 	select {
+	case <-c.done:
+		return nil, transport.ErrConnectionClosed
+	default:
+	}
+	select {
 	case c.writeSem <- struct{}{}:
 		return func() { <-c.writeSem }, nil
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		select {
+		case <-c.done:
+			return nil, transport.ErrConnectionClosed
+		default:
+			return nil, ctx.Err()
+		}
 	case <-c.done:
 		return nil, transport.ErrConnectionClosed
 	}
@@ -155,64 +167,63 @@ func (c *Conn) handleControl(opcode byte, payload []byte) error {
 	}
 }
 
-// WriteMessage writes one masked text frame under the write lock. The
-// context's deadline bounds the write; a context without one inherits the
-// maxWriteWait ceiling. Cancellation interrupts both lock acquisition and
-// physical writing. The bool reports actual transferred bytes, even on error.
-func (c *Conn) WriteMessage(ctx context.Context, data []byte) (bool, error) {
+// WriteMessage writes one complete masked text frame. Cancellation before
+// physical I/O is recoverable; any physical failure poisons subsequent writes.
+func (c *Conn) WriteMessage(ctx context.Context, data []byte) (outcome streamrpc.WriteOutcome, err error) {
 	release, err := c.lockWriter(ctx)
 	if err != nil {
-		return false, err
+		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+			return streamrpc.WriteSkipped, err
+		}
+		return streamrpc.WriteFailed, err
 	}
 	defer release()
-	if err := ctx.Err(); err != nil {
-		return false, err
+	if c.writeErr != nil {
+		return streamrpc.WriteFailed, c.writeErr
 	}
 	select {
 	case <-c.done:
-		return false, transport.ErrConnectionClosed
+		return streamrpc.WriteFailed, transport.ErrConnectionClosed
 	default:
 	}
+	if err := ctx.Err(); err != nil {
+		return streamrpc.WriteSkipped, err
+	}
 	deadline := time.Now().Add(maxWriteWait)
-	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
-		deadline = ctxDeadline
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
 	}
 	if err := c.raw.SetWriteDeadline(deadline); err != nil {
-		return false, fmt.Errorf("wss: set write deadline: %w", err)
+		c.writeErr = fmt.Errorf("wss: set write deadline: %w", err)
+		return streamrpc.WriteFailed, c.writeErr
 	}
-	// Cancellation without a deadline must interrupt a blocked physical write.
-	// Join a running callback before releasing the sole writer, so it cannot
-	// expire a subsequent caller's deadline after that caller acquired the lock.
 	canceled := make(chan struct{})
-	stopCancel := context.AfterFunc(ctx, func() {
-		_ = c.raw.SetWriteDeadline(time.Now())
+	var cancelErr error
+	stop := context.AfterFunc(ctx, func() {
+		cancelErr = c.raw.SetWriteDeadline(time.Now())
 		close(canceled)
 	})
 	defer func() {
-		if !stopCancel() {
+		if !stop() {
 			<-canceled
 		}
+		if c.writeErr == nil && cancelErr != nil {
+			c.writeErr = fmt.Errorf("wss: cancellation write deadline: %w", cancelErr)
+			outcome, err = streamrpc.WriteFailed, c.writeErr
+		}
 	}()
-	w := &progressWriter{conn: c.raw}
-	err = writeFrame(w, clientSide, opText, data)
-	return w.written, err
-}
-
-// progressWriter observes actual socket progress, including writes that fail
-// after transferring a prefix. A caller's context alone cannot infer this fact.
-type progressWriter struct {
-	conn    net.Conn
-	written bool
-}
-
-func (w *progressWriter) Write(p []byte) (int, error) {
-	n, err := w.conn.Write(p)
-	if n > 0 {
-		w.written = true
+	if err := writeFrame(physicalWriter{c.raw}, clientSide, opText, data); err != nil {
+		c.writeErr = err
+		return streamrpc.WriteFailed, err
 	}
+	return streamrpc.WriteComplete, nil
+}
+
+type physicalWriter struct{ net.Conn }
+
+func (w physicalWriter) Write(p []byte) (int, error) {
+	n, err := w.Conn.Write(p)
 	if err != nil {
-		// Even a socket returning context.Canceled is a physical failure,
-		// distinct from the recoverable exact ctx.Err() pre-write result.
 		err = fmt.Errorf("wss: physical write: %w", err)
 	}
 	return n, err
@@ -226,12 +237,27 @@ func (c *Conn) writeControl(opcode byte, payload []byte) error {
 		return err
 	}
 	defer release()
-	if err := c.raw.SetWriteDeadline(time.Now().Add(controlWriteTimeout)); err != nil {
-		return fmt.Errorf("wss: set control write deadline: %w", err)
+	if c.writeErr != nil {
+		return c.writeErr
 	}
-	err = writeFrame(c.raw, clientSide, opcode, payload)
-	_ = c.raw.SetWriteDeadline(time.Time{})
-	return err
+	select {
+	case <-c.done:
+		return transport.ErrConnectionClosed
+	default:
+	}
+	if err := c.raw.SetWriteDeadline(time.Now().Add(controlWriteTimeout)); err != nil {
+		c.writeErr = fmt.Errorf("wss: set control write deadline: %w", err)
+		return c.writeErr
+	}
+	if err := writeFrame(physicalWriter{c.raw}, clientSide, opcode, payload); err != nil {
+		c.writeErr = err
+		return err
+	}
+	if err := c.raw.SetWriteDeadline(time.Time{}); err != nil {
+		c.writeErr = fmt.Errorf("wss: clear control write deadline: %w", err)
+		return c.writeErr
+	}
+	return nil
 }
 
 // SetReadDeadline bounds the next read on the connection. The adapter's

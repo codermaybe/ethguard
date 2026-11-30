@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/codermaybe/ethguard/internal/transport/streamrpc"
 	"github.com/codermaybe/ethguard/internal/transport/wss"
 )
 
@@ -265,7 +266,10 @@ func probeScenario(ctx context.Context, rawURL, label, endpoint string, sc scena
 	defer conn.Close() //nolint:errcheck // The recorded exchange owns probe errors; closing the raw socket only releases resources.
 
 	writeCtx, cancelWrite := context.WithTimeout(ctx, cfg.Timeout)
-	if _, err := conn.WriteMessage(writeCtx, request); err != nil {
+	if outcome, err := conn.WriteMessage(writeCtx, request); outcome != streamrpc.WriteComplete || err != nil {
+		if err == nil {
+			err = fmt.Errorf("wss: incomplete write outcome %d", outcome)
+		}
 		cancelWrite()
 		record.DataState = "write-error"
 		record.ReadError = redact.text(err.Error())
@@ -297,7 +301,10 @@ func probeFollowUp(ctx context.Context, conn *wss.Conn, cfg captureConfig, redac
 	result := &followUp{Method: "eth_chainId"}
 	writeCtx, cancelWrite := context.WithTimeout(ctx, cfg.Timeout)
 	defer cancelWrite()
-	if _, err := conn.WriteMessage(writeCtx, request); err != nil {
+	if outcome, err := conn.WriteMessage(writeCtx, request); outcome != streamrpc.WriteComplete || err != nil {
+		if err == nil {
+			err = fmt.Errorf("wss: incomplete write outcome %d", outcome)
+		}
 		result.Error = redact.text(err.Error())
 		result.CloseCode, result.CloseText = closeInfo(err)
 		return result

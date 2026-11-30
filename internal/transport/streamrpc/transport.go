@@ -44,10 +44,17 @@ func (t *Transport) Call(ctx context.Context, method string, args ...any) rpc.Re
 	return response
 }
 
+// callWrite records only this call's physical write path. Its zero value is
+// deliberately not WriteFailed: admission and encoding can stop before a write.
+type callWrite struct {
+	messageComplete bool
+	writeFailed     bool
+}
+
 // call also reports physical request-write progress for subscription
 // setup cleanup. ExchangeStarted alone cannot supply this fact: execution
 // starts before acquiring the writer, and does not promise delivery.
-func (t *Transport) call(ctx context.Context, method string, args ...any) (rpc.Response, bool) {
+func (t *Transport) call(ctx context.Context, method string, args ...any) (rpc.Response, callWrite) {
 	exchange := rpc.Exchange{}
 	failed := func(err error) rpc.Response {
 		if cerr := ctx.Err(); cerr != nil {
@@ -57,44 +64,55 @@ func (t *Transport) call(ctx context.Context, method string, args ...any) (rpc.R
 		return rpc.Response{Exchange: exchange}
 	}
 	if err := ctx.Err(); err != nil {
-		return failed(err), false
+		return failed(err), callWrite{}
 	}
 	t.mu.Lock()
 	closed := t.closed || t.closing
 	t.mu.Unlock()
 	if closed {
-		return failed(ErrTransportClosed), false
+		return failed(ErrTransportClosed), callWrite{}
 	}
 	id := t.ids.Next()
 	body, err := rpcwire.EncodeRequest(id, method, args)
 	if err != nil {
-		return failed(fmt.Errorf("streamrpc: encode request: %w", err)), false
+		return failed(fmt.Errorf("streamrpc: encode request: %w", err)), callWrite{}
 	}
 	waiter := make(chan frameResult, 1)
 	t.mu.Lock()
 	if t.closed || t.closing {
 		t.mu.Unlock()
-		return failed(ErrTransportClosed), false
+		return failed(ErrTransportClosed), callWrite{}
 	}
 	t.pending[string(id)] = waiter
 	t.mu.Unlock()
 	exchange.Progress = rpc.ExchangeStarted
-	written, err := t.write(ctx, body)
-	if err != nil {
-		t.removePending(string(id))
-		return failed(err), written
-	}
-	complete := func(frame frameResult) rpc.Response {
+	complete := func(frame frameResult, cause error) rpc.Response {
 		if frame.err != nil {
 			return failed(frame.err)
 		}
 		exchange.Progress = rpc.ExchangeCompleted
-		exchange.Cause = ctx.Err()
+		if cerr := ctx.Err(); cerr != nil {
+			cause = cerr
+		}
+		exchange.Cause = cause
 		return rpcwire.CompleteCall(frame.frame, id, exchange)
+	}
+	written, err := t.write(ctx, body)
+	if written.writeFailed {
+		// The pending entry was registered before writing and this call has
+		// not removed it. Either the reader delivered under mu, or the first
+		// abort took ownership of that entry under mu and will deliver its
+		// error, even if it is still closing the physical connection. Wait
+		// for that sole owner rather than racing a non-blocking drain.
+		return complete(<-waiter, err), written
+	}
+	if err != nil {
+		t.removePending(string(id))
+		return failed(err), written
 	}
 	select {
 	case frame := <-waiter:
-		return complete(frame), true
+		return complete(frame, nil), written
 	case <-ctx.Done():
 		// Synchronize removal with read-loop association. An already associated
 		// frame remains a fact even when cancellation wins final error delivery.
@@ -103,32 +121,40 @@ func (t *Transport) call(ctx context.Context, method string, args ...any) (rpc.R
 		select {
 		case frame := <-waiter:
 			t.mu.Unlock()
-			return complete(frame), true
+			return complete(frame, nil), written
 		default:
 			t.mu.Unlock()
 			t.drainCloseIfSettled()
-			return failed(ctx.Err()), true
+			return failed(ctx.Err()), written
 		}
 	}
 }
 
-// write consumes the physical connection's write result. Only cancellation
-// before any bytes move is recoverable; a partial or physical failed write
-// cannot promise a synchronized message boundary.
-func (t *Transport) write(ctx context.Context, body []byte) (bool, error) {
-	written, err := t.conn.WriteMessage(ctx, body)
-	if err == nil && written {
-		return true, nil
-	}
-	if !written && ctx.Err() != nil && err == ctx.Err() { //nolint:errorlint // Exact cancellation alone is reusable; physical errors wrapping it must abort.
-		return false, err
-	}
-	if err == nil {
-		err = errors.New("MessageConn returned (false, nil)")
+var errWriteContract = errors.New("streamrpc: invalid MessageConn write result")
+
+// write validates the physical owner's disposition against one cancellation
+// snapshot. Only an explicitly skipped, canceled write leaves the socket usable.
+func (t *Transport) write(ctx context.Context, body []byte) (callWrite, error) {
+	outcome, err := t.conn.WriteMessage(ctx, body)
+	canceled := ctx.Err()
+	switch {
+	case outcome == WriteComplete && err == nil:
+		return callWrite{messageComplete: true}, nil
+	case outcome == WriteSkipped && canceled != nil && errors.Is(err, canceled):
+		return callWrite{}, err
+	case outcome == WriteFailed && err != nil:
+		// A physical failure never promises how much of the request was sent.
+	default:
+		contractErr := fmt.Errorf("%w: outcome=%d, error=%v", errWriteContract, outcome, err)
+		if err != nil {
+			err = errors.Join(contractErr, err)
+		} else {
+			err = contractErr
+		}
 	}
 	writeErr := fmt.Errorf("streamrpc: write request: %w: %w", err, transport.ErrConnectionClosed)
 	t.abort(writeErr)
-	return written, writeErr
+	return callWrite{writeFailed: true}, writeErr
 }
 
 // drainCloseIfSettled marks the transport closed and closes the socket when

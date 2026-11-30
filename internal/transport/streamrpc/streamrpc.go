@@ -11,14 +11,29 @@ import (
 	"github.com/codermaybe/ethguard/internal/transport/rpcwire"
 )
 
+// WriteOutcome reports the disposition of one complete-message write.
+// Its zero value is terminal; a failure never promises how much was sent.
+type WriteOutcome uint8
+
+const (
+	// WriteFailed requires connection retirement and a non-nil error.
+	WriteFailed WriteOutcome = iota
+	// WriteSkipped is cancellation before writing, without damaging the connection.
+	// Its error must match the caller's non-nil ctx.Err().
+	WriteSkipped
+	// WriteComplete means the complete message was written locally, with all
+	// write-cancellation callbacks settled. Its error must be nil.
+	WriteComplete
+)
+
 // MessageConn transfers independently owned complete messages. Read failure
-// is terminal. Close immediately unblocks reads, writes and lock waiters.
-// WriteMessage reports whether any bytes reached the physical connection;
-// (false, ctx.Err()) alone denotes cancellation that kept it reusable.
-// Physical write errors must not be disguised as caller cancellation.
+// is terminal. Close unblocks reads, writes and write-gate waiters immediately;
+// draining RPC calls belongs to Transport.Close. A failed write seals the
+// physical write side before releasing its gate, including control writes.
+// Complete does not promise remote receipt or execution.
 type MessageConn interface {
 	ReadMessage() ([]byte, error)
-	WriteMessage(context.Context, []byte) (written bool, err error)
+	WriteMessage(context.Context, []byte) (WriteOutcome, error)
 	Close() error
 }
 

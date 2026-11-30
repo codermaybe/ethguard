@@ -36,7 +36,7 @@
 | `internal/diag/{livecanary,shapeprobe,rpcsample,chainlist}` | canary、形态探测、采集／回放、registry读取及各自fixture；消费核心能力 | 被核心生产包反向导入、独立实现核心规则 |
 | `internal/transport` | Port-only 类型、能力与中立 sentinel | 方法 policy、quorum、安全裁决 |
 | `internal/transport/{http,wss,ipc}` | 原生 HTTP、WSS 握手／帧、IPC 平台拨号／有界 JSON 边界与物理连接薄装配 | 把 provider 错误重新解释为业务共识；依赖 ethclient |
-| `internal/transport/streamrpc` | 双工 pending/demux、通知租约与 pre-bind、订阅建立清理及 graceful/abort；消费 MessageConn 精确写结果 | 具体 WSS/IPC 依赖、物理写锁、业务裁定、重连／重放 |
+| `internal/transport/streamrpc` | 双工 pending/demux、通知租约与 pre-bind、订阅建立清理及 graceful/abort；消费 MessageConn 三态写处置 | 具体 WSS/IPC 依赖、物理写锁、业务裁定、重连／重放 |
 | `internal/transport/rpcwire` | 原生传输共用的JSON-RPC信封、请求ID关联与协议错误保真 | 方法解释、来源健康与裁决 |
 | `internal/subscription` | Head/Logs/Receipts 状态机、Tip+DAG、连续路径/重组、过滤与内容证明、worker/恢复、证人/审计、预算/队列与来源 attempt 代次归属；通过注入能力编排 | 连接实现、pool/runtime/methods 具体依赖、第二套内容投票器、复用unary CallResult假装流式生命周期 |
 | `internal/subscription/bridge` | 原生订阅建立时登记适配器 worker，将 channel 交付进度关联到同一个原生状态记录 | 具体客户端、geth 值转换、网络与裁决 |

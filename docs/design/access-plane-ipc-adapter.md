@@ -156,7 +156,7 @@ func LoadFile(path string, opts ...Option) (*Client, error)
 ```go
 type MessageConn interface {
     ReadMessage() ([]byte, error)
-    WriteMessage(ctx context.Context, payload []byte) (written bool, err error)
+    WriteMessage(ctx context.Context, payload []byte) (WriteOutcome, error)
     Close() error
 }
 ```
@@ -164,22 +164,14 @@ type MessageConn interface {
 必须由共享核合同测试强制验证的五条不变量：
 1. **读缓冲独立所有权**：`ReadMessage` 返回的切片必须与内部读缓冲完全隔离，后续读取不得覆写已交付字节（IPC 绝不可返回 `bufio` 复用切片）。
 2. **终态与错误归类**：读失败为粘性终态；`Close` 必须解除阻塞中的读写；超限错误保留中立 `transport.ErrBodyTooLarge` 与 `transport.ErrConnectionClosed`。
-3. **写结果精确区分（禁止靠错误字符串猜）**：物理 `Conn` 自己拥有唯一写锁（WSS 控制帧与业务写共享此锁）与有界 `maxWriteWait`（30s）。`WriteMessage` 返回 `(written bool, err error)`，共享核严格按以下真值表处置：
+3. **写结果显式区分（禁止靠错误字符串猜）**：`WriteOutcome` 的 `WriteFailed`（零值）、`WriteSkipped`、`WriteComplete` 及非法搭配的唯一处置表见 [Transport 共享双工连接合同](transport-contract.md#共享双工连接合同)。物理 `Conn` 拥有唯一写门与有界 `maxWriteWait`（30s）；WSS 控制帧与业务写共享门和首个写失败锁存，IPC 使用同样的失败封锁语义。
 
-| `(written, err)` | 语义与共享核动作 |
-|---|---|
-| `(true, nil)` | 完整帧已写出；正常等待对应响应（若是 `eth_subscribe` 且随后建流取消，按 setup 清理合同处理：已取得 ID 则 `eth_unsubscribe`，无法确定 ID 则 `abort` 关闭连接） |
-| `(false, ctx.Err())`（确认 0 字节落线，如等待写锁或发送前取消） | 连接仍健康；仅移除本次 pending 并返回取消错误 |
-| `(true, err != nil)`（部分写/写中超时/写错） | 流边界可能失步；立即 `abort` 连接并携带 `transport.ErrConnectionClosed` |
-| 物理写错误（非 `ctx.Err()`，即使 `written == false`） | 底层 socket/pipe 不可信；立即 `abort` 连接并携带 `transport.ErrConnectionClosed` |
-| `(false, nil)` | 非法接口结果；视为内部违约立即 `abort` 连接 |
-
-发送前取消必须返回精确的 `ctx.Err()`；物理写错误保留包装，即使包含 context 哨兵也不能冒充健康取消。实际 socket/pipe 写入被取消期限打断时，即便报告 0 字节，仍按物理错误终止。写入取消回调必须在释放物理写锁前停止或等待完成，防止迟到 deadline 污染下一次写。
+实际写入失败即使零字节也必须返回 Failed；持门锁存后，其他写者在共享核 abort 前也不能进入底层。取消回调在释放写门前停止或等待结束；若中断回调已关闭连接，不能仅因底层写返回 nil 就报告 Complete。订阅的完整写入清理与写失败错误交付分别消费显式事实，调用前退出默认未尝试写入。
 
 4. **生命周期语义保持（区分物理 Close 与优雅 Close）**：
    - `MessageConn.Close()` 为**立即物理关闭**，必须解除任何阻塞中的 `ReadMessage` / `WriteMessage`；
    - `streamrpc.Transport.Close()` 为**优雅排空关闭**：立即拒绝新调用、清空 pre-bind 缓存、停止分发通知、不取消在途 unary 调用，待最后一个 pending 结算后再调用 `MessageConn.Close()`；
-   - `abort` 为**立即故障终止**：无论是否处于 graceful closing 期间，真实读写故障仍可触发 `abort`，并保留**首次终止者拥有失败原因**合同（不覆盖首个错误），立即失败全部 pending 与订阅流。
+   - `abort` 为**立即故障终止**：无论是否处于 graceful closing 期间，真实读写故障仍可触发 `abort`；首次在共享核锁内登记的流程拥有 pending 与订阅失败分发权，后续物理错误不覆盖其原因。
 5. **通知队列语义保持**：生产失败 FIFO 排空再交付终态，显式 `Unsubscribe` / `Close` 丢弃未读并等 pump 退出，每条租约 `Release` 恰好一次。
 
 ### 4.3 IPC 传输（`internal/transport/ipc`）
@@ -197,7 +189,7 @@ type MessageConn interface {
      - 明确**不支持 JSON-RPC batch**（顶层 `[...]` 不得被放行成批处理）；
      - 单次 `Read` 返回多条粘包消息时，完整保留后续字节供下一次 `ReadMessage` 消费；
      - 缓冲增长有界，交付前拷贝或移交独立切片。
-   - 写侧：构造带尾部 `\n` 的发送缓冲（**不修改调用方持有的 `payload` 切片**），受物理写锁与 deadline 保护；短写或部分写失败立即返回 `written=true, err!=nil` 触发 `abort`。
+   - 写侧：构造带尾部 `\n` 的发送缓冲（**不修改调用方持有的 `payload` 切片**），受物理写门与 deadline 保护；短写或部分写失败在门内锁存并返回 `WriteFailed`，由共享核触发 `abort`。
 3. **测试范围声明**：未经逐客户端实测，不把 Geth/Anvil 测试证据扩大为所有 execution 客户端（Reth/Erigon/Nethermind 等）的完整兼容保证。
 
 ---

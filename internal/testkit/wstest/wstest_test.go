@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/codermaybe/ethguard/internal/transport/streamrpc"
 	"github.com/codermaybe/ethguard/internal/transport/wss"
 )
 
@@ -44,8 +45,8 @@ func TestUpgradeExchangesFramesWithTheOwnedClient(t *testing.T) {
 	defer conn.Close() //nolint:errcheck // Socket cleanup has no pending output; disconnects are expected at fixture teardown.
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if _, err := conn.WriteMessage(ctx, []byte("echo-me")); err != nil {
-		t.Fatalf("write: %v", err)
+	if outcome, err := conn.WriteMessage(ctx, []byte("echo-me")); outcome != streamrpc.WriteComplete || err != nil {
+		t.Fatalf("write = (%v, %v), want Complete", outcome, err)
 	}
 	if err := conn.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
 		t.Fatalf("read deadline: %v", err)

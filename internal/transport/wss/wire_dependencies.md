@@ -2,7 +2,7 @@
 
 本清单冻结 `internal/transport/wss` 的依赖边界；`dependencies_test.go` 是它的
 可执行形式。规则来源：[wss-wire-contract.md](../../../docs/design/wss-wire-contract.md)
-§0 与 §1。状态：2026-11-28 共享双工核分离；测试对端和生产依赖分别记录。
+§0 与 §1。状态：2026-11-30 三态 MessageConn 与固定 Gorilla 测试适配器；共享双工核已分离，测试适配器／对端和生产依赖分别记录。
 
 ## 1. 允许的项目内部依赖（生产文件）
 
@@ -19,7 +19,7 @@ internal/runtime、internal/reference、internal/typed、internal/pool 等）都
 ## 2. 允许的标准库依赖（wire 层文件）
 
 握手与帧文件只使用 Go 标准库；`websocket_connection.go` 另引用中立
-`internal/transport` 哨兵，向共享核报告关闭与大小超限，不依赖具体 RPC 状态。下表是当前实际使用的集合；新增标准库导入必须先
+`internal/transport` 哨兵和 `streamrpc.WriteOutcome`，向共享核报告关闭、大小超限及写处置，不依赖具体 RPC 状态。下表是当前实际使用的集合；新增标准库导入必须先
 修订本清单（同一业务意图提交内），保持清单与代码同步：
 
 | 层 | 标准库集合（当前实际） |
@@ -37,12 +37,12 @@ adapter 文件 `wss.go` 使用 `context`、`fmt`、`net/url`、`time`。
 
 - 生产代码（非 `_test.go`）禁止导入任何第三方 WebSocket 库，包括但不限于：
   `gorilla/websocket`、`nhooyr.io/websocket`（`coder/websocket`）、
-  `golang.org/x/net/websocket`、`fasthttp` 的 upgrade 实现。无过渡期例外
-  。测试 gorilla_interop_test.go 可以使用 gorilla 作为独立对端，不进入生产依赖图。
+  `golang.org/x/net/websocket`、`fasthttp` 的 upgrade 实现。无过渡期例外。
+  `gorilla_interop_test.go` 使用 Gorilla 作为独立对端；`gorilla_message_contract_test.go` 使用 go.mod 固定版本作为测试专用 MessageConn 适配器，均不进入生产依赖图。
 - 测试对端使用自有实现：包内测试的 raw hijack server + 同包帧编解码，以及
   `internal/testkit/wstest`（仅测试可导入，架构互锁禁止生产包引用）。
 - `cmd/wsscapture` 经 `wss.DialRaw` 使用同一自有 wire 层。
-- go.mod 仍直接列出 gorilla/websocket，互操作测试使用它；不能把生产 wire 不链接第三方 WS 写成整个模块已移除依赖。默认生产与 WSS 依赖图按下文 interlock 校验。
+- go.mod 仍直接列出 gorilla/websocket，互操作测试和测试适配器使用它；不能把生产 wire 不链接第三方 WS 写成整个模块已移除依赖。默认生产与 WSS 依赖图按下文 interlock 校验。
 
 ## 4. 链接级边界
 

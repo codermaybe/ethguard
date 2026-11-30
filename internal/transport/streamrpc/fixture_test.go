@@ -12,11 +12,12 @@ import (
 // scriptedConn is a complete-message test peer. It deliberately has no
 // framing: physical transport tests remain with the wire owner.
 type scriptedConn struct {
-	incoming chan []byte
-	outgoing chan []byte
-	done     chan struct{}
-	once     sync.Once
-	writer   chan struct{}
+	incoming     chan []byte
+	outgoing     chan []byte
+	done         chan struct{}
+	once         sync.Once
+	writer       chan struct{}
+	writeEntered chan struct{}
 }
 
 func (c *scriptedConn) ReadMessage() ([]byte, error) {
@@ -27,25 +28,31 @@ func (c *scriptedConn) ReadMessage() ([]byte, error) {
 		return append([]byte(nil), b...), nil
 	}
 }
-func (c *scriptedConn) WriteMessage(ctx context.Context, b []byte) (bool, error) {
+func (c *scriptedConn) WriteMessage(ctx context.Context, b []byte) (WriteOutcome, error) {
+	if c.writeEntered != nil {
+		select {
+		case c.writeEntered <- struct{}{}:
+		default:
+		}
+	}
 	select {
 	case c.writer <- struct{}{}:
 	case <-ctx.Done():
-		return false, ctx.Err()
+		return WriteSkipped, ctx.Err()
 	case <-c.done:
-		return false, net.ErrClosed
+		return WriteFailed, net.ErrClosed
 	}
 	defer func() { <-c.writer }()
 	if err := ctx.Err(); err != nil {
-		return false, err
+		return WriteSkipped, err
 	}
 	select {
 	case c.outgoing <- append([]byte(nil), b...):
-		return true, nil
+		return WriteComplete, nil
 	case <-ctx.Done():
-		return false, ctx.Err()
+		return WriteSkipped, ctx.Err()
 	case <-c.done:
-		return false, net.ErrClosed
+		return WriteFailed, net.ErrClosed
 	}
 }
 func (c *scriptedConn) Close() error       { c.once.Do(func() { close(c.done) }); return nil }

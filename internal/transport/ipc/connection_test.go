@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/transport"
+	"github.com/codermaybe/ethguard/internal/transport/streamrpc"
 )
 
 func pipeConn(t *testing.T, limit int64) (*Conn, net.Conn) {
@@ -42,7 +43,7 @@ func TestConnectionPreservesPayloadAndWritesOneNewline(t *testing.T) {
 		got <- b
 	}()
 	written, err := conn.WriteMessage(context.Background(), payload)
-	if !written || err != nil {
+	if written != streamrpc.WriteComplete || err != nil {
 		t.Fatalf("write=(%v,%v)", written, err)
 	}
 	if !bytes.Equal(<-got, []byte("{}\n")) || !bytes.Equal(full, saved) {
@@ -65,18 +66,17 @@ func (c *injectedConn) SetWriteDeadline(d time.Time) error {
 	return c.Conn.SetWriteDeadline(d)
 }
 
-func TestConnectionReportsPhysicalWriteProgress(t *testing.T) {
+func TestConnectionReportsCompleteOrFailedWrite(t *testing.T) {
 	broken := errors.New("broken socket")
 	for _, tc := range []struct {
 		name    string
 		n       int
 		cause   error
-		want    bool
 		wantErr error
 	}{
-		{"zero physical", 0, broken, false, broken}, {"partial physical", 1, broken, true, broken},
-		{"zero short nil", 0, nil, false, io.ErrShortWrite}, {"partial short nil", 1, nil, true, io.ErrShortWrite},
-		{"physical canceled", 0, context.Canceled, false, context.Canceled},
+		{"zero physical", 0, broken, broken}, {"partial physical", 1, broken, broken},
+		{"zero short nil", 0, nil, io.ErrShortWrite}, {"partial short nil", 1, nil, io.ErrShortWrite},
+		{"physical canceled", 0, context.Canceled, context.Canceled},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			base, peer := net.Pipe()
@@ -85,7 +85,7 @@ func TestConnectionReportsPhysicalWriteProgress(t *testing.T) {
 			c := newConn(raw, 1024)
 			defer func() { _ = c.Close() }()
 			written, err := c.WriteMessage(context.Background(), []byte(`{}`))
-			if written != tc.want || !errors.Is(err, tc.wantErr) || raw.calls != 1 {
+			if written != streamrpc.WriteFailed || !errors.Is(err, tc.wantErr) || raw.calls != 1 {
 				t.Fatalf("got=(%v,%v) writes=%d", written, err, raw.calls)
 			}
 			if errors.Is(tc.cause, context.Canceled) && err == context.Canceled { //nolint:errorlint // Identity distinguishes physical wrapping from reusable exact cancellation.
@@ -102,7 +102,7 @@ func TestConnectionCancellationBeforeWritePreservesStream(t *testing.T) {
 	result := make(chan error, 1)
 	go func() {
 		written, err := c.WriteMessage(ctx, []byte(`{}`))
-		if written {
+		if written != streamrpc.WriteSkipped {
 			t.Error("lock wait moved bytes")
 		}
 		result <- err
@@ -114,7 +114,7 @@ func TestConnectionCancellationBeforeWritePreservesStream(t *testing.T) {
 	<-c.writeSem
 	received := make(chan error, 1)
 	go func() { b := make([]byte, 3); _, err := io.ReadFull(peer, b); received <- err }()
-	if written, err := c.WriteMessage(context.Background(), []byte(`{}`)); !written || err != nil {
+	if written, err := c.WriteMessage(context.Background(), []byte(`{}`)); written != streamrpc.WriteComplete || err != nil {
 		t.Fatalf("reuse=(%v,%v)", written, err)
 	}
 	if err := <-received; err != nil {
@@ -138,7 +138,7 @@ func TestConnectionWriteTimeoutAndActiveCancellation(t *testing.T) {
 				if cancelOnly {
 					want = time.Second
 				}
-				if written || !errors.Is(err, os.ErrDeadlineExceeded) || time.Since(start) != want {
+				if written != streamrpc.WriteFailed || !errors.Is(err, os.ErrDeadlineExceeded) || time.Since(start) != want {
 					t.Fatalf("write=(%v,%v) elapsed=%s", written, err, time.Since(start))
 				}
 			})
@@ -186,9 +186,23 @@ type callbackGateConn struct {
 	net.Conn
 	entered, release chan struct{}
 	once             sync.Once
+	after            bool
+	writes           int
+}
+
+func (c *callbackGateConn) Write(p []byte) (int, error) {
+	c.writes++
+	return c.Conn.Write(p)
 }
 
 func (c *callbackGateConn) SetWriteDeadline(d time.Time) error {
+	if c.after {
+		err := c.Conn.SetWriteDeadline(d)
+		if !d.After(time.Now()) {
+			c.once.Do(func() { close(c.entered); <-c.release })
+		}
+		return err
+	}
 	if !d.After(time.Now()) {
 		c.once.Do(func() { close(c.entered); <-c.release })
 	}
@@ -204,7 +218,13 @@ func TestConnectionJoinsCancellationBeforeUnlocking(t *testing.T) {
 		defer func() { _ = c.Close() }()
 		ctx, cancel := context.WithCancel(t.Context())
 		result := make(chan error, 1)
-		go func() { _, err := c.WriteMessage(ctx, []byte(`{}`)); result <- err }()
+		go func() {
+			o, err := c.WriteMessage(ctx, []byte(`{}`))
+			if o != streamrpc.WriteComplete {
+				t.Error(o)
+			}
+			result <- err
+		}()
 		synctest.Wait()
 		cancel()
 		<-raw.entered
@@ -231,4 +251,95 @@ func TestConnectionJoinsCancellationBeforeUnlocking(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+func TestConnectionPhysicalFailureBlocksQueuedWrite(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		base, peer := net.Pipe()
+		defer func() { _ = peer.Close() }()
+		entered, release := make(chan struct{}), make(chan struct{})
+		broken := errors.New("physical failure")
+		raw := &injectedConn{Conn: base, write: func([]byte) (int, error) { close(entered); <-release; return 0, broken }}
+		c := newConn(raw, 1024)
+		defer func() { _ = c.Close() }()
+		type result struct {
+			outcome streamrpc.WriteOutcome
+			err     error
+		}
+		first, second := make(chan result, 1), make(chan result, 1)
+		go func() { o, err := c.WriteMessage(t.Context(), nil); first <- result{o, err} }()
+		<-entered
+		go func() { o, err := c.WriteMessage(t.Context(), nil); second <- result{o, err} }()
+		synctest.Wait()
+		close(release)
+		for _, ch := range []chan result{first, second} {
+			r := <-ch
+			if r.outcome != streamrpc.WriteFailed || !errors.Is(r.err, broken) {
+				t.Fatalf("result=%+v", r)
+			}
+		}
+		if raw.calls != 1 {
+			t.Fatalf("raw writes=%d", raw.calls)
+		}
+	})
+}
+
+func TestConnectionFailedWriteJoinsCancellationBeforeQueuedWrite(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a, b := net.Pipe()
+		defer func() { _ = b.Close() }()
+		raw := &callbackGateConn{Conn: a, entered: make(chan struct{}), release: make(chan struct{}), after: true}
+		c := newConn(raw, 1024)
+		defer func() { _ = c.Close() }()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		type result struct {
+			outcome streamrpc.WriteOutcome
+			err     error
+		}
+		first, second := make(chan result, 1), make(chan result, 1)
+		go func() { o, err := c.WriteMessage(ctx, nil); first <- result{o, err} }()
+		synctest.Wait()
+		cancel()
+		<-raw.entered
+		go func() { o, err := c.WriteMessage(t.Context(), nil); second <- result{o, err} }()
+		synctest.Wait()
+		select {
+		case <-first:
+			t.Fatal("first returned before callback joined")
+		default:
+		}
+		if raw.writes != 1 {
+			t.Fatal("second entered raw before callback joined")
+		}
+		close(raw.release)
+		for _, ch := range []chan result{first, second} {
+			r := <-ch
+			if r.outcome != streamrpc.WriteFailed || r.err == nil {
+				t.Fatalf("result=%+v", r)
+			}
+		}
+		if raw.writes != 1 {
+			t.Fatal("failed stream reused")
+		}
+	})
+}
+
+func TestConnectionEmptyPayloadWritesCompleteNewline(t *testing.T) {
+	base, peer := net.Pipe()
+	defer func() { _ = peer.Close() }()
+	raw := &injectedConn{Conn: base, write: func(p []byte) (int, error) {
+		if !bytes.Equal(p, []byte("\n")) {
+			t.Fatalf("empty message wire=%q", p)
+		}
+		return len(p), nil
+	}}
+	c := newConn(raw, 1024)
+	defer func() { _ = c.Close() }()
+	if o, err := c.WriteMessage(t.Context(), nil); o != streamrpc.WriteComplete || err != nil {
+		t.Fatalf("write=(%v,%v)", o, err)
+	}
+	if raw.calls != 1 {
+		t.Fatal(raw.calls)
+	}
 }

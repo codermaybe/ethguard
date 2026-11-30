@@ -73,11 +73,11 @@ func (t *Transport) subscribe(ctx context.Context, policy transport.Notification
 	params := make([]any, 0, len(args)+1)
 	params = append(params, kind)
 	params = append(params, args...)
-	response, requestWritten := t.call(ctx, "eth_subscribe", params...)
+	response, written := t.call(ctx, "eth_subscribe", params...)
 	if err := response.Decode(&id); err != nil {
 		stream.Unsubscribe()
 		if ctx.Err() != nil {
-			err = t.cancelSubscribeSetup(response, requestWritten, err)
+			err = t.cancelSubscribeSetup(response, written, err)
 		}
 		return nil, err
 	}
@@ -103,8 +103,13 @@ func (t *Transport) subscribe(ctx context.Context, policy transport.Notification
 // have created. The response can retain an associated answer even when Decode
 // returns the exchange's cancellation; consume that answer without replacing
 // its communication facts.
-func (t *Transport) cancelSubscribeSetup(response rpc.Response, requestWritten bool, cause error) error {
-	if !requestWritten || response.Answer.Kind == rpc.AnswerProtocolError {
+func (t *Transport) cancelSubscribeSetup(response rpc.Response, written callWrite, cause error) error {
+	if written.writeFailed {
+		// write has already aborted. Even an associated subscription ID cannot
+		// make that socket usable, and no unsubscribe may be written on it.
+		return fmt.Errorf("streamrpc: subscribe setup: %w: %w", cause, transport.ErrConnectionClosed)
+	}
+	if !written.messageComplete || response.Answer.Kind == rpc.AnswerProtocolError {
 		return cause
 	}
 	if response.Answer.Kind == rpc.AnswerResult {

@@ -24,6 +24,7 @@ type Conn struct {
 	writeSem  chan struct{}
 	done      chan struct{}
 	closeOnce sync.Once
+	writeErr  error // Protected by writeSem; retirement belongs to streamrpc.
 }
 
 func newConn(raw net.Conn, limit int64) *Conn {
@@ -38,42 +39,60 @@ func (c *Conn) ReadMessage() ([]byte, error) {
 	return message, nil
 }
 
-func (c *Conn) WriteMessage(ctx context.Context, payload []byte) (bool, error) {
+func (c *Conn) WriteMessage(ctx context.Context, payload []byte) (outcome streamrpc.WriteOutcome, err error) {
+	select {
+	case <-c.done:
+		return streamrpc.WriteFailed, transport.ErrConnectionClosed
+	default:
+	}
 	select {
 	case c.writeSem <- struct{}{}:
 	case <-ctx.Done():
-		return false, ctx.Err()
+		select {
+		case <-c.done:
+			return streamrpc.WriteFailed, transport.ErrConnectionClosed
+		default:
+			return streamrpc.WriteSkipped, ctx.Err()
+		}
 	case <-c.done:
-		return false, transport.ErrConnectionClosed
+		return streamrpc.WriteFailed, transport.ErrConnectionClosed
 	}
 	defer func() { <-c.writeSem }()
-	if err := ctx.Err(); err != nil {
-		return false, err
+	if c.writeErr != nil {
+		return streamrpc.WriteFailed, c.writeErr
 	}
 	select {
 	case <-c.done:
-		return false, transport.ErrConnectionClosed
+		return streamrpc.WriteFailed, transport.ErrConnectionClosed
 	default:
+	}
+	if err := ctx.Err(); err != nil {
+		return streamrpc.WriteSkipped, err
 	}
 	deadline := time.Now().Add(maxWriteWait)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
 	}
 	if err := c.raw.SetWriteDeadline(deadline); err != nil {
-		return false, fmt.Errorf("ipc: set write deadline: %w", err)
+		c.writeErr = fmt.Errorf("ipc: set write deadline: %w", err)
+		return streamrpc.WriteFailed, c.writeErr
 	}
-	// Join cancellation before unlocking, so a late callback cannot expire the
-	// next writer's deadline. A physical timeout remains a physical failure.
 	canceled := make(chan struct{})
-	stop := context.AfterFunc(ctx, func() { _ = c.raw.SetWriteDeadline(time.Now()); close(canceled) })
+	var cancelErr error
+	stop := context.AfterFunc(ctx, func() { cancelErr = c.raw.SetWriteDeadline(time.Now()); close(canceled) })
 	defer func() {
 		if !stop() {
 			<-canceled
 		}
+		if c.writeErr == nil && cancelErr != nil {
+			c.writeErr = fmt.Errorf("ipc: cancellation write deadline: %w", cancelErr)
+			outcome, err = streamrpc.WriteFailed, c.writeErr
+		}
 	}()
 	size, err := writeMessageSize(len(payload))
 	if err != nil {
-		return false, err
+		c.writeErr = err
+		return streamrpc.WriteFailed, err
 	}
 	body := make([]byte, size)
 	copy(body, payload)
@@ -83,9 +102,10 @@ func (c *Conn) WriteMessage(ctx context.Context, payload []byte) (bool, error) {
 		err = io.ErrShortWrite
 	}
 	if err != nil {
-		return n > 0, fmt.Errorf("ipc: physical write: %w", err)
+		c.writeErr = fmt.Errorf("ipc: physical write: %w", err)
+		return streamrpc.WriteFailed, c.writeErr
 	}
-	return true, nil
+	return streamrpc.WriteComplete, nil
 }
 
 // writeMessageSize includes the trailing newline without overflowing the

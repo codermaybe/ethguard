@@ -53,6 +53,7 @@ func TestSubscribeCancellationBeforeWritePreservesOtherStreams(t *testing.T) {
 			var releaseWriter func()
 			if waiting {
 				releaseWriter = tr.conn.(*scriptedConn).holdWriter()
+				peerURL.writeEntered = make(chan struct{}, 1)
 			} else {
 				cancel()
 			}
@@ -62,11 +63,9 @@ func TestSubscribeCancellationBeforeWritePreservesOtherStreams(t *testing.T) {
 				done <- err
 			}()
 			if waiting {
-				deadline := time.Now().Add(time.Second)
-				for tr.pendingCount() == 0 && time.Now().Before(deadline) {
-					time.Sleep(time.Millisecond)
-				}
-				if tr.pendingCount() == 0 {
+				select {
+				case <-peerURL.writeEntered:
+				case <-time.After(time.Second):
 					releaseWriter()
 					t.Fatal("setup never reached the writer")
 				}
@@ -146,7 +145,7 @@ func TestCanceledSubscribeUsesAssociatedAnswerForCleanup(t *testing.T) {
 			if !errors.Is(cause, context.Canceled) || id != "" {
 				t.Fatalf("canceled response projection = %q, %v", id, cause)
 			}
-			if err := tr.cancelSubscribeSetup(response, true, cause); !errors.Is(err, context.Canceled) || errors.Is(err, transport.ErrConnectionClosed) {
+			if err := tr.cancelSubscribeSetup(response, callWrite{messageComplete: true}, cause); !errors.Is(err, context.Canceled) || errors.Is(err, transport.ErrConnectionClosed) {
 				t.Fatalf("associated answer cleanup = %v", err)
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)

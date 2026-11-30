@@ -79,34 +79,34 @@ func (c *observedPhysicalWriter) Write(body []byte) (int, error) {
 	return c.write(int(c.calls.Add(1)), body)
 }
 
-func TestMessageWriteProgressIncludesHeadersAndRejectsShortWrites(t *testing.T) {
+func TestMessageWriteCompletenessIncludesHeadersAndRejectsShortWrites(t *testing.T) {
 	broken := errors.New("injected physical write failure")
 	for _, tc := range []struct {
-		name    string
-		size    int
-		write   func(int, []byte) (int, error)
-		written bool
-		cause   error
-		calls   int32
+		name  string
+		size  int
+		write func(int, []byte) (int, error)
+		cause error
+		calls int32
 	}{
 		{name: "zero bytes physical error", size: 4, write: func(int, []byte) (int, error) { return 0, broken }, cause: broken, calls: 1},
-		{name: "partial small frame error", size: 4, write: func(int, []byte) (int, error) { return 1, broken }, written: true, cause: broken, calls: 1},
+		{name: "partial small frame error", size: 4, write: func(int, []byte) (int, error) { return 1, broken }, cause: broken, calls: 1},
 		{name: "zero byte short nil", size: 4, write: func(int, []byte) (int, error) { return 0, nil }, cause: io.ErrShortWrite, calls: 1},
-		{name: "partial short nil", size: 4, write: func(int, []byte) (int, error) { return 1, nil }, written: true, cause: io.ErrShortWrite, calls: 1},
-		{name: "header short nil", size: 8192, write: func(int, []byte) (int, error) { return 1, nil }, written: true, cause: io.ErrShortWrite, calls: 1},
+		{name: "partial short nil", size: 4, write: func(int, []byte) (int, error) { return 1, nil }, cause: io.ErrShortWrite, calls: 1},
+		{name: "header short nil", size: 8192, write: func(int, []byte) (int, error) { return 1, nil }, cause: io.ErrShortWrite, calls: 1},
 		{name: "header complete payload failed", size: 8192, write: func(n int, body []byte) (int, error) {
 			if n == 1 {
 				return len(body), nil
 			}
 			return 0, broken
-		}, written: true, cause: broken, calls: 2},
+		}, cause: broken, calls: 2},
 		{name: "header complete payload short nil", size: 8192, write: func(n int, body []byte) (int, error) {
 			if n == 1 {
 				return len(body), nil
 			}
 			return len(body) - 1, nil
-		}, written: true, cause: io.ErrShortWrite, calls: 2},
-		{name: "complete frame", size: 4, write: func(_ int, body []byte) (int, error) { return len(body), nil }, written: true, calls: 1},
+		}, cause: io.ErrShortWrite, calls: 2},
+		{name: "complete frame", size: 4, write: func(_ int, body []byte) (int, error) { return len(body), nil }, calls: 1},
+		{name: "empty frame", size: 0, write: func(_ int, body []byte) (int, error) { return len(body), nil }, calls: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			conn, _ := newPipeConn(t)
@@ -114,8 +114,12 @@ func TestMessageWriteProgressIncludesHeadersAndRejectsShortWrites(t *testing.T) 
 			conn.raw = raw
 			payload := bytes.Repeat([]byte("x"), tc.size)
 			written, err := conn.WriteMessage(t.Context(), payload)
-			if written != tc.written || !errors.Is(err, tc.cause) {
-				t.Fatalf("write=(%v,%v), want (%v,%v)", written, err, tc.written, tc.cause)
+			want := streamrpc.WriteFailed
+			if tc.cause == nil {
+				want = streamrpc.WriteComplete
+			}
+			if written != want || !errors.Is(err, tc.cause) {
+				t.Fatalf("write=(%v,%v), want (%v,%v)", written, err, want, tc.cause)
 			}
 			if raw.calls.Load() != tc.calls {
 				t.Fatalf("physical writes=%d, want %d without replay", raw.calls.Load(), tc.calls)
@@ -142,7 +146,7 @@ func TestMessageWriteCanceledWhileWaitingForLockReportsNoProgress(t *testing.T) 
 		done := make(chan bool, 1)
 		go func() {
 			written, err := conn.WriteMessage(ctx, []byte(`{}`))
-			done <- !written && errors.Is(err, context.Canceled)
+			done <- written == streamrpc.WriteSkipped && errors.Is(err, context.Canceled)
 		}()
 		synctest.Wait()
 		cancel()
@@ -167,7 +171,7 @@ func TestMessageWriteCancellationWithoutDeadlineStopsPhysicalIO(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				type result struct {
-					written bool
+					written streamrpc.WriteOutcome
 					err     error
 				}
 				done := make(chan result, 1)
@@ -186,7 +190,7 @@ func TestMessageWriteCancellationWithoutDeadlineStopsPhysicalIO(t *testing.T) {
 				synctest.Wait()
 				select {
 				case got := <-done:
-					if got.written != (prefix > 0) || got.err == nil {
+					if got.written != streamrpc.WriteFailed || got.err == nil {
 						t.Fatalf("prefix=%d result=(%v,%v)", prefix, got.written, got.err)
 					}
 					if !errors.Is(got.err, context.Canceled) && !errors.Is(got.err, os.ErrDeadlineExceeded) {
@@ -209,6 +213,7 @@ type heldCancellationDeadlineConn struct {
 	callbackRelease chan struct{}
 	once            sync.Once
 	writes          atomic.Int32
+	before          bool
 }
 
 func (c *heldCancellationDeadlineConn) Write(body []byte) (int, error) {
@@ -217,8 +222,11 @@ func (c *heldCancellationDeadlineConn) Write(body []byte) (int, error) {
 }
 
 func (c *heldCancellationDeadlineConn) SetWriteDeadline(deadline time.Time) error {
+	if c.before && !deadline.IsZero() && !deadline.After(time.Now()) {
+		c.once.Do(func() { close(c.callbackEntered); <-c.callbackRelease })
+	}
 	err := c.Conn.SetWriteDeadline(deadline)
-	if !deadline.IsZero() && !deadline.After(time.Now()) {
+	if !c.before && !deadline.IsZero() && !deadline.After(time.Now()) {
 		c.once.Do(func() { close(c.callbackEntered); <-c.callbackRelease })
 	}
 	return err
@@ -226,7 +234,7 @@ func (c *heldCancellationDeadlineConn) SetWriteDeadline(deadline time.Time) erro
 
 func TestCancellationDeadlineCannotOutliveItsWriteLock(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		conn, peer := newPipeConn(t)
+		conn, _ := newPipeConn(t)
 		raw := &heldCancellationDeadlineConn{Conn: conn.raw, callbackEntered: make(chan struct{}), callbackRelease: make(chan struct{})}
 		conn.raw = raw
 		release := sync.OnceFunc(func() { close(raw.callbackRelease) })
@@ -234,13 +242,25 @@ func TestCancellationDeadlineCannotOutliveItsWriteLock(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		first := make(chan error, 1)
-		go func() { _, err := conn.WriteMessage(ctx, []byte("first")); first <- err }()
+		go func() {
+			o, err := conn.WriteMessage(ctx, []byte("first"))
+			if o != streamrpc.WriteFailed {
+				t.Error(o)
+			}
+			first <- err
+		}()
 		synctest.Wait()
 		cancel()
 		<-raw.callbackEntered
 		synctest.Wait()
 		second := make(chan error, 1)
-		go func() { _, err := conn.WriteMessage(t.Context(), []byte("second")); second <- err }()
+		go func() {
+			o, err := conn.WriteMessage(t.Context(), []byte("second"))
+			if o != streamrpc.WriteFailed {
+				t.Error(o)
+			}
+			second <- err
+		}()
 		synctest.Wait()
 		if raw.writes.Load() != 1 {
 			t.Fatal("later writer acquired the lock while the old deadline callback was still running")
@@ -255,13 +275,8 @@ func TestCancellationDeadlineCannotOutliveItsWriteLock(t *testing.T) {
 		if err := <-first; err == nil {
 			t.Fatal("canceled write unexpectedly succeeded")
 		}
-		reader := newFrameReader(bufio.NewReader(peer), serverSide, DefaultReadLimit)
-		_, payload, err := reader.readMessage(nil)
-		if err != nil || string(payload) != "second" {
-			t.Fatalf("old cancellation poisoned the next frame: %q %v", payload, err)
-		}
-		if err := <-second; err != nil {
-			t.Fatalf("next writer retained an expired deadline: %v", err)
+		if err := <-second; err == nil || raw.writes.Load() != 1 {
+			t.Fatalf("failed connection reused: err=%v writes=%d", err, raw.writes.Load())
 		}
 	})
 }
@@ -329,6 +344,105 @@ func TestPhysicalCloseUnblocksReaderWriterAndWriterWaiter(t *testing.T) {
 			default:
 				t.Fatalf("physical close left %s blocked", name)
 			}
+		}
+	})
+}
+
+func TestPhysicalFailureBlocksQueuedDataAndControlWrites(t *testing.T) {
+	for _, firstControl := range []bool{false, true} {
+		t.Run(map[bool]string{false: "data-first", true: "control-first"}[firstControl], func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				conn, _ := newPipeConn(t)
+				entered, release := make(chan struct{}), make(chan struct{})
+				broken := errors.New("physical failure")
+				raw := &observedPhysicalWriter{Conn: conn.raw, write: func(int, []byte) (int, error) {
+					close(entered)
+					<-release
+					return 0, broken
+				}}
+				conn.raw = raw
+				type result struct {
+					outcome streamrpc.WriteOutcome
+					err     error
+				}
+				first, second := make(chan result, 1), make(chan result, 1)
+				go func() {
+					if firstControl {
+						first <- result{streamrpc.WriteFailed, conn.writeControl(opPong, nil)}
+					} else {
+						o, err := conn.WriteMessage(t.Context(), nil)
+						first <- result{o, err}
+					}
+				}()
+				<-entered
+				go func() { o, err := conn.WriteMessage(t.Context(), nil); second <- result{o, err} }()
+				synctest.Wait()
+				close(release)
+				for _, ch := range []chan result{first, second} {
+					r := <-ch
+					if r.outcome != streamrpc.WriteFailed || !errors.Is(r.err, broken) {
+						t.Fatalf("result=%+v", r)
+					}
+				}
+				if err := conn.writeControl(opPong, nil); !errors.Is(err, broken) {
+					t.Fatal(err)
+				}
+				if raw.calls.Load() != 1 {
+					t.Fatalf("raw writes=%d", raw.calls.Load())
+				}
+			})
+		})
+	}
+}
+
+func TestSuccessfulWriteJoinsRunningCancellationBeforeNextWrite(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		conn, peer := newPipeConn(t)
+		raw := &heldCancellationDeadlineConn{Conn: conn.raw, callbackEntered: make(chan struct{}), callbackRelease: make(chan struct{}), before: true}
+		conn.raw = raw
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		first := make(chan streamrpc.WriteOutcome, 1)
+		go func() {
+			o, err := conn.WriteMessage(ctx, []byte("first"))
+			if err != nil {
+				t.Error(err)
+			}
+			first <- o
+		}()
+		synctest.Wait()
+		cancel()
+		<-raw.callbackEntered
+		reader := newFrameReader(bufio.NewReader(peer), serverSide, DefaultReadLimit)
+		if _, _, err := reader.readMessage(nil); err != nil {
+			t.Fatal(err)
+		}
+		second := make(chan error, 1)
+		go func() {
+			o, err := conn.WriteMessage(t.Context(), []byte("second"))
+			if o != streamrpc.WriteComplete {
+				t.Error(o)
+			}
+			second <- err
+		}()
+		synctest.Wait()
+		select {
+		case <-first:
+			t.Fatal("first returned before callback joined")
+		default:
+		}
+		if raw.writes.Load() != 1 {
+			t.Fatal("second entered raw before callback joined")
+		}
+		close(raw.callbackRelease)
+		if o := <-first; o != streamrpc.WriteComplete {
+			t.Fatal(o)
+		}
+		if _, _, err := reader.readMessage(nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-second; err != nil {
+			t.Fatal(err)
 		}
 	})
 }

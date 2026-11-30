@@ -1,6 +1,6 @@
 # WSS Wire Contract（自有 WebSocket 底层契约）
 
-状态：2026-11-28共享双工状态机归入streamrpc，物理写精确报告进度并支持即时取消；通知信封校验归入rpcwire、连接终止原因由首次关闭者持有；2026-11-23 NewHead接入有界通知资源合同；2026-11-21 unary两层响应出口已实施；现有 wire 范围起于 2026-11-03。自有实现的握手、帧、连接与
+状态：2026-11-30消息写结果采用Failed／Skipped／Complete三态，物理写门内封锁失败后的后继写；2026-11-28共享双工状态机归入streamrpc；通知信封校验归入rpcwire、连接终止原因按共享核首次登记定序；2026-11-23 NewHead接入有界通知资源合同；2026-11-21 unary两层响应出口已实施；现有 wire 范围起于 2026-11-03。自有实现的握手、帧、连接与
 adapter 文件已存在；本文不再保留完成阶段的逐提交计划，也不据此宣称所有验收门
 或依赖清理均已完成。
 
@@ -25,10 +25,12 @@ adapter 文件已存在；本文不再保留完成阶段的逐提交计划，也
 - **依赖规则。** 自有生产 wire 层只依赖 Go 标准库与项目内部包
   （直接依赖 `internal/limits`、`internal/transport`、`internal/transport/streamrpc`），
   不得导入或链接第三方 WebSocket 库。`dependencies_test.go` 约束 WSS 包的
-  import/link 边界，`gorilla_interop_test.go` 只作为测试 peer。默认构建不链接
-  `ethclient` 的既有架构门不变。**范围区别**：`go.mod` 仍列有 gorilla，
+  import/link 边界。`gorilla_interop_test.go` 是测试 peer，`gorilla_message_contract_test.go` 是固定 go.mod 版本的测试专用 MessageConn；都不改变生产拨号。
+  默认构建不链接 `ethclient` 的既有架构门不变。**范围区别**：`go.mod` 仍列有 gorilla，
   不能把“自有 WSS 不链接 gorilla”写成“整个模块已移除 gorilla”；全模块依赖
   去留不是本次文档整理的行为决定。
+
+固定 Gorilla 的共同 MessageConn 验收只覆盖消息所有权、写处置和物理关闭，不能证明 wire 等价。握手拒绝与扩展／子协议、mask 与畸形帧、单帧及拼接消息限界、关闭回复和错误分类仍需独立对照；本轮不把这些未完成的对照登记为通过。生产实现或依赖规则切换须另行决策。
 
 ## 1. 分层与文件
 
@@ -95,7 +97,7 @@ adapter 文件已存在；本文不再保留完成阶段的逐提交计划，也
   但不取消在途 unary 调用、旧响应不交付新调用、不自动重放。`Close()` 本身
   不等待在途调用返回；socket 在最后一个 pending 完成/取消后释放，读写故障
   仍可立即 abort（`streamrpc.Transport` 的 `Close`、`drainCloseIfSettled`、`abort`）。
-- 物理 `Conn.WriteMessage` 精确报告任何已写字节；header 已写而 payload 失败仍为部分写。短写无 error 转为 `io.ErrShortWrite`，不重放。控制帧与业务写使用同一物理写锁；无 deadline 的 context 取消也能立即打断实际写，取消回调在释放锁前收束。发送前零写取消保持健康，物理错误保守终止，详见 Transport 共享双工合同。
+- 物理 `Conn.WriteMessage` 以 `WriteOutcome` 报告本次写的处置，不推断远端接收。短写无 error 转为 `io.ErrShortWrite`，不重放；业务或控制写失败均在持有同一写门时锁存，后继写不能赶在共享核 abort 前进入底层。无 deadline 的 context 取消也能打断实际写，取消回调在释放门前收束。三态、非法搭配与订阅错误合同见 [Transport 共享双工连接合同](transport-contract.md#共享双工连接合同)。
 - 首次在锁内将连接置为closed的终止流程拥有失败分发权。abort关闭socket触发的
   后续读错误不得再次接管分发，不能使pending与通知流观察到不同的终止原因。
   只有closing、尚有pending的优雅Close仍允许真实读写故障abort；主动Unsubscribe
@@ -122,9 +124,9 @@ transport.NotificationPolicy 表达 Messages、Bytes、MaxMessageBytes 及可选
 
 Subscribe 的调用 context 只约束建立；直接 OpenNotificationStream 的 context 拥有流生命周期。两者不混同。调用方已经接收的通知由其 Release 释放，Unsubscribe 不提前归还已交付租约。连接 Close 对在途 unary 的既有规则不变。
 
-建立取消按实际请求写入及已关联回答清理：请求未写出（包括等待写锁时取消）只结束本次建立；已经得到合法RPC拒绝也不关闭共享连接；已关联合法订阅ID时定向发送eth_unsubscribe。请求已完整写出但取消时尚无可用ID，连接必须终止，以释放可能已在服务端建立的未知订阅；该错误同时保留取消与ErrConnectionClosed，其他共享调用也会观察到断连。ExchangeStarted不保证请求帧已写出，因此这一清理判断使用传输内部写入完成事实，不改变公开Response语义。绑定前预算失败但ID已知，同样先本地清理再尽力退订服务端ID。
+建立取消只在完整写入后消费已关联回答做清理：有效订阅 ID 尽力发送 eth_unsubscribe，明确 RPC 拒绝只结束本地建立，缺少可靠 ID 则退役连接。本次写失败直接由共享核退役，即使保留了有效 ID 也不再发送退订；调用方取消时，该建流错误同时匹配取消与 ErrConnectionClosed，不按零字节／部分写区别处理。写前取消或本地编码失败不算本次写导致退役。ExchangeStarted 不证明写入完成；reader 在写返回前已关联的回答仍须保留，abort 错误或之后到达的帧不形成 Answer。绑定前预算失败但 ID 已知，同样先本地清理再尽力退订。
 
-握手拒绝不等待响应正文读完：拒绝连接先关闭socket，再关闭HTTP响应体。升级成功的连接交接先停止握手context的取消回调并清除期限；取消已抢先接管socket时返回取消错误，不交付已关闭的连接。帧写失败保留原始写错误及ErrConnectionClosed，并使其他pending与订阅观察到相同原因。
+握手拒绝不等待响应正文读完：拒绝连接先关闭socket，再关闭HTTP响应体。升级成功的连接交接先停止握手context的取消回调并清除期限；取消已抢先接管socket时返回取消错误，不交付已关闭的连接。帧写失败保留原始写错误及ErrConnectionClosed；其他pending与订阅消费共享核首次登记的终止原因，不保证该原因来自写侧。
 
 ### 2.5 通知信封与失败范围
 

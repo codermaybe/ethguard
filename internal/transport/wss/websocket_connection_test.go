@@ -19,6 +19,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/codermaybe/ethguard/internal/transport/streamrpc"
 )
 
 // serverFrames speaks owned frames from the hijacked server side.
@@ -354,10 +356,10 @@ func TestConnectionWriteFailsAfterPeerClose(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	// The first write into a freshly closed loopback peer can still land in
 	// the kernel buffer; the connection is unusable from the second write on.
-	if _, err := conn.WriteMessage(context.Background(), []byte(`{"first":true}`)); err != nil {
+	if o, err := conn.WriteMessage(context.Background(), []byte(`{"first":true}`)); o != streamrpc.WriteComplete || err != nil {
 		t.Fatalf("first write: %v", err)
 	}
-	if _, err := conn.WriteMessage(context.Background(), []byte(`{"second":true}`)); err == nil {
+	if o, err := conn.WriteMessage(context.Background(), []byte(`{"second":true}`)); o != streamrpc.WriteFailed || err == nil {
 		t.Fatal("write to a closed connection succeeded")
 	}
 }
@@ -384,8 +386,14 @@ func TestConnectionWriteDeadlineBoundsAndClears(t *testing.T) {
 	for {
 		start := time.Now()
 		ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
-		_, err := conn.WriteMessage(ctx, frame)
+		o, err := conn.WriteMessage(ctx, frame)
 		cancel()
+		if err == nil && o != streamrpc.WriteComplete {
+			t.Fatalf("successful write outcome=%v", o)
+		}
+		if err != nil && o != streamrpc.WriteFailed {
+			t.Fatalf("physical failure outcome=%v", o)
+		}
 		if err == nil {
 			if time.Now().After(overall) {
 				t.Fatal("writes into a stalled connection never blocked")
@@ -403,7 +411,7 @@ func TestConnectionWriteDeadlineBoundsAndClears(t *testing.T) {
 	// A following small write on a fresh connection must not inherit the
 	// stale deadline: a context without a deadline clears it.
 	fresh := dialTestConn(t, wsURL(srv), 1<<20)
-	if _, err := fresh.WriteMessage(context.Background(), []byte(`{}`)); err != nil {
+	if o, err := fresh.WriteMessage(context.Background(), []byte(`{}`)); o != streamrpc.WriteComplete || err != nil {
 		t.Fatalf("write after the deadline elapsed: %v", err)
 	}
 }
@@ -415,7 +423,7 @@ func TestConnectionWriteSkipsBytesWhenContextCanceled(t *testing.T) {
 	conn := dialTestConn(t, wsURL(srv), 1<<20)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := conn.WriteMessage(ctx, []byte(`{"canceled":true}`)); !errors.Is(err, context.Canceled) {
+	if o, err := conn.WriteMessage(ctx, []byte(`{"canceled":true}`)); o != streamrpc.WriteSkipped || !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
 }
@@ -439,8 +447,8 @@ func TestConnectionWriteSkipsBytesWhenDeadlineSetupFails(t *testing.T) {
 	cause := errors.New("deadline setup failed")
 	raw := &writeDeadlineFailureConn{deadlineErr: cause}
 	conn := &Conn{raw: raw, writeSem: make(chan struct{}, 1)}
-	_, err := conn.WriteMessage(context.Background(), []byte(`{"bounded":true}`))
-	if !errors.Is(err, cause) {
+	o, err := conn.WriteMessage(context.Background(), []byte(`{"bounded":true}`))
+	if o != streamrpc.WriteFailed || !errors.Is(err, cause) {
 		t.Errorf("write error = %v, want deadline failure", err)
 	}
 	if raw.writes != 0 {
@@ -448,6 +456,9 @@ func TestConnectionWriteSkipsBytesWhenDeadlineSetupFails(t *testing.T) {
 	}
 	if len(conn.writeSem) != 0 {
 		t.Fatal("deadline setup failure retained the write lock")
+	}
+	if o, err := conn.WriteMessage(context.Background(), nil); o != streamrpc.WriteFailed || !errors.Is(err, cause) || raw.writes != 0 {
+		t.Fatalf("deadline failure not sticky: (%v,%v) writes=%d", o, err, raw.writes)
 	}
 }
 

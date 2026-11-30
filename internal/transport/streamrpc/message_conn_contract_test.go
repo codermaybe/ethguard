@@ -33,8 +33,9 @@ type seamConn struct {
 	closed     chan struct{}
 	closeOnce  sync.Once
 	closeCalls atomic.Int32
-	onWrite    func(context.Context, seamRequest) (bool, error)
+	onWrite    func(context.Context, seamRequest) (streamrpc.WriteOutcome, error)
 	onClose    func()
+	onRead     func()
 	closedRead error
 }
 
@@ -46,6 +47,9 @@ func newSeamConn(t *testing.T) *seamConn {
 }
 
 func (c *seamConn) ReadMessage() ([]byte, error) {
+	if c.onRead != nil {
+		c.onRead()
+	}
 	select {
 	case <-c.closed:
 		return nil, c.closedRead
@@ -54,10 +58,10 @@ func (c *seamConn) ReadMessage() ([]byte, error) {
 	}
 }
 
-func (c *seamConn) WriteMessage(ctx context.Context, body []byte) (bool, error) {
+func (c *seamConn) WriteMessage(ctx context.Context, body []byte) (streamrpc.WriteOutcome, error) {
 	var request seamRequest
 	if err := json.Unmarshal(body, &request); err != nil {
-		return false, err
+		return streamrpc.WriteFailed, err
 	}
 	c.requests <- request
 	return c.onWrite(ctx, request)
@@ -115,42 +119,44 @@ func TestMessageWriteOutcomeControlsConnectionHealth(t *testing.T) {
 	physicalFailure := errors.New("physical writer failed")
 	for _, tc := range []struct {
 		name    string
-		written bool
+		outcome streamrpc.WriteOutcome
 		cause   error
 		cancel  bool
 		healthy bool
 	}{
-		{name: "complete", written: true, healthy: true},
-		{name: "zero bytes canceled", cause: context.Canceled, cancel: true, healthy: true},
-		{name: "partial write canceled", written: true, cause: context.Canceled, cancel: true},
-		{name: "partial write physical error", written: true, cause: physicalFailure},
-		{name: "zero bytes physical error", cause: physicalFailure},
-		{name: "physical error while context canceled", cause: physicalFailure, cancel: true},
-		{name: "joined physical and context errors", cause: errors.Join(context.Canceled, physicalFailure), cancel: true},
-		{name: "context sentinel without canceled caller", cause: context.Canceled},
-		{name: "false nil contract violation"},
+		{name: "complete", outcome: streamrpc.WriteComplete, healthy: true},
+		{name: "skipped canceled", outcome: streamrpc.WriteSkipped, cause: context.Canceled, cancel: true, healthy: true},
+		{name: "wrapped skipped cancellation", outcome: streamrpc.WriteSkipped, cause: fmt.Errorf("writer gate: %w", context.Canceled), cancel: true, healthy: true},
+		{name: "zero byte failure canceled", outcome: streamrpc.WriteFailed, cause: context.Canceled, cancel: true},
+		{name: "partial write canceled", outcome: streamrpc.WriteFailed, cause: context.Canceled, cancel: true},
+		{name: "partial write physical error", outcome: streamrpc.WriteFailed, cause: physicalFailure},
+		{name: "zero bytes physical error", outcome: streamrpc.WriteFailed, cause: physicalFailure},
+		{name: "physical error while context canceled", outcome: streamrpc.WriteFailed, cause: physicalFailure, cancel: true},
+		{name: "joined physical and context errors", outcome: streamrpc.WriteFailed, cause: errors.Join(context.Canceled, physicalFailure), cancel: true},
+		{name: "skipped without canceled caller", outcome: streamrpc.WriteSkipped, cause: context.Canceled},
+		{name: "failed nil contract violation", outcome: streamrpc.WriteFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			conn := newSeamConn(t)
 			entered := make(chan struct{})
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			conn.onWrite = func(ctx context.Context, request seamRequest) (bool, error) {
+			conn.onWrite = func(ctx context.Context, request seamRequest) (streamrpc.WriteOutcome, error) {
 				switch request.Method {
 				case "pending":
-					return true, nil
+					return streamrpc.WriteComplete, nil
 				case "outcome":
 					close(entered)
 					if tc.cancel {
 						<-ctx.Done()
 					}
-					if tc.written && tc.cause == nil {
+					if tc.outcome == streamrpc.WriteComplete && tc.cause == nil {
 						conn.respond(request, `"ok"`)
 					}
-					return tc.written, tc.cause
+					return tc.outcome, tc.cause
 				default:
 					conn.respond(request, `"ok"`)
-					return true, nil
+					return streamrpc.WriteComplete, nil
 				}
 			}
 			tr := streamrpc.New(conn, streamrpc.Options{})
@@ -224,16 +230,16 @@ func TestWriteFailureOwnsPendingCauseEvenDuringGracefulClosing(t *testing.T) {
 			t.Cleanup(releaseClose)
 			firstCause := errors.New("original write failure")
 			conn.onClose = func() { close(closeEntered); <-finishClose }
-			conn.onWrite = func(ctx context.Context, request seamRequest) (bool, error) {
+			conn.onWrite = func(ctx context.Context, request seamRequest) (streamrpc.WriteOutcome, error) {
 				if request.Method == "failing" {
 					close(writerEntered)
 					select {
 					case <-failWriter:
 					case <-ctx.Done():
 					}
-					return true, firstCause
+					return streamrpc.WriteFailed, firstCause
 				}
-				return true, nil
+				return streamrpc.WriteComplete, nil
 			}
 			tr := streamrpc.New(conn, streamrpc.Options{})
 			t.Cleanup(func() { releaseWriter(); releaseClose(); tr.Close() })
@@ -281,7 +287,15 @@ func TestCanceledSetupUsesAnAlreadyAssociatedSubscriptionAnswer(t *testing.T) {
 	releaseWrite := sync.OnceFunc(func() { close(finishWrite) })
 	t.Cleanup(releaseWrite)
 	var retired atomic.Int32
-	conn.onWrite = func(ctx context.Context, request seamRequest) (bool, error) {
+	answerAssociated := make(chan struct{})
+	readEntries := 0
+	conn.onRead = func() {
+		readEntries++
+		if readEntries == 3 { // Notification and answer processed before re-entry.
+			close(answerAssociated)
+		}
+	}
+	conn.onWrite = func(ctx context.Context, request seamRequest) (streamrpc.WriteOutcome, error) {
 		switch request.Method {
 		case "eth_subscribe":
 			conn.notify("created", `"early"`)
@@ -291,17 +305,17 @@ func TestCanceledSetupUsesAnAlreadyAssociatedSubscriptionAnswer(t *testing.T) {
 			case <-finishWrite:
 			case <-conn.closed:
 			}
-			return true, nil
+			return streamrpc.WriteComplete, nil
 		case "eth_unsubscribe":
 			if len(request.Params) != 1 || string(request.Params[0]) != `"created"` {
-				return false, errors.New("retired the wrong subscription")
+				return streamrpc.WriteFailed, errors.New("retired the wrong subscription")
 			}
 			retired.Add(1)
 			conn.respond(request, `true`)
 		default:
 			conn.respond(request, `"ok"`)
 		}
-		return true, nil
+		return streamrpc.WriteComplete, nil
 	}
 	tr := streamrpc.New(conn, streamrpc.Options{})
 	t.Cleanup(func() { releaseWrite(); tr.Close() })
@@ -316,9 +330,9 @@ func TestCanceledSetupUsesAnAlreadyAssociatedSubscriptionAnswer(t *testing.T) {
 		done <- err
 	}()
 	seamReceive(t, subscribeWritten)
-	// The later unary response is a read-loop barrier: the subscription
-	// answer was associated while its physical writer was still returning.
-	assertSeamHealthy(t, tr)
+	// Re-entry into the sole reader proves both frames were routed without
+	// introducing a second physical writer while the first is still active.
+	seamReceive(t, answerAssociated)
 	cancel()
 	releaseWrite()
 	if err := seamReceive(t, done); !errors.Is(err, context.Canceled) || errors.Is(err, transport.ErrConnectionClosed) {
@@ -332,13 +346,19 @@ func TestCanceledSetupUsesAnAlreadyAssociatedSubscriptionAnswer(t *testing.T) {
 
 func TestCanceledWrittenSetupWithoutAnAnswerRetiresTheConnection(t *testing.T) {
 	conn := newSeamConn(t)
-	conn.onWrite = func(_ context.Context, request seamRequest) (bool, error) {
+	notificationConsumed := make(chan struct{})
+	readEntries := 0
+	conn.onRead = func() {
+		readEntries++
+		if readEntries == 2 {
+			close(notificationConsumed)
+		}
+	}
+	conn.onWrite = func(_ context.Context, request seamRequest) (streamrpc.WriteOutcome, error) {
 		if request.Method == "eth_subscribe" {
 			conn.notify("unknown", `"early"`)
-		} else if request.Method == "followup" {
-			conn.respond(request, `"ok"`)
 		}
-		return true, nil
+		return streamrpc.WriteComplete, nil
 	}
 	tr := streamrpc.New(conn, streamrpc.Options{})
 	t.Cleanup(tr.Close)
@@ -347,9 +367,10 @@ func TestCanceledWrittenSetupWithoutAnAnswerRetiresTheConnection(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { _, err := tr.Subscribe(ctx, "newHeads"); done <- err }()
 	seamReceive(t, conn.requests)
-	assertSeamHealthy(t, tr) // Ensures the pre-bind notification was consumed.
+	seamReceive(t, notificationConsumed)
 	pending := seamCall(t, tr, "pending")
-	for seamReceive(t, conn.requests).Method != "pending" {
+	if request := seamReceive(t, conn.requests); request.Method != "pending" {
+		t.Fatalf("unexpected request while installing pending call: %s", request.Method)
 	}
 	cancel()
 	if err := seamReceive(t, done); !errors.Is(err, context.Canceled) || !errors.Is(err, transport.ErrConnectionClosed) {
@@ -367,7 +388,7 @@ func TestPrebindNotificationLeasesHaveOneReleaseOwner(t *testing.T) {
 	for _, terminal := range []string{"unsubscribe", "owner close", "producer failure"} {
 		t.Run(terminal, func(t *testing.T) {
 			conn := newSeamConn(t)
-			conn.onWrite = func(_ context.Context, request seamRequest) (bool, error) {
+			conn.onWrite = func(_ context.Context, request seamRequest) (streamrpc.WriteOutcome, error) {
 				switch request.Method {
 				case "eth_subscribe":
 					for _, result := range []string{`"one"`, `"two"`, `"three"`} {
@@ -379,7 +400,7 @@ func TestPrebindNotificationLeasesHaveOneReleaseOwner(t *testing.T) {
 				default:
 					conn.respond(request, `"ok"`)
 				}
-				return true, nil
+				return streamrpc.WriteComplete, nil
 			}
 			tr := streamrpc.New(conn, streamrpc.Options{})
 			t.Cleanup(tr.Close)

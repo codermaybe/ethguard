@@ -28,9 +28,21 @@
 
 `internal/transport/streamrpc` 独占双工 RPC pending/demux、通知队列与租约、绑定前缓存、建立取消及 graceful/abort；只依赖 `rpcwire`、中立 Port 与 `rpc`。WSS 和 IPC 通过 `MessageConn` 提供独立消息字节、物理写锁和立即 Close。
 
-`WriteMessage(ctx, payload) (written bool, err error)` 中 written 表示任何字节已落线。完整成功为 `(true,nil)`；只有发送前证明零写、返回精确 `ctx.Err()` 的取消保持连接健康。部分写、短写、物理错误（含实际写被取消期限打断而报告零字节）与 `(false,nil)` 违约均 abort。物理写取消回调在释放唯一写锁前收束，不能修改下一次写的 deadline；30s 为写等待上限，较短调用 deadline 优先。
+`WriteMessage(ctx, payload) (WriteOutcome, error)` 明确区分连接处置，不报告物理字节数，也不保证远端收到或执行：
 
-物理 Close 立即解除读写和锁等待；RPC Close 拒绝新调用、停止通知并清除 pre-bind，保留在途 unary 至结算后关闭物理连接。真实故障即使发生在 closing 期间仍可 abort，首次终止者独占失败原因。通知生产失败先排空 FIFO，显式退订／Close 丢弃未读并等待 pump；已交付租约由接收者释放恰好一次。
+| 结果 | 适配器承诺 | 共享核动作 |
+| --- | --- | --- |
+| `WriteSkipped` | 进入底层写入前取消，未发送且未损害连接；错误匹配调用方非空的 `ctx.Err()`，允许包装 | 仅结束本次 pending |
+| `WriteComplete` | 完整消息本地写入成功，取消回调已停止或等待结束，且未由该回调关闭连接；错误为 nil | 等待对应回答 |
+| `WriteFailed`（零值） | 连接必须退役，消息可能未发送、部分发送或全部发送；错误非空 | abort，不自动重放 |
+
+未知枚举、`Complete` 携带错误、`Failed` 缺少错误和不满足取消条件的 `Skipped` 都是内部合同错误，必须退役。适配器持有唯一写门（WSS 控制帧和业务写共用）时锁存首个写失败，释放门前封住后续所有物理写；共享核尚未登记 abort 也不能再写。物理写取消回调在释放门前收束，不能迟到修改下一次写的 deadline；自有 WSS／IPC 的 30s 写等待上限及较短调用 deadline 保持。
+
+私有调用出口默认未尝试写入，本地编码失败或写前拒绝不能冒充本次写失败。订阅建立取消按完整写入事实清理：有效 ID 尽力退订、明确 RPC 拒绝只结束本地建立，完整写出但无可靠 ID 则退役。本次写失败已由共享核退役，不再发送退订；此时建流错误同时匹配调用方取消与 `ErrConnectionClosed`，零字节和部分写一致。普通 unary 继续由 context 优先决定错误。
+
+写失败后仅保留 reader 已关联进本调用 waiter 的完整回答，仍可形成 `Completed + Answer` 并携带非空交换错误；abort 投递的错误与之后到达的帧不能形成 Answer。保留有效订阅 ID 不改变失败退役路径。
+
+物理 Close 立即解除读写和锁等待；RPC Close 拒绝新调用、停止通知并清除 pre-bind，保留在途 unary 至结算后关闭物理连接。真实故障即使发生在 closing 期间仍可 abort；首次在共享核锁内登记的终止流程独占 pending 与订阅的失败分发，不要求最早物理故障或写侧错误优先。适配器的写失败锁存不是第二个分发者。通知生产失败先排空 FIFO，显式退订／Close 丢弃未读并等待 pump；已交付租约由接收者释放恰好一次。
 
 ### IPC 边界与平台
 
@@ -38,7 +50,7 @@
 
 有界扫描器按顶层 JSON 对象的词法边界分帧，支持相邻对象、多行、空白分隔、分片及字符串转义；不按换行切分，也不承担 JSON-RPC 语义验证。顶层 batch／标量、容器失配、超过 32 层嵌套、截断 EOF 均终止连接；默认单消息上限为 32 MiB，超限保留 `ErrBodyTooLarge` 与 `ErrConnectionClosed`。每次交付独立切片，单消息容量不超过上限；固定 4 KiB 读取缓存及增长时的新旧分配不等于单消息长度，因此该上限不是进程 RSS 上限。消息之间的空白不累积保留，也不计入单消息预算；当前没有另设其总字节或耗时上限。因此持续空白流的读取工作量无界，但不会因累计保存空白而增长内存；这项抗恶意对端加固与单消息内存限界分别记账。
 
-写侧复制调用方 payload 后追加换行，分配前检查加一后的长度不会溢出 int，采用共享核的精确写进度合同。实际短写或物理超时立即终止；写取消回调必须在释放唯一写锁前退出。普通调用和订阅共用同一连接及唯一 RPC 状态机。
+写侧复制调用方 payload 后追加换行，分配前检查加一后的长度不会溢出 int，采用共享核的三态写处置合同。实际短写或物理超时返回 Failed 并在写门内封锁后继写；写取消回调必须在释放唯一写锁前退出。普通调用和订阅共用同一连接及唯一 RPC 状态机。
 
 2026-11-28 的本地验收覆盖真实 Unix socket 的乱序响应、协议错误 presence、取消、graceful Close、pre-bind 与 unary 共线，以及公开入口的单源 moving-tag、WSS+IPC 三类订阅、HTTP+IPC 单能力来源拒绝和相对路径冻结；定向 race 与 100000 次扫描器 fuzz 通过。Windows 测试二进制和 vet 交叉检查通过，真实 pipe 测试已加入 Windows CI，但本机没有 Windows 运行证据；这些结果也不构成各 execution 客户端的 IPC 互操作认证。
 
