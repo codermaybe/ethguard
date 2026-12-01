@@ -89,123 +89,129 @@ func nextReceipts(t *testing.T, s *ReceiptsSubscription) ReceiptsEvent {
 }
 
 func TestReceiptsStreamProvesCompleteBirthAndSkippedBlocks(t *testing.T) {
-	birth := makeLogsBlock(t, nil, 100, 1, 1, 0)
-	middle := makeLogsBlock(t, birth.head, 101, 1)
-	end := makeLogsBlock(t, middle.head, 102, 1, 1)
-	lookup := receiptLookup(t, birth, middle, end)
-	var fullBlocks, receipts atomic.Int32
-	call := func(ctx context.Context, method string, args ...any) rpc.Response {
-		if method == "eth_getBlockByHash" && args[1] == true {
-			fullBlocks.Add(1)
+	synctest.Test(t, func(t *testing.T) {
+		birth := makeLogsBlock(t, nil, 100, 1, 1, 0)
+		middle := makeLogsBlock(t, birth.head, 101, 1)
+		end := makeLogsBlock(t, middle.head, 102, 1, 1)
+		lookup := receiptLookup(t, birth, middle, end)
+		var fullBlocks, receipts atomic.Int32
+		call := func(ctx context.Context, method string, args ...any) rpc.Response {
+			if method == "eth_getBlockByHash" && args[1] == true {
+				fullBlocks.Add(1)
+			}
+			if method == "eth_getBlockReceipts" {
+				receipts.Add(1)
+			}
+			return lookup(ctx, method, args...)
 		}
-		if method == "eth_getBlockReceipts" {
-			receipts.Add(1)
+		p := testReceiptsPolicy()
+		p.MaxConcurrentRequests = 1
+		s, feeds := startTestReceipts(t, context.Background(), nil, p, call, call)
+		pushLogsHead(feeds, birth.head)
+		e := nextReceipts(t, s)
+		if len(e.Path.Appended) != 1 || len(e.Path.Appended[0].Receipts) != 2 || e.Path.NewVersion != 1 {
+			t.Fatalf("birth: %+v", e)
 		}
-		return lookup(ctx, method, args...)
-	}
-	p := testReceiptsPolicy()
-	p.MaxConcurrentRequests = 1
-	s, feeds := startTestReceipts(t, context.Background(), nil, p, call, call)
-	pushLogsHead(feeds, birth.head)
-	e := nextReceipts(t, s)
-	if len(e.Path.Appended) != 1 || len(e.Path.Appended[0].Receipts) != 2 || e.Path.NewVersion != 1 {
-		t.Fatalf("birth: %+v", e)
-	}
-	proof := e.Path.Appended[0]
-	if proof.ReceiptSupport.Status != rpc.Corroborated || proof.ReceiptSupport.Basis != 2 || proof.ReceiptSupport.Required != 2 || len(proof.ReceiptSupport.Suppliers) != 2 || proof.BlockSupplier.RequestID == 0 {
-		t.Fatalf("evidence: %+v", proof)
-	}
-	pushLogsHead(feeds, end.head)
-	e = nextReceipts(t, s)
-	if len(e.Path.Appended) != 2 || e.Path.Appended[0].Node.Number != 101 || e.Path.Appended[0].Receipts == nil || len(e.Path.Appended[0].Receipts) != 0 || e.Path.Appended[0].Proof != ReceiptsEmptyBlock || len(e.Path.Appended[0].ReceiptSupport.Suppliers) != 0 || len(e.Path.Appended[1].Receipts) != 1 {
-		t.Fatalf("gap: %+v", e)
-	}
-	if tip, version := s.CommittedTip(); tip.Hash != end.head.Hash() || version != e.Path.NewVersion {
-		t.Fatalf("tip: %+v %d", tip, version)
-	}
-	if fullBlocks.Load() != 3 || receipts.Load() != 4 {
-		t.Fatalf("requests: blocks=%d receipts=%d", fullBlocks.Load(), receipts.Load())
-	}
+		proof := e.Path.Appended[0]
+		if proof.ReceiptSupport.Status != rpc.Corroborated || proof.ReceiptSupport.Basis != 2 || proof.ReceiptSupport.Required != 2 || len(proof.ReceiptSupport.Suppliers) != 2 || proof.BlockSupplier.RequestID == 0 {
+			t.Fatalf("evidence: %+v", proof)
+		}
+		pushLogsHead(feeds, end.head)
+		e = nextReceipts(t, s)
+		if len(e.Path.Appended) != 2 || e.Path.Appended[0].Node.Number != 101 || e.Path.Appended[0].Receipts == nil || len(e.Path.Appended[0].Receipts) != 0 || e.Path.Appended[0].Proof != ReceiptsEmptyBlock || len(e.Path.Appended[0].ReceiptSupport.Suppliers) != 0 || len(e.Path.Appended[1].Receipts) != 1 {
+			t.Fatalf("gap: %+v", e)
+		}
+		if tip, version := s.CommittedTip(); tip.Hash != end.head.Hash() || version != e.Path.NewVersion {
+			t.Fatalf("tip: %+v %d", tip, version)
+		}
+		if fullBlocks.Load() != 3 || receipts.Load() != 4 {
+			t.Fatalf("requests: blocks=%d receipts=%d", fullBlocks.Load(), receipts.Load())
+		}
+	})
 }
 
 func TestReceiptsOfficialDeclarationsRequireFixedQuorum(t *testing.T) {
 	for _, field := range []string{"from", "gasUsed", "effectiveGasPrice", "blobGasUsed", "blobGasPrice", "contractAddress", "to", "type-presence", "extra-status"} {
 		t.Run(field, func(t *testing.T) {
-			f := makeLogsBlock(t, nil, 100, 1, 1)
-			if field == "extra-status" {
-				f.receipts[0]["root"] = common.HexToHash("0x1234").Hex()
-				r, err := objectreceipt.Decode(logsJSON(t, f.receipts[0]))
-				if err != nil {
+			synctest.Test(t, func(t *testing.T) {
+				f := makeLogsBlock(t, nil, 100, 1, 1)
+				if field == "extra-status" {
+					f.receipts[0]["root"] = common.HexToHash("0x1234").Hex()
+					r, err := objectreceipt.Decode(logsJSON(t, f.receipts[0]))
+					if err != nil {
+						t.Fatal(err)
+					}
+					f.head.ReceiptHash = types.DeriveSha(types.Receipts{protocoloracle.GethReceipt(t, r)}, trie.NewStackTrie(nil))
+					f = rebindReceiptBlock(t, f)
+				}
+				lookup := receiptLookup(t, f)
+				var rows []map[string]any
+				if err := json.Unmarshal(logsJSON(t, f.receipts), &rows); err != nil {
 					t.Fatal(err)
 				}
-				f.head.ReceiptHash = types.DeriveSha(types.Receipts{protocoloracle.GethReceipt(t, r)}, trie.NewStackTrie(nil))
-				f = rebindReceiptBlock(t, f)
-			}
-			lookup := receiptLookup(t, f)
-			var rows []map[string]any
-			if err := json.Unmarshal(logsJSON(t, f.receipts), &rows); err != nil {
-				t.Fatal(err)
-			}
-			switch field {
-			case "from", "to", "contractAddress":
-				rows[0][field] = common.HexToAddress("0x22").Hex()
-			case "type-presence":
-				delete(rows[0], "type")
-			case "extra-status":
-				rows[0]["status"] = "0x0"
-			default:
-				rows[0][field] = "0x99"
-			}
-			changed := logsJSON(t, rows)
-			other := func(ctx context.Context, method string, args ...any) rpc.Response {
-				response := lookup(ctx, method, args...)
-				if method == "eth_getBlockReceipts" {
-					response.Answer.Result = changed
+				switch field {
+				case "from", "to", "contractAddress":
+					rows[0][field] = common.HexToAddress("0x22").Hex()
+				case "type-presence":
+					delete(rows[0], "type")
+				case "extra-status":
+					rows[0]["status"] = "0x0"
+				default:
+					rows[0][field] = "0x99"
 				}
-				return response
-			}
-			s, feeds := startTestReceipts(t, context.Background(), nil, testReceiptsPolicy(), lookup, other)
-			pushLogsHead(feeds, f.head)
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			_, err := s.Next(ctx)
-			if !errors.Is(err, rpc.ErrConflict) {
-				t.Fatalf("different official field reached quorum: %v", err)
-			}
-			if _, v := s.CommittedTip(); v != 0 {
-				t.Fatal("conflict advanced receipt path")
-			}
-			// Matching declarations are a Q claim, including fields not in roots.
-			matched, matchedFeeds := startTestReceipts(t, context.Background(), nil, testReceiptsPolicy(), other, other)
-			pushLogsHead(matchedFeeds, f.head)
-			e := nextReceipts(t, matched)
-			if e.Path.Appended[0].ReceiptSupport.Status != rpc.Corroborated {
-				t.Fatal("matching declarations lost Q evidence")
-			}
+				changed := logsJSON(t, rows)
+				other := func(ctx context.Context, method string, args ...any) rpc.Response {
+					response := lookup(ctx, method, args...)
+					if method == "eth_getBlockReceipts" {
+						response.Answer.Result = changed
+					}
+					return response
+				}
+				s, feeds := startTestReceipts(t, context.Background(), nil, testReceiptsPolicy(), lookup, other)
+				pushLogsHead(feeds, f.head)
+				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				defer cancel()
+				_, err := s.Next(ctx)
+				if !errors.Is(err, rpc.ErrConflict) {
+					t.Fatalf("different official field reached quorum: %v", err)
+				}
+				if _, v := s.CommittedTip(); v != 0 {
+					t.Fatal("conflict advanced receipt path")
+				}
+				// Matching declarations are a Q claim, including fields not in roots.
+				matched, matchedFeeds := startTestReceipts(t, context.Background(), nil, testReceiptsPolicy(), other, other)
+				pushLogsHead(matchedFeeds, f.head)
+				e := nextReceipts(t, matched)
+				if e.Path.Appended[0].ReceiptSupport.Status != rpc.Corroborated {
+					t.Fatal("matching declarations lost Q evidence")
+				}
+			})
 		})
 	}
 }
 
 func TestReceiptsZeroMatchUsesFrozenTransactionsAndKeepsIdentity(t *testing.T) {
-	f := makeLogsBlock(t, nil, 100, 1, 1)
-	lookup := receiptLookup(t, f)
-	var receiptCalls atomic.Int32
-	call := func(ctx context.Context, method string, args ...any) rpc.Response {
-		if method == "eth_getBlockReceipts" {
-			receiptCalls.Add(1)
+	synctest.Test(t, func(t *testing.T) {
+		f := makeLogsBlock(t, nil, 100, 1, 1)
+		lookup := receiptLookup(t, f)
+		var receiptCalls atomic.Int32
+		call := func(ctx context.Context, method string, args ...any) rpc.Response {
+			if method == "eth_getBlockReceipts" {
+				receiptCalls.Add(1)
+			}
+			return lookup(ctx, method, args...)
 		}
-		return lookup(ctx, method, args...)
-	}
-	hashes := []ethapi.Hash{ethapi.Hash(common.HexToHash("0xabc").Hex())}
-	q := &ethapi.TransactionReceiptsQuery{TransactionHashes: &hashes}
-	s, feeds := startTestReceipts(t, context.Background(), q, testReceiptsPolicy(), call, call)
-	hashes[0] = ethapi.Hash(f.txs[0].Hash().Hex())
-	pushLogsHead(feeds, f.head)
-	e := nextReceipts(t, s)
-	d := e.Path.Appended[0]
-	if d.Node.Hash != f.head.Hash() || d.Receipts == nil || len(d.Receipts) != 0 || d.Proof != ReceiptsTransactionsExcluded || len(d.ReceiptSupport.Suppliers) != 0 || receiptCalls.Load() != 0 {
-		t.Fatalf("zero proof: %+v calls=%d", d, receiptCalls.Load())
-	}
+		hashes := []ethapi.Hash{ethapi.Hash(common.HexToHash("0xabc").Hex())}
+		q := &ethapi.TransactionReceiptsQuery{TransactionHashes: &hashes}
+		s, feeds := startTestReceipts(t, context.Background(), q, testReceiptsPolicy(), call, call)
+		hashes[0] = ethapi.Hash(f.txs[0].Hash().Hex())
+		pushLogsHead(feeds, f.head)
+		e := nextReceipts(t, s)
+		d := e.Path.Appended[0]
+		if d.Node.Hash != f.head.Hash() || d.Receipts == nil || len(d.Receipts) != 0 || d.Proof != ReceiptsTransactionsExcluded || len(d.ReceiptSupport.Suppliers) != 0 || receiptCalls.Load() != 0 {
+			t.Fatalf("zero proof: %+v calls=%d", d, receiptCalls.Load())
+		}
+	})
 }
 
 func rebindReceiptBlock(t *testing.T, f logsBlockFixture) logsBlockFixture {
@@ -243,31 +249,33 @@ func rebindReceiptBlock(t *testing.T, f logsBlockFixture) logsBlockFixture {
 func TestReceiptsPresenceIsComparedAndRetained(t *testing.T) {
 	for _, shape := range []string{"absent", "null", "value"} {
 		t.Run(shape, func(t *testing.T) {
-			f := makeLogsBlock(t, nil, 100, 1, 1)
-			switch shape {
-			case "absent":
-				delete(f.receipts[0], "contractAddress")
-			case "value":
-				f.receipts[0]["contractAddress"] = common.HexToAddress("0x123").Hex()
-			}
-			lookup := receiptLookup(t, f)
-			s, feeds := startTestReceipts(t, context.Background(), nil, testReceiptsPolicy(), lookup, lookup)
-			pushLogsHead(feeds, f.head)
-			value := nextReceipts(t, s).Path.Appended[0].Receipts[0]
-			switch shape {
-			case "absent":
-				if value.ContractAddress != nil {
-					t.Fatal("absence became explicit")
+			synctest.Test(t, func(t *testing.T) {
+				f := makeLogsBlock(t, nil, 100, 1, 1)
+				switch shape {
+				case "absent":
+					delete(f.receipts[0], "contractAddress")
+				case "value":
+					f.receipts[0]["contractAddress"] = common.HexToAddress("0x123").Hex()
 				}
-			case "null":
-				if value.ContractAddress == nil || *value.ContractAddress != nil {
-					t.Fatal("null changed")
+				lookup := receiptLookup(t, f)
+				s, feeds := startTestReceipts(t, context.Background(), nil, testReceiptsPolicy(), lookup, lookup)
+				pushLogsHead(feeds, f.head)
+				value := nextReceipts(t, s).Path.Appended[0].Receipts[0]
+				switch shape {
+				case "absent":
+					if value.ContractAddress != nil {
+						t.Fatal("absence became explicit")
+					}
+				case "null":
+					if value.ContractAddress == nil || *value.ContractAddress != nil {
+						t.Fatal("null changed")
+					}
+				case "value":
+					if value.ContractAddress == nil || *value.ContractAddress == nil || **value.ContractAddress != ethapi.Address(common.HexToAddress("0x123").Hex()) {
+						t.Fatal("address value changed")
+					}
 				}
-			case "value":
-				if value.ContractAddress == nil || *value.ContractAddress == nil || **value.ContractAddress != ethapi.Address(common.HexToAddress("0x123").Hex()) {
-					t.Fatal("address value changed")
-				}
-			}
+			})
 		})
 	}
 	f := makeLogsBlock(t, nil, 100, 1, 1)
@@ -285,107 +293,115 @@ func TestReceiptsPresenceIsComparedAndRetained(t *testing.T) {
 func TestReceiptsValidateWholeBatchBeforeFiltering(t *testing.T) {
 	for _, change := range []string{"missing", "duplicate", "reordered", "root", "location", "timestamp", "removed"} {
 		t.Run(change, func(t *testing.T) {
-			f := makeLogsBlock(t, nil, 100, 1, 1, 1)
-			hashes := []ethapi.Hash{ethapi.Hash(f.txs[0].Hash().Hex())}
-			switch change {
-			case "missing":
-				f.receipts = f.receipts[:1]
-			case "duplicate":
-				f.receipts[1] = f.receipts[0]
-			case "reordered":
-				f.receipts[0], f.receipts[1] = f.receipts[1], f.receipts[0]
-			case "root":
-				f.receipts[1]["cumulativeGasUsed"] = "0xa411"
-			case "location":
-				f.receipts[1]["logs"].([]map[string]any)[0]["logIndex"] = "0x0"
-			case "timestamp":
-				f.receipts[1]["logs"].([]map[string]any)[0]["blockTimestamp"] = "0x1"
-			case "removed":
-				f.receipts[1]["logs"].([]map[string]any)[0]["removed"] = true
-			}
-			lookup := receiptLookup(t, f)
-			s, feeds := startTestReceipts(t, context.Background(), &ethapi.TransactionReceiptsQuery{TransactionHashes: &hashes}, testReceiptsPolicy(), lookup, lookup)
-			pushLogsHead(feeds, f.head)
-			_, err := s.Next(context.Background())
-			var terminal *ReceiptsTerminalError
-			if !errors.As(err, &terminal) || terminal.PathVersion != 0 {
-				t.Fatalf("invalid full batch committed: %v", err)
-			}
-			invalid := 0
-			for _, a := range terminal.ContentAudit {
-				if a.Kind == ContentReceipts && a.Reason == ContentInvalid {
-					invalid++
+			synctest.Test(t, func(t *testing.T) {
+				f := makeLogsBlock(t, nil, 100, 1, 1, 1)
+				hashes := []ethapi.Hash{ethapi.Hash(f.txs[0].Hash().Hex())}
+				switch change {
+				case "missing":
+					f.receipts = f.receipts[:1]
+				case "duplicate":
+					f.receipts[1] = f.receipts[0]
+				case "reordered":
+					f.receipts[0], f.receipts[1] = f.receipts[1], f.receipts[0]
+				case "root":
+					f.receipts[1]["cumulativeGasUsed"] = "0xa411"
+				case "location":
+					f.receipts[1]["logs"].([]map[string]any)[0]["logIndex"] = "0x0"
+				case "timestamp":
+					f.receipts[1]["logs"].([]map[string]any)[0]["blockTimestamp"] = "0x1"
+				case "removed":
+					f.receipts[1]["logs"].([]map[string]any)[0]["removed"] = true
 				}
-			}
-			if invalid != 2 {
-				t.Fatalf("invalid sources were not recorded: %+v", terminal.ContentAudit)
-			}
+				lookup := receiptLookup(t, f)
+				s, feeds := startTestReceipts(t, context.Background(), &ethapi.TransactionReceiptsQuery{TransactionHashes: &hashes}, testReceiptsPolicy(), lookup, lookup)
+				pushLogsHead(feeds, f.head)
+				_, err := s.Next(context.Background())
+				var terminal *ReceiptsTerminalError
+				if !errors.As(err, &terminal) || terminal.PathVersion != 0 {
+					t.Fatalf("invalid full batch committed: %v", err)
+				}
+				invalid := 0
+				for _, a := range terminal.ContentAudit {
+					if a.Kind == ContentReceipts && a.Reason == ContentInvalid {
+						invalid++
+					}
+				}
+				if invalid != 2 {
+					t.Fatalf("invalid sources were not recorded: %+v", terminal.ContentAudit)
+				}
+			})
 		})
 	}
 }
 
 func TestReceiptsEmptyTransactionsRequireEmptyReceiptCommitment(t *testing.T) {
-	f := makeLogsBlock(t, nil, 100, 1)
-	f.head.ReceiptHash = common.HexToHash("0x123")
-	f = rebindReceiptBlock(t, f)
-	lookup := receiptLookup(t, f)
-	s, feeds := startTestReceipts(t, context.Background(), nil, testReceiptsPolicy(), lookup, lookup)
-	pushLogsHead(feeds, f.head)
-	if _, err := s.Next(context.Background()); err == nil {
-		t.Fatal("contradictory empty block roots committed")
-	}
-	if _, v := s.CommittedTip(); v != 0 {
-		t.Fatal("contradictory block advanced path")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		f := makeLogsBlock(t, nil, 100, 1)
+		f.head.ReceiptHash = common.HexToHash("0x123")
+		f = rebindReceiptBlock(t, f)
+		lookup := receiptLookup(t, f)
+		s, feeds := startTestReceipts(t, context.Background(), nil, testReceiptsPolicy(), lookup, lookup)
+		pushLogsHead(feeds, f.head)
+		if _, err := s.Next(context.Background()); err == nil {
+			t.Fatal("contradictory empty block roots committed")
+		}
+		if _, v := s.CommittedTip(); v != 0 {
+			t.Fatal("contradictory block advanced path")
+		}
+	})
 }
 
 func TestReceiptsRetriesNeverCombineOldVotes(t *testing.T) {
-	f := makeLogsBlock(t, nil, 100, 1, 1)
-	lookup := receiptLookup(t, f)
-	calls := make([]func(context.Context, string, ...any) rpc.Response, 2)
-	for i := range calls {
-		var count atomic.Int32
-		calls[i] = func(ctx context.Context, method string, args ...any) rpc.Response {
-			if method == "eth_getBlockReceipts" && int(count.Add(1)) != i+1 {
-				return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("source unavailable this attempt")}}
+	synctest.Test(t, func(t *testing.T) {
+		f := makeLogsBlock(t, nil, 100, 1, 1)
+		lookup := receiptLookup(t, f)
+		calls := make([]func(context.Context, string, ...any) rpc.Response, 2)
+		for i := range calls {
+			var count atomic.Int32
+			calls[i] = func(ctx context.Context, method string, args ...any) rpc.Response {
+				if method == "eth_getBlockReceipts" && int(count.Add(1)) != i+1 {
+					return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("source unavailable this attempt")}}
+				}
+				return lookup(ctx, method, args...)
 			}
-			return lookup(ctx, method, args...)
 		}
-	}
-	p := testReceiptsPolicy()
-	p.MaxRecoveryAttempts = 2
-	p.RetryDelay = time.Millisecond
-	s, feeds := startTestReceipts(t, context.Background(), nil, p, calls...)
-	pushLogsHead(feeds, f.head)
-	_, err := s.Next(context.Background())
-	if !errors.Is(err, ErrRecoveryExhausted) {
-		t.Fatalf("cross-attempt votes reached Q: %v", err)
-	}
-	if _, v := s.CommittedTip(); v != 0 {
-		t.Fatal("retry combination advanced path")
-	}
+		p := testReceiptsPolicy()
+		p.MaxRecoveryAttempts = 2
+		p.RetryDelay = time.Millisecond
+		s, feeds := startTestReceipts(t, context.Background(), nil, p, calls...)
+		pushLogsHead(feeds, f.head)
+		_, err := s.Next(context.Background())
+		if !errors.Is(err, ErrRecoveryExhausted) {
+			t.Fatalf("cross-attempt votes reached Q: %v", err)
+		}
+		if _, v := s.CommittedTip(); v != 0 {
+			t.Fatal("retry combination advanced path")
+		}
+	})
 }
 
 func TestReceiptsFixedDenominatorIncludesUnavailableMembers(t *testing.T) {
-	f := makeLogsBlock(t, nil, 100, 1, 1)
-	lookup := receiptLookup(t, f)
-	unavailable := func(ctx context.Context, method string, args ...any) rpc.Response {
-		if method == "eth_getBlockReceipts" {
-			return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("unavailable")}}
+	synctest.Test(t, func(t *testing.T) {
+		f := makeLogsBlock(t, nil, 100, 1, 1)
+		lookup := receiptLookup(t, f)
+		unavailable := func(ctx context.Context, method string, args ...any) rpc.Response {
+			if method == "eth_getBlockReceipts" {
+				return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("unavailable")}}
+			}
+			return lookup(ctx, method, args...)
 		}
-		return lookup(ctx, method, args...)
-	}
-	s, feeds := startTestReceipts(t, context.Background(), nil, testReceiptsPolicy(), lookup, unavailable, unavailable)
-	pushLogsHead(feeds, f.head)
-	if _, err := s.Next(context.Background()); err == nil {
-		t.Fatal("one surviving answer shrank denominator")
-	}
-	forwarded, ff := startTestReceipts(t, context.Background(), nil, testReceiptsPolicy(), lookup)
-	pushLogsHead(ff, f.head)
-	proof := nextReceipts(t, forwarded).Path.Appended[0].ReceiptSupport
-	if proof.Status != rpc.Forwarded || proof.Basis != 1 || len(proof.Suppliers) != 1 {
-		t.Fatalf("single-source claim: %+v", proof)
-	}
+		s, feeds := startTestReceipts(t, context.Background(), nil, testReceiptsPolicy(), lookup, unavailable, unavailable)
+		pushLogsHead(feeds, f.head)
+		if _, err := s.Next(context.Background()); err == nil {
+			t.Fatal("one surviving answer shrank denominator")
+		}
+		forwarded, ff := startTestReceipts(t, context.Background(), nil, testReceiptsPolicy(), lookup)
+		pushLogsHead(ff, f.head)
+		proof := nextReceipts(t, forwarded).Path.Appended[0].ReceiptSupport
+		if proof.Status != rpc.Forwarded || proof.Basis != 1 || len(proof.Suppliers) != 1 {
+			t.Fatalf("single-source claim: %+v", proof)
+		}
+	})
 }
 
 func TestReceiptsSlowMinorityDoesNotDelayQButCloseJoins(t *testing.T) {
@@ -495,71 +511,77 @@ func TestReceiptsReorgPreBirthAndReentryRemainAtomic(t *testing.T) {
 }
 
 func TestReceiptsContinuousConsumptionReturnsHistoricalBudgets(t *testing.T) {
-	blocks := make([]logsBlockFixture, 35)
-	var parent *types.Header
-	for i := range blocks {
-		blocks[i] = makeLogsBlock(t, parent, uint64(100+i), 1, 1)
-		parent = blocks[i].head
-	}
-	lookup := receiptLookup(t, blocks...)
-	p := testReceiptsPolicy()
-	p.Head.RetainedNodes = 8
-	s, feeds := startTestReceipts(t, context.Background(), nil, p, lookup, lookup)
-	var baseline uint64
-	for i, block := range blocks {
-		pushLogsHead(feeds, block.head)
-		nextReceipts(t, s)
-		// No following block is offered until the current admitted workers exit.
-		s.wg.Wait()
-		if i == 0 {
-			baseline = s.budget.Used()
+	synctest.Test(t, func(t *testing.T) {
+		blocks := make([]logsBlockFixture, 35)
+		var parent *types.Header
+		for i := range blocks {
+			blocks[i] = makeLogsBlock(t, parent, uint64(100+i), 1, 1)
+			parent = blocks[i].head
 		}
-		if used := s.budget.Used(); used > baseline+4096 {
-			t.Fatalf("retained historical receipts: block=%d baseline=%d current=%d", i, baseline, used)
+		lookup := receiptLookup(t, blocks...)
+		p := testReceiptsPolicy()
+		p.Head.RetainedNodes = 8
+		s, feeds := startTestReceipts(t, context.Background(), nil, p, lookup, lookup)
+		var baseline uint64
+		for i, block := range blocks {
+			pushLogsHead(feeds, block.head)
+			nextReceipts(t, s)
+			// No following block is offered until the current admitted workers exit.
+			s.wg.Wait()
+			if i == 0 {
+				baseline = s.budget.Used()
+			}
+			if used := s.budget.Used(); used > baseline+4096 {
+				t.Fatalf("retained historical receipts: block=%d baseline=%d current=%d", i, baseline, used)
+			}
 		}
-	}
-	_ = s.Close()
-	if s.budget.Used() != 0 || s.head.budget.Used() != 0 {
-		t.Fatalf("close budgets: %d/%d", s.budget.Used(), s.head.budget.Used())
-	}
+		_ = s.Close()
+		if s.budget.Used() != 0 || s.head.budget.Used() != 0 {
+			t.Fatalf("close budgets: %d/%d", s.budget.Used(), s.head.budget.Used())
+		}
+	})
 }
 
 func TestReceiptsQuorumComparesOnlySelectedCanonicalRows(t *testing.T) {
-	f := makeLogsBlock(t, nil, 100, 1, 1, 1)
-	lookup := receiptLookup(t, f)
-	f.receipts[1]["from"] = common.HexToAddress("0xab").Hex()
-	other := receiptLookup(t, f)
-	hashes := []ethapi.Hash{ethapi.Hash(f.txs[0].Hash().Hex())}
-	s, feeds := startTestReceipts(t, context.Background(), &ethapi.TransactionReceiptsQuery{TransactionHashes: &hashes}, testReceiptsPolicy(), lookup, other)
-	pushLogsHead(feeds, f.head)
-	d := nextReceipts(t, s).Path.Appended[0]
-	if len(d.Receipts) != 1 || d.Receipts[0].TransactionHash != hashes[0] || len(d.ReceiptSupport.Suppliers) != 2 {
-		t.Fatalf("unselected declaration changed delivered quorum: %+v", d)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		f := makeLogsBlock(t, nil, 100, 1, 1, 1)
+		lookup := receiptLookup(t, f)
+		f.receipts[1]["from"] = common.HexToAddress("0xab").Hex()
+		other := receiptLookup(t, f)
+		hashes := []ethapi.Hash{ethapi.Hash(f.txs[0].Hash().Hex())}
+		s, feeds := startTestReceipts(t, context.Background(), &ethapi.TransactionReceiptsQuery{TransactionHashes: &hashes}, testReceiptsPolicy(), lookup, other)
+		pushLogsHead(feeds, f.head)
+		d := nextReceipts(t, s).Path.Appended[0]
+		if len(d.Receipts) != 1 || d.Receipts[0].TransactionHash != hashes[0] || len(d.ReceiptSupport.Suppliers) != 2 {
+			t.Fatalf("unselected declaration changed delivered quorum: %+v", d)
+		}
+	})
 }
 
 func TestReceiptsFailureInLaterBlockDoesNotPublishPartialDelta(t *testing.T) {
-	birth := makeLogsBlock(t, nil, 100, 1, 1)
-	middle := makeLogsBlock(t, birth.head, 101, 1, 1)
-	end := makeLogsBlock(t, middle.head, 102, 1, 1)
-	end.receipts = nil
-	lookup := receiptLookup(t, birth, middle, end)
-	s, feeds := startTestReceipts(t, context.Background(), nil, testReceiptsPolicy(), lookup, lookup)
-	pushLogsHead(feeds, birth.head)
-	_ = nextReceipts(t, s)
-	pushLogsHead(feeds, end.head)
-	_, err := s.Next(context.Background())
-	var terminal *ReceiptsTerminalError
-	if !errors.As(err, &terminal) || terminal.PathVersion != 1 || terminal.CommittedTip.Hash != birth.head.Hash() {
-		t.Fatalf("partial content delta became visible: %v", err)
-	}
-	if tip, version := s.CommittedTip(); version != 1 || tip.Hash != birth.head.Hash() {
-		t.Fatalf("partial commit: %+v %d", tip, version)
-	}
-	_ = s.Close()
-	if s.budget.Used() != 0 || s.head.budget.Used() != 0 {
-		t.Fatal("partial delta retained proof ownership")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		birth := makeLogsBlock(t, nil, 100, 1, 1)
+		middle := makeLogsBlock(t, birth.head, 101, 1, 1)
+		end := makeLogsBlock(t, middle.head, 102, 1, 1)
+		end.receipts = nil
+		lookup := receiptLookup(t, birth, middle, end)
+		s, feeds := startTestReceipts(t, context.Background(), nil, testReceiptsPolicy(), lookup, lookup)
+		pushLogsHead(feeds, birth.head)
+		_ = nextReceipts(t, s)
+		pushLogsHead(feeds, end.head)
+		_, err := s.Next(context.Background())
+		var terminal *ReceiptsTerminalError
+		if !errors.As(err, &terminal) || terminal.PathVersion != 1 || terminal.CommittedTip.Hash != birth.head.Hash() {
+			t.Fatalf("partial content delta became visible: %v", err)
+		}
+		if tip, version := s.CommittedTip(); version != 1 || tip.Hash != birth.head.Hash() {
+			t.Fatalf("partial commit: %+v %d", tip, version)
+		}
+		_ = s.Close()
+		if s.budget.Used() != 0 || s.head.budget.Used() != 0 {
+			t.Fatal("partial delta retained proof ownership")
+		}
+	})
 }
 
 func TestReceiptsDisconnectedSupplierCannotVoteDuringSlowUnsubscribe(t *testing.T) {
@@ -768,20 +790,22 @@ func TestReceiptsTerminalVisibleBeforeHungReceiptWorkerJoins(t *testing.T) {
 }
 
 func TestReceiptsHeadProducerTerminalRetainsAudit(t *testing.T) {
-	s, feeds := startTestReceipts(t, context.Background(), nil, testReceiptsPolicy(), func(context.Context, string, ...any) rpc.Response { return rpc.Response{} })
-	feeds[0].events <- transport.Notification{Result: json.RawMessage(`{"hash":"bad"}`)}
-	close(feeds[0].events)
-	close(feeds[0].errs)
-	_, err := s.Next(context.Background())
-	var terminal *ReceiptsTerminalError
-	var headTerminal *TerminalError
-	if !errors.As(err, &terminal) || !errors.As(err, &headTerminal) || terminal.Audit.First == 0 {
-		t.Fatalf("Head terminal audit: %v", err)
-	}
-	_ = s.Close()
-	if s.budget.Used() != 0 || s.head.budget.Used() != 0 {
-		t.Fatal("terminal leaked")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		s, feeds := startTestReceipts(t, context.Background(), nil, testReceiptsPolicy(), func(context.Context, string, ...any) rpc.Response { return rpc.Response{} })
+		feeds[0].events <- transport.Notification{Result: json.RawMessage(`{"hash":"bad"}`)}
+		close(feeds[0].events)
+		close(feeds[0].errs)
+		_, err := s.Next(context.Background())
+		var terminal *ReceiptsTerminalError
+		var headTerminal *TerminalError
+		if !errors.As(err, &terminal) || !errors.As(err, &headTerminal) || terminal.Audit.First == 0 {
+			t.Fatalf("Head terminal audit: %v", err)
+		}
+		_ = s.Close()
+		if s.budget.Used() != 0 || s.head.budget.Used() != 0 {
+			t.Fatal("terminal leaked")
+		}
+	})
 }
 
 type receiptsTestResolver struct {
@@ -796,80 +820,82 @@ func (r receiptsTestResolver) ResolveCanonicalCorroborated(rule rpcengine.Corrob
 func TestReceiptsBudgetFailuresDoNotCommitOrLoseAudit(t *testing.T) {
 	for _, stage := range []string{"head-transfer", "workspace", "candidate", "winner"} {
 		t.Run(stage, func(t *testing.T) {
-			f := makeLogsBlock(t, nil, 100, 1, 1)
-			lookup := receiptLookup(t, f)
-			p := testReceiptsPolicy()
-			p.MaxConcurrentRequests = 1
-			p.RetryDelay, p.MaxRecoveryAttempts = time.Millisecond, 3
-			if stage == "workspace" {
-				p.MemoryBytes = 3 << 20
-			}
-			var s *ReceiptsSubscription
-			reservations := make(chan func(), 1)
-			fill := func() {
-				hold, err := s.budget.Reserve(p.MemoryBytes - s.budget.Used() - 1)
-				if err != nil {
-					t.Error(err)
-					return
+			synctest.Test(t, func(t *testing.T) {
+				f := makeLogsBlock(t, nil, 100, 1, 1)
+				lookup := receiptLookup(t, f)
+				p := testReceiptsPolicy()
+				p.MaxConcurrentRequests = 1
+				p.RetryDelay, p.MaxRecoveryAttempts = time.Millisecond, 3
+				if stage == "workspace" {
+					p.MemoryBytes = 3 << 20
 				}
-				reservations <- hold
-			}
-			call := func(ctx context.Context, method string, args ...any) rpc.Response {
-				if stage == "candidate" && method == "eth_getBlockReceipts" {
-					fill()
+				var s *ReceiptsSubscription
+				reservations := make(chan func(), 1)
+				fill := func() {
+					hold, err := s.budget.Reserve(p.MemoryBytes - s.budget.Used() - 1)
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					reservations <- hold
 				}
-				return lookup(ctx, method, args...)
-			}
-			var feeds []*newHeadTestFeed
-			s, feeds = startTestReceipts(t, context.Background(), nil, p, call)
-			if stage == "head-transfer" {
-				fill()
-			}
-			if stage == "winner" {
-				base := s.resolver
-				s.resolver = receiptsTestResolver{base, func(rule rpcengine.Corroboration, observations []rpcengine.CanonicalObservation) (rpcengine.Outcome, error) {
-					outcome, err := base.ResolveCanonicalCorroborated(rule, observations)
-					if err == nil {
+				call := func(ctx context.Context, method string, args ...any) rpc.Response {
+					if stage == "candidate" && method == "eth_getBlockReceipts" {
 						fill()
 					}
-					return outcome, err
-				}}
-			}
-			pushLogsHead(feeds, f.head)
-			_, err := s.Next(context.Background())
-			var terminal *ReceiptsTerminalError
-			if !errors.As(err, &terminal) || !errors.Is(err, ErrMemoryBudget) || terminal.Audit.First == 0 || terminal.PathVersion != 0 {
-				t.Fatalf("failure lost evidence or advanced path: %v", err)
-			}
-			if stage == "head-transfer" {
-				var transfer *TransferError
-				if !errors.As(err, &transfer) {
-					t.Fatalf("expected transfer failure: %v", err)
+					return lookup(ctx, method, args...)
 				}
-			}
-			if stage == "candidate" || stage == "winner" {
-				found := false
-				for _, audit := range terminal.ContentAudit {
-					if audit.Kind == ContentReceipts {
-						found = true
-						if audit.Attempt != 1 {
-							t.Fatal("budget failure retried")
+				var feeds []*newHeadTestFeed
+				s, feeds = startTestReceipts(t, context.Background(), nil, p, call)
+				if stage == "head-transfer" {
+					fill()
+				}
+				if stage == "winner" {
+					base := s.resolver
+					s.resolver = receiptsTestResolver{base, func(rule rpcengine.Corroboration, observations []rpcengine.CanonicalObservation) (rpcengine.Outcome, error) {
+						outcome, err := base.ResolveCanonicalCorroborated(rule, observations)
+						if err == nil {
+							fill()
 						}
+						return outcome, err
+					}}
+				}
+				pushLogsHead(feeds, f.head)
+				_, err := s.Next(context.Background())
+				var terminal *ReceiptsTerminalError
+				if !errors.As(err, &terminal) || !errors.Is(err, ErrMemoryBudget) || terminal.Audit.First == 0 || terminal.PathVersion != 0 {
+					t.Fatalf("failure lost evidence or advanced path: %v", err)
+				}
+				if stage == "head-transfer" {
+					var transfer *TransferError
+					if !errors.As(err, &transfer) {
+						t.Fatalf("expected transfer failure: %v", err)
 					}
 				}
-				if !found {
-					t.Fatal("receipt budget failure lost request audit")
+				if stage == "candidate" || stage == "winner" {
+					found := false
+					for _, audit := range terminal.ContentAudit {
+						if audit.Kind == ContentReceipts {
+							found = true
+							if audit.Attempt != 1 {
+								t.Fatal("budget failure retried")
+							}
+						}
+					}
+					if !found {
+						t.Fatal("receipt budget failure lost request audit")
+					}
 				}
-			}
-			_ = s.Close()
-			select {
-			case release := <-reservations:
-				release()
-			default:
-			}
-			if s.budget.Used() != 0 || s.head.budget.Used() != 0 {
-				t.Fatal("failed stage retained budget")
-			}
+				_ = s.Close()
+				select {
+				case release := <-reservations:
+					release()
+				default:
+				}
+				if s.budget.Used() != 0 || s.head.budget.Used() != 0 {
+					t.Fatal("failed stage retained budget")
+				}
+			})
 		})
 	}
 }
@@ -877,51 +903,53 @@ func TestReceiptsBudgetFailuresDoNotCommitOrLoseAudit(t *testing.T) {
 func TestReceiptsOversizeAnswerAndInternalResolverFailureRemainDistinct(t *testing.T) {
 	for _, internal := range []bool{false, true} {
 		t.Run(fmt.Sprint(internal), func(t *testing.T) {
-			f := makeLogsBlock(t, nil, 100, 1, 1)
-			lookup := receiptLookup(t, f)
-			p := testReceiptsPolicy()
-			var receiptCalls atomic.Int32
-			if internal {
-				p.RetryDelay, p.MaxRecoveryAttempts = time.Millisecond, 3
-			}
-			s, feeds := startTestReceipts(t, context.Background(), nil, p, func(ctx context.Context, method string, args ...any) rpc.Response {
-				response := lookup(ctx, method, args...)
-				if method == "eth_getBlockReceipts" {
-					receiptCalls.Add(1)
-					if !internal {
-						response.Answer.Result = append(response.Answer.Result, strings.Repeat(" ", int(p.MaxResponseBytes))...)
+			synctest.Test(t, func(t *testing.T) {
+				f := makeLogsBlock(t, nil, 100, 1, 1)
+				lookup := receiptLookup(t, f)
+				p := testReceiptsPolicy()
+				var receiptCalls atomic.Int32
+				if internal {
+					p.RetryDelay, p.MaxRecoveryAttempts = time.Millisecond, 3
+				}
+				s, feeds := startTestReceipts(t, context.Background(), nil, p, func(ctx context.Context, method string, args ...any) rpc.Response {
+					response := lookup(ctx, method, args...)
+					if method == "eth_getBlockReceipts" {
+						receiptCalls.Add(1)
+						if !internal {
+							response.Answer.Result = append(response.Answer.Result, strings.Repeat(" ", int(p.MaxResponseBytes))...)
+						}
+					}
+					return response
+				})
+				if internal {
+					s.resolver = receiptsTestResolver{s.resolver, func(rpcengine.Corroboration, []rpcengine.CanonicalObservation) (rpcengine.Outcome, error) {
+						return rpcengine.Outcome{}, rpc.ErrInvalidOutcome
+					}}
+				}
+				pushLogsHead(feeds, f.head)
+				_, err := s.Next(context.Background())
+				var terminal *ReceiptsTerminalError
+				if !errors.As(err, &terminal) || terminal.PathVersion != 0 {
+					t.Fatal(err)
+				}
+				if internal {
+					if !errors.Is(err, rpc.ErrInvalidOutcome) || receiptCalls.Load() != 1 {
+						t.Fatalf("internal failure retried/downgraded: %v calls=%d", err, receiptCalls.Load())
+					}
+				} else {
+					found := false
+					for _, audit := range terminal.ContentAudit {
+						found = found || audit.Kind == ContentReceipts && audit.Reason == ContentResponseTooLarge
+					}
+					if !found {
+						t.Fatalf("oversize failure missing: %+v", terminal.ContentAudit)
 					}
 				}
-				return response
+				_ = s.Close()
+				if s.budget.Used() != 0 || s.head.budget.Used() != 0 {
+					t.Fatal("failed answer retained budget")
+				}
 			})
-			if internal {
-				s.resolver = receiptsTestResolver{s.resolver, func(rpcengine.Corroboration, []rpcengine.CanonicalObservation) (rpcengine.Outcome, error) {
-					return rpcengine.Outcome{}, rpc.ErrInvalidOutcome
-				}}
-			}
-			pushLogsHead(feeds, f.head)
-			_, err := s.Next(context.Background())
-			var terminal *ReceiptsTerminalError
-			if !errors.As(err, &terminal) || terminal.PathVersion != 0 {
-				t.Fatal(err)
-			}
-			if internal {
-				if !errors.Is(err, rpc.ErrInvalidOutcome) || receiptCalls.Load() != 1 {
-					t.Fatalf("internal failure retried/downgraded: %v calls=%d", err, receiptCalls.Load())
-				}
-			} else {
-				found := false
-				for _, audit := range terminal.ContentAudit {
-					found = found || audit.Kind == ContentReceipts && audit.Reason == ContentResponseTooLarge
-				}
-				if !found {
-					t.Fatalf("oversize failure missing: %+v", terminal.ContentAudit)
-				}
-			}
-			_ = s.Close()
-			if s.budget.Used() != 0 || s.head.budget.Used() != 0 {
-				t.Fatal("failed answer retained budget")
-			}
 		})
 	}
 }

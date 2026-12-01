@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"sync/atomic"
 	"testing"
-	"time"
+	"testing/synctest"
 )
 
 func testLease(t *testing.T, arena *PayloadArena, value string) PayloadLease {
@@ -349,22 +349,24 @@ func TestPayloadLeaseTakeTransfersValueOnlyOnce(t *testing.T) {
 }
 
 func TestQueuePushDoesNotWaitForBlockedConsumer(t *testing.T) {
-	queue := NewEventQueue(NewMemoryBudget(0))
-	arena := NewPayloadArena(nil)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { defer close(done); _, _ = queue.Next(ctx) }()
-	time.Sleep(time.Millisecond)
-	for range 100 {
-		if err := queue.Push(Event{Header: testLease(t, arena, "payload")}); err != nil {
-			t.Fatal(err)
+	synctest.Test(t, func(t *testing.T) {
+		queue := NewEventQueue(NewMemoryBudget(0))
+		arena := NewPayloadArena(nil)
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { defer close(done); _, _ = queue.Next(ctx) }()
+		synctest.Wait()
+		for range 100 {
+			if err := queue.Push(Event{Header: testLease(t, arena, "payload")}); err != nil {
+				t.Fatal(err)
+			}
 		}
-	}
-	cancel()
-	<-done
-	if budget := queue.budget; budget != nil {
-		_ = queue.Close() // Cleanup only releases queued ownership; Close always returns nil.
-	}
+		cancel()
+		<-done
+		if budget := queue.budget; budget != nil {
+			_ = queue.Close() // Cleanup only releases queued ownership; Close always returns nil.
+		}
+	})
 }
 
 func TestAtomicDeltaPublicationDoesNotCommitOnBudgetFailure(t *testing.T) {

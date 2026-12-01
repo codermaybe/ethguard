@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/codermaybe/ethguard/ethapi"
@@ -42,65 +43,68 @@ func TestTransferReserveCanObserveAndAbortWithoutMainLock(t *testing.T) {
 func TestContentCloseJoinsInFlightTransferAndPreservesCauseOnly(t *testing.T) {
 	for _, terminal := range []bool{false, true} {
 		t.Run(fmt.Sprint(terminal), func(t *testing.T) {
-			life, cancel := context.WithCancel(context.Background())
-			budget := NewMemoryBudget(0)
-			done, watcher := make(chan struct{}), make(chan struct{})
-			close(done)
-			close(watcher)
-			s := &contentSubscription[LogsEvent]{life: life, cancel: cancel, budget: budget, done: done, watcherDone: watcher, terminated: make(chan struct{}), drained: make(chan struct{}), notify: make(chan struct{}, 1)}
-			hold, _ := budget.Reserve(100)
-			if terminal {
-				entry := &auditEntry{record: AuditRecord{Sequence: 1}, release: func() {}}
-				wrapped := &TransferError{Cause: fmt.Errorf("fetch: %w", &TerminalError{Cause: ErrRecoveryExhausted, Audit: AuditRange{First: 1, Last: 1, first: entry}}), Audit: AuditRange{First: 1, Last: 1, first: entry}}
-				s.finish(wrapped, AuditRange{First: 1, Last: 1, first: entry}, nil, []func(){hold})
-				var transfer *TransferError
-				var head *TerminalError
-				if !errors.Is(s.TerminalError(), ErrRecoveryExhausted) || errors.As(s.TerminalError(), &transfer) || errors.As(s.TerminalError(), &head) {
-					t.Fatalf("cause retains ownership: %T %v", s.TerminalError(), s.TerminalError())
+			synctest.Test(t, func(t *testing.T) {
+				life, cancel := context.WithCancel(context.Background())
+				budget := NewMemoryBudget(0)
+				done, watcher := make(chan struct{}), make(chan struct{})
+				close(done)
+				close(watcher)
+				s := &contentSubscription[LogsEvent]{life: life, cancel: cancel, budget: budget, done: done, watcherDone: watcher, terminated: make(chan struct{}), drained: make(chan struct{}), notify: make(chan struct{}, 1)}
+				hold, _ := budget.Reserve(100)
+				if terminal {
+					entry := &auditEntry{record: AuditRecord{Sequence: 1}, release: func() {}}
+					wrapped := &TransferError{Cause: fmt.Errorf("fetch: %w", &TerminalError{Cause: ErrRecoveryExhausted, Audit: AuditRange{First: 1, Last: 1, first: entry}}), Audit: AuditRange{First: 1, Last: 1, first: entry}}
+					s.finish(wrapped, AuditRange{First: 1, Last: 1, first: entry}, nil, []func(){hold})
+					var transfer *TransferError
+					var head *TerminalError
+					if !errors.Is(s.TerminalError(), ErrRecoveryExhausted) || errors.As(s.TerminalError(), &transfer) || errors.As(s.TerminalError(), &head) {
+						t.Fatalf("cause retains ownership: %T %v", s.TerminalError(), s.TerminalError())
+					}
+				} else {
+					if err := s.publish(LogsEvent{}, 0, 1, AnchorNode{}, 0, []func(){hold}); err != nil {
+						t.Fatal(err)
+					}
 				}
-			} else {
-				if err := s.publish(LogsEvent{}, 0, 1, AnchorNode{}, 0, []func(){hold}); err != nil {
-					t.Fatal(err)
+				entered, releaseReserve := make(chan struct{}), make(chan struct{})
+				nextDone := make(chan struct{})
+				destination := NewMemoryBudget(0)
+				go func() {
+					defer close(nextDone)
+					_, _, release, err := s.nextWithBudget(context.Background(), transferBudgetFunc(func(n uint64) (func(), error) {
+						_ = s.TerminalError()
+						close(entered)
+						<-releaseReserve
+						return destination.Reserve(n)
+					}))
+					if release != nil {
+						release()
+					}
+					if !errors.Is(err, ErrClosed) {
+						t.Errorf("Next=%v", err)
+					}
+				}()
+				<-entered
+				closeDone := make(chan struct{})
+				go func() { _ = s.Close(); close(closeDone) }()
+				synctest.Wait()
+				select {
+				case <-closeDone:
+					t.Fatal("Close escaped in-flight source ownership")
+				default:
 				}
-			}
-			entered, releaseReserve := make(chan struct{}), make(chan struct{})
-			nextDone := make(chan struct{})
-			destination := NewMemoryBudget(0)
-			go func() {
-				defer close(nextDone)
-				_, _, release, err := s.nextWithBudget(context.Background(), transferBudgetFunc(func(n uint64) (func(), error) {
-					_ = s.TerminalError()
-					close(entered)
-					<-releaseReserve
-					return destination.Reserve(n)
-				}))
-				if release != nil {
-					release()
+				close(releaseReserve)
+				<-nextDone
+				<-closeDone
+				if budget.Used() != 0 || destination.Used() != 0 {
+					t.Fatalf("content=%d destination=%d", budget.Used(), destination.Used())
 				}
-				if !errors.Is(err, ErrClosed) {
-					t.Errorf("Next=%v", err)
+				if terminal && !errors.Is(s.TerminalError(), ErrRecoveryExhausted) {
+					t.Fatal("Close changed established cause")
 				}
-			}()
-			<-entered
-			closeDone := make(chan struct{})
-			go func() { _ = s.Close(); close(closeDone) }()
-			select {
-			case <-closeDone:
-				t.Fatal("Close escaped in-flight source ownership")
-			case <-time.After(10 * time.Millisecond):
-			}
-			close(releaseReserve)
-			<-nextDone
-			<-closeDone
-			if budget.Used() != 0 || destination.Used() != 0 {
-				t.Fatalf("content=%d destination=%d", budget.Used(), destination.Used())
-			}
-			if terminal && !errors.Is(s.TerminalError(), ErrRecoveryExhausted) {
-				t.Fatal("Close changed established cause")
-			}
-			if !terminal && s.TerminalError() != nil {
-				t.Fatal("intentional Close gained failure")
-			}
+				if !terminal && s.TerminalError() != nil {
+					t.Fatal("intentional Close gained failure")
+				}
+			})
 		})
 	}
 }
