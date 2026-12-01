@@ -28,6 +28,7 @@ Ethereum 官方原文、许可证与 fixtures 统一由 `internal/protocolspec/S
 
 - `EncodeBytes` 编码字节串；`EncodeUint64` / `EncodeBig` 编码最短非负整数，零为 `0x80`。`EncodeBig(nil)` 视为零；负整数 panic，调用方只能传入已通过对象校验的内部数值。不能把这个编码入口直接暴露为不可信整数验证器。
 - `EncodeList` 接受**已经编码**的子项，仅拼接并加 list prefix，不会二次编码或校验子项。协议字段顺序与宽度归生成/对象层。
+- `AppendBytes` 和 `AppendListPrefix` 是 Trie 内部缓冲组装接口：可以复用调用方存储，必须使用返回的切片；`AppendBytes` 允许输入与目标重叠，`AppendListPrefix` 只写已知 payload 长度的前缀、不追加或验证 payload。原有 `Encode*` 的独立输出与 `Value` 的字节所有权保持不变。
 - `Parse` 只接受一个完整 canonical RLP 值，检查全树的短/长形式、长度前导零、截断、尾随数据。先验证实际输入，再复制；不按声明长度预分配。`Value.Bytes` 返回独立字节，`List` 返回直接子项。整数前导零及位宽在 `Uint64` / `BigInt` 检查；`BigInt(0)` 无位宽上限，负 maxBits 拒绝。合法字节串 `0x00` 不等于合法整数零。
 - 没有元素数量或总字节大小的额外上限：`List` 先按实际输入计数再一次分配，存储消耗与输入和所请求子项线性相关。原拟 `1<<20` 元素上限已移除，测试覆盖 **1,048,577 项**合法列表。`MaxDepth=64` 是栈保护策略，**不是 RLP 规范规则**；当前交易/授权/access-list/receipt/header/sidecar 的正常结构深度远低于该值。未来新增更深协议结构必须重新审查此策略。
 - `Hash.Hex/String` 输出小写；`Address.Hex/String` 输出 ERC-55 checksum；两者 JSON 均输出小写 `0x` DATA。JSON 解码要求字符串、前缀、固定 32/20 字节，失败不改写接收值。内部 HexTo 构造器接受可选 `0x/0X`、奇数 nibble 左补零、短输入左补零、过长输入保留低位；它们不是 admission 校验器，非法 hex 返回零。`IsHexHash` 接受带/不带前缀的精确 32 字节 hex。`BytesToBloom` 左补零并拒绝超过 256 字节（panic，仅用于已校验输入）。

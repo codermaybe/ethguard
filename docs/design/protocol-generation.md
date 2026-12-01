@@ -64,16 +64,18 @@ Header 可选尾字段是历史表示合同；已支持的新字段应有对应�
 
 ## 实施状态
 
+本次 RLP 替换与 Trie 独立优化使用 Linux amd64、Go 1.26.11、Python 3.11.9 验收：原生编译图 geth 包为零，适配器合同保留；审计实际重新生成且新鲜度通过，78 项 Python 测试、最终 100 万次 RLP fuzz、实际 386 测试、build/vet/anvil 编译均通过。全仓 race 最终复查通过；首次运行的一项取消证据断言失败在起始提交 `48e57d6` 独立复现（CPU=1，12/100 次），保留为既有问题，不宣称已修复。全仓 lint 仍有旧文件中的 40 项，变更范围 lint 为 0 issues。三阶段同机同 Go 各五次的原始基准、重新采样决策、完整命令及验收限制见 [RLP 替换与 Trie 测量](../benchmarks/rlp-2026-12-01/README.md)。
+
 前一阶段（绝对零导入政策下）的验收记录：生产迁移已实现，根入口／runtime／ethapi 的 geth 传递依赖由 32 包降到 0 包，核心直接导入与协议层反向依赖门禁均通过。生成器覆盖 11 个协议根、6 个签名表达式、2 个 sidecar 布局；34 项 Python 提取／漂移／工具链测试通过。官方 Python 参考执行提供 29 项结构／字节／hash／签名前像向量，基础原语另有独立 MPT、bloom、Keccak 和恢复向量。
 
-实际本地验收使用 Windows amd64、Go 1.27.3（`GOTOOLCHAIN=local`）、Python 3.11.9：build、tidy、vet、公共 wire／协议生成新鲜度、architecture／test-inventory interlock、anvil 全仓纯编译、actionlint 通过；协议、对象和 typed 包普通／race 回归通过，adapter 整包 race 通过，subscription 整包 race 单独复验通过（441.728s），验证集成模块 `TestVerification` 的 race 两轮随机顺序通过。RLP 短 fuzz 97,376 次执行通过。最后的已准入区块投影变更另执行普通／race 定向回归。
+该历史阶段的本地验收使用 Windows amd64、Go 1.27.3（`GOTOOLCHAIN=local`）、Python 3.11.9：build、tidy、vet、公共 wire／协议生成新鲜度、architecture／test-inventory interlock、anvil 全仓纯编译、actionlint 通过；协议、对象和 typed 包普通／race 回归通过，adapter 整包 race 通过，subscription 整包 race 单独复验通过（441.728s），验证集成模块 `TestVerification` 的 race 两轮随机顺序通过。RLP 短 fuzz 97,376 次执行通过。最后的已准入区块投影变更另执行普通／race 定向回归。
 
-本地全仓门禁不是全绿：
+该历史阶段的本地全仓门禁不是全绿：
 
 - `go test ./...` 在 coder 实验适配器 `TestCoderMessageConnFailedSubscribeRetiresEvenAssociatedID/unanswered` 超时，并触发 facade `TestTransactionOneFaultingSourceKeepsDynamicQuorum` 的来源故障归属失败。两项均在未修改的 HEAD `25b0687e8995a5ed916260054b66d8a65a56bc6c` 独立归档副本上重现；后者 30 次重复可重现。没有删除、禁用或放宽原有测试。facade 其余整包回归通过。
 - 固定 golangci-lint 2.15.0 的全仓扫描剩余 40 项，均位于与 HEAD 字节一致的旧文件；新增和修改文件没有 lint 发现。
 - 固定 govulncheck v1.9.0 报告当前本机 Go 标准库 `GO-2026-6859`（扫描输出：Go 1.27.3 存在，1.27.4 修复）。本次没有修改全局 Go 安装或项目工具链版本。
 
-以上阻止宣称完整发布门禁通过，不改变本次协议隔离的生产依赖结果。未启动真实 Anvil 链或 provider 验收，也未发布。首次并行全包 race 曾用尽订阅包 10 分钟总时限，代表性大块 adapter 用例亦受并行负载影响；单独复跑 subscription 整包与 adapter 整包均通过，未扩大产品超时或预算。
+以上阻止该历史阶段宣称完整发布门禁通过，不改变当时协议隔离的生产依赖结果。未启动真实 Anvil 链或 provider 验收，也未发布。首次并行全包 race 曾用尽订阅包 10 分钟总时限，代表性大块 adapter 用例亦受并行负载影响；单独复跑 subscription 整包与 adapter 整包均通过，未扩大产品超时或预算。
 
 此前窄 geth 复用阶段的验收：78 项 Python 语义/来源测试、原语与对象/typed race、公开查询/广播定向测试、受影响订阅/adapter race、依赖门禁通过；定向 vet 成功、lint 0 issues、全仓纯编译成功。完整命令、测量与既有发布阻塞的区分见阶段记录第 15 节。以上历史记录不代替本次替换验收；当前依赖政策以本文“验证与维护”为准。
