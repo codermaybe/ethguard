@@ -9,8 +9,8 @@
 | `internal/spec`、`internal/executionapi`、`internal/wiregen`、`ethapi` | 既有 execution-apis 原始来源、审定 Overlay、RPC 生成规则与公开业务模型 |
 | `internal/protocolspec` | 固定执行协议参考原文、来源与依赖身份、许可证、选择清单及显式表示／兼容规则；原始材料不修改 |
 | `internal/protocolgen` | 离线提取官方结构、类型和表达式，检查覆盖及来源漂移，输出确定性的 Go 和审计产物 |
-| `internal/ethprotocol` | 生成的私有协议表示、编码／解析和必要的原生计算；不依赖 ethapi、RPC 或客户端业务类型；RLP 适配可使用限定 geth 原语 |
-| `internal/ethprotocol/rlp` | 固定 geth RLP 的字节／列表适配与项目接受政策；不拥有交易字段、fork 或 RPC 政策 |
+| `internal/ethprotocol` | 生成的私有协议表示、编码／解析和必要的原生计算；不依赖 ethapi、RPC、geth 或客户端业务类型 |
+| `internal/ethprotocol/rlp` | 仓库内 Go RLP 字节／列表编解码与项目接受政策；不拥有交易字段、fork 或 RPC 政策 |
 | `internal/ethobject` | 入口兼容、已选中 ethapi 分支到协议表示的投影、内容自洽和请求绑定；不重复解码为客户端方言 |
 | `ethadapter` | 公开 geth 类型与原生业务值转换、兼容错误交付；不决定原生接受域 |
 | `internal/testkit/protocoloracle` | 测试用客户端字节转换；只服务差分 fixture，不进入生产依赖图 |
@@ -48,13 +48,13 @@ Header 可选尾字段是历史表示合同；已支持的新字段应有对应�
 
 生成验证应包括来源身份、未知语法／字段／表达式漂移失败、确定性、产物新鲜度和生成后的编译。算法验证使用 EIP 明示向量、原语原项目材料和固定官方参考执行；geth 可以作为差分 oracle，不能作为唯一预期来源。官方 tests 仓库中由 geth t8n 填充的样例必须保留其生成元数据。
 
-消费者回归覆盖原始声明 hash、选中交易分支、签名数值与恢复的区别、请求绑定、Header optional presence、receipt root/status、sidecar identity、查询／广播错误阶段和订阅预算持有期。架构测试仅允许 `ethprotocol/rlp` 直接导入 geth RLP；核心完整依赖图只允许固定的 rlp、rlp/internal/rlpstruct、common/math 三包。任何闭包扩大需显式复审。adapter 和测试 oracle 保留各自 geth 使用范围。
+消费者回归覆盖原始声明 hash、选中交易分支、签名数值与恢复的区别、请求绑定、Header optional presence、receipt root/status、sidecar identity、查询／广播错误阶段和订阅预算持有期。架构测试禁止核心直接导入任何 geth 包，完整原生编译图同样禁止所有 geth 包，无 RLP 三包例外。adapter 和测试 oracle 保留各自 geth 使用范围，根 go.mod 的 geth 依赖保留。
 
 来源升级使用候选固定快照，先检查漂移与差异，再审定兼容规则、重新生成并运行独立向量及消费者合同。禁止自动追踪上游默认分支。具体基础原语的来源、实现政策与向量说明见 [protocol-primitives.md](protocol-primitives.md)。
 
 ## 本轮收敛政策与产物门禁
 
-2026-12-01 明确批准窄 geth 算法复用，替代绝对零导入政策；MPT/Bloom 暂保留有限自有实现，不新增源码收纳器或通用 Python 翻译系统。详见原语合同。生成器只承诺能保持语义的有限子集，来源摘要、人工审定与向量均不能冒充全程序证明。
+2026-12-01 本次变更恢复原生生产编译图零 geth：RLP 替换与现有 OrderedRoot 一起验收；Trie 性能优化单独提交，以同一组独立向量和固定基准区分收益。MPT/Bloom 保留有限自有实现，不新增源码收纳器或通用 Python 翻译系统。生成器只承诺能保持语义的有限子集，来源摘要、人工审定与向量均不能冒充全程序证明。
 
 交易 encoder 的装饰器、完整签名、导入绑定与派发结构均需检查，其完整身份进入审定 IR。签名 lowering 区分原始值、字节和 hash 上下文；嵌套 RLP 必须保留外层字节串编码，无法支持的上下文明确拒绝。变异验收包括重新审定后的正确翻译或拒绝，不能只证明摘要改变。
 
@@ -76,4 +76,4 @@ Header 可选尾字段是历史表示合同；已支持的新字段应有对应�
 
 以上阻止宣称完整发布门禁通过，不改变本次协议隔离的生产依赖结果。未启动真实 Anvil 链或 provider 验收，也未发布。首次并行全包 race 曾用尽订阅包 10 分钟总时限，代表性大块 adapter 用例亦受并行负载影响；单独复跑 subscription 整包与 adapter 整包均通过，未扩大产品超时或预算。
 
-本轮收敛后的验收：78 项 Python 语义/来源测试、原语与对象/typed race、公开查询/广播定向测试、受影响订阅/adapter race、依赖门禁通过；定向 vet 成功、lint 0 issues、全仓纯编译成功。完整命令、测量与既有发布阻塞的区分见阶段记录第 15 节。此前零导入与34项测试的记录仅属上一阶段，不能作为现行依赖政策。
+此前窄 geth 复用阶段的验收：78 项 Python 语义/来源测试、原语与对象/typed race、公开查询/广播定向测试、受影响订阅/adapter race、依赖门禁通过；定向 vet 成功、lint 0 issues、全仓纯编译成功。完整命令、测量与既有发布阻塞的区分见阶段记录第 15 节。以上历史记录不代替本次替换验收；当前依赖政策以本文“验证与维护”为准。

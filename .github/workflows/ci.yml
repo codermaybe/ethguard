@@ -176,7 +176,7 @@ jobs:
       - name: real Windows named pipe integration
         run: go test -race ./internal/transport/ipc -run '^TestWindowsNamedPipe' -count=1 -v
 
-  # Link-time gate: native execution excludes the peripheral adapter/client.
+  # Link-time gate: native execution excludes every geth package and ethadapter.
   # The adapter and differential oracle are explicit consumers of the core.
   linktime:
     name: native architecture and oracle isolation
@@ -187,12 +187,12 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: native execution graph excludes ethclient
+      - name: native execution graph excludes all geth packages
         run: |
           native_packages="$(go list -deps . ./internal/runtime ./internal/pool ./internal/rpcengine ./rpc ./ethapi ./internal/transport/wss)"
-          if grep -Eq 'go-ethereum/(ethclient|accounts/abi/bind)|ethguard/ethadapter' <<< "$native_packages"; then
-            echo "::error::the native execution graph links a peripheral geth adapter/client"
-            grep -E 'go-ethereum/(ethclient|accounts/abi/bind)|ethguard/ethadapter' <<< "$native_packages"
+          if grep -Eq '^github\.com/(ethereum/go-ethereum|codermaybe/ethguard/ethadapter)(/|$)' <<< "$native_packages"; then
+            echo "::error::the native execution graph links geth or ethadapter"
+            grep -E '^github\.com/(ethereum/go-ethereum|codermaybe/ethguard/ethadapter)(/|$)' <<< "$native_packages"
             exit 1
           fi
       - name: geth oracle stays in internal testkit

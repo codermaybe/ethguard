@@ -135,9 +135,8 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 		if isCorePackage(pkg.ImportPath) {
 			banDiagnosticImports(t, pkg, imports)
 			for imp := range imports {
-				if inPackageTree(imp, "github.com/ethereum/go-ethereum") &&
-					!(pkg.ImportPath == modulePath+"/internal/ethprotocol/rlp" && imp == "github.com/ethereum/go-ethereum/rlp") {
-					t.Errorf("core package %s imports %s; only the protocol RLP adapter may import the approved geth primitive", pkg.ImportPath, imp)
+				if inPackageTree(imp, "github.com/ethereum/go-ethereum") {
+					t.Errorf("core package %s imports %s; geth is confined to adapters and test oracles", pkg.ImportPath, imp)
 				}
 			}
 			for imp := range imports {
@@ -324,11 +323,10 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 	}
 }
 
-// TestDefaultBuildExcludesEthclient checks the complete native dependency graph.
-// Native entrypoints allow only the fixed RLP primitive closure. Client models,
-// networking, database code and ethadapter remain outside the core graph.
-func TestDefaultBuildExcludesEthclient(t *testing.T) {
-	out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", ".", "./internal/runtime", "./ethapi").Output()
+// TestDefaultBuildExcludesGeth checks the complete native dependency graph.
+// All geth packages and the peripheral ethadapter remain outside this graph.
+func TestDefaultBuildExcludesGeth(t *testing.T) {
+	out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", ".", "./internal/runtime", "./internal/pool", "./internal/rpcengine", "./rpc", "./ethapi", "./internal/transport/wss").Output()
 	if err != nil {
 		t.Fatalf("go list -deps root/runtime: %v", err)
 	}
@@ -337,15 +335,7 @@ func TestDefaultBuildExcludesEthclient(t *testing.T) {
 			t.Fatalf("the core dependency graph links ethadapter: %s", line)
 		}
 		if inPackageTree(line, "github.com/ethereum/go-ethereum") {
-			switch line {
-			case "github.com/ethereum/go-ethereum/rlp",
-				"github.com/ethereum/go-ethereum/rlp/internal/rlpstruct",
-				"github.com/ethereum/go-ethereum/common/math":
-				// Measured closure of geth v1.17.10 RLP. Any expansion requires
-				// an explicit primitive dependency review, not a prefix allowlist.
-			default:
-				t.Fatalf("the core dependency graph links unapproved geth package: %s", line)
-			}
+			t.Fatalf("the core dependency graph links geth package: %s", line)
 		}
 		if line == "github.com/coder/websocket" {
 			t.Fatal("the default build links the experimental coder WebSocket library")

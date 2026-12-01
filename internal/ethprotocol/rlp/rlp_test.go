@@ -10,6 +10,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	gethrlp "github.com/ethereum/go-ethereum/rlp"
 )
 
 func TestOfficialRLPGoldenVectors(t *testing.T) {
@@ -236,12 +238,202 @@ func TestParserResourceAndOwnershipRules(t *testing.T) {
 		t.Fatal("list accepted as bytes")
 	}
 }
+
+func TestCanonicalLengthTransitions(t *testing.T) {
+	// Prefixes are fixed format expectations, independent of either encoder.
+	for _, tc := range []struct {
+		length       int
+		stringPrefix string
+		listPrefix   string
+	}{
+		{0, "80", "c0"}, {1, "81", "c1"}, {55, "b7", "f7"},
+		{56, "b838", "f838"}, {255, "b8ff", "f8ff"},
+		{256, "b90100", "f90100"}, {65535, "b9ffff", "f9ffff"},
+		{65536, "ba010000", "fa010000"},
+	} {
+		t.Run(fmt.Sprint(tc.length), func(t *testing.T) {
+			payload := bytes.Repeat([]byte{0x80}, tc.length)
+			for _, list := range []bool{false, true} {
+				prefix := tc.stringPrefix
+				if list {
+					prefix = tc.listPrefix
+				}
+				header, err := hex.DecodeString(prefix)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := append(header, payload...)
+				got := EncodeBytes(payload)
+				if list {
+					got = EncodeList(payload)
+				}
+				if !bytes.Equal(got, want) {
+					t.Fatalf("list=%v: wrong prefix", list)
+				}
+				value, err := Parse(want)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if list {
+					items, err := value.List()
+					if err != nil || len(items) != tc.length {
+						t.Fatalf("list length: %d, %v", len(items), err)
+					}
+				} else if decoded, err := value.Bytes(); err != nil || !bytes.Equal(decoded, payload) {
+					t.Fatalf("string: %x, %v", decoded, err)
+				}
+			}
+		})
+	}
+}
+
+func TestMalformedLengthsAndDescendants(t *testing.T) {
+	for _, base := range []byte{0xb7, 0xf7} {
+		for width := 1; width <= 8; width++ {
+			prefix := base + byte(width)
+			for _, input := range [][]byte{
+				// Missing length bytes, zero-prefixed length, and a declared
+				// length that cannot fit in the actual input (or even an int).
+				append([]byte{prefix}, bytes.Repeat([]byte{0xff}, width-1)...),
+				append([]byte{prefix}, make([]byte, width)...),
+				append([]byte{prefix}, bytes.Repeat([]byte{0xff}, width)...),
+			} {
+				if _, err := Parse(input); !errors.Is(err, ErrInvalid) {
+					t.Fatalf("%x: want ErrInvalid, got %v", input, err)
+				}
+			}
+		}
+	}
+	for _, input := range [][]byte{
+		{0xb8, 0x37}, {0xf8, 0x37}, // Long form for a short payload.
+		{0xc3, 0x80, 0x81, 0x00},       // An invalid later child.
+		{0xc4, 0x80, 0xc2, 0x81, 0x00}, // An invalid grandchild.
+		{0xc2, 0x81, 0x80, 0x80},       // Trailing data outside the root.
+	} {
+		if _, err := Parse(input); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%x: want ErrInvalid, got %v", input, err)
+		}
+	}
+	// A valid deeply nested sibling cannot hide an invalid later descendant.
+	input := []byte{0xc2, 0x81, 0x00}
+	for depth := 1; depth < MaxDepth; depth++ {
+		input = EncodeList([]byte{0x80}, input)
+	}
+	if _, err := Parse(input); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("deep malformed descendant: %v", err)
+	}
+}
+
+func TestEncodingAndValueOwnership(t *testing.T) {
+	for _, input := range [][]byte{{0x01}, {0x80}, bytes.Repeat([]byte{0x81}, 56)} {
+		original := bytes.Clone(input)
+		encoded := EncodeBytes(input)
+		input[0] ^= 1
+		value, err := Parse(encoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decoded, err := value.Bytes()
+		if err != nil || !bytes.Equal(decoded, original) {
+			t.Fatal("encoder aliases its input", err)
+		}
+		encoded[len(encoded)-1] ^= 1
+		again, _ := value.Bytes()
+		if !bytes.Equal(again, original) {
+			t.Fatal("Parse aliases its input")
+		}
+	}
+	// EncodeList deliberately accepts already encoded bytes without checking
+	// them. It still returns fresh storage, even for invalid child encodings.
+	item := []byte{0x81, 0x00}
+	encoded := EncodeList(item)
+	item[1] = 0x80
+	if !bytes.Equal(encoded, []byte{0xc2, 0x81, 0x00}) {
+		t.Fatal("EncodeList validated or aliased its items")
+	}
+
+	value, err := Parse([]byte{0xc3, 0x82, 0x01, 0x00})
+	if err != nil {
+		t.Fatal(err)
+	}
+	children, _ := value.List()
+	number, _ := children[0].BigInt(0)
+	number.SetUint64(0)
+	again, _ := children[0].BigInt(0)
+	if again.Uint64() != 256 {
+		t.Fatal("BigInt aliases Value storage")
+	}
+	children[0] = Value{}
+	children, _ = value.List()
+	if got, err := children[0].Uint64(); err != nil || got != 256 {
+		t.Fatal("List aliases its returned children", got, err)
+	}
+	large := new(big.Int).Lsh(big.NewInt(1), 128)
+	encoded = EncodeBig(large)
+	large.SetUint64(0)
+	value, _ = Parse(encoded)
+	again, _ = value.BigInt(0)
+	if again.BitLen() != 129 {
+		t.Fatal("EncodeBig aliases its integer")
+	}
+
+	var zero Value
+	_, bytesErr := zero.Bytes()
+	_, listErr := zero.List()
+	_, uintErr := zero.Uint64()
+	_, bigErr := zero.BigInt(0)
+	for _, err := range []error{bytesErr, listErr, uintErr, bigErr} {
+		if !errors.Is(err, ErrInvalid) {
+			t.Fatalf("zero Value: want ErrInvalid, got %v", err)
+		}
+	}
+}
+
+// referenceValidate retains the previous geth adapter's acceptance oracle for
+// differential fuzzing. Fixed official vectors remain the primary expectations.
+func referenceValidate(input []byte, depth int) ([]byte, error) {
+	kind, content, rest, err := gethrlp.Split(input)
+	if err != nil {
+		return nil, ErrInvalid
+	}
+	if kind == gethrlp.List {
+		if depth >= MaxDepth {
+			return nil, ErrLimit
+		}
+		for len(content) != 0 {
+			content, err = referenceValidate(content, depth+1)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	return rest, nil
+}
+
 func FuzzParse(f *testing.F) {
-	for _, s := range [][]byte{{0x80}, {0xc0}, {0xc2, 0x01, 0x02}, {0xbf, 0xff}, {0x81, 0x00}} {
+	for _, s := range [][]byte{{0x80}, {0xc0}, {0xc2, 0x01, 0x02}, {0xbf, 0xff}, {0x81, 0x00},
+		{0xbf, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff},
+		append([]byte{0xf8, 0x38}, bytes.Repeat([]byte{0x80}, 56)...),
+	} {
 		f.Add(s)
 	}
+	nested := []byte{0x80}
+	for depth := 0; depth < MaxDepth; depth++ {
+		nested = EncodeList(nested)
+	}
+	f.Add(nested)
+	f.Add(EncodeList(nested))
 	f.Fuzz(func(t *testing.T, input []byte) {
 		v, err := Parse(input)
+		rest, referenceErr := referenceValidate(input, 0)
+		if referenceErr == nil && len(rest) != 0 {
+			referenceErr = ErrInvalid
+		}
+		if (err == nil) != (referenceErr == nil) ||
+			errors.Is(err, ErrInvalid) != errors.Is(referenceErr, ErrInvalid) ||
+			errors.Is(err, ErrLimit) != errors.Is(referenceErr, ErrLimit) {
+			t.Fatalf("acceptance changed: native=%v reference=%v input=%x", err, referenceErr, input)
+		}
 		if err != nil {
 			return
 		}

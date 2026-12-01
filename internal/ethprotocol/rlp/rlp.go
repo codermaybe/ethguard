@@ -1,6 +1,6 @@
-// Package rlp adapts the fixed geth RLP primitive to byte strings and lists.
+// Package rlp encodes and validates canonical RLP byte strings and lists.
 // Protocol field order, integer widths and acceptance policy belong to callers.
-// No geth model, reflection-based struct codec or JSON decoder is exposed.
+// The byte format follows the pinned ethereum-rlp reference in protocolspec.
 package rlp
 
 import (
@@ -8,8 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
-
-	gethrlp "github.com/ethereum/go-ethereum/rlp"
 )
 
 // MaxDepth bounds parser stack use. It is local resource policy, not an
@@ -23,15 +21,25 @@ var (
 
 // EncodeBytes returns a fresh canonical byte-string encoding.
 func EncodeBytes(value []byte) []byte {
-	out := gethrlp.NewEncoderBuffer(nil)
-	out.WriteBytes(value)
-	result := out.ToBytes()
-	_ = out.Flush() // A nil destination only releases the encoder buffer.
-	return result
+	if len(value) == 1 && value[0] < 0x80 {
+		return []byte{value[0]}
+	}
+	out, start := encodingBuffer(len(value), 0x80)
+	copy(out[start:], value)
+	return out
 }
 
 // EncodeUint64 encodes a nonnegative integer in its shortest representation.
-func EncodeUint64(value uint64) []byte { return gethrlp.AppendUint64(nil, value) }
+func EncodeUint64(value uint64) []byte {
+	var buf [8]byte
+	start := len(buf)
+	for value != 0 {
+		start--
+		buf[start] = byte(value)
+		value >>= 8
+	}
+	return EncodeBytes(buf[start:])
+}
 
 // EncodeBig treats nil as zero. Negative values panic: callers validate
 // untrusted integers before using the private protocol encoder.
@@ -42,25 +50,54 @@ func EncodeBig(value *big.Int) []byte {
 	if value.Sign() < 0 {
 		panic("rlp: cannot encode a negative integer")
 	}
-	out := gethrlp.NewEncoderBuffer(nil)
-	out.WriteBigInt(value)
-	result := out.ToBytes()
-	_ = out.Flush()
-	return result
+	if value.BitLen() <= 64 {
+		return EncodeUint64(value.Uint64())
+	}
+	out, start := encodingBuffer((value.BitLen()-1)/8+1, 0x80)
+	value.FillBytes(out[start:])
+	return out
 }
 
 // EncodeList wraps already encoded items, without re-encoding or validating
 // them. Only the protocol codec chooses their order and representation.
 func EncodeList(items ...[]byte) []byte {
-	out := gethrlp.NewEncoderBuffer(nil)
-	list := out.List()
+	length := 0
 	for _, item := range items {
-		_, _ = out.Write(item)
+		if len(item) > int(^uint(0)>>1)-length {
+			panic("rlp: encoded list is too large")
+		}
+		length += len(item)
 	}
-	out.ListEnd(list)
-	result := out.ToBytes()
-	_ = out.Flush()
-	return result
+	out, start := encodingBuffer(length, 0xc0)
+	for _, item := range items {
+		start += copy(out[start:], item)
+	}
+	return out
+}
+
+// encodingBuffer allocates the final output and writes its string/list prefix.
+// length comes from actual bytes or an already validated integer, never from
+// an untrusted length prefix. Check the addition before allocating.
+func encodingBuffer(length int, base byte) ([]byte, int) {
+	prefix := 1
+	if length >= 56 {
+		for n := length; n != 0; n >>= 8 {
+			prefix++
+		}
+	}
+	if length > int(^uint(0)>>1)-prefix {
+		panic("rlp: encoded value is too large")
+	}
+	out := make([]byte, prefix+length)
+	if prefix == 1 {
+		out[0] = base + byte(length)
+	} else {
+		out[0] = base + 55 + byte(prefix-1)
+		for i, n := prefix-1, length; i > 0; i, n = i-1, n>>8 {
+			out[i] = byte(n)
+		}
+	}
+	return out, prefix
 }
 
 // Value owns an immutable canonical encoding. A zero Value is invalid.
@@ -81,11 +118,11 @@ func Parse(input []byte) (Value, error) {
 }
 
 func validate(input []byte, depth int) ([]byte, error) {
-	kind, content, rest, err := gethrlp.Split(input)
+	list, content, rest, err := split(input)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
+		return nil, err
 	}
-	if kind == gethrlp.List {
+	if list {
 		if depth >= MaxDepth {
 			return nil, fmt.Errorf("%w: nesting exceeds %d", ErrLimit, MaxDepth)
 		}
@@ -99,21 +136,74 @@ func validate(input []byte, depth int) ([]byte, error) {
 	return rest, nil
 }
 
+// split returns the first item's payload and the remaining input. It checks
+// canonical prefixes and bounds before slicing; validate checks descendants.
+func split(input []byte) (list bool, content, rest []byte, err error) {
+	if len(input) == 0 {
+		return false, nil, nil, fmt.Errorf("%w: empty input", ErrInvalid)
+	}
+	tag := input[0]
+	if tag < 0x80 {
+		return false, input[:1], input[1:], nil
+	}
+	list = tag >= 0xc0
+	base := byte(0x80)
+	if list {
+		base = 0xc0
+	}
+	width := int(tag - base)
+	start, length := 1, uint64(width)
+	if width > 55 {
+		width -= 55 // RLP length-of-length is at most eight bytes.
+		if width > len(input)-1 {
+			return false, nil, nil, fmt.Errorf("%w: truncated length", ErrInvalid)
+		}
+		if input[1] == 0 {
+			return false, nil, nil, fmt.Errorf("%w: length has leading zero", ErrInvalid)
+		}
+		start += width
+		length = 0
+		for _, b := range input[1:start] {
+			length = length<<8 | uint64(b)
+		}
+		if length < 56 {
+			return false, nil, nil, fmt.Errorf("%w: unnecessary long prefix", ErrInvalid)
+		}
+	}
+	// Compare without adding or converting the untrusted uint64 length. A
+	// successful comparison proves that both int(length) and start+length fit,
+	// on 32-bit platforms as well as 64-bit ones.
+	if length > uint64(len(input)-start) {
+		return false, nil, nil, fmt.Errorf("%w: truncated payload", ErrInvalid)
+	}
+	end := start + int(length)
+	if !list && length == 1 && input[start] < 0x80 {
+		return false, nil, nil, fmt.Errorf("%w: unnecessary string prefix", ErrInvalid)
+	}
+	return list, input[start:end], input[end:], nil
+}
+
 // List returns direct children, preserving their validated encoding.
 func (v Value) List() ([]Value, error) {
-	content, _, err := gethrlp.SplitList(v.raw)
+	list, content, _, err := split(v.raw)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
+		return nil, err
 	}
-	count, err := gethrlp.CountValues(content)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
+	if !list {
+		return nil, fmt.Errorf("%w: expected list", ErrInvalid)
+	}
+	count := 0
+	for rest := content; len(rest) != 0; count++ {
+		_, _, rest, err = split(rest)
+		if err != nil {
+			return nil, err
+		}
 	}
 	result := make([]Value, 0, count)
 	for len(content) != 0 {
-		_, _, rest, err := gethrlp.Split(content)
+		_, _, rest, err := split(content)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
+			return nil, err
 		}
 		end := len(content) - len(rest)
 		result = append(result, Value{raw: content[:end:end]})
@@ -123,19 +213,34 @@ func (v Value) List() ([]Value, error) {
 }
 
 func (v Value) Bytes() ([]byte, error) {
-	content, _, err := gethrlp.SplitString(v.raw)
+	content, err := v.stringBytes()
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
+		return nil, err
 	}
 	return bytes.Clone(content), nil
 }
 
 func (v Value) Uint64() (uint64, error) {
-	value, _, err := gethrlp.SplitUint64(v.raw)
+	content, err := v.integer(64)
 	if err != nil {
-		return 0, fmt.Errorf("%w: %v", ErrInvalid, err)
+		return 0, err
+	}
+	var value uint64
+	for _, b := range content {
+		value = value<<8 | uint64(b)
 	}
 	return value, nil
+}
+
+func (v Value) stringBytes() ([]byte, error) {
+	list, content, _, err := split(v.raw)
+	if err != nil {
+		return nil, err
+	}
+	if list {
+		return nil, fmt.Errorf("%w: expected byte string", ErrInvalid)
+	}
+	return content, nil
 }
 
 // BigInt checks minimal unsigned representation and optional bit width.
@@ -152,9 +257,9 @@ func (v Value) integer(maxBits int) ([]byte, error) {
 	if maxBits < 0 {
 		return nil, fmt.Errorf("%w: negative integer width", ErrInvalid)
 	}
-	b, _, err := gethrlp.SplitString(v.raw)
+	b, err := v.stringBytes()
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
+		return nil, err
 	}
 	if len(b) > 0 && b[0] == 0 {
 		return nil, fmt.Errorf("%w: integer has leading zero", ErrInvalid)
