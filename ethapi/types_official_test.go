@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"reflect"
+	"sync"
 	"testing"
 
 	"github.com/codermaybe/ethguard/ethapi"
@@ -57,17 +58,38 @@ func generatedResultParsers() map[string]resultParser {
 	}
 }
 
-func officialResultSchemas(t *testing.T) map[string]any {
-	t.Helper()
+// Both schema views are immutable; retain the original source as an independent
+// oracle while assembling the effective overlay only once across these tests.
+var parsedOfficialResultSchemas = sync.OnceValues(func() (map[string]any, error) {
 	var methods struct {
 		Results map[string]any `json:"results"`
 	}
 	methodDecoder := json.NewDecoder(bytes.NewReader(spec.MethodsJSON()))
 	methodDecoder.UseNumber()
 	if err := methodDecoder.Decode(&methods); err != nil {
+		return nil, err
+	}
+	return methods.Results, nil
+})
+
+func officialResultSchemas(t *testing.T) map[string]any {
+	t.Helper()
+	schemas, err := parsedOfficialResultSchemas()
+	if err != nil {
 		t.Fatal(err)
 	}
-	return methods.Results
+	return schemas
+}
+
+var parsedEffectiveOfficialBundle = sync.OnceValues(executionapi.Read)
+
+func officialEffectiveBundle(t *testing.T) executionapi.Bundle {
+	t.Helper()
+	bundle, err := parsedEffectiveOfficialBundle()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bundle
 }
 
 // Source conformance is exercised in internal/spec/conformance. This test
@@ -80,9 +102,19 @@ func TestGeneratedOfficialResultsPreserveContentAndSchema(t *testing.T) {
 	transactionTypes := map[string]bool{}
 	blockShapes := map[string]bool{}
 	schemas := officialResultSchemas(t)
-	effective, err := executionapi.Read()
-	if err != nil {
-		t.Fatal(err)
+	effective := officialEffectiveBundle(t)
+	// The resolved schema is immutable across vectors. Decode it once per
+	// method, while retaining every vector's independent source validation,
+	// declared-field projection and generated result assertions below.
+	effectiveSchemas := make(map[string]any, len(effective.Results))
+	for method, raw := range effective.Results {
+		var schema any
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.UseNumber()
+		if err := decoder.Decode(&schema); err != nil {
+			t.Fatalf("%s effective schema: %v", method, err)
+		}
+		effectiveSchemas[method] = schema
 	}
 	vectors := officialVectors(t)
 	counts := conformance.CountVectors(vectors)
@@ -131,13 +163,7 @@ func TestGeneratedOfficialResultsPreserveContentAndSchema(t *testing.T) {
 				}
 			})
 			t.Run("effective-generated-roundtrip", func(t *testing.T) {
-				var schema any
-				decoder := json.NewDecoder(bytes.NewReader(effective.Results[vector.Method]))
-				decoder.UseNumber()
-				if err := decoder.Decode(&schema); err != nil {
-					t.Fatal(err)
-				}
-				assertOfficialRoundTrip(t, parse, schema, vector.Result)
+				assertOfficialRoundTrip(t, parse, effectiveSchemas[vector.Method], vector.Result)
 			})
 		})
 	}
@@ -167,20 +193,12 @@ func TestGeneratedOfficialResultsPreserveContentAndSchema(t *testing.T) {
 
 func assertOfficialRoundTrip(t *testing.T, parse resultParser, schema any, raw json.RawMessage) json.RawMessage {
 	t.Helper()
-	expected, err := declaredResultProjection(schema, raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return assertOfficialProjectionRoundTrip(t, parse, schema, raw, expected)
-}
-
-func assertOfficialProjectionRoundTrip(t *testing.T, parse resultParser, schema any, raw, expected json.RawMessage) json.RawMessage {
-	t.Helper()
 	if schema == nil {
 		t.Fatal("missing official result schema")
 	}
-	if err := conformance.ValidateResult(schema, raw); err != nil {
-		t.Fatalf("input is not an official schema shape: %v", err)
+	expected, err := declaredResultProjection(schema, raw)
+	if err != nil {
+		t.Fatal(err)
 	}
 	value, err := parse(raw)
 	if err != nil {
@@ -295,10 +313,7 @@ func TestGeneratedOptionalNullableFieldsPreserveAbsentNullAndValue(t *testing.T)
 
 func TestGeneratedGetLogsAdmitsReviewedUnionOverlap(t *testing.T) {
 	source := officialResultSchemas(t)["eth_getLogs"]
-	effective, err := executionapi.Read()
-	if err != nil {
-		t.Fatal(err)
-	}
+	effective := officialEffectiveBundle(t)
 	var schema any
 	if err := json.Unmarshal(effective.Results["eth_getLogs"], &schema); err != nil {
 		t.Fatal(err)

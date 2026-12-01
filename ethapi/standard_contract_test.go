@@ -7,15 +7,11 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/executionapi"
 	"github.com/codermaybe/ethguard/internal/spec/conformance"
 )
 
 func TestGeneratedConstructorsMatchEffectiveSchemas(t *testing.T) {
-	bundle, err := executionapi.Read()
-	if err != nil {
-		t.Fatal(err)
-	}
+	bundle := officialEffectiveBundle(t)
 	schemas := make(map[string]map[string]any)
 	for method, raw := range bundle.Results {
 		var schema map[string]any

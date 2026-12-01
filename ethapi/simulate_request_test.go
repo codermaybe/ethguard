@@ -8,23 +8,19 @@ import (
 
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/ethcodec"
-	"github.com/codermaybe/ethguard/internal/executionapi"
 	"github.com/codermaybe/ethguard/internal/spec"
 	"github.com/codermaybe/ethguard/internal/spec/conformance"
 )
 
 func TestSimulateGeneratedRequestsPreserveAllOfficialPayloads(t *testing.T) {
-	bundle, err := executionapi.Read()
-	if err != nil {
-		t.Fatal(err)
-	}
+	bundle := officialEffectiveBundle(t)
 	var schema any
 	if err := json.Unmarshal(bundle.Requests["eth_simulateV1"][0].Schema, &schema); err != nil {
 		t.Fatal(err)
 	}
 	total, results, errors, unknown := 0, 0, 0, 0
 	evidence := spec.VectorsFS()
-	err = fs.WalkDir(evidence, "vectors/eth_simulateV1", func(name string, entry fs.DirEntry, walkErr error) error {
+	err := fs.WalkDir(evidence, "vectors/eth_simulateV1", func(name string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}

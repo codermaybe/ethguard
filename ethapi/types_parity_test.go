@@ -7,6 +7,7 @@ package ethapi_test
 import (
 	"bytes"
 	"encoding/json"
+	"sync"
 	"testing"
 
 	"github.com/codermaybe/ethguard/ethapi"
@@ -19,9 +20,16 @@ import (
 	"github.com/codermaybe/ethguard/internal/spec/conformance"
 )
 
-func officialVectors(t *testing.T) []conformance.Vector {
+// Parse the immutable embedded corpus once. In particular, selecting a receipt
+// fixture must not repeatedly decode the unrelated 21 MB logs vector. Helpers
+// below give each caller its own mutable bytes so fixture edits stay isolated.
+var parsedOfficialVectors = sync.OnceValues(func() ([]conformance.Vector, error) {
+	return conformance.ReadVectors(spec.VectorsFS())
+})
+
+func readOfficialVectors(t *testing.T) []conformance.Vector {
 	t.Helper()
-	vectors, err := conformance.ReadVectors(spec.VectorsFS())
+	vectors, err := parsedOfficialVectors()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,20 +39,62 @@ func officialVectors(t *testing.T) []conformance.Vector {
 	return vectors
 }
 
+func cloneOfficialVector(vector conformance.Vector) conformance.Vector {
+	vector.Request = bytes.Clone(vector.Request)
+	vector.Result = bytes.Clone(vector.Result)
+	vector.Error = bytes.Clone(vector.Error)
+	return vector
+}
+
+func officialVectors(t *testing.T) []conformance.Vector {
+	t.Helper()
+	vectors := readOfficialVectors(t)
+	results := make([]conformance.Vector, len(vectors))
+	for i, vector := range vectors {
+		results[i] = cloneOfficialVector(vector)
+	}
+	return results
+}
+
 // resultVectors selects exact methods and keeps null results distinct from
 // error responses. Full path plus pair index is retained in every test name.
 func resultVectors(t *testing.T, method string) []conformance.Vector {
 	t.Helper()
 	var results []conformance.Vector
-	for _, vector := range officialVectors(t) {
+	for _, vector := range readOfficialVectors(t) {
 		if vector.Method == method && vector.Error == nil {
-			results = append(results, vector)
+			results = append(results, cloneOfficialVector(vector))
 		}
 	}
 	if len(results) == 0 {
 		t.Fatalf("no successful official vectors for %s", method)
 	}
 	return results
+}
+
+func TestResultVectorsOwnFixtureBytes(t *testing.T) {
+	const method = "eth_getTransactionReceipt"
+	first := resultVectors(t, method)
+	second := resultVectors(t, method)
+	if len(first) != len(second) {
+		t.Fatal("cached fixture selection changed")
+	}
+	for i := range first {
+		request, result := bytes.Clone(second[i].Request), bytes.Clone(second[i].Result)
+		if len(request) == 0 || len(result) == 0 {
+			t.Fatalf("%s: missing request or result", first[i].Identity())
+		}
+		first[i].Request[0] ^= 1
+		first[i].Result[0] ^= 1
+		if !bytes.Equal(second[i].Request, request) || !bytes.Equal(second[i].Result, result) {
+			t.Fatalf("%s: fixture selections share mutable bytes", first[i].Identity())
+		}
+	}
+	for i, vector := range resultVectors(t, method) {
+		if !bytes.Equal(vector.Request, second[i].Request) || !bytes.Equal(vector.Result, second[i].Result) {
+			t.Fatalf("%s: caller mutation changed the cached corpus", vector.Identity())
+		}
+	}
 }
 
 // An official success must independently succeed on each side. Two errors do

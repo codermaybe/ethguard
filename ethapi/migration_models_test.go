@@ -148,10 +148,7 @@ func TestHeaderModelRequiresDifficultyAndPreservesForkFields(t *testing.T) {
 }
 
 func TestTransactionStableModelsRetainPendingContextIsolation(t *testing.T) {
-	vectors, err := conformance.ReadVectors(spec.VectorsFS())
-	if err != nil {
-		t.Fatal(err)
-	}
+	vectors := resultVectors(t, "eth_getTransactionByHash")
 	covered := map[string]bool{}
 	for _, v := range vectors {
 		if v.Method != "eth_getTransactionByHash" || v.Error != nil || bytes.Equal(bytes.TrimSpace(v.Result), []byte("null")) {
