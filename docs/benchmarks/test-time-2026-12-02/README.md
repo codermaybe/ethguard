@@ -71,9 +71,9 @@ go test -race -overlay OVERLAY ./internal/verification/integration \
 | head reconnect/TTL/reorg | 12 个窗口，528h 虚拟时间、37 次 FIFO 交付；旧 generation 无法提交且 Release 一次；慢消费仍保留往返 reorg；历史节点/预算平台；每代 Unsubscribe 一次；Close 后不重启、不交付，预算归零。保留峰值 26,473 bytes。 |
 | logs timeout/retry/Close | 8 个窗口、744h 虚拟时间；timeout 与 retry 的前1ns/到点边界；超时 slot 回收、成功与超时审计归属、历史 proof 平台；末尾请求忽略取消延迟退出，Close 必须等待，迟到成功不得交付，双方预算归零。保留峰值 18,504 bytes。 |
 | receipt 总期限 | nil/zero 默认20s、显式期限、较早 parent；广播可占用一小时虚拟时间但不消耗 receipt 预算；保留 NotFound 轮次，超时错误不混入历史业务结论。 |
-| 真实 WSS owner | owned/coder 各完成4次真实 TCP 切断/恢复；同 socket unary 不触发重拨；慢消费者真实积压2条通知并因 backpressure 终止，不影响 owner/unary；关闭后的未释放通知、字节、在途请求均为0。逐轮 GC 指标是观测，不设环境敏感的固定 heap/goroutine 门槛。 |
+| 真实 WSS owner | owned/coder 各完成1000次真实 TCP 切断/恢复，同一 pool/Source/owner 贯穿全部窗口；首尾验证慢消费隔离，中间逐轮确认 head 后切断真实 socket；pending 业务不重播、same-socket unary 不触发重拨；关闭后的未释放通知、字节、在途请求均为0。默认3轮及显式4轮仍逐轮覆盖 pending 与慢消费。 |
 
-真实 WSS 短验收主体 1.11s，包含 race 收尾 2.133s。连接期间两个后端各13个 goroutine；关闭后4个；堆观测详见测试输出的 `backend_soak.resources`。此短跑证明事件与释放合同，不代表已运行两小时或外部 provider 长跑。
+千轮主体 owned 12.00s、coder 12.29s，包 race elapsed 25.349s；每后端1001次连接、1002次head、1000个自然终止。因重订阅可先命中旧socket，观测到2000次订阅尝试及最终epoch=2000；断言恢复的是下一物理连接，而非错误要求epoch连续。连接期间资源采样均为13个goroutine，关闭后4个。GC后堆包含增长中的dial/terminal证据，不能据此声称heap平台或无泄漏；精确资源断言使用通知所有权及inflight计数。此结果不替代两小时或外部provider长跑。
 
 ## 定向复跑
 
@@ -127,38 +127,63 @@ ethapi 最后定向 race QA 11.591s：728 子测试，包括184个 original-sour
 
 用例累计约减少77.5%；含构建的墙钟时间没有改善，不能据此宣称总反馈同幅提速。Head 保留 FIFO 版本、ErrAuditTimeout 和 ReasonGateExpired；新增50ms−1ns/50ms两侧检查。Logs 保留完整 head audit、两条 ContentRequestUnfinished、终止先于 supplier join、Close 双预算归零；新增30ms−1ns/30ms两侧检查。
 
-## 验收状态与资源安排
+## 代表性 fixture 的重复计算
 
-用户要求等待 CPU 空闲窗口后再做剩余总验收。已停止未完成的全仓 race，不再启动编译/测试；不能把部分包结果当作全仓通过。以下结果仅记录已完成命令。
+保留每块240笔交易、720条logs、原链与fork各20块及全部重组/并发/预算断言。复用各分支已签名payload及其共识承诺；各块仍生成独立header、交易对象、receipt/log maps和位置字段。新增变异与并发消费者断言，防止跨块共享可变对象。签名次数从42×240降为2×240。
 
-| 检查 | 已观测结果 |
-|---|---|
-| integration 取消顺序、虚拟总期限、原 root evidence | `-race -count=2 -cpu=1,4`，14.374s，通过；默认期限跨200个轮询间隔，保留 NotFound 历史。 |
-| 关键取消/生命周期重复 | integration 与 subscription 的三个关键用例，`-race -count=5 -cpu=1,2,4,8`，各20次；包分别4.413s/7.777s，通过。 |
-| gofmt（全部修改 Go 文件）、go mod tidy -diff | 通过。 |
-| ethapi 完整包 race（无 -skip） | 中止前已完整通过，98.145s；包括21MB no-topics及全部官方向量。历史约233s不是同机独立空闲对照，不计算严格包加速比。 |
-| go vet ./...、go build ./... | 通过。 |
-| go test -tags anvil -run '^$' ./... | 通过；仅编译，没有启动真实链。 |
-| wire 类型及审计生成新鲜度 | 两项逐字节一致，通过。 |
-| protocolgen --check / unittest | 默认 python3 为3.12.3，生成器要求3.11.x，因此拒绝；30项已运行，2个 setUpClass 错误。没有更改生成器门禁来绕过版本约束。 |
-| govulncheck v1.9.0 | 0个可达漏洞；8个仅 required module 公告。 |
-| 全仓 lint | 既有报告记录40项失败；本轮未为确认既有失败重跑，也未修改无关告警。不能声称完整发布门禁全绿。 |
-| 全仓 race、完整包前后计时、验证专项 gate、1000轮真实长跑 | 尚未完成验收；全仓 race 按用户资源安排主动中止，等待空闲窗口。 |
+缩小microbench为1块、12笔交易、36条logs，race、300ms；只比较fixture构造，不冒充完整订阅性能：
 
-中止时已完成28个有测试包，均为 pass；subscription 与 integration 尚无完整包结论，因此不输出它们的“改造后包耗时”。没有本轮任务启动的 Go、compile、link 或测试进程遗留。完整包 JSON 与定向 JSON 保存在 `/tmp/ethguard-time-audit/`，原始审计数据不混入源码。
+| 构造路径 | ms/op | B/op | allocs/op |
+|---|---:|---:|---:|
+| 修改前 | 9.061 | 552111 | 4807 |
+| 修改后，包含template构造 | 7.758 | 493536 | 4177 |
+| 修改后，复用template | 5.847 | 362822 | 3083 |
 
-构建层曾阻塞于 `/data/devtools` FUSE 上的 Go cache `open/stat`，SIGQUIT 栈指向 `cmd/go/internal/cache`；改用 `GOCACHE=/tmp/ethguard-go-cache GOTMPDIR=/tmp/ethguard-go-tmp` 后定向命令完成。原全仓慢基线、构建等待、实际测试 elapsed 必须分开解释。
+复用路径microbench降低约35.5%。最后一次完整代表性测试通过：logs 145.84s、receipts 163.66s、父测试315.27s、包316.339s。该运行与其他验收并行，首次全仓同例264.92s；完整用例没有观测到提速，不能将microbench收益外推。主要开销仍是每轮真实内容验证，虚拟时钟不会消除CPU运算。fixture内容及所有权定向race 6.049s通过；最后调用者补集13.134s通过。
 
-空闲窗口建议串行执行，避免与其他项目争抢 CPU：
+```sh
+go test -race ./internal/subscription \
+  -run '^TestDefaultsRepresentativeContinuousAndTwentyBlockReorg$' \
+  -count=1 -timeout=8m
+go test -race ./internal/subscription \
+  -skip '^TestDefaultsRepresentativeContinuousAndTwentyBlockReorg$' \
+  -count=1 -timeout=30s
+```
+
+两段覆盖整个subscription包，但分别含race收尾，不能相加后声称一次完整包elapsed。完整包复跑不要使用本轮首次全仓的5m总期限；此CPU-heavy用例自身即可超过5m。
+
+## 最终验收结果与限制
+
+恢复 CPU 空闲窗口后执行：
 
 ```sh
 export GOCACHE=/tmp/ethguard-go-cache GOTMPDIR=/tmp/ethguard-go-tmp
-ETHGUARD_REQUIRE_COMPLETE=1 go test -race -json -count=1 -p=1 ./... > race.json
-go test ./internal/verification/integration -run '^TestVerification' -race -count=2 -shuffle=on
-# 使用已安装且满足仓库要求的 Python 3.11，不要绕过版本检查。
-python3.11 internal/protocolgen/generate.py --check
-python3.11 -m unittest discover -s internal/protocolgen -p 'test_*.py'
-# 真实1000轮长跑命令见上；外部 provider 与 Windows named pipe另排环境。
+ETHGUARD_REQUIRE_COMPLETE=1 go test -race -json -count=1 -p=1 -timeout=5m ./... > full-race-final.json
 ```
 
-`-p=1` 是资源友好的建议命令，不与历史 `-p=2` 包耗时混作严格对照。所有代码变更在最后修改后均有定向 race 结果；延期的是总验收，不是未检查的代码交付。
+该次完整调用退出1：63包pass、14包无测试/skip、1包失败，invocation wall 825s。subscription 在总期限300s处超时；不是全仓通过。其最慢代表性测试已完成264.92s，随后卡在 `TestContentCloseJoinsInFlightTransferAndPreservesCauseOnly` 的 `synctest.Wait`：Close等待的mutex不是durable blocking，Wait无法建立静止点。
+
+修复只改测试事件顺序：在Close取消切点释放目的预算预留；Close返回后先断言双方预算归零，再独立join Next，不用真实负等待，也不在mutex等待期间调用Wait。`-race -count=20 -cpu=1,2,4,8`，80次、1.084s通过。用临时overlay移除生产Close的transfer join，两种分支在0.017s内稳定失败，残留source预算分别436/100 bytes；生产实现未改。
+
+| 检查 | 已观测结果 |
+|---|---|
+| ethapi完整包race，无-skip | 74.742s；official父测试50.21s，logs protected parity 17.97s；包含21MB no-topics及全部官方向量。 |
+| integration完整包race | 81.409s；取消两种顺序0.21s，原root evidence 0.15s，虚拟receipt总期限2.52s。 |
+| subscription修复后分段全覆盖 | 完整规模代表性测试父项315.27s、定向包316.339s；其余调用者补集13.134s通过。不是一次完整包elapsed，未缩减240tx/720logs/20-block reorg规模。 |
+| 验证专项 | `ETHGUARD_REQUIRE_COMPLETE=1 go test -race ./internal/verification/integration -run '^TestVerification' -count=2 -shuffle=on -timeout=2m`，95.909s通过；shuffle种子1796144790884624346。 |
+| 关键取消/生命周期重复 | 已完成`-race -count=5 -cpu=1,2,4,8`，每例20次；integration/subscription包分别4.413s/7.777s。 |
+| 真实WSS千轮 | 同一Source/owner，owned/coder各1000次cut；包25.349s通过；另4轮原密集故障模式和32轮受控模式均通过。 |
+| 增量lint，最后代码汇合后 | golangci-lint 2.15.0，默认及anvil各0 issues；`--new-from-rev=2e0763bfca --concurrency 1`，保留原规则与tests。这是增量诊断，不是全仓既有告警清零。 |
+| 协议生成新鲜度 | Python 3.11.18，11 roots / 6 signing expressions / 2 sidecar layouts，检查通过。 |
+| Python协议单测 | 首次78项中77通过；1项因PATH的Go1.25.3与`GOTOOLCHAIN=local`拒绝模块Go1.26.11。将实际Go1.26.11 bin置于PATH后，仅重跑该失败项，1.933s通过。未绕过版本门禁。 |
+| 既有已完成门禁 | gofmt、go mod tidy -diff、go vet、go build、anvil仅编译、wire类型及审计生成逐字节一致；govulncheck v1.9.0为0可达漏洞、8个仅required-module公告。 |
+| 已知限制 | 既有全仓lint有40项失败，不重复确认、不修无关告警；未启动真实Anvil链、外部provider或Windows named pipe。 |
+
+历史重点包约462s/233s/108s与上述执行的并发参数/环境不同，不能计算严格包加速比。相同Go/架构和同命令的定向前后对照见前两节。全仓race已执行过一次，失败根因修复后只补跑受影响用例和调用者；没有再消耗一次全仓调用，也不声称最终树有一次单命令全仓全绿记录。
+
+32轮旧真实夹具曾在40s外部期限处失败：每轮故意失败的unary会使生产adaptive pace反复乘1.5，成功频度不足以回落。长期模式不改生产限流，而将中间故障改为已交付head后的物理TCP切断；首尾保留业务与慢消费窗口。默认/4轮密集模式不变；报告明确区分故障密度，千轮不等于千次pending业务故障。
+
+完整JSON、stderr及故障注入证据保留于 `/tmp/ethguard-time-audit/`：`full-race-final.json`、`defaults-representative-final.json`、`subscription-fixture-callers-final.json`、`verification-gate-final.json`、`wss-soak-1000.json`、`close-join-mutation.txt`。构建使用 `/tmp` 缓存，避免项目所在FUSE构建缓存open/stat阻塞；构建等待与测试elapsed分开解释。
+
+复跑时协议单测必须让PATH中的 `go` 本身为模块所需版本；只依赖自动toolchain切换不足以满足单测里的 `GOTOOLCHAIN=local`。千轮本机命令见“定向复跑”；真实外部provider与Windows合同仍由对应环境执行。
+
