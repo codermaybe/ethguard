@@ -24,7 +24,7 @@ func BenchmarkCallRoundTrip(b *testing.B) {
 	payload := []any{"0x1", "latest"}
 	b.ReportAllocs()
 	b.ResetTimer()
-	for range b.N {
+	for b.Loop() {
 		var raw json.RawMessage
 		if err := tr.Call(ctx, "eth_getBalance", payload...).Decode(&raw); err != nil {
 			b.Fatal(err)
