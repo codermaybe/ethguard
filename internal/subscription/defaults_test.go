@@ -39,23 +39,25 @@ func TestDefaultsRepresentativeContinuousAndTwentyBlockReorg(t *testing.T) {
 	for i := range counts {
 		counts[i] = 3
 	}
-	common := makeLogsBlockPayload(t, nil, 100, 1, true, counts...)
+	originalPayload := newLogsBlockPayloadTemplate(t, 1, true, counts...)
+	forkPayload := newLogsBlockPayloadTemplate(t, 2, true, counts...)
+	common := originalPayload.block(t, nil, 100)
 	old := make([]logsBlockFixture, 20)
 	fork := make([]logsBlockFixture, 20)
 	blocks := []logsBlockFixture{common}
 	parent := common.head
 	for i := range old {
-		old[i] = makeLogsBlockPayload(t, parent, uint64(101+i), 1, true, counts...)
+		old[i] = originalPayload.block(t, parent, uint64(101+i))
 		parent = old[i].head
 		blocks = append(blocks, old[i])
 	}
 	parent = common.head
 	for i := range fork {
-		fork[i] = makeLogsBlockPayload(t, parent, uint64(101+i), 2, true, counts...)
+		fork[i] = forkPayload.block(t, parent, uint64(101+i))
 		parent = fork[i].head
 		blocks = append(blocks, fork[i])
 	}
-	last := makeLogsBlockPayload(t, parent, 121, 2, true, counts...)
+	last := forkPayload.block(t, parent, 121)
 	blocks = append(blocks, last)
 	lookup := logsFixtureLookup(t, blocks...)
 	t.Run("logs", func(t *testing.T) {

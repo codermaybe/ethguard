@@ -8,6 +8,7 @@ import (
 	"math"
 	"math/big"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -41,13 +42,33 @@ func makeLogsBlock(t testing.TB, parent *types.Header, number uint64, salt byte,
 	return makeLogsBlockPayload(t, parent, number, salt, false, counts...)
 }
 
+// A template owns the signed payload; block returns independent mutable fixtures
+// while reusing the payload's signatures and consensus commitments.
+type logsBlockPayloadTemplate struct {
+	txs         []*types.LegacyTx
+	receipts    types.Receipts
+	txHash      common.Hash
+	receiptHash common.Hash
+	bloom       types.Bloom
+	salt        byte
+	address     common.Address
+	from        string
+}
+
 func makeLogsBlockPayload(t testing.TB, parent *types.Header, number uint64, salt byte, payload bool, counts ...int) logsBlockFixture {
+	t.Helper()
+	return newLogsBlockPayloadTemplate(t, salt, payload, counts...).block(t, parent, number)
+}
+
+func newLogsBlockPayloadTemplate(t testing.TB, salt byte, payload bool, counts ...int) *logsBlockPayloadTemplate {
 	t.Helper()
 	key, err := crypto.HexToECDSA(strings.Repeat("01", 32))
 	if err != nil {
 		t.Fatal(err)
 	}
 	address := common.HexToAddress("0x1111111111111111111111111111111111111111")
+	template := &logsBlockPayloadTemplate{txs: make([]*types.LegacyTx, len(counts)), salt: salt, address: address, from: crypto.PubkeyToAddress(key.PublicKey).Hex()}
+	signer := types.LatestSignerForChainID(big.NewInt(1))
 	txs := make(types.Transactions, len(counts))
 	receipts := make(types.Receipts, len(counts))
 	for i, count := range counts {
@@ -55,10 +76,13 @@ func makeLogsBlockPayload(t testing.TB, parent *types.Header, number uint64, sal
 		if payload {
 			input = bytes.Repeat([]byte{byte(i), salt}, []int{32, 128, 512}[i%3]/2)
 		}
-		txs[i], err = types.SignNewTx(key, types.LatestSignerForChainID(big.NewInt(1)), &types.LegacyTx{Nonce: uint64(i), To: &address, Gas: 21000, GasPrice: big.NewInt(2), Value: big.NewInt(0), Data: input})
+		tx := &types.LegacyTx{Nonce: uint64(i), To: &address, Gas: 21000, GasPrice: big.NewInt(2), Value: big.NewInt(0), Data: input}
+		txs[i], err = types.SignNewTx(key, signer, tx)
 		if err != nil {
 			t.Fatal(err)
 		}
+		tx.V, tx.R, tx.S = txs[i].RawSignatureValues()
+		template.txs[i] = tx
 		receipts[i] = &types.Receipt{Status: 1, CumulativeGasUsed: uint64(i+1) * 21000, Logs: make([]*types.Log, count)}
 		for j := 0; j < count; j++ {
 			topics := []common.Hash{common.BigToHash(big.NewInt(int64(i + 1)))}
@@ -73,27 +97,47 @@ func makeLogsBlockPayload(t testing.TB, parent *types.Header, number uint64, sal
 		}
 		receipts[i].Bloom = types.CreateBloom(receipts[i])
 	}
-	h := &types.Header{UncleHash: types.EmptyUncleHash, Number: new(big.Int).SetUint64(number), Difficulty: big.NewInt(1), Time: 123 + number, GasLimit: 30000000, GasUsed: uint64(len(txs)) * 21000, Extra: []byte{salt}, TxHash: types.DeriveSha(txs, trie.NewStackTrie(nil)), ReceiptHash: types.DeriveSha(receipts, trie.NewStackTrie(nil)), Bloom: types.MergeBloom(receipts)}
+	template.receipts = receipts
+	template.txHash = types.DeriveSha(txs, trie.NewStackTrie(nil))
+	template.receiptHash = types.DeriveSha(receipts, trie.NewStackTrie(nil))
+	template.bloom = types.MergeBloom(receipts)
+	return template
+}
+
+func (p *logsBlockPayloadTemplate) block(t testing.TB, parent *types.Header, number uint64) logsBlockFixture {
+	t.Helper()
+	// NewTx deep-copies data, addresses and signature integers; callers may mutate
+	// a fixture without changing the template or any other block.
+	txs := make(types.Transactions, len(p.txs))
+	for i, tx := range p.txs {
+		txs[i] = types.NewTx(tx)
+	}
+	h := &types.Header{UncleHash: types.EmptyUncleHash, Number: new(big.Int).SetUint64(number), Difficulty: big.NewInt(1), Time: 123 + number, GasLimit: 30000000, GasUsed: uint64(len(txs)) * 21000, Extra: []byte{p.salt}, TxHash: p.txHash, ReceiptHash: p.receiptHash, Bloom: p.bloom}
 	if parent != nil {
 		h.ParentHash = parent.Hash()
 	}
+	blockHash := h.Hash().Hex()
+	blockNumber := hexutil.EncodeUint64(number)
+	address := p.address.Hex()
 	rows := make([]map[string]any, len(txs))
 	transactions := make([]map[string]any, len(txs))
 	index := 0
-	for i, r := range receipts {
+	for i, r := range p.receipts {
+		txHash := txs[i].Hash().Hex()
+		txIndex := hexutil.EncodeUint64(uint64(i))
 		entries := make([]map[string]any, len(r.Logs))
 		for j, entry := range r.Logs {
-			entries[j] = map[string]any{"address": address.Hex(), "topics": entry.Topics, "data": hexutil.Encode(entry.Data), "blockHash": h.Hash().Hex(), "blockNumber": hexutil.EncodeUint64(number), "transactionHash": txs[i].Hash().Hex(), "transactionIndex": hexutil.EncodeUint64(uint64(i)), "logIndex": hexutil.EncodeUint64(uint64(index)), "removed": false}
+			entries[j] = map[string]any{"address": address, "topics": slices.Clone(entry.Topics), "data": hexutil.Encode(entry.Data), "blockHash": blockHash, "blockNumber": blockNumber, "transactionHash": txHash, "transactionIndex": txIndex, "logIndex": hexutil.EncodeUint64(uint64(index)), "removed": false}
 			index++
 		}
-		rows[i] = map[string]any{"type": "0x0", "status": "0x1", "cumulativeGasUsed": hexutil.EncodeUint64(r.CumulativeGasUsed), "gasUsed": "0x5208", "effectiveGasPrice": "0x2", "logsBloom": hexutil.Encode(r.Bloom.Bytes()), "transactionHash": txs[i].Hash().Hex(), "transactionIndex": hexutil.EncodeUint64(uint64(i)), "blockHash": h.Hash().Hex(), "blockNumber": hexutil.EncodeUint64(number), "from": crypto.PubkeyToAddress(key.PublicKey).Hex(), "to": address.Hex(), "contractAddress": nil, "logs": entries}
+		rows[i] = map[string]any{"type": "0x0", "status": "0x1", "cumulativeGasUsed": hexutil.EncodeUint64(r.CumulativeGasUsed), "gasUsed": "0x5208", "effectiveGasPrice": "0x2", "logsBloom": hexutil.Encode(r.Bloom.Bytes()), "transactionHash": txHash, "transactionIndex": txIndex, "blockHash": blockHash, "blockNumber": blockNumber, "from": p.from, "to": address, "contractAddress": nil, "logs": entries}
 		if err := json.Unmarshal(logsJSON(t, txs[i]), &transactions[i]); err != nil {
 			t.Fatal(err)
 		}
-		transactions[i]["from"] = crypto.PubkeyToAddress(key.PublicKey).Hex()
-		transactions[i]["blockHash"] = h.Hash().Hex()
-		transactions[i]["blockNumber"] = hexutil.EncodeUint64(number)
-		transactions[i]["transactionIndex"] = hexutil.EncodeUint64(uint64(i))
+		transactions[i]["from"] = p.from
+		transactions[i]["blockHash"] = blockHash
+		transactions[i]["blockNumber"] = blockNumber
+		transactions[i]["transactionIndex"] = txIndex
 		transactions[i]["blockTimestamp"] = hexutil.EncodeUint64(h.Time)
 	}
 	var block map[string]any
