@@ -2,6 +2,8 @@
 
 任务日期：2026-12-01。固定基准提交为 `de94de630631be31455b67f6dba9a5b117b8229e`，RLP 替换提交为 `fdc19b1`，独立 Trie 节点优化提交为 `b9d6484`。geth `v1.17.10` 继续用于 ethadapter 和测试 oracle，根 go.mod 保留该依赖；原生生产编译图禁止所有 geth 包。
 
+验收状态：按用户后续独立复验意见暂缓最终验收。RLP 替换与 Trie 优化通过独立复验，但初轮遗漏了新增锚定测试的多数裁决假设错误，以及基准脚本对目录外输入的未提交变更检查。本轮已完成这两项修正、限定范围复验和交叉审查；最终验收仍保持暂缓。下文分别记录，不由此前一次全仓通过或既有取消证据问题代替。
+
 ## 同口径测量
 
 正式结果使用同一台 Linux amd64 / Intel Core i5-8300H 主机、Go 1.26.11、CGO_ENABLED=1、GOMAXPROCS=1、`-cpu=1`、`-benchtime=500ms`、`-count=5`。基准代码 SHA-256 为 `02f77e5b658e294c2218780be3c5fb6a2ed2a6786caa97af9c676f42b47306c6`，三个阶段不改这份代码。所有样例在计时前验证输出，测试与基准共用输入和独立预期。
@@ -13,6 +15,8 @@ RLP 32/256 字节列表使用按固定规则推导的前缀；解码计入 Parse
 ```sh
 GOTMPDIR=/tmp GOCACHE=/tmp/ethguard-benchmark-cache bash scripts/bench_protocol.sh /tmp/protocol-benchmark.txt
 ```
+
+修正后的脚本在创建或覆盖输出前检查被测包全树、外部 `SOURCE.json`／`official-python.json`、`go.mod`／`go.sum` 及脚本自身，拒绝 staged、unstaged 和相关 untracked 输入。无关工作区改动不阻止测量；`GOWORK=off` 与 `-mod=readonly` 固定使用该 checkout 的模块解析，避免父 workspace 或 vendor 选择改变构建。脚本读取 `go env GOFLAGS` 并拒绝任何非空有效值，包括环境变量及持久 Go 配置，防止 `-modfile`／`-overlay` 等参数替换已检查输入。输入清单须随 `protocolPrimitiveCases`／`readReferenceVectors` 的读取路径维护。
 
 固定基准提交尚无脚本，可直接执行脚本中相同的 `go test` 命令。本次替换后测量使用在 `fdc19b1` 编译并保留的 `go test -c` 二进制，参数等价为 `-test.run '^$' -test.bench '^BenchmarkProtocolPrimitives$' -test.benchmem -test.benchtime=500ms -test.count=5 -test.cpu=1`，运行目录为 `internal/ethprotocol`。这使后续编辑不能改变被测实现。首轮替换后测量开头与编译任务重叠，整轮弃作正式对照，待所有编译结束后完整重跑五次。
 
@@ -117,18 +121,38 @@ RLP 保持原接口、最短整数、全树验证、64 层 list 上限、ErrInva
 
 同一全仓命令最终复查退出码为 0：integration 重新执行通过（80.101s），其余未变包复用此前通过的测试缓存。此结果与首次失败及基线复现并列保留，不能据此宣称既有时序问题已消失。
 
-## 最终审查
+## 初轮审查与后续纠正
 
 使用 implement 流程完成独立提交与验收，按 review 流程由两个 subagent 分别审查 `git diff 48e57d6...b9d6484`，规格为本次用户的两阶段执行目标。
 
 ### Standards
 
-未发现违反已读文档规范的硬性问题。依赖与职责符合 `codebase-topology.md` 和 `protocol-generation.md`：RLP 仅依赖标准库，fork／字段规则保留在协议层。长度转换、溢出防护与所有权符合 `protocol-primitives.md` 和 `.golangci.yml` 的人工审查要求；独立向量及合成数据标识符合 `docs/design/README.md` 的证据规则。没有并行生产后端或 fallback。
+初轮未发现违反已读文档规范的硬性问题。依赖与职责符合 `codebase-topology.md` 和 `protocol-generation.md`：RLP 仅依赖标准库，fork／字段规则保留在协议层。长度转换、溢出防护与所有权符合 `protocol-primitives.md` 和 `.golangci.yml` 的人工审查要求；独立向量及合成数据标识符合 `docs/design/README.md` 的证据规则。没有并行生产后端或 fallback。
 
-判断性建议是在接口文档补充追加缓冲合同，已落实到 `protocol-primitives.md`。用户要求交付的原始基准样本属于关键证据。Standards：0 项未解决问题，无阻塞项。
+判断性建议是在接口文档补充追加缓冲合同，已落实到 `protocol-primitives.md`。用户要求交付的原始基准样本属于关键证据。初轮的“0 项问题”结论遗漏了后续独立复验发现的脚本输入门禁缺口：脚本只检查 `internal/ethprotocol`，却还读取 `internal/protocolspec` 中的官方向量和 SOURCE；模块文件同样会影响被测构建。未提交输入因此可能被错误记到 HEAD 上。
+
+修正后的脚本覆盖前述全部输入，并在启动测量或覆盖证据文件前拒绝输入差异和非空有效 `GOFLAGS`。新增 `TestProtocolBenchmarkInputGate` 使用隔离的真实 Git 仓库与 Go 替身验证 16 种场景，包括外部官方向量、来源声明、本地参考输入、模块文件、脚本自身、未跟踪源码，以及环境和持久配置中的 Go 参数；无关改动仍可运行。用旧脚本运行脏官方向量场景，门禁未拒绝且 Go 替身成功执行，回归测试按预期失败（`missing actionable rejection: <nil>`）；修正后全部通过。另用真实 Go 1.26.11 和独立临时 `GOENV` 设置 `GOFLAGS=-mod=mod`，进程环境置 `GOFLAGS=` 后仍读到持久值，新脚本退出 1 且原证据文件不变，确认没有依赖替身掩盖配置行为。
 
 ### Spec
 
-未发现遗漏、范围扩张或实现错误。RLP 的接口、所有权及错误合同保留；依赖门禁、独立消费者向量和分离提交符合要求。Trie 递归只保留缓冲偏移，先完成子节点再按 `<32`／`≥32` 归约；父前缀扩展采用重叠安全复制，terminal 仍是第 17 项；索引、排序及空值语义保持。新增边界、扩容、长路径和重叠测试覆盖对应风险。
+初轮未发现遗漏、范围扩张或实现错误。RLP 的接口、所有权及错误合同保留；依赖门禁、独立消费者向量和分离提交符合要求。Trie 递归只保留缓冲偏移，先完成子节点再按 `<32`／`≥32` 归约；父前缀扩展采用重叠安全复制，terminal 仍是第 17 项；索引、排序及空值语义保持。新增边界、扩容、长路径和重叠测试覆盖对应风险。
 
-该轴为静态审查；正式测量、profile 和全仓验收由主任务核对。Spec：0 项未解决问题，无阻塞项。
+该轴为静态审查，遗漏了新增测试对并发裁决的错误假设。用户独立复验 `TestAnchorNamedHeaderHasIndependentHashAndRejectsForgery -race -cpu=1 -count=100` 失败 1 次：三个来源中两票已足够达成多数，第三个请求可以在到达服务端前被取消，测试却要求三个来源都收到请求。这个新增测试缺陷与前述 `TestSyncWriteRootEvidenceWithoutCapture` 是两项不同问题；不能将它归为起始提交已有失败。
+
+修正只将该 fixture 的来源数改为 2，并解释默认 `Q=max(2, floor(N/2)+1)` 下两源均为必需响应。原具名 Header、独立固定 hash、伪造声明拒绝和逐源原生传输断言全部保留，生产多数裁决逻辑未改。主任务修正前按相同条件运行 100 次均通过（4.117s），不否定用户报告的偶发失败；修正后 `go test -race ./internal/verification/integration -run '^TestAnchorNamedHeaderHasIndependentHashAndRejectsForgery$' -cpu=1 -count=100 -v` 全部通过（3.926s），`go test ./internal/verification/integration -run '^TestAnchor' -count=1 -v` 通过（1.642s，含 HTTP/WSS 路径）。
+
+### 本轮修正复验与交叉审查
+
+本轮修复分为两个独立提交：`9e29a5a` 修正锚定来源 fixture，`954aed1` 收紧基准输入门禁并加入脚本合同测试。
+
+锚定修正和最初 14 项脚本合同加入后，`ETHGUARD_REQUIRE_COMPLETE=1 go test -race -p=2 ./...` 通过；integration 重新运行 79.347s，verification 重新运行 4.232s，多数未变包复用缓存。随后交叉审查发现有效 `GOFLAGS` 可通过 `-modfile`／`-overlay` 绕过输入归属检查，补齐拒绝行为和两个回归场景后，`go test -race ./internal/verification -run '^TestProtocolBenchmarkInputGate$' -count=1 -v` 的全部 16 项通过（1.463s）。最后一次脚本修改后没有重复全仓 race；上述定向复验覆盖该修改。
+
+最终 `go vet ./internal/verification ./internal/verification/integration`、`bash -n scripts/bench_protocol.sh` 和 `git diff --check` 通过；`golangci-lint run --config .golangci.yml --new-from-rev=a02e2b4 ./...` 为 0 issues。本轮没有变更 RLP／Trie 生产实现、历史基准代码或原始性能样本。
+
+两个 subagent 以 `a02e2b4` 为固定起点分别完成本轮 Standards 与 Spec 交叉审查，排除用户已有的 WSS 基准改动。Standards 未发现剩余硬性违约：两源 fixture 符合固定多数门槛，脚本和测试归属 verification/tooling，证据文档区分历史结果与本轮纠正。Spec 未发现本轮两项修正范围内的剩余遗漏或错误：独立 hash 与伪造拒绝保留，实际基准输入和有效 Go 参数受门禁约束，拒绝不会覆盖既有证据。两轴结论均为限定范围复核，不替代整体最终验收。
+
+### 用户独立性能复验
+
+用户报告同机、同 Go、各五次的 OrderedRoot/1024 中位耗时为 1,002,577 → 710,067 → 544,000 ns/op；Trie 优化相对自有 RLP 基线降低 23.39%，分配次数从 8,104 降至 2,062。用户同时核对三个阶段的基准代码、向量及模块文件 Git 内容一致，28 组中位数全部与原始样本吻合。主任务也重新核对这三个提交间上述输入无差异。
+
+本段数字来自用户提供的复验摘要，不替换前述原始 420 条测量；未将未提供的独立原始日志记作本报告附件。
