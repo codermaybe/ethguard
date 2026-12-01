@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -60,6 +61,7 @@ type backendOwnerEvidence struct {
 	dials     []backendOwnerDial
 	attempts  []backendOwnerAttempt
 	terminals []backendOwnerTerminal
+	resources backendOwnerResources
 }
 
 type backendOwnerDialer struct {
@@ -112,6 +114,13 @@ func (tr *backendOwnerObservedTransport) ChainID(ctx context.Context) (*big.Int,
 	return tr.Transport.ChainID(ctx)
 }
 
+func (tr *backendOwnerObservedTransport) Call(ctx context.Context, method string, args ...any) rpc.Response {
+	r := &tr.dialer.evidence.resources
+	r.call(1)
+	defer r.call(-1)
+	return tr.Transport.Call(ctx, method, args...)
+}
+
 // Exactly one reader forwards the real Err channel, preserving every error
 // object and its close (including a close without a value). Events, Reserve,
 // Release and Unsubscribe are not intercepted. Cleanup joins the observer only
@@ -137,6 +146,24 @@ type backendOwnerSource struct {
 func (s *backendOwnerSource) SubscribeBounded(ctx context.Context, policy transport.NotificationPolicy, kind string, args ...any) (transport.Subscription, error) {
 	s.epoch++
 	epoch := s.epoch
+	reserve := policy.Reserve
+	policy.Reserve = func(bytes uint64) (func(), error) {
+		var release func()
+		if reserve != nil {
+			var err error
+			release, err = reserve(bytes)
+			if err != nil {
+				return nil, err
+			}
+		}
+		observed, _ := s.dialer.evidence.resources.reserve(bytes)
+		return func() {
+			observed()
+			if release != nil {
+				release()
+			}
+		}, nil
+	}
 	inner, err := s.Source.SubscribeBounded(context.WithValue(ctx, backendOwnerDialContextKey{}, "owner"), policy, kind, args...)
 	e := s.dialer.evidence
 	e.mu.Lock()
@@ -190,31 +217,33 @@ type backendOwnerRPC struct {
 }
 
 type backendOwnerResult struct {
-	Endpoint       string                 `json:"endpoint"`
-	Group          string                 `json:"group"`
-	Backend        string                 `json:"backend"`
-	RequestedMS    int64                  `json:"requested_observation_ms"`
-	ObservedMS     int64                  `json:"observed_ms"`
-	Setup          string                 `json:"setup"`
-	InitialRPC     backendOwnerRPC        `json:"initial_rpc"`
-	IdleRPC        backendOwnerRPC        `json:"idle_rpc"`
-	EndRPC         backendOwnerRPC        `json:"end_rpc"`
-	Heads          int                    `json:"head_count"`
-	FirstHeadMS    int64                  `json:"first_head_ms"`
-	LastEpoch      uint64                 `json:"last_epoch"`
-	Outcome        string                 `json:"outcome"`
-	Dials          []backendOwnerDial     `json:"dials"`
-	Attempts       []backendOwnerAttempt  `json:"subscription_attempts"`
-	Terminals      []backendOwnerTerminal `json:"terminals"`
-	IdentityProbes int32                  `json:"source_identity_probe_count"`
+	Endpoint       string                       `json:"endpoint"`
+	Group          string                       `json:"group"`
+	Backend        string                       `json:"backend"`
+	RequestedMS    int64                        `json:"requested_observation_ms"`
+	ObservedMS     int64                        `json:"observed_ms"`
+	Setup          string                       `json:"setup"`
+	InitialRPC     backendOwnerRPC              `json:"initial_rpc"`
+	IdleRPC        backendOwnerRPC              `json:"idle_rpc"`
+	EndRPC         backendOwnerRPC              `json:"end_rpc"`
+	Heads          int                          `json:"head_count"`
+	FirstHeadMS    int64                        `json:"first_head_ms"`
+	LastEpoch      uint64                       `json:"last_epoch"`
+	Outcome        string                       `json:"outcome"`
+	Dials          []backendOwnerDial           `json:"dials"`
+	Attempts       []backendOwnerAttempt        `json:"subscription_attempts"`
+	Terminals      []backendOwnerTerminal       `json:"terminals"`
+	IdentityProbes int32                        `json:"source_identity_probe_count"`
+	Resources      []backendOwnerResourceSample `json:"resources"`
 }
 
 type backendOwnerSchedule struct {
-	duration time.Duration
-	idle     <-chan time.Time
-	end      <-chan time.Time
-	retry    time.Duration
-	head     func(int, *pool.Source)
+	duration    time.Duration
+	idle        <-chan time.Time
+	end         <-chan time.Time
+	retry       time.Duration
+	head        func(int, *pool.Source)
+	sampleEvery int
 }
 
 func (b *BackendSuite) backendOwnerSession(ctx context.Context, cfg DialConfig, expected *big.Int, schedule backendOwnerSchedule) (out backendOwnerResult) {
@@ -223,6 +252,7 @@ func (b *BackendSuite) backendOwnerSession(ctx context.Context, cfg DialConfig, 
 	notRun := backendOwnerRPC{Class: "not-run", AtMS: -1}
 	out = backendOwnerResult{Backend: cfg.Backend, RequestedMS: schedule.duration.Milliseconds(), Setup: "not-run", InitialRPC: notRun, IdleRPC: notRun, EndRPC: notRun, FirstHeadMS: -1, Outcome: "setup-failed"}
 	defer func() {
+		out.Resources = append(out.Resources, e.resources.sample("after-close", out.Heads))
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		out.Dials, out.Attempts, out.Terminals = e.dials, e.attempts, e.terminals
@@ -362,6 +392,9 @@ func (b *BackendSuite) backendOwnerSession(ctx context.Context, cfg DialConfig, 
 					return out
 				}
 				out.Heads++
+				if schedule.sampleEvery > 0 && (out.Heads == 1 || out.Heads%schedule.sampleEvery == 0) {
+					out.Resources = append(out.Resources, e.resources.sample("connected-head", out.Heads))
+				}
 				out.LastEpoch = epoch.Generation
 				if out.FirstHeadMS < 0 {
 					out.FirstHeadMS = next.at.Sub(observationStart).Milliseconds()
@@ -479,38 +512,64 @@ func (b *BackendSuite) TestBackendOwnerLongConnectionLive(t *testing.T) {
 	}
 }
 
-// A real loopback TCP cut follows a pending, non-replayable business request.
-// Head acceptance gates the idle probe and the cut; a new-epoch child gates the
-// end probe. There are no sleeps or timer-based synchronization assumptions.
+// Repeated real loopback TCP cuts follow pending, non-replayable business
+// requests. Every connection also proves slow-consumer overflow isolation.
+// Long runs are opt-in; the ordinary race suite uses three cuts per backend.
+// Example scaled check: ETHGUARD_WSS_SOAK_LOCAL=1 ETHGUARD_WSS_OWNER_SOAK_ROUNDS=4
+// go test -race ./internal/transport/wss/adapters/coder -run '^TestBackendOwnerSoakLocal$' -count=1 -v
+// Explicit long observation: use 100000 rounds and -timeout=24h instead.
+// JSON evidence grows with terminal/dial counts; process heap also includes
+// that retained evidence, the test peer, and unrelated runtime activity.
 func (b *BackendSuite) TestBackendOwnerSoakLocal(t *testing.T) {
+	rounds := 3
+	if text := os.Getenv("ETHGUARD_WSS_OWNER_SOAK_ROUNDS"); text != "" {
+		parsed, err := strconv.Atoi(text)
+		if os.Getenv("ETHGUARD_WSS_SOAK_LOCAL") != "1" || err != nil || parsed < 1 || parsed > 100000 {
+			t.Fatal("class=local-soak-rounds-require-opt-in-and-range-1-to-100000")
+		}
+		rounds = parsed
+	}
 	for _, backend := range b.Backends {
 		t.Run(backend, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+			budget := 8 * time.Second
+			if os.Getenv("ETHGUARD_WSS_SOAK_LOCAL") == "1" {
+				budget = time.Duration(rounds+1) * SoakBudget
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), budget)
 			defer cancel()
 			var connections, chains, subscriptions, invalid, businessFirst, businessSecond atomic.Int32
+			var slow backendOwnerResources
+			baseline := slow.sample("before-connect", 0)
 			idle, end := make(chan time.Time, 1), make(chan time.Time, 1)
-			failed := make(chan error, 1)
-			headers := make([]json.RawMessage, 3)
+			failed := make(chan error, rounds)
+			var headerMu sync.Mutex
 			var parent *types.Header
-			for i := range headers {
-				h := &types.Header{Number: big.NewInt(int64(100 + i)), Difficulty: big.NewInt(1), GasLimit: 30_000_000}
+			nextHeader := func() json.RawMessage {
+				headerMu.Lock()
+				defer headerMu.Unlock()
+				h := &types.Header{Number: big.NewInt(100), Difficulty: big.NewInt(1), GasLimit: 30_000_000}
 				if parent != nil {
+					h.Number = new(big.Int).Add(parent.Number, big.NewInt(1))
 					h.ParentHash = parent.Hash()
 				}
 				raw, err := json.Marshal(h)
 				if err != nil {
-					t.Fatal("class=local-header-encoding")
+					t.Error("class=local-header-encoding")
+					return nil
 				}
 				var fields map[string]json.RawMessage
 				if json.Unmarshal(raw, &fields) != nil {
-					t.Fatal("class=local-header-object")
+					t.Error("class=local-header-object")
+					return nil
 				}
 				fields["hash"] = json.RawMessage(fmt.Sprintf("%q", h.Hash().Hex()))
-				headers[i], err = json.Marshal(fields)
+				encoded, err := json.Marshal(fields)
 				if err != nil {
-					t.Fatal("class=local-header-hash-encoding")
+					t.Error("class=local-header-hash-encoding")
+					return nil
 				}
 				parent = h
+				return encoded
 			}
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				conn, err := wstest.Upgrade(t, w, r)
@@ -520,7 +579,7 @@ func (b *BackendSuite) TestBackendOwnerSoakLocal(t *testing.T) {
 				}
 				defer conn.Close()
 				n := connections.Add(1)
-				if n > 2 {
+				if n > int32(rounds+1) {
 					invalid.Add(1)
 					return
 				}
@@ -558,6 +617,10 @@ func (b *BackendSuite) TestBackendOwnerSoakLocal(t *testing.T) {
 							return
 						}
 					case "eth_subscribe":
+						if len(req.Params) == 1 && string(req.Params[0]) == `"soakSlow"` {
+							result = fmt.Sprintf(`"slow-%d"`, n)
+							break
+						}
 						if isSubscribed || len(req.Params) != 1 || string(req.Params[0]) != `"newHeads"` || n == 1 && preSubscribeChains == 0 {
 							invalid.Add(1)
 							return
@@ -568,16 +631,22 @@ func (b *BackendSuite) TestBackendOwnerSoakLocal(t *testing.T) {
 						if n == 1 {
 							send = 0
 						} else {
-							send = 2
+							send = int(n)
 						}
 					case "eth_getBalance":
-						if n == 1 && isSubscribed && subscribedChains == 1 {
+						if n <= int32(rounds) && isSubscribed && (n > 1 || subscribedChains == 1) {
 							businessFirst.Add(1)
 							return // Physical socket cut; pending request gets no response.
 						}
 						businessSecond.Add(1)
 						invalid.Add(1)
 						return
+					case "eth_soakFlood":
+						for range 4 {
+							if conn.WriteTextContext(ctx, []byte(fmt.Sprintf(`{"jsonrpc":"2.0","method":"eth_subscription","params":{"subscription":"slow-%d","result":{"number":"0x1"}}}`, n))) != nil {
+								return
+							}
+						}
 					case "eth_unsubscribe":
 					default:
 						invalid.Add(1)
@@ -586,53 +655,68 @@ func (b *BackendSuite) TestBackendOwnerSoakLocal(t *testing.T) {
 					if conn.WriteTextContext(ctx, []byte(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":%s}`, req.ID, result))) != nil {
 						return
 					}
-					if send >= 0 && conn.WriteTextContext(ctx, []byte(fmt.Sprintf(`{"jsonrpc":"2.0","method":"eth_subscription","params":{"subscription":"owner-%d","result":%s}}`, n, headers[send]))) != nil {
+					if send >= 0 && conn.WriteTextContext(ctx, []byte(fmt.Sprintf(`{"jsonrpc":"2.0","method":"eth_subscription","params":{"subscription":"owner-%d","result":%s}}`, n, nextHeader()))) != nil {
 						return
 					}
 				}
 			}))
 			defer srv.Close()
 			out := b.backendOwnerSession(ctx, DialConfig{Endpoint: "ws" + strings.TrimPrefix(srv.URL, "http"), Backend: backend}, big.NewInt(1), backendOwnerSchedule{
-				duration: time.Second, idle: idle, end: end, retry: time.Millisecond,
+				duration: time.Second, idle: idle, end: end, retry: time.Millisecond, sampleEvery: max(1, rounds/20),
 				head: func(n int, source *pool.Source) {
-					switch n {
-					case 1:
+					if n == 1 {
 						idle <- time.Now()
-					case 2:
+						return
+					}
+					if err := backendOwnerSlowConsumer(ctx, source, &slow); err != nil {
+						t.Errorf("class=slow-consumer-contract err=%v", err)
+						cancel()
+						return
+					}
+					if n <= rounds+1 {
 						go func() { _, err := source.CallContext(ctx, "eth_getBalance", "0x1", "latest"); failed <- err }()
-					case 3:
+					} else {
 						end <- time.Now()
 					}
 				},
 			})
-			if out.Setup != "ok" || out.InitialRPC.Class != "ok" || out.IdleRPC.Class != "ok" || !out.IdleRPC.SameSocket || out.IdleRPC.Connection != 1 || out.EndRPC.Class != "ok" || !out.EndRPC.SameSocket || out.EndRPC.Connection != 2 || out.Heads != 3 || out.LastEpoch <= 1 || out.Outcome != "natural-terminal-recovered-window-local-close" {
+			if out.Setup != "ok" || out.InitialRPC.Class != "ok" || out.IdleRPC.Class != "ok" || !out.IdleRPC.SameSocket || out.IdleRPC.Connection != 1 || out.EndRPC.Class != "ok" || !out.EndRPC.SameSocket || out.EndRPC.Connection != int32(rounds+1) || out.Heads != rounds+2 || out.LastEpoch != uint64(rounds+1) || out.Outcome != "natural-terminal-recovered-window-local-close" {
 				t.Fatalf("class=local-owner-observation setup=%s idle=%+v end=%+v heads=%d epoch=%d outcome=%s", out.Setup, out.IdleRPC, out.EndRPC, out.Heads, out.LastEpoch, out.Outcome)
 			}
-			select {
-			case err := <-failed:
-				if !errors.Is(err, transport.ErrConnectionClosed) {
-					t.Fatal("class=pending-call-did-not-fail-on-cut")
+			for range rounds {
+				select {
+				case err := <-failed:
+					if !errors.Is(err, transport.ErrConnectionClosed) {
+						t.Fatal("class=pending-call-did-not-fail-on-cut")
+					}
+				case <-ctx.Done():
+					t.Fatal("class=pending-call-not-joined")
 				}
-			case <-ctx.Done():
-				t.Fatal("class=pending-call-not-joined")
 			}
-			if connections.Load() != 2 || chains.Load() != out.IdentityProbes+3 || subscriptions.Load() != 2 || invalid.Load() != 0 || businessFirst.Load() != 1 || businessSecond.Load() != 0 || len(out.Dials) != 2 {
+			if connections.Load() != int32(rounds+1) || chains.Load() != out.IdentityProbes+3 || subscriptions.Load() != int32(rounds+1) || invalid.Load() != 0 || businessFirst.Load() != int32(rounds) || businessSecond.Load() != 0 || len(out.Dials) != rounds+1 {
 				t.Fatalf("class=socket-reuse-probes-or-replay connections=%d chains=%d identity_probes=%d subscriptions=%d invalid=%d business=%d/%d", connections.Load(), chains.Load(), out.IdentityProbes, subscriptions.Load(), invalid.Load(), businessFirst.Load(), businessSecond.Load())
 			}
 			natural, local := 0, 0
 			for _, terminal := range out.Terminals {
 				if terminal.Origin == "natural" {
 					natural++
-					if terminal.Epoch != 1 || terminal.RecoveredEpoch != out.LastEpoch || terminal.RecoveryMS < 0 || terminal.RecoveryMS > out.ObservedMS {
+					if terminal.RecoveredEpoch != terminal.Epoch+1 || terminal.RecoveryMS < 0 || terminal.RecoveryMS > out.ObservedMS {
 						t.Fatalf("class=natural-terminal-recovery-not-proven terminal=%+v", terminal)
 					}
 				} else {
 					local++
 				}
 			}
-			if natural != 1 || local != 1 {
+			if natural != rounds || local != 1 {
 				t.Fatalf("class=terminal-origin-count natural=%d local=%d", natural, local)
 			}
+			final := out.Resources[len(out.Resources)-1]
+			slowFinal := slow.sample("slow-consumer-after-close", rounds+1)
+			if final.Messages != 0 || final.Bytes != 0 || final.Inflight != 0 || final.PeakInflight == 0 || slowFinal.Messages != 0 || slowFinal.Bytes != 0 || slowFinal.PeakMessages != 2 {
+				t.Fatalf("class=resources-not-settled owner=%+v slow=%+v", final, slowFinal)
+			}
+			out.Resources = append([]backendOwnerResourceSample{baseline}, out.Resources...)
+			out.Resources = append(out.Resources, slowFinal)
 			b.backendSoakLog(t, out)
 		})
 	}
