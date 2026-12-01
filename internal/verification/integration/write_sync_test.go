@@ -644,6 +644,15 @@ func assertSyncTimeoutRawEvidence(t *testing.T, material *rpc.SourceEvidence, no
 
 func assertSyncRawEvidence(t *testing.T, material *rpc.SourceEvidence, nodes []*rpctest.Node, hash common.Hash, wantRaw map[string]json.RawMessage, minReceipts int, decision *rpc.Decision) {
 	t.Helper()
+	sources := make([]rpc.SourceRef, len(nodes))
+	for i, node := range nodes {
+		sources[i] = rpc.SourceRef{URL: node.URL()}
+	}
+	assertSyncRawEvidenceForSources(t, material, sources, hash, wantRaw, minReceipts, decision)
+}
+
+func assertSyncRawEvidenceForSources(t *testing.T, material *rpc.SourceEvidence, sources []rpc.SourceRef, hash common.Hash, wantRaw map[string]json.RawMessage, minReceipts int, decision *rpc.Decision) {
+	t.Helper()
 	seen := make(map[string]int)
 	broadcasts := make(map[string]int)
 	for _, item := range material.Raw {
@@ -671,7 +680,12 @@ func assertSyncRawEvidence(t *testing.T, material *rpc.SourceEvidence, nodes []*
 					continue
 				}
 			case "dependency":
-				if (item.Method == methods.MethodGetBlockByNumber || item.Method == methods.MethodGetBlockByHash) && len(item.Value) == 0 {
+				if item.Method == methods.MethodGetBlockByNumber || item.Method == methods.MethodGetBlockByHash {
+					if len(item.Value) != 0 {
+						// A complete answer may precede cancellation of its
+						// admission. Validate retained bytes just as on success.
+						assertSyncHeaderEvidence(t, item.Value)
+					}
 					continue
 				}
 			}
@@ -687,19 +701,10 @@ func assertSyncRawEvidence(t *testing.T, material *rpc.SourceEvidence, nodes []*
 			if item.Stage != "response" && item.Stage != "dependency" {
 				t.Fatalf("reference evidence stage=%s", item.Stage)
 			}
-			var header types.Header
-			if err := json.Unmarshal(item.Value, &header); err != nil {
-				t.Fatalf("reference evidence is not complete header: %v", err)
-			}
-			var declared struct {
-				Hash string `json:"hash"`
-			}
-			if err := json.Unmarshal(item.Value, &declared); err != nil || declared.Hash != header.Hash().Hex() {
-				t.Fatal("reference evidence hash mismatch")
-			}
+			assertSyncHeaderEvidence(t, item.Value)
 		case methods.MethodSendRawTransaction:
 			wantHash := hash.Hex()
-			if item.Source.URL == nodes[2].URL() {
+			if item.Source.URL == sources[2].URL {
 				wantHash = syncForeignHash().Hex()
 			}
 			if item.Stage != "broadcast" || string(item.Value) != `"`+wantHash+`"` {
@@ -710,11 +715,25 @@ func assertSyncRawEvidence(t *testing.T, material *rpc.SourceEvidence, nodes []*
 			t.Fatalf("unexpected evidence method: %+v", item)
 		}
 	}
-	for i, node := range nodes {
-		cancelled := decision != nil && sourceCancelledAfterDecision(decision.Sources, node.URL())
-		if (!material.Truncated && !cancelled && seen[node.URL()] < minReceipts) || broadcasts[node.URL()] != 1 {
-			t.Fatalf("node %d retained receipt responses = %d, broadcasts = %d", i, seen[node.URL()], broadcasts[node.URL()])
+	for i, source := range sources {
+		cancelled := decision != nil && sourceCancelledAfterDecision(decision.Sources, source.URL)
+		if (!material.Truncated && !cancelled && seen[source.URL] < minReceipts) || broadcasts[source.URL] != 1 {
+			t.Fatalf("node %d retained receipt responses = %d, broadcasts = %d", i, seen[source.URL], broadcasts[source.URL])
 		}
+	}
+}
+
+func assertSyncHeaderEvidence(t *testing.T, raw json.RawMessage) {
+	t.Helper()
+	var header types.Header
+	if err := json.Unmarshal(raw, &header); err != nil {
+		t.Fatalf("reference evidence is not complete header: %v", err)
+	}
+	var declared struct {
+		Hash string `json:"hash"`
+	}
+	if err := json.Unmarshal(raw, &declared); err != nil || declared.Hash != header.Hash().Hex() {
+		t.Fatal("reference evidence hash mismatch")
 	}
 }
 
