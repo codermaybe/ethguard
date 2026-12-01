@@ -1,0 +1,44 @@
+[
+  {
+    "repository": "https://github.com/golang/crypto",
+    "version": "v0.57.0",
+    "commit": "3f62bf119e84c6e35e8518a2958089ade622d1a3",
+    "file": "golang--crypto-LICENSE",
+    "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
+  },
+  {
+    "repository": "https://github.com/decred/dcrd",
+    "version": "dcrec/secp256k1/v4.0.1",
+    "commit": "1eff7272fddf441a1c722617337a8c44f9cec634",
+    "file": "decred--dcrd-LICENSE",
+    "sha256": "4060146066c8519d1b04fe2b038649855db5530586e4ae5c3aa8c8cee6f8268a"
+  },
+  {
+    "repository": "https://github.com/ethereum/go-ethereum",
+    "version": "v1.17.10",
+    "file": "geth-COPYING.LESSER",
+    "sha256": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768",
+    "identity": "go.mod and go.sum module version/checksum; no vendored implementation"
+  },
+  {
+    "repository": "https://github.com/ethereum/go-ethereum",
+    "version": "v1.17.10",
+    "file": "geth-COPYING",
+    "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "identity": "go.mod and go.sum module version/checksum; no vendored implementation"
+  },
+  {
+    "repository": "https://github.com/holiman/uint256",
+    "version": "v1.3.2",
+    "file": "uint256-COPYING",
+    "sha256": "cbccee4c792c0ea79f6359889770ba844612d68e91f5b718de42fcb98355311f",
+    "identity": "go.mod and go.sum module version/checksum; no vendored implementation"
+  },
+  {
+    "repository": "https://github.com/golang/sys",
+    "version": "v0.48.0",
+    "file": "golang--sys-LICENSE",
+    "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+    "identity": "go.mod/go.sum; transitive CPU feature dependency of x/crypto/sha3"
+  }
+]

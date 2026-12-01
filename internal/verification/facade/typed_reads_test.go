@@ -1150,3 +1150,58 @@ func TestDecodeTypedTransactionAllowsZeroParity(t *testing.T) {
 	}
 	t.Fatal("fixture did not produce parity zero")
 }
+
+// Public decoding consumes the selected official branch. A foreign-variant
+// field is an extension on Legacy, not an instruction to apply another JSON
+// decoder's quantity grammar.
+func TestDecodeTransactionUsesSelectedOfficialGrammar(t *testing.T) {
+	key, err := crypto.HexToECDSA(strings.Repeat("11", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	to := common.HexToAddress("0x1234")
+	for _, kind := range []uint8{types.LegacyTxType, types.DynamicFeeTxType} {
+		t.Run(fmt.Sprintf("type-%d", kind), func(t *testing.T) {
+			var payload types.TxData = &types.LegacyTx{To: &to, Gas: 21000, GasPrice: big.NewInt(2), Value: big.NewInt(1)}
+			if kind == types.DynamicFeeTxType {
+				payload = &types.DynamicFeeTx{ChainID: big.NewInt(1), To: &to, Gas: 21000, GasFeeCap: big.NewInt(2), GasTipCap: big.NewInt(1), Value: big.NewInt(1)}
+			}
+			tx, err := types.SignTx(types.NewTx(payload), types.LatestSignerForChainID(big.NewInt(1)), key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(tx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &fields); err != nil {
+				t.Fatal(err)
+			}
+			fields["from"] = json.RawMessage(`"` + crypto.PubkeyToAddress(key.PublicKey).Hex() + `"`)
+			fields["blockHash"] = json.RawMessage(`"` + referenceHeader(16).Hash().Hex() + `"`)
+			fields["blockNumber"] = json.RawMessage(`"0x10"`)
+			fields["blockTimestamp"] = json.RawMessage(`"0x5"`)
+			fields["transactionIndex"] = json.RawMessage(`"0x0"`)
+			fields["gasPrice"] = json.RawMessage(`"0x2"`)
+			fields["maxFeePerGas"] = json.RawMessage(`"not-a-quantity"`)
+			raw, err = json.Marshal(fields)
+			if err != nil {
+				t.Fatal(err)
+			}
+			value, pending, err := ethguard.DecodeTransaction(raw)
+			if kind == types.DynamicFeeTxType {
+				if !errors.Is(err, ethguard.ErrMalformedResponse) || value != nil {
+					t.Fatalf("invalid selected fee accepted: %v", err)
+				}
+				return
+			}
+			if err != nil || pending || value == nil {
+				t.Fatalf("Legacy extension rejected: %v", err)
+			}
+			if value.SignedLegacyTransaction == nil || string(value.SignedLegacyTransaction.Hash) != tx.Hash().Hex() {
+				t.Fatal("Legacy branch or payload identity changed")
+			}
+		})
+	}
+}

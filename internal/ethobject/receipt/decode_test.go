@@ -103,11 +103,11 @@ func TestDecodeWithCanonicalReturnsValidatedBytes(t *testing.T) {
 	if r == nil {
 		t.Fatal("decoded receipt is nil")
 	}
-	if r.TxHash != common.HexToHash(decodeTxHash) {
-		t.Fatalf("TxHash = %s", r.TxHash)
+	if string(r.value.TransactionHash) != decodeTxHash {
+		t.Fatalf("TxHash = %s", r.value.TransactionHash)
 	}
-	if r.BlockHash != common.HexToHash(decodeBlkHash) {
-		t.Fatalf("BlockHash = %s", r.BlockHash)
+	if string(r.value.BlockHash) != decodeBlkHash {
+		t.Fatalf("BlockHash = %s", r.value.BlockHash)
 	}
 	if r.Status != 1 || r.Logs == nil || len(r.Logs) != 1 {
 		t.Fatalf("decoded receipt shape: status %v logs %d", r.Status, len(r.Logs))
@@ -211,4 +211,34 @@ func TestDecodeWithCanonicalPreservesErrors(t *testing.T) {
 			t.Fatalf("zero-hash case = %s, %+v, %v", canonical, r, err)
 		}
 	})
+}
+
+// Removed protocol metadata must retain its historical numeric acceptance domain.
+func TestReceiptMetadataWidthAfterProjectionSlimming(t *testing.T) {
+	for _, field := range []string{"transactionIndex", "gasUsed", "blobGasUsed", "log.blockNumber", "log.transactionIndex", "log.logIndex", "log.blockTimestamp"} {
+		t.Run(field, func(t *testing.T) {
+			for _, value := range []string{"0xffffffffffffffff", "0x10000000000000000"} {
+				var object map[string]any
+				if err := json.Unmarshal(decodeReceiptFixture(t), &object); err != nil {
+					t.Fatal(err)
+				}
+				if strings.HasPrefix(field, "log.") {
+					object["logs"].([]any)[0].(map[string]any)[strings.TrimPrefix(field, "log.")] = value
+				} else {
+					object[field] = value
+				}
+				raw, err := json.Marshal(object)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = Decode(raw)
+				if value == "0xffffffffffffffff" && err != nil {
+					t.Fatalf("uint64 maximum: %v", err)
+				}
+				if value == "0x10000000000000000" && (err == nil || err.Error() != "receipt: invalid payload") {
+					t.Fatalf("overflow must fail at protocol projection: %v", err)
+				}
+			}
+		})
+	}
 }

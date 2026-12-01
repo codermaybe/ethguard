@@ -14,15 +14,14 @@ import (
 	"math/big"
 	"strings"
 
-	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/core/types"
-
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/ethcodec"
 	blockobject "github.com/codermaybe/ethguard/internal/ethobject/block"
+	"github.com/codermaybe/ethguard/internal/ethobject/calculation"
 	headerobject "github.com/codermaybe/ethguard/internal/ethobject/header"
 	"github.com/codermaybe/ethguard/internal/ethobject/hexcompat"
 	receiptobject "github.com/codermaybe/ethguard/internal/ethobject/receipt"
+	"github.com/codermaybe/ethguard/internal/ethprotocol"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -216,13 +215,13 @@ func DecodeTransaction(raw json.RawMessage) (*ethapi.Transaction, bool, error) {
 	if err != nil {
 		return nil, false, wrapMalformed("decode transaction", err)
 	}
-	if _, err := transactionWire(canonical, declared); err != nil {
+	if _, err := transactionWire(union, declared); err != nil {
 		return nil, false, err
 	}
 	var context struct {
-		BlockHash        *common.Hash    `json:"blockHash"`
-		BlockNumber      json.RawMessage `json:"blockNumber"`
-		TransactionIndex json.RawMessage `json:"transactionIndex"`
+		BlockHash        *ethprotocol.Hash `json:"blockHash"`
+		BlockNumber      json.RawMessage   `json:"blockNumber"`
+		TransactionIndex json.RawMessage   `json:"transactionIndex"`
 	}
 	if err := json.Unmarshal(canonical, &context); err != nil {
 		return nil, false, wrapMalformed("decode transaction context", err)
@@ -348,17 +347,17 @@ func TransactionHash(tx *ethapi.Transaction) (ethapi.Hash, error) {
 }
 
 // TransactionPayload re-validates a caller-constructed public transaction
-// and returns its decoded geth payload for hash computation and sender
+// and returns its native protocol payload for hash computation and sender
 // binding. The constructor's canonical copy is what gets bridged: a directly
-// constructed value is re-parsed through the generated schema, re-marshalled
-// to the canonical spelling, and the declared hash of that checked copy is
+// constructed value is re-parsed through the generated schema, canonicalized,
+// and the declared hash of that checked copy is
 // compared against the recomputed signed-payload hash — so a
 // case-equivalent spelling succeeds and a genuinely mismatched hash fails.
 // nil, a zero-selected or multi-selected union, an illegal branch structure,
 // or any payload violation is an input error (ErrInvalidRequest) rejected
 // before any network contact; the response decoders keep their own
 // response-error classification.
-func TransactionPayload(tx *ethapi.Transaction) (*types.Transaction, error) {
+func TransactionPayload(tx *ethapi.Transaction) (*ethprotocol.Transaction, error) {
 	if tx == nil {
 		return nil, fmt.Errorf("ethguard: nil transaction: %w", rpc.ErrInvalidRequest)
 	}
@@ -378,11 +377,7 @@ func TransactionPayload(tx *ethapi.Transaction) (*types.Transaction, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ethguard: %v: %w", err, rpc.ErrInvalidRequest)
 	}
-	canonical, err := ethcodec.MarshalNoEscape(checked)
-	if err != nil {
-		return nil, fmt.Errorf("ethguard: transaction canonicalization: %v: %w", err, rpc.ErrInvalidRequest)
-	}
-	payload, err := transactionWire(canonical, declared)
+	payload, err := transactionWire(checked, declared)
 	if err != nil {
 		// The caller's bytes are the input here, not a provider response:
 		// re-attribute the failure to the input-error class while keeping
@@ -392,23 +387,17 @@ func TransactionPayload(tx *ethapi.Transaction) (*types.Transaction, error) {
 	return payload, nil
 }
 
-// transactionWire is the private geth payload bridge: it decodes the wire
-// transaction, requires a signature, and verifies the declared hash against
+// transactionWire projects the checked official branch into protocol inputs.
+// It requires a signature and verifies the declared hash against
 // the hash recomputed from the decoded signature. Callers pass the
 // constructor's canonical copy and its declared hash; the bridge never
 // manufactures a value. Failures are classified as malformed responses —
 // response decoders surface them as such, and the caller-input path
 // re-attributes them to ErrInvalidRequest.
-func transactionWire(raw json.RawMessage, declared ethapi.Hash) (*types.Transaction, error) {
-	var tx *types.Transaction
-	if err := json.Unmarshal(raw, &tx); err != nil {
-		if errors.Is(err, types.ErrTxTypeNotSupported) {
-			return nil, errors.Join(rpc.ErrUnsupportedTypedObject, err)
-		}
-		return nil, wrapMalformed("decode transaction", err)
-	}
-	if tx == nil {
-		return nil, wrapMalformed("decode transaction: JSON null", nil)
+func transactionWire(value ethapi.Transaction, declared ethapi.Hash) (*ethprotocol.Transaction, error) {
+	tx, err := calculation.Transaction(value)
+	if err != nil {
+		return nil, wrapMalformed("transaction payload", err)
 	}
 	if _, r, s := tx.RawSignatureValues(); r == nil || s == nil || r.Sign() == 0 || s.Sign() == 0 {
 		return nil, wrapMalformed("transaction without signature", nil)

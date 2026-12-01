@@ -30,6 +30,8 @@
 | `internal/executionapi` | 固定参考 bundle／显式标准勘误的统一读取与身份检查 | 按来源或调用动态改写 schema、响应兼容或方法注册 |
 | `internal/ethobject/{header,block,transaction,receipt,log,accesslist,feehistory,syncing}` | 唯一对象树：结构、显式投影、规范编码、内容承诺与请求绑定；查询和订阅共用相应内核，可消费 rpc 数据合同 | rpcengine、methods、aggregator、pool、runtime、subscription、facade 反依赖及投票 |
 | `internal/ethobject/wiremask` | 有效 schema 的比较字段 mask、剪枝与既有 hex 规范化；供仍使用此比较合同的对象及方法消费 | 方法装配、投票、网络 |
+| `internal/ethprotocol`／`internal/ethprotocol/rlp` | 固定官方来源生成的私有协议值／编码及经审计的 RLP、hash、bloom、MPT、签名恢复原语 | RPC 模型、网络、fork 选择、执行有效性与 geth 依赖 |
+| `internal/protocolspec`／`internal/protocolgen` | 固定来源、许可证、选择与兼容 Manifest；离线 AST 提取、协议编码生成及覆盖审计 | 请求期解释、动态来源升级、公开 RPC 模型 |
 | `internal/wiregen` | 离线 schema 编译、模型及 audit 生成；生成器测试与生产生成命令 | 运行期执行与 provider 接纳政策 |
 | `internal/ethobject/hexcompat` | BlockBody／Transaction／SimulateResult的有限已知字段拼写兼容及明确嵌套投影，字段形态取自生成模型 | 通用规则注册、任意未知字段遍历、schema校验、业务派生或承诺 |
 | `internal/typed` | Value 到公开 Go 类型的唯一生产 projection | source collection、投票、网络取数 |
@@ -68,7 +70,7 @@
 
 `internal/diag`集中livecanary、shapeprobe、rpcsample与chainlist，连同各自活动fixture一起归属。采集和离线回放共用rpcsample的批次格式。诊断消费核心，核心生产包禁止导入整个diag树；命令、rpctest、testkit和公开验证各留在原有边界。归档decisions与samples保留其历史provenance，不随代码路径迁移改写记录。
 
-公共 `gethcompat` 构造与单源 Simulate seam 退出。`internal/testkit/gethoracle` 仅供测试和显式诊断使用，不是生产 runtime；native 执行图不得依赖 `ethclient`。迁移边界见 [兼容政策](go-ethereum-compatibility-policy.md)。
+公共 `gethcompat` 构造与单源 Simulate seam 退出。`internal/testkit/gethoracle` 仅供测试和显式诊断使用，`internal/testkit/protocoloracle` 仅将独立 geth 编码的测试材料转换为原生协议值；两者都不是生产 runtime。native 执行图不得依赖任何 geth 包。迁移边界见 [兼容政策](go-ethereum-compatibility-policy.md)。
 
 完整块的对象 owner 同时供方法准入、订阅内容证明和 direct raw 解码使用。`block.AdmitBlock` 保留通过完整 shape 编码与承诺检查的 `FullBlock`；方法只复制叔块证据，订阅按需从保留的规范块解析交易，不再经方法 catalog 绕行或对原文执行第二次 Encode。原始字段证据与同源叔块调用保持原顺序。`block.DecodeWithEvidence` 共用该对象的 header/body 投影与生成构造，保留 direct raw 的 header/hash、payload、空非空根及叔块证据检查；它不证明完整交易 trie。typed 只做公开值交付、NotFound 与错误映射，已准入的 Block 仍仅检查生成形态，不重新要求已从 Value 剔除的叔块 bodies。
 
@@ -159,7 +161,7 @@ flowchart TD
 2. Adapter 负责协议、传输形状和生命周期，不做 admit、quorum、conflict。
 3. `rpc` 只保留公开数据、协议合同与纯值函数，不导入内部执行包。Resolver、ReadPlan、Outcome 与裁决机制属于 `internal/rpcengine`；canonical 处理 seam 属于 rpcengine（`internal/rpcengine/canonical.go` 的处理类型）与 aggregator（invocation 私有的路线冻结与每源处理阶段）；方法 processor 属于各自方法文件，经 MethodSpec/ReadPlan 声明装配——rpc 不解释字段，aggregator 不解释 schema，plan 是唯一通道，无第二份注册维度（合同见下文“Canonical 单源处理路线”）。
 4. pool 不解释 Ethereum 方法参数；aggregator 不解释字段表；生产不导入 verification／testkit。
-5. 只有一个 Composition Root 和一个原生 typed 实现。ethadapter 转换公开 geth 类型及 NotFound sentinel，通过内置桥接登记 channel 交付；原生客户端负责执行、重试、JSON 接受和证据。Core以审计补全的ethapi模型接受业务对象，原生错误归 rpc 数据合同，普通标量编解码不依赖 geth。对象、typed 计算桥与订阅内容检查仍复用 geth 协议算法；client／runtime 不直接导入 geth，但原生传递依赖图尚未独立。
+5. 只有一个 Composition Root 和一个原生 typed 实现。ethadapter 转换公开 geth 类型及 NotFound sentinel，通过内置桥接登记 channel 交付；原生客户端负责执行、重试、JSON 接受和证据。Core以审计补全的ethapi模型接受业务对象，原生错误归 rpc 数据合同，普通标量编解码不依赖 geth。对象、typed 与订阅内容检查统一消费原生协议投影；核心仅允许 ethprotocol/rlp 导入固定 geth RLP；完整传递依赖仅允许其 rlp、rlp/internal/rlpstruct、common/math 三包闭包，协议层不得反向依赖 RPC 或执行层。
 6. 对象结构、编码与请求绑定只属于 internal/ethobject 单树；对象允许依赖 rpc 数据合同，禁止反向导入 rpcengine、methods、aggregator、pool、projection、runtime 或 root facade。标量原语属于 ethcodec，离线生成器属于 wiregen；生产不得导入 testkit 的 encoder coverage helper。
 7. 订阅仅由 internal/subscription 执行，允许消费 rpcengine 及中立 transport port；禁止导入 root、pool、runtime、methods 或具体 transport。白盒测试随 owner，公开入口验收留在 root／verification。
 8. 生产当前装配 native HTTP／WSS／IPC；endpoint 纯解析拥有传输推导与身份，config 统一规范化，runtime 消费已冻结目标并选择 dialer，pool 保存构造期有界订阅能力。IPC复用共享双工核，平台拨号与消息边界属于传输模块。SDK 不暴露 HTTP adapter 开关或 dialer 注入。geth 的具体 client／rpc 仅用于现有静态 interlock 允许的测试和显式诊断，历史观察保持原 provenance。
@@ -239,7 +241,7 @@ ReadPlan 的执行合同互斥：raw 路线携带 Resolver 与可选 Admit；can
 | methods／feehistory：`ValidateForRequest` 构造模型后丢弃，`Encode` 重建，试裁决再编码 | 确为同源模型重复；本轮保留 raw 路线，不扩展产物传递合同 | 现有 canonical 执行拒绝 PendingObserve，且会将部分 encode 失败前移 admission；count、精确 reward、ratio 和同源 header 绑定不变 |
 | methods／block：`admitBlockResponse` 只返回 `FullBlock.UncleEvidence`，raw resolver 再 Encode | FullBlock 已有规范字节，但 unary 尚未贯通；需复评阶段后再迁移 | fullTx=false、minimal reference、null、by-number pending；`TestBlockAdmissionKeepsTransactionAliasViewAndErrorOrder` 锁定别名和错误顺序 |
 | ethobject／typed／client：交易 Candidate 准入后，`typed/decoder.go` 重检 payload，`transaction_reads.go` 再绑定 hash | 可按 admitted projection 局部减少重复规则；本轮不混入接受域迁移 | 独立 TransactionPayload 是任意用户输入，TransactionSender 仍须检查输入与远端关系；provider、typed、adapter 的错误归属不同 |
-| calculation／typed／ethadapter：交易计算桥分别消费生成 branch 或 geth JSON | 不能仅按同一 hash 合并；统一接受域须另行复评 | `calculation_boundary_test.go` 保留跨分支开放字段反例；原生 ErrMalformedResponse、用户 ErrInvalidRequest、adapter ConversionError 不可混合 |
+| calculation／typed／ethadapter：原生计算共同消费选中 ethapi branch，adapter 独立转换 geth 类型 | 核心扩展字段不再受 geth JSON 二次语法约束；adapter 转换仍可独立失败 | `calculation_boundary_test.go` 保留跨分支开放字段反例；原生 ErrMalformedResponse、用户 ErrInvalidRequest、adapter ConversionError 不可混合 |
 | rpcengine／aggregator：Outcome 内完成校验投影，`resolveValue` 再 Validate／ProjectSources | 保留 coordinator 接纳边界；健康、事件、证据继续消费同一 verdict，不重跑方法解释 | 自定义 resolver、冻结成员身份核对及派生 fault 去重不能省略；Outcome 不是可选能力 |
 | rpcengine／runtime／aggregator：ReferenceEvidence 建立、stage 接纳和 rewrite 复核 | 规则已集中于 `reference_evidence.go`，保留不同信任边界 | standalone Anchor 与单源业务 Forwarded 不同；失败的部分证据不等于已建立 reference |
 | subscription：EpochGate 并发有效性、HeadTracker 串行路径、内容网络前后复核 | 保留各自生命周期，不合并为一个状态 | 请求期间退休需要完成后复核；provider 内容坏与内部 fatal error 不可统一成 stale |

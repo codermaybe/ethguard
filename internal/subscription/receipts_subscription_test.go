@@ -12,13 +12,14 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/rpcengine"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/trie"
 
+	"github.com/codermaybe/ethguard/ethapi"
 	objectreceipt "github.com/codermaybe/ethguard/internal/ethobject/receipt"
+	"github.com/codermaybe/ethguard/internal/rpcengine"
+	"github.com/codermaybe/ethguard/internal/testkit/protocoloracle"
 	"github.com/codermaybe/ethguard/internal/transport"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -137,7 +138,7 @@ func TestReceiptsOfficialDeclarationsRequireFixedQuorum(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				f.head.ReceiptHash = types.DeriveSha(types.Receipts{r}, trie.NewStackTrie(nil))
+				f.head.ReceiptHash = types.DeriveSha(types.Receipts{protocoloracle.GethReceipt(t, r)}, trie.NewStackTrie(nil))
 				f = rebindReceiptBlock(t, f)
 			}
 			lookup := receiptLookup(t, f)

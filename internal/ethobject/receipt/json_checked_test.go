@@ -11,6 +11,7 @@ import (
 	"github.com/ethereum/go-ethereum/core/types"
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
+	"github.com/codermaybe/ethguard/internal/testkit/protocoloracle"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -63,10 +64,10 @@ func TestReceiptJSONGateAndDirectPreparationKeepErrorOrder(t *testing.T) {
 		t.Fatalf("transaction request must precede payload safety: %v", err)
 	}
 	header, txs, _ := commitmentFixture(t, false, types.LegacyTxType)
-	if _, err := VerifyBlockRows(header, txs, raw); !errors.Is(err, jsonsafe.ErrDuplicateKey) {
+	if _, err := VerifyBlockRows(protocoloracle.Header(t, header), protocoloracle.Transactions(t, txs), raw); !errors.Is(err, jsonsafe.ErrDuplicateKey) {
 		t.Fatalf("commitment safety must precede receipt count: %v", err)
 	}
-	if _, err := VerifyBlockRows(nil, txs, raw); err == nil || err.Error() != "receipt commitment: missing or invalid header" {
+	if _, err := VerifyBlockRows(nil, protocoloracle.Transactions(t, txs), raw); err == nil || err.Error() != "receipt commitment: missing or invalid header" {
 		t.Fatalf("commitment header must precede safety: %v", err)
 	}
 }

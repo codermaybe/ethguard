@@ -1,0 +1,17 @@
+{
+  "metadata_url": "https://pypi.org/pypi/spec256k1/0.2.3/json",
+  "version": "0.2.3",
+  "project_urls": {
+    "Repository": "https://github.com/kevaundray/spec256k1"
+  },
+  "license_declared": null,
+  "license_expression": null,
+  "executed_artifacts": [
+    {
+      "filename": "spec256k1-0.2.3-cp311-cp311-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/50/ae/d517b6a2728efbaedd8ee828aeea5da30b9a9f9739f493cc5aaf3139d346/spec256k1-0.2.3-cp311-cp311-win_amd64.whl",
+      "sha256": "80d3629f3cf5f59211b5da44ff5288301ab5dcb9029b33ccc7e69bba751520ef"
+    }
+  ],
+  "note": "Test-vector backend only; wheel/binary is not vendored or linked by production Go."
+}

@@ -135,16 +135,22 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 		if isCorePackage(pkg.ImportPath) {
 			banDiagnosticImports(t, pkg, imports)
 			for imp := range imports {
-				if imp == "github.com/ethereum/go-ethereum" || imp == "github.com/ethereum/go-ethereum/common/hexutil" {
-					t.Errorf("core package %s imports %s; native errors and scalar codecs must not depend on geth", pkg.ImportPath, imp)
-				}
-				if (pkg.ImportPath == clientPath || inPackageTree(pkg.ImportPath, modulePath+"/internal/runtime")) && inPackageTree(imp, "github.com/ethereum/go-ethereum") {
-					t.Errorf("native execution package %s imports %s; protocol calculations belong to the object boundary", pkg.ImportPath, imp)
+				if inPackageTree(imp, "github.com/ethereum/go-ethereum") &&
+					!(pkg.ImportPath == modulePath+"/internal/ethprotocol/rlp" && imp == "github.com/ethereum/go-ethereum/rlp") {
+					t.Errorf("core package %s imports %s; only the protocol RLP adapter may import the approved geth primitive", pkg.ImportPath, imp)
 				}
 			}
 			for imp := range imports {
 				if inPackageTree(imp, modulePath+"/ethadapter") {
 					t.Errorf("core package %s imports peripheral adapter %s", pkg.ImportPath, imp)
+				}
+			}
+		}
+
+		if inPackageTree(pkg.ImportPath, modulePath+"/internal/ethprotocol") {
+			for imp := range imports {
+				if inPackageTree(imp, modulePath) && !inPackageTree(imp, modulePath+"/internal/ethprotocol") {
+					t.Errorf("protocol package %s imports %s; protocol values and primitives cannot depend on RPC models or execution", pkg.ImportPath, imp)
 				}
 			}
 		}
@@ -318,29 +324,36 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 	}
 }
 
-// TestDefaultBuildExcludesEthclient is the link-time gate: the default root
-// dependency graph must not link the go-ethereum client, and neither the
-// default build nor the WSS production path may reach a third-party websocket
-// library on a production execution path — the owned wire stack replaced it.
-// Core production packages cannot import go-ethereum/rpc; the direct-import
-// gate above permits only ethadapter, command diagnostics and the oracle.
-// gorilla/websocket may appear in the default build through go-ethereum's own
-// packages, but no EthGuard package may link it directly and the WSS production
-// dependency graph must exclude it entirely.
+// TestDefaultBuildExcludesEthclient checks the complete native dependency graph.
+// Native entrypoints allow only the fixed RLP primitive closure. Client models,
+// networking, database code and ethadapter remain outside the core graph.
 func TestDefaultBuildExcludesEthclient(t *testing.T) {
 	out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", ".", "./internal/runtime", "./ethapi").Output()
 	if err != nil {
 		t.Fatalf("go list -deps root/runtime: %v", err)
 	}
 	for _, line := range strings.Split(string(out), "\n") {
-		if line == "github.com/ethereum/go-ethereum/ethclient" || inPackageTree(line, modulePath+"/ethadapter") {
-			t.Fatal("the core dependency graph links ethclient or ethadapter")
+		if inPackageTree(line, modulePath+"/ethadapter") {
+			t.Fatalf("the core dependency graph links ethadapter: %s", line)
+		}
+		if inPackageTree(line, "github.com/ethereum/go-ethereum") {
+			switch line {
+			case "github.com/ethereum/go-ethereum/rlp",
+				"github.com/ethereum/go-ethereum/rlp/internal/rlpstruct",
+				"github.com/ethereum/go-ethereum/common/math":
+				// Measured closure of geth v1.17.10 RLP. Any expansion requires
+				// an explicit primitive dependency review, not a prefix allowlist.
+			default:
+				t.Fatalf("the core dependency graph links unapproved geth package: %s", line)
+			}
 		}
 		if line == "github.com/coder/websocket" {
 			t.Fatal("the default build links the experimental coder WebSocket library")
 		}
-		if line == modulePath+"/internal/testkit/gethoracle" {
-			t.Fatal("the root/runtime dependency graph links the differential oracle")
+		for _, development := range []string{"/internal/testkit", "/internal/protocolgen", "/internal/protocolspec"} {
+			if inPackageTree(line, modulePath+development) {
+				t.Fatalf("the root/runtime dependency graph links development-only package %s", line)
+			}
 		}
 		if line == "github.com/ethereum/go-ethereum/accounts/abi/bind" ||
 			line == "github.com/ethereum/go-ethereum/accounts/abi/bind/v2" {
@@ -351,10 +364,8 @@ func TestDefaultBuildExcludesEthclient(t *testing.T) {
 	if err != nil {
 		t.Fatalf("inspect gorilla/websocket importers: %v", err)
 	}
-	for _, importer := range importers {
-		if !strings.Contains(importer, "go-ethereum") {
-			t.Fatalf("default build links gorilla/websocket from %s; only go-ethereum's own packages may carry it", importer)
-		}
+	if len(importers) != 0 {
+		t.Fatalf("native build links gorilla/websocket from %v", importers)
 	}
 	wire, err := exec.CommandContext(t.Context(), "go", "list", "-deps", "./internal/transport/jsonrpc/streamrpc", "./internal/transport/wss", "./internal/transport/wss/adapters/native", "./cmd/wsscapture").Output()
 	if err != nil {

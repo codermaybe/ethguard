@@ -1,6 +1,6 @@
 # 官方业务语义与 go-ethereum 覆盖政策
 
-状态：2026-11-29，DX 收束实现中的现行合同。过去 beta.4 的测试与 CI 证据仅证明对应历史提交；本轮更改必须重新验收。
+状态：2026-12-01，原生协议隔离后的现行合同。过去 beta.4 的测试与 CI 证据仅证明对应历史提交；本轮更改必须重新验收。
 ## 1. 两个调用表面，一个执行 owner
 
 | 调用表面 | 业务类型与交付 | 适用场景 |
@@ -14,7 +14,7 @@
 
 原生对象查询的合法空结果返回 `ethguard.ErrNotFound`（与 `rpc.ErrNotFound` 为同一 sentinel）；原生调用方使用 `errors.Is` 判断，不再依赖 `ethereum.NotFound`。适配器方法将它映射为 `ethereum.NotFound`，但外层 capture、`CallResult.Err` 及审计 `CoreErr` 保留原生错误；该兼容映射不属于转换失败，`AdapterErr` 仍为 nil。错误文本仍为 `not found`。
 
-普通 DATA／QUANTITY 编解码不使用 geth 工具，原生 client／runtime 不直接导入 geth。内容承诺计算仍复用 geth：header hash、交易编码／哈希与签名值检查、日志 bloom、交易／收据 trie 根、uncle 与 withdrawals 承诺；对象、typed 计算桥和订阅路径尚有相应依赖。因此原生生产依赖图仍链接 geth，不能把类型边界隔离表述为算法或依赖图已独立。
+原生生产依赖图仅允许固定 geth RLP 原语的三个包闭包，明确放弃绝对零 geth 导入政策。内容承诺、交易编码／哈希与签名值检查、日志 bloom、交易／收据 trie 根、uncle 与 withdrawals 承诺统一消费 `internal/ethprotocol`：结构与编码由固定 EELS／EIP 来源及显式表示政策生成，RLP 通过受限字节／列表接口复用 geth；MPT／bloom 保留经审计的有限实现，Keccak 与签名恢复使用独立 Go 基础库。geth 名义类型保留在 `ethadapter` 的公开兼容表面，以及明确的测试／诊断消费者；不再参与原生 JSON 接受域。生成来源、规则和验证责任见 [协议生成合同](protocol-generation.md)及[基础原语合同](protocol-primitives.md)。
 
 ## 2. 锁定版本与兼容范围
 

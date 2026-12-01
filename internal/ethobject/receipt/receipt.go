@@ -8,13 +8,11 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/core/types"
-
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/ethcodec"
 	"github.com/codermaybe/ethguard/internal/ethobject/calculation"
 	"github.com/codermaybe/ethguard/internal/ethobject/log"
+	"github.com/codermaybe/ethguard/internal/ethprotocol"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 )
 
@@ -169,7 +167,7 @@ func prepareJSONChecked(value json.RawMessage) (*ethapi.Receipt, error) {
 // non-zero, so Encode keeps that tolerance: a zero is an omission, not a
 // claim about a different transaction. Without it this step would silently
 // turn a Corroborated receipt into an encoding fault.
-var zeroHash = common.Hash{}.Hex()
+var zeroHash = ethprotocol.Hash{}.Hex()
 
 // checkLogBindings binds every log to the receipt that carries it. Both sides
 // are already canonical, so a mismatch is a source disagreeing with itself
@@ -190,18 +188,17 @@ func checkLogBindings(logs []ethapi.Log, transactionHash, blockHash string) erro
 // the emitted logsBloom is checked against the value EthGuard ships rather
 // than against a second decoding of the source payload.
 func canonicalBloom(logs []ethapi.Log) string {
-	var bloom types.Bloom
-	var address [common.AddressLength]byte
-	var topic [common.HashLength]byte
-	var scratch [6]byte
+	var bloom ethprotocol.Bloom
+	var address [ethprotocol.AddressLength]byte
+	var topic [ethprotocol.HashLength]byte
 	for _, item := range logs {
 		// The log encoder already proved the exact widths and hex alphabet.
 		// Decode into fixed storage instead of building a second log tree.
 		_, _ = hex.Decode(address[:], []byte((*item.Address)[2:]))
-		bloom.AddWithBuffer(address[:], &scratch)
+		bloom.Add(address[:])
 		for _, text := range *item.Topics {
 			_, _ = hex.Decode(topic[:], []byte(text[2:]))
-			bloom.AddWithBuffer(topic[:], &scratch)
+			bloom.Add(topic[:])
 		}
 	}
 	var encoded [2 + 2*len(bloom)]byte
@@ -210,19 +207,30 @@ func canonicalBloom(logs []ethapi.Log) string {
 	return string(encoded[:])
 }
 
+// Decoded couples the consensus input with its checked RPC context. Identity,
+// presence and location belong to this object, never to ethprotocol. The same
+// official value supplies canonical JSON and request/commitment binding.
+type Decoded struct {
+	*ethprotocol.Receipt
+	value *ethapi.Receipt
+}
+
 // Decode checks the canonical receipt, its logs and bloom, and its mined
 // identity before returning the private algorithm representation. Root null
 // is handled by the caller's query/event policy and is rejected here.
-func Decode(value json.RawMessage) (*types.Receipt, error) {
+func Decode(value json.RawMessage) (*ethprotocol.Receipt, error) {
 	_, r, err := DecodeWithCanonical(value)
-	return r, err
+	if err != nil {
+		return nil, err
+	}
+	return r.Receipt, nil
 }
 
 // DecodeWithCanonical runs the complete Decode flow once and also returns
 // the canonical bytes of the same checked official model used for calculation.
 // Callers bind that canonical value to the request without rebuilding it.
 // On failure both returns are nil and the error is exactly Decode's.
-func DecodeWithCanonical(value json.RawMessage) (json.RawMessage, *types.Receipt, error) {
+func DecodeWithCanonical(value json.RawMessage) (json.RawMessage, *Decoded, error) {
 	if err := jsonsafe.Validate(value); err != nil {
 		return nil, nil, fmt.Errorf("receipt JSON: %w", err)
 	}
@@ -231,7 +239,7 @@ func DecodeWithCanonical(value json.RawMessage) (json.RawMessage, *types.Receipt
 
 // decodeWithCanonicalJSONChecked keeps the checked official model for the
 // calculation bridge while reusing only the original bytes' JSON safety gate.
-func decodeWithCanonicalJSONChecked(value json.RawMessage) (json.RawMessage, *types.Receipt, error) {
+func decodeWithCanonicalJSONChecked(value json.RawMessage) (json.RawMessage, *Decoded, error) {
 	native, err := prepareJSONChecked(value)
 	if err != nil {
 		return nil, nil, err
@@ -247,8 +255,8 @@ func decodeWithCanonicalJSONChecked(value json.RawMessage) (json.RawMessage, *ty
 	if err != nil {
 		return nil, nil, fmt.Errorf("receipt: invalid payload")
 	}
-	if r.TxHash == (common.Hash{}) || r.BlockHash == (common.Hash{}) {
+	if ethprotocol.HexToHash(string(native.TransactionHash)) == (ethprotocol.Hash{}) || ethprotocol.HexToHash(string(native.BlockHash)) == (ethprotocol.Hash{}) {
 		return nil, nil, fmt.Errorf("receipt: missing transaction or block hash")
 	}
-	return canonical, r, nil
+	return canonical, &Decoded{Receipt: r, value: native}, nil
 }

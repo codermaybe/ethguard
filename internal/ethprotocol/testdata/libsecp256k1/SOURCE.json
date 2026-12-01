@@ -1,0 +1,14 @@
+{
+  "repository": "https://github.com/bitcoin-core/secp256k1",
+  "commit": "a660a4976efe880bae7982ee410b9e0dc59ac983",
+  "files": [
+    {
+      "path": "COPYING",
+      "sha256": "a735999c7e5649df6fcda6fb06ab97435851c392b1b93494ae8725f37441632f"
+    },
+    {
+      "path": "src/modules/recovery/tests_impl.h",
+      "sha256": "b3a868be8d234bd6b0d6d57f9c8ee53ef0204e148c3b1ea731ff502661c1c8b3"
+    }
+  ]
+}

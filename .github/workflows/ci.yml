@@ -54,6 +54,9 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
       - name: gofmt
         run: |
           unformatted="$(gofmt -l .)"
@@ -80,6 +83,10 @@ jobs:
             diff -u ethapi/types.audit.json "$audit"
             exit 1
           fi
+      - name: generated protocol freshness and extraction checks
+        run: |
+          python3 internal/protocolgen/generate.py --check
+          python3 -m unittest discover -s internal/protocolgen -p "test_*.py"
       - name: go vet
         run: go vet ./...
       - name: compile opt-in anvil tests without starting a chain

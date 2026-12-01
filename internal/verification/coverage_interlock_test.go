@@ -20,18 +20,20 @@ import (
 // several internal packages; this records that choice structurally instead
 // of hoping it stays obvious.
 var zeroDirectTestAllowlist = map[string]string{
-	"github.com/codermaybe/ethguard":                                "public facade; verified through internal/verification/facade and ethadapter",
-	"github.com/codermaybe/ethguard/cmd/rpcsample":                  "CLI recording tool; exercised via internal/diag/rpcsample tests",
-	"github.com/codermaybe/ethguard/cmd/shapeprobe":                 "CLI probe tool; exercised via internal/diag/shapeprobe tests",
-	"github.com/codermaybe/ethguard/cmd/specbundle":                 "spec utility; output validated by internal/spec/builder",
-	"github.com/codermaybe/ethguard/cmd/specdiff":                   "spec utility; output compared against pinned VERSION",
-	"github.com/codermaybe/ethguard/examples/basic":                 "README runnable demo",
-	"github.com/codermaybe/ethguard/examples/subscription":          "README runnable subscription demo",
-	"github.com/codermaybe/ethguard/internal/ethobject/calculation": "explicit algorithm bridge; validated by ethobject header, transaction, block and receipt tests",
-	"github.com/codermaybe/ethguard/examples/migration":             "README runnable demo",
-	"github.com/codermaybe/ethguard/internal/spec":                  "data-only embed accessor; validated by spec/builder and spec/conformance",
-	"github.com/codermaybe/ethguard/internal/testkit/coverage":      "table coverage; enforced by the methods inventory interlock",
-	"github.com/codermaybe/ethguard/internal/testkit/wsscontract":   "shared verification suites; executed by transport/wss/adapters/native and transport/wss/adapters/coder tests",
+	"github.com/codermaybe/ethguard/internal/protocolgen":            "offline Python compiler and Go launcher; semantic mutation tests in test_generate.py run in CI/release alongside deterministic freshness checks",
+	"github.com/codermaybe/ethguard/internal/testkit/protocoloracle": "test-only conversion seam; exercised by receipt commitment and subscription content contracts using independent geth encoders",
+	"github.com/codermaybe/ethguard":                                 "public facade; verified through internal/verification/facade and ethadapter",
+	"github.com/codermaybe/ethguard/cmd/rpcsample":                   "CLI recording tool; exercised via internal/diag/rpcsample tests",
+	"github.com/codermaybe/ethguard/cmd/shapeprobe":                  "CLI probe tool; exercised via internal/diag/shapeprobe tests",
+	"github.com/codermaybe/ethguard/cmd/specbundle":                  "spec utility; output validated by internal/spec/builder",
+	"github.com/codermaybe/ethguard/cmd/specdiff":                    "spec utility; output compared against pinned VERSION",
+	"github.com/codermaybe/ethguard/examples/basic":                  "README runnable demo",
+	"github.com/codermaybe/ethguard/examples/subscription":           "README runnable subscription demo",
+	"github.com/codermaybe/ethguard/internal/ethobject/calculation":  "explicit algorithm bridge; validated by ethobject header, transaction, block and receipt tests",
+	"github.com/codermaybe/ethguard/examples/migration":              "README runnable demo",
+	"github.com/codermaybe/ethguard/internal/spec":                   "data-only embed accessor; validated by spec/builder and spec/conformance",
+	"github.com/codermaybe/ethguard/internal/testkit/coverage":       "table coverage; enforced by the methods inventory interlock",
+	"github.com/codermaybe/ethguard/internal/testkit/wsscontract":    "shared verification suites; executed by transport/wss/adapters/native and transport/wss/adapters/coder tests",
 }
 
 // TestPackageTestInventoryInterlock keeps the zero-direct-test set in sync

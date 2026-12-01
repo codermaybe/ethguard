@@ -8,9 +8,8 @@ import (
 	"math/big"
 	"strings"
 
-	"github.com/ethereum/go-ethereum/common"
-
 	"github.com/codermaybe/ethguard/internal/ethcodec"
+	"github.com/codermaybe/ethguard/internal/ethprotocol"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -49,7 +48,7 @@ func ValidateRequestBinding(req rpc.Request, rows []json.RawMessage) error {
 		for i, row := range rows {
 			var obj map[string]json.RawMessage
 			_ = json.Unmarshal(row, &obj)
-			var got common.Hash
+			var got ethprotocol.Hash
 			if err := json.Unmarshal(obj["blockHash"], &got); err != nil || got != want {
 				return fmt.Errorf("log %d blockHash does not match requested blockHash", i)
 			}
@@ -124,16 +123,16 @@ func requestQuantity(value any) (uint64, error) {
 }
 
 // ValueHash parses a typed or string hash filter.
-func ValueHash(value any) (common.Hash, bool) {
+func ValueHash(value any) (ethprotocol.Hash, bool) {
 	switch v := value.(type) {
-	case common.Hash:
+	case ethprotocol.Hash:
 		return v, true
 	case string:
-		if len(v) != 66 || !common.IsHexHash(v) {
-			return common.Hash{}, false
+		if len(v) != 66 || !ethprotocol.IsHexHash(v) {
+			return ethprotocol.Hash{}, false
 		}
-		return common.HexToHash(v), true
+		return ethprotocol.HexToHash(v), true
 	default:
-		return common.Hash{}, false
+		return ethprotocol.Hash{}, false
 	}
 }

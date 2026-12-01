@@ -9,8 +9,10 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/codermaybe/ethguard/rpc"
 	"github.com/ethereum/go-ethereum/core/types"
+
+	"github.com/codermaybe/ethguard/internal/testkit/protocoloracle"
+	"github.com/codermaybe/ethguard/rpc"
 )
 
 func TestDefaultRepresentativeWireSizes(t *testing.T) {
@@ -20,11 +22,11 @@ func TestDefaultRepresentativeWireSizes(t *testing.T) {
 	}
 	fixture := makeLogsBlockPayload(t, nil, 100, 1, true, counts...)
 	receipts := logsJSON(t, fixture.receipts)
-	logs, err := proveBlockLogs(fixture.head, fixture.txs, receipts)
+	logs, err := proveBlockLogs(protocoloracle.Header(t, fixture.head), protocoloracle.Transactions(t, fixture.txs), receipts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	canonical, err := proveSelectedReceipts(fixture.head, fixture.txs, receiptsFilter{}.indices(fixture.txs), receipts)
+	canonical, err := proveSelectedReceipts(protocoloracle.Header(t, fixture.head), protocoloracle.Transactions(t, fixture.txs), receiptsFilter{}.indices(protocoloracle.Transactions(t, fixture.txs)), receipts)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,539 @@
+[build-system]
+requires = ["setuptools>=77.0.3", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ethereum-execution"
+description = "Ethereum execution layer specification, provided as a Python package for tooling and testing"
+readme = "README.md"
+requires-python = ">=3.11"
+dynamic = ["version"]
+license = "CC0-1.0"
+urls = { "Homepage" = "https://github.com/ethereum/execution-specs" }
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: Implementation :: PyPy",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Intended Audience :: Developers",
+    "Natural Language :: English",
+]
+dependencies = [
+    "pycryptodome>=3.22,<4",
+    "spec256k1>=0.2.3,<0.3",
+    "typing_extensions>=4.4",
+    "py-ecc>=8.0.0b2,<9",
+    "ethereum-types>=0.4.1,<0.5",
+    "ethereum-rlp>=0.1.6,<0.2",
+    "cryptography>=45.0.1,<46",
+    "platformdirs>=4.2,<5",
+    "libcst>=1.8,<2",
+]
+
+[tool.setuptools.package-dir]
+"" = "src"
+
+[tool.setuptools]
+packages = [
+    "ethereum_spec_tools",
+    "ethereum_spec_tools.loaders",
+    "ethereum_spec_tools.lint",
+    "ethereum_spec_tools.lint.lints",
+    "ethereum_spec_tools.new_fork",
+    "ethereum_spec_tools.new_fork.codemod",
+    "ethereum",
+    "ethereum.forks.frontier",
+    "ethereum.forks.frontier.utils",
+    "ethereum.forks.frontier.vm",
+    "ethereum.forks.frontier.vm.instructions",
+    "ethereum.forks.frontier.vm.precompiled_contracts",
+    "ethereum.utils",
+    "ethereum.crypto",
+    "ethereum_optimized",
+    "ethereum.forks.homestead",
+    "ethereum.forks.homestead.utils",
+    "ethereum.forks.homestead.vm",
+    "ethereum.forks.homestead.vm.instructions",
+    "ethereum.forks.homestead.vm.precompiled_contracts",
+    "ethereum.forks.dao_fork",
+    "ethereum.forks.dao_fork.utils",
+    "ethereum.forks.dao_fork.vm",
+    "ethereum.forks.dao_fork.vm.instructions",
+    "ethereum.forks.dao_fork.vm.precompiled_contracts",
+    "ethereum.forks.tangerine_whistle",
+    "ethereum.forks.tangerine_whistle.utils",
+    "ethereum.forks.tangerine_whistle.vm",
+    "ethereum.forks.tangerine_whistle.vm.instructions",
+    "ethereum.forks.tangerine_whistle.vm.precompiled_contracts",
+    "ethereum.forks.spurious_dragon",
+    "ethereum.forks.spurious_dragon.utils",
+    "ethereum.forks.spurious_dragon.vm",
+    "ethereum.forks.spurious_dragon.vm.instructions",
+    "ethereum.forks.spurious_dragon.vm.precompiled_contracts",
+    "ethereum.forks.byzantium",
+    "ethereum.forks.byzantium.utils",
+    "ethereum.forks.byzantium.vm",
+    "ethereum.forks.byzantium.vm.instructions",
+    "ethereum.forks.byzantium.vm.precompiled_contracts",
+    "ethereum.forks.constantinople",
+    "ethereum.forks.constantinople.utils",
+    "ethereum.forks.constantinople.vm",
+    "ethereum.forks.constantinople.vm.instructions",
+    "ethereum.forks.constantinople.vm.precompiled_contracts",
+    "ethereum.forks.istanbul",
+    "ethereum.forks.istanbul.utils",
+    "ethereum.forks.istanbul.vm",
+    "ethereum.forks.istanbul.vm.instructions",
+    "ethereum.forks.istanbul.vm.precompiled_contracts",
+    "ethereum.forks.muir_glacier",
+    "ethereum.forks.muir_glacier.utils",
+    "ethereum.forks.muir_glacier.vm",
+    "ethereum.forks.muir_glacier.vm.instructions",
+    "ethereum.forks.muir_glacier.vm.precompiled_contracts",
+    "ethereum.forks.berlin",
+    "ethereum.forks.berlin.utils",
+    "ethereum.forks.berlin.vm",
+    "ethereum.forks.berlin.vm.instructions",
+    "ethereum.forks.berlin.vm.precompiled_contracts",
+    "ethereum.forks.london",
+    "ethereum.forks.london.utils",
+    "ethereum.forks.london.vm",
+    "ethereum.forks.london.vm.instructions",
+    "ethereum.forks.london.vm.precompiled_contracts",
+    "ethereum.forks.arrow_glacier",
+    "ethereum.forks.arrow_glacier.utils",
+    "ethereum.forks.arrow_glacier.vm",
+    "ethereum.forks.arrow_glacier.vm.instructions",
+    "ethereum.forks.arrow_glacier.vm.precompiled_contracts",
+    "ethereum.forks.gray_glacier",
+    "ethereum.forks.gray_glacier.utils",
+    "ethereum.forks.gray_glacier.vm",
+    "ethereum.forks.gray_glacier.vm.instructions",
+    "ethereum.forks.gray_glacier.vm.precompiled_contracts",
+    "ethereum.forks.paris",
+    "ethereum.forks.paris.utils",
+    "ethereum.forks.paris.vm",
+    "ethereum.forks.paris.vm.instructions",
+    "ethereum.forks.paris.vm.precompiled_contracts",
+    "ethereum.forks.shanghai",
+    "ethereum.forks.shanghai.utils",
+    "ethereum.forks.shanghai.vm",
+    "ethereum.forks.shanghai.vm.instructions",
+    "ethereum.forks.shanghai.vm.precompiled_contracts",
+    "ethereum.forks.cancun",
+    "ethereum.forks.cancun.utils",
+    "ethereum.forks.cancun.vm",
+    "ethereum.forks.cancun.vm.instructions",
+    "ethereum.forks.cancun.vm.precompiled_contracts",
+    "ethereum.forks.prague",
+    "ethereum.forks.prague.utils",
+    "ethereum.forks.prague.vm",
+    "ethereum.forks.prague.vm.instructions",
+    "ethereum.forks.prague.vm.precompiled_contracts",
+    "ethereum.forks.prague.vm.precompiled_contracts.bls12_381",
+    "ethereum.forks.osaka",
+    "ethereum.forks.osaka.utils",
+    "ethereum.forks.osaka.vm",
+    "ethereum.forks.osaka.vm.instructions",
+    "ethereum.forks.osaka.vm.precompiled_contracts",
+    "ethereum.forks.osaka.vm.precompiled_contracts.bls12_381",
+    "ethereum.forks.bpo1",
+    "ethereum.forks.bpo1.utils",
+    "ethereum.forks.bpo1.vm",
+    "ethereum.forks.bpo1.vm.instructions",
+    "ethereum.forks.bpo1.vm.precompiled_contracts",
+    "ethereum.forks.bpo1.vm.precompiled_contracts.bls12_381",
+    "ethereum.forks.bpo2",
+    "ethereum.forks.bpo2.utils",
+    "ethereum.forks.bpo2.vm",
+    "ethereum.forks.bpo2.vm.instructions",
+    "ethereum.forks.bpo2.vm.precompiled_contracts",
+    "ethereum.forks.bpo2.vm.precompiled_contracts.bls12_381",
+    "ethereum.forks.bpo3",
+    "ethereum.forks.bpo3.utils",
+    "ethereum.forks.bpo3.vm",
+    "ethereum.forks.bpo3.vm.instructions",
+    "ethereum.forks.bpo3.vm.precompiled_contracts",
+    "ethereum.forks.bpo3.vm.precompiled_contracts.bls12_381",
+    "ethereum.forks.bpo4",
+    "ethereum.forks.bpo4.utils",
+    "ethereum.forks.bpo4.vm",
+    "ethereum.forks.bpo4.vm.instructions",
+    "ethereum.forks.bpo4.vm.precompiled_contracts",
+    "ethereum.forks.bpo4.vm.precompiled_contracts.bls12_381",
+    "ethereum.forks.bpo5",
+    "ethereum.forks.bpo5.utils",
+    "ethereum.forks.bpo5.vm",
+    "ethereum.forks.bpo5.vm.instructions",
+    "ethereum.forks.bpo5.vm.precompiled_contracts",
+    "ethereum.forks.bpo5.vm.precompiled_contracts.bls12_381",
+    "ethereum.forks.amsterdam",
+    "ethereum.forks.amsterdam.utils",
+    "ethereum.forks.amsterdam.vm",
+    "ethereum.forks.amsterdam.vm.instructions",
+    "ethereum.forks.amsterdam.vm.precompiled_contracts",
+    "ethereum.forks.amsterdam.vm.precompiled_contracts.bls12_381",
+    "ethereum.forks.bogota",
+    "ethereum.forks.bogota.transactions",
+    "ethereum.forks.bogota.utils",
+    "ethereum.forks.bogota.vm",
+    "ethereum.forks.bogota.vm.instructions",
+    "ethereum.forks.bogota.vm.precompiled_contracts",
+    "ethereum.forks.bogota.vm.precompiled_contracts.bls12_381",
+]
+
+[tool.setuptools.package-data]
+"ethereum" = [
+    "py.typed",
+    "assets/mainnet.json",
+    "assets/mainnet_genesis_alloc_rlp.hex",
+    "assets/cache_sizes_2048_epochs.json",
+    "assets/dataset_sizes_2048_epochs.json",
+    "assets/blocks/block_1.json",
+    "assets/blocks/block_1234567.json",
+    "assets/blocks/block_12964999.json",
+]
+"ethereum_spec_tools" = ["py.typed"]
+
+[project.optional-dependencies]
+optimized = [
+    "rust-pyspec-glue>=0.0.9,<0.1.0",
+    "ethash>=1.1.0,<2",
+]
+
+[dependency-groups]
+test = [
+    "pytest>=8,<9",
+    "pytest-cov>=4.1.0,<5",
+    "pytest-xdist>=3.3.1,<4",
+    "GitPython>=3.1.0,<3.2",
+    "filelock>=3.15.1,<4",
+    "requests",
+    "requests-cache>=1.2.1,<2",
+    "libcst>=1.8,<2",
+    "ethereum-execution-testing",
+]
+lint = [
+    "codespell==2.4.1",
+    "mypy==2.1.0",
+    "ruff==0.13.2",
+    "vulture==2.14.0",
+    "types-requests>=2.31,<2.33",
+]
+actionlint = [
+    "actionlint-py>=1.7.11,<2",
+    "pyflakes>=3.0",
+    "shellcheck-py>=0.10",
+]
+doc = [
+    # rdocc (Rust port of docc) builds the spec reference (`just docs-spec`).
+    # It is released only on GitHub (ethspecs/rdocc). To upgrade, replace
+    # these lines with the ones in the new release's notes and run `uv lock`.
+    "rdocc @ https://github.com/ethspecs/rdocc/releases/download/v0.1.0/rdocc-0.1.0-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "rdocc @ https://github.com/ethspecs/rdocc/releases/download/v0.1.0/rdocc-0.1.0-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl ; sys_platform == 'linux' and platform_machine == 'aarch64'",
+    "rdocc @ https://github.com/ethspecs/rdocc/releases/download/v0.1.0/rdocc-0.1.0-py3-none-macosx_11_0_arm64.whl ; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "rdocc @ https://github.com/ethspecs/rdocc/releases/download/v0.1.0/rdocc-0.1.0-py3-none-macosx_10_12_x86_64.whl ; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+]
+# Documentation site (Zensical), see docs/dev/docs.md.
+docs = [
+    "zensical>=0.1.0,<0.2",
+    "mkdocs-click>=0.9,<1",           # `::: mkdocs-click` Markdown extension
+    "mkdocstrings>=1.0.8,<2",         # API docs (Zensical integrates it)
+    "mkdocstrings-python>=2.0.10,<3",
+]
+dev = [
+    { include-group = "test" },
+    { include-group = "lint" },
+    { include-group = "actionlint" },
+    { include-group = "doc" },
+    { include-group = "docs" },
+    "psutil>=7.2.2",
+]
+# Opt-in (not part of dev): native-accelerated state and ethash for the
+# sync tool. ethash has no CPython 3.14 wheels, so installing this group
+# requires a C toolchain on 3.14.
+optimized = [
+    "ethereum-execution[optimized]",
+]
+
+[tool.setuptools.dynamic]
+version = { attr = "ethereum.__version__" }
+
+[project.scripts]
+ethereum-spec-lint = "ethereum_spec_tools.lint:main"
+ethereum-spec-sync = "ethereum_spec_tools.sync:main"
+ethereum-spec-new-fork = "ethereum_spec_tools.new_fork.cli:main"
+ethereum-spec-patch = "ethereum_spec_tools.patch_tool:main"
+
+[tool.pytest.ini_options]
+markers = [
+    "slow: marks tests as slow (deselect with '-m \"not slow\"')",
+    "bigmem: marks tests as big memory (deselect with '-m \"not bigmem\"')",
+    "json_blockchain_tests: marks tests as json_blockchain_tests (deselect with '-m \"not json_blockchain_tests\"')",
+    "json_state_tests: marks tests as json_state_tests (deselect with '-m \"not json_state_tests\"')",
+    "vm_test: marks tests as vm_test (deselect with '-m \"not vm_test\"')",
+    "eels_base_coverage: Minimized subset selected to preserve high EELS line-coverage parity (select with '-m eels_base_coverage')",
+    "fork: marks JSON fixture tests by fork",
+    "repricing: marks tests for gas repricing analysis",
+    "stub_parametrize: parametrize test from address stubs by prefix",
+]
+
+[tool.coverage.run]
+omit = [
+    "*/ethereum/forks/*_glacier/*",
+    "*/ethereum/forks/dao_fork/*",
+    "*/ethereum/forks/bpo*/*",
+]
+
+[tool.coverage.report]
+# `ethereum.forks` is a namespace package (no `__init__.py`); without this
+# option, coverage skips it when reporting never-imported files at 0%, so
+# forks absent from a run silently drop out of the coverage denominator.
+include_namespace_packages = true
+
+[tool.docc]
+context = [
+    "docc.listing.context",
+    "docc.references.context",
+    "docc.search.context",
+    "docc.html.context",
+]
+discovery = [
+    "docc.search.discover",
+    "docc.html.discover",
+    "ethereum_spec_tools.docc.python",
+    "ethereum_spec_tools.docc.discover",
+    "ethereum_spec_tools.docc.listing",
+    "docc.files.discover",
+]
+build = [
+    "docc.search.build",
+    "ethereum_spec_tools.docc.build",
+    "docc.files.build",
+    "docc.listing.build",
+    "docc.resources.build",
+]
+transform = [
+    "docc.listing.transform",
+    "docc.python.transform",
+    "docc.verbatim.transform",
+    "docc.mistletoe.transform",
+    "docc.mistletoe.reference",
+    "ethereum_spec_tools.docc.fix-indexes",
+    "ethereum_spec_tools.docc.minimize-diffs",
+    "docc.references.index",
+    # prune-references must run after the index is populated and before
+    # any transform that resolves references (search, html).
+    "ethereum_spec_tools.docc.prune-references",
+    "docc.search.transform",
+    "docc.html.transform",
+]
+
+[tool.docc.plugins."docc.python.transform"]
+excluded_references = [
+    "ethereum_spec_tools.lint.lints",   # This is a namespace package.
+]
+
+[tool.docc.plugins."ethereum_spec_tools.docc.python"]
+paths = [
+    "src",
+]
+excluded_paths = [
+    "src/ethereum_optimized",
+    "src/ethereum_spec_tools",
+]
+
+[tool.docc.plugins."docc.html.context"]
+extra_css = [
+    "static/custom.css",
+]
+
+[tool.docc.plugins."docc.files.discover"]
+files = [
+    "static/custom.css",
+]
+
+[tool.docc.output]
+path = ".just/docs-spec"
+extension = ".html"
+
+[tool.vulture]
+exclude = ["tests/fixtures/", "eest_tests/"]
+ignore_names = ["pytest_*"]
+
+[tool.ruff]
+line-length = 79
+
+[tool.ruff.lint]
+exclude = ["tests/fixtures"]
+select = [
+    "E", # pycodestyle errors
+    "F", # Pyflakes
+    "B", # flake8-bugbear
+    "W", # pycodestyle warnings
+    "I", # isort
+    "A", # flake8-builtins
+    "N", # pep8-naming
+    "D", # pydocstyle
+    "C4", # flake8-comprehensions
+    "ARG", # flake8-unused-arguments
+]
+fixable = [
+    "E", # pycodestyle errors
+    "F", # Pyflakes
+    "B", # flake8-bugbear
+    "W", # pycodestyle warnings
+    "I", # isort
+    "D", # pydocstyle
+]
+ignore = [
+# Common to STEEL
+    "C401",     # Unnecessary generator set
+    "C408",     # Unnecessary collection call
+    "D107",     # Missing docstring in __init__
+    "D200",     # One-line docstring should fit on one line with quotes
+    "D203",     # 1 blank line required before class docstring
+    "D205",     # Missing blank line after summary
+    "D212",     # Multi-line docstring summary should start at the first line
+    "D401",     # First line should be in imperative mood ("Do", not "Does")
+]
+
+[tool.ruff.lint.per-file-ignores]
+"src/ethereum_spec_tools/loaders/fork_loader.py" = [
+    "N802"          # Property names do not need to be lowercase
+]
+"src/ethereum_spec_tools/lint/*" = [
+    "N802"          # Special linting code absolved of function naming reqs
+]
+"src/ethereum/crypto/*" = [
+    "N806",         # Special crypto code absolved of variable naming reqs
+    "N802"          # Special crypto code absolved of function naming reqs
+]
+"packages/testing/src/execution_testing/evm_tools/t8n/evm_trace/eip3155.py" = [
+    "N815"          # The traces must use camel case in JSON property names
+]
+"tests/*" = ["ARG001"]
+"packages/testing/src/execution_testing/evm_tools/tests/*" = ["ARG001"]
+"vulture_whitelist.py" = [
+    "B018",  # Useless expression (intentional for Vulture whitelisting)
+    "E402",  # Module-level imports throughout file (needed for whitelisting)
+    "F403",  # Star imports needed for whitelisting
+    "F405",  # Undefined names from star imports
+]
+
+[tool.ruff.lint.mccabe]
+# Set the maximum allowed cyclomatic complexity. C901 default is 10.
+max-complexity = 7
+
+[tool.codespell]
+builtin = "clear,code,usage"
+# Version control & tooling, build artifacts, data files, test fixtures, temp files, lock files
+skip = [
+    ".devcontainer",
+    # Local AI memory and notes files (gitignored, may exist as symlinks)
+    "CLAUDE.local.md",
+    ".mb",
+    "mb",
+    ".git",
+    ".just",
+    ".venv",
+    ".ruff_cache",
+    ".mypy_cache",
+    ".pytest_cache",
+    "__pycache__",
+    "*.pyc",
+    "build",
+    "cov",
+    "dist",
+    "logs",
+    "site",
+    "*.egg-info",
+    "*.json",
+    "*.log",
+    "*.xml",
+    "*.csv",
+    "*.tar.gz",
+    "*.png",
+    "*/tests/fixtures",
+    "*/json_loader/fixtures",
+    "fixtures.*",
+    "tmp",
+    # Generated docs pages (docs/scripts/gen_docs.py)
+    "./docs/tests",
+    # Vendored third-party files (docs/vendor)
+    "*.min.js",
+    "*.min.css",
+    "*.coverage*",
+    "uv.lock",
+]
+ignore-words = "whitelist.txt"  # Custom whitelist file
+count = true                    # Display counts of errors
+check-hidden = false            # Don't check hidden files (starting with .)
+
+[tool.mypy]
+namespace_packages = true
+strict_optional = true
+disallow_incomplete_defs = true
+disallow_untyped_defs = true
+strict_bytes = true
+warn_unused_ignores = true
+warn_unused_configs = true
+warn_redundant_casts = true
+ignore_missing_imports = false
+mypy_path = ["src", "packages/testing/src", "packages/testing/stubs"]
+files = ["src", "tests", "packages"]
+enable_error_code = [
+    "truthy-iterable",
+    "unused-awaitable",
+    "redundant-self",
+    "unused-ignore",
+    "unimported-reveal",
+    "exhaustive-match",
+    "deprecated",
+
+   #"mutable-override",
+   #"truthy-bool",
+   #"explicit-override",
+   #"ignore-without-code",
+   #"possibly-undefined",
+   #"redundant-expr",
+]
+exclude = [
+    "^\\.cache/",
+    "^\\.devcontainer/",
+    "^\\.git/",
+    "^\\.pytest_cache/",
+    "^\\.ruff_cache/",
+    "^\\.just/",
+    "^\\.venv/",
+    "^\\.vscode/",
+    "^fixtures/",
+    "^logs/",
+    "^site/",
+    "^tests/json_loader/fixtures/",
+    "^packages/testing/build/",
+]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+# remerkleable ships no type stubs / py.typed marker.
+module = "remerkleable.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# pytest-xdist ships no type stubs / py.typed marker.
+module = "xdist.*"
+ignore_missing_imports = true
+
+[tool.uv]
+# Older uv versions trust a root CA with a compromised intermediate:
+# https://github.com/astral-sh/uv/security/advisories/GHSA-hq85-5cpj-mr62
+required-version = ">=0.13.4"
+extra-build-dependencies = { ethash = ["setuptools", "cmake>=4.2.1,<5"] }
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+ethereum-execution-testing = { workspace = true }

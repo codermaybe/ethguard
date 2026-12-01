@@ -14,6 +14,9 @@ import (
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethereum/go-ethereum/trie"
 	"github.com/holiman/uint256"
+
+	"github.com/codermaybe/ethguard/internal/ethprotocol"
+	"github.com/codermaybe/ethguard/internal/testkit/protocoloracle"
 )
 
 func commitmentFixture(t *testing.T, postState bool, kinds ...uint8) (*types.Header, types.Transactions, []map[string]any) {
@@ -84,7 +87,7 @@ func commitmentJSON(t *testing.T, value any) json.RawMessage {
 func TestVerifyBlockCommitmentAcceptsEmptyAndTypedReceipts(t *testing.T) {
 	t.Run("empty", func(t *testing.T) {
 		header, txs, rows := commitmentFixture(t, false)
-		canonical, err := VerifyBlockCommitment(header, txs, commitmentJSON(t, rows))
+		canonical, err := VerifyBlockCommitment(protocoloracle.Header(t, header), protocoloracle.Transactions(t, txs), commitmentJSON(t, rows))
 		if err != nil || string(canonical) != "[]" {
 			t.Fatalf("empty block = %s, %v", canonical, err)
 		}
@@ -97,7 +100,7 @@ func TestVerifyBlockCommitmentAcceptsEmptyAndTypedReceipts(t *testing.T) {
 					delete(rows[0], "type")
 				}
 				raw := commitmentJSON(t, rows)
-				canonical, err := VerifyBlockCommitment(header, txs, raw)
+				canonical, err := VerifyBlockCommitment(protocoloracle.Header(t, header), protocoloracle.Transactions(t, txs), raw)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -139,7 +142,7 @@ func TestVerifyBlockCommitmentRejectsIncompleteOrMisboundBatch(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			header, txs, rows := commitmentFixture(t, false, types.LegacyTxType, types.DynamicFeeTxType)
-			canonical, err := VerifyBlockCommitment(header, txs, commitmentJSON(t, tc.edit(rows)))
+			canonical, err := VerifyBlockCommitment(protocoloracle.Header(t, header), protocoloracle.Transactions(t, txs), commitmentJSON(t, tc.edit(rows)))
 			if canonical != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("got %s, %v; want %s", canonical, err, tc.want)
 			}
@@ -151,14 +154,15 @@ func TestVerifyBlockCommitmentRejectsInvalidInputsAndRoot(t *testing.T) {
 	for _, raw := range []string{"null", "{}", `"[]"`} {
 		t.Run(raw, func(t *testing.T) {
 			header, txs, _ := commitmentFixture(t, false)
-			if canonical, err := VerifyBlockCommitment(header, txs, []byte(raw)); canonical != nil || err == nil {
+			if canonical, err := VerifyBlockCommitment(protocoloracle.Header(t, header), protocoloracle.Transactions(t, txs), []byte(raw)); canonical != nil || err == nil {
 				t.Fatalf("invalid list accepted: %s, %v", canonical, err)
 			}
 		})
 	}
 	for _, name := range []string{"nil-header", "nil-height", "negative-height", "nil-transaction", "wrong-empty-root", "wrong-root"} {
 		t.Run(name, func(t *testing.T) {
-			header, txs, rows := commitmentFixture(t, false, types.LegacyTxType)
+			gethHeader, gethTxs, rows := commitmentFixture(t, false, types.LegacyTxType)
+			header, txs := protocoloracle.Header(t, gethHeader), protocoloracle.Transactions(t, gethTxs)
 			switch name {
 			case "nil-header":
 				header = nil
@@ -172,7 +176,7 @@ func TestVerifyBlockCommitmentRejectsInvalidInputsAndRoot(t *testing.T) {
 				txs = nil
 				rows = []map[string]any{}
 			case "wrong-root":
-				header.ReceiptHash = common.HexToHash("0xffff")
+				header.ReceiptHash = ethprotocol.HexToHash("0xffff")
 				rows[0]["blockHash"] = header.Hash().Hex()
 				rows[0]["logs"].([]map[string]any)[0]["blockHash"] = rows[0]["blockHash"]
 			}
@@ -208,7 +212,7 @@ func TestVerifyBlockCommitmentRejectsAlteredConsensusContent(t *testing.T) {
 			}
 			bloom := types.CreateBloom(&types.Receipt{Logs: logs})
 			rows[0]["logsBloom"] = hexutil.Encode(bloom.Bytes())
-			canonical, err := VerifyBlockCommitment(header, txs, commitmentJSON(t, rows))
+			canonical, err := VerifyBlockCommitment(protocoloracle.Header(t, header), protocoloracle.Transactions(t, txs), commitmentJSON(t, rows))
 			if canonical != nil || err == nil || !strings.Contains(err.Error(), "receipts root mismatch") {
 				t.Fatalf("consensus tampering accepted: %s, %v", canonical, err)
 			}
@@ -226,7 +230,7 @@ func TestVerifyBlockCommitmentPreservesPresenceAndInputOwnership(t *testing.T) {
 	raw := commitmentJSON(t, rows)
 	rawBefore := append([]byte(nil), raw...)
 	headerBefore, txsBefore := commitmentJSON(t, header), commitmentJSON(t, txs)
-	canonical, err := VerifyBlockCommitment(header, txs, raw)
+	canonical, err := VerifyBlockCommitment(protocoloracle.Header(t, header), protocoloracle.Transactions(t, txs), raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +267,7 @@ func TestVerifyBlockCommitmentDoesNotProveNonConsensusFields(t *testing.T) {
 				rows[0][field] = "0xffff"
 			}
 			raw := commitmentJSON(t, rows)
-			canonical, err := VerifyBlockCommitment(header, txs, raw)
+			canonical, err := VerifyBlockCommitment(protocoloracle.Header(t, header), protocoloracle.Transactions(t, txs), raw)
 			if err != nil {
 				t.Fatalf("root check unexpectedly claims a non-consensus policy: %v", err)
 			}
@@ -283,7 +287,7 @@ func TestVerifyBlockCommitmentKeepsExtraStatusOutsideRootProof(t *testing.T) {
 				rows[0]["status"] = status
 			}
 			raw := commitmentJSON(t, rows)
-			canonical, err := VerifyBlockCommitment(header, txs, raw)
+			canonical, err := VerifyBlockCommitment(protocoloracle.Header(t, header), protocoloracle.Transactions(t, txs), raw)
 			want, encodeErr := EncodeBlock(raw)
 			if err != nil || encodeErr != nil || !bytes.Equal(canonical, want) {
 				t.Fatalf("root branch/presence = %s, %v, %v", canonical, err, encodeErr)
@@ -291,7 +295,7 @@ func TestVerifyBlockCommitmentKeepsExtraStatusOutsideRootProof(t *testing.T) {
 		})
 	}
 	rows[0]["root"] = common.HexToHash("0xffff").Hex()
-	canonical, err := VerifyBlockCommitment(header, txs, commitmentJSON(t, rows))
+	canonical, err := VerifyBlockCommitment(protocoloracle.Header(t, header), protocoloracle.Transactions(t, txs), commitmentJSON(t, rows))
 	if canonical != nil || err == nil || !strings.Contains(err.Error(), "receipts root mismatch") {
 		t.Fatalf("altered committed root accepted: %s, %v", canonical, err)
 	}

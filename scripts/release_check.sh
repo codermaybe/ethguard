@@ -34,6 +34,10 @@ if ! cmp -s "$generated_audit" ethapi/types.audit.json; then
     exit 1
 fi
 
+echo "==> checking generated protocol and extraction rules"
+python3 internal/protocolgen/generate.py --check
+python3 -m unittest discover -s internal/protocolgen -p "test_*.py"
+
 echo "==> running static analysis"
 go vet ./...
 bash ./scripts/lint.sh

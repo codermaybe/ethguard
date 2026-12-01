@@ -10,10 +10,8 @@ import (
 	"math/big"
 	"strings"
 
-	"github.com/ethereum/go-ethereum/common"
-	"github.com/holiman/uint256"
-
 	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/ethprotocol"
 )
 
 type conversion struct{ err error }
@@ -46,15 +44,6 @@ func (c *conversion) uint64(field, value string) uint64 {
 	return n.Uint64()
 }
 
-func (c *conversion) uint256(field, value string) *uint256.Int {
-	n, overflow := uint256.FromBig(c.big(field, value))
-	if overflow {
-		c.fail(field, "exceeds protocol uint256 width")
-		return new(uint256.Int)
-	}
-	return n
-}
-
 func (c *conversion) bytes(field, value string) []byte {
 	if !strings.HasPrefix(value, "0x") {
 		c.fail(field, "expected audited hexadecimal bytes")
@@ -67,19 +56,19 @@ func (c *conversion) bytes(field, value string) []byte {
 	return b
 }
 
-func nullableAddress(value **ethapi.Address) *common.Address {
+func nullableAddress(value **ethapi.Address) *ethprotocol.Address {
 	if value == nil || *value == nil {
 		return nil
 	}
-	v := common.HexToAddress(string(**value))
+	v := ethprotocol.HexToAddress(string(**value))
 	return &v
 }
 
-func optionalHash(value *ethapi.Hash) *common.Hash {
+func optionalHash(value *ethapi.Hash) *ethprotocol.Hash {
 	if value == nil {
 		return nil
 	}
-	v := common.HexToHash(string(*value))
+	v := ethprotocol.HexToHash(string(*value))
 	return &v
 }
 

@@ -18,6 +18,7 @@ import (
 	"github.com/ethereum/go-ethereum/trie"
 
 	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/testkit/protocoloracle"
 )
 
 type logsBlockFixture struct {
@@ -107,11 +108,11 @@ func TestLogsContentProvesAndConstructsEveryLocation(t *testing.T) {
 	for _, counts := range [][]int{nil, {0}, {2, 0, 1}} {
 		t.Run(fmt.Sprint(counts), func(t *testing.T) {
 			f := makeLogsBlock(t, nil, 100, 1, counts...)
-			txs, err := verifyBlockTransactions(context.Background(), f.head, f.block, nil)
+			txs, err := verifyBlockTransactions(context.Background(), protocoloracle.Header(t, f.head), f.block, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			logs, err := proveBlockLogs(f.head, txs, logsJSON(t, f.receipts))
+			logs, err := proveBlockLogs(protocoloracle.Header(t, f.head), txs, logsJSON(t, f.receipts))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -146,7 +147,7 @@ func TestLogsContentRejectsUnprovedLocations(t *testing.T) {
 		t.Run(field, func(t *testing.T) {
 			f := makeLogsBlock(t, nil, 100, 1, 1)
 			f.receipts[0]["logs"].([]map[string]any)[0][field] = value
-			if logs, err := proveBlockLogs(f.head, f.txs, logsJSON(t, f.receipts)); err == nil || logs != nil {
+			if logs, err := proveBlockLogs(protocoloracle.Header(t, f.head), protocoloracle.Transactions(t, f.txs), logsJSON(t, f.receipts)); err == nil || logs != nil {
 				t.Fatalf("accepted %s: %v", field, err)
 			}
 		})
@@ -169,14 +170,14 @@ func TestLogsContentRequiresCompleteCommittedReceipts(t *testing.T) {
 			case "changed-tx":
 				f.txs[0], f.txs[1] = f.txs[1], f.txs[0]
 			}
-			if logs, err := proveBlockLogs(f.head, f.txs, logsJSON(t, f.receipts)); err == nil || logs != nil {
+			if logs, err := proveBlockLogs(protocoloracle.Header(t, f.head), protocoloracle.Transactions(t, f.txs), logsJSON(t, f.receipts)); err == nil || logs != nil {
 				t.Fatalf("accepted %s", change)
 			}
 		})
 	}
 	f := makeLogsBlock(t, nil, 100, 1, 1)
 	f.receipts[0]["from"], f.receipts[0]["effectiveGasPrice"], f.receipts[0]["gasUsed"] = common.Address{}.Hex(), "0xffff", "0x1"
-	if _, err := proveBlockLogs(f.head, f.txs, logsJSON(t, f.receipts)); err != nil {
+	if _, err := proveBlockLogs(protocoloracle.Header(t, f.head), protocoloracle.Transactions(t, f.txs), logsJSON(t, f.receipts)); err != nil {
 		t.Fatalf("uncommitted receipt metadata affected log proof: %v", err)
 	}
 }
@@ -200,7 +201,7 @@ func TestLogsBlockReusesFullBlockAdmission(t *testing.T) {
 			case "index":
 				tx["transactionIndex"] = "0x1"
 			}
-			if txs, err := verifyBlockTransactions(context.Background(), f.head, logsJSON(t, block), nil); err == nil || txs != nil {
+			if txs, err := verifyBlockTransactions(context.Background(), protocoloracle.Header(t, f.head), logsJSON(t, block), nil); err == nil || txs != nil {
 				t.Fatalf("accepted %s", change)
 			}
 		})
@@ -218,7 +219,7 @@ func logsQuery(t *testing.T, raw string) ethapi.FilterQuery {
 
 func TestLogsFilterOfficialMatchingAndRange(t *testing.T) {
 	f := makeLogsBlock(t, nil, 100, 1, 1)
-	logs, err := proveBlockLogs(f.head, f.txs, logsJSON(t, f.receipts))
+	logs, err := proveBlockLogs(protocoloracle.Header(t, f.head), protocoloracle.Transactions(t, f.txs), logsJSON(t, f.receipts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +244,7 @@ func TestLogsFilterOfficialMatchingAndRange(t *testing.T) {
 			if filter.matches(logs[0]) != tc.want {
 				t.Fatalf("match want %t", tc.want)
 			}
-			if tc.want && !filter.mayMatch(f.head.Bloom) {
+			if tc.want && !filter.mayMatch(protocoloracle.Header(t, f.head).Bloom) {
 				t.Fatal("bloom excluded actual match")
 			}
 		})
@@ -288,7 +289,7 @@ func TestLogsFilterOfficialMatchingAndRange(t *testing.T) {
 
 func TestLogsFilterOwnsQueryAndPreservesGlobalIndicesAfterMatching(t *testing.T) {
 	f := makeLogsBlock(t, nil, 100, 1, 2, 1)
-	all, err := proveBlockLogs(f.head, f.txs, logsJSON(t, f.receipts))
+	all, err := proveBlockLogs(protocoloracle.Header(t, f.head), protocoloracle.Transactions(t, f.txs), logsJSON(t, f.receipts))
 	if err != nil {
 		t.Fatal(err)
 	}

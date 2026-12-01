@@ -32,16 +32,21 @@ func TestFullBlockOwnsCanonicalBytesAndDeliversTheirTransactionView(t *testing.T
 		if err != nil {
 			t.Fatal(err)
 		}
-		gotJSON, err := json.Marshal(got)
-		if err != nil {
-			t.Fatal(err)
+		if len(got) != len(want.Transactions) {
+			t.Fatal("delivery changed transaction count")
 		}
-		wantJSON, err := json.Marshal(want.Transactions)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(gotJSON, wantJSON) {
-			t.Fatal("delivery changed the canonical transaction representation")
+		for i, tx := range got {
+			gotBytes, err := tx.MarshalBinary()
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantBytes, err := want.Transactions[i].MarshalBinary()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(gotBytes, wantBytes) {
+				t.Fatal("delivery changed the canonical transaction payload")
+			}
 		}
 		got[0] = nil
 	}

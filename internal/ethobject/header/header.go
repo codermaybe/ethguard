@@ -8,12 +8,10 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/core/types"
-
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/ethcodec"
 	"github.com/codermaybe/ethguard/internal/ethobject/calculation"
+	"github.com/codermaybe/ethguard/internal/ethprotocol"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 )
 
@@ -91,10 +89,10 @@ func optional(name string) bool {
 }
 
 // Decode checks the original declared wire hash against the header's own
-// hash. Explicit scalar spelling folding runs before the generated check and private geth bridge,
+// hash. Explicit scalar spelling folding runs before the generated check and native protocol projection,
 // so valid JSON escapes and equivalent scalar spellings remain transparent.
 // A Header has no uncle payload; a historical nonempty uncle root is valid.
-func Decode(raw json.RawMessage) (*types.Header, error) {
+func Decode(raw json.RawMessage) (*ethprotocol.Header, error) {
 	_, head, err := prepare(raw)
 	return head, err
 }
@@ -102,7 +100,7 @@ func Decode(raw json.RawMessage) (*types.Header, error) {
 // DecodeWithCanonical returns both products of the same original-header
 // check. Block admission can reuse the canonical projection without checking
 // the source hash and parsing the header again.
-func DecodeWithCanonical(raw json.RawMessage) (json.RawMessage, *types.Header, error) {
+func DecodeWithCanonical(raw json.RawMessage) (json.RawMessage, *ethprotocol.Header, error) {
 	value, head, err := prepare(raw)
 	if err != nil {
 		return nil, nil, err
@@ -129,7 +127,7 @@ func DecodeValue(raw json.RawMessage) (*ethapi.Header, error) {
 	return value, err
 }
 
-func prepare(raw json.RawMessage) (*ethapi.Header, *types.Header, error) {
+func prepare(raw json.RawMessage) (*ethapi.Header, *ethprotocol.Header, error) {
 	if err := jsonsafe.Validate(raw); err != nil {
 		return nil, nil, fmt.Errorf("header JSON: %w", err)
 	}
@@ -155,7 +153,7 @@ func prepare(raw json.RawMessage) (*ethapi.Header, *types.Header, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("header: invalid payload: %w", err)
 	}
-	if common.HexToHash(declared) != head.Hash() {
+	if ethprotocol.HexToHash(declared) != head.Hash() {
 		return nil, nil, fmt.Errorf("header: wire hash disagrees with computed header hash")
 	}
 	return &value, head, nil

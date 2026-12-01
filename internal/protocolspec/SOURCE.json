@@ -1,0 +1,375 @@
+{
+  "eels": "b4520550591e1fdac0d18424f10c7d34e9cb3887",
+  "eips": "c902be284ac977106419e68c0816b9bbf7663909",
+  "artifacts": [
+    {
+      "path": "eels/LICENSE.md",
+      "url": "https://raw.githubusercontent.com/ethereum/execution-specs/b4520550591e1fdac0d18424f10c7d34e9cb3887/LICENSE.md",
+      "sha256": "f81577cb97c59ed748f9117fa839b80e3be0ec605a4b66c234e07468bc011808"
+    },
+    {
+      "path": "eels/README.md",
+      "url": "https://raw.githubusercontent.com/ethereum/execution-specs/b4520550591e1fdac0d18424f10c7d34e9cb3887/README.md",
+      "sha256": "618c1ffda03de0756890728a231a43429136da8152c78521af90689fae03f6ce"
+    },
+    {
+      "path": "eels/pyproject.toml",
+      "url": "https://raw.githubusercontent.com/ethereum/execution-specs/b4520550591e1fdac0d18424f10c7d34e9cb3887/pyproject.toml",
+      "sha256": "9fa95151e4236fc3f93eb68edde4afe025493b6219ab71e2dd8fc4d5c22e1341"
+    },
+    {
+      "path": "eels/src/ethereum/crypto/hash.py",
+      "url": "https://raw.githubusercontent.com/ethereum/execution-specs/b4520550591e1fdac0d18424f10c7d34e9cb3887/src/ethereum/crypto/hash.py",
+      "sha256": "f68e8c9525f32d0755ed9661762c71261aefbc91c5ad4d719a2ca8a7322e1787"
+    },
+    {
+      "path": "eels/src/ethereum/forks/amsterdam/blocks.py",
+      "url": "https://raw.githubusercontent.com/ethereum/execution-specs/b4520550591e1fdac0d18424f10c7d34e9cb3887/src/ethereum/forks/amsterdam/blocks.py",
+      "sha256": "413e81cf2fb56916fe950ae8c9f8aea0c3e738cb56a09ecf7f0043244665289c"
+    },
+    {
+      "path": "eels/src/ethereum/forks/byzantium/blocks.py",
+      "url": "https://raw.githubusercontent.com/ethereum/execution-specs/b4520550591e1fdac0d18424f10c7d34e9cb3887/src/ethereum/forks/byzantium/blocks.py",
+      "sha256": "143fd364cfb3fec0e8f07e9cec970f10e1f47bf4759d41532a4704af0fb38004"
+    },
+    {
+      "path": "eels/src/ethereum/forks/cancun/blocks.py",
+      "url": "https://raw.githubusercontent.com/ethereum/execution-specs/b4520550591e1fdac0d18424f10c7d34e9cb3887/src/ethereum/forks/cancun/blocks.py",
+      "sha256": "d8d94cb0d39d3bab97118e6d1de90eb44b905a60cfc441673cf35b1827065f81"
+    },
+    {
+      "path": "eels/src/ethereum/forks/frontier/blocks.py",
+      "url": "https://raw.githubusercontent.com/ethereum/execution-specs/b4520550591e1fdac0d18424f10c7d34e9cb3887/src/ethereum/forks/frontier/blocks.py",
+      "sha256": "8764bfdc11a009906fdc982d0694892d81b1282716e6bd828a856325abe6908d"
+    },
+    {
+      "path": "eels/src/ethereum/forks/london/blocks.py",
+      "url": "https://raw.githubusercontent.com/ethereum/execution-specs/b4520550591e1fdac0d18424f10c7d34e9cb3887/src/ethereum/forks/london/blocks.py",
+      "sha256": "08349d66f8bd4bfbb39e3fc119e698d2f8d823f8085f8c6c953bb1e7a65bbd97"
+    },
+    {
+      "path": "eels/src/ethereum/forks/osaka/blocks.py",
+      "url": "https://raw.githubusercontent.com/ethereum/execution-specs/b4520550591e1fdac0d18424f10c7d34e9cb3887/src/ethereum/forks/osaka/blocks.py",
+      "sha256": "561b5a18912e8044111d1132c0598a6fa0c1fc405addcc4f044213f79853ec62"
+    },
+    {
+      "path": "eels/src/ethereum/forks/paris/blocks.py",
+      "url": "https://raw.githubusercontent.com/ethereum/execution-specs/b4520550591e1fdac0d18424f10c7d34e9cb3887/src/ethereum/forks/paris/blocks.py",
+      "sha256": "ce21f2ab24c6aebe1688690d7754176e6336bb973a8a73731e05cf5b2fbd4d94"
+    },
+    {
+      "path": "eels/src/ethereum/forks/prague/blocks.py",
+      "url": "https://raw.githubusercontent.com/ethereum/execution-specs/b4520550591e1fdac0d18424f10c7d34e9cb3887/src/ethereum/forks/prague/blocks.py",
+      "sha256": "6e283ad6cb047242e083786a420151eec0a7bbcbe9257fe2c0cad6d0f27a66b8"
+    },
+    {
+      "path": "eels/src/ethereum/forks/prague/fork_types.py",
+      "url": "https://raw.githubusercontent.com/ethereum/execution-specs/b4520550591e1fdac0d18424f10c7d34e9cb3887/src/ethereum/forks/prague/fork_types.py",
+      "sha256": "ad9e430a0e37936a66035ca59a53adfea59c424265c5ed9726d01be50619b3d1"
+    },
+    {
+      "path": "eels/src/ethereum/forks/prague/transactions.py",
+      "url": "https://raw.githubusercontent.com/ethereum/execution-specs/b4520550591e1fdac0d18424f10c7d34e9cb3887/src/ethereum/forks/prague/transactions.py",
+      "sha256": "df404f78b95576fa222653886f24f91e965f67c8353b9e6823915f78e228fe81"
+    },
+    {
+      "path": "eels/src/ethereum/forks/shanghai/blocks.py",
+      "url": "https://raw.githubusercontent.com/ethereum/execution-specs/b4520550591e1fdac0d18424f10c7d34e9cb3887/src/ethereum/forks/shanghai/blocks.py",
+      "sha256": "f8b08cb37f5b4622d684fa71d1d7bbd11cafa91f01844aea7d82ef91a61421c3"
+    },
+    {
+      "path": "eels/src/ethereum/state.py",
+      "url": "https://raw.githubusercontent.com/ethereum/execution-specs/b4520550591e1fdac0d18424f10c7d34e9cb3887/src/ethereum/state.py",
+      "sha256": "e5973ead6711054144b05e78a4052ea03e808ff10189ffa227077b2dc5612b2d"
+    },
+    {
+      "path": "eels/uv.lock",
+      "url": "https://raw.githubusercontent.com/ethereum/execution-specs/b4520550591e1fdac0d18424f10c7d34e9cb3887/uv.lock",
+      "sha256": "bce0d3a7017fef1a6a7c30c06f88cb8b11dbf1b44921080012b96ba771d72135"
+    },
+    {
+      "path": "eips/EIPS/eip-1559.md",
+      "url": "https://raw.githubusercontent.com/ethereum/EIPs/c902be284ac977106419e68c0816b9bbf7663909/EIPS/eip-1559.md",
+      "sha256": "4460ad966a22d8501e12d75165c2c784c61748d8128229f115ebac1bfccac59f"
+    },
+    {
+      "path": "eips/EIPS/eip-2718.md",
+      "url": "https://raw.githubusercontent.com/ethereum/EIPs/c902be284ac977106419e68c0816b9bbf7663909/EIPS/eip-2718.md",
+      "sha256": "876de14066ad67c9a1c0a87dc3bd18695325dcfc7d4b8326734de0bc174e4bf4"
+    },
+    {
+      "path": "eips/EIPS/eip-4788.md",
+      "url": "https://raw.githubusercontent.com/ethereum/EIPs/c902be284ac977106419e68c0816b9bbf7663909/EIPS/eip-4788.md",
+      "sha256": "491e6afa5695e0f9a5df1e0a2009cc928a5bd938aab8b39e6187b8127c7810d2"
+    },
+    {
+      "path": "eips/EIPS/eip-4844.md",
+      "url": "https://raw.githubusercontent.com/ethereum/EIPs/c902be284ac977106419e68c0816b9bbf7663909/EIPS/eip-4844.md",
+      "sha256": "2772bdb675d90d89ebb4bf74269e48c8ea46745e78161c8574ffa78328b31885"
+    },
+    {
+      "path": "eips/EIPS/eip-4895.md",
+      "url": "https://raw.githubusercontent.com/ethereum/EIPs/c902be284ac977106419e68c0816b9bbf7663909/EIPS/eip-4895.md",
+      "sha256": "f7766f0bd9bb14f76479c01e77388fd1a8823cb17c2919a317d51038a9e1be69"
+    },
+    {
+      "path": "eips/EIPS/eip-7594.md",
+      "url": "https://raw.githubusercontent.com/ethereum/EIPs/c902be284ac977106419e68c0816b9bbf7663909/EIPS/eip-7594.md",
+      "sha256": "34b8426335cfd3f6f335ac2e3d3d0ef42bd0b007b0cc653fef130e29e3b212e4"
+    },
+    {
+      "path": "eips/EIPS/eip-7685.md",
+      "url": "https://raw.githubusercontent.com/ethereum/EIPs/c902be284ac977106419e68c0816b9bbf7663909/EIPS/eip-7685.md",
+      "sha256": "99b3272f275293fd5e9af5f45d673132a909dbf28816a7ea7804c247485622a2"
+    },
+    {
+      "path": "eips/EIPS/eip-7843.md",
+      "url": "https://raw.githubusercontent.com/ethereum/EIPs/c902be284ac977106419e68c0816b9bbf7663909/EIPS/eip-7843.md",
+      "sha256": "6b4500f8aa5a97009258831476efa1de89c4b1c0dfce760b6ccd9a75a415e470"
+    },
+    {
+      "path": "eips/EIPS/eip-7928.md",
+      "url": "https://raw.githubusercontent.com/ethereum/EIPs/c902be284ac977106419e68c0816b9bbf7663909/EIPS/eip-7928.md",
+      "sha256": "ae6baa088fc66695cc75a3fc60169318d5566d5780a299f6bd9d793e62f9f582"
+    },
+    {
+      "path": "rlp/LICENSE.md",
+      "archive": "archives/ethereum_rlp-0.1.6.tar.gz",
+      "member": "ethereum_rlp-0.1.6/LICENSE.md",
+      "sha256": "82730c604d18f040d9284d2e7b678276ebe05e4645f40cb4922a9f2a2f209d8d"
+    },
+    {
+      "path": "rlp/PKG-INFO",
+      "archive": "archives/ethereum_rlp-0.1.6.tar.gz",
+      "member": "ethereum_rlp-0.1.6/PKG-INFO",
+      "sha256": "5793fe92b61afcba5e428ffc66793c4d870a642ed11dc7259d3d8699ea8ba57d"
+    },
+    {
+      "path": "rlp/README.md",
+      "archive": "archives/ethereum_rlp-0.1.6.tar.gz",
+      "member": "ethereum_rlp-0.1.6/README.md",
+      "sha256": "b908d83c216f69ccf269e1caa7534e5a7aa50fb483b7cadb1ae8293ba9576e26"
+    },
+    {
+      "path": "rlp/pyproject.toml",
+      "archive": "archives/ethereum_rlp-0.1.6.tar.gz",
+      "member": "ethereum_rlp-0.1.6/pyproject.toml",
+      "sha256": "a2ec1985aad3386df6834eb60196381e5b994361fa07ac39c3d629966787fa78"
+    },
+    {
+      "path": "rlp/src/ethereum_rlp/__init__.py",
+      "archive": "archives/ethereum_rlp-0.1.6.tar.gz",
+      "member": "ethereum_rlp-0.1.6/src/ethereum_rlp/__init__.py",
+      "sha256": "c635ced330e214f106dbc8b71d09edbd5d061f505addfb74520705ee42fde183"
+    },
+    {
+      "path": "rlp/src/ethereum_rlp/exceptions.py",
+      "archive": "archives/ethereum_rlp-0.1.6.tar.gz",
+      "member": "ethereum_rlp-0.1.6/src/ethereum_rlp/exceptions.py",
+      "sha256": "e6d3a1f7832fbb2beff03301ae7e9028d29ff369ddfedbd1562599bd70d6a153"
+    },
+    {
+      "path": "rlp/src/ethereum_rlp/py.typed",
+      "archive": "archives/ethereum_rlp-0.1.6.tar.gz",
+      "member": "ethereum_rlp-0.1.6/src/ethereum_rlp/py.typed",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "rlp/src/ethereum_rlp/rlp.py",
+      "archive": "archives/ethereum_rlp-0.1.6.tar.gz",
+      "member": "ethereum_rlp-0.1.6/src/ethereum_rlp/rlp.py",
+      "sha256": "59d2f13579cfe107430648831ae362f2a0de1a7e7fe606172e9bae721259d2d1",
+      "repository_url": "https://raw.githubusercontent.com/ethereum/ethereum-rlp/9067c50e696a6dbd604a5db6fd1b1aa144792806/src/ethereum_rlp/rlp.py",
+      "tag_source_matches_sdist": true
+    },
+    {
+      "path": "types/LICENSE.md",
+      "archive": "archives/ethereum_types-0.4.1.tar.gz",
+      "member": "ethereum_types-0.4.1/LICENSE.md",
+      "sha256": "82730c604d18f040d9284d2e7b678276ebe05e4645f40cb4922a9f2a2f209d8d"
+    },
+    {
+      "path": "types/PKG-INFO",
+      "archive": "archives/ethereum_types-0.4.1.tar.gz",
+      "member": "ethereum_types-0.4.1/PKG-INFO",
+      "sha256": "970c0b08c3b10b4cafcec69b8270ba99b2337700a578d77ccdbdba79089b5964"
+    },
+    {
+      "path": "types/README.md",
+      "archive": "archives/ethereum_types-0.4.1.tar.gz",
+      "member": "ethereum_types-0.4.1/README.md",
+      "sha256": "da99d77fd357fe22adfe17bcd759a149ce5ab6c1bcc6dd0055a12d79e5f3a58b"
+    },
+    {
+      "path": "types/ethereum_types/__init__.py",
+      "archive": "archives/ethereum_types-0.4.1.tar.gz",
+      "member": "ethereum_types-0.4.1/ethereum_types/__init__.py",
+      "sha256": "152464f2558f6bbd378d25056cf1dea66b63fde0e6fecb468b8c32f81caef0cc"
+    },
+    {
+      "path": "types/ethereum_types/bytes.py",
+      "archive": "archives/ethereum_types-0.4.1.tar.gz",
+      "member": "ethereum_types-0.4.1/ethereum_types/bytes.py",
+      "sha256": "e76b5ad74228e0d5dbf3e44e4fb3200203eef918c996584a64abcbc27fed9e82",
+      "repository_url": "https://raw.githubusercontent.com/ethereum/ethereum-types/611140497c635262ac949b3ba0b080818d9404ac/src/ethereum_types/bytes.py",
+      "tag_source_matches_sdist": true
+    },
+    {
+      "path": "types/ethereum_types/enum.py",
+      "archive": "archives/ethereum_types-0.4.1.tar.gz",
+      "member": "ethereum_types-0.4.1/ethereum_types/enum.py",
+      "sha256": "e2f73f979ec23fac1af93a370c41eb50467c18bcfa14850d9e043b258807a944"
+    },
+    {
+      "path": "types/ethereum_types/frozen.py",
+      "archive": "archives/ethereum_types-0.4.1.tar.gz",
+      "member": "ethereum_types-0.4.1/ethereum_types/frozen.py",
+      "sha256": "50998345b38977de4c5d92b136f00dc30180add2215c59485a513daeef3b3418"
+    },
+    {
+      "path": "types/ethereum_types/numeric.py",
+      "archive": "archives/ethereum_types-0.4.1.tar.gz",
+      "member": "ethereum_types-0.4.1/ethereum_types/numeric.py",
+      "sha256": "47d040d4de043e46d19c2fd9f74b318396b6c83ab01fe346f98a3c477e58db46",
+      "repository_url": "https://raw.githubusercontent.com/ethereum/ethereum-types/611140497c635262ac949b3ba0b080818d9404ac/src/ethereum_types/numeric.py",
+      "tag_source_matches_sdist": true
+    },
+    {
+      "path": "types/ethereum_types/py.typed",
+      "archive": "archives/ethereum_types-0.4.1.tar.gz",
+      "member": "ethereum_types-0.4.1/ethereum_types/py.typed",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "types/pyproject.toml",
+      "archive": "archives/ethereum_types-0.4.1.tar.gz",
+      "member": "ethereum_types-0.4.1/pyproject.toml",
+      "sha256": "a179c4c0d9053fe94ae75b073a718475fac711d526c717a90c8489bc1b277ef7"
+    },
+    {
+      "path": "archives/ethereum_rlp-0.1.6.tar.gz",
+      "url": "https://files.pythonhosted.org/packages/54/55/1fab3dea8f912459751cb39ad4500e165344963af2dbd5fa699befe3e8d4/ethereum_rlp-0.1.6.tar.gz",
+      "sha256": "ede36f53b53c8da21f19259a676eed8790950d47f0b42cb928ac8a3c562282f3",
+      "name": "ethereum-rlp",
+      "version": "0.1.6",
+      "from_lock": "eels/uv.lock"
+    },
+    {
+      "path": "archives/ethereum_types-0.4.1.tar.gz",
+      "url": "https://files.pythonhosted.org/packages/e5/bf/6c15ea3372a19b4df9d47ba08d32ad0751c059c31c7f15842cf12e5736bd/ethereum_types-0.4.1.tar.gz",
+      "sha256": "c0eee4464c42ed8217dfc927400db98157cc8b09252ecefa703176496dbe3b4d",
+      "name": "ethereum-types",
+      "version": "0.4.1",
+      "from_lock": "eels/uv.lock"
+    },
+    {
+      "path": "archives/mypy_extensions-1.1.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/79/7b/2c79738432f5c924bef5071f933bcc9efd0473bac3b4aa584a6f7c1c8df8/mypy_extensions-1.1.0-py3-none-any.whl",
+      "sha256": "1be4cccdb0f2482337c4743e60421de3a356cd97508abadd57d47403e94f5505",
+      "name": "mypy-extensions",
+      "version": "1.1.0",
+      "from_lock": "eels/uv.lock"
+    },
+    {
+      "path": "archives/typing_extensions-4.15.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/18/67/36e9267722cc04a6b9f15c7f3441c2363321a3ea07da7ae0c0707beb2a9c/typing_extensions-4.15.0-py3-none-any.whl",
+      "sha256": "f0fa19c6845758ab08074a0cfa8b7aecb71c999ca73d62883bc25cc018c4e548",
+      "name": "typing-extensions",
+      "version": "4.15.0",
+      "from_lock": "eels/uv.lock"
+    },
+    {
+      "path": "eels/src/ethereum/forks/amsterdam/fork_types.py",
+      "url": "https://raw.githubusercontent.com/ethereum/execution-specs/b4520550591e1fdac0d18424f10c7d34e9cb3887/src/ethereum/forks/amsterdam/fork_types.py",
+      "sha256": "3e0013e251867df02aca7b746b77403b36b41d73f7c4158bed09964838c935ca"
+    },
+    {
+      "path": "vectors/ethereum-tests/TransactionTests/ttEIP1559/maxFeePerGas32BytesValue.json",
+      "url": "https://raw.githubusercontent.com/ethereum/tests/c67e485ff8b5be9abc8ad15345ec21aa22e290d9/TransactionTests/ttEIP1559/maxFeePerGas32BytesValue.json",
+      "sha256": "73e5606fd219481bf3ab1ffa251bf26c1e0859b020c2a6cf23553dc583be2488"
+    },
+    {
+      "path": "vectors/ethereum-tests/TransactionTests/ttEIP2930/accessListStorage32Bytes.json",
+      "url": "https://raw.githubusercontent.com/ethereum/tests/c67e485ff8b5be9abc8ad15345ec21aa22e290d9/TransactionTests/ttEIP2930/accessListStorage32Bytes.json",
+      "sha256": "02650cf49ea0034cf882a32e4ffcbb45b96ee5fd1e38d5c11e31f0f247ce966e"
+    },
+    {
+      "path": "vectors/ethereum-tests/TransactionTests/ttSignature/RightVRSTest.json",
+      "url": "https://raw.githubusercontent.com/ethereum/tests/c67e485ff8b5be9abc8ad15345ec21aa22e290d9/TransactionTests/ttSignature/RightVRSTest.json",
+      "sha256": "cb553bec6677ce6ff496e77ce2227ee156f1e070380d4bf236a8eef84a36b86c"
+    },
+    {
+      "path": "vectors/ethereum-tests/LICENSE",
+      "url": "https://raw.githubusercontent.com/ethereum/tests/c67e485ff8b5be9abc8ad15345ec21aa22e290d9/LICENSE",
+      "sha256": "c496a8b7ea33537e8e083a20b82b0ebc0191e3a04486a32329e0215a25b1dada"
+    },
+    {
+      "path": "eips/EIPS/eip-155.md",
+      "url": "https://raw.githubusercontent.com/ethereum/EIPs/c902be284ac977106419e68c0816b9bbf7663909/EIPS/eip-155.md",
+      "sha256": "3c208813585d8fca67a92d908ece47402f87a18a14f1b20ee5ebcb3e702dcc9c"
+    },
+    {
+      "path": "eips/LICENSE.md",
+      "url": "https://raw.githubusercontent.com/ethereum/EIPs/c902be284ac977106419e68c0816b9bbf7663909/LICENSE.md",
+      "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+    },
+    {
+      "path": "eels/src/ethereum/merkle_patricia_trie.py",
+      "url": "https://raw.githubusercontent.com/ethereum/execution-specs/b4520550591e1fdac0d18424f10c7d34e9cb3887/src/ethereum/merkle_patricia_trie.py",
+      "sha256": "027bc312ccc331771c18e97a8bccc28b4fbec0f82d5d927bbad5d125c8cc53b8"
+    },
+    {
+      "path": "eels/src/ethereum/forks/prague/bloom.py",
+      "url": "https://raw.githubusercontent.com/ethereum/execution-specs/b4520550591e1fdac0d18424f10c7d34e9cb3887/src/ethereum/forks/prague/bloom.py",
+      "sha256": "c594a4d3252e9f0126e9952e09a3575309780c8e086296c0b74682033ebe9a76"
+    },
+    {
+      "path": "eips/EIPS/eip-2.md",
+      "url": "https://raw.githubusercontent.com/ethereum/EIPs/c902be284ac977106419e68c0816b9bbf7663909/EIPS/eip-2.md",
+      "sha256": "283af272148eb597d931cb58bd3a64e8573c781f90448ff38a7eeea4ef2c9a26"
+    },
+    {
+      "path": "eips/EIPS/eip-55.md",
+      "url": "https://raw.githubusercontent.com/ethereum/EIPs/c902be284ac977106419e68c0816b9bbf7663909/EIPS/eip-55.md",
+      "sha256": "6db2c6b09ba2ceaca7665eb681ac99c9b8c30e060a9e04c6ec63983bb9756178"
+    },
+    {
+      "path": "ercs/LICENSE.md",
+      "url": "https://raw.githubusercontent.com/ethereum/ercs/d4ede02a59da8fcfda7017d8705c54a869729896/LICENSE.md",
+      "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+    },
+    {
+      "path": "ercs/ERCS/erc-55.md",
+      "url": "https://raw.githubusercontent.com/ethereum/ercs/d4ede02a59da8fcfda7017d8705c54a869729896/ERCS/erc-55.md",
+      "sha256": "54a9b25ffcd12966c60d6abd6584734d2793734f266fbe41118e6ee52b05dc9e"
+    },
+    {
+      "path": "vectors/ethereum-tests/RLPTests/invalidRLPTest.json",
+      "url": "https://raw.githubusercontent.com/ethereum/tests/c67e485ff8b5be9abc8ad15345ec21aa22e290d9/RLPTests/invalidRLPTest.json",
+      "sha256": "f90bf5745d21bfa7fbfeabaf5b6d1c66bae10051b1c0a054eecd424d488385d7"
+    },
+    {
+      "path": "vectors/ethereum-tests/RLPTests/rlptest.json",
+      "url": "https://raw.githubusercontent.com/ethereum/tests/c67e485ff8b5be9abc8ad15345ec21aa22e290d9/RLPTests/rlptest.json",
+      "sha256": "dd11055db749a21d8ee7aae7810ac30d19a89e2c6dadba9967f7bd567ad5fc00"
+    },
+    {
+      "path": "vectors/ethereum-tests/TrieTests/trieanyorder.json",
+      "url": "https://raw.githubusercontent.com/ethereum/tests/c67e485ff8b5be9abc8ad15345ec21aa22e290d9/TrieTests/trieanyorder.json",
+      "sha256": "92404d5c2076524e62f02e9657a684aa0561067d49f3b489b78b5033c6fc3e2d"
+    },
+    {
+      "path": "vectors/ethereum-tests/TrieTests/trietest.json",
+      "url": "https://raw.githubusercontent.com/ethereum/tests/c67e485ff8b5be9abc8ad15345ec21aa22e290d9/TrieTests/trietest.json",
+      "sha256": "0ce5e1151210958edf47911b332fe188696d741f9f44b1a471ee62bc666c1f0f"
+    }
+  ],
+  "ethereum_tests": "c67e485ff8b5be9abc8ad15345ec21aa22e290d9",
+  "oracle_runtime": {
+    "name": "pycryptodome",
+    "version": "3.23.0",
+    "url": "https://files.pythonhosted.org/packages/54/2f/e97a1b8294db0daaa87012c24a7bb714147c7ade7656973fd6c736b484ff/pycryptodome-3.23.0-cp37-abi3-win_amd64.whl",
+    "sha256": "c75b52aacc6c0c260f204cbdd834f76edc9fb0d8e0da9fbf8352ef58202564e2"
+  },
+  "ercs": "d4ede02a59da8fcfda7017d8705c54a869729896"
+}

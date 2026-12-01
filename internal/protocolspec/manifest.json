@@ -1,0 +1,254 @@
+{
+  "format": 1,
+  "policy": "Native protocol representation; naming/presence/binary compatibility are project policy, not extracted protocol facts. Query range validation remains owned by ethobject.",
+  "roots": [
+    {
+      "file": "eels/src/ethereum/forks/prague/transactions.py",
+      "symbol": "LegacyTransaction",
+      "go": "LegacyTx"
+    },
+    {
+      "file": "eels/src/ethereum/forks/prague/transactions.py",
+      "symbol": "Access",
+      "go": "AccessTuple"
+    },
+    {
+      "file": "eels/src/ethereum/forks/prague/transactions.py",
+      "symbol": "AccessListTransaction",
+      "go": "AccessListTx"
+    },
+    {
+      "file": "eels/src/ethereum/forks/prague/transactions.py",
+      "symbol": "FeeMarketTransaction",
+      "go": "DynamicFeeTx"
+    },
+    {
+      "file": "eels/src/ethereum/forks/prague/transactions.py",
+      "symbol": "BlobTransaction",
+      "go": "BlobTx"
+    },
+    {
+      "file": "eels/src/ethereum/forks/prague/transactions.py",
+      "symbol": "SetCodeTransaction",
+      "go": "SetCodeTx"
+    },
+    {
+      "file": "eels/src/ethereum/forks/prague/fork_types.py",
+      "symbol": "Authorization",
+      "go": "SetCodeAuthorization"
+    },
+    {
+      "file": "eels/src/ethereum/forks/amsterdam/blocks.py",
+      "symbol": "Header",
+      "go": "Header"
+    },
+    {
+      "file": "eels/src/ethereum/forks/prague/blocks.py",
+      "symbol": "Log",
+      "go": "Log"
+    },
+    {
+      "file": "eels/src/ethereum/forks/prague/blocks.py",
+      "symbol": "Receipt",
+      "go": "Receipt"
+    },
+    {
+      "file": "eels/src/ethereum/forks/prague/blocks.py",
+      "symbol": "Withdrawal",
+      "go": "Withdrawal"
+    }
+  ],
+  "names": {
+    "transactions": {
+      "chain_id": "ChainID",
+      "nonce": "Nonce",
+      "gas_price": "GasPrice",
+      "gas": "Gas",
+      "to": "To",
+      "value": "Value",
+      "data": "Data",
+      "v": "V",
+      "r": "R",
+      "s": "S",
+      "y_parity": "V",
+      "access_list": "AccessList",
+      "max_priority_fee_per_gas": "GasTipCap",
+      "max_fee_per_gas": "GasFeeCap",
+      "max_fee_per_blob_gas": "BlobFeeCap",
+      "blob_versioned_hashes": "BlobHashes",
+      "authorizations": "AuthList"
+    },
+    "Header": {
+      "parent_hash": "ParentHash",
+      "ommers_hash": "UncleHash",
+      "coinbase": "Coinbase",
+      "state_root": "Root",
+      "transactions_root": "TxHash",
+      "receipt_root": "ReceiptHash",
+      "bloom": "Bloom",
+      "difficulty": "Difficulty",
+      "number": "Number",
+      "gas_limit": "GasLimit",
+      "gas_used": "GasUsed",
+      "timestamp": "Time",
+      "extra_data": "Extra",
+      "prev_randao": "MixDigest",
+      "nonce": "Nonce",
+      "base_fee_per_gas": "BaseFee",
+      "withdrawals_root": "WithdrawalsHash",
+      "blob_gas_used": "BlobGasUsed",
+      "excess_blob_gas": "ExcessBlobGas",
+      "parent_beacon_block_root": "ParentBeaconRoot",
+      "requests_hash": "RequestsHash",
+      "block_access_list_hash": "BlockAccessListHash",
+      "slot_number": "SlotNumber"
+    },
+    "AccessTuple": {
+      "account": "Address",
+      "slots": "StorageKeys"
+    },
+    "SetCodeAuthorization": {
+      "chain_id": "ChainID",
+      "address": "Address",
+      "nonce": "Nonce",
+      "y_parity": "V",
+      "r": "R",
+      "s": "S"
+    },
+    "Receipt": {
+      "succeeded": "Status",
+      "cumulative_gas_used": "CumulativeGasUsed",
+      "bloom": "Bloom",
+      "logs": "Logs"
+    },
+    "Withdrawal": {
+      "index": "Index",
+      "validator_index": "Validator",
+      "address": "Address",
+      "amount": "Amount"
+    },
+    "Log": {
+      "address": "Address",
+      "topics": "Topics",
+      "data": "Data"
+    }
+  },
+  "representations": {
+    "Hash32": "Hash",
+    "Root": "Hash",
+    "Bytes32": "Hash",
+    "VersionedHash": "Hash",
+    "Address": "Address",
+    "Bloom": "Bloom",
+    "Bytes8": "BlockNonce",
+    "Bytes": "[]byte",
+    "U64": "*big.Int",
+    "U256": "*big.Int",
+    "Uint": "*big.Int",
+    "U8": "uint8",
+    "bool": "uint64",
+    "Bytes0 | Address": "*Address"
+  },
+  "fieldRepresentations": {
+    "LegacyTx": {
+      "nonce": "uint64",
+      "gas": "uint64"
+    },
+    "AccessListTx": {
+      "nonce": "uint64",
+      "gas": "uint64"
+    },
+    "DynamicFeeTx": {
+      "nonce": "uint64",
+      "gas": "uint64"
+    },
+    "BlobTx": {
+      "nonce": "uint64",
+      "gas": "uint64"
+    },
+    "SetCodeTx": {
+      "nonce": "uint64",
+      "gas": "uint64"
+    },
+    "SetCodeAuthorization": {
+      "nonce": "uint64"
+    },
+    "Header": {
+      "gas_limit": "uint64",
+      "gas_used": "uint64",
+      "timestamp": "uint64",
+      "blob_gas_used": "uint64",
+      "excess_blob_gas": "uint64",
+      "slot_number": "uint64"
+    },
+    "Receipt": {
+      "cumulative_gas_used": "uint64"
+    },
+    "Withdrawal": {
+      "index": "uint64",
+      "validator_index": "uint64",
+      "amount": "uint64"
+    }
+  },
+  "headerForks": [
+    "frontier",
+    "byzantium",
+    "london",
+    "paris",
+    "shanghai",
+    "cancun",
+    "prague",
+    "osaka",
+    "amsterdam"
+  ],
+  "headerHistoricalNames": {
+    "mix_digest": "prev_randao"
+  },
+  "binaryBigIntBits": {
+    "LegacyTx": 0,
+    "AccessListTx": 0,
+    "DynamicFeeTx": 0,
+    "BlobTx": 256,
+    "SetCodeTx": 256,
+    "SetCodeAuthorization": 256
+  },
+  "compatibility": [
+    {
+      "id": "query-vs-binary-width",
+      "reason": "Query calculation retains c.word(256) and uint64 checks. Historical Legacy/2930/1559 binary big.Int fields remain nonnegative unbounded; blob/set-code/auth binary integers retain 256-bit limits. EELS chain_id U64 is not silently enforced on these inputs."
+    },
+    {
+      "id": "native-u64-fields",
+      "reason": "Native nonce and gas/receipt/header projections retain existing uint64 range; EELS wider annotation alone does not enlarge acceptance."
+    },
+    {
+      "id": "header-optional-trailing",
+      "reason": "Header supports historical fork prefixes and optional tail gaps: nil gaps encode empty RLP strings while final nils are omitted. This preserves previously admitted header hash calculations without inferring fork activation."
+    },
+    {
+      "id": "receipt-state-or-status",
+      "reason": "Historical post-state and post-Byzantium status occupy the same consensus field. Nonempty PostState takes priority; status zero encodes empty, nonzero encodes one, preserving existing calculation behavior."
+    },
+    {
+      "id": "blob-network-wrapper",
+      "reason": "Accept both EIP-4844 original and EIP-7594 version-1 wrappers. Validate scalar encodings and fixed element widths only; no KZG, equality of list counts, execution validity, or provider policy is implied."
+    },
+    {
+      "id": "receipt-query-type-byte",
+      "reason": "Known receipt types use EELS envelope tags; query projections retain previously accepted uint8 receipt type values without adding transaction/execution admission."
+    }
+  ],
+  "metadataFields": {
+    "Receipt": {
+      "Type": "uint8",
+      "PostState": "[]byte"
+    }
+  },
+  "metadataReason": "Receipt envelope type and historical post-state payload are required by ConsensusBytes. JSON identity, location and execution metadata remain in the checked ethapi value owned by ethobject; Log has no extra protocol fields.",
+  "scalarTypes": {
+    "Hash": "ethereum.crypto.hash.Hash32",
+    "Address": "ethereum.state.Address",
+    "Bloom": "ethereum.forks.prague.fork_types.Bloom",
+    "BlockNonce": "ethereum_types.bytes.Bytes8"
+  }
+}

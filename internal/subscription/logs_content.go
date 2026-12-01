@@ -5,18 +5,17 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/ethereum/go-ethereum/core/types"
-
 	"github.com/codermaybe/ethguard/ethapi"
 	objectblock "github.com/codermaybe/ethguard/internal/ethobject/block"
 	objectreceipt "github.com/codermaybe/ethguard/internal/ethobject/receipt"
+	"github.com/codermaybe/ethguard/internal/ethprotocol"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
 // verifyBlockTransactions uses the existing full-block admission, including the
 // transaction root and original declarations. The head is already selected by
 // the Head stream; a supplier only proves content beneath that fixed hash.
-func verifyBlockTransactions(ctx context.Context, head *types.Header, raw json.RawMessage, call rpc.AdmissionCaller) (types.Transactions, error) {
+func verifyBlockTransactions(ctx context.Context, head *ethprotocol.Header, raw json.RawMessage, call rpc.AdmissionCaller) (ethprotocol.Transactions, error) {
 	if head == nil || head.Number == nil || !head.Number.IsUint64() {
 		return nil, fmt.Errorf("ethguard: invalid content header")
 	}
@@ -44,7 +43,7 @@ func verifyBlockTransactions(ctx context.Context, head *types.Header, raw json.R
 //
 // The returned logs are constructed: timestamp always comes from the header,
 // removed is always false, and path retractions carry removal separately.
-func proveBlockLogs(head *types.Header, txs types.Transactions, raw json.RawMessage) ([]ethapi.Log, error) {
+func proveBlockLogs(head *ethprotocol.Header, txs ethprotocol.Transactions, raw json.RawMessage) ([]ethapi.Log, error) {
 	if head == nil || head.Number == nil || !head.Number.IsUint64() {
 		return nil, fmt.Errorf("ethguard: invalid content header")
 	}
@@ -73,7 +72,7 @@ func proveBlockLogs(head *types.Header, txs types.Transactions, raw json.RawMess
 
 // proveBlockReceiptRows checks locations across the complete committed batch,
 // before either method applies its filter. Canonical rows retain presence.
-func proveBlockReceiptRows(head *types.Header, txs types.Transactions, raw json.RawMessage) ([]json.RawMessage, [][]ethapi.Log, error) {
+func proveBlockReceiptRows(head *ethprotocol.Header, txs ethprotocol.Transactions, raw json.RawMessage) ([]json.RawMessage, [][]ethapi.Log, error) {
 	if head == nil || head.Number == nil || !head.Number.IsUint64() {
 		return nil, nil, fmt.Errorf("ethguard: invalid content header")
 	}

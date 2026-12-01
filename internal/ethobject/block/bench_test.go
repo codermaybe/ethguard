@@ -122,8 +122,16 @@ func TestBlockBenchmarkFixturePassesFullAdmission(t *testing.T) {
 				t.Fatalf("transactions = %d, error = %v", len(txs), err)
 			}
 			for i, tx := range txs {
-				if tx.Nonce() != uint64(i) {
-					t.Fatalf("transaction %d nonce = %d", i, tx.Nonce())
+				raw, err := tx.MarshalBinary()
+				if err != nil {
+					t.Fatal(err)
+				}
+				var decoded types.Transaction
+				if err := decoded.UnmarshalBinary(raw); err != nil {
+					t.Fatal(err)
+				}
+				if decoded.Nonce() != uint64(i) {
+					t.Fatalf("transaction %d nonce = %d", i, decoded.Nonce())
 				}
 			}
 		})

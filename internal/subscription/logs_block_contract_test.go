@@ -11,6 +11,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 
+	"github.com/codermaybe/ethguard/internal/testkit/protocoloracle"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -69,7 +70,7 @@ func TestContentBlockAdmissionContract(t *testing.T) {
 			case "spaced null":
 				raw = json.RawMessage(` null `)
 			}
-			got, err := verifyBlockTransactions(t.Context(), wantHead, raw, nil)
+			got, err := verifyBlockTransactions(t.Context(), protocoloracle.Header(t, wantHead), raw, nil)
 			if tc.wantError == "" {
 				if err != nil {
 					t.Fatalf("valid content rejected: %v", err)
@@ -86,8 +87,21 @@ func TestContentBlockAdmissionContract(t *testing.T) {
 				}
 				return
 			}
-			if !bytes.Equal(logsJSON(t, got), logsJSON(t, f.txs)) {
-				t.Fatal("subscription changed canonical transaction payloads")
+			if len(got) != len(f.txs) {
+				t.Fatal("subscription changed transaction count")
+			}
+			for i, tx := range got {
+				gotBytes, err := tx.MarshalBinary()
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantBytes, err := f.txs[i].MarshalBinary()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(gotBytes, wantBytes) {
+					t.Fatal("subscription changed canonical transaction payloads")
+				}
 			}
 		})
 	}
@@ -112,11 +126,11 @@ func TestContentBlockUsesOnlySuppliedSourceForUncles(t *testing.T) {
 		}
 		return testHeader(uncle), nil
 	}
-	txs, err := verifyBlockTransactions(t.Context(), head, raw, call)
+	txs, err := verifyBlockTransactions(t.Context(), protocoloracle.Header(t, head), raw, call)
 	if err != nil || txs == nil || len(txs) != 0 || calls != 1 {
 		t.Fatalf("historical content proof: txs=%v calls=%d err=%v", txs, calls, err)
 	}
-	if _, err := verifyBlockTransactions(t.Context(), head, raw, nil); !errors.Is(err, rpc.ErrMalformedResponse) || !strings.Contains(err.Error(), "uncle loader unavailable") {
+	if _, err := verifyBlockTransactions(t.Context(), protocoloracle.Header(t, head), raw, nil); !errors.Is(err, rpc.ErrMalformedResponse) || !strings.Contains(err.Error(), "uncle loader unavailable") {
 		t.Fatalf("uncle proof accepted without the supplied source: %v", err)
 	}
 }

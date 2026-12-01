@@ -8,23 +8,20 @@ import (
 	"math/big"
 	"strings"
 
-	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/core/types"
-	"github.com/ethereum/go-ethereum/trie"
-
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/ethcodec"
 	"github.com/codermaybe/ethguard/internal/ethobject/calculation"
 	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
 	"github.com/codermaybe/ethguard/internal/ethobject/transaction"
+	"github.com/codermaybe/ethguard/internal/ethprotocol"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
 type blockWire struct {
-	Hash         *common.Hash        `json:"hash"`
-	Transactions []json.RawMessage   `json:"transactions"`
-	UncleHashes  []common.Hash       `json:"uncles"`
-	Withdrawals  []*types.Withdrawal `json:"withdrawals"`
+	Hash         *ethprotocol.Hash         `json:"hash"`
+	Transactions []json.RawMessage         `json:"transactions"`
+	UncleHashes  []ethprotocol.Hash        `json:"uncles"`
+	Withdrawals  []*ethprotocol.Withdrawal `json:"withdrawals"`
 }
 
 // FullBlock retains the complete canonical value and same-source uncle
@@ -43,22 +40,24 @@ func (b *FullBlock) UncleEvidence() json.RawMessage {
 }
 
 // Transactions parses the checked canonical Block's private payload view.
+// The stored bytes have already passed object admission; delivery projects the
+// selected official branch without repeating mask/compatibility preparation.
 // This delivery step is separate from admission: methods that only consume
 // evidence do not pay for it or acquire an additional failure stage.
-func (b *FullBlock) Transactions() (types.Transactions, error) {
+func (b *FullBlock) Transactions() (ethprotocol.Transactions, error) {
 	var body struct {
 		Transactions []json.RawMessage `json:"transactions"`
 	}
 	if err := json.Unmarshal(b.canonical, &body); err != nil {
 		return nil, err
 	}
-	txs := make(types.Transactions, len(body.Transactions))
+	txs := make(ethprotocol.Transactions, len(body.Transactions))
 	for i, raw := range body.Transactions {
-		candidate, err := transaction.Prepare(raw)
+		value, err := ethapi.NewTransaction(raw)
 		if err != nil {
 			return nil, err
 		}
-		txs[i], err = candidate.Calculation()
+		txs[i], err = calculation.Transaction(value)
 		if err != nil {
 			return nil, err
 		}
@@ -98,7 +97,7 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 		}
 	}
 	// The generated contract canonicalizes only this source's declarations.
-	// Algorithm-only geth body types consume those bytes, so valid JSON string
+	// Native protocol projections consume those bytes, so valid JSON string
 	// escapes cannot become a contradictory second wire grammar. Keep original
 	// transaction objects separately for Candidate's declaration checks below.
 	var body blockWire
@@ -125,7 +124,7 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 		return nil, err
 	}
 
-	txs := make(types.Transactions, len(body.Transactions))
+	txs := make(ethprotocol.Transactions, len(body.Transactions))
 	for i, item := range body.Transactions {
 		trimmed := bytes.TrimSpace(item)
 		if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) || trimmed[0] == '"' {
@@ -136,7 +135,7 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 			return nil, malformed(fmt.Sprintf("transaction %d", i), err)
 		}
 		// Candidate validates the source's signed payload and declarations
-		// before its canonical bytes cross the private geth bridge. JSON
+		// before its canonical bytes cross the native protocol projection. JSON
 		// string escapes must not become a second, contradictory wire gate.
 		tx, err := candidate.AdmitInBlock(rpc.Request{Params: []any{body.Hash.Hex(), fmt.Sprintf("0x%x", i)}})
 		if err != nil {
@@ -148,7 +147,7 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 		}
 		txs[i] = tx
 	}
-	if got := types.DeriveSha(txs, trie.NewStackTrie(nil)); got != head.TxHash {
+	if got, err := ethprotocol.TransactionRoot(txs); err != nil || got != head.TxHash {
 		return nil, malformed("transactions root mismatch", nil)
 	}
 
@@ -172,7 +171,7 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 				return nil, malformed(fmt.Sprintf("withdrawal %d is null", i), nil)
 			}
 		}
-		got := types.DeriveSha(types.Withdrawals(body.Withdrawals), trie.NewStackTrie(nil))
+		got := ethprotocol.WithdrawalRoot(body.Withdrawals)
 		if got != *head.WithdrawalsHash {
 			return nil, malformed("withdrawals root mismatch", nil)
 		}
@@ -181,7 +180,7 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 	// An empty uncle list is legal when the header's uncle root is empty,
 	// including an empty post-merge block. A non-empty list against that
 	// root is not. This is per-response integrity, not a completeness claim.
-	if head.UncleHash == types.EmptyUncleHash {
+	if head.UncleHash == ethprotocol.EmptyUncleHash {
 		if len(body.UncleHashes) != 0 {
 			return nil, malformed("uncle list is non-empty for empty uncle root", nil)
 		}
@@ -194,7 +193,7 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 		return nil, malformed("uncle loader unavailable", nil)
 	}
 	uncleEvidence := make([]json.RawMessage, len(body.UncleHashes))
-	uncleHeaders := make([]*types.Header, len(body.UncleHashes))
+	uncleHeaders := make([]*ethprotocol.Header, len(body.UncleHashes))
 	for i, expected := range body.UncleHashes {
 		rawUncle, err := call(ctx, "eth_getUncleByBlockHashAndIndex", []any{body.Hash.Hex(), fmt.Sprintf("0x%x", i)})
 		if err != nil {
@@ -213,7 +212,7 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 		uncleHeaders[i] = uncle
 		uncleEvidence[i] = append(json.RawMessage(nil), rawUncle...)
 	}
-	if got := types.CalcUncleHash(uncleHeaders); got != head.UncleHash {
+	if got := ethprotocol.CalcUncleHash(uncleHeaders); got != head.UncleHash {
 		return nil, malformed("uncle root mismatch", nil)
 	}
 	encodedEvidence, err := json.Marshal(uncleEvidence)
@@ -224,7 +223,7 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 }
 
 // decodeBody constructs private algorithm inputs from audited native values.
-// Raw JSON is decoded only into strings and raw messages, never geth objects.
+// Raw JSON is decoded only into strings and raw messages, never client-specific objects.
 func decodeBody(raw json.RawMessage, out *blockWire) error {
 	var body struct {
 		Hash         *string           `json:"hash"`
@@ -236,15 +235,15 @@ func decodeBody(raw json.RawMessage, out *blockWire) error {
 		return err
 	}
 	if body.Hash != nil {
-		hash := common.HexToHash(*body.Hash)
+		hash := ethprotocol.HexToHash(*body.Hash)
 		out.Hash = &hash
 	}
 	out.Transactions = body.Transactions
-	out.UncleHashes = make([]common.Hash, len(body.Uncles))
+	out.UncleHashes = make([]ethprotocol.Hash, len(body.Uncles))
 	for i, h := range body.Uncles {
-		out.UncleHashes[i] = common.HexToHash(h)
+		out.UncleHashes[i] = ethprotocol.HexToHash(h)
 	}
-	out.Withdrawals = make([]*types.Withdrawal, len(body.Withdrawals))
+	out.Withdrawals = make([]*ethprotocol.Withdrawal, len(body.Withdrawals))
 	for i, row := range body.Withdrawals {
 		v, err := ethapi.NewWithdrawal(row)
 		if err != nil {
@@ -299,7 +298,7 @@ func validateBlockWireScalars(obj map[string]json.RawMessage) error {
 	return nil
 }
 
-func bindBlockRequest(req rpc.Request, head *types.Header, hash common.Hash, byHash bool) error {
+func bindBlockRequest(req rpc.Request, head *ethprotocol.Header, hash ethprotocol.Hash, byHash bool) error {
 	if len(req.Params) == 0 {
 		return fmt.Errorf("%w: block request has no reference", rpc.ErrInvalidRequest)
 	}
@@ -309,7 +308,7 @@ func bindBlockRequest(req rpc.Request, head *types.Header, hash common.Hash, byH
 	}
 	ref = strings.ToLower(ref)
 	if byHash {
-		if !common.IsHexHash(ref) || common.HexToHash(ref) != hash {
+		if !ethprotocol.IsHexHash(ref) || ethprotocol.HexToHash(ref) != hash {
 			return malformed("block hash does not match requested hash", nil)
 		}
 		return nil
@@ -337,7 +336,7 @@ func malformed(what string, cause error) error {
 // bindTransaction checks the original declarations against the block carrying
 // them. Sender syntax and signed-payload hash are checked by the transaction Candidate;
 // the sender remains a provider declaration rather than a recovered identity.
-func bindTransaction(raw json.RawMessage, head *types.Header, index int) error {
+func bindTransaction(raw json.RawMessage, head *ethprotocol.Header, index int) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return err
@@ -346,7 +345,7 @@ func bindTransaction(raw json.RawMessage, head *types.Header, index int) error {
 	if err != nil {
 		return err
 	}
-	if common.HexToHash(hash) != head.Hash() {
+	if ethprotocol.HexToHash(hash) != head.Hash() {
 		return fmt.Errorf("blockHash does not match containing block")
 	}
 	for _, item := range []struct {

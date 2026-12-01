@@ -34,7 +34,7 @@
 | 入口 | 作用 | 输出与限制 |
 | --- | --- | --- |
 | `bash scripts/release_candidate.sh` | 固定 SHA 与远端 master 一致、清洁 checkout、版本与远端 tag / Release 不存在检查 | 仅执行远端读取；全部通过才写候选证据与 Actions 输出；API 失败标明资源及排查方向 |
-| `bash scripts/release_check.sh` | 格式、tidy、公开生成类型新鲜度、vet、固定版本默认/anvil lint、anvil纯编译、build、全仓 race、可达漏洞扫描 | 不是离线流程；需要 `vuln.go.dev`；不代表完整发布验证 |
+| `bash scripts/release_check.sh` | 格式、tidy、公开类型与内部协议生成新鲜度、协议提取规则测试、vet、固定版本默认/anvil lint、anvil纯编译、build、全仓 race、可达漏洞扫描 | 不是离线流程；需要 `vuln.go.dev`；不代表完整发布验证 |
 | `bash scripts/lint.sh` | 固定golangci-lint 2.15.0，默认与anvil全仓扫描 | 生产、测试、cmd/testkit、生成器与生成代码全部纳入；没有本地链或provider请求 |
 | `bash scripts/release_api_diff.sh PREVIOUS_TAG` | 上一已发布版本与当前整模块公共 API 对比，包含删除的包 | `release-evidence/`；API 变化仅报告，工具、下载与导出错误失败 |
 | `bash scripts/release_build.sh` | GoReleaser snapshot、18 个产物校验、6 个本机入口 `-h` smoke | 成功才删除新建的 `dist`；失败保留；拒绝覆盖原有目录 |
@@ -44,7 +44,7 @@
 | `ci.yml` release-config | GoReleaser schema、shell 语法、actionlint | push / PR 的配置门；不创建产物或发布 |
 
 本地构建入口要求 Linux amd64、Bash 4+、Go、GoReleaser、`sha256sum`；API 入口要求
-Go 和 jq。工作流使用 Ubuntu runner，另使用预装的 gh、jq 和 tar。
+Go 和 jq。质量门禁另要求 Python 3.11（固定 minor，保证 AST 审计身份一致），协议生成与提取测试仅使用标准库和已固定的本地来源，不在门禁时下载 Python 依赖。工作流使用 Ubuntu runner，另使用预装的 gh、jq 和 tar。
 本地脚本验证当前工作树，不声称绑定提交；发布工作流另行检查 SHA 与 checkout 清洁性。
 `release_check.sh` 与 CI 的独立矩阵允许重复，但门禁语义必须同步。
 
