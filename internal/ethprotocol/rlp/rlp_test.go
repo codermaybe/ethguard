@@ -389,6 +389,81 @@ func TestEncodingAndValueOwnership(t *testing.T) {
 	}
 }
 
+func TestAppendBytesOwnershipAndGrowth(t *testing.T) {
+	for _, tc := range []struct {
+		input []byte
+		want  string
+	}{
+		{nil, "80"}, {[]byte{0}, "00"}, {[]byte{0x7f}, "7f"},
+		{[]byte{0x80}, "8180"},
+		{bytes.Repeat([]byte{0x81}, 56), "b838" + strings.Repeat("81", 56)},
+		{bytes.Repeat([]byte{0x82}, 256), "b90100" + strings.Repeat("82", 256)},
+	} {
+		want, err := hex.DecodeString(tc.want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, spare := range []int{0, len(want)} {
+			prefix := []byte{0xde, 0xad}
+			dst := make([]byte, len(prefix), len(prefix)+spare)
+			copy(dst, prefix)
+			input := bytes.Clone(tc.input)
+			got := AppendBytes(dst, input)
+			if !bytes.Equal(got, append(prefix, want...)) || !bytes.Equal(input, tc.input) {
+				t.Fatalf("append changed prefix or input: %x", got)
+			}
+			if spare >= len(want) && &got[0] != &dst[0] {
+				t.Fatal("append did not reuse available capacity")
+			}
+		}
+		// The source starts exactly where the new prefix will be written.
+		// Exercise both reallocation and reuse with that overlap.
+		for _, spare := range []int{0, len(want)} {
+			backing := make([]byte, 2+len(tc.input), 2+len(tc.input)+spare)
+			copy(backing, []byte{0xde, 0xad})
+			copy(backing[2:], tc.input)
+			got := AppendBytes(backing[:2], backing[2:])
+			expected := append([]byte{0xde, 0xad}, want...)
+			if !bytes.Equal(got, expected) {
+				t.Fatalf("overlapping source: got %x want %x", got, expected)
+			}
+		}
+	}
+}
+
+func TestAppendListPrefixBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		length int
+		want   string
+	}{
+		{0, "c0"}, {1, "c1"}, {55, "f7"}, {56, "f838"},
+		{255, "f8ff"}, {256, "f90100"}, {65535, "f9ffff"}, {65536, "fa010000"},
+	} {
+		want, err := hex.DecodeString(tc.want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, capacity := range []int{1, 16} {
+			dst := make([]byte, 1, capacity)
+			dst[0] = 0x42
+			got := AppendListPrefix(dst, tc.length)
+			if !bytes.Equal(got, append([]byte{0x42}, want...)) {
+				t.Fatalf("length %d: %x", tc.length, got)
+			}
+		}
+	}
+	for _, length := range []int{-1, int(^uint(0) >> 1)} {
+		t.Run(fmt.Sprint(length), func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Fatal("unrepresentable encoded length accepted")
+				}
+			}()
+			AppendListPrefix(nil, length)
+		})
+	}
+}
+
 // referenceValidate retains the previous geth adapter's acceptance oracle for
 // differential fuzzing. Fixed official vectors remain the primary expectations.
 func referenceValidate(input []byte, depth int) ([]byte, error) {

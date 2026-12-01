@@ -111,3 +111,62 @@ func TestHexPrefixIndependentExamples(t *testing.T) {
 		}
 	}
 }
+
+func TestTrieNodeAppendReferencesAndGrowth(t *testing.T) {
+	// A leaf at an exhausted path is [0x20, value]. These explicit RLP
+	// encodings straddle the inline/hash boundary, including the list prefix.
+	leaves := []struct {
+		value []byte
+		raw   []byte
+	}{
+		{bytes.Repeat([]byte{'a'}, 28), decodeHex(t, "de209c"+strings.Repeat("61", 28))},
+		{bytes.Repeat([]byte{'b'}, 29), decodeHex(t, "df209d"+strings.Repeat("62", 29))},
+		{bytes.Repeat([]byte{'c'}, 30), decodeHex(t, "e0209e"+strings.Repeat("63", 30))},
+	}
+	for left, first := range leaves {
+		for right, second := range leaves {
+			entries := []trieEntry{{key: []byte{0}, value: first.value}, {key: []byte{1}, value: second.value}}
+			var payload []byte
+			for _, leaf := range []int{left, right} {
+				if leaf == 0 { // Exactly 31 encoded bytes: embed the list.
+					payload = append(payload, leaves[leaf].raw...)
+				} else { // Exactly 32 or 33 bytes: a 32-byte hash string.
+					digest := Keccak(leaves[leaf].raw)
+					payload = append(payload, 0xa0)
+					payload = append(payload, digest[:]...)
+				}
+			}
+			payload = append(payload, bytes.Repeat([]byte{0x80}, 15)...)
+			want := append([]byte{0xf8, byte(len(payload))}, payload...)
+			checkTrieAppend(t, entries, want)
+		}
+	}
+	// A terminal value belongs after the sixteen branches, even though its
+	// empty key sorts before every child. The child leaf is [0x20, 0x01].
+	want := append([]byte{0xd3, 0xc2, 0x20, 0x01}, bytes.Repeat([]byte{0x80}, 15)...)
+	want = append(want, 0x7f)
+	checkTrieAppend(t, []trieEntry{{key: nil, value: []byte{0x7f}}, {key: []byte{0}, value: []byte{1}}}, want)
+
+	// A compact path larger than the short path scratch exercises its growth.
+	// The leaf is [81-byte compact path, 0x01], with an 84-byte list payload.
+	path := bytes.Repeat([]byte{1, 2}, 80)
+	want = append([]byte{0xf8, 0x54, 0xb8, 0x51, 0x20}, bytes.Repeat([]byte{0x12}, 80)...)
+	want = append(want, 0x01)
+	checkTrieAppend(t, []trieEntry{{key: path, value: []byte{1}}}, want)
+}
+
+func checkTrieAppend(t *testing.T, entries []trieEntry, want []byte) {
+	t.Helper()
+	if got := encodeTrieNode(entries, 0); !bytes.Equal(got, want) {
+		t.Fatalf("node: got %x want %x", got, want)
+	}
+	for _, capacity := range []int{2, 4096} {
+		dst := make([]byte, 2, capacity)
+		copy(dst, []byte{0xde, 0xad})
+		got := appendTrieNode(dst, entries, 0)
+		expected := append([]byte{0xde, 0xad}, want...)
+		if !bytes.Equal(got, expected) {
+			t.Fatalf("append (cap %d): got %x want %x", capacity, got, expected)
+		}
+	}
+}

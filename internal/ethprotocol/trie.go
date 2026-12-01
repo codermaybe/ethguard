@@ -2,6 +2,7 @@ package ethprotocol
 
 import (
 	"bytes"
+	"slices"
 	"sort"
 
 	"github.com/codermaybe/ethguard/internal/ethprotocol/rlp"
@@ -42,9 +43,25 @@ func trieRoot(entries []trieEntry) Hash {
 	sort.Slice(entries, func(i, j int) bool { return bytes.Compare(entries[i].key, entries[j].key) < 0 })
 	return Keccak(encodeTrieNode(entries, 0))
 }
+
 func encodeTrieNode(entries []trieEntry, depth int) []byte {
+	return appendTrieNode(nil, entries, depth)
+}
+
+// Nodes are assembled in one buffer. Only offsets survive recursive appends,
+// because growing the buffer can move its backing array. A child is finalized
+// and reduced to its reference before the next sibling is appended.
+func appendTrieNode(dst []byte, entries []trieEntry, depth int) []byte {
+	start := len(dst)
+	// Most short nodes need one prefix byte. Extend it after the actual
+	// payload is known, so small roots do not pay for a large scratch buffer.
+	dst = append(dst, 0)
+	var pathBuffer [32]byte
 	if len(entries) == 1 {
-		return rlp.EncodeList(rlp.EncodeBytes(compactPath(entries[0].key[depth:], true)), rlp.EncodeBytes(entries[0].value))
+		path := appendCompactPath(pathBuffer[:0], entries[0].key[depth:], true)
+		dst = rlp.AppendBytes(dst, path)
+		dst = rlp.AppendBytes(dst, entries[0].value)
+		return finishTrieList(dst, start)
 	}
 	first, last := entries[0].key, entries[len(entries)-1].key
 	common := depth
@@ -52,34 +69,56 @@ func encodeTrieNode(entries []trieEntry, depth int) []byte {
 		common++
 	}
 	if common > depth {
-		return rlp.EncodeList(rlp.EncodeBytes(compactPath(first[depth:common], false)), trieReference(encodeTrieNode(entries, common)))
+		path := appendCompactPath(pathBuffer[:0], first[depth:common], false)
+		dst = rlp.AppendBytes(dst, path)
+		dst = appendTrieReference(dst, entries, common)
+		return finishTrieList(dst, start)
 	}
-	var branches [17][]byte
-	for i := range branches {
-		branches[i] = rlp.EncodeBytes(nil)
+	index := 0
+	var terminal []byte
+	for index < len(entries) && len(entries[index].key) == depth {
+		terminal = entries[index].value
+		index++
 	}
-	for start := 0; start < len(entries); {
-		if len(entries[start].key) == depth {
-			branches[16] = rlp.EncodeBytes(entries[start].value)
-			start++
+	for nibble := byte(0); nibble < 16; nibble++ {
+		if index == len(entries) || entries[index].key[depth] != nibble {
+			dst = append(dst, 0x80)
 			continue
 		}
-		nibble := entries[start].key[depth]
-		end := start + 1
+		end := index + 1
 		for end < len(entries) && len(entries[end].key) > depth && entries[end].key[depth] == nibble {
 			end++
 		}
-		branches[nibble] = trieReference(encodeTrieNode(entries[start:end], depth+1))
-		start = end
+		dst = appendTrieReference(dst, entries[index:end], depth+1)
+		index = end
 	}
-	return rlp.EncodeList(branches[:]...)
+	dst = rlp.AppendBytes(dst, terminal)
+	return finishTrieList(dst, start)
 }
-func trieReference(encoded []byte) []byte {
-	if len(encoded) < 32 {
-		return encoded
-	} // Embed the child list, not a byte string.
-	digest := Keccak(encoded)
-	return rlp.EncodeBytes(digest[:])
+
+func finishTrieList(dst []byte, start int) []byte {
+	var header [9]byte
+	prefix := rlp.AppendListPrefix(header[:0], len(dst)-start-1)
+	if extra := len(prefix) - 1; extra != 0 {
+		end := len(dst)
+		if extra > int(^uint(0)>>1)-end {
+			panic("rlp: encoded trie node is too large")
+		}
+		dst = slices.Grow(dst, extra)[:end+extra]
+		copy(dst[start+len(prefix):], dst[start+1:end])
+	}
+	copy(dst[start:], prefix)
+	return dst
+}
+
+func appendTrieReference(dst []byte, entries []trieEntry, depth int) []byte {
+	start := len(dst)
+	dst = appendTrieNode(dst, entries, depth)
+	if len(dst)-start < 32 {
+		return dst // Embed the child list, not a byte string.
+	}
+	digest := Keccak(dst[start:])
+	return rlp.AppendBytes(dst[:start], digest[:])
 }
 func toNibbles(key []byte) []byte {
 	out := make([]byte, len(key)*2)
@@ -89,12 +128,18 @@ func toNibbles(key []byte) []byte {
 	return out
 }
 func compactPath(path []byte, leaf bool) []byte {
+	return appendCompactPath(nil, path, leaf)
+}
+
+func appendCompactPath(dst, path []byte, leaf bool) []byte {
 	flags := byte(0)
 	if leaf {
 		flags = 2
 	}
 	odd := len(path) % 2
-	out := make([]byte, 1+len(path)/2)
+	start, length := len(dst), 1+len(path)/2
+	dst = slices.Grow(dst, length)[:start+length]
+	out := dst[start:]
 	if odd != 0 {
 		out[0] = (flags+1)<<4 | path[0]
 		path = path[1:]
@@ -104,5 +149,5 @@ func compactPath(path []byte, leaf bool) []byte {
 	for i := 0; i < len(path); i += 2 {
 		out[1+i/2] = path[i]<<4 | path[i+1]
 	}
-	return out
+	return dst
 }

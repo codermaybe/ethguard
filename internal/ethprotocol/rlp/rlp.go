@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"slices"
 )
 
 // MaxDepth bounds parser stack use. It is local resource policy, not an
@@ -27,6 +28,38 @@ func EncodeBytes(value []byte) []byte {
 	out, start := encodingBuffer(len(value), 0x80)
 	copy(out[start:], value)
 	return out
+}
+
+// AppendBytes appends a canonical byte string and may reuse dst's storage.
+// value may overlap dst's backing array. As with append, callers must use the
+// returned slice; EncodeBytes always returns fresh storage.
+func AppendBytes(dst, value []byte) []byte {
+	if len(value) == 1 && value[0] < 0x80 {
+		return append(dst, value[0])
+	}
+	prefix, size := encodingSize(len(value))
+	start := len(dst)
+	if size > int(^uint(0)>>1)-start {
+		panic("rlp: encoded value is too large")
+	}
+	dst = slices.Grow(dst, size)[:start+size]
+	// Copy before writing the prefix: value may start where that prefix goes.
+	copy(dst[start+prefix:], value)
+	writePrefix(dst[start:start+prefix], len(value), 0x80)
+	return dst
+}
+
+// AppendListPrefix appends the canonical prefix for a list whose already
+// encoded payload has length bytes. It does not append or validate that payload.
+func AppendListPrefix(dst []byte, length int) []byte {
+	prefix, _ := encodingSize(length)
+	start := len(dst)
+	if prefix > int(^uint(0)>>1)-start {
+		panic("rlp: encoded value is too large")
+	}
+	dst = slices.Grow(dst, prefix)[:start+prefix]
+	writePrefix(dst[start:], length, 0xc0)
+	return dst
 }
 
 // EncodeUint64 encodes a nonnegative integer in its shortest representation.
@@ -79,6 +112,16 @@ func EncodeList(items ...[]byte) []byte {
 // length comes from actual bytes or an already validated integer, never from
 // an untrusted length prefix. Check the addition before allocating.
 func encodingBuffer(length int, base byte) ([]byte, int) {
+	prefix, size := encodingSize(length)
+	out := make([]byte, size)
+	writePrefix(out[:prefix], length, base)
+	return out, prefix
+}
+
+func encodingSize(length int) (int, int) {
+	if length < 0 {
+		panic("rlp: negative payload length")
+	}
 	prefix := 1
 	if length >= 56 {
 		for n := length; n != 0; n >>= 8 {
@@ -88,7 +131,11 @@ func encodingBuffer(length int, base byte) ([]byte, int) {
 	if length > int(^uint(0)>>1)-prefix {
 		panic("rlp: encoded value is too large")
 	}
-	out := make([]byte, prefix+length)
+	return prefix, prefix + length
+}
+
+func writePrefix(out []byte, length int, base byte) {
+	prefix := len(out)
 	if prefix == 1 {
 		out[0] = base + byte(length)
 	} else {
@@ -97,7 +144,6 @@ func encodingBuffer(length int, base byte) ([]byte, int) {
 			out[i] = byte(n)
 		}
 	}
-	return out, prefix
 }
 
 // Value owns an immutable canonical encoding. A zero Value is invalid.
