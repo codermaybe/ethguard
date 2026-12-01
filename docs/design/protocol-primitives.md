@@ -52,6 +52,6 @@ Ethereum 官方原文、许可证与 fixtures 统一由 `internal/protocolspec/S
 
 ## 验证边界
 
-基础原语测试已实际执行，不能替代所有消费者合同测试或最终原生依赖门禁。Windows 默认临时目录曾拒绝启动 test.exe；本次使用 `GOTOOLCHAIN=local`、`CGO_ENABLED=0`，并将 `GOTMPDIR` 指向 `internal/ethprotocol/testdata/.reference-env/go-tmp` 后成功执行测试。这不是跳过测试或仅编译结果。主线程最终在正常临时目录和 `CGO_ENABLED=1` 下也实际通过原语普通／race 测试；最终消费者与依赖验收见 [协议生成合同](protocol-generation.md)。
+基础原语测试不能替代所有消费者合同测试或最终原生依赖门禁。历史 Windows 验收曾遇到默认临时目录拒绝启动 test.exe；当时使用 `GOTOOLCHAIN=local`、`CGO_ENABLED=0` 和独立 `GOTMPDIR` 后实际执行通过，随后也通过 `CGO_ENABLED=1` 的普通／race 测试。该记录不代表本轮 Linux/Go 1.26.11 的验收；本轮命令、独立向量与三阶段基准见 [RLP 替换与 Trie 测量](../benchmarks/rlp-2026-12-01/README.md)。
 
 官方来源身份与生成规则审计不消除原语证明责任。复用 Go/Decred 算法减轻本项目维护密码学底层实现的负担；版本升级、接口转换、签名接受域和向量仍须审计。本项目承担 RLP 编解码与接受政策、有限 MPT root、Bloom 索引与密码学接口转换；Keccak 和恢复算法由各自库维护。来源身份和有限向量不是完整语义证明。
