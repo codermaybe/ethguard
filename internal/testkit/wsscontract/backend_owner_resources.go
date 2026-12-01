@@ -96,6 +96,12 @@ func backendOwnerSlowConsumer(ctx context.Context, source *pool.Source, resource
 					if !errors.Is(err, transport.ErrNotificationBackpressure) {
 						return errors.New("slow consumer did not terminate with backpressure")
 					}
+					resources.mu.Lock()
+					messages, bytes = resources.messages, resources.bytes
+					resources.mu.Unlock()
+					if messages != 0 || bytes != 0 {
+						return errors.New("slow consumer retained notifications after draining")
+					}
 					return nil
 				case <-ctx.Done():
 					return ctx.Err()

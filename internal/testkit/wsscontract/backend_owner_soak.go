@@ -216,6 +216,14 @@ type backendOwnerRPC struct {
 	AtMS       int64  `json:"at_ms"`
 }
 
+type backendOwnerLocalFaults struct {
+	Mode                string `json:"mode"`
+	Rounds              int    `json:"rounds"`
+	PendingBusinessCuts int32  `json:"pending_business_cuts"`
+	ControlledTCPCuts   int    `json:"controlled_tcp_cuts"`
+	SlowConsumerWindows int    `json:"slow_consumer_windows"`
+}
+
 type backendOwnerResult struct {
 	Endpoint       string                       `json:"endpoint"`
 	Group          string                       `json:"group"`
@@ -235,6 +243,7 @@ type backendOwnerResult struct {
 	Terminals      []backendOwnerTerminal       `json:"terminals"`
 	IdentityProbes int32                        `json:"source_identity_probe_count"`
 	Resources      []backendOwnerResourceSample `json:"resources"`
+	LocalFaults    *backendOwnerLocalFaults     `json:"local_faults,omitempty"`
 }
 
 type backendOwnerSchedule struct {
@@ -512,8 +521,13 @@ func (b *BackendSuite) TestBackendOwnerLongConnectionLive(t *testing.T) {
 	}
 }
 
-// Repeated real loopback TCP cuts follow pending, non-replayable business
-// requests. Every connection also proves slow-consumer overflow isolation.
+// One owner and Source survive every real loopback TCP cut. The ordinary three
+// cuts and opt-in runs of at most four cuts interrupt a non-replayable business
+// request and check slow-consumer isolation on every connection. Longer opt-in
+// runs keep those business/slow-consumer checks in the first and final windows,
+// and close the real peer directly after each intermediate delivered head.
+// This keeps every physical reconnect and epoch transition without turning a
+// lifecycle soak into an unbroken failed-unary/adaptive-pacing stress test.
 // Long runs are opt-in; the ordinary race suite uses three cuts per backend.
 // Example scaled check: ETHGUARD_WSS_SOAK_LOCAL=1 ETHGUARD_WSS_OWNER_SOAK_ROUNDS=4
 // go test -race ./internal/transport/wss/adapters/coder -run '^TestBackendOwnerSoakLocal$' -count=1 -v
@@ -539,9 +553,18 @@ func (b *BackendSuite) TestBackendOwnerSoakLocal(t *testing.T) {
 			defer cancel()
 			var connections, chains, subscriptions, invalid, businessFirst, businessSecond atomic.Int32
 			var slow backendOwnerResources
+			// Short runs retain the original dense pending/slow-consumer workload.
+			controlled := os.Getenv("ETHGUARD_WSS_SOAK_LOCAL") == "1" && rounds > 4
+			faultMode := "per-round-pending-and-slow"
+			wantBusiness, wantSlow, wantControlled := rounds, rounds+1, 0
+			if controlled {
+				faultMode = "representative-business-and-slow-with-controlled-tcp-cuts"
+				wantBusiness, wantSlow, wantControlled = 1, 2, rounds-1
+			}
 			baseline := slow.sample("before-connect", 0)
 			idle, end := make(chan time.Time, 1), make(chan time.Time, 1)
-			failed := make(chan error, rounds)
+			accepted := make(chan *wstest.ServerConn, 1)
+			controlledCuts, slowWindows := 0, 0
 			var headerMu sync.Mutex
 			var parent *types.Header
 			nextHeader := func() json.RawMessage {
@@ -581,6 +604,11 @@ func (b *BackendSuite) TestBackendOwnerSoakLocal(t *testing.T) {
 				n := connections.Add(1)
 				if n > int32(rounds+1) {
 					invalid.Add(1)
+					return
+				}
+				select {
+				case accepted <- conn:
+				case <-ctx.Done():
 					return
 				}
 				isSubscribed := false
@@ -634,7 +662,7 @@ func (b *BackendSuite) TestBackendOwnerSoakLocal(t *testing.T) {
 							send = int(n)
 						}
 					case "eth_getBalance":
-						if n <= int32(rounds) && isSubscribed && (n > 1 || subscribedChains == 1) {
+						if n <= int32(rounds) && isSubscribed && (n > 1 || subscribedChains == 1) && (!controlled || n == 1) {
 							businessFirst.Add(1)
 							return // Physical socket cut; pending request gets no response.
 						}
@@ -668,40 +696,73 @@ func (b *BackendSuite) TestBackendOwnerSoakLocal(t *testing.T) {
 						idle <- time.Now()
 						return
 					}
-					if err := backendOwnerSlowConsumer(ctx, source, &slow); err != nil {
-						t.Errorf("class=slow-consumer-contract err=%v", err)
-						cancel()
+					var conn *wstest.ServerConn
+					select {
+					case conn = <-accepted:
+					case <-ctx.Done():
 						return
 					}
-					if n <= rounds+1 {
-						go func() { _, err := source.CallContext(ctx, "eth_getBalance", "0x1", "latest"); failed <- err }()
-					} else {
+					if !controlled || n == 2 || n == rounds+2 {
+						if err := backendOwnerSlowConsumer(ctx, source, &slow); err != nil {
+							t.Errorf("class=slow-consumer-contract err=%v", err)
+							cancel()
+							return
+						}
+						slowWindows++
+					}
+					switch {
+					case n <= rounds+1 && (!controlled || n == 2):
+						_, err := source.CallContext(ctx, "eth_getBalance", "0x1", "latest")
+						if !errors.Is(err, transport.ErrConnectionClosed) {
+							t.Errorf("class=pending-call-did-not-fail-on-cut err=%v", err)
+							cancel()
+						}
+					case n <= rounds+1:
+						if err := conn.Close(); err != nil {
+							t.Errorf("class=controlled-tcp-cut err=%v", err)
+							cancel()
+							return
+						}
+						controlledCuts++
+					default:
 						end <- time.Now()
 					}
 				},
 			})
-			if out.Setup != "ok" || out.InitialRPC.Class != "ok" || out.IdleRPC.Class != "ok" || !out.IdleRPC.SameSocket || out.IdleRPC.Connection != 1 || out.EndRPC.Class != "ok" || !out.EndRPC.SameSocket || out.EndRPC.Connection != int32(rounds+1) || out.Heads != rounds+2 || out.LastEpoch != uint64(rounds+1) || out.Outcome != "natural-terminal-recovered-window-local-close" {
+			out.LocalFaults = &backendOwnerLocalFaults{faultMode, rounds, businessFirst.Load(), controlledCuts, slowWindows}
+			if out.Setup != "ok" || out.InitialRPC.Class != "ok" || out.IdleRPC.Class != "ok" || !out.IdleRPC.SameSocket || out.IdleRPC.Connection != 1 || out.EndRPC.Class != "ok" || !out.EndRPC.SameSocket || out.EndRPC.Connection != int32(rounds+1) || out.Heads != rounds+2 || out.Outcome != "natural-terminal-recovered-window-local-close" {
 				t.Fatalf("class=local-owner-observation setup=%s idle=%+v end=%+v heads=%d epoch=%d outcome=%s", out.Setup, out.IdleRPC, out.EndRPC, out.Heads, out.LastEpoch, out.Outcome)
 			}
-			for range rounds {
-				select {
-				case err := <-failed:
-					if !errors.Is(err, transport.ErrConnectionClosed) {
-						t.Fatal("class=pending-call-did-not-fail-on-cut")
-					}
-				case <-ctx.Done():
-					t.Fatal("class=pending-call-not-joined")
+			if connections.Load() != int32(rounds+1) || chains.Load() != out.IdentityProbes+3 || subscriptions.Load() != int32(rounds+1) || invalid.Load() != 0 || businessFirst.Load() != int32(wantBusiness) || businessSecond.Load() != 0 || len(out.Dials) != rounds+1 || controlledCuts != wantControlled || slowWindows != wantSlow {
+				t.Fatalf("class=socket-reuse-probes-or-replay connections=%d chains=%d identity_probes=%d subscriptions=%d invalid=%d business=%d/%d controlled_cuts=%d slow_windows=%d", connections.Load(), chains.Load(), out.IdentityProbes, subscriptions.Load(), invalid.Load(), businessFirst.Load(), businessSecond.Load(), controlledCuts, slowWindows)
+			}
+			var established int32
+			for i, attempt := range out.Attempts {
+				if attempt.Epoch != uint64(i+1) {
+					t.Fatalf("class=subscription-attempt-epoch attempt=%+v", attempt)
+				}
+				if attempt.Class == "ok" {
+					established++
+				} else if attempt.Class != "connection-closed" {
+					t.Fatalf("class=unexpected-subscription-attempt attempt=%+v", attempt)
+				}
+				if attempt.Connection != established {
+					t.Fatalf("class=subscription-physical-connection attempt=%+v established=%d", attempt, established)
 				}
 			}
-			if connections.Load() != int32(rounds+1) || chains.Load() != out.IdentityProbes+3 || subscriptions.Load() != int32(rounds+1) || invalid.Load() != 0 || businessFirst.Load() != int32(rounds) || businessSecond.Load() != 0 || len(out.Dials) != rounds+1 {
-				t.Fatalf("class=socket-reuse-probes-or-replay connections=%d chains=%d identity_probes=%d subscriptions=%d invalid=%d business=%d/%d", connections.Load(), chains.Load(), out.IdentityProbes, subscriptions.Load(), invalid.Load(), businessFirst.Load(), businessSecond.Load())
+			if established != int32(rounds+1) || len(out.Attempts) == 0 || out.LastEpoch != out.Attempts[len(out.Attempts)-1].Epoch || out.Attempts[len(out.Attempts)-1].Class != "ok" {
+				t.Fatalf("class=final-subscription-epoch established=%d epoch=%d", established, out.LastEpoch)
 			}
 			natural, local := 0, 0
 			for _, terminal := range out.Terminals {
 				if terminal.Origin == "natural" {
 					natural++
-					if terminal.RecoveredEpoch != terminal.Epoch+1 || terminal.RecoveryMS < 0 || terminal.RecoveryMS > out.ObservedMS {
+					if terminal.Epoch == 0 || terminal.RecoveredEpoch <= terminal.Epoch || terminal.RecoveredEpoch > uint64(len(out.Attempts)) || terminal.RecoveryMS < 0 || terminal.RecoveryMS > out.ObservedMS {
 						t.Fatalf("class=natural-terminal-recovery-not-proven terminal=%+v", terminal)
+					}
+					before, after := out.Attempts[terminal.Epoch-1], out.Attempts[terminal.RecoveredEpoch-1]
+					if before.Class != "ok" || after.Class != "ok" || after.Connection != before.Connection+1 {
+						t.Fatalf("class=natural-terminal-physical-recovery terminal=%+v before=%+v after=%+v", terminal, before, after)
 					}
 				} else {
 					local++
