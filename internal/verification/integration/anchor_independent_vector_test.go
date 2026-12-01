@@ -44,7 +44,10 @@ func TestAnchorNamedHeaderHasIndependentHashAndRejectsForgery(t *testing.T) {
 			if forged {
 				input["hash"] = "0x" + strings.Repeat("aa", 32)
 			}
-			client, nodes := fleet(t, 1, 1, 3)
+			// With two members, the default Q=max(2, floor(N/2)+1) requires
+			// both sources, so the transport assertions below cannot race
+			// cancellation of an unnecessary third request after a majority.
+			client, nodes := fleet(t, 1, 1, 2)
 			for _, node := range nodes {
 				node.Return(methods.MethodGetBlockByNumber, input)
 			}
