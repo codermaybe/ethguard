@@ -36,7 +36,7 @@ type referenceVectors struct {
 	} `json:"eip155_recovery"`
 }
 
-func readReferenceVectors(t *testing.T) referenceVectors {
+func readReferenceVectors(t testing.TB) referenceVectors {
 	t.Helper()
 	raw, err := os.ReadFile("testdata/reference-vectors.json")
 	if err != nil {
@@ -64,7 +64,7 @@ func readReferenceVectors(t *testing.T) referenceVectors {
 	}
 	return v
 }
-func decodeHex(t *testing.T, s string) []byte {
+func decodeHex(t testing.TB, s string) []byte {
 	t.Helper()
 	b, err := hex.DecodeString(s)
 	if err != nil {
