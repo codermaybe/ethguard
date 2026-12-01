@@ -476,3 +476,147 @@ func TestHeadVisibleOwnerCancellationWinsBeforeWatcherObtainsControl(t *testing.
 		}
 	})
 }
+
+// Reconnection must remain bounded over many wall-clock-sized windows, not just
+// one generation change. Keep three deltas unread across each TTL expiration.
+func TestHeadRepeatedReconnectWindowsKeepFIFOAndReleaseHistory(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const windows = 12
+		startedAt := time.Now()
+		source, _ := newHeadSource("a")
+		feeds := make([]*countedHeadFeed, windows+1)
+		for i := range feeds {
+			_, feed := newHeadSource("a")
+			feeds[i] = &countedHeadFeed{newHeadTestFeed: feed}
+		}
+		var attempts, rejected atomic.Int32
+		reconnecting := &headEstablishSource{source, func() (transport.Subscription, error) {
+			i := int(attempts.Add(1)) - 1
+			if i >= len(feeds) {
+				t.Error("source retried after its final generation")
+				return nil, errors.New("unexpected reconnect")
+			}
+			return feeds[i], nil
+		}}
+		p := testHeadPolicy()
+		p.RetainedNodes = 4
+		p.RetryDelay, p.TipTTL = 24*time.Hour, 6*time.Hour
+		p.Gate = HeadGatePolicy{Initial: time.Hour, Min: time.Hour, Max: time.Hour}
+		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{reconnecting}, p, rpc.CorroborationForwarded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close() //nolint:errcheck // Close joins work and releases memory.
+		pathVersion := func() uint64 {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			return s.tracker.State().PathVersion
+		}
+		evaluate := func() (EvaluationSnapshot, error) {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			return s.tracker.Evaluate()
+		}
+		parent := &types.Header{Number: big.NewInt(100), Difficulty: big.NewInt(1)}
+		feeds[0].events <- transport.Notification{Result: testHeader(parent)}
+		if e, err := s.Next(context.Background()); err != nil || e.Path.NewVersion != 1 {
+			t.Fatalf("birth: %+v %v", e, err)
+		}
+		version := uint64(1)
+		var baseline, peak uint64
+		for window := range windows {
+			close(feeds[window].events)
+			close(feeds[window].errs)
+			synctest.Wait()
+			if _, err := s.epochs.Current("a"); !errors.Is(err, ErrEpochStale) || feeds[window].unsubscribes.Load() != 1 {
+				t.Fatalf("window %d did not retire before retry: epoch=%v cleanup=%d", window, err, feeds[window].unsubscribes.Load())
+			}
+			time.Sleep(p.RetryDelay - time.Nanosecond)
+			synctest.Wait()
+			if attempts.Load() != int32(window+1) || pathVersion() != version {
+				t.Fatalf("window %d retried or committed early", window)
+			}
+			time.Sleep(time.Nanosecond)
+			synctest.Wait()
+			epoch, err := s.epochs.Current("a")
+			if err != nil || epoch.Generation != uint64(window+2) || attempts.Load() != int32(window+2) {
+				t.Fatalf("window %d replacement: %+v %v attempts=%d", window, epoch, err, attempts.Load())
+			}
+			current := feeds[window+1]
+			next := &types.Header{Number: new(big.Int).Add(parent.Number, big.NewInt(1)), Difficulty: big.NewInt(1), ParentHash: parent.Hash()}
+			fork := &types.Header{Number: new(big.Int).Set(next.Number), Difficulty: big.NewInt(2), ParentHash: parent.Hash()}
+			current.events <- transport.Notification{SourceID: "a", Generation: epoch.Generation - 1, Result: testHeader(next), Release: func() { rejected.Add(1) }}
+			synctest.Wait()
+			if pathVersion() != version || rejected.Load() != int32(window+1) {
+				t.Fatalf("window %d accepted an old generation or leaked its notification", window)
+			}
+			for i, header := range []*types.Header{next, fork, next} {
+				current.events <- transport.Notification{SourceID: "a", Generation: epoch.Generation, Result: testHeader(header)}
+				synctest.Wait()
+				if got := pathVersion(); got != version+uint64(i+1) {
+					t.Fatalf("window %d unread delta %d: version=%d", window, i, got)
+				}
+			}
+			time.Sleep(p.TipTTL - time.Nanosecond)
+			synctest.Wait()
+			if e, err := evaluate(); err != nil || e.Target == nil {
+				t.Fatalf("window %d tip expired before TTL: %+v %v", window, e, err)
+			}
+			time.Sleep(time.Nanosecond)
+			synctest.Wait()
+			if e, err := evaluate(); err != nil || e.Target != nil {
+				t.Fatalf("window %d expired tip retained a vote: %+v %v", window, e, err)
+			}
+			for i, header := range []*types.Header{next, fork, next} {
+				e, err := s.Next(context.Background())
+				if err != nil || e.Path.BaseVersion != version+uint64(i) || e.Path.NewVersion != version+uint64(i+1) || len(e.Path.Appended) != 1 || e.Path.Appended[0].Node.Hash != header.Hash() || e.Path.Appended[0].ObjectSupplier.Epoch != epoch {
+					t.Fatalf("window %d FIFO delta %d: %+v %v", window, i, e, err)
+				}
+				if i > 0 && (e.Path.Reason != Reorg || len(e.Path.Retracted) != 1) {
+					t.Fatalf("window %d lost atomic reorg %d: %+v", window, i, e.Path)
+				}
+			}
+			version += 3
+			parent = next
+			synctest.Wait()
+			used := s.budget.Used()
+			if window == 0 {
+				baseline = used
+			}
+			peak = max(peak, used)
+			s.mu.Lock()
+			nodes, active, groups, producers := s.tracker.RetainedNodes(), s.activeRequests, len(s.fetches), s.sourceProducers
+			s.mu.Unlock()
+			if used > baseline+8192 || nodes > p.RetainedNodes+1 || active != 0 || groups != 0 || producers != 1 {
+				t.Fatalf("window %d retained history/work: bytes=%d baseline=%d nodes=%d requests=%d groups=%d producers=%d", window, used, baseline, nodes, active, groups, producers)
+			}
+			select {
+			case <-s.Terminated():
+				t.Fatalf("window %d slow consumption terminated a live stream: %v", window, s.TerminalError())
+			default:
+			}
+		}
+		_ = s.Close()
+		time.Sleep(7 * 24 * time.Hour)
+		synctest.Wait()
+		if attempts.Load() != windows+1 || s.budget.Used() != 0 || s.sourceProducers != 0 || s.sources != nil || s.fetches != nil {
+			t.Fatalf("closed stream restarted or retained work: attempts=%d bytes=%d producers=%d", attempts.Load(), s.budget.Used(), s.sourceProducers)
+		}
+		for i, feed := range feeds {
+			if feed.unsubscribes.Load() != 1 {
+				t.Fatalf("generation %d cleanup calls=%d", i+1, feed.unsubscribes.Load())
+			}
+		}
+		for _, done := range []<-chan struct{}{s.done, s.watcherDone} {
+			select {
+			case <-done:
+			default:
+				t.Fatal("Close left a producer or owner watcher running")
+			}
+		}
+		if _, err := s.Next(context.Background()); !errors.Is(err, ErrClosed) {
+			t.Fatalf("delivery after Close: %v", err)
+		}
+		t.Logf("%d reconnect/TTL windows, %d FIFO deltas, logical elapsed=%s, retained peak=%d bytes", windows, version, time.Since(startedAt), peak)
+	})
+}

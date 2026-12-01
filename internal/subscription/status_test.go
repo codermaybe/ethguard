@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -49,14 +50,17 @@ func onlySubscription(t *testing.T, tracker *StatusTracker) SubscriptionStatus {
 }
 
 func TestStatusWorkerExitsOnClose(t *testing.T) {
-	tracker := testStatusTracker(t)
-	tracker.Start(t.Context(), "eth_subscribe:newHeads", false)
-	tracker.Close()
-	select {
-	case <-tracker.done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("status logger did not exit after Close")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		tracker := testStatusTracker(t)
+		tracker.Start(t.Context(), "eth_subscribe:newHeads", false)
+		tracker.Close()
+		synctest.Wait()
+		select {
+		case <-tracker.done:
+		default:
+			t.Fatal("status logger did not exit after Close")
+		}
+	})
 }
 
 func TestStatusKeepsNativeAndAdapterProgressDistinct(t *testing.T) {
