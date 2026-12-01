@@ -84,17 +84,14 @@ func TestContentCloseJoinsInFlightTransferAndPreservesCauseOnly(t *testing.T) {
 					}
 				}()
 				<-entered
-				closeDone := make(chan struct{})
-				go func() { _ = s.Close(); close(closeDone) }()
-				synctest.Wait()
-				select {
-				case <-closeDone:
-					t.Fatal("Close escaped in-flight source ownership")
-				default:
+				// Mutex waits are not durable in a synctest bubble. Resume the
+				// reservation at Close's cancellation cut, then check ownership
+				// at Close's return, before independently joining Next.
+				s.cancel = func() {
+					cancel()
+					close(releaseReserve)
 				}
-				close(releaseReserve)
-				<-nextDone
-				<-closeDone
+				_ = s.Close()
 				if budget.Used() != 0 || destination.Used() != 0 {
 					t.Fatalf("content=%d destination=%d", budget.Used(), destination.Used())
 				}
@@ -104,6 +101,7 @@ func TestContentCloseJoinsInFlightTransferAndPreservesCauseOnly(t *testing.T) {
 				if !terminal && s.TerminalError() != nil {
 					t.Fatal("intentional Close gained failure")
 				}
+				<-nextDone
 			})
 		})
 	}
