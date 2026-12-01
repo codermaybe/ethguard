@@ -13,7 +13,6 @@ import (
 	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/rpc"
-	ethereum "github.com/ethereum/go-ethereum"
 )
 
 // T09.1 fixes one basis for every registered method (N=5, H=2, Q=3). Each
@@ -244,7 +243,7 @@ func t09AssertWant(t *testing.T, mc t09MethodCase, row t09Row, decision rpc.Deci
 		t.Fatalf("%s: prepared params %s lost the pending tag", label, decision.Prepared.Params)
 	}
 	if want.ValueFrom >= 0 {
-		if err != nil && !errors.Is(err, ethereum.NotFound) {
+		if err != nil && !errors.Is(err, ethguard.ErrNotFound) {
 			// A main-aggregation failure clears the public value (decision
 			// 0066); the surviving cluster stays visible through the source
 			// tables asserted above. A corroborated-absence answer (NotFound

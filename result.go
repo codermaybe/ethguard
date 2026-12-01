@@ -87,6 +87,7 @@ type BinaryTransaction = client.BinaryTransaction
 // contract (decision 0009): new classes may appear, existing ones will not
 // be removed or merged.
 //
+//	ErrNotFound           an accepted result reports the requested object is absent
 //	ErrNoEligibleSource   fan-out impossible: nothing registered, or every
 //	                      source is quarantined, cooling down, or closed
 //	ErrAllSourcesDown     fleet was contacted but no source produced a usable
@@ -109,6 +110,7 @@ type BinaryTransaction = client.BinaryTransaction
 //	                      (a propagated panic), so no normal result was
 //	                      published
 var (
+	ErrNotFound               = client.ErrNotFound
 	ErrNoEligibleSource       = client.ErrNoEligibleSource
 	ErrAllSourcesDown         = client.ErrAllSourcesDown
 	ErrChainIDMismatch        = client.ErrChainIDMismatch

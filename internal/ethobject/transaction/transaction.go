@@ -8,7 +8,6 @@ import (
 	"strconv"
 
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/common/hexutil"
 
 	"github.com/codermaybe/ethguard/internal/ethcodec"
 	"github.com/codermaybe/ethguard/rpc"
@@ -40,8 +39,6 @@ func requestIndex(value any) (uint64, error) {
 		return uint64(v), nil
 	case uint64:
 		return v, nil
-	case hexutil.Uint64:
-		return uint64(v), nil
 	case json.Number:
 		index, err := strconv.ParseUint(string(v), 10, 64)
 		if err != nil {

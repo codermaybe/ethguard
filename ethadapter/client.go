@@ -12,6 +12,7 @@ import (
 
 	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/rpc"
+	ethereum "github.com/ethereum/go-ethereum"
 )
 
 // Client is a go-ethereum-shaped view of one EthGuard execution owner.
@@ -182,6 +183,11 @@ func execute[A, B any](c *Client, ctx context.Context, method string, preReport 
 	value, result, err := invoke()
 	if err != nil {
 		c.observe(ctx, method, started, result, preReport, err, nil)
+		// Compatibility mapping changes only the business return. Captures and
+		// audit retain the native conclusion; this is not a conversion failure.
+		if errors.Is(err, ethguard.ErrNotFound) {
+			return zero, ethereum.NotFound
+		}
 		return zero, err
 	}
 	out, report, adapterErr := convert(value, result)

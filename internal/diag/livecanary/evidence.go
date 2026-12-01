@@ -12,8 +12,6 @@ import (
 	"strconv"
 	"strings"
 
-	ethereum "github.com/ethereum/go-ethereum"
-
 	"github.com/codermaybe/ethguard/internal/pool"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -807,7 +805,7 @@ func stringIn(values []string, value string) bool {
 }
 
 func isNotFound(err error) bool {
-	return err != nil && errors.Is(err, ethereum.NotFound)
+	return err != nil && errors.Is(err, rpc.ErrNotFound)
 }
 
 func isAvailabilityCategory(category string) bool {

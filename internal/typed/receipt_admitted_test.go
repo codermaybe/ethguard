@@ -9,11 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	ethereum "github.com/ethereum/go-ethereum"
-
 	"github.com/codermaybe/ethguard/ethapi"
 	receiptobject "github.com/codermaybe/ethguard/internal/ethobject/receipt"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
+	"github.com/codermaybe/ethguard/rpc"
 )
 
 func TestAdmittedReceiptProjectionMatchesRawOnCanonicalValues(t *testing.T) {
@@ -72,10 +71,10 @@ func TestAdmittedReceiptProjectionMatchesRawOnCanonicalValues(t *testing.T) {
 
 func TestAdmittedReceiptNullAndEmptyBatch(t *testing.T) {
 	for _, raw := range []json.RawMessage{[]byte(`null`), []byte(" \tnull\r\n")} {
-		if value, err := DecodeReceiptAdmitted(raw); value != nil || !errors.Is(err, ethereum.NotFound) {
+		if value, err := DecodeReceiptAdmitted(raw); value != nil || !errors.Is(err, rpc.ErrNotFound) {
 			t.Fatalf("receipt null = %+v, %v", value, err)
 		}
-		if values, err := DecodeReceiptsAdmitted(raw); values != nil || !errors.Is(err, ethereum.NotFound) {
+		if values, err := DecodeReceiptsAdmitted(raw); values != nil || !errors.Is(err, rpc.ErrNotFound) {
 			t.Fatalf("receipts null = %+v, %v", values, err)
 		}
 	}

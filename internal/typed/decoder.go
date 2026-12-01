@@ -14,7 +14,6 @@ import (
 	"math/big"
 	"strings"
 
-	ethereum "github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 
@@ -55,7 +54,7 @@ func DecodeBlock(raw json.RawMessage) (*ethapi.Block, error) {
 // equivalent JSON spellings are not re-judged by a narrower wire grammar.
 func DecodeBlockWithEvidence(raw json.RawMessage, evidence json.RawMessage) (*ethapi.Block, error) {
 	if jsonNull(raw) {
-		return nil, ethereum.NotFound
+		return nil, rpc.ErrNotFound
 	}
 	value, err := blockobject.DecodeWithEvidence(raw, evidence)
 	if err != nil && !errors.Is(err, rpc.ErrUnsupportedTypedObject) {
@@ -74,7 +73,7 @@ func DecodeBlockWithEvidence(raw json.RawMessage, evidence json.RawMessage) (*et
 // blocks. The generated constructor is the remaining boundary work.
 func DecodeBlockAdmitted(raw json.RawMessage) (*ethapi.Block, error) {
 	if jsonNull(raw) {
-		return nil, ethereum.NotFound
+		return nil, rpc.ErrNotFound
 	}
 	value, err := ethapi.NewBlock(raw)
 	if err != nil {
@@ -90,7 +89,7 @@ func DecodeBlockAdmitted(raw json.RawMessage) (*ethapi.Block, error) {
 // callers must not present this value as a fully content-corroborated block.
 func DecodeBlockHeaderOnly(raw json.RawMessage) (*ethapi.Header, error) {
 	if jsonNull(raw) {
-		return nil, ethereum.NotFound
+		return nil, rpc.ErrNotFound
 	}
 	header, err := headerobject.DecodeValue(raw)
 	if err != nil {
@@ -105,7 +104,7 @@ func DecodeBlockHeaderOnly(raw json.RawMessage) (*ethapi.Header, error) {
 // preserves absence and explicit null without another JSON parse.
 func DecodeReceipt(raw json.RawMessage) (*ethapi.Receipt, error) {
 	if jsonNull(raw) {
-		return nil, ethereum.NotFound
+		return nil, rpc.ErrNotFound
 	}
 	value, err := receiptobject.DecodeValue(raw)
 	if err != nil {
@@ -121,7 +120,7 @@ func DecodeReceipt(raw json.RawMessage) (*ethapi.Receipt, error) {
 // the original response's byte budget, then construct the public model.
 func DecodeReceiptAdmitted(raw json.RawMessage) (*ethapi.Receipt, error) {
 	if jsonNull(raw) {
-		return nil, ethereum.NotFound
+		return nil, rpc.ErrNotFound
 	}
 	if err := jsonsafe.Validate(raw); err != nil {
 		return nil, wrapMalformed("decode receipt", fmt.Errorf("receipt JSON: %w", err))
@@ -138,7 +137,7 @@ func DecodeReceiptAdmitted(raw json.RawMessage) (*ethapi.Receipt, error) {
 // payloads still require DecodeReceipts or DecodeReceiptBatch.
 func DecodeReceiptsAdmitted(raw json.RawMessage) ([]ethapi.Receipt, error) {
 	if jsonNull(raw) {
-		return nil, ethereum.NotFound
+		return nil, rpc.ErrNotFound
 	}
 	if err := jsonsafe.Validate(raw); err != nil {
 		return nil, wrapMalformed("decode receipts", fmt.Errorf("receipt JSON: %w", err))
@@ -159,7 +158,7 @@ func DecodeReceipts(raw json.RawMessage) ([]ethapi.Receipt, error) {
 // information.
 func DecodeReceiptBatch(raw json.RawMessage) ([]ethapi.Receipt, json.RawMessage, error) {
 	if jsonNull(raw) {
-		return nil, nil, ethereum.NotFound
+		return nil, nil, rpc.ErrNotFound
 	}
 	canonical, err := receiptobject.EncodeBlock(raw)
 	if err != nil {
@@ -199,7 +198,7 @@ func projectReceiptRows(canonical json.RawMessage) ([]ethapi.Receipt, error) {
 // transactions.
 func DecodeTransaction(raw json.RawMessage) (*ethapi.Transaction, bool, error) {
 	if jsonNull(raw) {
-		return nil, false, ethereum.NotFound
+		return nil, false, rpc.ErrNotFound
 	}
 	candidate, err := hexcompat.Transaction(raw)
 	if err != nil {
@@ -257,7 +256,7 @@ type DecodedTransaction struct {
 // non-pending admission; the generated union is only the public projection.
 func DecodeTransactionInBlock(raw json.RawMessage, blockHash ethapi.Hash, index uint64) (*DecodedTransaction, error) {
 	if jsonNull(raw) {
-		return nil, ethereum.NotFound
+		return nil, rpc.ErrNotFound
 	}
 	tx, _, err := DecodeTransaction(raw)
 	if err != nil {

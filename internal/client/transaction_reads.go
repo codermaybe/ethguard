@@ -7,10 +7,8 @@ import (
 	"math/big"
 	"strconv"
 
-	ethereum "github.com/ethereum/go-ethereum"
-	"github.com/ethereum/go-ethereum/common/hexutil"
-
 	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/ethcodec"
 	objectlog "github.com/codermaybe/ethguard/internal/ethobject/log"
 	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/internal/typed"
@@ -18,7 +16,7 @@ import (
 )
 
 // TransactionByHash returns the fleet-corroborated transaction for the hash and
-// whether the fleet saw it as still pending; ethereum.NotFound when the
+// whether the fleet saw it as still pending; ErrNotFound when the
 // fleet corroborates no such transaction exists. Pending transactions are
 // ordinary corroborated objects here: while they stay pending, honest sources
 // hold identical payloads.
@@ -54,7 +52,7 @@ func (c *Client) transactionByHashExec(ctx context.Context, hash ethapi.Hash) (*
 }
 
 // TransactionCount returns the fleet-corroborated transaction count for an
-// immutable block hash. A corroborated JSON null maps to ethereum.NotFound.
+// immutable block hash. A corroborated JSON null maps to ErrNotFound.
 func (c *Client) TransactionCount(ctx context.Context, blockHash ethapi.Hash) (uint, CallResult, error) {
 	return operation(c, ctx, func(opCtx context.Context) (uint, CallResult, error) {
 		return c.transactionCountExec(opCtx, blockHash)
@@ -71,7 +69,7 @@ func (c *Client) transactionCountExec(ctx context.Context, blockHash ethapi.Hash
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
 	if bytes.Equal(bytes.TrimSpace(decision.Value), []byte("null")) {
-		return 0, CallResult{Decision: decisionOf(decision)}, ethereum.NotFound
+		return 0, CallResult{Decision: decisionOf(decision)}, rpc.ErrNotFound
 	}
 	canonical, err := c.Normalize(methods.MethodGetBlockTransactionCountByHash, decision.Value)
 	if err != nil {
@@ -85,7 +83,7 @@ func (c *Client) transactionCountExec(ctx context.Context, blockHash ethapi.Hash
 }
 
 // TransactionInBlock returns the transaction at an index in an immutable
-// block, or ethereum.NotFound when the block/index has no transaction.
+// block, or ErrNotFound when the block/index has no transaction.
 func (c *Client) TransactionInBlock(ctx context.Context, blockHash ethapi.Hash, index uint) (*ethapi.Transaction, CallResult, error) {
 	return operation(c, ctx, func(opCtx context.Context) (*ethapi.Transaction, CallResult, error) {
 		return c.transactionInBlockExec(opCtx, blockHash, index)
@@ -97,7 +95,7 @@ func (c *Client) transactionInBlockExec(ctx context.Context, blockHash ethapi.Ha
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	decision, err := c.callTyped(ctx, methods.MethodGetTransactionByBlockHashAndIndex, string(blockHash), hexutil.Uint64(index))
+	decision, err := c.callTyped(ctx, methods.MethodGetTransactionByBlockHashAndIndex, string(blockHash), "0x"+strconv.FormatUint(uint64(index), 16))
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -132,7 +130,7 @@ func (c *Client) transactionSenderExec(ctx context.Context, tx *ethapi.Transacti
 	if err != nil {
 		return "", CallResult{}, err
 	}
-	decision, err := c.callTyped(ctx, methods.MethodGetTransactionByBlockHashAndIndex, string(blockHash), hexutil.Uint64(index))
+	decision, err := c.callTyped(ctx, methods.MethodGetTransactionByBlockHashAndIndex, string(blockHash), "0x"+strconv.FormatUint(uint64(index), 16))
 	if err != nil {
 		return "", CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -160,15 +158,23 @@ func (c *Client) PendingTransactionCount(ctx context.Context) (uint, CallResult,
 // PendingObserve, so the decision is Selected rather than Corroborated and no
 // moving reference is established.
 func (c *Client) pendingTransactionCountExec(ctx context.Context) (uint, CallResult, error) {
-	value, decision, err := aggregateInto[hexutil.Uint](ctx, c, methods.MethodGetBlockTransactionCountByNumber, "pending")
+	decision, err := c.callTyped(ctx, methods.MethodGetBlockTransactionCountByNumber, "pending")
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
-	return uint(*value), CallResult{Decision: decisionOf(decision)}, nil
+	quantity, err := ethcodec.CanonicalQuantity(decision.Value)
+	if err != nil {
+		return 0, CallResult{Decision: decisionOf(decision)}, fmt.Errorf("%w: decode %s: %w", rpc.ErrMalformedResponse, methods.MethodGetBlockTransactionCountByNumber, err)
+	}
+	value, err := strconv.ParseUint(quantity[2:], 16, strconv.IntSize)
+	if err != nil {
+		return 0, CallResult{Decision: decisionOf(decision)}, fmt.Errorf("%w: transaction count out of range %q", rpc.ErrMalformedResponse, quantity)
+	}
+	return uint(value), CallResult{Decision: decisionOf(decision)}, nil
 }
 
 // TransactionReceipt returns the corroborated receipt for the requested
-// transaction, or ethereum.NotFound for a corroborated absence.
+// transaction, or ErrNotFound for a corroborated absence.
 func (c *Client) TransactionReceipt(ctx context.Context, hash ethapi.Hash) (*ethapi.Receipt, CallResult, error) {
 	return operation(c, ctx, func(opCtx context.Context) (*ethapi.Receipt, CallResult, error) {
 		hash, err := validateHash(hash)

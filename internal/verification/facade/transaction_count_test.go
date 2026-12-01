@@ -3,6 +3,7 @@ package ethguard_test
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -10,9 +11,36 @@ import (
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/rpc"
-	"github.com/ethereum/go-ethereum"
 )
 
+func TestPendingTransactionCountPreservesNativeUintWidth(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		wire string
+		want uint
+		fail bool
+	}{
+		{name: "zero", wire: "0x0"},
+		{name: "maximum", wire: "0x" + strconv.FormatUint(uint64(^uint(0)), 16), want: ^uint(0)},
+		{name: "overflow", wire: "0x1" + strings.Repeat("0", strconv.IntSize/4), fail: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			client, nodes := fleet(t, 1)
+			nodes[0].Return(methods.MethodGetBlockTransactionCountByNumber, test.wire)
+			count, result, err := client.PendingTransactionCount(context.Background())
+			if result.Err != err || result.Decision == nil {
+				t.Fatalf("pending count lost native conclusion or evidence: %+v, %v", result, err)
+			}
+			if test.fail {
+				if count != 0 || !errors.Is(err, ethguard.ErrMalformedResponse) {
+					t.Fatalf("overflow = %d, %v", count, err)
+				}
+			} else if err != nil || count != test.want {
+				t.Fatalf("pending count = %d, %v; want %d", count, err, test.want)
+			}
+		})
+	}
+}
 func TestTransactionCountCorroborates(t *testing.T) {
 	client, nodes := fleet(t, 3)
 	for _, node := range nodes {
@@ -34,7 +62,7 @@ func TestTransactionCountNullMapsToNotFound(t *testing.T) {
 	}
 	hash := ethapi.Hash("0x" + strings.Repeat("0", 62) + "22")
 	count, result, err := client.TransactionCount(context.Background(), hash)
-	if count != 0 || result.Decision == nil || !errors.Is(err, ethereum.NotFound) {
+	if count != 0 || result.Decision == nil || !errors.Is(err, ethguard.ErrNotFound) {
 		t.Fatalf("root null TransactionCount = %d, result=%+v, err=%v", count, result, err)
 	}
 

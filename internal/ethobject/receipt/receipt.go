@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
 
 	"github.com/codermaybe/ethguard/ethapi"
@@ -205,7 +204,10 @@ func canonicalBloom(logs []ethapi.Log) string {
 			bloom.AddWithBuffer(topic[:], &scratch)
 		}
 	}
-	return hexutil.Encode(bloom[:])
+	var encoded [2 + 2*len(bloom)]byte
+	copy(encoded[:2], "0x")
+	hex.Encode(encoded[2:], bloom[:])
+	return string(encoded[:])
 }
 
 // Decode checks the canonical receipt, its logs and bloom, and its mined

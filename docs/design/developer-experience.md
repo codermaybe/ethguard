@@ -10,7 +10,11 @@ Both surfaces provide `Dial(endpoints...)`, `Open(ethguard.Config)`, and entry-c
 
 Config contains `Endpoints` or `Upstreams`, optional `ChainID`, `Logger`, and `Recorder`. Endpoints and Upstreams are mutually exclusive. YAML contains only `chain_id` and `upstreams`. There is no public anchoring preset, polling interval, collect timeout, or stall threshold. User requests supply block semantics and total waiting contexts; execution manages individual attempts. An absent deadline receives an internal finite fallback, not a new per-source resettable budget.
 
+`ChainID=0` disables expected-chain identity verification; callers requiring a specific network must configure its chain ID explicitly.
+
 One configured source means Forwarded; multiple sources preserve a fixed majority. Failed, slow, silent, or rate-limited sources cannot shrink its denominator or authorize single-source success. A reference establishes a comparable state; method-specific content validation still decides the answer. The highest currently supported common reference is chosen within the requested tag or range; no latest-to-finalized substitution is allowed.
+
+Endpoint membership does not prove infrastructure or operator independence; choosing independent sources is the caller's configuration responsibility, and the SDK does not infer or group failure domains.
 
 ## Independent observation
 

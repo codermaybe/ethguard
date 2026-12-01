@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	ethereum "github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
 
 	"github.com/codermaybe/ethguard"
@@ -74,15 +73,15 @@ func TestTypedNullAndEmptyReceiptsStayDistinct(t *testing.T) {
 	defer cancel()
 	hash := common.HexToHash("0x" + repeatHex(32))
 
-	// Corroborated absence maps to ethereum.NotFound at the typed boundary;
+	// Corroborated absence maps to ethguard.ErrNotFound at the typed boundary;
 	// the classified error travels without a decision (clean-value facade).
-	if _, _, err := client.BlockByHash(ctx, ethapi.Hash(hash.Hex())); !errors.Is(err, ethereum.NotFound) {
+	if _, _, err := client.BlockByHash(ctx, ethapi.Hash(hash.Hex())); !errors.Is(err, ethguard.ErrNotFound) {
 		t.Fatalf("block null = %v, want NotFound", err)
 	}
-	if _, _, err := client.TransactionReceipt(ctx, ethapi.Hash(hash.Hex())); !errors.Is(err, ethereum.NotFound) {
+	if _, _, err := client.TransactionReceipt(ctx, ethapi.Hash(hash.Hex())); !errors.Is(err, ethguard.ErrNotFound) {
 		t.Fatalf("receipt null = %v, want NotFound", err)
 	}
-	if _, _, _, err := client.TransactionByHash(ctx, ethapi.Hash(hash.Hex())); !errors.Is(err, ethereum.NotFound) {
+	if _, _, _, err := client.TransactionByHash(ctx, ethapi.Hash(hash.Hex())); !errors.Is(err, ethguard.ErrNotFound) {
 		t.Fatalf("tx null = %v, want NotFound", err)
 	}
 	blockHash := ethapi.Hash(hash.Hex())
@@ -105,7 +104,7 @@ func TestTypedReceiptFromAnotherHashIsMalformed(t *testing.T) {
 	defer cancel()
 	if _, _, err := client.TransactionReceipt(ctx, ethapi.Hash(common.HexToHash("0x"+repeatHex(32)).Hex())); !errors.Is(err, ethguard.ErrMalformedResponse) {
 		t.Fatalf("err = %v, want ethguard.ErrMalformedResponse", err)
-	} else if errors.Is(err, ethguard.ErrConflict) || errors.Is(err, ethguard.ErrNoValidResponse) || errors.Is(err, ethereum.NotFound) {
+	} else if errors.Is(err, ethguard.ErrConflict) || errors.Is(err, ethguard.ErrNoValidResponse) || errors.Is(err, ethguard.ErrNotFound) {
 		t.Fatalf("receipt impersonation swallowed as %v", err)
 	}
 }
@@ -123,7 +122,7 @@ func TestTypedLogsNullIsMalformed(t *testing.T) {
 	if !errors.Is(err, ethguard.ErrMalformedResponse) || decision.Status != rpc.Unknown {
 		t.Fatalf("logs null = %v status %v", err, decision.Status)
 	}
-	if errors.Is(err, ethereum.NotFound) || errors.Is(err, ethguard.ErrConflict) || errors.Is(err, ethguard.ErrNoValidResponse) {
+	if errors.Is(err, ethguard.ErrNotFound) || errors.Is(err, ethguard.ErrConflict) || errors.Is(err, ethguard.ErrNoValidResponse) {
 		t.Fatalf("logs null swallowed as %v", err)
 	}
 }

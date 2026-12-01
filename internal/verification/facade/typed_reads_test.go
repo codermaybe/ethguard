@@ -466,8 +466,8 @@ func TestTypedTransactionReceiptMapsCorroboratedAbsenceToNotFound(t *testing.T) 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	if _, _, err := client.TransactionReceipt(ctx, ethapi.Hash("0x"+strings.Repeat("42", 32))); !errors.Is(err, ethereum.NotFound) {
-		t.Fatalf("expected ethereum.NotFound, got %v", err)
+	if _, _, err := client.TransactionReceipt(ctx, ethapi.Hash("0x"+strings.Repeat("42", 32))); !errors.Is(err, ethguard.ErrNotFound) {
+		t.Fatalf("expected ethguard.ErrNotFound, got %v", err)
 	}
 }
 

@@ -6,11 +6,8 @@ import (
 	"fmt"
 	"math/big"
 
-	"github.com/ethereum/go-ethereum/common/hexutil"
-
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/ethcodec"
-	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -23,20 +20,22 @@ func (c *Client) callTyped(ctx context.Context, method string, params ...any) (r
 	return c.runtime.ReadStrict(ctx, rpc.Request{Method: method, Params: params})
 }
 
-// aggregateInto runs one corroborated read and decodes the resolved value
-// into T. On an aggregation failure the public value is cleared while every
-// other formed fact stays; a decode failure keeps the aggregated value — the
-// failure came after the aggregation succeeded.
-func aggregateInto[T any](ctx context.Context, c *Client, method string, params ...any) (*T, rpc.Decision, error) {
+// aggregateScalar decodes the resolved value through its generated scalar
+// model. Projection failures retain the aggregated decision and its facts.
+func aggregateScalar[T ~string](ctx context.Context, c *Client, method string, decode func(json.RawMessage) (T, error), params ...any) (*T, rpc.Decision, error) {
 	decision, err := c.callTyped(ctx, method, params...)
 	if err != nil {
 		return nil, decision, err
 	}
-	var out T
-	if err := jsonsafe.Decode(decision.Value, &out); err != nil {
+	raw, err := ethcodec.FoldWireHexCase(decision.Value)
+	if err != nil {
 		return nil, decision, fmt.Errorf("%w: decode %s: %w", rpc.ErrMalformedResponse, method, err)
 	}
-	return &out, decision, nil
+	value, err := decode(raw)
+	if err != nil {
+		return nil, decision, fmt.Errorf("%w: decode %s: %w", rpc.ErrMalformedResponse, method, err)
+	}
+	return &value, decision, nil
 }
 
 // decisionOf snapshots the aggregator-produced decision onto the result.
@@ -166,7 +165,7 @@ func toBlockNumArg(number *big.Int) string {
 			return ""
 		}
 	}
-	return hexutil.EncodeBig(number)
+	return "0x" + number.Text(16)
 }
 
 func checkedBlockNumArg(number *big.Int) (string, error) {

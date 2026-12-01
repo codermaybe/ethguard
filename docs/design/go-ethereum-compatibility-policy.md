@@ -12,6 +12,10 @@
 
 原生业务模型仍以固定 execution-apis 原始来源及审核勘误生成；它们不具有 geth Go 名义类型身份。写入接受 `BinaryTransaction`，geth transaction 可提供其冻结签名字节。runtime 保持唯一生产装配点，未知公开 Call 本地拒绝。
 
+原生对象查询的合法空结果返回 `ethguard.ErrNotFound`（与 `rpc.ErrNotFound` 为同一 sentinel）；原生调用方使用 `errors.Is` 判断，不再依赖 `ethereum.NotFound`。适配器方法将它映射为 `ethereum.NotFound`，但外层 capture、`CallResult.Err` 及审计 `CoreErr` 保留原生错误；该兼容映射不属于转换失败，`AdapterErr` 仍为 nil。错误文本仍为 `not found`。
+
+普通 DATA／QUANTITY 编解码不使用 geth 工具，原生 client／runtime 不直接导入 geth。内容承诺计算仍复用 geth：header hash、交易编码／哈希与签名值检查、日志 bloom、交易／收据 trie 根、uncle 与 withdrawals 承诺；对象、typed 计算桥和订阅路径尚有相应依赖。因此原生生产依赖图仍链接 geth，不能把类型边界隔离表述为算法或依赖图已独立。
+
 ## 2. 锁定版本与兼容范围
 
 参考是 `go.mod` 锁定的 go-ethereum v1.17.10。`ethclient.Client` 有 48 个导出 receiver 方法，排除底层 `Client()` 访问器后目标为 47 项（含 `Close`）。包级构造函数与 `RevertErrorData` 不计入分母。

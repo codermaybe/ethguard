@@ -13,7 +13,6 @@ import (
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/rpc"
-	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -100,8 +99,8 @@ func TestTransactionInBlockNullMapsToNotFound(t *testing.T) {
 	for _, node := range nodes {
 		node.Return(methods.MethodGetTransactionByBlockHashAndIndex, nil)
 	}
-	if _, _, err := client.TransactionInBlock(context.Background(), blockHash, 0); !errors.Is(err, ethereum.NotFound) {
-		t.Fatalf("TransactionInBlock null error = %v, want ethereum.NotFound", err)
+	if _, _, err := client.TransactionInBlock(context.Background(), blockHash, 0); !errors.Is(err, ethguard.ErrNotFound) {
+		t.Fatalf("TransactionInBlock null error = %v, want ethguard.ErrNotFound", err)
 	}
 }
 

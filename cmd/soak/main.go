@@ -35,7 +35,6 @@ import (
 	"strings"
 	"time"
 
-	ethereum "github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
 
 	"github.com/codermaybe/ethguard"
@@ -368,7 +367,7 @@ func classify(dec *rpc.Decision, err error, detail string) (stepReport, error) {
 	case errors.Is(err, rpc.ErrConflict):
 		report.outcome = "conflict"
 		report.detail = ""
-	case errors.Is(err, ethereum.NotFound):
+	case errors.Is(err, rpc.ErrNotFound):
 		report.outcome = "notfound"
 		report.detail = ""
 	default:

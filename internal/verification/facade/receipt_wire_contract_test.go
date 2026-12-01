@@ -20,7 +20,6 @@ import (
 	"github.com/codermaybe/ethguard/internal/spec"
 	"github.com/codermaybe/ethguard/internal/spec/conformance"
 	"github.com/codermaybe/ethguard/rpc"
-	"github.com/ethereum/go-ethereum"
 )
 
 // This oracle reads the pinned schema independently of the generated wire
@@ -90,7 +89,7 @@ func replayReceiptWire(t *testing.T, raw json.RawMessage, hash ethapi.Hash) {
 		t.Fatal(decodeErr)
 	}
 	if want == nil {
-		if !errors.Is(err, ethereum.NotFound) || got != nil {
+		if !errors.Is(err, ethguard.ErrNotFound) || got != nil {
 			t.Fatalf("absence = %+v, %v", got, err)
 		}
 	} else if err != nil || !reflect.DeepEqual(got, want) {

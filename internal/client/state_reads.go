@@ -2,10 +2,10 @@ package client
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"math/big"
-
-	"github.com/ethereum/go-ethereum/common/hexutil"
+	"strconv"
 
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/methods"
@@ -41,11 +41,12 @@ func (c *Client) balanceAtExec(ctx context.Context, account ethapi.Address, bloc
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	value, decision, err := aggregateInto[hexutil.Big](ctx, c, methods.MethodGetBalance, string(account), blockArg)
+	value, decision, err := aggregateScalar(ctx, c, methods.MethodGetBalance, ethapi.NewQuantity256, string(account), blockArg)
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
-	return (*big.Int)(value), CallResult{Decision: decisionOf(decision)}, nil
+	decoded, _ := new(big.Int).SetString(string(*value)[2:], 16)
+	return decoded, CallResult{Decision: decisionOf(decision)}, nil
 }
 
 // BalanceAtHash returns the corroborated balance of account in the state at
@@ -66,11 +67,12 @@ func (c *Client) balanceAtHashExec(ctx context.Context, account ethapi.Address, 
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	value, decision, err := aggregateInto[hexutil.Big](ctx, c, methods.MethodGetBalance, string(account), hashBlockArg(blockHash))
+	value, decision, err := aggregateScalar(ctx, c, methods.MethodGetBalance, ethapi.NewQuantity256, string(account), hashBlockArg(blockHash))
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
-	return (*big.Int)(value), CallResult{Decision: decisionOf(decision)}, nil
+	decoded, _ := new(big.Int).SetString(string(*value)[2:], 16)
+	return decoded, CallResult{Decision: decisionOf(decision)}, nil
 }
 
 func (c *Client) PendingBalanceAt(ctx context.Context, account ethapi.Address) (*big.Int, CallResult, error) {
@@ -104,11 +106,12 @@ func (c *Client) nonceAtExec(ctx context.Context, account ethapi.Address, blockN
 	if err != nil {
 		return 0, CallResult{}, err
 	}
-	nonce, decision, err := aggregateInto[hexutil.Uint64](ctx, c, methods.MethodGetTransactionCount, string(account), blockArg)
+	nonce, decision, err := aggregateScalar(ctx, c, methods.MethodGetTransactionCount, ethapi.NewQuantity64, string(account), blockArg)
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
-	return uint64(*nonce), CallResult{Decision: decisionOf(decision)}, nil
+	decoded, _ := strconv.ParseUint(string(*nonce)[2:], 16, 64)
+	return decoded, CallResult{Decision: decisionOf(decision)}, nil
 }
 
 // NonceAtHash returns the corroborated account nonce in the state at
@@ -128,11 +131,12 @@ func (c *Client) nonceAtHashExec(ctx context.Context, account ethapi.Address, bl
 	if err != nil {
 		return 0, CallResult{}, err
 	}
-	nonce, decision, err := aggregateInto[hexutil.Uint64](ctx, c, methods.MethodGetTransactionCount, string(account), hashBlockArg(blockHash))
+	nonce, decision, err := aggregateScalar(ctx, c, methods.MethodGetTransactionCount, ethapi.NewQuantity64, string(account), hashBlockArg(blockHash))
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
-	return uint64(*nonce), CallResult{Decision: decisionOf(decision)}, nil
+	decoded, _ := strconv.ParseUint(string(*nonce)[2:], 16, 64)
+	return decoded, CallResult{Decision: decisionOf(decision)}, nil
 }
 
 func (c *Client) PendingNonceAt(ctx context.Context, account ethapi.Address) (uint64, CallResult, error) {
@@ -144,11 +148,12 @@ func (c *Client) pendingNonceAtExec(ctx context.Context, account ethapi.Address)
 	if err != nil {
 		return 0, CallResult{}, err
 	}
-	value, decision, err := aggregateInto[hexutil.Uint64](ctx, c, methods.MethodGetTransactionCount, string(account), "pending")
+	value, decision, err := aggregateScalar(ctx, c, methods.MethodGetTransactionCount, ethapi.NewQuantity64, string(account), "pending")
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
-	return uint64(*value), CallResult{Decision: decisionOf(decision)}, nil
+	decoded, _ := strconv.ParseUint(string(*value)[2:], 16, 64)
+	return decoded, CallResult{Decision: decisionOf(decision)}, nil
 }
 
 // StorageAt returns the corroborated value of key in account's storage at
@@ -168,11 +173,12 @@ func (c *Client) storageAtExec(ctx context.Context, account ethapi.Address, key 
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	value, decision, err := aggregateInto[hexutil.Bytes](ctx, c, methods.MethodGetStorageAt, string(account), string(key), blockArg)
+	value, decision, err := aggregateScalar(ctx, c, methods.MethodGetStorageAt, ethapi.NewData, string(account), string(key), blockArg)
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
-	return *value, CallResult{Decision: decisionOf(decision)}, nil
+	decoded, _ := hex.DecodeString(string(*value)[2:])
+	return decoded, CallResult{Decision: decisionOf(decision)}, nil
 }
 
 // StorageAtHash returns the corroborated value of key in account's storage
@@ -193,11 +199,12 @@ func (c *Client) storageAtHashExec(ctx context.Context, account ethapi.Address, 
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	value, decision, err := aggregateInto[hexutil.Bytes](ctx, c, methods.MethodGetStorageAt, string(account), string(key), hashBlockArg(blockHash))
+	value, decision, err := aggregateScalar(ctx, c, methods.MethodGetStorageAt, ethapi.NewData, string(account), string(key), hashBlockArg(blockHash))
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
-	return *value, CallResult{Decision: decisionOf(decision)}, nil
+	decoded, _ := hex.DecodeString(string(*value)[2:])
+	return decoded, CallResult{Decision: decisionOf(decision)}, nil
 }
 
 func (c *Client) PendingStorageAt(ctx context.Context, account ethapi.Address, key ethapi.Hash) ([]byte, CallResult, error) {
@@ -211,11 +218,12 @@ func (c *Client) pendingStorageAtExec(ctx context.Context, account ethapi.Addres
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	value, decision, err := aggregateInto[hexutil.Bytes](ctx, c, methods.MethodGetStorageAt, string(account), string(key), "pending")
+	value, decision, err := aggregateScalar(ctx, c, methods.MethodGetStorageAt, ethapi.NewData, string(account), string(key), "pending")
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
-	return []byte(*value), CallResult{Decision: decisionOf(decision)}, nil
+	decoded, _ := hex.DecodeString(string(*value)[2:])
+	return decoded, CallResult{Decision: decisionOf(decision)}, nil
 }
 
 // CodeAt returns the corroborated contract code of account at blockNumber; nil
@@ -236,11 +244,12 @@ func (c *Client) codeAtExec(ctx context.Context, account ethapi.Address, blockNu
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	code, decision, err := aggregateInto[hexutil.Bytes](ctx, c, methods.MethodGetCode, string(account), blockArg)
+	code, decision, err := aggregateScalar(ctx, c, methods.MethodGetCode, ethapi.NewData, string(account), blockArg)
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
-	return *code, CallResult{Decision: decisionOf(decision)}, nil
+	decoded, _ := hex.DecodeString(string(*code)[2:])
+	return decoded, CallResult{Decision: decisionOf(decision)}, nil
 }
 
 // CodeAtHash returns the corroborated contract code of account at blockHash.
@@ -260,11 +269,12 @@ func (c *Client) codeAtHashExec(ctx context.Context, account ethapi.Address, blo
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	code, decision, err := aggregateInto[hexutil.Bytes](ctx, c, methods.MethodGetCode, string(account), hashBlockArg(blockHash))
+	code, decision, err := aggregateScalar(ctx, c, methods.MethodGetCode, ethapi.NewData, string(account), hashBlockArg(blockHash))
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
-	return *code, CallResult{Decision: decisionOf(decision)}, nil
+	decoded, _ := hex.DecodeString(string(*code)[2:])
+	return decoded, CallResult{Decision: decisionOf(decision)}, nil
 }
 
 func (c *Client) PendingCodeAt(ctx context.Context, account ethapi.Address) ([]byte, CallResult, error) {
@@ -276,11 +286,12 @@ func (c *Client) pendingCodeAtExec(ctx context.Context, account ethapi.Address) 
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	value, decision, err := aggregateInto[hexutil.Bytes](ctx, c, methods.MethodGetCode, string(account), "pending")
+	value, decision, err := aggregateScalar(ctx, c, methods.MethodGetCode, ethapi.NewData, string(account), "pending")
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
-	return []byte(*value), CallResult{Decision: decisionOf(decision)}, nil
+	decoded, _ := hex.DecodeString(string(*value)[2:])
+	return decoded, CallResult{Decision: decisionOf(decision)}, nil
 }
 
 // PeerCount returns one healthy source's count of its own peers — an

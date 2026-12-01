@@ -135,6 +135,14 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 		if isCorePackage(pkg.ImportPath) {
 			banDiagnosticImports(t, pkg, imports)
 			for imp := range imports {
+				if imp == "github.com/ethereum/go-ethereum" || imp == "github.com/ethereum/go-ethereum/common/hexutil" {
+					t.Errorf("core package %s imports %s; native errors and scalar codecs must not depend on geth", pkg.ImportPath, imp)
+				}
+				if (pkg.ImportPath == clientPath || inPackageTree(pkg.ImportPath, modulePath+"/internal/runtime")) && inPackageTree(imp, "github.com/ethereum/go-ethereum") {
+					t.Errorf("native execution package %s imports %s; protocol calculations belong to the object boundary", pkg.ImportPath, imp)
+				}
+			}
+			for imp := range imports {
 				if inPackageTree(imp, modulePath+"/ethadapter") {
 					t.Errorf("core package %s imports peripheral adapter %s", pkg.ImportPath, imp)
 				}

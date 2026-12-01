@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	ethereum "github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
@@ -702,7 +701,7 @@ func t09BlockSummary(block *ethapi.Block) (string, error) {
 
 func t09DecodeBlock(raw json.RawMessage) (string, error) {
 	block, err := ethguard.DecodeBlock(t09FoldNulls(raw))
-	if errors.Is(err, ethereum.NotFound) {
+	if errors.Is(err, ethguard.ErrNotFound) {
 		return "notfound", nil
 	}
 	if err != nil {
@@ -721,7 +720,7 @@ func t09ReceiptFull(receipt *ethapi.Receipt) (string, error) {
 
 func t09DecodeReceipt(raw json.RawMessage) (string, error) {
 	receipt, err := ethguard.DecodeReceipt(raw)
-	if errors.Is(err, ethereum.NotFound) {
+	if errors.Is(err, ethguard.ErrNotFound) {
 		return "notfound", nil
 	}
 	if err != nil {
@@ -759,7 +758,7 @@ func t09ReceiptsFull(raw json.RawMessage, receipts []ethapi.Receipt) (string, er
 
 func t09DecodeBlockReceipts(raw json.RawMessage) (string, error) {
 	receipts, err := ethguard.DecodeReceipts(raw)
-	if errors.Is(err, ethereum.NotFound) {
+	if errors.Is(err, ethguard.ErrNotFound) {
 		return "notfound", nil
 	}
 	if err != nil {
@@ -780,7 +779,7 @@ type t09TransactionRecord struct {
 
 func t09DecodeTransaction(raw json.RawMessage) (string, error) {
 	tx, pending, err := ethguard.DecodeTransaction(raw)
-	if errors.Is(err, ethereum.NotFound) {
+	if errors.Is(err, ethguard.ErrNotFound) {
 		return "notfound", nil
 	}
 	if err != nil {

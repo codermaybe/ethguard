@@ -25,7 +25,6 @@ import (
 	"github.com/codermaybe/ethguard/internal/spec/conformance"
 	"github.com/codermaybe/ethguard/internal/testkit/anvil"
 	"github.com/codermaybe/ethguard/rpc"
-	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
@@ -539,7 +538,7 @@ func (c consumer) transaction(t *testing.T, ctx context.Context, evidence *runEv
 
 func (c consumer) transactionAbsent(t *testing.T, ctx context.Context, evidence *runEvidence, stage string, hash common.Hash) {
 	t.Helper()
-	c.observe(t, ctx, evidence, stage+"/TransactionByHash", transactionValue{"<nil>", false}, ethereum.NotFound, func(ctx context.Context) (any, error) {
+	c.observe(t, ctx, evidence, stage+"/TransactionByHash", transactionValue{"<nil>", false}, ethguard.ErrNotFound, func(ctx context.Context) (any, error) {
 		var tx *ethapi.Transaction
 		var pending bool
 		var err error
@@ -560,7 +559,7 @@ func (c consumer) receipt(t *testing.T, ctx context.Context, evidence *runEviden
 	t.Helper()
 	var wantErr error
 	if want == nil {
-		wantErr = ethereum.NotFound
+		wantErr = ethguard.ErrNotFound
 	}
 	c.observe(t, ctx, evidence, stage+"/TransactionReceipt", want, wantErr, func(ctx context.Context) (any, error) {
 		if c.view {

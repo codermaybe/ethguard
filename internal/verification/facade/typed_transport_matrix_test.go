@@ -172,7 +172,7 @@ func TestTypedTransactionByHashTransportFixture(t *testing.T) {
 
 // TestTypedTransactionByHashTransportNullParity locks the method-specific
 // null rule through both transport paths: a corroborated JSON null is
-// ethereum.NotFound, rather than a malformed transaction or an empty value.
+// ethguard.ErrNotFound, rather than a malformed transaction or an empty value.
 func TestTypedTransactionByHashTransportNullParity(t *testing.T) {
 	peers := []*sourceWirePeer{
 		newSourceWirePeer(t, false, func(req sourceWireRequest) string {
@@ -205,8 +205,8 @@ func TestTypedTransactionByHashTransportNullParity(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, _, result, err := client.TransactionByHash(ctx, ethapi.Hash("0x"+strings.Repeat("42", 32)))
-	if !errors.Is(err, ethereum.NotFound) {
-		t.Fatalf("TransactionByHash null err = %v, want ethereum.NotFound", err)
+	if !errors.Is(err, ethguard.ErrNotFound) {
+		t.Fatalf("TransactionByHash null err = %v, want ethguard.ErrNotFound", err)
 	}
 	if result.Decision == nil || result.Decision.Status != rpc.Corroborated {
 		t.Fatalf("decision = %+v, want corroborated null", result.Decision)
@@ -543,15 +543,15 @@ func TestTypedTransactionCompatibilityNullParity(t *testing.T) {
 	defer cancel()
 
 	count, countResult, countErr := client.TransactionCount(ctx, blockHash)
-	if count != 0 || !errors.Is(countErr, ethereum.NotFound) || countResult.Decision == nil || countResult.Decision.Status != rpc.Corroborated {
+	if count != 0 || !errors.Is(countErr, ethguard.ErrNotFound) || countResult.Decision == nil || countResult.Decision.Status != rpc.Corroborated {
 		t.Fatalf("TransactionCount null = %d result=%+v err=%v", count, countResult, countErr)
 	}
 	inBlock, inBlockResult, inBlockErr := client.TransactionInBlock(ctx, blockHash, 0)
-	if inBlock != nil || !errors.Is(inBlockErr, ethereum.NotFound) || inBlockResult.Decision == nil || inBlockResult.Decision.Status != rpc.Corroborated {
+	if inBlock != nil || !errors.Is(inBlockErr, ethguard.ErrNotFound) || inBlockResult.Decision == nil || inBlockResult.Decision.Status != rpc.Corroborated {
 		t.Fatalf("TransactionInBlock null = %v result=%+v err=%v", inBlock, inBlockResult, inBlockErr)
 	}
 	sender, senderResult, senderErr := client.TransactionSender(ctx, &tx, blockHash, 0)
-	if sender != "" || !errors.Is(senderErr, ethereum.NotFound) || senderResult.Decision == nil || senderResult.Decision.Status != rpc.Corroborated {
+	if sender != "" || !errors.Is(senderErr, ethguard.ErrNotFound) || senderResult.Decision == nil || senderResult.Decision.Status != rpc.Corroborated {
 		t.Fatalf("TransactionSender null = %s result=%+v err=%v", sender, senderResult, senderErr)
 	}
 }

@@ -3,11 +3,11 @@ package client
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math/big"
-
-	"github.com/ethereum/go-ethereum/common/hexutil"
+	"strconv"
 
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/methods"
@@ -120,7 +120,7 @@ func (e *RevertError) ErrorData() interface{} {
 	trimmed := bytes.TrimSpace(e.DataRaw)
 	if len(trimmed) == 0 || string(trimmed) == "null" {
 		if len(e.Data) > 0 {
-			return hexutil.Encode(e.Data)
+			return "0x" + hex.EncodeToString(e.Data)
 		}
 		return nil
 	}
@@ -129,7 +129,7 @@ func (e *RevertError) ErrorData() interface{} {
 		return value
 	}
 	if len(e.Data) > 0 {
-		return hexutil.Encode(e.Data)
+		return "0x" + hex.EncodeToString(e.Data)
 	}
 	return nil
 }
@@ -276,7 +276,7 @@ func (c *Client) feeHistoryExec(ctx context.Context, blockCount uint64, lastBloc
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	decision, err := c.callTyped(ctx, methods.MethodFeeHistory, hexutil.EncodeUint64(blockCount), lastRef, rewardPercentiles)
+	decision, err := c.callTyped(ctx, methods.MethodFeeHistory, "0x"+strconv.FormatUint(blockCount, 16), lastRef, rewardPercentiles)
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}

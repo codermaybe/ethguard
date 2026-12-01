@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	ethereum "github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -1186,11 +1185,11 @@ func TestClientCorroboratesReceiptAbsenceAsNotFound(t *testing.T) {
 	defer cancel()
 
 	_, decision, err := typedReceiptProbe(ctx, client, ethapi.Hash(common.HexToHash("0x"+strings.Repeat("42", 32)).Hex()))
-	if !errors.Is(err, ethereum.NotFound) {
-		t.Fatalf("expected ethereum.NotFound, got %v", err)
+	if !errors.Is(err, ethguard.ErrNotFound) {
+		t.Fatalf("expected ethguard.ErrNotFound, got %v", err)
 	}
 	// Unanimous null is corroborated agreement at aggregation; the typed
-	// boundary maps that absence to ethereum.NotFound while the decision view
+	// boundary maps that absence to ethguard.ErrNotFound while the decision view
 	// retains the 3-source agreement on Status/Support/Value.
 	if decision.Status != rpc.Corroborated || len(decision.Support) != t09ObservedCount(t, decision, 3) {
 		t.Fatalf("expected corroborated null agreement behind the NotFound mapping, got %+v", decision)
@@ -1376,8 +1375,8 @@ func TestClientMapsTransactionAbsenceToNotFound(t *testing.T) {
 	defer cancel()
 
 	_, _, _, err := client.TransactionByHash(ctx, ethapi.Hash(common.HexToHash("0x"+strings.Repeat("42", 32)).Hex()))
-	if !errors.Is(err, ethereum.NotFound) {
-		t.Fatalf("expected ethereum.NotFound, got %v", err)
+	if !errors.Is(err, ethguard.ErrNotFound) {
+		t.Fatalf("expected ethguard.ErrNotFound, got %v", err)
 	}
 	// Same boundary rule as receipts: corroborated absence maps to NotFound
 	// at the typed boundary, and the decision view retains the agreement.
@@ -1442,8 +1441,8 @@ func TestClientMapsUnknownBlockReceiptsToNotFound(t *testing.T) {
 	defer cancel()
 
 	requestedHash := ethapi.Hash(common.HexToHash("0x" + strings.Repeat("11", 32)).Hex())
-	if _, _, err := client.BlockReceipts(ctx, blockHashRef(string(requestedHash))); !errors.Is(err, ethereum.NotFound) {
-		t.Fatalf("expected ethereum.NotFound, got %v", err)
+	if _, _, err := client.BlockReceipts(ctx, blockHashRef(string(requestedHash))); !errors.Is(err, ethguard.ErrNotFound) {
+		t.Fatalf("expected ethguard.ErrNotFound, got %v", err)
 	}
 }
 

@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	ethereum "github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/core/types"
 
 	"github.com/codermaybe/ethguard"
@@ -172,7 +171,7 @@ func TestCallResultCorroboratedReceiptNullKeepsValueAndSupport(t *testing.T) {
 	defer cancel()
 
 	receipt, result, err := client.TransactionReceipt(ctx, ethapi.Hash("0x"+strings.Repeat("42", 32)))
-	if !errors.Is(err, ethereum.NotFound) || receipt != nil {
+	if !errors.Is(err, ethguard.ErrNotFound) || receipt != nil {
 		t.Fatalf("null receipt = %+v, %v", receipt, err)
 	}
 	// The two-layer split: the corroborated null is a formed observation.

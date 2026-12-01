@@ -159,7 +159,7 @@ flowchart TD
 2. Adapter 负责协议、传输形状和生命周期，不做 admit、quorum、conflict。
 3. `rpc` 只保留公开数据、协议合同与纯值函数，不导入内部执行包。Resolver、ReadPlan、Outcome 与裁决机制属于 `internal/rpcengine`；canonical 处理 seam 属于 rpcengine（`internal/rpcengine/canonical.go` 的处理类型）与 aggregator（invocation 私有的路线冻结与每源处理阶段）；方法 processor 属于各自方法文件，经 MethodSpec/ReadPlan 声明装配——rpc 不解释字段，aggregator 不解释 schema，plan 是唯一通道，无第二份注册维度（合同见下文“Canonical 单源处理路线”）。
 4. pool 不解释 Ethereum 方法参数；aggregator 不解释字段表；生产不导入 verification／testkit。
-5. 只有一个 Composition Root 和一个原生 typed 实现。ethadapter 转换公开 geth 类型，通过内置桥接登记 channel 交付，原生客户端负责执行、重试、JSON 接受和证据；Core以审计补全的ethapi模型接受业务对象，geth复用仅隔离在内部计算桥。
+5. 只有一个 Composition Root 和一个原生 typed 实现。ethadapter 转换公开 geth 类型及 NotFound sentinel，通过内置桥接登记 channel 交付；原生客户端负责执行、重试、JSON 接受和证据。Core以审计补全的ethapi模型接受业务对象，原生错误归 rpc 数据合同，普通标量编解码不依赖 geth。对象、typed 计算桥与订阅内容检查仍复用 geth 协议算法；client／runtime 不直接导入 geth，但原生传递依赖图尚未独立。
 6. 对象结构、编码与请求绑定只属于 internal/ethobject 单树；对象允许依赖 rpc 数据合同，禁止反向导入 rpcengine、methods、aggregator、pool、projection、runtime 或 root facade。标量原语属于 ethcodec，离线生成器属于 wiregen；生产不得导入 testkit 的 encoder coverage helper。
 7. 订阅仅由 internal/subscription 执行，允许消费 rpcengine 及中立 transport port；禁止导入 root、pool、runtime、methods 或具体 transport。白盒测试随 owner，公开入口验收留在 root／verification。
 8. 生产当前装配 native HTTP／WSS／IPC；endpoint 纯解析拥有传输推导与身份，config 统一规范化，runtime 消费已冻结目标并选择 dialer，pool 保存构造期有界订阅能力。IPC复用共享双工核，平台拨号与消息边界属于传输模块。SDK 不暴露 HTTP adapter 开关或 dialer 注入。geth 的具体 client／rpc 仅用于现有静态 interlock 允许的测试和显式诊断，历史观察保持原 provenance。

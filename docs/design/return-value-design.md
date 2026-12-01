@@ -72,6 +72,8 @@ Provenance 的准入证据、withheld 字节和代表源必须同源；不得从
 
 `ethadapter` 的纯转换直接返回 `ConversionReport`；Client 调用通过可选审计交付省略与错误，不改变此处的核心结果语义。它不在 context 上重套 `WithResult`。核心调用成功后若 geth 转换失败，外层 capture 仍保留核心成功，适配器方法返回独立转换错误；`AuditEvent` 分别携带核心结果、`CoreErr` 与 `AdapterErr`。详见[兼容政策](go-ethereum-compatibility-policy.md)。
 
+原生合法 null 查询返回 `ethguard.ErrNotFound`／`rpc.ErrNotFound`，不使用 geth sentinel。适配器方法返回 `ethereum.NotFound` 时，capture、`CallResult.Err` 与 `AuditEvent.CoreErr` 仍保留原生 NotFound；这只是兼容错误映射，不设置 `AdapterErr`。同步回执等待记录中的 NotFound 同样属于原生错误。
+
 订阅审计使用独立的 `AuditEvent.Subscription`：setup／event／terminal 阶段携带固定 Basis 和对应原生 Head／Logs／Receipts 事件，包含空匹配块、撤回与证明；不伪造 unary `CallResult` 或 `Decision`。其保留、终态及关闭边界归[订阅合同](subscription-contract.md)。
 
 

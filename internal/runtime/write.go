@@ -3,6 +3,7 @@ package runtime
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"time"
@@ -14,9 +15,6 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpcengine"
 	"github.com/codermaybe/ethguard/internal/sourcecapture"
 	"github.com/codermaybe/ethguard/rpc"
-	ethereum "github.com/ethereum/go-ethereum"
-	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/common/hexutil"
 )
 
 // geth v1.17.10 uses a 20-second default for eth_sendRawTransactionSync when
@@ -37,7 +35,10 @@ func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte) (*rpc.WriteDecisi
 	snap := r.corroboration
 	members := r.pool.VotingMembers()
 	basis := len(members)
-	params := []any{hexutil.Encode(rawTx)}
+	encoded := make([]byte, 2+hex.EncodedLen(len(rawTx)))
+	encoded[0], encoded[1] = '0', 'x'
+	hex.Encode(encoded[2:], rawTx)
+	params := []any{string(encoded)}
 
 	var emissions []pool.Emission
 	var collectErr error
@@ -127,7 +128,7 @@ func (r *Runtime) BroadcastAndWait(ctx context.Context, rawTx []byte, timeout *t
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, effectiveTimeout)
 	defer cancel()
-	hash := ethapi.Hash(common.HexToHash(decision.Hash).Hex())
+	hash := ethapi.Hash(decision.Hash)
 	wait := &ReceiptWait{}
 	var sequence uint64
 	ticker := time.NewTicker(100 * time.Millisecond)
@@ -146,7 +147,7 @@ func (r *Runtime) BroadcastAndWait(ctx context.Context, rawTx []byte, timeout *t
 		if receiptErr == nil {
 			return receipt, decision, wait, nil
 		}
-		if !errors.Is(receiptErr, ethereum.NotFound) && !errors.Is(receiptErr, rpc.ErrConflict) && !errors.Is(receiptErr, rpc.ErrInsufficientSupport) && !errors.Is(receiptErr, rpc.ErrGuaranteeNotMet) {
+		if !errors.Is(receiptErr, rpc.ErrNotFound) && !errors.Is(receiptErr, rpc.ErrConflict) && !errors.Is(receiptErr, rpc.ErrInsufficientSupport) && !errors.Is(receiptErr, rpc.ErrGuaranteeNotMet) {
 			return nil, decision, wait, receiptErr
 		}
 		select {

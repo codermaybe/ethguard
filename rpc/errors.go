@@ -2,6 +2,10 @@ package rpc
 
 import "errors"
 
+// ErrNotFound means an accepted result reports the requested object is absent.
+// It is a native business conclusion, not a provider or conversion failure.
+var ErrNotFound = errors.New("not found")
+
 // ErrInvalidReadPlan reports an executable read plan whose required resolver
 // capability is absent. It is a plan configuration error, not a request or
 // provider failure.

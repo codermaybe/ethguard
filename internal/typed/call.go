@@ -6,11 +6,12 @@ package typed
 // of adapter error semantics.
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 
-	"github.com/ethereum/go-ethereum/common/hexutil"
-
+	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/ethcodec"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -40,9 +41,8 @@ func DecodeCallResult(raw json.RawMessage) ([]byte, *Revert, error) {
 	}
 	if err := json.Unmarshal(raw, &envelope); err == nil && (envelope.Code != 0 || envelope.Message != "") {
 		revert := &Revert{Message: envelope.Message, DataRaw: append(json.RawMessage(nil), envelope.Data...)}
-		var hexData string
-		if len(envelope.Data) > 0 && json.Unmarshal(envelope.Data, &hexData) == nil {
-			if data, err := hexutil.Decode(hexData); err == nil {
+		if len(envelope.Data) > 0 {
+			if data, err := decodeCallData(envelope.Data); err == nil {
 				revert.Data = data
 			}
 		}
@@ -51,8 +51,8 @@ func DecodeCallResult(raw json.RawMessage) ([]byte, *Revert, error) {
 	if string(raw) == "null" {
 		return nil, nil, fmt.Errorf("%w: null call result", rpc.ErrMalformedResponse)
 	}
-	var out hexutil.Bytes
-	if err := json.Unmarshal(raw, &out); err != nil {
+	out, err := decodeCallData(raw)
+	if err != nil {
 		return nil, nil, fmt.Errorf("%w: decode call result: %v", rpc.ErrMalformedResponse, err)
 	}
 	return out, nil, nil
@@ -71,12 +71,21 @@ func DecodeCallDecision(decision rpc.Decision) ([]byte, *Revert, error) {
 	}
 	if err := json.Unmarshal(decision.Value, &payload); err == nil && len(payload.Data) > 0 {
 		revert.DataRaw = append(json.RawMessage(nil), payload.Data...)
-		var hexData string
-		if json.Unmarshal(payload.Data, &hexData) == nil {
-			if data, err := hexutil.Decode(hexData); err == nil {
-				revert.Data = data
-			}
+		if data, err := decodeCallData(payload.Data); err == nil {
+			revert.Data = data
 		}
 	}
 	return nil, revert, nil
+}
+
+func decodeCallData(raw json.RawMessage) ([]byte, error) {
+	folded, err := ethcodec.FoldWireHexCase(raw)
+	if err != nil {
+		return nil, err
+	}
+	value, err := ethapi.NewData(folded)
+	if err != nil {
+		return nil, err
+	}
+	return hex.DecodeString(string(value)[2:])
 }

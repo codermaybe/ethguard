@@ -72,6 +72,43 @@ func TestDecodeGasEstimate(t *testing.T) {
 	}
 }
 
+func TestDecodeGasEstimatePreservesUint64AndHexCase(t *testing.T) {
+	for _, raw := range []string{`"0xffffffffffffffff"`, `"0XFFFFFFFFFFFFFFFF"`} {
+		gas, err := DecodeGasEstimate(json.RawMessage(raw))
+		if err != nil || gas != ^uint64(0) {
+			t.Fatalf("gas (%s) = %d, %v", raw, gas, err)
+		}
+	}
+}
+
+func TestDecodeCallResultScalarPresence(t *testing.T) {
+	for _, raw := range []string{`"0x"`, `"0X"`} {
+		data, revert, err := DecodeCallResult(json.RawMessage(raw))
+		if err != nil || revert != nil || data == nil || len(data) != 0 {
+			t.Fatalf("empty data (%s) = %#v, %v, %v", raw, data, revert, err)
+		}
+	}
+	for _, raw := range []string{`"0x0"`, `null`, `"0xzz"`} {
+		if _, _, err := DecodeCallResult(json.RawMessage(raw)); !errors.Is(err, rpc.ErrMalformedResponse) {
+			t.Fatalf("invalid call data (%s) = %v", raw, err)
+		}
+	}
+	for _, tc := range []struct {
+		raw     string
+		wantNil bool
+	}{
+		{`{"code":3,"message":"reverted"}`, true},
+		{`{"code":3,"message":"reverted","data":null}`, true},
+		{`{"code":3,"message":"reverted","data":"0x"}`, false},
+		{`{"code":3,"message":"reverted","data":"0X"}`, false},
+	} {
+		_, revert, err := DecodeCallResult(json.RawMessage(tc.raw))
+		if err != nil || revert == nil || (revert.Data == nil) != tc.wantNil || len(revert.Data) != 0 {
+			t.Fatalf("revert data (%s) = %#v, %v", tc.raw, revert, err)
+		}
+	}
+}
+
 func TestDecodeLogsNullIsMalformedNot(t *testing.T) {
 	for _, spelling := range []string{"null", "  null  ", "\tnull\n"} {
 		if logs, err := DecodeLogs(json.RawMessage(spelling)); err == nil || !errors.Is(err, rpc.ErrMalformedResponse) {

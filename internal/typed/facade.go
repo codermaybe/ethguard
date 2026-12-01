@@ -8,10 +8,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-
-	"github.com/ethereum/go-ethereum/common/hexutil"
+	"strconv"
 
 	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/ethcodec"
 	logobject "github.com/codermaybe/ethguard/internal/ethobject/log"
 	syncingobject "github.com/codermaybe/ethguard/internal/ethobject/syncing"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
@@ -50,11 +50,16 @@ func DecodeGasEstimate(raw json.RawMessage) (uint64, error) {
 	if jsonNull(raw) {
 		return 0, wrapMalformed("decode gas estimate: JSON null", nil)
 	}
-	var gas hexutil.Uint64
-	if err := json.Unmarshal(raw, &gas); err != nil {
+	folded, err := ethcodec.FoldWireHexCase(raw)
+	if err != nil {
 		return 0, wrapMalformed("decode gas estimate", err)
 	}
-	return uint64(gas), nil
+	gas, err := ethapi.NewQuantity64(folded)
+	if err != nil {
+		return 0, wrapMalformed("decode gas estimate", err)
+	}
+	value, _ := strconv.ParseUint(string(gas)[2:], 16, 64)
+	return value, nil
 }
 
 // DecodeLogs checks raw provider logs, including complete mined-log fields and

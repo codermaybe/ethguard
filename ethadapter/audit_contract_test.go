@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"log/slog"
 	"math/big"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/ethadapter"
+	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
 	ethereum "github.com/ethereum/go-ethereum"
@@ -27,6 +29,43 @@ func contractClient(t *testing.T, node *rpctest.Node, opts ...ethadapter.Option)
 	}
 	t.Cleanup(core.Close)
 	return ethadapter.New(core, opts...)
+}
+
+func TestIndependentNotFoundCompatibilityPreservesNativeConclusion(t *testing.T) {
+	node := rpctest.NewNode(1)
+	t.Cleanup(node.Close)
+	contractInstallBlock(t, node, contractBaseHeader(), nil, nil)
+	node.Return("eth_getTransactionReceipt", nil)
+	var events []ethadapter.AuditEvent
+	client := contractClient(t, node, ethadapter.WithAudit(func(_ context.Context, event ethadapter.AuditEvent) {
+		events = append(events, event)
+	}))
+	hash := common.HexToHash("0xab")
+	nativeCtx, nativeCapture := ethguard.WithResult(t.Context())
+	receipt, nativeResult, nativeErr := client.Core().TransactionReceipt(nativeCtx, ethapi.Hash(hash.Hex()))
+	if receipt != nil || nativeErr != ethguard.ErrNotFound || nativeResult.Err != nativeErr || ethguard.ErrNotFound != rpc.ErrNotFound || nativeErr.Error() != "not found" || errors.Is(nativeErr, ethereum.NotFound) {
+		t.Fatalf("native absence changed ownership or result identity: receipt=%+v result=%+v err=%v", receipt, nativeResult, nativeErr)
+	}
+	capturedNative, published, captureErr := nativeCapture.Result()
+	if captureErr != nil || !published || capturedNative.Err != nativeErr || capturedNative.Decision == nil || string(capturedNative.Decision.Value) != "null" {
+		t.Fatalf("native absence capture = %+v, %v, %v", capturedNative, published, captureErr)
+	}
+	ctx, capture := ethguard.WithResult(t.Context())
+	compatReceipt, compatErr := client.TransactionReceipt(ctx, hash)
+	if compatReceipt != nil || compatErr != ethereum.NotFound || errors.Is(compatErr, ethguard.ErrNotFound) {
+		t.Fatalf("adapter absence = %+v, %v", compatReceipt, compatErr)
+	}
+	result, published, captureErr := capture.Result()
+	if captureErr != nil || !published || result.Err != nativeErr || result.Decision == nil || string(result.Decision.Value) != "null" {
+		t.Fatalf("compatibility mapping rewrote native capture: %+v, %v, %v", result, published, captureErr)
+	}
+	if len(events) != 1 {
+		t.Fatalf("audit events = %d, want one adapter call", len(events))
+	}
+	event := events[0]
+	if event.CoreErr != nativeErr || event.CallResult.Err != nativeErr || event.AdapterErr != nil || !reflect.DeepEqual(event.CallResult, result) {
+		t.Fatalf("compatibility mapping rewrote native audit: event=%+v capture=%+v", event, result)
+	}
 }
 
 func TestIndependentAuditSeparatesPreCoreAndPostConversionFailures(t *testing.T) {

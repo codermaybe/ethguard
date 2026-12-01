@@ -150,7 +150,7 @@ func (c *Client) SyncProgress(ctx context.Context) (*ethapi.SyncProgress, CallRe
 }
 
 // TransactionByHash returns the fleet-corroborated transaction for the hash and
-// whether the fleet saw it as still pending; ethereum.NotFound when the
+// whether the fleet saw it as still pending; ErrNotFound when the
 // fleet corroborates no such transaction exists. Pending transactions are
 // ordinary corroborated objects here: while they stay pending, honest sources
 // hold identical payloads.
@@ -159,13 +159,13 @@ func (c *Client) TransactionByHash(ctx context.Context, hash ethapi.Hash) (*etha
 }
 
 // TransactionCount returns the fleet-corroborated transaction count for an
-// immutable block hash. A corroborated JSON null maps to ethereum.NotFound.
+// immutable block hash. A corroborated JSON null maps to ErrNotFound.
 func (c *Client) TransactionCount(ctx context.Context, blockHash ethapi.Hash) (uint, CallResult, error) {
 	return c.impl.TransactionCount(ctx, blockHash)
 }
 
 // TransactionInBlock returns the transaction at an index in an immutable
-// block, or ethereum.NotFound when the block/index has no transaction.
+// block, or ErrNotFound when the block/index has no transaction.
 func (c *Client) TransactionInBlock(ctx context.Context, blockHash ethapi.Hash, index uint) (*ethapi.Transaction, CallResult, error) {
 	return c.impl.TransactionInBlock(ctx, blockHash, index)
 }
@@ -186,7 +186,7 @@ func (c *Client) PendingTransactionCount(ctx context.Context) (uint, CallResult,
 }
 
 // TransactionReceipt returns the corroborated receipt for the requested
-// transaction, or ethereum.NotFound for a corroborated absence.
+// transaction, or ErrNotFound for a corroborated absence.
 func (c *Client) TransactionReceipt(ctx context.Context, hash ethapi.Hash) (*ethapi.Receipt, CallResult, error) {
 	return c.impl.TransactionReceipt(ctx, hash)
 }

@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	ethereum "github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 
@@ -458,7 +457,7 @@ func checkSyncReceiptTimeoutEvidence(t *testing.T, entry syncWriteEntrypoint, co
 	if !errors.Is(got.err, context.DeadlineExceeded) || parent.Err() != nil {
 		t.Fatalf("receipt timeout = %v, parent error = %v", got.err, parent.Err())
 	}
-	if errors.Is(got.err, rpc.ErrConflict) || errors.Is(got.err, ethereum.NotFound) {
+	if errors.Is(got.err, rpc.ErrConflict) || errors.Is(got.err, rpc.ErrNotFound) {
 		t.Fatalf("timeout acquired a receipt outcome in its error chain: %v", got.err)
 	}
 	wait := got.captured.ReceiptWait
@@ -510,14 +509,14 @@ func checkSyncReceiptTimeoutEvidence(t *testing.T, entry syncWriteEntrypoint, co
 		if conflict {
 			wantErr, wantReason = rpc.ErrConflict, rpc.ReasonConflictingCandidates
 		} else {
-			wantErr, wantReason, wantStatus = ethereum.NotFound, rpc.ReasonAccepted, rpc.Corroborated
+			wantErr, wantReason, wantStatus = rpc.ErrNotFound, rpc.ReasonAccepted, rpc.Corroborated
 			wantValue = "null"
 		}
 	}
 	if !errors.Is(observation.Err, wantErr) || decision.Adjudication.Reason != wantReason || decision.Status != wantStatus || string(decision.Value) != wantValue {
 		t.Fatalf("receipt observation with %d validated sources = %+v, want %v", n, observation, wantErr)
 	}
-	for _, other := range []error{context.DeadlineExceeded, rpc.ErrInsufficientSupport, rpc.ErrConflict, ethereum.NotFound} {
+	for _, other := range []error{context.DeadlineExceeded, rpc.ErrInsufficientSupport, rpc.ErrConflict, rpc.ErrNotFound} {
 		if !errors.Is(wantErr, other) && errors.Is(observation.Err, other) {
 			t.Fatalf("receipt observation mixed conclusions: %v", observation.Err)
 		}
@@ -872,7 +871,7 @@ func TestSyncWriteParentDeadlinePrecedesReceiptTimeout(t *testing.T) {
 					if !errors.Is(got.err, context.DeadlineExceeded) || !errors.Is(ctx.Err(), context.DeadlineExceeded) {
 						t.Fatalf("receipt error = %v, parent error = %v", got.err, ctx.Err())
 					}
-					if errors.Is(got.err, rpc.ErrConflict) || errors.Is(got.err, ethereum.NotFound) {
+					if errors.Is(got.err, rpc.ErrConflict) || errors.Is(got.err, rpc.ErrNotFound) {
 						t.Fatalf("parent timeout acquired a receipt outcome in its error chain: %v", got.err)
 					}
 					assertSyncWriteAccepted(t, got.captured, hash, nodes)
@@ -1066,7 +1065,7 @@ func TestSyncWriteRetainsObservationBeforeInterruptedAttempt(t *testing.T) {
 				}
 				timeout := 500 * time.Millisecond
 				got := invokeSyncWrite(t, entry, ctx, client, raw, &timeout)
-				if !errors.Is(got.err, context.DeadlineExceeded) || errors.Is(got.err, ethereum.NotFound) || errors.Is(got.err, rpc.ErrConflict) {
+				if !errors.Is(got.err, context.DeadlineExceeded) || errors.Is(got.err, rpc.ErrNotFound) || errors.Is(got.err, rpc.ErrConflict) {
 					t.Fatalf("final conclusion acquired historical errors: %v", got.err)
 				}
 				wait := got.captured.ReceiptWait
@@ -1208,11 +1207,11 @@ func TestSyncWriteOwnerClosePreservesEarlierObservation(t *testing.T) {
 			}()
 			got := invokeSyncWrite(t, entry, ctx, client, raw, &receiptWait)
 			<-closed
-			if !errors.Is(got.err, ethguard.ErrPoolClosed) || errors.Is(got.err, ethereum.NotFound) || ctx.Err() != nil {
+			if !errors.Is(got.err, ethguard.ErrPoolClosed) || errors.Is(got.err, rpc.ErrNotFound) || ctx.Err() != nil {
 				t.Fatalf("owner termination lost identity or acquired history: %v", got.err)
 			}
 			wait := got.captured.ReceiptWait
-			if wait == nil || wait.LastAttempt == nil || wait.LastObservation == nil || wait.LastAttempt.Sequence != 2 || wait.LastObservation.Sequence != 1 || wait.LastAttempt.Err == nil || !errors.Is(wait.LastObservation.Err, ethereum.NotFound) {
+			if wait == nil || wait.LastAttempt == nil || wait.LastObservation == nil || wait.LastAttempt.Sequence != 2 || wait.LastObservation.Sequence != 1 || wait.LastAttempt.Err == nil || !errors.Is(wait.LastObservation.Err, rpc.ErrNotFound) {
 				t.Fatalf("close lost receipt positions: %+v", wait)
 			}
 			if wait.LastAttempt.Decision.Adjudication.Reason != rpc.ReasonUnassessed || len(wait.LastAttempt.Decision.Support) != 0 || wait.LastObservation.Decision.Adjudication.Reason != rpc.ReasonAccepted {

@@ -1,5 +1,7 @@
-# Local scratch documents, stage plans, audit notes and logs. Never force-add.
-/docs/tmp/
+# Local scratch documents, stage plans, audit notes and logs.
+/docs/tmp/*
+# Explicitly tracked protocol-isolation plan; all other scratch stays ignored.
+!/docs/tmp/core-protocol-isolation.md
 # local build artifacts (go build -o <name> dropped in the repo root)
 /soak
 /nativesmoke

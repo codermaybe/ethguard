@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	ethereum "github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 
@@ -18,8 +17,8 @@ import (
 
 func TestDecodeBlockHeaderOnlyPreservesNotFound(t *testing.T) {
 	_, err := DecodeBlockHeaderOnly([]byte("null"))
-	if !errors.Is(err, ethereum.NotFound) {
-		t.Fatalf("error = %v, want ethereum.NotFound", err)
+	if !errors.Is(err, rpc.ErrNotFound) {
+		t.Fatalf("error = %v, want rpc.ErrNotFound", err)
 	}
 }
 
