@@ -67,6 +67,9 @@ func (r *Runtime) Sources() []SourceSnapshot {
 	return snapshots
 }
 
+// SubscriptionSources exposes the fixed bounded-subscription membership while
+// retaining each *pool.Source as the dynamic value, including its same-source
+// CallContext and Call capabilities.
 func (r *Runtime) SubscriptionSources() ([]subscription.Source, error) {
 	sources, err := r.pool.SubscriptionSources()
 	if err != nil {

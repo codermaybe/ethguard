@@ -10,6 +10,7 @@ import (
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/ethcodec"
 	objectlog "github.com/codermaybe/ethguard/internal/ethobject/log"
+	transactionobject "github.com/codermaybe/ethguard/internal/ethobject/transaction"
 	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/internal/typed"
 	"github.com/codermaybe/ethguard/rpc"
@@ -39,7 +40,7 @@ func (c *Client) transactionByHashExec(ctx context.Context, hash ethapi.Hash) (*
 	if err != nil {
 		return nil, false, CallResult{Decision: decisionOf(decision)}, err
 	}
-	declared, err := typed.TransactionHash(tx)
+	declared, err := transactionobject.DeclaredHash(tx)
 	if err != nil || declared != hash {
 		got := string(declared)
 		if err != nil {

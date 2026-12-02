@@ -10,9 +10,12 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// Source supplies one fixed member's bounded subscription capability. Content
-// and recovery requests use its unary or full-response capability when present;
+// Source supplies one fixed member's identity and bounded subscription capability;
 // the subscription owner never creates or owns the underlying connection.
+// Head recovery and Logs content requests additionally use CallContext when
+// implemented; Receipts content requests use Call returning rpc.Response.
+// These capabilities are checked when the corresponding request runs. Their
+// absence follows the request-failure path without changing fixed membership.
 type Source interface {
 	ID() string
 	transport.BoundedSubscriber

@@ -37,10 +37,12 @@ type BoundedSubscriberDialer interface {
 	SupportsBoundedSubscriptions() bool
 }
 
-// Notification is one decoded JSON-RPC subscription notification. It is an
-// optional capability beside the unary Transport surface; adapters that do
-// not support subscriptions need not implement Subscriber.
+// Notification is one decoded JSON-RPC subscription notification.
 type Notification struct {
+	// SourceID and Generation are optional opaque correlation tags owned by the
+	// stream creator. Empty SourceID and zero Generation leave the corresponding
+	// tag unspecified. Transport may copy these tags onto notifications but does
+	// not assign their namespace any business meaning.
 	SourceID       string
 	Generation     uint64
 	Method         string

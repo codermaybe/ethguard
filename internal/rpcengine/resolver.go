@@ -31,6 +31,7 @@ type ObservationProjector interface {
 // Implementing it also selects the fixed-basis collection mode in the
 // aggregator: every voting member is represented in the observation set,
 // including members whose request a scheduling gate skipped.
+// ReadPlan's collection-time and final evaluations may both use this entry.
 type CorroboratingResolver interface {
 	ResolveCorroborated(c Corroboration, obs []rpc.Observation) (Outcome, error)
 }

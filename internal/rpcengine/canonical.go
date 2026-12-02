@@ -125,6 +125,8 @@ func (c CanonicalObservation) Result() CanonicalResult { return c.result }
 // CanonicalOutcomeResolver consumes processed observations under an explicit
 // construction rule. It shares clustering, adjudication, verdict and commit
 // with the raw resolver.
+// ReadPlan's collection-time and final evaluations may both use this entry.
+// Resolution consumes stored results without re-running their processors.
 type CanonicalOutcomeResolver interface {
 	ResolveCanonicalCorroborated(Corroboration, []CanonicalObservation) (Outcome, error)
 }

@@ -121,7 +121,8 @@ func validatePrepared(c Candidate) (validatedContext, error) {
 	if _, err := ethcodec.ValidateWireFixedHex(c.fields["hash"], 64, "hash"); err != nil {
 		return validatedContext{}, fmt.Errorf("transaction: hash: %w", err)
 	}
-	if ethprotocol.HexToHash(*wireValue.Hash) != tx.Hash() {
+	declaredHash := ethprotocol.HexToHash(*wireValue.Hash)
+	if _, matches := matchPayloadHash(tx, declaredHash); !matches {
 		return validatedContext{}, fmt.Errorf("transaction: hash does not match signed payload")
 	}
 	if tx.Type() == ethprotocol.LegacyTxType && tx.Protected() {
@@ -141,8 +142,7 @@ func validatePrepared(c Candidate) (validatedContext, error) {
 	if _, err := ethcodec.ValidateWireFixedHex(c.fields["from"], 40, "from"); err != nil {
 		return validatedContext{}, fmt.Errorf("transaction: from: %w", err)
 	}
-	_, r, s := tx.RawSignatureValues()
-	if r == nil || s == nil || r.Sign() == 0 || s.Sign() == 0 {
+	if !querySignaturePresent(tx) {
 		return validatedContext{}, fmt.Errorf("transaction: missing signature")
 	}
 	blockSet, indexSet := ethcodec.PresentNonNull(wireValue.BlockNumber), ethcodec.PresentNonNull(wireValue.TransactionIndex)
@@ -172,7 +172,7 @@ func validatePrepared(c Candidate) (validatedContext, error) {
 		v := ethprotocol.HexToHash(*wireValue.BlockHash)
 		blockHash = &v
 	}
-	return validatedContext{hash: ethprotocol.HexToHash(*wireValue.Hash), payload: tx, blockHash: blockHash, index: index, indexPresent: indexSet}, nil
+	return validatedContext{hash: declaredHash, payload: tx, blockHash: blockHash, index: index, indexPresent: indexSet}, nil
 }
 
 // AdmitByHash binds a prepared candidate to a by-hash request. A root null

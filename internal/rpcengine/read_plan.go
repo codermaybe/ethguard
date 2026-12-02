@@ -64,6 +64,9 @@ type PendingSpec struct {
 // reference and pending shapes; the generic rewrite, requirement, and rule
 // projections below are the only code that executes them, so the declared
 // facts and the executed behavior cannot drift apart.
+//
+// Resolution may run repeatedly while collecting responses and again at
+// finalization. A resolver call does not itself mark the final decision.
 type ReadPlan struct {
 	Method string
 
@@ -92,8 +95,10 @@ type ReadPlan struct {
 	// It must preserve Method and must not mutate the caller's request.
 	// Later phases consume the returned request, including any frozen inputs.
 	Prepare func(context.Context, rpc.Request) (rpc.Request, error)
-	// Admit runs after collection with the same-source caller the
-	// coordinator supplies. A nil hook admits nothing.
+	// Admit runs on a collected source response with the same-source caller.
+	// On success, its returned bytes become admission evidence, not a replacement
+	// result. On error, the coordinator ignores those bytes. A nil hook skips
+	// method-owned admission; it does not reject observations.
 	Admit func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (json.RawMessage, error)
 	// Read performs a source-local composite read at an established reference.
 	// Bind checks path-dependent result facts after ordinary object admission.

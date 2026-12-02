@@ -8,6 +8,9 @@ import (
 // SourceEpoch identifies one source attempt within a single HeadSubscription.
 // Opening an attempt advances its generation even if subscription setup fails.
 // It does not identify a physical connection or an epoch in another subscription.
+// Head associates notifications with the receiving attempt. Nonempty
+// Notification.SourceID and nonzero Notification.Generation are checked against
+// this epoch; an omitted tag makes no assertion about that component.
 type SourceEpoch struct {
 	SourceID string
 	// Generation increases independently for this source in its owning Head stream.

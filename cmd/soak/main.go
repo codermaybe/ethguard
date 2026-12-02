@@ -41,6 +41,7 @@ import (
 	"github.com/codermaybe/ethguard/config"
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/diag/chainlist"
+	transactionobject "github.com/codermaybe/ethguard/internal/ethobject/transaction"
 	"github.com/codermaybe/ethguard/internal/limits"
 	"github.com/codermaybe/ethguard/internal/methods"
 	"github.com/codermaybe/ethguard/internal/typed"
@@ -688,7 +689,7 @@ func txDetail(tx *ethapi.Transaction) string {
 	if tx == nil {
 		return ""
 	}
-	declared, err := typed.TransactionHash(tx)
+	declared, err := transactionobject.DeclaredHash(tx)
 	if err != nil {
 		return "transaction union unselected"
 	}

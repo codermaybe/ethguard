@@ -48,7 +48,9 @@ const (
 // See docs/design/codebase-topology.md.
 type ReferenceSpec = rpcengine.ReferenceSpec
 
-// AdmissionFunc is the method-owned admission hook signature.
+// AdmissionFunc is the method-owned raw-response admission hook.
+// On success, the returned bytes are optional admission evidence, not a
+// replacement result. On error, the coordinator ignores the returned bytes.
 type AdmissionFunc = func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (json.RawMessage, error)
 
 // Observation projector IDs. A spec declares the projection family its read
@@ -106,8 +108,8 @@ type MethodSpec struct {
 	Reference ReferenceSpec
 	Pending   PendingSpec
 
-	// Prepare runs before reference establishment; Admit runs after collection
-	// with the same-source caller. The execution pipeline fixes their order.
+	// Prepare runs before reference establishment; Admit runs on a collected
+	// source response with the same-source caller. The pipeline fixes their order.
 	Prepare func(context.Context, rpc.Request) (rpc.Request, error)
 	Admit   AdmissionFunc
 
