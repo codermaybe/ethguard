@@ -49,7 +49,7 @@ func readReferenceVectors(t testing.TB) referenceVectors {
 	for key, path := range map[string]string{
 		"source_manifest_sha256":  "spec/SOURCE.json",
 		"builder_sha256":          "testdata/generate_reference_vectors.py",
-		"requirements_sha256":     "testdata/reference-requirements.txt",
+		"requirements_sha256":     "testdata/requirements.txt",
 		"recovery_source_sha256":  "testdata/libsecp256k1/SOURCE.json",
 		"recovery_backend_sha256": "testdata/spec256k1-source.json",
 	} {

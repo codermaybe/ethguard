@@ -8,6 +8,12 @@
 - `archives/` 保存依赖发布归档，用于核对来源身份及重建离线参考执行环境；不是生产运行依赖。
 - `vectors/` 保存固定官方材料和官方 Python 参考执行结果。向量生成工具身份随产物记录，结构向量不证明交易的执行有效性。
 
+### 上游依赖清单与参考执行环境
+
+`archives/{eels,rlp,types}/` 中的 `.txt` 文件逐字节保留上游的 `uv.lock` 和 `pyproject.toml`，供离线复核。`SOURCE.json` 记录原始 URL 或发行归档成员、SHA-256 和本地路径。升级快照时，生成器测试会对照 EELS 锁文件核验四份 `from_lock` 归档及参考执行使用的 PyCryptodome wheel 的版本、URL 和哈希。
+
+EthGuard 维护参考向量使用的六个 Python 包由 [`requirements.txt`](../testdata/requirements.txt) 显式固定。升级其中的包时需核对受影响的来源并运行对应的向量生成器。普通 Go 构建使用已生成的 Go 代码。
+
 生成工具链固定 **Python 3.11 minor**，接受 3.11.x，拒绝其他 minor。普通构建和运行不需要 Python。在仓库根目录运行：
 
 ```text

@@ -1,6 +1,6 @@
 """Generate independent fixed vectors from unmodified pinned EELS functions.
 
-Run from the repo after installing the exact requirements in reference-requirements.txt
+Run from the repo after installing the exact requirements in requirements.txt
 into testdata/.reference-env (or an external virtualenv). No geth or Go implementation
 is used. Only import-only account/log containers are supplied below; no trie, bloom,
 RLP or hashing algorithm is reimplemented. This adapter exercises byte-valued,
@@ -126,7 +126,7 @@ signature = r_value.to_bytes(32, 'big') + s_value.to_bytes(32, 'big') + b'\x00'
 pubkey = spec256k1.PublicKey.from_signature_and_message(signature, bytes.fromhex(eip_bytes[1])).format(compressed=False)[1:]
 sender = hash_module.keccak256(pubkey)[12:].hex()
 result = {
-    'provenance': {'source_manifest_sha256': hashlib.sha256((SPEC/'SOURCE.json').read_bytes()).hexdigest(), 'builder_sha256': hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(), 'requirements_sha256': hashlib.sha256((BASE/'reference-requirements.txt').read_bytes()).hexdigest(), 'recovery_source_sha256': hashlib.sha256((BASE/'libsecp256k1/SOURCE.json').read_bytes()).hexdigest(), 'recovery_backend_sha256': hashlib.sha256((BASE/'spec256k1-source.json').read_bytes()).hexdigest(), 'eels':'b4520550591e1fdac0d18424f10c7d34e9cb3887','ethereum_rlp':'0.1.6','ethereum_types':'0.4.1','pycryptodome':'3.23.0','spec256k1':'0.2.3','hash_backend':'hashlib' if hash_module._USE_HASHLIB else 'pycryptodome'},
+    'provenance': {'source_manifest_sha256': hashlib.sha256((SPEC/'SOURCE.json').read_bytes()).hexdigest(), 'builder_sha256': hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(), 'requirements_sha256': hashlib.sha256((BASE/'requirements.txt').read_bytes()).hexdigest(), 'recovery_source_sha256': hashlib.sha256((BASE/'libsecp256k1/SOURCE.json').read_bytes()).hexdigest(), 'recovery_backend_sha256': hashlib.sha256((BASE/'spec256k1-source.json').read_bytes()).hexdigest(), 'eels':'b4520550591e1fdac0d18424f10c7d34e9cb3887','ethereum_rlp':'0.1.6','ethereum_types':'0.4.1','pycryptodome':'3.23.0','spec256k1':'0.2.3','hash_backend':'hashlib' if hash_module._USE_HASHLIB else 'pycryptodome'},
     'eip155_recovery': {'hash':eip_bytes[1], 'r':format(r_value,'064x'), 's':format(s_value,'064x'), 'v':0, 'sender':sender, 'public_key':pubkey.hex()},
     'ordered_roots': ordered, 'blooms':blooms, 'hashes':hashes,
     'recovery':{'hash':b'This is a very secret message...'.hex(),'r':sig[:64],'s':sig[64:],'recoverable':[False,True,False,False]},

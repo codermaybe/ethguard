@@ -3072,11 +3072,11 @@
       },
       "schema_version": 1,
       "scope": "Official Python encoder and signing-function execution over synthetic structural values; no execution/signature validity claim. Independent of the protocol compiler IR and Go implementation.",
-      "source_artifacts_sha256": "bac2f27ee52fca9349e5e8db8745ff15bb4243b73337229cfe014b047b5beec9",
-      "source_lock_sha256": "ce0d3e1824ff2d28a6ffa80be89f750ba271239f9bd4691f05737ed8b8e6ad69"
+      "source_artifacts_sha256": "671d692ff2a61d98ad5c81c3d02a93d301da5eec671f789ce3ffdf6d1a01b433",
+      "source_lock_sha256": "9570d4a1601cf20c0ce91b7e8ac6493072b001838473fecdd8bedf5e817edb45"
     },
     "path": "internal/protocol/spec/vectors/official-python.json",
-    "sha256": "bc681ee2d8e34af66f6c25e00ea0668176f4aabe66e7367854828bccb42d8b71"
+    "sha256": "9fff65a498691b4a81f2890df03114fd26a1fa9ff75c473fb1514add802fa74b"
   },
   "source": {
     "artifacts": [
@@ -3091,7 +3091,7 @@
         "url": "https://raw.githubusercontent.com/ethereum/execution-specs/b4520550591e1fdac0d18424f10c7d34e9cb3887/README.md"
       },
       {
-        "path": "eels/pyproject.toml",
+        "path": "archives/eels/pyproject.toml.txt",
         "sha256": "9fa95151e4236fc3f93eb68edde4afe025493b6219ab71e2dd8fc4d5c22e1341",
         "url": "https://raw.githubusercontent.com/ethereum/execution-specs/b4520550591e1fdac0d18424f10c7d34e9cb3887/pyproject.toml"
       },
@@ -3161,7 +3161,7 @@
         "url": "https://raw.githubusercontent.com/ethereum/execution-specs/b4520550591e1fdac0d18424f10c7d34e9cb3887/src/ethereum/state.py"
       },
       {
-        "path": "eels/uv.lock",
+        "path": "archives/eels/uv.lock.txt",
         "sha256": "bce0d3a7017fef1a6a7c30c06f88cb8b11dbf1b44921080012b96ba771d72135",
         "url": "https://raw.githubusercontent.com/ethereum/execution-specs/b4520550591e1fdac0d18424f10c7d34e9cb3887/uv.lock"
       },
@@ -3231,7 +3231,7 @@
       {
         "archive": "archives/ethereum_rlp-0.1.6.tar.gz",
         "member": "ethereum_rlp-0.1.6/pyproject.toml",
-        "path": "rlp/pyproject.toml",
+        "path": "archives/rlp/pyproject.toml.txt",
         "sha256": "a2ec1985aad3386df6834eb60196381e5b994361fa07ac39c3d629966787fa78"
       },
       {
@@ -3321,11 +3321,11 @@
       {
         "archive": "archives/ethereum_types-0.4.1.tar.gz",
         "member": "ethereum_types-0.4.1/pyproject.toml",
-        "path": "types/pyproject.toml",
+        "path": "archives/types/pyproject.toml.txt",
         "sha256": "a179c4c0d9053fe94ae75b073a718475fac711d526c717a90c8489bc1b277ef7"
       },
       {
-        "from_lock": "eels/uv.lock",
+        "from_lock": "archives/eels/uv.lock.txt",
         "name": "ethereum-rlp",
         "path": "archives/ethereum_rlp-0.1.6.tar.gz",
         "sha256": "ede36f53b53c8da21f19259a676eed8790950d47f0b42cb928ac8a3c562282f3",
@@ -3333,7 +3333,7 @@
         "version": "0.1.6"
       },
       {
-        "from_lock": "eels/uv.lock",
+        "from_lock": "archives/eels/uv.lock.txt",
         "name": "ethereum-types",
         "path": "archives/ethereum_types-0.4.1.tar.gz",
         "sha256": "c0eee4464c42ed8217dfc927400db98157cc8b09252ecefa703176496dbe3b4d",
@@ -3341,7 +3341,7 @@
         "version": "0.4.1"
       },
       {
-        "from_lock": "eels/uv.lock",
+        "from_lock": "archives/eels/uv.lock.txt",
         "name": "mypy-extensions",
         "path": "archives/mypy_extensions-1.1.0-py3-none-any.whl",
         "sha256": "1be4cccdb0f2482337c4743e60421de3a356cd97508abadd57d47403e94f5505",
@@ -3349,7 +3349,7 @@
         "version": "1.1.0"
       },
       {
-        "from_lock": "eels/uv.lock",
+        "from_lock": "archives/eels/uv.lock.txt",
         "name": "typing-extensions",
         "path": "archives/typing_extensions-4.15.0-py3-none-any.whl",
         "sha256": "f0fa19c6845758ab08074a0cfa8b7aecb71c999ca73d62883bc25cc018c4e548",

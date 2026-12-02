@@ -164,8 +164,8 @@
     },
     "schema_version": 1,
     "scope": "Official Python encoder and signing-function execution over synthetic structural values; no execution/signature validity claim. Independent of the protocol compiler IR and Go implementation.",
-    "source_artifacts_sha256": "bac2f27ee52fca9349e5e8db8745ff15bb4243b73337229cfe014b047b5beec9",
-    "source_lock_sha256": "ce0d3e1824ff2d28a6ffa80be89f750ba271239f9bd4691f05737ed8b8e6ad69"
+    "source_artifacts_sha256": "671d692ff2a61d98ad5c81c3d02a93d301da5eec671f789ce3ffdf6d1a01b433",
+    "source_lock_sha256": "9570d4a1601cf20c0ce91b7e8ac6493072b001838473fecdd8bedf5e817edb45"
   },
   "receipts": [
     {

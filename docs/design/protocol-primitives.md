@@ -49,7 +49,7 @@ Ethereum 官方原文、许可证与 fixtures 统一由 `internal/protocol/spec/
 5. 恢复失败/成功预期来自 bitcoin-core/secp256k1 v0.7.0 commit `a660a4976efe880bae7982ee410b9e0dc59ac983` 的 `test_ecdsa_recovery_edge_cases`。EIP-155 固定 r/s/hash 的 sender 用独立 `spec256k1 0.2.3` Python/Rust backend 计算；其实际 Windows wheel URL/SHA-256 在 `spec256k1-source.json`，不是此前研究的 0.2.4。该测试工具 metadata 未声明 license，未复制其二进制到交付源码。测试 high-S + 翻转 parity 在历史域恢复同地址、在 low-S 域拒绝，同时检查边界和不改写输入。
 6. ERC-55 测试使用已固定官方文档的八个地址。ethereum/tests 历史向量不能单独证明预期独立于 geth；这里的 EELS/PyCryptodome、libsecp256k1 和 EIP 明示向量共同补足独立证据。本轮没有用 geth 生成这些期望值。
 
-再生成只影响测试数据：将 `testdata/reference-requirements.txt` 安装到隔离环境或 `testdata/.reference-env`，运行该 Python 脚本。依赖环境被本地 `.gitignore` 排除；生产运行只依赖现有 Go 原语包。固定 JSON 绑定 SOURCE、builder、requirements 和恢复 backend 身份；普通测试检测身份变化并明确拒绝陈旧向量。更新身份必须实际执行参考 builder，不能只重盖摘要。
+再生成只影响测试数据：将 `testdata/requirements.txt` 安装到隔离环境或 `testdata/.reference-env`，运行该 Python 脚本。依赖环境被本地 `.gitignore` 排除；生产运行只依赖现有 Go 原语包。固定 JSON 绑定 SOURCE、builder、requirements 和恢复 backend 身份；普通测试检测身份变化并明确拒绝陈旧向量。更新身份必须实际执行参考 builder，不能只重盖摘要。
 
 ## 验证边界
 
