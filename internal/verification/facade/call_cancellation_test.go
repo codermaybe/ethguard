@@ -83,11 +83,11 @@ func TestCallCancellationClassification(t *testing.T) {
 			}
 			select {
 			case got := <-done:
-				want := error(context.Canceled)
+				want := context.Canceled
 				if order == "deadline" {
 					want = context.DeadlineExceeded
 				}
-				if !errors.Is(got.err, want) || got.result.Err != got.err {
+				if !errors.Is(got.err, want) || got.result.Err != got.err { //nolint:errorlint // The result must retain the exact error returned to the caller.
 					t.Fatalf("Call = %v, result.Err = %v; want %v", got.err, got.result.Err, want)
 				}
 				closed := errors.Is(got.err, ethguard.ErrPoolClosed)

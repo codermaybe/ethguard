@@ -28,7 +28,7 @@ func TestPendingTransactionCountPreservesNativeUintWidth(t *testing.T) {
 			client, nodes := fleet(t, 1)
 			nodes[0].Return(methods.MethodGetBlockTransactionCountByNumber, test.wire)
 			count, result, err := client.PendingTransactionCount(context.Background())
-			if result.Err != err || result.Decision == nil {
+			if result.Err != err || result.Decision == nil { //nolint:errorlint // The result must retain the exact error returned to the caller.
 				t.Fatalf("pending count lost native conclusion or evidence: %+v, %v", result, err)
 			}
 			if test.fail {

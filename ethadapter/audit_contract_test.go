@@ -43,27 +43,27 @@ func TestIndependentNotFoundCompatibilityPreservesNativeConclusion(t *testing.T)
 	hash := common.HexToHash("0xab")
 	nativeCtx, nativeCapture := ethguard.WithResult(t.Context())
 	receipt, nativeResult, nativeErr := client.Core().TransactionReceipt(nativeCtx, ethapi.Hash(hash.Hex()))
-	if receipt != nil || nativeErr != ethguard.ErrNotFound || nativeResult.Err != nativeErr || ethguard.ErrNotFound != rpc.ErrNotFound || nativeErr.Error() != "not found" || errors.Is(nativeErr, ethereum.NotFound) {
+	if receipt != nil || nativeErr != ethguard.ErrNotFound || nativeResult.Err != nativeErr || ethguard.ErrNotFound != rpc.ErrNotFound || nativeErr.Error() != "not found" || errors.Is(nativeErr, ethereum.NotFound) { //nolint:errorlint // Native aliases and result delivery must preserve exact error identity, not only errors.Is equivalence.
 		t.Fatalf("native absence changed ownership or result identity: receipt=%+v result=%+v err=%v", receipt, nativeResult, nativeErr)
 	}
 	capturedNative, published, captureErr := nativeCapture.Result()
-	if captureErr != nil || !published || capturedNative.Err != nativeErr || capturedNative.Decision == nil || string(capturedNative.Decision.Value) != "null" {
+	if captureErr != nil || !published || capturedNative.Err != nativeErr || capturedNative.Decision == nil || string(capturedNative.Decision.Value) != "null" { //nolint:errorlint // Capture must retain the exact native error instance.
 		t.Fatalf("native absence capture = %+v, %v, %v", capturedNative, published, captureErr)
 	}
 	ctx, capture := ethguard.WithResult(t.Context())
 	compatReceipt, compatErr := client.TransactionReceipt(ctx, hash)
-	if compatReceipt != nil || compatErr != ethereum.NotFound || errors.Is(compatErr, ethguard.ErrNotFound) {
+	if compatReceipt != nil || compatErr != ethereum.NotFound || errors.Is(compatErr, ethguard.ErrNotFound) { //nolint:errorlint // Compatibility mapping must return the exact geth sentinel.
 		t.Fatalf("adapter absence = %+v, %v", compatReceipt, compatErr)
 	}
 	result, published, captureErr := capture.Result()
-	if captureErr != nil || !published || result.Err != nativeErr || result.Decision == nil || string(result.Decision.Value) != "null" {
+	if captureErr != nil || !published || result.Err != nativeErr || result.Decision == nil || string(result.Decision.Value) != "null" { //nolint:errorlint // Compatibility mapping must preserve the exact native error in capture.
 		t.Fatalf("compatibility mapping rewrote native capture: %+v, %v, %v", result, published, captureErr)
 	}
 	if len(events) != 1 {
 		t.Fatalf("audit events = %d, want one adapter call", len(events))
 	}
 	event := events[0]
-	if event.CoreErr != nativeErr || event.CallResult.Err != nativeErr || event.AdapterErr != nil || !reflect.DeepEqual(event.CallResult, result) {
+	if event.CoreErr != nativeErr || event.CallResult.Err != nativeErr || event.AdapterErr != nil || !reflect.DeepEqual(event.CallResult, result) { //nolint:errorlint // Audit must retain the exact native error instance in both result views.
 		t.Fatalf("compatibility mapping rewrote native audit: event=%+v capture=%+v", event, result)
 	}
 }
