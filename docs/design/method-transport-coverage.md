@@ -22,42 +22,42 @@ Root／Adapter记录入口，RPC记录plan或写入执行路径，HTTP/WSS记录
 
 | RPC 方法 | Catalog | Root | Adapter | HTTP/WSS request | Subscription | 主要实现 | 当前缺口 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `eth_chainId` | Registered | `ChainID` | `ChainID` | native HTTP/WSS raw call | 不适用 | `internal/client/state_reads.go`, `ethadapter`, `internal/methods` | 跨 transport 同 fixture 结果矩阵 |
-| `eth_getBlockByHash` | Registered | `BlockByHash` | `BlockByHash` | native HTTP/WSS raw call | 不适用 | `internal/client/block_reads.go`, `internal/typed` | full/header、uncle 和大区块成本 |
-| `eth_getBlockByNumber` | Registered | `BlockByNumber` | `BlockByNumber` | native HTTP/WSS raw call | 不适用 | `internal/client/block_reads.go`, `internal/client/anchor.go`, `internal/typed` | moving tag、pending-local、历史块跨 transport |
-| `eth_getBalance` | Registered | `BalanceAt` | `BalanceAt` | native HTTP/WSS raw call | 不适用 | `internal/client/state_reads.go`, `internal/typed` | null、历史高度和跨 transport |
-| `eth_getTransactionReceipt` | Registered | `TransactionReceipt` | `TransactionReceipt` | native HTTP/WSS raw call | 不适用 | `internal/client/transaction_reads.go`, `internal/typed`, `internal/ethobject/receipt` | 决策 0068；`TestReceiptWireOfficialVectors`／`TestReceiptWireCapturedReplay` 独立 shape oracle＋typed 保真，`TestReceiptWireRequiredFaultKeepsFrozenDenominator`／`TestReceiptWireDoesNotMergeDistinctClaims` 覆盖故障与等价边界；无新增 provider 观察 |
-| `eth_getTransactionByHash` | Registered | `TransactionByHash` | `TransactionByHash` | native HTTP/WSS raw call | 不适用 | `internal/client/transaction_reads.go`, `internal/typed` | pending 与 absent 的跨 transport 矩阵 |
-| `eth_getBlockReceipts` | Registered | `BlockReceipts` | `BlockReceipts` | native HTTP/WSS raw call | 不适用 | `internal/client/transaction_reads.go`, `internal/typed`, `internal/ethobject/receipt` | 与单 receipt 共用官方形态／保护合同；nullable presence／DATA 异见、逐条绑定与首错顺序、整列表安全门及 1/16 条 receipt 的真实 HTTP 聚合成本已验收；更大批次和真实 provider 非空批次证据仍独立 |
-| `eth_getTransactionCount` | Registered | `NonceAt` | `NonceAt` | native HTTP/WSS raw call | 不适用 | `internal/client/state_reads.go`, `internal/typed` | pending-local、历史引用和跨 transport |
-| `eth_getBlockTransactionCountByHash` | Registered | `TransactionCount` | `TransactionCount` | native HTTP/WSS raw call | 不适用 | `internal/client/transaction_reads.go`, `internal/typed`, `internal/methods` | 值/null/Conflict/Malformed 已有 facade 断言（`TestTypedTransactionCompatibilityTransportMatrix`、`TestTypedTransactionCompatibilityNullParity`、`TestTransactionCountMultiSourceConflictKeepsEvidence`、`TestTransactionCountMultiSourceMalformedFailsWithoutValue`）；跨 transport 负向 fixture 仍待补 |
-| `eth_getBlockTransactionCountByNumber` | Registered | `PendingTransactionCount` | `PendingTransactionCount` | native HTTP/WSS raw call | 不适用 | `internal/client/transaction_reads.go`, `internal/typed`, `internal/methods` | PendingObserve 的多源 dissent/malformed 已由 `TestPendingTransactionCountDissentStaysSelected`、`TestPendingTransactionCountSkipsMalformedSource`、`TestPendingTransactionCountAllMalformedIsUnknown` 覆盖；跨 transport 证据仍待补 |
-| `eth_getStorageAt` | Registered | `StorageAt` | `StorageAt` | native HTTP/WSS raw call | 不适用 | `internal/client/state_reads.go`, `internal/typed` | 空 bytes、EIP-1898 和跨 transport |
-| `eth_getCode` | Registered | `CodeAt` | `CodeAt` | native HTTP/WSS raw call | 不适用 | `internal/client/state_reads.go`, `internal/typed` | empty code、历史引用和跨 transport |
-| `eth_call` | Registered | `CallContract` | `CallContract` | native HTTP/WSS raw call | 不适用 | `internal/client/contract_execution.go`, `internal/typed`, call rules | overrides、provider golden `error.data=null` |
-| `eth_estimateGas` | Registered | `EstimateGas` | `EstimateGas` | native HTTP/WSS raw call | 不适用 | `internal/client/contract_execution.go`, `internal/typed` | provider revert golden、边界参数 |
-| `eth_getLogs` | Registered | `FilterLogs` | `FilterLogs` | native HTTP/WSS raw call | Logs订阅已改为Head+完整块承诺，不消费eth_getLogs子集 | `internal/client/transaction_reads.go`, `internal/typed`, `internal/subscription/logs_subscription.go` | unary方法已验收；Logs连续流已验收，跨transport/provider及大范围成本独立 |
-| `eth_simulateV1` | Registered | `SimulateV1` | `SimulateV1` | native HTTP/WSS raw call | 不适用 | `internal/client/simulate.go`, `internal/methods/simulate.go` | 生成 payload/base；Prepare 统一校验及固定输入。逐方法模拟语义与 provider 证据继续验收。完整 base/reference 矩阵见 [moving-tag-matrix](moving-tag-matrix.md#c-execution-ranges-fee-history) |
-| `eth_feeHistory` | Registered | `FeeHistory` | `FeeHistory` | native HTTP/WSS raw call | 不适用 | `internal/client/contract_execution.go`, `internal/typed` | 历史高度、percentile 边界和跨 transport |
-| `eth_gasPrice` | Registered | `SuggestGasPrice` | `SuggestGasPrice` | native HTTP/WSS raw call | 不适用 | `internal/client/contract_execution.go`, `internal/typed` | selected 语义和异常来源 |
-| `eth_maxPriorityFeePerGas` | Registered | `SuggestGasTipCap` | `SuggestGasTipCap` | native HTTP/WSS raw call | 不适用 | `internal/client/contract_execution.go`, `internal/typed` | selected 语义和异常来源 |
-| `eth_blobBaseFee` | Registered | `BlobBaseFee` | `BlobBaseFee` | native HTTP/WSS raw call | 不适用 | `internal/client/contract_execution.go`, `internal/typed` | source 支持差异 |
+| `eth_chainId` | Registered | `ChainID` | `ChainID` | native HTTP/WSS raw call | 不适用 | `internal/client/state_reads.go`, `ethadapter`, `internal/rpccall/methods` | 跨 transport 同 fixture 结果矩阵 |
+| `eth_getBlockByHash` | Registered | `BlockByHash` | `BlockByHash` | native HTTP/WSS raw call | 不适用 | `internal/client/block_reads.go`, `internal/client/values` | full/header、uncle 和大区块成本 |
+| `eth_getBlockByNumber` | Registered | `BlockByNumber` | `BlockByNumber` | native HTTP/WSS raw call | 不适用 | `internal/client/block_reads.go`, `internal/client/anchor.go`, `internal/client/values` | moving tag、pending-local、历史块跨 transport |
+| `eth_getBalance` | Registered | `BalanceAt` | `BalanceAt` | native HTTP/WSS raw call | 不适用 | `internal/client/state_reads.go`, `internal/client/values` | null、历史高度和跨 transport |
+| `eth_getTransactionReceipt` | Registered | `TransactionReceipt` | `TransactionReceipt` | native HTTP/WSS raw call | 不适用 | `internal/client/transaction_reads.go`, `internal/client/values`, `internal/ethobject/receipt` | 决策 0068；`TestReceiptWireOfficialVectors`／`TestReceiptWireCapturedReplay` 独立 shape oracle＋typed 保真，`TestReceiptWireRequiredFaultKeepsFrozenDenominator`／`TestReceiptWireDoesNotMergeDistinctClaims` 覆盖故障与等价边界；无新增 provider 观察 |
+| `eth_getTransactionByHash` | Registered | `TransactionByHash` | `TransactionByHash` | native HTTP/WSS raw call | 不适用 | `internal/client/transaction_reads.go`, `internal/client/values` | pending 与 absent 的跨 transport 矩阵 |
+| `eth_getBlockReceipts` | Registered | `BlockReceipts` | `BlockReceipts` | native HTTP/WSS raw call | 不适用 | `internal/client/transaction_reads.go`, `internal/client/values`, `internal/ethobject/receipt` | 与单 receipt 共用官方形态／保护合同；nullable presence／DATA 异见、逐条绑定与首错顺序、整列表安全门及 1/16 条 receipt 的真实 HTTP 聚合成本已验收；更大批次和真实 provider 非空批次证据仍独立 |
+| `eth_getTransactionCount` | Registered | `NonceAt` | `NonceAt` | native HTTP/WSS raw call | 不适用 | `internal/client/state_reads.go`, `internal/client/values` | pending-local、历史引用和跨 transport |
+| `eth_getBlockTransactionCountByHash` | Registered | `TransactionCount` | `TransactionCount` | native HTTP/WSS raw call | 不适用 | `internal/client/transaction_reads.go`, `internal/client/values`, `internal/rpccall/methods` | 值/null/Conflict/Malformed 已有 facade 断言（`TestTypedTransactionCompatibilityTransportMatrix`、`TestTypedTransactionCompatibilityNullParity`、`TestTransactionCountMultiSourceConflictKeepsEvidence`、`TestTransactionCountMultiSourceMalformedFailsWithoutValue`）；跨 transport 负向 fixture 仍待补 |
+| `eth_getBlockTransactionCountByNumber` | Registered | `PendingTransactionCount` | `PendingTransactionCount` | native HTTP/WSS raw call | 不适用 | `internal/client/transaction_reads.go`, `internal/client/values`, `internal/rpccall/methods` | PendingObserve 的多源 dissent/malformed 已由 `TestPendingTransactionCountDissentStaysSelected`、`TestPendingTransactionCountSkipsMalformedSource`、`TestPendingTransactionCountAllMalformedIsUnknown` 覆盖；跨 transport 证据仍待补 |
+| `eth_getStorageAt` | Registered | `StorageAt` | `StorageAt` | native HTTP/WSS raw call | 不适用 | `internal/client/state_reads.go`, `internal/client/values` | 空 bytes、EIP-1898 和跨 transport |
+| `eth_getCode` | Registered | `CodeAt` | `CodeAt` | native HTTP/WSS raw call | 不适用 | `internal/client/state_reads.go`, `internal/client/values` | empty code、历史引用和跨 transport |
+| `eth_call` | Registered | `CallContract` | `CallContract` | native HTTP/WSS raw call | 不适用 | `internal/client/contract_execution.go`, `internal/client/values`, call rules | overrides、provider golden `error.data=null` |
+| `eth_estimateGas` | Registered | `EstimateGas` | `EstimateGas` | native HTTP/WSS raw call | 不适用 | `internal/client/contract_execution.go`, `internal/client/values` | provider revert golden、边界参数 |
+| `eth_getLogs` | Registered | `FilterLogs` | `FilterLogs` | native HTTP/WSS raw call | Logs订阅已改为Head+完整块承诺，不消费eth_getLogs子集 | `internal/client/transaction_reads.go`, `internal/client/values`, `internal/subscription/logs_subscription.go` | unary方法已验收；Logs连续流已验收，跨transport/provider及大范围成本独立 |
+| `eth_simulateV1` | Registered | `SimulateV1` | `SimulateV1` | native HTTP/WSS raw call | 不适用 | `internal/client/simulate.go`, `internal/rpccall/methods/simulate.go` | 生成 payload/base；Prepare 统一校验及固定输入。逐方法模拟语义与 provider 证据继续验收。完整 base/reference 矩阵见 [moving-tag-matrix](moving-tag-matrix.md#c-execution-ranges-fee-history) |
+| `eth_feeHistory` | Registered | `FeeHistory` | `FeeHistory` | native HTTP/WSS raw call | 不适用 | `internal/client/contract_execution.go`, `internal/client/values` | 历史高度、percentile 边界和跨 transport |
+| `eth_gasPrice` | Registered | `SuggestGasPrice` | `SuggestGasPrice` | native HTTP/WSS raw call | 不适用 | `internal/client/contract_execution.go`, `internal/client/values` | selected 语义和异常来源 |
+| `eth_maxPriorityFeePerGas` | Registered | `SuggestGasTipCap` | `SuggestGasTipCap` | native HTTP/WSS raw call | 不适用 | `internal/client/contract_execution.go`, `internal/client/values` | selected 语义和异常来源 |
+| `eth_blobBaseFee` | Registered | `BlobBaseFee` | `BlobBaseFee` | native HTTP/WSS raw call | 不适用 | `internal/client/contract_execution.go`, `internal/client/values` | source 支持差异 |
 | `eth_blockNumber` | Registered | `BlockNumber` | `BlockNumber` | native HTTP/WSS raw call | 不适用 | `internal/client/block_reads.go`, `internal/client/anchor.go` | reference 附带事实、跨 transport |
-| `eth_createAccessList` | Registered | `CreateAccessList` | 不暴露 | native HTTP/WSS raw call | 不适用 | `internal/client/contract_execution.go`, `internal/typed` | extension 的官方生态边界 |
-| `net_peerCount` | Registered | `PeerCount` | `PeerCount` | native HTTP/WSS raw call | 不适用 | `internal/client/state_reads.go`, `internal/typed` | source-local selected 语义 |
-| `eth_syncing` | Registered | `SyncProgress` | `SyncProgress` | native HTTP/WSS raw call | 不适用 | `internal/client/state_reads.go`, `internal/typed` | 官方三个字段已迁生成模型；`TestSyncProgressTransportProjectionAndDone` 覆盖 Root／Adapter、HTTP／raw WSS、完整来源证据及三类 remaining counter 的独立检查；真实 provider 对象形态仍未观察 |
-| `net_version` | Registered | `NetworkID` | `NetworkID` | native HTTP/WSS raw call | 不适用 | `internal/client/state_reads.go`, `internal/typed` | decimal identity 与 ChainID 关系 |
+| `eth_createAccessList` | Registered | `CreateAccessList` | 不暴露 | native HTTP/WSS raw call | 不适用 | `internal/client/contract_execution.go`, `internal/client/values` | extension 的官方生态边界 |
+| `net_peerCount` | Registered | `PeerCount` | `PeerCount` | native HTTP/WSS raw call | 不适用 | `internal/client/state_reads.go`, `internal/client/values` | source-local selected 语义 |
+| `eth_syncing` | Registered | `SyncProgress` | `SyncProgress` | native HTTP/WSS raw call | 不适用 | `internal/client/state_reads.go`, `internal/client/values` | 官方三个字段已迁生成模型；`TestSyncProgressTransportProjectionAndDone` 覆盖 Root／Adapter、HTTP／raw WSS、完整来源证据及三类 remaining counter 的独立检查；真实 provider 对象形态仍未观察 |
+| `net_version` | Registered | `NetworkID` | `NetworkID` | native HTTP/WSS raw call | 不适用 | `internal/client/state_reads.go`, `internal/client/values` | decimal identity 与 ChainID 关系 |
 | `net_listening` | Registered | `Call` only | 不暴露 | raw dynamic read path | 不适用 | `internal/client/call.go`, catalog | 没有 typed wrapper；需明确是否继续 Call-only |
-| `eth_sendRawTransaction` | Write | `SendRawTransaction` | `SendTransaction` | native HTTP/WSS raw call | 不适用 | `internal/client/write.go`, write pipeline | accepted/unknown/rejected 与 receipt 关系 |
+| `eth_sendRawTransaction` | Write | `SendRawTransaction` | `SendTransaction` | native HTTP/WSS raw call | 不适用 | `internal/client/write.go`、`internal/runtime/write.go`、`internal/rpccall/broadcast` | accepted/unknown/rejected 与 receipt 关系 |
 | `eth_getProof` | Explicit unsupported | 不支持 | 不支持 | 不应 silent forward | 不适用 | catalog descriptor | 需要独立 proof admission/evidence contract |
 
 两个计数口径不同，不能互相换算：**47** 是锁定上游 ethclient 的用户可调用方法面（含 Close，排除 `Client()`），**27** 是本项目 catalog 当前登记的注册读 RPC 条目——一个 RPC 可服务普通／AtHash／Pending 多个公开入口，另有写入条目与显式 unsupported 条目及 root 扩展在 47 的分母内但不占 27 的行。catalog 的注册不等于跨 transport、provider 或订阅证据已经完成。
 
-## 读注册归属（internal/methods）
+## 读注册归属（internal/rpccall/methods）
 
 27 个注册读方法各由自己的方法文件拥有 RPC 名称与执行定义；SimulateV1 已纳入同一库存。`spec_inventory.go` 与 `catalog.go` 只收集定义函数。`eth_sendRawTransaction`（WriteMethod）与 `eth_getProof`（UnsupportedMethod）无读 spec。无遗留 `XxxPolicy()` 构造器或 block 包装 resolver；block 方法直接装配 Strict，准入由 spec／plan 声明。
 
-| RPC 方法 | Owner 文件（internal/methods） | 执行类别 | 公开入口（共享同一 plan） |
+| RPC 方法 | Owner 文件（internal/rpccall/methods） | 执行类别 | 公开入口（共享同一 plan） |
 | --- | --- | --- | --- |
 | `eth_simulateV1` | `simulate.go` | strict + reference / pending-local | `Client.SimulateV1`、`ethadapter.Client.SimulateV1`、Raw Call |
 | `eth_getTransactionByHash` | `transaction_by_hash.go` | strict 事务对象 | `TransactionByHash` |
@@ -86,7 +86,7 @@ Root／Adapter记录入口，RPC记录plan或写入执行路径，HTTP/WSS记录
 | `eth_getBlockByNumber` | `get_block_by_number.go` | strict + raw block 准入；moving tag reference | `BlockByNumber`、`HeaderByNumber` |
 | `eth_call` | `call.go` | call-revert 受控逃逸 + hashAt reference + pending | `CallContract`、`CallContractAtHash`、`PendingCallContract` |
 | `eth_estimateGas` | `estimate_gas.go` | median quantity + hashAt reference + pending | `EstimateGas`、`EstimateGasAtBlock`、`EstimateGasAtBlockHash` |
-| `eth_sendRawTransaction` | `send_raw_transaction.go` | WriteMethod；写入管线，无读 spec | `SendTransaction`、`SendRawTransaction`、`SendTransactionSync`、`SendRawTransactionSync` |
+| `eth_sendRawTransaction` | `send_raw_transaction.go` | WriteMethod 描述；`rpccall/broadcast` 解释发送响应和裁决传播 | `SendTransaction`、`SendRawTransaction`、`SendTransactionSync`、`SendRawTransactionSync` |
 | `eth_getProof` | `get_proof.go` | UnsupportedMethod；显式缺口，不得静默转发 | 无 |
 | 订阅族（newHeads／logs／receipts） | 无读注册条目 | stream 族，独立事件模型与订阅合同 | `SubscribeNewHead`、`SubscribeFilterLogs`、`SubscribeTransactionReceipts` |
 | 派生族（sender、header 投影） | 无 RPC 条目 | derivation 族，本地推导，不注册 RPC policy | `TransactionSender`、header 视图 |

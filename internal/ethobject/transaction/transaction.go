@@ -7,29 +7,29 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/codermaybe/ethguard/internal/ethcodec"
-	"github.com/codermaybe/ethguard/internal/ethprotocol"
+	"github.com/codermaybe/ethguard/internal/protocol"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-func requestedHash(req rpc.Request) (ethprotocol.Hash, error) {
-	var hash ethprotocol.Hash
+func requestedHash(req rpc.Request) (protocol.Hash, error) {
+	var hash protocol.Hash
 	if len(req.Params) != 1 {
 		return hash, fmt.Errorf("%w: expected one transaction hash", rpc.ErrInvalidRequest)
 	}
 	s, ok := req.Params[0].(string)
-	if !ok || !ethprotocol.IsHexHash(s) {
+	if !ok || !protocol.IsHexHash(s) {
 		return hash, fmt.Errorf("%w: transaction hash must be a 32-byte hex string", rpc.ErrInvalidRequest)
 	}
-	return ethprotocol.HexToHash(s), nil
+	return protocol.HexToHash(s), nil
 }
 
-func requestBlockHash(value any) (ethprotocol.Hash, error) {
+func requestBlockHash(value any) (protocol.Hash, error) {
 	s, ok := value.(string)
-	if !ok || !ethprotocol.IsHexHash(s) {
-		return ethprotocol.Hash{}, fmt.Errorf("%w: block hash must be a 32-byte hex string", rpc.ErrInvalidRequest)
+	if !ok || !protocol.IsHexHash(s) {
+		return protocol.Hash{}, fmt.Errorf("%w: block hash must be a 32-byte hex string", rpc.ErrInvalidRequest)
 	}
-	return ethprotocol.HexToHash(s), nil
+	return protocol.HexToHash(s), nil
 }
 
 func requestIndex(value any) (uint64, error) {
@@ -45,7 +45,7 @@ func requestIndex(value any) (uint64, error) {
 		}
 		return index, nil
 	case string:
-		decimal, err := ethcodec.NormalizeWireQuantity(json.RawMessage(fmt.Sprintf("%q", v)))
+		decimal, err := codec.NormalizeWireQuantity(json.RawMessage(fmt.Sprintf("%q", v)))
 		if err != nil {
 			return 0, fmt.Errorf("%w: transaction index: %v", rpc.ErrInvalidRequest, err)
 		}

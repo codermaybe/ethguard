@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/typed"
+	"github.com/codermaybe/ethguard/internal/client/values"
 )
 
 // AnchorBlockHash returns a newly established corroborated block reference
@@ -364,27 +364,27 @@ func (c *Client) Call(ctx context.Context, method string, params ...any) (CallRe
 // DecodeBlock delegates the public root decoding entry point to the shared
 // production typed projection module.
 func DecodeBlock(raw json.RawMessage) (*ethapi.Block, error) {
-	return typed.DecodeBlock(raw)
+	return values.DecodeBlock(raw)
 }
 
 // DecodeBlockHeaderOnly delegates the header projection of a fullTx=false
-// block response to internal/typed; the public value is the official
+// block response to internal/client/values; the public value is the official
 // generated Header.
 func DecodeBlockHeaderOnly(raw json.RawMessage) (*ethapi.Header, error) {
-	return typed.DecodeBlockHeaderOnly(raw)
+	return values.DecodeBlockHeaderOnly(raw)
 }
 
-// DecodeReceipt delegates receipt projection to internal/typed.
+// DecodeReceipt delegates receipt projection to internal/client/values.
 func DecodeReceipt(raw json.RawMessage) (*ethapi.Receipt, error) {
-	return typed.DecodeReceipt(raw)
+	return values.DecodeReceipt(raw)
 }
 
-// DecodeReceipts delegates receipt-list projection to internal/typed.
+// DecodeReceipts delegates receipt-list projection to internal/client/values.
 func DecodeReceipts(raw json.RawMessage) ([]ethapi.Receipt, error) {
-	return typed.DecodeReceipts(raw)
+	return values.DecodeReceipts(raw)
 }
 
-// DecodeTransaction delegates transaction projection to internal/typed.
+// DecodeTransaction delegates transaction projection to internal/client/values.
 func DecodeTransaction(raw json.RawMessage) (*ethapi.Transaction, bool, error) {
-	return typed.DecodeTransaction(raw)
+	return values.DecodeTransaction(raw)
 }

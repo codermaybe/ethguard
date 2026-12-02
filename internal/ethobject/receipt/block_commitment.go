@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/codermaybe/ethguard/internal/ethcodec"
-	"github.com/codermaybe/ethguard/internal/ethprotocol"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
+	"github.com/codermaybe/ethguard/internal/protocol"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 )
 
 // VerifyBlockCommitment checks a complete receipt list against a previously
@@ -27,19 +27,19 @@ import (
 // present, otherwise status; when both are supplied, the extra status remains
 // in the canonical JSON but is not proved by this commitment. Existing Encode
 // checks still apply, including log/bloom consistency and field shapes.
-func VerifyBlockCommitment(header *ethprotocol.Header, txs ethprotocol.Transactions, raw json.RawMessage) (json.RawMessage, error) {
+func VerifyBlockCommitment(header *protocol.Header, txs protocol.Transactions, raw json.RawMessage) (json.RawMessage, error) {
 	rows, err := VerifyBlockRows(header, txs, raw)
 	if err != nil {
 		return nil, err
 	}
-	return ethcodec.MarshalNoEscape(rows)
+	return codec.MarshalNoEscape(rows)
 }
 
 // VerifyBlockRows has the same proof contract as VerifyBlockCommitment. It
 // transfers individually canonical rows to content consumers that must check
 // locations or filter before assembling their final batch, avoiding an encode
 // and immediate reparse of the complete array.
-func VerifyBlockRows(header *ethprotocol.Header, txs ethprotocol.Transactions, raw json.RawMessage) ([]json.RawMessage, error) {
+func VerifyBlockRows(header *protocol.Header, txs protocol.Transactions, raw json.RawMessage) ([]json.RawMessage, error) {
 	if header == nil || header.Number == nil || header.Number.Sign() < 0 {
 		return nil, fmt.Errorf("receipt commitment: missing or invalid header")
 	}
@@ -55,7 +55,7 @@ func VerifyBlockRows(header *ethprotocol.Header, txs ethprotocol.Transactions, r
 	}
 	blockHash := header.Hash()
 	canonical := make([]json.RawMessage, len(rows))
-	receipts := make([]*ethprotocol.Receipt, len(rows))
+	receipts := make([]*protocol.Receipt, len(rows))
 	for i, row := range rows {
 		if txs[i] == nil {
 			return nil, fmt.Errorf("receipt commitment: transaction %d is nil", i)
@@ -76,7 +76,7 @@ func VerifyBlockRows(header *ethprotocol.Header, txs ethprotocol.Transactions, r
 		r.Type = txs[i].Type()
 		canonical[i], receipts[i] = checked, r.Receipt
 	}
-	if root := ethprotocol.ReceiptRoot(receipts); root != header.ReceiptHash {
+	if root := protocol.ReceiptRoot(receipts); root != header.ReceiptHash {
 		return nil, fmt.Errorf("receipt commitment: receipts root mismatch")
 	}
 	return canonical, nil

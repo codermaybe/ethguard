@@ -20,7 +20,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/codermaybe/ethguard/internal/diag/livecanary"
+	"github.com/codermaybe/ethguard/internal/diagnostics/livecanary"
 )
 
 type dependencies struct {

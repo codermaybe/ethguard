@@ -15,9 +15,9 @@ import (
 	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/config"
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/diag/rpcsample"
-	"github.com/codermaybe/ethguard/internal/methods"
-	"github.com/codermaybe/ethguard/internal/testkit/ethapitest"
+	"github.com/codermaybe/ethguard/internal/diagnostics/rpcsample"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/ethapitest"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
@@ -103,7 +103,7 @@ func TestTypedTransportMatrix(t *testing.T) {
 	// header request. Track those methods independently from the aggregate
 	// request total, so a connection or unrelated request cannot satisfy this
 	// seam test accidentally. The WSS peer uses the same JSON-RPC request bytes
-	// as HTTP; its frame lifecycle is covered by internal/transport/wss tests.
+	// as HTTP; its frame lifecycle is covered by internal/sources/transport/wss tests.
 	for i, peer := range peers {
 		if peer.chainIDRequests.Load() == 0 || peer.headerRequests.Load() == 0 {
 			t.Fatalf("peer %d method counts = chainID:%d header:%d total:%d, want identity + header", i, peer.chainIDRequests.Load(), peer.headerRequests.Load(), peer.requests.Load())
@@ -624,7 +624,7 @@ func TestTypedFeeHistoryTransportFixture(t *testing.T) {
 // captured call object/result is loaded from the checked-in replay fixture;
 // only the anchor block is the existing self-consistent local block fixture.
 func TestTypedCallContractTransportFixture(t *testing.T) {
-	_, records, err := rpcsample.LoadBatch("../../diag/rpcsample/testdata/eip1898-object/2026-09-23")
+	_, records, err := rpcsample.LoadBatch("../../diagnostics/rpcsample/testdata/eip1898-object/2026-09-23")
 	if err != nil {
 		t.Fatal(err)
 	}

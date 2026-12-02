@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/spec/conformance"
+	"github.com/codermaybe/ethguard/internal/rpcschema/conformance"
 )
 
 // Input validity and expected representation are independent literals. A

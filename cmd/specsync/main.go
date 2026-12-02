@@ -5,7 +5,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"github.com/codermaybe/ethguard/internal/specsync"
+	"github.com/codermaybe/ethguard/internal/rpcschema/sync"
 	"os"
 	"os/signal"
 	"syscall"

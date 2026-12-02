@@ -8,12 +8,12 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethcodec"
 	"github.com/codermaybe/ethguard/internal/ethobject/feehistory"
 	receiptobjects "github.com/codermaybe/ethguard/internal/ethobject/receipt"
-	"github.com/codermaybe/ethguard/internal/executionapi"
-	"github.com/codermaybe/ethguard/internal/spec"
-	"github.com/codermaybe/ethguard/internal/spec/conformance"
+	"github.com/codermaybe/ethguard/internal/rpcschema"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
+	"github.com/codermaybe/ethguard/internal/rpcschema/conformance"
+	"github.com/codermaybe/ethguard/internal/rpcschema/spec"
 )
 
 type resultParser func(json.RawMessage) (any, error)
@@ -81,9 +81,9 @@ func officialResultSchemas(t *testing.T) map[string]any {
 	return schemas
 }
 
-var parsedEffectiveOfficialBundle = sync.OnceValues(executionapi.Read)
+var parsedEffectiveOfficialBundle = sync.OnceValues(rpcschema.Read)
 
-func officialEffectiveBundle(t *testing.T) executionapi.Bundle {
+func officialEffectiveBundle(t *testing.T) rpcschema.Bundle {
 	t.Helper()
 	bundle, err := parsedEffectiveOfficialBundle()
 	if err != nil {
@@ -92,7 +92,7 @@ func officialEffectiveBundle(t *testing.T) executionapi.Bundle {
 	return bundle
 }
 
-// Source conformance is exercised in internal/spec/conformance. This test
+// Source conformance is exercised in internal/rpcschema/conformance. This test
 // instead exercises each reachable generated result entry point, then checks
 // its output against the effective schema and every declared input field.
 // Source validation uses the original schema separately. Idempotence alone
@@ -128,7 +128,7 @@ func TestGeneratedOfficialResultsPreserveContentAndSchema(t *testing.T) {
 			t.Fatalf("%s: missing generated result constructor for %s", vector.Identity(), vector.Method)
 		}
 		covered[vector.Method]++
-		if vector.Method == "eth_getTransactionByHash" && !ethcodec.IsJSONNull(vector.Result) {
+		if vector.Method == "eth_getTransactionByHash" && !codec.IsJSONNull(vector.Result) {
 			var tx struct {
 				Type string `json:"type"`
 			}
@@ -138,7 +138,7 @@ func TestGeneratedOfficialResultsPreserveContentAndSchema(t *testing.T) {
 			transactionTypes[tx.Type] = true
 		}
 		if vector.Method == "eth_getBlockByHash" || vector.Method == "eth_getBlockByNumber" {
-			if ethcodec.IsJSONNull(vector.Result) {
+			if codec.IsJSONNull(vector.Result) {
 				blockShapes["null"] = true
 			} else {
 				var block struct {
@@ -204,7 +204,7 @@ func assertOfficialRoundTrip(t *testing.T, parse resultParser, schema any, raw j
 	if err != nil {
 		t.Fatalf("generated constructor rejects official shape: %v", err)
 	}
-	out, err := ethcodec.MarshalNoEscape(value)
+	out, err := codec.MarshalNoEscape(value)
 	if err != nil {
 		t.Fatalf("generated marshal: %v", err)
 	}
@@ -229,7 +229,7 @@ func assertOfficialRoundTrip(t *testing.T, parse resultParser, schema any, raw j
 	if err != nil {
 		t.Fatalf("generated canonical output cannot be reparsed: %v", err)
 	}
-	canonical, err := ethcodec.MarshalNoEscape(again)
+	canonical, err := codec.MarshalNoEscape(again)
 	if err != nil || !bytes.Equal(out, canonical) {
 		t.Fatalf("canonical output is not idempotent:\n first: %s\n second: %s (%v)", out, canonical, err)
 	}
@@ -239,7 +239,7 @@ func assertOfficialRoundTrip(t *testing.T, parse resultParser, schema any, raw j
 func firstObjectResult(t *testing.T, method string) json.RawMessage {
 	t.Helper()
 	for _, vector := range resultVectors(t, method) {
-		if !ethcodec.IsJSONNull(vector.Result) {
+		if !codec.IsJSONNull(vector.Result) {
 			return vector.Result
 		}
 	}
@@ -341,7 +341,7 @@ func TestGeneratedBlockTransactionsAnyOfAcceptsEmptyArray(t *testing.T) {
 	if err != nil {
 		t.Fatalf("anyOf empty transaction array must be admitted: %v", err)
 	}
-	out, err := ethcodec.MarshalNoEscape(value)
+	out, err := codec.MarshalNoEscape(value)
 	if err != nil || string(out) != `[]` {
 		t.Fatalf("empty block transaction array changed: %s (%v)", out, err)
 	}
@@ -439,7 +439,7 @@ func TestGeneratedBlockTransactionsMarshalRequiresExactlyOneMember(t *testing.T)
 		{"multiple selected", ethapi.BlockTransactions{TransactionHashes: &hashes, FullTransactions: &transactions}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if out, err := ethcodec.MarshalNoEscape(tc.value); err == nil {
+			if out, err := codec.MarshalNoEscape(tc.value); err == nil {
 				t.Fatalf("invalid tagged-union member count marshaled as %s", out)
 			}
 		})
@@ -450,7 +450,7 @@ func TestGeneratedBlockTransactionsMarshalRequiresExactlyOneMember(t *testing.T)
 		{TransactionHashes: &hashes},
 		{FullTransactions: &transactions},
 	} {
-		out, err := ethcodec.MarshalNoEscape(value)
+		out, err := codec.MarshalNoEscape(value)
 		if err != nil || string(out) != `[]` {
 			t.Errorf("selected empty branch must marshal as []: %s (%v)", out, err)
 		}

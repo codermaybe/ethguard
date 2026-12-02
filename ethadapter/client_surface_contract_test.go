@@ -609,7 +609,7 @@ func TestIndependentSynchronousWritesKeepSingleBroadcastAndReceiptEvidence(t *te
 
 func contractOfficialResult(t *testing.T, path string) json.RawMessage {
 	t.Helper()
-	raw, err := os.ReadFile("../internal/spec/vectors/" + path)
+	raw, err := os.ReadFile("../internal/rpcschema/spec/vectors/" + path)
 	if err != nil {
 		t.Fatal(err)
 	}

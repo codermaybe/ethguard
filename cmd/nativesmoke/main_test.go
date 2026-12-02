@@ -6,7 +6,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/codermaybe/ethguard/internal/transport/jsonrpc/rpcwire"
+	"github.com/codermaybe/ethguard/internal/sources/transport/jsonrpc/rpcwire"
 )
 
 func TestClassifyMapsProjectSentinels(t *testing.T) {

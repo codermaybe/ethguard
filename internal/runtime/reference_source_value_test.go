@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/codermaybe/ethguard/internal/methods"
-	"github.com/codermaybe/ethguard/internal/rpcengine"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -32,8 +32,8 @@ func TestForwardedReferenceRestoresSourceWireSpelling(t *testing.T) {
 		Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted},
 		Answer:   rpc.Answer{Kind: rpc.AnswerResult, Result: raw},
 	}
-	policy := headAnchorPolicy{resolver: resolver.(rpcengine.CorroboratingResolver)}
-	outcome, err := policy.ResolveCorroborated(rpcengine.Corroboration{Mode: rpc.CorroborationForwarded}, []rpc.Observation{{Attempted: true, Source: source, Response: response}})
+	policy := headAnchorPolicy{resolver: resolver.(adjudication.CorroboratingResolver)}
+	outcome, err := policy.ResolveCorroborated(adjudication.Corroboration{Mode: rpc.CorroborationForwarded}, []rpc.Observation{{Attempted: true, Source: source, Response: response}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,6 @@
 package config
 
-import "github.com/codermaybe/ethguard/internal/endpoint"
+import "github.com/codermaybe/ethguard/internal/sources/endpoint"
 
 // Config is the top-level EthGuard configuration. The same fields are
 // available to YAML users and are mapped to ethguard.Config by LoadConfig.

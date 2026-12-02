@@ -57,6 +57,10 @@ A user-facing result that has an explicit status, preserved request semantics,
 and enough evidence for the guarantee that status claims. Stability is a
 delivery property, not a synonym for Ethereum verification.
 
+## Broadcast decision
+
+The propagation result for a locally hashed, signed transaction. `internal/rpccall/broadcast` interprets each source response and applies the frozen support rule to matching hashes. Synchronous submission then uses a separate receipt read to observe inclusion.
+
 ## Ethereum consensus
 
 The protocol-level consensus process involving Ethereum's execution and
@@ -83,7 +87,7 @@ One source's validated deterministic business JSON, distinct from the original r
 
 ## Public business model
 
-The generated ethapi representation of a pinned official request or result. Public model migration is complete; private algorithm representations and internal parallel model cleanup are separate responsibilities.
+The generated ethapi representation of a pinned official request or result. `internal/protocol/fromrpc` converts checked model values into the inputs used by protocol hashes and commitments. `internal/client/values` decodes raw or admitted RPC values for Go callers.
 
 ## Forwarded result
 

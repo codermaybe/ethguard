@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethcodec"
-	"github.com/codermaybe/ethguard/internal/spec/conformance"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
+	"github.com/codermaybe/ethguard/internal/rpcschema/conformance"
 )
 
 func TestUpgradedScalarBoundsAndRepresentation(t *testing.T) {
@@ -62,7 +62,7 @@ func TestUpgradedSlotNumberGeneratedBoundary(t *testing.T) {
 				continue
 			}
 			if err == nil {
-				out, err := ethcodec.MarshalNoEscape(value)
+				out, err := codec.MarshalNoEscape(value)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -84,7 +84,7 @@ func TestUpgradedCallMsgBlobSidecarsPreservePresenceAndValidateItems(t *testing.
 		if err != nil {
 			t.Fatal(err)
 		}
-		out, err := ethcodec.MarshalNoEscape(value)
+		out, err := codec.MarshalNoEscape(value)
 		if err != nil || string(out) != raw {
 			t.Fatalf("call sidecars changed: %s -> %s (%v)", raw, out, err)
 		}

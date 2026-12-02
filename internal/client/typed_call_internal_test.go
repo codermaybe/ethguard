@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/typed"
+	"github.com/codermaybe/ethguard/internal/client/values"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	gethrpc "github.com/ethereum/go-ethereum/rpc"
@@ -119,7 +119,7 @@ func TestDecodeCallResultKeepsRevertDataStates(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, revert, err := typed.DecodeCallResult(json.RawMessage(tc.payload))
+			_, revert, err := values.DecodeCallResult(json.RawMessage(tc.payload))
 			if err != nil || revert == nil {
 				t.Fatalf("got %v %v, want a revert carrier", revert, err)
 			}

@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// Named JSON members reproduce sample(Header) in protocolgen/oracle_vectors.py.
+// Named JSON members reproduce sample(Header) in internal/protocol/gen/oracle_vectors.py.
 // The expected RLP and hash come from its pinned EELS/Python execution. Neither
 // a Go header decoder nor geth is used to construct the input or expectation.
 func officialHeaderInput(fork string) map[string]string {
@@ -56,7 +56,7 @@ func officialHeaderInput(fork string) map[string]string {
 }
 
 func TestNamedHeaderInputsAgainstIndependentEELSVectors(t *testing.T) {
-	raw, err := os.ReadFile("../../protocolspec/vectors/official-python.json")
+	raw, err := os.ReadFile("../../protocol/spec/vectors/official-python.json")
 	if err != nil {
 		t.Fatal(err)
 	}

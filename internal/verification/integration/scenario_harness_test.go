@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/codermaybe/ethguard/internal/rpcengine"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 
 	"github.com/codermaybe/ethguard"
-	"github.com/codermaybe/ethguard/internal/methods"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -32,7 +32,7 @@ const (
 // Rows still assert the actual result; this constant only makes the expected
 // boundary legible.
 func t09MatrixQuorum() int {
-	return rpcengine.Corroboration{Mode: rpc.CorroborationMajority, Floor: t09MatrixFloor}.Required(t09MatrixN)
+	return adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: t09MatrixFloor}.Required(t09MatrixN)
 }
 
 type t09DimensionWant struct {

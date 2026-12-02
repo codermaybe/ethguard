@@ -7,16 +7,16 @@
 | 问题 | 主文档 |
 | --- | --- |
 | 当前架构、验收状态和独立未决事项 | [项目路线图](project-roadmap.md) |
-| 模块、依赖、ReadPlan、resolver与canonical读取流程 | [代码库拓扑与执行合同](codebase-topology.md) |
+| 当前 12 个内部入口、读写与订阅依赖、迁移前后的路径 | [代码库拓扑与执行合同](codebase-topology.md) · [目录迁移对照表](directory-layout-proposal.md) |
 | 方法保证、业务门槛、有限兼容与独立交易规则 | [方法合同](method-contracts.md) |
 | 受保护Value、规范编码、typed与材料通道 | [返回值合同](return-value-design.md) |
 | reference候选／确认、freshness与F1未决项 | [Reference与freshness](reference-freshness-policy.md) |
-| 固定官方来源、勘误、生成策略和新鲜度 | [类型生成合同](wire-codegen.md)；原始数据操作见 [spec说明](../../internal/spec/README.md) |
+| 固定官方来源、勘误、生成策略和新鲜度 | [类型生成合同](wire-codegen.md)；原始数据操作见 [spec说明](../../internal/rpcschema/spec/README.md) |
 | 逐方法tag／EIP-1898／pending | [引用矩阵](moving-tag-matrix.md)；其结构由测试检查 |
 | 实际装配的只读投影 | [生成方法索引](method-rules.md)，禁止手改 |
 | 公开类型与业务兼容目标 | [兼容政策](go-ethereum-compatibility-policy.md) |
 | 已有入口与逐方法／传输证据缺口 | [覆盖清单](method-transport-coverage.md) |
-| 统一接入平面、极简配置、IPC 与 `ethadapter` 设计及验收 | [接入平面、IPC 与适配器合同](access-plane-ipc-adapter.md)（S0–S6 已实施并通过本地验收；S4 Windows 真实运行待 CI） |
+| 统一接入平面、极简配置、IPC 与 `ethadapter` 设计及验收 | [接入平面、IPC 与适配器合同](access-plane-ipc-adapter.md)（S0–S6 本地验收及 PR #13 Windows 真实 named pipe 检查已通过） |
 | HTTP协议与adapter生命周期 | [Transport合同](transport-contract.md) |
 | raw WSS握手／帧／通知与连接 | [WSS wire合同](wss-wire-contract.md) |
 | NewHead／Logs／Receipts连续路径、证明与资源合同；默认策略、终态和桥接所有权 | [订阅合同](subscription-contract.md) |

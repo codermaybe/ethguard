@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/codermaybe/ethguard/internal/pool"
-	"github.com/codermaybe/ethguard/internal/rpcengine"
-	nativehttp "github.com/codermaybe/ethguard/internal/transport/http"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/sources/pool"
+	nativehttp "github.com/codermaybe/ethguard/internal/sources/transport/http"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
@@ -80,7 +80,7 @@ func equivPool(t *testing.T, nodes []*rpctest.Node) *pool.Pool {
 	return p
 }
 
-func establishService(t *testing.T, nodes []*rpctest.Node, rule rpcengine.Corroboration, tag string) (rpc.ReferenceEvidence, error) {
+func establishService(t *testing.T, nodes []*rpctest.Node, rule adjudication.Corroboration, tag string) (rpc.ReferenceEvidence, error) {
 	t.Helper()
 	stage := NewReferenceStage(ReferenceStageConfig{
 		Pool: equivPool(t, nodes), Timeout: equivTimeout, Recorder: observe.Nop,
@@ -140,7 +140,7 @@ func TestReferenceServiceStrictEvidence(t *testing.T) {
 				width--
 			}
 			stage := NewReferenceStage(ReferenceStageConfig{Pool: collectedHeadPool(t, nodes, width), Timeout: equivTimeout, Recorder: observe.Nop})
-			ref, err := NewReferenceService(stage, rpcengine.Corroboration{Mode: tc.mode, Floor: tc.floor}).ReferenceForTag(context.Background(), tc.tag)
+			ref, err := NewReferenceService(stage, adjudication.Corroboration{Mode: tc.mode, Floor: tc.floor}).ReferenceForTag(context.Background(), tc.tag)
 			if !errors.Is(err, tc.err) || ref.Status != tc.status {
 				t.Fatalf("status/error = %s / %v, want %s / %v", ref.Status, err, tc.status, tc.err)
 			}
@@ -182,7 +182,7 @@ func TestReferenceServiceCollectionFailureKeepsPartialEvidence(t *testing.T) {
 	for _, node := range nodes {
 		node.Close()
 	}
-	ref, err := establishService(t, nodes, rpcengine.Corroboration{Floor: 2}, "latest")
+	ref, err := establishService(t, nodes, adjudication.Corroboration{Floor: 2}, "latest")
 	if !errors.Is(err, pool.ErrAllSourcesDown) {
 		t.Fatalf("collection failure = %v, want the pool sentinel", err)
 	}
@@ -213,7 +213,7 @@ func TestReferenceServiceMalformedBodyKeepsPartialEvidence(t *testing.T) {
 	for _, node := range nodes {
 		node.ReturnRaw("eth_getBlockByNumber", bloat.Bytes())
 	}
-	ref, err := establishService(t, nodes, rpcengine.Corroboration{Floor: 2}, "safe")
+	ref, err := establishService(t, nodes, adjudication.Corroboration{Floor: 2}, "safe")
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("service error = %v, want malformed response", err)
 	}

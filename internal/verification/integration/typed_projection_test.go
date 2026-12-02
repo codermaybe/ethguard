@@ -21,9 +21,9 @@ import (
 
 	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/methods"
-	"github.com/codermaybe/ethguard/internal/testkit/ethapitest"
-	"github.com/codermaybe/ethguard/internal/typed"
+	"github.com/codermaybe/ethguard/internal/client/values"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/ethapitest"
 	"github.com/codermaybe/ethguard/rpctest"
 )
 
@@ -201,7 +201,7 @@ func t09TypedWantTransaction(t *testing.T, raw json.RawMessage) string {
 
 func t09TypedWantLogs(t *testing.T, raw json.RawMessage) string {
 	t.Helper()
-	logs, err := typed.DecodeLogs(t09SemanticJSON(t, raw))
+	logs, err := values.DecodeLogs(t09SemanticJSON(t, raw))
 	if err != nil {
 		t.Fatalf("decode expected logs: %v", err)
 	}

@@ -6,14 +6,14 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/codermaybe/ethguard/internal/executionapi"
-	"github.com/codermaybe/ethguard/internal/spec/builder"
+	"github.com/codermaybe/ethguard/internal/rpcschema"
+	"github.com/codermaybe/ethguard/internal/rpcschema/builder"
 )
 
 func main() {
 	openRPCPath := flag.String("openrpc", "", "dereferenced official OpenRPC input")
 	version := flag.String("version", "", "fixed complete upstream commit")
-	manifestPath := flag.String("manifest", "internal/executionapi/manifest.json", "shared generation contract")
+	manifestPath := flag.String("manifest", "internal/rpcschema/manifest.json", "shared generation contract")
 	outPath := flag.String("out", "", "output methods.json")
 	requestsPath := flag.String("requests-out", "", "output request inventory")
 	inventoryPath := flag.String("inventory-out", "", "output complete upstream inventory")
@@ -26,7 +26,7 @@ func main() {
 	if err != nil {
 		fail("read OpenRPC: %v", err)
 	}
-	manifest, err := executionapi.LoadManifest(*manifestPath)
+	manifest, err := rpcschema.LoadManifest(*manifestPath)
 	if err != nil {
 		fail("manifest: %v", err)
 	}

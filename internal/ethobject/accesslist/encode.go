@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethcodec"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 )
 
 // Encode checks one eth_createAccessList result and returns the canonical JSON
@@ -51,7 +51,7 @@ func Encode(value json.RawMessage) (json.RawMessage, error) {
 		out.Error = &text
 	}
 	if resolved.gasUsed != nil {
-		gas, err := ethapi.NewQuantity(ethcodec.FoldHexSpelling(resolved.gasUsed))
+		gas, err := ethapi.NewQuantity(codec.FoldHexSpelling(resolved.gasUsed))
 		if err != nil {
 			return nil, fmt.Errorf("accessList: gasUsed: %w", err)
 		}
@@ -93,19 +93,19 @@ func checkItems(accessList json.RawMessage) ([]ethapi.AccessListItem, error) {
 		if err := json.Unmarshal(row, &shape); err != nil {
 			return nil, fmt.Errorf("accessList[%d]: expected an object", i)
 		}
-		if !ethcodec.PresentNonNull(shape.Address) {
+		if !codec.PresentNonNull(shape.Address) {
 			return nil, fmt.Errorf("accessList[%d]: missing address", i)
 		}
 		if shape.StorageKeys == nil {
 			return nil, fmt.Errorf("accessList[%d]: missing storageKeys", i)
 		}
-		address, err := ethapi.NewAddress(ethcodec.FoldHexSpelling(shape.Address))
+		address, err := ethapi.NewAddress(codec.FoldHexSpelling(shape.Address))
 		if err != nil {
 			return nil, fmt.Errorf("accessList[%d]: address: %w", i, err)
 		}
 		keys := make([]ethapi.Hash, len(shape.StorageKeys))
 		for j, key := range shape.StorageKeys {
-			keys[j], err = ethapi.NewHash(ethcodec.FoldHexSpelling(key))
+			keys[j], err = ethapi.NewHash(codec.FoldHexSpelling(key))
 			if err != nil {
 				return nil, fmt.Errorf("accessList[%d]: storageKeys[%d]: %w", i, j, err)
 			}
@@ -139,13 +139,13 @@ func resolveProtectedMembers(raw json.RawMessage) (protectedMembers, error) {
 		errorText:  fields.Error,
 		gasUsed:    fields.GasUsed,
 	}
-	if ethcodec.IsJSONNull(resolved.accessList) {
+	if codec.IsJSONNull(resolved.accessList) {
 		resolved.accessList = nil
 	}
-	if ethcodec.IsJSONNull(resolved.errorText) {
+	if codec.IsJSONNull(resolved.errorText) {
 		resolved.errorText = nil
 	}
-	if ethcodec.IsJSONNull(resolved.gasUsed) {
+	if codec.IsJSONNull(resolved.gasUsed) {
 		resolved.gasUsed = nil
 	}
 	return resolved, nil

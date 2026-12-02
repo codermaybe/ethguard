@@ -9,9 +9,9 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethcodec"
-	"github.com/codermaybe/ethguard/internal/spec"
-	"github.com/codermaybe/ethguard/internal/spec/conformance"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
+	"github.com/codermaybe/ethguard/internal/rpcschema/conformance"
+	"github.com/codermaybe/ethguard/internal/rpcschema/spec"
 )
 
 // This oracle deliberately retains the original pinned machine schema. It
@@ -46,7 +46,7 @@ func TestTransactionQueryGeneratedPendingContext(t *testing.T) {
 	oracle := officialResultSchemas(t)["eth_getTransactionByHash"]
 	parse := resultConstructor(ethapi.NewGetTransactionByHashResult)
 	for _, vector := range resultVectors(t, "eth_getTransactionByHash") {
-		if vector.Error != nil || ethcodec.IsJSONNull(vector.Result) {
+		if vector.Error != nil || codec.IsJSONNull(vector.Result) {
 			continue
 		}
 		var mined map[string]json.RawMessage
@@ -74,7 +74,7 @@ func TestTransactionQueryGeneratedPendingContext(t *testing.T) {
 			if err != nil {
 				t.Fatalf("pending rejected: %v", err)
 			}
-			out, err := ethcodec.MarshalNoEscape(value)
+			out, err := codec.MarshalNoEscape(value)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -101,7 +101,7 @@ func TestTransactionQueryGeneratedPendingContext(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			outAgain, err := ethcodec.MarshalNoEscape(again)
+			outAgain, err := codec.MarshalNoEscape(again)
 			if err != nil || !bytes.Equal(out, outAgain) {
 				t.Fatalf("pending round trip not stable: %s (%v)", outAgain, err)
 			}
@@ -155,7 +155,7 @@ func TestTransactionQueryCorrectionDoesNotRelaxEmbeddedBlock(t *testing.T) {
 	for _, method := range []string{"eth_getBlockByHash", "eth_getBlockByNumber"} {
 		t.Run(method, func(t *testing.T) {
 			for _, vector := range resultVectors(t, method) {
-				if vector.Error != nil || ethcodec.IsJSONNull(vector.Result) {
+				if vector.Error != nil || codec.IsJSONNull(vector.Result) {
 					continue
 				}
 				var block map[string]json.RawMessage

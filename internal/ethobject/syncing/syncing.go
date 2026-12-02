@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethcodec"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 )
 
 var fields = func() []string {
@@ -42,10 +42,10 @@ func Decode(raw json.RawMessage) (ethapi.SyncingStatus, error) {
 	candidate := make(map[string]json.RawMessage, len(fields))
 	for _, name := range fields {
 		if value, present := source[name]; present {
-			candidate[name] = ethcodec.FoldHexSpelling(value)
+			candidate[name] = codec.FoldHexSpelling(value)
 		}
 	}
-	projected, err := ethcodec.MarshalNoEscape(candidate)
+	projected, err := codec.MarshalNoEscape(candidate)
 	if err != nil {
 		return ethapi.SyncingStatus{}, err
 	}

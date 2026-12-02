@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/codermaybe/ethguard/internal/spec/conformance"
+	"github.com/codermaybe/ethguard/internal/rpcschema/conformance"
 )
 
 func main() {

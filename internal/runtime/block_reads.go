@@ -5,9 +5,9 @@ import (
 	"strings"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethcodec"
-	"github.com/codermaybe/ethguard/internal/methods"
-	"github.com/codermaybe/ethguard/internal/typed"
+	"github.com/codermaybe/ethguard/internal/client/values"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -17,7 +17,7 @@ func (r *Runtime) Block(ctx context.Context, ref string) (*ethapi.Block, *rpc.De
 	if err != nil {
 		return nil, &decision, err
 	}
-	block, err := typed.DecodeBlockAdmitted(decision.Value)
+	block, err := values.DecodeBlockAdmitted(decision.Value)
 	return block, &decision, err
 }
 
@@ -26,13 +26,13 @@ func (r *Runtime) Header(ctx context.Context, ref string) (*ethapi.Header, *rpc.
 	if err != nil {
 		return nil, &decision, err
 	}
-	header, err := typed.DecodeBlockHeaderOnly(decision.Value)
+	header, err := values.DecodeBlockHeaderOnly(decision.Value)
 	return header, &decision, err
 }
 
 func (r *Runtime) readBlock(ctx context.Context, ref string, full bool) (rpc.Decision, error) {
 	method := methods.MethodGetBlockByNumber
-	if ethcodec.IsLowerFixedHex(strings.ToLower(ref), 64) {
+	if codec.IsLowerFixedHex(strings.ToLower(ref), 64) {
 		method = methods.MethodGetBlockByHash
 	}
 	return r.ReadStrict(ctx, rpc.Request{Method: method, Params: []any{ref, full}})
@@ -45,7 +45,7 @@ func (r *Runtime) TransactionReceipt(ctx context.Context, hash ethapi.Hash) (*et
 	if err != nil {
 		return nil, &decision, err
 	}
-	receipt, err := typed.DecodeReceiptAdmitted(decision.Value)
+	receipt, err := values.DecodeReceiptAdmitted(decision.Value)
 	return receipt, &decision, err
 }
 
@@ -58,6 +58,6 @@ func (r *Runtime) BlockReceipts(ctx context.Context, ref ethapi.BlockReference) 
 	if err != nil {
 		return nil, &decision, err
 	}
-	receipts, err := typed.DecodeReceiptsAdmitted(decision.Value)
+	receipts, err := values.DecodeReceiptsAdmitted(decision.Value)
 	return receipts, &decision, err
 }

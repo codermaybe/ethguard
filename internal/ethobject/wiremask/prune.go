@@ -10,13 +10,13 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/codermaybe/ethguard/internal/ethcodec"
-	"github.com/codermaybe/ethguard/internal/executionapi"
+	"github.com/codermaybe/ethguard/internal/rpcschema"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
 // MaskNode is a whitelist tree compiled from the official execution-apis
-// result contracts plus reviewed errata from internal/executionapi. It describes JSON topology
+// result contracts plus reviewed errata from internal/rpcschema. It describes JSON topology
 // only: no business types, no requiredness, no value validation. Requiredness
 // stays fork-aware and hand-written in the object slices; this tree decides
 // only which fields participate in comparison.
@@ -207,7 +207,7 @@ func MethodMasks() (map[string]*MaskNode, error) {
 }
 
 func compileBundle() (map[string]*MaskNode, error) {
-	bundle, err := executionapi.Read()
+	bundle, err := rpcschema.Read()
 	if err != nil {
 		return nil, err
 	}
@@ -260,7 +260,7 @@ func PruneMethod(method string, raw json.RawMessage) (string, error) {
 		return "", fmt.Errorf("prune method: multiple JSON values")
 	}
 	pruned := Prune(data, mask)
-	ethcodec.CanonicalizeHex(&pruned)
+	codec.CanonicalizeHex(&pruned)
 	encoded, err := json.Marshal(pruned)
 	if err != nil {
 		return "", err

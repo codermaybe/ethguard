@@ -9,8 +9,8 @@ import (
 	"unsafe"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethprotocol"
-	"github.com/codermaybe/ethguard/internal/transport"
+	"github.com/codermaybe/ethguard/internal/protocol"
+	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -238,7 +238,7 @@ type logsFetchResult struct {
 	supplier ObjectSupplier
 }
 
-func (s *LogsSubscription) fetchBlock(head *ethprotocol.Header, headerOwnership *contentOwnership, node AnchorNode) ([]ethapi.Log, ObjectSupplier, []func(), error) {
+func (s *LogsSubscription) fetchBlock(head *protocol.Header, headerOwnership *contentOwnership, node AnchorNode) ([]ethapi.Log, ObjectSupplier, []func(), error) {
 	ctx, cancel := context.WithCancel(s.life)
 	if s.policy.RecoveryTimeout > 0 {
 		cancel()
@@ -314,7 +314,7 @@ func (s *LogsSubscription) fetchBlock(head *ethprotocol.Header, headerOwnership 
 	}
 }
 
-func (s *LogsSubscription) fetchSupplier(ctx context.Context, source Source, head *ethprotocol.Header, supplier ObjectSupplier) (out logsFetchResult) {
+func (s *LogsSubscription) fetchSupplier(ctx context.Context, source Source, head *protocol.Header, supplier ObjectSupplier) (out logsFetchResult) {
 	out.supplier = supplier
 	if err := s.head.epochs.Accept(supplier.Epoch); err != nil {
 		out.err = err

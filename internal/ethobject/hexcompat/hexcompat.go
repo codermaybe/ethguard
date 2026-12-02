@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethcodec"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 )
 
 // A field tree describes only the known representation paths of the named
@@ -188,7 +188,7 @@ func fold(raw json.RawMessage, tree *fieldTree) (json.RawMessage, error) {
 		if !tree.hex {
 			return raw, nil
 		}
-		value := ethcodec.FoldHexSpelling(raw)
+		value := codec.FoldHexSpelling(raw)
 		if tree.hexByte {
 			if checked, err := ethapi.NewHexByte(value); err == nil {
 				return checked.MarshalJSON()
@@ -215,7 +215,7 @@ func fold(raw json.RawMessage, tree *fieldTree) (json.RawMessage, error) {
 		if !changed {
 			return raw, nil
 		}
-		return ethcodec.MarshalNoEscape(rows)
+		return codec.MarshalNoEscape(rows)
 	case '{':
 		var members map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &members); err != nil {
@@ -223,7 +223,7 @@ func fold(raw json.RawMessage, tree *fieldTree) (json.RawMessage, error) {
 		}
 		if tree.txBranches != nil {
 			var kind string
-			if err := json.Unmarshal(ethcodec.FoldHexSpelling(members["type"]), &kind); err != nil {
+			if err := json.Unmarshal(codec.FoldHexSpelling(members["type"]), &kind); err != nil {
 				return raw, nil
 			}
 			branch, exists := tree.txBranches[kind]
@@ -253,7 +253,7 @@ func fold(raw json.RawMessage, tree *fieldTree) (json.RawMessage, error) {
 		if !changed && len(out) == len(members) {
 			return raw, nil
 		}
-		return ethcodec.MarshalNoEscape(out)
+		return codec.MarshalNoEscape(out)
 	default:
 		return raw, nil
 	}

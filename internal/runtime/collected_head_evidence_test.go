@@ -6,9 +6,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/codermaybe/ethguard/internal/pool"
-	"github.com/codermaybe/ethguard/internal/transport"
-	nativehttp "github.com/codermaybe/ethguard/internal/transport/http"
+	"github.com/codermaybe/ethguard/internal/sources/pool"
+	"github.com/codermaybe/ethguard/internal/sources/transport"
+	nativehttp "github.com/codermaybe/ethguard/internal/sources/transport/http"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
 )

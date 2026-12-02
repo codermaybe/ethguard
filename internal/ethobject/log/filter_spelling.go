@@ -3,7 +3,7 @@ package log
 import (
 	"encoding/json"
 
-	"github.com/codermaybe/ethguard/internal/ethcodec"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 )
 
 // foldFilterSpelling preserves the facade's case-insensitive hex inputs in
@@ -16,7 +16,7 @@ func foldFilterSpelling(raw json.RawMessage) (json.RawMessage, error) {
 	}
 	for _, name := range []string{"blockHash", "fromBlock", "toBlock"} {
 		if value, present := fields[name]; present {
-			fields[name] = ethcodec.FoldHexSpelling(value)
+			fields[name] = codec.FoldHexSpelling(value)
 		}
 	}
 	for name, depth := range map[string]int{"address": 1, "topics": 2} {
@@ -28,18 +28,18 @@ func foldFilterSpelling(raw json.RawMessage) (json.RawMessage, error) {
 			fields[name] = folded
 		}
 	}
-	return ethcodec.MarshalNoEscape(fields)
+	return codec.MarshalNoEscape(fields)
 }
 
 // Arrays are visited only to their declared depth. Objects, null and wrong
 // shapes remain intact for the generated filter constraints to reject.
 func foldFilterHexArray(raw json.RawMessage, depth int) (json.RawMessage, error) {
-	if depth == 0 || ethcodec.IsJSONNull(raw) {
-		return ethcodec.FoldHexSpelling(raw), nil
+	if depth == 0 || codec.IsJSONNull(raw) {
+		return codec.FoldHexSpelling(raw), nil
 	}
 	var items []json.RawMessage
 	if err := json.Unmarshal(raw, &items); err != nil {
-		return ethcodec.FoldHexSpelling(raw), nil
+		return codec.FoldHexSpelling(raw), nil
 	}
 	for i := range items {
 		folded, err := foldFilterHexArray(items[i], depth-1)
@@ -48,5 +48,5 @@ func foldFilterHexArray(raw json.RawMessage, depth int) (json.RawMessage, error)
 		}
 		items[i] = folded
 	}
-	return ethcodec.MarshalNoEscape(items)
+	return codec.MarshalNoEscape(items)
 }

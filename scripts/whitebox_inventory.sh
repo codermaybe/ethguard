@@ -3,8 +3,8 @@
 # white-box test file depends on.
 #
 # Usage: scripts/whitebox_inventory.sh [package...]
-# With no arguments it audits the five packages listed in the verification
-# ownership rules (docs/design/method-verification-pipeline.md §6.1).
+# With no arguments it audits the packages listed below. See the verification
+# ownership rules (docs/design/method-verification-pipeline.md §9).
 #
 # Method: top-level unexported declarations are collected from the package's
 # non-test sources with grep, then every white-box test file is scanned for
@@ -17,7 +17,7 @@ set -euo pipefail
 
 packages=("$@")
 if [ ${#packages[@]} -eq 0 ]; then
-    packages=(rpc internal/rpcengine internal/methods internal/pool internal/aggregator internal/runtime)
+    packages=(rpc internal/rpccall/adjudication internal/rpccall/broadcast internal/rpccall/methods internal/sources/pool internal/rpccall/read internal/runtime)
 fi
 
 for pkg in "${packages[@]}"; do

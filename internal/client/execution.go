@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/codermaybe/ethguard/internal/pool"
-	"github.com/codermaybe/ethguard/internal/sourcecapture"
+	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
+	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/rpc"
 )
 

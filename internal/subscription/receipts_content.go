@@ -5,8 +5,8 @@ import (
 	"fmt"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethcodec"
-	"github.com/codermaybe/ethguard/internal/ethprotocol"
+	"github.com/codermaybe/ethguard/internal/protocol"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -20,7 +20,7 @@ func compileReceiptsFilter(query *ethapi.TransactionReceiptsQuery) (receiptsFilt
 			if err != nil {
 				return nil, fmt.Errorf("%w: invalid receipt transaction hash %q", rpc.ErrInvalidRequest, hash)
 			}
-			canonical, err := ethapi.NewHash(ethcodec.FoldHexSpelling(quoted))
+			canonical, err := ethapi.NewHash(codec.FoldHexSpelling(quoted))
 			if err != nil {
 				return nil, fmt.Errorf("%w: invalid receipt transaction hash %q", rpc.ErrInvalidRequest, hash)
 			}
@@ -30,7 +30,7 @@ func compileReceiptsFilter(query *ethapi.TransactionReceiptsQuery) (receiptsFilt
 	return filter, nil
 }
 
-func (filter receiptsFilter) indices(txs ethprotocol.Transactions) []int {
+func (filter receiptsFilter) indices(txs protocol.Transactions) []int {
 	indices := make([]int, 0, len(txs))
 	for i, tx := range txs {
 		_, matches := filter[ethapi.Hash(tx.Hash().Hex())]
@@ -44,7 +44,7 @@ func (filter receiptsFilter) indices(txs ethprotocol.Transactions) []int {
 // proveSelectedReceipts validates the whole committed block before filtering.
 // It compares the original canonical official rows, preserving optional and
 // nullable fields according to the existing receipt/log encoders.
-func proveSelectedReceipts(head *ethprotocol.Header, txs ethprotocol.Transactions, indices []int, raw json.RawMessage) (json.RawMessage, error) {
+func proveSelectedReceipts(head *protocol.Header, txs protocol.Transactions, indices []int, raw json.RawMessage) (json.RawMessage, error) {
 	rows, _, err := proveBlockReceiptRows(head, txs, raw)
 	if err != nil {
 		return nil, err
@@ -53,7 +53,7 @@ func proveSelectedReceipts(head *ethprotocol.Header, txs ethprotocol.Transaction
 	for i, index := range indices {
 		selected[i] = rows[index]
 	}
-	return ethcodec.MarshalNoEscape(selected)
+	return codec.MarshalNoEscape(selected)
 }
 
 func decodeCommittedReceipts(canonical json.RawMessage) ([]ethapi.Receipt, error) {

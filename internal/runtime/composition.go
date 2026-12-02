@@ -12,12 +12,12 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/config"
-	"github.com/codermaybe/ethguard/internal/endpoint"
-	"github.com/codermaybe/ethguard/internal/pool"
-	"github.com/codermaybe/ethguard/internal/rpcengine"
-	nativehttp "github.com/codermaybe/ethguard/internal/transport/http"
-	"github.com/codermaybe/ethguard/internal/transport/ipc"
-	"github.com/codermaybe/ethguard/internal/transport/wss"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/sources/endpoint"
+	"github.com/codermaybe/ethguard/internal/sources/pool"
+	nativehttp "github.com/codermaybe/ethguard/internal/sources/transport/http"
+	"github.com/codermaybe/ethguard/internal/sources/transport/ipc"
+	"github.com/codermaybe/ethguard/internal/sources/transport/wss"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -109,7 +109,7 @@ func Compose(in Composition) (_ *Runtime, err error) {
 	if mode == rpc.CorroborationForwarded {
 		floor = 0
 	}
-	corrob, err := rpcengine.NewCorroboration(mode, floor)
+	corrob, err := adjudication.NewCorroboration(mode, floor)
 	if err != nil {
 		return nil, err
 	}

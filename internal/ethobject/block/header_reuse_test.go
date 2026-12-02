@@ -8,14 +8,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/codermaybe/ethguard/internal/ethcodec"
 	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 )
 
 // frozenBlockEncode retains the former ordering and repeated header work.
 // The shared body helpers have not changed their projection or schema rules.
 func frozenBlockEncode(raw json.RawMessage) (json.RawMessage, error) {
-	if ethcodec.IsJSONNull(raw) {
+	if codec.IsJSONNull(raw) {
 		return json.RawMessage("null"), nil
 	}
 	var source map[string]json.RawMessage
@@ -53,7 +53,7 @@ func frozenBlockEncode(raw json.RawMessage) (json.RawMessage, error) {
 	if err != nil {
 		return nil, fmt.Errorf("block encode: %w", err)
 	}
-	return ethcodec.MarshalNoEscape(out)
+	return codec.MarshalNoEscape(out)
 }
 
 func TestBlockHeaderReusePreservesPublicEncoding(t *testing.T) {

@@ -17,10 +17,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/codermaybe/ethguard/internal/diag/chainlist"
-	"github.com/codermaybe/ethguard/internal/diag/rpcsample"
-	"github.com/codermaybe/ethguard/internal/diag/shapeprobe"
-	"github.com/codermaybe/ethguard/internal/limits"
+	"github.com/codermaybe/ethguard/internal/diagnostics/chainlist"
+	"github.com/codermaybe/ethguard/internal/diagnostics/rpcsample"
+	"github.com/codermaybe/ethguard/internal/diagnostics/shapeprobe"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 )
 
 const registryURL = "https://chainlist.org/rpcs.json"
@@ -151,7 +151,7 @@ func loadCandidates(ctx context.Context, file string, maxScan int) ([]chainlist.
 		if resp.StatusCode != http.StatusOK {
 			return nil, fmt.Errorf("chainlist: status %s", resp.Status)
 		}
-		reader = io.LimitReader(resp.Body, limits.MaxBodyBytes)
+		reader = io.LimitReader(resp.Body, jsonsafe.MaxBodyBytes)
 	}
 	chains, err := chainlist.Parse(reader)
 	if err != nil {

@@ -16,7 +16,7 @@ import (
 	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/config"
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/methods"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
 	"github.com/ethereum/go-ethereum/core/types"
@@ -29,7 +29,7 @@ const simulatePinNumber = "0x3c"
 
 func assertSimulateReferenceFixture(t *testing.T) {
 	t.Helper()
-	data, err := os.ReadFile("../../spec/vectors/eth_getBlockByNumber/get-latest.io")
+	data, err := os.ReadFile("../../rpcschema/spec/vectors/eth_getBlockByNumber/get-latest.io")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ type simulateVector struct {
 
 func readSimulateVector(t *testing.T, name string) simulateVector {
 	t.Helper()
-	data, err := os.ReadFile("../../spec/vectors/eth_simulateV1/" + name)
+	data, err := os.ReadFile("../../rpcschema/spec/vectors/eth_simulateV1/" + name)
 	if err != nil {
 		t.Fatalf("read execution-apis vector %s: %v", name, err)
 	}
@@ -136,7 +136,7 @@ func newSimulateFleetWithOverride(t *testing.T, responses []json.RawMessage, ove
 	if len(responses) == 0 {
 		t.Fatal("simulate fleet requires at least one response")
 	}
-	data, err := os.ReadFile("../../spec/vectors/eth_getBlockByNumber/get-latest.io")
+	data, err := os.ReadFile("../../rpcschema/spec/vectors/eth_getBlockByNumber/get-latest.io")
 	if err != nil {
 		t.Fatal(err)
 	}

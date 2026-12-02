@@ -13,9 +13,9 @@ import (
 
 	"github.com/codermaybe/ethguard/ethapi"
 	objectblock "github.com/codermaybe/ethguard/internal/ethobject/block"
-	"github.com/codermaybe/ethguard/internal/ethobject/calculation"
 	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
 	objectreceipt "github.com/codermaybe/ethguard/internal/ethobject/receipt"
+	"github.com/codermaybe/ethguard/internal/protocol/fromrpc"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -121,7 +121,7 @@ func TestFullBlockAndReceiptsAgainstIndependentEELSCommitments(t *testing.T) {
 	if value.Withdrawals == nil || len(*value.Withdrawals) != 1 {
 		t.Fatal("withdrawal coverage changed")
 	}
-	withdrawal, err := calculation.Withdrawal((*value.Withdrawals)[0])
+	withdrawal, err := fromrpc.Withdrawal((*value.Withdrawals)[0])
 	if err != nil {
 		t.Fatal(err)
 	}

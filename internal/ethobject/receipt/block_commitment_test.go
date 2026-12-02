@@ -15,8 +15,8 @@ import (
 	"github.com/ethereum/go-ethereum/trie"
 	"github.com/holiman/uint256"
 
-	"github.com/codermaybe/ethguard/internal/ethprotocol"
-	"github.com/codermaybe/ethguard/internal/testkit/protocoloracle"
+	"github.com/codermaybe/ethguard/internal/protocol"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/protocoloracle"
 )
 
 func commitmentFixture(t *testing.T, postState bool, kinds ...uint8) (*types.Header, types.Transactions, []map[string]any) {
@@ -176,7 +176,7 @@ func TestVerifyBlockCommitmentRejectsInvalidInputsAndRoot(t *testing.T) {
 				txs = nil
 				rows = []map[string]any{}
 			case "wrong-root":
-				header.ReceiptHash = ethprotocol.HexToHash("0xffff")
+				header.ReceiptHash = protocol.HexToHash("0xffff")
 				rows[0]["blockHash"] = header.Hash().Hex()
 				rows[0]["logs"].([]map[string]any)[0]["blockHash"] = rows[0]["blockHash"]
 			}

@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/codermaybe/ethguard/internal/rpcengine"
-	"github.com/codermaybe/ethguard/internal/sourcecapture"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -21,10 +21,10 @@ const anchorMethodName = "anchor"
 // derived hash separately). Reference admissibility is checked against the
 // invocation's purpose and frozen basis after the round has formed evidence.
 type headAnchorPolicy struct {
-	resolver rpcengine.CorroboratingResolver
+	resolver adjudication.CorroboratingResolver
 }
 
-func (p headAnchorPolicy) ResolveCorroborated(c rpcengine.Corroboration, obs []rpc.Observation) (rpcengine.Outcome, error) {
+func (p headAnchorPolicy) ResolveCorroborated(c adjudication.Corroboration, obs []rpc.Observation) (adjudication.Outcome, error) {
 	d, err := p.resolver.ResolveCorroborated(c, obs)
 	d.Decision = restoreAnchorSourceValue(d.Decision, obs)
 	return d, err
@@ -66,11 +66,11 @@ func blockRefFromDecision(d rpc.Decision) (string, uint64, error) {
 // the service supplies the construction-time rule and a fresh invocation.
 type ReferenceService struct {
 	stage *ReferenceStage
-	rule  rpcengine.Corroboration
+	rule  adjudication.Corroboration
 }
 
 // NewReferenceService builds a reference query service over the shared stage.
-func NewReferenceService(stage *ReferenceStage, rule rpcengine.Corroboration) *ReferenceService {
+func NewReferenceService(stage *ReferenceStage, rule adjudication.Corroboration) *ReferenceService {
 	return &ReferenceService{stage: stage, rule: rule}
 }
 
@@ -78,7 +78,7 @@ func NewReferenceService(stage *ReferenceStage, rule rpcengine.Corroboration) *R
 // Other moving levels use ReferenceForTag and retain their requested tag.
 // Freshness is per call, with the pool's current voting membership frozen.
 func (s *ReferenceService) Reference(ctx context.Context) (rpc.ReferenceEvidence, error) {
-	return s.establish(ctx, rpc.ReferenceLatest, rpcengine.ReferencePurposeStandaloneAnchor)
+	return s.establish(ctx, rpc.ReferenceLatest, adjudication.ReferencePurposeStandaloneAnchor)
 }
 
 // ReferenceForTag establishes the reference for exactly the requested tag.
@@ -88,13 +88,13 @@ func (s *ReferenceService) ReferenceForTag(ctx context.Context, tag string) (rpc
 	if tag == "" || tag == string(rpc.ReferenceLatest) {
 		return s.Reference(ctx)
 	}
-	return s.establish(ctx, rpc.ReferenceKindForTag(tag), rpcengine.ReferencePurposeStandaloneAnchor)
+	return s.establish(ctx, rpc.ReferenceKindForTag(tag), adjudication.ReferencePurposeStandaloneAnchor)
 }
 
 // establish runs the shared stage on a fresh invocation with the current
 // members and this service's fixed rule. The stage returns its evidence
 // beside the error, preserving partial evidence from failed rounds.
-func (s *ReferenceService) establish(ctx context.Context, kind rpc.ReferenceKind, purpose rpcengine.ReferencePurpose) (rpc.ReferenceEvidence, error) {
+func (s *ReferenceService) establish(ctx context.Context, kind rpc.ReferenceKind, purpose adjudication.ReferencePurpose) (rpc.ReferenceEvidence, error) {
 	refs := s.stage.memberRefs()
 	evidence, err := s.stage.establish(ctx, facadeInvocation(ctx, refs, s.rule), rpc.ReferenceRequest{Kind: kind}, purpose)
 	if err != nil {
@@ -115,10 +115,10 @@ func (s *ReferenceService) establish(ctx context.Context, kind rpc.ReferenceKind
 // establish round. When the operation's context carries a material
 // collector, the round's raw responses record into it — the establishment
 // is this call's material like any other source round.
-func facadeInvocation(ctx context.Context, refs []rpc.SourceRef, snap rpcengine.Corroboration) rpcengine.Invocation {
-	opts := []rpcengine.InvocationOption(nil)
+func facadeInvocation(ctx context.Context, refs []rpc.SourceRef, snap adjudication.Corroboration) adjudication.Invocation {
+	opts := []adjudication.InvocationOption(nil)
 	if collector := sourcecapture.CollectorFromContext(ctx); collector != nil {
-		opts = []rpcengine.InvocationOption{rpcengine.WithInvocationCapture(collector)}
+		opts = []adjudication.InvocationOption{adjudication.WithInvocationCapture(collector)}
 	}
-	return rpcengine.NewInvocation(rpcengine.NewInvocationID(), rpcengine.FreezeBasis(refs, snap), opts...)
+	return adjudication.NewInvocation(adjudication.NewInvocationID(), adjudication.FreezeBasis(refs, snap), opts...)
 }

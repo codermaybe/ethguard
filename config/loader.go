@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/codermaybe/ethguard/internal/endpoint"
+	"github.com/codermaybe/ethguard/internal/sources/endpoint"
 
 	"gopkg.in/yaml.v3"
 )

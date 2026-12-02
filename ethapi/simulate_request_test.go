@@ -7,9 +7,9 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethcodec"
-	"github.com/codermaybe/ethguard/internal/spec"
-	"github.com/codermaybe/ethguard/internal/spec/conformance"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
+	"github.com/codermaybe/ethguard/internal/rpcschema/conformance"
+	"github.com/codermaybe/ethguard/internal/rpcschema/spec"
 )
 
 func TestSimulateGeneratedRequestsPreserveAllOfficialPayloads(t *testing.T) {
@@ -58,7 +58,7 @@ func TestSimulateGeneratedRequestsPreserveAllOfficialPayloads(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				equal, err := ethcodec.JSONValuesEqual(raw, encoded)
+				equal, err := codec.JSONValuesEqual(raw, encoded)
 				if err != nil || !equal {
 					t.Fatalf("official payload changed: %s -> %s (%v)", raw, encoded, err)
 				}
@@ -130,7 +130,7 @@ func TestSimulateRequestPresenceConstraintsAndUnknownSafety(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		equal, err := ethcodec.JSONValuesEqual(json.RawMessage(raw), out)
+		equal, err := codec.JSONValuesEqual(json.RawMessage(raw), out)
 		if err != nil || !equal {
 			t.Fatalf("request changed: %s -> %s (%v)", raw, out, err)
 		}
@@ -187,7 +187,7 @@ func TestSimulateReferencePreservesHashIdentityAndClosedObjectForms(t *testing.T
 		if err != nil {
 			t.Fatal(err)
 		}
-		equal, err := ethcodec.JSONValuesEqual(json.RawMessage(raw), out)
+		equal, err := codec.JSONValuesEqual(json.RawMessage(raw), out)
 		if err != nil || !equal {
 			t.Fatalf("reference identity changed: %s -> %s (%v)", raw, out, err)
 		}

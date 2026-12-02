@@ -9,11 +9,11 @@ import (
 	"strings"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethcodec"
-	"github.com/codermaybe/ethguard/internal/ethobject/calculation"
 	"github.com/codermaybe/ethguard/internal/ethobject/log"
-	"github.com/codermaybe/ethguard/internal/ethprotocol"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
+	"github.com/codermaybe/ethguard/internal/protocol"
+	"github.com/codermaybe/ethguard/internal/protocol/fromrpc"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 )
 
 // Receipt projection follows the audited generated model's member inventory.
@@ -39,7 +39,7 @@ func EncodeBlock(value json.RawMessage) (json.RawMessage, error) {
 		return nil, fmt.Errorf("receipt JSON: %w", err)
 	}
 	trimmed := bytes.TrimSpace(value)
-	if ethcodec.IsJSONNull(trimmed) {
+	if codec.IsJSONNull(trimmed) {
 		return json.RawMessage("null"), nil
 	}
 	var rows []json.RawMessage
@@ -48,7 +48,7 @@ func EncodeBlock(value json.RawMessage) (json.RawMessage, error) {
 	}
 	encoded := make([]json.RawMessage, len(rows))
 	for i, row := range rows {
-		if ethcodec.IsJSONNull(row) {
+		if codec.IsJSONNull(row) {
 			return nil, fmt.Errorf("block receipts[%d]: null receipt", i)
 		}
 		var err error
@@ -57,7 +57,7 @@ func EncodeBlock(value json.RawMessage) (json.RawMessage, error) {
 			return nil, fmt.Errorf("block receipts[%d]: %w", i, err)
 		}
 	}
-	return ethcodec.MarshalNoEscape(encoded)
+	return codec.MarshalNoEscape(encoded)
 }
 
 // Encode checks one eth_getTransactionReceipt result and returns the canonical
@@ -97,14 +97,14 @@ func encodeJSONChecked(value json.RawMessage) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ethcodec.MarshalNoEscape(out)
+	return codec.MarshalNoEscape(out)
 }
 
 // prepareJSONChecked retains the generated value after all receipt checks.
 // The caller must have validated these unmodified bytes or their enclosure.
 func prepareJSONChecked(value json.RawMessage) (*ethapi.Receipt, error) {
 	trimmed := bytes.TrimSpace(value)
-	if ethcodec.IsJSONNull(trimmed) {
+	if codec.IsJSONNull(trimmed) {
 		return nil, nil
 	}
 	var fields map[string]json.RawMessage
@@ -126,18 +126,18 @@ func prepareJSONChecked(value json.RawMessage) (*ethapi.Receipt, error) {
 	// The official receipt parser must see the shared encoder's log objects,
 	// not a separate interpretation of the upstream logs. In particular, the
 	// existing log contract treats blockTimestamp:null as omission.
-	canonicalLogs, err := ethcodec.MarshalNoEscape(logs)
+	canonicalLogs, err := codec.MarshalNoEscape(logs)
 	if err != nil {
 		return nil, err
 	}
 	candidate := make(map[string]json.RawMessage, len(receiptFields)+1)
 	for _, name := range receiptFields {
 		if raw, present := fields[name]; present {
-			candidate[name] = ethcodec.FoldHexSpelling(raw)
+			candidate[name] = codec.FoldHexSpelling(raw)
 		}
 	}
 	candidate["logs"] = canonicalLogs
-	checked, err := ethcodec.MarshalNoEscape(candidate)
+	checked, err := codec.MarshalNoEscape(candidate)
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +167,7 @@ func prepareJSONChecked(value json.RawMessage) (*ethapi.Receipt, error) {
 // non-zero, so Encode keeps that tolerance: a zero is an omission, not a
 // claim about a different transaction. Without it this step would silently
 // turn a Corroborated receipt into an encoding fault.
-var zeroHash = ethprotocol.Hash{}.Hex()
+var zeroHash = protocol.Hash{}.Hex()
 
 // checkLogBindings binds every log to the receipt that carries it. Both sides
 // are already canonical, so a mismatch is a source disagreeing with itself
@@ -188,9 +188,9 @@ func checkLogBindings(logs []ethapi.Log, transactionHash, blockHash string) erro
 // the emitted logsBloom is checked against the value EthGuard ships rather
 // than against a second decoding of the source payload.
 func canonicalBloom(logs []ethapi.Log) string {
-	var bloom ethprotocol.Bloom
-	var address [ethprotocol.AddressLength]byte
-	var topic [ethprotocol.HashLength]byte
+	var bloom protocol.Bloom
+	var address [protocol.AddressLength]byte
+	var topic [protocol.HashLength]byte
 	for _, item := range logs {
 		// The log encoder already proved the exact widths and hex alphabet.
 		// Decode into fixed storage instead of building a second log tree.
@@ -208,17 +208,17 @@ func canonicalBloom(logs []ethapi.Log) string {
 }
 
 // Decoded couples the consensus input with its checked RPC context. Identity,
-// presence and location belong to this object, never to ethprotocol. The same
+// presence and location belong to this object, never to protocol. The same
 // official value supplies canonical JSON and request/commitment binding.
 type Decoded struct {
-	*ethprotocol.Receipt
+	*protocol.Receipt
 	value *ethapi.Receipt
 }
 
 // Decode checks the canonical receipt, its logs and bloom, and its mined
 // identity before returning the private algorithm representation. Root null
 // is handled by the caller's query/event policy and is rejected here.
-func Decode(value json.RawMessage) (*ethprotocol.Receipt, error) {
+func Decode(value json.RawMessage) (*protocol.Receipt, error) {
 	_, r, err := DecodeWithCanonical(value)
 	if err != nil {
 		return nil, err
@@ -244,18 +244,18 @@ func decodeWithCanonicalJSONChecked(value json.RawMessage) (json.RawMessage, *De
 	if err != nil {
 		return nil, nil, err
 	}
-	canonical, err := ethcodec.MarshalNoEscape(native)
+	canonical, err := codec.MarshalNoEscape(native)
 	if err != nil {
 		return nil, nil, err
 	}
 	if native == nil {
 		return nil, nil, fmt.Errorf("receipt: invalid payload")
 	}
-	r, err := calculation.Receipt(*native)
+	r, err := fromrpc.Receipt(*native)
 	if err != nil {
 		return nil, nil, fmt.Errorf("receipt: invalid payload")
 	}
-	if ethprotocol.HexToHash(string(native.TransactionHash)) == (ethprotocol.Hash{}) || ethprotocol.HexToHash(string(native.BlockHash)) == (ethprotocol.Hash{}) {
+	if protocol.HexToHash(string(native.TransactionHash)) == (protocol.Hash{}) || protocol.HexToHash(string(native.BlockHash)) == (protocol.Hash{}) {
 		return nil, nil, fmt.Errorf("receipt: missing transaction or block hash")
 	}
 	return canonical, &Decoded{Receipt: r, value: native}, nil

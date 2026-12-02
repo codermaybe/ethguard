@@ -5,17 +5,17 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/projection"
-	"github.com/codermaybe/ethguard/internal/testkit/coverage"
+	"github.com/codermaybe/ethguard/internal/rpccall/fieldprojection"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/coverage"
 )
 
 func TestCanonicalLogEncoderCoversOfficialPaths(t *testing.T) {
 	paths := coverage.JSONPaths(ethapi.Log{})
-	declared := []projection.StandardField{{Path: "/*"}}
+	declared := []fieldprojection.StandardField{{Path: "/*"}}
 	for _, path := range paths {
-		declared = append(declared, projection.StandardField{Path: "/*" + path})
+		declared = append(declared, fieldprojection.StandardField{Path: "/*" + path})
 	}
-	gaps, err := projection.StandardFieldCoverageGaps("eth_getLogs", declared)
+	gaps, err := fieldprojection.StandardFieldCoverageGaps("eth_getLogs", declared)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -35,7 +35,7 @@
 | --- | --- | --- |
 | `bash scripts/release_candidate.sh` | 固定 SHA 与远端 master 一致、清洁 checkout、版本与远端 tag / Release 不存在检查 | 仅执行远端读取；全部通过才写候选证据与 Actions 输出；API 失败标明资源及排查方向 |
 | `bash scripts/release_check.sh` | 格式、tidy、公开类型与内部协议生成新鲜度、协议提取规则测试、vet、固定版本默认/anvil lint、anvil纯编译、build、全仓 race、可达漏洞扫描 | 不是离线流程；需要 `vuln.go.dev`；不代表完整发布验证 |
-| `bash scripts/lint.sh` | 固定golangci-lint 2.15.0，默认与anvil全仓扫描 | 生产、测试、cmd/testkit、生成器与生成代码全部纳入；没有本地链或provider请求 |
+| `bash scripts/lint.sh` | 固定golangci-lint 2.15.0，默认与anvil全仓扫描 | 生产、测试、`cmd` 与 `internal/verification/testkit`、生成器与生成代码全部纳入；没有本地链或provider请求 |
 | `bash scripts/release_api_diff.sh PREVIOUS_TAG` | 上一已发布版本与当前整模块公共 API 对比，包含删除的包 | `release-evidence/`；API 变化仅报告，工具、下载与导出错误失败 |
 | `bash scripts/release_build.sh` | GoReleaser snapshot、18 个产物校验、6 个本机入口 `-h` smoke | 成功才删除新建的 `dist`；失败保留；拒绝覆盖原有目录 |
 | `bash scripts/release_build.sh --keep-artifacts` | 相同构建验证，但保留候选产物 | 工作流在归档后清理 |

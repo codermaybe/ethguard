@@ -4,8 +4,8 @@ import (
 	"fmt"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethobject/calculation"
-	"github.com/codermaybe/ethguard/internal/ethprotocol"
+	"github.com/codermaybe/ethguard/internal/protocol"
+	"github.com/codermaybe/ethguard/internal/protocol/fromrpc"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -51,19 +51,19 @@ func DeclaredHash(tx *ethapi.Transaction) (ethapi.Hash, error) {
 // caller-constructed public struct. This entry adds no JSON parsing or admission
 // checks. Failures retain the response-error classification; caller-input
 // boundaries must re-attribute them to ErrInvalidRequest.
-func PayloadFromValue(checked ethapi.Transaction) (*ethprotocol.Transaction, error) {
+func PayloadFromValue(checked ethapi.Transaction) (*protocol.Transaction, error) {
 	declared, err := DeclaredHash(&checked)
 	if err != nil {
 		return nil, fmt.Errorf("%w: transaction payload: %w", rpc.ErrMalformedResponse, err)
 	}
-	tx, err := calculation.Transaction(checked)
+	tx, err := fromrpc.Transaction(checked)
 	if err != nil {
 		return nil, fmt.Errorf("%w: transaction payload: %w", rpc.ErrMalformedResponse, err)
 	}
 	if !querySignaturePresent(tx) {
 		return nil, fmt.Errorf("%w: transaction without signature", rpc.ErrMalformedResponse)
 	}
-	computed, matches := matchPayloadHash(tx, ethprotocol.HexToHash(string(declared)))
+	computed, matches := matchPayloadHash(tx, protocol.HexToHash(string(declared)))
 	if !matches {
 		return nil, fmt.Errorf("%w: wire hash %s disagrees with computed transaction hash %s",
 			rpc.ErrMalformedResponse, declared, computed)
@@ -71,7 +71,7 @@ func PayloadFromValue(checked ethapi.Transaction) (*ethprotocol.Transaction, err
 	return tx, nil
 }
 
-func querySignaturePresent(tx *ethprotocol.Transaction) bool {
+func querySignaturePresent(tx *protocol.Transaction) bool {
 	_, r, s := tx.RawSignatureValues()
 	return r != nil && s != nil && r.Sign() != 0 && s.Sign() != 0
 }
@@ -79,7 +79,7 @@ func querySignaturePresent(tx *ethprotocol.Transaction) bool {
 // matchPayloadHash consumes a declaration whose representation grammar has
 // already been checked by the entry's constructor or exact-key wire gate.
 // Returning the computed identity keeps diagnostics from hashing it again.
-func matchPayloadHash(tx *ethprotocol.Transaction, declared ethprotocol.Hash) (ethprotocol.Hash, bool) {
+func matchPayloadHash(tx *protocol.Transaction, declared protocol.Hash) (protocol.Hash, bool) {
 	computed := tx.Hash()
 	return computed, declared == computed
 }

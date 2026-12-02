@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/codermaybe/ethguard/internal/transport/jsonrpc/streamrpc"
-	"github.com/codermaybe/ethguard/internal/transport/wss/adapters/native"
+	"github.com/codermaybe/ethguard/internal/sources/transport/jsonrpc/streamrpc"
+	"github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/native"
 )
 
 const captureSchema = "ethguard.wss-provider-evidence/v1"

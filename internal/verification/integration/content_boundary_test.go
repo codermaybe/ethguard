@@ -12,8 +12,8 @@ import (
 
 	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/diag/rpcsample"
-	"github.com/codermaybe/ethguard/internal/methods"
+	"github.com/codermaybe/ethguard/internal/diagnostics/rpcsample"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -129,7 +129,7 @@ func TestTypedLogsNullIsMalformed(t *testing.T) {
 
 func sampleResult(t *testing.T, requestID string) json.RawMessage {
 	t.Helper()
-	_, records, err := rpcsample.LoadBatch(filepath.Join("..", "..", "..", "internal", "diag", "rpcsample", "testdata", "block-receipt-tx", "2026-09-23"))
+	_, records, err := rpcsample.LoadBatch(filepath.Join("..", "..", "diagnostics", "rpcsample", "testdata", "block-receipt-tx", "2026-09-23"))
 	if err != nil {
 		t.Fatal(err)
 	}

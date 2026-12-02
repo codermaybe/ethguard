@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/codermaybe/ethguard/internal/methods"
-	"github.com/codermaybe/ethguard/internal/rpcengine"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -62,7 +62,7 @@ func TestReviewDecoratedMethods(t *testing.T) {
 }
 
 func TestReviewDuplicateObservationCannotCorroborate(t *testing.T) {
-	p := rpcengine.Strict(rpc.CanonicalJSON, rpcengine.WithQuorum(2))
+	p := adjudication.Strict(rpc.CanonicalJSON, adjudication.WithQuorum(2))
 	source := rpc.SourceRef{ID: "same", Name: "same", URL: "https://same.example"}
 	obs := rpc.Observation{Attempted: true, Source: source, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x1"`)}}}
 	d, err := p.Resolve([]rpc.Observation{obs, obs})

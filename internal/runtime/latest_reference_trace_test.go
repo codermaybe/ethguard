@@ -1,7 +1,7 @@
 package runtime
 
 import (
-	"github.com/codermaybe/ethguard/internal/rpcengine"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 
 	"context"
 	"encoding/json"
@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/codermaybe/ethguard/internal/aggregator"
-	"github.com/codermaybe/ethguard/internal/methods"
-	"github.com/codermaybe/ethguard/internal/pool"
-	nativehttp "github.com/codermaybe/ethguard/internal/transport/http"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
+	"github.com/codermaybe/ethguard/internal/rpccall/read"
+	"github.com/codermaybe/ethguard/internal/sources/pool"
+	nativehttp "github.com/codermaybe/ethguard/internal/sources/transport/http"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
@@ -40,11 +40,11 @@ func tracePool(t *testing.T, nodes []*rpctest.Node) *pool.Pool {
 // continue with — so the recorded invocation carries the frozen basis and
 // the no-reference-yet state the validate-time observation used to pin.
 type traceRecorder struct {
-	inner aggregator.ReferenceStage
+	inner read.ReferenceStage
 
 	mu          sync.Mutex
 	events      []string
-	invocations []rpcengine.Invocation
+	invocations []adjudication.Invocation
 	kinds       []rpc.ReferenceKind
 }
 
@@ -55,7 +55,7 @@ func (r *traceRecorder) observe(ctx context.Context, req rpc.Request) (rpc.Reque
 	return req, nil
 }
 
-func (r *traceRecorder) Establish(ctx context.Context, invocation rpcengine.Invocation, request rpc.ReferenceRequest) (*rpc.ReferenceEvidence, error) {
+func (r *traceRecorder) Establish(ctx context.Context, invocation adjudication.Invocation, request rpc.ReferenceRequest) (*rpc.ReferenceEvidence, error) {
 	r.mu.Lock()
 	r.events = append(r.events, "establish")
 	r.invocations = append(r.invocations, invocation)
@@ -64,17 +64,17 @@ func (r *traceRecorder) Establish(ctx context.Context, invocation rpcengine.Invo
 	return r.inner.Establish(ctx, invocation, request)
 }
 
-func (r *traceRecorder) trace() ([]string, []rpcengine.Invocation, []rpc.ReferenceKind) {
+func (r *traceRecorder) trace() ([]string, []adjudication.Invocation, []rpc.ReferenceKind) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]string(nil), r.events...),
-		append([]rpcengine.Invocation(nil), r.invocations...),
+		append([]adjudication.Invocation(nil), r.invocations...),
 		append([]rpc.ReferenceKind(nil), r.kinds...)
 }
 
-func mustCorroboration(t *testing.T, mode rpc.CorroborationMode, floor int) rpcengine.Corroboration {
+func mustCorroboration(t *testing.T, mode rpc.CorroborationMode, floor int) adjudication.Corroboration {
 	t.Helper()
-	shared, err := rpcengine.NewCorroboration(mode, floor)
+	shared, err := adjudication.NewCorroboration(mode, floor)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func mustCorroboration(t *testing.T, mode rpc.CorroborationMode, floor int) rpce
 // traceAggregator builds the composed read pipeline for the trace fixtures:
 // the compiled balance plan with a Prepare hook recording the invocation,
 // registered beside the recording establishment stage.
-func traceAggregator(t *testing.T, p *pool.Pool) (*aggregator.Aggregator, *traceRecorder) {
+func traceAggregator(t *testing.T, p *pool.Pool) (*read.Aggregator, *traceRecorder) {
 	t.Helper()
 	bundle, err := Build(Inputs{
 		Pool:           p,
@@ -101,9 +101,9 @@ func traceAggregator(t *testing.T, p *pool.Pool) (*aggregator.Aggregator, *trace
 	}
 	recorded := &traceRecorder{inner: bundle.reference.stage}
 	plan.Prepare = recorded.observe
-	return aggregator.New(p, mustCorroboration(t, rpc.CorroborationMajority, 2), aggregator.WithPlans(map[string]rpcengine.ReadPlan{
+	return read.New(p, mustCorroboration(t, rpc.CorroborationMajority, 2), read.WithPlans(map[string]adjudication.ReadPlan{
 		methods.MethodGetBalance: plan,
-	}), aggregator.WithCollectTimeout(2*time.Second), aggregator.WithReferenceStage(recorded)), recorded
+	}), read.WithCollectTimeout(2*time.Second), read.WithReferenceStage(recorded)), recorded
 }
 
 // The trace fixture for a latest moving-tag read: one invocation ID shared by

@@ -9,10 +9,10 @@ import (
 	"strings"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethcodec"
-	"github.com/codermaybe/ethguard/internal/ethobject/calculation"
-	"github.com/codermaybe/ethguard/internal/ethprotocol"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
+	"github.com/codermaybe/ethguard/internal/protocol"
+	"github.com/codermaybe/ethguard/internal/protocol/fromrpc"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 )
 
 // The explicit Header projection follows the generated model's JSON tags.
@@ -56,17 +56,17 @@ func Projection(raw json.RawMessage) (json.RawMessage, error) {
 	if err := json.Unmarshal(raw, &source); err != nil || source == nil {
 		return nil, fmt.Errorf("header: expected object")
 	}
-	return ethcodec.MarshalNoEscape(projectFields(source))
+	return codec.MarshalNoEscape(projectFields(source))
 }
 
 func projectFields(source map[string]json.RawMessage) map[string]json.RawMessage {
 	out := make(map[string]json.RawMessage)
 	for _, name := range fields {
 		value, present := source[name]
-		if !present || (optional(name) && ethcodec.IsJSONNull(value)) {
+		if !present || (optional(name) && codec.IsJSONNull(value)) {
 			continue
 		}
-		out[name] = ethcodec.FoldHexSpelling(value)
+		out[name] = codec.FoldHexSpelling(value)
 	}
 	return out
 }
@@ -92,7 +92,7 @@ func optional(name string) bool {
 // hash. Explicit scalar spelling folding runs before the generated check and native protocol projection,
 // so valid JSON escapes and equivalent scalar spellings remain transparent.
 // A Header has no uncle payload; a historical nonempty uncle root is valid.
-func Decode(raw json.RawMessage) (*ethprotocol.Header, error) {
+func Decode(raw json.RawMessage) (*protocol.Header, error) {
 	_, head, err := prepare(raw)
 	return head, err
 }
@@ -100,12 +100,12 @@ func Decode(raw json.RawMessage) (*ethprotocol.Header, error) {
 // DecodeWithCanonical returns both products of the same original-header
 // check. Block admission can reuse the canonical projection without checking
 // the source hash and parsing the header again.
-func DecodeWithCanonical(raw json.RawMessage) (json.RawMessage, *ethprotocol.Header, error) {
+func DecodeWithCanonical(raw json.RawMessage) (json.RawMessage, *protocol.Header, error) {
 	value, head, err := prepare(raw)
 	if err != nil {
 		return nil, nil, err
 	}
-	canonical, err := ethcodec.MarshalNoEscape(value)
+	canonical, err := codec.MarshalNoEscape(value)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -127,7 +127,7 @@ func DecodeValue(raw json.RawMessage) (*ethapi.Header, error) {
 	return value, err
 }
 
-func prepare(raw json.RawMessage) (*ethapi.Header, *ethprotocol.Header, error) {
+func prepare(raw json.RawMessage) (*ethapi.Header, *protocol.Header, error) {
 	if err := jsonsafe.Validate(raw); err != nil {
 		return nil, nil, fmt.Errorf("header JSON: %w", err)
 	}
@@ -137,11 +137,11 @@ func prepare(raw json.RawMessage) (*ethapi.Header, *ethprotocol.Header, error) {
 	}
 	// Retain the source declaration before any algorithm representation is
 	// constructed. The projection folds spelling before schema validation.
-	declared, err := ethcodec.ValidateWireFixedHex(source["hash"], 64, "hash")
+	declared, err := codec.ValidateWireFixedHex(source["hash"], 64, "hash")
 	if err != nil {
 		return nil, nil, fmt.Errorf("header hash: %w", err)
 	}
-	projected, err := ethcodec.MarshalNoEscape(projectFields(source))
+	projected, err := codec.MarshalNoEscape(projectFields(source))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -149,11 +149,11 @@ func prepare(raw json.RawMessage) (*ethapi.Header, *ethprotocol.Header, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("header: %w", err)
 	}
-	head, err := calculation.Header(value)
+	head, err := fromrpc.Header(value)
 	if err != nil {
 		return nil, nil, fmt.Errorf("header: invalid payload: %w", err)
 	}
-	if ethprotocol.HexToHash(declared) != head.Hash() {
+	if protocol.HexToHash(declared) != head.Hash() {
 		return nil, nil, fmt.Errorf("header: wire hash disagrees with computed header hash")
 	}
 	return &value, head, nil

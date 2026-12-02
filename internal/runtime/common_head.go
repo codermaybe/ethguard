@@ -8,12 +8,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/codermaybe/ethguard/internal/aggregator"
+	"github.com/codermaybe/ethguard/internal/chainpath"
 	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
-	"github.com/codermaybe/ethguard/internal/pool"
-	"github.com/codermaybe/ethguard/internal/reference"
-	"github.com/codermaybe/ethguard/internal/rpcengine"
-	"github.com/codermaybe/ethguard/internal/sourcecapture"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/rpccall/read"
+	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
+	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -24,36 +24,36 @@ const maxReferenceAncestors = 256
 
 type commonHeadRound struct {
 	emissions []pool.Emission
-	tips      map[string]reference.PathNode
-	objects   map[string]reference.PathNode
-	target    reference.PathNode
+	tips      map[string]chainpath.PathNode
+	objects   map[string]chainpath.PathNode
+	target    chainpath.PathNode
 	found     bool
 	err       error
 }
 
 // decodeReferenceNode uses the audited header owner, including its commitment
 // check. Bare number/hash identities cannot establish ancestry or a new pin.
-func decodeReferenceNode(raw json.RawMessage) (reference.PathNode, error) {
+func decodeReferenceNode(raw json.RawMessage) (chainpath.PathNode, error) {
 	_, header, err := objectheader.DecodeWithCanonical(raw)
 	if err != nil {
-		return reference.PathNode{}, fmt.Errorf("%w: reference header: %v", rpc.ErrMalformedResponse, err)
+		return chainpath.PathNode{}, fmt.Errorf("%w: reference header: %v", rpc.ErrMalformedResponse, err)
 	}
 	if !header.Number.IsUint64() {
-		return reference.PathNode{}, fmt.Errorf("%w: reference height exceeds uint64", rpc.ErrMalformedResponse)
+		return chainpath.PathNode{}, fmt.Errorf("%w: reference height exceeds uint64", rpc.ErrMalformedResponse)
 	}
-	return reference.PathNode{Number: header.Number.Uint64(), Hash: header.Hash().Hex(), ParentHash: header.ParentHash.Hex()}, nil
+	return chainpath.PathNode{Number: header.Number.Uint64(), Hash: header.Hash().Hex(), ParentHash: header.ParentHash.Hex()}, nil
 }
 
 // collectCommon drives IO only. The independent reference module owns path
 // traversal and highest-supported selection; it has no pool or method imports.
-func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*pool.Source, snap rpcengine.Corroboration, tag string) commonHeadRound {
-	r := commonHeadRound{emissions: make([]pool.Emission, len(members)), tips: make(map[string]reference.PathNode), objects: make(map[string]reference.PathNode)}
+func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*pool.Source, snap adjudication.Corroboration, tag string) commonHeadRound {
+	r := commonHeadRound{emissions: make([]pool.Emission, len(members)), tips: make(map[string]chainpath.PathNode), objects: make(map[string]chainpath.PathNode)}
 	ids := make([]string, len(members))
 	indexes := make(map[string]int, len(members))
 	for i, src := range members {
 		ids[i], indexes[src.ID()], r.emissions[i] = src.ID(), i, pool.Emission{Src: src}
 	}
-	stream, err := e.pool.StreamVoting(ctx, "eth_getBlockByNumber", []any{tag, false}, pool.CollectOptions{Sources: members, Timeout: e.timeout, TipFreshness: referenceTipFreshness(tag), DeferHealth: true})
+	stream, err := e.pool.StreamMemberResponses(ctx, "eth_getBlockByNumber", []any{tag, false}, pool.CollectOptions{Sources: members, Timeout: e.timeout, TipFreshness: referenceTipFreshness(tag), DeferHealth: true})
 	if err != nil {
 		r.err = err
 		return r
@@ -91,17 +91,17 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 		if snap.Mode == rpc.CorroborationUnanimity {
 			need = max(need, len(r.tips))
 		}
-		r.target, r.found = reference.HighestSupported(ids, need, func(id string) []reference.PathNode {
+		r.target, r.found = chainpath.HighestSupported(ids, need, func(id string) []chainpath.PathNode {
 			tip, ok := r.tips[id]
 			if !ok {
 				return nil
 			}
-			return reference.Path(tip, r.objects)
-		}, func(n reference.PathNode) (string, uint64) { return n.Hash, n.Number })
+			return chainpath.Path(tip, r.objects)
+		}, func(n chainpath.PathNode) (string, uint64) { return n.Hash, n.Number })
 		return r.found
 	}
 	type lookupResult struct {
-		node reference.PathNode
+		node chainpath.PathNode
 		err  error
 	}
 	lookupCtx, stopLookup := context.WithCancel(ctx)
@@ -135,14 +135,14 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 			break
 		}
 		if !active && len(r.tips) >= required && queries < maxReferenceAncestors && !strings.HasPrefix(tag, "0x") {
-			var frontier reference.PathNode
+			var frontier chainpath.PathNode
 			found := false
 			for _, id := range ids {
 				tip, ok := r.tips[id]
 				if !ok {
 					continue
 				}
-				path := reference.Path(tip, r.objects)
+				path := chainpath.Path(tip, r.objects)
 				last := path[len(path)-1]
 				if last.Number == 0 || last.ParentHash == "" || tried[last.ParentHash] {
 					continue
@@ -155,7 +155,7 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 				tried[frontier.ParentHash] = true
 				queries++
 				active = true
-				go func(frontier reference.PathNode) {
+				go func(frontier chainpath.PathNode) {
 					node, err := e.lookupParent(lookupCtx, members, frontier)
 					lookup <- lookupResult{node: node, err: err}
 				}(frontier)
@@ -204,12 +204,12 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 // commonOutcome judges the actual tip observations. It never substitutes an
 // ancestor response for the source's original wire answer. The path witnesses
 // separately explain why a higher tip supports the selected ancestor.
-func commonOutcome(r commonHeadRound, snap rpcengine.Corroboration) (rpcengine.Outcome, []rpc.ReferencePath, error) {
+func commonOutcome(r commonHeadRound, snap adjudication.Corroboration) (adjudication.Outcome, []rpc.ReferencePath, error) {
 	obs := make([]rpc.Observation, len(r.emissions))
 	for i, emission := range r.emissions {
-		obs[i] = aggregator.ObservationFromEmission(emission)
+		obs[i] = read.ObservationFromEmission(emission)
 	}
-	outcome := rpcengine.UnassessedOutcome(obs)
+	outcome := adjudication.UnassessedOutcome(obs)
 	if !r.found {
 		return outcome, nil, r.err
 	}
@@ -227,7 +227,7 @@ func commonOutcome(r commonHeadRound, snap rpcengine.Corroboration) (rpcengine.O
 		if !valid {
 			continue
 		}
-		path := reference.Path(tip, r.objects)
+		path := chainpath.Path(tip, r.objects)
 		witness := rpc.ReferencePath{Source: input.Source, TipHeight: tip.Number}
 		var atHeight string
 		for _, node := range path {
@@ -261,7 +261,7 @@ func commonOutcome(r commonHeadRound, snap rpcengine.Corroboration) (rpcengine.O
 		}
 	}
 	if err := outcome.Validate(obs); err != nil {
-		return rpcengine.UnassessedOutcome(obs), nil, errors.Join(rpc.ErrInvalidOutcome, err)
+		return adjudication.UnassessedOutcome(obs), nil, errors.Join(rpc.ErrInvalidOutcome, err)
 	}
 	outcome.ProjectSources(obs)
 	return outcome, paths, nil
@@ -271,11 +271,11 @@ func commonOutcome(r commonHeadRound, snap rpcengine.Corroboration) (rpcengine.O
 // consume the complete operation budget while another has the needed object.
 // Every attempt is joined before returning and all object identities are
 // checked against the already verified child commitment.
-func (e *StrictHeadEstablishment) lookupParent(ctx context.Context, members []*pool.Source, child reference.PathNode) (reference.PathNode, error) {
+func (e *StrictHeadEstablishment) lookupParent(ctx context.Context, members []*pool.Source, child chainpath.PathNode) (chainpath.PathNode, error) {
 	attempt, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	type result struct {
-		node reference.PathNode
+		node chainpath.PathNode
 		err  error
 	}
 	completed := make(chan result, len(members))
@@ -289,7 +289,7 @@ func (e *StrictHeadEstablishment) lookupParent(ctx context.Context, members []*p
 				}
 				capture.Record("dependency", "eth_getBlockByHash", src.Ref(), raw, message)
 			}
-			var node reference.PathNode
+			var node chainpath.PathNode
 			if err == nil {
 				node, err = decodeReferenceNode(raw)
 			}
@@ -299,7 +299,7 @@ func (e *StrictHeadEstablishment) lookupParent(ctx context.Context, members []*p
 			completed <- result{node, err}
 		}(src)
 	}
-	var selected reference.PathNode
+	var selected chainpath.PathNode
 	var fault error
 	found := false
 	for range members {
@@ -314,5 +314,5 @@ func (e *StrictHeadEstablishment) lookupParent(ctx context.Context, members []*p
 	if found {
 		return selected, nil
 	}
-	return reference.PathNode{}, fault
+	return chainpath.PathNode{}, fault
 }

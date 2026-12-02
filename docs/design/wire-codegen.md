@@ -12,25 +12,25 @@ flowchart LR
   M[唯一 Manifest] --> E[原始提取 builder]
   U --> E
   E --> B
-  B --> R[executionapi.Read 有效定义]
+  B --> R[rpcschema.Read 有效定义]
   O[审定 Overlay] --> R
-  R --> W[wiregen 编译器]
+  R --> W[rpcschema/gen 编译器]
   M --> W
   W --> G[ethapi Go + audit]
   G --> C[运行时消费者与独立行为测试]
 ```
 
-Manifest 同时驱动提取和编译，是二者共用的构建输入。`executionapi.ReadOriginal()` 验证原始材料身份；`Read()` 在其上原子应用 Overlay。显式 `ReadOriginalFrom(fs.FS)`／`ReadFrom(fs.FS)` 使用相同装配逻辑处理候选目录，不加载 Manifest，不反读 `types.audit.json`。`LoadManifest` 仅由离线工具和测试消费，没有生产初始化加载路径。
+Manifest 同时驱动提取和编译，是二者共用的构建输入。`rpcschema.ReadOriginal()` 验证原始材料身份；`Read()` 在其上原子应用 Overlay。显式 `ReadOriginalFrom(fs.FS)`／`ReadFrom(fs.FS)` 使用相同装配逻辑处理候选目录，不加载 Manifest，不反读 `types.audit.json`。`LoadManifest` 仅由离线工具和测试消费，没有生产初始化加载路径。
 
 固定 pin `981aa66d79364be8322a9c358aaf0a571cca0873` 的完整库存为 93 个官方方法；当前 Manifest 收录 31 个结果和 51 个 `eth_`／`net_` 请求描述。`net_listening`、`net_peerCount` 和原先遗漏的三个 eth 方法都有该 commit 的官方定义，不存在 supplements／project-contract 例外。`eth_getTransactionByBlockHashAndIndex` 的非 null 子模型复用 `BlockTransaction`，根保留未找到时的 null；不能复制独立 by-hash 查询的 pending 字段修正。
 
 四种状态分开证明：上游存在由完整 inventory 证明；已收录由提取物与 Manifest 证明；已生成由编译产物和 audit 证明；运行时已消费由下游实际方法、对象及 typed 入口行为测试证明。Header 模型和尚未实现的方法可以处于不同状态，不能以强行集合全等掩盖合法差异。
 
-允许的依赖为 `methods/ethobject → ethapi → ethcodec`。wiregen 不导入 methods、执行引擎或客户端，ethcodec 不导入 ethapi。运行期 mask／projection 可以读取有效参考定义，但不把 schema 解释器塞进请求执行路径。生成物不承担投票、信任判断或业务绑定。
+允许的依赖为 `rpccall/methods、ethobject → ethapi → rpcschema/codec`。`rpcschema/gen` 不导入 methods、执行引擎或客户端，`rpcschema/codec` 不导入 ethapi。运行期 mask／projection 可以读取有效参考定义，但不把 schema 解释器塞进请求执行路径。生成物不承担投票、信任判断或业务绑定。
 
 ## 唯一 Manifest 与忠实编译
 
-[`internal/executionapi/manifest.json`](../../internal/executionapi/manifest.json) 是唯一人写的生成选择和命名合同：
+[`internal/rpcschema/manifest.json`](../../internal/rpcschema/manifest.json) 是唯一人写的生成选择和命名合同：
 
 | 字段 | 责任 |
 | --- | --- |
@@ -49,7 +49,7 @@ Manifest 的未知字段、重复条目、路径丢失／子分支漂移、未�
 
 编译器要求完整、非空的上游 inventory，并用 `requestInventoryPrefixes` 从库存计算期望请求集，与实际 requests 严格互锁；缺失／额外请求、零命中或被其他前缀完全涵盖的冗余前缀均失败。修改 Manifest 范围后必须重新提取，不能让旧库存继续通过生成。
 
-`internal/wiregen` 是唯一离线编译器，`go generate ./ethapi` 与新鲜度门使用同一入口。它使用有序 schema 模型及 Jennifer 结构化输出，保留 required、nullable、组合、对象开放性、精确数值和所有已支持约束。不支持或无法忠实表达的约束直接报错，不能降级为宽松 Go 类型，也不能标记“由运行时保证”后放行。已删除 methods.list、requestRoots 硬编码切片和编译器内手写命名／别名／字段序表。
+`internal/rpcschema/gen` 是唯一离线编译器，`go generate ./ethapi` 与新鲜度门使用同一入口。它使用有序 schema 模型及 Jennifer 结构化输出，保留 required、nullable、组合、对象开放性、精确数值和所有已支持约束。不支持或无法忠实表达的约束直接报错，不能降级为宽松 Go 类型，也不能标记“由运行时保证”后放行。已删除 methods.list、requestRoots 硬编码切片和编译器内手写命名／别名／字段序表。
 
 `ethapi/types.gen.go` 与 `types.audit.json` 都是可再生产物，不是修正入口。普通生成离线运行；同一输入应得到字节一致的 Go 和 audit。来源、Overlay 或 Manifest 变化后都必须重生成并执行独立行为验证。
 
@@ -83,7 +83,7 @@ AccessList 准备层继续消费 provider 的别名、扩展投影、null 折合
 
 | 层 | 修改对象与时机 | 归属 |
 | --- | --- | --- |
-| 标准勘误（Spec Errata） | 构建／初始化固定参考数据时，对特定请求或结果 schema 应用审核过的 JSON Patch | `internal/spec/errata/*.json` 与 `internal/executionapi` |
+| 标准勘误（Spec Errata） | 构建／初始化固定参考数据时，对特定请求或结果 schema 应用审核过的 JSON Patch | `internal/rpcschema/spec/errata/*.json` 与 `internal/rpcschema` |
 | 前置生态兼容 | 实际请求或来源响应，按已知字段及同源上下文形成候选 | 公开入口、各方法及共享对象 owner |
 | 通用生成器 | 忠实翻译有效 schema，支持标准关键字 | Jennifer generator，不包含方法语义修正 |
 | 附属及原始证据 | 原始来源字段、差异和预算内材料 | Extensions／Diagnostics／source-evidence，不改写官方主值 |
@@ -105,7 +105,7 @@ DATA 规则当前包含 23 个根的 69 个节点，继承结构修正之后的�
 有效 schema 定义字段、可选分支和输入接受域；representation policy 定义已通过检查的值如何表示，两者不得混为一谈。Go 名称与表示政策的映射可人工维护，但数值模型的增减和值域必须由 schema 的 type/pattern/minimum/maximum/const 驱动，不能由映射表另造约束。
 
 - 字符串只解码一次，先按有效 schema 检查原始字符串，再应用显式表示政策。Quantity、Hash、DATA、Bloom、BlockNonce、StorageKey、DecimalString 已有严格拼写，直接保留合法值；不再调用宽容 codec 后检查规范输出。DATA 保留空值、字节长度及前导零，完整字节限制来自显式 DATA 勘误。
-- Hash、Bloom、BlockNonce 的 native parser 对精确模式 `^0x[0-9a-f]{64}$`、`^0x[0-9a-f]{512}$`、`^0x[0-9a-f]{16}$` 使用共享固定宽 ASCII 检查。Quantity／Quantity64／Quantity256、Data、Address、HexByte、StorageKey、DecimalString 也仅在 pattern 精确匹配时绑定 `ethcodec` 严格 ASCII 原语；其它模式保留正则。该优化不改变 JSON 解码、null、错误包装或合法值表示，近似／未来模式不能借 Go 类型名称套用检查。const／enum、递归 uniqueItems 与 `keepStrings` 继续由原生成约束执行；性能分阶段与验收见 [性能验证](performance-verification.md)。
+- Hash、Bloom、BlockNonce 的 native parser 对精确模式 `^0x[0-9a-f]{64}$`、`^0x[0-9a-f]{512}$`、`^0x[0-9a-f]{16}$` 使用共享固定宽 ASCII 检查。Quantity／Quantity64／Quantity256、Data、Address、HexByte、StorageKey、DecimalString 也仅在 pattern 精确匹配时绑定 `rpcschema/codec` 严格 ASCII 原语；其它模式保留正则。该优化不改变 JSON 解码、null、错误包装或合法值表示，近似／未来模式不能借 Go 类型名称套用检查。const／enum、递归 uniqueItems 与 `keepStrings` 继续由原生成约束执行；性能分阶段与验收见 [性能验证](performance-verification.md)。
 - Address 的官方 pattern 允许混合大小写 hex digits、要求小写 `0x` 前缀；通过后可输出小写。HexByte 仅接受 `0x` 后 1–2 个小写 hex 字符，通过后折合一个冗余前导零：`0x04` → `0x4`、`0x00` → `0x0`；`0x4A`、`0X4a`、符号及三个 hex 字符均拒绝。
 - string const／enum 以及递归 uniqueItems 上下文保留原字符串语义值；即使 pattern 对应 Address，也不先改大小写而破坏字面常量、枚举或唯一性。普通字符串的 JSON 转义不属于语义值，编码可采用统一形式。
 - 真正多非null的oneOf／anyOf也递归保留已验证字符串：转换不能使原本唯一匹配的输入在输出后命中另一分支。私有parser传递 `keepStrings`，保持Address／HexByte等公开类型；单个nullable包装只传递已有上下文。独立子模型构造器从无组合上下文开始，其合法表示可能与经组合根构造不同，两者都须满足相应schema。
@@ -117,7 +117,7 @@ DATA 规则当前包含 23 个根的 69 个节点，继承结构修正之后的�
 - 字段顺序采用确定的文档顺序，已有受保护编码器金标的对象族保留显式顺序表。紧凑 JSON、无 HTML 转义。
 - 封闭结果拒绝未声明字段；开放结果只投影声明字段。运行时消费者需接收 provider 扩展时，由明确的前置 owner 提取官方字段，原始扩展继续留在来源证据中，不以标准构造通过代表扩展已验证。
 
-现有兼容由入口明确选择字段再调用 `ethcodec.FoldHexSpelling`：它只折合单个已知 hex JSON 字符串的前缀及字母大小写，保留长度、前导零；非法值原样交给后置检查。Header／Receipt 依据生成模型的字段标签提取官方字段，Syncing 的共享 owner 供方法和 typed 入口复用。AccessList 的 error、Simulate 的 error.message 等自由文本不应用该操作；不建立任意对象或未知字段的递归修正规则。
+现有兼容由入口明确选择字段再调用 `codec.FoldHexSpelling`：它只折合单个已知 hex JSON 字符串的前缀及字母大小写，保留长度、前导零；非法值原样交给后置检查。Header／Receipt 依据生成模型的字段标签提取官方字段，Syncing 的共享 owner 供方法和 typed 入口复用。AccessList 的 error、Simulate 的 error.message 等自由文本不应用该操作；不建立任意对象或未知字段的递归修正规则。
 
 Block body、直接Transaction及Simulate结果的已有兼容由 `internal/ethobject/hexcompat` 共用：仅为显式生成模型建立有限已知字段树，折合白名单hex类型，保留Text／Number及未知内容。AccessListItem／Withdrawal／Log的前置字段投影明确登记；不接受外部规则或运行时schema。HexByte另执行合法值的最短表示，交易按明确type选择字段树，防止将typed交易的v规则误套给legacy的Quantity。原始来源保持不变，字段与内容检查仍由后置owner承担。
 
@@ -141,7 +141,7 @@ nullable root 的 null 表示 nil。数组空值 `[]` 与 nullable root 的 `nul
 
 oneOf 要求恰好一个分支匹配，包括全部 null 匹配；anyOf 要求至少一个匹配，并按声明顺序选择规范表示。含显式 null 分支的 anyOf 将 JSON null 统一表示为空选择，即使更早的嵌套分支也接受 null；编码仍为 null，其余输入按首个成功分支表示。生成层与离线 conformance 都保留 oneOf／anyOf 的接受域区别。`BlockTransactions` 为 anyOf，空数组可合法匹配多个分支。
 
-开放结果投影可能删除未知字段，从而让另一 oneOf 分支开始匹配，或让 anyOf 改选更早分支。`internal/wiregen/projection.go` 在生成期检查这种变化：oneOf 的可投影分支须对全部竞争分支证明稳定，anyOf 须对更早分支证明稳定。证明只采用互斥 JSON 类型、双方必填且保留的不同精确标量 const／已支持的单值 hex pattern，或数组元素类型互斥；空数组投影不变。无法证明时以双方来源路径和分支序号报 unsupported，不生成隐含失真的模型。请求模式保留开放对象的额外成员，无需该投影证明；其他约束仍由普通 walker 检查。
+开放结果投影可能删除未知字段，从而让另一 oneOf 分支开始匹配，或让 anyOf 改选更早分支。`internal/rpcschema/gen/projection.go` 在生成期检查这种变化：oneOf 的可投影分支须对全部竞争分支证明稳定，anyOf 须对更早分支证明稳定。证明只采用互斥 JSON 类型、双方必填且保留的不同精确标量 const／已支持的单值 hex pattern，或数组元素类型互斥；空数组投影不变。无法证明时以双方来源路径和分支序号报 unsupported，不生成隐含失真的模型。请求模式保留开放对象的额外成员，无需该投影证明；其他约束仍由普通 walker 检查。
 
 固定来源中的交易 type、Simulate status／error code，以及 object／null、object／boolean 和 hash-array／object-array 组合满足上述证明。该检查不进入库的运行时，也不是通用 schema 求解器。新增组合若不能可靠表达，须扩展有独立反例的生成能力或明确拒绝，不能丢失约束后选择首个成功分支。
 
@@ -212,8 +212,8 @@ go run ./cmd/specsync -openrpc <file> -vectors-dir <dir> -source <material-sourc
 输出目录包含 `spec/`、`generated/`、`workspace/`、`snapshot.json`、`logs/`、原始输入材料和 `report.json`。报告绑定前后来源、Manifest、完整源码快照和产物摘要，附真实命令、状态、日志文件及摘要。`ready=true` 表示适用的本地候选验证成功；`publishable` 仍为 false，代码审阅与外部 replay 另行提供，不自动提交、推送或虚报 replay。
 
 ```sh
-go run ./cmd/specdiff -before-dir internal/spec -after-dir /tmp/candidate/spec -json
-go run ./internal/wiregen -source-dir /tmp/candidate/spec -manifest internal/executionapi/manifest.json -out /tmp/types.gen.go -audit-out /tmp/types.audit.json
+go run ./cmd/specdiff -before-dir internal/rpcschema/spec -after-dir /tmp/candidate/spec -json
+go run ./internal/rpcschema/gen -source-dir /tmp/candidate/spec -manifest internal/rpcschema/manifest.json -out /tmp/types.gen.go -audit-out /tmp/types.audit.json
 ```
 
 `specdiff` 同时比较 result 和 request：方法增删、参数数量／顺序／名称／required、完整 schema 关键词和对象字段顺序。原始字节摘要另行保留，不能用 canonical 排序吞掉输出顺序变化。`-check` 是无差异门，出现来源字节变化即失败；历史 `conformancePassed`／`replayPassed` 布尔迁移记录仅为历史证据，不作为新升级验证入口。
@@ -224,9 +224,9 @@ go run ./internal/wiregen -source-dir /tmp/candidate/spec -manifest internal/exe
 
 来源、Manifest 或编译能力改变时，按上述工具准备候选，再执行该层独立测试和已有 CI／release 门禁。单元测试覆盖 Overlay 局部漂移／退休／失败原子性、目标外旧 DATA 逃逸、请求参数变化、离线模式互斥、错误摘要、缺失向量和 fixture 来源隔离；真实 fixture 用实际 `-trimpath` 发布形态的 specsync、不同 VERSION 和完整快照执行生成与编译，同时验证空 GOROOT 下的工具链发现与活动版本隔离。
 
-运行时方法必须先执行已声明有限兼容，再使用对应生成方法根或生成器绑定的严格原语。比较键、typed uint64 范围、storage 固定字节宽度及内容承诺保留各自责任，不能因为都检查同一个字符串就机械删除。`ethcodec` 不反向调用 ethapi；生成模型和实际消费者共享严格原语，而宽松兼容有具名入口。
+运行时方法必须先执行已声明有限兼容，再使用对应生成方法根或生成器绑定的严格原语。比较键、typed uint64 范围、storage 固定字节宽度及内容承诺保留各自责任，不能因为都检查同一个字符串就机械删除。`rpcschema/codec` 不反向调用 ethapi；生成模型和实际消费者共享严格原语，而宽松兼容有具名入口。
 
-实际消费由 [`standard_consumption_test.go`](../../internal/methods/standard_consumption_test.go) 枚举实际注册读方法并执行 CompilePlan 正反例，再用独立有效 schema 检查成功输出；typed 范围与对象内容关系由各入口合同测试补证。兼容标识集中在 `ethcodec/compatibility.go`，分别覆盖 wire hex 大小写、仅小写前缀的 DATA、peerCount 前导零以及 net_version 历史非负等价拼写。
+实际消费由 [`standard_consumption_test.go`](../../internal/rpccall/methods/standard_consumption_test.go) 枚举实际注册读方法并执行 CompilePlan 正反例，再用独立有效 schema 检查成功输出；typed 范围与对象内容关系由各入口合同测试补证。兼容标识集中在 `internal/rpcschema/codec/compatibility.go`，分别覆盖 wire hex 大小写、仅小写前缀的 DATA、peerCount 前导零以及 net_version 历史非负等价拼写。
 
 这轮明确的接受域收紧包括：`net_version` 拒绝负非零值；FeeHistory 拒绝缺失／null 的 required `gasUsedRatio`，拒绝 `reward` 内 null 行。FeeHistory 可选字段的整体 null-as-absence、旧成员拼写和无关字段投影保留；这些属于具名兼容，不能伪称官方 schema 本身允许。`+1`、冗余零与负零等非负等价 net_version 拼写仍可前置转换，typed 可表示范围另验。
 

@@ -11,7 +11,7 @@ import (
 	"regexp"
 	"testing"
 
-	"github.com/codermaybe/ethguard/internal/spec/conformance"
+	"github.com/codermaybe/ethguard/internal/rpcschema/conformance"
 )
 
 func declaredResultProjection(schema any, raw json.RawMessage) (json.RawMessage, error) {

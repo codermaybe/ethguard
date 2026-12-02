@@ -21,9 +21,9 @@ import (
 	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/config"
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/spec"
-	"github.com/codermaybe/ethguard/internal/spec/conformance"
-	"github.com/codermaybe/ethguard/internal/testkit/anvil"
+	"github.com/codermaybe/ethguard/internal/rpcschema/conformance"
+	"github.com/codermaybe/ethguard/internal/rpcschema/spec"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/anvil"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
@@ -187,7 +187,7 @@ func TestTransactionLifecycle(t *testing.T) {
 		t.Fatal("genesis changed after revert")
 	}
 	oracle.absent("eth_getBlockByNumber", "0x1", true)
-	// Snapshot recovery may leave internal/pool/history caches. Identify precisely what
+	// Snapshot recovery may leave internal/sources/pool/history caches. Identify precisely what
 	// survived; only exact prior objects or the same signed pending transaction
 	// are accepted here. This is NOT a claim of complete isolation.
 	recoveredTx := oracle.raw("eth_getTransactionByHash", tx.Hash())
@@ -242,7 +242,7 @@ func TestTransactionLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A fresh process is the isolation boundary even when this particular
-	// snapshot appears complete. No internal/pool/cache reset is silently assumed.
+	// snapshot appears complete. No internal/sources/pool/cache reset is silently assumed.
 	fresh := start()
 	freshOracle := &stateOracle{t: t, ctx: ctx, node: fresh, evidence: evidence}
 	freshOracle.quantity("eth_blockNumber", 0)

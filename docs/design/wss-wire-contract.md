@@ -5,12 +5,12 @@ adapter 文件已存在；本文不再保留完成阶段的逐提交计划，也
 或依赖清理均已完成。
 
 本文件拥有 WSS wire、物理连接生命周期和实现范围；共享双工状态机由
-`internal/transport/jsonrpc/streamrpc` 实现，合同归 [transport-contract.md](transport-contract.md)。JSON-RPC 语义由
-`internal/transport/jsonrpc/rpcwire` 独占。订阅聚合由 [subscription-contract.md](subscription-contract.md)
+`internal/sources/transport/jsonrpc/streamrpc` 实现，合同归 [transport-contract.md](transport-contract.md)。JSON-RPC 语义由
+`internal/sources/transport/jsonrpc/rpcwire` 独占。订阅聚合由 [subscription-contract.md](subscription-contract.md)
 拥有；真实 provider 的 dated observations 与未观察项由
 [wss-provider-evidence.md](wss-provider-evidence.md) 拥有，不能反向扩大兼容性承诺。
 
-当前实现决策、目录归属与调试历程见 [WSS README](../../internal/transport/wss/README.md)。下文保留此前第三方候选的评估与复现记录。
+当前实现决策、目录归属与调试历程见 [WSS README](../../internal/sources/transport/wss/README.md)。下文保留此前第三方候选的评估与复现记录。
 
 ## 0. 边界总纲
 
@@ -25,18 +25,18 @@ adapter 文件已存在；本文不再保留完成阶段的逐提交计划，也
   只有关联到当前请求的完整消息才能形成该请求的回答；未知ID和通知不能冒充它。
   取消时保留已经关联的回答，最终错误仍由context决定；等待响应或发送前取消不影响其他调用，实际写中故障按下文终止连接。
 - **依赖规则。** 自有生产 wire 层只依赖 Go 标准库与项目内部包
-  （`internal/limits`、`internal/transport`、`internal/transport/jsonrpc/streamrpc` 与自研 `internal/transport/wss/adapters/native`），
+  （`internal/jsonsafe`、`internal/sources/transport`、`internal/sources/transport/jsonrpc/streamrpc` 与自研 `internal/sources/transport/wss/adapters/native`），
   不得导入或链接第三方 WebSocket 库。`dependencies_test.go` 约束 WSS 包的
   import/link 边界。根包 `gorilla_interop_test.go` 是测试 peer，`adapters/coder/gorilla_message_contract_test.go` 与 `adapters/coder/coder_message_contract_test.go` 分别提供固定版本的测试专用 MessageConn；coder 目录为纯测试包，都不改变生产拨号。
   默认构建不链接 `ethclient` 的既有架构门不变。**范围区别**：`go.mod` 仍列有 gorilla，
   不能把“自有 WSS 不链接 gorilla”写成“整个模块已移除 gorilla”；全模块依赖
   去留不是本次文档整理的行为决定。
 
-固定 Gorilla／coder 的共同 MessageConn 验收不等于 wire 等价。共享套件 `internal/testkit/wsscontract/{wire,backend_interop,consumer}.go` 观察原始库与消息适配器的拒绝层、后续读写和错误哨兵，覆盖 TLS、未请求协商、控制帧、畸形分片与限界；`adapters/native/experiment_contract_test.go` 注册自研私有行，`adapters/coder/three_wire_matrix_test.go` 注册外部实现行。矩阵中的已知差异不能被当作允许生产切换的等价证明。`adapters/coder/backend_experiment_test.go` 调用共享套件执行回环 TLS／认证／代理及显式开启的真实端点实验；回环是 harness 证据，只有显式授权端点的 opt-in 运行属于 provider 观察。生产实现或依赖规则切换须另行决策。
+固定 Gorilla／coder 的共同 MessageConn 验收不等于 wire 等价。共享套件 `internal/verification/testkit/wsscontract/{wire,backend_interop,consumer}.go` 观察原始库与消息适配器的拒绝层、后续读写和错误哨兵，覆盖 TLS、未请求协商、控制帧、畸形分片与限界；`adapters/native/experiment_contract_test.go` 注册自研私有行，`adapters/coder/three_wire_matrix_test.go` 注册外部实现行。矩阵中的已知差异不能被当作允许生产切换的等价证明。`adapters/coder/backend_experiment_test.go` 调用共享套件执行回环 TLS／认证／代理及显式开启的真实端点实验；回环是 harness 证据，只有显式授权端点的 opt-in 运行属于 provider 观察。生产实现或依赖规则切换须另行决策。
 
 ## 1. 分层与文件
 
-| 层 | 文件（`internal/transport/wss/`） | 职责 |
+| 层 | 文件（`internal/sources/transport/wss/`） | 职责 |
 | --- | --- | --- |
 | 握手 | `adapters/native/websocket_handshake.go` | HTTP Upgrade、ws/wss 拨号、TLS、101 校验、Sec-WebSocket-Accept、deadline/取消 |
 | 帧编解码 | `adapters/native/websocket_frame.go` | 帧头、mask、opcode/RSV、fragmentation、UTF-8、close code、双重限制 |
@@ -175,14 +175,14 @@ Subscribe 的调用 context 只约束建立；直接 OpenNotificationStream 的 
 
 | 边界 | 已有源码入口（测试存在不等于本次已执行） |
 | --- | --- |
-| 生产 wire 不依赖第三方 WS/geth client、不得反向导入 internal/{rpcengine,aggregator,methods,projection,runtime,reference,typed} | `dependencies_test.go` 与架构 interlock |
+| 生产 wire 不依赖第三方 WS/geth client、不得反向导入 `internal/rpccall`、`internal/runtime`、`internal/chainpath` 或 `internal/client/values` | `dependencies_test.go` 与架构 interlock |
 | Upgrade、TLS、非 101、坏头、超时/取消、重定向/未协商扩展拒绝 | `adapters/native/websocket_handshake_test.go`、`adapters/native/websocket_handshake_ipv6_test.go` |
 | RFC6455、malformed、长度/UTF-8/read limit、分片 | `adapters/native/websocket_frame_test.go`、`adapters/native/websocket_frame_fuzz_test.go` |
 | 单 reader、控制帧、写串行化与连接失败 | `adapters/native/websocket_connection_test.go`、`adapters/native/write_wedge_test.go` |
 | pending demux、取消、Close、不重放、presence 与通知隔离 | `../jsonrpc/streamrpc/{call_contract,lifecycle,message_conn_contract}_test.go`；WSS `wss_contract_test.go`、`lifecycle_test.go`、`notification_test.go` 保留真实连接验证 |
-| 通知版本/形状/presence、原文所有权、FIFO终态、unary隔离、建立失败清理 | `internal/transport/jsonrpc/rpcwire/notification_test.go`、`../jsonrpc/streamrpc/notification_protocol_test.go` |
+| 通知版本/形状/presence、原文所有权、FIFO终态、unary隔离、建立失败清理 | `internal/sources/transport/jsonrpc/rpcwire/notification_test.go`、`../jsonrpc/streamrpc/notification_protocol_test.go` |
 | 通知字节/条数上限、pre-bind总额、租约交接、生产失败后主动释放 | `../jsonrpc/streamrpc/notification_budget_test.go`、`../jsonrpc/streamrpc/notification_pending_test.go`；历史验收不替代各次变更检查 |
-| 外部实现互操作 | 根包 `gorilla_interop_test.go`；共享 `internal/testkit/wsscontract` 套件由 `adapters/native/experiment_contract_test.go` 与 `adapters/coder/three_wire_matrix_test.go` 分别注册自研和外部实现行；`adapters/coder/backend_experiment_test.go` 分开执行回环与授权端点；测试 peer 不能充当真实 provider 证据 |
+| 外部实现互操作 | 根包 `gorilla_interop_test.go`；共享 `internal/verification/testkit/wsscontract` 套件由 `adapters/native/experiment_contract_test.go` 与 `adapters/coder/three_wire_matrix_test.go` 分别注册自研和外部实现行；`adapters/coder/backend_experiment_test.go` 分开执行回环与授权端点；测试 peer 不能充当真实 provider 证据 |
 
 ## 5. 不变量清单
 
@@ -245,11 +245,11 @@ server mask 拒绝是 [RFC 6455 §5.1](https://www.rfc-editor.org/rfc/rfc6455#se
 
 ### 隔离候选的复现入口
 
-`internal/transport/wss/testdata/coder-v1.8.15-{mask,close-reason,limits,write}.patch` 只修改固定版本已有的 `read.go`、`close.go`、`conn.go` 和 `write.go`；`coder-v1.8.15-parse-regressions.patch` 携带库内解析回归。把已下载的固定版本复制到可写临时目录，对该目录执行 `patch -p1`，再用临时 modfile 的 `replace github.com/coder/websocket => <副本绝对路径>` 接入；不要修改模块缓存或项目的生产依赖配置。
+`internal/sources/transport/wss/testdata/coder-v1.8.15-{mask,close-reason,limits,write}.patch` 只修改固定版本已有的 `read.go`、`close.go`、`conn.go` 和 `write.go`；`coder-v1.8.15-parse-regressions.patch` 携带库内解析回归。把已下载的固定版本复制到可写临时目录，对该目录执行 `patch -p1`，再用临时 modfile 的 `replace github.com/coder/websocket => <副本绝对路径>` 接入；不要修改模块缓存或项目的生产依赖配置。
 
 项目侧 `coder_candidate` build tag 启用候选拒绝／写入竞争验收；固定原版的 `TestThreeWire*` 矩阵仍记录原版差异，`TestCoderNativeWriteCanReturnNilAfterContextClosesSocket` 仍是原版缺陷见证，不能对修复副本直接套用这些旧结果期待。候选定向检查选择 `TestCoderCandidate*`、`TestCoderControl*`、共同 `TestMessageConn*` 及 `TestBackendPoolAndSubscriptionOwner*`；库内选择 `TestCandidateParse*`，分别加 `-race` 检查并发路径。
 
-项目侧候选命令在仓库根目录选择 `./internal/transport/wss/adapters/coder`，例如 `go test -race -tags=coder_candidate ./internal/transport/wss/adapters/coder -run='TestCoderCandidate|TestCoderControl|TestMessageConn|TestBackendPoolAndSubscriptionOwner'`。完整原版三方矩阵使用 `go test ./internal/transport/wss/adapters/native ./internal/transport/wss/adapters/coder -run='TestThreeWire'`；仅运行 coder 包只覆盖外部实现行。自研帧 fuzz 使用 `go test ./internal/transport/wss/adapters/native -run=^$ -fuzz=FuzzFrameStream -fuzztime=1000000x -parallel=2 -timeout=10m`，写帧目标为同包 `FuzzWriteFrameRoundTrip`。补丁输入路径仍是 `internal/transport/wss/testdata/`。
+项目侧候选命令在仓库根目录选择 `./internal/sources/transport/wss/adapters/coder`，例如 `go test -race -tags=coder_candidate ./internal/sources/transport/wss/adapters/coder -run='TestCoderCandidate|TestCoderControl|TestMessageConn|TestBackendPoolAndSubscriptionOwner'`。完整原版三方矩阵使用 `go test ./internal/sources/transport/wss/adapters/native ./internal/sources/transport/wss/adapters/coder -run='TestThreeWire'`；仅运行 coder 包只覆盖外部实现行。自研帧 fuzz 使用 `go test ./internal/sources/transport/wss/adapters/native -run=^$ -fuzz=FuzzFrameStream -fuzztime=1000000x -parallel=2 -timeout=10m`，写帧目标为同包 `FuzzWriteFrameRoundTrip`。补丁输入路径仍是 `internal/sources/transport/wss/testdata/`。
 
 真实观察只由 `ETHGUARD_WSS_SOAK_LIVE=1` 显式开启，端点沿用授权的 `ETHGUARD_WSS_ENDPOINTS`。`TestBackendPairedDialLive` 对端点 2 做三对交替拨号，每次握手与 chain ID 共用 5s 预算，关闭后间隔 5s；`TestBackendLongConnectionLive` 对三个端点各保持两条后端连接，默认观察 60s（可用 `ETHGUARD_WSS_SOAK_DURATION` 显式指定），每条仅初始／空闲后／结束各一次 chain ID。输出匿名 `backend_soak` JSON，不输出 URL、原始错误或凭据。自实现的现有错误包装不能总是分辨超时阶段，日志须保留该不确定性，不能拿另一次 socket 的阶段测量替代。
 

@@ -10,8 +10,8 @@ import (
 	"strconv"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/methods"
-	"github.com/codermaybe/ethguard/internal/typed"
+	"github.com/codermaybe/ethguard/internal/client/values"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -136,9 +136,9 @@ func (e *RevertError) ErrorData() interface{} {
 
 // decodeCallDecision projects the corroborated call decision through the
 // typed decoder and maps the neutral revert carrier onto the facade's own
-// error type. internal/typed owns no facade error semantics.
+// error type. internal/client/values owns no facade error semantics.
 func decodeCallDecision(decision rpc.Decision) ([]byte, error) {
-	data, revert, err := typed.DecodeCallDecision(decision)
+	data, revert, err := values.DecodeCallDecision(decision)
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +194,7 @@ func (c *Client) estimateGasExec(ctx context.Context, msg ethapi.CallMsg) (uint6
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
-	gas, err := typed.DecodeGasEstimate(decision.Value)
+	gas, err := values.DecodeGasEstimate(decision.Value)
 	return gas, CallResult{Decision: decisionOf(decision)}, err
 }
 
@@ -243,7 +243,7 @@ func (c *Client) estimateGasWithArgExec(ctx context.Context, call map[string]any
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
-	gas, err := typed.DecodeGasEstimate(decision.Value)
+	gas, err := values.DecodeGasEstimate(decision.Value)
 	return gas, CallResult{Decision: decisionOf(decision)}, err
 }
 
@@ -280,7 +280,7 @@ func (c *Client) feeHistoryExec(ctx context.Context, blockCount uint64, lastBloc
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
-	history, projectErr := typed.DecodeFeeHistory(decision.Value)
+	history, projectErr := values.DecodeFeeHistory(decision.Value)
 	return history, CallResult{Decision: decisionOf(decision)}, projectErr
 }
 
@@ -305,7 +305,7 @@ func (c *Client) CreateAccessList(ctx context.Context, msg any, blockNrOrHash ..
 		if err != nil {
 			return nil, CallResult{Decision: decisionOf(decision)}, err
 		}
-		result, err := typed.DecodeAccessListResult(decision.Value)
+		result, err := values.DecodeAccessListResult(decision.Value)
 		return result, CallResult{Decision: decisionOf(decision)}, err
 	})
 }

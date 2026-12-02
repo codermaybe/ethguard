@@ -17,7 +17,7 @@ import types
 sys.dont_write_bytecode = True
 BASE = Path(__file__).resolve().parent
 ROOT = BASE.parents[3]
-SPEC = ROOT / "internal/protocolspec"
+SPEC = ROOT / "internal/protocol/spec"
 
 
 def sha(data):
@@ -47,13 +47,13 @@ def main():
     assert sys.version_info[:2] == (3, 11), "CPython 3.11 required"
     assert sys.flags.isolated and sys.flags.no_site, "run with -I -S -B"
     runtime = args.runtime.resolve()
-    sys.path.insert(0, str(ROOT / "internal/protocolgen"))
+    sys.path.insert(0, str(ROOT / "internal/protocol/gen"))
     import oracle_vectors as reference
 
     source = reference.provenance.verify_source(SPEC)
     reference.verify_import_trees(source)
     reference.PINNED_ARTIFACTS = {a["path"]: a["sha256"] for a in source["artifacts"]}
-    sys.path.remove(str(ROOT / "internal/protocolgen"))
+    sys.path.remove(str(ROOT / "internal/protocol/gen"))
     sys.path[:0] = [str(SPEC / "types"), str(SPEC / "rlp/src")] + [
         str(SPEC / path) for path in reference.provenance.reference_wheels(source)
     ] + [str(runtime)]
@@ -96,10 +96,10 @@ def main():
     def data(value):
         return "0x" + bytes(value).hex()
 
-    inputs = {str(Path(__file__).relative_to(ROOT)): sha(Path(__file__).read_bytes())}
-    for path in (SPEC / "SOURCE.json", ROOT / "internal/protocolgen/oracle_vectors.py",
-                 ROOT / "internal/protocolgen/provenance.py", SPEC / "vectors/official-python.json"):
-        inputs[str(path.relative_to(ROOT))] = sha(path.read_bytes())
+    inputs = {Path(__file__).relative_to(ROOT).as_posix(): sha(Path(__file__).read_bytes())}
+    for path in (SPEC / "SOURCE.json", ROOT / "internal/protocol/gen/oracle_vectors.py",
+                 ROOT / "internal/protocol/gen/provenance.py", SPEC / "vectors/official-python.json"):
+        inputs[path.relative_to(ROOT).as_posix()] = sha(path.read_bytes())
     tx_inputs = [
         ("ttSignature/RightVRSTest.json", mod.LegacyTransaction, 0, 21000),
         ("ttEIP2930/accessListStorage32Bytes.json", mod.AccessListTransaction, 1, 25300),
@@ -108,7 +108,7 @@ def main():
     cumulative = 0
     for name, cls, kind, gas in tx_inputs:
         path = SPEC / "vectors/ethereum-tests/TransactionTests" / name
-        inputs[str(path.relative_to(ROOT))] = sha(path.read_bytes())
+        inputs[path.relative_to(ROOT).as_posix()] = sha(path.read_bytes())
         fixture, = json.loads(path.read_bytes()).values()
         raw = bytes.fromhex(fixture["txbytes"].removeprefix("0x"))
         official = fixture["result"]["Shanghai"]
@@ -163,7 +163,7 @@ def main():
              "withdrawals": [{"index": "0x2", "validatorIndex": "0x3", "address": data(withdrawal.address), "amount": "0x5"}]}
     result = {"inputs": inputs, "reference": {"eels": "b4520550591e1fdac0d18424f10c7d34e9cb3887",
               "python": list(sys.version_info[:3]), "pycryptodome": Crypto.__version__,
-              "crypto_tree_sha256": sha(json.dumps({str(p.relative_to(runtime)): sha(p.read_bytes())
+              "crypto_tree_sha256": sha(json.dumps({p.relative_to(runtime).as_posix(): sha(p.read_bytes())
                   for p in sorted((runtime / "Crypto").rglob("*"))
                   if p.is_file() and p.suffix != ".pyc" and "__pycache__" not in p.parts}, sort_keys=True).encode()),
               "scope": "Pinned EELS Header, Receipt, Withdrawal and MPT with Python RLP; synthetic block commitments, no execution-validity claim."},

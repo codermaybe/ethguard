@@ -5,7 +5,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/codermaybe/ethguard/internal/reference"
+	"github.com/codermaybe/ethguard/internal/chainpath"
 )
 
 // HeadTracker has one serial owner. Time and validated objects are explicit
@@ -421,7 +421,7 @@ func (h *HeadTracker) Evaluate() (EvaluationSnapshot, error) {
 }
 func (h *HeadTracker) evaluate() EvaluationSnapshot {
 	h.evaluation++
-	target, found := reference.HighestSupported(h.cfg.Members, h.cfg.Quorum, func(id string) []AnchorNode {
+	target, found := chainpath.HighestSupported(h.cfg.Members, h.cfg.Quorum, func(id string) []AnchorNode {
 		t := h.tips[id]
 		if !t.valid {
 			return nil

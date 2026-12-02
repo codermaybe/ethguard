@@ -6,8 +6,8 @@ import (
 	"fmt"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethcodec"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 )
 
 // Validate checks the required fields and wire shapes of one log object.
@@ -28,7 +28,7 @@ func validateJSONChecked(value json.RawMessage) error {
 			return fmt.Errorf("missing %s", field)
 		}
 	}
-	if _, err := ethcodec.ValidateWireFixedHex(obj["address"], 40, "address"); err != nil {
+	if _, err := codec.ValidateWireFixedHex(obj["address"], 40, "address"); err != nil {
 		return fmt.Errorf("address: %w", err)
 	}
 	var topics []json.RawMessage
@@ -36,20 +36,20 @@ func validateJSONChecked(value json.RawMessage) error {
 		return fmt.Errorf("topics must be an array")
 	}
 	for i, topic := range topics {
-		if _, err := ethcodec.ValidateWireFixedHex(topic, 64, "hash"); err != nil {
+		if _, err := codec.ValidateWireFixedHex(topic, 64, "hash"); err != nil {
 			return fmt.Errorf("topics[%d]: %w", i, err)
 		}
 	}
-	if _, err := ethcodec.NormalizeWireData(obj["data"]); err != nil {
+	if _, err := codec.NormalizeWireData(obj["data"]); err != nil {
 		return fmt.Errorf("data: %w", err)
 	}
 	for _, field := range []string{"blockNumber", "transactionIndex", "logIndex"} {
-		if _, err := ethcodec.NormalizeWireQuantity(obj[field]); err != nil {
+		if _, err := codec.NormalizeWireQuantity(obj[field]); err != nil {
 			return fmt.Errorf("%s: %w", field, err)
 		}
 	}
 	for _, field := range []string{"transactionHash", "blockHash"} {
-		if _, err := ethcodec.ValidateWireFixedHex(obj[field], 64, "hash"); err != nil {
+		if _, err := codec.ValidateWireFixedHex(obj[field], 64, "hash"); err != nil {
 			return fmt.Errorf("%s: %w", field, err)
 		}
 	}
@@ -79,7 +79,7 @@ func Encode(value json.RawMessage) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ethcodec.MarshalNoEscape(logs)
+	return codec.MarshalNoEscape(logs)
 }
 
 // Decode checks raw provider logs and retains their validated standard values.
@@ -142,39 +142,39 @@ func EncodeOneJSONChecked(value json.RawMessage) (ethapi.Log, error) {
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return ethapi.Log{}, fmt.Errorf("malformed response")
 	}
-	address, err := ethcodec.ValidateWireFixedHex(raw.Address, 40, "address")
+	address, err := codec.ValidateWireFixedHex(raw.Address, 40, "address")
 	if err != nil {
 		return ethapi.Log{}, fmt.Errorf("address: %w", err)
 	}
 	topics := make([]ethapi.Hash, len(raw.Topics))
 	for i, topic := range raw.Topics {
-		text, err := ethcodec.ValidateWireFixedHex(topic, 64, "hash")
+		text, err := codec.ValidateWireFixedHex(topic, 64, "hash")
 		if err != nil {
 			return ethapi.Log{}, fmt.Errorf("topics[%d]: %w", i, err)
 		}
 		topics[i] = ethapi.Hash(text)
 	}
-	data, err := ethcodec.NormalizeWireData(raw.Data)
+	data, err := codec.NormalizeWireData(raw.Data)
 	if err != nil {
 		return ethapi.Log{}, fmt.Errorf("data: %w", err)
 	}
-	blockNumber, err := ethcodec.CanonicalQuantity(raw.BlockNumber)
+	blockNumber, err := codec.CanonicalQuantity(raw.BlockNumber)
 	if err != nil {
 		return ethapi.Log{}, fmt.Errorf("blockNumber: %w", err)
 	}
-	transactionHash, err := ethcodec.ValidateWireFixedHex(raw.TransactionHash, 64, "hash")
+	transactionHash, err := codec.ValidateWireFixedHex(raw.TransactionHash, 64, "hash")
 	if err != nil {
 		return ethapi.Log{}, fmt.Errorf("transactionHash: %w", err)
 	}
-	transactionIndex, err := ethcodec.CanonicalQuantity(raw.TransactionIndex)
+	transactionIndex, err := codec.CanonicalQuantity(raw.TransactionIndex)
 	if err != nil {
 		return ethapi.Log{}, fmt.Errorf("transactionIndex: %w", err)
 	}
-	blockHash, err := ethcodec.ValidateWireFixedHex(raw.BlockHash, 64, "hash")
+	blockHash, err := codec.ValidateWireFixedHex(raw.BlockHash, 64, "hash")
 	if err != nil {
 		return ethapi.Log{}, fmt.Errorf("blockHash: %w", err)
 	}
-	logIndex, err := ethcodec.CanonicalQuantity(raw.LogIndex)
+	logIndex, err := codec.CanonicalQuantity(raw.LogIndex)
 	if err != nil {
 		return ethapi.Log{}, fmt.Errorf("logIndex: %w", err)
 	}
@@ -183,8 +183,8 @@ func EncodeOneJSONChecked(value json.RawMessage) (ethapi.Log, error) {
 		return ethapi.Log{}, fmt.Errorf("removed must be boolean")
 	}
 	var timestamp *ethapi.Quantity
-	if ethcodec.PresentNonNull(raw.BlockTimestamp) {
-		text, err := ethcodec.CanonicalQuantity(raw.BlockTimestamp)
+	if codec.PresentNonNull(raw.BlockTimestamp) {
+		text, err := codec.CanonicalQuantity(raw.BlockTimestamp)
 		if err != nil {
 			return ethapi.Log{}, fmt.Errorf("blockTimestamp: %w", err)
 		}
@@ -211,7 +211,7 @@ func EncodeOneJSONChecked(value json.RawMessage) (ethapi.Log, error) {
 		TransactionIndex: transactionIndex, BlockHash: blockHash,
 		LogIndex: logIndex, Removed: removed, BlockTimestamp: timestamp,
 	}
-	prepared, err := ethcodec.MarshalNoEscape(candidate)
+	prepared, err := codec.MarshalNoEscape(candidate)
 	if err != nil {
 		return ethapi.Log{}, err
 	}

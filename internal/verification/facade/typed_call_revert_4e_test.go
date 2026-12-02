@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard"
-	"github.com/codermaybe/ethguard/internal/methods"
-	"github.com/codermaybe/ethguard/internal/rpcengine"
-	"github.com/codermaybe/ethguard/internal/testkit/ethapitest"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/ethapitest"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
 	"github.com/ethereum/go-ethereum"
@@ -168,7 +168,7 @@ type rule4eCase struct {
 
 func assertRule4e(t *testing.T, tc rule4eCase) {
 	t.Helper()
-	snap := rpcengine.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}
+	snap := adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}
 	adapter, nodes := fleet(t, len(tc.answers))
 	headFixture(nodes)
 	for i, answer := range tc.answers {
@@ -180,7 +180,7 @@ func assertRule4e(t *testing.T, tc rule4eCase) {
 	if planErr != nil {
 		t.Fatal(planErr)
 	}
-	resolver, ok := plan.Resolver.(rpcengine.CorroboratingResolver)
+	resolver, ok := plan.Resolver.(adjudication.CorroboratingResolver)
 	if !ok {
 		t.Fatal("eth_call lost ResolveCorroborated")
 	}
@@ -262,7 +262,7 @@ func assertRule4e(t *testing.T, tc rule4eCase) {
 // may cancel outstanding work once its execution majority is established, so
 // replay only its explicitly completed observations while retaining every
 // original voting slot. This never invents abstention or shrinks the quorum.
-func assertCompletedRule4e(t *testing.T, resolver rpcengine.CorroboratingResolver, snap rpcengine.Corroboration, tc rule4eCase, actual rpc.Decision) {
+func assertCompletedRule4e(t *testing.T, resolver adjudication.CorroboratingResolver, snap adjudication.Corroboration, tc rule4eCase, actual rpc.Decision) {
 	t.Helper()
 	if len(actual.Sources) != len(tc.answers) || actual.Adjudication.Basis != len(tc.answers) || actual.Adjudication.Required != snap.Required(len(tc.answers)) {
 		t.Fatalf("changed voting basis: sources=%d adjudication=%+v", len(actual.Sources), actual.Adjudication)

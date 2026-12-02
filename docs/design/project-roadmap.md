@@ -2,6 +2,8 @@
 
 本文可直接用于重启对话：说明当前架构、验收状态和独立未决事项，不依赖旧聊天、`docs/tmp/`或`/tmp`材料。具体业务合同由末尾链接的正式文档维护。
 
+**内部目录迁移（2026-12-02）** 当前工作树采用 12 个内部入口。查询读写、订阅和生成工具从[模块地图](codebase-topology.md)进入。按旧文件名查找实现可用[目录对照表](directory-layout-proposal.md)。以下验收数字分别属于各自注明的历史批次。
+
 **接入平面验收（2026-11-28）：S0–S6 已通过本地及 PR #13 远端验收；Windows adapter、真实 named pipe 与 CodeQL 门禁已通过。** [统一接入、IPC 与 ethadapter 合同](access-plane-ipc-adapter.md)已完成统一单／多源构造、单源 moving-tag Reference、端点及配置推导、不可变订阅能力、共享 WSS／IPC 双工核、47 项精确 geth 签名、严格转换与审计、默认订阅策略及三类 channel 桥。固定成员不降级、Forwarded 诚实状态、原生撤回终止和共享 Close 完成屏障均有独立反例。实现及边界修复已以 `7fdda4b` 合入 master，保留阶段提交历史；当前准备 beta.4 的中英文 README 与发布文档，尚未发布。
 
 最终冻结的 841 个 Go／模块／CI 与 lint 输入无漂移。全仓普通／race 各 59 个测试包、10,433 个测试及子测试通过事件，另 8 包无测试，零失败、零跳过测试；Verification race 两次乱序复验通过。原生及 Windows build／vet、Windows 测试交叉编译、Plan 9 fallback 构建、默认／anvil lint、anvil 编译、tidy、生成 Go／audit 一致、actionlint及格式／diff门禁通过；govulncheck 为零可达漏洞。具体复现命令及范围见[最终验收记录](access-plane-ipc-adapter.md#8-最终本地验收与剩余平台门禁2026-11-28)。
@@ -42,14 +44,14 @@
 | 实际 Aggregate，1／3／5 源 | 约 −3.1%／−3.5%／−3.6% | 约 −2.9%／−3.4%／−3.5% | 中位数变化 +0.8%／−0.5%／+0.1%；每组仍有约 2.5–2.7ms 与 5.8–5.9ms 双峰 |
 | 公开 TransactionByHash，8KB／64KB | 约 −4.0%／−5.0% | 约 −1.3%／−0.5% | 合并样本中位数 +2.9%／+1.6%；相对前后旧组的变化范围为 +1.4%～+5.4%／−1.5%～+4.1% |
 
-分配下降可重复，端到端耗时没有稳定改善。本轮接受的是删除重复表示工作及其确定分配收益，不将该表解释为生产延迟保证或已消除所有历史性能差距。方法初测每组 250ms×3、复测 500ms×5；真实聚合与公开载荷每组固定 100 次×2。可复现入口为 `internal/methods/transaction_bench_test.go`、`internal/aggregator/transaction_route_aggregate_bench_test.go`、`internal/verification/facade/transaction_fullpath_bench_test.go`；旧表示主体可由 `de04b7d` 的交易 encode.go 恢复，临时冻结副本与测量日志不作为恢复前置条件。
+分配下降可重复，端到端耗时没有稳定改善。本轮接受的是删除重复表示工作及其确定分配收益，不将该表解释为生产延迟保证或已消除所有历史性能差距。方法初测每组 250ms×3、复测 500ms×5；真实聚合与公开载荷每组固定 100 次×2。可复现入口为 `internal/rpccall/methods/transaction_bench_test.go`、`internal/rpccall/read/transaction_route_aggregate_bench_test.go`、`internal/verification/facade/transaction_fullpath_bench_test.go`；旧表示主体可由 `de04b7d` 的交易 encode.go 恢复，临时冻结副本与测量日志不作为恢复前置条件。
 
 ## 当前架构与接续
 
 - 对象行为集中到 `internal/ethobject` 单树，block owner 同时服务方法准入、订阅内容证明与 direct raw 解码；生成、通用 codec、对象规则和 typed 交付各有明确职责。
-- `rpc` 保留公开请求、响应、裁定及证据数据；执行机制进入 `internal/rpcengine`，装配由 `internal/runtime` 拥有。Canonical 处理合同与 raw resolver 互斥，独立 `Normalize` 服务诊断与 typed 比较键；生产调用按固定成员 Basis 消费构造时的规则。
+- `rpc` 保留公开请求、响应、裁定及证据数据；执行机制进入 `internal/rpccall/adjudication`，装配由 `internal/runtime` 拥有。Canonical 处理合同与 raw resolver 互斥，独立 `Normalize` 服务诊断与 typed 比较键；生产调用按固定成员 Basis 消费构造时的规则。
 - 独立 reference 查询归单个 `runtime.ReferenceService`，root 直接消费证据并交付 hash／height 与 CallResult。默认与 finalized preset 仍保留各自构造规则，stage 继续拥有 tag 路由、候选／确认与失败的部分证据；服务收敛不统一这些业务规则。
-- Head／Logs／Receipts 执行统一属于 `internal/subscription`，根门面保留稳定 alias、默认策略构造、入口适配及外围订阅交付关闭登记。根读取按账户状态、block/header、transaction/receipt/log、contract execution 和 simulate 业务归组；诊断工具与 fixture 集中到 `internal/diag`，核心不能反向导入诊断。
+- Head／Logs／Receipts 执行统一属于 `internal/subscription`，根门面保留稳定 alias、默认策略构造、入口适配及外围订阅交付关闭登记。根读取按账户状态、block/header、transaction/receipt/log、contract execution 和 simulate 业务归组；诊断工具与 fixture 集中到 `internal/diagnostics`，核心不能反向导入诊断。
 - SDK 直接收口旧执行接口，不保留旧路径 alias 或转发入口。外部诊断通过 `Client.Sources()` 值快照与 `Client.Sample()` 原始采样，取代 `Client.Pool()`；`Sample` 保留真实 `rpc.Response`，不运行 reference、admission 或裁定。`HTTPAdapter`／`WithHTTPAdapter`／`DialerOption` 和已退休的 `AnchorCacheTTL` 配置已删除，transport 由端点推导为原生 HTTP、WSS 或 IPC。
 
 以上是明确的公开 API 变化，不能用前序性能轮“公开签名不变”概括。当前细节以 [代码库拓扑](codebase-topology.md)、[Transport 合同](transport-contract.md)、[返回值合同](return-value-design.md) 与各方法／订阅合同为准。
@@ -96,7 +98,7 @@ IPC 与 geth 类型适配在后续接入平面专题已按页首范围完成本�
 | TransactionByHashNormalize | 202185 → 245127 | 62499 → 84345 | 1220 → 1616 |
 | TransactionByHashAdmit | 242602 → 282763 | 64243 → 86107 | 1284 → 1680 |
 
-复现入口为 `internal/typed/typed_projection_cost_bench_test.go` 和 `internal/methods/transaction_bench_test.go`，参数 `-run '^$' -bench '^(BenchmarkTypedProjectionRawBlock|BenchmarkTransactionByHash(Normalize|Admit))$' -benchmem -benchtime=500ms -count=3 -cpu=2`。耗时约增加 10%／21%／17%，分配也增加；构造器局部样本的分配下降不代表消费者整体下降。这些是本地固定 fixture，不代表网络或生产延迟。
+复现入口为 `internal/client/values/typed_projection_cost_bench_test.go` 和 `internal/rpccall/methods/transaction_bench_test.go`，参数 `-run '^$' -bench '^(BenchmarkTypedProjectionRawBlock|BenchmarkTransactionByHash(Normalize|Admit))$' -benchmem -benchtime=500ms -count=3 -cpu=2`。耗时约增加 10%／21%／17%，分配也增加；构造器局部样本的分配下降不代表消费者整体下降。这些是本地固定 fixture，不代表网络或生产延迟。
 
 首次全仓普通验收失败后，已修复依赖旧宽容构造器的 Block／TransactionSender／Simulate 消费入口及测试 helper。另一个 Receipts reorg 测试在旧 HEAD 和当前均复现，原因是异步两源通知与有限历史 fixture 的调度；仅在该测试中用 synctest 和查询 gate 确定事件顺序，保留全部原断言，不改生产恢复逻辑。该修正的独立 overlay 在 race 下覆盖 CPU 1/2/8 共 300 次，落入仓库后普通 300 次和 race 60 次通过。
 
@@ -136,9 +138,9 @@ NewHead于2026-11-23完成实现与独立验收：单订阅Tip+DAG、连续原�
 可复现入口在已跟踪源码：
 
 - 对象基准：`internal/ethobject/accesslist/bench_test.go`；归因基准：同目录`cost_decomposition_bench_test.go`。
-- 真实聚合基准：`internal/aggregator/accesslist_route_bench_test.go`，覆盖空／典型／64项和1/3/5来源；同一fixture保留冻结旧encoder控制组。
-- 独立字节对照及fuzz：`internal/ethcodec/helpers_test.go`；条目接受域与顺序反例：`internal/ethobject/accesslist/acceptance_domain_test.go`。
-- Log真实消费者反例：`internal/typed/log_alias_projection_test.go`、`internal/ethobject/receipt/log_alias_test.go`。
+- 真实聚合基准：`internal/rpccall/read/accesslist_route_bench_test.go`，覆盖空／典型／64项和1/3/5来源；同一fixture保留冻结旧encoder控制组。
+- 独立字节对照及fuzz：`internal/rpcschema/codec/helpers_test.go`；条目接受域与顺序反例：`internal/ethobject/accesslist/acceptance_domain_test.go`。
+- Log真实消费者反例：`internal/client/values/log_alias_projection_test.go`、`internal/ethobject/receipt/log_alias_test.go`。
 
 临时日志可以缺失；根据以上基准、测试和Git历史重新验证即可，不能因临时文件不存在阻塞接续。
 

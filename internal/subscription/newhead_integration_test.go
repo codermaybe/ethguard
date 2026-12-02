@@ -14,7 +14,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/core/types"
 
-	"github.com/codermaybe/ethguard/internal/transport"
+	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/rpc"
 )
 

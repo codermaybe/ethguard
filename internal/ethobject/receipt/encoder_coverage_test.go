@@ -5,25 +5,25 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/projection"
-	"github.com/codermaybe/ethguard/internal/testkit/coverage"
+	"github.com/codermaybe/ethguard/internal/rpccall/fieldprojection"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/coverage"
 )
 
 func TestCanonicalReceiptEncoderCoversOfficialPaths(t *testing.T) {
 	paths := coverage.JSONPaths(ethapi.Receipt{})
-	root := make([]projection.StandardField, len(paths))
+	root := make([]fieldprojection.StandardField, len(paths))
 	for i, path := range paths {
-		root[i] = projection.StandardField{Path: path}
+		root[i] = fieldprojection.StandardField{Path: path}
 	}
 	for _, method := range []string{"eth_getTransactionReceipt", "eth_getBlockReceipts"} {
 		declared := root
 		if method == "eth_getBlockReceipts" {
-			declared = make([]projection.StandardField, len(root))
+			declared = make([]fieldprojection.StandardField, len(root))
 			for i, field := range root {
-				declared[i] = projection.StandardField{Path: "/*" + field.Path}
+				declared[i] = fieldprojection.StandardField{Path: "/*" + field.Path}
 			}
 		}
-		gaps, err := projection.StandardFieldCoverageGaps(method, declared)
+		gaps, err := fieldprojection.StandardFieldCoverageGaps(method, declared)
 		if err != nil {
 			t.Fatal(err)
 		}

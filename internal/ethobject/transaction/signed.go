@@ -5,7 +5,7 @@ import (
 	"math/big"
 	"strings"
 
-	"github.com/codermaybe/ethguard/internal/ethprotocol"
+	"github.com/codermaybe/ethguard/internal/protocol"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -17,7 +17,7 @@ func SignedHash(rawTx []byte) (string, error) {
 	// Verify the signed payload locally before any wire contact: the hash the
 	// fleet must agree on is derived here, so a fabricated hash answer can
 	// never win the cluster.
-	tx := new(ethprotocol.Transaction)
+	tx := new(protocol.Transaction)
 	if err := tx.UnmarshalBinary(rawTx); err != nil {
 		return "", fmt.Errorf("%w: decode signed transaction: %v", rpc.ErrInvalidRequest, err)
 	}
@@ -33,10 +33,10 @@ func SignedHash(rawTx []byte) (string, error) {
 // validateWriteSignature preserves the existing broadcast contract: recover
 // using the payload's own chain ID, enforce low-S, and make no execution or
 // configured-network claim. Query signature-number checks remain separate.
-func validateWriteSignature(tx *ethprotocol.Transaction) error {
+func validateWriteSignature(tx *protocol.Transaction) error {
 	v, r, s := tx.RawSignatureValues()
 	parity := new(big.Int).Set(v)
-	if tx.Type() == ethprotocol.LegacyTxType {
+	if tx.Type() == protocol.LegacyTxType {
 		if tx.Protected() {
 			parity.Sub(parity, new(big.Int).Mul(tx.ChainId(), big.NewInt(2)))
 			parity.Sub(parity, big.NewInt(35))
@@ -47,6 +47,6 @@ func validateWriteSignature(tx *ethprotocol.Transaction) error {
 	if !parity.IsUint64() || parity.Uint64() > 1 {
 		return fmt.Errorf("invalid signature parity")
 	}
-	_, err := ethprotocol.RecoverSender(tx.SigningHash(), byte(parity.Uint64()), r, s, true)
+	_, err := protocol.RecoverSender(tx.SigningHash(), byte(parity.Uint64()), r, s, true)
 	return err
 }

@@ -9,7 +9,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/testkit/protocoloracle"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/protocoloracle"
 )
 
 func TestLogsBlockPayloadTemplatePreservesCommitmentsAndOwnership(t *testing.T) {

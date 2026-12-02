@@ -24,7 +24,7 @@ func TestClientDiagnosticsExposeValuesWithoutPoolCapabilities(t *testing.T) {
 			return
 		}
 		seen[typ] = true
-		if strings.HasPrefix(typ.PkgPath(), "github.com/codermaybe/ethguard/internal/pool") {
+		if strings.HasPrefix(typ.PkgPath(), "github.com/codermaybe/ethguard/internal/sources/pool") {
 			t.Errorf("public signature exposes %v", typ)
 		}
 		switch typ.Kind() {

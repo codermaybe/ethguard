@@ -5,17 +5,17 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/projection"
-	"github.com/codermaybe/ethguard/internal/testkit/coverage"
+	"github.com/codermaybe/ethguard/internal/rpccall/fieldprojection"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/coverage"
 )
 
 func TestCanonicalFeeHistoryEncoderCoversOfficialPaths(t *testing.T) {
 	paths := coverage.JSONPaths(ethapi.FeeHistoryResult{})
-	declared := make([]projection.StandardField, len(paths))
+	declared := make([]fieldprojection.StandardField, len(paths))
 	for i, path := range paths {
-		declared[i] = projection.StandardField{Path: path}
+		declared[i] = fieldprojection.StandardField{Path: path}
 	}
-	gaps, err := projection.StandardFieldCoverageGaps("eth_feeHistory", declared)
+	gaps, err := fieldprojection.StandardFieldCoverageGaps("eth_feeHistory", declared)
 	if err != nil {
 		t.Fatal(err)
 	}

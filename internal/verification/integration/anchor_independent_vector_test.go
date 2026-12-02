@@ -7,13 +7,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/codermaybe/ethguard/internal/methods"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
 func TestAnchorNamedHeaderHasIndependentHashAndRejectsForgery(t *testing.T) {
 	// The named frontier Header input and expected hash are fixed by
-	// protocolgen/oracle_vectors.py and protocolspec/vectors/official-python.json.
+	// internal/protocol/gen/oracle_vectors.py and internal/protocol/spec/vectors/official-python.json.
 	// Build the RPC fields directly: decoding RLP to manufacture this fixture
 	// would let matching decoder/encoder mistakes hide an incorrect projection.
 	const want = "0x9657bb089eca5bdc675f3eff0994b6dce6be999c6c9de4d88822eeebc56424c6"

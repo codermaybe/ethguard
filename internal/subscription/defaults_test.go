@@ -11,7 +11,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/core/types"
 
-	"github.com/codermaybe/ethguard/internal/testkit/protocoloracle"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/protocoloracle"
 	"github.com/codermaybe/ethguard/rpc"
 )
 

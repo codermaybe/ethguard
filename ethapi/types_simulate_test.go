@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethcodec"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 )
 
 func TestSimulateCallResultFailureBranch(t *testing.T) {
@@ -29,7 +29,7 @@ func TestSimulateCallResultFailureBranch(t *testing.T) {
 	if decoded.ResultOfCallFailure.Status != "0x0" {
 		t.Fatalf("failure status = %q, want 0x0", decoded.ResultOfCallFailure.Status)
 	}
-	reencoded, err := ethcodec.MarshalNoEscape(decoded)
+	reencoded, err := codec.MarshalNoEscape(decoded)
 	if err != nil {
 		t.Fatalf("failure marshal: %v", err)
 	}
@@ -57,7 +57,7 @@ func TestSimulateCallResultVMBranch(t *testing.T) {
 	if decoded.ResultOfCallFailure == nil || decoded.ResultOfCallFailure.Error.SimulateErrorVM == nil {
 		t.Fatalf("vm call payload must land on the vm error branch")
 	}
-	reencoded, err := ethcodec.MarshalNoEscape(decoded)
+	reencoded, err := codec.MarshalNoEscape(decoded)
 	if err != nil {
 		t.Fatalf("vm call marshal: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestSimulateCallResultSuccessBranch(t *testing.T) {
 	if decoded.ResultOfCallSuccess.GasUsed != "0x1" {
 		t.Fatalf("success gasUsed = %q, want 0x1", decoded.ResultOfCallSuccess.GasUsed)
 	}
-	reencoded, err := ethcodec.MarshalNoEscape(decoded)
+	reencoded, err := codec.MarshalNoEscape(decoded)
 	if err != nil {
 		t.Fatalf("success marshal: %v", err)
 	}
@@ -113,7 +113,7 @@ func TestSimulateCallErrorOfficialRequiredConstants(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			out, err := ethcodec.MarshalNoEscape(value)
+			out, err := codec.MarshalNoEscape(value)
 			if err != nil || string(out) != payload {
 				t.Fatalf("got %s (%v), want %s", out, err, payload)
 			}

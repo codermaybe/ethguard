@@ -4,7 +4,7 @@
 
 状态：**S0–S6 已实施并通过本地及 PR #13 远端验收**，2026-11-28。修复提交 `3fdb6b7` 的 CodeQL、Linux CI、Windows adapter race 与真实 named pipe 测试全部通过；PR 已以 `7fdda4b` 合入 master。Windows 运行门禁已关闭；beta.4 尚待最终文档提交入远端 master 后执行独立发布门禁，详情见第 8 节。
 基线：`refactor/convergence-continuation`（`3e3f353` 之后；S0 `rpcwire.DecodeSubscriptionNotification` 与 WSS 通知版本校验及首次终止者/closing abort 合同已于 2026-11-28 完成验收，随本次提交保存）。
-范围：单源初始化与 moving-tag 业务语义、极简 `config` 与端点解析、共享双工传输核、`internal/transport/ipc`、独立公开包 `ethadapter` 与默认订阅策略。
+范围：单源初始化与 moving-tag 业务语义、极简 `config` 与端点解析、共享双工传输核、`internal/sources/transport/ipc`、独立公开包 `ethadapter` 与默认订阅策略。
 
 > 本文保留本轮设计与验收范围；长期约束和当前实现已按所有权回写至 [项目路线图](project-roadmap.md)、[代码库拓扑](codebase-topology.md)、[Transport 合同](transport-contract.md)、[Reference 合同](reference-freshness-policy.md)、[订阅合同](subscription-contract.md) 与 [兼容政策](go-ethereum-compatibility-policy.md)。最终证据及未关闭门禁见第 8 节。
 
@@ -31,7 +31,7 @@ flowchart LR
 
 ---
 
-## 2. 配置与端点解析（`internal/endpoint` + `config`）
+## 2. 配置与端点解析（`internal/sources/endpoint` + `config`）
 
 ### 2.1 `config` 极简化合同
 
@@ -50,15 +50,15 @@ upstreams:
 
 | 项 | 规则 |
 |---|---|
-| `endpoint` | 必填。经共享 `internal/endpoint` 一次性解析出四元组：`{Kind, Transport, DialTarget, CanonicalID}`。 |
+| `endpoint` | 必填。经共享 `internal/sources/endpoint` 一次性解析出四元组：`{Kind, Transport, DialTarget, CanonicalID}`。 |
 | `transport` | **可选**。省略时按 `endpoint` 自动推导（`http(s)` → `native-http`、`ws(s)` → `wss`、IPC → `ipc`）；显式填写时校验必须与 `endpoint` 类型一致，未知值或错配直接报错。新增常量 `config.TransportIPC Transport = "ipc"`。 |
 | `id` | **可选**。显式填写优先保留并校验非空、唯一；省略时按 `rpc-1`、`rpc-2`… 自动填充，**跳过已被显式条目占用的 `rpc-N`**。`id` 仅用于诊断与观测标签，不参与端点去重。 |
 | 重复端点 | 一律按 `CanonicalID` 去重并报错，防止拼写变体坍缩导致投票基静默缩水。 |
 | `chain_id` | 保持可选且不隐式推导：系统无法从节点响应推导“用户意图连接哪条链”，`chain_id` / `WithChainID` 继续作为有业务意义的配置输入。 |
 
-### 2.2 统一端点解析与 IPC 身份规则（`internal/endpoint`）
+### 2.2 统一端点解析与 IPC 身份规则（`internal/sources/endpoint`）
 
-新增纯解析内部包 `internal/endpoint`（零网络、零运行时依赖），`config.CanonicalEndpoint` 委托给它，`config` / `pool` / `runtime` / `ipc` 共用同一份结果，彻底消除 `config.CanonicalEndpoint` 与 `pool.normalizeEndpointID` 的双份镜像。
+新增纯解析内部包 `internal/sources/endpoint`（零网络、零运行时依赖），`config.CanonicalEndpoint` 委托给它，`config` / `pool` / `runtime` / `ipc` 共用同一份结果，彻底消除 `config.CanonicalEndpoint` 与 `pool.normalizeEndpointID` 的双份镜像。
 
 1. **HTTP(S) / WS(S) URL**：保持既有规范化规则不变（小写 scheme/host、剥离默认端口 80/443、去掉孤立 `/`、保留非默认端口与路径、要求非空 host）。**未知协议（如 `ftp://`、`tcp://`）及畸形网络地址（如 `http:/node`、`https:node`、`localhost:8545/path`）一律直接报错，绝不误判成 IPC 路径。**
 2. **IPC 输入形态识别顺序**：
@@ -108,7 +108,7 @@ func LoadFile(path string, opts ...Option) (*Client, error)
 
 **统一规则（不散落 `if len(sources)==1` 补丁）：**
 
-1. **在 `rpcengine` / `runtime` 建立唯一 reference 可用性判定**，输入为：
+1. **在 `rpccall/adjudication` / `runtime` 建立唯一 reference 可用性判定**，输入为：
    - 调用用途：`ReferencePurposeBusiness`（业务读取内部锚定）vs `ReferencePurposeStandaloneAnchor`（独立 `AnchorBlockHash*` / `AnchorBlockHeight` 查询）；
    - 本次调用冻结的 `Corroboration`（`Mode`/`Floor`）与 `Basis`；
    - 请求的 `tag`。
@@ -122,7 +122,7 @@ func LoadFile(path string, opts ...Option) (*Client, error)
 
 3. **串联覆盖点**：
    - `internal/runtime/reference_service.go`：`headAnchorPolicy` 与 `restoreAnchorSourceValue`（单源 `Forwarded` 同样保留源 wire 拼写并经 `blockRefFromDecision` 提取小写 hash 与 height）；
-   - `internal/rpcengine/read_plan.go`：`PrepareWithReference` 接收本次调用冻结的 `Corroboration`（或由 `servingReferenceError` 校验用途与模式），允许单源 `Forwarded` reference 重写 pin；
+   - `internal/rpccall/adjudication/read_plan.go`：`PrepareWithReference` 接收本次调用冻结的 `Corroboration`（或由 `servingReferenceError` 校验用途与模式），允许单源 `Forwarded` reference 重写 pin；
    - `execution.go` / `block_reads.go`：将独立 `Anchor*` 公开入口与 `BlockByNumber` / `HeaderByNumber` / `BlockNumber` 内部使用的 `establishBusinessReference` 分离，共用同一 `ReferenceStage`，不另起第二套网络建立算法；
    - **单源 `TipTracking`**：显式配置时可保留用于周期健康/RTT 探测，但单源无同侪新鲜度证明，文档明确不以自身样本声称防落后。
 
@@ -141,15 +141,15 @@ func LoadFile(path string, opts ...Option) (*Client, error)
   - 单源 `IPC` 或单源 `WSS` 客户端，走单源 `Forwarded` 订阅路径。
 - 内部哨兵 `pool.ErrNoWSSSource` 迁移为语义准确的 `pool.ErrNoSubscriptionSource`（无外部公开包依赖，随受影响内部调用者一并更新）。
 
-### 4.2 共享双工 JSON-RPC 内核（`internal/transport/jsonrpc/streamrpc`）
+### 4.2 共享双工 JSON-RPC 内核（`internal/sources/transport/jsonrpc/streamrpc`）
 
-在已验收的 `rpcwire.DecodeSubscriptionNotification` 基础上，原 `internal/transport/wss/wss.go` 中的双工 RPC 状态机已抽成独立包，现位于 `internal/transport/jsonrpc/streamrpc`：
+在已验收的 `rpcwire.DecodeSubscriptionNotification` 基础上，原 `internal/sources/transport/wss/wss.go` 中的双工 RPC 状态机已抽成独立包，现位于 `internal/sources/transport/jsonrpc/streamrpc`：
 
 - **职责划分**：
-  - `internal/transport/jsonrpc/rpcwire`：独占 JSON-RPC 2.0 请求编码、响应校验、协议错误 presence 与 `DecodeSubscriptionNotification`；
-  - `internal/transport/jsonrpc/streamrpc`：独占 `pending` 表、request-ID demux、`NotificationStream`、有界队列与 `Release` 租约、pre-bind 未知 ID 缓冲与预算、setup 取消清理、graceful `Close` / `drainCloseIfSettled` / `abort` 及 `ChainID`；**严禁 import `wss` 或 `ipc`**，不负责自动重连或重放；
-  - `internal/transport/wss`：保留生产入口、能力与共享核装配；RFC6455 握手、帧 codec、控制帧与物理 `Conn` 及其白盒测试归 `internal/transport/wss/adapters/native`；coder 对照与候选实验归 `adapters/coder` 纯测试包，补丁保留根包 `testdata`。
-  - `internal/transport/ipc`：保留平台拨号、有界 JSON 帧扫描器与物理 `Conn` + 薄包装。
+  - `internal/sources/transport/jsonrpc/rpcwire`：独占 JSON-RPC 2.0 请求编码、响应校验、协议错误 presence 与 `DecodeSubscriptionNotification`；
+  - `internal/sources/transport/jsonrpc/streamrpc`：独占 `pending` 表、request-ID demux、`NotificationStream`、有界队列与 `Release` 租约、pre-bind 未知 ID 缓冲与预算、setup 取消清理、graceful `Close` / `drainCloseIfSettled` / `abort` 及 `ChainID`；**严禁 import `wss` 或 `ipc`**，不负责自动重连或重放；
+  - `internal/sources/transport/wss`：保留生产入口、能力与共享核装配；RFC6455 握手、帧 codec、控制帧与物理 `Conn` 及其白盒测试归 `internal/sources/transport/wss/adapters/native`；coder 对照与候选实验归 `adapters/coder` 纯测试包，补丁保留根包 `testdata`。
+  - `internal/sources/transport/ipc`：保留平台拨号、有界 JSON 帧扫描器与物理 `Conn` + 薄包装。
 
 - **`MessageConn` 窄接口与可执行所有权合同**：
 
@@ -174,7 +174,7 @@ type MessageConn interface {
    - `abort` 为**立即故障终止**：无论是否处于 graceful closing 期间，真实读写故障仍可触发 `abort`；首次在共享核锁内登记的流程拥有 pending 与订阅失败分发权，后续物理错误不覆盖其原因。
 5. **通知队列语义保持**：生产失败 FIFO 排空再交付终态，显式 `Unsubscribe` / `Close` 丢弃未读并等 pump 退出，每条租约 `Release` 恰好一次。
 
-### 4.3 IPC 传输（`internal/transport/ipc`）
+### 4.3 IPC 传输（`internal/sources/transport/ipc`）
 
 1. **平台拨号**：
    - Unix（`//go:build unix`）：Go 标准库 `net.Dialer.DialContext(ctx, "unix", path)`，零第三方依赖。
@@ -203,7 +203,7 @@ type MessageConn interface {
 - **硬性隔离（纳入 `internal/verification/architecture_interlock_test.go` 与 Windows 交叉构建检查）**：
   - 核心包（根 `ethguard`、`ethapi`、`rpc`、`config`、`observe`、`internal/*`）**永远禁止 import `ethadapter`**；
   - `ethadapter` 经公开的 `ethguard`、`ethapi` 和 `rpc` 消费业务数据，内部依赖限于 `internal/subscription/bridge`；
-  - `go list -deps . ./internal/runtime ./ethapi ./internal/transport/wss` 的 link-time gate 保持零 `ethadapter`、零 `ethclient`、零 `bind/v2`（`bind/v2` 接口满足性断言放 `ethadapter` 的 `_test.go`）。
+  - `go list -deps . ./internal/runtime ./ethapi ./internal/sources/transport/wss` 的 link-time gate 保持零 `ethadapter`、零 `ethclient`、零 `bind/v2`（`bind/v2` 接口满足性断言放 `ethadapter` 的 `_test.go`）。
 
 ### 5.2 极简公开 API（零选择开关）
 
@@ -330,11 +330,11 @@ func DefaultReceiptsSubscriptionPolicy() ReceiptsSubscriptionPolicy
 
 | 顺序 | 切片 | 改动模块 | 核心验收门禁 |
 |---|---|---|---|
-| **S0** | （已验收）WSS 通知信封校验与终止合同 | `internal/transport/rpcwire`、`internal/transport/wss` | 缺失/非 `"2.0"` `jsonrpc` 或带 `id` 的通知被拒绝；首次终止者拥有失败原因、graceful closing 期间仍允许真实故障 abort；合法通知/预算/取消无回归。 |
-| **S1** | 单源业务 Reference 与统一入口（方案 X + A1） | `internal/rpcengine`、`internal/runtime`、root `dial.go`/`client.go`/`execution.go`/`block_reads.go` | `Dial`/`DialContext`/`Open`/`OpenContext` 统一 1+ 端点且保持惰性、退役 `DialUncorroborated`；单源 HTTP/WSS 跑通 `latest`/`safe`/`finalized`/`BlockNumber`/`EstimateGas`/`FilterLogs`；单源 + `WithFinalizedAnchoring` 构造期拒；独立 `Anchor*` 仍要求 `Corroborated`；多源不因可用源减少降级且 Median/Local/pending-local/Write 既有合同不变；重复端点不坍缩。 |
-| **S2** | 统一端点解析、极简 `config` 与订阅能力声明 | `internal/endpoint`、`config`、`internal/pool`、`internal/runtime` | YAML 省略 `transport`/`id` 可用且自动 `rpc-N` 跳号；消除 `Validate`/`Compose` 矛盾；IPC 多拼写去重 + 相对路径构造期按 `cwd` 冻结（改 `cwd` 不偏离）；`geth.ipc`/`http:/node`/`https:node`/`localhost:8545/path` 均明确拒绝；`SubscriptionSources` 按构造期不可变能力筛选。 |
-| **S3** | 共享双工核抽取 | `internal/transport/streamrpc`、`internal/transport/wss`、依赖互锁 | `MessageConn` 全部 5 条所有权/写结果真值表合同测试通过；S0 首次终止者与 graceful closing 期间真实故障 abort 合同不回归；WSS 全套合同/race/fuzz/互操作零回归；WSS 仍零第三方依赖。 |
-| **S4** | IPC 传输实现与装配 | `internal/transport/ipc`（unix/windows）、`internal/runtime`、CI Windows test | Unix 真实 socket + Windows 真实 named pipe 实测通过；有界扫描器覆盖粘包/分片/转义/多行/超限/深嵌套/batch 拒绝/短写 abort；单源 IPC + `WSS+IPC` 混合三类订阅通过；资源与 `Close` 屏障 race 通过。 |
+| **S0** | （已验收）WSS 通知信封校验与终止合同 | `internal/sources/transport/jsonrpc/rpcwire`、`internal/sources/transport/wss` | 缺失/非 `"2.0"` `jsonrpc` 或带 `id` 的通知被拒绝；首次终止者拥有失败原因、graceful closing 期间仍允许真实故障 abort；合法通知/预算/取消无回归。 |
+| **S1** | 单源业务 Reference 与统一入口（方案 X + A1） | `internal/rpccall/adjudication`、`internal/runtime`、root `dial.go`/`client.go`/`execution.go`/`block_reads.go` | `Dial`/`DialContext`/`Open`/`OpenContext` 统一 1+ 端点且保持惰性、退役 `DialUncorroborated`；单源 HTTP/WSS 跑通 `latest`/`safe`/`finalized`/`BlockNumber`/`EstimateGas`/`FilterLogs`；单源 + `WithFinalizedAnchoring` 构造期拒；独立 `Anchor*` 仍要求 `Corroborated`；多源不因可用源减少降级且 Median/Local/pending-local/Write 既有合同不变；重复端点不坍缩。 |
+| **S2** | 统一端点解析、极简 `config` 与订阅能力声明 | `internal/sources/endpoint`、`config`、`internal/sources/pool`、`internal/runtime` | YAML 省略 `transport`/`id` 可用且自动 `rpc-N` 跳号；消除 `Validate`/`Compose` 矛盾；IPC 多拼写去重 + 相对路径构造期按 `cwd` 冻结（改 `cwd` 不偏离）；`geth.ipc`/`http:/node`/`https:node`/`localhost:8545/path` 均明确拒绝；`SubscriptionSources` 按构造期不可变能力筛选。 |
+| **S3** | 共享双工核抽取 | `internal/sources/transport/jsonrpc/streamrpc`、`internal/sources/transport/wss`、依赖互锁 | `MessageConn` 全部 5 条所有权/写结果真值表合同测试通过；S0 首次终止者与 graceful closing 期间真实故障 abort 合同不回归；WSS 全套合同/race/fuzz/互操作零回归；WSS 仍零第三方依赖。 |
+| **S4** | IPC 传输实现与装配 | `internal/sources/transport/ipc`（unix/windows）、`internal/runtime`、CI Windows test | Unix 真实 socket + Windows 真实 named pipe 实测通过；有界扫描器覆盖粘包/分片/转义/多行/超限/深嵌套/batch 拒绝/短写 abort；单源 IPC + `WSS+IPC` 混合三类订阅通过；资源与 `Close` 屏障 race 通过。 |
 | **S5** | `ethadapter` 非订阅调用、转换中心与审计 | `ethadapter`、Block Provenance 合同、架构互锁 | 44 项非订阅方法（含 `Close`）及对应子接口（`DeployBackend`、`ChainStateReader`、`ContractCaller`、`ContractTransactor` 等）编译与消费测试通过；Header 全字段（含 `BlockAccessListHash`/`SlotNumber`）与 Tx 5 类 hash 复核；大整数 `*big.Int`（>`uint64`）成功且窄字段溢出拒绝；Block 消费 Provenance 还原完整 uncle；缺 uncle/坏数据拒绝；外层 `WithResult` 不被遮蔽；核心包零反向依赖 `ethadapter`/`ethclient`/`bind/v2`。 |
 | **S6** | 默认订阅策略实算验收与 `ethadapter` 订阅桥 | root `Default*SubscriptionPolicy`、`ethadapter` 订阅桥 | 代表性主网大块负载下默认 Head/内容预算稳态通过且 `Close` 归零；补齐 3 项订阅、达到 47 项完整方法集并通过 `bind/v2.ContractBackend` 与合约 watch 消费验证；遇原生 `Retracted`（含零匹配块）确定性返回 `ErrReorgDetected`；用户永久不读 `ch` 时原生失败/`Unsubscribe`/`adapter.Close`/`Core().Close` 均可靠终止无泄漏（race 通过）；全仓文档与正式合同同步收口。 |
 
@@ -362,7 +362,7 @@ Windows 真实 named pipe 测试与 Windows race CI 已落地，本环境无法�
 
 用户随后推送 `06c78cd94718d5e835b24ba56088338b4e369dbd` 并创建 PR #13。CI run `46126656746` 的 Linux 全仓测试、Verification race 两次乱序、构建、架构隔离、格式／tidy／vet、lint 与 govulncheck 均通过。PR 按配置跳过 scheduled fuzz／deadcode；CodeRabbit 因变更文件数超过其上限而跳过，不计作独立代码审查。
 
-Windows job `140922906956` 的 build、vet 及 `go test -race ./internal/transport/streamrpc ./internal/transport/ipc` 成功；随后 `go test -race ./ethadapter` 失败，因此显式 `TestWindowsNamedPipe` 步骤被跳过。Windows IPC 整包命令包含该平台的四个真实 pipe 用例，但公开检查结果没有逐例日志；记录整包成功，保留显式 pipe 步骤与 Windows job 整体门禁。用户随后提供失败日志，明确定位到 `TestIndependentAuditSeparatesPreCoreAndPostConversionFailures/pre`：完整审计事件的 `Duration` 为 0，被测试的 `<= 0` 条件拒绝。
+Windows job `140922906956` 的 build、vet 及 `go test -race ./internal/sources/transport/jsonrpc/streamrpc ./internal/sources/transport/ipc` 成功；随后 `go test -race ./ethadapter` 失败，因此显式 `TestWindowsNamedPipe` 步骤被跳过。Windows IPC 整包命令包含该平台的四个真实 pipe 用例，但公开检查结果没有逐例日志；记录整包成功，保留显式 pipe 步骤与 Windows job 整体门禁。用户随后提供失败日志，明确定位到 `TestIndependentAuditSeparatesPreCoreAndPostConversionFailures/pre`：完整审计事件的 `Duration` 为 0，被测试的 `<= 0` 条件拒绝。
 
 独立复核确认生产代码正常在观察启用时调用 `time.Now()`，审计使用 `time.Since(started)`；公开合同不承诺严格正耗时，两个时钟读数相同时零值合法。补丁仅将 `ethadapter/audit_contract_test.go` 的条件改为 `< 0` 并解释时钟粒度，保留恰好一次审计、方法、错误归因与外层 capture 的全部断言，不修改生产计时。临时 Go overlay 将观测耗时固定为零时旧断言 RED、修复后四阶段 GREEN；固定为负值仍 RED。真实代码审计测试 race 连续 10 轮通过；主控 `ETHGUARD_REQUIRE_COMPLETE=1 go test -race -count=1 -json ./ethadapter` 得到 208 个测试及子测试通过事件、零失败／跳过（14.731s），固定版本 lint 为 0 issues。这些结果不代替 Windows runner 重跑。
 
@@ -375,6 +375,6 @@ CodeQL 的 Go／Actions 分析任务执行成功，但汇总检查因三条 `go/
 
 修复提交 `3fdb6b70e65ba15e036e26d32acad68864f1262b` 的 CI run `46129611512` 已完成：全仓测试、Verification race 两次乱序、构建、架构隔离、格式／tidy／vet、lint、govulncheck 与 release 配置门均通过；CodeQL 汇总检查 `140931785303` 成功，三条容量告警已关闭。scheduled fuzz／deadcode 按触发条件跳过，CodeRabbit 的文件数限制仍不计为代码审查证据。
 
-Windows job `140931942348` 的 build、vet、streamrpc／IPC race、adapter race 及独立 `go test -race ./internal/transport/ipc -run '^TestWindowsNamedPipe' -count=1 -v` 步骤全部成功。此次为真实 Windows runner 运行证据，关闭此前平台门禁；不扩展为所有 execution 客户端的 IPC 互操作保证。
+Windows job `140931942348` 的 build、vet、streamrpc／IPC race、adapter race 及独立 `go test -race ./internal/sources/transport/ipc -run '^TestWindowsNamedPipe' -count=1 -v` 步骤全部成功。此次为真实 Windows runner 运行证据，关闭此前平台门禁；不扩展为所有 execution 客户端的 IPC 互操作保证。
 
 用户于 2026-11-28 合并 PR #13，master 合并提交为 `7fdda4b1a956dc2b370eb56a8a0917fcb941886c`，文件树与已验收的 `3fdb6b7` 相同，保留阶段历史。根目录中英文 README 随 beta.4 准备更新公开入口、示例和保证边界。beta.4 tag 尚未创建；最终文档需推送并完成该 master 提交的 CI，再按发布合同手动启动 `release`，固定最终 SHA，经自动质量和产物校验通过后发布；单维护者流程不再要求第二人审批。本记录不把 PR CI 当作发布工作流已经通过。

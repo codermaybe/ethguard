@@ -8,8 +8,8 @@ import (
 	"math/big"
 	"strings"
 
-	"github.com/codermaybe/ethguard/internal/ethcodec"
-	"github.com/codermaybe/ethguard/internal/ethprotocol"
+	"github.com/codermaybe/ethguard/internal/protocol"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -48,7 +48,7 @@ func ValidateRequestBinding(req rpc.Request, rows []json.RawMessage) error {
 		for i, row := range rows {
 			var obj map[string]json.RawMessage
 			_ = json.Unmarshal(row, &obj)
-			var got ethprotocol.Hash
+			var got protocol.Hash
 			if err := json.Unmarshal(obj["blockHash"], &got); err != nil || got != want {
 				return fmt.Errorf("log %d blockHash does not match requested blockHash", i)
 			}
@@ -81,7 +81,7 @@ func ValidateRequestBinding(req rpc.Request, rows []json.RawMessage) error {
 		if err := json.Unmarshal(row, &obj); err != nil {
 			return fmt.Errorf("log %d is malformed: %w", i, err)
 		}
-		block, err := ethcodec.NormalizeWireQuantity(obj["blockNumber"])
+		block, err := codec.NormalizeWireQuantity(obj["blockNumber"])
 		if err != nil {
 			return fmt.Errorf("log %d blockNumber: %w", i, err)
 		}
@@ -123,16 +123,16 @@ func requestQuantity(value any) (uint64, error) {
 }
 
 // ValueHash parses a typed or string hash filter.
-func ValueHash(value any) (ethprotocol.Hash, bool) {
+func ValueHash(value any) (protocol.Hash, bool) {
 	switch v := value.(type) {
-	case ethprotocol.Hash:
+	case protocol.Hash:
 		return v, true
 	case string:
-		if len(v) != 66 || !ethprotocol.IsHexHash(v) {
-			return ethprotocol.Hash{}, false
+		if len(v) != 66 || !protocol.IsHexHash(v) {
+			return protocol.Hash{}, false
 		}
-		return ethprotocol.HexToHash(v), true
+		return protocol.HexToHash(v), true
 	default:
-		return ethprotocol.Hash{}, false
+		return protocol.Hash{}, false
 	}
 }

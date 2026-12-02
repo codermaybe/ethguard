@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/codermaybe/ethguard/internal/pool"
-	"github.com/codermaybe/ethguard/internal/rpcengine"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/internal/subscription"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
@@ -84,7 +84,7 @@ func (r *Runtime) SubscriptionSources() ([]subscription.Source, error) {
 
 // Sample collects raw source responses without running a read plan.
 func (r *Runtime) Sample(ctx context.Context, method string, params []any) ([]rpc.Observation, error) {
-	frozen, _, err := rpcengine.FreezeParams(params)
+	frozen, _, err := adjudication.FreezeParams(params)
 	if err != nil {
 		return nil, err
 	}

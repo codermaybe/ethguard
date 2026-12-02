@@ -4,7 +4,7 @@ Status: November 29, 2026. This document describes the current source interface 
 
 ## Construction and ownership
 
-There are two public surfaces. `ethguard.Client` owns native execution using audited generated `ethapi` models, direct `CallResult`, and atomic path subscriptions. `ethadapter.Client` translates geth inputs/outputs and bridges channels through that owner. Internal cryptographic calculations may reuse isolated geth algorithms; geth JSON decoding does not define a second Core acceptance standard.
+There are two public surfaces. `ethguard.Client` owns native execution using audited generated `ethapi` models, direct `CallResult`, and atomic path subscriptions. `ethadapter.Client` translates geth inputs/outputs and bridges channels through that owner. Native commitment checks use `internal/protocol`. Object admission passes checked `ethapi` values through `internal/protocol/fromrpc`. The native dependency graph excludes geth.
 
 Both surfaces provide `Dial(endpoints...)`, `Open(ethguard.Config)`, and entry-cancellation variants `DialContext` / `OpenContext`. Adapter Open additionally accepts optional `WithAudit`. `LoadConfig(path)` parses strict static YAML and returns the shared Config; assign runtime observers before Open. `ethadapter.New(core)` reuses an existing owner and inherits its logger. No third EthClient surface, deprecated construction options, root New, or root LoadFile remains.
 

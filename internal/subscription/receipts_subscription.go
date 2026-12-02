@@ -10,9 +10,9 @@ import (
 
 	"github.com/codermaybe/ethguard/ethapi"
 	objectreceipt "github.com/codermaybe/ethguard/internal/ethobject/receipt"
-	"github.com/codermaybe/ethguard/internal/ethprotocol"
-	"github.com/codermaybe/ethguard/internal/rpcengine"
-	"github.com/codermaybe/ethguard/internal/transport"
+	"github.com/codermaybe/ethguard/internal/protocol"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -89,8 +89,8 @@ type ReceiptsSubscription struct {
 	*contentSubscription[ReceiptsEvent]
 	policy   ReceiptsSubscriptionPolicy
 	filter   receiptsFilter
-	rule     rpcengine.Corroboration
-	resolver rpcengine.CanonicalOutcomeResolver
+	rule     adjudication.Corroboration
+	resolver adjudication.CanonicalOutcomeResolver
 }
 
 type subscriptionResponseSource interface {
@@ -123,15 +123,15 @@ func NewReceipts(owner, setup context.Context, load func() ([]Source, error), q 
 	if err != nil {
 		return nil, err
 	}
-	resolver := rpcengine.CanonicalStrict(rpcengine.RuleCompareMethodSpecific)
+	resolver := adjudication.CanonicalStrict(adjudication.RuleCompareMethodSpecific)
 	shared, err := newContentSubscription[ReceiptsEvent](owner, setup, sources, p.Head, p.MemoryBytes, p.MaxConcurrentRequests, uint64(unsafe.Sizeof(ReceiptsSubscription{}))+uint64(len(filter))*192, mode)
 	if err != nil {
 		return nil, err
 	}
 	basis := shared.Basis()
-	rule := rpcengine.Corroboration{Mode: rpc.CorroborationMajority, Floor: basis.Quorum}
+	rule := adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: basis.Quorum}
 	if basis.Tier == Forwarded {
-		rule = rpcengine.Corroboration{Mode: rpc.CorroborationForwarded}
+		rule = adjudication.Corroboration{Mode: rpc.CorroborationForwarded}
 	}
 	s := &ReceiptsSubscription{contentSubscription: shared, policy: p, filter: filter, rule: rule, resolver: resolver}
 	go s.run()
@@ -238,7 +238,7 @@ func (s *ReceiptsSubscription) run() {
 	}
 }
 
-func (s *ReceiptsSubscription) fetchBlock(head *ethprotocol.Header, headerHold *contentOwnership, node AnchorNode) (ReceiptsDelivery, []func(), error) {
+func (s *ReceiptsSubscription) fetchBlock(head *protocol.Header, headerHold *contentOwnership, node AnchorNode) (ReceiptsDelivery, []func(), error) {
 	ctx, cancel := context.WithCancel(s.life)
 	if s.policy.RecoveryTimeout > 0 {
 		cancel()
@@ -271,14 +271,14 @@ func (s *ReceiptsSubscription) fetchBlock(head *ethprotocol.Header, headerHold *
 }
 
 type transactionContentResult struct {
-	txs      ethprotocol.Transactions
+	txs      protocol.Transactions
 	supplier ObjectSupplier
 	hold     *contentOwnership
 	err      error
 	reason   ContentReason
 }
 
-func (s *ReceiptsSubscription) fetchTransactions(ctx context.Context, head *ethprotocol.Header, headerHold *contentOwnership, node AnchorNode) (ethprotocol.Transactions, ObjectSupplier, *contentOwnership, error) {
+func (s *ReceiptsSubscription) fetchTransactions(ctx context.Context, head *protocol.Header, headerHold *contentOwnership, node AnchorNode) (protocol.Transactions, ObjectSupplier, *contentOwnership, error) {
 	for attempt := uint64(1); ; attempt++ {
 		group, stop := context.WithCancel(ctx)
 		results := make(chan transactionContentResult)
@@ -373,7 +373,7 @@ func fatalContentError(err error) bool {
 	return errors.Is(err, ErrMemoryBudget) || errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrInvalidOutcome)
 }
 
-func (s *ReceiptsSubscription) fetchTransactionSupplier(ctx context.Context, source Source, head *ethprotocol.Header, supplier ObjectSupplier) (out transactionContentResult) {
+func (s *ReceiptsSubscription) fetchTransactionSupplier(ctx context.Context, source Source, head *protocol.Header, supplier ObjectSupplier) (out transactionContentResult) {
 	out.supplier, out.reason = supplier, ContentRequestFailure
 	if err := s.head.epochs.Accept(supplier.Epoch); err != nil {
 		out.err, out.reason = err, ContentStaleEpoch
@@ -458,14 +458,14 @@ var errReceiptUnfinished = errors.New("ethguard: receipt request unfinished at d
 type receiptContentResult struct {
 	index       int
 	observation rpc.Observation
-	canonical   rpcengine.CanonicalResult
+	canonical   adjudication.CanonicalResult
 	supplier    ObjectSupplier
 	release     func()
 	err         error
 	reason      ContentReason
 }
 
-func (s *ReceiptsSubscription) fetchReceipts(ctx context.Context, head *ethprotocol.Header, headerHold *contentOwnership, txs ethprotocol.Transactions, txHold *contentOwnership, indices []int, node AnchorNode) ([]ethapi.Receipt, ReceiptSupport, func(), error) {
+func (s *ReceiptsSubscription) fetchReceipts(ctx context.Context, head *protocol.Header, headerHold *contentOwnership, txs protocol.Transactions, txHold *contentOwnership, indices []int, node AnchorNode) ([]ethapi.Receipt, ReceiptSupport, func(), error) {
 	for attempt := uint64(1); ; attempt++ {
 		values, support, hold, err := s.receiptAttempt(ctx, head, headerHold, txs, txHold, indices, node, attempt)
 		if err == nil {
@@ -480,7 +480,7 @@ func (s *ReceiptsSubscription) fetchReceipts(ctx context.Context, head *ethproto
 	}
 }
 
-func (s *ReceiptsSubscription) receiptAttempt(ctx context.Context, head *ethprotocol.Header, headerHold *contentOwnership, txs ethprotocol.Transactions, txHold *contentOwnership, indices []int, node AnchorNode, attempt uint64) ([]ethapi.Receipt, ReceiptSupport, func(), error) {
+func (s *ReceiptsSubscription) receiptAttempt(ctx context.Context, head *protocol.Header, headerHold *contentOwnership, txs protocol.Transactions, txHold *contentOwnership, indices []int, node AnchorNode, attempt uint64) ([]ethapi.Receipt, ReceiptSupport, func(), error) {
 	group, stop := context.WithCancel(ctx)
 	defer stop()
 	// Fixed slots include failures and members never scheduled before Q. Raw
@@ -555,9 +555,9 @@ func (s *ReceiptsSubscription) receiptAttempt(ctx context.Context, head *ethprot
 			if valid < s.rule.Required(len(answers)) {
 				continue
 			}
-			canonical := make([]rpcengine.CanonicalObservation, len(answers))
+			canonical := make([]adjudication.CanonicalObservation, len(answers))
 			for i, answer := range answers {
-				canonical[i], err = rpcengine.NewCanonicalObservation(answer.observation, answer.canonical)
+				canonical[i], err = adjudication.NewCanonicalObservation(answer.observation, answer.canonical)
 				if err != nil {
 					return nil, ReceiptSupport{}, nil, err
 				}
@@ -602,7 +602,7 @@ func (s *ReceiptsSubscription) receiptAttempt(ctx context.Context, head *ethprot
 	return nil, ReceiptSupport{}, nil, lastErr
 }
 
-func (s *ReceiptsSubscription) fetchReceiptSupplier(ctx context.Context, source Source, head *ethprotocol.Header, txs ethprotocol.Transactions, indices []int, supplier ObjectSupplier) (out receiptContentResult) {
+func (s *ReceiptsSubscription) fetchReceiptSupplier(ctx context.Context, source Source, head *protocol.Header, txs protocol.Transactions, indices []int, supplier ObjectSupplier) (out receiptContentResult) {
 	out.supplier, out.reason = supplier, ContentRequestFailure
 	out.observation = rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: source.ID()}, Response: rpc.Response{Exchange: rpc.Exchange{Cause: errReceiptNotRequested}}}
 	// Local failures before transport keep a truthful not-started response.
@@ -611,7 +611,7 @@ func (s *ReceiptsSubscription) fetchReceiptSupplier(ctx context.Context, source 
 			out.err, out.reason = err, ContentStaleEpoch
 		}
 		if out.err != nil {
-			out.canonical = rpcengine.CanonicalResult{}
+			out.canonical = adjudication.CanonicalResult{}
 			if out.observation.Response.Answer.Kind == rpc.AnswerResult && out.observation.Response.Err() == nil {
 				state := rpc.InterpretationUnassessed
 				if out.reason == ContentInvalid {
@@ -691,7 +691,7 @@ func (s *ReceiptsSubscription) fetchReceiptSupplier(ctx context.Context, source 
 		out.err = err
 		return
 	}
-	out.canonical, out.err = rpcengine.NewCanonicalResult(canonical, nil)
+	out.canonical, out.err = adjudication.NewCanonicalResult(canonical, nil)
 	if out.err == nil {
 		out.reason = ContentVerified
 	}

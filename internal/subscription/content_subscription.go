@@ -11,7 +11,7 @@ import (
 
 	"github.com/codermaybe/ethguard/ethapi"
 	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
-	"github.com/codermaybe/ethguard/internal/ethprotocol"
+	"github.com/codermaybe/ethguard/internal/protocol"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -515,7 +515,7 @@ func (h *contentOwnership) drop() {
 	h.mu.Unlock()
 }
 
-func (s *contentSubscription[E]) decodeHeader(value *ethapi.Header) (*ethprotocol.Header, *contentOwnership, error) {
+func (s *contentSubscription[E]) decodeHeader(value *ethapi.Header) (*protocol.Header, *contentOwnership, error) {
 	// Header strings are already admitted; reserve their serialization and
 	// decoder workspace before producing another private representation.
 	bytes := uint64(unsafe.Sizeof(*value)) + 8192 + uint64(len(value.ExtraData))

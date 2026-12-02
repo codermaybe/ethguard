@@ -8,11 +8,11 @@ import (
 	"strconv"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethcodec"
+	"github.com/codermaybe/ethguard/internal/client/values"
 	objectlog "github.com/codermaybe/ethguard/internal/ethobject/log"
 	transactionobject "github.com/codermaybe/ethguard/internal/ethobject/transaction"
-	"github.com/codermaybe/ethguard/internal/methods"
-	"github.com/codermaybe/ethguard/internal/typed"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -36,7 +36,7 @@ func (c *Client) transactionByHashExec(ctx context.Context, hash ethapi.Hash) (*
 	if err != nil {
 		return nil, false, CallResult{Decision: decisionOf(decision)}, err
 	}
-	tx, pending, err := typed.DecodeTransaction(decision.Value)
+	tx, pending, err := values.DecodeTransaction(decision.Value)
 	if err != nil {
 		return nil, false, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -100,7 +100,7 @@ func (c *Client) transactionInBlockExec(ctx context.Context, blockHash ethapi.Ha
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
-	decoded, err := typed.DecodeTransactionInBlock(decision.Value, blockHash, uint64(index))
+	decoded, err := values.DecodeTransactionInBlock(decision.Value, blockHash, uint64(index))
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -123,7 +123,7 @@ func (c *Client) transactionSenderExec(ctx context.Context, tx *ethapi.Transacti
 	// recomputed before any network contact: a nil, zero-selected,
 	// multi-selected, structurally illegal, unsigned, or misdeclared input
 	// fails locally instead of binding a foreign sender.
-	payload, err := typed.TransactionPayload(tx)
+	payload, err := transactionPayload(tx)
 	if err != nil {
 		return "", CallResult{}, err
 	}
@@ -135,7 +135,7 @@ func (c *Client) transactionSenderExec(ctx context.Context, tx *ethapi.Transacti
 	if err != nil {
 		return "", CallResult{Decision: decisionOf(decision)}, err
 	}
-	decoded, err := typed.DecodeTransactionInBlock(decision.Value, blockHash, uint64(index))
+	decoded, err := values.DecodeTransactionInBlock(decision.Value, blockHash, uint64(index))
 	if err != nil {
 		return "", CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -163,7 +163,7 @@ func (c *Client) pendingTransactionCountExec(ctx context.Context) (uint, CallRes
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
-	quantity, err := ethcodec.CanonicalQuantity(decision.Value)
+	quantity, err := codec.CanonicalQuantity(decision.Value)
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, fmt.Errorf("%w: decode %s: %w", rpc.ErrMalformedResponse, methods.MethodGetBlockTransactionCountByNumber, err)
 	}
@@ -215,6 +215,6 @@ func (c *Client) filterLogsExec(ctx context.Context, q ethapi.FilterQuery) ([]et
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
-	logs, err := typed.DecodeLogsAdmitted(decision.Value)
+	logs, err := values.DecodeLogsAdmitted(decision.Value)
 	return logs, CallResult{Decision: decisionOf(decision)}, err
 }

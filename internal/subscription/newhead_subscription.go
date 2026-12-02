@@ -13,8 +13,8 @@ import (
 	"unsafe"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/transport"
-	"github.com/codermaybe/ethguard/internal/typed"
+	"github.com/codermaybe/ethguard/internal/client/values"
+	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -540,7 +540,7 @@ func (s *HeadSubscription) decode(raw []byte) (AnchorNode, PayloadLease, error) 
 		return AnchorNode{}, PayloadLease{}, err
 	}
 	defer release()
-	h, err := typed.DecodeHeader(raw)
+	h, err := values.DecodeHeader(raw)
 	if err != nil {
 		return AnchorNode{}, PayloadLease{}, err
 	}
@@ -807,7 +807,7 @@ func (s *HeadSubscription) runEstimator() {
 	}
 }
 func headerNode(h *ethapi.Header) (AnchorNode, error) {
-	n, err := typed.QuantityHeight(h.Number)
+	n, err := values.QuantityHeight(h.Number)
 	if err != nil {
 		return AnchorNode{}, err
 	}

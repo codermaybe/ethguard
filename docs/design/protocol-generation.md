@@ -6,16 +6,17 @@
 
 | 目录 | 责任 |
 | --- | --- |
-| `internal/spec`、`internal/executionapi`、`internal/wiregen`、`ethapi` | 既有 execution-apis 原始来源、审定 Overlay、RPC 生成规则与公开业务模型 |
-| `internal/protocolspec` | 固定执行协议参考原文、来源与依赖身份、许可证、选择清单及显式表示／兼容规则；原始材料不修改 |
-| `internal/protocolgen` | 离线提取官方结构、类型和表达式，检查覆盖及来源漂移，输出确定性的 Go 和审计产物 |
-| `internal/ethprotocol` | 生成的私有协议表示、编码／解析和必要的原生计算；不依赖 ethapi、RPC、geth 或客户端业务类型 |
-| `internal/ethprotocol/rlp` | 仓库内 Go RLP 字节／列表编解码与项目接受政策；不拥有交易字段、fork 或 RPC 政策 |
-| `internal/ethobject` | 入口兼容、已选中 ethapi 分支到协议表示的投影、内容自洽和请求绑定；不重复解码为客户端方言 |
+| `internal/rpcschema/spec`、`internal/rpcschema`、`internal/rpcschema/gen`、`ethapi` | 既有 execution-apis 原始来源、审定 Overlay、RPC 生成规则与公开业务模型 |
+| `internal/protocol/spec` | 固定执行协议参考原文、来源与依赖身份、许可证、选择清单及显式表示／兼容规则；原始材料不修改 |
+| `internal/protocol/gen` | 离线提取官方结构、类型和表达式，检查覆盖及来源漂移，输出确定性的 Go 和审计产物 |
+| `internal/protocol` | 生成的私有协议表示、编码／解析和必要的原生计算；不依赖 ethapi、RPC、geth 或客户端业务类型 |
+| `internal/protocol/rlp` | 仓库内 Go RLP 字节／列表编解码与项目接受政策；不拥有交易字段、fork 或 RPC 政策 |
+| `internal/protocol/fromrpc` | 将已检查的 ethapi 值映射为协议交易、头、回执或提款，检查计算所需数值范围 |
+| `internal/ethobject` | 入口兼容、来源对象内容自洽和请求绑定；不重复解码为客户端方言 |
 | `ethadapter` | 公开 geth 类型与原生业务值转换、兼容错误交付；不决定原生接受域 |
-| `internal/testkit/protocoloracle` | 测试用客户端字节转换；只服务差分 fixture，不进入生产依赖图 |
+| `internal/verification/testkit/protocoloracle` | 测试用客户端字节转换；只服务差分 fixture，不进入生产依赖图 |
 
-依赖方向是 `methods/typed/subscription → ethobject → ethapi、ethprotocol`，协议层内再使用独立 RLP／密码学原语。生成器和官方原文只参与开发与审计，不作为请求期解释器。保留一套公开业务模型；私有协议表示服务字节编码、hash、root 和签名检查。
+依赖方向是 `rpccall/methods、client/values、subscription → ethobject → protocol/fromrpc → ethapi、protocol`，协议层内再使用独立 RLP／密码学原语。生成器和官方原文只参与开发与审计，不作为请求期解释器。保留一套公开业务模型；私有协议表示服务字节编码、hash、root 和签名检查。
 
 ## 官方来源与兼容规则
 
@@ -44,7 +45,7 @@ Header 可选尾字段是历史表示合同；已支持的新字段应有对应�
 
 ## 验证与维护
 
-生成工具链固定 Python 3.11 和 go.mod 声明的 Go 工具链语义。CI／发布工作流显式安装 Python 3.11；普通编译和运行不需要 Python。`go generate ./internal/ethprotocol` 重建产物，`python internal/protocolgen/generate.py --check` 校验新鲜度，`python -m unittest discover -s internal/protocolgen -p "test_*.py"` 验证提取边界。
+生成工具链固定 Python 3.11 和 go.mod 声明的 Go 工具链语义。CI／发布工作流显式安装 Python 3.11；普通编译和运行不需要 Python。`go generate ./internal/protocol` 重建产物，`python internal/protocol/gen/generate.py --check` 校验新鲜度，`python -m unittest discover -s internal/protocol/gen -p "test_*.py"` 验证提取边界。
 
 生成验证应包括来源身份、未知语法／字段／表达式漂移失败、确定性、产物新鲜度和生成后的编译。算法验证使用 EIP 明示向量、原语原项目材料和固定官方参考执行；geth 可以作为差分 oracle，不能作为唯一预期来源。官方 tests 仓库中由 geth t8n 填充的样例必须保留其生成元数据。
 
@@ -58,9 +59,9 @@ Header 可选尾字段是历史表示合同；已支持的新字段应有对应�
 
 交易 encoder 的装饰器、完整签名、导入绑定与派发结构均需检查，其完整身份进入审定 IR。签名 lowering 区分原始值、字节和 hash 上下文；嵌套 RLP 必须保留外层字节串编码，无法支持的上下文明确拒绝。变异验收包括重新审定后的正确翻译或拒绝，不能只证明摘要改变。
 
-正常生成离线、确定性，不下载或修复参考环境。检查顺序为来源字节、语义审定、参考向量身份、生成物新鲜度，分别报告 `source bytes drift`、`unreviewed official AST drift`、`stale official Python reference vectors`、`stale generated output`。向量身份绑定完整 SOURCE、实际源码、固定参考依赖、builder/helper 和产物摘要；更新 SOURCE 与 reviewed 不能让旧向量自动成为新来源证据。显式参考维护入口为 `python internal/protocolgen/oracle_vectors.py`；仅恢复缺少的固定 runtime 时使用 `--download-runtime`。
+正常生成离线、确定性，不下载或修复参考环境。检查顺序为来源字节、语义审定、参考向量身份、生成物新鲜度，分别报告 `source bytes drift`、`unreviewed official AST drift`、`stale official Python reference vectors`、`stale generated output`。向量身份绑定完整 SOURCE、实际源码、固定参考依赖、builder/helper 和产物摘要；更新 SOURCE 与 reviewed 不能让旧向量自动成为新来源证据。显式参考维护入口为 `python internal/protocol/gen/oracle_vectors.py`；仅恢复缺少的固定 runtime 时使用 `--download-runtime`。
 
-修改官方来源的唯一入口是 protocolspec/SOURCE；修改表示兼容政策是 manifest 与 ethobject；修改生成规则是 protocolgen；升级运行原语是 go.mod/go.sum、原语适配与闭包门禁。不得手工编辑生成 Go。
+修改官方来源的唯一入口是 `internal/protocol/spec/SOURCE.json`；修改表示兼容政策是 manifest 与 ethobject；修改生成规则是 `internal/protocol/gen`；升级运行原语是 go.mod/go.sum、原语适配与闭包门禁。不得手工编辑生成 Go。
 
 ## 实施状态
 

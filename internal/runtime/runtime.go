@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/codermaybe/ethguard/internal/aggregator"
-	"github.com/codermaybe/ethguard/internal/methods"
-	"github.com/codermaybe/ethguard/internal/pool"
-	"github.com/codermaybe/ethguard/internal/rpcengine"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
+	"github.com/codermaybe/ethguard/internal/rpccall/read"
+	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/observe"
 )
 
@@ -19,16 +19,16 @@ type Inputs struct {
 	Pool           *pool.Pool
 	Recorder       observe.Recorder
 	CollectTimeout time.Duration
-	Corroboration  rpcengine.Corroboration
+	Corroboration  adjudication.Corroboration
 }
 
 // Runtime owns the assembled execution graph for one client.
 type Runtime struct {
 	pool           *pool.Pool
-	corroboration  rpcengine.Corroboration
+	corroboration  adjudication.Corroboration
 	reference      *ReferenceService
-	plans          map[string]rpcengine.ReadPlan
-	aggregator     *aggregator.Aggregator
+	plans          map[string]adjudication.ReadPlan
+	aggregator     *read.Aggregator
 	collectTimeout time.Duration
 }
 
@@ -68,11 +68,11 @@ func Build(in Inputs) (*Runtime, error) {
 		corroboration:  in.Corroboration,
 		reference:      NewReferenceService(stage, in.Corroboration),
 		collectTimeout: in.CollectTimeout,
-		aggregator: aggregator.New(in.Pool, in.Corroboration,
-			aggregator.WithRecorder(in.Recorder),
-			aggregator.WithCollectTimeout(in.CollectTimeout),
-			aggregator.WithReferenceStage(stage),
-			aggregator.WithPlans(plans),
-			aggregator.WithProjectors(projectors)),
+		aggregator: read.New(in.Pool, in.Corroboration,
+			read.WithRecorder(in.Recorder),
+			read.WithCollectTimeout(in.CollectTimeout),
+			read.WithReferenceStage(stage),
+			read.WithPlans(plans),
+			read.WithProjectors(projectors)),
 	}, nil
 }

@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/codermaybe/ethguard/internal/testkit/wstest"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/wstest"
 )
 
 func TestClassifyErrorDataStates(t *testing.T) {

@@ -40,11 +40,11 @@ import (
 	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/config"
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/diag/chainlist"
+	"github.com/codermaybe/ethguard/internal/client/values"
+	"github.com/codermaybe/ethguard/internal/diagnostics/chainlist"
 	transactionobject "github.com/codermaybe/ethguard/internal/ethobject/transaction"
-	"github.com/codermaybe/ethguard/internal/limits"
-	"github.com/codermaybe/ethguard/internal/methods"
-	"github.com/codermaybe/ethguard/internal/typed"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -203,7 +203,7 @@ func (f fleetState) buildSteps(chainID uint64) []step {
 			result, err := f.client.Call(ctx, methods.MethodGetBlockByHash, f.anchor, true)
 			var block *ethapi.Block
 			if err == nil {
-				block, err = typed.DecodeBlockAdmitted(result.Decision.Value)
+				block, err = values.DecodeBlockAdmitted(result.Decision.Value)
 			}
 			return classify(result.Decision, err, blockDetail(block))
 		}},
@@ -237,7 +237,7 @@ func (f fleetState) buildSteps(chainID uint64) []step {
 			result, err := f.client.Call(ctx, methods.MethodGetTransactionByHash, f.txHash)
 			var tx *ethapi.Transaction
 			if err == nil {
-				tx, _, err = typed.DecodeTransaction(result.Decision.Value)
+				tx, _, err = values.DecodeTransaction(result.Decision.Value)
 			}
 			return classify(result.Decision, err, txDetail(tx))
 		}},
@@ -248,7 +248,7 @@ func (f fleetState) buildSteps(chainID uint64) []step {
 			result, err := f.client.Call(ctx, methods.MethodGetTransactionReceipt, f.txHash)
 			var r *ethapi.Receipt
 			if err == nil {
-				r, err = typed.DecodeReceipt(result.Decision.Value)
+				r, err = values.DecodeReceipt(result.Decision.Value)
 			}
 			return classify(result.Decision, err, receiptDetail(r))
 		}},
@@ -256,7 +256,7 @@ func (f fleetState) buildSteps(chainID uint64) []step {
 			result, err := f.client.Call(ctx, methods.MethodGetBlockReceipts, f.anchor)
 			var rs []ethapi.Receipt
 			if err == nil {
-				rs, err = typed.DecodeReceipts(result.Decision.Value)
+				rs, err = values.DecodeReceipts(result.Decision.Value)
 			}
 			return classify(result.Decision, err, fmt.Sprintf("%d receipts", len(rs)))
 		}},
@@ -290,7 +290,7 @@ func (f fleetState) buildSteps(chainID uint64) []step {
 			result, err := f.client.Call(ctx, methods.MethodFeeHistory, uint64(2), f.heightRef(), []float64{25, 50, 75})
 			var detail string
 			if err == nil {
-				if history, derr := typed.DecodeFeeHistory(result.Decision.Value); derr == nil {
+				if history, derr := values.DecodeFeeHistory(result.Decision.Value); derr == nil {
 					detail = fmt.Sprintf("oldest %s, %d base fees", history.OldestBlock, len(history.BaseFeePerGas))
 				}
 			}
@@ -317,7 +317,7 @@ func (f fleetState) buildSteps(chainID uint64) []step {
 			result, err := f.client.Call(ctx, methods.MethodSyncing)
 			var progress *ethapi.SyncProgress
 			if err == nil {
-				progress, err = typed.DecodeSyncProgress(result.Decision.Value)
+				progress, err = values.DecodeSyncProgress(result.Decision.Value)
 			}
 			return classify(result.Decision, err, syncingDetail(progress))
 		}},
@@ -458,7 +458,7 @@ func load(file string, chainID uint64, max int) []chainlist.Endpoint {
 		if resp.StatusCode != http.StatusOK {
 			fail("fetch registry: status %s", resp.Status)
 		}
-		r = io.LimitReader(resp.Body, limits.MaxBodyBytes)
+		r = io.LimitReader(resp.Body, jsonsafe.MaxBodyBytes)
 	}
 	chains, err := chainlist.Parse(r)
 	if err != nil {

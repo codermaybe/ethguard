@@ -3,9 +3,9 @@ package runtime
 import (
 	"fmt"
 
-	"github.com/codermaybe/ethguard/internal/methods"
-	"github.com/codermaybe/ethguard/internal/projection"
-	"github.com/codermaybe/ethguard/internal/rpcengine"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/rpccall/fieldprojection"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 )
 
 // The projector registry binds the runtime-owned semantic projectors by the
@@ -13,7 +13,7 @@ import (
 // plans on purpose: a plan names its projector as a business identity —
 // two methods sharing one observation shape share one ID, and a registry
 // rename or alias cannot silently detach a method's projection — and this
-// assembly decides what each ID resolves to, so internal/methods stays clear of
+// assembly decides what each ID resolves to, so internal/rpccall/methods stays clear of
 // the projection and typed layers. A plan with an empty projector ID stays
 // unprojected by name.
 
@@ -42,12 +42,12 @@ func projectionSchemas() []struct {
 
 // buildProjectorRegistry assembles the observation projectors the default
 // composition binds, keyed by the projector IDs the specs declare.
-func buildProjectorRegistry() (map[string]rpcengine.ObservationProjector, error) {
-	projectors := map[string]rpcengine.ObservationProjector{
-		methods.ProjectorScalarStandard: projection.ScalarStandardProjector(),
+func buildProjectorRegistry() (map[string]adjudication.ObservationProjector, error) {
+	projectors := map[string]adjudication.ObservationProjector{
+		methods.ProjectorScalarStandard: fieldprojection.ScalarStandardProjector(),
 	}
 	for _, binding := range projectionSchemas() {
-		projector, err := projection.NewSchemaProjector(binding.schema)
+		projector, err := fieldprojection.NewSchemaProjector(binding.schema)
 		if err != nil {
 			return nil, fmt.Errorf("build %s projector: %w", binding.schema, err)
 		}

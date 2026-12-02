@@ -1,7 +1,7 @@
 # Transport L1 Contract（连接适配器外部行为规范）
 
 > 状态：2026-11-21 两层响应出口已实施；native HTTP L1 行为起于 2026-10-29。本文件拥有 native HTTP
-> 的 HTTP 外部行为；`internal/testkit/httpcontract` 是其可执行形式。历史 geth
+> 的 HTTP 外部行为；`internal/verification/testkit/httpcontract` 是其可执行形式。历史 geth
 > 差分记录仅保留为当时的 geth 对照证据，不构成 native 的运行时依赖或额外承诺。WSS 的帧与连接扩展由
 > [wss-wire-contract.md](wss-wire-contract.md) 拥有，流语义由
 > [subscription-contract.md](subscription-contract.md) 拥有；下方 dated evidence
@@ -17,16 +17,16 @@
 
 ## 1. 适配器与运行形态
 
-- `internal/transport` 是 Port-only 物理包：`Transport`、`Dialer`、`ErrBodyTooLarge`、
+- `internal/sources/transport` 是 Port-only 物理包：`Transport`、`Dialer`、`ErrBodyTooLarge`、
   `ErrConnectionClosed`。适配器实现不得进入该包。
-- native HTTP（`internal/transport/http`）是唯一生产 HTTP adapter。`internal/endpoint` 统一解析端点身份与拨号目标；`config.Normalize` 推导 transport、补齐诊断 id 并冻结相对 IPC 路径。HTTP(S) 使用原生 HTTP，WS(S) 使用 raw WebSocket；显式 transport 必须与端点匹配。不提供 HTTP adapter 单选开关或 dialer 注入。IPC 使用 Unix socket 或 Windows named pipe；Unix 实测已通过，Windows build／vet、IPC race 与真实 pipe CI 也已通过；各平台证据分开记录如下。
+- native HTTP（`internal/sources/transport/http`）是唯一生产 HTTP adapter。`internal/sources/endpoint` 统一解析端点身份与拨号目标；`config.Normalize` 推导 transport、补齐诊断 id 并冻结相对 IPC 路径。HTTP(S) 使用原生 HTTP，WS(S) 使用 raw WebSocket；显式 transport 必须与端点匹配。不提供 HTTP adapter 单选开关或 dialer 注入。IPC 使用 Unix socket 或 Windows named pipe；Unix 实测已通过，Windows build／vet、IPC race 与真实 pipe CI 也已通过；各平台证据分开记录如下。
 - `BoundedSubscriberDialer` 声明是否支持有界订阅，pool 在构造期保存不可变能力快照，`SubscriptionSources` 不再按 URL scheme 筛选。实际建流仍校验 `BoundedSubscriber`；能力声明不触发拨号，也不随健康或重连改变订阅分母。无可订阅来源返回内部 `ErrNoSubscriptionSource`。
 - livecanary 新运行固定记录 native provenance；CLI／workflow 不提供 adapter 选择。历史 manifest 的 `HTTPAdapter` 与解析能力保留，geth 观察不能重标为 native 或重跑。
-- native 生产执行图不得链接 `ethclient`；具体 geth RPC client 仅存在于 `internal/testkit/gethoracle`／显式诊断工具等允许位置；公开业务签名使用生成模型，私有算法桥不承担 transport。
+- native 生产执行图不得链接 `ethclient`；具体 geth RPC client 仅存在于 `internal/verification/testkit/gethoracle`／显式诊断工具等允许位置；公开业务签名使用生成模型，私有算法桥不承担 transport。
 
 ### 共享双工连接合同
 
-`internal/transport/jsonrpc/streamrpc` 独占双工 RPC pending/demux、通知队列与租约、绑定前缓存、建立取消及 graceful/abort；只依赖 `rpcwire`、中立 Port 与 `rpc`。WSS 和 IPC 通过 `MessageConn` 提供独立消息字节、物理写锁和立即 Close。
+`internal/sources/transport/jsonrpc/streamrpc` 独占双工 RPC pending/demux、通知队列与租约、绑定前缓存、建立取消及 graceful/abort；只依赖 `rpcwire`、中立 Port 与 `rpc`。WSS 和 IPC 通过 `MessageConn` 提供独立消息字节、物理写锁和立即 Close。
 
 `WriteMessage(ctx, payload) (WriteOutcome, error)` 明确区分连接处置，不报告物理字节数，也不保证远端收到或执行：
 
@@ -46,7 +46,7 @@
 
 ### IPC 边界与平台
 
-`internal/transport/ipc` 只消费已冻结的绝对 Unix 路径或规范 pipe 拨号目标。Unix 使用标准库 `net.Dialer`；Windows 文件独占 `go-winio.DialPipeContext`，其他平台返回明确不支持错误。构造及端点归一不触发网络，后续 `cwd` 改变不改变目标。拨号前取消本地拒绝；拨号完成时发现取消则关闭刚取得的连接，建流成功后不把拨号 context 绑定为连接生命周期。
+`internal/sources/transport/ipc` 只消费已冻结的绝对 Unix 路径或规范 pipe 拨号目标。Unix 使用标准库 `net.Dialer`；Windows 文件独占 `go-winio.DialPipeContext`，其他平台返回明确不支持错误。构造及端点归一不触发网络，后续 `cwd` 改变不改变目标。拨号前取消本地拒绝；拨号完成时发现取消则关闭刚取得的连接，建流成功后不把拨号 context 绑定为连接生命周期。
 
 有界扫描器按顶层 JSON 对象的词法边界分帧，支持相邻对象、多行、空白分隔、分片及字符串转义；不按换行切分，也不承担 JSON-RPC 语义验证。顶层 batch／标量、容器失配、超过 32 层嵌套、截断 EOF 均终止连接；默认单消息上限为 32 MiB，超限保留 `ErrBodyTooLarge` 与 `ErrConnectionClosed`。每次交付独立切片，单消息容量不超过上限；固定 4 KiB 读取缓存及增长时的新旧分配不等于单消息长度，因此该上限不是进程 RSS 上限。消息之间的空白不累积保留，也不计入单消息预算；当前没有另设其总字节或耗时上限。因此持续空白流的读取工作量无界，但不会因累计保存空白而增长内存；这项抗恶意对端加固与单消息内存限界分别记账。
 
@@ -80,7 +80,7 @@
 7. **坏响应类别**：空 body → `ErrEmptyResponse`；非 JSON / JSON 数组 body /
    完整 JSON 后跟 trailing garbage → `ErrMalformedResponse`；这些都不得以
    ProtocolError 形状出现（suite: `empty and malformed bodies`、`trailing data`）。
-8. **重复 key**：HTTP envelope 同名字段按该层现有 last-wins 规则解码；这不授权业务对象重复 key。来源 result 仍经 aggregator／对象层 JSON 安全检查拒绝重复声明。重复的具体诊断属 L3（suite: `duplicate keys last win`）。
+8. **重复 key**：HTTP envelope 同名字段按该层现有 last-wins 规则解码；这不授权业务对象重复 key。来源 result 仍经 `rpccall/read`／对象层 JSON 安全检查拒绝重复声明。重复的具体诊断属 L3（suite: `duplicate keys last win`）。
 9. **上下文优先级与事实保留**：取消/超时优先决定`Response.Err()`，调用前取消为
    NotStarted；已收响应头后取消仍保留Responded和HTTP状态，不能伪称无响应。若已完整
    取得回答，Completed及Answer继续存在，Decode遵循取消错误而不交付值。
@@ -109,19 +109,19 @@ Exchange进度是本地可观测事实：Started不承诺请求已到达或远�
 | 尾随垃圾（HTTP） | 拒绝（单值解码） | 拒绝（捕获路径以 `rpcwire.ValidateBody` 复检原始 body） | 已对齐 |
 | 尾随垃圾（geth WSS） | native HTTP 不适用；自有 WSS 见 wire 契约 | geth codec 逐帧解码，无法复检 —— 已记录偏差 | 独立传输边界，不是 HTTP suite 的兼容性证明 |
 | 响应 id 匹配 | 校验 | 不校验（单调用 HTTP 按位置匹配；suite 不钉此差异，契约 §2.1 的请求 id 存在性仍成立） | L2 |
-| ws/wss | native HTTP dial 时拒绝；自有 `internal/transport/wss` 独立支持 | 经 geth 支持 | 构造期差异；自有 WSS 范围见 wire 契约 |
+| ws/wss | native HTTP dial 时拒绝；自有 `internal/sources/transport/wss` 独立支持 | 经 geth 支持 | 构造期差异；自有 WSS 范围见 wire 契约 |
 
 当时两 HTTP adapter 共享 Close 后调用的中立哨兵、退化 error 的 malformed 分类、
 空/坏 body 的 project 哨兵、错误版本 envelope 拒绝和 HTTP 尾随垃圾拒绝。当前生产
 规范由 native adapter 实现；历史 geth L1 对照使用过独立 adapter。差分 oracle 位于
-`internal/testkit/gethoracle`，只供测试和显式诊断，历史报告仍注明原 adapter 身份。
+`internal/verification/testkit/gethoracle`，只供测试和显式诊断，历史报告仍注明原 adapter 身份。
 
 ## 4. 与既有测试的关系
 
-- `internal/transport/http/differential_test.go` 保留为**诊断**：它记录 native 与
+- `internal/sources/transport/http/differential_test.go` 保留为**诊断**：它记录 native 与
   内部 oracle 的
   逐用例的行为对照，不再是 native 的规范性 gate。
-- `internal/transport/http/http_test.go`、`rawbody_test.go` 继续覆盖
+- `internal/sources/transport/http/http_test.go`、`rawbody_test.go` 继续覆盖
   adapter 内部行为；suite 只断言跨 adapter 必须一致的外部行为。
 
 ## 5. 2026-10-25 native HTTP 本地 provider 诊断
@@ -129,10 +129,10 @@ Exchange进度是本地可观测事实：Started不承诺请求已到达或远�
 本节合并原 `live-canary/runs/2026-10-25-native-smoke-local.md` 的有用证据。
 这是作者本机的两次只读 smoke，产物未发布，**不是 external live observation、
 attested evidence 或当前默认适配器的兼容性认证**。当时 native 尚非默认；历史
-`internal/transport.StandardDialer{}` 对照构造名称不是当前 API。
+`internal/sources/transport.StandardDialer{}` 对照构造名称不是当前 API。
 
 - 工具：`cmd/nativesmoke`，当时工作树的 Slice 2 + review fix + adapter selection
-  实现；native 显式使用 `internal/transport/http.NewDialer()`，geth 并行对照。
+  实现；native 显式使用 `internal/sources/transport/http.NewDialer()`，geth 并行对照。
 - 每 provider/adapter 复用一条 transport，只调用 `eth_chainId`、`eth_blockNumber`、
   `eth_getBlockByNumber("latest", false)` 与 mainnet USDT `transfer` 到 dead recipient
   的确定性 `eth_call` revert；不提交交易，不使用凭据，不测试订阅。

@@ -6,10 +6,10 @@ import (
 	"fmt"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethcodec"
-	"github.com/codermaybe/ethguard/internal/ethobject/calculation"
 	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
-	"github.com/codermaybe/ethguard/internal/ethprotocol"
+	"github.com/codermaybe/ethguard/internal/protocol"
+	"github.com/codermaybe/ethguard/internal/protocol/fromrpc"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 )
 
 // DecodeWithEvidence checks a direct raw block and constructs its official
@@ -38,7 +38,7 @@ func DecodeWithEvidence(raw, evidence json.RawMessage) (*ethapi.Block, error) {
 	// generated constructor resolved equivalent JSON spellings, so the
 	// payload bridge consumes normalized transaction bytes — never the
 	// original raw spelling.
-	normalized, err := ethcodec.MarshalNoEscape(value)
+	normalized, err := codec.MarshalNoEscape(value)
 	if err != nil {
 		return nil, decodeError("decode block", err)
 	}
@@ -61,22 +61,22 @@ func DecodeWithEvidence(raw, evidence json.RawMessage) (*ethapi.Block, error) {
 		}
 		value, err := ethapi.NewTransaction(item)
 		if err == nil {
-			_, err = calculation.Transaction(value)
+			_, err = fromrpc.Transaction(value)
 		}
 		if err != nil {
 			return nil, decodeError(fmt.Sprintf("decode transaction %d", i), err)
 		}
 	}
-	if head.TxHash == ethprotocol.EmptyTxsHash && len(body.Transactions) > 0 {
+	if head.TxHash == protocol.EmptyTxsHash && len(body.Transactions) > 0 {
 		return nil, decodeError("non-empty transactions for an empty transaction root", nil)
 	}
-	if head.TxHash != ethprotocol.EmptyTxsHash && len(body.Transactions) == 0 {
+	if head.TxHash != protocol.EmptyTxsHash && len(body.Transactions) == 0 {
 		return nil, decodeError("empty transactions for a non-empty transaction root", nil)
 	}
-	if head.UncleHash == ethprotocol.EmptyUncleHash && len(body.UncleHashes) > 0 {
+	if head.UncleHash == protocol.EmptyUncleHash && len(body.UncleHashes) > 0 {
 		return nil, decodeError("server returned uncles for an uncle-free header", nil)
 	}
-	if head.UncleHash != ethprotocol.EmptyUncleHash && len(body.UncleHashes) == 0 {
+	if head.UncleHash != protocol.EmptyUncleHash && len(body.UncleHashes) == 0 {
 		return nil, decodeError("server returned no uncles for a non-empty uncle root", nil)
 	}
 	if len(body.UncleHashes) > 0 {
@@ -87,18 +87,18 @@ func DecodeWithEvidence(raw, evidence json.RawMessage) (*ethapi.Block, error) {
 		if err := json.Unmarshal(evidence, &uncleRaw); err != nil || len(uncleRaw) != len(body.UncleHashes) {
 			return nil, decodeError("decode admitted uncle headers", err)
 		}
-		uncles := make([]*ethprotocol.Header, len(uncleRaw))
+		uncles := make([]*protocol.Header, len(uncleRaw))
 		for i, item := range uncleRaw {
 			var err error
 			uncles[i], err = objectheader.Decode(item)
 			if err != nil {
 				return nil, decodeError(fmt.Sprintf("decode uncle %d", i), err)
 			}
-			if uncles[i].Hash() != ethprotocol.HexToHash(body.UncleHashes[i]) {
+			if uncles[i].Hash() != protocol.HexToHash(body.UncleHashes[i]) {
 				return nil, decodeError(fmt.Sprintf("uncle %d hash mismatch", i), nil)
 			}
 		}
-		if ethprotocol.CalcUncleHash(uncles) != head.UncleHash {
+		if protocol.CalcUncleHash(uncles) != head.UncleHash {
 			return nil, decodeError("uncle root mismatch", nil)
 		}
 	}

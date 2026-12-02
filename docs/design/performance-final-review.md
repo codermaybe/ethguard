@@ -58,13 +58,15 @@
 
 ## Gemini 建议复审入口
 
+下表列出终审提交 `e40851d` 中的源文件。可用 `git show e40851d:<表中路径>` 查看当时的实现。当前实现的入口见[代码库拓扑](codebase-topology.md)。
+
 | 复审问题 | 主要实现与反例 |
 | --- | --- |
-| 快路径是否守住标量接受域、转义及错误回退？ | [strict.go](../../internal/ethcodec/strict.go)、[JSONString](../../internal/ethcodec/jsonstring.go)、[标量差分](../../ethapi/strict_scalar_contract_test.go)、[JSON 差分](../../ethapi/jsonstring_contract_test.go) |
-| 是否完整同源生成方法根，升级时同步收紧？ | [值验证生成](../../internal/wiregen/value_validation.go)、[共用约束](../../internal/wiregen/assertions.go)、[schema 变异](../../internal/wiregen/value_validation_test.go)、[值态差分](../../ethapi/value_validation_test.go)、[真实消费者](../../internal/ethobject/accesslist/encode.go) |
-| 同一字节与最终预算的证明是否充分？ | [Log checked 入口](../../internal/ethobject/log/log.go)、[别名冻结合同](../../internal/ethobject/log/alias_semantics_test.go)、[Receipt 安全反例](../../internal/ethobject/receipt/json_checked_test.go)、[admitted 交付](../../internal/typed/receipt_admitted_test.go)、[成功读取调用点](../../transaction_reads.go) |
-| Block／Transaction 是否保持承诺、别名和错误阶段？ | [Header 复用见证](../../internal/ethobject/block/header_reuse_test.go)、[交易绑定见证](../../internal/ethobject/transaction/context_binding_test.go)、[路线阶段见证](../../internal/methods/canonical_route_stage_test.go) |
-| 请求拼装和局部路径匹配是否等价？ | [请求冻结 oracle](../../internal/transport/jsonrpc/rpcwire/request_assembly_test.go)、[路径冻结 oracle](../../internal/projection/path_matcher_test.go) |
+| 快路径是否守住标量接受域、转义及错误回退？ | strict.go `internal/ethcodec/strict.go`、JSONString `internal/ethcodec/jsonstring.go`、标量差分 `ethapi/strict_scalar_contract_test.go`、JSON 差分 `ethapi/jsonstring_contract_test.go` |
+| 是否完整同源生成方法根，升级时同步收紧？ | 值验证生成 `internal/wiregen/value_validation.go`、共用约束 `internal/wiregen/assertions.go`、schema 变异 `internal/wiregen/value_validation_test.go`、值态差分 `ethapi/value_validation_test.go`、真实消费者 `internal/ethobject/accesslist/encode.go` |
+| 同一字节与最终预算的证明是否充分？ | Log checked 入口 `internal/ethobject/log/log.go`、别名冻结合同 `internal/ethobject/log/alias_semantics_test.go`、Receipt 安全反例 `internal/ethobject/receipt/json_checked_test.go`、admitted 交付 `internal/typed/receipt_admitted_test.go`、成功读取调用点 `transaction_reads.go` |
+| Block／Transaction 是否保持承诺、别名和错误阶段？ | Header 复用见证 `internal/ethobject/block/header_reuse_test.go`、交易绑定见证 `internal/ethobject/transaction/context_binding_test.go`、路线阶段见证 `internal/methods/canonical_route_stage_test.go` |
+| 请求拼装和局部路径匹配是否等价？ | 请求冻结 oracle `internal/rpcwire/request_assembly_test.go`、路径冻结 oracle `internal/projection/path_matcher_test.go` |
 
 ## 复现口径
 

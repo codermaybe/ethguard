@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/codermaybe/ethguard/internal/ethcodec"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -185,7 +185,7 @@ func officialTransactionFields(t *testing.T, kind string) map[string]json.RawMes
 
 func marshalRepresentation(t *testing.T, value any) json.RawMessage {
 	t.Helper()
-	raw, err := ethcodec.MarshalNoEscape(value)
+	raw, err := codec.MarshalNoEscape(value)
 	if err != nil {
 		t.Fatal(err)
 	}

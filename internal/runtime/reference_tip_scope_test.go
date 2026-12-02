@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/codermaybe/ethguard/internal/rpcengine"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 
-	"github.com/codermaybe/ethguard/internal/pool"
-	nativehttp "github.com/codermaybe/ethguard/internal/transport/http"
+	"github.com/codermaybe/ethguard/internal/sources/pool"
+	nativehttp "github.com/codermaybe/ethguard/internal/sources/transport/http"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
@@ -18,7 +18,7 @@ import (
 // tipScopedFleet builds three established sources whose sampled latest tips
 // are 100/100/10. The third source is far behind, so it is the observation
 // that distinguishes a latest-scoped round from a safe/finalized round.
-func tipScopedFleet(t *testing.T) (*pool.Pool, []*rpctest.Node, []*pool.Source, rpcengine.Corroboration) {
+func tipScopedFleet(t *testing.T) (*pool.Pool, []*rpctest.Node, []*pool.Source, adjudication.Corroboration) {
 	t.Helper()
 	heights := []string{"0x64", "0x64", "0xa"}
 	nodes := make([]*rpctest.Node, len(heights))
@@ -58,7 +58,7 @@ func tipScopedFleet(t *testing.T) (*pool.Pool, []*rpctest.Node, []*pool.Source, 
 		}
 	}
 
-	shared, err := rpcengine.NewCorroboration(rpc.CorroborationMajority, 2)
+	shared, err := adjudication.NewCorroboration(rpc.CorroborationMajority, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestReferenceRoundTipScopeFollowsTag(t *testing.T) {
 			p, nodes, sources, snap := tipScopedFleet(t)
 			engine := NewStrictHeadEstablishment(p, observe.Nop, 2*time.Second)
 			before := blockCallCounts(nodes)
-			_, err := engine.establish(context.Background(), sources, snap, tc.tag, rpcengine.ReferencePurposeStandaloneAnchor)
+			_, err := engine.establish(context.Background(), sources, snap, tc.tag, adjudication.ReferencePurposeStandaloneAnchor)
 			if err != nil {
 				t.Fatalf("establish %s: %v", tc.tag, err)
 			}

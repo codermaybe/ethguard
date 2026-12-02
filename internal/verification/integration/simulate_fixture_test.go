@@ -8,7 +8,7 @@ import (
 
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/ethobject/hexcompat"
-	"github.com/codermaybe/ethguard/internal/spec"
+	"github.com/codermaybe/ethguard/internal/rpcschema/spec"
 )
 
 // t09SimulateResult starts with the pinned upstream vector; vendor is added

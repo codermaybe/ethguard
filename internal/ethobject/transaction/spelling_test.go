@@ -8,10 +8,10 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/client/values"
 	"github.com/codermaybe/ethguard/internal/ethobject/transaction"
-	"github.com/codermaybe/ethguard/internal/spec"
-	"github.com/codermaybe/ethguard/internal/spec/conformance"
-	"github.com/codermaybe/ethguard/internal/typed"
+	"github.com/codermaybe/ethguard/internal/rpcschema/conformance"
+	"github.com/codermaybe/ethguard/internal/rpcschema/spec"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -44,7 +44,7 @@ func TestTypedSignatureByteCompatibilityReachesPayloadBridge(t *testing.T) {
 			if err := got.AdmitByHash(rpc.Request{Params: []any{requestedHash}}); err != nil {
 				t.Fatalf("legal signature byte rejected by private payload bridge: %v", err)
 			}
-			if _, _, err := typed.DecodeTransaction(raw); err != nil {
+			if _, _, err := values.DecodeTransaction(raw); err != nil {
 				t.Fatalf("public raw decoder rejected legal signature byte: %v", err)
 			}
 			if !bytes.Equal(raw, before) {
@@ -57,7 +57,7 @@ func TestTypedSignatureByteCompatibilityReachesPayloadBridge(t *testing.T) {
 	if _, err := transaction.Prepare(invalid); err == nil {
 		t.Fatal("invalid HexByte width was silently repaired")
 	}
-	if _, _, err := typed.DecodeTransaction(invalid); err == nil {
+	if _, _, err := values.DecodeTransaction(invalid); err == nil {
 		t.Fatal("public decoder silently repaired invalid HexByte width")
 	}
 }
@@ -84,7 +84,7 @@ func TestLegacySignatureQuantityKeepsItsWidthContract(t *testing.T) {
 		if _, err := transaction.Prepare(invalid); err == nil {
 			t.Fatal("legacy QUANTITY v was treated as HexByte and repaired")
 		}
-		if _, _, err := typed.DecodeTransaction(invalid); err == nil {
+		if _, _, err := values.DecodeTransaction(invalid); err == nil {
 			t.Fatal("public decoder repaired legacy QUANTITY v")
 		}
 		return
@@ -103,7 +103,7 @@ func TestPublicTransactionInBlockRetainsSenderCaseCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decoded, err := typed.DecodeTransactionInBlock(raw, blockHash, 0)
+	decoded, err := values.DecodeTransactionInBlock(raw, blockHash, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

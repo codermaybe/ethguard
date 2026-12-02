@@ -14,12 +14,12 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/methods"
-	"github.com/codermaybe/ethguard/internal/pool"
-	"github.com/codermaybe/ethguard/internal/rpcengine"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
+	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	guardruntime "github.com/codermaybe/ethguard/internal/runtime"
-	"github.com/codermaybe/ethguard/internal/sourcecapture"
-	"github.com/codermaybe/ethguard/internal/transport"
+	"github.com/codermaybe/ethguard/internal/sources/pool"
+	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -102,7 +102,7 @@ func TestSyncWriteCancellationEvidenceOrder(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer p.Close()
-				engine, err := guardruntime.Build(guardruntime.Inputs{Pool: p, CollectTimeout: time.Hour, Corroboration: rpcengine.Corroboration{Mode: rpc.CorroborationMajority, Floor: 1}})
+				engine, err := guardruntime.Build(guardruntime.Inputs{Pool: p, CollectTimeout: time.Hour, Corroboration: adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 1}})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -225,7 +225,7 @@ func TestSyncWriteVirtualReceiptDeadline(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer p.Close()
-				engine, err := guardruntime.Build(guardruntime.Inputs{Pool: p, CollectTimeout: 24 * time.Hour, Corroboration: rpcengine.Corroboration{Mode: rpc.CorroborationMajority, Floor: 1}})
+				engine, err := guardruntime.Build(guardruntime.Inputs{Pool: p, CollectTimeout: 24 * time.Hour, Corroboration: adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 1}})
 				if err != nil {
 					t.Fatal(err)
 				}

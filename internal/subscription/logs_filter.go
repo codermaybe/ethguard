@@ -9,7 +9,7 @@ import (
 
 	"github.com/codermaybe/ethguard/ethapi"
 	objectlog "github.com/codermaybe/ethguard/internal/ethobject/log"
-	"github.com/codermaybe/ethguard/internal/ethprotocol"
+	"github.com/codermaybe/ethguard/internal/protocol"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -18,7 +18,7 @@ import (
 // never request history or end the stream, which must continue to retract.
 type logsFilter struct {
 	from, to  *uint64
-	hash      *ethprotocol.Hash
+	hash      *protocol.Hash
 	addresses []string
 	topics    [][]string
 }
@@ -55,7 +55,7 @@ func compileLogsFilter(q ethapi.FilterQuery) (logsFilter, error) {
 	} else {
 		query := checked.FilterByBlockHash
 		address, topics, extras = query.Address, query.Topics, query.AdditionalProperties
-		hash := ethprotocol.HexToHash(string(query.BlockHash))
+		hash := protocol.HexToHash(string(query.BlockHash))
 		out.hash = &hash
 	}
 	for key := range extras {
@@ -124,7 +124,7 @@ func logsFilterBound(field string, bound ethapi.FilterBlock) (*uint64, error) {
 }
 
 func (f logsFilter) includes(node AnchorNode) bool {
-	return (f.from == nil || node.Number >= *f.from) && (f.to == nil || node.Number <= *f.to) && (f.hash == nil || *f.hash == ethprotocol.Hash(node.Hash))
+	return (f.from == nil || node.Number >= *f.from) && (f.to == nil || node.Number <= *f.to) && (f.hash == nil || *f.hash == protocol.Hash(node.Hash))
 }
 
 func (f logsFilter) matches(entry ethapi.Log) bool {
@@ -144,11 +144,11 @@ func (f logsFilter) matches(entry ethapi.Log) bool {
 
 // A negative bloom is sufficient to prove no matching address/topic. A
 // positive bloom is only a hint and must be followed by complete content proof.
-func (f logsFilter) mayMatch(bloom ethprotocol.Bloom) bool {
+func (f logsFilter) mayMatch(bloom protocol.Bloom) bool {
 	if len(f.addresses) != 0 {
 		found := false
 		for _, address := range f.addresses {
-			found = found || ethprotocol.BloomLookup(bloom, ethprotocol.HexToAddress(address))
+			found = found || protocol.BloomLookup(bloom, protocol.HexToAddress(address))
 		}
 		if !found {
 			return false
@@ -157,7 +157,7 @@ func (f logsFilter) mayMatch(bloom ethprotocol.Bloom) bool {
 	for _, alternatives := range f.topics {
 		found := len(alternatives) == 0
 		for _, topic := range alternatives {
-			found = found || ethprotocol.BloomLookup(bloom, ethprotocol.HexToHash(topic))
+			found = found || protocol.BloomLookup(bloom, protocol.HexToHash(topic))
 		}
 		if !found {
 			return false

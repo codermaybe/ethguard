@@ -10,10 +10,10 @@ import (
 
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/ethobject/transaction"
-	"github.com/codermaybe/ethguard/internal/methods"
-	"github.com/codermaybe/ethguard/internal/pool"
-	"github.com/codermaybe/ethguard/internal/rpcengine"
-	"github.com/codermaybe/ethguard/internal/sourcecapture"
+	"github.com/codermaybe/ethguard/internal/rpccall/broadcast"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
+	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
+	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -65,7 +65,7 @@ func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte) (*rpc.WriteDecisi
 			}
 			collector.Record("broadcast", methods.MethodSendRawTransaction, source, emission.Response.Answer.Result, errText)
 		}
-		answer := methods.InterpretSendRawTransaction(source, &emission.Response)
+		answer := broadcast.InterpretSendRawTransaction(source, &emission.Response)
 		answer.Attempted = emission.Attempted
 		if !emission.Attempted {
 			answer.Relation = rpc.VerdictAbsent
@@ -89,7 +89,7 @@ func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte) (*rpc.WriteDecisi
 			}})
 		}
 	}
-	decision, err := rpcengine.ResolveWriteBroadcast(basis, snap, hash, answers, faults)
+	decision, err := broadcast.ResolveWriteBroadcast(basis, snap, hash, answers, faults)
 	if collectErr != nil && decision.Adjudication.Reason == rpc.ReasonUnassessed {
 		return &decision, fmt.Errorf("write broadcast: %w", collectErr)
 	}

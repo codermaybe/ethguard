@@ -91,7 +91,7 @@ G4：回放离线；网络只发生于显式采集。G5：N 是 Aggregate 入口
 ### 捕获目录、不可变记录与 golden
 
 ```text
-internal/diag/rpcsample/testdata/<feature>/<batch-id>/
+internal/diagnostics/rpcsample/testdata/<feature>/<batch-id>/
 ├── batch.json       # ethguard.batch/v1；批次 provenance、可选 reference_context
 ├── index.json       # 每条 record 的来源、请求、时间与 SHA-256
 ├── expect.json      # ethguard.expect/v1；冻结观察的回放预期
@@ -131,7 +131,7 @@ internal/diag/rpcsample/testdata/<feature>/<batch-id>/
 - feature 和 batch-id 随批次登记，不能改全局 `sampleBatchID` 而覆盖历史批次。
 - 新 feature 同时加入 `TestRegisteredMethodSampleStatus` 遍历列表、其他 feature
   遍历入口及该批次的 expect 回放入口；不要在目录尚不存在时提前放空占位。
-- 对已归档方法更新 `internal/diag/rpcsample/batch_expect_test.go` 的 `noCapture`。
+- 对已归档方法更新 `internal/diagnostics/rpcsample/batch_expect_test.go` 的 `noCapture`。
   这个 map 的清空不证明必需 case 已全覆盖。
 - `TestRegisteredMethodSampleStatus` 只证明 record 中出现方法，既不证明有 expect，
   也不证明 expect 被执行；必须同时接通真实回放和 case 覆盖断言。
@@ -193,7 +193,7 @@ L1 要求真实 batch/index/records/expect 齐备，sample-status、实际 expec
 
 ## 7. 本地链与外部场景
 
-现有 `internal/testkit/anvil` 与 `internal/verification/anvil` 通过 anvil build tag 隔离，已固定 Anvil 1.7.1／commit、shanghai、chain ID 31337、genesis 与仅限本地账户。缺工具或版本不符在显式选择专项后失败，不能静默 skip 称通过。
+现有 `internal/verification/testkit/anvil` 与 `internal/verification/anvil` 通过 anvil build tag 隔离，已固定 Anvil 1.7.1／commit、shanghai、chain ID 31337、genesis 与仅限本地账户。缺工具或版本不符在显式选择专项后失败，不能静默 skip 称通过。
 
 ```sh
 go test -tags=anvil ./internal/verification/anvil -run '^TestTransactionLifecycle$' -count=1 -v
@@ -203,29 +203,35 @@ go test -tags=anvil ./internal/verification/anvil -run '^TestTransactionLifecycl
 
 fork 是独立在线专项，需固定远端 chain、height 与 hash、版本、预算和截止。dump/load 或 cache 不证明离线可用；必须阻断公网后重跑所需请求证明。真实历史、moving tags、EIP-1898 和更多类型按实际依赖扩充，不把完整平台作为所有规则修复的前提。
 
-本地故障复用 httptest、RoundTripper 和 internal/testkit/wstest；net.Pipe 可用于合适 seam 的阻塞测试，但不提供 TCP half-close。不引入第二套 typed decoder／执行链，也不为测试扩生产接口。真实定点采集复用 rpcsample，固定 canary 不承担任意采集计划。
+本地故障复用 httptest、RoundTripper 和 internal/verification/testkit/wstest；net.Pipe 可用于合适 seam 的阻塞测试，但不提供 TCP half-close。不引入第二套 typed decoder／执行链，也不为测试扩生产接口。真实定点采集复用 rpcsample，固定 canary 不承担任意采集计划。
 
 ## 8. 工具所有权与材料保留
 
-| 工具／资产 | 所有者与职责 |
-| --- | --- |
-| rpcsample | cmd/rpcsample、internal/diag/rpcsample；通用 plan 录制 index/records，transaction scenario 另输出完整批次与 provenance，均不判兼容 passed |
-| replay | internal/diag/rpcsample；摘要、reference_context、policy 与端到端回放 |
-| shapeprobe | cmd/shapeprobe、internal/diag/shapeprobe；固定参考上的形态分类，观察不建立业务合同 |
-| livecanary | cmd/livecanary、internal/diag/livecanary；固定 registry／成员／plan、报告及重跑，真实产物在 artifact，不写入 golden |
-| chainlist | internal/diag/chainlist；诊断工具共用的 registry 解析与端点选择 |
-| wsscapture／nativesmoke／soak | 显式手动取证与诊断，不进入普通 CI，不扩张方法保证 |
-| specbundle／specdiff | 原始规范裁剪、变更和迁移审计，不是运行时 schema 解释器 |
+| 工具或产物 | 当前实现 | 从仓库根目录验证 |
+| --- | --- | --- |
+| rpcsample 采集与离线回放 | `cmd/rpcsample`、`internal/diagnostics/rpcsample` | `go test ./internal/diagnostics/rpcsample` 检查批次、摘要、reference context 和 replay |
+| shapeprobe、chainlist | `cmd/shapeprobe`、`internal/diagnostics/{shapeprobe,chainlist}` | `go test ./internal/diagnostics/shapeprobe ./internal/diagnostics/chainlist` |
+| livecanary | `cmd/livecanary`、`internal/diagnostics/livecanary` | `go test ./cmd/livecanary ./internal/diagnostics/livecanary` 检查固定 plan、manifest 与报告 |
+| specbundle、specdiff | `cmd/specbundle` 调用 `rpcschema/builder`，`cmd/specdiff` 调用 `rpcschema/conformance` | `go test ./internal/rpcschema/builder ./internal/rpcschema/conformance` |
+| specsync | `cmd/specsync`、`internal/rpcschema/sync` | `go test ./cmd/specsync ./internal/rpcschema/sync` 验证来源、候选快照与升级流程 |
+| 公开 RPC 模型与审计 JSON | `internal/rpcschema/gen` → `ethapi` | `go generate ./ethapi`，`go test ./internal/rpcschema/gen ./ethapi` |
+| 协议类型、codec 与审计 JSON | `internal/protocol/gen` → `internal/protocol` | `go run ./internal/protocol/gen --check`，`python -m unittest discover -s internal/protocol/gen -p "test_*.py"` |
+| 方法规则索引 | `internal/rpccall/methods` → `docs/design/method-rules.md` | `go test ./internal/rpccall/methods -run '^TestMethodRulesMatchIndex$' -count=1`。更新时设置 `ETHGUARD_UPDATE_METHOD_RULES=1` |
+| wsscapture、nativesmoke、soak | `cmd/wsscapture`、`cmd/nativesmoke`、`cmd/soak` | `go test ./cmd/wsscapture ./cmd/nativesmoke ./cmd/soak`。实际端点采集使用相应命令单独执行 |
 
-工具与证据消费核心运行时，核心不得反向导入工具、verification 或 testkit。cmd 是 binary；内部诊断实现与活动 fixture 归 internal/diag，architecture interlock 禁止核心生产包导入整个目录树，未来新增子包也受约束。
+包级直接测试清单由 `go test ./internal/verification -run '^TestPackageTestInventoryInterlock$' -count=1` 与 Go 包库存双向核对。比如 `cmd/specbundle` 的行为测试在 `rpcschema/builder`，协议生成器的语义回归在 Python 套件。
 
-活动样本存放 internal/diag/rpcsample/testdata、internal/diag/livecanary/testdata；被测试引用就有归属。docs/samples 是有日期和采集说明的归档，独立原始证明价值不因无测试引用而消失。真实失败记录也不能被合成替代。原始输出入树须有活动测试或归档归属；仓库外产物可记录定位与摘要，不能冒充可下载 attestation。
+工具与证据消费核心运行时，核心不得反向导入工具、verification 或 testkit。cmd 是 binary；内部诊断实现与活动 fixture 归 internal/diagnostics，architecture interlock 禁止核心生产包导入整个目录树，未来新增子包也受约束。
+
+活动样本存放 internal/diagnostics/rpcsample/testdata、internal/diagnostics/livecanary/testdata；被测试引用就有归属。docs/samples 是有日期和采集说明的归档，独立原始证明价值不因无测试引用而消失。真实失败记录也不能被合成替代。原始输出入树须有活动测试或归档归属；仓库外产物可记录定位与摘要，不能冒充可下载 attestation。
 
 默认 CI 不采 provider；依赖下载、漏洞查询和显式 canary 的网络需求分别说明。完整发布与工具版本由发布合同维护，本文不重复另定 fuzz 或产物清理政策。
 
 ## 9. 验证所有权与待优化事项
 
-公开 root/view 的黑盒与跨模块用例归 internal/verification/facade、integration；需要私有状态／归因的白盒归实现包。共享 fixture 的真实消费者和接口决定归属，不按文件数拆包、不为迁移导出生产符号。
+公开门面和跨模块测试分别归 `internal/verification/facade` 与 `internal/verification/integration`。需要访问私有状态的白盒测试随实现包维护。共享 fixture 的真实消费者和接口决定归属，不按文件数拆包、不为迁移导出生产符号。
+
+在仓库根目录运行 `bash scripts/whitebox_inventory.sh` 可盘点默认包的测试对私有符号的引用。也可按路径指定包，例如 `bash scripts/whitebox_inventory.sh internal/rpccall/broadcast internal/client/values internal/protocol/fromrpc`。用 `go test ./internal/rpccall/broadcast ./internal/client/values` 运行相应 Go 测试，`fromrpc` 的转换由 `go test ./internal/ethobject/header ./internal/ethobject/transaction ./internal/ethobject/receipt` 覆盖。
 
 待后续代码阶段评估：feature/noCapture 的手工登记、cell→行为断言的可追溯性、协议类别与能力元数据重复、canary requiredSupport 与生产阈值的行为互锁、并发测试中的时间等待。它们是维护候选，不是已证明缺测或运行时故障；不能用新的自述表替代独立断言。
 

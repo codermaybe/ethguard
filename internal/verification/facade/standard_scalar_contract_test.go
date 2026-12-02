@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/codermaybe/ethguard/internal/methods"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 )
 
 func TestTypedScalarStandardAndFiniteCompatibility(t *testing.T) {

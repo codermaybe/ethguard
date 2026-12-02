@@ -9,19 +9,19 @@ import (
 	"strings"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethcodec"
-	"github.com/codermaybe/ethguard/internal/ethobject/calculation"
 	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
 	"github.com/codermaybe/ethguard/internal/ethobject/transaction"
-	"github.com/codermaybe/ethguard/internal/ethprotocol"
+	"github.com/codermaybe/ethguard/internal/protocol"
+	"github.com/codermaybe/ethguard/internal/protocol/fromrpc"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
 type blockWire struct {
-	Hash         *ethprotocol.Hash         `json:"hash"`
-	Transactions []json.RawMessage         `json:"transactions"`
-	UncleHashes  []ethprotocol.Hash        `json:"uncles"`
-	Withdrawals  []*ethprotocol.Withdrawal `json:"withdrawals"`
+	Hash         *protocol.Hash         `json:"hash"`
+	Transactions []json.RawMessage      `json:"transactions"`
+	UncleHashes  []protocol.Hash        `json:"uncles"`
+	Withdrawals  []*protocol.Withdrawal `json:"withdrawals"`
 }
 
 // FullBlock retains the complete canonical value and same-source uncle
@@ -44,20 +44,20 @@ func (b *FullBlock) UncleEvidence() json.RawMessage {
 // selected official branch without repeating mask/compatibility preparation.
 // This delivery step is separate from admission: methods that only consume
 // evidence do not pay for it or acquire an additional failure stage.
-func (b *FullBlock) Transactions() (ethprotocol.Transactions, error) {
+func (b *FullBlock) Transactions() (protocol.Transactions, error) {
 	var body struct {
 		Transactions []json.RawMessage `json:"transactions"`
 	}
 	if err := json.Unmarshal(b.canonical, &body); err != nil {
 		return nil, err
 	}
-	txs := make(ethprotocol.Transactions, len(body.Transactions))
+	txs := make(protocol.Transactions, len(body.Transactions))
 	for i, raw := range body.Transactions {
 		value, err := ethapi.NewTransaction(raw)
 		if err != nil {
 			return nil, err
 		}
-		txs[i], err = calculation.Transaction(value)
+		txs[i], err = fromrpc.Transaction(value)
 		if err != nil {
 			return nil, err
 		}
@@ -124,7 +124,7 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 		return nil, err
 	}
 
-	txs := make(ethprotocol.Transactions, len(body.Transactions))
+	txs := make(protocol.Transactions, len(body.Transactions))
 	for i, item := range body.Transactions {
 		trimmed := bytes.TrimSpace(item)
 		if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) || trimmed[0] == '"' {
@@ -147,7 +147,7 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 		}
 		txs[i] = tx
 	}
-	if got, err := ethprotocol.TransactionRoot(txs); err != nil || got != head.TxHash {
+	if got, err := protocol.TransactionRoot(txs); err != nil || got != head.TxHash {
 		return nil, malformed("transactions root mismatch", nil)
 	}
 
@@ -171,7 +171,7 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 				return nil, malformed(fmt.Sprintf("withdrawal %d is null", i), nil)
 			}
 		}
-		got := ethprotocol.WithdrawalRoot(body.Withdrawals)
+		got := protocol.WithdrawalRoot(body.Withdrawals)
 		if got != *head.WithdrawalsHash {
 			return nil, malformed("withdrawals root mismatch", nil)
 		}
@@ -180,7 +180,7 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 	// An empty uncle list is legal when the header's uncle root is empty,
 	// including an empty post-merge block. A non-empty list against that
 	// root is not. This is per-response integrity, not a completeness claim.
-	if head.UncleHash == ethprotocol.EmptyUncleHash {
+	if head.UncleHash == protocol.EmptyUncleHash {
 		if len(body.UncleHashes) != 0 {
 			return nil, malformed("uncle list is non-empty for empty uncle root", nil)
 		}
@@ -193,7 +193,7 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 		return nil, malformed("uncle loader unavailable", nil)
 	}
 	uncleEvidence := make([]json.RawMessage, len(body.UncleHashes))
-	uncleHeaders := make([]*ethprotocol.Header, len(body.UncleHashes))
+	uncleHeaders := make([]*protocol.Header, len(body.UncleHashes))
 	for i, expected := range body.UncleHashes {
 		rawUncle, err := call(ctx, "eth_getUncleByBlockHashAndIndex", []any{body.Hash.Hex(), fmt.Sprintf("0x%x", i)})
 		if err != nil {
@@ -212,7 +212,7 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 		uncleHeaders[i] = uncle
 		uncleEvidence[i] = append(json.RawMessage(nil), rawUncle...)
 	}
-	if got := ethprotocol.CalcUncleHash(uncleHeaders); got != head.UncleHash {
+	if got := protocol.CalcUncleHash(uncleHeaders); got != head.UncleHash {
 		return nil, malformed("uncle root mismatch", nil)
 	}
 	encodedEvidence, err := json.Marshal(uncleEvidence)
@@ -235,21 +235,21 @@ func decodeBody(raw json.RawMessage, out *blockWire) error {
 		return err
 	}
 	if body.Hash != nil {
-		hash := ethprotocol.HexToHash(*body.Hash)
+		hash := protocol.HexToHash(*body.Hash)
 		out.Hash = &hash
 	}
 	out.Transactions = body.Transactions
-	out.UncleHashes = make([]ethprotocol.Hash, len(body.Uncles))
+	out.UncleHashes = make([]protocol.Hash, len(body.Uncles))
 	for i, h := range body.Uncles {
-		out.UncleHashes[i] = ethprotocol.HexToHash(h)
+		out.UncleHashes[i] = protocol.HexToHash(h)
 	}
-	out.Withdrawals = make([]*ethprotocol.Withdrawal, len(body.Withdrawals))
+	out.Withdrawals = make([]*protocol.Withdrawal, len(body.Withdrawals))
 	for i, row := range body.Withdrawals {
 		v, err := ethapi.NewWithdrawal(row)
 		if err != nil {
 			return err
 		}
-		out.Withdrawals[i], err = calculation.Withdrawal(v)
+		out.Withdrawals[i], err = fromrpc.Withdrawal(v)
 		if err != nil {
 			return err
 		}
@@ -262,43 +262,43 @@ func decodeBody(raw json.RawMessage, out *blockWire) error {
 // optional; their presence still cannot bypass the scalar contract.
 func validateBlockWireScalars(obj map[string]json.RawMessage) error {
 	for _, field := range []string{"hash", "parentHash", "sha3Uncles", "transactionsRoot", "stateRoot", "receiptsRoot", "withdrawalsRoot", "parentBeaconBlockRoot", "requestsHash"} {
-		if value, ok := obj[field]; ok && !ethcodec.IsJSONNull(value) {
-			if _, err := ethcodec.ValidateWireFixedHex(value, 64, field); err != nil {
+		if value, ok := obj[field]; ok && !codec.IsJSONNull(value) {
+			if _, err := codec.ValidateWireFixedHex(value, 64, field); err != nil {
 				return fmt.Errorf("%s: %w", field, err)
 			}
 		}
 	}
 	for _, field := range []string{"number", "gasLimit", "gasUsed", "timestamp", "size", "baseFeePerGas", "blobGasUsed", "excessBlobGas"} {
-		if value, ok := obj[field]; ok && !ethcodec.IsJSONNull(value) {
-			if _, err := ethcodec.NormalizeWireQuantity(value); err != nil {
+		if value, ok := obj[field]; ok && !codec.IsJSONNull(value) {
+			if _, err := codec.NormalizeWireQuantity(value); err != nil {
 				return fmt.Errorf("%s: %w", field, err)
 			}
 		}
 	}
-	if value, ok := obj["logsBloom"]; ok && !ethcodec.IsJSONNull(value) {
-		if _, err := ethcodec.ValidateWireFixedHex(value, 512, "logsBloom"); err != nil {
+	if value, ok := obj["logsBloom"]; ok && !codec.IsJSONNull(value) {
+		if _, err := codec.ValidateWireFixedHex(value, 512, "logsBloom"); err != nil {
 			return err
 		}
 	}
-	if value, ok := obj["nonce"]; ok && !ethcodec.IsJSONNull(value) {
-		if _, err := ethcodec.ValidateWireFixedHex(value, 16, "nonce"); err != nil {
+	if value, ok := obj["nonce"]; ok && !codec.IsJSONNull(value) {
+		if _, err := codec.ValidateWireFixedHex(value, 16, "nonce"); err != nil {
 			return err
 		}
 	}
-	if value, ok := obj["extraData"]; ok && !ethcodec.IsJSONNull(value) {
-		if _, err := ethcodec.NormalizeWireData(value); err != nil {
+	if value, ok := obj["extraData"]; ok && !codec.IsJSONNull(value) {
+		if _, err := codec.NormalizeWireData(value); err != nil {
 			return fmt.Errorf("extraData: %w", err)
 		}
 	}
-	if value, ok := obj["miner"]; ok && !ethcodec.IsJSONNull(value) {
-		if _, err := ethcodec.ValidateWireFixedHex(value, 40, "miner"); err != nil {
+	if value, ok := obj["miner"]; ok && !codec.IsJSONNull(value) {
+		if _, err := codec.ValidateWireFixedHex(value, 40, "miner"); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func bindBlockRequest(req rpc.Request, head *ethprotocol.Header, hash ethprotocol.Hash, byHash bool) error {
+func bindBlockRequest(req rpc.Request, head *protocol.Header, hash protocol.Hash, byHash bool) error {
 	if len(req.Params) == 0 {
 		return fmt.Errorf("%w: block request has no reference", rpc.ErrInvalidRequest)
 	}
@@ -308,7 +308,7 @@ func bindBlockRequest(req rpc.Request, head *ethprotocol.Header, hash ethprotoco
 	}
 	ref = strings.ToLower(ref)
 	if byHash {
-		if !ethprotocol.IsHexHash(ref) || ethprotocol.HexToHash(ref) != hash {
+		if !protocol.IsHexHash(ref) || protocol.HexToHash(ref) != hash {
 			return malformed("block hash does not match requested hash", nil)
 		}
 		return nil
@@ -336,16 +336,16 @@ func malformed(what string, cause error) error {
 // bindTransaction checks the original declarations against the block carrying
 // them. Sender syntax and signed-payload hash are checked by the transaction Candidate;
 // the sender remains a provider declaration rather than a recovered identity.
-func bindTransaction(raw json.RawMessage, head *ethprotocol.Header, index int) error {
+func bindTransaction(raw json.RawMessage, head *protocol.Header, index int) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return err
 	}
-	hash, err := ethcodec.ValidateWireFixedHex(fields["blockHash"], 64, "blockHash")
+	hash, err := codec.ValidateWireFixedHex(fields["blockHash"], 64, "blockHash")
 	if err != nil {
 		return err
 	}
-	if ethprotocol.HexToHash(hash) != head.Hash() {
+	if protocol.HexToHash(hash) != head.Hash() {
 		return fmt.Errorf("blockHash does not match containing block")
 	}
 	for _, item := range []struct {
@@ -354,7 +354,7 @@ func bindTransaction(raw json.RawMessage, head *ethprotocol.Header, index int) e
 	}{
 		{"blockNumber", head.Number.String()}, {"blockTimestamp", fmt.Sprintf("%d", head.Time)}, {"transactionIndex", fmt.Sprintf("%d", index)},
 	} {
-		got, err := ethcodec.NormalizeWireQuantity(fields[item.name])
+		got, err := codec.NormalizeWireQuantity(fields[item.name])
 		if err != nil {
 			return fmt.Errorf("%s: %w", item.name, err)
 		}

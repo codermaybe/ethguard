@@ -1,7 +1,7 @@
 package prometheus
 
 import (
-	"github.com/codermaybe/ethguard/internal/rpcengine"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 
 	"context"
 	"encoding/json"
@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/codermaybe/ethguard/internal/aggregator"
-	"github.com/codermaybe/ethguard/internal/pool"
-	nativehttp "github.com/codermaybe/ethguard/internal/transport/http"
+	"github.com/codermaybe/ethguard/internal/rpccall/read"
+	"github.com/codermaybe/ethguard/internal/sources/pool"
+	nativehttp "github.com/codermaybe/ethguard/internal/sources/transport/http"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
 )
@@ -123,16 +123,16 @@ func emitStatus(t *testing.T, count int, forwarded, wantErr bool, script func(in
 		t.Fatal(err)
 	}
 	t.Cleanup(p.Close)
-	opts := []aggregator.Option{aggregator.WithRecorder(metrics), aggregator.WithCollectTimeout(5 * time.Second)}
-	corrob := rpcengine.Corroboration{Floor: 1}
+	opts := []read.Option{read.WithRecorder(metrics), read.WithCollectTimeout(5 * time.Second)}
+	corrob := adjudication.Corroboration{Floor: 1}
 	if forwarded {
-		shared, err := rpcengine.NewCorroboration(rpc.CorroborationForwarded, 0)
+		shared, err := adjudication.NewCorroboration(rpc.CorroborationForwarded, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
 		corrob = shared
 	}
-	a := aggregator.New(p, corrob, append([]aggregator.Option{aggregator.WithPlans(map[string]rpcengine.ReadPlan{"m": {Method: "m", Resolver: quantityPolicy()}})}, opts...)...)
+	a := read.New(p, corrob, append([]read.Option{read.WithPlans(map[string]adjudication.ReadPlan{"m": {Method: "m", Resolver: quantityPolicy()}})}, opts...)...)
 	if _, err := a.Aggregate(context.Background(), rpc.Request{Method: "m"}); (err != nil) != wantErr {
 		t.Fatalf("aggregate error = %v, wantErr %v", err, wantErr)
 	}
@@ -162,8 +162,8 @@ func emitStatus(t *testing.T, count int, forwarded, wantErr bool, script func(in
 	return status
 }
 
-func quantityPolicy() rpcengine.Resolver {
-	return rpcengine.Strict(func(v json.RawMessage) (string, error) {
+func quantityPolicy() adjudication.Resolver {
+	return adjudication.Strict(func(v json.RawMessage) (string, error) {
 		var s string
 		if err := json.Unmarshal(v, &s); err != nil {
 			return "", err

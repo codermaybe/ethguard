@@ -18,9 +18,9 @@ import (
 
 	"github.com/codermaybe/ethguard/ethapi"
 	objectreceipt "github.com/codermaybe/ethguard/internal/ethobject/receipt"
-	"github.com/codermaybe/ethguard/internal/rpcengine"
-	"github.com/codermaybe/ethguard/internal/testkit/protocoloracle"
-	"github.com/codermaybe/ethguard/internal/transport"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/sources/transport"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/protocoloracle"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -809,11 +809,11 @@ func TestReceiptsHeadProducerTerminalRetainsAudit(t *testing.T) {
 }
 
 type receiptsTestResolver struct {
-	rpcengine.CanonicalOutcomeResolver
-	resolve func(rpcengine.Corroboration, []rpcengine.CanonicalObservation) (rpcengine.Outcome, error)
+	adjudication.CanonicalOutcomeResolver
+	resolve func(adjudication.Corroboration, []adjudication.CanonicalObservation) (adjudication.Outcome, error)
 }
 
-func (r receiptsTestResolver) ResolveCanonicalCorroborated(rule rpcengine.Corroboration, observations []rpcengine.CanonicalObservation) (rpcengine.Outcome, error) {
+func (r receiptsTestResolver) ResolveCanonicalCorroborated(rule adjudication.Corroboration, observations []adjudication.CanonicalObservation) (adjudication.Outcome, error) {
 	return r.resolve(rule, observations)
 }
 
@@ -852,7 +852,7 @@ func TestReceiptsBudgetFailuresDoNotCommitOrLoseAudit(t *testing.T) {
 				}
 				if stage == "winner" {
 					base := s.resolver
-					s.resolver = receiptsTestResolver{base, func(rule rpcengine.Corroboration, observations []rpcengine.CanonicalObservation) (rpcengine.Outcome, error) {
+					s.resolver = receiptsTestResolver{base, func(rule adjudication.Corroboration, observations []adjudication.CanonicalObservation) (adjudication.Outcome, error) {
 						outcome, err := base.ResolveCanonicalCorroborated(rule, observations)
 						if err == nil {
 							fill()
@@ -922,8 +922,8 @@ func TestReceiptsOversizeAnswerAndInternalResolverFailureRemainDistinct(t *testi
 					return response
 				})
 				if internal {
-					s.resolver = receiptsTestResolver{s.resolver, func(rpcengine.Corroboration, []rpcengine.CanonicalObservation) (rpcengine.Outcome, error) {
-						return rpcengine.Outcome{}, rpc.ErrInvalidOutcome
+					s.resolver = receiptsTestResolver{s.resolver, func(adjudication.Corroboration, []adjudication.CanonicalObservation) (adjudication.Outcome, error) {
+						return adjudication.Outcome{}, rpc.ErrInvalidOutcome
 					}}
 				}
 				pushLogsHead(feeds, f.head)

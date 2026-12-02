@@ -7,12 +7,12 @@ import (
 	"math/big"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethcodec"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
 // callTyped is the typed facade's aggregate entry. The corroboration
-// requirement rides the invocation (aggregator.AggregateStrict), never the
+// requirement rides the invocation (read.Aggregator.AggregateStrict), never the
 // context and never the request; Call stays the generic decision entry, and
 // the two never share a requirement carrier. Forwarded mode and the
 // pending-local route keep their documented exemptions.
@@ -27,7 +27,7 @@ func aggregateScalar[T ~string](ctx context.Context, c *Client, method string, d
 	if err != nil {
 		return nil, decision, err
 	}
-	raw, err := ethcodec.FoldWireHexCase(decision.Value)
+	raw, err := codec.FoldWireHexCase(decision.Value)
 	if err != nil {
 		return nil, decision, fmt.Errorf("%w: decode %s: %w", rpc.ErrMalformedResponse, method, err)
 	}
@@ -90,7 +90,7 @@ func validateAddress(v ethapi.Address) (ethapi.Address, error) {
 	if err != nil {
 		return "", fmt.Errorf("ethguard: invalid address: %w", ErrInvalidRequest)
 	}
-	canon, err := ethapi.NewAddress(ethcodec.FoldHexSpelling(quoted))
+	canon, err := ethapi.NewAddress(codec.FoldHexSpelling(quoted))
 	if err != nil {
 		return "", fmt.Errorf("ethguard: invalid address %q: %w", string(v), ErrInvalidRequest)
 	}
@@ -105,7 +105,7 @@ func validateHash(v ethapi.Hash) (ethapi.Hash, error) {
 	if err != nil {
 		return "", fmt.Errorf("ethguard: invalid hash: %w", ErrInvalidRequest)
 	}
-	canon, err := ethapi.NewHash(ethcodec.FoldHexSpelling(quoted))
+	canon, err := ethapi.NewHash(codec.FoldHexSpelling(quoted))
 	if err != nil {
 		return "", fmt.Errorf("ethguard: invalid hash %q: %w", string(v), ErrInvalidRequest)
 	}

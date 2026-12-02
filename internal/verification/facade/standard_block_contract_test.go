@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/methods"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 )
 
 // Generic false/fullTx reads require a complete self-consistent header. An

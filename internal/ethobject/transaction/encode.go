@@ -6,9 +6,9 @@ import (
 	"fmt"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethcodec"
 	"github.com/codermaybe/ethguard/internal/ethobject/wiremask"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -41,7 +41,7 @@ func encodeCanonical(raw json.RawMessage) (json.RawMessage, error) {
 		return nil, fmt.Errorf("%w: transaction information: %v", rpc.ErrMalformedResponse, err)
 	}
 	canonicalizeSignatureBytes(value)
-	encoded, err := ethcodec.MarshalNoEscape(value)
+	encoded, err := codec.MarshalNoEscape(value)
 	if err != nil {
 		return nil, fmt.Errorf("%w: transaction encoding: %v", rpc.ErrMalformedResponse, err)
 	}
@@ -61,9 +61,9 @@ func encodeCanonical(raw json.RawMessage) (json.RawMessage, error) {
 		return nil, err
 	}
 	if officialFields != nil {
-		pending := ethcodec.IsJSONNull(officialFields["blockHash"])
+		pending := codec.IsJSONNull(officialFields["blockHash"])
 		for _, field := range []string{"blockNumber", "blockTimestamp", "transactionIndex"} {
-			if ethcodec.IsJSONNull(officialFields[field]) != pending {
+			if codec.IsJSONNull(officialFields[field]) != pending {
 				return nil, fmt.Errorf("%w: inconsistent pending/mined transaction context", rpc.ErrMalformedResponse)
 			}
 		}
@@ -73,7 +73,7 @@ func encodeCanonical(raw json.RawMessage) (json.RawMessage, error) {
 			canonicalFields[field] = officialFields[field]
 		}
 	}
-	return ethcodec.MarshalNoEscape(canonicalFields)
+	return codec.MarshalNoEscape(canonicalFields)
 }
 
 // The generated union preserves strings while selecting a complete branch.

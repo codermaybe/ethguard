@@ -8,8 +8,8 @@ import (
 	"strconv"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/methods"
-	"github.com/codermaybe/ethguard/internal/typed"
+	"github.com/codermaybe/ethguard/internal/client/values"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -326,6 +326,6 @@ func (c *Client) syncProgressExec(ctx context.Context) (*ethapi.SyncProgress, Ca
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
-	progress, projectErr := typed.DecodeSyncProgress(decision.Value)
+	progress, projectErr := values.DecodeSyncProgress(decision.Value)
 	return progress, CallResult{Decision: decisionOf(decision)}, projectErr
 }

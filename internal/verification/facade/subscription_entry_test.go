@@ -15,7 +15,7 @@ import (
 
 	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/config"
-	"github.com/codermaybe/ethguard/internal/testkit/wstest"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/wstest"
 	"github.com/codermaybe/ethguard/rpc"
 )
 

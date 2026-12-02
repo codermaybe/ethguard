@@ -22,7 +22,7 @@ echo "==> checking generated public types"
 generated_types="$(mktemp)"
 generated_audit="$(mktemp)"
 trap 'rm -f "$generated_types" "$generated_audit"' EXIT
-go run ./internal/wiregen -out "$generated_types" -audit-out "$generated_audit"
+go run ./internal/rpcschema/gen -out "$generated_types" -audit-out "$generated_audit"
 if ! cmp -s "$generated_types" ethapi/types.gen.go; then
     echo "ethapi/types.gen.go is stale; run go generate ./ethapi" >&2
     diff -u ethapi/types.gen.go "$generated_types" || true
@@ -35,8 +35,8 @@ if ! cmp -s "$generated_audit" ethapi/types.audit.json; then
 fi
 
 echo "==> checking generated protocol and extraction rules"
-python3 internal/protocolgen/generate.py --check
-python3 -m unittest discover -s internal/protocolgen -p "test_*.py"
+python3 internal/protocol/gen/generate.py --check
+python3 -m unittest discover -s internal/protocol/gen -p "test_*.py"
 
 echo "==> running static analysis"
 go vet ./...

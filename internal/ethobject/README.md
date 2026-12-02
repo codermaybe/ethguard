@@ -7,7 +7,7 @@
 1. **三层分工（不得越界）**：
    - **本目录（准备与对象完整性）**：负责原始 provider 输入的具名有限兼容、字段存在性与别名语义、密码学承诺（header 自哈希、交易／收据 trie、logsBloom、签名与 sender 声明）及请求绑定；
    - **`ethapi`（标准模型与严格校验）**：独占有效 schema 的结构与标量规则（`New*` 验 JSON、`Validate*` 验 Go 值），不得在本目录维护第二套平行标准校验；
-   - **`internal/methods` / `internal/rpcengine` / `internal/typed`**：分别承担方法注册装配、多源裁决与公开 Go 值交付。本目录**严禁反向导入**上述执行或门面层。
+   - **`internal/rpccall/methods` / `internal/rpccall/adjudication` / `internal/client/values`**：分别承担方法注册装配、多源裁决与公开 Go 值交付。本目录**严禁反向导入**上述执行或门面层。
 2. **输入态与值态分离**：
    - 准备层负责原始 JSON 输入语义（例如 `log` 的精确 key 准入 vs. 大小写别名编码顺序、`accesslist` 的 provider 扩展投影与逐项错误顺序）；
    - 已试点接入方法根值验证的对象（当前为 `accesslist` 的 `ethapi.ValidateCreateAccessListResult`）须按“兼容准备 → 组装强类型值 → 方法根值验证 → 单次 `MarshalJSON`”执行，不再通过 `Marshal → New*` 往返做根复检；值验证不替代原始输入语义检查或业务绑定。

@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"sync"
 
-	sourcecapture "github.com/codermaybe/ethguard/internal/sourcecapture"
+	sourcecapture "github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/rpc"
 )
 

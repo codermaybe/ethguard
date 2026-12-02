@@ -6,9 +6,9 @@ import (
 	"strings"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethcodec"
 	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
 	"github.com/codermaybe/ethguard/internal/ethobject/hexcompat"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -19,7 +19,7 @@ import (
 // checks payload commitments, body relations and method request binding.
 // Internal number/hash anchor reads retain their separate minimal shape.
 func Encode(raw json.RawMessage) (json.RawMessage, error) {
-	if ethcodec.IsJSONNull(raw) {
+	if codec.IsJSONNull(raw) {
 		return json.RawMessage("null"), nil
 	}
 	var source map[string]json.RawMessage
@@ -64,7 +64,7 @@ func encodeBody(raw json.RawMessage, fields map[string]json.RawMessage) (json.Ra
 	if err != nil {
 		return nil, fmt.Errorf("block encode: %w", err)
 	}
-	return ethcodec.MarshalNoEscape(out)
+	return codec.MarshalNoEscape(out)
 }
 
 // Projection is shared by encoding and direct raw decoding. The entry points
@@ -91,7 +91,7 @@ func projectBody(raw json.RawMessage, fields map[string]json.RawMessage) error {
 }
 
 func parseBlock(fields map[string]json.RawMessage) (ethapi.Block, error) {
-	candidate, err := ethcodec.MarshalNoEscape(fields)
+	candidate, err := codec.MarshalNoEscape(fields)
 	if err != nil {
 		return ethapi.Block{}, err
 	}

@@ -28,7 +28,7 @@ func TestProtocolBenchmarkInputGate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const official = "internal/protocolspec/vectors/official-python.json"
+	const official = "internal/protocol/spec/vectors/official-python.json"
 	for _, tc := range []struct {
 		name, path string
 		staged     bool
@@ -39,16 +39,17 @@ func TestProtocolBenchmarkInputGate(t *testing.T) {
 		{name: "clean", allow: true},
 		{name: "unstaged official vector", path: official},
 		{name: "staged official vector", path: official, staged: true},
-		{name: "source provenance", path: "internal/protocolspec/SOURCE.json"},
-		{name: "local reference vector", path: "internal/ethprotocol/testdata/reference-vectors.json"},
-		{name: "reference builder", path: "internal/ethprotocol/testdata/generate_reference_vectors.py"},
+		{name: "source provenance", path: "internal/protocol/spec/SOURCE.json"},
+		{name: "local reference vector", path: "internal/protocol/testdata/reference-vectors.json"},
+		{name: "reference builder", path: "internal/protocol/testdata/generate_reference_vectors.py"},
 		{name: "module definition", path: "go.mod"},
 		{name: "staged module checksums", path: "go.sum", staged: true},
-		{name: "untracked package source", path: "internal/ethprotocol/extra_test.go"},
-		{name: "untracked primitive source", path: "internal/ethprotocol/rlp/extra.go"},
+		{name: "untracked package source", path: "internal/protocol/extra_test.go"},
+		{name: "untracked primitive source", path: "internal/protocol/rlp/extra.go"},
 		{name: "runner modified", path: "scripts/bench_protocol.sh"},
 		{name: "environment Go flags", goFlags: "-modfile=/tmp/alternate.mod"},
 		{name: "configured Go flags", goFlags: "-overlay=/tmp/alternate.json", configured: true},
+		{name: "unrelated RPC bridge", path: "internal/protocol/fromrpc/extra.go", allow: true},
 		{name: "unrelated unstaged change", path: "unrelated.go", allow: true},
 		{name: "unrelated staged change", path: "unrelated.go", staged: true, allow: true},
 		{name: "unrelated untracked file", path: "docs/notes.md", allow: true},
@@ -67,10 +68,10 @@ func TestProtocolBenchmarkInputGate(t *testing.T) {
 			}
 			for _, path := range []string{
 				"go.mod", "go.sum", "unrelated.go", official,
-				"internal/protocolspec/SOURCE.json",
-				"internal/ethprotocol/primitives_bench_test.go",
-				"internal/ethprotocol/testdata/reference-vectors.json",
-				"internal/ethprotocol/testdata/generate_reference_vectors.py",
+				"internal/protocol/spec/SOURCE.json",
+				"internal/protocol/primitives_bench_test.go",
+				"internal/protocol/testdata/reference-vectors.json",
+				"internal/protocol/testdata/generate_reference_vectors.py",
 			} {
 				write(filepath.Join(work, path), []byte("fixed input\n"), 0644)
 			}
@@ -156,7 +157,7 @@ printf '%s\n' "$*" >> "$BENCH_GO_CALLS"
 case "$*" in
   'env GOFLAGS') printf '%s\n' "${GOFLAGS:-${BENCH_CONFIG_GOFLAGS:-}}" ;;
   version) printf 'go version fixture linux/amd64\n' ;;
-  'test -mod=readonly ./internal/ethprotocol -run ^$ -bench ^BenchmarkProtocolPrimitives$ -benchmem -benchtime=500ms -count=5 -cpu=1')
+  'test -mod=readonly ./internal/protocol -run ^$ -bench ^BenchmarkProtocolPrimitives$ -benchmem -benchtime=500ms -count=5 -cpu=1')
     [[ "$GOWORK" == off && "$GOMAXPROCS" == 1 ]]
     printf 'PASS\n'
     ;;

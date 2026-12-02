@@ -255,4 +255,4 @@ FeeHistory 当前 Prepare → Admit → Bind → Encode 中，Admit 构造并丢
 | `BenchmarkFeeHistoryAdmission/64` | 624,178 | 190,380 | 5,357 |
 | `BenchmarkFeeHistoryEncode/64` | 611,230 | 170,775 | 4,782 |
 
-方法准入及独立编码基准分别位于 `internal/methods`、`internal/ethobject/feehistory`。现有 canonical seam 可以复用模型与规范字节，但会将 `TestFeeHistoryUnencodableRatioStaysInTheDenominator` 锁定的 `encode:` 失败改到 `admission:`，同时其执行合同拒绝 PendingObserve。保留阶段和 pending Selected 优先于这项优化，不改变精确小写 reward、count、ratio、同源 header 绑定或独立 Normalize 十进制键；需要复用时先复评阶段／pending 合同或通用的 invocation/source 产物传递，而不是使用共享缓存。
+测量时方法准入及独立编码基准分别位于 `internal/methods`、`internal/ethobject/feehistory`。现有 canonical seam 可以复用模型与规范字节，但会将 `TestFeeHistoryUnencodableRatioStaysInTheDenominator` 锁定的 `encode:` 失败改到 `admission:`，同时其执行合同拒绝 PendingObserve。保留阶段和 pending Selected 优先于这项优化，不改变精确小写 reward、count、ratio、同源 header 绑定或独立 Normalize 十进制键；需要复用时先复评阶段／pending 合同或通用的 invocation/source 产物传递，而不是使用共享缓存。

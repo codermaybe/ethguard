@@ -19,7 +19,7 @@ import (
 	"github.com/ethereum/go-ethereum/trie"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/testkit/protocoloracle"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/protocoloracle"
 )
 
 type logsBlockFixture struct {

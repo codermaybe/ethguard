@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/codermaybe/ethguard/internal/ethprotocol"
-	"github.com/codermaybe/ethguard/internal/ethprotocol/rlp"
+	"github.com/codermaybe/ethguard/internal/protocol"
+	"github.com/codermaybe/ethguard/internal/protocol/rlp"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
@@ -21,7 +21,7 @@ import (
 )
 
 func TestSignedHashFixedOfficialTransactions(t *testing.T) {
-	paths, err := filepath.Glob("../../protocolspec/vectors/ethereum-tests/TransactionTests/*/*.json")
+	paths, err := filepath.Glob("../../protocol/spec/vectors/ethereum-tests/TransactionTests/*/*.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestSignedBlobBroadcastWrappersAgainstGeth(t *testing.T) {
 			if err != nil || got != tx.Hash().Hex() {
 				t.Fatalf("blob broadcast hash %s, error %v; want %s", got, err, tx.Hash())
 			}
-			var decoded ethprotocol.Transaction
+			var decoded protocol.Transaction
 			if err := decoded.UnmarshalBinary(payload); err != nil {
 				t.Fatal(err)
 			}

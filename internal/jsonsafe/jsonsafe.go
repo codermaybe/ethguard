@@ -9,12 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-
-	"github.com/codermaybe/ethguard/internal/limits"
 )
 
 const (
-	MaxBodyBytes    int64 = limits.MaxBodyBytes
+	// MaxBodyBytes bounds both wire reads and in-memory response validation.
+	MaxBodyBytes    int64 = 32 << 20
 	MaxNestingDepth       = 32
 	MaxObjectKeys         = 4096
 )

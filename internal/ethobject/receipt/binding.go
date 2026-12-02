@@ -7,8 +7,8 @@ import (
 	"math/big"
 	"strings"
 
-	"github.com/codermaybe/ethguard/internal/ethcodec"
-	"github.com/codermaybe/ethguard/internal/ethprotocol"
+	"github.com/codermaybe/ethguard/internal/protocol"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -25,7 +25,7 @@ type Pruner func(method string, raw json.RawMessage) (string, error)
 // decoded receipt's transaction hash must match the request. Errors keep the
 // admission classes and wrapping.
 func PrepareTransaction(req rpc.Request, value json.RawMessage) (json.RawMessage, error) {
-	if ethcodec.IsJSONNull(value) {
+	if codec.IsJSONNull(value) {
 		return json.RawMessage("null"), nil
 	}
 	want, err := RequestedHash(req)
@@ -51,7 +51,7 @@ func PrepareTransaction(req rpc.Request, value json.RawMessage) (json.RawMessage
 // RejectUnsafeJSON check for the whole list's byte and nesting bounds; it does
 // not replace that safety stage with per-row checks.
 func PrepareBlock(req rpc.Request, value json.RawMessage) (json.RawMessage, error) {
-	if ethcodec.IsJSONNull(value) {
+	if codec.IsJSONNull(value) {
 		return json.RawMessage("null"), nil
 	}
 	var rows []json.RawMessage
@@ -75,32 +75,32 @@ func PrepareBlock(req rpc.Request, value json.RawMessage) (json.RawMessage, erro
 		}
 		rows[i] = canonical
 	}
-	return ethcodec.MarshalNoEscape(rows)
+	return codec.MarshalNoEscape(rows)
 }
 
-func RequestedHash(req rpc.Request) (ethprotocol.Hash, error) {
+func RequestedHash(req rpc.Request) (protocol.Hash, error) {
 	if len(req.Params) != 1 {
-		return ethprotocol.Hash{}, fmt.Errorf("%w: expected one transaction hash", rpc.ErrInvalidRequest)
+		return protocol.Hash{}, fmt.Errorf("%w: expected one transaction hash", rpc.ErrInvalidRequest)
 	}
 	s, ok := req.Params[0].(string)
-	if !ok || !ethprotocol.IsHexHash(s) {
-		return ethprotocol.Hash{}, fmt.Errorf("%w: transaction hash must be a 32-byte hex string", rpc.ErrInvalidRequest)
+	if !ok || !protocol.IsHexHash(s) {
+		return protocol.Hash{}, fmt.Errorf("%w: transaction hash must be a 32-byte hex string", rpc.ErrInvalidRequest)
 	}
-	return ethprotocol.HexToHash(s), nil
+	return protocol.HexToHash(s), nil
 }
 
-func RequestedBlockRef(req rpc.Request) (*ethprotocol.Hash, *big.Int, error) {
+func RequestedBlockRef(req rpc.Request) (*protocol.Hash, *big.Int, error) {
 	if len(req.Params) != 1 {
 		return nil, nil, fmt.Errorf("%w: expected one block reference", rpc.ErrInvalidRequest)
 	}
 	ref := req.Params[0]
 	if obj, ok := ref.(map[string]any); ok {
 		if raw, ok := obj["blockHash"]; ok {
-			if s, ok := raw.(string); ok && ethprotocol.IsHexHash(s) {
-				h := ethprotocol.HexToHash(s)
+			if s, ok := raw.(string); ok && protocol.IsHexHash(s) {
+				h := protocol.HexToHash(s)
 				return &h, nil, nil
 			}
-			if h, ok := raw.(ethprotocol.Hash); ok {
+			if h, ok := raw.(protocol.Hash); ok {
 				return &h, nil, nil
 			}
 			return nil, nil, fmt.Errorf("%w: invalid block hash", rpc.ErrInvalidRequest)
@@ -114,8 +114,8 @@ func RequestedBlockRef(req rpc.Request) (*ethprotocol.Hash, *big.Int, error) {
 	if !ok {
 		return nil, nil, fmt.Errorf("%w: block reference must be a string or object", rpc.ErrInvalidRequest)
 	}
-	if ethprotocol.IsHexHash(s) {
-		h := ethprotocol.HexToHash(s)
+	if protocol.IsHexHash(s) {
+		h := protocol.HexToHash(s)
 		return &h, nil, nil
 	}
 	if strings.EqualFold(s, "latest") || strings.EqualFold(s, "safe") || strings.EqualFold(s, "finalized") {
@@ -124,12 +124,12 @@ func RequestedBlockRef(req rpc.Request) (*ethprotocol.Hash, *big.Int, error) {
 	return ParseBlockHeight(s)
 }
 
-func ParseBlockHeight(value any) (*ethprotocol.Hash, *big.Int, error) {
+func ParseBlockHeight(value any) (*protocol.Hash, *big.Int, error) {
 	s, ok := value.(string)
 	if !ok {
 		return nil, nil, fmt.Errorf("%w: block number must be a hex quantity", rpc.ErrInvalidRequest)
 	}
-	canonical, err := ethcodec.NormalizeHexQuantity(json.RawMessage(fmt.Sprintf("%q", s)))
+	canonical, err := codec.NormalizeHexQuantity(json.RawMessage(fmt.Sprintf("%q", s)))
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: invalid block number: %v", rpc.ErrInvalidRequest, err)
 	}
@@ -146,7 +146,7 @@ func ParseBlockHeight(value any) (*ethprotocol.Hash, *big.Int, error) {
 // value with no canonical form errors. Required-field rejection belongs to
 // receipt decoding and the Prepare functions.
 func Normalize(value json.RawMessage, prune Pruner, method string) (string, error) {
-	if ethcodec.IsJSONNull(value) {
+	if codec.IsJSONNull(value) {
 		return "null", nil
 	}
 	var shape map[string]json.RawMessage
@@ -157,7 +157,7 @@ func Normalize(value json.RawMessage, prune Pruner, method string) (string, erro
 }
 
 func NormalizeBlock(value json.RawMessage, prune Pruner, method string) (string, error) {
-	if ethcodec.IsJSONNull(value) {
+	if codec.IsJSONNull(value) {
 		return "null", nil
 	}
 	var rows []json.RawMessage
@@ -165,7 +165,7 @@ func NormalizeBlock(value json.RawMessage, prune Pruner, method string) (string,
 		return "", fmt.Errorf("block receipts: expected array")
 	}
 	for i, row := range rows {
-		if ethcodec.IsJSONNull(row) {
+		if codec.IsJSONNull(row) {
 			return "", fmt.Errorf("block receipts[%d]: null receipt", i)
 		}
 	}

@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/config"
-	"github.com/codermaybe/ethguard/internal/methods"
-	"github.com/codermaybe/ethguard/internal/pool"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
+	"github.com/codermaybe/ethguard/internal/sources/pool"
 )
 
 func TestBuildAssemblesRegisteredRuntime(t *testing.T) {

@@ -11,13 +11,13 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethcodec"
 	"github.com/codermaybe/ethguard/internal/ethobject/accesslist"
 	"github.com/codermaybe/ethguard/internal/ethobject/feehistory"
 	"github.com/codermaybe/ethguard/internal/ethobject/log"
 	receiptobjects "github.com/codermaybe/ethguard/internal/ethobject/receipt"
-	"github.com/codermaybe/ethguard/internal/spec"
-	"github.com/codermaybe/ethguard/internal/spec/conformance"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
+	"github.com/codermaybe/ethguard/internal/rpcschema/conformance"
+	"github.com/codermaybe/ethguard/internal/rpcschema/spec"
 )
 
 // Parse the immutable embedded corpus once. In particular, selecting a receipt
@@ -121,7 +121,7 @@ func TestGeneratedLogsMatchProtectedLogEncoder(t *testing.T) {
 			value, err := ethapi.NewGetLogsResult(vector.Result)
 			var out json.RawMessage
 			if err == nil {
-				out, err = ethcodec.MarshalNoEscape(value)
+				out, err = codec.MarshalNoEscape(value)
 			}
 			protected, protectedErr := log.Encode(vector.Result)
 			compareBytes(t, out, err, protected, protectedErr)
@@ -134,7 +134,7 @@ func TestGeneratedReceiptMatchesProtectedReceiptEncoder(t *testing.T) {
 	for _, vector := range resultVectors(t, "eth_getTransactionReceipt") {
 		t.Run(vector.Identity(), func(t *testing.T) {
 			value, err := ethapi.NewGetTransactionReceiptResult(vector.Result)
-			if ethcodec.IsJSONNull(vector.Result) {
+			if codec.IsJSONNull(vector.Result) {
 				nulls++
 				if err != nil || value != nil {
 					t.Fatalf("null receipt must parse as nil: %v, %v", value, err)
@@ -147,7 +147,7 @@ func TestGeneratedReceiptMatchesProtectedReceiptEncoder(t *testing.T) {
 			}
 			var out json.RawMessage
 			if err == nil {
-				out, err = ethcodec.MarshalNoEscape(value)
+				out, err = codec.MarshalNoEscape(value)
 			}
 			protected, protectedErr := receiptobjects.Encode(vector.Result)
 			compareBytes(t, out, err, protected, protectedErr)
@@ -164,7 +164,7 @@ func TestGeneratedAccessListMatchesProtectedAccessListEncoder(t *testing.T) {
 			value, err := ethapi.NewCreateAccessListResult(vector.Result)
 			var out json.RawMessage
 			if err == nil {
-				out, err = ethcodec.MarshalNoEscape(value)
+				out, err = codec.MarshalNoEscape(value)
 			}
 			protected, protectedErr := accesslist.Encode(vector.Result)
 			compareBytes(t, out, err, protected, protectedErr)
@@ -178,7 +178,7 @@ func TestGeneratedFeeHistoryMatchesProtectedFeeHistoryEncoder(t *testing.T) {
 			value, err := ethapi.NewFeeHistoryResult(vector.Result)
 			var out json.RawMessage
 			if err == nil {
-				out, err = ethcodec.MarshalNoEscape(value)
+				out, err = codec.MarshalNoEscape(value)
 			}
 			protected, protectedErr := feehistory.Encode(vector.Result)
 			compareBytes(t, out, err, protected, protectedErr)

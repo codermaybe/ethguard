@@ -8,13 +8,13 @@
 
 | 原语接口与项目 owner | 运行实现、固定版本与非标准库依赖闭包 | 许可证 |
 | --- | --- | --- |
-| RLP `EncodeBytes/Uint64/Big/List`、`Parse`；`ethprotocol/rlp` | 仓库内 Go 字节／列表实现，仅依赖标准库；固定 ethereum-rlp 0.1.6 与 ethereum/tests 提供语义参考和独立向量 | 本项目实现按仓库许可证；参考来源许可证见 SOURCE |
-| 有序 MPT `OrderedRoot`；`ethprotocol/trie.go` | 保留现有有限手写 root 实现，参考 EELS `b4520550591e1fdac0d18424f10c7d34e9cb3887`；通过本地 RLP 与 Keccak 接口依赖上、下两项 | 官方参考 CC0-1.0；本项目实现按仓库许可证 |
-| Bloom `Add/Lookup`；`ethprotocol/bloom.go` | 保留显式短实现，Add/Lookup 共用 `bloomPositions`；参考同一 EELS 的 prague/bloom.py，依赖 Keccak | 官方参考 CC0-1.0；不是自动翻译产物 |
-| Keccak `Keccak(parts...)`；`ethprotocol/crypto.go` | `golang.org/x/crypto/sha3 v0.57.0`，commit `3f62bf119e84c6e35e8518a2958089ade622d1a3`；闭包另含 `golang.org/x/sys/cpu v0.48.0` | BSD-3-Clause |
-| 签名恢复 `RecoverSender`；`ethprotocol/crypto.go` | `decred/dcrd/dcrec/secp256k1/v4 v4.0.1`，commit `1eff7272fddf441a1c722617337a8c44f9cec634`；仅该模块根包与 `/ecdsa` | ISC |
+| RLP `EncodeBytes/Uint64/Big/List`、`Parse`；`internal/protocol/rlp` | 仓库内 Go 字节／列表实现，仅依赖标准库；固定 ethereum-rlp 0.1.6 与 ethereum/tests 提供语义参考和独立向量 | 本项目实现按仓库许可证；参考来源许可证见 SOURCE |
+| 有序 MPT `OrderedRoot`；`internal/protocol/trie.go` | 保留现有有限手写 root 实现，参考 EELS `b4520550591e1fdac0d18424f10c7d34e9cb3887`；通过本地 RLP 与 Keccak 接口依赖上、下两项 | 官方参考 CC0-1.0；本项目实现按仓库许可证 |
+| Bloom `Add/Lookup`；`internal/protocol/bloom.go` | 保留显式短实现，Add/Lookup 共用 `bloomPositions`；参考同一 EELS 的 prague/bloom.py，依赖 Keccak | 官方参考 CC0-1.0；不是自动翻译产物 |
+| Keccak `Keccak(parts...)`；`internal/protocol/crypto.go` | `golang.org/x/crypto/sha3 v0.57.0`，commit `3f62bf119e84c6e35e8518a2958089ade622d1a3`；闭包另含 `golang.org/x/sys/cpu v0.48.0` | BSD-3-Clause |
+| 签名恢复 `RecoverSender`；`internal/protocol/crypto.go` | `decred/dcrd/dcrec/secp256k1/v4 v4.0.1`，commit `1eff7272fddf441a1c722617337a8c44f9cec634`；仅该模块根包与 `/ecdsa` | ISC |
 
-原生闭包以架构测试和 CI 的 `go list -deps` 为准；RLP 不使用反射结构体编解码、不暴露 geth 类型。仓库实现承担长度前缀、canonicality、全树检查、所有权、深度与整数宽度政策。历史 geth 运行库许可证副本保留在 `internal/ethprotocol/testdata/runtime-licenses`，其存在不表示当前原生依赖。
+原生闭包以架构测试和 CI 的 `go list -deps` 为准；RLP 不使用反射结构体编解码、不暴露 geth 类型。仓库实现承担长度前缀、canonicality、全树检查、所有权、深度与整数宽度政策。历史 geth 运行库许可证副本保留在 `internal/protocol/testdata/runtime-licenses`，其存在不表示当前原生依赖。
 
 三条路线的结论：成熟且闭包小的原语直接复用；不建设源码抽取系统，也不翻译通用 EELS 算法。实测直接导入 geth `trie` 带入 31 个 geth 包、共 73 个非标准库包，包括 core/types、rawdb、KZG。StackTrie 本身还依赖 common/types、共享 hasher、node_enc、encoding、bytepool；不具备已证明可直接收纳的独立文件闭包。本轮明确不引入该包、不声称已完成源码抽取论证。相比维护一个抽取分支，继续承担已有约百行不可变 MPT root 及短 Bloom 实现是当前的有限成本取舍，不留下并行后端或隐藏 fallback。
 
@@ -22,7 +22,7 @@
 
 ## 来源唯一入口
 
-Ethereum 官方原文、许可证与 fixtures 统一由 `internal/protocolspec/SOURCE.json` 保管，包括 EELS、EIP/ERC、Python RLP/types 和 ethereum/tests。原语 testdata 只保留生成后的固定向量、参考执行适配、依赖要求、独立 secp256k1 backend 身份与运行库许可证；重复 EELS/RLP/EIP 源码及重复升级清单已删除。签名数值政策参照 EIP-2；地址文本 checksum 参照 ERC-55，均沿用固定来源。
+Ethereum 官方原文、许可证与 fixtures 统一由 `internal/protocol/spec/SOURCE.json` 保管，包括 EELS、EIP/ERC、Python RLP/types 和 ethereum/tests。原语 testdata 只保留生成后的固定向量、参考执行适配、依赖要求、独立 secp256k1 backend 身份与运行库许可证；重复 EELS/RLP/EIP 源码及重复升级清单已删除。签名数值政策参照 EIP-2；地址文本 checksum 参照 ERC-55，均沿用固定来源。
 
 ## 接口与接受域
 
@@ -43,7 +43,7 @@ Ethereum 官方原文、许可证与 fixtures 统一由 `internal/protocolspec/S
 普通 Go 测试读取固定 JSON/源码材料，不需要参考 Python/Rust 环境或网络；生产 RLP 使用自有 Go 实现。geth 差分 oracle 另用于测试，不能作为唯一预期来源。
 
 1. RLP 使用 ethereum/tests commit `c67e485ff8b5be9abc8ad15345ec21aa22e290d9` 的固定 `rlptest.json` / `invalidRLPTest.json`，同时覆盖整数、长度、所有权和资源边界。参考库固定为 **0.1.6**，不是先前研究时的 0.1.7。
-2. `testdata/generate_reference_vectors.py` 装载未修改的固定 EELS MPT/bloom/hash 文件，使用 ethereum-rlp 0.1.6、ethereum-types 0.4.1、PyCryptodome 3.23.0，生成 `reference-vectors.json`。仅补足导入所需的 Account 占位、Log 数据容器、地址/根类型及 hex helper；未移植或替写 MPT、bloom、RLP、Keccak 算法。只证明 byte-valued、unsecured trie 子域。生成前校验 protocolspec 中全部来源 SHA-256，并直接加载其中固定 RLP/types。
+2. `testdata/generate_reference_vectors.py` 装载未修改的固定 EELS MPT/bloom/hash 文件，使用 ethereum-rlp 0.1.6、ethereum-types 0.4.1、PyCryptodome 3.23.0，生成 `reference-vectors.json`。仅补足导入所需的 Account 占位、Log 数据容器、地址/根类型及 hex helper；未移植或替写 MPT、bloom、RLP、Keccak 算法。只证明 byte-valued、unsecured trie 子域。生成前校验 `internal/protocol/spec` 中全部来源 SHA-256，并直接加载其中固定 RLP/types。
 3. 14 组有序 root 覆盖空输入、原始 typed bytes、空 value、31/32/33 字节 child 边界以及 index 127/128、255/256，最大固定样例 1024 项；另使用 ethereum/tests 的通用 trie 固定根核验 extension、branch terminal、删除及 hex-prefix。
 4. 4 组 EELS bloom 覆盖空日志、零地址、多个 topic 和多个 log；7 组 hash 覆盖空/短输入、Keccak rate 135/136/137 字节、多个 block，以及 EIP-155 **明示 signing bytes/hash**。
 5. 恢复失败/成功预期来自 bitcoin-core/secp256k1 v0.7.0 commit `a660a4976efe880bae7982ee410b9e0dc59ac983` 的 `test_ecdsa_recovery_edge_cases`。EIP-155 固定 r/s/hash 的 sender 用独立 `spec256k1 0.2.3` Python/Rust backend 计算；其实际 Windows wheel URL/SHA-256 在 `spec256k1-source.json`，不是此前研究的 0.2.4。该测试工具 metadata 未声明 license，未复制其二进制到交付源码。测试 high-S + 翻转 parity 在历史域恢复同地址、在 low-S 域拒绝，同时检查边界和不改写输入。

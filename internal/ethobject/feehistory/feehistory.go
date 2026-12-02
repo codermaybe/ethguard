@@ -11,7 +11,7 @@ import (
 	"strconv"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethcodec"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -38,7 +38,7 @@ func parseFeeHistory(value json.RawMessage) (*ethapi.FeeHistoryResult, error) {
 	if err := json.Unmarshal(value, &raw); err != nil || len(raw.Oldest) == 0 {
 		return nil, errors.New("malformed response")
 	}
-	_, err := ethcodec.CanonicalQuantity(raw.Oldest)
+	_, err := codec.CanonicalQuantity(raw.Oldest)
 	if err != nil {
 		return nil, fmt.Errorf("oldestBlock: %w", err)
 	}
@@ -52,24 +52,24 @@ func parseFeeHistory(value json.RawMessage) (*ethapi.FeeHistoryResult, error) {
 		return nil, errors.New("blobGasUsedRatio must have gasUsedRatio length")
 	}
 	for i, item := range raw.Base {
-		if _, err = ethcodec.CanonicalQuantity(item); err != nil {
+		if _, err = codec.CanonicalQuantity(item); err != nil {
 			return nil, fmt.Errorf("baseFeePerGas[%d]: %w", i, err)
 		}
 	}
 	for i, item := range raw.BaseBlob {
-		if _, err = ethcodec.CanonicalQuantity(item); err != nil {
+		if _, err = codec.CanonicalQuantity(item); err != nil {
 			return nil, fmt.Errorf("baseFeePerBlobGas[%d]: %w", i, err)
 		}
 	}
 	for i, item := range raw.Gas {
-		number, err := ethcodec.CanonicalRatio(item)
+		number, err := codec.CanonicalRatio(item)
 		if err != nil {
 			return nil, fmt.Errorf("gasUsedRatio[%d]: %w", i, err)
 		}
 		raw.Gas[i] = json.RawMessage(number)
 	}
 	for i, item := range raw.BlobGasRatio {
-		number, err := ethcodec.CanonicalRatio(item)
+		number, err := codec.CanonicalRatio(item)
 		if err != nil {
 			return nil, fmt.Errorf("blobGasUsedRatio[%d]: %w", i, err)
 		}
@@ -87,7 +87,7 @@ func parseFeeHistory(value json.RawMessage) (*ethapi.FeeHistoryResult, error) {
 				return nil, errors.New("reward rows must have equal length")
 			}
 			for j, item := range row {
-				if _, err = ethcodec.CanonicalQuantity(item); err != nil {
+				if _, err = codec.CanonicalQuantity(item); err != nil {
 					return nil, fmt.Errorf("reward[%d][%d]: %w", i, j, err)
 				}
 			}
@@ -96,7 +96,7 @@ func parseFeeHistory(value json.RawMessage) (*ethapi.FeeHistoryResult, error) {
 	// Compatibility is limited to legacy struct member spelling, unknown
 	// result-member projection, hex case, and optional null-as-absence. Missing
 	// or null required arrays remain invalid; never synthesize empty arrays.
-	candidate := map[string]any{"oldestBlock": ethcodec.FoldHexSpelling(raw.Oldest), "baseFeePerGas": foldQuantityRows(raw.Base), "gasUsedRatio": raw.Gas}
+	candidate := map[string]any{"oldestBlock": codec.FoldHexSpelling(raw.Oldest), "baseFeePerGas": foldQuantityRows(raw.Base), "gasUsedRatio": raw.Gas}
 	if raw.Reward != nil {
 		rows := make([][]json.RawMessage, len(raw.Reward))
 		for i, row := range raw.Reward {
@@ -110,7 +110,7 @@ func parseFeeHistory(value json.RawMessage) (*ethapi.FeeHistoryResult, error) {
 	if raw.BlobGasRatio != nil {
 		candidate["blobGasUsedRatio"] = raw.BlobGasRatio
 	}
-	prepared, err := ethcodec.MarshalNoEscape(candidate)
+	prepared, err := codec.MarshalNoEscape(candidate)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +169,7 @@ func Normalize(value json.RawMessage) (string, error) {
 
 // Decimal rendering belongs only to the standalone historical comparison key.
 func quantityDecimal(value ethapi.Quantity) string {
-	decimal, _ := ethcodec.QuantityDecimal(string(value))
+	decimal, _ := codec.QuantityDecimal(string(value))
 	return decimal
 }
 
@@ -262,7 +262,7 @@ func foldQuantityRows(values []json.RawMessage) []json.RawMessage {
 	}
 	out := make([]json.RawMessage, len(values))
 	for i, value := range values {
-		out[i] = ethcodec.FoldHexSpelling(value)
+		out[i] = codec.FoldHexSpelling(value)
 	}
 	return out
 }

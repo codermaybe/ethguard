@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/codermaybe/ethguard/internal/aggregator"
-	"github.com/codermaybe/ethguard/internal/methods"
-	"github.com/codermaybe/ethguard/internal/pool"
-	"github.com/codermaybe/ethguard/internal/rpcengine"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
+	"github.com/codermaybe/ethguard/internal/rpccall/read"
+	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -40,7 +40,7 @@ type StrictHeadEstablishment struct {
 	timeout time.Duration
 	// head is the getBlockByNumber resolver the round's head identity rides:
 	// the plan compiler's own assembly. The invocation supplies its rule.
-	head rpcengine.CorroboratingResolver
+	head adjudication.CorroboratingResolver
 }
 
 // NewStrictHeadEstablishment builds the strict head establishment engine over
@@ -53,7 +53,7 @@ func NewStrictHeadEstablishment(p *pool.Pool, rec observe.Recorder, timeout time
 		// programmer error, not a runtime condition.
 		panic("runtime: compile the strict head resolver: " + err.Error())
 	}
-	corroborating, ok := head.(rpcengine.CorroboratingResolver)
+	corroborating, ok := head.(adjudication.CorroboratingResolver)
 	if !ok {
 		panic("runtime: strict head resolver lacks corroboration")
 	}
@@ -87,7 +87,7 @@ func referenceTipFreshness(tag string) pool.TipFreshnessScope {
 // Every round uses fixed-basis voting with the caller's construction rule.
 // A failed round returns partial evidence alongside the error: the faults stay
 // on the reference the caller sees.
-func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool.Source, snap rpcengine.Corroboration, tag string, purpose rpcengine.ReferencePurpose) (strictHeadRound, error) {
+func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool.Source, snap adjudication.Corroboration, tag string, purpose adjudication.ReferencePurpose) (strictHeadRound, error) {
 	ctx, cancel := pool.OperationContext(ctx)
 	defer cancel()
 	started := time.Now()
@@ -115,16 +115,16 @@ func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool
 	// Admission's shape-reservation stage runs before resolution, exactly as
 	// the pipeline's does: a malformed body can never win a cluster. The raw
 	// response keeps its original bytes while admission records its judgment.
-	aggregator.RejectUnsafeJSON(emissions)
+	read.RejectUnsafeJSON(emissions)
 	observations := make([]rpc.Observation, len(emissions))
 	participants := make([]rpc.SourceRef, 0, len(emissions))
 	for i, emission := range emissions {
-		observations[i] = aggregator.ObservationFromEmission(emission)
+		observations[i] = read.ObservationFromEmission(emission)
 		participants = append(participants, observations[i].Source)
 	}
 
 	decision := rpc.Decision{Status: rpc.Unknown, Participants: participants}
-	slotOutcome := aggregator.RoundOutcome(emissions)
+	slotOutcome := read.RoundOutcome(emissions)
 	decision.Sources, decision.SourceFaults, decision.Faults = slotOutcome.Decision.Sources, slotOutcome.Decision.SourceFaults, slotOutcome.Decision.Faults
 	decision.Adjudication = slotOutcome.Decision.Adjudication
 	decision.Adjudication.Required = snap.Required(len(members))
@@ -135,27 +135,27 @@ func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool
 		ref := evidenceFromDecision(decision, tag)
 		ref.Hash, ref.Height, ref.Paths = common.target.Hash, common.target.Number, paths
 		if err == nil {
-			err = rpcengine.ValidateReferenceEvidence(purpose, rpcengine.FreezeBasis(participants, snap), tag, ref)
+			err = adjudication.ValidateReferenceEvidence(purpose, adjudication.FreezeBasis(participants, snap), tag, ref)
 		}
 		if errors.Is(err, rpc.ErrGuaranteeNotMet) {
 			decision.Adjudication.Reason = rpc.ReasonGuaranteeNotMet
 			ref.Adjudication.Reason = rpc.ReasonGuaranteeNotMet
 			ref.Hash, ref.Height, ref.Paths = "", 0, nil
 		}
-		aggregator.RecordRound(e.rec, started, anchorMethodName, decision, err, emissions, outcome.Verdicts)
+		read.RecordRound(e.rec, started, anchorMethodName, decision, err, emissions, outcome.Verdicts)
 		return strictHeadRound{reference: ref, emissions: emissions}, err
 	}
-	if collectErr != nil && !aggregator.RoundHasUsable(emissions) {
+	if collectErr != nil && !read.RoundHasUsable(emissions) {
 		// A terminal collection failure with nothing usable returns the pool's
 		// own sentinel, with the round's faults attached.
 		decision = attachRoundFaults(decision, collectErr)
-		aggregator.RecordRound(e.rec, started, anchorMethodName, decision, collectErr, emissions, slotOutcome.Verdicts)
+		read.RecordRound(e.rec, started, anchorMethodName, decision, collectErr, emissions, slotOutcome.Verdicts)
 		return strictHeadRound{reference: evidenceFromDecision(decision, tag), emissions: emissions, collectErr: collectErr}, collectErr
 	}
-	if collectErr == nil && !aggregator.RoundHasUsable(emissions) {
-		if malformed, malformedErr := aggregator.RoundMalformedFault(emissions); malformed {
+	if collectErr == nil && !read.RoundHasUsable(emissions) {
+		if malformed, malformedErr := read.RoundMalformedFault(emissions); malformed {
 			err := fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, malformedErr)
-			aggregator.RecordRound(e.rec, started, anchorMethodName, decision, err, emissions, slotOutcome.Verdicts)
+			read.RecordRound(e.rec, started, anchorMethodName, decision, err, emissions, slotOutcome.Verdicts)
 			return strictHeadRound{reference: evidenceFromDecision(decision, tag), emissions: emissions, collectErr: collectErr}, err
 		}
 	}
@@ -175,7 +175,7 @@ func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool
 	decision = attachRoundFaults(decision, collectErr)
 	reference := evidenceFromDecision(decision, tag)
 	if resolveErr != nil {
-		aggregator.RecordRound(e.rec, started, anchorMethodName, decision, resolveErr, emissions, verdicts)
+		read.RecordRound(e.rec, started, anchorMethodName, decision, resolveErr, emissions, verdicts)
 		return strictHeadRound{reference: reference, emissions: emissions, collectErr: collectErr}, resolveErr
 	}
 	hash, height, err := blockRefFromDecision(decision)
@@ -186,7 +186,7 @@ func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool
 		for i, member := range members {
 			refs[i] = member.Ref()
 		}
-		err = rpcengine.ValidateReferenceEvidence(purpose, rpcengine.FreezeBasis(refs, snap), tag, candidate)
+		err = adjudication.ValidateReferenceEvidence(purpose, adjudication.FreezeBasis(refs, snap), tag, candidate)
 		if err == nil {
 			reference = candidate
 		} else if errors.Is(err, rpc.ErrGuaranteeNotMet) {
@@ -194,7 +194,7 @@ func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool
 			reference.Adjudication.Reason = rpc.ReasonGuaranteeNotMet
 		}
 	}
-	aggregator.RecordRound(e.rec, started, anchorMethodName, decision, err, emissions, verdicts)
+	read.RecordRound(e.rec, started, anchorMethodName, decision, err, emissions, verdicts)
 	return strictHeadRound{reference: reference, emissions: emissions, collectErr: collectErr}, err
 }
 
@@ -204,8 +204,8 @@ func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool
 // human-readable fault and its structured attribution.
 func attachRoundFaults(decision rpc.Decision, collectErr error) rpc.Decision {
 	if collectErr != nil {
-		decision.Faults = append(decision.Faults, aggregator.CollectFault(collectErr))
-		decision.CollectionFaults = append(decision.CollectionFaults, aggregator.CollectFault(collectErr))
+		decision.Faults = append(decision.Faults, read.CollectFault(collectErr))
+		decision.CollectionFaults = append(decision.CollectionFaults, read.CollectFault(collectErr))
 	}
 	return decision
 }

@@ -45,7 +45,7 @@ reviews:
         Keep this document semantically aligned with README.md. Review the
         Chinese wording for the same boundaries: ReadPlan declares the runtime
         execution contract, rpc exposes data contracts, execution belongs to
-        internal/rpcengine, the go-ethereum compatibility surface is ethadapter.Client, and WSS provides raw calls and bounded notifications with explicit
+        internal/rpccall/adjudication, the go-ethereum compatibility surface is ethadapter.Client, and WSS provides raw calls and bounded notifications with explicit
         lifecycle limits.
 
     - path: "docs/design/**"
@@ -66,7 +66,7 @@ reviews:
         boundary, and what remains undecided. Do not silently convert an
         observation or a proposal into an implementation claim.
 
-    - path: "internal/rpcengine/read_plan.go"
+    - path: "internal/rpccall/adjudication/read_plan.go"
       instructions: |
         ReadPlan is a value description of one method's execution facts. Check
         that plans do not own connections, mutable shared state, a second
@@ -79,7 +79,7 @@ reviews:
         request → Collect → Admit or Canonical Process → Resolve → Project,
         with invocation-scoped Basis and Outcome semantics.
 
-    - path: "internal/methods/**"
+    - path: "internal/rpccall/methods/**"
       instructions: |
         MethodSpec is the business-semantic owner of registered read methods.
         Check normalization, request binding, reference and pending shapes,
@@ -97,7 +97,7 @@ reviews:
         name based projector fallback, runtime call into retired constructors,
         or method-owned connections and independent network fan-out.
 
-    - path: "internal/aggregator/**"
+    - path: "internal/rpccall/read/**"
       instructions: |
         Check the single Invocation/coordinator model, frozen Basis and
         construction-time corroboration rule, one reference stage, explicit
@@ -105,7 +105,7 @@ reviews:
         exit path. A source failure must remain diagnosable without silently
         shrinking the voting denominator or lowering the support threshold.
 
-    - path: "internal/pool/**"
+    - path: "internal/sources/pool/**"
       instructions: |
         Check fixed membership, basis and denominator preservation, health and
         cooldown classification, sampler and Close lifecycle, cancellation,
@@ -113,7 +113,7 @@ reviews:
         members; transport type must not create an implicit read-only role or a
         transport-specific quorum rule.
 
-    - path: "internal/transport/**"
+    - path: "internal/sources/transport/**"
       instructions: |
         Check the minimal Transport Port and the shared L1 contract. Native
         HTTP and raw WSS may have different connection failure distributions,
@@ -128,7 +128,7 @@ reviews:
         contract; changes to those guarantees require an explicit design record
         and lifecycle tests.
 
-    - path: "internal/testkit/gethoracle/**"
+    - path: "internal/verification/testkit/gethoracle/**"
       instructions: |
         Keep the geth comparison client isolated to differential tests and
         explicit diagnostic tools. It must not create a production fallback,

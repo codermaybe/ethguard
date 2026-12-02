@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/codermaybe/ethguard/internal/methods"
-	"github.com/codermaybe/ethguard/internal/projection"
+	"github.com/codermaybe/ethguard/internal/rpccall/fieldprojection"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -940,7 +940,7 @@ func TestVerificationFieldLifecycleCoverage(t *testing.T) {
 // schemaOmitted for nested fields the encoder drops.
 func assertSchemaFieldsDeclared(t *testing.T, row t09FieldRow) {
 	t.Helper()
-	fields, err := projection.ExecutionAPIStandardFields(row.method)
+	fields, err := fieldprojection.ExecutionAPIStandardFields(row.method)
 	if err != nil {
 		t.Fatalf("%s: schema fields: %v", row.method, err)
 	}

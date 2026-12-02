@@ -6,9 +6,9 @@ import (
 	"fmt"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethcodec"
-	"github.com/codermaybe/ethguard/internal/ethobject/calculation"
-	"github.com/codermaybe/ethguard/internal/ethprotocol"
+	"github.com/codermaybe/ethguard/internal/protocol"
+	"github.com/codermaybe/ethguard/internal/protocol/fromrpc"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -52,12 +52,12 @@ func (c Candidate) Canonical() json.RawMessage {
 
 // Calculation constructs the signed-payload algorithm input through the
 // audited native model, without invoking geth's JSON acceptance grammar.
-func (c Candidate) Calculation() (*ethprotocol.Transaction, error) {
+func (c Candidate) Calculation() (*protocol.Transaction, error) {
 	v, err := ethapi.NewTransaction(c.canonical)
 	if err != nil {
 		return nil, err
 	}
-	return calculation.Transaction(v)
+	return fromrpc.Transaction(v)
 }
 
 // Pending reports whether the candidate's inclusion context is a pending
@@ -69,7 +69,7 @@ func (c Candidate) Pending() bool {
 	if c.fields == nil {
 		return false
 	}
-	return ethcodec.IsJSONNull(c.fields["blockHash"])
+	return codec.IsJSONNull(c.fields["blockHash"])
 }
 
 // fields unmarshals the input value's field view. It runs only after the
@@ -85,9 +85,9 @@ func fieldsOf(raw json.RawMessage) map[string]json.RawMessage {
 // identity and payload avoids repeated parsing for binding and trie input;
 // it does not cache validation or add mutable state to Candidate.
 type validatedContext struct {
-	hash         ethprotocol.Hash
-	payload      *ethprotocol.Transaction
-	blockHash    *ethprotocol.Hash
+	hash         protocol.Hash
+	payload      *protocol.Transaction
+	blockHash    *protocol.Hash
 	index        string
 	indexPresent bool
 }
@@ -118,16 +118,16 @@ func validatePrepared(c Candidate) (validatedContext, error) {
 	if wireValue.Hash == nil {
 		return validatedContext{}, fmt.Errorf("transaction: missing hash")
 	}
-	if _, err := ethcodec.ValidateWireFixedHex(c.fields["hash"], 64, "hash"); err != nil {
+	if _, err := codec.ValidateWireFixedHex(c.fields["hash"], 64, "hash"); err != nil {
 		return validatedContext{}, fmt.Errorf("transaction: hash: %w", err)
 	}
-	declaredHash := ethprotocol.HexToHash(*wireValue.Hash)
+	declaredHash := protocol.HexToHash(*wireValue.Hash)
 	if _, matches := matchPayloadHash(tx, declaredHash); !matches {
 		return validatedContext{}, fmt.Errorf("transaction: hash does not match signed payload")
 	}
-	if tx.Type() == ethprotocol.LegacyTxType && tx.Protected() {
+	if tx.Type() == protocol.LegacyTxType && tx.Protected() {
 		if declared, exists := c.fields["chainId"]; exists {
-			chainID, err := ethcodec.NormalizeWireQuantity(declared)
+			chainID, err := codec.NormalizeWireQuantity(declared)
 			if err != nil {
 				return validatedContext{}, fmt.Errorf("transaction: chainId: %w", err)
 			}
@@ -139,37 +139,37 @@ func validatePrepared(c Candidate) (validatedContext, error) {
 	if wireValue.From == nil {
 		return validatedContext{}, fmt.Errorf("transaction: missing sender")
 	}
-	if _, err := ethcodec.ValidateWireFixedHex(c.fields["from"], 40, "from"); err != nil {
+	if _, err := codec.ValidateWireFixedHex(c.fields["from"], 40, "from"); err != nil {
 		return validatedContext{}, fmt.Errorf("transaction: from: %w", err)
 	}
 	if !querySignaturePresent(tx) {
 		return validatedContext{}, fmt.Errorf("transaction: missing signature")
 	}
-	blockSet, indexSet := ethcodec.PresentNonNull(wireValue.BlockNumber), ethcodec.PresentNonNull(wireValue.TransactionIndex)
+	blockSet, indexSet := codec.PresentNonNull(wireValue.BlockNumber), codec.PresentNonNull(wireValue.TransactionIndex)
 	if blockSet {
-		if _, err := ethcodec.NormalizeWireQuantity(wireValue.BlockNumber); err != nil {
+		if _, err := codec.NormalizeWireQuantity(wireValue.BlockNumber); err != nil {
 			return validatedContext{}, fmt.Errorf("transaction: blockNumber: %w", err)
 		}
 	}
 	var index string
 	if indexSet {
 		var err error
-		index, err = ethcodec.NormalizeWireQuantity(wireValue.TransactionIndex)
+		index, err = codec.NormalizeWireQuantity(wireValue.TransactionIndex)
 		if err != nil {
 			return validatedContext{}, fmt.Errorf("transaction: transactionIndex: %w", err)
 		}
 	}
 	if wireValue.BlockHash != nil {
-		if _, err := ethcodec.ValidateWireFixedHex(c.fields["blockHash"], 64, "blockHash"); err != nil {
+		if _, err := codec.ValidateWireFixedHex(c.fields["blockHash"], 64, "blockHash"); err != nil {
 			return validatedContext{}, fmt.Errorf("transaction: blockHash: %w", err)
 		}
 	}
 	if wireValue.BlockHash != nil && (!blockSet || !indexSet) {
 		return validatedContext{}, fmt.Errorf("transaction: incomplete inclusion context")
 	}
-	var blockHash *ethprotocol.Hash
+	var blockHash *protocol.Hash
 	if wireValue.BlockHash != nil {
-		v := ethprotocol.HexToHash(*wireValue.BlockHash)
+		v := protocol.HexToHash(*wireValue.BlockHash)
 		blockHash = &v
 	}
 	return validatedContext{hash: declaredHash, payload: tx, blockHash: blockHash, index: index, indexPresent: indexSet}, nil
@@ -182,7 +182,7 @@ func validatePrepared(c Candidate) (validatedContext, error) {
 // mutated and no successful value is produced — binding success is the
 // method processor's signal to commit the canonical bytes.
 func (c Candidate) AdmitByHash(req rpc.Request) error {
-	if ethcodec.IsJSONNull(c.canonical) {
+	if codec.IsJSONNull(c.canonical) {
 		return nil
 	}
 	want, err := requestedHash(req)
@@ -204,8 +204,8 @@ func (c Candidate) AdmitByHash(req rpc.Request) error {
 // binding. Payload validation checks the declared hash against the signed
 // transaction; inclusion binding checks the requested block hash and index.
 // On success it returns the checked payload for this admission, not a cache.
-func (c Candidate) AdmitInBlock(req rpc.Request) (*ethprotocol.Transaction, error) {
-	if ethcodec.IsJSONNull(c.canonical) {
+func (c Candidate) AdmitInBlock(req rpc.Request) (*protocol.Transaction, error) {
+	if codec.IsJSONNull(c.canonical) {
 		return nil, nil
 	}
 	if len(req.Params) != 2 {

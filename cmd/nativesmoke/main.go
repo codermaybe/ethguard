@@ -34,10 +34,10 @@ import (
 	"strings"
 	"time"
 
-	gethadapter "github.com/codermaybe/ethguard/internal/testkit/gethoracle"
-	"github.com/codermaybe/ethguard/internal/transport"
-	nativehttp "github.com/codermaybe/ethguard/internal/transport/http"
-	"github.com/codermaybe/ethguard/internal/transport/jsonrpc/rpcwire"
+	"github.com/codermaybe/ethguard/internal/sources/transport"
+	nativehttp "github.com/codermaybe/ethguard/internal/sources/transport/http"
+	"github.com/codermaybe/ethguard/internal/sources/transport/jsonrpc/rpcwire"
+	gethadapter "github.com/codermaybe/ethguard/internal/verification/testkit/gethoracle"
 	"github.com/codermaybe/ethguard/rpc"
 )
 

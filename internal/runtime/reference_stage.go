@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/codermaybe/ethguard/internal/aggregator"
-	"github.com/codermaybe/ethguard/internal/pool"
-	"github.com/codermaybe/ethguard/internal/rpcengine"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/rpccall/read"
+	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -39,7 +39,7 @@ func NewReferenceStage(cfg ReferenceStageConfig) *ReferenceStage {
 	return &ReferenceStage{pool: cfg.Pool, strict: NewStrictHeadEstablishment(cfg.Pool, cfg.Recorder, cfg.Timeout)}
 }
 
-var _ aggregator.ReferenceStage = (*ReferenceStage)(nil)
+var _ read.ReferenceStage = (*ReferenceStage)(nil)
 
 // memberRefs freezes the pool's current voting membership as the basis refs
 // one facade establishment runs against.
@@ -56,11 +56,11 @@ func (s *ReferenceStage) memberRefs() []rpc.SourceRef {
 // the evidence those rounds formed, whether or not the establishment
 // succeeded: the caller attaches success evidence to the invocation, and a
 // failed round's evidence stays visible to the decision.
-func (s *ReferenceStage) Establish(ctx context.Context, invocation rpcengine.Invocation, request rpc.ReferenceRequest) (*rpc.ReferenceEvidence, error) {
-	return s.establish(ctx, invocation, request, rpcengine.ReferencePurposeBusiness)
+func (s *ReferenceStage) Establish(ctx context.Context, invocation adjudication.Invocation, request rpc.ReferenceRequest) (*rpc.ReferenceEvidence, error) {
+	return s.establish(ctx, invocation, request, adjudication.ReferencePurposeBusiness)
 }
 
-func (s *ReferenceStage) establish(ctx context.Context, invocation rpcengine.Invocation, request rpc.ReferenceRequest, purpose rpcengine.ReferencePurpose) (*rpc.ReferenceEvidence, error) {
+func (s *ReferenceStage) establish(ctx context.Context, invocation adjudication.Invocation, request rpc.ReferenceRequest, purpose adjudication.ReferencePurpose) (*rpc.ReferenceEvidence, error) {
 	ctx, cancel := pool.OperationContext(ctx)
 	defer cancel()
 	if !request.IsValid() {
@@ -99,7 +99,7 @@ func (s *ReferenceStage) establish(ctx context.Context, invocation rpcengine.Inv
 	// reference with no tag, every other level names itself.
 	ref.Tag = taggedOriginTag(request.Spelling())
 	if err == nil {
-		err = rpcengine.ValidateReferenceEvidence(purpose, invocation.Basis(), request.Spelling(), ref)
+		err = adjudication.ValidateReferenceEvidence(purpose, invocation.Basis(), request.Spelling(), ref)
 	}
 	if err != nil {
 		// A failed establishment hands back the evidence it formed: the
@@ -127,7 +127,7 @@ func (s *ReferenceStage) establish(ctx context.Context, invocation rpcengine.Inv
 // basisSources resolves the invocation's frozen basis against the pool, so
 // every round addresses exactly the voting basis and nothing else. Unknown
 // members fail before any network round starts.
-func (s *ReferenceStage) basisSources(basis rpcengine.Basis) ([]*pool.Source, error) {
+func (s *ReferenceStage) basisSources(basis adjudication.Basis) ([]*pool.Source, error) {
 	members := make([]*pool.Source, 0, basis.Size())
 	for _, member := range basis.Members {
 		source, ok := s.pool.SourceByID(member.ID)
@@ -142,7 +142,7 @@ func (s *ReferenceStage) basisSources(basis rpcengine.Basis) ([]*pool.Source, er
 // captureEmission records the round's raw responses and the collection error
 // into the invocation's own raw-data collector, so a stage inside a business
 // invocation keeps the same raw trail the pipeline's collect phase keeps.
-func captureEmission(invocation rpcengine.Invocation, emissions []pool.Emission, collectErr error) {
+func captureEmission(invocation adjudication.Invocation, emissions []pool.Emission, collectErr error) {
 	capture := invocation.Capture()
 	if capture == nil {
 		return

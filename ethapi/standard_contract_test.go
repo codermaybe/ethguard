@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/spec/conformance"
+	"github.com/codermaybe/ethguard/internal/rpcschema/conformance"
 )
 
 func TestGeneratedConstructorsMatchEffectiveSchemas(t *testing.T) {
