@@ -86,6 +86,11 @@ func (c *Client) decodedQuantity(method string, decision rpc.Decision) (*big.Int
 // empty string, a wrong prefix, wrong length, or non-hex text is rejected
 // locally as ErrInvalidRequest; the explicit all-zero address is legal.
 func validateAddress(v ethapi.Address) (ethapi.Address, error) {
+	// Directly constructed aliases may contain arbitrary strings. Check the
+	// fixed wire width before JSON quoting, folding or diagnostic formatting.
+	if len(v) != 42 {
+		return "", invalidFixedHexLength("address", string(v), 42)
+	}
 	quoted, err := json.Marshal(string(v))
 	if err != nil {
 		return "", fmt.Errorf("ethguard: invalid address: %w", ErrInvalidRequest)
@@ -101,6 +106,9 @@ func validateAddress(v ethapi.Address) (ethapi.Address, error) {
 // constructor validates the explicitly case-folded 32-byte input, and no
 // entry sends the raw spelling.
 func validateHash(v ethapi.Hash) (ethapi.Hash, error) {
+	if len(v) != 66 {
+		return "", invalidFixedHexLength("hash", string(v), 66)
+	}
 	quoted, err := json.Marshal(string(v))
 	if err != nil {
 		return "", fmt.Errorf("ethguard: invalid hash: %w", ErrInvalidRequest)
@@ -110,6 +118,17 @@ func validateHash(v ethapi.Hash) (ethapi.Hash, error) {
 		return "", fmt.Errorf("ethguard: invalid hash %q: %w", string(v), ErrInvalidRequest)
 	}
 	return canon, nil
+}
+
+// invalidFixedHexLength preserves short input diagnostics without quoting or
+// retaining arbitrary caller text. Only a bounded input reaches %q; long
+// inputs contribute their length alone, so the error cannot pin their bytes.
+func invalidFixedHexLength(kind, value string, want int) error {
+	const maxQuotedBytes = 128
+	if len(value) <= maxQuotedBytes {
+		return fmt.Errorf("ethguard: invalid %s %q: %w", kind, value, ErrInvalidRequest)
+	}
+	return fmt.Errorf("ethguard: invalid %s length %d, want %d bytes: %w", kind, len(value), want, ErrInvalidRequest)
 }
 
 // validateAddressHash validates one address together with one storage-slot
