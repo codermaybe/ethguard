@@ -190,10 +190,10 @@ func decodeEnvelope(body []byte) (wireResponse, error) {
 	}
 	var wire wireResponse
 	if err := json.Unmarshal(body, &wire); err != nil {
-		return wireResponse{}, malformedf("body is not a JSON object: %v", err)
+		return wireResponse{}, malformedf("body is not a JSON object: %v", diagnosticJSONError(err))
 	}
 	if string(wire.Version) != strconv.Quote(Version) {
-		return wireResponse{}, malformedf("unsupported or missing jsonrpc version %s", wire.Version)
+		return wireResponse{}, malformedf("unsupported or missing jsonrpc version %s", diagnosticValue(wire.Version))
 	}
 	return wire, nil
 }
@@ -227,7 +227,7 @@ func checkedEnvelope(body []byte, requestID json.RawMessage) (wireResponse, erro
 		return wireResponse{}, err
 	}
 	if !idMatches(requestID, wire.ID) {
-		return wireResponse{}, fmt.Errorf("%w: request id %s, response id %s", ErrIDMismatch, requestID, wire.ID)
+		return wireResponse{}, fmt.Errorf("%w: request id %s, response id %s", ErrIDMismatch, diagnosticValue(requestID), diagnosticValue(wire.ID))
 	}
 	return wire, nil
 }
@@ -323,42 +323,42 @@ func (e *Error) ErrorData() any {
 }
 
 func decodeError(raw json.RawMessage) (*Error, error) {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil {
-		return nil, malformedf("error member is not an object: %v", err)
+	fields, err := decodeErrorMembers(raw)
+	if err != nil {
+		return nil, malformedf("error member is not an object: %v", diagnosticJSONError(err))
 	}
-	codeRaw, ok := fields["code"]
-	if !ok {
+	codeRaw := fields.code
+	if codeRaw == nil {
 		return nil, malformedf("error member has no code")
 	}
 	// encoding/json would happily unmarshal the JSON string "3" into a
 	// json.Number, so the raw literal must be checked to be a JSON number
 	// before decoding: a quoted code is a malformed error member.
 	if !isJSONNumberLiteral(codeRaw) {
-		return nil, malformedf("error.code is not a number: %s", codeRaw)
+		return nil, malformedf("error.code is not a number: %s", diagnosticValue(codeRaw))
 	}
 	var codeNum json.Number
 	if err := json.Unmarshal(codeRaw, &codeNum); err != nil {
-		return nil, malformedf("error.code is not a number: %s", codeRaw)
+		return nil, malformedf("error.code is not a number: %s", diagnosticValue(codeRaw))
 	}
 	code, ok := integralNumber(codeNum)
 	if !ok {
-		return nil, malformedf("error.code is not an integer: %s", codeNum)
+		return nil, malformedf("error.code is not an integer: %s", diagnosticValue(codeRaw))
 	}
-	messageRaw, ok := fields["message"]
-	if !ok {
+	messageRaw := fields.message
+	if messageRaw == nil {
 		return nil, malformedf("error member has no message")
 	}
 	var message string
 	if err := json.Unmarshal(messageRaw, &message); err != nil {
-		return nil, malformedf("error.message is not a string: %s", messageRaw)
+		return nil, malformedf("error.message is not a string: %s", diagnosticValue(messageRaw))
 	}
 	e := &Error{code: int(code), message: message}
-	if data, present := fields["data"]; present {
+	if fields.data != nil {
 		e.dataPresent = true
-		// Unmarshal already gave this map member its own bytes. Transfer them
-		// with the error instead of retaining another raw data copy.
-		e.data = data
+		// Member spans borrow the input only during interpretation. Retain an
+		// exact-sized copy of the final data member, independent of the body.
+		e.data = cloneRaw(fields.data)
 	}
 	return e, nil
 }
