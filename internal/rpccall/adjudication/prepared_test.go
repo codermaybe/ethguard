@@ -105,3 +105,31 @@ func TestPreparedRequestCloneOwnsItsBytes(t *testing.T) {
 		t.Fatal("nil clone must stay nil")
 	}
 }
+
+func TestFreezeParamsRetainsOneOwnedSnapshot(t *testing.T) {
+	input := json.RawMessage(`{"data":"payload"}`)
+	frozen, snapshot, err := FreezeParams([]any{input, "next"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The snapshot owns its input; callers can reuse their original buffer.
+	input[2] = 'X'
+	if string(snapshot) != `[{"data":"payload"},"next"]` {
+		t.Fatalf("snapshot borrows caller memory: %s", snapshot)
+	}
+	if cap(snapshot) != len(snapshot) {
+		t.Fatalf("snapshot has spare capacity: %d/%d", len(snapshot), cap(snapshot))
+	}
+	first := frozen[0].(json.RawMessage)
+	second := frozen[1].(json.RawMessage)
+	if &first[0] != &snapshot[1] || &second[0] != &snapshot[len(first)+2] {
+		t.Fatal("wire parameters retain duplicate backing arrays")
+	}
+	if cap(first) != len(first) || cap(second) != len(second) {
+		t.Fatal("parameter view can append into its neighbor")
+	}
+	_ = append(first, 'x')
+	if string(snapshot) != `[{"data":"payload"},"next"]` {
+		t.Fatalf("append changed frozen request: %s", snapshot)
+	}
+}
