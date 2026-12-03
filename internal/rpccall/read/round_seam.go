@@ -57,6 +57,14 @@ func RecordRound(rec observe.Recorder, started time.Time, method string, decisio
 	if rec == nil || rec == observe.Nop {
 		return
 	}
+	recordSlots(rec, started, method, decision, resolveErr, slotsFromEmissions(emissions), verdicts)
+}
+
+// recordSlots consumes the member's authoritative facts after compaction.
+func recordSlots(rec observe.Recorder, started time.Time, method string, decision rpc.Decision, resolveErr error, slots []memberSlot, verdicts []adjudication.SourceVerdict) {
+	if rec == nil || rec == observe.Nop {
+		return
+	}
 	event := observe.DecisionEvent{
 		Method:   method,
 		Duration: time.Since(started),
@@ -68,15 +76,15 @@ func RecordRound(rec observe.Recorder, started time.Time, method string, decisio
 	} else {
 		event.Status = decision.Status.String()
 	}
-	attemptClass := attemptClassifier(verdicts)
-	for _, emission := range emissions {
-		if !emission.Attempted {
+	attemptClass := sourceAttemptClassifier(verdicts)
+	for _, slot := range slots {
+		if !slot.Attempted {
 			continue
 		}
 		event.Attempts = append(event.Attempts, observe.SourceEvent{
-			Source: emission.Src.Name(),
-			RTT:    emission.RTT,
-			Failed: !attemptClass(emission),
+			Source: slot.Src.Name(),
+			RTT:    slot.RTT,
+			Failed: !attemptClass(slot.sourceFacts()),
 		})
 	}
 	rec.RecordDecision(event)

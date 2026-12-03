@@ -744,20 +744,20 @@ func TestReceiptAdmissionRetainsResponseFacts(t *testing.T) {
 				plan.Bind = nil // This witness isolates canonical admission facts.
 				state := &invocationState{ctx: context.Background(), plan: &plan, admissionRequest: req, preparedMethod: req.Method, processorRoute: plan.Canonical.Process, slots: slotsFromEmissions(emissions)}
 				New(p, adjudication.Corroboration{Floor: 1}).admitPhase(state)
-				got := state.slots[0].Response
+				got := state.slots[0].sourceFacts()
 				if got.Exchange != before.Exchange || got.Exchange.Progress != rpc.ExchangeCompleted || got.Exchange.HTTPStatus != 200 || got.Answer.Kind != rpc.AnswerResult {
 					t.Fatalf("admission changed HTTP/protocol facts: %+v", got)
 				}
-				if got.Answer.Interpretation.State != tc.want || answerSummary(got).Validate(got.Exchange) != nil {
+				if got.Answer.Interpretation.State != tc.want || got.Answer.Validate(got.Exchange) != nil {
 					t.Fatalf("method interpretation = %+v", got.Answer.Interpretation)
 				}
-				if tc.want == rpc.InterpretationRejected && got.Answer.Result != nil {
+				if tc.want == rpc.InterpretationRejected && state.slots[0].Response.Answer.Result != nil {
 					t.Fatal("rejected body retained")
 				}
-				if tc.want == rpc.InterpretationValidated && string(got.Answer.Result) != string(tc.raw) {
+				if tc.want == rpc.InterpretationValidated && string(state.slots[0].result.Value()) != string(tc.raw) {
 					t.Fatal("canonical null changed")
 				}
-				if (got.CandidateErr(false) == nil) != (tc.want == rpc.InterpretationValidated) {
+				if (adjudication.SourceCause(got, false) == nil) != (tc.want == rpc.InterpretationValidated) {
 					t.Fatalf("candidate eligibility contradicts method state: %+v", got)
 				}
 			})

@@ -91,62 +91,43 @@ func (r CanonicalResult) isZero() bool {
 	return r.body == nil
 }
 
-// CanonicalObservation pairs source facts with an immutable processed result.
-// NewCanonicalObservation preserves the supplied material. CompactCanonicalObservation
-// and CandidateTable.Retain replace its result body with a borrowed view after raw
-// capture/binding/extraction finish. Source provenance stays on CanonicalResult,
-// independently for each member. Failed slots retain facts without a result.
+// CanonicalObservation pairs payload-free source facts with one immutable
+// processed result. Raw material is validated before crossing this boundary;
+// no Response with a released result body is retained or reconstructed.
 type CanonicalObservation struct {
-	observation rpc.Observation
-	result      CanonicalResult
+	source rpc.SourceSummary
+	result CanonicalResult
 }
 
-// NewCanonicalObservation validates the slot pairing: a failed observation
-// carries no result, a successful one must. The source identity must be
-// present — the resolver clusters and classifies by it — and the result's
-// bytes are not written back into the observation.
+// NewCanonicalObservation checks the material-bearing handoff before dropping
+// the raw body. No response payload is retained by the returned observation.
 func NewCanonicalObservation(observation rpc.Observation, result CanonicalResult) (CanonicalObservation, error) {
-	if observation.Source.ID == "" {
+	if err := observation.Response.Validate(); err != nil && err != rpc.ErrNoResponse {
+		return CanonicalObservation{}, fmt.Errorf("%w: invalid material-bearing observation: %w", rpc.ErrInvalidCanonicalResult, err)
+	}
+	return CanonicalFromSummary(SourceFacts(observation), result)
+}
+
+// CanonicalFromSummary pairs already-validated source facts with a saved result.
+func CanonicalFromSummary(source rpc.SourceSummary, result CanonicalResult) (CanonicalObservation, error) {
+	if err := source.Answer.Validate(source.Exchange); err != nil {
+		return CanonicalObservation{}, fmt.Errorf("%w: invalid source facts: %w", rpc.ErrInvalidCanonicalResult, err)
+	}
+	if source.Source.ID == "" {
 		return CanonicalObservation{}, fmt.Errorf("%w: canonical observation has no source identity", rpc.ErrInvalidCanonicalResult)
 	}
-	cause := canonicalObservationCause(observation.Response)
+	cause := SourceCause(source, false)
 	if cause != nil && !result.isZero() {
-		return CanonicalObservation{}, fmt.Errorf("%w: failed observation %q carries a result", rpc.ErrInvalidCanonicalResult, observation.Source.ID)
+		return CanonicalObservation{}, fmt.Errorf("%w: failed observation %q carries a result", rpc.ErrInvalidCanonicalResult, source.Source.ID)
 	}
 	if cause == nil && result.isZero() {
-		return CanonicalObservation{}, fmt.Errorf("%w: successful observation %q carries no result", rpc.ErrInvalidCanonicalResult, observation.Source.ID)
+		return CanonicalObservation{}, fmt.Errorf("%w: successful observation %q carries no result", rpc.ErrInvalidCanonicalResult, source.Source.ID)
 	}
-	if !result.isZero() && observation.Response.Validate() != nil {
-		return CanonicalObservation{}, fmt.Errorf("%w: successful observation %q has invalid response facts", rpc.ErrInvalidCanonicalResult, observation.Source.ID)
-	}
-	return CanonicalObservation{observation: observation, result: result}, nil
+	return CanonicalObservation{source: source, result: result}, nil
 }
 
-// Failed compact observations retain validated facts after their body is
-// released. Pairing must not reinterpret missing payload as a new failure.
-func canonicalObservationCause(response rpc.Response) error {
-	answer := response.Answer
-	if err := (rpc.AnswerSummary{Kind: answer.Kind, Cause: answer.Cause, Interpretation: answer.Interpretation}).Validate(response.Exchange); err != nil {
-		return err
-	}
-	if response.Exchange.Cause != nil {
-		return response.Exchange.Cause
-	}
-	if answer.Interpretation.Cause != nil {
-		return answer.Interpretation.Cause
-	}
-	if answer.Cause != nil {
-		return answer.Cause
-	}
-	if answer.Kind != rpc.AnswerResult {
-		return rpc.ErrNoResponse
-	}
-	return nil
-}
-
-// Observation returns the bound read-only view. Its payload may be raw or
-// interned canonical material, depending on which constructor created it.
-func (c CanonicalObservation) Observation() rpc.Observation { return c.observation }
+// Summary returns the bound payload-free source facts.
+func (c CanonicalObservation) Summary() rpc.SourceSummary { return c.source }
 
 // Result returns the processed result.
 func (c CanonicalObservation) Result() CanonicalResult { return c.result }
@@ -200,36 +181,14 @@ type CandidateTable struct {
 	bodies map[candidateKey][]*canonicalBody
 }
 
-// CompactCanonicalObservation replaces an admitted raw body with its borrowed
-// immutable canonical value, without candidate indexing or deduplication.
-// Binding, capture and field extraction must finish before installing this view.
-// Forward and source-local pending use it directly; corroborating Retain adds body sharing.
-func CompactCanonicalObservation(observation rpc.Observation, result CanonicalResult) (CanonicalObservation, error) {
-	paired, err := NewCanonicalObservation(observation, result)
-	if err != nil {
+// Retain pairs source facts with an interned canonical body after binding,
+// capture and extension extraction. Equal bodies never merge source provenance.
+func (t *CandidateTable) Retain(paired CanonicalObservation) (CanonicalObservation, error) {
+	if _, err := CanonicalFromSummary(paired.source, paired.result); err != nil {
 		return CanonicalObservation{}, err
 	}
-	paired.observation.Evidence = nil
+	result := paired.result
 	if result.isZero() {
-		paired.observation.Response.Answer.Result = nil
-	} else {
-		paired.observation.Response.Answer.Result = result.body.value
-	}
-	return paired, nil
-}
-
-// Retain replaces a fully processed source's raw result with a read-only view
-// of the interned canonical body. The caller must finish binding, capture and
-// extension extraction first. The returned observation is internal material,
-// not a raw provider capture; consumers must not mutate its borrowed bytes.
-func (t *CandidateTable) Retain(observation rpc.Observation, result CanonicalResult) (CanonicalObservation, error) {
-	paired, err := CompactCanonicalObservation(observation, result)
-	if err != nil {
-		return CanonicalObservation{}, err
-	}
-	if result.isZero() {
-		paired.observation.Response.Answer.Result = nil
-		paired.observation.Evidence = nil
 		return paired, nil
 	}
 	if t.bodies == nil {
@@ -249,8 +208,6 @@ func (t *CandidateTable) Retain(observation rpc.Observation, result CanonicalRes
 		t.bodies[key] = append(t.bodies[key], body)
 	}
 	paired.result.body = body
-	paired.observation.Response.Answer.Result = body.value
-	paired.observation.Evidence = nil
 	return paired, nil
 }
 

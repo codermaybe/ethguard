@@ -80,16 +80,16 @@ func TestCanonicalObservationPairing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bound.Observation().Response.Err() == nil || string(bound.Observation().Response.Answer.Result) != `"raw"` {
-		t.Fatalf("failed observation lost its original shape: %+v", bound.Observation())
+	if SourceCause(bound.Summary(), false) == nil || bound.Summary().Exchange != failed.Response.Exchange {
+		t.Fatalf("failed observation lost its original shape: %+v", bound.Summary())
 	}
 	successful, err := NewCanonicalObservation(rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"raw"`)}}}, result)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The canonical bytes are never written back into the observation.
-	if string(successful.Observation().Response.Answer.Result) != `"raw"` {
-		t.Fatalf("observation value was rewritten: %s", successful.Observation().Response.Answer.Result)
+	if successful.Summary().Answer.Kind != rpc.AnswerResult || string(successful.Result().Value()) != `"v"` {
+		t.Fatalf("processed facts/value changed: %+v", successful)
 	}
 }
 
@@ -144,7 +144,7 @@ func TestStrictCanonicalRouteNeverCallsRawHooks(t *testing.T) {
 func TestStrictCanonicalRouteRejectsBrokenIdentity(t *testing.T) {
 	resolver := CanonicalStrict(RuleCompareMethodSpecific)
 	empty := canonicalObservation(t, "a", `"x"`, `"x"`)
-	empty.observation.Source.ID = ""
+	empty.source.Source.ID = ""
 	if _, err := resolver.ResolveCanonicalCorroborated(Corroboration{Floor: 2}, []CanonicalObservation{empty}); !errors.Is(err, rpc.ErrInvalidOutcome) {
 		t.Fatalf("empty identity = %v", err)
 	}
@@ -178,7 +178,7 @@ func TestStrictCanonicalRouteKeepsFailedSlots(t *testing.T) {
 		t.Fatalf("fault shape: %+v", outcome.Decision)
 	}
 	verdict, ok := outcome.VerdictFor("c")
-	if !ok || verdict.Kind != rpc.VerdictUnusable || verdict.Cause(bound.Observation().Response) == nil {
+	if !ok || verdict.Kind != rpc.VerdictUnusable || SourceCause(bound.Summary(), false) == nil {
 		t.Fatalf("failed slot verdict: %+v present=%v", verdict, ok)
 	}
 	if len(outcome.Verdicts) != 3 {

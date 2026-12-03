@@ -15,13 +15,6 @@ type SourceVerdict struct {
 	Kind   rpc.VerdictKind
 }
 
-// Cause projects a source failure from the recorded method judgment and
-// original response. It performs no normalization or payload parsing.
-func (v SourceVerdict) Cause(response rpc.Response) error {
-	response.Answer.Interpretation = v.Method
-	return response.Err()
-}
-
 func (v SourceVerdict) Summary(response rpc.Response) rpc.SourceSummary {
 	return rpc.SourceSummary{Source: v.Source, Exchange: response.Exchange,
 		Answer: rpc.AnswerSummary{Kind: response.Answer.Kind, Cause: response.Answer.Cause, Interpretation: v.Method}, Relation: v.Kind}
@@ -38,6 +31,25 @@ type Outcome struct {
 // Validate rejects incomplete or contradictory resolver output. It never
 // attempts a second interpretation of a provider's payload.
 func (o Outcome) Validate(obs []rpc.Observation) error {
+	if err := validateMaterialObservations(obs); err != nil {
+		return err
+	}
+	return o.ValidateSources(sourceFacts(obs))
+}
+
+// Raw/custom resolver boundaries still enforce material presence. This check
+// performs no voting/identity validation; that runs once over source facts.
+func validateMaterialObservations(obs []rpc.Observation) error {
+	for _, item := range obs {
+		if err := item.Response.Validate(); err != nil && !errors.Is(err, rpc.ErrNoResponse) {
+			return fmt.Errorf("%w: invalid input response: %w", rpc.ErrInvalidOutcome, err)
+		}
+	}
+	return nil
+}
+
+// ValidateSources checks outcomes over already-processed, payload-free facts.
+func (o Outcome) ValidateSources(obs []rpc.SourceSummary) error {
 	bad := func(reason string) error { return fmt.Errorf("%w: %s", rpc.ErrInvalidOutcome, reason) }
 	if o.Decision.Status < rpc.Unknown || o.Decision.Status > rpc.Forwarded || o.Decision.Adjudication.Reason > rpc.ReasonRejected {
 		return bad("unknown decision status or reason")
@@ -45,7 +57,7 @@ func (o Outcome) Validate(obs []rpc.Observation) error {
 	if len(o.Verdicts) != len(obs) {
 		return bad("source coverage differs from input")
 	}
-	inputs := make(map[string]rpc.Observation, len(obs))
+	inputs := make(map[string]rpc.SourceSummary, len(obs))
 	for _, item := range obs {
 		if item.Source.ID == "" {
 			return bad("empty input source identity")
@@ -53,7 +65,7 @@ func (o Outcome) Validate(obs []rpc.Observation) error {
 		if _, duplicate := inputs[item.Source.ID]; duplicate {
 			return bad("duplicate input source identity")
 		}
-		if !item.Attempted && (item.Response.Exchange.Progress != rpc.ExchangeNotStarted || item.Response.Answer.Kind != rpc.AnswerUnassessed) {
+		if !item.Attempted && (item.Exchange.Progress != rpc.ExchangeNotStarted || item.Answer.Kind != rpc.AnswerUnassessed) {
 			return bad("unattempted source carries an exchange or answer")
 		}
 		inputs[item.Source.ID] = item
@@ -68,18 +80,18 @@ func (o Outcome) Validate(obs []rpc.Observation) error {
 		if v.Kind > rpc.VerdictExcluded || v.Method.State > rpc.InterpretationValidated {
 			return bad("unknown source relation")
 		}
-		b := input.Response
+		b := input
 		prior := b.Answer.Interpretation
 		if prior.Cause != nil && (v.Method.State != prior.State || v.Method.Cause == nil) {
 			return bad("resolver overwrote a prior method refusal")
 		}
 		b.Answer.Interpretation = v.Method
-		if b.Validate() != nil && input.Response.Validate() == nil {
+		if b.Answer.Validate(b.Exchange) != nil && input.Answer.Validate(input.Exchange) == nil {
 			return bad("invalid method interpretation")
 		}
 		switch v.Kind {
 		case rpc.VerdictSupported, rpc.VerdictDissented:
-			if input.Response.CandidateErr(true) != nil || b.CandidateErr(true) != nil || b.Answer.Interpretation.State != rpc.InterpretationValidated {
+			if SourceCause(input, true) != nil || SourceCause(b, true) != nil || b.Answer.Interpretation.State != rpc.InterpretationValidated {
 				return bad("support/dissent without completed method interpretation")
 			}
 		case rpc.VerdictAbsent:
@@ -91,7 +103,7 @@ func (o Outcome) Validate(obs []rpc.Observation) error {
 				return bad("exclusion without interpretation")
 			}
 		case rpc.VerdictUnusable:
-			if b.CandidateErr(true) == nil {
+			if SourceCause(b, true) == nil {
 				return bad("unusable source has no recorded cause")
 			}
 		}
@@ -175,6 +187,11 @@ func (o Outcome) Validate(obs []rpc.Observation) error {
 // ProjectSources derives public evidence once from the resolver's judgments.
 // Coordinators call Validate first when accepting a custom resolver's output.
 func (o *Outcome) ProjectSources(obs []rpc.Observation) {
+	o.ProjectSummaries(sourceFacts(obs))
+}
+
+// ProjectSummaries derives evidence from the same saved facts used in voting.
+func (o *Outcome) ProjectSummaries(obs []rpc.SourceSummary) {
 	verdicts := make(map[string]SourceVerdict, len(o.Verdicts))
 	for _, verdict := range o.Verdicts {
 		verdicts[verdict.Source.ID] = verdict
@@ -182,8 +199,8 @@ func (o *Outcome) ProjectSources(obs []rpc.Observation) {
 	o.Decision.Sources = make([]rpc.SourceSummary, len(obs))
 	for i, input := range obs {
 		v := verdicts[input.Source.ID]
-		o.Decision.Sources[i] = v.Summary(input.Response)
-		o.Decision.Sources[i].Attempted = input.Attempted
+		input.Answer.Interpretation, input.Relation = v.Method, v.Kind
+		o.Decision.Sources[i] = input
 	}
 	o.projectSourceFaults()
 }
@@ -260,9 +277,13 @@ func sortSourceVerdicts(verdicts []SourceVerdict) {
 }
 
 func initialVerdicts(obs []rpc.Observation) []SourceVerdict {
+	return initialSourceVerdicts(sourceFacts(obs))
+}
+
+func initialSourceVerdicts(obs []rpc.SourceSummary) []SourceVerdict {
 	out := make([]SourceVerdict, len(obs))
 	for i, item := range obs {
-		out[i] = SourceVerdict{Source: item.Source, Method: item.Response.Answer.Interpretation}
+		out[i] = SourceVerdict{Source: item.Source, Method: item.Answer.Interpretation}
 		if !item.Attempted {
 			out[i].Kind = rpc.VerdictAbsent
 		}
@@ -271,6 +292,10 @@ func initialVerdicts(obs []rpc.Observation) []SourceVerdict {
 }
 
 func unavailableVerdict(v *SourceVerdict, response rpc.Response) {
+	unavailableSourceVerdict(v, SourceFacts(rpc.Observation{Response: response}))
+}
+
+func unavailableSourceVerdict(v *SourceVerdict, response rpc.SourceSummary) {
 	if v.Kind == rpc.VerdictAbsent {
 		return
 	}
@@ -292,23 +317,34 @@ func rejectVerdict(v *SourceVerdict, cause error) {
 }
 
 func completeOutcome(obs []rpc.Observation, decision rpc.Decision, verdicts []SourceVerdict, err error) (Outcome, error) {
+	if contractErr := validateMaterialObservations(obs); contractErr != nil {
+		err = errors.Join(contractErr, err)
+		decision.Status = rpc.Unknown
+	}
+	return completeSourceOutcome(sourceFacts(obs), decision, verdicts, err)
+}
+
+func completeSourceOutcome(obs []rpc.SourceSummary, decision rpc.Decision, verdicts []SourceVerdict, err error) (Outcome, error) {
 	o := Outcome{Decision: decision, Verdicts: verdicts}
 	if errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrInvalidOutcome) {
 		o.Decision.Adjudication.Reason = rpc.ReasonInternalFailure
 	}
-	if contractErr := o.Validate(obs); contractErr != nil {
+	if contractErr := o.ValidateSources(obs); contractErr != nil {
 		err = errors.Join(contractErr, err)
 		o.Decision.Status = rpc.Unknown
 		o.Decision.Adjudication.Reason = rpc.ReasonInternalFailure
 	}
-	o.ProjectSources(obs)
+	o.ProjectSummaries(obs)
 	return o, err
 }
 
 // UnassessedOutcome preserves a collected round before a resolver runs. It uses
 // scheduling facts for absence and never evaluates or votes on candidate bytes.
-func UnassessedOutcome(obs []rpc.Observation) Outcome {
-	verdicts := initialVerdicts(obs)
+func UnassessedOutcome(obs []rpc.Observation) Outcome { return UnassessedSources(sourceFacts(obs)) }
+
+// UnassessedSources preserves frozen member facts before adjudication.
+func UnassessedSources(obs []rpc.SourceSummary) Outcome {
+	verdicts := initialSourceVerdicts(obs)
 	for i, input := range obs {
 		v := &verdicts[i]
 		switch {
@@ -317,10 +353,10 @@ func UnassessedOutcome(obs []rpc.Observation) Outcome {
 		case v.Method.State == rpc.InterpretationInternalFailure:
 		case v.Method.State == rpc.InterpretationExcluded:
 			v.Kind = rpc.VerdictExcluded
-		case input.Response.CandidateErr(true) != nil:
+		case SourceCause(input, true) != nil:
 			v.Kind = rpc.VerdictUnusable
 		}
 	}
-	outcome, _ := completeOutcome(obs, rpc.Decision{Adjudication: rpc.Adjudication{Basis: len(obs)}}, verdicts, nil)
+	outcome, _ := completeSourceOutcome(obs, rpc.Decision{Adjudication: rpc.Adjudication{Basis: len(obs)}}, verdicts, nil)
 	return outcome
 }

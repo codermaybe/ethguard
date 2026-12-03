@@ -74,14 +74,19 @@ func TestCanonicalReferenceUsesVerifiedIdentityAndSameSourceEvidence(t *testing.
 		}
 		observations[i] = rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: id}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: value}}, Evidence: json.RawMessage(`"proof-` + id + `"`)}
 	}
+	for _, input := range observations {
+		if input.Response.Validate() != nil || !bytes.Contains(input.Response.Answer.Result, []byte("providerMetadata")) {
+			t.Fatal("raw reference fixture lost its complete response")
+		}
+	}
 	processed, err := canonicalReferenceObservations(round, observations)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := `{"hash":"` + tip.Hash + `","number":"0x64"}`
 	for i, item := range processed {
-		if string(item.Result().Value()) != want || !bytes.Equal(item.Result().Evidence(), observations[i].Evidence) || !bytes.Equal(item.Observation().Response.Answer.Result, observations[i].Response.Answer.Result) {
-			t.Fatalf("reference pairing changed identity/raw/evidence: %+v / %s", item.Observation(), item.Result().Value())
+		if string(item.Result().Value()) != want || !bytes.Equal(item.Result().Evidence(), observations[i].Evidence) || item.Summary().Source != observations[i].Source || !item.Summary().Attempted || item.Summary().Exchange != observations[i].Response.Exchange || item.Summary().Answer.Kind != rpc.AnswerResult {
+			t.Fatalf("reference pairing changed identity/facts/evidence: %+v / %s", item.Summary(), item.Result().Value())
 		}
 	}
 	outcome, err := adjudication.CanonicalStrict(adjudication.RuleCompareMethodSpecific).ResolveCanonicalCorroborated(adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}, processed)
@@ -122,7 +127,7 @@ func TestCanonicalReferenceRejectsMissingVerifiedTipAndKeepsFailedSlots(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(processed) != len(observations) || processed[1].Result().Value() != nil || processed[2].Result().Value() != nil || processed[1].Observation().Response.Err() == nil || processed[2].Observation().Attempted {
+	if len(processed) != len(observations) || processed[1].Result().Value() != nil || processed[2].Result().Value() != nil || !errors.Is(adjudication.SourceCause(processed[1].Summary(), false), observations[1].Response.Exchange.Cause) || processed[2].Summary().Attempted {
 		t.Fatalf("reference projection lost failed or absent slots: %+v", processed)
 	}
 	outcome, err := adjudication.CanonicalStrict(adjudication.RuleCompareMethodSpecific).ResolveCanonicalCorroborated(adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}, processed)

@@ -56,8 +56,7 @@ func TestCanonicalPendingSelectsProcessedValueAndEvidenceOnce(t *testing.T) {
 	a := canonicalObservation(t, "a", `{"raw":"a"}`, `{"value":1}`)
 	b := canonicalObservation(t, "b", `{"raw":"b"}`, `{"value":1}`)
 	for _, item := range []*CanonicalObservation{&a, &b} {
-		item.observation.Evidence = json.RawMessage(`"unadmitted wire evidence"`)
-		result, err := NewCanonicalResult(item.Result().Value(), json.RawMessage(`"proof-`+item.Observation().Source.ID+`"`))
+		result, err := NewCanonicalResult(item.Result().Value(), json.RawMessage(`"proof-`+item.Summary().Source.ID+`"`))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -73,9 +72,9 @@ func TestCanonicalPendingSelectsProcessedValueAndEvidenceOnce(t *testing.T) {
 	}
 	for _, ordered := range [][]CanonicalObservation{{a, b}, {b, a}} {
 		inputs := []CanonicalObservation{failed, ordered[0], ordered[1], absent}
-		observations := make([]rpc.Observation, len(inputs))
+		observations := make([]rpc.SourceSummary, len(inputs))
 		for i, item := range inputs {
-			observations[i] = item.Observation()
+			observations[i] = item.Summary()
 		}
 		// Repeated evaluation must consume the stored result, never re-run processing.
 		for range 2 {
@@ -84,7 +83,7 @@ func TestCanonicalPendingSelectsProcessedValueAndEvidenceOnce(t *testing.T) {
 				t.Fatal(err)
 			}
 			d := outcome.Decision
-			selected := ordered[0].Observation().Source
+			selected := ordered[0].Summary().Source
 			if d.Status != rpc.Selected || d.Representative != (rpc.SourceRef{}) || len(d.Support) != 1 || d.Support[0] != selected || len(d.Reject) != 0 {
 				t.Fatalf("pending changed source-local selection: %+v", d)
 			}
@@ -97,7 +96,7 @@ func TestCanonicalPendingSelectsProcessedValueAndEvidenceOnce(t *testing.T) {
 			if outcome.Verdicts[0].Kind != rpc.VerdictUnusable || outcome.Verdicts[1].Kind != rpc.VerdictSupported || outcome.Verdicts[2].Kind != rpc.VerdictUnassessed || outcome.Verdicts[3].Kind != rpc.VerdictAbsent {
 				t.Fatalf("pending assessed later sources or lost failure: %+v", outcome.Verdicts)
 			}
-			if err := outcome.Validate(observations); err != nil {
+			if err := outcome.ValidateSources(observations); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -119,7 +118,7 @@ func TestCanonicalPendingNoUsableResultAndNull(t *testing.T) {
 		if !errors.Is(err, rpc.ErrNoValidResponse) || outcome.Decision.Status != rpc.Unknown || outcome.Decision.Adjudication.Basis != len(inputs) || len(outcome.Verdicts) != len(inputs) {
 			t.Fatalf("no candidate = %+v, %v", outcome, err)
 		}
-		if len(inputs) > 0 && !errors.Is(outcome.Verdicts[0].Cause(rejected.Observation().Response), refusal) {
+		if len(inputs) > 0 && !errors.Is(SourceCause(rejected.Summary(), false), refusal) {
 			t.Fatalf("lost admission refusal: %+v", outcome.Verdicts)
 		}
 	}

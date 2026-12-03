@@ -19,14 +19,17 @@ func TestCandidateTableInternsOnlyBodiesAndKeepsProvenance(t *testing.T) {
 			t.Fatal(err)
 		}
 		original := rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: id}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: raw}}}
-		paired, err := table.Retain(original, result)
+		paired, err := NewCanonicalObservation(original, result)
+		if err == nil {
+			paired, err = table.Retain(paired)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
 		if !bytes.Contains(original.Response.Answer.Result, []byte("vendor")) {
 			t.Fatal("Retain mutated the caller's capture")
 		}
-		if string(paired.Observation().Response.Answer.Result) != `{"v":1}` || paired.Observation().Evidence != nil {
+		if string(paired.Result().Value()) != `{"v":1}` || paired.Summary().Answer.Kind != rpc.AnswerResult {
 			t.Fatal("compact observation retained raw body/evidence")
 		}
 		return paired
@@ -61,11 +64,11 @@ func TestCandidateTableDigestCollisionDoesNotMergeVotes(t *testing.T) {
 	// Force a same-length digest collision; exact equality remains authoritative.
 	b.result.body.digest = a.result.body.digest
 	var err error
-	a, err = table.Retain(a.Observation(), a.Result())
+	a, err = table.Retain(a)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err = table.Retain(b.Observation(), b.Result())
+	b, err = table.Retain(b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +86,7 @@ func TestCanonicalEvaluateIsPureAndDoesNotMaterializeDelivery(t *testing.T) {
 	var observations []CanonicalObservation
 	for _, id := range []string{"a", "b", "c"} {
 		item := canonicalObservation(t, id, `{"raw":1}`, `{"core":1}`)
-		compact, err := table.Retain(item.Observation(), item.Result())
+		compact, err := table.Retain(item)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -98,7 +101,7 @@ func TestCanonicalEvaluateIsPureAndDoesNotMaterializeDelivery(t *testing.T) {
 			t.Fatalf("Evaluate materialized or changed result: %+v %v", decision, err)
 		}
 		decision.Support[0].ID = "changed"
-		if observations[0].Observation().Source.ID != "a" || observations[0].result.body != body || len(table.bodies) != 1 {
+		if observations[0].Summary().Source.ID != "a" || observations[0].result.body != body || len(table.bodies) != 1 {
 			t.Fatal("Evaluate changed saved state")
 		}
 	}
@@ -110,7 +113,7 @@ func TestCanonicalEvaluateIsPureAndDoesNotMaterializeDelivery(t *testing.T) {
 
 func TestCompactFailedObservationPreservesItsRefusal(t *testing.T) {
 	cause := rpc.ErrMalformedResponse
-	failed := rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: "bad"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted, HTTPStatus: 200}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Interpretation: rpc.Interpretation{State: rpc.InterpretationRejected, Cause: cause}}}}
+	failed := rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: "bad"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted, HTTPStatus: 200}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"rejected"`), Interpretation: rpc.Interpretation{State: rpc.InterpretationRejected, Cause: cause}}}}
 	bound, err := NewCanonicalObservation(failed, CanonicalResult{})
 	if err != nil {
 		t.Fatal(err)

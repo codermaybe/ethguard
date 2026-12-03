@@ -209,45 +209,54 @@ func collectionFaultList(collectErr error) []error {
 	return []error{fmt.Errorf("collect: %w", collectErr)}
 }
 
+func emissionFacts(emissions []pool.Emission) []rpc.SourceSummary {
+	sources := make([]rpc.SourceSummary, len(emissions))
+	for i, emission := range emissions {
+		sources[i] = adjudication.SourceFacts(ObservationFromEmission(emission))
+	}
+	return sources
+}
+
 func hasMalformedAdmission(emissions []pool.Emission) bool {
-	for _, emission := range emissions {
-		if errors.Is(responseCause(emission.Response), rpc.ErrMalformedResponse) {
+	return hasMalformedSources(emissionFacts(emissions))
+}
+func firstMalformedAdmission(emissions []pool.Emission) error {
+	return firstMalformedSource(emissionFacts(emissions))
+}
+
+func hasMalformedSources(sources []rpc.SourceSummary) bool {
+	for _, source := range sources {
+		if errors.Is(adjudication.SourceCause(source, false), rpc.ErrMalformedResponse) {
 			return true
 		}
 	}
 	return false
 }
-
-func firstMalformedAdmission(emissions []pool.Emission) error {
-	for _, emission := range emissions {
-		if errors.Is(responseCause(emission.Response), rpc.ErrMalformedResponse) {
-			return responseCause(emission.Response)
+func firstMalformedSource(sources []rpc.SourceSummary) error {
+	for _, source := range sources {
+		if cause := adjudication.SourceCause(source, false); errors.Is(cause, rpc.ErrMalformedResponse) {
+			return cause
 		}
 	}
 	return rpc.ErrMalformedResponse
 }
 
-// attemptClassifier projects the recorded source judgment without calling
-// policy hooks. Missing judgments are internal failures handled at the boundary.
-func attemptClassifier(verdicts []adjudication.SourceVerdict) func(pool.Emission) bool {
+// sourceAttemptClassifier projects recorded judgments without policy hooks.
+func sourceAttemptClassifier(verdicts []adjudication.SourceVerdict) func(rpc.SourceSummary) bool {
 	index := verdictIndexByID(verdicts)
-	return func(emission pool.Emission) bool {
-		response := emission.Response
-		if emission.Src != nil {
-			if verdict, ok := index[emission.Src.Ref().ID]; ok {
-				response.Answer.Interpretation = verdict.Method
-			}
+	return func(source rpc.SourceSummary) bool {
+		if verdict, ok := index[source.Source.ID]; ok {
+			source.Answer.Interpretation = verdict.Method
 		}
-		disposition := pool.DispositionFacts(response.Exchange, answerSummary(response), nil, nil)
-		if disposition.LocalExcluded || response.Answer.Interpretation.State == rpc.InterpretationInternalFailure {
+		disposition := pool.DispositionFacts(source.Exchange, source.Answer, nil, nil)
+		if disposition.LocalExcluded || source.Answer.Interpretation.State == rpc.InterpretationInternalFailure {
 			return true
 		}
-		if response.Answer.Interpretation.State == rpc.InterpretationRejected {
+		if source.Answer.Interpretation.State == rpc.InterpretationRejected {
 			return false
 		}
-		// A protocol answer outside the method's value domain is still an
-		// observable exchange; its provider code may separately affect health.
-		if response.Answer.Kind == rpc.AnswerProtocolError && response.Exchange.Cause == nil {
+		// A protocol answer outside the method domain is still an exchange.
+		if source.Answer.Kind == rpc.AnswerProtocolError && source.Exchange.Cause == nil {
 			return true
 		}
 		return disposition.HealthDelta >= 0
@@ -263,8 +272,12 @@ func verdictIndexByID(verdicts []adjudication.SourceVerdict) map[string]adjudica
 }
 
 func hasUsableEmission(emissions []pool.Emission) bool {
-	for _, emission := range emissions {
-		if responseCandidate(emission.Response) {
+	return hasUsableSources(emissionFacts(emissions))
+}
+
+func hasUsableSources(sources []rpc.SourceSummary) bool {
+	for _, source := range sources {
+		if pool.DispositionFacts(source.Exchange, source.Answer, nil, nil).VoteEligible {
 			return true
 		}
 	}

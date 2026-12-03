@@ -144,7 +144,7 @@ func (state *invocationState) resolve() (adjudication.Outcome, error) {
 	if state.processorRoute != nil {
 		observations, err := state.canonicalObservations()
 		if err != nil {
-			return RoundOutcome(state.emissions()), err
+			return adjudication.UnassessedSources(state.sourceFacts()), err
 		}
 		if state.pendingLocal {
 			return state.plan.Canonical.ResolvePending(observations)
@@ -252,7 +252,7 @@ func (a *Aggregator) collectPhase(state *invocationState, members []*pool.Source
 // events. Internal processing failures never assign provider blame.
 func (state *invocationState) finalizeHealth() {
 	for _, slot := range state.slots {
-		cause := responseCause(slot.Response)
+		cause := adjudication.SourceCause(slot.sourceFacts(), false)
 		if !slot.judged && state.internalFault != nil {
 			cause = state.internalFault
 		}
@@ -278,7 +278,7 @@ func (state *invocationState) recordAdmissionFault(i int, cause error) {
 	if errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) {
 		judgment = rpc.InterpretationUnassessed
 	}
-	state.slots[i].Response.Answer.Interpretation = rpc.Interpretation{State: judgment, Cause: fmt.Errorf("admission: %w", cause)}
+	state.slots[i].setInterpretation(rpc.Interpretation{State: judgment, Cause: fmt.Errorf("admission: %w", cause)})
 }
 
 // evidenceError distinguishes locally completed work from a caller cancellation
@@ -344,14 +344,14 @@ func (a *Aggregator) resolvePhase(state *invocationState, started time.Time) *ea
 	// the observability event folds it, so the event's fault count equals the
 	// returned decision's.
 	if state.internalFault != nil {
-		outcome := RoundOutcome(state.emissions())
+		outcome := adjudication.UnassessedSources(state.sourceFacts())
 		state.recordVerdicts(outcome.Verdicts)
 		decision := unknownDecision(state.establishedReference(), state.participants(), preparedRequest(state.preparedMethod, state.preparedJSON))
 		decision.Sources, decision.SourceFaults, decision.Faults = outcome.Decision.Sources, outcome.Decision.SourceFaults, outcome.Decision.Faults
 		decision.Adjudication = rpc.Adjudication{Basis: state.invocation.Basis().Size(), Required: state.invocation.Basis().Required(), Reason: rpc.ReasonInternalFailure}
 		state.attachFaults(&decision)
 		decision.Faults = append(decision.Faults, fmt.Errorf("canonical: %w", state.internalFault))
-		RecordRound(a.rec, started, state.preparedMethod, decision, state.internalFault, state.emissions(), state.verdicts())
+		recordSlots(a.rec, started, state.preparedMethod, decision, state.internalFault, state.slots, state.verdicts())
 		return &earlyExit{decision: decision, err: state.internalFault}
 	}
 	// Full diagnostics explicitly opt into retaining and flattening raw Core.
@@ -367,15 +367,15 @@ func (a *Aggregator) resolvePhase(state *invocationState, started time.Time) *ea
 			}
 		}
 	}
-	if state.collectErr != nil && !hasUsableEmission(state.emissions()) {
+	if state.collectErr != nil && !hasUsableSources(state.sourceFacts()) {
 		return a.unknownExit(state, started, state.collectErr)
 	}
 	// Admission runs before clustering, so when every delivered response is
 	// malformed there is no usable cluster from which Strict could preserve
 	// the more specific malformed-response class. Keep that class visible to
 	// typed callers instead of replacing it with ErrNoValidResponse.
-	if state.collectErr == nil && !hasUsableEmission(state.emissions()) && hasMalformedAdmission(state.emissions()) {
-		admissionErr := firstMalformedAdmission(state.emissions())
+	if state.collectErr == nil && !hasUsableSources(state.sourceFacts()) && hasMalformedSources(state.sourceFacts()) {
+		admissionErr := firstMalformedSource(state.sourceFacts())
 		return a.unknownExit(state, started, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, admissionErr))
 	}
 	return nil
@@ -387,12 +387,12 @@ func (a *Aggregator) resolvePhase(state *invocationState, started time.Time) *ea
 // exit pair. One unassessed outcome serves faults, events and health.
 func (a *Aggregator) unknownExit(state *invocationState, started time.Time, resolveErr error) *earlyExit {
 	decision := unknownDecision(state.establishedReference(), state.participants(), preparedRequest(state.preparedMethod, state.preparedJSON))
-	outcome := RoundOutcome(state.emissions())
+	outcome := adjudication.UnassessedSources(state.sourceFacts())
 	state.recordVerdicts(outcome.Verdicts)
 	decision.Sources, decision.SourceFaults, decision.Faults = outcome.Decision.Sources, outcome.Decision.SourceFaults, outcome.Decision.Faults
 	decision.Adjudication = rpc.Adjudication{Basis: state.invocation.Basis().Size(), Required: state.invocation.Basis().Required()}
 	state.attachFaults(&decision)
-	RecordRound(a.rec, started, state.preparedMethod, decision, resolveErr, state.emissions(), state.verdicts())
+	recordSlots(a.rec, started, state.preparedMethod, decision, resolveErr, state.slots, state.verdicts())
 	return &earlyExit{decision: decision, err: resolveErr}
 }
 
@@ -403,8 +403,13 @@ func (a *Aggregator) unknownExit(state *invocationState, started time.Time, reso
 // Corroborated or fail closed.
 func (state *invocationState) resolveValue() (rpc.Decision, error) {
 	outcome, resolveErr := state.resolve()
-	observations := state.observations()
-	contractErr := outcome.Validate(observations)
+	observations := state.sourceFacts()
+	var contractErr error
+	if state.processorRoute == nil && state.callResolver == nil {
+		contractErr = outcome.Validate(state.observations())
+	} else {
+		contractErr = outcome.ValidateSources(observations)
+	}
 	if contractErr == nil {
 		members := state.invocation.Basis().Members
 		if len(members) != len(observations) {
@@ -424,13 +429,13 @@ func (state *invocationState) resolveValue() (rpc.Decision, error) {
 	}
 	if contractErr != nil {
 		state.internalFault = errors.Join(state.internalFault, contractErr)
-		outcome = RoundOutcome(state.emissions())
+		outcome = adjudication.UnassessedSources(state.sourceFacts())
 		outcome.Decision.Adjudication.Reason = rpc.ReasonInternalFailure
 		outcome.Decision.Adjudication.Required = state.invocation.Basis().Required()
 		outcome.Decision.Faults = append(outcome.Decision.Faults, contractErr)
 		resolveErr = errors.Join(contractErr, resolveErr)
 	}
-	outcome.ProjectSources(observations)
+	outcome.ProjectSummaries(observations)
 	decision := outcome.Decision
 	// Required belongs to the selected resolution contract. Corroborating
 	// routes consume the frozen rule; other resolver classes retain their
@@ -469,7 +474,7 @@ func (a *Aggregator) projectPhase(state *invocationState, started time.Time, dec
 		for i := range state.slots {
 			slot := &state.slots[i]
 			if slot.judged && slot.complete && (slot.relation == rpc.VerdictUnusable || slot.relation == rpc.VerdictExcluded) {
-				slot.fields.State, slot.fields.Fields = unobservedFieldState(slot.Response), nil
+				slot.fields.State, slot.fields.Fields = unobservedFieldState(slot.sourceFacts()), nil
 			}
 			samples[i] = slot.fields
 		}
@@ -508,6 +513,6 @@ func (a *Aggregator) projectPhase(state *invocationState, started time.Time, dec
 	// The plan records its pin at rewrite time.
 	decision.BlockRef = state.planPin
 	state.attachFaults(&decision)
-	RecordRound(a.rec, started, state.preparedMethod, decision, resolveErr, state.emissions(), state.verdicts())
+	recordSlots(a.rec, started, state.preparedMethod, decision, resolveErr, state.slots, state.verdicts())
 	return decision, resolveErr
 }

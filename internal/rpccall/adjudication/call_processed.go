@@ -20,31 +20,31 @@ type ProcessedCallResolver interface {
 // owns source/response facts; Result contains only the saved method facts.
 // A nil Result denotes an unavailable, rejected, or not-yet-processed member.
 type CallObservation struct {
-	Observation rpc.Observation
-	Result      *CallResult
+	Source rpc.SourceSummary
+	Result *CallResult
 }
 
 // ProcessCall records ordinary source refusals in Interpretation. Internal
 // contract failures remain explicitly internal, never a provider rejection.
 // The compact success view may be installed only after same-source Bind ends.
 func (p callRevertFunc) ProcessCall(item rpc.Observation) CallObservation {
-	out := CallObservation{Observation: item}
+	out := CallObservation{Source: SourceFacts(item)}
+	if err := item.Response.Validate(); err != nil && !errors.Is(err, rpc.ErrNoResponse) {
+		out.Source.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: fmt.Errorf("%w: invalid source response: %w", rpc.ErrInvalidOutcome, err)}
+		return out
+	}
 	answer, cause, err := p.processCall(item)
 	if err != nil {
 		if errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrInvalidOutcome) {
-			out.Observation.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: err}
+			out.Source.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: err}
 		} else {
-			verdict := verdictsFromSources([]rpc.Observation{item}, nil, nil, []skippedAnswer{{source: item.Source, cause: cause, err: err}})[0]
-			out.Observation.Response.Answer.Interpretation = verdict.Method
+			verdict := verdictsFromSources([]rpc.SourceSummary{SourceFacts(item)}, nil, nil, []skippedAnswer{{source: item.Source, cause: cause, err: err}})[0]
+			out.Source.Answer.Interpretation = verdict.Method
 		}
 		return out
 	}
 	out.Result = &answer.CallResult
-	out.Observation.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationValidated}
-	if item.Response.Answer.Kind == rpc.AnswerResult {
-		out.Observation.Response.Answer.Result = answer.value
-	}
-	out.Observation.Evidence = nil
+	out.Source.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationValidated}
 	return out
 }
 
@@ -57,19 +57,19 @@ func (p callRevertFunc) EvaluateCall(c Corroboration, items []CallObservation) (
 func (p callRevertFunc) ResolveCall(c Corroboration, items []CallObservation) (Outcome, error) {
 	obs, admitted, skipped, err := savedCallInputs(items)
 	decision, verdicts, err := p.adjudicateSaved(c, false, obs, admitted, skipped, err, true)
-	return completeOutcome(obs, decision, verdicts, err)
+	return completeSourceOutcome(obs, decision, verdicts, err)
 }
 
-func savedCallInputs(items []CallObservation) ([]rpc.Observation, []callAnswer, []skippedAnswer, error) {
-	obs := make([]rpc.Observation, len(items))
+func savedCallInputs(items []CallObservation) ([]rpc.SourceSummary, []callAnswer, []skippedAnswer, error) {
+	obs := make([]rpc.SourceSummary, len(items))
 	for i, item := range items {
-		obs[i] = item.Observation
+		obs[i] = item.Source
 	}
 	var admitted []callAnswer
 	var skipped []skippedAnswer
 	seen := make(map[string]int, len(items))
 	for i, item := range items {
-		source := item.Observation.Source
+		source := item.Source.Source
 		if source.ID == "" {
 			return obs, admitted, skipped, missingIdentity("call", "observation", i)
 		}
@@ -77,8 +77,8 @@ func savedCallInputs(items []CallObservation) ([]rpc.Observation, []callAnswer, 
 			return obs, admitted, skipped, duplicateIdentity("call", "observation", source.ID, first, i)
 		}
 		seen[source.ID] = i
-		response := item.Observation.Response
-		cause := savedCallCause(response)
+		response := item.Source
+		cause := SourceCause(response, true)
 		if response.Answer.Interpretation.State == rpc.InterpretationInternalFailure {
 			return obs, admitted, skipped, cause
 		}
@@ -95,26 +95,4 @@ func savedCallInputs(items []CallObservation) ([]rpc.Observation, []callAnswer, 
 		admitted = append(admitted, callAnswer{source: source, CallResult: *item.Result})
 	}
 	return obs, admitted, skipped, nil
-}
-
-// Read only facts after slot compaction; RPC errors can be admitted execution
-// observations, so their protocol Cause is not itself a processing refusal.
-func savedCallCause(response rpc.Response) error {
-	answer := response.Answer
-	if err := (rpc.AnswerSummary{Kind: answer.Kind, Cause: answer.Cause, Interpretation: answer.Interpretation}).Validate(response.Exchange); err != nil {
-		return err
-	}
-	if response.Exchange.Cause != nil {
-		return response.Exchange.Cause
-	}
-	if answer.Interpretation.Cause != nil {
-		return answer.Interpretation.Cause
-	}
-	if answer.Kind != rpc.AnswerResult && answer.Kind != rpc.AnswerProtocolError {
-		if answer.Cause != nil {
-			return answer.Cause
-		}
-		return rpc.ErrNoResponse
-	}
-	return nil
 }

@@ -2,6 +2,7 @@ package adjudication
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -60,8 +61,14 @@ func TestProcessedCallEvaluateDoesNotReplayHooks(t *testing.T) {
 					item.Response.Answer = rpc.ProtocolAnswer(rpctest.RPCErrorWithData(3, "execution reverted", json.RawMessage(tc.data[i]), tc.data[i] != ""))
 				}
 				processed := savedResolver.ProcessCall(item)
-				if processed.Result == nil || processed.Observation.Response.Answer.Interpretation.State != rpc.InterpretationValidated {
-					t.Fatalf("processing refused fixture: %+v", processed.Observation)
+				if processed.Result == nil || processed.Source.Answer.Interpretation.State != rpc.InterpretationValidated {
+					t.Fatalf("processing refused fixture: %+v", processed.Source)
+				}
+				if !tc.success {
+					var protocol rpc.ProtocolError
+					if !errors.As(processed.Source.Answer.Cause, &protocol) || protocol.ErrorCode() != 3 || processed.Source.Exchange != item.Response.Exchange {
+						t.Fatal("processed revert lost protocol capability or communication facts")
+					}
 				}
 				saved = append(saved, processed)
 			}
@@ -71,7 +78,7 @@ func TestProcessedCallEvaluateDoesNotReplayHooks(t *testing.T) {
 			var evaluated rpc.Decision
 			for range 4 {
 				decision, err := savedResolver.EvaluateCall(Corroboration{Floor: 2}, saved)
-				if err != nil || decision.Status != rpc.Corroborated || decision.Representative != saved[tc.representative].Observation.Source || len(decision.Support) != 3 {
+				if err != nil || decision.Status != rpc.Corroborated || decision.Representative != saved[tc.representative].Source.Source || len(decision.Support) != 3 {
 					t.Fatalf("saved call evaluation: %+v %v", decision, err)
 				}
 				if decision.Value != nil || decision.Provenance != nil || decision.Revert != nil || len(decision.DeletedFields) != 0 {
@@ -113,7 +120,7 @@ func TestProcessedCallEvaluateDoesNotReplayHooks(t *testing.T) {
 				if err := json.Unmarshal(decision.Provenance, &evidence); err != nil || len(evidence.Withheld) != 1 || evidence.Withheld[0].Source != "c" || string(evidence.Withheld[0].Data) != `"0xaa"` {
 					t.Fatalf("withheld data changed provenance source: %s %v", decision.Provenance, err)
 				}
-			} else if string(decision.Provenance) != `"from-`+saved[tc.representative].Observation.Source.ID+`"` {
+			} else if string(decision.Provenance) != `"from-`+saved[tc.representative].Source.Source.ID+`"` {
 				t.Fatalf("delivery mixed source evidence: %s", decision.Provenance)
 			}
 		})

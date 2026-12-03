@@ -120,22 +120,22 @@ type CanonicalRead struct {
 // matching values remain Selected. No raw normalizer, processor or encoder is
 // invoked, and later sources retain their unassessed verdicts.
 func (c CanonicalRead) ResolvePending(cobs []CanonicalObservation) (Outcome, error) {
-	obs := make([]rpc.Observation, len(cobs))
+	obs := make([]rpc.SourceSummary, len(cobs))
 	for i, item := range cobs {
-		obs[i] = item.Observation()
+		obs[i] = item.Summary()
 	}
-	verdicts := initialVerdicts(obs)
+	verdicts := initialSourceVerdicts(obs)
 	decision := rpc.Decision{Adjudication: rpc.Adjudication{Basis: len(obs), Required: 1, Reason: rpc.ReasonNoCandidate}}
 	// Pairing defects are internal even when they occur after the first
 	// usable slot. Checking the handoff does not assess provider payloads.
 	for _, item := range cobs {
-		if _, err := NewCanonicalObservation(item.Observation(), item.Result()); err != nil {
-			return completeOutcome(obs, decision, verdicts, err)
+		if _, err := CanonicalFromSummary(item.Summary(), item.Result()); err != nil {
+			return completeSourceOutcome(obs, decision, verdicts, err)
 		}
 	}
 	for i, item := range cobs {
-		if obs[i].Response.CandidateErr(false) != nil {
-			unavailableVerdict(&verdicts[i], obs[i].Response)
+		if SourceCause(obs[i], false) != nil {
+			unavailableSourceVerdict(&verdicts[i], obs[i])
 			continue
 		}
 		verdicts[i].Kind = rpc.VerdictSupported
@@ -146,9 +146,9 @@ func (c CanonicalRead) ResolvePending(cobs []CanonicalObservation) (Outcome, err
 		decision.Support = []rpc.SourceRef{obs[i].Source}
 		decision.Adjudication.Reason = rpc.ReasonAccepted
 		decision.Adjudication.Candidates = []rpc.CandidateGroup{{Sources: decision.Support}}
-		return completeOutcome(obs, decision, verdicts, nil)
+		return completeSourceOutcome(obs, decision, verdicts, nil)
 	}
-	return completeOutcome(obs, decision, verdicts, noValidResponse("pending canonical", len(obs)))
+	return completeSourceOutcome(obs, decision, verdicts, noValidResponse("pending canonical", len(obs)))
 }
 
 // ValidateExecution rejects missing or mixed contracts before network work.

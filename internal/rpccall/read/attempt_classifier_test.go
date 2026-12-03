@@ -2,6 +2,7 @@ package read
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -15,10 +16,10 @@ func TestAttemptClassifierAppliesVerdictToPayloadFreeFacts(t *testing.T) {
 	source := namedSources(t, "facts")[0]
 	rejected := rpc.Interpretation{State: rpc.InterpretationRejected, Cause: errors.New("outside method value domain")}
 	validated := rpc.Interpretation{State: rpc.InterpretationValidated}
-	// Retained result facts deliberately have no body after slot compaction.
+	// Inputs are complete wire responses; compaction moves only their facts.
 	result := rpc.Response{
 		Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted},
-		Answer:   rpc.Answer{Kind: rpc.AnswerResult, Interpretation: validated},
+		Answer:   rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`null`), Interpretation: validated},
 	}
 	protocol := rpc.Response{
 		Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted},
@@ -44,7 +45,9 @@ func TestAttemptClassifierAppliesVerdictToPayloadFreeFacts(t *testing.T) {
 			emission := pool.Emission{Src: source, Attempted: true, Response: tc.response}
 			before := emission.Response.Answer.Interpretation
 			rec := &captureRecorder{}
-			RecordRound(rec, time.Now(), "m", rpc.Decision{}, nil, []pool.Emission{emission}, []adjudication.SourceVerdict{{Source: source.Ref(), Method: tc.method}})
+			slots := slotsFromEmissions([]pool.Emission{emission})
+			slots[0].compactResponse()
+			recordSlots(rec, time.Now(), "m", rpc.Decision{}, nil, slots, []adjudication.SourceVerdict{{Source: source.Ref(), Method: tc.method}})
 			if len(rec.events) != 1 || len(rec.events[0].Attempts) != 1 {
 				t.Fatalf("missing attempt event: %+v", rec.events)
 			}

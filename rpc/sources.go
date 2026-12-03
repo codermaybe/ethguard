@@ -57,5 +57,23 @@ var ErrInvalidOutcome = errors.New("rpc: invalid resolver outcome")
 // Validate checks communication and interpretation states without requiring
 // a result payload. Response and its summary share the same fact invariants.
 func (a AnswerSummary) Validate(exchange Exchange) error {
-	return validateResponseFacts(exchange, a.Kind, a.Interpretation)
+	if err := validateResponseFacts(exchange, a.Kind, a.Interpretation); err != nil {
+		return err
+	}
+	switch a.Kind {
+	case AnswerUnassessed, AnswerResult:
+		if a.Cause != nil {
+			return ErrInvalidResponseState
+		}
+	case AnswerMissing, AnswerInvalid:
+		if a.Cause == nil {
+			return ErrInvalidResponseState
+		}
+	case AnswerProtocolError:
+		var protocol ProtocolError
+		if !errors.As(a.Cause, &protocol) {
+			return ErrInvalidResponseState
+		}
+	}
+	return nil
 }

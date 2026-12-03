@@ -66,11 +66,11 @@ func TestCanonicalInternalFailureRetainsFactsAndReleasesBody(t *testing.T) {
 		},
 	}
 	(&Aggregator{}).admitPhase(state)
-	got := state.slots[0].Response
-	if !errors.Is(state.internalFault, rpc.ErrInvalidCanonicalResult) || got.Answer.Interpretation.State != rpc.InterpretationInternalFailure || got.Exchange != response.Exchange || got.Answer.Result != nil || got.Answer.Kind != rpc.AnswerResult {
+	got := state.slots[0].sourceFacts()
+	if !errors.Is(state.internalFault, rpc.ErrInvalidCanonicalResult) || got.Answer.Interpretation.State != rpc.InterpretationInternalFailure || got.Exchange != response.Exchange || state.slots[0].Response.Answer.Result != nil || got.Answer.Kind != rpc.AnswerResult {
 		t.Fatalf("internal failure lost attribution/facts: %+v, %v", got, state.internalFault)
 	}
-	if !attemptClassifier(nil)(state.slots[0].Emission) {
+	if !sourceAttemptClassifier(nil)(got) {
 		t.Fatal("internal canonical failure blamed the provider")
 	}
 }

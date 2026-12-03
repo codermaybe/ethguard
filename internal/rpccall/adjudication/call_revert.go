@@ -79,12 +79,12 @@ func (p callRevertFunc) outcome(c Corroboration, validAnswersOnly bool, obs []rp
 // it applies only when Resolve has no construction-time corroboration options.
 func (p callRevertFunc) adjudicated(c Corroboration, validAnswersOnly bool, obs []rpc.Observation) (rpc.Decision, []SourceVerdict, error) {
 	admitted, skipped, err := p.admit(obs)
-	return p.adjudicateSaved(c, validAnswersOnly, obs, admitted, skipped, err, true)
+	return p.adjudicateSaved(c, validAnswersOnly, sourceFacts(obs), admitted, skipped, err, true)
 }
 
 // adjudicateSaved is the single execution/data kernel. Evaluation reads saved
 // facts; only final resolution constructs mutable delivery material.
-func (p callRevertFunc) adjudicateSaved(c Corroboration, validAnswersOnly bool, obs []rpc.Observation, admitted []callAnswer, skipped []skippedAnswer, err error, material bool) (rpc.Decision, []SourceVerdict, error) {
+func (p callRevertFunc) adjudicateSaved(c Corroboration, validAnswersOnly bool, obs []rpc.SourceSummary, admitted []callAnswer, skipped []skippedAnswer, err error, material bool) (rpc.Decision, []SourceVerdict, error) {
 	var faults []error
 	if err != nil {
 		return rpc.Decision{Status: rpc.Unknown, Adjudication: rpc.Adjudication{Basis: len(obs), Required: c.Required(len(obs)), Reason: rpc.ReasonInternalFailure}, Faults: faults}, verdictsFromSources(obs, nil, nil, skipped), err
@@ -206,7 +206,7 @@ type CallResult struct {
 // callExecutionVerdicts classifies each observed source on the execution
 // dimension: winning group supported, losing groups dissented, and every
 // answer that failed admission unusable with its own cause.
-func callExecutionVerdicts(obs []rpc.Observation, winner, rejected []callAnswer, skipped []skippedAnswer) []SourceVerdict {
+func callExecutionVerdicts(obs []rpc.SourceSummary, winner, rejected []callAnswer, skipped []skippedAnswer) []SourceVerdict {
 	supported := make(map[string]struct{}, len(winner))
 	for _, answer := range winner {
 		supported[answer.source.ID] = struct{}{}

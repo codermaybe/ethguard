@@ -201,12 +201,12 @@ type skippedAnswer struct {
 
 // verdictsFromSources uses only facts produced by the actual interpretation
 // loop. A source not classified before an internal abort remains unassessed.
-func verdictsFromSources(obs []rpc.Observation, supported, dissented map[string]struct{}, skipped []skippedAnswer) []SourceVerdict {
+func verdictsFromSources(obs []rpc.SourceSummary, supported, dissented map[string]struct{}, skipped []skippedAnswer) []SourceVerdict {
 	unusable := make(map[string]skippedAnswer, len(skipped))
 	for _, item := range skipped {
 		unusable[item.source.ID] = item
 	}
-	verdicts := initialVerdicts(obs)
+	verdicts := initialSourceVerdicts(obs)
 	for i := range verdicts {
 		v := &verdicts[i]
 		switch {
@@ -218,10 +218,10 @@ func verdictsFromSources(obs []rpc.Observation, supported, dissented map[string]
 			if skip, exists := unusable[v.Source.ID]; exists {
 				if skip.cause != "response" {
 					rejectVerdict(v, fmt.Errorf("%s: %w", skip.cause, skip.err))
-				} else if obs[i].Response.CandidateErr(true) == nil {
+				} else if SourceCause(obs[i], true) == nil {
 					v.Kind, v.Method = rpc.VerdictUnusable, rpc.Interpretation{State: rpc.InterpretationExcluded, Cause: skip.err}
 				} else {
-					unavailableVerdict(v, obs[i].Response)
+					unavailableSourceVerdict(v, obs[i])
 				}
 			}
 		}
@@ -234,7 +234,7 @@ func verdictsFromSources(obs []rpc.Observation, supported, dissented map[string]
 // winning cluster's members supported, the losing clusters' dissented. An
 // empty cluster set — the shape a failed clustering reports — classifies
 // every source as unusable instead of panicking on the absent winner.
-func verdictsFromRanked(obs []rpc.Observation, ranked []cluster, skipped []skippedAnswer) []SourceVerdict {
+func verdictsFromRanked(obs []rpc.SourceSummary, ranked []cluster, skipped []skippedAnswer) []SourceVerdict {
 	supported := make(map[string]struct{})
 	dissented := make(map[string]struct{})
 	if len(ranked) > 0 {
@@ -273,7 +273,7 @@ func (f strictFunc) ResolveCorroborated(c Corroboration, obs []rpc.Observation) 
 // remain unassessed; no downstream consumer reruns method checks.
 func adjudicationCore(
 	c Corroboration,
-	obs []rpc.Observation,
+	obs []rpc.SourceSummary,
 	ranked []cluster,
 	skipped []skippedAnswer,
 	clusterErr error,
@@ -291,7 +291,7 @@ func adjudicationCore(
 // against the fixed basis, commit canonical bytes, and classify every source.
 func (f strictFunc) adjudicated(c Corroboration, obs []rpc.Observation) (rpc.Decision, []SourceVerdict, error) {
 	ranked, skipped, err := f.cluster(obs)
-	return adjudicationCore(c, obs, ranked, skipped, err, f.finish)
+	return adjudicationCore(c, sourceFacts(obs), ranked, skipped, err, f.finish)
 }
 
 func (f strictFunc) outcome(c Corroboration, obs []rpc.Observation) (Outcome, error) {
@@ -307,9 +307,9 @@ func (f strictFunc) outcomeValidAnswers(obs []rpc.Observation) (Outcome, error) 
 func (f strictFunc) validAnswersCore(obs []rpc.Observation) (rpc.Decision, []SourceVerdict, error) {
 	ranked, skipped, err := f.cluster(obs)
 	if err != nil {
-		return rpc.Decision{Status: rpc.Unknown, Adjudication: rankedAdjudication(len(obs), 1, nil), Faults: nil}, verdictsFromRanked(obs, nil, skipped), err
+		return rpc.Decision{Status: rpc.Unknown, Adjudication: rankedAdjudication(len(obs), 1, nil), Faults: nil}, verdictsFromRanked(sourceFacts(obs), nil, skipped), err
 	}
-	return adjudicateValidAnswers(ranked, skipped, obs, f.finish)
+	return adjudicateValidAnswers(ranked, skipped, sourceFacts(obs), f.finish)
 }
 
 // canonicalCore is the corroborated canonical route: the same adjudication
@@ -323,13 +323,13 @@ func (f canonicalStrict) canonicalCore(c Corroboration, cobs []CanonicalObservat
 		decision.Value = bytes.Clone(ranked[0].value)
 		return decision, err
 	})
-	return completeOutcome(obs, decision, verdicts, err)
+	return completeSourceOutcome(obs, decision, verdicts, err)
 }
 
-func observationsOfCanonical(cobs []CanonicalObservation) []rpc.Observation {
-	obs := make([]rpc.Observation, len(cobs))
+func observationsOfCanonical(cobs []CanonicalObservation) []rpc.SourceSummary {
+	obs := make([]rpc.SourceSummary, len(cobs))
 	for i, item := range cobs {
-		obs[i] = item.observation
+		obs[i] = item.source
 	}
 	return obs
 }
@@ -337,7 +337,7 @@ func observationsOfCanonical(cobs []CanonicalObservation) []rpc.Observation {
 // adjudicateValidAnswers is the direct raw Strict contract from decision 0006:
 // every valid response must agree and a lone response stays Selected. Its
 // encoder declaration controls commit; source judgments use the shared kernel.
-func adjudicateValidAnswers(ranked []cluster, skipped []skippedAnswer, obs []rpc.Observation, commit func(rpc.Decision, error, []cluster) (rpc.Decision, error)) (rpc.Decision, []SourceVerdict, error) {
+func adjudicateValidAnswers(ranked []cluster, skipped []skippedAnswer, obs []rpc.SourceSummary, commit func(rpc.Decision, error, []cluster) (rpc.Decision, error)) (rpc.Decision, []SourceVerdict, error) {
 	winner := ranked[0]
 	decision := winnerDecision(ranked, nil)
 	decision.Adjudication = rankedAdjudication(len(obs), 1, ranked)
@@ -504,7 +504,7 @@ func rankCanonical(cobs []CanonicalObservation, material bool) ([]cluster, []ski
 	var skipped []skippedAnswer
 	seen := make(map[string]int, len(cobs))
 	for i, item := range cobs {
-		id := item.observation.Source.ID
+		id := item.source.Source.ID
 		if id == "" {
 			return nil, skipped, missingIdentity("strict", "canonical observation", i)
 		}
@@ -513,16 +513,15 @@ func rankCanonical(cobs []CanonicalObservation, material bool) ([]cluster, []ski
 		}
 		seen[id] = i
 		if item.result.isZero() {
-			// A compact failed slot has already discarded its body. Interpret
-			// recorded facts, not Response.Validate's raw-material invariant.
-			cause := canonicalObservationCause(item.observation.Response)
+			// A failed processed input carries facts and no candidate body.
+			cause := SourceCause(item.source, false)
 			if cause == nil {
 				return nil, skipped, fmt.Errorf("%w: successful observation has no result", rpc.ErrInvalidCanonicalResult)
 			}
-			skipped = append(skipped, skippedAnswer{source: item.observation.Source, cause: "response", err: cause})
+			skipped = append(skipped, skippedAnswer{source: item.source.Source, cause: "response", err: cause})
 			continue
 		}
-		if _, err := NewCanonicalObservation(item.observation, item.result); err != nil {
+		if _, err := CanonicalFromSummary(item.source, item.result); err != nil {
 			return nil, skipped, err
 		}
 		body := item.result.body
@@ -539,7 +538,7 @@ func rankCanonical(cobs []CanonicalObservation, material bool) ([]cluster, []ski
 			groups[key] = append(groups[key], found)
 			ordered = append(ordered, found)
 		}
-		found.sources = append(found.sources, item.observation.Source)
+		found.sources = append(found.sources, item.source.Source)
 	}
 	if len(ordered) == 0 {
 		return nil, skipped, noValidResponse("strict", len(cobs))

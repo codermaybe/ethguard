@@ -98,23 +98,23 @@ var (
 func (r Response) Validate() error {
 	invalid := func() error { return ErrInvalidResponseState }
 	x, a := r.Exchange, r.Answer
-	if err := validateResponseFacts(x, a.Kind, a.Interpretation); err != nil {
+	if err := (AnswerSummary{Kind: a.Kind, Cause: a.Cause, Interpretation: a.Interpretation}).Validate(x); err != nil {
 		return err
 	}
 	switch a.Kind {
 	case AnswerUnassessed:
-		if a.Result != nil || a.RPCError != nil || a.Cause != nil {
+		if a.Result != nil || a.RPCError != nil {
 			return invalid()
 		}
 		if x.Cause == nil {
 			return ErrNoResponse
 		}
 	case AnswerMissing, AnswerInvalid:
-		if a.Result != nil || a.RPCError != nil || a.Cause == nil {
+		if a.Result != nil || a.RPCError != nil {
 			return invalid()
 		}
 	case AnswerResult:
-		if len(a.Result) == 0 || a.RPCError != nil || a.Cause != nil {
+		if len(a.Result) == 0 || a.RPCError != nil {
 			return invalid()
 		}
 	case AnswerProtocolError:

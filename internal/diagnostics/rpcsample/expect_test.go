@@ -476,7 +476,7 @@ func replayValueAgrees(t *testing.T, policy adjudication.Resolver, decision rpc.
 			id = decision.Support[0].ID
 		}
 		for _, item := range processed {
-			if item.Observation().Source.ID == id && !item.Result().IsZero() && bytes.Equal(item.Result().Value(), decision.Value) {
+			if item.Summary().Source.ID == id && !item.Result().IsZero() && bytes.Equal(item.Result().Value(), decision.Value) {
 				return nil
 			}
 		}

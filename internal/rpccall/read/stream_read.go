@@ -61,13 +61,13 @@ func (a *Aggregator) collectVotingProcessed(state *invocationState, members []*p
 	} else {
 		answered := false
 		for _, slot := range state.slots {
-			answered = answered || slot.Response.Answer.Kind != rpc.AnswerUnassessed
-			answered = answered || errors.Is(responseCause(slot.Response), rpc.ErrMalformedResponse) || errors.Is(responseCause(slot.Response), rpc.ErrAnchorMismatch)
+			answered = answered || slot.sourceFacts().Answer.Kind != rpc.AnswerUnassessed
+			answered = answered || errors.Is(adjudication.SourceCause(slot.sourceFacts(), false), rpc.ErrMalformedResponse) || errors.Is(adjudication.SourceCause(slot.sourceFacts(), false), rpc.ErrAnchorMismatch)
 		}
 		if !answered {
 			state.collectErr = pool.ErrAllSourcesDown
 			for _, slot := range state.slots {
-				if errors.Is(responseCause(slot.Response), pool.ErrChainIDMismatch) {
+				if errors.Is(adjudication.SourceCause(slot.sourceFacts(), false), pool.ErrChainIDMismatch) {
 					state.collectErr = pool.ErrChainIDMismatch
 					break
 				}

@@ -187,3 +187,48 @@ func TestProtocolAnswerSnapshotsDecodedDataOnce(t *testing.T) {
 		})
 	}
 }
+
+// Summary validation shares fact invariants with Response while deliberately
+// allowing a zero/unassessed source without inventing material or an error.
+func TestAnswerSummaryFactValidation(t *testing.T) {
+	cause := &responseDataError{data: json.RawMessage(`"revert"`), present: true}
+	protocol := ProtocolAnswer(cause)
+	for _, response := range []Response{
+		{},
+		{Exchange: Exchange{Progress: ExchangeStarted, Cause: context.Canceled}},
+		{Exchange: Exchange{Progress: ExchangeCompleted}, Answer: Answer{Kind: AnswerResult, Result: json.RawMessage(`null`)}},
+		{Exchange: Exchange{Progress: ExchangeCompleted, HTTPStatus: 200}, Answer: protocol},
+		{Exchange: Exchange{Progress: ExchangeCompleted}, Answer: Answer{Kind: AnswerMissing, Cause: ErrMalformedResponse}},
+	} {
+		a := response.Answer
+		summary := AnswerSummary{Kind: a.Kind, Cause: a.Cause, Interpretation: a.Interpretation}
+		if err := summary.Validate(response.Exchange); err != nil {
+			t.Fatalf("legal summary refused: %+v %v", summary, err)
+		}
+	}
+	if err := (Response{}).Validate(); !errors.Is(err, ErrNoResponse) {
+		t.Fatalf("zero Response = %v", err)
+	}
+	if err := (Response{Exchange: Exchange{Progress: ExchangeCompleted}, Answer: Answer{Kind: AnswerResult}}).Validate(); !errors.Is(err, ErrInvalidResponseState) {
+		t.Fatalf("missing material accepted: %v", err)
+	}
+	for _, answer := range []Answer{
+		{Kind: AnswerUnassessed, Cause: context.Canceled},
+		{Kind: AnswerResult, Result: json.RawMessage(`null`), Cause: context.Canceled},
+		{Kind: AnswerMissing},
+		{Kind: AnswerInvalid},
+		{Kind: AnswerProtocolError, RPCError: protocol.RPCError},
+		{Kind: AnswerProtocolError, RPCError: protocol.RPCError, Cause: context.Canceled},
+	} {
+		response := Response{Exchange: Exchange{Progress: ExchangeCompleted}, Answer: answer}
+		summary := AnswerSummary{Kind: answer.Kind, Cause: answer.Cause, Interpretation: answer.Interpretation}
+		if !errors.Is(response.Validate(), ErrInvalidResponseState) || !errors.Is(summary.Validate(response.Exchange), ErrInvalidResponseState) {
+			t.Fatalf("fact validation disagrees for %+v", answer)
+		}
+	}
+	summary := AnswerSummary{Kind: protocol.Kind, Cause: protocol.Cause}
+	var got *responseDataError
+	if !errors.As(summary.Cause, &got) || got != cause {
+		t.Fatal("summary lost protocol error capabilities")
+	}
+}

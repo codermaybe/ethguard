@@ -32,7 +32,7 @@ func TestCanonicalReadForEvaluateDoesNotReplayHooks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		paired, err := CompactCanonicalObservation(item, result)
+		paired, err := NewCanonicalObservation(item, result)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -44,7 +44,7 @@ func TestCanonicalReadForEvaluateDoesNotReplayHooks(t *testing.T) {
 	evaluator := plan.Resolver.(CanonicalEvaluator)
 	for range 4 {
 		decision, err := evaluator.EvaluateCanonical(Corroboration{Floor: 2}, saved)
-		if err != nil || decision.Status != rpc.Corroborated || decision.Representative != saved[0].Observation().Source || len(decision.Support) != 3 || decision.Value != nil || decision.Provenance != nil {
+		if err != nil || decision.Status != rpc.Corroborated || decision.Representative != saved[0].Summary().Source || len(decision.Support) != 3 || decision.Value != nil || decision.Provenance != nil {
 			t.Fatalf("saved evaluation: %+v %v", decision, err)
 		}
 		if normalized != 0 || encoded != len(saved) {

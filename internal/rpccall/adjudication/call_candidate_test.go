@@ -18,7 +18,7 @@ func TestCallCandidateCanonicalStorage(t *testing.T) {
 	item := obs(`"0x` + strings.Repeat("AB", 2048) + `"`)
 	saved := p.ProcessCall(item)
 	if saved.Result == nil {
-		t.Fatalf("processing failed: %+v", saved.Observation)
+		t.Fatalf("processing failed: %+v", saved.Source)
 	}
 	result := saved.Result
 	want := bytes.ToLower(item.Response.Answer.Result)
@@ -28,8 +28,8 @@ func TestCallCandidateCanonicalStorage(t *testing.T) {
 	if result.executionDigest != sha256.Sum256(want) {
 		t.Fatal("saved digest does not index the canonical body")
 	}
-	if &result.value[0] != &result.canonical[0] || &saved.Observation.Response.Answer.Result[0] != &result.canonical[0] {
-		t.Fatal("saved value and observation do not borrow the canonical body")
+	if &result.value[0] != &result.canonical[0] || saved.Source.Answer.Kind != rpc.AnswerResult || saved.Source.Answer.Validate(saved.Source.Exchange) != nil {
+		t.Fatal("saved value does not borrow the canonical body or source facts changed")
 	}
 	item.Response.Answer.Result[1] = 'x'
 	if !bytes.Equal(result.canonical, want) {
@@ -62,7 +62,7 @@ func TestCallCandidateDigestCollision(t *testing.T) {
 			}
 			var wantSupport []rpc.SourceRef
 			for _, index := range tc.support {
-				wantSupport = append(wantSupport, saved[index].Observation.Source)
+				wantSupport = append(wantSupport, saved[index].Source.Source)
 			}
 			check := func(stage string, decision rpc.Decision, err error) {
 				t.Helper()
@@ -106,7 +106,7 @@ func TestCallCandidateTieUsesCanonicalBytes(t *testing.T) {
 			item.Result.executionDigest = [sha256.Size]byte{}
 			if value == `"0xaa"` {
 				item.Result.executionDigest[0] = 255
-				wantSupport = append(wantSupport, item.Observation.Source)
+				wantSupport = append(wantSupport, item.Source.Source)
 			}
 			saved = append(saved, item)
 		}
@@ -184,11 +184,11 @@ func TestCallCandidateRevertDataKeepsStringKeys(t *testing.T) {
 	}
 	outcome, err := p.ResolveCall(Corroboration{Floor: 2}, saved)
 	decision := outcome.Decision
-	if err != nil || decision.Status != rpc.Corroborated || decision.Representative != saved[3].Observation.Source || len(decision.Dimensions) != 2 {
+	if err != nil || decision.Status != rpc.Corroborated || decision.Representative != saved[3].Source.Source || len(decision.Dimensions) != 2 {
 		t.Fatalf("revert data tie changed: %+v %v", decision, err)
 	}
 	data := decision.Dimensions[1]
-	if data.Returned || len(data.Support) != 1 || data.Support[0] != saved[3].Observation.Source || len(data.Reject) != 1 || data.Reject[0] != saved[2].Observation.Source || len(data.Abstain) != 2 || string(decision.Value) != `{}` {
+	if data.Returned || len(data.Support) != 1 || data.Support[0] != saved[3].Source.Source || len(data.Reject) != 1 || data.Reject[0] != saved[2].Source.Source || len(data.Abstain) != 2 || string(decision.Value) != `{}` {
 		t.Fatalf("revert data keys or abstentions changed projection: %+v", decision)
 	}
 }

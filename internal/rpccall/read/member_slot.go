@@ -10,17 +10,49 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// memberSlot is the sole retained member state. Emission carries communication
-// facts and the final health handle; result shares a CandidateTable body after
-// admission. No parallel raw/processed/observation arrays own source payloads.
+// memberSlot is the sole retained member state. Before admission (and for raw
+// resolvers/full diagnostics), Emission owns the complete response. Compaction
+// moves its facts to summary and clears Response/Evidence; the remaining
+// Emission retains only dispatch metadata and its payload-free health handle.
+// These two response representations are mutually exclusive.
 type memberSlot struct {
 	pool.Emission
+	summary    *responseFacts
 	result     adjudication.CanonicalResult
 	callResult *adjudication.CallResult
 	fields     adjudication.FieldSample
 	complete   bool
 	judged     bool
 	relation   rpc.VerdictKind
+}
+
+// responseFacts contains no material-bearing Response. AnswerResult here is
+// the observed protocol fact, even after a rejected raw body is released.
+type responseFacts struct {
+	exchange rpc.Exchange
+	answer   rpc.AnswerSummary
+}
+
+func (slot memberSlot) sourceFacts() rpc.SourceSummary {
+	facts := adjudication.SourceFacts(ObservationFromEmission(slot.Emission))
+	if slot.summary != nil {
+		facts.Exchange, facts.Answer = slot.summary.exchange, slot.summary.answer
+	}
+	return facts
+}
+
+func (slot *memberSlot) setInterpretation(method rpc.Interpretation) {
+	if slot.summary != nil {
+		slot.summary.answer.Interpretation = method
+		return
+	}
+	slot.Response.Answer.Interpretation = method
+}
+
+func (slot *memberSlot) compactResponse() {
+	facts := slot.sourceFacts()
+	slot.summary = &responseFacts{exchange: facts.Exchange, answer: facts.Answer}
+	slot.Response, slot.Evidence = rpc.Response{}, nil
 }
 
 func slotsFromEmissions(emissions []pool.Emission) []memberSlot {
@@ -44,12 +76,12 @@ func (state *invocationState) participants() []rpc.SourceRef {
 	return participants
 }
 
-func (state *invocationState) emissions() []pool.Emission {
-	emissions := make([]pool.Emission, len(state.slots))
+func (state *invocationState) sourceFacts() []rpc.SourceSummary {
+	sources := make([]rpc.SourceSummary, len(state.slots))
 	for i, slot := range state.slots {
-		emissions[i] = slot.Emission
+		sources[i] = slot.sourceFacts()
 	}
-	return emissions
+	return sources
 }
 
 func (state *invocationState) observations() []rpc.Observation {
@@ -64,7 +96,7 @@ func (state *invocationState) canonicalObservations() ([]adjudication.CanonicalO
 	obs := make([]adjudication.CanonicalObservation, len(state.slots))
 	for i, slot := range state.slots {
 		var err error
-		obs[i], err = adjudication.NewCanonicalObservation(ObservationFromEmission(slot.Emission), slot.result)
+		obs[i], err = adjudication.CanonicalFromSummary(slot.sourceFacts(), slot.result)
 		if err != nil {
 			return nil, err
 		}
@@ -75,7 +107,7 @@ func (state *invocationState) canonicalObservations() ([]adjudication.CanonicalO
 func (state *invocationState) callObservations() []adjudication.CallObservation {
 	obs := make([]adjudication.CallObservation, len(state.slots))
 	for i, slot := range state.slots {
-		obs[i] = adjudication.CallObservation{Observation: ObservationFromEmission(slot.Emission), Result: slot.callResult}
+		obs[i] = adjudication.CallObservation{Source: slot.sourceFacts(), Result: slot.callResult}
 	}
 	return obs
 }
@@ -87,7 +119,7 @@ func (state *invocationState) recordVerdicts(verdicts []adjudication.SourceVerdi
 	for i := range state.slots {
 		slot := &state.slots[i]
 		if verdict, ok := index[slot.Src.Ref().ID]; ok {
-			slot.Response.Answer.Interpretation = verdict.Method
+			slot.setInterpretation(verdict.Method)
 			slot.relation, slot.judged = verdict.Kind, true
 		}
 	}
@@ -97,42 +129,10 @@ func (state *invocationState) verdicts() []adjudication.SourceVerdict {
 	verdicts := make([]adjudication.SourceVerdict, 0, len(state.slots))
 	for _, slot := range state.slots {
 		if slot.judged {
-			verdicts = append(verdicts, adjudication.SourceVerdict{Source: slot.Src.Ref(), Method: slot.Response.Answer.Interpretation, Kind: slot.relation})
+			verdicts = append(verdicts, adjudication.SourceVerdict{Source: slot.Src.Ref(), Method: slot.sourceFacts().Answer.Interpretation, Kind: slot.relation})
 		}
 	}
 	return verdicts
-}
-
-func answerSummary(response rpc.Response) rpc.AnswerSummary {
-	answer := response.Answer
-	return rpc.AnswerSummary{Kind: answer.Kind, Cause: answer.Cause, Interpretation: answer.Interpretation}
-}
-
-// responseCause reads validated communication/interpretation facts after a
-// failed body's release. Response.Err is for material-bearing wire responses;
-// re-running its payload-presence check would erase the original refusal.
-func responseCause(response rpc.Response) error {
-	answer := response.Answer
-	if err := (rpc.AnswerSummary{Kind: answer.Kind, Cause: answer.Cause, Interpretation: answer.Interpretation}).Validate(response.Exchange); err != nil {
-		return err
-	}
-	if response.Exchange.Cause != nil {
-		return response.Exchange.Cause
-	}
-	if answer.Interpretation.Cause != nil {
-		return answer.Interpretation.Cause
-	}
-	if answer.Cause != nil {
-		return answer.Cause
-	}
-	if answer.Kind == rpc.AnswerUnassessed {
-		return rpc.ErrNoResponse
-	}
-	return nil
-}
-
-func responseCandidate(response rpc.Response) bool {
-	return pool.DispositionFacts(response.Exchange, answerSummary(response), nil, nil).VoteEligible
 }
 
 func (a *Aggregator) observationProjector(state *invocationState) adjudication.ObservationProjector {
@@ -153,8 +153,8 @@ func (a *Aggregator) extensionClassifier(state *invocationState) adjudication.Ex
 
 // unobservedFieldState uses the source owner's payload-free projection. Local
 // exclusions leave unknown votes; provider/method refusals leave no field vote.
-func unobservedFieldState(response rpc.Response) adjudication.FieldObservationState {
-	if pool.DispositionFacts(response.Exchange, answerSummary(response), nil, nil).LocalExcluded {
+func unobservedFieldState(source rpc.SourceSummary) adjudication.FieldObservationState {
+	if pool.DispositionFacts(source.Exchange, source.Answer, nil, nil).LocalExcluded {
 		return adjudication.FieldsUnknown
 	}
 	return adjudication.FieldsExcluded
@@ -173,27 +173,26 @@ func (a *Aggregator) admitSlot(state *invocationState, i int) {
 	if slot.Src != nil {
 		slot.fields.Source = slot.Src.Ref()
 	}
-	slot.fields.State = unobservedFieldState(slot.Response)
+	slot.fields.State = unobservedFieldState(slot.sourceFacts())
 	if state.collector != nil {
 		state.collector.Record("response", state.preparedMethod, slot.fields.Source, slot.Response.Answer.Result, evidenceError(state.ctx, slot.Response.Err()))
 	}
-	// Outside full diagnostics, cleanup releases invalid/rejected result bodies
-	// and method evidence. Refusal facts and protocol error capabilities in
-	// RPCError/Cause remain: they can still retain error.data and carry memory
-	// cost. Clearing Answer.Result does not release all protocol error material.
+	if err := slot.Response.Validate(); err != nil && !errors.Is(err, rpc.ErrNoResponse) {
+		state.internalFault = errors.Join(state.internalFault, fmt.Errorf("%w: invalid source response: %w", rpc.ErrInvalidOutcome, err))
+		return
+	}
+	// Processing and optional evidence consumers finish before compaction.
+	// A valid revert has a protocol cause and saved execution facts, so the
+	// resolver's explicit candidate policy controls whether facts are retained.
 	defer func() {
-		if state.callResolver != nil && slot.callResult != nil && slot.Response.Exchange.Cause == nil && slot.Response.Answer.Interpretation.Cause == nil {
-			return // A valid revert has a protocol Cause and saved execution facts.
-		}
-		if responseCause(slot.Response) != nil {
+		if adjudication.SourceCause(slot.sourceFacts(), state.callResolver != nil) != nil {
 			slot.result = adjudication.CanonicalResult{}
 			slot.callResult = nil
 			slot.fields.Fields = nil
-			slot.fields.State = unobservedFieldState(slot.Response)
-			if !a.fullCoreDiagnostics {
-				slot.Response.Answer.Result = nil
-				slot.Evidence = nil
-			}
+			slot.fields.State = unobservedFieldState(slot.sourceFacts())
+		}
+		if !a.fullCoreDiagnostics && (state.processorRoute != nil || state.callResolver != nil) {
+			slot.compactResponse()
 		}
 	}()
 	if state.callResolver == nil && (slot.Response.Err() != nil || slot.Response.Answer.Result == nil) {
@@ -209,7 +208,7 @@ func (a *Aggregator) admitSlot(state *invocationState, i int) {
 	if state.callResolver != nil {
 		savedCall = state.callResolver.ProcessCall(ObservationFromEmission(slot.Emission))
 		if savedCall.Result == nil {
-			slot.Response.Answer.Interpretation = savedCall.Observation.Response.Answer.Interpretation
+			slot.Response.Answer.Interpretation = savedCall.Source.Answer.Interpretation
 			if slot.Response.Answer.Interpretation.State == rpc.InterpretationInternalFailure {
 				state.internalFault = errors.Join(state.internalFault, slot.Response.Answer.Interpretation.Cause)
 			}
@@ -258,12 +257,9 @@ func (a *Aggregator) admitSlot(state *invocationState, i int) {
 		}
 	}
 	if state.processorRoute != nil {
-		var paired adjudication.CanonicalObservation
-		var err error
-		if state.forwarded() || state.pendingLocal {
-			paired, err = adjudication.CompactCanonicalObservation(ObservationFromEmission(slot.Emission), slot.result)
-		} else {
-			paired, err = state.candidates.Retain(ObservationFromEmission(slot.Emission), slot.result)
+		paired, err := adjudication.NewCanonicalObservation(ObservationFromEmission(slot.Emission), slot.result)
+		if err == nil && !state.forwarded() && !state.pendingLocal {
+			paired, err = state.candidates.Retain(paired)
 		}
 		if err != nil {
 			state.internalFault = errors.Join(state.internalFault, err)
@@ -271,14 +267,6 @@ func (a *Aggregator) admitSlot(state *invocationState, i int) {
 			return
 		}
 		slot.result = paired.Result()
-		if !a.fullCoreDiagnostics {
-			slot.Response = paired.Observation().Response
-			slot.Evidence = nil
-		}
-	}
-	if state.callResolver != nil && !a.fullCoreDiagnostics {
-		slot.Response = savedCall.Observation.Response
-		slot.Evidence = nil
 	}
 }
 

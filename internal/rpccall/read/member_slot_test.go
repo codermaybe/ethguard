@@ -66,14 +66,14 @@ func TestMemberSlotBindingBeforeValidationAndExtraction(t *testing.T) {
 			a.admitSlot(state, 0)
 			a.admitSlot(state, 0)
 			slot := state.slots[0]
-			if binds != 1 || !slot.complete || slot.Response.Exchange != before {
+			if binds != 1 || !slot.complete || slot.summary == nil || !reflect.DeepEqual(slot.Response, rpc.Response{}) || slot.sourceFacts().Exchange != before {
 				t.Fatal("binding repeated or exchange facts changed")
 			}
 			if fail {
-				if slot.Response.Answer.Result != nil || !slot.result.IsZero() || slot.fields.State != adjudication.FieldsExcluded || !errors.Is(responseCause(slot.Response), rpc.ErrMalformedResponse) {
+				if slot.Response.Answer.Result != nil || !slot.result.IsZero() || slot.fields.State != adjudication.FieldsExcluded || !errors.Is(adjudication.SourceCause(slot.sourceFacts(), false), rpc.ErrMalformedResponse) {
 					t.Fatalf("failed material retained: %+v", slot)
 				}
-			} else if slot.Response.Answer.Interpretation.State != rpc.InterpretationValidated || string(slot.Response.Answer.Result) != `{"core":1}` || len(slot.fields.Fields) != 1 || slot.fields.Fields[0].Path != "/vendor" {
+			} else if slot.sourceFacts().Answer.Interpretation.State != rpc.InterpretationValidated || string(slot.result.Value()) != `{"core":1}` || len(slot.fields.Fields) != 1 || slot.fields.Fields[0].Path != "/vendor" {
 				t.Fatalf("bound slot not compact/validated: %+v", slot)
 			}
 		})
@@ -108,11 +108,11 @@ func TestMemberSlotsDefaultBoundedAndExplicitCoreDiagnostics(t *testing.T) {
 				t.Fatalf("Core diagnostics opt-in ignored: %+v", state.evaluation)
 			}
 			for _, slot := range state.slots {
-				if strings.Contains(string(slot.Response.Answer.Result), "vendor") != full {
+				if strings.Contains(string(slot.Response.Answer.Result), "vendor") != full || (slot.summary == nil) != full {
 					t.Fatal("raw retention ignored explicit diagnostic choice")
 				}
 			}
-			if !full && &state.slots[0].Response.Answer.Result[0] != &state.slots[1].Response.Answer.Result[0] {
+			if !full && state.slots[0].result != state.slots[1].result {
 				t.Fatal("equal slots retained separate candidate bodies")
 			}
 		})
@@ -176,7 +176,7 @@ func TestPureEvaluateRequiresEarlierMembersAndEveryReturnedDimension(t *testing.
 	a, state := slotFixture(t)
 	// The first frozen member has not been accounted yet, even though later
 	// members already agree. It may still become the representative.
-	state.slots[0].Emission = pool.Emission{Src: state.slots[0].Src}
+	state.slots[0] = memberSlot{Emission: pool.Emission{Src: state.slots[0].Src}}
 	a.admitSlot(state, 1)
 	a.admitSlot(state, 2)
 	if state.canStop() {
@@ -334,15 +334,15 @@ func TestForwardAndPendingKeepCandidateTableEmpty(t *testing.T) {
 				if len(results) != i+1 || !state.slots[i].complete || !reflect.ValueOf(state.candidates).IsZero() {
 					t.Fatalf("local processing entered candidate table or failed: slot=%+v", state.slots[i])
 				}
-				compact, err := adjudication.CompactCanonicalObservation(original, results[i])
+				compact, err := adjudication.NewCanonicalObservation(original, results[i])
 				if err != nil {
 					t.Fatal(err)
 				}
-				body := state.slots[i].Response.Answer.Result
-				if string(body) != `{"core":1}` || &body[0] != &compact.Observation().Response.Answer.Result[0] || state.slots[i].Evidence != nil {
+				body := state.slots[i].result.Value()
+				if string(body) != `{"core":1}` || state.slots[i].result != compact.Result() || state.slots[i].Evidence != nil {
 					t.Fatal("local slot cloned the saved body or retained original material")
 				}
-				if i > 0 && &body[0] == &state.slots[0].Response.Answer.Result[0] {
+				if i > 0 && state.slots[i].result == state.slots[0].result {
 					t.Fatal("source-local results were interned across members")
 				}
 			}
@@ -450,6 +450,14 @@ func TestQueuedResponsesUseOneAdmissionAndBindingWriter(t *testing.T) {
 		t.Fatal("serial work did not join")
 	}
 	state.finalizeHealth()
+	beforeHealth := probeHealthSnapshots(p)
+	state.finalizeHealth()
+	assertProbeHealthUnchanged(t, p, beforeHealth)
+	for _, slot := range state.slots {
+		if slot.summary == nil || !reflect.DeepEqual(slot.Response, rpc.Response{}) {
+			t.Fatal("processed response retained complete material")
+		}
+	}
 	if maxActive.Load() != 1 || active.Load() != 0 || processed.Load() != 3 || bindings.Load() != 3 {
 		t.Fatalf("processing/binding overlapped or leaked: max=%d active=%d process=%d bind=%d", maxActive.Load(), active.Load(), processed.Load(), bindings.Load())
 	}
@@ -511,5 +519,17 @@ func TestLocalFieldExclusionsRemainUnknownThroughProjection(t *testing.T) {
 				t.Fatalf("final projection lost local unknown: state=%v evaluation=%+v err=%v", state.slots[2].fields.State, state.evaluation, err)
 			}
 		})
+	}
+}
+
+func TestRawResolverRetainsCompleteResponse(t *testing.T) {
+	a, state := slotFixture(t)
+	state.processorRoute, state.canonicalResolver, state.plan.Canonical = nil, nil, nil
+	state.plan.Resolver = adjudication.Strict(rpc.CanonicalJSON)
+	a.admitPhase(state)
+	for _, slot := range state.slots {
+		if slot.summary != nil || slot.Response.Validate() != nil || !strings.Contains(string(slot.Response.Answer.Result), "vendor") {
+			t.Fatalf("raw resolver lost complete material: %+v", slot)
+		}
 	}
 }

@@ -258,8 +258,8 @@ func TestCustomOutcomeGetsIdempotentSourceProjection(t *testing.T) {
 		t.Fatalf("custom outcome not projected: %+v, %v, calls=%d", decision, err, calls)
 	}
 	outcome := adjudication.Outcome{Decision: decision, Verdicts: state.verdicts()}
-	outcome.ProjectSources(state.observations())
-	outcome.ProjectSources(state.observations())
+	outcome.ProjectSummaries(state.sourceFacts())
+	outcome.ProjectSummaries(state.sourceFacts())
 	if len(outcome.Decision.Faults) != 2 || len(outcome.Decision.SourceFaults) != 2 || calls != 1 {
 		t.Fatalf("projection duplicated or re-resolved: %+v", outcome.Decision)
 	}
