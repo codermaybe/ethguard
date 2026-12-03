@@ -137,6 +137,12 @@ func (s TipFreshnessScope) gatesLatestTip() bool {
 type CollectOptions struct {
 	// ResponseLimit is a local per-call ceiling; zero uses the transport default.
 	ResponseLimit int64
+	// IdentityResponseLimit > 0 explicitly requests a complete bounded read:
+	// ResponseLimit must also be positive, and every captured member must
+	// declare both bounded business and identity capabilities before any dial.
+	// This remains true when expectedChainID is zero and no probe is needed.
+	// Zero preserves the legacy path, where only ResponseLimit may be set.
+	IdentityResponseLimit int64
 	// Read is a source-local, idempotent composite operation used by the
 	// read pipeline. Each dependent request still uses CallSource scheduling.
 	Read func(context.Context, *Source) (json.RawMessage, error)
@@ -287,6 +293,9 @@ func (p *Pool) CollectVoting(ctx context.Context, method string, params []any, o
 	if p.isClosed() {
 		return nil, ErrClosed
 	}
+	if err := p.preflightRead(callCtx, opts); err != nil {
+		return nil, err
+	}
 	var members []*Source
 	if opts.Sources != nil {
 		members = append([]*Source(nil), opts.Sources...)
@@ -338,7 +347,7 @@ func (p *Pool) CollectVoting(ctx context.Context, method string, params []any, o
 		if emissions[i].Src != nil {
 			continue // this slot already records its member's pause
 		}
-		dispatchOne(callCtx, ctx, sem, i, src, method, params, emissions, &wg, opts.DeferHealth, opts.ResponseLimit)
+		dispatchOne(callCtx, ctx, sem, i, src, method, params, emissions, &wg, opts.DeferHealth, opts.ResponseLimit, opts.IdentityResponseLimit)
 	}
 	wg.Wait()
 	// Usable answers ride alongside a fan-out timeout: the caller adjudicates
@@ -379,15 +388,15 @@ func votingGate(src *Source, reference tipReference, now time.Time) error {
 // caller that never acquires a local slot records nothing. Shared by the
 // read paths and Broadcast: a broadcast failure cools the source for reads
 // too, and a read failure cools it for writes.
-func dispatchOne(callCtx, parent context.Context, sem chan struct{}, i int, src *Source, method string, params []any, emissions []Emission, wg *sync.WaitGroup, deferHealth bool, responseLimit int64) {
+func dispatchOne(callCtx, parent context.Context, sem chan struct{}, i int, src *Source, method string, params []any, emissions []Emission, wg *sync.WaitGroup, deferHealth bool, responseLimit, identityResponseLimit int64) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		emissions[i] = requestEmission(callCtx, parent, sem, src, method, params, deferHealth, responseLimit)
+		emissions[i] = requestEmission(callCtx, parent, sem, src, method, params, deferHealth, responseLimit, identityResponseLimit)
 	}()
 }
 
-func requestEmission(callCtx, parent context.Context, sem chan struct{}, src *Source, method string, params []any, deferHealth bool, responseLimit int64) Emission {
+func requestEmission(callCtx, parent context.Context, sem chan struct{}, src *Source, method string, params []any, deferHealth bool, responseLimit, identityResponseLimit int64) Emission {
 	var response rpc.Response
 	var err error
 	var rtt time.Duration
@@ -402,7 +411,7 @@ func requestEmission(callCtx, parent context.Context, sem chan struct{}, src *So
 			if err == nil {
 				attempted = true
 				defer release()
-				response, rtt = collectOne(callCtx, src, method, params, responseLimit)
+				response, rtt = collectOne(callCtx, src, method, params, responseLimit, identityResponseLimit)
 			}
 		}
 	case <-callCtx.Done():
@@ -439,6 +448,9 @@ func (p *Pool) collect(ctx context.Context, method string, params []any, opts Co
 	if p.isClosed() {
 		return nil, ErrClosed
 	}
+	if err := p.preflightRead(callCtx, opts); err != nil {
+		return nil, err
+	}
 
 	var sources []*Source
 	var err error
@@ -463,7 +475,7 @@ func (p *Pool) collect(ctx context.Context, method string, params []any, opts Co
 	)
 
 	for i, src := range sources {
-		dispatchOne(callCtx, ctx, sem, i, src, method, params, emissions, &wg, opts.DeferHealth, opts.ResponseLimit)
+		dispatchOne(callCtx, ctx, sem, i, src, method, params, emissions, &wg, opts.DeferHealth, opts.ResponseLimit, opts.IdentityResponseLimit)
 	}
 	wg.Wait()
 
@@ -486,6 +498,9 @@ func (p *Pool) Forward(ctx context.Context, method string, params []any, opts Co
 	defer cancel()
 	if p.isClosed() {
 		return nil, ErrClosed
+	}
+	if err := p.preflightRead(callCtx, opts); err != nil {
+		return nil, err
 	}
 
 	var sources []*Source
@@ -526,7 +541,7 @@ func (p *Pool) Forward(ctx context.Context, method string, params []any, opts Co
 			}
 			continue
 		}
-		response, rtt := collectWithSlot(callCtx, src, method, params, release, opts.ResponseLimit)
+		response, rtt := collectWithSlot(callCtx, src, method, params, release, opts.ResponseLimit, opts.IdentityResponseLimit)
 		emission := Emission{Src: src, Response: response, RTT: rtt, Attempted: true}
 		callErr := emission.Response.Err()
 
@@ -552,6 +567,14 @@ func (p *Pool) CallSource(ctx context.Context, src *Source, method string, param
 
 // CallSourceBounded applies the parent's pre-reserved dependency ceiling.
 func (p *Pool) CallSourceBounded(ctx context.Context, src *Source, method string, params []any, responseLimit int64) (json.RawMessage, error) {
+	if responseLimit != 0 {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if err := validateReadLimits(responseLimit, 0); err != nil {
+			return nil, err
+		}
+	}
 	if src == nil {
 		return nil, ErrNoEligibleSource
 	}
@@ -565,7 +588,7 @@ func (p *Pool) CallSourceBounded(ctx context.Context, src *Source, method string
 			cancel()
 			return nil, err
 		}
-		response, _ := collectOne(one, src, method, params, responseLimit)
+		response, _ := collectOne(one, src, method, params, responseLimit, 0)
 		release()
 		cancel()
 		if !retryableReadResponse(ctx, response) || attempt == 2 {
@@ -617,6 +640,11 @@ func fanoutVerdict(emissions []Emission, callCtx context.Context, usableFirst bo
 			return emission.Response.Err()
 		}
 	}
+	for _, emission := range emissions {
+		if errors.Is(emission.Response.Err(), upstream.ErrBoundedReadUnsupported) {
+			return emission.Response.Err()
+		}
+	}
 	return ErrAllSourcesDown
 }
 
@@ -645,19 +673,24 @@ func isHealthyRPCResponse(err error) bool {
 // defer release, so a panicking adapter cannot permanently wedge the
 // source's scheduling budget. The caller records health after the call so
 // recording still happens with the slot already freed.
-func collectWithSlot(ctx context.Context, src *Source, method string, params []any, release func(), responseLimit int64) (rpc.Response, time.Duration) {
+func collectWithSlot(ctx context.Context, src *Source, method string, params []any, release func(), responseLimit, identityResponseLimit int64) (rpc.Response, time.Duration) {
 	defer release()
-	return collectOne(ctx, src, method, params, responseLimit)
+	return collectOne(ctx, src, method, params, responseLimit, identityResponseLimit)
 }
 
 // collectOne retains the transport response and measures only the call, keeping
 // lazy connection setup and identity probing outside the measured window.
-func collectOne(ctx context.Context, src *Source, method string, params []any, responseLimit int64) (rpc.Response, time.Duration) {
+func collectOne(ctx context.Context, src *Source, method string, params []any, responseLimit, identityResponseLimit int64) (rpc.Response, time.Duration) {
 	client, err := src.clientForCall(ctx)
 	if err != nil {
 		return rpc.Response{Exchange: rpc.Exchange{Cause: err}}, 0
 	}
-	if err := src.verifyChainID(ctx, client); err != nil {
+	if identityResponseLimit > 0 {
+		if err := checkBoundedReadTransport(client); err != nil {
+			return rpc.Response{Exchange: rpc.Exchange{Cause: err}}, 0
+		}
+	}
+	if err := src.verifyChainID(ctx, client, identityResponseLimit); err != nil {
 		if shouldDiscardClient(err) {
 			src.discardClient(client)
 		}
@@ -668,7 +701,7 @@ func collectOne(ctx context.Context, src *Source, method string, params []any, r
 	if responseLimit > 0 {
 		bounded, ok := client.(upstream.BoundedCaller)
 		if !ok {
-			return rpc.Response{Exchange: rpc.Exchange{Cause: fmt.Errorf("transport has no bounded-call capability: %w", rpc.ErrMemoryBudget)}}, 0
+			return rpc.Response{Exchange: rpc.Exchange{Cause: fmt.Errorf("transport has no bounded-call capability: %w", upstream.ErrBoundedReadUnsupported)}}, 0
 		}
 		response = bounded.CallBounded(ctx, responseLimit, method, params...)
 	} else {

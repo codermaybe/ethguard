@@ -32,6 +32,12 @@ type BoundedCaller interface {
 	CallBounded(context.Context, int64, string, ...any) rpc.Response
 }
 
+// BoundedIdentityProber bounds the complete identity-probe response before
+// decoding it. Its ceiling is independent of the subsequent business call.
+type BoundedIdentityProber interface {
+	ChainIDBounded(context.Context, int64) (*big.Int, error)
+}
+
 // BodyLimitError preserves whether an oversized response crossed a local
 // method ceiling or the transport's connection/protocol limit.
 type BodyLimitError struct {
@@ -57,6 +63,18 @@ func (e *BodyLimitError) Is(target error) bool {
 type Dialer interface {
 	DialContext(context.Context, string) (Transport, error)
 }
+
+// BoundedReadDialer declares both BoundedCaller and BoundedIdentityProber
+// support without opening a connection. Pool freezes the selected factory's
+// declaration, then checks its actual Transport before any identity probe.
+type BoundedReadDialer interface {
+	Dialer
+	SupportsBoundedReads() bool
+}
+
+// ErrBoundedReadUnsupported is a local adapter capability/configuration
+// failure. It is neither exhausted memory nor evidence of a provider fault.
+var ErrBoundedReadUnsupported = errors.New("transport: bounded read capability unavailable")
 
 // BoundedSubscriberDialer declares subscription capability without opening a
 // connection. Pool snapshots this property at construction, then checks the

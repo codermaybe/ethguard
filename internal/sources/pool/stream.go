@@ -52,6 +52,9 @@ func (p *Pool) StreamMemberResponses(ctx context.Context, method string, params 
 	if p.isClosed() {
 		return nil, ErrClosed
 	}
+	if err := p.preflightRead(ctx, opts); err != nil {
+		return nil, err
+	}
 	members := append([]*Source(nil), opts.Sources...)
 	if opts.Sources == nil {
 		if opts.SourceIDs != nil {
@@ -109,7 +112,7 @@ func (p *Pool) StreamMemberResponses(ctx context.Context, method string, params 
 				return
 			}
 			// Internally canceled minority work is not an upstream failure.
-			s.results <- requestReadEmission(callCtx, ctx, sem, src, method, params, opts.DeferHealth, opts.ResponseLimit)
+			s.results <- requestReadEmission(callCtx, ctx, sem, src, method, params, opts.DeferHealth, opts.ResponseLimit, opts.IdentityResponseLimit)
 		}(src)
 	}
 	go func() {
@@ -128,11 +131,11 @@ func (p *Pool) StreamMemberResponses(ctx context.Context, method string, params 
 // communication failures and server/rate-limit failures get two retries under
 // the original total context. Protocol answers and malformed payloads are not
 // retried here; writes never use MemberResponseStream.
-func requestReadEmission(ctx, parent context.Context, sem chan struct{}, src *Source, method string, params []any, deferHealth bool, responseLimit int64) Emission {
+func requestReadEmission(ctx, parent context.Context, sem chan struct{}, src *Source, method string, params []any, deferHealth bool, responseLimit, identityResponseLimit int64) Emission {
 	var e Emission
 	for attempt := 0; attempt < 3; attempt++ {
 		one, cancel := context.WithTimeout(ctx, 2*time.Second)
-		e = requestEmission(one, parent, sem, src, method, params, deferHealth, responseLimit)
+		e = requestEmission(one, parent, sem, src, method, params, deferHealth, responseLimit, identityResponseLimit)
 		cancel()
 		err := e.Response.Err()
 		retry := retryableReadResponse(ctx, e.Response)

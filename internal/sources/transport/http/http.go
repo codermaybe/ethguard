@@ -49,6 +49,9 @@ type Dialer struct {
 // NewDialer returns the native HTTP adapter factory used by internal/runtime.
 func NewDialer() Dialer { return Dialer{} }
 
+// SupportsBoundedReads declares both business and identity response limits.
+func (Dialer) SupportsBoundedReads() bool { return true }
+
 // DialContext implements transport.Dialer. Dialing performs no network I/O:
 // HTTP requests are issued per call and reuse the transport's connection pool.
 func (d Dialer) DialContext(ctx context.Context, rawURL string) (transport.Transport, error) {
@@ -205,6 +208,16 @@ func (t *Transport) call(ctx context.Context, responseLimit int64, limitSource t
 // the project-owned hex quantity decoder; it does not use ethclient.
 func (t *Transport) ChainID(ctx context.Context) (*big.Int, error) {
 	response := t.Call(ctx, "eth_chainId")
+	if err := response.Err(); err != nil {
+		return nil, err
+	}
+	return decodeHexQuantity(response.Answer.Result)
+}
+
+// ChainIDBounded applies the identity probe's own complete-envelope ceiling.
+// Ordinary ChainID retains its transport-default ceiling and decode contract.
+func (t *Transport) ChainIDBounded(ctx context.Context, limit int64) (*big.Int, error) {
+	response := t.CallBounded(ctx, limit, "eth_chainId")
 	if err := response.Err(); err != nil {
 		return nil, err
 	}

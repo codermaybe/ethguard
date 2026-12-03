@@ -171,6 +171,10 @@ func (p *Pool) admit(member Member) (*Source, error) {
 	if capable, ok := selectedDialer.(upstream.BoundedSubscriberDialer); ok {
 		supportsSubscriptions = capable.SupportsBoundedSubscriptions()
 	}
+	supportsBoundedReads := false
+	if capable, ok := selectedDialer.(upstream.BoundedReadDialer); ok {
+		supportsBoundedReads = capable.SupportsBoundedReads()
+	}
 	life, cancelLife := context.WithCancel(context.Background())
 	src := &Source{
 		name:                  name,
@@ -178,6 +182,7 @@ func (p *Pool) admit(member Member) (*Source, error) {
 		id:                    id,
 		dialer:                selectedDialer,
 		supportsSubscriptions: supportsSubscriptions,
+		supportsBoundedReads:  supportsBoundedReads,
 		expectedChainID:       p.expectedChainID,
 		life:                  life,
 		cancelLife:            cancelLife,

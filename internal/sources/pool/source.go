@@ -33,11 +33,14 @@ type Source struct {
 	// snapshot. Reconnection, source health and mutable dialer options cannot
 	// change the membership of subscription voting bases.
 	supportsSubscriptions bool
-	expectedChainID       uint64
-	identityMu            sync.Mutex
-	identityChecked       bool
-	identityInvalid       bool
-	identityChecking      chan struct{}
+	// supportsBoundedReads freezes the selected dialer's business and
+	// identity response-limit capabilities before any lazy dial.
+	supportsBoundedReads bool
+	expectedChainID      uint64
+	identityMu           sync.Mutex
+	identityChecked      bool
+	identityInvalid      bool
+	identityChecking     chan struct{}
 
 	// life is cancelled when the source closes; it aborts any in-flight dial.
 	life       context.Context
@@ -302,7 +305,7 @@ func (s *Source) Subscribe(ctx context.Context, kind string, args ...any) (upstr
 	if !ok {
 		return nil, fmt.Errorf("pool: source %q does not support subscriptions", s.name)
 	}
-	if err := s.verifyChainID(ctx, client); err != nil {
+	if err := s.verifyChainID(ctx, client, 0); err != nil {
 		s.noteFailedExchange(client, ctx, err)
 		return nil, err
 	}
@@ -328,7 +331,7 @@ func (s *Source) SubscribeBounded(ctx context.Context, policy upstream.Notificat
 	if !ok {
 		return nil, fmt.Errorf("pool: source %q does not support bounded subscriptions", s.name)
 	}
-	if err := s.verifyChainID(ctx, client); err != nil {
+	if err := s.verifyChainID(ctx, client, 0); err != nil {
 		s.noteFailedExchange(client, ctx, err)
 		return nil, err
 	}
@@ -366,7 +369,7 @@ func (s *Source) Call(ctx context.Context, method string, args ...any) rpc.Respo
 		}
 		return rpc.Response{Exchange: rpc.Exchange{Cause: err}}
 	}
-	if err := s.verifyChainID(ctx, client); err != nil {
+	if err := s.verifyChainID(ctx, client, 0); err != nil {
 		s.noteFailedExchange(client, ctx, err)
 		return rpc.Response{Exchange: rpc.Exchange{Cause: err}}
 	}
@@ -428,7 +431,7 @@ func (s *Source) requestable(now time.Time) bool {
 
 var ErrChainIDMismatch = errors.New("pool: upstream chain ID mismatch")
 
-func (s *Source) verifyChainID(ctx context.Context, client upstream.Transport) error {
+func (s *Source) verifyChainID(ctx context.Context, client upstream.Transport, responseLimit int64) error {
 	if s.expectedChainID == 0 {
 		return nil
 	}
@@ -446,7 +449,7 @@ func (s *Source) verifyChainID(ctx context.Context, client upstream.Transport) e
 		s.identityMu.Unlock()
 		select {
 		case <-wait:
-			return s.verifyChainID(ctx, client)
+			return s.verifyChainID(ctx, client, responseLimit)
 		case <-ctx.Done():
 			return ctx.Err()
 		}
@@ -455,7 +458,21 @@ func (s *Source) verifyChainID(ctx context.Context, client upstream.Transport) e
 	s.identityChecking = checking
 	s.identityMu.Unlock()
 
-	chainID, err := client.ChainID(ctx)
+	// The winning caller owns this synchronous probe and its response cap.
+	// Waiters keep their own contexts and may become the next winner after
+	// an error; only the successful identity fact is shared across calls.
+	var chainID *big.Int
+	var err error
+	if responseLimit > 0 {
+		bounded, ok := client.(upstream.BoundedIdentityProber)
+		if !ok {
+			err = upstream.ErrBoundedReadUnsupported
+		} else {
+			chainID, err = bounded.ChainIDBounded(ctx, responseLimit)
+		}
+	} else {
+		chainID, err = client.ChainID(ctx)
+	}
 	s.identityMu.Lock()
 	s.identityChecking = nil
 	defer close(checking)

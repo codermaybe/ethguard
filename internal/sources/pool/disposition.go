@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	upstream "github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -44,10 +45,11 @@ func DispositionFacts(exchange rpc.Exchange, answer rpc.AnswerSummary, callerErr
 	}
 	method := answer.Interpretation
 	local := errors.Is(err, rpc.ErrMemoryBudget) && exchange.HTTPStatus < 400
+	capability := errors.Is(err, upstream.ErrBoundedReadUnsupported)
 	completed := errors.Is(err, rpc.ErrDecisionComplete)
 	internal := method.State == rpc.InterpretationInternalFailure || errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrInvalidOutcome)
-	result := SourceDisposition{LocalExcluded: local || completed}
-	if local || completed || internal {
+	result := SourceDisposition{LocalExcluded: local || capability || completed}
+	if local || capability || completed || internal {
 		return result
 	}
 	result.VoteEligible = answer.Validate(exchange) == nil && exchange.Cause == nil && method.Cause == nil && (answer.Kind == rpc.AnswerResult || answer.Kind == rpc.AnswerProtocolError) && method.State != rpc.InterpretationExcluded
