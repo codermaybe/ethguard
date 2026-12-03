@@ -14,10 +14,8 @@ import (
 
 func memoryTestLimits() memoryBudgetLimits {
 	return memoryBudgetLimits{
-		preparationBytes: 4, preparationRequests: 4,
-		referenceBytes: 4, referenceExecutions: 2,
-		businessBytes: 4, captureBytes: 2, residentBytes: 2, controlBytes: 2,
-		businessWaiters: 2, businessWaitTimeout: time.Second,
+		callBytes: 4, callEntries: 4,
+		callWaiters: 2, callWaitTimeout: time.Second,
 	}
 }
 
@@ -31,234 +29,152 @@ func memoryTestBudget(t *testing.T, limits memoryBudgetLimits) *memoryBudget {
 	return budget
 }
 
-func memoryTestPreparation(t *testing.T, budget *memoryBudget, bytes uint64) *memoryLease {
+func memoryTestCall(t *testing.T, budget *memoryBudget, bytes uint64) *memoryLease {
 	t.Helper()
-	lease, err := budget.AcquirePreparation(t.Context(), bytes)
+	lease, err := budget.AcquireCall(t.Context(), bytes)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return lease
 }
 
+type memoryAcquisition struct {
+	lease *memoryLease
+	err   error
+}
+
+func memoryAcquireAsync(ctx context.Context, budget *memoryBudget, bytes uint64) <-chan memoryAcquisition {
+	done := make(chan memoryAcquisition, 1)
+	go func() {
+		lease, err := budget.AcquireCall(ctx, bytes)
+		done <- memoryAcquisition{lease: lease, err: err}
+	}()
+	return done
+}
+
 func memoryAssertIdle(t *testing.T, budget *memoryBudget) {
 	t.Helper()
-	s := budget.snapshot()
-	if s.used != 0 || s.waiters != 0 {
-		t.Fatalf("ledger still holds allocations/waiters: %+v", s)
-	}
-	for _, account := range []memoryAccount{s.preparation, s.reference, s.business, s.capture, s.resident, s.control} {
-		if account.used != 0 || account.slots != 0 {
-			t.Fatalf("account still holds bytes/slots: %+v", s)
-		}
+	if s := budget.snapshot(); s.used != 0 || s.entries != 0 || s.waiters != 0 {
+		t.Fatalf("ledger still holds reservations or entries: %+v", s)
 	}
 }
 
-func TestMemoryBudgetPreparationTransfersFullBusinessLeaseSequentially(t *testing.T) {
+func TestMemoryBudgetWholeCallsProgressWithoutUpgrade(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		limits := memoryTestLimits()
-		limits.preparationBytes, limits.preparationRequests = 2, 2
-		budget := memoryTestBudget(t, limits)
-		first := memoryTestPreparation(t, budget, 1)
-		second := memoryTestPreparation(t, budget, 1)
-		firstPointer := first
-		if err := first.AcquireBusiness(t.Context(), 4); err != nil {
-			t.Fatal(err)
-		}
-		if first != firstPointer {
-			t.Fatal("handoff replaced the lease")
-		}
-		s := budget.snapshot()
-		if s.business.used != 4 || s.preparation.used != 1 || s.preparation.slots != 1 || s.used != 5 || s.peak != 6 {
-			t.Fatalf("handoff charged a difference or skipped the full reservation overlap: %+v", s)
-		}
-		done := make(chan error, 1)
-		go func() { done <- second.AcquireBusiness(t.Context(), 4) }()
+		budget := memoryTestBudget(t, memoryTestLimits())
+		first := memoryTestCall(t, budget, 4)
+		done := memoryAcquireAsync(t.Context(), budget, 4)
 		synctest.Wait()
-		s = budget.snapshot()
-		if s.waiters != 1 || s.preparation.used != 1 || s.business.used != 4 {
-			t.Fatalf("waiting request lost preparation: %+v", s)
+		if s := budget.snapshot(); s.used != 4 || s.entries != 2 || s.waiters != 1 || s.peak != 4 {
+			t.Fatalf("queued call held bytes before whole-call admission: %+v", s)
 		}
 		first.Release()
 		synctest.Wait()
-		if err := <-done; err != nil {
-			t.Fatal(err)
+		second := <-done
+		if second.err != nil || second.lease == nil {
+			t.Fatalf("second whole call did not progress: %+v", second)
 		}
-		s = budget.snapshot()
-		if s.waiters != 0 || s.business.used != 4 || s.preparation.used != 0 || s.preparation.slots != 0 || s.business.peak != 4 || s.peakWaiters != 1 {
-			t.Fatalf("second request could not progress using the released business pool: %+v", s)
+		if s := budget.snapshot(); s.used != 4 || s.entries != 1 || s.waiters != 0 || s.peak != 4 || s.peakEntries != 2 || s.peakWaiters != 1 {
+			t.Fatalf("whole reservation handoff = %+v", s)
 		}
-		second.Release()
+		second.lease.Release()
 		memoryAssertIdle(t, budget)
 	})
 }
 
-func TestMemoryBudgetOversizeBusinessRejectsBothPreparationsImmediately(t *testing.T) {
+func TestMemoryBudgetImpossibleCallRejectsWithoutWaiting(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		limits := memoryTestLimits()
-		limits.preparationBytes, limits.preparationRequests, limits.businessBytes = 2, 2, 2
-		budget := memoryTestBudget(t, limits)
-		first := memoryTestPreparation(t, budget, 1)
-		second := memoryTestPreparation(t, budget, 1)
+		budget := memoryTestBudget(t, memoryTestLimits())
+		held := memoryTestCall(t, budget, 4)
 		before, start := budget.snapshot(), time.Now()
-		for _, lease := range []*memoryLease{first, second} {
-			if err := lease.AcquireBusiness(t.Context(), 4); !errors.Is(err, rpc.ErrMemoryBudget) {
-				t.Fatalf("oversize lease = %v", err)
+		for _, amount := range []uint64{0, 5, math.MaxUint64} {
+			if lease, err := budget.AcquireCall(t.Context(), amount); lease != nil || !errors.Is(err, rpc.ErrMemoryBudget) {
+				t.Fatalf("impossible reservation %d = %p, %v", amount, lease, err)
 			}
 		}
 		if got := budget.snapshot(); got != before || !time.Now().Equal(start) {
-			t.Fatalf("impossible leases entered the queue or changed preparation: before=%+v after=%+v", before, got)
+			t.Fatalf("impossible call waited or changed accounting: before=%+v after=%+v", before, got)
 		}
-		first.Release()
-		second.Release()
+		held.Release()
 		memoryAssertIdle(t, budget)
 	})
 }
 
-func TestMemoryBudgetPreparationAdmissionIsAtomicAndNonblocking(t *testing.T) {
-	for _, requestBound := range []bool{false, true} {
-		t.Run(map[bool]string{false: "bytes", true: "request-count"}[requestBound], func(t *testing.T) {
+func TestMemoryBudgetEntryLimitCoversAdmittedAndWaitingCalls(t *testing.T) {
+	t.Run("admitted-with-spare-bytes", func(t *testing.T) {
+		limits := memoryTestLimits()
+		limits.callEntries = 1
+		budget := memoryTestBudget(t, limits)
+		held := memoryTestCall(t, budget, 1)
+		before := budget.snapshot()
+		if lease, err := budget.AcquireCall(t.Context(), 1); lease != nil || !errors.Is(err, errMemoryEntryFull) || !errors.Is(err, rpc.ErrMemoryBudget) || budget.snapshot() != before {
+			t.Fatalf("spare bytes bypassed entry bound: %p, %v, %+v", lease, err, budget.snapshot())
+		}
+		held.Release()
+		memoryAssertIdle(t, budget)
+	})
+	t.Run("waiting-with-spare-queue", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
 			limits := memoryTestLimits()
-			limits.preparationBytes = 2
-			if requestBound {
-				limits.preparationRequests = 1
-			}
+			limits.callEntries = 2
 			budget := memoryTestBudget(t, limits)
-			held := memoryTestPreparation(t, budget, 1)
-			amount := uint64(2)
-			if requestBound {
-				amount = 1
+			held := memoryTestCall(t, budget, 4)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := memoryAcquireAsync(ctx, budget, 4)
+			synctest.Wait()
+			before, start := budget.snapshot(), time.Now()
+			if lease, err := budget.AcquireCall(t.Context(), 1); lease != nil || !errors.Is(err, errMemoryEntryFull) || budget.snapshot() != before || !time.Now().Equal(start) {
+				t.Fatalf("queue bypassed total entry bound: %p, %v, %+v", lease, err, budget.snapshot())
 			}
-			before := budget.snapshot()
-			lease, err := budget.AcquirePreparation(t.Context(), amount)
-			if lease != nil || !errors.Is(err, rpc.ErrMemoryBudget) || budget.snapshot() != before {
-				t.Fatalf("partial preparation reservation: lease=%p err=%v snapshot=%+v", lease, err, budget.snapshot())
+			cancel()
+			synctest.Wait()
+			if result := <-done; result.lease != nil || !errors.Is(result.err, context.Canceled) {
+				t.Fatalf("queued cancellation = %+v", result)
+			}
+			if s := budget.snapshot(); s.entries != 1 || s.used != 4 || s.waiters != 0 {
+				t.Fatalf("failed admission retained an entry: %+v", s)
 			}
 			held.Release()
 			memoryAssertIdle(t, budget)
 		})
-	}
-}
-
-func TestMemoryBudgetReferenceBytesAndSlotsReserveAtomically(t *testing.T) {
-	for _, slotBound := range []bool{false, true} {
-		t.Run(map[bool]string{false: "bytes", true: "execution-slots"}[slotBound], func(t *testing.T) {
-			limits := memoryTestLimits()
-			if slotBound {
-				limits.referenceExecutions = 1
-			}
-			budget := memoryTestBudget(t, limits)
-			first := memoryTestPreparation(t, budget, 1)
-			second := memoryTestPreparation(t, budget, 1)
-			amount := uint64(3)
-			if slotBound {
-				amount = 1
-			}
-			ref, err := first.AcquireReference(t.Context(), amount)
-			if err != nil {
-				t.Fatal(err)
-			}
-			before := budget.snapshot()
-			rejected, err := second.AcquireReference(t.Context(), 2)
-			if rejected != nil || !errors.Is(err, rpc.ErrMemoryBudget) || budget.snapshot() != before {
-				t.Fatalf("reference reserved only one dimension: %v, %+v", err, budget.snapshot())
-			}
-			if err := first.AcquireBusiness(t.Context(), 4); !errors.Is(err, errMemoryLeaseState) {
-				t.Fatalf("business waited while holding reference: %v", err)
-			}
-			ref.Release()
-			ref, err = second.AcquireReference(t.Context(), 2)
-			if err != nil {
-				t.Fatal(err)
-			}
-			// Reference evidence belongs to still-live preparation after its
-			// transient owner is released. No preparation is returned here.
-			ref.Release()
-			if s := budget.snapshot(); s.preparation.used != 2 || s.reference.used != 0 || s.reference.slots != 0 || s.waiters != 0 {
-				t.Fatalf("reference handoff changed preparation: %+v", s)
-			}
-			first.Release()
-			second.Release()
-			memoryAssertIdle(t, budget)
-		})
-	}
-}
-
-func TestMemoryBudgetFixedAccountsDoNotBorrow(t *testing.T) {
-	budget := memoryTestBudget(t, memoryTestLimits())
-	for _, acquire := range []func(context.Context, uint64) (*memoryLease, error){budget.AcquireCapture, budget.AcquireResident, budget.AcquireControl} {
-		before := budget.snapshot()
-		lease, err := acquire(t.Context(), 3)
-		if lease != nil || !errors.Is(err, rpc.ErrMemoryBudget) || budget.snapshot() != before {
-			t.Fatalf("account borrowed spare capacity: %v, %+v", err, budget.snapshot())
-		}
-	}
-	capture, err := budget.AcquireCapture(t.Context(), 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resident, err := budget.AcquireResident(t.Context(), 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	control, err := budget.AcquireControl(t.Context(), 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A saturated optional capture account cannot reduce core admission.
-	preparation := memoryTestPreparation(t, budget, 1)
-	if err := preparation.AcquireBusiness(t.Context(), 4); err != nil {
-		t.Fatal(err)
-	}
-	s := budget.snapshot()
-	if s.used != 10 || s.capture.used != 2 || s.resident.used != 2 || s.control.used != 2 || s.business.used != 4 {
-		t.Fatalf("account totals = %+v", s)
-	}
-	for _, lease := range []*memoryLease{capture, resident, control, preparation} {
-		lease.Release()
-	}
-	memoryAssertIdle(t, budget)
+	})
 }
 
 func TestMemoryBudgetQueueIsBoundedAndReusesCanceledEntry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		limits := memoryTestLimits()
-		limits.businessWaiters = 1
+		limits.callWaiters = 1
 		budget := memoryTestBudget(t, limits)
-		held := memoryTestPreparation(t, budget, 1)
-		if err := held.AcquireBusiness(t.Context(), 4); err != nil {
-			t.Fatal(err)
-		}
-		waiting := memoryTestPreparation(t, budget, 1)
-		next := memoryTestPreparation(t, budget, 1)
+		held := memoryTestCall(t, budget, 4)
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		done := make(chan error, 1)
-		go func() { done <- waiting.AcquireBusiness(ctx, 4) }()
+		done := memoryAcquireAsync(ctx, budget, 4)
 		synctest.Wait()
 		before := budget.snapshot()
-		if err := next.AcquireBusiness(t.Context(), 4); !errors.Is(err, errMemoryWaitQueueFull) || !errors.Is(err, rpc.ErrMemoryBudget) || budget.snapshot() != before {
-			t.Fatalf("queue did not reject before allocation: %v, %+v", err, budget.snapshot())
+		if lease, err := budget.AcquireCall(t.Context(), 4); lease != nil || !errors.Is(err, errMemoryWaitQueueFull) || !errors.Is(err, rpc.ErrMemoryBudget) || budget.snapshot() != before {
+			t.Fatalf("full queue admitted another caller: %p, %v, %+v", lease, err, budget.snapshot())
 		}
 		cancel()
 		synctest.Wait()
-		if err := <-done; !errors.Is(err, context.Canceled) || errors.Is(err, rpc.ErrMemoryBudget) {
-			t.Fatalf("cancel = %v", err)
+		if result := <-done; result.lease != nil || !errors.Is(result.err, context.Canceled) || errors.Is(result.err, rpc.ErrMemoryBudget) {
+			t.Fatalf("cancel = %+v", result)
 		}
-		if s := budget.snapshot(); s.waiters != 0 || s.preparation.used != 2 {
-			t.Fatalf("cancellation released delivery storage: %+v", s)
+		if s := budget.snapshot(); s.waiters != 0 || s.entries != 1 || s.used != 4 {
+			t.Fatalf("waiting cancellation changed admitted storage: %+v", s)
 		}
-		go func() { done <- next.AcquireBusiness(t.Context(), 4) }()
+		done = memoryAcquireAsync(t.Context(), budget, 4)
 		synctest.Wait()
 		if budget.snapshot().waiters != 1 {
 			t.Fatal("canceled queue entry was not reusable")
 		}
 		held.Release()
 		synctest.Wait()
-		if err := <-done; err != nil {
-			t.Fatal(err)
+		next := <-done
+		if next.err != nil || next.lease == nil {
+			t.Fatalf("replacement admission = %+v", next)
 		}
-		next.Release()
-		waiting.Release()
+		next.lease.Release()
 		memoryAssertIdle(t, budget)
 	})
 }
@@ -266,40 +182,33 @@ func TestMemoryBudgetQueueIsBoundedAndReusesCanceledEntry(t *testing.T) {
 func TestMemoryBudgetQueueFIFOAndHeadCancellation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		budget := memoryTestBudget(t, memoryTestLimits())
-		held := memoryTestPreparation(t, budget, 1)
-		if err := held.AcquireBusiness(t.Context(), 4); err != nil {
-			t.Fatal(err)
-		}
-		first := memoryTestPreparation(t, budget, 1)
-		second := memoryTestPreparation(t, budget, 1)
+		firstHeld := memoryTestCall(t, budget, 2)
+		secondHeld := memoryTestCall(t, budget, 2)
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		firstDone, secondDone := make(chan error, 1), make(chan error, 1)
-		go func() { firstDone <- first.AcquireBusiness(ctx, 4) }()
+		firstDone := memoryAcquireAsync(ctx, budget, 4)
 		synctest.Wait()
-		go func() { secondDone <- second.AcquireBusiness(t.Context(), 2) }()
+		secondDone := memoryAcquireAsync(t.Context(), budget, 2)
 		synctest.Wait()
-		if err := held.Shrink(2); err != nil {
-			t.Fatal(err)
-		}
+		firstHeld.Release()
 		synctest.Wait()
-		if s := budget.snapshot(); s.waiters != 2 || s.business.used != 2 {
-			t.Fatalf("smaller follower bypassed the queue head: %+v", s)
+		if s := budget.snapshot(); s.waiters != 2 || s.used != 2 || s.entries != 3 {
+			t.Fatalf("smaller follower bypassed queue head: %+v", s)
 		}
 		cancel()
 		synctest.Wait()
-		if err := <-firstDone; !errors.Is(err, context.Canceled) {
-			t.Fatalf("head cancel = %v", err)
+		if result := <-firstDone; result.lease != nil || !errors.Is(result.err, context.Canceled) {
+			t.Fatalf("head cancel = %+v", result)
 		}
-		if err := <-secondDone; err != nil {
-			t.Fatal(err)
+		second := <-secondDone
+		if second.err != nil || second.lease == nil {
+			t.Fatalf("follower admission = %+v", second)
 		}
-		if s := budget.snapshot(); s.waiters != 0 || s.business.used != 4 || s.preparation.used != 1 {
+		if s := budget.snapshot(); s.waiters != 0 || s.used != 4 || s.entries != 2 {
 			t.Fatalf("head removal did not wake follower: %+v", s)
 		}
-		held.Release()
-		first.Release()
-		second.Release()
+		secondHeld.Release()
+		second.lease.Release()
 		memoryAssertIdle(t, budget)
 	})
 }
@@ -317,16 +226,15 @@ func TestMemoryBudgetCallerDeadlineAndInternalWaitTimeoutDiffer(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				limits := memoryTestLimits()
-				limits.businessWaitTimeout = 10 * time.Millisecond
+				limits.callWaitTimeout = 10 * time.Millisecond
 				budget := memoryTestBudget(t, limits)
-				held := memoryTestPreparation(t, budget, 1)
-				if err := held.AcquireBusiness(t.Context(), 4); err != nil {
-					t.Fatal(err)
-				}
-				waiting := memoryTestPreparation(t, budget, 1)
+				held := memoryTestCall(t, budget, 4)
 				ctx, cancel := context.WithTimeout(t.Context(), test.callerDeadline)
 				defer cancel()
-				err := waiting.AcquireBusiness(ctx, 4)
+				lease, err := budget.AcquireCall(ctx, 4)
+				if lease != nil {
+					t.Fatal("timed out call acquired a reservation")
+				}
 				if test.callerWins {
 					if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, rpc.ErrMemoryBudget) {
 						t.Fatalf("caller deadline = %v", err)
@@ -335,18 +243,17 @@ func TestMemoryBudgetCallerDeadlineAndInternalWaitTimeoutDiffer(t *testing.T) {
 					if !errors.Is(err, errMemoryWaitTimeout) || !errors.Is(err, rpc.ErrMemoryBudget) || errors.Is(err, context.DeadlineExceeded) {
 						t.Fatalf("internal wait timeout = %v", err)
 					}
-					// A committed resource timeout is not rewritten by a later
-					// caller deadline at an outer delivery stage.
+					// A committed queue timeout remains a resource cause when
+					// the caller's later deadline becomes visible.
 					time.Sleep(10 * time.Millisecond)
 					if !errors.Is(err, errMemoryWaitTimeout) {
 						t.Fatalf("timeout cause changed: %v", err)
 					}
 				}
-				if s := budget.snapshot(); s.waiters != 0 || s.preparation.used != 1 || s.business.used != 4 {
-					t.Fatalf("timeout released live storage: %+v", s)
+				if s := budget.snapshot(); s.waiters != 0 || s.entries != 1 || s.used != 4 {
+					t.Fatalf("timeout changed admitted storage: %+v", s)
 				}
 				held.Release()
-				waiting.Release()
 				memoryAssertIdle(t, budget)
 			})
 		})
@@ -356,61 +263,38 @@ func TestMemoryBudgetCallerDeadlineAndInternalWaitTimeoutDiffer(t *testing.T) {
 func TestMemoryBudgetExpiredWaitDoesNotTakeReadyCapacity(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		limits := memoryTestLimits()
-		limits.businessWaitTimeout = 10 * time.Millisecond
+		limits.callWaitTimeout = 10 * time.Millisecond
 		budget := memoryTestBudget(t, limits)
-		held := memoryTestPreparation(t, budget, 1)
-		if err := held.AcquireBusiness(t.Context(), 4); err != nil {
-			t.Fatal(err)
-		}
-		waiting := memoryTestPreparation(t, budget, 1)
-		go func() { time.Sleep(limits.businessWaitTimeout); held.Release() }()
-		err := waiting.AcquireBusiness(t.Context(), 4)
+		held := memoryTestCall(t, budget, 4)
+		go func() { time.Sleep(limits.callWaitTimeout); held.Release() }()
+		lease, err := budget.AcquireCall(t.Context(), 4)
 		synctest.Wait()
-		if !errors.Is(err, errMemoryWaitTimeout) {
-			t.Fatalf("ready capacity bypassed the queue deadline: %v", err)
+		if lease != nil || !errors.Is(err, errMemoryWaitTimeout) {
+			t.Fatalf("ready capacity bypassed queue deadline: %p, %v", lease, err)
 		}
-		if s := budget.snapshot(); s.business.used != 0 || s.preparation.used != 1 || s.waiters != 0 {
-			t.Fatalf("expired request acquired capacity: %+v", s)
-		}
-		waiting.Release()
 		memoryAssertIdle(t, budget)
 	})
 }
 
-func TestMemoryBudgetCancellationWinsAlreadyReadyGrantAndClosure(t *testing.T) {
+func TestMemoryBudgetCancellationWinsReadyCapacityAndClosure(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		budget := memoryTestBudget(t, memoryTestLimits())
-		held := memoryTestPreparation(t, budget, 1)
-		if err := held.AcquireBusiness(t.Context(), 4); err != nil {
-			t.Fatal(err)
-		}
-		waiting := memoryTestPreparation(t, budget, 1)
+		held := memoryTestCall(t, budget, 4)
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		done := make(chan error, 1)
-		go func() { done <- waiting.AcquireBusiness(ctx, 4) }()
+		done := memoryAcquireAsync(ctx, budget, 4)
 		synctest.Wait()
 		cancel()
 		held.Release()
 		budget.Close()
 		synctest.Wait()
-		if err := <-done; !errors.Is(err, context.Canceled) || errors.Is(err, rpc.ErrMemoryBudget) {
-			t.Fatalf("caller did not take precedence: %v", err)
+		if result := <-done; result.lease != nil || !errors.Is(result.err, context.Canceled) || errors.Is(result.err, rpc.ErrMemoryBudget) {
+			t.Fatalf("caller did not take precedence: %+v", result)
 		}
 		before := budget.snapshot()
-		if _, err := budget.AcquirePreparation(ctx, math.MaxUint64); !errors.Is(err, context.Canceled) {
-			t.Fatalf("closed/oversize bypassed context: %v", err)
+		if lease, err := budget.AcquireCall(ctx, math.MaxUint64); lease != nil || !errors.Is(err, context.Canceled) || budget.snapshot() != before {
+			t.Fatalf("closed or oversize admission bypassed cancellation: %p, %v", lease, err)
 		}
-		if err := waiting.AcquireBusiness(ctx, math.MaxUint64); !errors.Is(err, context.Canceled) {
-			t.Fatalf("business ignored context: %v", err)
-		}
-		if _, err := waiting.AcquireReference(ctx, math.MaxUint64); !errors.Is(err, context.Canceled) {
-			t.Fatalf("reference ignored context: %v", err)
-		}
-		if budget.snapshot() != before {
-			t.Fatal("canceled rejection changed the ledger")
-		}
-		waiting.Release()
 		memoryAssertIdle(t, budget)
 	})
 }
@@ -419,14 +303,9 @@ func TestMemoryBudgetCancellationGrantRaceDoesNotLeak(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		budget := memoryTestBudget(t, memoryTestLimits())
 		for range 64 {
-			held := memoryTestPreparation(t, budget, 1)
-			if err := held.AcquireBusiness(t.Context(), 4); err != nil {
-				t.Fatal(err)
-			}
-			waiting := memoryTestPreparation(t, budget, 1)
+			held := memoryTestCall(t, budget, 4)
 			ctx, cancel := context.WithCancel(t.Context())
-			result := make(chan error, 1)
-			go func() { result <- waiting.AcquireBusiness(ctx, 4) }()
+			done := memoryAcquireAsync(ctx, budget, 4)
 			synctest.Wait()
 			start := make(chan struct{})
 			var workers sync.WaitGroup
@@ -436,80 +315,36 @@ func TestMemoryBudgetCancellationGrantRaceDoesNotLeak(t *testing.T) {
 			close(start)
 			workers.Wait()
 			synctest.Wait()
-			err := <-result
-			if err != nil && !errors.Is(err, context.Canceled) {
-				t.Fatalf("grant/cancel race = %v", err)
-			}
-			// Whichever event linearized first, exactly this handle still
-			// owns either preparation or business until its explicit cleanup.
+			result := <-done
 			s := budget.snapshot()
-			if err == nil {
-				if s.business.used != 4 || s.preparation.used != 0 {
-					t.Fatalf("granted lease was released by cancellation: %+v", s)
+			if result.err == nil {
+				if result.lease == nil || s.used != 4 || s.entries != 1 || s.waiters != 0 {
+					t.Fatalf("cancellation refunded granted call: result=%+v ledger=%+v", result, s)
 				}
-			} else if s.business.used != 0 || s.preparation.used != 1 {
-				t.Fatalf("canceled acquisition lost preparation: %+v", s)
+				result.lease.Release()
+				result.lease.Release()
+			} else if result.lease != nil || !errors.Is(result.err, context.Canceled) {
+				t.Fatalf("grant/cancel race = %+v", result)
 			}
-			waiting.Release()
-			waiting.Release()
 			memoryAssertIdle(t, budget)
 		}
 	})
 }
 
-func TestMemoryBudgetShrinkRejectsGrowthAndPreservesSlots(t *testing.T) {
-	budget := memoryTestBudget(t, memoryTestLimits())
-	preparation := memoryTestPreparation(t, budget, 2)
-	ref, err := preparation.AcquireReference(t.Context(), 3)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, lease := range []*memoryLease{preparation, ref} {
-		before := budget.snapshot()
-		if err := lease.Shrink(math.MaxUint64); !errors.Is(err, errMemoryLeaseGrowth) || budget.snapshot() != before {
-			t.Fatalf("growth modified ledger: %v, %+v", err, budget.snapshot())
-		}
-		if err := lease.Shrink(0); err != nil {
-			t.Fatal(err)
-		}
-	}
-	s := budget.snapshot()
-	if s.used != 0 || s.preparation.slots != 1 || s.reference.slots != 1 || s.preparation.peak != 2 || s.reference.peak != 3 {
-		t.Fatalf("shrink released slots or erased peaks: %+v", s)
-	}
-	ref.Release()
-	ref.Release()
-	preparation.Release()
-	before := budget.snapshot()
-	if err := preparation.Shrink(0); !errors.Is(err, errMemoryLeaseState) || budget.snapshot() != before {
-		t.Fatalf("released lease changed accounting: %v", err)
-	}
-	memoryAssertIdle(t, budget)
-}
-
-func TestMemoryBudgetCloseDoesNotReleaseInFlightOrPendingDelivery(t *testing.T) {
+func TestMemoryBudgetCloseDoesNotReleaseLiveCall(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		budget := memoryTestBudget(t, memoryTestLimits())
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		business := memoryTestPreparation(t, budget, 1)
-		if err := business.AcquireBusiness(ctx, 4); err != nil {
-			t.Fatal(err)
-		}
-		preparation := memoryTestPreparation(t, budget, 1)
-		reference, err := preparation.AcquireReference(ctx, 2)
+		held, err := budget.AcquireCall(ctx, 4)
 		if err != nil {
 			t.Fatal(err)
 		}
-		waiting := memoryTestPreparation(t, budget, 1)
-		result := make(chan error, 1)
-		go func() { result <- waiting.AcquireBusiness(t.Context(), 4) }()
+		waiting := memoryAcquireAsync(t.Context(), budget, 4)
 		synctest.Wait()
 		before := budget.snapshot()
-		// The task reports a result, observes source cancellation, and then
-		// remains blocked in cleanup with its charged references still live.
-		// Close must leave those bytes to this last owner, not return them
-		// when either of the first two events becomes visible.
+		// Result formation and cancellation occur while the owner still
+		// retains charged objects. Only its actual cleanup may release them.
 		ready, canceled := make(chan struct{}), make(chan struct{})
 		allowCleanup, cleaned := make(chan struct{}), make(chan struct{})
 		go func() {
@@ -517,177 +352,134 @@ func TestMemoryBudgetCloseDoesNotReleaseInFlightOrPendingDelivery(t *testing.T) 
 			<-ctx.Done()
 			close(canceled)
 			<-allowCleanup
-			reference.Release()
-			business.Release()
+			held.Release()
 			close(cleaned)
 		}()
 		<-ready
 		if budget.snapshot() != before {
-			t.Fatal("result formation returned capacity before task cleanup")
+			t.Fatal("result formation returned capacity before cleanup")
 		}
 		cancel()
 		<-canceled
 		if budget.snapshot() != before {
-			t.Fatal("source cancellation returned capacity before task cleanup")
+			t.Fatal("cancellation returned capacity before cleanup")
 		}
 		budget.Close()
 		budget.Close()
 		synctest.Wait()
-		if err := <-result; !errors.Is(err, errMemoryBudgetClosed) {
-			t.Fatalf("close did not wake business wait: %v", err)
+		if result := <-waiting; result.lease != nil || !errors.Is(result.err, errMemoryBudgetClosed) {
+			t.Fatalf("close did not wake admission wait: %+v", result)
 		}
 		after := budget.snapshot()
-		if !after.closed || after.waiters != 0 || after.used != before.used || after.business != before.business || after.preparation != before.preparation || after.reference != before.reference {
-			t.Fatalf("close reclaimed live memory: before=%+v after=%+v", before, after)
+		if !after.closed || after.waiters != 0 || after.used != 4 || after.entries != 1 || after.peak != before.peak {
+			t.Fatalf("close reclaimed live reservation: before=%+v after=%+v", before, after)
 		}
-		if _, err := budget.AcquirePreparation(t.Context(), 1); !errors.Is(err, errMemoryBudgetClosed) {
-			t.Fatalf("closed admission = %v", err)
+		if lease, err := budget.AcquireCall(t.Context(), 1); lease != nil || !errors.Is(err, errMemoryBudgetClosed) {
+			t.Fatalf("closed admission = %p, %v", lease, err)
 		}
-		preparation.Release()
-		if s := budget.snapshot(); s.reference.used != 2 || s.reference.slots != 1 {
-			t.Fatalf("parent release freed in-flight child: %+v", s)
-		}
-		// Only the last owner, after actual task cleanup, returns its bytes.
 		close(allowCleanup)
 		<-cleaned
-		if s := budget.snapshot(); s.used != 1 || s.preparation.used != 1 {
-			t.Fatalf("task cleanup released pending rejection delivery: %+v", s)
-		}
-		waiting.Release()
 		memoryAssertIdle(t, budget)
 	})
 }
 
-func TestMemoryBudgetExplicitReleaseWakesItsBusinessWaiter(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		budget := memoryTestBudget(t, memoryTestLimits())
-		held := memoryTestPreparation(t, budget, 1)
-		if err := held.AcquireBusiness(t.Context(), 4); err != nil {
-			t.Fatal(err)
+func TestMemoryBudgetRejectsZeroOrInvalidPolicy(t *testing.T) {
+	for _, limits := range []memoryBudgetLimits{
+		{},
+		{callEntries: 1},
+		{callBytes: 1},
+		{callBytes: 1, callEntries: -1},
+		{callBytes: 1, callEntries: 1, callWaiters: -1},
+		{callBytes: 1, callEntries: 1, callWaiters: 1},
+		{callBytes: 1, callEntries: 1, callWaitTimeout: -time.Nanosecond},
+	} {
+		if budget, err := newMemoryBudget(limits); budget != nil || err == nil {
+			t.Fatalf("invalid policy = %+v: %p, %v", limits, budget, err)
 		}
-		waiting := memoryTestPreparation(t, budget, 1)
-		result := make(chan error, 1)
-		go func() { result <- waiting.AcquireBusiness(t.Context(), 4) }()
-		synctest.Wait()
-		waiting.Release()
-		synctest.Wait()
-		if err := <-result; !errors.Is(err, errMemoryLeaseState) {
-			t.Fatalf("released wait returned %v", err)
+	}
+}
+
+func TestMemoryBudgetDisabledQueueFailsImmediately(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		limits := memoryTestLimits()
+		limits.callWaiters, limits.callWaitTimeout = 0, 0
+		budget := memoryTestBudget(t, limits)
+		held := memoryTestCall(t, budget, 4)
+		before, start := budget.snapshot(), time.Now()
+		if lease, err := budget.AcquireCall(t.Context(), 1); lease != nil || !errors.Is(err, errMemoryWaitQueueFull) || budget.snapshot() != before || !time.Now().Equal(start) {
+			t.Fatalf("disabled queue waited or changed ledger: %p, %v, %+v", lease, err, budget.snapshot())
 		}
 		held.Release()
 		memoryAssertIdle(t, budget)
 	})
 }
 
-func TestMemoryBudgetRejectsOverflowAndInvalidQueueLimits(t *testing.T) {
-	for _, limits := range []memoryBudgetLimits{
-		{preparationBytes: math.MaxUint64, businessBytes: 1},
-		{referenceBytes: math.MaxUint64, controlBytes: 1},
-		{captureBytes: math.MaxUint64, residentBytes: 1},
-	} {
-		if budget, err := newMemoryBudget(limits); budget != nil || !errors.Is(err, errMemoryBudgetOverflow) {
-			t.Fatalf("overflow = %p, %v", budget, err)
-		}
-	}
-	for _, limits := range []memoryBudgetLimits{
-		{businessWaiters: -1, businessWaitTimeout: time.Second},
-		{businessWaiters: 1},
-		{businessWaitTimeout: -time.Nanosecond},
-	} {
-		if budget, err := newMemoryBudget(limits); budget != nil || err == nil {
-			t.Fatalf("invalid wait configuration = %p, %v", budget, err)
-		}
-	}
-	// Large limits are accounting values, never preallocation sizes. This
-	// covers the uint64 edge without allocating a payload or an enormous queue.
+func TestMemoryBudgetUint64CapacityDoesNotOverflow(t *testing.T) {
+	// These are accounting limits, not allocations of payload bytes or entries.
 	budget := memoryTestBudget(t, memoryBudgetLimits{
-		preparationBytes: 1, preparationRequests: math.MaxUint64,
-		businessBytes:   math.MaxUint64 - 1,
-		businessWaiters: int(^uint(0) >> 1), businessWaitTimeout: time.Duration(math.MaxInt64),
+		callBytes: math.MaxUint64, callEntries: int(^uint(0) >> 1),
 	})
-	lease := memoryTestPreparation(t, budget, 1)
-	if err := lease.AcquireBusiness(t.Context(), math.MaxUint64-1); err != nil {
-		t.Fatal(err)
+	first := memoryTestCall(t, budget, math.MaxUint64-1)
+	second := memoryTestCall(t, budget, 1)
+	before := budget.snapshot()
+	if before.used != math.MaxUint64 || before.peak != math.MaxUint64 || before.entries != 2 {
+		t.Fatalf("edge admission overflowed: %+v", before)
 	}
-	s := budget.snapshot()
-	if s.used != math.MaxUint64-1 || s.peak != math.MaxUint64 || s.business.used != math.MaxUint64-1 {
-		t.Fatalf("edge transfer overflowed: %+v", s)
+	if lease, err := budget.AcquireCall(t.Context(), 1); lease != nil || !errors.Is(err, rpc.ErrMemoryBudget) || budget.snapshot() != before {
+		t.Fatalf("saturated capacity overflowed: %p, %v, %+v", lease, err, budget.snapshot())
 	}
-	before := s
-	if err := lease.Shrink(math.MaxUint64); !errors.Is(err, errMemoryLeaseGrowth) || budget.snapshot() != before {
-		t.Fatalf("edge growth changed balance: %v", err)
-	}
-	if err := lease.Shrink(1); err != nil {
-		t.Fatal(err)
-	}
-	lease.Release()
-	lease.Release()
+	first.Release()
+	first.Release()
+	second.Release()
 	memoryAssertIdle(t, budget)
-
-	budget = memoryTestBudget(t, memoryBudgetLimits{captureBytes: math.MaxUint64})
-	capture, err := budget.AcquireCapture(t.Context(), math.MaxUint64)
-	if err != nil {
-		t.Fatal(err)
-	}
-	before = budget.snapshot()
-	if extra, err := budget.AcquireCapture(t.Context(), 1); extra != nil || !errors.Is(err, rpc.ErrMemoryBudget) || budget.snapshot() != before {
-		t.Fatalf("saturated account overflowed: %v, %+v", err, budget.snapshot())
-	}
-	if err := capture.Shrink(math.MaxUint64 - 1); err != nil {
-		t.Fatal(err)
-	}
-	extra, err := budget.AcquireCapture(t.Context(), 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s := budget.snapshot(); s.used != math.MaxUint64 || s.capture.peak != math.MaxUint64 {
-		t.Fatalf("edge reuse overflowed: %+v", s)
-	}
-	capture.Release()
-	extra.Release()
+	whole := memoryTestCall(t, budget, math.MaxUint64)
+	whole.Release()
 	memoryAssertIdle(t, budget)
 }
 
-func TestMemoryBudgetZeroAccountsAndDisabledWaitQueue(t *testing.T) {
-	budget := memoryTestBudget(t, memoryBudgetLimits{})
-	for _, acquire := range []func(context.Context, uint64) (*memoryLease, error){budget.AcquirePreparation, budget.AcquireCapture, budget.AcquireResident, budget.AcquireControl} {
-		for _, amount := range []uint64{0, 1, math.MaxUint64} {
-			if lease, err := acquire(t.Context(), amount); lease != nil || !errors.Is(err, rpc.ErrMemoryBudget) {
-				t.Fatalf("disabled/zero reservation = %p, %v", lease, err)
-			}
-		}
-	}
-	memoryAssertIdle(t, budget)
+func TestMemoryBudgetConcurrentCallsStayWithinLimits(t *testing.T) {
 	limits := memoryTestLimits()
-	limits.businessWaiters, limits.businessWaitTimeout = 0, 0
-	budget = memoryTestBudget(t, limits)
-	held := memoryTestPreparation(t, budget, 1)
-	if err := held.AcquireBusiness(t.Context(), 4); err != nil {
-		t.Fatal(err)
+	limits.callBytes, limits.callEntries = 8, 4
+	limits.callWaiters, limits.callWaitTimeout = 0, 0
+	budget := memoryTestBudget(t, limits)
+	start := make(chan struct{})
+	var workers sync.WaitGroup
+	for worker := range 16 {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			<-start
+			for range 64 {
+				lease, err := budget.AcquireCall(t.Context(), uint64(worker%3+1))
+				if err != nil && !errors.Is(err, rpc.ErrMemoryBudget) {
+					t.Errorf("concurrent admission = %v", err)
+				}
+				if s := budget.snapshot(); s.used > limits.callBytes || s.entries > limits.callEntries || s.entries < 0 || s.waiters != 0 {
+					t.Errorf("concurrent limits exceeded: %+v", s)
+				}
+				if lease != nil {
+					lease.Release()
+				}
+			}
+		}()
 	}
-	waiting := memoryTestPreparation(t, budget, 1)
-	if err := waiting.AcquireBusiness(t.Context(), 4); !errors.Is(err, errMemoryWaitQueueFull) || budget.snapshot().peakWaiters != 0 {
-		t.Fatalf("disabled queue waited: %v", err)
-	}
-	held.Release()
-	waiting.Release()
+	close(start)
+	workers.Wait()
 	memoryAssertIdle(t, budget)
+	if s := budget.snapshot(); s.peak == 0 || s.peak > limits.callBytes || s.peakEntries > limits.callEntries {
+		t.Fatalf("concurrent peaks = %+v", s)
+	}
 }
 
-func TestMemoryBudgetConcurrentReleaseAndShrinkAreIdempotent(t *testing.T) {
+func TestMemoryBudgetConcurrentReleaseIsIdempotent(t *testing.T) {
 	budget := memoryTestBudget(t, memoryTestLimits())
-	lease := memoryTestPreparation(t, budget, 1)
-	if err := lease.AcquireBusiness(t.Context(), 4); err != nil {
-		t.Fatal(err)
-	}
+	lease := memoryTestCall(t, budget, 4)
 	var workers sync.WaitGroup
 	for range 8 {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			if err := lease.Shrink(1); err != nil && !errors.Is(err, errMemoryLeaseState) {
-				t.Errorf("concurrent shrink = %v", err)
-			}
+			lease.Release()
 			lease.Release()
 		}()
 	}
