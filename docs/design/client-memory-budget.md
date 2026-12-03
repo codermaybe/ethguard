@@ -159,6 +159,32 @@ $$\text{Lease}(req) = P(req) + W \cdot \text{Recv}(req) + D \cdot \text{Decode}(
 - **接收前限制**必须覆盖业务读、Bind、叔块及其他同源依赖。方法声明上限，传输在受控接收过程中执行；拿到完整响应后再检查字节数仅是准入检查，不构成接收内存上界。父工作区跨依赖 I/O 存活的重叠继续计入 `Dep`。
 - **成本闭合重点**包括请求序列化瞬态、JSON-RPC 信封的重复字段和未知错误字段、解析缓冲、错误摘要、方法对象解码、typed 构造及结果/capture 复制。共享候选之外仍存活的错误能力和原始 `error.data` 按 §3.2 计费。自定义 marshaler 的任意分配边界按 §6.4 处理，未裁决前不能借用固定系数宣称覆盖。
 
+**成本盘点检查点（2026-12-03）。** 当前已经识别下列分配窗口，尚无方法完成“容量证明 + 实际根租约”的闭环。表格是接续清单，不是已支持能力表；内部验证先从 native `ChainID` 的无参考、无依赖 Strict 路径开始，再覆盖 Local、Median、参考和对象/依赖路径，不缩减 HTTP 里程碑的最终范围。
+
+共同接收成本至少包含：每源请求编码的 params/header/final request 重叠、仍存活的请求体、HTTP 正文增长、信封已识别字段、协议错误/错误摘要和公开错误快照。`BodyReadCost(B)=3×(B+1)` 只覆盖正文 reader 的 byte buffers，不能代表完整 `Recv`；非 2xx 还存在独立 4 KiB 状态正文 allowance。业务本地上限不能放宽调用方配置的 transport ceiling。信封解析不自动继承方法结果的 `jsonsafe` 深度/键数限制；重复字段、大小写别名和错误检查顺序必须按现有 wire 合同处理。
+
+| 方法族与实际所有者 | 主要准备 / 解码 / 留存与交付窗口 | 尚待证明或接通的部分 |
+| --- | --- | --- |
+| `eth_chainId` / `net_version`；`methods` 标量、`client` 标量投影 | 参数固定；raw、规范字符串、candidate、数字转换与 typed 返回重叠 | 完整信封、数字位数和候选容量；Quantity/DecimalString 不具有统一 64/256 位上界 |
+| gasPrice / priorityFee / blobBaseFee / estimateGas；`adjudication/median` | N 份 raw、canonical、big.Int、分组字符串和代表提交副本 | Median 单独的 R；不能套用 Strict 的候选共享成本；estimateGas 另含 CallMsg 准备 |
+| balance / nonce / storage / code；`client`、`methods` | 地址/哈希准备，标量或 DATA 解码；DATA string、canonical 与交付 bytes 重叠 | 无效长参数必须在复制前拒绝；参考交接、DATA cap、pending/forwarded 形态分别证明 |
+| block transaction count；`methods` | nullable quantity、raw resolver 及可能的 ByNumber→ByHash 改写 | null、数字转换和原体留存；不能自动视为 canonical sharing |
+| blockNumber；`runtime` 参考、`methods` 投影 | 由参考 Height 投影，可能完全跳过业务扇出 | 固定参考租约、准备证据移交及无业务租约的交付退出 |
+| peerCount / listening / syncing；`adjudication/local`、`ethobject/syncing` | Local 选源及 raw/target 投影；syncing 为 false 或对象 | Local 特有留存；对象未知字段/字符串工作区；与 Strict 分开验收 |
+| eth_call；`methods`、`adjudication`、`client/values` | CallMsg 多轮转换；成功 DATA 或 revert 双维；error/data 规范化与 DataRaw/Data 交付重叠 | 输入形状、成功与 revert 两套上界、必需 data、代表资格与未知票不能由诊断截断代替 |
+| transaction 查询 / TransactionSender；`ethobject/transaction`、`client` | union/model、payload、签名/哈希、canonical 与 typed 再投影 | DATA、access/authorization 数量；ByHash Bind 头响应的接收上限；Sender 准备不按最终 address 大小估算 |
+| receipt / blockReceipts；`ethobject/receipt`、`client/values` | rows、logs/topics/data、规范数组、typed 输出与当前行工作区同时存活 | 数组密度/总量、父工作区与 Bind 头重叠；区分普通 blockReceipts 与独立 content 验证入口 |
+| block/header；`ethobject/block`、`header` | header/body/transaction 视图、native tx、trie、完整块 canonical 与最终投影 | fullTx=false/true 分别证明；最多两个叔块虽已有数量和 result 长度门，仍须在接收前执行完整信封限额 |
+| logs；`ethobject/log`、`methods/reference_binding` | FilterQuery 转换；range 每源依次拉头/日志，保留 chunks 后合并；中央再规范化 | 源内累计容量、下一 child 接收余量、rows/拼接重叠，按实际源并发计费；32 MiB 事后累计检查不等于接收上界 |
+| feeHistory；`ethobject/feehistory` | percentile 准备、嵌套数组与 typed 输出；Bind 逐高度取头时父数组存活 | count/percentile/row/cell 容量、依赖信封限额与重叠 |
+| accessList / simulate；各 `ethobject` / `methods` owner、生成类型与 `client` | access/storage-key 或嵌套 block/call/log/transaction 数组，多轮编码与 typed 投影 | 各自输入/输出形状及构造容量；不直接借用 block cap 或通用倍数 |
+
+`FreezeParams` 的参数数组、逐项 marshal 返回片、joined snapshot 以及 admissionRequest 的语义解码须按同时存活集合核算；共享 frozen/Prepared 正文只计一次。固定标量首片之后，再逐项闭合 CallMsg、FilterQuery 扩展 RawMessage、FeeHistory percentile、Simulate 和 TransactionSender 的入口准备，不把首轮 marshal 之后的检查当作其前置约束。
+
+默认扩展的路径数/单值/总留存封顶，尚不限制整树解码峰值。合并时的 maps、分组 key、source slices、输出和防御性复制也须独立推导。候选命中只有在重复正文的最后引用消失后才能退款，provenance 独立保留；源被拒绝后仍有错误能力/data 时不能整份归零。早停后的队列、源任务和依赖必须完成实际清理。
+
+Step 1b 内部首片把 `WithResult` 与 `WithSourceEvidence` 都列为尚未覆盖的 capture 组合，前置拒入；这不改变普通模式的接口合同。后续支持 ResultCapture 时，`publish` 的完整结果复制计入根内交付重叠。调用前的 `WithResult` 句柄创建和调用后 `Result()` 的再次复制属于调用方使用已交付结果，不延长已结束的根租约。
+
 `Freeze & Reserve → Gather & Admit → Finalize & Project` 是生命周期归属方向；现有 Prepare / Observe / Finalize 可以随真实接线收敛，不为阶段命名增加薄包装。capture 的散落判断随其预算接入收成阶段旁路钩子，始终保持可选证据不反向影响核心业务正确性。
 
 ---
