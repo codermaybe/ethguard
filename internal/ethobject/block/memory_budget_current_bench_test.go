@@ -112,8 +112,11 @@ func BenchmarkMemoryBudgetInternedCandidates(b *testing.B) {
 				var table adjudication.CandidateTable
 				processed := make([]adjudication.CanonicalObservation, len(observations))
 				for i, observation := range observations {
-					var err error
-					processed[i], err = table.Retain(observation, results[i])
+					paired, err := adjudication.NewCanonicalObservation(observation, results[i])
+					if err != nil {
+						b.Fatal(err)
+					}
+					processed[i], err = table.Retain(paired)
 					if err != nil {
 						b.Fatal(err)
 					}

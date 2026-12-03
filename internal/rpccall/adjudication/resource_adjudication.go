@@ -33,19 +33,29 @@ func resourceRefusals(obs []rpc.SourceSummary, skipped []skippedAnswer) localRef
 		if method, ok := processed[source.Source.ID]; ok {
 			source.Answer.Interpretation = method
 		}
-		cause := SourceCause(source, false)
-		localCause := source.Exchange.Cause != nil || source.Answer.Interpretation.Cause != nil
-		if source.Answer.Interpretation.State == rpc.InterpretationInternalFailure || localCause && (errors.Is(cause, rpc.ErrInvalidCanonicalResult) || errors.Is(cause, rpc.ErrInvalidOutcome)) {
-			if result.internal == nil {
-				result.internal = cause
-			}
-			continue
-		}
-		if cause := SourceResourceCause(source); cause != nil {
-			result.causes = append(result.causes, cause)
-		}
+		result.observe(source)
 	}
 	return result
+}
+
+// sourceLocalRefusal reads only existing exchange and interpretation facts.
+func sourceLocalRefusal(source rpc.SourceSummary) (resource, internal error) {
+	cause := SourceCause(source, false)
+	localCause := source.Exchange.Cause != nil || source.Answer.Interpretation.Cause != nil
+	if source.Answer.Interpretation.State == rpc.InterpretationInternalFailure || localCause && (errors.Is(cause, rpc.ErrInvalidCanonicalResult) || errors.Is(cause, rpc.ErrInvalidOutcome)) {
+		return nil, cause
+	}
+	return SourceResourceCause(source), nil
+}
+
+func (r *localRefusals) observe(source rpc.SourceSummary) {
+	resource, internal := sourceLocalRefusal(source)
+	if r.internal == nil {
+		r.internal = internal
+	}
+	if resource != nil {
+		r.causes = append(r.causes, resource)
+	}
 }
 
 // resourceConclusion is shared by Strict and eth_call execution. Unassessed

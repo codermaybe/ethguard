@@ -124,9 +124,14 @@ func TestTransactionDissentingValidSourceIsNotAFault(t *testing.T) {
 		t.Fatal("fixture helper returned identical payloads")
 	}
 	client, nodes := fleet(t, 3)
-	nodes[0].ReturnRaw(methods.MethodGetTransactionByHash, raw)
+	// Put the minority before the first possible majority representative.
+	// canStop requires every representative predecessor to be complete, so
+	// node-a's body and same-source inclusion Bind must be processed before
+	// node-b/c can freeze the majority. Server-write order is not used as a
+	// proxy for read-side observation.
+	nodes[0].ReturnRaw(methods.MethodGetTransactionByHash, other)
 	nodes[1].ReturnRaw(methods.MethodGetTransactionByHash, raw)
-	nodes[2].ReturnRaw(methods.MethodGetTransactionByHash, other)
+	nodes[2].ReturnRaw(methods.MethodGetTransactionByHash, raw)
 	base, err := ethguard.WithSourceEvidence(context.Background(), 1<<20)
 	if err != nil {
 		t.Fatal(err)
@@ -141,20 +146,35 @@ func TestTransactionDissentingValidSourceIsNotAFault(t *testing.T) {
 	if len(d.Participants) != 3 || len(d.Sources) != 3 || d.Adjudication.Basis != 3 || d.Adjudication.Required != 2 || len(d.Support) != 2 || len(d.SourceFaults) != 0 || len(d.Faults) != 0 {
 		t.Fatalf("valid dissent changed the fault tables: %+v", d)
 	}
-	// A majority can finish before the minority's inclusion dependency.
-	// Only our explicit completion cancellation permits an unassessed slot;
-	// any fully assessed valid minority must remain dissent, never a fault.
-	wantReject := []string{"node-c"}
+	if !sameStringList(names(d.Support), []string{"node-b", "node-c"}) || !sameStringList(names(d.Reject), []string{"node-a"}) || d.Representative.Name != "node-b" || len(d.Adjudication.Candidates) != 2 || len(d.CollectionFaults) != 0 {
+		t.Fatalf("observed dissent or majority representative changed: %+v", d)
+	}
 	for _, source := range d.Sources {
-		if source.Source.Name == "node-c" && (errors.Is(source.Exchange.Cause, rpc.ErrDecisionComplete) || errors.Is(source.Answer.Interpretation.Cause, rpc.ErrDecisionComplete)) {
-			wantReject = nil
+		want := rpc.VerdictSupported
+		if source.Source.Name == "node-a" {
+			want = rpc.VerdictDissented
+		}
+		if !source.Attempted || source.Relation != want || source.Answer.Kind != rpc.AnswerResult || source.Answer.Interpretation.State != rpc.InterpretationValidated || source.Exchange.Progress != rpc.ExchangeCompleted || source.Exchange.HTTPStatus != 200 || source.Exchange.Cause != nil || source.Answer.Cause != nil || source.Answer.Interpretation.Cause != nil {
+			t.Fatalf("valid observed source lost completed admission/Bind facts: %+v", source)
+		}
+		if err := source.Answer.Validate(source.Exchange); err != nil {
+			t.Fatalf("invalid source facts: %+v / %v", source, err)
 		}
 	}
-	if !sameStringList(names(d.Reject), wantReject) {
-		t.Fatalf("dissent = %v, want %v", names(d.Reject), wantReject)
+	material := businessEvidence(result, methods.MethodGetTransactionByHash)
+	if result.SourceEvidence == nil || len(material) != 3 {
+		t.Fatalf("raw evidence table lost the observed dissenting source: %+v", material)
 	}
-	if result.SourceEvidence == nil || len(businessEvidence(result, methods.MethodGetTransactionByHash)) != 3 {
-		t.Fatalf("raw evidence table lost the dissenting source: %+v", businessEvidence(result, methods.MethodGetTransactionByHash))
+	seen := make(map[string]bool)
+	for _, source := range material {
+		want := raw
+		if source.Source.Name == "node-a" {
+			want = other
+		}
+		if source.Source.Name != "node-a" && source.Source.Name != "node-b" && source.Source.Name != "node-c" || seen[source.Source.Name] || string(source.Value) != string(want) || source.Error != "" || source.Truncated {
+			t.Fatalf("raw evidence changed or duplicated an observed source: %+v", source)
+		}
+		seen[source.Source.Name] = true
 	}
 }
 

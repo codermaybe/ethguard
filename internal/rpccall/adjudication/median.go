@@ -1,6 +1,7 @@
 package adjudication
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"math/big"
@@ -66,6 +67,7 @@ func (f medianFunc) Resolve(obs []rpc.Observation) (Outcome, error) {
 		canonical json.RawMessage
 	}
 	samples := make([]sample, 0, len(obs))
+	var refusals localRefusals
 	for i, item := range obs {
 		if item.Response.Err() != nil {
 			if item.Response.CandidateErr(true) == nil {
@@ -73,6 +75,7 @@ func (f medianFunc) Resolve(obs []rpc.Observation) (Outcome, error) {
 			} else {
 				unavailableVerdict(&verdicts[i], item.Response)
 			}
+			refusals.observe(SourceFacts(item))
 			continue
 		}
 		var canonical json.RawMessage
@@ -80,6 +83,7 @@ func (f medianFunc) Resolve(obs []rpc.Observation) (Outcome, error) {
 			encoded, err := f.encode(item.Response.Answer.Result)
 			if err != nil {
 				rejectVerdict(&verdicts[i], err)
+				refusals.observe(verdicts[i].Summary(item.Response))
 				continue
 			}
 			canonical = encoded
@@ -87,6 +91,7 @@ func (f medianFunc) Resolve(obs []rpc.Observation) (Outcome, error) {
 		key, err := f.normalize(item.Response.Answer.Result)
 		if err != nil {
 			rejectVerdict(&verdicts[i], err)
+			refusals.observe(verdicts[i].Summary(item.Response))
 			continue
 		}
 		value, ok := new(big.Int).SetString(key, 10)
@@ -100,6 +105,14 @@ func (f medianFunc) Resolve(obs []rpc.Observation) (Outcome, error) {
 		})
 	}
 	if len(samples) == 0 {
+		if refusals.internal != nil {
+			decision.Adjudication.Reason = rpc.ReasonInternalFailure
+			return completeOutcome(obs, decision, verdicts, refusals.internal)
+		}
+		if len(refusals.causes) > 0 {
+			decision.Adjudication.Reason = rpc.ReasonResourceLimit
+			return completeOutcome(obs, decision, verdicts, refusals.err())
+		}
 		return completeOutcome(obs, decision, verdicts, noValidResponse("median", len(obs)))
 	}
 
@@ -120,12 +133,6 @@ func (f medianFunc) Resolve(obs []rpc.Observation) (Outcome, error) {
 			})
 		}
 	}
-	rep := firstRepresentative(equal)
-
-	decision.Status = rpc.Selected // variable result: corroboration proves nothing
-	decision.Value = rep.value
-	decision.Provenance = rep.evidence
-	decision.Representative = rep.source
 	for _, s := range samples {
 		if s.value.Cmp(medianValue) == 0 {
 			decision.Support = append(decision.Support, s.source)
@@ -158,29 +165,45 @@ func (f medianFunc) Resolve(obs []rpc.Observation) (Outcome, error) {
 			}
 		}
 	}
-	if f.encode == nil {
-		return completeOutcome(obs, decision, verdicts, nil)
+	// Check the known median cluster's encoding before resource stability,
+	// without copying any candidate body into a prospective delivery.
+	var canonical []json.RawMessage
+	if f.encode != nil {
+		canonical = make([]json.RawMessage, len(equal))
+		for i, candidate := range equal {
+			canonical[i] = candidate.canonical
+		}
+		if err := checkCanonical(canonical); err != nil {
+			if len(refusals.causes) == 0 && refusals.internal == nil {
+				// Preserve the ordinary failed-encoding evidence contract.
+				decision.Representative = equal[0].source
+				decision.Provenance = bytes.Clone(equal[0].evidence)
+			}
+			decision.Adjudication.Reason = rpc.ReasonInternalFailure
+			decision.Faults = append(decision.Faults, err)
+			return completeOutcome(obs, decision, verdicts, err)
+		}
 	}
-	// This check holds because equal is selected by number, above, and the
-	// encoder is a function of that number alone, so every member of equal
-	// encodes to the same bytes. The five median methods satisfy it: all of
-	// them attach WithMedianCanonical(wire.EncodeQuantity), which renders a
-	// quantity and depends on nothing else in the payload. If a median method
-	// ever attached an encoder that is not a function of the number alone, this
-	// check would start rejecting a result it used to commit, and the guard
-	// would carry the weight again.
-	canonical := make([]json.RawMessage, len(equal))
-	for i, candidate := range equal {
-		canonical[i] = append(json.RawMessage(nil), candidate.canonical...)
+	if refusals.internal != nil {
+		decision.Adjudication.Reason = rpc.ReasonInternalFailure
+		return completeOutcome(obs, decision, verdicts, refusals.internal)
 	}
-	committed, err := CommitCanonical(canonical)
-	if err != nil {
-		decision.Status = rpc.Unknown
-		decision.Value = nil
-		decision.Faults = append(decision.Faults, err)
-		return completeOutcome(obs, decision, verdicts, err)
+	local := len(refusals.causes)
+	if local > 0 {
+		// Unknowns may add any signed integer or no admissible sample. The
+		// all-low/all-high completions bound every such subset. Check k<=L
+		// first: Go division truncates negative indices toward zero.
+		k := len(samples)
+		if k <= local || samples[(k-local-1)/2].value.Cmp(samples[(k+local-1)/2].value) != 0 {
+			decision.Adjudication.Reason = rpc.ReasonResourceLimit
+			return completeOutcome(obs, decision, verdicts, refusals.err())
+		}
 	}
-	decision.Value = committed
+	rep := firstRepresentative(equal)
 	decision.Status = rpc.Selected
+	decision.Value, decision.Provenance, decision.Representative = rep.value, rep.evidence, rep.source
+	if len(canonical) > 0 {
+		decision.Value = bytes.Clone(canonical[0])
+	}
 	return completeOutcome(obs, decision, verdicts, nil)
 }

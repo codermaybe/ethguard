@@ -40,9 +40,13 @@ B2 用旧 http.go 的隔离 overlay 准确复现绕过，再通过 HTTP 整包�
 
 adjudication/read/methods 整包普通通过；runtime/client 既有资源用例及 integration 两项 capture 定向通过。adjudication/read/runtime/client/integration 的本片资源与 capture 定向 race 全部通过。958 份 Go/模块输入验收前后无漂移。本轮相对 B4a 改动六个文件：B 修改 call_revert.go 与私有资源内核、新增两份测试；A 修改 integration 的旧 capture 用例、新增早停隔离测试。旧 capture 固定三材料回归已确定性修复：Median 全轮严格三份材料；ChainID 全业务屏障与后序真实取消严格两份成功材料，连续两轮检查调用隔离和防御复制。无生产 capture 接线变更。没有全仓普通/race、峰值压力或发布验收。
 
-**下一片 B4c：Median/Local/pending 资源语义审计与实现。** 按各自选值/方法规则证明稳定性，不强套多数 Q；完成后仍需 R2 的真实工作集/接收限额和根 gate 扩围，不能据裁决算法完成宣称全部 HTTP 读受控。共享 D、系数标定、参考额度实际装配、成功 capture 接线继续独立。准入前固定小 operationContext/owner 元数据尚不能声称被 MaxCalls 严格限定；后续须保持排队和执行共用原 deadline。
+**B4c / R1 策略矩阵已切片验收（2026-12-04）。** Median 使用真实 local 未知造成的 lower-median 区间；只有两端同值才 Selected，先排除 K<=L 避免负数除法截断。Local/raw pending/canonical pending 在首个可用来源前遇 local 即返回资源错误，选后 local 不反向影响，不增加后序 raw 处理。原始协议错误不因包装 Memory/Internal sentinel 被提升为本地失败；canonical pending 保留全配对检查并优先已存内部失败。输出代表只取真实材料。内部根 gate 未扩，R2 的工作集/形状与限额接线仍待完成，R1 通过不能替代完整 §5.2 / HTTP 里程碑。
 
-**执行与接续。** 用户已授权主控规划、分派和验收，并发至多两名执行者；A 独占 runtime/client 验收，B 独占 adjudication/read/pool/transport。两人当前源码冻结，无在途测试；唯一 Go 令牌在主控。保留用户此前无需 Git 提交的约束，HEAD 仍为 `64e8a9b3`，repo.bundle 未动。未提交正式文档和九份新增 Go 文件（前片六份，加本片两份 B 测试及一份 A 集成测试）须与工作树一起迁移；仅 Git bundle 不携带这些内容与 docs/tmp。
+B4c 新增两包普通和三包定向 race 均通过。已补一次全仓普通覆盖：初轮只有 block 旧基准 Retain 签名编译错误与 facade 旧早停材料断言失败，其余包通过；分别做单调用签名迁移和确定性首序异议测试修复后，block/facade 整包补验通过。未放宽三材料断言，未改变基准逻辑。此为初轮加受影响包补验，不冒称最终树单次整仓重跑或全仓 race。960 份 Go/模块输入仅上述两份测试在初轮后有明确变化，最终快照在补验后冻结。
+
+**本次下一步 R2 → R3。** R2 分为参考/依赖限额能力、小标量 native 根、state/reference、对象与依赖、集合与复杂形状；27 注册 read 的内部能力和全部 native 读贯通后再计完成。泛型 Call、独立 Anchor、capture 与 adapter 等继续归 R7/R8，不放 gate。R3 建唯一 Client 共享 D，必须覆盖 read/reference 与 typed 真实纯处理段，并在网络/同源依赖前释放、回包后重新取得；D=1 父子进展必须验收。R4 准入前 owner 元数据等本次不实现：简单延后挂 owner 会破坏先因；后续采用既有有限 entry 阶段化设计，不另造计数或字节账本。
+
+**执行与接续。** 用户已授权主控规划、分派和验收，并发至多两名执行者；A 独占 runtime/client 验收，B 独占 adjudication/read/pool/transport。两人当前源码冻结，无在途测试；唯一 Go 令牌在主控。用户现已授权小切片验收后自行本地 Git 保存，无需逐片确认；前片已保存 `10a28a7b`。不推送远端，repo.bundle 保持未跟踪输入。未提交正式文档和九份新增 Go 文件（前片六份，加本片两份 B 测试及一份 A 集成测试）须与工作树一起迁移；仅 Git bundle 不携带这些内容与 docs/tmp。
 
 关闭仍遵循现有公共完成范围：Client.Close 停准入、唤醒等待并关闭连接/订阅交付，不新增所有普通 operation 的同步 join。普通根由自己的 done 在 typed/finish 和实际清理结束后归还预留；Close 返回不能作为根已退出的证明。关闭归零验收先等待实际调用退出，另验 Close 返回而根尚未完成时预留仍持有。同步 Recorder/Logger 或用户 marshaler 内的 Close 不得因新增全根等待而形成自等。
 
@@ -57,11 +61,13 @@ adjudication/read/methods 整包普通通过；runtime/client 既有资源用例
 | 7 | capture、完整诊断、Anchor、write/sync、Sample、adapter 全入口 | 跨轮状态与一轮工作容量可共存；全路径闭合后才公开唯一核心字段 |
 | 8 | 重复峰值/短程压力/代表性负载及发布标定 | 分列准入用量、存活堆、HeapInuse、RSS、p95/拒绝率；不许固定比例猜默认 |
 
+**本次执行停止边界。** 用户要求完成下表 R1、R2、R3 后更新 handoff 并结束本次任务；R4–R9 不在本次实现范围。小切片由主控自主分派、验收和本地保存，无需逐片确认。
+
 **剩余工作量口径（2026-12-04）**：按可分派、可验收工作包归并为 9 组实现与 2 组专项验收，不是文件数或提交数，也不代表各组等量。HTTP 扩围、双工/订阅与跨轮操作仍需进一步拆片；当前无法据此给出可信的完成百分比。
 
 | 工作包 | 剩余实现范围 |
 | --- | --- |
-| R1 资源裁决矩阵 | Strict/canonical 与 eth_call 已切片验收；Median/Local/pending 仍待 |
+| R1 资源裁决矩阵 | Strict/canonical、eth_call、Median/Local/pending 均已切片验收；真实入口扩围随 R2 完成 |
 | R2 HTTP 读取扩围 | 方法档位/形状、参考实际额度、Bind/叔块/custom Read 的完整接收限制与根 gate 扩围 |
 | R3 共享重处理槽 | Client 共享 D、纯处理/同源依赖边界、D=1 父子进展与 typed 处理 |
 | R4 准入与调度 | 小请求有限余量、可满足请求调度及公平性、准入前 owner 元数据收敛 |

@@ -145,10 +145,18 @@ func (c CanonicalRead) ResolvePending(cobs []CanonicalObservation) (Outcome, err
 		if _, err := CanonicalFromSummary(item.Summary(), item.Result()); err != nil {
 			return completeSourceOutcome(obs, decision, verdicts, err)
 		}
+		if _, internal := sourceLocalRefusal(item.Summary()); internal != nil {
+			decision.Adjudication.Reason = rpc.ReasonInternalFailure
+			return completeSourceOutcome(obs, decision, verdicts, internal)
+		}
 	}
 	for i, item := range cobs {
 		if SourceCause(obs[i], false) != nil {
 			unavailableSourceVerdict(&verdicts[i], obs[i])
+			if reason, cause := localRefusal(obs[i]); cause != nil {
+				decision.Adjudication.Reason = reason
+				return completeSourceOutcome(obs, decision, verdicts, cause)
+			}
 			continue
 		}
 		verdicts[i].Kind = rpc.VerdictSupported

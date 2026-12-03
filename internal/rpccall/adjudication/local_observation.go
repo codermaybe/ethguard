@@ -40,16 +40,27 @@ func resolveLocal(normalize func(json.RawMessage) (string, error), policy Resolv
 			} else {
 				unavailableVerdict(v, item.Response)
 			}
+			if reason, cause := localRefusal(SourceFacts(item)); cause != nil {
+				decision.Adjudication.Reason = reason
+				return completeOutcome(obs, decision, verdicts, cause)
+			}
 			continue
 		}
 		if _, err := normalize(value); err != nil {
 			rejectVerdict(v, err)
+			if reason, cause := localRefusal(v.Summary(item.Response)); cause != nil {
+				decision.Adjudication.Reason = reason
+				return completeOutcome(obs, decision, verdicts, cause)
+			}
 			continue
 		}
 		if canonical, err := CanonicalOf(policy, value); err == nil {
 			value = canonical
 		} else if !errors.Is(err, rpc.ErrNotCanonicalScalar) {
 			rejectVerdict(v, err)
+			if reason, _ := localRefusal(v.Summary(item.Response)); reason != rpc.ReasonUnassessed {
+				decision.Adjudication.Reason = reason
+			}
 			return completeOutcome(obs, decision, verdicts, fmt.Errorf("local encode: %w", err))
 		}
 		v.Kind, v.Method = rpc.VerdictSupported, rpc.Interpretation{State: rpc.InterpretationValidated}
@@ -62,4 +73,17 @@ func resolveLocal(normalize func(json.RawMessage) (string, error), policy Resolv
 		return completeOutcome(obs, decision, verdicts, nil)
 	}
 	return completeOutcome(obs, decision, verdicts, noValidResponse("local", len(obs)))
+}
+
+// localRefusal protects the first-usable selection using only a visited source's
+// actual facts. Later sources are not normalized or encoded for this query.
+func localRefusal(source rpc.SourceSummary) (rpc.DecisionReason, error) {
+	resource, internal := sourceLocalRefusal(source)
+	if internal != nil {
+		return rpc.ReasonInternalFailure, internal
+	}
+	if resource != nil {
+		return rpc.ReasonResourceLimit, resource
+	}
+	return rpc.ReasonUnassessed, nil
 }
