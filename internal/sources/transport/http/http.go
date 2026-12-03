@@ -122,10 +122,14 @@ func (t *Transport) Call(ctx context.Context, method string, args ...any) rpc.Re
 	return t.call(ctx, t.limit, transport.WireLimit, method, args...)
 }
 
-// CallBounded checks the local ceiling without changing the transport default.
+// CallBounded applies the stricter of the local and transport ceilings.
+// Equal ceilings retain the local classification and its health-neutral policy.
 func (t *Transport) CallBounded(ctx context.Context, limit int64, method string, args ...any) rpc.Response {
 	if limit <= 0 || limit > jsonsafe.MaxBodyBytes {
 		return rpc.Response{Exchange: rpc.Exchange{Cause: fmt.Errorf("http: unsupported response limit %d: %w", limit, rpc.ErrMemoryBudget)}}
+	}
+	if t.limit < limit {
+		return t.call(ctx, t.limit, transport.WireLimit, method, args...)
 	}
 	return t.call(ctx, limit, transport.LocalMethodCap, method, args...)
 }

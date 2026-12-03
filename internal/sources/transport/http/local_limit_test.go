@@ -56,16 +56,27 @@ func TestCallBoundedLocalLimitAfterGzipAndConnectionReuse(t *testing.T) {
 }
 
 func TestCallBoundedStatusFailureKeepsProviderAttribution(t *testing.T) {
-	server := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
-		w.WriteHeader(503)
-		io.WriteString(w, strings.Repeat("x", 8192))
-	}))
-	defer server.Close()
-	tr := newTransport(server.URL, DefaultBodyLimit)
-	defer tr.Close()
-	response := tr.CallBounded(t.Context(), 16, "m")
-	if response.Exchange.HTTPStatus != 503 || errors.Is(response.Err(), rpc.ErrMemoryBudget) || !errors.Is(response.Err(), transport.ErrBodyTooLarge) {
-		t.Fatalf("status failure=%+v err=%v", response, response.Err())
+	for _, wireLimit := range []int64{8, 16, DefaultBodyLimit} {
+		for _, size := range []int{32, maxStatusBody, maxStatusBody + 1} {
+			t.Run(fmt.Sprintf("wire=%d/body=%d", wireLimit, size), func(t *testing.T) {
+				server := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
+					w.WriteHeader(503)
+					io.WriteString(w, strings.Repeat("x", size))
+				}))
+				defer server.Close()
+				tr := newTransport(server.URL, wireLimit)
+				defer tr.Close()
+				response := tr.CallBounded(t.Context(), 16, "m")
+				var status *statusError
+				oversized := size > maxStatusBody
+				if response.Exchange.HTTPStatus != 503 || errors.Is(response.Err(), rpc.ErrMemoryBudget) || errors.Is(response.Err(), transport.ErrBodyTooLarge) != oversized || !errors.As(response.Err(), &status) {
+					t.Fatalf("status failure=%+v err=%v", response, response.Err())
+				}
+				if len(status.body) != min(size, maxStatusBody) || status.truncated != oversized || response.Answer.Kind != rpc.AnswerUnassessed {
+					t.Fatalf("status body=%d truncated=%t response=%+v", len(status.body), status.truncated, response)
+				}
+			})
+		}
 	}
 }
 
