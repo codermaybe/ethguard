@@ -1,0 +1,15 @@
+{
+  "archive_sha256": "2156c52826be26931a24a39867afc04e7ac3e46ac01771f1fada88968eb0fbcd",
+  "baseline_commit": "3853cbe06be0cdd4921b89ad4d1d9ce2b929cc4b",
+  "baseline_file_count": 1649,
+  "baseline_file_manifest_sha256": "fd285a6bb87f8b8e13c5ac0e692b8e8b9886b7ed946767ad4da0dca495696287",
+  "benchmark_overlays_sha256": {
+    "internal/ethobject/block/memory_budget_bench_test.go": "2be8f3b1fac701cabcc165f1f4690acd2f71a70fe4eadf25be9e8012dee928b5",
+    "internal/sources/transport/jsonrpc/rpcwire/memory_budget_bench_test.go": "3d9b1bdf42f074a50f9ac69b90bcf8e004d95a9d03333ab6fc2135ad1e4ce86d",
+    "internal/sources/transport/wss/adapters/native/memory_budget_bench_test.go": "be5fdc34a034ab6306472b4a7b9b0f608b86d5c3cc970d9e7b343d6e857f747e"
+  },
+  "runner_sha256": {
+    "scripts/memory-budget-baseline.ps1": "edab38db31c3261756833664cec6dfff3808a9dcddb4656ca10d2f0106036cec",
+    "scripts/memory-budget-inputs.py": "211529971088d47dd2ac065a2275ffeb28a6f8490ae9bdf8218f75a2a16da6ea"
+  }
+}

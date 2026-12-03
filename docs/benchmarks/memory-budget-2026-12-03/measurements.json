@@ -1,0 +1,183 @@
+{
+  "baseline": "3853cbe06be0cdd4921b89ad4d1d9ce2b929cc4b",
+  "runs": [
+    {
+      "log": "20261203-154837-847-Smoke-block.txt",
+      "log_sha256": "d65685886356ee9f4a70045717ad4584b484bd8ae19b727f82284f0b35403a8a",
+      "command": "go test -p 1 -mod=readonly -cpu=2 -parallel=1 -timeout=10m -run=^TestMemoryBudgetBlockFixture$ -benchmem -bench=^BenchmarkMemoryBudget(BlockPipeline|AggregateFields|StrictCanonical)$/^bytes-65536$ -benchtime=1x -count=1 ./internal/ethobject/block",
+      "profile_run": false,
+      "benchmarks": [
+        "BenchmarkMemoryBudgetBlockPipeline/bytes-65536/Encode-2  \t       1\t   9370800 ns/op\t   6.99 MB/s\t     56945 core-bytes/op\t     65536 raw-bytes/op\t 2168064 B/op\t    2996 allocs/op",
+        "BenchmarkMemoryBudgetBlockPipeline/bytes-65536/AdmitBlock-2         \t       1\t  16045700 ns/op\t   4.08 MB/s\t     56945 core-bytes/op\t     65536 raw-bytes/op\t 4687472 B/op\t    6900 allocs/op",
+        "BenchmarkMemoryBudgetBlockPipeline/bytes-65536/AdmitThenEncode-2    \t       1\t  41662900 ns/op\t   1.57 MB/s\t     56945 core-bytes/op\t     65536 raw-bytes/op\t 7088176 B/op\t    9929 allocs/op",
+        "BenchmarkMemoryBudgetAggregateFields/bytes-65536/5-identical-2      \t       1\t  18818500 ns/op\t  17.41 MB/s\t       103.0 accepted-paths/op\t    327680 source-bytes/op\t  678000 B/op\t    2364 allocs/op",
+        "BenchmarkMemoryBudgetAggregateFields/bytes-65536/5-different-extensions-2         \t       1\t  24379100 ns/op\t  13.44 MB/s\t       102.0 accepted-paths/op\t    327680 source-bytes/op\t 2772208 B/op\t    6809 allocs/op",
+        "BenchmarkMemoryBudgetStrictCanonical/bytes-65536/5-same-core-2                    \t       1\t   1805600 ns/op\t 157.69 MB/s\t    284725 canonical-bytes/op\t 1267152 B/op\t      40 allocs/op",
+        "BenchmarkMemoryBudgetStrictCanonical/bytes-65536/5-distinct-cores-2               \t       1\t   9986200 ns/op\t  28.51 MB/s\t    284725 canonical-bytes/op\t 1496912 B/op\t      64 allocs/op"
+      ],
+      "checkpoints": [],
+      "fixtures": [
+        "memory_budget_bench_test.go:228: fixture raw=65536 canonical=56945 transactions=4 input-per-tx=6656 extension=8197 sha256=7f5e3c330a423d79ec8ade73880192a31c6c9b96b8cc72638527074fd8524db1 canonical-sha256=dd1c3b049a888bce64d0f291407edb41a49db9906de2339c8200369b960e343a salt=0",
+        "memory_budget_bench_test.go:228: fixture raw=65536 canonical=56945 transactions=4 input-per-tx=6656 extension=8197 sha256=7f5e3c330a423d79ec8ade73880192a31c6c9b96b8cc72638527074fd8524db1 canonical-sha256=dd1c3b049a888bce64d0f291407edb41a49db9906de2339c8200369b960e343a salt=0",
+        "memory_budget_bench_test.go:234: fixture raw=65536 canonical=56945 transactions=4 input-per-tx=6656 extension=8197 sha256=1f7d7d9aef9b8c206d04afc35f2420c2fd68c4b4d07643fad2245d40431b8dc2 canonical-sha256=cfba4d51c210631130f5ddd7a5974ee40d59828f4ddb92a3c2d3483cbf2a4ac6 salt=1",
+        "memory_budget_bench_test.go:234: fixture raw=65536 canonical=56945 transactions=4 input-per-tx=6656 extension=8197 sha256=8a2b81fd521ad6e3bd765fd9f8ae51a954655794283f265b470fd20eebea6821 canonical-sha256=990db272629dab4d3c4a709d60fd2cc19a425e223be38bb5cbaedfbcf3b49b4f salt=2",
+        "memory_budget_bench_test.go:234: fixture raw=65536 canonical=56945 transactions=4 input-per-tx=6656 extension=8197 sha256=9c4dc144febb929065c32fa00f042e49b26ca5da77c81c1d51147ff3014a465e canonical-sha256=5ab9d7dec947458857e9ee5bd65a833c78348a946796f41826cf4b2f61b3a871 salt=3",
+        "memory_budget_bench_test.go:234: fixture raw=65536 canonical=56950 transactions=4 input-per-tx=6656 extension=8192 sha256=4cdf5f5c45fc92d161612364f8f3ac36394da5035146a05e239c0092a9d56f4f canonical-sha256=9765d68545901ddef9ecd2b452dee4e173adb7dd305b15129cd3eb5efb16ebb5 salt=4"
+      ]
+    },
+    {
+      "log": "20261203-155029-492-Smoke-rpcwire.txt",
+      "log_sha256": "7ad305e5c8368cc8dcaebc7d3f17bc6e5007383d004e458a9e9add564b99bff0",
+      "command": "go test -p 1 -mod=readonly -cpu=2 -parallel=1 -timeout=10m -run=^TestMemoryBudgetBlockFixture$ -benchmem -bench=^BenchmarkMemoryBudgetRPCWire$/^bytes-65536$ -benchtime=1x -count=1 ./internal/sources/transport/jsonrpc/rpcwire",
+      "profile_run": false,
+      "benchmarks": [
+        "BenchmarkMemoryBudgetRPCWire/bytes-65536/CompleteCall-2         \t       1\t    104800 ns/op\t 625.67 MB/s\t     65570 envelope-bytes/op\t     65536 result-cap-bytes/op\t   67024 B/op\t      25 allocs/op",
+        "BenchmarkMemoryBudgetRPCWire/bytes-65536/CompleteCallDecode-2   \t       1\t    156600 ns/op\t 418.71 MB/s\t     65570 envelope-bytes/op\t     65536 result-cap-bytes/op\t  132560 B/op\t      26 allocs/op",
+        "BenchmarkMemoryBudgetRPCWire/bytes-65536/DecodeResponse-2       \t       1\t    116100 ns/op\t 564.77 MB/s\t     65570 envelope-bytes/op\t     65536 result-cap-bytes/op\t  132624 B/op\t      28 allocs/op"
+      ],
+      "checkpoints": [],
+      "fixtures": [
+        "memory_budget_bench_test.go:34: fixture result=65536 envelope=65570 sha256=97b9fbced0797c1e7a6032aeecf2b51a4ec24d3c8240127323c2ddebbbaa0ee2",
+        "memory_budget_bench_test.go:34: fixture result=65536 envelope=65570 sha256=97b9fbced0797c1e7a6032aeecf2b51a4ec24d3c8240127323c2ddebbbaa0ee2",
+        "memory_budget_bench_test.go:34: fixture result=65536 envelope=65570 sha256=97b9fbced0797c1e7a6032aeecf2b51a4ec24d3c8240127323c2ddebbbaa0ee2"
+      ]
+    },
+    {
+      "log": "20261203-155101-093-Smoke-wss.txt",
+      "log_sha256": "87bfa5ff587af9990a703ac5125c63772d56b00501401e5e67180ecf431b0efd",
+      "command": "go test -p 1 -mod=readonly -cpu=2 -parallel=1 -timeout=10m -run=^TestMemoryBudgetBlockFixture$ -benchmem -bench=^BenchmarkMemoryBudgetWSSReceive$/^bytes-65536$ -benchtime=1x -count=1 ./internal/sources/transport/wss/adapters/native",
+      "profile_run": false,
+      "benchmarks": [
+        "BenchmarkMemoryBudgetWSSReceive/bytes-65536/fragment-65536-2         \t       1\t     43200 ns/op\t1517.04 MB/s\t         1.000 frames/op\t     65536 message-bytes/op\t     65536 message-cap-bytes/op\t     65546 wire-bytes/op\t  131104 B/op\t       5 allocs/op",
+        "BenchmarkMemoryBudgetWSSReceive/bytes-65536/fragment-16384-2         \t       1\t     61400 ns/op\t1067.36 MB/s\t         4.000 frames/op\t     65536 message-bytes/op\t     81920 message-cap-bytes/op\t     65552 wire-bytes/op\t  213024 B/op\t      19 allocs/op"
+      ],
+      "checkpoints": [],
+      "fixtures": [
+        "memory_budget_bench_test.go:71: fixture payload=65536 wire=65546 frames=1 fragment=65536 sha256=b27b41499a41865d12a93cd602326e4b1c65ec426da578fca82af3099555c53f",
+        "memory_budget_bench_test.go:71: fixture payload=65536 wire=65552 frames=4 fragment=16384 sha256=b03e1a2e3074cec3a91b5fcfb99c804f3fb7a0782d1b311d1e7ba89a68ecdd12"
+      ]
+    },
+    {
+      "log": "20261203-155206-282-Bench-block.txt",
+      "log_sha256": "41b670e450c0a28b5e6eb479f02179214a9231463d5c9676b38a73c80d33c34f",
+      "command": "go test -p 1 -mod=readonly -cpu=2 -parallel=1 -timeout=10m -run=^$ -benchmem -bench=^BenchmarkMemoryBudgetBlockPipeline$/^bytes-5242880$/ -benchtime=1x -count=1 ./internal/ethobject/block",
+      "profile_run": false,
+      "benchmarks": [
+        "BenchmarkMemoryBudgetBlockPipeline/bytes-5242880/Encode-2  \t       1\t 219299800 ns/op\t  23.91 MB/s\t   4823255 core-bytes/op\t   5242880 raw-bytes/op\t249638968 B/op\t   33226 allocs/op",
+        "BenchmarkMemoryBudgetBlockPipeline/bytes-5242880/AdmitBlock-2         \t       1\t 550961400 ns/op\t   9.52 MB/s\t   4823255 core-bytes/op\t   5242880 raw-bytes/op\t451422896 B/op\t   97835 allocs/op",
+        "BenchmarkMemoryBudgetBlockPipeline/bytes-5242880/AdmitThenEncode-2    \t       1\t 637422900 ns/op\t   8.23 MB/s\t   4823255 core-bytes/op\t   5242880 raw-bytes/op\t726048264 B/op\t  131058 allocs/op"
+      ],
+      "checkpoints": [],
+      "fixtures": []
+    },
+    {
+      "log": "20261203-155311-188-Bench-aggregate.txt",
+      "log_sha256": "422514fa29f0cff26d156a7aea2415469880c935a341103e9359c0c20cb00f28",
+      "command": "go test -p 1 -mod=readonly -cpu=2 -parallel=1 -timeout=10m -run=^$ -benchmem -bench=^BenchmarkMemoryBudgetAggregateFields$/^bytes-5242880$/ -benchtime=1x -count=1 ./internal/ethobject/block",
+      "profile_run": false,
+      "benchmarks": [
+        "BenchmarkMemoryBudgetAggregateFields/bytes-5242880/5-identical-2         \t       1\t  32514300 ns/op\t 806.24 MB/s\t      1243 accepted-paths/op\t  26214400 source-bytes/op\t48274680 B/op\t   28205 allocs/op",
+        "BenchmarkMemoryBudgetAggregateFields/bytes-5242880/5-different-extensions-2         \t       1\t 160833600 ns/op\t 162.99 MB/s\t      1242 accepted-paths/op\t  26214400 source-bytes/op\t233672048 B/op\t   81231 allocs/op"
+      ],
+      "checkpoints": [],
+      "fixtures": []
+    },
+    {
+      "log": "20261203-155354-260-Bench-strict.txt",
+      "log_sha256": "4a7c4f3b83cfc3cdefa60b71bce5e2a42d6f8ab20e974415d71bc3022f5c2e5f",
+      "command": "go test -p 1 -mod=readonly -cpu=2 -parallel=1 -timeout=10m -run=^$ -benchmem -bench=^BenchmarkMemoryBudgetStrictCanonical$/^bytes-5242880$/ -benchtime=1x -count=1 ./internal/ethobject/block",
+      "profile_run": false,
+      "benchmarks": [
+        "BenchmarkMemoryBudgetStrictCanonical/bytes-5242880/5-same-core-2         \t       1\t  41469500 ns/op\t 581.54 MB/s\t  24116275 canonical-bytes/op\t106157520 B/op\t      40 allocs/op",
+        "BenchmarkMemoryBudgetStrictCanonical/bytes-5242880/5-distinct-cores-2    \t       1\t  42302100 ns/op\t 570.10 MB/s\t  24116275 canonical-bytes/op\t125458784 B/op\t      70 allocs/op"
+      ],
+      "checkpoints": [],
+      "fixtures": [
+        "memory_budget_bench_test.go:228: fixture raw=5242880 canonical=4823255 transactions=64 input-per-tx=37376 extension=416351 sha256=192ae704bcef5bc31a9ab546f35d3aca35235278b4ba4764fd0bbadb0afb58ce canonical-sha256=b45f56b516bab41786ab93dc5ce210a4c7d447f11e7ef8c9383be6544c3f7a1e salt=0",
+        "memory_budget_bench_test.go:228: fixture raw=5242880 canonical=4823255 transactions=64 input-per-tx=37376 extension=416351 sha256=192ae704bcef5bc31a9ab546f35d3aca35235278b4ba4764fd0bbadb0afb58ce canonical-sha256=b45f56b516bab41786ab93dc5ce210a4c7d447f11e7ef8c9383be6544c3f7a1e salt=0",
+        "memory_budget_bench_test.go:234: fixture raw=5242880 canonical=4823255 transactions=64 input-per-tx=37376 extension=416351 sha256=6add43582e2dc4c13ff707278f7f94cf7c02ae3b135c6c4567992fa2ef1b7ddd canonical-sha256=a9e913d093fc8dd5c4e508daa770d1d2aea4cf1b397e7476328b7f23bfc4cd5b salt=1",
+        "memory_budget_bench_test.go:234: fixture raw=5242880 canonical=4823255 transactions=64 input-per-tx=37376 extension=416351 sha256=fd81b9d7c7cf2a0a82985c07b8f60ccb8ecea2a610d69f9c2541c64d18c8ab5c canonical-sha256=5358ad5c681159f29720efcd45f49f56352a7d23ec03c9637da987c44e130f7c salt=2",
+        "memory_budget_bench_test.go:234: fixture raw=5242880 canonical=4823255 transactions=64 input-per-tx=37376 extension=416351 sha256=0296f3a7ba6b550a68ae23f2dd775e3212e237e8c414a866b05112129f869ae5 canonical-sha256=85cab1a8d88e7b34ef0922926bae4fc9bdd2382014295c4d469357a0ee97b789 salt=3",
+        "memory_budget_bench_test.go:234: fixture raw=5242880 canonical=4823320 transactions=64 input-per-tx=37376 extension=416286 sha256=d09bdc76e2fdf30fbf30d89ce1c6433d3ad320750102cc1199c7e398c6ce03cf canonical-sha256=e4ce87955bfb198464b4d892e4d8a1cd9d8bd91a7d0cfba85ee5b6b0a47667b7 salt=4"
+      ]
+    },
+    {
+      "log": "20261203-155458-947-Bench-rpcwire.txt",
+      "log_sha256": "50b43160da8274aa5866bb05a137248aa90374192b5b811f27895f2361b82e46",
+      "command": "go test -p 1 -mod=readonly -cpu=2 -parallel=1 -timeout=10m -run=^$ -benchmem -bench=^BenchmarkMemoryBudgetRPCWire$/^bytes-5242880$/ -benchtime=1x -count=1 ./internal/sources/transport/jsonrpc/rpcwire",
+      "profile_run": false,
+      "benchmarks": [
+        "BenchmarkMemoryBudgetRPCWire/bytes-5242880/CompleteCall-2         \t       1\t   8840200 ns/op\t 593.08 MB/s\t   5242914 envelope-bytes/op\t   5242880 result-cap-bytes/op\t 5244632 B/op\t      27 allocs/op",
+        "BenchmarkMemoryBudgetRPCWire/bytes-5242880/CompleteCallDecode-2   \t       1\t  29935900 ns/op\t 175.14 MB/s\t   5242914 envelope-bytes/op\t   5242880 result-cap-bytes/op\t10487512 B/op\t      28 allocs/op",
+        "BenchmarkMemoryBudgetRPCWire/bytes-5242880/DecodeResponse-2       \t       1\t   9044800 ns/op\t 579.66 MB/s\t   5242914 envelope-bytes/op\t   5242880 result-cap-bytes/op\t10487576 B/op\t      30 allocs/op"
+      ],
+      "checkpoints": [],
+      "fixtures": [
+        "memory_budget_bench_test.go:34: fixture result=5242880 envelope=5242914 sha256=b7182d09a56da54938bb120d2949845419cbbed17456c91bfd4a449c0bc2700d",
+        "memory_budget_bench_test.go:34: fixture result=5242880 envelope=5242914 sha256=b7182d09a56da54938bb120d2949845419cbbed17456c91bfd4a449c0bc2700d",
+        "memory_budget_bench_test.go:34: fixture result=5242880 envelope=5242914 sha256=b7182d09a56da54938bb120d2949845419cbbed17456c91bfd4a449c0bc2700d"
+      ]
+    },
+    {
+      "log": "20261203-155545-920-Bench-wss.txt",
+      "log_sha256": "403b306f1cfea76dbb74d889ed03aac90f2635fb015867156e2155be480e2ccd",
+      "command": "go test -p 1 -mod=readonly -cpu=2 -parallel=1 -timeout=10m -run=^$ -benchmem -bench=^BenchmarkMemoryBudgetWSSReceive$/^bytes-5242880$/ -benchtime=1x -count=1 ./internal/sources/transport/wss/adapters/native",
+      "profile_run": false,
+      "benchmarks": [
+        "BenchmarkMemoryBudgetWSSReceive/bytes-5242880/fragment-5242880-2         \t       1\t   2764200 ns/op\t1896.71 MB/s\t         1.000 frames/op\t   5242880 message-bytes/op\t   5242880 message-cap-bytes/op\t   5242890 wire-bytes/op\t10485792 B/op\t       5 allocs/op",
+        "BenchmarkMemoryBudgetWSSReceive/bytes-5242880/fragment-16384-2           \t       1\t   9605900 ns/op\t 545.80 MB/s\t       320.0 frames/op\t   5242880 message-bytes/op\t   5758976 message-cap-bytes/op\t   5244160 wire-bytes/op\t33401360 B/op\t    1301 allocs/op",
+        "BenchmarkMemoryBudgetWSSReceive/bytes-5242880/fragment-65536-2           \t       1\t   7867300 ns/op\t 666.41 MB/s\t        80.00 frames/op\t   5242880 message-bytes/op\t   5267456 message-cap-bytes/op\t   5243680 wire-bytes/op\t30688576 B/op\t     337 allocs/op"
+      ],
+      "checkpoints": [],
+      "fixtures": [
+        "memory_budget_bench_test.go:71: fixture payload=5242880 wire=5242890 frames=1 fragment=5242880 sha256=fedfada43c3fea1be56c42877383c6c056afa77c086ae207ef6bb4b22d709f84",
+        "memory_budget_bench_test.go:71: fixture payload=5242880 wire=5244160 frames=320 fragment=16384 sha256=a33977b5260388ed6d65e1cf8613cc57b543af666b55207fa02ee6289d65114f",
+        "memory_budget_bench_test.go:71: fixture payload=5242880 wire=5243680 frames=80 fragment=65536 sha256=d44da80c82e2b88b439c1642b6db192e89d1ffdc00d25b713a3f9302b8598bf1"
+      ]
+    },
+    {
+      "log": "20261203-155613-368-Bench-receipts.txt",
+      "log_sha256": "b5ff2a1733ec54929ac0e603fa7b90bc1597abf29edda086ad5c3aae16991ca3",
+      "command": "go test -p 1 -mod=readonly -cpu=2 -parallel=1 -timeout=10m -run=^$ -benchmem -bench=^BenchmarkBlockReceiptsCanonicalValue$ -benchtime=1x -count=1 ./internal/rpccall/methods",
+      "profile_run": false,
+      "benchmarks": [
+        "BenchmarkBlockReceiptsCanonicalValue/receipts-0-2         \t       1\t      9800 ns/op\t   0.20 MB/s\t    1192 B/op\t      15 allocs/op",
+        "BenchmarkBlockReceiptsCanonicalValue/receipts-1-2         \t       1\t    228200 ns/op\t   4.36 MB/s\t   48664 B/op\t     472 allocs/op",
+        "BenchmarkBlockReceiptsCanonicalValue/receipts-100-2       \t       1\t   8969600 ns/op\t  11.08 MB/s\t 2285216 B/op\t   18583 allocs/op",
+        "BenchmarkBlockReceiptsCanonicalValue/receipts-1000-2      \t       1\t  70200200 ns/op\t  14.16 MB/s\t22731504 B/op\t  185209 allocs/op"
+      ],
+      "checkpoints": [],
+      "fixtures": []
+    },
+    {
+      "log": "20261203-155701-833-Heap-aggregate.txt",
+      "log_sha256": "077a0181570cd62497d6d2ff120a473cd860daeaa273bac142a28f4801d002ed",
+      "command": "go test -p 1 -mod=readonly -cpu=2 -parallel=1 -timeout=10m -run=^$ -benchmem -bench=^BenchmarkMemoryBudgetAggregateFields$/^bytes-5242880$/^5-different-extensions$ -memprofile=C:\\Users\\Administrator\\AppData\\Local\\Temp\\ethguard-memory-baseline-3853cbe-49c806e8\\runs\\20261203-155701-833-Heap-aggregate\\heap.pprof -memprofilerate=65536 -o=C:\\Users\\Administrator\\AppData\\Local\\Temp\\ethguard-memory-baseline-3853cbe-49c806e8\\runs\\20261203-155701-833-Heap-aggregate\\bench.test.exe -benchtime=1x -count=1 ./internal/ethobject/block",
+      "profile_run": true,
+      "benchmarks": [
+        "BenchmarkMemoryBudgetAggregateFields/bytes-5242880/5-different-extensions-2         \t       1\t 171009100 ns/op\t 153.29 MB/s\t      1242 accepted-paths/op\t  26214400 source-bytes/op\t233825392 B/op\t   81116 allocs/op"
+      ],
+      "checkpoints": [
+        "memory_budget_bench_test.go:190: heap-checkpoint=BenchmarkMemoryBudgetAggregateFields_bytes-5242880_5-different-extensions-inputs HeapAlloc=36768848 HeapInuse=38109184 HeapSys=146636800 NumGC=87 MemProfileRate=65536",
+        "memory_budget_bench_test.go:210: heap-checkpoint=BenchmarkMemoryBudgetAggregateFields_bytes-5242880_5-different-extensions-retained HeapAlloc=44761016 HeapInuse=46112768 HeapSys=146636800 NumGC=93 MemProfileRate=65536"
+      ],
+      "fixtures": []
+    },
+    {
+      "log": "20261203-155759-258-Heap-strict.txt",
+      "log_sha256": "a78d26fa157a0bf0d3dca076a6d311abbf91070054fddc0e746af56c2f7c7148",
+      "command": "go test -p 1 -mod=readonly -cpu=2 -parallel=1 -timeout=10m -run=^$ -benchmem -bench=^BenchmarkMemoryBudgetStrictCanonical$/^bytes-5242880$/^5-same-core$ -memprofile=C:\\Users\\Administrator\\AppData\\Local\\Temp\\ethguard-memory-baseline-3853cbe-49c806e8\\runs\\20261203-155759-258-Heap-strict\\heap.pprof -memprofilerate=65536 -o=C:\\Users\\Administrator\\AppData\\Local\\Temp\\ethguard-memory-baseline-3853cbe-49c806e8\\runs\\20261203-155759-258-Heap-strict\\bench.test.exe -benchtime=1x -count=1 ./internal/ethobject/block",
+      "profile_run": true,
+      "benchmarks": [
+        "BenchmarkMemoryBudgetStrictCanonical/bytes-5242880/5-same-core-2         \t       1\t  36148700 ns/op\t 667.14 MB/s\t  24116275 canonical-bytes/op\t106157520 B/op\t      40 allocs/op"
+      ],
+      "checkpoints": [
+        "memory_budget_bench_test.go:248: heap-checkpoint=BenchmarkMemoryBudgetStrictCanonical_bytes-5242880_5-same-core-inputs HeapAlloc=60892560 HeapInuse=62234624 HeapSys=159186944 NumGC=84 MemProfileRate=65536",
+        "memory_budget_bench_test.go:264: heap-checkpoint=BenchmarkMemoryBudgetStrictCanonical_bytes-5242880_5-same-core-retained HeapAlloc=65728392 HeapInuse=67084288 HeapSys=209518592 NumGC=87 MemProfileRate=65536"
+      ],
+      "fixtures": [
+        "memory_budget_bench_test.go:228: fixture raw=5242880 canonical=4823255 transactions=64 input-per-tx=37376 extension=416351 sha256=192ae704bcef5bc31a9ab546f35d3aca35235278b4ba4764fd0bbadb0afb58ce canonical-sha256=b45f56b516bab41786ab93dc5ce210a4c7d447f11e7ef8c9383be6544c3f7a1e salt=0"
+      ]
+    }
+  ]
+}
