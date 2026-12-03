@@ -14,7 +14,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"math/big"
 	nethttp "net/http"
 	"net/url"
@@ -171,7 +170,7 @@ func (t *Transport) call(ctx context.Context, responseLimit int64, limitSource t
 	if statusFailure {
 		limit = maxStatusBody
 	}
-	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	raw, readErr := readBoundedBody(resp.Body, limit)
 	_ = resp.Body.Close()
 	oversized := int64(len(raw)) > limit
 	if readErr == nil && !oversized {
