@@ -249,7 +249,10 @@ func ProtocolAnswer(err error) Answer {
 	var presence ErrorDataPresence
 	if errors.As(err, &presence) {
 		raw, present := presence.ErrorDataJSON()
-		e.Data = append(json.RawMessage(nil), raw...)
+		if len(raw) > 0 {
+			e.Data = make(json.RawMessage, len(raw))
+			copy(e.Data, raw)
+		}
 		switch {
 		case !present:
 			e.DataPresence = ErrorDataPresenceMissing

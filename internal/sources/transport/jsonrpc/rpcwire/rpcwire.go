@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"math/big"
 	"strconv"
 	"sync/atomic"
 
@@ -290,7 +289,6 @@ type Error struct {
 	message     string
 	data        json.RawMessage
 	dataPresent bool
-	decoded     any
 }
 
 func (e *Error) Error() string { return e.message }
@@ -305,19 +303,23 @@ func (e *Error) ErrorDataJSON() (json.RawMessage, bool) {
 	if e == nil || !e.dataPresent {
 		return nil, false
 	}
-	return append(json.RawMessage(nil), e.data...), true
+	return cloneRaw(e.data), true
 }
 
 // ErrorData returns the decoded data value, or nil for an absent member and
 // for a JSON null. Decoding follows encoding/json defaults (numbers become
 // float64), mirroring the Geth baseline's decoded DataError view. Numbers
 // outside float64 can leave this view nil or partially decoded. Consumers
-// that need the exact wire bytes must use ErrorDataJSON.
+// that need the exact wire bytes must use ErrorDataJSON. Each call decodes an
+// independent view; the error retains only the immutable raw data.
 func (e *Error) ErrorData() any {
-	if e == nil {
+	if e == nil || !e.dataPresent {
 		return nil
 	}
-	return e.decoded
+	var decoded any
+	// Keep partial results when valid JSON numbers exceed float64, as before.
+	_ = json.Unmarshal(e.data, &decoded)
+	return decoded
 }
 
 func decodeError(raw json.RawMessage) (*Error, error) {
@@ -354,11 +356,9 @@ func decodeError(raw json.RawMessage) (*Error, error) {
 	e := &Error{code: int(code), message: message}
 	if data, present := fields["data"]; present {
 		e.dataPresent = true
-		e.data = append(json.RawMessage(nil), data...)
-		// Keep the default decoded compatibility view best-effort: valid
-		// JSON numbers may exceed float64. The raw view remains authoritative
-		// even when decoding leaves nil or a partially populated value.
-		_ = json.Unmarshal(e.data, &e.decoded)
+		// Unmarshal already gave this map member its own bytes. Transfer them
+		// with the error instead of retaining another raw data copy.
+		e.data = data
 	}
 	return e, nil
 }
@@ -390,37 +390,6 @@ func idMatches(requestID, responseID json.RawMessage) bool {
 	return false
 }
 
-// parseID decodes one id literal. Only JSON numbers and strings are valid
-// request/response ids; null, booleans, objects, and arrays are not.
-func parseID(raw json.RawMessage) (any, bool) {
-	if len(raw) == 0 {
-		return nil, false
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return nil, false
-	}
-	switch v.(type) {
-	case json.Number, string:
-		return v, true
-	}
-	return nil, false
-}
-
-// numberEqual compares two JSON number literals numerically when both are
-// integers (the only form this package generates), falling back to literal
-// equality.
-func numberEqual(a, b json.Number) bool {
-	ai, aok := new(big.Int).SetString(a.String(), 10)
-	bi, bok := new(big.Int).SetString(b.String(), 10)
-	if aok && bok {
-		return ai.Cmp(bi) == 0
-	}
-	return a.String() == b.String()
-}
-
 // isJSONNumberLiteral reports whether the raw bytes are a JSON number
 // literal (optional minus sign followed by a digit). JSON forbids leading
 // '+' and whitespace inside a value, so a first-byte check is exact here.
@@ -434,17 +403,13 @@ func isJSONNumberLiteral(raw json.RawMessage) bool {
 	return raw[0] >= '0' && raw[0] <= '9'
 }
 
-// integralNumber reports whether the literal is an integer and returns it.
-func integralNumber(n json.Number) (int64, bool) {
-	v, ok := new(big.Int).SetString(n.String(), 10)
-	if !ok || !v.IsInt64() {
-		return 0, false
-	}
-	return v.Int64(), true
-}
-
 func cloneRaw(raw json.RawMessage) json.RawMessage {
-	return append(json.RawMessage(nil), raw...)
+	if len(raw) == 0 {
+		return nil
+	}
+	clone := make(json.RawMessage, len(raw))
+	copy(clone, raw)
+	return clone
 }
 
 // The decoded error satisfies the project-owned protocol-error capabilities

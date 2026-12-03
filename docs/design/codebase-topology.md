@@ -300,3 +300,9 @@ read 的长期成员状态仅由冻结顺序的 `[]memberSlot` 拥有。收包�
 | 调度常量 | pool的128样本窗口、每源并发/节拍和100ms唤醒兜底各有调度用途；同步写入100ms收据轮询是既有行为策略，不随常量整理改变 |
 
 诊断中的hugeParam/rangeValCopy涉及不可变快照、goroutine交付及调用者隔离，不能统一改成指针。测试中的重复来源回调代表不同投票槽；有限循环的defer保持整个fixture生命周期。剩余evalOrder中的VotingMembers/Sources/Hash读取不替换被返回的对象，Panic(uint256)注释是ABI selector含义；这些均保留。三处先返回变量再在同一return表达式Unmarshal的测试改为显式解码顺序，仅作为可读性改进，不宣称原实现已证明有行为错误。
+
+### 原生信封错误的内存所有权
+
+rpcwire 保留错误的精确 data 原文与 presence，ProtocolAnswer 再取得独立快照。原生错误不缓存 decoded 树；DataError 消费者显式调用 ErrorData 时才生成独立兼容视图，保持默认 JSON 数值及部分溢出结果。响应接收只保存业务必需原文和错误能力，不因诊断便利提前解出整棵树。必要字节副本按精确容量分配；这不等价于完整接收／解码成本已经闭合。
+
+ReferenceStageConfig 的 ResponseLimit 只供 runtime 内部构造和测试注入，覆盖初始头、祖先补取及范围端点的 HTTP 正文上限。零值沿原传输默认值；它不代表已取得固定参考租约，也不进入 Client／YAML 配置。
