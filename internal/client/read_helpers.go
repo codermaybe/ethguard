@@ -17,14 +17,14 @@ import (
 // context and never the request; Call stays the generic decision entry, and
 // the two never share a requirement carrier. Forwarded mode and the
 // pending-local route keep their documented exemptions.
-func (c *Client) callTyped(ctx context.Context, method string, params ...any) (rpc.Decision, error) {
-	return c.runtime.ReadStrict(ctx, rpc.Request{Method: method, Params: params}, nil)
+func (e *execution) callTyped(method string, params ...any) (rpc.Decision, error) {
+	return e.client.runtime.ReadStrict(e.ctx, rpc.Request{Method: method, Params: params}, e.reservation)
 }
 
 // aggregateScalar decodes the resolved value through its generated scalar
 // model. Projection failures retain the aggregated decision and its facts.
-func aggregateScalar[T ~string](ctx context.Context, c *Client, method string, decode func(json.RawMessage) (T, error), params ...any) (*T, rpc.Decision, error) {
-	decision, err := c.callTyped(ctx, method, params...)
+func aggregateScalar[T ~string](e *execution, method string, decode func(json.RawMessage) (T, error), params ...any) (*T, rpc.Decision, error) {
+	decision, err := e.callTyped(method, params...)
 	if err != nil {
 		return nil, decision, err
 	}
@@ -51,7 +51,7 @@ func decisionOf(decision rpc.Decision) *rpc.Decision {
 // the operation, aggregate, project through the owning method's normalizer.
 // The projection failure keeps the aggregated facts.
 func readQuantity(ctx context.Context, c *Client, method string, params ...any) (*big.Int, CallResult, error) {
-	return executeOperation(c, ctx, runtime.CallEntryNativeQuantity, method, func(e *execution) (*big.Int, CallResult, error) {
+	return nativeRead(c, ctx, method, params, func(e *execution) (*big.Int, CallResult, error) {
 		return readQuantityExec(e.ctx, c, e.reservation, method, params...)
 	})
 }

@@ -24,8 +24,10 @@ const MethodFeeHistory = "eth_feeHistory"
 // block, pending observed, and the request/response validators. No whole-key
 // compatibility correction applies to this method.
 func feeHistorySpec() MethodSpec {
-	return MethodSpec{
+	spec := MethodSpec{
 		Method:           MethodFeeHistory,
+		Workload:         adjudication.WorkloadHeavy,
+		RequestFacts:     requestFactsFor(MethodFeeHistory),
 		Resolver:         ResolverStrict,
 		Normalize:        normalizeFeeHistory,
 		ProcessCanonical: processFeeHistory,
@@ -39,6 +41,8 @@ func feeHistorySpec() MethodSpec {
 		Bind:                   bindFeeHistory,
 		ObservationProjectorID: ProjectorFeeHistory,
 	}
+	spec.PrepareBounded = boundedValidation(spec.Prepare)
+	return spec
 }
 
 func feeHistoryDescriptor() MethodDescriptor {

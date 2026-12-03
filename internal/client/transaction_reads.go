@@ -22,17 +22,17 @@ import (
 // ordinary corroborated objects here: while they stay pending, honest sources
 // hold identical payloads.
 func (c *Client) TransactionByHash(ctx context.Context, hash ethapi.Hash) (*ethapi.Transaction, bool, CallResult, error) {
-	return operationPair(c, ctx, func(opCtx context.Context) (*ethapi.Transaction, bool, CallResult, error) {
-		return c.transactionByHashExec(opCtx, hash)
+	return nativeReadPair(c, ctx, methods.MethodGetTransactionByHash, []any{hash}, func(e *execution) (*ethapi.Transaction, bool, CallResult, error) {
+		return e.transactionByHashExec(hash)
 	})
 }
 
-func (c *Client) transactionByHashExec(ctx context.Context, hash ethapi.Hash) (*ethapi.Transaction, bool, CallResult, error) {
+func (e *execution) transactionByHashExec(hash ethapi.Hash) (*ethapi.Transaction, bool, CallResult, error) {
 	hash, err := validateHash(hash)
 	if err != nil {
 		return nil, false, CallResult{}, err
 	}
-	decision, err := c.callTyped(ctx, methods.MethodGetTransactionByHash, string(hash))
+	decision, err := e.callTyped(methods.MethodGetTransactionByHash, string(hash))
 	if err != nil {
 		return nil, false, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -55,24 +55,24 @@ func (c *Client) transactionByHashExec(ctx context.Context, hash ethapi.Hash) (*
 // TransactionCount returns the fleet-corroborated transaction count for an
 // immutable block hash. A corroborated JSON null maps to ErrNotFound.
 func (c *Client) TransactionCount(ctx context.Context, blockHash ethapi.Hash) (uint, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) (uint, CallResult, error) {
-		return c.transactionCountExec(opCtx, blockHash)
+	return nativeRead(c, ctx, methods.MethodGetBlockTransactionCountByHash, []any{blockHash}, func(e *execution) (uint, CallResult, error) {
+		return e.transactionCountExec(blockHash)
 	})
 }
 
-func (c *Client) transactionCountExec(ctx context.Context, blockHash ethapi.Hash) (uint, CallResult, error) {
+func (e *execution) transactionCountExec(blockHash ethapi.Hash) (uint, CallResult, error) {
 	blockHash, err := validateHash(blockHash)
 	if err != nil {
 		return 0, CallResult{}, err
 	}
-	decision, err := c.callTyped(ctx, methods.MethodGetBlockTransactionCountByHash, string(blockHash))
+	decision, err := e.callTyped(methods.MethodGetBlockTransactionCountByHash, string(blockHash))
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
 	if bytes.Equal(bytes.TrimSpace(decision.Value), []byte("null")) {
 		return 0, CallResult{Decision: decisionOf(decision)}, rpc.ErrNotFound
 	}
-	canonical, err := c.Normalize(methods.MethodGetBlockTransactionCountByHash, decision.Value)
+	canonical, err := e.client.Normalize(methods.MethodGetBlockTransactionCountByHash, decision.Value)
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, fmt.Errorf("%w: decode %s: %v", rpc.ErrMalformedResponse, methods.MethodGetBlockTransactionCountByHash, err)
 	}
@@ -86,17 +86,17 @@ func (c *Client) transactionCountExec(ctx context.Context, blockHash ethapi.Hash
 // TransactionInBlock returns the transaction at an index in an immutable
 // block, or ErrNotFound when the block/index has no transaction.
 func (c *Client) TransactionInBlock(ctx context.Context, blockHash ethapi.Hash, index uint) (*ethapi.Transaction, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) (*ethapi.Transaction, CallResult, error) {
-		return c.transactionInBlockExec(opCtx, blockHash, index)
+	return nativeRead(c, ctx, methods.MethodGetTransactionByBlockHashAndIndex, []any{blockHash, index}, func(e *execution) (*ethapi.Transaction, CallResult, error) {
+		return e.transactionInBlockExec(blockHash, index)
 	})
 }
 
-func (c *Client) transactionInBlockExec(ctx context.Context, blockHash ethapi.Hash, index uint) (*ethapi.Transaction, CallResult, error) {
+func (e *execution) transactionInBlockExec(blockHash ethapi.Hash, index uint) (*ethapi.Transaction, CallResult, error) {
 	blockHash, err := validateHash(blockHash)
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	decision, err := c.callTyped(ctx, methods.MethodGetTransactionByBlockHashAndIndex, string(blockHash), "0x"+strconv.FormatUint(uint64(index), 16))
+	decision, err := e.callTyped(methods.MethodGetTransactionByBlockHashAndIndex, string(blockHash), "0x"+strconv.FormatUint(uint64(index), 16))
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -113,12 +113,12 @@ func (c *Client) transactionInBlockExec(ctx context.Context, blockHash ethapi.Ha
 // the returned address is the RPC-declared sender at this decision's trust
 // level, not a recovered or inclusion-proven identity.
 func (c *Client) TransactionSender(ctx context.Context, tx *ethapi.Transaction, blockHash ethapi.Hash, index uint) (ethapi.Address, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) (ethapi.Address, CallResult, error) {
-		return c.transactionSenderExec(opCtx, tx, blockHash, index)
-	})
+	return nativeRead(c, ctx, methods.MethodGetTransactionByBlockHashAndIndex, []any{blockHash, index}, func(e *execution) (ethapi.Address, CallResult, error) {
+		return e.transactionSenderExec(tx, blockHash, index)
+	}, tx)
 }
 
-func (c *Client) transactionSenderExec(ctx context.Context, tx *ethapi.Transaction, blockHash ethapi.Hash, index uint) (ethapi.Address, CallResult, error) {
+func (e *execution) transactionSenderExec(tx *ethapi.Transaction, blockHash ethapi.Hash, index uint) (ethapi.Address, CallResult, error) {
 	// The caller's value is re-validated and its signed-payload hash
 	// recomputed before any network contact: a nil, zero-selected,
 	// multi-selected, structurally illegal, unsigned, or misdeclared input
@@ -131,7 +131,7 @@ func (c *Client) transactionSenderExec(ctx context.Context, tx *ethapi.Transacti
 	if err != nil {
 		return "", CallResult{}, err
 	}
-	decision, err := c.callTyped(ctx, methods.MethodGetTransactionByBlockHashAndIndex, string(blockHash), "0x"+strconv.FormatUint(uint64(index), 16))
+	decision, err := e.callTyped(methods.MethodGetTransactionByBlockHashAndIndex, string(blockHash), "0x"+strconv.FormatUint(uint64(index), 16))
 	if err != nil {
 		return "", CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -151,15 +151,15 @@ func (c *Client) transactionSenderExec(ctx context.Context, tx *ethapi.Transacti
 // PendingTransactionCount returns a node-local observation of the pending
 // transaction count. Pending mempools are not a network-wide consensus value.
 func (c *Client) PendingTransactionCount(ctx context.Context) (uint, CallResult, error) {
-	return operation(c, ctx, c.pendingTransactionCountExec)
+	return nativeRead(c, ctx, methods.MethodGetBlockTransactionCountByNumber, []any{"pending"}, func(e *execution) (uint, CallResult, error) { return e.pendingTransactionCountExec() })
 }
 
 // pendingTransactionCountExec returns the selected local observation of the
 // pending transaction pool. The method plan marks the pending argument as
 // PendingObserve, so the decision is Selected rather than Corroborated and no
 // moving reference is established.
-func (c *Client) pendingTransactionCountExec(ctx context.Context) (uint, CallResult, error) {
-	decision, err := c.callTyped(ctx, methods.MethodGetBlockTransactionCountByNumber, "pending")
+func (e *execution) pendingTransactionCountExec() (uint, CallResult, error) {
+	decision, err := e.callTyped(methods.MethodGetBlockTransactionCountByNumber, "pending")
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -177,12 +177,12 @@ func (c *Client) pendingTransactionCountExec(ctx context.Context) (uint, CallRes
 // TransactionReceipt returns the corroborated receipt for the requested
 // transaction, or ErrNotFound for a corroborated absence.
 func (c *Client) TransactionReceipt(ctx context.Context, hash ethapi.Hash) (*ethapi.Receipt, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) (*ethapi.Receipt, CallResult, error) {
+	return nativeRead(c, ctx, methods.MethodGetTransactionReceipt, []any{hash}, func(e *execution) (*ethapi.Receipt, CallResult, error) {
 		hash, err := validateHash(hash)
 		if err != nil {
 			return nil, CallResult{}, err
 		}
-		receipt, decision, err := c.runtime.TransactionReceipt(opCtx, hash)
+		receipt, decision, err := c.runtime.TransactionReceipt(e.ctx, hash, e.reservation)
 		return receipt, CallResult{Decision: decision}, err
 	})
 }
@@ -190,8 +190,8 @@ func (c *Client) TransactionReceipt(ctx context.Context, hash ethapi.Hash) (*eth
 // BlockReceipts returns the corroborated receipt list for a hash, height, or
 // moving tag. The read plan binds every receipt to the requested block.
 func (c *Client) BlockReceipts(ctx context.Context, blockRef ethapi.BlockReference) ([]ethapi.Receipt, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) ([]ethapi.Receipt, CallResult, error) {
-		receipts, decision, err := c.runtime.BlockReceipts(opCtx, blockRef)
+	return nativeRead(c, ctx, methods.MethodGetBlockReceipts, []any{blockRef}, func(e *execution) ([]ethapi.Receipt, CallResult, error) {
+		receipts, decision, err := c.runtime.BlockReceipts(e.ctx, blockRef, e.reservation)
 		return receipts, CallResult{Decision: decision}, err
 	})
 }
@@ -201,17 +201,17 @@ func (c *Client) BlockReceipts(ctx context.Context, blockRef ethapi.BlockReferen
 // the policy rewrites moving tags and defaults missing bounds inside the
 // filter object; a blockHash query addresses immutable content directly.
 func (c *Client) FilterLogs(ctx context.Context, q ethapi.FilterQuery) ([]ethapi.Log, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) ([]ethapi.Log, CallResult, error) {
-		return c.filterLogsExec(opCtx, q)
+	return nativeRead(c, ctx, methods.MethodGetLogs, []any{q}, func(e *execution) ([]ethapi.Log, CallResult, error) {
+		return e.filterLogsExec(q)
 	})
 }
 
-func (c *Client) filterLogsExec(ctx context.Context, q ethapi.FilterQuery) ([]ethapi.Log, CallResult, error) {
+func (e *execution) filterLogsExec(q ethapi.FilterQuery) ([]ethapi.Log, CallResult, error) {
 	arg, err := objectlog.FilterArgument(q)
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	decision, err := c.callTyped(ctx, methods.MethodGetLogs, arg)
+	decision, err := e.callTyped(methods.MethodGetLogs, arg)
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}

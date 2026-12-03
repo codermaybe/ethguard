@@ -67,6 +67,9 @@ const (
 	// WorkloadQuantityNoParams declares a strict canonical quantity with no
 	// parameters, reference, dependencies, custom preparation or projection.
 	WorkloadQuantityNoParams
+	WorkloadSmall
+	WorkloadDynamic
+	WorkloadHeavy
 )
 
 // ReadPlan is the explicit execution plan of one read method: the facts the
@@ -83,7 +86,8 @@ const (
 type ReadPlan struct {
 	Method string
 	// Workload is the method-owned shape used for internal resource admission.
-	Workload WorkloadClass
+	Workload     WorkloadClass
+	RequestFacts func(rpc.Request) (WorkloadFacts, error)
 
 	// Normalize is the method's standalone comparison-key function. Diagnostics
 	// and public helpers use it independently of the execution route.
@@ -109,7 +113,8 @@ type ReadPlan struct {
 	// Prepare validates and prepares an owned request before establishment.
 	// It must preserve Method and must not mutate the caller's request.
 	// Later phases consume the returned request, including any frozen inputs.
-	Prepare func(context.Context, rpc.Request) (rpc.Request, error)
+	Prepare        func(context.Context, rpc.Request) (rpc.Request, error)
+	PrepareBounded func(context.Context, rpc.Request, RequestLimits) (rpc.Request, error)
 	// Read performs a source-local composite read at an established reference.
 	// Bind checks path-dependent result facts after ordinary object admission.
 	Read             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, rpc.AdmissionCaller) (json.RawMessage, error)
@@ -199,11 +204,16 @@ func (p ReadPlan) validateWorkload() error {
 	switch p.Workload {
 	case WorkloadUnspecified:
 		return nil
+	case WorkloadSmall, WorkloadDynamic, WorkloadHeavy:
+		if p.RequestFacts == nil || p.Prepare != nil && p.PrepareBounded == nil {
+			return fmt.Errorf("rpc: workload lacks bounded request facts/preparation for %q: %w", p.Method, rpc.ErrInvalidReadPlan)
+		}
+		return nil
 	case WorkloadQuantityNoParams:
 		ref := p.Reference
 		if ref.Kind != ReferenceShapeNone || ref.ImplicitTag != "" || ref.HashMethod != "" ||
 			len(ref.Positions) != 0 || ref.ParamPos != 0 || len(ref.Fields) != 0 || ref.EIP1898 || ref.DefaultTag != "" ||
-			p.Pending != (PendingSpec{}) || p.PendingReject != nil || p.Prepare != nil || p.Read != nil ||
+			p.Pending != (PendingSpec{}) || p.PendingReject != nil || p.Prepare != nil || p.PrepareBounded != nil || p.Read != nil ||
 			p.Bind != nil || p.ProjectReference != nil || p.ProjectorID != "" || p.Canonical != nil || p.Normalize == nil {
 			return fmt.Errorf("rpc: quantity workload has unsupported hooks or reference for %q: %w", p.Method, rpc.ErrInvalidReadPlan)
 		}

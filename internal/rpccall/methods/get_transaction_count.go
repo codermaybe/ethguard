@@ -17,14 +17,16 @@ const MethodGetTransactionCount = "eth_getTransactionCount"
 // whole-key compatibility correction applies to this method.
 func getTransactionCountSpec() MethodSpec {
 	return MethodSpec{
-		Method:      MethodGetTransactionCount,
-		Resolver:    ResolverStrict,
-		Normalize:   standardQuantityResult(ethapi.NewGetTransactionCountResult, codec.FoldWireHexCase),
-		Encode:      standardQuantityEncoding(ethapi.NewGetTransactionCountResult, codec.FoldWireHexCase),
-		KeySource:   adjudication.RuleKeyCanonicalBytes,
-		CompareKind: adjudication.RuleCompareQuantity,
-		Reference:   ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true},
-		Pending:     PendingSpec{Mode: PendingObserve, Pos: 1},
+		Method:       MethodGetTransactionCount,
+		Workload:     adjudication.WorkloadSmall,
+		RequestFacts: requestFactsFor(MethodGetTransactionCount),
+		Resolver:     ResolverStrict,
+		Normalize:    standardQuantityResult(ethapi.NewGetTransactionCountResult, codec.FoldWireHexCase),
+		Encode:       standardQuantityEncoding(ethapi.NewGetTransactionCountResult, codec.FoldWireHexCase),
+		KeySource:    adjudication.RuleKeyCanonicalBytes,
+		CompareKind:  adjudication.RuleCompareQuantity,
+		Reference:    ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true},
+		Pending:      PendingSpec{Mode: PendingObserve, Pos: 1},
 	}
 }
 

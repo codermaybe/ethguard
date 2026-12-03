@@ -210,9 +210,25 @@ func (a *Aggregator) collectPhase(state *invocationState, members []*pool.Source
 		IdentityResponseLimit: state.limits.IdentityResponseLimit,
 	}
 	if state.plan.Read != nil && state.reference != nil {
+		state.initializeMemberSlots(members)
 		opts.Read = func(ctx context.Context, src *pool.Source) (json.RawMessage, error) {
+			var usage *dependencyUsage
+			for i, member := range members {
+				if member == src {
+					usage = state.slots[i].dependencyUsage
+					break
+				}
+			}
 			remaining := state.limits.MaxRetainedResponseBytes
 			call := func(ctx context.Context, method string, params []any) (json.RawMessage, error) {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+				if usage != nil {
+					if err := usage.claim(state.limits.Request.MaxDependencies); err != nil {
+						return nil, err
+					}
+				}
 				ceiling := state.limits.DependencyCeiling()
 				if state.limits.MaxRetainedResponseBytes > 0 {
 					if remaining <= 0 {
@@ -344,7 +360,19 @@ func (a *Aggregator) admitPhase(state *invocationState) {
 // primary response, and the raw material is recorded on the invocation's
 // capture.
 func (a *Aggregator) sameSourceCaller(state *invocationState, i int) rpc.AdmissionCaller {
+	if state.limits.Request != (adjudication.RequestLimits{}) && state.slots[i].dependencyUsage == nil {
+		state.slots[i].dependencyUsage = &dependencyUsage{}
+	}
+	usage := state.slots[i].dependencyUsage
 	return func(callCtx context.Context, method string, params []any) (json.RawMessage, error) {
+		if err := callCtx.Err(); err != nil {
+			return nil, err
+		}
+		if usage != nil {
+			if err := usage.claim(state.limits.Request.MaxDependencies); err != nil {
+				return nil, err
+			}
+		}
 		raw, callErr := a.pool.CallSourceWithLimits(callCtx, state.slots[i].Src, method, params, state.limits.DependencyCeiling(), state.limits.IdentityResponseLimit)
 		if state.collector != nil {
 			source := state.slots[i].Src.Ref()

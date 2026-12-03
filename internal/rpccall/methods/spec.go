@@ -84,6 +84,7 @@ type MethodSpec struct {
 	ProjectReference func(rpc.ReferenceEvidence) (json.RawMessage, error)
 	Method           string
 	Workload         adjudication.WorkloadClass
+	RequestFacts     func(rpc.Request) (adjudication.WorkloadFacts, error)
 	Read             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, rpc.AdmissionCaller) (json.RawMessage, error)
 	Bind             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, json.RawMessage, rpc.AdmissionCaller) error
 
@@ -107,7 +108,8 @@ type MethodSpec struct {
 
 	// Prepare runs before reference establishment. Canonical processing owns
 	// collected response admission and same-source dependency checks.
-	Prepare func(context.Context, rpc.Request) (rpc.Request, error)
+	Prepare        func(context.Context, rpc.Request) (rpc.Request, error)
+	PrepareBounded func(context.Context, rpc.Request, adjudication.RequestLimits) (rpc.Request, error)
 
 	// ProcessCanonical selects the processed-only execution contract. It
 	// requires Strict and canonical-bytes, excludes raw Encode, preserves

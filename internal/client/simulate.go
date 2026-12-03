@@ -13,18 +13,18 @@ import (
 // nil base means latest. Inner failed calls are ordinary simulation results;
 // synthetic block/log identities are not claims of real-chain inclusion.
 func (c *Client) SimulateV1(ctx context.Context, payload ethapi.SimulateV1Request, base *ethapi.SimulateBlockReference) ([]ethapi.SimulateBlock, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) ([]ethapi.SimulateBlock, CallResult, error) {
-		return c.simulateV1Exec(opCtx, payload, base)
+	return nativeRead(c, ctx, methods.MethodSimulateV1, []any{payload, base}, func(e *execution) ([]ethapi.SimulateBlock, CallResult, error) {
+		return e.simulateV1Exec(payload, base)
 	})
 }
 
-func (c *Client) simulateV1Exec(ctx context.Context, payload ethapi.SimulateV1Request, base *ethapi.SimulateBlockReference) ([]ethapi.SimulateBlock, CallResult, error) {
+func (e *execution) simulateV1Exec(payload ethapi.SimulateV1Request, base *ethapi.SimulateBlockReference) ([]ethapi.SimulateBlock, CallResult, error) {
 	var reference any
 	if base != nil {
 		reference = *base
 	}
 	// All entry points share the plan's one input snapshot and schema checks.
-	decision, err := c.callTyped(ctx, methods.MethodSimulateV1, payload, reference)
+	decision, err := e.callTyped(methods.MethodSimulateV1, payload, reference)
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}

@@ -105,7 +105,7 @@ func TestFixedHexInputValidationKeepsStorageErrorOrder(t *testing.T) {
 			// All cases must reject during input preparation. A nil client makes
 			// any accidental continuation into reference/network execution fail.
 			var c *Client
-			value, result, err := c.storageAtExec(context.Background(), tc.address, tc.hash, big.NewInt(-6))
+			value, result, err := (&execution{client: c, ctx: context.Background()}).storageAtExec(tc.address, tc.hash, big.NewInt(-6))
 			if value != nil || result.Decision != nil || !errors.Is(err, ErrInvalidRequest) || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("rejection = %v, %+v, %v; want %s", value, result, err, tc.want)
 			}

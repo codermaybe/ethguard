@@ -21,12 +21,12 @@ import (
 // returned as a *RevertError carrying the revert context, while the
 // corroboration claim stays on the decision evidence.
 func (c *Client) CallContract(ctx context.Context, msg ethapi.CallMsg, blockNumber *big.Int) ([]byte, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) ([]byte, CallResult, error) {
-		return c.callContractExec(opCtx, msg, blockNumber)
+	return nativeRead(c, ctx, methods.MethodCall, []any{msg, blockNumber}, func(e *execution) ([]byte, CallResult, error) {
+		return e.callContractExec(msg, blockNumber)
 	})
 }
 
-func (c *Client) callContractExec(ctx context.Context, msg ethapi.CallMsg, blockNumber *big.Int) ([]byte, CallResult, error) {
+func (e *execution) callContractExec(msg ethapi.CallMsg, blockNumber *big.Int) ([]byte, CallResult, error) {
 	blockArg, err := checkedBlockNumArg(blockNumber)
 	if err != nil {
 		return nil, CallResult{}, err
@@ -35,7 +35,7 @@ func (c *Client) callContractExec(ctx context.Context, msg ethapi.CallMsg, block
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	decision, err := c.callTyped(ctx, methods.MethodCall, call, blockArg)
+	decision, err := e.callTyped(methods.MethodCall, call, blockArg)
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -44,12 +44,12 @@ func (c *Client) callContractExec(ctx context.Context, msg ethapi.CallMsg, block
 }
 
 func (c *Client) CallContractAtHash(ctx context.Context, msg ethapi.CallMsg, blockHash ethapi.Hash) ([]byte, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) ([]byte, CallResult, error) {
-		return c.callContractAtHashExec(opCtx, msg, blockHash)
+	return nativeRead(c, ctx, methods.MethodCall, []any{msg, blockHash}, func(e *execution) ([]byte, CallResult, error) {
+		return e.callContractAtHashExec(msg, blockHash)
 	})
 }
 
-func (c *Client) callContractAtHashExec(ctx context.Context, msg ethapi.CallMsg, blockHash ethapi.Hash) ([]byte, CallResult, error) {
+func (e *execution) callContractAtHashExec(msg ethapi.CallMsg, blockHash ethapi.Hash) ([]byte, CallResult, error) {
 	blockHash, err := validateHash(blockHash)
 	if err != nil {
 		return nil, CallResult{}, err
@@ -58,7 +58,7 @@ func (c *Client) callContractAtHashExec(ctx context.Context, msg ethapi.CallMsg,
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	decision, err := c.callTyped(ctx, methods.MethodCall, call, hashBlockArg(blockHash))
+	decision, err := e.callTyped(methods.MethodCall, call, hashBlockArg(blockHash))
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -67,15 +67,15 @@ func (c *Client) callContractAtHashExec(ctx context.Context, msg ethapi.CallMsg,
 }
 
 func (c *Client) PendingCallContract(ctx context.Context, msg ethapi.CallMsg) ([]byte, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) ([]byte, CallResult, error) { return c.pendingCallContractExec(opCtx, msg) })
+	return nativeRead(c, ctx, methods.MethodCall, []any{msg, "pending"}, func(e *execution) ([]byte, CallResult, error) { return e.pendingCallContractExec(msg) })
 }
 
-func (c *Client) pendingCallContractExec(ctx context.Context, msg ethapi.CallMsg) ([]byte, CallResult, error) {
+func (e *execution) pendingCallContractExec(msg ethapi.CallMsg) ([]byte, CallResult, error) {
 	call, err := toCallArg(msg)
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	decision, err := c.callTyped(ctx, methods.MethodCall, call, "pending")
+	decision, err := e.callTyped(methods.MethodCall, call, "pending")
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -180,17 +180,17 @@ func toCallArg(msg ethapi.CallMsg) (map[string]any, error) {
 // claimed corroborated. A fleet that unanimously fails estimation fails as
 // no-valid-response; the revert is never laundered into a number.
 func (c *Client) EstimateGas(ctx context.Context, msg ethapi.CallMsg) (uint64, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) (uint64, CallResult, error) {
-		return c.estimateGasExec(opCtx, msg)
+	return nativeRead(c, ctx, methods.MethodEstimateGas, []any{msg, "latest"}, func(e *execution) (uint64, CallResult, error) {
+		return e.estimateGasExec(msg)
 	})
 }
 
-func (c *Client) estimateGasExec(ctx context.Context, msg ethapi.CallMsg) (uint64, CallResult, error) {
+func (e *execution) estimateGasExec(msg ethapi.CallMsg) (uint64, CallResult, error) {
 	call, err := toCallArg(msg)
 	if err != nil {
 		return 0, CallResult{}, err
 	}
-	decision, err := c.callTyped(ctx, methods.MethodEstimateGas, call, "latest")
+	decision, err := e.callTyped(methods.MethodEstimateGas, call, "latest")
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -199,14 +199,14 @@ func (c *Client) estimateGasExec(ctx context.Context, msg ethapi.CallMsg) (uint6
 }
 
 func (c *Client) EstimateGasAtBlock(ctx context.Context, msg ethapi.CallMsg, blockNumber *big.Int) (uint64, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) (uint64, CallResult, error) {
-		return c.estimateGasAtBlockExec(opCtx, msg, blockNumber)
+	return nativeRead(c, ctx, methods.MethodEstimateGas, []any{msg, blockNumber}, func(e *execution) (uint64, CallResult, error) {
+		return e.estimateGasAtBlockExec(msg, blockNumber)
 	})
 }
 
 // estimateGasAtBlockExec prepares the block argument and call object for
 // both facades, then rides the shared estimate execution.
-func (c *Client) estimateGasAtBlockExec(ctx context.Context, msg ethapi.CallMsg, blockNumber *big.Int) (uint64, CallResult, error) {
+func (e *execution) estimateGasAtBlockExec(msg ethapi.CallMsg, blockNumber *big.Int) (uint64, CallResult, error) {
 	arg, err := checkedBlockNumArg(blockNumber)
 	if err != nil {
 		return 0, CallResult{}, err
@@ -215,18 +215,18 @@ func (c *Client) estimateGasAtBlockExec(ctx context.Context, msg ethapi.CallMsg,
 	if err != nil {
 		return 0, CallResult{}, err
 	}
-	return c.estimateGasWithArgExec(ctx, call, arg)
+	return e.estimateGasWithArgExec(call, arg)
 }
 
 func (c *Client) EstimateGasAtBlockHash(ctx context.Context, msg ethapi.CallMsg, blockHash ethapi.Hash) (uint64, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) (uint64, CallResult, error) {
-		return c.estimateGasAtBlockHashExec(opCtx, msg, blockHash)
+	return nativeRead(c, ctx, methods.MethodEstimateGas, []any{msg, blockHash}, func(e *execution) (uint64, CallResult, error) {
+		return e.estimateGasAtBlockHashExec(msg, blockHash)
 	})
 }
 
 // estimateGasAtBlockHashExec prepares the EIP-1898 hash object for both
 // facades, then rides the shared estimate execution.
-func (c *Client) estimateGasAtBlockHashExec(ctx context.Context, msg ethapi.CallMsg, blockHash ethapi.Hash) (uint64, CallResult, error) {
+func (e *execution) estimateGasAtBlockHashExec(msg ethapi.CallMsg, blockHash ethapi.Hash) (uint64, CallResult, error) {
 	blockHash, err := validateHash(blockHash)
 	if err != nil {
 		return 0, CallResult{}, err
@@ -235,11 +235,11 @@ func (c *Client) estimateGasAtBlockHashExec(ctx context.Context, msg ethapi.Call
 	if err != nil {
 		return 0, CallResult{}, err
 	}
-	return c.estimateGasWithArgExec(ctx, call, hashBlockArg(blockHash))
+	return e.estimateGasWithArgExec(call, hashBlockArg(blockHash))
 }
 
-func (c *Client) estimateGasWithArgExec(ctx context.Context, call map[string]any, blockArg any) (uint64, CallResult, error) {
-	decision, err := c.callTyped(ctx, methods.MethodEstimateGas, call, blockArg)
+func (e *execution) estimateGasWithArgExec(call map[string]any, blockArg any) (uint64, CallResult, error) {
+	decision, err := e.callTyped(methods.MethodEstimateGas, call, blockArg)
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -266,17 +266,17 @@ func (c *Client) SuggestGasPrice(ctx context.Context) (*big.Int, CallResult, err
 // cross-client percentile rounding of Reward is the known liveness gate and
 // fails closed as conflict until the soak measures it.
 func (c *Client) FeeHistory(ctx context.Context, blockCount uint64, lastBlock *big.Int, rewardPercentiles []float64) (*ethapi.FeeHistoryResult, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) (*ethapi.FeeHistoryResult, CallResult, error) {
-		return c.feeHistoryExec(opCtx, blockCount, lastBlock, rewardPercentiles)
+	return nativeRead(c, ctx, methods.MethodFeeHistory, []any{blockCount, lastBlock, rewardPercentiles}, func(e *execution) (*ethapi.FeeHistoryResult, CallResult, error) {
+		return e.feeHistoryExec(blockCount, lastBlock, rewardPercentiles)
 	})
 }
 
-func (c *Client) feeHistoryExec(ctx context.Context, blockCount uint64, lastBlock *big.Int, rewardPercentiles []float64) (*ethapi.FeeHistoryResult, CallResult, error) {
+func (e *execution) feeHistoryExec(blockCount uint64, lastBlock *big.Int, rewardPercentiles []float64) (*ethapi.FeeHistoryResult, CallResult, error) {
 	lastRef, err := checkedBlockNumArg(lastBlock)
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	decision, err := c.callTyped(ctx, methods.MethodFeeHistory, "0x"+strconv.FormatUint(blockCount, 16), lastRef, rewardPercentiles)
+	decision, err := e.callTyped(methods.MethodFeeHistory, "0x"+strconv.FormatUint(blockCount, 16), lastRef, rewardPercentiles)
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -296,12 +296,12 @@ func (c *Client) BlobBaseFee(ctx context.Context) (*big.Int, CallResult, error) 
 // This EthGuard typed extension returns the access list alongside its decision
 // evidence in CallResult.
 func (c *Client) CreateAccessList(ctx context.Context, msg any, blockNrOrHash ...any) (*ethapi.AccessListResult, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) (*ethapi.AccessListResult, CallResult, error) {
-		params := []any{msg}
-		if len(blockNrOrHash) > 0 {
-			params = append(params, blockNrOrHash[0])
-		}
-		decision, err := c.callTyped(opCtx, methods.MethodCreateAccessList, params...)
+	params := []any{msg}
+	if len(blockNrOrHash) > 0 {
+		params = append(params, blockNrOrHash[0])
+	}
+	return nativeRead(c, ctx, methods.MethodCreateAccessList, params, func(e *execution) (*ethapi.AccessListResult, CallResult, error) {
+		decision, err := e.callTyped(methods.MethodCreateAccessList, params...)
 		if err != nil {
 			return nil, CallResult{Decision: decisionOf(decision)}, err
 		}

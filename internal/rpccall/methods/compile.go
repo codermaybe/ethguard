@@ -80,6 +80,8 @@ func CompilePlan(spec MethodSpec) (adjudication.ReadPlan, error) {
 		ProjectReference: spec.ProjectReference,
 		Method:           spec.Method,
 		Workload:         spec.Workload,
+		RequestFacts:     spec.RequestFacts,
+		PrepareBounded:   spec.PrepareBounded,
 		Read:             spec.Read,
 		Bind:             spec.Bind,
 		Normalize:        spec.Normalize,

@@ -20,6 +20,8 @@ const MethodGetBlockByNumber = "eth_getBlockByNumber"
 func getBlockByNumberSpec() MethodSpec {
 	return MethodSpec{
 		Method:                 MethodGetBlockByNumber,
+		Workload:               adjudication.WorkloadHeavy,
+		RequestFacts:           requestFactsFor(MethodGetBlockByNumber),
 		Resolver:               ResolverStrict,
 		Normalize:              normalizeBlockIdentity,
 		ProcessCanonical:       processBlockByNumber,

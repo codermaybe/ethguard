@@ -17,9 +17,11 @@ const MethodGetTransactionByHash = "eth_getTransactionByHash"
 
 func transactionByHashSpec() MethodSpec {
 	return MethodSpec{
-		Method:    MethodGetTransactionByHash,
-		Resolver:  ResolverStrict,
-		Normalize: normalizeTransactionByHash,
+		Method:       MethodGetTransactionByHash,
+		Workload:     adjudication.WorkloadDynamic,
+		RequestFacts: requestFactsFor(MethodGetTransactionByHash),
+		Resolver:     ResolverStrict,
+		Normalize:    normalizeTransactionByHash,
 		// KeySource is canonical-bytes: the comparison key is the encoder's
 		// output. The normalizer returns exactly those bytes for this method,
 		// so the clusters are unchanged — the declaration converges the

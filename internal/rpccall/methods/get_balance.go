@@ -17,6 +17,8 @@ const MethodGetBalance = "eth_getBalance"
 func getBalanceSpec() MethodSpec {
 	return MethodSpec{
 		Method:                 MethodGetBalance,
+		Workload:               adjudication.WorkloadSmall,
+		RequestFacts:           requestFactsFor(MethodGetBalance),
 		Resolver:               ResolverStrict,
 		Normalize:              standardQuantityResult(ethapi.NewGetBalanceResult, codec.FoldWireHexCase),
 		Encode:                 standardQuantityEncoding(ethapi.NewGetBalanceResult, codec.FoldWireHexCase),

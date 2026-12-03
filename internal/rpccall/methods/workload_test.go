@@ -10,16 +10,13 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-func TestWorkloadDeclarationCoversOnlyAuditedQuantity(t *testing.T) {
+func TestWorkloadDeclarationCoversRegisteredMethods(t *testing.T) {
 	for _, spec := range Specs() {
 		plan, err := CompilePlan(spec)
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := adjudication.WorkloadUnspecified
-		if spec.Method == MethodChainID {
-			want = adjudication.WorkloadQuantityNoParams
-		}
+		want := workloadClassForTest(spec.Method)
 		if spec.Workload != want || plan.Workload != want {
 			t.Fatalf("%s: spec workload=%d plan workload=%d want=%d", spec.Method, spec.Workload, plan.Workload, want)
 		}
@@ -72,5 +69,18 @@ func TestWorkloadDeclarationRejectsUnboundedHooksAndOtherShapes(t *testing.T) {
 				t.Fatalf("unsafe workload compiled: %v", err)
 			}
 		})
+	}
+}
+
+func workloadClassForTest(method string) adjudication.WorkloadClass {
+	switch method {
+	case MethodChainID:
+		return adjudication.WorkloadQuantityNoParams
+	case MethodGetBlockByHash, MethodGetBlockByNumber, MethodGetBlockReceipts, MethodGetLogs, MethodFeeHistory, MethodSimulateV1:
+		return adjudication.WorkloadHeavy
+	case MethodGetCode, MethodCall, MethodEstimateGas, MethodSyncing, MethodGetTransactionByHash, MethodGetTransactionByBlockHashAndIndex, MethodGetTransactionReceipt, MethodCreateAccessList:
+		return adjudication.WorkloadDynamic
+	default:
+		return adjudication.WorkloadSmall
 	}
 }

@@ -23,8 +23,10 @@ const MethodGetLogs = "eth_getLogs"
 // height fields, pending refused locally, and the list admission binding.
 // No whole-key compatibility correction applies to this method.
 func getLogsSpec() MethodSpec {
-	return MethodSpec{
+	spec := MethodSpec{
 		Method:                 MethodGetLogs,
+		Workload:               adjudication.WorkloadHeavy,
+		RequestFacts:           requestFactsFor(MethodGetLogs),
 		Resolver:               ResolverStrict,
 		Normalize:              normalizeLogs,
 		ProcessCanonical:       processLogs,
@@ -36,6 +38,8 @@ func getLogsSpec() MethodSpec {
 		Read:                   readLogsOnReference,
 		ObservationProjectorID: ProjectorLogs,
 	}
+	spec.PrepareBounded = boundedValidation(spec.Prepare)
+	return spec
 }
 
 func getLogsDescriptor() MethodDescriptor {

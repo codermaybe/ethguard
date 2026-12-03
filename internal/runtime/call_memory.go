@@ -9,6 +9,7 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/internal/rpccall/read"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/rpc"
@@ -18,11 +19,21 @@ import (
 // defaults and is not part of the public Client configuration. The amounts
 // admit controlled working sets; they do not measure actual heap or RSS bytes.
 type CallMemoryPolicy struct {
-	CapacityBytes uint64
-	MaxCalls      int
-	MaxWaiters    int
-	WaitTimeout   time.Duration
-	Quantity      QuantityWorkset
+	CapacityBytes         uint64
+	MaxCalls              int
+	MaxWaiters            int
+	WaitTimeout           time.Duration
+	Quantity              QuantityWorkset
+	Small, Dynamic, Heavy Workset
+	legacyQuantity        bool // normalized at construction; Quantity no longer remains active
+}
+
+// Workset is one explicit maximum supported processing shape. All receive,
+// request and retained limits belong to this same whole-call reservation.
+// No coefficient or ceiling is selected from the host's memory size.
+type Workset struct {
+	Limits                     read.ReceiveLimits
+	FixedBytes, PerMemberBytes uint64
 }
 
 // QuantityWorkset covers the complete no-parameter quantity call, including N
@@ -43,6 +54,7 @@ type CallEntry uint8
 const (
 	CallEntryUnsupported CallEntry = iota
 	CallEntryNativeQuantity
+	CallEntryNativeRead
 )
 
 // CallReservation is owned by one client execution until typed delivery and
@@ -55,6 +67,8 @@ type CallReservation struct {
 	method   string
 	limits   read.ReceiveLimits
 	consumed bool // protected by lease.budget.mu
+	checked  bool // original native input was bounded before conversion
+	legacy   bool // only the old no-parameter quantity policy uses the old checks
 }
 
 // CallMemoryUsage is an internal observation of reserved amounts, not an
@@ -73,16 +87,32 @@ func (r *Runtime) initCallMemory(policy *CallMemoryPolicy) error {
 		return nil
 	}
 	owned := *policy
-	limits := owned.Quantity
-	if limits.ResponseLimit <= 0 || limits.ResponseLimit > jsonsafe.MaxBodyBytes || limits.IdentityResponseLimit <= 0 || limits.IdentityResponseLimit > jsonsafe.MaxBodyBytes {
-		return fmt.Errorf("runtime: memory policy requires positive response ceilings within %d bytes: %w", jsonsafe.MaxBodyBytes, rpc.ErrInvalidRequest)
+	owned.legacyQuantity = false
+	if owned.Quantity != (QuantityWorkset{}) {
+		if owned.Small != (Workset{}) {
+			return fmt.Errorf("runtime: Quantity and Small policies are mutually exclusive: %w", rpc.ErrInvalidRequest)
+		}
+		legacy := owned.Quantity
+		owned.Small = Workset{Limits: read.ReceiveLimits{ResponseLimit: legacy.ResponseLimit, IdentityResponseLimit: legacy.IdentityResponseLimit}, FixedBytes: legacy.FixedBytes, PerMemberBytes: legacy.PerMemberBytes}
+		owned.Quantity, owned.legacyQuantity = QuantityWorkset{}, true
 	}
-	amount, err := quantityWorksetBytes(limits, r.pool.Len())
-	if err != nil {
-		return err
+	configured, fits := false, false
+	for class, work := range []Workset{owned.Small, owned.Dynamic, owned.Heavy} {
+		if work == (Workset{}) {
+			continue
+		}
+		configured = true
+		if err := validateWorkset(work, owned.legacyQuantity && class == 0); err != nil {
+			return err
+		}
+		amount, err := worksetBytes(work, r.pool.Len())
+		if err != nil {
+			return err
+		}
+		fits = fits || amount <= owned.CapacityBytes
 	}
-	if amount > owned.CapacityBytes {
-		return fmt.Errorf("runtime: memory policy capacity %d is smaller than minimum call reservation %d: %w", owned.CapacityBytes, amount, rpc.ErrInvalidRequest)
+	if !configured || !fits {
+		return fmt.Errorf("runtime: no configured call workset fits capacity: %w", rpc.ErrInvalidRequest)
 	}
 	budget, err := newMemoryBudget(memoryBudgetLimits{
 		callBytes: owned.CapacityBytes, callEntries: owned.MaxCalls,
@@ -93,6 +123,47 @@ func (r *Runtime) initCallMemory(policy *CallMemoryPolicy) error {
 	}
 	r.callPolicy, r.callMemory = &owned, budget
 	return nil
+}
+
+func validateWorkset(work Workset, legacy bool) error {
+	limits := work.Limits
+	if limits.ResponseLimit <= 0 || limits.ResponseLimit > jsonsafe.MaxBodyBytes || limits.IdentityResponseLimit <= 0 || limits.IdentityResponseLimit > jsonsafe.MaxBodyBytes {
+		return fmt.Errorf("runtime: memory policy requires positive response ceilings within %d bytes: %w", jsonsafe.MaxBodyBytes, rpc.ErrInvalidRequest)
+	}
+	if !legacy && (limits.ReferenceResponseLimit <= 0 || limits.ReferenceResponseLimit > jsonsafe.MaxBodyBytes || limits.DependencyResponseLimit <= 0 || limits.DependencyResponseLimit > jsonsafe.MaxBodyBytes || limits.MaxRetainedResponseBytes <= 0 || limits.Request.MaxBytes <= 0 || limits.Request.MaxBytes > jsonsafe.MaxBodyBytes || limits.Request.MaxDepth <= 0) {
+		return fmt.Errorf("runtime: workset requires explicit request/reference/dependency/retained limits: %w", rpc.ErrInvalidRequest)
+	}
+	if !legacy {
+		if err := limits.Request.Validate(); err != nil {
+			return err
+		}
+		if limits.Request.MaxDepth > jsonsafe.MaxNestingDepth {
+			return fmt.Errorf("runtime: request nesting exceeds JSON processing limit: %w", rpc.ErrInvalidRequest)
+		}
+	}
+	return nil
+}
+
+func worksetBytes(work Workset, members int) (uint64, error) {
+	return quantityWorksetBytes(QuantityWorkset{FixedBytes: work.FixedBytes, PerMemberBytes: work.PerMemberBytes}, members)
+}
+
+func (r *Runtime) methodWorkset(class adjudication.WorkloadClass) (Workset, bool) {
+	if r.callPolicy.legacyQuantity && class == adjudication.WorkloadSmall {
+		return Workset{}, false
+	}
+	var work Workset
+	switch class {
+	case adjudication.WorkloadQuantityNoParams, adjudication.WorkloadSmall:
+		work = r.callPolicy.Small
+	case adjudication.WorkloadDynamic:
+		work = r.callPolicy.Dynamic
+	case adjudication.WorkloadHeavy:
+		work = r.callPolicy.Heavy
+	default:
+		return Workset{}, false
+	}
+	return work, work != (Workset{})
 }
 
 func quantityWorksetBytes(work QuantityWorkset, members int) (uint64, error) {
@@ -126,14 +197,18 @@ func (r *Runtime) BeginCall(ctx context.Context, entry CallEntry, method string)
 		return nil, r.callRejection(err), err
 	}
 	plan, ok := r.plans[method]
-	if entry != CallEntryNativeQuantity || !ok || plan.Workload != adjudication.WorkloadQuantityNoParams {
+	if !ok || entry != CallEntryNativeRead && (entry != CallEntryNativeQuantity || plan.Workload != adjudication.WorkloadQuantityNoParams) {
 		return nil, r.callRejection(errCallMemoryUnsupported), errCallMemoryUnsupported
 	}
-	limits := r.callPolicy.Quantity
+	work, supported := r.methodWorkset(plan.Workload)
+	if !supported {
+		return nil, r.callRejection(errCallMemoryUnsupported), errCallMemoryUnsupported
+	}
+	limits := work.Limits
 	if err := r.pool.CheckBoundedRead(limits.ResponseLimit, limits.IdentityResponseLimit); err != nil {
 		return nil, r.callRejection(err), err
 	}
-	amount, err := quantityWorksetBytes(limits, r.pool.Len())
+	amount, err := worksetBytes(work, r.pool.Len())
 	if err != nil {
 		return nil, r.callRejection(err), err
 	}
@@ -146,7 +221,7 @@ func (r *Runtime) BeginCall(ctx context.Context, entry CallEntry, method string)
 	}
 	return &CallReservation{
 		owner: r, lease: lease, method: method,
-		limits: read.ReceiveLimits{ResponseLimit: limits.ResponseLimit, IdentityResponseLimit: limits.IdentityResponseLimit},
+		limits: limits, legacy: r.callPolicy.legacyQuantity && plan.Workload == adjudication.WorkloadQuantityNoParams,
 	}, rpc.Decision{}, nil
 }
 
@@ -179,11 +254,46 @@ func (r *Runtime) consumeCall(ctx context.Context, req rpc.Request, reservation 
 		return read.ReceiveLimits{}, err
 	}
 	plan, ok := r.plans[req.Method]
-	if reservation.lease.released || reservation.consumed || req.Method != reservation.method || len(req.Params) != 0 || !ok || plan.Workload != adjudication.WorkloadQuantityNoParams {
+	if reservation.lease.released || reservation.consumed || req.Method != reservation.method || !ok || reservation.legacy && (len(req.Params) != 0 || plan.Workload != adjudication.WorkloadQuantityNoParams) || !reservation.legacy && !reservation.checked {
 		return read.ReceiveLimits{}, errCallReservation
 	}
 	reservation.consumed = true
 	return reservation.limits, nil
+}
+
+// CheckInput examines the borrowed native inputs before any library conversion
+// or copy. It never serializes or upgrades the reservation. Auxiliary values
+// share the same request bounds, but do not change method argument positions.
+func (s *CallReservation) CheckInput(method string, params []any, auxiliary ...any) (rpc.Decision, error) {
+	if s == nil {
+		return rpc.Decision{}, nil
+	}
+	if s.lease == nil || s.owner == nil || s.owner.callMemory == nil || s.lease.budget != s.owner.callMemory {
+		return rpc.Decision{}, errCallReservation
+	}
+	b := s.lease.budget
+	b.mu.Lock()
+	invalid := s.lease.released || s.consumed || method != s.method
+	b.mu.Unlock()
+	if invalid {
+		return s.owner.callRejection(errCallReservation), errCallReservation
+	}
+	if s.legacy {
+		if len(params) != 0 || len(auxiliary) != 0 {
+			return s.owner.callRejection(errCallReservation), errCallReservation
+		}
+		return rpc.Decision{}, nil
+	}
+	if _, err := methods.CheckWorkloadInput(method, params, s.limits.Request, auxiliary...); err != nil {
+		return s.owner.callRejection(err), err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if s.lease.released || s.consumed {
+		return s.owner.callRejection(errCallReservation), errCallReservation
+	}
+	s.checked = true
+	return rpc.Decision{}, nil
 }
 
 // Release returns the whole reservation after the owning execution exits.

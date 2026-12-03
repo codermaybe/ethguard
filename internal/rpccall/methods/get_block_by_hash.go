@@ -18,6 +18,8 @@ const MethodGetBlockByHash = "eth_getBlockByHash"
 func getBlockByHashSpec() MethodSpec {
 	return MethodSpec{
 		Method:                 MethodGetBlockByHash,
+		Workload:               adjudication.WorkloadHeavy,
+		RequestFacts:           requestFactsFor(MethodGetBlockByHash),
 		Resolver:               ResolverStrict,
 		Normalize:              normalizeBlockIdentity,
 		ProcessCanonical:       processBlockByHash,

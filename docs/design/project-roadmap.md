@@ -48,9 +48,15 @@ B4c 新增两包普通和三包定向 race 均通过。已补一次全仓普通�
 
 R2a 新增三包定向普通通过（pool0.005s/read0.046s/runtime0.173s），三包整包通过（7.817s/4.715s/1.800s），同范围新增定向 race 通过（1.019s/1.061s/1.201s）；963 份输入前后无漂移。参考/依赖能力完成不代表方法工作集、native 准入或 HTTP 扩围完成。
 
-**本次下一步 R2 → R3。** R2 分为参考/依赖限额能力、小标量 native 根、state/reference、对象与依赖、集合与复杂形状；27 注册 read 的内部能力和全部 native 读贯通后再计完成。泛型 Call、独立 Anchor、capture 与 adapter 等继续归 R7/R8，不放 gate。R3 建唯一 Client 共享 D，必须覆盖 read/reference 与 typed 真实纯处理段，并在网络/同源依赖前释放、回包后重新取得；D=1 父子进展必须验收。R4 准入前 owner 元数据等本次不实现：简单延后挂 owner 会破坏先因；后续采用既有有限 entry 阶段化设计，不另造计数或字节账本。
+**R2b / 组2 native HTTP 读取扩围已切片验收（2026-12-04）。** 27 注册 read 声明三档；26 个有 native 入口的方法已从原 typed 参数前门贯通唯一根凭证、参考/业务/依赖 caps、处理和 typed 交付，net_listening 仅内部计划能力。Small/Dynamic/Heavy 全部由显式内部 Workset 提供最大支持形状及 Fixed+N×PerMember 金额，无生产默认或标定声明。旧 Quantity 输入仅初始化归一到 Small，保原 ChainID-only 严格兼容；不保留第二账本。配置缺档前置 unsupported，已配置但容量不够的档位按资源拒绝。
 
-**执行与接续。** 用户已授权主控规划、分派和验收，并发至多两名执行者；A 独占 runtime/client 验收，B 独占 adjudication/read/pool/transport。两人当前源码冻结，无在途测试；唯一 Go 令牌在主控。用户现已授权小切片验收后自行本地 Git 保存，无需逐片确认；前片已保存 `10a28a7b`。不推送远端，repo.bundle 保持未跟踪输入。未提交正式文档和九份新增 Go 文件（前片六份，加本片两份 B 测试及一份 A 集成测试）须与工作树一起迁移；仅 Git bundle 不携带这些内容与 docs/tmp。
+nativeRead 在唯一 executeOperation 内先 Acquire 最大档，再有界检查原 typed 参数和 TxSender 辅助输入，随后才允许 toCallArg/生成型 Marshal/大整数/交易转换；不通过 ctx 偷传凭证。method-owned facts 对 fee count×percentile、fullTx、logs span 等做 checked 约束，准备与冻结只复核不加款；同源实际依赖次数跨 custom Read/processor/Bind 共用原 memberSlot 计数，0 表示严格零。有界 Freeze 对用户 MarshalJSON/Text/IsZero 只调用一次，其原产物回库后先检查再转义/复制；library generated CallMsg/Simulate 则先检查原字段，不冒充用户边界。普通 nil-policy 流程保持，泛型 Call、独立 Anchor、capture 成功、adapter/写/订阅仍按 R7/R8 前置拒绝。此为内部显式策略的实现验收，不能当作已标定生产额度、RSS 上限或公开预算发布。
+
+R2b adjudication/methods 整包通过；read/client 整包与 native HTTP family 成功/失败矩阵通过；runtime 普通 trace 夹具显式清除其未审计新增 hook 的 workload 声明后整包补验通过，生产 validator 未放宽。五包新增输入/三档/native 定向 race 通过。973 份输入记录了最后 tag/IsZero 标准 JSON 差分修正与该 trace 夹具迁移，最终树冻结。R3 完成后再做本次最终全仓普通覆盖。
+
+**本次最后一组 R3：唯一 Client 共享 D。** 下一步由 runtime 创建显式 ProcessingSlots 许可，read/reference/typed 共享同一对象，纯处理在 D 内，网络、Recorder/Logger 与用户 opaque 回调在 D 外。D=1 父子依赖与多根前进、取消、最后提交和真实释放必须验收；完成后本次停止并更新 handoff，不展开 R4 及以后。R4 仅保留只读方案：简单延后 owner 回调会破坏先因，后续须复用有限 entry 阶段，不另造计数或字节账本。
+
+**执行与接续。** 用户已授权主控规划、分派和验收，并发至多两名执行者；A 独占 runtime/client 验收，B 独占 adjudication/read/pool/transport。两人当前源码冻结，无在途测试；唯一 Go 令牌在主控。用户现已授权小切片验收后自行本地 Git 保存，无需逐片确认；前片已保存 `10a28a7b`。不推送远端，repo.bundle 保持未跟踪输入。源码与正式文档按稳定切片本地提交；忽略的 docs/tmp 报告和 handoff 须另行携带，不能假定 Git bundle 包含它们。
 
 关闭仍遵循现有公共完成范围：Client.Close 停准入、唤醒等待并关闭连接/订阅交付，不新增所有普通 operation 的同步 join。普通根由自己的 done 在 typed/finish 和实际清理结束后归还预留；Close 返回不能作为根已退出的证明。关闭归零验收先等待实际调用退出，另验 Close 返回而根尚未完成时预留仍持有。同步 Recorder/Logger 或用户 marshaler 内的 Close 不得因新增全根等待而形成自等。
 
@@ -72,7 +78,7 @@ R2a 新增三包定向普通通过（pool0.005s/read0.046s/runtime0.173s），�
 | 工作包 | 剩余实现范围 |
 | --- | --- |
 | R1 资源裁决矩阵 | Strict/canonical、eth_call、Median/Local/pending 均已切片验收；真实入口扩围随 R2 完成 |
-| R2 HTTP 读取扩围 | 方法档位/形状、参考实际额度、Bind/叔块/custom Read 的完整接收限制与根 gate 扩围 |
+| R2 HTTP 读取扩围 | R2a/R2b 已完成内部 native 读取能力与逐类验收；系数/峰值与公开配置不在本组 |
 | R3 共享重处理槽 | Client 共享 D、纯处理/同源依赖边界、D=1 父子进展与 typed 处理 |
 | R4 准入与调度 | 小请求有限余量、可满足请求调度及公平性、准入前 owner 元数据收敛 |
 | R5 总量与常驻归属 | 可解释 B/E/R、常驻新增/扩容及全局最大依赖单轮前进容量 |

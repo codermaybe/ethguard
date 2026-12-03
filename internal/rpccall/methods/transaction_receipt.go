@@ -22,6 +22,8 @@ const MethodGetTransactionReceipt = "eth_getTransactionReceipt"
 func getTransactionReceiptSpec() MethodSpec {
 	return MethodSpec{
 		Method:                 MethodGetTransactionReceipt,
+		Workload:               adjudication.WorkloadDynamic,
+		RequestFacts:           requestFactsFor(MethodGetTransactionReceipt),
 		Resolver:               ResolverStrict,
 		Normalize:              normalizeReceiptObject,
 		KeySource:              adjudication.RuleKeyCanonicalBytes,

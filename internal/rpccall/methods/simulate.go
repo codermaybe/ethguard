@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/codermaybe/ethguard/ethapi"
@@ -17,12 +18,14 @@ const MethodSimulateV1 = "eth_simulateV1"
 
 func simulateV1Spec() MethodSpec {
 	return MethodSpec{
-		Method: MethodSimulateV1, Resolver: ResolverStrict,
+		Method:       MethodSimulateV1,
+		Workload:     adjudication.WorkloadHeavy,
+		RequestFacts: requestFactsFor(MethodSimulateV1), Resolver: ResolverStrict,
 		Normalize: normalizeSimulateV1, Encode: encodeSimulateV1,
 		KeySource: adjudication.RuleKeyCanonicalBytes, CompareKind: adjudication.RuleCompareObject,
 		Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true, DefaultTag: "latest"},
 		Pending:   PendingSpec{Mode: PendingObserve, Pos: 1},
-		Prepare:   prepareSimulateV1Request, ObservationProjectorID: ProjectorSimulateV1,
+		Prepare:   prepareSimulateV1Request, PrepareBounded: prepareSimulateV1Bounded, ObservationProjectorID: ProjectorSimulateV1,
 	}
 }
 
@@ -33,14 +36,29 @@ func simulateV1Descriptor() MethodDescriptor {
 // prepareSimulateV1Request takes one snapshot of user-controlled values before
 // reference establishment. Only owned canonical JSON and decoded JSON values
 // leave this hook, so the later wire freeze cannot invoke user marshalers again.
-func prepareSimulateV1Request(_ context.Context, req rpc.Request) (rpc.Request, error) {
+func prepareSimulateV1Request(ctx context.Context, req rpc.Request) (rpc.Request, error) {
+	return prepareSimulateV1(ctx, req, adjudication.RequestLimits{})
+}
+func prepareSimulateV1Bounded(ctx context.Context, req rpc.Request, limits adjudication.RequestLimits) (rpc.Request, error) {
+	return prepareSimulateV1(ctx, req, limits)
+}
+func prepareSimulateV1(_ context.Context, req rpc.Request, limits adjudication.RequestLimits) (rpc.Request, error) {
 	invalid := func(err error) (rpc.Request, error) {
 		return rpc.Request{}, fmt.Errorf("%w: %s: %v", rpc.ErrInvalidRequest, MethodSimulateV1, err)
 	}
 	if len(req.Params) != 2 {
 		return invalid(fmt.Errorf("expected payload and base reference"))
 	}
-	frozen, _, err := adjudication.FreezeParams(req.Params)
+	var frozen []any
+	var err error
+	if limits == (adjudication.RequestLimits{}) {
+		frozen, _, err = adjudication.FreezeParams(req.Params)
+	} else {
+		frozen, _, err = adjudication.FreezeParamsBounded(req.Params, limits)
+	}
+	if errors.Is(err, rpc.ErrMemoryBudget) {
+		return rpc.Request{}, err
+	}
 	if err != nil {
 		return invalid(err)
 	}

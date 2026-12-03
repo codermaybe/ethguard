@@ -37,7 +37,16 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 	// Validate / Prepare: the method's own validation and its executable
 	// pending rejection run before anything else and fail the read locally.
 	if plan.Prepare != nil {
-		prepared, err := plan.Prepare(state.ctx, req)
+		var prepared rpc.Request
+		var err error
+		if state.limits.Request != (adjudication.RequestLimits{}) {
+			if plan.PrepareBounded == nil {
+				return a.prepareFailureExit(state, started, req, fmt.Errorf("rpc: request preparation has no bounded capability: %w", transport.ErrBoundedReadUnsupported))
+			}
+			prepared, err = plan.PrepareBounded(state.ctx, req, state.limits.Request)
+		} else {
+			prepared, err = plan.Prepare(state.ctx, req)
+		}
 		if err != nil {
 			return a.prepareFailureExit(state, started, req, err)
 		}
@@ -56,6 +65,9 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 	// pass, however, the plan is not executable: fail closed before reference
 	// establishment or any provider fan-out.
 	if err := plan.ValidateExecution(); err != nil {
+		return a.prepareFailureExit(state, started, req, err)
+	}
+	if err := state.checkRequestInput(req); err != nil {
 		return a.prepareFailureExit(state, started, req, err)
 	}
 	// ReferenceRequirement: the declaration and the request decide whether
@@ -80,7 +92,16 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 	// A preparing hook that snapshots user values returns owned JSON, so this
 	// step cannot execute those user marshalers again. Other plans retain their
 	// one input serialization here. Encoding failures precede business fan-out.
-	frozen, snapshot, err := adjudication.FreezeParams(prepared.Params)
+	if err := state.checkRequestInput(prepared); err != nil {
+		return a.prepareFailureExit(state, started, prepared, err)
+	}
+	var frozen []any
+	var snapshot json.RawMessage
+	if state.limits.Request != (adjudication.RequestLimits{}) {
+		frozen, snapshot, err = adjudication.FreezeParamsBounded(prepared.Params, state.limits.Request)
+	} else {
+		frozen, snapshot, err = adjudication.FreezeParams(prepared.Params)
+	}
 	if err != nil {
 		return a.prepareFailureExit(state, started, req, err)
 	}
@@ -161,14 +182,14 @@ func preparedTipFreshness(plan *adjudication.ReadPlan, prepared rpc.Request) poo
 func (a *Aggregator) establishPlannedReference(state *invocationState, started time.Time, req rpc.Request, request rpc.ReferenceRequest, ref *rpc.ReferenceEvidence, refOK *bool) *earlyExit {
 	if a.stage == nil {
 		err := fmt.Errorf("reference: no establishment stage for a read that requires one: %w", rpc.ErrReferenceRequired)
-		return a.requestFailureExit(state, started, req, err)
+		return a.phaseFailureExit(state, started, req, true, err)
 	}
 	var evidence *rpc.ReferenceEvidence
 	var err error
 	if state.limits != (ReceiveLimits{}) {
 		bounded, ok := a.stage.(BoundedReferenceStage)
 		if !ok {
-			return a.requestFailureExit(state, started, req, fmt.Errorf("reference: missing bounded establishment contract: %w", transport.ErrBoundedReadUnsupported))
+			return a.phaseFailureExit(state, started, req, true, fmt.Errorf("reference: missing bounded establishment contract: %w", transport.ErrBoundedReadUnsupported))
 		}
 		evidence, err = bounded.EstablishBounded(state.ctx, state.invocation, request, state.limits)
 	} else {
@@ -180,20 +201,20 @@ func (a *Aggregator) establishPlannedReference(state *invocationState, started t
 		// the business fan-out never starts. The "anchor:" prefix identifies
 		// the reference-establishment failure.
 		err = fmt.Errorf("anchor: %w", err)
-		return a.requestFailureExit(state, started, req, err)
+		return a.phaseFailureExit(state, started, req, true, err)
 	}
 	if evidence == nil {
 		// The stage reported success without evidence: fail the read with the
 		// documented sentinel rather than ride a fabricated empty reference.
 		err := fmt.Errorf("anchor: %w", rpc.ErrReferenceRequired)
-		return a.requestFailureExit(state, started, req, err)
+		return a.phaseFailureExit(state, started, req, true, err)
 	}
 	completed, attachErr := state.invocation.WithReference(*evidence)
 	if attachErr != nil {
 		// The invocation refused a second reference: the stage's evidence
 		// stays the decision's, and the read fails internally — the business
 		// round never starts.
-		return a.requestFailureExit(state, started, req, fmt.Errorf("anchor: %w", attachErr))
+		return a.phaseFailureExit(state, started, req, true, fmt.Errorf("anchor: %w", attachErr))
 	}
 	state.invocation = completed
 	*ref, *refOK = *evidence, true
@@ -215,11 +236,14 @@ func (a *Aggregator) prepareFailureExit(state *invocationState, started time.Tim
 // stay empty by contract, the returned error carries the cause, and the
 // decision keeps the reference evidence captured so far.
 func (a *Aggregator) requestFailureExit(state *invocationState, started time.Time, req rpc.Request, err error) *earlyExit {
+	return a.phaseFailureExit(state, started, req, false, err)
+}
+func (a *Aggregator) phaseFailureExit(state *invocationState, started time.Time, req rpc.Request, reference bool, err error) *earlyExit {
 	decision := rpc.Decision{Status: rpc.Unknown, Reference: state.establishedReference(), Adjudication: rpc.Adjudication{Basis: state.invocation.Basis().Size(), Required: state.invocation.Basis().Required()}}
 	if errors.Is(err, rpc.ErrInvalidOutcome) || errors.Is(err, rpc.ErrInvalidCanonicalResult) {
 		decision.Adjudication.Reason = rpc.ReasonInternalFailure
 	} else if state.ctx.Err() == nil && errors.Is(err, rpc.ErrMemoryBudget) {
-		if state.reference == nil || referenceResourceFailure(state.reference) {
+		if !reference || state.reference == nil || referenceResourceFailure(state.reference) {
 			decision.Adjudication.Reason = rpc.ReasonResourceLimit
 		}
 	}

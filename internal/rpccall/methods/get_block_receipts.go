@@ -81,14 +81,16 @@ func blockReceiptsHeight(value string) (string, error) {
 // reference, pending refused locally, and the list admission binding. No
 // whole-key compatibility correction applies to this method.
 func getBlockReceiptsSpec() MethodSpec {
-	return MethodSpec{
-		Method:      MethodGetBlockReceipts,
-		Resolver:    ResolverStrict,
-		Normalize:   normalizeBlockReceiptList,
-		KeySource:   adjudication.RuleKeyCanonicalBytes,
-		CompareKind: adjudication.RuleCompareMethodSpecific,
-		Reference:   ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{0}, EIP1898: true},
-		Pending:     PendingSpec{Mode: PendingRefuse, Pos: 0},
+	spec := MethodSpec{
+		Method:       MethodGetBlockReceipts,
+		Workload:     adjudication.WorkloadHeavy,
+		RequestFacts: requestFactsFor(MethodGetBlockReceipts),
+		Resolver:     ResolverStrict,
+		Normalize:    normalizeBlockReceiptList,
+		KeySource:    adjudication.RuleKeyCanonicalBytes,
+		CompareKind:  adjudication.RuleCompareMethodSpecific,
+		Reference:    ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{0}, EIP1898: true},
+		Pending:      PendingSpec{Mode: PendingRefuse, Pos: 0},
 		Prepare: func(ctx context.Context, req rpc.Request) (rpc.Request, error) {
 			return req, validateBlockReceiptsRequest(ctx, req)
 		},
@@ -96,6 +98,8 @@ func getBlockReceiptsSpec() MethodSpec {
 		Bind:                   bindReferenceReceipts,
 		ObservationProjectorID: ProjectorBlockReceipts,
 	}
+	spec.PrepareBounded = boundedValidation(spec.Prepare)
+	return spec
 }
 
 func getBlockReceiptsDescriptor() MethodDescriptor {

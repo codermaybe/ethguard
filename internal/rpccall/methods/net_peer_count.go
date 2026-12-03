@@ -17,11 +17,13 @@ const MethodPeerCount = "net_peerCount"
 // method.
 func peerCountSpec() MethodSpec {
 	return MethodSpec{
-		Method:      MethodPeerCount,
-		Resolver:    ResolverLocal,
-		Normalize:   standardQuantityResult(ethapi.NewPeerCountResult, codec.FoldPeerQuantity),
-		Encode:      standardQuantityEncoding(ethapi.NewPeerCountResult, codec.FoldPeerQuantity),
-		CompareKind: adjudication.RuleCompareQuantity,
+		Method:       MethodPeerCount,
+		Workload:     adjudication.WorkloadSmall,
+		RequestFacts: requestFactsFor(MethodPeerCount),
+		Resolver:     ResolverLocal,
+		Normalize:    standardQuantityResult(ethapi.NewPeerCountResult, codec.FoldPeerQuantity),
+		Encode:       standardQuantityEncoding(ethapi.NewPeerCountResult, codec.FoldPeerQuantity),
+		CompareKind:  adjudication.RuleCompareQuantity,
 	}
 }
 

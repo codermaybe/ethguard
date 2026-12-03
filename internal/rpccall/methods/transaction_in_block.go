@@ -15,9 +15,11 @@ const MethodGetTransactionByBlockHashAndIndex = "eth_getTransactionByBlockHashAn
 
 func transactionInBlockSpec() MethodSpec {
 	return MethodSpec{
-		Method:    MethodGetTransactionByBlockHashAndIndex,
-		Resolver:  ResolverStrict,
-		Normalize: normalizeTransactionInBlock,
+		Method:       MethodGetTransactionByBlockHashAndIndex,
+		Workload:     adjudication.WorkloadDynamic,
+		RequestFacts: requestFactsFor(MethodGetTransactionByBlockHashAndIndex),
+		Resolver:     ResolverStrict,
+		Normalize:    normalizeTransactionInBlock,
 		// KeySource is canonical-bytes for the same convergence as by-hash:
 		// the normalizer returns the encoder's bytes, so the clusters and
 		// their ordering are unchanged while the declared key source now

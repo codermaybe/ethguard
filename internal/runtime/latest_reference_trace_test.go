@@ -101,6 +101,10 @@ func traceAggregator(t *testing.T, p *pool.Pool) (*read.Aggregator, *traceRecord
 	}
 	recorded := &traceRecorder{inner: bundle.reference.stage}
 	plan.Prepare = recorded.observe
+	// This ordinary observation fixture replaces preparation with an unaudited
+	// hook, so it does not claim the compiled plan's bounded-workload support.
+	plan.Workload = adjudication.WorkloadUnspecified
+	plan.RequestFacts = nil
 	return read.New(p, mustCorroboration(t, rpc.CorroborationMajority, 2), read.WithPlans(map[string]adjudication.ReadPlan{
 		methods.MethodGetBalance: plan,
 	}), read.WithCollectTimeout(2*time.Second), read.WithReferenceStage(recorded)), recorded

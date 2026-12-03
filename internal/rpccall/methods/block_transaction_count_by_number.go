@@ -15,14 +15,16 @@ const MethodGetBlockTransactionCountByNumber = "eth_getBlockTransactionCountByNu
 // No whole-key compatibility correction applies to this method.
 func blockTransactionCountByNumberSpec() MethodSpec {
 	return MethodSpec{
-		Method:      MethodGetBlockTransactionCountByNumber,
-		Resolver:    ResolverStrict,
-		Normalize:   standardNullableQuantityResult(ethapi.NewGetBlockTransactionCountByNumberResult, false),
-		Encode:      standardNullableQuantityEncoding(ethapi.NewGetBlockTransactionCountByNumberResult, false),
-		KeySource:   adjudication.RuleKeyCanonicalBytes,
-		CompareKind: adjudication.RuleCompareQuantity,
-		Reference:   ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{0}, HashMethod: MethodGetBlockTransactionCountByHash},
-		Pending:     PendingSpec{Mode: PendingObserve, Pos: 0},
+		Method:       MethodGetBlockTransactionCountByNumber,
+		Workload:     adjudication.WorkloadSmall,
+		RequestFacts: requestFactsFor(MethodGetBlockTransactionCountByNumber),
+		Resolver:     ResolverStrict,
+		Normalize:    standardNullableQuantityResult(ethapi.NewGetBlockTransactionCountByNumberResult, false),
+		Encode:       standardNullableQuantityEncoding(ethapi.NewGetBlockTransactionCountByNumberResult, false),
+		KeySource:    adjudication.RuleKeyCanonicalBytes,
+		CompareKind:  adjudication.RuleCompareQuantity,
+		Reference:    ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{0}, HashMethod: MethodGetBlockTransactionCountByHash},
+		Pending:      PendingSpec{Mode: PendingObserve, Pos: 0},
 	}
 }
 

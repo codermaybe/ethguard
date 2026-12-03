@@ -17,13 +17,14 @@ import (
 // These two response representations are mutually exclusive.
 type memberSlot struct {
 	pool.Emission
-	summary    *responseFacts
-	result     adjudication.CanonicalResult
-	callResult *adjudication.CallResult
-	fields     adjudication.FieldSample
-	complete   bool
-	judged     bool
-	relation   rpc.VerdictKind
+	dependencyUsage *dependencyUsage
+	summary         *responseFacts
+	result          adjudication.CanonicalResult
+	callResult      *adjudication.CallResult
+	fields          adjudication.FieldSample
+	complete        bool
+	judged          bool
+	relation        rpc.VerdictKind
 }
 
 // responseFacts contains no material-bearing Response. AnswerResult here is
@@ -326,4 +327,33 @@ func (state *invocationState) canStop() bool {
 		}
 	}
 	return false
+}
+
+// One usage counter belongs to the existing member slot. Composite receiving,
+// processing and Bind transfer it with that source instead of resetting quotas.
+type dependencyUsage struct{ calls uint64 }
+
+func (u *dependencyUsage) claim(maximum uint64) error {
+	if u.calls >= maximum {
+		return fmt.Errorf("rpc: source dependency count exceeds reserved workset: %w", rpc.ErrMemoryBudget)
+	}
+	u.calls++
+	return nil
+}
+
+func (state *invocationState) initializeMemberSlots(members []*pool.Source) {
+	previous := state.slots
+	if len(state.slots) != len(members) {
+		state.slots = make([]memberSlot, len(members))
+	}
+	for i, src := range members {
+		var usage *dependencyUsage
+		if i < len(previous) && previous[i].Src == src {
+			usage = previous[i].dependencyUsage
+		}
+		if usage == nil && state.limits.Request != (adjudication.RequestLimits{}) {
+			usage = &dependencyUsage{}
+		}
+		state.slots[i] = memberSlot{Emission: pool.Emission{Src: src}, dependencyUsage: usage, fields: adjudication.FieldSample{Source: src.Ref()}}
+	}
 }

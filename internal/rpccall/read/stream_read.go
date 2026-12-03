@@ -17,6 +17,7 @@ func (a *Aggregator) collectVotingProcessed(state *invocationState, members []*p
 	parent := state.ctx
 	work, cancel := context.WithCancelCause(parent)
 	defer cancel(nil)
+	state.initializeMemberSlots(members)
 	stream, err := a.pool.StreamMemberResponses(work, state.preparedMethod, state.wireParams, opts)
 	if err != nil {
 		state.collectErr = err
@@ -25,11 +26,9 @@ func (a *Aggregator) collectVotingProcessed(state *invocationState, members []*p
 	defer stream.Close()
 	state.ctx = work
 	defer func() { state.ctx = parent }()
-	state.slots = make([]memberSlot, len(members))
 	indices := make(map[string]int, len(members))
 	for i, src := range members {
 		indices[src.ID()] = i
-		state.slots[i] = memberSlot{Emission: pool.Emission{Src: src}, fields: adjudication.FieldSample{Source: src.Ref()}}
 	}
 	frozen := false
 	for emission := range stream.Results() {

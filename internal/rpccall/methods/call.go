@@ -25,6 +25,8 @@ const MethodCall = "eth_call"
 func callSpec() MethodSpec {
 	return MethodSpec{
 		Method:                 MethodCall,
+		Workload:               adjudication.WorkloadDynamic,
+		RequestFacts:           requestFactsFor(MethodCall),
 		Resolver:               ResolverCallRevert,
 		Normalize:              normalizeCallComparisonKey,
 		CompareKind:            adjudication.RuleCompareMethodSpecific,

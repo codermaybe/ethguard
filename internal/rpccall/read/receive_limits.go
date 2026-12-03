@@ -13,6 +13,7 @@ import (
 // Business and identity ceilings must be positive for a bounded call. The zero value preserves
 // ordinary execution. These limits are not proof of resource admission.
 type ReceiveLimits struct {
+	Request                 adjudication.RequestLimits
 	ResponseLimit           int64
 	IdentityResponseLimit   int64
 	ReferenceResponseLimit  int64
@@ -75,14 +76,43 @@ func (a *Aggregator) checkReceiveLimits(state *invocationState, req rpc.Request)
 	if a.fullCoreDiagnostics || state.collector != nil {
 		return fmt.Errorf("rpc: diagnostics have no bounded-read reservation: %w", transport.ErrBoundedReadUnsupported)
 	}
+	switch state.plan.Workload {
+	case adjudication.WorkloadQuantityNoParams:
+		if len(req.Params) != 0 {
+			return fmt.Errorf("rpc: quantity workload requires no parameters: %w", rpc.ErrInvalidRequest)
+		}
+	case adjudication.WorkloadSmall, adjudication.WorkloadDynamic, adjudication.WorkloadHeavy:
+		if state.limits.MaxRetainedResponseBytes <= 0 {
+			return fmt.Errorf("rpc: declared workload requires a retained-response ceiling: %w", rpc.ErrInvalidRequest)
+		}
+		if err := state.checkRequestInput(req); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("rpc: read has no supported workload declaration: %w", transport.ErrBoundedReadUnsupported)
+	}
 	if err := a.checkReferenceCapability(state, req); err != nil {
 		return err
 	}
-	if state.plan.Workload != adjudication.WorkloadQuantityNoParams {
-		return fmt.Errorf("rpc: read has no supported workload declaration: %w", transport.ErrBoundedReadUnsupported)
-	}
-	if len(req.Params) != 0 {
-		return fmt.Errorf("rpc: quantity workload requires no parameters: %w", rpc.ErrInvalidRequest)
-	}
 	return state.plan.ValidateExecution()
+}
+
+func (state *invocationState) checkRequestInput(req rpc.Request) error {
+	if state.limits.Request == (adjudication.RequestLimits{}) {
+		return nil
+	}
+	facts, err := adjudication.CheckRequestInput(req.Params, state.limits.Request)
+	if err != nil {
+		return err
+	}
+	if state.plan.RequestFacts != nil {
+		extra, err := state.plan.RequestFacts(req)
+		if err != nil {
+			return err
+		}
+		if extra.Items > state.limits.Request.MaxItems-facts.Items || extra.Dependencies > state.limits.Request.MaxDependencies {
+			return fmt.Errorf("rpc: prepared request shape exceeds reserved workset: %w", rpc.ErrMemoryBudget)
+		}
+	}
+	return nil
 }

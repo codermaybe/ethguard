@@ -12,8 +12,13 @@ import (
 )
 
 // Block lets the registered read plan establish and bind the block reference.
-func (r *Runtime) Block(ctx context.Context, ref string) (*ethapi.Block, *rpc.Decision, error) {
-	decision, err := r.readBlock(ctx, ref, true)
+func (r *Runtime) Block(ctx context.Context, ref string, scopes ...*CallReservation) (*ethapi.Block, *rpc.Decision, error) {
+	scope, err := r.nativeReservation(scopes)
+	if err != nil {
+		decision := r.callRejection(err)
+		return nil, &decision, err
+	}
+	decision, err := r.readBlock(ctx, ref, true, scope)
 	if err != nil {
 		return nil, &decision, err
 	}
@@ -21,8 +26,13 @@ func (r *Runtime) Block(ctx context.Context, ref string) (*ethapi.Block, *rpc.De
 	return block, &decision, err
 }
 
-func (r *Runtime) Header(ctx context.Context, ref string) (*ethapi.Header, *rpc.Decision, error) {
-	decision, err := r.readBlock(ctx, ref, false)
+func (r *Runtime) Header(ctx context.Context, ref string, scopes ...*CallReservation) (*ethapi.Header, *rpc.Decision, error) {
+	scope, err := r.nativeReservation(scopes)
+	if err != nil {
+		decision := r.callRejection(err)
+		return nil, &decision, err
+	}
+	decision, err := r.readBlock(ctx, ref, false, scope)
 	if err != nil {
 		return nil, &decision, err
 	}
@@ -30,18 +40,23 @@ func (r *Runtime) Header(ctx context.Context, ref string) (*ethapi.Header, *rpc.
 	return header, &decision, err
 }
 
-func (r *Runtime) readBlock(ctx context.Context, ref string, full bool) (rpc.Decision, error) {
+func (r *Runtime) readBlock(ctx context.Context, ref string, full bool, scope *CallReservation) (rpc.Decision, error) {
 	method := methods.MethodGetBlockByNumber
 	if codec.IsLowerFixedHex(strings.ToLower(ref), 64) {
 		method = methods.MethodGetBlockByHash
 	}
-	return r.ReadStrict(ctx, rpc.Request{Method: method, Params: []any{ref, full}}, nil)
+	return r.ReadStrict(ctx, rpc.Request{Method: method, Params: []any{ref, full}}, scope)
 }
 
 // TransactionReceipt is shared by the public read and synchronous write. The
 // receipt plan owns transaction binding and current inclusion evidence.
-func (r *Runtime) TransactionReceipt(ctx context.Context, hash ethapi.Hash) (*ethapi.Receipt, *rpc.Decision, error) {
-	decision, err := r.ReadStrict(ctx, rpc.Request{Method: methods.MethodGetTransactionReceipt, Params: []any{string(hash)}}, nil)
+func (r *Runtime) TransactionReceipt(ctx context.Context, hash ethapi.Hash, scopes ...*CallReservation) (*ethapi.Receipt, *rpc.Decision, error) {
+	scope, err := r.nativeReservation(scopes)
+	if err != nil {
+		decision := r.callRejection(err)
+		return nil, &decision, err
+	}
+	decision, err := r.ReadStrict(ctx, rpc.Request{Method: methods.MethodGetTransactionReceipt, Params: []any{string(hash)}}, scope)
 	if err != nil {
 		return nil, &decision, err
 	}
@@ -49,15 +64,36 @@ func (r *Runtime) TransactionReceipt(ctx context.Context, hash ethapi.Hash) (*et
 	return receipt, &decision, err
 }
 
-func (r *Runtime) BlockReceipts(ctx context.Context, ref ethapi.BlockReference) ([]ethapi.Receipt, *rpc.Decision, error) {
+func (r *Runtime) BlockReceipts(ctx context.Context, ref ethapi.BlockReference, scopes ...*CallReservation) ([]ethapi.Receipt, *rpc.Decision, error) {
+	scope, err := r.nativeReservation(scopes)
+	if err != nil {
+		decision := r.callRejection(err)
+		return nil, &decision, err
+	}
 	arg, err := methods.BlockReceiptsArgument(ref)
 	if err != nil {
 		return nil, nil, err
 	}
-	decision, err := r.ReadStrict(ctx, rpc.Request{Method: methods.MethodGetBlockReceipts, Params: []any{arg}}, nil)
+	decision, err := r.ReadStrict(ctx, rpc.Request{Method: methods.MethodGetBlockReceipts, Params: []any{arg}}, scope)
 	if err != nil {
 		return nil, &decision, err
 	}
 	receipts, err := values.DecodeReceiptsAdmitted(decision.Value)
 	return receipts, &decision, err
+}
+
+// The optional argument preserves ordinary internal subscription/write callers.
+// Controlled native roots always supply their one live reservation explicitly.
+func (r *Runtime) nativeReservation(scopes []*CallReservation) (*CallReservation, error) {
+	if len(scopes) > 1 {
+		return nil, errCallReservation
+	}
+	var scope *CallReservation
+	if len(scopes) == 1 {
+		scope = scopes[0]
+	}
+	if r.CallMemoryEnabled() && (scope == nil || scope.owner != r) || !r.CallMemoryEnabled() && scope != nil {
+		return nil, errCallReservation
+	}
+	return scope, nil
 }

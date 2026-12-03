@@ -147,6 +147,32 @@ func operation[V any](c *Client, ctx context.Context, body func(opCtx context.Co
 	})
 }
 
+// nativeRead bounds the original borrowed input after whole-call admission
+// and before native adapters can encode, clone, or validate variable objects.
+func nativeRead[V any](c *Client, ctx context.Context, method string, original []any, body func(*execution) (V, CallResult, error), auxiliary ...any) (V, CallResult, error) {
+	return executeOperation(c, ctx, runtime.CallEntryNativeRead, method, func(e *execution) (V, CallResult, error) {
+		if e.reservation != nil {
+			if err := checkNativeFixedInputs(original); err != nil {
+				var zero V
+				return zero, CallResult{}, err
+			}
+		}
+		if decision, err := e.reservation.CheckInput(method, original, auxiliary...); err != nil {
+			var zero V
+			return zero, CallResult{Decision: decisionOf(decision)}, err
+		}
+		return body(e)
+	})
+}
+
+func nativeReadPair[A, B any](c *Client, ctx context.Context, method string, original []any, body func(*execution) (A, B, CallResult, error)) (A, B, CallResult, error) {
+	out, result, err := nativeRead(c, ctx, method, original, func(e *execution) (pairOf[A, B], CallResult, error) {
+		a, b, r, err := body(e)
+		return pairOf[A, B]{first: a, second: b}, r, err
+	})
+	return out.first, out.second, result, err
+}
+
 // executeOperation is the one public root. The explicit internal experiment
 // admits the complete working set before the body or material collector can
 // allocate. Ordinary mode uses the same root and its existing delivery rules.

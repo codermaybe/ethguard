@@ -18,9 +18,11 @@ const MethodBlockNumber = "eth_blockNumber"
 // internally. No whole-key compatibility correction applies to this method.
 func blockNumberSpec() MethodSpec {
 	return MethodSpec{
-		Method:    MethodBlockNumber,
-		Reference: ReferenceSpec{ImplicitTag: "latest"},
-		KeySource: adjudication.RuleKeyCanonicalBytes,
+		Method:       MethodBlockNumber,
+		Workload:     adjudication.WorkloadSmall,
+		RequestFacts: requestFactsFor(MethodBlockNumber),
+		Reference:    ReferenceSpec{ImplicitTag: "latest"},
+		KeySource:    adjudication.RuleKeyCanonicalBytes,
 		ProjectReference: func(ref rpc.ReferenceEvidence) (json.RawMessage, error) {
 			return json.Marshal(fmt.Sprintf("0x%x", ref.Height))
 		},

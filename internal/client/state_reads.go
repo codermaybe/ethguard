@@ -27,12 +27,12 @@ func (c *Client) NetworkID(ctx context.Context) (*big.Int, CallResult, error) {
 // BalanceAt returns the corroborated balance of account at blockNumber; nil
 // means the currently corroborated reference behind "latest".
 func (c *Client) BalanceAt(ctx context.Context, account ethapi.Address, blockNumber *big.Int) (*big.Int, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) (*big.Int, CallResult, error) {
-		return c.balanceAtExec(opCtx, account, blockNumber)
+	return nativeRead(c, ctx, methods.MethodGetBalance, []any{account, blockNumber}, func(e *execution) (*big.Int, CallResult, error) {
+		return e.balanceAtExec(account, blockNumber)
 	})
 }
 
-func (c *Client) balanceAtExec(ctx context.Context, account ethapi.Address, blockNumber *big.Int) (*big.Int, CallResult, error) {
+func (e *execution) balanceAtExec(account ethapi.Address, blockNumber *big.Int) (*big.Int, CallResult, error) {
 	account, err := validateAddress(account)
 	if err != nil {
 		return nil, CallResult{}, err
@@ -41,7 +41,7 @@ func (c *Client) balanceAtExec(ctx context.Context, account ethapi.Address, bloc
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	value, decision, err := aggregateScalar(ctx, c, methods.MethodGetBalance, ethapi.NewQuantity256, string(account), blockArg)
+	value, decision, err := aggregateScalar(e, methods.MethodGetBalance, ethapi.NewQuantity256, string(account), blockArg)
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -53,12 +53,12 @@ func (c *Client) balanceAtExec(ctx context.Context, account ethapi.Address, bloc
 // blockHash. The hash pin is sent as EIP-1898 with requireCanonical=false,
 // matching go-ethereum's BalanceAtHash contract.
 func (c *Client) BalanceAtHash(ctx context.Context, account ethapi.Address, blockHash ethapi.Hash) (*big.Int, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) (*big.Int, CallResult, error) {
-		return c.balanceAtHashExec(opCtx, account, blockHash)
+	return nativeRead(c, ctx, methods.MethodGetBalance, []any{account, blockHash}, func(e *execution) (*big.Int, CallResult, error) {
+		return e.balanceAtHashExec(account, blockHash)
 	})
 }
 
-func (c *Client) balanceAtHashExec(ctx context.Context, account ethapi.Address, blockHash ethapi.Hash) (*big.Int, CallResult, error) {
+func (e *execution) balanceAtHashExec(account ethapi.Address, blockHash ethapi.Hash) (*big.Int, CallResult, error) {
 	account, err := validateAddress(account)
 	if err != nil {
 		return nil, CallResult{}, err
@@ -67,7 +67,7 @@ func (c *Client) balanceAtHashExec(ctx context.Context, account ethapi.Address, 
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	value, decision, err := aggregateScalar(ctx, c, methods.MethodGetBalance, ethapi.NewQuantity256, string(account), hashBlockArg(blockHash))
+	value, decision, err := aggregateScalar(e, methods.MethodGetBalance, ethapi.NewQuantity256, string(account), hashBlockArg(blockHash))
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -76,28 +76,28 @@ func (c *Client) balanceAtHashExec(ctx context.Context, account ethapi.Address, 
 }
 
 func (c *Client) PendingBalanceAt(ctx context.Context, account ethapi.Address) (*big.Int, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) (*big.Int, CallResult, error) {
-		return c.pendingBalanceAtExec(opCtx, account)
+	return nativeRead(c, ctx, methods.MethodGetBalance, []any{account, "pending"}, func(e *execution) (*big.Int, CallResult, error) {
+		return e.pendingBalanceAtExec(account)
 	})
 }
 
-func (c *Client) pendingBalanceAtExec(ctx context.Context, account ethapi.Address) (*big.Int, CallResult, error) {
+func (e *execution) pendingBalanceAtExec(account ethapi.Address) (*big.Int, CallResult, error) {
 	account, err := validateAddress(account)
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	return readQuantityExec(ctx, c, nil, methods.MethodGetBalance, string(account), "pending")
+	return readQuantityExec(e.ctx, e.client, e.reservation, methods.MethodGetBalance, string(account), "pending")
 }
 
 // NonceAt returns the corroborated account nonce of account at blockNumber;
 // nil pins the moving tag to the currently corroborated reference.
 func (c *Client) NonceAt(ctx context.Context, account ethapi.Address, blockNumber *big.Int) (uint64, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) (uint64, CallResult, error) {
-		return c.nonceAtExec(opCtx, account, blockNumber)
+	return nativeRead(c, ctx, methods.MethodGetTransactionCount, []any{account, blockNumber}, func(e *execution) (uint64, CallResult, error) {
+		return e.nonceAtExec(account, blockNumber)
 	})
 }
 
-func (c *Client) nonceAtExec(ctx context.Context, account ethapi.Address, blockNumber *big.Int) (uint64, CallResult, error) {
+func (e *execution) nonceAtExec(account ethapi.Address, blockNumber *big.Int) (uint64, CallResult, error) {
 	account, err := validateAddress(account)
 	if err != nil {
 		return 0, CallResult{}, err
@@ -106,7 +106,7 @@ func (c *Client) nonceAtExec(ctx context.Context, account ethapi.Address, blockN
 	if err != nil {
 		return 0, CallResult{}, err
 	}
-	nonce, decision, err := aggregateScalar(ctx, c, methods.MethodGetTransactionCount, ethapi.NewQuantity64, string(account), blockArg)
+	nonce, decision, err := aggregateScalar(e, methods.MethodGetTransactionCount, ethapi.NewQuantity64, string(account), blockArg)
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -117,12 +117,12 @@ func (c *Client) nonceAtExec(ctx context.Context, account ethapi.Address, blockN
 // NonceAtHash returns the corroborated account nonce in the state at
 // blockHash. The hash pin is sent as EIP-1898 with requireCanonical=false.
 func (c *Client) NonceAtHash(ctx context.Context, account ethapi.Address, blockHash ethapi.Hash) (uint64, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) (uint64, CallResult, error) {
-		return c.nonceAtHashExec(opCtx, account, blockHash)
+	return nativeRead(c, ctx, methods.MethodGetTransactionCount, []any{account, blockHash}, func(e *execution) (uint64, CallResult, error) {
+		return e.nonceAtHashExec(account, blockHash)
 	})
 }
 
-func (c *Client) nonceAtHashExec(ctx context.Context, account ethapi.Address, blockHash ethapi.Hash) (uint64, CallResult, error) {
+func (e *execution) nonceAtHashExec(account ethapi.Address, blockHash ethapi.Hash) (uint64, CallResult, error) {
 	account, err := validateAddress(account)
 	if err != nil {
 		return 0, CallResult{}, err
@@ -131,7 +131,7 @@ func (c *Client) nonceAtHashExec(ctx context.Context, account ethapi.Address, bl
 	if err != nil {
 		return 0, CallResult{}, err
 	}
-	nonce, decision, err := aggregateScalar(ctx, c, methods.MethodGetTransactionCount, ethapi.NewQuantity64, string(account), hashBlockArg(blockHash))
+	nonce, decision, err := aggregateScalar(e, methods.MethodGetTransactionCount, ethapi.NewQuantity64, string(account), hashBlockArg(blockHash))
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -140,15 +140,15 @@ func (c *Client) nonceAtHashExec(ctx context.Context, account ethapi.Address, bl
 }
 
 func (c *Client) PendingNonceAt(ctx context.Context, account ethapi.Address) (uint64, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) (uint64, CallResult, error) { return c.pendingNonceAtExec(opCtx, account) })
+	return nativeRead(c, ctx, methods.MethodGetTransactionCount, []any{account, "pending"}, func(e *execution) (uint64, CallResult, error) { return e.pendingNonceAtExec(account) })
 }
 
-func (c *Client) pendingNonceAtExec(ctx context.Context, account ethapi.Address) (uint64, CallResult, error) {
+func (e *execution) pendingNonceAtExec(account ethapi.Address) (uint64, CallResult, error) {
 	account, err := validateAddress(account)
 	if err != nil {
 		return 0, CallResult{}, err
 	}
-	value, decision, err := aggregateScalar(ctx, c, methods.MethodGetTransactionCount, ethapi.NewQuantity64, string(account), "pending")
+	value, decision, err := aggregateScalar(e, methods.MethodGetTransactionCount, ethapi.NewQuantity64, string(account), "pending")
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -159,12 +159,12 @@ func (c *Client) pendingNonceAtExec(ctx context.Context, account ethapi.Address)
 // StorageAt returns the corroborated value of key in account's storage at
 // blockNumber; nil pins the moving tag to the currently corroborated reference.
 func (c *Client) StorageAt(ctx context.Context, account ethapi.Address, key ethapi.Hash, blockNumber *big.Int) ([]byte, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) ([]byte, CallResult, error) {
-		return c.storageAtExec(opCtx, account, key, blockNumber)
+	return nativeRead(c, ctx, methods.MethodGetStorageAt, []any{account, key, blockNumber}, func(e *execution) ([]byte, CallResult, error) {
+		return e.storageAtExec(account, key, blockNumber)
 	})
 }
 
-func (c *Client) storageAtExec(ctx context.Context, account ethapi.Address, key ethapi.Hash, blockNumber *big.Int) ([]byte, CallResult, error) {
+func (e *execution) storageAtExec(account ethapi.Address, key ethapi.Hash, blockNumber *big.Int) ([]byte, CallResult, error) {
 	account, key, err := validateAddressHash(account, key)
 	if err != nil {
 		return nil, CallResult{}, err
@@ -173,7 +173,7 @@ func (c *Client) storageAtExec(ctx context.Context, account ethapi.Address, key 
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	value, decision, err := aggregateScalar(ctx, c, methods.MethodGetStorageAt, ethapi.NewData, string(account), string(key), blockArg)
+	value, decision, err := aggregateScalar(e, methods.MethodGetStorageAt, ethapi.NewData, string(account), string(key), blockArg)
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -185,12 +185,12 @@ func (c *Client) storageAtExec(ctx context.Context, account ethapi.Address, key 
 // at blockHash. The hash pin is sent as EIP-1898 with
 // requireCanonical=false.
 func (c *Client) StorageAtHash(ctx context.Context, account ethapi.Address, key ethapi.Hash, blockHash ethapi.Hash) ([]byte, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) ([]byte, CallResult, error) {
-		return c.storageAtHashExec(opCtx, account, key, blockHash)
+	return nativeRead(c, ctx, methods.MethodGetStorageAt, []any{account, key, blockHash}, func(e *execution) ([]byte, CallResult, error) {
+		return e.storageAtHashExec(account, key, blockHash)
 	})
 }
 
-func (c *Client) storageAtHashExec(ctx context.Context, account ethapi.Address, key ethapi.Hash, blockHash ethapi.Hash) ([]byte, CallResult, error) {
+func (e *execution) storageAtHashExec(account ethapi.Address, key ethapi.Hash, blockHash ethapi.Hash) ([]byte, CallResult, error) {
 	account, key, err := validateAddressHash(account, key)
 	if err != nil {
 		return nil, CallResult{}, err
@@ -199,7 +199,7 @@ func (c *Client) storageAtHashExec(ctx context.Context, account ethapi.Address, 
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	value, decision, err := aggregateScalar(ctx, c, methods.MethodGetStorageAt, ethapi.NewData, string(account), string(key), hashBlockArg(blockHash))
+	value, decision, err := aggregateScalar(e, methods.MethodGetStorageAt, ethapi.NewData, string(account), string(key), hashBlockArg(blockHash))
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -208,17 +208,17 @@ func (c *Client) storageAtHashExec(ctx context.Context, account ethapi.Address, 
 }
 
 func (c *Client) PendingStorageAt(ctx context.Context, account ethapi.Address, key ethapi.Hash) ([]byte, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) ([]byte, CallResult, error) {
-		return c.pendingStorageAtExec(opCtx, account, key)
+	return nativeRead(c, ctx, methods.MethodGetStorageAt, []any{account, key, "pending"}, func(e *execution) ([]byte, CallResult, error) {
+		return e.pendingStorageAtExec(account, key)
 	})
 }
 
-func (c *Client) pendingStorageAtExec(ctx context.Context, account ethapi.Address, key ethapi.Hash) ([]byte, CallResult, error) {
+func (e *execution) pendingStorageAtExec(account ethapi.Address, key ethapi.Hash) ([]byte, CallResult, error) {
 	account, key, err := validateAddressHash(account, key)
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	value, decision, err := aggregateScalar(ctx, c, methods.MethodGetStorageAt, ethapi.NewData, string(account), string(key), "pending")
+	value, decision, err := aggregateScalar(e, methods.MethodGetStorageAt, ethapi.NewData, string(account), string(key), "pending")
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -230,12 +230,12 @@ func (c *Client) pendingStorageAtExec(ctx context.Context, account ethapi.Addres
 // pins the moving tag to the currently corroborated reference. An externally
 // owned account answers empty code, not an error.
 func (c *Client) CodeAt(ctx context.Context, account ethapi.Address, blockNumber *big.Int) ([]byte, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) ([]byte, CallResult, error) {
-		return c.codeAtExec(opCtx, account, blockNumber)
+	return nativeRead(c, ctx, methods.MethodGetCode, []any{account, blockNumber}, func(e *execution) ([]byte, CallResult, error) {
+		return e.codeAtExec(account, blockNumber)
 	})
 }
 
-func (c *Client) codeAtExec(ctx context.Context, account ethapi.Address, blockNumber *big.Int) ([]byte, CallResult, error) {
+func (e *execution) codeAtExec(account ethapi.Address, blockNumber *big.Int) ([]byte, CallResult, error) {
 	account, err := validateAddress(account)
 	if err != nil {
 		return nil, CallResult{}, err
@@ -244,7 +244,7 @@ func (c *Client) codeAtExec(ctx context.Context, account ethapi.Address, blockNu
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	code, decision, err := aggregateScalar(ctx, c, methods.MethodGetCode, ethapi.NewData, string(account), blockArg)
+	code, decision, err := aggregateScalar(e, methods.MethodGetCode, ethapi.NewData, string(account), blockArg)
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -255,12 +255,12 @@ func (c *Client) codeAtExec(ctx context.Context, account ethapi.Address, blockNu
 // CodeAtHash returns the corroborated contract code of account at blockHash.
 // The hash pin is sent as EIP-1898 with requireCanonical=false.
 func (c *Client) CodeAtHash(ctx context.Context, account ethapi.Address, blockHash ethapi.Hash) ([]byte, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) ([]byte, CallResult, error) {
-		return c.codeAtHashExec(opCtx, account, blockHash)
+	return nativeRead(c, ctx, methods.MethodGetCode, []any{account, blockHash}, func(e *execution) ([]byte, CallResult, error) {
+		return e.codeAtHashExec(account, blockHash)
 	})
 }
 
-func (c *Client) codeAtHashExec(ctx context.Context, account ethapi.Address, blockHash ethapi.Hash) ([]byte, CallResult, error) {
+func (e *execution) codeAtHashExec(account ethapi.Address, blockHash ethapi.Hash) ([]byte, CallResult, error) {
 	account, err := validateAddress(account)
 	if err != nil {
 		return nil, CallResult{}, err
@@ -269,7 +269,7 @@ func (c *Client) codeAtHashExec(ctx context.Context, account ethapi.Address, blo
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	code, decision, err := aggregateScalar(ctx, c, methods.MethodGetCode, ethapi.NewData, string(account), hashBlockArg(blockHash))
+	code, decision, err := aggregateScalar(e, methods.MethodGetCode, ethapi.NewData, string(account), hashBlockArg(blockHash))
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -278,15 +278,15 @@ func (c *Client) codeAtHashExec(ctx context.Context, account ethapi.Address, blo
 }
 
 func (c *Client) PendingCodeAt(ctx context.Context, account ethapi.Address) ([]byte, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) ([]byte, CallResult, error) { return c.pendingCodeAtExec(opCtx, account) })
+	return nativeRead(c, ctx, methods.MethodGetCode, []any{account, "pending"}, func(e *execution) ([]byte, CallResult, error) { return e.pendingCodeAtExec(account) })
 }
 
-func (c *Client) pendingCodeAtExec(ctx context.Context, account ethapi.Address) ([]byte, CallResult, error) {
+func (e *execution) pendingCodeAtExec(account ethapi.Address) ([]byte, CallResult, error) {
 	account, err := validateAddress(account)
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	value, decision, err := aggregateScalar(ctx, c, methods.MethodGetCode, ethapi.NewData, string(account), "pending")
+	value, decision, err := aggregateScalar(e, methods.MethodGetCode, ethapi.NewData, string(account), "pending")
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -297,15 +297,15 @@ func (c *Client) pendingCodeAtExec(ctx context.Context, account ethapi.Address) 
 // PeerCount returns one healthy source's count of its own peers — an
 // upstream-local result, selected not compared.
 func (c *Client) PeerCount(ctx context.Context) (uint64, CallResult, error) {
-	return operation(c, ctx, c.peerCountExec)
+	return nativeRead(c, ctx, methods.MethodPeerCount, nil, func(e *execution) (uint64, CallResult, error) { return e.peerCountExec() })
 }
 
-func (c *Client) peerCountExec(ctx context.Context) (uint64, CallResult, error) {
-	decision, err := c.callTyped(ctx, methods.MethodPeerCount)
+func (e *execution) peerCountExec() (uint64, CallResult, error) {
+	decision, err := e.callTyped(methods.MethodPeerCount)
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
-	value, projectErr := c.decodedQuantity(methods.MethodPeerCount, decision)
+	value, projectErr := e.client.decodedQuantity(methods.MethodPeerCount, decision)
 	if projectErr != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, projectErr
 	}
@@ -318,11 +318,11 @@ func (c *Client) peerCountExec(ctx context.Context) (uint64, CallResult, error) 
 // SyncProgress reports the consulted source's sync state; nil means it
 // considers itself fully synced.
 func (c *Client) SyncProgress(ctx context.Context) (*ethapi.SyncProgress, CallResult, error) {
-	return operation(c, ctx, c.syncProgressExec)
+	return nativeRead(c, ctx, methods.MethodSyncing, nil, func(e *execution) (*ethapi.SyncProgress, CallResult, error) { return e.syncProgressExec() })
 }
 
-func (c *Client) syncProgressExec(ctx context.Context) (*ethapi.SyncProgress, CallResult, error) {
-	decision, err := c.callTyped(ctx, methods.MethodSyncing)
+func (e *execution) syncProgressExec() (*ethapi.SyncProgress, CallResult, error) {
+	decision, err := e.callTyped(methods.MethodSyncing)
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
