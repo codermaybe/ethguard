@@ -645,6 +645,27 @@ func fanoutVerdict(emissions []Emission, callCtx context.Context, usableFirst bo
 			return emission.Response.Err()
 		}
 	}
+	for _, emission := range emissions {
+		cause := emission.Response.Err()
+		if errors.Is(cause, rpc.ErrInvalidCanonicalResult) || errors.Is(cause, rpc.ErrInvalidOutcome) {
+			return cause
+		}
+	}
+	for _, emission := range emissions {
+		response := emission.Response
+		cause := response.Err()
+		if response.Exchange.Cause == nil && response.Answer.Interpretation.Cause == nil {
+			continue
+		}
+		if response.Answer.Interpretation.State == rpc.InterpretationInternalFailure ||
+			response.Exchange.HTTPStatus >= 400 || errors.Is(cause, context.Canceled) ||
+			errors.Is(cause, context.DeadlineExceeded) || errors.Is(cause, rpc.ErrDecisionComplete) {
+			continue
+		}
+		if Disposition(response, nil, nil).LocalExcluded && errors.Is(cause, rpc.ErrMemoryBudget) {
+			return cause
+		}
+	}
 	return ErrAllSourcesDown
 }
 

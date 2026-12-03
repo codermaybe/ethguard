@@ -396,6 +396,16 @@ func (a *Aggregator) unknownExit(state *invocationState, started time.Time, reso
 	state.recordVerdicts(outcome.Verdicts)
 	decision.Sources, decision.SourceFaults, decision.Faults = outcome.Decision.Sources, outcome.Decision.SourceFaults, outcome.Decision.Faults
 	decision.Adjudication = rpc.Adjudication{Basis: state.invocation.Basis().Size(), Required: state.invocation.Basis().Required()}
+	if errors.Is(resolveErr, rpc.ErrInvalidCanonicalResult) || errors.Is(resolveErr, rpc.ErrInvalidOutcome) {
+		decision.Adjudication.Reason = rpc.ReasonInternalFailure
+	} else if state.ctx.Err() == nil && errors.Is(resolveErr, rpc.ErrMemoryBudget) {
+		for _, source := range state.sourceFacts() {
+			if adjudication.SourceResourceCause(source) != nil {
+				decision.Adjudication.Reason = rpc.ReasonResourceLimit
+				break
+			}
+		}
+	}
 	state.attachFaults(&decision)
 	recordSlots(a.rec, started, state.preparedMethod, decision, resolveErr, state.slots, state.verdicts())
 	return &earlyExit{decision: decision, err: resolveErr}

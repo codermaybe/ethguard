@@ -28,7 +28,7 @@
 | `internal/sources/pool` | 固定成员、source 生命周期、健康、调度、fan-out，消费 Transport Port | Ethereum 字段含义、裁决公式 |
 | `internal/rpccall/read` | invocation 顺序、reference／业务轮、收集与证据装配 | 具体 transport、字段语义、schema 解释 |
 | `rpc` | 公开 Request、Response、Observation、Decision、来源摘要与 evidence 数据合同，以及纯值辅助函数 | Resolver、执行编排、裁决算法、内部执行包依赖 |
-| `internal/rpccall/adjudication` | Resolver、ReadPlan、Invocation／Basis、canonical 处理、Outcome 与读取裁决 | 网络连接、对象字段语义、methods／read／pool／runtime 反依赖 |
+| `internal/rpccall/adjudication` | Resolver、ReadPlan、Invocation／Basis、canonical 处理、Outcome 与读取裁决；资源事实查询仅借用 transport Port 的能力 sentinel | 网络连接、对象字段语义、methods／read／pool／runtime 反依赖 |
 | `internal/rpccall/broadcast` | 解释逐源发送响应，按冻结支持规则与本地交易哈希裁决传播结果 | 发送 I/O、回执获取与轮询 |
 | `internal/rpccall/fieldprojection` | 官方字段投影的装配与覆盖索引 | 来源收集、裁决循环 |
 | `internal/rpccall/methods` | 请求语义、admission、比较键、encoder 与 reference 需求的装配、catalog | transport 生命周期、另一套 quorum 循环 |
@@ -250,7 +250,9 @@ read 的长期成员状态仅由冻结顺序的 `[]memberSlot` 拥有。收包�
 
 默认字段观察只保留每源封顶扩展及 Incomplete 标记，未知／截断按内存设计 §2.1 保守发布。完整 Core 拼写诊断通过内部显式选项启用，独立于业务正确性。fieldprojection 拥有标准字段表；adjudication 只消费分类能力并做纯投票，不能反向依赖 methods、pool 或 runtime。
 
-Client 工作集准入的具体账本由 runtime 拥有；私有实现已经原位简化为整次 AcquireCall/Release、有限入口与 FIFO 等待，Close 只封闭准入和唤醒等待者，不代替根释放。HTTP 已有独立 ChainIDBounded；pool 冻结所选 dialer 的完整有界读取能力，拨号前预检固定成员、探测前回查实例，能力缺失独立于内存不足。目标是 client 根生命周期在准备前整次取得、typed 交付与实际清理后整体释放，方法／对象 owner 声明处理档位和请求事实，read 消费窄能力，transport 执行读取上限。当前根接线和全路径门禁仍未完成，不能视为已发布的总预算能力；参见 [目标合同](client-memory-budget.md)。
+Client 工作集准入的具体账本由 runtime 拥有，私有实现只提供整次 AcquireCall/Release、有限入口与 FIFO 等待。内部显式策略已接通 native ChainID：方法的 Workload 声明经 Compile 进入 ReadPlan，runtime 按固定成员和显式系数推导整次金额；client 的唯一 executeOperation 在操作体准备前取得单次凭证，持有至 typed 转换、最终取消检查、finish 与 context 清理结束。read 只接收不可变 ReceiveLimits，完整 ResponseLimit 与独立 IdentityResponseLimit 由 pool/transport 执行；lease 不向下传播。默认构造不启用该策略，公开 Config 没有预算字段。
+
+Close 只封闭准入、唤醒等待并沿原合同关闭 pool/订阅，不新增普通根同步 join，也不代替根释放。HTTP 已有独立 ChainIDBounded；pool 冻结所选 dialer 的完整有界读取能力，拨号前预检固定成员、探测前回查实例，能力缺失独立于内存不足。实验模式的未支持入口、方法与诊断组合在发网前拒绝。当前完整来源资源矩阵、共享重处理槽、方法扩围和全路径门禁仍未完成，准入前 owner 回调元数据也未严格受 MaxCalls 限定；不能视为已发布的总预算能力，参见 [目标合同](client-memory-budget.md)。
 
 ## 4. 后续整体优化的设计标准
 

@@ -174,25 +174,46 @@ func TestClientCorroboratesChainIDAcrossSources(t *testing.T) {
 }
 
 func TestResultCaptureMaterialIsInvocationScopedAndDefensive(t *testing.T) {
-	client, _ := fleet(t, 1, 1, 3)
-	base, err := ethguard.WithSourceEvidence(context.Background(), 1<<20)
+	client, nodes := fleet(t, 1, 1, 3)
+	// Median consumes a complete round. This checks a complete capture trail;
+	// ChainID's separate early-stop test checks a deliberately shorter trail.
+	for _, node := range nodes {
+		node.Return(methods.MethodGasPrice, "0x2a")
+	}
+	caller, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	base, err := ethguard.WithSourceEvidence(caller, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, capture := ethguard.WithResult(base)
-	if _, _, err := client.ChainID(ctx); err != nil {
-		t.Fatal(err)
+	value, direct, err := client.SuggestGasPrice(ctx)
+	if err != nil || value == nil || value.Int64() != 42 || direct.Decision == nil || direct.Decision.Status != rpc.Selected {
+		t.Fatalf("complete median round = %v / %+v / %v", value, direct, err)
 	}
 	result, published, err := capture.Result()
 	if !published || err != nil {
 		t.Fatalf("delivery = %v, %v", published, err)
 	}
-	if result.SourceEvidence == nil || len(result.SourceEvidence.Raw) != 3 || result.SourceEvidence.Truncated {
-		t.Fatalf("unexpected material snapshot: %+v", result.SourceEvidence)
+	if result.SourceEvidence == nil || len(result.SourceEvidence.Raw) != 3 || result.SourceEvidence.Truncated || result.SourceEvidence.Dropped != 0 {
+		t.Fatalf("unexpected complete material snapshot: %+v", result.SourceEvidence)
+	}
+	seen := make(map[string]bool)
+	for _, raw := range result.SourceEvidence.Raw {
+		if raw.Stage != "response" || raw.Method != methods.MethodGasPrice || string(raw.Value) != `"0x2a"` || raw.Error != "" || raw.Truncated || seen[raw.Source.ID] {
+			t.Fatalf("complete round lost or duplicated source material: %+v", raw)
+		}
+		seen[raw.Source.ID] = true
+	}
+	for _, source := range result.Decision.Sources {
+		if !seen[source.Source.ID] {
+			t.Fatalf("observed source absent from complete capture: %+v", source)
+		}
 	}
 	result.SourceEvidence.Raw[0].Value[0] = 'X'
+	direct.SourceEvidence.Raw[1].Value[0] = 'Y'
 	second, _, _ := capture.Result()
-	if len(second.SourceEvidence.Raw) != 3 || second.SourceEvidence.Raw[0].Value[0] == 'X' {
+	if len(second.SourceEvidence.Raw) != 3 || string(second.SourceEvidence.Raw[0].Value) != `"0x2a"` || string(second.SourceEvidence.Raw[1].Value) != `"0x2a"` {
 		t.Fatalf("capture exposed mutable response storage: %+v", second.SourceEvidence)
 	}
 }

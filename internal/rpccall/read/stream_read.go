@@ -62,6 +62,7 @@ func (a *Aggregator) collectVotingProcessed(state *invocationState, members []*p
 		answered := false
 		for _, slot := range state.slots {
 			answered = answered || slot.sourceFacts().Answer.Kind != rpc.AnswerUnassessed
+			answered = answered || adjudication.SourceResourceCause(slot.sourceFacts()) != nil
 			answered = answered || errors.Is(adjudication.SourceCause(slot.sourceFacts(), false), rpc.ErrMalformedResponse) || errors.Is(adjudication.SourceCause(slot.sourceFacts(), false), rpc.ErrAnchorMismatch)
 		}
 		if !answered {

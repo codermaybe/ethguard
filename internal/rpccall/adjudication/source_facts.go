@@ -1,6 +1,12 @@
 package adjudication
 
-import "github.com/codermaybe/ethguard/rpc"
+import (
+	"context"
+	"errors"
+
+	"github.com/codermaybe/ethguard/internal/sources/transport"
+	"github.com/codermaybe/ethguard/rpc"
+)
 
 // SourceFacts projects material-bearing input after its owner has checked the
 // Response contract. The projection borrows immutable causes and owns no body.
@@ -39,4 +45,26 @@ func SourceCause(source rpc.SourceSummary, includeProtocolError bool) error {
 		return a.Cause
 	}
 	return rpc.ErrNoResponse
+}
+
+// SourceResourceCause borrows the authoritative local resource refusal. A
+// protocol answer, upstream HTTP failure, cancellation or internal contract
+// failure cannot become an unknown resource vote merely by wrapping a cause.
+func SourceResourceCause(source rpc.SourceSummary) error {
+	// Protocol-error causes belong to the upstream answer. Only an exchange
+	// refusal or an actual local interpretation can leave resource-unknown work.
+	if source.Exchange.Cause == nil && source.Answer.Interpretation.Cause == nil {
+		return nil
+	}
+	cause := SourceCause(source, false)
+	if source.Answer.Interpretation.State == rpc.InterpretationInternalFailure ||
+		errors.Is(cause, rpc.ErrInvalidCanonicalResult) || errors.Is(cause, rpc.ErrInvalidOutcome) ||
+		errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) ||
+		errors.Is(cause, rpc.ErrDecisionComplete) || errors.Is(cause, transport.ErrBoundedReadUnsupported) || source.Exchange.HTTPStatus >= 400 {
+		return nil
+	}
+	if errors.Is(cause, rpc.ErrMemoryBudget) {
+		return cause
+	}
+	return nil
 }

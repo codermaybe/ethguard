@@ -2,7 +2,7 @@
 
 本文可直接用于重启对话：说明当前架构、验收状态和独立未决事项，不依赖旧聊天、`docs/tmp/`或`/tmp`材料。具体业务合同由末尾链接的正式文档维护。
 
-**Client 内存保护（2026-12-03 新主机接续）：Step 1a 结构已交付，性能验收未闭合；Step 1b 前置能力已有，工作集准入尚未接通。** 接续生产快照为 `3be99dee`。已完成单次规范处理、唯一 `[]memberSlot`、碰撞安全的候选共享、逐源独立 provenance、有界默认扩展、保存结果的纯早停，以及请求冻结快照与 wire 共享。pool 已统一 SourceDisposition；本地资源拒绝健康成功/失败均不增加、零自动重试，普通协议业务错误和写入 Exchange.Progress 保留。HTTP 显式容量增长 reader、私有账本、参考响应限额传播与原生 RPC 错误/ID 分配收敛均已交付；参考限额在 Runtime.Build 的实际选择仍待接通，不重复实施传播能力。
+**Client 内存保护（2026-12-04 恢复接续）：Step 1a 结构已交付，性能验收未闭合；Step 1b 已接通内部 native ChainID 根预留，完整资源矩阵与 HTTP 里程碑仍未完成。** 接续生产快照为 `3be99dee`，最新根接线检查点为 `64e8a9b3`。已完成单次规范处理、唯一 `[]memberSlot`、碰撞安全的候选共享、逐源独立 provenance、有界默认扩展、保存结果的纯早停，以及请求冻结快照与 wire 共享。pool 已统一 SourceDisposition；本地资源拒绝健康成功/失败均不增加、零自动重试，普通协议业务错误和写入 Exchange.Progress 保留。HTTP 显式容量增长 reader、私有账本、参考响应限额传播与原生 RPC 错误/ID 分配收敛均已交付；参考限额在 Runtime.Build 的实际选择仍待接通，不重复实施传播能力。
 
 本地身份重写只改变作者、提交者及继承的提交哈希，文件树与 bundle 一致；后续引用使用当前哈希，历史测量的原出处保留。导入前主分支有备份 `backup/master-before-bundle-20261203`，原 `repo.bundle` 保留为未跟踪输入，不提交。
 
@@ -26,22 +26,52 @@
 
 B2 用旧 http.go 的隔离 overlay 准确复现绕过，再通过 HTTP 整包和 pool 限长定向测试。A2 通过 rpc/adjudication/read/runtime/methods/broadcast/rpcsample 普通测试、read 成员/早停/取消定向 race、facade typed/revert/取消定向测试及 pool 整包；最终 939 份 Go/模块输入 SHA-256 为 `c8c8e0fd0a3f25b72480c8500d25fb5891b434156a08e8c9f5578aa1c15f060a`，追加验证前后无漂移。上述范围不等于全仓/race、峰值压力或根准入验收，未重跑无影响套件。
 
-**账本简化与身份探测前置片已验收。** A3a `f9ecc632` 原位删除六账户、准备升级、参考子租约与逐源 Shrink，只保留 `AcquireCall(ctx, bytes) → Release()`：有限入口/等待项、FIFO、队列自身期限、取消优先和 Close 唤醒；Close 不退款仍在工作的根。15 个账本行为测试普通及 race 均通过。B3a `69f02d77` 增加独立有界身份探测和 dialer 能力声明，pool 在拨号前检查全部固定成员，实例在探测前再次核对；身份探测本地超限零业务发送、零重试、健康 0/0。HTTP 与 pool 整包普通、本片 pool 定向 race 均通过，52 份相关源码指纹无漂移。旧仅 ResponseLimit 路径仍走普通探测，但实际缺失 BoundedCaller 时现返回独立能力错误，不再误报内存耗尽。上述均为前置能力；还没有 runtime/client 根接线、公开配置或完整资源结果矩阵。
+**账本简化与身份探测前置片已验收。** A3a `f9ecc632` 原位删除六账户、准备升级、参考子租约与逐源 Shrink，只保留 `AcquireCall(ctx, bytes) → Release()`：有限入口/等待项、FIFO、队列自身期限、取消优先和 Close 唤醒；Close 不退款仍在工作的根。15 个账本行为测试普通及 race 均通过。B3a `69f02d77` 增加独立有界身份探测和 dialer 能力声明，pool 在拨号前检查全部固定成员，实例在探测前再次核对；身份探测本地超限零业务发送、零重试、健康 0/0。HTTP 与 pool 整包普通、本片 pool 定向 race 均通过，52 份相关源码指纹无漂移。旧仅 ResponseLimit 路径仍走普通探测，但实际缺失 BoundedCaller 时现返回独立能力错误，不再误报内存耗尽。上述前置能力由下述根接线消费，不单独代表完整资源结果矩阵或公开配置。
 
-**下一片为 native ChainID 的内部准入闭环。** 范围是默认有界诊断、HTTP、无参考/业务依赖；WithResult/WithSourceEvidence 暂未覆盖。expectedChainID 非零时，首次调用仍需独立身份探测，其成功缓存不能替代业务票；所有根按最坏存在探测预留，由实际探测 winner 的根负责至退出。默认多源 ChainID 在 phases 中提升为 canonical 路线，单源 Forwarded 的 raw 交付须另验。未支持组合在拨号/链验证之前拒绝，不因方法没有参考而漏掉身份探测。策略只能经内部构造接缝显式注入；公开 Config 是内部 client.Config 的别名，不得用新增导出字段意外开放配置。
+**内部根接线 A3b/B3b 已联合验收并保存为 `64e8a9b3`。** 范围为 native ChainID、默认有界诊断、HTTP、无参考/业务依赖。方法声明 Workload，runtime 推导显式内部策略的 `FixedBytes + N × PerMemberBytes` 并发放单次、单所有者的凭证；client 的唯一 executeOperation 在操作体准备前取得整次预留，经过 typed 转换、最终取消检查、finish 和 context 清理后整体归还。read 只消费两个接收上限，不接触账本。expectedChainID 非零时首次身份探测与业务票独立；多源 canonical 和单源 Forwarded 均经真实 HTTP 入口验收。WithResult/WithSourceEvidence、泛型调用、未声明方法、Sample、订阅及写入在实验模式发网前拒绝；WithResult 拒绝仍发布完成状态。策略仅经私有构造显式注入，公开 Config 没有新增字段或默认额度。
+
+本片 rpc/adjudication/methods/read/runtime/client/rpcsample 整包普通测试及 facade 8 项定向回归通过；runtime `^TestCallMemory`、client `^(TestClientCallMemory|TestOperationOrdinaryMarshalerCanCloseSynchronously)`、read `^TestReceiveLimits` 定向 race 通过。全部使用单一测试令牌、`GOMAXPROCS=2`、`-p=1`、`-parallel=1`、`-count=1`。949 份 Go/模块输入逐文件与测试快照一致；按排序后的 `path + NUL + 原始字节 + NUL` 聚合 SHA-256 为 `4d192c8355bc519e1075513fc0861619fb031dc0033826c21e92e13795bd9094`。未重跑全仓或未受影响套件，不宣称全仓 race、峰值标定或发布验收。
+
+**B4a/A4 单维来源资源矩阵已通过工作树验收（2026-12-04，未提交）。** Strict/raw、canonical 终局与纯 Evaluate 共用资源敏感判定：Majority 稳定结果保持交付，Unanimity 已知分裂保持冲突，本地未知仍可改变结论时返回 Unknown/nil Value/ReasonResourceLimit，并保留原 BodyLimitError。空候选 local 不再被 AllSourcesDown 吞掉。direct/no-options 仍按全部有效回答一致、Required=1 的原合同处理，不套多数规则。无合法 Answer 的接收拒绝保持 Unusable/Absent，不伪造 InterpretationExcluded；资源查询从真实来源事实即时派生，排除 HTTP 故障、能力错误、早停取消、调用取消和内部失败。pool 独立保持健康/重试职责，不依赖 adjudication。未新增早停状态或公开 API。
+
+主控串行验收：adjudication/pool/read/methods 整包普通通过；runtime/client 新增 `^TestRuntimeResourceResult` / `^TestClientResourceResult` 通过；五包新增资源用例定向 race 全部通过。真实 HTTP 用例覆盖 Majority/Unanimity、N1 local/wire 对照、原始错误能力、固定 N/Q/候选、代表资格、最终取消和实际根释放；local 健康 0/0 且零重试，普通 HTTP503 保持三轮尝试及三次失败记录。初次端到端测试发现 URL 字段误调用及把普通503当零重试的草稿错误，仅修正两份测试后复验通过。pool/read 首次沙箱执行因本地监听 EPERM 退出，允许 loopback 后整包通过。955 份 Go/模块输入最终逐文件核对无漂移；日志与指纹留在忽略的 docs/tmp。没有全仓普通/race、峰值压力或发布验收。
+
+**B4b eth_call 双维资源保护已通过工作树验收（2026-12-04，未提交）。** raw/saved/Evaluate 继续共用 execution/data 内核，并与 Strict 共用真实资源事实与结论稳定性判断。先处理 execution 的内部失败、已确定冲突和资源未知，再检查 data；execution 已成立但 local 可使具体 data 达到原冻结 Q 时，整项 Unknown/nil/ReasonResourceLimit，保留 execution 和 data 的已知维度事实。已有多数 Q 票 data 保持交付，missing/null 不补票，空 DATA 是具体票；data 分裂仍按原规则省略。代表只来自真实材料，前序仍在途须等，终态 local 不制造代表。资源拒绝前不复制交付正文；普通无 local 的空候选/身份错误 Required 及 direct/Forwarded 原语义保留。没有扩大 eth_call 根 gate 或有界 HTTP 工作集能力。
+
+adjudication/read/methods 整包普通通过；runtime/client 既有资源用例及 integration 两项 capture 定向通过。adjudication/read/runtime/client/integration 的本片资源与 capture 定向 race 全部通过。958 份 Go/模块输入验收前后无漂移。本轮相对 B4a 改动六个文件：B 修改 call_revert.go 与私有资源内核、新增两份测试；A 修改 integration 的旧 capture 用例、新增早停隔离测试。旧 capture 固定三材料回归已确定性修复：Median 全轮严格三份材料；ChainID 全业务屏障与后序真实取消严格两份成功材料，连续两轮检查调用隔离和防御复制。无生产 capture 接线变更。没有全仓普通/race、峰值压力或发布验收。
+
+**下一片 B4c：Median/Local/pending 资源语义审计与实现。** 按各自选值/方法规则证明稳定性，不强套多数 Q；完成后仍需 R2 的真实工作集/接收限额和根 gate 扩围，不能据裁决算法完成宣称全部 HTTP 读受控。共享 D、系数标定、参考额度实际装配、成功 capture 接线继续独立。准入前固定小 operationContext/owner 元数据尚不能声称被 MaxCalls 严格限定；后续须保持排队和执行共用原 deadline。
+
+**执行与接续。** 用户已授权主控规划、分派和验收，并发至多两名执行者；A 独占 runtime/client 验收，B 独占 adjudication/read/pool/transport。两人当前源码冻结，无在途测试；唯一 Go 令牌在主控。保留用户此前无需 Git 提交的约束，HEAD 仍为 `64e8a9b3`，repo.bundle 未动。未提交正式文档和九份新增 Go 文件（前片六份，加本片两份 B 测试及一份 A 集成测试）须与工作树一起迁移；仅 Git bundle 不携带这些内容与 docs/tmp。
 
 关闭仍遵循现有公共完成范围：Client.Close 停准入、唤醒等待并关闭连接/订阅交付，不新增所有普通 operation 的同步 join。普通根由自己的 done 在 typed/finish 和实际清理结束后归还预留；Close 返回不能作为根已退出的证明。关闭归零验收先等待实际调用退出，另验 Close 返回而根尚未完成时预留仍持有。同步 Recorder/Logger 或用户 marshaler 内的 Close 不得因新增全根等待而形成自等。
 
 | 顺序 | 交付与前置关系 | 接续状态 / 放行要求 |
 | --- | --- | --- |
 | 1 | 表示/HTTP 前置片；少数档位与形状/所有权审计 | A2/B2 已提交；档位仍未标定，不以 B/op 当峰值 |
-| 2 | runtime 最小准入能力接 client 根生命周期，native ChainID 闭环 | A3a 账本、B3a 身份限长与能力检查已提交；根准备/typed 接线仍待完成 |
+| 2 | runtime 最小准入能力接 client 根生命周期，native ChainID 闭环 | A3a/B3a 前置与 A3b/B3b 根准备/typed 接线已提交；系数标定和最终来源资源矩阵待完成 |
 | 3 | 参考实际限额装配、业务/Bind/叔块等完整接收限制 | 参考传播、独立身份 cap 已有；runtime/read 实际装配与其他依赖覆盖仍待完成 |
-| 4 | §5.2 完整矩阵、Client 共享 D、早停与末位退出 | AAAA+local、AAAB+local 的两模式与 eth_call 双维；D=1 父子无自等；不要求逐源 Shrink |
+| 4 | §5.2 完整矩阵、Client 共享 D、早停与末位退出 | 单维和 eth_call 双维已切片验收；其他策略、D=1 父子进展仍待；不要求逐源 Shrink |
 | 5 | Step 1b 默认有界诊断 HTTP 内部工作集准入里程碑 | 依赖扩围全部受支持 HTTP 读；无公开总预算配置 |
 | 6 | Step 2 WSS/IPC 常驻接收、取消提交点、订阅归属 | 连接/调用最坏重叠预留，替代工作集与终态验收后才删旧 256×/64× |
 | 7 | capture、完整诊断、Anchor、write/sync、Sample、adapter 全入口 | 跨轮状态与一轮工作容量可共存；全路径闭合后才公开唯一核心字段 |
 | 8 | 重复峰值/短程压力/代表性负载及发布标定 | 分列准入用量、存活堆、HeapInuse、RSS、p95/拒绝率；不许固定比例猜默认 |
+
+**剩余工作量口径（2026-12-04）**：按可分派、可验收工作包归并为 9 组实现与 2 组专项验收，不是文件数或提交数，也不代表各组等量。HTTP 扩围、双工/订阅与跨轮操作仍需进一步拆片；当前无法据此给出可信的完成百分比。
+
+| 工作包 | 剩余实现范围 |
+| --- | --- |
+| R1 资源裁决矩阵 | Strict/canonical 与 eth_call 已切片验收；Median/Local/pending 仍待 |
+| R2 HTTP 读取扩围 | 方法档位/形状、参考实际额度、Bind/叔块/custom Read 的完整接收限制与根 gate 扩围 |
+| R3 共享重处理槽 | Client 共享 D、纯处理/同源依赖边界、D=1 父子进展与 typed 处理 |
+| R4 准入与调度 | 小请求有限余量、可满足请求调度及公平性、准入前 owner 元数据收敛 |
+| R5 总量与常驻归属 | 可解释 B/E/R、常驻新增/扩容及全局最大依赖单轮前进容量 |
+| R6 双工与订阅 | WSS/IPC 连接/调用重叠、帧/期限、取消提交点、订阅拉取/事件/慢消费者归属 |
+| R7 证据和交付 | capture/完整诊断、WithResult publish 的复制与成功路径，证据额度不改变业务准入 |
+| R8 其余公开入口 | Anchor、泛型调用、广播/同步写入多轮、Sample、adapter 的根/跨轮生命周期 |
+| R9 公开配置及观测 | 全路径闭合后的唯一 MaxMemoryBytes、确定性参数推导、最低容量检查与预留量指标 |
+
+专项验收 V1 为确定性回归和全仓集成门禁（旧 capture 材料数回归本轮已修并通过定向普通/race，全仓仍未运行）；V2 为旧基准映射、峰值/RSS与压力、Decode/性能回归、参数标定和最终发布门禁。性能实测可能触发必要局部优化，故不能预先承诺源码改动总数。
 
 **执行职责。** 主控仅规划、正式文档、验收和任务/测试排程；两名执行者在互不重叠范围实施。编译、测试与基准始终单任务串行，统一 `GOMAXPROCS=2`、`-p=1`、测试 `-parallel=1`；按稳定切片验证并提交，不重复已通过且未受影响的大套件。保持 12 个一级 internal 目录和现有 owner，无万能 manager、平行 V2 或重复长期状态。正式合同各归原主文档，执行分工、命令日志与草稿留在忽略的 `docs/tmp/`。该目录不会进入 bundle；恢复时先依据本路线图重建任务表，再检查工作区中尚未提交的改动，不能假定旧执行者仍存活。公开 Decision 派生切片改方法为独立延后工作。
 

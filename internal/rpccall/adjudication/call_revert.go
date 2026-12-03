@@ -85,12 +85,25 @@ func (p callRevertFunc) adjudicated(c Corroboration, validAnswersOnly bool, obs 
 // adjudicateSaved is the single execution/data kernel. Evaluation reads saved
 // facts; only final resolution constructs mutable delivery material.
 func (p callRevertFunc) adjudicateSaved(c Corroboration, validAnswersOnly bool, obs []rpc.SourceSummary, admitted []callAnswer, skipped []skippedAnswer, err error, material bool) (rpc.Decision, []SourceVerdict, error) {
-	var faults []error
-	if err != nil {
-		return rpc.Decision{Status: rpc.Unknown, Adjudication: rpc.Adjudication{Basis: len(obs), Required: c.Required(len(obs)), Reason: rpc.ReasonInternalFailure}, Faults: faults}, verdictsFromSources(obs, nil, nil, skipped), err
+	required := c.Required(len(obs))
+	if validAnswersOnly || c.Mode == rpc.CorroborationForwarded {
+		required = 1
 	}
+	if err != nil {
+		return rpc.Decision{Status: rpc.Unknown, Adjudication: rpc.Adjudication{Basis: len(obs), Required: c.Required(len(obs)), Reason: rpc.ReasonInternalFailure}}, verdictsFromSources(obs, nil, nil, skipped), err
+	}
+	refusals := resourceRefusals(obs, skipped)
 	if len(admitted) == 0 {
-		return rpc.Decision{Status: rpc.Unknown, Adjudication: rpc.Adjudication{Basis: len(obs), Required: c.Required(len(obs)), Reason: rpc.ReasonNoCandidate}, Faults: faults}, verdictsFromSources(obs, nil, nil, skipped), noValidResponse("call", len(obs))
+		decision := rpc.Decision{Adjudication: rpc.Adjudication{Basis: len(obs), Required: c.Required(len(obs)), Reason: rpc.ReasonNoCandidate}}
+		cause := noValidResponse("call", len(obs))
+		switch {
+		case refusals.internal != nil:
+			decision.Adjudication.Reason, cause = rpc.ReasonInternalFailure, refusals.internal
+		case len(refusals.causes) > 0:
+			decision.Adjudication.Required = required
+			decision.Adjudication.Reason, cause = rpc.ReasonResourceLimit, refusals.err()
+		}
+		return decision, verdictsFromSources(obs, nil, nil, skipped), cause
 	}
 	ranked := rankCallExecutions(admitted)
 	winner := ranked[0]
@@ -98,42 +111,39 @@ func (p callRevertFunc) adjudicateSaved(c Corroboration, validAnswersOnly bool, 
 	verdicts := callExecutionVerdicts(obs, winner, rejected, skipped)
 	rep := winner[0]
 	decision := rpc.Decision{
-		Status:         rpc.Unknown,
-		Faults:         faults,
 		Representative: rep.source,
 		Support:        sourcesOf(winner),
 		Reject:         sourcesOf(rejected),
-	}
-	if material {
-		decision.Provenance = bytes.Clone(rep.evidence)
-		decision.Revert = cloneRevertContext(rep.revert)
-	}
-	decision.Adjudication = rpc.Adjudication{Basis: len(obs), Required: c.Required(len(obs)), Reason: rpc.ReasonAccepted}
-	if validAnswersOnly || c.Mode == rpc.CorroborationForwarded {
-		decision.Adjudication.Required = 1
+		Adjudication:   rpc.Adjudication{Basis: len(obs), Required: required, Reason: rpc.ReasonAccepted},
 	}
 	for _, group := range ranked {
 		decision.Adjudication.Candidates = append(decision.Adjudication.Candidates, rpc.CandidateGroup{Sources: sourcesOf(group)})
 	}
-	if len(winner) > 0 && winner[0].success && p.encode != nil {
-		canonical := make([]json.RawMessage, len(winner))
+	// Check canonical consistency before choosing any outcome, but defer all
+	// delivery copies until execution and protected data are known to be stable.
+	var canonical []json.RawMessage
+	if rep.success && p.encode != nil {
+		canonical = make([]json.RawMessage, len(winner))
 		for i := range winner {
 			canonical[i] = winner[i].canonical
 		}
-		var committed json.RawMessage
-		var cerr error
-		if material {
-			committed, cerr = CommitCanonical(canonical)
-		} else {
-			cerr = checkCanonical(canonical)
-		}
-		if cerr != nil {
-			decision.Status = rpc.Unknown
-			decision.Value = nil
+		if cerr := checkCanonical(canonical); cerr != nil {
 			decision.Faults = append(decision.Faults, cerr)
 			return decision, verdicts, cerr
 		}
-		decision.Value = committed
+	}
+	if refusals.internal != nil {
+		decision.Adjudication.Reason = rpc.ReasonInternalFailure
+		return decision, verdicts, refusals.internal
+	}
+	resourceReason := resourceConclusion(c, validAnswersOnly, required, len(ranked), len(winner), len(refusals.causes))
+	if resourceReason != rpc.ReasonUnassessed {
+		decision.Adjudication.Reason = resourceReason
+		decision.Dimensions = []rpc.DimensionEvidence{callDimension(callDimensionExecution, decision.Support, decision.Reject, nil, false)}
+		if resourceReason == rpc.ReasonConflictingCandidates {
+			return decision, verdicts, fmt.Errorf("call: known execution split cannot be repaired: %w", rpc.ErrConflict)
+		}
+		return decision, verdicts, refusals.err()
 	}
 	var failed error
 	switch {
@@ -143,8 +153,7 @@ func (p callRevertFunc) adjudicateSaved(c Corroboration, validAnswersOnly bool, 
 	case !validAnswersOnly && c.Mode == rpc.CorroborationUnanimity && len(ranked) > 1:
 		decision.Adjudication.Reason = rpc.ReasonConflictingCandidates
 		failed = fmt.Errorf("call: %d disagreeing execution values: %w", len(ranked), rpc.ErrConflict)
-	case !validAnswersOnly && len(winner) < decision.Adjudication.Required:
-		required := decision.Adjudication.Required
+	case !validAnswersOnly && len(winner) < required:
 		cause := rpc.ErrInsufficientSupport
 		decision.Adjudication.Reason = rpc.ReasonInsufficientSupport
 		if len(ranked) > 1 {
@@ -158,24 +167,25 @@ func (p callRevertFunc) adjudicateSaved(c Corroboration, validAnswersOnly bool, 
 	default:
 		decision.Status = rpc.Corroborated
 	}
-	if failed != nil {
-		if material && decision.Value == nil {
-			decision.Value = bytes.Clone(rep.value)
+	if failed != nil || rep.success || decision.Status == rpc.Selected || decision.Status == rpc.Forwarded {
+		if material {
+			decision.Provenance = bytes.Clone(rep.evidence)
+			decision.Revert = cloneRevertContext(rep.revert)
+			if len(canonical) > 0 {
+				// The immutable parts passed checkCanonical before adjudication.
+				decision.Value = bytes.Clone(canonical[0])
+			} else {
+				decision.Value = bytes.Clone(rep.value)
+			}
 		}
-		decision.Dimensions = []rpc.DimensionEvidence{
-			callDimension(callDimensionExecution, decision.Support, decision.Reject, nil, false),
+		if failed != nil {
+			decision.Dimensions = []rpc.DimensionEvidence{callDimension(callDimensionExecution, decision.Support, decision.Reject, nil, false)}
+		} else {
+			decision.Dimensions = callExecutionDimensions(decision, winner)
 		}
 		return decision, verdicts, failed
 	}
-	// Single-source outcomes do not enter the cross-source revert-data projection.
-	if rep.success || decision.Status == rpc.Selected || decision.Status == rpc.Forwarded {
-		if material && decision.Value == nil {
-			decision.Value = bytes.Clone(rep.value)
-		}
-		decision.Dimensions = callExecutionDimensions(decision, winner)
-		return decision, verdicts, nil
-	}
-	decision, err = projectRevertData(c, validAnswersOnly, len(obs), decision, winner, material)
+	decision, err = projectRevertData(c, validAnswersOnly, len(obs), decision, winner, refusals, material)
 	return decision, verdicts, err
 }
 
@@ -323,7 +333,7 @@ func classifyCall(source rpc.SourceRef, value, evidence json.RawMessage, flat st
 // only when its own cluster meets the invocation quorum; otherwise the
 // protected Value loses the data field and the bytes move to Evidence. Error
 // code/message remain in RevertContext rather than Value.
-func projectRevertData(c Corroboration, validAnswersOnly bool, voters int, decision rpc.Decision, winner []callAnswer, material bool) (rpc.Decision, error) {
+func projectRevertData(c Corroboration, validAnswersOnly bool, voters int, decision rpc.Decision, winner []callAnswer, refusals localRefusals, material bool) (rpc.Decision, error) {
 	concrete, abstain := dataSplit(winner)
 	decision.Status = rpc.Corroborated
 	execution := callDimension(callDimensionExecution, decision.Support, decision.Reject, nil, true)
@@ -333,6 +343,10 @@ func projectRevertData(c Corroboration, validAnswersOnly bool, voters int, decis
 		decision.Dimensions = []rpc.DimensionEvidence{
 			execution,
 			callDimension(callDimensionData, nil, nil, sourcesOf(abstain), false),
+		}
+		if revertDataResourceSensitive(c, validAnswersOnly, voters, nil, len(refusals.causes)) {
+			decision.Status, decision.Adjudication.Reason = rpc.Unknown, rpc.ReasonResourceLimit
+			return decision, refusals.err()
 		}
 		if material {
 			decision.Value, decision.DeletedFields = withoutData(rep)
@@ -353,6 +367,10 @@ func projectRevertData(c Corroboration, validAnswersOnly bool, voters int, decis
 		execution,
 		callDimension(callDimensionData, sourcesOf(dataWinner), sourcesOf(dataRejected), sourcesOf(abstain), returned),
 	}
+	if revertDataResourceSensitive(c, validAnswersOnly, voters, ranked, len(refusals.causes)) {
+		decision.Status, decision.Adjudication.Reason = rpc.Unknown, rpc.ReasonResourceLimit
+		return decision, refusals.err()
+	}
 	if material {
 		decision.Revert = cloneRevertContext(rep.revert)
 		if returned {
@@ -364,6 +382,34 @@ func projectRevertData(c Corroboration, validAnswersOnly bool, voters int, decis
 		}
 	}
 	return decision, nil
+}
+
+// revertDataResourceSensitive checks whether local unknowns could change the
+// protected data projection. Missing/null and upstream failures never add votes.
+func revertDataResourceSensitive(c Corroboration, direct bool, voters int, ranked [][]callAnswer, local int) bool {
+	if local == 0 {
+		return false
+	}
+	if direct || c.Mode == rpc.CorroborationUnanimity {
+		if len(ranked) > 1 {
+			return false
+		}
+		if revertDataReturned(c, direct, voters, ranked) {
+			return true
+		}
+	} else if revertDataReturned(c, direct, voters, ranked) {
+		return false
+	}
+	required := c.Required(voters)
+	if direct {
+		required = 2
+	}
+	known := 0
+	if len(ranked) > 0 {
+		known = len(ranked[0])
+	}
+	// known=0 also checks whether the unknowns could form a new data value.
+	return known+local >= required
 }
 
 func revertDataReturned(c Corroboration, validAnswersOnly bool, voters int, ranked [][]callAnswer) bool {

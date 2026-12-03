@@ -279,6 +279,9 @@ func adjudicationCore(
 	clusterErr error,
 	commit func(rpc.Decision, error, []cluster) (rpc.Decision, error),
 ) (rpc.Decision, []SourceVerdict, error) {
+	if decision, err, handled := resourceAdjudication(c, false, obs, ranked, skipped, clusterErr); handled {
+		return decision, verdictsFromRanked(obs, ranked, skipped), err
+	}
 	if clusterErr != nil {
 		return rpc.Decision{Status: rpc.Unknown, Adjudication: rankedAdjudication(len(obs), c.Required(len(obs)), nil), Faults: nil}, verdictsFromRanked(obs, nil, skipped), clusterErr
 	}
@@ -306,10 +309,14 @@ func (f strictFunc) outcomeValidAnswers(obs []rpc.Observation) (Outcome, error) 
 
 func (f strictFunc) validAnswersCore(obs []rpc.Observation) (rpc.Decision, []SourceVerdict, error) {
 	ranked, skipped, err := f.cluster(obs)
-	if err != nil {
-		return rpc.Decision{Status: rpc.Unknown, Adjudication: rankedAdjudication(len(obs), 1, nil), Faults: nil}, verdictsFromRanked(sourceFacts(obs), nil, skipped), err
+	facts := sourceFacts(obs)
+	if decision, resourceErr, handled := resourceAdjudication(Corroboration{}, true, facts, ranked, skipped, err); handled {
+		return decision, verdictsFromRanked(facts, ranked, skipped), resourceErr
 	}
-	return adjudicateValidAnswers(ranked, skipped, sourceFacts(obs), f.finish)
+	if err != nil {
+		return rpc.Decision{Status: rpc.Unknown, Adjudication: rankedAdjudication(len(obs), 1, nil), Faults: nil}, verdictsFromRanked(facts, nil, skipped), err
+	}
+	return adjudicateValidAnswers(ranked, skipped, facts, f.finish)
 }
 
 // canonicalCore is the corroborated canonical route: the same adjudication
@@ -486,7 +493,10 @@ func clusterCanonical(cobs []CanonicalObservation) ([]cluster, []skippedAnswer, 
 // It neither invokes method code nor clones a body, commits a result, emits
 // evidence, or updates candidate ownership.
 func (f canonicalStrict) EvaluateCanonical(c Corroboration, cobs []CanonicalObservation) (rpc.Decision, error) {
-	ranked, _, err := rankCanonical(cobs, false)
+	ranked, skipped, err := rankCanonical(cobs, false)
+	if decision, resourceErr, handled := resourceAdjudication(c, false, observationsOfCanonical(cobs), ranked, skipped, err); handled {
+		return decision, resourceErr
+	}
 	if err != nil {
 		return rpc.Decision{}, err
 	}
