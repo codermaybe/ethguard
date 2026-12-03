@@ -2,6 +2,12 @@
 
 本文可直接用于重启对话：说明当前架构、验收状态和独立未决事项，不依赖旧聊天、`docs/tmp/`或`/tmp`材料。具体业务合同由末尾链接的正式文档维护。
 
+**Client 内存保护（2026-12-03）：Step 1a 已验收，Step 1b 实施中。** `1d70489` 合并单次规范处理、冻结成员槽、碰撞安全的候选共享、有界默认扩展和保存结果的纯早停；`48795a5` 合并请求快照与 wire 只读视图。当前仍为 12 个内部入口，没有新增公开配额。`6120e4b` 私有账本已通过测试但尚未接入完整生命周期；`f4b459e` 收口 HTTP 缓冲容量，`46ca410` 下传内部参考响应上限，`358c0a8` 取消原生 RPC 错误的 decoded 树留存并减少 ID 分配。
+
+本批全仓普通测试完成后，read 两处旧时序断言修正并整包复查通过；read/runtime/pool 定向 race 通过。随后 wire/reference 小批的相关包与传输合同测试通过。完整 Core 叶子诊断改为内部显式 opt-in，默认仅保留有界扩展；底层 Exchange/Answer、协议错误 data 与写入进度事实保留。固定输入累计分配证据见 [Step 1a 对照](../benchmarks/memory-budget-2026-12-03/step1a-results.md)。
+
+接续由 [内存保护目标合同](client-memory-budget.md) 约束：闭合参数／信封／方法解码与 typed 交付上界，再接准备门、固定参考额与业务租约，以及资源拒绝结果矩阵。WSS/IPC 常驻、订阅提交、capture 和同步写入跨轮额度仍待 Step 2；MaxMemoryBytes 尚未公开，零配置有限默认值等待 Step 3 标定与发布决策。不能把已通过的结构减法或账本单测当作全路径硬预算保证。
+
 **内部目录迁移（2026-12-02）** 当前工作树采用 12 个内部入口。查询读写、订阅和生成工具从[模块地图](codebase-topology.md)进入。按旧文件名查找实现可用[目录对照表](directory-layout-proposal.md)。以下验收数字分别属于各自注明的历史批次。
 
 **接入平面验收（2026-11-28）：S0–S6 已通过本地及 PR #13 远端验收；Windows adapter、真实 named pipe 与 CodeQL 门禁已通过。** [统一接入、IPC 与 ethadapter 合同](access-plane-ipc-adapter.md)已完成统一单／多源构造、单源 moving-tag Reference、端点及配置推导、不可变订阅能力、共享 WSS／IPC 双工核、47 项精确 geth 签名、严格转换与审计、默认订阅策略及三类 channel 桥。固定成员不降级、Forwarded 诚实状态、原生撤回终止和共享 Close 完成屏障均有独立反例。实现及边界修复已以 `7fdda4b` 合入 master，保留阶段提交历史；当前准备 beta.4 的中英文 README 与发布文档，尚未发布。

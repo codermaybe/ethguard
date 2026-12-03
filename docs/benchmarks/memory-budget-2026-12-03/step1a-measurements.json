@@ -1,0 +1,45 @@
+{
+  "production_commit": "358c0a8",
+  "date": "2026-12-03",
+  "environment": "go1.27.3 windows/amd64, Intel Core i5-6500, GOMAXPROCS=2, GOFLAGS=-p=1",
+  "command": "go test -p 1 -parallel=1 ./internal/ethobject/block -run '^$' -bench '^BenchmarkMemoryBudget(SinglePass|BoundedExtensions|InternedCandidates)$/^bytes-5242880$' -benchtime=1x -count=1 -benchmem -timeout=3m",
+  "log_sha256": "0c0a200ffe77f89067640fdeef8aa42a7d8636873566a5acdec6f7280c8bb959",
+  "sources": {
+    "internal/ethobject/block/memory_budget_current_bench_test.go": "2cd8f03a40fee55977bfad60f9c162fc55b187a7f40825db9ec6daec24803e02",
+    "internal/ethobject/block/memory_budget_bench_test.go": "2be8f3b1fac701cabcc165f1f4690acd2f71a70fe4eadf25be9e8012dee928b5"
+  },
+  "fixture": {
+    "raw_bytes": 5242880,
+    "canonical_bytes": 4823255,
+    "raw_sha256": "192ae704bcef5bc31a9ab546f35d3aca35235278b4ba4764fd0bbadb0afb58ce",
+    "canonical_sha256": "b45f56b516bab41786ab93dc5ce210a4c7d447f11e7ef8c9383be6544c3f7a1e"
+  },
+  "measurements": [
+    {
+      "benchmark": "BenchmarkMemoryBudgetSinglePass/bytes-5242880-2",
+      "iterations": 1,
+      "raw": "BenchmarkMemoryBudgetSinglePass/bytes-5242880-2         \t       1\t 965765700 ns/op\t   5.43 MB/s\t411437296 B/op\t   97709 allocs/op",
+      "ns/op": 965765700.0,
+      "B/op": 411437296.0,
+      "allocs/op": 97709.0
+    },
+    {
+      "benchmark": "BenchmarkMemoryBudgetBoundedExtensions/bytes-5242880-2",
+      "iterations": 1,
+      "raw": "BenchmarkMemoryBudgetBoundedExtensions/bytes-5242880-2  \t       1\t 214162700 ns/op\t 122.40 MB/s\t         0 retained-value-bytes/op\t147777816 B/op\t   47446 allocs/op",
+      "ns/op": 214162700.0,
+      "B/op": 147777816.0,
+      "allocs/op": 47446.0,
+      "retained-value-bytes/op": 0.0
+    },
+    {
+      "benchmark": "BenchmarkMemoryBudgetInternedCandidates/bytes-5242880-2",
+      "iterations": 1,
+      "raw": "BenchmarkMemoryBudgetInternedCandidates/bytes-5242880-2 \t       1\t   6727400 ns/op\t3584.78 MB/s\t 4831000 B/op\t      23 allocs/op",
+      "ns/op": 6727400.0,
+      "B/op": 4831000.0,
+      "allocs/op": 23.0
+    }
+  ],
+  "scope": "single iteration cumulative allocations; not peak, RSS, p95, hard bound or statistical speed claim"
+}
