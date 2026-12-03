@@ -18,6 +18,10 @@ type ReferenceStageConfig struct {
 	Pool     *pool.Pool
 	Timeout  time.Duration
 	Recorder observe.Recorder
+	// ResponseLimit is the internal per-response wire ceiling for reference
+	// heads and ancestor lookups. Zero keeps the transport's existing default.
+	// This guard alone does not reserve the reference round's memory budget.
+	ResponseLimit int64
 }
 
 // ReferenceStage implements the aggregator-owned establishment seam over the
@@ -36,7 +40,9 @@ type ReferenceStage struct {
 
 // NewReferenceStage builds the client's common-path reference stage.
 func NewReferenceStage(cfg ReferenceStageConfig) *ReferenceStage {
-	return &ReferenceStage{pool: cfg.Pool, strict: NewStrictHeadEstablishment(cfg.Pool, cfg.Recorder, cfg.Timeout)}
+	strict := NewStrictHeadEstablishment(cfg.Pool, cfg.Recorder, cfg.Timeout)
+	strict.responseLimit = cfg.ResponseLimit
+	return &ReferenceStage{pool: cfg.Pool, strict: strict}
 }
 
 var _ read.ReferenceStage = (*ReferenceStage)(nil)

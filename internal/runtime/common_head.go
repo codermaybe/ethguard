@@ -53,7 +53,7 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 	for i, src := range members {
 		ids[i], indexes[src.ID()], r.emissions[i] = src.ID(), i, pool.Emission{Src: src}
 	}
-	stream, err := e.pool.StreamMemberResponses(ctx, "eth_getBlockByNumber", []any{tag, false}, pool.CollectOptions{Sources: members, Timeout: e.timeout, TipFreshness: referenceTipFreshness(tag), DeferHealth: true})
+	stream, err := e.pool.StreamMemberResponses(ctx, "eth_getBlockByNumber", []any{tag, false}, pool.CollectOptions{Sources: members, Timeout: e.timeout, TipFreshness: referenceTipFreshness(tag), DeferHealth: true, ResponseLimit: e.responseLimit})
 	if err != nil {
 		r.err = err
 		return r
@@ -281,7 +281,7 @@ func (e *StrictHeadEstablishment) lookupParent(ctx context.Context, members []*p
 	completed := make(chan result, len(members))
 	for _, src := range members {
 		go func(src *pool.Source) {
-			raw, err := e.pool.CallSource(attempt, src, "eth_getBlockByHash", []any{child.ParentHash, false})
+			raw, err := e.pool.CallSourceBounded(attempt, src, "eth_getBlockByHash", []any{child.ParentHash, false}, e.responseLimit)
 			if capture := sourcecapture.CollectorFromContext(ctx); capture != nil {
 				message := ""
 				if err != nil {

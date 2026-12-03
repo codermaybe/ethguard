@@ -38,6 +38,9 @@ type StrictHeadEstablishment struct {
 	pool    *pool.Pool
 	rec     observe.Recorder
 	timeout time.Duration
+	// responseLimit is shared by initial heads and each ancestor reply.
+	// Zero retains the existing unbounded-by-invocation transport path.
+	responseLimit int64
 	// Reference candidates contain only the hash/number identity already
 	// checked by collectCommon. Business block bodies are not reference keys.
 	head adjudication.CanonicalOutcomeResolver
