@@ -8,6 +8,7 @@ import (
 
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
+	"github.com/codermaybe/ethguard/internal/runtime"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -17,7 +18,7 @@ import (
 // the two never share a requirement carrier. Forwarded mode and the
 // pending-local route keep their documented exemptions.
 func (c *Client) callTyped(ctx context.Context, method string, params ...any) (rpc.Decision, error) {
-	return c.runtime.ReadStrict(ctx, rpc.Request{Method: method, Params: params})
+	return c.runtime.ReadStrict(ctx, rpc.Request{Method: method, Params: params}, nil)
 }
 
 // aggregateScalar decodes the resolved value through its generated scalar
@@ -50,13 +51,13 @@ func decisionOf(decision rpc.Decision) *rpc.Decision {
 // the operation, aggregate, project through the owning method's normalizer.
 // The projection failure keeps the aggregated facts.
 func readQuantity(ctx context.Context, c *Client, method string, params ...any) (*big.Int, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) (*big.Int, CallResult, error) {
-		return readQuantityExec(opCtx, c, method, params...)
+	return executeOperation(c, ctx, runtime.CallEntryNativeQuantity, method, func(e *execution) (*big.Int, CallResult, error) {
+		return readQuantityExec(e.ctx, c, e.reservation, method, params...)
 	})
 }
 
-func readQuantityExec(ctx context.Context, c *Client, method string, params ...any) (*big.Int, CallResult, error) {
-	decision, err := c.callTyped(ctx, method, params...)
+func readQuantityExec(ctx context.Context, c *Client, reservation *runtime.CallReservation, method string, params ...any) (*big.Int, CallResult, error) {
+	decision, err := c.runtime.ReadStrict(ctx, rpc.Request{Method: method, Params: params}, reservation)
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}

@@ -102,7 +102,7 @@ func New(p *pool.Pool, corrob adjudication.Corroboration, opts ...Option) *Aggre
 // Prepare → Observe → Finalize. A moving-tag read's establishment rounds run inside the
 // same invocation — one ID, one frozen basis, no nested aggregate.
 func (a *Aggregator) Aggregate(ctx context.Context, req rpc.Request) (rpc.Decision, error) {
-	return a.aggregate(ctx, req, false)
+	return a.aggregate(ctx, req, false, ReceiveLimits{})
 }
 
 // AggregateStrict is the typed facade's entry point. It records the
@@ -112,11 +112,11 @@ func (a *Aggregator) Aggregate(ctx context.Context, req rpc.Request) (rpc.Decisi
 // invocation-scoped: it is set when the invocation is built here and read
 // once at resolution; Forwarded mode and the pending-local route keep their
 // documented exemptions (see resolveValue).
-func (a *Aggregator) AggregateStrict(ctx context.Context, req rpc.Request) (rpc.Decision, error) {
-	return a.aggregate(ctx, req, true)
+func (a *Aggregator) AggregateStrict(ctx context.Context, req rpc.Request, limits ReceiveLimits) (rpc.Decision, error) {
+	return a.aggregate(ctx, req, true, limits)
 }
 
-func (a *Aggregator) aggregate(ctx context.Context, req rpc.Request, requireCorroboration bool) (rpc.Decision, error) {
+func (a *Aggregator) aggregate(ctx context.Context, req rpc.Request, requireCorroboration bool, limits ReceiveLimits) (rpc.Decision, error) {
 	ctx, cancel := pool.OperationContext(ctx)
 	defer cancel()
 	started := time.Now()
@@ -145,10 +145,15 @@ func (a *Aggregator) aggregate(ctx context.Context, req rpc.Request, requireCorr
 		plan:      &plan,
 		snap:      snap,
 		collector: collector,
+		limits:    limits,
 	}
 	state.invocation = beginInvocation(snap, members, collector, requireCorroboration)
 	defer state.finalizeHealth()
 
+	if err := a.checkReceiveLimits(state, req); err != nil {
+		exit := a.requestFailureExit(state, started, req, err)
+		return exit.decision, exit.err
+	}
 	if exit := a.planPreparePhase(state, started, req); exit != nil {
 		return exit.decision, exit.err
 	}

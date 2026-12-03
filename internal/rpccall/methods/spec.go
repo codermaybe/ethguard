@@ -76,13 +76,14 @@ const (
 )
 
 // MethodSpec is the data form of one read method's contract: resolver, value
-// domain, reference declaration, pending handling, and hooks. Compile turns
-// it into the read plan the runtime installs; the field set is frozen —
-// a new dimension goes through the call-revert escape hatch first, never
-// through a new field for one method.
+// domain, reference declaration, pending handling, workload shape, and hooks.
+// Compile turns it into the read plan the runtime installs. Workload is a
+// shared resource declaration, not a method-specific execution escape hatch;
+// method-specific behavior continues to use the existing controlled seams.
 type MethodSpec struct {
 	ProjectReference func(rpc.ReferenceEvidence) (json.RawMessage, error)
 	Method           string
+	Workload         adjudication.WorkloadClass
 	Read             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, rpc.AdmissionCaller) (json.RawMessage, error)
 	Bind             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, json.RawMessage, rpc.AdmissionCaller) error
 

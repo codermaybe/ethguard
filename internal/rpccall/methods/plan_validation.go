@@ -9,9 +9,8 @@ import (
 // Plan composition validation. A spec that cannot compose into one
 // executable plan is a compile-time rejection, not a runtime surprise:
 // the registry installs only plans whose declared facts and resolver
-// bindings agree. The checks read the frozen field set — a new dimension
-// goes through the call-revert escape hatch first, never through a new
-// field for one method.
+// bindings agree. Shared workload declarations are also checked against the
+// compiled hooks and resolver; they never add a method-specific execution path.
 
 // validatePlanComposition rejects the declarations that cannot compose:
 // a missing comparison key, an unknown resolver class, a reference shape

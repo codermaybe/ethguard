@@ -37,6 +37,9 @@ type Composition struct {
 	Recorder observe.Recorder
 	// CollectTimeout bounds each aggregate collection and write fan-out.
 	CollectTimeout time.Duration
+	// CallMemory is available only to internal construction experiments.
+	// Public client configuration never exposes these uncalibrated values.
+	CallMemory *CallMemoryPolicy
 }
 
 // Compose assembles one client runtime from business configuration: the
@@ -119,6 +122,7 @@ func Compose(in Composition) (_ *Runtime, err error) {
 		Recorder:       in.Recorder,
 		CollectTimeout: in.CollectTimeout,
 		Corroboration:  corrob,
+		CallMemory:     in.CallMemory,
 	})
 	if err != nil {
 		return nil, err

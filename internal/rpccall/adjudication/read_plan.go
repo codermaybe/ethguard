@@ -58,6 +58,17 @@ type PendingSpec struct {
 	Pos  int
 }
 
+// WorkloadClass describes a method's owned work shape. It declares neither
+// admission nor a byte amount; runtime derives those from its private policy.
+type WorkloadClass uint8
+
+const (
+	WorkloadUnspecified WorkloadClass = iota
+	// WorkloadQuantityNoParams declares a strict canonical quantity with no
+	// parameters, reference, dependencies, custom preparation or projection.
+	WorkloadQuantityNoParams
+)
+
 // ReadPlan is the explicit execution plan of one read method: the facts the
 // fixed phase pipeline reads, and the resolver value those facts select. The
 // plan carries method-owned preparation, processing and binding hooks and the declared
@@ -71,6 +82,8 @@ type PendingSpec struct {
 // delivery material.
 type ReadPlan struct {
 	Method string
+	// Workload is the method-owned shape used for internal resource admission.
+	Workload WorkloadClass
 
 	// Normalize is the method's standalone comparison-key function. Diagnostics
 	// and public helpers use it independently of the execution route.
@@ -153,6 +166,9 @@ func (c CanonicalRead) ResolvePending(cobs []CanonicalObservation) (Outcome, err
 
 // ValidateExecution rejects missing or mixed contracts before network work.
 func (p ReadPlan) ValidateExecution() error {
+	if err := p.validateWorkload(); err != nil {
+		return err
+	}
 	if p.Canonical != nil {
 		if p.Resolver != nil || p.Canonical.Process == nil || p.Canonical.Resolver == nil {
 			return fmt.Errorf("rpc: invalid canonical execution for %q: %w", p.Method, rpc.ErrInvalidReadPlan)
@@ -166,6 +182,36 @@ func (p ReadPlan) ValidateExecution() error {
 		return fmt.Errorf("rpc: pending read %q has no normalizer: %w", p.Method, rpc.ErrInvalidReadPlan)
 	}
 	return nil
+}
+
+// validateWorkload checks the original compiled plan, before the invocation
+// derives a canonical processing route from its strict resolver. This first
+// workload excludes arbitrary hooks that could allocate or issue dependencies.
+func (p ReadPlan) validateWorkload() error {
+	switch p.Workload {
+	case WorkloadUnspecified:
+		return nil
+	case WorkloadQuantityNoParams:
+		ref := p.Reference
+		if ref.Kind != ReferenceShapeNone || ref.ImplicitTag != "" || ref.HashMethod != "" ||
+			len(ref.Positions) != 0 || ref.ParamPos != 0 || len(ref.Fields) != 0 || ref.EIP1898 || ref.DefaultTag != "" ||
+			p.Pending != (PendingSpec{}) || p.PendingReject != nil || p.Prepare != nil || p.Read != nil ||
+			p.Bind != nil || p.ProjectReference != nil || p.ProjectorID != "" || p.Canonical != nil || p.Normalize == nil {
+			return fmt.Errorf("rpc: quantity workload has unsupported hooks or reference for %q: %w", p.Method, rpc.ErrInvalidReadPlan)
+		}
+		rules, ok := p.Resolver.(MethodRuleSource)
+		if !ok {
+			return fmt.Errorf("rpc: quantity workload has no resolver rule for %q: %w", p.Method, rpc.ErrInvalidReadPlan)
+		}
+		rule := rules.MethodRule()
+		if rule.Resolver != RuleResolverStrict || rule.CompareKind != RuleCompareQuantity ||
+			rule.KeySource != RuleKeyCanonicalBytes || rule.Result != RuleResultCanonical {
+			return fmt.Errorf("rpc: quantity workload requires strict canonical quantities for %q: %w", p.Method, rpc.ErrInvalidReadPlan)
+		}
+		return nil
+	default:
+		return fmt.Errorf("rpc: unknown workload class for %q: %w", p.Method, rpc.ErrInvalidReadPlan)
+	}
 }
 
 // Corroborating reports the execution contract's fixed-basis capability.

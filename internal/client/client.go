@@ -59,6 +59,13 @@ func (c *Client) Logger() *slog.Logger {
 }
 
 func open(cfg Config) (*Client, error) {
+	return openWithCallMemory(cfg, nil)
+}
+
+// openWithCallMemory is the sole construction body. The private policy seam
+// permits internal lifecycle experiments without extending the public Config
+// alias or enabling an uncalibrated budget by default.
+func openWithCallMemory(cfg Config, policy *runtime.CallMemoryPolicy) (*Client, error) {
 	if len(cfg.Endpoints) != 0 && len(cfg.Upstreams) != 0 {
 		return nil, fmt.Errorf("ethguard: Endpoints and Upstreams are mutually exclusive: %w", ErrInvalidRequest)
 	}
@@ -75,9 +82,10 @@ func open(cfg Config) (*Client, error) {
 	}
 	recorder := observe.Combine(logger, cfg.Recorder)
 	engine, err := runtime.Compose(runtime.Composition{
-		ChainID:   cfg.ChainID,
-		Upstreams: upstreams,
-		Recorder:  recorder,
+		ChainID:    cfg.ChainID,
+		Upstreams:  upstreams,
+		Recorder:   recorder,
+		CallMemory: policy,
 	})
 	if err != nil {
 		return nil, err
@@ -114,7 +122,8 @@ func (c *Client) Normalize(method string, raw json.RawMessage) (string, error) {
 // It is safe to call from any number of goroutines: the mark and the
 // cancellation happen exactly once, and every caller — first or concurrent —
 // waits for the pool and every attached subscription delivery worker. It
-// does not wait for callers to finish processing already received results.
+// does not wait for ordinary calls to finish typed projection or publication.
+// Such calls retain their reservations until their own cleanup completes.
 func (c *Client) Close() {
 	c.closeOnce.Do(func() {
 		stopDelivery, waitDelivery := c.delivery.Seal()

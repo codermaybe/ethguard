@@ -26,6 +26,13 @@ func (c *Client) Sources() []SourceSnapshot {
 // Parameters are frozen before dispatch. Returned result and protocol-error
 // bytes are complete and caller-owned; error causes are immutable shared values.
 func (c *Client) Sample(ctx context.Context, method string, params ...any) ([]rpc.Observation, error) {
+	if c.runtime.CallMemoryEnabled() {
+		if c.isClosed() {
+			return nil, ErrPoolClosed
+		}
+		_, _, err := c.runtime.BeginCall(ctx, runtime.CallEntryUnsupported, method)
+		return nil, err
+	}
 	ctx, done := c.operationContext(ctx)
 	defer done()
 	if c.isClosed() {

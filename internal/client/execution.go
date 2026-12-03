@@ -3,8 +3,10 @@ package client
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
+	"github.com/codermaybe/ethguard/internal/runtime"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -26,6 +28,9 @@ import (
 // execution carries one public operation's shared state across its body.
 type execution struct {
 	client *Client
+	// reservation owns the whole call, including typed conversion and final
+	// publication. Only done releases it; cancellation is not a release.
+	reservation *runtime.CallReservation
 	// ctx is the merged operation context: the caller's context with the
 	// owner lifecycle cancellation attached.
 	ctx context.Context
@@ -43,29 +48,30 @@ type execution struct {
 	collector *sourcecapture.Capture
 }
 
-// begin starts one public operation. It binds the capture first — before any
-// validation — then assembles the merged context and the material consumer
-// decision. Native operations always have an explicit result consumer.
-func (c *Client) begin(ctx context.Context) *execution {
-	e := &execution{client: c, capture: captureFromContext(ctx)}
+// begin binds the capture before validation, then assembles the single merged
+// context for queueing and execution. Material collection is selected later.
+func (e *execution) begin(ctx context.Context) {
+	e.capture = captureFromContext(ctx)
 	e.publishable = e.capture.bind()
+	e.ctx, e.cancel = e.client.operationContext(ctx)
+}
 
-	e.ctx, e.cancel = c.operationContext(ctx)
-
+func (e *execution) collectMaterial(ctx context.Context) {
 	// Material collection: the per-call budget is this operation's own.
 	// A native operation always publishes its explicit result.
 	if cfg, ok := sourcecapture.ConfigFromContext(ctx); ok {
 		e.collector = sourcecapture.NewCollector(cfg)
 		e.ctx = sourcecapture.WithCollector(e.ctx, e.collector)
 	}
-	return e
 }
 
-// done releases the operation's context resources. It runs after the
-// completion result is published; the merged context lives exactly as long
-// as the operation.
+// done releases context resources and then the reservation after publication.
+// The merged context and byte ownership both span the complete operation.
 func (e *execution) done() {
-	e.cancel()
+	if e.cancel != nil {
+		e.cancel()
+	}
+	e.reservation.Release()
 }
 
 // closedGate rejects a new operation on a closed client before any network
@@ -136,20 +142,80 @@ func (e *execution) recoverPanic() {
 // identical to the trailing error), and that error. The generic parameter is
 // the operation's business value.
 func operation[V any](c *Client, ctx context.Context, body func(opCtx context.Context) (V, CallResult, error)) (V, CallResult, error) {
-	e := c.begin(ctx)
+	return executeOperation(c, ctx, runtime.CallEntryUnsupported, "", func(e *execution) (V, CallResult, error) {
+		return body(e.ctx)
+	})
+}
+
+// executeOperation is the one public root. The explicit internal experiment
+// admits the complete working set before the body or material collector can
+// allocate. Ordinary mode uses the same root and its existing delivery rules.
+func executeOperation[V any](c *Client, ctx context.Context, entry runtime.CallEntry, method string, body func(*execution) (V, CallResult, error)) (V, CallResult, error) {
+	e := &execution{client: c}
 	defer e.done()
 	defer e.recoverPanic()
+	e.begin(ctx)
+	controlled := c.runtime.CallMemoryEnabled()
+	if !controlled {
+		e.collectMaterial(ctx)
+	}
 	if result, err := e.closedGate(); err != nil {
 		var zero V
 		return zero, result, err
 	}
-	value, result, err := body(e.ctx)
+	if controlled {
+		_, material := sourcecapture.ConfigFromContext(ctx)
+		if e.capture != nil || material || sourcecapture.CollectorFromContext(ctx) != nil {
+			entry = runtime.CallEntryUnsupported
+		}
+		reservation, decision, err := c.runtime.BeginCall(e.ctx, entry, method)
+		if err != nil {
+			var zero V
+			err = mapLifecycleError(e.ctx, err)
+			result := e.finish(CallResult{Decision: decisionOf(decision), Err: err})
+			return zero, result, err
+		}
+		e.reservation = reservation
+	}
+	value, result, err := body(e)
+	if e.reservation != nil {
+		if canceled := e.commitError(ctx); canceled != nil {
+			var zero V
+			value, err = zero, canceled
+			if result.Decision != nil {
+				decision := *result.Decision
+				decision.Status, decision.Value = rpc.Unknown, nil
+				decision.Adjudication.Reason = rpc.ReasonUnassessed
+				result.Decision = &decision
+			}
+		}
+	}
 	result.Err = err
 	if result.Err != nil {
 		result.Err = mapLifecycleError(e.ctx, result.Err)
 	}
 	result = e.finish(result)
 	return value, result, result.Err
+}
+
+// commitError is checked after typed conversion and source cleanup. The
+// merged cause preserves caller/owner ordering; the direct checks also cover
+// an expired deadline or owner close whose cancellation callback is pending.
+// Nothing checks cancellation again after the completed value is published.
+func (e *execution) commitError(caller context.Context) error {
+	if err := e.ctx.Err(); err != nil {
+		return mapLifecycleError(e.ctx, err)
+	}
+	if err := caller.Err(); err != nil {
+		return err
+	}
+	if deadline, ok := e.ctx.Deadline(); ok && !time.Now().Before(deadline) {
+		return context.DeadlineExceeded
+	}
+	if e.client.isClosed() {
+		return errors.Join(ErrPoolClosed, context.Canceled)
+	}
+	return nil
 }
 
 // operationPair is the entry for reads with two business values (the
@@ -171,18 +237,10 @@ type pairOf[A, B any] struct {
 // writeOperation is the write-shaped entry: the body returns the broadcast
 // result, the entry publishes and returns it with the mapped error.
 func writeOperation(c *Client, ctx context.Context, body func(opCtx context.Context) (CallResult, error)) (CallResult, error) {
-	e := c.begin(ctx)
-	defer e.done()
-	defer e.recoverPanic()
-	if result, err := e.closedGate(); err != nil {
-		return result, err
-	}
-	result, err := body(e.ctx)
-	if err != nil {
-		err = mapLifecycleError(e.ctx, err)
-	}
-	result.Err = err
-	result = e.finish(result)
+	_, result, err := executeOperation(c, ctx, runtime.CallEntryUnsupported, "", func(e *execution) (struct{}, CallResult, error) {
+		result, err := body(e.ctx)
+		return struct{}{}, result, err
+	})
 	return result, err
 }
 

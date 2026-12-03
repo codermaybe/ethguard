@@ -12,7 +12,12 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-func (r *Runtime) Close()                      { r.pool.Close() }
+func (r *Runtime) Close() {
+	if r.callMemory != nil {
+		r.callMemory.Close()
+	}
+	r.pool.Close()
+}
 func (r *Runtime) VotingMembers() int          { return r.pool.Len() }
 func (r *Runtime) Mode() rpc.CorroborationMode { return r.corroboration.Mode }
 
@@ -44,8 +49,12 @@ func (r *Runtime) Read(ctx context.Context, req rpc.Request) (*rpc.Decision, err
 }
 
 // ReadStrict runs a typed read through the method's corroboration gate.
-func (r *Runtime) ReadStrict(ctx context.Context, req rpc.Request) (rpc.Decision, error) {
-	decision, err := r.aggregator.AggregateStrict(ctx, req)
+func (r *Runtime) ReadStrict(ctx context.Context, req rpc.Request, reservation *CallReservation) (rpc.Decision, error) {
+	limits, err := r.consumeCall(ctx, req, reservation)
+	if err != nil {
+		return r.callRejection(err), err
+	}
+	decision, err := r.aggregator.AggregateStrict(ctx, req, limits)
 	if err != nil {
 		decision.Value = nil
 	}

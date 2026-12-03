@@ -76,7 +76,7 @@ func (c *Client) BlockNumber(ctx context.Context) (uint64, CallResult, error) {
 	return operation(c, ctx, c.blockNumberExec)
 }
 func (c *Client) blockNumberExec(ctx context.Context) (uint64, CallResult, error) {
-	value, result, err := readQuantityExec(ctx, c, "eth_blockNumber")
+	value, result, err := readQuantityExec(ctx, c, nil, "eth_blockNumber")
 	if err != nil {
 		return 0, result, err
 	}

@@ -197,7 +197,7 @@ func TestReplayCallFixedBasisPrecedesTypedGate(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	gated, gatedErr := agg.AggregateStrict(ctx, callRequest())
+	gated, gatedErr := agg.AggregateStrict(ctx, callRequest(), read.ReceiveLimits{})
 	// The fixed-basis resolver already rejects the lone supporter. The typed
 	// gate must preserve that failure instead of replacing it with a weaker
 	// Selected decision or a guarantee-only error.
@@ -214,7 +214,7 @@ func TestReplayCallFixedBasisPrecedesTypedGate(t *testing.T) {
 	if before < 1 {
 		t.Fatal("first call did not establish latest")
 	}
-	if _, err := agg.AggregateStrict(ctx, callRequest()); !errors.Is(err, rpc.ErrInsufficientSupport) {
+	if _, err := agg.AggregateStrict(ctx, callRequest(), read.ReceiveLimits{}); !errors.Is(err, rpc.ErrInsufficientSupport) {
 		t.Fatalf("second typed call err = %v", err)
 	}
 	if methodCount(nodes[0], methods.MethodGetBlockByNumber) <= before {
@@ -345,7 +345,7 @@ func aggregateCall(t *testing.T, agg *read.Aggregator, typed bool) (rpc.Decision
 	if typed {
 		// The typed gate rides the invocation (AggregateStrict), not the
 		// context and not the request.
-		return agg.AggregateStrict(ctx, callRequest())
+		return agg.AggregateStrict(ctx, callRequest(), read.ReceiveLimits{})
 	}
 	return agg.Aggregate(ctx, callRequest())
 }

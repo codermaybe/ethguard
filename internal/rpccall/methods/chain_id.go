@@ -16,6 +16,7 @@ const MethodChainID = "eth_chainId"
 func chainIDSpec() MethodSpec {
 	return MethodSpec{
 		Method:      MethodChainID,
+		Workload:    adjudication.WorkloadQuantityNoParams,
 		Resolver:    ResolverStrict,
 		Normalize:   standardQuantityResult(ethapi.NewChainIdResult, codec.FoldWireHexCase),
 		Encode:      standardQuantityEncoding(ethapi.NewChainIdResult, codec.FoldWireHexCase),

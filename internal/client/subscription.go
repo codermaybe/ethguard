@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/runtime"
 	sub "github.com/codermaybe/ethguard/internal/subscription"
 	"github.com/codermaybe/ethguard/internal/subscription/bridge"
 )
@@ -12,6 +13,13 @@ import (
 // beginSubscription attaches built-in channel delivery before native setup
 // starts and binds both forms of progress to one status entry.
 func (c *Client) beginSubscription(ctx context.Context, method string) (context.Context, *sub.DeliveryStatus, error) {
+	if c.runtime.CallMemoryEnabled() {
+		if c.isClosed() {
+			return ctx, nil, ErrPoolClosed
+		}
+		_, _, err := c.runtime.BeginCall(ctx, runtime.CallEntryUnsupported, method)
+		return ctx, nil, err
+	}
 	setup := bridge.FromContext(ctx)
 	if setup == nil {
 		ctx, progress := c.subscriptionStatus.Start(ctx, method, false)

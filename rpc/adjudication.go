@@ -16,6 +16,9 @@ const (
 	ReasonHashMismatch
 	ReasonInternalFailure
 	ReasonRejected
+	// ReasonResourceLimit records a conclusion withheld by a local resource
+	// limit. It does not classify the provider as unhealthy.
+	ReasonResourceLimit
 )
 
 // CandidateGroup records membership without retaining another raw payload.

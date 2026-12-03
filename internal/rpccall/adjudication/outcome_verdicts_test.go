@@ -24,6 +24,20 @@ func TestVerdictKindString(t *testing.T) {
 	}
 }
 
+func TestOutcomeAcceptsResourceReasonWithoutInventingVotes(t *testing.T) {
+	inputs := []rpc.SourceSummary{{Source: rpc.SourceRef{ID: "a"}}, {Source: rpc.SourceRef{ID: "b"}}}
+	outcome := UnassessedSources(inputs)
+	outcome.Decision.Adjudication.Required = 2
+	outcome.Decision.Adjudication.Reason = rpc.ReasonResourceLimit
+	if err := outcome.ValidateSources(inputs); err != nil {
+		t.Fatalf("resource refusal with frozen unobserved members: %v", err)
+	}
+	outcome.Decision.Adjudication.Reason = rpc.ReasonResourceLimit + 1
+	if err := outcome.ValidateSources(inputs); !errors.Is(err, rpc.ErrInvalidOutcome) {
+		t.Fatalf("reason beyond the declared enum accepted: %v", err)
+	}
+}
+
 func TestOutcomeVerdictsOrderedBySourceID(t *testing.T) {
 	outcome := Outcome{Verdicts: []SourceVerdict{
 		{Source: rpc.SourceRef{Name: "charlie", ID: "c"}, Kind: rpc.VerdictDissented},

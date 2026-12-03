@@ -20,6 +20,9 @@ type Inputs struct {
 	Recorder       observe.Recorder
 	CollectTimeout time.Duration
 	Corroboration  adjudication.Corroboration
+	// CallMemory is an explicit internal experiment; nil preserves ordinary
+	// construction. Build owns a copy of the supplied policy.
+	CallMemory *CallMemoryPolicy
 }
 
 // Runtime owns the assembled execution graph for one client.
@@ -30,6 +33,8 @@ type Runtime struct {
 	plans          map[string]adjudication.ReadPlan
 	aggregator     *read.Aggregator
 	collectTimeout time.Duration
+	callPolicy     *CallMemoryPolicy
+	callMemory     *memoryBudget
 }
 
 // Build assembles the method catalog, the reference stage, typed observation
@@ -62,7 +67,7 @@ func Build(in Inputs) (*Runtime, error) {
 	if err != nil {
 		return nil, fmt.Errorf("runtime: %w", err)
 	}
-	return &Runtime{
+	r := &Runtime{
 		pool:           in.Pool,
 		plans:          plans,
 		corroboration:  in.Corroboration,
@@ -74,5 +79,9 @@ func Build(in Inputs) (*Runtime, error) {
 			read.WithReferenceStage(stage),
 			read.WithPlans(plans),
 			read.WithProjectors(projectors)),
-	}, nil
+	}
+	if err := r.initCallMemory(in.CallMemory); err != nil {
+		return nil, err
+	}
+	return r, nil
 }

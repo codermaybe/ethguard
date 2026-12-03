@@ -35,13 +35,13 @@ func (r *Runtime) readBlock(ctx context.Context, ref string, full bool) (rpc.Dec
 	if codec.IsLowerFixedHex(strings.ToLower(ref), 64) {
 		method = methods.MethodGetBlockByHash
 	}
-	return r.ReadStrict(ctx, rpc.Request{Method: method, Params: []any{ref, full}})
+	return r.ReadStrict(ctx, rpc.Request{Method: method, Params: []any{ref, full}}, nil)
 }
 
 // TransactionReceipt is shared by the public read and synchronous write. The
 // receipt plan owns transaction binding and current inclusion evidence.
 func (r *Runtime) TransactionReceipt(ctx context.Context, hash ethapi.Hash) (*ethapi.Receipt, *rpc.Decision, error) {
-	decision, err := r.ReadStrict(ctx, rpc.Request{Method: methods.MethodGetTransactionReceipt, Params: []any{string(hash)}})
+	decision, err := r.ReadStrict(ctx, rpc.Request{Method: methods.MethodGetTransactionReceipt, Params: []any{string(hash)}}, nil)
 	if err != nil {
 		return nil, &decision, err
 	}
@@ -54,7 +54,7 @@ func (r *Runtime) BlockReceipts(ctx context.Context, ref ethapi.BlockReference) 
 	if err != nil {
 		return nil, nil, err
 	}
-	decision, err := r.ReadStrict(ctx, rpc.Request{Method: methods.MethodGetBlockReceipts, Params: []any{arg}})
+	decision, err := r.ReadStrict(ctx, rpc.Request{Method: methods.MethodGetBlockReceipts, Params: []any{arg}}, nil)
 	if err != nil {
 		return nil, &decision, err
 	}

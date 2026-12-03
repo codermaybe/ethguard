@@ -51,7 +51,7 @@ func validateMaterialObservations(obs []rpc.Observation) error {
 // ValidateSources checks outcomes over already-processed, payload-free facts.
 func (o Outcome) ValidateSources(obs []rpc.SourceSummary) error {
 	bad := func(reason string) error { return fmt.Errorf("%w: %s", rpc.ErrInvalidOutcome, reason) }
-	if o.Decision.Status < rpc.Unknown || o.Decision.Status > rpc.Forwarded || o.Decision.Adjudication.Reason > rpc.ReasonRejected {
+	if o.Decision.Status < rpc.Unknown || o.Decision.Status > rpc.Forwarded || o.Decision.Adjudication.Reason > rpc.ReasonResourceLimit {
 		return bad("unknown decision status or reason")
 	}
 	if len(o.Verdicts) != len(obs) {

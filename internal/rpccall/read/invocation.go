@@ -46,6 +46,9 @@ type invocationState struct {
 	// entry. It is nil when no evidence configuration applies; the per-source
 	// stages consult it instead of re-resolving the context.
 	collector *sourcecapture.Capture
+	// limits is the immutable receive capability supplied by the root owner.
+	// It carries no lease; the owner releases only after final delivery.
+	limits ReceiveLimits
 
 	// preparedMethod is the real method of the prepared request. Preparation
 	// must preserve the requested method, and every wire call, record, and
@@ -198,10 +201,12 @@ func beginInvocation(snap adjudication.Corroboration, members []*pool.Source, ca
 // the tip-freshness scope is the invocation's frozen fact from prepare.
 func (a *Aggregator) collectPhase(state *invocationState, members []*pool.Source) {
 	opts := pool.CollectOptions{
-		Timeout:      a.collectTimeout,
-		Sources:      members,
-		TipFreshness: state.freshness,
-		DeferHealth:  true,
+		Timeout:               a.collectTimeout,
+		Sources:               members,
+		TipFreshness:          state.freshness,
+		DeferHealth:           true,
+		ResponseLimit:         state.limits.ResponseLimit,
+		IdentityResponseLimit: state.limits.IdentityResponseLimit,
 	}
 	if state.plan.Read != nil && state.reference != nil {
 		opts.Read = func(ctx context.Context, src *pool.Source) (json.RawMessage, error) {

@@ -86,7 +86,7 @@ func (c *Client) pendingBalanceAtExec(ctx context.Context, account ethapi.Addres
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	return readQuantityExec(ctx, c, methods.MethodGetBalance, string(account), "pending")
+	return readQuantityExec(ctx, c, nil, methods.MethodGetBalance, string(account), "pending")
 }
 
 // NonceAt returns the corroborated account nonce of account at blockNumber;
