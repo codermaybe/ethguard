@@ -11,15 +11,19 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/internal/ethobject/feehistory"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// Retain normalization before request admission as a behavior oracle for the
-// direct admission path: dropping the redundant normalization pass must not
-// change acceptance or failure precedence.
+// Keep the former normalize/admit/encode chain only as a test oracle. The
+// canonical route must preserve its bytes and failure precedence after the
+// shared duplicate-key/JSON safety gate; production runs one model parse.
 func admitFeeHistoryViaNormalizedKey(_ context.Context, req rpc.Request, value json.RawMessage, _ rpc.AdmissionCaller) (json.RawMessage, error) {
 	if err := validateFeeHistoryRequest(req); err != nil {
 		return nil, fmt.Errorf("%w: %v", rpc.ErrInvalidRequest, err)
+	}
+	if err := jsonsafe.Validate(value); err != nil {
+		return nil, fmt.Errorf("%w: feeHistory JSON: %v", rpc.ErrMalformedResponse, err)
 	}
 	if _, err := normalizeFeeHistory(value); err != nil {
 		return nil, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
@@ -30,7 +34,7 @@ func admitFeeHistoryViaNormalizedKey(_ context.Context, req rpc.Request, value j
 	if err := validateFeeHistoryRewardWidth(req, value); err != nil {
 		return nil, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
 	}
-	return nil, nil
+	return feehistory.Encode(value)
 }
 
 func TestFeeHistoryAdmissionPreservesNormalizedChain(t *testing.T) {
@@ -81,7 +85,7 @@ func TestFeeHistoryAdmissionPreservesNormalizedChain(t *testing.T) {
 		{"exact key has different width", head + `,"reward":[["0x3","0x4"]],"Reward":[["0x3"]]}`},
 		{"exact reward overwritten by null alias", head + `,"reward":[["0x3"]],"Reward":null}`},
 		{"exact null followed by alias", head + `,"reward":null,"Reward":[["0x3"]]}`},
-		{"duplicate exact reward last wins", head + `,"reward":[["0x3","0x4"]],"reward":[["0x3"]]}`},
+		{"duplicate exact reward rejected before model parse", head + `,"reward":[["0x3","0x4"]],"reward":[["0x3"]]}`},
 		{"invalid reward type before legal alias", head + `,"reward":5,"Reward":[["0x3"]]}`},
 		{"invalid alias before legal reward", head + `,"Reward":5,"reward":[["0x3"]]}`},
 		{"gas alias overwrites array", head + `,"GasUsedRatio":[],"reward":[["0x3"]]}`},
@@ -113,9 +117,13 @@ func TestFeeHistoryAdmissionPreservesNormalizedChain(t *testing.T) {
 				input := json.RawMessage(response.value)
 				before := bytes.Clone(input)
 				want, wantErr := admitFeeHistoryViaNormalizedKey(context.Background(), req, input, nil)
-				got, err := admitFeeHistory(context.Background(), req, input, nil)
+				result, err := processFeeHistory(context.Background(), req, input, nil)
+				got := result.Value()
+				if result.Evidence() != nil {
+					t.Fatal("fee history invented dependency evidence")
+				}
 				if !bytes.Equal(got, want) || (got == nil) != (want == nil) || (err == nil) != (wantErr == nil) || (err != nil && err.Error() != wantErr.Error()) {
-					t.Fatalf("admit = %s, %v; original chain = %s, %v", got, err, want, wantErr)
+					t.Fatalf("canonical = %s, %v; original chain = %s, %v", got, err, want, wantErr)
 				}
 				for _, sentinel := range []error{rpc.ErrInvalidRequest, rpc.ErrMalformedResponse} {
 					if errors.Is(err, sentinel) != errors.Is(wantErr, sentinel) {
@@ -152,7 +160,7 @@ func TestFeeHistoryAdmissionKeepsFailurePrecedence(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			req := rpc.Request{Method: MethodFeeHistory, Params: []any{tt.count, "latest", []float64{10}}}
-			_, err := admitFeeHistory(context.Background(), req, json.RawMessage(tt.value), nil)
+			_, err := processFeeHistory(context.Background(), req, json.RawMessage(tt.value), nil)
 			if tt.kind == nil {
 				if err != nil {
 					t.Fatal(err)
@@ -164,4 +172,49 @@ func TestFeeHistoryAdmissionKeepsFailurePrecedence(t *testing.T) {
 			}
 		})
 	}
+}
+
+// validateFeeHistoryRewardWidth binds the response's reward rows to the
+// request's percentile list. The official result derives every sample from
+// the requested block percentiles, and geth emits rows of exactly that
+// width when percentiles are requested and omits the reward member entirely
+// when none are (omitempty on a nil slice). The request-blind normalize
+// pass can only enforce row-width uniformity; a fleet that is uniformly
+// wrong in the same way must not cluster into Corroborated.
+func validateFeeHistoryRewardWidth(req rpc.Request, value json.RawMessage) error {
+	percentiles, err := requestPercentiles(req.Params[2])
+	if err != nil {
+		return fmt.Errorf("%w: %v", rpc.ErrInvalidRequest, err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(value, &fields); err != nil {
+		return fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
+	}
+	raw, present := fields["reward"]
+	if !present {
+		if len(percentiles) > 0 {
+			return fmt.Errorf("%w: reward absent but %d percentiles requested", rpc.ErrMalformedResponse, len(percentiles))
+		}
+		return nil
+	}
+	var rows *[]json.RawMessage
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		return fmt.Errorf("%w: reward: %v", rpc.ErrMalformedResponse, err)
+	}
+	if rows == nil {
+		if len(percentiles) > 0 {
+			return fmt.Errorf("%w: reward null but %d percentiles requested", rpc.ErrMalformedResponse, len(percentiles))
+		}
+		return nil
+	}
+	for i, row := range *rows {
+		var samples []json.RawMessage
+		if err := json.Unmarshal(row, &samples); err != nil {
+			return fmt.Errorf("%w: reward row %d: %v", rpc.ErrMalformedResponse, i, err)
+		}
+		if len(samples) != len(percentiles) {
+			return fmt.Errorf("%w: reward row %d width %d does not match the %d requested percentiles", rpc.ErrMalformedResponse, i, len(samples), len(percentiles))
+		}
+	}
+	return nil
 }

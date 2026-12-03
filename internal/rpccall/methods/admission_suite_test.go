@@ -163,11 +163,10 @@ func admissionCases(t *testing.T) []admissionCase {
 						{`{"oldestBlock":"0xa","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[0.5]}`, `{"oldestBlock":"0xa","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[0.50]}`},
 						{`{"oldestBlock":"0xa","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[1e-1]}`, `{"oldestBlock":"0xa","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[0.1]}`},
 					} {
-						decision, err := planResolver(t, MethodFeeHistory, adjudication.WithQuorum(1)).(adjudication.CorroboratingResolver).
-							ResolveCorroborated(adjudication.Corroboration{Floor: 1}, []rpc.Observation{
-								observation(rpc.SourceRef{Name: "a", ID: "a"}, pair[0], ""),
-								observation(rpc.SourceRef{Name: "b", ID: "b"}, pair[1], ""),
-							})
+						decision, err := resolveCanonical(t, rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(1), "latest", []float64{}}}, adjudication.Corroboration{Floor: 1}, []rpc.Observation{
+							observation(rpc.SourceRef{Name: "a", ID: "a"}, pair[0], ""),
+							observation(rpc.SourceRef{Name: "b", ID: "b"}, pair[1], ""),
+						})
 						if err != nil || decision.Decision.Status != rpc.Corroborated || len(decision.Decision.Support) != 2 {
 							t.Fatalf("%s and %s did not form one cluster: %+v err %v", pair[0], pair[1], decision, err)
 						}
@@ -269,18 +268,17 @@ func admissionCases(t *testing.T) []admissionCase {
 					// The two must not corroborate. If null read as an empty
 					// array, a source that failed to answer would be able to
 					// vouch for a block with no logs.
-					decision, err := planResolver(t, MethodGetLogs, adjudication.WithQuorum(1)).(adjudication.CorroboratingResolver).
-						ResolveCorroborated(adjudication.Corroboration{Floor: 1}, []rpc.Observation{
-							observation(rpc.SourceRef{Name: "a", ID: "a"}, `null`, ""),
-							observation(rpc.SourceRef{Name: "b", ID: "b"}, `[]`, ""),
-						})
+					decision, err := resolveCanonical(t, rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{}}}, adjudication.Corroboration{Floor: 1}, []rpc.Observation{
+						observation(rpc.SourceRef{Name: "a", ID: "a"}, `null`, ""),
+						observation(rpc.SourceRef{Name: "b", ID: "b"}, `[]`, ""),
+					})
 					if !errors.Is(err, rpc.ErrInsufficientSupport) || decision.Decision.Status == rpc.Corroborated || len(decision.Decision.Support) != 1 {
 						t.Fatalf("null corroborated with an empty array: %+v err %v", decision, err)
 					}
 					// The empty array is the only answer; null is a fault, so
 					// it never became a second vote.
-					if len(decision.Decision.Faults) != 1 || !strings.Contains(decision.Decision.Faults[0].Error(), "encode:") {
-						t.Fatalf("faults = %v, want one encode fault for null", decision.Decision.Faults)
+					if len(decision.Decision.Faults) != 1 || !strings.Contains(decision.Decision.Faults[0].Error(), "admission:") {
+						t.Fatalf("faults = %v, want one canonical admission fault for null", decision.Decision.Faults)
 					}
 				},
 				"an absent blockTimestamp is omitted": func(t *testing.T) {
@@ -368,6 +366,10 @@ func TestAdmissionProtectedDomainClustering(t *testing.T) {
 					req := receiptRequest(t)
 					if item.method == MethodGetBlockReceipts {
 						req = blockReceiptProcessingRequest(t, sampleReceipt(t))
+					} else if item.method == MethodFeeHistory {
+						req = rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(1), "latest", []float64{50}}}
+					} else if item.method == MethodGetLogs {
+						req = rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{}}}
 					}
 					outcome, err = resolveCanonical(t, req, adjudication.Corroboration{Floor: 1}, obs)
 				} else {

@@ -25,18 +25,17 @@ const MethodFeeHistory = "eth_feeHistory"
 // compatibility correction applies to this method.
 func feeHistorySpec() MethodSpec {
 	return MethodSpec{
-		Method:      MethodFeeHistory,
-		Resolver:    ResolverStrict,
-		Normalize:   normalizeFeeHistory,
-		Encode:      feehistory.Encode,
-		KeySource:   adjudication.RuleKeyCanonicalBytes,
-		CompareKind: adjudication.RuleCompareMethodSpecific,
-		Reference:   ReferenceSpec{Kind: ReferenceShapeHeightAt, Positions: []int{1}},
-		Pending:     PendingSpec{Mode: PendingObserve, Pos: 1},
+		Method:           MethodFeeHistory,
+		Resolver:         ResolverStrict,
+		Normalize:        normalizeFeeHistory,
+		ProcessCanonical: processFeeHistory,
+		KeySource:        adjudication.RuleKeyCanonicalBytes,
+		CompareKind:      adjudication.RuleCompareMethodSpecific,
+		Reference:        ReferenceSpec{Kind: ReferenceShapeHeightAt, Positions: []int{1}},
+		Pending:          PendingSpec{Mode: PendingObserve, Pos: 1},
 		Prepare: func(_ context.Context, req rpc.Request) (rpc.Request, error) {
 			return req, validateFeeHistoryRequest(req)
 		},
-		Admit:                  admitFeeHistory,
 		Bind:                   bindFeeHistory,
 		ObservationProjectorID: ProjectorFeeHistory,
 	}
@@ -48,62 +47,16 @@ func feeHistoryDescriptor() MethodDescriptor {
 	}
 }
 
-func admitFeeHistory(_ context.Context, req rpc.Request, value json.RawMessage, _ rpc.AdmissionCaller) (json.RawMessage, error) {
+func processFeeHistory(_ context.Context, req rpc.Request, value json.RawMessage, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 	if err := validateFeeHistoryRequest(req); err != nil {
-		return nil, fmt.Errorf("%w: %v", rpc.ErrInvalidRequest, err)
+		return adjudication.CanonicalResult{}, fmt.Errorf("%w: %v", rpc.ErrInvalidRequest, err)
 	}
-	if err := feehistory.ValidateForRequest(req, value); err != nil {
-		return nil, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
-	}
-	if err := validateFeeHistoryRewardWidth(req, value); err != nil {
-		return nil, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
-	}
-	return nil, nil
-}
-
-// validateFeeHistoryRewardWidth binds the response's reward rows to the
-// request's percentile list. The official result derives every sample from
-// the requested block percentiles, and geth emits rows of exactly that
-// width when percentiles are requested and omits the reward member entirely
-// when none are (omitempty on a nil slice). The request-blind normalize
-// pass can only enforce row-width uniformity; a fleet that is uniformly
-// wrong in the same way must not cluster into Corroborated.
-func validateFeeHistoryRewardWidth(req rpc.Request, value json.RawMessage) error {
-	percentiles, err := requestPercentiles(req.Params[2])
+	percentiles, _ := requestPercentiles(req.Params[2])
+	canonical, err := feehistory.PrepareResponse(req, value, len(percentiles))
 	if err != nil {
-		return fmt.Errorf("%w: %v", rpc.ErrInvalidRequest, err)
+		return adjudication.CanonicalResult{}, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(value, &fields); err != nil {
-		return fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
-	}
-	raw, present := fields["reward"]
-	if !present {
-		if len(percentiles) > 0 {
-			return fmt.Errorf("%w: reward absent but %d percentiles requested", rpc.ErrMalformedResponse, len(percentiles))
-		}
-		return nil
-	}
-	var rows *[]json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
-		return fmt.Errorf("%w: reward: %v", rpc.ErrMalformedResponse, err)
-	}
-	if rows == nil {
-		if len(percentiles) > 0 {
-			return fmt.Errorf("%w: reward null but %d percentiles requested", rpc.ErrMalformedResponse, len(percentiles))
-		}
-		return nil
-	}
-	for i, row := range *rows {
-		var samples []json.RawMessage
-		if err := json.Unmarshal(row, &samples); err != nil {
-			return fmt.Errorf("%w: reward row %d: %v", rpc.ErrMalformedResponse, i, err)
-		}
-		if len(samples) != len(percentiles) {
-			return fmt.Errorf("%w: reward row %d width %d does not match the %d requested percentiles", rpc.ErrMalformedResponse, i, len(samples), len(percentiles))
-		}
-	}
-	return nil
+	return adjudication.NewCanonicalResult(canonical, nil)
 }
 
 func validateFeeHistoryRequest(req rpc.Request) error {

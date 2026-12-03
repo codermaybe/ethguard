@@ -33,66 +33,89 @@ func ValidateResponse(req rpc.Request, value json.RawMessage) error {
 
 // ValidateRequestBinding ensures logs match the requested hash or block range.
 func ValidateRequestBinding(req rpc.Request, rows []json.RawMessage) error {
-	if len(req.Params) != 1 {
+	binding, err := responseBinding(req)
+	if err != nil {
+		return err
+	}
+	if binding.hash == nil && binding.from == nil && binding.to == nil {
 		return nil
+	}
+	for i, row := range rows {
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(row, &obj); err != nil && binding.hash == nil {
+			return fmt.Errorf("log %d is malformed: %w", i, err)
+		}
+		if err := binding.check(i, obj); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type logBinding struct {
+	hash     *protocol.Hash
+	from, to *uint64
+}
+
+func responseBinding(req rpc.Request) (logBinding, error) {
+	var binding logBinding
+	if len(req.Params) != 1 {
+		return binding, nil
 	}
 	filter, ok := req.Params[0].(map[string]any)
 	if !ok {
-		return nil
+		return binding, nil
 	}
 	if requested, ok := filter["blockHash"]; ok {
 		want, ok := ValueHash(requested)
 		if !ok {
-			return fmt.Errorf("blockHash filter must be a 32-byte hash")
+			return binding, fmt.Errorf("blockHash filter must be a 32-byte hash")
 		}
-		for i, row := range rows {
-			var obj map[string]json.RawMessage
-			_ = json.Unmarshal(row, &obj)
-			var got protocol.Hash
-			if err := json.Unmarshal(obj["blockHash"], &got); err != nil || got != want {
-				return fmt.Errorf("log %d blockHash does not match requested blockHash", i)
-			}
-		}
-		return nil
+		binding.hash = &want
+		return binding, nil
 	}
-	var from, to *uint64
 	if value, ok := filter["fromBlock"]; ok {
 		bound, err := requestQuantity(value)
 		if err != nil {
-			return fmt.Errorf("fromBlock is invalid: %w", err)
+			return binding, fmt.Errorf("fromBlock is invalid: %w", err)
 		}
-		from = &bound
+		binding.from = &bound
 	}
 	if value, ok := filter["toBlock"]; ok {
 		bound, err := requestQuantity(value)
 		if err != nil {
-			return fmt.Errorf("toBlock is invalid: %w", err)
+			return binding, fmt.Errorf("toBlock is invalid: %w", err)
 		}
-		to = &bound
+		binding.to = &bound
 	}
-	if from != nil && to != nil && *from > *to {
-		return fmt.Errorf("fromBlock is greater than toBlock")
+	if binding.from != nil && binding.to != nil && *binding.from > *binding.to {
+		return binding, fmt.Errorf("fromBlock is greater than toBlock")
 	}
-	for i, row := range rows {
-		if from == nil && to == nil {
-			break
+	return binding, nil
+}
+
+func (b logBinding) check(i int, obj map[string]json.RawMessage) error {
+	if b.hash != nil {
+		var got protocol.Hash
+		if err := json.Unmarshal(obj["blockHash"], &got); err != nil || got != *b.hash {
+			return fmt.Errorf("log %d blockHash does not match requested blockHash", i)
 		}
-		var obj map[string]json.RawMessage
-		if err := json.Unmarshal(row, &obj); err != nil {
-			return fmt.Errorf("log %d is malformed: %w", i, err)
-		}
-		block, err := codec.NormalizeWireQuantity(obj["blockNumber"])
-		if err != nil {
-			return fmt.Errorf("log %d blockNumber: %w", i, err)
-		}
-		value, ok := new(big.Int).SetString(block, 10)
-		if !ok || !value.IsUint64() {
-			return fmt.Errorf("log %d blockNumber is out of range", i)
-		}
-		height := value.Uint64()
-		if from != nil && height < *from || to != nil && height > *to {
-			return fmt.Errorf("log %d blockNumber is outside requested range", i)
-		}
+		return nil
+	}
+	if b.from == nil && b.to == nil {
+		return nil
+	}
+	block, err := codec.NormalizeWireQuantity(obj["blockNumber"])
+	if err != nil {
+		return fmt.Errorf("log %d blockNumber: %w", i, err)
+	}
+	value, ok := new(big.Int).SetString(block, 10)
+	if !ok || !value.IsUint64() {
+		return fmt.Errorf("log %d blockNumber is out of range", i)
+	}
+	height := value.Uint64()
+	if b.from != nil && height < *b.from || b.to != nil && height > *b.to {
+		return fmt.Errorf("log %d blockNumber is outside requested range", i)
 	}
 	return nil
 }

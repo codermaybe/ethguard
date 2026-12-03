@@ -35,9 +35,9 @@ receipt 已采用官方形态与保护闭环：`from`／`effectiveGasPrice` 必�
 ## 3. 准入、编码和裁决
 
 ```text
-冻结成员收集 → JSON 安全 → raw Admit + Encode 或 CanonicalProcessor
-  → 方法分簇／选择与固定分母裁决 → 提交同源已验证规范 Value
-  → 原始观察的附属投影与材料 → CallResult／typed
+冻结成员与请求 → 收包并通过 JSON 安全 → CanonicalProcessor 或声明的 raw 语义入口
+  → 保存规范候选与有界扩展 → 方法分簇／选择与固定分母裁决
+  → 提交同源已验证规范 Value 与附属投影 → CallResult／typed
 ```
 
 - 方法准入、EncodeCheck 或 processor 失败的来源记相应阶段 Fault，不贡献支持，仍留在本轮分母。不得先裁决、再删掉失败来源重算门槛。

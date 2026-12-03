@@ -171,11 +171,10 @@ func TestReplayCallFixedBasisPrecedesTypedGate(t *testing.T) {
 			Answer:   rpc.Answer{Kind: rpc.AnswerProtocolError, RPCError: &rpc.RPCError{Code: -32603, Message: "panic"}, Cause: rpctest.RPCError(-32603, "panic")},
 		},
 	}
-	// eth_call declares no admission hook: its payload contract is the
-	// normalizer's (a payload with no canonical form errors and stays a
-	// fault). Production resolution applies the fixed basis before the typed gate.
-	if plan.Admit != nil {
-		t.Fatal("eth_call plan grew an admission hook")
+	// eth_call uses the raw execution/data resolver. Production resolution
+	// applies the fixed basis before the typed gate.
+	if plan.Canonical != nil {
+		t.Fatal("eth_call plan changed from the raw execution/data contract")
 	}
 	policyDecision, policyErr := policy.Resolve([]rpc.Observation{success, fault})
 	if policyErr != nil || policyDecision.Decision.Status != rpc.Selected {
@@ -264,13 +263,10 @@ func assertCapturedContent(t *testing.T, records []rpcsample.Record, plan adjudi
 	}
 	obs := []rpc.Observation{observationFromRecord(t, records[0]), observationFromRecord(t, records[1])}
 	req := requestOf(t, records[0])
+	// This loop checks the standalone comparison contract. Canonical
+	// processing runs once below and its saved result feeds the resolver.
 	for _, item := range obs {
 		if item.Response.Err() == nil {
-			if plan.Admit != nil {
-				if _, err := plan.Admit(context.Background(), req, item.Response.Answer.Result, refuseCaller(t)); err != nil {
-					t.Fatalf("admit %s: %v", item.Source.ID, err)
-				}
-			}
 			if _, err := plan.Normalize(item.Response.Answer.Result); err != nil {
 				t.Fatal(err)
 			}

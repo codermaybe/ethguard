@@ -240,12 +240,11 @@ func TestClientMajorityToleratesMinorityDissentOnChainID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantResiduals := 0
-	if assertTwoSourceMajority(t, decision, nodes[2]) {
-		wantResiduals = 1
-	}
-	if (decision.Diagnostics == nil && wantResiduals != 0) || (decision.Diagnostics != nil && len(decision.Diagnostics.Residuals) != wantResiduals) {
-		t.Fatalf("expected %d residual field diagnostics, got %+v", wantResiduals, decision.Diagnostics)
+	assertTwoSourceMajority(t, decision, nodes[2])
+	// Core dissent is already represented by candidates and source relations.
+	// The default path does not retain a second field-by-field Core audit tree.
+	if decision.Diagnostics != nil && (len(decision.Diagnostics.Residuals) != 0 || len(decision.Diagnostics.Conflicts) != 0) {
+		t.Fatalf("unexpected default Core diagnostics: %+v", decision.Diagnostics)
 	}
 	if string(decision.Value) != `"0x1"` {
 		t.Fatalf("expected majority value in evidence, got %s", decision.Value)
@@ -616,14 +615,24 @@ func TestClientEmitsOneDecisionEventToLogger(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	if _, _, err := client.ChainID(ctx); err != nil {
+	_, result, err := client.ChainID(ctx)
+	if err != nil {
 		t.Fatal(err)
+	}
+	attempts := 0
+	for _, source := range result.Decision.Sources {
+		if source.Attempted {
+			attempts++
+		}
+	}
+	if attempts < 2 || attempts > 3 {
+		t.Fatalf("majority attempt count = %d", attempts)
 	}
 	out := buf.String()
 	if got := strings.Count(out, "msg=\"ethguard decision\""); got != 1 {
 		t.Fatalf("expected exactly one decision event, got %d in:\n%s", got, out)
 	}
-	for _, want := range []string{"method=eth_chainId", "status=corroborated", "conflict=false", "sources=3"} {
+	for _, want := range []string{"method=eth_chainId", "status=corroborated", "conflict=false", fmt.Sprintf("sources=%d", attempts)} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("expected %q in event:\n%s", want, out)
 		}

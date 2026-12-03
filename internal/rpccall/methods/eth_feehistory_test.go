@@ -32,7 +32,7 @@ func TestFeeHistoryAdmissionBindsRewardWidthToRequestedPercentiles(t *testing.T)
 		{"samples without requested percentiles", []any{uint64(1), "latest", []float64{}}, head + `,"reward":[["0x10"]]}`},
 	}
 	for _, tc := range reject {
-		_, err := plan.Admit(context.Background(), rpc.Request{Method: MethodFeeHistory, Params: tc.request}, json.RawMessage(tc.value), nil)
+		_, err := plan.Canonical.Process(context.Background(), rpc.Request{Method: MethodFeeHistory, Params: tc.request}, json.RawMessage(tc.value), nil)
 		if !errors.Is(err, rpc.ErrMalformedResponse) {
 			t.Fatalf("%s: expected ErrMalformedResponse, got %v", tc.name, err)
 		}
@@ -48,7 +48,7 @@ func TestFeeHistoryAdmissionBindsRewardWidthToRequestedPercentiles(t *testing.T)
 		{"empty rows without percentiles", []any{uint64(1), "latest", []float64{}}, head + `,"reward":[[]]}`},
 	}
 	for _, tc := range admit {
-		if _, err := plan.Admit(context.Background(), rpc.Request{Method: MethodFeeHistory, Params: tc.request}, json.RawMessage(tc.value), nil); err != nil {
+		if _, err := plan.Canonical.Process(context.Background(), rpc.Request{Method: MethodFeeHistory, Params: tc.request}, json.RawMessage(tc.value), nil); err != nil {
 			t.Fatalf("%s: official shape rejected: %v", tc.name, err)
 		}
 	}
@@ -114,7 +114,7 @@ func TestFeeHistoryRequestValidatesTypedAndRawInputs(t *testing.T) {
 func TestFeeHistoryAdmissionRejectsMalformedResponse(t *testing.T) {
 	plan := compiledPlan(t, MethodFeeHistory)
 	bad := json.RawMessage(`{"oldestBlock":"0x1","baseFeePerGas":["0x1"],"gasUsedRatio":[0.5]}`)
-	_, err := plan.Admit(context.Background(), rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(1), "latest", []float64{}}}, bad, nil)
+	_, err := plan.Canonical.Process(context.Background(), rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(1), "latest", []float64{}}}, bad, nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("expected malformed response, got %v", err)
 	}
@@ -123,7 +123,7 @@ func TestFeeHistoryAdmissionRejectsMalformedResponse(t *testing.T) {
 func TestFeeHistoryAdmissionRequiresRequestedBlockCount(t *testing.T) {
 	plan := compiledPlan(t, MethodFeeHistory)
 	value := json.RawMessage(`{"oldestBlock":"0x1","baseFeePerGas":["0x1","0x2","0x3"],"gasUsedRatio":[0.5],"reward":[[]]}`)
-	_, err := plan.Admit(context.Background(), rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(2), "0x2", []float64{}}}, value, nil)
+	_, err := plan.Canonical.Process(context.Background(), rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(2), "0x2", []float64{}}}, value, nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("expected block-count mismatch, got %v", err)
 	}
@@ -143,7 +143,7 @@ func feeHistory(oldest, ratio, reward string) string {
 // is the canonical bytes (0047): a field outside the protected domain does
 // not split the cluster and does not enter Value.
 func TestFeeHistoryRatioSpellingsShareOneCanonicalValue(t *testing.T) {
-	policy := planResolver(t, MethodFeeHistory, adjudication.WithQuorum(1))
+	request := rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(1), "latest", []float64{50}}}
 	a := rpc.SourceRef{Name: "a", ID: "a"}
 	b := rpc.SourceRef{Name: "b", ID: "b"}
 	first := observation(a, feeHistory("0xA", "0.50", "0x10"), `{"from":"a"}`)
@@ -152,7 +152,7 @@ func TestFeeHistoryRatioSpellingsShareOneCanonicalValue(t *testing.T) {
 
 	resolve := func(order []rpc.Observation) rpc.Decision {
 		t.Helper()
-		decision, err := policy.(adjudication.CorroboratingResolver).ResolveCorroborated(adjudication.Corroboration{Floor: 1}, order)
+		decision, err := resolveCanonical(t, request, adjudication.Corroboration{Floor: 1}, order)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -166,8 +166,8 @@ func TestFeeHistoryRatioSpellingsShareOneCanonicalValue(t *testing.T) {
 	if forward.Representative != a || backward.Representative != b {
 		t.Fatalf("representatives = %+v %+v", forward.Representative, backward.Representative)
 	}
-	if !bytes.Equal(forward.Provenance, json.RawMessage(`{"from":"a"}`)) || !bytes.Equal(backward.Provenance, json.RawMessage(`{"from":"b"}`)) {
-		t.Fatal("evidence did not follow the first captured supporter")
+	if forward.Provenance != nil || backward.Provenance != nil {
+		t.Fatal("canonical processing borrowed evidence it did not admit")
 	}
 	if bytes.Contains(forward.Value, []byte("vendor")) {
 		t.Fatal("a field outside the key entered Value")
@@ -180,19 +180,19 @@ func TestFeeHistoryRatioSpellingsShareOneCanonicalValue(t *testing.T) {
 // vote. Dropping it would shrink the denominator to 3 and let the other three
 // succeed. They must not: the denominator stays 4 and two votes are short.
 func TestFeeHistoryUnencodableRatioStaysInTheDenominator(t *testing.T) {
-	policy := planResolver(t, MethodFeeHistory, adjudication.WithQuorum(2))
+	request := rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(1), "latest", []float64{}}}
 	a := observation(rpc.SourceRef{Name: "a", ID: "a"}, feeHistory("0x1", "0.5", ""), "")
 	b := observation(rpc.SourceRef{Name: "b", ID: "b"}, feeHistory("0x1", "0.50", ""), "")
 	d := observation(rpc.SourceRef{Name: "d", ID: "d"}, feeHistory("0x2", "0.1", ""), "")
 	c := observation(rpc.SourceRef{Name: "c", ID: "c"}, feeHistory("0x1", "0.30000000000000001", ""), "")
-	decision, err := policy.(adjudication.CorroboratingResolver).ResolveCorroborated(adjudication.Corroboration{Floor: 2}, []rpc.Observation{a, b, d, c})
+	decision, err := resolveCanonical(t, request, adjudication.Corroboration{Floor: 2}, []rpc.Observation{a, b, d, c})
 	if !errors.Is(err, rpc.ErrConflict) {
 		t.Fatalf("err = %v, want the floor to hold against the unreduced denominator", err)
 	}
 	if decision.Decision.Status != rpc.Unknown || len(decision.Decision.Support) != 2 {
 		t.Fatalf("status %v support %d, want unknown with the two encodable sources", decision.Decision.Status, len(decision.Decision.Support))
 	}
-	if len(decision.Decision.Faults) != 1 || !strings.Contains(decision.Decision.Faults[0].Error(), "encode:") {
+	if len(decision.Decision.Faults) != 1 || !strings.Contains(decision.Decision.Faults[0].Error(), "admission:") {
 		t.Fatalf("faults = %v", decision.Decision.Faults)
 	}
 }
@@ -228,15 +228,28 @@ func TestFeeHistoryCanonicalBytesDisagreeWithinCluster(t *testing.T) {
 	}
 }
 
-// TestFeeHistoryPendingEncodesTheSelectedSource pins the local path. The
-// selected source is encoded, the representative stays zero, and the status
-// stays Selected.
+// TestFeeHistoryPendingEncodesTheSelectedSource pins the canonical local path.
+// Resolution selects already processed bytes, keeps the representative zero,
+// and remains Selected even when independent pending views agree.
 func TestFeeHistoryPendingEncodesTheSelectedSource(t *testing.T) {
 	plan := compiledPlan(t, MethodFeeHistory)
-	decision, err := adjudication.ResolveLocalObservation(plan.Normalize, plan.Resolver, []rpc.Observation{
+	observations := []rpc.Observation{
 		{Attempted: true, Source: rpc.SourceRef{Name: "a", ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(feeHistory("0xA", "0.50", ""))}}},
 		{Attempted: true, Source: rpc.SourceRef{Name: "b", ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(feeHistory("0x1", "0.1", ""))}}},
-	})
+	}
+	req := rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(1), "pending", []float64{}}}
+	processed := make([]adjudication.CanonicalObservation, len(observations))
+	for i, item := range observations {
+		result, err := plan.Canonical.Process(t.Context(), req, item.Response.Answer.Result, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		processed[i], err = adjudication.NewCanonicalObservation(item, result)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	decision, err := plan.Canonical.ResolvePending(processed)
 	if err != nil {
 		t.Fatal(err)
 	}

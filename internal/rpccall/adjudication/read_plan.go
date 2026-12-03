@@ -60,13 +60,15 @@ type PendingSpec struct {
 
 // ReadPlan is the explicit execution plan of one read method: the facts the
 // fixed phase pipeline reads, and the resolver value those facts select. The
-// plan carries the method-owned hooks (prepare, admit) and the declared
+// plan carries method-owned preparation, processing and binding hooks and the declared
 // reference and pending shapes; the generic rewrite, requirement, and rule
 // projections below are the only code that executes them, so the declared
 // facts and the executed behavior cannot drift apart.
 //
-// Resolution may run repeatedly while collecting responses and again at
-// finalization. A resolver call does not itself mark the final decision.
+// While collecting, pure Evaluate may inspect saved per-source processing
+// facts repeatedly. Final resolution consumes those facts once after the
+// observation cutoff; evaluation never reruns method processing or commits
+// delivery material.
 type ReadPlan struct {
 	Method string
 
@@ -74,8 +76,8 @@ type ReadPlan struct {
 	// and public helpers use it independently of the execution route.
 	Normalize func(json.RawMessage) (string, error)
 
-	// Resolver and Admit form the raw execution contract. Canonical is the
-	// alternative processed-input contract. Exactly one is executable.
+	// Resolver declares raw execution and may expose a saved-processing seam.
+	// Canonical declares processed-input execution. Exactly one is executable.
 	Resolver  Resolver
 	Canonical *CanonicalRead
 
@@ -95,11 +97,6 @@ type ReadPlan struct {
 	// It must preserve Method and must not mutate the caller's request.
 	// Later phases consume the returned request, including any frozen inputs.
 	Prepare func(context.Context, rpc.Request) (rpc.Request, error)
-	// Admit runs on a collected source response with the same-source caller.
-	// On success, its returned bytes become admission evidence, not a replacement
-	// result. On error, the coordinator ignores those bytes. A nil hook skips
-	// method-owned admission; it does not reject observations.
-	Admit func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (json.RawMessage, error)
 	// Read performs a source-local composite read at an established reference.
 	// Bind checks path-dependent result facts after ordinary object admission.
 	Read             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, rpc.AdmissionCaller) (json.RawMessage, error)
@@ -118,10 +115,46 @@ type CanonicalRead struct {
 	Resolver CanonicalOutcomeResolver
 }
 
+// ResolvePending selects the first usable processed result in frozen member
+// order. Pending answers describe independent source-local states, so even
+// matching values remain Selected. No raw normalizer, processor or encoder is
+// invoked, and later sources retain their unassessed verdicts.
+func (c CanonicalRead) ResolvePending(cobs []CanonicalObservation) (Outcome, error) {
+	obs := make([]rpc.Observation, len(cobs))
+	for i, item := range cobs {
+		obs[i] = item.Observation()
+	}
+	verdicts := initialVerdicts(obs)
+	decision := rpc.Decision{Adjudication: rpc.Adjudication{Basis: len(obs), Required: 1, Reason: rpc.ReasonNoCandidate}}
+	// Pairing defects are internal even when they occur after the first
+	// usable slot. Checking the handoff does not assess provider payloads.
+	for _, item := range cobs {
+		if _, err := NewCanonicalObservation(item.Observation(), item.Result()); err != nil {
+			return completeOutcome(obs, decision, verdicts, err)
+		}
+	}
+	for i, item := range cobs {
+		if obs[i].Response.CandidateErr(false) != nil {
+			unavailableVerdict(&verdicts[i], obs[i].Response)
+			continue
+		}
+		verdicts[i].Kind = rpc.VerdictSupported
+		verdicts[i].Method = rpc.Interpretation{State: rpc.InterpretationValidated}
+		decision.Status = rpc.Selected
+		decision.Value = item.Result().Value()
+		decision.Provenance = item.Result().Evidence()
+		decision.Support = []rpc.SourceRef{obs[i].Source}
+		decision.Adjudication.Reason = rpc.ReasonAccepted
+		decision.Adjudication.Candidates = []rpc.CandidateGroup{{Sources: decision.Support}}
+		return completeOutcome(obs, decision, verdicts, nil)
+	}
+	return completeOutcome(obs, decision, verdicts, noValidResponse("pending canonical", len(obs)))
+}
+
 // ValidateExecution rejects missing or mixed contracts before network work.
 func (p ReadPlan) ValidateExecution() error {
 	if p.Canonical != nil {
-		if p.Resolver != nil || p.Admit != nil || p.Canonical.Process == nil || p.Canonical.Resolver == nil || p.Pending.Mode == PendingObserve {
+		if p.Resolver != nil || p.Canonical.Process == nil || p.Canonical.Resolver == nil {
 			return fmt.Errorf("rpc: invalid canonical execution for %q: %w", p.Method, rpc.ErrInvalidReadPlan)
 		}
 		return nil

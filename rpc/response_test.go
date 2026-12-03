@@ -134,7 +134,7 @@ func TestResponseRejectsImpossibleMethodJudgments(t *testing.T) {
 	cause := errors.New("method failure")
 	result := Answer{Kind: AnswerResult, Result: json.RawMessage(`null`)}
 	for _, response := range []Response{
-		{Exchange: Exchange{Progress: ExchangeNotStarted, Cause: context.Canceled}, Answer: Answer{Interpretation: Interpretation{State: InterpretationAdmitted}}},
+		{Exchange: Exchange{Progress: ExchangeNotStarted, Cause: context.Canceled}, Answer: Answer{Interpretation: Interpretation{State: InterpretationValidated}}},
 		{Exchange: Exchange{Progress: ExchangeCompleted}, Answer: Answer{Kind: AnswerMissing, Cause: ErrNoResponse, Interpretation: Interpretation{State: InterpretationRejected, Cause: cause}}},
 		{Exchange: Exchange{Progress: ExchangeCompleted}, Answer: Answer{Kind: AnswerProtocolError, RPCError: &RPCError{Code: 3}, Cause: errors.New("fake protocol error")}},
 	} {
@@ -148,7 +148,7 @@ func TestResponseRejectsImpossibleMethodJudgments(t *testing.T) {
 			t.Fatalf("state %v accepted without a cause", state)
 		}
 	}
-	result.Interpretation = Interpretation{State: InterpretationAdmitted, Cause: cause}
+	result.Interpretation = Interpretation{State: InterpretationValidated, Cause: cause}
 	if (Response{Exchange: Exchange{Progress: ExchangeCompleted}, Answer: result}).Validate() == nil {
 		t.Fatal("admitted result accepted with failure cause")
 	}

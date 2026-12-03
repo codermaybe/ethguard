@@ -22,6 +22,8 @@ type ConflictField struct {
 // FieldDiagnostics contains source-backed observations that were not eligible
 // for the accepted field set. It is an audit view, not a protocol verdict.
 type FieldDiagnostics struct {
-	Residuals []FieldObservation
-	Conflicts []ConflictField
+	// Incomplete reports unknown source observations or bounded extraction.
+	Incomplete bool
+	Residuals  []FieldObservation
+	Conflicts  []ConflictField
 }

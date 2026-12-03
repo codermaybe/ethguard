@@ -1,6 +1,8 @@
 package adjudication
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -119,6 +121,28 @@ func Strict(normalize func(json.RawMessage) (string, error), opts ...StrictOptio
 		p.corroboration = &Corroboration{Mode: cfg.mode, Floor: cfg.floor}
 	}
 	return p
+}
+
+// CanonicalReadFor reuses the processed route only when raw Strict explicitly
+// declares that its encoder's bytes are the comparison key. Normalizer-key
+// policies and protocol-error voting retain their declared raw contracts.
+// Callers select this adapter once for a corroborated, non-pending invocation;
+// it does not change the public plan or the standalone Resolver entry points.
+func CanonicalReadFor(resolver Resolver) *CanonicalRead {
+	strict, ok := resolver.(strictFunc)
+	if !ok || strict.encode == nil || strict.includeRPCError {
+		return nil
+	}
+	return &CanonicalRead{
+		Process: func(_ context.Context, _ rpc.Request, raw json.RawMessage, _ rpc.AdmissionCaller) (CanonicalResult, error) {
+			encoded, err := strict.encode(raw)
+			if err != nil {
+				return CanonicalResult{}, fmt.Errorf("encode: %w", err)
+			}
+			return NewCanonicalResult(encoded, nil)
+		},
+		Resolver: CanonicalStrict(strict.compareKind),
+	}
 }
 
 type strictFunc struct {
@@ -293,7 +317,12 @@ func (f strictFunc) validAnswersCore(obs []rpc.Observation) (rpc.Decision, []Sou
 func (f canonicalStrict) canonicalCore(c Corroboration, cobs []CanonicalObservation) (Outcome, error) {
 	obs := observationsOfCanonical(cobs)
 	ranked, skipped, err := clusterCanonical(cobs)
-	decision, verdicts, err := adjudicationCore(c, obs, ranked, skipped, err, commitProcessed)
+	decision, verdicts, err := adjudicationCore(c, obs, ranked, skipped, err, func(decision rpc.Decision, err error, ranked []cluster) (rpc.Decision, error) {
+		// Group membership already requires exact canonical byte equality.
+		// Only the delivered winner gets a new body; losers remain borrowed.
+		decision.Value = bytes.Clone(ranked[0].value)
+		return decision, err
+	})
 	return completeOutcome(obs, decision, verdicts, err)
 }
 
@@ -335,9 +364,8 @@ func adjudicateValidAnswers(ranked []cluster, skipped []skippedAnswer, obs []rpc
 //
 // The gate below is the raw route's declaration that its comparison key is
 // committed canonical bytes; the commit itself is the shared kernel
-// commitProcessed, which the canonical route runs unconditionally — its
-// cluster material is already canonical, so committing never depends on the
-// raw encoder callbacks being attached.
+// commitProcessed. The processed route already groups by exact bytes and
+// needs only one copy for delivery, without a per-source encoding guard.
 func (f strictFunc) finish(decision rpc.Decision, err error, ranked []cluster) (rpc.Decision, error) {
 	if f.canonicalEncoder() == nil {
 		return decision, err
@@ -347,8 +375,7 @@ func (f strictFunc) finish(decision rpc.Decision, err error, ranked []cluster) (
 
 // commitProcessed is the shared canonical commit kernel: rejected-cluster
 // encoding diagnostics, then the winning cluster's committed bytes onto
-// Value. Both routes call this one implementation; the routes differ only in
-// where their cluster material came from. The within-cluster guard below is
+// Value on the raw route. The within-cluster guard below is
 // always true for a method whose key is its canonical bytes, because
 // clustering on the key puts byte-equal values in one cluster; it fires only
 // for a method that keeps a narrower key than its value, such as a block
@@ -452,8 +479,29 @@ func (f strictFunc) cluster(obs []rpc.Observation) ([]cluster, []skippedAnswer, 
 // Identity rules mirror the raw route exactly: an empty or duplicated source
 // identity is the process-conflict sentinel, not a skipped answer.
 func clusterCanonical(cobs []CanonicalObservation) ([]cluster, []skippedAnswer, error) {
+	return rankCanonical(cobs, true)
+}
+
+// EvaluateCanonical is a pure support query over saved processing outcomes.
+// It neither invokes method code nor clones a body, commits a result, emits
+// evidence, or updates candidate ownership.
+func (f canonicalStrict) EvaluateCanonical(c Corroboration, cobs []CanonicalObservation) (rpc.Decision, error) {
+	ranked, _, err := rankCanonical(cobs, false)
+	if err != nil {
+		return rpc.Decision{}, err
+	}
+	return c.adjudicate(len(cobs), ranked, nil)
+}
+
+func rankCanonical(cobs []CanonicalObservation, material bool) ([]cluster, []skippedAnswer, error) {
+	type group struct {
+		body    *canonicalBody
+		first   CanonicalResult
+		sources []rpc.SourceRef
+	}
+	groups := make(map[candidateKey][]*group)
+	var ordered []*group
 	var skipped []skippedAnswer
-	groups := make(map[string][]representativeCandidate)
 	seen := make(map[string]int, len(cobs))
 	for i, item := range cobs {
 		id := item.observation.Source.ID
@@ -464,19 +512,54 @@ func clusterCanonical(cobs []CanonicalObservation) ([]cluster, []skippedAnswer, 
 			return nil, skipped, duplicateIdentity("strict", "canonical observation", id, first, i)
 		}
 		seen[id] = i
-		if item.observation.Response.Err() != nil {
-			skipped = append(skipped, skippedAnswer{source: item.observation.Source, cause: "response", err: item.observation.Response.Err()})
+		if item.result.isZero() {
+			// A compact failed slot has already discarded its body. Interpret
+			// recorded facts, not Response.Validate's raw-material invariant.
+			cause := canonicalObservationCause(item.observation.Response)
+			if cause == nil {
+				return nil, skipped, fmt.Errorf("%w: successful observation has no result", rpc.ErrInvalidCanonicalResult)
+			}
+			skipped = append(skipped, skippedAnswer{source: item.observation.Source, cause: "response", err: cause})
 			continue
 		}
-		value := item.result.Value()
-		groups[string(value)] = append(groups[string(value)], representativeCandidate{
-			source:    item.observation.Source,
-			value:     value,
-			evidence:  item.result.Evidence(),
-			canonical: append(json.RawMessage(nil), value...),
-		})
+		if _, err := NewCanonicalObservation(item.observation, item.result); err != nil {
+			return nil, skipped, err
+		}
+		body := item.result.body
+		key := candidateKey{digest: body.digest, length: len(body.value)}
+		var found *group
+		for _, candidate := range groups[key] {
+			if candidate.body == body || bytes.Equal(candidate.body.value, body.value) {
+				found = candidate
+				break
+			}
+		}
+		if found == nil {
+			found = &group{body: body, first: item.result}
+			groups[key] = append(groups[key], found)
+			ordered = append(ordered, found)
+		}
+		found.sources = append(found.sources, item.observation.Source)
 	}
-	return rankClusters(groups, skipped, len(cobs))
+	if len(ordered) == 0 {
+		return nil, skipped, noValidResponse("strict", len(cobs))
+	}
+	sort.Slice(ordered, func(i, j int) bool {
+		if len(ordered[i].sources) != len(ordered[j].sources) {
+			return len(ordered[i].sources) > len(ordered[j].sources)
+		}
+		return bytes.Compare(ordered[i].body.value, ordered[j].body.value) < 0
+	})
+	ranked := make([]cluster, len(ordered))
+	for i, group := range ordered {
+		ranked[i].sources = group.sources
+		if material {
+			ranked[i].value = group.body.value
+			// Provenance remains the first member's; never a later donor's.
+			ranked[i].evidence = json.RawMessage(group.first.evidence)
+		}
+	}
+	return ranked, skipped, nil
 }
 
 // rankClusters is the shared cluster assembly: size-ranked clusters with

@@ -56,6 +56,36 @@ func Encode(raw json.RawMessage) (json.RawMessage, error) {
 	return encodeBody(raw, fields)
 }
 
+// EncodeForRequest keeps hash binding ahead of body encoding and reuses the
+// verified header's canonical bytes. Number-addressed reference-only reads
+// retain Encode's minimal shape.
+func EncodeForRequest(req rpc.Request, raw json.RawMessage, byHash bool) (json.RawMessage, error) {
+	if !byHash || len(req.Params) == 0 || codec.IsJSONNull(raw) {
+		return Encode(raw)
+	}
+	canonicalHeader, head, err := objectheader.DecodeWithCanonical(raw)
+	if err != nil {
+		return nil, malformed("block header", err)
+	}
+	if want, ok := req.Params[0].(string); !ok || !strings.EqualFold(want, head.Hash().Hex()) {
+		return nil, fmt.Errorf("%w: block hash does not match request", rpc.ErrAnchorMismatch)
+	}
+	var source map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &source); err != nil {
+		return nil, malformed("block shape", err)
+	}
+	if _, txs := source["transactions"]; !txs {
+		if _, uncles := source["uncles"]; !uncles {
+			return canonicalHeader, nil
+		}
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(canonicalHeader, &fields); err != nil {
+		return nil, malformed("block shape", err)
+	}
+	return encodeBody(raw, fields)
+}
+
 func encodeBody(raw json.RawMessage, fields map[string]json.RawMessage) (json.RawMessage, error) {
 	if err := projectBody(raw, fields); err != nil {
 		return nil, err

@@ -14,8 +14,7 @@ func TestReceiptObservationRequiresFormedMethodMeaning(t *testing.T) {
 	rejected.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationRejected, Cause: rpc.ErrMalformedResponse}
 	validated := result
 	validated.Answer.Interpretation.State = rpc.InterpretationValidated
-	admitted := result
-	admitted.Answer.Interpretation.State = rpc.InterpretationAdmitted
+	unassessed := result
 	protocol := rpc.SourceSummary{Answer: rpc.AnswerSummary{Kind: rpc.AnswerProtocolError,
 		Interpretation: rpc.Interpretation{State: rpc.InterpretationExcluded, Cause: rpc.ErrNoValidResponse}}}
 	for _, tc := range []struct {
@@ -30,7 +29,7 @@ func TestReceiptObservationRequiresFormedMethodMeaning(t *testing.T) {
 		{"selected guarantee unmet", &rpc.Decision{Status: rpc.Selected, Adjudication: rpc.Adjudication{Reason: rpc.ReasonGuaranteeNotMet}}, true},
 		{"method rejected before resolver", &rpc.Decision{Sources: []rpc.SourceSummary{rejected}}, true},
 		{"validated before cancellation", &rpc.Decision{Sources: []rpc.SourceSummary{validated}}, true},
-		{"admission alone", &rpc.Decision{Sources: []rpc.SourceSummary{admitted}}, false},
+		{"answer without method processing", &rpc.Decision{Sources: []rpc.SourceSummary{unassessed}}, false},
 		{"protocol outside method domain", &rpc.Decision{Adjudication: rpc.Adjudication{Reason: rpc.ReasonNoCandidate}, Sources: []rpc.SourceSummary{protocol}}, false},
 		{"communication alone", &rpc.Decision{Sources: []rpc.SourceSummary{{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: context.Canceled}}}}, false},
 		{"internal abort after processing", &rpc.Decision{Adjudication: rpc.Adjudication{Reason: rpc.ReasonInternalFailure}, Sources: []rpc.SourceSummary{validated, rejected}}, false},

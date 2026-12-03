@@ -3,6 +3,7 @@ package block
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
+	"github.com/codermaybe/ethguard/rpc"
 )
 
 // frozenBlockEncode retains the former ordering and repeated header work.
@@ -167,5 +169,35 @@ func TestBlockAdmissionKeepsTransactionAliasViewAndErrorOrder(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), stage) {
 			t.Fatalf("%s error=%v, want %s before malformed alias", field, err, stage)
 		}
+	}
+}
+
+func TestHashOnlyRequestReusesCanonicalHeaderAndKeepsBindingFirst(t *testing.T) {
+	raw, req := completeBenchmarkBlock(t, 1)
+	req.Params[1] = false
+	for _, input := range []json.RawMessage{
+		raw,
+		json.RawMessage(strings.ReplaceAll(string(raw), `"0x`, `"\u0030x`)),
+		json.RawMessage(strings.ReplaceAll(string(raw), `"0x`, `"0X`)),
+		json.RawMessage(string(raw[:len(raw)-1]) + `,"vendor":"<>&"}`),
+	} {
+		want, err := Encode(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := EncodeForRequest(req, input, true)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("request encoding=%s, want=%s, error=%v", got, want, err)
+		}
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatal(err)
+	}
+	fields["transactions"] = json.RawMessage(`false`)
+	broken := marshalBlockBenchmarkValue(t, fields)
+	req.Params[0] = "0x" + strings.Repeat("ff", 32)
+	if _, err := EncodeForRequest(req, broken, true); !errors.Is(err, rpc.ErrAnchorMismatch) {
+		t.Fatalf("body encoding displaced request binding: %v", err)
 	}
 }

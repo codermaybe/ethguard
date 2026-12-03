@@ -1,46 +1,104 @@
 package methods
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
+	blockobject "github.com/codermaybe/ethguard/internal/ethobject/block"
+	logobject "github.com/codermaybe/ethguard/internal/ethobject/log"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// These witnesses explain why local object reuse does not also move Block
-// and Logs to ProcessCanonical: their existing admission and encoding hooks
-// intentionally reject different sets of inputs.
-func TestBlockHashWithoutFullTransactionsValidatesIdentity(t *testing.T) {
-	spec := getBlockByHashSpec()
-	if spec.ProcessCanonical != nil || spec.Admit == nil || spec.Encode == nil {
-		t.Fatal("block hash route no longer preserves distinct admission and encoding")
-	}
-	raw := json.RawMessage(`{"number":"0x1","hash":"bad","transactions":false}`)
-	for _, fullTx := range []any{false, json.RawMessage(`false`)} {
-		req := rpc.Request{Method: MethodGetBlockByHash, Params: []any{"0x" + strings.Repeat("11", 32), fullTx}}
-		if _, err := spec.Admit(t.Context(), req, raw, nil); err == nil {
-			t.Fatal("malformed block identity escaped admission")
+// Step 1a makes canonical processing the sole production route. The former
+// encode-only failures now reject processing; exact-key admission and request
+// binding still precede the alias/optional-field encoding checks.
+func TestBlockAndLogsDeclareOnlyCanonicalProcessing(t *testing.T) {
+	for _, spec := range []MethodSpec{getBlockByHashSpec(), getBlockByNumberSpec(), getLogsSpec()} {
+		if spec.ProcessCanonical == nil || spec.Encode != nil {
+			t.Fatalf("%s does not declare exclusively canonical processing", spec.Method)
 		}
-		if _, err := spec.Encode(raw); err == nil {
-			t.Fatal("malformed source escaped the encoding check")
+		plan := compiledPlan(t, spec.Method)
+		if plan.Canonical == nil || plan.Resolver != nil || plan.Normalize == nil {
+			t.Fatalf("%s compiled mixed execution or lost standalone Normalize", spec.Method)
 		}
 	}
 }
 
-func TestLogsTimestampKeepsEncodingFailureStage(t *testing.T) {
-	spec := getLogsSpec()
-	if spec.ProcessCanonical != nil || spec.Admit == nil || spec.Encode == nil {
-		t.Fatal("logs route no longer preserves distinct admission and encoding")
+func TestBlockHashWithoutFullTransactionsValidatesIdentity(t *testing.T) {
+	spec := getBlockByHashSpec()
+	raw := json.RawMessage(`{"number":"0x1","hash":"bad","transactions":false}`)
+	for _, fullTx := range []any{false, json.RawMessage(`false`)} {
+		req := rpc.Request{Method: MethodGetBlockByHash, Params: []any{"0x" + strings.Repeat("11", 32), fullTx}}
+		result, err := spec.ProcessCanonical(t.Context(), req, raw, nil)
+		if err == nil || len(result.Value()) != 0 || len(result.Evidence()) != 0 {
+			t.Fatal("malformed block identity escaped canonical processing")
+		}
+		if _, err := blockobject.Encode(raw); err == nil {
+			t.Fatal("malformed source escaped the standalone encoding check")
+		}
 	}
+}
+
+func TestLogsTimestampRejectsCanonicalProcessingAfterBinding(t *testing.T) {
+	spec := getLogsSpec()
 	for _, name := range []string{"blockTimestamp", "BlockTimestamp"} {
 		raw := json.RawMessage(strings.Replace(canonicalLogValue(), `"removed":false`, `"removed":false,"`+name+`":"bad"`, 1))
 		req := rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{}}}
-		if _, err := spec.Admit(t.Context(), req, raw, nil); err != nil {
-			t.Fatalf("%s rejected during admission: %v", name, err)
+		if err := logobject.ValidateResponse(req, raw); err != nil {
+			t.Fatalf("%s changed the exact-key admission contract: %v", name, err)
 		}
-		if _, err := spec.Encode(raw); err == nil || !strings.Contains(err.Error(), "blockTimestamp") {
-			t.Fatalf("%s encoding error=%v", name, err)
+		result, err := spec.ProcessCanonical(t.Context(), req, raw, nil)
+		if !errors.Is(err, rpc.ErrMalformedResponse) || !strings.Contains(err.Error(), "blockTimestamp") || len(result.Value()) != 0 {
+			t.Fatalf("%s processing error=%v, value=%s", name, err, result.Value())
 		}
+		req.Params[0] = map[string]any{"blockHash": "0x" + strings.Repeat("ff", 32)}
+		_, err = spec.ProcessCanonical(t.Context(), req, raw, nil)
+		if err == nil || !strings.Contains(err.Error(), "does not match requested blockHash") || strings.Contains(err.Error(), "blockTimestamp") {
+			t.Fatalf("binding did not precede %s: %v", name, err)
+		}
+	}
+}
+
+func TestBlockProcessingReusesCanonicalValueAndPreservesRequestBinding(t *testing.T) {
+	raw, hash := admissionBlock(t, []json.RawMessage{})
+	want, err := blockobject.Encode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, spec := range []MethodSpec{getBlockByHashSpec(), getBlockByNumberSpec()} {
+		for _, full := range []any{true, json.RawMessage(`true`), false, json.RawMessage(`false`)} {
+			reference := "0x1"
+			if spec.Method == MethodGetBlockByHash {
+				reference = hash.Hex()
+			}
+			req := rpc.Request{Method: spec.Method, Params: []any{reference, full}}
+			result, err := spec.ProcessCanonical(t.Context(), req, raw, nil)
+			if err != nil || !bytes.Equal(result.Value(), want) || result.Evidence() != nil {
+				t.Fatalf("%s full=%v: value=%s error=%v", spec.Method, full, result.Value(), err)
+			}
+			copy := result.Value()
+			copy[0] = 'x'
+			if !bytes.Equal(result.Value(), want) {
+				t.Fatal("canonical result aliases its getter")
+			}
+			null, err := spec.ProcessCanonical(t.Context(), req, json.RawMessage(" \nnull\t"), nil)
+			if err != nil || string(null.Value()) != "null" || null.Evidence() != nil {
+				t.Fatalf("null block = %s, %v", null.Value(), err)
+			}
+		}
+	}
+	for _, full := range []any{true, json.RawMessage(`true`), false, json.RawMessage(`false`)} {
+		req := rpc.Request{Method: MethodGetBlockByHash, Params: []any{"0x" + strings.Repeat("ff", 32), full}}
+		result, err := getBlockByHashSpec().ProcessCanonical(t.Context(), req, raw, nil)
+		if err == nil || len(result.Value()) != 0 {
+			t.Fatalf("foreign hash accepted for full=%v", full)
+		}
+	}
+	req := rpc.Request{Method: MethodGetBlockByNumber, Params: []any{"0x2", true}}
+	if _, err := getBlockByNumberSpec().ProcessCanonical(t.Context(), req, raw, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
+		t.Fatalf("foreign height accepted: %v", err)
 	}
 }

@@ -18,10 +18,11 @@ import (
 
 // Aggregator is the small orchestration seam between pool and method policy.
 type Aggregator struct {
-	pool           *pool.Pool
-	rec            observe.Recorder
-	collectTimeout time.Duration
-	projectors     map[string]adjudication.ObservationProjector
+	pool                *pool.Pool
+	rec                 observe.Recorder
+	collectTimeout      time.Duration
+	projectors          map[string]adjudication.ObservationProjector
+	fullCoreDiagnostics bool
 	// corrob is the construction-time adjudication rule, copied into each
 	// invocation alongside its fixed voting membership.
 	corrob adjudication.Corroboration
@@ -34,6 +35,14 @@ type Aggregator struct {
 
 // Option tunes an Aggregator at construction time.
 type Option func(*Aggregator)
+
+// WithFullCoreDiagnostics opts into retaining raw results and flattening full
+// Core diagnostics. Normal reads only retain bounded extensions. This internal
+// diagnostic path waits for complete collection, is intentionally expensive,
+// and has no public Client option.
+func WithFullCoreDiagnostics() Option {
+	return func(a *Aggregator) { a.fullCoreDiagnostics = true }
+}
 
 // WithRecorder routes one observability event per aggregate decision into r.
 func WithRecorder(r observe.Recorder) Option {
@@ -90,8 +99,7 @@ func New(p *pool.Pool, corrob adjudication.Corroboration, opts ...Option) *Aggre
 // public sentinel is not masked by a policy's empty-input error.
 //
 // The phases run in fixed order over one invocation (see invocation.go):
-// Prepare → ReferenceStage → PrepareWithReference → Collect → Admit →
-// Resolve → Project. A moving-tag read's establishment rounds run inside the
+// Prepare → Observe → Finalize. A moving-tag read's establishment rounds run inside the
 // same invocation — one ID, one frozen basis, no nested aggregate.
 func (a *Aggregator) Aggregate(ctx context.Context, req rpc.Request) (rpc.Decision, error) {
 	return a.aggregate(ctx, req, false)
@@ -203,7 +211,7 @@ func collectionFaultList(collectErr error) []error {
 
 func hasMalformedAdmission(emissions []pool.Emission) bool {
 	for _, emission := range emissions {
-		if errors.Is(emission.Response.Err(), rpc.ErrMalformedResponse) {
+		if errors.Is(responseCause(emission.Response), rpc.ErrMalformedResponse) {
 			return true
 		}
 	}
@@ -212,8 +220,8 @@ func hasMalformedAdmission(emissions []pool.Emission) bool {
 
 func firstMalformedAdmission(emissions []pool.Emission) error {
 	for _, emission := range emissions {
-		if errors.Is(emission.Response.Err(), rpc.ErrMalformedResponse) {
-			return emission.Response.Err()
+		if errors.Is(responseCause(emission.Response), rpc.ErrMalformedResponse) {
+			return responseCause(emission.Response)
 		}
 	}
 	return rpc.ErrMalformedResponse
@@ -224,14 +232,25 @@ func firstMalformedAdmission(emissions []pool.Emission) error {
 func attemptClassifier(verdicts []adjudication.SourceVerdict) func(pool.Emission) bool {
 	index := verdictIndexByID(verdicts)
 	return func(emission pool.Emission) bool {
-		if errors.Is(emission.Response.Err(), rpc.ErrDecisionComplete) {
+		response := emission.Response
+		if emission.Src != nil {
+			if verdict, ok := index[emission.Src.Ref().ID]; ok {
+				response.Answer.Interpretation = verdict.Method
+			}
+		}
+		disposition := pool.DispositionFacts(response.Exchange, answerSummary(response), nil, nil)
+		if disposition.LocalExcluded || response.Answer.Interpretation.State == rpc.InterpretationInternalFailure {
 			return true
 		}
-		v, ok := index[emission.Src.Ref().ID]
-		if !ok || v.Method.State == rpc.InterpretationInternalFailure || v.Method.State == rpc.InterpretationExcluded {
+		if response.Answer.Interpretation.State == rpc.InterpretationRejected {
+			return false
+		}
+		// A protocol answer outside the method's value domain is still an
+		// observable exchange; its provider code may separately affect health.
+		if response.Answer.Kind == rpc.AnswerProtocolError && response.Exchange.Cause == nil {
 			return true
 		}
-		return v.Kind != rpc.VerdictUnusable
+		return disposition.HealthDelta >= 0
 	}
 }
 
@@ -245,7 +264,7 @@ func verdictIndexByID(verdicts []adjudication.SourceVerdict) map[string]adjudica
 
 func hasUsableEmission(emissions []pool.Emission) bool {
 	for _, emission := range emissions {
-		if emission.Response.CandidateErr(true) == nil {
+		if responseCandidate(emission.Response) {
 			return true
 		}
 	}

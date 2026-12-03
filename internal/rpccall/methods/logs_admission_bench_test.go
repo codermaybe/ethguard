@@ -10,9 +10,9 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// BenchmarkLogsAdmission measures the real admission hook, including response
-// array parsing, row validation and binding every row to a valid range filter.
-func BenchmarkLogsAdmission(b *testing.B) {
+// BenchmarkLogsCanonicalProcessing measures the complete canonical processor,
+// including array parsing, validation, range binding and canonical output.
+func BenchmarkLogsCanonicalProcessing(b *testing.B) {
 	for _, count := range []int{1, 64} {
 		b.Run(fmt.Sprintf("rows-%d", count), func(b *testing.B) {
 			row := json.RawMessage(logEntry("0x0000000000000000000000000000000000000001", "0x"+strings.Repeat("ab", 128), "0xa", "false", `"blockTimestamp":"0x652f0c1e"`))
@@ -29,13 +29,13 @@ func BenchmarkLogsAdmission(b *testing.B) {
 			if err := validateLogRequest(req); err != nil {
 				b.Fatal(err)
 			}
-			if _, err := admitLogs(ctx, req, value, nil); err != nil {
+			if _, err := processLogs(ctx, req, value, nil); err != nil {
 				b.Fatal(err)
 			}
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				if _, err := admitLogs(ctx, req, value, nil); err != nil {
+				if _, err := processLogs(ctx, req, value, nil); err != nil {
 					b.Fatal(err)
 				}
 			}

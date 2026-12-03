@@ -224,9 +224,6 @@ func TestPlansDriveTheBehaviorMatrix(t *testing.T) {
 			if plan.Corroborating() != (spec.Resolver == ResolverStrict || spec.Resolver == ResolverCallRevert) {
 				t.Fatalf("corroborating = %v for resolver class %q", plan.Corroborating(), spec.Resolver)
 			}
-			if (plan.Admit != nil) != (spec.Admit != nil) {
-				t.Fatalf("admission hook presence = %v, want the spec's %v", plan.Admit != nil, spec.Admit != nil)
-			}
 			if (plan.Pending.Mode == PendingObserve) != (spec.Pending.Mode == PendingObserve) {
 				t.Fatalf("pending observation declaration drifted")
 			}

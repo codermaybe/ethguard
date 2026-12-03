@@ -229,8 +229,15 @@ func TestPendingLocalExtendedMethods(t *testing.T) {
 			if len(prepared.Params) != len(tc.params) {
 				t.Fatalf("%s pending request reshaped: %#v", tc.name, prepared.Params)
 			}
-			if _, ok := tc.plan.Resolver.(adjudication.CorroboratingResolver); !ok {
-				t.Fatalf("%s lost CorroboratingPolicy", tc.name)
+			if tc.plan.Canonical != nil {
+				if err := tc.plan.ValidateExecution(); err != nil {
+					t.Fatalf("%s lost executable canonical pending route: %v", tc.name, err)
+				}
+				if tc.plan.Resolver != nil {
+					t.Fatalf("%s retained a raw resolver beside canonical processing", tc.name)
+				}
+			} else if _, ok := tc.plan.Resolver.(adjudication.CorroboratingResolver); !ok {
+				t.Fatalf("%s lost corroborating resolver", tc.name)
 			}
 		})
 	}

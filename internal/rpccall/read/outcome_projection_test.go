@@ -190,7 +190,8 @@ func TestSourceFaultsAssembledOnceFromResolverJudgments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := invocationState{emissions: emissions, verdicts: outcome.Verdicts}
+	state := invocationState{slots: slotsFromEmissions(emissions)}
+	state.recordVerdicts(outcome.Verdicts)
 	state.attachFaults(&outcome.Decision)
 	if calls != 2 || len(outcome.Decision.SourceFaults) != 2 || len(outcome.Decision.Faults) != 2 {
 		t.Fatalf("reclassified or duplicated faults: calls=%d %+v", calls, outcome.Decision)
@@ -250,18 +251,15 @@ func TestCustomOutcomeGetsIdempotentSourceProjection(t *testing.T) {
 	}
 	calls := 0
 	policy := judgmentOnlyPolicy{Resolver: adjudication.ForwardResolver{}, cause: methodErr, calls: &calls}
-	state := invocationState{plan: &adjudication.ReadPlan{Resolver: policy}, emissions: emissions,
+	state := invocationState{plan: &adjudication.ReadPlan{Resolver: policy}, slots: slotsFromEmissions(emissions),
 		invocation: beginInvocation(adjudication.Corroboration{}, sources, nil, false)}
-	for _, emission := range emissions {
-		state.observations = append(state.observations, ObservationFromEmission(emission))
-	}
 	decision, err := state.resolveValue()
 	if err != nil || calls != 1 || len(decision.Sources) != 3 || len(decision.Faults) != 2 || len(decision.SourceFaults) != 2 {
 		t.Fatalf("custom outcome not projected: %+v, %v, calls=%d", decision, err, calls)
 	}
-	outcome := adjudication.Outcome{Decision: decision, Verdicts: state.verdicts}
-	outcome.ProjectSources(state.observations)
-	outcome.ProjectSources(state.observations)
+	outcome := adjudication.Outcome{Decision: decision, Verdicts: state.verdicts()}
+	outcome.ProjectSources(state.observations())
+	outcome.ProjectSources(state.observations())
 	if len(outcome.Decision.Faults) != 2 || len(outcome.Decision.SourceFaults) != 2 || calls != 1 {
 		t.Fatalf("projection duplicated or re-resolved: %+v", outcome.Decision)
 	}

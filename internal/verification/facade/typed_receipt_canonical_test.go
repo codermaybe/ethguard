@@ -106,27 +106,26 @@ func TestCanonicalReceiptTimestampDisagreementIsConflict(t *testing.T) {
 	if !errors.Is(err, rpc.ErrConflict) || decision.Status != rpc.Unknown || len(decision.Support) != 1 || len(decision.Reject) != 1 {
 		t.Fatalf("decision = %+v err %v", decision, err)
 	}
-	// The public value is cleared on the aggregation failure (decision 0066);
-	// the protected-field disagreement stays visible in the conflict
-	// diagnostics with both sources' values.
+	// Core disagreement remains a business conflict with both candidate groups.
+	// Default diagnostics retain bounded extensions, not full Core spelling
+	// trees. The explicit internal diagnostic route has separate coverage.
 	if decision.Value != nil {
 		t.Fatalf("failed aggregation carries %s", decision.Value)
 	}
-	found := false
+	if len(decision.Adjudication.Candidates) != 2 || len(decision.Sources) != 2 {
+		t.Fatalf("Core disagreement lost source evidence: %+v", decision)
+	}
 	if decision.Diagnostics != nil {
 		for _, conflict := range decision.Diagnostics.Conflicts {
-			if conflict.Path == "blockTimestamp" {
-				found = true
+			if conflict.Path == "/logs/0/blockTimestamp" {
+				t.Fatal("default diagnostics retained full Core conflict")
 			}
 		}
 		for _, residual := range decision.Diagnostics.Residuals {
 			if residual.Path == "/logs/0/blockTimestamp" {
-				found = true
+				t.Fatal("default diagnostics retained full Core residual")
 			}
 		}
-	}
-	if !found {
-		t.Fatalf("timestamp disagreement left no diagnostics: %+v", decision.Diagnostics)
 	}
 }
 

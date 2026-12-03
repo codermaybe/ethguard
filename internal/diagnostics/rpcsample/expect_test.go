@@ -200,7 +200,7 @@ func replayRevertCase(t *testing.T, snap adjudication.Corroboration, records []r
 	for i, record := range records {
 		item := observationFromRecord(t, record)
 		obs[i] = item
-		payload, admission, faults, key := classifySource(t, plan, req, item)
+		payload, admission, faults, key, _ := classifySource(t, plan, req, &item)
 		payloads[i] = payload
 		sources[i] = expectSource{ID: record.Source.ID, ComparisonKey: key, Admission: admission, Faults: faults}
 	}
@@ -236,31 +236,43 @@ func replayRevertCase(t *testing.T, snap adjudication.Corroboration, records []r
 	}, nil
 }
 
-func classifySource(t *testing.T, plan adjudication.ReadPlan, req rpc.Request, item rpc.Observation) (json.RawMessage, string, []string, string) {
+// classifySource keeps the archived admission and comparison-key stages
+// distinct. Canonical processing runs once; its saved result also feeds replay
+// resolution. Normalize remains an independent check of the archived key.
+func classifySource(t *testing.T, plan adjudication.ReadPlan, req rpc.Request, item *rpc.Observation) (json.RawMessage, string, []string, string, adjudication.CanonicalResult) {
 	t.Helper()
 	faults := []string{}
+	var result adjudication.CanonicalResult
 	if item.Response.Err() == nil {
 		payload := append(json.RawMessage(nil), item.Response.Answer.Result...)
-		if plan.Admit != nil {
-			if _, err := plan.Admit(context.Background(), req, item.Response.Answer.Result, refuseCaller(t)); err != nil {
-				return payload, "rejected", []string{err.Error()}, ""
+		if plan.Canonical != nil {
+			var err error
+			result, err = plan.Canonical.Process(context.Background(), req, item.Response.Answer.Result, refuseCaller(t))
+			if err != nil {
+				state := rpc.InterpretationRejected
+				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					state = rpc.InterpretationUnassessed
+				}
+				item.Response.Answer.Interpretation = rpc.Interpretation{State: state, Cause: fmt.Errorf("admission: %w", err)}
+				return payload, "rejected", []string{err.Error()}, "", result
 			}
+			item.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationValidated}
 		}
 		key, err := plan.Normalize(item.Response.Answer.Result)
 		if err != nil {
-			return payload, "passed", []string{err.Error()}, ""
+			return payload, "passed", []string{err.Error()}, "", result
 		}
-		return payload, "passed", faults, key
+		return payload, "passed", faults, key, result
 	}
 	if item.Response.Answer.RPCError == nil {
-		return nil, "not_applicable", []string{"fault"}, ""
+		return nil, "not_applicable", []string{"fault"}, "", result
 	}
 	payload := item.Response.Answer.RPCError.Raw()
 	key, err := plan.Normalize(payload)
 	if err != nil {
-		return payload, "not_applicable", []string{err.Error()}, ""
+		return payload, "not_applicable", []string{err.Error()}, "", result
 	}
-	return payload, "not_applicable", faults, key
+	return payload, "not_applicable", faults, key, result
 }
 
 func snapshotOf(mode string, floor int) (adjudication.Corroboration, error) {
@@ -432,9 +444,10 @@ func sameRequest(records []rpcsample.Record) (json.RawMessage, error) {
 // for canonical values that still happen to equal one original. A migrated
 // quantity or successful DATA value that is no longer any original must be
 // the canonical encoding of the representative payload, or of the one source
-// Local / ResolveLocal selected. An empty value is a failed decision: batch
-// replay does not add a new must-match-an-original assertion for it.
-func replayValueAgrees(t *testing.T, policy adjudication.Resolver, decision rpc.Decision, payloads []json.RawMessage, sources []expectSource, deleted []string, allowEmpty bool) error {
+// Local / ResolveLocal selected. Canonical plans use saved processed results.
+// An empty value is a failed decision: batch replay does not add a new
+// must-match-an-original assertion for it.
+func replayValueAgrees(t *testing.T, policy adjudication.Resolver, decision rpc.Decision, payloads []json.RawMessage, sources []expectSource, deleted []string, allowEmpty bool, processed ...adjudication.CanonicalObservation) error {
 	t.Helper()
 	if isCallRevertPolicy(policy) && len(decision.Value) > 0 && containsObjectFields(t, decision.Value, []string{"code", "message"}) {
 		return fmt.Errorf("eth_call decision Value contains provider envelope fields")
@@ -454,6 +467,20 @@ func replayValueAgrees(t *testing.T, policy adjudication.Resolver, decision rpc.
 			return nil
 		}
 		return fmt.Errorf("decision value is not one source payload with %v removed", deleted)
+	}
+	if len(processed) > 0 {
+		// Canonical plans have no raw Resolver. Verify the selected source's
+		// saved processing result instead of processing its payload again.
+		id := decision.Representative.ID
+		if id == "" && len(decision.Support) == 1 {
+			id = decision.Support[0].ID
+		}
+		for _, item := range processed {
+			if item.Observation().Source.ID == id && !item.Result().IsZero() && bytes.Equal(item.Result().Value(), decision.Value) {
+				return nil
+			}
+		}
+		return fmt.Errorf("decision value differs from its selected source's saved canonical result")
 	}
 	if projectionMatches(t, decision.Value, payloads, deleted) {
 		return nil

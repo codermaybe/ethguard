@@ -9,34 +9,30 @@ import (
 	"strings"
 
 	blockobject "github.com/codermaybe/ethguard/internal/ethobject/block"
-	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// admitBlockResponse validates a full-block response for the method's plan.
-// The method supplies hash-versus-number binding explicitly.
-func admitBlockResponse(ctx context.Context, req rpc.Request, value json.RawMessage, byHash bool, call rpc.AdmissionCaller) (json.RawMessage, error) {
-	if string(value) == "null" {
-		return nil, nil
+// processBlockResponse produces the canonical value and dependency evidence in
+// one admission. The method supplies hash-versus-number binding explicitly.
+func processBlockResponse(ctx context.Context, req rpc.Request, value json.RawMessage, byHash bool, call rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	if codec.IsJSONNull(value) {
+		return adjudication.NewCanonicalResult(json.RawMessage("null"), nil)
 	}
 	fullTx := len(req.Params) > 1 && isTrueParam(req.Params[1])
 	if !fullTx {
-		if byHash && len(req.Params) > 0 {
-			head, err := objectheader.Decode(value)
-			if err != nil {
-				return nil, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
-			}
-			if want, ok := req.Params[0].(string); !ok || !strings.EqualFold(want, head.Hash().Hex()) {
-				return nil, fmt.Errorf("%w: block hash does not match request", rpc.ErrAnchorMismatch)
-			}
+		canonical, err := blockobject.EncodeForRequest(req, value, byHash)
+		if err != nil {
+			return adjudication.CanonicalResult{}, err
 		}
-		return nil, nil
+		return adjudication.NewCanonicalResult(canonical, nil)
 	}
 	full, err := blockobject.AdmitBlock(ctx, req, value, byHash, call)
 	if err != nil {
-		return nil, err
+		return adjudication.CanonicalResult{}, err
 	}
-	return full.UncleEvidence(), nil
+	return adjudication.NewCanonicalResult(full.Canonical(), full.UncleEvidence())
 }
 
 // isTrueParam recognizes the fullTx flag in the spellings a generic Call
@@ -59,7 +55,7 @@ func isTrueParam(value any) bool {
 // or hash; it cannot establish a reference. Runtime verifies complete headers
 // before path selection. Header/body validation and request binding belong to
 // their encoding and admission paths. Both production block specs compare
-// and deliver complete canonical values through WithCanonicalValue.
+// and deliver the values produced by their CanonicalProcessor.
 //
 // The identity is "<decimal number>|<lowercase hash>". Parsing the height
 // numerically makes equivalent hexadecimal spellings (for example 0x010f and

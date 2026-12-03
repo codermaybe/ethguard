@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -40,10 +41,11 @@ func orderedWriteResponse(raw json.RawMessage) rpc.Response {
 	return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: raw}}
 }
 
-// Exercise the same BroadcastAndWait -> real receipt admission -> majority
-// cancellation path as TestSyncWriteRootEvidenceWithoutCapture. Only the
-// source exchanges are controlled: no resolver, decision or evidence is mocked.
-func TestSyncWriteCancellationEvidenceOrder(t *testing.T) {
+// D=1 retains the parent's workspace across dependency I/O. Exercise caller
+// cancellation while the second source is binding, after the first source has
+// formed a valid receipt observation. A majority cannot concurrently cancel a
+// dependency inside this serial admission stage.
+func TestSyncWriteDependencyCancellationEvidenceOrder(t *testing.T) {
 	for _, completed := range []bool{true, false} {
 		t.Run(fmt.Sprintf("dependency-completed-before-cancel=%t", completed), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -53,21 +55,20 @@ func TestSyncWriteCancellationEvidenceOrder(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				firstBound := make(chan struct{})
 				entered := make(chan struct{})
-				majority := make(chan struct{})
-				minorityResponse := make(chan rpc.Response, 1)
-				members := make([]pool.Member, 3)
+				dependencyResponse := make(chan rpc.Response, 1)
+				members := make([]pool.Member, 2)
 				for i := range members {
 					members[i] = pool.Member{Name: fmt.Sprintf("node-%c", 'a'+i), URL: fmt.Sprintf("http://node-%d.test", i)}
 					members[i].Dialer = orderedWriteTransport{call: func(ctx context.Context, method string, args ...any) rpc.Response {
 						switch method {
 						case methods.MethodSendRawTransaction:
-							value := hash.Hex()
-							if i == 2 {
-								value = syncForeignHash().Hex()
-							}
-							return orderedWriteResponse(json.RawMessage(`"` + value + `"`))
+							return orderedWriteResponse(json.RawMessage(`"` + hash.Hex() + `"`))
 						case methods.MethodGetTransactionReceipt:
+							if i == 1 {
+								<-firstBound
+							}
 							return orderedWriteResponse(receipt)
 						case methods.MethodGetBlockByNumber:
 							if len(args) == 2 && args[0] == "latest" {
@@ -76,8 +77,8 @@ func TestSyncWriteCancellationEvidenceOrder(t *testing.T) {
 							if len(args) != 2 || args[0] != "0x11" {
 								t.Errorf("dependency must bind receipt height: %v", args)
 							}
-							if i != 2 {
-								<-majority
+							if i == 0 {
+								close(firstBound)
 								return orderedWriteResponse(header)
 							}
 							response := rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted}}
@@ -86,10 +87,9 @@ func TestSyncWriteCancellationEvidenceOrder(t *testing.T) {
 							}
 							close(entered)
 							<-ctx.Done()
-							// This is the native HTTP contract: complete bytes survive
-							// cancellation between body completion and final delivery.
+							// Complete bytes survive cancellation before final delivery.
 							response.Exchange.Cause = ctx.Err()
-							minorityResponse <- response
+							dependencyResponse <- response
 							return response
 						default:
 							t.Errorf("unexpected method %s", method)
@@ -107,14 +107,15 @@ func TestSyncWriteCancellationEvidenceOrder(t *testing.T) {
 					t.Fatal(err)
 				}
 				collector := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1 << 20})
-				ctx := sourcecapture.WithCollector(t.Context(), collector)
+				ctx, cancel := context.WithCancel(sourcecapture.WithCollector(t.Context(), collector))
+				defer cancel()
 				finished := make(chan struct{})
 				var wait *guardruntime.ReceiptWait
 				go func() {
 					defer close(finished)
 					got, write, observed, callErr := engine.BroadcastAndWait(ctx, raw, nil)
 					wait = observed
-					if callErr != nil || got == nil || string(got.TransactionHash) != hash.Hex() || write.Status != rpc.WriteAccepted {
+					if !errors.Is(callErr, context.Canceled) || got != nil || write == nil || write.Status != rpc.WriteAccepted {
 						t.Errorf("sync result: receipt=%+v write=%+v err=%v", got, write, callErr)
 					}
 				}()
@@ -122,37 +123,37 @@ func TestSyncWriteCancellationEvidenceOrder(t *testing.T) {
 				synctest.Wait()
 				select {
 				case <-finished:
-					t.Fatal("decided before the majority's dependencies completed")
+					t.Fatal("decided before dependency cancellation")
 				default:
 				}
-				close(majority)
+				cancel()
 				<-finished
 				synctest.Wait()
-				response := <-minorityResponse
+				response := <-dependencyResponse
 				wantProgress, wantKind := rpc.ExchangeStarted, rpc.AnswerUnassessed
 				if completed {
 					wantProgress, wantKind = rpc.ExchangeCompleted, rpc.AnswerResult
 				}
 				if response.Exchange.Progress != wantProgress || response.Answer.Kind != wantKind || !errors.Is(response.Exchange.Cause, context.Canceled) || (completed && !bytes.Equal(response.Answer.Result, header)) {
-					t.Fatalf("minority exchange lost its completion boundary: %+v", response)
+					t.Fatalf("dependency exchange lost its completion boundary: %+v", response)
 				}
-				if wait == nil || wait.LastObservation == nil || wait.LastObservation.Decision == nil || wait.LastObservation.Sequence != 1 {
-					t.Fatalf("missing final observation: %+v", wait)
+				if wait == nil || wait.LastObservation == nil || wait.LastObservation.Decision == nil || wait.LastObservation.Sequence != 1 || wait.LastAttempt != wait.LastObservation {
+					t.Fatalf("missing formed observation: %+v", wait)
 				}
 				d := wait.LastObservation.Decision
-				if d.Status != rpc.Corroborated || len(d.Support) != 2 || len(d.Faults) != 0 || len(d.Sources) != 3 {
-					t.Fatalf("minority cancellation changed fixed-basis result: %+v", d)
+				if d.Status != rpc.Unknown || len(d.Support) != 1 || len(d.Sources) != 2 {
+					t.Fatalf("cancellation changed fixed-basis evidence: %+v", d)
 				}
-				minority := d.Sources[2]
-				if minority.Exchange.Progress != rpc.ExchangeCompleted || minority.Exchange.Cause != nil || minority.Answer.Kind != rpc.AnswerResult || minority.Answer.Interpretation.State != rpc.InterpretationUnassessed || !errors.Is(minority.Answer.Interpretation.Cause, rpc.ErrDecisionComplete) {
-					t.Fatalf("receipt answer must survive canceled dependency admission: %+v", minority)
+				canceled := d.Sources[1]
+				if canceled.Exchange.Progress != rpc.ExchangeCompleted || canceled.Exchange.Cause != nil || canceled.Answer.Kind != rpc.AnswerResult || canceled.Answer.Interpretation.State != rpc.InterpretationUnassessed || !errors.Is(canceled.Answer.Interpretation.Cause, context.Canceled) {
+					t.Fatalf("receipt answer must survive canceled dependency admission: %+v", canceled)
 				}
 				material := collector.Snapshot()
 				found := false
 				for _, item := range material.Raw {
-					if item.Source == minority.Source && item.Stage == "dependency" {
+					if item.Source == canceled.Source && item.Stage == "dependency" {
 						found = true
-						if item.Error != rpc.ErrDecisionComplete.Error() || (completed && !bytes.Equal(item.Value, header)) || (!completed && len(item.Value) != 0) {
+						if item.Error != context.Canceled.Error() || (completed && !bytes.Equal(item.Value, header)) || (!completed && len(item.Value) != 0) {
 							t.Fatalf("dependency material lost event order: %+v", item)
 						}
 					}
@@ -160,13 +161,53 @@ func TestSyncWriteCancellationEvidenceOrder(t *testing.T) {
 				if !found {
 					t.Fatal("missing canceled dependency material")
 				}
-				refs := make([]rpc.SourceRef, 3)
-				wantRaw := make(map[string]json.RawMessage)
-				for i, source := range p.VotingMembers() {
-					refs[i] = source.Ref()
-					wantRaw[source.Ref().URL] = receipt
+				// This caller-cancellation scenario has two honest broadcasters.
+				// Check its own raw trail rather than the three-source helper's
+				// intentionally dissenting broadcaster / majority-cancel model.
+				broadcasts, receipts := map[string]int{}, map[string]int{}
+				for _, item := range material.Raw {
+					switch item.Stage {
+					case "broadcast":
+						if item.Method != methods.MethodSendRawTransaction || string(item.Value) != `"`+hash.Hex()+`"` || item.Error != "" {
+							t.Fatalf("broadcast evidence: %+v", item)
+						}
+						broadcasts[item.Source.URL]++
+					case "response":
+						if item.Method == methods.MethodGetTransactionReceipt {
+							if !bytes.Equal(item.Value, receipt) || item.Error != "" {
+								t.Fatalf("receipt evidence: %+v", item)
+							}
+							receipts[item.Source.URL]++
+						} else {
+							if item.Method != "anchor" || item.Error != "" {
+								t.Fatalf("reference evidence: %+v", item)
+							}
+							assertSyncHeaderEvidence(t, item.Value)
+						}
+					case "dependency":
+						if item.Method != methods.MethodGetBlockByNumber {
+							t.Fatalf("dependency method: %+v", item)
+						}
+						if len(item.Value) != 0 {
+							assertSyncHeaderEvidence(t, item.Value)
+						}
+					case "admission":
+						if item.Source != canceled.Source || item.Method != methods.MethodGetTransactionReceipt || len(item.Value) != 0 || !strings.Contains(item.Error, context.Canceled.Error()) {
+							t.Fatalf("canceled admission: %+v", item)
+						}
+					case "collect":
+						if item.Source != (rpc.SourceRef{}) || item.Error != context.Canceled.Error() || len(item.Value) != 0 {
+							t.Fatalf("canceled collection: %+v", item)
+						}
+					default:
+						t.Fatalf("unexpected raw stage: %+v", item)
+					}
 				}
-				assertSyncRawEvidenceForSources(t, &material, refs, hash, wantRaw, 1, d)
+				for _, source := range p.VotingMembers() {
+					if broadcasts[source.Ref().URL] != 1 || receipts[source.Ref().URL] != 1 {
+						t.Fatalf("source %s broadcast/receipt counts = %d/%d", source.Ref().URL, broadcasts[source.Ref().URL], receipts[source.Ref().URL])
+					}
+				}
 			})
 		})
 	}

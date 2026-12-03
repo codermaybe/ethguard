@@ -201,6 +201,7 @@ func TestCanonicalRouteZeroProcessingOnDegradedExits(t *testing.T) {
 			return adjudication.NewCanonicalResult(raw, nil)
 		}
 		agg, _ := canonicalAggregator(t, processingPlan(hooks, rejecting), `"good"`, `"bad"`, `"good"`)
+		agg.corrob = mustCorroboration(t, rpc.CorroborationUnanimity, 2)
 		decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})
 		if err != nil || decision.Status != rpc.Corroborated || len(decision.Support) != 2 {
 			t.Fatalf("partial failure round = %+v, %v", decision, err)
@@ -299,40 +300,23 @@ func TestCanonicalRouteInternalContractFaultTerminatesRound(t *testing.T) {
 	}
 }
 
-// TestRawRouteKeepsFullAdmission pins the route boundary: the same method
-// without a processor keeps the complete raw route — admission runs, its
-// evidence lands on the decision, and the raw hooks classify the answers.
-func TestRawRouteKeepsFullAdmission(t *testing.T) {
+// The complete processor owns provenance; no independent admission runs.
+func TestCanonicalRouteRetainsProcessingProvenance(t *testing.T) {
 	hooks := &processingHooks{}
-	var mu sync.Mutex
-	admitCalls := 0
-	admission := func(ctx context.Context, req rpc.Request, raw json.RawMessage, caller rpc.AdmissionCaller) (json.RawMessage, error) {
-		mu.Lock()
-		admitCalls++
-		mu.Unlock()
-		return json.RawMessage(`"evidence"`), nil
+	process := func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+		hooks.mu.Lock()
+		hooks.process++
+		hooks.mu.Unlock()
+		return adjudication.NewCanonicalResult(json.RawMessage(`"same"`), json.RawMessage(`"evidence"`))
 	}
-	agg, _ := canonicalAggregator(t, rawProcessingPlan(hooks), `"same"`, `"same"`)
-	agg.plans["m"] = func() adjudication.ReadPlan {
-		plan := rawProcessingPlan(hooks)
-		plan.Admit = admission
-		return plan
-	}()
+	agg, _ := canonicalAggregator(t, processingPlan(hooks, process), `"same"`, `"same"`)
 	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})
-	if err != nil || decision.Status != rpc.Corroborated {
-		t.Fatalf("raw route = %+v, %v", decision, err)
+	if err != nil || decision.Status != rpc.Corroborated || string(decision.Provenance) != `"evidence"` {
+		t.Fatalf("processor provenance: %+v, %v", decision, err)
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	if admitCalls != 2 {
-		t.Fatalf("raw route admission ran %d times for two sources", admitCalls)
-	}
-	if string(decision.Provenance) != `"evidence"` {
-		t.Fatalf("admission evidence lost: %s", decision.Provenance)
-	}
-	normalize, encode, _ := hooks.snapshot()
-	if normalize+encode == 0 {
-		t.Fatal("raw route never classified an answer")
+	normalize, encode, processed := hooks.snapshot()
+	if processed != 2 || normalize != 0 || encode != 0 {
+		t.Fatalf("unexpected work: %d/%d/%d", processed, normalize, encode)
 	}
 }
 
@@ -360,6 +344,7 @@ func TestCanonicalRouteCanceledRound(t *testing.T) {
 func TestCanonicalRouteProcessesPerInvocation(t *testing.T) {
 	hooks := &processingHooks{}
 	agg, _ := canonicalAggregator(t, processingPlan(hooks, echoProcessor(hooks)), `"same"`, `"same"`, `"same"`)
+	agg.corrob = mustCorroboration(t, rpc.CorroborationUnanimity, 2)
 	for i := 1; i <= 2; i++ {
 		decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})
 		if err != nil || decision.Status != rpc.Corroborated {
@@ -395,6 +380,8 @@ func TestCanonicalRouteGatedMemberStaysAbsentWithGateFault(t *testing.T) {
 		return adjudication.NewCanonicalResult(raw, nil)
 	}
 	agg, nodes := canonicalAggregator(t, processingPlan(hooks, rejecting), `"same"`, `"same"`, `"bad"`)
+	// Observe every rejection while seeding the gate; then test majority cutoff.
+	agg.corrob = mustCorroboration(t, rpc.CorroborationUnanimity, 2)
 	members := agg.pool.VotingMembers()
 	gated := members[2]
 	for attempt := uint64(1); attempt <= 3; attempt++ {
@@ -410,6 +397,7 @@ func TestCanonicalRouteGatedMemberStaysAbsentWithGateFault(t *testing.T) {
 	if processed != 9 {
 		t.Fatalf("processor ran %d times, want 3 per round × 3 available", processed)
 	}
+	agg.corrob = mustCorroboration(t, rpc.CorroborationMajority, 2)
 	for range 2 {
 		decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})
 		if err != nil || len(decision.Participants) != 3 || len(decision.Support) != 2 || len(decision.SourceFaults) != 0 || len(decision.Sources) != 3 || decision.Sources[2].Attempted || !errors.Is(decision.Sources[2].Exchange.Cause, rpc.ErrDecisionComplete) {
@@ -431,9 +419,7 @@ func TestCanonicalRouteGatedMemberStaysAbsentWithGateFault(t *testing.T) {
 // defect the CanonicalProcessor contract names: a processor returning a
 // non-zero result beside a non-sentinel error is an internal contract fault,
 // not a provider admission failure. The round aborts even with quorum in
-// reach, no fault or health table blames the source, and the provider's
-// transport accounting keeps its success — it answered; the defect is the
-// process's.
+// reach, no fault or health table blames the source; health is neutral.
 func TestCanonicalProcessorResultBesideErrorAbortsInternally(t *testing.T) {
 	hooks := &processingHooks{}
 	mixed := func(ctx context.Context, req rpc.Request, raw json.RawMessage, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
@@ -475,17 +461,10 @@ func TestCanonicalProcessorResultBesideErrorAbortsInternally(t *testing.T) {
 	if process != 3 || normalize != 0 || encode != 0 {
 		t.Fatalf("hook counts: process=%d normalize=%d encode=%d", process, normalize, encode)
 	}
-	// Transport accounting: the provider answered, so the transport level
-	// keeps its success and takes no failure. The finalizer's transport
-	// record stays; an internal error is never a provider response
-	// violation, adds no failure count, and the latency record updates as
-	// any successful round trip does.
+	// An internal processing defect is neutral, including RTT accounting.
 	health := agg.pool.VotingMembers()[0].Health()
-	if health.Failures != 0 || health.ConsecutiveFailures != 0 || health.Successes == 0 {
+	if health.Failures != 0 || health.ConsecutiveFailures != 0 || health.Successes != 0 || health.LatencyEWMA != 0 {
 		t.Fatalf("pairing defect changed provider health accounting: %+v", health)
-	}
-	if health.LatencyEWMA == 0 {
-		t.Fatalf("transport success lost its latency record: %+v", health)
 	}
 }
 
@@ -564,6 +543,7 @@ func TestCanonicalProcessorPairingOutcomes(t *testing.T) {
 	t.Run("nil-error-with-result", func(t *testing.T) {
 		hooks := &processingHooks{}
 		agg, _ := canonicalAggregator(t, processingPlan(hooks, echoProcessor(hooks)), `"same"`, `"same"`, `"same"`)
+		agg.corrob = mustCorroboration(t, rpc.CorroborationUnanimity, 2)
 		decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})
 		if err != nil || decision.Status != rpc.Corroborated || len(decision.Support) != 3 {
 			t.Fatalf("well-formed round = %+v, %v", decision, err)
@@ -573,7 +553,7 @@ func TestCanonicalProcessorPairingOutcomes(t *testing.T) {
 
 // Contract defects must fail locally before collection or method hooks.
 func TestCanonicalExecutionRejectsMissingOrMixedContractsBeforeRequests(t *testing.T) {
-	for _, defect := range []string{"missing-contract", "missing-resolver", "missing-processor", "raw-resolver", "raw-admission", "pending-observe"} {
+	for _, defect := range []string{"missing-contract", "missing-resolver", "missing-processor", "raw-resolver"} {
 		t.Run(defect, func(t *testing.T) {
 			hooks := &processingHooks{}
 			plan := processingPlan(hooks, echoProcessor(hooks))
@@ -586,13 +566,6 @@ func TestCanonicalExecutionRejectsMissingOrMixedContractsBeforeRequests(t *testi
 				plan.Canonical.Process = nil
 			case "raw-resolver":
 				plan.Resolver = adjudication.Strict(rpc.CanonicalJSON)
-			case "raw-admission":
-				plan.Admit = func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (json.RawMessage, error) {
-					t.Fatal("raw admission ran")
-					return nil, nil
-				}
-			case "pending-observe":
-				plan.Pending = adjudication.PendingSpec{Mode: adjudication.PendingObserve}
 			}
 			agg, nodes := canonicalAggregator(t, plan, `"same"`, `"same"`)
 			decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})

@@ -9,31 +9,23 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// Both rows run complete request admission, including count and exact-key
-// reward-width binding. The prior normalized-key chain remains a cost control.
-func BenchmarkFeeHistoryRequestAdmission(b *testing.B) {
+// The complete canonical route includes request validation, object integrity,
+// exact reward binding and one encoding from the admitted model.
+func BenchmarkFeeHistoryCanonicalProcessing(b *testing.B) {
 	for _, blocks := range []int{1, 64} {
 		value := feeHistoryAdmissionPayload(b, blocks)
 		req := rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(blocks), "latest", []float64{10, 50}}}
-		for _, path := range []struct {
-			name  string
-			admit AdmissionFunc
-		}{
-			{"admit", admitFeeHistory},
-			{"normalized-key-chain", admitFeeHistoryViaNormalizedKey},
-		} {
-			b.Run(fmt.Sprintf("blocks-%d/%s", blocks, path.name), func(b *testing.B) {
-				ctx := context.Background()
-				b.ReportAllocs()
-				b.SetBytes(int64(len(value)))
-				b.ResetTimer()
-				for range b.N {
-					if _, err := path.admit(ctx, req, value, nil); err != nil {
-						b.Fatal(err)
-					}
+		b.Run(fmt.Sprintf("blocks-%d", blocks), func(b *testing.B) {
+			ctx := context.Background()
+			b.ReportAllocs()
+			b.SetBytes(int64(len(value)))
+			b.ResetTimer()
+			for range b.N {
+				if _, err := processFeeHistory(ctx, req, value, nil); err != nil {
+					b.Fatal(err)
 				}
-			})
-		}
+			}
+		})
 	}
 }
 

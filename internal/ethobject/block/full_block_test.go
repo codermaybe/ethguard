@@ -27,6 +27,14 @@ func TestFullBlockOwnsCanonicalBytesAndDeliversTheirTransactionView(t *testing.T
 	for i := range raw {
 		raw[i] = 'x'
 	}
+	if !bytes.Equal(full.Canonical(), canonical) {
+		t.Fatal("admission did not retain the canonical encoding")
+	}
+	copy := full.Canonical()
+	copy[0] = 'x'
+	if !bytes.Equal(full.Canonical(), canonical) {
+		t.Fatal("canonical getter aliases the admitted value")
+	}
 	for attempt := 0; attempt < 2; attempt++ {
 		got, err := full.Transactions()
 		if err != nil {

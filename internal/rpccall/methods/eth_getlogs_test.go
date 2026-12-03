@@ -179,7 +179,7 @@ func TestNormalizeLogsRejectsMalformedEntries(t *testing.T) {
 
 func TestLogsAdmissionRejectsIncompleteLog(t *testing.T) {
 	plan := compiledPlan(t, MethodGetLogs)
-	_, err := plan.Admit(context.Background(), rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{}}}, json.RawMessage(`[{"address":"0x0000000000000000000000000000000000000001"}]`), nil)
+	_, err := plan.Canonical.Process(context.Background(), rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{}}}, json.RawMessage(`[{"address":"0x0000000000000000000000000000000000000001"}]`), nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("expected malformed response, got %v", err)
 	}
@@ -188,7 +188,7 @@ func TestLogsAdmissionRejectsIncompleteLog(t *testing.T) {
 func TestLogsAdmissionBindsBlockHash(t *testing.T) {
 	plan := compiledPlan(t, MethodGetLogs)
 	row := `{"address":"0x0000000000000000000000000000000000000001","topics":[],"data":"0x","blockNumber":"0x1","transactionHash":"0x0000000000000000000000000000000000000000000000000000000000000001","transactionIndex":"0x0","blockHash":"0x0000000000000000000000000000000000000000000000000000000000000002","logIndex":"0x0","removed":false}`
-	_, err := plan.Admit(context.Background(), rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{"blockHash": "0x0000000000000000000000000000000000000000000000000000000000000003"}}}, json.RawMessage("["+row+"]"), nil)
+	_, err := plan.Canonical.Process(context.Background(), rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{"blockHash": "0x0000000000000000000000000000000000000000000000000000000000000003"}}}, json.RawMessage("["+row+"]"), nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("expected block binding failure, got %v", err)
 	}
@@ -197,7 +197,7 @@ func TestLogsAdmissionBindsBlockHash(t *testing.T) {
 func TestLogsAdmissionBindsRequestedRange(t *testing.T) {
 	plan := compiledPlan(t, MethodGetLogs)
 	row := `{"address":"0x0000000000000000000000000000000000000001","topics":[],"data":"0x","blockNumber":"0x5","transactionHash":"0x0000000000000000000000000000000000000000000000000000000000000001","transactionIndex":"0x0","blockHash":"0x0000000000000000000000000000000000000000000000000000000000000002","logIndex":"0x0","removed":false}`
-	_, err := plan.Admit(context.Background(), rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{"fromBlock": "0x1", "toBlock": "0x4"}}}, json.RawMessage("["+row+"]"), nil)
+	_, err := plan.Canonical.Process(context.Background(), rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{"fromBlock": "0x1", "toBlock": "0x4"}}}, json.RawMessage("["+row+"]"), nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("expected range binding failure, got %v", err)
 	}
@@ -220,7 +220,7 @@ func canonicalLogValue() string {
 // and leaves the canonical Value untouched. A field outside the mask does not
 // split the cluster and does not enter Value.
 func TestLogsSpellingsShareOneCanonicalValue(t *testing.T) {
-	policy := planResolver(t, MethodGetLogs, adjudication.WithQuorum(1))
+	request := rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{}}}
 	a := rpc.SourceRef{Name: "a", ID: "a"}
 	b := rpc.SourceRef{Name: "b", ID: "b"}
 	upper := "[" + logEntry("0x0000000000000000000000000000000000000001", "0x00FF", "0xA", "false", "") + "]"
@@ -231,7 +231,7 @@ func TestLogsSpellingsShareOneCanonicalValue(t *testing.T) {
 
 	resolve := func(order []rpc.Observation) rpc.Decision {
 		t.Helper()
-		decision, err := policy.(adjudication.CorroboratingResolver).ResolveCorroborated(adjudication.Corroboration{Floor: 1}, order)
+		decision, err := resolveCanonical(t, request, adjudication.Corroboration{Floor: 1}, order)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -245,8 +245,8 @@ func TestLogsSpellingsShareOneCanonicalValue(t *testing.T) {
 	if forward.Representative != a || backward.Representative != b {
 		t.Fatalf("representatives = %+v %+v", forward.Representative, backward.Representative)
 	}
-	if !bytes.Equal(forward.Provenance, json.RawMessage(`{"from":"a"}`)) || !bytes.Equal(backward.Provenance, json.RawMessage(`{"from":"b"}`)) {
-		t.Fatal("evidence did not follow the first captured supporter")
+	if forward.Provenance != nil || backward.Provenance != nil {
+		t.Fatal("canonical processing borrowed evidence it did not admit")
 	}
 	if bytes.Contains(forward.Value, []byte("vendor")) || bytes.Contains(backward.Value, []byte("vendor")) {
 		t.Fatal("a field outside the mask entered Value")
@@ -255,11 +255,11 @@ func TestLogsSpellingsShareOneCanonicalValue(t *testing.T) {
 
 // TestLogsMissingRequiredFieldStaysInTheDenominator pins the failure path.
 // Four sources, floor 2. The required support is 3. The fourth log is missing
-// a field log.Validate requires, so EncodeCheck fails, it is a Fault, and it
+// a field log.Validate requires, so canonical processing fails, it is a Fault, and it
 // does not vote. Dropping it would shrink the denominator to 3 and let the
 // other three succeed. They must not.
 func TestLogsMissingRequiredFieldStaysInTheDenominator(t *testing.T) {
-	policy := planResolver(t, MethodGetLogs, adjudication.WithQuorum(2))
+	request := rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{}}}
 	good := "[" + logEntry("0x0000000000000000000000000000000000000001", "0x00ff", "0xa", "false", "") + "]"
 	other := "[" + logEntry("0x0000000000000000000000000000000000000002", "0x00ff", "0xa", "false", "") + "]"
 	incomplete := `[{"address":"0x0000000000000000000000000000000000000001","topics":[],"data":"0x"}]`
@@ -267,22 +267,22 @@ func TestLogsMissingRequiredFieldStaysInTheDenominator(t *testing.T) {
 	b := observation(rpc.SourceRef{Name: "b", ID: "b"}, good, "")
 	d := observation(rpc.SourceRef{Name: "d", ID: "d"}, other, "")
 	c := observation(rpc.SourceRef{Name: "c", ID: "c"}, incomplete, "")
-	decision, err := policy.(adjudication.CorroboratingResolver).ResolveCorroborated(adjudication.Corroboration{Floor: 2}, []rpc.Observation{a, b, d, c})
+	decision, err := resolveCanonical(t, request, adjudication.Corroboration{Floor: 2}, []rpc.Observation{a, b, d, c})
 	if !errors.Is(err, rpc.ErrConflict) {
 		t.Fatalf("err = %v, want the floor to hold against the unreduced denominator", err)
 	}
 	if decision.Decision.Status != rpc.Unknown || len(decision.Decision.Support) != 2 {
 		t.Fatalf("status %v support %d, want unknown with the two encodable sources", decision.Decision.Status, len(decision.Decision.Support))
 	}
-	if len(decision.Decision.Faults) != 1 || !strings.Contains(decision.Decision.Faults[0].Error(), "encode:") {
+	if len(decision.Decision.Faults) != 1 || !strings.Contains(decision.Decision.Faults[0].Error(), "admission:") {
 		t.Fatalf("faults = %v", decision.Decision.Faults)
 	}
 }
 
 func TestLogsEncodeOmitsAbsentTimestampAndKeepsEmptyArray(t *testing.T) {
-	policy := planResolver(t, MethodGetLogs, adjudication.WithQuorum(1))
+	request := rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{}}}
 	withTime := "[" + logEntry("0x0000000000000000000000000000000000000001", "0x00ff", "0xa", "false", `"blockTimestamp":"0x10"`) + "]"
-	decision, err := policy.(adjudication.CorroboratingResolver).ResolveCorroborated(adjudication.Corroboration{Floor: 1}, []rpc.Observation{
+	decision, err := resolveCanonical(t, request, adjudication.Corroboration{Floor: 1}, []rpc.Observation{
 		observation(rpc.SourceRef{Name: "a", ID: "a"}, withTime, ""),
 		observation(rpc.SourceRef{Name: "b", ID: "b"}, withTime, ""),
 	})
@@ -292,14 +292,14 @@ func TestLogsEncodeOmitsAbsentTimestampAndKeepsEmptyArray(t *testing.T) {
 	if !bytes.Contains(decision.Decision.Value, []byte(`"blockTimestamp":"0x10"`)) {
 		t.Fatalf("timestamp dropped: %s", decision.Decision.Value)
 	}
-	empty, err := policy.(adjudication.CorroboratingResolver).ResolveCorroborated(adjudication.Corroboration{Floor: 1}, []rpc.Observation{
+	empty, err := resolveCanonical(t, request, adjudication.Corroboration{Floor: 1}, []rpc.Observation{
 		observation(rpc.SourceRef{Name: "a", ID: "a"}, `[]`, ""),
 		observation(rpc.SourceRef{Name: "b", ID: "b"}, `[]`, ""),
 	})
 	if err != nil || string(empty.Decision.Value) != "[]" {
 		t.Fatalf("empty = %s err %v", empty.Decision.Value, err)
 	}
-	if _, err := policy.(adjudication.CorroboratingResolver).ResolveCorroborated(adjudication.Corroboration{Floor: 1}, []rpc.Observation{
+	if _, err := resolveCanonical(t, request, adjudication.Corroboration{Floor: 1}, []rpc.Observation{
 		observation(rpc.SourceRef{Name: "a", ID: "a"}, `null`, ""),
 	}); err == nil {
 		t.Fatal("JSON null was accepted")
@@ -307,7 +307,7 @@ func TestLogsEncodeOmitsAbsentTimestampAndKeepsEmptyArray(t *testing.T) {
 }
 
 // Admission validates the complete ordered response before filter binding.
-// Optional timestamps and case aliases retain their separate encode-stage rules.
+// Optional timestamps and case aliases are checked after binding in the same processor.
 func TestLogsAdmissionPreservesArrayAndBindingErrorOrder(t *testing.T) {
 	good := logEntry("0x0000000000000000000000000000000000000001", "0x00ff", "0xa", "false", "")
 	row := func(extra string) string {
@@ -316,11 +316,11 @@ func TestLogsAdmissionPreservesArrayAndBindingErrorOrder(t *testing.T) {
 	array := func(value string) string { return "[" + value + "]" }
 	foreignHash := "0x" + strings.Repeat("44", 32)
 	cases := []struct {
-		name          string
-		raw           string
-		filter        map[string]any
-		wantErr       string
-		encodeErrPart string
+		name             string
+		raw              string
+		filter           map[string]any
+		wantErr          string
+		canonicalErrPart string
 	}{
 		{name: "empty", wantErr: "logs: expected an array"},
 		{name: "whitespace", raw: " \n\t", wantErr: "logs: expected an array"},
@@ -329,17 +329,17 @@ func TestLogsAdmissionPreservesArrayAndBindingErrorOrder(t *testing.T) {
 		{name: "object", raw: `{}`, wantErr: "logs: expected an array"},
 		{name: "number", raw: `1`, wantErr: "logs: expected an array"},
 		{name: "string", raw: `"[]"`, wantErr: "logs: expected an array"},
-		{name: "malformed array", raw: `[`, wantErr: "logs: expected an array"},
-		{name: "trailing value", raw: `[] null`, wantErr: "logs: expected an array"},
+		{name: "malformed array", raw: `[`, canonicalErrPart: "log JSON:"},
+		{name: "trailing value", raw: `[] null`, canonicalErrPart: "log JSON:"},
 		{name: "empty array", raw: `[]`},
 		{name: "null row", raw: `[null]`, wantErr: "logs[0]: expected an object"},
 		{name: "array row", raw: `[[]]`, wantErr: "logs[0]: expected an object"},
 		{name: "first required field", raw: `[{}]`, wantErr: "logs[0]: missing address"},
 		{name: "exact key required", raw: array(strings.Replace(good, `"data":`, `"Data":`, 1)), wantErr: "logs[0]: missing data"},
-		{name: "duplicate key", raw: array(row(`"data":"0x00ff"`)), wantErr: `logs[0]: log JSON: jsonsafe: duplicate object key: "data"`},
-		{name: "alias checked during encode", raw: array(row(`"Data":"oops"`)), encodeErrPart: "data"},
-		{name: "timestamp checked during encode", raw: array(row(`"blockTimestamp":"oops"`)), encodeErrPart: "blockTimestamp"},
-		{name: "timestamp alias checked during encode", raw: array(row(`"BlockTimestamp":"oops"`)), encodeErrPart: "blockTimestamp"},
+		{name: "duplicate key", raw: array(row(`"data":"0x00ff"`)), wantErr: `log JSON: jsonsafe: duplicate object key: "data"`},
+		{name: "alias checked during encode", raw: array(row(`"Data":"oops"`)), canonicalErrPart: "data"},
+		{name: "timestamp checked during encode", raw: array(row(`"blockTimestamp":"oops"`)), canonicalErrPart: "blockTimestamp"},
+		{name: "timestamp alias checked during encode", raw: array(row(`"BlockTimestamp":"oops"`)), canonicalErrPart: "blockTimestamp"},
 		{name: "vendor ignored", raw: array(row(`"vendor":{"data":true}`))},
 		{name: "duplicates retained", raw: array(good + "," + good)},
 		{name: "first row error", raw: `[{},null]`, wantErr: "logs[0]: missing address"},
@@ -362,27 +362,32 @@ func TestLogsAdmissionPreservesArrayAndBindingErrorOrder(t *testing.T) {
 			}
 			req := rpc.Request{Method: MethodGetLogs, Params: []any{filter}}
 			input := json.RawMessage(tc.raw)
-			evidence, err := admitLogs(context.Background(), req, input, nil)
+			result, err := processLogs(context.Background(), req, input, nil)
 			if string(input) != tc.raw {
 				t.Fatal("admission changed the input")
 			}
-			if evidence != nil {
-				t.Fatalf("admission returned evidence: %s", evidence)
+			if result.Evidence() != nil {
+				t.Fatalf("processing returned evidence: %s", result.Evidence())
 			}
 			if tc.wantErr != "" {
 				want := rpc.ErrMalformedResponse.Error() + ": " + tc.wantErr
-				if !errors.Is(err, rpc.ErrMalformedResponse) || err.Error() != want {
+				if !errors.Is(err, rpc.ErrMalformedResponse) || err.Error() != want || len(result.Value()) != 0 {
 					t.Fatalf("error = %v; want malformed response with text %q", err, want)
+				}
+				return
+			}
+			if tc.canonicalErrPart != "" {
+				if !errors.Is(err, rpc.ErrMalformedResponse) || !strings.Contains(err.Error(), tc.canonicalErrPart) || len(result.Value()) != 0 {
+					t.Fatalf("canonical error = %v; want %s and no result", err, tc.canonicalErrPart)
 				}
 				return
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tc.encodeErrPart != "" {
-				if _, err := logobject.Encode(input); err == nil || !strings.Contains(err.Error(), tc.encodeErrPart) {
-					t.Fatalf("encode error = %v; want %s", err, tc.encodeErrPart)
-				}
+			want, err := logobject.Encode(input)
+			if err != nil || !bytes.Equal(result.Value(), want) {
+				t.Fatalf("canonical value = %s, want %s: %v", result.Value(), want, err)
 			}
 		})
 	}

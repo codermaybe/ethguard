@@ -155,9 +155,10 @@ func assertNoProbeBusinessCalls(t *testing.T, nodes []*rpctest.Node) {
 
 // TestPlannedReadExecutesTheFleetFixture drives the probe method through
 // the plan path over a scripted fleet and verifies the outcome directly:
-// the decision corroborates, the prepared request is pinned to the
-// established hash, establishment runs exactly once, and every source
-// answered for the same rewritten request.
+// the decision corroborates on a fixed three-member basis, the prepared
+// request is pinned to the established hash, and establishment runs once.
+// The fixture completes every HTTP response before returning any to read;
+// pure evaluation may still freeze admission after the first stable majority.
 func TestPlannedReadExecutesTheFleetFixture(t *testing.T) {
 	nodes, p := probeNodes(t, "0x64", 3)
 	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: "0xabc", Height: 16, Status: rpc.Corroborated}}
@@ -176,8 +177,45 @@ func TestPlannedReadExecutesTheFleetFixture(t *testing.T) {
 	if decision.BlockRef != "0xabc" {
 		t.Fatalf("block pin = %q, want the established hash", decision.BlockRef)
 	}
-	if len(decision.Support) != 3 {
-		t.Fatalf("support = %v, want the whole corroborating fleet", decision.Support)
+	members := p.VotingMembers()
+	if len(decision.Participants) != 3 || len(decision.Sources) != 3 || decision.Adjudication.Basis != 3 || decision.Adjudication.Required != 2 {
+		t.Fatalf("majority changed the frozen fleet or threshold: %+v", decision)
+	}
+	for i, member := range members {
+		if decision.Participants[i] != member.Ref() {
+			t.Fatalf("participant %d changed: %+v", i, decision.Participants)
+		}
+	}
+	if len(decision.Support) < 2 || len(decision.Support) > 3 || decision.Representative != members[0].Ref() {
+		t.Fatalf("support/representative = %v/%+v, want a stable majority led by the first member", decision.Support, decision.Representative)
+	}
+	if len(decision.Reject) != 0 || len(decision.SourceFaults) != 0 {
+		t.Fatalf("identical answers or an unobserved tail became dissent/faults: %+v", decision)
+	}
+	supported := make(map[string]rpc.SourceRef, len(decision.Support))
+	for _, source := range decision.Support {
+		if _, duplicate := supported[source.ID]; duplicate {
+			t.Fatalf("duplicate support: %+v", decision.Support)
+		}
+		supported[source.ID] = source
+	}
+	for _, source := range decision.Sources {
+		if ref, ok := supported[source.Source.ID]; ok {
+			if source.Source != ref || !source.Attempted || source.Relation != rpc.VerdictSupported || source.Answer.Kind != rpc.AnswerResult || source.Answer.Interpretation.State != rpc.InterpretationValidated {
+				t.Fatalf("support lacks a processed source answer: %+v", source)
+			}
+			delete(supported, source.Source.ID)
+		} else if source.Answer.Kind != rpc.AnswerUnassessed || source.Answer.Interpretation.State != rpc.InterpretationUnassessed || !errors.Is(source.Exchange.Cause, rpc.ErrDecisionComplete) {
+			t.Fatalf("unobserved tail did not remain neutral: %+v", source)
+		}
+	}
+	if len(supported) != 0 {
+		t.Fatalf("support has no source facts: %+v", supported)
+	}
+	for _, member := range members {
+		if health := member.Health(); health.Failures != 0 {
+			t.Fatalf("successful fleet/canceled tail penalized %s: %+v", member.Name(), health)
+		}
 	}
 	if got, ok := preparedParams(t, decision.Prepared)[1].(map[string]any); !ok || got["blockHash"] != "0xabc" {
 		t.Fatalf("prepared request param = %#v, want the established hash", got)
@@ -186,8 +224,9 @@ func TestPlannedReadExecutesTheFleetFixture(t *testing.T) {
 	if len(stage.rounds) != 1 {
 		t.Fatalf("establishment rounds = %d, want one", len(stage.rounds))
 	}
-	// Every source answered for the same rewritten request: exactly one
-	// probe call per node (the pool's own chain-id handshake does not count).
+	// This fixture's receive barrier guarantees exactly one probe call per
+	// node, even if not all responses enter admission before the cutoff.
+	// The pool's own chain-id handshake does not count.
 	for i, node := range nodes {
 		probeCalls := 0
 		for _, call := range node.Calls() {

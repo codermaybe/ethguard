@@ -80,7 +80,7 @@
 
 公共 `gethcompat` 构造与单源 Simulate seam 退出。`internal/verification/testkit/gethoracle` 仅供测试和显式诊断使用，`internal/verification/testkit/protocoloracle` 仅将独立 geth 编码的测试材料转换为原生协议值；两者都不是生产 runtime。native 执行图不得依赖任何 geth 包。迁移边界见 [兼容政策](go-ethereum-compatibility-policy.md)。
 
-完整块的对象 owner 同时供方法准入、订阅内容证明和 direct raw 解码使用。`block.AdmitBlock` 保留通过完整 shape 编码与承诺检查的 `FullBlock`；方法只复制叔块证据，订阅按需从保留的规范块解析交易，不再经方法 catalog 绕行或对原文执行第二次 Encode。原始字段证据与同源叔块调用保持原顺序。`block.DecodeWithEvidence` 共用该对象的 header/body 投影与生成构造，保留 direct raw 的 header/hash、payload、空非空根及叔块证据检查；它不证明完整交易 trie。`client/values` 只做公开值交付、NotFound 与错误映射，已准入的 Block 仍仅检查生成形态，不重新要求已从 Value 剔除的叔块 bodies。
+完整块的对象 owner 同时供方法准入、订阅内容证明和 direct raw 解码使用。`block.AdmitBlock` 保留通过完整 shape 编码与承诺检查的 `FullBlock`；方法复用保留的规范值与叔块证据，订阅按需从规范块解析交易，不再经方法 catalog 绕行或对原文执行第二次 Encode。原始字段证据与同源叔块调用保持原顺序。`block.DecodeWithEvidence` 共用该对象的 header/body 投影与生成构造，保留 direct raw 的 header/hash、payload、空非空根及叔块证据检查；它不证明完整交易 trie。`client/values` 只做公开值交付、NotFound 与错误映射，已准入的 Block 仍仅检查生成形态，不重新要求已从 Value 剔除的叔块 bodies。
 
 目录必须隐藏实际行为并拥有清楚的 seam；不为视觉分组创建浅层 forwarding package。`internal/rpccall/methods` 保持一个生产模块，不因文件数增加就拆成名词包。
 
@@ -214,7 +214,7 @@ Prepared 参数与实际 fan-out 同字节。准入把冻结 JSON 解码成只�
 | 类别 | 现行能力与语义 |
 | --- | --- |
 | Strict／CanonicalStrict | raw Strict 接收原始观察；CanonicalStrict 只接收已处理观察；两者共用裁决内核 |
-| Block 方法 | 直接使用 Strict，以 canonical bytes 聚类；spec／plan 的 Admit验证请求和对象，Bind校验已建立参考的高度与hash；runtime建立参考时要求完整头自洽 |
+| Block 方法 | 单次 ProcessCanonical 验证请求和对象，以 canonical bytes 聚类；Bind 校验已建立参考的高度与 hash；runtime 建立参考时要求完整头自洽 |
 | CallRevert | execution 与 data 独立裁决，共享 Outcome 内核；data 弃权不冒充 Reject；provider 文案只是上下文 |
 | Median／Local | 强制返回逐源Outcome；普通解析与编码，Selected 封顶；构造规则与字段观察均不赋予 agreement |
 | Forward／pending-local | 强制返回逐源Outcome；只判断实际处理的来源，后续来源保持未评估，不推导跨源一致 |
@@ -223,22 +223,34 @@ SDK 成员与 Corroboration 在构造时确定，read／runtime 接收值配置�
 
 配置只保留现行能力。旧 AnchorCacheTTL 字段及迁移专用校验已删除；YAML 未知字段仍由通用配置解析拒绝，reference 每次调用重新建立。原始材料捕获必须提供明确预算，不保留过渡默认值。见决策 0075。
 
-Resolver只要求Resolve；Normalize是MethodSpec／ReadPlan独立能力；准备、准入及reference属于ReadPlan。MethodRule直接读取resolver与plan声明，CanonicalOf直接读取编码能力，不再遍历装饰链。Outcome是Resolver本身的强制合同，不是额外的可选能力。编译校验resolver种类、KeySource投影以及processor与raw hook／PendingObserve的互斥关系；agreement直接来自可执行能力，不另存或同步第二份agreement标志。运行时对执行合同和Outcome覆盖矛盾返回内部合同错误。KeySource 不从 encoder 是否存在推断；normalizer+encoder 可表达窄键与较宽值，具体装配见生成索引。Block 方法不再拥有 resolver wrapper；admission 由 spec／plan 直接声明。head 身份、full/header/null、请求绑定和 body 承诺分别验证。
+Resolver只要求Resolve；Normalize是MethodSpec／ReadPlan独立能力；准备、准入及reference属于ReadPlan。MethodRule直接读取resolver与plan声明，CanonicalOf直接读取编码能力，不再遍历装饰链。Outcome是Resolver本身的强制合同，不是额外的可选能力。编译校验resolver种类、KeySource投影以及processor 与 raw resolver／encoder 的互斥关系；agreement直接来自可执行能力，不另存或同步第二份agreement标志。运行时对执行合同和Outcome覆盖矛盾返回内部合同错误。KeySource 不从 encoder 是否存在推断；normalizer+encoder 可表达窄键与较宽值，具体装配见生成索引。Block 方法不拥有 resolver wrapper；对象准入由 processor 一次完成。head 身份、full/header/null、请求绑定和 body 承诺分别验证。
 
 ### Canonical 单源处理路线
 
 `CanonicalProcessor` 接收冻结语义请求、来源原文与同源 caller，返回不可变 `CanonicalResult`。结果只带 canonical JSON 与可选准入 evidence；不带来源、请求或跨调用缓存。合法 null 是非空的 `"null"`，零 result 表示无成功结果，getter 返回副本。
 
-ReadPlan 的执行合同互斥：raw 路线携带 Resolver 与可选 Admit；canonical 路线携带 CanonicalRead（Process 与 CanonicalOutcomeResolver），不装配 raw Resolver／Admit／Encode。缺失或混合合同在 reference／业务网络之前拒绝。Normalize 独立供 Client.Normalize、typed 数量解析与诊断工具使用，不参与 canonical 裁决。处理路线在 prepare 末尾冻结一次，准入、resolve、fault/event 和 health 共同消费它。四个生产 canonical 方法均无 PendingObserve；真实 pending-local 方法仍通过独立 Normalize 与 raw resolver 执行。Forwarded 同样消费已处理结果，成员、单次请求、状态、reference 与字段证据语义保持。
+ReadPlan 的执行合同互斥：raw 路线携带 Resolver；canonical 路线携带 CanonicalRead（Process 与 CanonicalOutcomeResolver），不装配 raw Resolver／Encode。旧 MethodSpec.Admit 与 ReadPlan.Admit 已退出。缺失或混合合同在 reference／业务网络之前拒绝。Normalize 独立供 Client.Normalize、typed 数量解析与诊断工具使用，不参与 canonical 裁决。处理路线在 prepare 末尾冻结一次，后续阶段共同消费。区块、日志和 feeHistory 与交易／收据方法均使用 canonical 处理；canonical pending 直接从已处理成员中按冻结顺序选择，保持 Selected，不重跑方法处理。Forwarded 保持单源选择语义。
+
+显式声明 canonical-bytes 编码的 raw Strict 在普通多源调用中适配到同一已处理路线，继续复用 CanonicalStrict；normalizer-key 与协议错误投票策略保留自身合同。eth_call 的单源执行／data 事实保存在同一 memberSlot，纯 Evaluate 与最终 Resolve 共用双维度裁决内核，只有最终交付构造可变正文与证据。未发布 data 的分支保守等满，不以 execution 多数提前固定可能变化的代表。
 
 - 每可用来源执行一次 processor；canonical resolver 直接消费结果，不重跑 raw normalizer/encoder，不在失败后重试或回退。
 - 失败来源保留槽位且无结果；成功必须有结果。非法 JSON、错误的槽位配对、成功缺结果、非零 result+error 是 `ErrInvalidCanonicalResult`，整轮失败，不能归罪 provider。
-- 内部合同错误不新增来源失败、连续失败或来源错误；确实完成的 transport 成功和延迟仍由 finalizer 记账一次，不跳过 finalizer。
-- 方法处理失败保持 `admission: %w` 归因、同源依赖捕获和并发槽位语义。raw 路线的 encode/normalize 故障阶段保持原合同。
+- 每个源仍完成一次健康 finalizer；完整成功可计健康成功，本地容量排除和内部合同错误均为中性，不新增来源失败或伪造成功。原始协议／传输故障保持自身归因。
+- 方法处理失败保持 `admission: %w` 归因、同源依赖捕获和并发槽位语义。raw standalone 路线的 encode/normalize 故障阶段保持原合同。
 - Transaction 通过 `Prepare → Candidate.AdmitByHash/AdmitInBlock` 交付已绑定的规范值，包级旧 Encode／Admit／Validate 入口已删除。表示处理复用 wiremask 的字段投影与 hex 折叠；生成模型选定并验证完整分支后，只对该分支的 typed V／YParity（含 7702 授权项）形成最短 HexByte。该路径不再经过 hexcompat 的完整字段树；legacy QUANTITY、跨分支开放字段的回填、pending 一致性和原始字段绑定保持各自职责。裁剪重编码可能因 HTML 转义膨胀，故其输出仍须通过 JSON 安全门。
 - BlockReceipts 复用逐条 receipt 准入已验证的 canonical bytes；保持 null、列表形状、请求、逐条完整验证与绑定的原顺序，成功后才编码数组。整列表的大小和深度由 coordinator 的 `RejectUnsafeJSON` 前置安全门保护；逐条检查不替代整列表检查，不再保留重复准备的 raw Admit／Encode 适配器。
 - 两路共用聚类、排序、裁定、verdict 与提交内核；raw finish 保留 encoder 声明门，canonical 直接提交已验证结果。
-- 编译只允许 Strict + canonical-bytes 的 CanonicalRead；独立 Normalize 保留，raw Encode／Admit 必须为空。Block 方法尚未声明 processor；CallRevert、Median、Local 不直接套用此 seam；无 Admit 方法不能凭空补空 hook 改写错误阶段。
+- 编译只允许 Strict + canonical-bytes 的 CanonicalRead；独立 Normalize 保留，raw Encode 必须为空。CallRevert、Median、Local 保留其语义入口；Forward／pending 的选择不依赖候选聚类来授予 agreement。
+
+### 读取内存所有权与诊断
+
+read 的长期成员状态仅由冻结顺序的 `[]memberSlot` 拥有。收包后在单个处理槽内完成 JSON 安全、方法处理、参考绑定及有界扩展提取；默认路径随后释放原体。adjudication 的 CandidateTable 按 SHA-256 与长度选桶、按字节相等去重，仅共享规范正文；逐源证据保持原来源。公开交付复制获选正文，临时 resolver／event 投影视图不再另持平行状态。
+
+主流程分 Prepare、Observe、Finalize 三个所有权阶段，准备阶段内部仍保持 Prepare → Reference → PrepareWithReference → FreezeParams 的严格顺序。纯候选评价不调用方法 hook；早停须保证代表源此前的成员已完成，随后冻结观察，末位 I/O 只负责清理和健康结算。规范处理通过后统一使用 InterpretationValidated，旧 Admitted 中间态退出。
+
+默认字段观察只保留每源封顶扩展及 Incomplete 标记，未知／截断按内存设计 §2.1 保守发布。完整 Core 拼写诊断通过内部显式选项启用，独立于业务正确性。fieldprojection 拥有标准字段表；adjudication 只消费分类能力并做纯投票，不能反向依赖 methods、pool 或 runtime。
+
+统一 Client 预算的具体账本由 runtime 拥有，方法成本由方法／对象 owner 声明，read 只负责调用生命周期内的持有和归还，transport 执行读取上限。当前账本接线和全路径门禁仍在实施，不能视为已发布的硬预算保证；参见 [目标合同](client-memory-budget.md)。
 
 ## 4. 后续整体优化的设计标准
 

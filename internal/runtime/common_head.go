@@ -73,7 +73,7 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 				emission.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationRejected, Cause: decodeErr}
 			} else {
 				r.tips[emission.Src.ID()], r.objects[node.Hash] = node, node
-				emission.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationAdmitted}
+				emission.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationValidated}
 			}
 		}
 		r.emissions[index] = emission

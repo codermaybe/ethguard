@@ -100,6 +100,13 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 	if plan.Canonical != nil {
 		state.processorRoute = plan.Canonical.Process
 		state.canonicalResolver = plan.Canonical.Resolver
+	} else if !state.forwarded() && !state.pendingLocal {
+		if saved := adjudication.CanonicalReadFor(plan.Resolver); saved != nil {
+			state.processorRoute = saved.Process
+			state.canonicalResolver = saved.Resolver
+		} else {
+			state.callResolver, _ = plan.Resolver.(adjudication.ProcessedCallResolver)
+		}
 	}
 	// The per-source stage reads the wire's semantic JSON once, shared
 	// read-only across sources. Keep numeric tokens exact rather than
@@ -107,7 +114,7 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 	// prepared for plan queries. A plan with a processor needs the same view
 	// even without an admission hook — the processor receives the identical
 	// semantic request the wire and Decision.Prepared carry.
-	if state.plan.Admit != nil || state.processorRoute != nil || state.plan.Read != nil || state.plan.Bind != nil {
+	if state.processorRoute != nil || state.plan.Read != nil || state.plan.Bind != nil {
 		state.admissionRequest = rpc.Request{Method: prepared.Method}
 		if refOK && plan.Reference.HashMethod != "" {
 			state.admissionRequest.Method = plan.Reference.HashMethod

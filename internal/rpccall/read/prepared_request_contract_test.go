@@ -41,13 +41,14 @@ func TestPreparedPendingRouteStaysFrozenAfterPrepare(t *testing.T) {
 	}
 	pendingObject := map[string]any{"blockNumber": "pending"}
 	var mutated sync.Once
-	plan.Admit = func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (json.RawMessage, error) {
+	plan.Resolver = nil
+	plan.Canonical = &adjudication.CanonicalRead{Resolver: adjudication.CanonicalStrict("probe"), Process: func(_ context.Context, _ rpc.Request, raw json.RawMessage, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 		// Runs after preparation and collection, before resolution: the Go
 		// map is still the caller's object, but the invocation's pending
 		// fact and the wire bytes were frozen long before this write.
 		mutated.Do(func() { pendingObject["blockNumber"] = "latest" })
-		return nil, nil
-	}
+		return adjudication.NewCanonicalResult(raw, nil)
+	}}
 	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}))
 	decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", pendingObject}})
 	if aggErr != nil {
@@ -249,9 +250,10 @@ func TestUnencodableElementKeepsZeroFanOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan.Admit = func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (json.RawMessage, error) {
-		return nil, nil
-	}
+	plan.Resolver = nil
+	plan.Canonical = &adjudication.CanonicalRead{Resolver: adjudication.CanonicalStrict("probe"), Process: func(_ context.Context, _ rpc.Request, raw json.RawMessage, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+		return adjudication.NewCanonicalResult(raw, nil)
+	}}
 	agg := New(p, mustMajorityRule(t), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}))
 	decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", json.RawMessage(`{"blockNumber":`)}})
 	if !errors.Is(aggErr, rpc.ErrInvalidRequest) || decision.Status != rpc.Unknown {

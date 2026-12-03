@@ -1,9 +1,13 @@
-# Aggregator
+# Read orchestration
 
-This module owns one invocation's orchestration between collection and the compiled rpcengine.ReadPlan. It freezes membership, prepares and snapshots requests, establishes any required reference, collects responses, runs raw admission or the frozen canonical processor route, resolves outcomes, and assembles faults, projection, material, health and one decision event.
+This module owns one invocation between the source pool and its compiled `adjudication.ReadPlan`. It freezes membership, prepares and snapshots requests, establishes the required reference, gathers and admits source results, then finalizes and projects one decision. The preparation stage preserves Prepare → Reference → PrepareWithReference → FreezeParams order.
 
-Prepared wire parameters and Decision.Prepared agree byte for byte. Admission reads a frozen semantic request with json.Number values, so caller marshalers and numeric conversion cannot make validation observe a different request. Canonical observations retain original source records while carrying immutable processed values separately.
+One `[]memberSlot` in frozen member order owns the source state. A single processing slot covers JSON validation, method processing, same-source binding and bounded extension extraction. Default canonical execution then replaces the original successful result body with the shared immutable canonical value. Communication facts and method judgments survive this replacement; per-source provenance stays independent. Protocol errors retain the error capabilities and data required by their contract and are a separate retention cost.
 
-The aggregator does not interpret Ethereum schemas or fields, own connection lifecycle, choose a second quorum algorithm or re-run raw hooks on canonical failures. Internal processor contract errors are distinct from provider faults; all exit paths retain final health accounting and cleanup responsibilities.
+`Decision.Prepared` and the wire parameters borrow the same immutable frozen snapshot. Admission reads its semantic JSON with `json.Number`, so caller marshalers and numeric conversion cannot make validation observe a different request. Explicit source capture and full Core diagnostics have separate retention contracts; ordinary reads retain only bounded extension samples.
 
-The complete current flow and route contract live in [module topology](../../docs/design/codebase-topology.md). [Method contracts](../../docs/design/method-contracts.md) own semantics and thresholds; [verification](../../docs/design/method-verification-pipeline.md) owns route comparisons and evidence. Implementation optimization waits for the documentation checkpoint and must not transfer orchestration complexity into method owners.
+Incremental evaluation consumes saved results without running method hooks or constructing delivery bodies again. Early completion freezes votes, representative selection and field observations. Remaining I/O is joined for cleanup, truthful attempt metadata and independent health settlement before final delivery.
+
+The aggregator does not interpret Ethereum schemas, own connections, choose another quorum algorithm or retry raw hooks after canonical failure. Internal processor errors remain distinct from provider faults.
+
+See [module topology](../../../docs/design/codebase-topology.md), [method contracts](../../../docs/design/method-contracts.md) and [verification](../../../docs/design/method-verification-pipeline.md) for the complete contracts.

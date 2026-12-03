@@ -27,13 +27,12 @@ func getLogsSpec() MethodSpec {
 		Method:                 MethodGetLogs,
 		Resolver:               ResolverStrict,
 		Normalize:              normalizeLogs,
-		Encode:                 logobject.Encode,
+		ProcessCanonical:       processLogs,
 		KeySource:              adjudication.RuleKeyCanonicalBytes,
 		CompareKind:            adjudication.RuleCompareMethodSpecific,
 		Reference:              ReferenceSpec{Kind: ReferenceShapeHeightFieldsAt, ParamPos: 0, Fields: []string{"fromBlock", "toBlock"}},
 		Pending:                PendingSpec{Mode: PendingRefuse, Pos: 0},
 		Prepare:                func(_ context.Context, req rpc.Request) (rpc.Request, error) { return req, validateLogRequest(req) },
-		Admit:                  admitLogs,
 		Read:                   readLogsOnReference,
 		ObservationProjectorID: ProjectorLogs,
 	}
@@ -46,11 +45,12 @@ func getLogsDescriptor() MethodDescriptor {
 	}
 }
 
-func admitLogs(_ context.Context, req rpc.Request, value json.RawMessage, _ rpc.AdmissionCaller) (json.RawMessage, error) {
-	if err := validateLogsResponse(req, value); err != nil {
-		return nil, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
+func processLogs(_ context.Context, req rpc.Request, value json.RawMessage, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	canonical, err := logobject.PrepareResponse(req, value)
+	if err != nil {
+		return adjudication.CanonicalResult{}, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
 	}
-	return nil, nil
+	return adjudication.NewCanonicalResult(canonical, nil)
 }
 
 // This file is the Log object slice: Log validation (requiredness) and the

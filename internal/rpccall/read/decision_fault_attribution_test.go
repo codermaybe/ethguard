@@ -28,6 +28,8 @@ import (
 
 type failingProjector struct{}
 
+func (failingProjector) IsCorePath(string) bool { return true }
+
 func (failingProjector) ProjectObservation(json.RawMessage, adjudication.Evaluation) (rpc.ExtensionSet, error) {
 	return rpc.ExtensionSet{}, errors.New("projection: no extension accepted")
 }
@@ -178,7 +180,7 @@ func TestPartialSuccessAttribution(t *testing.T) {
 func TestCorroboratedResolveCarriesDiagnosticsWithoutFaults(t *testing.T) {
 	agg, _ := faultAggregator(t, eventPolicy(adjudication.WithRPCErrorBodies()), true, func(i int, node *rpctest.Node) {
 		node.Return("m", "v1")
-	})
+	}, WithFullCoreDiagnostics())
 	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})
 	if err != nil || decision.Status != rpc.Corroborated {
 		t.Fatalf("expected a corroborated decision, got %+v %v", decision.Status, err)
@@ -278,6 +280,10 @@ type recordingEvaluationProjector struct {
 	calls      int
 }
 
+func (p *recordingEvaluationProjector) IsCorePath(path string) bool {
+	return p.delegate.(adjudication.ExtensionClassifier).IsCorePath(path)
+}
+
 func (p *recordingEvaluationProjector) ProjectObservation(value json.RawMessage, evaluation adjudication.Evaluation) (rpc.ExtensionSet, error) {
 	p.calls++
 	p.evaluation = evaluation
@@ -289,7 +295,7 @@ func TestCustomProjectorReceivesCompleteAcceptedEvaluation(t *testing.T) {
 	plan := adjudication.ReadPlan{Method: "m", Resolver: adjudication.Strict(rpc.CanonicalJSON), ProjectorID: "custom"}
 	agg, _ := faultAggregator(t, plan.Resolver, true, func(_ int, node *rpctest.Node) {
 		node.ReturnRaw("m", json.RawMessage(`{"known":1,"vendor":2}`))
-	}, WithPlans(map[string]adjudication.ReadPlan{"m": plan}), WithProjectors(map[string]adjudication.ObservationProjector{"custom": projector}))
+	}, WithFullCoreDiagnostics(), WithPlans(map[string]adjudication.ReadPlan{"m": plan}), WithProjectors(map[string]adjudication.ObservationProjector{"custom": projector}))
 	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})
 	if err != nil || decision.Status != rpc.Corroborated || projector.calls != 1 {
 		t.Fatalf("custom projector call = %d, decision = %+v, error = %v", projector.calls, decision, err)
@@ -331,7 +337,8 @@ func TestEmptyLogsRetainsAcceptedRootBeforeStandardProjection(t *testing.T) {
 		members[i] = pool.Member{Name: fmt.Sprintf("source-%d", i), URL: nodes[i].URL()}
 	}
 	p := collectedResponsePool(t, 0, methods.MethodGetLogs, members, nil)
-	agg := New(p, mustMajorityRule(t), WithPlans(map[string]adjudication.ReadPlan{methods.MethodGetLogs: plan}), WithProjectors(map[string]adjudication.ObservationProjector{plan.ProjectorID: projector}))
+	// The root Core leaf is a full-diagnostics assertion; default reads omit it.
+	agg := New(p, mustMajorityRule(t), WithFullCoreDiagnostics(), WithPlans(map[string]adjudication.ReadPlan{methods.MethodGetLogs: plan}), WithProjectors(map[string]adjudication.ObservationProjector{plan.ProjectorID: projector}))
 	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: methods.MethodGetLogs, Params: []any{map[string]any{"blockHash": "0x" + strings.Repeat("11", 32)}}})
 	if err != nil || decision.Status != rpc.Corroborated || string(decision.Value) != `[]` {
 		t.Fatalf("empty logs result = %+v / %v", decision, err)

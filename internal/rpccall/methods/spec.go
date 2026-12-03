@@ -48,11 +48,6 @@ const (
 // See docs/design/codebase-topology.md.
 type ReferenceSpec = adjudication.ReferenceSpec
 
-// AdmissionFunc is the method-owned raw-response admission hook.
-// On success, the returned bytes are optional admission evidence, not a
-// replacement result. On error, the coordinator ignores the returned bytes.
-type AdmissionFunc = func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (json.RawMessage, error)
-
 // Observation projector IDs. A spec declares the projection family its read
 // belongs to by business identity, not by method name: two methods sharing
 // one observation shape share one ID, and the runtime binds what each ID
@@ -93,7 +88,8 @@ type MethodSpec struct {
 
 	Resolver ResolverKind
 
-	// Normalize is the comparison-key function; Encode, when set, is the
+	// Normalize is the standalone comparison-key function. Canonical execution
+	// exposes it for diagnostics without invoking it. Encode, when set, is the
 	// canonical value encoder. KeySource is the frozen three-state
 	// declaration (rpc.RuleKeyCanonicalBytes | rpc.RuleKeyNormalizer | ""):
 	// canonical-bytes pairs with WithCanonicalValue, normalizer-with-encoder
@@ -108,14 +104,13 @@ type MethodSpec struct {
 	Reference ReferenceSpec
 	Pending   PendingSpec
 
-	// Prepare runs before reference establishment; Admit runs on a collected
-	// source response with the same-source caller. The pipeline fixes their order.
+	// Prepare runs before reference establishment. Canonical processing owns
+	// collected response admission and same-source dependency checks.
 	Prepare func(context.Context, rpc.Request) (rpc.Request, error)
-	Admit   AdmissionFunc
 
 	// ProcessCanonical selects the processed-only execution contract. It
-	// requires Strict and canonical-bytes, excludes Admit/Encode and pending
-	// local observation, and leaves Normalize independently available.
+	// requires Strict and canonical-bytes, excludes raw Encode, preserves
+	// the pending declaration, and leaves Normalize independently available.
 	ProcessCanonical adjudication.CanonicalProcessor
 
 	// ObservationProjectorID names the runtime-bound projector; the spec
@@ -142,12 +137,4 @@ func PlanFor(method string) (adjudication.ReadPlan, error) {
 		return adjudication.ReadPlan{}, fmt.Errorf("methods: %s is not a registered read method", method)
 	}
 	return CompilePlan(spec)
-}
-
-// CompileResolver assembles one spec's resolver with explicit strict options
-// — the same assembly CompilePlan runs. The establishment algorithms keep
-// their own threshold formulas by recorded decision, so they compile the
-// head resolver directly instead of riding the plan's defaults.
-func CompileResolver(spec MethodSpec, opts []adjudication.StrictOption) (adjudication.Resolver, error) {
-	return assembleResolver(spec, opts)
 }

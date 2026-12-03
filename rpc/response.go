@@ -40,18 +40,17 @@ const (
 )
 
 // InterpretationState describes method processing, independently of the
-// protocol answer. Admitted only means the method's admission check ran and
-// passed; normalization/encoding may still reject it during resolution.
+// protocol answer. Validated means the complete method checks and canonical
+// processing succeeded; grouping never re-runs an earlier admission phase.
 type InterpretationState uint8
 
 const (
 	InterpretationUnassessed InterpretationState = iota
-	InterpretationAdmitted
 	InterpretationRejected
 	// InterpretationExcluded is a valid answer outside a local candidate selection.
 	InterpretationExcluded
 	InterpretationInternalFailure
-	// InterpretationValidated means the resolver completed its method checks.
+	// InterpretationValidated means the method completed its semantic checks.
 	InterpretationValidated
 )
 
@@ -139,7 +138,7 @@ func validateResponseFacts(x Exchange, kind AnswerKind, method Interpretation) e
 			return invalid()
 		}
 	}
-	if (method.State == InterpretationAdmitted || method.State == InterpretationValidated) && method.Cause != nil {
+	if method.State == InterpretationValidated && method.Cause != nil {
 		return invalid()
 	}
 	if (method.State == InterpretationRejected || method.State == InterpretationExcluded || method.State == InterpretationInternalFailure) && method.Cause == nil {

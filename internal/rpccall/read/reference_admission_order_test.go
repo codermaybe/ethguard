@@ -5,9 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
@@ -43,47 +42,50 @@ func TestMalformedCandidateCannotStartReferenceDependencies(t *testing.T) {
 	}
 }
 
-func TestCanceledMinorityBindingRecordsDecisionCompletion(t *testing.T) {
+// With D=1 an active binding owns processing until it exits. Cancellation must
+// release that dependency and join it before the incomplete result is returned.
+func TestSerialBindingCallerCancellationJoinsDependency(t *testing.T) {
 	const method = methods.MethodGetTransactionReceipt
 	nodes, p := probeNodes(t, "0x1", 3)
-	header, hash := frozenAdmissionBlock(t, "valid")
-	entered := make(chan struct{})
-	var once sync.Once
-	for i, node := range nodes {
+	_, hash := frozenAdmissionBlock(t, "valid")
+	capture := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1 << 20})
+	ctx, cancel := context.WithCancel(sourcecapture.WithCollector(t.Context(), capture))
+	defer cancel()
+	var started, exited atomic.Int32
+	for _, node := range nodes {
 		node.ReturnRaw(method, json.RawMessage(`null`))
 		node.Handle("eth_getBlockByNumber", func(call rpctest.Call) (any, error) {
-			if i == 0 {
-				once.Do(func() { close(entered) })
-				<-call.Context.Done()
-				return nil, call.Context.Err()
-			}
-			select {
-			case <-entered:
-				return header, nil
-			case <-call.Context.Done():
-				return nil, call.Context.Err()
-			}
+			started.Add(1)
+			defer exited.Add(1)
+			cancel()
+			<-call.Context.Done()
+			return nil, call.Context.Err()
 		})
 	}
 	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: hash.Hex(), Height: 1, Status: rpc.Corroborated}}
 	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{method: planFor(t, method)}))
-	capture := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1 << 20})
-	ctx, cancel := context.WithTimeout(sourcecapture.WithCollector(t.Context(), capture), 2*time.Second)
-	defer cancel()
 	decision, err := agg.Aggregate(ctx, rpc.Request{Method: method, Params: []any{hash.Hex()}})
-	if err != nil || decision.Status != rpc.Corroborated || ctx.Err() != nil || len(decision.SourceFaults) != 0 {
-		t.Fatalf("locally canceled minority changed decision: %+v err=%v ctx=%v", decision, err, ctx.Err())
+	if err == nil || ctx.Err() == nil || len(decision.Value) != 0 || len(decision.Support) != 0 {
+		t.Fatalf("incomplete binding published a candidate: %+v err=%v ctx=%v", decision, err, ctx.Err())
+	}
+	// The client joins its dependency call; the server independently observes
+	// its canceled request. Closing nodes joins their handlers before checking.
+	for _, node := range nodes {
+		node.Close()
+	}
+	if started.Load() != 1 || exited.Load() != 1 {
+		t.Fatalf("dependency work did not exit once: %d/%d", started.Load(), exited.Load())
 	}
 	stages := make(map[string]bool)
 	for _, raw := range capture.Snapshot().Raw {
-		if strings.Contains(raw.Error, context.Canceled.Error()) {
-			t.Fatalf("normal completion looked like caller cancellation: %+v", raw)
-		}
 		if raw.Error == rpc.ErrDecisionComplete.Error() {
+			t.Fatalf("caller cancellation became early completion: %+v", raw)
+		}
+		if strings.Contains(raw.Error, context.Canceled.Error()) {
 			stages[raw.Stage] = true
 		}
 	}
 	if !stages["dependency"] || !stages["admission"] {
-		t.Fatalf("missing local completion explanation in capture: %v", stages)
+		t.Fatalf("missing dependency/admission cancellation: %v", stages)
 	}
 }

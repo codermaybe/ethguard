@@ -15,21 +15,6 @@ import (
 // is what observability events name as the establishment call's method.
 const anchorMethodName = "anchor"
 
-// headAnchorPolicy is the strict head policy for reference establishment: it
-// preserves the winning source's spelling in the decision value (the anchor
-// evidence keeps the source's own wire form; the request path lowercases the
-// derived hash separately). Reference admissibility is checked against the
-// invocation's purpose and frozen basis after the round has formed evidence.
-type headAnchorPolicy struct {
-	resolver adjudication.CorroboratingResolver
-}
-
-func (p headAnchorPolicy) ResolveCorroborated(c adjudication.Corroboration, obs []rpc.Observation) (adjudication.Outcome, error) {
-	d, err := p.resolver.ResolveCorroborated(c, obs)
-	d.Decision = restoreAnchorSourceValue(d.Decision, obs)
-	return d, err
-}
-
 // Anchor comparison uses the canonical head encoder, but the anchor decision
 // is an internal reference observation and must preserve the winning source's
 // wire spelling. The request path lowercases the derived hash separately.

@@ -91,13 +91,7 @@ func transactionPreparationAggregator(b *testing.B, p *pool.Pool, counts *prepar
 	if !ok {
 		b.Fatal("eth_getTransactionByHash is not registered")
 	}
-	if spec.Admit != nil {
-		original := spec.Admit
-		spec.Admit = func(ctx context.Context, req rpc.Request, value json.RawMessage, caller rpc.AdmissionCaller) (json.RawMessage, error) {
-			counts.admit.Add(1)
-			return original(ctx, req, value, caller)
-		}
-	}
+
 	if spec.Encode != nil {
 		original := spec.Encode
 		spec.Encode = func(value json.RawMessage) (json.RawMessage, error) {

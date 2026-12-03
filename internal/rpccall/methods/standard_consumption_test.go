@@ -67,12 +67,12 @@ func TestRegisteredStandardConsumption(t *testing.T) {
 		fixtures[method] = standardConsumerCase{valid: json.RawMessage(`"0x00AB"`), invalid: json.RawMessage(`"0x0"`), compatibility: codec.CompatLowerPrefixHexCase, scope: "complete success result; call RPC errors remain a separate outcome contract"}
 	}
 	fixtures[MethodGetStorageAt] = standardConsumerCase{valid: json.RawMessage(`"0x` + strings.Repeat("AB", 32) + `"`), invalid: json.RawMessage(`"0x00"`), compatibility: codec.CompatLowerPrefixHexCase, scope: "complete generated DATA root plus 32-byte method bound"}
-	fixtures[MethodFeeHistory] = standardConsumerCase{valid: json.RawMessage(`{"oldestBlock":"0X1","baseFeePerGas":["0X1","0x2"],"gasUsedRatio":[0.5],"reward":null}`), invalid: json.RawMessage(`{"oldestBlock":"0x1","baseFeePerGas":["0x1"],"gasUsedRatio":null}`), compatibility: "fee-history-members-v1; " + codec.CompatWireHexCase, scope: "complete generated root after optional-null/member compatibility; range/ratio rules additional"}
+	fixtures[MethodFeeHistory] = standardConsumerCase{request: rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(1), "latest", []float64{}}}, valid: json.RawMessage(`{"oldestBlock":"0X1","baseFeePerGas":["0X1","0x2"],"gasUsedRatio":[0.5],"reward":null}`), invalid: json.RawMessage(`{"oldestBlock":"0x1","baseFeePerGas":["0x1"],"gasUsedRatio":null}`), compatibility: "fee-history-members-v1; " + codec.CompatWireHexCase, scope: "complete generated root after optional-null/member compatibility; range/ratio rules additional"}
 	fixtures[MethodCreateAccessList] = standardConsumerCase{valid: json.RawMessage(`{"ACCESSLIST":[],"gasUsed":null,"error":null}`), invalid: json.RawMessage(`{"accessList":[],"gasUsed":"0x01"}`), compatibility: "access-list-members-v1; " + codec.CompatWireHexCase, scope: "complete generated root after field construction; accessList additionally required"}
 	fixtures[MethodSyncing] = standardConsumerCase{valid: json.RawMessage(`false`), invalid: json.RawMessage(`true`), compatibility: "syncing-object-projection-v1", scope: "complete generated method root"}
 	fixtures[MethodSimulateV1] = standardConsumerCase{valid: json.RawMessage(`[]`), invalid: json.RawMessage(`null`), compatibility: "simulate-result-projection-v1", scope: "complete generated method root; business execution is not inferred"}
 	log := json.RawMessage(`{"address":"0x` + strings.Repeat("a", 40) + `","topics":[],"data":"0x00AB","blockNumber":"0X1","transactionHash":"0x` + strings.Repeat("1", 64) + `","transactionIndex":"0x0","blockHash":"0x` + strings.Repeat("2", 64) + `","logIndex":"0x0","removed":false,"blockTimestamp":null}`)
-	fixtures[MethodGetLogs] = standardConsumerCase{valid: append(append(json.RawMessage{'['}, log...), ']'), invalid: json.RawMessage(`[null]`), compatibility: "log-members-v1; " + codec.CompatWireHexCase, scope: "complete Log constructors and result array; method-required inclusion fields additional"}
+	fixtures[MethodGetLogs] = standardConsumerCase{request: rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{}}}, valid: append(append(json.RawMessage{'['}, log...), ']'), invalid: json.RawMessage(`[null]`), compatibility: "log-members-v1; " + codec.CompatWireHexCase, scope: "complete Log constructors and result array; method-required inclusion fields additional"}
 	for _, method := range []string{MethodGetBlockByHash, MethodGetBlockByNumber} {
 		valid := first(method)
 		var fields map[string]json.RawMessage
@@ -84,7 +84,16 @@ func TestRegisteredStandardConsumption(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		fixtures[method] = standardConsumerCase{valid: valid, invalid: invalid, compatibility: "block-header-body-projection-v1", scope: "complete Block on full-object route; minimal reference reads and header-only reads retain separate explicit contracts"}
+		var reference string
+		if err := json.Unmarshal(fields["hash"], &reference); err != nil {
+			t.Fatal(err)
+		}
+		if method == MethodGetBlockByNumber {
+			if err := json.Unmarshal(fields["number"], &reference); err != nil {
+				t.Fatal(err)
+			}
+		}
+		fixtures[method] = standardConsumerCase{request: rpc.Request{Method: method, Params: []any{reference, false}}, valid: valid, invalid: invalid, compatibility: "block-header-body-projection-v1", scope: "complete Block on full-object route; minimal reference reads and header-only reads retain separate explicit contracts"}
 	}
 	tx := sampleResults(t, "block-receipt-tx", "tx-one")[0]
 	var txFields struct{ Hash, BlockHash, TransactionIndex string }

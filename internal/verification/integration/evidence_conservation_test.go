@@ -177,9 +177,11 @@ func TestVerificationEvidenceNestedDeclaredHashBinding(t *testing.T) {
 	transactions := t09SetNestedField(t, fieldOf(t, block, "transactions"), 0, "hash", tampered)
 	payload := t09SetField(t, block, "transactions", transactions)
 	fleet := t09NewFleet(t, 3)
-	fleet.nodes[0].ReturnRaw(methods.MethodGetBlockByHash, block)
+	// The invalid source precedes the representative in frozen order, so it
+	// must be assessed before a representative-stable majority can finish.
+	fleet.nodes[0].ReturnRaw(methods.MethodGetBlockByHash, payload)
 	fleet.nodes[1].ReturnRaw(methods.MethodGetBlockByHash, block)
-	fleet.nodes[2].ReturnRaw(methods.MethodGetBlockByHash, payload)
+	fleet.nodes[2].ReturnRaw(methods.MethodGetBlockByHash, block)
 	decision, err := callDecision(fleet.client.Call(fleet.context(t), "eth_getBlockByHash", hash, true))
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +189,7 @@ func TestVerificationEvidenceNestedDeclaredHashBinding(t *testing.T) {
 	if decision.Status != rpc.Corroborated || len(decision.Support) != 2 || len(decision.Faults) != 1 {
 		t.Fatalf("decision = %+v", decision)
 	}
-	t09AssertSourceAbsent(t, methods.MethodGetBlockByHash, fleet.names[2], decision.Support, decision.Reject)
+	t09AssertSourceAbsent(t, methods.MethodGetBlockByHash, fleet.names[0], decision.Support, decision.Reject)
 	if !strings.Contains(decision.Faults[0].Error(), "hash does not match signed payload") {
 		t.Fatalf("wrong fault: %v", decision.Faults)
 	}

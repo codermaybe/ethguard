@@ -23,6 +23,10 @@ func validateJSONChecked(value json.RawMessage) error {
 	if err := json.Unmarshal(value, &obj); err != nil || obj == nil {
 		return fmt.Errorf("expected an object")
 	}
+	return validateFields(obj)
+}
+
+func validateFields(obj map[string]json.RawMessage) error {
 	for _, field := range []string{"address", "topics", "data", "blockNumber", "transactionHash", "transactionIndex", "blockHash", "logIndex", "removed"} {
 		if raw, ok := obj[field]; !ok || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 			return fmt.Errorf("missing %s", field)
@@ -127,6 +131,13 @@ func EncodeOneJSONChecked(value json.RawMessage) (ethapi.Log, error) {
 	if err := validateJSONChecked(value); err != nil {
 		return ethapi.Log{}, err
 	}
+	return encodeAdmittedJSONChecked(value)
+}
+
+// encodeAdmittedJSONChecked requires exact-key admission and JSON safety for
+// these unchanged bytes. It preserves the separate, ordered alias matching
+// and optional timestamp checks without repeating admission.
+func encodeAdmittedJSONChecked(value json.RawMessage) (ethapi.Log, error) {
 	var raw struct {
 		Address          json.RawMessage   `json:"address"`
 		Topics           []json.RawMessage `json:"topics"`

@@ -187,3 +187,6 @@ func NewSchemaProjector(method string) (adjudication.ObservationProjector, error
 func ScalarStandardProjector() adjudication.ObservationProjector {
 	return NewStandardProjector([]StandardField{{Path: "", Required: true}})
 }
+
+// IsCorePath classifies a leaf before bounded extension extraction retains it.
+func (p standardProjector) IsCorePath(path string) bool { return p.matchesPath(path) }

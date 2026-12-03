@@ -270,7 +270,7 @@ type receiptRouteRun struct {
 
 // receiptRouteAggregate builds one fresh pool over the shared scripted
 // members, runs the real coordinator once, and captures material and health.
-func receiptRouteAggregate(t *testing.T, plan adjudication.ReadPlan, members []pool.Member, req rpc.Request, mode rpc.CorroborationMode, floor int) receiptRouteRun {
+func receiptRouteAggregate(t *testing.T, plan adjudication.ReadPlan, members []pool.Member, req rpc.Request, mode rpc.CorroborationMode, floor int, options ...Option) receiptRouteRun {
 	t.Helper()
 	// This fixture owns canonical evidence and accounting. Reference and
 	// inclusion binding have independent runtime/integration witnesses.
@@ -282,7 +282,8 @@ func receiptRouteAggregate(t *testing.T, plan adjudication.ReadPlan, members []p
 		t.Fatal(err)
 	}
 	recorder := &captureRecorder{}
-	agg := New(p, shared, WithRecorder(recorder), WithPlans(map[string]adjudication.ReadPlan{req.Method: plan}), WithProjectors(map[string]adjudication.ObservationProjector{methods.ProjectorReceipt: receiptRouteProjector(t)}))
+	opts := []Option{WithRecorder(recorder), WithPlans(map[string]adjudication.ReadPlan{req.Method: plan}), WithProjectors(map[string]adjudication.ObservationProjector{methods.ProjectorReceipt: receiptRouteProjector(t)})}
+	agg := New(p, shared, append(opts, options...)...)
 	collector := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1 << 20})
 	ctx := sourcecapture.WithCollector(context.Background(), collector)
 	decision, err := agg.Aggregate(ctx, req)
@@ -308,10 +309,10 @@ func receiptRouteAggregate(t *testing.T, plan adjudication.ReadPlan, members []p
 }
 
 // receiptRouteExecute runs one production invocation over scripted sources.
-func receiptRouteExecute(t *testing.T, bodies []json.RawMessage, requestHash string, mode rpc.CorroborationMode, floor int) receiptRouteRun {
+func receiptRouteExecute(t *testing.T, bodies []json.RawMessage, requestHash string, mode rpc.CorroborationMode, floor int, options ...Option) receiptRouteRun {
 	t.Helper()
 	members, nodes := receiptRouteNodes(t, bodies)
-	run := receiptRouteAggregate(t, receiptRouteCompiledPlan(t), members, receiptRouteRequest(requestHash), mode, floor)
+	run := receiptRouteAggregate(t, receiptRouteCompiledPlan(t), members, receiptRouteRequest(requestHash), mode, floor, options...)
 	assertReceiptRouteRequests(t, nodes, 1, requestHash)
 	return run
 }
@@ -320,12 +321,12 @@ func receiptRouteExecute(t *testing.T, bodies []json.RawMessage, requestHash str
 func receiptRouteSourceByIndex(index int) string { return fmt.Sprintf("src-%d", index) }
 
 // TestReceiptCanonicalRouteSpellings folds case and member order into one
-// canonical value and reports three supporters.
+// canonical value and reports all three supporters under explicit unanimity.
 func TestReceiptCanonicalRouteSpellings(t *testing.T) {
 	valid := receiptRouteFixture(t)
 	self := receiptRouteHash(t, valid)
 	bodies := []json.RawMessage{valid, receiptRouteFoldHex(t, valid), receiptRouteReorder(t, valid)}
-	candidate := receiptRouteExecute(t, bodies, self, rpc.CorroborationMajority, 2)
+	candidate := receiptRouteExecute(t, bodies, self, rpc.CorroborationUnanimity, 2)
 	if candidate.decision.Status != rpc.Corroborated {
 		t.Fatalf("status = %v", candidate.decision.Status)
 	}
@@ -354,7 +355,7 @@ func TestReceiptCanonicalRouteSpellings(t *testing.T) {
 func TestReceiptCanonicalRouteNull(t *testing.T) {
 	null := json.RawMessage(`null`)
 	bodies := []json.RawMessage{null, null, null}
-	candidate := receiptRouteExecute(t, bodies, "0x"+strings.Repeat("11", 32), rpc.CorroborationMajority, 2)
+	candidate := receiptRouteExecute(t, bodies, "0x"+strings.Repeat("11", 32), rpc.CorroborationUnanimity, 2)
 	if candidate.decision.Status != rpc.Corroborated || string(candidate.decision.Value) != "null" {
 		t.Fatalf("null = %s status %v", candidate.decision.Value, candidate.decision.Status)
 	}
@@ -383,7 +384,7 @@ func TestReceiptCanonicalRouteDissent(t *testing.T) {
 	for _, item := range cases {
 		t.Run(item.name, func(t *testing.T) {
 			bodies := []json.RawMessage{valid, valid, item.other}
-			candidate := receiptRouteExecute(t, bodies, self, rpc.CorroborationMajority, 2)
+			candidate := receiptRouteExecute(t, bodies, self, rpc.CorroborationMajority, 2, WithFullCoreDiagnostics())
 			if candidate.decision.Status != rpc.Corroborated {
 				t.Fatalf("status = %v", candidate.decision.Status)
 			}
@@ -424,7 +425,7 @@ func TestReceiptCanonicalRouteDenominator(t *testing.T) {
 func TestReceiptCanonicalRouteIdenticalMinorityRemainsResidual(t *testing.T) {
 	valid := receiptRouteFixture(t)
 	bad := receiptRouteDelete(t, valid, "logs")
-	candidate := receiptRouteExecute(t, []json.RawMessage{valid, valid, bad, bad, bad}, receiptRouteHash(t, valid), rpc.CorroborationMajority, 2)
+	candidate := receiptRouteExecute(t, []json.RawMessage{valid, valid, bad, bad, bad}, receiptRouteHash(t, valid), rpc.CorroborationMajority, 2, WithFullCoreDiagnostics())
 	decision := candidate.decision
 	if !errors.Is(candidate.err, rpc.ErrInsufficientSupport) || decision.Status != rpc.Unknown {
 		t.Fatalf("identical minority status/error = %v/%v", decision.Status, candidate.err)
@@ -472,7 +473,7 @@ func TestReceiptCanonicalRouteTimestampSpellingRemainsDiagnostic(t *testing.T) {
 		return receiptRouteReplace(t, withLog, "logs", string(raw))
 	}
 	lower, upper := withTimestamp("0xab"), withTimestamp("0xAB")
-	candidate := receiptRouteExecute(t, []json.RawMessage{upper, lower, lower}, self, rpc.CorroborationMajority, 2)
+	candidate := receiptRouteExecute(t, []json.RawMessage{upper, lower, lower}, self, rpc.CorroborationMajority, 2, WithFullCoreDiagnostics())
 	if candidate.err != nil || candidate.decision.Status != rpc.Corroborated || len(candidate.decision.Support) != 3 {
 		t.Fatalf("canonical timestamp spellings did not agree: %+v / %v", candidate.decision, candidate.err)
 	}
@@ -519,7 +520,9 @@ func TestReceiptCanonicalRouteBadSources(t *testing.T) {
 	bloomBad := receiptRouteReplace(t, receiptRouteWithLogs(t, valid, self), "logsBloom", `"0x`+strings.Repeat("00", 255)+`01"`)
 	bindingBad := receiptRouteWithLogs(t, valid, other)
 	bodies := []json.RawMessage{valid, valid, valid, bloomBad, bindingBad}
-	candidate := receiptRouteExecute(t, bodies, self, rpc.CorroborationMajority, 2)
+	// This test needs every source judgment; Unanimity waits for all
+	// members while malformed observations remain outside candidate agreement.
+	candidate := receiptRouteExecute(t, bodies, self, rpc.CorroborationUnanimity, 2)
 	if candidate.decision.Status != rpc.Corroborated || len(candidate.decision.Support) != 3 {
 		t.Fatalf("status/support = %v/%d", candidate.decision.Status, len(candidate.decision.Support))
 	}
@@ -593,7 +596,7 @@ func TestReceiptCanonicalRouteProjection(t *testing.T) {
 	extended := receiptRouteReplace(t, valid, "vendorExtension", `"x"`)
 	diagnostic := receiptRouteReplace(t, extended, "diagnosticOnly", `"y"`)
 	bodies := []json.RawMessage{diagnostic, extended, extended}
-	candidate := receiptRouteExecute(t, bodies, self, rpc.CorroborationMajority, 2)
+	candidate := receiptRouteExecute(t, bodies, self, rpc.CorroborationUnanimity, 2)
 	if bytes.Contains(candidate.decision.Value, []byte("vendorExtension")) || bytes.Contains(candidate.decision.Value, []byte("diagnosticOnly")) {
 		t.Fatalf("canonical value retained vendor members: %s", candidate.decision.Value)
 	}
@@ -638,7 +641,7 @@ func TestReceiptCanonicalRouteWorkCounts(t *testing.T) {
 
 	counts := &workCounters{}
 	candidatePlan := instrumentedPlan(t, receiptRouteMethod, counts)
-	candidate := receiptRouteAggregate(t, candidatePlan, members, req, rpc.CorroborationMajority, 2)
+	candidate := receiptRouteAggregate(t, candidatePlan, members, req, rpc.CorroborationUnanimity, 2)
 	assertReceiptRouteRequests(t, nodes, 1, self)
 	if candidate.decision.Status != rpc.Corroborated {
 		t.Fatalf("candidate status = %v", candidate.decision.Status)
@@ -726,7 +729,7 @@ func TestReceiptAdmissionRetainsResponseFacts(t *testing.T) {
 			want rpc.InterpretationState
 		}{
 			{"missing-field", receiptRouteDelete(t, valid, "transactionHash"), rpc.InterpretationRejected},
-			{"null", json.RawMessage(`null`), rpc.InterpretationAdmitted},
+			{"null", json.RawMessage(`null`), rpc.InterpretationValidated},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				members := receiptRouteMembers(t, []json.RawMessage{tc.raw})
@@ -739,16 +742,22 @@ func TestReceiptAdmissionRetainsResponseFacts(t *testing.T) {
 				before := emissions[0].Response
 				plan := receiptRouteCompiledPlan(t)
 				plan.Bind = nil // This witness isolates canonical admission facts.
-				state := &invocationState{ctx: context.Background(), plan: &plan, admissionRequest: req, preparedMethod: req.Method, processorRoute: plan.Canonical.Process, emissions: emissions}
+				state := &invocationState{ctx: context.Background(), plan: &plan, admissionRequest: req, preparedMethod: req.Method, processorRoute: plan.Canonical.Process, slots: slotsFromEmissions(emissions)}
 				New(p, adjudication.Corroboration{Floor: 1}).admitPhase(state)
-				got := state.emissions[0].Response
-				if got.Exchange != before.Exchange || got.Exchange.Progress != rpc.ExchangeCompleted || got.Exchange.HTTPStatus != 200 || got.Answer.Kind != rpc.AnswerResult || string(got.Answer.Result) != string(tc.raw) {
+				got := state.slots[0].Response
+				if got.Exchange != before.Exchange || got.Exchange.Progress != rpc.ExchangeCompleted || got.Exchange.HTTPStatus != 200 || got.Answer.Kind != rpc.AnswerResult {
 					t.Fatalf("admission changed HTTP/protocol facts: %+v", got)
 				}
-				if got.Answer.Interpretation.State != tc.want || got.Validate() != nil {
+				if got.Answer.Interpretation.State != tc.want || answerSummary(got).Validate(got.Exchange) != nil {
 					t.Fatalf("method interpretation = %+v", got.Answer.Interpretation)
 				}
-				if (got.CandidateErr(false) == nil) != (tc.want == rpc.InterpretationAdmitted) {
+				if tc.want == rpc.InterpretationRejected && got.Answer.Result != nil {
+					t.Fatal("rejected body retained")
+				}
+				if tc.want == rpc.InterpretationValidated && string(got.Answer.Result) != string(tc.raw) {
+					t.Fatal("canonical null changed")
+				}
+				if (got.CandidateErr(false) == nil) != (tc.want == rpc.InterpretationValidated) {
 					t.Fatalf("candidate eligibility contradicts method state: %+v", got)
 				}
 			})

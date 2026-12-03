@@ -95,7 +95,7 @@ func validatePlanComposition(spec MethodSpec) error {
 	// canonical bytes requires the strict resolver's cluster/commit kernel,
 	// and a processor beside a different key source would make the declared
 	// key and the processed bytes disagree. Normalize remains independent;
-	// raw admission and encoding cannot coexist with canonical execution.
+	// raw encoding cannot coexist with canonical execution.
 	if spec.ProcessCanonical != nil {
 		if spec.Resolver != ResolverStrict {
 			return fmt.Errorf("methods: %s declares a canonical processor with resolver %q; the processing route requires %q",
@@ -105,7 +105,7 @@ func validatePlanComposition(spec MethodSpec) error {
 			return fmt.Errorf("methods: %s declares a canonical processor with key source %q; the processing route clusters on %q",
 				spec.Method, spec.KeySource, adjudication.RuleKeyCanonicalBytes)
 		}
-		if spec.Encode != nil || spec.Admit != nil || spec.Pending.Mode == PendingObserve {
+		if spec.Encode != nil {
 			return fmt.Errorf("methods: %s mixes canonical processing with raw execution", spec.Method)
 		}
 	}

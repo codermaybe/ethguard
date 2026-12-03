@@ -23,6 +23,8 @@ import (
 // produced.
 type probeProjector struct{ projected int }
 
+func (*probeProjector) IsCorePath(string) bool { return true }
+
 func (p *probeProjector) ProjectObservation(json.RawMessage, adjudication.Evaluation) (rpc.ExtensionSet, error) {
 	p.projected++
 	return rpc.ExtensionSet{}, nil

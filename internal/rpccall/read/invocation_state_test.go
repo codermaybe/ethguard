@@ -42,35 +42,35 @@ func TestInvocationBasisStaysFrozenAcrossRounds(t *testing.T) {
 }
 
 func TestAdmissionDoesNotRejectCanceledOrUnscheduledSources(t *testing.T) {
-	plan := adjudication.ReadPlan{Admit: func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (json.RawMessage, error) {
-		t.Fatal("admission ran without an available response")
-		return nil, nil
-	}}
-	state := &invocationState{ctx: context.Background(), plan: &plan, emissions: []pool.Emission{
+	process := func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+		t.Fatal("processing ran without an available response")
+		return adjudication.CanonicalResult{}, nil
+	}
+	state := &invocationState{ctx: context.Background(), processorRoute: process, slots: slotsFromEmissions([]pool.Emission{
 		{Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeNotStarted, Cause: context.Canceled}}},
 		{Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: context.DeadlineExceeded}}},
-	}}
+	})}
 	(&Aggregator{}).admitPhase(state)
-	for _, emission := range state.emissions {
+	for _, emission := range state.slots {
 		if emission.Response.Answer.Interpretation.State != rpc.InterpretationUnassessed || emission.Response.Answer.Interpretation.Cause != nil {
 			t.Fatalf("absence became method rejection: %+v", emission.Response)
 		}
 	}
 }
 
-func TestCanonicalInternalFailureRetainsProviderAnswer(t *testing.T) {
+func TestCanonicalInternalFailureRetainsFactsAndReleasesBody(t *testing.T) {
 	response := rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`null`)}}
-	state := &invocationState{ctx: context.Background(), emissions: []pool.Emission{{Attempted: true, Response: response}},
+	state := &invocationState{ctx: context.Background(), slots: slotsFromEmissions([]pool.Emission{{Attempted: true, Response: response}}),
 		processorRoute: func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 			return adjudication.CanonicalResult{}, rpc.ErrInvalidCanonicalResult
 		},
 	}
 	(&Aggregator{}).admitPhase(state)
-	got := state.emissions[0].Response
-	if !errors.Is(state.internalFault, rpc.ErrInvalidCanonicalResult) || got.Answer.Interpretation.State != rpc.InterpretationInternalFailure || got.Exchange != response.Exchange || string(got.Answer.Result) != "null" {
+	got := state.slots[0].Response
+	if !errors.Is(state.internalFault, rpc.ErrInvalidCanonicalResult) || got.Answer.Interpretation.State != rpc.InterpretationInternalFailure || got.Exchange != response.Exchange || got.Answer.Result != nil || got.Answer.Kind != rpc.AnswerResult {
 		t.Fatalf("internal failure lost attribution/facts: %+v, %v", got, state.internalFault)
 	}
-	if !attemptClassifier(nil)(state.emissions[0]) {
+	if !attemptClassifier(nil)(state.slots[0].Emission) {
 		t.Fatal("internal canonical failure blamed the provider")
 	}
 }
@@ -98,8 +98,7 @@ func TestResolutionUsesConstructionRuleAndFixedBasis(t *testing.T) {
 					response = rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`1`)}}
 				}
 				emission := pool.Emission{Src: source, Attempted: true, Response: response}
-				state.emissions = append(state.emissions, emission)
-				state.observations = append(state.observations, ObservationFromEmission(emission))
+				state.slots = append(state.slots, memberSlot{Emission: emission})
 			}
 			decision, err := state.resolveValue()
 			if !errors.Is(err, tc.err) || decision.Status != tc.status || decision.Adjudication.Required != tc.required || decision.Adjudication.Basis != 3 {

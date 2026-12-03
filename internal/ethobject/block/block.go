@@ -17,6 +17,16 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
+// MaxUncles bounds dependency count before dispatch. The byte limits are local
+// admission checks after each reply is received and cap retained evidence.
+// They do not bound transport reception or encoding temporaries; bounded
+// dependency calls require separate caller/transport enforcement.
+const (
+	MaxUncles             = 2
+	MaxHeaderBytes        = 16 << 10
+	MaxUncleEvidenceBytes = MaxUncles*MaxHeaderBytes + MaxUncles + 1
+)
+
 type blockWire struct {
 	Hash         *protocol.Hash         `json:"hash"`
 	Transactions []json.RawMessage      `json:"transactions"`
@@ -26,7 +36,7 @@ type blockWire struct {
 
 // FullBlock retains the complete canonical value and same-source uncle
 // evidence produced by full-block admission. Its bytes are owned privately;
-// methods consume evidence while content delivery requests a transaction view.
+// methods reuse both products while content delivery requests a transaction view.
 // The transaction view deliberately decodes the canonical Block representation,
 // not the separate transaction candidates used to verify its trie commitment.
 type FullBlock struct {
@@ -34,9 +44,21 @@ type FullBlock struct {
 	uncles    json.RawMessage
 }
 
+// Canonical returns an independent copy of the value built during admission.
+func (b *FullBlock) Canonical() json.RawMessage {
+	out := make(json.RawMessage, len(b.canonical))
+	copy(out, b.canonical)
+	return out
+}
+
 // UncleEvidence returns an independent copy of the admitted uncle responses.
 func (b *FullBlock) UncleEvidence() json.RawMessage {
-	return append(json.RawMessage(nil), b.uncles...)
+	if b.uncles == nil {
+		return nil
+	}
+	out := make(json.RawMessage, len(b.uncles))
+	copy(out, b.uncles)
+	return out
 }
 
 // Transactions parses the checked canonical Block's private payload view.
@@ -177,6 +199,10 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 		}
 	}
 
+	if len(body.UncleHashes) > MaxUncles {
+		return nil, malformed(fmt.Sprintf("uncle count %d exceeds limit %d", len(body.UncleHashes), MaxUncles), nil)
+	}
+
 	// An empty uncle list is legal when the header's uncle root is empty,
 	// including an empty post-merge block. A non-empty list against that
 	// root is not. This is per-response integrity, not a completeness claim.
@@ -192,14 +218,26 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 	if call == nil {
 		return nil, malformed("uncle loader unavailable", nil)
 	}
-	uncleEvidence := make([]json.RawMessage, len(body.UncleHashes))
+	// Keep only the final compact evidence array. Reserve the closing bracket
+	// on each check so oversized evidence cannot trigger another dependency.
+	uncleEvidence := make(json.RawMessage, 1, MaxUncleEvidenceBytes)
+	uncleEvidence[0] = '['
 	uncleHeaders := make([]*protocol.Header, len(body.UncleHashes))
 	for i, expected := range body.UncleHashes {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		rawUncle, err := call(ctx, "eth_getUncleByBlockHashAndIndex", []any{body.Hash.Hex(), fmt.Sprintf("0x%x", i)})
 		if err != nil {
 			return nil, fmt.Errorf("uncle %d: %w", i, err)
 		}
-		if string(rawUncle) == "null" {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if len(rawUncle) > MaxHeaderBytes {
+			return nil, fmt.Errorf("local_method_cap: uncle %d header exceeds %d bytes: %w", i, MaxHeaderBytes, rpc.ErrMemoryBudget)
+		}
+		if codec.IsJSONNull(rawUncle) {
 			return nil, malformed(fmt.Sprintf("uncle %d is null", i), nil)
 		}
 		uncle, err := objectheader.Decode(rawUncle)
@@ -209,17 +247,30 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 		if uncle.Hash() != expected {
 			return nil, malformed(fmt.Sprintf("uncle %d hash mismatch", i), nil)
 		}
+		// Preserve json.Marshal([]json.RawMessage)'s evidence spelling,
+		// including HTML escaping of provider extension strings.
+		encoded, err := json.Marshal(rawUncle)
+		if err != nil {
+			return nil, malformed(fmt.Sprintf("uncle %d evidence", i), err)
+		}
+		separator := 0
+		if i > 0 {
+			separator = 1
+		}
+		if len(encoded) > MaxUncleEvidenceBytes-len(uncleEvidence)-separator-1 {
+			return nil, fmt.Errorf("local_method_cap: uncle evidence exceeds %d bytes: %w", MaxUncleEvidenceBytes, rpc.ErrMemoryBudget)
+		}
+		if separator != 0 {
+			uncleEvidence = append(uncleEvidence, ',')
+		}
+		uncleEvidence = append(uncleEvidence, encoded...)
 		uncleHeaders[i] = uncle
-		uncleEvidence[i] = append(json.RawMessage(nil), rawUncle...)
 	}
 	if got := protocol.CalcUncleHash(uncleHeaders); got != head.UncleHash {
 		return nil, malformed("uncle root mismatch", nil)
 	}
-	encodedEvidence, err := json.Marshal(uncleEvidence)
-	if err != nil {
-		return nil, err
-	}
-	return &FullBlock{canonical: canonicalBlock, uncles: encodedEvidence}, nil
+	uncleEvidence = append(uncleEvidence, ']')
+	return &FullBlock{canonical: canonicalBlock, uncles: uncleEvidence}, nil
 }
 
 // decodeBody constructs private algorithm inputs from audited native values.

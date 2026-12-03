@@ -2,6 +2,7 @@ package adjudication
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -78,6 +79,12 @@ func (p callRevertFunc) outcome(c Corroboration, validAnswersOnly bool, obs []rp
 // it applies only when Resolve has no construction-time corroboration options.
 func (p callRevertFunc) adjudicated(c Corroboration, validAnswersOnly bool, obs []rpc.Observation) (rpc.Decision, []SourceVerdict, error) {
 	admitted, skipped, err := p.admit(obs)
+	return p.adjudicateSaved(c, validAnswersOnly, obs, admitted, skipped, err, true)
+}
+
+// adjudicateSaved is the single execution/data kernel. Evaluation reads saved
+// facts; only final resolution constructs mutable delivery material.
+func (p callRevertFunc) adjudicateSaved(c Corroboration, validAnswersOnly bool, obs []rpc.Observation, admitted []callAnswer, skipped []skippedAnswer, err error, material bool) (rpc.Decision, []SourceVerdict, error) {
 	var faults []error
 	if err != nil {
 		return rpc.Decision{Status: rpc.Unknown, Adjudication: rpc.Adjudication{Basis: len(obs), Required: c.Required(len(obs)), Reason: rpc.ReasonInternalFailure}, Faults: faults}, verdictsFromSources(obs, nil, nil, skipped), err
@@ -85,20 +92,21 @@ func (p callRevertFunc) adjudicated(c Corroboration, validAnswersOnly bool, obs 
 	if len(admitted) == 0 {
 		return rpc.Decision{Status: rpc.Unknown, Adjudication: rpc.Adjudication{Basis: len(obs), Required: c.Required(len(obs)), Reason: rpc.ReasonNoCandidate}, Faults: faults}, verdictsFromSources(obs, nil, nil, skipped), noValidResponse("call", len(obs))
 	}
-	ranked := rankCallAnswers(admitted, func(a callAnswer) string { return a.execution })
+	ranked := rankCallExecutions(admitted)
 	winner := ranked[0]
 	rejected := flattenCall(ranked[1:])
 	verdicts := callExecutionVerdicts(obs, winner, rejected, skipped)
-	rep := representative(winner)
+	rep := winner[0]
 	decision := rpc.Decision{
 		Status:         rpc.Unknown,
 		Faults:         faults,
-		Value:          rep.value,
-		Provenance:     rep.evidence,
 		Representative: rep.source,
-		Revert:         cloneRevertContext(rep.revert),
 		Support:        sourcesOf(winner),
 		Reject:         sourcesOf(rejected),
+	}
+	if material {
+		decision.Provenance = bytes.Clone(rep.evidence)
+		decision.Revert = cloneRevertContext(rep.revert)
 	}
 	decision.Adjudication = rpc.Adjudication{Basis: len(obs), Required: c.Required(len(obs)), Reason: rpc.ReasonAccepted}
 	if validAnswersOnly || c.Mode == rpc.CorroborationForwarded {
@@ -110,9 +118,15 @@ func (p callRevertFunc) adjudicated(c Corroboration, validAnswersOnly bool, obs 
 	if len(winner) > 0 && winner[0].success && p.encode != nil {
 		canonical := make([]json.RawMessage, len(winner))
 		for i := range winner {
-			canonical[i] = append(json.RawMessage(nil), winner[i].canonical...)
+			canonical[i] = winner[i].canonical
 		}
-		committed, cerr := CommitCanonical(canonical)
+		var committed json.RawMessage
+		var cerr error
+		if material {
+			committed, cerr = CommitCanonical(canonical)
+		} else {
+			cerr = checkCanonical(canonical)
+		}
 		if cerr != nil {
 			decision.Status = rpc.Unknown
 			decision.Value = nil
@@ -145,6 +159,9 @@ func (p callRevertFunc) adjudicated(c Corroboration, validAnswersOnly bool, obs 
 		decision.Status = rpc.Corroborated
 	}
 	if failed != nil {
+		if material && decision.Value == nil {
+			decision.Value = bytes.Clone(rep.value)
+		}
 		decision.Dimensions = []rpc.DimensionEvidence{
 			callDimension(callDimensionExecution, decision.Support, decision.Reject, nil, false),
 		}
@@ -152,27 +169,38 @@ func (p callRevertFunc) adjudicated(c Corroboration, validAnswersOnly bool, obs 
 	}
 	// Single-source outcomes do not enter the cross-source revert-data projection.
 	if rep.success || decision.Status == rpc.Selected || decision.Status == rpc.Forwarded {
+		if material && decision.Value == nil {
+			decision.Value = bytes.Clone(rep.value)
+		}
 		decision.Dimensions = callExecutionDimensions(decision, winner)
 		return decision, verdicts, nil
 	}
-	decision, err = projectRevertData(c, validAnswersOnly, len(obs), decision, winner)
+	decision, err = projectRevertData(c, validAnswersOnly, len(obs), decision, winner, material)
 	return decision, verdicts, err
 }
 
-// callAnswer is one admitted observation. `execution` holds the answer's
-// execution-dimension comparison key and `data` the revert-data state;
-// abstain records a non-assertion (missing or JSON null data) in the data
-// dimension.
+// callAnswer is one admitted observation. Successful canonical bytes identify
+// execution; without an encoder, execution retains the normalizer key. Reverts
+// share one execution key, while data and abstain record their data dimension.
 type callAnswer struct {
-	source    rpc.SourceRef
+	source rpc.SourceRef
+	CallResult
+}
+
+// CallResult owns the method facts produced once for an eth_call observation.
+// It has no source identity: the invocation's member slot owns that association.
+// Its private bytes are borrowed by evaluation and copied only for delivery.
+type CallResult struct {
 	value     json.RawMessage
 	evidence  json.RawMessage
 	canonical json.RawMessage
-	execution string
-	data      string
-	abstain   bool
-	success   bool
-	revert    *rpc.RevertContext
+	// The digest only selects a bucket; canonical bytes decide equality and order.
+	executionDigest [sha256.Size]byte
+	execution       string
+	data            string
+	abstain         bool
+	success         bool
+	revert          *rpc.RevertContext
 }
 
 // callExecutionVerdicts classifies each observed source on the execution
@@ -209,52 +237,60 @@ func (p callRevertFunc) admit(obs []rpc.Observation) ([]callAnswer, []skippedAns
 			return nil, skipped, duplicateIdentity("call", "observation", id, first, i)
 		}
 		seen[id] = i
-		value, candidateErr := item.Response.Candidate(p.includeRPCError)
-		if candidateErr != nil {
-			skipped = append(skipped, skippedAnswer{source: item.Source, cause: "response", err: candidateErr})
-			continue
-		}
-		var canonical json.RawMessage
-		if p.encode != nil {
-			encoded, err := p.encode(value)
-			if err != nil && !errors.Is(err, rpc.ErrNotCanonicalScalar) {
-				skipped = append(skipped, skippedAnswer{source: item.Source, cause: "encode", err: err})
-				continue
-			}
-			if err == nil {
-				canonical = encoded
-			}
-		}
-		flat, err := p.normalize(value)
+		answer, cause, err := p.processCall(item)
 		if err != nil {
-			skipped = append(skipped, skippedAnswer{source: item.Source, cause: "normalize", err: err})
+			skipped = append(skipped, skippedAnswer{source: item.Source, cause: cause, err: err})
 			continue
-		}
-		answer, err := classifyCall(item.Source, value, item.Evidence, flat)
-		if err != nil {
-			skipped = append(skipped, skippedAnswer{source: item.Source, cause: "normalize", err: err})
-			continue
-		}
-		if answer.success && p.encode != nil {
-			if len(canonical) == 0 {
-				skipped = append(skipped, skippedAnswer{source: item.Source, cause: "encode", err: rpc.ErrNotCanonicalScalar})
-				continue
-			}
-			answer.canonical = append(json.RawMessage(nil), canonical...)
-			answer.execution = string(answer.canonical)
-		} else if answer.success {
-			answer.canonical = append(json.RawMessage(nil), canonical...)
 		}
 		admitted = append(admitted, answer)
 	}
 	return admitted, skipped, nil
 }
 
+// processCall is the sole Normalize/Encode path for one source, shared by the
+// standalone resolver and the receiving coordinator's saved-input route.
+func (p callRevertFunc) processCall(item rpc.Observation) (callAnswer, string, error) {
+	value, err := item.Response.Candidate(p.includeRPCError)
+	if err != nil {
+		return callAnswer{}, "response", err
+	}
+	var canonical json.RawMessage
+	if p.encode != nil {
+		encoded, err := p.encode(value)
+		if err != nil && !errors.Is(err, rpc.ErrNotCanonicalScalar) {
+			return callAnswer{}, "encode", err
+		}
+		if err == nil {
+			canonical = encoded
+		}
+	}
+	flat, err := p.normalize(value)
+	if err != nil {
+		return callAnswer{}, "normalize", err
+	}
+	answer, err := classifyCall(item.Source, value, item.Evidence, flat)
+	if err != nil {
+		return callAnswer{}, "normalize", err
+	}
+	if answer.success && p.encode != nil {
+		if len(canonical) == 0 {
+			return callAnswer{}, "encode", rpc.ErrNotCanonicalScalar
+		}
+		answer.canonical = bytes.Clone(canonical)
+		answer.executionDigest = sha256.Sum256(answer.canonical)
+		// Do not retain the full normalizer key alongside the canonical body.
+		answer.execution = ""
+		// Successful execution returns these same bytes. Retaining the raw
+		// spelling beside them would add a second response body per member.
+		answer.value = answer.canonical
+	}
+	return answer, "", nil
+}
+
 func classifyCall(source rpc.SourceRef, value, evidence json.RawMessage, flat string) (callAnswer, error) {
 	answer := callAnswer{
-		source:   source,
-		value:    append(json.RawMessage(nil), value...),
-		evidence: append(json.RawMessage(nil), evidence...),
+		source:     source,
+		CallResult: CallResult{value: value, evidence: evidence},
 	}
 	switch {
 	case strings.HasPrefix(flat, "ok|"):
@@ -287,49 +323,45 @@ func classifyCall(source rpc.SourceRef, value, evidence json.RawMessage, flat st
 // only when its own cluster meets the invocation quorum; otherwise the
 // protected Value loses the data field and the bytes move to Evidence. Error
 // code/message remain in RevertContext rather than Value.
-func projectRevertData(c Corroboration, validAnswersOnly bool, voters int, decision rpc.Decision, winner []callAnswer) (rpc.Decision, error) {
+func projectRevertData(c Corroboration, validAnswersOnly bool, voters int, decision rpc.Decision, winner []callAnswer, material bool) (rpc.Decision, error) {
 	concrete, abstain := dataSplit(winner)
 	decision.Status = rpc.Corroborated
 	execution := callDimension(callDimensionExecution, decision.Support, decision.Reject, nil, true)
 	if len(concrete) == 0 {
-		rep := representative(winner)
-		value, deleted := withoutData(rep)
-		decision.Value = value
-		decision.Revert = cloneRevertContext(rep.revert)
-		decision.DeletedFields = deleted
-		decision.Provenance = rep.evidence
+		rep := winner[0]
 		decision.Representative = rep.source
 		decision.Dimensions = []rpc.DimensionEvidence{
 			execution,
 			callDimension(callDimensionData, nil, nil, sourcesOf(abstain), false),
+		}
+		if material {
+			decision.Value, decision.DeletedFields = withoutData(rep)
+			decision.Revert = cloneRevertContext(rep.revert)
+			decision.Provenance = bytes.Clone(rep.evidence)
 		}
 		return decision, nil
 	}
 	ranked := rankCallAnswers(concrete, func(a callAnswer) string { return a.data })
 	dataWinner := ranked[0]
 	dataRejected := flattenCall(ranked[1:])
-	if revertDataReturned(c, validAnswersOnly, voters, ranked) {
-		rep := representative(dataWinner)
-		decision.Value = revertValue(rep.value, true)
-		decision.Revert = cloneRevertContext(rep.revert)
-		decision.Provenance = rep.evidence
-		decision.Representative = rep.source
-		decision.Dimensions = []rpc.DimensionEvidence{
-			execution,
-			callDimension(callDimensionData, sourcesOf(dataWinner), sourcesOf(dataRejected), sourcesOf(abstain), true),
-		}
-		return decision, nil
-	}
-	rep := representative(dataWinner)
-	value, deleted := withoutData(rep)
-	decision.Value = value
-	decision.Revert = cloneRevertContext(rep.revert)
-	decision.DeletedFields = deleted
-	decision.Provenance = withheldRevertData(dataWinner)
+	returned := revertDataReturned(c, validAnswersOnly, voters, ranked)
+	// With concrete data the representative always comes from dataWinner,
+	// including the branch that withholds data from the delivered value.
+	rep := dataWinner[0]
 	decision.Representative = rep.source
 	decision.Dimensions = []rpc.DimensionEvidence{
 		execution,
-		callDimension(callDimensionData, sourcesOf(dataWinner), sourcesOf(dataRejected), sourcesOf(abstain), false),
+		callDimension(callDimensionData, sourcesOf(dataWinner), sourcesOf(dataRejected), sourcesOf(abstain), returned),
+	}
+	if material {
+		decision.Revert = cloneRevertContext(rep.revert)
+		if returned {
+			decision.Value = revertValue(rep.value, true)
+			decision.Provenance = bytes.Clone(rep.evidence)
+		} else {
+			decision.Value, decision.DeletedFields = withoutData(rep)
+			decision.Provenance = withheldRevertData(dataWinner)
+		}
 	}
 	return decision, nil
 }
@@ -377,6 +409,53 @@ func dataSplit(answers []callAnswer) (concrete, abstain []callAnswer) {
 	return concrete, abstain
 }
 
+// rankCallExecutions borrows saved canonical bodies instead of retaining a
+// string copy as a map key. Digest collisions never merge distinct executions;
+// ties use the original comparison bytes, independent of digest or arrival order.
+func rankCallExecutions(answers []callAnswer) [][]callAnswer {
+	type bucketKey struct {
+		digest    [sha256.Size]byte
+		length    int
+		execution string // Only no-encoder and revert keys; empty for canonical success.
+	}
+	buckets := make(map[bucketKey][]int)
+	var ranked [][]callAnswer
+	for _, answer := range answers {
+		key := bucketKey{digest: answer.executionDigest, length: len(answer.canonical), execution: answer.execution}
+		group := -1
+		for _, index := range buckets[key] {
+			if bytes.Equal(answer.canonical, ranked[index][0].canonical) {
+				group = index
+				break
+			}
+		}
+		if group < 0 {
+			group = len(ranked)
+			ranked = append(ranked, nil)
+			buckets[key] = append(buckets[key], group)
+		}
+		ranked[group] = append(ranked[group], answer)
+	}
+	sort.Slice(ranked, func(i, j int) bool {
+		if len(ranked[i]) != len(ranked[j]) {
+			return len(ranked[i]) > len(ranked[j])
+		}
+		left, right := ranked[i][0], ranked[j][0]
+		if len(left.canonical) == 0 && len(right.canonical) == 0 {
+			return left.execution < right.execution
+		}
+		leftKey, rightKey := left.canonical, right.canonical
+		if len(leftKey) == 0 {
+			leftKey = []byte(left.execution)
+		}
+		if len(rightKey) == 0 {
+			rightKey = []byte(right.execution)
+		}
+		return bytes.Compare(leftKey, rightKey) < 0
+	})
+	return ranked
+}
+
 func rankCallAnswers(answers []callAnswer, key func(callAnswer) string) [][]callAnswer {
 	groups := map[string][]callAnswer{}
 	for _, answer := range answers {
@@ -417,22 +496,6 @@ func sourcesOf(answers []callAnswer) []rpc.SourceRef {
 		out[i] = answer.source
 	}
 	return out
-}
-
-// representative is the first supporter of the cluster in captured order.
-// The cluster slice keeps the order the answers were admitted, which is the
-// captured member order, so the first element is that person. Its value and
-// evidence are copies, so a later projection cannot edit the stored answer.
-func representative(answers []callAnswer) callAnswer {
-	candidates := make([]representativeCandidate, len(answers))
-	for i, answer := range answers {
-		candidates[i] = representativeCandidate{source: answer.source, value: answer.value, evidence: answer.evidence}
-	}
-	chosen := firstRepresentative(candidates)
-	answer := answers[0]
-	answer.value = chosen.value
-	answer.evidence = chosen.evidence
-	return answer
 }
 
 func withoutData(answer callAnswer) (json.RawMessage, []string) {
@@ -527,7 +590,7 @@ func withheldRevertData(answers []callAnswer) json.RawMessage {
 	body := struct {
 		Withheld []item `json:"withheld_revert_data"`
 	}{}
-	answer := representative(answers)
+	answer := answers[0]
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(answer.value, &fields) == nil {
 		if data, ok := fields["data"]; ok {

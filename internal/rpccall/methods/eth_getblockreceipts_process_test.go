@@ -27,7 +27,7 @@ func blockReceiptProcessingRequest(t *testing.T, raw json.RawMessage) rpc.Reques
 func TestBlockReceiptsProcessingEntryRegistered(t *testing.T) {
 	spec := getBlockReceiptsSpec()
 	plan, err := CompilePlan(spec)
-	if err != nil || spec.ProcessCanonical == nil || plan.Canonical == nil || plan.Resolver != nil || plan.Admit != nil || spec.KeySource != adjudication.RuleKeyCanonicalBytes {
+	if err != nil || spec.ProcessCanonical == nil || plan.Canonical == nil || plan.Resolver != nil || spec.KeySource != adjudication.RuleKeyCanonicalBytes {
 		t.Fatalf("incomplete processing registration: %+v, %v", spec, err)
 	}
 }

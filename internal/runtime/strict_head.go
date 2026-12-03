@@ -2,12 +2,12 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/internal/rpccall/read"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/observe"
@@ -38,26 +38,15 @@ type StrictHeadEstablishment struct {
 	pool    *pool.Pool
 	rec     observe.Recorder
 	timeout time.Duration
-	// head is the getBlockByNumber resolver the round's head identity rides:
-	// the plan compiler's own assembly. The invocation supplies its rule.
-	head adjudication.CorroboratingResolver
+	// Reference candidates contain only the hash/number identity already
+	// checked by collectCommon. Business block bodies are not reference keys.
+	head adjudication.CanonicalOutcomeResolver
 }
 
 // NewStrictHeadEstablishment builds the strict head establishment engine over
 // one pool. A zero timeout selects the pool's conservative collect default.
 func NewStrictHeadEstablishment(p *pool.Pool, rec observe.Recorder, timeout time.Duration) *StrictHeadEstablishment {
-	spec, _ := methods.SpecFor(methods.MethodGetBlockByNumber)
-	head, err := methods.CompileResolver(spec, nil)
-	if err != nil {
-		// The registered spec always compiles; a failure here is a
-		// programmer error, not a runtime condition.
-		panic("runtime: compile the strict head resolver: " + err.Error())
-	}
-	corroborating, ok := head.(adjudication.CorroboratingResolver)
-	if !ok {
-		panic("runtime: strict head resolver lacks corroboration")
-	}
-	return &StrictHeadEstablishment{pool: p, rec: rec, timeout: timeout, head: corroborating}
+	return &StrictHeadEstablishment{pool: p, rec: rec, timeout: timeout, head: adjudication.CanonicalStrict(adjudication.RuleCompareMethodSpecific)}
 }
 
 // strictHeadRound carries the outcome of one establishment round: the
@@ -91,7 +80,6 @@ func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool
 	ctx, cancel := pool.OperationContext(ctx)
 	defer cancel()
 	started := time.Now()
-	policy := headAnchorPolicy{e.head}
 	if members == nil {
 		members = e.pool.VotingMembers()
 	}
@@ -160,7 +148,15 @@ func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool
 		}
 	}
 
-	outcome, resolveErr := policy.ResolveCorroborated(snap, observations)
+	processed, processingErr := canonicalReferenceObservations(common, observations)
+	outcome := slotOutcome
+	resolveErr := processingErr
+	if processingErr == nil {
+		outcome, resolveErr = e.head.ResolveCanonicalCorroborated(snap, processed)
+		outcome.Decision = restoreAnchorSourceValue(outcome.Decision, observations)
+	} else {
+		outcome.Decision.Adjudication.Reason = rpc.ReasonInternalFailure
+	}
 	// The resolution's own decision does not carry the fan-out's membership;
 	// every emission keeps the participant slot the pipeline's project phase
 	// gives it.
@@ -196,6 +192,40 @@ func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool
 	}
 	read.RecordRound(e.rec, started, anchorMethodName, decision, err, emissions, verdicts)
 	return strictHeadRound{reference: reference, emissions: emissions, collectErr: collectErr}, err
+}
+
+// canonicalReferenceObservations encodes each already verified tip identity
+// once. collectCommon owns header integrity and requested-height binding; this
+// projection never decodes the source again or admits a minimal raw header.
+// Original observations remain paired with their own processed identities.
+func canonicalReferenceObservations(round commonHeadRound, obs []rpc.Observation) ([]adjudication.CanonicalObservation, error) {
+	out := make([]adjudication.CanonicalObservation, len(obs))
+	for i, item := range obs {
+		var result adjudication.CanonicalResult
+		if item.Response.Err() == nil {
+			tip, ok := round.tips[item.Source.ID]
+			if !ok {
+				return nil, fmt.Errorf("%w: reference source %q has no verified tip", rpc.ErrInvalidCanonicalResult, item.Source.ID)
+			}
+			value, err := json.Marshal(struct {
+				Hash   string `json:"hash"`
+				Number string `json:"number"`
+			}{Hash: tip.Hash, Number: fmt.Sprintf("0x%x", tip.Number)})
+			if err != nil {
+				return nil, err
+			}
+			result, err = adjudication.NewCanonicalResult(value, item.Evidence)
+			if err != nil {
+				return nil, err
+			}
+		}
+		paired, err := adjudication.NewCanonicalObservation(item, result)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = paired
+	}
+	return out, nil
 }
 
 // attachRoundFaults folds one completed round's fault tables into the

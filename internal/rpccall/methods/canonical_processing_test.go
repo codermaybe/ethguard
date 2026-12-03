@@ -11,7 +11,7 @@ import (
 
 // Canonical methods compile a processed-only execution contract and keep
 // their standalone diagnostic normalizer. TestRegisteredSpecsDeclareOnlyReviewedProcessors below pins the
-// reviewed transaction and receipt methods in both directions: every reviewed
+// reviewed transaction, receipt, block and log methods in both directions: every reviewed
 // method declares a processor, and no other registered method does.
 func processingSpec(method string, mutate func(*MethodSpec)) MethodSpec {
 	spec := MethodSpec{
@@ -45,12 +45,6 @@ func TestCompilePlanProcessorRequiresStrictCanonicalBytes(t *testing.T) {
 		{"normalizer-key", func(s *MethodSpec) { s.KeySource = adjudication.RuleKeyNormalizer }},
 		{"no-normalizer-adapter", func(s *MethodSpec) { s.Normalize = nil }},
 		{"raw-encoder", func(s *MethodSpec) { s.Encode = func(raw json.RawMessage) (json.RawMessage, error) { return raw, nil } }},
-		{"raw-admission", func(s *MethodSpec) {
-			s.Admit = func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (json.RawMessage, error) {
-				return nil, nil
-			}
-		}},
-		{"pending-observation", func(s *MethodSpec) { s.Pending = adjudication.PendingSpec{Mode: adjudication.PendingObserve} }},
 	}
 	for _, item := range cases {
 		t.Run(item.name, func(t *testing.T) {
@@ -66,8 +60,13 @@ func TestCompilePlanProcessorRequiresStrictCanonicalBytes(t *testing.T) {
 }
 
 func TestCompilePlanCanonicalContractHasIndependentNormalize(t *testing.T) {
-	calls := 0
+	calls, normalizeCalls := 0, 0
 	spec := processingSpec("test_processor_valid", func(s *MethodSpec) {
+		s.Pending = PendingSpec{Mode: PendingObserve, Pos: 0}
+		s.Normalize = func(raw json.RawMessage) (string, error) {
+			normalizeCalls++
+			return string(raw), nil
+		}
 		s.ProcessCanonical = func(_ context.Context, _ rpc.Request, raw json.RawMessage, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 			calls++
 			return adjudication.NewCanonicalResult(raw, nil)
@@ -77,7 +76,7 @@ func TestCompilePlanCanonicalContractHasIndependentNormalize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.Canonical == nil || plan.Resolver != nil || plan.Admit != nil {
+	if plan.Canonical == nil || plan.Resolver != nil {
 		t.Fatalf("mixed or absent execution: %+v", plan)
 	}
 	raw := json.RawMessage(`"probe"`)
@@ -96,6 +95,10 @@ func TestCompilePlanCanonicalContractHasIndependentNormalize(t *testing.T) {
 	if err != nil || string(outcome.Decision.Value) != string(raw) || calls != 1 {
 		t.Fatalf("canonical resolution = %+v, %v; calls=%d", outcome, err, calls)
 	}
+	pending, err := plan.Canonical.ResolvePending([]adjudication.CanonicalObservation{obs})
+	if err != nil || pending.Decision.Status != rpc.Selected || plan.Pending != spec.Pending || calls != 1 || normalizeCalls != 1 {
+		t.Fatalf("pending lost its declaration or repeated processing: %+v, %v; process=%d normalize=%d", pending, err, calls, normalizeCalls)
+	}
 	if _, err := assembleResolver(spec, nil); err == nil {
 		t.Fatal("canonical spec assembled a raw resolver")
 	}
@@ -103,6 +106,10 @@ func TestCompilePlanCanonicalContractHasIndependentNormalize(t *testing.T) {
 
 func TestRegisteredSpecsDeclareOnlyReviewedProcessors(t *testing.T) {
 	reviewed := map[string]bool{
+		MethodFeeHistory:                        true,
+		MethodGetBlockByNumber:                  true,
+		MethodGetBlockByHash:                    true,
+		MethodGetLogs:                           true,
 		MethodGetTransactionByHash:              true,
 		MethodGetTransactionByBlockHashAndIndex: true,
 		MethodGetTransactionReceipt:             true,

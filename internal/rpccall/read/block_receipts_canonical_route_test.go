@@ -112,7 +112,7 @@ type blockReceiptsRouteRun struct {
 	evaluation *adjudication.Evaluation
 }
 
-func blockReceiptsRouteAggregate(t *testing.T, plan adjudication.ReadPlan, members []pool.Member, req rpc.Request) blockReceiptsRouteRun {
+func blockReceiptsRouteAggregate(t *testing.T, plan adjudication.ReadPlan, members []pool.Member, req rpc.Request, options ...Option) blockReceiptsRouteRun {
 	t.Helper()
 	p := collectedResponsePool(t, 0, req.Method, members, nil)
 	shared, err := adjudication.NewCorroboration(rpc.CorroborationMajority, 2)
@@ -134,7 +134,8 @@ func blockReceiptsRouteAggregate(t *testing.T, plan adjudication.ReadPlan, membe
 		t.Fatal(err)
 	}
 	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: fields.BlockHash, Height: height, Status: rpc.Corroborated}}
-	agg := New(p, shared, WithReferenceStage(stage), WithRecorder(recorder), WithPlans(map[string]adjudication.ReadPlan{req.Method: plan}), WithProjectors(map[string]adjudication.ObservationProjector{methods.ProjectorBlockReceipts: projector}))
+	opts := []Option{WithReferenceStage(stage), WithRecorder(recorder), WithPlans(map[string]adjudication.ReadPlan{req.Method: plan}), WithProjectors(map[string]adjudication.ObservationProjector{methods.ProjectorBlockReceipts: projector})}
+	agg := New(p, shared, append(opts, options...)...)
 	collector := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1 << 20})
 	decision, err := agg.Aggregate(sourcecapture.WithCollector(context.Background(), collector), req)
 	if event := oneEvent(t, recorder); event.Faults != len(decision.Faults) {
@@ -155,10 +156,10 @@ func blockReceiptsRouteAggregate(t *testing.T, plan adjudication.ReadPlan, membe
 	return run
 }
 
-func blockReceiptsRouteExecute(t *testing.T, bodies []json.RawMessage, req rpc.Request) blockReceiptsRouteRun {
+func blockReceiptsRouteExecute(t *testing.T, bodies []json.RawMessage, req rpc.Request, options ...Option) blockReceiptsRouteRun {
 	t.Helper()
 	members, nodes := blockReceiptsRouteNodes(t, bodies)
-	run := blockReceiptsRouteAggregate(t, blockReceiptsRoutePlan(t), members, req)
+	run := blockReceiptsRouteAggregate(t, blockReceiptsRoutePlan(t), members, req, options...)
 	if run.decision.Prepared != nil {
 		var params []any
 		if err := json.Unmarshal(run.decision.Prepared.Params, &params); err != nil {
@@ -208,7 +209,8 @@ func TestBlockReceiptsCanonicalRoute(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			run := blockReceiptsRouteExecute(t, tc.bodies, req)
+			// This matrix inspects every source fault and complete Core residuals.
+			run := blockReceiptsRouteExecute(t, tc.bodies, req, WithFullCoreDiagnostics())
 			if run.decision.Status != tc.want || !errors.Is(run.err, tc.class) || len(run.decision.Support) != tc.support || len(run.decision.SourceFaults) != tc.faults {
 				t.Fatalf("decision = %+v, err=%v", run.decision, run.err)
 			}
@@ -235,7 +237,7 @@ func TestBlockReceiptsCanonicalRouteExtensions(t *testing.T) {
 	a := blockReceiptsRouteArray(t, receiptRouteReplace(t, base, "minority", `1`))
 	b := blockReceiptsRouteArray(t, receiptRouteFoldHex(t, base))
 	c := blockReceiptsRouteArray(t, base)
-	run := blockReceiptsRouteExecute(t, []json.RawMessage{a, b, c}, blockReceiptsRouteRequest(t, receipt))
+	run := blockReceiptsRouteExecute(t, []json.RawMessage{a, b, c}, blockReceiptsRouteRequest(t, receipt), WithFullCoreDiagnostics())
 	if run.err != nil || run.evaluation == nil || run.decision.Extensions == nil || len(run.decision.Extensions.Fields) != 1 {
 		t.Fatalf("projection = %+v, %v", run.decision, run.err)
 	}
@@ -268,7 +270,7 @@ func TestBlockReceiptsCanonicalRouteHeightBinding(t *testing.T) {
 	valid := blockReceiptsRouteArray(t, receipt)
 	foreign := blockReceiptsRouteArray(t, receipt, receiptRouteReplace(t, receipt, "blockNumber", `"0x1"`))
 	for _, reference := range []any{fields.BlockNumber, map[string]any{"blockNumber": fields.BlockNumber}} {
-		run := blockReceiptsRouteExecute(t, []json.RawMessage{valid, valid, foreign}, rpc.Request{Method: blockReceiptsRouteMethod, Params: []any{reference}})
+		run := blockReceiptsRouteExecute(t, []json.RawMessage{foreign, valid, valid}, rpc.Request{Method: blockReceiptsRouteMethod, Params: []any{reference}})
 		if run.err != nil || len(run.decision.SourceFaults) != 1 || !errors.Is(run.decision.SourceFaults[0].Err, rpc.ErrMalformedResponse) {
 			t.Fatalf("height binding = %+v, %v", run.decision, run.err)
 		}
@@ -284,7 +286,10 @@ func TestBlockReceiptsCanonicalRouteWorkCounts(t *testing.T) {
 		counts := &workCounters{}
 		plan := instrumentedPlan(t, blockReceiptsRouteMethod, counts)
 
-		run := blockReceiptsRouteAggregate(t, plan, members, req)
+		// Full work accounting deliberately waits for every member.
+		run := blockReceiptsRouteAggregate(t, plan, members, req, func(a *Aggregator) {
+			a.corrob.Mode = rpc.CorroborationUnanimity
+		})
 		assertBlockReceiptsRouteRequests(t, nodes, req, 1)
 		if run.err != nil || run.decision.Status != rpc.Corroborated {
 			t.Fatalf("aggregate = %+v, %v", run.decision, run.err)

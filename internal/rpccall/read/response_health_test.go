@@ -53,28 +53,22 @@ func rawHealthPlan() adjudication.ReadPlan {
 func TestResponseHealthMalformedReachesGateWithFixedBasis(t *testing.T) {
 	for _, stage := range []string{"jsonsafe", "admission", "encode"} {
 		t.Run(stage, func(t *testing.T) {
-			plan := rawHealthPlan()
 			bad := `"bad"`
-			switch stage {
-			case "jsonsafe":
+			if stage == "jsonsafe" {
 				bad = `{"duplicate":1,"duplicate":2}`
-			case "admission":
-				plan.Admit = func(_ context.Context, _ rpc.Request, raw json.RawMessage, _ rpc.AdmissionCaller) (json.RawMessage, error) {
-					if string(raw) == bad {
-						return nil, fmt.Errorf("required field: %w", rpc.ErrMalformedResponse)
-					}
-					return nil, nil
-				}
-			case "encode":
-				plan.Resolver = adjudication.Strict(func(raw json.RawMessage) (string, error) { return string(raw), nil },
-					adjudication.WithCanonicalValue(func(raw json.RawMessage) (json.RawMessage, error) {
-						if string(raw) == bad {
-							return nil, fmt.Errorf("cannot encode official value: %w", rpc.ErrMalformedResponse)
-						}
-						return raw, nil
-					}))
 			}
+			plan := adjudication.ReadPlan{Canonical: &adjudication.CanonicalRead{
+				Resolver: adjudication.CanonicalStrict("health"),
+				Process: func(_ context.Context, _ rpc.Request, raw json.RawMessage, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+					if string(raw) == bad {
+						return adjudication.CanonicalResult{}, fmt.Errorf("%s: %w", stage, rpc.ErrMalformedResponse)
+					}
+					return adjudication.NewCanonicalResult(raw, nil)
+				},
+			}}
 			agg, nodes := responseHealthAggregator(t, plan, "voting", `"good"`, `"good"`, bad)
+			// Gate seeding observes all members; cutoff rounds use majority.
+			agg.corrob = mustCorroboration(t, rpc.CorroborationUnanimity, 2)
 			badSource := agg.pool.VotingMembers()[2]
 			for attempt := uint64(1); attempt <= 3; attempt++ {
 				d, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})
@@ -86,6 +80,7 @@ func TestResponseHealthMalformedReachesGateWithFixedBasis(t *testing.T) {
 					t.Fatalf("attempt %d: health=%+v", attempt, h)
 				}
 			}
+			agg.corrob = mustCorroboration(t, rpc.CorroborationMajority, 2)
 			for range 2 {
 				d, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})
 				if err != nil || len(d.Participants) != 3 || len(d.Support) != 2 || len(d.SourceFaults) != 0 || len(d.Sources) != 3 || d.Sources[2].Attempted || !errors.Is(d.Sources[2].Exchange.Cause, rpc.ErrDecisionComplete) {
@@ -172,15 +167,17 @@ func TestResponseHealthEarlyExitsAndCancellation(t *testing.T) {
 				case "all-malformed":
 					body = `{"x":1,"x":2}`
 				case "admission-cancel":
-					plan.Admit = func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (json.RawMessage, error) {
+					plan.Resolver = nil
+					plan.Canonical = &adjudication.CanonicalRead{Resolver: adjudication.CanonicalStrict("health"), Process: func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 						cancel()
-						return nil, context.Canceled
-					}
+						return adjudication.CanonicalResult{}, context.Canceled
+					}}
 				case "admission-malformed-cancel":
-					plan.Admit = func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (json.RawMessage, error) {
+					plan.Resolver = nil
+					plan.Canonical = &adjudication.CanonicalRead{Resolver: adjudication.CanonicalStrict("health"), Process: func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 						cancel()
-						return nil, rpc.ErrMalformedResponse
-					}
+						return adjudication.CanonicalResult{}, rpc.ErrMalformedResponse
+					}}
 				case "encode-failure", "encode-unclassified":
 					plan.Resolver = adjudication.Strict(probeNormalize, adjudication.WithCanonicalValue(func(json.RawMessage) (json.RawMessage, error) {
 						if exit == "encode-unclassified" {

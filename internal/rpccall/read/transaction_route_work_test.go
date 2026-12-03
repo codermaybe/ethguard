@@ -39,13 +39,7 @@ func instrumentedPlan(tb testing.TB, method string, counts *workCounters) adjudi
 	if !ok {
 		tb.Fatalf("%s is not a registered method", method)
 	}
-	if spec.Admit != nil {
-		original := spec.Admit
-		spec.Admit = func(ctx context.Context, req rpc.Request, value json.RawMessage, caller rpc.AdmissionCaller) (json.RawMessage, error) {
-			counts.admit.Add(1)
-			return original(ctx, req, value, caller)
-		}
-	}
+
 	if spec.Encode != nil {
 		original := spec.Encode
 		spec.Encode = func(value json.RawMessage) (json.RawMessage, error) {
@@ -142,7 +136,7 @@ func transactionWorkFleet(tb testing.TB, method string, plan adjudication.ReadPl
 		members = append(members, pool.Member{Name: fmt.Sprintf("work-%d", i), URL: node.URL()})
 	}
 	p := collectedResponsePool(tb, 0, method, members, nil)
-	shared, err := adjudication.NewCorroboration(rpc.CorroborationMajority, 2)
+	shared, err := adjudication.NewCorroboration(rpc.CorroborationUnanimity, 2)
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -169,7 +163,8 @@ func forwardedFleet(tb testing.TB, method string, plan adjudication.ReadPlan, bo
 	return New(p, shared, WithPlans(map[string]adjudication.ReadPlan{method: plan}))
 }
 
-// Each invocation processes each source once; no prepared result is cached.
+// Explicit unanimity observes all members so per-source work counts are exact.
+// No prepared result is cached across invocations.
 func TestTransactionRouteWorkCounts(t *testing.T) {
 	raw, hash, blockHash, index := minedTransactionVector(t)
 	for _, method := range []string{methods.MethodGetTransactionByHash, methods.MethodGetTransactionByBlockHashAndIndex} {

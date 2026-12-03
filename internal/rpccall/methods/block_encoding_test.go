@@ -33,8 +33,8 @@ func TestBlockPolicyCanonicalizesCompleteOfficialValue(t *testing.T) {
 	first := blockRaw(t, header, nil)
 	second := injectField(t, first, "totalDifficulty", `"0x300"`)
 	second = injectField(t, second, "vendor", `true`)
-	policy := planResolver(t, MethodGetBlockByHash, adjudication.WithQuorum(2)).(adjudication.CorroboratingResolver)
-	decision, err := policy.ResolveCorroborated(adjudication.Corroboration{Floor: 2}, []rpc.Observation{
+	request := rpc.Request{Method: MethodGetBlockByHash, Params: []any{header.Hash().Hex(), false}}
+	decision, err := resolveCanonical(t, request, adjudication.Corroboration{Floor: 2}, []rpc.Observation{
 		{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: first}}},
 		{Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: second}}},
 	})
@@ -58,8 +58,8 @@ func TestBlockPolicyCanonicalizesCompleteOfficialValue(t *testing.T) {
 func TestBlockByNumberHeaderOnlyUsesCanonicalValue(t *testing.T) {
 	first := json.RawMessage(`{"number":"0x010","hash":"0xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","vendor":true}`)
 	second := json.RawMessage(`{"hash":"0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","number":"0x10","extra":"ignored"}`)
-	policy := planResolver(t, MethodGetBlockByNumber, adjudication.WithQuorum(2)).(adjudication.CorroboratingResolver)
-	decision, err := policy.ResolveCorroborated(adjudication.Corroboration{Floor: 2}, []rpc.Observation{
+	request := rpc.Request{Method: MethodGetBlockByNumber, Params: []any{"0x10", false}}
+	decision, err := resolveCanonical(t, request, adjudication.Corroboration{Floor: 2}, []rpc.Observation{
 		{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: first}}},
 		{Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: second}}},
 	})
@@ -93,8 +93,8 @@ func TestBlockPolicyFaultsFalseOriginalWireHashBeforeClustering(t *testing.T) {
 	secondHeader.ParentHash = common.HexToHash("0x4")
 	first := blockRaw(t, firstHeader, nil)
 	second := injectField(t, blockRaw(t, &secondHeader, nil), "hash", string(mustMarshal(t, firstHeader.Hash())))
-	policy := planResolver(t, MethodGetBlockByHash, adjudication.WithQuorum(2)).(adjudication.CorroboratingResolver)
-	decision, err := policy.ResolveCorroborated(adjudication.Corroboration{Floor: 2}, []rpc.Observation{
+	request := rpc.Request{Method: MethodGetBlockByHash, Params: []any{firstHeader.Hash().Hex(), false}}
+	decision, err := resolveCanonical(t, request, adjudication.Corroboration{Floor: 2}, []rpc.Observation{
 		{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: first}}},
 		{Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: second}}},
 	})
@@ -102,7 +102,7 @@ func TestBlockPolicyFaultsFalseOriginalWireHashBeforeClustering(t *testing.T) {
 		t.Fatalf("decision = %+v err %v, want source b fault before clustering", decision, err)
 	}
 	// A third valid source reaches quorum; the faulty declaration never votes.
-	decision, err = policy.ResolveCorroborated(adjudication.Corroboration{Floor: 2}, []rpc.Observation{
+	decision, err = resolveCanonical(t, request, adjudication.Corroboration{Floor: 2}, []rpc.Observation{
 		{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: first}}},
 		{Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: second}}},
 		{Attempted: true, Source: rpc.SourceRef{ID: "c"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: first}}},
@@ -135,8 +135,8 @@ func TestBlockPolicyKeepsCommittedUncleHashes(t *testing.T) {
 		Time:        1,
 	}
 	raw := blockRaw(t, header, []common.Hash{uncle.Hash()})
-	policy := planResolver(t, MethodGetBlockByHash, adjudication.WithQuorum(2)).(adjudication.CorroboratingResolver)
-	decision, err := policy.ResolveCorroborated(adjudication.Corroboration{Floor: 2}, []rpc.Observation{
+	request := rpc.Request{Method: MethodGetBlockByHash, Params: []any{header.Hash().Hex(), false}}
+	decision, err := resolveCanonical(t, request, adjudication.Corroboration{Floor: 2}, []rpc.Observation{
 		{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: raw}}},
 		{Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: raw}}},
 	})
@@ -163,8 +163,8 @@ func TestBlockPolicyKeepsCommittedWithdrawals(t *testing.T) {
 		WithdrawalsHash: &withdrawalsHash,
 	}
 	raw := injectField(t, blockRaw(t, header, nil), "withdrawals", `[]`)
-	policy := planResolver(t, MethodGetBlockByHash, adjudication.WithQuorum(2)).(adjudication.CorroboratingResolver)
-	decision, err := policy.ResolveCorroborated(adjudication.Corroboration{Floor: 2}, []rpc.Observation{
+	request := rpc.Request{Method: MethodGetBlockByHash, Params: []any{header.Hash().Hex(), false}}
+	decision, err := resolveCanonical(t, request, adjudication.Corroboration{Floor: 2}, []rpc.Observation{
 		{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: raw}}},
 		{Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: raw}}},
 	})
@@ -177,8 +177,8 @@ func TestBlockPolicyKeepsCommittedWithdrawals(t *testing.T) {
 }
 
 func TestBlockPolicyPreservesMissingHeadDiagnostic(t *testing.T) {
-	policy := planResolver(t, MethodGetBlockByNumber, adjudication.WithQuorum(2)).(adjudication.CorroboratingResolver)
-	decision, err := policy.ResolveCorroborated(adjudication.Corroboration{Floor: 2}, []rpc.Observation{
+	request := rpc.Request{Method: MethodGetBlockByNumber, Params: []any{"0x1", false}}
+	decision, err := resolveCanonical(t, request, adjudication.Corroboration{Floor: 2}, []rpc.Observation{
 		{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`{"unexpected":true}`)}}},
 		{Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`{"unexpected":true}`)}}},
 	})
@@ -192,19 +192,23 @@ func TestBlockPolicyPreservesMissingHeadDiagnostic(t *testing.T) {
 }
 
 func TestBlockPolicySameHashDifferentSizeFormsDistinctCanonicalClusters(t *testing.T) {
-	raw, _ := admissionBlock(t, []json.RawMessage{})
+	raw, hash := admissionBlock(t, []json.RawMessage{})
 	first := injectField(t, raw, "size", `"0x200"`)
 	second := injectField(t, raw, "size", `"0x201"`)
 	for _, method := range []string{MethodGetBlockByHash, MethodGetBlockByNumber} {
 		t.Run(method, func(t *testing.T) {
-			policy := planResolver(t, method, adjudication.WithQuorum(2)).(adjudication.CorroboratingResolver)
+			reference := "0x1"
+			if method == MethodGetBlockByHash {
+				reference = hash.Hex()
+			}
+			request := rpc.Request{Method: method, Params: []any{reference, false}}
 			obs := []rpc.Observation{{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: first}}}, {Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: second}}}}
-			decision, err := policy.ResolveCorroborated(adjudication.Corroboration{Floor: 2}, obs)
+			decision, err := resolveCanonical(t, request, adjudication.Corroboration{Floor: 2}, obs)
 			if !errors.Is(err, rpc.ErrConflict) || decision.Decision.Status != rpc.Unknown || len(decision.Decision.Support) != 1 || len(decision.Decision.Faults) != 0 {
 				t.Fatalf("same hash with differing valid size did not split clusters: %+v %v", decision, err)
 			}
 			obs = append(obs, rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: "c"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: second}}})
-			decision, err = policy.ResolveCorroborated(adjudication.Corroboration{Floor: 2}, obs)
+			decision, err = resolveCanonical(t, request, adjudication.Corroboration{Floor: 2}, obs)
 			if err != nil || decision.Decision.Status != rpc.Corroborated || len(decision.Decision.Support) != 2 || len(decision.Decision.Reject) != 1 || len(decision.Decision.Faults) != 0 {
 				t.Fatalf("2 of 3 complete values did not win: %+v %v", decision, err)
 			}
@@ -237,14 +241,14 @@ func TestBlockReferenceFallbackCannotBypassHeaderOrFullBodyChecks(t *testing.T) 
 		}
 	}
 	plan := compiledPlan(t, MethodGetBlockByNumber)
-	if _, err := plan.Admit(context.Background(), rpc.Request{Method: MethodGetBlockByNumber, Params: []any{"0x1", true}}, reference, nil); err == nil {
+	if _, err := plan.Canonical.Process(context.Background(), rpc.Request{Method: MethodGetBlockByNumber, Params: []any{"0x1", true}}, reference, nil); err == nil {
 		t.Fatal("fullTx admission accepted reference-only object")
 	}
 }
 
 func TestBlockReferenceRetainsInternalShortHashGrammar(t *testing.T) {
-	policy := planResolver(t, MethodGetBlockByNumber, adjudication.WithQuorum(2)).(adjudication.CorroboratingResolver)
-	decision, err := policy.ResolveCorroborated(adjudication.Corroboration{Floor: 2}, []rpc.Observation{
+	request := rpc.Request{Method: MethodGetBlockByNumber, Params: []any{"0x1", false}}
+	decision, err := resolveCanonical(t, request, adjudication.Corroboration{Floor: 2}, []rpc.Observation{
 		{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`{"hash":"0xABC","number":"0x01","vendor":true}`)}}},
 		{Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`{"hash":"0xabc","number":"0x1","extra":true}`)}}},
 	})

@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-
-	blockobject "github.com/codermaybe/ethguard/internal/ethobject/block"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -24,12 +22,11 @@ func getBlockByNumberSpec() MethodSpec {
 		Method:                 MethodGetBlockByNumber,
 		Resolver:               ResolverStrict,
 		Normalize:              normalizeBlockIdentity,
-		Encode:                 blockobject.Encode,
+		ProcessCanonical:       processBlockByNumber,
 		KeySource:              adjudication.RuleKeyCanonicalBytes,
 		CompareKind:            adjudication.RuleCompareMethodSpecific,
 		Reference:              ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{0}, HashMethod: MethodGetBlockByHash},
 		Pending:                PendingSpec{Mode: PendingObserve, Pos: 0},
-		Admit:                  admitBlockByNumberResponse,
 		Bind:                   bindReferenceBlock,
 		ObservationProjectorID: ProjectorBlock,
 	}
@@ -42,8 +39,8 @@ func getBlockByNumberDescriptor() MethodDescriptor {
 	}
 }
 
-// admitBlockByNumberResponse binds the number-addressed block identity
-// explicitly instead of inferring it from the request method.
-func admitBlockByNumberResponse(ctx context.Context, req rpc.Request, value json.RawMessage, call rpc.AdmissionCaller) (json.RawMessage, error) {
-	return admitBlockResponse(ctx, req, value, req.Method == MethodGetBlockByHash, call)
+// processBlockByNumber binds the number-addressed block identity
+// including the hash route frozen by reference preparation.
+func processBlockByNumber(ctx context.Context, req rpc.Request, value json.RawMessage, call rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	return processBlockResponse(ctx, req, value, req.Method == MethodGetBlockByHash, call)
 }

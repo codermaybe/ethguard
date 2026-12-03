@@ -6,8 +6,8 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 )
 
-// assembleResolver is the value-domain assembly shared by CompilePlan and
-// reference establishment. Preparation and admission remain plan hooks.
+// assembleResolver assembles the raw value domain for CompilePlan. Methods
+// with a canonical processor cannot expose this execution route.
 func assembleResolver(spec MethodSpec, opts []adjudication.StrictOption) (adjudication.Resolver, error) {
 	if spec.ProcessCanonical != nil {
 		return nil, fmt.Errorf("methods: %s uses canonical execution", spec.Method)
@@ -85,7 +85,6 @@ func CompilePlan(spec MethodSpec) (adjudication.ReadPlan, error) {
 		Reference:        spec.Reference,
 		Pending:          spec.Pending,
 		Prepare:          spec.Prepare,
-		Admit:            spec.Admit,
 		ProjectorID:      spec.ObservationProjectorID,
 	}
 	if spec.ProcessCanonical != nil {
