@@ -198,24 +198,30 @@ func TestBoundedReadRejectsInvalidLimitsBeforeDial(t *testing.T) {
 	}
 }
 
-func TestBoundedReadRejectsCompositeCallbackBeforeDial(t *testing.T) {
-	for _, route := range []string{"collect", "voting", "forward", "stream"} {
-		t.Run(route, func(t *testing.T) {
-			dialer := newDeclaredReadDialer(newBoundedReadPeer(), true)
+func TestBoundedReadCompositeContractStillPreflightsAllMembers(t *testing.T) {
+	for _, supported := range []bool{false, true} {
+		t.Run(fmt.Sprintf("supported=%t", supported), func(t *testing.T) {
+			peer := newBoundedReadPeer()
+			dialer := newDeclaredReadDialer(peer, supported)
 			p, err := NewWithMembers(1, []Member{{Name: "s", URL: "http://example.test", Dialer: dialer}})
 			if err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(p.Close)
-			opts := CollectOptions{ResponseLimit: 1024, IdentityResponseLimit: 256, Read: func(context.Context, *Source) (json.RawMessage, error) {
-				t.Fatal("unbounded composite callback executed")
-				return nil, nil
+			calls := 0
+			opts := CollectOptions{ResponseLimit: 1024, IdentityResponseLimit: 256, Read: func(ctx context.Context, src *Source) (json.RawMessage, error) {
+				calls++
+				return p.CallSourceWithLimits(ctx, src, "m", nil, 512, 256)
 			}}
-			if _, err := runBoundedReadRoute(t.Context(), p, route, opts); !errors.Is(err, upstream.ErrBoundedReadUnsupported) || errors.Is(err, rpc.ErrMemoryBudget) {
-				t.Fatalf("composite capability error=%v", err)
+			emissions, err := runBoundedReadRoute(t.Context(), p, "stream", opts)
+			if !supported {
+				if !errors.Is(err, upstream.ErrBoundedReadUnsupported) || errors.Is(err, rpc.ErrMemoryBudget) || calls != 0 || dialer.dialCount() != 0 {
+					t.Fatalf("unsupported callback reached work: calls=%d err=%v", calls, err)
+				}
+				return
 			}
-			if dialer.dialCount() != 0 {
-				t.Fatal("unsupported composite dialed")
+			if err != nil || calls != 1 || len(emissions) != 1 || emissions[0].Response.Err() != nil || len(peer.businessCaps) != 1 || peer.businessCaps[0] != 512 || len(peer.identityCaps) != 1 || peer.identityCaps[0] != 256 {
+				t.Fatalf("bounded callback lost caps: emissions=%v err=%v caps=%v/%v", emissions, err, peer.businessCaps, peer.identityCaps)
 			}
 		})
 	}

@@ -44,6 +44,10 @@ adjudication/read/methods 整包普通通过；runtime/client 既有资源用例
 
 B4c 新增两包普通和三包定向 race 均通过。已补一次全仓普通覆盖：初轮只有 block 旧基准 Retain 签名编译错误与 facade 旧早停材料断言失败，其余包通过；分别做单调用签名迁移和确定性首序异议测试修复后，block/facade 整包补验通过。未放宽三材料断言，未改变基准逻辑。此为初轮加受影响包补验，不冒称最终树单次整仓重跑或全仓 race。960 份 Go/模块输入仅上述两份测试在初轮后有明确变化，最终快照在补验后冻结。
 
+**R2a 参考/依赖限额能力已切片验收（2026-12-04）。** read.ReceiveLimits 统一业务/身份/参考/依赖 cap 和 custom Read 累计响应上限；参考阶段逐调用复制配置，初始头、RangeEnd 与 parent 传播同一父限额，未改共享实例。pool 完整双 cap 同源入口保留旧入口兼容，library custom Read 按每源 remaining 在回包交给方法拼接前扣额，单次取 dependency 与剩余额度较小值；准备前核对参考能力，失败保留真实 Reference/Prepared/原因。初始全 local 不降为 AllSourcesDown，真正阻塞的 parent local 不伪装路径冲突；另一 supplier 已补齐 parent 的局部失败只保诊断，不影响已知关系。没有扩大 root gate。
+
+R2a 新增三包定向普通通过（pool0.005s/read0.046s/runtime0.173s），三包整包通过（7.817s/4.715s/1.800s），同范围新增定向 race 通过（1.019s/1.061s/1.201s）；963 份输入前后无漂移。参考/依赖能力完成不代表方法工作集、native 准入或 HTTP 扩围完成。
+
 **本次下一步 R2 → R3。** R2 分为参考/依赖限额能力、小标量 native 根、state/reference、对象与依赖、集合与复杂形状；27 注册 read 的内部能力和全部 native 读贯通后再计完成。泛型 Call、独立 Anchor、capture 与 adapter 等继续归 R7/R8，不放 gate。R3 建唯一 Client 共享 D，必须覆盖 read/reference 与 typed 真实纯处理段，并在网络/同源依赖前释放、回包后重新取得；D=1 父子进展必须验收。R4 准入前 owner 元数据等本次不实现：简单延后挂 owner 会破坏先因；后续采用既有有限 entry 阶段化设计，不另造计数或字节账本。
 
 **执行与接续。** 用户已授权主控规划、分派和验收，并发至多两名执行者；A 独占 runtime/client 验收，B 独占 adjudication/read/pool/transport。两人当前源码冻结，无在途测试；唯一 Go 令牌在主控。用户现已授权小切片验收后自行本地 Git 保存，无需逐片确认；前片已保存 `10a28a7b`。不推送远端，repo.bundle 保持未跟踪输入。未提交正式文档和九份新增 Go 文件（前片六份，加本片两份 B 测试及一份 A 集成测试）须与工作树一起迁移；仅 Git bundle 不携带这些内容与 docs/tmp。

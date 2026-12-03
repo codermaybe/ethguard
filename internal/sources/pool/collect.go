@@ -567,16 +567,27 @@ func (p *Pool) CallSource(ctx context.Context, src *Source, method string, param
 
 // CallSourceBounded applies the parent's pre-reserved dependency ceiling.
 func (p *Pool) CallSourceBounded(ctx context.Context, src *Source, method string, params []any, responseLimit int64) (json.RawMessage, error) {
-	if responseLimit != 0 {
+	return p.CallSourceWithLimits(ctx, src, method, params, responseLimit, 0)
+}
+
+// CallSourceWithLimits applies both complete-envelope ceilings to a parent's
+// same-source dependency. The parent owns its reservation and total deadline.
+func (p *Pool) CallSourceWithLimits(ctx context.Context, src *Source, method string, params []any, responseLimit, identityResponseLimit int64) (json.RawMessage, error) {
+	if responseLimit != 0 || identityResponseLimit != 0 {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if err := validateReadLimits(responseLimit, 0); err != nil {
+		if err := validateReadLimits(responseLimit, identityResponseLimit); err != nil {
 			return nil, err
 		}
 	}
 	if src == nil {
 		return nil, ErrNoEligibleSource
+	}
+	if identityResponseLimit > 0 {
+		if err := checkBoundedReadMembers([]*Source{src}); err != nil {
+			return nil, err
+		}
 	}
 	// Admission dependencies are part of validating one primary response;
 	// malformed or unavailable optional content must not alter source health,
@@ -588,7 +599,7 @@ func (p *Pool) CallSourceBounded(ctx context.Context, src *Source, method string
 			cancel()
 			return nil, err
 		}
-		response, _ := collectOne(one, src, method, params, responseLimit, 0)
+		response, _ := collectOne(one, src, method, params, responseLimit, identityResponseLimit)
 		release()
 		cancel()
 		if !retryableReadResponse(ctx, response) || attempt == 2 {

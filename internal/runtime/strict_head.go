@@ -41,6 +41,9 @@ type StrictHeadEstablishment struct {
 	// responseLimit is shared by initial heads and each ancestor reply.
 	// Zero retains the existing unbounded-by-invocation transport path.
 	responseLimit int64
+	// identityResponseLimit is independent of reference body reception. Zero
+	// preserves ordinary construction; bounded calls set it on a local copy.
+	identityResponseLimit int64
 	// Reference candidates contain only the hash/number identity already
 	// checked by collectCommon. Business block bodies are not reference keys.
 	head adjudication.CanonicalOutcomeResolver
@@ -92,6 +95,7 @@ func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool
 		answered := false
 		for _, emission := range emissions {
 			answered = answered || emission.Response.Answer.Kind != rpc.AnswerUnassessed
+			answered = answered || adjudication.SourceResourceCause(adjudication.SourceFacts(read.ObservationFromEmission(emission))) != nil
 		}
 		if !answered {
 			collectErr = pool.ErrAllSourcesDown
@@ -121,7 +125,7 @@ func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool
 	decision.Adjudication.Required = snap.Required(len(members))
 	if common.found && collectErr == nil {
 		outcome, paths, err := commonOutcome(common, snap)
-		decision = outcome.Decision
+		decision = attachReferenceParentFaults(outcome.Decision, common.parentFaults)
 		decision.Participants = participants
 		ref := evidenceFromDecision(decision, tag)
 		ref.Hash, ref.Height, ref.Paths = common.target.Hash, common.target.Number, paths
@@ -156,7 +160,9 @@ func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool
 	resolveErr := processingErr
 	if processingErr == nil {
 		outcome, resolveErr = e.head.ResolveCanonicalCorroborated(snap, processed)
-		outcome.Decision = restoreAnchorSourceValue(outcome.Decision, observations)
+		if common.parentResource == nil && common.parentInternal == nil {
+			outcome.Decision = restoreAnchorSourceValue(outcome.Decision, observations)
+		}
 	} else {
 		outcome.Decision.Adjudication.Reason = rpc.ReasonInternalFailure
 	}
@@ -168,7 +174,15 @@ func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool
 		outcome = slotOutcome
 		outcome.Decision.Adjudication.Reason = rpc.ReasonInternalFailure
 	}
-	decision = outcome.Decision
+	decision = attachReferenceParentFaults(outcome.Decision, common.parentFaults)
+	if ctx.Err() == nil && !errors.Is(resolveErr, rpc.ErrInvalidOutcome) && !errors.Is(resolveErr, rpc.ErrInvalidCanonicalResult) && (common.parentInternal != nil || !common.found && common.parentResource != nil) {
+		decision.Status, decision.Value = rpc.Unknown, nil
+		decision.Adjudication.Reason = rpc.ReasonResourceLimit
+		resolveErr = common.parentResource
+		if common.parentInternal != nil {
+			decision.Adjudication.Reason, resolveErr = rpc.ReasonInternalFailure, common.parentInternal
+		}
+	}
 	verdicts := outcome.Verdicts
 	decision.Participants = participants
 	decision = attachRoundFaults(decision, collectErr)

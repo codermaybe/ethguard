@@ -163,6 +163,7 @@ func TestReceiveLimitsRejectBeforePreparationAndNetwork(t *testing.T) {
 				plan.Prepare = func(_ context.Context, r rpc.Request) (rpc.Request, error) { calls++; return r, nil }
 			case "reference":
 				plan.Reference.ImplicitTag = "latest"
+				want = transport.ErrBoundedReadUnsupported
 			case "bind":
 				plan.Bind = func(context.Context, rpc.Request, *rpc.ReferenceEvidence, json.RawMessage, rpc.AdmissionCaller) error {
 					calls++

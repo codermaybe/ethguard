@@ -23,12 +23,15 @@ import (
 const maxReferenceAncestors = 256
 
 type commonHeadRound struct {
-	emissions []pool.Emission
-	tips      map[string]chainpath.PathNode
-	objects   map[string]chainpath.PathNode
-	target    chainpath.PathNode
-	found     bool
-	err       error
+	emissions      []pool.Emission
+	tips           map[string]chainpath.PathNode
+	objects        map[string]chainpath.PathNode
+	target         chainpath.PathNode
+	found          bool
+	err            error
+	parentFaults   []rpc.SourceFault
+	parentResource error
+	parentInternal error
 }
 
 // decodeReferenceNode uses the audited header owner, including its commitment
@@ -53,7 +56,7 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 	for i, src := range members {
 		ids[i], indexes[src.ID()], r.emissions[i] = src.ID(), i, pool.Emission{Src: src}
 	}
-	stream, err := e.pool.StreamMemberResponses(ctx, "eth_getBlockByNumber", []any{tag, false}, pool.CollectOptions{Sources: members, Timeout: e.timeout, TipFreshness: referenceTipFreshness(tag), DeferHealth: true, ResponseLimit: e.responseLimit})
+	stream, err := e.pool.StreamMemberResponses(ctx, "eth_getBlockByNumber", []any{tag, false}, pool.CollectOptions{Sources: members, Timeout: e.timeout, TipFreshness: referenceTipFreshness(tag), DeferHealth: true, ResponseLimit: e.responseLimit, IdentityResponseLimit: e.identityResponseLimit})
 	if err != nil {
 		r.err = err
 		return r
@@ -101,8 +104,9 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 		return r.found
 	}
 	type lookupResult struct {
-		node chainpath.PathNode
-		err  error
+		node   chainpath.PathNode
+		faults []rpc.SourceFault
+		err    error
 	}
 	lookupCtx, stopLookup := context.WithCancel(ctx)
 	defer stopLookup()
@@ -156,8 +160,8 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 				queries++
 				active = true
 				go func(frontier chainpath.PathNode) {
-					node, err := e.lookupParent(lookupCtx, members, frontier)
-					lookup <- lookupResult{node: node, err: err}
+					node, faults, err := e.lookupParentWithFaults(lookupCtx, members, frontier)
+					lookup <- lookupResult{node: node, faults: faults, err: err}
 				}(frontier)
 			}
 		}
@@ -175,14 +179,13 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 			}
 		case result := <-lookup:
 			active = false
-			if result.err == nil {
-				r.objects[result.node.Hash] = result.node
-			}
+			r.recordParentLookup(result.node, result.faults, result.err)
 		}
 	}
 	stopLookup()
 	if active {
-		<-lookup
+		result := <-lookup
+		r.recordParentLookup(result.node, result.faults, result.err)
 	}
 	stream.Close()
 	for emission := range stream.Results() {
@@ -197,8 +200,29 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 	}
 	if ctx.Err() != nil {
 		r.err, r.found = ctx.Err(), false
+	} else if r.parentInternal != nil {
+		r.err, r.found = r.parentInternal, false
+	} else if !r.found && r.parentResource != nil {
+		r.err = r.parentResource
 	}
 	return r
+}
+
+// recordParentLookup distinguishes supplier omissions from missing knowledge.
+// A successful supplier completes this parent lookup even if peers were local
+// refusals; those peers remain diagnostics and cannot poison a later conflict.
+func (r *commonHeadRound) recordParentLookup(node chainpath.PathNode, faults []rpc.SourceFault, lookupErr error) {
+	if lookupErr == nil {
+		r.objects[node.Hash] = node
+	}
+	for _, fault := range faults {
+		r.parentFaults = append(r.parentFaults, fault)
+		if errors.Is(fault.Err, rpc.ErrInvalidCanonicalResult) || errors.Is(fault.Err, rpc.ErrInvalidOutcome) {
+			r.parentInternal = errors.Join(r.parentInternal, fault.Err)
+		} else if lookupErr != nil {
+			r.parentResource = errors.Join(r.parentResource, fault.Err)
+		}
+	}
 }
 
 // commonOutcome judges the actual tip observations. It never substitutes an
@@ -272,16 +296,24 @@ func commonOutcome(r commonHeadRound, snap adjudication.Corroboration) (adjudica
 // Every attempt is joined before returning and all object identities are
 // checked against the already verified child commitment.
 func (e *StrictHeadEstablishment) lookupParent(ctx context.Context, members []*pool.Source, child chainpath.PathNode) (chainpath.PathNode, error) {
+	node, _, err := e.lookupParentWithFaults(ctx, members, child)
+	return node, err
+}
+
+// Failed suppliers retain their own diagnostics without replacing the tip
+// observations used as votes. Only local/internal refusals affect this round.
+func (e *StrictHeadEstablishment) lookupParentWithFaults(ctx context.Context, members []*pool.Source, child chainpath.PathNode) (chainpath.PathNode, []rpc.SourceFault, error) {
 	attempt, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	type result struct {
-		node chainpath.PathNode
-		err  error
+		node   chainpath.PathNode
+		source rpc.SourceRef
+		err    error
 	}
 	completed := make(chan result, len(members))
 	for _, src := range members {
 		go func(src *pool.Source) {
-			raw, err := e.pool.CallSourceBounded(attempt, src, "eth_getBlockByHash", []any{child.ParentHash, false}, e.responseLimit)
+			raw, err := e.pool.CallSourceWithLimits(attempt, src, "eth_getBlockByHash", []any{child.ParentHash, false}, e.responseLimit, e.identityResponseLimit)
 			if capture := sourcecapture.CollectorFromContext(ctx); capture != nil {
 				message := ""
 				if err != nil {
@@ -296,14 +328,19 @@ func (e *StrictHeadEstablishment) lookupParent(ctx context.Context, members []*p
 			if err == nil && (node.Hash != child.ParentHash || node.Number != child.Number-1) {
 				err = fmt.Errorf("%w: ancestor does not match child", rpc.ErrAnchorMismatch)
 			}
-			completed <- result{node, err}
+			completed <- result{node: node, source: src.Ref(), err: err}
 		}(src)
 	}
 	var selected chainpath.PathNode
 	var fault error
+	var faults []rpc.SourceFault
+	bySource := make(map[string]error)
 	found := false
 	for range members {
 		result := <-completed
+		if referenceParentRefusal(result.err) != nil {
+			bySource[result.source.ID] = result.err
+		}
 		if result.err == nil && !found {
 			selected, found = result.node, true
 			cancel()
@@ -311,8 +348,36 @@ func (e *StrictHeadEstablishment) lookupParent(ctx context.Context, members []*p
 			fault = errors.Join(fault, result.err)
 		}
 	}
-	if found {
-		return selected, nil
+	for _, src := range members {
+		if err := bySource[src.ID()]; err != nil {
+			faults = append(faults, rpc.SourceFault{Source: src.Ref(), Err: err})
+		}
 	}
-	return chainpath.PathNode{}, fault
+	if found {
+		return selected, faults, nil
+	}
+	return chainpath.PathNode{}, faults, fault
+}
+
+func referenceParentRefusal(err error) error {
+	var protocol rpc.ProtocolError
+	if errors.As(err, &protocol) {
+		return nil
+	}
+	if errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrInvalidOutcome) {
+		return err
+	}
+	var status rpc.HTTPStatusError
+	if errors.As(err, &status) && status.HTTPStatusCode() >= 400 {
+		return nil
+	}
+	return adjudication.SourceResourceCause(rpc.SourceSummary{Exchange: rpc.Exchange{Cause: err}})
+}
+
+func attachReferenceParentFaults(decision rpc.Decision, faults []rpc.SourceFault) rpc.Decision {
+	for _, fault := range faults {
+		decision.SourceFaults = append(decision.SourceFaults, fault)
+		decision.Faults = append(decision.Faults, fmt.Errorf("reference parent from %s: %w", fault.Source.ID, fault.Err))
+	}
+	return decision
 }

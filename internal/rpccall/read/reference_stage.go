@@ -26,3 +26,9 @@ type ReferenceStage interface {
 	// business fan-out without its reference.
 	Establish(ctx context.Context, invocation adjudication.Invocation, request rpc.ReferenceRequest) (*rpc.ReferenceEvidence, error)
 }
+
+// BoundedReferenceStage establishes a reference under the already-reserved
+// parent's immutable limits. It must not mutate shared stage configuration.
+type BoundedReferenceStage interface {
+	EstablishBounded(context.Context, adjudication.Invocation, rpc.ReferenceRequest, ReceiveLimits) (*rpc.ReferenceEvidence, error)
+}

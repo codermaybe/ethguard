@@ -3,11 +3,13 @@ package read
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
+	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -161,7 +163,17 @@ func (a *Aggregator) establishPlannedReference(state *invocationState, started t
 		err := fmt.Errorf("reference: no establishment stage for a read that requires one: %w", rpc.ErrReferenceRequired)
 		return a.requestFailureExit(state, started, req, err)
 	}
-	evidence, err := a.stage.Establish(state.ctx, state.invocation, request)
+	var evidence *rpc.ReferenceEvidence
+	var err error
+	if state.limits != (ReceiveLimits{}) {
+		bounded, ok := a.stage.(BoundedReferenceStage)
+		if !ok {
+			return a.requestFailureExit(state, started, req, fmt.Errorf("reference: missing bounded establishment contract: %w", transport.ErrBoundedReadUnsupported))
+		}
+		evidence, err = bounded.EstablishBounded(state.ctx, state.invocation, request, state.limits)
+	} else {
+		evidence, err = a.stage.Establish(state.ctx, state.invocation, request)
+	}
 	state.reference = evidence
 	if err != nil {
 		// A failed establishment keeps its evidence visible to the decision:
@@ -204,7 +216,32 @@ func (a *Aggregator) prepareFailureExit(state *invocationState, started time.Tim
 // decision keeps the reference evidence captured so far.
 func (a *Aggregator) requestFailureExit(state *invocationState, started time.Time, req rpc.Request, err error) *earlyExit {
 	decision := rpc.Decision{Status: rpc.Unknown, Reference: state.establishedReference(), Adjudication: rpc.Adjudication{Basis: state.invocation.Basis().Size(), Required: state.invocation.Basis().Required()}}
+	if errors.Is(err, rpc.ErrInvalidOutcome) || errors.Is(err, rpc.ErrInvalidCanonicalResult) {
+		decision.Adjudication.Reason = rpc.ReasonInternalFailure
+	} else if state.ctx.Err() == nil && errors.Is(err, rpc.ErrMemoryBudget) {
+		if state.reference == nil || referenceResourceFailure(state.reference) {
+			decision.Adjudication.Reason = rpc.ReasonResourceLimit
+		}
+	}
 	state.attachFaults(&decision)
 	RecordRound(a.rec, started, req.Method, decision, err, nil, nil)
 	return &earlyExit{decision: decision, err: err}
+}
+
+// Reference establishment owns failures from parent lookups that are not tip
+// observations. Consume its recorded reason instead of inventing an HTTP-less
+// source summary from an arbitrary returned error chain.
+func referenceResourceFailure(ref *rpc.ReferenceEvidence) bool {
+	for ref != nil {
+		if ref.Adjudication.Reason == rpc.ReasonResourceLimit {
+			return true
+		}
+		for _, source := range ref.Sources {
+			if adjudication.SourceResourceCause(source) != nil {
+				return true
+			}
+		}
+		ref = ref.RangeEnd
+	}
+	return false
 }

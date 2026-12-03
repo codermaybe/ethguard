@@ -44,9 +44,6 @@ func (p *Pool) preflightRead(ctx context.Context, opts CollectOptions) error {
 	if opts.IdentityResponseLimit == 0 {
 		return nil
 	}
-	if opts.Read != nil {
-		return fmt.Errorf("pool: composite read has no bounded-request contract: %w", upstream.ErrBoundedReadUnsupported)
-	}
 	if opts.Sources != nil {
 		return checkBoundedReadMembers(opts.Sources)
 	}

@@ -46,6 +46,7 @@ func NewReferenceStage(cfg ReferenceStageConfig) *ReferenceStage {
 }
 
 var _ read.ReferenceStage = (*ReferenceStage)(nil)
+var _ read.BoundedReferenceStage = (*ReferenceStage)(nil)
 
 // memberRefs freezes the pool's current voting membership as the basis refs
 // one facade establishment runs against.
@@ -64,6 +65,36 @@ func (s *ReferenceStage) memberRefs() []rpc.SourceRef {
 // failed round's evidence stays visible to the decision.
 func (s *ReferenceStage) Establish(ctx context.Context, invocation adjudication.Invocation, request rpc.ReferenceRequest) (*rpc.ReferenceEvidence, error) {
 	return s.establish(ctx, invocation, request, adjudication.ReferencePurposeBusiness)
+}
+
+// EstablishBounded uses the root's already-reserved receive ceilings. The
+// shallow copies are invocation-local; concurrent calls and the ordinary
+// standalone reference service keep their own immutable configuration.
+func (s *ReferenceStage) EstablishBounded(ctx context.Context, invocation adjudication.Invocation, request rpc.ReferenceRequest, limits read.ReceiveLimits) (*rpc.ReferenceEvidence, error) {
+	if limits == (read.ReceiveLimits{}) {
+		return s.Establish(ctx, invocation, request)
+	}
+	if !request.IsValid() {
+		return nil, fmt.Errorf("reference: unknown reference kind %q: %w", request.Kind, rpc.ErrInvalidRequest)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := s.pool.CheckBoundedRead(limits.ResponseLimit, limits.IdentityResponseLimit); err != nil {
+		return nil, err
+	}
+	if limits.ReferenceResponseLimit < 0 {
+		return nil, fmt.Errorf("reference: negative response ceiling: %w", rpc.ErrInvalidRequest)
+	}
+	if err := s.pool.CheckBoundedRead(limits.ReferenceCeiling(), limits.IdentityResponseLimit); err != nil {
+		return nil, err
+	}
+	strict := *s.strict
+	strict.responseLimit = limits.ReferenceCeiling()
+	strict.identityResponseLimit = limits.IdentityResponseLimit
+	bounded := *s
+	bounded.strict = &strict
+	return bounded.establish(ctx, invocation, request, adjudication.ReferencePurposeBusiness)
 }
 
 func (s *ReferenceStage) establish(ctx context.Context, invocation adjudication.Invocation, request rpc.ReferenceRequest, purpose adjudication.ReferencePurpose) (*rpc.ReferenceEvidence, error) {

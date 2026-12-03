@@ -10,6 +10,7 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
+	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -210,14 +211,34 @@ func (a *Aggregator) collectPhase(state *invocationState, members []*pool.Source
 	}
 	if state.plan.Read != nil && state.reference != nil {
 		opts.Read = func(ctx context.Context, src *pool.Source) (json.RawMessage, error) {
+			remaining := state.limits.MaxRetainedResponseBytes
 			call := func(ctx context.Context, method string, params []any) (json.RawMessage, error) {
-				raw, err := a.pool.CallSource(ctx, src, method, params)
+				ceiling := state.limits.DependencyCeiling()
+				if state.limits.MaxRetainedResponseBytes > 0 {
+					if remaining <= 0 {
+						return nil, &transport.BodyLimitError{Source: transport.LocalMethodCap, Limit: 0}
+					}
+					if ceiling == 0 || remaining < ceiling {
+						ceiling = remaining
+					}
+				}
+				raw, err := a.pool.CallSourceWithLimits(ctx, src, method, params, ceiling, state.limits.IdentityResponseLimit)
+				if err == nil && state.limits.MaxRetainedResponseBytes > 0 {
+					if int64(len(raw)) > remaining {
+						return nil, &transport.BodyLimitError{Source: transport.LocalMethodCap, Limit: remaining}
+					}
+					remaining -= int64(len(raw))
+				}
 				if state.collector != nil {
 					state.collector.Record("dependency", method, src.Ref(), raw, evidenceError(ctx, err))
 				}
 				return raw, err
 			}
-			return state.plan.Read(ctx, state.admissionRequest, state.reference, call)
+			raw, err := state.plan.Read(ctx, state.admissionRequest, state.reference, call)
+			if err == nil && state.limits.MaxRetainedResponseBytes > 0 && int64(len(raw)) > state.limits.MaxRetainedResponseBytes {
+				return nil, &transport.BodyLimitError{Source: transport.LocalMethodCap, Limit: state.limits.MaxRetainedResponseBytes}
+			}
+			return raw, err
 		}
 	}
 	switch {
@@ -324,7 +345,7 @@ func (a *Aggregator) admitPhase(state *invocationState) {
 // capture.
 func (a *Aggregator) sameSourceCaller(state *invocationState, i int) rpc.AdmissionCaller {
 	return func(callCtx context.Context, method string, params []any) (json.RawMessage, error) {
-		raw, callErr := a.pool.CallSource(callCtx, state.slots[i].Src, method, params)
+		raw, callErr := a.pool.CallSourceWithLimits(callCtx, state.slots[i].Src, method, params, state.limits.DependencyCeiling(), state.limits.IdentityResponseLimit)
 		if state.collector != nil {
 			source := state.slots[i].Src.Ref()
 			state.collector.Record("dependency", method, source, raw, evidenceError(callCtx, callErr))
