@@ -26,15 +26,17 @@
 
 B2 用旧 http.go 的隔离 overlay 准确复现绕过，再通过 HTTP 整包和 pool 限长定向测试。A2 通过 rpc/adjudication/read/runtime/methods/broadcast/rpcsample 普通测试、read 成员/早停/取消定向 race、facade typed/revert/取消定向测试及 pool 整包；最终 939 份 Go/模块输入 SHA-256 为 `c8c8e0fd0a3f25b72480c8500d25fb5891b434156a08e8c9f5578aa1c15f060a`，追加验证前后无漂移。上述范围不等于全仓/race、峰值压力或根准入验收，未重跑无影响套件。
 
-**下一片为 native ChainID 的内部准入闭环。** 范围是默认有界诊断、HTTP、无参考/业务依赖；WithResult/WithSourceEvidence 暂未覆盖。expectedChainID 非零时，首次调用仍需独立身份探测，其成功缓存不能替代业务票；所有根按最坏存在探测预留，由实际探测 winner 的根负责至退出。默认多源 ChainID 在 phases 中提升为 canonical 路线，单源 Forwarded 的 raw 交付须另验。未支持组合在拨号/链验证之前拒绝，不因方法没有参考而漏掉身份探测。
+**账本简化与身份探测前置片已验收。** A3a `f9ecc632` 原位删除六账户、准备升级、参考子租约与逐源 Shrink，只保留 `AcquireCall(ctx, bytes) → Release()`：有限入口/等待项、FIFO、队列自身期限、取消优先和 Close 唤醒；Close 不退款仍在工作的根。15 个账本行为测试普通及 race 均通过。B3a `69f02d77` 增加独立有界身份探测和 dialer 能力声明，pool 在拨号前检查全部固定成员，实例在探测前再次核对；身份探测本地超限零业务发送、零重试、健康 0/0。HTTP 与 pool 整包普通、本片 pool 定向 race 均通过，52 份相关源码指纹无漂移。旧仅 ResponseLimit 路径仍走普通探测，但实际缺失 BoundedCaller 时现返回独立能力错误，不再误报内存耗尽。上述均为前置能力；还没有 runtime/client 根接线、公开配置或完整资源结果矩阵。
+
+**下一片为 native ChainID 的内部准入闭环。** 范围是默认有界诊断、HTTP、无参考/业务依赖；WithResult/WithSourceEvidence 暂未覆盖。expectedChainID 非零时，首次调用仍需独立身份探测，其成功缓存不能替代业务票；所有根按最坏存在探测预留，由实际探测 winner 的根负责至退出。默认多源 ChainID 在 phases 中提升为 canonical 路线，单源 Forwarded 的 raw 交付须另验。未支持组合在拨号/链验证之前拒绝，不因方法没有参考而漏掉身份探测。策略只能经内部构造接缝显式注入；公开 Config 是内部 client.Config 的别名，不得用新增导出字段意外开放配置。
 
 关闭仍遵循现有公共完成范围：Client.Close 停准入、唤醒等待并关闭连接/订阅交付，不新增所有普通 operation 的同步 join。普通根由自己的 done 在 typed/finish 和实际清理结束后归还预留；Close 返回不能作为根已退出的证明。关闭归零验收先等待实际调用退出，另验 Close 返回而根尚未完成时预留仍持有。同步 Recorder/Logger 或用户 marshaler 内的 Close 不得因新增全根等待而形成自等。
 
 | 顺序 | 交付与前置关系 | 接续状态 / 放行要求 |
 | --- | --- | --- |
 | 1 | 表示/HTTP 前置片；少数档位与形状/所有权审计 | A2/B2 已提交；档位仍未标定，不以 B/op 当峰值 |
-| 2 | runtime 最小准入能力接 client 根生命周期，native ChainID 闭环 | 覆盖准备、排队、首次链验证、信封与 typed 交付；只在实际清理后释放 |
-| 3 | 参考实际限额装配、业务/Bind/叔块等完整接收限制 | 参考传播已完成；首次 ChainID 目前走普通 Call，不能被业务 local cap 自动覆盖 |
+| 2 | runtime 最小准入能力接 client 根生命周期，native ChainID 闭环 | A3a 账本、B3a 身份限长与能力检查已提交；根准备/typed 接线仍待完成 |
+| 3 | 参考实际限额装配、业务/Bind/叔块等完整接收限制 | 参考传播、独立身份 cap 已有；runtime/read 实际装配与其他依赖覆盖仍待完成 |
 | 4 | §5.2 完整矩阵、Client 共享 D、早停与末位退出 | AAAA+local、AAAB+local 的两模式与 eth_call 双维；D=1 父子无自等；不要求逐源 Shrink |
 | 5 | Step 1b 默认有界诊断 HTTP 内部工作集准入里程碑 | 依赖扩围全部受支持 HTTP 读；无公开总预算配置 |
 | 6 | Step 2 WSS/IPC 常驻接收、取消提交点、订阅归属 | 连接/调用最坏重叠预留，替代工作集与终态验收后才删旧 256×/64× |

@@ -250,7 +250,7 @@ read 的长期成员状态仅由冻结顺序的 `[]memberSlot` 拥有。收包�
 
 默认字段观察只保留每源封顶扩展及 Incomplete 标记，未知／截断按内存设计 §2.1 保守发布。完整 Core 拼写诊断通过内部显式选项启用，独立于业务正确性。fieldprojection 拥有标准字段表；adjudication 只消费分类能力并做纯投票，不能反向依赖 methods、pool 或 runtime。
 
-Client 工作集准入的具体账本由 runtime 拥有；目标是 client 根生命周期在准备前整次取得、typed 交付与实际清理后整体释放，方法／对象 owner 声明处理档位和请求事实，read 消费窄能力，transport 执行读取上限。当前根接线和全路径门禁仍未完成，不能视为已发布的总预算能力；参见 [目标合同](client-memory-budget.md)。
+Client 工作集准入的具体账本由 runtime 拥有；私有实现已经原位简化为整次 AcquireCall/Release、有限入口与 FIFO 等待，Close 只封闭准入和唤醒等待者，不代替根释放。HTTP 已有独立 ChainIDBounded；pool 冻结所选 dialer 的完整有界读取能力，拨号前预检固定成员、探测前回查实例，能力缺失独立于内存不足。目标是 client 根生命周期在准备前整次取得、typed 交付与实际清理后整体释放，方法／对象 owner 声明处理档位和请求事实，read 消费窄能力，transport 执行读取上限。当前根接线和全路径门禁仍未完成，不能视为已发布的总预算能力；参见 [目标合同](client-memory-budget.md)。
 
 ## 4. 后续整体优化的设计标准
 

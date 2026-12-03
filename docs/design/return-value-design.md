@@ -47,6 +47,8 @@ receipt 已采用官方形态与保护闭环：`from`／`effectiveGasPrice` 必�
 - Median 和 Local 保持 Selected；显式 Forwarded 没有跨源保护声明。低层 Registry 的默认 forwarding 不使公开 Call 接受未知方法。不能因编码一致把它们升级为 Corroborated。
 - 主聚合失败时清空公开 `Decision.Value`，但最终业务错误不抹去已形成的聚合事实。合法 null、revert，以及读取成功后发生的 typed／派生绑定失败可以保留所属 Decision；失败的业务返回值不因此成为成功结果，`CallResult.Err` 始终等于尾部 error。结果载体、隔离与生命周期以决策 0066 和 `call_result.go` 为准。
 
+启用内部工作集准入的读取另有最终取消特例：[内存合同 §3.3、§5.2](client-memory-budget.md) 要求在 typed／交付准备完成后的最终提交点检查调用方 ctx。若此时已取消，清零 typed 业务值、将 Decision.Status 置为 Unknown、清空 Decision.Value，并返回对应取消错误；保留已经形成的 Reference、Prepared 与真实来源事实。该特例优先于“后处理错误保留聚合事实”的一般规则，不改变尚未启用准入的普通入口行为，也不抹去同步写入独立保存的历史观察。
+
 字节相等只是必要条件：删掉应保护的字段也能制造相等。验证还必须覆盖字段处置、变异、请求绑定、派生和受保护语义往返，见 [验证管线](method-verification-pipeline.md)。
 
 ## 4. 表示与空值
