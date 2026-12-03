@@ -122,7 +122,7 @@ NotFound、Conflict、InsufficientSupport和GuaranteeNotMet允许后续查询，
 
 transport的Exchange/Answer两层Response贯通Emission/Observation/HeadObservation；强制Outcome、公开Sources/Adjudication、同步操作组合及canary/replay消费者均已验收。全仓普通测试与全量race均通过（51个通过包、9个无测试包），vet/build、gofmt/diff、旧出口审查和生成资产一致性通过。历史真实采集未改，本次验证不构成新的外部provider证据。
 
-`Decision.Sources`与`ReferenceEvidence.Sources`默认交付每个冻结来源的Attempted、Exchange、Answer摘要及Relation。Answer摘要保留协议种类、原始原因与方法判断，不复制所有result原文。Outcome中的SourceVerdict只拥有解释时新形成的判断和来源关系；来源身份、通信与原回答仍来自输入Observation。完整原文不再是区分“未回答”和“不合法回答”的前提。
+`Decision.Sources`与`ReferenceEvidence.Sources`默认交付每个冻结来源的Attempted、Exchange、Answer摘要及Relation。Answer摘要保留协议种类、原始原因与方法判断，不复制所有result原文。Outcome中的SourceVerdict只拥有解释时新形成的判断和来源关系；来源身份、通信与原回答仍来自输入Observation。完整原文不再是区分“未回答”和“不合法回答”的前提。处理后裁决直接消费 SourceSummary；不能把已释放正文的 AnswerResult 重新装成完整 Response。Response.Validate 额外检查物料，AnswerSummary.Validate 只检查通信/解释及 Cause 与 Kind 的事实配对，零值未评估摘要仍合法。两者共享事实约束，协议 Cause 的 errors.As 能力保留；原始/custom resolver 的入口先验证完整 Response。
 
 | 场景 | 裁定及来源事实 |
 | --- | --- |

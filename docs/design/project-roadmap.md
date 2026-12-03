@@ -22,11 +22,17 @@
 
 两名执行者已完成入口/方法族的分配与所有权盘点，长期结论归入合同 §3.4；**盘点完成不代表档位已标定或调用已受控**。Address/Hash 在序列化前检查长度、超长诊断有界，保存为 `48b331bc`，client 定向与公开 facade 测试通过。wire error 的精确键 span 提取、独立 data 和畸形诊断限长，保存为 `83efaf28`，rpcwire 整包、10 秒差分 fuzz（224,050 次）通过；三次 1 MiB 未知字段提取微基准未见明显 CPU 回退。这些是局部证据，本批未运行全仓/race，不能证明完整调用峰值。
 
-**当前两个执行切片。** A2 收口 Response 压缩表示，复用 SourceSummary/AnswerSummary，使已丢正文的事实不再伪装成完整 Response；B2 修复 HTTP CallBounded 绕过较小 transport ceiling，local/wire 取较小者，相等归 local，补健康中性和合法来源隔离。均须完成主控验收及定向验证后才算交付，当前尚未提交。后续首个准入闭环选 native ChainID、默认有界诊断、HTTP、无参考/依赖；WithResult/WithSourceEvidence 暂未覆盖。未支持组合在拨号/链验证之前拒绝。
+**前置两片已验收并本地提交。** v5.0 正式设计保存为 `004cdaff`。A2 `9654295f` 收口 Response 压缩表示，复用 SourceSummary/AnswerSummary，使已丢正文的事实不再伪装成完整 Response；原始/custom resolver 保留完整响应校验，摘要保留错误能力和 Exchange.Progress。B2 `0845a3b1` 修复 HTTP CallBounded 绕过较小 transport ceiling，local/wire 取较小者，相等归 local，保持独立非 2xx 诊断、健康中性及合法来源隔离。
+
+B2 用旧 http.go 的隔离 overlay 准确复现绕过，再通过 HTTP 整包和 pool 限长定向测试。A2 通过 rpc/adjudication/read/runtime/methods/broadcast/rpcsample 普通测试、read 成员/早停/取消定向 race、facade typed/revert/取消定向测试及 pool 整包；最终 939 份 Go/模块输入 SHA-256 为 `c8c8e0fd0a3f25b72480c8500d25fb5891b434156a08e8c9f5578aa1c15f060a`，追加验证前后无漂移。上述范围不等于全仓/race、峰值压力或根准入验收，未重跑无影响套件。
+
+**下一片为 native ChainID 的内部准入闭环。** 范围是默认有界诊断、HTTP、无参考/业务依赖；WithResult/WithSourceEvidence 暂未覆盖。expectedChainID 非零时，首次调用仍需独立身份探测，其成功缓存不能替代业务票；所有根按最坏存在探测预留，由实际探测 winner 的根负责至退出。默认多源 ChainID 在 phases 中提升为 canonical 路线，单源 Forwarded 的 raw 交付须另验。未支持组合在拨号/链验证之前拒绝，不因方法没有参考而漏掉身份探测。
+
+关闭仍遵循现有公共完成范围：Client.Close 停准入、唤醒等待并关闭连接/订阅交付，不新增所有普通 operation 的同步 join。普通根由自己的 done 在 typed/finish 和实际清理结束后归还预留；Close 返回不能作为根已退出的证明。关闭归零验收先等待实际调用退出，另验 Close 返回而根尚未完成时预留仍持有。同步 Recorder/Logger 或用户 marshaler 内的 Close 不得因新增全根等待而形成自等。
 
 | 顺序 | 交付与前置关系 | 接续状态 / 放行要求 |
 | --- | --- | --- |
-| 1 | 当前表示/HTTP 前置片；少数档位与形状/所有权审计 | 执行中；不再先完成所有逐分配对齐证明，不以 B/op 当峰值 |
+| 1 | 表示/HTTP 前置片；少数档位与形状/所有权审计 | A2/B2 已提交；档位仍未标定，不以 B/op 当峰值 |
 | 2 | runtime 最小准入能力接 client 根生命周期，native ChainID 闭环 | 覆盖准备、排队、首次链验证、信封与 typed 交付；只在实际清理后释放 |
 | 3 | 参考实际限额装配、业务/Bind/叔块等完整接收限制 | 参考传播已完成；首次 ChainID 目前走普通 Call，不能被业务 local cap 自动覆盖 |
 | 4 | §5.2 完整矩阵、Client 共享 D、早停与末位退出 | AAAA+local、AAAB+local 的两模式与 eth_call 双维；D=1 父子无自等；不要求逐源 Shrink |

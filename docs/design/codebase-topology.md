@@ -244,13 +244,13 @@ ReadPlan 的执行合同互斥：raw 路线携带 Resolver；canonical 路线携
 
 ### 读取内存所有权与诊断
 
-read 的长期成员状态仅由冻结顺序的 `[]memberSlot` 拥有。收包后在单个处理槽内完成 JSON 安全、方法处理、参考绑定及有界扩展提取；默认路径随后释放原体。adjudication 的 CandidateTable 按 SHA-256 与长度选桶、按字节相等去重，仅共享规范正文；逐源证据保持原来源。公开交付复制获选正文，临时 resolver／event 投影视图不再另持平行状态。
+read 的长期成员状态仅由冻结顺序的 `[]memberSlot` 拥有。收包后在单个处理槽内完成 JSON 安全、方法处理、参考绑定及有界扩展提取；默认路径随后释放原体。adjudication 的 CandidateTable 按 SHA-256 与长度选桶、按字节相等去重，仅共享规范正文；逐源证据保持原来源。公开交付复制获选正文，临时 resolver／event 投影视图不再另持平行状态。默认规范/eth_call 路线在校验、绑定及材料提取后，将通信/解释事实保存在既有 AnswerSummary 中并清空完整 Response；摘要和完整响应在同一 slot 内互斥。原始 resolver 与完整 Core 诊断保留完整 Response，原始入口仍执行正文存在性检查。
 
 主流程分 Prepare、Observe、Finalize 三个所有权阶段，准备阶段内部仍保持 Prepare → Reference → PrepareWithReference → FreezeParams 的严格顺序。纯候选评价不调用方法 hook；早停须保证代表源此前的成员已完成，随后冻结观察，末位 I/O 只负责清理和健康结算。规范处理通过后统一使用 InterpretationValidated，旧 Admitted 中间态退出。
 
 默认字段观察只保留每源封顶扩展及 Incomplete 标记，未知／截断按内存设计 §2.1 保守发布。完整 Core 拼写诊断通过内部显式选项启用，独立于业务正确性。fieldprojection 拥有标准字段表；adjudication 只消费分类能力并做纯投票，不能反向依赖 methods、pool 或 runtime。
 
-统一 Client 预算的具体账本由 runtime 拥有，方法成本由方法／对象 owner 声明，read 只负责调用生命周期内的持有和归还，transport 执行读取上限。当前账本接线和全路径门禁仍在实施，不能视为已发布的硬预算保证；参见 [目标合同](client-memory-budget.md)。
+Client 工作集准入的具体账本由 runtime 拥有；目标是 client 根生命周期在准备前整次取得、typed 交付与实际清理后整体释放，方法／对象 owner 声明处理档位和请求事实，read 消费窄能力，transport 执行读取上限。当前根接线和全路径门禁仍未完成，不能视为已发布的总预算能力；参见 [目标合同](client-memory-budget.md)。
 
 ## 4. 后续整体优化的设计标准
 
