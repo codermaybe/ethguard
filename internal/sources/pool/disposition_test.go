@@ -74,3 +74,76 @@ func TestDeferredLocalRejectionDoesNotRecordHealthyTransport(t *testing.T) {
 		})
 	}
 }
+
+func TestProcessingCancellationPreservesCompletedSourceFactsAndHealth(t *testing.T) {
+	for _, kind := range []string{"result", "waiting-result", "rpc", "http", "validated", "validated-before-accounting"} {
+		t.Run(kind, func(t *testing.T) {
+			source := &Source{}
+			response := rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: []byte(`"0x7"`)}}
+			wantSuccess, wantFailure := uint64(1), uint64(0)
+			switch kind {
+			case "waiting-result":
+				wantSuccess = 0
+			case "rpc":
+				response.Answer = rpc.ProtocolAnswer(rpctest.RPCError(-32602, "invalid params"))
+				wantSuccess = 1
+			case "http":
+				response.Exchange.HTTPStatus = 503
+				response.Exchange.Cause = errors.New("HTTP unavailable")
+				response.Answer = rpc.Answer{}
+				wantSuccess, wantFailure = 0, 1
+			case "validated", "validated-before-accounting":
+				response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationValidated}
+				wantSuccess = 1
+			}
+			emission := Emission{Src: source, Attempted: true, RTT: time.Millisecond, Response: response}
+			accountEmission(context.Background(), context.Background(), &emission, true)
+			if kind == "validated" {
+				emission.FinalizeHealth(nil)
+			}
+			cause := error(context.Canceled)
+			if kind != "result" {
+				cause = ProcessingWaitCanceled(cause)
+			}
+			emission.FinalizeHealth(cause)
+			health := source.Health()
+			if health.Successes != wantSuccess || health.Failures != wantFailure {
+				t.Fatalf("cancel rewrote %s health: %+v", kind, health)
+			}
+			if emission.Response.Exchange != response.Exchange || emission.Response.Answer.Kind != response.Answer.Kind {
+				t.Fatal("deferred health rewrote original facts")
+			}
+			if kind == "rpc" {
+				var got, original rpc.ProtocolError
+				if !errors.As(emission.Response.Answer.Cause, &got) || !errors.As(response.Answer.Cause, &original) || got.ErrorCode() != original.ErrorCode() || got.Error() != original.Error() {
+					t.Fatal("deferred health rewrote original protocol error")
+				}
+			}
+		})
+	}
+	canceledResult := rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: []byte(`null`), Interpretation: rpc.Interpretation{State: rpc.InterpretationUnassessed, Cause: ProcessingWaitCanceled(context.Canceled)}}}
+	if got := Disposition(canceledResult, context.Canceled, context.Canceled); got.HealthDelta != 0 || got.LocalExcluded || got.VoteEligible {
+		t.Fatalf("unprocessed canceled result disposition: %+v", got)
+	}
+}
+
+func TestProcessingWaitCancellationMarkerPreservesOrdinaryDisposition(t *testing.T) {
+	original := errors.New("ordinary failure")
+	if ProcessingWaitCanceled(original) != original || ProcessingWaitCanceled(nil) != nil {
+		t.Fatal("non-context error marked as processing wait")
+	}
+	for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
+		marked := ProcessingWaitCanceled(cause)
+		if !errors.Is(marked, cause) {
+			t.Fatal("processing marker lost original context cause")
+		}
+		response := rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: []byte(`null`), Interpretation: rpc.Interpretation{State: rpc.InterpretationUnassessed, Cause: cause}}}
+		if got := Disposition(response, cause, cause); got.HealthDelta != 1 {
+			t.Fatalf("ordinary cancellation rewrote healthy transport: %+v", got)
+		}
+		response.Answer.Interpretation.Cause = marked
+		if got := Disposition(response, cause, cause); got.HealthDelta != 0 || got.LocalExcluded {
+			t.Fatalf("real D wait charged source: %+v", got)
+		}
+	}
+}

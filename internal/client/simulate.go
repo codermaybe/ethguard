@@ -28,6 +28,11 @@ func (e *execution) simulateV1Exec(payload ethapi.SimulateV1Request, base *ethap
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return nil, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	result, err := ethapi.NewSimulateV1Result(decision.Value)
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, fmt.Errorf("%w: simulate projection: %v", rpc.ErrMalformedResponse, err)

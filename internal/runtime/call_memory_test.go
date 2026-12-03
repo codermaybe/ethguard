@@ -19,7 +19,7 @@ import (
 // they are not calibrated production costs or claims about live heap bytes.
 func callMemoryTestPolicy(n int) CallMemoryPolicy {
 	return CallMemoryPolicy{
-		CapacityBytes: 100 + uint64(n)*200, MaxCalls: 2,
+		CapacityBytes: 100 + uint64(n)*200, MaxCalls: 2, ProcessingSlots: 1,
 		MaxWaiters: 1, WaitTimeout: time.Second,
 		Quantity: QuantityWorkset{ResponseLimit: 1024, IdentityResponseLimit: 512, FixedBytes: 100, PerMemberBytes: 200},
 	}

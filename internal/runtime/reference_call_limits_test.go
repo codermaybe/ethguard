@@ -219,7 +219,13 @@ func TestReferenceCallLimitsParentFailureAndStablePath(t *testing.T) {
 				})
 			}
 			p := equivPool(t, nodes)
-			stage := NewReferenceStage(ReferenceStageConfig{Pool: p, Recorder: observe.Nop})
+			gate := newProcessingGate(1)
+			t.Cleanup(func() {
+				if len(gate.slots) != 0 {
+					t.Error("reference parent processing permit leaked")
+				}
+			})
+			stage := NewReferenceStage(ReferenceStageConfig{Pool: p, Recorder: observe.Nop, ProcessingGate: gate})
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			rule := adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}

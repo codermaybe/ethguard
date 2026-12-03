@@ -29,7 +29,7 @@ func nativeMemoryPolicy(n int) *runtime.CallMemoryPolicy {
 	// Explicit test coefficients and ceilings, never calibrated defaults.
 	limits := read.ReceiveLimits{ResponseLimit: 1 << 20, IdentityResponseLimit: 512, ReferenceResponseLimit: 1 << 20, DependencyResponseLimit: 1 << 20, MaxRetainedResponseBytes: 8 << 20, Request: adjudication.RequestLimits{MaxBytes: 1 << 20, MaxItems: 10000, MaxDepth: 32, MaxDependencies: 1024}}
 	work := runtime.Workset{Limits: limits, FixedBytes: 1 << 20, PerMemberBytes: 1 << 20}
-	return &runtime.CallMemoryPolicy{CapacityBytes: uint64(n+1) << 20, MaxCalls: 2, MaxWaiters: 1, WaitTimeout: time.Second, Small: work, Dynamic: work, Heavy: work}
+	return &runtime.CallMemoryPolicy{CapacityBytes: uint64(n+1) << 20, MaxCalls: 2, ProcessingSlots: 1, MaxWaiters: 1, WaitTimeout: time.Second, Small: work, Dynamic: work, Heavy: work}
 }
 
 func nativeMemoryFleet(t *testing.T, head json.RawMessage, policies ...*runtime.CallMemoryPolicy) (*Client, []*rpctest.Node) {

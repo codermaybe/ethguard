@@ -8,6 +8,26 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
+// ProcessingWaitCanceled identifies cancellation before a completed Result
+// received its first processing permit. Ordinary method cancellation retains
+// its historical transport health. This is an internal ownership fact, not a
+// replacement for the original context cause or an upstream failure.
+func ProcessingWaitCanceled(cause error) error {
+	if !errors.Is(cause, context.Canceled) && !errors.Is(cause, context.DeadlineExceeded) {
+		return cause
+	}
+	return &processingWaitCanceled{cause: cause}
+}
+
+type processingWaitCanceled struct{ cause error }
+
+func (*processingWaitCanceled) Error() string   { return "processing permit wait canceled" }
+func (e *processingWaitCanceled) Unwrap() error { return e.cause }
+func isProcessingWaitCanceled(cause error) bool {
+	var canceled *processingWaitCanceled
+	return errors.As(cause, &canceled)
+}
+
 // SourceDisposition is the single operational projection of source facts.
 // HealthDelta is -1 (failure), 0 (neutral), or +1 (healthy exchange).
 // VoteEligible means the answer may enter a method's declared value domain;
@@ -49,7 +69,9 @@ func DispositionFacts(exchange rpc.Exchange, answer rpc.AnswerSummary, callerErr
 	completed := errors.Is(err, rpc.ErrDecisionComplete)
 	internal := method.State == rpc.InterpretationInternalFailure || errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrInvalidOutcome)
 	result := SourceDisposition{LocalExcluded: local || capability || completed}
-	if local || capability || completed || internal {
+	methodCanceled := method.State == rpc.InterpretationUnassessed && isProcessingWaitCanceled(method.Cause)
+	completedHealthy := exchange.Progress == rpc.ExchangeCompleted && exchange.Cause == nil && exchange.HTTPStatus < 400 && answer.Kind == rpc.AnswerResult
+	if local || capability || completed || internal || methodCanceled && completedHealthy {
 		return result
 	}
 	result.VoteEligible = answer.Validate(exchange) == nil && exchange.Cause == nil && method.Cause == nil && (answer.Kind == rpc.AnswerResult || answer.Kind == rpc.AnswerProtocolError) && method.State != rpc.InterpretationExcluded

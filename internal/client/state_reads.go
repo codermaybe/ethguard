@@ -37,7 +37,7 @@ func (e *execution) balanceAtExec(account ethapi.Address, blockNumber *big.Int) 
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	blockArg, err := checkedBlockNumArg(blockNumber)
+	blockArg, err := e.checkedBlockNumArg(blockNumber)
 	if err != nil {
 		return nil, CallResult{}, err
 	}
@@ -45,6 +45,11 @@ func (e *execution) balanceAtExec(account ethapi.Address, blockNumber *big.Int) 
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return nil, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	decoded, _ := new(big.Int).SetString(string(*value)[2:], 16)
 	return decoded, CallResult{Decision: decisionOf(decision)}, nil
 }
@@ -71,6 +76,11 @@ func (e *execution) balanceAtHashExec(account ethapi.Address, blockHash ethapi.H
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return nil, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	decoded, _ := new(big.Int).SetString(string(*value)[2:], 16)
 	return decoded, CallResult{Decision: decisionOf(decision)}, nil
 }
@@ -102,7 +112,7 @@ func (e *execution) nonceAtExec(account ethapi.Address, blockNumber *big.Int) (u
 	if err != nil {
 		return 0, CallResult{}, err
 	}
-	blockArg, err := checkedBlockNumArg(blockNumber)
+	blockArg, err := e.checkedBlockNumArg(blockNumber)
 	if err != nil {
 		return 0, CallResult{}, err
 	}
@@ -110,6 +120,11 @@ func (e *execution) nonceAtExec(account ethapi.Address, blockNumber *big.Int) (u
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return 0, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	decoded, _ := strconv.ParseUint(string(*nonce)[2:], 16, 64)
 	return decoded, CallResult{Decision: decisionOf(decision)}, nil
 }
@@ -135,6 +150,11 @@ func (e *execution) nonceAtHashExec(account ethapi.Address, blockHash ethapi.Has
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return 0, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	decoded, _ := strconv.ParseUint(string(*nonce)[2:], 16, 64)
 	return decoded, CallResult{Decision: decisionOf(decision)}, nil
 }
@@ -152,6 +172,11 @@ func (e *execution) pendingNonceAtExec(account ethapi.Address) (uint64, CallResu
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return 0, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	decoded, _ := strconv.ParseUint(string(*value)[2:], 16, 64)
 	return decoded, CallResult{Decision: decisionOf(decision)}, nil
 }
@@ -169,7 +194,7 @@ func (e *execution) storageAtExec(account ethapi.Address, key ethapi.Hash, block
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	blockArg, err := checkedBlockNumArg(blockNumber)
+	blockArg, err := e.checkedBlockNumArg(blockNumber)
 	if err != nil {
 		return nil, CallResult{}, err
 	}
@@ -177,6 +202,11 @@ func (e *execution) storageAtExec(account ethapi.Address, key ethapi.Hash, block
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return nil, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	decoded, _ := hex.DecodeString(string(*value)[2:])
 	return decoded, CallResult{Decision: decisionOf(decision)}, nil
 }
@@ -203,6 +233,11 @@ func (e *execution) storageAtHashExec(account ethapi.Address, key ethapi.Hash, b
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return nil, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	decoded, _ := hex.DecodeString(string(*value)[2:])
 	return decoded, CallResult{Decision: decisionOf(decision)}, nil
 }
@@ -222,6 +257,11 @@ func (e *execution) pendingStorageAtExec(account ethapi.Address, key ethapi.Hash
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return nil, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	decoded, _ := hex.DecodeString(string(*value)[2:])
 	return decoded, CallResult{Decision: decisionOf(decision)}, nil
 }
@@ -240,7 +280,7 @@ func (e *execution) codeAtExec(account ethapi.Address, blockNumber *big.Int) ([]
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	blockArg, err := checkedBlockNumArg(blockNumber)
+	blockArg, err := e.checkedBlockNumArg(blockNumber)
 	if err != nil {
 		return nil, CallResult{}, err
 	}
@@ -248,6 +288,11 @@ func (e *execution) codeAtExec(account ethapi.Address, blockNumber *big.Int) ([]
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return nil, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	decoded, _ := hex.DecodeString(string(*code)[2:])
 	return decoded, CallResult{Decision: decisionOf(decision)}, nil
 }
@@ -273,6 +318,11 @@ func (e *execution) codeAtHashExec(account ethapi.Address, blockHash ethapi.Hash
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return nil, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	decoded, _ := hex.DecodeString(string(*code)[2:])
 	return decoded, CallResult{Decision: decisionOf(decision)}, nil
 }
@@ -290,6 +340,11 @@ func (e *execution) pendingCodeAtExec(account ethapi.Address) ([]byte, CallResul
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return nil, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	decoded, _ := hex.DecodeString(string(*value)[2:])
 	return decoded, CallResult{Decision: decisionOf(decision)}, nil
 }
@@ -305,6 +360,11 @@ func (e *execution) peerCountExec() (uint64, CallResult, error) {
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return 0, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	value, projectErr := e.client.decodedQuantity(methods.MethodPeerCount, decision)
 	if projectErr != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, projectErr
@@ -326,6 +386,11 @@ func (e *execution) syncProgressExec() (*ethapi.SyncProgress, CallResult, error)
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return nil, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	progress, projectErr := values.DecodeSyncProgress(decision.Value)
 	return progress, CallResult{Decision: decisionOf(decision)}, projectErr
 }

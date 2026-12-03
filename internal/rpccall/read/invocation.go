@@ -26,8 +26,9 @@ import (
 // frozen Basis span reference and business rounds. slots is the sole retained
 // member state; resolver/event views are temporary and borrow their payloads.
 type invocationState struct {
-	ctx        context.Context
-	invocation adjudication.Invocation
+	processingGate adjudication.ProcessingGate
+	ctx            context.Context
+	invocation     adjudication.Invocation
 	// plan is the explicit execution plan of one read: the plan value owns
 	// every routing decision (prepare, reference, pending, collection,
 	// resolution, projection).
@@ -166,6 +167,11 @@ func (state *invocationState) resolve() (adjudication.Outcome, error) {
 // The copy is what every decision attaches, so the transferred evidence and
 // the delivered decisions never share mutable slices.
 func (state *invocationState) establishedReference() *rpc.ReferenceEvidence {
+	// A canceled managed invocation has no remaining writer. Transfer its
+	// already owned evidence instead of cloning material without a permit.
+	if state.processingGate != nil && state.ctx.Err() != nil {
+		return state.reference
+	}
 	if state.reference == nil {
 		return nil
 	}
@@ -212,6 +218,11 @@ func (a *Aggregator) collectPhase(state *invocationState, members []*pool.Source
 	if state.plan.Read != nil && state.reference != nil {
 		state.initializeMemberSlots(members)
 		opts.Read = func(ctx context.Context, src *pool.Source) (json.RawMessage, error) {
+			scope, gateErr := adjudication.BeginProcessing(ctx, a.processingGate)
+			if gateErr != nil {
+				return nil, gateErr
+			}
+			defer scope.Close()
 			var usage *dependencyUsage
 			for i, member := range members {
 				if member == src {
@@ -238,15 +249,23 @@ func (a *Aggregator) collectPhase(state *invocationState, members []*pool.Source
 						ceiling = remaining
 					}
 				}
-				raw, err := a.pool.CallSourceWithLimits(ctx, src, method, params, ceiling, state.limits.IdentityResponseLimit)
+				var raw json.RawMessage
+				err := scope.Outside(func() error {
+					var callErr error
+					raw, callErr = a.pool.CallSourceWithLimits(ctx, src, method, params, ceiling, state.limits.IdentityResponseLimit)
+					if state.collector != nil {
+						state.collector.Record("dependency", method, src.Ref(), raw, evidenceError(ctx, callErr))
+					}
+					return callErr
+				})
+				if err != nil && scope != nil {
+					raw = nil
+				}
 				if err == nil && state.limits.MaxRetainedResponseBytes > 0 {
 					if int64(len(raw)) > remaining {
 						return nil, &transport.BodyLimitError{Source: transport.LocalMethodCap, Limit: remaining}
 					}
 					remaining -= int64(len(raw))
-				}
-				if state.collector != nil {
-					state.collector.Record("dependency", method, src.Ref(), raw, evidenceError(ctx, err))
 				}
 				return raw, err
 			}
@@ -312,7 +331,10 @@ func singleSourcePolicy(policy adjudication.Resolver) bool {
 // recordAdmissionFault writes one per-source stage failure to the raw
 // material trail and gives the source the admission-stage attribution both
 // routes produce.
-func (state *invocationState) recordAdmissionFault(i int, cause error) {
+func (state *invocationState) recordAdmissionFault(i int, cause error, scopes ...*adjudication.ProcessingScope) {
+	for _, scope := range scopes {
+		scope.Close()
+	}
 	if state.collector != nil {
 		state.collector.Record("admission", state.preparedMethod, state.slots[i].Src.Ref(), nil, evidenceError(state.ctx, cause))
 	}
@@ -359,7 +381,11 @@ func (a *Aggregator) admitPhase(state *invocationState) {
 // caller both routes share: the call goes to the source that supplied the
 // primary response, and the raw material is recorded on the invocation's
 // capture.
-func (a *Aggregator) sameSourceCaller(state *invocationState, i int) rpc.AdmissionCaller {
+func (a *Aggregator) sameSourceCaller(state *invocationState, i int, scopes ...*adjudication.ProcessingScope) rpc.AdmissionCaller {
+	var scope *adjudication.ProcessingScope
+	if len(scopes) > 0 {
+		scope = scopes[0]
+	}
 	if state.limits.Request != (adjudication.RequestLimits{}) && state.slots[i].dependencyUsage == nil {
 		state.slots[i].dependencyUsage = &dependencyUsage{}
 	}
@@ -373,10 +399,17 @@ func (a *Aggregator) sameSourceCaller(state *invocationState, i int) rpc.Admissi
 				return nil, err
 			}
 		}
-		raw, callErr := a.pool.CallSourceWithLimits(callCtx, state.slots[i].Src, method, params, state.limits.DependencyCeiling(), state.limits.IdentityResponseLimit)
-		if state.collector != nil {
-			source := state.slots[i].Src.Ref()
-			state.collector.Record("dependency", method, source, raw, evidenceError(callCtx, callErr))
+		var raw json.RawMessage
+		callErr := scope.Outside(func() error {
+			var err error
+			raw, err = a.pool.CallSourceWithLimits(callCtx, state.slots[i].Src, method, params, state.limits.DependencyCeiling(), state.limits.IdentityResponseLimit)
+			if state.collector != nil {
+				state.collector.Record("dependency", method, state.slots[i].Src.Ref(), raw, evidenceError(callCtx, err))
+			}
+			return err
+		})
+		if callErr != nil && scope != nil {
+			raw = nil
 		}
 		return raw, callErr
 	}
@@ -388,6 +421,11 @@ func (a *Aggregator) sameSourceCaller(state *invocationState, i int) rpc.Admissi
 // canonical route's internal-contract abort; otherwise the state carries the
 // resolution outcome.
 func (a *Aggregator) resolvePhase(state *invocationState, started time.Time) *earlyExit {
+	scope, gateErr := adjudication.BeginProcessing(state.ctx, a.processingGate)
+	if gateErr != nil {
+		return a.unknownExit(state, started, gateErr)
+	}
+	defer scope.Close()
 	// The canonical seam's internal contract fault terminates the round's
 	// success before any resolution, even with quorum in reach. The decision
 	// stays Unknown; the fault is named once on the decision outside the
@@ -405,6 +443,7 @@ func (a *Aggregator) resolvePhase(state *invocationState, started time.Time) *ea
 		decision.Adjudication = rpc.Adjudication{Basis: state.invocation.Basis().Size(), Required: state.invocation.Basis().Required(), Reason: rpc.ReasonInternalFailure}
 		state.attachFaults(&decision)
 		decision.Faults = append(decision.Faults, fmt.Errorf("canonical: %w", state.internalFault))
+		scope.Close()
 		recordSlots(a.rec, started, state.preparedMethod, decision, state.internalFault, state.slots, state.verdicts())
 		return &earlyExit{decision: decision, err: state.internalFault}
 	}
@@ -422,7 +461,7 @@ func (a *Aggregator) resolvePhase(state *invocationState, started time.Time) *ea
 		}
 	}
 	if state.collectErr != nil && !hasUsableSources(state.sourceFacts()) {
-		return a.unknownExit(state, started, state.collectErr)
+		return a.unknownExit(state, started, state.collectErr, scope)
 	}
 	// Admission runs before clustering, so when every delivered response is
 	// malformed there is no usable cluster from which Strict could preserve
@@ -430,7 +469,7 @@ func (a *Aggregator) resolvePhase(state *invocationState, started time.Time) *ea
 	// typed callers instead of replacing it with ErrNoValidResponse.
 	if state.collectErr == nil && !hasUsableSources(state.sourceFacts()) && hasMalformedSources(state.sourceFacts()) {
 		admissionErr := firstMalformedSource(state.sourceFacts())
-		return a.unknownExit(state, started, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, admissionErr))
+		return a.unknownExit(state, started, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, admissionErr), scope)
 	}
 	return nil
 }
@@ -439,7 +478,7 @@ func (a *Aggregator) resolvePhase(state *invocationState, started time.Time) *ea
 // decision carrying the invocation's reference, participants and prepared
 // fact, the shared fault-table assembly, one decision event, and the early
 // exit pair. One unassessed outcome serves faults, events and health.
-func (a *Aggregator) unknownExit(state *invocationState, started time.Time, resolveErr error) *earlyExit {
+func (a *Aggregator) unknownExit(state *invocationState, started time.Time, resolveErr error, scopes ...*adjudication.ProcessingScope) *earlyExit {
 	decision := unknownDecision(state.establishedReference(), state.participants(), preparedRequest(state.preparedMethod, state.preparedJSON))
 	outcome := adjudication.UnassessedSources(state.sourceFacts())
 	state.recordVerdicts(outcome.Verdicts)
@@ -456,6 +495,9 @@ func (a *Aggregator) unknownExit(state *invocationState, started time.Time, reso
 		}
 	}
 	state.attachFaults(&decision)
+	for _, scope := range scopes {
+		scope.Close()
+	}
 	recordSlots(a.rec, started, state.preparedMethod, decision, resolveErr, state.slots, state.verdicts())
 	return &earlyExit{decision: decision, err: resolveErr}
 }
@@ -466,6 +508,13 @@ func (a *Aggregator) unknownExit(state *invocationState, started time.Time, reso
 // invocation (AggregateStrict); a read that claims agreement must resolve
 // Corroborated or fail closed.
 func (state *invocationState) resolveValue() (rpc.Decision, error) {
+	scope, gateErr := adjudication.BeginProcessing(state.ctx, state.processingGate)
+	if gateErr != nil {
+		outcome := adjudication.UnassessedSources(state.sourceFacts())
+		outcome.Decision.Adjudication.Required = state.invocation.Basis().Required()
+		return outcome.Decision, gateErr
+	}
+	defer scope.Close()
 	outcome, resolveErr := state.resolve()
 	observations := state.sourceFacts()
 	var contractErr error
@@ -533,6 +582,14 @@ func (state *invocationState) resolveValue() (rpc.Decision, error) {
 // The observability event names the real prepared method, like every other
 // phase — nothing reads the caller's request after preparation.
 func (a *Aggregator) projectPhase(state *invocationState, started time.Time, decision rpc.Decision, resolveErr error) (rpc.Decision, error) {
+	scope, gateErr := adjudication.BeginProcessing(state.ctx, a.processingGate)
+	if gateErr != nil {
+		decision.Status, decision.Value, decision.Adjudication.Reason = rpc.Unknown, nil, rpc.ReasonUnassessed
+		decision.Reference, decision.Participants, decision.Prepared = state.establishedReference(), state.participants(), preparedRequest(state.preparedMethod, state.preparedJSON)
+		recordSlots(a.rec, started, state.preparedMethod, decision, gateErr, state.slots, state.verdicts())
+		return decision, gateErr
+	}
+	defer scope.Close()
 	if !state.forwarded() && !a.fullCoreDiagnostics && a.extensionClassifier(state) != nil {
 		samples := make([]adjudication.FieldSample, len(state.slots))
 		for i := range state.slots {
@@ -577,6 +634,7 @@ func (a *Aggregator) projectPhase(state *invocationState, started time.Time, dec
 	// The plan records its pin at rewrite time.
 	decision.BlockRef = state.planPin
 	state.attachFaults(&decision)
+	scope.Close()
 	recordSlots(a.rec, started, state.preparedMethod, decision, resolveErr, state.slots, state.verdicts())
 	return decision, resolveErr
 }

@@ -28,6 +28,11 @@ func aggregateScalar[T ~string](e *execution, method string, decode func(json.Ra
 	if err != nil {
 		return nil, decision, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return nil, decision, err
+	}
+	defer release()
 	raw, err := codec.FoldWireHexCase(decision.Value)
 	if err != nil {
 		return nil, decision, fmt.Errorf("%w: decode %s: %w", rpc.ErrMalformedResponse, method, err)
@@ -61,6 +66,11 @@ func readQuantityExec(ctx context.Context, c *Client, reservation *runtime.CallR
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := reservation.AcquireProcessing(ctx)
+	if err != nil {
+		return nil, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	value, projectErr := c.decodedQuantity(method, decision)
 	return value, CallResult{Decision: decisionOf(decision)}, projectErr
 }
@@ -186,6 +196,15 @@ func toBlockNumArg(number *big.Int) string {
 		}
 	}
 	return "0x" + number.Text(16)
+}
+
+func (e *execution) checkedBlockNumArg(number *big.Int) (string, error) {
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	return checkedBlockNumArg(number)
 }
 
 func checkedBlockNumArg(number *big.Int) (string, error) {

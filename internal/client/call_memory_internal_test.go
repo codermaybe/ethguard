@@ -25,7 +25,7 @@ import (
 func clientMemoryPolicy(n int) *runtime.CallMemoryPolicy {
 	// Explicit fixture policy: these coefficients are not calibrated defaults.
 	return &runtime.CallMemoryPolicy{
-		CapacityBytes: uint64(1+n) << 20, MaxCalls: 2, MaxWaiters: 1, WaitTimeout: 10 * time.Second,
+		CapacityBytes: uint64(1+n) << 20, MaxCalls: 2, ProcessingSlots: 1, MaxWaiters: 1, WaitTimeout: 10 * time.Second,
 		Quantity: runtime.QuantityWorkset{ResponseLimit: 1024, IdentityResponseLimit: 512, FixedBytes: 1 << 20, PerMemberBytes: 1 << 20},
 	}
 }

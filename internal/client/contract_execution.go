@@ -27,11 +27,11 @@ func (c *Client) CallContract(ctx context.Context, msg ethapi.CallMsg, blockNumb
 }
 
 func (e *execution) callContractExec(msg ethapi.CallMsg, blockNumber *big.Int) ([]byte, CallResult, error) {
-	blockArg, err := checkedBlockNumArg(blockNumber)
+	blockArg, err := e.checkedBlockNumArg(blockNumber)
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	call, err := toCallArg(msg)
+	call, err := e.toCallArg(msg)
 	if err != nil {
 		return nil, CallResult{}, err
 	}
@@ -39,6 +39,11 @@ func (e *execution) callContractExec(msg ethapi.CallMsg, blockNumber *big.Int) (
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return nil, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	data, err := decodeCallDecision(decision)
 	return data, CallResult{Decision: decisionOf(decision)}, err
 }
@@ -54,7 +59,7 @@ func (e *execution) callContractAtHashExec(msg ethapi.CallMsg, blockHash ethapi.
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	call, err := toCallArg(msg)
+	call, err := e.toCallArg(msg)
 	if err != nil {
 		return nil, CallResult{}, err
 	}
@@ -62,6 +67,11 @@ func (e *execution) callContractAtHashExec(msg ethapi.CallMsg, blockHash ethapi.
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return nil, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	data, err := decodeCallDecision(decision)
 	return data, CallResult{Decision: decisionOf(decision)}, err
 }
@@ -71,7 +81,7 @@ func (c *Client) PendingCallContract(ctx context.Context, msg ethapi.CallMsg) ([
 }
 
 func (e *execution) pendingCallContractExec(msg ethapi.CallMsg) ([]byte, CallResult, error) {
-	call, err := toCallArg(msg)
+	call, err := e.toCallArg(msg)
 	if err != nil {
 		return nil, CallResult{}, err
 	}
@@ -79,6 +89,11 @@ func (e *execution) pendingCallContractExec(msg ethapi.CallMsg) ([]byte, CallRes
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return nil, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	data, err := decodeCallDecision(decision)
 	return data, CallResult{Decision: decisionOf(decision)}, err
 }
@@ -150,6 +165,15 @@ func decodeCallDecision(decision rpc.Decision) ([]byte, error) {
 
 // toCallArg validates the generated request model and freezes its complete
 // official fields into ordinary JSON values before reference preparation.
+func (e *execution) toCallArg(msg ethapi.CallMsg) (map[string]any, error) {
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	return toCallArg(msg)
+}
+
 func toCallArg(msg ethapi.CallMsg) (map[string]any, error) {
 	raw, err := json.Marshal(msg)
 	if err != nil {
@@ -186,7 +210,7 @@ func (c *Client) EstimateGas(ctx context.Context, msg ethapi.CallMsg) (uint64, C
 }
 
 func (e *execution) estimateGasExec(msg ethapi.CallMsg) (uint64, CallResult, error) {
-	call, err := toCallArg(msg)
+	call, err := e.toCallArg(msg)
 	if err != nil {
 		return 0, CallResult{}, err
 	}
@@ -194,6 +218,11 @@ func (e *execution) estimateGasExec(msg ethapi.CallMsg) (uint64, CallResult, err
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return 0, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	gas, err := values.DecodeGasEstimate(decision.Value)
 	return gas, CallResult{Decision: decisionOf(decision)}, err
 }
@@ -207,11 +236,11 @@ func (c *Client) EstimateGasAtBlock(ctx context.Context, msg ethapi.CallMsg, blo
 // estimateGasAtBlockExec prepares the block argument and call object for
 // both facades, then rides the shared estimate execution.
 func (e *execution) estimateGasAtBlockExec(msg ethapi.CallMsg, blockNumber *big.Int) (uint64, CallResult, error) {
-	arg, err := checkedBlockNumArg(blockNumber)
+	arg, err := e.checkedBlockNumArg(blockNumber)
 	if err != nil {
 		return 0, CallResult{}, err
 	}
-	call, err := toCallArg(msg)
+	call, err := e.toCallArg(msg)
 	if err != nil {
 		return 0, CallResult{}, err
 	}
@@ -231,7 +260,7 @@ func (e *execution) estimateGasAtBlockHashExec(msg ethapi.CallMsg, blockHash eth
 	if err != nil {
 		return 0, CallResult{}, err
 	}
-	call, err := toCallArg(msg)
+	call, err := e.toCallArg(msg)
 	if err != nil {
 		return 0, CallResult{}, err
 	}
@@ -243,6 +272,11 @@ func (e *execution) estimateGasWithArgExec(call map[string]any, blockArg any) (u
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return 0, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	gas, err := values.DecodeGasEstimate(decision.Value)
 	return gas, CallResult{Decision: decisionOf(decision)}, err
 }
@@ -272,7 +306,7 @@ func (c *Client) FeeHistory(ctx context.Context, blockCount uint64, lastBlock *b
 }
 
 func (e *execution) feeHistoryExec(blockCount uint64, lastBlock *big.Int, rewardPercentiles []float64) (*ethapi.FeeHistoryResult, CallResult, error) {
-	lastRef, err := checkedBlockNumArg(lastBlock)
+	lastRef, err := e.checkedBlockNumArg(lastBlock)
 	if err != nil {
 		return nil, CallResult{}, err
 	}
@@ -280,6 +314,11 @@ func (e *execution) feeHistoryExec(blockCount uint64, lastBlock *big.Int, reward
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return nil, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	history, projectErr := values.DecodeFeeHistory(decision.Value)
 	return history, CallResult{Decision: decisionOf(decision)}, projectErr
 }
@@ -305,6 +344,11 @@ func (c *Client) CreateAccessList(ctx context.Context, msg any, blockNrOrHash ..
 		if err != nil {
 			return nil, CallResult{Decision: decisionOf(decision)}, err
 		}
+		release, err := e.reservation.AcquireProcessing(e.ctx)
+		if err != nil {
+			return nil, CallResult{Decision: decisionOf(decision)}, err
+		}
+		defer release()
 		result, err := values.DecodeAccessListResult(decision.Value)
 		return result, CallResult{Decision: decisionOf(decision)}, err
 	})

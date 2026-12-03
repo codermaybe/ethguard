@@ -21,6 +21,7 @@ import (
 type CallMemoryPolicy struct {
 	CapacityBytes         uint64
 	MaxCalls              int
+	ProcessingSlots       int
 	MaxWaiters            int
 	WaitTimeout           time.Duration
 	Quantity              QuantityWorkset
@@ -87,6 +88,9 @@ func (r *Runtime) initCallMemory(policy *CallMemoryPolicy) error {
 		return nil
 	}
 	owned := *policy
+	if owned.ProcessingSlots <= 0 {
+		return fmt.Errorf("runtime: ProcessingSlots must be positive: %w", rpc.ErrInvalidRequest)
+	}
 	owned.legacyQuantity = false
 	if owned.Quantity != (QuantityWorkset{}) {
 		if owned.Small != (Workset{}) {
@@ -122,6 +126,7 @@ func (r *Runtime) initCallMemory(policy *CallMemoryPolicy) error {
 		return fmt.Errorf("runtime: invalid call memory policy: %w: %w", err, rpc.ErrInvalidRequest)
 	}
 	r.callPolicy, r.callMemory = &owned, budget
+	r.processing = newProcessingGate(owned.ProcessingSlots)
 	return nil
 }
 

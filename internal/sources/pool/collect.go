@@ -35,8 +35,8 @@ type Emission struct {
 }
 
 // FinalizeHealth completes deferred health accounting once, even across copies
-// of an emission. Only an explicit malformed successful response can override
-// the original transport classification. Unattempted and already-accounted
+// of an emission. Local method failure or cancellation may refine a completed
+// result; original protocol/transport failures remain frozen. Unattempted and already-accounted
 // emissions are no-ops. Callers using DeferHealth must call this on every exit.
 func (e Emission) FinalizeHealth(responseErr error) {
 	if e.health == nil {
@@ -48,8 +48,14 @@ func (e Emission) FinalizeHealth(responseErr error) {
 		err := h.err
 		// A method judgment can refine a successful result, never overwrite a
 		// protocol-error or transport failure already frozen at completion.
-		if err == nil && responseErr != nil {
+		methodCanceled := isProcessingWaitCanceled(responseErr) &&
+			h.exchange.Progress == rpc.ExchangeCompleted && h.exchange.Cause == nil && h.exchange.HTTPStatus < 400 &&
+			answer.Kind == rpc.AnswerResult && answer.Interpretation.State == rpc.InterpretationUnassessed
+		if responseErr != nil && err == nil {
 			switch {
+			case methodCanceled:
+				answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationUnassessed, Cause: responseErr}
+				err = responseErr
 			case errors.Is(responseErr, rpc.ErrMemoryBudget):
 				answer.Interpretation = rpc.Interpretation{Cause: responseErr}
 				err = responseErr

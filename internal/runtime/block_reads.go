@@ -22,6 +22,11 @@ func (r *Runtime) Block(ctx context.Context, ref string, scopes ...*CallReservat
 	if err != nil {
 		return nil, &decision, err
 	}
+	release, err := scope.AcquireProcessing(ctx)
+	if err != nil {
+		return nil, &decision, err
+	}
+	defer release()
 	block, err := values.DecodeBlockAdmitted(decision.Value)
 	return block, &decision, err
 }
@@ -36,6 +41,11 @@ func (r *Runtime) Header(ctx context.Context, ref string, scopes ...*CallReserva
 	if err != nil {
 		return nil, &decision, err
 	}
+	release, err := scope.AcquireProcessing(ctx)
+	if err != nil {
+		return nil, &decision, err
+	}
+	defer release()
 	header, err := values.DecodeBlockHeaderOnly(decision.Value)
 	return header, &decision, err
 }
@@ -60,6 +70,11 @@ func (r *Runtime) TransactionReceipt(ctx context.Context, hash ethapi.Hash, scop
 	if err != nil {
 		return nil, &decision, err
 	}
+	release, err := scope.AcquireProcessing(ctx)
+	if err != nil {
+		return nil, &decision, err
+	}
+	defer release()
 	receipt, err := values.DecodeReceiptAdmitted(decision.Value)
 	return receipt, &decision, err
 }
@@ -78,6 +93,11 @@ func (r *Runtime) BlockReceipts(ctx context.Context, ref ethapi.BlockReference, 
 	if err != nil {
 		return nil, &decision, err
 	}
+	release, err := scope.AcquireProcessing(ctx)
+	if err != nil {
+		return nil, &decision, err
+	}
+	defer release()
 	receipts, err := values.DecodeReceiptsAdmitted(decision.Value)
 	return receipts, &decision, err
 }

@@ -36,6 +36,11 @@ func (e *execution) transactionByHashExec(hash ethapi.Hash) (*ethapi.Transaction
 	if err != nil {
 		return nil, false, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return nil, false, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	tx, pending, err := values.DecodeTransaction(decision.Value)
 	if err != nil {
 		return nil, false, CallResult{Decision: decisionOf(decision)}, err
@@ -69,6 +74,11 @@ func (e *execution) transactionCountExec(blockHash ethapi.Hash) (uint, CallResul
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return 0, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	if bytes.Equal(bytes.TrimSpace(decision.Value), []byte("null")) {
 		return 0, CallResult{Decision: decisionOf(decision)}, rpc.ErrNotFound
 	}
@@ -100,6 +110,11 @@ func (e *execution) transactionInBlockExec(blockHash ethapi.Hash, index uint) (*
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return nil, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	decoded, err := values.DecodeTransactionInBlock(decision.Value, blockHash, uint64(index))
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
@@ -123,7 +138,7 @@ func (e *execution) transactionSenderExec(tx *ethapi.Transaction, blockHash etha
 	// recomputed before any network contact: a nil, zero-selected,
 	// multi-selected, structurally illegal, unsigned, or misdeclared input
 	// fails locally instead of binding a foreign sender.
-	payload, err := transactionPayload(tx)
+	payload, err := e.transactionPayload(tx)
 	if err != nil {
 		return "", CallResult{}, err
 	}
@@ -135,6 +150,11 @@ func (e *execution) transactionSenderExec(tx *ethapi.Transaction, blockHash etha
 	if err != nil {
 		return "", CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return "", CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	decoded, err := values.DecodeTransactionInBlock(decision.Value, blockHash, uint64(index))
 	if err != nil {
 		return "", CallResult{Decision: decisionOf(decision)}, err
@@ -163,6 +183,11 @@ func (e *execution) pendingTransactionCountExec() (uint, CallResult, error) {
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return 0, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	quantity, err := codec.CanonicalQuantity(decision.Value)
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, fmt.Errorf("%w: decode %s: %w", rpc.ErrMalformedResponse, methods.MethodGetBlockTransactionCountByNumber, err)
@@ -207,7 +232,7 @@ func (c *Client) FilterLogs(ctx context.Context, q ethapi.FilterQuery) ([]ethapi
 }
 
 func (e *execution) filterLogsExec(q ethapi.FilterQuery) ([]ethapi.Log, CallResult, error) {
-	arg, err := objectlog.FilterArgument(q)
+	arg, err := e.filterArgument(q)
 	if err != nil {
 		return nil, CallResult{}, err
 	}
@@ -215,6 +240,20 @@ func (e *execution) filterLogsExec(q ethapi.FilterQuery) ([]ethapi.Log, CallResu
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return nil, CallResult{Decision: decisionOf(decision)}, err
+	}
+	defer release()
 	logs, err := values.DecodeLogsAdmitted(decision.Value)
 	return logs, CallResult{Decision: decisionOf(decision)}, err
+}
+
+func (e *execution) filterArgument(q ethapi.FilterQuery) (map[string]any, error) {
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	return objectlog.FilterArgument(q)
 }

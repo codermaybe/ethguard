@@ -37,12 +37,12 @@ func simulateV1Descriptor() MethodDescriptor {
 // reference establishment. Only owned canonical JSON and decoded JSON values
 // leave this hook, so the later wire freeze cannot invoke user marshalers again.
 func prepareSimulateV1Request(ctx context.Context, req rpc.Request) (rpc.Request, error) {
-	return prepareSimulateV1(ctx, req, adjudication.RequestLimits{})
+	return prepareSimulateV1(ctx, req, adjudication.RequestLimits{}, nil)
 }
-func prepareSimulateV1Bounded(ctx context.Context, req rpc.Request, limits adjudication.RequestLimits) (rpc.Request, error) {
-	return prepareSimulateV1(ctx, req, limits)
+func prepareSimulateV1Bounded(ctx context.Context, req rpc.Request, limits adjudication.RequestLimits, scope *adjudication.ProcessingScope) (rpc.Request, error) {
+	return prepareSimulateV1(ctx, req, limits, scope)
 }
-func prepareSimulateV1(_ context.Context, req rpc.Request, limits adjudication.RequestLimits) (rpc.Request, error) {
+func prepareSimulateV1(_ context.Context, req rpc.Request, limits adjudication.RequestLimits, scope *adjudication.ProcessingScope) (rpc.Request, error) {
 	invalid := func(err error) (rpc.Request, error) {
 		return rpc.Request{}, fmt.Errorf("%w: %s: %v", rpc.ErrInvalidRequest, MethodSimulateV1, err)
 	}
@@ -54,9 +54,9 @@ func prepareSimulateV1(_ context.Context, req rpc.Request, limits adjudication.R
 	if limits == (adjudication.RequestLimits{}) {
 		frozen, _, err = adjudication.FreezeParams(req.Params)
 	} else {
-		frozen, _, err = adjudication.FreezeParamsBounded(req.Params, limits)
+		frozen, _, err = adjudication.FreezeParamsBoundedWithScope(req.Params, limits, scope)
 	}
-	if errors.Is(err, rpc.ErrMemoryBudget) {
+	if errors.Is(err, rpc.ErrMemoryBudget) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return rpc.Request{}, err
 	}
 	if err != nil {

@@ -21,7 +21,8 @@ type ReferenceStageConfig struct {
 	// ResponseLimit is the internal per-response wire ceiling for reference
 	// heads and ancestor lookups. Zero keeps the transport's existing default.
 	// This guard alone does not reserve the reference round's memory budget.
-	ResponseLimit int64
+	ResponseLimit  int64
+	ProcessingGate adjudication.ProcessingGate
 }
 
 // ReferenceStage implements the aggregator-owned establishment seam over the
@@ -42,6 +43,7 @@ type ReferenceStage struct {
 func NewReferenceStage(cfg ReferenceStageConfig) *ReferenceStage {
 	strict := NewStrictHeadEstablishment(cfg.Pool, cfg.Recorder, cfg.Timeout)
 	strict.responseLimit = cfg.ResponseLimit
+	strict.processing = cfg.ProcessingGate
 	return &ReferenceStage{pool: cfg.Pool, strict: strict}
 }
 
@@ -136,7 +138,14 @@ func (s *ReferenceStage) establish(ctx context.Context, invocation adjudication.
 	// reference with no tag, every other level names itself.
 	ref.Tag = taggedOriginTag(request.Spelling())
 	if err == nil {
-		err = adjudication.ValidateReferenceEvidence(purpose, invocation.Basis(), request.Spelling(), ref)
+		err = func() error {
+			release, gateErr := acquireProcessing(ctx, s.strict.processing)
+			if gateErr != nil {
+				return gateErr
+			}
+			defer release()
+			return adjudication.ValidateReferenceEvidence(purpose, invocation.Basis(), request.Spelling(), ref)
+		}()
 	}
 	if err != nil {
 		// A failed establishment hands back the evidence it formed: the

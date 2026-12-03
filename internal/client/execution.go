@@ -157,7 +157,16 @@ func nativeRead[V any](c *Client, ctx context.Context, method string, original [
 				return zero, CallResult{}, err
 			}
 		}
-		if decision, err := e.reservation.CheckInput(method, original, auxiliary...); err != nil {
+		release, err := e.reservation.AcquireProcessing(e.ctx)
+		if err != nil {
+			var zero V
+			return zero, CallResult{}, err
+		}
+		decision, err := func() (rpc.Decision, error) {
+			defer release()
+			return e.reservation.CheckInput(method, original, auxiliary...)
+		}()
+		if err != nil {
 			var zero V
 			return zero, CallResult{Decision: decisionOf(decision)}, err
 		}

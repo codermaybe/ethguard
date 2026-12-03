@@ -114,7 +114,7 @@ type ReadPlan struct {
 	// It must preserve Method and must not mutate the caller's request.
 	// Later phases consume the returned request, including any frozen inputs.
 	Prepare        func(context.Context, rpc.Request) (rpc.Request, error)
-	PrepareBounded func(context.Context, rpc.Request, RequestLimits) (rpc.Request, error)
+	PrepareBounded func(context.Context, rpc.Request, RequestLimits, *ProcessingScope) (rpc.Request, error)
 	// Read performs a source-local composite read at an established reference.
 	// Bind checks path-dependent result facts after ordinary object admission.
 	Read             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, rpc.AdmissionCaller) (json.RawMessage, error)

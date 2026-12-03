@@ -14,7 +14,7 @@ import (
 
 func workloadMemoryPolicy() CallMemoryPolicy {
 	limits := read.ReceiveLimits{ResponseLimit: 4096, IdentityResponseLimit: 512, ReferenceResponseLimit: 4096, DependencyResponseLimit: 4096, MaxRetainedResponseBytes: 1 << 20, Request: adjudication.RequestLimits{MaxBytes: 4096, MaxItems: 1024, MaxDepth: 16, MaxDependencies: 512}}
-	return CallMemoryPolicy{CapacityBytes: 10000, MaxCalls: 2, Small: Workset{Limits: limits, FixedBytes: 100, PerMemberBytes: 200}, Dynamic: Workset{Limits: limits, FixedBytes: 200, PerMemberBytes: 300}, Heavy: Workset{Limits: limits, FixedBytes: 400, PerMemberBytes: 500}}
+	return CallMemoryPolicy{CapacityBytes: 10000, MaxCalls: 2, ProcessingSlots: 1, Small: Workset{Limits: limits, FixedBytes: 100, PerMemberBytes: 200}, Dynamic: Workset{Limits: limits, FixedBytes: 200, PerMemberBytes: 300}, Heavy: Workset{Limits: limits, FixedBytes: 400, PerMemberBytes: 500}}
 }
 
 func TestWorkloadMemoryPolicySelectionAndOwnership(t *testing.T) {

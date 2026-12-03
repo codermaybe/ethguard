@@ -162,10 +162,43 @@ func unobservedFieldState(source rpc.SourceSummary) adjudication.FieldObservatio
 }
 
 // admitSlot is the only source-processing writer. The receiving coordinator
-// calls it synchronously (D=1), including same-source dependency work. Binding
+// calls it synchronously within this invocation. The shared processing gate
+// bounds pure work across invocations; dependency waits release its permit. Binding
 // and bounded extension extraction finish while a successful result's original
 // body is alive; only then may its saved canonical value replace that body.
 func (a *Aggregator) admitSlot(state *invocationState, i int) {
+	if state.slots[i].complete {
+		return
+	}
+	if state.collector != nil {
+		slot := &state.slots[i]
+		state.collector.Record("response", state.preparedMethod, slot.Src.Ref(), slot.Response.Answer.Result, evidenceError(state.ctx, slot.Response.Err()))
+	}
+	response := state.slots[i].Response
+	bodyEligible := response.Exchange.Cause == nil && (response.Answer.Kind == rpc.AnswerResult && len(response.Answer.Result) > 0 || state.callResolver != nil && response.Answer.Kind == rpc.AnswerProtocolError)
+	if !bodyEligible {
+		a.admitSlotProcessing(state, i, nil)
+		return
+	}
+	scope, gateErr := adjudication.BeginProcessing(state.ctx, a.processingGate)
+	if gateErr != nil {
+		slot := &state.slots[i]
+		method := slot.Response.Answer.Interpretation
+		eligible := slot.Response.Answer.Kind == rpc.AnswerResult
+		if eligible && slot.Response.Exchange.Cause == nil && method.State == rpc.InterpretationUnassessed && method.Cause == nil {
+			state.recordAdmissionFault(i, pool.ProcessingWaitCanceled(gateErr))
+		}
+		state.slots[i].complete = true
+		if !a.fullCoreDiagnostics && (state.processorRoute != nil || state.callResolver != nil) {
+			state.slots[i].compactResponse()
+		}
+		return
+	}
+	defer scope.Close()
+	a.admitSlotProcessing(state, i, scope)
+}
+
+func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, scope *adjudication.ProcessingScope) {
 	slot := &state.slots[i]
 	if slot.complete {
 		return
@@ -175,9 +208,6 @@ func (a *Aggregator) admitSlot(state *invocationState, i int) {
 		slot.fields.Source = slot.Src.Ref()
 	}
 	slot.fields.State = unobservedFieldState(slot.sourceFacts())
-	if state.collector != nil {
-		state.collector.Record("response", state.preparedMethod, slot.fields.Source, slot.Response.Answer.Result, evidenceError(state.ctx, slot.Response.Err()))
-	}
 	if err := slot.Response.Validate(); err != nil && !errors.Is(err, rpc.ErrNoResponse) {
 		state.internalFault = errors.Join(state.internalFault, fmt.Errorf("%w: invalid source response: %w", rpc.ErrInvalidOutcome, err))
 		return
@@ -214,6 +244,7 @@ func (a *Aggregator) admitSlot(state *invocationState, i int) {
 				state.internalFault = errors.Join(state.internalFault, slot.Response.Answer.Interpretation.Cause)
 			}
 			if state.collector != nil && slot.Response.Answer.Interpretation.Cause != nil {
+				scope.Close()
 				state.collector.Record("admission", state.preparedMethod, slot.fields.Source, nil, evidenceError(state.ctx, slot.Response.Answer.Interpretation.Cause))
 			}
 			return
@@ -221,7 +252,7 @@ func (a *Aggregator) admitSlot(state *invocationState, i int) {
 		slot.callResult = savedCall.Result
 	}
 	if state.processorRoute != nil {
-		result, err := state.processorRoute(state.ctx, state.admissionRequest, slot.Response.Answer.Result, a.sameSourceCaller(state, i))
+		result, err := state.processorRoute(state.ctx, state.admissionRequest, slot.Response.Answer.Result, a.sameSourceCaller(state, i, scope))
 		switch {
 		case errors.Is(err, rpc.ErrInvalidCanonicalResult), err != nil && !result.IsZero(), err == nil && result.IsZero():
 			if !errors.Is(err, rpc.ErrInvalidCanonicalResult) {
@@ -231,15 +262,15 @@ func (a *Aggregator) admitSlot(state *invocationState, i int) {
 			slot.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: err}
 			return
 		case err != nil:
-			state.recordAdmissionFault(i, err)
+			state.recordAdmissionFault(i, err, scope)
 			return
 		}
 		slot.result = result
 	}
 
 	if state.plan != nil && state.plan.Bind != nil && state.reference != nil && slot.Response.Answer.Kind == rpc.AnswerResult {
-		if err := state.plan.Bind(state.ctx, state.admissionRequest, state.reference, slot.Response.Answer.Result, a.sameSourceCaller(state, i)); err != nil {
-			state.recordAdmissionFault(i, err)
+		if err := state.plan.Bind(state.ctx, state.admissionRequest, state.reference, slot.Response.Answer.Result, a.sameSourceCaller(state, i, scope)); err != nil {
+			state.recordAdmissionFault(i, err, scope)
 			return
 		}
 	}
@@ -292,6 +323,11 @@ func (state *invocationState) canStop() bool {
 	if state.internalFault != nil || state.snap.Mode == rpc.CorroborationUnanimity || state.forwarded() || state.pendingLocal || state.ctx.Err() != nil {
 		return false
 	}
+	scope, gateErr := adjudication.BeginProcessing(state.ctx, state.processingGate)
+	if gateErr != nil {
+		return false
+	}
+	defer scope.Close()
 	var decision rpc.Decision
 	var err error
 	if state.callResolver != nil {

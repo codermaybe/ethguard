@@ -35,6 +35,7 @@ type Runtime struct {
 	collectTimeout time.Duration
 	callPolicy     *CallMemoryPolicy
 	callMemory     *memoryBudget
+	processing     adjudication.ProcessingGate
 }
 
 // Build assembles the method catalog, the reference stage, typed observation
@@ -47,10 +48,15 @@ func Build(in Inputs) (*Runtime, error) {
 	if in.Pool == nil {
 		return nil, fmt.Errorf("runtime: nil pool")
 	}
+	r := &Runtime{pool: in.Pool}
+	if err := r.initCallMemory(in.CallMemory); err != nil {
+		return nil, err
+	}
 	stage := NewReferenceStage(ReferenceStageConfig{
-		Pool:     in.Pool,
-		Timeout:  in.CollectTimeout,
-		Recorder: in.Recorder,
+		Pool:           in.Pool,
+		Timeout:        in.CollectTimeout,
+		Recorder:       in.Recorder,
+		ProcessingGate: r.processing,
 	})
 	// The plan registry is assembled from the frozen MethodSpec inventory:
 	// one explicit plan per registered method, and the projector binding the
@@ -67,21 +73,16 @@ func Build(in Inputs) (*Runtime, error) {
 	if err != nil {
 		return nil, fmt.Errorf("runtime: %w", err)
 	}
-	r := &Runtime{
-		pool:           in.Pool,
-		plans:          plans,
-		corroboration:  in.Corroboration,
-		reference:      NewReferenceService(stage, in.Corroboration),
-		collectTimeout: in.CollectTimeout,
-		aggregator: read.New(in.Pool, in.Corroboration,
-			read.WithRecorder(in.Recorder),
-			read.WithCollectTimeout(in.CollectTimeout),
-			read.WithReferenceStage(stage),
-			read.WithPlans(plans),
-			read.WithProjectors(projectors)),
-	}
-	if err := r.initCallMemory(in.CallMemory); err != nil {
-		return nil, err
-	}
+	r.plans = plans
+	r.corroboration = in.Corroboration
+	r.reference = NewReferenceService(stage, in.Corroboration)
+	r.collectTimeout = in.CollectTimeout
+	r.aggregator = read.New(in.Pool, in.Corroboration,
+		read.WithRecorder(in.Recorder),
+		read.WithProcessingGate(r.processing),
+		read.WithCollectTimeout(in.CollectTimeout),
+		read.WithReferenceStage(stage),
+		read.WithPlans(plans),
+		read.WithProjectors(projectors))
 	return r, nil
 }

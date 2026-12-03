@@ -1,6 +1,7 @@
 package adjudication
 
 import (
+	"context"
 	"encoding"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,12 @@ import (
 // precedes library serialization; user marshaler products are checked before
 // encoding/json can compact, HTML-escape or copy them into library storage.
 func FreezeParamsBounded(params []any, limits RequestLimits) ([]any, json.RawMessage, error) {
+	return FreezeParamsBoundedWithScope(params, limits, nil)
+}
+
+// FreezeParamsBoundedWithScope uses the same snapshot implementation while
+// releasing a managed leaf permit around arbitrary user callbacks.
+func FreezeParamsBoundedWithScope(params []any, limits RequestLimits, scope *ProcessingScope) ([]any, json.RawMessage, error) {
 	_, err := CheckRequestInput(params, limits)
 	if err != nil {
 		return nil, nil, err
@@ -24,10 +31,10 @@ func FreezeParamsBounded(params []any, limits RequestLimits) ([]any, json.RawMes
 	if params == nil {
 		return nil, nil, nil
 	}
-	enc := boundedRequestEncoder{limits: limits}
+	enc := boundedRequestEncoder{limits: limits, scope: scope}
 	snapshot, err := enc.params(params)
 	if err != nil {
-		if errors.Is(err, rpc.ErrMemoryBudget) {
+		if errors.Is(err, rpc.ErrMemoryBudget) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return nil, nil, err
 		}
 		return nil, nil, boundedRequestEncodingError{cause: err}
@@ -45,7 +52,10 @@ func FreezeParamsBounded(params []any, limits RequestLimits) ([]any, json.RawMes
 	return frozen, snapshot, nil
 }
 
-type boundedRequestEncoder struct{ limits RequestLimits }
+type boundedRequestEncoder struct {
+	limits RequestLimits
+	scope  *ProcessingScope
+}
 
 func (e *boundedRequestEncoder) append(dst, part []byte, limit int) ([]byte, error) {
 	if len(part) > limit-len(dst) {
@@ -139,7 +149,8 @@ func (e *boundedRequestEncoder) value(v reflect.Value, limit, depth int) ([]byte
 		marshaler = v.Interface().(json.Marshaler)
 	}
 	if marshaler != nil {
-		raw, err := marshaler.MarshalJSON()
+		var raw []byte
+		err := e.userCallback(v.Type(), func() error { var err error; raw, err = marshaler.MarshalJSON(); return err })
 		if err != nil {
 			return nil, err
 		}
@@ -151,7 +162,8 @@ func (e *boundedRequestEncoder) value(v reflect.Value, limit, depth int) ([]byte
 		text = v.Interface().(encoding.TextMarshaler)
 	}
 	if text != nil {
-		raw, err := text.MarshalText()
+		var raw []byte
+		err := e.userCallback(v.Type(), func() error { var err error; raw, err = text.MarshalText(); return err })
 		if err != nil {
 			return nil, err
 		}
@@ -219,7 +231,7 @@ func (e *boundedRequestEncoder) value(v reflect.Value, limit, depth int) ([]byte
 			if uint64(len(members)) >= e.limits.MaxItems || uint64(v.Len()) > e.limits.MaxItems {
 				return nil, requestLimitError()
 			}
-			key, err := requestMapKey(it.Key(), keyRemaining)
+			key, err := requestMapKey(it.Key(), keyRemaining, e.scope)
 			if err != nil {
 				return nil, err
 			}
@@ -283,7 +295,7 @@ func (e *boundedRequestEncoder) value(v reflect.Value, limit, depth int) ([]byte
 			}
 			zero := false
 			if f.omitZero {
-				zero, err = requestZero(f.value, limit-len(out)-1)
+				zero, err = requestZero(f.value, limit-len(out)-1, e.scope)
 				if err != nil {
 					return nil, err
 				}
@@ -338,7 +350,7 @@ func (e *boundedRequestEncoder) value(v reflect.Value, limit, depth int) ([]byte
 	}
 }
 
-func requestMapKey(v reflect.Value, limit int) (string, error) {
+func requestMapKey(v reflect.Value, limit int, scope *ProcessingScope) (string, error) {
 	if v.Kind() == reflect.String {
 		return v.String(), nil
 	}
@@ -347,7 +359,8 @@ func requestMapKey(v reflect.Value, limit int) (string, error) {
 			if v.Kind() == reflect.Pointer && v.IsNil() {
 				return "", nil
 			}
-			raw, err := m.MarshalText()
+			var raw []byte
+			err := scope.Outside(func() error { var err error; raw, err = m.MarshalText(); return err })
 			if err != nil {
 				return "", err
 			}
@@ -486,7 +499,8 @@ var requestMarshalerType = reflect.TypeOf((*json.Marshaler)(nil)).Elem()
 var requestTextType = reflect.TypeOf((*encoding.TextMarshaler)(nil)).Elem()
 var requestZeroType = reflect.TypeOf((*interface{ IsZero() bool })(nil)).Elem()
 
-func requestZero(v reflect.Value, limit int) (bool, error) {
+func requestZero(v reflect.Value, limit int, scope *ProcessingScope) (bool, error) {
+	var zeroer interface{ IsZero() bool }
 	if v.Type().Implements(requestZeroType) && v.CanInterface() {
 		if (v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface) && v.IsNil() {
 			return true, nil
@@ -495,11 +509,11 @@ func requestZero(v reflect.Value, limit int) (bool, error) {
 			return true, nil
 		}
 		if v.CanAddr() && v.Addr().CanInterface() && v.Addr().Type().Implements(requestZeroType) {
-			return v.Addr().Interface().(interface{ IsZero() bool }).IsZero(), nil
+			zeroer = v.Addr().Interface().(interface{ IsZero() bool })
+		} else {
+			zeroer = v.Interface().(interface{ IsZero() bool })
 		}
-		return v.Interface().(interface{ IsZero() bool }).IsZero(), nil
-	}
-	if reflect.PointerTo(v.Type()).Implements(requestZeroType) {
+	} else if reflect.PointerTo(v.Type()).Implements(requestZeroType) {
 		if !v.CanAddr() {
 			if v.Type().Size() > uintptr(max(0, limit)) {
 				return false, requestLimitError()
@@ -509,10 +523,18 @@ func requestZero(v reflect.Value, limit int) (bool, error) {
 			v = copy
 		}
 		if v.Addr().CanInterface() {
-			return v.Addr().Interface().(interface{ IsZero() bool }).IsZero(), nil
+			zeroer = v.Addr().Interface().(interface{ IsZero() bool })
 		}
 	}
-	return v.IsZero(), nil
+	if zeroer == nil {
+		return v.IsZero(), nil
+	}
+	if controlledRequestMarshaler(v.Type()) {
+		return zeroer.IsZero(), nil
+	}
+	var zero bool
+	err := scope.Outside(func() error { zero = zeroer.IsZero(); return nil })
+	return zero, err
 }
 func requestStringOption(v reflect.Value) bool {
 	if v.Type().Implements(requestMarshalerType) || v.Type().Implements(requestTextType) || v.CanAddr() && (v.Addr().Type().Implements(requestMarshalerType) || v.Addr().Type().Implements(requestTextType)) {
@@ -628,4 +650,11 @@ func requestStringBytesSize(raw []byte, limit int) (int, bool) {
 		return 0, false
 	}
 	return len(raw)*6 + 2, true
+}
+
+func (e *boundedRequestEncoder) userCallback(typ reflect.Type, callback func() error) error {
+	if controlledRequestMarshaler(typ) || typ == reflect.TypeOf(json.RawMessage{}) {
+		return callback()
+	}
+	return e.scope.Outside(callback)
 }

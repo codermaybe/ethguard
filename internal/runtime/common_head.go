@@ -64,6 +64,20 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 	defer stream.Close()
 	consume := func(emission pool.Emission) {
 		index := indexes[emission.Src.ID()]
+		release, err := acquireProcessing(ctx, e.processing)
+		if err != nil {
+			r.err = err
+			cause := err
+			response := &emission.Response
+			if response.Exchange.Progress == rpc.ExchangeCompleted && response.Exchange.HTTPStatus < 400 && response.Exchange.Cause == nil && response.Answer.Kind == rpc.AnswerResult && response.Answer.Interpretation.State == rpc.InterpretationUnassessed && response.Answer.Interpretation.Cause == nil {
+				cause = pool.ProcessingWaitCanceled(err)
+				response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationUnassessed, Cause: cause}
+			}
+			r.emissions[index] = emission
+			emission.FinalizeHealth(cause)
+			return
+		}
+		defer release()
 		if raw, candidateErr := emission.Response.Candidate(false); candidateErr == nil {
 			node, decodeErr := decodeReferenceNode(raw)
 			if decodeErr == nil && strings.HasPrefix(tag, "0x") {
@@ -80,6 +94,7 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 			}
 		}
 		r.emissions[index] = emission
+		release()
 		emission.FinalizeHealth(emission.Response.Err())
 	}
 	required := snap.Required(len(members))
@@ -90,6 +105,12 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 		if snap.Mode == rpc.CorroborationUnanimity && !closed {
 			return false
 		}
+		release, err := acquireProcessing(ctx, e.processing)
+		if err != nil {
+			r.err = err
+			return false
+		}
+		defer release()
 		need := required
 		if snap.Mode == rpc.CorroborationUnanimity {
 			need = max(need, len(r.tips))
@@ -139,6 +160,11 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 			break
 		}
 		if !active && len(r.tips) >= required && queries < maxReferenceAncestors && !strings.HasPrefix(tag, "0x") {
+			release, gateErr := acquireProcessing(ctx, e.processing)
+			if gateErr != nil {
+				r.err = gateErr
+				break
+			}
 			var frontier chainpath.PathNode
 			found := false
 			for _, id := range ids {
@@ -155,6 +181,7 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 					frontier, found = last, true
 				}
 			}
+			release()
 			if found {
 				tried[frontier.ParentHash] = true
 				queries++
@@ -323,7 +350,12 @@ func (e *StrictHeadEstablishment) lookupParentWithFaults(ctx context.Context, me
 			}
 			var node chainpath.PathNode
 			if err == nil {
-				node, err = decodeReferenceNode(raw)
+				var release func()
+				release, err = acquireProcessing(ctx, e.processing)
+				if err == nil {
+					node, err = decodeReferenceNode(raw)
+					release()
+				}
 			}
 			if err == nil && (node.Hash != child.ParentHash || node.Number != child.Number-1) {
 				err = fmt.Errorf("%w: ancestor does not match child", rpc.ErrAnchorMismatch)
