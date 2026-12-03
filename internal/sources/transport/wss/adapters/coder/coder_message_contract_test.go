@@ -32,6 +32,7 @@ type coderMessageConn struct {
 	conn      *coder.Conn
 	gate      chan struct{}
 	done      chan struct{}
+	closed    chan struct{}
 	closeOnce sync.Once
 	writeErr  error // Protected by gate; a failed write is never retried.
 	readErr   error // Sole reader only.
@@ -45,7 +46,7 @@ func newCoderMessageConn(conn *coder.Conn, limit int64) streamrpc.MessageConn {
 	}
 	// coder otherwise defaults to 32 KiB, unlike the production adapter.
 	conn.SetReadLimit(limit)
-	return &coderMessageConn{conn: conn, gate: make(chan struct{}, 1), done: make(chan struct{})}
+	return &coderMessageConn{conn: conn, gate: make(chan struct{}, 1), done: make(chan struct{}), closed: make(chan struct{})}
 }
 
 func (c *coderMessageConn) ReadMessage() ([]byte, error) {
@@ -141,15 +142,23 @@ func (c *coderMessageConn) WriteMessage(ctx context.Context, body []byte) (strea
 }
 
 func (c *coderMessageConn) Close() error {
-	var err error
+	owner := false
 	c.closeOnce.Do(func() {
+		owner = true
 		close(c.done)
-		// A graceful coder.Close may wait for two five-second handshake phases.
-		// CloseNow closes the physical stream and wakes reader, writer and gate
-		// waiters; it also joins coder's close-read goroutine if one exists.
-		err = c.conn.CloseNow()
 	})
-	return err
+	if !owner {
+		// Close completion is a channel wait visible to synctest. Keeping
+		// physical CloseNow under Once's mutex makes Wait hang when the
+		// cancellation callback is deliberately held by the test harness.
+		<-c.closed
+		return nil
+	}
+	defer close(c.closed)
+	// A graceful coder.Close may wait for two five-second handshake phases.
+	// CloseNow closes the physical stream and wakes reader, writer and gate
+	// waiters; it also joins coder's close-read goroutine if one exists.
+	return c.conn.CloseNow()
 }
 
 func rejectCoderMessageContractRedirect(*http.Request, []*http.Request) error {
