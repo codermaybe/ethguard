@@ -120,6 +120,18 @@ func newTransport(rawURL string, limit int64) *Transport {
 
 // Call executes one exchange and preserves progress independently of its answer.
 func (t *Transport) Call(ctx context.Context, method string, args ...any) rpc.Response {
+	return t.call(ctx, t.limit, transport.WireLimit, method, args...)
+}
+
+// CallBounded checks the local ceiling without changing the transport default.
+func (t *Transport) CallBounded(ctx context.Context, limit int64, method string, args ...any) rpc.Response {
+	if limit <= 0 || limit > jsonsafe.MaxBodyBytes {
+		return rpc.Response{Exchange: rpc.Exchange{Cause: fmt.Errorf("http: unsupported response limit %d: %w", limit, rpc.ErrMemoryBudget)}}
+	}
+	return t.call(ctx, limit, transport.LocalMethodCap, method, args...)
+}
+
+func (t *Transport) call(ctx context.Context, responseLimit int64, limitSource transport.LimitSource, method string, args ...any) rpc.Response {
 	exchange := rpc.Exchange{}
 	failed := func(err error) rpc.Response {
 		if cerr := ctx.Err(); cerr != nil {
@@ -154,7 +166,7 @@ func (t *Transport) Call(ctx context.Context, method string, args ...any) rpc.Re
 	if err != nil {
 		return failed(err)
 	}
-	limit := t.limit
+	limit := responseLimit
 	statusFailure := resp.StatusCode < 200 || resp.StatusCode >= 300
 	if statusFailure {
 		limit = maxStatusBody
@@ -176,7 +188,7 @@ func (t *Transport) Call(ctx context.Context, method string, args ...any) rpc.Re
 		return failed(status)
 	}
 	if oversized {
-		return failed(fmt.Errorf("http: response body exceeds limit %d: %w", limit, transport.ErrBodyTooLarge))
+		return failed(&transport.BodyLimitError{Source: limitSource, Limit: limit})
 	}
 	if readErr != nil {
 		return failed(readErr)

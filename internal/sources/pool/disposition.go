@@ -1,0 +1,79 @@
+package pool
+
+import (
+	"context"
+	"errors"
+
+	"github.com/codermaybe/ethguard/rpc"
+)
+
+// SourceDisposition is the single operational projection of source facts.
+// HealthDelta is -1 (failure), 0 (neutral), or +1 (healthy exchange).
+// VoteEligible means the answer may enter a method's declared value domain;
+// it does not grant support or opt a method into protocol-error voting.
+type SourceDisposition struct {
+	Retryable     bool
+	HealthDelta   int
+	VoteEligible  bool
+	LocalExcluded bool
+}
+
+// Disposition retains exchange/answer facts and makes no method decisions.
+// Context errors are frozen by the caller at the accounting boundary, so a
+// later cancellation cannot rewrite an already completed healthy exchange.
+func Disposition(response rpc.Response, callerErr, taskErr error) SourceDisposition {
+	if err := response.Validate(); err != nil {
+		response = rpc.Response{Exchange: rpc.Exchange{Cause: err}}
+	}
+	summary := rpc.AnswerSummary{Kind: response.Answer.Kind, Cause: response.Answer.Cause, Interpretation: response.Answer.Interpretation}
+	return DispositionFacts(response.Exchange, summary, callerErr, taskErr)
+}
+
+// DispositionFacts projects payload-free facts after the body has been released.
+// It is also the authority for deferred accounting at the frozen completion point.
+func DispositionFacts(exchange rpc.Exchange, answer rpc.AnswerSummary, callerErr, taskErr error) SourceDisposition {
+	err := answer.Validate(exchange)
+	if err == nil {
+		err = exchange.Cause
+	}
+	if err == nil {
+		err = answer.Interpretation.Cause
+	}
+	if err == nil {
+		err = answer.Cause
+	}
+	method := answer.Interpretation
+	local := errors.Is(err, rpc.ErrMemoryBudget) && exchange.HTTPStatus < 400
+	completed := errors.Is(err, rpc.ErrDecisionComplete)
+	internal := method.State == rpc.InterpretationInternalFailure || errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrInvalidOutcome)
+	result := SourceDisposition{LocalExcluded: local || completed}
+	if local || completed || internal {
+		return result
+	}
+	result.VoteEligible = answer.Validate(exchange) == nil && exchange.Cause == nil && method.Cause == nil && (answer.Kind == rpc.AnswerResult || answer.Kind == rpc.AnswerProtocolError) && method.State != rpc.InterpretationExcluded
+	result.Retryable = callerErr == nil && !errors.Is(err, ErrClosed) && !errors.Is(err, ErrChainIDMismatch) && !errors.Is(err, ErrSourceGated) && (answer.Kind == rpc.AnswerUnassessed || exchange.HTTPStatus == 429 || exchange.HTTPStatus >= 500)
+	// Candidate selection cannot turn a legal protocol answer into an upstream
+	// failure. Health keeps the original exchange/protocol cause; only an
+	// explicitly malformed successful body refines that completed exchange.
+	healthCause := answer.Validate(exchange)
+	if healthCause == nil {
+		healthCause = exchange.Cause
+	}
+	if healthCause == nil {
+		healthCause = answer.Cause
+	}
+	if healthCause == nil && errors.Is(method.Cause, rpc.ErrMalformedResponse) {
+		healthCause = method.Cause
+	}
+	if healthCause == nil && answer.Kind == rpc.AnswerUnassessed {
+		healthCause = rpc.ErrNoResponse
+	}
+	if isHealthyRPCResponse(healthCause) {
+		result.HealthDelta = 1
+		return result
+	}
+	if callerErr == nil && !errors.Is(healthCause, ErrClosed) && !errors.Is(healthCause, errWaitingForDial) && !(errors.Is(healthCause, context.Canceled) && errors.Is(taskErr, context.Canceled)) {
+		result.HealthDelta = -1
+	}
+	return result
+}

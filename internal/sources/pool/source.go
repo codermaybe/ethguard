@@ -372,11 +372,11 @@ func (s *Source) Call(ctx context.Context, method string, args ...any) rpc.Respo
 	}
 	started := time.Now()
 	response := client.Call(ctx, method, args...)
-	if err := response.Err(); err != nil {
-		s.noteFailedExchange(client, ctx, err)
-		return response
+	err = response.Err()
+	if shouldDiscardClient(err) {
+		s.discardClient(client)
 	}
-	s.recordSuccessfulCall(time.Since(started))
+	accountAttempt(s, err, time.Since(started), Disposition(response, ctx.Err(), ctx.Err()).HealthDelta)
 	return response
 }
 

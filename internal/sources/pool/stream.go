@@ -109,7 +109,7 @@ func (p *Pool) StreamMemberResponses(ctx context.Context, method string, params 
 				return
 			}
 			// Internally canceled minority work is not an upstream failure.
-			s.results <- requestReadEmission(callCtx, ctx, sem, src, method, params, opts.DeferHealth)
+			s.results <- requestReadEmission(callCtx, ctx, sem, src, method, params, opts.DeferHealth, opts.ResponseLimit)
 		}(src)
 	}
 	go func() {
@@ -128,11 +128,11 @@ func (p *Pool) StreamMemberResponses(ctx context.Context, method string, params 
 // communication failures and server/rate-limit failures get two retries under
 // the original total context. Protocol answers and malformed payloads are not
 // retried here; writes never use MemberResponseStream.
-func requestReadEmission(ctx, parent context.Context, sem chan struct{}, src *Source, method string, params []any, deferHealth bool) Emission {
+func requestReadEmission(ctx, parent context.Context, sem chan struct{}, src *Source, method string, params []any, deferHealth bool, responseLimit int64) Emission {
 	var e Emission
 	for attempt := 0; attempt < 3; attempt++ {
 		one, cancel := context.WithTimeout(ctx, 2*time.Second)
-		e = requestEmission(one, parent, sem, src, method, params, deferHealth)
+		e = requestEmission(one, parent, sem, src, method, params, deferHealth, responseLimit)
 		cancel()
 		err := e.Response.Err()
 		retry := retryableReadResponse(ctx, e.Response)
@@ -152,8 +152,7 @@ func requestReadEmission(ctx, parent context.Context, sem chan struct{}, src *So
 }
 
 func retryableReadResponse(ctx context.Context, response rpc.Response) bool {
-	err := response.Err()
-	return ctx.Err() == nil && !errors.Is(err, ErrClosed) && !errors.Is(err, ErrChainIDMismatch) && !errors.Is(err, ErrSourceGated) && (response.Answer.Kind == rpc.AnswerUnassessed || response.Exchange.HTTPStatus == 429 || response.Exchange.HTTPStatus >= 500)
+	return Disposition(response, ctx.Err(), ctx.Err()).Retryable
 }
 
 // awaitReadGate lets a cooling source recover during the caller's budget.

@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"time"
 
@@ -22,6 +23,34 @@ type Transport interface {
 	Call(context.Context, string, ...any) rpc.Response
 	ChainID(context.Context) (*big.Int, error)
 	Close()
+}
+
+// BoundedCaller applies an invocation's local response ceiling before decoding.
+// Implementations must make cancellation interrupt both header and body reads.
+// A local rejection affects this call only and never poisons a shared connection.
+type BoundedCaller interface {
+	CallBounded(context.Context, int64, string, ...any) rpc.Response
+}
+
+// BodyLimitError preserves whether an oversized response crossed a local
+// method ceiling or the transport's connection/protocol limit.
+type BodyLimitError struct {
+	Source LimitSource
+	Limit  int64
+}
+
+type LimitSource string
+
+const (
+	LocalMethodCap LimitSource = "local_method_cap"
+	WireLimit      LimitSource = "wire_limit"
+)
+
+func (e *BodyLimitError) Error() string {
+	return fmt.Sprintf("transport: response exceeds %s limit %d", e.Source, e.Limit)
+}
+func (e *BodyLimitError) Is(target error) bool {
+	return target == ErrBodyTooLarge || (e.Source == LocalMethodCap && target == rpc.ErrMemoryBudget)
 }
 
 // Dialer creates one long-lived Transport for an endpoint.

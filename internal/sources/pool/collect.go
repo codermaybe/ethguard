@@ -44,49 +44,68 @@ func (e Emission) FinalizeHealth(responseErr error) {
 	}
 	e.health.once.Do(func() {
 		h := e.health
-		err, failed := h.err, h.recordFailure
-		if err == nil && errors.Is(responseErr, rpc.ErrMalformedResponse) {
-			err, failed = responseErr, true
+		answer := h.answer
+		err := h.err
+		// A method judgment can refine a successful result, never overwrite a
+		// protocol-error or transport failure already frozen at completion.
+		if err == nil && responseErr != nil {
+			switch {
+			case errors.Is(responseErr, rpc.ErrMemoryBudget):
+				answer.Interpretation = rpc.Interpretation{Cause: responseErr}
+				err = responseErr
+			case errors.Is(responseErr, rpc.ErrInvalidCanonicalResult), errors.Is(responseErr, rpc.ErrInvalidOutcome):
+				answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: responseErr}
+				err = responseErr
+			case errors.Is(responseErr, rpc.ErrMalformedResponse):
+				answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationRejected, Cause: responseErr}
+				err = responseErr
+			}
 		}
-		accountAttempt(h.src, err, h.rtt, failed)
+		disposition := DispositionFacts(h.exchange, answer, h.callerErr, h.taskErr)
+		accountAttempt(h.src, err, h.rtt, disposition.HealthDelta)
 	})
 }
 
 type emissionHealth struct {
-	once          sync.Once
-	src           *Source
-	err           error
-	rtt           time.Duration
-	recordFailure bool
+	once               sync.Once
+	src                *Source
+	err                error
+	rtt                time.Duration
+	exchange           rpc.Exchange
+	answer             rpc.AnswerSummary
+	callerErr, taskErr error
 }
 
-// accountAttempt applies one health outcome to a source: a transport-healthy
-// exchange records success, a recordable failure cools the source, and
-// anything else (caller cancellation, closed pool, dial wait) records
-// nothing. It is the one classification both the immediate and the deferred
-// accounting paths apply.
-func accountAttempt(src *Source, err error, rtt time.Duration, failed bool) {
-	if isHealthyRPCResponse(err) {
+// accountAttempt applies the already projected delta exactly once. Neutral
+// exclusions update neither successes/failures nor RTT/cooldown state.
+func accountAttempt(src *Source, err error, rtt time.Duration, delta int) {
+	switch delta {
+	case 1:
 		src.recordSuccessfulCall(rtt)
-	} else if failed {
+	case -1:
 		src.recordFailedCall(err)
 	}
 }
 
-// accountEmission freezes the transport classification at completion, before
-// later admission work or caller cancellation can change its meaning. Local work
-// cancellation is neutral; a collection deadline under a live caller is not.
+// accountEmission freezes facts without retaining response payloads. Later
+// admission may refine a successful result, while caller cancellation cannot
+// rewrite the completion-time transport accounting.
 func accountEmission(callCtx, parent context.Context, e *Emission, deferred bool) {
 	if !e.Attempted {
 		return
 	}
 	err := e.Response.Err()
-	failed := shouldRecordFailure(parent, err) && !(errors.Is(err, context.Canceled) && callCtx.Err() == context.Canceled)
+	callerErr, taskErr := parent.Err(), callCtx.Err()
 	if deferred {
-		e.health = &emissionHealth{src: e.Src, err: err, rtt: e.RTT, recordFailure: failed}
+		response := e.Response
+		if invalid := response.Validate(); invalid != nil {
+			response = rpc.Response{Exchange: rpc.Exchange{Cause: invalid}}
+		}
+		e.health = &emissionHealth{src: e.Src, err: err, rtt: e.RTT, exchange: response.Exchange,
+			answer: rpc.AnswerSummary{Kind: response.Answer.Kind, Cause: response.Answer.Cause, Interpretation: response.Answer.Interpretation}, callerErr: callerErr, taskErr: taskErr}
 		return
 	}
-	accountAttempt(e.Src, err, e.RTT, failed)
+	accountAttempt(e.Src, err, e.RTT, Disposition(e.Response, callerErr, taskErr).HealthDelta)
 }
 
 // TipFreshnessScope tells the pool whether one request's scheduling may
@@ -116,6 +135,8 @@ func (s TipFreshnessScope) gatesLatestTip() bool {
 
 // CollectOptions configures one fan-out. Zero value is a sensible default.
 type CollectOptions struct {
+	// ResponseLimit is a local per-call ceiling; zero uses the transport default.
+	ResponseLimit int64
 	// Read is a source-local, idempotent composite operation used by the
 	// read pipeline. Each dependent request still uses CallSource scheduling.
 	Read func(context.Context, *Source) (json.RawMessage, error)
@@ -317,7 +338,7 @@ func (p *Pool) CollectVoting(ctx context.Context, method string, params []any, o
 		if emissions[i].Src != nil {
 			continue // this slot already records its member's pause
 		}
-		dispatchOne(callCtx, ctx, sem, i, src, method, params, emissions, &wg, opts.DeferHealth)
+		dispatchOne(callCtx, ctx, sem, i, src, method, params, emissions, &wg, opts.DeferHealth, opts.ResponseLimit)
 	}
 	wg.Wait()
 	// Usable answers ride alongside a fan-out timeout: the caller adjudicates
@@ -358,15 +379,15 @@ func votingGate(src *Source, reference tipReference, now time.Time) error {
 // caller that never acquires a local slot records nothing. Shared by the
 // read paths and Broadcast: a broadcast failure cools the source for reads
 // too, and a read failure cools it for writes.
-func dispatchOne(callCtx, parent context.Context, sem chan struct{}, i int, src *Source, method string, params []any, emissions []Emission, wg *sync.WaitGroup, deferHealth bool) {
+func dispatchOne(callCtx, parent context.Context, sem chan struct{}, i int, src *Source, method string, params []any, emissions []Emission, wg *sync.WaitGroup, deferHealth bool, responseLimit int64) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		emissions[i] = requestEmission(callCtx, parent, sem, src, method, params, deferHealth)
+		emissions[i] = requestEmission(callCtx, parent, sem, src, method, params, deferHealth, responseLimit)
 	}()
 }
 
-func requestEmission(callCtx, parent context.Context, sem chan struct{}, src *Source, method string, params []any, deferHealth bool) Emission {
+func requestEmission(callCtx, parent context.Context, sem chan struct{}, src *Source, method string, params []any, deferHealth bool, responseLimit int64) Emission {
 	var response rpc.Response
 	var err error
 	var rtt time.Duration
@@ -381,7 +402,7 @@ func requestEmission(callCtx, parent context.Context, sem chan struct{}, src *So
 			if err == nil {
 				attempted = true
 				defer release()
-				response, rtt = collectOne(callCtx, src, method, params)
+				response, rtt = collectOne(callCtx, src, method, params, responseLimit)
 			}
 		}
 	case <-callCtx.Done():
@@ -442,7 +463,7 @@ func (p *Pool) collect(ctx context.Context, method string, params []any, opts Co
 	)
 
 	for i, src := range sources {
-		dispatchOne(callCtx, ctx, sem, i, src, method, params, emissions, &wg, opts.DeferHealth)
+		dispatchOne(callCtx, ctx, sem, i, src, method, params, emissions, &wg, opts.DeferHealth, opts.ResponseLimit)
 	}
 	wg.Wait()
 
@@ -505,7 +526,7 @@ func (p *Pool) Forward(ctx context.Context, method string, params []any, opts Co
 			}
 			continue
 		}
-		response, rtt := collectWithSlot(callCtx, src, method, params, release)
+		response, rtt := collectWithSlot(callCtx, src, method, params, release, opts.ResponseLimit)
 		emission := Emission{Src: src, Response: response, RTT: rtt, Attempted: true}
 		callErr := emission.Response.Err()
 
@@ -515,7 +536,7 @@ func (p *Pool) Forward(ctx context.Context, method string, params []any, opts Co
 		if callErr == nil || isJSONRPCResponseError(callErr) {
 			return emissions, nil
 		}
-		if errors.Is(callErr, ErrChainIDMismatch) {
+		if errors.Is(callErr, ErrChainIDMismatch) || Disposition(response, ctx.Err(), callCtx.Err()).LocalExcluded {
 			return emissions, callErr
 		}
 	}
@@ -526,6 +547,11 @@ func (p *Pool) Forward(ctx context.Context, method string, params []any, opts Co
 // is used by admission policies for same-source content (such as uncle
 // headers) and deliberately does not alter the voting membership.
 func (p *Pool) CallSource(ctx context.Context, src *Source, method string, params []any) (json.RawMessage, error) {
+	return p.CallSourceBounded(ctx, src, method, params, 0)
+}
+
+// CallSourceBounded applies the parent's pre-reserved dependency ceiling.
+func (p *Pool) CallSourceBounded(ctx context.Context, src *Source, method string, params []any, responseLimit int64) (json.RawMessage, error) {
 	if src == nil {
 		return nil, ErrNoEligibleSource
 	}
@@ -539,7 +565,7 @@ func (p *Pool) CallSource(ctx context.Context, src *Source, method string, param
 			cancel()
 			return nil, err
 		}
-		response, _ := collectOne(one, src, method, params)
+		response, _ := collectOne(one, src, method, params, responseLimit)
 		release()
 		cancel()
 		if !retryableReadResponse(ctx, response) || attempt == 2 {
@@ -557,7 +583,7 @@ func (p *Pool) CallSource(ctx context.Context, src *Source, method string, param
 }
 
 func shouldRecordFailure(parent context.Context, err error) bool {
-	return err != nil && parent.Err() == nil && !errors.Is(err, ErrClosed) && !errors.Is(err, errWaitingForDial)
+	return err != nil && Disposition(rpc.Response{Exchange: rpc.Exchange{Cause: err}}, parent.Err(), nil).HealthDelta < 0
 }
 
 // fanoutVerdict reduces one completed fan-out's emissions to the call's
@@ -619,14 +645,14 @@ func isHealthyRPCResponse(err error) bool {
 // defer release, so a panicking adapter cannot permanently wedge the
 // source's scheduling budget. The caller records health after the call so
 // recording still happens with the slot already freed.
-func collectWithSlot(ctx context.Context, src *Source, method string, params []any, release func()) (rpc.Response, time.Duration) {
+func collectWithSlot(ctx context.Context, src *Source, method string, params []any, release func(), responseLimit int64) (rpc.Response, time.Duration) {
 	defer release()
-	return collectOne(ctx, src, method, params)
+	return collectOne(ctx, src, method, params, responseLimit)
 }
 
 // collectOne retains the transport response and measures only the call, keeping
 // lazy connection setup and identity probing outside the measured window.
-func collectOne(ctx context.Context, src *Source, method string, params []any) (rpc.Response, time.Duration) {
+func collectOne(ctx context.Context, src *Source, method string, params []any, responseLimit int64) (rpc.Response, time.Duration) {
 	client, err := src.clientForCall(ctx)
 	if err != nil {
 		return rpc.Response{Exchange: rpc.Exchange{Cause: err}}, 0
@@ -638,7 +664,16 @@ func collectOne(ctx context.Context, src *Source, method string, params []any) (
 		return rpc.Response{Exchange: rpc.Exchange{Cause: err}}, 0
 	}
 	start := time.Now()
-	response := client.Call(ctx, method, params...)
+	var response rpc.Response
+	if responseLimit > 0 {
+		bounded, ok := client.(upstream.BoundedCaller)
+		if !ok {
+			return rpc.Response{Exchange: rpc.Exchange{Cause: fmt.Errorf("transport has no bounded-call capability: %w", rpc.ErrMemoryBudget)}}, 0
+		}
+		response = bounded.CallBounded(ctx, responseLimit, method, params...)
+	} else {
+		response = client.Call(ctx, method, params...)
+	}
 	rtt := time.Since(start)
 	if src.isClosed() {
 		response.Exchange.Cause = ErrClosed

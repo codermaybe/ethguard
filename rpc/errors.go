@@ -38,3 +38,7 @@ var ErrReferenceRequired = errors.New("rpc: reference required for moving-tag re
 // provider verdict: the coordinator must distinguish it from
 // ErrMalformedResponse before attributing anything to a source.
 var ErrInvalidCanonicalResult = errors.New("rpc: invalid canonical result")
+
+// ErrMemoryBudget identifies local resource admission failure. It never implies
+// a provider failure, retry, or a change to the frozen voting denominator.
+var ErrMemoryBudget = errors.New("rpc: memory budget exhausted")
