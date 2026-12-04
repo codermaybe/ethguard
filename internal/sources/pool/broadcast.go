@@ -2,6 +2,7 @@ package pool
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -12,9 +13,20 @@ import (
 type BroadcastOption func(*broadcastConfig)
 
 type broadcastConfig struct {
-	timeout       time.Duration
-	sources       []*Source
-	maxConcurrent int
+	timeout               time.Duration
+	sources               []*Source
+	maxConcurrent         int
+	responseLimit         int64
+	identityResponseLimit int64
+}
+
+// WithBroadcastLimits bounds complete business and identity response envelopes.
+// Both values must be positive, or both zero for ordinary unbounded execution.
+// A bounded broadcast checks every fixed member before sending to any member.
+func WithBroadcastLimits(responseLimit, identityResponseLimit int64) BroadcastOption {
+	return func(c *broadcastConfig) {
+		c.responseLimit, c.identityResponseLimit = responseLimit, identityResponseLimit
+	}
 }
 
 // WithBroadcastTimeout bounds the whole fan-out per attempt round. Zero uses
@@ -78,6 +90,19 @@ func (p *Pool) Broadcast(ctx context.Context, method string, params []any, opts 
 	if p.isClosed() {
 		return nil, ErrClosed
 	}
+	if cfg.responseLimit != 0 || cfg.identityResponseLimit != 0 {
+		if err := callCtx.Err(); err != nil {
+			return nil, err
+		}
+		if cfg.responseLimit <= 0 || cfg.identityResponseLimit <= 0 {
+			return nil, fmt.Errorf("pool: bounded broadcast requires two positive response limits: %w", rpc.ErrInvalidRequest)
+		}
+		if err := p.preflightRead(callCtx, CollectOptions{Sources: cfg.sources,
+			ResponseLimit: cfg.responseLimit, IdentityResponseLimit: cfg.identityResponseLimit,
+		}); err != nil {
+			return nil, err
+		}
+	}
 
 	// Broadcast contacts every registered source that could accept the
 	// request: closed sources are still visible as failed emissions so the
@@ -136,7 +161,7 @@ func (p *Pool) Broadcast(ctx context.Context, method string, params []any, opts 
 		// acquireRequest fails it closed with ErrClosed: a concurrent Close
 		// still leaves a non-zero emission on every member — parity with
 		// CollectVoting's dispatch loop.
-		dispatchOne(callCtx, ctx, sem, i, src, method, params, emissions, &wg, false, 0, 0)
+		dispatchOne(callCtx, ctx, sem, i, src, method, params, emissions, &wg, false, cfg.responseLimit, cfg.identityResponseLimit)
 	}
 	wg.Wait()
 	// A laggard source must not turn the whole broadcast into an error while

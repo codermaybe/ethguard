@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/internal/runtime"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
@@ -261,7 +262,9 @@ func executeOperation[V any](c *Client, ctx context.Context, entry runtime.CallE
 		decision, err := e.admitRoot(ctx, entry, method)
 		if err != nil {
 			var zero V
-			result := e.finish(CallResult{Decision: decisionOf(decision), Err: err})
+			result := entryRejection(entry, decision)
+			result.Err = err
+			result = e.finish(result)
 			return zero, result, err
 		}
 		if cfg, enabled := sourcecapture.ConfigFromContext(ctx); enabled {
@@ -294,6 +297,15 @@ func executeOperation[V any](c *Client, ctx context.Context, entry runtime.CallE
 	}
 	result = e.finish(result)
 	return value, result, result.Err
+}
+
+// Reject before publication in the root's own result shape. Fixed admission
+// facts do not imply that a write hash was computed or a submission occurred.
+func entryRejection(entry runtime.CallEntry, decision rpc.Decision) CallResult {
+	if entry == runtime.CallEntryBroadcast {
+		return CallResult{WriteDecision: &rpc.WriteDecision{Status: rpc.WriteUnknown, Adjudication: decision.Adjudication}}
+	}
+	return CallResult{Decision: decisionOf(decision)}
 }
 
 type preparedDelivery struct {
@@ -376,9 +388,9 @@ type pairOf[A, B any] struct {
 
 // writeOperation is the write-shaped entry: the body returns the broadcast
 // result, the entry publishes and returns it with the mapped error.
-func writeOperation(c *Client, ctx context.Context, body func(opCtx context.Context) (CallResult, error)) (CallResult, error) {
-	_, result, err := executeOperation(c, ctx, runtime.CallEntryUnsupported, "", func(e *execution) (struct{}, CallResult, error) {
-		result, err := body(e.ctx)
+func writeOperation(c *Client, ctx context.Context, body func(*execution) (CallResult, error)) (CallResult, error) {
+	_, result, err := executeOperation(c, ctx, runtime.CallEntryBroadcast, methods.MethodSendRawTransaction, func(e *execution) (struct{}, CallResult, error) {
+		result, err := body(e)
 		return struct{}{}, result, err
 	})
 	return result, err

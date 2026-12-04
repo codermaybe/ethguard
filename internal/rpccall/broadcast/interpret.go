@@ -13,8 +13,24 @@ import (
 // InterpretSendRawTransaction classifies the write method without rebuilding protocol errors.
 // Its interpretation preserves the original answer and communication facts.
 func InterpretSendRawTransaction(source rpc.SourceRef, response *rpc.Response) rpc.SourceAnswer {
-	answer := rpc.SourceAnswer{SourceSummary: rpc.SourceSummary{Source: source}}
-	if response.CandidateErr(true) == nil {
+	answer, _ := InterpretSendRawTransactionWithScope(source, response, nil)
+	return answer
+}
+
+// InterpretSendRawTransactionWithScope keeps payload processing under the
+// caller's permit while response validation may invoke arbitrary error hooks.
+// Its error reports a processing interruption; method refusals stay on Answer.
+func InterpretSendRawTransactionWithScope(source rpc.SourceRef, response *rpc.Response, scope *adjudication.ProcessingScope) (rpc.SourceAnswer, error) {
+	answer := rpc.SourceAnswer{SourceSummary: (adjudication.SourceVerdict{Source: source,
+		Method: response.Answer.Interpretation, Kind: rpc.VerdictUnusable}).Summary(*response)}
+	if err := scope.Resume(); err != nil {
+		return answer, err
+	}
+	var candidateErr error
+	if err := scope.Outside(func() error { candidateErr = response.CandidateErr(true); return nil }); err != nil {
+		return answer, err
+	}
+	if candidateErr == nil {
 		if response.Answer.Kind == rpc.AnswerProtocolError {
 			answer.Rejection = response.Answer.RPCError.Clone()
 			response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationValidated}
@@ -29,7 +45,7 @@ func InterpretSendRawTransaction(source rpc.SourceRef, response *rpc.Response) r
 		}
 	}
 	answer.SourceSummary = (adjudication.SourceVerdict{Source: source, Method: response.Answer.Interpretation, Kind: rpc.VerdictUnusable}).Summary(*response)
-	return answer
+	return answer, nil
 }
 
 func isWriteHash(value string) bool {

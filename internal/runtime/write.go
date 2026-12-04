@@ -10,6 +10,7 @@ import (
 
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/ethobject/transaction"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/broadcast"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
@@ -23,12 +24,29 @@ import (
 const defaultTransactionReceiptTimeout = 20 * time.Second
 
 // Broadcast validates the transaction, sends it, and adjudicates propagation.
-func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte) (*rpc.WriteDecision, error) {
+func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte, reservation *CallReservation) (*rpc.WriteDecision, error) {
+	limits, err := r.consumeEntry(ctx, rpc.Request{Method: methods.MethodSendRawTransaction}, reservation, CallEntryBroadcast)
+	if err != nil {
+		return r.writeRejection(err), err
+	}
+	scope, err := adjudication.BeginProcessing(ctx, r.processing)
+	if err != nil {
+		return r.writeRejection(err), err
+	}
+	defer scope.Close()
+	if reservation != nil {
+		if err := checkWriteInput(rawTx, limits.Request); err != nil {
+			return r.writeRejection(err), err
+		}
+	}
 	// All local checks, hashing and wire encoding consume owned bytes, including
 	// when the caller supplied raw bytes rather than a BinaryTransaction.
 	rawTx = bytes.Clone(rawTx)
 	hash, err := transaction.SignedHash(rawTx)
 	if err != nil {
+		if reservation != nil {
+			return r.writeRejection(err), err
+		}
 		return nil, err
 	}
 
@@ -39,20 +57,41 @@ func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte) (*rpc.WriteDecisi
 	encoded[0], encoded[1] = '0', 'x'
 	hex.Encode(encoded[2:], rawTx)
 	params := []any{string(encoded)}
+	scope.Close()
 
 	var emissions []pool.Emission
 	var collectErr error
 	if snap.Mode == rpc.CorroborationForwarded {
-		emissions, collectErr = r.pool.Forward(ctx, methods.MethodSendRawTransaction, params, pool.CollectOptions{Sources: members, Timeout: r.collectTimeout})
+		emissions, collectErr = r.pool.Forward(ctx, methods.MethodSendRawTransaction, params, pool.CollectOptions{
+			Sources: members, Timeout: r.collectTimeout, ResponseLimit: limits.ResponseLimit, IdentityResponseLimit: limits.IdentityResponseLimit,
+		})
 	} else {
 		emissions, collectErr = r.pool.Broadcast(ctx, methods.MethodSendRawTransaction, params,
-			pool.WithBroadcastTimeout(r.collectTimeout), pool.WithBroadcastSources(members))
+			pool.WithBroadcastTimeout(r.collectTimeout), pool.WithBroadcastSources(members),
+			pool.WithBroadcastLimits(limits.ResponseLimit, limits.IdentityResponseLimit))
 	}
 
+	// Sending has finished and joined every producer. Cancellation cannot erase
+	// formed propagation facts; only this bounded, network-free phase ignores
+	// cancellation while borrowing D from the original live A.
+	processingCtx := ctx
+	if reservation != nil {
+		processingCtx = context.WithoutCancel(ctx)
+	}
+	scope, err = adjudication.BeginProcessing(processingCtx, r.processing)
+	if err != nil {
+		panic(err) // a live broadcast must retain its fact-delivery ownership
+	}
+	defer scope.Close()
 	answers := make([]rpc.SourceAnswer, 0, len(emissions))
 	var faults []error
 	if collectErr != nil {
-		faults = append(faults, fmt.Errorf("collect: %w", collectErr))
+		if reservation != nil {
+			// Joining retains an arbitrary cause without calling its Error here.
+			faults = append(faults, errors.Join(errors.New("collect"), collectErr))
+		} else {
+			faults = append(faults, fmt.Errorf("collect: %w", collectErr))
+		}
 	}
 	collector := sourcecapture.CollectorFromContext(ctx)
 	for i := range emissions {
@@ -60,12 +99,24 @@ func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte) (*rpc.WriteDecisi
 		source := emission.Src.Ref()
 		if collector != nil {
 			errText := ""
-			if emission.Response.Err() != nil {
-				errText = emission.Response.Err().Error()
+			if err := scope.Outside(func() error {
+				// Err itself may consult arbitrary error hooks.
+				if cause := emission.Response.Err(); cause != nil {
+					errText = cause.Error()
+				}
+				return nil
+			}); err != nil {
+				panic(err)
+			}
+			if reservation != nil {
+				errText = boundedWriteEvidenceText(errText)
 			}
 			collector.Record("broadcast", methods.MethodSendRawTransaction, source, emission.Response.Answer.Result, errText)
 		}
-		answer := broadcast.InterpretSendRawTransaction(source, &emission.Response)
+		answer, interpretErr := broadcast.InterpretSendRawTransactionWithScope(source, &emission.Response, scope)
+		if interpretErr != nil {
+			panic(interpretErr) // WithoutCancel re-entry must remain available
+		}
 		answer.Attempted = emission.Attempted
 		if !emission.Attempted {
 			answer.Relation = rpc.VerdictAbsent
@@ -74,7 +125,14 @@ func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte) (*rpc.WriteDecisi
 		answers = append(answers, answer)
 	}
 	if collector != nil && collectErr != nil {
-		collector.Record("broadcast", methods.MethodSendRawTransaction, rpc.SourceRef{}, nil, collectErr.Error())
+		var errText string
+		if err := scope.Outside(func() error { errText = collectErr.Error(); return nil }); err != nil {
+			panic(err)
+		}
+		if reservation != nil {
+			errText = boundedWriteEvidenceText(errText)
+		}
+		collector.Record("broadcast", methods.MethodSendRawTransaction, rpc.SourceRef{}, nil, errText)
 	}
 	// Ordered forwarding may stop before visiting the remaining fixed members.
 	// Their slots record scheduling absence without inventing a network cause.
@@ -89,11 +147,25 @@ func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte) (*rpc.WriteDecisi
 			}})
 		}
 	}
-	decision, err := broadcast.ResolveWriteBroadcast(basis, snap, hash, answers, faults)
+	decision, err := broadcast.ResolveWriteBroadcastWithScope(basis, snap, hash, answers, faults, scope)
 	if collectErr != nil && decision.Adjudication.Reason == rpc.ReasonUnassessed {
+		if reservation != nil {
+			return &decision, errors.Join(errors.New("write broadcast"), collectErr)
+		}
 		return &decision, fmt.Errorf("write broadcast: %w", collectErr)
 	}
 	return &decision, err
+}
+
+// Keep only the collector's 4KiB metadata window plus one sentinel byte so
+// Record still marks truncation and performs its existing UTF-8 boundary cut.
+// This is a borrowed view; Record accounts the eventual bounded copy.
+func boundedWriteEvidenceText(text string) string {
+	const limit = (4 << 10) + 1
+	if len(text) <= limit {
+		return text
+	}
+	return text[:limit]
 }
 
 // ReceiptWait holds the latest query and latest formed observation. When a
@@ -115,7 +187,7 @@ func (r *Runtime) BroadcastAndWait(ctx context.Context, rawTx []byte, timeout *t
 	if timeout != nil && *timeout < 0 {
 		return nil, nil, nil, fmt.Errorf("%w: negative receipt timeout", rpc.ErrInvalidRequest)
 	}
-	decision, err := r.Broadcast(ctx, rawTx)
+	decision, err := r.Broadcast(ctx, rawTx, nil)
 	if err != nil {
 		return nil, decision, nil, err
 	}

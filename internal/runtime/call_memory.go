@@ -71,6 +71,7 @@ const (
 	CallEntryGenericRead
 	CallEntryAnchor
 	CallEntryRawSample
+	CallEntryBroadcast
 )
 
 // CallReservation is owned by one client execution from entry admission until
@@ -320,6 +321,16 @@ func (r *Runtime) BeginCallEntry(ctx context.Context, entry CallEntry, method st
 			return nil, r.callRejection(err), err
 		}
 	}
+	if entry == CallEntryBroadcast {
+		minimum, err := writeMinimumBytes(limits, r.pool.Len())
+		if err != nil {
+			return nil, r.callRejection(err), err
+		}
+		if amount < minimum {
+			err := fmt.Errorf("runtime: Heavy workset is below the broadcast minimum: %w", rpc.ErrMemoryBudget)
+			return nil, r.callRejection(err), err
+		}
+	}
 	lease, err := r.callMemory.AcquireEntry(ctx, amount)
 	if err != nil {
 		if errors.Is(err, errMemoryBudgetClosed) {
@@ -335,6 +346,10 @@ func (r *Runtime) BeginCallEntry(ctx context.Context, entry CallEntry, method st
 
 func (r *Runtime) entryWorkset(entry CallEntry, method string) (Workset, bool, error) {
 	switch entry {
+	case CallEntryBroadcast:
+		if method == methods.MethodSendRawTransaction && !r.callPolicy.legacyQuantity && r.callPolicy.Heavy != (Workset{}) {
+			return r.callPolicy.Heavy, false, nil
+		}
 	case CallEntryAnchor:
 		if method == "" && !r.callPolicy.legacyQuantity && r.callPolicy.Small != (Workset{}) {
 			return r.callPolicy.Small, false, nil
@@ -401,8 +416,8 @@ func (r *Runtime) consumeCall(ctx context.Context, req rpc.Request, reservation 
 }
 
 // consumeEntry authorizes an explicit execution shape under the same ledger
-// lock that owns admission and one-shot consumption. Raw Sample performs its
-// mandatory original-input check itself after this gate, before freezing.
+// lock that owns admission and one-shot consumption. Raw Sample and Broadcast
+// perform their mandatory input check after this gate, before any snapshot.
 func (r *Runtime) consumeEntry(ctx context.Context, req rpc.Request, reservation *CallReservation, entry CallEntry) (read.ReceiveLimits, error) {
 	if r.callMemory == nil {
 		if reservation != nil {
@@ -423,7 +438,8 @@ func (r *Runtime) consumeEntry(ctx context.Context, req rpc.Request, reservation
 		return read.ReceiveLimits{}, err
 	}
 	kindMatches := reservation.entry == entry || entry == CallEntryNativeRead && reservation.entry == CallEntryNativeQuantity
-	if reservation.lease.released || reservation.lease.bytes == 0 || reservation.consumed || !kindMatches || req.Method != reservation.method || reservation.legacy && len(req.Params) != 0 || !reservation.legacy && !reservation.checked && entry != CallEntryRawSample {
+	checksOwnInput := entry == CallEntryRawSample || entry == CallEntryBroadcast
+	if reservation.lease.released || reservation.lease.bytes == 0 || reservation.consumed || !kindMatches || req.Method != reservation.method || reservation.legacy && len(req.Params) != 0 || !reservation.legacy && !reservation.checked && !checksOwnInput {
 		return read.ReceiveLimits{}, errCallReservation
 	}
 	if entry == CallEntryNativeRead || entry == CallEntryGenericRead {
@@ -469,6 +485,14 @@ func (s *CallReservation) CheckInput(method string, params []any, auxiliary ...a
 	}
 	var err error
 	switch s.entry {
+	case CallEntryBroadcast:
+		if len(params) != 1 || len(auxiliary) != 0 {
+			err = errCallReservation
+		} else if raw, ok := params[0].([]byte); !ok {
+			err = errCallReservation
+		} else {
+			err = checkWriteInput(raw, s.limits.Request)
+		}
 	case CallEntryNativeRead, CallEntryNativeQuantity, CallEntryGenericRead:
 		_, err = methods.CheckWorkloadInput(method, params, s.limits.Request, auxiliary...)
 	case CallEntryAnchor:

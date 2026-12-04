@@ -39,8 +39,8 @@ import (
 // on the winning hash once the caller's confirmation policy decides the
 // window.
 func (c *Client) SendRawTransaction(ctx context.Context, rawTx []byte) (CallResult, error) {
-	return writeOperation(c, ctx, func(opCtx context.Context) (CallResult, error) {
-		decision, err := c.runtime.Broadcast(opCtx, rawTx)
+	return writeOperation(c, ctx, func(e *execution) (CallResult, error) {
+		decision, err := c.runtime.Broadcast(e.ctx, rawTx, e.reservation)
 		return CallResult{WriteDecision: decision}, err
 	})
 }
@@ -52,19 +52,19 @@ func (c *Client) SendRawTransaction(ctx context.Context, rawTx []byte) (CallResu
 // ErrInvalidRequest rejections; acceptance stays a propagation outcome, not a
 // mining or executability claim.
 func (c *Client) SendTransaction(ctx context.Context, tx BinaryTransaction) (CallResult, error) {
-	return writeOperation(c, ctx, func(opCtx context.Context) (CallResult, error) {
-		return c.sendTransactionExec(opCtx, tx)
+	return writeOperation(c, ctx, func(e *execution) (CallResult, error) {
+		return e.sendTransactionExec(tx)
 	})
 }
 
-// sendTransactionExec freezes the typed transaction once for both facades;
-// every later validation consumes the same snapshot bytes.
-func (c *Client) sendTransactionExec(ctx context.Context, tx BinaryTransaction) (CallResult, error) {
-	raw, err := snapshotBinaryTransaction(tx)
+// The root already owns A/E, but no D permit crosses arbitrary MarshalBinary.
+// Runtime bounds the borrowed product before its first copy, hash or encoding.
+func (e *execution) sendTransactionExec(tx BinaryTransaction) (CallResult, error) {
+	raw, err := encodeBinaryTransaction(tx, e.reservation != nil)
 	if err != nil {
 		return CallResult{}, err
 	}
-	decision, err := c.runtime.Broadcast(ctx, raw)
+	decision, err := e.client.runtime.Broadcast(e.ctx, raw, e.reservation)
 	return CallResult{WriteDecision: decision}, err
 }
 

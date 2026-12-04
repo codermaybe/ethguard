@@ -13,12 +13,32 @@ import (
 // the frozen basis and binds the winner to the locally submitted transaction.
 // Minority dissent does not defeat a quorum; a foreign winning hash does.
 func ResolveWriteBroadcast(basis int, rule adjudication.Corroboration, expectedHash string, answers []rpc.SourceAnswer, faults []error) (rpc.WriteDecision, error) {
-	decision := rpc.WriteDecision{SubmittedHash: expectedHash, Sources: answers,
+	return ResolveWriteBroadcastWithScope(basis, rule, expectedHash, answers, faults, nil)
+}
+
+// ResolveWriteBroadcastWithScope releases only around error-contract queries.
+// Cloning, clustering and the decision remain within the caller's processing
+// permit. Local resource refusals retain candidates without inventing support.
+func ResolveWriteBroadcastWithScope(basis int, rule adjudication.Corroboration, expectedHash string, answers []rpc.SourceAnswer, faults []error, scope *adjudication.ProcessingScope) (rpc.WriteDecision, error) {
+	decision := rpc.WriteDecision{SubmittedHash: expectedHash,
 		Adjudication: rpc.Adjudication{Basis: basis, Required: rule.Required(basis), Reason: rpc.ReasonNoCandidate},
-	}.Clone()
-	decision.Faults = append([]error(nil), faults...)
+	}
 	if rule.Mode == rpc.CorroborationForwarded {
 		decision.Adjudication.Required = 1
+	}
+	if err := scope.Resume(); err != nil {
+		return decision, err
+	}
+	decision.Sources = answers
+	decision = decision.Clone()
+	decision.Faults = append([]error(nil), faults...)
+	// A later validation hook may interrupt processing. Already scheduled
+	// members remain attempted even when their slot has not been visited yet.
+	for _, answer := range decision.Sources {
+		if answer.Attempted {
+			decision.Status = rpc.WriteUnconfirmed
+			break
+		}
 	}
 	invalid := func(message string) (rpc.WriteDecision, error) {
 		decision.Adjudication.Reason = rpc.ReasonInternalFailure
@@ -30,18 +50,20 @@ func ResolveWriteBroadcast(basis int, rule adjudication.Corroboration, expectedH
 	clusters := make(map[string][]rpc.SourceRef)
 	seen := make(map[string]bool, len(answers))
 	rejected, malformed := 0, 0
+	var localCauses []error
 	for i := range decision.Sources {
 		answer := &decision.Sources[i]
-		if answer.Attempted {
-			decision.Status = rpc.WriteUnconfirmed
-		}
 		if answer.Source.ID == "" || seen[answer.Source.ID] {
 			return invalid("duplicate or missing source identity")
 		}
 		if !answer.Attempted && (answer.Exchange.Progress != rpc.ExchangeNotStarted || answer.Answer.Kind != rpc.AnswerUnassessed) {
 			return invalid("unattempted source carries an exchange or answer")
 		}
-		if err := answer.Answer.Validate(answer.Exchange); err != nil {
+		var validationErr error
+		if err := scope.Outside(func() error { validationErr = answer.Answer.Validate(answer.Exchange); return nil }); err != nil {
+			return decision, err
+		}
+		if validationErr != nil {
 			return invalid("invalid source response summary")
 		}
 		switch answer.Answer.Kind {
@@ -63,6 +85,13 @@ func ResolveWriteBroadcast(basis int, rule adjudication.Corroboration, expectedH
 		if !answer.Attempted {
 			answer.Relation = rpc.VerdictAbsent
 		}
+		if answer.Answer.Interpretation.State == rpc.InterpretationInternalFailure {
+			return invalid("internal write interpretation failure")
+		}
+		var localCause error
+		if err := scope.Outside(func() error { localCause = adjudication.SourceResourceCause(answer.SourceSummary); return nil }); err != nil {
+			return decision, err
+		}
 		switch {
 		case answer.Hash != "":
 			if answer.Rejection != nil || answer.Answer.Kind != rpc.AnswerResult || answer.Answer.Interpretation.State != rpc.InterpretationValidated || answer.Exchange.Progress != rpc.ExchangeCompleted || answer.Exchange.Cause != nil {
@@ -70,15 +99,27 @@ func ResolveWriteBroadcast(basis int, rule adjudication.Corroboration, expectedH
 			}
 			clusters[answer.Hash] = append(clusters[answer.Hash], answer.Source)
 		case answer.Rejection != nil:
-			var protocol rpc.ProtocolError
-			if answer.Answer.Kind != rpc.AnswerProtocolError || answer.Answer.Interpretation.State != rpc.InterpretationValidated || answer.Exchange.Cause != nil || !errors.As(answer.Answer.Cause, &protocol) || protocol.ErrorCode() != answer.Rejection.Code {
+			if answer.Answer.Kind != rpc.AnswerProtocolError || answer.Answer.Interpretation.State != rpc.InterpretationValidated || answer.Exchange.Cause != nil {
+				return invalid("rejection without validated protocol error")
+			}
+			var matches bool
+			if err := scope.Outside(func() error {
+				var protocol rpc.ProtocolError
+				matches = errors.As(answer.Answer.Cause, &protocol) && protocol.ErrorCode() == answer.Rejection.Code
+				return nil
+			}); err != nil {
+				return decision, err
+			}
+			if !matches {
 				return invalid("rejection without validated protocol error")
 			}
 			rejected++
+		case localCause != nil:
+			// Structural checks already passed. A locally interrupted method
+			// may retain a Result without having formed a hash or rejection.
+			localCauses = append(localCauses, localCause)
 		case answer.Exchange.Cause != nil:
 			// A communication termination retains any answer already observed.
-		case answer.Answer.Interpretation.State == rpc.InterpretationInternalFailure:
-			return invalid("internal write interpretation failure")
 		case answer.Answer.Kind == rpc.AnswerProtocolError:
 			return invalid("protocol answer without write rejection")
 		case answer.Answer.Kind == rpc.AnswerResult && answer.Answer.Interpretation.State != rpc.InterpretationRejected:
@@ -113,6 +154,13 @@ func ResolveWriteBroadcast(basis int, rule adjudication.Corroboration, expectedH
 				answer.Relation = rpc.VerdictSupported
 			}
 		}
+	}
+	if len(localCauses) > 0 && agreement < decision.Adjudication.Required &&
+		!(len(hashes) > 1 && agreement+len(localCauses) < decision.Adjudication.Required) {
+		decision.Adjudication.Reason = rpc.ReasonResourceLimit
+		// Joining keeps the original capabilities without rendering arbitrary
+		// Error text or retaining an unbounded formatting buffer in this call.
+		return decision, errors.Join(errors.New("write: locally unavailable answers may change the result"), errors.Join(localCauses...))
 	}
 	if len(hashes) > 1 && agreement < decision.Adjudication.Required {
 		decision.Adjudication.Reason = rpc.ReasonConflictingCandidates

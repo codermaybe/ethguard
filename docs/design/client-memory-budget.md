@@ -254,9 +254,21 @@ R8a 已验收 Generic、Anchor、RawSample 三种显式 entry；凭证在同一�
 
 Raw Sample 固定使用完整 Heavy，不新增档位或临时加款。唯一 checked 最低声明以 P/J/d 为请求界、R/I 为业务/身份 ceiling、N 为完整配置源数，计算 Prep=4(d+1)P+256(d+1)J、PerMember=4(P+96)+3(R+1)+3(I+1)+8(R+I)+R+Emission/Observation/两份 RPCError 壳，Minimum=2(Prep+N×PerMember+64KiB)。不足在 entry/Freeze/网络前拒绝；系数仍为实验 allowance，不是 heap/RSS 定理。方法 JSON 转义宽度与参数共同占 P，检查与实际 Freeze 使用同一扣减后的界；参数 J/d 不变。
 
-Sample 不查业务计划、不建立 reference/adjudication、不绑定或消费 WithResult、不准备材料 collector/E。原 Collect 默认资格、latest-tip/cooldown、源顺序和完整 error.data 保留。收集结束后，必要 Response.Clone 使用仍持有的 A 与同一 D，取消后的部分 observations 仍交付；实际退出才归还。广播、Sync 与 adapter 的接线继续按后续切片验收。
+Sample 不查业务计划、不建立 reference/adjudication、不绑定或消费 WithResult、不准备材料 collector/E。原 Collect 默认资格、latest-tip/cooldown、源顺序和完整 error.data 保留。收集结束后，必要 Response.Clone 使用仍持有的 A 与同一 D，取消后的部分 observations 仍交付；实际退出才归还。
 
-### 5.6 未来验证器与跨轮操作
+### 5.6 单轮广播的内部接线
+
+SendRawTransaction/SendTransaction 使用独立 Broadcast entry，固定完整 Heavy 及 eth_sendRawTransaction；凭证同锁检查 owner、live、kind、完整额、单次消费及 exact collector。唯一 checked 最低额筛查在 entry 前完成，声明不足即拒绝，不临时扩大 A。令 P 为完整 JSON-RPC 请求字节界、R/I 为业务/身份响应界、N 为固定源数；当前最大 uint64 ID 的固定信封占 93 字节，保守 H=96，要求 P≥98 且 J≥1，原始签名交易 T=floor((P−96)/2)。真实 raw 长度必须先于 clone/hash/hex 检查，不能以先前检查过的小输入授权后来的大输入。
+
+最低额为 `2×(Preparation+N×PerMember+2×sizeof(WriteDecision))`，其中 Preparation=256T+8P+64KiB，PerMember=4P+3(R+1)+3(I+1)+12(R+I)+Metadata；Metadata 包含一份 Emission、四份 SourceAnswer/RPCError/CandidateGroup、八份 SourceRef 及 256 字节。全部乘加 checked，256/12/2 与 64KiB 仍是实验 allowance，不是实际 heap/RSS 上界。可选材料 E 独立沿唯一证据金额计入。
+
+完整 A/E 后，用户 BinaryTransaction.MarshalBinary 在 D 外恰一次；产物借给 runtime，界定后才取得唯一 raw 副本。受控编码失败使用固定有界 InvalidRequest 文字，普通文案保持。网络在 D 外；收集返回并 join 后，解释、裁决、材料留存和独立交付仍归原 A 与 WithoutCancel 同 D。任意错误 As/Is/Unwrap/ErrorCode/Error 及 Response.Err 的相关 hook 在 D 外，材料文字回库先限界。最终取消优先返回错误，但保已形成的 WriteAccepted/WriteUnconfirmed 与真实发送事实。
+
+pool 广播上限仅允许 0/0 或双正且不超过共享正文 ceiling；非零先预检全固定 basis，再发送完整一轮，保持无 freshness 过滤、无早停、无自动重试及 Sources option 每次应用的快照语义。Forwarded 本地 cap 终止本次发送，不换下一来源。发前准入失败交付 WriteUnknown 与固定 N/Q/Reason，未计算哈希时 SubmittedHash/Hash 为空。
+
+写资源裁决先校验结构和来源身份，仅 SourceResourceCause 认定的真实本地未知计 L。L=0 保原终局；winner≥Q 保原 Accepted 或 foreign HashMismatch；groups>1 且 winner+L<Q 为稳定 Conflict；其余含 L 为 ResourceLimit，保 SubmittedHash、领先候选 Hash、N/Q、候选与来源关系。已有 Attempted 即保 WriteUnconfirmed。协议错误包裹 Memory、HTTP 错误、取消、能力错误和内部合同失败不计 L；合法 interpretation-local 仅在 Hash/Rejection 皆空时可无候选。资源主错 Join 原 cause 与固定诊断，不在构造时渲染任意错误文字。Unanimity 的 Q 沿现有 Required/floor，不在本片改为默认 N。
+
+### 5.7 未来验证器与跨轮操作
 
 Proof/ZK 仅保留接缝，不在本批实施。验证器是纯 Verify(anchor, expectedRequest, witness)，不接触网络/账本；输入须有字节与结构上限，输出/错误有界，核对请求和可信 anchor 绑定，计算有界终止，不在返回对象中保留 witness。其工作集使用已有处理档位与 D；不承诺移到 worker 进程仅需更换函数。
 
