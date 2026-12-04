@@ -58,10 +58,11 @@ const (
 	CallEntryNativeRead
 )
 
-// CallReservation is owned by one client execution until typed delivery and
-// cleanup finish. Fields are private: only successful BeginCall creates a live
-// reservation. The one read consumes its receive limits, never its ownership.
-// A reservation must not be copied or released while its root still runs.
+// CallReservation is owned by one client execution from entry admission until
+// typed delivery and cleanup finish. BeginCallEntry creates an entry-only
+// reservation; AwaitAdmission must obtain all bytes before any work consumes
+// it. The one read consumes its receive limits, never its ownership. A
+// reservation must not be copied or released while its root still runs.
 type CallReservation struct {
 	owner    *Runtime
 	lease    *memoryLease
@@ -195,6 +196,28 @@ func (r *Runtime) CallMemoryEnabled() bool { return r.callMemory != nil }
 // its reason; it does not allocate source snapshots or pretend a request was
 // prepared. Ordinary mode returns a nil reservation and no rejection.
 func (r *Runtime) BeginCall(ctx context.Context, entry CallEntry, method string) (*CallReservation, rpc.Decision, error) {
+	reservation, decision, err := r.BeginCallEntry(ctx, entry, method)
+	if err != nil || reservation == nil {
+		return reservation, decision, err
+	}
+	admitted := false
+	defer func() {
+		if !admitted {
+			reservation.Release()
+		}
+	}()
+	if decision, err := reservation.AwaitAdmission(ctx); err != nil {
+		return nil, decision, err
+	}
+	admitted = true
+	return reservation, rpc.Decision{}, nil
+}
+
+// BeginCallEntry performs the bounded declaration/capability checks and claims
+// one entry without waiting or reserving bytes. The client attaches its owner
+// cancellation before calling AwaitAdmission, so every visible waiter has an
+// owner and the number of such registrations is bounded by the same entries.
+func (r *Runtime) BeginCallEntry(ctx context.Context, entry CallEntry, method string) (*CallReservation, rpc.Decision, error) {
 	if r.callMemory == nil {
 		return nil, rpc.Decision{}, nil
 	}
@@ -217,7 +240,7 @@ func (r *Runtime) BeginCall(ctx context.Context, entry CallEntry, method string)
 	if err != nil {
 		return nil, r.callRejection(err), err
 	}
-	lease, err := r.callMemory.AcquireCall(ctx, amount)
+	lease, err := r.callMemory.AcquireEntry(ctx, amount)
 	if err != nil {
 		if errors.Is(err, errMemoryBudgetClosed) {
 			err = pool.ErrClosed
@@ -228,6 +251,25 @@ func (r *Runtime) BeginCall(ctx context.Context, entry CallEntry, method string)
 		owner: r, lease: lease, method: method,
 		limits: limits, legacy: r.callPolicy.legacyQuantity && plan.Workload == adjudication.WorkloadQuantityNoParams,
 	}, rpc.Decision{}, nil
+}
+
+// AwaitAdmission obtains the complete byte amount exactly once. Failure leaves
+// the entry with its existing owner, which releases it after context cleanup.
+// Nil is the ordinary-mode scope and needs no admission.
+func (s *CallReservation) AwaitAdmission(ctx context.Context) (rpc.Decision, error) {
+	if s == nil {
+		return rpc.Decision{}, nil
+	}
+	if s.owner == nil || s.lease == nil || s.owner.callMemory == nil || s.lease.budget != s.owner.callMemory {
+		return rpc.Decision{}, errCallReservation
+	}
+	if err := s.lease.AwaitAdmission(ctx); err != nil {
+		if errors.Is(err, errMemoryBudgetClosed) {
+			err = pool.ErrClosed
+		}
+		return s.owner.callRejection(err), err
+	}
+	return rpc.Decision{}, nil
 }
 
 func (r *Runtime) callRejection(err error) rpc.Decision {
@@ -259,7 +301,7 @@ func (r *Runtime) consumeCall(ctx context.Context, req rpc.Request, reservation 
 		return read.ReceiveLimits{}, err
 	}
 	plan, ok := r.plans[req.Method]
-	if reservation.lease.released || reservation.consumed || req.Method != reservation.method || !ok || reservation.legacy && (len(req.Params) != 0 || plan.Workload != adjudication.WorkloadQuantityNoParams) || !reservation.legacy && !reservation.checked {
+	if reservation.lease.released || reservation.lease.bytes == 0 || reservation.consumed || req.Method != reservation.method || !ok || reservation.legacy && (len(req.Params) != 0 || plan.Workload != adjudication.WorkloadQuantityNoParams) || !reservation.legacy && !reservation.checked {
 		return read.ReceiveLimits{}, errCallReservation
 	}
 	reservation.consumed = true
@@ -278,7 +320,7 @@ func (s *CallReservation) CheckInput(method string, params []any, auxiliary ...a
 	}
 	b := s.lease.budget
 	b.mu.Lock()
-	invalid := s.lease.released || s.consumed || method != s.method
+	invalid := s.lease.released || s.lease.bytes == 0 || s.consumed || method != s.method
 	b.mu.Unlock()
 	if invalid {
 		return s.owner.callRejection(errCallReservation), errCallReservation
@@ -294,7 +336,7 @@ func (s *CallReservation) CheckInput(method string, params []any, auxiliary ...a
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if s.lease.released || s.consumed {
+	if s.lease.released || s.lease.bytes == 0 || s.consumed {
 		return s.owner.callRejection(errCallReservation), errCallReservation
 	}
 	s.checked = true

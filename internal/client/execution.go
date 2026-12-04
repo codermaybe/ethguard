@@ -28,8 +28,9 @@ import (
 // execution carries one public operation's shared state across its body.
 type execution struct {
 	client *Client
-	// reservation owns the whole call, including typed conversion and final
-	// publication. Only done releases it; cancellation is not a release.
+	// reservation owns the bounded entry and then the whole call, including
+	// typed conversion and final publication. Only done releases it;
+	// cancellation is not a release.
 	reservation *runtime.CallReservation
 	// ctx is the merged operation context: the caller's context with the
 	// owner lifecycle cancellation attached.
@@ -48,12 +49,42 @@ type execution struct {
 	collector *sourcecapture.Capture
 }
 
-// begin binds the capture before validation, then assembles the single merged
-// context for queueing and execution. Material collection is selected later.
+// begin binds the capture before validation and starts the total deadline.
+// Controlled calls attach the owner only after claiming a bounded entry;
+// ordinary calls retain their existing merged context and collection order.
 func (e *execution) begin(ctx context.Context) {
 	e.capture = captureFromContext(ctx)
 	e.publishable = e.capture.bind()
+	if e.client.runtime.CallMemoryEnabled() {
+		e.ctx, e.cancel = pool.OperationContext(ctx)
+		return
+	}
 	e.ctx, e.cancel = e.client.operationContext(ctx)
+}
+
+// attachOwner runs only while the execution holds a bounded entry, before its
+// byte waiter becomes visible. The callback is internal cancellation only; its
+// completion also precedes entry release so started callbacks cannot outlive
+// their metadata ownership and accumulate beyond the entry limit.
+func (e *execution) attachOwner() {
+	boundedDone := e.cancel
+	merged, cancel := context.WithCancelCause(e.ctx)
+	callbackDone := make(chan struct{})
+	var stop func() bool
+	e.ctx = merged
+	// Install cleanup before registering the callback. A propagated panic
+	// during registration still cleans up the context and its entry.
+	e.cancel = func() {
+		if stop != nil && !stop() {
+			<-callbackDone
+		}
+		cancel(nil)
+		boundedDone()
+	}
+	stop = context.AfterFunc(e.client.lifeCtx, func() {
+		defer close(callbackDone)
+		cancel(pool.ErrClosed)
+	})
 }
 
 func (e *execution) collectMaterial(ctx context.Context) {
@@ -203,7 +234,7 @@ func executeOperation[V any](c *Client, ctx context.Context, entry runtime.CallE
 		if e.capture != nil || material || sourcecapture.CollectorFromContext(ctx) != nil {
 			entry = runtime.CallEntryUnsupported
 		}
-		reservation, decision, err := c.runtime.BeginCall(e.ctx, entry, method)
+		reservation, decision, err := c.runtime.BeginCallEntry(e.ctx, entry, method)
 		if err != nil {
 			var zero V
 			err = mapLifecycleError(e.ctx, err)
@@ -211,6 +242,26 @@ func executeOperation[V any](c *Client, ctx context.Context, entry runtime.CallE
 			return zero, result, err
 		}
 		e.reservation = reservation
+		e.attachOwner()
+		// A close before owner attachment is still an entrance rejection. No
+		// cancellation ordering is inferred for the pre-attachment interval.
+		if result, err := e.closedGate(); err != nil {
+			var zero V
+			return zero, result, err
+		}
+		decision, err = reservation.AwaitAdmission(e.ctx)
+		if err != nil {
+			var zero V
+			err = mapLifecycleError(e.ctx, err)
+			result := e.finish(CallResult{Decision: decisionOf(decision), Err: err})
+			return zero, result, err
+		}
+		// Admission and closure can cross after the ledger's locked check.
+		// Recheck before parameter preparation; done still owns the bytes.
+		if err := e.commitError(ctx); err != nil {
+			var zero V
+			return zero, e.finish(CallResult{Err: err}), err
+		}
 	}
 	value, result, err := body(e)
 	if e.reservation != nil {

@@ -47,9 +47,9 @@ func (s *CallReservation) AcquireProcessing(ctx context.Context) (func(), error)
 	}
 	b := s.lease.budget
 	b.mu.Lock()
-	released := s.lease.released
+	invalid := s.lease.released || s.lease.bytes == 0
 	b.mu.Unlock()
-	if released {
+	if invalid {
 		return nil, errCallReservation
 	}
 	release, err := s.owner.processing.Acquire(ctx)
@@ -57,9 +57,9 @@ func (s *CallReservation) AcquireProcessing(ctx context.Context) (func(), error)
 		return nil, err
 	}
 	b.mu.Lock()
-	released = s.lease.released
+	invalid = s.lease.released || s.lease.bytes == 0
 	b.mu.Unlock()
-	if released || ctx.Err() != nil {
+	if invalid || ctx.Err() != nil {
 		release()
 		if err := ctx.Err(); err != nil {
 			return nil, err

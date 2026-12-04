@@ -15,7 +15,7 @@ import (
 // estimates method costs nor probes machine memory. Public zero configuration
 // semantics belong to the future construction adapter, not this owner.
 //
-// An entry covers either an admitted call or a queued caller. Waiters own only
+// An entry covers an attaching, queued or admitted call. Waiters own only
 // bounded queue metadata, never a partial byte reservation. Cancellation and
 // Close wake waiters but do not refund an admitted call: its last owner releases
 // the full reservation after cleanup or delivery. All state belongs to mu.
@@ -70,11 +70,30 @@ func newMemoryBudget(limits memoryBudgetLimits) (*memoryBudget, error) {
 	}, nil
 }
 
-// AcquireCall reserves the full call amount and one entry together. An amount
-// larger than the ledger can ever satisfy, or a full entry limit, fails without
-// waiting. The bounded FIFO queue holds an entry but no bytes, so callers cannot
-// deadlock by retaining partial reservations while waiting for an upgrade.
+// AcquireCall is the direct internal entry: it acquires an entry and then the
+// full byte amount through the same stages used by the client lifecycle owner.
 func (b *memoryBudget) AcquireCall(ctx context.Context, bytes uint64) (*memoryLease, error) {
+	lease, err := b.AcquireEntry(ctx, bytes)
+	if err != nil {
+		return nil, err
+	}
+	admitted := false
+	defer func() {
+		if !admitted {
+			lease.Release()
+		}
+	}()
+	if err := lease.AwaitAdmission(ctx); err != nil {
+		return nil, err
+	}
+	admitted = true
+	return lease, nil
+}
+
+// AcquireEntry bounds lifecycle metadata before the client attaches its owner
+// callback. It neither reserves bytes nor publishes a queue item. An impossible
+// amount, full entry limit or already-full required queue fails immediately.
+func (b *memoryBudget) AcquireEntry(ctx context.Context, bytes uint64) (*memoryLease, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if err := b.admissionErrorLocked(ctx); err != nil {
@@ -86,49 +105,72 @@ func (b *memoryBudget) AcquireCall(ctx context.Context, bytes uint64) (*memoryLe
 	if b.entries >= b.maxEntries {
 		return nil, errMemoryEntryFull
 	}
-	if b.waiters.Len() == 0 && b.reserveLocked(bytes) {
-		b.addEntryLocked()
-		return &memoryLease{budget: b, bytes: bytes}, nil
-	}
-	if b.waiters.Len() >= b.maxWaiters {
+	if (b.waiters.Len() != 0 || bytes > b.limit-b.used) && b.waiters.Len() >= b.maxWaiters {
 		return nil, errMemoryWaitQueueFull
 	}
-	// Both metadata bounds are checked before allocating the queue entry or
-	// timer. No externally reachable lease exists until full admission.
 	b.addEntryLocked()
+	return &memoryLease{budget: b, requested: bytes}, nil
+}
+
+// AwaitAdmission obtains the complete amount after lifecycle attachment. The
+// entry remains owned by the caller on every return, including failure; Release
+// follows context cleanup. No partial bytes are retained while waiting.
+func (l *memoryLease) AwaitAdmission(ctx context.Context) error {
+	if l == nil || l.budget == nil {
+		return errCallReservation
+	}
+	b := l.budget
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if l.released || l.admissionStarted {
+		return errCallReservation
+	}
+	l.admissionStarted = true
+	if err := b.admissionErrorLocked(ctx); err != nil {
+		return err
+	}
+	if b.waiters.Len() == 0 && b.reserveLocked(l.requested) {
+		l.bytes = l.requested
+		return nil
+	}
+	if b.waiters.Len() >= b.maxWaiters {
+		return errMemoryWaitQueueFull
+	}
+	// The existing entry already owns lifecycle metadata. Queue metadata and
+	// its timer are allocated only after the queue's own bound is checked.
 	waiter := b.waiters.PushBack(nil)
 	b.peakWaiters = max(b.peakWaiters, b.waiters.Len())
-	granted := false
 	defer func() {
 		b.waiters.Remove(waiter)
-		if !granted {
-			b.entries--
-		}
 		b.notifyLocked()
 	}()
 	deadline := time.Now().Add(b.waitTimeout)
 	timer := time.NewTimer(b.waitTimeout)
 	defer timer.Stop()
+	done := ctx.Done()
 	for {
 		changed := b.changed
 		b.mu.Unlock()
 		select {
-		case <-ctx.Done():
+		case <-done:
 		case <-timer.C:
 		case <-changed:
 		}
 		b.mu.Lock()
+		if l.released {
+			return errCallReservation
+		}
 		if err := b.admissionErrorLocked(ctx); err != nil {
-			return nil, err
+			return err
 		}
 		// Available capacity cannot bypass an expired queue deadline, even
 		// when the release notification and the timer are ready together.
 		if !time.Now().Before(deadline) {
-			return nil, errMemoryWaitTimeout
+			return errMemoryWaitTimeout
 		}
-		if b.waiters.Front() == waiter && b.reserveLocked(bytes) {
-			granted = true
-			return &memoryLease{budget: b, bytes: bytes}, nil
+		if b.waiters.Front() == waiter && b.reserveLocked(l.requested) {
+			l.bytes = l.requested
+			return nil
 		}
 	}
 }

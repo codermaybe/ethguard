@@ -1,12 +1,14 @@
 package runtime
 
-// memoryLease owns one admitted call's full reservation and one entry until
-// actual cleanup or delivery. It must not be copied. Cancellation is not a
-// release; all mutable state remains protected by budget.mu after Close too.
+// memoryLease owns one entry from lifecycle attachment through actual cleanup.
+// requested is the full desired amount; bytes remains zero until admission.
+// It must not be copied. Cancellation is not a release; all mutable state
+// remains protected by budget.mu after Close too.
 type memoryLease struct {
-	budget   *memoryBudget
-	bytes    uint64
-	released bool
+	budget           *memoryBudget
+	requested, bytes uint64
+	admissionStarted bool
+	released         bool
 }
 
 // Release belongs to the last owner, after its work has exited and its objects
