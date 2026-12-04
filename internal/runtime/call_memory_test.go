@@ -77,6 +77,73 @@ func TestCallMemoryPolicyValidation(t *testing.T) {
 	}
 }
 
+func TestCallMemoryFastPolicyValidation(t *testing.T) {
+	base := callMemoryTestPolicy(1)
+	base.CapacityBytes, base.MaxCalls, base.MaxWaiters = 1000, 4, 4
+	base.FastMaxBytes, base.FastBytes = 300, 300
+	base.FastEntries, base.FastWaiters = 2, 2
+	for name, change := range map[string]func(*CallMemoryPolicy){
+		"missing request threshold": func(p *CallMemoryPolicy) { p.FastMaxBytes = 0 },
+		"missing byte reserve":      func(p *CallMemoryPolicy) { p.FastBytes = 0 },
+		"request exceeds reserve":   func(p *CallMemoryPolicy) { p.FastMaxBytes = 301 },
+		"no ordinary bytes":         func(p *CallMemoryPolicy) { p.FastBytes = p.CapacityBytes },
+		"no possible ordinary size": func(p *CallMemoryPolicy) { p.FastBytes = 700 },
+		"no fast entries":           func(p *CallMemoryPolicy) { p.FastEntries = 0 },
+		"negative fast entries":     func(p *CallMemoryPolicy) { p.FastEntries = -1 },
+		"no ordinary entries":       func(p *CallMemoryPolicy) { p.FastEntries = p.MaxCalls },
+		"no fast waiters":           func(p *CallMemoryPolicy) { p.FastWaiters = 0 },
+		"negative fast waiters":     func(p *CallMemoryPolicy) { p.FastWaiters = -1 },
+		"no ordinary waiters":       func(p *CallMemoryPolicy) { p.FastWaiters = p.MaxWaiters },
+		"queue share without queue": func(p *CallMemoryPolicy) { p.MaxWaiters = 0 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			policy := base
+			change(&policy)
+			r, err := Compose(callMemoryComposition(1, &policy))
+			if r != nil {
+				r.Close()
+			}
+			if !errors.Is(err, rpc.ErrInvalidRequest) {
+				t.Fatalf("invalid class shares admitted: runtime=%v err=%v", r, err)
+			}
+		})
+	}
+	for _, queued := range []bool{false, true} {
+		policy := base
+		if !queued {
+			policy.MaxWaiters, policy.FastWaiters, policy.WaitTimeout = 0, 0, 0
+		}
+		r, err := Compose(callMemoryComposition(1, &policy))
+		if err != nil {
+			t.Fatalf("valid fast policy (queued=%v): %v", queued, err)
+		}
+		r.Close()
+	}
+}
+
+func TestCallMemoryFastPolicyRequiresAWorksetThatActuallyFits(t *testing.T) {
+	policy := callMemoryTestPolicy(1)
+	policy.CapacityBytes, policy.MaxCalls, policy.MaxWaiters = 1000, 4, 4
+	policy.FastMaxBytes, policy.FastBytes = 100, 500
+	policy.FastEntries, policy.FastWaiters = 2, 2
+	// This one supported workset fits the total but cannot use the fast
+	// reserve: admitting the configuration would leave every call impossible.
+	policy.Quantity.FixedBytes, policy.Quantity.PerMemberBytes = 600, 200
+	r, err := Compose(callMemoryComposition(1, &policy))
+	if r != nil {
+		r.Close()
+	}
+	if !errors.Is(err, rpc.ErrInvalidRequest) {
+		t.Fatalf("configuration has no executable workset: runtime=%v err=%v", r, err)
+	}
+	policy.Quantity.FixedBytes = 300 // exactly the ordinary class's 500 bytes
+	r, err = Compose(callMemoryComposition(1, &policy))
+	if err != nil {
+		t.Fatalf("ordinary workset at its real capacity: %v", err)
+	}
+	r.Close()
+}
+
 func TestCallMemoryOwnsPolicyAndCloseDoesNotRefund(t *testing.T) {
 	policy := callMemoryTestPolicy(2)
 	r := callMemoryRuntime(t, 2, &policy)

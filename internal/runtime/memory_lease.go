@@ -23,6 +23,10 @@ func (l *memoryLease) Release() {
 	}
 	b.used -= l.bytes
 	b.entries--
+	if b.isFast(l.requested) {
+		b.fastUsed -= l.bytes
+		b.fastEntries--
+	}
 	l.bytes, l.released = 0, true
 	b.notifyLocked()
 }

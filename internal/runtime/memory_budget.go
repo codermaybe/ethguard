@@ -27,6 +27,14 @@ type memoryBudget struct {
 	maxWaiters, peakWaiters int
 	waitTimeout             time.Duration
 	waiters                 list.List
+	// Fast calls have bounded entry/queue shares and may borrow unused shared
+	// bytes until an ordinary call waits. Subtotals belong to this same ledger.
+	fastMaxBytes, fastBytes uint64
+	fastUsed                uint64
+	maxFastEntries          int
+	fastEntries             int
+	maxFastWaiters          int
+	fastQueue               list.List
 	changed                 chan struct{}
 	closed                  bool
 }
@@ -38,6 +46,10 @@ type memoryBudgetLimits struct {
 	callEntries     int
 	callWaiters     int
 	callWaitTimeout time.Duration
+	fastMaxBytes    uint64
+	fastBytes       uint64
+	fastEntries     int
+	fastWaiters     int
 }
 
 // A snapshot is an owned value with no callbacks or mutable ledger references.
@@ -63,9 +75,23 @@ func newMemoryBudget(limits memoryBudgetLimits) (*memoryBudget, error) {
 	if limits.callWaiters < 0 || limits.callWaitTimeout < 0 || (limits.callWaiters > 0 && limits.callWaitTimeout == 0) {
 		return nil, fmt.Errorf("runtime memory budget requires a nonnegative queue bound and a positive bounded wait when enabled")
 	}
+	fast := limits.fastMaxBytes != 0 || limits.fastBytes != 0 || limits.fastEntries != 0 || limits.fastWaiters != 0
+	if fast {
+		if limits.fastMaxBytes == 0 || limits.fastMaxBytes > limits.fastBytes || limits.fastBytes >= limits.callBytes || limits.fastMaxBytes >= limits.callBytes-limits.fastBytes {
+			return nil, fmt.Errorf("runtime fast admission requires a positive request ceiling fitting its byte reserve and a larger ordinary capacity")
+		}
+		if limits.fastEntries <= 0 || limits.fastEntries >= limits.callEntries {
+			return nil, fmt.Errorf("runtime fast admission requires positive entry shares for both classes")
+		}
+		if limits.callWaiters == 0 && limits.fastWaiters != 0 || limits.callWaiters > 0 && (limits.fastWaiters <= 0 || limits.fastWaiters >= limits.callWaiters) {
+			return nil, fmt.Errorf("runtime fast admission requires positive queue shares for both classes, or both queues disabled")
+		}
+	}
 	return &memoryBudget{
 		limit: limits.callBytes, maxEntries: limits.callEntries,
 		maxWaiters: limits.callWaiters, waitTimeout: limits.callWaitTimeout,
+		fastMaxBytes: limits.fastMaxBytes, fastBytes: limits.fastBytes,
+		maxFastEntries: limits.fastEntries, maxFastWaiters: limits.fastWaiters,
 		changed: make(chan struct{}),
 	}, nil
 }
@@ -99,16 +125,17 @@ func (b *memoryBudget) AcquireEntry(ctx context.Context, bytes uint64) (*memoryL
 	if err := b.admissionErrorLocked(ctx); err != nil {
 		return nil, err
 	}
-	if bytes == 0 || bytes > b.limit {
-		return nil, fmt.Errorf("runtime call reservation %d cannot fit capacity %d: %w", bytes, b.limit, rpc.ErrMemoryBudget)
+	if !b.canEverFit(bytes) {
+		return nil, fmt.Errorf("runtime call reservation %d cannot fit class capacity %d: %w", bytes, b.classCapacity(bytes), rpc.ErrMemoryBudget)
 	}
-	if b.entries >= b.maxEntries {
+	if !b.entryAvailableLocked(bytes) {
 		return nil, errMemoryEntryFull
 	}
-	if (b.waiters.Len() != 0 || bytes > b.limit-b.used) && b.waiters.Len() >= b.maxWaiters {
+	queue, maxWaiters := b.queueFor(bytes)
+	if (queue.Len() != 0 || !b.canReserveLocked(bytes)) && queue.Len() >= maxWaiters {
 		return nil, errMemoryWaitQueueFull
 	}
-	b.addEntryLocked()
+	b.addEntryLocked(bytes)
 	return &memoryLease{budget: b, requested: bytes}, nil
 }
 
@@ -129,19 +156,20 @@ func (l *memoryLease) AwaitAdmission(ctx context.Context) error {
 	if err := b.admissionErrorLocked(ctx); err != nil {
 		return err
 	}
-	if b.waiters.Len() == 0 && b.reserveLocked(l.requested) {
+	queue, maxWaiters := b.queueFor(l.requested)
+	if queue.Len() == 0 && b.reserveLocked(l.requested) {
 		l.bytes = l.requested
 		return nil
 	}
-	if b.waiters.Len() >= b.maxWaiters {
+	if queue.Len() >= maxWaiters {
 		return errMemoryWaitQueueFull
 	}
 	// The existing entry already owns lifecycle metadata. Queue metadata and
 	// its timer are allocated only after the queue's own bound is checked.
-	waiter := b.waiters.PushBack(nil)
-	b.peakWaiters = max(b.peakWaiters, b.waiters.Len())
+	waiter := queue.PushBack(nil)
+	b.peakWaiters = max(b.peakWaiters, b.waiters.Len()+b.fastQueue.Len())
 	defer func() {
-		b.waiters.Remove(waiter)
+		queue.Remove(waiter)
 		b.notifyLocked()
 	}()
 	deadline := time.Now().Add(b.waitTimeout)
@@ -168,7 +196,7 @@ func (l *memoryLease) AwaitAdmission(ctx context.Context) error {
 		if !time.Now().Before(deadline) {
 			return errMemoryWaitTimeout
 		}
-		if b.waiters.Front() == waiter && b.reserveLocked(l.requested) {
+		if queue.Front() == waiter && b.reserveLocked(l.requested) {
 			l.bytes = l.requested
 			return nil
 		}
@@ -192,20 +220,79 @@ func (b *memoryBudget) admissionErrorLocked(ctx context.Context) error {
 	return nil
 }
 
-func (b *memoryBudget) addEntryLocked() {
+// Classification uses the full reservation, including all configured sources,
+// rather than a method name or its eventual response length. Policy is immutable.
+func (b *memoryBudget) isFast(bytes uint64) bool {
+	return b.fastMaxBytes != 0 && bytes <= b.fastMaxBytes
+}
+
+func (b *memoryBudget) classCapacity(bytes uint64) uint64 {
+	if b.fastMaxBytes != 0 && !b.isFast(bytes) {
+		return b.limit - b.fastBytes
+	}
+	return b.limit
+}
+
+func (b *memoryBudget) canEverFit(bytes uint64) bool {
+	return bytes != 0 && bytes <= b.classCapacity(bytes)
+}
+
+func (b *memoryBudget) queueFor(bytes uint64) (*list.List, int) {
+	if b.isFast(bytes) {
+		return &b.fastQueue, b.maxFastWaiters
+	}
+	return &b.waiters, b.maxWaiters - b.maxFastWaiters
+}
+
+func (b *memoryBudget) entryAvailableLocked(bytes uint64) bool {
+	if b.entries >= b.maxEntries {
+		return false
+	}
+	if b.fastMaxBytes == 0 {
+		return true
+	}
+	if b.isFast(bytes) {
+		return b.fastEntries < b.maxFastEntries
+	}
+	return b.entries-b.fastEntries < b.maxEntries-b.maxFastEntries
+}
+
+func (b *memoryBudget) addEntryLocked(bytes uint64) {
 	// entries < maxEntries was checked before reaching this point, including
 	// when maxEntries is MaxInt. Incrementing therefore cannot overflow.
 	b.entries++
+	if b.isFast(bytes) {
+		b.fastEntries++
+	}
 	b.peakEntries = max(b.peakEntries, b.entries)
 }
 
-func (b *memoryBudget) reserveLocked(bytes uint64) bool {
+func (b *memoryBudget) canReserveLocked(bytes uint64) bool {
 	// Subtract before adding: used never exceeds limit, so this also prevents
 	// uint64 overflow when the configured capacity is MaxUint64.
 	if bytes > b.limit-b.used {
 		return false
 	}
+	if b.fastMaxBytes == 0 {
+		return true
+	}
+	if b.isFast(bytes) {
+		// Existing borrowers retain their reservations. Once ordinary work
+		// waits, new fast calls use only the reserved fast capacity, allowing
+		// the ordinary FIFO head to progress as earlier work actually exits.
+		return b.waiters.Len() == 0 || b.fastUsed <= b.fastBytes && bytes <= b.fastBytes-b.fastUsed
+	}
+	return bytes <= (b.limit-b.fastBytes)-(b.used-b.fastUsed)
+}
+
+func (b *memoryBudget) reserveLocked(bytes uint64) bool {
+	if !b.canReserveLocked(bytes) {
+		return false
+	}
 	b.used += bytes
+	if b.isFast(bytes) {
+		b.fastUsed += bytes
+	}
 	b.peak = max(b.peak, b.used)
 	return true
 }
@@ -221,7 +308,7 @@ func (b *memoryBudget) snapshot() memoryBudgetSnapshot {
 	return memoryBudgetSnapshot{
 		limit: b.limit, used: b.used, peak: b.peak,
 		entries: b.entries, peakEntries: b.peakEntries,
-		waiters: b.waiters.Len(), peakWaiters: b.peakWaiters, closed: b.closed,
+		waiters: b.waiters.Len() + b.fastQueue.Len(), peakWaiters: b.peakWaiters, closed: b.closed,
 	}
 }
 

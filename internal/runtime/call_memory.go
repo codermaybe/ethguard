@@ -19,14 +19,18 @@ import (
 // defaults and is not part of the public Client configuration. The amounts
 // admit controlled working sets; they do not measure actual heap or RSS bytes.
 type CallMemoryPolicy struct {
-	CapacityBytes         uint64
-	MaxCalls              int
-	ProcessingSlots       int
-	MaxWaiters            int
-	WaitTimeout           time.Duration
-	Quantity              QuantityWorkset
-	Small, Dynamic, Heavy Workset
-	legacyQuantity        bool // normalized at construction; Quantity no longer remains active
+	CapacityBytes   uint64
+	MaxCalls        int
+	ProcessingSlots int
+	MaxWaiters      int
+	WaitTimeout     time.Duration
+	// Fast admission is explicitly configured as a set. All zero retains the
+	// single FIFO policy. Classification uses the complete computed amount.
+	FastMaxBytes, FastBytes  uint64
+	FastEntries, FastWaiters int
+	Quantity                 QuantityWorkset
+	Small, Dynamic, Heavy    Workset
+	legacyQuantity           bool // normalized at construction; Quantity no longer remains active
 }
 
 // Workset is one explicit maximum supported processing shape. All receive,
@@ -101,6 +105,15 @@ func (r *Runtime) initCallMemory(policy *CallMemoryPolicy) error {
 		owned.Small = Workset{Limits: read.ReceiveLimits{ResponseLimit: legacy.ResponseLimit, IdentityResponseLimit: legacy.IdentityResponseLimit}, FixedBytes: legacy.FixedBytes, PerMemberBytes: legacy.PerMemberBytes}
 		owned.Quantity, owned.legacyQuantity = QuantityWorkset{}, true
 	}
+	budget, err := newMemoryBudget(memoryBudgetLimits{
+		callBytes: owned.CapacityBytes, callEntries: owned.MaxCalls,
+		callWaiters: owned.MaxWaiters, callWaitTimeout: owned.WaitTimeout,
+		fastMaxBytes: owned.FastMaxBytes, fastBytes: owned.FastBytes,
+		fastEntries: owned.FastEntries, fastWaiters: owned.FastWaiters,
+	})
+	if err != nil {
+		return fmt.Errorf("runtime: invalid call memory policy: %w: %w", err, rpc.ErrInvalidRequest)
+	}
 	configured, fits := false, false
 	for class, work := range []Workset{owned.Small, owned.Dynamic, owned.Heavy} {
 		if work == (Workset{}) {
@@ -114,17 +127,10 @@ func (r *Runtime) initCallMemory(policy *CallMemoryPolicy) error {
 		if err != nil {
 			return err
 		}
-		fits = fits || amount <= owned.CapacityBytes
+		fits = fits || budget.canEverFit(amount)
 	}
 	if !configured || !fits {
 		return fmt.Errorf("runtime: no configured call workset fits capacity: %w", rpc.ErrInvalidRequest)
-	}
-	budget, err := newMemoryBudget(memoryBudgetLimits{
-		callBytes: owned.CapacityBytes, callEntries: owned.MaxCalls,
-		callWaiters: owned.MaxWaiters, callWaitTimeout: owned.WaitTimeout,
-	})
-	if err != nil {
-		return fmt.Errorf("runtime: invalid call memory policy: %w: %w", err, rpc.ErrInvalidRequest)
 	}
 	r.callPolicy, r.callMemory = &owned, budget
 	r.processing = newProcessingGate(owned.ProcessingSlots)

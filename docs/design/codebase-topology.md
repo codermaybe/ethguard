@@ -250,9 +250,9 @@ read 的长期成员状态仅由冻结顺序的 `[]memberSlot` 拥有。收包�
 
 默认字段观察只保留每源封顶扩展及 Incomplete 标记，未知／截断按内存设计 §2.1 保守发布。完整 Core 拼写诊断通过内部显式选项启用，独立于业务正确性。fieldprojection 拥有标准字段表；adjudication 只消费分类能力并做纯投票，不能反向依赖 methods、pool 或 runtime。
 
-Client 工作集准入的具体账本由 runtime 拥有，私有实现只提供整次 AcquireCall/Release、有限入口与 FIFO 等待。内部显式策略已接通 26 个 native HTTP 读取方法：27 个注册 read 的 Workload 与 RequestFacts 经 Compile 进入 ReadPlan，runtime 按固定成员、三档最大形状和显式系数推导整次金额；client 的唯一 executeOperation 在操作体准备前取得单次凭证，持有至 typed 转换、最终取消检查、finish 与 context 清理结束。read 只接收不可变 ReceiveLimits，请求形状、业务/身份/参考/依赖 cap、累计留存和实际依赖限次在准备或接收前约束；pool/transport 执行完整信封限长，lease 不向下传播。runtime 同时拥有唯一 processingGate，read 的 ProcessingScope、逐调用参考 stage 和 client typed 转换共用它；网络、Recorder/Logger 与用户序列化回调在 D 外，依赖返回后沿原 ctx 重新取得 D，不能嵌套等待。默认构造不启用该策略，公开 Config 没有预算字段。
+Client 工作集准入的具体账本由 runtime 拥有，私有实现以同一凭证先取得有限 entry，再登记 owner、等待整次 bytes，清理后整体 Release；两类有限入口/队列按完整金额分类，类内 FIFO，small 保留余量和普通等待后的借用限制保证进展。内部显式策略已接通 26 个 native HTTP 读取方法：27 个注册 read 的 Workload 与 RequestFacts 经 Compile 进入 ReadPlan，runtime 按固定成员、三档最大形状和显式系数推导整次金额；client 的唯一 executeOperation 在操作体准备前取得单次凭证，持有至 typed 转换、最终取消检查、finish 与 context 清理结束。read 只接收不可变 ReceiveLimits，请求形状、业务/身份/参考/依赖 cap、累计留存和实际依赖限次在准备或接收前约束；pool/transport 执行完整信封限长，lease 不向下传播。runtime 同时拥有唯一 processingGate，read 的 ProcessingScope、逐调用参考 stage 和 client typed 转换共用它；网络、Recorder/Logger 与用户序列化回调在 D 外，依赖返回后沿原 ctx 重新取得 D，不能嵌套等待。默认构造不启用该策略，公开 Config 没有预算字段。
 
-Close 只封闭准入、唤醒等待并沿原合同关闭 pool/订阅，不新增普通根同步 join，也不代替根释放。HTTP 已有独立 ChainIDBounded；pool 冻结所选 dialer 的完整有界读取能力，拨号前预检固定成员、探测前回查实例，能力缺失独立于内存不足。实验模式的未支持入口、方法与诊断组合在发网前拒绝。Strict/canonical、eth_call 双维、Median/Local/pending 资源矩阵和 native HTTP 扩围已切片验收；共享 D 的本批验收记录见路线图。全路径门禁、常驻/双工/订阅、capture 成功和其余入口仍待完成，准入前 owner 回调元数据也未严格受 MaxCalls 限定；不能视为已发布的总预算能力，参见 [目标合同](client-memory-budget.md)。
+Close 只封闭准入、唤醒等待并沿原合同关闭 pool/订阅，不新增普通根同步 join，也不代替根释放。HTTP 已有独立 ChainIDBounded；pool 冻结所选 dialer 的完整有界读取能力，拨号前预检固定成员、探测前回查实例，能力缺失独立于内存不足。实验模式的未支持入口、方法与诊断组合在发网前拒绝。Strict/canonical、eth_call 双维、Median/Local/pending 资源矩阵和 native HTTP 扩围已切片验收；共享 D 的本批验收记录见路线图。全路径门禁、常驻/双工/订阅、capture 成功和其余入口仍待完成，owner 回调已在有限 entry 内登记并在归还前清理；不能视为已发布的总预算能力，参见 [目标合同](client-memory-budget.md)。
 
 ## 4. 后续整体优化的设计标准
 
