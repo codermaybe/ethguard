@@ -34,6 +34,10 @@ streamrpc 同锁决定 pending 取消/提交，本地超限只拒该调用，连
 
 新增 29 个顶层测试；四包定向普通、九包受影响整包（含 adapter、架构、公开门面）及四包定向 race 全通过，race 用时 1.173s/1.035s/2.344s/2.865s。深度 2 长公共路径放大、各项 exact/不足、整数边界、真实根额外 A 与 fast 分类、D=1、capture/E 及 projector 提前返回均覆盖。首轮只修正新测试对既有 Recorder failed 状态的错误期待。1027 份 Go/module 输入验收前后无漂移。R7 完成内部范围，继续 R8/R9；实验 allowance、真实峰值/RSS 及生产参数仍待标定，本片不宣称全仓验收。
 
+**R8a 泛型 Call、独立 Anchor 与 Raw Sample（2026-12-04，已验收）。** 三类入口使用显式、不可跨种类消费的根凭证。Generic 按注册计划取三档完整 A，沿非 strict 聚合；Anchor 取完整 Small，复用有界 stage 并保 StandaloneAnchor 强保证。Sample 取完整 Heavy，入口前以唯一 checked 下限筛查声明；方法与参数共享请求字节界，Freeze 与完整 Response.Clone 归同 A/D，不绑定 capture 或申请 E，保原 Collect 资格、顺序和取消后的部分观察。
+
+新增 37 个顶层测试；三包定向、九包整包（含 pool、诊断工具、adapter、架构、公开门面）及三包定向 race 全通过，race 用时 1.275s/2.685s/3.206s。HTTP/WSS/IPC、完整额 exact/不足、凭证隔离、真实 cap、D=1、capture/E 和实际退款均有覆盖；Sample latest-tip 沿既有 pool 测试及默认接线审计，没有新增受控根该场景。首轮仅修新 IPC fixture 的过长 socket 路径，生产未改。1035 份 Go/module 输入验收前后无漂移。继续 R8b 广播/Sync、R8c adapter 及 R9；此片不代表全入口或生产峰值验收。
+
 **上一轮 Client 内存保护（2026-12-04，历史完成边界 R3）。** R1 来源资源矩阵、R2 native HTTP 读取扩围、R3 唯一 Client 共享处理槽均已验收。本轮最终冻结树全仓普通测试 64 包通过、14 包无测试，六包定向 race 全通过。按用户要求在 R3 停止，handoff 已更新，本次任务结束；R4–R9 未实施。当前仍是显式内部策略，公开 Config 没有预算字段、没有生产默认系数，峰值与发布标定未闭合。
 
 本地身份重写只改变作者、提交者及继承的提交哈希，文件树与 bundle 一致；后续引用使用当前哈希，历史测量的原出处保留。导入前主分支有备份 `backup/master-before-bundle-20261203`，原 `repo.bundle` 保留为未跟踪输入，不提交。
@@ -118,7 +122,7 @@ R2b adjudication/methods 整包通过；read/client 整包与 native HTTP family
 | R5 总量与常驻归属 | 内部能力已验收：B/E 静态扣额、结构下限检查、root E、有限常驻新增/扩容与全局最大单轮前进；生产 allowance 标定和实际消费者仍随 R6/R7/R9 |
 | R6 双工与订阅 | 已验收内部显式策略：WSS/IPC 调用和连接 R、Head/Logs/Receipts 的 A/R/D、组合建流、跨轮/交付及实际退休；生产金额标定仍归 R9/V2 |
 | R7 证据和交付 | 已验收内部显式策略：根 E/collector、WithResult 成功、prepare→commit→publishOwned、取消尾部；完整 Core 五项声明与唯一额外 A、本地耗尽及投影限额 |
-| R8 其余公开入口 | Anchor、泛型调用、广播/同步写入多轮、Sample、adapter 的根/跨轮生命周期 |
+| R8 其余公开入口 | R8a Generic/Anchor/Sample 已验收内部显式策略；继续 R8b 广播/Sync 跨轮与 R8c adapter |
 | R9 公开配置及观测 | 全路径闭合后的唯一 MaxMemoryBytes、确定性参数推导、最低容量检查与预留量指标 |
 
 专项验收 V1 为确定性回归和全仓集成门禁（旧 capture 材料数回归已修，本轮最终全仓普通及定向 race 已通过；后续实现仍需持续回归）；V2 为旧基准映射、峰值/RSS与压力、Decode/性能回归、参数标定和最终发布门禁。性能实测可能触发必要局部优化，故不能预先承诺源码改动总数。

@@ -246,7 +246,17 @@ Local 和 pending 按冻结顺序首个可用来源选择；在该来源之前�
 - 早停冻结裁决证据；sourcecapture 是实际发生的原始轨迹，允许在其限额内记录取消期间的迟到材料，但不得回流本轮裁决。阶段旁路钩子随 capture 接入收口，不新建第二条业务流程。
 - 交付给调用方的结果退出 Client 预留；库内交付前复制与仍被持有的原体必须有归属。普通调用不新增 Release。
 
-### 5.5 未来验证器与跨轮操作
+### 5.5 其余读取入口的内部接线
+
+R8a 已验收 Generic、Anchor、RawSample 三种显式 entry；凭证在同一账本锁内检查 owner、live、完整 bytes、kind、单次消费及 exact collector。Generic 使用注册计划对应的 Small/Dynamic/Heavy，不接受仅有 legacy Quantity 的声明；未知或写方法保原 ErrInvalidRequest，受控超长方法在查表、保留及错误格式化前拒绝。`AggregateWithLimits` 仍沿唯一非 strict 聚合算法，不改变 Forwarded、pending 或 median 语义。
+
+独立 Anchor 使用完整 Small；原 tag 在 A/D 内先以 9 字节界检查，再 lowercase。`ReferenceForTagBounded` 先校验 collector/caps，再建立 basis，显式保留 StandaloneAnchor purpose、参考及祖先的实际 ceiling。失败交付部分 Reference；最终 ref/capture 复制在原 A/E/D 内完成，取消清业务返回值但保事实。
+
+Raw Sample 固定使用完整 Heavy，不新增档位或临时加款。唯一 checked 最低声明以 P/J/d 为请求界、R/I 为业务/身份 ceiling、N 为完整配置源数，计算 Prep=4(d+1)P+256(d+1)J、PerMember=4(P+96)+3(R+1)+3(I+1)+8(R+I)+R+Emission/Observation/两份 RPCError 壳，Minimum=2(Prep+N×PerMember+64KiB)。不足在 entry/Freeze/网络前拒绝；系数仍为实验 allowance，不是 heap/RSS 定理。方法 JSON 转义宽度与参数共同占 P，检查与实际 Freeze 使用同一扣减后的界；参数 J/d 不变。
+
+Sample 不查业务计划、不建立 reference/adjudication、不绑定或消费 WithResult、不准备材料 collector/E。原 Collect 默认资格、latest-tip/cooldown、源顺序和完整 error.data 保留。收集结束后，必要 Response.Clone 使用仍持有的 A 与同一 D，取消后的部分 observations 仍交付；实际退出才归还。广播、Sync 与 adapter 的接线继续按后续切片验收。
+
+### 5.6 未来验证器与跨轮操作
 
 Proof/ZK 仅保留接缝，不在本批实施。验证器是纯 Verify(anchor, expectedRequest, witness)，不接触网络/账本；输入须有字节与结构上限，输出/错误有界，核对请求和可信 anchor 绑定，计算有界终止，不在返回对象中保留 witness。其工作集使用已有处理档位与 D；不承诺移到 worker 进程仅需更换函数。
 

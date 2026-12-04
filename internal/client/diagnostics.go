@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/codermaybe/ethguard/internal/runtime"
+	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -27,17 +28,28 @@ func (c *Client) Sources() []SourceSnapshot {
 // bytes are complete and caller-owned; error causes are immutable shared values.
 func (c *Client) Sample(ctx context.Context, method string, params ...any) ([]rpc.Observation, error) {
 	if c.runtime.CallMemoryEnabled() {
+		// Sample deliberately never calls execution.begin or finish: a caller's
+		// WithResult handle and optional material configuration remain unused.
+		e := &execution{client: c}
+		defer e.done()
+		e.ctx, e.cancel = pool.OperationContext(ctx)
 		if c.isClosed() {
 			return nil, ErrPoolClosed
 		}
-		_, _, err := c.runtime.BeginCall(ctx, runtime.CallEntryUnsupported, method)
-		return nil, err
+		if _, err := e.admitRoot(ctx, runtime.CallEntryRawSample, method); err != nil {
+			return nil, err
+		}
+		observations, err := c.runtime.Sample(e.ctx, method, params, e.reservation)
+		if canceled := e.commitError(ctx); canceled != nil {
+			return observations, canceled
+		}
+		return observations, mapLifecycleError(e.ctx, err)
 	}
 	ctx, done := c.operationContext(ctx)
 	defer done()
 	if c.isClosed() {
 		return nil, ErrPoolClosed
 	}
-	observations, err := c.runtime.Sample(ctx, method, params)
+	observations, err := c.runtime.Sample(ctx, method, params, nil)
 	return observations, mapLifecycleError(ctx, err)
 }

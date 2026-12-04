@@ -22,7 +22,7 @@ func (s *CallReservation) PrepareEvidence(ctx context.Context, cfg sourcecapture
 	b := s.lease.budget
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if s.lease.released || s.lease.bytes == 0 || s.consumed || s.collector != nil || s.lease.evidenceAttempted {
+	if s.lease.released || s.lease.bytes == 0 || s.consumed || s.collector != nil || s.lease.evidenceAttempted || s.entry == CallEntryRawSample {
 		return nil, errCallReservation
 	}
 	if err := b.admissionErrorLocked(ctx); err != nil {

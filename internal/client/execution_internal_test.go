@@ -56,7 +56,7 @@ func lifecycleFleet(t *testing.T) *Client {
 func TestEstablishAnchorNeverTouchesCapture(t *testing.T) {
 	client := lifecycleFleet(t)
 	ctx, capture := WithResult(context.Background())
-	ref, err := client.establishAnchor(ctx, "")
+	ref, err := client.establishAnchor(ctx, "", nil)
 	if err != nil {
 		t.Fatalf("establish: %v", err)
 	}

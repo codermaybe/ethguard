@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/rpccall/read"
 	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -76,12 +77,60 @@ func (s *ReferenceService) ReferenceForTag(ctx context.Context, tag string) (rpc
 	return s.establish(ctx, rpc.ReferenceKindForTag(tag), adjudication.ReferencePurposeStandaloneAnchor)
 }
 
+// ReferenceForTagBounded uses the standalone anchor guarantee with the root's
+// already-reserved ceilings. Authorization precedes a new invocation and its
+// basis. Zero limits retain the ordinary service's tag compatibility.
+func (s *ReferenceService) ReferenceForTagBounded(ctx context.Context, tag string, limits read.ReceiveLimits) (rpc.ReferenceEvidence, error) {
+	if limits == (read.ReceiveLimits{}) {
+		return s.ReferenceForTag(ctx, tag)
+	}
+	stage, err := s.stage.boundedStage(ctx, limits)
+	if err != nil {
+		return rpc.ReferenceEvidence{}, err
+	}
+	// Bound arbitrary caller text before case conversion or diagnostic output.
+	if len(tag) > len(string(rpc.ReferenceFinalized)) {
+		return rpc.ReferenceEvidence{}, fmt.Errorf("anchor: tag length %d exceeds the moving-tag limit: %w", len(tag), rpc.ErrInvalidRequest)
+	}
+	scope, err := adjudication.BeginProcessing(ctx, stage.strict.processing)
+	if err != nil {
+		return rpc.ReferenceEvidence{}, err
+	}
+	var invocation adjudication.Invocation
+	var kind rpc.ReferenceKind
+	func() {
+		defer scope.Close()
+		lowered := strings.ToLower(tag)
+		switch lowered {
+		case "", string(rpc.ReferenceLatest):
+			kind = rpc.ReferenceLatest
+		case string(rpc.ReferenceSafe):
+			kind = rpc.ReferenceSafe
+		case string(rpc.ReferenceFinalized):
+			kind = rpc.ReferenceFinalized
+		default:
+			err = fmt.Errorf("anchor: tag %q is not an anchorable moving tag: %w", tag, rpc.ErrInvalidRequest)
+			return
+		}
+		invocation = facadeInvocation(ctx, stage.memberRefs(), s.rule)
+	}()
+	if err != nil {
+		return rpc.ReferenceEvidence{}, err
+	}
+	evidence, err := stage.establish(ctx, invocation, rpc.ReferenceRequest{Kind: kind}, adjudication.ReferencePurposeStandaloneAnchor)
+	return referenceServiceResult(evidence, err)
+}
+
 // establish runs the shared stage on a fresh invocation with the current
 // members and this service's fixed rule. The stage returns its evidence
 // beside the error, preserving partial evidence from failed rounds.
 func (s *ReferenceService) establish(ctx context.Context, kind rpc.ReferenceKind, purpose adjudication.ReferencePurpose) (rpc.ReferenceEvidence, error) {
 	refs := s.stage.memberRefs()
 	evidence, err := s.stage.establish(ctx, facadeInvocation(ctx, refs, s.rule), rpc.ReferenceRequest{Kind: kind}, purpose)
+	return referenceServiceResult(evidence, err)
+}
+
+func referenceServiceResult(evidence *rpc.ReferenceEvidence, err error) (rpc.ReferenceEvidence, error) {
 	if err != nil {
 		if evidence == nil {
 			return rpc.ReferenceEvidence{}, err

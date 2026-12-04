@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/internal/subscription"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
@@ -21,8 +19,12 @@ func (r *Runtime) Close() {
 func (r *Runtime) VotingMembers() int          { return r.pool.Len() }
 func (r *Runtime) Mode() rpc.CorroborationMode { return r.corroboration.Mode }
 
-func (r *Runtime) Anchor(ctx context.Context, tag string) (rpc.ReferenceEvidence, error) {
-	return r.reference.ReferenceForTag(ctx, tag)
+func (r *Runtime) Anchor(ctx context.Context, tag string, reservation *CallReservation) (rpc.ReferenceEvidence, error) {
+	limits, err := r.consumeEntry(ctx, rpc.Request{}, reservation, CallEntryAnchor)
+	if err != nil {
+		return rpc.ReferenceEvidence{Status: rpc.Unknown, Adjudication: r.callRejection(err).Adjudication}, err
+	}
+	return r.reference.ReferenceForTagBounded(ctx, tag, limits)
 }
 
 func (r *Runtime) Normalize(method string, raw json.RawMessage) (string, error) {
@@ -34,22 +36,36 @@ func (r *Runtime) Normalize(method string, raw json.RawMessage) (string, error) 
 }
 
 // Read executes a registered read with the method's declared guarantee.
-func (r *Runtime) Read(ctx context.Context, req rpc.Request) (*rpc.Decision, error) {
-	if r.CallMemoryEnabled() {
-		decision := r.callRejection(errCallMemoryUnsupported)
-		return &decision, errCallMemoryUnsupported
+func (r *Runtime) Read(ctx context.Context, req rpc.Request, reservation *CallReservation) (*rpc.Decision, error) {
+	if err := r.checkReadMethod(req.Method); err != nil {
+		return nil, err
 	}
-	if _, planned := r.plans[req.Method]; !planned {
-		if req.Method == rpc.WriteMethodEthSendRawTransaction {
-			return nil, fmt.Errorf("ethguard: %s is a write method; use SendRawTransaction: %w", req.Method, rpc.ErrInvalidRequest)
-		}
-		return nil, fmt.Errorf("ethguard: %s is not a registered executable read: %w", req.Method, rpc.ErrInvalidRequest)
+	limits, err := r.consumeEntry(ctx, req, reservation, CallEntryGenericRead)
+	if err != nil {
+		decision := r.callRejection(err)
+		return &decision, err
 	}
-	decision, err := r.aggregator.Aggregate(ctx, req)
+	decision, err := r.aggregator.AggregateWithLimits(ctx, req, limits)
 	if err != nil {
 		decision.Value = nil
 	}
 	return &decision, err
+}
+
+// Invalid arbitrary method text must not become an unbounded error or hash
+// scan before admission. Ordinary construction retains its original contract.
+func (r *Runtime) checkReadMethod(method string) error {
+	const maxMethodDiagnosticBytes = 128
+	if r.CallMemoryEnabled() && len(method) > maxMethodDiagnosticBytes {
+		return fmt.Errorf("ethguard: method length %d is not a registered executable read: %w", len(method), rpc.ErrInvalidRequest)
+	}
+	if _, planned := r.plans[method]; planned {
+		return nil
+	}
+	if method == rpc.WriteMethodEthSendRawTransaction {
+		return fmt.Errorf("ethguard: %s is a write method; use SendRawTransaction: %w", method, rpc.ErrInvalidRequest)
+	}
+	return fmt.Errorf("ethguard: %s is not a registered executable read: %w", method, rpc.ErrInvalidRequest)
 }
 
 // ReadStrict runs a typed read through the method's corroboration gate.
@@ -93,18 +109,4 @@ func (r *Runtime) SubscriptionSources() ([]subscription.Source, error) {
 		out[i] = source
 	}
 	return out, nil
-}
-
-// Sample collects raw source responses without running a read plan.
-func (r *Runtime) Sample(ctx context.Context, method string, params []any) ([]rpc.Observation, error) {
-	frozen, _, err := adjudication.FreezeParams(params)
-	if err != nil {
-		return nil, err
-	}
-	emissions, err := r.pool.Collect(ctx, method, frozen, pool.CollectOptions{Timeout: r.collectTimeout})
-	observations := make([]rpc.Observation, len(emissions))
-	for i, emission := range emissions {
-		observations[i] = rpc.Observation{Attempted: emission.Attempted, Source: emission.Src.Ref(), Response: emission.Response.Clone()}
-	}
-	return observations, err
 }

@@ -193,7 +193,7 @@ func TestMemoryEvidenceForeignCollectorRejectedBeforeAdmission(t *testing.T) {
 	}
 	assertEvidenceIdle(t, c)
 	ordinary, _ := memoryClient(t, 1, nil, nil)
-	decision, err := ordinary.runtime.Read(sourcecapture.WithCollector(t.Context(), foreign), rpc.Request{Method: methods.MethodChainID})
+	decision, err := ordinary.runtime.Read(sourcecapture.WithCollector(t.Context(), foreign), rpc.Request{Method: methods.MethodChainID}, nil)
 	if err != nil || decision == nil || len(foreign.Snapshot().Raw) != 1 {
 		t.Fatalf("ordinary direct Read changed collector semantics: %+v / %v", decision, err)
 	}

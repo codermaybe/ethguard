@@ -86,6 +86,20 @@ func (s *ReferenceStage) EstablishBounded(ctx context.Context, invocation adjudi
 	if !request.IsValid() {
 		return nil, fmt.Errorf("reference: unknown reference kind %q: %w", request.Kind, rpc.ErrInvalidRequest)
 	}
+	bounded, err := s.boundedStage(ctx, limits)
+	if err != nil {
+		return nil, err
+	}
+	return bounded.establish(ctx, invocation, request, adjudication.ReferencePurposeBusiness)
+}
+
+// boundedStage checks the root before any facade basis is copied. Both the
+// business seam and standalone anchors use this same immutable stage copy;
+// their caller still supplies the distinct establishment purpose.
+func (s *ReferenceStage) boundedStage(ctx context.Context, limits read.ReceiveLimits) (*ReferenceStage, error) {
+	if sourcecapture.CollectorFromContext(ctx) != limits.EvidenceCollector {
+		return nil, fmt.Errorf("reference: evidence collector is not declared by this root: %w", transport.ErrBoundedReadUnsupported)
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -103,7 +117,7 @@ func (s *ReferenceStage) EstablishBounded(ctx context.Context, invocation adjudi
 	strict.identityResponseLimit = limits.IdentityResponseLimit
 	bounded := *s
 	bounded.strict = &strict
-	return bounded.establish(ctx, invocation, request, adjudication.ReferencePurposeBusiness)
+	return &bounded, nil
 }
 
 func (s *ReferenceStage) establish(ctx context.Context, invocation adjudication.Invocation, request rpc.ReferenceRequest, purpose adjudication.ReferencePurpose) (*rpc.ReferenceEvidence, error) {

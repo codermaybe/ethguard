@@ -87,6 +87,29 @@ func (e *execution) attachOwner() {
 	})
 }
 
+// admitRoot is shared by decision roots and raw Sample. It only owns the
+// entry/owner/A lifecycle; capture binding, evidence and delivery stay with
+// the calling surface. e.ctx already carries the original total deadline.
+func (e *execution) admitRoot(ctx context.Context, entry runtime.CallEntry, method string) (rpc.Decision, error) {
+	if sourcecapture.CollectorFromContext(ctx) != nil {
+		entry = runtime.CallEntryUnsupported
+	}
+	reservation, decision, err := e.client.runtime.BeginCallEntry(e.ctx, entry, method)
+	if err != nil {
+		return decision, mapLifecycleError(e.ctx, err)
+	}
+	e.reservation = reservation
+	e.attachOwner()
+	if e.client.isClosed() {
+		return rpc.Decision{}, ErrPoolClosed
+	}
+	decision, err = reservation.AwaitAdmission(e.ctx)
+	if err != nil {
+		return decision, mapLifecycleError(e.ctx, err)
+	}
+	return rpc.Decision{}, e.commitError(ctx)
+}
+
 func (e *execution) collectMaterial(ctx context.Context) {
 	// Material collection: the per-call budget is this operation's own.
 	// A native operation always publishes its explicit result.
@@ -235,39 +258,14 @@ func executeOperation[V any](c *Client, ctx context.Context, entry runtime.CallE
 		return zero, result, err
 	}
 	if controlled {
-		if sourcecapture.CollectorFromContext(ctx) != nil {
-			entry = runtime.CallEntryUnsupported
-		}
-		reservation, decision, err := c.runtime.BeginCallEntry(e.ctx, entry, method)
+		decision, err := e.admitRoot(ctx, entry, method)
 		if err != nil {
 			var zero V
-			err = mapLifecycleError(e.ctx, err)
 			result := e.finish(CallResult{Decision: decisionOf(decision), Err: err})
 			return zero, result, err
-		}
-		e.reservation = reservation
-		e.attachOwner()
-		// A close before owner attachment is still an entrance rejection. No
-		// cancellation ordering is inferred for the pre-attachment interval.
-		if result, err := e.closedGate(); err != nil {
-			var zero V
-			return zero, result, err
-		}
-		decision, err = reservation.AwaitAdmission(e.ctx)
-		if err != nil {
-			var zero V
-			err = mapLifecycleError(e.ctx, err)
-			result := e.finish(CallResult{Decision: decisionOf(decision), Err: err})
-			return zero, result, err
-		}
-		// Admission and closure can cross after the ledger's locked check.
-		// Recheck before parameter preparation; done still owns the bytes.
-		if err := e.commitError(ctx); err != nil {
-			var zero V
-			return zero, e.finish(CallResult{Err: err}), err
 		}
 		if cfg, enabled := sourcecapture.ConfigFromContext(ctx); enabled {
-			collector, err := reservation.PrepareEvidence(e.ctx, cfg)
+			collector, err := e.reservation.PrepareEvidence(e.ctx, cfg)
 			if err != nil {
 				var zero V
 				err = mapLifecycleError(e.ctx, err)
@@ -392,6 +390,6 @@ func writeOperation(c *Client, ctx context.Context, body func(opCtx context.Cont
 // nested capture binding and no early
 // completion can happen. An empty tag means the default reference. Each call
 // establishes afresh and keeps any partial evidence beside the error.
-func (c *Client) establishAnchor(ctx context.Context, tag string) (rpc.ReferenceEvidence, error) {
-	return c.runtime.Anchor(ctx, tag)
+func (c *Client) establishAnchor(ctx context.Context, tag string, reservation *runtime.CallReservation) (rpc.ReferenceEvidence, error) {
+	return c.runtime.Anchor(ctx, tag, reservation)
 }

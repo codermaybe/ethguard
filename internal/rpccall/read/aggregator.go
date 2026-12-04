@@ -112,6 +112,12 @@ func (a *Aggregator) Aggregate(ctx context.Context, req rpc.Request) (rpc.Decisi
 	return a.aggregate(ctx, req, false, ReceiveLimits{})
 }
 
+// AggregateWithLimits keeps the generic read's declared guarantee while using
+// the root's already-reserved request, receive and processing shape.
+func (a *Aggregator) AggregateWithLimits(ctx context.Context, req rpc.Request, limits ReceiveLimits) (rpc.Decision, error) {
+	return a.aggregate(ctx, req, false, limits)
+}
+
 // AggregateStrict is the typed facade's entry point. It records the
 // corroboration requirement on the invocation itself — not on the request,
 // not on the context — so the resolved value of a determinism-claiming read

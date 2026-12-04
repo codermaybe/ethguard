@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/codermaybe/ethguard/internal/runtime"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -29,37 +30,22 @@ func anchorResult(ref rpc.ReferenceEvidence, err error) CallResult {
 // AnchorBlockHash returns a newly established corroborated block reference
 // behind moving-tag reads through the library-owned anchor strategy.
 func (c *Client) AnchorBlockHash(ctx context.Context) (string, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) (string, CallResult, error) {
-		ref, err := c.establishAnchor(opCtx, "")
-		if err != nil {
-			return "", anchorResult(ref, err), err
-		}
-		return ref.Hash, anchorResult(ref, err), nil
-	})
+	ref, result, err := c.anchorOperation(ctx, "", false)
+	if err != nil {
+		return "", result, err
+	}
+	return ref.Hash, result, nil
 }
 
 // AnchorBlockHashForTag establishes a fixed-majority reference for the
 // requested moving tag without changing its finality semantics. The returned
 // evidence is provider-backed agreement, not independent consensus proof.
 func (c *Client) AnchorBlockHashForTag(ctx context.Context, tag string) (string, CallResult, error) {
-	// Validation runs inside the operation body: the capture is bound
-	// before any parameter check, so a local rejection still publishes its
-	// completion result.
-	return operation(c, ctx, func(opCtx context.Context) (string, CallResult, error) {
-		lowered := strings.ToLower(tag)
-		switch lowered {
-		case "latest", "safe", "finalized":
-		default:
-			rejected := fmt.Errorf("ethguard: anchor tag %q is not an anchorable moving tag: %w", tag, rpc.ErrInvalidRequest)
-			return "", CallResult{Decision: &rpc.Decision{Status: rpc.Unknown}}, rejected
-		}
-		ref, err := c.establishAnchor(opCtx, lowered)
-		ref.Tag = lowered
-		if err != nil {
-			return "", anchorResult(ref, err), err
-		}
-		return ref.Hash, anchorResult(ref, err), nil
-	})
+	ref, result, err := c.anchorOperation(ctx, tag, true)
+	if err != nil {
+		return "", result, err
+	}
+	return ref.Hash, result, nil
 }
 
 // AnchorBlockHeight returns the height of the currently corroborated block
@@ -67,11 +53,50 @@ func (c *Client) AnchorBlockHashForTag(ctx context.Context, tag string) (string,
 // response carries number and hash together, so no extra fan-out is
 // needed.
 func (c *Client) AnchorBlockHeight(ctx context.Context) (uint64, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) (uint64, CallResult, error) {
-		ref, err := c.establishAnchor(opCtx, "")
+	ref, result, err := c.anchorOperation(ctx, "", false)
+	if err != nil {
+		return 0, result, err
+	}
+	return ref.Height, result, nil
+}
+
+func (c *Client) anchorOperation(ctx context.Context, tag string, tagged bool) (rpc.ReferenceEvidence, CallResult, error) {
+	return executeOperation(c, ctx, runtime.CallEntryAnchor, "", func(e *execution) (rpc.ReferenceEvidence, CallResult, error) {
+		// The root binds capture and admits A before any lowercase or clone.
+		release, err := e.reservation.AcquireProcessing(e.ctx)
 		if err != nil {
-			return 0, anchorResult(ref, err), err
+			return rpc.ReferenceEvidence{}, CallResult{}, err
 		}
-		return ref.Height, anchorResult(ref, err), nil
+		lowered, checked, err := func() (string, rpc.Decision, error) {
+			defer release()
+			decision, err := e.reservation.CheckInput("", []any{tag})
+			if err != nil {
+				return "", decision, err
+			}
+			if !tagged {
+				return "", rpc.Decision{}, nil
+			}
+			lowered := strings.ToLower(tag)
+			switch lowered {
+			case "latest", "safe", "finalized":
+				return lowered, rpc.Decision{}, nil
+			default:
+				return "", rpc.Decision{Status: rpc.Unknown}, fmt.Errorf("ethguard: anchor tag %q is not an anchorable moving tag: %w", tag, rpc.ErrInvalidRequest)
+			}
+		}()
+		if err != nil {
+			return rpc.ReferenceEvidence{}, CallResult{Decision: decisionOf(checked)}, err
+		}
+		ref, err := c.establishAnchor(e.ctx, lowered, e.reservation)
+		if tagged {
+			ref.Tag = lowered
+		}
+		// Partial reference facts must still be copied after cancellation.
+		release, gateErr := e.reservation.AcquireProcessing(context.WithoutCancel(e.ctx))
+		if gateErr != nil {
+			panic(gateErr) // a live root must retain its delivery ownership
+		}
+		defer release()
+		return ref, anchorResult(ref, err), err
 	})
 }

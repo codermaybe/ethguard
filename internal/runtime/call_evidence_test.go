@@ -216,7 +216,7 @@ func TestMemoryEvidenceRuntimeReadAndPrefilledPolicyRejectBeforeWork(t *testing.
 	collector := sourcecapture.NewCollector(cfg)
 	input := new(evidenceUnexpectedInput)
 	before := r.CallMemoryUsage()
-	decision, err := r.Read(sourcecapture.WithCollector(t.Context(), collector), rpc.Request{Method: methods.MethodChainID, Params: []any{input}})
+	decision, err := r.Read(sourcecapture.WithCollector(t.Context(), collector), rpc.Request{Method: methods.MethodChainID, Params: []any{input}}, nil)
 	if !errors.Is(err, rpc.ErrInvalidRequest) || decision == nil || decision.Prepared != nil || len(decision.Sources) != 0 || decision.Adjudication.Basis != 1 || decision.Adjudication.Required != r.corroboration.Required(1) {
 		t.Fatalf("direct controlled Read bypassed root: %+v / %v", decision, err)
 	}
