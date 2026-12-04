@@ -87,7 +87,7 @@ func (c *Client) SendTransactionSync(ctx context.Context, tx BinaryTransaction, 
 	}
 	return executeOperation(c, ctx, runtime.CallEntryTransactionSync, methods.MethodSendRawTransaction, func(e *execution) (*ethapi.Receipt, CallResult, error) {
 		if e.reservation == nil {
-			return c.sendTransactionSyncExec(e.ctx, tx, timeout)
+			return c.sendTransactionSyncObserved(e.ctx, tx, timeout, e.tracking.transactionObservation())
 		}
 		return e.sendTransactionSyncControlled(tx, nil, true, timeout)
 	})
@@ -96,11 +96,14 @@ func (c *Client) SendTransactionSync(ctx context.Context, tx BinaryTransaction, 
 // sendTransactionSyncExec freezes the typed transaction once for both
 // facades before the broadcast-and-poll execution.
 func (c *Client) sendTransactionSyncExec(ctx context.Context, tx BinaryTransaction, timeout *time.Duration) (*ethapi.Receipt, CallResult, error) {
+	return c.sendTransactionSyncObserved(ctx, tx, timeout, nil)
+}
+func (c *Client) sendTransactionSyncObserved(ctx context.Context, tx BinaryTransaction, timeout *time.Duration, observation *runtime.TransactionObservation) (*ethapi.Receipt, CallResult, error) {
 	raw, err := snapshotBinaryTransaction(tx)
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	return c.sendRawTransactionSyncExec(ctx, raw, timeout)
+	return c.sendRawTransactionSyncObserved(ctx, raw, timeout, observation)
 }
 
 // SendRawTransactionSync broadcasts raw signed bytes and waits for the
@@ -111,7 +114,7 @@ func (c *Client) SendRawTransactionSync(ctx context.Context, rawTx []byte, timeo
 	}
 	return executeOperation(c, ctx, runtime.CallEntryTransactionSync, methods.MethodSendRawTransaction, func(e *execution) (*ethapi.Receipt, CallResult, error) {
 		if e.reservation == nil {
-			return c.sendRawTransactionSyncExec(e.ctx, rawTx, timeout)
+			return c.sendRawTransactionSyncObserved(e.ctx, rawTx, timeout, e.tracking.transactionObservation())
 		}
 		return e.sendTransactionSyncControlled(nil, rawTx, false, timeout)
 	})
@@ -175,7 +178,10 @@ func (e *execution) broadcastSyncTransaction(child *runtime.CallReservation, tx 
 // sendRawTransactionSyncExec projects runtime evidence into caller-owned result
 // positions without entering another public operation.
 func (c *Client) sendRawTransactionSyncExec(ctx context.Context, rawTx []byte, timeout *time.Duration) (*ethapi.Receipt, CallResult, error) {
-	receipt, decision, wait, err := c.runtime.BroadcastAndWait(ctx, rawTx, timeout)
+	return c.sendRawTransactionSyncObserved(ctx, rawTx, timeout, nil)
+}
+func (c *Client) sendRawTransactionSyncObserved(ctx context.Context, rawTx []byte, timeout *time.Duration, observation *runtime.TransactionObservation) (*ethapi.Receipt, CallResult, error) {
+	receipt, decision, wait, err := c.runtime.BroadcastAndWaitObserved(ctx, rawTx, timeout, observation)
 	result := CallResult{WriteDecision: decision}
 	if wait != nil {
 		result.ReceiptWait = &ReceiptWaitResult{

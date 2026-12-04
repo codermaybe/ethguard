@@ -86,6 +86,10 @@ type LogsSubscription struct {
 
 // NewLogs freezes the filter and validates its policy before obtaining sources.
 func NewLogs(owner, setup context.Context, load func() ([]Source, error), q ethapi.FilterQuery, p LogsSubscriptionPolicy, mode rpc.CorroborationMode, resources Resources) (*LogsSubscription, error) {
+	return NewLogsObserved(owner, setup, load, q, p, mode, resources, nil)
+}
+
+func NewLogsObserved(owner, setup context.Context, load func() ([]Source, error), q ethapi.FilterQuery, p LogsSubscriptionPolicy, mode rpc.CorroborationMode, resources Resources, observation *MemoryObservationOptions) (*LogsSubscription, error) {
 	var releaseInput func()
 	if resources != nil {
 		var err error
@@ -110,7 +114,7 @@ func NewLogs(owner, setup context.Context, load func() ([]Source, error), q etha
 	if err != nil {
 		return nil, err
 	}
-	shared, err := newContentSubscriptionWithResources[LogsEvent](owner, setup, sources, p.Head, p.MemoryBytes, p.MaxConcurrentRequests, uint64(unsafe.Sizeof(LogsSubscription{}))+logsFilterBytes(filter), mode, p.MaxResponseBytes, resources, func() { filter = logsFilter{}; sources = nil })
+	shared, err := newContentSubscriptionObserved[LogsEvent](owner, setup, sources, p.Head, p.MemoryBytes, p.MaxConcurrentRequests, uint64(unsafe.Sizeof(LogsSubscription{}))+logsFilterBytes(filter), mode, p.MaxResponseBytes, resources, func() { filter = logsFilter{}; sources = nil }, observation)
 	if err != nil {
 		return nil, err
 	}
@@ -349,6 +353,8 @@ func (s *LogsSubscription) fetchBlock(head *protocol.Header, headerOwnership *co
 }
 
 func (s *LogsSubscription) fetchSupplier(ctx context.Context, source Source, head *protocol.Header, supplier ObjectSupplier) (out logsFetchResult) {
+	activity := s.observation.activity()
+	defer releaseObservation(activity)
 	if s.rounds != nil {
 		return s.fetchControlledSupplier(ctx, source, head, supplier)
 	}

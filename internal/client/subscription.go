@@ -47,6 +47,8 @@ func (c *Client) subscriptionSources() ([]sub.Source, error) {
 
 // SubscribeNewHead opens a typed stream of atomic path changes.
 func (c *Client) SubscribeNewHead(ctx context.Context, policies ...sub.HeadSubscriptionPolicy) (*sub.HeadSubscription, error) {
+	releaseObservation := c.observeSubscriptionSetup(adapterbridge.SubscriptionHeads, 0, false)
+	defer releaseObservation()
 	if c.adapter != nil {
 		return nil, errAdapterOperation
 	}
@@ -74,7 +76,7 @@ func (c *Client) SubscribeNewHead(ctx context.Context, policies ...sub.HeadSubsc
 	if err != nil {
 		return nil, err
 	}
-	stream, err := sub.NewHead(c.lifeCtx, ctx, c.subscriptionSources, policy, c.Mode(), resources)
+	stream, err := sub.NewHeadObserved(c.lifeCtx, ctx, c.subscriptionSources, policy, c.Mode(), resources, c.subscriptionObservationOptions())
 	if err != nil {
 		progress.StopCore(err)
 	}
@@ -87,6 +89,13 @@ func (c *Client) SubscribeNewHead(ctx context.Context, policies ...sub.HeadSubsc
 // crossing toBlock does not stop reorg tracking. latest is live, while safe,
 // finalized, pending and unknown filter extensions are rejected locally.
 func (c *Client) SubscribeFilterLogs(ctx context.Context, q ethapi.FilterQuery, policies ...sub.LogsSubscriptionPolicy) (*sub.LogsSubscription, error) {
+	var inputBytes uint64
+	var inputOverflow bool
+	if !c.runtime.CallMemoryEnabled() {
+		inputBytes, inputOverflow = observedLogsInput(q)
+	}
+	releaseObservation := c.observeSubscriptionSetup(adapterbridge.SubscriptionLogs, inputBytes, inputOverflow)
+	defer releaseObservation()
 	if c.adapter != nil {
 		return nil, errAdapterOperation
 	}
@@ -114,7 +123,7 @@ func (c *Client) SubscribeFilterLogs(ctx context.Context, q ethapi.FilterQuery, 
 	if err != nil {
 		return nil, err
 	}
-	stream, err := sub.NewLogs(c.lifeCtx, ctx, c.subscriptionSources, q, policy, c.Mode(), resources)
+	stream, err := sub.NewLogsObserved(c.lifeCtx, ctx, c.subscriptionSources, q, policy, c.Mode(), resources, c.subscriptionObservationOptions())
 	if err != nil {
 		progress.StopCore(err)
 	}
@@ -126,6 +135,13 @@ func (c *Client) SubscribeFilterLogs(ctx context.Context, q ethapi.FilterQuery, 
 // filter selects complete, proven block receipts locally; no older history is
 // replayed. Each Next result atomically includes retractions and empty blocks.
 func (c *Client) SubscribeTransactionReceipts(ctx context.Context, q *ethapi.TransactionReceiptsQuery, policies ...sub.ReceiptsSubscriptionPolicy) (*sub.ReceiptsSubscription, error) {
+	var inputBytes uint64
+	var inputOverflow bool
+	if !c.runtime.CallMemoryEnabled() {
+		inputBytes, inputOverflow = observedReceiptsInput(q)
+	}
+	releaseObservation := c.observeSubscriptionSetup(adapterbridge.SubscriptionReceipts, inputBytes, inputOverflow)
+	defer releaseObservation()
 	if c.adapter != nil {
 		return nil, errAdapterOperation
 	}
@@ -153,7 +169,7 @@ func (c *Client) SubscribeTransactionReceipts(ctx context.Context, q *ethapi.Tra
 	if err != nil {
 		return nil, err
 	}
-	stream, err := sub.NewReceipts(c.lifeCtx, ctx, c.subscriptionSources, q, policy, c.Mode(), resources)
+	stream, err := sub.NewReceiptsObserved(c.lifeCtx, ctx, c.subscriptionSources, q, policy, c.Mode(), resources, c.subscriptionObservationOptions())
 	if err != nil {
 		progress.StopCore(err)
 	}

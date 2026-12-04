@@ -112,6 +112,10 @@ func validateReceiptsPolicy(p ReceiptsSubscriptionPolicy) error {
 
 // NewReceipts freezes the filter and validates its policy before obtaining sources.
 func NewReceipts(owner, setup context.Context, load func() ([]Source, error), q *ethapi.TransactionReceiptsQuery, p ReceiptsSubscriptionPolicy, mode rpc.CorroborationMode, resources Resources) (*ReceiptsSubscription, error) {
+	return NewReceiptsObserved(owner, setup, load, q, p, mode, resources, nil)
+}
+
+func NewReceiptsObserved(owner, setup context.Context, load func() ([]Source, error), q *ethapi.TransactionReceiptsQuery, p ReceiptsSubscriptionPolicy, mode rpc.CorroborationMode, resources Resources, observation *MemoryObservationOptions) (*ReceiptsSubscription, error) {
 	var releaseInput func()
 	if resources != nil {
 		var err error
@@ -137,7 +141,7 @@ func NewReceipts(owner, setup context.Context, load func() ([]Source, error), q 
 		return nil, err
 	}
 	resolver := adjudication.CanonicalStrict(adjudication.RuleCompareMethodSpecific)
-	shared, err := newContentSubscriptionWithResources[ReceiptsEvent](owner, setup, sources, p.Head, p.MemoryBytes, p.MaxConcurrentRequests, uint64(unsafe.Sizeof(ReceiptsSubscription{}))+uint64(len(filter))*192, mode, p.MaxResponseBytes, resources, func() { filter = nil; sources = nil })
+	shared, err := newContentSubscriptionObserved[ReceiptsEvent](owner, setup, sources, p.Head, p.MemoryBytes, p.MaxConcurrentRequests, uint64(unsafe.Sizeof(ReceiptsSubscription{}))+uint64(len(filter))*192, mode, p.MaxResponseBytes, resources, func() { filter = nil; sources = nil }, observation)
 	if err != nil {
 		return nil, err
 	}
@@ -285,7 +289,10 @@ func (s *ReceiptsSubscription) fetchBlock(head *protocol.Header, headerHold *con
 		}
 		inputHold = &contentOwnership{refs: 1, release: func() { txHold.drop(); indexHold() }}
 	} else {
+		bytes, overflow := observedProduct(uint64(len(txs)), 2*uint64(unsafe.Sizeof(int(0))))
+		selection := s.observation.active(bytes, overflow, overflow)
 		indices = s.filter.indices(txs)
+		inputHold = &contentOwnership{refs: 1, release: func() { txHold.drop(); releaseObservation(selection) }}
 	}
 	defer inputHold.drop()
 	delivery := ReceiptsDelivery{Node: node, Receipts: make([]ethapi.Receipt, 0), BlockSupplier: supplier, Proof: ReceiptsTransactionsExcluded}
@@ -416,6 +423,8 @@ func fatalContentError(err error) bool {
 }
 
 func (s *ReceiptsSubscription) fetchTransactionSupplier(ctx context.Context, source Source, head *protocol.Header, supplier ObjectSupplier) (out transactionContentResult) {
+	activity := s.observation.activity()
+	defer releaseObservation(activity)
 	if s.rounds != nil {
 		return s.fetchControlledTransactionSupplier(ctx, source, head, supplier)
 	}
@@ -526,6 +535,8 @@ func (s *ReceiptsSubscription) fetchReceipts(ctx context.Context, head *protocol
 }
 
 func (s *ReceiptsSubscription) receiptAttempt(ctx context.Context, head *protocol.Header, headerHold *contentOwnership, txs protocol.Transactions, txHold *contentOwnership, indices []int, node AnchorNode, attempt uint64) ([]ethapi.Receipt, ReceiptSupport, func(), error) {
+	activity := s.observation.activity()
+	defer releaseObservation(activity)
 	group, stop := context.WithCancel(ctx)
 	defer stop()
 	// Fixed slots include failures and members never scheduled before Q. Raw
@@ -618,6 +629,8 @@ func (s *ReceiptsSubscription) receiptAttempt(ctx context.Context, head *protoco
 }
 
 func (s *ReceiptsSubscription) fetchReceiptSupplier(ctx context.Context, source Source, head *protocol.Header, txs protocol.Transactions, indices []int, supplier ObjectSupplier) (out receiptContentResult) {
+	activity := s.observation.activity()
+	defer releaseObservation(activity)
 	if s.rounds != nil {
 		return s.fetchControlledReceiptSupplier(ctx, source, head, txs, indices, supplier)
 	}

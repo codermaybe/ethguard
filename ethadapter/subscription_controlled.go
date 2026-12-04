@@ -12,7 +12,7 @@ import (
 )
 
 func startSubscription[E, T any](c *Client, ctx context.Context, kind adapterbridge.SubscriptionKind, method string, ch chan<- T,
-	check func(adapterbridge.InputLimits) (adapterbridge.InputShape, error), from func() error, clearInput func(),
+	check func(adapterbridge.InputLimits) (adapterbridge.InputShape, error), measure func() (uint64, bool), from func() error, clearInput func(),
 	setup func(context.Context, *ethguard.Client) (nativeSubscription[E], error),
 	convert func(E) ([]T, ConversionReport, error), audit func(E) *SubscriptionAudit,
 ) (ethereum.Subscription, error) {
@@ -98,9 +98,20 @@ func startSubscription[E, T any](c *Client, ctx context.Context, kind adapterbri
 		}
 	}
 	// Preserve ordinary From -> nil owner -> nil channel error precedence.
-	defer clearInput()
-	preErr := from()
-	return startChannel(c, ctx, method, ch, preErr, func(setupCtx context.Context) (nativeSubscription[E], error) {
-		return setup(setupCtx, c.core)
-	}, convert, audit)
+	var result ethereum.Subscription
+	var resultErr error
+	c.Core().ObserveAdapterSubscription(adapterbridge.SubscriptionDeclaration{Kind: kind}, func(core *ethguard.Client, observation adapterbridge.SubscriptionObservation) {
+		var input adapterbridge.ObservationLease
+		if observation != nil {
+			bytes, overflow := measure()
+			input = observation.Input(bytes, overflow, overflow)
+		}
+		defer releaseSubscriptionObservation(input)
+		defer clearInput()
+		preErr := from()
+		result, resultErr = startChannelObserved(c, ctx, method, ch, preErr, func(setupCtx context.Context) (nativeSubscription[E], error) {
+			return setup(setupCtx, core)
+		}, convert, audit, observation)
+	})
+	return result, resultErr
 }

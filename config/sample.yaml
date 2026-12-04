@@ -1,6 +1,9 @@
 # Static configuration only. Unknown fields are rejected.
 # Logger and Recorder are assigned to ethguard.Config after LoadConfig.
 chain_id: 1
+# Zero observes nominal memory reservations without enabling total-budget admission.
+# A positive byte count enables admission; Open rejects a value below its minimum.
+max_memory_bytes: 0
 upstreams:
   - id: primary
     endpoint: wss://eth.example.com

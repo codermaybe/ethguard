@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/codermaybe/ethguard/internal/runtime"
 	sub "github.com/codermaybe/ethguard/internal/subscription"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
@@ -16,12 +17,16 @@ const statusTextLimit = 512
 // StatusReport is a memory-only observation. Its slices belong to the caller.
 // Mode describes the configured rule, not the evidence of a previous call.
 type StatusReport struct {
+	Memory        MemoryStatus
 	At            time.Time
 	Mode          rpc.CorroborationMode
 	Closed        bool
 	Sources       []SourceStatus
 	Subscriptions []SubscriptionStatus
 }
+
+// MemoryStatus contains nominal reservation counters, not measured heap/RSS.
+type MemoryStatus = runtime.MemorySnapshot
 
 // SourceStatus reuses existing health counters without retaining error chains.
 // Health.LastError is nil; LastError contains the bounded diagnostic text.
@@ -50,6 +55,7 @@ func (c *Client) Status() StatusReport {
 	}
 	report := StatusReport{At: time.Now(), Mode: c.Mode(), Closed: c.isClosed()}
 	if c.runtime != nil {
+		report.Memory = c.runtime.MemoryUsage()
 		for _, source := range c.Sources() {
 			health := source.Health
 			lastError := statusError(health.LastError).Message

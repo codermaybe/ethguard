@@ -17,8 +17,9 @@ import (
 // Transport is one duplex JSON-RPC connection. One reader goroutine decodes
 // inbound frames; calls are safe for concurrent use.
 type Transport struct {
-	conn MessageConn
-	ids  *rpcwire.IDGen
+	conn   MessageConn
+	memory transport.MemoryObservation
+	ids    *rpcwire.IDGen
 
 	mu                                    sync.Mutex
 	pending                               map[string]pendingCall
@@ -95,7 +96,14 @@ func (t *Transport) callWithLimit(ctx context.Context, limit int64, method strin
 	}
 	t.mu.Lock()
 	closed := t.closed || t.closing
+	var release func()
+	if !closed && t.memory != nil {
+		release = t.memory.Retain()
+	}
 	t.mu.Unlock()
+	if release != nil {
+		defer release()
+	}
 	if closed {
 		return failed(ErrTransportClosed), callWrite{}
 	}
@@ -277,8 +285,11 @@ func (t *Transport) finishReader() {
 	}
 	t.mu.Lock()
 	t.readerExited = true
-	t.finishRetirementLocked()
+	memory := t.finishRetirementLocked()
 	t.mu.Unlock()
+	if memory != nil {
+		memory.Release()
+	}
 }
 
 // A writer can own abort while the reader wakes from socket closure. Every
@@ -287,13 +298,16 @@ func (t *Transport) finishReader() {
 func (t *Transport) finishFanout() {
 	t.mu.Lock()
 	t.fanouts--
-	t.finishRetirementLocked()
+	memory := t.finishRetirementLocked()
 	t.mu.Unlock()
+	if memory != nil {
+		memory.Release()
+	}
 }
 
-func (t *Transport) finishRetirementLocked() {
+func (t *Transport) finishRetirementLocked() transport.MemoryObservation {
 	if !t.readerExited || t.fanouts != 0 || t.doneClosed {
-		return
+		return nil
 	}
 	t.pending = nil
 	t.streams = nil
@@ -304,6 +318,7 @@ func (t *Transport) finishRetirementLocked() {
 	t.pendingMessages, t.pendingBytes = 0, 0
 	t.doneClosed = true
 	close(t.done)
+	return t.memory
 }
 
 func (t *Transport) classifyReadError(err error) error {

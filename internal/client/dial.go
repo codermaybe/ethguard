@@ -35,5 +35,5 @@ func LoadConfig(path string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	return Config{ChainID: cfg.ChainID, Upstreams: cfg.Upstreams}, nil
+	return Config{ChainID: cfg.ChainID, Upstreams: cfg.Upstreams, MaxMemoryBytes: cfg.MaxMemoryBytes}, nil
 }

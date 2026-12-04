@@ -403,3 +403,35 @@ func TestMemoryEnforcementEntryResidentAndShapeRejections(t *testing.T) {
 		t.Fatalf("shape counter changed held ownership: %+v", u)
 	}
 }
+
+func TestMemoryObservationFactoryRetainsOnlyLedger(t *testing.T) {
+	r := observationRuntime()
+	factory := r.ObservationFactory()
+	budget := r.callMemory
+	r.callMemory = nil
+	first := factory(ObservationSpec{Class: ObservationResident, Bytes: 11})
+	if first == nil || first.budget != budget || first.spec.Bytes != 11 {
+		t.Fatal("factory did not snapshot the ledger")
+	}
+	budget.Close()
+	second := factory(ObservationSpec{Class: ObservationActivityOnly})
+	if second == nil || second.budget != budget {
+		t.Fatal("Close disabled remaining local observation")
+	}
+	second.Release()
+	first.Release()
+	if budget.residentUsed != 0 {
+		t.Fatal("factory lifetime did not retire")
+	}
+	if r.ObservationFactory() != nil {
+		t.Fatal("missing ledger acquired factory")
+	}
+	var absent *Runtime
+	if absent.ObservationFactory() != nil {
+		t.Fatal("nil runtime acquired factory")
+	}
+	enforced := &Runtime{callMemory: &memoryBudget{mode: memoryEnforce}}
+	if enforced.ObservationFactory() != nil {
+		t.Fatal("factory leaked enforcing capability")
+	}
+}

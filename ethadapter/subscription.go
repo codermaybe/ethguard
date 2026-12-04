@@ -152,6 +152,9 @@ func (s *channelSubscription[T]) send(ch chan<- T) {
 // coexist. Only converted batches cross the two-slot handoff. Total bridge
 // ownership, including sender and converter, never exceeds 256 MiB.
 func startChannel[E, T any](c *Client, ctx context.Context, method string, ch chan<- T, preErr error, setup func(context.Context) (nativeSubscription[E], error), convert func(E) ([]T, ConversionReport, error), audit func(E) *SubscriptionAudit) (ethereum.Subscription, error) {
+	return startChannelObserved(c, ctx, method, ch, preErr, setup, convert, audit, nil)
+}
+func startChannelObserved[E, T any](c *Client, ctx context.Context, method string, ch chan<- T, preErr error, setup func(context.Context) (nativeSubscription[E], error), convert func(E) ([]T, ConversionReport, error), audit func(E) *SubscriptionAudit, observation adapterbridge.SubscriptionObservation) (ethereum.Subscription, error) {
 	started := time.Time{}
 	if c.observing() {
 		started = time.Now()
@@ -168,15 +171,31 @@ func startChannel[E, T any](c *Client, ctx context.Context, method string, ch ch
 		}
 		return nil, preErr
 	}
+	var resident adapterbridge.ObservationLease
+	if observation != nil {
+		resident = observation.Stream()
+	}
+	transferred := false
+	defer func() {
+		if !transferred {
+			releaseSubscriptionObservation(resident)
+		}
+	}()
 	s := newChannelSubscription[T]()
 	setupCtx, cancelSetup := context.WithCancel(ctx)
 	setupCtx, s.delivery = bridge.WithSetup(setupCtx, s)
-	stopSetup := context.AfterFunc(s.life, cancelSetup)
+	var callback adapterbridge.ObservationLease
+	if observation != nil {
+		callback = observation.Input(512, false, false)
+	}
+	stopSetup := context.AfterFunc(s.life, func() { defer releaseSubscriptionObservation(callback); cancelSetup() })
 	native, err := setup(setupCtx)
 	if err != nil && s.life.Err() != nil {
 		err = ethguard.ErrPoolClosed
 	}
-	stopSetup()
+	if stopSetup() {
+		releaseSubscriptionObservation(callback)
+	}
 	cancelSetup()
 	if err != nil {
 		s.stop(err, nil)
@@ -217,7 +236,8 @@ func startChannel[E, T any](c *Client, ctx context.Context, method string, ch ch
 		c.observeSubscription(ctx, method, started, &SubscriptionAudit{Phase: "setup", Basis: basis}, ConversionReport{}, nil, nil)
 	}
 	stream := ordinarySubscriptionStream{memory: &s.memory}
-	flow := &subscriptionFlow[E, T]{client: c, sub: s, native: native, basis: basis, stream: stream, fixed: &ordinarySubscriptionReservation{release: fixedRelease}, observationCtx: observationCtx, method: method, started: started, channel: ch, convert: convert, audit: audit}
+	flow := &subscriptionFlow[E, T]{client: c, sub: s, native: native, basis: basis, stream: stream, fixed: &ordinarySubscriptionReservation{release: fixedRelease}, observationCtx: observationCtx, method: method, started: started, channel: ch, convert: convert, audit: audit, memoryObservation: resident}
+	transferred = true
 	go func() {
 		flow.run(true)
 		s.Complete()
@@ -232,7 +252,7 @@ func (c *Client) SubscribeNewHead(ctx context.Context, ch chan<- *types.Header) 
 	return startSubscription(c, ctx, adapterbridge.SubscriptionHeads, "eth_subscribe:newHeads", ch,
 		func(adapterbridge.InputLimits) (adapterbridge.InputShape, error) {
 			return adapterbridge.InputShape{}, nil
-		},
+		}, emptySubscriptionInput,
 		func() error { return nil }, func() {},
 		func(setup context.Context, core *ethguard.Client) (nativeSubscription[ethguard.HeadEvent], error) {
 			return core.SubscribeNewHead(setup, ethguard.DefaultHeadSubscriptionPolicy())
@@ -257,6 +277,7 @@ func (c *Client) SubscribeFilterLogs(ctx context.Context, q ethereum.FilterQuery
 	var filter ethapi.FilterQuery
 	return startSubscription(c, ctx, adapterbridge.SubscriptionLogs, "eth_subscribe:logs", ch,
 		func(l adapterbridge.InputLimits) (adapterbridge.InputShape, error) { return measureMemoryInput(l, q) },
+		func() (uint64, bool) { return observeFilterInput(q) },
 		func() error { var err error; filter, _, err = FromGethFilterQuery(q); return err },
 		func() { q = ethereum.FilterQuery{}; filter = ethapi.FilterQuery{} },
 		func(setup context.Context, core *ethguard.Client) (nativeSubscription[ethguard.LogsEvent], error) {
@@ -292,7 +313,7 @@ func (c *Client) SubscribeTransactionReceipts(ctx context.Context, q *ethereum.T
 				return adapterbridge.InputShape{}, nil
 			}
 			return measureMemoryInput(l, q)
-		},
+		}, func() (uint64, bool) { return observeReceiptsInput(q) },
 		func() error {
 			if q != nil {
 				hashes := make([]ethapi.Hash, len(q.TransactionHashes))

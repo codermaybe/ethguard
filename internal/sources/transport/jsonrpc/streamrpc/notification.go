@@ -306,9 +306,21 @@ func (t *Transport) openNotificationStreamPolicy(ctx context.Context, sourceID s
 	if t.pendingBytesLimit == 0 {
 		t.pendingBytesLimit = defaultPendingBytes
 	}
+	var pumpRelease, watcherRelease func()
+	if t.memory != nil {
+		pumpRelease, watcherRelease = t.memory.Retain(), t.memory.Retain()
+	}
 	t.mu.Unlock()
-	go stream.pump()
 	go func() {
+		if pumpRelease != nil {
+			defer pumpRelease()
+		}
+		stream.pump()
+	}()
+	go func() {
+		if watcherRelease != nil {
+			defer watcherRelease()
+		}
 		select {
 		case <-ctx.Done():
 			stream.Unsubscribe()

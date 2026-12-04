@@ -42,6 +42,8 @@ func (s *ReceiptsSubscription) prepareReceiptSelection(ctx context.Context, head
 }
 
 func (s *ReceiptsSubscription) resolveReceiptAnswers(ctx context.Context, answers []receiptContentResult, attempt uint64) ([]ethapi.Receipt, ReceiptSupport, func(), error) {
+	activity := s.observation.activity()
+	defer releaseObservation(activity)
 	var work *contentWork
 	if s.rounds != nil {
 		var err error

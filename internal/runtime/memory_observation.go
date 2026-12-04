@@ -96,7 +96,7 @@ type memoryMetrics struct {
 // MemorySnapshot is nominal accounting, not measured heap or RSS. Evidence
 // active bytes are already included in EvidenceBytes and never added twice.
 // ObservedRoots counts explicit observation roots; enforcing entry ownership
-// is independently reported by Entries. No ordinary lifecycle is wired here.
+// is independently reported by Entries. Ordinary lifetimes feed this ledger.
 // WaitCount counts entry into the byte queue; durations include only waits
 // which have exited, whether by admission, cancellation, Close, or timeout.
 type MemorySnapshot struct {
@@ -131,10 +131,27 @@ func newObservationBudget(baseline, evidence uint64, incomplete bool) *memoryBud
 // BeginObservation records declared work without consulting context or
 // changing business outcomes. Enforcement already owns its real reservations.
 func (r *Runtime) BeginObservation(spec ObservationSpec) *MemoryObservation {
+	if r == nil {
+		return nil
+	}
+	return beginMemoryObservation(r.callMemory, spec)
+}
+
+// ObservationFactory lends only the ledger to long-lived local observers.
+// Retained subscriptions must not keep the runtime, source pool or endpoint
+// graph alive merely because they retain their accounting adapter.
+func (r *Runtime) ObservationFactory() func(ObservationSpec) *MemoryObservation {
 	if r == nil || r.callMemory == nil || r.callMemory.mode != memoryObserve {
 		return nil
 	}
-	b := r.callMemory
+	budget := r.callMemory
+	return func(spec ObservationSpec) *MemoryObservation { return beginMemoryObservation(budget, spec) }
+}
+
+func beginMemoryObservation(b *memoryBudget, spec ObservationSpec) *MemoryObservation {
+	if b == nil || b.mode != memoryObserve {
+		return nil
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if spec.Class >= observationClassCount {

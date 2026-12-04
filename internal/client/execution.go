@@ -33,6 +33,7 @@ type execution struct {
 	// typed conversion and final publication. Only done releases it;
 	// cancellation is not a release.
 	reservation *runtime.CallReservation
+	tracking    *operationTracking
 	// ctx is the merged operation context: the caller's context with the
 	// owner lifecycle cancellation attached.
 	ctx context.Context
@@ -68,7 +69,7 @@ func (e *execution) beginContext(ctx context.Context) {
 		e.ctx, e.cancel = pool.OperationContext(ctx)
 		return
 	}
-	e.ctx, e.cancel = e.client.operationContext(ctx)
+	e.ctx, e.cancel = e.client.operationContextObserved(ctx, e.tracking)
 }
 
 // attachOwner runs only while the execution holds a bounded entry, before its
@@ -123,6 +124,7 @@ func (e *execution) collectMaterial(ctx context.Context) {
 	// Material collection: the per-call budget is this operation's own.
 	// A native operation always publishes its explicit result.
 	if cfg, ok := sourcecapture.ConfigFromContext(ctx); ok {
+		e.tracking.collect(cfg)
 		e.collector = sourcecapture.NewCollector(cfg)
 		e.ctx = sourcecapture.WithCollector(e.ctx, e.collector)
 	}
@@ -134,12 +136,13 @@ func (e *execution) done() {
 	if e.cancel != nil {
 		e.cancel()
 	}
-	if e.reservation != nil {
+	if e.reservation != nil || e.tracking != nil {
 		// All producers have exited and the delivered snapshots are independent.
 		// Drop the private collector/context references before refunding E.
 		e.collector, e.ctx, e.cancel = nil, nil, nil
 	}
 	e.reservation.Release()
+	e.tracking.done()
 }
 
 // closedGate rejects a new operation on a closed client before any network
@@ -171,11 +174,18 @@ func (e *execution) finish(result CallResult) CallResult {
 // operationContext binds a caller's work to the client lifetime without
 // binding a result capture or choosing a read/write execution path.
 func (c *Client) operationContext(ctx context.Context) (context.Context, func()) {
+	return c.operationContextObserved(ctx, nil)
+}
+
+func (c *Client) operationContextObserved(ctx context.Context, tracking *operationTracking) (context.Context, func()) {
 	bounded, finish := pool.OperationContext(ctx)
 	merged, cancel := context.WithCancelCause(bounded)
-	stop := context.AfterFunc(c.lifeCtx, func() { cancel(pool.ErrClosed) })
+	drop := tracking.retain()
+	stop := context.AfterFunc(c.lifeCtx, func() { defer drop(); cancel(pool.ErrClosed) })
 	return merged, func() {
-		stop()
+		if stop() {
+			drop()
+		}
 		cancel(nil)
 		finish()
 	}
@@ -262,6 +272,12 @@ func executeOperation[V any](c *Client, ctx context.Context, entry runtime.CallE
 		return executeAdapterNative(c, ctx, entry, method, body)
 	}
 	e := &execution{client: c}
+	if c.observation != nil {
+		e.tracking = c.observation.claim(c, entry, method, adapterNativeOutput[V]())
+	}
+	if e.tracking == nil {
+		e.tracking = newOperationTracking(c, entry, method, 0, c.observation != nil || c.subscriptionObservation != nil)
+	}
 	defer e.done()
 	defer e.recoverPanic()
 	e.begin(ctx)

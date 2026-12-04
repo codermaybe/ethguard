@@ -30,15 +30,16 @@ type Inputs struct {
 
 // Runtime owns the assembled execution graph for one client.
 type Runtime struct {
-	pool           *pool.Pool
-	corroboration  adjudication.Corroboration
-	reference      *ReferenceService
-	plans          map[string]adjudication.ReadPlan
-	aggregator     *read.Aggregator
-	collectTimeout time.Duration
-	callPolicy     *CallMemoryPolicy
-	callMemory     *memoryBudget
-	processing     adjudication.ProcessingGate
+	pool              *pool.Pool
+	corroboration     adjudication.Corroboration
+	reference         *ReferenceService
+	plans             map[string]adjudication.ReadPlan
+	aggregator        *read.Aggregator
+	collectTimeout    time.Duration
+	callPolicy        *CallMemoryPolicy
+	observationPolicy *CallMemoryPolicy
+	callMemory        *memoryBudget
+	processing        adjudication.ProcessingGate
 }
 
 // Build assembles the method catalog, the reference stage, typed observation

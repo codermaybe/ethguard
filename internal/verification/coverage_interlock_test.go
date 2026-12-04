@@ -23,7 +23,6 @@ var zeroDirectTestAllowlist = map[string]string{
 	"github.com/codermaybe/ethguard/internal/client/adapterbridge":                "declaration-only adapter contract; execution, ownership and admission are verified by client, runtime and ethadapter tests",
 	"github.com/codermaybe/ethguard/internal/protocol/gen":                        "offline Python compiler and Go launcher; semantic mutation tests in test_generate.py run in CI/release alongside deterministic freshness checks",
 	"github.com/codermaybe/ethguard/internal/verification/testkit/protocoloracle": "test-only conversion seam; exercised by receipt commitment and subscription content contracts using independent geth encoders",
-	"github.com/codermaybe/ethguard":                                              "public facade; verified through internal/verification/facade and ethadapter",
 	"github.com/codermaybe/ethguard/cmd/rpcsample":                                "CLI recording tool; exercised via internal/diagnostics/rpcsample tests",
 	"github.com/codermaybe/ethguard/cmd/shapeprobe":                               "CLI probe tool; exercised via internal/diagnostics/shapeprobe tests",
 	"github.com/codermaybe/ethguard/cmd/specbundle":                               "spec utility; output validated by internal/rpcschema/builder",

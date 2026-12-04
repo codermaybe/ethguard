@@ -113,9 +113,12 @@ for {
 status := client.Status()
 fmt.Printf("sources: %+v\n", status.Sources)
 fmt.Printf("subscriptions: %+v\n", status.Subscriptions)
+fmt.Printf("memory reservations: %+v\n", status.Memory)
 ```
 
 `Status()` 只读内存，包含来源健康、订阅进度、待交付数量及独立的 Core/Adapter 终止原因。没有匹配日志时，订阅仍可能正常推进。参见[诊断说明](docs/design/developer-experience.md#status-and-diagnostic-interpretation)。
+
+`Config.MaxMemoryBytes` 默认为零，记录名义内存预留并保持普通调用行为；正数字节数启用工作集准入，低于配置最低容量时 `Open` 报错。`Status().Memory` 提供预留量、峰值、等待及拒绝计数。这些估计不代表实测堆占用或 RSS 上限，参见[内存合同](docs/design/client-memory-budget.md)。
 
 ### 查看单次证据
 

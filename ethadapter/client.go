@@ -235,8 +235,12 @@ func execute[A, B any](c *Client, ctx context.Context, method string,
 		}
 	}
 	controlled = false
-	adapterErr := run(ctx, c.Core(), ordinaryAdapterScope{})
-	c.observe(ctx, method, started, result, report, coreErr, adapterErr)
+	var adapterErr error
+	declaration, _ := adapterDeclaration(method)
+	c.Core().ObserveAdapterOperation(declaration, func(core *ethguard.Client) {
+		adapterErr = run(ctx, core, ordinaryAdapterScope{})
+		c.observe(ctx, method, started, result, report, coreErr, adapterErr)
+	})
 	if coreErr != nil {
 		return zero, adapterBusinessError(coreErr)
 	}

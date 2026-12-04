@@ -48,6 +48,9 @@ func FromEndpoints(urls ...string) (Config, error) {
 // Unknown fields are rejected: silently ignoring a misspelled security
 // knob (decision 0004) is worse than failing fast at startup.
 func ParseYAML(data []byte) (Config, error) {
+	if err := validateMemoryYAML(data); err != nil {
+		return Config{}, err
+	}
 	var cfg Config
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)

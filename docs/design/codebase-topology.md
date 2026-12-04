@@ -98,7 +98,7 @@ R8c1 的 unary/Sync 适配调用通过 std-only `internal/client/adapterbridge` 
 
 R8c2 的三类订阅也通过该合同接入同一 owner。client 持有 setup view 与 Bind/Commit coordinator；runtime 持有完整 setup A、bridge whole R、最多8个 local token 及其 D 能力。ethadapter 的共用 subscriptionFlow 拥有转换、FIFO、sender 与终态清理，ordinary 保留原转换额度及能力集。input 在 From 前转交 whole R 的私有槽，work 实际退出后清除；原生 R 成功即退 setup A/entry，coordinator 放行后才启动三 worker。退出 join worker/native、交付终态并清图后，runtime 退 whole R，再 Complete/Done/detach。Head 队列只在目的支持 Process 时投影于 D，nextMu 保 FIFO 与 Close join，q.mu 不跨 D 等待。
 
-R9a 在 runtime 原 `memoryBudget` 内加入固定 observe/enforce 模式、非授权观察句柄及标量快照，复用 A/R/E 字段和同一把锁，没有第二账本或观察 owner 表。read 拥有唯一纯 native 工作额公式及真实壳分项；runtime 的纯默认 plan 组合拓扑、raw/write 下限、连接和证据声明，并提供 borrowed 配置长度下限。公开 Config/Open 和普通调用、传输、订阅观察生命周期尚待 R9b 接线，当前纯 plan 不改变生产默认行为。
+R9a 在 runtime 原 `memoryBudget` 内加入固定 observe/enforce 模式、非授权观察句柄及标量快照，复用 A/R/E 字段和同一把锁，没有第二账本或观察 owner 表。read 拥有唯一纯 native 工作额公式及真实壳分项；runtime 的纯默认 plan 组合拓扑、raw/write 下限、连接和证据声明，并提供 borrowed 配置长度下限。R9b 已接通公开 `MaxMemoryBytes` 与 `Status().Memory`：零值沿原业务流程仅记录，正值按纯 plan 装配既有受控能力。client 拥有普通/adapter 精确 view 根和真实 E，runtime 拥有 Sync 各轮及唯一账本，transport 拥有 HTTP header/duplex 代次，subscription 拥有局部预算及原 watcher 的观察引用。观察接口不授 Process/Reserve/网络能力；关闭后仍被调用者保留的流只留 ledger factory，不反向持 runtime/pool。
 
 ### 响应事实与裁定的模块归属（2026-11-21，已验收）
 
@@ -260,7 +260,7 @@ read 的长期成员状态仅由冻结顺序的 `[]memberSlot` 拥有。收包�
 
 默认字段观察只保留每源封顶扩展及 Incomplete 标记，未知／截断按内存设计 §2.1 保守发布。完整 Core 拼写诊断通过内部显式选项启用，独立于业务正确性。fieldprojection 拥有标准字段表；adjudication 只消费分类能力并做纯投票，不能反向依赖 methods、pool 或 runtime。
 
-Client 工作集准入的具体账本由 runtime 拥有，私有实现以同一凭证先取得有限 entry，再登记 owner、等待整次 bytes，清理后整体 Release；两类有限入口/队列按完整金额分类，类内 FIFO，small 保留余量和普通等待后的借用限制保证进展。内部显式策略已接通 26 个 native HTTP 读取方法：27 个注册 read 的 Workload 与 RequestFacts 经 Compile 进入 ReadPlan，runtime 按固定成员、三档最大形状和显式系数推导整次金额；client 的唯一 executeOperation 在操作体准备前取得单次凭证，持有至 typed 转换、最终取消检查、finish 与 context 清理结束。read 只接收不可变 ReceiveLimits，请求形状、业务/身份/参考/依赖 cap、累计留存和实际依赖限次在准备或接收前约束；pool/transport 执行完整信封限长，lease 不向下传播。runtime 同时拥有唯一 processingGate，read 的 ProcessingScope、逐调用参考 stage 和 client typed 转换共用它；网络、Recorder/Logger 与用户序列化回调在 D 外，依赖返回后沿原 ctx 重新取得 D，不能嵌套等待。默认构造不启用该策略，公开 Config 没有预算字段。
+Client 工作集准入的具体账本由 runtime 拥有，私有实现以同一凭证先取得有限 entry，再登记 owner、等待整次 bytes，清理后整体 Release；两类有限入口/队列按完整金额分类，类内 FIFO，small 保留余量和普通等待后的借用限制保证进展。内部显式策略已接通 26 个 native HTTP 读取方法：27 个注册 read 的 Workload 与 RequestFacts 经 Compile 进入 ReadPlan，runtime 按固定成员、三档最大形状和显式系数推导整次金额；client 的唯一 executeOperation 在操作体准备前取得单次凭证，持有至 typed 转换、最终取消检查、finish 与 context 清理结束。read 只接收不可变 ReceiveLimits，请求形状、业务/身份/参考/依赖 cap、累计留存和实际依赖限次在准备或接收前约束；pool/transport 执行完整信封限长，lease 不向下传播。runtime 同时拥有唯一 processingGate，read 的 ProcessingScope、逐调用参考 stage 和 client typed 转换共用它；网络、Recorder/Logger 与用户序列化回调在 D 外，依赖返回后沿原 ctx 重新取得 D，不能嵌套等待。公开 `MaxMemoryBytes=0` 不启用该受控策略，仅记录真实生命周期的名义额度；正值按固定拓扑和唯一声明启用。
 
 同一 runtime 账本也拥有内部 B/E/A/R 总量：B/E 静态扣除，CallReservation 单次取得可选 E 并随根释放；ResidentReservation 非阻塞新增/Resize、独立实际释放，有限 owner 集合同锁检查全局最大单轮需求及 fast 余量。输入为显式内部策略，已知结构下限只校验最低元数据，不是生产总堆公式。显式 Duplex 策略已将固定 WSS/IPC fleet 在 Build 前取得 R，再以窄 release 钩移交 pool；Source 的唯一 retiring 屏障防止旧 reader 未退出时重拨。streamrpc 拥有带 local cap 的 pending 和真实 Done，物理 WSS/IPC 拥有首字节起算的整消息期限与最终读 backing 清理；各层不导入 runtime 凭证。三类订阅已接入同一资源供应接缝。sourcecapture 拥有唯一证据金额函数、固定容量留存和零留存壳；runtime 在完整 A 后单次准备 E 并绑定确切 collector，consumeCall/read/reference 显式复核指针，不以 context 中存在 collector 当作额度凭证。
 

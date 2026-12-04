@@ -85,6 +85,7 @@ type contentSubscription[E any] struct {
 	head                              *HeadSubscription
 	budget                            *AtomicMemoryBudget
 	rounds                            *contentRounds
+	observation                       *MemoryObservationOptions
 	sources                           []Source
 	slots                             chan struct{}
 	wg                                sync.WaitGroup
@@ -123,6 +124,9 @@ func newContentSubscription[E any](owner, setup context.Context, sources []Sourc
 }
 
 func newContentSubscriptionWithResources[E any](owner, setup context.Context, sources []Source, headPolicy HeadSubscriptionPolicy, memory uint64, concurrency int, extra uint64, mode rpc.CorroborationMode, response uint64, resources Resources, dropInput func()) (*contentSubscription[E], error) {
+	return newContentSubscriptionObserved[E](owner, setup, sources, headPolicy, memory, concurrency, extra, mode, response, resources, dropInput, nil)
+}
+func newContentSubscriptionObserved[E any](owner, setup context.Context, sources []Source, headPolicy HeadSubscriptionPolicy, memory uint64, concurrency int, extra uint64, mode rpc.CorroborationMode, response uint64, resources Resources, dropInput func(), observation *MemoryObservationOptions) (*contentSubscription[E], error) {
 	if err := setup.Err(); err != nil {
 		return nil, err
 	}
@@ -143,7 +147,25 @@ func newContentSubscriptionWithResources[E any](owner, setup context.Context, so
 	if extra > ^uint64(0)-fixedBytes {
 		return nil, ErrMemoryBudget
 	}
+	var resident MemoryObservation
+	if resources == nil && observation != nil {
+		bytes, overflow := observedSum(memory, headPolicy.MemoryBytes)
+		resident = observation.residentOwner(bytes, overflow)
+		copied := *observation
+		copied.resident = resident
+		observation = &copied
+	}
+	defer releaseObservation(resident)
 	budget := NewMemoryBudget(memory)
+	if resident != nil {
+		budget.onDrained = resident.Retain()
+	}
+	constructed := false
+	defer func() {
+		if !constructed {
+			budget.retire()
+		}
+	}()
 	fixed, err := budget.Reserve(fixedBytes + extra)
 	if err != nil {
 		return nil, err
@@ -160,7 +182,7 @@ func newContentSubscriptionWithResources[E any](owner, setup context.Context, so
 		return nil, err
 	}
 	life, cancel := context.WithCancel(owner)
-	head, err := startNewHeadSubscriptionWithResources(life, setup, sources, headPolicy, mode, headResources)
+	head, err := startNewHeadSubscriptionObserved(life, setup, sources, headPolicy, mode, headResources, observation)
 	if err != nil {
 		cancel()
 		if dropInput != nil {
@@ -173,8 +195,10 @@ func newContentSubscriptionWithResources[E any](owner, setup context.Context, so
 		budget.retire()
 		return nil, err
 	}
-	s := &contentSubscription[E]{progress: observerFrom(setup), life: life, cancel: cancel, done: make(chan struct{}), terminated: make(chan struct{}), drained: make(chan struct{}), watcherDone: make(chan struct{}), head: head, budget: budget, rounds: rounds, sources: append([]Source(nil), sources...), slots: make(chan struct{}, concurrency), notify: make(chan struct{}, 1), terminalReserve: terminalReserve, fixedRelease: fixed}
+	s := &contentSubscription[E]{progress: observerFrom(setup), life: life, cancel: cancel, done: make(chan struct{}), terminated: make(chan struct{}), drained: make(chan struct{}), watcherDone: make(chan struct{}), head: head, budget: budget, rounds: rounds, sources: append([]Source(nil), sources...), slots: make(chan struct{}, concurrency), notify: make(chan struct{}, 1), terminalReserve: terminalReserve, fixedRelease: fixed, observation: observation}
+	watcherRelease := retainObservation(resident)
 	go func() {
+		defer watcherRelease()
 		defer close(s.watcherDone)
 		select {
 		case <-owner.Done():
@@ -182,6 +206,7 @@ func newContentSubscriptionWithResources[E any](owner, setup context.Context, so
 		case <-s.drained:
 		}
 	}()
+	constructed = true
 	return s, nil
 }
 func (s *contentSubscription[E]) Basis() EvidenceBasis { return s.head.Basis() }
@@ -570,6 +595,8 @@ func (h *contentOwnership) drop() {
 }
 
 func (s *contentSubscription[E]) decodeHeader(value *ethapi.Header) (*protocol.Header, *contentOwnership, error) {
+	activity := s.observation.activity()
+	defer releaseObservation(activity)
 	// Header strings are already admitted; reserve their serialization and
 	// decoder workspace before producing another private representation.
 	bytes := uint64(unsafe.Sizeof(*value)) + 8192 + uint64(len(value.ExtraData))

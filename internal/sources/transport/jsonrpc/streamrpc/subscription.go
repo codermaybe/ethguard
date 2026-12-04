@@ -114,6 +114,15 @@ func subscriptionIDFits(id string, limits transport.SubscriptionCallLimits) bool
 }
 
 func (t *Transport) subscribeWithLimits(ctx context.Context, policy transport.NotificationPolicy, limits transport.SubscriptionCallLimits, kind string, args ...any) (*Subscription, error) {
+	t.mu.Lock()
+	var release func()
+	if !t.closed && !t.closing && t.memory != nil {
+		release = t.memory.Retain()
+	}
+	t.mu.Unlock()
+	if release != nil {
+		defer release()
+	}
 	if kind == "" {
 		return nil, fmt.Errorf("streamrpc: empty subscription kind")
 	}

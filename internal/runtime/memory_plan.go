@@ -3,6 +3,7 @@ package runtime
 import (
 	"fmt"
 	"math"
+	nethttp "net/http"
 	"time"
 	"unsafe"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/read"
 	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
+	nativehttp "github.com/codermaybe/ethguard/internal/sources/transport/http"
 	sub "github.com/codermaybe/ethguard/internal/subscription"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -22,8 +24,8 @@ type MemoryTopology struct {
 	ConfigurationBytes                  uint64
 }
 
-// MemoryPlan contains provisional defaults for later measurement. It is not
-// installed by Open. Full diagnostics are disabled. Known structural terms
+// MemoryPlan contains nominal defaults selected by positive public limits.
+// Full diagnostics are disabled. Known structural terms
 // and experimental allowances are distinguished for audit and calibration.
 type MemoryPlan struct {
 	Policy                                        CallMemoryPolicy
@@ -64,8 +66,8 @@ func memoryPlanError() error {
 }
 
 // DefaultMemoryPlan derives deterministic candidates, not calibrated bounds.
-// HTTP header allowance is charged only for declared HTTP members. The actual
-// positive HTTP factory and public configuration remain separate work.
+// HTTP header allowance is charged only for declared HTTP members. Public
+// positive construction installs the matching finite HTTP factory.
 func DefaultMemoryPlan(topology MemoryTopology) (MemoryPlan, error) {
 	return defaultMemoryPlan(topology, true)
 }
@@ -144,7 +146,10 @@ func defaultMemoryPlan(topology MemoryTopology, classified bool) (MemoryPlan, er
 	plan.BaselineConfigurationBytes = a.mul(2, topology.ConfigurationBytes)
 	plan.BaselineControlBytes = a.add(64<<10, a.mul(uint64(policy.MaxCalls), 16<<10), a.mul(uint64(policy.MaxWaiters), 4<<10),
 		a.mul(uint64(policy.ProcessingSlots), 4<<10), a.mul(uint64(policy.MaxResidents), 4<<10), a.mul(uint64(topology.Members), 16<<10))
-	plan.BaselineHTTPBytes = a.mul(uint64(topology.HTTPMembers), 128<<10)
+	// Two idle connections retain both 4KiB I/O buffers. Private net/http,
+	// HTTP/2, TLS, proxy and dialer graphs remain an explicit nominal allowance.
+	httpKnown := uint64(unsafe.Sizeof(nethttp.Client{})) + uint64(unsafe.Sizeof(nethttp.Transport{})) + uint64(unsafe.Sizeof(nativehttp.Transport{})) + 2*2*(4<<10)
+	plan.BaselineHTTPBytes = a.mul(uint64(topology.HTTPMembers), a.add(httpKnown, 128<<10))
 	policy.BaselineBytes = a.add(a.mul(2, plan.BaselineStructureBytes), plan.BaselineConfigurationBytes, plan.BaselineControlBytes, plan.BaselineHTTPBytes)
 	plan.MinimumBytes = a.add(policy.BaselineBytes, policy.EvidenceBytes, plan.ConnectionFleetBytes, a.mul(2, policy.FastMaxBytes), 1)
 	policy.CapacityBytes = plan.MinimumBytes

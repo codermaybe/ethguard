@@ -48,7 +48,9 @@ func (c *Client) Sample(ctx context.Context, method string, params ...any) ([]rp
 		}
 		return observations, mapLifecycleError(e.ctx, err)
 	}
-	ctx, done := c.operationContext(ctx)
+	tracking := newOperationTracking(c, runtime.CallEntryRawSample, method, 0, c.observation != nil || c.subscriptionObservation != nil)
+	defer tracking.done()
+	ctx, done := c.operationContextObserved(ctx, tracking)
 	defer done()
 	if c.isClosed() {
 		return nil, ErrPoolClosed

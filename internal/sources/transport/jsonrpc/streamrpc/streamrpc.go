@@ -40,6 +40,7 @@ type MessageConn interface {
 // Options bounds notifications received before a subscription ID is known.
 // Zero values select finite defaults.
 type Options struct {
+	Memory          transport.MemoryObservation
 	PendingMessages int
 	PendingBytes    uint64
 	// ResponseLimit is the physical connection's complete-message ceiling.
@@ -54,7 +55,7 @@ var ErrNotificationBackpressure = transport.ErrNotificationBackpressure
 // already be established; no reconnect or replay occurs within this owner.
 func New(conn MessageConn, opts Options) *Transport {
 	t := &Transport{
-		conn: conn, ids: rpcwire.NewIDGen(), pending: make(map[string]pendingCall),
+		conn: conn, memory: opts.Memory, ids: rpcwire.NewIDGen(), pending: make(map[string]pendingCall),
 		responseLimit: opts.ResponseLimit, done: make(chan struct{}),
 		streams:              make(map[*NotificationStream]struct{}),
 		subscriptionIDs:      make(map[string]*NotificationStream),

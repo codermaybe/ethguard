@@ -493,7 +493,7 @@ func TestRootGoFilesAreFacadeFiles(t *testing.T) {
 	}
 	var files []string
 	for _, entry := range entries {
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".go") {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".go") && !strings.HasSuffix(entry.Name(), "_test.go") {
 			files = append(files, entry.Name())
 		}
 	}

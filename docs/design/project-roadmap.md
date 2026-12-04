@@ -2,6 +2,8 @@
 
 本文可直接用于重启对话：说明当前架构、验收状态和独立未决事项，不依赖旧聊天、`docs/tmp/`或`/tmp`材料。具体业务合同由末尾链接的正式文档维护。
 
+**R9b 已独立验收（2026-12-04）。** 公开 `MaxMemoryBytes`/严格 YAML、正值构造前置检查、同账本 `Status().Memory`、普通 native/adapter/Sync/三订阅及 HTTP/WSS/IPC 真实生命周期接线完成。零值只观察，正值使用既有受控能力；固定 B/E 与实际仍活跃的 A/R/E 分别呈现。新增35项顶层测试；九包定向、十五包整包、九包定向 race 与 root 真实 adapter overlay 整包 race 全通过，后者5.982s。1105份 Go/module/fixture/overlay 输入 SHA256 `b1afd3a60e3df4f2dc4a1f4c8c8e90da605a3b16eb5de542fe18d95309820a6e` 无漂移。首轮仅修新 WS 握手取消测试的错误预期，并加旧无观察构造对照，保原单源转发分类。继续 R9c 公共测试迁移、独立进程实测与最终全仓门禁；未宣称峰值标定或新版本发布。
+
 **新一轮接续（2026-12-04）。** 用户已授权继续推进 R4–R9，按组验收；下述“在 R3 停止”是上一轮边界。起点 `c838bb88` 的 980 份 Go/模块输入已与 R3 最终快照逐文件核对一致。主控规划/验收，两名执行者在互斥文件范围工作，唯一 Go 测试令牌在主控。R4a/R4b 均已通过独立验收，R4 完成内部显式策略范围；R5 内部总量/常驻能力及 R6 双工/三类订阅亦已验收；R7 证据、交付及完整 Core 诊断已验收，继续 R8–R9。各组只有通过独立验收才更新为完成。
 
 **R8c2 三类订阅适配（2026-12-04，已验收）。** Head/Logs/Receipts 的 bridge256MiB R、完整 setup A、From input 转交及 local D 均接同 Client owner；coordinator 等 setup 真退出才启动三 worker，native R 成功先退 entry，退出清图/退 whole R 后才关闭 Done。ordinary 保留原能力与转换额度；Head 可选目的 Process 保 FIFO/Close join，源与目的双持有至投影完成。
@@ -135,7 +137,7 @@ R2b adjudication/methods 整包通过；read/client 整包与 native HTTP family
 | R6 双工与订阅 | 已验收内部显式策略：WSS/IPC 调用和连接 R、Head/Logs/Receipts 的 A/R/D、组合建流、跨轮/交付及实际退休；生产金额标定仍归 R9/V2 |
 | R7 证据和交付 | 已验收内部显式策略：根 E/collector、WithResult 成功、prepare→commit→publishOwned、取消尾部；完整 Core 五项声明与唯一额外 A、本地耗尽及投影限额 |
 | R8 其余公开入口 | R8a Generic/Anchor/Sample、R8b1 单轮广播、R8b2 Sync 跨轮、R8c1 adapter unary/Sync及R8c2三类订阅bridge均已验收内部显式策略 |
-| R9 公开配置及观测 | R9a 已验收单账本观测内核、标量快照与纯候选公式；R9b 继续唯一 MaxMemoryBytes、普通生命周期与公开 Status 接线，R9c 实测及最终门禁 |
+| R9 公开配置及观测 | R9a/R9b 已验收单账本、纯候选公式、唯一 MaxMemoryBytes、普通生命周期及公开 Status；继续 R9c 常规公共测试、实测和最终门禁 |
 
 **R9a 内核切片验收（2026-12-04）**：新增27项顶层测试，read/runtime定向、九包整包、read/runtime/client定向race及根overlay真实adapter链race全部通过。最后一项5.893s；1085份Go/module/overlay输入SHA256 `89e91d744d06fb167cf75c30a1e231d7c50b5b85a32632d52f16ded76f1f0d1d`，前后无漂移，格式和diff检查通过。观察模式不授受控能力，真实持有/溢出恢复、E不双计、合计峰值和等待拒绝分别验证。公开Open尚未激活，公式为候选声明，不是堆/RSS标定。用户选择先完成通用保护与观测，以实测确定参数，继续R9b/R9c。
 

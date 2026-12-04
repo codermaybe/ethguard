@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"unsafe"
 
 	"github.com/codermaybe/ethguard/config"
 	"github.com/codermaybe/ethguard/internal/runtime"
+	"github.com/codermaybe/ethguard/internal/sources/endpoint"
 	sub "github.com/codermaybe/ethguard/internal/subscription"
 	"github.com/codermaybe/ethguard/internal/subscription/bridge"
 	"github.com/codermaybe/ethguard/observe"
@@ -21,8 +23,10 @@ import (
 // connections are owned and reused by the internal RPC management pool.
 type Client struct {
 	*owner
-	adapter             *adapterExecution
-	subscriptionAdapter *adapterSubscription
+	adapter                 *adapterExecution
+	subscriptionAdapter     *adapterSubscription
+	observation             *adapterObservation
+	subscriptionObservation *adapterSubscriptionObservation
 }
 
 // owner is shared by the public client and every short-lived adapter view.
@@ -48,11 +52,14 @@ type owner struct {
 // Config configures one execution owner. Endpoints and Upstreams are mutually
 // exclusive. Runtime observers are never decoded from YAML.
 type Config struct {
-	Endpoints []string
-	Upstreams []Upstream
-	ChainID   uint64
-	Logger    *slog.Logger
-	Recorder  observe.Recorder
+	// MaxMemoryBytes is the nominal total reservation limit. Zero observes
+	// existing lifetimes without enabling admission or changing call behavior.
+	MaxMemoryBytes uint64 `yaml:"max_memory_bytes" json:"max_memory_bytes"`
+	Endpoints      []string
+	Upstreams      []Upstream
+	ChainID        uint64
+	Logger         *slog.Logger
+	Recorder       observe.Recorder
 }
 
 // Upstream names a source and optionally declares its inferred transport.
@@ -71,9 +78,30 @@ func open(cfg Config) (*Client, error) {
 }
 
 // openWithCallMemory is the sole construction body. The private policy seam
-// permits internal lifecycle experiments without extending the public Config
-// alias or enabling an uncalibrated budget by default.
+// retains explicit internal policies while public zero values observe and
+// positive values select the deterministic nominal policy.
 func openWithCallMemory(cfg Config, policy *runtime.CallMemoryPolicy) (*Client, error) {
+	if cfg.MaxMemoryBytes != 0 {
+		if policy != nil {
+			return nil, fmt.Errorf("ethguard: conflicting memory configuration: %w", ErrInvalidRequest)
+		}
+		if bounds, err := runtime.CheckBorrowedMemory(cfg.MaxMemoryBytes, cfg.Endpoints, cfg.Upstreams); err != nil {
+			if bounds.MinimumBytes != 0 {
+				return nil, fmt.Errorf("ethguard: memory capacity %d is below borrowed configuration minimum %d: %w", cfg.MaxMemoryBytes, bounds.MinimumBytes, ErrInvalidRequest)
+			}
+			return nil, fmt.Errorf("ethguard: memory configuration is invalid or overflows: %w", ErrInvalidRequest)
+		}
+		for _, value := range cfg.Endpoints {
+			if endpoint.RequiresWorkingDirectory(value) {
+				return nil, relativeMemoryEndpointError()
+			}
+		}
+		for _, upstream := range cfg.Upstreams {
+			if endpoint.RequiresWorkingDirectory(upstream.Endpoint) {
+				return nil, relativeMemoryEndpointError()
+			}
+		}
+	}
 	if len(cfg.Endpoints) != 0 && len(cfg.Upstreams) != 0 {
 		return nil, fmt.Errorf("ethguard: Endpoints and Upstreams are mutually exclusive: %w", ErrInvalidRequest)
 	}
@@ -90,10 +118,13 @@ func openWithCallMemory(cfg Config, policy *runtime.CallMemoryPolicy) (*Client, 
 	}
 	recorder := observe.Combine(logger, cfg.Recorder)
 	engine, err := runtime.Compose(runtime.Composition{
-		ChainID:    cfg.ChainID,
-		Upstreams:  upstreams,
-		Recorder:   recorder,
-		CallMemory: policy,
+		ChainID:             cfg.ChainID,
+		Upstreams:           upstreams,
+		Recorder:            recorder,
+		CallMemory:          policy,
+		PublicMemory:        policy == nil,
+		MaxMemoryBytes:      cfg.MaxMemoryBytes,
+		OwnerStructureBytes: uint64(unsafe.Sizeof(owner{})) + uint64(unsafe.Sizeof(Client{})) + uint64(unsafe.Sizeof(sub.StatusTracker{})),
 	})
 	if err != nil {
 		return nil, err
@@ -151,3 +182,7 @@ func (c *Client) isClosed() bool { return c.delivery.Closed() }
 // Mode reports the internally selected adapter route. It is derived from the
 // configured source count and cannot be changed by callers.
 func (c *Client) Mode() rpc.CorroborationMode { return c.runtime.Mode() }
+
+func relativeMemoryEndpointError() error {
+	return fmt.Errorf("ethguard: bounded construction requires absolute IPC paths; normalize or load configuration first: %w", ErrInvalidRequest)
+}

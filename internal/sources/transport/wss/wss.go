@@ -56,6 +56,7 @@ type Dialer struct {
 	// connection. Zero selects the finite transport defaults.
 	PendingMessages int
 	PendingBytes    uint64
+	BeginMemory     func() transport.MemoryObservation
 }
 
 // NewDialer returns the raw WSS adapter factory. The composition root selects
@@ -67,6 +68,16 @@ func NewDialer() Dialer { return Dialer{} }
 // is attempted: a broken connection fails its pending calls and rejects new
 // ones (the Geth reconnect semantics are a separate contract).
 func (d Dialer) DialContext(ctx context.Context, rawURL string) (transport.Transport, error) {
+	var observation transport.MemoryObservation
+	if d.BeginMemory != nil {
+		observation = d.BeginMemory()
+	}
+	transferred := false
+	defer func() {
+		if !transferred && observation != nil {
+			observation.Release()
+		}
+	}()
 	endpoint, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, fmt.Errorf("wss: parse endpoint: %w", err)
@@ -84,8 +95,9 @@ func (d Dialer) DialContext(ctx context.Context, rawURL string) (transport.Trans
 	if err != nil {
 		return nil, err
 	}
+	transferred = true
 	return &Transport{Transport: streamrpc.New(conn, streamrpc.Options{
-		PendingMessages: d.PendingMessages, PendingBytes: d.PendingBytes,
+		PendingMessages: d.PendingMessages, PendingBytes: d.PendingBytes, Memory: observation,
 		ResponseLimit: d.ConnectionReadLimit(),
 	})}, nil
 }

@@ -181,17 +181,42 @@ type ReceiptAttempt struct {
 	Err      error
 }
 
+// TransactionObservation carries non-authorizing per-round lifetime metadata.
+type TransactionObservation struct {
+	Broadcast            *MemoryObservation
+	ReceiptBytes         uint64
+	Incomplete, Overflow bool
+}
+
 // BroadcastAndWait submits once, then polls the shared receipt read under
 // the receipt deadline. It returns both phases' evidence.
 func (r *Runtime) BroadcastAndWait(ctx context.Context, rawTx []byte, timeout *time.Duration) (*ethapi.Receipt, *rpc.WriteDecision, *ReceiptWait, error) {
+	return r.broadcastAndWait(ctx, rawTx, timeout, nil)
+}
+
+// BroadcastAndWaitObserved shares the ordinary execution pipeline and adds
+// only lifetimes for the broadcast and each actual polling round.
+func (r *Runtime) BroadcastAndWaitObserved(ctx context.Context, rawTx []byte, timeout *time.Duration, observation *TransactionObservation) (*ethapi.Receipt, *rpc.WriteDecision, *ReceiptWait, error) {
+	return r.broadcastAndWait(ctx, rawTx, timeout, observation)
+}
+
+func (r *Runtime) broadcastAndWait(ctx context.Context, rawTx []byte, timeout *time.Duration, observation *TransactionObservation) (*ethapi.Receipt, *rpc.WriteDecision, *ReceiptWait, error) {
+	observation = r.transactionObservation(observation)
+	if observation != nil {
+		defer observation.Broadcast.Release()
+	}
 	if timeout != nil && *timeout < 0 {
 		return nil, nil, nil, fmt.Errorf("%w: negative receipt timeout", rpc.ErrInvalidRequest)
 	}
 	decision, err := r.Broadcast(ctx, rawTx, nil)
+	rawTx = nil
+	if observation != nil {
+		observation.Broadcast.Release()
+	}
 	if err != nil {
 		return nil, decision, nil, err
 	}
-	receipt, wait, err := r.WaitForReceipt(ctx, decision, timeout, nil)
+	receipt, wait, err := r.waitForReceipt(ctx, decision, timeout, nil, observation)
 	return receipt, decision, wait, err
 }
 
@@ -199,6 +224,10 @@ func (r *Runtime) BroadcastAndWait(ctx context.Context, rawTx []byte, timeout *t
 // The root proves execution authority; the decision supplies business facts.
 // Ordinary BroadcastAndWait uses this same polling implementation with nil.
 func (r *Runtime) WaitForReceipt(ctx context.Context, decision *rpc.WriteDecision, timeout *time.Duration, root *CallReservation) (*ethapi.Receipt, *ReceiptWait, error) {
+	return r.waitForReceipt(ctx, decision, timeout, root, nil)
+}
+
+func (r *Runtime) waitForReceipt(ctx context.Context, decision *rpc.WriteDecision, timeout *time.Duration, root *CallReservation, observation *TransactionObservation) (*ethapi.Receipt, *ReceiptWait, error) {
 	if err := r.beginTransactionWait(root); err != nil {
 		return nil, nil, err
 	}
@@ -231,7 +260,7 @@ func (r *Runtime) WaitForReceipt(ctx context.Context, decision *rpc.WriteDecisio
 			return nil, wait, err
 		}
 		sequence++
-		receipt, receiptErr := r.pollReceiptRound(waitCtx, hash, root, sequence, wait)
+		receipt, receiptErr := r.pollReceiptRoundObserved(waitCtx, hash, root, sequence, wait, observation)
 		if receiptErr == nil {
 			return receipt, wait, nil
 		}
@@ -249,11 +278,19 @@ func (r *Runtime) WaitForReceipt(ctx context.Context, decision *rpc.WriteDecisio
 // A fresh token owns each complete read. Its callback transfers the output to
 // the preexisting R before the session can refund this generation's A.
 func (r *Runtime) pollReceiptRound(ctx context.Context, hash ethapi.Hash, root *CallReservation, sequence uint64, wait *ReceiptWait) (*ethapi.Receipt, error) {
+	return r.pollReceiptRoundObserved(ctx, hash, root, sequence, wait, nil)
+}
+
+func (r *Runtime) pollReceiptRoundObserved(ctx context.Context, hash ethapi.Hash, root *CallReservation, sequence uint64, wait *ReceiptWait, observation *TransactionObservation) (*ethapi.Receipt, error) {
 	var receipt *ethapi.Receipt
 	var receiptErr error
 	callbackStarted := false
 	rejection, admissionErr := root.WithTransactionRound(ctx, CallEntryNativeRead, func(child *CallReservation) {
 		callbackStarted = true
+		if observation != nil {
+			round := r.BeginObservation(ObservationSpec{Class: ObservationActive, Bytes: observation.ReceiptBytes, Incomplete: observation.Incomplete, Overflow: observation.Overflow})
+			defer round.Release()
+		}
 		var decision *rpc.Decision
 		if child != nil {
 			release, err := child.AcquireProcessing(ctx)

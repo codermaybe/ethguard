@@ -56,3 +56,13 @@ type LocalReservation interface {
 	Process(context.Context, func() error) error
 	Release()
 }
+
+// ObservationLease records a lifetime without granting resource capabilities.
+type ObservationLease interface {
+	Retain() func()
+	Release()
+}
+type SubscriptionObservation interface {
+	Input(bytes uint64, incomplete, overflow bool) ObservationLease
+	Stream() ObservationLease
+}

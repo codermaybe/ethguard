@@ -13,21 +13,22 @@ import (
 // One pipeline serves both admission modes. It never captures a setup view,
 // caller query, From closure, or the transient input reservation.
 type subscriptionFlow[E, T any] struct {
-	client         *Client
-	sub            *channelSubscription[T]
-	native         nativeSubscription[E]
-	basis          ethguard.HeadEvidenceBasis
-	stream         adapterbridge.StreamScope
-	fixed          adapterbridge.LocalReservation
-	controlled     bool
-	observationCtx context.Context
-	setupCtx       context.Context
-	setupObserved  preparedSubscriptionObservation
-	method         string
-	started        time.Time
-	channel        chan<- T
-	convert        func(E) ([]T, ConversionReport, error)
-	audit          func(E) *SubscriptionAudit
+	client            *Client
+	sub               *channelSubscription[T]
+	native            nativeSubscription[E]
+	basis             ethguard.HeadEvidenceBasis
+	stream            adapterbridge.StreamScope
+	fixed             adapterbridge.LocalReservation
+	controlled        bool
+	memoryObservation adapterbridge.ObservationLease
+	observationCtx    context.Context
+	setupCtx          context.Context
+	setupObserved     preparedSubscriptionObservation
+	method            string
+	started           time.Time
+	channel           chan<- T
+	convert           func(E) ([]T, ConversionReport, error)
+	audit             func(E) *SubscriptionAudit
 }
 
 func (f *subscriptionFlow[E, T]) runControlled(out adapterbridge.SubscriptionOutcome) {
@@ -48,11 +49,13 @@ func (f *subscriptionFlow[E, T]) run(committed bool) {
 		// channel before dropping a source audit lease. Complete is separate.
 		s.finishPayload()
 		fixed := f.fixed
+		memoryObservation := f.memoryObservation
 		if f.controlled {
 			s.delivery = nil
 		}
 		*f = subscriptionFlow[E, T]{}
 		fixed.Release()
+		releaseSubscriptionObservation(memoryObservation)
 	}()
 	if !committed {
 		return

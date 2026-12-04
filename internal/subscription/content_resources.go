@@ -138,18 +138,20 @@ func (g roundProcessingGate) Acquire(ctx context.Context) (func(), error) {
 }
 
 type contentWork struct {
-	round Round
-	scope *adjudication.ProcessingScope
-	ctx   context.Context
+	round       Round
+	scope       *adjudication.ProcessingScope
+	observation MemoryObservation
+	ctx         context.Context
 }
 
 func (s *contentSubscription[E]) beginWork(parent, request context.Context, prepared PreparedRound) (*contentWork, error) {
-	work := &contentWork{ctx: request}
+	work := &contentWork{ctx: request, observation: s.observation.activity()}
 	if prepared == nil {
 		return work, nil
 	}
 	round, err := awaitRound(prepared, s.life, parent, request)
 	if err != nil {
+		releaseObservation(work.observation)
 		return nil, err
 	}
 	work.round = round
@@ -202,6 +204,7 @@ func (w *contentWork) processing() error {
 	return err
 }
 func (w *contentWork) close() {
+	defer releaseObservation(w.observation)
 	w.scope.Close()
 	if w.round != nil {
 		w.round.Release()

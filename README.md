@@ -113,9 +113,12 @@ for {
 status := client.Status()
 fmt.Printf("sources: %+v\n", status.Sources)
 fmt.Printf("subscriptions: %+v\n", status.Subscriptions)
+fmt.Printf("memory reservations: %+v\n", status.Memory)
 ```
 
 `Status()` reads memory only. It reports source health, subscription progress, pending delivery, and separate core/adapter terminal causes. An empty log filter result can still have a progressing subscription. See [diagnostics](docs/design/developer-experience.md#status-and-diagnostic-interpretation).
+
+`Config.MaxMemoryBytes` defaults to zero, which observes nominal memory reservations while preserving ordinary call behavior. A positive byte count enables workset admission; `Open` rejects a value below the configuration minimum. `Status().Memory` reports reservations, peaks, waits, and refusals. These estimates are not measured heap usage or an RSS limit; see the [memory contract](docs/design/client-memory-budget.md).
 
 ### Inspect a call
 

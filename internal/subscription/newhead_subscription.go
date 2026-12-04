@@ -108,6 +108,7 @@ type HeadSubscription struct {
 	fixedRelease    func()
 	work            PreparedRound
 	control         PreparedRound
+	observation     *MemoryObservationOptions
 }
 
 var headDomainSequence atomic.Uint64
@@ -165,9 +166,16 @@ func (b headTransferBudget) Reserve(n uint64) (func(), error) {
 }
 func (s *HeadSubscription) nextTyped(ctx context.Context, destination MemoryBudget) (HeadEvent, func(), error) {
 	var out HeadEvent
+	var projected MemoryObservation
+	defer func() { releaseObservation(projected) }()
 	_, release, err := s.queue.nextProjected(ctx, destination, func(e Event) error {
 		if e.Delta == nil {
 			return fmt.Errorf("ethguard: missing head path delta")
+		}
+		if destination == nil {
+			projected = s.observation.active(headProjectionBytes(e), false, headProjectionBytes(e) == ^uint64(0))
+		} else {
+			projected = s.observation.activity()
 		}
 		d := e.Delta
 		out = HeadEvent{Path: HeadPathDelta{BaseVersion: d.BaseVersion, NewVersion: d.NewVersion, CommonAncestor: d.CommonAncestor, Retracted: d.Retracted, PreBirthProof: d.PreBirthProof, Reason: d.Reason, Appended: make([]HeadDelivery, len(d.Appended))}, Evaluation: e.Evaluation, Audit: e.Audit}
@@ -320,6 +328,10 @@ func startNewHeadSubscription(ownerCtx, setupCtx context.Context, sources []Sour
 }
 
 func startNewHeadSubscriptionWithResources(ownerCtx, setupCtx context.Context, sources []Source, policy HeadSubscriptionPolicy, mode rpc.CorroborationMode, resources Resources) (*HeadSubscription, error) {
+	return startNewHeadSubscriptionObserved(ownerCtx, setupCtx, sources, policy, mode, resources, nil)
+}
+
+func startNewHeadSubscriptionObserved(ownerCtx, setupCtx context.Context, sources []Source, policy HeadSubscriptionPolicy, mode rpc.CorroborationMode, resources Resources, observation *MemoryObservationOptions) (*HeadSubscription, error) {
 	if err := validateHeadPolicy(policy); err != nil {
 		return nil, err
 	}
@@ -330,9 +342,19 @@ func startNewHeadSubscriptionWithResources(ownerCtx, setupCtx context.Context, s
 	if mode == rpc.CorroborationForwarded {
 		m = ForwardedMode
 	}
+	var resident MemoryObservation
+	if resources == nil {
+		resident = observation.residentOwner(policy.MemoryBytes, false)
+	}
+	if observation == nil || observation.resident == nil {
+		defer releaseObservation(resident)
+	}
 	budget, work, control, controls, err := prepareHeadResources(ownerCtx, setupCtx, policy, len(sources), resources)
 	if err != nil {
 		return nil, err
+	}
+	if resident != nil {
+		budget.onDrained = resident.Retain()
 	}
 	started := false
 	defer func() {
@@ -369,7 +391,7 @@ func startNewHeadSubscriptionWithResources(ownerCtx, setupCtx context.Context, s
 		return nil, err
 	}
 	life, cancel := context.WithCancel(ownerCtx)
-	s := &HeadSubscription{progress: observerFrom(setupCtx), life: life, cancel: cancel, done: make(chan struct{}), terminated: make(chan struct{}), watcherDone: make(chan struct{}), queue: NewEventQueue(budget), budget: budget, arena: NewPayloadArena(budget), tracker: tracker, epochs: epochs, sources: append([]Source(nil), sources...), policy: policy, wake: make(chan struct{}, 1), gateDuration: policy.Gate.Initial, sourceProducers: len(sources), sampleWake: make(chan struct{}, 1), fixedRelease: fixedRelease, work: work, control: control}
+	s := &HeadSubscription{progress: observerFrom(setupCtx), life: life, cancel: cancel, done: make(chan struct{}), terminated: make(chan struct{}), watcherDone: make(chan struct{}), queue: NewEventQueue(budget), budget: budget, arena: NewPayloadArena(budget), tracker: tracker, epochs: epochs, sources: append([]Source(nil), sources...), policy: policy, wake: make(chan struct{}, 1), gateDuration: policy.Gate.Initial, sourceProducers: len(sources), sampleWake: make(chan struct{}, 1), fixedRelease: fixedRelease, work: work, control: control, observation: observation}
 	if work != nil {
 		s.queue.projectionBytes = headProjectionBytes
 	}
@@ -393,7 +415,9 @@ func startNewHeadSubscriptionWithResources(ownerCtx, setupCtx context.Context, s
 		s.launchLocked(s.runEstimator)
 	}
 	s.mu.Unlock()
+	watcherRelease := retainObservation(resident)
 	go func() {
+		defer watcherRelease()
 		defer close(s.watcherDone)
 		select {
 		case <-ownerCtx.Done():
@@ -600,6 +624,8 @@ func (s *HeadSubscription) decode(raw []byte) (AnchorNode, PayloadLease, error) 
 }
 
 func (s *HeadSubscription) decodeWithRound(ctx context.Context, raw []byte, round Round) (AnchorNode, PayloadLease, error) {
+	activity := s.observation.activity()
+	defer releaseObservation(activity)
 	if uint64(len(raw)) > s.policy.MaxMessageBytes {
 		return AnchorNode{}, PayloadLease{}, transport.ErrBodyTooLarge
 	}
@@ -740,6 +766,10 @@ func (s *HeadSubscription) pumpFetchLocked(now time.Time) {
 	}
 }
 func (s *HeadSubscription) fetchOne(f *headFetch, target headFetchTarget) {
+	if o := s.observation; o != nil && s.work == nil {
+		lease := o.active(o.RecoveryBytes, o.RecoveryIncomplete, o.RecoveryOverflow)
+		defer releaseObservation(lease)
+	}
 	ctx := f.ctx
 	cancel := func() {}
 	if s.policy.RequestTimeout > 0 {

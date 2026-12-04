@@ -1,6 +1,6 @@
 # Developer experience contract
 
-Status: November 29, 2026. This document describes the current source interface following beta.4. The complete local release-check script passed on Linux; the changed workspace has not been published as a beta. Anvil execution, live providers, and Windows runtime checks are separate environment evidence.
+Status: December 4, 2026. This document describes the current source interface following beta.4. Validation progress is recorded in the [roadmap](project-roadmap.md); the changed workspace has not been published as a beta. Anvil execution, live providers, and Windows runtime checks are separate environment evidence.
 
 ## Construction and ownership
 
@@ -8,7 +8,11 @@ There are two public surfaces. `ethguard.Client` owns native execution using aud
 
 Both surfaces provide `Dial(endpoints...)`, `Open(ethguard.Config)`, and entry-cancellation variants `DialContext` / `OpenContext`. Adapter Open additionally accepts optional `WithAudit`. `LoadConfig(path)` parses strict static YAML and returns the shared Config; assign runtime observers before Open. `ethadapter.New(core)` reuses an existing owner and inherits its logger. No third EthClient surface, deprecated construction options, root New, or root LoadFile remains.
 
-Config contains `Endpoints` or `Upstreams`, optional `ChainID`, `Logger`, and `Recorder`. Endpoints and Upstreams are mutually exclusive. YAML contains only `chain_id` and `upstreams`. There is no public anchoring preset, polling interval, collect timeout, or stall threshold. User requests supply block semantics and total waiting contexts; execution manages individual attempts. An absent deadline receives an internal finite fallback, not a new per-source resettable budget.
+Config contains `Endpoints` or `Upstreams`, optional `ChainID`, `MaxMemoryBytes`, `Logger`, and `Recorder`. Endpoints and Upstreams are mutually exclusive. YAML contains `chain_id`, `max_memory_bytes`, and `upstreams`. There is no public anchoring preset, polling interval, collect timeout, or stall threshold. User requests supply block semantics and total waiting contexts; execution manages individual attempts. An absent deadline receives an internal finite fallback, not a new per-source resettable budget.
+
+`MaxMemoryBytes=0` observes nominal reservations without enabling total-budget admission. Positive values enable deterministic workset admission derived from the configured sources and library declarations. Construction checks the minimum before copying or normalizing inputs, then checks the normalized topology; an insufficient or invalid value is an `ErrInvalidRequest`. Operation-time resource refusal uses the existing memory-budget error contract. The YAML field accepts an unsigned integer through `uint64`'s maximum; negative, floating-point, quoted, null, and overflowing values are invalid. A bounded `Open` requires IPC paths independent of the working directory; use an absolute path or first freeze it through `LoadConfig` or `config.Normalize`.
+
+The limit controls library reservations. Caller-owned results and inputs, arbitrary user callbacks, Go runtime/GC, and unmeasured transport internals remain outside an exact physical-memory guarantee. The library does not infer a share of host RAM or modify `GOMEMLIMIT`. Default workset amounts remain nominal; see the [memory contract](client-memory-budget.md) for their coverage and measurement status.
 
 `ChainID=0` disables expected-chain identity verification; callers requiring a specific network must configure its chain ID explicitly.
 
@@ -33,6 +37,10 @@ Subscription events are available through the explicit Audit callback. Native li
 ## Status and diagnostic interpretation
 
 `Status()` takes no context and returns a snapshot without error or network I/O. Slices belong to the caller. It reports the configured mode, closed state, source health, all active streams, and up to 32 recently terminated summaries. `SourceStatus.Activity` is diagnostic activity: `idle` means no observations yet; `observed` means there are observations, not proof of current reachability; `degraded` means failure is the latest recorded outcome. It is not a physical connection state.
+
+`StatusReport.Memory` is a fixed scalar snapshot of the shared native/adapter ledger. `TotalBytes` combines baseline B, accounted evidence E, active work A, and resident work R. `EvidenceBytes` is the greater of the declared and active evidence amounts; do not add `EvidenceActiveBytes` again. Peaks measure reservations, not heap or RSS. `Nominal` and `Incomplete` identify the estimate and its uncovered physical costs; overflow flags preserve lost precision.
+
+`ObservedRoots` counts ordinary observation roots; `Entries` counts admitted bounded entries. They are different lifecycle measures. Ordinary observation does not introduce byte waits or resource refusals. `WaitCount` counts byte-queue entries; wait nanoseconds include only waits that have ended. Refusal counters distinguish capacity, entry, queue, wait timeout, resident, and shape causes. Canceling or closing is not a resource refusal. `Close` leaves fixed B/E visible and keeps active ownership charged until its actual work exits; a returned `Close` alone does not prove every ordinary root has finished.
 
 Each logical subscription has one ID across the native owner and optional adapter. Starting is handle creation; Active means a first path has been accepted. Stopped is intentional completion; Failed includes bounded CoreErr and AdapterErr summaries. Native producer failure can leave PendingNative events available to Next; the count decreases during FIFO drain or becomes zero when Close discards them.
 

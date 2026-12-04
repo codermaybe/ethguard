@@ -15,6 +15,7 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/sources/endpoint"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
+	"github.com/codermaybe/ethguard/internal/sources/transport"
 	nativehttp "github.com/codermaybe/ethguard/internal/sources/transport/http"
 	"github.com/codermaybe/ethguard/internal/sources/transport/ipc"
 	"github.com/codermaybe/ethguard/internal/sources/transport/wss"
@@ -26,6 +27,9 @@ import (
 // from: the source fleet with its per-source transport, the freshness sampler,
 // the observability sink, and the establishment strategy.
 type Composition struct {
+	PublicMemory        bool
+	MaxMemoryBytes      uint64
+	OwnerStructureBytes uint64
 	// ChainID optionally constrains upstreams to one Ethereum network. Zero
 	// leaves chain identity validation to the pool.
 	ChainID uint64
@@ -63,13 +67,40 @@ func Compose(in Composition) (_ *Runtime, err error) {
 		return nil, err
 	}
 	in.Upstreams = normalized.Upstreams
+	var publicPlan MemoryPlan
+	var planOverflow bool
+	if in.PublicMemory {
+		topology, overflow := configuredMemoryTopology(in.Upstreams, in.OwnerStructureBytes)
+		var planErr error
+		publicPlan, planErr = DefaultMemoryPlan(topology)
+		planOverflow = overflow || planErr != nil
+		if in.MaxMemoryBytes != 0 {
+			if planOverflow {
+				return nil, fmt.Errorf("ethguard: memory configuration is invalid or overflows: %w", rpc.ErrInvalidRequest)
+			}
+			if in.MaxMemoryBytes < publicPlan.MinimumBytes {
+				return nil, fmt.Errorf("ethguard: memory capacity %d is below normalized configuration minimum %d: %w", in.MaxMemoryBytes, publicPlan.MinimumBytes, rpc.ErrInvalidRequest)
+			}
+			publicPlan.Policy.CapacityBytes = in.MaxMemoryBytes
+			in.CallMemory = &publicPlan.Policy
+		}
+	}
+	var observed *Runtime
+	httpDialer := nativehttp.NewDialer()
+	if in.PublicMemory && in.MaxMemoryBytes != 0 {
+		httpDialer.Finite = true
+	}
+	if in.PublicMemory && in.MaxMemoryBytes == 0 {
+		httpDialer.ObserveHeader = func(header int64) transport.MemoryObservation { return observed.observeHTTPHeader(header) }
+	}
+	beginConnection := func() transport.MemoryObservation { return observed.observeDuplexConnection() }
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("ethguard: %w", err)
 		}
 	}()
 	poolOpts := make([]pool.PoolOption, 0, 2)
-	poolOpts = append(poolOpts, pool.WithDialer(nativehttp.NewDialer()))
+	poolOpts = append(poolOpts, pool.WithDialer(httpDialer))
 
 	members := make([]pool.Member, 0, len(in.Upstreams))
 	for _, upstream := range in.Upstreams {
@@ -80,9 +111,12 @@ func Compose(in Composition) (_ *Runtime, err error) {
 		member := pool.Member{Name: upstream.ID, Endpoint: parsed}
 		switch upstream.Transport {
 		case config.TransportNativeHTTP:
-			member.Dialer = nativehttp.NewDialer()
+			member.Dialer = httpDialer
 		case config.TransportWSS:
 			dialer := wss.NewDialer()
+			if in.PublicMemory && in.MaxMemoryBytes == 0 {
+				dialer.BeginMemory = beginConnection
+			}
 			if in.CallMemory != nil && in.CallMemory.Duplex != (DuplexMemoryPolicy{}) {
 				policy := in.CallMemory.Duplex
 				dialer.ReadLimit, dialer.MessageTimeout = policy.ReadLimit, policy.MessageTimeout
@@ -91,6 +125,9 @@ func Compose(in Composition) (_ *Runtime, err error) {
 			member.Dialer = dialer
 		case config.TransportIPC:
 			dialer := ipc.NewDialer()
+			if in.PublicMemory && in.MaxMemoryBytes == 0 {
+				dialer.BeginMemory = beginConnection
+			}
 			if in.CallMemory != nil && in.CallMemory.Duplex != (DuplexMemoryPolicy{}) {
 				policy := in.CallMemory.Duplex
 				dialer.ReadLimit, dialer.MessageTimeout = policy.ReadLimit, policy.MessageTimeout
@@ -148,6 +185,14 @@ func Compose(in Composition) (_ *Runtime, err error) {
 	if err != nil {
 		return nil, err
 	}
+	if in.PublicMemory {
+		if in.MaxMemoryBytes == 0 {
+			bundle.installObservation(publicPlan, planOverflow)
+		} else {
+			bundle.callMemory.metrics.incomplete = true
+		}
+	}
+	observed = bundle
 	composed = true
 	return bundle, nil
 }
