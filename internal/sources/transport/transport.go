@@ -125,6 +125,22 @@ type BoundedSubscriber interface {
 	SubscribeBounded(context.Context, NotificationPolicy, string, ...any) (Subscription, error)
 }
 
+// SubscriptionCallLimits bounds the setup and best-effort teardown exchanges.
+// Their caller owns setup work and a separate resident teardown allowance until
+// Unsubscribe returns. MaxIDBytes bounds the decoded server ID retained between
+// those exchanges; MaxRequestBytes is checked before encoding that ID again.
+type SubscriptionCallLimits struct {
+	SetupResponseLimit, CleanupResponseLimit int64
+	MaxIDBytes                               uint64
+	MaxRequestBytes                          int64
+}
+
+// BoundedSubscriptionCaller closes the control-call gap in BoundedSubscriber.
+// The controlled entry currently supports the fixed newHeads request shape.
+type BoundedSubscriptionCaller interface {
+	SubscribeWithLimits(context.Context, NotificationPolicy, SubscriptionCallLimits, string, ...any) (Subscription, error)
+}
+
 // Subscription is the transport-neutral lifecycle surface consumed by the
 // subscription owner. Notifications retain their raw JSON for that owner to
 // validate and project.

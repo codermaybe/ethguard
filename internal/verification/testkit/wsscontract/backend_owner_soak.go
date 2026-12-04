@@ -317,7 +317,7 @@ func (b *BackendSuite) backendOwnerSession(ctx context.Context, cfg DialConfig, 
 	life, cancel := context.WithCancel(ctx)
 	defer cancel()
 	policy := subscription.HeadSubscriptionPolicy{MemoryBytes: 8 << 20, RetainedNodes: 32, MaxConcurrentRequests: 2, WireMessages: 16, WireBytes: 1 << 20, MaxMessageBytes: 1 << 18, RetryDelay: schedule.retry, RequestTimeout: SoakBudget}
-	head, err := subscription.NewHead(life, ctx, func() ([]subscription.Source, error) { return []subscription.Source{source}, nil }, policy, rpc.CorroborationForwarded)
+	head, err := subscription.NewHead(life, ctx, func() ([]subscription.Source, error) { return []subscription.Source{source}, nil }, policy, rpc.CorroborationForwarded, nil)
 	if err != nil {
 		out.Setup = "owner-setup-failed"
 		return out

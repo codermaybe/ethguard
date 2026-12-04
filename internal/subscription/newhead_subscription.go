@@ -106,6 +106,8 @@ type HeadSubscription struct {
 	sample          *HeadCommittedSample
 	sampleWake      chan struct{}
 	fixedRelease    func()
+	work            PreparedRound
+	control         PreparedRound
 }
 
 var headDomainSequence atomic.Uint64
@@ -143,35 +145,46 @@ func (b headTransferBudget) Reserve(n uint64) (func(), error) {
 	return b.MemoryBudget.Reserve(2*n + 4096)
 }
 func (s *HeadSubscription) nextTyped(ctx context.Context, destination MemoryBudget) (HeadEvent, func(), error) {
-	e, release, err := s.queue.next(ctx, destination)
+	var out HeadEvent
+	_, release, err := s.queue.nextProjected(ctx, destination, func(e Event) error {
+		if e.Delta == nil {
+			return fmt.Errorf("ethguard: missing head path delta")
+		}
+		d := e.Delta
+		out = HeadEvent{Path: HeadPathDelta{BaseVersion: d.BaseVersion, NewVersion: d.NewVersion, CommonAncestor: d.CommonAncestor, Retracted: d.Retracted, PreBirthProof: d.PreBirthProof, Reason: d.Reason, Appended: make([]HeadDelivery, len(d.Appended))}, Evaluation: e.Evaluation, Audit: e.Audit}
+		for i, a := range d.Appended {
+			h, ok := a.HeaderValue.(*ethapi.Header)
+			if !ok {
+				out = HeadEvent{}
+				return fmt.Errorf("ethguard: missing admitted header")
+			}
+			out.Path.Appended[i] = HeadDelivery{Node: a.Node, Header: h, ObjectSupplier: a.ObjectSupplier, Tier: e.EvidenceTier}
+		}
+		return nil
+	})
 	if err != nil {
 		if ctx.Err() != nil {
 			_ = s.Close()
 		}
 		return HeadEvent{}, release, err
 	}
-	if e.Delta == nil {
-		if release != nil {
-			release()
-		}
-		return HeadEvent{}, nil, fmt.Errorf("ethguard: missing head path delta")
-	}
-	d := e.Delta
-	out := HeadEvent{Path: HeadPathDelta{BaseVersion: d.BaseVersion, NewVersion: d.NewVersion, CommonAncestor: d.CommonAncestor, Retracted: d.Retracted, PreBirthProof: d.PreBirthProof, Reason: d.Reason, Appended: make([]HeadDelivery, len(d.Appended))}, Evaluation: e.Evaluation, Audit: e.Audit}
-	for i, a := range d.Appended {
-		h, ok := a.HeaderValue.(*ethapi.Header)
-		if !ok {
-			if release != nil {
-				release()
-			}
-			return HeadEvent{}, nil, fmt.Errorf("ethguard: missing admitted header")
-		}
-		out.Path.Appended[i] = HeadDelivery{Node: a.Node, Header: h, ObjectSupplier: a.ObjectSupplier, Tier: e.EvidenceTier}
-	}
 	s.mu.Lock()
 	s.progress.report(Progress{Stage: "head_delivered"})
 	s.mu.Unlock()
 	return out, release, nil
+}
+
+// Reserve only the new Appended backing storage; headers and topology already
+// belong to the queued event. The factor two covers allocation rounding.
+func headProjectionBytes(e Event) uint64 {
+	if e.Delta == nil {
+		return 0
+	}
+	unit := 2 * uint64(unsafe.Sizeof(HeadDelivery{}))
+	if uint64(len(e.Delta.Appended)) > ^uint64(0)/unit {
+		return ^uint64(0)
+	}
+	return uint64(len(e.Delta.Appended)) * unit
 }
 
 // Terminated closes at the producer terminal cut, independently of queued
@@ -216,7 +229,7 @@ func (s *HeadSubscription) finishLocked(err error) {
 	// Owner cancellation may reach a source before the owner watcher obtains
 	// this lock. Visible cancellation owns the stop; it cannot become a new
 	// producer failure merely because the source runs first.
-	if s.life.Err() != nil {
+	if lifecycleAdmission(err) || (s.life.Err() != nil && !committedResource(err)) {
 		err = nil
 	}
 	s.stopping = true
@@ -249,9 +262,11 @@ func (s *HeadSubscription) reapWork() {
 	s.epochs.Close()
 	s.sources = nil
 	s.sample = nil
+	s.work, s.control = nil, nil
 	s.fixedRelease()
 	s.fixedRelease = nil
 	s.mu.Unlock()
+	s.budget.retire()
 	close(s.done)
 }
 func validateHeadPolicy(p HeadSubscriptionPolicy) error {
@@ -275,6 +290,10 @@ func validateHeadPolicy(p HeadSubscriptionPolicy) error {
 	return nil
 }
 func startNewHeadSubscription(ownerCtx, setupCtx context.Context, sources []Source, policy HeadSubscriptionPolicy, mode rpc.CorroborationMode) (*HeadSubscription, error) {
+	return startNewHeadSubscriptionWithResources(ownerCtx, setupCtx, sources, policy, mode, nil)
+}
+
+func startNewHeadSubscriptionWithResources(ownerCtx, setupCtx context.Context, sources []Source, policy HeadSubscriptionPolicy, mode rpc.CorroborationMode, resources Resources) (*HeadSubscription, error) {
 	if err := validateHeadPolicy(policy); err != nil {
 		return nil, err
 	}
@@ -285,11 +304,23 @@ func startNewHeadSubscription(ownerCtx, setupCtx context.Context, sources []Sour
 	if mode == rpc.CorroborationForwarded {
 		m = ForwardedMode
 	}
+	budget, work, control, controls, err := prepareHeadResources(ownerCtx, setupCtx, policy, len(sources), resources)
+	if err != nil {
+		return nil, err
+	}
+	started := false
+	defer func() {
+		if !started {
+			for _, release := range controls {
+				release()
+			}
+			budget.retire()
+		}
+	}()
 	members := make([]string, len(sources))
 	for i, p := range sources {
 		members[i] = p.ID()
 	}
-	budget := NewMemoryBudget(policy.MemoryBytes)
 	// Admit fixed source/epoch slots, owned control channels and task control
 	// allowance before creating the subscription's goroutines.
 	fixedBytes, err := headSubscriptionFixedBytes(uint64(len(sources)))
@@ -312,12 +343,24 @@ func startNewHeadSubscription(ownerCtx, setupCtx context.Context, sources []Sour
 		return nil, err
 	}
 	life, cancel := context.WithCancel(ownerCtx)
-	s := &HeadSubscription{progress: observerFrom(setupCtx), life: life, cancel: cancel, done: make(chan struct{}), terminated: make(chan struct{}), watcherDone: make(chan struct{}), queue: NewEventQueue(budget), budget: budget, arena: NewPayloadArena(budget), tracker: tracker, epochs: epochs, sources: append([]Source(nil), sources...), policy: policy, wake: make(chan struct{}, 1), gateDuration: policy.Gate.Initial, sourceProducers: len(sources), sampleWake: make(chan struct{}, 1), fixedRelease: fixedRelease}
+	s := &HeadSubscription{progress: observerFrom(setupCtx), life: life, cancel: cancel, done: make(chan struct{}), terminated: make(chan struct{}), watcherDone: make(chan struct{}), queue: NewEventQueue(budget), budget: budget, arena: NewPayloadArena(budget), tracker: tracker, epochs: epochs, sources: append([]Source(nil), sources...), policy: policy, wake: make(chan struct{}, 1), gateDuration: policy.Gate.Initial, sourceProducers: len(sources), sampleWake: make(chan struct{}, 1), fixedRelease: fixedRelease, work: work, control: control}
+	if work != nil {
+		s.queue.projectionBytes = headProjectionBytes
+	}
 	basis := tracker.Basis()
 	s.progress.report(Progress{Stage: "basis", Required: basis.Quorum, Basis: len(basis.Members)})
 	s.mu.Lock()
-	for _, source := range sources {
-		s.launchLocked(func() { s.runSource(source) })
+	for i, source := range sources {
+		var release func()
+		if controls != nil {
+			release = controls[i]
+		}
+		s.launchLocked(func() {
+			if release != nil {
+				defer release()
+			}
+			s.runSource(source)
+		})
 	}
 	s.launchLocked(s.runClock)
 	if policy.Gate.Estimate != nil {
@@ -332,6 +375,7 @@ func startNewHeadSubscription(ownerCtx, setupCtx context.Context, sources []Sour
 		case <-s.queue.Done():
 		}
 	}()
+	started = true
 	return s, nil
 }
 
@@ -367,7 +411,7 @@ func (s *HeadSubscription) runSource(source Source) {
 		if !admitted {
 			return
 		}
-		inner, err := source.SubscribeBounded(s.life, transport.NotificationPolicy{Messages: s.policy.WireMessages, Bytes: s.policy.WireBytes, MaxMessageBytes: s.policy.MaxMessageBytes, Reserve: s.budget.Reserve}, "newHeads")
+		inner, err := s.subscribeSource(source)
 		setupFailed := err != nil
 		if err == nil {
 			err = s.life.Err()
@@ -431,11 +475,11 @@ func (s *HeadSubscription) disconnectNow(epoch SourceEpoch, cause error, setup b
 	if s.stopping {
 		return
 	}
-	if s.life.Err() != nil {
+	if lifecycleAdmission(cause) || (s.life.Err() != nil && !committedResource(cause)) {
 		s.finishLocked(nil)
 		return
 	}
-	if errors.Is(cause, ErrMemoryBudget) {
+	if memoryFailure(cause) {
 		s.finishLocked(cause)
 		return
 	}
@@ -481,7 +525,7 @@ func (s *HeadSubscription) readSource(epoch SourceEpoch, inner transport.Subscri
 				continue
 			}
 			sequence++
-			node, lease, decodeErr := s.decode(event.Result)
+			node, lease, decodeErr := s.decodeNotification(event.Result)
 			if event.Release != nil {
 				event.Release()
 				event.Release = nil
@@ -489,7 +533,7 @@ func (s *HeadSubscription) readSource(epoch SourceEpoch, inner transport.Subscri
 			event.Raw = nil
 			event.Result = nil
 			s.mu.Lock()
-			if s.stopping || s.life.Err() != nil {
+			if s.stopping || lifecycleAdmission(decodeErr) || (s.life.Err() != nil && !committedResource(decodeErr)) {
 				lease.Release()
 				s.finishLocked(nil)
 				s.mu.Unlock()
@@ -498,7 +542,7 @@ func (s *HeadSubscription) readSource(epoch SourceEpoch, inner transport.Subscri
 			now := time.Now()
 			var err error
 			if decodeErr != nil {
-				if errors.Is(decodeErr, ErrMemoryBudget) {
+				if memoryFailure(decodeErr) {
 					err = decodeErr
 				} else {
 					reason := ReasonInvalidPush
@@ -526,6 +570,10 @@ func (s *HeadSubscription) readSource(epoch SourceEpoch, inner transport.Subscri
 	return terminal
 }
 func (s *HeadSubscription) decode(raw []byte) (AnchorNode, PayloadLease, error) {
+	return s.decodeWithRound(s.life, raw, nil)
+}
+
+func (s *HeadSubscription) decodeWithRound(ctx context.Context, raw []byte, round Round) (AnchorNode, PayloadLease, error) {
 	if uint64(len(raw)) > s.policy.MaxMessageBytes {
 		return AnchorNode{}, PayloadLease{}, transport.ErrBodyTooLarge
 	}
@@ -535,7 +583,13 @@ func (s *HeadSubscription) decode(raw []byte) (AnchorNode, PayloadLease, error) 
 	// JSON token/maps, string decoding, canonical projections and hash bridge
 	// use more space than wire bytes. Charge a conservative structural allowance
 	// before parsing; this is allocation accounting, not a Go heap/RSS limit.
-	release, err := s.budget.Reserve(uint64(len(raw))*256 + 16<<10)
+	var release func()
+	var err error
+	if round == nil {
+		release, err = s.budget.Reserve(uint64(len(raw))*256 + 16<<10)
+	} else {
+		release, err = round.AcquireProcessing(ctx)
+	}
 	if err != nil {
 		return AnchorNode{}, PayloadLease{}, err
 	}
@@ -670,37 +724,56 @@ func (s *HeadSubscription) fetchOne(f *headFetch, target headFetchTarget) {
 	var lease PayloadLease
 	var err error
 	reason := ReasonRequestFailure
-	unary, ok := target.source.(subscriptionUnarySource)
-	if !ok {
-		err = ErrUnknownSource
-	} else {
+	var round Round
+	if s.work != nil {
+		round, err = awaitRound(s.work, s.life, f.ctx, ctx)
+	}
+	if err == nil {
 		var raw []byte
-		raw, err = unary.CallContext(ctx, "eth_getBlockByHash", "0x"+hex.EncodeToString(f.request.Hash[:]), false)
+		if round != nil {
+			response := round.Call(ctx, target.source, "eth_getBlockByHash", "0x"+hex.EncodeToString(f.request.Hash[:]), false)
+			err = response.Err()
+			if err == nil {
+				raw = response.Answer.Result
+			}
+		} else if unary, ok := target.source.(subscriptionUnarySource); ok {
+			raw, err = unary.CallContext(ctx, "eth_getBlockByHash", "0x"+hex.EncodeToString(f.request.Hash[:]), false)
+		} else {
+			err = ErrUnknownSource
+		}
 		if err == nil {
 			if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 				reason = ReasonNullObject
 			} else {
 				reason = ReasonInvalidObject
 			}
-			node, lease, err = s.decode(raw)
+			node, lease, err = s.decodeWithRound(ctx, raw, round)
 		}
+	}
+	if round != nil {
+		round.Release()
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.activeRequests--
 	f.active--
-	if s.stopping || f.done {
+	if s.stopping || (f.done && !memoryFailure(err)) {
 		lease.Release()
 		s.pumpFetchLocked(time.Now())
 		return
 	}
+	if lifecycleAdmission(err) || (s.life.Err() != nil && !committedResource(err)) {
+		lease.Release()
+		s.finishLocked(nil)
+		return
+	}
 	now := time.Now()
-	if err2 := s.epochs.Accept(target.epoch); err2 != nil {
+	if err2 := s.epochs.Accept(target.epoch); err2 != nil && !committedResource(err) {
 		lease.Release()
 		lease = PayloadLease{}
 		err = err2
 	}
-	if errors.Is(err, ErrMemoryBudget) {
+	if memoryFailure(err) {
 		lease.Release()
 		s.finishLocked(err)
 		return

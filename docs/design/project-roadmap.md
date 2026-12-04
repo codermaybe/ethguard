@@ -18,6 +18,10 @@ streamrpc 同锁决定 pending 取消/提交，本地超限只拒该调用，连
 
 新增 31 个顶层测试，7 包定向普通、11 包整包普通及 7 包定向 race 全通过，999 份 Go/模块输入无漂移。真实 WSS/IPC Client 验证 ChainID、local cap 健康 0/0、无重试/重拨及实际退出归零。R6 整组尚未完成，订阅 Head/Logs/Receipts 的 A/R/D、控制清理与交付生命周期继续分片接入。
 
+**R6c1 Head 与订阅资源接缝（2026-12-04，已验收）。** 建流的有限 entry 先于状态/桥接/来源快照，常驻取得后在 producer 启动前归还；Head 通知、恢复与 setup 共用 Client A/D，退订用已有有界 R 控制区。队列原因在账本锁内按生命周期/父恢复/请求/资源提交，晚取消不改写已提交资源失败；主动关闭仍为正常关闭。全局流 R 等 producer 实际退出且局部 FIFO/终态/外移审计持有清零。typed Appended 壳在发布前计额，源所有权内完成投影，恰好满额的 FIFO 仍能排空。
+
+26 个新增顶层测试通过；五包定向普通全部通过。受影响整包 subscription/pool/runtime/client/transport/ethadapter 通过，架构检查发现 streamrpc 直接 JSON 安全依赖后，经 rpcwire 的单一常量来源修正，transport 与 verification 整包补验通过。五包新增与既有转移/关闭合同定向 race 全通过（1.056s/1.051s/3.316s/3.605s/1.027s）。最终 1009 份 Go/模块输入无漂移。首轮两个新夹具错误已修复；没有重跑最终树单次全仓，也没有峰值声明。R6c2 继续 Logs/Receipts 的组合建流与内容轮次归属。
+
 **上一轮 Client 内存保护（2026-12-04，历史完成边界 R3）。** R1 来源资源矩阵、R2 native HTTP 读取扩围、R3 唯一 Client 共享处理槽均已验收。本轮最终冻结树全仓普通测试 64 包通过、14 包无测试，六包定向 race 全通过。按用户要求在 R3 停止，handoff 已更新，本次任务结束；R4–R9 未实施。当前仍是显式内部策略，公开 Config 没有预算字段、没有生产默认系数，峰值与发布标定未闭合。
 
 本地身份重写只改变作者、提交者及继承的提交哈希，文件树与 bundle 一致；后续引用使用当前哈希，历史测量的原出处保留。导入前主分支有备份 `backup/master-before-bundle-20261203`，原 `repo.bundle` 保留为未跟踪输入，不提交。
@@ -100,7 +104,7 @@ R2b adjudication/methods 整包通过；read/client 整包与 native HTTP family
 | R3 共享重处理槽 | 已完成并验收：同一 Client gate、纯处理/同源依赖/用户回调边界、D=1 父子前进与 typed；最终全仓普通及定向 race 通过 |
 | R4 准入与调度 | 已验收：entry 先于 owner 登记，完整金额分类，两类有限名额/队列、small 余量与普通防饥饿；参数仍待生产标定 |
 | R5 总量与常驻归属 | 内部能力已验收：B/E 静态扣额、结构下限检查、root E、有限常驻新增/扩容与全局最大单轮前进；生产 allowance 标定和实际消费者仍随 R6/R7/R9 |
-| R6 双工与订阅 | R6a/b 已验收：显式 WSS/IPC bounded 调用、完整消息期限、取消提交点、固定连接 R 和代际退出；订阅 Head/Logs/Receipts 的拉取/事件/慢消费者归属正在接续 |
+| R6 双工与订阅 | R6a/b 已验收：显式 WSS/IPC bounded 调用、完整消息期限、取消提交点、固定连接 R 和代际退出；R6c1 Head 的 A/R/D、控制清理、FIFO 实际退休已验收，R6c2 Logs/Receipts 继续接续 |
 | R7 证据和交付 | capture/完整诊断、WithResult publish 的复制与成功路径，证据额度不改变业务准入 |
 | R8 其余公开入口 | Anchor、泛型调用、广播/同步写入多轮、Sample、adapter 的根/跨轮生命周期 |
 | R9 公开配置及观测 | 全路径闭合后的唯一 MaxMemoryBytes、确定性参数推导、最低容量检查与预留量指标 |

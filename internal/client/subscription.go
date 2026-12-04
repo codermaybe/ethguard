@@ -13,7 +13,7 @@ import (
 // beginSubscription attaches built-in channel delivery before native setup
 // starts and binds both forms of progress to one status entry.
 func (c *Client) beginSubscription(ctx context.Context, method string) (context.Context, *sub.DeliveryStatus, error) {
-	if c.runtime.CallMemoryEnabled() {
+	if c.runtime.CallMemoryEnabled() && method != "eth_subscribe:newHeads" {
 		if c.isClosed() {
 			return ctx, nil, ErrPoolClosed
 		}
@@ -53,11 +53,19 @@ func (c *Client) SubscribeNewHead(ctx context.Context, policies ...sub.HeadSubsc
 	if len(policies) == 1 {
 		policy = policies[0]
 	}
+	if c.runtime.CallMemoryEnabled() && c.isClosed() {
+		return nil, ErrPoolClosed
+	}
+	resources, releaseSetup, err := c.runtime.BeginSubscriptionSetup(ctx, policy)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseSetup()
 	ctx, progress, err := c.beginSubscription(ctx, "eth_subscribe:newHeads")
 	if err != nil {
 		return nil, err
 	}
-	stream, err := sub.NewHead(c.lifeCtx, ctx, c.subscriptionSources, policy, c.Mode())
+	stream, err := sub.NewHead(c.lifeCtx, ctx, c.subscriptionSources, policy, c.Mode(), resources)
 	if err != nil {
 		progress.StopCore(err)
 	}

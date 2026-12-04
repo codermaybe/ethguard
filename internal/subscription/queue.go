@@ -59,6 +59,9 @@ type EventQueue struct {
 	terminal      error
 	drainTerminal bool
 	errorReturned bool
+	// projectionBytes reserves the extra typed shell at publication, so a
+	// committed FIFO can always be projected even when its resident is full.
+	projectionBytes func(Event) uint64
 }
 
 func NewEventQueue(budget MemoryBudget) *EventQueue {
@@ -83,7 +86,17 @@ func (q *EventQueue) Publish(event Event, commit func(*Event) error) error {
 		q.dropEvent(event)
 		return err
 	}
-	release, err := q.budget.Reserve(eventQueueBytes(event))
+	bytes := eventQueueBytes(event)
+	if q.projectionBytes != nil {
+		projection := q.projectionBytes(event)
+		if projection > ^uint64(0)-bytes {
+			pathRelease()
+			q.dropEvent(event)
+			return ErrMemoryBudget
+		}
+		bytes += projection
+	}
+	release, err := q.budget.Reserve(bytes)
 	if err != nil {
 		pathRelease()
 		q.dropEvent(event)
@@ -150,6 +163,13 @@ func (q *EventQueue) NextWithBudget(ctx context.Context, destination MemoryBudge
 }
 
 func (q *EventQueue) next(ctx context.Context, destination MemoryBudget) (Event, func(), error) {
+	return q.nextProjected(ctx, destination, nil)
+}
+
+// project is an internal pure projection run outside q.mu while Next owns the
+// removed item. It must not wait for resources or invoke user code. All source
+// leases, including payloads, remain charged until that projection returns.
+func (q *EventQueue) nextProjected(ctx context.Context, destination MemoryBudget, project func(Event) error) (Event, func(), error) {
 	q.nextMu.Lock()
 	defer q.nextMu.Unlock()
 	for {
@@ -185,14 +205,35 @@ func (q *EventQueue) next(ctx context.Context, destination MemoryBudget) (Event,
 				return Event{}, sync.OnceFunc(audit.releaseOwned), &TransferError{Cause: reserveErr, Audit: audit}
 			}
 			q.mu.Unlock()
-			item.release()
-			item.pathRelease()
 			if aborted {
+				item.release()
+				item.pathRelease()
 				q.dropEvent(item.event)
 				if retained != nil {
 					retained()
 				}
 				return Event{}, nil, ErrClosed
+			}
+			if project != nil {
+				if item.event.Delta != nil {
+					for i := range item.event.Delta.Appended {
+						d := &item.event.Delta.Appended[i]
+						d.HeaderValue = d.Header.borrow()
+						d.EvidenceValue = d.Evidence.borrow()
+					}
+				}
+				item.event.HeaderValue = item.event.Header.borrow()
+				item.event.EvidenceValue = item.event.Evidence.borrow()
+				if err := project(item.event); err != nil {
+					q.dropEvent(item.event)
+					item.event = Event{}
+					item.release()
+					item.pathRelease()
+					if retained != nil {
+						retained()
+					}
+					return Event{}, nil, err
+				}
 			}
 			if item.event.Delta != nil {
 				for i := range item.event.Delta.Appended {
@@ -208,6 +249,8 @@ func (q *EventQueue) next(ctx context.Context, destination MemoryBudget) (Event,
 			item.event.Header = PayloadLease{}
 			item.event.Evidence = PayloadLease{}
 			item.event.Audit.releaseOwned()
+			item.release()
+			item.pathRelease()
 			return item.event, retained, nil
 		}
 

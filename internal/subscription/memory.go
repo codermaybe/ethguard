@@ -16,9 +16,11 @@ type MemoryBudget interface {
 }
 
 type AtomicMemoryBudget struct {
-	mu    sync.Mutex
-	limit uint64
-	used  uint64
+	mu        sync.Mutex
+	limit     uint64
+	used      uint64
+	retired   bool
+	onDrained func()
 }
 
 func NewMemoryBudget(limit uint64) *AtomicMemoryBudget {
@@ -36,13 +38,10 @@ func (b *AtomicMemoryBudget) Reserve(bytes uint64) (func(), error) {
 // TryReserve is the non-blocking heap admission used by the external pump.
 // Atomic memory reservation is the only backpressure.
 func (b *AtomicMemoryBudget) TryReserve(bytes uint64) (func(), bool) {
-	if bytes == 0 {
-		return func() {}, true
-	}
 	b.mu.Lock()
 	// A zero limit removes the configured cap, but the usage ledger must
 	// remain representable so every release can return its own reservation.
-	if bytes > ^uint64(0)-b.used || (b.limit > 0 && (bytes > b.limit || b.used > b.limit-bytes)) {
+	if (b.retired && b.used == 0) || bytes > ^uint64(0)-b.used || (b.limit > 0 && (bytes > b.limit || b.used > b.limit-bytes)) {
 		b.mu.Unlock()
 		return nil, false
 	}
@@ -53,9 +52,36 @@ func (b *AtomicMemoryBudget) TryReserve(bytes uint64) (func(), bool) {
 		once.Do(func() {
 			b.mu.Lock()
 			b.used -= bytes
+			drained := b.drainLocked()
 			b.mu.Unlock()
+			if drained != nil {
+				drained()
+			}
 		})
 	}, true
+}
+
+// retire records that all producers have exited. Outstanding queue, terminal
+// and transferred audit releases keep the global resident lease until the final
+// local reservation returns. Existing delivery may still reserve its overlap;
+// nothing can resurrect ownership after zero. Callbacks run outside the lock.
+func (b *AtomicMemoryBudget) retire() {
+	b.mu.Lock()
+	b.retired = true
+	drained := b.drainLocked()
+	b.mu.Unlock()
+	if drained != nil {
+		drained()
+	}
+}
+
+func (b *AtomicMemoryBudget) drainLocked() func() {
+	if !b.retired || b.used != 0 {
+		return nil
+	}
+	drained := b.onDrained
+	b.onDrained = nil
+	return drained
 }
 
 func (b *AtomicMemoryBudget) Used() uint64 {
@@ -105,6 +131,15 @@ func (l PayloadLease) Release() { l.release() }
 
 // Take transfers the immutable payload out of the lease exactly once.
 func (l PayloadLease) Take() any { return l.take() }
+
+// borrow is used only by the queue's synchronous internal projection while it
+// still exclusively owns this lease. It neither releases nor transfers it.
+func (l PayloadLease) borrow() any {
+	if l.state == nil {
+		return nil
+	}
+	return l.state.value
+}
 
 func (l PayloadLease) take() any {
 	if l.state == nil {

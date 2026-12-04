@@ -145,8 +145,16 @@ func (b *memoryBudget) AcquireCall(ctx context.Context, bytes uint64) (*memoryLe
 // callback. It neither reserves bytes nor publishes a queue item. An impossible
 // amount, full entry limit or already-full required queue fails immediately.
 func (b *memoryBudget) AcquireEntry(ctx context.Context, bytes uint64) (*memoryLease, error) {
+	return b.acquireEntry(ctx, bytes, nil)
+}
+
+func (b *memoryBudget) acquireEntry(ctx context.Context, bytes uint64, scopes *subscriptionAdmission) (_ *memoryLease, err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	defer func() { err = scopes.commit(err) }()
+	if err := scopes.cancellation(); err != nil {
+		return nil, err
+	}
 	if err := b.admissionErrorLocked(ctx); err != nil {
 		return nil, err
 	}
@@ -168,16 +176,26 @@ func (b *memoryBudget) AcquireEntry(ctx context.Context, bytes uint64) (*memoryL
 // entry remains owned by the caller on every return, including failure; Release
 // follows context cleanup. No partial bytes are retained while waiting.
 func (l *memoryLease) AwaitAdmission(ctx context.Context) error {
+	return l.awaitAdmission(ctx, nil)
+}
+
+func (l *memoryLease) awaitAdmission(ctx context.Context, scopes *subscriptionAdmission) (err error) {
 	if l == nil || l.budget == nil {
 		return errCallReservation
 	}
 	b := l.budget
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	// This defer runs before unlocking, including after queue removal. A later
+	// request timeout cannot rewrite this committed subscription admission cause.
+	defer func() { err = scopes.commit(err) }()
 	if l.released || l.admissionStarted {
 		return errCallReservation
 	}
 	l.admissionStarted = true
+	if err := scopes.cancellation(); err != nil {
+		return err
+	}
 	if err := b.admissionErrorLocked(ctx); err != nil {
 		return err
 	}
@@ -204,17 +222,26 @@ func (l *memoryLease) AwaitAdmission(ctx context.Context) error {
 	timer := time.NewTimer(b.waitTimeout)
 	defer timer.Stop()
 	done := ctx.Done()
+	var lifeDone, parentDone <-chan struct{}
+	if scopes != nil {
+		lifeDone, parentDone = scopes.life.Done(), scopes.parent.Done()
+	}
 	for {
 		changed := b.changed
 		b.mu.Unlock()
 		select {
 		case <-done:
+		case <-lifeDone:
+		case <-parentDone:
 		case <-timer.C:
 		case <-changed:
 		}
 		b.mu.Lock()
 		if l.released {
 			return errCallReservation
+		}
+		if err := scopes.cancellation(); err != nil {
+			return err
 		}
 		if err := b.admissionErrorLocked(ctx); err != nil {
 			return err

@@ -39,12 +39,12 @@ func snapshotSources(load func() ([]Source, error), mode rpc.CorroborationMode) 
 }
 
 // NewHead captures fixed membership before validating and starting its stream.
-func NewHead(owner, setup context.Context, load func() ([]Source, error), p HeadSubscriptionPolicy, mode rpc.CorroborationMode) (*HeadSubscription, error) {
+func NewHead(owner, setup context.Context, load func() ([]Source, error), p HeadSubscriptionPolicy, mode rpc.CorroborationMode, resources Resources) (*HeadSubscription, error) {
 	sources, err := snapshotSources(load, mode)
 	if err != nil {
 		return nil, err
 	}
-	return startNewHeadSubscription(owner, setup, sources, p, mode)
+	return startNewHeadSubscriptionWithResources(owner, setup, sources, p, mode, resources)
 }
 
 func waitSubscriptionRetry(stop <-chan struct{}, ctx context.Context, delay time.Duration) bool {

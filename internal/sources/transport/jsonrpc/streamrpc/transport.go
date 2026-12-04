@@ -9,7 +9,6 @@ import (
 	"math/big"
 	"sync"
 
-	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/internal/sources/transport/jsonrpc/rpcwire"
 	"github.com/codermaybe/ethguard/rpc"
@@ -56,7 +55,7 @@ func (t *Transport) CallBounded(ctx context.Context, limit int64, method string,
 	if err := ctx.Err(); err != nil {
 		return rpc.Response{Exchange: rpc.Exchange{Cause: err}}
 	}
-	if limit <= 0 || limit > jsonsafe.MaxBodyBytes || t.responseLimit <= 0 || limit > t.responseLimit {
+	if limit <= 0 || limit > rpcwire.MaxBodyBytes || t.responseLimit <= 0 || limit > t.responseLimit {
 		return rpc.Response{Exchange: rpc.Exchange{Cause: fmt.Errorf("streamrpc: local response ceiling %d exceeds connection capability %d: %w", limit, t.responseLimit, transport.ErrBoundedReadUnsupported)}}
 	}
 	response, _ := t.callWithLimit(ctx, limit, method, args...)

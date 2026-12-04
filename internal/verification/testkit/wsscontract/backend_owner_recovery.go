@@ -145,7 +145,7 @@ func (b *BackendSuite) TestBackendPoolAndSubscriptionOwnerRecoverSocketCut(t *te
 			}
 			source := sources[0]
 			policy := subscription.HeadSubscriptionPolicy{MemoryBytes: 8 << 20, RetainedNodes: 16, MaxConcurrentRequests: 2, WireMessages: 8, WireBytes: 1 << 16, MaxMessageBytes: 1 << 14, RetryDelay: time.Millisecond, RequestTimeout: time.Second}
-			sub, err := subscription.NewHead(ctx, ctx, func() ([]subscription.Source, error) { return []subscription.Source{source}, nil }, policy, rpc.CorroborationForwarded)
+			sub, err := subscription.NewHead(ctx, ctx, func() ([]subscription.Source, error) { return []subscription.Source{source}, nil }, policy, rpc.CorroborationForwarded, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
