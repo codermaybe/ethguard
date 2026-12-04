@@ -109,6 +109,9 @@ type invocationState struct {
 	evaluation      *adjudication.Evaluation
 	aggregateErr    error
 	aggregateFaults []error
+	// localAggregationLimit can only be set by this invocation's full-field
+	// guards. A provider's arbitrary ErrMemoryBudget wrapper is not proof.
+	localAggregationLimit *adjudication.FieldAggregationLimitError
 }
 
 // resolverPolicy is the policy whose validity contract classifies answers
@@ -454,9 +457,16 @@ func (a *Aggregator) resolvePhase(state *invocationState, started time.Time) *ea
 	// Full diagnostics explicitly opt into retaining and flattening raw Core.
 	// Default extension votes wait for the resolver's final method verdicts.
 	if !state.forwarded() && a.fullCoreDiagnostics {
-		common, err := adjudication.AggregateFieldsWithCorroboration(state.observations(), state.invocation.Basis())
+		common, err := adjudication.AggregateFieldsWithLimits(state.observations(), state.invocation.Basis().Required(), state.limits.FieldAggregation)
 		if err != nil {
 			state.aggregateErr = err
+			if local, ok := err.(*adjudication.FieldAggregationLimitError); ok {
+				state.localAggregationLimit = local
+				if state.ctx.Err() != nil {
+					return a.unknownExit(state, started, state.ctx.Err(), scope)
+				}
+				return a.unknownExit(state, started, err, scope)
+			}
 		} else {
 			state.evaluation = &common
 			for _, m := range common.Malformed {
@@ -488,7 +498,9 @@ func (a *Aggregator) unknownExit(state *invocationState, started time.Time, reso
 	state.recordVerdicts(outcome.Verdicts)
 	decision.Sources, decision.SourceFaults, decision.Faults = outcome.Decision.Sources, outcome.Decision.SourceFaults, outcome.Decision.Faults
 	decision.Adjudication = rpc.Adjudication{Basis: state.invocation.Basis().Size(), Required: state.invocation.Basis().Required()}
-	if errors.Is(resolveErr, rpc.ErrInvalidCanonicalResult) || errors.Is(resolveErr, rpc.ErrInvalidOutcome) {
+	if state.localAggregationLimit != nil && state.ctx.Err() == nil {
+		decision.Adjudication.Reason = rpc.ReasonResourceLimit
+	} else if errors.Is(resolveErr, rpc.ErrInvalidCanonicalResult) || errors.Is(resolveErr, rpc.ErrInvalidOutcome) {
 		decision.Adjudication.Reason = rpc.ReasonInternalFailure
 	} else if state.ctx.Err() == nil && errors.Is(resolveErr, rpc.ErrMemoryBudget) {
 		for _, source := range state.sourceFacts() {
@@ -594,6 +606,20 @@ func (a *Aggregator) projectPhase(state *invocationState, started time.Time, dec
 		return decision, gateErr
 	}
 	defer scope.Close()
+	// Errors may still carry a formed Core. Check before all projection and
+	// initial delivery, including absent projectors and empty accepted fields.
+	if err := state.limits.FieldAggregation.CheckProjectionBytes(len(decision.Value)); err != nil {
+		state.localAggregationLimit = err.(*adjudication.FieldAggregationLimitError)
+		state.aggregateErr = err
+		if resolveErr != nil {
+			state.aggregateFaults = append(state.aggregateFaults, resolveErr)
+		}
+		if state.ctx.Err() != nil {
+			err = state.ctx.Err()
+		}
+		exit := a.unknownExit(state, started, err, scope)
+		return exit.decision, exit.err
+	}
 	if !state.forwarded() && !a.fullCoreDiagnostics && a.extensionClassifier(state) != nil {
 		samples := make([]adjudication.FieldSample, len(state.slots))
 		for i := range state.slots {

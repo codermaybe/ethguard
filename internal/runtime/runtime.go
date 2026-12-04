@@ -23,6 +23,9 @@ type Inputs struct {
 	// CallMemory is an explicit internal experiment; nil preserves ordinary
 	// construction. Build owns a copy of the supplied policy.
 	CallMemory *CallMemoryPolicy
+	// FullCoreDiagnostics is an internal opt-in. Controlled construction
+	// requires every configured workset to declare its complete extra work.
+	FullCoreDiagnostics bool
 }
 
 // Runtime owns the assembled execution graph for one client.
@@ -49,7 +52,7 @@ func Build(in Inputs) (*Runtime, error) {
 		return nil, fmt.Errorf("runtime: nil pool")
 	}
 	r := &Runtime{pool: in.Pool}
-	if err := r.initCallMemory(in.CallMemory); err != nil {
+	if err := r.initCallMemory(in.CallMemory, in.FullCoreDiagnostics); err != nil {
 		return nil, err
 	}
 	stage := NewReferenceStage(ReferenceStageConfig{
@@ -77,13 +80,18 @@ func Build(in Inputs) (*Runtime, error) {
 	r.corroboration = in.Corroboration
 	r.reference = NewReferenceService(stage, in.Corroboration)
 	r.collectTimeout = in.CollectTimeout
-	r.aggregator = read.New(in.Pool, in.Corroboration,
+	readOptions := []read.Option{
 		read.WithRecorder(in.Recorder),
 		read.WithProcessingGate(r.processing),
 		read.WithCollectTimeout(in.CollectTimeout),
 		read.WithReferenceStage(stage),
 		read.WithPlans(plans),
-		read.WithProjectors(projectors))
+		read.WithProjectors(projectors),
+	}
+	if in.FullCoreDiagnostics {
+		readOptions = append(readOptions, read.WithFullCoreDiagnostics())
+	}
+	r.aggregator = read.New(in.Pool, in.Corroboration, readOptions...)
 	if err := r.attachConnectionMemory(); err != nil {
 		return nil, err
 	}

@@ -145,6 +145,12 @@ func (a *Aggregator) aggregate(ctx context.Context, req rpc.Request, requireCorr
 		RecordRound(a.rec, started, req.Method, decision, err, nil, nil)
 		return decision, err
 	}
+	if err := a.checkFullDiagnosticsDeclaration(limits); err != nil {
+		n := a.pool.Len()
+		decision := rpc.Decision{Status: rpc.Unknown, Adjudication: rpc.Adjudication{Basis: n, Required: a.corrob.Required(n)}}
+		RecordRound(a.rec, started, req.Method, decision, err, nil, nil)
+		return decision, err
+	}
 	// Freeze the construction rule and member identities before preparation
 	// or any request. Health and scheduling cannot shrink this basis.
 	snap := a.corrob
@@ -195,6 +201,23 @@ func (a *Aggregator) aggregate(ctx context.Context, req rpc.Request, requireCorr
 		ref := state.reference.Clone()
 		value, err := plan.ProjectReference(ref)
 		decision := rpc.Decision{Status: ref.Status, Value: value, Reference: &ref, BlockRef: ref.Hash, Sources: ref.Sources, Adjudication: ref.Adjudication, Participants: ref.Participants, Support: ref.Support, Reject: ref.Reject, Faults: ref.Faults, SourceFaults: ref.SourceFaults, CollectionFaults: ref.CollectionFaults, Prepared: preparedRequest(req.Method, state.preparedJSON)}
+		if limitErr := state.limits.FieldAggregation.CheckProjectionBytes(len(value)); limitErr != nil {
+			// The reference remains corroborated evidence; the top-level
+			// projection formed no result and cannot retain supporter relations.
+			outcome := adjudication.UnassessedSources(decision.Sources)
+			decision.Sources = outcome.Decision.Sources
+			if err != nil {
+				decision.Faults = append(decision.Faults, err)
+			}
+			decision.Status, decision.Value = rpc.Unknown, nil
+			decision.Support, decision.Reject = nil, nil
+			decision.Adjudication = rpc.Adjudication{Basis: state.invocation.Basis().Size(), Required: state.invocation.Basis().Required(), Reason: rpc.ReasonResourceLimit}
+			decision.Faults = append(decision.Faults, limitErr)
+			err = limitErr
+			if state.ctx.Err() != nil {
+				err, decision.Adjudication.Reason = state.ctx.Err(), rpc.ReasonUnassessed
+			}
+		}
 		scope.Close()
 		RecordRound(a.rec, started, req.Method, decision, err, nil, nil)
 		return decision, err

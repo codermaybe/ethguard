@@ -123,7 +123,7 @@ func TestMemoryDuplexFleetFailureRollsBackAllAcquiredResidents(t *testing.T) {
 			policy.CapacityBytes = policy.BaselineBytes + policy.Duplex.ResidentBytes + 500
 		}
 		r := &Runtime{pool: p}
-		if err := r.initCallMemory(&policy); err != nil {
+		if err := r.initCallMemory(&policy, false); err != nil {
 			t.Fatal(err)
 		}
 		if err := r.attachConnectionMemory(); err == nil {

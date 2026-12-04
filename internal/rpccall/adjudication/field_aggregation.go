@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
@@ -49,6 +48,23 @@ type fieldCandidate struct {
 // field names, scalar kinds, method semantics, or whether a field is part of
 // a standard response.
 func AggregateFields(observations []rpc.Observation, quorum int) (Evaluation, error) {
+	return aggregateFields(observations, quorum, nil)
+}
+
+// AggregateFieldsWithLimits runs the same evaluator with a complete local
+// diagnostics declaration. Exhaustion returns no partial evaluation. A zero
+// declaration preserves AggregateFields behavior, including error ordering.
+func AggregateFieldsWithLimits(observations []rpc.Observation, quorum int, limits FieldAggregationLimits) (Evaluation, error) {
+	if err := limits.Validate(); err != nil {
+		return Evaluation{}, err
+	}
+	if limits == (FieldAggregationLimits{}) {
+		return aggregateFields(observations, quorum, nil)
+	}
+	return aggregateFields(observations, quorum, &fieldAggregationUsage{limits: limits})
+}
+
+func aggregateFields(observations []rpc.Observation, quorum int, usage *fieldAggregationUsage) (Evaluation, error) {
 	if quorum <= 0 {
 		return Evaluation{}, fmt.Errorf("rpc: observation quorum must be positive")
 	}
@@ -80,6 +96,9 @@ func AggregateFields(observations []rpc.Observation, quorum int) (Evaluation, er
 				// still owns its source slice and receives this source's vote.
 				for _, byValue := range groups {
 					for _, item := range byValue {
+						if err := usage.visit(nil, true); err != nil {
+							return Evaluation{}, err
+						}
 						item.sources = append(item.sources, observation.Source)
 					}
 				}
@@ -95,7 +114,9 @@ func AggregateFields(observations []rpc.Observation, quorum int) (Evaluation, er
 			result.Malformed = append(result.Malformed, MalformedSource{Source: observation.Source, Err: err})
 			continue
 		}
-		collectFieldCandidates("", value, observation.Source, groups)
+		if err := collectFieldCandidates("", value, observation.Source, groups, usage); err != nil {
+			return Evaluation{}, err
+		}
 	}
 
 	if len(groups) == 0 && len(result.Malformed) > 0 {
@@ -202,22 +223,37 @@ func decodeObservedJSON(raw []byte) (any, error) {
 // collectFieldCandidates consumes a completely validated tree. Each candidate
 // owns the bytes returned by json.Marshal and its source slice; both can be
 // transferred to the delivered observation without another copy.
-func collectFieldCandidates(path string, value any, source rpc.SourceRef, groups map[string]map[string]*fieldCandidate) {
+func collectFieldCandidates(path string, value any, source rpc.SourceRef, groups map[string]map[string]*fieldCandidate, usage *fieldAggregationUsage) error {
 	switch current := value.(type) {
 	case map[string]any:
 		if len(current) != 0 {
 			for key, item := range current {
-				collectFieldCandidates(joinJSONPointer(path, key), item, source, groups)
+				child, err := usage.join(path, key)
+				if err != nil {
+					return err
+				}
+				if err := collectFieldCandidates(child, item, source, groups, usage); err != nil {
+					return err
+				}
 			}
-			return
+			return nil
 		}
 	case []any:
 		if len(current) != 0 {
 			for index, item := range current {
-				collectFieldCandidates(joinJSONPointer(path, strconv.Itoa(index)), item, source, groups)
+				child, err := usage.joinIndex(path, index)
+				if err != nil {
+					return err
+				}
+				if err := collectFieldCandidates(child, item, source, groups, usage); err != nil {
+					return err
+				}
 			}
-			return
+			return nil
 		}
+	}
+	if err := usage.visit(value, false); err != nil {
+		return err
 	}
 	raw := mustMarshal(value)
 	valueKey := string(raw)
@@ -232,6 +268,7 @@ func collectFieldCandidates(path string, value any, source rpc.SourceRef, groups
 		byValue[valueKey] = item
 	}
 	item.sources = append(item.sources, source)
+	return nil
 }
 
 func joinJSONPointer(path, token string) string {

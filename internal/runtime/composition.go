@@ -40,6 +40,9 @@ type Composition struct {
 	// CallMemory is available only to internal construction experiments.
 	// Public client configuration never exposes these uncalibrated values.
 	CallMemory *CallMemoryPolicy
+	// FullCoreDiagnostics is an internal diagnostic mode. A controlled
+	// runtime also requires explicit limits in each configured workset.
+	FullCoreDiagnostics bool
 }
 
 // Compose assembles one client runtime from business configuration: the
@@ -135,11 +138,12 @@ func Compose(in Composition) (_ *Runtime, err error) {
 	}
 
 	bundle, err := Build(Inputs{
-		Pool:           rpcPool,
-		Recorder:       in.Recorder,
-		CollectTimeout: in.CollectTimeout,
-		Corroboration:  corrob,
-		CallMemory:     in.CallMemory,
+		Pool:                rpcPool,
+		Recorder:            in.Recorder,
+		CollectTimeout:      in.CollectTimeout,
+		Corroboration:       corrob,
+		CallMemory:          in.CallMemory,
+		FullCoreDiagnostics: in.FullCoreDiagnostics,
 	})
 	if err != nil {
 		return nil, err

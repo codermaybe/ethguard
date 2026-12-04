@@ -238,9 +238,11 @@ Local 和 pending 按冻结顺序首个可用来源选择；在该来源之前�
 - sourcecapture 使用 §4.1 的有限可选额度 E，单调用再受其已有策略限制。先满足必需业务准入，再非阻塞尝试留证；不足可截断至零并记录 Truncated/丢弃数，不失败业务。E 覆盖留存及交付复制；同一配置下关闭、开启、填满 capture 的必需业务准入与裁决应一致。
 - **根证据授权**。内部显式策略已支持已接线 native 读取的 WithResult/WithSourceEvidence。完整 A 后至多一次准备 E，collector 的确切指针绑定本根；consumeCall 显式传入 ReceiveLimits，read 在构造 invocation 前复核，bounded reference 再核对 context、声明和 invocation。外来 collector 及长期策略预填 collector 不构成额度凭证，拒绝时不向它写材料。E 为零或已满时只建固定零留存壳，保留原 Limit，逻辑 Record 仅计一次 Dropped/Truncated，不改业务。
 - **内部证据金额**。唯一 checked 公式由 sourcecapture 提供：令 R=256、I=64KiB、M=4KiB、U=min(BudgetBytes,R×(I+6M))、J=min(U,I)，SR/SF 为两类记录壳大小，B=R×(SR+SF)+2R×max(SR,SF)，则 E=2×(3U+B)+64J+64KiB。三代 payload、固定 collector backing 和两代交付壳在根退出前共存；两类数组只在首次实际留存时分配，容量各为256，有效总数不超过256。2倍分配、64倍解析和64KiB暂存是显式实验 allowance，仍须 R9/V2 标定，不能当作实际堆或 RSS 上界。
-- 完整 Core 诊断显式 opt-in，在根调用一次预留中加入其工作集与输出需求；不支持或放不下时发网前拒绝，不提供绕过总额的兼容旁路。
+- **完整 Core 诊断已接入内部显式策略**。`FullCoreDiagnostics` 必须与各已配置档位的 `FieldAggregationLimits` 一致；五项分别限制累计路径构造字节、叶子次数、编码值字节、来源引用追加数及最终投影字节。全零表示没有声明，部分声明、整数/backing 溢出和超过共享 JSON 正文上限的投影声明在构造期拒绝；legacy Quantity 不支持 full。没有公开诊断调参字段。
+- adjudication 拥有唯一 `FieldAggregationWorksetBytes`，根一次完整 A、fast 分类、基本调用下限及订阅最大单轮均消费同一金额；raw 基数取响应与累计留存上限的较大者，不在执行途中升级。金额覆盖原始正文、decode 树、重复和中间路径、map/候选/source backing、规范化及交付复制，系数仍是待 R9/V2 标定的实验 allowance，不是 heap/RSS 硬界。
+- `AggregateFieldsWithLimits` 与原入口共享唯一算法。路径转义/拼接、叶子 marshal/map 和 source append 均先检查；identical 快路追加仍计数。最终 Core 在 projector 前检查，包含 reference 提前返回及错误路径。运行期本地耗尽终止成功交付为 Unknown/ReasonResourceLimit，保留 N/Q、Prepared、Reference 和真实来源事实，不增加 provider 故障；投影失败撤销顶层投票关系，保留已形成的独立 Reference 证据。默认有限扩展的截断仍可保业务成功。
 - **受控交付顺序**。WithResult 的完整复制属于根交付；必要 Snapshot 和 capture 独立副本完成后释放 D，再做一次最终取消检查，最后 publishOwned 只转移所有权。即使业务体已经取消，也在原 A/E 仍持有时用 WithoutCancel 借同一 D 完成必要复制，不申请新 A/E 或继续业务。取消同时清零业务返回值和两份 Decision 的 Value/Status/Reason，保留已经形成的事实。受控复制仅直接识别 RevertError 并隔离其可变数据，不调用未知错误的 As/Is/Unwrap/Error。清除私有 collector 引用后才退款，Close 不代退。普通 Clone/交付保持既有行为；调用前句柄创建和调用后 Result() 再次复制属于调用方使用已交付结果。
-- 留证复制在已有或短 D 段内执行；错误文本和任意回调在 D 外。依赖 Outside 返回后复用原 scope，网络失败不等于恢复 D 失败；可选记录等待 D 时取消只记 Drop，不改业务错误或健康。完整 Core 仍由 R7b 单独接线，不能由 capture 成功推断已经支持。
+- 留证复制在已有或短 D 段内执行；错误文本和任意回调在 D 外。依赖 Outside 返回后复用原 scope，网络失败不等于恢复 D 失败；可选记录等待 D 时取消只记 Drop，不改业务错误或健康。完整 Core 与 capture 的各自限额和验收不能互相替代。
 - 早停冻结裁决证据；sourcecapture 是实际发生的原始轨迹，允许在其限额内记录取消期间的迟到材料，但不得回流本轮裁决。阶段旁路钩子随 capture 接入收口，不新建第二条业务流程。
 - 交付给调用方的结果退出 Client 预留；库内交付前复制与仍被持有的原体必须有归属。普通调用不新增 Release。
 
@@ -269,7 +271,7 @@ LastObservation 只在形成方法观察时替换：Accepted/ConflictingCandidat
 
 Step 1b 只允许内部模式下已验收的 HTTP 读取组合；未支持传输、方法、入口或诊断在任何拨号/链验证/参考/业务请求前拒绝。路径扩围须显式登记，不以一个 ChainID 小闭环代表所有 HTTP 读已完成。全路径闭合前不公开总预算配置。
 
-**当前实现检查点 `64e8a9b3`** 仅验收 native ChainID 的整次根预留生命周期和双接收上限接线：覆盖真实 HTTP 单源/多源、排队/取消、typed 后最终提交、同步回调 Close 及实际退出归零。没有生产默认金额，未完成本节的完整 §5.2 矩阵、共享 D 或峰值验收。当前准入前的 operationContext/owner 回调元数据仍可能出现超过获准名额的短暂高水位；后续收敛不能重置调用原有总 deadline。测试范围和接续任务见路线图，不以局部接线替代整个 Step 1b 放行条件。 后续未提交工作树已通过 Strict/canonical 与 eth_call 双维资源裁决切片验收，以及普通 capture 完整观察/早停隔离回归；这些不扩大 native ChainID 之外的根准入能力。
+**历史首片检查点 `64e8a9b3`** 仅验收 native ChainID 的整次根预留生命周期和双接收上限接线：覆盖真实 HTTP 单源/多源、排队/取消、typed 后最终提交、同步回调 Close 及实际退出归零。没有生产默认金额，未完成本节的完整 §5.2 矩阵、共享 D 或峰值验收。当前准入前的 operationContext/owner 回调元数据仍可能出现超过获准名额的短暂高水位；后续收敛不能重置调用原有总 deadline。测试范围和接续任务见路线图，不以局部接线替代整个 Step 1b 放行条件。 后续未提交工作树已通过 Strict/canonical 与 eth_call 双维资源裁决切片验收，以及普通 capture 完整观察/早停隔离回归；这些不扩大 native ChainID 之外的根准入能力。
 
 **共同验收**：并发两个准备中的调用无额度升级等待环；入口/队列拒入零发网；参考拒绝保留已形成事实；AAAA+local / AAAB+local 的 Majority/Unanimity 与 eth_call 两维严格按 §5.2；HTTP 等头/读 body、重处理等待、依赖挂起和双工提交前后取消均清理；没有 ctx 截止时间时仍具备受控传输退出路径。结果成立不能提前退款，最终实际调用预留归零；Close 后按 §3.3 等待真实清理，再确认全部归属完成释放。
 

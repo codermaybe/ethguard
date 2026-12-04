@@ -92,6 +92,8 @@ Head主锁串行拥有来源 SourceEpoch／attempt 代次的准入与退休、�
 
 显式内存策略通过 `subscription.Resources/PreparedRound/Round` 注入 Client 的同一 A/R/D，接口归订阅，实现在 runtime；来源继承本轮限额，经 pool 返回完整 `rpc.Response`。client 在状态/桥接登记前取得有限 setup entry，建流 R 成功后交接。Head 通知和恢复拉取使用完整轮次 A，取消后的有界退订使用建流时已有的每源 R 控制工作区。局部预算同时满足 producer 已退出与持有清零才释放全局 R；FIFO 及外移审计可继续持有。typed Head 投影在源事件退款前完成，其新增壳额度在发布前取得。streamrpc 仅依赖 wire codec 和中立 transport/rpc，通用 JSON 安全限额由 rpcwire 引用单一来源。Logs/Receipts 在同一 setup entry 下以 A/D 检查原 filter，组合 Head+内容 R 成立后才启动。订阅拥有唯一 ContentResourceSpecs 标量公式；runtime 复用它确定最大单轮。block/receipt/header/resolve 分轮使用 A，留存产物先交局部 R，resolve 独立取 A/D；两个局部 owner 均退休且持有清零才归还组合 R。局部容量和取消原因同锁提交。
 
+完整 Core 诊断的五项标量限制、路径/值/source-reference 前置检查及唯一额外金额由 `internal/rpccall/adjudication` 拥有，原入口与受限入口共用同一算法。runtime 校验 full 声明并将完整金额加入根 A、fast 分类与订阅最大单轮；read 传递声明，在 projector 前检查最终 Core，把本地耗尽与 provider 事实分开。sourcecapture 继续独立拥有可选材料的 E 金额与留存，client 负责同 A/E/D 内的必要复制和最终所有权交付。
+
 ### 响应事实与裁定的模块归属（2026-11-21，已验收）
 
 公开诊断首选无网络I/O的`Client.Status()`，包含来源健康和有界订阅摘要。底层诊断还提供`Client.Sources()` 的 `SourceSnapshot{Source rpc.SourceRef, Health observe.HealthSnapshot}` 值快照与 `Client.Sample(ctx, method, params...)` 原始采样进入。`HealthSnapshot` 的定义属于 `observe`，pool 只生产该数据。`Sample` 复用 client lifecycle、单次参数冻结及 Collect 的来源顺序、eligibility/健康和默认 latest-tip gate，使用单次调用的总context边界，无期限时应用内部有限默认；完整返回 `rpc.Observation.Response` 与 Attempted/Source，Evidence 为空，不做 reference、admit 或裁决，也不经过限额 capture。收集错误与已有 observation 一同返回；响应可变字节由调用方独占。soak 的 deep-dive 保持第二轮真实请求与 Normalize 聚类。公开 API 不暴露 pool/source 执行句柄；pool 唯一生产工厂为 `NewWithMembers`。

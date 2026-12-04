@@ -107,7 +107,7 @@ type CallMemoryUsage struct {
 var errCallMemoryUnsupported = fmt.Errorf("runtime: call shape is not supported by the internal memory policy: %w", rpc.ErrInvalidRequest)
 var errCallReservation = fmt.Errorf("runtime: call requires its own live unused reservation: %w", rpc.ErrInvalidRequest)
 
-func (r *Runtime) initCallMemory(policy *CallMemoryPolicy) error {
+func (r *Runtime) initCallMemory(policy *CallMemoryPolicy, fullCoreDiagnostics bool) error {
 	if policy == nil {
 		return nil
 	}
@@ -120,6 +120,9 @@ func (r *Runtime) initCallMemory(policy *CallMemoryPolicy) error {
 	}
 	owned.legacyQuantity = false
 	if owned.Quantity != (QuantityWorkset{}) {
+		if fullCoreDiagnostics {
+			return fmt.Errorf("runtime: full diagnostics require explicit worksets, not legacy Quantity: %w", rpc.ErrInvalidRequest)
+		}
 		if owned.Small != (Workset{}) {
 			return fmt.Errorf("runtime: Quantity and Small policies are mutually exclusive: %w", rpc.ErrInvalidRequest)
 		}
@@ -153,6 +156,9 @@ func (r *Runtime) initCallMemory(policy *CallMemoryPolicy) error {
 			continue
 		}
 		configured = true
+		if fullCoreDiagnostics != (work.Limits.FieldAggregation != (adjudication.FieldAggregationLimits{})) {
+			return fmt.Errorf("runtime: full diagnostics mode and workset declaration must match: %w", rpc.ErrInvalidRequest)
+		}
 		if err := validateWorkset(work, owned.legacyQuantity && class == 0); err != nil {
 			return err
 		}
@@ -177,6 +183,9 @@ func (r *Runtime) initCallMemory(policy *CallMemoryPolicy) error {
 
 func validateWorkset(work Workset, legacy bool) error {
 	limits := work.Limits
+	if err := limits.FieldAggregation.Validate(); err != nil {
+		return err
+	}
 	if limits.EvidenceCollector != nil {
 		return fmt.Errorf("runtime: workset cannot preauthorize an evidence collector: %w", rpc.ErrInvalidRequest)
 	}
@@ -198,7 +207,21 @@ func validateWorkset(work Workset, legacy bool) error {
 }
 
 func worksetBytes(work Workset, members int) (uint64, error) {
-	return quantityWorksetBytes(QuantityWorkset{FixedBytes: work.FixedBytes, PerMemberBytes: work.PerMemberBytes}, members)
+	base, err := quantityWorksetBytes(QuantityWorkset{FixedBytes: work.FixedBytes, PerMemberBytes: work.PerMemberBytes}, members)
+	if err != nil {
+		return 0, err
+	}
+	// A source-local custom read can retain a composite response larger than
+	// one wire response. The sole diagnostic formula covers that complete
+	// observation and the independently declared projection input.
+	diagnostics, err := adjudication.FieldAggregationWorksetBytes(work.Limits.FieldAggregation, members, max(work.Limits.ResponseLimit, work.Limits.MaxRetainedResponseBytes))
+	if err != nil {
+		return 0, err
+	}
+	if diagnostics > math.MaxUint64-base {
+		return 0, fmt.Errorf("runtime: complete diagnostic workset overflows: %w", rpc.ErrInvalidRequest)
+	}
+	return base + diagnostics, nil
 }
 
 func (r *Runtime) methodWorkset(class adjudication.WorkloadClass) (Workset, bool) {
