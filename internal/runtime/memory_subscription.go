@@ -20,7 +20,7 @@ import (
 // SubscriptionResources supplies the same total ledger and processing gate to
 // subscription work. No credential or budget is transported through context.
 func (r *Runtime) SubscriptionResources() sub.Resources {
-	if r.callMemory == nil {
+	if !r.CallMemoryEnabled() {
 		return nil
 	}
 	return &subscriptionResources{owner: r}
@@ -47,7 +47,7 @@ type subscriptionSetup struct {
 // ownership or source snapshots are allocated. Resident admission transfers
 // that entry to the stream owner before any producer starts; it holds no A.
 func (r *Runtime) BeginSubscriptionSetup(ctx context.Context, policy sub.HeadSubscriptionPolicy) (sub.Resources, func(), error) {
-	if r.callMemory == nil {
+	if !r.CallMemoryEnabled() {
 		return nil, func() {}, nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -79,7 +79,7 @@ func (r *Runtime) headSubscriptionSetupAmount(policy sub.HeadSubscriptionPolicy)
 // for every later round. The same entry also covers filter preparation; the
 // explicit Heavy workset declares native input freezing and its overlap.
 func (r *Runtime) BeginContentSubscriptionSetup(ctx context.Context, policy sub.HeadSubscriptionPolicy, maxResponseBytes uint64) (sub.Resources, func(), error) {
-	if r.callMemory == nil {
+	if !r.CallMemoryEnabled() {
 		return nil, func() {}, nil
 	}
 	if err := ctx.Err(); err != nil {

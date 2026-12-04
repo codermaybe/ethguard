@@ -93,7 +93,7 @@ func minimumDuplexResident(policy DuplexMemoryPolicy) (uint64, error) {
 // the complete fixed duplex fleet without dialing, then atomically transfers
 // release ownership to pool. A failed construction returns every acquired R.
 func (r *Runtime) attachConnectionMemory() error {
-	if r.callPolicy == nil || r.callPolicy.Duplex == (DuplexMemoryPolicy{}) {
+	if !r.CallMemoryEnabled() || r.callPolicy == nil || r.callPolicy.Duplex == (DuplexMemoryPolicy{}) {
 		return nil
 	}
 	policy := r.callPolicy.Duplex

@@ -24,7 +24,7 @@ var errResidentReservation = fmt.Errorf("runtime: resident requires a live reser
 // Every admission preserves the largest round of all live owners and at least
 // one executable configured basic call. Ordinary mode has no reservation.
 func (r *Runtime) TryAcquireResident(ctx context.Context, bytes, maxRound uint64) (*ResidentReservation, error) {
-	if r.callMemory == nil {
+	if !r.CallMemoryEnabled() {
 		return nil, nil
 	}
 	b := r.callMemory
@@ -37,10 +37,12 @@ func (r *Runtime) TryAcquireResident(ctx context.Context, bytes, maxRound uint64
 		return nil, errResidentReservation
 	}
 	if len(b.residents) >= b.maxResidents {
+		b.recordMemoryRejectionLocked(memoryRejectResident, nil)
 		return nil, fmt.Errorf("runtime resident owner limit reached: %w", rpc.ErrMemoryBudget)
 	}
 	state := residentState{bytes: bytes, maxRound: maxRound}
 	if err := b.checkResidentLocked(nil, state); err != nil {
+		b.recordMemoryRejectionLocked(memoryRejectResident, err)
 		return nil, err
 	}
 	reservation := &ResidentReservation{budget: b}
@@ -48,7 +50,7 @@ func (r *Runtime) TryAcquireResident(ctx context.Context, bytes, maxRound uint64
 		b.residents = make(map[*ResidentReservation]residentState)
 	}
 	b.residents[reservation] = state
-	b.residentUsed += bytes
+	b.addMemoryLocked(ObservationResident, bytes)
 	b.notifyLocked()
 	return reservation, nil
 }
@@ -73,10 +75,12 @@ func (s *ResidentReservation) Resize(ctx context.Context, bytes, maxRound uint64
 	}
 	state := residentState{bytes: bytes, maxRound: maxRound}
 	if err := b.checkResidentLocked(s, state); err != nil {
+		b.recordMemoryRejectionLocked(memoryRejectResident, err)
 		return err
 	}
 	b.residents[s] = state
 	b.residentUsed = b.residentUsed - old.bytes + bytes
+	b.updateMemoryPeaksLocked()
 	b.notifyLocked()
 	return nil
 }
@@ -95,7 +99,7 @@ func (s *ResidentReservation) Release() {
 		return
 	}
 	delete(b.residents, s)
-	b.residentUsed -= state.bytes
+	b.removeMemoryLocked(ObservationResident, state.bytes)
 	b.notifyLocked()
 }
 

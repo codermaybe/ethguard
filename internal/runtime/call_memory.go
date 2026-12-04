@@ -97,9 +97,9 @@ type CallReservation struct {
 
 // CallMemoryUsage is an internal observation of reserved amounts, not an
 // estimate of currently live Go allocations. ReservedBytes describes A;
-// CallCapacityBytes is C-B-E-R before subtracting A. TotalReservedBytes is
-// B+E+R+A: optional live EvidenceReservedBytes is already within the static E
-// ceiling and is not charged twice. Close retains the fixed B/E charges.
+// CallCapacityBytes is C-B-E-R before subtracting A in enforcement, zero in
+// observation. TotalReservedBytes is B+max(Edecl,Eactual)+R+A: optional live
+// evidence is never charged twice. Close retains the fixed B/E charges.
 type CallMemoryUsage struct {
 	ReservedBytes, PeakReservedBytes uint64
 	CapacityBytes, BaselineBytes     uint64
@@ -267,8 +267,10 @@ func quantityWorksetBytes(work QuantityWorkset, members int) (uint64, error) {
 }
 
 // CallMemoryEnabled reports whether this runtime uses the explicit internal
-// experiment. Ordinary construction leaves the policy absent.
-func (r *Runtime) CallMemoryEnabled() bool { return r.callMemory != nil }
+// enforcement mode. An observation ledger never grants execution rights.
+func (r *Runtime) CallMemoryEnabled() bool {
+	return r != nil && r.callMemory != nil && r.callMemory.mode == memoryEnforce
+}
 
 // BeginCall checks the root and method declaration and the entire fleet before
 // waiting for a whole-call reservation. A rejection carries only fixed N/Q and
@@ -301,7 +303,7 @@ func (r *Runtime) BeginCallEntry(ctx context.Context, entry CallEntry, method st
 }
 
 func (r *Runtime) beginCallEntry(ctx context.Context, entry CallEntry, method string, adapter AdapterOutput) (*CallReservation, rpc.Decision, error) {
-	if r.callMemory == nil {
+	if !r.CallMemoryEnabled() {
 		return nil, rpc.Decision{}, nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -331,6 +333,7 @@ func (r *Runtime) beginCallEntry(ctx context.Context, entry CallEntry, method st
 			return nil, r.callRejection(err), err
 		}
 		if amount < minimum {
+			r.recordMemoryShapeRejection()
 			err := fmt.Errorf("runtime: Heavy workset is below the raw sample minimum: %w", rpc.ErrMemoryBudget)
 			return nil, r.callRejection(err), err
 		}
@@ -341,6 +344,7 @@ func (r *Runtime) beginCallEntry(ctx context.Context, entry CallEntry, method st
 			return nil, r.callRejection(err), err
 		}
 		if amount < minimum {
+			r.recordMemoryShapeRejection()
 			err := fmt.Errorf("runtime: Heavy workset is below the broadcast minimum: %w", rpc.ErrMemoryBudget)
 			return nil, r.callRejection(err), err
 		}
@@ -412,7 +416,7 @@ func (s *CallReservation) AwaitAdmission(ctx context.Context) (rpc.Decision, err
 	if s == nil {
 		return rpc.Decision{}, nil
 	}
-	if s.owner == nil || s.lease == nil || s.owner.callMemory == nil || s.lease.budget != s.owner.callMemory {
+	if s.owner == nil || s.lease == nil || !s.owner.CallMemoryEnabled() || s.lease.budget != s.owner.callMemory {
 		return rpc.Decision{}, errCallReservation
 	}
 	if s.session != nil {
@@ -444,7 +448,7 @@ func (r *Runtime) consumeCall(ctx context.Context, req rpc.Request, reservation 
 // lock that owns admission and one-shot consumption. Raw Sample and Broadcast
 // perform their mandatory input check after this gate, before any snapshot.
 func (r *Runtime) consumeEntry(ctx context.Context, req rpc.Request, reservation *CallReservation, entry CallEntry) (read.ReceiveLimits, error) {
-	if r.callMemory == nil {
+	if !r.CallMemoryEnabled() {
 		if reservation != nil {
 			return read.ReceiveLimits{}, errCallReservation
 		}
@@ -492,7 +496,7 @@ func (s *CallReservation) CheckInput(method string, params []any, auxiliary ...a
 	if s == nil {
 		return rpc.Decision{}, nil
 	}
-	if s.lease == nil || s.owner == nil || s.owner.callMemory == nil || s.lease.budget != s.owner.callMemory {
+	if s.lease == nil || s.owner == nil || !s.owner.CallMemoryEnabled() || s.lease.budget != s.owner.callMemory {
 		return rpc.Decision{}, errCallReservation
 	}
 	b := s.lease.budget
@@ -546,6 +550,9 @@ func (s *CallReservation) CheckInput(method string, params []any, auxiliary ...a
 		err = errCallReservation
 	}
 	if err != nil {
+		if errors.Is(err, rpc.ErrMemoryBudget) {
+			s.owner.recordMemoryShapeRejection()
+		}
 		return s.owner.callRejection(err), err
 	}
 	b.mu.Lock()
@@ -562,7 +569,7 @@ func (s *CallReservation) CheckInput(method string, params []any, auxiliary ...a
 // Insufficient optional capacity is not a business failure. The amount covers
 // retained evidence and its delivery overlap until the root's final Release.
 func (s *CallReservation) TryReserveEvidence(bytes uint64) (bool, error) {
-	if s == nil || s.owner == nil || s.lease == nil || s.owner.callMemory == nil || s.lease.budget != s.owner.callMemory {
+	if s == nil || s.owner == nil || s.lease == nil || !s.owner.CallMemoryEnabled() || s.lease.budget != s.owner.callMemory {
 		return false, errCallReservation
 	}
 	b := s.lease.budget
@@ -585,7 +592,7 @@ func (s *CallReservation) tryReserveEvidenceLocked(bytes uint64) (bool, error) {
 	if bytes > b.evidenceLimit-b.evidenceUsed {
 		return false, nil
 	}
-	b.evidenceUsed += bytes
+	b.addMemoryLocked(ObservationEvidence, bytes)
 	l.evidenceBytes = bytes
 	return true, nil
 }

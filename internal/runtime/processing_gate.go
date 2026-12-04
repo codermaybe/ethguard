@@ -60,7 +60,7 @@ func (s *CallReservation) AcquireProcessing(ctx context.Context) (func(), error)
 	if s == nil {
 		return func() {}, nil
 	}
-	if s.owner == nil || s.lease == nil || s.owner.callMemory == nil || s.lease.budget != s.owner.callMemory || s.owner.processing == nil {
+	if s.owner == nil || s.lease == nil || !s.owner.CallMemoryEnabled() || s.lease.budget != s.owner.callMemory || s.owner.processing == nil {
 		return nil, errCallReservation
 	}
 	if s.session != nil {

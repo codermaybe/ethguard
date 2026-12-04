@@ -22,6 +22,8 @@ import (
 // the full reservation after cleanup or delivery. All state belongs to mu.
 type memoryBudget struct {
 	mu                      sync.Mutex
+	mode                    memoryMode
+	metrics                 memoryMetrics
 	limit, used, peak       uint64
 	baseline, evidenceLimit uint64
 	evidenceUsed            uint64
@@ -110,7 +112,8 @@ func newMemoryBudget(limits memoryBudgetLimits) (*memoryBudget, error) {
 			return nil, fmt.Errorf("runtime fast admission requires positive queue shares for both classes, or both queues disabled")
 		}
 	}
-	return &memoryBudget{
+	b := &memoryBudget{
+		mode:  memoryEnforce,
 		limit: limits.callBytes, maxEntries: limits.callEntries,
 		baseline: limits.baselineBytes, evidenceLimit: limits.evidenceBytes,
 		maxResidents: limits.maxResidents, maxWaiters: limits.callWaiters,
@@ -118,7 +121,9 @@ func newMemoryBudget(limits memoryBudgetLimits) (*memoryBudget, error) {
 		fastMaxBytes: limits.fastMaxBytes, fastBytes: limits.fastBytes,
 		maxFastEntries: limits.fastEntries, maxFastWaiters: limits.fastWaiters,
 		changed: make(chan struct{}),
-	}, nil
+	}
+	b.updateMemoryPeaksLocked()
+	return b, nil
 }
 
 // AcquireCall is the direct internal entry: it acquires an entry and then the
@@ -151,7 +156,14 @@ func (b *memoryBudget) AcquireEntry(ctx context.Context, bytes uint64) (*memoryL
 func (b *memoryBudget) acquireEntry(ctx context.Context, bytes uint64, scopes *subscriptionAdmission) (_ *memoryLease, err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	defer func() { err = scopes.commit(err) }()
+	var rejection memoryRejection
+	defer func() {
+		err = scopes.commit(err)
+		b.recordMemoryRejectionLocked(rejection, err)
+	}()
+	if b.mode != memoryEnforce {
+		return nil, errCallReservation
+	}
 	if err := scopes.cancellation(); err != nil {
 		return nil, err
 	}
@@ -159,13 +171,16 @@ func (b *memoryBudget) acquireEntry(ctx context.Context, bytes uint64, scopes *s
 		return nil, err
 	}
 	if !b.canEverFit(bytes) {
+		rejection = memoryRejectCapacity
 		return nil, b.callCapacityError(bytes)
 	}
 	if !b.entryAvailableLocked(bytes) {
+		rejection = memoryRejectEntries
 		return nil, errMemoryEntryFull
 	}
 	queue, maxWaiters := b.queueFor(bytes)
 	if (queue.Len() != 0 || !b.canReserveLocked(bytes)) && queue.Len() >= maxWaiters {
+		rejection = memoryRejectQueue
 		return nil, errMemoryWaitQueueFull
 	}
 	b.addEntryLocked(bytes)
@@ -195,7 +210,14 @@ func (l *memoryLease) awaitAdmissionFor(ctx context.Context, scopes *subscriptio
 	defer b.mu.Unlock()
 	// This defer runs before unlocking, including after queue removal. A later
 	// request timeout cannot rewrite this committed subscription admission cause.
-	defer func() { err = scopes.commit(err) }()
+	var rejection memoryRejection
+	defer func() {
+		err = scopes.commit(err)
+		b.recordMemoryRejectionLocked(rejection, err)
+	}()
+	if b.mode != memoryEnforce {
+		return errCallReservation
+	}
 	if !l.admissionLiveLocked(session, round) || l.bytes != 0 {
 		return errCallReservation
 	}
@@ -217,6 +239,7 @@ func (l *memoryLease) awaitAdmissionFor(ctx context.Context, scopes *subscriptio
 		return err
 	}
 	if !b.canEverFit(l.requested) {
+		rejection = memoryRejectCapacity
 		return b.callCapacityError(l.requested)
 	}
 	queue, maxWaiters := b.queueFor(l.requested)
@@ -225,13 +248,19 @@ func (l *memoryLease) awaitAdmissionFor(ctx context.Context, scopes *subscriptio
 		return nil
 	}
 	if queue.Len() >= maxWaiters {
+		rejection = memoryRejectQueue
 		return errMemoryWaitQueueFull
 	}
 	// The existing entry already owns lifecycle metadata. Queue metadata and
 	// its timer are allocated only after the queue's own bound is checked.
 	waiter := queue.PushBack(nil)
+	waitStarted := time.Now()
+	b.addMemoryCounterLocked(&b.metrics.waitCount, 1)
 	b.peakWaiters = max(b.peakWaiters, b.waiters.Len()+b.fastQueue.Len())
 	defer func() {
+		elapsed := uint64(max(time.Since(waitStarted), 0))
+		b.addMemoryCounterLocked(&b.metrics.waitTotal, elapsed)
+		b.metrics.waitMax = max(b.metrics.waitMax, elapsed)
 		queue.Remove(waiter)
 		b.notifyLocked()
 	}()
@@ -273,9 +302,11 @@ func (l *memoryLease) awaitAdmissionFor(ctx context.Context, scopes *subscriptio
 		// Available capacity cannot bypass an expired queue deadline, even
 		// when the release notification and the timer are ready together.
 		if !time.Now().Before(deadline) {
+			rejection = memoryRejectWaitTimeout
 			return errMemoryWaitTimeout
 		}
 		if !b.canEverFit(l.requested) {
+			rejection = memoryRejectCapacity
 			return b.callCapacityError(l.requested)
 		}
 		if queue.Front() == waiter && b.reserveLocked(l.requested) {
@@ -334,6 +365,9 @@ func (b *memoryBudget) callCapacityError(bytes uint64) error {
 // The immutable baseline and evidence ceiling are charged even while their
 // optional live usage is zero. Residents only change this same shared total.
 func (b *memoryBudget) callCapacityLocked() uint64 {
+	if b.mode != memoryEnforce {
+		return 0
+	}
 	return b.limit - b.baseline - b.evidenceLimit - b.residentUsed
 }
 
@@ -390,11 +424,10 @@ func (b *memoryBudget) reserveLocked(bytes uint64) bool {
 	if !b.canReserveLocked(bytes) {
 		return false
 	}
-	b.used += bytes
+	b.addMemoryLocked(ObservationActive, bytes)
 	if b.isFast(bytes) {
 		b.fastUsed += bytes
 	}
-	b.peak = max(b.peak, b.used)
 	return true
 }
 
@@ -406,11 +439,12 @@ func (b *memoryBudget) notifyLocked() {
 func (b *memoryBudget) snapshot() memoryBudgetSnapshot {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	total, _ := b.totalMemoryLocked()
 	return memoryBudgetSnapshot{
 		limit: b.limit, used: b.used, peak: b.peak,
 		baseline: b.baseline, evidenceLimit: b.evidenceLimit, evidenceUsed: b.evidenceUsed,
 		residentUsed: b.residentUsed, callCapacity: b.callCapacityLocked(),
-		totalReserved: b.baseline + b.evidenceLimit + b.residentUsed + b.used, residents: len(b.residents),
+		totalReserved: total, residents: len(b.residents),
 		entries: b.entries, peakEntries: b.peakEntries,
 		waiters: b.waiters.Len() + b.fastQueue.Len(), peakWaiters: b.peakWaiters, closed: b.closed,
 	}

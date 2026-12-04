@@ -37,7 +37,7 @@ type AdapterSubscriptionSetup struct {
 }
 
 func (r *Runtime) BeginAdapterSubscriptionEntry(ctx context.Context, kind AdapterSubscriptionKind) (*AdapterSubscriptionSetup, error) {
-	if r.callMemory == nil || ctx == nil {
+	if !r.CallMemoryEnabled() || ctx == nil {
 		return nil, errAdapterSubscription
 	}
 	var amount uint64

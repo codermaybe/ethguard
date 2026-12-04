@@ -343,6 +343,12 @@ Step 1b 只允许内部模式下已验收的 HTTP 读取组合；未支持传输
 
 各档请求/完整响应上限、结构维度、工作集系数、最小/前进工作容量、入口/队列/快车道份额、D、连接帧与期限、extCap、可选证据上限和回归阈值尚未定值。不能把讨论中的 4 KiB、64 KiB、D=1 或 GOMEMLIMIT 的固定百分比写成已经验证的默认值。方法形状和容量限制须有反例，工作集估计须有峰值和负载证据。
 
+R9a 已验收同一 `memoryBudget` 的 observe/enforce 内核及纯候选公式，尚未激活公开 Config/Open 或普通生命周期。观察句柄只记录固定标量，不授 entry、D、网络或局部预算能力；根释放先封入口，已有借用真实退出后才退款。A/R/Eactual 沿原账本字段，Eaccounted 为 max(Edecl,Eactual)，合计不重复加 Eactual。所有金额变动维护合计峰值；Close 不代退活动额，固定 B/E 保留。金额溢出时保守饱和，只有可证明全部持有者退出才恢复当前精度，历史溢出和不完整标记保持。
+
+内部快照分别报告 A/R/E 当前与峰值、活动项/owner、entry/等待、固定类别拒绝及真实出队等待时长。`ObservedRoots` 只计观察模式的业务根，`Entries` 只计受控入口，二者不冒称跨模式相同指标。取消或 Close 不计为资源拒绝。
+
+native 唯一纯公式归 read：令 P/J/d 为请求字节/项目/depth+1，R/I/F/Dp 为响应/身份/参考/依赖 cap，T=max(R,retained)，Q=4dP+256dJ；fixed=2(Q+32T+64KiB+真实固定壳)，member=2(4(P+96)+3((R+1)+(I+1)+(F+1)+(Dp+1))+32(T+I+F+Dp)+真实成员壳+16KiB)，header=2Nhttp(32H+16KiB)。完整额为 fixed+N×member+header，全部运算 checked；32×、增长余量及外层2×均为待实测 allowance。默认 plan 复用该公式和既有 raw/write 下限，最低容量为 B+E+连接 fleet R+2×SmallA+1，不预占未请求的 Heavy/Sync/订阅。borrowed 配置检查只读长度，提供复制和规范化之前的下限；公开接线与真实进程峰值仍归 R9b/R9c。
+
 ### 6.4 后续优化与接续规则
 
 默认预算档位及启用方式留给标定和发布决定；“95% 零配置”仅是体验目标。公开 rpc.Decision 派生切片改方法独立延后。逐源缩账、流式数组、独立 worker 按实测需求另立切片，不作为本轮必要项。

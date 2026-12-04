@@ -12,7 +12,7 @@ import (
 // attempted once without waiting; exhaustion retains only bounded drop counts.
 // The exact pointer is authorized only when this reservation is consumed.
 func (s *CallReservation) PrepareEvidence(ctx context.Context, cfg sourcecapture.Config) (*sourcecapture.Capture, error) {
-	if s == nil || s.owner == nil || s.lease == nil || s.owner.callMemory == nil || s.lease.budget != s.owner.callMemory || ctx == nil {
+	if s == nil || s.owner == nil || s.lease == nil || !s.owner.CallMemoryEnabled() || s.lease.budget != s.owner.callMemory || ctx == nil {
 		return nil, errCallReservation
 	}
 	generations := s.evidenceGenerations

@@ -239,7 +239,7 @@ func (s *CallReservation) WithTransactionRound(ctx context.Context, kind CallEnt
 		callback(nil)
 		return rpc.Decision{}, nil
 	}
-	if s.owner == nil || s.lease == nil || s.session == nil || s.owner.callMemory == nil || s.lease.budget != s.owner.callMemory {
+	if s.owner == nil || s.lease == nil || s.session == nil || !s.owner.CallMemoryEnabled() || s.lease.budget != s.owner.callMemory {
 		return rpc.Decision{}, errCallReservation
 	}
 	b, session := s.lease.budget, s.session
@@ -315,7 +315,7 @@ func (s *CallReservation) WithTransactionRound(ctx context.Context, kind CallEnt
 }
 
 func (r *Runtime) beginTransactionWait(root *CallReservation) error {
-	if r.callMemory == nil {
+	if !r.CallMemoryEnabled() {
 		if root == nil {
 			return nil
 		}

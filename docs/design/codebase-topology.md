@@ -98,6 +98,8 @@ R8c1 的 unary/Sync 适配调用通过 std-only `internal/client/adapterbridge` 
 
 R8c2 的三类订阅也通过该合同接入同一 owner。client 持有 setup view 与 Bind/Commit coordinator；runtime 持有完整 setup A、bridge whole R、最多8个 local token 及其 D 能力。ethadapter 的共用 subscriptionFlow 拥有转换、FIFO、sender 与终态清理，ordinary 保留原转换额度及能力集。input 在 From 前转交 whole R 的私有槽，work 实际退出后清除；原生 R 成功即退 setup A/entry，coordinator 放行后才启动三 worker。退出 join worker/native、交付终态并清图后，runtime 退 whole R，再 Complete/Done/detach。Head 队列只在目的支持 Process 时投影于 D，nextMu 保 FIFO 与 Close join，q.mu 不跨 D 等待。
 
+R9a 在 runtime 原 `memoryBudget` 内加入固定 observe/enforce 模式、非授权观察句柄及标量快照，复用 A/R/E 字段和同一把锁，没有第二账本或观察 owner 表。read 拥有唯一纯 native 工作额公式及真实壳分项；runtime 的纯默认 plan 组合拓扑、raw/write 下限、连接和证据声明，并提供 borrowed 配置长度下限。公开 Config/Open 和普通调用、传输、订阅观察生命周期尚待 R9b 接线，当前纯 plan 不改变生产默认行为。
+
 ### 响应事实与裁定的模块归属（2026-11-21，已验收）
 
 公开诊断首选无网络I/O的`Client.Status()`，包含来源健康和有界订阅摘要。底层诊断还提供`Client.Sources()` 的 `SourceSnapshot{Source rpc.SourceRef, Health observe.HealthSnapshot}` 值快照与 `Client.Sample(ctx, method, params...)` 原始采样进入。`HealthSnapshot` 的定义属于 `observe`，pool 只生产该数据。`Sample` 复用 client lifecycle、单次参数冻结及 Collect 的来源顺序、eligibility/健康和默认 latest-tip gate，使用单次调用的总context边界，无期限时应用内部有限默认；完整返回 `rpc.Observation.Response` 与 Attempted/Source，Evidence 为空，不做 reference、admit 或裁决，也不经过限额 capture。收集错误与已有 observation 一同返回；响应可变字节由调用方独占。soak 的 deep-dive 保持第二轮真实请求与 Normalize 聚类。公开 API 不暴露 pool/source 执行句柄；pool 唯一生产工厂为 `NewWithMembers`。

@@ -135,7 +135,9 @@ R2b adjudication/methods 整包通过；read/client 整包与 native HTTP family
 | R6 双工与订阅 | 已验收内部显式策略：WSS/IPC 调用和连接 R、Head/Logs/Receipts 的 A/R/D、组合建流、跨轮/交付及实际退休；生产金额标定仍归 R9/V2 |
 | R7 证据和交付 | 已验收内部显式策略：根 E/collector、WithResult 成功、prepare→commit→publishOwned、取消尾部；完整 Core 五项声明与唯一额外 A、本地耗尽及投影限额 |
 | R8 其余公开入口 | R8a Generic/Anchor/Sample、R8b1 单轮广播、R8b2 Sync 跨轮、R8c1 adapter unary/Sync及R8c2三类订阅bridge均已验收内部显式策略 |
-| R9 公开配置及观测 | 全路径闭合后的唯一 MaxMemoryBytes、确定性参数推导、最低容量检查与预留量指标 |
+| R9 公开配置及观测 | R9a 已验收单账本观测内核、标量快照与纯候选公式；R9b 继续唯一 MaxMemoryBytes、普通生命周期与公开 Status 接线，R9c 实测及最终门禁 |
+
+**R9a 内核切片验收（2026-12-04）**：新增27项顶层测试，read/runtime定向、九包整包、read/runtime/client定向race及根overlay真实adapter链race全部通过。最后一项5.893s；1085份Go/module/overlay输入SHA256 `89e91d744d06fb167cf75c30a1e231d7c50b5b85a32632d52f16ded76f1f0d1d`，前后无漂移，格式和diff检查通过。观察模式不授受控能力，真实持有/溢出恢复、E不双计、合计峰值和等待拒绝分别验证。公开Open尚未激活，公式为候选声明，不是堆/RSS标定。用户选择先完成通用保护与观测，以实测确定参数，继续R9b/R9c。
 
 专项验收 V1 为确定性回归和全仓集成门禁（旧 capture 材料数回归已修，本轮最终全仓普通及定向 race 已通过；后续实现仍需持续回归）；V2 为旧基准映射、峰值/RSS与压力、Decode/性能回归、参数标定和最终发布门禁。性能实测可能触发必要局部优化，故不能预先承诺源码改动总数。
 

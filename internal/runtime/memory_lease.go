@@ -30,8 +30,12 @@ func (l *memoryLease) releaseLocked() {
 		return
 	}
 	b := l.budget
-	b.used -= l.bytes
-	b.evidenceUsed -= l.evidenceBytes
+	if l.bytes != 0 {
+		b.removeMemoryLocked(ObservationActive, l.bytes)
+	}
+	if l.evidenceBytes != 0 {
+		b.removeMemoryLocked(ObservationEvidence, l.evidenceBytes)
+	}
 	b.entries--
 	if b.isFast(l.requested) {
 		b.fastUsed -= l.bytes
@@ -45,7 +49,9 @@ func (l *memoryLease) releaseLocked() {
 // immutable class, entry and one evidence grant remain owned until Release.
 func (l *memoryLease) releaseRoundLocked() {
 	b := l.budget
-	b.used -= l.bytes
+	if l.bytes != 0 {
+		b.removeMemoryLocked(ObservationActive, l.bytes)
+	}
 	if b.isFast(l.requested) {
 		b.fastUsed -= l.bytes
 	}
