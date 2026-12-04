@@ -84,5 +84,8 @@ func Build(in Inputs) (*Runtime, error) {
 		read.WithReferenceStage(stage),
 		read.WithPlans(plans),
 		read.WithProjectors(projectors))
+	if err := r.attachConnectionMemory(); err != nil {
+		return nil, err
+	}
 	return r, nil
 }

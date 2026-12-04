@@ -26,6 +26,7 @@ type CallMemoryPolicy struct {
 	BaselineBytes   uint64
 	EvidenceBytes   uint64
 	MaxResidents    int
+	Duplex          DuplexMemoryPolicy
 	MaxCalls        int
 	ProcessingSlots int
 	MaxWaiters      int
@@ -109,6 +110,9 @@ func (r *Runtime) initCallMemory(policy *CallMemoryPolicy) error {
 		return nil
 	}
 	owned := *policy
+	if err := validateDuplexMemory(owned.Duplex); err != nil {
+		return err
+	}
 	if owned.ProcessingSlots <= 0 {
 		return fmt.Errorf("runtime: ProcessingSlots must be positive: %w", rpc.ErrInvalidRequest)
 	}
@@ -121,7 +125,7 @@ func (r *Runtime) initCallMemory(policy *CallMemoryPolicy) error {
 		owned.Small = Workset{Limits: read.ReceiveLimits{ResponseLimit: legacy.ResponseLimit, IdentityResponseLimit: legacy.IdentityResponseLimit}, FixedBytes: legacy.FixedBytes, PerMemberBytes: legacy.PerMemberBytes}
 		owned.Quantity, owned.legacyQuantity = QuantityWorkset{}, true
 	}
-	if owned.BaselineBytes != 0 || owned.EvidenceBytes != 0 || owned.MaxResidents != 0 {
+	if owned.BaselineBytes != 0 || owned.EvidenceBytes != 0 || owned.MaxResidents != 0 || owned.Duplex != (DuplexMemoryPolicy{}) {
 		minimum, err := minimumCallMemoryBaseline(owned, r.pool.Len())
 		if err != nil {
 			return err
@@ -271,7 +275,7 @@ func (r *Runtime) BeginCallEntry(ctx context.Context, entry CallEntry, method st
 		return nil, r.callRejection(errCallMemoryUnsupported), errCallMemoryUnsupported
 	}
 	limits := work.Limits
-	if err := r.pool.CheckBoundedRead(limits.ResponseLimit, limits.IdentityResponseLimit); err != nil {
+	if err := r.pool.CheckBoundedRead(limits.ResponseLimit, limits.IdentityResponseLimit, limits.ReferenceResponseLimit, limits.DependencyResponseLimit); err != nil {
 		return nil, r.callRejection(err), err
 	}
 	amount, err := worksetBytes(work, r.pool.Len())

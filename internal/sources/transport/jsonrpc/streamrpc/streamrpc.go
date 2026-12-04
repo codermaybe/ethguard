@@ -42,6 +42,9 @@ type MessageConn interface {
 type Options struct {
 	PendingMessages int
 	PendingBytes    uint64
+	// ResponseLimit is the physical connection's complete-message ceiling.
+	// Zero leaves bounded unary calls unavailable; ordinary Call is unchanged.
+	ResponseLimit int64
 }
 
 var ErrTransportClosed = fmt.Errorf("streamrpc: transport closed: %w", transport.ErrConnectionClosed)
@@ -51,7 +54,8 @@ var ErrNotificationBackpressure = transport.ErrNotificationBackpressure
 // already be established; no reconnect or replay occurs within this owner.
 func New(conn MessageConn, opts Options) *Transport {
 	t := &Transport{
-		conn: conn, ids: rpcwire.NewIDGen(), pending: make(map[string]chan frameResult),
+		conn: conn, ids: rpcwire.NewIDGen(), pending: make(map[string]pendingCall),
+		responseLimit: opts.ResponseLimit, done: make(chan struct{}),
 		streams:              make(map[*NotificationStream]struct{}),
 		subscriptionIDs:      make(map[string]*NotificationStream),
 		pendingNotifications: make(map[string][]Notification),
@@ -64,4 +68,12 @@ func New(conn MessageConn, opts Options) *Transport {
 type frameResult struct {
 	frame json.RawMessage
 	err   error
+	// received records a complete associated frame, even when its local cap
+	// prevented delivery to the protocol decoder.
+	received bool
+}
+
+type pendingCall struct {
+	waiter chan frameResult
+	limit  int64
 }

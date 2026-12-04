@@ -46,6 +46,9 @@ var ErrNotificationBackpressure = streamrpc.ErrNotificationBackpressure
 type Dialer struct {
 	// ReadLimit bounds one inbound frame. Zero selects DefaultReadLimit.
 	ReadLimit int64
+	// MessageTimeout starts at the first frame-header byte and covers all
+	// fragments and interleaved controls. Zero keeps ordinary behavior.
+	MessageTimeout time.Duration
 	// HandshakeTimeout bounds the WebSocket handshake. Zero selects the
 	// audited default.
 	HandshakeTimeout time.Duration
@@ -77,12 +80,13 @@ func (d Dialer) DialContext(ctx context.Context, rawURL string) (transport.Trans
 	if handshake <= 0 {
 		handshake = defaultHandshakeTimeout
 	}
-	conn, err := native.DialRaw(ctx, rawURL, handshake, d.ReadLimit)
+	conn, err := native.DialRawWithMessageTimeout(ctx, rawURL, handshake, d.ReadLimit, d.MessageTimeout)
 	if err != nil {
 		return nil, err
 	}
 	return &Transport{Transport: streamrpc.New(conn, streamrpc.Options{
 		PendingMessages: d.PendingMessages, PendingBytes: d.PendingBytes,
+		ResponseLimit: d.ConnectionReadLimit(),
 	})}, nil
 }
 

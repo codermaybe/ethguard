@@ -346,6 +346,12 @@ func tokenListContains(header http.Header, name, value string) bool {
 // call lifecycle. readLimit bounds inbound messages; zero or less selects
 // DefaultReadLimit.
 func DialRaw(ctx context.Context, rawURL string, handshakeTimeout time.Duration, readLimit int64) (*Conn, error) {
+	return DialRawWithMessageTimeout(ctx, rawURL, handshakeTimeout, readLimit, 0)
+}
+
+// DialRawWithMessageTimeout bounds a message from its first header byte without
+// expiring idle connections. Zero preserves the ordinary DialRaw behavior.
+func DialRawWithMessageTimeout(ctx context.Context, rawURL string, handshakeTimeout time.Duration, readLimit int64, messageTimeout time.Duration) (*Conn, error) {
 	if readLimit <= 0 {
 		readLimit = DefaultReadLimit
 	}
@@ -353,5 +359,5 @@ func DialRaw(ctx context.Context, rawURL string, handshakeTimeout time.Duration,
 	if err != nil {
 		return nil, fmt.Errorf("wss: dial: %w", err)
 	}
-	return newConn(result, readLimit), nil
+	return newConnWithTimeout(result, readLimit, messageTimeout), nil
 }

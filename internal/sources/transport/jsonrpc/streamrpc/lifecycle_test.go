@@ -162,7 +162,7 @@ func TestAbortOwnsFailureWhileSocketCloseIsBlocked(t *testing.T) {
 	pending := make(chan frameResult, 1)
 	tr := &Transport{
 		conn: gate, ids: rpcwire.NewIDGen(),
-		pending: map[string]chan frameResult{"pending": pending},
+		pending: map[string]pendingCall{"pending": {waiter: pending}},
 	}
 	t.Cleanup(tr.Close)
 	stream, err := tr.OpenNotificationStream(t.Context(), "source", 1, 1)

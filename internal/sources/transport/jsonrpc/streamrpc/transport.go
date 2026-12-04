@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"sync"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/internal/sources/transport/jsonrpc/rpcwire"
 	"github.com/codermaybe/ethguard/rpc"
@@ -21,7 +22,7 @@ type Transport struct {
 	ids  *rpcwire.IDGen
 
 	mu                                    sync.Mutex
-	pending                               map[string]chan frameResult
+	pending                               map[string]pendingCall
 	streams                               map[*NotificationStream]struct{}
 	subscriptionIDs                       map[string]*NotificationStream
 	pendingNotifications                  map[string][]Notification
@@ -31,6 +32,11 @@ type Transport struct {
 	pendingBytesLimit, pendingBytes       uint64
 	closing                               bool
 	closed                                bool
+	responseLimit                         int64
+	done                                  chan struct{}
+	readerExited                          bool
+	fanouts                               int
+	doneClosed                            bool
 
 	socketOnce sync.Once
 }
@@ -44,6 +50,24 @@ func (t *Transport) Call(ctx context.Context, method string, args ...any) rpc.Re
 	return response
 }
 
+// CallBounded limits this call's complete response after association under the
+// pending lock. A local excess rejects only this call and leaves the wire usable.
+func (t *Transport) CallBounded(ctx context.Context, limit int64, method string, args ...any) rpc.Response {
+	if err := ctx.Err(); err != nil {
+		return rpc.Response{Exchange: rpc.Exchange{Cause: err}}
+	}
+	if limit <= 0 || limit > jsonsafe.MaxBodyBytes || t.responseLimit <= 0 || limit > t.responseLimit {
+		return rpc.Response{Exchange: rpc.Exchange{Cause: fmt.Errorf("streamrpc: local response ceiling %d exceeds connection capability %d: %w", limit, t.responseLimit, transport.ErrBoundedReadUnsupported)}}
+	}
+	response, _ := t.callWithLimit(ctx, limit, method, args...)
+	return response
+}
+
+func (t *Transport) ConnectionReadLimit() int64 { return t.responseLimit }
+
+// Done closes only after the sole reader and its terminal cleanup have exited.
+func (t *Transport) Done() <-chan struct{} { return t.done }
+
 // callWrite records only this call's physical write path. Its zero value is
 // deliberately not WriteFailed: admission and encoding can stop before a write.
 type callWrite struct {
@@ -55,6 +79,10 @@ type callWrite struct {
 // setup cleanup. ExchangeStarted alone cannot supply this fact: execution
 // starts before acquiring the writer, and does not promise delivery.
 func (t *Transport) call(ctx context.Context, method string, args ...any) (rpc.Response, callWrite) {
+	return t.callWithLimit(ctx, 0, method, args...)
+}
+
+func (t *Transport) callWithLimit(ctx context.Context, limit int64, method string, args ...any) (rpc.Response, callWrite) {
 	exchange := rpc.Exchange{}
 	failed := func(err error) rpc.Response {
 		if cerr := ctx.Err(); cerr != nil {
@@ -83,10 +111,13 @@ func (t *Transport) call(ctx context.Context, method string, args ...any) (rpc.R
 		t.mu.Unlock()
 		return failed(ErrTransportClosed), callWrite{}
 	}
-	t.pending[string(id)] = waiter
+	t.pending[string(id)] = pendingCall{waiter: waiter, limit: limit}
 	t.mu.Unlock()
 	exchange.Progress = rpc.ExchangeStarted
 	complete := func(frame frameResult, cause error) rpc.Response {
+		if frame.received {
+			exchange.Progress = rpc.ExchangeCompleted
+		}
 		if frame.err != nil {
 			return failed(frame.err)
 		}
@@ -189,6 +220,7 @@ func (t *Transport) removePending(id string) {
 // and trailing garbage still reaches its caller; rpcwire, not the demux,
 // owns the malformed-response classification.
 func (t *Transport) readLoop() {
+	defer t.finishReader()
 	for {
 		message, err := t.conn.ReadMessage()
 		if err != nil {
@@ -200,17 +232,34 @@ func (t *Transport) readLoop() {
 		}
 		if json.NewDecoder(bytes.NewReader(message)).Decode(&envelope) != nil || len(envelope.ID) == 0 {
 			t.dispatchNotification(message)
+			message = nil
 			continue
 		}
 		id := string(envelope.ID)
 		t.mu.Lock()
-		waiter := t.pending[id]
+		pending, associated := t.pending[id]
 		delete(t.pending, id)
-		if waiter != nil {
-			waiter <- frameResult{frame: message}
+		if associated {
+			result := frameResult{received: true}
+			if pending.limit > 0 && int64(len(message)) > pending.limit {
+				result.err = &transport.BodyLimitError{Source: transport.LocalMethodCap, Limit: pending.limit}
+			} else {
+				// A three-index slice would only hide a larger backing allocation.
+				// Tighten at most once, after the local cap and cancellation checks.
+				if cap(message) != len(message) {
+					tight := make([]byte, len(message))
+					copy(tight, message)
+					message = tight
+				}
+				result.frame = message
+			}
+			pending.waiter <- result
 		}
 		t.mu.Unlock()
-		if waiter != nil {
+		// The next ReadMessage may block indefinitely on an idle connection.
+		// Do not retain a response whose call may already have released it.
+		message = nil
+		if associated {
 			// MessageConn delivered this message in an independent buffer that
 			// nobody else holds: the envelope's id is consumed before the
 			// handover, notifications decode into their own copies, and the
@@ -220,6 +269,42 @@ func (t *Transport) readLoop() {
 			t.drainCloseIfSettled()
 		}
 	}
+}
+
+func (t *Transport) finishReader() {
+	t.closeSocket()
+	if buffers, ok := t.conn.(interface{ ReleaseReadBuffers() }); ok {
+		buffers.ReleaseReadBuffers()
+	}
+	t.mu.Lock()
+	t.readerExited = true
+	t.finishRetirementLocked()
+	t.mu.Unlock()
+}
+
+// A writer can own abort while the reader wakes from socket closure. Every
+// terminal fanout retains its own snapshot until completion; read-loop exit
+// alone does not dispose of those maps or a concurrent Close's stream slice.
+func (t *Transport) finishFanout() {
+	t.mu.Lock()
+	t.fanouts--
+	t.finishRetirementLocked()
+	t.mu.Unlock()
+}
+
+func (t *Transport) finishRetirementLocked() {
+	if !t.readerExited || t.fanouts != 0 || t.doneClosed {
+		return
+	}
+	t.pending = nil
+	t.streams = nil
+	t.subscriptionIDs = nil
+	t.setupStreams = nil
+	t.pendingNotifications = nil
+	t.pendingNotificationOrder = nil
+	t.pendingMessages, t.pendingBytes = 0, 0
+	t.doneClosed = true
+	close(t.done)
 }
 
 func (t *Transport) classifyReadError(err error) error {
@@ -247,20 +332,22 @@ func (t *Transport) abort(err error) {
 	// notification streams before this abort reaches their finish calls.
 	t.closed = true
 	t.closing = true
+	t.fanouts++
 	pending := t.pending
-	t.pending = make(map[string]chan frameResult)
+	t.pending = nil
 	t.clearPendingNotificationsLocked()
 	streams := make([]*NotificationStream, 0, len(t.streams))
 	for stream := range t.streams {
 		streams = append(streams, stream)
 	}
 	t.mu.Unlock()
+	defer t.finishFanout()
 	t.closeSocket()
 	for _, stream := range streams {
 		stream.finish(err)
 	}
 	for _, waiter := range pending {
-		waiter <- frameResult{err: err}
+		waiter.waiter <- frameResult{err: err}
 	}
 }
 
@@ -270,8 +357,16 @@ func (t *Transport) closeSocket() {
 
 // ChainID implements transport.Transport through a plain eth_chainId call.
 func (t *Transport) ChainID(ctx context.Context) (*big.Int, error) {
+	return decodeChainID(t.Call(ctx, "eth_chainId"))
+}
+
+func (t *Transport) ChainIDBounded(ctx context.Context, limit int64) (*big.Int, error) {
+	return decodeChainID(t.CallBounded(ctx, limit, "eth_chainId"))
+}
+
+func decodeChainID(response rpc.Response) (*big.Int, error) {
 	var raw string
-	if err := t.Call(ctx, "eth_chainId").Decode(&raw); err != nil {
+	if err := response.Decode(&raw); err != nil {
 		return nil, err
 	}
 	value, err := rpc.ParseHexQuantity(raw)
@@ -288,6 +383,7 @@ func (t *Transport) ChainID(ctx context.Context) (*big.Int, error) {
 func (t *Transport) Close() {
 	t.mu.Lock()
 	t.closing = true
+	t.fanouts++
 	streams := make([]*NotificationStream, 0, len(t.streams))
 	for stream := range t.streams {
 		streams = append(streams, stream)
@@ -298,6 +394,7 @@ func (t *Transport) Close() {
 		t.closed = true
 	}
 	t.mu.Unlock()
+	defer t.finishFanout()
 	for _, stream := range streams {
 		stream.Unsubscribe()
 	}

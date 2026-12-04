@@ -50,6 +50,11 @@ type Composition struct {
 // each source is deferred until its first call. Configuration errors are returned
 // directly; errors after configuration admission carry the ethguard prefix.
 func Compose(in Composition) (_ *Runtime, err error) {
+	if in.CallMemory != nil {
+		if err := validateDuplexMemory(in.CallMemory.Duplex); err != nil {
+			return nil, err
+		}
+	}
 	normalized, err := config.Normalize(config.Config{Upstreams: in.Upstreams})
 	if err != nil {
 		return nil, err
@@ -74,9 +79,21 @@ func Compose(in Composition) (_ *Runtime, err error) {
 		case config.TransportNativeHTTP:
 			member.Dialer = nativehttp.NewDialer()
 		case config.TransportWSS:
-			member.Dialer = wss.NewDialer()
+			dialer := wss.NewDialer()
+			if in.CallMemory != nil && in.CallMemory.Duplex != (DuplexMemoryPolicy{}) {
+				policy := in.CallMemory.Duplex
+				dialer.ReadLimit, dialer.MessageTimeout = policy.ReadLimit, policy.MessageTimeout
+				dialer.PendingMessages, dialer.PendingBytes = policy.PendingMessages, policy.PendingBytes
+			}
+			member.Dialer = dialer
 		case config.TransportIPC:
-			member.Dialer = ipc.NewDialer()
+			dialer := ipc.NewDialer()
+			if in.CallMemory != nil && in.CallMemory.Duplex != (DuplexMemoryPolicy{}) {
+				policy := in.CallMemory.Duplex
+				dialer.ReadLimit, dialer.MessageTimeout = policy.ReadLimit, policy.MessageTimeout
+				dialer.PendingMessages, dialer.PendingBytes = policy.PendingMessages, policy.PendingBytes
+			}
+			member.Dialer = dialer
 		default:
 			return nil, fmt.Errorf("source %q: unsupported transport %q", upstream.ID, upstream.Transport)
 		}

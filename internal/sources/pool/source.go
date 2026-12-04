@@ -36,11 +36,16 @@ type Source struct {
 	// supportsBoundedReads freezes the selected dialer's business and
 	// identity response-limit capabilities before any lazy dial.
 	supportsBoundedReads bool
-	expectedChainID      uint64
-	identityMu           sync.Mutex
-	identityChecked      bool
-	identityInvalid      bool
-	identityChecking     chan struct{}
+	// connectionReadLimit is frozen from a duplex dialer. Such a bounded
+	// reader requires a fixed connection owner before controlled calls begin.
+	connectionReadLimit int64
+	connectionOwner     func()
+	retiring            <-chan struct{}
+	expectedChainID     uint64
+	identityMu          sync.Mutex
+	identityChecked     bool
+	identityInvalid     bool
+	identityChecking    chan struct{}
 
 	// life is cancelled when the source closes; it aborts any in-flight dial.
 	life       context.Context
@@ -78,16 +83,40 @@ func (s *Source) clientForCall(ctx context.Context) (upstream.Transport, error) 
 
 		// Try to become the dialer without blocking on the network.
 		s.mu.Lock()
-		if s.dialing == nil {
-			if s.closed {
+		if s.closed {
+			s.mu.Unlock()
+			return nil, ErrClosed
+		}
+		if s.client != nil {
+			client := s.client
+			s.mu.Unlock()
+			return client, nil
+		}
+		if retired := s.retiring; retired != nil {
+			s.mu.Unlock()
+			select {
+			case <-retired:
+				s.mu.Lock()
+				if s.retiring == retired {
+					s.retiring = nil
+				}
 				s.mu.Unlock()
+				continue
+			case <-ctx.Done():
+				return nil, fmt.Errorf("%w: %w", ctx.Err(), errWaitingForDial)
+			case <-s.life.Done():
 				return nil, ErrClosed
 			}
+		}
+		if s.dialing == nil {
 			s.dialing = make(chan struct{})
 			dialDone := s.dialing
 			s.mu.Unlock()
 			client, err := s.dial(ctx)
+			s.mu.Lock()
+			s.dialing = nil
 			close(dialDone)
+			s.mu.Unlock()
 			return client, err
 		}
 		wait := s.dialing
@@ -129,10 +158,15 @@ func (s *Source) dial(ctx context.Context) (upstream.Transport, error) {
 	defer stop()
 
 	transport, err := s.dialer.DialContext(dialCtx, s.url)
+	if transport != nil && s.connectionReadLimit > 0 && s.supportsBoundedReads {
+		if capabilityErr := s.checkConnectionTransport(transport); capabilityErr != nil {
+			err = capabilityErr
+		}
+	}
 
 	s.mu.Lock()
-	s.dialing = nil
 	if s.closed {
+		s.retireConnectionLocked(transport)
 		s.mu.Unlock()
 		if transport != nil {
 			transport.Close()
@@ -140,6 +174,7 @@ func (s *Source) dial(ctx context.Context) (upstream.Transport, error) {
 		return nil, ErrClosed
 	}
 	if err != nil {
+		s.retireConnectionLocked(transport)
 		s.mu.Unlock()
 		if transport != nil {
 			transport.Close()
@@ -162,6 +197,7 @@ func (s *Source) discardClient(client upstream.Transport) {
 		return
 	}
 	s.client = nil
+	s.retireConnectionLocked(client)
 	s.mu.Unlock()
 	client.Close()
 }
@@ -176,10 +212,18 @@ func (s *Source) close() {
 	s.cancelLife() // aborts any in-flight dial via dial's AfterFunc
 	client := s.client
 	s.client = nil
+	s.retireConnectionLocked(client)
+	dialDone, release := s.dialing, s.connectionOwner
 	s.mu.Unlock()
 
 	if client != nil {
 		client.Close()
+	}
+	if release != nil {
+		// At most one closer owns this finite source task. Close retains its
+		// existing return boundary while the connection owner waits for a late
+		// dial and the sole current/retiring reader to actually finish.
+		go s.releaseConnectionOwner(dialDone, release)
 	}
 }
 

@@ -12,19 +12,27 @@ import (
 // CheckBoundedRead checks the fixed fleet without dialing or filtering it.
 // Runtime can call this before entering an invocation's admission queue.
 // Both ceilings must be positive, even when chain identity is unconstrained.
-func (p *Pool) CheckBoundedRead(responseLimit, identityResponseLimit int64) error {
+func (p *Pool) CheckBoundedRead(responseLimit, identityResponseLimit int64, relatedLimits ...int64) error {
 	if err := validateReadLimits(responseLimit, identityResponseLimit); err != nil {
 		return err
 	}
 	if responseLimit == 0 || identityResponseLimit == 0 {
 		return fmt.Errorf("pool: bounded read requires two positive response limits: %w", rpc.ErrInvalidRequest)
 	}
+	for _, limit := range relatedLimits {
+		if limit < 0 || limit > jsonsafe.MaxBodyBytes {
+			return fmt.Errorf("pool: related response limit must be within 0..%d: %w", jsonsafe.MaxBodyBytes, rpc.ErrInvalidRequest)
+		}
+	}
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	if p.closed {
 		return ErrClosed
 	}
-	return checkBoundedReadMembers(p.sources)
+	if err := checkBoundedReadMembers(p.sources, responseLimit, identityResponseLimit); err != nil {
+		return err
+	}
+	return checkBoundedReadMembers(p.sources, relatedLimits...)
 }
 
 // preflightRead runs before source scheduling or goroutine creation. Legacy
@@ -45,14 +53,14 @@ func (p *Pool) preflightRead(ctx context.Context, opts CollectOptions) error {
 		return nil
 	}
 	if opts.Sources != nil {
-		return checkBoundedReadMembers(opts.Sources)
+		return checkBoundedReadMembers(opts.Sources, opts.ResponseLimit, opts.IdentityResponseLimit)
 	}
 	if opts.SourceIDs != nil {
 		members, err := p.sourcesByIDs(opts.SourceIDs)
 		if err != nil {
 			return err
 		}
-		return checkBoundedReadMembers(members)
+		return checkBoundedReadMembers(members, opts.ResponseLimit, opts.IdentityResponseLimit)
 	}
 	return p.CheckBoundedRead(opts.ResponseLimit, opts.IdentityResponseLimit)
 }
@@ -67,7 +75,7 @@ func validateReadLimits(responseLimit, identityResponseLimit int64) error {
 	return nil
 }
 
-func checkBoundedReadMembers(members []*Source) error {
+func checkBoundedReadMembers(members []*Source, limits ...int64) error {
 	if len(members) == 0 {
 		return ErrNoEligibleSource
 	}
@@ -77,6 +85,19 @@ func checkBoundedReadMembers(members []*Source) error {
 		}
 		if !src.supportsBoundedReads {
 			return fmt.Errorf("pool: member at index %d: %w", i, upstream.ErrBoundedReadUnsupported)
+		}
+		if src.connectionReadLimit > 0 {
+			src.mu.RLock()
+			owned := src.connectionOwner != nil
+			src.mu.RUnlock()
+			if !owned {
+				return fmt.Errorf("pool: bounded duplex member at index %d has no connection owner: %w", i, upstream.ErrBoundedReadUnsupported)
+			}
+			for _, limit := range limits {
+				if limit > src.connectionReadLimit {
+					return fmt.Errorf("pool: response limit %d exceeds member %d connection ceiling %d: %w: %w", limit, i, src.connectionReadLimit, upstream.ErrBoundedReadUnsupported, rpc.ErrInvalidRequest)
+				}
+			}
 		}
 	}
 	return nil

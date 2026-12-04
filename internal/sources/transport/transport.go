@@ -38,6 +38,21 @@ type BoundedIdentityProber interface {
 	ChainIDBounded(context.Context, int64) (*big.Int, error)
 }
 
+// ConnectionReadLimiter exposes a duplex connection's complete-message ceiling
+// without dialing. Both its factory and established transport report the same
+// resolved value so a local call ceiling can be checked before any network I/O.
+type ConnectionReadLimiter interface {
+	ConnectionReadLimit() int64
+}
+
+// ConnectionLifecycle reports actual reader retirement, including abort fanout
+// and disposal of connection-owned receive buffers. Close only requests drain.
+// Active unary writes remain owned by their calls; delivered stream events and
+// responses retain their own owners after this signal closes.
+type ConnectionLifecycle interface {
+	Done() <-chan struct{}
+}
+
 // BodyLimitError preserves whether an oversized response crossed a local
 // method ceiling or the transport's connection/protocol limit.
 type BodyLimitError struct {

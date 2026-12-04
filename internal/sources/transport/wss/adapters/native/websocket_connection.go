@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"sync"
 	"time"
 
@@ -46,6 +47,10 @@ type Conn struct {
 	// stream can never be misparsed from its middle, no matter how the
 	// caller treats the first error.
 	reader *frameReader
+	// Only the sole reader owns these fields. Zero preserves ordinary idle
+	// behavior; an explicit timeout bounds a started complete message.
+	messageTimeout  time.Duration
+	messageDeadline time.Time
 
 	// writeSem is the write lock: a capacity-1 channel instead of a mutex
 	// so a caller whose context expires while a stalled writer holds the
@@ -65,12 +70,57 @@ type Conn struct {
 // newConn binds a handshake result into a connection. The limit bounds one
 // inbound frame and one assembled message.
 func newConn(result *handshakeResult, limit int64) *Conn {
-	return &Conn{
-		raw:      result.conn,
-		reader:   newFrameReader(result.br, clientSide, limit),
-		writeSem: make(chan struct{}, 1),
-		done:     make(chan struct{}),
+	return newConnWithTimeout(result, limit, 0)
+}
+
+func newConnWithTimeout(result *handshakeResult, limit int64, timeout time.Duration) *Conn {
+	c := &Conn{
+		raw:            result.conn,
+		reader:         newFrameReader(result.br, clientSide, limit),
+		writeSem:       make(chan struct{}, 1),
+		done:           make(chan struct{}),
+		messageTimeout: timeout,
 	}
+	c.reader.startFrame = c.startMessage
+	c.reader.finishControl = c.finishMessage
+	return c
+}
+
+func (c *Conn) startMessage() error {
+	if c.messageTimeout <= 0 {
+		return nil
+	}
+	if !c.messageDeadline.IsZero() {
+		if !time.Now().Before(c.messageDeadline) {
+			return os.ErrDeadlineExceeded
+		}
+		return nil
+	}
+	c.messageDeadline = time.Now().Add(c.messageTimeout)
+	return c.raw.SetReadDeadline(c.messageDeadline)
+}
+
+func (c *Conn) finishMessage() error {
+	if c.messageTimeout <= 0 || c.messageDeadline.IsZero() {
+		return nil
+	}
+	if !time.Now().Before(c.messageDeadline) {
+		return os.ErrDeadlineExceeded
+	}
+	if err := c.raw.SetReadDeadline(time.Time{}); err != nil {
+		return err
+	}
+	c.messageDeadline = time.Time{}
+	return nil
+}
+
+// ReleaseReadBuffers is called by the sole RPC reader after its final read.
+// Close cannot do this because it may race a still-active ReadMessage.
+func (c *Conn) ReleaseReadBuffers() {
+	if c.reader.err == nil {
+		c.reader.err = transport.ErrConnectionClosed
+	}
+	c.reader.br = nil
 }
 
 // lockWriter acquires the write lock under the caller's context: a context
@@ -115,15 +165,21 @@ func (c *Conn) writeControlLock() (func(), error) {
 // resynchronized, so no close-frame handshake is attempted for it.
 func (c *Conn) ReadMessage() ([]byte, error) {
 	opcode, data, err := c.reader.readMessage(c.handleControl)
+	if err == nil {
+		err = c.finishMessage()
+		if err != nil {
+			c.reader.err = err
+		}
+	}
 	if err != nil {
 		if errors.Is(err, ErrFrameTooLarge) {
-			return nil, errors.Join(err, transport.ErrBodyTooLarge, transport.ErrConnectionClosed)
+			return nil, errors.Join(err, &transport.BodyLimitError{Source: transport.WireLimit, Limit: c.reader.limit}, transport.ErrConnectionClosed)
 		}
 		var frameErr *frameError
 		switch {
 		case errors.As(err, &frameErr):
 			c.closeReplyOnce.Do(func() {
-				_ = c.writeControl(opClose, closePayload(frameErr.code, ""))
+				_ = c.writeControlUntil(opClose, closePayload(frameErr.code, ""), c.messageDeadline)
 			})
 			return nil, err
 		default:
@@ -144,7 +200,7 @@ func (c *Conn) ReadMessage() ([]byte, error) {
 func (c *Conn) handleControl(opcode byte, payload []byte) error {
 	switch opcode {
 	case opPing:
-		return c.writeControl(opPong, payload)
+		return c.writeControlUntil(opPong, payload, c.messageDeadline)
 	case opPong:
 		return nil
 	case opClose:
@@ -160,7 +216,7 @@ func (c *Conn) handleControl(opcode byte, payload []byte) error {
 		if closeFrame.Code != closeNoStatusReceived {
 			reply = closePayload(closeFrame.Code, "")
 		}
-		_ = c.writeControl(opClose, reply)
+		_ = c.writeControlUntil(opClose, reply, c.messageDeadline)
 		return closeFrame
 	default:
 		return &frameError{code: closeProtocolError, detail: fmt.Sprintf("control opcode %#x is not handled by the connection", opcode)}
@@ -232,7 +288,17 @@ func (w physicalWriter) Write(p []byte) (int, error) {
 // writeControl sends one control frame under the write lock with the bounded
 // control-write deadline.
 func (c *Conn) writeControl(opcode byte, payload []byte) error {
-	release, err := c.writeControlLock()
+	return c.writeControlUntil(opcode, payload, time.Time{})
+}
+
+func (c *Conn) writeControlUntil(opcode byte, payload []byte, messageDeadline time.Time) error {
+	ctx := context.Background()
+	if !messageDeadline.IsZero() {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, messageDeadline)
+		defer cancel()
+	}
+	release, err := c.lockWriter(ctx)
 	if err != nil {
 		return err
 	}
@@ -245,7 +311,11 @@ func (c *Conn) writeControl(opcode byte, payload []byte) error {
 		return transport.ErrConnectionClosed
 	default:
 	}
-	if err := c.raw.SetWriteDeadline(time.Now().Add(controlWriteTimeout)); err != nil {
+	deadline := time.Now().Add(controlWriteTimeout)
+	if !messageDeadline.IsZero() && messageDeadline.Before(deadline) {
+		deadline = messageDeadline
+	}
+	if err := c.raw.SetWriteDeadline(deadline); err != nil {
 		c.writeErr = fmt.Errorf("wss: set control write deadline: %w", err)
 		return c.writeErr
 	}

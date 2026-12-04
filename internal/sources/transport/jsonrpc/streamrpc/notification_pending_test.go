@@ -17,7 +17,7 @@ func newPendingTestTransport(t *testing.T) *Transport {
 		for range peer.requests {
 		}
 	})
-	tr := &Transport{conn: conn, ids: rpcwire.NewIDGen(), pending: make(map[string]chan frameResult), streams: make(map[*NotificationStream]struct{}), subscriptionIDs: make(map[string]*NotificationStream), pendingNotifications: make(map[string][]Notification)}
+	tr := &Transport{conn: conn, ids: rpcwire.NewIDGen(), pending: make(map[string]pendingCall), streams: make(map[*NotificationStream]struct{}), subscriptionIDs: make(map[string]*NotificationStream), pendingNotifications: make(map[string][]Notification)}
 	t.Cleanup(tr.Close)
 	return tr
 }

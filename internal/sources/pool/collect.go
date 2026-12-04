@@ -591,7 +591,7 @@ func (p *Pool) CallSourceWithLimits(ctx context.Context, src *Source, method str
 		return nil, ErrNoEligibleSource
 	}
 	if identityResponseLimit > 0 {
-		if err := checkBoundedReadMembers([]*Source{src}); err != nil {
+		if err := checkBoundedReadMembers([]*Source{src}, responseLimit, identityResponseLimit); err != nil {
 			return nil, err
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/sources/endpoint"
@@ -22,12 +23,24 @@ var ErrUnsupportedPlatform = errors.New("ipc: endpoint is unsupported on this pl
 // relative-path resolution; physical dialing never reinterprets the cwd.
 type Dialer struct {
 	ReadLimit       int64
+	MessageTimeout  time.Duration
 	PendingMessages int
 	PendingBytes    uint64
 }
 
 func NewDialer() Dialer                           { return Dialer{} }
 func (Dialer) SupportsBoundedSubscriptions() bool { return true }
+
+func (d Dialer) SupportsBoundedReads() bool {
+	return d.ReadLimit > 0 && d.ReadLimit <= jsonsafe.MaxBodyBytes && d.MessageTimeout > 0 && d.PendingMessages > 0 && d.PendingBytes > 0
+}
+
+func (d Dialer) ConnectionReadLimit() int64 {
+	if d.ReadLimit <= 0 {
+		return DefaultReadLimit
+	}
+	return d.ReadLimit
+}
 
 func (d Dialer) DialContext(ctx context.Context, target string) (transport.Transport, error) {
 	if err := ctx.Err(); err != nil {
@@ -55,7 +68,7 @@ func (d Dialer) DialContext(ctx context.Context, target string) (transport.Trans
 	if limit <= 0 {
 		limit = DefaultReadLimit
 	}
-	return &Transport{Transport: streamrpc.New(newConn(raw, limit), streamrpc.Options{PendingMessages: d.PendingMessages, PendingBytes: d.PendingBytes})}, nil
+	return &Transport{Transport: streamrpc.New(newConnWithTimeout(raw, limit, d.MessageTimeout), streamrpc.Options{PendingMessages: d.PendingMessages, PendingBytes: d.PendingBytes, ResponseLimit: limit})}, nil
 }
 
 // Transport delegates all call, subscription and lifecycle state to streamrpc.

@@ -17,9 +17,10 @@ var ErrBatchUnsupported = errors.New("ipc: JSON-RPC batch is unsupported")
 // Its fixed read buffer retains adjacent messages, while each returned object
 // owns a bounded allocation that no subsequent read can overwrite.
 type scanner struct {
-	reader   *bufio.Reader
-	limit    int64
-	terminal error
+	reader       *bufio.Reader
+	limit        int64
+	terminal     error
+	startMessage func() error
 }
 
 func newScanner(r io.Reader, limit int64) *scanner {
@@ -59,6 +60,11 @@ func (s *scanner) scan() ([]byte, error) {
 	if first != '{' {
 		return nil, fmt.Errorf("%w: expected an object", ErrInvalidMessage)
 	}
+	if s.startMessage != nil {
+		if err := s.startMessage(); err != nil {
+			return nil, err
+		}
+	}
 	var stack [jsonsafe.MaxNestingDepth]byte
 	stack[0] = '{'
 	depth := 1
@@ -74,10 +80,14 @@ func (s *scanner) scan() ([]byte, error) {
 			return nil, err
 		}
 		if int64(len(out)) >= s.limit {
-			return nil, transport.ErrBodyTooLarge
+			return nil, &transport.BodyLimitError{Source: transport.WireLimit, Limit: s.limit}
 		}
 		if len(out) == cap(out) {
-			next := make([]byte, len(out), min(int64(cap(out))*2, s.limit))
+			nextCapacity := s.limit
+			if int64(cap(out)) <= s.limit/2 {
+				nextCapacity = int64(cap(out)) * 2
+			}
+			next := make([]byte, len(out), nextCapacity)
 			copy(next, out)
 			out = next
 		}

@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"unicode/utf8"
 )
 
@@ -124,6 +125,10 @@ type frameReader struct {
 	side  endpointSide
 	limit int64
 	err   error
+	// The sole physical reader starts its deadline after the first header byte.
+	// A complete standalone control frame releases it; fragments never do.
+	startFrame    func() error
+	finishControl func() error
 }
 
 func newFrameReader(br *bufio.Reader, side endpointSide, limit int64) *frameReader {
@@ -150,7 +155,20 @@ func (r *frameReader) readFrame() (frame, error) {
 // remaining bounds continuation payloads only; -1 means no message bound.
 func (r *frameReader) readFrameOnce(remaining int64) (frame, error) {
 	var header [2]byte
-	if _, err := io.ReadFull(r.br, header[:]); err != nil {
+	first, err := r.br.ReadByte()
+	if err != nil {
+		return frame{}, err
+	}
+	header[0] = first
+	if r.startFrame != nil {
+		if err := r.startFrame(); err != nil {
+			return frame{}, err
+		}
+	}
+	if _, err := io.ReadFull(r.br, header[1:]); err != nil {
+		if errors.Is(err, io.EOF) {
+			err = io.ErrUnexpectedEOF
+		}
 		return frame{}, err
 	}
 	fin := header[0]&0x80 != 0
@@ -245,7 +263,33 @@ func appendFrameData(limit int64, assembled []byte, f frame, startOpcode byte) (
 	if overMessageLimit(limit, assembled, f.payload) {
 		return 0, assembled, false, fmt.Errorf("%w: message exceeds the limit %d", ErrFrameTooLarge, limit)
 	}
-	assembled = append(assembled, f.payload...)
+	if len(f.payload) > math.MaxInt-len(assembled) {
+		return 0, assembled, false, ErrFrameTooLarge
+	}
+	need := len(assembled) + len(f.payload)
+	if assembled == nil {
+		// Frame payloads already own exact allocations; avoid copying the
+		// common one-frame message into another connection buffer.
+		assembled = f.payload
+	} else {
+		if need > cap(assembled) {
+			// During growth the old capacity, next frame and new capacity
+			// coexist. Each is <= limit, so the connection allowance needs
+			// up to 3*limit; old len cannot stand in for its backing capacity.
+			ceiling := math.MaxInt
+			if limit > 0 && limit < int64(ceiling) {
+				ceiling = int(limit)
+			}
+			nextCapacity := ceiling
+			if cap(assembled) <= ceiling/2 {
+				nextCapacity = max(need, 2*cap(assembled))
+			}
+			next := make([]byte, len(assembled), nextCapacity)
+			copy(next, assembled)
+			assembled = next
+		}
+		assembled = append(assembled, f.payload...)
+	}
 	if !f.fin {
 		return 0, assembled, false, nil
 	}
@@ -296,11 +340,15 @@ func (r *frameReader) readMessageOnce(onControl func(opcode byte, payload []byte
 				return opcode, assembled, nil
 			}
 		default:
-			if onControl == nil {
-				continue
+			if onControl != nil {
+				if err := onControl(f.opcode, f.payload); err != nil {
+					return 0, nil, err
+				}
 			}
-			if err := onControl(f.opcode, f.payload); err != nil {
-				return 0, nil, err
+			if !started && r.finishControl != nil {
+				if err := r.finishControl(); err != nil {
+					return 0, nil, err
+				}
 			}
 		}
 	}

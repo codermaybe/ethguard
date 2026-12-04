@@ -211,6 +211,10 @@ func (s *NotificationStream) bindSubscriptionID(id string) bool {
 		return false
 	}
 	s.owner.mu.Lock()
+	if s.owner.closing || s.owner.closed || s.owner.readerExited {
+		s.owner.mu.Unlock()
+		return false
+	}
 	s.subscriptionID = id
 	if s.owner.setupStreams[s] {
 		s.owner.mu.Unlock()
@@ -346,7 +350,11 @@ func (t *Transport) removePendingNotificationsLocked(id string) {
 	}
 }
 func (t *Transport) clearPendingNotificationsLocked() {
-	t.pendingNotifications = make(map[string][]Notification)
+	if t.closing || t.closed || t.readerExited {
+		t.pendingNotifications = nil
+	} else {
+		t.pendingNotifications = make(map[string][]Notification)
+	}
 	t.pendingNotificationOrder = nil
 	t.pendingMessages = 0
 	t.pendingBytes = 0
