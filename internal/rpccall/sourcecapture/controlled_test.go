@@ -8,9 +8,41 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"github.com/codermaybe/ethguard/rpc"
 )
+
+func TestControlledWorksetFourthGenerationIncludesDeliveryArray(t *testing.T) {
+	cfg := Config{BudgetBytes: 4096}
+	native, err := ControlledWorksetBytes(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	three, err := ControlledWorksetBytesForGenerations(cfg, 3)
+	if err != nil || three != native {
+		t.Fatal("native formula changed")
+	}
+	four, err := ControlledWorksetBytesForGenerations(cfg, 4)
+	wantExtra := 2 * (uint64(cfg.BudgetBytes) + maxRecords*uint64(max(unsafe.Sizeof(rpc.CapturedResponse{}), unsafe.Sizeof(rpc.CapturedField{}))))
+	if err != nil || four-three != wantExtra {
+		t.Fatalf("fourth array/raw omitted: %d want %d (%v)", four-three, wantExtra, err)
+	}
+	for _, generations := range []uint8{0, 1, 2, 5, 255} {
+		if _, err := ControlledWorksetBytesForGenerations(cfg, generations); !errors.Is(err, rpc.ErrInvalidRequest) {
+			t.Fatal("unbounded generation declaration")
+		}
+	}
+	c := NewControlledCollector(cfg, true)
+	c.Record("response", "m", rpc.SourceRef{ID: "node"}, []byte(`{"value":"before"}`), "")
+	direct := c.Snapshot()
+	capture, audit := direct.Clone(), direct.Clone()
+	audit.Raw[0].Value[0] = '!'
+	audit.Fields[0].Value[0] = '?'
+	if direct.Raw[0].Value[0] != '{' || capture.Raw[0].Value[0] != '{' || c.Snapshot().Raw[0].Value[0] != '{' || capture.Fields[0].Value[0] != '"' {
+		t.Fatal("audit aliases another evidence generation")
+	}
+}
 
 func TestControlledWorksetBoundsMaximumConfiguration(t *testing.T) {
 	maximum := maxRecords * (maxItemBytes + 6*maxMetadataBytes)

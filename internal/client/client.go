@@ -20,6 +20,13 @@ import (
 // corroboration contract. Multiple goroutines may use one Client concurrently;
 // connections are owned and reused by the internal RPC management pool.
 type Client struct {
+	*owner
+	adapter *adapterExecution
+}
+
+// owner is shared by the public client and every short-lived adapter view.
+// Its locks, registry and lifecycle are never copied into an execution view.
+type owner struct {
 	subscriptionStatus *sub.StatusTracker
 	delivery           bridge.Registry
 	logger             *slog.Logger
@@ -91,13 +98,13 @@ func openWithCallMemory(cfg Config, policy *runtime.CallMemoryPolicy) (*Client, 
 		return nil, err
 	}
 	lifeCtx, cancelLife := context.WithCancelCause(context.Background())
-	return &Client{
+	return &Client{owner: &owner{
 		runtime:            engine,
 		logger:             cfg.Logger,
 		subscriptionStatus: sub.NewStatusTracker(lifeCtx, cfg.Logger, statusError),
 		lifeCtx:            lifeCtx,
 		cancelLife:         cancelLife,
-	}, nil
+	}}, nil
 }
 
 // VotingMembers reports the currently configured membership. It is a

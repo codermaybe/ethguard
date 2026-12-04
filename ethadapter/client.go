@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard"
+	"github.com/codermaybe/ethguard/internal/client/adapterbridge"
 	"github.com/codermaybe/ethguard/rpc"
 	ethereum "github.com/ethereum/go-ethereum"
 )
@@ -165,38 +166,91 @@ func (c *Client) observe(ctx context.Context, method string, started time.Time, 
 	c.logger.LogAttrs(ctx, level, "ethadapter call", attrs...)
 }
 
-// execute deliberately does not install WithResult: an existing outer capture
-// must see the native operation's own conclusion even if conversion then fails.
-func execute[A, B any](c *Client, ctx context.Context, method string, preReport ConversionReport, preErr error, invoke func() (A, ethguard.CallResult, error), convert func(A, ethguard.CallResult) (B, ConversionReport, error)) (B, error) {
-	var zero B
+// execute keeps one invocation body for ordinary and controlled calls. The
+// controlled owner publishes the native conclusion after conversion; ordinary
+// calls retain their existing conversion-before-owner and native publication order.
+func execute[A, B any](c *Client, ctx context.Context, method string,
+	prepare func(adapterbridge.Scope) (ConversionReport, error),
+	check func(adapterbridge.InputLimits) error,
+	invoke func(context.Context, *ethguard.Client) (A, ethguard.CallResult, error),
+	convert func(A, ethguard.CallResult) (B, ConversionReport, error),
+) (B, error) {
+	var zero, out B
+	var result ethguard.CallResult
+	var report ConversionReport
+	var coreErr error
+	var observation preparedObservation
 	var started time.Time
 	if c.observing() {
 		started = time.Now()
 	}
-	if preErr == nil && (c == nil || c.core == nil) {
-		preErr = conversionError("Client", "core", "nil execution owner", nil)
-	}
-	if preErr != nil {
-		c.observe(ctx, method, started, ethguard.CallResult{}, preReport, nil, preErr)
-		return zero, preErr
-	}
-	value, result, err := invoke()
-	if err != nil {
-		c.observe(ctx, method, started, result, preReport, err, nil)
-		// Compatibility mapping changes only the business return. Captures and
-		// audit retain the native conclusion; this is not a conversion failure.
-		if errors.Is(err, ethguard.ErrNotFound) {
-			return zero, ethereum.NotFound
+	controlled := false
+	run := func(opCtx context.Context, core *ethguard.Client, scope adapterbridge.Scope) error {
+		err := scope.Prepare(check, func() error {
+			var err error
+			report, err = prepare(scope)
+			if err == nil && core == nil {
+				err = conversionError("Client", "core", "nil execution owner", nil)
+			}
+			if err != nil && controlled {
+				observation = c.prepareObservation(method, ethguard.CallResult{}, report)
+			}
+			return err
+		})
+		if err != nil {
+			return err
 		}
-		return zero, err
+		var value A
+		value, result, coreErr = invoke(opCtx, core)
+		return scope.Finish(func() error {
+			var adapterErr error
+			if coreErr == nil {
+				var converted ConversionReport
+				out, converted, adapterErr = convert(value, result)
+				report.merge(converted)
+			}
+			if controlled {
+				observation = c.prepareObservation(method, result, report)
+			}
+			return adapterErr
+		})
 	}
-	out, report, adapterErr := convert(value, result)
-	preReport.merge(report)
-	c.observe(ctx, method, started, result, preReport, nil, adapterErr)
+	if c != nil && c.core != nil {
+		declaration, err := adapterDeclaration(method)
+		if err != nil {
+			return zero, err
+		}
+		controlled = true
+		outcome := c.core.TryAdapterOperation(ctx, declaration, run, func(observeCtx context.Context, final ethguard.CallResult, outcome adapterbridge.Outcome) {
+			c.observePrepared(observeCtx, method, started, &observation, final, outcome)
+		})
+		if outcome.Handled {
+			if outcome.CoreErr != nil {
+				return zero, adapterBusinessError(outcome.CoreErr)
+			}
+			if outcome.AdapterErr != nil {
+				return zero, outcome.AdapterErr
+			}
+			return out, nil
+		}
+	}
+	controlled = false
+	adapterErr := run(ctx, c.Core(), ordinaryAdapterScope{})
+	c.observe(ctx, method, started, result, report, coreErr, adapterErr)
+	if coreErr != nil {
+		return zero, adapterBusinessError(coreErr)
+	}
 	if adapterErr != nil {
 		return zero, adapterErr
 	}
 	return out, nil
+}
+
+func adapterBusinessError(err error) error {
+	if errors.Is(err, ethguard.ErrNotFound) {
+		return ethereum.NotFound
+	}
+	return err
 }
 
 func identity[T any](value T, _ ethguard.CallResult) (T, ConversionReport, error) {

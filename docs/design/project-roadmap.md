@@ -119,6 +119,8 @@ R2b adjudication/methods 整包通过；read/client 整包与 native HTTP family
 
 **剩余工作量口径（2026-12-04）**：原归并 9 组实现，R1–R7 已验收内部实现范围，后续还有 R8–R9 共 2 组，R5 的真实消费者及 B 生产标定随其闭合。各组不是等量的文件数或提交数，双工/订阅与跨轮操作仍需拆片；无法据此给出可信完成百分比。V2 性能/峰值/参数标定专项仍待完成。
 
+**R8c1 unary/Sync 适配切片验收（2026-12-04）**：新增30个顶层测试，覆盖同owner完整转换金额、单entry/精确view、前置失败不消费capture、五交易布局/原始shape、首轮一次编码、独立audit/E4、最终取消与同步observer Close。四包定向、相关九包整包及额外公开facade、显式overlay根真实HTTP/双工集成全部通过；四包定向race和overlay根整包race通过。最终1067项Go/module及overlay输入无漂移，SHA256 bb7e2d5295af619bff9c5395a5f77e825c0a496998dfec9252abe9b0431fd322。验收期间仅修新测试配置、精确架构/覆盖清单及夹具方法/退休断言；生产代码未因测试失败改动。WebSocket fixture使用ws端点，未新增TLS握手证据；IPC为本机Unix。overlay只接入私有实验策略，不替换生产执行。继续R8c2订阅桥与R9；未宣称全仓、峰值/RSS或生产标定完成。
+
 | 工作包 | 当前状态与范围 |
 | --- | --- |
 | R1 资源裁决矩阵 | Strict/canonical、eth_call、Median/Local/pending 均已切片验收；真实入口扩围随 R2 完成 |
@@ -128,7 +130,7 @@ R2b adjudication/methods 整包通过；read/client 整包与 native HTTP family
 | R5 总量与常驻归属 | 内部能力已验收：B/E 静态扣额、结构下限检查、root E、有限常驻新增/扩容与全局最大单轮前进；生产 allowance 标定和实际消费者仍随 R6/R7/R9 |
 | R6 双工与订阅 | 已验收内部显式策略：WSS/IPC 调用和连接 R、Head/Logs/Receipts 的 A/R/D、组合建流、跨轮/交付及实际退休；生产金额标定仍归 R9/V2 |
 | R7 证据和交付 | 已验收内部显式策略：根 E/collector、WithResult 成功、prepare→commit→publishOwned、取消尾部；完整 Core 五项声明与唯一额外 A、本地耗尽及投影限额 |
-| R8 其余公开入口 | R8a Generic/Anchor/Sample、R8b1 单轮广播、R8b2 Sync 跨轮已验收内部显式策略；继续 R8c adapter |
+| R8 其余公开入口 | R8a Generic/Anchor/Sample、R8b1 单轮广播、R8b2 Sync 跨轮及R8c1 adapter unary/Sync已验收内部显式策略；继续R8c2三类订阅bridge |
 | R9 公开配置及观测 | 全路径闭合后的唯一 MaxMemoryBytes、确定性参数推导、最低容量检查与预留量指标 |
 
 专项验收 V1 为确定性回归和全仓集成门禁（旧 capture 材料数回归已修，本轮最终全仓普通及定向 race 已通过；后续实现仍需持续回归）；V2 为旧基准映射、峰值/RSS与压力、Decode/性能回归、参数标定和最终发布门禁。性能实测可能触发必要局部优化，故不能预先承诺源码改动总数。

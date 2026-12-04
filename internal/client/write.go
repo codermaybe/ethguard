@@ -42,6 +42,9 @@ import (
 // on the winning hash once the caller's confirmation policy decides the
 // window.
 func (c *Client) SendRawTransaction(ctx context.Context, rawTx []byte) (CallResult, error) {
+	if c.adapter != nil && c.adapter.declaration.LibraryBinary {
+		return CallResult{Err: errAdapterOperation}, errAdapterOperation
+	}
 	return writeOperation(c, ctx, func(e *execution) (CallResult, error) {
 		decision, err := c.runtime.Broadcast(e.ctx, rawTx, e.reservation)
 		return CallResult{WriteDecision: decision}, err
@@ -55,6 +58,9 @@ func (c *Client) SendRawTransaction(ctx context.Context, rawTx []byte) (CallResu
 // ErrInvalidRequest rejections; acceptance stays a propagation outcome, not a
 // mining or executability claim.
 func (c *Client) SendTransaction(ctx context.Context, tx BinaryTransaction) (CallResult, error) {
+	if c.adapter != nil && !c.adapter.declaration.LibraryBinary {
+		return CallResult{Err: errAdapterOperation}, errAdapterOperation
+	}
 	return writeOperation(c, ctx, func(e *execution) (CallResult, error) {
 		return e.sendTransactionExec(tx)
 	})
@@ -63,7 +69,7 @@ func (c *Client) SendTransaction(ctx context.Context, tx BinaryTransaction) (Cal
 // The root already owns A/E, but no D permit crosses arbitrary MarshalBinary.
 // Runtime bounds the borrowed product before its first copy, hash or encoding.
 func (e *execution) sendTransactionExec(tx BinaryTransaction) (CallResult, error) {
-	raw, err := encodeBinaryTransaction(tx, e.reservation != nil)
+	raw, err := e.encodeTransaction(tx, e.reservation)
 	if err != nil {
 		return CallResult{}, err
 	}
@@ -76,6 +82,9 @@ func (e *execution) sendTransactionExec(tx BinaryTransaction) (CallResult, error
 // input is the BinaryTransaction contract: the transaction is encoded once,
 // snapshotted, and every later validation consumes the same bytes.
 func (c *Client) SendTransactionSync(ctx context.Context, tx BinaryTransaction, timeout *time.Duration) (*ethapi.Receipt, CallResult, error) {
+	if c.adapter != nil && !c.adapter.declaration.LibraryBinary {
+		return nil, CallResult{Err: errAdapterOperation}, errAdapterOperation
+	}
 	return executeOperation(c, ctx, runtime.CallEntryTransactionSync, methods.MethodSendRawTransaction, func(e *execution) (*ethapi.Receipt, CallResult, error) {
 		if e.reservation == nil {
 			return c.sendTransactionSyncExec(e.ctx, tx, timeout)
@@ -97,6 +106,9 @@ func (c *Client) sendTransactionSyncExec(ctx context.Context, tx BinaryTransacti
 // SendRawTransactionSync broadcasts raw signed bytes and waits for the
 // corresponding receipt.
 func (c *Client) SendRawTransactionSync(ctx context.Context, rawTx []byte, timeout *time.Duration) (*ethapi.Receipt, CallResult, error) {
+	if c.adapter != nil && c.adapter.declaration.LibraryBinary {
+		return nil, CallResult{Err: errAdapterOperation}, errAdapterOperation
+	}
 	return executeOperation(c, ctx, runtime.CallEntryTransactionSync, methods.MethodSendRawTransaction, func(e *execution) (*ethapi.Receipt, CallResult, error) {
 		if e.reservation == nil {
 			return c.sendRawTransactionSyncExec(e.ctx, rawTx, timeout)
@@ -152,7 +164,7 @@ func (e *execution) sendTransactionSyncControlled(tx BinaryTransaction, rawTx []
 func (e *execution) broadcastSyncTransaction(child *runtime.CallReservation, tx BinaryTransaction, rawTx []byte, typed bool) (*rpc.WriteDecision, error) {
 	if typed {
 		var err error
-		rawTx, err = encodeBinaryTransaction(tx, true)
+		rawTx, err = e.encodeTransaction(tx, child)
 		if err != nil {
 			return nil, err
 		}

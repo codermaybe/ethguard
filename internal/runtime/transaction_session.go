@@ -45,7 +45,7 @@ type transactionRound struct {
 
 const transactionReceiptProbeHash = "0x0000000000000000000000000000000000000000000000000000000000000000"
 
-func (r *Runtime) beginTransactionSession(ctx context.Context, method string) (*CallReservation, rpc.Decision, error) {
+func (r *Runtime) beginTransactionSession(ctx context.Context, method string, adapter bool) (*CallReservation, rpc.Decision, error) {
 	if method != methods.MethodSendRawTransaction || r.callPolicy.legacyQuantity {
 		return nil, r.callRejection(errCallMemoryUnsupported), errCallMemoryUnsupported
 	}
@@ -81,6 +81,14 @@ func (r *Runtime) beginTransactionSession(ctx context.Context, method string) (*
 	if err != nil {
 		return nil, r.callRejection(err), err
 	}
+	generations := uint8(3)
+	if adapter {
+		writeBytes, receiptBytes, err = adapterTransactionBytes(writeBytes, receiptBytes, write.Limits, receipt.Limits)
+		if err != nil {
+			return nil, r.callRejection(err), err
+		}
+		generations = 4
+	}
 	retained, err := transactionSyncRetainedBytes(writeBytes, receiptBytes)
 	if err != nil {
 		return nil, r.callRejection(err), err
@@ -90,7 +98,7 @@ func (r *Runtime) beginTransactionSession(ctx context.Context, method string) (*
 		decision, err := r.transactionAdmissionResult(err)
 		return nil, decision, err
 	}
-	root := &CallReservation{owner: r, lease: lease, method: method, entry: CallEntryTransactionSync}
+	root := &CallReservation{owner: r, lease: lease, method: method, entry: CallEntryTransactionSync, evidenceGenerations: generations}
 	root.session = &transactionSession{root: root, writeLimits: write.Limits, receiptLimits: receipt.Limits, retained: retained}
 	return root, rpc.Decision{}, nil
 }

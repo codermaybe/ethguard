@@ -19,6 +19,16 @@ import (
 // not a bound on Go allocator internals, uncollected garbage or process RSS.
 // The fixed collector shell and zero-retention counters belong to root A.
 func ControlledWorksetBytes(cfg Config) (uint64, error) {
+	return ControlledWorksetBytesForGenerations(cfg, 3)
+}
+
+// ControlledWorksetBytesForGenerations uses the same formula for the native
+// three generations and the built-in adapter's additional independent audit.
+// Each delivery needs its own bounded array as well as the retained material.
+func ControlledWorksetBytesForGenerations(cfg Config, generations uint8) (uint64, error) {
+	if generations != 3 && generations != 4 {
+		return 0, fmt.Errorf("sourcecapture: unsupported evidence generations: %w", rpc.ErrInvalidRequest)
+	}
 	if cfg.BudgetBytes <= 0 {
 		return 0, fmt.Errorf("sourcecapture: positive evidence budget required: %w", rpc.ErrInvalidRequest)
 	}
@@ -39,9 +49,9 @@ func ControlledWorksetBytes(cfg Config) (uint64, error) {
 	}
 	u := min(uint64(cfg.BudgetBytes), mul(maxRecords, add(maxItemBytes, mul(6, maxMetadataBytes))))
 	sr, sf := uint64(unsafe.Sizeof(rpc.CapturedResponse{})), uint64(unsafe.Sizeof(rpc.CapturedField{}))
-	b := add(mul(maxRecords, add(sr, sf)), mul(2*maxRecords, max(sr, sf)))
+	b := add(mul(maxRecords, add(sr, sf)), mul(uint64(generations-1)*maxRecords, max(sr, sf)))
 	j := min(u, uint64(maxItemBytes))
-	amount := add(mul(2, add(mul(3, u), b)), add(mul(64, j), 65536))
+	amount := add(mul(2, add(mul(uint64(generations), u), b)), add(mul(64, j), 65536))
 	if overflow {
 		return 0, fmt.Errorf("sourcecapture: evidence workset overflows: %w", rpc.ErrMemoryBudget)
 	}

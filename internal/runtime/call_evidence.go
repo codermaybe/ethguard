@@ -15,7 +15,11 @@ func (s *CallReservation) PrepareEvidence(ctx context.Context, cfg sourcecapture
 	if s == nil || s.owner == nil || s.lease == nil || s.owner.callMemory == nil || s.lease.budget != s.owner.callMemory || ctx == nil {
 		return nil, errCallReservation
 	}
-	amount, err := sourcecapture.ControlledWorksetBytes(cfg)
+	generations := s.evidenceGenerations
+	if generations == 0 {
+		generations = 3
+	}
+	amount, err := sourcecapture.ControlledWorksetBytesForGenerations(cfg, generations)
 	if err != nil {
 		return nil, err
 	}

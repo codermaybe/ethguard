@@ -429,7 +429,7 @@ func TestRawSampleMemoryCollectionTimeoutKeepsUsableAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	life, cancel := context.WithCancelCause(context.Background())
-	c := &Client{runtime: engine, lifeCtx: life, cancelLife: cancel}
+	c := &Client{owner: &owner{runtime: engine, lifeCtx: life, cancelLife: cancel}}
 	t.Cleanup(c.Close)
 	observations, err := c.Sample(t.Context(), "debug_timeout")
 	if err != nil || len(observations) != 2 || string(observations[0].Response.Answer.Result) != `"ok"` || !errors.Is(observations[1].Response.Err(), context.DeadlineExceeded) {

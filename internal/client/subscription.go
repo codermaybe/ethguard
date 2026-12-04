@@ -46,6 +46,9 @@ func (c *Client) subscriptionSources() ([]sub.Source, error) {
 
 // SubscribeNewHead opens a typed stream of atomic path changes.
 func (c *Client) SubscribeNewHead(ctx context.Context, policies ...sub.HeadSubscriptionPolicy) (*sub.HeadSubscription, error) {
+	if c.adapter != nil {
+		return nil, errAdapterOperation
+	}
 	if len(policies) > 1 {
 		return nil, fmt.Errorf("%w: at most one subscription policy", ErrInvalidRequest)
 	}
@@ -78,6 +81,9 @@ func (c *Client) SubscribeNewHead(ctx context.Context, policies ...sub.HeadSubsc
 // crossing toBlock does not stop reorg tracking. latest is live, while safe,
 // finalized, pending and unknown filter extensions are rejected locally.
 func (c *Client) SubscribeFilterLogs(ctx context.Context, q ethapi.FilterQuery, policies ...sub.LogsSubscriptionPolicy) (*sub.LogsSubscription, error) {
+	if c.adapter != nil {
+		return nil, errAdapterOperation
+	}
 	if len(policies) > 1 {
 		return nil, fmt.Errorf("%w: at most one subscription policy", ErrInvalidRequest)
 	}
@@ -109,6 +115,9 @@ func (c *Client) SubscribeFilterLogs(ctx context.Context, q ethapi.FilterQuery, 
 // filter selects complete, proven block receipts locally; no older history is
 // replayed. Each Next result atomically includes retractions and empty blocks.
 func (c *Client) SubscribeTransactionReceipts(ctx context.Context, q *ethapi.TransactionReceiptsQuery, policies ...sub.ReceiptsSubscriptionPolicy) (*sub.ReceiptsSubscription, error) {
+	if c.adapter != nil {
+		return nil, errAdapterOperation
+	}
 	if len(policies) > 1 {
 		return nil, fmt.Errorf("%w: at most one subscription policy", ErrInvalidRequest)
 	}

@@ -79,7 +79,7 @@ func fullDiagnosticsClient(t *testing.T, nodes []*rpctest.Node, policy *runtime.
 		t.Fatal(err)
 	}
 	life, cancel := context.WithCancelCause(context.Background())
-	c := &Client{runtime: engine, lifeCtx: life, cancelLife: cancel}
+	c := &Client{owner: &owner{runtime: engine, lifeCtx: life, cancelLife: cancel}}
 	t.Cleanup(c.Close)
 	return c
 }

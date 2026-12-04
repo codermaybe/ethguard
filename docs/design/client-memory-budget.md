@@ -286,7 +286,19 @@ E 由根在初始完整 A 时一次申请，子轮继承 exact collector，轮�
 
 LastObservation 只在形成方法观察时替换：Accepted/ConflictingCandidates/InsufficientSupport/GuaranteeNotMet，或来源已形成 Validated/Rejected 方法解释。无 Decision、ReasonInternalFailure、纯收发中断、未形成方法判断的协议失败及发前拒入均保留前次观察。两个位置来自同轮时，最终交付各自独立持有的 Decision，复制纳入跨轮预留。沿用原 NotFound 等轮询规则及 ReceiptWait 合同。
 
-### 5.8 未来验证器
+### 5.8 geth 适配层的同 owner 调用
+
+R8c1 已验收全部 unary/Sync 的内部显式策略接线。`internal/client/adapterbridge` 只声明有限合同，root `adapter.go` 薄转发；短命 view 共享唯一 owner，不复制锁、registry 或执行状态。完整金额先于 entry 分类取得，随后按 Prepare（原始 shape、From）→一次 native→Finish（To、报告）执行；纯转换使用同一 D。native 不重开 entry、deadline 或 capture。前置失败仅 AdapterErr 且 capture 未消费；native 真正开始才 bind capture 并授予一次 E。最终独立 capture/audit 复制、取消提交、publish 后才在 D 外调用 observer，最后退款。同步 observer Close 不回溯已发布结果，也不增加普通根 join。ordinary 保持原转换及 capture 发布顺序。
+
+令 A0 为真实 native 计划的完整金额（含 Full Core 诊断），P/J 为请求字节/项目上限，`Xfrom=256P+256J`（无参为0）、`Xto=256Bto`、`Xfixed=64KiB`，unary 唯一完整额为 `2A0+Xfrom+Xto+Xfixed`。第二 A0 对应独立 native audit，不包含另归 E 的来源材料。Bto：identity/SyncProgress 为0；Header/Transaction/Receipt/BlockReceipts/FeeHistory/Simulate 为 ResponseLimit；Logs 为 max(ResponseLimit,MaxRetainedResponseBytes)；FullBlock 为 ResponseLimit+32771。Sync 使用 `Aw'=Aw+Xfrom+Xfixed`、`Ar'=Ar+Xto` 后的 maxA 与唯一 `R=3Aw'+10Ar'+64KiB`。所有运算 checked，禁止执行中升级额度。
+
+来源材料沿 §5.4 唯一公式扩展为 g=3/4：`B(g)=R×(SR+SF)+(g−1)R×max(SR,SF)`，`E(g)=2×(gU+B(g))+64J+64KiB`。native 保持3代，adapter为独立 audit 一次申请4代及第三份交付数组；不足仅 drop，不补额。受控复制不调用任意 error hooks。
+
+geth 输入检查先于分配型 getter、Hash、Marshal 和 From。固定依赖的五类交易 payload 与 big.Int abs 采用精确只读布局校验，禁止 Interface、unsafe、linkname、cache值读取或任意图遍历；未知布局拒绝，超限按资源失败。库提供的 typed 编码 token 只在首 Broadcast child 的 A/D 内执行一次并清除捕获，私有 raw 不跨 Sync 轮；任意调用方 BinaryTransaction 保持原 D 外边界。报告采用有限35组 omission catalog 去重。
+
+上述256、3/10与固定 allowance 尚待 R9 实测，不能解释为 heap/RSS 硬界或生产标定。三类订阅的 adapter bridge 全局 R 接线继续 R8c2；唯一公开配置与零值观测继续 R9。受控真实适配链目前通过显式 testdata overlay 构造内部策略，不替换生产执行；R9公开配置后迁回常规测试。
+
+### 5.9 未来验证器
 
 Proof/ZK 仅保留接缝，不在本批实施。验证器是纯 Verify(anchor, expectedRequest, witness)，不接触网络/账本；输入须有字节与结构上限，输出/错误有界，核对请求和可信 anchor 绑定，计算有界终止，不在返回对象中保留 witness。其工作集使用已有处理档位与 D；不承诺移到 worker 进程仅需更换函数。
 

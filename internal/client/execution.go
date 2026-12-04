@@ -54,8 +54,16 @@ type execution struct {
 // Controlled calls attach the owner only after claiming a bounded entry;
 // ordinary calls retain their existing merged context and collection order.
 func (e *execution) begin(ctx context.Context) {
+	e.bindCapture(ctx)
+	e.beginContext(ctx)
+}
+
+func (e *execution) bindCapture(ctx context.Context) {
 	e.capture = captureFromContext(ctx)
 	e.publishable = e.capture.bind()
+}
+
+func (e *execution) beginContext(ctx context.Context) {
 	if e.client.runtime.CallMemoryEnabled() {
 		e.ctx, e.cancel = pool.OperationContext(ctx)
 		return
@@ -246,6 +254,9 @@ func nativeReadPair[A, B any](c *Client, ctx context.Context, method string, ori
 // admits the complete working set before the body or material collector can
 // allocate. Ordinary mode uses the same root and its existing delivery rules.
 func executeOperation[V any](c *Client, ctx context.Context, entry runtime.CallEntry, method string, body func(*execution) (V, CallResult, error)) (V, CallResult, error) {
+	if c.adapter != nil {
+		return executeAdapterNative(c, ctx, entry, method, body)
+	}
 	e := &execution{client: c}
 	defer e.done()
 	defer e.recoverPanic()
@@ -309,7 +320,7 @@ func entryRejection(entry runtime.CallEntry, decision rpc.Decision) CallResult {
 }
 
 type preparedDelivery struct {
-	direct, captured CallResult
+	direct, captured, audit CallResult
 }
 
 // prepareDelivery finishes all snapshots while the one live root owns A/E,
@@ -317,6 +328,10 @@ type preparedDelivery struct {
 // Cleanup remains necessary after cancellation or Close, so only this pure
 // delivery segment uses WithoutCancel to borrow the same processing gate.
 func (e *execution) prepareDelivery(result CallResult) preparedDelivery {
+	return e.prepareDeliveryFor(result, false)
+}
+
+func (e *execution) prepareDeliveryFor(result CallResult, audit bool) preparedDelivery {
 	release, err := e.reservation.AcquireProcessing(context.WithoutCancel(e.ctx))
 	if err != nil {
 		// A root cannot legitimately lose its reservation before done. Treat a
@@ -332,12 +347,16 @@ func (e *execution) prepareDelivery(result CallResult) preparedDelivery {
 	if e.publishable {
 		prepared.captured = result.cloneForDelivery()
 	}
+	if audit {
+		prepared.audit = result.cloneForDelivery()
+	}
 	return prepared
 }
 
 func (p *preparedDelivery) cancel(err error) {
 	p.direct = cancelDelivery(p.direct, err)
 	p.captured = cancelDelivery(p.captured, err)
+	p.audit = cancelDelivery(p.audit, err)
 }
 
 func cancelDelivery(result CallResult, err error) CallResult {

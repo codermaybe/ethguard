@@ -60,7 +60,7 @@
 
 ### 根门面与公开边界
 
-根包的五个 Go 文件面向调用方。`client.go` 提供构造、生命周期入口和诊断查询，`rpc.go` 声明读写和原始 RPC 方法，`subscription.go` 声明流接口，`result.go` 聚合结果与错误类型，`doc.go` 提供包说明。
+根包的六个 Go 文件提供薄门面。`client.go` 提供构造、生命周期入口和诊断查询，`rpc.go` 声明读写和原始 RPC 方法，`subscription.go` 声明流接口，`result.go` 聚合结果与错误类型，`doc.go` 提供包说明；`adapter.go` 转发内置适配层的有限 owner 合同，不暴露 runtime 或预算句柄。
 
 `ethguard.Open` 委托给 `internal/client`。该包转换公开配置、绑定调用生命周期并组装 `CallResult`；静态配置规范化由 `config.Normalize` 拥有，`internal/runtime.Compose` 调用它后装配执行图。根包仅直接导出纯解码器与订阅类型／默认策略，不承接执行装配。实现白盒测试留在其归属包，公开入口和仓库级契约分别由 `internal/verification/facade` 和 `internal/verification` 验证。
 
@@ -93,6 +93,8 @@ Head主锁串行拥有来源 SourceEpoch／attempt 代次的准入与退休、�
 显式内存策略通过 `subscription.Resources/PreparedRound/Round` 注入 Client 的同一 A/R/D，接口归订阅，实现在 runtime；来源继承本轮限额，经 pool 返回完整 `rpc.Response`。client 在状态/桥接登记前取得有限 setup entry，建流 R 成功后交接。Head 通知和恢复拉取使用完整轮次 A，取消后的有界退订使用建流时已有的每源 R 控制工作区。局部预算同时满足 producer 已退出与持有清零才释放全局 R；FIFO 及外移审计可继续持有。typed Head 投影在源事件退款前完成，其新增壳额度在发布前取得。streamrpc 仅依赖 wire codec 和中立 transport/rpc，通用 JSON 安全限额由 rpcwire 引用单一来源。Logs/Receipts 在同一 setup entry 下以 A/D 检查原 filter，组合 Head+内容 R 成立后才启动。订阅拥有唯一 ContentResourceSpecs 标量公式；runtime 复用它确定最大单轮。block/receipt/header/resolve 分轮使用 A，留存产物先交局部 R，resolve 独立取 A/D；两个局部 owner 均退休且持有清零才归还组合 R。局部容量和取消原因同锁提交。
 
 完整 Core 诊断的五项标量限制、路径/值/source-reference 前置检查及唯一额外金额由 `internal/rpccall/adjudication` 拥有，原入口与受限入口共用同一算法。runtime 校验 full 声明并将完整金额加入根 A、fast 分类与订阅最大单轮；read 传递声明，在 projector 前检查最终 Core，把本地耗尽与 provider 事实分开。sourcecapture 继续独立拥有可选材料的 E 金额与留存，client 负责同 A/E/D 内的必要复制和最终所有权交付。
+
+R8c1 的 unary/Sync 适配调用通过 std-only `internal/client/adapterbridge` 合同进入同一个 client owner。root 仅转发；client 以精确短命 view 复用 native body，并拥有 From/native/To/audit 的唯一生命周期；runtime 选择完整金额和3/4代 E，ethadapter 拥有 geth shape、转换与有限报告。架构门只额外允许这一精确合同包，不开放整个 internal/client；一级 internal 目录仍为12个。订阅 bridge 的同总量 R 接线仍待 R8c2。
 
 ### 响应事实与裁定的模块归属（2026-11-21，已验收）
 

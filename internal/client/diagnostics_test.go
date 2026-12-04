@@ -50,7 +50,7 @@ func sampleClient(t *testing.T, timeout time.Duration, callbacks ...func(context
 		p.Close()
 		t.Fatal(err)
 	}
-	c := &Client{runtime: engine, lifeCtx: life, cancelLife: cancel}
+	c := &Client{owner: &owner{runtime: engine, lifeCtx: life, cancelLife: cancel}}
 	t.Cleanup(c.Close)
 	return c
 }

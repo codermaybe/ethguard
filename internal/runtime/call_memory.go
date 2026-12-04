@@ -81,17 +81,18 @@ const (
 // it. The one read consumes its receive limits, never its ownership. A
 // reservation must not be copied or released while its root still runs.
 type CallReservation struct {
-	owner     *Runtime
-	lease     *memoryLease
-	method    string
-	entry     CallEntry
-	limits    read.ReceiveLimits
-	collector *sourcecapture.Capture // exact root-owned evidence grant; protected by lease.budget.mu
-	consumed  bool                   // protected by lease.budget.mu
-	checked   bool                   // original native input was bounded before conversion
-	legacy    bool                   // only the old no-parameter quantity policy uses the old checks
-	session   *transactionSession    // Sync root identity; immutable after construction
-	round     *transactionRound      // nil on the root; fresh exact child identity
+	owner               *Runtime
+	lease               *memoryLease
+	method              string
+	entry               CallEntry
+	limits              read.ReceiveLimits
+	collector           *sourcecapture.Capture // exact root-owned evidence grant; protected by lease.budget.mu
+	consumed            bool                   // protected by lease.budget.mu
+	checked             bool                   // original native input was bounded before conversion
+	legacy              bool                   // only the old no-parameter quantity policy uses the old checks
+	evidenceGenerations uint8                  // immutable: native 3, built-in adapter 4; zero is legacy native
+	session             *transactionSession    // Sync root identity; immutable after construction
+	round               *transactionRound      // nil on the root; fresh exact child identity
 }
 
 // CallMemoryUsage is an internal observation of reserved amounts, not an
@@ -296,6 +297,10 @@ func (r *Runtime) BeginCall(ctx context.Context, entry CallEntry, method string)
 // cancellation before calling AwaitAdmission, so every visible waiter has an
 // owner and the number of such registrations is bounded by the same entries.
 func (r *Runtime) BeginCallEntry(ctx context.Context, entry CallEntry, method string) (*CallReservation, rpc.Decision, error) {
+	return r.beginCallEntry(ctx, entry, method, 0)
+}
+
+func (r *Runtime) beginCallEntry(ctx context.Context, entry CallEntry, method string, adapter AdapterOutput) (*CallReservation, rpc.Decision, error) {
 	if r.callMemory == nil {
 		return nil, rpc.Decision{}, nil
 	}
@@ -303,11 +308,14 @@ func (r *Runtime) BeginCallEntry(ctx context.Context, entry CallEntry, method st
 		return nil, r.callRejection(err), err
 	}
 	if entry == CallEntryTransactionSync {
-		return r.beginTransactionSession(ctx, method)
+		return r.beginTransactionSession(ctx, method, adapter != 0)
 	}
 	work, legacy, err := r.entryWorkset(entry, method)
 	if err != nil {
 		return nil, r.callRejection(err), err
+	}
+	if adapter != 0 && legacy {
+		return nil, r.callRejection(errCallMemoryUnsupported), errCallMemoryUnsupported
 	}
 	limits := work.Limits
 	if err := r.pool.CheckBoundedRead(limits.ResponseLimit, limits.IdentityResponseLimit, limits.ReferenceResponseLimit, limits.DependencyResponseLimit); err != nil {
@@ -337,6 +345,14 @@ func (r *Runtime) BeginCallEntry(ctx context.Context, entry CallEntry, method st
 			return nil, r.callRejection(err), err
 		}
 	}
+	generations := uint8(3)
+	if adapter != 0 {
+		amount, err = adapterCallBytes(amount, limits, method, adapter)
+		if err != nil {
+			return nil, r.callRejection(err), err
+		}
+		generations = 4
+	}
 	lease, err := r.callMemory.AcquireEntry(ctx, amount)
 	if err != nil {
 		if errors.Is(err, errMemoryBudgetClosed) {
@@ -346,7 +362,7 @@ func (r *Runtime) BeginCallEntry(ctx context.Context, entry CallEntry, method st
 	}
 	return &CallReservation{
 		owner: r, lease: lease, method: method, entry: entry,
-		limits: limits, legacy: legacy,
+		limits: limits, legacy: legacy, evidenceGenerations: generations,
 	}, rpc.Decision{}, nil
 }
 
