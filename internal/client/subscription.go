@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/client/adapterbridge"
 	"github.com/codermaybe/ethguard/internal/runtime"
 	sub "github.com/codermaybe/ethguard/internal/subscription"
 	"github.com/codermaybe/ethguard/internal/subscription/bridge"
@@ -56,6 +57,11 @@ func (c *Client) SubscribeNewHead(ctx context.Context, policies ...sub.HeadSubsc
 	if len(policies) == 1 {
 		policy = policies[0]
 	}
+	if c.subscriptionAdapter != nil {
+		return adapterSubscribe(c, ctx, adapterbridge.SubscriptionHeads, defaultAdapterHeadPolicy(policy), "eth_subscribe:newHeads", func(setupCtx context.Context, resources sub.Resources) (*sub.HeadSubscription, error) {
+			return sub.NewHead(c.lifeCtx, setupCtx, c.subscriptionSources, policy, c.Mode(), resources)
+		})
+	}
 	if c.runtime.CallMemoryEnabled() && c.isClosed() {
 		return nil, ErrPoolClosed
 	}
@@ -91,6 +97,11 @@ func (c *Client) SubscribeFilterLogs(ctx context.Context, q ethapi.FilterQuery, 
 	if len(policies) == 1 {
 		policy = policies[0]
 	}
+	if c.subscriptionAdapter != nil {
+		return adapterSubscribe(c, ctx, adapterbridge.SubscriptionLogs, defaultAdapterLogsPolicy(policy), "eth_subscribe:logs", func(setupCtx context.Context, resources sub.Resources) (*sub.LogsSubscription, error) {
+			return sub.NewLogs(c.lifeCtx, setupCtx, c.subscriptionSources, q, policy, c.Mode(), resources)
+		})
+	}
 	if c.runtime.CallMemoryEnabled() && c.isClosed() {
 		return nil, ErrPoolClosed
 	}
@@ -124,6 +135,11 @@ func (c *Client) SubscribeTransactionReceipts(ctx context.Context, q *ethapi.Tra
 	policy := sub.DefaultReceiptsSubscriptionPolicy()
 	if len(policies) == 1 {
 		policy = policies[0]
+	}
+	if c.subscriptionAdapter != nil {
+		return adapterSubscribe(c, ctx, adapterbridge.SubscriptionReceipts, defaultAdapterReceiptsPolicy(policy), "eth_subscribe:transactionReceipts", func(setupCtx context.Context, resources sub.Resources) (*sub.ReceiptsSubscription, error) {
+			return sub.NewReceipts(c.lifeCtx, setupCtx, c.subscriptionSources, q, policy, c.Mode(), resources)
+		})
 	}
 	if c.runtime.CallMemoryEnabled() && c.isClosed() {
 		return nil, ErrPoolClosed

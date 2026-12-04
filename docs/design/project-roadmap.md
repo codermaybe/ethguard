@@ -4,6 +4,10 @@
 
 **新一轮接续（2026-12-04）。** 用户已授权继续推进 R4–R9，按组验收；下述“在 R3 停止”是上一轮边界。起点 `c838bb88` 的 980 份 Go/模块输入已与 R3 最终快照逐文件核对一致。主控规划/验收，两名执行者在互斥文件范围工作，唯一 Go 测试令牌在主控。R4a/R4b 均已通过独立验收，R4 完成内部显式策略范围；R5 内部总量/常驻能力及 R6 双工/三类订阅亦已验收；R7 证据、交付及完整 Core 诊断已验收，继续 R8–R9。各组只有通过独立验收才更新为完成。
 
+**R8c2 三类订阅适配（2026-12-04，已验收）。** Head/Logs/Receipts 的 bridge256MiB R、完整 setup A、From input 转交及 local D 均接同 Client owner；coordinator 等 setup 真退出才启动三 worker，native R 成功先退 entry，退出清图/退 whole R 后才关闭 Done。ordinary 保留原能力与转换额度；Head 可选目的 Process 保 FIFO/Close join，源与目的双持有至投影完成。
+
+新增35个顶层测试（adapter9、根真实链8、runtime7、client7、Head4）。四包定向普通、十包受影响整包、真实链普通及四包定向race全部通过；overlay根整包race5.988s通过，含既有c1与新增c2。最终1079份输入无漂移，SHA256 fab0a29cacb15ff3a9b4b65e089be2187f7696de6307b346c393db67ec30871d。验收期仅窄修测试：synctest锁等待握手、baseline新增壳精确期望、reorg已知共同祖先及异步来源订阅关闭夹具。关闭用例证明来源eth_subscribe控制注册受阻时的Close，不冒称同步native setup回滚。R8完成内部显式策略范围，继续R9公开配置、零值观测、实测与最终全仓门禁；本片未宣称全仓race或生产峰值标定。
+
 **R4a 入口与 owner 元数据（2026-12-04，已验收）。** 同一凭证先持有限 entry，再挂 owner，最后等待整次 bytes；entry-only 不能检查输入、借 D 或读取。等待失败仍由实际根在 context/owner 回调清理后释放；BeginCall 直接入口串联同一实现并在失败/panic 清理。总 deadline、排队 caller/owner 先因、普通模式与 Close 不 join/不退款保持。新增 9 个顶层行为测试通过；runtime/client 整包普通 1.890s/2.544s，定向 race 2.779s/2.891s。隔离 overlay 仅替换回旧 execution.go，新 owner 上限用例准确失败（20 个并发登记，零入口约束），当前实现通过。982 份输入验收后无漂移；未重跑全仓，不将 R4a 当作调度/总量完成。
 
 **R4b 公平调度（2026-12-04，已验收）。** 完整金额决定 small/ordinary 类别；同一账本保留有限的两类入口和队列、类内 FIFO、small 字节余量。普通排队后停止新增 small 借用共享容量，旧借用实际退出后普通继续前进；不可能装入类别容量的请求立即资源拒绝。四项 Fast 参数仅供内部显式实验，无生产默认。新增 10 项独立行为测试及构造校验覆盖持续 small、类间隔离、取消/期限/Close、来源数改变分类、MaxUint64 与真实 HTTP 零额外网络。runtime/client 定向普通 0.157s/0.213s、整包普通 2.011s/2.587s，R4 entry/fairness 定向 race 2.489s/3.292s 全通过；984 份输入验收后无漂移。R4 完成不代表 B/E/R、双工或公开总预算完成。
@@ -117,7 +121,7 @@ R2b adjudication/methods 整包通过；read/client 整包与 native HTTP family
 
 **R8b2 Sync 切片验收（2026-12-04）**：17 个 Go 文件新增 28 顶层测试，单 entry/fresh child、固定 maxA/FIFO/fast、广播前 R+最大轮与固定 receipt shape、轮间 A=0 保 E/R、HTTP/WSS/IPC cap/健康/实际退休、第三轮拒入保 LastAttempt3/LastObservation2、用户回调 Close、取消后 root R/D 交付均通过。两包定向、九包整包（含订阅/bridge、adapter、架构/facade）和 runtime/client 内存及证据定向 race 全部 PASS。1049 份 Go/module 输入前后无漂移，SHA256 449716abbb1fdc37a6e3d62d2e6748cd36c1f6e9be36fac69ee67f351aa1b13f。首轮仅新双工 fixture 将 ByNumber inclusion 误计为 ByHash，窄修精确请求参数/次数断言后重验，生产未改。未执行本片全仓或峰值/RSS标定；继续 R8c、R9。
 
-**剩余工作量口径（2026-12-04）**：原归并 9 组实现，R1–R7 已验收内部实现范围，后续还有 R8–R9 共 2 组，R5 的真实消费者及 B 生产标定随其闭合。各组不是等量的文件数或提交数，双工/订阅与跨轮操作仍需拆片；无法据此给出可信完成百分比。V2 性能/峰值/参数标定专项仍待完成。
+**剩余工作量口径（2026-12-04）**：原归并 9 组实现，R1–R8 已验收内部实现范围，后续为 R9 公开配置、零值观测与最终门禁，R5 的真实消费者及 B 生产标定随其闭合。各组不是等量的文件数或提交数，双工/订阅与跨轮操作仍需拆片；无法据此给出可信完成百分比。V2 性能/峰值/参数标定专项仍待完成。
 
 **R8c1 unary/Sync 适配切片验收（2026-12-04）**：新增30个顶层测试，覆盖同owner完整转换金额、单entry/精确view、前置失败不消费capture、五交易布局/原始shape、首轮一次编码、独立audit/E4、最终取消与同步observer Close。四包定向、相关九包整包及额外公开facade、显式overlay根真实HTTP/双工集成全部通过；四包定向race和overlay根整包race通过。最终1067项Go/module及overlay输入无漂移，SHA256 bb7e2d5295af619bff9c5395a5f77e825c0a496998dfec9252abe9b0431fd322。验收期间仅修新测试配置、精确架构/覆盖清单及夹具方法/退休断言；生产代码未因测试失败改动。WebSocket fixture使用ws端点，未新增TLS握手证据；IPC为本机Unix。overlay只接入私有实验策略，不替换生产执行。继续R8c2订阅桥与R9；未宣称全仓、峰值/RSS或生产标定完成。
 
@@ -130,7 +134,7 @@ R2b adjudication/methods 整包通过；read/client 整包与 native HTTP family
 | R5 总量与常驻归属 | 内部能力已验收：B/E 静态扣额、结构下限检查、root E、有限常驻新增/扩容与全局最大单轮前进；生产 allowance 标定和实际消费者仍随 R6/R7/R9 |
 | R6 双工与订阅 | 已验收内部显式策略：WSS/IPC 调用和连接 R、Head/Logs/Receipts 的 A/R/D、组合建流、跨轮/交付及实际退休；生产金额标定仍归 R9/V2 |
 | R7 证据和交付 | 已验收内部显式策略：根 E/collector、WithResult 成功、prepare→commit→publishOwned、取消尾部；完整 Core 五项声明与唯一额外 A、本地耗尽及投影限额 |
-| R8 其余公开入口 | R8a Generic/Anchor/Sample、R8b1 单轮广播、R8b2 Sync 跨轮及R8c1 adapter unary/Sync已验收内部显式策略；继续R8c2三类订阅bridge |
+| R8 其余公开入口 | R8a Generic/Anchor/Sample、R8b1 单轮广播、R8b2 Sync 跨轮、R8c1 adapter unary/Sync及R8c2三类订阅bridge均已验收内部显式策略 |
 | R9 公开配置及观测 | 全路径闭合后的唯一 MaxMemoryBytes、确定性参数推导、最低容量检查与预留量指标 |
 
 专项验收 V1 为确定性回归和全仓集成门禁（旧 capture 材料数回归已修，本轮最终全仓普通及定向 race 已通过；后续实现仍需持续回归）；V2 为旧基准映射、峰值/RSS与压力、Decode/性能回归、参数标定和最终发布门禁。性能实测可能触发必要局部优化，故不能预先承诺源码改动总数。

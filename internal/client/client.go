@@ -21,7 +21,8 @@ import (
 // connections are owned and reused by the internal RPC management pool.
 type Client struct {
 	*owner
-	adapter *adapterExecution
+	adapter             *adapterExecution
+	subscriptionAdapter *adapterSubscription
 }
 
 // owner is shared by the public client and every short-lived adapter view.

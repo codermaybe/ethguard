@@ -20,3 +20,7 @@ func AdapterMemoryUsageForTest(c *Client) AdapterMemoryUsage {
 func AdapterMemoryAmountsForTest(c *Client, declaration adapterbridge.Declaration) (active, resident uint64, err error) {
 	return client.AdapterMemoryAmountsForTest(c.impl, declaration)
 }
+
+func AdapterSubscriptionMemoryAmountsForTest(c *Client, declaration adapterbridge.SubscriptionDeclaration) (active, resident, fixed uint64, err error) {
+	return client.AdapterSubscriptionMemoryAmountsForTest(c.impl, declaration)
+}

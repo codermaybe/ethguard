@@ -254,9 +254,10 @@ func TestTransactionSessionUsesRegisteredReceiptWorksetAndCountsShells(t *testin
 	}
 	p.MaxCalls++
 	after, err := minimumCallMemoryBaseline(p, 1)
-	want := uint64(unsafe.Sizeof(CallReservation{}) + unsafe.Sizeof(memoryLease{}) + unsafe.Sizeof(transactionSession{}))
+	want := uint64(unsafe.Sizeof(CallReservation{}) + unsafe.Sizeof(memoryLease{}) + unsafe.Sizeof(transactionSession{}) +
+		unsafe.Sizeof(subscriptionResources{}) + unsafe.Sizeof(subscriptionSetup{}) + unsafe.Sizeof(AdapterSubscriptionSetup{}))
 	if err != nil || after-before != want {
-		t.Fatalf("pre-R session shell omitted from B: delta=%d want=%d err=%v", after-before, want, err)
+		t.Fatalf("pre-R call/session/subscription shells differ from B: delta=%d want=%d err=%v", after-before, want, err)
 	}
 	fixed := unsafe.Sizeof(CallReservation{}) + unsafe.Sizeof(transactionRound{}) + unsafe.Sizeof(ReceiptWait{}) + 3*unsafe.Sizeof(ReceiptAttempt{})
 	if fixed >= 64<<10 {

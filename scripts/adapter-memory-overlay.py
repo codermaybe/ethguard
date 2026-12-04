@@ -7,6 +7,7 @@ MAPPINGS = {
     "internal/client/adapter_memory_testexport.go": "testdata/adaptermemory/client_testexport.go",
     "export_test.go": "testdata/adaptermemory/root_export_test.go",
     "adapter_memory_test.go": "testdata/adaptermemory/root_integration_test.go",
+    "adapter_subscription_memory_test.go": "testdata/adaptermemory/root_subscription_integration_test.go",
 }
 
 

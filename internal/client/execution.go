@@ -254,6 +254,10 @@ func nativeReadPair[A, B any](c *Client, ctx context.Context, method string, ori
 // admits the complete working set before the body or material collector can
 // allocate. Ordinary mode uses the same root and its existing delivery rules.
 func executeOperation[V any](c *Client, ctx context.Context, entry runtime.CallEntry, method string, body func(*execution) (V, CallResult, error)) (V, CallResult, error) {
+	if c.subscriptionAdapter != nil {
+		var zero V
+		return zero, CallResult{Err: errAdapterOperation}, errAdapterOperation
+	}
 	if c.adapter != nil {
 		return executeAdapterNative(c, ctx, entry, method, body)
 	}

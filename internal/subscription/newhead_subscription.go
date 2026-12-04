@@ -133,10 +133,29 @@ func (s *HeadSubscription) NextWithBudget(ctx context.Context, destination Memor
 	if destination == nil {
 		return HeadEvent{}, nil, fmt.Errorf("subscription: missing destination budget")
 	}
-	return s.nextTyped(ctx, headTransferBudget{destination})
+	budget := headTransferBudget{destination}
+	if processor, ok := destination.(interface {
+		Process(context.Context, func() error) error
+	}); ok {
+		return s.nextTyped(ctx, headProcessingTransferBudget{headTransferBudget: budget, processor: processor})
+	}
+	return s.nextTyped(ctx, budget)
 }
 
 type headTransferBudget struct{ MemoryBudget }
+
+type headProcessingTransferBudget struct {
+	headTransferBudget
+	processor interface {
+		Process(context.Context, func() error) error
+	}
+}
+
+// Preserve the optional exact destination token capability across this byte
+// scaling wrapper. Ordinary destinations keep their original projection path.
+func (b headProcessingTransferBudget) Process(ctx context.Context, fn func() error) error {
+	return b.processor.Process(ctx, fn)
+}
 
 func (b headTransferBudget) Reserve(n uint64) (func(), error) {
 	if n > (^uint64(0)-4096)/2 {
@@ -163,6 +182,13 @@ func (s *HeadSubscription) nextTyped(ctx context.Context, destination MemoryBudg
 		return nil
 	})
 	if err != nil {
+		if failed, ok := err.(*projectionFailure); ok {
+			out = HeadEvent{}
+			if release != nil {
+				release()
+			}
+			release, err = nil, failed.cause
+		}
 		if ctx.Err() != nil {
 			_ = s.Close()
 		}

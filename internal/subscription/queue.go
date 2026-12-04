@@ -45,6 +45,13 @@ type queuedEvent struct {
 	next        *queuedEvent
 }
 
+// projectionFailure keeps successful destination admission alive until the
+// typed caller has discarded any output built before processing was canceled.
+type projectionFailure struct{ cause error }
+
+func (e *projectionFailure) Error() string { return e.cause.Error() }
+func (e *projectionFailure) Unwrap() error { return e.cause }
+
 // EventQueue is a per-subscription, byte-bounded FIFO. Push never waits for a
 // consumer and never sends on a caller-owned channel.
 type EventQueue struct {
@@ -59,6 +66,9 @@ type EventQueue struct {
 	terminal      error
 	drainTerminal bool
 	errorReturned bool
+	// The single Next transfer may wait for an optional destination D. Abort
+	// cancels only that wait; nextMu still joins actual projection completion.
+	projectionCancel context.CancelFunc
 	// projectionBytes reserves the extra typed shell at publication, so a
 	// committed FIFO can always be projected even when its resident is full.
 	projectionBytes func(Event) uint64
@@ -224,15 +234,34 @@ func (q *EventQueue) nextProjected(ctx context.Context, destination MemoryBudget
 				}
 				item.event.HeaderValue = item.event.Header.borrow()
 				item.event.EvidenceValue = item.event.Evidence.borrow()
-				if err := project(item.event); err != nil {
+				var projectErr error
+				if processor, ok := destination.(interface {
+					Process(context.Context, func() error) error
+				}); ok {
+					projectionCtx, cancel := context.WithCancel(ctx)
+					q.mu.Lock()
+					q.projectionCancel = cancel
+					if q.closed && !q.drainTerminal {
+						cancel()
+					}
+					q.mu.Unlock()
+					projectErr = processor.Process(projectionCtx, func() error { return project(item.event) })
+					if projectErr == nil {
+						projectErr = projectionCtx.Err()
+					}
+					q.mu.Lock()
+					q.projectionCancel = nil
+					q.mu.Unlock()
+					cancel()
+				} else {
+					projectErr = project(item.event)
+				}
+				if projectErr != nil {
 					q.dropEvent(item.event)
 					item.event = Event{}
 					item.release()
 					item.pathRelease()
-					if retained != nil {
-						retained()
-					}
-					return Event{}, nil, err
+					return Event{}, retained, &projectionFailure{cause: projectErr}
 				}
 			}
 			if item.event.Delta != nil {
@@ -364,6 +393,9 @@ func (q *EventQueue) Close(reason ...error) error {
 		}
 	}
 	if !q.drainTerminal {
+		if q.projectionCancel != nil {
+			q.projectionCancel()
+		}
 		q.dropLocked()
 		q.doneLocked()
 	}
@@ -376,6 +408,9 @@ func (q *EventQueue) Close(reason ...error) error {
 // producer-drain close, discards all queued ownership, and wakes Next.
 func (q *EventQueue) Abort() {
 	q.mu.Lock()
+	if q.projectionCancel != nil {
+		q.projectionCancel()
+	}
 	q.dropTerminalLocked()
 	q.closed = true
 	q.terminal = ErrClosed
@@ -388,6 +423,9 @@ func (q *EventQueue) Abort() {
 
 func (q *EventQueue) cancel(err error) {
 	q.mu.Lock()
+	if q.projectionCancel != nil {
+		q.projectionCancel()
+	}
 	q.dropTerminalLocked()
 	q.closed = true
 	q.drainTerminal = false

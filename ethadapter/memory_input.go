@@ -23,11 +23,18 @@ type inputShape struct {
 }
 
 func checkMemoryInput(l adapterbridge.InputLimits, values ...any) error {
+	_, err := measureMemoryInput(l, values...)
+	return err
+}
+
+// measureMemoryInput reports the same bounded scan used by ordinary call
+// admission. Subscription setup retains only this actual shape during handoff.
+func measureMemoryInput(l adapterbridge.InputLimits, values ...any) (adapterbridge.InputShape, error) {
 	if len(values) == 0 {
-		return nil
+		return adapterbridge.InputShape{}, nil
 	}
 	if l.MaxBytes <= 0 || l.MaxDepth <= 0 {
-		return rpc.ErrMemoryBudget
+		return adapterbridge.InputShape{}, rpc.ErrMemoryBudget
 	}
 	s := inputShape{bytes: uint64(l.MaxBytes), items: l.MaxItems, depth: l.MaxDepth}
 	s.take(96, 8) // native request envelope and parameter separators
@@ -37,7 +44,10 @@ func checkMemoryInput(l adapterbridge.InputLimits, values ...any) error {
 		}
 		s.value(v, 1)
 	}
-	return s.err
+	if s.err != nil {
+		return adapterbridge.InputShape{}, s.err
+	}
+	return adapterbridge.InputShape{Bytes: uint64(l.MaxBytes) - s.bytes, Items: l.MaxItems - s.items}, nil
 }
 
 func (s *inputShape) take(bytes, items uint64) {
@@ -138,6 +148,8 @@ func (s *inputShape) value(v any, depth int) {
 		s.call(v, depth)
 	case ethereum.FilterQuery:
 		s.filter(v, depth)
+	case *ethereum.TransactionReceiptsQuery:
+		s.receipts(v, depth)
 	case ethclient.SimulateOptions:
 		s.simulate(v, depth)
 	case *types.Transaction:
@@ -145,6 +157,16 @@ func (s *inputShape) value(v any, depth int) {
 	default:
 		s.err = rpc.ErrInvalidRequest
 	}
+}
+func (s *inputShape) receipts(v *ethereum.TransactionReceiptsQuery, depth int) {
+	if v == nil {
+		return
+	}
+	if !s.level(depth + 4) {
+		return
+	}
+	s.take(128, 16)
+	s.list(len(v.TransactionHashes), 69, depth+2)
 }
 func (s *inputShape) access(v types.AccessList, depth int) {
 	if !s.list(len(v), 128, depth) {

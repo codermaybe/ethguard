@@ -39,6 +39,7 @@ type subscriptionSetup struct {
 	inputStarted  bool
 	inputPrepared bool
 	processing    bool
+	adapter       *AdapterSubscriptionSetup
 	finished      bool
 }
 
@@ -52,18 +53,26 @@ func (r *Runtime) BeginSubscriptionSetup(ctx context.Context, policy sub.HeadSub
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
+	amount, err := r.headSubscriptionSetupAmount(policy)
+	if err != nil {
+		return nil, nil, err
+	}
+	return r.beginSubscriptionSetup(ctx, amount, false)
+}
+
+func (r *Runtime) headSubscriptionSetupAmount(policy sub.HeadSubscriptionPolicy) (uint64, error) {
 	if policy.MaxMessageBytes == 0 || policy.MaxMessageBytes > math.MaxInt64 || policy.MaxMessageBytes > (math.MaxUint64-16384)/256 {
-		return nil, nil, fmt.Errorf("runtime: invalid subscription message bound: %w", rpc.ErrInvalidRequest)
+		return 0, fmt.Errorf("runtime: invalid subscription message bound: %w", rpc.ErrInvalidRequest)
 	}
 	work, err := r.prepareSubscriptionRound(sub.RoundSpec{Kind: sub.RoundHead, WorkingBytes: policy.MaxMessageBytes*256 + 16384, ResponseLimit: int64(policy.MaxMessageBytes)})
 	if err != nil {
-		return nil, nil, err
+		return 0, err
 	}
 	control, err := r.prepareSubscriptionRound(sub.RoundSpec{Kind: sub.RoundControl})
 	if err != nil {
-		return nil, nil, err
+		return 0, err
 	}
-	return r.beginSubscriptionSetup(ctx, max(work.Bytes(), control.Bytes()), false)
+	return max(work.Bytes(), control.Bytes()), nil
 }
 
 // BeginContentSubscriptionSetup uses the subscription package's scalar specs
@@ -76,22 +85,30 @@ func (r *Runtime) BeginContentSubscriptionSetup(ctx context.Context, policy sub.
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
-	specs, err := sub.ContentResourceSpecs(policy.MaxMessageBytes, maxResponseBytes, r.pool.Len())
+	amount, err := r.contentSubscriptionSetupAmount(policy, maxResponseBytes)
 	if err != nil {
 		return nil, nil, err
 	}
+	return r.beginSubscriptionSetup(ctx, amount, true)
+}
+
+func (r *Runtime) contentSubscriptionSetupAmount(policy sub.HeadSubscriptionPolicy, maxResponseBytes uint64) (uint64, error) {
+	specs, err := sub.ContentResourceSpecs(policy.MaxMessageBytes, maxResponseBytes, r.pool.Len())
+	if err != nil {
+		return 0, err
+	}
 	amount, err := worksetBytes(r.callPolicy.Heavy, r.pool.Len())
 	if err != nil {
-		return nil, nil, err
+		return 0, err
 	}
 	for _, spec := range [...]sub.RoundSpec{specs.Head, specs.Fetch, specs.Header, specs.Resolve, {Kind: sub.RoundControl}} {
 		prepared, err := r.prepareSubscriptionRound(spec)
 		if err != nil {
-			return nil, nil, err
+			return 0, err
 		}
 		amount = max(amount, prepared.Bytes())
 	}
-	return r.beginSubscriptionSetup(ctx, amount, true)
+	return amount, nil
 }
 
 func (r *Runtime) beginSubscriptionSetup(ctx context.Context, amount uint64, inputRequired bool) (sub.Resources, func(), error) {
@@ -198,10 +215,13 @@ func (p *subscriptionResources) PrepareInput(life, setup context.Context, input 
 		return nil, errCallReservation
 	}
 	s.inputStarted = true
+	adapter := s.adapter != nil
 	s.mu.Unlock()
 	scopes := subscriptionAdmission{life: life, request: setup}
-	if err := s.lease.awaitAdmission(setup, &scopes); err != nil {
-		return nil, err
+	if !adapter {
+		if err := s.lease.awaitAdmission(setup, &scopes); err != nil {
+			return nil, err
+		}
 	}
 	check := func(err error) error {
 		b := s.lease.budget
@@ -325,7 +345,7 @@ func (p *subscriptionResources) AcquireResident(ctx context.Context, bytes, maxR
 	if p.setup != nil {
 		p.setup.mu.Lock()
 		defer p.setup.mu.Unlock()
-		if p.setup.finished || p.setup.inputRequired && (!p.setup.inputPrepared || p.setup.processing) {
+		if p.setup.finished || p.setup.inputRequired && (!p.setup.inputPrepared || p.setup.processing) || p.setup.adapter != nil && !p.setup.adapter.inputLive() {
 			return nil, fmt.Errorf("runtime: subscription setup owner is already transferred or finished: %w", rpc.ErrInvalidRequest)
 		}
 		maxRound = max(maxRound, p.setup.maxRound)
@@ -336,6 +356,9 @@ func (p *subscriptionResources) AcquireResident(ctx context.Context, bytes, maxR
 	}
 	if p.setup != nil {
 		p.setup.finished = true
+		if p.setup.adapter != nil {
+			p.setup.adapter.handedOff = true
+		}
 		p.setup.lease.Release()
 	}
 	return owner.Release, nil

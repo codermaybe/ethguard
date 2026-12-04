@@ -6,14 +6,21 @@ import (
 	"time"
 )
 
-func (c *Client) observeSubscription(ctx context.Context, method string, started time.Time, detail *SubscriptionAudit, report ConversionReport, coreErr, adapterErr error) {
+// Reports and all variable observation preparation are created while the
+// corresponding reservation holds D. Calling user observers happens after D.
+type preparedSubscriptionObservation struct {
+	event AuditEvent
+	attrs [12]slog.Attr
+	level slog.Level
+}
+
+func (c *Client) prepareSubscriptionObservation(method string, detail *SubscriptionAudit, report ConversionReport, coreErr, adapterErr error) preparedSubscriptionObservation {
+	var p preparedSubscriptionObservation
 	if !c.observing() {
-		return
+		return p
 	}
-	defer func() { _ = recover() }()
-	failedSetup := detail.Phase == "setup" && (coreErr != nil || adapterErr != nil)
-	event := AuditEvent{Method: method, Duration: time.Since(started), Subscription: detail, ConversionReport: ConversionReport{Omissions: append([]ConversionOmission(nil), report.Omissions...)}, CoreErr: coreErr, AdapterErr: adapterErr}
-	attrs := []slog.Attr{slog.String("method", method), slog.String("phase", detail.Phase), slog.Duration("duration", event.Duration), slog.Int("basis", len(detail.Basis.Members)), slog.Int("quorum", detail.Basis.Quorum), slog.Any("tier", detail.Basis.Tier), slog.Any("core_error", coreErr), slog.Any("adapter_error", adapterErr), slog.Int("omissions", len(report.Omissions))}
+	p.event = AuditEvent{Method: method, Subscription: detail, ConversionReport: ConversionReport{Omissions: append([]ConversionOmission(nil), report.Omissions...)}, CoreErr: coreErr, AdapterErr: adapterErr}
+	p.attrs = [12]slog.Attr{slog.String("method", method), slog.String("phase", detail.Phase), {}, slog.Int("basis", len(detail.Basis.Members)), slog.Int("quorum", detail.Basis.Quorum), slog.Any("tier", detail.Basis.Tier), slog.Any("core_error", coreErr), slog.Any("adapter_error", adapterErr), slog.Int("omissions", len(report.Omissions))}
 	var version uint64
 	var appended, retracted int
 	switch {
@@ -30,22 +37,36 @@ func (c *Client) observeSubscription(ctx context.Context, method string, started
 		appended = len(detail.Receipts.Path.Appended)
 		retracted = len(detail.Receipts.Path.Retracted)
 	}
-	attrs = append(attrs, slog.Uint64("path_version", version), slog.Int("appended", appended), slog.Int("retracted", retracted))
-	level := slog.LevelInfo
+	p.attrs[9], p.attrs[10], p.attrs[11] = slog.Uint64("path_version", version), slog.Int("appended", appended), slog.Int("retracted", retracted)
+	p.level = slog.LevelInfo
 	if detail.Phase == "event" {
-		level = slog.LevelDebug
+		p.level = slog.LevelDebug
 	}
 	if coreErr != nil || adapterErr != nil {
-		level = slog.LevelWarn
+		p.level = slog.LevelWarn
 	}
-	if c.audit != nil {
-		func() { defer func() { _ = recover() }(); c.audit(ctx, event) }()
-	}
-	// Established streams use the core's bounded status logger. In particular,
-	// no host log handler runs on a worker whose completion Close must join.
-	// Failed setup has already detached its worker and has no running bridge.
-	if c.logger == nil || !failedSetup {
+	return p
+}
+
+func (c *Client) observePreparedSubscription(ctx context.Context, started time.Time, p *preparedSubscriptionObservation) {
+	if !c.observing() {
 		return
 	}
-	c.logger.LogAttrs(ctx, level, "ethadapter subscription", attrs...)
+	defer func() { _ = recover() }()
+	p.event.Duration = time.Since(started)
+	p.attrs[2] = slog.Duration("duration", p.event.Duration)
+	if c.audit != nil {
+		func() { defer func() { _ = recover() }(); c.audit(ctx, p.event) }()
+	}
+	// An established stream is joined by Close, so it cannot run a host log
+	// handler. A failed setup has already detached before this call.
+	failedSetup := p.event.Subscription.Phase == "setup" && (p.event.CoreErr != nil || p.event.AdapterErr != nil)
+	if c.logger != nil && failedSetup {
+		c.logger.LogAttrs(ctx, p.level, "ethadapter subscription", p.attrs[:]...)
+	}
+}
+
+func (c *Client) observeSubscription(ctx context.Context, method string, started time.Time, detail *SubscriptionAudit, report ConversionReport, coreErr, adapterErr error) {
+	p := c.prepareSubscriptionObservation(method, detail, report, coreErr, adapterErr)
+	c.observePreparedSubscription(ctx, started, &p)
 }

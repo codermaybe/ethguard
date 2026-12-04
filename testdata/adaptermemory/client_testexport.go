@@ -39,3 +39,22 @@ func AdapterMemoryAmountsForTest(c *Client, declaration adapterbridge.Declaratio
 	after := c.runtime.CallMemoryUsage()
 	return after.ReservedBytes - before.ReservedBytes, after.ResidentReservedBytes - before.ResidentReservedBytes, nil
 }
+
+func AdapterSubscriptionMemoryAmountsForTest(c *Client, declaration adapterbridge.SubscriptionDeclaration) (active, resident, fixed uint64, err error) {
+	kind, valid := subscriptionDeclaration(declaration.Kind)
+	if !valid {
+		return 0, 0, 0, errAdapterOperation
+	}
+	before := c.runtime.CallMemoryUsage()
+	setup, err := c.runtime.BeginAdapterSubscriptionEntry(context.Background(), kind)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	defer setup.FinishInput()
+	if err := setup.Admit(context.Background()); err != nil {
+		return 0, 0, 0, err
+	}
+	defer setup.Stream().Release()
+	after := c.runtime.CallMemoryUsage()
+	return after.ReservedBytes - before.ReservedBytes, after.ResidentReservedBytes - before.ResidentReservedBytes, setup.Stream().FixedBytes(), nil
+}

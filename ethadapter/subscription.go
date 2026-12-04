@@ -8,6 +8,7 @@ import (
 
 	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/client/adapterbridge"
 	"github.com/codermaybe/ethguard/internal/subscription/bridge"
 	ethereum "github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/core/types"
@@ -51,22 +52,6 @@ func (m *bridgeMemory) Reserve(n uint64) (func(), error) {
 	return sync.OnceFunc(func() { m.mu.Lock(); m.used -= n; m.mu.Unlock() }), nil
 }
 
-type incomingAdmission struct {
-	memory   *bridgeMemory
-	bytes    uint64
-	rejected bool
-}
-
-func (a *incomingAdmission) Reserve(n uint64) (func(), error) {
-	release, err := a.memory.Reserve(n)
-	if err == nil {
-		a.bytes = n
-	} else {
-		a.rejected = true
-	}
-	return release, err
-}
-
 type deliveryBatch[T any] struct {
 	values  []T
 	release func()
@@ -106,7 +91,7 @@ func (s *channelSubscription[T]) stop(coreErr, adapterErr error) bool {
 	s.mu.Unlock()
 	return accepted
 }
-func (s *channelSubscription[T]) complete() {
+func (s *channelSubscription[T]) finishPayload() {
 	s.delivery.Stop(s.coreErr, s.adapterErr)
 	cause := s.coreErr
 	if s.adapterErr != nil {
@@ -122,8 +107,17 @@ func (s *channelSubscription[T]) complete() {
 		s.terminalRelease = nil
 	}
 	s.coreErr, s.adapterErr = nil, nil
+}
+
+// Complete is called by the shared owner only after the controlled whole R has
+// been refunded. Payload work and user callbacks have already finished.
+func (s *channelSubscription[T]) Complete() {
 	close(s.err)
 	close(s.done)
+}
+func (s *channelSubscription[T]) complete() {
+	s.finishPayload()
+	s.Complete()
 	s.delivery.Detach()
 }
 func (s *channelSubscription[T]) send(ch chan<- T) {
@@ -133,13 +127,15 @@ func (s *channelSubscription[T]) send(ch chan<- T) {
 			return
 		case batch := <-s.queue:
 			func() {
-				defer batch.release()
-				for _, value := range batch.values {
+				defer func() { batch.values = nil; batch.release() }()
+				for i, value := range batch.values {
 					if s.life.Err() != nil {
 						return
 					}
 					select {
 					case ch <- value:
+						var zero T
+						batch.values[i], value = zero, zero
 						s.delivery.Delivered()
 					case <-s.life.Done():
 						return
@@ -220,111 +216,12 @@ func startChannel[E, T any](c *Client, ctx context.Context, method string, ch ch
 		observationCtx = context.WithoutCancel(ctx)
 		c.observeSubscription(ctx, method, started, &SubscriptionAudit{Phase: "setup", Basis: basis}, ConversionReport{}, nil, nil)
 	}
+	stream := ordinarySubscriptionStream{memory: &s.memory}
+	flow := &subscriptionFlow[E, T]{client: c, sub: s, native: native, basis: basis, stream: stream, fixed: &ordinarySubscriptionReservation{release: fixedRelease}, observationCtx: observationCtx, method: method, started: started, channel: ch, convert: convert, audit: audit}
 	go func() {
-		var workers sync.WaitGroup
-		workers.Add(3)
-		go func() { defer workers.Done(); s.send(ch) }()
-		go func() {
-			defer workers.Done()
-			select {
-			case <-s.life.Done():
-			case <-native.Terminated():
-				s.stop(native.TerminalError(), nil)
-			}
-		}()
-		go func() {
-			defer workers.Done()
-			for s.life.Err() == nil {
-				admission := &incomingAdmission{memory: &s.memory}
-				event, sourceRelease, nextErr := native.NextWithBudget(s.life, admission)
-				if nextErr != nil {
-					// A returned terminal/transfer error may itself own audit. Keep its
-					// reservation until complete publishes it in the buffered Err channel.
-					cause := nextErr
-					adapterCause := error(nil)
-					if admission.rejected {
-						cause = nil
-						adapterCause = nextErr
-					}
-					ownsAudit := true
-					select {
-					case <-native.Terminated():
-						cause = native.TerminalError()
-						adapterCause = nil
-						ownsAudit = false
-					default:
-					}
-					if s.stop(cause, adapterCause) && ownsAudit {
-						s.terminalRelease = sourceRelease
-					} else if sourceRelease != nil {
-						sourceRelease()
-					}
-					return
-				}
-				var convertedRelease func()
-				var adapterErr error
-				if nativeRetraction(event) {
-					adapterErr = ethguard.ErrReorgDetected
-				} else if admission.bytes > (^uint64(0)-4096)/8 {
-					adapterErr = ethguard.ErrHeadMemoryBudget
-				} else {
-					convertedRelease, adapterErr = s.memory.Reserve(admission.bytes*8 + 4096)
-				}
-				var values []T
-				var report ConversionReport
-				if adapterErr == nil {
-					values, report, adapterErr = convert(event)
-				}
-				if adapterErr != nil {
-					s.stop(nil, adapterErr)
-				}
-				if c.observing() {
-					detail := audit(event)
-					detail.Phase = "event"
-					detail.Basis = basis
-					c.observeSubscription(observationCtx, method, started, detail, report, nil, adapterErr)
-				}
-				sourceRelease()
-				if adapterErr != nil {
-					if convertedRelease != nil {
-						convertedRelease()
-					}
-					return
-				}
-				if len(values) == 0 {
-					convertedRelease()
-					continue
-				}
-				s.delivery.Pending(len(values))
-				batch := deliveryBatch[T]{values: values, release: convertedRelease}
-				select {
-				case <-s.life.Done():
-					batch.release()
-					return
-				case s.queue <- batch:
-				default:
-					batch.release()
-					s.stop(nil, fmt.Errorf("%w: adapter subscription handoff full", ethguard.ErrHeadMemoryBudget))
-					return
-				}
-			}
-		}()
-		workers.Wait()
-		_ = native.Close()
-		for {
-			select {
-			case batch := <-s.queue:
-				batch.release()
-			default:
-				goto drained
-			}
-		}
-	drained:
-		if c.observing() {
-			c.observeSubscription(observationCtx, method, started, &SubscriptionAudit{Phase: "terminal", Basis: basis}, ConversionReport{}, s.coreErr, s.adapterErr)
-		}
-		fixedRelease()
-		s.complete()
+		flow.run(true)
+		s.Complete()
+		s.delivery.Detach()
 	}()
 	return s, nil
 }
@@ -332,76 +229,96 @@ func startChannel[E, T any](c *Client, ctx context.Context, method string, ch ch
 // SubscribeNewHead bridges atomic native changes to geth headers. Any native
 // retraction terminates with ErrReorgDetected; caller channels are never closed.
 func (c *Client) SubscribeNewHead(ctx context.Context, ch chan<- *types.Header) (ethereum.Subscription, error) {
-	return startChannel(c, ctx, "eth_subscribe:newHeads", ch, nil, func(setup context.Context) (nativeSubscription[ethguard.HeadEvent], error) {
-		return c.core.SubscribeNewHead(setup, ethguard.DefaultHeadSubscriptionPolicy())
-	}, func(event ethguard.HeadEvent) ([]*types.Header, ConversionReport, error) {
-		out := make([]*types.Header, len(event.Path.Appended))
-		var report ConversionReport
-		for i, delivery := range event.Path.Appended {
-			value, r, err := ToGethHeader(delivery.Header)
-			report.merge(r)
-			if err != nil {
-				return nil, report, err
+	return startSubscription(c, ctx, adapterbridge.SubscriptionHeads, "eth_subscribe:newHeads", ch,
+		func(adapterbridge.InputLimits) (adapterbridge.InputShape, error) {
+			return adapterbridge.InputShape{}, nil
+		},
+		func() error { return nil }, func() {},
+		func(setup context.Context, core *ethguard.Client) (nativeSubscription[ethguard.HeadEvent], error) {
+			return core.SubscribeNewHead(setup, ethguard.DefaultHeadSubscriptionPolicy())
+		}, func(event ethguard.HeadEvent) ([]*types.Header, ConversionReport, error) {
+			out := make([]*types.Header, len(event.Path.Appended))
+			var report ConversionReport
+			for i, delivery := range event.Path.Appended {
+				value, r, err := ToGethHeader(delivery.Header)
+				report.merge(r)
+				if err != nil {
+					return nil, report, err
+				}
+				out[i] = value
 			}
-			out[i] = value
-		}
-		return out, report, nil
-	}, func(event ethguard.HeadEvent) *SubscriptionAudit { return &SubscriptionAudit{Head: &event} })
+			return out, report, nil
+		}, func(event ethguard.HeadEvent) *SubscriptionAudit { return &SubscriptionAudit{Head: &event} })
 }
 
 // SubscribeFilterLogs terminates on every native retraction, including blocks
 // that contained no matching logs. Native path evidence remains in the audit.
 func (c *Client) SubscribeFilterLogs(ctx context.Context, q ethereum.FilterQuery, ch chan<- types.Log) (ethereum.Subscription, error) {
-	filter, _, err := FromGethFilterQuery(q)
-	return startChannel(c, ctx, "eth_subscribe:logs", ch, err, func(setup context.Context) (nativeSubscription[ethguard.LogsEvent], error) {
-		return c.core.SubscribeFilterLogs(setup, filter, ethguard.DefaultLogsSubscriptionPolicy())
-	}, func(event ethguard.LogsEvent) ([]types.Log, ConversionReport, error) {
-		count := 0
-		for _, delivery := range event.Path.Appended {
-			count += len(delivery.Logs)
-		}
-		out := make([]types.Log, 0, count)
-		var report ConversionReport
-		for _, delivery := range event.Path.Appended {
-			for _, log := range delivery.Logs {
-				value, r, err := ToGethLog(log)
-				report.merge(r)
-				if err != nil {
-					return nil, report, err
-				}
-				out = append(out, value)
+	var filter ethapi.FilterQuery
+	return startSubscription(c, ctx, adapterbridge.SubscriptionLogs, "eth_subscribe:logs", ch,
+		func(l adapterbridge.InputLimits) (adapterbridge.InputShape, error) { return measureMemoryInput(l, q) },
+		func() error { var err error; filter, _, err = FromGethFilterQuery(q); return err },
+		func() { q = ethereum.FilterQuery{}; filter = ethapi.FilterQuery{} },
+		func(setup context.Context, core *ethguard.Client) (nativeSubscription[ethguard.LogsEvent], error) {
+			return core.SubscribeFilterLogs(setup, filter, ethguard.DefaultLogsSubscriptionPolicy())
+		}, func(event ethguard.LogsEvent) ([]types.Log, ConversionReport, error) {
+			count := 0
+			for _, delivery := range event.Path.Appended {
+				count += len(delivery.Logs)
 			}
-		}
-		return out, report, nil
-	}, func(event ethguard.LogsEvent) *SubscriptionAudit { return &SubscriptionAudit{Logs: &event} })
+			out := make([]types.Log, 0, count)
+			var report ConversionReport
+			for _, delivery := range event.Path.Appended {
+				for _, log := range delivery.Logs {
+					value, r, err := ToGethLog(log)
+					report.merge(r)
+					if err != nil {
+						return nil, report, err
+					}
+					out = append(out, value)
+				}
+			}
+			return out, report, nil
+		}, func(event ethguard.LogsEvent) *SubscriptionAudit { return &SubscriptionAudit{Logs: &event} })
 }
 
 // SubscribeTransactionReceipts emits one complete receipt slice per appended
 // block. Empty selected blocks retain an empty slice; retractions terminate.
 func (c *Client) SubscribeTransactionReceipts(ctx context.Context, q *ethereum.TransactionReceiptsQuery, ch chan<- []*types.Receipt) (ethereum.Subscription, error) {
 	var filter *ethapi.TransactionReceiptsQuery
-	if q != nil {
-		hashes := make([]ethapi.Hash, len(q.TransactionHashes))
-		for i, hash := range q.TransactionHashes {
-			hashes[i] = ethapi.Hash(hash.Hex())
-		}
-		filter = &ethapi.TransactionReceiptsQuery{TransactionHashes: &hashes}
-	}
-	return startChannel(c, ctx, "eth_subscribe:transactionReceipts", ch, nil, func(setup context.Context) (nativeSubscription[ethguard.ReceiptsEvent], error) {
-		return c.core.SubscribeTransactionReceipts(setup, filter, ethguard.DefaultReceiptsSubscriptionPolicy())
-	}, func(event ethguard.ReceiptsEvent) ([][]*types.Receipt, ConversionReport, error) {
-		out := make([][]*types.Receipt, len(event.Path.Appended))
-		var report ConversionReport
-		for i, delivery := range event.Path.Appended {
-			values, r, err := toGethReceipts(delivery.Receipts)
-			report.merge(r)
-			if err != nil {
-				return nil, report, err
+	return startSubscription(c, ctx, adapterbridge.SubscriptionReceipts, "eth_subscribe:transactionReceipts", ch,
+		func(l adapterbridge.InputLimits) (adapterbridge.InputShape, error) {
+			if q == nil {
+				return adapterbridge.InputShape{}, nil
 			}
-			out[i] = values
-		}
-		return out, report, nil
-	}, func(event ethguard.ReceiptsEvent) *SubscriptionAudit { return &SubscriptionAudit{Receipts: &event} })
+			return measureMemoryInput(l, q)
+		},
+		func() error {
+			if q != nil {
+				hashes := make([]ethapi.Hash, len(q.TransactionHashes))
+				for i, hash := range q.TransactionHashes {
+					hashes[i] = ethapi.Hash(hash.Hex())
+				}
+				filter = &ethapi.TransactionReceiptsQuery{TransactionHashes: &hashes}
+			}
+			return nil
+		},
+		func() { q = nil; filter = nil },
+		func(setup context.Context, core *ethguard.Client) (nativeSubscription[ethguard.ReceiptsEvent], error) {
+			return core.SubscribeTransactionReceipts(setup, filter, ethguard.DefaultReceiptsSubscriptionPolicy())
+		}, func(event ethguard.ReceiptsEvent) ([][]*types.Receipt, ConversionReport, error) {
+			out := make([][]*types.Receipt, len(event.Path.Appended))
+			var report ConversionReport
+			for i, delivery := range event.Path.Appended {
+				values, r, err := toGethReceipts(delivery.Receipts)
+				report.merge(r)
+				if err != nil {
+					return nil, report, err
+				}
+				out[i] = values
+			}
+			return out, report, nil
+		}, func(event ethguard.ReceiptsEvent) *SubscriptionAudit { return &SubscriptionAudit{Receipts: &event} })
 }
 
 func nativeRetraction[E any](event E) bool {

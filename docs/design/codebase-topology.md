@@ -94,7 +94,9 @@ Head主锁串行拥有来源 SourceEpoch／attempt 代次的准入与退休、�
 
 完整 Core 诊断的五项标量限制、路径/值/source-reference 前置检查及唯一额外金额由 `internal/rpccall/adjudication` 拥有，原入口与受限入口共用同一算法。runtime 校验 full 声明并将完整金额加入根 A、fast 分类与订阅最大单轮；read 传递声明，在 projector 前检查最终 Core，把本地耗尽与 provider 事实分开。sourcecapture 继续独立拥有可选材料的 E 金额与留存，client 负责同 A/E/D 内的必要复制和最终所有权交付。
 
-R8c1 的 unary/Sync 适配调用通过 std-only `internal/client/adapterbridge` 合同进入同一个 client owner。root 仅转发；client 以精确短命 view 复用 native body，并拥有 From/native/To/audit 的唯一生命周期；runtime 选择完整金额和3/4代 E，ethadapter 拥有 geth shape、转换与有限报告。架构门只额外允许这一精确合同包，不开放整个 internal/client；一级 internal 目录仍为12个。订阅 bridge 的同总量 R 接线仍待 R8c2。
+R8c1 的 unary/Sync 适配调用通过 std-only `internal/client/adapterbridge` 合同进入同一个 client owner。root 仅转发；client 以精确短命 view 复用 native body，并拥有 From/native/To/audit 的唯一生命周期；runtime 选择完整金额和3/4代 E，ethadapter 拥有 geth shape、转换与有限报告。架构门只额外允许这一精确合同包，不开放整个 internal/client；一级 internal 目录仍为12个。
+
+R8c2 的三类订阅也通过该合同接入同一 owner。client 持有 setup view 与 Bind/Commit coordinator；runtime 持有完整 setup A、bridge whole R、最多8个 local token 及其 D 能力。ethadapter 的共用 subscriptionFlow 拥有转换、FIFO、sender 与终态清理，ordinary 保留原转换额度及能力集。input 在 From 前转交 whole R 的私有槽，work 实际退出后清除；原生 R 成功即退 setup A/entry，coordinator 放行后才启动三 worker。退出 join worker/native、交付终态并清图后，runtime 退 whole R，再 Complete/Done/detach。Head 队列只在目的支持 Process 时投影于 D，nextMu 保 FIFO 与 Close join，q.mu 不跨 D 等待。
 
 ### 响应事实与裁定的模块归属（2026-11-21，已验收）
 
@@ -260,7 +262,7 @@ Client 工作集准入的具体账本由 runtime 拥有，私有实现以同一�
 
 同一 runtime 账本也拥有内部 B/E/A/R 总量：B/E 静态扣除，CallReservation 单次取得可选 E 并随根释放；ResidentReservation 非阻塞新增/Resize、独立实际释放，有限 owner 集合同锁检查全局最大单轮需求及 fast 余量。输入为显式内部策略，已知结构下限只校验最低元数据，不是生产总堆公式。显式 Duplex 策略已将固定 WSS/IPC fleet 在 Build 前取得 R，再以窄 release 钩移交 pool；Source 的唯一 retiring 屏障防止旧 reader 未退出时重拨。streamrpc 拥有带 local cap 的 pending 和真实 Done，物理 WSS/IPC 拥有首字节起算的整消息期限与最终读 backing 清理；各层不导入 runtime 凭证。三类订阅已接入同一资源供应接缝。sourcecapture 拥有唯一证据金额函数、固定容量留存和零留存壳；runtime 在完整 A 后单次准备 E 并绑定确切 collector，consumeCall/read/reference 显式复核指针，不以 context 中存在 collector 当作额度凭证。
 
-Close 只封闭准入、唤醒等待并沿原合同关闭 pool/订阅，不新增普通根同步 join，也不代替根释放。HTTP/WSS/IPC 已有独立 ChainIDBounded；pool 冻结所选 dialer 的完整有界读取能力与双工 ceiling，拨号前预检固定成员、探测前回查实例，能力缺失独立于内存不足。实验模式的未支持入口、方法与诊断组合在发网前拒绝。Strict/canonical、eth_call 双维、Median/Local/pending 资源矩阵、native HTTP 扩围和显式双工调用已切片验收；共享 D 的本批验收记录见路线图。受控 capture 成功已验收：client 在仍持 A/E 时用同一 D 完成 Snapshot 和独立交付副本，再最终检查取消、publishOwned 转移所有权；清私有引用后退款。必要尾部可在取消后借 D，不继续网络。完整 Core 诊断、Generic/Anchor/Sample 及单轮广播已完成内部接线；Sync 跨轮能力已完成内部接线；adapter 继续实施。owner 回调已在有限 entry 内登记并在归还前清理；不能视为已发布的总预算能力，参见 [目标合同](client-memory-budget.md)。
+Close 只封闭准入、唤醒等待并沿原合同关闭 pool/订阅，不新增普通根同步 join，也不代替根释放。HTTP/WSS/IPC 已有独立 ChainIDBounded；pool 冻结所选 dialer 的完整有界读取能力与双工 ceiling，拨号前预检固定成员、探测前回查实例，能力缺失独立于内存不足。实验模式的未支持入口、方法与诊断组合在发网前拒绝。Strict/canonical、eth_call 双维、Median/Local/pending 资源矩阵、native HTTP 扩围和显式双工调用已切片验收；共享 D 的本批验收记录见路线图。受控 capture 成功已验收：client 在仍持 A/E 时用同一 D 完成 Snapshot 和独立交付副本，再最终检查取消、publishOwned 转移所有权；清私有引用后退款。必要尾部可在取消后借 D，不继续网络。完整 Core 诊断、Generic/Anchor/Sample、单轮广播、Sync 跨轮及 adapter unary/Sync/三类订阅均已完成内部接线。owner 回调已在有限 entry 内登记并在归还前清理；不能视为已发布的总预算能力，参见 [目标合同](client-memory-budget.md)。
 
 Generic/Anchor/RawSample 的 entry kind 与凭证由 runtime 同锁验证。Generic 的 read.AggregateWithLimits 只是原非 strict 算法的有界入口；ReferenceService 与业务 reference 共用 boundedStage 校验/复制，但独立 Anchor 显式保 StandaloneAnchor purpose。Sample 使用完整 Heavy 及唯一最低声明筛查，共用 client 的有限 entry/owner/A 生命周期，不进入 capture 发布流程；raw 方法与参数共享请求界，原 Collect 后必要完整克隆仍借同 D。三类入口的 HTTP/WSS/IPC、取消与退款已独立验收。
 

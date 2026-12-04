@@ -132,7 +132,7 @@ func (c *Client) TryAdapterOperation(ctx context.Context, declaration adapterbri
 		}
 	}
 	entry, output, err := adapterDeclaration(declaration)
-	if err == nil && (c.adapter != nil || work == nil || ctx == nil) {
+	if err == nil && (c.adapter != nil || c.subscriptionAdapter != nil || work == nil || ctx == nil) {
 		err = errAdapterOperation
 	}
 	if err != nil {

@@ -296,7 +296,13 @@ R8c1 已验收全部 unary/Sync 的内部显式策略接线。`internal/client/a
 
 geth 输入检查先于分配型 getter、Hash、Marshal 和 From。固定依赖的五类交易 payload 与 big.Int abs 采用精确只读布局校验，禁止 Interface、unsafe、linkname、cache值读取或任意图遍历；未知布局拒绝，超限按资源失败。库提供的 typed 编码 token 只在首 Broadcast child 的 A/D 内执行一次并清除捕获，私有 raw 不跨 Sync 轮；任意调用方 BinaryTransaction 保持原 D 外边界。报告采用有限35组 omission catalog 去重。
 
-上述256、3/10与固定 allowance 尚待 R9 实测，不能解释为 heap/RSS 硬界或生产标定。三类订阅的 adapter bridge 全局 R 接线继续 R8c2；唯一公开配置与零值观测继续 R9。受控真实适配链目前通过显式 testdata overlay 构造内部策略，不替换生产执行；R9公开配置后迁回常规测试。
+上述256、3/10与固定 allowance 尚待 R9 实测，不能解释为 heap/RSS 硬界或生产标定。唯一公开配置与零值观测继续 R9。受控真实适配链目前通过显式 testdata overlay 构造内部策略，不替换生产执行；R9公开配置后迁回常规测试。
+
+R8c2 已验收 Head/Logs/Receipts 的订阅适配接线。bridge 固定256MiB全局 R 与原生订阅 R 共用 Client 账本。setup 完整 A 为原生 setup/maxRound 加 `256*(MaxP+MaxJ)+64KiB`；永久 maxRound 不含一次性 From 扩量。有限 shape 检查返回实际 P/J，whole R 的私有 input 槽先取得 `256*(actualP+actualJ)` 再执行 From，保留到 work/Prepare/native 真退出且清引用。原生 R 成功后先退 setup A/entry，随后才能启动事件 worker，MaxCalls=1 可前进。
+
+固定桥壳与有限 Basis 文本先 reserve 后创建；whole R 内最多8个 exact local token。受控转换额度为 `16*n+64KiB`（四组各4n），ordinary 保留原 `8*n+4096`。local Process 使用同一 D，等待 D 也属活动持有；Release 先封入口，最后实际 Process 退出才退款。Head 仅在目的确实提供 Process 时启用受控投影；等待 Next、目的 Reserve、网络与用户观察均不占 D。whole R 等所有 local 实际退出。
+
+Bind 登记并启动唯一 coordinator，替代原 adapter 最外层 goroutine；Commit 只提出成功请求，setup work 与 callback 退出、最终取消检查完成后才启动三 worker。成功后的 caller setup context 取消不终止流，Client.Close 经登记的 Stop 关闭。退出依次取消/join worker、关闭 native、排空队列、在 fixed D 准备终态、D 外观察并交付 Err、释放 terminal、清图/退 local，run 返回后退 whole R，再 Complete 关闭 Done 并 detach。setup 失败观察在回滚/Complete/detach 后用固定空记录，可同步 Close；已建立订阅的 observer 仍不得同步 Close/Unsubscribe。
 
 ### 5.9 未来验证器
 
