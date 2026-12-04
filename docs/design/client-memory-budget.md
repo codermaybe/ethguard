@@ -229,6 +229,8 @@ Local 和 pending 按冻结顺序首个可用来源选择；在该来源之前�
 - **消费移交**：`NextWithBudget` 先向目的预算非阻塞预留，成功后才出队、推进已交付位置并归还原账本额度。目的拒绝时事件仍在原 FIFO，已交付位置保持原值，可重试。Head 的失败审计若单独移交，其 release 由接收方持有。Logs/Receipts 在拒绝时保留完整事件及审计。消费者对自身获得的 release 负责，即使原生流已关闭。
 - **Head 的内部资源接缝**。runtime 提供显式 `Resources → PreparedRound → Round`，订阅包不反向依赖 runtime，也不通过 context 携带预算凭证。建流先持有限 setup entry，再登记状态/桥接并取得来源快照；常驻准入成功时在启动 producer 前归还该 entry。数据轮保留原 `256×response + 16KiB` 工作下限并加入 Heavy 完整工作集，控制轮用 Small 同式准备；每源常驻控制额为完整控制轮加有界订阅 ID。cleanup 的最坏请求信封按 `6×IDBytes + 84` 检查。普通零策略保留既有入口顺序与取消语义。
 - **Head 投影与实际退休**。发布前为新增 typed Appended backing 取得局部常驻额度；Next 在原 payload/path/event 所有权仍有效时完成纯投影，之后才移交并退款。不得在出队时再要求一份完整事件额度，否则恰好满额的已提交 FIFO 无法排空。全局流 R 仅在生产任务实际退出且局部持有清零后归还，两个条件同锁判断，回调在锁外执行。
+- **Logs/Receipts 组合建流**。原始 filter 在同一 setup entry 取得完整 A 后、D 内检查并编译；退出 D 后，一次取得 Head 与内容容量之和的 R，成功才交接 setup。两份局部预算均实际退休且持有清零后才退组合 R。Header、fetch、resolve 的 checked 声明由订阅包唯一计算，runtime 复用并加完整 Heavy 工作集；setup 与 resident.maxRound 覆盖全部轮次最大值，Head 消息 cap 大于内容 cap 时仍覆盖 Header 转换。
+- **内容跨轮交接**。Logs 的 block/同源依赖证明产物先转 R，退出整轮 A 后再进入 receipt 轮，两个轮次共用原请求期限。Receipts 各候选先取得 R 再退出 worker A；协调者另取 resolve A/D，且在复制获选 typed 结果之前取得其独立 R。网络和同源依赖不持 D，不递归获取 A。规范结果超出声明上限为本地资源错误，不归因于 provider 畸形。局部 R 的容量判断与取消原因同锁提交，先前生命周期/父/请求取消不会升级成资源失败；已经提交的 Resource 不被晚取消或 epoch 改写。
 - **退出 `256× / 64×` 的放行条件**：仅在替代档位形状限制、工作集估计及峰值回归与终态预留均通过回归验收后才退出旧常数；常驻队列与 DAG 的 `~1×–2× cap` 仍作为待实测校准的估算口径。
 
 ### 5.4 可选证据、完整诊断与交付

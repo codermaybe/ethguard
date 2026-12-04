@@ -32,9 +32,14 @@ type subscriptionResources struct {
 }
 
 type subscriptionSetup struct {
-	mu       sync.Mutex
-	lease    *memoryLease
-	finished bool
+	mu            sync.Mutex
+	lease         *memoryLease
+	maxRound      uint64
+	inputRequired bool
+	inputStarted  bool
+	inputPrepared bool
+	processing    bool
+	finished      bool
 }
 
 // BeginSubscriptionSetup claims a finite entry before client status, bridge
@@ -58,11 +63,43 @@ func (r *Runtime) BeginSubscriptionSetup(ctx context.Context, policy sub.HeadSub
 	if err != nil {
 		return nil, nil, err
 	}
-	lease, err := r.callMemory.AcquireEntry(ctx, max(work.Bytes(), control.Bytes()))
+	return r.beginSubscriptionSetup(ctx, max(work.Bytes(), control.Bytes()), false)
+}
+
+// BeginContentSubscriptionSetup uses the subscription package's scalar specs
+// for every later round. The same entry also covers filter preparation; the
+// explicit Heavy workset declares native input freezing and its overlap.
+func (r *Runtime) BeginContentSubscriptionSetup(ctx context.Context, policy sub.HeadSubscriptionPolicy, maxResponseBytes uint64) (sub.Resources, func(), error) {
+	if r.callMemory == nil {
+		return nil, func() {}, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	specs, err := sub.ContentResourceSpecs(policy.MaxMessageBytes, maxResponseBytes, r.pool.Len())
+	if err != nil {
+		return nil, nil, err
+	}
+	amount, err := worksetBytes(r.callPolicy.Heavy, r.pool.Len())
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, spec := range [...]sub.RoundSpec{specs.Head, specs.Fetch, specs.Header, specs.Resolve, {Kind: sub.RoundControl}} {
+		prepared, err := r.prepareSubscriptionRound(spec)
+		if err != nil {
+			return nil, nil, err
+		}
+		amount = max(amount, prepared.Bytes())
+	}
+	return r.beginSubscriptionSetup(ctx, amount, true)
+}
+
+func (r *Runtime) beginSubscriptionSetup(ctx context.Context, amount uint64, inputRequired bool) (sub.Resources, func(), error) {
+	lease, err := r.callMemory.AcquireEntry(ctx, amount)
 	if err != nil {
 		return nil, nil, residentAdmissionError(err)
 	}
-	resources := &subscriptionResources{owner: r, setup: &subscriptionSetup{lease: lease}}
+	resources := &subscriptionResources{owner: r, setup: &subscriptionSetup{lease: lease, maxRound: amount, inputRequired: inputRequired}}
 	return resources, resources.setup.finish, nil
 }
 
@@ -147,6 +184,78 @@ func (p *subscriptionResources) Prepare(spec sub.RoundSpec) (sub.PreparedRound, 
 	return &prepared, nil
 }
 
+// PrepareInput admits the existing setup entry, bounds the borrowed native
+// query and returns its processing permit for the immediately following pure
+// filter compilation. The whole A remains until resident handoff or cleanup.
+func (p *subscriptionResources) PrepareInput(life, setup context.Context, input any) (func(), error) {
+	if p.setup == nil || life == nil || setup == nil {
+		return nil, errCallReservation
+	}
+	s := p.setup
+	s.mu.Lock()
+	if s.finished || !s.inputRequired || s.inputStarted {
+		s.mu.Unlock()
+		return nil, errCallReservation
+	}
+	s.inputStarted = true
+	s.mu.Unlock()
+	scopes := subscriptionAdmission{life: life, request: setup}
+	if err := s.lease.awaitAdmission(setup, &scopes); err != nil {
+		return nil, err
+	}
+	check := func(err error) error {
+		b := s.lease.budget
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if canceled := scopes.cancellation(); canceled != nil {
+			return canceled
+		}
+		if b.closed {
+			return scopes.commit(errMemoryBudgetClosed)
+		}
+		if s.lease.released || s.lease.bytes == 0 {
+			return errCallReservation
+		}
+		return err
+	}
+	gate, ok := p.owner.processing.(interface {
+		AcquireScopes(context.Context, context.Context) (func(), error)
+	})
+	if !ok {
+		return nil, errCallReservation
+	}
+	processing, err := gate.AcquireScopes(setup, life)
+	if err != nil {
+		return nil, check(err)
+	}
+	if err := check(nil); err != nil {
+		processing()
+		return nil, err
+	}
+	if _, err := adjudication.CheckRequestInput([]any{input}, p.owner.callPolicy.Heavy.Limits.Request); err != nil {
+		processing()
+		return nil, check(err)
+	}
+	if err := check(nil); err != nil {
+		processing()
+		return nil, err
+	}
+	s.mu.Lock()
+	if s.finished {
+		s.mu.Unlock()
+		processing()
+		return nil, errCallReservation
+	}
+	s.processing = true
+	s.mu.Unlock()
+	return sync.OnceFunc(func() {
+		processing()
+		s.mu.Lock()
+		s.processing, s.inputPrepared = false, true
+		s.mu.Unlock()
+	}), nil
+}
+
 func (r *Runtime) prepareSubscriptionRound(spec sub.RoundSpec) (preparedSubscriptionRound, error) {
 	work := r.callPolicy.Heavy
 	control := spec.Kind == sub.RoundControl
@@ -216,9 +325,10 @@ func (p *subscriptionResources) AcquireResident(ctx context.Context, bytes, maxR
 	if p.setup != nil {
 		p.setup.mu.Lock()
 		defer p.setup.mu.Unlock()
-		if p.setup.finished {
+		if p.setup.finished || p.setup.inputRequired && (!p.setup.inputPrepared || p.setup.processing) {
 			return nil, fmt.Errorf("runtime: subscription setup owner is already transferred or finished: %w", rpc.ErrInvalidRequest)
 		}
+		maxRound = max(maxRound, p.setup.maxRound)
 	}
 	owner, err := p.owner.TryAcquireResident(ctx, bytes, maxRound)
 	if err != nil {

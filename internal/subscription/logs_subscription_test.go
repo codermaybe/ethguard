@@ -64,7 +64,7 @@ func startTestLogs(t *testing.T, owner context.Context, query string, p LogsSubs
 		sources = append(sources, &headLookupSource{source, lookup})
 		feeds = append(feeds, feed)
 	}
-	s, err := NewLogs(owner, context.Background(), func() ([]Source, error) { return sources, nil }, logsQuery(t, query), p, rpc.CorroborationMajority)
+	s, err := NewLogs(owner, context.Background(), func() ([]Source, error) { return sources, nil }, logsQuery(t, query), p, rpc.CorroborationMajority, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +189,7 @@ func TestLogsStreamInvalidSupplierAuditedBeforeValidFallback(t *testing.T) {
 		p.MaxConcurrentRequests = 1
 		s, err := NewLogs(context.Background(), context.Background(), func() ([]Source, error) {
 			return []Source{&headLookupSource{a, func(context.Context, string, ...any) (json.RawMessage, error) { return json.RawMessage(`null`), nil }}, &headLookupSource{b, valid}}, nil
-		}, query, p, rpc.CorroborationMajority)
+		}, query, p, rpc.CorroborationMajority, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -235,7 +235,7 @@ func TestLogsStreamSlowMinorityDoesNotDelayDeliveryButCloseJoins(t *testing.T) {
 		p := testLogsPolicy()
 		s, err := NewLogs(context.Background(), context.Background(), func() ([]Source, error) {
 			return []Source{&headLookupSource{a, fast}, &headLookupSource{b, fast}, &headLookupSource{c, slow}}, nil
-		}, query, p, rpc.CorroborationMajority)
+		}, query, p, rpc.CorroborationMajority, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -547,7 +547,7 @@ func TestLogsDisconnectedSupplierCannotCommitDuringSlowUnsubscribe(t *testing.T)
 				}},
 				&headLookupSource{b, lookup},
 			}, nil
-		}, query, p, rpc.CorroborationMajority)
+		}, query, p, rpc.CorroborationMajority, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -668,7 +668,7 @@ func TestLogsLateCompletionAuditAppearsInFollowingDelta(t *testing.T) {
 		query := logsQuery(t, `{}`)
 		s, err := NewLogs(context.Background(), context.Background(), func() ([]Source, error) {
 			return []Source{&headLookupSource{a, fast}, &headLookupSource{b, fast}, &headLookupSource{c, slow}}, nil
-		}, query, testLogsPolicy(), rpc.CorroborationMajority)
+		}, query, testLogsPolicy(), rpc.CorroborationMajority, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -820,7 +820,7 @@ func TestLogsRepeatedTimeoutRetryWindowsAndInFlightCloseReleaseHistory(t *testin
 		source, feed := newHeadSource("a")
 		s, err := NewLogs(context.Background(), context.Background(), func() ([]Source, error) {
 			return []Source{&headLookupSource{source, call}}, nil
-		}, logsQuery(t, `{}`), p, rpc.CorroborationForwarded)
+		}, logsQuery(t, `{}`), p, rpc.CorroborationForwarded, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

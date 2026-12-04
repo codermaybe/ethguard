@@ -18,17 +18,35 @@ func newProcessingGate(slots int) *processingGate {
 }
 
 func (g *processingGate) Acquire(ctx context.Context) (func(), error) {
-	if err := ctx.Err(); err != nil {
+	return g.AcquireScopes(ctx, nil)
+}
+
+// AcquireScopes waits on the same processing slots while independently
+// observing an optional owner. Owner cancellation precedes caller cancellation.
+func (g *processingGate) AcquireScopes(ctx, life context.Context) (func(), error) {
+	var lifeDone <-chan struct{}
+	if life != nil {
+		lifeDone = life.Done()
+	}
+	canceled := func() error {
+		if life != nil && life.Err() != nil {
+			return life.Err()
+		}
+		return ctx.Err()
+	}
+	if err := canceled(); err != nil {
 		return nil, err
 	}
 	select {
+	case <-lifeDone:
+		return nil, canceled()
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, canceled()
 	case g.slots <- struct{}{}:
 	}
 	var once sync.Once
 	release := func() { once.Do(func() { <-g.slots }) }
-	if err := ctx.Err(); err != nil {
+	if err := canceled(); err != nil {
 		release()
 		return nil, err
 	}

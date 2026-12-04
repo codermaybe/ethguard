@@ -13,7 +13,7 @@ import (
 // beginSubscription attaches built-in channel delivery before native setup
 // starts and binds both forms of progress to one status entry.
 func (c *Client) beginSubscription(ctx context.Context, method string) (context.Context, *sub.DeliveryStatus, error) {
-	if c.runtime.CallMemoryEnabled() && method != "eth_subscribe:newHeads" {
+	if c.runtime.CallMemoryEnabled() && method != "eth_subscribe:newHeads" && method != "eth_subscribe:logs" && method != "eth_subscribe:transactionReceipts" {
 		if c.isClosed() {
 			return ctx, nil, ErrPoolClosed
 		}
@@ -85,11 +85,19 @@ func (c *Client) SubscribeFilterLogs(ctx context.Context, q ethapi.FilterQuery, 
 	if len(policies) == 1 {
 		policy = policies[0]
 	}
+	if c.runtime.CallMemoryEnabled() && c.isClosed() {
+		return nil, ErrPoolClosed
+	}
+	resources, releaseSetup, err := c.runtime.BeginContentSubscriptionSetup(ctx, policy.Head, policy.MaxResponseBytes)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseSetup()
 	ctx, progress, err := c.beginSubscription(ctx, "eth_subscribe:logs")
 	if err != nil {
 		return nil, err
 	}
-	stream, err := sub.NewLogs(c.lifeCtx, ctx, c.subscriptionSources, q, policy, c.Mode())
+	stream, err := sub.NewLogs(c.lifeCtx, ctx, c.subscriptionSources, q, policy, c.Mode(), resources)
 	if err != nil {
 		progress.StopCore(err)
 	}
@@ -108,11 +116,19 @@ func (c *Client) SubscribeTransactionReceipts(ctx context.Context, q *ethapi.Tra
 	if len(policies) == 1 {
 		policy = policies[0]
 	}
+	if c.runtime.CallMemoryEnabled() && c.isClosed() {
+		return nil, ErrPoolClosed
+	}
+	resources, releaseSetup, err := c.runtime.BeginContentSubscriptionSetup(ctx, policy.Head, policy.MaxResponseBytes)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseSetup()
 	ctx, progress, err := c.beginSubscription(ctx, "eth_subscribe:transactionReceipts")
 	if err != nil {
 		return nil, err
 	}
-	stream, err := sub.NewReceipts(c.lifeCtx, ctx, c.subscriptionSources, q, policy, c.Mode())
+	stream, err := sub.NewReceipts(c.lifeCtx, ctx, c.subscriptionSources, q, policy, c.Mode(), resources)
 	if err != nil {
 		progress.StopCore(err)
 	}

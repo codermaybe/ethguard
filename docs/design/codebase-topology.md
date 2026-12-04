@@ -90,7 +90,7 @@
 
 Head主锁串行拥有来源 SourceEpoch／attempt 代次的准入与退休、路径状态和停止；每个runSource唯一拥有inner及锁外退订，生产机会耗尽与wg实际退出分开。reapWork只等待实际工作再释放工作资源，owner watcher独立保护未消费队列，并由各订阅Close单独等待。锁方向为Head→queue/gate/budget、content→budget；网络、等待和Estimate位于主锁外，不引入Head/content嵌套锁。`Client.Close` 封闭内置桥接的登记、取消 owner、关闭 pool，并等待已登记的适配器完成交付。登记锁外执行停止与等待。直接创建的原生流仍以自身Close作为完成屏障。NextWithBudget先取得接收方额度再释放原生租约，Terminated／TerminalError独立发布稳定生产终态；Close仅短暂获取读取锁等待移交结束，清理等待在锁外完成。
 
-显式内存策略通过 `subscription.Resources/PreparedRound/Round` 注入 Client 的同一 A/R/D，接口归订阅，实现在 runtime；来源继承本轮限额，经 pool 返回完整 `rpc.Response`。client 在状态/桥接登记前取得有限 setup entry，建流 R 成功后交接。Head 通知和恢复拉取使用完整轮次 A，取消后的有界退订使用建流时已有的每源 R 控制工作区。局部预算同时满足 producer 已退出与持有清零才释放全局 R；FIFO 及外移审计可继续持有。typed Head 投影在源事件退款前完成，其新增壳额度在发布前取得。streamrpc 仅依赖 wire codec 和中立 transport/rpc，通用 JSON 安全限额由 rpcwire 引用单一来源。
+显式内存策略通过 `subscription.Resources/PreparedRound/Round` 注入 Client 的同一 A/R/D，接口归订阅，实现在 runtime；来源继承本轮限额，经 pool 返回完整 `rpc.Response`。client 在状态/桥接登记前取得有限 setup entry，建流 R 成功后交接。Head 通知和恢复拉取使用完整轮次 A，取消后的有界退订使用建流时已有的每源 R 控制工作区。局部预算同时满足 producer 已退出与持有清零才释放全局 R；FIFO 及外移审计可继续持有。typed Head 投影在源事件退款前完成，其新增壳额度在发布前取得。streamrpc 仅依赖 wire codec 和中立 transport/rpc，通用 JSON 安全限额由 rpcwire 引用单一来源。Logs/Receipts 在同一 setup entry 下以 A/D 检查原 filter，组合 Head+内容 R 成立后才启动。订阅拥有唯一 ContentResourceSpecs 标量公式；runtime 复用它确定最大单轮。block/receipt/header/resolve 分轮使用 A，留存产物先交局部 R，resolve 独立取 A/D；两个局部 owner 均退休且持有清零才归还组合 R。局部容量和取消原因同锁提交。
 
 ### 响应事实与裁定的模块归属（2026-11-21，已验收）
 
@@ -254,9 +254,9 @@ read 的长期成员状态仅由冻结顺序的 `[]memberSlot` 拥有。收包�
 
 Client 工作集准入的具体账本由 runtime 拥有，私有实现以同一凭证先取得有限 entry，再登记 owner、等待整次 bytes，清理后整体 Release；两类有限入口/队列按完整金额分类，类内 FIFO，small 保留余量和普通等待后的借用限制保证进展。内部显式策略已接通 26 个 native HTTP 读取方法：27 个注册 read 的 Workload 与 RequestFacts 经 Compile 进入 ReadPlan，runtime 按固定成员、三档最大形状和显式系数推导整次金额；client 的唯一 executeOperation 在操作体准备前取得单次凭证，持有至 typed 转换、最终取消检查、finish 与 context 清理结束。read 只接收不可变 ReceiveLimits，请求形状、业务/身份/参考/依赖 cap、累计留存和实际依赖限次在准备或接收前约束；pool/transport 执行完整信封限长，lease 不向下传播。runtime 同时拥有唯一 processingGate，read 的 ProcessingScope、逐调用参考 stage 和 client typed 转换共用它；网络、Recorder/Logger 与用户序列化回调在 D 外，依赖返回后沿原 ctx 重新取得 D，不能嵌套等待。默认构造不启用该策略，公开 Config 没有预算字段。
 
-同一 runtime 账本也拥有内部 B/E/A/R 总量：B/E 静态扣除，CallReservation 单次取得可选 E 并随根释放；ResidentReservation 非阻塞新增/Resize、独立实际释放，有限 owner 集合同锁检查全局最大单轮需求及 fast 余量。输入为显式内部策略，已知结构下限只校验最低元数据，不是生产总堆公式。显式 Duplex 策略已将固定 WSS/IPC fleet 在 Build 前取得 R，再以窄 release 钩移交 pool；Source 的唯一 retiring 屏障防止旧 reader 未退出时重拨。streamrpc 拥有带 local cap 的 pending 和真实 Done，物理 WSS/IPC 拥有首字节起算的整消息期限与最终读 backing 清理；各层不导入 runtime 凭证。订阅和 capture 消费者仍须按路线图接入。
+同一 runtime 账本也拥有内部 B/E/A/R 总量：B/E 静态扣除，CallReservation 单次取得可选 E 并随根释放；ResidentReservation 非阻塞新增/Resize、独立实际释放，有限 owner 集合同锁检查全局最大单轮需求及 fast 余量。输入为显式内部策略，已知结构下限只校验最低元数据，不是生产总堆公式。显式 Duplex 策略已将固定 WSS/IPC fleet 在 Build 前取得 R，再以窄 release 钩移交 pool；Source 的唯一 retiring 屏障防止旧 reader 未退出时重拨。streamrpc 拥有带 local cap 的 pending 和真实 Done，物理 WSS/IPC 拥有首字节起算的整消息期限与最终读 backing 清理；各层不导入 runtime 凭证。三类订阅已接入同一资源供应接缝，capture 消费者继续按路线图接入。
 
-Close 只封闭准入、唤醒等待并沿原合同关闭 pool/订阅，不新增普通根同步 join，也不代替根释放。HTTP/WSS/IPC 已有独立 ChainIDBounded；pool 冻结所选 dialer 的完整有界读取能力与双工 ceiling，拨号前预检固定成员、探测前回查实例，能力缺失独立于内存不足。实验模式的未支持入口、方法与诊断组合在发网前拒绝。Strict/canonical、eth_call 双维、Median/Local/pending 资源矩阵、native HTTP 扩围和显式双工调用已切片验收；共享 D 的本批验收记录见路线图。全路径门禁、订阅、capture 成功和其余入口仍待完成，owner 回调已在有限 entry 内登记并在归还前清理；不能视为已发布的总预算能力，参见 [目标合同](client-memory-budget.md)。
+Close 只封闭准入、唤醒等待并沿原合同关闭 pool/订阅，不新增普通根同步 join，也不代替根释放。HTTP/WSS/IPC 已有独立 ChainIDBounded；pool 冻结所选 dialer 的完整有界读取能力与双工 ceiling，拨号前预检固定成员、探测前回查实例，能力缺失独立于内存不足。实验模式的未支持入口、方法与诊断组合在发网前拒绝。Strict/canonical、eth_call 双维、Median/Local/pending 资源矩阵、native HTTP 扩围和显式双工调用已切片验收；共享 D 的本批验收记录见路线图。全路径门禁、capture 成功和其余入口仍待完成，owner 回调已在有限 entry 内登记并在归还前清理；不能视为已发布的总预算能力，参见 [目标合同](client-memory-budget.md)。
 
 ## 4. 后续整体优化的设计标准
 

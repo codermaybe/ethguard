@@ -85,8 +85,21 @@ type LogsSubscription struct {
 }
 
 // NewLogs freezes the filter and validates its policy before obtaining sources.
-func NewLogs(owner, setup context.Context, load func() ([]Source, error), q ethapi.FilterQuery, p LogsSubscriptionPolicy, mode rpc.CorroborationMode) (*LogsSubscription, error) {
-	filter, err := compileLogsFilter(q)
+func NewLogs(owner, setup context.Context, load func() ([]Source, error), q ethapi.FilterQuery, p LogsSubscriptionPolicy, mode rpc.CorroborationMode, resources Resources) (*LogsSubscription, error) {
+	var releaseInput func()
+	if resources != nil {
+		var err error
+		releaseInput, err = resources.PrepareInput(owner, setup, q)
+		if err != nil {
+			return nil, err
+		}
+	}
+	filter, err := func() (logsFilter, error) {
+		if releaseInput != nil {
+			defer releaseInput()
+		}
+		return compileLogsFilter(q)
+	}()
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +110,7 @@ func NewLogs(owner, setup context.Context, load func() ([]Source, error), q etha
 	if err != nil {
 		return nil, err
 	}
-	shared, err := newContentSubscription[LogsEvent](owner, setup, sources, p.Head, p.MemoryBytes, p.MaxConcurrentRequests, uint64(unsafe.Sizeof(LogsSubscription{}))+logsFilterBytes(filter), mode)
+	shared, err := newContentSubscriptionWithResources[LogsEvent](owner, setup, sources, p.Head, p.MemoryBytes, p.MaxConcurrentRequests, uint64(unsafe.Sizeof(LogsSubscription{}))+logsFilterBytes(filter), mode, p.MaxResponseBytes, resources, func() { filter = logsFilter{}; sources = nil })
 	if err != nil {
 		return nil, err
 	}
@@ -155,11 +168,11 @@ func validateLogsPolicy(p LogsSubscriptionPolicy) error {
 }
 
 func (s *LogsSubscription) run() {
-	defer func() { s.joinWork(); s.filter = logsFilter{}; close(s.done) }()
+	defer func() { s.joinWork(); s.filter = logsFilter{}; s.budget.retire(); close(s.done) }()
 	for {
-		e, hold, err := s.head.queue.NextWithBudget(s.life, s.budget)
+		e, hold, err := s.head.queue.NextWithBudget(s.life, s.headTransferBudget())
 		if err != nil {
-			if s.life.Err() != nil {
+			if s.life.Err() != nil && s.pendingResource() == nil && !committedResource(err) {
 				if hold != nil {
 					hold()
 				}
@@ -184,13 +197,25 @@ func (s *LogsSubscription) run() {
 			return
 		}
 		d := e.Delta
-		deltaHold, reserveErr := s.budget.Reserve(uint64(len(d.Appended))*uint64(unsafe.Sizeof(LogsDelivery{})) + 256)
+		deltaHold, reserveErr := s.reserveContent(s.life, s.life, uint64(len(d.Appended))*uint64(unsafe.Sizeof(LogsDelivery{}))+256)
 		if reserveErr != nil {
 			s.finish(reserveErr, e.Audit, nil, releases)
 			return
 		}
 		releases = append(releases, deltaHold)
-		out := LogsEvent{Path: LogsPathDelta{BaseVersion: d.BaseVersion, NewVersion: d.NewVersion, CommonAncestor: d.CommonAncestor, Retracted: d.Retracted, PreBirthProof: d.PreBirthProof, Reason: d.Reason, Appended: make([]LogsDelivery, 0, len(d.Appended))}, Evaluation: e.Evaluation, Audit: e.Audit}
+		var out LogsEvent
+		var pure PreparedRound
+		if s.rounds != nil {
+			pure = s.rounds.resolve
+		}
+		err = s.pureContent(pure, func() error {
+			out = LogsEvent{Path: LogsPathDelta{BaseVersion: d.BaseVersion, NewVersion: d.NewVersion, CommonAncestor: d.CommonAncestor, Retracted: d.Retracted, PreBirthProof: d.PreBirthProof, Reason: d.Reason, Appended: make([]LogsDelivery, 0, len(d.Appended))}, Evaluation: e.Evaluation, Audit: e.Audit}
+			return nil
+		})
+		if err != nil {
+			s.finish(err, e.Audit, nil, releases)
+			return
+		}
 		for _, entry := range d.Appended {
 			value, ok := entry.HeaderValue.(*ethapi.Header)
 			if !ok {
@@ -203,10 +228,19 @@ func (s *LogsSubscription) run() {
 				break
 			}
 			delivery := LogsDelivery{Node: entry.Node, Logs: make([]ethapi.Log, 0), Proof: LogsFilterExcluded}
-			if s.filter.includes(entry.Node) {
-				delivery.Proof = LogsBloomExcluded
+			fetch := false
+			err = s.pureContent(pure, func() error {
+				if s.filter.includes(entry.Node) {
+					delivery.Proof = LogsBloomExcluded
+					fetch = s.filter.mayMatch(head.Bloom)
+				}
+				return nil
+			})
+			if err != nil {
+				headerOwnership.drop()
+				break
 			}
-			if s.filter.includes(entry.Node) && s.filter.mayMatch(head.Bloom) {
+			if fetch {
 				var held []func()
 				delivery.Logs, delivery.ObjectSupplier, held, err = s.fetchBlock(head, headerOwnership, entry.Node)
 				delivery.Proof = LogsBlockCommitment
@@ -258,7 +292,7 @@ func (s *LogsSubscription) fetchBlock(head *protocol.Header, headerOwnership *co
 			select {
 			case slot <- struct{}{}:
 				source := s.sources[next]
-				request, err := s.beginRequest(source, node, attempt, ContentLogProof)
+				request, err := s.beginRequest(group, source, node, attempt, ContentLogProof)
 				if err != nil {
 					<-s.slots
 					stop()
@@ -283,7 +317,7 @@ func (s *LogsSubscription) fetchBlock(head *protocol.Header, headerOwnership *co
 				}()
 			case result := <-results:
 				active--
-				if err := ctx.Err(); err != nil {
+				if err := ctx.Err(); err != nil && !committedResource(result.err) {
 					if result.release != nil {
 						result.release()
 					}
@@ -295,7 +329,7 @@ func (s *LogsSubscription) fetchBlock(head *protocol.Header, headerOwnership *co
 					holds = append(holds, result.release)
 					return result.logs, result.supplier, holds, nil
 				}
-				if errors.Is(result.err, ErrMemoryBudget) {
+				if memoryFailure(result.err) {
 					stop()
 					return nil, ObjectSupplier{}, holds, result.err
 				}
@@ -315,6 +349,9 @@ func (s *LogsSubscription) fetchBlock(head *protocol.Header, headerOwnership *co
 }
 
 func (s *LogsSubscription) fetchSupplier(ctx context.Context, source Source, head *protocol.Header, supplier ObjectSupplier) (out logsFetchResult) {
+	if s.rounds != nil {
+		return s.fetchControlledSupplier(ctx, source, head, supplier)
+	}
 	out.supplier = supplier
 	if err := s.head.epochs.Accept(supplier.Epoch); err != nil {
 		out.err = err

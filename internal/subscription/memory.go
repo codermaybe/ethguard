@@ -1,6 +1,7 @@
 package subscription
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync"
@@ -39,14 +40,31 @@ func (b *AtomicMemoryBudget) Reserve(bytes uint64) (func(), error) {
 // Atomic memory reservation is the only backpressure.
 func (b *AtomicMemoryBudget) TryReserve(bytes uint64) (func(), bool) {
 	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.tryReserveLocked(bytes)
+}
+
+// reserveSubscription records local nonblocking admission under the same lock
+// as its capacity decision. Already expired scopes win over a new local refusal.
+func (b *AtomicMemoryBudget) reserveSubscription(life, parent, request context.Context, bytes uint64) (func(), error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err := subscriptionCancellation(life, parent, request); err != nil {
+		return nil, err
+	}
+	if release, ok := b.tryReserveLocked(bytes); ok {
+		return release, nil
+	}
+	return nil, &AdmissionFailure{Reason: AdmissionResource, Cause: fmt.Errorf("%w: requested=%d limit=%d", ErrMemoryBudget, bytes, b.limit)}
+}
+
+func (b *AtomicMemoryBudget) tryReserveLocked(bytes uint64) (func(), bool) {
 	// A zero limit removes the configured cap, but the usage ledger must
 	// remain representable so every release can return its own reservation.
 	if (b.retired && b.used == 0) || bytes > ^uint64(0)-b.used || (b.limit > 0 && (bytes > b.limit || b.used > b.limit-bytes)) {
-		b.mu.Unlock()
 		return nil, false
 	}
 	b.used += bytes
-	b.mu.Unlock()
 	var once sync.Once
 	return func() {
 		once.Do(func() {

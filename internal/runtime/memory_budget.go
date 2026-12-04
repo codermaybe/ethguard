@@ -224,7 +224,14 @@ func (l *memoryLease) awaitAdmission(ctx context.Context, scopes *subscriptionAd
 	done := ctx.Done()
 	var lifeDone, parentDone <-chan struct{}
 	if scopes != nil {
-		lifeDone, parentDone = scopes.life.Done(), scopes.parent.Done()
+		if scopes.life != nil {
+			lifeDone = scopes.life.Done()
+		}
+		// Content setup has no recovery parent. A nil scope contributes no
+		// cancellation channel, matching subscriptionContextError's rule.
+		if scopes.parent != nil {
+			parentDone = scopes.parent.Done()
+		}
 	}
 	for {
 		changed := b.changed

@@ -58,6 +58,9 @@ func (r *headResourceFixture) Prepare(spec RoundSpec) (PreparedRound, error) {
 	}
 	return &headPreparedFixture{r, spec, amount}, nil
 }
+func (r *headResourceFixture) PrepareInput(context.Context, context.Context, any) (func(), error) {
+	return func() {}, nil
+}
 func (r *headResourceFixture) AcquireResident(_ context.Context, bytes, maxRound uint64) (func(), error) {
 	if r.residentError != nil {
 		return nil, r.residentError

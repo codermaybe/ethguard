@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/rpc"
@@ -13,6 +14,7 @@ import (
 // subscription package depend on runtime or carrying ownership in context.
 type Resources interface {
 	Prepare(RoundSpec) (PreparedRound, error)
+	PrepareInput(life, setup context.Context, input any) (func(), error)
 	AcquireResident(ctx context.Context, bytes, maxRound uint64) (func(), error)
 }
 
@@ -94,4 +96,25 @@ func awaitRound(prepared PreparedRound, life, parent, request context.Context) (
 		return nil, err
 	}
 	return round, nil
+}
+
+func subscriptionCancellation(life, parent, request context.Context) error {
+	for _, item := range []struct {
+		ctx    context.Context
+		reason AdmissionReason
+	}{{life, AdmissionLifecycle}, {parent, AdmissionParent}, {request, AdmissionRequest}} {
+		if item.ctx == nil {
+			continue
+		}
+		err := item.ctx.Err()
+		if err == nil {
+			if deadline, ok := item.ctx.Deadline(); ok && !time.Now().Before(deadline) {
+				err = context.DeadlineExceeded
+			}
+		}
+		if err != nil {
+			return &AdmissionFailure{Reason: item.reason, Cause: err}
+		}
+	}
+	return nil
 }

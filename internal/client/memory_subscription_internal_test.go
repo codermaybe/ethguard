@@ -28,11 +28,12 @@ import (
 
 type subscriptionMemoryPeerState struct {
 	connections, subscribes, unsubscribes, codeCalls atomic.Int32
+	blocks, receipts                                 atomic.Int32
 	codeEntered                                      chan struct{}
 	unblockCode                                      func()
 }
 
-func clientHeadMemoryPeer(t *testing.T, kind string, header json.RawMessage) (string, *subscriptionMemoryPeerState) {
+func clientHeadMemoryPeer(t *testing.T, kind string, header json.RawMessage, content ...func(string, []json.RawMessage) (json.RawMessage, error)) (string, *subscriptionMemoryPeerState) {
 	t.Helper()
 	blockedCode := make(chan struct{})
 	state := &subscriptionMemoryPeerState{codeEntered: make(chan struct{}, 1), unblockCode: sync.OnceFunc(func() { close(blockedCode) })}
@@ -52,8 +53,9 @@ func clientHeadMemoryPeer(t *testing.T, kind string, header json.RawMessage) (st
 				return
 			}
 			var request struct {
-				ID     json.RawMessage `json:"id"`
-				Method string          `json:"method"`
+				ID     json.RawMessage   `json:"id"`
+				Method string            `json:"method"`
+				Params []json.RawMessage `json:"params"`
 			}
 			if err := json.Unmarshal(body, &request); err != nil {
 				t.Errorf("head request: %v", err)
@@ -89,6 +91,23 @@ func clientHeadMemoryPeer(t *testing.T, kind string, header json.RawMessage) (st
 				}
 				pending.Go(func() { <-blockedCode; _ = respond(request.ID, `"0x"`) })
 			default:
+				if len(content) != 0 {
+					if request.Method == methods.MethodGetBlockByHash {
+						state.blocks.Add(1)
+					}
+					if request.Method == methods.MethodGetBlockReceipts {
+						state.receipts.Add(1)
+					}
+					raw, err := content[0](request.Method, request.Params)
+					if err != nil {
+						t.Errorf("content request: %v", err)
+						return
+					}
+					if err := respond(request.ID, string(raw)); err != nil {
+						return
+					}
+					continue
+				}
 				t.Errorf("unexpected head fixture method %q", request.Method)
 				return
 			}
