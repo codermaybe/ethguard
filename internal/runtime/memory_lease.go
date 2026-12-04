@@ -5,10 +5,12 @@ package runtime
 // It must not be copied. Cancellation is not a release; all mutable state
 // remains protected by budget.mu after Close too.
 type memoryLease struct {
-	budget           *memoryBudget
-	requested, bytes uint64
-	admissionStarted bool
-	released         bool
+	budget            *memoryBudget
+	requested, bytes  uint64
+	evidenceBytes     uint64
+	admissionStarted  bool
+	evidenceAttempted bool
+	released          bool
 }
 
 // Release belongs to the last owner, after its work has exited and its objects
@@ -22,11 +24,12 @@ func (l *memoryLease) Release() {
 		return
 	}
 	b.used -= l.bytes
+	b.evidenceUsed -= l.evidenceBytes
 	b.entries--
 	if b.isFast(l.requested) {
 		b.fastUsed -= l.bytes
 		b.fastEntries--
 	}
-	l.bytes, l.released = 0, true
+	l.bytes, l.evidenceBytes, l.released = 0, 0, true
 	b.notifyLocked()
 }

@@ -144,6 +144,73 @@ func TestCallMemoryFastPolicyRequiresAWorksetThatActuallyFits(t *testing.T) {
 	r.Close()
 }
 
+func TestCallMemoryBaselineConstructionChecks(t *testing.T) {
+	base := callMemoryTestPolicy(1)
+	base.MaxResidents = 2
+	base.EvidenceBytes = 40
+	minimum, err := minimumCallMemoryBaseline(base, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base.BaselineBytes = minimum
+	base.CapacityBytes = minimum + base.EvidenceBytes + 300
+	for name, change := range map[string]func(*CallMemoryPolicy){
+		"missing baseline":           func(p *CallMemoryPolicy) { p.BaselineBytes = 0 },
+		"metadata below minimum":     func(p *CallMemoryPolicy) { p.BaselineBytes-- },
+		"baseline exceeds total":     func(p *CallMemoryPolicy) { p.BaselineBytes = p.CapacityBytes + 1 },
+		"evidence addition overflow": func(p *CallMemoryPolicy) { p.CapacityBytes, p.EvidenceBytes = math.MaxUint64, math.MaxUint64 },
+		"no remaining workset":       func(p *CallMemoryPolicy) { p.CapacityBytes-- },
+		"negative residents":         func(p *CallMemoryPolicy) { p.MaxResidents = -1 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			policy := base
+			change(&policy)
+			r, err := Compose(callMemoryComposition(1, &policy))
+			if r != nil {
+				r.Close()
+			}
+			if !errors.Is(err, rpc.ErrInvalidRequest) {
+				t.Fatalf("invalid static baseline/evidence accepted: runtime=%v err=%v", r, err)
+			}
+		})
+	}
+	r := callMemoryRuntime(t, 1, &base)
+	usage := r.CallMemoryUsage()
+	if usage.CallCapacityBytes != 300 || usage.TotalReservedBytes != minimum+40 || usage.EvidenceReservedBytes != 0 || usage.ReservedBytes != 0 {
+		t.Fatalf("static construction accounting: %+v", usage)
+	}
+	reservation, _, err := r.BeginCall(t.Context(), CallEntryNativeQuantity, methods.MethodChainID)
+	if err != nil {
+		t.Fatalf("exact remaining workset should fit: %v", err)
+	}
+	reservation.Release()
+}
+
+func TestCallMemoryFastGeometryUsesCapacityAfterBaselineAndEvidence(t *testing.T) {
+	policy := callMemoryTestPolicy(1)
+	policy.MaxCalls, policy.MaxWaiters = 4, 4
+	policy.FastMaxBytes, policy.FastBytes = 300, 300
+	policy.FastEntries, policy.FastWaiters = 2, 2
+	minimum, err := minimumCallMemoryBaseline(policy, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy.BaselineBytes, policy.EvidenceBytes = minimum, 40
+	policy.CapacityBytes = minimum + 40 + 600
+	r, err := Compose(callMemoryComposition(1, &policy))
+	if r != nil {
+		r.Close()
+	}
+	if !errors.Is(err, rpc.ErrInvalidRequest) {
+		t.Fatalf("fast geometry used total instead of shared remaining bytes: %v", err)
+	}
+	policy.CapacityBytes++
+	r = callMemoryRuntime(t, 1, &policy)
+	if got := r.CallMemoryUsage().CallCapacityBytes; got != 601 {
+		t.Fatalf("remaining class capacity = %d, want 601", got)
+	}
+}
+
 func TestCallMemoryOwnsPolicyAndCloseDoesNotRefund(t *testing.T) {
 	policy := callMemoryTestPolicy(2)
 	r := callMemoryRuntime(t, 2, &policy)

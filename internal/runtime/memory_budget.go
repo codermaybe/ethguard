@@ -10,7 +10,8 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// memoryBudget admits a whole call before its preparation allocations. Limits
+// memoryBudget owns one total for whole calls, retained residents and optional
+// evidence. A call is admitted before its preparation allocations. Limits
 // are supplied explicitly by an internal policy or tests; this ledger neither
 // estimates method costs nor probes machine memory. Public zero configuration
 // semantics belong to the future construction adapter, not this owner.
@@ -22,6 +23,12 @@ import (
 type memoryBudget struct {
 	mu                      sync.Mutex
 	limit, used, peak       uint64
+	baseline, evidenceLimit uint64
+	evidenceUsed            uint64
+	residentUsed            uint64
+	basicCallBytes          uint64
+	maxResidents            int
+	residents               map[*ResidentReservation]residentState
 	maxEntries, entries     int
 	peakEntries             int
 	maxWaiters, peakWaiters int
@@ -46,6 +53,9 @@ type memoryBudgetLimits struct {
 	callEntries     int
 	callWaiters     int
 	callWaitTimeout time.Duration
+	baselineBytes   uint64
+	evidenceBytes   uint64
+	maxResidents    int
 	fastMaxBytes    uint64
 	fastBytes       uint64
 	fastEntries     int
@@ -55,10 +65,13 @@ type memoryBudgetLimits struct {
 // A snapshot is an owned value with no callbacks or mutable ledger references.
 // used and peak describe reservations, not exact live heap or RSS bytes.
 type memoryBudgetSnapshot struct {
-	limit, used, peak    uint64
-	entries, peakEntries int
-	waiters, peakWaiters int
-	closed               bool
+	limit, used, peak                         uint64
+	baseline, evidenceLimit, evidenceUsed     uint64
+	residentUsed, callCapacity, totalReserved uint64
+	residents                                 int
+	entries, peakEntries                      int
+	waiters, peakWaiters                      int
+	closed                                    bool
 }
 
 var (
@@ -75,9 +88,19 @@ func newMemoryBudget(limits memoryBudgetLimits) (*memoryBudget, error) {
 	if limits.callWaiters < 0 || limits.callWaitTimeout < 0 || (limits.callWaiters > 0 && limits.callWaitTimeout == 0) {
 		return nil, fmt.Errorf("runtime memory budget requires a nonnegative queue bound and a positive bounded wait when enabled")
 	}
+	if limits.maxResidents < 0 {
+		return nil, fmt.Errorf("runtime memory budget requires a nonnegative resident count")
+	}
+	if limits.baselineBytes > limits.callBytes || limits.evidenceBytes > limits.callBytes-limits.baselineBytes {
+		return nil, fmt.Errorf("runtime baseline and evidence capacity exceed total memory budget")
+	}
+	callCapacity := limits.callBytes - limits.baselineBytes - limits.evidenceBytes
+	if callCapacity == 0 {
+		return nil, fmt.Errorf("runtime baseline and evidence capacity leave no call capacity")
+	}
 	fast := limits.fastMaxBytes != 0 || limits.fastBytes != 0 || limits.fastEntries != 0 || limits.fastWaiters != 0
 	if fast {
-		if limits.fastMaxBytes == 0 || limits.fastMaxBytes > limits.fastBytes || limits.fastBytes >= limits.callBytes || limits.fastMaxBytes >= limits.callBytes-limits.fastBytes {
+		if limits.fastMaxBytes == 0 || limits.fastMaxBytes > limits.fastBytes || limits.fastBytes >= callCapacity || limits.fastMaxBytes >= callCapacity-limits.fastBytes {
 			return nil, fmt.Errorf("runtime fast admission requires a positive request ceiling fitting its byte reserve and a larger ordinary capacity")
 		}
 		if limits.fastEntries <= 0 || limits.fastEntries >= limits.callEntries {
@@ -89,7 +112,9 @@ func newMemoryBudget(limits memoryBudgetLimits) (*memoryBudget, error) {
 	}
 	return &memoryBudget{
 		limit: limits.callBytes, maxEntries: limits.callEntries,
-		maxWaiters: limits.callWaiters, waitTimeout: limits.callWaitTimeout,
+		baseline: limits.baselineBytes, evidenceLimit: limits.evidenceBytes,
+		maxResidents: limits.maxResidents, maxWaiters: limits.callWaiters,
+		waitTimeout:  limits.callWaitTimeout,
 		fastMaxBytes: limits.fastMaxBytes, fastBytes: limits.fastBytes,
 		maxFastEntries: limits.fastEntries, maxFastWaiters: limits.fastWaiters,
 		changed: make(chan struct{}),
@@ -126,7 +151,7 @@ func (b *memoryBudget) AcquireEntry(ctx context.Context, bytes uint64) (*memoryL
 		return nil, err
 	}
 	if !b.canEverFit(bytes) {
-		return nil, fmt.Errorf("runtime call reservation %d cannot fit class capacity %d: %w", bytes, b.classCapacity(bytes), rpc.ErrMemoryBudget)
+		return nil, b.callCapacityError(bytes)
 	}
 	if !b.entryAvailableLocked(bytes) {
 		return nil, errMemoryEntryFull
@@ -155,6 +180,9 @@ func (l *memoryLease) AwaitAdmission(ctx context.Context) error {
 	l.admissionStarted = true
 	if err := b.admissionErrorLocked(ctx); err != nil {
 		return err
+	}
+	if !b.canEverFit(l.requested) {
+		return b.callCapacityError(l.requested)
 	}
 	queue, maxWaiters := b.queueFor(l.requested)
 	if queue.Len() == 0 && b.reserveLocked(l.requested) {
@@ -196,6 +224,9 @@ func (l *memoryLease) AwaitAdmission(ctx context.Context) error {
 		if !time.Now().Before(deadline) {
 			return errMemoryWaitTimeout
 		}
+		if !b.canEverFit(l.requested) {
+			return b.callCapacityError(l.requested)
+		}
 		if queue.Front() == waiter && b.reserveLocked(l.requested) {
 			l.bytes = l.requested
 			return nil
@@ -226,15 +257,33 @@ func (b *memoryBudget) isFast(bytes uint64) bool {
 	return b.fastMaxBytes != 0 && bytes <= b.fastMaxBytes
 }
 
+// Capacity helpers run under mu, or before the constructed budget is published.
 func (b *memoryBudget) classCapacity(bytes uint64) uint64 {
+	return b.classCapacityAt(bytes, b.callCapacityLocked())
+}
+
+func (b *memoryBudget) classCapacityAt(bytes, capacity uint64) uint64 {
 	if b.fastMaxBytes != 0 && !b.isFast(bytes) {
-		return b.limit - b.fastBytes
+		if capacity < b.fastBytes {
+			return 0
+		}
+		return capacity - b.fastBytes
 	}
-	return b.limit
+	return capacity
 }
 
 func (b *memoryBudget) canEverFit(bytes uint64) bool {
 	return bytes != 0 && bytes <= b.classCapacity(bytes)
+}
+
+func (b *memoryBudget) callCapacityError(bytes uint64) error {
+	return fmt.Errorf("runtime call reservation %d cannot fit class capacity %d: %w", bytes, b.classCapacity(bytes), rpc.ErrMemoryBudget)
+}
+
+// The immutable baseline and evidence ceiling are charged even while their
+// optional live usage is zero. Residents only change this same shared total.
+func (b *memoryBudget) callCapacityLocked() uint64 {
+	return b.limit - b.baseline - b.evidenceLimit - b.residentUsed
 }
 
 func (b *memoryBudget) queueFor(bytes uint64) (*list.List, int) {
@@ -268,9 +317,10 @@ func (b *memoryBudget) addEntryLocked(bytes uint64) {
 }
 
 func (b *memoryBudget) canReserveLocked(bytes uint64) bool {
-	// Subtract before adding: used never exceeds limit, so this also prevents
+	// Subtract before adding: used never exceeds shared capacity, preventing
 	// uint64 overflow when the configured capacity is MaxUint64.
-	if bytes > b.limit-b.used {
+	capacity := b.callCapacityLocked()
+	if bytes > capacity-b.used {
 		return false
 	}
 	if b.fastMaxBytes == 0 {
@@ -282,7 +332,7 @@ func (b *memoryBudget) canReserveLocked(bytes uint64) bool {
 		// the ordinary FIFO head to progress as earlier work actually exits.
 		return b.waiters.Len() == 0 || b.fastUsed <= b.fastBytes && bytes <= b.fastBytes-b.fastUsed
 	}
-	return bytes <= (b.limit-b.fastBytes)-(b.used-b.fastUsed)
+	return bytes <= (capacity-b.fastBytes)-(b.used-b.fastUsed)
 }
 
 func (b *memoryBudget) reserveLocked(bytes uint64) bool {
@@ -307,6 +357,9 @@ func (b *memoryBudget) snapshot() memoryBudgetSnapshot {
 	defer b.mu.Unlock()
 	return memoryBudgetSnapshot{
 		limit: b.limit, used: b.used, peak: b.peak,
+		baseline: b.baseline, evidenceLimit: b.evidenceLimit, evidenceUsed: b.evidenceUsed,
+		residentUsed: b.residentUsed, callCapacity: b.callCapacityLocked(),
+		totalReserved: b.baseline + b.evidenceLimit + b.residentUsed + b.used, residents: len(b.residents),
 		entries: b.entries, peakEntries: b.peakEntries,
 		waiters: b.waiters.Len() + b.fastQueue.Len(), peakWaiters: b.peakWaiters, closed: b.closed,
 	}

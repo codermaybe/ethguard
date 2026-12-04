@@ -19,7 +19,13 @@ import (
 // defaults and is not part of the public Client configuration. The amounts
 // admit controlled working sets; they do not measure actual heap or RSS bytes.
 type CallMemoryPolicy struct {
+	// CapacityBytes is the single controlled total. BaselineBytes and
+	// EvidenceBytes are deducted at construction and never lent to calls.
+	// The optional amounts remain explicit; no production baseline is inferred.
 	CapacityBytes   uint64
+	BaselineBytes   uint64
+	EvidenceBytes   uint64
+	MaxResidents    int
 	MaxCalls        int
 	ProcessingSlots int
 	MaxWaiters      int
@@ -78,10 +84,20 @@ type CallReservation struct {
 }
 
 // CallMemoryUsage is an internal observation of reserved amounts, not an
-// estimate of currently live Go allocations.
+// estimate of currently live Go allocations. ReservedBytes describes A;
+// CallCapacityBytes is C-B-E-R before subtracting A. TotalReservedBytes is
+// B+E+R+A: optional live EvidenceReservedBytes is already within the static E
+// ceiling and is not charged twice. Close retains the fixed B/E charges.
 type CallMemoryUsage struct {
 	ReservedBytes, PeakReservedBytes uint64
+	CapacityBytes, BaselineBytes     uint64
+	EvidenceCapacityBytes            uint64
+	EvidenceReservedBytes            uint64
+	ResidentReservedBytes            uint64
+	CallCapacityBytes                uint64
+	TotalReservedBytes               uint64
 	Entries, Waiters                 int
+	Residents                        int
 	Closed                           bool
 }
 
@@ -105,10 +121,21 @@ func (r *Runtime) initCallMemory(policy *CallMemoryPolicy) error {
 		owned.Small = Workset{Limits: read.ReceiveLimits{ResponseLimit: legacy.ResponseLimit, IdentityResponseLimit: legacy.IdentityResponseLimit}, FixedBytes: legacy.FixedBytes, PerMemberBytes: legacy.PerMemberBytes}
 		owned.Quantity, owned.legacyQuantity = QuantityWorkset{}, true
 	}
+	if owned.BaselineBytes != 0 || owned.EvidenceBytes != 0 || owned.MaxResidents != 0 {
+		minimum, err := minimumCallMemoryBaseline(owned, r.pool.Len())
+		if err != nil {
+			return err
+		}
+		if owned.BaselineBytes < minimum {
+			return fmt.Errorf("runtime: baseline %d is below metadata minimum %d: %w", owned.BaselineBytes, minimum, rpc.ErrInvalidRequest)
+		}
+	}
 	budget, err := newMemoryBudget(memoryBudgetLimits{
 		callBytes: owned.CapacityBytes, callEntries: owned.MaxCalls,
-		callWaiters: owned.MaxWaiters, callWaitTimeout: owned.WaitTimeout,
-		fastMaxBytes: owned.FastMaxBytes, fastBytes: owned.FastBytes,
+		baselineBytes: owned.BaselineBytes, evidenceBytes: owned.EvidenceBytes,
+		maxResidents: owned.MaxResidents, callWaiters: owned.MaxWaiters,
+		callWaitTimeout: owned.WaitTimeout,
+		fastMaxBytes:    owned.FastMaxBytes, fastBytes: owned.FastBytes,
 		fastEntries: owned.FastEntries, fastWaiters: owned.FastWaiters,
 	})
 	if err != nil {
@@ -127,7 +154,12 @@ func (r *Runtime) initCallMemory(policy *CallMemoryPolicy) error {
 		if err != nil {
 			return err
 		}
-		fits = fits || budget.canEverFit(amount)
+		if budget.canEverFit(amount) {
+			fits = true
+			if budget.basicCallBytes == 0 || amount < budget.basicCallBytes {
+				budget.basicCallBytes = amount
+			}
+		}
 	}
 	if !configured || !fits {
 		return fmt.Errorf("runtime: no configured call workset fits capacity: %w", rpc.ErrInvalidRequest)
@@ -349,6 +381,32 @@ func (s *CallReservation) CheckInput(method string, params []any, auxiliary ...a
 	return rpc.Decision{}, nil
 }
 
+// TryReserveEvidence attempts optional evidence only after mandatory call
+// admission. There is one attempt per root, including an unsuccessful attempt.
+// Insufficient optional capacity is not a business failure. The amount covers
+// retained evidence and its delivery overlap until the root's final Release.
+func (s *CallReservation) TryReserveEvidence(bytes uint64) (bool, error) {
+	if s == nil || s.owner == nil || s.lease == nil || s.owner.callMemory == nil || s.lease.budget != s.owner.callMemory {
+		return false, errCallReservation
+	}
+	l, b := s.lease, s.lease.budget
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if l.released || l.bytes == 0 || l.evidenceAttempted || bytes == 0 {
+		return false, errCallReservation
+	}
+	if b.closed {
+		return false, pool.ErrClosed
+	}
+	l.evidenceAttempted = true
+	if bytes > b.evidenceLimit-b.evidenceUsed {
+		return false, nil
+	}
+	b.evidenceUsed += bytes
+	l.evidenceBytes = bytes
+	return true, nil
+}
+
 // Release returns the whole reservation after the owning execution exits.
 // Nil is the ordinary-mode scope. It is safe to release more than once.
 func (s *CallReservation) Release() {
@@ -362,5 +420,12 @@ func (r *Runtime) CallMemoryUsage() CallMemoryUsage {
 		return CallMemoryUsage{}
 	}
 	s := r.callMemory.snapshot()
-	return CallMemoryUsage{ReservedBytes: s.used, PeakReservedBytes: s.peak, Entries: s.entries, Waiters: s.waiters, Closed: s.closed}
+	return CallMemoryUsage{
+		ReservedBytes: s.used, PeakReservedBytes: s.peak,
+		CapacityBytes: s.limit, BaselineBytes: s.baseline,
+		EvidenceCapacityBytes: s.evidenceLimit, EvidenceReservedBytes: s.evidenceUsed,
+		ResidentReservedBytes: s.residentUsed, CallCapacityBytes: s.callCapacity,
+		TotalReservedBytes: s.totalReserved,
+		Entries:            s.entries, Waiters: s.waiters, Residents: s.residents, Closed: s.closed,
+	}
 }
