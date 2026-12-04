@@ -63,6 +63,9 @@ func (s *CallReservation) AcquireProcessing(ctx context.Context) (func(), error)
 	if s.owner == nil || s.lease == nil || s.owner.callMemory == nil || s.lease.budget != s.owner.callMemory || s.owner.processing == nil {
 		return nil, errCallReservation
 	}
+	if s.session != nil {
+		return s.acquireTransactionProcessing(ctx)
+	}
 	b := s.lease.budget
 	b.mu.Lock()
 	invalid := s.lease.released || s.lease.bytes == 0
@@ -85,6 +88,62 @@ func (s *CallReservation) AcquireProcessing(ctx context.Context) (func(), error)
 		return nil, errCallReservation
 	}
 	return release, nil
+}
+
+func (s *CallReservation) transactionProcessingAllowedLocked() bool {
+	session := s.session
+	if s.round != nil {
+		return s.callActiveLocked()
+	}
+	return session.rootLiveLocked(s) && session.ready && session.residentLiveLocked() && session.current == nil
+}
+
+func (s *CallReservation) acquireTransactionProcessing(ctx context.Context) (func(), error) {
+	b, session := s.lease.budget, s.session
+	b.mu.Lock()
+	valid := s.transactionProcessingAllowedLocked()
+	b.mu.Unlock()
+	if !valid {
+		return nil, errCallReservation
+	}
+	release, err := s.owner.processing.Acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	valid = s.transactionProcessingAllowedLocked()
+	if !valid || ctx.Err() != nil {
+		b.mu.Unlock()
+		release()
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return nil, errCallReservation
+	}
+	round := s.round
+	if round == nil {
+		session.processing++
+	} else {
+		round.processing++
+	}
+	b.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			// A real slot must be free before its accounting owner can retire.
+			release()
+			b.mu.Lock()
+			if round == nil {
+				session.processing--
+			} else {
+				round.processing--
+				session.retireRoundLocked(round)
+			}
+			resident := session.finalizeLocked()
+			b.mu.Unlock()
+			resident.Release()
+		})
+	}, nil
 }
 
 func acquireProcessing(ctx context.Context, gate adjudication.ProcessingGate) (func(), error) {

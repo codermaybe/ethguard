@@ -180,6 +180,13 @@ func (l *memoryLease) AwaitAdmission(ctx context.Context) error {
 }
 
 func (l *memoryLease) awaitAdmission(ctx context.Context, scopes *subscriptionAdmission) (err error) {
+	return l.awaitAdmissionFor(ctx, scopes, nil, nil)
+}
+
+// awaitAdmissionFor is the sole admission kernel. A session's first admission
+// uses the lease's original one-shot ticket; each later round has a fresh
+// private ticket. Neither path resets the original admissionStarted flag.
+func (l *memoryLease) awaitAdmissionFor(ctx context.Context, scopes *subscriptionAdmission, session *transactionSession, round *transactionRound) (err error) {
 	if l == nil || l.budget == nil {
 		return errCallReservation
 	}
@@ -189,10 +196,20 @@ func (l *memoryLease) awaitAdmission(ctx context.Context, scopes *subscriptionAd
 	// This defer runs before unlocking, including after queue removal. A later
 	// request timeout cannot rewrite this committed subscription admission cause.
 	defer func() { err = scopes.commit(err) }()
-	if l.released || l.admissionStarted {
+	if !l.admissionLiveLocked(session, round) || l.bytes != 0 {
 		return errCallReservation
 	}
-	l.admissionStarted = true
+	if round == nil {
+		if l.admissionStarted {
+			return errCallReservation
+		}
+		l.admissionStarted = true
+	} else {
+		if round.admissionStarted {
+			return errCallReservation
+		}
+		round.admissionStarted = true
+	}
 	if err := scopes.cancellation(); err != nil {
 		return err
 	}
@@ -244,7 +261,7 @@ func (l *memoryLease) awaitAdmission(ctx context.Context, scopes *subscriptionAd
 		case <-changed:
 		}
 		b.mu.Lock()
-		if l.released {
+		if !l.admissionLiveLocked(session, round) {
 			return errCallReservation
 		}
 		if err := scopes.cancellation(); err != nil {

@@ -72,6 +72,7 @@ const (
 	CallEntryAnchor
 	CallEntryRawSample
 	CallEntryBroadcast
+	CallEntryTransactionSync
 )
 
 // CallReservation is owned by one client execution from entry admission until
@@ -89,6 +90,8 @@ type CallReservation struct {
 	consumed  bool                   // protected by lease.budget.mu
 	checked   bool                   // original native input was bounded before conversion
 	legacy    bool                   // only the old no-parameter quantity policy uses the old checks
+	session   *transactionSession    // Sync root identity; immutable after construction
+	round     *transactionRound      // nil on the root; fresh exact child identity
 }
 
 // CallMemoryUsage is an internal observation of reserved amounts, not an
@@ -299,6 +302,9 @@ func (r *Runtime) BeginCallEntry(ctx context.Context, entry CallEntry, method st
 	if err := ctx.Err(); err != nil {
 		return nil, r.callRejection(err), err
 	}
+	if entry == CallEntryTransactionSync {
+		return r.beginTransactionSession(ctx, method)
+	}
 	work, legacy, err := r.entryWorkset(entry, method)
 	if err != nil {
 		return nil, r.callRejection(err), err
@@ -393,6 +399,9 @@ func (s *CallReservation) AwaitAdmission(ctx context.Context) (rpc.Decision, err
 	if s.owner == nil || s.lease == nil || s.owner.callMemory == nil || s.lease.budget != s.owner.callMemory {
 		return rpc.Decision{}, errCallReservation
 	}
+	if s.session != nil {
+		return s.awaitTransactionAdmission(ctx)
+	}
 	if err := s.lease.AwaitAdmission(ctx); err != nil {
 		if errors.Is(err, errMemoryBudgetClosed) {
 			err = pool.ErrClosed
@@ -439,7 +448,7 @@ func (r *Runtime) consumeEntry(ctx context.Context, req rpc.Request, reservation
 	}
 	kindMatches := reservation.entry == entry || entry == CallEntryNativeRead && reservation.entry == CallEntryNativeQuantity
 	checksOwnInput := entry == CallEntryRawSample || entry == CallEntryBroadcast
-	if reservation.lease.released || reservation.lease.bytes == 0 || reservation.consumed || !kindMatches || req.Method != reservation.method || reservation.legacy && len(req.Params) != 0 || !reservation.legacy && !reservation.checked && !checksOwnInput {
+	if !reservation.callActiveLocked() || reservation.consumed || !kindMatches || req.Method != reservation.method || reservation.legacy && len(req.Params) != 0 || !reservation.legacy && !reservation.checked && !checksOwnInput {
 		return read.ReceiveLimits{}, errCallReservation
 	}
 	if entry == CallEntryNativeRead || entry == CallEntryGenericRead {
@@ -472,7 +481,7 @@ func (s *CallReservation) CheckInput(method string, params []any, auxiliary ...a
 	}
 	b := s.lease.budget
 	b.mu.Lock()
-	invalid := s.lease.released || s.lease.bytes == 0 || s.consumed || method != s.method
+	invalid := !s.callActiveLocked() || s.consumed || method != s.method
 	b.mu.Unlock()
 	if invalid {
 		return s.owner.callRejection(errCallReservation), errCallReservation
@@ -525,7 +534,7 @@ func (s *CallReservation) CheckInput(method string, params []any, auxiliary ...a
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if s.lease.released || s.lease.bytes == 0 || s.consumed {
+	if !s.callActiveLocked() || s.consumed {
 		return s.owner.callRejection(errCallReservation), errCallReservation
 	}
 	s.checked = true
@@ -550,7 +559,7 @@ func (s *CallReservation) TryReserveEvidence(bytes uint64) (bool, error) {
 // collector preparation. The caller owns the live lease's ledger mutex.
 func (s *CallReservation) tryReserveEvidenceLocked(bytes uint64) (bool, error) {
 	l, b := s.lease, s.lease.budget
-	if l.released || l.bytes == 0 || l.evidenceAttempted || bytes == 0 || s.entry == CallEntryRawSample {
+	if l.released || l.bytes == 0 || l.evidenceAttempted || bytes == 0 || s.entry == CallEntryRawSample || !s.transactionEvidenceAllowedLocked() {
 		return false, errCallReservation
 	}
 	if b.closed {
@@ -569,6 +578,10 @@ func (s *CallReservation) tryReserveEvidenceLocked(bytes uint64) (bool, error) {
 // Nil is the ordinary-mode scope. It is safe to release more than once.
 func (s *CallReservation) Release() {
 	if s != nil && s.lease != nil {
+		if s.session != nil {
+			s.releaseTransaction()
+			return
+		}
 		b := s.lease.budget
 		b.mu.Lock()
 		defer b.mu.Unlock()

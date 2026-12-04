@@ -268,15 +268,27 @@ pool 广播上限仅允许 0/0 或双正且不超过共享正文 ceiling；非�
 
 写资源裁决先校验结构和来源身份，仅 SourceResourceCause 认定的真实本地未知计 L。L=0 保原终局；winner≥Q 保原 Accepted 或 foreign HashMismatch；groups>1 且 winner+L<Q 为稳定 Conflict；其余含 L 为 ResourceLimit，保 SubmittedHash、领先候选 Hash、N/Q、候选与来源关系。已有 Attempted 即保 WriteUnconfirmed。协议错误包裹 Memory、HTTP 错误、取消、能力错误和内部合同失败不计 L；合法 interpretation-local 仅在 Hash/Rejection 皆空时可无候选。资源主错 Join 原 cause 与固定诊断，不在构造时渲染任意错误文字。Unanimity 的 Q 沿现有 Required/floor，不在本片改为默认 N。
 
-### 5.7 未来验证器与跨轮操作
+### 5.7 同步写入的跨轮所有权
 
-Proof/ZK 仅保留接缝，不在本批实施。验证器是纯 Verify(anchor, expectedRequest, witness)，不接触网络/账本；输入须有字节与结构上限，输出/错误有界，核对请求和可信 anchor 绑定，计算有界终止，不在返回对象中保留 witness。其工作集使用已有处理档位与 D；不承诺移到 worker 进程仅需更换函数。
+SendTransactionSync/SendRawTransactionSync 使用独立 TransactionSync 根，一个 entry 覆盖广播及所有回执轮次。Aw 从 Broadcast 的完整 Heavy 取得并过写最低额检查，Ar 从 TransactionReceipt 的实际注册计划取得；两者均沿唯一 worksetBytes 包含完整诊断。根 requested 永久为 max(Aw,Ar)，各轮申请此完整最大额，分类和 entry 不随轮次改变。根本身不能作为网络调用凭证。
+
+唯一 checked 跨轮金额为 `R=3Aw+10Ar+64KiB`。三份写工作集覆盖 runtime/direct 共享事实、capture 及后续 adapter audit；十份回执工作集覆盖旧 Attempt/Observation 两位置、当前替换重叠、direct Observation 独立副本、capture 两位置、后续 audit 两位置、native typed receipt 和后续 geth 投影。固定量包含 session/round/attempt 壳；R 取得前的 session 壳另外计入 B 的结构下限。这仍是实验 allowance，后续 adapter 转换接线和生产参数实测须单独验收，不能据此宣称 heap/RSS 上界。
+
+初始准入先取得同账本 R，再沿共用 FIFO 获得 maxA，并在同 D 用现有输入检查器验证固定 66 字节 receipt hash 的字节、元素、深度和一项依赖能力。全部早于用户编码、clone/hash 与任何 identity/广播。首广播轮借初始 A，后续轮次使用全新 child token 和排队票；旧 token 的 CheckInput、consume、D、E、Await、Release 均不能影响新轮。回调同步完成网络 join 和处理，把产物交给已有 R 后，私有 finish 才归还 A。子 token 的 Release 只撤销能力，不提前退款或倒改已形成广播事实。
+
+E 由根在初始完整 A 时一次申请，子轮继承 exact collector，轮间 A=0 时仍保 entry/E/R。首轮独立 helper 内用户 MarshalBinary 在 D 外恰一次，私有 raw/编码中间产物不跨首轮退款；普通路径保原编码与错误顺序，受控负 timeout 在编码前拒绝。等待期限在广播 Accepted 后起算，同时受原 outer deadline 限制。普通和受控 Sync 复用同一轮询内核。
+
+最终只复制和交付时，idle/primed 根凭真实绑定 R 借同一个 D，不复活旧 child、不再申请 A。取消或 Close 后必要尾部使用 WithoutCancel，保已形成写入及回执事实。仅显式借出的 D 计入在用数，先实际归还 slot 再退款；非法回调遗留 D 时立即返回生命周期错误并保 A 至实际 release，不增加普通根 join，也不承诺覆盖自行逃出同步回调的异步网络。最终先清私有 collector/context，再由根归还 entry/E/R。
 
 同步写入等**多轮公开操作**不长期占整轮工作容量：有限跨轮状态按常驻生命周期登记，广播与各收据轮次分别一次预留/整体释放，轮询间隙仅保留 WriteDecision、接受哈希、计时/轮次、LastAttempt/LastObservation 及必要交付重叠。根入口限制覆盖外层操作，轮次继承其入口名额，不递归获取另一份名额造成自等。
 
 广播之前校验跨轮容量及至少一轮广播/收据最大工作集能同时装入总额，并按 §4.1 为后续轮次保留前进能力；失败时广播/查询均为零。各轮仍依据实际可用量有界等待，广播只发一次。发前资源拒绝产生新的 LastAttempt，保留此前 LastObservation 和写入进度，以 ErrMemoryBudget 结束。调用方取消优先。每轮固定成员和票数互不借用，轮次结果移交跨轮状态后释放本轮预留。
 
 LastObservation 只在形成方法观察时替换：Accepted/ConflictingCandidates/InsufficientSupport/GuaranteeNotMet，或来源已形成 Validated/Rejected 方法解释。无 Decision、ReasonInternalFailure、纯收发中断、未形成方法判断的协议失败及发前拒入均保留前次观察。两个位置来自同轮时，最终交付各自独立持有的 Decision，复制纳入跨轮预留。沿用原 NotFound 等轮询规则及 ReceiptWait 合同。
+
+### 5.8 未来验证器
+
+Proof/ZK 仅保留接缝，不在本批实施。验证器是纯 Verify(anchor, expectedRequest, witness)，不接触网络/账本；输入须有字节与结构上限，输出/错误有界，核对请求和可信 anchor 绑定，计算有界终止，不在返回对象中保留 witness。其工作集使用已有处理档位与 D；不承诺移到 worker 进程仅需更换函数。
 
 ## 6. 实施、验收与发布
 

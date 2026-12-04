@@ -191,8 +191,22 @@ func (r *Runtime) BroadcastAndWait(ctx context.Context, rawTx []byte, timeout *t
 	if err != nil {
 		return nil, decision, nil, err
 	}
+	receipt, wait, err := r.WaitForReceipt(ctx, decision, timeout, nil)
+	return receipt, decision, wait, err
+}
+
+// WaitForReceipt follows the one completed broadcast of the same Sync root.
+// The root proves execution authority; the decision supplies business facts.
+// Ordinary BroadcastAndWait uses this same polling implementation with nil.
+func (r *Runtime) WaitForReceipt(ctx context.Context, decision *rpc.WriteDecision, timeout *time.Duration, root *CallReservation) (*ethapi.Receipt, *ReceiptWait, error) {
+	if err := r.beginTransactionWait(root); err != nil {
+		return nil, nil, err
+	}
 	if decision == nil || decision.Status != rpc.WriteAccepted || decision.Hash == "" {
-		return nil, decision, nil, fmt.Errorf("%w: transaction was not accepted for synchronous receipt", rpc.ErrNoValidResponse)
+		return nil, nil, fmt.Errorf("%w: transaction was not accepted for synchronous receipt", rpc.ErrNoValidResponse)
+	}
+	if timeout != nil && *timeout < 0 {
+		return nil, nil, fmt.Errorf("%w: negative receipt timeout", rpc.ErrInvalidRequest)
 	}
 	effectiveTimeout := defaultTransactionReceiptTimeout
 	if timeout != nil && *timeout > 0 {
@@ -201,32 +215,102 @@ func (r *Runtime) BroadcastAndWait(ctx context.Context, rawTx []byte, timeout *t
 	waitCtx, cancel := context.WithTimeout(ctx, effectiveTimeout)
 	defer cancel()
 	hash := ethapi.Hash(decision.Hash)
+	// The fixed retained shell also has a processing owner before the first
+	// round. No A is reacquired merely to allocate or deliver this state.
+	release, err := root.AcquireProcessing(context.WithoutCancel(ctx))
+	if err != nil {
+		return nil, nil, err
+	}
 	wait := &ReceiptWait{}
+	release()
 	var sequence uint64
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		if err := waitCtx.Err(); err != nil {
-			return nil, decision, wait, err
+			return nil, wait, err
 		}
 		sequence++
-		receipt, readDecision, receiptErr := r.TransactionReceipt(waitCtx, hash)
-		attempt := &ReceiptAttempt{Sequence: sequence, Decision: readDecision, Err: receiptErr}
-		wait.LastAttempt = attempt
-		if formedReceiptObservation(attempt.Decision) {
-			wait.LastObservation = attempt
-		}
+		receipt, receiptErr := r.pollReceiptRound(waitCtx, hash, root, sequence, wait)
 		if receiptErr == nil {
-			return receipt, decision, wait, nil
+			return receipt, wait, nil
 		}
 		if !errors.Is(receiptErr, rpc.ErrNotFound) && !errors.Is(receiptErr, rpc.ErrConflict) && !errors.Is(receiptErr, rpc.ErrInsufficientSupport) && !errors.Is(receiptErr, rpc.ErrGuaranteeNotMet) {
-			return nil, decision, wait, receiptErr
+			return nil, wait, receiptErr
 		}
 		select {
 		case <-waitCtx.Done():
-			return nil, decision, wait, waitCtx.Err()
+			return nil, wait, waitCtx.Err()
 		case <-ticker.C:
 		}
+	}
+}
+
+// A fresh token owns each complete read. Its callback transfers the output to
+// the preexisting R before the session can refund this generation's A.
+func (r *Runtime) pollReceiptRound(ctx context.Context, hash ethapi.Hash, root *CallReservation, sequence uint64, wait *ReceiptWait) (*ethapi.Receipt, error) {
+	var receipt *ethapi.Receipt
+	var receiptErr error
+	callbackStarted := false
+	rejection, admissionErr := root.WithTransactionRound(ctx, CallEntryNativeRead, func(child *CallReservation) {
+		callbackStarted = true
+		var decision *rpc.Decision
+		if child != nil {
+			release, err := child.AcquireProcessing(ctx)
+			if err != nil {
+				receiptErr = err
+				retainReceiptRejection(ctx, child, wait, sequence, r.callRejection(err), err)
+				return
+			}
+			d, err := func() (rpc.Decision, error) {
+				defer release()
+				return child.CheckInput(methods.MethodGetTransactionReceipt, []any{hash})
+			}()
+			if err != nil {
+				receiptErr = err
+				retainReceiptRejection(ctx, child, wait, sequence, d, err)
+				return
+			}
+		}
+		receipt, decision, receiptErr = r.TransactionReceipt(ctx, hash, child)
+		retainReceiptAttempt(ctx, child, wait, sequence, decision, receiptErr)
+	})
+	if admissionErr != nil {
+		if !callbackStarted {
+			// Only fixed rejection facts exist. Their retained decision shell
+			// is allocated with the new attempt under the original root R/D.
+			retainReceiptRejection(ctx, root, wait, sequence, rejection, admissionErr)
+		}
+		return nil, admissionErr
+	}
+	return receipt, receiptErr
+}
+
+func retainReceiptAttempt(ctx context.Context, owner *CallReservation, wait *ReceiptWait, sequence uint64, decision *rpc.Decision, err error) {
+	release, processingErr := owner.AcquireProcessing(context.WithoutCancel(ctx))
+	if processingErr != nil {
+		panic(processingErr) // live round/root ownership must survive cancellation
+	}
+	defer release()
+	setReceiptAttempt(wait, sequence, decision, err)
+}
+
+func retainReceiptRejection(ctx context.Context, owner *CallReservation, wait *ReceiptWait, sequence uint64, decision rpc.Decision, err error) {
+	release, processingErr := owner.AcquireProcessing(context.WithoutCancel(ctx))
+	if processingErr != nil {
+		panic(processingErr)
+	}
+	defer release()
+	retained := decision
+	setReceiptAttempt(wait, sequence, &retained, err)
+}
+
+// The caller holds the live round A/D or root R/D for these retained shells.
+func setReceiptAttempt(wait *ReceiptWait, sequence uint64, decision *rpc.Decision, err error) {
+	attempt := &ReceiptAttempt{Sequence: sequence, Decision: decision, Err: err}
+	wait.LastAttempt = attempt
+	if formedReceiptObservation(decision) {
+		wait.LastObservation = attempt
 	}
 }
 

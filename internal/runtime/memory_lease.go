@@ -40,3 +40,15 @@ func (l *memoryLease) releaseLocked() {
 	l.bytes, l.evidenceBytes, l.released = 0, 0, true
 	b.notifyLocked()
 }
+
+// releaseRoundLocked returns only a completed session round's A. The root's
+// immutable class, entry and one evidence grant remain owned until Release.
+func (l *memoryLease) releaseRoundLocked() {
+	b := l.budget
+	b.used -= l.bytes
+	if b.isFast(l.requested) {
+		b.fastUsed -= l.bytes
+	}
+	l.bytes = 0
+	b.notifyLocked()
+}

@@ -2,10 +2,13 @@ package client
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/internal/runtime"
+	"github.com/codermaybe/ethguard/rpc"
 )
 
 // SendRawTransaction broadcasts signed transaction bytes to the full voting
@@ -73,8 +76,11 @@ func (e *execution) sendTransactionExec(tx BinaryTransaction) (CallResult, error
 // input is the BinaryTransaction contract: the transaction is encoded once,
 // snapshotted, and every later validation consumes the same bytes.
 func (c *Client) SendTransactionSync(ctx context.Context, tx BinaryTransaction, timeout *time.Duration) (*ethapi.Receipt, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) (*ethapi.Receipt, CallResult, error) {
-		return c.sendTransactionSyncExec(opCtx, tx, timeout)
+	return executeOperation(c, ctx, runtime.CallEntryTransactionSync, methods.MethodSendRawTransaction, func(e *execution) (*ethapi.Receipt, CallResult, error) {
+		if e.reservation == nil {
+			return c.sendTransactionSyncExec(e.ctx, tx, timeout)
+		}
+		return e.sendTransactionSyncControlled(tx, nil, true, timeout)
 	})
 }
 
@@ -91,9 +97,67 @@ func (c *Client) sendTransactionSyncExec(ctx context.Context, tx BinaryTransacti
 // SendRawTransactionSync broadcasts raw signed bytes and waits for the
 // corresponding receipt.
 func (c *Client) SendRawTransactionSync(ctx context.Context, rawTx []byte, timeout *time.Duration) (*ethapi.Receipt, CallResult, error) {
-	return operation(c, ctx, func(opCtx context.Context) (*ethapi.Receipt, CallResult, error) {
-		return c.sendRawTransactionSyncExec(opCtx, rawTx, timeout)
+	return executeOperation(c, ctx, runtime.CallEntryTransactionSync, methods.MethodSendRawTransaction, func(e *execution) (*ethapi.Receipt, CallResult, error) {
+		if e.reservation == nil {
+			return c.sendRawTransactionSyncExec(e.ctx, rawTx, timeout)
+		}
+		return e.sendTransactionSyncControlled(nil, rawTx, false, timeout)
 	})
+}
+
+func (e *execution) sendTransactionSyncControlled(tx BinaryTransaction, rawTx []byte, typed bool, timeout *time.Duration) (*ethapi.Receipt, CallResult, error) {
+	// Freeze this scalar before user encoding. Ordinary typed writes keep
+	// their existing encode-before-negative-timeout order above.
+	if timeout != nil {
+		value := *timeout
+		if value < 0 {
+			return nil, CallResult{}, fmt.Errorf("%w: negative receipt timeout", rpc.ErrInvalidRequest)
+		}
+		timeout = &value
+	}
+	var decision *rpc.WriteDecision
+	var writeErr error
+	rejection, admissionErr := e.reservation.WithTransactionRound(e.ctx, runtime.CallEntryBroadcast, func(child *runtime.CallReservation) {
+		decision, writeErr = e.broadcastSyncTransaction(child, tx, rawTx, typed)
+	})
+	if admissionErr != nil {
+		return nil, entryRejection(runtime.CallEntryTransactionSync, rejection), admissionErr
+	}
+	result := CallResult{WriteDecision: decision}
+	if writeErr != nil {
+		return nil, result, writeErr
+	}
+	receipt, wait, err := e.client.runtime.WaitForReceipt(e.ctx, decision, timeout, e.reservation)
+	if wait != nil {
+		// Each read has already transferred its facts to R and refunded A.
+		// The exact Sync root can still borrow D for this independent delivery.
+		release, processingErr := e.reservation.AcquireProcessing(context.WithoutCancel(e.ctx))
+		if processingErr != nil {
+			panic(processingErr)
+		}
+		func() {
+			defer release()
+			result.ReceiptWait = &ReceiptWaitResult{
+				LastAttempt:     publicReceiptAttempt(wait.LastAttempt),
+				LastObservation: cloneReceiptAttemptWithError(publicReceiptAttempt(wait.LastObservation), cloneDirectResultError),
+			}
+		}()
+	}
+	return receipt, result, err
+}
+
+// The user marshaler product and runtime's raw/hash/hex preparation all end
+// in this first-round frame. Only propagation facts can cross the A refund.
+// Arbitrary MarshalBinary remains outside D, with the full A/R already owned.
+func (e *execution) broadcastSyncTransaction(child *runtime.CallReservation, tx BinaryTransaction, rawTx []byte, typed bool) (*rpc.WriteDecision, error) {
+	if typed {
+		var err error
+		rawTx, err = encodeBinaryTransaction(tx, true)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return e.client.runtime.Broadcast(e.ctx, rawTx, child)
 }
 
 // sendRawTransactionSyncExec projects runtime evidence into caller-owned result

@@ -49,7 +49,9 @@ func minimumCallMemoryBaseline(policy CallMemoryPolicy, members int) (uint64, er
 	if err := add(members, unsafe.Sizeof(pool.Source{}), unsafe.Sizeof(source), unsafe.Sizeof(""), unsafe.Sizeof(source)); err != nil {
 		return 0, err
 	}
-	if err := add(policy.MaxCalls, unsafe.Sizeof(CallReservation{}), unsafe.Sizeof(memoryLease{})); err != nil {
+	// A Sync session shell is allocated after entry admission but before R.
+	// Its later pending/active child belongs to the already-owned resident.
+	if err := add(policy.MaxCalls, unsafe.Sizeof(CallReservation{}), unsafe.Sizeof(memoryLease{}), unsafe.Sizeof(transactionSession{})); err != nil {
 		return 0, err
 	}
 	if err := add(policy.MaxWaiters, unsafe.Sizeof(list.Element{}), unsafe.Sizeof(time.Timer{})); err != nil {

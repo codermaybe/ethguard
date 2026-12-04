@@ -113,8 +113,8 @@ func TestWriteMemoryHTTPPreservesDecisionsAndEvidence(t *testing.T) {
 	}
 }
 
-func TestWriteMemoryAdmissionAndSyncRejectBeforeEncoding(t *testing.T) {
-	for _, reason := range []string{"capacity", "minimum", "foreign collector", "closed", "sync"} {
+func TestWriteMemoryAdmissionRejectsBeforeEncoding(t *testing.T) {
+	for _, reason := range []string{"capacity", "minimum", "foreign collector", "closed"} {
 		t.Run(reason, func(t *testing.T) {
 			nodes := clientRawNodes(t, 3)
 			policy, amount := clientRawMemoryPolicy(t, 3, 1, false)
@@ -134,15 +134,9 @@ func TestWriteMemoryAdmissionAndSyncRejectBeforeEncoding(t *testing.T) {
 				c.Close()
 			}
 			tx := &countingBinaryTransaction{raw: []byte{1}}
-			var result CallResult
-			var err error
-			if reason == "sync" {
-				_, result, err = c.SendTransactionSync(ctx, tx, nil)
-			} else {
-				result, err = c.SendTransaction(ctx, tx)
-			}
+			result, err := c.SendTransaction(ctx, tx)
 			want := rpc.ErrMemoryBudget
-			if reason == "foreign collector" || reason == "sync" {
+			if reason == "foreign collector" {
 				want = rpc.ErrInvalidRequest
 			}
 			if reason == "closed" {

@@ -302,7 +302,7 @@ func executeOperation[V any](c *Client, ctx context.Context, entry runtime.CallE
 // Reject before publication in the root's own result shape. Fixed admission
 // facts do not imply that a write hash was computed or a submission occurred.
 func entryRejection(entry runtime.CallEntry, decision rpc.Decision) CallResult {
-	if entry == runtime.CallEntryBroadcast {
+	if entry == runtime.CallEntryBroadcast || entry == runtime.CallEntryTransactionSync {
 		return CallResult{WriteDecision: &rpc.WriteDecision{Status: rpc.WriteUnknown, Adjudication: decision.Adjudication}}
 	}
 	return CallResult{Decision: decisionOf(decision)}
@@ -312,7 +312,8 @@ type preparedDelivery struct {
 	direct, captured CallResult
 }
 
-// prepareDelivery finishes all snapshots while the one live root owns A/E.
+// prepareDelivery finishes all snapshots while the one live root owns A/E,
+// or the Sync root's cross-round R/E after its final A has been returned.
 // Cleanup remains necessary after cancellation or Close, so only this pure
 // delivery segment uses WithoutCancel to borrow the same processing gate.
 func (e *execution) prepareDelivery(result CallResult) preparedDelivery {
