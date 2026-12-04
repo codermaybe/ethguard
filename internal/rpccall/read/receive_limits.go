@@ -5,6 +5,7 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -21,6 +22,10 @@ type ReceiveLimits struct {
 	// MaxRetainedResponseBytes bounds the conservative cumulative successful
 	// chunks of one source-local composite read. Zero keeps ordinary behavior.
 	MaxRetainedResponseBytes int64
+	// EvidenceCollector is the exact collector declared by consumeCall for
+	// this root, including zero-retention shells. A context pointer alone is
+	// not admission. Direct internal Aggregator callers own their declaration.
+	EvidenceCollector *sourcecapture.Capture
 }
 
 func (l ReceiveLimits) ReferenceCeiling() int64 {
@@ -73,7 +78,7 @@ func (a *Aggregator) checkReceiveLimits(state *invocationState, req rpc.Request)
 	if err := a.pool.CheckBoundedRead(state.limits.ResponseLimit, state.limits.IdentityResponseLimit); err != nil {
 		return err
 	}
-	if a.fullCoreDiagnostics || state.collector != nil {
+	if a.fullCoreDiagnostics {
 		return fmt.Errorf("rpc: diagnostics have no bounded-read reservation: %w", transport.ErrBoundedReadUnsupported)
 	}
 	switch state.plan.Workload {

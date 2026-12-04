@@ -102,6 +102,11 @@ func (e *execution) done() {
 	if e.cancel != nil {
 		e.cancel()
 	}
+	if e.reservation != nil {
+		// All producers have exited and the delivered snapshots are independent.
+		// Drop the private collector/context references before refunding E.
+		e.collector, e.ctx, e.cancel = nil, nil, nil
+	}
 	e.reservation.Release()
 }
 
@@ -230,8 +235,7 @@ func executeOperation[V any](c *Client, ctx context.Context, entry runtime.CallE
 		return zero, result, err
 	}
 	if controlled {
-		_, material := sourcecapture.ConfigFromContext(ctx)
-		if e.capture != nil || material || sourcecapture.CollectorFromContext(ctx) != nil {
+		if sourcecapture.CollectorFromContext(ctx) != nil {
 			entry = runtime.CallEntryUnsupported
 		}
 		reservation, decision, err := c.runtime.BeginCallEntry(e.ctx, entry, method)
@@ -262,26 +266,78 @@ func executeOperation[V any](c *Client, ctx context.Context, entry runtime.CallE
 			var zero V
 			return zero, e.finish(CallResult{Err: err}), err
 		}
-	}
-	value, result, err := body(e)
-	if e.reservation != nil {
-		if canceled := e.commitError(ctx); canceled != nil {
-			var zero V
-			value, err = zero, canceled
-			if result.Decision != nil {
-				decision := *result.Decision
-				decision.Status, decision.Value = rpc.Unknown, nil
-				decision.Adjudication.Reason = rpc.ReasonUnassessed
-				result.Decision = &decision
+		if cfg, enabled := sourcecapture.ConfigFromContext(ctx); enabled {
+			collector, err := reservation.PrepareEvidence(e.ctx, cfg)
+			if err != nil {
+				var zero V
+				err = mapLifecycleError(e.ctx, err)
+				return zero, e.finish(CallResult{Err: err}), err
 			}
+			e.collector = collector
+			e.ctx = sourcecapture.WithCollector(e.ctx, collector)
 		}
 	}
+	value, result, err := body(e)
 	result.Err = err
+	if e.reservation != nil {
+		delivery := e.prepareDelivery(result)
+		if canceled := e.commitError(ctx); canceled != nil {
+			var zero V
+			value = zero
+			delivery.cancel(canceled)
+		}
+		if e.publishable {
+			e.capture.publishOwned(delivery.captured)
+		}
+		return value, delivery.direct, delivery.direct.Err
+	}
 	if result.Err != nil {
 		result.Err = mapLifecycleError(e.ctx, result.Err)
 	}
 	result = e.finish(result)
 	return value, result, result.Err
+}
+
+type preparedDelivery struct {
+	direct, captured CallResult
+}
+
+// prepareDelivery finishes all snapshots while the one live root owns A/E.
+// Cleanup remains necessary after cancellation or Close, so only this pure
+// delivery segment uses WithoutCancel to borrow the same processing gate.
+func (e *execution) prepareDelivery(result CallResult) preparedDelivery {
+	release, err := e.reservation.AcquireProcessing(context.WithoutCancel(e.ctx))
+	if err != nil {
+		// A root cannot legitimately lose its reservation before done. Treat a
+		// violated owner invariant as an abnormal exit, never a shallow publish.
+		panic(err)
+	}
+	defer release()
+	if e.collector != nil {
+		snapshot := e.collector.Snapshot()
+		result.SourceEvidence = &snapshot
+	}
+	prepared := preparedDelivery{direct: result}
+	if e.publishable {
+		prepared.captured = result.cloneForDelivery()
+	}
+	return prepared
+}
+
+func (p *preparedDelivery) cancel(err error) {
+	p.direct = cancelDelivery(p.direct, err)
+	p.captured = cancelDelivery(p.captured, err)
+}
+
+func cancelDelivery(result CallResult, err error) CallResult {
+	result.Err = err
+	if result.Decision != nil {
+		decision := *result.Decision
+		decision.Status, decision.Value = rpc.Unknown, nil
+		decision.Adjudication.Reason = rpc.ReasonUnassessed
+		result.Decision = &decision
+	}
+	return result
 }
 
 // commitError is checked after typed conversion and source cleanup. The

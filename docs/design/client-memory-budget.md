@@ -236,8 +236,11 @@ Local 和 pending 按冻结顺序首个可用来源选择；在该来源之前�
 ### 5.4 可选证据、完整诊断与交付
 
 - sourcecapture 使用 §4.1 的有限可选额度 E，单调用再受其已有策略限制。先满足必需业务准入，再非阻塞尝试留证；不足可截断至零并记录 Truncated/丢弃数，不失败业务。E 覆盖留存及交付复制；同一配置下关闭、开启、填满 capture 的必需业务准入与裁决应一致。
+- **根证据授权**。内部显式策略已支持已接线 native 读取的 WithResult/WithSourceEvidence。完整 A 后至多一次准备 E，collector 的确切指针绑定本根；consumeCall 显式传入 ReceiveLimits，read 在构造 invocation 前复核，bounded reference 再核对 context、声明和 invocation。外来 collector 及长期策略预填 collector 不构成额度凭证，拒绝时不向它写材料。E 为零或已满时只建固定零留存壳，保留原 Limit，逻辑 Record 仅计一次 Dropped/Truncated，不改业务。
+- **内部证据金额**。唯一 checked 公式由 sourcecapture 提供：令 R=256、I=64KiB、M=4KiB、U=min(BudgetBytes,R×(I+6M))、J=min(U,I)，SR/SF 为两类记录壳大小，B=R×(SR+SF)+2R×max(SR,SF)，则 E=2×(3U+B)+64J+64KiB。三代 payload、固定 collector backing 和两代交付壳在根退出前共存；两类数组只在首次实际留存时分配，容量各为256，有效总数不超过256。2倍分配、64倍解析和64KiB暂存是显式实验 allowance，仍须 R9/V2 标定，不能当作实际堆或 RSS 上界。
 - 完整 Core 诊断显式 opt-in，在根调用一次预留中加入其工作集与输出需求；不支持或放不下时发网前拒绝，不提供绕过总额的兼容旁路。
-- WithResult 的 publish 完整复制属于根交付；调用前句柄创建和调用后 Result() 再次复制属于调用方使用已交付结果。Step 1b 初期 WithResult/WithSourceEvidence 均前置标为未覆盖，普通模式保持原合同。
+- **受控交付顺序**。WithResult 的完整复制属于根交付；必要 Snapshot 和 capture 独立副本完成后释放 D，再做一次最终取消检查，最后 publishOwned 只转移所有权。即使业务体已经取消，也在原 A/E 仍持有时用 WithoutCancel 借同一 D 完成必要复制，不申请新 A/E 或继续业务。取消同时清零业务返回值和两份 Decision 的 Value/Status/Reason，保留已经形成的事实。受控复制仅直接识别 RevertError 并隔离其可变数据，不调用未知错误的 As/Is/Unwrap/Error。清除私有 collector 引用后才退款，Close 不代退。普通 Clone/交付保持既有行为；调用前句柄创建和调用后 Result() 再次复制属于调用方使用已交付结果。
+- 留证复制在已有或短 D 段内执行；错误文本和任意回调在 D 外。依赖 Outside 返回后复用原 scope，网络失败不等于恢复 D 失败；可选记录等待 D 时取消只记 Drop，不改业务错误或健康。完整 Core 仍由 R7b 单独接线，不能由 capture 成功推断已经支持。
 - 早停冻结裁决证据；sourcecapture 是实际发生的原始轨迹，允许在其限额内记录取消期间的迟到材料，但不得回流本轮裁决。阶段旁路钩子随 capture 接入收口，不新建第二条业务流程。
 - 交付给调用方的结果退出 Client 预留；库内交付前复制与仍被持有的原体必须有归属。普通调用不新增 Release。
 

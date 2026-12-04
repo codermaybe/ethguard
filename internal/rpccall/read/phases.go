@@ -241,7 +241,7 @@ func (a *Aggregator) prepareFailureExit(state *invocationState, started time.Tim
 		scope.Close()
 	}
 	if state.collector != nil {
-		state.collector.Record("prepare", req.Method, rpc.SourceRef{}, nil, err.Error())
+		state.recordEvidence(state.ctx, "prepare", req.Method, rpc.SourceRef{}, nil, err.Error())
 	}
 	return a.requestFailureExit(state, started, req, err)
 }

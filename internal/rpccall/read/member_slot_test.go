@@ -247,8 +247,9 @@ func TestMajorityFreezeIgnoresLateMaterialAndJoinsCleanup(t *testing.T) {
 	plan := adjudication.ReadPlan{Method: "m", ProjectorID: "fields", Canonical: &adjudication.CanonicalRead{Process: process, Resolver: adjudication.CanonicalStrict("fixture")}}
 	projector := fieldprojection.NewStandardProjector([]fieldprojection.StandardField{{Path: "/core"}})
 	recorder := &captureRecorder{}
-	a := New(p, adjudication.Corroboration{Floor: 2}, WithPlans(map[string]adjudication.ReadPlan{"m": plan}), WithProjectors(map[string]adjudication.ObservationProjector{"fields": projector}), WithRecorder(recorder))
-	capture := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1 << 20})
+	gate := newReadProcessingGate()
+	a := New(p, adjudication.Corroboration{Floor: 2}, WithProcessingGate(gate), WithPlans(map[string]adjudication.ReadPlan{"m": plan}), WithProjectors(map[string]adjudication.ObservationProjector{"fields": projector}), WithRecorder(recorder))
+	capture := sourcecapture.NewControlledCollector(sourcecapture.Config{BudgetBytes: 1 << 20}, true)
 	ctx, cancel := context.WithTimeout(sourcecapture.WithCollector(t.Context(), capture), 2*time.Second)
 	defer cancel()
 	decision, err := a.Aggregate(ctx, rpc.Request{Method: "m"})
@@ -286,6 +287,9 @@ func TestMajorityFreezeIgnoresLateMaterialAndJoinsCleanup(t *testing.T) {
 		if raw.Stage == "response" && raw.Source.Name == "c" {
 			t.Fatal("late material entered observation capture")
 		}
+	}
+	if len(gate.permits) != 0 {
+		t.Fatal("early completion retained processing")
 	}
 }
 

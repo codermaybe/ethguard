@@ -35,6 +35,10 @@ func (r *Runtime) Normalize(method string, raw json.RawMessage) (string, error) 
 
 // Read executes a registered read with the method's declared guarantee.
 func (r *Runtime) Read(ctx context.Context, req rpc.Request) (*rpc.Decision, error) {
+	if r.CallMemoryEnabled() {
+		decision := r.callRejection(errCallMemoryUnsupported)
+		return &decision, errCallMemoryUnsupported
+	}
 	if _, planned := r.plans[req.Method]; !planned {
 		if req.Method == rpc.WriteMethodEthSendRawTransaction {
 			return nil, fmt.Errorf("ethguard: %s is a write method; use SendRawTransaction: %w", req.Method, rpc.ErrInvalidRequest)

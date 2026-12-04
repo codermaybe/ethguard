@@ -170,18 +170,20 @@ func (a *Aggregator) admitSlot(state *invocationState, i int) {
 	if state.slots[i].complete {
 		return
 	}
+	var errText string
 	if state.collector != nil {
-		slot := &state.slots[i]
-		state.collector.Record("response", state.preparedMethod, slot.Src.Ref(), slot.Response.Answer.Result, evidenceError(state.ctx, slot.Response.Err()))
+		errText = evidenceError(state.ctx, state.slots[i].Response.Err())
 	}
 	response := state.slots[i].Response
 	bodyEligible := response.Exchange.Cause == nil && (response.Answer.Kind == rpc.AnswerResult && len(response.Answer.Result) > 0 || state.callResolver != nil && response.Answer.Kind == rpc.AnswerProtocolError)
 	if !bodyEligible {
+		state.recordEvidence(state.ctx, "response", state.preparedMethod, state.slots[i].Src.Ref(), response.Answer.Result, errText)
 		a.admitSlotProcessing(state, i, nil)
 		return
 	}
 	scope, gateErr := adjudication.BeginProcessing(state.ctx, a.processingGate)
 	if gateErr != nil {
+		state.collector.Drop()
 		slot := &state.slots[i]
 		method := slot.Response.Answer.Interpretation
 		eligible := slot.Response.Answer.Kind == rpc.AnswerResult
@@ -195,6 +197,7 @@ func (a *Aggregator) admitSlot(state *invocationState, i int) {
 		return
 	}
 	defer scope.Close()
+	state.recordEvidenceInScope(scope, "response", state.preparedMethod, state.slots[i].Src.Ref(), response.Answer.Result, errText)
 	a.admitSlotProcessing(state, i, scope)
 }
 
@@ -245,7 +248,7 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, scope *a
 			}
 			if state.collector != nil && slot.Response.Answer.Interpretation.Cause != nil {
 				scope.Close()
-				state.collector.Record("admission", state.preparedMethod, slot.fields.Source, nil, evidenceError(state.ctx, slot.Response.Answer.Interpretation.Cause))
+				state.recordEvidence(state.ctx, "admission", state.preparedMethod, slot.fields.Source, nil, evidenceError(state.ctx, slot.Response.Answer.Interpretation.Cause))
 			}
 			return
 		}

@@ -20,9 +20,16 @@ func (l *memoryLease) Release() {
 	b := l.budget
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	l.releaseLocked()
+}
+
+// releaseLocked lets an owner discard private retained references atomically
+// with the original refund. All accounting and repeat-release rules stay here.
+func (l *memoryLease) releaseLocked() {
 	if l.released {
 		return
 	}
+	b := l.budget
 	b.used -= l.bytes
 	b.evidenceUsed -= l.evidenceBytes
 	b.entries--

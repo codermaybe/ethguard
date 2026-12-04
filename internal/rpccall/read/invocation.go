@@ -250,14 +250,16 @@ func (a *Aggregator) collectPhase(state *invocationState, members []*pool.Source
 					}
 				}
 				var raw json.RawMessage
+				var errText string
 				err := scope.Outside(func() error {
 					var callErr error
 					raw, callErr = a.pool.CallSourceWithLimits(ctx, src, method, params, ceiling, state.limits.IdentityResponseLimit)
 					if state.collector != nil {
-						state.collector.Record("dependency", method, src.Ref(), raw, evidenceError(ctx, callErr))
+						errText = evidenceError(ctx, callErr)
 					}
 					return callErr
 				})
+				state.recordEvidenceInScope(scope, "dependency", method, src.Ref(), raw, errText)
 				if err != nil && scope != nil {
 					raw = nil
 				}
@@ -336,7 +338,7 @@ func (state *invocationState) recordAdmissionFault(i int, cause error, scopes ..
 		scope.Close()
 	}
 	if state.collector != nil {
-		state.collector.Record("admission", state.preparedMethod, state.slots[i].Src.Ref(), nil, evidenceError(state.ctx, cause))
+		state.recordEvidence(state.ctx, "admission", state.preparedMethod, state.slots[i].Src.Ref(), nil, evidenceError(state.ctx, cause))
 	}
 	judgment := rpc.InterpretationRejected
 	if errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) {
@@ -373,7 +375,7 @@ func (a *Aggregator) admitPhase(state *invocationState) {
 	}
 	state.admitted = true
 	if state.collector != nil && state.collectErr != nil {
-		state.collector.Record("collect", state.preparedMethod, rpc.SourceRef{}, nil, state.collectErr.Error())
+		state.recordEvidence(state.ctx, "collect", state.preparedMethod, rpc.SourceRef{}, nil, state.collectErr.Error())
 	}
 }
 
@@ -400,14 +402,16 @@ func (a *Aggregator) sameSourceCaller(state *invocationState, i int, scopes ...*
 			}
 		}
 		var raw json.RawMessage
+		var errText string
 		callErr := scope.Outside(func() error {
 			var err error
 			raw, err = a.pool.CallSourceWithLimits(callCtx, state.slots[i].Src, method, params, state.limits.DependencyCeiling(), state.limits.IdentityResponseLimit)
 			if state.collector != nil {
-				state.collector.Record("dependency", method, state.slots[i].Src.Ref(), raw, evidenceError(callCtx, err))
+				errText = evidenceError(callCtx, err)
 			}
 			return err
 		})
+		state.recordEvidenceInScope(scope, "dependency", method, state.slots[i].Src.Ref(), raw, errText)
 		if callErr != nil && scope != nil {
 			raw = nil
 		}

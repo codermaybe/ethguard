@@ -12,6 +12,7 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
+	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -135,6 +136,15 @@ func (a *Aggregator) aggregate(ctx context.Context, req rpc.Request, requireCorr
 	// caller that wants material installs its own collector. Without a
 	// collector no material is recorded and no business path changes.
 	collector := sourcecapture.CollectorFromContext(ctx)
+	if limits != (ReceiveLimits{}) && collector != limits.EvidenceCollector {
+		// Reject before copying the voting basis or installing a collector on
+		// an invocation. No failure material may enter an unauthorized owner.
+		err := fmt.Errorf("rpc: evidence collector is not declared by this root: %w", transport.ErrBoundedReadUnsupported)
+		n := a.pool.Len()
+		decision := rpc.Decision{Status: rpc.Unknown, Adjudication: rpc.Adjudication{Basis: n, Required: a.corrob.Required(n)}}
+		RecordRound(a.rec, started, req.Method, decision, err, nil, nil)
+		return decision, err
+	}
 	// Freeze the construction rule and member identities before preparation
 	// or any request. Health and scheduling cannot shrink this basis.
 	snap := a.corrob

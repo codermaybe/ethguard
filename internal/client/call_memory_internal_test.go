@@ -475,7 +475,7 @@ func TestClientCallMemoryUnsupportedEntriesRejectBeforePreparation(t *testing.T)
 		t.Fatal("unsupported entry prepared, dialed or registered a subscription")
 	}
 	ctx, capture := WithResult(t.Context())
-	_, result, err := c.ChainID(ctx)
+	result, err := c.Call(ctx, methods.MethodChainID)
 	if !errors.Is(err, rpc.ErrInvalidRequest) || result.Err != err {
 		t.Fatalf("capture rejection: %+v / %v", result, err)
 	}
@@ -483,7 +483,7 @@ func TestClientCallMemoryUnsupportedEntriesRejectBeforePreparation(t *testing.T)
 	if !ok || captureErr != nil || published.Err != err || published.Decision == nil {
 		t.Fatalf("rejection did not publish actual result: %+v %v %v", published, ok, captureErr)
 	}
-	_, _, _ = c.ChainID(ctx)
+	_, _ = c.Call(ctx, methods.MethodChainID)
 	if _, ok, err := capture.Result(); ok || !errors.Is(err, ErrCaptureReused) {
 		t.Fatalf("capture reuse changed: %v %v", ok, err)
 	}
@@ -491,7 +491,7 @@ func TestClientCallMemoryUnsupportedEntriesRejectBeforePreparation(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, material, err := c.ChainID(materialCtx)
+	material, err := c.Call(materialCtx, methods.MethodChainID)
 	if !errors.Is(err, rpc.ErrInvalidRequest) || material.SourceEvidence != nil {
 		t.Fatalf("material initialized on rejection: %+v / %v", material, err)
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/internal/rpccall/read"
+	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -75,13 +76,14 @@ const (
 // it. The one read consumes its receive limits, never its ownership. A
 // reservation must not be copied or released while its root still runs.
 type CallReservation struct {
-	owner    *Runtime
-	lease    *memoryLease
-	method   string
-	limits   read.ReceiveLimits
-	consumed bool // protected by lease.budget.mu
-	checked  bool // original native input was bounded before conversion
-	legacy   bool // only the old no-parameter quantity policy uses the old checks
+	owner     *Runtime
+	lease     *memoryLease
+	method    string
+	limits    read.ReceiveLimits
+	collector *sourcecapture.Capture // exact root-owned evidence grant; protected by lease.budget.mu
+	consumed  bool                   // protected by lease.budget.mu
+	checked   bool                   // original native input was bounded before conversion
+	legacy    bool                   // only the old no-parameter quantity policy uses the old checks
 }
 
 // CallMemoryUsage is an internal observation of reserved amounts, not an
@@ -175,6 +177,9 @@ func (r *Runtime) initCallMemory(policy *CallMemoryPolicy) error {
 
 func validateWorkset(work Workset, legacy bool) error {
 	limits := work.Limits
+	if limits.EvidenceCollector != nil {
+		return fmt.Errorf("runtime: workset cannot preauthorize an evidence collector: %w", rpc.ErrInvalidRequest)
+	}
 	if limits.ResponseLimit <= 0 || limits.ResponseLimit > jsonsafe.MaxBodyBytes || limits.IdentityResponseLimit <= 0 || limits.IdentityResponseLimit > jsonsafe.MaxBodyBytes {
 		return fmt.Errorf("runtime: memory policy requires positive response ceilings within %d bytes: %w", jsonsafe.MaxBodyBytes, rpc.ErrInvalidRequest)
 	}
@@ -346,8 +351,13 @@ func (r *Runtime) consumeCall(ctx context.Context, req rpc.Request, reservation 
 	if reservation.lease.released || reservation.lease.bytes == 0 || reservation.consumed || req.Method != reservation.method || !ok || reservation.legacy && (len(req.Params) != 0 || plan.Workload != adjudication.WorkloadQuantityNoParams) || !reservation.legacy && !reservation.checked {
 		return read.ReceiveLimits{}, errCallReservation
 	}
+	if sourcecapture.CollectorFromContext(ctx) != reservation.collector {
+		return read.ReceiveLimits{}, errCallReservation
+	}
+	limits := reservation.limits
+	limits.EvidenceCollector = reservation.collector
 	reservation.consumed = true
-	return reservation.limits, nil
+	return limits, nil
 }
 
 // CheckInput examines the borrowed native inputs before any library conversion
@@ -393,9 +403,16 @@ func (s *CallReservation) TryReserveEvidence(bytes uint64) (bool, error) {
 	if s == nil || s.owner == nil || s.lease == nil || s.owner.callMemory == nil || s.lease.budget != s.owner.callMemory {
 		return false, errCallReservation
 	}
-	l, b := s.lease, s.lease.budget
+	b := s.lease.budget
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	return s.tryReserveEvidenceLocked(bytes)
+}
+
+// tryReserveEvidenceLocked is shared by the raw ledger contract and the root's
+// collector preparation. The caller owns the live lease's ledger mutex.
+func (s *CallReservation) tryReserveEvidenceLocked(bytes uint64) (bool, error) {
+	l, b := s.lease, s.lease.budget
 	if l.released || l.bytes == 0 || l.evidenceAttempted || bytes == 0 {
 		return false, errCallReservation
 	}
@@ -415,7 +432,12 @@ func (s *CallReservation) TryReserveEvidence(bytes uint64) (bool, error) {
 // Nil is the ordinary-mode scope. It is safe to release more than once.
 func (s *CallReservation) Release() {
 	if s != nil && s.lease != nil {
-		s.lease.Release()
+		b := s.lease.budget
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		s.collector = nil
+		s.limits.EvidenceCollector = nil
+		s.lease.releaseLocked()
 	}
 }
 

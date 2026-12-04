@@ -26,6 +26,10 @@ streamrpc 同锁决定 pending 取消/提交，本地超限只拒该调用，连
 
 新增 18 个顶层测试，三包定向普通、16 包受影响整包（含 adapter 和架构互锁）及三包定向 race 全通过；race 用时 2.866s/2.832s/4.413s。真实 WSS/IPC×Logs/Receipts 均经过非空 block+receipt 证明，MaxCalls=1 可前进，组合容量或原输入不足零发网，关闭真实清理后归零。首轮暴露并修复 setup 空 parent 排队 panic，回滚夹具也已修正。1014 份 Go/模块输入验收前后无漂移。canonical 超限有直接单元检查，合法 presence/escaping 有实际 proof 用例；没有宣称证明所有规范化扩张界。uncle 依赖本片以 A/D 计数验证，真实 D=1 父子竞争沿 R3 证据，不声称新增该集成场景。R6 完成内部显式策略范围；继续 R7–R9，生产参数与峰值仍待 V2。
 
+**R7a 可选证据与交付（2026-12-04，已验收）。** 完整 A 后单次非阻塞取得 E，确切 collector 绑定本根并显式传到 read/reference；E 不足保零留存及 Dropped/Truncated，业务额度和裁决不变。sourcecapture 唯一 checked 金额覆盖三代材料和固定 backing，额外分配/扫描 allowance 仍待标定。必要 Snapshot/capture 复制在原 A/E 和同一 D 下完成，再最终检查取消、publishOwned 转移所有权；已取消或 Close 的根仍完成独立事实交付后才退款。未知错误不在受控复制中触发任意回调，普通 Clone 保持原行为。
+
+新增 27 个顶层测试，四包定向普通、七包受影响整包（含 adapter、架构、公开门面）及四包定向 race 全通过；race 用时1.027s/1.146s/2.704s/2.647s。HTTP/WSS/IPC×off/funded/zero/full 保业务与完整 A，D=1 初始参考/祖先/业务依赖和取消尾部均覆盖。首轮唯一失败为新 standalone anchor 夹具错误使用 Forwarded，已改两源 Majority 且保严格保证断言。1022份Go/module输入验收前后无漂移。取消测试证明阶段次序及等待真实D时持额，不宣称精确打断同步memcpy。R7b完整Core诊断和R8其余入口继续；未进行本片单次全仓、全仓race或峰值验收。
+
 **上一轮 Client 内存保护（2026-12-04，历史完成边界 R3）。** R1 来源资源矩阵、R2 native HTTP 读取扩围、R3 唯一 Client 共享处理槽均已验收。本轮最终冻结树全仓普通测试 64 包通过、14 包无测试，六包定向 race 全通过。按用户要求在 R3 停止，handoff 已更新，本次任务结束；R4–R9 未实施。当前仍是显式内部策略，公开 Config 没有预算字段、没有生产默认系数，峰值与发布标定未闭合。
 
 本地身份重写只改变作者、提交者及继承的提交哈希，文件树与 bundle 一致；后续引用使用当前哈希，历史测量的原出处保留。导入前主分支有备份 `backup/master-before-bundle-20261203`，原 `repo.bundle` 保留为未跟踪输入，不提交。
@@ -109,7 +113,7 @@ R2b adjudication/methods 整包通过；read/client 整包与 native HTTP family
 | R4 准入与调度 | 已验收：entry 先于 owner 登记，完整金额分类，两类有限名额/队列、small 余量与普通防饥饿；参数仍待生产标定 |
 | R5 总量与常驻归属 | 内部能力已验收：B/E 静态扣额、结构下限检查、root E、有限常驻新增/扩容与全局最大单轮前进；生产 allowance 标定和实际消费者仍随 R6/R7/R9 |
 | R6 双工与订阅 | 已验收内部显式策略：WSS/IPC 调用和连接 R、Head/Logs/Receipts 的 A/R/D、组合建流、跨轮/交付及实际退休；生产金额标定仍归 R9/V2 |
-| R7 证据和交付 | capture/完整诊断、WithResult publish 的复制与成功路径，证据额度不改变业务准入 |
+| R7 证据和交付 | R7a 已验收：根 E/collector、WithResult 成功和 prepare→commit→publishOwned、取消尾部；R7b 完整 Core 诊断继续 |
 | R8 其余公开入口 | Anchor、泛型调用、广播/同步写入多轮、Sample、adapter 的根/跨轮生命周期 |
 | R9 公开配置及观测 | 全路径闭合后的唯一 MaxMemoryBytes、确定性参数推导、最低容量检查与预留量指标 |
 

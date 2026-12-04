@@ -7,7 +7,9 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/read"
+	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
+	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -76,6 +78,11 @@ func (s *ReferenceStage) EstablishBounded(ctx context.Context, invocation adjudi
 	if limits == (read.ReceiveLimits{}) {
 		return s.Establish(ctx, invocation, request)
 	}
+	collector := sourcecapture.CollectorFromContext(ctx)
+	invocationCollector, concrete := invocation.Capture().(*sourcecapture.Capture)
+	if collector != limits.EvidenceCollector || invocationCollector != collector || (!concrete && invocation.Capture() != nil) {
+		return nil, fmt.Errorf("reference: evidence collector is not declared by this root: %w", transport.ErrBoundedReadUnsupported)
+	}
 	if !request.IsValid() {
 		return nil, fmt.Errorf("reference: unknown reference kind %q: %w", request.Kind, rpc.ErrInvalidRequest)
 	}
@@ -132,7 +139,7 @@ func (s *ReferenceStage) establish(ctx context.Context, invocation adjudication.
 	if collectErr != nil || emissions != nil {
 		// The raw responses of the round stay on the invocation's own trail,
 		// exactly the records the pipeline's collect phase would keep.
-		captureEmission(invocation, emissions, collectErr)
+		captureEmission(ctx, s.strict.processing, invocation, emissions, collectErr)
 	}
 	// The evidence records the requested tag: latest rides as the default
 	// reference with no tag, every other level names itself.
@@ -188,20 +195,44 @@ func (s *ReferenceStage) basisSources(basis adjudication.Basis) ([]*pool.Source,
 // captureEmission records the round's raw responses and the collection error
 // into the invocation's own raw-data collector, so a stage inside a business
 // invocation keeps the same raw trail the pipeline's collect phase keeps.
-func captureEmission(invocation adjudication.Invocation, emissions []pool.Emission, collectErr error) {
+func captureEmission(ctx context.Context, gate adjudication.ProcessingGate, invocation adjudication.Invocation, emissions []pool.Emission, collectErr error) {
 	capture := invocation.Capture()
 	if capture == nil {
 		return
 	}
+	record := capture.Record
+	if controlled, ok := capture.(*sourcecapture.Capture); ok {
+		if controlled == nil {
+			return
+		}
+		record = func(stage, method string, source rpc.SourceRef, raw []byte, errText string) {
+			recordReferenceEvidence(ctx, gate, controlled, stage, method, source, raw, errText)
+		}
+	}
 	for _, emission := range emissions {
 		errText := ""
-		if emission.Response.Err() != nil {
-			errText = emission.Response.Err().Error()
+		if err := emission.Response.Err(); err != nil {
+			errText = err.Error()
 		}
 		value := emission.Response.Answer.Result
-		capture.Record("response", anchorMethodName, emission.Src.Ref(), value, errText)
+		record("response", anchorMethodName, emission.Src.Ref(), value, errText)
 	}
 	if collectErr != nil {
-		capture.Record("collect", anchorMethodName, rpc.SourceRef{}, nil, collectErr.Error())
+		record("collect", anchorMethodName, rpc.SourceRef{}, nil, collectErr.Error())
 	}
+}
+
+// Callers render arbitrary errors before borrowing D. A canceled optional
+// capture records only a drop, without replacing the reference's business cause.
+func recordReferenceEvidence(ctx context.Context, gate adjudication.ProcessingGate, capture *sourcecapture.Capture, stage, method string, source rpc.SourceRef, raw []byte, errText string) {
+	if capture == nil {
+		return
+	}
+	scope, err := adjudication.BeginProcessing(ctx, gate)
+	if err != nil {
+		capture.Drop()
+		return
+	}
+	defer scope.Close()
+	capture.Record(stage, method, source, raw, errText)
 }

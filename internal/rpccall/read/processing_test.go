@@ -13,6 +13,7 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
+	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	nativehttp "github.com/codermaybe/ethguard/internal/sources/transport/http"
 	"github.com/codermaybe/ethguard/observe"
@@ -232,11 +233,21 @@ func TestProcessingHTTPD1UncleFeeAndLogsDependencies(t *testing.T) {
 			a, _ := processingRead(t, node, method, gate, WithReferenceStage(stage))
 			limits := declaredReadLimits()
 			limits.DependencyResponseLimit = 4096
+			capture := sourcecapture.NewControlledCollector(sourcecapture.Config{BudgetBytes: 1 << 20}, true)
+			ctx = sourcecapture.WithCollector(ctx, capture)
+			limits.EvidenceCollector = capture
 			// Exercise the ordinary singleton selection contract with bounded
 			// reception; the typed strict entry additionally requires agreement.
 			d, err := a.aggregate(ctx, rpc.Request{Method: method, Params: params}, false, limits)
 			if err != nil || d.Status != rpc.Selected || len(d.Value) == 0 || deps.Load() == 0 || len(gate.permits) != 0 {
 				t.Fatalf("D1 %s dependency failed: status=%s reason=%v bytes=%d err=%v deps=%d held=%d", kind, d.Status, d.Adjudication.Reason, len(d.Value), err, deps.Load(), len(gate.permits))
+			}
+			capturedDependency := false
+			for _, item := range capture.Snapshot().Raw {
+				capturedDependency = capturedDependency || item.Stage == "dependency"
+			}
+			if !capturedDependency {
+				t.Fatal("D1 dependency did not retain source evidence")
 			}
 		})
 	}

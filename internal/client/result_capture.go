@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -98,6 +99,21 @@ func (c *ResultCapture) publish(result CallResult) {
 	c.state = captureCompleted
 }
 
+// publishOwned accepts the already-independent delivery prepared by an
+// admitted root. No cloning or user error callbacks occur after its commit.
+func (c *ResultCapture) publishOwned(result CallResult) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.state != captureRunning {
+		return
+	}
+	c.result = result
+	c.state = captureCompleted
+}
+
 // abort marks a call that exited abnormally (a propagated panic). A
 // previously invalidated capture stays invalidated: reuse wins over an
 // abnormal exit.
@@ -139,6 +155,16 @@ func (c *ResultCapture) Result() (CallResult, bool, error) {
 // Clone isolates the result's mutable material so a delivered copy can be
 // mutated without reaching the capture's snapshot or another Result copy.
 func (r CallResult) Clone() CallResult {
+	return r.cloneWithError(cloneResultError)
+}
+
+// cloneForDelivery only traverses known library-owned material. In particular
+// it never invokes an unknown error's As, Is, Unwrap or Error under D.
+func (r CallResult) cloneForDelivery() CallResult {
+	return r.cloneWithError(cloneDirectResultError)
+}
+
+func (r CallResult) cloneWithError(copyError func(error) error) CallResult {
 	if r.Decision != nil {
 		d := r.Decision.Clone()
 		r.Decision = &d
@@ -149,19 +175,23 @@ func (r CallResult) Clone() CallResult {
 	}
 	if r.ReceiptWait != nil {
 		wait := *r.ReceiptWait
-		wait.LastAttempt = cloneReceiptAttempt(wait.LastAttempt)
-		wait.LastObservation = cloneReceiptAttempt(wait.LastObservation)
+		wait.LastAttempt = cloneReceiptAttemptWithError(wait.LastAttempt, copyError)
+		wait.LastObservation = cloneReceiptAttemptWithError(wait.LastObservation, copyError)
 		r.ReceiptWait = &wait
 	}
 	if r.SourceEvidence != nil {
 		u := r.SourceEvidence.Clone()
 		r.SourceEvidence = &u
 	}
-	r.Err = cloneResultError(r.Err)
+	r.Err = copyError(r.Err)
 	return r
 }
 
 func cloneReceiptAttempt(attempt *ReceiptAttempt) *ReceiptAttempt {
+	return cloneReceiptAttemptWithError(attempt, cloneResultError)
+}
+
+func cloneReceiptAttemptWithError(attempt *ReceiptAttempt, copyError func(error) error) *ReceiptAttempt {
 	if attempt == nil {
 		return nil
 	}
@@ -170,8 +200,19 @@ func cloneReceiptAttempt(attempt *ReceiptAttempt) *ReceiptAttempt {
 		decision := attempt.Decision.Clone()
 		copy.Decision = &decision
 	}
-	copy.Err = cloneResultError(attempt.Err)
+	copy.Err = copyError(attempt.Err)
 	return &copy
+}
+
+func cloneDirectResultError(err error) error {
+	revert, ok := err.(*RevertError) //nolint:errorlint // Only the directly owned concrete error has mutable delivery data.
+	if !ok || revert == nil {
+		return err
+	}
+	owned := *revert
+	owned.Data = bytes.Clone(revert.Data)
+	owned.DataRaw = bytes.Clone(revert.DataRaw)
+	return &owned
 }
 
 func cloneResultError(err error) error {

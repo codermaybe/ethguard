@@ -341,20 +341,20 @@ func (e *StrictHeadEstablishment) lookupParentWithFaults(ctx context.Context, me
 	for _, src := range members {
 		go func(src *pool.Source) {
 			raw, err := e.pool.CallSourceWithLimits(attempt, src, "eth_getBlockByHash", []any{child.ParentHash, false}, e.responseLimit, e.identityResponseLimit)
-			if capture := sourcecapture.CollectorFromContext(ctx); capture != nil {
-				message := ""
-				if err != nil {
-					message = err.Error()
-				}
-				capture.Record("dependency", "eth_getBlockByHash", src.Ref(), raw, message)
+			capture := sourcecapture.CollectorFromContext(ctx)
+			if capture != nil && err != nil {
+				recordReferenceEvidence(ctx, e.processing, capture, "dependency", "eth_getBlockByHash", src.Ref(), raw, err.Error())
 			}
 			var node chainpath.PathNode
 			if err == nil {
 				var release func()
 				release, err = acquireProcessing(ctx, e.processing)
 				if err == nil {
+					capture.Record("dependency", "eth_getBlockByHash", src.Ref(), raw, "")
 					node, err = decodeReferenceNode(raw)
 					release()
+				} else {
+					capture.Drop()
 				}
 			}
 			if err == nil && (node.Hash != child.ParentHash || node.Number != child.Number-1) {
