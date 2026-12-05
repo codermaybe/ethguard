@@ -1,0 +1,885 @@
+{
+  "schema_version": 1,
+  "completed_utc": "2026-12-05T06:49:47.729987+00:00",
+  "scope": "R9c final local acceptance; not full V2 production calibration or a release",
+  "implementation_commit": "b947b48279983aea3ae50c8fbd6d27f4c6be26b8",
+  "measurement_base_commit": "f757563778cef428ce61a6eedf1d5546b51487a1",
+  "input_identity": {
+    "measurement_manifest_sha256": "773a5e108a19924cc19e922302764c54015f6ac8ba0a0b217b4f11221c33df88",
+    "coordinator_attempt5": "e08c07f3677a4562b440ccf81d8f26124e1ca4d6e864c224cbad062ad3ce3ece",
+    "coordinator_attempt6": "a653b8f3797685cac71da659b35b7ad3606779bfc29f7d4aa30c0bbfd117ec25",
+    "note": "attempt5/6 differ only in coordinator log destinations. Formal docs added after gates; manifests describe original frozen dirty tree."
+  },
+  "gates": [
+    {
+      "gate": "lint",
+      "evidence": "logs/memory-final-lint-attempt5.json",
+      "command": [
+        "env",
+        "GOFLAGS=-p=1",
+        "GOLANGCI_LINT=/home/v/.local/bin/golangci-lint",
+        "bash",
+        "scripts/lint.sh"
+      ],
+      "started_utc": "2026-12-04T12:14:43.733228+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt5.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 79.927,
+      "manifest_check_exit": 0
+    },
+    {
+      "gate": "measurements",
+      "evidence": "logs/memory-r9c-matrix-final-attempt5.json",
+      "command": [
+        "python3",
+        "-B",
+        "scripts/memory-budget-measure.py",
+        "--output",
+        "docs/tmp/memory-r9c-matrix-final-attempt5"
+      ],
+      "started_utc": "2026-12-04T12:16:12.643741+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt5.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 172.571,
+      "manifest_check_exit": 0
+    },
+    {
+      "gate": "normal",
+      "evidence": "logs/memory-final-normal-attempt6.json",
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "-count=1",
+        "-timeout=15m",
+        "-json",
+        "./..."
+      ],
+      "started_utc": "2026-12-04T12:25:20.381041+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt6.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 263.875,
+      "manifest_check_exit": 0
+    },
+    {
+      "gate": "race",
+      "evidence": "logs/memory-final-race-attempt6.json",
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "-count=1",
+        "-timeout=15m",
+        "-json",
+        "-race",
+        "-covermode=atomic",
+        "-coverprofile=/tmp/ethguard-memory-final/memory-final-coverage-attempt6.out",
+        "./..."
+      ],
+      "started_utc": "2026-12-04T12:29:46.328475+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt6.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 950.014,
+      "manifest_check_exit": 0
+    },
+    {
+      "gate": "cross-race",
+      "evidence": "logs/memory-final-cross-race-attempt6.json",
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "-count=1",
+        "-timeout=15m",
+        "-json",
+        "-race",
+        "-covermode=atomic",
+        "-coverpkg=./...",
+        "-coverprofile=/tmp/ethguard-memory-final/memory-final-cross-coverage-attempt6.out",
+        "./..."
+      ],
+      "started_utc": "2026-12-04T12:45:41.687093+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt6.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 1211.094,
+      "manifest_check_exit": 0
+    },
+    {
+      "gate": "verification",
+      "evidence": "logs/memory-final-verification-attempt6.json",
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "./internal/verification/integration",
+        "-run",
+        "^TestVerification",
+        "-race",
+        "-count=2",
+        "-shuffle=on",
+        "-timeout=15m",
+        "-json"
+      ],
+      "started_utc": "2026-12-04T13:06:03.279622+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt6.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 111.415,
+      "manifest_check_exit": 0
+    },
+    {
+      "gate": "vet",
+      "evidence": "logs/memory-final-vet-attempt6.json",
+      "command": [
+        "go",
+        "vet",
+        "-p=1",
+        "./..."
+      ],
+      "started_utc": "2026-12-04T13:08:06.902083+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt6.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 17.517,
+      "manifest_check_exit": 0
+    },
+    {
+      "gate": "build",
+      "evidence": "logs/memory-final-build-attempt6.json",
+      "command": [
+        "go",
+        "build",
+        "-p=1",
+        "./..."
+      ],
+      "started_utc": "2026-12-04T13:08:26.489982+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt6.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 17.156,
+      "manifest_check_exit": 0
+    },
+    {
+      "gate": "anvil-compile",
+      "evidence": "logs/memory-final-anvil-compile-attempt6.json",
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "-tags",
+        "anvil",
+        "-run",
+        "^$",
+        "./..."
+      ],
+      "started_utc": "2026-12-04T13:08:45.672489+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt6.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 30.578,
+      "manifest_check_exit": 0
+    },
+    {
+      "gate": "hygiene",
+      "evidence": "logs/memory-final-hygiene-attempt8.json",
+      "command": [
+        "env",
+        "GOFLAGS=-p=1",
+        "python3",
+        "-B",
+        "docs/tmp/memory-final-checks.py",
+        "hygiene"
+      ],
+      "started_utc": "2026-12-05T06:43:18.888081+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt6.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 62.781,
+      "manifest_check_exit": 0
+    },
+    {
+      "gate": "links",
+      "evidence": "logs/memory-final-links-attempt8.json",
+      "command": [
+        "python3",
+        "-B",
+        "docs/tmp/memory-final-checks.py",
+        "links"
+      ],
+      "started_utc": "2026-12-05T06:44:23.793482+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt6.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 0.415,
+      "manifest_check_exit": 0
+    },
+    {
+      "gate": "windows",
+      "evidence": "logs/memory-final-windows-attempt8.json",
+      "command": [
+        "python3",
+        "-B",
+        "docs/tmp/memory-final-checks.py",
+        "windows-build"
+      ],
+      "started_utc": "2026-12-05T06:44:26.319095+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt6.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 80.973,
+      "manifest_check_exit": 0
+    },
+    {
+      "gate": "python",
+      "evidence": "logs/memory-final-python-attempt8.json",
+      "command": [
+        "python3",
+        "-B",
+        "scripts/test-memory-budget-tools.py"
+      ],
+      "started_utc": "2026-12-05T06:45:49.437243+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt6.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 0.465,
+      "manifest_check_exit": 0
+    },
+    {
+      "gate": "history",
+      "evidence": "logs/memory-final-history-attempt8.json",
+      "command": [
+        "python3",
+        "-B",
+        "docs/tmp/memory-history-check.py"
+      ],
+      "started_utc": "2026-12-05T06:45:51.939651+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt6.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 4.324,
+      "manifest_check_exit": 0
+    },
+    {
+      "gate": "govulncheck",
+      "evidence": "logs/memory-final-govulncheck-attempt8.json",
+      "command": [
+        "env",
+        "GOFLAGS=-p=1",
+        "bash",
+        "scripts/govulncheck.sh"
+      ],
+      "started_utc": "2026-12-05T06:45:58.302027+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt6.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 15.246,
+      "manifest_check_exit": 0
+    },
+    {
+      "gate": "goreleaser",
+      "evidence": "logs/memory-final-goreleaser-attempt8.json",
+      "command": [
+        "/tmp/ethguard-release-tools/goreleaser",
+        "check"
+      ],
+      "started_utc": "2026-12-05T06:46:15.659195+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt6.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 0.367,
+      "manifest_check_exit": 0
+    },
+    {
+      "gate": "actionlint",
+      "evidence": "logs/memory-final-actionlint-attempt8.json",
+      "command": [
+        "/tmp/ethguard-release-tools/actionlint"
+      ],
+      "started_utc": "2026-12-05T06:46:18.112125+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt6.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 0.065,
+      "manifest_check_exit": 0
+    },
+    {
+      "gate": "release-candidate",
+      "evidence": "logs/memory-final-release-candidate-attempt8.json",
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "-count=1",
+        "-race",
+        "-timeout=15m",
+        "-json",
+        "./internal/verification",
+        "-run",
+        "^TestReleaseCandidateGate$"
+      ],
+      "started_utc": "2026-12-05T06:46:45.403415+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt6.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 2.569,
+      "manifest_check_exit": 0
+    },
+    {
+      "gate": "coverage-summary",
+      "evidence": "logs/memory-final-coverage-summary-attempt8.json",
+      "command": [
+        "go",
+        "tool",
+        "cover",
+        "-func=/tmp/ethguard-memory-final/memory-final-coverage-attempt6.out"
+      ],
+      "started_utc": "2026-12-05T06:46:50.180442+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt6.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 2.171,
+      "manifest_check_exit": 0
+    },
+    {
+      "gate": "cross-coverage-summary",
+      "evidence": "logs/memory-final-cross-coverage-summary-attempt8.json",
+      "command": [
+        "go",
+        "tool",
+        "cover",
+        "-func=/tmp/ethguard-memory-final/memory-final-cross-coverage-attempt6.out"
+      ],
+      "started_utc": "2026-12-05T06:46:54.471574+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt6.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 1.367,
+      "manifest_check_exit": 0
+    }
+  ],
+  "test_statistics": {
+    "normal": {
+      "package_results": {
+        "pass": 65,
+        "skip": 14
+      },
+      "packages_with_test_run_events": 65,
+      "test_and_subtest_events": {
+        "run": 12820,
+        "pass": 12813,
+        "skip": 7
+      },
+      "top_level_test_events": {
+        "run": 2892,
+        "pass": 2886,
+        "skip": 6
+      },
+      "unique_test_names": 12820,
+      "executions_per_unique_test": {
+        "1": 12820
+      },
+      "skips": [
+        {
+          "package": "github.com/codermaybe/ethguard",
+          "test": "TestMemoryMeasurement"
+        },
+        {
+          "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/coder",
+          "test": "TestBackendInteropLive"
+        },
+        {
+          "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/coder",
+          "test": "TestBackendPairedDialLive"
+        },
+        {
+          "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/coder",
+          "test": "TestBackendLongConnectionLive"
+        },
+        {
+          "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/coder",
+          "test": "TestBackendOwnerLongConnectionLive"
+        },
+        {
+          "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/native",
+          "test": "TestBackendInteropLocal/owned/connect-proxy"
+        },
+        {
+          "package": "github.com/codermaybe/ethguard/internal/verification",
+          "test": "TestReleaseCandidateGate"
+        }
+      ],
+      "shuffle": []
+    },
+    "race": {
+      "package_results": {
+        "pass": 78,
+        "skip": 1
+      },
+      "packages_with_test_run_events": 65,
+      "test_and_subtest_events": {
+        "run": 12820,
+        "pass": 12813,
+        "skip": 7
+      },
+      "top_level_test_events": {
+        "run": 2892,
+        "pass": 2886,
+        "skip": 6
+      },
+      "unique_test_names": 12820,
+      "executions_per_unique_test": {
+        "1": 12820
+      },
+      "skips": [
+        {
+          "package": "github.com/codermaybe/ethguard",
+          "test": "TestMemoryMeasurement"
+        },
+        {
+          "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/coder",
+          "test": "TestBackendInteropLive"
+        },
+        {
+          "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/coder",
+          "test": "TestBackendPairedDialLive"
+        },
+        {
+          "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/coder",
+          "test": "TestBackendLongConnectionLive"
+        },
+        {
+          "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/coder",
+          "test": "TestBackendOwnerLongConnectionLive"
+        },
+        {
+          "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/native",
+          "test": "TestBackendInteropLocal/owned/connect-proxy"
+        },
+        {
+          "package": "github.com/codermaybe/ethguard/internal/verification",
+          "test": "TestReleaseCandidateGate"
+        }
+      ],
+      "shuffle": []
+    },
+    "cross-race": {
+      "package_results": {
+        "pass": 78,
+        "skip": 1
+      },
+      "packages_with_test_run_events": 65,
+      "test_and_subtest_events": {
+        "run": 12820,
+        "pass": 12813,
+        "skip": 7
+      },
+      "top_level_test_events": {
+        "run": 2892,
+        "pass": 2886,
+        "skip": 6
+      },
+      "unique_test_names": 12820,
+      "executions_per_unique_test": {
+        "1": 12820
+      },
+      "skips": [
+        {
+          "package": "github.com/codermaybe/ethguard",
+          "test": "TestMemoryMeasurement"
+        },
+        {
+          "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/coder",
+          "test": "TestBackendInteropLive"
+        },
+        {
+          "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/coder",
+          "test": "TestBackendPairedDialLive"
+        },
+        {
+          "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/coder",
+          "test": "TestBackendLongConnectionLive"
+        },
+        {
+          "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/coder",
+          "test": "TestBackendOwnerLongConnectionLive"
+        },
+        {
+          "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/native",
+          "test": "TestBackendInteropLocal/owned/connect-proxy"
+        },
+        {
+          "package": "github.com/codermaybe/ethguard/internal/verification",
+          "test": "TestReleaseCandidateGate"
+        }
+      ],
+      "shuffle": []
+    },
+    "verification": {
+      "package_results": {
+        "pass": 1
+      },
+      "packages_with_test_run_events": 1,
+      "test_and_subtest_events": {
+        "run": 1102,
+        "pass": 1102
+      },
+      "top_level_test_events": {
+        "run": 104,
+        "pass": 104
+      },
+      "unique_test_names": 551,
+      "executions_per_unique_test": {
+        "2": 551
+      },
+      "skips": [],
+      "shuffle": [
+        "-test.shuffle 1796389576563180183"
+      ]
+    },
+    "release-candidate": {
+      "package_results": {
+        "pass": 1
+      },
+      "packages_with_test_run_events": 1,
+      "test_and_subtest_events": {
+        "run": 21,
+        "pass": 21
+      },
+      "top_level_test_events": {
+        "run": 1,
+        "pass": 1
+      },
+      "unique_test_names": 21,
+      "executions_per_unique_test": {
+        "1": 21
+      },
+      "skips": [],
+      "shuffle": []
+    }
+  },
+  "coverage_go_tool_cover": {
+    "coverage-summary": "75.5%",
+    "cross-coverage-summary": "84.0%"
+  },
+  "retained_failed_attempts": [
+    {
+      "evidence": "logs/memory-final-hygiene-attempt6.json",
+      "command": [
+        "env",
+        "GOFLAGS=-p=1",
+        "python3",
+        "-B",
+        "docs/tmp/memory-final-checks.py",
+        "hygiene"
+      ],
+      "started_utc": "2026-12-04T13:09:18.378188+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt6.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 1,
+      "elapsed_seconds": 14.7,
+      "manifest_check_exit": 0
+    },
+    {
+      "evidence": "logs/memory-final-hygiene-attempt7.json",
+      "command": [
+        "env",
+        "GOFLAGS=-p=1",
+        "python3",
+        "-B",
+        "docs/tmp/memory-final-checks.py",
+        "hygiene"
+      ],
+      "started_utc": "2026-12-05T06:41:11.961008+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt6.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 1,
+      "elapsed_seconds": 100.902,
+      "manifest_check_exit": 0
+    },
+    {
+      "evidence": "logs/memory-final-lint-attempt4.json",
+      "command": [
+        "env",
+        "GOFLAGS=-p=1",
+        "GOLANGCI_LINT=/home/v/.local/bin/golangci-lint",
+        "bash",
+        "scripts/lint.sh"
+      ],
+      "started_utc": "2026-12-04T12:02:28.472253+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt4.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 1,
+      "elapsed_seconds": 44.609,
+      "manifest_check_exit": 0
+    },
+    {
+      "evidence": "logs/memory-final-normal-attempt5.json",
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "-count=1",
+        "-timeout=15m",
+        "-json",
+        "./..."
+      ],
+      "started_utc": "2026-12-04T12:19:20.338336+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt5.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 1,
+      "elapsed_seconds": 315.044,
+      "manifest_check_exit": 0
+    },
+    {
+      "evidence": "logs/memory-r9c-matrix-attempt2.json",
+      "command": [
+        "python3",
+        "-B",
+        "scripts/memory-budget-measure.py",
+        "--output",
+        "docs/tmp/memory-r9c-matrix-attempt2"
+      ],
+      "started_utc": "2026-12-04T11:53:04.923038+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt2.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 1,
+      "elapsed_seconds": 108.891,
+      "manifest_check_exit": 0
+    },
+    {
+      "evidence": "logs/memory-r9c-packages-attempt1.json",
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "-count=1",
+        "-timeout=10m",
+        ".",
+        "./internal/client",
+        "./internal/runtime",
+        "./internal/verification"
+      ],
+      "started_utc": "2026-12-04T11:47:37.343704+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt1.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 1,
+      "elapsed_seconds": 59.24,
+      "manifest_check_exit": 0
+    },
+    {
+      "evidence": "logs/memory-r9c-subscriptions-attempt3.json",
+      "command": [
+        "python3",
+        "-B",
+        "scripts/memory-budget-measure.py",
+        "--output",
+        "docs/tmp/memory-r9c-subscriptions-attempt3",
+        "--case",
+        "subscriptions-n3-observe",
+        "--case",
+        "subscriptions-n3-enforce"
+      ],
+      "started_utc": "2026-12-04T11:56:56.236680+00:00",
+      "manifest": "docs/tmp/memory-r9c-test-inputs-attempt3.json",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off"
+      },
+      "exit_code": 1,
+      "elapsed_seconds": 32.941,
+      "manifest_check_exit": 0
+    }
+  ],
+  "tail_environment": {
+    "python": "3.11.18",
+    "go": "1.26.11",
+    "PATH_prefix": [
+      "/tmp/ethguard-python311/python/bin",
+      "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin",
+      "/tmp/ethguard-release-tools"
+    ],
+    "note": "attempt7 used the Go 1.25.3 launcher with auto-selected 1.26.11; nested GOTOOLCHAIN=local exposed launcher mismatch. attempt8 uses cached 1.26.11 directly."
+  },
+  "limitations": [
+    "Windows real named pipe not run",
+    "live providers/canary not run",
+    "Anvil compiled only",
+    "long fuzz not run",
+    "PowerShell entry not run",
+    "coder_candidate optional tag not run",
+    "not published",
+    "Sync coefficients not directly measured by process-peak matrix"
+  ]
+}

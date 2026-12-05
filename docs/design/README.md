@@ -17,7 +17,7 @@
 | 公开类型与业务兼容目标 | [兼容政策](go-ethereum-compatibility-policy.md) |
 | 已有入口与逐方法／传输证据缺口 | [覆盖清单](method-transport-coverage.md) |
 | 统一接入平面、极简配置、IPC 与 `ethadapter` 设计及验收 | [接入平面、IPC 与适配器合同](access-plane-ipc-adapter.md)（S0–S6 本地验收及 PR #13 Windows 真实 named pipe 检查已通过） |
-| Client 工作集准入、传输硬限长与分阶段发布门禁（目标合同，实施中） | [内存保护合同](client-memory-budget.md) |
+| Client 工作集准入、传输硬限长与观测（R1–R9 已本地验收，生产标定与发布独立） | [内存保护合同](client-memory-budget.md) |
 | HTTP协议与adapter生命周期 | [Transport合同](transport-contract.md) |
 | raw WSS握手／帧／通知与连接 | [WSS wire合同](wss-wire-contract.md) |
 | NewHead／Logs／Receipts连续路径、证明与资源合同；默认策略、终态和桥接所有权 | [订阅合同](subscription-contract.md) |

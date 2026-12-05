@@ -100,6 +100,8 @@ R8c2 的三类订阅也通过该合同接入同一 owner。client 持有 setup v
 
 R9a 在 runtime 原 `memoryBudget` 内加入固定 observe/enforce 模式、非授权观察句柄及标量快照，复用 A/R/E 字段和同一把锁，没有第二账本或观察 owner 表。read 拥有唯一纯 native 工作额公式及真实壳分项；runtime 的纯默认 plan 组合拓扑、raw/write 下限、连接和证据声明，并提供 borrowed 配置长度下限。R9b 已接通公开 `MaxMemoryBytes` 与 `Status().Memory`：零值沿原业务流程仅记录，正值按纯 plan 装配既有受控能力。client 拥有普通/adapter 精确 view 根和真实 E，runtime 拥有 Sync 各轮及唯一账本，transport 拥有 HTTP header/duplex 代次，subscription 拥有局部预算及原 watcher 的观察引用。观察接口不授 Process/Reserve/网络能力；关闭后仍被调用者保留的流只留 ledger factory，不反向持 runtime/pool。
 
+R9c 的 root `adapter_memory_test.go` 与 `adapter_subscription_memory_test.go` 通过公开 Open/Status 验证17项真实适配链，已移除 testdata 构造桥。`memory_measurement*_test.go` 只在显式选择 case 时运行；`scripts/memory-budget-measure.py` 编译一次并顺序启动独立进程，输出完整 fixture/input 指纹、业务分类、Status 与 heap/RSS 时间线。这些均为测试职责，不增加生产 owner 或第二账本。结果与已知突发入口边界见 [R9c 实测与最终验收](../benchmarks/memory-budget-2026-12-04/README.md)。
+
 ### 响应事实与裁定的模块归属（2026-11-21，已验收）
 
 公开诊断首选无网络I/O的`Client.Status()`，包含来源健康和有界订阅摘要。底层诊断还提供`Client.Sources()` 的 `SourceSnapshot{Source rpc.SourceRef, Health observe.HealthSnapshot}` 值快照与 `Client.Sample(ctx, method, params...)` 原始采样进入。`HealthSnapshot` 的定义属于 `observe`，pool 只生产该数据。`Sample` 复用 client lifecycle、单次参数冻结及 Collect 的来源顺序、eligibility/健康和默认 latest-tip gate，使用单次调用的总context边界，无期限时应用内部有限默认；完整返回 `rpc.Observation.Response` 与 Attempted/Source，Evidence 为空，不做 reference、admit 或裁决，也不经过限额 capture。收集错误与已有 observation 一同返回；响应可变字节由调用方独占。soak 的 deep-dive 保持第二轮真实请求与 Normalize 聚类。公开 API 不暴露 pool/source 执行句柄；pool 唯一生产工厂为 `NewWithMembers`。

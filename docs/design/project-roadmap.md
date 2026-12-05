@@ -2,9 +2,11 @@
 
 本文可直接用于重启对话：说明当前架构、验收状态和独立未决事项，不依赖旧聊天、`docs/tmp/`或`/tmp`材料。具体业务合同由末尾链接的正式文档维护。
 
-**R9b 已独立验收（2026-12-04）。** 公开 `MaxMemoryBytes`/严格 YAML、正值构造前置检查、同账本 `Status().Memory`、普通 native/adapter/Sync/三订阅及 HTTP/WSS/IPC 真实生命周期接线完成。零值只观察，正值使用既有受控能力；固定 B/E 与实际仍活跃的 A/R/E 分别呈现。新增35项顶层测试；九包定向、十五包整包、九包定向 race 与 root 真实 adapter overlay 整包 race 全通过，后者5.982s。1105份 Go/module/fixture/overlay 输入 SHA256 `b1afd3a60e3df4f2dc4a1f4c8c8e90da605a3b16eb5de542fe18d95309820a6e` 无漂移。首轮仅修新 WS 握手取消测试的错误预期，并加旧无观察构造对照，保原单源转发分类。继续 R9c 公共测试迁移、独立进程实测与最终全仓门禁；未宣称峰值标定或新版本发布。
+**R9c 与本轮 R4–R9 已完成本地验收（2026-12-05）。** 17项 adapter 真实链测试已迁入常规公开 Open/Status 测试，临时 overlay 桥移除。15场景/18独立进程最终矩阵全部通过，共241操作，成功/冲突/拒绝/取消分别统计；同步六流×三源突发的入口拒绝作为真实边界保留。全仓普通、包内与跨包 coverage 的全仓 race、Verification 乱序race×2、lint默认/anvil、vet/build、生成/模块/架构、Windows交叉build/vet及发布配置检查通过；具体计数、命令、coverage、原始失败与平台限制见 [R9c 实测与最终验收](../benchmarks/memory-budget-2026-12-04/README.md)。生产系数标定、真实Windows pipe/live provider/Anvil、长fuzz和发布仍独立。
 
-**新一轮接续（2026-12-04）。** 用户已授权继续推进 R4–R9，按组验收；下述“在 R3 停止”是上一轮边界。起点 `c838bb88` 的 980 份 Go/模块输入已与 R3 最终快照逐文件核对一致。主控规划/验收，两名执行者在互斥文件范围工作，唯一 Go 测试令牌在主控。R4a/R4b 均已通过独立验收，R4 完成内部显式策略范围；R5 内部总量/常驻能力及 R6 双工/三类订阅亦已验收；R7 证据、交付及完整 Core 诊断已验收，继续 R8–R9。各组只有通过独立验收才更新为完成。
+**R9b 已独立验收（2026-12-04，历史切片）。** 公开 `MaxMemoryBytes`/严格 YAML、正值构造前置检查、同账本 `Status().Memory`、普通 native/adapter/Sync/三订阅及 HTTP/WSS/IPC 真实生命周期接线完成。零值只观察，正值使用既有受控能力；固定 B/E 与实际仍活跃的 A/R/E 分别呈现。新增35项顶层测试；九包定向、十五包整包、九包定向 race 与 root 真实 adapter overlay 整包 race 全通过，后者5.982s。1105份 Go/module/fixture/overlay 输入 SHA256 `b1afd3a60e3df4f2dc4a1f4c8c8e90da605a3b16eb5de542fe18d95309820a6e` 无漂移。首轮仅修新 WS 握手取消测试的错误预期，并加旧无观察构造对照，保原单源转发分类。该切片后续 R9c 已完成，见本文开头；本段保留当时验收范围，未宣称生产峰值标定或新版本发布。
+
+**历史接续记录（2026-12-04）。** 用户已授权继续推进 R4–R9，按组验收；下述“在 R3 停止”是上一轮边界。起点 `c838bb88` 的 980 份 Go/模块输入已与 R3 最终快照逐文件核对一致。主控规划/验收，两名执行者在互斥文件范围工作，唯一 Go 测试令牌在主控。R4a/R4b 均已通过独立验收，R4 完成内部显式策略范围；R5 内部总量/常驻能力及 R6 双工/三类订阅亦已验收；R7 证据、交付及完整 Core 诊断已验收，继续 R8–R9。各组只有通过独立验收才更新为完成。
 
 **R8c2 三类订阅适配（2026-12-04，已验收）。** Head/Logs/Receipts 的 bridge256MiB R、完整 setup A、From input 转交及 local D 均接同 Client owner；coordinator 等 setup 真退出才启动三 worker，native R 成功先退 entry，退出清图/退 whole R 后才关闭 Done。ordinary 保留原能力与转换额度；Head 可选目的 Process 保 FIFO/Close join，源与目的双持有至投影完成。
 
@@ -62,9 +64,9 @@ streamrpc 同锁决定 pending 取消/提交，本地超限只拒该调用，连
 | RPC 错误与 ID 分配 | `4aa39a23` | `358c0a8` |
 | 接续生产快照 | `3be99dee` | `ce8c48b` |
 
-**历史验证口径与尚存性能缺口。** 下述记录按切片保留；旧状态由本文开头及 R1–R9 表的当前结论取代。旧 capture 的时序回归已在 R1 确定性修复。 旧主机报告阶段全仓普通测试、修正后的 read 整包复查、read/runtime/pool 定向 race 及后续 wire/reference 相关测试；这不等于全仓 race 或发布验收。新主机在同树 `3be99dee` 上运行 `go test -p 1 ./...`，集成用例 `TestResultCaptureMaterialIsInvocationScopedAndDefensive` 的固定 3 条材料断言失败；该用例定向 10 次有 5 次失败，合并前 `c07e32dd` 10 次通过。新的多数早停合同已有确定性模块用例，需在公开入口覆盖早停/完整观察和防御性复制，而非只放宽数量断言。[Step 1a 对照](../benchmarks/memory-budget-2026-12-03/step1a-results.md)只有单次累计分配，尚无约定的同 fixture 峰值证据及 Decode 回归门禁。基准脚本还硬编码当前 Git 不可解析的 `3853cbe`，须补充映射或从原 bundle 隔离恢复；不得改写历史测量为新观察。
+**历史验证口径与尚存性能缺口。** 下述记录按切片保留；旧状态由本文开头及 R1–R9 表的当前结论取代。旧 capture 的时序回归已在 R1 确定性修复。 旧主机报告阶段全仓普通测试、修正后的 read 整包复查、read/runtime/pool 定向 race 及后续 wire/reference 相关测试；这不等于全仓 race 或发布验收。新主机在同树 `3be99dee` 上运行 `go test -p 1 ./...`，集成用例 `TestResultCaptureMaterialIsInvocationScopedAndDefensive` 的固定 3 条材料断言失败；该用例定向 10 次有 5 次失败，合并前 `c07e32dd` 10 次通过。新的多数早停合同已有确定性模块用例，需在公开入口覆盖早停/完整观察和防御性复制，而非只放宽数量断言。[Step 1a 对照](../benchmarks/memory-budget-2026-12-03/step1a-results.md)只有单次累计分配，尚无约定的同 fixture 峰值证据及 Decode 回归门禁。当时基准脚本硬编码当前 Git 不可解析的 `3853cbe`；R9c 已补充两历史身份映射并核对真实 mapped archive，原对象缺失仍明确记为未独立验证历史树相等。历史测量不改写为新观察。
 
-**简化路线已批准（2026-12-03）。** [目标合同 v5.0](client-memory-budget.md) 取代六个固定账户和逐源缩账要求：全传输硬限长、少数处理档位及请求事实、准备前整次调用预留、Client 共享重处理槽、清理后整体释放。P/Recv/Decode/Dep/R 保留为审计清单，不要求逐方法精确字节公式。未来 MaxMemoryBytes 是受控工作集准入额度，不是所有 Go 存活对象或 RSS 的精确硬上界。自定义 MarshalJSON 自身行为/原始产物归调用方代码边界，库内后续可控复制仍受约束；不禁止 marshaler、不要求预序列化或 Release。有限默认额及启用方式仍待标定，首次公开版零值仅观测。
+**简化路线已批准（2026-12-03）。** [目标合同 v5.0](client-memory-budget.md) 取代六个固定账户和逐源缩账要求：全传输硬限长、少数处理档位及请求事实、准备前整次调用预留、Client 共享重处理槽、清理后整体释放。P/Recv/Decode/Dep/R 保留为审计清单，不要求逐方法精确字节公式。现行 MaxMemoryBytes 是受控工作集准入额度，不是所有 Go 存活对象或 RSS 的精确硬上界。自定义 MarshalJSON 自身行为/原始产物归调用方代码边界，库内后续可控复制仍受约束；不禁止 marshaler、不要求预序列化或 Release。现行零值仅观测、正值启用准入；有限非零默认总额与生产标定仍独立。
 
 两名执行者已完成入口/方法族的分配与所有权盘点，长期结论归入合同 §3.4；**盘点完成不代表档位已标定或调用已受控**。Address/Hash 在序列化前检查长度、超长诊断有界，保存为 `48b331bc`，client 定向与公开 facade 测试通过。wire error 的精确键 span 提取、独立 data 和畸形诊断限长，保存为 `83efaf28`，rpcwire 整包、10 秒差分 fuzz（224,050 次）通过；三次 1 MiB 未知字段提取微基准未见明显 CPU 回退。这些是局部证据，本批未运行全仓/race，不能证明完整调用峰值。
 
@@ -112,18 +114,18 @@ R2b adjudication/methods 整包通过；read/client 整包与 native HTTP family
 | --- | --- | --- |
 | 1 | 表示/HTTP 前置片；少数档位与形状/所有权审计 | A2/B2 已提交；档位仍未标定，不以 B/op 当峰值 |
 | 2 | runtime 准入接 client 根生命周期及 native 读取 | ChainID 前置闭环及 R1/R2 native 扩围完成；系数与峰值标定待完成 |
-| 3 | 参考实际限额装配、业务/Bind/叔块等接收限制 | R2a/R2b 完成内部 native HTTP 范围；双工、订阅和其余入口随 R6–R8 |
+| 3 | 参考实际限额装配、业务/Bind/叔块等接收限制 | R2a/R2b 完成 native HTTP 范围；双工、订阅和其余入口由 R6–R8 接通并验收 |
 | 4 | §5.2 来源矩阵、Client 共享 D、早停与末位退出 | R1 矩阵完成；R3 D=1 父子进展及取消已验收，细节见上 |
-| 5 | Step 1b 默认有界诊断 HTTP 内部工作集准入里程碑 | native HTTP 根/形状/限额/D 已接通；生产工作集系数、峰值及性能门禁仍待，无公开总预算配置 |
+| 5 | Step 1b 默认有界诊断 HTTP 工作集准入里程碑 | native HTTP 根/形状/限额/D 与公开 MaxMemoryBytes 已接通；R9c 完成最小峰值证据，生产标定仍独立 |
 | 6 | Step 2 WSS/IPC 常驻接收、取消提交点、订阅归属 | 连接/调用最坏重叠预留，替代工作集与终态验收后才删旧 256×/64× |
-| 7 | capture、完整诊断、Anchor、write/sync、Sample、adapter 全入口 | 跨轮状态与一轮工作容量可共存；全路径闭合后才公开唯一核心字段 |
+| 7 | capture、完整诊断、Anchor、write/sync、Sample、adapter 全入口 | R7/R8 完成归属与进展验收，R9 已公开唯一字段与普通观测并完成本地最终门禁 |
 | 8 | 重复峰值/短程压力/代表性负载及发布标定 | 分列准入用量、存活堆、HeapInuse、RSS、p95/拒绝率；不许固定比例猜默认 |
 
 **本次执行边界。** 用户授权继续推进下表 R4–R9，按组验收；R3 停止要求仅属于上一轮。小切片由主控自主分派、验收和本地保存，无需逐片确认。
 
 **R8b2 Sync 切片验收（2026-12-04）**：17 个 Go 文件新增 28 顶层测试，单 entry/fresh child、固定 maxA/FIFO/fast、广播前 R+最大轮与固定 receipt shape、轮间 A=0 保 E/R、HTTP/WSS/IPC cap/健康/实际退休、第三轮拒入保 LastAttempt3/LastObservation2、用户回调 Close、取消后 root R/D 交付均通过。两包定向、九包整包（含订阅/bridge、adapter、架构/facade）和 runtime/client 内存及证据定向 race 全部 PASS。1049 份 Go/module 输入前后无漂移，SHA256 449716abbb1fdc37a6e3d62d2e6748cd36c1f6e9be36fac69ee67f351aa1b13f。首轮仅新双工 fixture 将 ByNumber inclusion 误计为 ByHash，窄修精确请求参数/次数断言后重验，生产未改。未执行本片全仓或峰值/RSS标定；继续 R8c、R9。
 
-**剩余工作量口径（2026-12-04）**：原归并 9 组实现，R1–R8 已验收内部实现范围，后续为 R9 公开配置、零值观测与最终门禁，R5 的真实消费者及 B 生产标定随其闭合。各组不是等量的文件数或提交数，双工/订阅与跨轮操作仍需拆片；无法据此给出可信完成百分比。V2 性能/峰值/参数标定专项仍待完成。
+**本轮完成与后续边界（2026-12-05）**：R1–R9 实现、本地最终门禁及最小独立进程实测已完成；真实消费者由R6–R8接通，R9提供公开配置和零值观测。V2 的长期性能/Decode回归、生产参数标定、跨平台真实负载与发布仍为独立事项，不用有限短测声称整个专题完成。
 
 **R8c1 unary/Sync 适配切片验收（2026-12-04）**：新增30个顶层测试，覆盖同owner完整转换金额、单entry/精确view、前置失败不消费capture、五交易布局/原始shape、首轮一次编码、独立audit/E4、最终取消与同步observer Close。四包定向、相关九包整包及额外公开facade、显式overlay根真实HTTP/双工集成全部通过；四包定向race和overlay根整包race通过。最终1067项Go/module及overlay输入无漂移，SHA256 bb7e2d5295af619bff9c5395a5f77e825c0a496998dfec9252abe9b0431fd322。验收期间仅修新测试配置、精确架构/覆盖清单及夹具方法/退休断言；生产代码未因测试失败改动。WebSocket fixture使用ws端点，未新增TLS握手证据；IPC为本机Unix。overlay只接入私有实验策略，不替换生产执行。继续R8c2订阅桥与R9；未宣称全仓、峰值/RSS或生产标定完成。
 
@@ -133,15 +135,15 @@ R2b adjudication/methods 整包通过；read/client 整包与 native HTTP family
 | R2 HTTP 读取扩围 | R2a/R2b 已完成内部 native 读取能力与逐类验收；系数/峰值与公开配置不在本组 |
 | R3 共享重处理槽 | 已完成并验收：同一 Client gate、纯处理/同源依赖/用户回调边界、D=1 父子前进与 typed；最终全仓普通及定向 race 通过 |
 | R4 准入与调度 | 已验收：entry 先于 owner 登记，完整金额分类，两类有限名额/队列、small 余量与普通防饥饿；参数仍待生产标定 |
-| R5 总量与常驻归属 | 内部能力已验收：B/E 静态扣额、结构下限检查、root E、有限常驻新增/扩容与全局最大单轮前进；生产 allowance 标定和实际消费者仍随 R6/R7/R9 |
-| R6 双工与订阅 | 已验收内部显式策略：WSS/IPC 调用和连接 R、Head/Logs/Receipts 的 A/R/D、组合建流、跨轮/交付及实际退休；生产金额标定仍归 R9/V2 |
+| R5 总量与常驻归属 | B/E 静态扣额、结构下限、root E、有限常驻与全局最大单轮前进已验收，真实消费者及公开入口由R6–R9完成；生产allowance标定仍独立 |
+| R6 双工与订阅 | 已验收内部显式策略：WSS/IPC 调用和连接 R、Head/Logs/Receipts 的 A/R/D、组合建流、跨轮/交付及实际退休；生产金额标定仍归后续 V2 |
 | R7 证据和交付 | 已验收内部显式策略：根 E/collector、WithResult 成功、prepare→commit→publishOwned、取消尾部；完整 Core 五项声明与唯一额外 A、本地耗尽及投影限额 |
 | R8 其余公开入口 | R8a Generic/Anchor/Sample、R8b1 单轮广播、R8b2 Sync 跨轮、R8c1 adapter unary/Sync及R8c2三类订阅bridge均已验收内部显式策略 |
-| R9 公开配置及观测 | R9a/R9b 已验收单账本、纯候选公式、唯一 MaxMemoryBytes、普通生命周期及公开 Status；继续 R9c 常规公共测试、实测和最终门禁 |
+| R9 公开配置及观测 | R9a/b/c 已完成：单账本、名义公式、唯一 MaxMemoryBytes、普通生命周期/Status、常规公共测试、15场景18进程实测及最终本地门禁；保留已知入口突发边界，未宣称生产标定或发布 |
 
 **R9a 内核切片验收（2026-12-04）**：新增27项顶层测试，read/runtime定向、九包整包、read/runtime/client定向race及根overlay真实adapter链race全部通过。最后一项5.893s；1085份Go/module/overlay输入SHA256 `89e91d744d06fb167cf75c30a1e231d7c50b5b85a32632d52f16ded76f1f0d1d`，前后无漂移，格式和diff检查通过。观察模式不授受控能力，真实持有/溢出恢复、E不双计、合计峰值和等待拒绝分别验证。公开Open尚未激活，公式为候选声明，不是堆/RSS标定。用户选择先完成通用保护与观测，以实测确定参数，继续R9b/R9c。
 
-专项验收 V1 为确定性回归和全仓集成门禁（旧 capture 材料数回归已修，本轮最终全仓普通及定向 race 已通过；后续实现仍需持续回归）；V2 为旧基准映射、峰值/RSS与压力、Decode/性能回归、参数标定和最终发布门禁。性能实测可能触发必要局部优化，故不能预先承诺源码改动总数。
+专项验收 V1 的确定性回归和最终全仓普通/race门禁已通过。V2 已完成旧基准映射与 R9c 最小峰值/RSS/短压证据；长期 Decode/性能回归、生产参数标定及正式发布尚未完成。后续实测可据证据提出局部优化，不因本次有限矩阵下调保守参数。
 
 **执行职责。** 主控仅规划、正式文档、验收和任务/测试排程；两名执行者在互不重叠范围实施。编译、测试与基准始终单任务串行，统一 `GOMAXPROCS=2`、`-p=1`、测试 `-parallel=1`；按稳定切片验证并提交，不重复已通过且未受影响的大套件。保持 12 个一级 internal 目录和现有 owner，无万能 manager、平行 V2 或重复长期状态。正式合同各归原主文档，执行分工、命令日志与草稿留在忽略的 `docs/tmp/`。该目录不会进入 bundle；恢复时先依据本路线图重建任务表，再检查工作区中尚未提交的改动，不能假定旧执行者仍存活。公开 Decision 派生切片改方法为独立延后工作。
 

@@ -1,0 +1,3547 @@
+{
+  "build": {
+    "exit_code": 0,
+    "log": "build.log",
+    "timed_out": false,
+    "wall_seconds": 3.0717661540111294
+  },
+  "commit": "f757563778cef428ce61a6eedf1d5546b51487a1",
+  "environment": {
+    "GODEBUG": "",
+    "GOFLAGS": "",
+    "GOGC": "100",
+    "GOMAXPROCS": "2",
+    "GOMEMLIMIT": "off",
+    "GOWORK": "off"
+  },
+  "manifest_sha256": "773a5e108a19924cc19e922302764c54015f6ac8ba0a0b217b4f11221c33df88",
+  "other_case_repeats": 1,
+  "passed": true,
+  "ranges": {
+    "block-adapter-n3-k1-enforce-same": {
+      "passed": true,
+      "ranges": {
+        "PeakActiveBytes": {
+          "max": 24644871568,
+          "min": 24644871568
+        },
+        "PeakEvidenceActiveBytes": {
+          "max": 0,
+          "min": 0
+        },
+        "PeakResidentBytes": {
+          "max": 0,
+          "min": 0
+        },
+        "PeakTotalBytes": {
+          "max": 24671640928,
+          "min": 24671640928
+        },
+        "WaitCount": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsMax": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsTotal": {
+          "max": 0,
+          "min": 0
+        },
+        "elapsed_nanoseconds": {
+          "max": 8767992370,
+          "min": 8767992370
+        },
+        "heap_alloc_peak": {
+          "max": 164448928,
+          "min": 164448928
+        },
+        "heap_inuse_peak": {
+          "max": 165593088,
+          "min": 165593088
+        },
+        "p95_nanoseconds": {
+          "max": 5296485539,
+          "min": 5296485539
+        },
+        "rss_peak": {
+          "max": 196878336,
+          "min": 196878336
+        }
+      },
+      "repetitions": 1
+    },
+    "block-adapter-n5-k2-observe-distinct": {
+      "passed": true,
+      "ranges": {
+        "PeakActiveBytes": {
+          "max": 78334771808,
+          "min": 78334771808
+        },
+        "PeakEvidenceActiveBytes": {
+          "max": 0,
+          "min": 0
+        },
+        "PeakResidentBytes": {
+          "max": 0,
+          "min": 0
+        },
+        "PeakTotalBytes": {
+          "max": 78361878800,
+          "min": 78361878800
+        },
+        "WaitCount": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsMax": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsTotal": {
+          "max": 0,
+          "min": 0
+        },
+        "elapsed_nanoseconds": {
+          "max": 13536229011,
+          "min": 13536229011
+        },
+        "heap_alloc_peak": {
+          "max": 343256672,
+          "min": 343256672
+        },
+        "heap_inuse_peak": {
+          "max": 344629248,
+          "min": 344629248
+        },
+        "p95_nanoseconds": {
+          "max": 6817627638,
+          "min": 6817627638
+        },
+        "rss_peak": {
+          "max": 405741568,
+          "min": 405741568
+        }
+      },
+      "repetitions": 1
+    },
+    "block-native-n1-k1-observe-same": {
+      "passed": true,
+      "ranges": {
+        "PeakActiveBytes": {
+          "max": 6170456952,
+          "min": 6170456952
+        },
+        "PeakEvidenceActiveBytes": {
+          "max": 0,
+          "min": 0
+        },
+        "PeakResidentBytes": {
+          "max": 0,
+          "min": 0
+        },
+        "PeakTotalBytes": {
+          "max": 6196888680,
+          "min": 6196888680
+        },
+        "WaitCount": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsMax": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsTotal": {
+          "max": 0,
+          "min": 0
+        },
+        "elapsed_nanoseconds": {
+          "max": 3352371337,
+          "min": 3018818790
+        },
+        "heap_alloc_peak": {
+          "max": 98656424,
+          "min": 93953016
+        },
+        "heap_inuse_peak": {
+          "max": 99827712,
+          "min": 95117312
+        },
+        "p95_nanoseconds": {
+          "max": 1810388898,
+          "min": 1509086316
+        },
+        "rss_peak": {
+          "max": 121982976,
+          "min": 120508416
+        }
+      },
+      "repetitions": 2
+    },
+    "block-native-n3-k2-enforce-distinct": {
+      "passed": true,
+      "ranges": {
+        "PeakActiveBytes": {
+          "max": 22216303248,
+          "min": 22216303248
+        },
+        "PeakEvidenceActiveBytes": {
+          "max": 0,
+          "min": 0
+        },
+        "PeakResidentBytes": {
+          "max": 0,
+          "min": 0
+        },
+        "PeakTotalBytes": {
+          "max": 22243072608,
+          "min": 22243072608
+        },
+        "WaitCount": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsMax": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsTotal": {
+          "max": 0,
+          "min": 0
+        },
+        "elapsed_nanoseconds": {
+          "max": 8749177310,
+          "min": 8749177310
+        },
+        "heap_alloc_peak": {
+          "max": 257705776,
+          "min": 257705776
+        },
+        "heap_inuse_peak": {
+          "max": 259006464,
+          "min": 259006464
+        },
+        "p95_nanoseconds": {
+          "max": 4451133912,
+          "min": 4451133912
+        },
+        "rss_peak": {
+          "max": 317460480,
+          "min": 317460480
+        }
+      },
+      "repetitions": 1
+    },
+    "http-n1-k4-observe-slow": {
+      "passed": true,
+      "ranges": {
+        "PeakActiveBytes": {
+          "max": 1351286240,
+          "min": 1351286240
+        },
+        "PeakEvidenceActiveBytes": {
+          "max": 0,
+          "min": 0
+        },
+        "PeakResidentBytes": {
+          "max": 0,
+          "min": 0
+        },
+        "PeakTotalBytes": {
+          "max": 1377717968,
+          "min": 1377717968
+        },
+        "WaitCount": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsMax": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsTotal": {
+          "max": 0,
+          "min": 0
+        },
+        "elapsed_nanoseconds": {
+          "max": 264112626,
+          "min": 264112626
+        },
+        "heap_alloc_peak": {
+          "max": 2452088,
+          "min": 2452088
+        },
+        "heap_inuse_peak": {
+          "max": 3481600,
+          "min": 3481600
+        },
+        "p95_nanoseconds": {
+          "max": 263193729,
+          "min": 263193729
+        },
+        "rss_peak": {
+          "max": 23699456,
+          "min": 23699456
+        }
+      },
+      "repetitions": 1
+    },
+    "http-n3-k24-enforce-admission": {
+      "passed": true,
+      "ranges": {
+        "PeakActiveBytes": {
+          "max": 964347536,
+          "min": 964347536
+        },
+        "PeakEvidenceActiveBytes": {
+          "max": 0,
+          "min": 0
+        },
+        "PeakResidentBytes": {
+          "max": 0,
+          "min": 0
+        },
+        "PeakTotalBytes": {
+          "max": 991116896,
+          "min": 991116896
+        },
+        "WaitCount": {
+          "max": 6,
+          "min": 6
+        },
+        "WaitNanosecondsMax": {
+          "max": 117821803,
+          "min": 117389476
+        },
+        "WaitNanosecondsTotal": {
+          "max": 418387713,
+          "min": 415447319
+        },
+        "elapsed_nanoseconds": {
+          "max": 139969799,
+          "min": 138204845
+        },
+        "heap_alloc_peak": {
+          "max": 3189240,
+          "min": 3029536
+        },
+        "heap_inuse_peak": {
+          "max": 4227072,
+          "min": 4161536
+        },
+        "p95_nanoseconds": {
+          "max": 117835476,
+          "min": 117399318
+        },
+        "rss_peak": {
+          "max": 23846912,
+          "min": 23711744
+        }
+      },
+      "repetitions": 2
+    },
+    "http-n5-k1-enforce-slow": {
+      "passed": true,
+      "ranges": {
+        "PeakActiveBytes": {
+          "max": 27306776,
+          "min": 27306776
+        },
+        "PeakEvidenceActiveBytes": {
+          "max": 0,
+          "min": 0
+        },
+        "PeakResidentBytes": {
+          "max": 0,
+          "min": 0
+        },
+        "PeakTotalBytes": {
+          "max": 54413768,
+          "min": 54413768
+        },
+        "WaitCount": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsMax": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsTotal": {
+          "max": 0,
+          "min": 0
+        },
+        "elapsed_nanoseconds": {
+          "max": 122686635,
+          "min": 122686635
+        },
+        "heap_alloc_peak": {
+          "max": 2973616,
+          "min": 2973616
+        },
+        "heap_inuse_peak": {
+          "max": 4153344,
+          "min": 4153344
+        },
+        "p95_nanoseconds": {
+          "max": 121953395,
+          "min": 121953395
+        },
+        "rss_peak": {
+          "max": 22982656,
+          "min": 22982656
+        }
+      },
+      "repetitions": 1
+    },
+    "http-n5-k12-observe-cancel": {
+      "passed": true,
+      "ranges": {
+        "PeakActiveBytes": {
+          "max": 6785271072,
+          "min": 6785271072
+        },
+        "PeakEvidenceActiveBytes": {
+          "max": 0,
+          "min": 0
+        },
+        "PeakResidentBytes": {
+          "max": 0,
+          "min": 0
+        },
+        "PeakTotalBytes": {
+          "max": 6812378064,
+          "min": 6812378064
+        },
+        "WaitCount": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsMax": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsTotal": {
+          "max": 0,
+          "min": 0
+        },
+        "elapsed_nanoseconds": {
+          "max": 284326473,
+          "min": 284326473
+        },
+        "heap_alloc_peak": {
+          "max": 3353504,
+          "min": 3353504
+        },
+        "heap_inuse_peak": {
+          "max": 4481024,
+          "min": 4481024
+        },
+        "p95_nanoseconds": {
+          "max": 283005519,
+          "min": 283005519
+        },
+        "rss_peak": {
+          "max": 23310336,
+          "min": 23310336
+        }
+      },
+      "repetitions": 1
+    },
+    "subscriptions-n3-enforce": {
+      "passed": true,
+      "ranges": {
+        "PeakActiveBytes": {
+          "max": 22996304272,
+          "min": 22996304272
+        },
+        "PeakEvidenceActiveBytes": {
+          "max": 0,
+          "min": 0
+        },
+        "PeakResidentBytes": {
+          "max": 7814853504,
+          "min": 7814853504
+        },
+        "PeakTotalBytes": {
+          "max": 30837495472,
+          "min": 30837495472
+        },
+        "WaitCount": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsMax": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsTotal": {
+          "max": 0,
+          "min": 0
+        },
+        "elapsed_nanoseconds": {
+          "max": 760925174,
+          "min": 759413316
+        },
+        "heap_alloc_peak": {
+          "max": 7661424,
+          "min": 7115640
+        },
+        "heap_inuse_peak": {
+          "max": 9052160,
+          "min": 8650752
+        },
+        "p95_nanoseconds": {
+          "max": 131713,
+          "min": 104047
+        },
+        "rss_peak": {
+          "max": 30285824,
+          "min": 29683712
+        }
+      },
+      "repetitions": 2
+    },
+    "subscriptions-n3-observe": {
+      "passed": true,
+      "ranges": {
+        "PeakActiveBytes": {
+          "max": 11095470408,
+          "min": 11095470408
+        },
+        "PeakEvidenceActiveBytes": {
+          "max": 0,
+          "min": 0
+        },
+        "PeakResidentBytes": {
+          "max": 8909723520,
+          "min": 8909723520
+        },
+        "PeakTotalBytes": {
+          "max": 12582447720,
+          "min": 12582447720
+        },
+        "WaitCount": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsMax": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsTotal": {
+          "max": 0,
+          "min": 0
+        },
+        "elapsed_nanoseconds": {
+          "max": 640858008,
+          "min": 640858008
+        },
+        "heap_alloc_peak": {
+          "max": 7493504,
+          "min": 7493504
+        },
+        "heap_inuse_peak": {
+          "max": 9011200,
+          "min": 9011200
+        },
+        "p95_nanoseconds": {
+          "max": 49169,
+          "min": 49169
+        },
+        "rss_peak": {
+          "max": 29802496,
+          "min": 29802496
+        }
+      },
+      "repetitions": 1
+    },
+    "ws-n1-enforce-fragmented": {
+      "passed": true,
+      "ranges": {
+        "PeakActiveBytes": {
+          "max": 493433720,
+          "min": 493433720
+        },
+        "PeakEvidenceActiveBytes": {
+          "max": 0,
+          "min": 0
+        },
+        "PeakResidentBytes": {
+          "max": 121923200,
+          "min": 121923200
+        },
+        "PeakTotalBytes": {
+          "max": 641644760,
+          "min": 641644760
+        },
+        "WaitCount": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsMax": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsTotal": {
+          "max": 0,
+          "min": 0
+        },
+        "elapsed_nanoseconds": {
+          "max": 81123179,
+          "min": 81123179
+        },
+        "heap_alloc_peak": {
+          "max": 7046512,
+          "min": 7046512
+        },
+        "heap_inuse_peak": {
+          "max": 8232960,
+          "min": 8232960
+        },
+        "p95_nanoseconds": {
+          "max": 27063033,
+          "min": 27063033
+        },
+        "rss_peak": {
+          "max": 26365952,
+          "min": 26365952
+        }
+      },
+      "repetitions": 1
+    },
+    "ws-n1-enforce-long-error": {
+      "passed": true,
+      "ranges": {
+        "PeakActiveBytes": {
+          "max": 2260856,
+          "min": 2260856
+        },
+        "PeakEvidenceActiveBytes": {
+          "max": 0,
+          "min": 0
+        },
+        "PeakResidentBytes": {
+          "max": 121923200,
+          "min": 121923200
+        },
+        "PeakTotalBytes": {
+          "max": 150471896,
+          "min": 150471896
+        },
+        "WaitCount": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsMax": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsTotal": {
+          "max": 0,
+          "min": 0
+        },
+        "elapsed_nanoseconds": {
+          "max": 45503678,
+          "min": 45503678
+        },
+        "heap_alloc_peak": {
+          "max": 5545416,
+          "min": 5545416
+        },
+        "heap_inuse_peak": {
+          "max": 6742016,
+          "min": 6742016
+        },
+        "p95_nanoseconds": {
+          "max": 21006525,
+          "min": 21006525
+        },
+        "rss_peak": {
+          "max": 24444928,
+          "min": 24444928
+        }
+      },
+      "repetitions": 1
+    },
+    "ws-n1-observe-fragmented": {
+      "passed": true,
+      "ranges": {
+        "PeakActiveBytes": {
+          "max": 493433720,
+          "min": 493433720
+        },
+        "PeakEvidenceActiveBytes": {
+          "max": 0,
+          "min": 0
+        },
+        "PeakResidentBytes": {
+          "max": 486879872,
+          "min": 486879872
+        },
+        "PeakTotalBytes": {
+          "max": 1006601432,
+          "min": 1006601432
+        },
+        "WaitCount": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsMax": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsTotal": {
+          "max": 0,
+          "min": 0
+        },
+        "elapsed_nanoseconds": {
+          "max": 80579222,
+          "min": 80579222
+        },
+        "heap_alloc_peak": {
+          "max": 6961904,
+          "min": 6961904
+        },
+        "heap_inuse_peak": {
+          "max": 8044544,
+          "min": 8044544
+        },
+        "p95_nanoseconds": {
+          "max": 27402579,
+          "min": 27402579
+        },
+        "rss_peak": {
+          "max": 26755072,
+          "min": 26755072
+        }
+      },
+      "repetitions": 1
+    },
+    "ws-n1-observe-long-error": {
+      "passed": true,
+      "ranges": {
+        "PeakActiveBytes": {
+          "max": 2260856,
+          "min": 2260856
+        },
+        "PeakEvidenceActiveBytes": {
+          "max": 0,
+          "min": 0
+        },
+        "PeakResidentBytes": {
+          "max": 486879872,
+          "min": 486879872
+        },
+        "PeakTotalBytes": {
+          "max": 515428568,
+          "min": 515428568
+        },
+        "WaitCount": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsMax": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsTotal": {
+          "max": 0,
+          "min": 0
+        },
+        "elapsed_nanoseconds": {
+          "max": 97809956,
+          "min": 97809956
+        },
+        "heap_alloc_peak": {
+          "max": 6795304,
+          "min": 6795304
+        },
+        "heap_inuse_peak": {
+          "max": 7872512,
+          "min": 7872512
+        },
+        "p95_nanoseconds": {
+          "max": 54122715,
+          "min": 54122715
+        },
+        "rss_peak": {
+          "max": 26304512,
+          "min": 26304512
+        }
+      },
+      "repetitions": 1
+    },
+    "ws-n1-observe-long-path": {
+      "passed": true,
+      "ranges": {
+        "PeakActiveBytes": {
+          "max": 5499335544,
+          "min": 5499335544
+        },
+        "PeakEvidenceActiveBytes": {
+          "max": 10809344,
+          "min": 10809344
+        },
+        "PeakResidentBytes": {
+          "max": 486879872,
+          "min": 486879872
+        },
+        "PeakTotalBytes": {
+          "max": 6012503256,
+          "min": 6012503256
+        },
+        "WaitCount": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsMax": {
+          "max": 0,
+          "min": 0
+        },
+        "WaitNanosecondsTotal": {
+          "max": 0,
+          "min": 0
+        },
+        "elapsed_nanoseconds": {
+          "max": 43485574,
+          "min": 43485574
+        },
+        "heap_alloc_peak": {
+          "max": 3614632,
+          "min": 3614632
+        },
+        "heap_inuse_peak": {
+          "max": 4866048,
+          "min": 4866048
+        },
+        "p95_nanoseconds": {
+          "max": 20921808,
+          "min": 20921808
+        },
+        "rss_peak": {
+          "max": 24178688,
+          "min": 24178688
+        }
+      },
+      "repetitions": 1
+    }
+  },
+  "representative_repeats": 2,
+  "runs": [
+    {
+      "case": "block-native-n1-k1-observe-same",
+      "errors": [],
+      "exit_code": 0,
+      "log": "block-native-n1-k1-observe-same-r1.log",
+      "passed": true,
+      "raw_report": "block-native-n1-k1-observe-same-r1.json",
+      "repetition": 1,
+      "report": {
+        "actual_interval_max_nanoseconds": 4904769,
+        "actual_interval_mean_nanoseconds": 1997801,
+        "actual_interval_min_nanoseconds": 25070,
+        "baseline": {
+          "checkpoint": "baseline",
+          "elapsed_nanoseconds": 98232,
+          "heap_alloc": 12325792,
+          "heap_inuse": 13983744,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 487664,
+            "Closed": false,
+            "CurrentOverflow": false,
+            "Enforcing": false,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 0,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 0,
+            "PeakActiveWorkItems": 0,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 0,
+            "PeakResidentOwners": 0,
+            "PeakTotalBytes": 26431728,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26431728,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 65003520
+        },
+        "configured_interval_nanoseconds": 2000000,
+        "elapsed_nanoseconds": 3018818790,
+        "final": {
+          "checkpoint": "final",
+          "elapsed_nanoseconds": 3018776978,
+          "heap_alloc": 47234752,
+          "heap_inuse": 48660480,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 487664,
+            "Closed": true,
+            "CurrentOverflow": false,
+            "Enforcing": false,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 0,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 6170456952,
+            "PeakActiveWorkItems": 2,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 1,
+            "PeakResidentBytes": 0,
+            "PeakResidentOwners": 0,
+            "PeakTotalBytes": 6196888680,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26431728,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 88993792
+        },
+        "fixture_sha256": "544cc828da2a7b3b003c218f03f5e53ee56c58b1cb187c493197941684f5c434",
+        "heap_alloc_peak": 98656424,
+        "heap_inuse_peak": 99827712,
+        "operation_count": 2,
+        "outcomes": {
+          "success": 2
+        },
+        "p95_nanoseconds": 1509086316,
+        "parameters": {
+          "adapter": false,
+          "candidate_semantics": "same-core",
+          "capacity_bytes": 0,
+          "core_sha256": [
+            "b45f56b516bab41786ab93dc5ce210a4c7d447f11e7ef8c9383be6544c3f7a1e"
+          ],
+          "enforcing": false,
+          "expected_outcomes": {
+            "success": 2
+          },
+          "fixture_sha256": [
+            "be8596742531c7e438ff1d4dbb6ab9a5e35f5f3909dee42bb1f20eee48115975"
+          ],
+          "json_body_bytes": 5242880,
+          "k": 1,
+          "load": "closed-loop",
+          "n": 1,
+          "padding_bytes": 416349,
+          "total_operations": 2,
+          "transactions": 64
+        },
+        "resource_rejection_rate": 0,
+        "rss_peak": 120508416,
+        "sample_count": 1512
+      },
+      "timed_out": false,
+      "wall_seconds": 5.525310418990557
+    },
+    {
+      "case": "block-native-n1-k1-observe-same",
+      "errors": [],
+      "exit_code": 0,
+      "log": "block-native-n1-k1-observe-same-r2.log",
+      "passed": true,
+      "raw_report": "block-native-n1-k1-observe-same-r2.json",
+      "repetition": 2,
+      "report": {
+        "actual_interval_max_nanoseconds": 7968362,
+        "actual_interval_mean_nanoseconds": 2018193,
+        "actual_interval_min_nanoseconds": 25394,
+        "baseline": {
+          "checkpoint": "baseline",
+          "elapsed_nanoseconds": 98028,
+          "heap_alloc": 12331336,
+          "heap_inuse": 13983744,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 487664,
+            "Closed": false,
+            "CurrentOverflow": false,
+            "Enforcing": false,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 0,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 0,
+            "PeakActiveWorkItems": 0,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 0,
+            "PeakResidentOwners": 0,
+            "PeakTotalBytes": 26431728,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26431728,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 62566400
+        },
+        "configured_interval_nanoseconds": 2000000,
+        "elapsed_nanoseconds": 3352371337,
+        "final": {
+          "checkpoint": "final",
+          "elapsed_nanoseconds": 3352317860,
+          "heap_alloc": 32829224,
+          "heap_inuse": 34504704,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 487664,
+            "Closed": true,
+            "CurrentOverflow": false,
+            "Enforcing": false,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 0,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 6170456952,
+            "PeakActiveWorkItems": 2,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 1,
+            "PeakResidentBytes": 0,
+            "PeakResidentOwners": 0,
+            "PeakTotalBytes": 6196888680,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26431728,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 82968576
+        },
+        "fixture_sha256": "544cc828da2a7b3b003c218f03f5e53ee56c58b1cb187c493197941684f5c434",
+        "heap_alloc_peak": 93953016,
+        "heap_inuse_peak": 95117312,
+        "operation_count": 2,
+        "outcomes": {
+          "success": 2
+        },
+        "p95_nanoseconds": 1810388898,
+        "parameters": {
+          "adapter": false,
+          "candidate_semantics": "same-core",
+          "capacity_bytes": 0,
+          "core_sha256": [
+            "b45f56b516bab41786ab93dc5ce210a4c7d447f11e7ef8c9383be6544c3f7a1e"
+          ],
+          "enforcing": false,
+          "expected_outcomes": {
+            "success": 2
+          },
+          "fixture_sha256": [
+            "be8596742531c7e438ff1d4dbb6ab9a5e35f5f3909dee42bb1f20eee48115975"
+          ],
+          "json_body_bytes": 5242880,
+          "k": 1,
+          "load": "closed-loop",
+          "n": 1,
+          "padding_bytes": 416349,
+          "total_operations": 2,
+          "transactions": 64
+        },
+        "resource_rejection_rate": 0,
+        "rss_peak": 121982976,
+        "sample_count": 1662
+      },
+      "timed_out": false,
+      "wall_seconds": 5.826465723992442
+    },
+    {
+      "case": "block-adapter-n3-k1-enforce-same",
+      "errors": [],
+      "exit_code": 0,
+      "log": "block-adapter-n3-k1-enforce-same-r1.log",
+      "passed": true,
+      "raw_report": "block-adapter-n3-k1-enforce-same-r1.json",
+      "repetition": 1,
+      "report": {
+        "actual_interval_max_nanoseconds": 41063666,
+        "actual_interval_mean_nanoseconds": 2059129,
+        "actual_interval_min_nanoseconds": 31262,
+        "baseline": {
+          "checkpoint": "baseline",
+          "elapsed_nanoseconds": 109796,
+          "heap_alloc": 37393656,
+          "heap_inuse": 39149568,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 825296,
+            "Closed": false,
+            "CurrentOverflow": false,
+            "Enforcing": true,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 68719476736,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 0,
+            "PeakActiveWorkItems": 0,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 0,
+            "PeakResidentOwners": 0,
+            "PeakTotalBytes": 26769360,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26769360,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 132755456
+        },
+        "configured_interval_nanoseconds": 2000000,
+        "elapsed_nanoseconds": 8767992370,
+        "final": {
+          "checkpoint": "final",
+          "elapsed_nanoseconds": 8767885016,
+          "heap_alloc": 78778552,
+          "heap_inuse": 80437248,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 825296,
+            "Closed": true,
+            "CurrentOverflow": false,
+            "Enforcing": true,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 68719476736,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 24644871568,
+            "PeakActiveWorkItems": 1,
+            "PeakEntries": 1,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 0,
+            "PeakResidentOwners": 0,
+            "PeakTotalBytes": 24671640928,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26769360,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 134492160
+        },
+        "fixture_sha256": "003c89a98c0266704104eb38c3365b9fe4e7faeabdcd485a3e35125c465ddd70",
+        "heap_alloc_peak": 164448928,
+        "heap_inuse_peak": 165593088,
+        "operation_count": 2,
+        "outcomes": {
+          "success": 2
+        },
+        "p95_nanoseconds": 5296485539,
+        "parameters": {
+          "adapter": true,
+          "candidate_semantics": "same-core",
+          "capacity_bytes": 68719476736,
+          "core_sha256": [
+            "b45f56b516bab41786ab93dc5ce210a4c7d447f11e7ef8c9383be6544c3f7a1e",
+            "b45f56b516bab41786ab93dc5ce210a4c7d447f11e7ef8c9383be6544c3f7a1e",
+            "b45f56b516bab41786ab93dc5ce210a4c7d447f11e7ef8c9383be6544c3f7a1e"
+          ],
+          "enforcing": true,
+          "expected_outcomes": {
+            "success": 2
+          },
+          "fixture_sha256": [
+            "be8596742531c7e438ff1d4dbb6ab9a5e35f5f3909dee42bb1f20eee48115975",
+            "be8596742531c7e438ff1d4dbb6ab9a5e35f5f3909dee42bb1f20eee48115975",
+            "be8596742531c7e438ff1d4dbb6ab9a5e35f5f3909dee42bb1f20eee48115975"
+          ],
+          "json_body_bytes": 5242880,
+          "k": 1,
+          "load": "closed-loop",
+          "n": 3,
+          "padding_bytes": 416349,
+          "total_operations": 2,
+          "transactions": 64
+        },
+        "resource_rejection_rate": 0,
+        "rss_peak": 196878336,
+        "sample_count": 4259
+      },
+      "timed_out": false,
+      "wall_seconds": 19.311143646002165
+    },
+    {
+      "case": "block-native-n3-k2-enforce-distinct",
+      "errors": [],
+      "exit_code": 0,
+      "log": "block-native-n3-k2-enforce-distinct-r1.log",
+      "passed": true,
+      "raw_report": "block-native-n3-k2-enforce-distinct-r1.json",
+      "repetition": 1,
+      "report": {
+        "actual_interval_max_nanoseconds": 40451236,
+        "actual_interval_mean_nanoseconds": 15349222,
+        "actual_interval_min_nanoseconds": 34065,
+        "baseline": {
+          "checkpoint": "baseline",
+          "elapsed_nanoseconds": 98391,
+          "heap_alloc": 32650840,
+          "heap_inuse": 34537472,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 825296,
+            "Closed": false,
+            "CurrentOverflow": false,
+            "Enforcing": true,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 68719476736,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 0,
+            "PeakActiveWorkItems": 0,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 0,
+            "PeakResidentOwners": 0,
+            "PeakTotalBytes": 26769360,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26769360,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 118902784
+        },
+        "configured_interval_nanoseconds": 2000000,
+        "elapsed_nanoseconds": 8749177310,
+        "final": {
+          "checkpoint": "final",
+          "elapsed_nanoseconds": 8749154953,
+          "heap_alloc": 201957776,
+          "heap_inuse": 203210752,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 825296,
+            "Closed": true,
+            "CurrentOverflow": false,
+            "Enforcing": true,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 68719476736,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 22216303248,
+            "PeakActiveWorkItems": 2,
+            "PeakEntries": 2,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 0,
+            "PeakResidentOwners": 0,
+            "PeakTotalBytes": 22243072608,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26769360,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 279511040
+        },
+        "fixture_sha256": "f20deb4e19cc439b8d8e6042b4a1b1ff3ef8b5b196b55b5e813d34c5291e8b52",
+        "heap_alloc_peak": 257705776,
+        "heap_inuse_peak": 259006464,
+        "operation_count": 4,
+        "outcomes": {
+          "conflict": 4
+        },
+        "p95_nanoseconds": 4451133912,
+        "parameters": {
+          "adapter": false,
+          "candidate_semantics": "official-size-declaration",
+          "capacity_bytes": 68719476736,
+          "core_sha256": [
+            "b45f56b516bab41786ab93dc5ce210a4c7d447f11e7ef8c9383be6544c3f7a1e",
+            "d9a168fa579409f813ef82d0db3d1670311a34f7a1f36d0051b8138e33b848aa",
+            "0f1df5cd06e145363dc6ab9a321dd4a12c58b8a9abe9638e51170e8043a586e7"
+          ],
+          "enforcing": true,
+          "expected_outcomes": {
+            "conflict": 4
+          },
+          "fixture_sha256": [
+            "be8596742531c7e438ff1d4dbb6ab9a5e35f5f3909dee42bb1f20eee48115975",
+            "cc15384a4b7b963fe03b9bb9d850f519c41f351feb6606df58feb100a45f1571",
+            "c4fcd83318df772f95066d821a4002541215e67e4962a7185f7ab82f2b01a73c"
+          ],
+          "json_body_bytes": 5242880,
+          "k": 2,
+          "load": "closed-loop",
+          "n": 3,
+          "padding_bytes": 416349,
+          "total_operations": 4,
+          "transactions": 64
+        },
+        "resource_rejection_rate": 0,
+        "rss_peak": 317460480,
+        "sample_count": 571
+      },
+      "timed_out": false,
+      "wall_seconds": 16.096838890007348
+    },
+    {
+      "case": "block-adapter-n5-k2-observe-distinct",
+      "errors": [],
+      "exit_code": 0,
+      "log": "block-adapter-n5-k2-observe-distinct-r1.log",
+      "passed": true,
+      "raw_report": "block-adapter-n5-k2-observe-distinct-r1.json",
+      "repetition": 1,
+      "report": {
+        "actual_interval_max_nanoseconds": 66219233,
+        "actual_interval_mean_nanoseconds": 16133593,
+        "actual_interval_min_nanoseconds": 28568,
+        "baseline": {
+          "checkpoint": "baseline",
+          "elapsed_nanoseconds": 116095,
+          "heap_alloc": 52798824,
+          "heap_inuse": 54599680,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 1162928,
+            "Closed": false,
+            "CurrentOverflow": false,
+            "Enforcing": false,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 0,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 0,
+            "PeakActiveWorkItems": 0,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 0,
+            "PeakResidentOwners": 0,
+            "PeakTotalBytes": 27106992,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 27106992,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 168771584
+        },
+        "configured_interval_nanoseconds": 2000000,
+        "elapsed_nanoseconds": 13536229011,
+        "final": {
+          "checkpoint": "final",
+          "elapsed_nanoseconds": 13536201281,
+          "heap_alloc": 116970136,
+          "heap_inuse": 118898688,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 1162928,
+            "Closed": true,
+            "CurrentOverflow": false,
+            "Enforcing": false,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 0,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 78334771808,
+            "PeakActiveWorkItems": 12,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 2,
+            "PeakResidentBytes": 0,
+            "PeakResidentOwners": 0,
+            "PeakTotalBytes": 78361878800,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 27106992,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 391266304
+        },
+        "fixture_sha256": "ef8aeacbfc549f3f120c1b7c05eff5a5e70ef3310b9fe52064de8520ce6d36fe",
+        "heap_alloc_peak": 343256672,
+        "heap_inuse_peak": 344629248,
+        "operation_count": 4,
+        "outcomes": {
+          "conflict": 4
+        },
+        "p95_nanoseconds": 6817627638,
+        "parameters": {
+          "adapter": true,
+          "candidate_semantics": "official-size-declaration",
+          "capacity_bytes": 0,
+          "core_sha256": [
+            "b45f56b516bab41786ab93dc5ce210a4c7d447f11e7ef8c9383be6544c3f7a1e",
+            "d9a168fa579409f813ef82d0db3d1670311a34f7a1f36d0051b8138e33b848aa",
+            "0f1df5cd06e145363dc6ab9a321dd4a12c58b8a9abe9638e51170e8043a586e7",
+            "f167c45b18c63110742cdcdc04c93732c77acf1fe360f81daa3d12a867ecad8f",
+            "dde0711a9c4a6b3582a152cc208f875332507b0bdf9b98476d9a292e2e59cf0a"
+          ],
+          "enforcing": false,
+          "expected_outcomes": {
+            "conflict": 4
+          },
+          "fixture_sha256": [
+            "be8596742531c7e438ff1d4dbb6ab9a5e35f5f3909dee42bb1f20eee48115975",
+            "cc15384a4b7b963fe03b9bb9d850f519c41f351feb6606df58feb100a45f1571",
+            "c4fcd83318df772f95066d821a4002541215e67e4962a7185f7ab82f2b01a73c",
+            "0f8d2767e2c6cdeb2bb1a5e1b2c1028c471e554bb6214f7bd37e61419f0eda01",
+            "11201213bd762197567d8ee7585dffda14af7c73ec9754d0cd6128f82d79600b"
+          ],
+          "json_body_bytes": 5242880,
+          "k": 2,
+          "load": "closed-loop",
+          "n": 5,
+          "padding_bytes": 416349,
+          "total_operations": 4,
+          "transactions": 64
+        },
+        "resource_rejection_rate": 0,
+        "rss_peak": 405741568,
+        "sample_count": 840
+      },
+      "timed_out": false,
+      "wall_seconds": 25.113532404997386
+    },
+    {
+      "case": "subscriptions-n3-observe",
+      "errors": [],
+      "exit_code": 0,
+      "log": "subscriptions-n3-observe-r1.log",
+      "passed": true,
+      "raw_report": "subscriptions-n3-observe-r1.json",
+      "repetition": 1,
+      "report": {
+        "actual_interval_max_nanoseconds": 11255317,
+        "actual_interval_mean_nanoseconds": 2127122,
+        "actual_interval_min_nanoseconds": 34801,
+        "baseline": {
+          "checkpoint": "baseline",
+          "elapsed_nanoseconds": 573835,
+          "heap_alloc": 2310136,
+          "heap_inuse": 3792896,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 393632,
+            "Closed": false,
+            "CurrentOverflow": false,
+            "Enforcing": false,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 0,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 0,
+            "PeakActiveWorkItems": 0,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 0,
+            "PeakResidentOwners": 0,
+            "PeakTotalBytes": 26337696,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26337696,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 23764992
+        },
+        "configured_interval_nanoseconds": 2000000,
+        "elapsed_nanoseconds": 640858008,
+        "final": {
+          "checkpoint": "final",
+          "elapsed_nanoseconds": 640837816,
+          "heap_alloc": 2865944,
+          "heap_inuse": 4956160,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 393632,
+            "Closed": true,
+            "CurrentOverflow": false,
+            "Enforcing": false,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 0,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 11095470408,
+            "PeakActiveWorkItems": 3,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 3,
+            "PeakObservedRoots": 1,
+            "PeakResidentBytes": 8909723520,
+            "PeakResidentOwners": 12,
+            "PeakTotalBytes": 12582447720,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26337696,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 28143616
+        },
+        "fixture_sha256": "2612b455bfa7bb4e0b3d352c90d5067d3492318120d0e1245775d87c35cf682c",
+        "heap_alloc_peak": 7493504,
+        "heap_inuse_peak": 9011200,
+        "operation_count": 49,
+        "outcomes": {
+          "success": 49
+        },
+        "p95_nanoseconds": 49169,
+        "parameters": {
+          "adapter_streams": 3,
+          "capacity_bytes": 0,
+          "consumer_pause_ms": 100,
+          "enforcing": false,
+          "expected_outcomes": {
+            "success": 49
+          },
+          "fixture_order": "first(header,block,receipts),second(header,block,receipts),chainId,unsubscribe-result",
+          "fixture_sha256": [
+            "2e92a666d1e27261574ae080ca1965751e7a6acc5540a323369a43762656428c",
+            "f8b3b46c57a2f5b895dd4fa40a08f4d709fdf59b99655d81e38cf47dfd8b6baf",
+            "cb8a08d4c79924852e825242736fc8de211843acd6d1fbecbb43765125c966bc",
+            "436d3f1cedc0b95a646377bdb6280cde07da86860d8b0f9e4fce371b6dc4a82b",
+            "dd7cdc17aa782eb0bb10e01039a930f22e80b7cd988561dd867137a82170f8d9",
+            "b450015ccab6e494af8c1d5064d8e6eb8a0ae3febd5ff9ad1bfa27d287ed18fe"
+          ],
+          "load": "six-live-streams-with-consumer-pause",
+          "logs_per_block": 16,
+          "n": 3,
+          "native_streams": 3,
+          "push_schedule": "serial-by-stream-three-sources",
+          "recorded_operations": "1 Sample + 6 Subscribe + 6 native Next + 36 adapter channel receives",
+          "rounds": 2,
+          "total_operations": 49,
+          "transactions_per_block": 16
+        },
+        "resource_rejection_rate": 0,
+        "rss_peak": 29802496,
+        "sample_count": 302
+      },
+      "timed_out": false,
+      "wall_seconds": 0.8164974329993129
+    },
+    {
+      "case": "subscriptions-n3-enforce",
+      "errors": [],
+      "exit_code": 0,
+      "log": "subscriptions-n3-enforce-r1.log",
+      "passed": true,
+      "raw_report": "subscriptions-n3-enforce-r1.json",
+      "repetition": 1,
+      "report": {
+        "actual_interval_max_nanoseconds": 12934154,
+        "actual_interval_mean_nanoseconds": 2129814,
+        "actual_interval_min_nanoseconds": 27739,
+        "baseline": {
+          "checkpoint": "baseline",
+          "elapsed_nanoseconds": 556086,
+          "heap_alloc": 2032592,
+          "heap_inuse": 3375104,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 393632,
+            "Closed": false,
+            "CurrentOverflow": false,
+            "Enforcing": true,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 68719476736,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 0,
+            "PeakActiveWorkItems": 0,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 365769600,
+            "PeakResidentOwners": 3,
+            "PeakTotalBytes": 392107296,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 365769600,
+            "ResidentOwners": 3,
+            "TotalBytes": 392107296,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 23212032
+        },
+        "configured_interval_nanoseconds": 2000000,
+        "elapsed_nanoseconds": 760925174,
+        "final": {
+          "checkpoint": "final",
+          "elapsed_nanoseconds": 760900003,
+          "heap_alloc": 5265256,
+          "heap_inuse": 7045120,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 393632,
+            "Closed": true,
+            "CurrentOverflow": false,
+            "Enforcing": true,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 68719476736,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 22996304272,
+            "PeakActiveWorkItems": 3,
+            "PeakEntries": 3,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 7814853504,
+            "PeakResidentOwners": 12,
+            "PeakTotalBytes": 30837495472,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26337696,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 29417472
+        },
+        "fixture_sha256": "2612b455bfa7bb4e0b3d352c90d5067d3492318120d0e1245775d87c35cf682c",
+        "heap_alloc_peak": 7661424,
+        "heap_inuse_peak": 9052160,
+        "operation_count": 49,
+        "outcomes": {
+          "success": 49
+        },
+        "p95_nanoseconds": 104047,
+        "parameters": {
+          "adapter_streams": 3,
+          "capacity_bytes": 68719476736,
+          "consumer_pause_ms": 100,
+          "enforcing": true,
+          "expected_outcomes": {
+            "success": 49
+          },
+          "fixture_order": "first(header,block,receipts),second(header,block,receipts),chainId,unsubscribe-result",
+          "fixture_sha256": [
+            "2e92a666d1e27261574ae080ca1965751e7a6acc5540a323369a43762656428c",
+            "f8b3b46c57a2f5b895dd4fa40a08f4d709fdf59b99655d81e38cf47dfd8b6baf",
+            "cb8a08d4c79924852e825242736fc8de211843acd6d1fbecbb43765125c966bc",
+            "436d3f1cedc0b95a646377bdb6280cde07da86860d8b0f9e4fce371b6dc4a82b",
+            "dd7cdc17aa782eb0bb10e01039a930f22e80b7cd988561dd867137a82170f8d9",
+            "b450015ccab6e494af8c1d5064d8e6eb8a0ae3febd5ff9ad1bfa27d287ed18fe"
+          ],
+          "load": "six-live-streams-with-consumer-pause",
+          "logs_per_block": 16,
+          "n": 3,
+          "native_streams": 3,
+          "push_schedule": "serial-by-stream-three-sources",
+          "recorded_operations": "1 Sample + 6 Subscribe + 6 native Next + 36 adapter channel receives",
+          "rounds": 2,
+          "total_operations": 49,
+          "transactions_per_block": 16
+        },
+        "resource_rejection_rate": 0,
+        "rss_peak": 30285824,
+        "sample_count": 358
+      },
+      "timed_out": false,
+      "wall_seconds": 0.9670049010019284
+    },
+    {
+      "case": "subscriptions-n3-enforce",
+      "errors": [],
+      "exit_code": 0,
+      "log": "subscriptions-n3-enforce-r2.log",
+      "passed": true,
+      "raw_report": "subscriptions-n3-enforce-r2.json",
+      "repetition": 2,
+      "report": {
+        "actual_interval_max_nanoseconds": 12229777,
+        "actual_interval_mean_nanoseconds": 2108548,
+        "actual_interval_min_nanoseconds": 27514,
+        "baseline": {
+          "checkpoint": "baseline",
+          "elapsed_nanoseconds": 311190,
+          "heap_alloc": 2033232,
+          "heap_inuse": 3366912,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 393632,
+            "Closed": false,
+            "CurrentOverflow": false,
+            "Enforcing": true,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 68719476736,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 0,
+            "PeakActiveWorkItems": 0,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 365769600,
+            "PeakResidentOwners": 3,
+            "PeakTotalBytes": 392107296,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 365769600,
+            "ResidentOwners": 3,
+            "TotalBytes": 392107296,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 22933504
+        },
+        "configured_interval_nanoseconds": 2000000,
+        "elapsed_nanoseconds": 759413316,
+        "final": {
+          "checkpoint": "final",
+          "elapsed_nanoseconds": 759388658,
+          "heap_alloc": 3939792,
+          "heap_inuse": 6037504,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 393632,
+            "Closed": true,
+            "CurrentOverflow": false,
+            "Enforcing": true,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 68719476736,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 22996304272,
+            "PeakActiveWorkItems": 3,
+            "PeakEntries": 3,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 7814853504,
+            "PeakResidentOwners": 12,
+            "PeakTotalBytes": 30837495472,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26337696,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 27357184
+        },
+        "fixture_sha256": "2612b455bfa7bb4e0b3d352c90d5067d3492318120d0e1245775d87c35cf682c",
+        "heap_alloc_peak": 7115640,
+        "heap_inuse_peak": 8650752,
+        "operation_count": 49,
+        "outcomes": {
+          "success": 49
+        },
+        "p95_nanoseconds": 131713,
+        "parameters": {
+          "adapter_streams": 3,
+          "capacity_bytes": 68719476736,
+          "consumer_pause_ms": 100,
+          "enforcing": true,
+          "expected_outcomes": {
+            "success": 49
+          },
+          "fixture_order": "first(header,block,receipts),second(header,block,receipts),chainId,unsubscribe-result",
+          "fixture_sha256": [
+            "2e92a666d1e27261574ae080ca1965751e7a6acc5540a323369a43762656428c",
+            "f8b3b46c57a2f5b895dd4fa40a08f4d709fdf59b99655d81e38cf47dfd8b6baf",
+            "cb8a08d4c79924852e825242736fc8de211843acd6d1fbecbb43765125c966bc",
+            "436d3f1cedc0b95a646377bdb6280cde07da86860d8b0f9e4fce371b6dc4a82b",
+            "dd7cdc17aa782eb0bb10e01039a930f22e80b7cd988561dd867137a82170f8d9",
+            "b450015ccab6e494af8c1d5064d8e6eb8a0ae3febd5ff9ad1bfa27d287ed18fe"
+          ],
+          "load": "six-live-streams-with-consumer-pause",
+          "logs_per_block": 16,
+          "n": 3,
+          "native_streams": 3,
+          "push_schedule": "serial-by-stream-three-sources",
+          "recorded_operations": "1 Sample + 6 Subscribe + 6 native Next + 36 adapter channel receives",
+          "rounds": 2,
+          "total_operations": 49,
+          "transactions_per_block": 16
+        },
+        "resource_rejection_rate": 0,
+        "rss_peak": 29683712,
+        "sample_count": 361
+      },
+      "timed_out": false,
+      "wall_seconds": 0.9670433579885866
+    },
+    {
+      "case": "http-n1-k4-observe-slow",
+      "errors": [],
+      "exit_code": 0,
+      "log": "http-n1-k4-observe-slow-r1.log",
+      "passed": true,
+      "raw_report": "http-n1-k4-observe-slow-r1.json",
+      "repetition": 1,
+      "report": {
+        "actual_interval_max_nanoseconds": 2889905,
+        "actual_interval_mean_nanoseconds": 1952842,
+        "actual_interval_min_nanoseconds": 40791,
+        "baseline": {
+          "checkpoint": "baseline",
+          "elapsed_nanoseconds": 465399,
+          "heap_alloc": 1868544,
+          "heap_inuse": 2949120,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 487664,
+            "Closed": false,
+            "CurrentOverflow": false,
+            "Enforcing": false,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 0,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 0,
+            "PeakActiveWorkItems": 0,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 0,
+            "PeakResidentOwners": 0,
+            "PeakTotalBytes": 26431728,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26431728,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 23097344
+        },
+        "configured_interval_nanoseconds": 2000000,
+        "elapsed_nanoseconds": 264112626,
+        "final": {
+          "checkpoint": "final",
+          "elapsed_nanoseconds": 264099173,
+          "heap_alloc": 2452088,
+          "heap_inuse": 3481600,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 487664,
+            "Closed": true,
+            "CurrentOverflow": false,
+            "Enforcing": false,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 0,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 1351286240,
+            "PeakActiveWorkItems": 6,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 4,
+            "PeakResidentBytes": 0,
+            "PeakResidentOwners": 0,
+            "PeakTotalBytes": 1377717968,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26431728,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 21291008
+        },
+        "fixture_sha256": "786e7d10d33e5efcfcd1582768f3fcbc85b342148989cdf01a50e7ae5d104a05",
+        "heap_alloc_peak": 2452088,
+        "heap_inuse_peak": 3481600,
+        "operation_count": 4,
+        "outcomes": {
+          "success": 4
+        },
+        "p95_nanoseconds": 263193729,
+        "parameters": {
+          "body_delay_ms": 120,
+          "canceled_calls": 0,
+          "capacity_bytes": 0,
+          "expected_outcomes": {
+            "success": 4
+          },
+          "k": 4,
+          "load": "one simultaneous bounded burst",
+          "n": 1,
+          "total": 4
+        },
+        "resource_rejection_rate": 0,
+        "rss_peak": 23699456,
+        "sample_count": 136
+      },
+      "timed_out": false,
+      "wall_seconds": 0.4651923019991955
+    },
+    {
+      "case": "http-n3-k24-enforce-admission",
+      "errors": [],
+      "exit_code": 0,
+      "log": "http-n3-k24-enforce-admission-r1.log",
+      "passed": true,
+      "raw_report": "http-n3-k24-enforce-admission-r1.json",
+      "repetition": 1,
+      "report": {
+        "actual_interval_max_nanoseconds": 2989404,
+        "actual_interval_mean_nanoseconds": 1861247,
+        "actual_interval_min_nanoseconds": 28554,
+        "baseline": {
+          "checkpoint": "baseline",
+          "elapsed_nanoseconds": 453979,
+          "heap_alloc": 2094632,
+          "heap_inuse": 3375104,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 825296,
+            "Closed": false,
+            "CurrentOverflow": false,
+            "Enforcing": true,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 991116896,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 0,
+            "PeakActiveWorkItems": 0,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 0,
+            "PeakResidentOwners": 0,
+            "PeakTotalBytes": 26769360,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26769360,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 23773184
+        },
+        "configured_interval_nanoseconds": 2000000,
+        "elapsed_nanoseconds": 138204845,
+        "final": {
+          "checkpoint": "final",
+          "elapsed_nanoseconds": 138186323,
+          "heap_alloc": 2283336,
+          "heap_inuse": 3612672,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 825296,
+            "Closed": true,
+            "CurrentOverflow": false,
+            "Enforcing": true,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 991116896,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 964347536,
+            "PeakActiveWorkItems": 2,
+            "PeakEntries": 8,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 0,
+            "PeakResidentOwners": 0,
+            "PeakTotalBytes": 991116896,
+            "PeakWaiters": 6,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 16,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26769360,
+            "WaitCount": 6,
+            "WaitNanosecondsMax": 117389476,
+            "WaitNanosecondsTotal": 415447319,
+            "Waiters": 0
+          },
+          "rss": 22564864
+        },
+        "fixture_sha256": "e18a433bd5d72185269297381d1413fd4e68e79a673ab8d465837aae83f2bcf7",
+        "heap_alloc_peak": 3029536,
+        "heap_inuse_peak": 4161536,
+        "operation_count": 24,
+        "outcomes": {
+          "resource-rejection": 16,
+          "success": 8
+        },
+        "p95_nanoseconds": 117399318,
+        "parameters": {
+          "capacity_bytes": 991116896,
+          "code_reference": "pending source-local selection; no corroborated historical reference",
+          "expected_outcomes": {
+            "resource-rejection": 16,
+            "success": 8
+          },
+          "expected_queue_peak": 6,
+          "k": 24,
+          "load": "staged burst: 2 fast active, 6 ordinary queued, 16 ordinary rejected",
+          "n": 3,
+          "public_probe_dynamic_bytes": 947450184,
+          "public_probe_fixed_bytes": 26769360,
+          "public_probe_small_bytes": 16897352,
+          "queue_rejection_note": "default same-class entry limit equals queue limit and is checked first; queue-full rejection is dominated",
+          "total": 24
+        },
+        "resource_rejection_rate": 0.6666666666666666,
+        "rss_peak": 23846912,
+        "sample_count": 75
+      },
+      "timed_out": false,
+      "wall_seconds": 0.36507038099807687
+    },
+    {
+      "case": "http-n3-k24-enforce-admission",
+      "errors": [],
+      "exit_code": 0,
+      "log": "http-n3-k24-enforce-admission-r2.log",
+      "passed": true,
+      "raw_report": "http-n3-k24-enforce-admission-r2.json",
+      "repetition": 2,
+      "report": {
+        "actual_interval_max_nanoseconds": 3090276,
+        "actual_interval_mean_nanoseconds": 1860740,
+        "actual_interval_min_nanoseconds": 24620,
+        "baseline": {
+          "checkpoint": "baseline",
+          "elapsed_nanoseconds": 396508,
+          "heap_alloc": 2079848,
+          "heap_inuse": 3268608,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 825296,
+            "Closed": false,
+            "CurrentOverflow": false,
+            "Enforcing": true,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 991116896,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 0,
+            "PeakActiveWorkItems": 0,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 0,
+            "PeakResidentOwners": 0,
+            "PeakTotalBytes": 26769360,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26769360,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 23629824
+        },
+        "configured_interval_nanoseconds": 2000000,
+        "elapsed_nanoseconds": 139969799,
+        "final": {
+          "checkpoint": "final",
+          "elapsed_nanoseconds": 139952046,
+          "heap_alloc": 2176040,
+          "heap_inuse": 3481600,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 825296,
+            "Closed": true,
+            "CurrentOverflow": false,
+            "Enforcing": true,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 991116896,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 964347536,
+            "PeakActiveWorkItems": 2,
+            "PeakEntries": 8,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 0,
+            "PeakResidentOwners": 0,
+            "PeakTotalBytes": 991116896,
+            "PeakWaiters": 6,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 16,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26769360,
+            "WaitCount": 6,
+            "WaitNanosecondsMax": 117821803,
+            "WaitNanosecondsTotal": 418387713,
+            "Waiters": 0
+          },
+          "rss": 22671360
+        },
+        "fixture_sha256": "e18a433bd5d72185269297381d1413fd4e68e79a673ab8d465837aae83f2bcf7",
+        "heap_alloc_peak": 3189240,
+        "heap_inuse_peak": 4227072,
+        "operation_count": 24,
+        "outcomes": {
+          "resource-rejection": 16,
+          "success": 8
+        },
+        "p95_nanoseconds": 117835476,
+        "parameters": {
+          "capacity_bytes": 991116896,
+          "code_reference": "pending source-local selection; no corroborated historical reference",
+          "expected_outcomes": {
+            "resource-rejection": 16,
+            "success": 8
+          },
+          "expected_queue_peak": 6,
+          "k": 24,
+          "load": "staged burst: 2 fast active, 6 ordinary queued, 16 ordinary rejected",
+          "n": 3,
+          "public_probe_dynamic_bytes": 947450184,
+          "public_probe_fixed_bytes": 26769360,
+          "public_probe_small_bytes": 16897352,
+          "queue_rejection_note": "default same-class entry limit equals queue limit and is checked first; queue-full rejection is dominated",
+          "total": 24
+        },
+        "resource_rejection_rate": 0.6666666666666666,
+        "rss_peak": 23711744,
+        "sample_count": 76
+      },
+      "timed_out": false,
+      "wall_seconds": 0.3653726909979014
+    },
+    {
+      "case": "http-n5-k1-enforce-slow",
+      "errors": [],
+      "exit_code": 0,
+      "log": "http-n5-k1-enforce-slow-r1.log",
+      "passed": true,
+      "raw_report": "http-n5-k1-enforce-slow-r1.json",
+      "repetition": 1,
+      "report": {
+        "actual_interval_max_nanoseconds": 2696340,
+        "actual_interval_mean_nanoseconds": 1882746,
+        "actual_interval_min_nanoseconds": 37715,
+        "baseline": {
+          "checkpoint": "baseline",
+          "elapsed_nanoseconds": 291833,
+          "heap_alloc": 2092640,
+          "heap_inuse": 3317760,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 1162928,
+            "Closed": false,
+            "CurrentOverflow": false,
+            "Enforcing": true,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 68719476736,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 0,
+            "PeakActiveWorkItems": 0,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 0,
+            "PeakResidentOwners": 0,
+            "PeakTotalBytes": 27106992,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 27106992,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 22982656
+        },
+        "configured_interval_nanoseconds": 2000000,
+        "elapsed_nanoseconds": 122686635,
+        "final": {
+          "checkpoint": "final",
+          "elapsed_nanoseconds": 122670348,
+          "heap_alloc": 2973616,
+          "heap_inuse": 4153344,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 1162928,
+            "Closed": true,
+            "CurrentOverflow": false,
+            "Enforcing": true,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 68719476736,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 27306776,
+            "PeakActiveWorkItems": 1,
+            "PeakEntries": 1,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 0,
+            "PeakResidentOwners": 0,
+            "PeakTotalBytes": 54413768,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 27106992,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 22106112
+        },
+        "fixture_sha256": "786e7d10d33e5efcfcd1582768f3fcbc85b342148989cdf01a50e7ae5d104a05",
+        "heap_alloc_peak": 2973616,
+        "heap_inuse_peak": 4153344,
+        "operation_count": 1,
+        "outcomes": {
+          "success": 1
+        },
+        "p95_nanoseconds": 121953395,
+        "parameters": {
+          "body_delay_ms": 120,
+          "canceled_calls": 0,
+          "capacity_bytes": 68719476736,
+          "expected_outcomes": {
+            "success": 1
+          },
+          "k": 1,
+          "load": "one simultaneous bounded burst",
+          "n": 5,
+          "total": 1
+        },
+        "resource_rejection_rate": 0,
+        "rss_peak": 22982656,
+        "sample_count": 66
+      },
+      "timed_out": false,
+      "wall_seconds": 0.31488319499476347
+    },
+    {
+      "case": "http-n5-k12-observe-cancel",
+      "errors": [],
+      "exit_code": 0,
+      "log": "http-n5-k12-observe-cancel-r1.log",
+      "passed": true,
+      "raw_report": "http-n5-k12-observe-cancel-r1.json",
+      "repetition": 1,
+      "report": {
+        "actual_interval_max_nanoseconds": 2990165,
+        "actual_interval_mean_nanoseconds": 1956494,
+        "actual_interval_min_nanoseconds": 25092,
+        "baseline": {
+          "checkpoint": "baseline",
+          "elapsed_nanoseconds": 619610,
+          "heap_alloc": 1889328,
+          "heap_inuse": 3014656,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 1162928,
+            "Closed": false,
+            "CurrentOverflow": false,
+            "Enforcing": false,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 0,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 0,
+            "PeakActiveWorkItems": 0,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 0,
+            "PeakResidentOwners": 0,
+            "PeakTotalBytes": 27106992,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 27106992,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 23310336
+        },
+        "configured_interval_nanoseconds": 2000000,
+        "elapsed_nanoseconds": 284326473,
+        "final": {
+          "checkpoint": "final",
+          "elapsed_nanoseconds": 284311383,
+          "heap_alloc": 3328344,
+          "heap_inuse": 4481024,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 1162928,
+            "Closed": true,
+            "CurrentOverflow": false,
+            "Enforcing": false,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 0,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 6785271072,
+            "PeakActiveWorkItems": 22,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 12,
+            "PeakResidentBytes": 0,
+            "PeakResidentOwners": 0,
+            "PeakTotalBytes": 6812378064,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 27106992,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 23040000
+        },
+        "fixture_sha256": "786e7d10d33e5efcfcd1582768f3fcbc85b342148989cdf01a50e7ae5d104a05",
+        "heap_alloc_peak": 3353504,
+        "heap_inuse_peak": 4481024,
+        "operation_count": 12,
+        "outcomes": {
+          "canceled": 8,
+          "success": 4
+        },
+        "p95_nanoseconds": 283005519,
+        "parameters": {
+          "body_delay_ms": 120,
+          "canceled_calls": 8,
+          "capacity_bytes": 0,
+          "expected_outcomes": {
+            "canceled": 8,
+            "success": 4
+          },
+          "k": 12,
+          "load": "one simultaneous bounded burst",
+          "n": 5,
+          "total": 12
+        },
+        "resource_rejection_rate": 0,
+        "rss_peak": 23310336,
+        "sample_count": 146
+      },
+      "timed_out": false,
+      "wall_seconds": 0.46597549300349783
+    },
+    {
+      "case": "ws-n1-observe-fragmented",
+      "errors": [],
+      "exit_code": 0,
+      "log": "ws-n1-observe-fragmented-r1.log",
+      "passed": true,
+      "raw_report": "ws-n1-observe-fragmented-r1.json",
+      "repetition": 1,
+      "report": {
+        "actual_interval_max_nanoseconds": 2947948,
+        "actual_interval_mean_nanoseconds": 1779839,
+        "actual_interval_min_nanoseconds": 31858,
+        "baseline": {
+          "checkpoint": "baseline",
+          "elapsed_nanoseconds": 468690,
+          "heap_alloc": 2139096,
+          "heap_inuse": 3244032,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 343776,
+            "Closed": false,
+            "CurrentOverflow": false,
+            "Enforcing": false,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 0,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 0,
+            "PeakActiveWorkItems": 0,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 0,
+            "PeakResidentOwners": 0,
+            "PeakTotalBytes": 26287840,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26287840,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 23187456
+        },
+        "configured_interval_nanoseconds": 2000000,
+        "elapsed_nanoseconds": 80579222,
+        "final": {
+          "checkpoint": "final",
+          "elapsed_nanoseconds": 80561482,
+          "heap_alloc": 5295536,
+          "heap_inuse": 6406144,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 343776,
+            "Closed": true,
+            "CurrentOverflow": false,
+            "Enforcing": false,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 0,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 493433720,
+            "PeakActiveWorkItems": 1,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 1,
+            "PeakResidentBytes": 486879872,
+            "PeakResidentOwners": 1,
+            "PeakTotalBytes": 1006601432,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26287840,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 26755072
+        },
+        "fixture_sha256": "672616aefb9fef9ed6b6659cac6f64f590ee30efc3eb7e220284c5ab0de1364b",
+        "heap_alloc_peak": 6961904,
+        "heap_inuse_peak": 8044544,
+        "operation_count": 3,
+        "outcomes": {
+          "success": 3
+        },
+        "p95_nanoseconds": 27402579,
+        "parameters": {
+          "capacity_bytes": 0,
+          "error_bytes": 0,
+          "expected_outcomes": {
+            "success": 3
+          },
+          "fragment_bytes": 16384,
+          "fragment_delay_ms": 1,
+          "k": 1,
+          "load": "closed loop",
+          "method": "eth_getCode",
+          "n": 1,
+          "reference": "pending source-local selection; no corroborated historical reference",
+          "result_bytes": 262148,
+          "total": 3
+        },
+        "resource_rejection_rate": 0,
+        "rss_peak": 26755072,
+        "sample_count": 46
+      },
+      "timed_out": false,
+      "wall_seconds": 0.3153656700014835
+    },
+    {
+      "case": "ws-n1-enforce-fragmented",
+      "errors": [],
+      "exit_code": 0,
+      "log": "ws-n1-enforce-fragmented-r1.log",
+      "passed": true,
+      "raw_report": "ws-n1-enforce-fragmented-r1.json",
+      "repetition": 1,
+      "report": {
+        "actual_interval_max_nanoseconds": 2928825,
+        "actual_interval_mean_nanoseconds": 1755345,
+        "actual_interval_min_nanoseconds": 22623,
+        "baseline": {
+          "checkpoint": "baseline",
+          "elapsed_nanoseconds": 368309,
+          "heap_alloc": 2139456,
+          "heap_inuse": 3276800,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 343776,
+            "Closed": false,
+            "CurrentOverflow": false,
+            "Enforcing": true,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 68719476736,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 0,
+            "PeakActiveWorkItems": 0,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 121923200,
+            "PeakResidentOwners": 1,
+            "PeakTotalBytes": 148211040,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 121923200,
+            "ResidentOwners": 1,
+            "TotalBytes": 148211040,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 22765568
+        },
+        "configured_interval_nanoseconds": 2000000,
+        "elapsed_nanoseconds": 81123179,
+        "final": {
+          "checkpoint": "final",
+          "elapsed_nanoseconds": 81114218,
+          "heap_alloc": 5029720,
+          "heap_inuse": 6176768,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 343776,
+            "Closed": true,
+            "CurrentOverflow": false,
+            "Enforcing": true,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 68719476736,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 493433720,
+            "PeakActiveWorkItems": 1,
+            "PeakEntries": 1,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 121923200,
+            "PeakResidentOwners": 1,
+            "PeakTotalBytes": 641644760,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26287840,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 24608768
+        },
+        "fixture_sha256": "672616aefb9fef9ed6b6659cac6f64f590ee30efc3eb7e220284c5ab0de1364b",
+        "heap_alloc_peak": 7046512,
+        "heap_inuse_peak": 8232960,
+        "operation_count": 3,
+        "outcomes": {
+          "success": 3
+        },
+        "p95_nanoseconds": 27063033,
+        "parameters": {
+          "capacity_bytes": 68719476736,
+          "error_bytes": 0,
+          "expected_outcomes": {
+            "success": 3
+          },
+          "fragment_bytes": 16384,
+          "fragment_delay_ms": 1,
+          "k": 1,
+          "load": "closed loop",
+          "method": "eth_getCode",
+          "n": 1,
+          "reference": "pending source-local selection; no corroborated historical reference",
+          "result_bytes": 262148,
+          "total": 3
+        },
+        "resource_rejection_rate": 0,
+        "rss_peak": 26365952,
+        "sample_count": 47
+      },
+      "timed_out": false,
+      "wall_seconds": 0.2652320060005877
+    },
+    {
+      "case": "ws-n1-observe-long-error",
+      "errors": [],
+      "exit_code": 0,
+      "log": "ws-n1-observe-long-error-r1.log",
+      "passed": true,
+      "raw_report": "ws-n1-observe-long-error-r1.json",
+      "repetition": 1,
+      "report": {
+        "actual_interval_max_nanoseconds": 2906622,
+        "actual_interval_mean_nanoseconds": 1802757,
+        "actual_interval_min_nanoseconds": 35667,
+        "baseline": {
+          "checkpoint": "baseline",
+          "elapsed_nanoseconds": 450783,
+          "heap_alloc": 2139256,
+          "heap_inuse": 3252224,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 343776,
+            "Closed": false,
+            "CurrentOverflow": false,
+            "Enforcing": false,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 0,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 0,
+            "PeakActiveWorkItems": 0,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 0,
+            "PeakResidentOwners": 0,
+            "PeakTotalBytes": 26287840,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26287840,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 23396352
+        },
+        "configured_interval_nanoseconds": 2000000,
+        "elapsed_nanoseconds": 97809956,
+        "final": {
+          "checkpoint": "final",
+          "elapsed_nanoseconds": 97799701,
+          "heap_alloc": 3351568,
+          "heap_inuse": 4456448,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 343776,
+            "Closed": true,
+            "CurrentOverflow": false,
+            "Enforcing": false,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 0,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 2260856,
+            "PeakActiveWorkItems": 1,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 1,
+            "PeakResidentBytes": 486879872,
+            "PeakResidentOwners": 1,
+            "PeakTotalBytes": 515428568,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26287840,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 26304512
+        },
+        "fixture_sha256": "c4284c7364638a1c17670c8e6a54d167875ed043d38ce92ea659838413c99427",
+        "heap_alloc_peak": 6795304,
+        "heap_inuse_peak": 7872512,
+        "operation_count": 3,
+        "outcomes": {
+          "other-error": 3
+        },
+        "p95_nanoseconds": 54122715,
+        "parameters": {
+          "api_result": "ErrNoValidResponse; provider protocol error retained in Decision.Sources[0].Answer.Cause",
+          "capacity_bytes": 0,
+          "error_bytes": 262203,
+          "expected_outcomes": {
+            "other-error": 3
+          },
+          "k": 1,
+          "load": "closed loop",
+          "method": "eth_chainId",
+          "n": 1,
+          "provider_protocol_error": {
+            "code": -32000,
+            "data_bytes": 262144,
+            "message": "measurement rejection",
+            "raw_data_bytes": 262146
+          },
+          "result_bytes": 0,
+          "total": 3
+        },
+        "resource_rejection_rate": 0,
+        "rss_peak": 26304512,
+        "sample_count": 55
+      },
+      "timed_out": false,
+      "wall_seconds": 0.34297501599940006
+    },
+    {
+      "case": "ws-n1-enforce-long-error",
+      "errors": [],
+      "exit_code": 0,
+      "log": "ws-n1-enforce-long-error-r1.log",
+      "passed": true,
+      "raw_report": "ws-n1-enforce-long-error-r1.json",
+      "repetition": 1,
+      "report": {
+        "actual_interval_max_nanoseconds": 4384363,
+        "actual_interval_mean_nanoseconds": 1670645,
+        "actual_interval_min_nanoseconds": 21876,
+        "baseline": {
+          "checkpoint": "baseline",
+          "elapsed_nanoseconds": 386553,
+          "heap_alloc": 2140368,
+          "heap_inuse": 3301376,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 343776,
+            "Closed": false,
+            "CurrentOverflow": false,
+            "Enforcing": true,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 68719476736,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 0,
+            "PeakActiveWorkItems": 0,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 121923200,
+            "PeakResidentOwners": 1,
+            "PeakTotalBytes": 148211040,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 121923200,
+            "ResidentOwners": 1,
+            "TotalBytes": 148211040,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 22880256
+        },
+        "configured_interval_nanoseconds": 2000000,
+        "elapsed_nanoseconds": 45503678,
+        "final": {
+          "checkpoint": "final",
+          "elapsed_nanoseconds": 45493987,
+          "heap_alloc": 5429680,
+          "heap_inuse": 6610944,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 343776,
+            "Closed": true,
+            "CurrentOverflow": false,
+            "Enforcing": true,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 68719476736,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 2260856,
+            "PeakActiveWorkItems": 1,
+            "PeakEntries": 1,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 121923200,
+            "PeakResidentOwners": 1,
+            "PeakTotalBytes": 150471896,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26287840,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 24444928
+        },
+        "fixture_sha256": "c4284c7364638a1c17670c8e6a54d167875ed043d38ce92ea659838413c99427",
+        "heap_alloc_peak": 5545416,
+        "heap_inuse_peak": 6742016,
+        "operation_count": 3,
+        "outcomes": {
+          "resource-rejection": 3
+        },
+        "p95_nanoseconds": 21006525,
+        "parameters": {
+          "api_result": "ErrMemoryBudget from the local method response cap",
+          "capacity_bytes": 68719476736,
+          "error_bytes": 262203,
+          "expected_outcomes": {
+            "resource-rejection": 3
+          },
+          "k": 1,
+          "load": "closed loop",
+          "method": "eth_chainId",
+          "n": 1,
+          "provider_protocol_error": {
+            "code": -32000,
+            "data_bytes": 262144,
+            "message": "measurement rejection",
+            "raw_data_bytes": 262146
+          },
+          "result_bytes": 0,
+          "total": 3
+        },
+        "resource_rejection_rate": 1,
+        "rss_peak": 24444928,
+        "sample_count": 28
+      },
+      "timed_out": false,
+      "wall_seconds": 0.21494583399908151
+    },
+    {
+      "case": "ws-n1-observe-long-path",
+      "errors": [],
+      "exit_code": 0,
+      "log": "ws-n1-observe-long-path-r1.log",
+      "passed": true,
+      "raw_report": "ws-n1-observe-long-path-r1.json",
+      "repetition": 1,
+      "report": {
+        "actual_interval_max_nanoseconds": 2786465,
+        "actual_interval_mean_nanoseconds": 1592556,
+        "actual_interval_min_nanoseconds": 28400,
+        "baseline": {
+          "checkpoint": "baseline",
+          "elapsed_nanoseconds": 477053,
+          "heap_alloc": 2206056,
+          "heap_inuse": 3473408,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 343776,
+            "Closed": false,
+            "CurrentOverflow": false,
+            "Enforcing": false,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 0,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 0,
+            "PeakActiveWorkItems": 0,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 0,
+            "PeakEvidenceOwners": 0,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 0,
+            "PeakResidentBytes": 0,
+            "PeakResidentOwners": 0,
+            "PeakTotalBytes": 26287840,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26287840,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 23314432
+        },
+        "configured_interval_nanoseconds": 2000000,
+        "elapsed_nanoseconds": 43485574,
+        "final": {
+          "checkpoint": "final",
+          "elapsed_nanoseconds": 43476089,
+          "heap_alloc": 2308584,
+          "heap_inuse": 3653632,
+          "memory": {
+            "ActiveBytes": 0,
+            "ActiveWorkItems": 0,
+            "BaselineBytes": 343776,
+            "Closed": true,
+            "CurrentOverflow": false,
+            "Enforcing": false,
+            "Entries": 0,
+            "EverOverflow": false,
+            "EvidenceActiveBytes": 0,
+            "EvidenceBytes": 25944064,
+            "EvidenceDeclaredBytes": 25944064,
+            "EvidenceOwners": 0,
+            "Incomplete": true,
+            "LimitBytes": 0,
+            "LocalActivities": 0,
+            "Nominal": true,
+            "ObservedRoots": 0,
+            "PeakActiveBytes": 5499335544,
+            "PeakActiveWorkItems": 1,
+            "PeakEntries": 0,
+            "PeakEvidenceActiveBytes": 10809344,
+            "PeakEvidenceOwners": 1,
+            "PeakLocalActivities": 0,
+            "PeakObservedRoots": 1,
+            "PeakResidentBytes": 486879872,
+            "PeakResidentOwners": 1,
+            "PeakTotalBytes": 6012503256,
+            "PeakWaiters": 0,
+            "RejectedCapacity": 0,
+            "RejectedEntries": 0,
+            "RejectedQueue": 0,
+            "RejectedResident": 0,
+            "RejectedShape": 0,
+            "RejectedWaitTimeout": 0,
+            "ResidentBytes": 0,
+            "ResidentOwners": 0,
+            "TotalBytes": 26287840,
+            "WaitCount": 0,
+            "WaitNanosecondsMax": 0,
+            "WaitNanosecondsTotal": 0,
+            "Waiters": 0
+          },
+          "rss": 22945792
+        },
+        "fixture_sha256": "6ebbc057a38b30347667760dd4d714ab7476f2814026f80522b97cdabda2d3a9",
+        "heap_alloc_peak": 3614632,
+        "heap_inuse_peak": 4866048,
+        "operation_count": 3,
+        "outcomes": {
+          "success": 3
+        },
+        "p95_nanoseconds": 20921808,
+        "parameters": {
+          "capacity_bytes": 0,
+          "captured_path_limit_bytes": 4096,
+          "error_bytes": 0,
+          "expected_outcomes": {
+            "success": 3
+          },
+          "k": 1,
+          "load": "closed loop",
+          "method": "eth_feeHistory",
+          "n": 1,
+          "path_scope": "source-evidence top-level provider field, not official schema or full diagnostics",
+          "provider_key_bytes": 16384,
+          "reference": "pending source-local selection; no corroborated historical reference",
+          "result_bytes": 16461,
+          "total": 3
+        },
+        "resource_rejection_rate": 0,
+        "rss_peak": 24178688,
+        "sample_count": 28
+      },
+      "timed_out": false,
+      "wall_seconds": 0.23259620100725442
+    }
+  ],
+  "schema_version": 1,
+  "scope": "isolated whole-process samples; includes fixture, server and sampler; nominal reservations are not heap/RSS bounds; small-sample p95 is descriptive",
+  "selected_cases": [
+    "block-native-n1-k1-observe-same",
+    "block-adapter-n3-k1-enforce-same",
+    "block-native-n3-k2-enforce-distinct",
+    "block-adapter-n5-k2-observe-distinct",
+    "subscriptions-n3-observe",
+    "subscriptions-n3-enforce",
+    "http-n1-k4-observe-slow",
+    "http-n3-k24-enforce-admission",
+    "http-n5-k1-enforce-slow",
+    "http-n5-k12-observe-cancel",
+    "ws-n1-observe-fragmented",
+    "ws-n1-enforce-fragmented",
+    "ws-n1-observe-long-error",
+    "ws-n1-enforce-long-error",
+    "ws-n1-observe-long-path"
+  ],
+  "test_binary_sha256": "6e6686256453bb6289f87a58e730ed58c2b461790f017160eabb3cc2b5366eaa"
+}
