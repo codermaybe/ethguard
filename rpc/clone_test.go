@@ -54,11 +54,11 @@ func TestDecisionCloneIsolatesNestedMaterial(t *testing.T) {
 	clone.Value[2] = 'b' // {"a":1} -> {"b":1}; catches a shared backing array
 	clone.Provenance[7] = 'f'
 	clone.Revert.Message = "mutated"
-	clone.Extensions.Fields[0].Value = json.RawMessage(`"mutated"`)
+	clone.Extensions.Fields[0].Value[1] = 'y'
 	clone.Extensions.Fields[0].Sources[0].Name = "mutated"
-	clone.Diagnostics.Residuals[0].Value = json.RawMessage(`9`)
+	clone.Diagnostics.Residuals[0].Value[0] = '9'
 	clone.Diagnostics.Residuals[0].Sources[0].Name = "mutated"
-	clone.Diagnostics.Conflicts[0].Values[0].Value = json.RawMessage(`9`)
+	clone.Diagnostics.Conflicts[0].Values[0].Value[0] = '9'
 	clone.Diagnostics.Conflicts[0].Values[0].Sources[0].Name = "mutated"
 	clone.Dimensions[0].Support[0].Name = "mutated"
 	clone.Dimensions[0].Abstain[0].Name = "mutated"
