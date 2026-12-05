@@ -12,6 +12,7 @@ import (
 	"github.com/codermaybe/ethguard/ethapi"
 	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
 	"github.com/codermaybe/ethguard/internal/protocol"
+	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -46,6 +47,7 @@ type ContentAudit struct {
 	Reason                       ContentReason
 	At                           int64
 }
+
 type contentTerminalError struct {
 	Cause        error
 	CommittedTip AnchorNode
@@ -57,6 +59,7 @@ type contentTerminalError struct {
 func (e *contentTerminalError) Error() string {
 	return fmt.Sprintf("content subscription terminated: %v", e.Cause)
 }
+
 func (e *contentTerminalError) Unwrap() error { return e.Cause }
 
 type queuedContentEvent[E any] struct {
@@ -110,6 +113,7 @@ type contentAuditEntry struct {
 	release func()
 	next    *contentAuditEntry
 }
+
 type contentRequest struct {
 	supplier     ObjectSupplier
 	kind         ContentRequestKind
@@ -126,6 +130,7 @@ func newContentSubscription[E any](owner, setup context.Context, sources []Sourc
 func newContentSubscriptionWithResources[E any](owner, setup context.Context, sources []Source, headPolicy HeadSubscriptionPolicy, memory uint64, concurrency int, extra uint64, mode rpc.CorroborationMode, response uint64, resources Resources, dropInput func()) (*contentSubscription[E], error) {
 	return newContentSubscriptionObserved[E](owner, setup, sources, headPolicy, memory, concurrency, extra, mode, response, resources, dropInput, nil)
 }
+
 func newContentSubscriptionObserved[E any](owner, setup context.Context, sources []Source, headPolicy HeadSubscriptionPolicy, memory uint64, concurrency int, extra uint64, mode rpc.CorroborationMode, response uint64, resources Resources, dropInput func(), observation *MemoryObservationOptions) (*contentSubscription[E], error) {
 	if err := setup.Err(); err != nil {
 		return nil, err
@@ -209,7 +214,9 @@ func newContentSubscriptionObserved[E any](owner, setup context.Context, sources
 	constructed = true
 	return s, nil
 }
+
 func (s *contentSubscription[E]) Basis() EvidenceBasis { return s.head.Basis() }
+
 func (s *contentSubscription[E]) CommittedTip() (AnchorNode, uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -228,6 +235,7 @@ func (s *contentSubscription[E]) joinWork() {
 	s.fixedRelease()
 	s.fixedRelease = nil
 }
+
 func releaseContentOwnership(releases []func()) {
 	for _, release := range releases {
 		if release != nil {
@@ -235,6 +243,7 @@ func releaseContentOwnership(releases []func()) {
 		}
 	}
 }
+
 func (s *contentSubscription[E]) signal() {
 	select {
 	case s.notify <- struct{}{}:
@@ -279,6 +288,7 @@ func (s *contentSubscription[E]) TerminalError() error {
 	defer s.mu.Unlock()
 	return s.terminalCause
 }
+
 func (s *contentSubscription[E]) markTerminatedLocked(err error) {
 	s.terminalOnce.Do(func() {
 		s.terminalCause = stableTerminalCause(err)
@@ -286,6 +296,7 @@ func (s *contentSubscription[E]) markTerminatedLocked(err error) {
 		close(s.terminated)
 	})
 }
+
 func (s *contentSubscription[E]) Close() error {
 	s.abort()
 	// Join only the in-flight ownership transfer. Cleanup waits below must
@@ -439,6 +450,7 @@ func (s *contentSubscription[E]) publish(event E, base, version uint64, tip Anch
 	s.signal()
 	return nil
 }
+
 func (s *contentSubscription[E]) finish(err error, audit AuditRange, content []ContentAudit, releases []func()) {
 	s.mu.Lock()
 	if s.closed {
@@ -494,11 +506,36 @@ func (s *contentSubscription[E]) commitResourceFailure(parent, request context.C
 	}
 	return err
 }
+
 func (s *contentSubscription[E]) pendingResource() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.resourceCause
 }
+
+func contentReason(err error, otherwise ContentReason) ContentReason {
+	if memoryFailure(err) {
+		return ContentRequestFailure
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return ContentRequestTimeout
+	}
+	if errors.Is(err, context.Canceled) {
+		return ContentRequestCanceled
+	}
+	if errors.Is(err, ErrEpochStale) || errors.Is(err, ErrEpochClosed) {
+		return ContentStaleEpoch
+	}
+	if errors.Is(err, transport.ErrBodyTooLarge) {
+		return ContentResponseTooLarge
+	}
+	return otherwise
+}
+
+func fatalContentError(err error) bool {
+	return memoryFailure(err) || errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrInvalidOutcome)
+}
+
 func (s *contentSubscription[E]) appendAuditLocked(request *contentRequest, reason ContentReason) {
 	if request.auditRelease == nil {
 		return
@@ -513,6 +550,7 @@ func (s *contentSubscription[E]) appendAuditLocked(request *contentRequest, reas
 	}
 	s.auditLast = entry
 }
+
 func (s *contentSubscription[E]) takeAuditLocked(releases []func()) ([]ContentAudit, []func()) {
 	var out []ContentAudit
 	for entry := s.auditFirst; entry != nil; entry = entry.next {
@@ -522,6 +560,7 @@ func (s *contentSubscription[E]) takeAuditLocked(releases []func()) ([]ContentAu
 	s.auditFirst, s.auditLast = nil, nil
 	return out, releases
 }
+
 func (s *contentSubscription[E]) dropAuditLocked() {
 	for entry := s.auditFirst; entry != nil; entry = entry.next {
 		entry.release()
@@ -585,6 +624,7 @@ type contentOwnership struct {
 }
 
 func (h *contentOwnership) add() { h.mu.Lock(); h.refs++; h.mu.Unlock() }
+
 func (h *contentOwnership) drop() {
 	h.mu.Lock()
 	h.refs--

@@ -2,6 +2,7 @@ package subscription
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -9,7 +10,11 @@ import (
 	"time"
 )
 
+// Status observes progress and terminal causes without retaining stream payload
+// or audit ownership. Delivery and cleanup remain with the subscription owner.
+
 const statusHistoryLimit = 32
+
 const subscriptionWarningFloor = 30 * time.Second
 
 // ErrorSummary never retains the original error or its attached evidence.
@@ -413,4 +418,91 @@ func (t *StatusTracker) flushSubscriptionStatus(now time.Time) {
 			t.logger.LogAttrs(ctx, level, message, slog.String("subscription", state.ID), slog.String("method", state.Method), slog.String("phase", entry.phase), slog.String("stage", state.Stall.Stage), slog.String("detail", state.Stall.Detail), slog.Int("support", state.Support), slog.Int("required", state.Required), slog.Any("core_error", state.CoreErr), slog.Any("adapter_error", state.AdapterErr))
 		}()
 	}
+}
+
+// Progress is a small observation of work already performed by a subscription.
+// It carries no payload, source response, or retained audit. The injected
+// observer only updates memory and must not call users, perform I/O, or reenter
+// the subscription. It may be invoked while the owner serializes its state.
+type Progress struct {
+	Stage    string
+	At       time.Time
+	Block    AnchorNode
+	Version  uint64
+	Support  int
+	Required int
+	Basis    int
+	Error    error
+}
+
+type progressObserver struct {
+	id     string
+	record func(Progress)
+}
+
+type progressContextKey struct{}
+
+// WithProgress attaches an internal observer to setup. The stream retains only
+// this small observer, never the construction context's cancellation lifetime.
+func WithProgress(ctx context.Context, id string, record func(Progress)) context.Context {
+	return context.WithValue(ctx, progressContextKey{}, progressObserver{id, record})
+}
+
+func observerFrom(ctx context.Context) progressObserver {
+	observer, _ := ctx.Value(progressContextKey{}).(progressObserver)
+	return observer
+}
+
+func (o progressObserver) report(p Progress) {
+	if o.record != nil {
+		if p.At.IsZero() {
+			p.At = time.Now()
+		}
+		o.record(p)
+	}
+}
+
+// ID identifies this logical stream in its owner's status snapshot.
+func (s *HeadSubscription) ID() string { return s.progress.id }
+
+func (s *contentSubscription[E]) ID() string { return s.progress.id }
+
+// The observation seam retains only a cause. Ownership-bearing audit wrappers
+// continue to belong exclusively to Next and must not survive through this field.
+func stableTerminalCause(err error) error {
+	out, _ := stripTerminalOwnership(err)
+	return out
+}
+
+func stripTerminalOwnership(err error) (error, bool) {
+	switch e := err.(type) { //nolint:errorlint // Rewrite each node recursively; errors.As would discard joined sibling causes.
+	case *TerminalError:
+		return stableTerminalCause(e.Cause), true
+	case *TransferError:
+		return stableTerminalCause(e.Cause), true
+	case *contentTerminalError:
+		return stableTerminalCause(e.Cause), true
+	case *LogsTerminalError:
+		return stableTerminalCause(e.Cause), true
+	case *ReceiptsTerminalError:
+		return stableTerminalCause(e.Cause), true
+	case interface{ Unwrap() []error }:
+		original := e.Unwrap()
+		cleaned := make([]error, len(original))
+		changed := false
+		for i, child := range original {
+			var c bool
+			cleaned[i], c = stripTerminalOwnership(child)
+			changed = changed || c
+		}
+		if changed {
+			return errors.Join(cleaned...), true
+		}
+	case interface{ Unwrap() error }:
+		child, changed := stripTerminalOwnership(e.Unwrap())
+		if changed {
+			return fmt.Errorf("%s: %w", err.Error(), child), true
+		}
+	}
+	return err, false
 }

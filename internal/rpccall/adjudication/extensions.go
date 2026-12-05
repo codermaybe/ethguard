@@ -128,10 +128,14 @@ func ExtractExtensions(source rpc.SourceRef, raw json.RawMessage, classifier Ext
 
 type extensionHeap []rpc.FieldObservation
 
-func (h extensionHeap) Len() int           { return len(h) }
+func (h extensionHeap) Len() int { return len(h) }
+
 func (h extensionHeap) Less(i, j int) bool { return h[i].Path > h[j].Path }
-func (h extensionHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
-func (h *extensionHeap) Push(v any)        { *h = append(*h, v.(rpc.FieldObservation)) }
+
+func (h extensionHeap) Swap(i, j int) { h[i], h[j] = h[j], h[i] }
+
+func (h *extensionHeap) Push(v any) { *h = append(*h, v.(rpc.FieldObservation)) }
+
 func (h *extensionHeap) Pop() any {
 	old := *h
 	n := len(old) - 1

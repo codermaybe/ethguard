@@ -115,3 +115,61 @@ func validateCorroboration(mode rpc.CorroborationMode, floor int) error {
 	}
 	return nil
 }
+
+// acceptanceCalculator is the internal seam for support thresholds. It keeps
+// the voting-basis arithmetic out of individual resolvers and field
+// aggregation paths. Each call consumes its frozen Corroboration snapshot.
+type acceptanceCalculator struct {
+	floor int
+}
+
+func newAcceptanceCalculator(c Corroboration) acceptanceCalculator {
+	return acceptanceCalculator{floor: c.Floor}
+}
+
+// required returns the support needed for a fixed basis. Every member of the
+// basis counts, including failures and members that were not contacted. A
+// configured floor is an integrity lower bound; strict majority remains the
+// dynamic bound as the basis changes.
+func (a acceptanceCalculator) required(basis int) int {
+	if basis <= 0 {
+		// Keep the historical positive quorum contract for an empty
+		// observation set; callers still receive no fields, while the
+		// generic aggregator does not turn an empty set into an invalid
+		// quorum error.
+		return 1
+	}
+	required := basis/2 + 1
+	if a.floor > required {
+		required = a.floor
+	}
+	return required
+}
+
+func (a acceptanceCalculator) accepts(basis, support int) bool {
+	return basis > 0 && support >= a.required(basis)
+}
+
+// representativeCandidate is one admitted supporter of a winning cluster, in
+// the order the caller captured the voting members. Strict, CallRevert, and
+// Median all hand their winning cluster to firstRepresentative, so the three
+// resolvers pick the same person.
+type representativeCandidate struct {
+	source    rpc.SourceRef
+	value     json.RawMessage
+	evidence  json.RawMessage
+	canonical json.RawMessage
+}
+
+// firstRepresentative returns the first supporter in captured order. Its
+// value is that source's admitted payload and its evidence is that source's
+// own admission evidence, copied so the caller cannot mutate it later. When
+// the first supporter has no evidence the evidence stays empty: a later
+// supporter's evidence is never substituted. The caller must pass a non-empty
+// cluster.
+func firstRepresentative(cluster []representativeCandidate) representativeCandidate {
+	first := cluster[0]
+	first.value = append(json.RawMessage(nil), first.value...)
+	first.evidence = append(json.RawMessage(nil), first.evidence...)
+	return first
+}

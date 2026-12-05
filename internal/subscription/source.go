@@ -25,6 +25,10 @@ type subscriptionUnarySource interface {
 	CallContext(context.Context, string, ...any) (json.RawMessage, error)
 }
 
+type subscriptionResponseSource interface {
+	Call(context.Context, string, ...any) rpc.Response
+}
+
 // snapshotSources admits the fixed capable membership at the entry's membership
 // stage. Source health cannot change this denominator.
 func snapshotSources(load func() ([]Source, error), mode rpc.CorroborationMode) ([]Source, error) {
@@ -36,19 +40,6 @@ func snapshotSources(load func() ([]Source, error), mode rpc.CorroborationMode) 
 		return nil, fmt.Errorf("%w: one subscription-capable source cannot satisfy strict subscription corroboration; configure at least two subscription-capable sources", rpc.ErrInvalidRequest)
 	}
 	return sources, nil
-}
-
-// NewHead captures fixed membership before validating and starting its stream.
-func NewHead(owner, setup context.Context, load func() ([]Source, error), p HeadSubscriptionPolicy, mode rpc.CorroborationMode, resources Resources) (*HeadSubscription, error) {
-	return NewHeadObserved(owner, setup, load, p, mode, resources, nil)
-}
-
-func NewHeadObserved(owner, setup context.Context, load func() ([]Source, error), p HeadSubscriptionPolicy, mode rpc.CorroborationMode, resources Resources, observation *MemoryObservationOptions) (*HeadSubscription, error) {
-	sources, err := snapshotSources(load, mode)
-	if err != nil {
-		return nil, err
-	}
-	return startNewHeadSubscriptionObserved(owner, setup, sources, p, mode, resources, observation)
 }
 
 func waitSubscriptionRetry(stop <-chan struct{}, ctx context.Context, delay time.Duration) bool {

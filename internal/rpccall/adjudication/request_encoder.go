@@ -69,6 +69,7 @@ func (e *boundedRequestEncoder) append(dst, part []byte, limit int) ([]byte, err
 	}
 	return append(dst, part...), nil
 }
+
 func (e *boundedRequestEncoder) raw(raw []byte, limit, depth int) ([]byte, error) {
 	if len(raw) > limit {
 		return nil, requestLimitError()
@@ -104,12 +105,14 @@ func (e *boundedRequestEncoder) raw(raw []byte, limit, depth int) ([]byte, error
 	}
 	return json.Marshal(json.RawMessage(raw))
 }
+
 func (e *boundedRequestEncoder) quoted(text string, limit int) ([]byte, error) {
 	if _, ok := requestStringSize(text, uint64(max(0, limit))); !ok {
 		return nil, requestLimitError()
 	}
 	return json.Marshal(text)
 }
+
 func (e *boundedRequestEncoder) value(v reflect.Value, limit, depth int) ([]byte, error) {
 	if limit < 0 || depth > e.limits.MaxDepth {
 		return nil, requestLimitError()
@@ -485,6 +488,7 @@ func requestStructFields(v reflect.Value, maxItems uint64, maxDepth, metadataByt
 	sort.Slice(selected, func(i, j int) bool { return selected[i].order < selected[j].order })
 	return selected, nil
 }
+
 func requestEmpty(v reflect.Value) bool {
 	switch v.Kind() {
 	case reflect.Array, reflect.Map, reflect.Slice, reflect.String:
@@ -496,7 +500,9 @@ func requestEmpty(v reflect.Value) bool {
 }
 
 var requestMarshalerType = reflect.TypeOf((*json.Marshaler)(nil)).Elem()
+
 var requestTextType = reflect.TypeOf((*encoding.TextMarshaler)(nil)).Elem()
+
 var requestZeroType = reflect.TypeOf((*interface{ IsZero() bool })(nil)).Elem()
 
 func requestZero(v reflect.Value, limit int, scope *ProcessingScope) (bool, error) {
@@ -536,6 +542,7 @@ func requestZero(v reflect.Value, limit int, scope *ProcessingScope) (bool, erro
 	err := scope.Outside(func() error { zero = zeroer.IsZero(); return nil })
 	return zero, err
 }
+
 func requestStringOption(v reflect.Value) bool {
 	if v.Type().Implements(requestMarshalerType) || v.Type().Implements(requestTextType) || v.CanAddr() && (v.Addr().Type().Implements(requestMarshalerType) || v.Addr().Type().Implements(requestTextType)) {
 		return false
@@ -552,6 +559,7 @@ func requestStringOption(v reflect.Value) bool {
 	}
 	return false
 }
+
 func requestArraySpans(raw []byte) [][2]int {
 	var spans [][2]int
 	depth := 0
@@ -636,7 +644,8 @@ func (e *boundedRequestEncoder) params(params []any) ([]byte, error) {
 
 type boundedRequestEncodingError struct{ cause error }
 
-func (boundedRequestEncodingError) Error() string     { return "rpc: request encoding failed" }
+func (boundedRequestEncodingError) Error() string { return "rpc: request encoding failed" }
+
 func (e boundedRequestEncodingError) Unwrap() []error { return []error{rpc.ErrInvalidRequest, e.cause} }
 
 // A text-key callback's returned bytes remain user-owned until this check.

@@ -16,6 +16,56 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
+// Head and content streams prepare complete rounds before production starts.
+// Resident ownership spans retained products; each round lends processing only
+// around pure work and retires after its products have transferred to residency.
+
+func prepareHeadResources(owner, setup context.Context, policy HeadSubscriptionPolicy, sources int, resources Resources) (*AtomicMemoryBudget, PreparedRound, PreparedRound, []func(), error) {
+	budget := NewMemoryBudget(policy.MemoryBytes)
+	if resources == nil {
+		return budget, nil, nil, nil, nil
+	}
+	if err := owner.Err(); err != nil {
+		return nil, nil, nil, nil, err
+	}
+	if policy.MaxMessageBytes > math.MaxInt64 || policy.MaxMessageBytes > (math.MaxUint64-16384)/256 {
+		return nil, nil, nil, nil, ErrMemoryBudget
+	}
+	work, err := resources.Prepare(RoundSpec{Kind: RoundHead, WorkingBytes: policy.MaxMessageBytes*256 + 16384, ResponseLimit: int64(policy.MaxMessageBytes)})
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	control, err := resources.Prepare(RoundSpec{Kind: RoundControl})
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	if work == nil || control == nil || work.Bytes() == 0 || control.Bytes() == 0 || control.ControlBytes() < control.Bytes() {
+		return nil, nil, nil, nil, fmt.Errorf("subscription: invalid prepared resource amounts: %w", rpc.ErrInvalidRequest)
+	}
+	if uint64(sources) > math.MaxUint64/control.ControlBytes() || uint64(sources)*control.ControlBytes() > policy.MemoryBytes {
+		return nil, nil, nil, nil, ErrMemoryBudget
+	}
+	maxRound := max(work.Bytes(), control.Bytes())
+	release, err := resources.AcquireResident(setup, policy.MemoryBytes, maxRound)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	budget.onDrained = release
+	controls := make([]func(), 0, sources)
+	for range sources {
+		held, err := budget.Reserve(control.ControlBytes())
+		if err != nil {
+			for _, release := range controls {
+				release()
+			}
+			budget.retire()
+			return nil, nil, nil, nil, err
+		}
+		controls = append(controls, held)
+	}
+	return budget, work, control, controls, nil
+}
+
 // ContentSpecs is shared by runtime setup and the content owner. Each amount
 // is a complete round, not an increment to a live reservation.
 type ContentSpecs struct{ Head, Fetch, Header, Resolve RoundSpec }
@@ -83,6 +133,7 @@ func (r *preparedHeadResources) Prepare(spec RoundSpec) (PreparedRound, error) {
 	}
 	return nil, rpc.ErrInvalidRequest
 }
+
 func (r *preparedHeadResources) AcquireResident(context.Context, uint64, uint64) (func(), error) {
 	if r.claimed {
 		return nil, rpc.ErrInvalidRequest
@@ -157,6 +208,7 @@ func (s *contentSubscription[E]) beginWork(parent, request context.Context, prep
 	work.round = round
 	return work, nil
 }
+
 func (s *contentSubscription[E]) pureContent(prepared PreparedRound, callback func() error) error {
 	work, err := s.beginWork(s.life, s.life, prepared)
 	if err != nil {
@@ -168,6 +220,7 @@ func (s *contentSubscription[E]) pureContent(prepared PreparedRound, callback fu
 	}
 	return callback()
 }
+
 func (s *contentSubscription[E]) reserveContent(parent, request context.Context, bytes uint64) (func(), error) {
 	if s.rounds == nil {
 		return s.budget.Reserve(bytes)
@@ -192,6 +245,7 @@ func (s *contentSubscription[E]) headTransferBudget() MemoryBudget {
 	}
 	return contentResidentBudget{budget: s.budget, life: s.life}
 }
+
 func (w *contentWork) processing() error {
 	if w.round == nil {
 		return nil
@@ -203,6 +257,7 @@ func (w *contentWork) processing() error {
 	w.scope = scope
 	return err
 }
+
 func (w *contentWork) close() {
 	defer releaseObservation(w.observation)
 	w.scope.Close()
@@ -211,6 +266,7 @@ func (w *contentWork) close() {
 		w.round = nil
 	}
 }
+
 func (w *contentWork) call(source Source, method string, args ...any) rpc.Response {
 	var response rpc.Response
 	err := w.scope.Outside(func() error {
@@ -222,6 +278,7 @@ func (w *contentWork) call(source Source, method string, args ...any) rpc.Respon
 	}
 	return response
 }
+
 func (w *contentWork) caller(source Source) rpc.AdmissionCaller {
 	return func(ctx context.Context, method string, args []any) (json.RawMessage, error) {
 		var response rpc.Response
@@ -232,6 +289,7 @@ func (w *contentWork) caller(source Source) rpc.AdmissionCaller {
 		return response.Answer.Result, nil
 	}
 }
+
 func contentRequestContext(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
 	if timeout > 0 {
 		return context.WithTimeout(parent, timeout)

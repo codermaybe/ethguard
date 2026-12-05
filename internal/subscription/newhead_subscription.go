@@ -1,22 +1,19 @@
 package subscription
 
 import (
-	"bytes"
 	"context"
-	"encoding/hex"
-	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 	"unsafe"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/client/values"
-	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/rpc"
 )
+
+// HeadSubscription owns setup, typed delivery and the completion barrier.
+// Source attempts live in head_sources.go and recovery scheduling in head_recovery.go.
 
 // HeadSubscriptionPolicy has no implicit resource or business-time defaults.
 // MemoryBytes, RetainedNodes and MaxConcurrentRequests must be positive.
@@ -31,6 +28,19 @@ type HeadSubscriptionPolicy struct {
 	MaxRecoveryAttempts                                               uint64
 	Gate                                                              HeadGatePolicy
 }
+
+// DefaultHeadSubscriptionPolicy returns a bounded general-purpose preset. It
+// retains enough topology for a 20-block reorganization and several sources.
+// Manual zero policies remain invalid. Limits bound ownership, not finality.
+func DefaultHeadSubscriptionPolicy() HeadSubscriptionPolicy {
+	return HeadSubscriptionPolicy{
+		MemoryBytes: 32 << 20, RetainedNodes: 128, MaxConcurrentRequests: 4,
+		WireMessages: 64, WireBytes: 1 << 20, MaxMessageBytes: 64 << 10,
+		RequestTimeout: 10 * time.Second, RecoveryTimeout: 2 * time.Minute,
+		AuditTimeout: 2 * time.Minute, RetryDelay: 250 * time.Millisecond,
+	}
+}
+
 type HeadCommittedSample struct {
 	Node          AnchorNode
 	ArrivalSpread time.Duration
@@ -44,12 +54,14 @@ type HeadGatePolicy struct {
 	Initial, Min, Max time.Duration
 	Estimate          func(HeadCommittedSample) time.Duration
 }
+
 type HeadDelivery struct {
 	Node           AnchorNode
 	Header         *ethapi.Header
 	ObjectSupplier ObjectSupplier
 	Tier           EvidenceTier
 }
+
 type HeadPathDelta struct {
 	BaseVersion, NewVersion uint64
 	CommonAncestor          AnchorNode
@@ -58,23 +70,11 @@ type HeadPathDelta struct {
 	PreBirthProof           []AnchorNode
 	Reason                  PathChangeReason
 }
+
 type HeadEvent struct {
 	Path       HeadPathDelta
 	Evaluation EvaluationSnapshot
 	Audit      AuditRange
-}
-type headFetchTarget struct {
-	source Source
-	epoch  SourceEpoch
-}
-type headFetch struct {
-	request      ObjectRequest
-	targets      []headFetchTarget
-	next, active int
-	ctx          context.Context
-	cancel       context.CancelFunc
-	done         bool
-	release      func()
 }
 
 // HeadSubscription owns all work for one stream. Next transfers event ownership;
@@ -164,6 +164,7 @@ func (b headTransferBudget) Reserve(n uint64) (func(), error) {
 	}
 	return b.MemoryBudget.Reserve(2*n + 4096)
 }
+
 func (s *HeadSubscription) nextTyped(ctx context.Context, destination MemoryBudget) (HeadEvent, func(), error) {
 	var out HeadEvent
 	var projected MemoryObservation
@@ -232,6 +233,7 @@ func (s *HeadSubscription) TerminalError() error {
 	defer s.mu.Unlock()
 	return s.terminalCause
 }
+
 func (s *HeadSubscription) abort() {
 	s.mu.Lock()
 	// Publish intentional termination before waking queue consumers. A bridge
@@ -242,6 +244,7 @@ func (s *HeadSubscription) abort() {
 	s.progress.report(Progress{Stage: "head_discarded"})
 	s.mu.Unlock()
 }
+
 func (s *HeadSubscription) Close() error {
 	s.abort()
 	// Join only the in-flight ownership transfer. Cleanup waits below must
@@ -252,10 +255,12 @@ func (s *HeadSubscription) Close() error {
 	<-s.watcherDone
 	return nil
 }
+
 func (s *HeadSubscription) launchLocked(fn func()) {
 	s.wg.Add(1)
 	go func() { defer s.wg.Done(); fn() }()
 }
+
 func (s *HeadSubscription) finishLocked(err error) {
 	if s.stopping {
 		return
@@ -303,6 +308,7 @@ func (s *HeadSubscription) reapWork() {
 	s.budget.retire()
 	close(s.done)
 }
+
 func validateHeadPolicy(p HeadSubscriptionPolicy) error {
 	if p.WireMessages <= 0 || p.MaxMessageBytes == 0 || p.WireBytes < p.MaxMessageBytes || p.MemoryBytes < p.WireBytes {
 		return fmt.Errorf("%w: positive wire limits with message <= wire <= memory required", rpc.ErrInvalidRequest)
@@ -323,6 +329,20 @@ func validateHeadPolicy(p HeadSubscriptionPolicy) error {
 	}
 	return nil
 }
+
+// NewHead captures fixed membership before validating and starting its stream.
+func NewHead(owner, setup context.Context, load func() ([]Source, error), p HeadSubscriptionPolicy, mode rpc.CorroborationMode, resources Resources) (*HeadSubscription, error) {
+	return NewHeadObserved(owner, setup, load, p, mode, resources, nil)
+}
+
+func NewHeadObserved(owner, setup context.Context, load func() ([]Source, error), p HeadSubscriptionPolicy, mode rpc.CorroborationMode, resources Resources, observation *MemoryObservationOptions) (*HeadSubscription, error) {
+	sources, err := snapshotSources(load, mode)
+	if err != nil {
+		return nil, err
+	}
+	return startNewHeadSubscriptionObserved(owner, setup, sources, p, mode, resources, observation)
+}
+
 func startNewHeadSubscription(ownerCtx, setupCtx context.Context, sources []Source, policy HeadSubscriptionPolicy, mode rpc.CorroborationMode) (*HeadSubscription, error) {
 	return startNewHeadSubscriptionWithResources(ownerCtx, setupCtx, sources, policy, mode, nil)
 }
@@ -441,413 +461,6 @@ func headSubscriptionFixedBytes(sources uint64) (uint64, error) {
 	return bytes + sources*sourceBytes, nil
 }
 
-func (s *HeadSubscription) runSource(source Source) {
-	exhausted := false
-	exhaust := func() {
-		if exhausted {
-			return
-		}
-		exhausted = true
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		s.sourceProducers--
-		if s.sourceProducers == 0 && !s.stopping {
-			s.finishLocked(fmt.Errorf("ethguard: all head source attempts ended"))
-		}
-	}
-	defer exhaust()
-	for {
-		epoch, admitted := s.admitSourceEpoch(source.ID())
-		if !admitted {
-			return
-		}
-		inner, err := s.subscribeSource(source)
-		setupFailed := err != nil
-		if err == nil {
-			err = s.life.Err()
-			if err == nil {
-				err = s.readSource(epoch, inner)
-			}
-		}
-		s.disconnectNow(epoch, err, setupFailed)
-		s.mu.Lock()
-		retry := !s.stopping && s.policy.RetryDelay > 0
-		s.mu.Unlock()
-		// Exhaustion closes production before potentially slow network cleanup.
-		// This source goroutine alone owns the inner and calls Unsubscribe once.
-		if !retry {
-			exhaust()
-		}
-		if inner != nil {
-			inner.Unsubscribe()
-		}
-		if !retry || !waitSubscriptionRetry(s.life.Done(), s.life, s.policy.RetryDelay) {
-			return
-		}
-	}
-}
-
-// admitSourceEpoch serializes stopping, attempt opening and tracker binding.
-// Once admitted, in-flight SubscribeBounded may finish after cancellation;
-// runSource still owns that returned inner and joins its cleanup.
-func (s *HeadSubscription) admitSourceEpoch(sourceID string) (SourceEpoch, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.stopping {
-		return SourceEpoch{}, false
-	}
-	if s.life.Err() != nil {
-		s.finishLocked(nil)
-		return SourceEpoch{}, false
-	}
-	epoch, err := s.epochs.Open(sourceID)
-	if err == nil {
-		err = s.tracker.Bind(epoch, time.Now())
-	}
-	if err != nil {
-		s.epochs.Retire(epoch)
-		s.finishLocked(err)
-		return SourceEpoch{}, false
-	}
-	s.driveLocked(time.Now())
-	if s.stopping {
-		s.epochs.Retire(epoch)
-		return SourceEpoch{}, false
-	}
-	return epoch, true
-}
-func (s *HeadSubscription) disconnectNow(epoch SourceEpoch, cause error, setup bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	// Retire content suppliers before cleanup can block. The gate's generation
-	// check prevents a late disconnect from invalidating a replacement epoch.
-	s.epochs.Retire(epoch)
-	if s.stopping {
-		return
-	}
-	if lifecycleAdmission(cause) || (s.life.Err() != nil && !committedResource(cause)) {
-		s.finishLocked(nil)
-		return
-	}
-	if memoryFailure(cause) {
-		s.finishLocked(cause)
-		return
-	}
-	reason := ReasonDisconnected
-	switch {
-	case errors.Is(cause, transport.ErrBodyTooLarge):
-		reason = ReasonMessageTooLarge
-	case errors.Is(cause, transport.ErrNotificationBackpressure):
-		reason = ReasonNotificationLimit
-	case setup:
-		reason = ReasonSourceSetupFailure
-	}
-	if err := s.tracker.Disconnect(epoch, time.Now(), reason); err != nil {
-		s.finishLocked(err)
-		return
-	}
-	s.driveLocked(time.Now())
-}
-func (s *HeadSubscription) readSource(epoch SourceEpoch, inner transport.Subscription) error {
-	events, errs := inner.Events(), inner.Err()
-	var sequence uint64
-	var terminal error
-	for events != nil || errs != nil {
-		select {
-		case <-s.life.Done():
-			return s.life.Err()
-		case err, ok := <-errs:
-			if !ok {
-				errs = nil
-			} else if err != nil {
-				terminal = err
-				errs = nil
-			}
-		case event, ok := <-events:
-			if !ok {
-				events = nil
-				continue
-			}
-			if (event.SourceID != "" && event.SourceID != epoch.SourceID) || (event.Generation != 0 && event.Generation != epoch.Generation) {
-				if event.Release != nil {
-					event.Release()
-				}
-				continue
-			}
-			sequence++
-			node, lease, decodeErr := s.decodeNotification(event.Result)
-			if event.Release != nil {
-				event.Release()
-				event.Release = nil
-			}
-			event.Raw = nil
-			event.Result = nil
-			s.mu.Lock()
-			if s.stopping || lifecycleAdmission(decodeErr) || (s.life.Err() != nil && !committedResource(decodeErr)) {
-				lease.Release()
-				s.finishLocked(nil)
-				s.mu.Unlock()
-				return s.life.Err()
-			}
-			now := time.Now()
-			var err error
-			if decodeErr != nil {
-				if memoryFailure(decodeErr) {
-					err = decodeErr
-				} else {
-					reason := ReasonInvalidPush
-					if errors.Is(decodeErr, transport.ErrBodyTooLarge) {
-						reason = ReasonMessageTooLarge
-					}
-					err = s.tracker.Reject(epoch, sequence, now, reason)
-				}
-			} else {
-				err = s.tracker.Observe(TipObservation{Epoch: epoch, ReadSequence: sequence, Node: node, Header: lease}, now)
-				if errors.Is(err, ErrInvalidCandidate) {
-					err = s.tracker.Reject(epoch, sequence, now)
-				} else if err == nil {
-					s.progress.report(Progress{Stage: "source", At: now})
-				}
-			}
-			if err != nil && !errors.Is(err, ErrEpochStale) && !errors.Is(err, ErrReadSequence) {
-				s.finishLocked(err)
-			} else {
-				s.driveLocked(now)
-			}
-			s.mu.Unlock()
-		}
-	}
-	return terminal
-}
-func (s *HeadSubscription) decode(raw []byte) (AnchorNode, PayloadLease, error) {
-	return s.decodeWithRound(s.life, raw, nil)
-}
-
-func (s *HeadSubscription) decodeWithRound(ctx context.Context, raw []byte, round Round) (AnchorNode, PayloadLease, error) {
-	activity := s.observation.activity()
-	defer releaseObservation(activity)
-	if uint64(len(raw)) > s.policy.MaxMessageBytes {
-		return AnchorNode{}, PayloadLease{}, transport.ErrBodyTooLarge
-	}
-	if uint64(len(raw)) > (^uint64(0)-(16<<10))/256 {
-		return AnchorNode{}, PayloadLease{}, ErrMemoryBudget
-	}
-	// JSON token/maps, string decoding, canonical projections and hash bridge
-	// use more space than wire bytes. Charge a conservative structural allowance
-	// before parsing; this is allocation accounting, not a Go heap/RSS limit.
-	var release func()
-	var err error
-	if round == nil {
-		release, err = s.budget.Reserve(uint64(len(raw))*256 + 16<<10)
-	} else {
-		release, err = round.AcquireProcessing(ctx)
-	}
-	if err != nil {
-		return AnchorNode{}, PayloadLease{}, err
-	}
-	defer release()
-	h, err := values.DecodeHeader(raw)
-	if err != nil {
-		return AnchorNode{}, PayloadLease{}, err
-	}
-	node, err := headerNode(h)
-	if err != nil {
-		return node, PayloadLease{}, err
-	}
-	p, err := s.arena.Store(h, uint64(len(raw))*2+uint64(unsafe.Sizeof(*h)))
-	return node, p, err
-}
-func (s *HeadSubscription) driveLocked(now time.Time) {
-	if s.stopping {
-		return
-	}
-	for {
-		p, r, err := s.tracker.Prepare(now)
-		if err != nil {
-			s.finishLocked(err)
-			return
-		}
-		if p == nil {
-			if r != nil {
-				s.startFetchLocked(*r, now)
-			}
-			break
-		}
-		target := *p.Event.Evaluation.Target
-		support := len(p.Event.Evaluation.Witnesses)
-		spread, count := s.tracker.ArrivalSample(target)
-		if err = s.tracker.Publish(s.queue, p); err != nil {
-			s.finishLocked(err)
-			return
-		}
-		state := s.tracker.State()
-		basis := s.tracker.Basis()
-		s.progress.report(Progress{Stage: "path", At: now, Block: state.Tip, Version: state.PathVersion, Support: support, Required: basis.Quorum, Basis: len(basis.Members)})
-		s.gateDeadline = time.Time{}
-		if s.policy.Gate.Estimate != nil && count >= 2 {
-			s.sample = &HeadCommittedSample{Node: target, ArrivalSpread: spread, Sources: count}
-			select {
-			case s.sampleWake <- struct{}{}:
-			default:
-			}
-		}
-	}
-	if s.gateDuration > 0 && s.tracker.PendingAudit() > 0 && s.gateDeadline.IsZero() {
-		s.gateDeadline = now.Add(s.gateDuration)
-	}
-	s.pumpFetchLocked(now)
-	select {
-	case s.wake <- struct{}{}:
-	default:
-	}
-}
-func (s *HeadSubscription) startFetchLocked(r ObjectRequest, now time.Time) {
-	bytes := uint64(len(s.sources))*uint64(unsafe.Sizeof(headFetchTarget{})) + uint64(unsafe.Sizeof(headFetch{})) + 256
-	release, err := s.budget.Reserve(bytes)
-	if err != nil {
-		s.finishLocked(err)
-		return
-	}
-	ctx, cancel := context.WithCancel(s.life)
-	f := &headFetch{request: r, ctx: ctx, cancel: cancel, release: release}
-	for _, source := range s.sources {
-		session, err := s.epochs.Current(source.ID())
-		if err == nil {
-			f.targets = append(f.targets, headFetchTarget{source, session})
-		}
-	}
-	s.fetches = append(s.fetches, f)
-}
-func (s *HeadSubscription) pumpFetchLocked(now time.Time) {
-	if s.stopping {
-		return
-	}
-	for _, f := range s.fetches {
-		if !f.done && !s.tracker.RequestPending(f.request) {
-			f.done = true
-			f.cancel()
-		}
-		if f.done {
-			continue
-		}
-		for f.next < len(f.targets) && s.activeRequests < s.policy.MaxConcurrentRequests {
-			target := f.targets[f.next]
-			f.next++
-			f.active++
-			s.activeRequests++
-			s.launchLocked(func() { s.fetchOne(f, target) })
-		}
-		if f.active == 0 && f.next == len(f.targets) {
-			if err := s.tracker.ExhaustRequest(f.request, now, s.policy.RetryDelay); err != nil {
-				s.finishLocked(err)
-				return
-			}
-			f.done = true
-			f.cancel()
-		}
-	}
-	// Completed/abandoned groups never retain their sources or cancellation closures.
-	out := s.fetches[:0]
-	for _, f := range s.fetches {
-		if f.done && f.active == 0 {
-			f.release()
-			f.targets = nil
-		} else {
-			out = append(out, f)
-		}
-	}
-	clear(s.fetches[len(out):])
-	if len(out) == 0 {
-		s.fetches = nil
-	} else if cap(out)/4 > len(out) {
-		s.fetches = append([]*headFetch(nil), out...)
-	} else {
-		s.fetches = out
-	}
-}
-func (s *HeadSubscription) fetchOne(f *headFetch, target headFetchTarget) {
-	if o := s.observation; o != nil && s.work == nil {
-		lease := o.active(o.RecoveryBytes, o.RecoveryIncomplete, o.RecoveryOverflow)
-		defer releaseObservation(lease)
-	}
-	ctx := f.ctx
-	cancel := func() {}
-	if s.policy.RequestTimeout > 0 {
-		ctx, cancel = context.WithTimeout(ctx, s.policy.RequestTimeout)
-	}
-	defer cancel()
-	var node AnchorNode
-	var lease PayloadLease
-	var err error
-	reason := ReasonRequestFailure
-	var round Round
-	if s.work != nil {
-		round, err = awaitRound(s.work, s.life, f.ctx, ctx)
-	}
-	if err == nil {
-		var raw []byte
-		if round != nil {
-			response := round.Call(ctx, target.source, "eth_getBlockByHash", "0x"+hex.EncodeToString(f.request.Hash[:]), false)
-			err = response.Err()
-			if err == nil {
-				raw = response.Answer.Result
-			}
-		} else if unary, ok := target.source.(subscriptionUnarySource); ok {
-			raw, err = unary.CallContext(ctx, "eth_getBlockByHash", "0x"+hex.EncodeToString(f.request.Hash[:]), false)
-		} else {
-			err = ErrUnknownSource
-		}
-		if err == nil {
-			if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-				reason = ReasonNullObject
-			} else {
-				reason = ReasonInvalidObject
-			}
-			node, lease, err = s.decodeWithRound(ctx, raw, round)
-		}
-	}
-	if round != nil {
-		round.Release()
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.activeRequests--
-	f.active--
-	if s.stopping || (f.done && !memoryFailure(err)) {
-		lease.Release()
-		s.pumpFetchLocked(time.Now())
-		return
-	}
-	if lifecycleAdmission(err) || (s.life.Err() != nil && !committedResource(err)) {
-		lease.Release()
-		s.finishLocked(nil)
-		return
-	}
-	now := time.Now()
-	if err2 := s.epochs.Accept(target.epoch); err2 != nil && !committedResource(err) {
-		lease.Release()
-		lease = PayloadLease{}
-		err = err2
-	}
-	if memoryFailure(err) {
-		lease.Release()
-		s.finishLocked(err)
-		return
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		reason = ReasonRequestTimeout
-	}
-	acceptErr := s.tracker.AcceptObject(ObjectResult{Request: f.request, Epoch: target.epoch, Node: node, Header: lease, Err: err, Reason: reason}, now)
-	if acceptErr != nil && !errors.Is(acceptErr, ErrEpochStale) && !errors.Is(acceptErr, ErrStaleAttempt) {
-		s.finishLocked(acceptErr)
-		return
-	}
-	if !s.tracker.RequestPending(f.request) {
-		f.done = true
-		f.cancel()
-	}
-	s.driveLocked(now)
-}
 func (s *HeadSubscription) runClock() {
 	timer := time.NewTimer(time.Hour)
 	if !timer.Stop() {
@@ -903,6 +516,7 @@ func (s *HeadSubscription) runClock() {
 		}
 	}
 }
+
 func (s *HeadSubscription) runEstimator() {
 	for {
 		select {
@@ -934,25 +548,4 @@ func (s *HeadSubscription) runEstimator() {
 			s.mu.Unlock()
 		}
 	}
-}
-func headerNode(h *ethapi.Header) (AnchorNode, error) {
-	n, err := values.QuantityHeight(h.Number)
-	if err != nil {
-		return AnchorNode{}, err
-	}
-	hash, err := decodeHeaderHash(string(h.Hash))
-	if err != nil {
-		return AnchorNode{}, err
-	}
-	parent, err := decodeHeaderHash(string(h.ParentHash))
-	return AnchorNode{Number: n, Hash: hash, ParentHash: parent}, err
-}
-func decodeHeaderHash(value string) ([32]byte, error) {
-	var h [32]byte
-	b, err := hex.DecodeString(strings.TrimPrefix(value, "0x"))
-	if err != nil || len(b) != 32 {
-		return h, fmt.Errorf("invalid header hash")
-	}
-	copy(h[:], b)
-	return h, nil
 }

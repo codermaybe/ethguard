@@ -1,7 +1,5 @@
 package rpc
 
-import ()
-
 // WriteMethodEthSendRawTransaction is the JSON-RPC method the write pipeline
 // broadcasts. It is deliberately the only write method in scope (decision-map
 // #4): the same raw bytes re-sent to several sources is idempotent — every

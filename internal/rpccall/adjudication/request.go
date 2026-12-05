@@ -13,6 +13,80 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
+// WorkloadFacts are request-shape facts, never a reservation or a byte ledger.
+// InputBytes is a conservative JSON-size bound; opaque user marshalers are
+// checked again when their one serialized product returns to the library.
+type WorkloadFacts struct {
+	InputBytes       uint64
+	Items            uint64
+	Dependencies     uint64
+	FullTransactions bool
+	Opaque           bool
+}
+
+// RequestLimits bounds library-controlled request preparation and snapshots.
+// Runtime selects these limits with the whole-call workset before preparation.
+type RequestLimits struct {
+	MaxBytes        int64
+	MaxItems        uint64
+	MaxDepth        int
+	MaxDependencies uint64
+}
+
+// FreezeParams performs the one controlled serialization of an executable
+// request's parameters. Each element is marshaled exactly once — custom
+// MarshalJSON implementations run here and nowhere else — and the frozen
+// bytes travel both to the wire and into the prepared-request record, so a
+// nondeterministic marshaler cannot produce two different facts.
+//
+// It returns the executable parameter list (read-only raw JSON views) and
+// their single owned array snapshot for the record. Both views are immutable
+// until delivery; neither owns a second retained copy of the parameter bytes.
+// Nil parameters stay nil in both results, matching a wire request without a
+// params member. A serialization failure is an argument error: the caller
+// fails the operation before any
+// fan-out and must not fall back to the unfrozen values.
+func FreezeParams(params []any) ([]any, json.RawMessage, error) {
+	if params == nil {
+		return nil, nil, nil
+	}
+	// Brackets and separators are charged before any byte arithmetic.
+	maximum := int(^uint(0) >> 1)
+	if len(params) > maximum-2 {
+		return nil, nil, fmt.Errorf("rpc: parameter snapshot is too large: %w", rpc.ErrInvalidRequest)
+	}
+	encoded := make([]json.RawMessage, len(params))
+	size := 2 + max(0, len(params)-1)
+	for i, element := range params {
+		raw, err := json.Marshal(element)
+		if err != nil {
+			return nil, nil, fmt.Errorf("rpc: encode parameter %d: %v: %w", i, err, rpc.ErrInvalidRequest)
+		}
+		if len(raw) > maximum-size {
+			return nil, nil, fmt.Errorf("rpc: parameter snapshot is too large: %w", rpc.ErrInvalidRequest)
+		}
+		encoded[i] = raw
+		size += len(raw)
+	}
+	// Each marshaled element overlaps the exact-sized snapshot only while
+	// joining. Release those slices here; the wire list borrows the snapshot.
+	snapshot := make(json.RawMessage, size)
+	snapshot[0], snapshot[size-1] = '[', ']'
+	frozen := make([]any, len(params))
+	offset := 1
+	for i, raw := range encoded {
+		if i > 0 {
+			snapshot[offset] = ','
+			offset++
+		}
+		end := offset + copy(snapshot[offset:], raw)
+		frozen[i] = snapshot[offset:end:end]
+		encoded[i] = nil
+		offset = end
+	}
+	return frozen, snapshot, nil
+}
+
 func (l RequestLimits) Validate() error {
 	if l.MaxBytes <= 0 || l.MaxBytes > jsonsafe.MaxBodyBytes || l.MaxDepth <= 0 || l.MaxDepth > jsonsafe.MaxNestingDepth {
 		return fmt.Errorf("request byte/depth limits must be positive and within JSON safety bounds: %w", rpc.ErrInvalidRequest)
@@ -61,6 +135,7 @@ func (s *requestInputScan) addBytes(n uint64) error {
 	s.facts.InputBytes += n
 	return nil
 }
+
 func (s *requestInputScan) addItems(n uint64) error {
 	if n > s.limits.MaxItems-s.facts.Items {
 		return requestLimitError()
@@ -68,12 +143,14 @@ func (s *requestInputScan) addItems(n uint64) error {
 	s.facts.Items += n
 	return nil
 }
+
 func nativeJSONType(t reflect.Type) bool {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 	return t.PkgPath() == "github.com/codermaybe/ethguard/ethapi"
 }
+
 func (s *requestInputScan) visit(v reflect.Value, depth int) error {
 	if depth > s.limits.MaxDepth {
 		return requestLimitError()
@@ -332,6 +409,7 @@ func requestValidTag(tag string) bool {
 func controlledRequestMarshaler(t reflect.Type) bool {
 	return nativeJSONType(t) || t == reflect.TypeOf(big.Int{}) || t == reflect.TypeOf((*big.Int)(nil))
 }
+
 func requestMapKeySupported(t reflect.Type) bool {
 	if t.Implements(requestTextType) {
 		return true
