@@ -288,7 +288,7 @@ func (r *Runtime) prepareSubscriptionRound(spec sub.RoundSpec) (preparedSubscrip
 	} else if spec.Kind != sub.RoundHead && spec.Kind != sub.RoundContent {
 		return preparedSubscriptionRound{}, errCallMemoryUnsupported
 	}
-	if work == (Workset{}) || r.callPolicy.legacyQuantity || spec.ResponseLimit <= 0 || spec.ResponseLimit > jsonsafe.MaxBodyBytes || spec.ResponseLimit > work.Limits.ResponseLimit {
+	if work == (Workset{}) || spec.ResponseLimit <= 0 || spec.ResponseLimit > jsonsafe.MaxBodyBytes || spec.ResponseLimit > work.Limits.ResponseLimit {
 		return preparedSubscriptionRound{}, fmt.Errorf("runtime: subscription requires a complete explicit workset and response ceiling: %w", rpc.ErrInvalidRequest)
 	}
 	response := uint64(spec.ResponseLimit)

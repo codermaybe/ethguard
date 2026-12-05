@@ -147,12 +147,12 @@ func referenceServiceResult(evidence *rpc.ReferenceEvidence, err error) (rpc.Ref
 // current voting members and the service's adjudication snapshot. Freshness
 // is per call, so the invocation is created and completed within one
 // establish round. When the operation's context carries a material
-// collector, the round's raw responses record into it — the establishment
+// capture, the round's raw responses record into it — the establishment
 // is this call's material like any other source round.
 func facadeInvocation(ctx context.Context, refs []rpc.SourceRef, snap adjudication.Corroboration) adjudication.Invocation {
 	opts := []adjudication.InvocationOption(nil)
-	if collector := sourcecapture.CollectorFromContext(ctx); collector != nil {
-		opts = []adjudication.InvocationOption{adjudication.WithInvocationCapture(collector)}
+	if sourceCapture := sourcecapture.FromContext(ctx); sourceCapture != nil {
+		opts = []adjudication.InvocationOption{adjudication.WithInvocationCapture(sourceCapture)}
 	}
 	return adjudication.NewInvocation(adjudication.NewInvocationID(), adjudication.FreezeBasis(refs, snap), opts...)
 }

@@ -15,7 +15,7 @@ import (
 func TestMemoryEntryCannotExecuteBeforeWholeAdmission(t *testing.T) {
 	policy := callMemoryTestPolicy(1)
 	r := callMemoryRuntime(t, 1, &policy)
-	entry, _, err := r.BeginCallEntry(t.Context(), CallEntryNativeQuantity, methods.MethodChainID)
+	entry, _, err := r.BeginCallEntry(t.Context(), CallEntryNativeRead, methods.MethodChainID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,12 +79,12 @@ func TestMemoryEntryFailedWaitRetainsOwnershipUntilCleanup(t *testing.T) {
 				r := callMemoryRuntime(t, 1, &policy)
 				// Claim metadata while bytes can still fit. Another root can
 				// acquire those bytes before this owner finishes attaching.
-				entry, _, err := r.BeginCallEntry(t.Context(), CallEntryNativeQuantity, methods.MethodChainID)
+				entry, _, err := r.BeginCallEntry(t.Context(), CallEntryNativeRead, methods.MethodChainID)
 				if err != nil {
 					t.Fatal(err)
 				}
 				defer entry.Release()
-				held, _, err := r.BeginCall(t.Context(), CallEntryNativeQuantity, methods.MethodChainID)
+				held, _, err := r.BeginCall(t.Context(), CallEntryNativeRead, methods.MethodChainID)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -146,7 +146,7 @@ func TestMemoryEntryFailedWaitRetainsOwnershipUntilCleanup(t *testing.T) {
 func TestMemoryEntryCloseBeforeAdmissionDoesNotRefundOwner(t *testing.T) {
 	policy := callMemoryTestPolicy(1)
 	r := callMemoryRuntime(t, 1, &policy)
-	entry, _, err := r.BeginCallEntry(t.Context(), CallEntryNativeQuantity, methods.MethodChainID)
+	entry, _, err := r.BeginCallEntry(t.Context(), CallEntryNativeRead, methods.MethodChainID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,13 +169,13 @@ func TestMemoryEntryBeginCallFailureCleansItsOwnEntry(t *testing.T) {
 	policy := callMemoryTestPolicy(1)
 	policy.MaxWaiters = 0
 	r := callMemoryRuntime(t, 1, &policy)
-	held, _, err := r.BeginCall(t.Context(), CallEntryNativeQuantity, methods.MethodChainID)
+	held, _, err := r.BeginCall(t.Context(), CallEntryNativeRead, methods.MethodChainID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer held.Release()
 	before := r.CallMemoryUsage()
-	entry, _, err := r.BeginCall(t.Context(), CallEntryNativeQuantity, methods.MethodChainID)
+	entry, _, err := r.BeginCall(t.Context(), CallEntryNativeRead, methods.MethodChainID)
 	if entry != nil || !errors.Is(err, rpc.ErrMemoryBudget) {
 		t.Fatalf("full queue admitted a second root: %v / %v", entry, err)
 	}

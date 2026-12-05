@@ -18,9 +18,8 @@ const MethodSimulateV1 = "eth_simulateV1"
 
 func simulateV1Spec() MethodSpec {
 	return MethodSpec{
-		Method:       MethodSimulateV1,
-		Workload:     adjudication.WorkloadHeavy,
-		RequestFacts: requestFactsFor(MethodSimulateV1), Resolver: ResolverStrict,
+		Method:   MethodSimulateV1,
+		Workload: adjudication.WorkloadHeavy, Resolver: ResolverStrict,
 		Normalize: normalizeSimulateV1, Encode: encodeSimulateV1,
 		KeySource: adjudication.RuleKeyCanonicalBytes, CompareKind: adjudication.RuleCompareObject,
 		Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true, DefaultTag: "latest"},

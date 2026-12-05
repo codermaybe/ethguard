@@ -181,8 +181,8 @@ func TestProcessingMemoryTypedPermitAndReservationSurviveClose(t *testing.T) {
 	defer once.Do(func() { close(proceed) })
 	done := make(chan error, 1)
 	go func() {
-		value, result, err := executeOperation(c, ctx, runtime.CallEntryNativeQuantity, methods.MethodChainID, func(e *execution) (*big.Int, CallResult, error) {
-			value, result, err := readQuantityExec(e.ctx, c, e.reservation, methods.MethodChainID)
+		value, result, err := executeOperation(c, ctx, runtime.CallEntryNativeRead, methods.MethodChainID, func(e *execution) (*big.Int, CallResult, error) {
+			value, result, err := readMemoryChainID(e)
 			if err != nil {
 				return nil, result, err
 			}

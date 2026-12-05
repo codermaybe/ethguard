@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -40,8 +41,9 @@ type FieldSample struct {
 }
 
 // ExtractExtensions inspects one admitted result while its decode slot is
-// held. It never builds an unbounded flattened tree. A bounded max-heap keeps
-// the first Paths+1 leaves in escaped JSON Pointer byte order; sorting this
+// held. Traversal borrows the validated input and decodes only leaves that may
+// enter the bounded result. A max-heap keeps the first Paths+1 leaves in
+// escaped JSON Pointer byte order; sorting this
 // small set then applies the total-byte stopping rule. The extra leaf tells
 // whether the path limit truncated an otherwise complete observation.
 func ExtractExtensions(source rpc.SourceRef, raw json.RawMessage, classifier ExtensionClassifier, limits ExtensionLimits) (FieldSample, error) {
@@ -49,56 +51,65 @@ func ExtractExtensions(source rpc.SourceRef, raw json.RawMessage, classifier Ext
 	if classifier == nil || limits.Paths <= 0 || limits.PathBytes <= 0 || limits.ValueBytes <= 0 || limits.Bytes <= 0 {
 		return sample, fmt.Errorf("invalid extension extraction limits or classifier")
 	}
-	tree, err := decodeObservedJSON(raw)
+	value, err := jsonsafe.Parse(raw)
 	if err != nil {
 		return FieldSample{Source: source, State: FieldsExcluded}, err
 	}
 	selected := &extensionHeap{}
-	var visit func(string, any)
-	visit = func(path string, value any) {
-		if len(path) > limits.PathBytes {
-			sample.State = FieldsTruncated
-			return
-		}
-		switch value := value.(type) {
-		case map[string]any:
-			if len(value) > 0 {
-				for key, child := range value {
-					visit(joinJSONPointer(path, key), child)
-				}
-				return
+	var visit func(string, jsonsafe.Value) error
+	visit = func(path string, value jsonsafe.Value) error {
+		children := false
+		child := func(token string, value jsonsafe.Value) error {
+			children = true
+			size, fits := fieldPointerBytes(path, token)
+			if !fits || size > uint64(limits.PathBytes) {
+				sample.State = FieldsTruncated
+				return nil
 			}
-		case []any:
-			if len(value) > 0 {
-				for i, child := range value {
-					visit(joinJSONPointer(path, strconv.Itoa(i)), child)
-				}
-				return
+			return visit(joinJSONPointer(path, token), value)
+		}
+		switch value.Kind() {
+		case '{':
+			if err := value.Members(child); err != nil {
+				return err
+			}
+		case '[':
+			if err := value.Elements(func(index int, item jsonsafe.Value) error {
+				return child(strconv.Itoa(index), item)
+			}); err != nil {
+				return err
 			}
 		}
-		if classifier.IsCorePath(path) {
-			return
+		if children || classifier.IsCorePath(path) {
+			return nil
 		}
-		// JSON quoting cannot make a string shorter. Reject this common
-		// oversized extension before allocating another copy of its bytes.
-		if text, ok := value.(string); ok && len(text) > limits.ValueBytes-2 {
+		// A full heap already proves truncation. A later path cannot enter
+		// the retained prefix, so neither its string nor encoding is needed.
+		if selected.Len() > limits.Paths && path >= (*selected)[0].Path {
+			return nil
+		}
+		if fieldValueMinimumBytes(value) > uint64(limits.ValueBytes) {
 			sample.State = FieldsTruncated
-			return
+			return nil
 		}
-		encoded := mustMarshal(value)
-		if len(encoded) > limits.ValueBytes {
+		leaf := decodeFieldLeaf(value)
+		size, fits := fieldValueBytes(leaf)
+		if !fits || size > uint64(limits.ValueBytes) {
 			sample.State = FieldsTruncated
-			return
+			return nil
 		}
-		field := rpc.FieldObservation{Path: path, Value: encoded}
-		if selected.Len() < limits.Paths+1 {
+		field := rpc.FieldObservation{Path: path, Value: mustMarshal(leaf)}
+		if selected.Len() <= limits.Paths {
 			heap.Push(selected, field)
-		} else if path < (*selected)[0].Path {
+		} else {
 			heap.Pop(selected)
 			heap.Push(selected, field)
 		}
+		return nil
 	}
-	visit("", tree)
+	if err := visit("", value); err != nil {
+		return FieldSample{Source: source, State: FieldsExcluded}, err
+	}
 	sort.Slice(*selected, func(i, j int) bool { return (*selected)[i].Path < (*selected)[j].Path })
 	used, count := 0, 0
 	for _, field := range *selected {

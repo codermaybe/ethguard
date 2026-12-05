@@ -52,8 +52,8 @@ func Projection(raw json.RawMessage) (json.RawMessage, error) {
 	if err := jsonsafe.Validate(raw); err != nil {
 		return nil, fmt.Errorf("header JSON: %w", err)
 	}
-	var source map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &source); err != nil || source == nil {
+	source, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return nil, fmt.Errorf("header: expected object")
 	}
 	return codec.MarshalNoEscape(projectFields(source))
@@ -131,8 +131,8 @@ func prepare(raw json.RawMessage) (*ethapi.Header, *protocol.Header, error) {
 	if err := jsonsafe.Validate(raw); err != nil {
 		return nil, nil, fmt.Errorf("header JSON: %w", err)
 	}
-	var source map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &source); err != nil || source == nil {
+	source, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return nil, nil, fmt.Errorf("header: expected object")
 	}
 	// Retain the source declaration before any algorithm representation is

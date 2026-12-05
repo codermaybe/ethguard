@@ -67,11 +67,11 @@ func TestSyncMemoryAmountsFollowCompletePlansAndDiagnostics(t *testing.T) {
 					t.Fatal(err)
 				}
 				t.Cleanup(r.Close)
-				writePlan, _, err := r.entryWorkset(CallEntryBroadcast, methods.MethodSendRawTransaction)
+				writePlan, err := r.entryWorkset(CallEntryBroadcast, methods.MethodSendRawTransaction)
 				if err != nil {
 					t.Fatal(err)
 				}
-				receiptPlan, _, err := r.entryWorkset(CallEntryNativeRead, methods.MethodGetTransactionReceipt)
+				receiptPlan, err := r.entryWorkset(CallEntryNativeRead, methods.MethodGetTransactionReceipt)
 				if err != nil || fullMemoryAmount(t, writePlan, 3) != writeAmount || fullMemoryAmount(t, receiptPlan, 3) != receiptAmount {
 					t.Fatal("fixture no longer describes the actual complete plans", err)
 				}

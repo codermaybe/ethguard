@@ -240,7 +240,7 @@ func (a *Aggregator) prepareFailureExit(state *invocationState, started time.Tim
 	for _, scope := range scopes {
 		scope.Close()
 	}
-	if state.collector != nil {
+	if state.sourceCapture != nil {
 		state.recordEvidence(state.ctx, "prepare", req.Method, rpc.SourceRef{}, nil, err.Error())
 	}
 	return a.requestFailureExit(state, started, req, err)

@@ -38,7 +38,7 @@ streamrpc 同锁决定 pending 取消/提交，本地超限只拒该调用，连
 
 新增 18 个顶层测试，三包定向普通、16 包受影响整包（含 adapter 和架构互锁）及三包定向 race 全通过；race 用时 2.866s/2.832s/4.413s。真实 WSS/IPC×Logs/Receipts 均经过非空 block+receipt 证明，MaxCalls=1 可前进，组合容量或原输入不足零发网，关闭真实清理后归零。首轮暴露并修复 setup 空 parent 排队 panic，回滚夹具也已修正。1014 份 Go/模块输入验收前后无漂移。canonical 超限有直接单元检查，合法 presence/escaping 有实际 proof 用例；没有宣称证明所有规范化扩张界。uncle 依赖本片以 A/D 计数验证，真实 D=1 父子竞争沿 R3 证据，不声称新增该集成场景。R6 完成内部显式策略范围；继续 R7–R9，生产参数与峰值仍待 V2。
 
-**R7a 可选证据与交付（2026-12-04，已验收）。** 完整 A 后单次非阻塞取得 E，确切 collector 绑定本根并显式传到 read/reference；E 不足保零留存及 Dropped/Truncated，业务额度和裁决不变。sourcecapture 唯一 checked 金额覆盖三代材料和固定 backing，额外分配/扫描 allowance 仍待标定。必要 Snapshot/capture 复制在原 A/E 和同一 D 下完成，再最终检查取消、publishOwned 转移所有权；已取消或 Close 的根仍完成独立事实交付后才退款。未知错误不在受控复制中触发任意回调，普通 Clone 保持原行为。
+**R7a 可选证据与交付（2026-12-04，已验收）。** 完整 A 后单次非阻塞取得 E，确切 `sourcecapture.Capture` 绑定本根并显式传到 read/reference；E 不足保零留存及 Dropped/Truncated，业务额度和裁决不变。sourcecapture 唯一 checked 金额覆盖三代材料和固定 backing，额外分配/扫描 allowance 仍待标定。必要 Snapshot/capture 复制在原 A/E 和同一 D 下完成，再最终检查取消、publishOwned 转移所有权；已取消或 Close 的根仍完成独立事实交付后才退款。未知错误不在受控复制中触发任意回调，普通 Clone 保持原行为。
 
 新增 27 个顶层测试，四包定向普通、七包受影响整包（含 adapter、架构、公开门面）及四包定向 race 全通过；race 用时1.027s/1.146s/2.704s/2.647s。HTTP/WSS/IPC×off/funded/zero/full 保业务与完整 A，D=1 初始参考/祖先/业务依赖和取消尾部均覆盖。首轮唯一失败为新 standalone anchor 夹具错误使用 Forwarded，已改两源 Majority 且保严格保证断言。1022份Go/module输入验收前后无漂移。取消测试证明阶段次序及等待真实D时持额，不宣称精确打断同步memcpy。R7b完整Core诊断和R8其余入口继续；未进行本片单次全仓、全仓race或峰值验收。
 
@@ -100,7 +100,7 @@ B4c 新增两包普通和三包定向 race 均通过。已补一次全仓普通�
 
 R2a 新增三包定向普通通过（pool0.005s/read0.046s/runtime0.173s），三包整包通过（7.817s/4.715s/1.800s），同范围新增定向 race 通过（1.019s/1.061s/1.201s）；963 份输入前后无漂移。参考/依赖能力完成不代表方法工作集、native 准入或 HTTP 扩围完成。
 
-**R2b / 组2 native HTTP 读取扩围已切片验收，保存于 `af50a66e`（2026-12-04）。** 27 注册 read 声明三档；26 个有 native 入口的方法已从原 typed 参数前门贯通唯一根凭证、参考/业务/依赖 caps、处理和 typed 交付，net_listening 仅内部计划能力。Small/Dynamic/Heavy 全部由显式内部 Workset 提供最大支持形状及 Fixed+N×PerMember 金额，无生产默认或标定声明。旧 Quantity 输入仅初始化归一到 Small，保原 ChainID-only 严格兼容；不保留第二账本。配置缺档前置 unsupported，已配置但容量不够的档位按资源拒绝。
+**R2b / 组2 native HTTP 读取扩围已切片验收，保存于 `af50a66e`（2026-12-04）。** 27 注册 read 声明三档；26 个有 native 入口的方法已从原 typed 参数前门贯通唯一根凭证、参考/业务/依赖 caps、处理和 typed 交付，net_listening 仅内部计划能力。Small/Dynamic/Heavy 全部由显式内部 Workset 提供最大支持形状及 Fixed+N×PerMember 金额，无生产默认或标定声明。当前已删除旧 Quantity 配置及专用工作形态；ChainID 使用完整 Small，并在方法文件内持有无参数、无 reference／依赖的规则。配置缺档前置 unsupported，已配置但容量不够的档位按资源拒绝。
 
 nativeRead 在唯一 executeOperation 内先 Acquire 最大档，再有界检查原 typed 参数和 TxSender 辅助输入，随后才允许 toCallArg/生成型 Marshal/大整数/交易转换；不通过 ctx 偷传凭证。method-owned facts 对 fee count×percentile、fullTx、logs span 等做 checked 约束，准备与冻结只复核不加款；同源实际依赖次数跨 custom Read/processor/Bind 共用原 memberSlot 计数，0 表示严格零。有界 Freeze 对用户 MarshalJSON/Text/IsZero 只调用一次，其原产物回库后先检查再转义/复制；library generated CallMsg/Simulate 则先检查原字段，不冒充用户边界。普通 nil-policy 流程保持，泛型 Call、独立 Anchor、capture 成功、adapter/写/订阅仍按 R7/R8 前置拒绝。此为内部显式策略的实现验收，不能当作已标定生产额度、RSS 上限或公开预算发布。
 
@@ -141,7 +141,7 @@ R2b adjudication/methods 整包通过；read/client 整包与 native HTTP family
 | R4 准入与调度 | 已验收：entry 先于 owner 登记，完整金额分类，两类有限名额/队列、small 余量与普通防饥饿；参数仍待生产标定 |
 | R5 总量与常驻归属 | B/E 静态扣额、结构下限、root E、有限常驻与全局最大单轮前进已验收，真实消费者及公开入口由R6–R9完成；生产allowance标定仍独立 |
 | R6 双工与订阅 | 已验收内部显式策略：WSS/IPC 调用和连接 R、Head/Logs/Receipts 的 A/R/D、组合建流、跨轮/交付及实际退休；生产金额标定仍归后续 V2 |
-| R7 证据和交付 | 已验收内部显式策略：根 E/collector、WithResult 成功、prepare→commit→publishOwned、取消尾部；完整 Core 五项声明与唯一额外 A、本地耗尽及投影限额 |
+| R7 证据和交付 | 已验收内部显式策略：根 E/`sourcecapture.Capture`、WithResult 成功、prepare→commit→publishOwned、取消尾部；完整 Core 五项声明与唯一额外 A、本地耗尽及投影限额 |
 | R8 其余公开入口 | R8a Generic/Anchor/Sample、R8b1 单轮广播、R8b2 Sync 跨轮、R8c1 adapter unary/Sync及R8c2三类订阅bridge均已验收内部显式策略 |
 | R9 公开配置及观测 | R9a/b/c 已完成：单账本、名义公式、唯一 MaxMemoryBytes、普通生命周期/Status、常规公共测试、15场景18进程实测及最终本地门禁；保留已知入口突发边界，未宣称生产标定或发布 |
 

@@ -1,7 +1,6 @@
 package block
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -11,6 +10,7 @@ import (
 	"github.com/codermaybe/ethguard/ethapi"
 	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
 	"github.com/codermaybe/ethguard/internal/ethobject/transaction"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/protocol"
 	"github.com/codermaybe/ethguard/internal/protocol/fromrpc"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
@@ -28,10 +28,9 @@ const (
 )
 
 type blockWire struct {
-	Hash         *protocol.Hash         `json:"hash"`
-	Transactions []json.RawMessage      `json:"transactions"`
-	UncleHashes  []protocol.Hash        `json:"uncles"`
-	Withdrawals  []*protocol.Withdrawal `json:"withdrawals"`
+	Hash        *protocol.Hash         `json:"hash"`
+	UncleHashes []protocol.Hash        `json:"uncles"`
+	Withdrawals []*protocol.Withdrawal `json:"withdrawals"`
 }
 
 // FullBlock retains the complete canonical value and same-source uncle
@@ -67,22 +66,28 @@ func (b *FullBlock) UncleEvidence() json.RawMessage {
 // This delivery step is separate from admission: methods that only consume
 // evidence do not pay for it or acquire an additional failure stage.
 func (b *FullBlock) Transactions() (protocol.Transactions, error) {
-	var body struct {
-		Transactions []json.RawMessage `json:"transactions"`
-	}
-	if err := json.Unmarshal(b.canonical, &body); err != nil {
+	rows, err := transactionArray(b.canonical)
+	if err != nil {
 		return nil, err
 	}
-	txs := make(protocol.Transactions, len(body.Transactions))
-	for i, raw := range body.Transactions {
-		value, err := ethapi.NewTransaction(raw)
+	txs := make(protocol.Transactions, 0)
+	if rows.Kind() == 0 {
+		return txs, nil
+	}
+	err = rows.Elements(func(_ int, row jsonsafe.Value) error {
+		value, err := ethapi.NewTransaction(row.Raw())
 		if err != nil {
-			return nil, err
+			return err
 		}
-		txs[i], err = fromrpc.Transaction(value)
+		tx, err := fromrpc.Transaction(value)
 		if err != nil {
-			return nil, err
+			return err
 		}
+		txs = append(txs, tx)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return txs, nil
 }
@@ -97,10 +102,10 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 	}
 	// Header preparation already checked this same source's syntax, required
 	// header fields and commitment. Keep one exact-key view for body presence
-	// and scalar checks; the separate transaction struct below retains its
+	// and scalar checks; the borrowed transaction selection below retains its
 	// case-insensitive, document-order matching contract.
-	var source map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &source); err != nil {
+	source, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return nil, malformed("block shape", err)
 	}
 	// Validate the complete source-local official object before accepting any
@@ -109,8 +114,8 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 	_, hasTransactions := source["transactions"]
 	_, hasUncles := source["uncles"]
 	if hasTransactions || hasUncles {
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(canonicalHeader, &fields); err != nil {
+		fields, err := jsonsafe.ObjectFields(canonicalHeader)
+		if err != nil {
 			return nil, malformed("block shape", err)
 		}
 		canonicalBlock, err = encodeBody(raw, fields)
@@ -126,13 +131,10 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 	if err := decodeBody(canonicalBlock, &body); err != nil {
 		return nil, malformed("block body", err)
 	}
-	var original struct {
-		Transactions []json.RawMessage `json:"transactions"`
-	}
-	if err := json.Unmarshal(raw, &original); err != nil {
+	rows, err := transactionArray(raw)
+	if err != nil {
 		return nil, malformed("block transactions", err)
 	}
-	body.Transactions = original.Transactions
 	if err := validateBlockWireScalars(source); err != nil {
 		return nil, malformed("block scalar", err)
 	}
@@ -146,28 +148,33 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 		return nil, err
 	}
 
-	txs := make(protocol.Transactions, len(body.Transactions))
-	for i, item := range body.Transactions {
-		trimmed := bytes.TrimSpace(item)
-		if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) || trimmed[0] == '"' {
-			return nil, malformed(fmt.Sprintf("transaction %d is hash-only", i), nil)
-		}
-		candidate, err := transaction.Prepare(item)
+	txs := make(protocol.Transactions, 0)
+	if rows.Kind() != 0 {
+		err = rows.Elements(func(i int, item jsonsafe.Value) error {
+			if item.Kind() == 'n' || item.Kind() == '"' {
+				return malformed(fmt.Sprintf("transaction %d is hash-only", i), nil)
+			}
+			candidate, err := transaction.Prepare(item.Raw())
+			if err != nil {
+				return malformed(fmt.Sprintf("transaction %d", i), err)
+			}
+			// Candidate validates the source's signed payload and declarations
+			// before its canonical bytes cross the native protocol projection. JSON
+			// string escapes must not become a second, contradictory wire gate.
+			tx, err := candidate.AdmitInBlock(rpc.Request{Params: []any{body.Hash.Hex(), fmt.Sprintf("0x%x", i)}})
+			if err != nil {
+				return malformed(fmt.Sprintf("transaction %d", i), err)
+			}
+			canonical := candidate.Canonical()
+			if err := bindTransaction(canonical, head, i); err != nil {
+				return malformed(fmt.Sprintf("transaction %d context", i), err)
+			}
+			txs = append(txs, tx)
+			return nil
+		})
 		if err != nil {
-			return nil, malformed(fmt.Sprintf("transaction %d", i), err)
+			return nil, err
 		}
-		// Candidate validates the source's signed payload and declarations
-		// before its canonical bytes cross the native protocol projection. JSON
-		// string escapes must not become a second, contradictory wire gate.
-		tx, err := candidate.AdmitInBlock(rpc.Request{Params: []any{body.Hash.Hex(), fmt.Sprintf("0x%x", i)}})
-		if err != nil {
-			return nil, malformed(fmt.Sprintf("transaction %d", i), err)
-		}
-		canonical := candidate.Canonical()
-		if err := bindTransaction(canonical, head, i); err != nil {
-			return nil, malformed(fmt.Sprintf("transaction %d context", i), err)
-		}
-		txs[i] = tx
 	}
 	if got, err := protocol.TransactionRoot(txs); err != nil || got != head.TxHash {
 		return nil, malformed("transactions root mismatch", nil)
@@ -273,14 +280,41 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 	return &FullBlock{canonical: canonicalBlock, uncles: uncleEvidence}, nil
 }
 
+// transactionArray selects the same field as encoding/json's former struct
+// decode: case-insensitive matches replace earlier arrays in document order,
+// null clears the selection, and a wrongly shaped alias is still an error if
+// a later field is valid. Only the selected borrowed view survives selection;
+// no unchecked per-element storage is allocated.
+func transactionArray(raw json.RawMessage) (jsonsafe.Value, error) {
+	value, err := jsonsafe.Parse(raw)
+	if err != nil {
+		return jsonsafe.Value{}, err
+	}
+	var selected jsonsafe.Value
+	err = value.Members(func(name string, member jsonsafe.Value) error {
+		if !strings.EqualFold(name, "transactions") {
+			return nil
+		}
+		switch member.Kind() {
+		case '[':
+			selected = member
+		case 'n':
+			selected = jsonsafe.Value{}
+		default:
+			return fmt.Errorf("transactions: expected array or null")
+		}
+		return nil
+	})
+	return selected, err
+}
+
 // decodeBody constructs private algorithm inputs from audited native values.
 // Raw JSON is decoded only into strings and raw messages, never client-specific objects.
 func decodeBody(raw json.RawMessage, out *blockWire) error {
 	var body struct {
-		Hash         *string           `json:"hash"`
-		Transactions []json.RawMessage `json:"transactions"`
-		Uncles       []string          `json:"uncles"`
-		Withdrawals  []json.RawMessage `json:"withdrawals"`
+		Hash        *string           `json:"hash"`
+		Uncles      []string          `json:"uncles"`
+		Withdrawals []json.RawMessage `json:"withdrawals"`
 	}
 	if err := json.Unmarshal(raw, &body); err != nil {
 		return err
@@ -289,7 +323,6 @@ func decodeBody(raw json.RawMessage, out *blockWire) error {
 		hash := protocol.HexToHash(*body.Hash)
 		out.Hash = &hash
 	}
-	out.Transactions = body.Transactions
 	out.UncleHashes = make([]protocol.Hash, len(body.Uncles))
 	for i, h := range body.Uncles {
 		out.UncleHashes[i] = protocol.HexToHash(h)
@@ -388,8 +421,8 @@ func malformed(what string, cause error) error {
 // them. Sender syntax and signed-payload hash are checked by the transaction Candidate;
 // the sender remains a provider declaration rather than a recovered identity.
 func bindTransaction(raw json.RawMessage, head *protocol.Header, index int) error {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil {
+	fields, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return err
 	}
 	hash, err := codec.ValidateWireFixedHex(fields["blockHash"], 64, "blockHash")

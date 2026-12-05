@@ -78,10 +78,10 @@ func (s *ReferenceStage) EstablishBounded(ctx context.Context, invocation adjudi
 	if limits == (read.ReceiveLimits{}) {
 		return s.Establish(ctx, invocation, request)
 	}
-	collector := sourcecapture.CollectorFromContext(ctx)
-	invocationCollector, concrete := invocation.Capture().(*sourcecapture.Capture)
-	if collector != limits.EvidenceCollector || invocationCollector != collector || (!concrete && invocation.Capture() != nil) {
-		return nil, fmt.Errorf("reference: evidence collector is not declared by this root: %w", transport.ErrBoundedReadUnsupported)
+	sourceCapture := sourcecapture.FromContext(ctx)
+	invocationCapture, concrete := invocation.Capture().(*sourcecapture.Capture)
+	if sourceCapture != limits.EvidenceCapture || invocationCapture != sourceCapture || (!concrete && invocation.Capture() != nil) {
+		return nil, fmt.Errorf("reference: evidence capture is not declared by this root: %w", transport.ErrBoundedReadUnsupported)
 	}
 	if !request.IsValid() {
 		return nil, fmt.Errorf("reference: unknown reference kind %q: %w", request.Kind, rpc.ErrInvalidRequest)
@@ -97,8 +97,8 @@ func (s *ReferenceStage) EstablishBounded(ctx context.Context, invocation adjudi
 // business seam and standalone anchors use this same immutable stage copy;
 // their caller still supplies the distinct establishment purpose.
 func (s *ReferenceStage) boundedStage(ctx context.Context, limits read.ReceiveLimits) (*ReferenceStage, error) {
-	if sourcecapture.CollectorFromContext(ctx) != limits.EvidenceCollector {
-		return nil, fmt.Errorf("reference: evidence collector is not declared by this root: %w", transport.ErrBoundedReadUnsupported)
+	if sourcecapture.FromContext(ctx) != limits.EvidenceCapture {
+		return nil, fmt.Errorf("reference: evidence capture is not declared by this root: %w", transport.ErrBoundedReadUnsupported)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -207,7 +207,7 @@ func (s *ReferenceStage) basisSources(basis adjudication.Basis) ([]*pool.Source,
 }
 
 // captureEmission records the round's raw responses and the collection error
-// into the invocation's own raw-data collector, so a stage inside a business
+// into the invocation's own raw-data capture, so a stage inside a business
 // invocation keeps the same raw trail the pipeline's collect phase keeps.
 func captureEmission(ctx context.Context, gate adjudication.ProcessingGate, invocation adjudication.Invocation, emissions []pool.Emission, collectErr error) {
 	capture := invocation.Capture()

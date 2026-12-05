@@ -153,12 +153,12 @@ func TestMemoryEvidenceRealTransportsKeepMandatoryAdmissionAndBusiness(t *testin
 							t.Fatalf("zero optional E affected retention contract: %+v", result.SourceEvidence)
 						}
 					}
-					if owner.collector != nil || owner.ctx != nil || owner.cancel != nil {
-						t.Fatal("completed root kept private collector/context references")
+					if owner.sourceCapture != nil || owner.ctx != nil || owner.cancel != nil {
+						t.Fatal("completed root kept private capture/context references")
 					}
 					if holder != nil {
 						if usage := c.runtime.CallMemoryUsage(); usage.EvidenceReservedBytes != amount || usage.Entries != 1 {
-							t.Fatalf("root refunded the other collector: %+v", usage)
+							t.Fatalf("root refunded the other capture: %+v", usage)
 						}
 						holder.Release()
 					}
@@ -176,30 +176,30 @@ func TestMemoryEvidenceRealTransportsKeepMandatoryAdmissionAndBusiness(t *testin
 	}
 }
 
-func TestMemoryEvidenceForeignCollectorRejectedBeforeAdmission(t *testing.T) {
+func TestMemoryEvidenceForeignCaptureRejectedBeforeAdmission(t *testing.T) {
 	policy, _ := clientEvidencePolicy(t, false, 1)
 	c, requests := memoryClient(t, 1, policy, nil)
-	foreign := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: clientEvidenceLimit})
-	ctx, capture := evidenceContext(t, sourcecapture.WithCollector(t.Context(), foreign))
+	foreign := sourcecapture.New(sourcecapture.Config{BudgetBytes: clientEvidenceLimit})
+	ctx, capture := evidenceContext(t, sourcecapture.WithCapture(t.Context(), foreign))
 	value, result, err := c.ChainID(ctx)
 	if value != nil || !errors.Is(err, rpc.ErrInvalidRequest) || result.SourceEvidence != nil || result.Decision == nil || result.Decision.Prepared != nil {
-		t.Fatalf("foreign collector reached root: %+v / %v", result, err)
+		t.Fatalf("foreign capture reached root: %+v / %v", result, err)
 	}
 	if requests[0].Load() != 0 || c.runtime.CallMemoryUsage().PeakReservedBytes != 0 || len(foreign.Snapshot().Raw) != 0 || foreign.Snapshot().Dropped != 0 {
-		t.Fatal("foreign collector caused work before rejection")
+		t.Fatal("foreign capture caused work before rejection")
 	}
 	if got := evidenceCapture(t, capture); got.Err != err || got.SourceEvidence != nil { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 		t.Fatal("bounded rejection lost result capture")
 	}
 	assertEvidenceIdle(t, c)
 	ordinary, _ := memoryClient(t, 1, nil, nil)
-	decision, err := ordinary.runtime.Read(sourcecapture.WithCollector(t.Context(), foreign), rpc.Request{Method: methods.MethodChainID}, nil)
+	decision, err := ordinary.runtime.Read(sourcecapture.WithCapture(t.Context(), foreign), rpc.Request{Method: methods.MethodChainID}, nil)
 	if err != nil || decision == nil || len(foreign.Snapshot().Raw) != 1 {
-		t.Fatalf("ordinary direct Read changed collector semantics: %+v / %v", decision, err)
+		t.Fatalf("ordinary direct Read changed capture semantics: %+v / %v", decision, err)
 	}
 }
 
-func TestMemoryEvidenceConcurrentRootsOwnSeparateCollectors(t *testing.T) {
+func TestMemoryEvidenceConcurrentRootsOwnSeparateCaptures(t *testing.T) {
 	policy, amount := clientEvidencePolicy(t, false, 2)
 	c, _ := memoryClient(t, 1, policy, nil)
 	base, err := WithSourceEvidence(t.Context(), clientEvidenceLimit)
@@ -229,7 +229,7 @@ func TestMemoryEvidenceConcurrentRootsOwnSeparateCollectors(t *testing.T) {
 				if err != nil {
 					return nil, result, err
 				}
-				e.collector.Record("test-root", methods.MethodChainID, rpc.SourceRef{ID: name}, []byte(`"root"`), "")
+				e.sourceCapture.Record("test-root", methods.MethodChainID, rpc.SourceRef{ID: name}, []byte(`"root"`), "")
 				release()
 				arrived <- struct{}{}
 				<-proceed
@@ -254,7 +254,7 @@ func TestMemoryEvidenceConcurrentRootsOwnSeparateCollectors(t *testing.T) {
 			if raw.Stage == "test-root" {
 				markers++
 				if raw.Source.ID != out.name {
-					t.Fatal("another root's evidence escaped its collector")
+					t.Fatal("another root's evidence escaped its capture")
 				}
 			}
 		}
@@ -315,7 +315,7 @@ func TestMemoryEvidenceCommitFollowsBothPreparedCopies(t *testing.T) {
 	ctx := &evidenceCommitContext{Context: base}
 	configured, capture := evidenceContext(t, ctx)
 	var observed *rpc.Decision
-	var collector *sourcecapture.Capture
+	var sourceCapture *sourcecapture.Capture
 	value, result, err := executeOperation(c, configured, runtime.CallEntryNativeRead, methods.MethodChainID, func(e *execution) (*big.Int, CallResult, error) {
 		if _, err := e.reservation.CheckInput(methods.MethodChainID, nil); err != nil {
 			return nil, CallResult{}, err
@@ -324,7 +324,7 @@ func TestMemoryEvidenceCommitFollowsBothPreparedCopies(t *testing.T) {
 		if err != nil || result.Decision == nil || len(result.Decision.Participants) == 0 {
 			return nil, result, err
 		}
-		observed, collector = result.Decision, e.collector
+		observed, sourceCapture = result.Decision, e.sourceCapture
 		ctx.commit = func() {
 			check, stop := context.WithTimeout(context.Background(), time.Second)
 			defer stop()
@@ -332,7 +332,7 @@ func TestMemoryEvidenceCommitFollowsBothPreparedCopies(t *testing.T) {
 			if err != nil {
 				t.Errorf("final context callback ran under D: %v", err)
 			} else {
-				collector.Record("after-prepare", methods.MethodChainID, rpc.SourceRef{}, []byte(`"late"`), "")
+				sourceCapture.Record("after-prepare", methods.MethodChainID, rpc.SourceRef{}, []byte(`"late"`), "")
 				release()
 			}
 			// A same-goroutine fixture mutation makes capture-copy ordering
@@ -358,7 +358,7 @@ func TestMemoryEvidenceCommitFollowsBothPreparedCopies(t *testing.T) {
 			t.Fatal("late final-check evidence entered a delivery")
 		}
 	}
-	if collector == nil || len(collector.Snapshot().Raw) != 2 || observed.Participants[0].Name != "after-prepare" {
+	if sourceCapture == nil || len(sourceCapture.Snapshot().Raw) != 2 || observed.Participants[0].Name != "after-prepare" {
 		t.Fatal("test did not cross the final commit boundary")
 	}
 	assertEvidenceIdle(t, c)
@@ -395,7 +395,7 @@ func TestMemoryEvidenceCleanupWaitRetainsAAndEAfterCancelOrClose(t *testing.T) {
 						if err != nil {
 							return 0, CallResult{}, err
 						}
-						e.collector.Record("response", methods.MethodChainID, rpc.SourceRef{ID: "known"}, []byte(`"0x1"`), "")
+						e.sourceCapture.Record("response", methods.MethodChainID, rpc.SourceRef{ID: "known"}, []byte(`"0x1"`), "")
 						release()
 						close(bodyReady)
 						<-held
@@ -502,17 +502,17 @@ func TestMemoryEvidencePublishOwnsPreparedCaptureAfterCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reservation.Release()
-	collector, err := reservation.PrepareEvidence(ctx, sourcecapture.Config{BudgetBytes: clientEvidenceLimit})
+	sourceCapture, err := reservation.PrepareEvidence(ctx, sourcecapture.Config{BudgetBytes: clientEvidenceLimit})
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &execution{client: c, reservation: reservation, ctx: sourcecapture.WithCollector(ctx, collector), capture: capture, publishable: capture.bind(), collector: collector}
+	e := &execution{client: c, reservation: reservation, ctx: sourcecapture.WithCapture(ctx, sourceCapture), capture: capture, publishable: capture.bind(), sourceCapture: sourceCapture}
 	defer e.done()
 	release, err := reservation.AcquireProcessing(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	collector.Record("response", methods.MethodChainID, rpc.SourceRef{}, []byte(`"0x1"`), "")
+	sourceCapture.Record("response", methods.MethodChainID, rpc.SourceRef{}, []byte(`"0x1"`), "")
 	release()
 	original := captureResult()
 	prepared := e.prepareDelivery(original)
@@ -567,7 +567,7 @@ func TestMemoryEvidenceCaptureReusePanicAndBodyErrors(t *testing.T) {
 			}
 		}()
 		_, _, _ = executeOperation(c, panicCtx, runtime.CallEntryNativeRead, methods.MethodChainID, func(e *execution) (int, CallResult, error) {
-			if e.collector == nil || c.runtime.CallMemoryUsage().EvidenceReservedBytes != amount {
+			if e.sourceCapture == nil || c.runtime.CallMemoryUsage().EvidenceReservedBytes != amount {
 				t.Error("panic fixture did not hold E")
 			}
 			panic("evidence panic")

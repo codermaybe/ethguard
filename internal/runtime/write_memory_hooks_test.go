@@ -113,15 +113,15 @@ func TestWriteMemoryEvidenceErrorHooksOutsideDAndMetadataBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reservation.Release()
-	collector, err := reservation.PrepareEvidence(t.Context(), sourcecapture.Config{BudgetBytes: 8192})
+	sourceCapture, err := reservation.PrepareEvidence(t.Context(), sourcecapture.Config{BudgetBytes: 8192})
 	if err != nil {
 		t.Fatal(err)
 	}
-	decision, err := r.Broadcast(sourcecapture.WithCollector(t.Context(), collector), raw, reservation)
+	decision, err := r.Broadcast(sourcecapture.WithCapture(t.Context(), sourceCapture), raw, reservation)
 	if err == nil || decision == nil || decision.Status != rpc.WriteUnconfirmed || decision.SubmittedHash != signed.Hash().Hex() || cause.errors.Load() == 0 || cause.casts.Load() == 0 || cause.codes.Load() == 0 || len(cause.gate.slots) != 0 {
 		t.Fatal("write callback fixture did not traverse evidence and rejection")
 	}
-	material := collector.Snapshot()
+	material := sourceCapture.Snapshot()
 	if len(material.Raw) != 1 || len(material.Raw[0].Error) != 4096 || !material.Truncated || material.Bytes > 8192 {
 		t.Fatalf("arbitrary error text escaped metadata bound: %+v", material)
 	}

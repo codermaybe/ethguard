@@ -81,3 +81,13 @@ func normalizeBlockIdentity(value json.RawMessage) (string, error) {
 	}
 	return strconv.FormatUint(height, 10) + "|" + strings.ToLower(head.Hash), nil
 }
+
+// blockRequestFacts covers the header and uncle lookups needed to bind a full
+// block body. Header-only reads have no body dependencies.
+func blockRequestFacts(req rpc.Request) (adjudication.WorkloadFacts, error) {
+	facts := adjudication.WorkloadFacts{FullTransactions: len(req.Params) > 1 && isTrueParam(req.Params[1])}
+	if facts.FullTransactions {
+		facts.Dependencies = 2
+	}
+	return facts, nil
+}

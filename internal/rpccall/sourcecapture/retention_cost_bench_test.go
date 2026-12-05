@@ -55,10 +55,10 @@ func benchmarkRetentionRecord(b *testing.B, targetSize int, withSnapshot bool) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		collector := NewCollector(cfg)
-		collector.Record("response", "eth_getBlockByNumber", source, raw, "")
+		sourceCapture := New(cfg)
+		sourceCapture.Record("response", "eth_getBlockByNumber", source, raw, "")
 		if withSnapshot {
-			snapshot := collector.Snapshot()
+			snapshot := sourceCapture.Snapshot()
 			if len(snapshot.Raw) != 1 {
 				b.Fatal("record was not retained")
 			}

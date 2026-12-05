@@ -19,7 +19,7 @@ func transactionByHashSpec() MethodSpec {
 	return MethodSpec{
 		Method:       MethodGetTransactionByHash,
 		Workload:     adjudication.WorkloadDynamic,
-		RequestFacts: requestFactsFor(MethodGetTransactionByHash),
+		RequestFacts: transactionByHashRequestFacts,
 		Resolver:     ResolverStrict,
 		Normalize:    normalizeTransactionByHash,
 		// KeySource is canonical-bytes: the comparison key is the encoder's
@@ -188,4 +188,9 @@ func correctTransactionByHashKey(key string, value json.RawMessage, original map
 	default:
 		return value, false, nil
 	}
+}
+
+// transactionByHashRequestFacts reserves the same-source block lookup for inclusion binding.
+func transactionByHashRequestFacts(rpc.Request) (adjudication.WorkloadFacts, error) {
+	return adjudication.WorkloadFacts{Dependencies: 1}, nil
 }

@@ -205,11 +205,10 @@ func (c *Client) FilterLogs(ctx context.Context, q ethapi.FilterQuery) ([]ethapi
 	return c.impl.FilterLogs(ctx, q)
 }
 
-// CallContract returns the fleet-corroborated result of executing msg at
-// blockNumber; nil pins the moving tag to the currently corroborated reference.
-// A fleet-corroborated revert is an observation, not a pipeline failure: it is
-// returned as a *RevertError carrying the revert context, while the
-// corroboration claim stays on the decision evidence.
+// CallContract returns the result of executing msg at blockNumber; nil uses
+// the method's moving-reference rules. An accepted execution revert returns
+// a *RevertError carrying its context. CallResult.Decision.Status records the
+// guarantee, including source-local pending results and single-source forwarding.
 func (c *Client) CallContract(ctx context.Context, msg ethapi.CallMsg, blockNumber *big.Int) ([]byte, CallResult, error) {
 	return c.impl.CallContract(ctx, msg, blockNumber)
 }

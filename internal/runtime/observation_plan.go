@@ -34,10 +34,10 @@ func (r *Runtime) ObservationPlan(entry CallEntry, method string, output Adapter
 		if method == "" {
 			work = policy.Small
 		}
-	case CallEntryNativeRead, CallEntryNativeQuantity, CallEntryGenericRead:
+	case CallEntryNativeRead, CallEntryGenericRead:
 		if methodPlan, ok := r.plans[method]; ok {
 			switch methodPlan.Workload {
-			case adjudication.WorkloadQuantityNoParams, adjudication.WorkloadSmall:
+			case adjudication.WorkloadSmall:
 				work = policy.Small
 			case adjudication.WorkloadDynamic:
 				work = policy.Dynamic
@@ -50,7 +50,7 @@ func (r *Runtime) ObservationPlan(entry CallEntry, method string, output Adapter
 		receiptWork := policy.Heavy
 		if p, ok := r.plans[methods.MethodGetTransactionReceipt]; ok {
 			switch p.Workload {
-			case adjudication.WorkloadQuantityNoParams, adjudication.WorkloadSmall:
+			case adjudication.WorkloadSmall:
 				receiptWork = policy.Small
 			case adjudication.WorkloadDynamic:
 				receiptWork = policy.Dynamic

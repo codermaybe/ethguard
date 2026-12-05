@@ -17,14 +17,13 @@ const MethodGetBlockTransactionCountByHash = "eth_getBlockTransactionCountByHash
 // correction applies to this method.
 func blockTransactionCountByHashSpec() MethodSpec {
 	return MethodSpec{
-		Method:       MethodGetBlockTransactionCountByHash,
-		Workload:     adjudication.WorkloadSmall,
-		RequestFacts: requestFactsFor(MethodGetBlockTransactionCountByHash),
-		Resolver:     ResolverStrict,
-		Normalize:    normalizeTransactionCount,
-		Encode:       encodeTransactionCount,
-		KeySource:    adjudication.RuleKeyNormalizer,
-		CompareKind:  adjudication.RuleCompareQuantity,
+		Method:      MethodGetBlockTransactionCountByHash,
+		Workload:    adjudication.WorkloadSmall,
+		Resolver:    ResolverStrict,
+		Normalize:   normalizeTransactionCount,
+		Encode:      encodeTransactionCount,
+		KeySource:   adjudication.RuleKeyNormalizer,
+		CompareKind: adjudication.RuleCompareQuantity,
 	}
 }
 

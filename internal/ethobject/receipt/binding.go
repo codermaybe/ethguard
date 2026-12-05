@@ -7,6 +7,7 @@ import (
 	"math/big"
 	"strings"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/protocol"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
@@ -45,37 +46,44 @@ func PrepareTransaction(req rpc.Request, value json.RawMessage) (json.RawMessage
 // PrepareBlock checks each receipt against the requested block and returns
 // the canonical array. A JSON null means the block is absent; [] is an empty
 // block. This proves per-response integrity, not completeness of the receipts.
-// The order is null, array shape, request, then each receipt's complete
-// validation and binding before visiting the next receipt.
-// This controlled method entry relies on the coordinator's prior
-// RejectUnsafeJSON check for the whole list's byte and nesting bounds; it does
-// not replace that safety stage with per-row checks.
+// The order is null, whole-response JSON safety and array shape, request,
+// then each receipt's complete validation and binding before the next row.
+// Direct callers get the same structural safety gate as coordinated reads;
+// borrowed traversal must never hide an unsafe later row behind an earlier
+// binding failure.
 func PrepareBlock(req rpc.Request, value json.RawMessage) (json.RawMessage, error) {
 	if codec.IsJSONNull(value) {
 		return json.RawMessage("null"), nil
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(value, &rows); err != nil || rows == nil {
+	rows, err := jsonsafe.Parse(value)
+	if err != nil {
+		return nil, fmt.Errorf("%w: block receipts JSON: %w", rpc.ErrMalformedResponse, err)
+	}
+	if rows.Kind() != '[' {
 		return nil, fmt.Errorf("%w: block receipts must be an array", rpc.ErrMalformedResponse)
 	}
 	hash, height, err := RequestedBlockRef(req)
 	if err != nil {
 		return nil, err
 	}
-	for i, row := range rows {
-		canonical, r, err := DecodeWithCanonical(row)
+	encoded := make([]json.RawMessage, 0)
+	if err := rows.Elements(func(i int, row jsonsafe.Value) error {
+		canonical, r, err := DecodeWithCanonical(row.Raw())
 		if err != nil || r == nil {
-			return nil, fmt.Errorf("%w: receipt %d: %v", rpc.ErrMalformedResponse, i, err)
+			return fmt.Errorf("%w: receipt %d: %v", rpc.ErrMalformedResponse, i, err)
 		}
 		if hash != nil && string(r.value.BlockHash) != hash.Hex() {
-			return nil, fmt.Errorf("%w: receipt %d block hash does not match requested hash", rpc.ErrMalformedResponse, i)
+			return fmt.Errorf("%w: receipt %d block hash does not match requested hash", rpc.ErrMalformedResponse, i)
 		}
 		if height != nil && string(r.value.BlockNumber) != "0x"+height.Text(16) {
-			return nil, fmt.Errorf("%w: receipt %d block number does not match requested number", rpc.ErrMalformedResponse, i)
+			return fmt.Errorf("%w: receipt %d block number does not match requested number", rpc.ErrMalformedResponse, i)
 		}
-		rows[i] = canonical
+		encoded = append(encoded, canonical)
+		return nil
+	}); err != nil {
+		return nil, err
 	}
-	return codec.MarshalNoEscape(rows)
+	return codec.MarshalNoEscape(encoded)
 }
 
 func RequestedHash(req rpc.Request) (protocol.Hash, error) {
@@ -149,8 +157,8 @@ func Normalize(value json.RawMessage, prune Pruner, method string) (string, erro
 	if codec.IsJSONNull(value) {
 		return "null", nil
 	}
-	var shape map[string]json.RawMessage
-	if err := json.Unmarshal(value, &shape); err != nil || shape == nil || len(shape) <= 1 {
+	shape, err := jsonsafe.ObjectFields(value)
+	if err != nil || len(shape) <= 1 {
 		return "", fmt.Errorf("receipt: incomplete object")
 	}
 	return prune(method, value)
@@ -160,14 +168,17 @@ func NormalizeBlock(value json.RawMessage, prune Pruner, method string) (string,
 	if codec.IsJSONNull(value) {
 		return "null", nil
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(value, &rows); err != nil || rows == nil {
+	rows, err := jsonsafe.Parse(value)
+	if err != nil || rows.Kind() != '[' {
 		return "", fmt.Errorf("block receipts: expected array")
 	}
-	for i, row := range rows {
-		if codec.IsJSONNull(row) {
-			return "", fmt.Errorf("block receipts[%d]: null receipt", i)
+	if err := rows.Elements(func(i int, row jsonsafe.Value) error {
+		if row.Kind() == 'n' {
+			return fmt.Errorf("block receipts[%d]: null receipt", i)
 		}
+		return nil
+	}); err != nil {
+		return "", err
 	}
 	return prune(method, value)
 }

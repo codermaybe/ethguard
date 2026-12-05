@@ -65,6 +65,30 @@ func TestTopicsAliasKeepsTheBaselineShape(t *testing.T) {
 	}
 }
 
+func TestTopicsAliasesPreserveShapeAndValueErrorOrder(t *testing.T) {
+	for _, test := range []struct {
+		extra, want string
+	}{
+		{`,"TOPICS":0,"Topics":[]`, "malformed response"},
+		{`,"Address":"bad","TOPICS":0,"Topics":[]`, "malformed response"},
+		{`,"TOPICS":[null],"Topics":[]`, ""},
+		{`,"TOPICS":[],"Topics":[null]`, "topics[0]"},
+		{`,"TOPICS":null,"Topics":[]`, ""},
+		{`,"Topicſ":null`, ""},
+	} {
+		out, err := EncodeOne(json.RawMessage(fullLog(test.extra)))
+		if test.want != "" {
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("%s: error = %v, want %s", test.extra, err, test.want)
+			}
+			continue
+		}
+		if err != nil || out.Topics == nil || len(*out.Topics) != 0 {
+			t.Fatalf("%s: projection = %+v, %v", test.extra, out, err)
+		}
+	}
+}
+
 func TestAliasOnlyDocumentsStillFailTheAdmissionKernel(t *testing.T) {
 	// A member present only under its alias is missing for the exact-key
 	// admission contract, at every stage.

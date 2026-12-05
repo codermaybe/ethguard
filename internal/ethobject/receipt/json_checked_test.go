@@ -55,9 +55,10 @@ func TestReceiptJSONGateAndDirectPreparationKeepErrorOrder(t *testing.T) {
 	if _, err := EncodeBlock(raw); !errors.Is(err, jsonsafe.ErrDuplicateKey) {
 		t.Fatalf("whole-array encode gate = %v", err)
 	}
-	// PrepareBlock has a different, frozen direct-entry order: the first
-	// receipt binds before the second receipt is validated.
-	if _, err := PrepareBlock(rpc.Request{Params: []any{receiptBlkHash}}, raw); err == nil || !strings.Contains(err.Error(), "receipt 0 block hash") {
+	// Direct preparation now shares the whole-response structural gate with
+	// coordinated reads. Unsafe later rows cannot hide behind an earlier
+	// business binding failure; valid JSON keeps the per-row binding order.
+	if _, err := PrepareBlock(rpc.Request{Params: []any{receiptBlkHash}}, raw); !errors.Is(err, jsonsafe.ErrDuplicateKey) || !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("direct preparation error order = %v", err)
 	}
 	if _, err := PrepareTransaction(rpc.Request{}, duplicate); !errors.Is(err, rpc.ErrInvalidRequest) {

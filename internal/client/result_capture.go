@@ -64,7 +64,7 @@ func captureFromContext(ctx context.Context) *ResultCapture {
 // the same handle — concurrent or after completion — invalidates it and
 // reports reuse; the calling operation still executes under its normal
 // contract, it only stops publishing here. The caller passes the per-call
-// material collector (nil when collection is off) so publication can attach
+// material capture (nil when collection is off) so publication can attach
 // the evidence snapshot.
 func (c *ResultCapture) bind() bool {
 	if c == nil {

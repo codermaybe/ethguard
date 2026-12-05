@@ -212,7 +212,7 @@ func (s *ReceiptsSubscription) fetchControlledTransactionSupplier(parent context
 		out.err, out.reason = err, ContentStaleEpoch
 		return
 	}
-	out.txs, out.hold, out.err = s.controlledTransactions(parent, ctx, source, head, &out.reason)
+	out.txs, out.hold, out.err = s.fetchControlledBlockTransactions(parent, ctx, source, head, &out.reason)
 	if out.err == nil {
 		out.reason = ContentVerified
 	}

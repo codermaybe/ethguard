@@ -133,19 +133,19 @@ func (a *Aggregator) aggregate(ctx context.Context, req rpc.Request, requireCorr
 	ctx, cancel := pool.OperationContext(ctx)
 	defer cancel()
 	started := time.Now()
-	// Material collection rides the context's per-call collector, installed
+	// Material collection rides the context's per-call capture, installed
 	// by the operation entry that owns and later snapshots it. Aggregate
-	// never creates a collector: one built here lives on a context that
+	// never creates a capture: one built here lives on a context that
 	// never escapes the invocation, so its records would have no consumer —
 	// an entry that declines collection (for example a view call without a
 	// bound capture) therefore also declines recording here, and a direct
-	// caller that wants material installs its own collector. Without a
-	// collector no material is recorded and no business path changes.
-	collector := sourcecapture.CollectorFromContext(ctx)
-	if limits != (ReceiveLimits{}) && collector != limits.EvidenceCollector {
-		// Reject before copying the voting basis or installing a collector on
+	// caller that wants material installs its own capture. Without a
+	// capture no material is recorded and no business path changes.
+	sourceCapture := sourcecapture.FromContext(ctx)
+	if limits != (ReceiveLimits{}) && sourceCapture != limits.EvidenceCapture {
+		// Reject before copying the voting basis or installing a capture on
 		// an invocation. No failure material may enter an unauthorized owner.
-		err := fmt.Errorf("rpc: evidence collector is not declared by this root: %w", transport.ErrBoundedReadUnsupported)
+		err := fmt.Errorf("rpc: evidence capture is not declared by this root: %w", transport.ErrBoundedReadUnsupported)
 		n := a.pool.Len()
 		decision := rpc.Decision{Status: rpc.Unknown, Adjudication: rpc.Adjudication{Basis: n, Required: a.corrob.Required(n)}}
 		RecordRound(a.rec, started, req.Method, decision, err, nil, nil)
@@ -173,10 +173,10 @@ func (a *Aggregator) aggregate(ctx context.Context, req rpc.Request, requireCorr
 		processingGate: a.processingGate,
 		plan:           &plan,
 		snap:           snap,
-		collector:      collector,
+		sourceCapture:  sourceCapture,
 		limits:         limits,
 	}
-	state.invocation = beginInvocation(snap, members, collector, requireCorroboration)
+	state.invocation = beginInvocation(snap, members, sourceCapture, requireCorroboration)
 	defer state.finalizeHealth()
 
 	inputScope, inputErr := adjudication.BeginProcessing(ctx, a.processingGate)

@@ -16,13 +16,12 @@ const MethodMaxPriorityFeePerGas = "eth_maxPriorityFeePerGas"
 // applies to this method.
 func maxPriorityFeePerGasSpec() MethodSpec {
 	return MethodSpec{
-		Method:       MethodMaxPriorityFeePerGas,
-		Workload:     adjudication.WorkloadSmall,
-		RequestFacts: requestFactsFor(MethodMaxPriorityFeePerGas),
-		Resolver:     ResolverMedian,
-		Normalize:    standardQuantityResult(ethapi.NewMaxPriorityFeePerGasResult, codec.FoldWireHexCase),
-		Encode:       standardQuantityEncoding(ethapi.NewMaxPriorityFeePerGasResult, codec.FoldWireHexCase),
-		CompareKind:  adjudication.RuleCompareQuantity,
+		Method:      MethodMaxPriorityFeePerGas,
+		Workload:    adjudication.WorkloadSmall,
+		Resolver:    ResolverMedian,
+		Normalize:   standardQuantityResult(ethapi.NewMaxPriorityFeePerGasResult, codec.FoldWireHexCase),
+		Encode:      standardQuantityEncoding(ethapi.NewMaxPriorityFeePerGasResult, codec.FoldWireHexCase),
+		CompareKind: adjudication.RuleCompareQuantity,
 	}
 }
 

@@ -1,5 +1,5 @@
 // Package sourcecapture implements the invocation-scoped source-evidence
-// collector: the opt-in, budget-bounded retention of raw upstream material
+// capture: the opt-in, budget-bounded retention of raw upstream material
 // during one logical call. Collection never changes a business outcome —
 // a budget that runs out stops retention only, never a request, a quorum,
 // or a vote.
@@ -31,7 +31,7 @@ const (
 )
 
 type configKey struct{}
-type collectorKey struct{}
+type captureKey struct{}
 
 // Config is the immutable retention configuration of one call.
 type Config struct {
@@ -57,19 +57,19 @@ func ConfigFromContext(ctx context.Context) (Config, bool) {
 	return c, c.BudgetBytes > 0
 }
 
-// WithCollector installs the per-call collector on ctx. A nil collector
+// WithCapture installs the per-call capture on ctx. A nil capture
 // means no consumer: recording stays off while configuration may stay on.
-func WithCollector(ctx context.Context, c *Capture) context.Context {
-	return context.WithValue(ctx, collectorKey{}, c)
+func WithCapture(ctx context.Context, c *Capture) context.Context {
+	return context.WithValue(ctx, captureKey{}, c)
 }
 
-// CollectorFromContext returns the collector installed for this call, or nil
+// FromContext returns the capture installed for this call, or nil
 // when the call runs without material collection.
-func CollectorFromContext(ctx context.Context) *Capture {
+func FromContext(ctx context.Context) *Capture {
 	if ctx == nil {
 		return nil
 	}
-	c, _ := ctx.Value(collectorKey{}).(*Capture)
+	c, _ := ctx.Value(captureKey{}).(*Capture)
 	return c
 }
 
@@ -83,9 +83,9 @@ type Capture struct {
 	retainLimit int
 }
 
-// NewCollector builds the collector for one call under cfg. Callers must
+// New builds the capture for one call under cfg. Callers must
 // have validated cfg.BudgetBytes > 0.
-func NewCollector(cfg Config) *Capture {
+func New(cfg Config) *Capture {
 	return &Capture{evidence: rpc.SourceEvidence{Limit: cfg.BudgetBytes}}
 }
 

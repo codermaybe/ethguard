@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
@@ -19,8 +20,8 @@ func Validate(value json.RawMessage) error {
 }
 
 func validateJSONChecked(value json.RawMessage) error {
-	var obj map[string]json.RawMessage
-	if err := json.Unmarshal(value, &obj); err != nil || obj == nil {
+	obj, err := jsonsafe.ObjectFields(value)
+	if err != nil {
 		return fmt.Errorf("expected an object")
 	}
 	return validateFields(obj)
@@ -35,14 +36,17 @@ func validateFields(obj map[string]json.RawMessage) error {
 	if _, err := codec.ValidateWireFixedHex(obj["address"], 40, "address"); err != nil {
 		return fmt.Errorf("address: %w", err)
 	}
-	var topics []json.RawMessage
-	if err := json.Unmarshal(obj["topics"], &topics); err != nil || topics == nil {
+	topics, err := jsonsafe.Parse(obj["topics"])
+	if err != nil || topics.Kind() != '[' {
 		return fmt.Errorf("topics must be an array")
 	}
-	for i, topic := range topics {
-		if _, err := codec.ValidateWireFixedHex(topic, 64, "hash"); err != nil {
+	if err := topics.Elements(func(i int, topic jsonsafe.Value) error {
+		if _, err := codec.ValidateWireFixedHex(topic.Raw(), 64, "hash"); err != nil {
 			return fmt.Errorf("topics[%d]: %w", i, err)
 		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	if _, err := codec.NormalizeWireData(obj["data"]); err != nil {
 		return fmt.Errorf("data: %w", err)
@@ -88,24 +92,23 @@ func Encode(value json.RawMessage) (json.RawMessage, error) {
 
 // Decode checks raw provider logs and retains their validated standard values.
 func Decode(value json.RawMessage) ([]ethapi.Log, error) {
-	if err := jsonsafe.Validate(value); err != nil {
+	rows, err := jsonsafe.Parse(value)
+	if err != nil {
 		return nil, fmt.Errorf("log JSON: %w", err)
 	}
-	trimmed := bytes.TrimSpace(value)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+	if rows.Kind() != '[' {
 		return nil, fmt.Errorf("logs: expected an array")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(trimmed, &rows); err != nil || rows == nil {
-		return nil, fmt.Errorf("logs: expected an array")
-	}
-	out := make([]ethapi.Log, len(rows))
-	for i, row := range rows {
-		encoded, err := EncodeOneJSONChecked(row)
+	out := make([]ethapi.Log, 0)
+	if err := rows.Elements(func(i int, row jsonsafe.Value) error {
+		encoded, err := EncodeOneJSONChecked(row.Raw())
 		if err != nil {
-			return nil, fmt.Errorf("logs[%d]: %w", i, err)
+			return fmt.Errorf("logs[%d]: %w", i, err)
 		}
-		out[i] = encoded
+		out = append(out, encoded)
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -139,31 +142,62 @@ func EncodeOneJSONChecked(value json.RawMessage) (ethapi.Log, error) {
 // and optional timestamp checks without repeating admission.
 func encodeAdmittedJSONChecked(value json.RawMessage) (ethapi.Log, error) {
 	var raw struct {
-		Address          json.RawMessage   `json:"address"`
-		Topics           []json.RawMessage `json:"topics"`
-		Data             json.RawMessage   `json:"data"`
-		BlockNumber      json.RawMessage   `json:"blockNumber"`
-		TransactionHash  json.RawMessage   `json:"transactionHash"`
-		TransactionIndex json.RawMessage   `json:"transactionIndex"`
-		BlockHash        json.RawMessage   `json:"blockHash"`
-		LogIndex         json.RawMessage   `json:"logIndex"`
-		Removed          json.RawMessage   `json:"removed"`
-		BlockTimestamp   json.RawMessage   `json:"blockTimestamp"`
+		Address, Topics, Data             json.RawMessage
+		BlockNumber, TransactionHash      json.RawMessage
+		TransactionIndex, BlockHash       json.RawMessage
+		LogIndex, Removed, BlockTimestamp json.RawMessage
 	}
-	if err := json.Unmarshal(value, &raw); err != nil {
+	object, err := jsonsafe.Parse(value)
+	if err != nil || object.Kind() != '{' {
 		return ethapi.Log{}, fmt.Errorf("malformed response")
+	}
+	// Preserve encoding/json's case-insensitive, last-member-wins matching
+	// while borrowing only the finite official fields. A malformed topics
+	// alias remains an error even when a later alias overwrites its value.
+	fields := [...]struct {
+		name  string
+		value *json.RawMessage
+	}{
+		{"address", &raw.Address}, {"topics", &raw.Topics}, {"data", &raw.Data},
+		{"blockNumber", &raw.BlockNumber}, {"transactionHash", &raw.TransactionHash},
+		{"transactionIndex", &raw.TransactionIndex}, {"blockHash", &raw.BlockHash},
+		{"logIndex", &raw.LogIndex}, {"removed", &raw.Removed}, {"blockTimestamp", &raw.BlockTimestamp},
+	}
+	if err := object.Members(func(name string, child jsonsafe.Value) error {
+		for _, field := range fields {
+			if !strings.EqualFold(name, field.name) {
+				continue
+			}
+			if field.name == "topics" && child.Kind() != '[' && child.Kind() != 'n' {
+				return fmt.Errorf("malformed response")
+			}
+			*field.value = child.Raw()
+			break
+		}
+		return nil
+	}); err != nil {
+		return ethapi.Log{}, err
 	}
 	address, err := codec.ValidateWireFixedHex(raw.Address, 40, "address")
 	if err != nil {
 		return ethapi.Log{}, fmt.Errorf("address: %w", err)
 	}
-	topics := make([]ethapi.Hash, len(raw.Topics))
-	for i, topic := range raw.Topics {
-		text, err := codec.ValidateWireFixedHex(topic, 64, "hash")
+	topics := make([]ethapi.Hash, 0)
+	if codec.PresentNonNull(raw.Topics) {
+		items, err := jsonsafe.Parse(raw.Topics)
 		if err != nil {
-			return ethapi.Log{}, fmt.Errorf("topics[%d]: %w", i, err)
+			return ethapi.Log{}, fmt.Errorf("malformed response")
 		}
-		topics[i] = ethapi.Hash(text)
+		if err := items.Elements(func(i int, topic jsonsafe.Value) error {
+			text, err := codec.ValidateWireFixedHex(topic.Raw(), 64, "hash")
+			if err != nil {
+				return fmt.Errorf("topics[%d]: %w", i, err)
+			}
+			topics = append(topics, ethapi.Hash(text))
+			return nil
+		}); err != nil {
+			return ethapi.Log{}, err
+		}
 	}
 	data, err := codec.NormalizeWireData(raw.Data)
 	if err != nil {

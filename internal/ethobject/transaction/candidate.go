@@ -1,11 +1,13 @@
 package transaction
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 
 	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/protocol"
 	"github.com/codermaybe/ethguard/internal/protocol/fromrpc"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
@@ -22,9 +24,8 @@ type Candidate struct {
 	// official mask kept but the typed branch did not express are backfilled
 	// from the official projection.
 	canonical json.RawMessage
-	// fields is the field view of the value Prepare consumed — the whole
-	// official object including members outside the mask. The wire checks and
-	// the admission bindings read it instead of unmarshaling the value again.
+	// fields owns only the original declarations used by admission. Signed
+	// payload bytes live in canonical; unknown fields are never retained here.
 	fields map[string]json.RawMessage
 }
 
@@ -72,12 +73,22 @@ func (c Candidate) Pending() bool {
 	return codec.IsJSONNull(c.fields["blockHash"])
 }
 
-// fields unmarshals the input value's field view. It runs only after the
-// canonical encoding succeeded, so the value is already known to be a JSON
-// object (or the root null, which reports no fields).
+// fieldsOf retains independent copies of the few original declarations that
+// admission needs. Prepare has already validated the complete source. Borrowed
+// views stay local so a candidate neither aliases nor pins a large raw response.
 func fieldsOf(raw json.RawMessage) map[string]json.RawMessage {
-	var fields map[string]json.RawMessage
-	_ = json.Unmarshal(raw, &fields)
+	value, err := jsonsafe.Parse(raw)
+	if err != nil || value.Kind() != '{' {
+		return nil
+	}
+	fields := make(map[string]json.RawMessage, 4)
+	_ = value.Members(func(name string, member jsonsafe.Value) error {
+		switch name {
+		case "hash", "from", "blockHash", "chainId":
+			fields[name] = bytes.Clone(member.Raw())
+		}
+		return nil
+	})
 	return fields
 }
 

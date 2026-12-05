@@ -24,15 +24,15 @@ func encodeCanonical(raw json.RawMessage) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
+	projected := json.RawMessage(key)
 	// Pruning folds hex spelling and can expand strings through HTML escaping.
 	// Its output must pass the byte bound before entering generated parsing.
-	if err := jsonsafe.Validate([]byte(key)); err != nil {
+	if err := jsonsafe.Validate(projected); err != nil {
 		return nil, err
 	}
-	value, err := ethapi.NewGetTransactionByHashResult(json.RawMessage(key))
+	value, err := ethapi.NewGetTransactionByHashResult(projected)
 	if err != nil {
-		var fields map[string]json.RawMessage
-		_ = json.Unmarshal([]byte(key), &fields)
+		fields, _ := jsonsafe.ObjectFields(projected)
 		var kind string
 		_ = json.Unmarshal(fields["type"], &kind)
 		if n, parseErr := rpc.ParseHexQuantity(kind); parseErr == nil && n > 4 {
@@ -53,11 +53,15 @@ func encodeCanonical(raw json.RawMessage) (json.RawMessage, error) {
 	// objects, so such members are officially tolerated extras whose values
 	// carry no schema constraint; members of closed sub-objects (accessList
 	// items) never reach here — the mask drops them before the typed parse.
-	var officialFields, canonicalFields map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(key), &officialFields); err != nil {
+	if value == nil {
+		return encoded, nil
+	}
+	officialFields, err := jsonsafe.ObjectFields(projected)
+	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(encoded, &canonicalFields); err != nil {
+	canonicalFields, err := jsonsafe.ObjectFields(encoded)
+	if err != nil {
 		return nil, err
 	}
 	if officialFields != nil {

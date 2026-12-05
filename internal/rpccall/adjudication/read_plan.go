@@ -29,9 +29,6 @@ type WorkloadClass uint8
 
 const (
 	WorkloadUnspecified WorkloadClass = iota
-	// WorkloadQuantityNoParams declares a strict canonical quantity with no
-	// parameters, reference, dependencies, custom preparation or projection.
-	WorkloadQuantityNoParams
 	WorkloadSmall
 	WorkloadDynamic
 	WorkloadHeavy
@@ -51,7 +48,9 @@ const (
 type ReadPlan struct {
 	Method string
 	// Workload is the method-owned shape used for internal resource admission.
-	Workload     WorkloadClass
+	Workload WorkloadClass
+	// RequestFacts adds method-owned derived shape checks to the generic input
+	// scan. Nil declares no additional items or dependent calls.
 	RequestFacts func(rpc.Request) (WorkloadFacts, error)
 
 	// Normalize is the method's standalone comparison-key function. Diagnostics
@@ -162,34 +161,16 @@ func (p ReadPlan) ValidateExecution() error {
 	return nil
 }
 
-// validateWorkload checks the original compiled plan, before the invocation
-// derives a canonical processing route from its strict resolver. This first
-// workload excludes arbitrary hooks that could allocate or issue dependencies.
+// validateWorkload checks the declared class before any execution. Every
+// class uses complete request/response bounds; preparation must provide the
+// bounded counterpart when it owns validation or an input snapshot.
 func (p ReadPlan) validateWorkload() error {
 	switch p.Workload {
 	case WorkloadUnspecified:
 		return nil
 	case WorkloadSmall, WorkloadDynamic, WorkloadHeavy:
-		if p.RequestFacts == nil || p.Prepare != nil && p.PrepareBounded == nil {
-			return fmt.Errorf("rpc: workload lacks bounded request facts/preparation for %q: %w", p.Method, rpc.ErrInvalidReadPlan)
-		}
-		return nil
-	case WorkloadQuantityNoParams:
-		ref := p.Reference
-		if ref.Kind != ReferenceShapeNone || ref.ImplicitTag != "" || ref.HashMethod != "" ||
-			len(ref.Positions) != 0 || ref.ParamPos != 0 || len(ref.Fields) != 0 || ref.EIP1898 || ref.DefaultTag != "" ||
-			p.Pending != (PendingSpec{}) || p.PendingReject != nil || p.Prepare != nil || p.PrepareBounded != nil || p.Read != nil ||
-			p.Bind != nil || p.ProjectReference != nil || p.ProjectorID != "" || p.Canonical != nil || p.Normalize == nil {
-			return fmt.Errorf("rpc: quantity workload has unsupported hooks or reference for %q: %w", p.Method, rpc.ErrInvalidReadPlan)
-		}
-		rules, ok := p.Resolver.(MethodRuleSource)
-		if !ok {
-			return fmt.Errorf("rpc: quantity workload has no resolver rule for %q: %w", p.Method, rpc.ErrInvalidReadPlan)
-		}
-		rule := rules.MethodRule()
-		if rule.Resolver != RuleResolverStrict || rule.CompareKind != RuleCompareQuantity ||
-			rule.KeySource != RuleKeyCanonicalBytes || rule.Result != RuleResultCanonical {
-			return fmt.Errorf("rpc: quantity workload requires strict canonical quantities for %q: %w", p.Method, rpc.ErrInvalidReadPlan)
+		if p.Prepare != nil && p.PrepareBounded == nil {
+			return fmt.Errorf("rpc: workload lacks bounded preparation for %q: %w", p.Method, rpc.ErrInvalidReadPlan)
 		}
 		return nil
 	default:

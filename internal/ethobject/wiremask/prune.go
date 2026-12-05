@@ -3,15 +3,13 @@
 package wiremask
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"sort"
 	"sync"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpcschema"
-	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -234,7 +232,8 @@ func compileBundle() (map[string]*MaskNode, error) {
 
 // PruneMethod prunes one raw response through the named method's whitelist
 // tree and returns the canonical comparison key: pruned, hex-canonicalized,
-// and marshalled. The raw value keeps its full fidelity for admission gates
+// and marshalled. Traversal borrows JSON spans and materializes only retained
+// object indexes and the final key; discarded subtrees never become Go values. The raw value keeps its full fidelity for admission gates
 // and typed decoding; only the comparison key is pruned. Unknown methods are
 // a configuration error, never a silent passthrough.
 func PruneMethod(method string, raw json.RawMessage) (string, error) {
@@ -246,24 +245,9 @@ func PruneMethod(method string, raw json.RawMessage) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("%w: no spec mask for method %q", rpc.ErrInvalidRequest, method)
 	}
-	var data any
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	if err := decoder.Decode(&data); err != nil {
-		return "", err
-	}
-	var extra any
-	if err := decoder.Decode(&extra); err != io.EOF {
-		if err != nil {
-			return "", err
-		}
-		return "", fmt.Errorf("prune method: multiple JSON values")
-	}
-	pruned := Prune(data, mask)
-	codec.CanonicalizeHex(&pruned)
-	encoded, err := json.Marshal(pruned)
+	value, err := jsonsafe.Parse(raw)
 	if err != nil {
 		return "", err
 	}
-	return string(encoded), nil
+	return encodePruned(value, mask)
 }

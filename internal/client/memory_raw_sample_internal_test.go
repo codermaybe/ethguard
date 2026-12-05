@@ -280,7 +280,7 @@ func TestRawSampleMemoryRequestBudgetReachesOpaqueFreeze(t *testing.T) {
 }
 
 func TestRawSampleMemoryAdmissionRejectsBeforeMarshalOrEvidence(t *testing.T) {
-	for _, reason := range []string{"capacity", "minimum", "foreign collector", "closed"} {
+	for _, reason := range []string{"capacity", "minimum", "foreign capture", "closed"} {
 		t.Run(reason, func(t *testing.T) {
 			nodes := clientRawNodes(t, 1)
 			policy, amount := clientRawMemoryPolicy(t, 1, 1, false)
@@ -292,9 +292,9 @@ func TestRawSampleMemoryAdmissionRejectsBeforeMarshalOrEvidence(t *testing.T) {
 			}
 			c := clientRawOpen(t, nodes, policy, nil)
 			ctx, capture := evidenceContext(t, t.Context())
-			foreign := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1024})
-			if reason == "foreign collector" {
-				ctx = sourcecapture.WithCollector(ctx, foreign)
+			foreign := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1024})
+			if reason == "foreign capture" {
+				ctx = sourcecapture.WithCapture(ctx, foreign)
 			}
 			if reason == "closed" {
 				c.Close()
@@ -302,7 +302,7 @@ func TestRawSampleMemoryAdmissionRejectsBeforeMarshalOrEvidence(t *testing.T) {
 			param := new(sampleChangingParam)
 			observations, err := c.Sample(ctx, "debug_raw", param)
 			want := rpc.ErrMemoryBudget
-			if reason == "foreign collector" {
+			if reason == "foreign capture" {
 				want = rpc.ErrInvalidRequest
 			} else if reason == "closed" {
 				want = ErrPoolClosed

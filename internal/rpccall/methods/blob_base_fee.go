@@ -15,13 +15,12 @@ const MethodBlobBaseFee = "eth_blobBaseFee"
 // internally. No whole-key compatibility correction applies to this method.
 func blobBaseFeeSpec() MethodSpec {
 	return MethodSpec{
-		Method:       MethodBlobBaseFee,
-		Workload:     adjudication.WorkloadSmall,
-		RequestFacts: requestFactsFor(MethodBlobBaseFee),
-		Resolver:     ResolverMedian,
-		Normalize:    standardQuantityResult(ethapi.NewBlobBaseFeeResult, codec.FoldWireHexCase),
-		Encode:       standardQuantityEncoding(ethapi.NewBlobBaseFeeResult, codec.FoldWireHexCase),
-		CompareKind:  adjudication.RuleCompareQuantity,
+		Method:      MethodBlobBaseFee,
+		Workload:    adjudication.WorkloadSmall,
+		Resolver:    ResolverMedian,
+		Normalize:   standardQuantityResult(ethapi.NewBlobBaseFeeResult, codec.FoldWireHexCase),
+		Encode:      standardQuantityEncoding(ethapi.NewBlobBaseFeeResult, codec.FoldWireHexCase),
+		CompareKind: adjudication.RuleCompareQuantity,
 	}
 }
 

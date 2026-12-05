@@ -105,11 +105,14 @@ func TestRuntimeResourceResultUnanimity(t *testing.T) {
 			r, calls := runtimeResourceFleet(t, tc.shape, 0, rpc.CorroborationUnanimity)
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			lease, _, err := r.BeginCall(ctx, CallEntryNativeQuantity, methods.MethodChainID)
+			lease, _, err := r.BeginCall(ctx, CallEntryNativeRead, methods.MethodChainID)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer lease.Release()
+			if _, err := lease.CheckInput(methods.MethodChainID, nil); err != nil {
+				t.Fatal(err)
+			}
 			d, err := r.ReadStrict(ctx, rpc.Request{Method: methods.MethodChainID}, lease)
 			if !errors.Is(err, tc.err) || errors.Is(err, rpc.ErrMemoryBudget) != errors.Is(tc.err, rpc.ErrMemoryBudget) || errors.Is(err, rpc.ErrConflict) != errors.Is(tc.err, rpc.ErrConflict) {
 				t.Fatalf("unanimity wrong conclusion: %+v error=%v want=%v", d, err, tc.err)
@@ -177,11 +180,14 @@ func TestRuntimeResourceResultWireLimitIsNotLocalUnknown(t *testing.T) {
 	r, calls := runtimeResourceFleet(t, "L", 128, rpc.CorroborationForwarded)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	lease, _, err := r.BeginCall(ctx, CallEntryNativeQuantity, methods.MethodChainID)
+	lease, _, err := r.BeginCall(ctx, CallEntryNativeRead, methods.MethodChainID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer lease.Release()
+	if _, err := lease.CheckInput(methods.MethodChainID, nil); err != nil {
+		t.Fatal(err)
+	}
 	d, err := r.ReadStrict(ctx, rpc.Request{Method: methods.MethodChainID}, lease)
 	if err == nil || errors.Is(err, rpc.ErrMemoryBudget) || d.Adjudication.Reason == rpc.ReasonResourceLimit || d.Status != rpc.Unknown || d.Value != nil || len(d.Sources) != 1 {
 		t.Fatalf("wire failure became local uncertainty: %+v / %v", d, err)
@@ -210,11 +216,14 @@ func TestRuntimeResourceResultSingleLocalCap(t *testing.T) {
 	r, calls := runtimeResourceFleet(t, "L", 0, rpc.CorroborationForwarded)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	lease, _, err := r.BeginCall(ctx, CallEntryNativeQuantity, methods.MethodChainID)
+	lease, _, err := r.BeginCall(ctx, CallEntryNativeRead, methods.MethodChainID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer lease.Release()
+	if _, err := lease.CheckInput(methods.MethodChainID, nil); err != nil {
+		t.Fatal(err)
+	}
 	d, err := r.ReadStrict(ctx, rpc.Request{Method: methods.MethodChainID}, lease)
 	var limit *transport.BodyLimitError
 	if !errors.Is(err, rpc.ErrMemoryBudget) || !errors.Is(err, transport.ErrBodyTooLarge) || !errors.As(err, &limit) || limit.Source != transport.LocalMethodCap || limit.Limit != 1024 || errors.Is(err, pool.ErrAllSourcesDown) {

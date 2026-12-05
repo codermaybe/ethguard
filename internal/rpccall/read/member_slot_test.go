@@ -249,8 +249,8 @@ func TestMajorityFreezeIgnoresLateMaterialAndJoinsCleanup(t *testing.T) {
 	recorder := &captureRecorder{}
 	gate := newReadProcessingGate()
 	a := New(p, adjudication.Corroboration{Floor: 2}, WithProcessingGate(gate), WithPlans(map[string]adjudication.ReadPlan{"m": plan}), WithProjectors(map[string]adjudication.ObservationProjector{"fields": projector}), WithRecorder(recorder))
-	capture := sourcecapture.NewControlledCollector(sourcecapture.Config{BudgetBytes: 1 << 20}, true)
-	ctx, cancel := context.WithTimeout(sourcecapture.WithCollector(t.Context(), capture), 2*time.Second)
+	capture := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 1 << 20}, true)
+	ctx, cancel := context.WithTimeout(sourcecapture.WithCapture(t.Context(), capture), 2*time.Second)
 	defer cancel()
 	decision, err := a.Aggregate(ctx, rpc.Request{Method: "m"})
 	if err != nil || ctx.Err() != nil || !joined.Load() || processed.Load() != 2 || len(decision.Support) != 2 || decision.Representative.Name != "a" {

@@ -143,11 +143,11 @@ func openWithCallMemory(cfg Config, policy *runtime.CallMemoryPolicy) (*Client, 
 // diagnostic snapshot; an invocation already in flight keeps its own basis.
 func (c *Client) VotingMembers() int { return c.runtime.VotingMembers() }
 
-// Normalize reduces one raw response through the owning method's canonical
-// form — the single owner of value parsing for a corroborated method.
-// Typed callers use it instead of re-parsing raw JSON. Every registered
-// method normalizes through its plan's resolver; an unregistered method has
-// no canonical form and fails the call.
+// Normalize returns the registered method's standalone comparison key for a
+// raw response. The key can be a decimal number or method-specific text; it is
+// distinct from canonical business JSON and the final typed value. This uses
+// the method's read plan without executing a request or establishing a result
+// guarantee. An unregistered method fails with ErrInvalidRequest.
 func (c *Client) Normalize(method string, raw json.RawMessage) (string, error) {
 	return c.runtime.Normalize(method, raw)
 }

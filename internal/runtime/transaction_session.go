@@ -47,18 +47,15 @@ type transactionRound struct {
 const transactionReceiptProbeHash = "0x0000000000000000000000000000000000000000000000000000000000000000"
 
 func (r *Runtime) beginTransactionSession(ctx context.Context, method string, adapter bool) (*CallReservation, rpc.Decision, error) {
-	if method != methods.MethodSendRawTransaction || r.callPolicy.legacyQuantity {
+	if method != methods.MethodSendRawTransaction {
 		return nil, r.callRejection(errCallMemoryUnsupported), errCallMemoryUnsupported
 	}
-	write, _, err := r.entryWorkset(CallEntryBroadcast, methods.MethodSendRawTransaction)
+	write, err := r.entryWorkset(CallEntryBroadcast, methods.MethodSendRawTransaction)
 	if err != nil {
 		return nil, r.callRejection(err), err
 	}
-	receipt, legacy, err := r.entryWorkset(CallEntryNativeRead, methods.MethodGetTransactionReceipt)
-	if err != nil || legacy {
-		if err == nil {
-			err = errCallMemoryUnsupported
-		}
+	receipt, err := r.entryWorkset(CallEntryNativeRead, methods.MethodGetTransactionReceipt)
+	if err != nil {
 		return nil, r.callRejection(err), err
 	}
 	for _, limits := range [...]read.ReceiveLimits{write.Limits, receipt.Limits} {
@@ -273,7 +270,7 @@ func (s *CallReservation) WithTransactionRound(ctx context.Context, kind CallEnt
 		return s.owner.transactionAdmissionResult(err)
 	}
 	round := &transactionRound{session: session, pending: kind == CallEntryNativeRead}
-	token := &CallReservation{owner: s.owner, lease: s.lease, method: method, entry: kind, limits: limits, collector: s.collector, session: session, round: round}
+	token := &CallReservation{owner: s.owner, lease: s.lease, method: method, entry: kind, limits: limits, sourceCapture: s.sourceCapture, session: session, round: round}
 	round.token, session.current = token, round
 	if kind == CallEntryBroadcast {
 		session.broadcastStarted = true
@@ -363,8 +360,8 @@ func (s *transactionSession) retireRoundLocked(round *transactionRound) {
 	if s.current != round || !round.finished || round.processing != 0 {
 		return
 	}
-	round.token.collector = nil
-	round.token.limits.EvidenceCollector = nil
+	round.token.sourceCapture = nil
+	round.token.limits.EvidenceCapture = nil
 	s.current = nil
 	s.root.lease.releaseRoundLocked()
 }
@@ -376,8 +373,8 @@ func (s *transactionSession) finalizeLocked() *ResidentReservation {
 	if !s.closing || s.initialActive || s.current != nil || s.processing != 0 || s.root.lease.released {
 		return nil
 	}
-	s.root.collector = nil
-	s.root.limits.EvidenceCollector = nil
+	s.root.sourceCapture = nil
+	s.root.limits.EvidenceCapture = nil
 	s.root.lease.releaseLocked()
 	resident := s.resident
 	s.resident = nil

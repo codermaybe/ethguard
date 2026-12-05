@@ -75,16 +75,16 @@ func readQuantityExec(ctx context.Context, c *Client, reservation *runtime.CallR
 	return value, CallResult{Decision: decisionOf(decision)}, projectErr
 }
 
-// decodedQuantity reduces one decision's canonical quantity spelling into a
-// big.Int through the owning method's normalizer.
+// decodedQuantity decodes a quantity decision through the owning method's
+// decimal comparison key.
 func (c *Client) decodedQuantity(method string, decision rpc.Decision) (*big.Int, error) {
-	canonical, err := c.Normalize(method, decision.Value)
+	decimal, err := c.Normalize(method, decision.Value)
 	if err != nil {
 		return nil, fmt.Errorf("ethguard: decode %s: %w", method, err)
 	}
-	value, ok := new(big.Int).SetString(canonical, 10)
+	value, ok := new(big.Int).SetString(decimal, 10)
 	if !ok {
-		return nil, fmt.Errorf("ethguard: invalid %s %q", method, canonical)
+		return nil, fmt.Errorf("ethguard: invalid %s %q", method, decimal)
 	}
 	return value, nil
 }

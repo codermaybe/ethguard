@@ -408,7 +408,7 @@ func TestFullDiagnosticsMemoryFinalCommitFollowsEvidenceAndFieldCopies(t *testin
 	commit := &evidenceCommitContext{Context: base}
 	ctx, capture := fullEvidenceContext(t, commit)
 	var observed *rpc.Decision
-	var collector *sourcecapture.Capture
+	var sourceCapture *sourcecapture.Capture
 	var records int
 	value, result, err := nativeRead(c, ctx, methods.MethodGetBlockByHash, []any{string(hash), false}, func(e *execution) (*ethapi.Header, CallResult, error) {
 		header, decision, err := c.runtime.Header(e.ctx, string(hash), e.reservation)
@@ -416,8 +416,8 @@ func TestFullDiagnosticsMemoryFinalCommitFollowsEvidenceAndFieldCopies(t *testin
 			return header, CallResult{Decision: decision}, err
 		}
 		observed = decision
-		collector = e.collector
-		records = len(e.collector.Snapshot().Raw)
+		sourceCapture = e.sourceCapture
+		records = len(e.sourceCapture.Snapshot().Raw)
 		commit.commit = func() {
 			check, stop := context.WithTimeout(context.Background(), time.Second)
 			defer stop()
@@ -425,7 +425,7 @@ func TestFullDiagnosticsMemoryFinalCommitFollowsEvidenceAndFieldCopies(t *testin
 			if err != nil {
 				t.Errorf("commit callback held D: %v", err)
 			} else {
-				e.collector.Record("after-full-prepare", methods.MethodGetBlockByHash, rpc.SourceRef{}, []byte(`"late"`), "")
+				e.sourceCapture.Record("after-full-prepare", methods.MethodGetBlockByHash, rpc.SourceRef{}, []byte(`"late"`), "")
 				release()
 			}
 			observed.Extensions.Fields[0].Value[0] = '!'
@@ -441,7 +441,7 @@ func TestFullDiagnosticsMemoryFinalCommitFollowsEvidenceAndFieldCopies(t *testin
 	if captured.Err != err || captured.Decision.Status != rpc.Unknown || captured.Decision.Value != nil || captured.Decision.Extensions.Fields[0].Value[0] == '!' || len(captured.SourceEvidence.Raw) != records || len(result.SourceEvidence.Raw) != records { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 		t.Fatal("full evidence/field copying ran after final commit")
 	}
-	if collector == nil || len(collector.Snapshot().Raw) != records+1 {
+	if sourceCapture == nil || len(sourceCapture.Snapshot().Raw) != records+1 {
 		t.Fatal("commit fixture did not retain its late marker")
 	}
 	assertEvidenceIdle(t, c)

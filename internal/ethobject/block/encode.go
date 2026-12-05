@@ -8,6 +8,7 @@ import (
 	"github.com/codermaybe/ethguard/ethapi"
 	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
 	"github.com/codermaybe/ethguard/internal/ethobject/hexcompat"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -22,9 +23,9 @@ func Encode(raw json.RawMessage) (json.RawMessage, error) {
 	if codec.IsJSONNull(raw) {
 		return json.RawMessage("null"), nil
 	}
-	var source map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &source); err != nil || source == nil {
-		return nil, fmt.Errorf("block encode: expected object")
+	source, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
+		return nil, fmt.Errorf("block encode: expected object: %w", err)
 	}
 	if !hasBlockHead(source) {
 		return nil, fmt.Errorf("block head: missing number or hash")
@@ -70,8 +71,8 @@ func EncodeForRequest(req rpc.Request, raw json.RawMessage, byHash bool) (json.R
 	if want, ok := req.Params[0].(string); !ok || !strings.EqualFold(want, head.Hash().Hex()) {
 		return nil, fmt.Errorf("%w: block hash does not match request", rpc.ErrAnchorMismatch)
 	}
-	var source map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &source); err != nil {
+	source, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return nil, malformed("block shape", err)
 	}
 	if _, txs := source["transactions"]; !txs {
@@ -79,8 +80,8 @@ func EncodeForRequest(req rpc.Request, raw json.RawMessage, byHash bool) (json.R
 			return canonicalHeader, nil
 		}
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(canonicalHeader, &fields); err != nil {
+	fields, err := jsonsafe.ObjectFields(canonicalHeader)
+	if err != nil {
 		return nil, malformed("block shape", err)
 	}
 	return encodeBody(raw, fields)
@@ -105,11 +106,7 @@ func projectHeader(raw json.RawMessage) (map[string]json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(projected, &fields); err != nil {
-		return nil, err
-	}
-	return fields, nil
+	return jsonsafe.ObjectFields(projected)
 }
 
 func projectBody(raw json.RawMessage, fields map[string]json.RawMessage) error {
@@ -117,7 +114,14 @@ func projectBody(raw json.RawMessage, fields map[string]json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(body, &fields)
+	members, err := jsonsafe.ObjectFields(body)
+	if err != nil {
+		return err
+	}
+	for name, value := range members {
+		fields[name] = value
+	}
+	return nil
 }
 
 func parseBlock(fields map[string]json.RawMessage) (ethapi.Block, error) {

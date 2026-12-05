@@ -57,7 +57,6 @@ func TestWorkloadMemoryPolicySelectionAndOwnership(t *testing.T) {
 
 func TestWorkloadMemoryPolicyInvalidAndCapacityBoundaries(t *testing.T) {
 	for name, change := range map[string]func(*CallMemoryPolicy){
-		"ambiguous legacy":          func(p *CallMemoryPolicy) { p.Quantity = callMemoryTestPolicy(1).Quantity },
 		"no class fits":             func(p *CallMemoryPolicy) { p.CapacityBytes = 1 },
 		"overflow configured class": func(p *CallMemoryPolicy) { p.Heavy.PerMemberBytes = math.MaxUint64 },
 		"missing request":           func(p *CallMemoryPolicy) { p.Dynamic.Limits.Request = adjudication.RequestLimits{} },
@@ -142,14 +141,19 @@ func TestWorkloadMemoryZeroItemsAndDependenciesAreStrict(t *testing.T) {
 	}
 }
 
-func TestWorkloadMemoryLegacyExceptionOnlyAppliesToSmall(t *testing.T) {
-	policy := callMemoryTestPolicy(1)
-	policy.Dynamic = Workset{Limits: read.ReceiveLimits{ResponseLimit: policy.Quantity.ResponseLimit, IdentityResponseLimit: policy.Quantity.IdentityResponseLimit}, FixedBytes: policy.Quantity.FixedBytes, PerMemberBytes: policy.Quantity.PerMemberBytes}
-	r, err := Compose(callMemoryComposition(1, &policy))
-	if r != nil {
-		r.Close()
-	}
-	if !errors.Is(err, rpc.ErrInvalidRequest) {
-		t.Fatalf("identical legacy-shaped Dynamic config bypassed validation: %v", err)
+func TestWorkloadMemoryEveryConfiguredClassRequiresCompleteLimits(t *testing.T) {
+	for _, class := range []string{"small", "dynamic", "heavy"} {
+		t.Run(class, func(t *testing.T) {
+			policy := workloadMemoryPolicy()
+			work := map[string]*Workset{"small": &policy.Small, "dynamic": &policy.Dynamic, "heavy": &policy.Heavy}[class]
+			work.Limits.Request = adjudication.RequestLimits{}
+			r, err := Compose(callMemoryComposition(1, &policy))
+			if r != nil {
+				r.Close()
+			}
+			if !errors.Is(err, rpc.ErrInvalidRequest) {
+				t.Fatalf("incomplete %s workload bypassed validation: %v", class, err)
+			}
+		})
 	}
 }

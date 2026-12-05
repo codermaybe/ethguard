@@ -9,7 +9,7 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-func TestEntryReadMemoryUsesDeclaredShapesAndRejectsLegacy(t *testing.T) {
+func TestEntryReadMemoryUsesDeclaredClasses(t *testing.T) {
 	policy := rawMemoryPolicy(t, 3)
 	r := callMemoryRuntime(t, 3, &policy)
 	for _, tc := range []struct {
@@ -33,17 +33,29 @@ func TestEntryReadMemoryUsesDeclaredShapesAndRejectsLegacy(t *testing.T) {
 		}
 		call.Release()
 	}
-	legacy := callMemoryTestPolicy(1)
-	old := callMemoryRuntime(t, 1, &legacy)
-	for _, entry := range []CallEntry{CallEntryGenericRead, CallEntryAnchor, CallEntryRawSample} {
-		method := methods.MethodChainID
-		if entry == CallEntryAnchor {
-			method = ""
-		}
-		if call, _, err := old.BeginCallEntry(t.Context(), entry, method); call != nil || !errors.Is(err, rpc.ErrInvalidRequest) {
-			t.Fatalf("incomplete legacy shape enabled entry %d: %v", entry, err)
+	smallOnly := callMemoryTestPolicy(1)
+	smallRuntime := callMemoryRuntime(t, 1, &smallOnly)
+	for _, tc := range []struct {
+		entry     CallEntry
+		method    string
+		supported bool
+	}{
+		{CallEntryGenericRead, methods.MethodChainID, true},
+		{CallEntryAnchor, "", true},
+		{CallEntryGenericRead, methods.MethodGetCode, false},
+		{CallEntryRawSample, "not_registered", false},
+	} {
+		call, _, err := smallRuntime.BeginCallEntry(t.Context(), tc.entry, tc.method)
+		if tc.supported {
+			if err != nil || call == nil {
+				t.Fatalf("complete Small class rejected entry %d: %v", tc.entry, err)
+			}
+			call.Release()
+		} else if call != nil || !errors.Is(err, rpc.ErrInvalidRequest) {
+			t.Fatalf("missing class enabled entry %d: %v", tc.entry, err)
 		}
 	}
+
 }
 
 func TestEntryReadMemoryCredentialsCannotCrossSurfaces(t *testing.T) {

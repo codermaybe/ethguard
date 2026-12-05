@@ -38,9 +38,7 @@ type CallMemoryPolicy struct {
 	// single FIFO policy. Classification uses the complete computed amount.
 	FastMaxBytes, FastBytes  uint64
 	FastEntries, FastWaiters int
-	Quantity                 QuantityWorkset
 	Small, Dynamic, Heavy    Workset
-	legacyQuantity           bool // normalized at construction; Quantity no longer remains active
 }
 
 // Workset is one explicit maximum supported processing shape. All receive,
@@ -49,17 +47,6 @@ type CallMemoryPolicy struct {
 type Workset struct {
 	Limits                     read.ReceiveLimits
 	FixedBytes, PerMemberBytes uint64
-}
-
-// QuantityWorkset covers the complete no-parameter quantity call, including N
-// received envelopes, identity probes, processing, errors and typed delivery.
-// Its coefficients are supplied with the receive ceilings for legacy internal
-// construction. Public defaults use the complete Small/Dynamic/Heavy worksets.
-type QuantityWorkset struct {
-	ResponseLimit         int64
-	IdentityResponseLimit int64
-	FixedBytes            uint64
-	PerMemberBytes        uint64
 }
 
 func (r *Runtime) initCallMemory(policy *CallMemoryPolicy, fullCoreDiagnostics bool) error {
@@ -72,18 +59,6 @@ func (r *Runtime) initCallMemory(policy *CallMemoryPolicy, fullCoreDiagnostics b
 	}
 	if owned.ProcessingSlots <= 0 {
 		return fmt.Errorf("runtime: ProcessingSlots must be positive: %w", rpc.ErrInvalidRequest)
-	}
-	owned.legacyQuantity = false
-	if owned.Quantity != (QuantityWorkset{}) {
-		if fullCoreDiagnostics {
-			return fmt.Errorf("runtime: full diagnostics require explicit worksets, not legacy Quantity: %w", rpc.ErrInvalidRequest)
-		}
-		if owned.Small != (Workset{}) {
-			return fmt.Errorf("runtime: Quantity and Small policies are mutually exclusive: %w", rpc.ErrInvalidRequest)
-		}
-		legacy := owned.Quantity
-		owned.Small = Workset{Limits: read.ReceiveLimits{ResponseLimit: legacy.ResponseLimit, IdentityResponseLimit: legacy.IdentityResponseLimit}, FixedBytes: legacy.FixedBytes, PerMemberBytes: legacy.PerMemberBytes}
-		owned.Quantity, owned.legacyQuantity = QuantityWorkset{}, true
 	}
 	if owned.BaselineBytes != 0 || owned.EvidenceBytes != 0 || owned.MaxResidents != 0 || owned.Duplex != (DuplexMemoryPolicy{}) {
 		minimum, err := minimumCallMemoryBaseline(owned, r.pool.Len())
@@ -106,7 +81,7 @@ func (r *Runtime) initCallMemory(policy *CallMemoryPolicy, fullCoreDiagnostics b
 		return fmt.Errorf("runtime: invalid call memory policy: %w: %w", err, rpc.ErrInvalidRequest)
 	}
 	configured, fits := false, false
-	for class, work := range []Workset{owned.Small, owned.Dynamic, owned.Heavy} {
+	for _, work := range []Workset{owned.Small, owned.Dynamic, owned.Heavy} {
 		if work == (Workset{}) {
 			continue
 		}
@@ -114,7 +89,7 @@ func (r *Runtime) initCallMemory(policy *CallMemoryPolicy, fullCoreDiagnostics b
 		if fullCoreDiagnostics != (work.Limits.FieldAggregation != (adjudication.FieldAggregationLimits{})) {
 			return fmt.Errorf("runtime: full diagnostics mode and workset declaration must match: %w", rpc.ErrInvalidRequest)
 		}
-		if err := validateWorkset(work, owned.legacyQuantity && class == 0); err != nil {
+		if err := validateWorkset(work); err != nil {
 			return err
 		}
 		amount, err := worksetBytes(work, r.pool.Len())
@@ -136,33 +111,31 @@ func (r *Runtime) initCallMemory(policy *CallMemoryPolicy, fullCoreDiagnostics b
 	return nil
 }
 
-func validateWorkset(work Workset, legacy bool) error {
+func validateWorkset(work Workset) error {
 	limits := work.Limits
 	if err := limits.FieldAggregation.Validate(); err != nil {
 		return err
 	}
-	if limits.EvidenceCollector != nil {
-		return fmt.Errorf("runtime: workset cannot preauthorize an evidence collector: %w", rpc.ErrInvalidRequest)
+	if limits.EvidenceCapture != nil {
+		return fmt.Errorf("runtime: workset cannot preauthorize an evidence capture: %w", rpc.ErrInvalidRequest)
 	}
 	if limits.ResponseLimit <= 0 || limits.ResponseLimit > jsonsafe.MaxBodyBytes || limits.IdentityResponseLimit <= 0 || limits.IdentityResponseLimit > jsonsafe.MaxBodyBytes {
 		return fmt.Errorf("runtime: memory policy requires positive response ceilings within %d bytes: %w", jsonsafe.MaxBodyBytes, rpc.ErrInvalidRequest)
 	}
-	if !legacy && (limits.ReferenceResponseLimit <= 0 || limits.ReferenceResponseLimit > jsonsafe.MaxBodyBytes || limits.DependencyResponseLimit <= 0 || limits.DependencyResponseLimit > jsonsafe.MaxBodyBytes || limits.MaxRetainedResponseBytes <= 0 || limits.Request.MaxBytes <= 0 || limits.Request.MaxBytes > jsonsafe.MaxBodyBytes || limits.Request.MaxDepth <= 0) {
+	if limits.ReferenceResponseLimit <= 0 || limits.ReferenceResponseLimit > jsonsafe.MaxBodyBytes || limits.DependencyResponseLimit <= 0 || limits.DependencyResponseLimit > jsonsafe.MaxBodyBytes || limits.MaxRetainedResponseBytes <= 0 || limits.Request.MaxBytes <= 0 || limits.Request.MaxBytes > jsonsafe.MaxBodyBytes || limits.Request.MaxDepth <= 0 {
 		return fmt.Errorf("runtime: workset requires explicit request/reference/dependency/retained limits: %w", rpc.ErrInvalidRequest)
 	}
-	if !legacy {
-		if err := limits.Request.Validate(); err != nil {
-			return err
-		}
-		if limits.Request.MaxDepth > jsonsafe.MaxNestingDepth {
-			return fmt.Errorf("runtime: request nesting exceeds JSON processing limit: %w", rpc.ErrInvalidRequest)
-		}
+	if err := limits.Request.Validate(); err != nil {
+		return err
+	}
+	if limits.Request.MaxDepth > jsonsafe.MaxNestingDepth {
+		return fmt.Errorf("runtime: request nesting exceeds JSON processing limit: %w", rpc.ErrInvalidRequest)
 	}
 	return nil
 }
 
 func worksetBytes(work Workset, members int) (uint64, error) {
-	base, err := quantityWorksetBytes(QuantityWorkset{FixedBytes: work.FixedBytes, PerMemberBytes: work.PerMemberBytes}, members)
+	base, err := baseWorksetBytes(work.FixedBytes, work.PerMemberBytes, members)
 	if err != nil {
 		return 0, err
 	}
@@ -180,12 +153,9 @@ func worksetBytes(work Workset, members int) (uint64, error) {
 }
 
 func (r *Runtime) methodWorkset(class adjudication.WorkloadClass) (Workset, bool) {
-	if r.callPolicy.legacyQuantity && class == adjudication.WorkloadSmall {
-		return Workset{}, false
-	}
 	var work Workset
 	switch class {
-	case adjudication.WorkloadQuantityNoParams, adjudication.WorkloadSmall:
+	case adjudication.WorkloadSmall:
 		work = r.callPolicy.Small
 	case adjudication.WorkloadDynamic:
 		work = r.callPolicy.Dynamic
@@ -197,19 +167,19 @@ func (r *Runtime) methodWorkset(class adjudication.WorkloadClass) (Workset, bool
 	return work, work != (Workset{})
 }
 
-func quantityWorksetBytes(work QuantityWorkset, members int) (uint64, error) {
-	if members <= 0 || work.FixedBytes == 0 || work.PerMemberBytes == 0 {
-		return 0, fmt.Errorf("runtime: quantity workset requires members and positive fixed/member costs: %w", rpc.ErrInvalidRequest)
+func baseWorksetBytes(fixed, perMember uint64, members int) (uint64, error) {
+	if members <= 0 || fixed == 0 || perMember == 0 {
+		return 0, fmt.Errorf("runtime: workset requires members and positive fixed/member costs: %w", rpc.ErrInvalidRequest)
 	}
 	count := uint64(members)
-	if work.PerMemberBytes > math.MaxUint64/count {
-		return 0, fmt.Errorf("runtime: quantity member workset overflows: %w", rpc.ErrInvalidRequest)
+	if perMember > math.MaxUint64/count {
+		return 0, fmt.Errorf("runtime: member workset overflows: %w", rpc.ErrInvalidRequest)
 	}
-	variable := count * work.PerMemberBytes
-	if work.FixedBytes > math.MaxUint64-variable {
-		return 0, fmt.Errorf("runtime: quantity total workset overflows: %w", rpc.ErrInvalidRequest)
+	variable := count * perMember
+	if fixed > math.MaxUint64-variable {
+		return 0, fmt.Errorf("runtime: total workset overflows: %w", rpc.ErrInvalidRequest)
 	}
-	return work.FixedBytes + variable, nil
+	return fixed + variable, nil
 }
 
 // minimumCallMemoryBaseline rejects plainly insufficient explicit baselines.

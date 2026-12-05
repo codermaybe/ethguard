@@ -40,15 +40,15 @@ func TestTransactionSessionEvidenceIsOneRootGrantAcrossAllRounds(t *testing.T) {
 			}
 			root := transactionSessionRoot(t, r)
 			ctx := t.Context()
-			var collector *sourcecapture.Capture
+			var sourceCapture *sourcecapture.Capture
 			if mode != "off" {
-				collector, err = root.PrepareEvidence(ctx, cfg)
-				if err != nil || collector == nil {
+				sourceCapture, err = root.PrepareEvidence(ctx, cfg)
+				if err != nil || sourceCapture == nil {
 					t.Fatal("root evidence preparation", err)
 				}
-				ctx = sourcecapture.WithCollector(ctx, collector)
+				ctx = sourcecapture.WithCapture(ctx, sourceCapture)
 				if _, err := root.PrepareEvidence(ctx, cfg); !errors.Is(err, errCallReservation) {
-					t.Fatal("root prepared collector twice", err)
+					t.Fatal("root prepared capture twice", err)
 				}
 			}
 			if holder != nil {
@@ -58,7 +58,7 @@ func TestTransactionSessionEvidenceIsOneRootGrantAcrossAllRounds(t *testing.T) {
 			if mode == "funded" {
 				wantEvidence = amount
 			}
-			foreign := sourcecapture.NewCollector(cfg)
+			foreign := sourcecapture.New(cfg)
 			var previous *CallReservation
 			for i, kind := range []CallEntry{CallEntryBroadcast, CallEntryNativeRead, CallEntryNativeRead} {
 				if i == 1 {
@@ -67,12 +67,12 @@ func TestTransactionSessionEvidenceIsOneRootGrantAcrossAllRounds(t *testing.T) {
 					}
 				}
 				_, err := root.WithTransactionRound(ctx, kind, func(token *CallReservation) {
-					if token.collector != collector {
+					if token.sourceCapture != sourceCapture {
 						t.Fatal("child did not inherit exact grant")
 					}
 					before := r.CallMemoryUsage()
 					if _, err := token.PrepareEvidence(ctx, cfg); !errors.Is(err, errCallReservation) {
-						t.Fatal("child created another collector", err)
+						t.Fatal("child created another capture", err)
 					}
 					if _, err := token.TryReserveEvidence(amount); !errors.Is(err, errCallReservation) {
 						t.Fatal("child tried another E grant", err)
@@ -93,22 +93,22 @@ func TestTransactionSessionEvidenceIsOneRootGrantAcrossAllRounds(t *testing.T) {
 						}
 					}
 					req := rpc.Request{Method: token.method, Params: params}
-					if _, err := r.consumeEntry(sourcecapture.WithCollector(t.Context(), foreign), req, token, kind); !errors.Is(err, errCallReservation) || token.consumed {
-						t.Fatal("foreign collector consumed child", err)
+					if _, err := r.consumeEntry(sourcecapture.WithCapture(t.Context(), foreign), req, token, kind); !errors.Is(err, errCallReservation) || token.consumed {
+						t.Fatal("foreign capture consumed child", err)
 					}
 					limits, err := r.consumeEntry(ctx, req, token, kind)
-					if err != nil || limits.EvidenceCollector != collector {
+					if err != nil || limits.EvidenceCapture != sourceCapture {
 						t.Fatal("exact grant failed to reach consumer", err)
 					}
-					if collector != nil {
-						collector.Record("session", token.method, rpc.SourceRef{}, json.RawMessage(`null`), "")
+					if sourceCapture != nil {
+						sourceCapture.Record("session", token.method, rpc.SourceRef{}, json.RawMessage(`null`), "")
 					}
 					previous = token
 				})
 				if err != nil {
 					t.Fatal(err)
 				}
-				if previous.collector != nil || previous.limits.EvidenceCollector != nil || root.collector != collector {
+				if previous.sourceCapture != nil || previous.limits.EvidenceCapture != nil || root.sourceCapture != sourceCapture {
 					t.Fatal("round finish retained child grant or cleared root grant")
 				}
 				if got := r.CallMemoryUsage(); got.ReservedBytes != 0 || got.EvidenceReservedBytes != wantEvidence || got.Entries != 1 {
@@ -121,23 +121,23 @@ func TestTransactionSessionEvidenceIsOneRootGrantAcrossAllRounds(t *testing.T) {
 			if root.lease.evidenceAttempted != (mode != "off") {
 				t.Fatal("evidence attempt was repeated or created by a child")
 			}
-			if collector != nil {
+			if sourceCapture != nil {
 				release, err := root.AcquireProcessing(context.WithoutCancel(ctx))
 				if err != nil {
 					t.Fatal(err)
 				}
-				snapshot := collector.Snapshot()
+				snapshot := sourceCapture.Snapshot()
 				release()
 				if mode == "funded" {
 					if len(snapshot.Raw) != 3 || snapshot.Dropped != 0 {
 						t.Fatalf("funded root evidence lost rounds: %+v", snapshot)
 					}
 				} else if len(snapshot.Raw) != 0 || snapshot.Dropped != 3 || !snapshot.Truncated {
-					t.Fatalf("unfunded collector upgraded after E became available: %+v", snapshot)
+					t.Fatalf("unfunded capture upgraded after E became available: %+v", snapshot)
 				}
 			}
 			root.Release()
-			if root.collector != nil {
+			if root.sourceCapture != nil {
 				t.Fatal("final root kept grant after refund")
 			}
 			transactionSessionAssertIdle(t, r)

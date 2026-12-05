@@ -142,7 +142,7 @@ func TestWriteMemoryRequestIncludesActualMaxIDWireEnvelope(t *testing.T) {
 }
 
 func TestWriteMemoryCredentialGateBeforeActualInput(t *testing.T) {
-	for _, state := range []string{"nil", "entry", "foreign", "released", "replay", "read", "raw", "collector"} {
+	for _, state := range []string{"nil", "entry", "foreign", "released", "replay", "read", "raw", "capture"} {
 		t.Run(state, func(t *testing.T) {
 			policy := writeMemoryPolicy(t, 1)
 			r := callMemoryRuntime(t, 1, &policy)
@@ -179,9 +179,9 @@ func TestWriteMemoryCredentialGateBeforeActualInput(t *testing.T) {
 				}
 			}
 			ctx := t.Context()
-			collector := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1024})
-			if state == "collector" {
-				ctx = sourcecapture.WithCollector(ctx, collector)
+			sourceCapture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1024})
+			if state == "capture" {
+				ctx = sourcecapture.WithCapture(ctx, sourceCapture)
 			}
 			// If input processing happened first, this would be MemoryBudget.
 			decision, err := r.Broadcast(ctx, make([]byte, 4096), call)
@@ -191,8 +191,8 @@ func TestWriteMemoryCredentialGateBeforeActualInput(t *testing.T) {
 			if call != nil && state != "replay" && call.consumed {
 				t.Fatal("invalid credential consumed")
 			}
-			if snapshot := collector.Snapshot(); len(snapshot.Raw) != 0 || snapshot.Dropped != 0 {
-				t.Fatal("foreign collector used")
+			if snapshot := sourceCapture.Snapshot(); len(snapshot.Raw) != 0 || snapshot.Dropped != 0 {
+				t.Fatal("foreign capture used")
 			}
 		})
 	}
@@ -209,11 +209,11 @@ func TestWriteMemoryRechecksActualBytesAndKeepsEvidenceGrant(t *testing.T) {
 	if _, err := call.CheckInput(methods.MethodSendRawTransaction, []any{[]byte{1}}); err != nil {
 		t.Fatal(err)
 	}
-	collector, err := call.PrepareEvidence(t.Context(), sourcecapture.Config{BudgetBytes: 1024})
-	if err != nil || collector == nil {
+	sourceCapture, err := call.PrepareEvidence(t.Context(), sourcecapture.Config{BudgetBytes: 1024})
+	if err != nil || sourceCapture == nil {
 		t.Fatalf("write evidence grant: %v", err)
 	}
-	ctx := sourcecapture.WithCollector(t.Context(), collector)
+	ctx := sourcecapture.WithCapture(t.Context(), sourceCapture)
 	decision, err := r.Broadcast(ctx, make([]byte, 4096), call)
 	if !errors.Is(err, rpc.ErrMemoryBudget) || decision == nil || decision.Adjudication.Reason != rpc.ReasonResourceLimit || decision.SubmittedHash != "" || !call.consumed || !call.lease.evidenceAttempted {
 		t.Fatalf("checked small payload authorized later oversized bytes: %+v / %v", decision, err)
@@ -223,7 +223,7 @@ func TestWriteMemoryRechecksActualBytesAndKeepsEvidenceGrant(t *testing.T) {
 	}
 }
 
-func TestWriteMemoryFullDeclarationAndLegacyBoundary(t *testing.T) {
+func TestWriteMemoryFullDeclarationRequiresHeavyClass(t *testing.T) {
 	policy := writeMemoryPolicy(t, 2)
 	for _, work := range []*Workset{&policy.Small, &policy.Dynamic, &policy.Heavy} {
 		work.Limits.FieldAggregation = fullMemoryLimits()
@@ -244,9 +244,9 @@ func TestWriteMemoryFullDeclarationAndLegacyBoundary(t *testing.T) {
 			t.Fatal("write method identity was not fixed")
 		}
 	}
-	legacy := callMemoryTestPolicy(1)
-	old := callMemoryRuntime(t, 1, &legacy)
-	if call, _, err := old.BeginCallEntry(t.Context(), CallEntryBroadcast, methods.MethodSendRawTransaction); call != nil || !errors.Is(err, rpc.ErrInvalidRequest) {
-		t.Fatal("legacy quantity became write")
+	smallOnly := callMemoryTestPolicy(1)
+	smallRuntime := callMemoryRuntime(t, 1, &smallOnly)
+	if call, _, err := smallRuntime.BeginCallEntry(t.Context(), CallEntryBroadcast, methods.MethodSendRawTransaction); call != nil || !errors.Is(err, rpc.ErrInvalidRequest) {
+		t.Fatal("absent Heavy class enabled broadcast")
 	}
 }

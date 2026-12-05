@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -57,7 +56,9 @@ func assertFixedHexConstructorMatchesReference(t *testing.T, constructor fixedHe
 	t.Helper()
 	want, wantErr := constructor.reference(raw)
 	got, gotErr := constructor.parse(raw)
-	if got != want || !reflect.DeepEqual(gotErr, wantErr) {
+	// Freeze acceptance and successful representation. Oversized inputs may
+	// now fail before decoding, without embedding the whole input in an error.
+	if got != want || (gotErr == nil) != (wantErr == nil) {
 		t.Fatalf("%s(%q) = %q, %T %v; reference = %q, %T %v", constructor.name, raw, got, gotErr, gotErr, want, wantErr, wantErr)
 	}
 }
@@ -130,6 +131,7 @@ func fixedHexContractInputs(constructor fixedHexConstructor) []json.RawMessage {
 		`"0X` + digits + `"`, `"0x` + strings.Repeat("A", constructor.digits) + `"`,
 		`"0x` + digits[:len(digits)-1] + `"`, `"0x` + digits + `a"`,
 		`"\u0030\u0078` + digits + `"`, `"0x` + strings.Repeat(`\u0061`, constructor.digits) + `"`,
+		`"\u0030\u0078` + strings.Repeat(`\u0061`, constructor.digits) + `"`,
 		" \t\r\n\"0x" + digits + "\" \r\n\t",
 		`"0x` + digits + `\n"`, `"0x` + digits + `\u0000"`,
 		`"0x` + digits + `" null`, `"0x` + digits + `" ?`,

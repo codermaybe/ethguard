@@ -80,7 +80,7 @@ func rawSampleRequestLimits(method string, limits adjudication.RequestLimits) (a
 }
 
 // Sample collects raw responses using the original eligible-source selection.
-// It has no method plan, reference, source-evidence collector or adjudication.
+// It has no method plan, reference, source-evidence capture or adjudication.
 func (r *Runtime) Sample(ctx context.Context, method string, params []any, reservation *CallReservation) ([]rpc.Observation, error) {
 	limits, err := r.consumeEntry(ctx, rpc.Request{Method: method, Params: params}, reservation, CallEntryRawSample)
 	if err != nil {

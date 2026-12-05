@@ -362,7 +362,7 @@ func TestContentControlledUncleDependencySuspendsProcessing(t *testing.T) {
 	}}
 	s := &contentSubscription[LogsEvent]{life: t.Context(), budget: NewMemoryBudget(1 << 20), rounds: &contentRounds{fetch: prepared, response: 16384}}
 	reason := ContentRequestFailure
-	txs, hold, err := s.controlledTransactions(t.Context(), t.Context(), source, protocoloracle.Header(t, block.head), &reason)
+	txs, hold, err := s.fetchControlledBlockTransactions(t.Context(), t.Context(), source, protocoloracle.Header(t, block.head), &reason)
 	if err != nil {
 		t.Fatal(err)
 	}

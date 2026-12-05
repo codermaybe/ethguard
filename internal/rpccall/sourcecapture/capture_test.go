@@ -12,8 +12,8 @@ import (
 
 func testConfig(budget int) Config { return Config{BudgetBytes: budget} }
 
-func TestCollectorKeepsSourceFieldArraysAndMalformedResponses(t *testing.T) {
-	c := NewCollector(testConfig(1 << 20))
+func TestCaptureKeepsSourceFieldArraysAndMalformedResponses(t *testing.T) {
+	c := New(testConfig(1 << 20))
 	c.Record("response", "m", rpc.SourceRef{ID: "a"}, []byte(`{"vendor":1}`), "")
 	c.Record("response", "m", rpc.SourceRef{ID: "b"}, []byte(`{"vendor":1}`), "")
 	c.Record("response", "m", rpc.SourceRef{ID: "c"}, []byte(`{"vendor":`), "")
@@ -26,8 +26,8 @@ func TestCollectorKeepsSourceFieldArraysAndMalformedResponses(t *testing.T) {
 	}
 }
 
-func TestCollectorSnapshotIsDefensive(t *testing.T) {
-	c := NewCollector(testConfig(1 << 20))
+func TestCaptureSnapshotIsDefensive(t *testing.T) {
+	c := New(testConfig(1 << 20))
 	c.Record("response", "m", rpc.SourceRef{ID: "a"}, []byte(`{"x":"before"}`), "")
 	s := c.Snapshot()
 	s.Fields[0].Value[0] = 'X'
@@ -47,9 +47,9 @@ func TestCollectorSnapshotIsDefensive(t *testing.T) {
 	wg.Wait()
 }
 
-func TestCollectorItemCapAndBudgetBound(t *testing.T) {
+func TestCaptureItemCapAndBudgetBound(t *testing.T) {
 	// One raw item keeps at most maxItemBytes even under a huge budget.
-	c := NewCollector(testConfig(4 << 20))
+	c := New(testConfig(4 << 20))
 	c.Record("response", "m", rpc.SourceRef{ID: "a"}, bytes.Repeat([]byte{'x'}, 2<<20), "")
 	s := c.Snapshot()
 	// 64 KiB of the raw payload plus the record's own metadata text
@@ -62,7 +62,7 @@ func TestCollectorItemCapAndBudgetBound(t *testing.T) {
 	}
 	// An exactly-spent budget stops retention entirely: counters move, no
 	// records or empty-value records grow.
-	spent := NewCollector(testConfig(maxItemBytes + 10)) // raw cap + the record's own metadata
+	spent := New(testConfig(maxItemBytes + 10)) // raw cap + the record's own metadata
 	spent.Record("response", "m", rpc.SourceRef{ID: "a"}, bytes.Repeat([]byte{'x'}, 2<<20), "")
 	spent.Record("response", "m", rpc.SourceRef{ID: "b"}, []byte(`{"y":1}`), "")
 	after := spent.Snapshot()
@@ -77,8 +77,8 @@ func TestCollectorItemCapAndBudgetBound(t *testing.T) {
 	}
 }
 
-func TestCollectorRecordCapCountsRawAndFieldsTogether(t *testing.T) {
-	c := NewCollector(testConfig(1 << 20))
+func TestCaptureRecordCapCountsRawAndFieldsTogether(t *testing.T) {
+	c := New(testConfig(1 << 20))
 	payload := []byte(`{"k1":1,"k2":2,"k3":3,"k4":4,"k5":5,"k6":6}`)
 	// Six fields per value-bearing response: 40 responses hit 240 records,
 	// the 41st hits the 256 cap mid-expansion, and beyond that only
@@ -98,8 +98,8 @@ func TestCollectorRecordCapCountsRawAndFieldsTogether(t *testing.T) {
 	}
 }
 
-func TestCollectorMetadataTextCap(t *testing.T) {
-	c := NewCollector(testConfig(1 << 20))
+func TestCaptureMetadataTextCap(t *testing.T) {
+	c := New(testConfig(1 << 20))
 	long := strings.Repeat("e", 8<<10)
 	c.Record("response", "m", rpc.SourceRef{ID: "a"}, nil, long)
 	s := c.Snapshot()
@@ -116,7 +116,7 @@ func TestCollectorMetadataTextCap(t *testing.T) {
 		t.Fatalf("metadata bytes not billed: %d", s.Bytes)
 	}
 	// Source identity components are variable metadata too.
-	c2 := NewCollector(testConfig(1 << 20))
+	c2 := New(testConfig(1 << 20))
 	c2.Record("response", "m", rpc.SourceRef{Name: long}, []byte(`{}`), "")
 	s2 := c2.Snapshot()
 	if len(s2.Raw[0].Source.Name) != maxMetadataBytes {
@@ -127,10 +127,10 @@ func TestCollectorMetadataTextCap(t *testing.T) {
 	}
 }
 
-func TestCollectorFieldExpansionStopsAtBudget(t *testing.T) {
+func TestCaptureFieldExpansionStopsAtBudget(t *testing.T) {
 	// A budget that fits the raw response but not its field expansion:
 	// retention stops mid-object, the counters account for what was left.
-	c := NewCollector(testConfig(64 + 8))
+	c := New(testConfig(64 + 8))
 	c.Record("response", "m", rpc.SourceRef{ID: "a"}, []byte(`{"a1":"xxxxxxxx","a2":"yyyyyyyy","a3":"zzzzzzzz"}`), "")
 	s := c.Snapshot()
 	if s.Bytes > s.Limit {
@@ -161,14 +161,14 @@ func TestConfigRidesContextAndLastWins(t *testing.T) {
 	if cfg, _ := ConfigFromContext(ctx); cfg.BudgetBytes != 20 {
 		t.Fatalf("last configuration did not win: %+v", cfg)
 	}
-	// A collector rides the context as the per-call consumer.
-	collector := NewCollector(testConfig(5))
-	ctx = WithCollector(ctx, collector)
-	if got := CollectorFromContext(ctx); got != collector {
-		t.Fatal("collector lost on the context")
+	// A capture rides the context as the per-call consumer.
+	sourceCapture := New(testConfig(5))
+	ctx = WithCapture(ctx, sourceCapture)
+	if got := FromContext(ctx); got != sourceCapture {
+		t.Fatal("capture lost on the context")
 	}
-	if CollectorFromContext(context.Background()) != nil {
-		t.Fatal("no collector by default")
+	if FromContext(context.Background()) != nil {
+		t.Fatal("no capture by default")
 	}
 	// Non-positive budgets are not a configuration.
 	if _, ok := ConfigFromContext(WithConfig(context.Background(), Config{BudgetBytes: 0})); ok {
@@ -179,8 +179,8 @@ func TestConfigRidesContextAndLastWins(t *testing.T) {
 // The review regressions: a budget too small for even the record's own
 // metadata drops the whole entry without billing; an exhausted budget stops
 // the field walk immediately instead of scanning the discarded tail.
-func TestCollectorTinyBudgetDropsWholeEntry(t *testing.T) {
-	c := NewCollector(testConfig(1))
+func TestCaptureTinyBudgetDropsWholeEntry(t *testing.T) {
+	c := New(testConfig(1))
 	c.Record("response", "m", rpc.SourceRef{ID: "a"}, []byte("x"), "")
 	s := c.Snapshot()
 	if s.Bytes != 0 || s.Limit != 1 {
@@ -192,7 +192,7 @@ func TestCollectorTinyBudgetDropsWholeEntry(t *testing.T) {
 	// A budget that fits the metadata but not the payload keeps the
 	// metadata-only record (the error text is evidence) and bills exactly
 	// what it retained: stage 8 + method 1 + ID 1 + error 4.
-	exact := NewCollector(testConfig(14))
+	exact := New(testConfig(14))
 	exact.Record("response", "m", rpc.SourceRef{ID: "a"}, []byte("payload"), "boom")
 	s2 := exact.Snapshot()
 	if s2.Bytes != 14 || s2.Limit != 14 {
@@ -206,10 +206,10 @@ func TestCollectorTinyBudgetDropsWholeEntry(t *testing.T) {
 	}
 }
 
-func TestCollectorFieldWalkStopsAtExhaustion(t *testing.T) {
+func TestCaptureFieldWalkStopsAtExhaustion(t *testing.T) {
 	// A budget that exhausts mid-object must stop the walk: exactly one
 	// dropped count for the abandoned tail, and no further member visits.
-	stop := NewCollector(testConfig(1 << 20))
+	stop := New(testConfig(1 << 20))
 	// Pre-spend the whole budget so the first member sees an exhausted
 	// budget; the scan must not walk any member at all.
 	stop.evidence.Bytes = stop.evidence.Limit
@@ -229,11 +229,11 @@ func TestCollectorFieldWalkStopsAtExhaustion(t *testing.T) {
 	}
 }
 
-func TestCollectorFieldScanIsBoundedAndFaithful(t *testing.T) {
+func TestCaptureFieldScanIsBoundedAndFaithful(t *testing.T) {
 	// The byte-range scan must see exactly the top-level members, survive
 	// nesting, escapes, and malformed tails, and never allocate for content
 	// it does not retain.
-	c := NewCollector(testConfig(1 << 20))
+	c := New(testConfig(1 << 20))
 	nested := `{"a":"x\"y","b":{"n":1,"deep":[true,null,-1.5e3]},"c":[{},{"z":"}"}]}`
 	c.Record("response", "m", rpc.SourceRef{ID: "a"}, []byte(nested), "")
 	s := c.Snapshot()
@@ -248,18 +248,18 @@ func TestCollectorFieldScanIsBoundedAndFaithful(t *testing.T) {
 	}
 	// A malformed tail stops the scan without fabricating members, and a
 	// malformed member value ends the walk at that point.
-	bad := NewCollector(testConfig(1 << 20))
+	bad := New(testConfig(1 << 20))
 	bad.Record("response", "m", rpc.SourceRef{ID: "a"}, []byte(`{"ok":1,"broken`), "")
 	if got := len(bad.Snapshot().Fields); got != 1 {
 		t.Fatalf("malformed tail members = %d, want the single parseable one", got)
 	}
-	badValue := NewCollector(testConfig(1 << 20))
+	badValue := New(testConfig(1 << 20))
 	badValue.Record("response", "m", rpc.SourceRef{ID: "a"}, []byte(`{"ok":1,"broken":}`), "")
 	if got := len(badValue.Snapshot().Fields); got != 1 {
 		t.Fatalf("malformed value members = %d, want the members before it", got)
 	}
 	// Non-object values expand nothing.
-	nonObj := NewCollector(testConfig(1 << 20))
+	nonObj := New(testConfig(1 << 20))
 	nonObj.Record("response", "m", rpc.SourceRef{ID: "a"}, []byte(`[1,2,3]`), "")
 	if got := len(nonObj.Snapshot().Fields); got != 0 {
 		t.Fatalf("array expansion produced %d fields", got)

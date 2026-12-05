@@ -45,7 +45,8 @@ func DecodeFeeHistory(raw json.RawMessage) (*ethapi.FeeHistoryResult, error) {
 	return &value, nil
 }
 
-// DecodeGasEstimate shapes one corroborated eth_estimateGas quantity.
+// DecodeGasEstimate shapes the selected eth_estimateGas quantity. It does not
+// establish a cross-source agreement guarantee.
 func DecodeGasEstimate(raw json.RawMessage) (uint64, error) {
 	if jsonNull(raw) {
 		return 0, wrapMalformed("decode gas estimate: JSON null", nil)

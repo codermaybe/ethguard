@@ -58,7 +58,7 @@ func TestDefaultMemoryPlanHeavyUsesUniqueReadRawWriteAmounts(t *testing.T) {
 		t.Fatal("required complete block shape lost")
 	}
 	for _, work := range []Workset{plan.Policy.Small, plan.Policy.Dynamic, plan.Policy.Heavy} {
-		if err := validateWorkset(work, false); err != nil {
+		if err := validateWorkset(work); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := read.NativeWorksetBytes(work.Limits, 3, 3, 64<<10); err != nil {

@@ -22,7 +22,6 @@ type CallEntry uint8
 
 const (
 	CallEntryUnsupported CallEntry = iota
-	CallEntryNativeQuantity
 	CallEntryNativeRead
 	CallEntryGenericRead
 	CallEntryAnchor
@@ -42,11 +41,10 @@ type CallReservation struct {
 	method              string
 	entry               CallEntry
 	limits              read.ReceiveLimits
-	collector           *sourcecapture.Capture // exact root-owned evidence grant; protected by lease.budget.mu
+	sourceCapture       *sourcecapture.Capture // exact root-owned evidence grant; protected by lease.budget.mu
 	consumed            bool                   // protected by lease.budget.mu
 	checked             bool                   // original native input was bounded before conversion
-	legacy              bool                   // only the old no-parameter quantity policy uses the old checks
-	evidenceGenerations uint8                  // immutable: native 3, built-in adapter 4; zero is legacy native
+	evidenceGenerations uint8                  // immutable: native 3, built-in adapter 4
 	session             *transactionSession    // Sync root identity; immutable after construction
 	round               *transactionRound      // nil on the root; fresh exact child identity
 }
@@ -119,12 +117,9 @@ func (r *Runtime) beginCallEntry(ctx context.Context, entry CallEntry, method st
 	if entry == CallEntryTransactionSync {
 		return r.beginTransactionSession(ctx, method, adapter != 0)
 	}
-	work, legacy, err := r.entryWorkset(entry, method)
+	work, err := r.entryWorkset(entry, method)
 	if err != nil {
 		return nil, r.callRejection(err), err
-	}
-	if adapter != 0 && legacy {
-		return nil, r.callRejection(errCallMemoryUnsupported), errCallMemoryUnsupported
 	}
 	limits := work.Limits
 	if err := r.pool.CheckBoundedRead(limits.ResponseLimit, limits.IdentityResponseLimit, limits.ReferenceResponseLimit, limits.DependencyResponseLimit); err != nil {
@@ -173,19 +168,19 @@ func (r *Runtime) beginCallEntry(ctx context.Context, entry CallEntry, method st
 	}
 	return &CallReservation{
 		owner: r, lease: lease, method: method, entry: entry,
-		limits: limits, legacy: legacy, evidenceGenerations: generations,
+		limits: limits, evidenceGenerations: generations,
 	}, rpc.Decision{}, nil
 }
 
-func (r *Runtime) entryWorkset(entry CallEntry, method string) (Workset, bool, error) {
+func (r *Runtime) entryWorkset(entry CallEntry, method string) (Workset, error) {
 	switch entry {
 	case CallEntryBroadcast:
-		if method == methods.MethodSendRawTransaction && !r.callPolicy.legacyQuantity && r.callPolicy.Heavy != (Workset{}) {
-			return r.callPolicy.Heavy, false, nil
+		if method == methods.MethodSendRawTransaction && r.callPolicy.Heavy != (Workset{}) {
+			return r.callPolicy.Heavy, nil
 		}
 	case CallEntryAnchor:
-		if method == "" && !r.callPolicy.legacyQuantity && r.callPolicy.Small != (Workset{}) {
-			return r.callPolicy.Small, false, nil
+		if method == "" && r.callPolicy.Small != (Workset{}) {
+			return r.callPolicy.Small, nil
 		}
 	case CallEntryRawSample:
 		work := r.callPolicy.Heavy
@@ -193,27 +188,24 @@ func (r *Runtime) entryWorkset(entry CallEntry, method string) (Workset, bool, e
 			// No method lookup or scan precedes admission. Do not retain an
 			// arbitrarily large caller string even in an entry-only lease.
 			if int64(len(method)) > work.Limits.Request.MaxBytes {
-				return Workset{}, false, fmt.Errorf("runtime: raw method length %d exceeds request bounds: %w", len(method), rpc.ErrMemoryBudget)
+				return Workset{}, fmt.Errorf("runtime: raw method length %d exceeds request bounds: %w", len(method), rpc.ErrMemoryBudget)
 			}
-			return work, false, nil
+			return work, nil
 		}
-	case CallEntryNativeRead, CallEntryNativeQuantity, CallEntryGenericRead:
+	case CallEntryNativeRead, CallEntryGenericRead:
 		if entry == CallEntryGenericRead {
 			if err := r.checkReadMethod(method); err != nil {
-				return Workset{}, false, err
-			}
-			if r.callPolicy.legacyQuantity {
-				return Workset{}, false, errCallMemoryUnsupported
+				return Workset{}, err
 			}
 		}
 		plan, ok := r.plans[method]
-		if ok && (entry != CallEntryNativeQuantity || plan.Workload == adjudication.WorkloadQuantityNoParams) {
+		if ok {
 			if work, supported := r.methodWorkset(plan.Workload); supported {
-				return work, r.callPolicy.legacyQuantity && plan.Workload == adjudication.WorkloadQuantityNoParams, nil
+				return work, nil
 			}
 		}
 	}
-	return Workset{}, false, errCallMemoryUnsupported
+	return Workset{}, errCallMemoryUnsupported
 }
 
 // AwaitAdmission obtains the complete byte amount exactly once. Failure leaves
@@ -273,25 +265,24 @@ func (r *Runtime) consumeEntry(ctx context.Context, req rpc.Request, reservation
 		}
 		return read.ReceiveLimits{}, err
 	}
-	kindMatches := reservation.entry == entry || entry == CallEntryNativeRead && reservation.entry == CallEntryNativeQuantity
+	kindMatches := reservation.entry == entry
 	checksOwnInput := entry == CallEntryRawSample || entry == CallEntryBroadcast
-	if !reservation.callActiveLocked() || reservation.consumed || !kindMatches || req.Method != reservation.method || reservation.legacy && len(req.Params) != 0 || !reservation.legacy && !reservation.checked && !checksOwnInput {
+	if !reservation.callActiveLocked() || reservation.consumed || !kindMatches || req.Method != reservation.method || !reservation.checked && !checksOwnInput {
 		return read.ReceiveLimits{}, errCallReservation
 	}
 	if entry == CallEntryNativeRead || entry == CallEntryGenericRead {
-		plan, ok := r.plans[req.Method]
-		if !ok || reservation.legacy && plan.Workload != adjudication.WorkloadQuantityNoParams {
+		if _, ok := r.plans[req.Method]; !ok {
 			return read.ReceiveLimits{}, errCallReservation
 		}
 	}
-	if entry == CallEntryRawSample && reservation.collector != nil {
+	if entry == CallEntryRawSample && reservation.sourceCapture != nil {
 		return read.ReceiveLimits{}, errCallReservation
 	}
-	if sourcecapture.CollectorFromContext(ctx) != reservation.collector {
+	if sourcecapture.FromContext(ctx) != reservation.sourceCapture {
 		return read.ReceiveLimits{}, errCallReservation
 	}
 	limits := reservation.limits
-	limits.EvidenceCollector = reservation.collector
+	limits.EvidenceCapture = reservation.sourceCapture
 	reservation.consumed = true
 	return limits, nil
 }
@@ -313,12 +304,6 @@ func (s *CallReservation) CheckInput(method string, params []any, auxiliary ...a
 	if invalid {
 		return s.owner.callRejection(errCallReservation), errCallReservation
 	}
-	if s.legacy {
-		if len(params) != 0 || len(auxiliary) != 0 {
-			return s.owner.callRejection(errCallReservation), errCallReservation
-		}
-		return rpc.Decision{}, nil
-	}
 	var err error
 	switch s.entry {
 	case CallEntryBroadcast:
@@ -329,7 +314,7 @@ func (s *CallReservation) CheckInput(method string, params []any, auxiliary ...a
 		} else {
 			err = checkWriteInput(raw, s.limits.Request)
 		}
-	case CallEntryNativeRead, CallEntryNativeQuantity, CallEntryGenericRead:
+	case CallEntryNativeRead, CallEntryGenericRead:
 		_, err = methods.CheckWorkloadInput(method, params, s.limits.Request, auxiliary...)
 	case CallEntryAnchor:
 		if len(auxiliary) != 0 || len(params) != 1 {
@@ -371,7 +356,7 @@ func (s *CallReservation) CheckInput(method string, params []any, auxiliary ...a
 	return rpc.Decision{}, nil
 }
 
-// PrepareEvidence creates this admitted root's one collector. Optional E is
+// PrepareEvidence creates this admitted root's one capture. Optional E is
 // attempted once without waiting; exhaustion retains only bounded drop counts.
 // The exact pointer is authorized only when this reservation is consumed.
 func (s *CallReservation) PrepareEvidence(ctx context.Context, cfg sourcecapture.Config) (*sourcecapture.Capture, error) {
@@ -389,7 +374,7 @@ func (s *CallReservation) PrepareEvidence(ctx context.Context, cfg sourcecapture
 	b := s.lease.budget
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if s.lease.released || s.lease.bytes == 0 || s.consumed || s.collector != nil || s.lease.evidenceAttempted || s.entry == CallEntryRawSample || !s.transactionEvidenceAllowedLocked() {
+	if s.lease.released || s.lease.bytes == 0 || s.consumed || s.sourceCapture != nil || s.lease.evidenceAttempted || s.entry == CallEntryRawSample || !s.transactionEvidenceAllowedLocked() {
 		return nil, errCallReservation
 	}
 	if err := b.admissionErrorLocked(ctx); err != nil {
@@ -402,10 +387,10 @@ func (s *CallReservation) PrepareEvidence(ctx context.Context, cfg sourcecapture
 	if err != nil {
 		return nil, err
 	}
-	// Construction allocates only the fixed shell charged to A. The collector
+	// Construction allocates only the fixed shell charged to A. The capture
 	// creates any retained backing later, under D and its already-owned E.
-	s.collector = sourcecapture.NewControlledCollector(cfg, retained)
-	return s.collector, nil
+	s.sourceCapture = sourcecapture.NewControlled(cfg, retained)
+	return s.sourceCapture, nil
 }
 
 // TryReserveEvidence attempts optional evidence only after mandatory call
@@ -423,7 +408,7 @@ func (s *CallReservation) TryReserveEvidence(bytes uint64) (bool, error) {
 }
 
 // tryReserveEvidenceLocked is shared by the raw ledger contract and the root's
-// collector preparation. The caller owns the live lease's ledger mutex.
+// capture preparation. The caller owns the live lease's ledger mutex.
 func (s *CallReservation) tryReserveEvidenceLocked(bytes uint64) (bool, error) {
 	l, b := s.lease, s.lease.budget
 	if l.released || l.bytes == 0 || l.evidenceAttempted || bytes == 0 || s.entry == CallEntryRawSample || !s.transactionEvidenceAllowedLocked() {
@@ -452,8 +437,8 @@ func (s *CallReservation) Release() {
 		b := s.lease.budget
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		s.collector = nil
-		s.limits.EvidenceCollector = nil
+		s.sourceCapture = nil
+		s.limits.EvidenceCapture = nil
 		s.lease.releaseLocked()
 	}
 }

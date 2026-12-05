@@ -47,10 +47,10 @@ func TestFullDiagnosticsDeclarationBeforeBasisAndPreparation(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			p, _, dialer := receiveLimitsPool(t, 2)
 			plan := receiveQuantityPlan(t)
-			capture := sourcecapture.NewControlledCollector(sourcecapture.Config{BudgetBytes: 4096}, true)
-			ctx := sourcecapture.WithCollector(t.Context(), capture)
+			capture := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 4096}, true)
+			ctx := sourcecapture.WithCapture(t.Context(), capture)
 			limits := declaredReadLimits()
-			limits.EvidenceCollector, limits.FieldAggregation = capture, fullDiagnosticsLimits()
+			limits.EvidenceCapture, limits.FieldAggregation = capture, fullDiagnosticsLimits()
 			opts := []Option{WithPlans(map[string]adjudication.ReadPlan{plan.Method: plan})}
 			if kind != "disabled" {
 				opts = append(opts, WithFullCoreDiagnostics())
@@ -88,9 +88,9 @@ func TestFullDiagnosticsLocalLimitPreservesFactsAndHealth(t *testing.T) {
 			p, peer, _ := receiveLimitsPool(t, 2)
 			plan := receiveQuantityPlan(t)
 			gate := newReadProcessingGate()
-			capture := sourcecapture.NewControlledCollector(sourcecapture.Config{BudgetBytes: 4096}, true)
+			capture := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 4096}, true)
 			limits := declaredReadLimits()
-			limits.FieldAggregation, limits.EvidenceCollector = fullDiagnosticsLimits(), capture
+			limits.FieldAggregation, limits.EvidenceCapture = fullDiagnosticsLimits(), capture
 			switch kind {
 			case "leaves":
 				limits.FieldAggregation.MaxLeaves = 1
@@ -120,7 +120,7 @@ func TestFullDiagnosticsLocalLimitPreservesFactsAndHealth(t *testing.T) {
 				}
 			})
 			a := New(p, adjudication.Corroboration{Floor: 2}, WithFullCoreDiagnostics(), WithProcessingGate(gate), WithRecorder(recorder), WithPlans(map[string]adjudication.ReadPlan{plan.Method: plan}))
-			d, err := a.AggregateStrict(sourcecapture.WithCollector(t.Context(), capture), rpc.Request{Method: plan.Method}, limits)
+			d, err := a.AggregateStrict(sourcecapture.WithCapture(t.Context(), capture), rpc.Request{Method: plan.Method}, limits)
 			assertFullDiagnosticsLimit(t, d, err, 2, 2, kind)
 			if d.Prepared == nil || d.Prepared.Method != plan.Method || len(d.Sources) != 2 || len(d.Participants) != 2 || len(d.SourceFaults) != 0 || len(d.CollectionFaults) != 0 || events != 1 || len(gate.permits) != 0 || len(peer.businessCaps) != 2 {
 				t.Fatalf("local limit rewrote round facts: %+v events=%d calls=%v", d, events, peer.businessCaps)

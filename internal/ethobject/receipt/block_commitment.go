@@ -43,38 +43,46 @@ func VerifyBlockRows(header *protocol.Header, txs protocol.Transactions, raw jso
 	if header == nil || header.Number == nil || header.Number.Sign() < 0 {
 		return nil, fmt.Errorf("receipt commitment: missing or invalid header")
 	}
-	if err := jsonsafe.Validate(raw); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return nil, fmt.Errorf("receipt commitment JSON: %w", err)
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil || rows == nil {
+	if rows.Kind() != '[' {
 		return nil, fmt.Errorf("receipt commitment: expected an array, not null")
 	}
-	if len(rows) != len(txs) {
-		return nil, fmt.Errorf("receipt commitment: receipt count %d does not match transaction count %d", len(rows), len(txs))
+	count, err := rows.ArrayLen()
+	if err != nil {
+		return nil, err
+	}
+	if count != len(txs) {
+		return nil, fmt.Errorf("receipt commitment: receipt count %d does not match transaction count %d", count, len(txs))
 	}
 	blockHash := header.Hash()
-	canonical := make([]json.RawMessage, len(rows))
-	receipts := make([]*protocol.Receipt, len(rows))
-	for i, row := range rows {
+	canonical := make([]json.RawMessage, 0)
+	receipts := make([]*protocol.Receipt, 0)
+	if err := rows.Elements(func(i int, row jsonsafe.Value) error {
 		if txs[i] == nil {
-			return nil, fmt.Errorf("receipt commitment: transaction %d is nil", i)
+			return fmt.Errorf("receipt commitment: transaction %d is nil", i)
 		}
-		checked, r, err := decodeWithCanonicalJSONChecked(row)
+		checked, r, err := decodeWithCanonicalJSONChecked(row.Raw())
 		if err != nil {
-			return nil, fmt.Errorf("receipt commitment: receipt %d: %w", i, err)
+			return fmt.Errorf("receipt commitment: receipt %d: %w", i, err)
 		}
 		if string(r.value.BlockHash) != blockHash.Hex() || string(r.value.BlockNumber) != "0x"+header.Number.Text(16) {
-			return nil, fmt.Errorf("receipt commitment: receipt %d block identity mismatch", i)
+			return fmt.Errorf("receipt commitment: receipt %d block identity mismatch", i)
 		}
 		if string(r.value.TransactionHash) != txs[i].Hash().Hex() || string(r.value.TransactionIndex) != fmt.Sprintf("0x%x", i) {
-			return nil, fmt.Errorf("receipt commitment: receipt %d transaction identity or order mismatch", i)
+			return fmt.Errorf("receipt commitment: receipt %d transaction identity or order mismatch", i)
 		}
 		if r.value.Type != nil && r.Type != txs[i].Type() {
-			return nil, fmt.Errorf("receipt commitment: receipt %d transaction type mismatch", i)
+			return fmt.Errorf("receipt commitment: receipt %d transaction type mismatch", i)
 		}
 		r.Type = txs[i].Type()
-		canonical[i], receipts[i] = checked, r.Receipt
+		canonical = append(canonical, checked)
+		receipts = append(receipts, r.Receipt)
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	if root := protocol.ReceiptRoot(receipts); root != header.ReceiptHash {
 		return nil, fmt.Errorf("receipt commitment: receipts root mismatch")

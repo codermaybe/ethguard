@@ -234,7 +234,7 @@ func (s *LogsSubscription) fetchControlledSupplier(parent context.Context, sourc
 	}
 	var txHold *contentOwnership
 	var txs protocol.Transactions
-	txs, txHold, out.err = s.controlledTransactions(parent, ctx, source, head, &out.reason)
+	txs, txHold, out.err = s.fetchControlledBlockTransactions(parent, ctx, source, head, &out.reason)
 	if out.err != nil {
 		return
 	}

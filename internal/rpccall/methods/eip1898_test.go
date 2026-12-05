@@ -246,8 +246,8 @@ func TestEIP1898BlockRefSlice(t *testing.T) {
 				// refOK=false: the read declared a moving tag but no
 				// established reference exists.
 				req := rpc.Request{Method: tc.name, Params: withRef([]any{"0xabc"}, tc.pos, ref)}
-				if _, _, err := tc.plan.PrepareWithReference(req, rpc.ReferenceEvidence{}, false, planTestBasis()); err == nil || !strings.Contains(err.Error(), "anchor") {
-					t.Fatalf("%s %v: got %v, want an anchor failure", tc.name, ref, err)
+				if _, _, err := tc.plan.PrepareWithReference(req, rpc.ReferenceEvidence{}, false, planTestBasis()); !errors.Is(err, rpc.ErrReferenceRequired) || !strings.Contains(err.Error(), "missing established evidence") {
+					t.Fatalf("%s %v: got %v, want missing established reference evidence", tc.name, ref, err)
 				}
 			}
 		}

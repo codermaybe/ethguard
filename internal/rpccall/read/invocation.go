@@ -44,10 +44,10 @@ type invocationState struct {
 	// value, so the transferred evidence and every delivered decision stay
 	// independently mutable.
 	reference *rpc.ReferenceEvidence
-	// collector is this invocation's material capture, resolved once at
+	// sourceCapture is this invocation's material capture, resolved once at
 	// entry. It is nil when no evidence configuration applies; the per-source
 	// stages consult it instead of re-resolving the context.
-	collector *sourcecapture.Capture
+	sourceCapture *sourcecapture.Capture
 	// limits is the immutable receive capability supplied by the root owner.
 	// It carries no lease; the owner releases only after final delivery.
 	limits ReceiveLimits
@@ -257,7 +257,7 @@ func (a *Aggregator) collectPhase(state *invocationState, members []*pool.Source
 				err := scope.Outside(func() error {
 					var callErr error
 					raw, callErr = a.pool.CallSourceWithLimits(ctx, src, method, params, ceiling, state.limits.IdentityResponseLimit)
-					if state.collector != nil {
+					if state.sourceCapture != nil {
 						errText = evidenceError(ctx, callErr)
 					}
 					return callErr
@@ -340,7 +340,7 @@ func (state *invocationState) recordAdmissionFault(i int, cause error, scopes ..
 	for _, scope := range scopes {
 		scope.Close()
 	}
-	if state.collector != nil {
+	if state.sourceCapture != nil {
 		state.recordEvidence(state.ctx, "admission", state.preparedMethod, state.slots[i].Src.Ref(), nil, evidenceError(state.ctx, cause))
 	}
 	judgment := rpc.InterpretationRejected
@@ -377,7 +377,7 @@ func (a *Aggregator) admitPhase(state *invocationState) {
 		a.admitSlot(state, i)
 	}
 	state.admitted = true
-	if state.collector != nil && state.collectErr != nil {
+	if state.sourceCapture != nil && state.collectErr != nil {
 		state.recordEvidence(state.ctx, "collect", state.preparedMethod, rpc.SourceRef{}, nil, state.collectErr.Error())
 	}
 }
@@ -409,7 +409,7 @@ func (a *Aggregator) sameSourceCaller(state *invocationState, i int, scopes ...*
 		callErr := scope.Outside(func() error {
 			var err error
 			raw, err = a.pool.CallSourceWithLimits(callCtx, state.slots[i].Src, method, params, state.limits.DependencyCeiling(), state.limits.IdentityResponseLimit)
-			if state.collector != nil {
+			if state.sourceCapture != nil {
 				errText = evidenceError(callCtx, err)
 			}
 			return err

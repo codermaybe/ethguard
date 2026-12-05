@@ -37,15 +37,32 @@ func PrepareResponse(req rpc.Request, value json.RawMessage, rewardWidth int) (j
 	if err := jsonsafe.Validate(value); err != nil {
 		return nil, fmt.Errorf("feeHistory JSON: %w", err)
 	}
-	model, err := parseFeeHistory(value)
+	// Check response dimensions while they are borrowed spans, before a
+	// provider can make a small request allocate an unrelated large matrix.
+	fields, err := feeHistoryFields(value)
 	if err != nil {
 		return nil, fmt.Errorf("feeHistory: %w", err)
 	}
-	if err := validateBlockCount(req.Params, len(model.GasUsedRatio)); err != nil {
+	count, err := optionalArrayLen(fields["gasUsedRatio"])
+	if err != nil {
+		return nil, fmt.Errorf("gasUsedRatio: %w", err)
+	}
+	if err := validateBlockCount(req.Params, count); err != nil {
 		return nil, err
 	}
 	if err := validateRewardWidth(value, rewardWidth); err != nil {
 		return nil, err
+	}
+	// The selected alias is the data actually decoded. Exact-key binding alone
+	// must not let a later alias substitute an unrelated larger matrix.
+	if reward := fields["reward"]; !absentArray(reward) {
+		if err := validateRewardRows(reward, rewardWidth); err != nil {
+			return nil, err
+		}
+	}
+	model, err := parseFeeHistory(value)
+	if err != nil {
+		return nil, fmt.Errorf("feeHistory: %w", err)
 	}
 	canonical, err := encodeModel(model)
 	if err != nil {
@@ -58,8 +75,8 @@ func PrepareResponse(req rpc.Request, value json.RawMessage, rewardWidth int) (j
 }
 
 func validateRewardWidth(value json.RawMessage, width int) error {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(value, &fields); err != nil {
+	fields, err := jsonsafe.ObjectFields(value)
+	if err != nil {
 		return fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
 	}
 	raw, present := fields["reward"]
@@ -69,24 +86,28 @@ func validateRewardWidth(value json.RawMessage, width int) error {
 		}
 		return nil
 	}
-	var rows *[]json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return fmt.Errorf("%w: reward: %v", rpc.ErrMalformedResponse, err)
 	}
-	if rows == nil {
+	if rows.Kind() == 'n' {
 		if width > 0 {
 			return fmt.Errorf("%w: reward null but %d percentiles requested", rpc.ErrMalformedResponse, width)
 		}
 		return nil
 	}
-	for i, row := range *rows {
-		var samples []json.RawMessage
-		if err := json.Unmarshal(row, &samples); err != nil {
+	return validateRewardRows(rows, width)
+}
+
+func validateRewardRows(rows jsonsafe.Value, width int) error {
+	return rows.Elements(func(i int, row jsonsafe.Value) error {
+		n, err := optionalArrayLen(row)
+		if err != nil {
 			return fmt.Errorf("%w: reward row %d: %v", rpc.ErrMalformedResponse, i, err)
 		}
-		if len(samples) != width {
-			return fmt.Errorf("%w: reward row %d width %d does not match the %d requested percentiles", rpc.ErrMalformedResponse, i, len(samples), width)
+		if n != width {
+			return fmt.Errorf("%w: reward row %d width %d does not match the %d requested percentiles", rpc.ErrMalformedResponse, i, n, width)
 		}
-	}
-	return nil
+		return nil
+	})
 }

@@ -266,11 +266,11 @@ func TestMemoryFairnessClassificationUsesCompleteFleetAmount(t *testing.T) {
 		policy.FastMaxBytes, policy.FastBytes = 450, 450
 		policy.FastEntries = 1
 		r := callMemoryRuntime(t, members, &policy)
-		first, _, err := r.BeginCall(t.Context(), CallEntryNativeQuantity, methods.MethodChainID)
+		first, _, err := r.BeginCall(t.Context(), CallEntryNativeRead, methods.MethodChainID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		second, _, err := r.BeginCall(t.Context(), CallEntryNativeQuantity, methods.MethodChainID)
+		second, _, err := r.BeginCall(t.Context(), CallEntryNativeRead, methods.MethodChainID)
 		if members == 1 {
 			if second != nil || !errors.Is(err, rpc.ErrMemoryBudget) {
 				t.Fatalf("300-byte call borrowed ordinary metadata: %v / %v", second, err)

@@ -30,7 +30,7 @@ func (r *Runtime) Anchor(ctx context.Context, tag string, reservation *CallReser
 func (r *Runtime) Normalize(method string, raw json.RawMessage) (string, error) {
 	plan, ok := r.plans[method]
 	if !ok {
-		return "", fmt.Errorf("ethguard: %s has no canonical normalizer: %w", method, rpc.ErrInvalidRequest)
+		return "", fmt.Errorf("ethguard: %s has no comparison-key normalizer: %w", method, rpc.ErrInvalidRequest)
 	}
 	return plan.Normalize(raw)
 }

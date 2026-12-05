@@ -23,7 +23,7 @@ func getTransactionReceiptSpec() MethodSpec {
 	return MethodSpec{
 		Method:                 MethodGetTransactionReceipt,
 		Workload:               adjudication.WorkloadDynamic,
-		RequestFacts:           requestFactsFor(MethodGetTransactionReceipt),
+		RequestFacts:           receiptRequestFacts,
 		Resolver:               ResolverStrict,
 		Normalize:              normalizeReceiptObject,
 		KeySource:              adjudication.RuleKeyCanonicalBytes,
@@ -55,4 +55,9 @@ func processReceipt(_ context.Context, req rpc.Request, value json.RawMessage, _
 
 func normalizeReceiptObject(value json.RawMessage) (string, error) {
 	return receiptobject.Normalize(value, wiremask.PruneMethod, MethodGetTransactionReceipt)
+}
+
+// receiptRequestFacts reserves the same-source block lookup for inclusion binding.
+func receiptRequestFacts(rpc.Request) (adjudication.WorkloadFacts, error) {
+	return adjudication.WorkloadFacts{Dependencies: 1}, nil
 }

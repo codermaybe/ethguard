@@ -44,7 +44,7 @@ func TestFieldAggregationValueLengthsMatchMarshal(t *testing.T) {
 	// Decoder replacement produces valid UTF-8; charge the re-encoded leaf,
 	// not six bytes per original invalid input byte or the wire spelling.
 	for _, raw := range []string{"\"\xff\"", `"\ud800"`, `"\u003c\u2028"`} {
-		value, err := decodeObservedJSON([]byte(raw))
+		value, err := decodeObservedJSONReference([]byte(raw))
 		if err != nil {
 			t.Fatal(err)
 		}

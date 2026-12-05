@@ -46,6 +46,24 @@ func TestPendingAgreementIsSelectedNotCorroborated(t *testing.T) {
 	}
 }
 
+func TestPendingCallRevertKeepsSelectedGuarantee(t *testing.T) {
+	client, nodes := fleet(t, 3)
+	for _, node := range nodes {
+		node.Fail(methods.MethodCall, 3, "execution reverted")
+	}
+	data, result, err := client.PendingCallContract(t.Context(), ethapi.CallMsg{})
+	var revert *ethguard.RevertError
+	if data != nil || !errors.As(err, &revert) || !errors.Is(result.Err, err) {
+		t.Fatalf("pending revert = %x / %+v / %v", data, result, err)
+	}
+	if result.Decision == nil || result.Decision.Status != rpc.Selected || len(result.Decision.Support) != 1 {
+		t.Fatalf("pending revert must keep one selected source: %+v", result.Decision)
+	}
+	if strings.Contains(err.Error(), "corroborated") {
+		t.Fatalf("pending revert claims cross-source agreement: %v", err)
+	}
+}
+
 // TestPendingLocalCompatEntriesSmoke walks each pending-local compat entry
 // name end to end: every one rides the same pending grammar (no anchor
 // round), returns a Selected local observation, and carries the CallResult

@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-func TestValidateMatchesFrozenReference(t *testing.T) {
+func TestValidatePreservesReferenceAcceptanceAndValidJSONErrors(t *testing.T) {
 	for _, fixture := range validationBenchmarkCases() {
 		t.Run(fixture.name, func(t *testing.T) {
 			err := assertValidationMatchesReference(t, fixture.raw)
@@ -70,7 +70,6 @@ func TestValidateResourceBoundariesAndErrorPriority(t *testing.T) {
 	keys4096 := validationObjectKeys(4096)
 	keys4097 := validationObjectKeys(4097)
 	duplicateAtLimit := string(keys4096[:len(keys4096)-1]) + `,"\u006bey0":0}`
-	tooManyBeforeBadValue := string(keys4096[:len(keys4096)-1]) + `,"overflow":?}`
 	for _, fixture := range []struct {
 		name string
 		raw  string
@@ -83,10 +82,7 @@ func TestValidateResourceBoundariesAndErrorPriority(t *testing.T) {
 		{name: "4096 keys", raw: string(keys4096)},
 		{name: "4097 keys", raw: string(keys4097), want: ErrTooManyKeys},
 		{name: "duplicate before key count", raw: duplicateAtLimit, want: ErrDuplicateKey},
-		{name: "key count before malformed value", raw: tooManyBeforeBadValue, want: ErrTooManyKeys},
-		{name: "duplicate before later syntax", raw: `{"x":1,"x":?}`, want: ErrDuplicateKey},
-		{name: "duplicate before trailing data", raw: `{"x":1,"x":2} []`, want: ErrDuplicateKey},
-		{name: "depth before later syntax", raw: strings.Repeat("[", 33) + "?", want: ErrTooDeep},
+		{name: "trailing data before duplicate", raw: `{"x":1,"x":2} []`, want: ErrTrailingData},
 		{name: "depth before duplicate", raw: strings.Repeat("[", 32) + `{"x":1,"x":2}` + strings.Repeat("]", 32), want: ErrTooDeep},
 		{name: "trailing empty object", raw: `null {}`, want: ErrTrailingData},
 		{name: "trailing syntax", raw: `null ?`, want: ErrTrailingData},
@@ -107,6 +103,41 @@ func TestValidateResourceBoundariesAndErrorPriority(t *testing.T) {
 		var syntax *json.SyntaxError
 		if !errors.As(err, &syntax) || errors.Is(err, ErrDuplicateKey) {
 			t.Fatalf("syntax before duplicate = %v, want SyntaxError", err)
+		}
+	}
+}
+
+func TestMalformedSyntaxPrecedesStructuralChecks(t *testing.T) {
+	keys := validationObjectKeys(MaxObjectKeys)
+	for _, raw := range [][]byte{
+		[]byte(`{"x":1,"x":?}`),
+		[]byte(strings.Repeat("[", MaxNestingDepth+1) + "?"),
+		append(append([]byte(nil), keys[:len(keys)-1]...), []byte(`,"overflow":?}`)...),
+		[]byte(`{"x":1,"x":2} []`),
+		[]byte(`1.`), []byte(`1e`), []byte(`1e+`), []byte(`{`), []byte(`{"x":`),
+		[]byte("\u00a0"), []byte("\v"),
+	} {
+		t.Run(fmt.Sprintf("%q", raw), func(t *testing.T) {
+			// The standard library's whole-input scanner now owns malformed
+			// syntax and offsets. The old token walk could report an earlier
+			// duplicate/depth/key count or EOF after allocating decoded tokens.
+			var unused any
+			wantErr := json.Unmarshal(raw, &unused)
+			err := Validate(raw)
+			var got, want *json.SyntaxError
+			if !errors.As(err, &got) || !errors.As(wantErr, &want) || !reflect.DeepEqual(got, want) {
+				t.Fatalf("syntax error = %v, standard library = %v", err, wantErr)
+			}
+			for _, structural := range []error{ErrDuplicateKey, ErrTooDeep, ErrTooManyKeys} {
+				if errors.Is(err, structural) {
+					t.Fatalf("malformed JSON reported structural error %v", err)
+				}
+			}
+		})
+	}
+	for _, raw := range []string{`1.`, `1e`, `1e+`, `"`, `{`, `[`} {
+		if err := Validate([]byte(raw)); err == nil || errors.Is(err, ErrTrailingData) || errors.Is(err, io.EOF) {
+			t.Fatalf("unfinished first value %q misclassified as empty or trailing: %v", raw, err)
 		}
 	}
 }
@@ -172,7 +203,7 @@ func TestDecodeMatchesFrozenReferenceAndStandardTypes(t *testing.T) {
 				want, got := factory.new(), factory.new()
 				wantErr := decodeReference(raw, want)
 				gotErr := Decode(raw, got)
-				assertValidationErrorEqual(t, gotErr, wantErr)
+				assertValidationErrorForInput(t, raw, gotErr, wantErr)
 				if !reflect.DeepEqual(got, want) {
 					t.Fatalf("decoded destination = %#v, reference = %#v", got, want)
 				}
@@ -191,7 +222,7 @@ func TestDecodeMatchesFrozenReferenceAndStandardTypes(t *testing.T) {
 	}
 }
 
-func FuzzJSONValidationMatchesFrozenReference(f *testing.F) {
+func FuzzJSONValidationPreservesReferenceAcceptance(f *testing.F) {
 	for _, raw := range validationContractInputs() {
 		f.Add(raw)
 	}
@@ -203,7 +234,7 @@ func FuzzJSONValidationMatchesFrozenReference(f *testing.F) {
 		var want, got any
 		wantErr := decodeReference(raw, &want)
 		gotErr := Decode(raw, &got)
-		assertValidationErrorEqual(t, gotErr, wantErr)
+		assertValidationErrorForInput(t, raw, gotErr, wantErr)
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("decoded value = %#v, reference = %#v", got, want)
 		}
@@ -233,14 +264,27 @@ func assertValidationMatchesReference(t *testing.T, raw []byte) error {
 	t.Helper()
 	want := validateReference(raw)
 	got := Validate(raw)
-	assertValidationErrorEqual(t, got, want)
+	assertValidationErrorForInput(t, raw, got, want)
 	return got
+}
+
+func assertValidationErrorForInput(t *testing.T, raw []byte, got, want error) {
+	t.Helper()
+	if (got == nil) != (want == nil) {
+		t.Fatalf("acceptance changed: error = %v, reference = %v", got, want)
+	}
+	// Valid JSON retains the resource error categories and typed decode details.
+	// For malformed JSON, acceptance remains fixed while whole-input syntax
+	// replaces the token walk's historical error ordering and EOF distinctions.
+	if json.Valid(raw) || int64(len(raw)) > MaxBodyBytes {
+		assertValidationErrorEqual(t, got, want)
+	}
 }
 
 func assertValidationErrorEqual(t *testing.T, got, want error) {
 	t.Helper()
-	// Deep comparison retains SyntaxError offsets, typed decode details, and
-	// wrapped causes as well as the accept/reject decision and error text.
+	// Valid-input structural errors and standard typed decode failures retain
+	// details and wrapped causes, including UnmarshalTypeError offsets.
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("error = %T %v, reference = %T %v", got, got, want, want)
 	}

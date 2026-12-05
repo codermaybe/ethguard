@@ -35,27 +35,29 @@ var receiptFields = func() []string {
 // same protected receipt model as Encode. Null is an absent block; [] is an
 // empty block. Null or invalid elements invalidate the whole source response.
 func EncodeBlock(value json.RawMessage) (json.RawMessage, error) {
-	if err := jsonsafe.Validate(value); err != nil {
+	rows, err := jsonsafe.Parse(value)
+	if err != nil {
 		return nil, fmt.Errorf("receipt JSON: %w", err)
 	}
-	trimmed := bytes.TrimSpace(value)
-	if codec.IsJSONNull(trimmed) {
+	if rows.Kind() == 'n' {
 		return json.RawMessage("null"), nil
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(trimmed, &rows); err != nil || rows == nil {
+	if rows.Kind() != '[' {
 		return nil, fmt.Errorf("block receipts: expected an array")
 	}
-	encoded := make([]json.RawMessage, len(rows))
-	for i, row := range rows {
-		if codec.IsJSONNull(row) {
-			return nil, fmt.Errorf("block receipts[%d]: null receipt", i)
+	encoded := make([]json.RawMessage, 0)
+	if err := rows.Elements(func(i int, row jsonsafe.Value) error {
+		if row.Kind() == 'n' {
+			return fmt.Errorf("block receipts[%d]: null receipt", i)
 		}
-		var err error
-		encoded[i], err = encodeJSONChecked(row)
+		canonical, err := encodeJSONChecked(row.Raw())
 		if err != nil {
-			return nil, fmt.Errorf("block receipts[%d]: %w", i, err)
+			return fmt.Errorf("block receipts[%d]: %w", i, err)
 		}
+		encoded = append(encoded, canonical)
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	return codec.MarshalNoEscape(encoded)
 }
@@ -107,21 +109,24 @@ func prepareJSONChecked(value json.RawMessage) (*ethapi.Receipt, error) {
 	if codec.IsJSONNull(trimmed) {
 		return nil, nil
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(trimmed, &fields); err != nil || fields == nil {
+	fields, err := jsonsafe.ObjectFields(trimmed)
+	if err != nil {
 		return nil, fmt.Errorf("receipt: expected an object")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(fields["logs"], &rows); err != nil || rows == nil {
+	rows, err := jsonsafe.Parse(fields["logs"])
+	if err != nil || rows.Kind() != '[' {
 		return nil, fmt.Errorf("receipt: logs must be an array")
 	}
-	logs := make([]ethapi.Log, len(rows))
-	for i, row := range rows {
-		item, err := log.EncodeOneJSONChecked(row)
+	logs := make([]ethapi.Log, 0)
+	if err := rows.Elements(func(i int, row jsonsafe.Value) error {
+		item, err := log.EncodeOneJSONChecked(row.Raw())
 		if err != nil {
-			return nil, fmt.Errorf("receipt logs[%d]: %w", i, err)
+			return fmt.Errorf("receipt logs[%d]: %w", i, err)
 		}
-		logs[i] = item
+		logs = append(logs, item)
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	// The official receipt parser must see the shared encoder's log objects,
 	// not a separate interpretation of the upstream logs. In particular, the

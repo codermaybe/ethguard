@@ -10,9 +10,7 @@ import (
 	"unsafe"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/protocol"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -295,41 +293,6 @@ func contentRequestContext(parent context.Context, timeout time.Duration) (conte
 		return context.WithTimeout(parent, timeout)
 	}
 	return parent, func() {}
-}
-
-// Transactions become resident before this round ends. Dependency calls reuse
-// its A and suspend D through ProcessingScope.Outside.
-func (s *contentSubscription[E]) controlledTransactions(parent, ctx context.Context, source Source, head *protocol.Header, reason *ContentReason) (protocol.Transactions, *contentOwnership, error) {
-	*reason = ContentRequestFailure
-	work, err := s.beginWork(parent, ctx, s.rounds.fetch)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer work.close()
-	response := work.call(source, "eth_getBlockByHash", head.Hash().Hex(), true)
-	if err := response.Err(); err != nil {
-		return nil, nil, err
-	}
-	if uint64(len(response.Answer.Result)) > s.rounds.response {
-		return nil, nil, transport.ErrBodyTooLarge
-	}
-	if err := work.processing(); err != nil {
-		return nil, nil, err
-	}
-	*reason = ContentInvalid
-	raw := response.Answer.Result
-	txs, err := verifyBlockTransactions(ctx, head, raw, work.caller(source))
-	if err != nil {
-		return nil, nil, err
-	}
-	if uint64(len(raw)) > (math.MaxUint64-16384)/64 {
-		return nil, nil, ErrMemoryBudget
-	}
-	held, err := s.reserveContent(parent, ctx, uint64(len(raw))*64+16384)
-	if err != nil {
-		return nil, nil, err
-	}
-	return txs, &contentOwnership{refs: 1, release: held}, nil
 }
 
 func boundedCanonical(raw json.RawMessage, limit uint64) error {

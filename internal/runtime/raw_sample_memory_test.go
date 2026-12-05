@@ -130,7 +130,7 @@ func TestRawSampleMemoryMethodAndParamsShareEscapedBudget(t *testing.T) {
 	}
 }
 
-func TestRawSampleMemoryHasNoEvidenceGrantOrForeignCollector(t *testing.T) {
+func TestRawSampleMemoryHasNoEvidenceGrantOrForeignCapture(t *testing.T) {
 	policy := rawMemoryPolicy(t, 1)
 	r := callMemoryRuntime(t, 1, &policy)
 	call, _, err := r.BeginCall(t.Context(), CallEntryRawSample, "debug_raw")
@@ -139,16 +139,16 @@ func TestRawSampleMemoryHasNoEvidenceGrantOrForeignCollector(t *testing.T) {
 	}
 	defer call.Release()
 	before := r.CallMemoryUsage()
-	if collector, err := call.PrepareEvidence(t.Context(), sourcecapture.Config{BudgetBytes: 1024}); collector != nil || !errors.Is(err, rpc.ErrInvalidRequest) || call.lease.evidenceAttempted {
-		t.Fatalf("raw root prepared evidence: %p / %v", collector, err)
+	if sourceCapture, err := call.PrepareEvidence(t.Context(), sourcecapture.Config{BudgetBytes: 1024}); sourceCapture != nil || !errors.Is(err, rpc.ErrInvalidRequest) || call.lease.evidenceAttempted {
+		t.Fatalf("raw root prepared evidence: %p / %v", sourceCapture, err)
 	}
 	if acquired, err := call.TryReserveEvidence(1); acquired || !errors.Is(err, rpc.ErrInvalidRequest) || call.lease.evidenceAttempted {
 		t.Fatalf("raw root acquired E: %v / %v", acquired, err)
 	}
-	foreign := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1024})
+	foreign := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1024})
 	input := new(evidenceUnexpectedInput)
-	if observations, err := r.Sample(sourcecapture.WithCollector(t.Context(), foreign), "debug_raw", []any{input}, call); observations != nil || !errors.Is(err, rpc.ErrInvalidRequest) || input.calls.Load() != 0 || call.consumed || r.CallMemoryUsage() != before {
-		t.Fatalf("raw foreign collector reached preparation: %+v / %v", observations, err)
+	if observations, err := r.Sample(sourcecapture.WithCapture(t.Context(), foreign), "debug_raw", []any{input}, call); observations != nil || !errors.Is(err, rpc.ErrInvalidRequest) || input.calls.Load() != 0 || call.consumed || r.CallMemoryUsage() != before {
+		t.Fatalf("raw foreign capture reached preparation: %+v / %v", observations, err)
 	}
 	if got := foreign.Snapshot(); len(got.Raw) != 0 || got.Dropped != 0 {
 		t.Fatal("raw root wrote foreign material")

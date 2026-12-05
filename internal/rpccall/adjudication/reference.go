@@ -369,7 +369,7 @@ func (p ReadPlan) prepareHeightFields(req rpc.Request, params []any, ref rpc.Ref
 // the established evidence must serve the tag on the frozen invocation basis.
 func servingReferenceHash(ref rpc.ReferenceEvidence, refOK bool, tag string, basis Basis) (string, error) {
 	if !refOK {
-		return "", fmt.Errorf("anchor: missing anchor function")
+		return "", fmt.Errorf("reference: missing established evidence: %w", rpc.ErrReferenceRequired)
 	}
 	if err := ValidateReferenceEvidence(ReferencePurposeBusiness, basis, tag, ref); err != nil {
 		return "", err
@@ -382,7 +382,7 @@ func servingReferenceHash(ref rpc.ReferenceEvidence, refOK bool, tag string, bas
 // the height spelled as a hex quantity.
 func servingReferenceSpelling(kind ReferenceShape, ref rpc.ReferenceEvidence, refOK bool, tag string, basis Basis) (string, error) {
 	if !refOK {
-		return "", fmt.Errorf("anchor: missing anchor function")
+		return "", fmt.Errorf("reference: missing established evidence: %w", rpc.ErrReferenceRequired)
 	}
 	if err := ValidateReferenceEvidence(ReferencePurposeBusiness, basis, tag, ref); err != nil {
 		return "", err

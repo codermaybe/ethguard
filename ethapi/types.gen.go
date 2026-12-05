@@ -11,6 +11,7 @@
 package ethapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	jsonsafe "github.com/codermaybe/ethguard/internal/jsonsafe"
@@ -55,6 +56,10 @@ func NewQuantity64(raw json.RawMessage) (Quantity64, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return "", fmt.Errorf("Quantity64: expected a non-null value")
 	}
+	// Even fully escaped valid strings fit this wire bound. Reject impossible widths before decoding or formatting their contents.
+	if len(bytes.TrimSpace(raw)) > 110 {
+		return "", fmt.Errorf("Quantity64: string exceeds maximum length %d", 18)
+	}
 	text, err := codec.DecodeJSONString(raw)
 	if err != nil {
 		return "", fmt.Errorf("expected string: %w", err)
@@ -74,6 +79,10 @@ type Quantity256 string
 func NewQuantity256(raw json.RawMessage) (Quantity256, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return "", fmt.Errorf("Quantity256: expected a non-null value")
+	}
+	// Even fully escaped valid strings fit this wire bound. Reject impossible widths before decoding or formatting their contents.
+	if len(bytes.TrimSpace(raw)) > 398 {
+		return "", fmt.Errorf("Quantity256: string exceeds maximum length %d", 66)
 	}
 	text, err := codec.DecodeJSONString(raw)
 	if err != nil {
@@ -115,6 +124,10 @@ func NewHash(raw json.RawMessage) (Hash, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return "", fmt.Errorf("Hash: expected a non-null value")
 	}
+	// Even fully escaped valid strings fit this wire bound. Reject impossible widths before decoding or formatting their contents.
+	if len(bytes.TrimSpace(raw)) > 398 {
+		return "", fmt.Errorf("Hash: string exceeds maximum length %d", 66)
+	}
 	text, err := codec.DecodeJSONString(raw)
 	if err != nil {
 		return "", fmt.Errorf("expected string: %w", err)
@@ -137,6 +150,10 @@ func NewAddress(raw json.RawMessage) (Address, error) {
 func parseAddress(raw json.RawMessage, keepStrings bool) (Address, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return "", fmt.Errorf("Address: expected a non-null value")
+	}
+	// Even fully escaped valid strings fit this wire bound. Reject impossible widths before decoding or formatting their contents.
+	if len(bytes.TrimSpace(raw)) > 254 {
+		return "", fmt.Errorf("Address: string exceeds maximum length %d", 42)
 	}
 	text, err := codec.DecodeJSONString(raw)
 	if err != nil {
@@ -162,6 +179,10 @@ func NewBloom(raw json.RawMessage) (Bloom, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return "", fmt.Errorf("Bloom: expected a non-null value")
 	}
+	// Even fully escaped valid strings fit this wire bound. Reject impossible widths before decoding or formatting their contents.
+	if len(bytes.TrimSpace(raw)) > 3086 {
+		return "", fmt.Errorf("Bloom: string exceeds maximum length %d", 514)
+	}
 	text, err := codec.DecodeJSONString(raw)
 	if err != nil {
 		return "", fmt.Errorf("expected string: %w", err)
@@ -182,6 +203,10 @@ func NewBlockNonce(raw json.RawMessage) (BlockNonce, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return "", fmt.Errorf("BlockNonce: expected a non-null value")
 	}
+	// Even fully escaped valid strings fit this wire bound. Reject impossible widths before decoding or formatting their contents.
+	if len(bytes.TrimSpace(raw)) > 110 {
+		return "", fmt.Errorf("BlockNonce: string exceeds maximum length %d", 18)
+	}
 	text, err := codec.DecodeJSONString(raw)
 	if err != nil {
 		return "", fmt.Errorf("expected string: %w", err)
@@ -201,6 +226,10 @@ type StorageKey string
 func NewStorageKey(raw json.RawMessage) (StorageKey, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return "", fmt.Errorf("StorageKey: expected a non-null value")
+	}
+	// Even fully escaped valid strings fit this wire bound. Reject impossible widths before decoding or formatting their contents.
+	if len(bytes.TrimSpace(raw)) > 398 {
+		return "", fmt.Errorf("StorageKey: string exceeds maximum length %d", 66)
 	}
 	text, err := codec.DecodeJSONString(raw)
 	if err != nil {
@@ -224,6 +253,10 @@ func NewHexByte(raw json.RawMessage) (HexByte, error) {
 func parseHexByte(raw json.RawMessage, keepStrings bool) (HexByte, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return "", fmt.Errorf("HexByte: expected a non-null value")
+	}
+	// Even fully escaped valid strings fit this wire bound. Reject impossible widths before decoding or formatting their contents.
+	if len(bytes.TrimSpace(raw)) > 26 {
+		return "", fmt.Errorf("HexByte: string exceeds maximum length %d", 4)
 	}
 	text, err := codec.DecodeJSONString(raw)
 	if err != nil {
@@ -374,17 +407,22 @@ func parseValue6(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_createAccessList.result/properties/accessList/items/properties/storageKeys: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_createAccessList.result/properties/accessList/items/properties/storageKeys: expected array: %w", err)
 	}
-	out = make([]Hash, len(rows))
-	for i, row := range rows {
-		value, err := parseValue5(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Hash, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue5(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_createAccessList.result/properties/accessList/items/properties/storageKeys[%d]: %w", i, err)
+			return fmt.Errorf("eth_createAccessList.result/properties/accessList/items/properties/storageKeys[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -393,17 +431,22 @@ func parseValue7(raw json.RawMessage, keepStrings bool) ([]AccessListItem, error
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_createAccessList.result/properties/accessList: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_createAccessList.result/properties/accessList: expected array: %w", err)
 	}
-	out = make([]AccessListItem, len(rows))
-	for i, row := range rows {
-		value, err := parseAccessListItem(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]AccessListItem, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseAccessListItem(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_createAccessList.result/properties/accessList[%d]: %w", i, err)
+			return fmt.Errorf("eth_createAccessList.result/properties/accessList[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -460,17 +503,22 @@ func parseValue12(raw json.RawMessage, keepStrings bool) ([]Quantity, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_feeHistory.result/properties/baseFeePerBlobGas: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_feeHistory.result/properties/baseFeePerBlobGas: expected array: %w", err)
 	}
-	out = make([]Quantity, len(rows))
-	for i, row := range rows {
-		value, err := parseValue11(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Quantity, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue11(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_feeHistory.result/properties/baseFeePerBlobGas[%d]: %w", i, err)
+			return fmt.Errorf("eth_feeHistory.result/properties/baseFeePerBlobGas[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -491,17 +539,22 @@ func parseValue14(raw json.RawMessage, keepStrings bool) ([]Quantity, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_feeHistory.result/properties/baseFeePerGas: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_feeHistory.result/properties/baseFeePerGas: expected array: %w", err)
 	}
-	out = make([]Quantity, len(rows))
-	for i, row := range rows {
-		value, err := parseValue13(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Quantity, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue13(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_feeHistory.result/properties/baseFeePerGas[%d]: %w", i, err)
+			return fmt.Errorf("eth_feeHistory.result/properties/baseFeePerGas[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -528,17 +581,22 @@ func parseValue16(raw json.RawMessage, keepStrings bool) ([]Number, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_feeHistory.result/properties/blobGasUsedRatio: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_feeHistory.result/properties/blobGasUsedRatio: expected array: %w", err)
 	}
-	out = make([]Number, len(rows))
-	for i, row := range rows {
-		value, err := parseValue15(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Number, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue15(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_feeHistory.result/properties/blobGasUsedRatio[%d]: %w", i, err)
+			return fmt.Errorf("eth_feeHistory.result/properties/blobGasUsedRatio[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -565,17 +623,22 @@ func parseValue18(raw json.RawMessage, keepStrings bool) ([]Number, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_feeHistory.result/properties/gasUsedRatio: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_feeHistory.result/properties/gasUsedRatio: expected array: %w", err)
 	}
-	out = make([]Number, len(rows))
-	for i, row := range rows {
-		value, err := parseValue17(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Number, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue17(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_feeHistory.result/properties/gasUsedRatio[%d]: %w", i, err)
+			return fmt.Errorf("eth_feeHistory.result/properties/gasUsedRatio[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -608,17 +671,22 @@ func parseValue21(raw json.RawMessage, keepStrings bool) ([]Quantity, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_feeHistory.result/properties/reward/items: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_feeHistory.result/properties/reward/items: expected array: %w", err)
 	}
-	out = make([]Quantity, len(rows))
-	for i, row := range rows {
-		value, err := parseValue20(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Quantity, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue20(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_feeHistory.result/properties/reward/items[%d]: %w", i, err)
+			return fmt.Errorf("eth_feeHistory.result/properties/reward/items[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -627,17 +695,22 @@ func parseValue22(raw json.RawMessage, keepStrings bool) ([][]Quantity, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_feeHistory.result/properties/reward: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_feeHistory.result/properties/reward: expected array: %w", err)
 	}
-	out = make([][]Quantity, len(rows))
-	for i, row := range rows {
-		value, err := parseValue21(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([][]Quantity, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue21(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_feeHistory.result/properties/reward[%d]: %w", i, err)
+			return fmt.Errorf("eth_feeHistory.result/properties/reward[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -958,17 +1031,22 @@ func parseValue49(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/0: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/0: expected array: %w", err)
 	}
-	out = make([]Hash, len(rows))
-	for i, row := range rows {
-		value, err := parseValue48(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Hash, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue48(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/0[%d]: %w", i, err)
+			return fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/0[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -977,17 +1055,22 @@ func parseValue50(raw json.RawMessage, keepStrings bool) ([]AccessListItem, erro
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/accessList: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/accessList: expected array: %w", err)
 	}
-	out = make([]AccessListItem, len(rows))
-	for i, row := range rows {
-		value, err := parseAccessListItem(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]AccessListItem, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseAccessListItem(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/accessList[%d]: %w", i, err)
+			return fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/accessList[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -1068,17 +1151,22 @@ func parseValue57(raw json.RawMessage, keepStrings bool) ([]AuthorizationTuple, 
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/authorizationList: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/authorizationList: expected array: %w", err)
 	}
-	out = make([]AuthorizationTuple, len(rows))
-	for i, row := range rows {
-		value, err := parseAuthorizationTuple(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]AuthorizationTuple, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseAuthorizationTuple(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/authorizationList[%d]: %w", i, err)
+			return fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/authorizationList[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -1333,17 +1421,22 @@ func parseValue78(raw json.RawMessage, keepStrings bool) ([]AccessListItem, erro
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/accessList: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/accessList: expected array: %w", err)
 	}
-	out = make([]AccessListItem, len(rows))
-	for i, row := range rows {
-		value, err := parseAccessListItem(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]AccessListItem, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseAccessListItem(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/accessList[%d]: %w", i, err)
+			return fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/accessList[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -1364,17 +1457,22 @@ func parseValue80(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/blobVersionedHashes: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/blobVersionedHashes: expected array: %w", err)
 	}
-	out = make([]Hash, len(rows))
-	for i, row := range rows {
-		value, err := parseValue79(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Hash, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue79(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/blobVersionedHashes[%d]: %w", i, err)
+			return fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/blobVersionedHashes[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -1641,17 +1739,22 @@ func parseValue102(raw json.RawMessage, keepStrings bool) ([]AccessListItem, err
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/accessList: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/accessList: expected array: %w", err)
 	}
-	out = make([]AccessListItem, len(rows))
-	for i, row := range rows {
-		value, err := parseAccessListItem(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]AccessListItem, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseAccessListItem(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/accessList[%d]: %w", i, err)
+			return fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/accessList[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -1916,17 +2019,22 @@ func parseValue124(raw json.RawMessage, keepStrings bool) ([]AccessListItem, err
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/accessList: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/accessList: expected array: %w", err)
 	}
-	out = make([]AccessListItem, len(rows))
-	for i, row := range rows {
-		value, err := parseAccessListItem(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]AccessListItem, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseAccessListItem(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/accessList[%d]: %w", i, err)
+			return fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/accessList[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -2387,17 +2495,22 @@ func parseValue162(raw json.RawMessage, keepStrings bool) ([]BlockTransaction, e
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1: expected array: %w", err)
 	}
-	out = make([]BlockTransaction, len(rows))
-	for i, row := range rows {
-		value, err := parseBlockTransaction(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]BlockTransaction, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseBlockTransaction(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1[%d]: %w", i, err)
+			return fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -2430,17 +2543,22 @@ func parseValue165(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/uncles: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/uncles: expected array: %w", err)
 	}
-	out = make([]Hash, len(rows))
-	for i, row := range rows {
-		value, err := parseValue164(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Hash, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue164(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/uncles[%d]: %w", i, err)
+			return fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/uncles[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -2497,17 +2615,22 @@ func parseValue170(raw json.RawMessage, keepStrings bool) ([]Withdrawal, error) 
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/withdrawals: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/withdrawals: expected array: %w", err)
 	}
-	out = make([]Withdrawal, len(rows))
-	for i, row := range rows {
-		value, err := parseWithdrawal(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Withdrawal, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseWithdrawal(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/withdrawals[%d]: %w", i, err)
+			return fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/withdrawals[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -2760,17 +2883,22 @@ func parseValue192(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/topics: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/topics: expected array: %w", err)
 	}
-	out = make([]Hash, len(rows))
-	for i, row := range rows {
-		value, err := parseValue191(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Hash, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue191(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/topics[%d]: %w", i, err)
+			return fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/topics[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -2803,17 +2931,22 @@ func parseValue195(raw json.RawMessage, keepStrings bool) ([]Log, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs: expected array: %w", err)
 	}
-	out = make([]Log, len(rows))
-	for i, row := range rows {
-		value, err := parseLog(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Log, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseLog(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs[%d]: %w", i, err)
+			return fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -2916,17 +3049,22 @@ func parseValue204(raw json.RawMessage, keepStrings bool) ([]Receipt, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1: expected array: %w", err)
 	}
-	out = make([]Receipt, len(rows))
-	for i, row := range rows {
-		value, err := parseReceipt(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Receipt, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseReceipt(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1[%d]: %w", i, err)
+			return fmt.Errorf("eth_getBlockReceipts.result/oneOf/1[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -3321,17 +3459,22 @@ func parseValue238(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getLogs.result/anyOf/0: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getLogs.result/anyOf/0: expected array: %w", err)
 	}
-	out = make([]Hash, len(rows))
-	for i, row := range rows {
-		value, err := parseValue237(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Hash, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue237(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getLogs.result/anyOf/0[%d]: %w", i, err)
+			return fmt.Errorf("eth_getLogs.result/anyOf/0[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -3340,17 +3483,22 @@ func parseValue239(raw json.RawMessage, keepStrings bool) ([]Log, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getLogs.result/anyOf/1: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getLogs.result/anyOf/1: expected array: %w", err)
 	}
-	out = make([]Log, len(rows))
-	for i, row := range rows {
-		value, err := parseLog(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Log, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseLog(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getLogs.result/anyOf/1[%d]: %w", i, err)
+			return fmt.Errorf("eth_getLogs.result/anyOf/1[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -3371,17 +3519,22 @@ func parseValue241(raw json.RawMessage, keepStrings bool) ([]Data, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getProof.result/properties/accountProof: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getProof.result/properties/accountProof: expected array: %w", err)
 	}
-	out = make([]Data, len(rows))
-	for i, row := range rows {
-		value, err := parseValue240(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Data, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue240(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getProof.result/properties/accountProof[%d]: %w", i, err)
+			return fmt.Errorf("eth_getProof.result/properties/accountProof[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -3474,17 +3627,22 @@ func parseValue249(raw json.RawMessage, keepStrings bool) ([]Data, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getProof.result/properties/storageProof/items/properties/proof: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getProof.result/properties/storageProof/items/properties/proof: expected array: %w", err)
 	}
-	out = make([]Data, len(rows))
-	for i, row := range rows {
-		value, err := parseValue248(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Data, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue248(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getProof.result/properties/storageProof/items/properties/proof[%d]: %w", i, err)
+			return fmt.Errorf("eth_getProof.result/properties/storageProof/items/properties/proof[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -3505,17 +3663,22 @@ func parseValue251(raw json.RawMessage, keepStrings bool) ([]StorageProof, error
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getProof.result/properties/storageProof: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getProof.result/properties/storageProof: expected array: %w", err)
 	}
-	out = make([]StorageProof, len(rows))
-	for i, row := range rows {
-		value, err := parseStorageProof(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]StorageProof, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseStorageProof(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getProof.result/properties/storageProof[%d]: %w", i, err)
+			return fmt.Errorf("eth_getProof.result/properties/storageProof[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -3546,17 +3709,22 @@ func parseValue254(raw json.RawMessage, keepStrings bool) ([]AccessListItem, err
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/accessList: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/accessList: expected array: %w", err)
 	}
-	out = make([]AccessListItem, len(rows))
-	for i, row := range rows {
-		value, err := parseAccessListItem(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]AccessListItem, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseAccessListItem(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/accessList[%d]: %w", i, err)
+			return fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/accessList[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -3565,17 +3733,22 @@ func parseValue255(raw json.RawMessage, keepStrings bool) ([]AuthorizationTuple,
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/authorizationList: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/authorizationList: expected array: %w", err)
 	}
-	out = make([]AuthorizationTuple, len(rows))
-	for i, row := range rows {
-		value, err := parseAuthorizationTuple(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]AuthorizationTuple, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseAuthorizationTuple(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/authorizationList[%d]: %w", i, err)
+			return fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/authorizationList[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -3870,17 +4043,22 @@ func parseValue280(raw json.RawMessage, keepStrings bool) ([]AccessListItem, err
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/accessList: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/accessList: expected array: %w", err)
 	}
-	out = make([]AccessListItem, len(rows))
-	for i, row := range rows {
-		value, err := parseAccessListItem(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]AccessListItem, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseAccessListItem(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/accessList[%d]: %w", i, err)
+			return fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/accessList[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -3901,17 +4079,22 @@ func parseValue282(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/blobVersionedHashes: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/blobVersionedHashes: expected array: %w", err)
 	}
-	out = make([]Hash, len(rows))
-	for i, row := range rows {
-		value, err := parseValue281(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Hash, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue281(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/blobVersionedHashes[%d]: %w", i, err)
+			return fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/blobVersionedHashes[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -4218,17 +4401,22 @@ func parseValue308(raw json.RawMessage, keepStrings bool) ([]AccessListItem, err
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/accessList: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/accessList: expected array: %w", err)
 	}
-	out = make([]AccessListItem, len(rows))
-	for i, row := range rows {
-		value, err := parseAccessListItem(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]AccessListItem, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseAccessListItem(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/accessList[%d]: %w", i, err)
+			return fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/accessList[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -4533,17 +4721,22 @@ func parseValue334(raw json.RawMessage, keepStrings bool) ([]AccessListItem, err
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/accessList: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/accessList: expected array: %w", err)
 	}
-	out = make([]AccessListItem, len(rows))
-	for i, row := range rows {
-		value, err := parseAccessListItem(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]AccessListItem, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseAccessListItem(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/accessList[%d]: %w", i, err)
+			return fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/accessList[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -5302,17 +5495,22 @@ func parseValue397(raw json.RawMessage, keepStrings bool) ([]Log, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/1/properties/logs: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/1/properties/logs: expected array: %w", err)
 	}
-	out = make([]Log, len(rows))
-	for i, row := range rows {
-		value, err := parseLog(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Log, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseLog(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/1/properties/logs[%d]: %w", i, err)
+			return fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/1/properties/logs[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -5363,17 +5561,22 @@ func parseValue401(raw json.RawMessage, keepStrings bool) ([]SimulateCallResult,
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls: expected array: %w", err)
 	}
-	out = make([]SimulateCallResult, len(rows))
-	for i, row := range rows {
-		value, err := parseSimulateCallResult(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]SimulateCallResult, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseSimulateCallResult(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls[%d]: %w", i, err)
+			return fmt.Errorf("eth_simulateV1.result/items/properties/calls[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -5646,17 +5849,22 @@ func parseValue424(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_simulateV1.result/items/properties/uncles: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.result/items/properties/uncles: expected array: %w", err)
 	}
-	out = make([]Hash, len(rows))
-	for i, row := range rows {
-		value, err := parseValue423(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Hash, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue423(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_simulateV1.result/items/properties/uncles[%d]: %w", i, err)
+			return fmt.Errorf("eth_simulateV1.result/items/properties/uncles[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -5665,17 +5873,22 @@ func parseValue425(raw json.RawMessage, keepStrings bool) ([]Withdrawal, error) 
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_simulateV1.result/items/properties/withdrawals: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.result/items/properties/withdrawals: expected array: %w", err)
 	}
-	out = make([]Withdrawal, len(rows))
-	for i, row := range rows {
-		value, err := parseWithdrawal(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Withdrawal, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseWithdrawal(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_simulateV1.result/items/properties/withdrawals[%d]: %w", i, err)
+			return fmt.Errorf("eth_simulateV1.result/items/properties/withdrawals[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -5696,17 +5909,22 @@ func parseValue427(raw json.RawMessage, keepStrings bool) ([]SimulateBlock, erro
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_simulateV1.result: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.result: expected array: %w", err)
 	}
-	out = make([]SimulateBlock, len(rows))
-	for i, row := range rows {
-		value, err := parseSimulateBlock(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]SimulateBlock, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseSimulateBlock(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_simulateV1.result[%d]: %w", i, err)
+			return fmt.Errorf("eth_simulateV1.result[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -5819,17 +6037,22 @@ func parseValue437(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/accessList/items/properties/storageKeys: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/accessList/items/properties/storageKeys: expected array: %w", err)
 	}
-	out = make([]Hash, len(rows))
-	for i, row := range rows {
-		value, err := parseValue436(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Hash, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue436(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_call.params[0]/properties/accessList/items/properties/storageKeys[%d]: %w", i, err)
+			return fmt.Errorf("eth_call.params[0]/properties/accessList/items/properties/storageKeys[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -5838,17 +6061,22 @@ func parseValue438(raw json.RawMessage, keepStrings bool) ([]SimulateAccessListI
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/accessList: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/accessList: expected array: %w", err)
 	}
-	out = make([]SimulateAccessListItem, len(rows))
-	for i, row := range rows {
-		value, err := parseSimulateAccessListItem(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]SimulateAccessListItem, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseSimulateAccessListItem(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_call.params[0]/properties/accessList[%d]: %w", i, err)
+			return fmt.Errorf("eth_call.params[0]/properties/accessList[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -5929,17 +6157,22 @@ func parseValue445(raw json.RawMessage, keepStrings bool) ([]CallAuthorization, 
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/authorizationList: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/authorizationList: expected array: %w", err)
 	}
-	out = make([]CallAuthorization, len(rows))
-	for i, row := range rows {
-		value, err := parseCallAuthorization(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]CallAuthorization, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseCallAuthorization(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_call.params[0]/properties/authorizationList[%d]: %w", i, err)
+			return fmt.Errorf("eth_call.params[0]/properties/authorizationList[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -5960,17 +6193,22 @@ func parseValue447(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/blobVersionedHashes: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/blobVersionedHashes: expected array: %w", err)
 	}
-	out = make([]Hash, len(rows))
-	for i, row := range rows {
-		value, err := parseValue446(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Hash, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue446(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_call.params[0]/properties/blobVersionedHashes[%d]: %w", i, err)
+			return fmt.Errorf("eth_call.params[0]/properties/blobVersionedHashes[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -5991,17 +6229,22 @@ func parseValue449(raw json.RawMessage, keepStrings bool) ([]Data, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/blobs: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/blobs: expected array: %w", err)
 	}
-	out = make([]Data, len(rows))
-	for i, row := range rows {
-		value, err := parseValue448(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Data, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue448(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_call.params[0]/properties/blobs[%d]: %w", i, err)
+			return fmt.Errorf("eth_call.params[0]/properties/blobs[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -6034,17 +6277,22 @@ func parseValue452(raw json.RawMessage, keepStrings bool) ([]Data, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/commitments: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/commitments: expected array: %w", err)
 	}
-	out = make([]Data, len(rows))
-	for i, row := range rows {
-		value, err := parseValue451(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Data, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue451(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_call.params[0]/properties/commitments[%d]: %w", i, err)
+			return fmt.Errorf("eth_call.params[0]/properties/commitments[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -6161,17 +6409,22 @@ func parseValue462(raw json.RawMessage, keepStrings bool) ([]Data, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/proofs: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/proofs: expected array: %w", err)
 	}
-	out = make([]Data, len(rows))
-	for i, row := range rows {
-		value, err := parseValue461(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Data, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue461(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_call.params[0]/properties/proofs[%d]: %w", i, err)
+			return fmt.Errorf("eth_call.params[0]/properties/proofs[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -6323,17 +6576,22 @@ func parseValue475(raw json.RawMessage, keepStrings bool) ([]Address, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/address/oneOf/2: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/address/oneOf/2: expected array: %w", err)
 	}
-	out = make([]Address, len(rows))
-	for i, row := range rows {
-		value, err := parseValue474(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Address, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue474(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/address/oneOf/2[%d]: %w", i, err)
+			return fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/address/oneOf/2[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -6393,17 +6651,22 @@ func parseValue480(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/topics/oneOf/1/items/oneOf/2: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/topics/oneOf/1/items/oneOf/2: expected array: %w", err)
 	}
-	out = make([]Hash, len(rows))
-	for i, row := range rows {
-		value, err := parseValue479(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Hash, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue479(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/topics/oneOf/1/items/oneOf/2[%d]: %w", i, err)
+			return fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/topics/oneOf/1/items/oneOf/2[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -6412,17 +6675,22 @@ func parseValue481(raw json.RawMessage, keepStrings bool) ([]FilterTopic, error)
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/topics/oneOf/1: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/topics/oneOf/1: expected array: %w", err)
 	}
-	out = make([]FilterTopic, len(rows))
-	for i, row := range rows {
-		value, err := parseFilterTopic(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]FilterTopic, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseFilterTopic(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/topics/oneOf/1[%d]: %w", i, err)
+			return fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/topics/oneOf/1[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -6453,17 +6721,22 @@ func parseValue484(raw json.RawMessage, keepStrings bool) ([]FilterTopic, error)
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/1/properties/topics/oneOf/1: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/1/properties/topics/oneOf/1: expected array: %w", err)
 	}
-	out = make([]FilterTopic, len(rows))
-	for i, row := range rows {
-		value, err := parseFilterTopic(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]FilterTopic, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseFilterTopic(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/1/properties/topics/oneOf/1[%d]: %w", i, err)
+			return fmt.Errorf("eth_getLogs.params[0]/oneOf/1/properties/topics/oneOf/1[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -6494,17 +6767,22 @@ func parseValue487(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_subscribe.params[1]/oneOf/2/properties/transactionHashes: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_subscribe.params[1]/oneOf/2/properties/transactionHashes: expected array: %w", err)
 	}
-	out = make([]Hash, len(rows))
-	for i, row := range rows {
-		value, err := parseValue486(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Hash, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue486(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_subscribe.params[1]/oneOf/2/properties/transactionHashes[%d]: %w", i, err)
+			return fmt.Errorf("eth_subscribe.params[1]/oneOf/2/properties/transactionHashes[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -6645,17 +6923,22 @@ func parseValue499(raw json.RawMessage, keepStrings bool) ([]SimulateWithdrawal,
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/withdrawals: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/withdrawals: expected array: %w", err)
 	}
-	out = make([]SimulateWithdrawal, len(rows))
-	for i, row := range rows {
-		value, err := parseSimulateWithdrawal(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]SimulateWithdrawal, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseSimulateWithdrawal(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/withdrawals[%d]: %w", i, err)
+			return fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/withdrawals[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -6664,17 +6947,22 @@ func parseValue500(raw json.RawMessage, keepStrings bool) ([]SimulateAccessListI
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/accessList: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/accessList: expected array: %w", err)
 	}
-	out = make([]SimulateAccessListItem, len(rows))
-	for i, row := range rows {
-		value, err := parseSimulateAccessListItem(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]SimulateAccessListItem, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseSimulateAccessListItem(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/accessList[%d]: %w", i, err)
+			return fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/accessList[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -6695,17 +6983,22 @@ func parseValue502(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/blobVersionedHashes: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/blobVersionedHashes: expected array: %w", err)
 	}
-	out = make([]Hash, len(rows))
-	for i, row := range rows {
-		value, err := parseValue501(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]Hash, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue501(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/blobVersionedHashes[%d]: %w", i, err)
+			return fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/blobVersionedHashes[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -6846,17 +7139,22 @@ func parseValue514(raw json.RawMessage, keepStrings bool) ([]SimulateCall, error
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls: expected array: %w", err)
 	}
-	out = make([]SimulateCall, len(rows))
-	for i, row := range rows {
-		value, err := parseSimulateCall(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]SimulateCall, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseSimulateCall(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls[%d]: %w", i, err)
+			return fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -6925,17 +7223,22 @@ func parseValue520(raw json.RawMessage, keepStrings bool) ([]BlockStateCall, err
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls: expected a non-null value")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
+	rows, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls: expected array: %w", err)
 	}
-	out = make([]BlockStateCall, len(rows))
-	for i, row := range rows {
-		value, err := parseBlockStateCall(row, keepStrings)
+	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
+	out = make([]BlockStateCall, 0)
+	err = rows.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseBlockStateCall(row.Raw(), keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls[%d]: %w", i, err)
+			return fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls[%d]: %w", i, err)
 		}
-		out[i] = value
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -6987,8 +7290,8 @@ func parseAccountStorage(raw json.RawMessage, keepStrings bool) (AccountStorage,
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides/patternProperties/^0x[a-fA-F0-9]{40}$/properties/state: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides/patternProperties/^0x[a-fA-F0-9]{40}$/properties/state: expected object: %w", err)
 	}
 	out = make(AccountStorage, len(members))
@@ -7025,8 +7328,8 @@ func parseStateOverrides(raw json.RawMessage, keepStrings bool) (StateOverrides,
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides: expected object: %w", err)
 	}
 	out = make(StateOverrides, len(members))
@@ -7062,8 +7365,8 @@ func parseAccessListItem(raw json.RawMessage, keepStrings bool) (AccessListItem,
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("AccessListItem: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("AccessListItem: expected object: %w", err)
 	}
 	for key, member := range members {
@@ -7120,8 +7423,8 @@ func parseAccessListResult(raw json.RawMessage, keepStrings bool) (AccessListRes
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("AccessListResult: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("AccessListResult: expected object: %w", err)
 	}
 	for key, member := range members {
@@ -7189,8 +7492,8 @@ func parseFeeHistoryResult(raw json.RawMessage, keepStrings bool) (FeeHistoryRes
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("FeeHistoryResult: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("FeeHistoryResult: expected object: %w", err)
 	}
 	for key, member := range members {
@@ -7292,8 +7595,8 @@ func parseAuthorizationTuple(raw json.RawMessage, keepStrings bool) (Authorizati
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("AuthorizationTuple: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("AuthorizationTuple: expected object: %w", err)
 	}
 	if len(members["address"]) == 0 {
@@ -7405,8 +7708,8 @@ func parseBlockSetCodeTransaction(raw json.RawMessage, keepStrings bool) (BlockS
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("BlockSetCodeTransaction: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("BlockSetCodeTransaction: expected object: %w", err)
 	}
 	if len(members["accessList"]) == 0 {
@@ -7693,8 +7996,8 @@ func parseBlockBlobTransaction(raw json.RawMessage, keepStrings bool) (BlockBlob
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("BlockBlobTransaction: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("BlockBlobTransaction: expected object: %w", err)
 	}
 	if len(members["accessList"]) == 0 {
@@ -7990,8 +8293,8 @@ func parseBlockEIP1559Transaction(raw json.RawMessage, keepStrings bool) (BlockE
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("BlockEIP1559Transaction: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("BlockEIP1559Transaction: expected object: %w", err)
 	}
 	if len(members["accessList"]) == 0 {
@@ -8263,8 +8566,8 @@ func parseBlockAccessListTransaction(raw json.RawMessage, keepStrings bool) (Blo
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("BlockAccessListTransaction: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("BlockAccessListTransaction: expected object: %w", err)
 	}
 	if len(members["accessList"]) == 0 {
@@ -8512,8 +8815,8 @@ func parseBlockLegacyTransaction(raw json.RawMessage, keepStrings bool) (BlockLe
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("BlockLegacyTransaction: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("BlockLegacyTransaction: expected object: %w", err)
 	}
 	if len(members["chainId"]) == 0 {
@@ -8727,8 +9030,8 @@ func parseWithdrawal(raw json.RawMessage, keepStrings bool) (Withdrawal, error) 
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("Withdrawal: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("Withdrawal: expected object: %w", err)
 	}
 	for key, member := range members {
@@ -8833,8 +9136,8 @@ func parseBlock(raw json.RawMessage, keepStrings bool) (Block, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("Block: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("Block: expected object: %w", err)
 	}
 	if len(members["baseFeePerGas"]) == 0 {
@@ -9167,8 +9470,8 @@ func parseLog(raw json.RawMessage, keepStrings bool) (Log, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("Log: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("Log: expected object: %w", err)
 	}
 	for key, member := range members {
@@ -9319,8 +9622,8 @@ func parseReceipt(raw json.RawMessage, keepStrings bool) (Receipt, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("Receipt: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("Receipt: expected object: %w", err)
 	}
 	for key, member := range members {
@@ -9557,8 +9860,8 @@ func parseHeader(raw json.RawMessage, keepStrings bool) (Header, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("Header: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("Header: expected object: %w", err)
 	}
 	for key, member := range members {
@@ -9849,8 +10152,8 @@ func parseStorageProof(raw json.RawMessage, keepStrings bool) (StorageProof, err
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("StorageProof: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("StorageProof: expected object: %w", err)
 	}
 	for key, member := range members {
@@ -9922,8 +10225,8 @@ func parseAccountProofResult(raw json.RawMessage, keepStrings bool) (AccountProo
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("AccountProofResult: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("AccountProofResult: expected object: %w", err)
 	}
 	for key, member := range members {
@@ -10054,8 +10357,8 @@ func parseSetCodeTransaction(raw json.RawMessage, keepStrings bool) (SetCodeTran
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("SetCodeTransaction: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("SetCodeTransaction: expected object: %w", err)
 	}
 	if len(members["accessList"]) == 0 {
@@ -10342,8 +10645,8 @@ func parseBlobTransaction(raw json.RawMessage, keepStrings bool) (BlobTransactio
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("BlobTransaction: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("BlobTransaction: expected object: %w", err)
 	}
 	if len(members["accessList"]) == 0 {
@@ -10639,8 +10942,8 @@ func parseEIP1559Transaction(raw json.RawMessage, keepStrings bool) (EIP1559Tran
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("EIP1559Transaction: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("EIP1559Transaction: expected object: %w", err)
 	}
 	if len(members["accessList"]) == 0 {
@@ -10912,8 +11215,8 @@ func parseAccessListTransaction(raw json.RawMessage, keepStrings bool) (AccessLi
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("AccessListTransaction: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("AccessListTransaction: expected object: %w", err)
 	}
 	if len(members["accessList"]) == 0 {
@@ -11161,8 +11464,8 @@ func parseLegacyTransaction(raw json.RawMessage, keepStrings bool) (LegacyTransa
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("LegacyTransaction: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("LegacyTransaction: expected object: %w", err)
 	}
 	if len(members["chainId"]) == 0 {
@@ -11373,8 +11676,8 @@ func parseSimulateErrorRevert(raw json.RawMessage, keepStrings bool) (SimulateEr
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("SimulateErrorRevert: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("SimulateErrorRevert: expected object: %w", err)
 	}
 	if len(members["code"]) == 0 {
@@ -11422,8 +11725,8 @@ func parseSimulateErrorVM(raw json.RawMessage, keepStrings bool) (SimulateErrorV
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("SimulateErrorVM: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("SimulateErrorVM: expected object: %w", err)
 	}
 	if len(members["code"]) == 0 {
@@ -11474,8 +11777,8 @@ func parseSimulateCallFailure(raw json.RawMessage, keepStrings bool) (SimulateCa
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("SimulateCallFailure: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("SimulateCallFailure: expected object: %w", err)
 	}
 	if len(members["error"]) == 0 {
@@ -11558,8 +11861,8 @@ func parseSimulateCallSuccess(raw json.RawMessage, keepStrings bool) (SimulateCa
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("SimulateCallSuccess: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("SimulateCallSuccess: expected object: %w", err)
 	}
 	if len(members["gasUsed"]) == 0 {
@@ -11666,8 +11969,8 @@ func parseSimulateBlock(raw json.RawMessage, keepStrings bool) (SimulateBlock, e
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("SimulateBlock: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("SimulateBlock: expected object: %w", err)
 	}
 	if len(members["baseFeePerGas"]) == 0 {
@@ -12003,8 +12306,8 @@ func parseSyncProgress(raw json.RawMessage, keepStrings bool) (SyncProgress, err
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("SyncProgress: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("SyncProgress: expected object: %w", err)
 	}
 	for key, member := range members {
@@ -12073,8 +12376,8 @@ func parseSimulateAccessListItem(raw json.RawMessage, keepStrings bool) (Simulat
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("SimulateAccessListItem: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("SimulateAccessListItem: expected object: %w", err)
 	}
 	for key, member := range members {
@@ -12139,8 +12442,8 @@ func parseCallAuthorization(raw json.RawMessage, keepStrings bool) (CallAuthoriz
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("CallAuthorization: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("CallAuthorization: expected object: %w", err)
 	}
 	for key, member := range members {
@@ -12151,7 +12454,7 @@ func parseCallAuthorization(raw json.RawMessage, keepStrings bool) (CallAuthoriz
 		if out.AdditionalProperties == nil {
 			out.AdditionalProperties = make(map[string]json.RawMessage)
 		}
-		out.AdditionalProperties[key] = member
+		out.AdditionalProperties[key] = bytes.Clone(member)
 	}
 	if len(members["address"]) == 0 {
 		return out, fmt.Errorf("CallAuthorization: missing required field address")
@@ -12265,8 +12568,8 @@ func parseCallMsg(raw json.RawMessage, keepStrings bool) (CallMsg, error) {
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("CallMsg: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("CallMsg: expected object: %w", err)
 	}
 	for key, member := range members {
@@ -12483,8 +12786,8 @@ func parseBlockNumberReference(raw json.RawMessage, keepStrings bool) (BlockNumb
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("BlockNumberReference: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("BlockNumberReference: expected object: %w", err)
 	}
 	for key, member := range members {
@@ -12531,8 +12834,8 @@ func parseBlockHashReference(raw json.RawMessage, keepStrings bool) (BlockHashRe
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("BlockHashReference: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("BlockHashReference: expected object: %w", err)
 	}
 	for key, member := range members {
@@ -12594,8 +12897,8 @@ func parseFilterQueryRange(raw json.RawMessage, keepStrings bool) (FilterQueryRa
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("FilterQueryRange: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("FilterQueryRange: expected object: %w", err)
 	}
 	forbidden := true
@@ -12613,7 +12916,7 @@ func parseFilterQueryRange(raw json.RawMessage, keepStrings bool) (FilterQueryRa
 		if out.AdditionalProperties == nil {
 			out.AdditionalProperties = make(map[string]json.RawMessage)
 		}
-		out.AdditionalProperties[key] = member
+		out.AdditionalProperties[key] = bytes.Clone(member)
 	}
 	if len(members["address"]) == 0 {
 	} else {
@@ -12697,8 +13000,8 @@ func parseFilterQueryHash(raw json.RawMessage, keepStrings bool) (FilterQueryHas
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("FilterQueryHash: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("FilterQueryHash: expected object: %w", err)
 	}
 	for key, member := range members {
@@ -12709,7 +13012,7 @@ func parseFilterQueryHash(raw json.RawMessage, keepStrings bool) (FilterQueryHas
 		if out.AdditionalProperties == nil {
 			out.AdditionalProperties = make(map[string]json.RawMessage)
 		}
-		out.AdditionalProperties[key] = member
+		out.AdditionalProperties[key] = bytes.Clone(member)
 	}
 	if len(members["address"]) == 0 {
 	} else {
@@ -12778,8 +13081,8 @@ func parseTransactionReceiptsQuery(raw json.RawMessage, keepStrings bool) (Trans
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("TransactionReceiptsQuery: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("TransactionReceiptsQuery: expected object: %w", err)
 	}
 	for key, member := range members {
@@ -12827,8 +13130,8 @@ func parseSimulateWithdrawal(raw json.RawMessage, keepStrings bool) (SimulateWit
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("SimulateWithdrawal: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("SimulateWithdrawal: expected object: %w", err)
 	}
 	for key, member := range members {
@@ -12917,8 +13220,8 @@ func parseBlockOverrides(raw json.RawMessage, keepStrings bool) (BlockOverrides,
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("BlockOverrides: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("BlockOverrides: expected object: %w", err)
 	}
 	for key, member := range members {
@@ -12929,7 +13232,7 @@ func parseBlockOverrides(raw json.RawMessage, keepStrings bool) (BlockOverrides,
 		if out.AdditionalProperties == nil {
 			out.AdditionalProperties = make(map[string]json.RawMessage)
 		}
-		out.AdditionalProperties[key] = member
+		out.AdditionalProperties[key] = bytes.Clone(member)
 	}
 	if len(members["baseFeePerGas"]) == 0 {
 	} else {
@@ -13067,8 +13370,8 @@ func parseSimulateCall(raw json.RawMessage, keepStrings bool) (SimulateCall, err
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("SimulateCall: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("SimulateCall: expected object: %w", err)
 	}
 	for key, member := range members {
@@ -13079,7 +13382,7 @@ func parseSimulateCall(raw json.RawMessage, keepStrings bool) (SimulateCall, err
 		if out.AdditionalProperties == nil {
 			out.AdditionalProperties = make(map[string]json.RawMessage)
 		}
-		out.AdditionalProperties[key] = member
+		out.AdditionalProperties[key] = bytes.Clone(member)
 	}
 	if len(members["accessList"]) == 0 {
 	} else {
@@ -13265,8 +13568,8 @@ func parseAccountOverride(raw json.RawMessage, keepStrings bool) (AccountOverrid
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("AccountOverride: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("AccountOverride: expected object: %w", err)
 	}
 	forbidden := true
@@ -13287,7 +13590,7 @@ func parseAccountOverride(raw json.RawMessage, keepStrings bool) (AccountOverrid
 		if out.AdditionalProperties == nil {
 			out.AdditionalProperties = make(map[string]json.RawMessage)
 		}
-		out.AdditionalProperties[key] = member
+		out.AdditionalProperties[key] = bytes.Clone(member)
 	}
 	if len(members["balance"]) == 0 {
 	} else {
@@ -13393,8 +13696,8 @@ func parseBlockStateCall(raw json.RawMessage, keepStrings bool) (BlockStateCall,
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("BlockStateCall: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("BlockStateCall: expected object: %w", err)
 	}
 	for key, member := range members {
@@ -13405,7 +13708,7 @@ func parseBlockStateCall(raw json.RawMessage, keepStrings bool) (BlockStateCall,
 		if out.AdditionalProperties == nil {
 			out.AdditionalProperties = make(map[string]json.RawMessage)
 		}
-		out.AdditionalProperties[key] = member
+		out.AdditionalProperties[key] = bytes.Clone(member)
 	}
 	if len(members["blockOverrides"]) == 0 {
 	} else {
@@ -13479,8 +13782,8 @@ func parseSimulateV1Request(raw json.RawMessage, keepStrings bool) (SimulateV1Re
 	if len(raw) == 0 || codec.IsJSONNull(raw) {
 		return out, fmt.Errorf("SimulateV1Request: expected a non-null object")
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := jsonsafe.ObjectFields(raw)
+	if err != nil {
 		return out, fmt.Errorf("SimulateV1Request: expected object: %w", err)
 	}
 	for key, member := range members {
@@ -13491,7 +13794,7 @@ func parseSimulateV1Request(raw json.RawMessage, keepStrings bool) (SimulateV1Re
 		if out.AdditionalProperties == nil {
 			out.AdditionalProperties = make(map[string]json.RawMessage)
 		}
-		out.AdditionalProperties[key] = member
+		out.AdditionalProperties[key] = bytes.Clone(member)
 	}
 	if len(members["blockStateCalls"]) == 0 {
 		return out, fmt.Errorf("SimulateV1Request: missing required field blockStateCalls")

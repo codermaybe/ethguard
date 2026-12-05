@@ -71,11 +71,10 @@ type SubscriptionStatus = client.SubscriptionStatus
 // Error causes in Health are immutable shared values.
 type SourceSnapshot = client.SourceSnapshot
 
-// RevertError reports a fleet-corroborated execution revert of an eth_call.
-// The corroborated observation is the data-aware comparison key (missing,
-// null, empty, hex, or raw JSON). Message is the winning provider's own
-// context and is carried separately from Decision.Value. None of the
-// classified pipeline sentinels apply.
+// RevertError reports an accepted eth_call execution revert and preserves its
+// data presence and representation. The message is the selected provider's
+// context. The error makes no cross-source agreement claim; that guarantee
+// belongs to CallResult.Decision.Status.
 type RevertError = client.RevertError
 
 // BinaryTransaction supplies an encoded transaction for the raw write path.

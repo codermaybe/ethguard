@@ -21,7 +21,7 @@ func getBlockByNumberSpec() MethodSpec {
 	return MethodSpec{
 		Method:                 MethodGetBlockByNumber,
 		Workload:               adjudication.WorkloadHeavy,
-		RequestFacts:           requestFactsFor(MethodGetBlockByNumber),
+		RequestFacts:           blockRequestFacts,
 		Resolver:               ResolverStrict,
 		Normalize:              normalizeBlockIdentity,
 		ProcessCanonical:       processBlockByNumber,

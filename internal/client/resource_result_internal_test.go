@@ -252,8 +252,8 @@ func TestClientResourceResultFinalCancellationWins(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			var observed *rpc.Decision
-			value, result, err := executeOperation(c, ctx, runtime.CallEntryNativeQuantity, methods.MethodChainID, func(e *execution) (*big.Int, CallResult, error) {
-				value, result, err := readQuantityExec(e.ctx, c, e.reservation, methods.MethodChainID)
+			value, result, err := executeOperation(c, ctx, runtime.CallEntryNativeRead, methods.MethodChainID, func(e *execution) (*big.Int, CallResult, error) {
+				value, result, err := readMemoryChainID(e)
 				if !errors.Is(err, tc.err) || result.Decision == nil {
 					t.Fatalf("underlying result before cancellation: %+v / %v", result, err)
 				}

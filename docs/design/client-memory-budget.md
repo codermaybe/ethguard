@@ -4,7 +4,7 @@
 
 实际进度以 [项目路线图](project-roadmap.md) 为准。R1–R9 已完成本轮实现与本地验收：唯一公开 `MaxMemoryBytes`、零值普通生命周期观测、`Status().Memory`、17 项常规公共 adapter 测试及 15 场景/18 独立进程实测已接通。全仓普通、两种 coverage 的全仓 race 与其余已列门禁见 [R9c 实测与最终验收](../benchmarks/memory-budget-2026-12-04/README.md)。名义系数仍不代表生产标定，Windows 真实运行、live provider、长 fuzz 与发布各有独立前提。
 
-**本版替换 v4.10 的实施机制**：保留全传输硬限长、放大消除、固定投票与 §5.2 错误合同；以少数处理档位、准备前整次预留、Client 共享重处理槽替代六个互不借用账户、准备到业务的额度升级、逐源缩账及双工逐字节额度置换。旧私有账本可以复用等待、取消、关闭和溢出检查，但不再按旧账户拓扑向外接线。历史理由和反例可从 Git 追溯，不并存第二份正式设计。
+当前实现使用 runtime 的唯一账本、Small/Dynamic/Heavy 三种工作集声明、准备前整次预留和 Client 共享处理槽。本文按 2026-12-05 当前文件职责统一术语；已完成的阶段验收和历史测量保留各自记录。处理实现减少临时对象不自动改变名义金额，系数调整仍需覆盖相同工作负载与完整生命周期的独立证据。
 
 ## 1. 目标与保证边界
 
@@ -22,13 +22,30 @@
 
 不得用实测 B/op 推导峰值，也不预先承诺 3–5 倍放大、95% 压缩或固定 OOM 覆盖率。粗粒度预留只有在覆盖相同工作负载与生命周期时，才可称为更细记账的保守替代。未来缩账和流式化各自需要证据，不假设改一两个释放点就一定安全。
 
+### 1.3 当前概念与唯一所有者
+
+| 概念 | 当前名称与文件入口 | 含义与边界 |
+| --- | --- | --- |
+| 总额度与模式 | `MaxMemoryBytes`；runtime `memory_plan.go`、`memory_policy.go` | 零值沿普通生命周期观测，正值启用准入；默认计划与显式内部策略都消费同一套声明 |
+| 方法形状 | `WorkloadClass`、`RequestFacts`；各方法文件、`methods/workload.go` | 档位仅 Small/Dynamic/Heavy；方法专属事实在方法文件声明，没有专属事实时 hook 为 nil；通用层只合并有界事实 |
+| 工作集声明 | `Workset`、`ReceiveLimits` | 形状上限与 fixed/per-member 金额的不可变声明，不授予执行权限；响应 cap 限制接收字节，预留限制声明工作容量 |
+| 调用预留 A | `CallReservation`；runtime `call_admission.go` | 同一根依次取得 entry、完整金额、输入与消费权限，持有至交付清理结束；entry 本身不授权输入准备或发网 |
+| 常驻预留 R | `ResidentReservation`；runtime `memory_budget.go` | 连接、订阅、跨轮状态的实际持有者；与 A 共用总额，局部转交后仍按真实持有退出 |
+| 基线 B 与可选证据额度 E | 同一 `memoryBudget` | B/E 在受控总额中扣除；E 可用量不足只影响留证，A/R 使用同一必需工作容量 |
+| 处理许可 D | `processingGate`、`ProcessingScope` | 限制同时进行的重处理段；没有字节额度含义，不跨网络、用户回调或嵌套等待 |
+| 来源材料采集 | `sourcecapture.Capture`；`sourcecapture/capture.go`、`controlled.go` | 一次调用的可选原文和字段材料、留存预算与截断事实；`EvidenceCapture` 传递被根授权的同一实例 |
+| 结果捕获 | `client.ResultCapture`；`client/result_capture.go` | `WithResult` 创建、一次绑定并发布 `CallResult` 的句柄；与来源材料 Capture 职责不同，读取结果不授予留证或执行权限 |
+| 名义用量与实际内存 | `Status().Memory`；runtime `memory_observation.go` | 前者是同一账本的当前/峰值标量，后者由 heap/RSS 实测；观察句柄不能充当准入凭证 |
+
+完整字段诊断属于 A 内的处理与交付工作；来源材料 Capture 使用独立可选 E。`rpc.SourceEvidence` 是材料快照，`CallResult` 是执行结果，二者都不是新的预算 owner。下文公式的局部参数以该段定义为准，不增设运行时账户。
+
 ## 2. 保留成果与剩余放大消除
 
 | 部分 | 当前事实 | 下一项约束 |
 | --- | --- | --- |
 | 单次规范产出 | Block/Logs 已退出旧 Admit + Encode 双执行 | 继续审查方法内部重复全块解析；避免为删除副本改变验证顺序或接受域 |
 | 候选共享 | CandidateTable 按摘要分桶，字节确认碰撞，独立 provenance | 同候选只保留一份规范正文；eth_call 成功/revert 路径单独核查，不复制第二套候选表 |
-| 默认扩展 | 路径数、单值及总留存有界，完整 Core 诊断显式 opt-in | 留存封顶不等于遍历工作集已低放大；跳过 Core 子树必须证明其下没有应保留的扩展叶子 |
+| 默认扩展 | 完整验证后借用原文逐叶读取，路径数、单值及总留存有界；完整 Core 诊断显式 opt-in | 跳过 Core 叶与无法进入有界堆的叶值解码；不因容器本身是 Core 就跳过其中未知扩展 |
 | 请求和 wire | FreezeParams 共享；HTTP 有界容量 reader；Address/Hash 长度先检；error 顶层选择性 span 提取 | 覆盖序列化瞬态、信封重复键/未知字段、解析缓冲、错误能力及 typed 交付重叠 |
 | 同源依赖 | 身份、参考、Bind/叔块/custom Read 已实际接通独立 cap、累计留存及限次 | R6–R8 已接通双工、订阅及其余入口并逐项验收；新增路径仍须核对真实所有权与退出，不能只援引 native HTTP 证据 |
 | 订阅估算 | 旧 256×/64× 仍在使用 | 替代形状限制、真实峰值与终态预留验收后再删除，不凭期望倍数替换 |
@@ -50,11 +67,32 @@
 验收用例为五个冻结成员、`Q=3`、三个成员显式支持同一扩展、两个成员因早停未完成。该路径的 `T(p)=2`、`k2=0`，允许发布已获三票的值，同时附带字段观察不完整标记。若只有两张显式支持票，则省略该扩展。
 
 
+### 2.2 响应中间表示的独立约束
+
+接收 cap 只限制原文字节；短数字密集数组、长共同前缀路径或反复解码，都可能让中间对象远大于正文。A 的名义预留和 D 的并发限制不能替代表示层约束。每个响应处理入口还必须明确：何时验证全部输入、何时分配对象、最大同时存活集合、最终谁拥有结果。
+
+当前 `jsonsafe.Parse` 先完成语法、重复键、深度、对象键数和正文大小校验，再提供借用的 `Value`。字段诊断通过 `Members`/`Elements` 同步遍历，不构建完整 `map[string]any`/`[]any` 树。对象键验证仍有受结构上限约束的集合和字符串；借用视图不代表整条处理链零分配，也不能作为交付物保留原始大正文。
+
+畸形 JSON 也只通过标准库扫描语法，不再为报告错误先通过 `Decoder.Token` 展开大字符串。正文大小检查最先执行，非空畸形输入的语法错误优先于重复键、深度或键数错误；空白输入仍为 EOF，额外顶层数据仍可匹配 `ErrTrailingData`。不保留旧 token 遍历的错误先后次序。
+
+默认扩展在构造路径前检查路径长度，在解码前排除 Core 叶和无法进入 Paths+1 有界堆的路径；最终按转义后路径排序并检查总留存。字符串先用原文推导编码长度下界，只有可能满足单值额度才调用标准库解码，再检查精确编码长度。原文扫描保留完整验证，进入解码的 wire 字符串受允许值额度约六倍的前检界约束；非法 UTF-8 替换可把解码文字扩到宽松的十八倍界，实际临时缓冲仍可能重叠。这些是字节表示的保守界，不是 allocator 或 RSS 硬界。数字保留原拼写，字符串沿用标准库替换和转义行为，空对象/数组仍为叶子。
+
+完整字段聚合沿同一借用遍历，先核对累计路径、叶子和剩余值额度，随后才编码并追加候选/来源。超大字符串可在解码前以已证明的最小编码长度拒绝，`FieldAggregationLimitError.Next` 此时表示下界；错误类别与叶子、值、来源引用的检查顺序保持。整份输入验证先于局部额度拒绝，畸形来源不留下部分字段票。输出值使用独立编码，借用视图不能逃逸到结果。
+
+官方字段仍由 pinned execution-apis 生成模型检查。生成解码器对对象只建浅层借用索引，数组逐项验证后追加最终类型值；不按尚未验证的元素数预分配完整 typed 切片。Hash、Address 等固定宽度字段按最大 JSON 转义长度先拒绝不可能的输入。需要保留的 AdditionalProperties、Candidate 原始声明和公开结果保持独立所有权。
+
+Log、Receipt 和 FeeHistory 入场沿同一规则处理数组；FeeHistory 在物化模型前核对请求 count/percentile 维度，最终选中的大小写别名也不能绕过维度限制。完整 JSON 安全检查优先于局部业务判断，维度拒绝优先于后续 feeHistory 标量检查；这些是本轮明确收紧的失败顺序，不保留弱校验兼容入口。
+
+通用 canonical 比较和 CoreObjectFingerprint 同样借用遍历，后者直接写入 hash，不累积整份 canonical 正文。此通用规则仍沿用 encoding/json 的 float64 数值语义，不替代 Ethereum 官方字段的精确数量规则；无扩展时仅验证 JSON，不生成无用指纹。比较键、官方业务值和外部字段集合保持各自职责，本轮没有改变投票规则或引入另一套分层裁决。
+
+这轮处理改进不下调 `FieldAggregationWorksetBytes`、native 默认公式或订阅 256×/64× allowance。差分测试验证语义，分配基准验证指定 payload 的临时分配变化；二者都不能单独证明完整调用峰值或生产参数安全。
+
+
 ## 3. 方法声明、一次准入与根生命周期
 
 ### 3.1 少数档位，附带真实请求事实
 
-方法所有者选择处理档位并给出所需事实；runtime 根据统一内部策略推导预留，read/pool 不按 Ethereum 方法名分支。首版使用三种**处理形态**，不把方法名永久绑定到某一档：
+方法所有者选择处理档位并给出所需事实；runtime 根据统一内部策略推导预留，read/pool 不按 Ethereum 方法名分支。当前只支持三种**处理形态**，`CallMemoryPolicy` 和方法 `ReadPlan` 使用同一档位集合：
 
 | 档位 | 适用形态 | 判定所需事实 |
 | --- | --- | --- |
@@ -76,14 +114,14 @@
   → Gather / Admit → Finalize / typed 与交付复制 → 清理并整体释放
 ```
 
-- **有界预检**只读取操作声明、现成长度/数量/标志和配置，保留既有无效请求错误优先级；不执行用户 MarshalJSON、不深拷贝输入、不创建 capture 材料存储、不拨号。既有 capture 句柄的一次绑定及拒入结果元数据可以在有界入口内完成，保持“验证前绑定、只发布一次”的合同；不把材料 collector 或结果复制提前。无法廉价精确分类时，按该入口允许的最大形状预留；仍无法支持则拒绝。不能先序列化再决定是否允许准备。
+- **有界预检**只读取操作声明、现成长度/数量/标志和配置，保留既有无效请求错误优先级；不执行用户 MarshalJSON、不深拷贝输入、不创建来源材料 Capture 的留存存储、不拨号。既有 `ResultCapture` 句柄的一次绑定及拒入结果元数据可以在有界入口内完成，保持“验证前绑定、只发布一次”的合同；不把来源材料 Capture 或结果复制提前。无法廉价精确分类时，按该入口允许的最大形状预留；仍无法支持则拒绝。不能先序列化再决定是否允许准备。
 - **入口名额**同时限制准备中、执行中和库内等待项，等待项只有有限元数据与借用的调用方输入引用。满额立即拒入，不在名额外另建无界等待队列或 goroutine。等待有自身长度/时限与 ctx 取消。队列对调用方已有对象的可达性不等于库能限制调用方对象图大小。
 - **owner 登记顺序**：先取得同一账本的有限入口名额，再登记 owner 取消回调，最后等待整次字节预留。只有入口、尚无字节的凭证不能进入输入处理、D 或读取。总调用 deadline 从入口开始，不在挂接或排队后重置；已经可见的等待项保留 caller/owner 先因。owner 尚未挂接时遇到 Close 按入口关闭拒绝，不推测注册前取消历史。清理先停止登记或等已开始的内部取消回调退出，再归还名额；不增加普通根的全局 join。
 - **一次预留**覆盖该根调用所有阶段，包括参考、首次链验证、依赖、失败材料和交付。排队者尚无准备副本；获准者不再持准备份额等待业务升级。参考结果未定的参数按可能最终形状的最大值预留，FreezeParams 后只校验，不追加额度、不重新入队。
 - **参考与同源依赖**使用父调用已取得的预留，不递归申请另一个调用预算。内部参考不经快车道重新入队；独立 Anchor 按自己的根调用准入。阶段失败保留当时实际形成的 Reference/Prepared，不补造未发生的证据。
 - **形状超限**在相应分配/接收之前拒绝；预检和实际结果不符属于受控拒绝，不能悄悄扩租约。传输 ceiling、方法 Cap 和 JSON 结构约束是不同限制，分别保留原因。
 
-native 根作用域由 `internal/client` execution 拥有，必须覆盖 Runtime.Read 之前的参数转换和之后的 typed/capture 复制。adapter 的前置转换、后置投影须纳入同一有效作用域或具备明确受控入口；只保护 Runtime.Read 不能宣称公开入口完成。
+native 根作用域由 `internal/client` execution 拥有，必须覆盖 Runtime.Read 之前的参数转换和之后的 typed/结果快照复制。adapter 的前置转换、后置投影须纳入同一有效作用域或具备明确受控入口；只保护 Runtime.Read 不能宣称公开入口完成。
 
 **用户代码边界已定**：自定义 MarshalJSON/其他用户回调执行期间的任意分配、阻塞和它产生的原始返回存储属于调用方代码责任，库不能在其返回之前控制。调用仍先过并发/预留门；返回后先检查大小，再做库内可控转换与复制。不默认禁止 marshaler，也不要求用户预序列化。若当前编码器会在调用方结果返回后先做无界库内复制才可检查，该通用入口仍是未支持组合，须先改受控接缝或明确拒绝，不能把库内无界复制也归给用户。
 
@@ -91,7 +129,7 @@ native 根作用域由 `internal/client` execution 拥有，必须覆盖 Runtime
 
 普通读取仅有“等待、已获准、清理、已释放”的额度生命周期。正常路径不逐源 Shrink，不按每次 slice cap 转账；候选命中仍应及时丢弃重复正文，但预留到整次调用结束才归还。
 
-**结果成立、发送取消、归还预留是三件事**。结果成立时冻结本轮 Core、代表证据、Extensions 的观察集；晚到响应可完成健康/清理事实，不能回流裁决。发送取消后必须等待已启动源任务、依赖与受控交付任务实际退出，释放临时引用或移交对象，完成 typed/CallResult/capture 防御复制。随后在最终提交点检查调用方 ctx，按 §5.2 交付并整体释放。Close 唤醒等待者并推动清理，不能直接把仍在使用的额度清零。
+**结果成立、发送取消、归还预留是三件事**。结果成立时冻结本轮 Core、代表证据、Extensions 的观察集；晚到响应可完成健康/清理事实，不能回流裁决。发送取消后必须等待已启动源任务、依赖与受控交付任务实际退出，释放临时引用或移交对象，完成 typed/CallResult/结果捕获的防御复制。随后在最终提交点检查调用方 ctx，按 §5.2 交付并整体释放。Close 唤醒等待者并推动清理，不能直接把仍在使用的额度清零。
 
 Client.Close 保持既有完成范围：停止接入、取消 owner 生命周期，等待 pool 和已附着订阅交付；不额外等待所有普通根调用完成 typed/finish。普通根继续持有预留，直至自己的最终清理结束。同步 Recorder/Logger 和用户 MarshalJSON 可能在根内执行，不能用全根 WaitGroup 等待制造回调调用 Close 后等自己的循环。关闭归零的验收条件是 Close 已完成且实际根/受控任务均已退出，不是仅观察 Close 返回；必须另测 Close 已返回但根尚未结束时额度没有提前归还。用户代码任意阻塞仍遵循 §3.2 的保证边界。
 
@@ -107,11 +145,11 @@ P / Recv / Decode / Dep / R 是五项**离线审计清单**，不是五个运行
 
 | 审计项 | 必须覆盖 |
 | --- | --- |
-| P 准备 | 参数转换、FreezeParams 多个临时返回片与快照、请求编码、无效输入诊断；调用前 capture 初始化 |
+| P 准备 | 参数转换、FreezeParams 多个临时返回片与快照、请求编码、无效输入诊断；调用前结果捕获绑定和来源材料 Capture 初始化 |
 | Recv 接收 | N 份正文、reader 扩容旧新缓冲、信封必要字段、解析暂存、非 2xx 独立有界诊断、首次链验证 |
 | Decode 处理 | 方法校验、规范化、重树/数组、trie/signature 工作区、扩展提取；逐源 custom Read 和 typed 交付不能漏掉 |
 | Dep 依赖 | 父对象跨 I/O 存活、子请求完整信封、依赖解码、累计证据；子任务不重复申请父预算 |
-| R 留存/交付 | 最坏 N 个候选、协议错误、provenance、扩展合并、公开结果与防御复制；capture 独立封顶 |
+| R 留存/交付 | 最坏 N 个候选、协议错误、provenance、扩展合并、公开结果与防御复制；来源材料 Capture 独立封顶 |
 
 R2 历史检查点将三档形状、真实根准入与交付退出贯通 26 个有 native 入口的方法，并完成 27 个注册 read 的内部计划能力；当时尚未开放 generic 根。R8a 随后接通含 net_listening 在内的注册 generic 路径，R9 接通公开配置并补最小进程峰值证据；生产系数仍未标定。read、参考与 typed 使用同一 Client 处理门，网络和用户回调期间释放。方法族盘点保留以下验收约束：
 
@@ -235,30 +273,30 @@ Local 和 pending 按冻结顺序首个可用来源选择；在该来源之前�
 
 ### 5.4 可选证据、完整诊断与交付
 
-- sourcecapture 使用 §4.1 的有限可选额度 E，单调用再受其已有策略限制。先满足必需业务准入，再非阻塞尝试留证；不足可截断至零并记录 Truncated/丢弃数，不失败业务。E 覆盖留存及交付复制；同一配置下关闭、开启、填满 capture 的必需业务准入与裁决应一致。
-- **根证据授权**。内部显式策略已支持已接线 native 读取的 WithResult/WithSourceEvidence。完整 A 后至多一次准备 E，collector 的确切指针绑定本根；consumeCall 显式传入 ReceiveLimits，read 在构造 invocation 前复核，bounded reference 再核对 context、声明和 invocation。外来 collector 及长期策略预填 collector 不构成额度凭证，拒绝时不向它写材料。E 为零或已满时只建固定零留存壳，保留原 Limit，逻辑 Record 仅计一次 Dropped/Truncated，不改业务。
-- **内部证据金额**。唯一 checked 公式由 sourcecapture 提供：令 R=256、I=64KiB、M=4KiB、U=min(BudgetBytes,R×(I+6M))、J=min(U,I)，SR/SF 为两类记录壳大小，B=R×(SR+SF)+2R×max(SR,SF)，则 E=2×(3U+B)+64J+64KiB。三代 payload、固定 collector backing 和两代交付壳在根退出前共存；两类数组只在首次实际留存时分配，容量各为256，有效总数不超过256。2倍分配、64倍解析和64KiB暂存是显式实验 allowance，仍须 R9/V2 标定，不能当作实际堆或 RSS 上界。
-- **完整 Core 诊断已接入内部显式策略**。`FullCoreDiagnostics` 必须与各已配置档位的 `FieldAggregationLimits` 一致；五项分别限制累计路径构造字节、叶子次数、编码值字节、来源引用追加数及最终投影字节。全零表示没有声明，部分声明、整数/backing 溢出和超过共享 JSON 正文上限的投影声明在构造期拒绝；legacy Quantity 不支持 full。没有公开诊断调参字段。
-- adjudication 拥有唯一 `FieldAggregationWorksetBytes`，根一次完整 A、fast 分类、基本调用下限及订阅最大单轮均消费同一金额；raw 基数取响应与累计留存上限的较大者，不在执行途中升级。金额覆盖原始正文、decode 树、重复和中间路径、map/候选/source backing、规范化及交付复制，系数仍是待 R9/V2 标定的实验 allowance，不是 heap/RSS 硬界。
+- sourcecapture 使用 §4.1 的有限可选额度 E，单调用再受其已有策略限制。先满足必需业务准入，再非阻塞尝试留证；不足可截断至零并记录 Truncated/丢弃数，不失败业务。E 覆盖留存及交付复制；同一配置下关闭、开启、填满来源材料 Capture 的必需业务准入与裁决应一致。
+- **根证据授权**。内部显式策略已支持已接线 native 读取的 WithResult/WithSourceEvidence。完整 A 后至多一次准备 E，`sourcecapture.Capture` 的确切指针绑定本根；consumeCall 显式传入 ReceiveLimits，read 在构造 invocation 前复核，bounded reference 再核对 context、声明和 invocation。外来 Capture 及长期策略预填的 `EvidenceCapture` 不构成额度凭证，拒绝时不向它写材料。E 为零或已满时只建固定零留存壳，保留原 Limit，逻辑 Record 仅计一次 Dropped/Truncated，不改业务。
+- **内部证据金额**。唯一 checked 公式由 sourcecapture 提供。native 的三代声明使用 records=256、itemCap=64KiB、metaCap=4KiB、retained=min(BudgetBytes,records×(itemCap+6×metaCap))、scan=min(retained,itemCap)。SR/SF 为两类记录壳大小，shells=records×(SR+SF)+2×records×max(SR,SF)，单根证据工作额为 `2×(3×retained+shells)+64×scan+64KiB`。内置 adapter 的四代声明通过同一 `ControlledWorksetBytesForGenerations` 多计一代正文与交付壳。三代 payload、固定 Capture backing 和两代交付壳在 native 根退出前共存；两类数组只在首次实际留存时分配，容量各为256，有效总数不超过256。2倍分配、64倍解析和64KiB暂存是显式实验 allowance，仍须 R9/V2 标定，不能当作实际堆或 RSS 上界。
+- **完整 Core 诊断已接入内部显式策略**。`FullCoreDiagnostics` 必须与各已配置档位的 `FieldAggregationLimits` 一致；五项分别限制累计路径构造字节、叶子次数、编码值字节、来源引用追加数及最终投影字节。全零表示没有声明，部分声明、整数/backing 溢出和超过共享 JSON 正文上限的投影声明在构造期拒绝。没有公开诊断调参字段。
+- adjudication 拥有唯一 `FieldAggregationWorksetBytes`，根一次完整 A、fast 分类、基本调用下限及订阅最大单轮均消费同一金额；raw 基数取响应与累计留存上限的较大者，不在执行途中升级。金额继续保守覆盖原始正文、验证/叶值解码、中间路径、map/候选/source backing、规范化及交付复制；逐叶改造没有降低该声明。系数仍是待标定的实验 allowance，不是 heap/RSS 硬界。
 - `AggregateFieldsWithLimits` 与原入口共享唯一算法。路径转义/拼接、叶子 marshal/map 和 source append 均先检查；identical 快路追加仍计数。最终 Core 在 projector 前检查，包含 reference 提前返回及错误路径。运行期本地耗尽终止成功交付为 Unknown/ReasonResourceLimit，保留 N/Q、Prepared、Reference 和真实来源事实，不增加 provider 故障；投影失败撤销顶层投票关系，保留已形成的独立 Reference 证据。默认有限扩展的截断仍可保业务成功。
-- **受控交付顺序**。WithResult 的完整复制属于根交付；必要 Snapshot 和 capture 独立副本完成后释放 D，再做一次最终取消检查，最后 publishOwned 只转移所有权。即使业务体已经取消，也在原 A/E 仍持有时用 WithoutCancel 借同一 D 完成必要复制，不申请新 A/E 或继续业务。取消同时清零业务返回值和两份 Decision 的 Value/Status/Reason，保留已经形成的事实。受控复制仅直接识别 RevertError 并隔离其可变数据，不调用未知错误的 As/Is/Unwrap/Error。清除私有 collector 引用后才退款，Close 不代退。普通 Clone/交付保持既有行为；调用前句柄创建和调用后 Result() 再次复制属于调用方使用已交付结果。
-- 留证复制在已有或短 D 段内执行；错误文本和任意回调在 D 外。依赖 Outside 返回后复用原 scope，网络失败不等于恢复 D 失败；可选记录等待 D 时取消只记 Drop，不改业务错误或健康。完整 Core 与 capture 的各自限额和验收不能互相替代。
-- 早停冻结裁决证据；sourcecapture 是实际发生的原始轨迹，允许在其限额内记录取消期间的迟到材料，但不得回流本轮裁决。阶段旁路钩子随 capture 接入收口，不新建第二条业务流程。
+- **受控交付顺序**。WithResult 的完整复制属于根交付；必要来源材料 Snapshot 和结果捕获独立副本完成后释放 D，再做一次最终取消检查，最后 publishOwned 只转移所有权。即使业务体已经取消，也在原 A/E 仍持有时用 WithoutCancel 借同一 D 完成必要复制，不申请新 A/E 或继续业务。取消同时清零业务返回值和两份 Decision 的 Value/Status/Reason，保留已经形成的事实。受控复制仅直接识别 RevertError 并隔离其可变数据，不调用未知错误的 As/Is/Unwrap/Error。清除私有来源材料 Capture 引用后才退款，Close 不代退。普通 Clone/交付保持既有行为；调用前句柄创建和调用后 Result() 再次复制属于调用方使用已交付结果。
+- 留证复制在已有或短 D 段内执行；错误文本和任意回调在 D 外。依赖 Outside 返回后复用原 scope，网络失败不等于恢复 D 失败；可选记录等待 D 时取消只记 Drop，不改业务错误或健康。完整 Core 与来源材料 Capture 的各自限额和验收不能互相替代。
+- 早停冻结裁决证据；sourcecapture 是实际发生的原始轨迹，允许在其限额内记录取消期间的迟到材料，但不得回流本轮裁决。阶段旁路钩子随来源材料 Capture 接入收口，不新建第二条业务流程。
 - 交付给调用方的结果退出 Client 预留；库内交付前复制与仍被持有的原体必须有归属。普通调用不新增 Release。
 
 ### 5.5 其余读取入口的内部接线
 
-R8a 已验收 Generic、Anchor、RawSample 三种显式 entry；凭证在同一账本锁内检查 owner、live、完整 bytes、kind、单次消费及 exact collector。Generic 使用注册计划对应的 Small/Dynamic/Heavy，不接受仅有 legacy Quantity 的声明；未知或写方法保原 ErrInvalidRequest，受控超长方法在查表、保留及错误格式化前拒绝。`AggregateWithLimits` 仍沿唯一非 strict 聚合算法，不改变 Forwarded、pending 或 median 语义。
+R8a 已验收 Generic、Anchor、RawSample 三种显式 entry；凭证在同一账本锁内检查 owner、live、完整 bytes、kind、单次消费及来源材料 Capture 的同一性。Generic 使用注册计划对应的 Small/Dynamic/Heavy 及完整请求、接收和留存声明；未知或写方法保原 ErrInvalidRequest，受控超长方法在查表、保留及错误格式化前拒绝。`AggregateWithLimits` 仍沿唯一非 strict 聚合算法，不改变 Forwarded、pending 或 median 语义。
 
-独立 Anchor 使用完整 Small；原 tag 在 A/D 内先以 9 字节界检查，再 lowercase。`ReferenceForTagBounded` 先校验 collector/caps，再建立 basis，显式保留 StandaloneAnchor purpose、参考及祖先的实际 ceiling。失败交付部分 Reference；最终 ref/capture 复制在原 A/E/D 内完成，取消清业务返回值但保事实。
+独立 Anchor 使用完整 Small；原 tag 在 A/D 内先以 9 字节界检查，再 lowercase。`ReferenceForTagBounded` 先校验来源材料 Capture/caps，再建立 basis，显式保留 StandaloneAnchor purpose、参考及祖先的实际 ceiling。失败交付部分 Reference；最终 Reference/结果捕获复制在原 A/E/D 内完成，取消清业务返回值但保事实。
 
 Raw Sample 固定使用完整 Heavy，不新增档位或临时加款。唯一 checked 最低声明以 P/J/d 为请求界、R/I 为业务/身份 ceiling、N 为完整配置源数，计算 Prep=4(d+1)P+256(d+1)J、PerMember=4(P+96)+3(R+1)+3(I+1)+8(R+I)+R+Emission/Observation/两份 RPCError 壳，Minimum=2(Prep+N×PerMember+64KiB)。不足在 entry/Freeze/网络前拒绝；系数仍为实验 allowance，不是 heap/RSS 定理。方法 JSON 转义宽度与参数共同占 P，检查与实际 Freeze 使用同一扣减后的界；参数 J/d 不变。
 
-Sample 不查业务计划、不建立 reference/adjudication、不绑定或消费 WithResult、不准备材料 collector/E。原 Collect 默认资格、latest-tip/cooldown、源顺序和完整 error.data 保留。收集结束后，必要 Response.Clone 使用仍持有的 A 与同一 D，取消后的部分 observations 仍交付；实际退出才归还。
+Sample 不查业务计划、不建立 reference/adjudication、不绑定或消费 WithResult、不准备来源材料 Capture/E。原 Collect 默认资格、latest-tip/cooldown、源顺序和完整 error.data 保留。收集结束后，必要 Response.Clone 使用仍持有的 A 与同一 D，取消后的部分 observations 仍交付；实际退出才归还。
 
 ### 5.6 单轮广播的内部接线
 
-SendRawTransaction/SendTransaction 使用独立 Broadcast entry，固定完整 Heavy 及 eth_sendRawTransaction；凭证同锁检查 owner、live、kind、完整额、单次消费及 exact collector。唯一 checked 最低额筛查在 entry 前完成，声明不足即拒绝，不临时扩大 A。令 P 为完整 JSON-RPC 请求字节界、R/I 为业务/身份响应界、N 为固定源数；当前最大 uint64 ID 的固定信封占 93 字节，保守 H=96，要求 P≥98 且 J≥1，原始签名交易 T=floor((P−96)/2)。真实 raw 长度必须先于 clone/hash/hex 检查，不能以先前检查过的小输入授权后来的大输入。
+SendRawTransaction/SendTransaction 使用独立 Broadcast entry，固定完整 Heavy 及 eth_sendRawTransaction；凭证同锁检查 owner、live、kind、完整额、单次消费及来源材料 Capture 的同一性。唯一 checked 最低额筛查在 entry 前完成，声明不足即拒绝，不临时扩大 A。令 P 为完整 JSON-RPC 请求字节界、R/I 为业务/身份响应界、N 为固定源数；当前最大 uint64 ID 的固定信封占 93 字节，保守 H=96，要求 P≥98 且 J≥1，原始签名交易 T=floor((P−96)/2)。真实 raw 长度必须先于 clone/hash/hex 检查，不能以先前检查过的小输入授权后来的大输入。
 
 最低额为 `2×(Preparation+N×PerMember+2×sizeof(WriteDecision))`，其中 Preparation=256T+8P+64KiB，PerMember=4P+3(R+1)+3(I+1)+12(R+I)+Metadata；Metadata 包含一份 Emission、四份 SourceAnswer/RPCError/CandidateGroup、八份 SourceRef 及 256 字节。全部乘加 checked，256/12/2 与 64KiB 仍是实验 allowance，不是实际 heap/RSS 上界。可选材料 E 独立沿唯一证据金额计入。
 
@@ -272,13 +310,13 @@ pool 广播上限仅允许 0/0 或双正且不超过共享正文 ceiling；非�
 
 SendTransactionSync/SendRawTransactionSync 使用独立 TransactionSync 根，一个 entry 覆盖广播及所有回执轮次。Aw 从 Broadcast 的完整 Heavy 取得并过写最低额检查，Ar 从 TransactionReceipt 的实际注册计划取得；两者均沿唯一 worksetBytes 包含完整诊断。根 requested 永久为 max(Aw,Ar)，各轮申请此完整最大额，分类和 entry 不随轮次改变。根本身不能作为网络调用凭证。
 
-唯一 checked 跨轮金额为 `R=3Aw+10Ar+64KiB`。三份写工作集覆盖 runtime/direct 共享事实、capture 及后续 adapter audit；十份回执工作集覆盖旧 Attempt/Observation 两位置、当前替换重叠、direct Observation 独立副本、capture 两位置、后续 audit 两位置、native typed receipt 和后续 geth 投影。固定量包含 session/round/attempt 壳；R 取得前的 session 壳另外计入 B 的结构下限。这仍是名义 allowance；adapter 转换接线已由 R8c 验收，Sync 系数尚无本轮直接进程峰值测量或生产标定，不能据此宣称 heap/RSS 上界。
+唯一 checked 跨轮金额为 `R=3Aw+10Ar+64KiB`。三份写工作集覆盖 runtime/direct 共享事实、结果捕获及后续 adapter audit；十份回执工作集覆盖旧 Attempt/Observation 两位置、当前替换重叠、direct Observation 独立副本、结果捕获两位置、后续 audit 两位置、native typed receipt 和后续 geth 投影。固定量包含 session/round/attempt 壳；R 取得前的 session 壳另外计入 B 的结构下限。这仍是名义 allowance；adapter 转换接线已由 R8c 验收，Sync 系数尚无本轮直接进程峰值测量或生产标定，不能据此宣称 heap/RSS 上界。
 
 初始准入先取得同账本 R，再沿共用 FIFO 获得 maxA，并在同 D 用现有输入检查器验证固定 66 字节 receipt hash 的字节、元素、深度和一项依赖能力。全部早于用户编码、clone/hash 与任何 identity/广播。首广播轮借初始 A，后续轮次使用全新 child token 和排队票；旧 token 的 CheckInput、consume、D、E、Await、Release 均不能影响新轮。回调同步完成网络 join 和处理，把产物交给已有 R 后，私有 finish 才归还 A。子 token 的 Release 只撤销能力，不提前退款或倒改已形成广播事实。
 
-E 由根在初始完整 A 时一次申请，子轮继承 exact collector，轮间 A=0 时仍保 entry/E/R。首轮独立 helper 内用户 MarshalBinary 在 D 外恰一次，私有 raw/编码中间产物不跨首轮退款；普通路径保原编码与错误顺序，受控负 timeout 在编码前拒绝。等待期限在广播 Accepted 后起算，同时受原 outer deadline 限制。普通和受控 Sync 复用同一轮询内核。
+E 由根在初始完整 A 时一次申请，子轮继承同一来源材料 Capture，轮间 A=0 时仍保 entry/E/R。首轮独立 helper 内用户 MarshalBinary 在 D 外恰一次，私有 raw/编码中间产物不跨首轮退款；普通路径保原编码与错误顺序，受控负 timeout 在编码前拒绝。等待期限在广播 Accepted 后起算，同时受原 outer deadline 限制。普通和受控 Sync 复用同一轮询内核。
 
-最终只复制和交付时，idle/primed 根凭真实绑定 R 借同一个 D，不复活旧 child、不再申请 A。取消或 Close 后必要尾部使用 WithoutCancel，保已形成写入及回执事实。仅显式借出的 D 计入在用数，先实际归还 slot 再退款；非法回调遗留 D 时立即返回生命周期错误并保 A 至实际 release，不增加普通根 join，也不承诺覆盖自行逃出同步回调的异步网络。最终先清私有 collector/context，再由根归还 entry/E/R。
+最终只复制和交付时，idle/primed 根凭真实绑定 R 借同一个 D，不复活旧 child、不再申请 A。取消或 Close 后必要尾部使用 WithoutCancel，保已形成写入及回执事实。仅显式借出的 D 计入在用数，先实际归还 slot 再退款；非法回调遗留 D 时立即返回生命周期错误并保 A 至实际 release，不增加普通根 join，也不承诺覆盖自行逃出同步回调的异步网络。最终先清私有来源材料 Capture/context，再由根归还 entry/E/R。
 
 同步写入等**多轮公开操作**不长期占整轮工作容量：有限跨轮状态按常驻生命周期登记，广播与各收据轮次分别一次预留/整体释放，轮询间隙仅保留 WriteDecision、接受哈希、计时/轮次、LastAttempt/LastObservation 及必要交付重叠。根入口限制覆盖外层操作，轮次继承其入口名额，不递归获取另一份名额造成自等。
 
@@ -288,7 +326,7 @@ LastObservation 只在形成方法观察时替换：Accepted/ConflictingCandidat
 
 ### 5.8 geth 适配层的同 owner 调用
 
-R8c1 已验收全部 unary/Sync 的内部显式策略接线。`internal/client/adapterbridge` 只声明有限合同，root `adapter.go` 薄转发；短命 view 共享唯一 owner，不复制锁、registry 或执行状态。完整金额先于 entry 分类取得，随后按 Prepare（原始 shape、From）→一次 native→Finish（To、报告）执行；纯转换使用同一 D。native 不重开 entry、deadline 或 capture。前置失败仅 AdapterErr 且 capture 未消费；native 真正开始才 bind capture 并授予一次 E。最终独立 capture/audit 复制、取消提交、publish 后才在 D 外调用 observer，最后退款。同步 observer Close 不回溯已发布结果，也不增加普通根 join。ordinary 保持原转换及 capture 发布顺序。
+R8c1 已验收全部 unary/Sync 的内部显式策略接线。`internal/client/adapterbridge` 只声明有限合同，root `adapter.go` 薄转发；短命 view 共享唯一 owner，不复制锁、registry 或执行状态。完整金额先于 entry 分类取得，随后按 Prepare（原始 shape、From）→一次 native→Finish（To、报告）执行；纯转换使用同一 D。native 不重开 entry、deadline 或 `ResultCapture`。前置失败仅 AdapterErr 且 `ResultCapture` 未消费；native 真正开始才绑定结果捕获并授予一次 E。最终独立结果捕获/audit 复制、取消提交、publish 后才在 D 外调用 observer，最后退款。同步 observer Close 不回溯已发布结果，也不增加普通根 join。ordinary 保持原转换及结果捕获发布顺序。
 
 令 A0 为真实 native 计划的完整金额（含 Full Core 诊断），P/J 为请求字节/项目上限，`Xfrom=256P+256J`（无参为0）、`Xto=256Bto`、`Xfixed=64KiB`，unary 唯一完整额为 `2A0+Xfrom+Xto+Xfixed`。第二 A0 对应独立 native audit，不包含另归 E 的来源材料。Bto：identity/SyncProgress 为0；Header/Transaction/Receipt/BlockReceipts/FeeHistory/Simulate 为 ResponseLimit；Logs 为 max(ResponseLimit,MaxRetainedResponseBytes)；FullBlock 为 ResponseLimit+32771。Sync 使用 `Aw'=Aw+Xfrom+Xfixed`、`Ar'=Ar+Xto` 后的 maxA 与唯一 `R=3Aw'+10Ar'+64KiB`。所有运算 checked，禁止执行中升级额度。
 
@@ -320,12 +358,12 @@ Proof/ZK 仅保留接缝，不在本批实施。验证器是纯 Verify(anchor, e
 | 历史前置片 | Response 压缩表示收口；HTTP local/wire 最小上限；继续削减已证实的重处理放大 | 保持响应/健康/错误语义，针对实际消费者验收 |
 | Step 1b 首片 | native ChainID、默认诊断、HTTP、无参考/依赖；runtime 最小档位/预留能力接 client 根生命周期 | 准备前准入、排队取消、完整信封限长、typed 后释放，实际调用计费归零 |
 | Step 1b 扩围 | 参考、Local/Median、eth_call、对象与依赖，全资源矩阵 | N 份相异正文、候选一致共享、D=1 父子、依赖接收/取消、两维代表资格与早停均通过 |
-| Step 2 | 双工与订阅常驻所有权，capture/完整诊断，Anchor/write/sync/Sample/adapter 全入口 | 单次/连接故障隔离、慢消费者与重 RPC、提交取消、跨轮进展、关闭归零 |
+| Step 2 | 双工与订阅常驻所有权，来源材料/完整诊断，Anchor/write/sync/Sample/adapter 全入口 | 单次/连接故障隔离、慢消费者与重 RPC、提交取消、跨轮进展、关闭归零 |
 | Step 3 | 实测标定、必要时局部流式化、公开语义与发布 | 分列准入用量、Go 存活堆、HeapInuse、RSS、p95、拒绝率与队列延迟；完成覆盖审计 |
 
 Step 1b 阶段当时只允许内部模式下已验收的 HTTP 读取组合；未支持传输、方法、入口或诊断在任何拨号/链验证/参考/业务请求前拒绝。路径扩围须显式登记，不以一个 ChainID 小闭环代表所有 HTTP 读已完成。当时要求全路径闭合前不公开总预算配置；R9b 已在后续接线闭合后公开。
 
-**历史首片检查点 `64e8a9b3`** 仅验收 native ChainID 的整次根预留生命周期和双接收上限接线：覆盖真实 HTTP 单源/多源、排队/取消、typed 后最终提交、同步回调 Close 及实际退出归零。没有生产默认金额，未完成本节的完整 §5.2 矩阵、共享 D 或峰值验收。当时准入前的 operationContext/owner 回调元数据仍可能出现超过获准名额的短暂高水位；该问题已由 R4 的 entry 前置收敛，同时保留原总 deadline。测试范围和接续任务见路线图，不以局部接线替代整个 Step 1b 放行条件。 该检查点之后的资源裁决切片通过 Strict/canonical 与 eth_call 双维资源裁决验收，以及普通 capture 完整观察/早停隔离回归；这些不扩大 native ChainID 之外的根准入能力。
+**历史首片检查点 `64e8a9b3`** 仅验收 native ChainID 的整次根预留生命周期和双接收上限接线：覆盖真实 HTTP 单源/多源、排队/取消、typed 后最终提交、同步回调 Close 及实际退出归零。没有生产默认金额，未完成本节的完整 §5.2 矩阵、共享 D 或峰值验收。当时准入前的 operationContext/owner 回调元数据仍可能出现超过获准名额的短暂高水位；该问题已由 R4 的 entry 前置收敛，同时保留原总 deadline。测试范围和接续任务见路线图，不以局部接线替代整个 Step 1b 放行条件。 该检查点之后的资源裁决切片通过 Strict/canonical 与 eth_call 双维资源裁决验收，以及普通来源材料 Capture 完整观察/早停隔离回归；这些不扩大 native ChainID 之外的根准入能力。
 
 **共同验收**：并发两个准备中的调用无额度升级等待环；入口/队列拒入零发网；参考拒绝保留已形成事实；AAAA+local / AAAB+local 的 Majority/Unanimity 与 eth_call 两维严格按 §5.2；HTTP 等头/读 body、重处理等待、依赖挂起和双工提交前后取消均清理；没有 ctx 截止时间时仍具备受控传输退出路径。结果成立不能提前退款，最终实际调用预留归零；Close 后按 §3.3 等待真实清理，再确认全部归属完成释放。
 
@@ -355,6 +393,6 @@ native 唯一纯公式归 read：令 P/J/d 为请求字节/项目/depth+1，R/I/
 
 ### 6.4 后续优化与接续规则
 
-零值观察、正值准入及名义档位已实现；是否启用非零默认总额或改变零值仍留给标定和发布决定。“95% 零配置”仅是体验目标。公开 rpc.Decision 派生切片改方法独立延后。逐源缩账、流式数组、独立 worker 按实测需求另立切片，不作为本轮必要项。
+零值观察、正值准入及名义档位已实现；是否启用非零默认总额或改变零值仍留给标定和发布决定。“95% 零配置”仅是体验目标。公开 rpc.Decision 派生切片改方法独立延后。逐源缩账、方法专属对象解码的进一步流式化及独立 worker 按实测需求另立切片。通用字段诊断已使用借用遍历，但不能据此声称全部方法响应都已消除中间表示放大。
 
-已有私有 memoryBudget 在首片中原位收敛，复用成熟的等待/取消/关闭/溢出规则；删去被替代的准备/参考升级机制，不保留平行 V2。执行日志和人员安排放 docs/tmp，长期合同与当前状态只维护本文/路线图；docs/tmp 不进入 bundle。主控负责规划验收，两位执行者分区实现，编译测试统一串行令牌；实际完成后才同步拓扑文档的实现状态。
+已有私有 memoryBudget 在首片中原位收敛，复用成熟的等待/取消/关闭/溢出规则；删去被替代的准备/参考升级机制，不保留平行 V2。执行日志和人员安排放 docs/tmp，长期合同与当前状态只维护本文/路线图；docs/tmp 不进入 bundle。当前文件归属维护在拓扑文档，后续变更在同一实现上继续验证，不保留平行兼容分支。

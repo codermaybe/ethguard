@@ -260,7 +260,7 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 			}
 		case modulePath + "/internal/rpccall/sourcecapture":
 			if imports[modulePath+"/internal/rpccall/adjudication"] {
-				t.Error("sourcecapture imports adjudication; the collector satisfies the invocation capture port directly")
+				t.Error("sourcecapture imports adjudication; the capture satisfies the invocation capture port directly")
 			}
 		case modulePath + "/internal/subscription":
 			// The owner orchestrates injected source capabilities. It may use

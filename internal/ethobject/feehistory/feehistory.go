@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"math/big"
 	"strconv"
+	"strings"
 
 	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -23,92 +25,94 @@ import (
 // and ratios pass the project ratio gate. Bare errors; callers add their own
 // stage prefix.
 func parseFeeHistory(value json.RawMessage) (*ethapi.FeeHistoryResult, error) {
-	trimmed := bytes.TrimSpace(value)
-	if len(trimmed) == 0 || trimmed[0] != '{' || bytes.Equal(trimmed, []byte("null")) {
-		return nil, errors.New("expected an object")
+	fields, err := feeHistoryFields(value)
+	if err != nil {
+		return nil, err
 	}
-	var raw struct {
-		Oldest       json.RawMessage     `json:"oldestBlock"`
-		Base         []json.RawMessage   `json:"baseFeePerGas"`
-		Gas          []json.RawMessage   `json:"gasUsedRatio"`
-		Reward       [][]json.RawMessage `json:"reward"`
-		BaseBlob     []json.RawMessage   `json:"baseFeePerBlobGas"`
-		BlobGasRatio []json.RawMessage   `json:"blobGasUsedRatio"`
-	}
-	if err := json.Unmarshal(value, &raw); err != nil || len(raw.Oldest) == 0 {
-		return nil, errors.New("malformed response")
-	}
-	_, err := codec.CanonicalQuantity(raw.Oldest)
+	oldest, err := codec.CanonicalQuantity(fields["oldestBlock"].Raw())
 	if err != nil {
 		return nil, fmt.Errorf("oldestBlock: %w", err)
 	}
-	if len(raw.Base) != len(raw.Gas)+1 {
-		return nil, errors.New("baseFeePerGas must have gasUsedRatio length plus one")
+	gasLength, err := optionalArrayLen(fields["gasUsedRatio"])
+	if err != nil {
+		return nil, fmt.Errorf("gasUsedRatio: %w", err)
 	}
-	if raw.BaseBlob != nil && len(raw.BaseBlob) != len(raw.Gas)+1 {
-		return nil, errors.New("baseFeePerBlobGas must have gasUsedRatio length plus one")
-	}
-	if raw.BlobGasRatio != nil && len(raw.BlobGasRatio) != len(raw.Gas) {
-		return nil, errors.New("blobGasUsedRatio must have gasUsedRatio length")
-	}
-	for i, item := range raw.Base {
-		if _, err = codec.CanonicalQuantity(item); err != nil {
-			return nil, fmt.Errorf("baseFeePerGas[%d]: %w", i, err)
+	for _, item := range []struct {
+		name     string
+		length   int
+		optional bool
+	}{
+		{"baseFeePerGas", gasLength + 1, false},
+		{"baseFeePerBlobGas", gasLength + 1, true},
+		{"blobGasUsedRatio", gasLength, true},
+	} {
+		field := fields[item.name]
+		if item.optional && absentArray(field) {
+			continue
 		}
-	}
-	for i, item := range raw.BaseBlob {
-		if _, err = codec.CanonicalQuantity(item); err != nil {
-			return nil, fmt.Errorf("baseFeePerBlobGas[%d]: %w", i, err)
-		}
-	}
-	for i, item := range raw.Gas {
-		number, err := codec.CanonicalRatio(item)
+		n, err := optionalArrayLen(field)
 		if err != nil {
-			return nil, fmt.Errorf("gasUsedRatio[%d]: %w", i, err)
+			return nil, fmt.Errorf("%s: %w", item.name, err)
 		}
-		raw.Gas[i] = json.RawMessage(number)
+		if n != item.length {
+			suffix := ""
+			if item.length == gasLength+1 {
+				suffix = " plus one"
+			}
+			return nil, fmt.Errorf("%s must have gasUsedRatio length%s", item.name, suffix)
+		}
 	}
-	for i, item := range raw.BlobGasRatio {
-		number, err := codec.CanonicalRatio(item)
+	// The candidate contains at most six encoded fields. Arrays are traversed
+	// and checked one scalar at a time; no []RawMessage or any tree is built.
+	oldestRaw, _ := json.Marshal(oldest)
+	candidate := map[string]json.RawMessage{"oldestBlock": oldestRaw}
+	for _, name := range []string{"baseFeePerGas", "baseFeePerBlobGas", "gasUsedRatio", "blobGasUsedRatio"} {
+		field := fields[name]
+		if absentArray(field) {
+			if name == "baseFeePerGas" || name == "gasUsedRatio" {
+				candidate[name] = json.RawMessage("null")
+			}
+			continue
+		}
+		encoded, err := encodeFeeArray(field, name, name == "gasUsedRatio" || name == "blobGasUsedRatio")
 		if err != nil {
-			return nil, fmt.Errorf("blobGasUsedRatio[%d]: %w", i, err)
+			return nil, err
 		}
-		raw.BlobGasRatio[i] = json.RawMessage(number)
+		candidate[name] = encoded
 	}
-	if raw.Reward != nil {
-		if len(raw.Reward) != len(raw.Gas) {
+	if reward := fields["reward"]; !absentArray(reward) {
+		n, err := reward.ArrayLen()
+		if err != nil || n != gasLength {
 			return nil, errors.New("reward must have gasUsedRatio length")
 		}
+		var out bytes.Buffer
+		out.WriteByte('[')
 		width := -1
-		for i, row := range raw.Reward {
+		err = reward.Elements(func(i int, row jsonsafe.Value) error {
+			n, err := row.ArrayLen()
+			if err != nil {
+				return fmt.Errorf("reward[%d]: expected an array", i)
+			}
 			if width < 0 {
-				width = len(row)
-			} else if len(row) != width {
-				return nil, errors.New("reward rows must have equal length")
+				width = n
+			} else if n != width {
+				return errors.New("reward rows must have equal length")
 			}
-			for j, item := range row {
-				if _, err = codec.CanonicalQuantity(item); err != nil {
-					return nil, fmt.Errorf("reward[%d][%d]: %w", i, j, err)
-				}
+			encoded, err := encodeFeeArray(row, fmt.Sprintf("reward[%d]", i), false)
+			if err != nil {
+				return err
 			}
+			if i > 0 {
+				out.WriteByte(',')
+			}
+			out.Write(encoded)
+			return nil
+		})
+		if err != nil {
+			return nil, err
 		}
-	}
-	// Compatibility is limited to legacy struct member spelling, unknown
-	// result-member projection, hex case, and optional null-as-absence. Missing
-	// or null required arrays remain invalid; never synthesize empty arrays.
-	candidate := map[string]any{"oldestBlock": codec.FoldHexSpelling(raw.Oldest), "baseFeePerGas": foldQuantityRows(raw.Base), "gasUsedRatio": raw.Gas}
-	if raw.Reward != nil {
-		rows := make([][]json.RawMessage, len(raw.Reward))
-		for i, row := range raw.Reward {
-			rows[i] = foldQuantityRows(row)
-		}
-		candidate["reward"] = rows
-	}
-	if raw.BaseBlob != nil {
-		candidate["baseFeePerBlobGas"] = foldQuantityRows(raw.BaseBlob)
-	}
-	if raw.BlobGasRatio != nil {
-		candidate["blobGasUsedRatio"] = raw.BlobGasRatio
+		out.WriteByte(']')
+		candidate["reward"] = out.Bytes()
 	}
 	prepared, err := codec.MarshalNoEscape(candidate)
 	if err != nil {
@@ -118,17 +122,100 @@ func parseFeeHistory(value json.RawMessage) (*ethapi.FeeHistoryResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("standard feeHistory result: %w", err)
 	}
-	// The standard number owner may choose exponent notation. The narrower
-	// project gate above fixes fee-history ratios to their historical spelling.
-	for i, number := range raw.Gas {
+	// Preserve the project ratio spelling after the standard schema check.
+	_ = fields["gasUsedRatio"].Elements(func(i int, item jsonsafe.Value) error {
+		number, _ := codec.CanonicalRatio(item.Raw())
 		model.GasUsedRatio[i] = ethapi.Number(number)
-	}
+		return nil
+	})
 	if model.BlobGasUsedRatio != nil {
-		for i, number := range raw.BlobGasRatio {
+		_ = fields["blobGasUsedRatio"].Elements(func(i int, item jsonsafe.Value) error {
+			number, _ := codec.CanonicalRatio(item.Raw())
 			(*model.BlobGasUsedRatio)[i] = ethapi.Number(number)
-		}
+			return nil
+		})
 	}
 	return &model, nil
+}
+
+// feeHistoryFields preserves the legacy struct's case-insensitive wire-order
+// member selection while borrowing only the six known fields. Unknown payloads
+// are validated by Parse, then skipped without decoding or copying them.
+func feeHistoryFields(raw json.RawMessage) (map[string]jsonsafe.Value, error) {
+	value, err := jsonsafe.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("malformed response: %w", err)
+	}
+	fields := make(map[string]jsonsafe.Value, 6)
+	err = value.Members(func(name string, field jsonsafe.Value) error {
+		for _, known := range []string{"oldestBlock", "baseFeePerGas", "gasUsedRatio", "reward", "baseFeePerBlobGas", "blobGasUsedRatio"} {
+			if strings.EqualFold(name, known) {
+				if known != "oldestBlock" && field.Kind() != '[' && field.Kind() != 'n' {
+					return errors.New("malformed response")
+				}
+				if known == "reward" && field.Kind() == '[' {
+					if err := field.Elements(func(_ int, row jsonsafe.Value) error {
+						if row.Kind() != '[' && row.Kind() != 'n' {
+							return errors.New("malformed response")
+						}
+						return nil
+					}); err != nil {
+						return err
+					}
+				}
+				fields[known] = field
+				break
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if fields["oldestBlock"].Kind() == 0 {
+		return nil, errors.New("malformed response")
+	}
+	return fields, nil
+}
+
+func absentArray(value jsonsafe.Value) bool { return value.Kind() == 0 || value.Kind() == 'n' }
+
+func optionalArrayLen(value jsonsafe.Value) (int, error) {
+	if absentArray(value) {
+		return 0, nil
+	}
+	return value.ArrayLen()
+}
+
+func encodeFeeArray(value jsonsafe.Value, name string, ratio bool) (json.RawMessage, error) {
+	var out bytes.Buffer
+	out.WriteByte('[')
+	err := value.Elements(func(i int, item jsonsafe.Value) error {
+		var encoded []byte
+		if ratio {
+			number, err := codec.CanonicalRatio(item.Raw())
+			if err != nil {
+				return fmt.Errorf("%s[%d]: %w", name, i, err)
+			}
+			encoded = []byte(number)
+		} else {
+			quantity, err := codec.CanonicalQuantity(item.Raw())
+			if err != nil {
+				return fmt.Errorf("%s[%d]: %w", name, i, err)
+			}
+			encoded, _ = json.Marshal(quantity)
+		}
+		if i > 0 {
+			out.WriteByte(',')
+		}
+		out.Write(encoded)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	out.WriteByte(']')
+	return out.Bytes(), nil
 }
 
 // Normalize reduces one fee-history response to its comparison key. Quantities
@@ -254,15 +341,4 @@ func requestQuantity(value any) (uint64, error) {
 		}
 	}
 	return 0, fmt.Errorf("invalid block count")
-}
-
-func foldQuantityRows(values []json.RawMessage) []json.RawMessage {
-	if values == nil {
-		return nil
-	}
-	out := make([]json.RawMessage, len(values))
-	for i, value := range values {
-		out[i] = codec.FoldHexSpelling(value)
-	}
-	return out
 }

@@ -35,8 +35,8 @@ func TestCommonPathRoundsReachTheRawCaptureTrail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	capture := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1 << 20})
-	ctx := sourcecapture.WithCollector(context.Background(), capture)
+	capture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
+	ctx := sourcecapture.WithCapture(context.Background(), capture)
 	decision, err := bundle.aggregator.Aggregate(ctx, rpc.Request{Method: methods.MethodGetBalance, Params: []any{"0x1", "latest"}})
 	if err != nil || decision.Reference == nil || decision.Reference.Hash != hash100 {
 		t.Fatalf("decision=%+v err=%v", decision, err)

@@ -80,7 +80,7 @@ func TestReferenceServiceBoundedKeepsTagsAndStandaloneGuarantee(t *testing.T) {
 }
 
 func TestReferenceServiceBoundedRejectsBeforeBasisAndNetwork(t *testing.T) {
-	for _, kind := range []string{"collector mismatch", "collector missing", "undeclared collector", "canceled", "closed", "identity", "reference", "long tag"} {
+	for _, kind := range []string{"capture mismatch", "capture missing", "undeclared capture", "canceled", "closed", "identity", "reference", "long tag"} {
 		t.Run(kind, func(t *testing.T) {
 			nodes := equivFleet(t)
 			p := equivPool(t, nodes)
@@ -90,17 +90,17 @@ func TestReferenceServiceBoundedRejectsBeforeBasisAndNetwork(t *testing.T) {
 				return func() {}, nil
 			})})
 			service := NewReferenceService(stage, adjudication.Corroboration{Floor: 2})
-			first := sourcecapture.NewControlledCollector(sourcecapture.Config{BudgetBytes: 4096}, true)
-			second := sourcecapture.NewControlledCollector(sourcecapture.Config{BudgetBytes: 4096}, true)
+			first := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 4096}, true)
+			second := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 4096}, true)
 			ctx, limits := t.Context(), standaloneServiceLimits()
 			tag, want := "latest", transport.ErrBoundedReadUnsupported
 			switch kind {
-			case "collector mismatch":
-				ctx, limits.EvidenceCollector = sourcecapture.WithCollector(ctx, first), second
-			case "collector missing":
-				limits.EvidenceCollector = first
-			case "undeclared collector":
-				ctx = sourcecapture.WithCollector(ctx, first)
+			case "capture mismatch":
+				ctx, limits.EvidenceCapture = sourcecapture.WithCapture(ctx, first), second
+			case "capture missing":
+				limits.EvidenceCapture = first
+			case "undeclared capture":
+				ctx = sourcecapture.WithCapture(ctx, first)
 			case "canceled":
 				var cancel context.CancelFunc
 				ctx, cancel = context.WithCancel(ctx)
@@ -125,7 +125,7 @@ func TestReferenceServiceBoundedRejectsBeforeBasisAndNetwork(t *testing.T) {
 			}
 			for _, capture := range []*sourcecapture.Capture{first, second} {
 				if got := capture.Snapshot(); got.Bytes != 0 || got.Dropped != 0 || len(got.Raw) != 0 {
-					t.Fatal("rejection wrote unauthorized collector")
+					t.Fatal("rejection wrote unauthorized capture")
 				}
 			}
 			for _, node := range nodes {
@@ -240,10 +240,10 @@ func TestReferenceServiceBoundedD1CaptureAndConcurrentCeilings(t *testing.T) {
 	var workers sync.WaitGroup
 	for _, cap := range []int64{64, 4096} {
 		workers.Go(func() {
-			capture := sourcecapture.NewControlledCollector(sourcecapture.Config{BudgetBytes: 1 << 20}, true)
+			capture := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 1 << 20}, true)
 			limits := standaloneServiceLimits()
-			limits.ReferenceResponseLimit, limits.EvidenceCollector = cap, capture
-			ref, err := service.ReferenceForTagBounded(sourcecapture.WithCollector(ctx, capture), "latest", limits)
+			limits.ReferenceResponseLimit, limits.EvidenceCapture = cap, capture
+			ref, err := service.ReferenceForTagBounded(sourcecapture.WithCapture(ctx, capture), "latest", limits)
 			if ref.Adjudication.Basis != 2 || ref.Adjudication.Required != 2 || len(ref.Sources) != 2 {
 				t.Errorf("concurrent service lost frozen basis: %+v/%v", ref, err)
 			}
@@ -344,10 +344,10 @@ func TestReferenceServiceBoundedAncestorKeepsReferenceCeilingAndCapture(t *testi
 	}
 	stage := NewReferenceStage(ReferenceStageConfig{Pool: equivPool(t, nodes), Recorder: observe.Nop, ProcessingGate: gate})
 	service := NewReferenceService(stage, adjudication.Corroboration{Floor: 2})
-	capture := sourcecapture.NewControlledCollector(sourcecapture.Config{BudgetBytes: 1 << 20}, true)
+	capture := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 1 << 20}, true)
 	limits := standaloneServiceLimits()
-	limits.EvidenceCollector, limits.DependencyResponseLimit = capture, 16
-	ctx, cancel := context.WithTimeout(sourcecapture.WithCollector(t.Context(), capture), 5*time.Second)
+	limits.EvidenceCapture, limits.DependencyResponseLimit = capture, 16
+	ctx, cancel := context.WithTimeout(sourcecapture.WithCapture(t.Context(), capture), 5*time.Second)
 	defer cancel()
 	ref, err := service.ReferenceForTagBounded(ctx, "latest", limits)
 	if err != nil || ref.Status != rpc.Corroborated || ref.Hash != parentHash || ref.Height != 100 || len(ref.Support) != 2 || dependencies.Load() == 0 || len(gate.slots) != 0 {

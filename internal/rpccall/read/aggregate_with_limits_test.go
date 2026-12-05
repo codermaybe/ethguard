@@ -89,7 +89,7 @@ func (p *genericBoundedParam) MarshalJSON() ([]byte, error) {
 }
 
 func TestAggregateWithLimitsRejectsBeforeFreezeAndNetwork(t *testing.T) {
-	for _, kind := range []string{"collector", "request", "canceled", "identity", "capability"} {
+	for _, kind := range []string{"capture", "request", "canceled", "identity", "capability"} {
 		t.Run(kind, func(t *testing.T) {
 			p, peer, dialer := receiveLimitsPool(t, 1)
 			plan, err := methods.PlanFor(methods.MethodGetCode)
@@ -100,11 +100,11 @@ func TestAggregateWithLimitsRejectsBeforeFreezeAndNetwork(t *testing.T) {
 			params := []any{param, "pending"}
 			limits := declaredReadLimits()
 			ctx := t.Context()
-			capture := sourcecapture.NewControlledCollector(sourcecapture.Config{BudgetBytes: 4096}, true)
+			capture := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 4096}, true)
 			want := rpc.ErrMemoryBudget
 			switch kind {
-			case "collector":
-				ctx, want = sourcecapture.WithCollector(ctx, capture), transport.ErrBoundedReadUnsupported
+			case "capture":
+				ctx, want = sourcecapture.WithCapture(ctx, capture), transport.ErrBoundedReadUnsupported
 			case "request":
 				params = []any{param, strings.Repeat("x", 8192)}
 			case "canceled":

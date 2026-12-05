@@ -80,3 +80,22 @@ func TestGeneratedCallRequestMarshalRejectsUnsafeAuthorizationExtras(t *testing.
 		}
 	}
 }
+
+func TestGeneratedRequestOwnsAdditionalPropertyBytes(t *testing.T) {
+	raw := []byte(`{"authorizationList":[` + callPolicyAuthorization + `]}`)
+	value, err := ethapi.NewCallMsg(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range raw {
+		raw[i] = ' '
+	}
+	got, err := json.Marshal(value)
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("constructed value borrowed caller input: %s, %v", got, err)
+	}
+}

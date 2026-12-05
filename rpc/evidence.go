@@ -1,6 +1,7 @@
 package rpc
 
 import (
+	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -110,8 +111,7 @@ func (s ExtensionSet) Clone() ExtensionSet {
 // NewExtensionSet binds fields to the canonical fingerprint of coreValue.
 func NewExtensionSet(coreValue json.RawMessage, accepted []FieldObservation) (ExtensionSet, error) {
 	if len(accepted) == 0 {
-		var decoded any
-		if err := jsonsafe.Decode(coreValue, &decoded); err != nil {
+		if err := jsonsafe.Validate(coreValue); err != nil {
 			return ExtensionSet{}, err
 		}
 		return ExtensionSet{}, nil
@@ -130,12 +130,20 @@ func NewExtensionSet(coreValue json.RawMessage, accepted []FieldObservation) (Ex
 // CoreObjectFingerprint returns a stable SHA-256 fingerprint of a JSON core
 // object. CanonicalJSON removes object key ordering and formatting differences.
 func CoreObjectFingerprint(value json.RawMessage) (string, error) {
-	canonical, err := EncodeCanonicalJSON(value)
+	view, err := jsonsafe.Parse(value)
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(canonical)
-	return hex.EncodeToString(sum[:]), nil
+	digest := sha256.New()
+	// The fixed buffer batches scalar writes without retaining canonical output.
+	out := bufio.NewWriterSize(digest, 1024)
+	if err := writeCanonicalJSON(out, view); err != nil {
+		return "", err
+	}
+	if err := out.Flush(); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(digest.Sum(nil)), nil
 }
 
 func cloneExtension(kind ExtensionKind, field FieldObservation, fingerprint string) ExtensionField {

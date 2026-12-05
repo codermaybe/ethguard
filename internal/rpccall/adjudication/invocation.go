@@ -102,9 +102,9 @@ func NewInvocationID() InvocationID {
 }
 
 // InvocationCapture records raw, unnormalized upstream data for one
-// invocation. It is the rpc-owned seam the invocation carries; the collector
-// implementation lives outside rpc and is responsible for its own concurrency
-// safety, because fan-out stages copy the invocation to concurrent branches.
+// invocation. Adjudication owns this consumer interface; its implementation
+// lives outside adjudication and owns its concurrency safety, because fan-out
+// stages copy the invocation to concurrent branches.
 type InvocationCapture interface {
 	Record(stage, method string, source rpc.SourceRef, value []byte, errText string)
 }
@@ -140,7 +140,7 @@ type Invocation struct {
 // InvocationOption tunes a new invocation at construction.
 type InvocationOption func(*Invocation)
 
-// WithInvocationCapture attaches the invocation's raw-data collector.
+// WithInvocationCapture attaches the invocation's raw-data capture.
 func WithInvocationCapture(c InvocationCapture) InvocationOption {
 	return func(in *Invocation) { in.capture = c }
 }
@@ -177,7 +177,7 @@ func (in Invocation) Basis() Basis { return in.basis.Clone() }
 // gate: it is the typed-read corroboration requirement, nothing else).
 func (in Invocation) RequireCorroboration() bool { return in.requireCorroboration }
 
-// Capture reports the invocation's raw-data collector, or nil.
+// Capture reports the invocation's raw-data capture, or nil.
 func (in Invocation) Capture() InvocationCapture { return in.capture }
 
 // HasReference reports whether the reference stage has already established

@@ -23,6 +23,12 @@ func TestNewExtensionSetWithoutAcceptedFieldsValidatesCoreOnly(t *testing.T) {
 	if err != nil || set.Fields != nil {
 		t.Fatalf("empty accepted slice = %#v, %v; want nil fields", set, err)
 	}
+	// No fingerprint is required when no fields bind to the core. JSON syntax
+	// and structural limits still apply, but float64 conversion is unnecessary.
+	set, err = NewExtensionSet(json.RawMessage(`1e400`), nil)
+	if err != nil || set.Fields != nil {
+		t.Fatalf("valid JSON without accepted fields = %#v, %v; want nil fields", set, err)
+	}
 }
 
 func TestExtensionCoreFingerprintGoldenValues(t *testing.T) {
@@ -65,7 +71,7 @@ func TestExtensionCoreErrorsWithAndWithoutFields(t *testing.T) {
 		want error
 	}{
 		{name: "empty", raw: "", want: io.EOF},
-		{name: "truncated", raw: `{"broken":`, want: io.EOF},
+		{name: "truncated", raw: `{"broken":`, kind: "syntax"},
 		{name: "syntax", raw: `?`, kind: "syntax"},
 		{name: "float64 overflow", raw: `1e400`, kind: "float64"},
 		{name: "duplicate", raw: `{"x":1,"x":2}`, want: jsonsafe.ErrDuplicateKey},
@@ -75,6 +81,9 @@ func TestExtensionCoreErrorsWithAndWithoutFields(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			for _, accepted := range [][]FieldObservation{nil, {{Path: "/vendor", Value: json.RawMessage(`true`)}}} {
+				if tt.kind == "float64" && len(accepted) == 0 {
+					continue // no canonical fingerprint is needed
+				}
 				set, err := NewExtensionSet(json.RawMessage(tt.raw), accepted)
 				if err == nil || set.Fields != nil {
 					t.Fatalf("NewExtensionSet(%q, %d fields) = %#v, %v; want empty set and error", tt.raw, len(accepted), set, err)

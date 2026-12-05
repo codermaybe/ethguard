@@ -34,7 +34,7 @@ func representable(raw []byte) bool {
 // Invariants:
 //  1. Validate must classify every input — a panic is the finding (resource
 //     limits, duplicate keys, trailing data must all surface as errors).
-//  2. If Validate accepts, stdlib json.Valid must agree: the walk must not
+//  2. If Validate accepts, stdlib json.Valid must agree: the gate must not
 //     be more permissive than the authority decoder.
 //  3. If Validate accepts, Decode into any must succeed: the second decode
 //     is supposed to be a formality, never a new rejection surface.

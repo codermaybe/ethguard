@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"strings"
 )
 
 // DecodeJSONString preserves json.Unmarshal's string semantics. A complete,
@@ -73,8 +72,8 @@ func IsJSONNull(value json.RawMessage) bool {
 // (empty or blank) and null both count as absent, so it is the negation of
 // IsJSONNull over present values.
 func PresentNonNull(value json.RawMessage) bool {
-	trimmed := strings.TrimSpace(string(value))
-	return len(trimmed) > 0 && trimmed != "null"
+	trimmed := bytes.TrimSpace(value)
+	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null"))
 }
 
 // JSONValuesEqual compares JSON values structurally. Object ordering is

@@ -286,11 +286,11 @@ func DecodeTransactionInBlock(raw json.RawMessage, blockHash ethapi.Hash, index 
 	if len(bytes.TrimSpace(wire.TransactionIndex)) == 0 || string(bytes.TrimSpace(wire.TransactionIndex)) == "null" {
 		return nil, wrapMalformed("transaction missing index", nil)
 	}
-	canonical, err := normalizeQuantity(wire.TransactionIndex)
+	decimal, err := normalizeQuantity(wire.TransactionIndex)
 	if err != nil {
 		return nil, wrapMalformed("decode transaction index", err)
 	}
-	got, ok := new(big.Int).SetString(canonical, 10)
+	got, ok := new(big.Int).SetString(decimal, 10)
 	if !ok || !got.IsUint64() || got.Uint64() != index {
 		return nil, wrapMalformed("transaction index does not match request", nil)
 	}

@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"strings"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/protocol"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
@@ -19,16 +20,35 @@ func ValidateResponse(req rpc.Request, value json.RawMessage) error {
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return fmt.Errorf("logs: expected an array")
 	}
-	var rows []json.RawMessage
-	if err := json.Unmarshal(trimmed, &rows); err != nil || rows == nil {
+	rows, err := jsonsafe.Parse(trimmed)
+	if err != nil {
+		return fmt.Errorf("log JSON: %w", err)
+	}
+	if rows.Kind() != '[' {
 		return fmt.Errorf("logs: expected an array")
 	}
-	for i, row := range rows {
-		if err := Validate(row); err != nil {
+	if err := rows.Elements(func(i int, row jsonsafe.Value) error {
+		if err := Validate(row.Raw()); err != nil {
 			return fmt.Errorf("logs[%d]: %w", i, err)
 		}
+		return nil
+	}); err != nil {
+		return err
 	}
-	return ValidateRequestBinding(req, rows)
+	binding, err := responseBinding(req)
+	if err != nil {
+		return err
+	}
+	if binding.hash == nil && binding.from == nil && binding.to == nil {
+		return nil
+	}
+	return rows.Elements(func(i int, row jsonsafe.Value) error {
+		fields, err := jsonsafe.ObjectFields(row.Raw())
+		if err != nil {
+			return fmt.Errorf("log %d is malformed: %w", i, err)
+		}
+		return binding.check(i, fields)
+	})
 }
 
 // ValidateRequestBinding ensures logs match the requested hash or block range.
@@ -41,8 +61,8 @@ func ValidateRequestBinding(req rpc.Request, rows []json.RawMessage) error {
 		return nil
 	}
 	for i, row := range rows {
-		var obj map[string]json.RawMessage
-		if err := json.Unmarshal(row, &obj); err != nil && binding.hash == nil {
+		obj, err := jsonsafe.ObjectFields(row)
+		if err != nil && binding.hash == nil {
 			return fmt.Errorf("log %d is malformed: %w", i, err)
 		}
 		if err := binding.check(i, obj); err != nil {

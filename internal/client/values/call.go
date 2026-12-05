@@ -1,7 +1,7 @@
 package values
 
-// The call result's typed projection: a corroborated eth_call decision
-// separates return data from a corroborated revert envelope. The adapter
+// The call result's typed projection separates return data from an accepted
+// eth_call revert envelope. The decision retains its guarantee. The adapter
 // maps the neutral Revert onto its own error type, keeping this package free
 // of adapter error semantics.
 
@@ -15,7 +15,7 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// Revert is one corroborated execution revert's typed carrier: the winning
+// Revert is one accepted execution revert's typed carrier: the selected
 // provider's message and the data field in both its raw JSON form and, when
 // the provider spelled it as hex, its decoded bytes.
 type Revert struct {
@@ -29,7 +29,7 @@ type Revert struct {
 	DataRaw json.RawMessage
 }
 
-// DecodeCallResult separates a corroborated revert envelope from return
+// DecodeCallResult separates an accepted revert envelope from return
 // data. A revert envelope (a JSON object carrying code or message) returns
 // a *Revert with nil bytes; a hex data payload returns the decoded bytes;
 // anything else is a malformed-response failure.
@@ -58,7 +58,7 @@ func DecodeCallResult(raw json.RawMessage) ([]byte, *Revert, error) {
 	return out, nil, nil
 }
 
-// DecodeCallDecision projects one corroborated call decision: a decision
+// DecodeCallDecision projects one accepted call decision: a decision
 // carrying revert context projects the envelope from the revert's own value;
 // a plain decision projects its value through DecodeCallResult.
 func DecodeCallDecision(decision rpc.Decision) ([]byte, *Revert, error) {

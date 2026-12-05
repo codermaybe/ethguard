@@ -27948,5 +27948,5 @@
     "txpool_status": "Not selected for the reviewed public model surface; inventory presence does not imply runtime support."
   },
   "runtimeConsumption": "Not inferred by generation; verified by method consumer contract tests",
-  "generatedSHA256": "bd7923793b001162a53d2ef64949eb3c72db3630796f387f589c4912b78bb56a"
+  "generatedSHA256": "82cba7c7a9c85b81320ebcba39c7bc4775ce7b530e93a60949ea173170b519d1"
 }

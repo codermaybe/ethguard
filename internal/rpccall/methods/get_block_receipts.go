@@ -82,15 +82,14 @@ func blockReceiptsHeight(value string) (string, error) {
 // whole-key compatibility correction applies to this method.
 func getBlockReceiptsSpec() MethodSpec {
 	spec := MethodSpec{
-		Method:       MethodGetBlockReceipts,
-		Workload:     adjudication.WorkloadHeavy,
-		RequestFacts: requestFactsFor(MethodGetBlockReceipts),
-		Resolver:     ResolverStrict,
-		Normalize:    normalizeBlockReceiptList,
-		KeySource:    adjudication.RuleKeyCanonicalBytes,
-		CompareKind:  adjudication.RuleCompareMethodSpecific,
-		Reference:    ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{0}, EIP1898: true},
-		Pending:      PendingSpec{Mode: PendingRefuse, Pos: 0},
+		Method:      MethodGetBlockReceipts,
+		Workload:    adjudication.WorkloadHeavy,
+		Resolver:    ResolverStrict,
+		Normalize:   normalizeBlockReceiptList,
+		KeySource:   adjudication.RuleKeyCanonicalBytes,
+		CompareKind: adjudication.RuleCompareMethodSpecific,
+		Reference:   ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{0}, EIP1898: true},
+		Pending:     PendingSpec{Mode: PendingRefuse, Pos: 0},
 		Prepare: func(ctx context.Context, req rpc.Request) (rpc.Request, error) {
 			return req, validateBlockReceiptsRequest(ctx, req)
 		},

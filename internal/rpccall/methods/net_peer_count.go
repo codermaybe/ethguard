@@ -6,9 +6,8 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 )
 
-// MethodPeerCount is the JSON-RPC method spelling this file owns. Note the
-// namespace: this is a net_ method, corroborated like any other registered
-// method.
+// MethodPeerCount is the JSON-RPC method spelling for one source's peer count.
+// The result is node-local and makes no cross-source agreement claim.
 const MethodPeerCount = "net_peerCount"
 
 // peerCountSpec is the method's compiled contract: folded-quantity sampling
@@ -17,13 +16,12 @@ const MethodPeerCount = "net_peerCount"
 // method.
 func peerCountSpec() MethodSpec {
 	return MethodSpec{
-		Method:       MethodPeerCount,
-		Workload:     adjudication.WorkloadSmall,
-		RequestFacts: requestFactsFor(MethodPeerCount),
-		Resolver:     ResolverLocal,
-		Normalize:    standardQuantityResult(ethapi.NewPeerCountResult, codec.FoldPeerQuantity),
-		Encode:       standardQuantityEncoding(ethapi.NewPeerCountResult, codec.FoldPeerQuantity),
-		CompareKind:  adjudication.RuleCompareQuantity,
+		Method:      MethodPeerCount,
+		Workload:    adjudication.WorkloadSmall,
+		Resolver:    ResolverLocal,
+		Normalize:   standardQuantityResult(ethapi.NewPeerCountResult, codec.FoldPeerQuantity),
+		Encode:      standardQuantityEncoding(ethapi.NewPeerCountResult, codec.FoldPeerQuantity),
+		CompareKind: adjudication.RuleCompareQuantity,
 	}
 }
 

@@ -89,7 +89,7 @@ func statusError(err error) (out ErrorSummary) {
 	switch {
 	case errors.Is(err, ErrReorgDetected):
 		out.Code = "reorg"
-	case errors.Is(err, sub.ErrMemoryBudget):
+	case errors.Is(err, sub.ErrMemoryBudget), errors.Is(err, rpc.ErrMemoryBudget):
 		out.Code = "memory_budget"
 	case errors.Is(err, ErrPoolClosed):
 		out.Code = "pool_closed"

@@ -20,16 +20,15 @@ const MethodCreateAccessList = "eth_createAccessList"
 // spelling; no whole-key compatibility correction applies to this method.
 func createAccessListSpec() MethodSpec {
 	return MethodSpec{
-		Method:       MethodCreateAccessList,
-		Workload:     adjudication.WorkloadDynamic,
-		RequestFacts: requestFactsFor(MethodCreateAccessList),
-		Resolver:     ResolverStrict,
-		Normalize:    normalizeAccessList,
-		Encode:       accesslist.Encode,
-		KeySource:    adjudication.RuleKeyCanonicalBytes,
-		CompareKind:  adjudication.RuleCompareMethodSpecific,
-		Reference:    ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true},
-		Pending:      PendingSpec{Mode: PendingObserve, Pos: 1},
+		Method:      MethodCreateAccessList,
+		Workload:    adjudication.WorkloadDynamic,
+		Resolver:    ResolverStrict,
+		Normalize:   normalizeAccessList,
+		Encode:      accesslist.Encode,
+		KeySource:   adjudication.RuleKeyCanonicalBytes,
+		CompareKind: adjudication.RuleCompareMethodSpecific,
+		Reference:   ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true},
+		Pending:     PendingSpec{Mode: PendingObserve, Pos: 1},
 	}
 }
 

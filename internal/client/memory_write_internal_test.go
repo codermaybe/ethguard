@@ -114,7 +114,7 @@ func TestWriteMemoryHTTPPreservesDecisionsAndEvidence(t *testing.T) {
 }
 
 func TestWriteMemoryAdmissionRejectsBeforeEncoding(t *testing.T) {
-	for _, reason := range []string{"capacity", "minimum", "foreign collector", "closed"} {
+	for _, reason := range []string{"capacity", "minimum", "foreign capture", "closed"} {
 		t.Run(reason, func(t *testing.T) {
 			nodes := clientRawNodes(t, 3)
 			policy, amount := clientRawMemoryPolicy(t, 3, 1, false)
@@ -126,9 +126,9 @@ func TestWriteMemoryAdmissionRejectsBeforeEncoding(t *testing.T) {
 			}
 			c := clientRawOpen(t, nodes, policy, nil)
 			ctx, capture := evidenceContext(t, t.Context())
-			foreign := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1024})
-			if reason == "foreign collector" {
-				ctx = sourcecapture.WithCollector(ctx, foreign)
+			foreign := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1024})
+			if reason == "foreign capture" {
+				ctx = sourcecapture.WithCapture(ctx, foreign)
 			}
 			if reason == "closed" {
 				c.Close()
@@ -136,7 +136,7 @@ func TestWriteMemoryAdmissionRejectsBeforeEncoding(t *testing.T) {
 			tx := &countingBinaryTransaction{raw: []byte{1}}
 			result, err := c.SendTransaction(ctx, tx)
 			want := rpc.ErrMemoryBudget
-			if reason == "foreign collector" {
+			if reason == "foreign capture" {
 				want = rpc.ErrInvalidRequest
 			}
 			if reason == "closed" {
@@ -145,7 +145,7 @@ func TestWriteMemoryAdmissionRejectsBeforeEncoding(t *testing.T) {
 			if !errors.Is(err, want) || tx.calls != 0 || result.SourceEvidence != nil || c.runtime.CallMemoryUsage().PeakReservedBytes != 0 || !reflect.DeepEqual(evidenceCapture(t, capture), result) {
 				t.Fatalf("%s rejection prepared work: %+v / %v", reason, result, err)
 			}
-			if reason == "capacity" || reason == "minimum" || reason == "foreign collector" {
+			if reason == "capacity" || reason == "minimum" || reason == "foreign capture" {
 				if result.Decision != nil || result.WriteDecision == nil || result.WriteDecision.Status != rpc.WriteUnknown || result.WriteDecision.SubmittedHash != "" || result.WriteDecision.Hash != "" || result.WriteDecision.Adjudication.Basis != 3 || result.WriteDecision.Adjudication.Required != 2 {
 					t.Fatal("write entrance published read or submission facts")
 				}
@@ -159,7 +159,7 @@ func TestWriteMemoryAdmissionRejectsBeforeEncoding(t *testing.T) {
 				}
 			}
 			if foreign.Snapshot().Dropped != 0 || len(foreign.Snapshot().Raw) != 0 {
-				t.Fatal("foreign collector used")
+				t.Fatal("foreign capture used")
 			}
 			if reason == "capacity" && policy.CapacityBytes != policy.BaselineBytes+policy.EvidenceBytes+amount-1 {
 				t.Fatal("fixture is not cap-1")

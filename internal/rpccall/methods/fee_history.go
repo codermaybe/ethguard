@@ -5,10 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"math/big"
 	"reflect"
 	"strconv"
-	"strings"
 
 	"github.com/codermaybe/ethguard/internal/ethobject/feehistory"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
@@ -27,7 +25,7 @@ func feeHistorySpec() MethodSpec {
 	spec := MethodSpec{
 		Method:           MethodFeeHistory,
 		Workload:         adjudication.WorkloadHeavy,
-		RequestFacts:     requestFactsFor(MethodFeeHistory),
+		RequestFacts:     feeHistoryRequestFacts,
 		Resolver:         ResolverStrict,
 		Normalize:        normalizeFeeHistory,
 		ProcessCanonical: processFeeHistory,
@@ -87,59 +85,6 @@ func validateFeeHistoryRequest(req rpc.Request) error {
 	return nil
 }
 
-// requestQuantity accepts both JSON-shaped strings and the typed values used
-// by the root FeeHistory method. Keeping this conversion in the policy means
-// typed and raw callers receive identical validation before fan-out.
-func requestQuantity(value any, allowTag bool) (uint64, error) {
-	switch v := value.(type) {
-	case string:
-		if allowTag && (strings.EqualFold(v, "latest") || strings.EqualFold(v, "safe") || strings.EqualFold(v, "finalized") || strings.EqualFold(v, "pending")) {
-			return 1, nil
-		}
-		if len(v) < 3 || !strings.HasPrefix(v, "0x") {
-			return 0, fmt.Errorf("invalid quantity")
-		}
-		n, ok := new(big.Int).SetString(v[2:], 16)
-		if !ok || n.Sign() < 0 || !n.IsUint64() {
-			return 0, fmt.Errorf("invalid quantity")
-		}
-		return n.Uint64(), nil
-	case uint64:
-		return v, nil
-	case uint:
-		return uint64(v), nil
-	case uint32:
-		return uint64(v), nil
-	case uint16:
-		return uint64(v), nil
-	case uint8:
-		return uint64(v), nil
-	case int:
-		if v < 0 {
-			return 0, fmt.Errorf("negative quantity")
-		}
-		return uint64(v), nil
-	case int64:
-		if v < 0 {
-			return 0, fmt.Errorf("negative quantity")
-		}
-		return uint64(v), nil
-	case *big.Int:
-		if v == nil || v.Sign() < 0 || !v.IsUint64() {
-			return 0, fmt.Errorf("invalid quantity")
-		}
-		return v.Uint64(), nil
-	case json.Number:
-		n, err := strconv.ParseUint(string(v), 10, 64)
-		if err != nil {
-			return 0, fmt.Errorf("invalid quantity")
-		}
-		return n, nil
-	default:
-		return 0, fmt.Errorf("unsupported quantity type %T", value)
-	}
-}
-
 func requestPercentiles(value any) ([]float64, error) {
 	if value == nil {
 		return nil, nil
@@ -182,4 +127,29 @@ func requestPercentiles(value any) ([]float64, error) {
 
 func normalizeFeeHistory(value json.RawMessage) (string, error) {
 	return feehistory.Normalize(value)
+}
+
+// feeHistoryRequestFacts bounds the response matrix and the same-source
+// reference walk implied by the requested block count.
+func feeHistoryRequestFacts(req rpc.Request) (adjudication.WorkloadFacts, error) {
+	var facts adjudication.WorkloadFacts
+	if len(req.Params) == 0 {
+		return facts, nil
+	}
+	count, err := requestQuantity(req.Params[0], false)
+	if err != nil {
+		return facts, err
+	}
+	columns := uint64(2)
+	if len(req.Params) > 2 {
+		value := reflect.ValueOf(req.Params[2])
+		if value.IsValid() && (value.Kind() == reflect.Array || value.Kind() == reflect.Slice) {
+			columns += uint64(value.Len())
+		}
+	}
+	if count > math.MaxUint64/columns {
+		return facts, workloadShapeError()
+	}
+	facts.Items, facts.Dependencies = count*columns, count
+	return facts, nil
 }

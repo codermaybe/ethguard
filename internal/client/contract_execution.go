@@ -15,11 +15,10 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// CallContract returns the fleet-corroborated result of executing msg at
-// blockNumber; nil pins the moving tag to the currently corroborated reference.
-// A fleet-corroborated revert is an observation, not a pipeline failure: it is
-// returned as a *RevertError carrying the revert context, while the
-// corroboration claim stays on the decision evidence.
+// CallContract returns the result of executing msg at blockNumber; nil uses
+// the method's moving-reference rules. An accepted execution revert returns
+// a *RevertError carrying its context. CallResult.Decision.Status records the
+// guarantee, including source-local pending results and single-source forwarding.
 func (c *Client) CallContract(ctx context.Context, msg ethapi.CallMsg, blockNumber *big.Int) ([]byte, CallResult, error) {
 	return nativeRead(c, ctx, methods.MethodCall, []any{msg, blockNumber}, func(e *execution) ([]byte, CallResult, error) {
 		return e.callContractExec(msg, blockNumber)
@@ -98,11 +97,10 @@ func (e *execution) pendingCallContractExec(msg ethapi.CallMsg) ([]byte, CallRes
 	return data, CallResult{Decision: decisionOf(decision)}, err
 }
 
-// RevertError reports a fleet-corroborated execution revert of an eth_call.
-// The corroborated observation is the data-aware comparison key (missing,
-// null, empty, hex, or raw JSON). Message is the winning provider's own
-// context and is carried separately from Decision.Value. None of the
-// classified pipeline sentinels apply.
+// RevertError reports an accepted eth_call execution revert and preserves its
+// data presence and representation. The message is the selected provider's
+// context. The error makes no cross-source agreement claim; that guarantee
+// belongs to CallResult.Decision.Status.
 type RevertError struct {
 	message string
 	// Data is set only when the provider data is a hex string. Missing and
@@ -116,9 +114,9 @@ type RevertError struct {
 
 func (e *RevertError) Error() string {
 	if len(e.Data) > 0 {
-		return fmt.Sprintf("ethguard: call reverted (corroborated observation): %s: 0x%x", e.message, e.Data)
+		return fmt.Sprintf("ethguard: call reverted: %s: 0x%x", e.message, e.Data)
 	}
-	return fmt.Sprintf("ethguard: call reverted (corroborated observation): %s", e.message)
+	return fmt.Sprintf("ethguard: call reverted: %s", e.message)
 }
 
 // ErrorData makes RevertError compatible with go-ethereum's rpc.DataError.
@@ -149,7 +147,7 @@ func (e *RevertError) ErrorData() interface{} {
 	return nil
 }
 
-// decodeCallDecision projects the corroborated call decision through the
+// decodeCallDecision projects the accepted call decision through the
 // typed decoder and maps the neutral revert carrier onto the facade's own
 // error type. internal/client/values owns no facade error semantics.
 func decodeCallDecision(decision rpc.Decision) ([]byte, error) {

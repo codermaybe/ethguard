@@ -284,14 +284,14 @@ func receiptRouteAggregate(t *testing.T, plan adjudication.ReadPlan, members []p
 	recorder := &captureRecorder{}
 	opts := []Option{WithRecorder(recorder), WithPlans(map[string]adjudication.ReadPlan{req.Method: plan}), WithProjectors(map[string]adjudication.ObservationProjector{methods.ProjectorReceipt: receiptRouteProjector(t)})}
 	agg := New(p, shared, append(opts, options...)...)
-	collector := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1 << 20})
-	ctx := sourcecapture.WithCollector(context.Background(), collector)
+	sourceCapture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
+	ctx := sourcecapture.WithCapture(context.Background(), sourceCapture)
 	decision, err := agg.Aggregate(ctx, req)
 	if event := oneEvent(t, recorder); event.Faults != len(decision.Faults) {
 		t.Fatalf("event faults = %d, decision faults = %d", event.Faults, len(decision.Faults))
 	}
 	run := receiptRouteRun{decision: decision, err: err, health: map[string]receiptRouteHealth{}}
-	run.raw = collector.Snapshot().Raw
+	run.raw = sourceCapture.Snapshot().Raw
 	for _, src := range p.VotingMembers() {
 		h := src.Health()
 		lastError := ""

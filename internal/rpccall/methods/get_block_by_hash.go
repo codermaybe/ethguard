@@ -19,7 +19,7 @@ func getBlockByHashSpec() MethodSpec {
 	return MethodSpec{
 		Method:                 MethodGetBlockByHash,
 		Workload:               adjudication.WorkloadHeavy,
-		RequestFacts:           requestFactsFor(MethodGetBlockByHash),
+		RequestFacts:           blockRequestFacts,
 		Resolver:               ResolverStrict,
 		Normalize:              normalizeBlockIdentity,
 		ProcessCanonical:       processBlockByHash,

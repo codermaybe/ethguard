@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math/big"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/codermaybe/ethguard"
@@ -71,6 +72,9 @@ func TestCallRevertForwardedPublicDelivery(t *testing.T) {
 				var revert *ethguard.RevertError
 				if !errors.As(err, &revert) || !errors.Is(result.Err, err) || data != nil {
 					t.Fatalf("typed revert = %x / %v / %v, want RevertError", data, err, result.Err)
+				}
+				if strings.Contains(err.Error(), "corroborated") {
+					t.Fatalf("forwarded revert claims cross-source agreement: %v", err)
 				}
 				checkDecision(t, result.Decision)
 				if !reflect.DeepEqual(revert.Data, tc.wantData) || string(revert.DataRaw) != tc.data {

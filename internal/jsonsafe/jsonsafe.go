@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 )
 
 const (
@@ -32,35 +33,36 @@ func Validate(raw []byte) error {
 	if int64(len(raw)) > MaxBodyBytes {
 		return ErrTooLarge
 	}
-	// A valid root scalar cannot contain object keys or nested containers.
-	// Keep syntax and early rejection with the standard library, and preserve
-	// the original decoder's error type, details, and ordering on any failure.
-	for _, c := range raw {
-		if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
-			continue
-		}
-		switch c {
-		case '"', '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 't', 'f', 'n':
-			if json.Valid(raw) {
-				return nil
-			}
-		}
-		break
+	// The standard library owns syntax. Valid input only needs borrowed spans
+	// and per-object key sets for our structural checks, never a token string
+	// for each payload or a decoded tree.
+	if json.Valid(raw) {
+		return validateValueLimits(valueView(bytes.TrimSpace(raw)), 0)
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	if err := walk(decoder, 0); err != nil {
-		return err
+	if len(bytes.Trim(raw, " \t\r\n")) == 0 {
+		return io.EOF
 	}
-	var extra any
-	if err := decoder.Decode(&extra); err != io.EOF {
-		if err == nil {
-			return ErrTrailingData
-		}
-		return fmt.Errorf("%w: %v", ErrTrailingData, err)
+	// Unmarshal checks the complete syntax before invoking the receiver. Unlike
+	// Decoder.Token, it never grows a read buffer or decodes a large string just
+	// to discover an invalid suffix. Syntax errors deliberately precede key and
+	// depth checks on malformed documents; those constraints apply to valid JSON.
+	var discarded discardedJSON
+	err := json.Unmarshal(raw, &discarded)
+	var syntax *json.SyntaxError
+	if errors.As(err, &syntax) && syntax.Offset > 0 && syntax.Offset <= int64(len(raw)) &&
+		strings.HasSuffix(syntax.Error(), "after top-level value") && json.Valid(raw[:syntax.Offset-1]) {
+		// The scanner's context distinguishes trailing input from an unfinished
+		// number such as 1e: that error's prefix can also be a complete JSON value.
+		return fmt.Errorf("%w: %w", ErrTrailingData, err)
 	}
-	return nil
+	return err
 }
+
+// discardedJSON provides a syntax-only standard-library destination. It owns
+// no decoded content and cannot retain the input even if handed valid JSON.
+type discardedJSON struct{}
+
+func (*discardedJSON) UnmarshalJSON([]byte) error { return nil }
 
 // Decode validates raw and then decodes it into dst. The second decode is
 // intentional: the standard library's type handling remains authoritative,
@@ -70,58 +72,4 @@ func Decode(raw []byte, dst any) error {
 		return err
 	}
 	return json.Unmarshal(raw, dst)
-}
-
-func walk(decoder *json.Decoder, depth int) error {
-	token, err := decoder.Token()
-	if err != nil {
-		return err
-	}
-	switch delimiter := token.(type) {
-	case json.Delim:
-		switch delimiter {
-		case '{':
-			if depth >= MaxNestingDepth {
-				return ErrTooDeep
-			}
-			seen := make(map[string]struct{})
-			for decoder.More() {
-				key, err := decoder.Token()
-				if err != nil {
-					return err
-				}
-				name, ok := key.(string)
-				if !ok {
-					return errors.New("jsonsafe: object key is not a string")
-				}
-				if _, exists := seen[name]; exists {
-					return fmt.Errorf("%w: %q", ErrDuplicateKey, name)
-				}
-				seen[name] = struct{}{}
-				if len(seen) > MaxObjectKeys {
-					return ErrTooManyKeys
-				}
-				if err := walk(decoder, depth+1); err != nil {
-					return err
-				}
-			}
-			_, err = decoder.Token()
-			return err
-		case '[':
-			if depth >= MaxNestingDepth {
-				return ErrTooDeep
-			}
-			for decoder.More() {
-				if err := walk(decoder, depth+1); err != nil {
-					return err
-				}
-			}
-			_, err = decoder.Token()
-			return err
-		default:
-			return errors.New("jsonsafe: unexpected closing delimiter")
-		}
-	default:
-		return nil
-	}
 }

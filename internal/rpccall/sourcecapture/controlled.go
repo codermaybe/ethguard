@@ -10,14 +10,14 @@ import (
 
 // ControlledWorksetBytes declares the optional evidence work of one root.
 // U bounds retained body/metadata bytes under the existing retention rules.
-// Three U cover collector, Snapshot and capture delivery simultaneously;
+// Three U cover capture, Snapshot and capture delivery simultaneously;
 // immutable strings are conservatively counted in all three generations.
-// B covers both fixed collector arrays and two exact-length delivery arrays.
+// B covers both fixed capture arrays and two exact-length delivery arrays.
 // The factor two allows clone capacity and allocation-size rounding; 64*J
 // plus 64KiB allows one locked bounded scanner/key decoder/JSON validator.
 // These are explicit experimental allowances, pending R9/V2 calibration,
 // not a bound on Go allocator internals, uncollected garbage or process RSS.
-// The fixed collector shell and zero-retention counters belong to root A.
+// The fixed capture shell and zero-retention counters belong to root A.
 func ControlledWorksetBytes(cfg Config) (uint64, error) {
 	return ControlledWorksetBytesForGenerations(cfg, 3)
 }
@@ -58,10 +58,10 @@ func ControlledWorksetBytesForGenerations(cfg Config, generations uint8) (uint64
 	return amount, nil
 }
 
-// NewControlledCollector constructs only the fixed root-owned shell. The
+// NewControlled constructs only the fixed root-owned shell. The
 // caller must validate cfg and attempt E exactly once before selecting retain.
-// This constructor does not itself authorize a collector for any runtime root.
-func NewControlledCollector(cfg Config, retain bool) *Capture {
+// This constructor does not itself authorize a capture for any runtime root.
+func NewControlled(cfg Config, retain bool) *Capture {
 	c := &Capture{evidence: rpc.SourceEvidence{Limit: cfg.BudgetBytes}, controlled: true}
 	if retain && cfg.BudgetBytes > 0 {
 		c.retainLimit = cfg.BudgetBytes

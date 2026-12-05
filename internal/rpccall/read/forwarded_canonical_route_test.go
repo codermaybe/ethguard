@@ -87,9 +87,9 @@ func forwardedCanonicalAggregate(t *testing.T, ctx context.Context, plan adjudic
 		projector = &recordingEvaluationProjector{delegate: delegate}
 		opts = append(opts, WithProjectors(map[string]adjudication.ObservationProjector{plan.ProjectorID: projector}))
 	}
-	collector := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1 << 20})
+	sourceCapture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
 	if capture {
-		ctx = sourcecapture.WithCollector(ctx, collector)
+		ctx = sourcecapture.WithCapture(ctx, sourceCapture)
 	}
 	d, err := New(p, shared, opts...).Aggregate(ctx, req)
 	if projector != nil && projector.calls != 0 {
@@ -103,7 +103,7 @@ func forwardedCanonicalAggregate(t *testing.T, ctx context.Context, plan adjudic
 	for i := range event.Attempts {
 		event.Attempts[i].RTT = 0
 	}
-	run := forwardedCanonicalRun{receiptRouteRun: receiptRouteRun{decision: d, err: err, raw: collector.Snapshot().Raw, health: map[string]receiptRouteHealth{}}, event: event}
+	run := forwardedCanonicalRun{receiptRouteRun: receiptRouteRun{decision: d, err: err, raw: sourceCapture.Snapshot().Raw, health: map[string]receiptRouteHealth{}}, event: event}
 	for _, src := range p.VotingMembers() {
 		h := src.Health()
 		lastError := ""

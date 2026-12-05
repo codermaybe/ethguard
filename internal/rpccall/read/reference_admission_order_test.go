@@ -48,8 +48,8 @@ func TestSerialBindingCallerCancellationJoinsDependency(t *testing.T) {
 	const method = methods.MethodGetTransactionReceipt
 	nodes, p := probeNodes(t, "0x1", 3)
 	_, hash := frozenAdmissionBlock(t, "valid")
-	capture := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1 << 20})
-	ctx, cancel := context.WithCancel(sourcecapture.WithCollector(t.Context(), capture))
+	capture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
+	ctx, cancel := context.WithCancel(sourcecapture.WithCapture(t.Context(), capture))
 	defer cancel()
 	var started, exited atomic.Int32
 	for _, node := range nodes {

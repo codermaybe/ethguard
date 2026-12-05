@@ -18,7 +18,7 @@ import (
 // generic Call — passes through here exactly once. The entry owns the facts
 // that must be identical across all of them: the capture is bound atomically
 // before any validation, the operation's context merges the caller's context
-// with the owner lifecycle, the per-call material collector is created only
+// with the owner lifecycle, the per-call material capture is created only
 // for a call with a consumer, the closed gate rejects new work before any
 // network contact, and the completion result is published exactly once at
 // the outermost layer. Internal sub-operations call shared private
@@ -46,9 +46,9 @@ type execution struct {
 	// must publish the completion result. A losing operation runs its
 	// normal business contract and only skips publication.
 	publishable bool
-	// collector is this call's material collector; nil when collection is
+	// sourceCapture retains this call's source material; nil when collection is
 	// off (no explicit per-call material configuration).
-	collector *sourcecapture.Capture
+	sourceCapture *sourcecapture.Capture
 }
 
 // begin binds the capture before validation and starts the total deadline.
@@ -101,7 +101,7 @@ func (e *execution) attachOwner() {
 // entry/owner/A lifecycle; capture binding, evidence and delivery stay with
 // the calling surface. e.ctx already carries the original total deadline.
 func (e *execution) admitRoot(ctx context.Context, entry runtime.CallEntry, method string) (rpc.Decision, error) {
-	if sourcecapture.CollectorFromContext(ctx) != nil {
+	if sourcecapture.FromContext(ctx) != nil {
 		entry = runtime.CallEntryUnsupported
 	}
 	reservation, decision, err := e.client.runtime.BeginCallEntry(e.ctx, entry, method)
@@ -125,8 +125,8 @@ func (e *execution) collectMaterial(ctx context.Context) {
 	// A native operation always publishes its explicit result.
 	if cfg, ok := sourcecapture.ConfigFromContext(ctx); ok {
 		e.tracking.collect(cfg)
-		e.collector = sourcecapture.NewCollector(cfg)
-		e.ctx = sourcecapture.WithCollector(e.ctx, e.collector)
+		e.sourceCapture = sourcecapture.New(cfg)
+		e.ctx = sourcecapture.WithCapture(e.ctx, e.sourceCapture)
 	}
 }
 
@@ -138,8 +138,8 @@ func (e *execution) done() {
 	}
 	if e.reservation != nil || e.tracking != nil {
 		// All producers have exited and the delivered snapshots are independent.
-		// Drop the private collector/context references before refunding E.
-		e.collector, e.ctx, e.cancel = nil, nil, nil
+		// Drop the private capture/context references before refunding E.
+		e.sourceCapture, e.ctx, e.cancel = nil, nil, nil
 	}
 	e.reservation.Release()
 	e.tracking.done()
@@ -161,8 +161,8 @@ func (e *execution) closedGate() (CallResult, error) {
 // written. The completed result comes back so the caller returns the same
 // delivery it published.
 func (e *execution) finish(result CallResult) CallResult {
-	if e.collector != nil {
-		snapshot := e.collector.Snapshot()
+	if e.sourceCapture != nil {
+		snapshot := e.sourceCapture.Snapshot()
 		result.SourceEvidence = &snapshot
 	}
 	if e.publishable {
@@ -257,7 +257,7 @@ func nativeReadPair[A, B any](c *Client, ctx context.Context, method string, ori
 }
 
 // executeOperation is the one public root. The explicit internal experiment
-// admits the complete working set before the body or material collector can
+// admits the complete working set before the body or material capture can
 // allocate. Ordinary mode uses the same root and its existing delivery rules.
 func executeOperation[V any](c *Client, ctx context.Context, entry runtime.CallEntry, method string, body func(*execution) (V, CallResult, error)) (V, CallResult, error) {
 	if c.subscriptionAdapter != nil {
@@ -295,14 +295,14 @@ func executeOperation[V any](c *Client, ctx context.Context, entry runtime.CallE
 			return zero, result, err
 		}
 		if cfg, enabled := sourcecapture.ConfigFromContext(ctx); enabled {
-			collector, err := e.reservation.PrepareEvidence(e.ctx, cfg)
+			sourceCapture, err := e.reservation.PrepareEvidence(e.ctx, cfg)
 			if err != nil {
 				var zero V
 				err = mapLifecycleError(e.ctx, err)
 				return zero, e.finish(CallResult{Err: err}), err
 			}
-			e.collector = collector
-			e.ctx = sourcecapture.WithCollector(e.ctx, collector)
+			e.sourceCapture = sourceCapture
+			e.ctx = sourcecapture.WithCapture(e.ctx, sourceCapture)
 		}
 	}
 	value, result, err := body(e)
@@ -355,8 +355,8 @@ func (e *execution) prepareDeliveryFor(result CallResult, audit bool) preparedDe
 		panic(err)
 	}
 	defer release()
-	if e.collector != nil {
-		snapshot := e.collector.Snapshot()
+	if e.sourceCapture != nil {
+		snapshot := e.sourceCapture.Snapshot()
 		result.SourceEvidence = &snapshot
 	}
 	prepared := preparedDelivery{direct: result}

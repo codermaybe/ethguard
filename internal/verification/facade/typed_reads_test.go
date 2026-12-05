@@ -904,7 +904,7 @@ func TestTypedCallContractCorroboratesResultsAndMapsReverts(t *testing.T) {
 	for _, node := range nodes {
 		node.Fail("eth_call", -32000, "execution reverted: no funds")
 	}
-	_, _, err = adapter.CallContract(ctx, ethapitest.Call(msg), nil)
+	_, result, err := adapter.CallContract(ctx, ethapitest.Call(msg), nil)
 	var revert *ethguard.RevertError
 	if !errors.As(err, &revert) {
 		t.Fatalf("expected RevertError, got %v", err)
@@ -912,8 +912,11 @@ func TestTypedCallContractCorroboratesResultsAndMapsReverts(t *testing.T) {
 	if !strings.Contains(err.Error(), "execution reverted: no funds") {
 		t.Fatalf("unexpected revert error %q", err)
 	}
-	if !strings.Contains(err.Error(), "corroborated observation") {
-		t.Fatalf("revert error should state its standing: %v", err)
+	if result.Decision == nil || result.Decision.Status != rpc.Corroborated {
+		t.Fatalf("revert guarantee must remain on the decision: %+v", result.Decision)
+	}
+	if strings.Contains(err.Error(), "corroborated") {
+		t.Fatalf("revert error must leave the guarantee on the decision: %v", err)
 	}
 }
 

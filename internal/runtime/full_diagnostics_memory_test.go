@@ -78,7 +78,6 @@ func TestFullDiagnosticsMemoryConstructionModeAndDeclaration(t *testing.T) {
 		},
 		"path overflow":           func(p *CallMemoryPolicy, _ *bool) { p.Small.Limits.FieldAggregation.MaxPathBytes = math.MaxUint64 },
 		"source backing overflow": func(p *CallMemoryPolicy, _ *bool) { p.Heavy.Limits.FieldAggregation.MaxSourceRefs = math.MaxUint64 },
-		"legacy quantity":         func(p *CallMemoryPolicy, _ *bool) { p.Small = Workset{}; p.Quantity = callMemoryTestPolicy(3).Quantity },
 	} {
 		t.Run(name, func(t *testing.T) {
 			policy := fullMemoryPolicy(t, 3)
@@ -112,7 +111,7 @@ func TestFullDiagnosticsMemoryConstructionModeAndDeclaration(t *testing.T) {
 func TestFullDiagnosticsMemoryAmountIncludesCompositeAndCheckedSum(t *testing.T) {
 	policy := fullMemoryPolicy(t, 3)
 	work := policy.Heavy
-	base, err := quantityWorksetBytes(QuantityWorkset{FixedBytes: work.FixedBytes, PerMemberBytes: work.PerMemberBytes}, 3)
+	base, err := baseWorksetBytes(work.FixedBytes, work.PerMemberBytes, 3)
 	if err != nil {
 		t.Fatal(err)
 	}

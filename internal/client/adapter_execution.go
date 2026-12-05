@@ -148,7 +148,7 @@ func (c *Client) TryAdapterOperation(ctx context.Context, declaration adapterbri
 			e.done()
 		}
 	}()
-	if sourcecapture.CollectorFromContext(ctx) != nil {
+	if sourcecapture.FromContext(ctx) != nil {
 		out.AdapterErr = errAdapterOperation
 		observeResult(CallResult{})
 		return out
@@ -338,13 +338,13 @@ func executeAdapterNative[V any](c *Client, ctx context.Context, entry runtime.C
 	e := a.e
 	e.bindCapture(a.caller)
 	if cfg, enabled := sourcecapture.ConfigFromContext(a.caller); enabled {
-		collector, evidenceErr := e.reservation.PrepareEvidence(e.ctx, cfg)
+		sourceCapture, evidenceErr := e.reservation.PrepareEvidence(e.ctx, cfg)
 		if evidenceErr != nil {
 			err = mapLifecycleError(e.ctx, evidenceErr)
 			return value, CallResult{Err: err}, err
 		}
-		e.collector = collector
-		e.ctx = sourcecapture.WithCollector(e.ctx, collector)
+		e.sourceCapture = sourceCapture
+		e.ctx = sourcecapture.WithCapture(e.ctx, sourceCapture)
 	}
 	return body(e)
 }

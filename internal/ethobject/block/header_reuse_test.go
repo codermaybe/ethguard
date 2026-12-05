@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -95,7 +96,16 @@ func TestBlockHeaderReusePreservesPublicEncoding(t *testing.T) {
 			before := bytes.Clone(input)
 			want, wantErr := frozenBlockEncode(input)
 			got, gotErr := Encode(input)
-			if !bytes.Equal(got, want) || !reflect.DeepEqual(gotErr, wantErr) {
+			// Borrowed traversal validates the complete source before indexing.
+			// Invalid JSON now reports its safety error before any shape checks.
+			if safeErr := jsonsafe.Validate(input); safeErr != nil {
+				if gotErr == nil || got != nil {
+					t.Fatalf("unsafe source accepted: %s, %v", got, gotErr)
+				}
+				if errors.Is(safeErr, jsonsafe.ErrDuplicateKey) && !errors.Is(gotErr, jsonsafe.ErrDuplicateKey) {
+					t.Fatalf("lost duplicate key error: %v", gotErr)
+				}
+			} else if !bytes.Equal(got, want) || (gotErr == nil) != (wantErr == nil) || (gotErr != nil && string(input) != "[]" && !reflect.DeepEqual(gotErr, wantErr)) {
 				t.Fatalf("got %s, %v; want %s, %v", got, gotErr, want, wantErr)
 			}
 			if !bytes.Equal(input, before) {

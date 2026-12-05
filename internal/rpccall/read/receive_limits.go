@@ -11,8 +11,9 @@ import (
 )
 
 // ReceiveLimits is the root owner's immutable receive ceiling for one call.
-// Business and identity ceilings must be positive for a bounded call. The zero value preserves
-// ordinary execution. These limits are not proof of resource admission.
+// A bounded call declares its request limits, response ceilings and retained
+// response limit. The zero value preserves ordinary execution. These limits
+// are not proof of resource admission.
 type ReceiveLimits struct {
 	Request                 adjudication.RequestLimits
 	FieldAggregation        adjudication.FieldAggregationLimits
@@ -23,10 +24,10 @@ type ReceiveLimits struct {
 	// MaxRetainedResponseBytes bounds the conservative cumulative successful
 	// chunks of one source-local composite read. Zero keeps ordinary behavior.
 	MaxRetainedResponseBytes int64
-	// EvidenceCollector is the exact collector declared by consumeCall for
+	// EvidenceCapture is the exact capture declared by consumeCall for
 	// this root, including zero-retention shells. A context pointer alone is
 	// not admission. Direct internal Aggregator callers own their declaration.
-	EvidenceCollector *sourcecapture.Capture
+	EvidenceCapture *sourcecapture.Capture
 }
 
 // checkFullDiagnosticsDeclaration runs before voting-basis capture. A root
@@ -101,11 +102,10 @@ func (a *Aggregator) checkReceiveLimits(state *invocationState, req rpc.Request)
 		return err
 	}
 	switch state.plan.Workload {
-	case adjudication.WorkloadQuantityNoParams:
-		if len(req.Params) != 0 {
-			return fmt.Errorf("rpc: quantity workload requires no parameters: %w", rpc.ErrInvalidRequest)
-		}
 	case adjudication.WorkloadSmall, adjudication.WorkloadDynamic, adjudication.WorkloadHeavy:
+		if err := state.limits.Request.Validate(); err != nil {
+			return err
+		}
 		if state.limits.MaxRetainedResponseBytes <= 0 {
 			return fmt.Errorf("rpc: declared workload requires a retained-response ceiling: %w", rpc.ErrInvalidRequest)
 		}

@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
+	"reflect"
 	"strings"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
@@ -26,7 +28,7 @@ func getLogsSpec() MethodSpec {
 	spec := MethodSpec{
 		Method:                 MethodGetLogs,
 		Workload:               adjudication.WorkloadHeavy,
-		RequestFacts:           requestFactsFor(MethodGetLogs),
+		RequestFacts:           logsRequestFacts,
 		Resolver:               ResolverStrict,
 		Normalize:              normalizeLogs,
 		ProcessCanonical:       processLogs,
@@ -205,4 +207,105 @@ func normalizeLogs(value json.RawMessage) (string, error) {
 // allow an incomplete response to become a valid vote.
 func validateLogsResponse(req rpc.Request, value json.RawMessage) error {
 	return logobject.ValidateResponse(req, value)
+}
+
+// logsRequestFacts accounts for both the ancestry walk and the per-block log
+// request. Moving bounds are checked after reference establishment resolves them.
+func logsRequestFacts(req rpc.Request) (adjudication.WorkloadFacts, error) {
+	var facts adjudication.WorkloadFacts
+	if len(req.Params) == 0 {
+		return facts, nil
+	}
+	from, fromOK := logWorkloadQuantity(reflect.ValueOf(req.Params[0]), "fromblock")
+	to, toOK := logWorkloadQuantity(reflect.ValueOf(req.Params[0]), "toblock")
+	if fromOK && toOK && to >= from {
+		if to-from == math.MaxUint64 || to-from+1 > math.MaxUint64/2 {
+			return facts, workloadShapeError()
+		}
+		facts.Dependencies = (to - from + 1) * 2
+	}
+	return facts, nil
+}
+
+// Workload facts consume already bounded native structs or wire maps. Moving
+// tags intentionally yield unknown span; the profile reserves its maximum and
+// the frozen numeric range is checked again before business collection.
+func logWorkloadQuantity(v reflect.Value, name string) (uint64, bool) {
+	return logWorkloadQuantityDepth(v, name, 0)
+}
+func logWorkloadQuantityDepth(v reflect.Value, name string, depth int) (uint64, bool) {
+	if depth > 32 {
+		return 0, false
+	}
+	if !v.IsValid() {
+		return 0, false
+	}
+	for v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
+		if v.IsNil() {
+			return 0, false
+		}
+		v = v.Elem()
+	}
+	switch v.Kind() {
+	case reflect.Map:
+		if v.Type().Key().Kind() != reflect.String {
+			return 0, false
+		}
+		key := reflect.ValueOf(map[string]string{"fromblock": "fromBlock", "toblock": "toBlock"}[name]).Convert(v.Type().Key())
+		value := v.MapIndex(key)
+		if value.IsValid() {
+			return logWorkloadValueDepth(value, depth+1)
+		}
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			field := v.Type().Field(i)
+			if field.PkgPath != "" {
+				continue
+			}
+			if strings.ToLower(field.Name) == name {
+				return logWorkloadValueDepth(v.Field(i), depth+1)
+			}
+		}
+		for i := 0; i < v.NumField(); i++ {
+			if v.Type().Field(i).PkgPath == "" {
+				if n, ok := logWorkloadQuantityDepth(v.Field(i), name, depth+1); ok {
+					return n, true
+				}
+			}
+		}
+	}
+	return 0, false
+}
+func logWorkloadValueDepth(v reflect.Value, depth int) (uint64, bool) {
+	if depth > 32 {
+		return 0, false
+	}
+	if !v.IsValid() {
+		return 0, false
+	}
+	for v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
+		if v.IsNil() {
+			return 0, false
+		}
+		v = v.Elem()
+	}
+	if v.Kind() != reflect.Struct && v.CanInterface() {
+		if n, err := requestQuantity(v.Interface(), false); err == nil {
+			return n, true
+		}
+	}
+	if v.Kind() == reflect.String {
+		n, err := requestQuantity(v.String(), false)
+		return n, err == nil
+	}
+	if v.Kind() == reflect.Struct {
+		for i := 0; i < v.NumField(); i++ {
+			if v.Type().Field(i).PkgPath == "" {
+				if n, ok := logWorkloadValueDepth(v.Field(i), depth+1); ok {
+					return n, true
+				}
+			}
+		}
+	}
+	return 0, false
 }

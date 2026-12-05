@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -81,7 +80,9 @@ func assertStrictScalarMatchesReference(t *testing.T, constructor strictScalarCo
 	t.Helper()
 	want, wantErr := constructor.reference(raw)
 	got, gotErr := constructor.parse(raw)
-	if got != want || !reflect.DeepEqual(gotErr, wantErr) {
+	// Freeze acceptance and successful representation. Oversized inputs may
+	// now fail before decoding, without embedding the whole input in an error.
+	if got != want || (gotErr == nil) != (wantErr == nil) {
 		t.Fatalf("%s(%q) = %q, %T %v; reference = %q, %T %v", constructor.name, raw, got, gotErr, gotErr, want, wantErr, wantErr)
 	}
 }
@@ -130,11 +131,16 @@ func FuzzStrictScalarConstructorsMatchFrozenRegex(f *testing.F) {
 
 func strictScalarContractInputs(constructor strictScalarConstructor) []json.RawMessage {
 	text := constructor.sample
+	var escaped strings.Builder
+	for _, c := range text {
+		fmt.Fprintf(&escaped, `\u%04x`, c)
+	}
 	inputs := []string{
 		``, ` `, `null`, " \t\r\nnull\r\n", `true`, `0`, `{}`, `[]`, `""`,
 		`"0"`, `"00"`, `"01"`, `"+1"`, `"-1"`, `"0x"`, `"0x0"`, `"0x00"`, `"0x01"`,
 		`"0x4A"`, `"0x04"`, `"0X4a"`, `"0xgg"`, `"０"`, `"0xａ"`,
 		`"` + text + `"`, `"` + strings.ToUpper(text) + `"`,
+		`"` + escaped.String() + `"`,
 		fmt.Sprintf(`"\u%04x%s"`, text[0], text[1:]),
 		" \t\r\n\"" + text + "\" \r\n\t",
 		`"` + text + `\n"`, `"` + text + `\u0000"`,

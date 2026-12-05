@@ -33,7 +33,7 @@ func TestControlledWorksetFourthGenerationIncludesDeliveryArray(t *testing.T) {
 			t.Fatal("unbounded generation declaration")
 		}
 	}
-	c := NewControlledCollector(cfg, true)
+	c := NewControlled(cfg, true)
 	c.Record("response", "m", rpc.SourceRef{ID: "node"}, []byte(`{"value":"before"}`), "")
 	direct := c.Snapshot()
 	capture, audit := direct.Clone(), direct.Clone()
@@ -65,21 +65,21 @@ func TestControlledWorksetBoundsMaximumConfiguration(t *testing.T) {
 	}
 }
 
-func TestControlledCollectorPreservesMaterialAndFixedCapacity(t *testing.T) {
+func TestControlledCapturePreservesMaterialAndFixedCapacity(t *testing.T) {
 	for _, budget := range []int{1, 1024, maxItemBytes + 100, math.MaxInt} {
 		t.Run(strconv.Itoa(budget), func(t *testing.T) {
 			cfg := Config{BudgetBytes: budget}
-			ordinary, controlled := NewCollector(cfg), NewControlledCollector(cfg, true)
+			ordinary, controlled := New(cfg), NewControlled(cfg, true)
 			if controlled.evidence.Raw != nil || controlled.evidence.Fields != nil {
 				t.Fatal("constructor allocated record backing before D")
 			}
 			long := strings.Repeat("界", maxMetadataBytes)
-			for _, collector := range []*Capture{ordinary, controlled} {
-				collector.Record("response", "m", rpc.SourceRef{ID: "a"}, []byte(`{"escaped\u006bey":{"nested":[1,2]},"other":true}`), "")
-				collector.Record("response", "m", rpc.SourceRef{Name: long}, nil, long)
-				collector.Record("response", "m", rpc.SourceRef{ID: "a"}, bytes.Repeat([]byte{'x'}, 2*maxItemBytes), "")
+			for _, sourceCapture := range []*Capture{ordinary, controlled} {
+				sourceCapture.Record("response", "m", rpc.SourceRef{ID: "a"}, []byte(`{"escaped\u006bey":{"nested":[1,2]},"other":true}`), "")
+				sourceCapture.Record("response", "m", rpc.SourceRef{Name: long}, nil, long)
+				sourceCapture.Record("response", "m", rpc.SourceRef{ID: "a"}, bytes.Repeat([]byte{'x'}, 2*maxItemBytes), "")
 				for range maxRecords + 1 {
-					collector.Record("response", "m", rpc.SourceRef{ID: "a"}, []byte(`1`), "")
+					sourceCapture.Record("response", "m", rpc.SourceRef{ID: "a"}, []byte(`1`), "")
 				}
 			}
 			if got, want := controlled.Snapshot(), ordinary.Snapshot(); !reflect.DeepEqual(got, want) {
@@ -95,8 +95,8 @@ func TestControlledCollectorPreservesMaterialAndFixedCapacity(t *testing.T) {
 	}
 }
 
-func TestControlledCollectorZeroRetentionOnlyCountsDrops(t *testing.T) {
-	c := NewControlledCollector(Config{BudgetBytes: math.MaxInt}, false)
+func TestControlledCaptureZeroRetentionOnlyCountsDrops(t *testing.T) {
+	c := NewControlled(Config{BudgetBytes: math.MaxInt}, false)
 	large := bytes.Repeat([]byte{'x'}, 2*maxItemBytes)
 	allocs := testing.AllocsPerRun(20, func() {
 		c.Record("", "", rpc.SourceRef{}, nil, "")
@@ -115,9 +115,9 @@ func TestControlledCollectorZeroRetentionOnlyCountsDrops(t *testing.T) {
 	absent.Drop()
 }
 
-func TestControlledCollectorThreeGenerationsRemainIndependent(t *testing.T) {
+func TestControlledCaptureThreeGenerationsRemainIndependent(t *testing.T) {
 	raw := []byte(`{"value":"before"}`)
-	c := NewControlledCollector(Config{BudgetBytes: 1024}, true)
+	c := NewControlled(Config{BudgetBytes: 1024}, true)
 	c.Record("response", "m", rpc.SourceRef{ID: "a"}, raw, "")
 	direct := c.Snapshot()
 	captured := direct.Clone()
@@ -132,6 +132,6 @@ func TestControlledCollectorThreeGenerationsRemainIndependent(t *testing.T) {
 	captured.Fields[0].Value[0] = '?'
 	snapshot := c.Snapshot()
 	if string(snapshot.Raw[0].Value) != `{"value":"before"}` || string(snapshot.Fields[0].Value) != `"before"` {
-		t.Fatal("delivery aliases collector storage")
+		t.Fatal("delivery aliases capture storage")
 	}
 }

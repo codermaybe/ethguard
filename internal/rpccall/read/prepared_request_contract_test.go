@@ -266,11 +266,11 @@ func TestUnencodableElementKeepsZeroFanOut(t *testing.T) {
 	}
 }
 
-// TestMaterialFollowsTheInstalledCollector pins the material-collection
-// contract: records land in the collector the caller installed, and an
-// evidence configuration alone — without an installed collector — changes no
+// TestMaterialFollowsTheInstalledCapture pins the material-collection
+// contract: records land in the capture the caller installed, and an
+// evidence configuration alone — without an installed capture — changes no
 // business fact and leaves nothing to consume.
-func TestMaterialFollowsTheInstalledCollector(t *testing.T) {
+func TestMaterialFollowsTheInstalledCapture(t *testing.T) {
 	request := rpc.Request{Method: "eth_unregistered", Params: []any{"0x1"}}
 	run := func(ctx context.Context) (*rpc.SourceEvidence, rpc.Decision, error) {
 		node := rpctest.NewNode(1)
@@ -282,21 +282,21 @@ func TestMaterialFollowsTheInstalledCollector(t *testing.T) {
 		decision, err := agg.Aggregate(ctx, request)
 		return nil, decision, err
 	}
-	installed := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1 << 20})
-	_, decision, err := run(sourcecapture.WithCollector(context.Background(), installed))
+	installed := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
+	_, decision, err := run(sourcecapture.WithCapture(context.Background(), installed))
 	if err != nil || decision.Status == rpc.Unknown || len(decision.Value) == 0 {
 		t.Fatalf("collected read failed: %v, %v", decision.Status, err)
 	}
 	snapshot := installed.Snapshot()
 	if len(snapshot.Raw) == 0 {
-		t.Fatal("no response was recorded into the installed collector")
+		t.Fatal("no response was recorded into the installed capture")
 	}
 	for _, response := range snapshot.Raw {
 		if response.Method != "eth_unregistered" {
 			t.Fatalf("recorded method = %q, want the prepared method", response.Method)
 		}
 	}
-	// A configuration without a collector must not fabricate one: the call
+	// A configuration without a capture must not fabricate one: the call
 	// stays on its business contract with nothing recorded anywhere.
 	_, plainDecision, plainErr := run(sourcecapture.WithConfig(context.Background(), sourcecapture.Config{BudgetBytes: 1 << 20}))
 	if plainErr != nil || plainDecision.Status == rpc.Unknown || len(plainDecision.Value) == 0 {

@@ -13,14 +13,13 @@ const MethodNetVersion = "net_version"
 // method.
 func netVersionSpec() MethodSpec {
 	return MethodSpec{
-		Method:       MethodNetVersion,
-		Workload:     adjudication.WorkloadSmall,
-		RequestFacts: requestFactsFor(MethodNetVersion),
-		Resolver:     ResolverStrict,
-		Normalize:    normalizeNetworkVersion,
-		Encode:       encodeNetworkVersion,
-		KeySource:    adjudication.RuleKeyCanonicalBytes,
-		CompareKind:  adjudication.RuleCompareQuantity,
+		Method:      MethodNetVersion,
+		Workload:    adjudication.WorkloadSmall,
+		Resolver:    ResolverStrict,
+		Normalize:   normalizeNetworkVersion,
+		Encode:      encodeNetworkVersion,
+		KeySource:   adjudication.RuleKeyCanonicalBytes,
+		CompareKind: adjudication.RuleCompareQuantity,
 	}
 }
 

@@ -168,6 +168,12 @@ func emitNative(f *jen.File, n nativeDescriptor) {
 			g.Return(jen.Id(n.name).Call(jen.Id("number").Dot("String").Call()), jen.Nil())
 			return
 		}
+		if limit := maximumNativeStringBytes(n.pattern); limit > 0 {
+			g.Comment("Even fully escaped valid strings fit this wire bound. Reject impossible widths before decoding or formatting their contents.")
+			g.If(jen.Len(jen.Qual("bytes", "TrimSpace").Call(jen.Id("raw"))).Op(">").Lit(6*limit + 2)).Block(
+				jen.Return(jen.Lit(""), errorf(n.name+": string exceeds maximum length %d", jen.Lit(limit))),
+			)
+		}
 		g.List(jen.Id("text"), jen.Err()).Op(":=").Qual(codecPackage, "DecodeJSONString").Call(jen.Id("raw"))
 		g.If(jen.Err().Op("!=").Nil()).Block(
 			jen.Return(jen.Lit(""), errorf("expected string: %w", jen.Err())),
@@ -197,6 +203,27 @@ func emitNative(f *jen.File, n nativeDescriptor) {
 			g.Return(jen.Qual(codecPackage, "MarshalNoEscape").Call(jen.String().Call(jen.Id("v"))))
 		}
 	})
+}
+
+// The wire upper bound follows the same reviewed patterns as validation.
+// One decoded byte can occupy at most six bytes as a JSON Unicode escape.
+// Unbounded DATA and QUANTITY retain their schema-defined acceptance domain.
+func maximumNativeStringBytes(pattern string) int {
+	if digits := fixedLowerHexPatternDigits(pattern); digits > 0 {
+		return digits + 2
+	}
+	switch pattern {
+	case codec.AddressPattern:
+		return 42
+	case codec.Quantity64Pattern:
+		return 18
+	case codec.Quantity256Pattern, codec.StorageKeyPattern:
+		return 66
+	case codec.HexBytePattern:
+		return 4
+	default:
+		return 0
+	}
 }
 
 // Specialize only these reviewed native patterns. A different spelling or
@@ -263,16 +290,17 @@ func emitValue(f *jen.File, r *ref) {
 			g.If(jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Id("out"), jen.Err()))
 			g.Id("out").Op("=").Id("value")
 		case refArray:
-			g.Var().Id("rows").Index().Qual("encoding/json", "RawMessage")
-			g.If(jen.Err().Op(":=").Qual("encoding/json", "Unmarshal").Call(jen.Id("raw"), jen.Op("&").Id("rows")), jen.Err().Op("!=").Nil()).Block(
-				jen.Return(jen.Id("out"), errorf(r.path+": expected array: %w", jen.Err())),
-			)
-			g.Id("out").Op("=").Make(typeCode(r), jen.Len(jen.Id("rows")))
-			g.For(jen.List(jen.Id("i"), jen.Id("row")).Op(":=").Range().Id("rows")).Block(
-				jen.List(jen.Id("value"), jen.Err()).Op(":=").Id(r.elem.parser).Call(jen.Id("row"), jen.Id("keepStrings")),
-				jen.If(jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Id("out"), errorf(r.path+"[%d]: %w", jen.Id("i"), jen.Err()))),
-				jen.Id("out").Index(jen.Id("i")).Op("=").Id("value"),
-			)
+			g.List(jen.Id("rows"), jen.Err()).Op(":=").Qual(safePackage, "Parse").Call(jen.Id("raw"))
+			g.If(jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Id("out"), errorf(r.path+": expected array: %w", jen.Err())))
+			g.Comment("Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.")
+			g.Id("out").Op("=").Make(typeCode(r), jen.Lit(0))
+			g.Err().Op("=").Id("rows").Dot("Elements").Call(jen.Func().Params(jen.Id("i").Int(), jen.Id("row").Qual(safePackage, "Value")).Error().Block(
+				jen.List(jen.Id("value"), jen.Err()).Op(":=").Id(r.elem.parser).Call(jen.Id("row").Dot("Raw").Call(), jen.Id("keepStrings")),
+				jen.If(jen.Err().Op("!=").Nil()).Block(jen.Return(errorf(r.path+"[%d]: %w", jen.Id("i"), jen.Err()))),
+				jen.Id("out").Op("=").Append(jen.Id("out"), jen.Id("value")),
+				jen.Return(jen.Nil()),
+			))
+			g.If(jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Id("out"), jen.Err()))
 		}
 		emitValueAssertions(g, r, func(err jen.Code) *jen.Statement { return jen.Return(jen.Id("out"), err) })
 		g.Return(jen.Id("out"), jen.Nil())
@@ -335,8 +363,8 @@ func emitObject(f *jen.File, obj *objectModel) {
 		g.If(jen.Len(jen.Id("raw")).Op("==").Lit(0).Op("||").Qual(codecPackage, "IsJSONNull").Call(jen.Id("raw"))).Block(
 			jen.Return(jen.Id("out"), errorf(obj.name+": expected a non-null object")),
 		)
-		g.Var().Id("members").Map(jen.String()).Qual("encoding/json", "RawMessage")
-		g.If(jen.Err().Op(":=").Qual("encoding/json", "Unmarshal").Call(jen.Id("raw"), jen.Op("&").Id("members")), jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Id("out"), errorf(obj.name+": expected object: %w", jen.Err())))
+		g.List(jen.Id("members"), jen.Err()).Op(":=").Qual(safePackage, "ObjectFields").Call(jen.Id("raw"))
+		g.If(jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Id("out"), errorf(obj.name+": expected object: %w", jen.Err())))
 		if obj.hasForbiddenRequired {
 			emitForbiddenRequired(g, obj)
 		}
@@ -500,7 +528,7 @@ func emitAdditionalMembers(g *jen.Group, obj *objectModel) {
 			loop.Return(jen.Id("out"), errorf(obj.name+": unknown property %q", jen.Id("key")))
 		} else {
 			loop.If(jen.Id("out").Dot("AdditionalProperties").Op("==").Nil()).Block(jen.Id("out").Dot("AdditionalProperties").Op("=").Make(jen.Map(jen.String()).Qual("encoding/json", "RawMessage")))
-			loop.Id("out").Dot("AdditionalProperties").Index(jen.Id("key")).Op("=").Id("member")
+			loop.Id("out").Dot("AdditionalProperties").Index(jen.Id("key")).Op("=").Qual("bytes", "Clone").Call(jen.Id("member"))
 		}
 	})
 }
@@ -585,8 +613,8 @@ func emitDictionary(f *jen.File, m *mapModel) {
 	f.Func().Id("parse"+m.name).Params(rawParameter(), keepStringsParameter()).Params(jen.Id(m.name), jen.Error()).BlockFunc(func(g *jen.Group) {
 		g.Var().Id("out").Id(m.name)
 		g.If(jen.Len(jen.Id("raw")).Op("==").Lit(0).Op("||").Qual(codecPackage, "IsJSONNull").Call(jen.Id("raw"))).Block(jen.Return(jen.Id("out"), errorf(m.path+": expected a non-null object")))
-		g.Var().Id("members").Map(jen.String()).Qual("encoding/json", "RawMessage")
-		g.If(jen.Err().Op(":=").Qual("encoding/json", "Unmarshal").Call(jen.Id("raw"), jen.Op("&").Id("members")), jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Id("out"), errorf(m.path+": expected object: %w", jen.Err())))
+		g.List(jen.Id("members"), jen.Err()).Op(":=").Qual(safePackage, "ObjectFields").Call(jen.Id("raw"))
+		g.If(jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Id("out"), errorf(m.path+": expected object: %w", jen.Err())))
 		g.Id("out").Op("=").Make(jen.Id(m.name), jen.Len(jen.Id("members")))
 		g.For(jen.List(jen.Id("key"), jen.Id("member")).Op(":=").Range().Id("members")).BlockFunc(func(loop *jen.Group) {
 			valid := jen.False()

@@ -72,6 +72,11 @@ func planPrepareCases(method string) []planPrepareCase {
 		}
 	}
 	switch method {
+	case MethodChainID:
+		return []planPrepareCase{
+			{name: "chain identity has no parameters or reference", params: nil, want: nil},
+			{name: "chain identity rejects parameters", params: []any{"0x1"}, wantErr: rpc.ErrInvalidRequest},
+		}
 	case MethodGetBalance:
 		return hashAnchor([]any{"0x1"}, 1)
 	case MethodGetTransactionCount:

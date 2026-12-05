@@ -19,21 +19,21 @@ import (
 	"github.com/codermaybe/ethguard/rpctest"
 )
 
-func TestReferenceEvidenceRequiresExactCollectorBeforeNetwork(t *testing.T) {
+func TestReferenceEvidenceRequiresExactCaptureBeforeNetwork(t *testing.T) {
 	nodes := equivFleet(t)
 	stage := NewReferenceStage(ReferenceStageConfig{Pool: equivPool(t, nodes), Recorder: observe.Nop})
-	a := sourcecapture.NewControlledCollector(sourcecapture.Config{BudgetBytes: 4096}, true)
-	b := sourcecapture.NewControlledCollector(sourcecapture.Config{BudgetBytes: 4096}, true)
+	a := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 4096}, true)
+	b := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 4096}, true)
 	for _, kind := range []string{"context", "invocation", "missing"} {
 		t.Run(kind, func(t *testing.T) {
-			ctx := sourcecapture.WithCollector(t.Context(), a)
+			ctx := sourcecapture.WithCapture(t.Context(), a)
 			invctx := ctx
-			limits := read.ReceiveLimits{ResponseLimit: 4096, IdentityResponseLimit: 256, EvidenceCollector: a}
+			limits := read.ReceiveLimits{ResponseLimit: 4096, IdentityResponseLimit: 256, EvidenceCapture: a}
 			switch kind {
 			case "context":
-				limits.EvidenceCollector = b
+				limits.EvidenceCapture = b
 			case "invocation":
-				invctx = sourcecapture.WithCollector(ctx, b)
+				invctx = sourcecapture.WithCapture(ctx, b)
 			case "missing":
 				ctx = t.Context()
 			}
@@ -45,7 +45,7 @@ func TestReferenceEvidenceRequiresExactCollectorBeforeNetwork(t *testing.T) {
 		})
 	}
 	if a.Snapshot().Bytes != 0 || b.Snapshot().Bytes != 0 || a.Snapshot().Dropped != 0 || b.Snapshot().Dropped != 0 {
-		t.Fatal("unauthorized collector was written")
+		t.Fatal("unauthorized capture was written")
 	}
 	for _, node := range nodes {
 		if len(node.Calls()) != 0 {
@@ -82,11 +82,11 @@ func TestReferenceEvidenceD1InitialAndAncestorMaterial(t *testing.T) {
 	}
 	p := equivPool(t, nodes)
 	stage := NewReferenceStage(ReferenceStageConfig{Pool: p, Recorder: observe.Nop, ProcessingGate: gate})
-	capture := sourcecapture.NewControlledCollector(sourcecapture.Config{BudgetBytes: 1 << 20}, true)
-	ctx, cancel := context.WithTimeout(sourcecapture.WithCollector(t.Context(), capture), 3*time.Second)
+	capture := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 1 << 20}, true)
+	ctx, cancel := context.WithTimeout(sourcecapture.WithCapture(t.Context(), capture), 3*time.Second)
 	defer cancel()
 	inv := facadeInvocation(ctx, stage.memberRefs(), adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2})
-	limits := read.ReceiveLimits{ResponseLimit: 4096, IdentityResponseLimit: 256, EvidenceCollector: capture}
+	limits := read.ReceiveLimits{ResponseLimit: 4096, IdentityResponseLimit: 256, EvidenceCapture: capture}
 	ref, err := stage.EstablishBounded(ctx, inv, rpc.ReferenceRequest{Kind: rpc.ReferenceLatest}, limits)
 	if err != nil || ref == nil || ref.Hash != parentHash || ref.Status != rpc.Corroborated || ref.Adjudication.Basis != 2 || ref.Adjudication.Required != 2 || len(ref.Support) != 2 {
 		t.Fatalf("reference failed: %+v %v", ref, err)
@@ -135,7 +135,7 @@ func (c *customInvocationCapture) Record(string, string, rpc.SourceRef, []byte, 
 
 func TestReferenceEvidenceCallbackAndCanceledDropPreserveOrdinaryCapture(t *testing.T) {
 	gate := newProcessingGate(1)
-	capture := sourcecapture.NewControlledCollector(sourcecapture.Config{BudgetBytes: 4096}, true)
+	capture := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 4096}, true)
 	inv := adjudication.NewInvocation("test", adjudication.Basis{}, adjudication.WithInvocationCapture(capture))
 	cause := &referenceEvidenceError{t: t, gate: gate}
 	emissions := []pool.Emission{{Response: rpc.Response{Exchange: rpc.Exchange{Cause: cause}}}}

@@ -94,7 +94,7 @@ func TestPrunedReceiptKeyIsAlreadyCanonical(t *testing.T) {
 		{name: "all fields masked", raw: `{"vendorA":1,"vendorB":2}`, want: `{}`},
 		{name: "one retained field", raw: `{"vendor":true,"status":"0X01"}`, want: `{"status":"0x01"}`},
 		{name: "retained nulls", raw: `{"status":null,"logs":null}`, want: `{"logs":null,"status":null}`},
-		{name: "duplicate retained field", raw: `{"status":"0x1","logs":[],"status":"0X02"}`, want: `{"logs":[],"status":"0x02"}`},
+		{name: "duplicate retained field", raw: `{"status":"0x1","logs":[],"status":"0X02"}`, wantErr: "receipt: incomplete object"},
 		{name: "large integer", raw: `{"gasUsed":900719925474099312345678901234567890,"logs":[]}`, want: `{"gasUsed":900719925474099312345678901234567890,"logs":[]}`},
 		{name: "number spellings", raw: `{"gasUsed":1.2300E+09,"status":-0,"transactionIndex":1e+9999}`, want: `{"gasUsed":1.2300E+09,"status":-0,"transactionIndex":1e+9999}`},
 		{name: "nested logs and escapes", raw: `{"\u0073tatus":"0XAB","logs":[{"topics":["0XCD","0X00"],"address":"0XAB","data":"<>&\u2028\u2029","vendor":true},{"data":"\"\\\n","topics":[]}],"vendor":true}`, want: `{"logs":[{"address":"0xab","data":"\u003c\u003e\u0026\u2028\u2029","topics":["0xcd","0x00"]},{"data":"\"\\\n","topics":[]}],"status":"0xab"}`},

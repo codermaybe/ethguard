@@ -16,7 +16,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
+	"github.com/codermaybe/ethguard/internal/rpccall/read"
 	"github.com/codermaybe/ethguard/internal/runtime"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
@@ -26,8 +28,26 @@ func clientMemoryPolicy(n int) *runtime.CallMemoryPolicy {
 	// Explicit fixture policy: these coefficients are not calibrated defaults.
 	return &runtime.CallMemoryPolicy{
 		CapacityBytes: uint64(1+n) << 20, MaxCalls: 2, ProcessingSlots: 1, MaxWaiters: 1, WaitTimeout: 10 * time.Second,
-		Quantity: runtime.QuantityWorkset{ResponseLimit: 1024, IdentityResponseLimit: 512, FixedBytes: 1 << 20, PerMemberBytes: 1 << 20},
+		Small: runtime.Workset{
+			Limits:     read.ReceiveLimits{ResponseLimit: 1024, IdentityResponseLimit: 512, ReferenceResponseLimit: 1024, DependencyResponseLimit: 1024, MaxRetainedResponseBytes: 1024, Request: adjudication.RequestLimits{MaxBytes: 4096, MaxItems: 256, MaxDepth: 16, MaxDependencies: 0}},
+			FixedBytes: 1 << 20, PerMemberBytes: 1 << 20,
+		},
 	}
+}
+
+// readMemoryChainID executes a test-owned operation body after checking its
+// request under the same processing permit as nativeRead.
+func readMemoryChainID(e *execution) (*big.Int, CallResult, error) {
+	release, err := e.reservation.AcquireProcessing(e.ctx)
+	if err != nil {
+		return nil, CallResult{}, err
+	}
+	decision, err := e.reservation.CheckInput(methods.MethodChainID, nil)
+	release()
+	if err != nil {
+		return nil, CallResult{Decision: decisionOf(decision)}, err
+	}
+	return readQuantityExec(e.ctx, e.client, e.reservation, methods.MethodChainID)
 }
 
 // memoryHTTP returns the exact JSON-RPC response and lets a test gate the body
@@ -232,8 +252,8 @@ func TestClientCallMemoryTypedOwnerSurvivesClose(t *testing.T) {
 	}
 	done := make(chan completed, 1)
 	go func() {
-		value, result, err := executeOperation(c, t.Context(), runtime.CallEntryNativeQuantity, methods.MethodChainID, func(e *execution) (*big.Int, CallResult, error) {
-			value, result, err := readQuantityExec(e.ctx, c, e.reservation, methods.MethodChainID)
+		value, result, err := executeOperation(c, t.Context(), runtime.CallEntryNativeRead, methods.MethodChainID, func(e *execution) (*big.Int, CallResult, error) {
+			value, result, err := readMemoryChainID(e)
 			if err != nil || value == nil {
 				t.Errorf("real typed conversion: %v / %v", value, err)
 			}
@@ -269,8 +289,8 @@ func TestClientCallMemoryFinalCancellationKeepsObservedFacts(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	var observed *rpc.Decision
-	value, result, err := executeOperation(c, ctx, runtime.CallEntryNativeQuantity, methods.MethodChainID, func(e *execution) (*big.Int, CallResult, error) {
-		value, result, err := readQuantityExec(e.ctx, c, e.reservation, methods.MethodChainID)
+	value, result, err := executeOperation(c, ctx, runtime.CallEntryNativeRead, methods.MethodChainID, func(e *execution) (*big.Int, CallResult, error) {
+		value, result, err := readMemoryChainID(e)
 		if err != nil || value == nil {
 			t.Fatalf("actual typed conversion: %v / %v", value, err)
 		}
@@ -302,8 +322,8 @@ func TestClientCallMemoryFinalCancellationPreservesFirstCause(t *testing.T) {
 			c, _ := memoryClient(t, 1, clientMemoryPolicy(1), nil)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			value, result, err := executeOperation(c, ctx, runtime.CallEntryNativeQuantity, methods.MethodChainID, func(e *execution) (*big.Int, CallResult, error) {
-				value, result, err := readQuantityExec(e.ctx, c, e.reservation, methods.MethodChainID)
+			value, result, err := executeOperation(c, ctx, runtime.CallEntryNativeRead, methods.MethodChainID, func(e *execution) (*big.Int, CallResult, error) {
+				value, result, err := readMemoryChainID(e)
 				if err != nil {
 					t.Fatalf("read before cancellation: %v", err)
 				}
@@ -328,8 +348,8 @@ func TestClientCallMemoryFinalCancellationPreservesFirstCause(t *testing.T) {
 
 func TestClientCallMemoryCloseMarkBeforeLifecycleCallback(t *testing.T) {
 	c, _ := memoryClient(t, 1, clientMemoryPolicy(1), nil)
-	value, result, err := executeOperation(c, t.Context(), runtime.CallEntryNativeQuantity, methods.MethodChainID, func(e *execution) (*big.Int, CallResult, error) {
-		value, result, err := readQuantityExec(e.ctx, c, e.reservation, methods.MethodChainID)
+	value, result, err := executeOperation(c, t.Context(), runtime.CallEntryNativeRead, methods.MethodChainID, func(e *execution) (*big.Int, CallResult, error) {
+		value, result, err := readMemoryChainID(e)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -358,7 +378,7 @@ type memoryClosingParam struct {
 func (p *memoryClosingParam) MarshalJSON() ([]byte, error) {
 	p.calls.Add(1)
 	p.client.Close()
-	return []byte(`"closed"`), nil
+	return []byte(`"0x0000000000000000000000000000000000000001"`), nil
 }
 
 func TestOperationOrdinaryMarshalerCanCloseSynchronously(t *testing.T) {
@@ -366,7 +386,7 @@ func TestOperationOrdinaryMarshalerCanCloseSynchronously(t *testing.T) {
 	param := &memoryClosingParam{client: c}
 	done := make(chan error, 1)
 	go func() {
-		result, err := c.Call(t.Context(), methods.MethodChainID, param)
+		result, err := c.Call(t.Context(), methods.MethodGetCode, param, "pending")
 		if result.Err != err { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 			t.Error("marshaler-close result mismatch")
 		}
@@ -389,7 +409,7 @@ func TestClientCallMemoryQueueAndExecutionShareDeadline(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(c.Close)
-		held, _, err := c.runtime.BeginCall(t.Context(), runtime.CallEntryNativeQuantity, methods.MethodChainID)
+		held, _, err := c.runtime.BeginCall(t.Context(), runtime.CallEntryNativeRead, methods.MethodChainID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -397,7 +417,7 @@ func TestClientCallMemoryQueueAndExecutionShareDeadline(t *testing.T) {
 		start := time.Now()
 		done := make(chan error, 1)
 		go func() {
-			_, _, err := executeOperation(c, context.Background(), runtime.CallEntryNativeQuantity, methods.MethodChainID, func(e *execution) (int, CallResult, error) {
+			_, _, err := executeOperation(c, context.Background(), runtime.CallEntryNativeRead, methods.MethodChainID, func(e *execution) (int, CallResult, error) {
 				deadline, ok := e.ctx.Deadline()
 				if !ok || deadline.Sub(start) != 30*time.Second {
 					t.Errorf("operation deadline reset after queue: %v, %v", deadline.Sub(start), ok)
@@ -456,11 +476,11 @@ func TestClientCallMemoryRecorderCanCloseSynchronously(t *testing.T) {
 func TestClientCallMemoryUnsupportedEntriesRejectBeforePreparation(t *testing.T) {
 	c, calls := memoryClient(t, 1, clientMemoryPolicy(1), nil)
 	param := &sampleChangingParam{}
-	if result, err := c.Call(t.Context(), methods.MethodChainID, param); !errors.Is(err, rpc.ErrInvalidRequest) || result.Err != err { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
+	if result, err := c.Call(t.Context(), methods.MethodGetCode, param, "pending"); !errors.Is(err, rpc.ErrInvalidRequest) || result.Err != err { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 		t.Fatalf("generic call: %+v / %v", result, err)
 	}
-	if _, _, err := c.NetworkID(t.Context()); !errors.Is(err, rpc.ErrInvalidRequest) {
-		t.Fatalf("undeclared quantity: %v", err)
+	if _, _, err := c.SyncProgress(t.Context()); !errors.Is(err, rpc.ErrInvalidRequest) {
+		t.Fatalf("undeclared Dynamic workload: %v", err)
 	}
 	if _, err := c.Sample(t.Context(), methods.MethodChainID, param); !errors.Is(err, rpc.ErrInvalidRequest) {
 		t.Fatalf("sample: %v", err)
@@ -475,7 +495,7 @@ func TestClientCallMemoryUnsupportedEntriesRejectBeforePreparation(t *testing.T)
 		t.Fatal("unsupported entry prepared, dialed or registered a subscription")
 	}
 	ctx, capture := WithResult(t.Context())
-	result, err := c.Call(ctx, methods.MethodChainID)
+	result, err := c.Call(ctx, methods.MethodGetCode)
 	if !errors.Is(err, rpc.ErrInvalidRequest) || result.Err != err { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 		t.Fatalf("capture rejection: %+v / %v", result, err)
 	}
@@ -483,7 +503,7 @@ func TestClientCallMemoryUnsupportedEntriesRejectBeforePreparation(t *testing.T)
 	if !ok || captureErr != nil || published.Err != err || published.Decision == nil { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 		t.Fatalf("rejection did not publish actual result: %+v %v %v", published, ok, captureErr)
 	}
-	_, _ = c.Call(ctx, methods.MethodChainID)
+	_, _ = c.Call(ctx, methods.MethodGetCode)
 	if _, ok, err := capture.Result(); ok || !errors.Is(err, ErrCaptureReused) {
 		t.Fatalf("capture reuse changed: %v %v", ok, err)
 	}
@@ -491,7 +511,7 @@ func TestClientCallMemoryUnsupportedEntriesRejectBeforePreparation(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	material, err := c.Call(materialCtx, methods.MethodChainID)
+	material, err := c.Call(materialCtx, methods.MethodGetCode)
 	if !errors.Is(err, rpc.ErrInvalidRequest) || material.SourceEvidence != nil {
 		t.Fatalf("material initialized on rejection: %+v / %v", material, err)
 	}
@@ -509,11 +529,11 @@ func TestClientCallMemoryCleanupOnPanicAndFailure(t *testing.T) {
 				t.Error("panic was not propagated")
 			}
 		}()
-		_, _, _ = executeOperation(c, t.Context(), runtime.CallEntryNativeQuantity, methods.MethodChainID, func(*execution) (int, CallResult, error) { panic("root panic") })
+		_, _, _ = executeOperation(c, t.Context(), runtime.CallEntryNativeRead, methods.MethodChainID, func(*execution) (int, CallResult, error) { panic("root panic") })
 	}()
 	assertMemoryIdle(t, c)
 	failure := errors.New("body failure")
-	_, result, err := executeOperation(c, t.Context(), runtime.CallEntryNativeQuantity, methods.MethodChainID, func(*execution) (int, CallResult, error) { return 0, CallResult{}, failure })
+	_, result, err := executeOperation(c, t.Context(), runtime.CallEntryNativeRead, methods.MethodChainID, func(*execution) (int, CallResult, error) { return 0, CallResult{}, failure })
 	if err != failure || result.Err != err { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 		t.Fatalf("failure delivery: %+v / %v", result, err)
 	}

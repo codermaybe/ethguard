@@ -233,9 +233,9 @@ func TestProcessingHTTPD1UncleFeeAndLogsDependencies(t *testing.T) {
 			a, _ := processingRead(t, node, method, gate, WithReferenceStage(stage))
 			limits := declaredReadLimits()
 			limits.DependencyResponseLimit = 4096
-			capture := sourcecapture.NewControlledCollector(sourcecapture.Config{BudgetBytes: 1 << 20}, true)
-			ctx = sourcecapture.WithCollector(ctx, capture)
-			limits.EvidenceCollector = capture
+			capture := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 1 << 20}, true)
+			ctx = sourcecapture.WithCapture(ctx, capture)
+			limits.EvidenceCapture = capture
 			// Exercise the ordinary singleton selection contract with bounded
 			// reception; the typed strict entry additionally requires agreement.
 			d, err := a.aggregate(ctx, rpc.Request{Method: method, Params: params}, false, limits)

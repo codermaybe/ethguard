@@ -107,6 +107,7 @@ func TestStandardProjectorPreservesFingerprintErrorsAndDiagnosticBoundary(t *tes
 		core        string
 		fingerprint string
 		err         error
+		syntax      bool
 	}{
 		{core: `"0x1"`, fingerprint: "32d74fe09a60fb247229b49f6dfc2a06ba10e72cb813e62e8852415654381784"},
 		{core: `"0x00"`, fingerprint: "24afb4c412c19e5493fef8e15a959f9a77c381d3adcd4ac4a40bdc3b8ebca4b2"},
@@ -115,7 +116,7 @@ func TestStandardProjectorPreservesFingerprintErrorsAndDiagnosticBoundary(t *tes
 		{core: `{"b":2,"a":1}`, fingerprint: "43258cff783fe7036d8a43033f830adfc60ec037382473548ac742b888292777"},
 		{core: ` { "a": 1, "b": 2 } `, fingerprint: "43258cff783fe7036d8a43033f830adfc60ec037382473548ac742b888292777"},
 		{core: ``, err: io.EOF},
-		{core: `{"broken":`, err: io.EOF},
+		{core: `{"broken":`, syntax: true},
 		{core: `true false`, err: jsonsafe.ErrTrailingData},
 	} {
 		for _, withExtension := range []bool{false, true} {
@@ -127,12 +128,17 @@ func TestStandardProjectorPreservesFingerprintErrorsAndDiagnosticBoundary(t *tes
 				want := rpc.ExtensionSet{}
 				if withExtension {
 					evaluation.Accepted = projectionObservations("/vendor")
-					if tt.err == nil {
+					if tt.err == nil && !tt.syntax {
 						want = expectedProjectionExtensions(tt.fingerprint, "/vendor")
 					}
 				}
 				got, err := ScalarStandardProjector().ProjectObservation(json.RawMessage(tt.core), evaluation)
-				if !errors.Is(err, tt.err) || !reflect.DeepEqual(got, want) {
+				var syntax *json.SyntaxError
+				matches := errors.Is(err, tt.err)
+				if tt.syntax {
+					matches = errors.As(err, &syntax)
+				}
+				if !matches || !reflect.DeepEqual(got, want) {
 					t.Fatalf("carrier = %#v, %v; want %#v, %v", got, err, want, tt.err)
 				}
 				projection := ProjectStandard(evaluation, []StandardField{{Path: "", Required: true}})
@@ -182,9 +188,15 @@ func TestStandardProjectorConcurrentReuse(t *testing.T) {
 	workers.Wait()
 }
 
-func TestStandardProjectorKeepsFloat64OverflowError(t *testing.T) {
+func TestStandardProjectorOnlyCanonicalizesWhenExtensionsNeedFingerprint(t *testing.T) {
 	for _, accepted := range [][]rpc.FieldObservation{nil, projectionObservations("/vendor")} {
 		set, err := ScalarStandardProjector().ProjectObservation(json.RawMessage(`1e400`), adjudication.Evaluation{Accepted: accepted})
+		if len(accepted) == 0 {
+			if err != nil || set.Fields != nil {
+				t.Fatalf("empty extension set should only validate JSON: %#v, %v", set, err)
+			}
+			continue
+		}
 		var overflow *json.UnmarshalTypeError
 		if !errors.As(err, &overflow) || overflow.Type != reflect.TypeFor[float64]() || set.Fields != nil {
 			t.Fatalf("projection with %d extensions = %#v, %v; want float64 overflow and nil fields", len(accepted), set, err)

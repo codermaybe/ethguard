@@ -9,7 +9,9 @@ import (
 )
 
 // Frozen from c8c7f82, including its effective resource limits. This oracle must
-// not call the production Validate or any production traversal helper.
+// not call the production Validate or any production traversal helper. It pins
+// acceptance and valid-input error details; malformed-input error precedence is
+// intentionally no longer a contract of the production syntax gate.
 const (
 	referenceMaxBodyBytes    = 32 << 20
 	referenceMaxNestingDepth = 32

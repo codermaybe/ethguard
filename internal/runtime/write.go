@@ -96,11 +96,11 @@ func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte, reservation *Call
 			faults = append(faults, fmt.Errorf("collect: %w", collectErr))
 		}
 	}
-	collector := sourcecapture.CollectorFromContext(ctx)
+	sourceCapture := sourcecapture.FromContext(ctx)
 	for i := range emissions {
 		emission := &emissions[i]
 		source := emission.Src.Ref()
-		if collector != nil {
+		if sourceCapture != nil {
 			errText := ""
 			if err := scope.Outside(func() error {
 				// Err itself may consult arbitrary error hooks.
@@ -114,7 +114,7 @@ func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte, reservation *Call
 			if reservation != nil {
 				errText = boundedWriteEvidenceText(errText)
 			}
-			collector.Record("broadcast", methods.MethodSendRawTransaction, source, emission.Response.Answer.Result, errText)
+			sourceCapture.Record("broadcast", methods.MethodSendRawTransaction, source, emission.Response.Answer.Result, errText)
 		}
 		answer, interpretErr := broadcast.InterpretSendRawTransactionWithScope(source, &emission.Response, scope)
 		if interpretErr != nil {
@@ -127,7 +127,7 @@ func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte, reservation *Call
 
 		answers = append(answers, answer)
 	}
-	if collector != nil && collectErr != nil {
+	if sourceCapture != nil && collectErr != nil {
 		var errText string
 		if err := scope.Outside(func() error { errText = collectErr.Error(); return nil }); err != nil {
 			panic(err)
@@ -135,7 +135,7 @@ func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte, reservation *Call
 		if reservation != nil {
 			errText = boundedWriteEvidenceText(errText)
 		}
-		collector.Record("broadcast", methods.MethodSendRawTransaction, rpc.SourceRef{}, nil, errText)
+		sourceCapture.Record("broadcast", methods.MethodSendRawTransaction, rpc.SourceRef{}, nil, errText)
 	}
 	// Ordered forwarding may stop before visiting the remaining fixed members.
 	// Their slots record scheduling absence without inventing a network cause.
@@ -160,7 +160,7 @@ func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte, reservation *Call
 	return &decision, err
 }
 
-// Keep only the collector's 4KiB metadata window plus one sentinel byte so
+// Keep only the capture's 4KiB metadata window plus one sentinel byte so
 // Record still marks truncation and performs its existing UTF-8 boundary cut.
 // This is a borrowed view; Record accounts the eventual bounded copy.
 func boundedWriteEvidenceText(text string) string {

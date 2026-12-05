@@ -37,7 +37,7 @@ func TestAdapterMemoryCompleteAmountAndOutputFamilies(t *testing.T) {
 	}...)
 	for _, tc := range shapes {
 		t.Run(tc.method+"/"+string(rune('0'+tc.output)), func(t *testing.T) {
-			work, _, err := r.entryWorkset(CallEntryNativeRead, tc.method)
+			work, err := r.entryWorkset(CallEntryNativeRead, tc.method)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -199,12 +199,12 @@ func TestAdapterMemoryEvidenceFourthGenerationExactAndShort(t *testing.T) {
 		if _, err := root.AwaitAdmission(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		collector, err := root.PrepareEvidence(t.Context(), cfg)
+		sourceCapture, err := root.PrepareEvidence(t.Context(), cfg)
 		if err != nil {
 			t.Fatal(err)
 		}
-		collector.Record("response", "eth_chainId", rpc.SourceRef{ID: "node"}, []byte(`"0x1"`), "")
-		snapshot := collector.Snapshot()
+		sourceCapture.Record("response", "eth_chainId", rpc.SourceRef{ID: "node"}, []byte(`"0x1"`), "")
+		snapshot := sourceCapture.Snapshot()
 		if short == 0 && (r.CallMemoryUsage().EvidenceReservedBytes != amount || snapshot.Bytes == 0) {
 			t.Fatal("fourth generation not retained")
 		}

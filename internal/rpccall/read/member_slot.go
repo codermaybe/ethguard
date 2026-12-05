@@ -171,7 +171,7 @@ func (a *Aggregator) admitSlot(state *invocationState, i int) {
 		return
 	}
 	var errText string
-	if state.collector != nil {
+	if state.sourceCapture != nil {
 		errText = evidenceError(state.ctx, state.slots[i].Response.Err())
 	}
 	response := state.slots[i].Response
@@ -183,7 +183,7 @@ func (a *Aggregator) admitSlot(state *invocationState, i int) {
 	}
 	scope, gateErr := adjudication.BeginProcessing(state.ctx, a.processingGate)
 	if gateErr != nil {
-		state.collector.Drop()
+		state.sourceCapture.Drop()
 		slot := &state.slots[i]
 		method := slot.Response.Answer.Interpretation
 		eligible := slot.Response.Answer.Kind == rpc.AnswerResult
@@ -246,7 +246,7 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, scope *a
 			if slot.Response.Answer.Interpretation.State == rpc.InterpretationInternalFailure {
 				state.internalFault = errors.Join(state.internalFault, slot.Response.Answer.Interpretation.Cause)
 			}
-			if state.collector != nil && slot.Response.Answer.Interpretation.Cause != nil {
+			if state.sourceCapture != nil && slot.Response.Answer.Interpretation.Cause != nil {
 				scope.Close()
 				state.recordEvidence(state.ctx, "admission", state.preparedMethod, slot.fields.Source, nil, evidenceError(state.ctx, slot.Response.Answer.Interpretation.Cause))
 			}

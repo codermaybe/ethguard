@@ -82,13 +82,13 @@ func (e *execution) transactionCountExec(blockHash ethapi.Hash) (uint, CallResul
 	if bytes.Equal(bytes.TrimSpace(decision.Value), []byte("null")) {
 		return 0, CallResult{Decision: decisionOf(decision)}, rpc.ErrNotFound
 	}
-	canonical, err := e.client.Normalize(methods.MethodGetBlockTransactionCountByHash, decision.Value)
+	decimal, err := e.client.Normalize(methods.MethodGetBlockTransactionCountByHash, decision.Value)
 	if err != nil {
 		return 0, CallResult{Decision: decisionOf(decision)}, fmt.Errorf("%w: decode %s: %v", rpc.ErrMalformedResponse, methods.MethodGetBlockTransactionCountByHash, err)
 	}
-	value, ok := new(big.Int).SetString(canonical, 10)
+	value, ok := new(big.Int).SetString(decimal, 10)
 	if !ok || !value.IsUint64() || (strconv.IntSize == 32 && value.BitLen() > 32) {
-		return 0, CallResult{Decision: decisionOf(decision)}, fmt.Errorf("%w: transaction count out of range %q", rpc.ErrMalformedResponse, canonical)
+		return 0, CallResult{Decision: decisionOf(decision)}, fmt.Errorf("%w: transaction count out of range %q", rpc.ErrMalformedResponse, decimal)
 	}
 	return uint(value.Uint64()), CallResult{Decision: decisionOf(decision)}, nil
 }

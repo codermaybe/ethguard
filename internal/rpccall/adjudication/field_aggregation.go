@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 	"unsafe"
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
@@ -49,7 +48,8 @@ func (l FieldAggregationLimits) Validate() error {
 }
 
 // FieldAggregationLimitError is a local diagnostic-work refusal. It never
-// attributes malformed data or a communication failure to an upstream.
+// attributes malformed data or a communication failure to an upstream. Next
+// may be a proven minimum when a string is refused before decoding.
 type FieldAggregationLimitError struct {
 	Kind              string
 	Limit, Used, Next uint64
@@ -250,56 +250,6 @@ func (u *fieldAggregationUsage) joinIndex(path string, index int) (string, error
 	return out.String(), nil
 }
 
-// fieldValueBytes matches json.Marshal's encoding of decoded JSON leaves,
-// including HTML escaping and invalid UTF-8 replacement, before any encoding.
-// No compound nonempty value reaches this function from the tree traversal.
-func fieldValueBytes(value any) (uint64, bool) {
-	switch value := value.(type) {
-	case string:
-		n := uint64(2)
-		for i := 0; i < len(value); {
-			width, size := 1, uint64(1)
-			c := value[i]
-			switch {
-			case c == '"' || c == '\\' || c == '\b' || c == '\f' || c == '\n' || c == '\r' || c == '\t':
-				size = 2
-			case c < 0x20 || c == '<' || c == '>' || c == '&':
-				size = 6
-			case c >= utf8.RuneSelf:
-				r, w := utf8.DecodeRuneInString(value[i:])
-				width, size = w, uint64(w)
-				if r == utf8.RuneError && w == 1 || r == '\u2028' || r == '\u2029' {
-					size = 6
-				}
-			}
-			if size > math.MaxUint64-n {
-				return 0, false
-			}
-			n += size
-			i += width
-		}
-		return n, true
-	case json.Number:
-		return uint64(len(value)), true
-	case bool:
-		if value {
-			return 4, true
-		}
-		return 5, true
-	case nil:
-		return 4, true
-	case map[string]any:
-		if len(value) == 0 {
-			return 2, true
-		}
-	case []any:
-		if len(value) == 0 {
-			return 2, true
-		}
-	}
-	panic("rpc: full field aggregation expected a decoded JSON leaf")
-}
-
 // Evaluation is the output of the generic observation evaluator. Accepted
 // contains paths with exactly one value meeting the invocation threshold.
 // Diagnostics retains values below that threshold and paths with multiple
@@ -394,7 +344,7 @@ func aggregateFields(observations []rpc.Observation, quorum int, usage *fieldAgg
 			}
 			continue
 		}
-		value, err := decodeObservedJSON(observation.Response.Answer.Result)
+		value, err := jsonsafe.Parse(observation.Response.Answer.Result)
 		if reuseFields {
 			haveFirst = true
 			firstErr = err
@@ -496,55 +446,53 @@ func identicalObservedResults(observations []rpc.Observation) bool {
 	return count > 1
 }
 
-func decodeObservedJSON(raw []byte) (any, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
-		return nil, err
-	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	var value any
-	if err := decoder.Decode(&value); err != nil {
-		return nil, err
-	}
-	return value, nil
-}
-
-// collectFieldCandidates consumes a completely validated tree. Each candidate
-// owns the bytes returned by json.Marshal and its source slice; both can be
-// transferred to the delivered observation without another copy.
-func collectFieldCandidates(path string, value any, source rpc.SourceRef, groups map[string]map[string]*fieldCandidate, usage *fieldAggregationUsage) error {
-	switch current := value.(type) {
-	case map[string]any:
-		if len(current) != 0 {
-			for key, item := range current {
-				child, err := usage.join(path, key)
-				if err != nil {
-					return err
-				}
-				if err := collectFieldCandidates(child, item, source, groups, usage); err != nil {
-					return err
-				}
+// collectFieldCandidates walks a completely validated borrowed value. Only
+// retained leaves are decoded and marshaled; each candidate owns its encoding
+// and source slice, so no delivered field retains the original response.
+func collectFieldCandidates(path string, value jsonsafe.Value, source rpc.SourceRef, groups map[string]map[string]*fieldCandidate, usage *fieldAggregationUsage) error {
+	children := false
+	switch value.Kind() {
+	case '{':
+		if err := value.Members(func(key string, item jsonsafe.Value) error {
+			children = true
+			child, err := usage.join(path, key)
+			if err != nil {
+				return err
 			}
-			return nil
+			return collectFieldCandidates(child, item, source, groups, usage)
+		}); err != nil {
+			return err
 		}
-	case []any:
-		if len(current) != 0 {
-			for index, item := range current {
-				child, err := usage.joinIndex(path, index)
-				if err != nil {
-					return err
-				}
-				if err := collectFieldCandidates(child, item, source, groups, usage); err != nil {
-					return err
-				}
+	case '[':
+		if err := value.Elements(func(index int, item jsonsafe.Value) error {
+			children = true
+			child, err := usage.joinIndex(path, index)
+			if err != nil {
+				return err
 			}
-			return nil
+			return collectFieldCandidates(child, item, source, groups, usage)
+		}); err != nil {
+			return err
 		}
 	}
-	if err := usage.visit(value, false); err != nil {
+	if children {
+		return nil
+	}
+	if usage != nil {
+		// Preserve leaf-before-value refusal while rejecting obviously large
+		// raw strings before decoding. The exact charge follows below.
+		if err := checkFieldCharge("leaves", usage.limits.MaxLeaves, usage.leaves, 1); err != nil {
+			return err
+		}
+		if err := checkFieldCharge("value bytes", usage.limits.MaxValueBytes, usage.valueBytes, fieldValueMinimumBytes(value)); err != nil {
+			return err
+		}
+	}
+	leaf := decodeFieldLeaf(value)
+	if err := usage.visit(leaf, false); err != nil {
 		return err
 	}
-	raw := mustMarshal(value)
+	raw := mustMarshal(leaf)
 	valueKey := string(raw)
 	byValue := groups[path]
 	if byValue == nil {
@@ -563,14 +511,6 @@ func collectFieldCandidates(path string, value any, source rpc.SourceRef, groups
 func joinJSONPointer(path, token string) string {
 	token = strings.ReplaceAll(strings.ReplaceAll(token, "~", "~0"), "/", "~1")
 	return path + "/" + token
-}
-
-func mustMarshal(value any) json.RawMessage {
-	raw, err := json.Marshal(value)
-	if err != nil {
-		panic(fmt.Sprintf("rpc: marshal validated JSON value: %v", err))
-	}
-	return raw
 }
 
 func sortFieldObservations(fields []rpc.FieldObservation) {

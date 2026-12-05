@@ -84,7 +84,7 @@ func TestMemoryEntryOwnerRegistrationsStayWithinEntryLimit(t *testing.T) {
 		done := make(chan error, attempts)
 		for range attempts {
 			go func() {
-				_, _, err := executeOperation(c, context.Background(), runtime.CallEntryNativeQuantity, methods.MethodChainID, func(*execution) (int, CallResult, error) {
+				_, _, err := executeOperation(c, context.Background(), runtime.CallEntryNativeRead, methods.MethodChainID, func(*execution) (int, CallResult, error) {
 					bodyCalls.Add(1)
 					return 1, CallResult{}, nil
 				})
@@ -132,7 +132,7 @@ func TestMemoryEntryQueuedCancellationPreservesFirstCause(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				policy := clientMemoryPolicy(1)
 				c := memoryEntryClient(t, policy)
-				held, _, err := c.runtime.BeginCall(t.Context(), runtime.CallEntryNativeQuantity, methods.MethodChainID)
+				held, _, err := c.runtime.BeginCall(t.Context(), runtime.CallEntryNativeRead, methods.MethodChainID)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -142,7 +142,7 @@ func TestMemoryEntryQueuedCancellationPreservesFirstCause(t *testing.T) {
 				var bodies atomic.Int32
 				done := make(chan error, 1)
 				go func() {
-					_, result, err := executeOperation(c, ctx, runtime.CallEntryNativeQuantity, methods.MethodChainID, func(*execution) (int, CallResult, error) {
+					_, result, err := executeOperation(c, ctx, runtime.CallEntryNativeRead, methods.MethodChainID, func(*execution) (int, CallResult, error) {
 						bodies.Add(1)
 						return 1, CallResult{}, nil
 					})
@@ -195,7 +195,7 @@ func TestMemoryEntryOwnerRegistrationTimeConsumesTotalDeadline(t *testing.T) {
 		start := time.Now()
 		done := make(chan error, 1)
 		go func() {
-			_, _, err := executeOperation(c, context.Background(), runtime.CallEntryNativeQuantity, methods.MethodChainID, func(e *execution) (int, CallResult, error) {
+			_, _, err := executeOperation(c, context.Background(), runtime.CallEntryNativeRead, methods.MethodChainID, func(e *execution) (int, CallResult, error) {
 				if deadline, ok := e.ctx.Deadline(); !ok || deadline.Sub(start) != 30*time.Second {
 					t.Errorf("owner attachment reset the total deadline: %v / %v", deadline.Sub(start), ok)
 				}
@@ -227,7 +227,7 @@ func TestMemoryEntryCloseDuringOwnerAttachmentReleasesAfterExit(t *testing.T) {
 		var bodies atomic.Int32
 		done := make(chan error, 1)
 		go func() {
-			_, _, err := executeOperation(c, context.Background(), runtime.CallEntryNativeQuantity, methods.MethodChainID, func(*execution) (int, CallResult, error) {
+			_, _, err := executeOperation(c, context.Background(), runtime.CallEntryNativeRead, methods.MethodChainID, func(*execution) (int, CallResult, error) {
 				bodies.Add(1)
 				return 1, CallResult{}, nil
 			})
@@ -271,14 +271,14 @@ func TestMemoryEntryOwnerAttachmentPanicReleasesEntry(t *testing.T) {
 				t.Errorf("owner attachment panic was not preserved: %v", got)
 			}
 		}()
-		_, _, _ = executeOperation(c, t.Context(), runtime.CallEntryNativeQuantity, methods.MethodChainID, func(*execution) (int, CallResult, error) {
+		_, _, _ = executeOperation(c, t.Context(), runtime.CallEntryNativeRead, methods.MethodChainID, func(*execution) (int, CallResult, error) {
 			t.Error("panicking owner attachment reached the operation body")
 			return 1, CallResult{}, nil
 		})
 	}()
 	assertMemoryIdle(t, c)
 	c.lifeCtx = originalOwner
-	value, _, err := executeOperation(c, t.Context(), runtime.CallEntryNativeQuantity, methods.MethodChainID, func(*execution) (int, CallResult, error) {
+	value, _, err := executeOperation(c, t.Context(), runtime.CallEntryNativeRead, methods.MethodChainID, func(*execution) (int, CallResult, error) {
 		return 7, CallResult{}, nil
 	})
 	if err != nil || value != 7 {

@@ -106,8 +106,8 @@ func TestSyncWriteDependencyCancellationEvidenceOrder(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				collector := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1 << 20})
-				ctx, cancel := context.WithCancel(sourcecapture.WithCollector(t.Context(), collector))
+				collector := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
+				ctx, cancel := context.WithCancel(sourcecapture.WithCapture(t.Context(), collector))
 				defer cancel()
 				finished := make(chan struct{})
 				var wait *guardruntime.ReceiptWait

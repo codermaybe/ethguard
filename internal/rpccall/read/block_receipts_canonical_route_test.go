@@ -136,12 +136,12 @@ func blockReceiptsRouteAggregate(t *testing.T, plan adjudication.ReadPlan, membe
 	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: fields.BlockHash, Height: height, Status: rpc.Corroborated}}
 	opts := []Option{WithReferenceStage(stage), WithRecorder(recorder), WithPlans(map[string]adjudication.ReadPlan{req.Method: plan}), WithProjectors(map[string]adjudication.ObservationProjector{methods.ProjectorBlockReceipts: projector})}
 	agg := New(p, shared, append(opts, options...)...)
-	collector := sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1 << 20})
-	decision, err := agg.Aggregate(sourcecapture.WithCollector(context.Background(), collector), req)
+	sourceCapture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
+	decision, err := agg.Aggregate(sourcecapture.WithCapture(context.Background(), sourceCapture), req)
 	if event := oneEvent(t, recorder); event.Faults != len(decision.Faults) {
 		t.Fatalf("event faults = %d, decision faults = %d", event.Faults, len(decision.Faults))
 	}
-	run := blockReceiptsRouteRun{receiptRouteRun: receiptRouteRun{decision: decision, err: err, raw: collector.Snapshot().Raw, health: map[string]receiptRouteHealth{}}}
+	run := blockReceiptsRouteRun{receiptRouteRun: receiptRouteRun{decision: decision, err: err, raw: sourceCapture.Snapshot().Raw, health: map[string]receiptRouteHealth{}}}
 	if projector.calls > 0 {
 		run.evaluation = &projector.evaluation
 	}

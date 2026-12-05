@@ -103,7 +103,7 @@ func TestProcessingGatePolicyAndLiveReservation(t *testing.T) {
 	if r.reference.stage.strict.processing != r.processing {
 		t.Fatal("reference uses a different processing gate")
 	}
-	scope, _, err := r.BeginCall(t.Context(), CallEntryNativeQuantity, methods.MethodChainID)
+	scope, _, err := r.BeginCall(t.Context(), CallEntryNativeRead, methods.MethodChainID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,6 +113,9 @@ func TestProcessingGatePolicyAndLiveReservation(t *testing.T) {
 	}
 	if usage := r.CallMemoryUsage(); usage.ReservedBytes == 0 || len(gate.slots) != 1 {
 		t.Fatal("processing changed root ownership")
+	}
+	if _, err := scope.CheckInput(methods.MethodChainID, nil); err != nil {
+		t.Fatal(err)
 	}
 	release()
 	release()
@@ -154,7 +157,7 @@ func TestProcessingGateReservationCancellationAfterGrant(t *testing.T) {
 	p := callMemoryTestPolicy(1)
 	r := callMemoryRuntime(t, 1, &p)
 	gate := r.processing.(*processingGate)
-	scope, _, err := r.BeginCall(t.Context(), CallEntryNativeQuantity, methods.MethodChainID)
+	scope, _, err := r.BeginCall(t.Context(), CallEntryNativeRead, methods.MethodChainID)
 	if err != nil {
 		t.Fatal(err)
 	}

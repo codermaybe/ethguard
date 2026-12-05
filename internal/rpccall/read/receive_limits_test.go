@@ -101,7 +101,9 @@ func TestReceiveLimitsReachCanonicalAndForwardedRoutes(t *testing.T) {
 			plan.Method = "quantity_fixture"
 			a := New(p, adjudication.Corroboration{Mode: tc.mode, Floor: tc.n}, WithPlans(map[string]adjudication.ReadPlan{plan.Method: plan}))
 			for _, cap := range []int64{1024, 2048} {
-				d, err := a.AggregateStrict(t.Context(), rpc.Request{Method: plan.Method}, ReceiveLimits{ResponseLimit: cap, IdentityResponseLimit: 256})
+				limits := declaredReadLimits()
+				limits.ResponseLimit = cap
+				d, err := a.AggregateStrict(t.Context(), rpc.Request{Method: plan.Method}, limits)
 				if err != nil || d.Status != tc.want || string(d.Value) != `"0x1"` || d.Adjudication.Basis != tc.n || len(d.Support) != tc.n {
 					t.Fatalf("decision=%+v error=%v", d, err)
 				}
@@ -141,8 +143,8 @@ func (m receiveLimitsMarshaler) MarshalJSON() ([]byte, error) {
 
 func TestReceiveLimitsRejectBeforePreparationAndNetwork(t *testing.T) {
 	for _, name := range []string{
-		"undeclared", "params", "prepare", "reference", "bind", "read", "reference projection", "processor", "projector", "full core", "capture",
-		"business only", "identity only", "negative", "overflow", "canceled",
+		"undeclared", "params", "prepare", "reference", "processor", "full core", "capture",
+		"business only", "identity only", "missing request", "missing retained", "negative", "overflow", "canceled",
 	} {
 		t.Run(name, func(t *testing.T) {
 			p, peer, dialer := receiveLimitsPool(t, 2)
@@ -150,7 +152,8 @@ func TestReceiveLimitsRejectBeforePreparationAndNetwork(t *testing.T) {
 			ctx := t.Context()
 			calls := 0
 			req := rpc.Request{Method: plan.Method}
-			limits := ReceiveLimits{ResponseLimit: 1024, IdentityResponseLimit: 256}
+			limits := declaredReadLimits()
+			limits.ResponseLimit = 1024
 			stage := &scriptedStage{}
 			opts := []Option{WithReferenceStage(stage)}
 			want := rpc.ErrInvalidReadPlan
@@ -160,38 +163,29 @@ func TestReceiveLimitsRejectBeforePreparationAndNetwork(t *testing.T) {
 			case "params":
 				req.Params, want = []any{receiveLimitsMarshaler{&calls}}, rpc.ErrInvalidRequest
 			case "prepare":
+				plan.PrepareBounded = nil
 				plan.Prepare = func(_ context.Context, r rpc.Request) (rpc.Request, error) { calls++; return r, nil }
 			case "reference":
 				plan.Reference.ImplicitTag = "latest"
 				want = transport.ErrBoundedReadUnsupported
-			case "bind":
-				plan.Bind = func(context.Context, rpc.Request, *rpc.ReferenceEvidence, json.RawMessage, rpc.AdmissionCaller) error {
-					calls++
-					return nil
-				}
-			case "read":
-				plan.Read = func(context.Context, rpc.Request, *rpc.ReferenceEvidence, rpc.AdmissionCaller) (json.RawMessage, error) {
-					calls++
-					return nil, nil
-				}
-			case "reference projection":
-				plan.ProjectReference = func(rpc.ReferenceEvidence) (json.RawMessage, error) { calls++; return nil, nil }
 			case "processor":
-				plan.Resolver = nil
+				plan.Resolver = adjudication.Strict(plan.Normalize)
 				plan.Canonical = &adjudication.CanonicalRead{Resolver: adjudication.CanonicalStrict(adjudication.RuleCompareQuantity), Process: func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 					calls++
 					return adjudication.CanonicalResult{}, nil
 				}}
-			case "projector":
-				plan.ProjectorID = "unreserved"
 			case "full core":
 				opts, want = append(opts, WithFullCoreDiagnostics()), transport.ErrBoundedReadUnsupported
 			case "capture":
-				ctx, want = sourcecapture.WithCollector(ctx, sourcecapture.NewCollector(sourcecapture.Config{BudgetBytes: 1024})), transport.ErrBoundedReadUnsupported
+				ctx, want = sourcecapture.WithCapture(ctx, sourcecapture.New(sourcecapture.Config{BudgetBytes: 1024})), transport.ErrBoundedReadUnsupported
 			case "business only":
 				limits.IdentityResponseLimit, want = 0, rpc.ErrInvalidRequest
 			case "identity only":
 				limits.ResponseLimit, want = 0, rpc.ErrInvalidRequest
+			case "missing request":
+				limits.Request, want = adjudication.RequestLimits{}, rpc.ErrInvalidRequest
+			case "missing retained":
+				limits.MaxRetainedResponseBytes, want = 0, rpc.ErrInvalidRequest
 			case "negative":
 				limits.ResponseLimit, want = -1, rpc.ErrInvalidRequest
 			case "overflow":
@@ -232,5 +226,25 @@ func TestReceiveLimitsZeroPreservesOrdinaryPreparation(t *testing.T) {
 	}
 	if len(peer.businessCaps) != 0 || len(peer.identityCaps) != 0 {
 		t.Fatalf("zero limits activated bounded path: %+v", peer)
+	}
+}
+
+func TestChainIDRejectsParametersBeforeSerializationAndNetwork(t *testing.T) {
+	for _, bounded := range []bool{false, true} {
+		t.Run(map[bool]string{false: "ordinary", true: "controlled"}[bounded], func(t *testing.T) {
+			p, peer, dialer := receiveLimitsPool(t, 1)
+			plan := receiveQuantityPlan(t)
+			a := New(p, adjudication.Corroboration{Mode: rpc.CorroborationForwarded}, WithPlans(map[string]adjudication.ReadPlan{plan.Method: plan}))
+			var limits ReceiveLimits
+			if bounded {
+				limits = declaredReadLimits()
+				limits.Request.MaxDependencies = 0
+			}
+			calls := 0
+			d, err := a.AggregateStrict(t.Context(), rpc.Request{Method: plan.Method, Params: []any{receiveLimitsMarshaler{&calls}}}, limits)
+			if !errors.Is(err, rpc.ErrInvalidRequest) || calls != 0 || dialer.dials.Load() != 0 || peer.legacyCalls.Load() != 0 || d.Prepared != nil {
+				t.Fatalf("invalid chain identity request reached work: %+v / %v marshals=%d dials=%d", d, err, calls, dialer.dials.Load())
+			}
+		})
 	}
 }

@@ -341,7 +341,7 @@ func (e *StrictHeadEstablishment) lookupParentWithFaults(ctx context.Context, me
 	for _, src := range members {
 		go func(src *pool.Source) {
 			raw, err := e.pool.CallSourceWithLimits(attempt, src, "eth_getBlockByHash", []any{child.ParentHash, false}, e.responseLimit, e.identityResponseLimit)
-			capture := sourcecapture.CollectorFromContext(ctx)
+			capture := sourcecapture.FromContext(ctx)
 			if capture != nil && err != nil {
 				recordReferenceEvidence(ctx, e.processing, capture, "dependency", "eth_getBlockByHash", src.Ref(), raw, err.Error())
 			}

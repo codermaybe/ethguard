@@ -109,8 +109,8 @@ func validationBenchmarkCases() []validationBenchmarkCase {
 		{name: "EarlyInvalidLiteralLargeTail", raw: []byte(`{"value":tru?,"tail":"` + largeTail + `"}`)},
 		{name: "EarlyInvalidTokenLargeTail", raw: []byte(`{"value":?,"tail":"` + largeTail + `"}`)},
 		{name: "EarlyInvalidEscapeLargeTail", raw: []byte(`{"value":"\q","tail":"` + largeTail + `"}`)},
-		// Root scalar candidates must keep early syntax failures bounded and
-		// preserve the decoder's treatment of a second, potentially large value.
+		// Root syntax failures and extra values must remain bounded without
+		// decoding their strings or building a second value's object tree.
 		{name: "RootInvalidLeadingZeroLargeTail", raw: []byte(`01 {"tail":"` + largeTail + `"}`)},
 		{name: "RootInvalidLiteralLargeTail", raw: []byte(`tru? {"tail":"` + largeTail + `"}`)},
 		{name: "RootInvalidTokenLargeTail", raw: []byte(`? {"tail":"` + largeTail + `"}`)},

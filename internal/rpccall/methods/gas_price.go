@@ -15,13 +15,12 @@ const MethodGasPrice = "eth_gasPrice"
 // internally. No whole-key compatibility correction applies to this method.
 func gasPriceSpec() MethodSpec {
 	return MethodSpec{
-		Method:       MethodGasPrice,
-		Workload:     adjudication.WorkloadSmall,
-		RequestFacts: requestFactsFor(MethodGasPrice),
-		Resolver:     ResolverMedian,
-		Normalize:    standardQuantityResult(ethapi.NewGasPriceResult, codec.FoldWireHexCase),
-		Encode:       standardQuantityEncoding(ethapi.NewGasPriceResult, codec.FoldWireHexCase),
-		CompareKind:  adjudication.RuleCompareQuantity,
+		Method:      MethodGasPrice,
+		Workload:    adjudication.WorkloadSmall,
+		Resolver:    ResolverMedian,
+		Normalize:   standardQuantityResult(ethapi.NewGasPriceResult, codec.FoldWireHexCase),
+		Encode:      standardQuantityEncoding(ethapi.NewGasPriceResult, codec.FoldWireHexCase),
+		CompareKind: adjudication.RuleCompareQuantity,
 	}
 }
 

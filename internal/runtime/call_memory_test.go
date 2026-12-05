@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/config"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
+	"github.com/codermaybe/ethguard/internal/rpccall/read"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/rpc"
@@ -21,7 +23,10 @@ func callMemoryTestPolicy(n int) CallMemoryPolicy {
 	return CallMemoryPolicy{
 		CapacityBytes: 100 + uint64(n)*200, MaxCalls: 2, ProcessingSlots: 1,
 		MaxWaiters: 1, WaitTimeout: time.Second,
-		Quantity: QuantityWorkset{ResponseLimit: 1024, IdentityResponseLimit: 512, FixedBytes: 100, PerMemberBytes: 200},
+		Small: Workset{
+			Limits:     read.ReceiveLimits{ResponseLimit: 1024, IdentityResponseLimit: 512, ReferenceResponseLimit: 1024, DependencyResponseLimit: 1024, MaxRetainedResponseBytes: 1024, Request: adjudication.RequestLimits{MaxBytes: 4096, MaxItems: 256, MaxDepth: 16, MaxDependencies: 0}},
+			FixedBytes: 100, PerMemberBytes: 200,
+		},
 	}
 }
 
@@ -51,13 +56,13 @@ func TestCallMemoryPolicyValidation(t *testing.T) {
 		"negative queue":       func(p *CallMemoryPolicy) { p.MaxWaiters = -1 },
 		"unbounded wait":       func(p *CallMemoryPolicy) { p.WaitTimeout = 0 },
 		"negative wait":        func(p *CallMemoryPolicy) { p.WaitTimeout = -1 },
-		"missing business cap": func(p *CallMemoryPolicy) { p.Quantity.ResponseLimit = 0 },
-		"missing identity cap": func(p *CallMemoryPolicy) { p.Quantity.IdentityResponseLimit = 0 },
-		"excessive cap":        func(p *CallMemoryPolicy) { p.Quantity.ResponseLimit = math.MaxInt64 },
-		"zero fixed cost":      func(p *CallMemoryPolicy) { p.Quantity.FixedBytes = 0 },
-		"zero member cost":     func(p *CallMemoryPolicy) { p.Quantity.PerMemberBytes = 0 },
-		"multiply overflow":    func(p *CallMemoryPolicy) { p.Quantity.PerMemberBytes = math.MaxUint64 },
-		"add overflow":         func(p *CallMemoryPolicy) { p.Quantity.FixedBytes = math.MaxUint64 },
+		"missing business cap": func(p *CallMemoryPolicy) { p.Small.Limits.ResponseLimit = 0 },
+		"missing identity cap": func(p *CallMemoryPolicy) { p.Small.Limits.IdentityResponseLimit = 0 },
+		"excessive cap":        func(p *CallMemoryPolicy) { p.Small.Limits.ResponseLimit = math.MaxInt64 },
+		"zero fixed cost":      func(p *CallMemoryPolicy) { p.Small.FixedBytes = 0 },
+		"zero member cost":     func(p *CallMemoryPolicy) { p.Small.PerMemberBytes = 0 },
+		"multiply overflow":    func(p *CallMemoryPolicy) { p.Small.PerMemberBytes = math.MaxUint64 },
+		"add overflow":         func(p *CallMemoryPolicy) { p.Small.FixedBytes = math.MaxUint64 },
 	}
 	for name, change := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -72,7 +77,7 @@ func TestCallMemoryPolicyValidation(t *testing.T) {
 			}
 		})
 	}
-	if _, err := quantityWorksetBytes(callMemoryTestPolicy(1).Quantity, 0); !errors.Is(err, rpc.ErrInvalidRequest) {
+	if _, err := baseWorksetBytes(100, 200, 0); !errors.Is(err, rpc.ErrInvalidRequest) {
 		t.Fatalf("empty fleet: %v", err)
 	}
 }
@@ -128,7 +133,7 @@ func TestCallMemoryFastPolicyRequiresAWorksetThatActuallyFits(t *testing.T) {
 	policy.FastEntries, policy.FastWaiters = 2, 2
 	// This one supported workset fits the total but cannot use the fast
 	// reserve: admitting the configuration would leave every call impossible.
-	policy.Quantity.FixedBytes, policy.Quantity.PerMemberBytes = 600, 200
+	policy.Small.FixedBytes, policy.Small.PerMemberBytes = 600, 200
 	r, err := Compose(callMemoryComposition(1, &policy))
 	if r != nil {
 		r.Close()
@@ -136,7 +141,7 @@ func TestCallMemoryFastPolicyRequiresAWorksetThatActuallyFits(t *testing.T) {
 	if !errors.Is(err, rpc.ErrInvalidRequest) {
 		t.Fatalf("configuration has no executable workset: runtime=%v err=%v", r, err)
 	}
-	policy.Quantity.FixedBytes = 300 // exactly the ordinary class's 500 bytes
+	policy.Small.FixedBytes = 300 // exactly the ordinary class's 500 bytes
 	r, err = Compose(callMemoryComposition(1, &policy))
 	if err != nil {
 		t.Fatalf("ordinary workset at its real capacity: %v", err)
@@ -179,7 +184,7 @@ func TestCallMemoryBaselineConstructionChecks(t *testing.T) {
 	if usage.CallCapacityBytes != 300 || usage.TotalReservedBytes != minimum+40 || usage.EvidenceReservedBytes != 0 || usage.ReservedBytes != 0 {
 		t.Fatalf("static construction accounting: %+v", usage)
 	}
-	reservation, _, err := r.BeginCall(t.Context(), CallEntryNativeQuantity, methods.MethodChainID)
+	reservation, _, err := r.BeginCall(t.Context(), CallEntryNativeRead, methods.MethodChainID)
 	if err != nil {
 		t.Fatalf("exact remaining workset should fit: %v", err)
 	}
@@ -214,15 +219,18 @@ func TestCallMemoryFastGeometryUsesCapacityAfterBaselineAndEvidence(t *testing.T
 func TestCallMemoryOwnsPolicyAndCloseDoesNotRefund(t *testing.T) {
 	policy := callMemoryTestPolicy(2)
 	r := callMemoryRuntime(t, 2, &policy)
-	policy.CapacityBytes, policy.Quantity.PerMemberBytes = 1, 1
-	policy.Quantity.ResponseLimit = 1
-	scope, _, err := r.BeginCall(t.Context(), CallEntryNativeQuantity, methods.MethodChainID)
+	policy.CapacityBytes, policy.Small.PerMemberBytes = 1, 1
+	policy.Small.Limits.ResponseLimit = 1
+	scope, _, err := r.BeginCall(t.Context(), CallEntryNativeRead, methods.MethodChainID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer scope.Release()
 	if u := r.CallMemoryUsage(); u.ReservedBytes != 500 || u.Entries != 1 || u.Waiters != 0 {
 		t.Fatalf("owned policy usage: %+v", u)
+	}
+	if _, err := scope.CheckInput(methods.MethodChainID, nil); err != nil {
+		t.Fatal(err)
 	}
 	limits, err := r.consumeCall(t.Context(), rpc.Request{Method: methods.MethodChainID}, scope)
 	if err != nil || limits.ResponseLimit != 1024 || limits.IdentityResponseLimit != 512 {
@@ -232,7 +240,7 @@ func TestCallMemoryOwnsPolicyAndCloseDoesNotRefund(t *testing.T) {
 	if u := r.CallMemoryUsage(); !u.Closed || u.ReservedBytes != 500 || u.Entries != 1 {
 		t.Fatalf("Close refunded a live root: %+v", u)
 	}
-	_, decision, err := r.BeginCall(t.Context(), CallEntryNativeQuantity, methods.MethodChainID)
+	_, decision, err := r.BeginCall(t.Context(), CallEntryNativeRead, methods.MethodChainID)
 	if !errors.Is(err, pool.ErrClosed) || errors.Is(err, rpc.ErrMemoryBudget) || decision.Adjudication.Reason != rpc.ReasonUnassessed {
 		t.Fatalf("closed admission: %+v / %v", decision, err)
 	}
@@ -248,7 +256,7 @@ func TestCallMemoryReservationIsRequiredAndSingleUse(t *testing.T) {
 	r := callMemoryRuntime(t, 1, &policy)
 	other := callMemoryRuntime(t, 1, &policy)
 	ordinary := callMemoryRuntime(t, 1, nil)
-	scope, _, err := r.BeginCall(t.Context(), CallEntryNativeQuantity, methods.MethodChainID)
+	scope, _, err := r.BeginCall(t.Context(), CallEntryNativeRead, methods.MethodChainID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +272,6 @@ func TestCallMemoryReservationIsRequiredAndSingleUse(t *testing.T) {
 		{"wrong owner", other, req, scope},
 		{"unbudgeted owner", ordinary, req, scope},
 		{"wrong method", r, rpc.Request{Method: "net_version"}, scope},
-		{"parameters", r, rpc.Request{Method: methods.MethodChainID, Params: []any{1}}, scope},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			decision, err := test.r.ReadStrict(t.Context(), test.request, test.scope)
@@ -273,6 +280,12 @@ func TestCallMemoryReservationIsRequiredAndSingleUse(t *testing.T) {
 			}
 		})
 	}
+	if _, err := scope.CheckInput(methods.MethodChainID, []any{1}); !errors.Is(err, rpc.ErrInvalidRequest) || scope.checked {
+		t.Fatalf("invalid chain ID parameters passed input validation: %v", err)
+	}
+	if _, err := scope.CheckInput(methods.MethodChainID, nil); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := r.consumeCall(t.Context(), req, scope); err != nil {
 		t.Fatalf("failed checks consumed the valid scope: %v", err)
 	}
@@ -280,7 +293,7 @@ func TestCallMemoryReservationIsRequiredAndSingleUse(t *testing.T) {
 		t.Fatalf("scope reused: %v", err)
 	}
 	scope.Release()
-	released, _, err := r.BeginCall(t.Context(), CallEntryNativeQuantity, methods.MethodChainID)
+	released, _, err := r.BeginCall(t.Context(), CallEntryNativeRead, methods.MethodChainID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,12 +310,12 @@ func TestCallMemoryRejectionsRetainFixedBasisWithoutSnapshots(t *testing.T) {
 	policy := callMemoryTestPolicy(5)
 	policy.MaxCalls, policy.MaxWaiters = 1, 0
 	r := callMemoryRuntime(t, 5, &policy)
-	scope, _, err := r.BeginCall(t.Context(), CallEntryNativeQuantity, methods.MethodChainID)
+	scope, _, err := r.BeginCall(t.Context(), CallEntryNativeRead, methods.MethodChainID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer scope.Release()
-	_, decision, err := r.BeginCall(t.Context(), CallEntryNativeQuantity, methods.MethodChainID)
+	_, decision, err := r.BeginCall(t.Context(), CallEntryNativeRead, methods.MethodChainID)
 	if !errors.Is(err, rpc.ErrMemoryBudget) || decision.Status != rpc.Unknown || decision.Adjudication.Reason != rpc.ReasonResourceLimit {
 		t.Fatalf("resource rejection: %+v / %v", decision, err)
 	}
@@ -314,8 +327,8 @@ func TestCallMemoryRejectionsRetainFixedBasisWithoutSnapshots(t *testing.T) {
 		method string
 	}{
 		{CallEntryUnsupported, methods.MethodChainID},
-		{CallEntryNativeQuantity, "net_version"},
-		{CallEntryNativeQuantity, "eth_unregistered"},
+		{CallEntryNativeRead, methods.MethodGetCode},
+		{CallEntryNativeRead, "eth_unregistered"},
 	} {
 		_, decision, err := r.BeginCall(t.Context(), entry.kind, entry.method)
 		if !errors.Is(err, rpc.ErrInvalidRequest) || errors.Is(err, rpc.ErrMemoryBudget) || decision.Adjudication.Reason != rpc.ReasonUnassessed {
@@ -324,7 +337,7 @@ func TestCallMemoryRejectionsRetainFixedBasisWithoutSnapshots(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, _, err := r.BeginCall(ctx, CallEntryNativeQuantity, methods.MethodChainID); !errors.Is(err, context.Canceled) {
+	if _, _, err := r.BeginCall(ctx, CallEntryNativeRead, methods.MethodChainID); !errors.Is(err, context.Canceled) {
 		t.Fatalf("entry fullness hid caller cancellation: %v", err)
 	}
 }
@@ -338,7 +351,7 @@ func TestCallMemoryRejectsUnsupportedFleetBeforeAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(r.Close)
-	_, decision, err := r.BeginCall(t.Context(), CallEntryNativeQuantity, methods.MethodChainID)
+	_, decision, err := r.BeginCall(t.Context(), CallEntryNativeRead, methods.MethodChainID)
 	if !errors.Is(err, transport.ErrBoundedReadUnsupported) || errors.Is(err, rpc.ErrMemoryBudget) || decision.Adjudication.Basis != 2 {
 		t.Fatalf("fleet capability rejection: %+v / %v", decision, err)
 	}

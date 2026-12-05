@@ -5,6 +5,7 @@ package hexcompat
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"strings"
 
@@ -99,10 +100,15 @@ func SimulateResult(raw json.RawMessage) (json.RawMessage, error) {
 }
 
 func prepare(raw json.RawMessage, tree *fieldTree) (json.RawMessage, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
+	value, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return nil, err
 	}
-	return fold(raw, tree)
+	out, err := fold(value, tree)
+	if err == nil && bytes.Equal(out, value.Raw()) {
+		return raw, nil
+	}
+	return out, err
 }
 
 func describe(t reflect.Type) *fieldTree {
@@ -175,7 +181,8 @@ func merge(a, b *fieldTree) *fieldTree {
 	return out
 }
 
-func fold(raw json.RawMessage, tree *fieldTree) (json.RawMessage, error) {
+func fold(view jsonsafe.Value, tree *fieldTree) (json.RawMessage, error) {
+	raw := view.Raw()
 	if tree == nil {
 		return raw, nil
 	}
@@ -199,31 +206,48 @@ func fold(raw json.RawMessage, tree *fieldTree) (json.RawMessage, error) {
 		if tree.items == nil {
 			return raw, nil
 		}
-		var rows []json.RawMessage
-		if err := json.Unmarshal(raw, &rows); err != nil {
-			return nil, err
-		}
+		// Unchanged arrays borrow their original spelling without an output
+		// buffer. On the first change, copy only the already visited prefix;
+		// no second slice of per-element RawMessages accumulates.
+		var out bytes.Buffer
 		changed := false
-		for i := range rows {
-			value, err := fold(rows[i], tree.items)
+		err := view.Elements(func(i int, row jsonsafe.Value) error {
+			value, err := fold(row, tree.items)
 			if err != nil {
-				return nil, err
+				return err
 			}
-			changed = changed || !bytes.Equal(rows[i], value)
-			rows[i] = value
+			if !changed {
+				if bytes.Equal(row.Raw(), value) {
+					return nil
+				}
+				changed = true
+				out.WriteByte('[')
+				if err := writeArrayPrefix(&out, view, i); err != nil {
+					return err
+				}
+			}
+			if i > 0 {
+				out.WriteByte(',')
+			}
+			return json.Compact(&out, value)
+		})
+		if err != nil {
+			return nil, err
 		}
 		if !changed {
 			return raw, nil
 		}
-		return codec.MarshalNoEscape(rows)
+		out.WriteByte(']')
+		return out.Bytes(), nil
 	case '{':
-		var members map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &members); err != nil {
-			return nil, err
-		}
+		members := make(map[string]jsonsafe.Value)
+		_ = view.Members(func(name string, member jsonsafe.Value) error {
+			members[name] = member
+			return nil
+		})
 		if tree.txBranches != nil {
 			var kind string
-			if err := json.Unmarshal(codec.FoldHexSpelling(members["type"]), &kind); err != nil {
+			if err := json.Unmarshal(codec.FoldHexSpelling(members["type"].Raw()), &kind); err != nil {
 				return raw, nil
 			}
 			branch, exists := tree.txBranches[kind]
@@ -235,9 +259,11 @@ func fold(raw json.RawMessage, tree *fieldTree) (json.RawMessage, error) {
 		if tree.fields == nil {
 			return raw, nil
 		}
-		out := members
-		if tree.project {
-			out = make(map[string]json.RawMessage, len(tree.fields))
+		out := make(map[string]json.RawMessage, len(tree.fields))
+		if !tree.project {
+			for name, member := range members {
+				out[name] = member.Raw()
+			}
 		}
 		changed := false
 		for name, child := range tree.fields {
@@ -246,7 +272,7 @@ func fold(raw json.RawMessage, tree *fieldTree) (json.RawMessage, error) {
 				if err != nil {
 					return nil, err
 				}
-				changed = changed || !bytes.Equal(member, value)
+				changed = changed || !bytes.Equal(member.Raw(), value)
 				out[name] = value
 			}
 		}
@@ -257,4 +283,30 @@ func fold(raw json.RawMessage, tree *fieldTree) (json.RawMessage, error) {
 	default:
 		return raw, nil
 	}
+}
+
+var errArrayPrefixComplete = errors.New("hexcompat: array prefix complete")
+
+// The prefix contains no changed element. Revisit its borrowed spans only once
+// an output is needed, retaining the prior encoder's compact JSON spelling.
+func writeArrayPrefix(out *bytes.Buffer, view jsonsafe.Value, count int) error {
+	if count == 0 {
+		return nil
+	}
+	err := view.Elements(func(index int, value jsonsafe.Value) error {
+		if index > 0 {
+			out.WriteByte(',')
+		}
+		if err := json.Compact(out, value.Raw()); err != nil {
+			return err
+		}
+		if index+1 == count {
+			return errArrayPrefixComplete
+		}
+		return nil
+	})
+	if errors.Is(err, errArrayPrefixComplete) {
+		return nil
+	}
+	return err
 }
