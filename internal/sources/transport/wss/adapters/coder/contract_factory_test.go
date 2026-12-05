@@ -39,7 +39,11 @@ func contractSuite(name string) wsscontract.ContractSuite {
 			return newCoderMessageConn(conn, limit)
 		}
 		dialer := websocket.Dialer{HandshakeTimeout: 5 * time.Second, NetDialContext: func(context.Context, string, string) (net.Conn, error) { return raw, nil }}
-		conn, _, err := dialer.DialContext(t.Context(), "ws://message-contract.invalid/", nil)
+		conn, response, err := dialer.DialContext(t.Context(), "ws://message-contract.invalid/", nil)
+		if response != nil && response.Body != nil {
+			// Gorilla's successful response body is an empty reader, separate from Conn.
+			defer func() { _ = response.Body.Close() }()
+		}
 		if err != nil {
 			t.Fatalf("Gorilla pipe handshake: %v", err)
 		}

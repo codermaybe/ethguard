@@ -95,7 +95,7 @@ func TestCallTimeoutPreservesIdleAndPartialFrameReader(t *testing.T) {
 	for _, partial := range []bool{false, true} {
 		t.Run(fmt.Sprintf("partial=%t", partial), func(t *testing.T) {
 			client, peer := net.Pipe()
-			defer peer.Close()
+			defer func() { _ = peer.Close() }()
 			conn := newConn(&handshakeResult{conn: client, br: bufio.NewReader(client)}, DefaultReadLimit)
 			tr := streamrpc.New(conn, streamrpc.Options{})
 			defer tr.Close()
@@ -171,9 +171,9 @@ func TestCallTimeoutPreservesIdleAndPartialFrameReader(t *testing.T) {
 
 func TestPhysicalCloseWakesPartialFrameRead(t *testing.T) {
 	client, peer := net.Pipe()
-	defer peer.Close()
+	defer func() { _ = peer.Close() }()
 	conn := newConn(&handshakeResult{conn: client, br: bufio.NewReader(client)}, DefaultReadLimit)
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	result := make(chan error, 1)
 	go func() { _, err := conn.ReadMessage(); result <- err }()
 	// Pipe Write is the barrier: the reader consumed this incomplete frame.

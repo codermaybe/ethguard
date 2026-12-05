@@ -55,7 +55,7 @@ func startSubscription[E, T any](c *Client, ctx context.Context, kind adapterbri
 			var setupCtx context.Context
 			if err := fixed.Process(opCtx, func() error {
 				subscription = newChannelSubscription[T]()
-				setupCtx, subscription.delivery = bridge.WithSetup(opCtx, subscription)
+				setupCtx, subscription.delivery = bridge.WithSetup(opCtx, subscription) //nolint:fatcontext // Construct this single setup context under the fixed processing permit before handing it to native setup.
 				flow = &subscriptionFlow[E, T]{client: c, sub: subscription, stream: stream, fixed: fixed, controlled: true, method: method, started: started, channel: ch, convert: convert, audit: audit}
 				return nil
 			}); err != nil {

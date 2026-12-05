@@ -49,10 +49,6 @@ func (s *Subscription) Unsubscribe() {
 	})
 }
 
-func (t *Transport) unsubscribeServer(id string) {
-	t.unsubscribeServerWithLimits(id, transport.SubscriptionCallLimits{})
-}
-
 func (t *Transport) unsubscribeServerWithLimits(id string, limits transport.SubscriptionCallLimits) {
 	if limits != (transport.SubscriptionCallLimits{}) && !subscriptionIDFits(id, limits) {
 		t.abort(fmt.Errorf("streamrpc: subscription id cannot fit bounded teardown: %w: %w", rpc.ErrMemoryBudget, transport.ErrConnectionClosed))

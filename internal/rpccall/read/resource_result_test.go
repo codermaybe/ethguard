@@ -38,7 +38,7 @@ func TestResourceUnknownExitKeepsClassificationAndFrozenFacts(t *testing.T) {
 				state.ctx = ctx
 			}
 			exit := a.resolvePhase(state, time.Now())
-			if exit == nil || exit.err != tc.cause || exit.decision.Adjudication.Reason != tc.reason || exit.decision.Value != nil || exit.decision.Adjudication.Basis != 3 || exit.decision.Adjudication.Required != 2 || (exit.decision.Prepared == nil || string(exit.decision.Prepared.Params) != `[]`) || exit.decision.Reference == nil || exit.decision.Reference.Tag != "latest" || len(exit.decision.Sources) != 3 {
+			if exit == nil || exit.err != tc.cause || exit.decision.Adjudication.Reason != tc.reason || exit.decision.Value != nil || exit.decision.Adjudication.Basis != 3 || exit.decision.Adjudication.Required != 2 || (exit.decision.Prepared == nil || string(exit.decision.Prepared.Params) != `[]`) || exit.decision.Reference == nil || exit.decision.Reference.Tag != "latest" || len(exit.decision.Sources) != 3 { //nolint:errorlint // Unknown exit must return the original cause instance alongside its frozen source facts.
 				t.Fatalf("unknown exit lost facts: %+v", exit)
 			}
 		})

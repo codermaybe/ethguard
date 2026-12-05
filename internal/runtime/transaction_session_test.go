@@ -392,7 +392,7 @@ func TestTransactionSessionRoundFailureKeepsRetainedDelivery(t *testing.T) {
 				if r.CallMemoryUsage().Waiters != 1 {
 					t.Fatal("round did not queue")
 				}
-				want := error(errMemoryWaitTimeout)
+				want := errMemoryWaitTimeout
 				switch reason {
 				case "deadline", "timeout":
 					time.Sleep(p.WaitTimeout)

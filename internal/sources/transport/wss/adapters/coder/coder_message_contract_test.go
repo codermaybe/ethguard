@@ -174,7 +174,7 @@ func dialCoderMessageContract(ctx context.Context, endpoint string, client *http
 	}
 	isolated := *client
 	isolated.CheckRedirect = rejectCoderMessageContractRedirect
-	conn, _, err := coder.Dial(ctx, endpoint, &coder.DialOptions{
+	conn, _, err := coder.Dial(ctx, endpoint, &coder.DialOptions{ //nolint:bodyclose // coder v1.8.15 closes failed handshake bodies and transfers a successful body to Conn.
 		HTTPClient:      &isolated,
 		CompressionMode: coder.CompressionDisabled,
 	})
@@ -378,8 +378,8 @@ func installCoderContractClosingRace(p *messageContractPair) (releaseWrite func(
 func TestCoderMessageContractDialRejectsRedirect(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		client, peer := net.Pipe()
-		defer client.Close()
-		defer peer.Close()
+		defer func() { _ = client.Close() }()
+		defer func() { _ = peer.Close() }()
 		var dials, redirects atomic.Int32
 		httpTransport := &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
 			dials.Add(1)

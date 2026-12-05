@@ -93,11 +93,8 @@ func (c *Client) SendTransactionSync(ctx context.Context, tx BinaryTransaction, 
 	})
 }
 
-// sendTransactionSyncExec freezes the typed transaction once for both
+// sendTransactionSyncObserved freezes the typed transaction once for both
 // facades before the broadcast-and-poll execution.
-func (c *Client) sendTransactionSyncExec(ctx context.Context, tx BinaryTransaction, timeout *time.Duration) (*ethapi.Receipt, CallResult, error) {
-	return c.sendTransactionSyncObserved(ctx, tx, timeout, nil)
-}
 func (c *Client) sendTransactionSyncObserved(ctx context.Context, tx BinaryTransaction, timeout *time.Duration, observation *runtime.TransactionObservation) (*ethapi.Receipt, CallResult, error) {
 	raw, err := snapshotBinaryTransaction(tx)
 	if err != nil {
@@ -175,11 +172,8 @@ func (e *execution) broadcastSyncTransaction(child *runtime.CallReservation, tx 
 	return e.client.runtime.Broadcast(e.ctx, rawTx, child)
 }
 
-// sendRawTransactionSyncExec projects runtime evidence into caller-owned result
+// sendRawTransactionSyncObserved projects runtime evidence into caller-owned result
 // positions without entering another public operation.
-func (c *Client) sendRawTransactionSyncExec(ctx context.Context, rawTx []byte, timeout *time.Duration) (*ethapi.Receipt, CallResult, error) {
-	return c.sendRawTransactionSyncObserved(ctx, rawTx, timeout, nil)
-}
 func (c *Client) sendRawTransactionSyncObserved(ctx context.Context, rawTx []byte, timeout *time.Duration, observation *runtime.TransactionObservation) (*ethapi.Receipt, CallResult, error) {
 	receipt, decision, wait, err := c.runtime.BroadcastAndWaitObserved(ctx, rawTx, timeout, observation)
 	result := CallResult{WriteDecision: decision}

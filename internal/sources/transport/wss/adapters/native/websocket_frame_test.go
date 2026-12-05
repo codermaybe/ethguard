@@ -161,7 +161,7 @@ func TestReadFrameRejectsNonMinimalLengths(t *testing.T) {
 			if !errors.As(err, &protocol) || protocol.code != closeProtocolError {
 				t.Fatalf("err = %v, want protocol close 1002", err)
 			}
-			if _, _, next := reader.readMessage(nil); next != err {
+			if _, _, next := reader.readMessage(nil); next != err { //nolint:errorlint // A sticky reader failure must return the same error object without reconstruction.
 				t.Fatalf("sticky error = %v, want %v", next, err)
 			}
 		})
@@ -385,8 +385,8 @@ func TestContinuationLimitRejectsHeaderWithoutBody(t *testing.T) {
 	for _, size := range []int{2, 126, 65536} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			client, server := net.Pipe()
-			defer client.Close()
-			defer server.Close()
+			defer func() { _ = client.Close() }()
+			defer func() { _ = server.Close() }()
 			reader := newFrameReader(bufio.NewReader(client), clientSide, int64(size))
 			result := make(chan error, 1)
 			go func() {
@@ -406,7 +406,7 @@ func TestContinuationLimitRejectsHeaderWithoutBody(t *testing.T) {
 				if !errors.Is(err, ErrFrameTooLarge) {
 					t.Fatalf("err = %v, want message too large", err)
 				}
-				if _, _, next := reader.readMessage(nil); next != err {
+				if _, _, next := reader.readMessage(nil); next != err { //nolint:errorlint // Oversize failure is sticky by identity, not merely by error class.
 					t.Fatalf("sticky error = %v, want %v", next, err)
 				}
 			case <-time.After(time.Second):

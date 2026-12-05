@@ -101,7 +101,7 @@ func TestAggregateWithLimitsRejectsBeforeFreezeAndNetwork(t *testing.T) {
 			limits := declaredReadLimits()
 			ctx := t.Context()
 			capture := sourcecapture.NewControlledCollector(sourcecapture.Config{BudgetBytes: 4096}, true)
-			want := error(rpc.ErrMemoryBudget)
+			want := rpc.ErrMemoryBudget
 			switch kind {
 			case "collector":
 				ctx, want = sourcecapture.WithCollector(ctx, capture), transport.ErrBoundedReadUnsupported

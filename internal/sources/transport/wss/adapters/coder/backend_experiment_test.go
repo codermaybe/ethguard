@@ -72,7 +72,7 @@ func externalBackendSuite(backends ...string) *wsscontract.BackendSuite {
 				return http.ErrUseLastResponse
 			},
 		}
-		conn, response, err := coder.Dial(ctx, cfg.Endpoint, &coder.DialOptions{HTTPClient: client})
+		conn, response, err := coder.Dial(ctx, cfg.Endpoint, &coder.DialOptions{HTTPClient: client}) //nolint:bodyclose // coder v1.8.15 owns the response body: failure closes it; success transfers it to Conn and returns nil Body.
 		if err != nil {
 			if response != nil && response.StatusCode != http.StatusSwitchingProtocols {
 				return nil, suite.HTTPClass(response.StatusCode)
@@ -169,7 +169,7 @@ func externalBackendSuite(backends ...string) *wsscontract.BackendSuite {
 		httpTransport.ResponseHeaderTimeout = wsscontract.SoakBudget
 		defer httpTransport.CloseIdleConnections()
 		client := &http.Client{Transport: httpTransport, CheckRedirect: rejectCoderMessageContractRedirect}
-		conn, response, err := coder.Dial(httptrace.WithClientTrace(ctx, trace), cfg.Endpoint, &coder.DialOptions{
+		conn, response, err := coder.Dial(httptrace.WithClientTrace(ctx, trace), cfg.Endpoint, &coder.DialOptions{ //nolint:bodyclose // coder v1.8.15 owns the response body and transfers the upgraded stream to Conn.
 			HTTPClient: client, CompressionMode: coder.CompressionDisabled,
 		})
 		mu.Lock()

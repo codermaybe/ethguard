@@ -239,7 +239,7 @@ func (t *Transport) readLoop() {
 		}
 		if json.NewDecoder(bytes.NewReader(message)).Decode(&envelope) != nil || len(envelope.ID) == 0 {
 			t.dispatchNotification(message)
-			message = nil
+			message = nil //nolint:ineffassign,wastedassign // Drop notification input before the next read can block on an idle connection.
 			continue
 		}
 		id := string(envelope.ID)
@@ -265,7 +265,7 @@ func (t *Transport) readLoop() {
 		t.mu.Unlock()
 		// The next ReadMessage may block indefinitely on an idle connection.
 		// Do not retain a response whose call may already have released it.
-		message = nil
+		message = nil //nolint:ineffassign,wastedassign // End this reader's ownership before the next potentially indefinite read.
 		if associated {
 			// MessageConn delivered this message in an independent buffer that
 			// nobody else holds: the envelope's id is consumed before the

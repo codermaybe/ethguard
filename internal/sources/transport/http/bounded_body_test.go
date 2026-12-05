@@ -115,7 +115,7 @@ func TestBoundedBodyPreservesPartialReadsAndErrors(t *testing.T) {
 				return copy(dst, tc.prefix), tc.readErr
 			}), 8)
 			wantErr := tc.readErr
-			if wantErr == io.EOF {
+			if errors.Is(wantErr, io.EOF) {
 				wantErr = nil
 			}
 			if string(body) != tc.prefix || !errors.Is(err, wantErr) || calls != 1 {

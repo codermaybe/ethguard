@@ -18,13 +18,12 @@ func fullFieldLimits() FieldAggregationLimits {
 	return FieldAggregationLimits{MaxPathBytes: 1 << 20, MaxLeaves: 4096, MaxValueBytes: 1 << 20, MaxSourceRefs: 16384, MaxProjectionBytes: 1 << 20}
 }
 
-func requireFieldLimit(t *testing.T, err error, kind string) *FieldAggregationLimitError {
+func requireFieldLimit(t *testing.T, err error, kind string) {
 	t.Helper()
 	var limit *FieldAggregationLimitError
 	if !errors.Is(err, rpc.ErrMemoryBudget) || !errors.As(err, &limit) || limit.Kind != kind || errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("error = %v, want local %s exhaustion", err, kind)
 	}
-	return limit
 }
 
 func TestFieldAggregationValueLengthsMatchMarshal(t *testing.T) {

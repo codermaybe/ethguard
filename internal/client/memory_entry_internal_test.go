@@ -146,7 +146,7 @@ func TestMemoryEntryQueuedCancellationPreservesFirstCause(t *testing.T) {
 						bodies.Add(1)
 						return 1, CallResult{}, nil
 					})
-					if result.Err != err {
+					if result.Err != err { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 						t.Error("completion and returned error disagree")
 					}
 					done <- err

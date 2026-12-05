@@ -43,7 +43,7 @@ func TestEntryReadsMemoryGenericHTTPKeepsMethodGuaranteesAndCapture(t *testing.T
 			c := clientRawOpen(t, nodes, policy, nil)
 			ctx, capture := evidenceContext(t, t.Context())
 			got, err := c.Call(ctx, method, params...)
-			if err != nil || got.Err != err || got.Decision == nil || got.Decision.Status != want.Decision.Status || string(got.Decision.Value) != string(want.Decision.Value) || !reflect.DeepEqual(got.Decision.Adjudication, want.Decision.Adjudication) || got.SourceEvidence == nil || len(got.SourceEvidence.Raw) == 0 {
+			if err != nil || got.Err != nil || got.Decision == nil || got.Decision.Status != want.Decision.Status || string(got.Decision.Value) != string(want.Decision.Value) || !reflect.DeepEqual(got.Decision.Adjudication, want.Decision.Adjudication) || got.SourceEvidence == nil || len(got.SourceEvidence.Raw) == 0 {
 				t.Fatalf("generic root changed %s method contract: got=%+v want=%+v err=%v", scenario, got.Decision, want.Decision, err)
 			}
 			if got.Decision.Status == rpc.Corroborated || !reflect.DeepEqual(evidenceCapture(t, capture), got) {

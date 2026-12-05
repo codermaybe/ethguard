@@ -76,13 +76,13 @@ func TestWriteResourceConclusionMatrix(t *testing.T) {
 			if !errors.Is(err, tc.want) || decision.Status != tc.status || decision.Adjudication.Reason != tc.reason {
 				t.Fatalf("status=%s reason=%v error=%v", decision.Status, decision.Adjudication.Reason, err)
 			}
-			if tc.want != rpc.ErrMemoryBudget && errors.Is(err, rpc.ErrMemoryBudget) {
+			if !errors.Is(tc.want, rpc.ErrMemoryBudget) && errors.Is(err, rpc.ErrMemoryBudget) {
 				t.Fatal("a stable conclusion joined a local resource cause")
 			}
 			if decision.SubmittedHash != "0xaaa" || decision.Hash != tc.hash || decision.Adjudication.Basis != len(answers) || decision.Adjudication.Required != tc.required || len(decision.Adjudication.Candidates) != tc.groups || len(writeRelations(decision.Sources, rpc.VerdictSupported)) != tc.support {
 				t.Fatalf("candidate facts changed: %+v", decision)
 			}
-			if len(decision.Faults) != 1 || decision.Faults[0] != fault || !reflect.DeepEqual(before.Sources, answers) {
+			if len(decision.Faults) != 1 || decision.Faults[0] != fault || !reflect.DeepEqual(before.Sources, answers) { //nolint:errorlint // Decision/source copies must retain the exact original immutable cause or fault instance.
 				t.Fatal("faults lost or resolver changed its input")
 			}
 			for i, answer := range decision.Sources {
@@ -102,7 +102,7 @@ func TestWriteResourceConclusionMatrix(t *testing.T) {
 				if answer.Relation != wantRelation {
 					t.Fatalf("source %d relation=%v want %v", i, answer.Relation, wantRelation)
 				}
-				if tc.want == rpc.ErrMemoryBudget && tc.pattern[i] == 'X' && !errors.Is(err, original.Exchange.Cause) {
+				if errors.Is(tc.want, rpc.ErrMemoryBudget) && tc.pattern[i] == 'X' && !errors.Is(err, original.Exchange.Cause) {
 					t.Fatal("resource error dropped an original cause")
 				}
 			}
@@ -130,7 +130,7 @@ func TestWriteResourceExcludesProtocolHTTPAndControlCauses(t *testing.T) {
 			answer := writeResourceSource("a")
 			answer.Exchange.Cause = cause
 			decision, err := ResolveWriteBroadcast(1, adjudication.Corroboration{}, "0xaaa", []rpc.SourceAnswer{answer}, nil)
-			if !errors.Is(err, rpc.ErrNoValidResponse) || errors.Is(err, rpc.ErrMemoryBudget) || decision.Adjudication.Reason != rpc.ReasonUnassessed || decision.Status != rpc.WriteUnconfirmed || decision.Sources[0].Exchange.Cause != cause {
+			if !errors.Is(err, rpc.ErrNoValidResponse) || errors.Is(err, rpc.ErrMemoryBudget) || decision.Adjudication.Reason != rpc.ReasonUnassessed || decision.Status != rpc.WriteUnconfirmed || decision.Sources[0].Exchange.Cause != cause { //nolint:errorlint // Decision/source copies must retain the exact original immutable cause or fault instance.
 				t.Fatalf("control cause became a local vote: %+v error=%v", decision, err)
 			}
 		})
@@ -204,7 +204,7 @@ func TestWriteResourceDecisionOwnsCandidatesAndKeepsNotStartedFacts(t *testing.T
 	decision.Sources[0].Source.ID = "changed source"
 	decision.Sources[2].Rejection.Data[0] = '!'
 	decision.Faults[0] = nil
-	if answers[0].Source.ID != "a" || string(answers[2].Rejection.Data) != `{"original":true}` || faults[0] != fault {
+	if answers[0].Source.ID != "a" || string(answers[2].Rejection.Data) != `{"original":true}` || faults[0] != fault { //nolint:errorlint // Decision/source copies must retain the exact original immutable cause or fault instance.
 		t.Fatal("write decision shared candidate/source/rejection/fault storage")
 	}
 	local := writeResourceSource("a")

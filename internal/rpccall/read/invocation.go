@@ -460,7 +460,7 @@ func (a *Aggregator) resolvePhase(state *invocationState, started time.Time) *ea
 		common, err := adjudication.AggregateFieldsWithLimits(state.observations(), state.invocation.Basis().Required(), state.limits.FieldAggregation)
 		if err != nil {
 			state.aggregateErr = err
-			if local, ok := err.(*adjudication.FieldAggregationLimitError); ok {
+			if local, ok := err.(*adjudication.FieldAggregationLimitError); ok { //nolint:errorlint // Only the evaluator's directly owned limit error establishes local aggregation ownership; do not traverse source error chains.
 				state.localAggregationLimit = local
 				if state.ctx.Err() != nil {
 					return a.unknownExit(state, started, state.ctx.Err(), scope)
@@ -609,7 +609,7 @@ func (a *Aggregator) projectPhase(state *invocationState, started time.Time, dec
 	// Errors may still carry a formed Core. Check before all projection and
 	// initial delivery, including absent projectors and empty accepted fields.
 	if err := state.limits.FieldAggregation.CheckProjectionBytes(len(decision.Value)); err != nil {
-		state.localAggregationLimit = err.(*adjudication.FieldAggregationLimitError)
+		state.localAggregationLimit = err.(*adjudication.FieldAggregationLimitError) //nolint:errorlint // A nonnegative projection length can only return the directly constructed local limit error from this check.
 		state.aggregateErr = err
 		if resolveErr != nil {
 			state.aggregateFaults = append(state.aggregateFaults, resolveErr)

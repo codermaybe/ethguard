@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -184,7 +185,7 @@ func (c *ServerConn) WriteClose(ctx context.Context, code uint16, reason string)
 		return err
 	}
 	_, _, err := c.ReadData(ctx)
-	if err == errClosed {
+	if errors.Is(err, errClosed) {
 		return nil
 	}
 	return err

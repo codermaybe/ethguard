@@ -209,7 +209,7 @@ func (r *Runtime) broadcastAndWait(ctx context.Context, rawTx []byte, timeout *t
 		return nil, nil, nil, fmt.Errorf("%w: negative receipt timeout", rpc.ErrInvalidRequest)
 	}
 	decision, err := r.Broadcast(ctx, rawTx, nil)
-	rawTx = nil
+	rawTx = nil //nolint:ineffassign,wastedassign // Drop the broadcast payload before releasing its observation and waiting for receipts.
 	if observation != nil {
 		observation.Broadcast.Release()
 	}
@@ -277,10 +277,6 @@ func (r *Runtime) waitForReceipt(ctx context.Context, decision *rpc.WriteDecisio
 
 // A fresh token owns each complete read. Its callback transfers the output to
 // the preexisting R before the session can refund this generation's A.
-func (r *Runtime) pollReceiptRound(ctx context.Context, hash ethapi.Hash, root *CallReservation, sequence uint64, wait *ReceiptWait) (*ethapi.Receipt, error) {
-	return r.pollReceiptRoundObserved(ctx, hash, root, sequence, wait, nil)
-}
-
 func (r *Runtime) pollReceiptRoundObserved(ctx context.Context, hash ethapi.Hash, root *CallReservation, sequence uint64, wait *ReceiptWait, observation *TransactionObservation) (*ethapi.Receipt, error) {
 	var receipt *ethapi.Receipt
 	var receiptErr error

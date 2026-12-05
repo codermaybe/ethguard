@@ -25,10 +25,7 @@ import (
 	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/ethadapter"
 	"github.com/codermaybe/ethguard/internal/client/adapterbridge"
-	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/rpccall/read"
 	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
-	"github.com/codermaybe/ethguard/internal/runtime"
 	"github.com/codermaybe/ethguard/internal/verification/testkit/wstest"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
@@ -41,29 +38,51 @@ import (
 
 const adapterEvidenceBudget = 1024
 
-func adapterPolicy(t *testing.T) *ethguard.AdapterMemoryPolicy {
+// The public limit is a nominal test capacity, not an allocation or a product target.
+const adapterTestCapacity uint64 = 64 << 30
+
+func adapterOpen(t *testing.T, endpoint string, capacity uint64, recorder observe.Recorder, logger *slog.Logger) (*ethguard.Client, *ethadapter.Client) {
 	t.Helper()
-	limits := read.ReceiveLimits{ResponseLimit: 8192, IdentityResponseLimit: 512, ReferenceResponseLimit: 8192, DependencyResponseLimit: 8192, MaxRetainedResponseBytes: 16384, Request: adjudication.RequestLimits{MaxBytes: 8192, MaxItems: 1024, MaxDepth: 32, MaxDependencies: 32}}
-	work := runtime.Workset{Limits: limits, FixedBytes: 16 << 20, PerMemberBytes: 1 << 20}
-	e, err := sourcecapture.ControlledWorksetBytesForGenerations(sourcecapture.Config{BudgetBytes: adapterEvidenceBudget}, 4)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &ethguard.AdapterMemoryPolicy{CapacityBytes: 1 << 30, BaselineBytes: 1 << 20, EvidenceBytes: e, MaxCalls: 1, MaxWaiters: 1, WaitTimeout: time.Second, ProcessingSlots: 1, MaxResidents: 4, Small: work, Dynamic: work, Heavy: work}
-}
-func adapterOpen(t *testing.T, endpoint string, policy *ethguard.AdapterMemoryPolicy, recorder observe.Recorder, logger *slog.Logger) (*ethguard.Client, *ethadapter.Client) {
-	t.Helper()
-	c, err := ethguard.OpenAdapterMemoryForTest(ethguard.Config{ChainID: 1, Endpoints: []string{endpoint}, Recorder: recorder, Logger: logger}, policy)
+	c, err := ethguard.Open(ethguard.Config{ChainID: 1, Endpoints: []string{endpoint}, MaxMemoryBytes: capacity, Recorder: recorder, Logger: logger})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(c.Close)
 	return c, ethadapter.New(c)
 }
+
+// Probe the actual public defaults: B/E/connection R come from Status; native
+// ChainID's complete active peak is the default Small/fast reserve. The adapter
+// callback sees its complete A/R before From, without starting native business.
+// The same endpoint is used for the later exact-capacity client, so URL-owned B
+// is identical. Callers compare network counts after this probe has retired.
+func adapterPublicAmounts(t *testing.T, endpoint string, declaration adapterbridge.Declaration) (fixed, fast, active, resident uint64) {
+	t.Helper()
+	c, _ := adapterOpen(t, endpoint, adapterTestCapacity, nil, nil)
+	initial := c.Status().Memory
+	if _, _, err := c.ChainID(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	fast = c.Status().Memory.PeakActiveBytes
+	sentinel := errors.New("public amount probe")
+	out := c.TryAdapterOperation(t.Context(), declaration, func(context.Context, *ethguard.Client, adapterbridge.Scope) error {
+		held := c.Status().Memory
+		active, resident = held.ActiveBytes, held.ResidentBytes-initial.ResidentBytes
+		return sentinel
+	}, nil)
+	if !out.Handled || out.NativeStarted || !errors.Is(out.AdapterErr, sentinel) || active == 0 || fast == 0 {
+		t.Fatalf("amount probe: %+v / %d / %d", out, active, fast)
+	}
+	fixed = initial.BaselineBytes + initial.EvidenceDeclaredBytes + initial.ResidentBytes
+	c.Close()
+	adapterAwaitConnectionRetirement(t, c)
+	return
+}
+
 func adapterIdle(t *testing.T, c *ethguard.Client) {
 	t.Helper()
-	u := ethguard.AdapterMemoryUsageForTest(c)
-	if u.Entries != 0 || u.Waiters != 0 || u.ReservedBytes != 0 || u.EvidenceReservedBytes != 0 {
+	u := c.Status().Memory
+	if u.Entries != 0 || u.Waiters != 0 || u.ActiveBytes != 0 || u.EvidenceActiveBytes != 0 {
 		t.Fatalf("live call after return: %+v", u)
 	}
 }
@@ -147,26 +166,22 @@ func adapterCalls(n *rpctest.Node, method string) int {
 
 func TestAdapterMemoryHTTPCompleteAmountAndPreConversionRejection(t *testing.T) {
 	decl := adapterbridge.Declaration{Kind: adapterbridge.NativeRead, Method: "eth_call", Output: adapterbridge.Identity}
-	probe := adapterNode(t)
-	p := adapterPolicy(t)
-	owner, _ := adapterOpen(t, probe.URL(), p, nil, nil)
-	amount, resident, err := ethguard.AdapterMemoryAmountsForTest(owner, decl)
-	if err != nil || resident != 0 {
-		t.Fatalf("amount %d/%d %v", amount, resident, err)
-	}
 	for _, short := range []uint64{0, 1} {
 		t.Run(fmt.Sprint(short), func(t *testing.T) {
 			n := adapterNode(t)
 			n.Return("eth_call", "0x1234")
-			policy := adapterPolicy(t)
-			policy.CapacityBytes = policy.BaselineBytes + policy.EvidenceBytes + amount - short
-			c, _ := adapterOpen(t, n.URL(), policy, nil, nil)
+			fixed, fast, amount, resident := adapterPublicAmounts(t, n.URL(), decl)
+			if resident != 0 {
+				t.Fatalf("unary resident=%d", resident)
+			}
+			before := len(n.Calls())
+			c, _ := adapterOpen(t, n.URL(), fixed+fast+amount-short, nil, nil)
 			var event ethadapter.AuditEvent
 			a := ethadapter.New(c, ethadapter.WithAudit(func(_ context.Context, e ethadapter.AuditEvent) { event = e }))
 			ctx, capture := ethguard.WithResult(t.Context())
 			out, err := a.CallContract(ctx, ethereum.CallMsg{Value: big.NewInt(-1)}, nil)
 			_, published, captureErr := capture.Result()
-			if out != nil || err == nil || published || captureErr != nil || len(n.Calls()) != 0 || event.CoreErr != nil || event.AdapterErr == nil {
+			if out != nil || err == nil || published || captureErr != nil || len(n.Calls()) != before || event.CoreErr != nil || event.AdapterErr == nil {
 				t.Fatalf("precondition leaked: out=%x err=%v event=%+v", out, err, event)
 			}
 			if short == 1 && !errors.Is(err, rpc.ErrMemoryBudget) {
@@ -196,14 +211,14 @@ func TestAdapterMemoryHTTPShapeAndErrorOwnership(t *testing.T) {
 			if stage == "native" {
 				n.Fail("eth_getBalance", -32001, "refused")
 			}
-			c, _ := adapterOpen(t, n.URL(), adapterPolicy(t), nil, nil)
+			c, _ := adapterOpen(t, n.URL(), adapterTestCapacity, nil, nil)
 			var event ethadapter.AuditEvent
 			a := ethadapter.New(c, ethadapter.WithAudit(func(_ context.Context, e ethadapter.AuditEvent) { event = e }))
 			ctx, capture := ethguard.WithResult(t.Context())
 			var err error
 			switch stage {
 			case "shape":
-				_, err = a.CallContract(ctx, ethereum.CallMsg{Value: new(big.Int).Lsh(big.NewInt(1), 1<<20)}, nil)
+				_, err = a.CallContract(ctx, ethereum.CallMsg{Value: new(big.Int).Lsh(big.NewInt(1), 16<<20)}, nil)
 			case "from":
 				_, err = a.CallContract(ctx, ethereum.CallMsg{Value: big.NewInt(-1)}, nil)
 			case "to":
@@ -239,28 +254,32 @@ func TestAdapterMemoryHTTPShapeAndErrorOwnership(t *testing.T) {
 }
 
 func TestAdapterMemoryHTTPEvidenceFourthGenerationAndAuditCopies(t *testing.T) {
-	for _, mode := range []string{"off", "funded", "short", "zero"} {
+	for _, mode := range []string{"off", "funded", "unfunded"} {
 		t.Run(mode, func(t *testing.T) {
 			n := adapterNode(t)
-			policy := adapterPolicy(t)
-			wantE := policy.EvidenceBytes
-			if mode == "short" {
-				policy.EvidenceBytes--
+			c, _ := adapterOpen(t, n.URL(), adapterTestCapacity, nil, nil)
+			budget := adapterEvidenceBudget
+			if mode == "unfunded" {
+				budget = 64 << 20
 			}
-			if mode == "zero" {
-				policy.EvidenceBytes = 0
+			wantE, amountErr := sourcecapture.ControlledWorksetBytesForGenerations(sourcecapture.Config{BudgetBytes: budget}, 4)
+			if amountErr != nil {
+				t.Fatal(amountErr)
 			}
-			c, _ := adapterOpen(t, n.URL(), policy, nil, nil)
+			if mode == "unfunded" && wantE <= c.Status().Memory.EvidenceDeclaredBytes {
+				t.Fatal("fixture did not exceed public E")
+			}
+
 			var event ethadapter.AuditEvent
-			var during ethguard.AdapterMemoryUsage
+			var during ethguard.MemoryStatus
 			a := ethadapter.New(c, ethadapter.WithAudit(func(_ context.Context, e ethadapter.AuditEvent) {
 				event = e
-				during = ethguard.AdapterMemoryUsageForTest(c)
+				during = c.Status().Memory
 			}))
 			ctx := t.Context()
 			var err error
 			if mode != "off" {
-				ctx, err = ethguard.WithSourceEvidence(ctx, adapterEvidenceBudget)
+				ctx, err = ethguard.WithSourceEvidence(ctx, budget)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -274,15 +293,15 @@ func TestAdapterMemoryHTTPEvidenceFourthGenerationAndAuditCopies(t *testing.T) {
 			if !reflect.DeepEqual(r, event.CallResult) {
 				t.Fatal("audit differs before caller mutation")
 			}
-			if during.Entries != 1 || during.ReservedBytes == 0 {
+			if during.Entries != 1 || during.ActiveBytes == 0 {
 				t.Fatalf("observer did not retain admission: %+v", during)
 			}
 			if mode == "funded" {
-				if during.EvidenceReservedBytes != wantE || r.SourceEvidence == nil || len(r.SourceEvidence.Raw) == 0 {
+				if during.EvidenceActiveBytes != wantE || r.SourceEvidence == nil || len(r.SourceEvidence.Raw) == 0 {
 					t.Fatalf("E4 not retained: %+v %+v", during, r.SourceEvidence)
 				}
 			} else {
-				if during.EvidenceReservedBytes != 0 {
+				if during.EvidenceActiveBytes != 0 {
 					t.Fatalf("unexpected E: %+v", during)
 				}
 				if mode != "off" && (r.SourceEvidence == nil || !r.SourceEvidence.Truncated) {
@@ -328,13 +347,13 @@ func TestAdapterMemoryHTTPFinalCancellationAndAuditClose(t *testing.T) {
 			})
 			var logs bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-			c, _ = adapterOpen(t, n.URL(), adapterPolicy(t), recorder, logger)
+			c, _ = adapterOpen(t, n.URL(), adapterTestCapacity, recorder, logger)
 			var event ethadapter.AuditEvent
 			a := ethadapter.New(c, ethadapter.WithAudit(func(_ context.Context, e ethadapter.AuditEvent) {
 				event = e
 				if when == "observer" {
 					c.Close()
-					if u := ethguard.AdapterMemoryUsageForTest(c); u.Entries != 1 || u.ReservedBytes == 0 {
+					if u := c.Status().Memory; u.Entries != 1 || u.ActiveBytes == 0 {
 						t.Errorf("Close refunded live observer: %+v", u)
 					}
 				}
@@ -374,12 +393,12 @@ func TestAdapterMemoryHTTPSyncTypedAndRawOneBroadcast(t *testing.T) {
 				}
 				return receipt, nil
 			})
-			c, _ := adapterOpen(t, n.URL(), adapterPolicy(t), nil, nil)
+			c, _ := adapterOpen(t, n.URL(), adapterTestCapacity, nil, nil)
 			var event ethadapter.AuditEvent
 			a := ethadapter.New(c, ethadapter.WithAudit(func(_ context.Context, e ethadapter.AuditEvent) {
 				event = e
-				u := ethguard.AdapterMemoryUsageForTest(c)
-				if u.Entries != 1 || u.ResidentReservedBytes == 0 {
+				u := c.Status().Memory
+				if u.Entries != 1 || u.ResidentBytes == 0 {
 					t.Errorf("Sync observer lost R: %+v", u)
 				}
 				c.Close()
@@ -416,7 +435,7 @@ func TestAdapterMemoryHTTPSyncTypedAndRawOneBroadcast(t *testing.T) {
 				t.Fatal("Sync retained positions/audit alias")
 			}
 			adapterIdle(t, c)
-			if u := ethguard.AdapterMemoryUsageForTest(c); u.Residents != 0 || u.ResidentReservedBytes != 0 {
+			if u := c.Status().Memory; u.ResidentOwners != 0 || u.ResidentBytes != 0 {
 				t.Fatalf("Sync R leaked: %+v", u)
 			}
 		})
@@ -431,16 +450,14 @@ func TestAdapterMemoryHTTPSyncPreflightAndFinalCancellation(t *testing.T) {
 			_, block := adapterHeader(t)
 			n.Return("eth_sendRawTransaction", tx.Hash().Hex())
 			n.ReturnRaw("eth_getTransactionReceipt", adapterReceipt(t, tx.Hash(), block))
-			policy := adapterPolicy(t)
-			probe, _ := adapterOpen(t, n.URL(), policy, nil, nil)
+			capacity := adapterTestCapacity
 			decl := adapterbridge.Declaration{Kind: adapterbridge.TransactionSync, Method: "eth_sendRawTransaction", Output: adapterbridge.Receipt, LibraryBinary: true}
-			active, resident, err := ethguard.AdapterMemoryAmountsForTest(probe, decl)
-			if err != nil {
-				t.Fatal(err)
-			}
+			fixed, fast, active, resident := adapterPublicAmounts(t, n.URL(), decl)
 			if fail == "capacity" {
-				policy.CapacityBytes = policy.BaselineBytes + policy.EvidenceBytes + active + resident - 1
+				capacity = fixed + fast + active + resident - 1
 			}
+			before := len(n.Calls())
+
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			record := adapterRecordFunc(func(e observe.DecisionEvent) {
@@ -448,7 +465,7 @@ func TestAdapterMemoryHTTPSyncPreflightAndFinalCancellation(t *testing.T) {
 					cancel()
 				}
 			})
-			c, a := adapterOpen(t, n.URL(), policy, record, nil)
+			c, a := adapterOpen(t, n.URL(), capacity, record, nil)
 			ctx, capture := ethguard.WithResult(ctx)
 			out, err := a.SendTransactionSync(ctx, tx, nil)
 			if out != nil || err == nil {
@@ -456,7 +473,7 @@ func TestAdapterMemoryHTTPSyncPreflightAndFinalCancellation(t *testing.T) {
 			}
 			if fail == "capacity" {
 				_, done, e := capture.Result()
-				if !errors.Is(err, rpc.ErrMemoryBudget) || done || e != nil || len(n.Calls()) != 0 {
+				if !errors.Is(err, rpc.ErrMemoryBudget) || done || e != nil || len(n.Calls()) != before {
 					t.Fatalf("preflight=%v published=%v calls=%v", err, done, n.Calls())
 				}
 			} else {
@@ -470,9 +487,12 @@ func TestAdapterMemoryHTTPSyncPreflightAndFinalCancellation(t *testing.T) {
 	}
 }
 
-func adapterDuplex(t *testing.T, kind string) (string, *atomic.Int32) {
+func adapterDuplex(t *testing.T, kind string, oversized bool) (string, *atomic.Int32) {
 	t.Helper()
 	head, _ := adapterHeader(t)
+	if oversized {
+		head = append(head, bytes.Repeat([]byte{' '}, (64<<10)+1-len(head))...)
+	} // Exceeds the public reference response cap.
 	connections := new(atomic.Int32)
 	serve := func(read func() ([]byte, error), write func([]byte) error) {
 		for {
@@ -509,7 +529,7 @@ func adapterDuplex(t *testing.T, kind string) (string, *atomic.Int32) {
 				return
 			}
 			connections.Add(1)
-			defer conn.Close()
+			defer func() { _ = conn.Close() }()
 			serve(conn.ReadMessage, conn.WriteText)
 		}))
 		t.Cleanup(server.Close)
@@ -524,7 +544,7 @@ func adapterDuplex(t *testing.T, kind string) (string, *atomic.Int32) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	path := filepath.Join(dir, "node.ipc")
-	listener, err := net.Listen("unix", path)
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -539,7 +559,7 @@ func adapterDuplex(t *testing.T, kind string) (string, *atomic.Int32) {
 			active.Store(conn, true)
 			connections.Add(1)
 			workers.Go(func() {
-				defer conn.Close()
+				defer func() { _ = conn.Close() }()
 				defer active.Delete(conn)
 				reader := bufio.NewReader(conn)
 				serve(func() ([]byte, error) { return reader.ReadBytes('\n') }, func(raw []byte) error { _, err := conn.Write(append(raw, '\n')); return err })
@@ -561,9 +581,9 @@ func adapterAwaitConnectionRetirement(t *testing.T, c *ethguard.Client) {
 	tick := time.NewTicker(time.Millisecond)
 	defer tick.Stop()
 	for {
-		u := ethguard.AdapterMemoryUsageForTest(c)
-		if u.Residents == 0 && u.ResidentReservedBytes == 0 {
-			if !u.Closed || u.TotalReservedBytes != u.BaselineBytes+u.EvidenceCapacityBytes {
+		u := c.Status().Memory
+		if u.ResidentOwners == 0 && u.ResidentBytes == 0 {
+			if !u.Closed || u.TotalBytes != u.BaselineBytes+u.EvidenceDeclaredBytes {
 				t.Fatalf("retired connection left a live charge: %+v", u)
 			}
 			return
@@ -580,13 +600,8 @@ func TestAdapterMemoryDuplexSharedOwnerCapsAndAuditClose(t *testing.T) {
 	for _, kind := range []string{"wss", "ipc"} {
 		for _, oversized := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/%v", kind, oversized), func(t *testing.T) {
-				endpoint, connections := adapterDuplex(t, kind)
-				policy := adapterPolicy(t)
-				policy.Duplex = runtime.DuplexMemoryPolicy{ReadLimit: 16384, MessageTimeout: 2 * time.Second, PendingMessages: 4, PendingBytes: 16384, ResidentBytes: 256 << 10}
-				if oversized {
-					policy.Heavy.Limits.ResponseLimit = 128
-				}
-				c, _ := adapterOpen(t, endpoint, policy, nil, nil)
+				endpoint, connections := adapterDuplex(t, kind, oversized)
+				c, _ := adapterOpen(t, endpoint, adapterTestCapacity, nil, nil)
 				var event ethadapter.AuditEvent
 				a := ethadapter.New(c, ethadapter.WithAudit(func(_ context.Context, e ethadapter.AuditEvent) { event = e }))
 				for i := 0; i < 2; i++ {
@@ -608,7 +623,7 @@ func TestAdapterMemoryDuplexSharedOwnerCapsAndAuditClose(t *testing.T) {
 				if connections.Load() != 1 {
 					t.Fatalf("view opened %d connections", connections.Load())
 				}
-				if u := ethguard.AdapterMemoryUsageForTest(c); u.Residents != 1 || u.ResidentReservedBytes == 0 {
+				if u := c.Status().Memory; u.ResidentOwners != 1 || u.ResidentBytes == 0 {
 					t.Fatalf("missing connection R: %+v", u)
 				}
 				a = ethadapter.New(c, ethadapter.WithAudit(func(context.Context, ethadapter.AuditEvent) { c.Close() }))
@@ -626,7 +641,7 @@ func TestAdapterMemoryDuplexSharedOwnerCapsAndAuditClose(t *testing.T) {
 func TestAdapterMemoryHTTPNotFoundKeepsNativeCapture(t *testing.T) {
 	n := adapterNode(t)
 	n.Return("eth_getTransactionReceipt", nil)
-	c, _ := adapterOpen(t, n.URL(), adapterPolicy(t), nil, nil)
+	c, _ := adapterOpen(t, n.URL(), adapterTestCapacity, nil, nil)
 	var event ethadapter.AuditEvent
 	a := ethadapter.New(c, ethadapter.WithAudit(func(_ context.Context, e ethadapter.AuditEvent) { event = e }))
 	ctx, capture := ethguard.WithResult(t.Context())
@@ -640,7 +655,7 @@ func TestAdapterMemoryHTTPNotFoundKeepsNativeCapture(t *testing.T) {
 
 func TestAdapterMemoryHTTPRootRejectsNilWorkBeforeCapture(t *testing.T) {
 	n := adapterNode(t)
-	c, _ := adapterOpen(t, n.URL(), adapterPolicy(t), nil, nil)
+	c, _ := adapterOpen(t, n.URL(), adapterTestCapacity, nil, nil)
 	ctx, capture := ethguard.WithResult(t.Context())
 	observed := 0
 	outcome := c.TryAdapterOperation(ctx, adapterbridge.Declaration{Kind: adapterbridge.NativeRead, Method: "eth_chainId", Output: adapterbridge.Identity}, nil, func(_ context.Context, result ethguard.CallResult, out adapterbridge.Outcome) {

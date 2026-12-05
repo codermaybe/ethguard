@@ -584,19 +584,3 @@ func TestCanonicalExecutionRejectsMissingOrMixedContractsBeforeRequests(t *testi
 		})
 	}
 }
-
-func rawProcessingPlan(hooks *processingHooks) adjudication.ReadPlan {
-	normalize := func(raw json.RawMessage) (string, error) {
-		hooks.mu.Lock()
-		hooks.normalize++
-		hooks.mu.Unlock()
-		return string(raw), nil
-	}
-	encode := func(raw json.RawMessage) (json.RawMessage, error) {
-		hooks.mu.Lock()
-		hooks.encode++
-		hooks.mu.Unlock()
-		return raw, nil
-	}
-	return adjudication.ReadPlan{Method: "m", Normalize: normalize, Resolver: adjudication.Strict(normalize, adjudication.WithCanonicalValue(encode))}
-}

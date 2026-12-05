@@ -55,7 +55,7 @@ func TestFullDiagnosticsDeclarationBeforeBasisAndPreparation(t *testing.T) {
 			if kind != "disabled" {
 				opts = append(opts, WithFullCoreDiagnostics())
 			}
-			want := error(rpc.ErrInvalidRequest)
+			want := rpc.ErrInvalidRequest
 			switch kind {
 			case "missing":
 				limits.FieldAggregation, want = adjudication.FieldAggregationLimits{}, transport.ErrBoundedReadUnsupported

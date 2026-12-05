@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -31,7 +32,7 @@ func TestMemoryObservationUsesCommittedStatus(t *testing.T) {
 	if err := json.Unmarshal(logs.Bytes(), &row); err != nil {
 		t.Fatal(err)
 	}
-	if row["status"] != "unknown" || row["core_error"] != context.Canceled.Error() || event.CallResult.Decision.Status != rpc.Unknown || event.EvidenceScope.Forwarded || event.CoreErr != context.Canceled {
+	if row["status"] != "unknown" || row["core_error"] != context.Canceled.Error() || event.CallResult.Decision.Status != rpc.Unknown || event.EvidenceScope.Forwarded || !errors.Is(event.CoreErr, context.Canceled) {
 		t.Fatalf("observation retained pre-commit state: %s %+v", logs.Bytes(), event)
 	}
 }

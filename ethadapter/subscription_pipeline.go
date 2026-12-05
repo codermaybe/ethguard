@@ -114,7 +114,7 @@ func (f *subscriptionFlow[E, T]) convertEvents() {
 			destination = controlledIncomingAdmission{admission}
 		}
 		event, sourceRelease, nextErr := f.native.NextWithBudget(s.life, destination)
-		destination = nil
+		destination = nil //nolint:ineffassign,wastedassign // The incoming budget wrapper must not retain its admission token past native transfer.
 		if nextErr != nil {
 			cause, adapterCause := nextErr, error(nil)
 			if admission.rejected {
@@ -129,7 +129,7 @@ func (f *subscriptionFlow[E, T]) convertEvents() {
 			}
 			var zero E
 			event = zero
-			admission = nil
+			admission = nil //nolint:wastedassign // Drop the input token before terminal ownership transfers to the owner or is released.
 			if s.stop(cause, adapterCause) && ownsAudit {
 				s.terminalRelease = sourceRelease
 			} else if sourceRelease != nil {
@@ -186,11 +186,11 @@ func (f *subscriptionFlow[E, T]) convertEvents() {
 		event = zero
 		report = ConversionReport{}
 		observation = preparedSubscriptionObservation{}
-		processing, admission = nil, nil
+		processing, admission = nil, nil //nolint:wastedassign // Clear both reservation aliases before refunding the native event and waiting for another one.
 		if sourceRelease != nil {
 			sourceRelease()
 		}
-		sourceRelease = nil
+		sourceRelease = nil //nolint:ineffassign,wastedassign // The released callback may retain the native event; clear it before the next blocking receive.
 		if adapterErr != nil || len(values) == 0 {
 			values = nil
 			if converted != nil {

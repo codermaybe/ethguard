@@ -15,7 +15,7 @@ func TestResourceFanoutPreservesCauseAndPrecedence(t *testing.T) {
 	for _, first := range []bool{false, true} {
 		got := fanoutVerdict([]Emission{{Response: response}}, context.Background(), first)
 		var limit *transport.BodyLimitError
-		if got != local || !errors.As(got, &limit) || !errors.Is(got, rpc.ErrMemoryBudget) {
+		if got != local || !errors.As(got, &limit) || !errors.Is(got, rpc.ErrMemoryBudget) { //nolint:errorlint // Fanout must preserve the exact local refusal object as well as its capabilities.
 			t.Fatalf("resource cause lost: %v", got)
 		}
 		ctx, cancel := context.WithCancel(context.Background())

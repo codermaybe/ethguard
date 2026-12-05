@@ -256,7 +256,7 @@ func TestMemoryPublicDuplexDialFailureAndCancellation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer os.RemoveAll(dir)
+		defer func() { _ = os.RemoveAll(dir) }()
 		c, err := Open(Config{Endpoints: []string{filepath.Join(dir, "absent.sock")}})
 		if err != nil {
 			t.Fatal(err)

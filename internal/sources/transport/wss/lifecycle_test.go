@@ -29,17 +29,6 @@ func awaitLifecycleSignal(t *testing.T, signal <-chan struct{}) {
 	}
 }
 
-func lifecycleResult(t *testing.T, result <-chan error) error {
-	t.Helper()
-	select {
-	case err := <-result:
-		return err
-	case <-time.After(3 * time.Second):
-		t.Fatal("pending call did not finish")
-		return nil
-	}
-}
-
 func TestDialContextCancellationKeepsEstablishedConnection(t *testing.T) {
 	peerURL := newScriptedPeer(t, func(peer *scriptedPeer) {
 		request, ok := <-peer.requests

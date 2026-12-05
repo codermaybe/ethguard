@@ -218,7 +218,7 @@ func TestFullDiagnosticsMemoryHTTPLimitsPreserveReferenceAndHealthySources(t *te
 			ctx, capture := fullEvidenceContext(t, t.Context())
 			header, result, err := c.HeaderByNumber(ctx, nil)
 			var local *adjudication.FieldAggregationLimitError
-			if header != nil || !errors.Is(err, rpc.ErrMemoryBudget) || !errors.As(err, &local) || result.Err != err || result.Decision == nil {
+			if header != nil || !errors.Is(err, rpc.ErrMemoryBudget) || !errors.As(err, &local) || result.Err != err || result.Decision == nil { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 				t.Fatalf("full %s exhaustion did not fail locally: %+v / %v", name, result, err)
 			}
 			d := result.Decision
@@ -244,7 +244,7 @@ func TestFullDiagnosticsMemoryHTTPLimitsPreserveReferenceAndHealthySources(t *te
 					t.Fatalf("local cap damaged healthy provider: %+v", source)
 				}
 			}
-			if captured := evidenceCapture(t, capture); captured.Err != err || !reflect.DeepEqual(captured, result) || captured.Decision == result.Decision {
+			if captured := evidenceCapture(t, capture); captured.Err != err || !reflect.DeepEqual(captured, result) || captured.Decision == result.Decision { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 				t.Fatal("local full failure capture lost facts or isolation")
 			}
 			if result.SourceEvidence == nil || len(result.SourceEvidence.Raw) == 0 {
@@ -438,7 +438,7 @@ func TestFullDiagnosticsMemoryFinalCommitFollowsEvidenceAndFieldCopies(t *testin
 		t.Fatalf("full commit cancellation: %+v / %v", result, err)
 	}
 	captured := evidenceCapture(t, capture)
-	if captured.Err != err || captured.Decision.Status != rpc.Unknown || captured.Decision.Value != nil || captured.Decision.Extensions.Fields[0].Value[0] == '!' || len(captured.SourceEvidence.Raw) != records || len(result.SourceEvidence.Raw) != records {
+	if captured.Err != err || captured.Decision.Status != rpc.Unknown || captured.Decision.Value != nil || captured.Decision.Extensions.Fields[0].Value[0] == '!' || len(captured.SourceEvidence.Raw) != records || len(result.SourceEvidence.Raw) != records { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 		t.Fatal("full evidence/field copying ran after final commit")
 	}
 	if collector == nil || len(collector.Snapshot().Raw) != records+1 {

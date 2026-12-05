@@ -223,7 +223,9 @@ type boundedHuge struct {
 	Padding [2 << 20]byte `json:"-"`
 	Visible int
 }
-type boundedLargeZero struct{ cache [2 << 20]byte }
+
+// Unexported padding keeps the IsZero receiver copy at 2MiB.
+type boundedLargeZero struct{ _ [2 << 20]byte }
 
 func (*boundedLargeZero) IsZero() bool { return true }
 
@@ -280,9 +282,9 @@ func TestBoundedFreezeStringOptionFollowsOnePointer(t *testing.T) {
 	text := boundedPointerText("x")
 	textPointer := &text
 	for _, value := range []any{struct {
-		V **int `json:",string"`
+		V **int `json:",string"` //nolint:staticcheck // Deliberately test encoding/json's behavior when string sees more than one pointer.
 	}{&p}, struct {
-		V **boundedPointerText `json:",string"`
+		V **boundedPointerText `json:",string"` //nolint:staticcheck // Deliberately compare bounded encoding with encoding/json for a doubly indirect text marshaler.
 	}{&textPointer}} {
 		_, got, err := FreezeParamsBounded([]any{value}, boundedRequestLimits())
 		want, standardErr := json.Marshal([]any{value})
@@ -294,9 +296,9 @@ func TestBoundedFreezeStringOptionFollowsOnePointer(t *testing.T) {
 
 func TestBoundedFreezeCompleteDashAndInvalidFieldTags(t *testing.T) {
 	value := struct {
-		Dash    int `json:"-,"`
+		Dash    int `json:"-,"` //nolint:staticcheck // Deliberate edge tag: encoding/json treats '-' with an option comma as the field name.
 		Omitted int `json:"-"`
-		BadName int `json:"bad\\name"`
+		BadName int `json:"bad\\name"` //nolint:staticcheck // Deliberately malformed tag must fall back to the Go field name, matching encoding/json.
 	}{Dash: 1, Omitted: 2, BadName: 3}
 	_, got, err := FreezeParamsBounded([]any{value}, boundedRequestLimits())
 	want, standardErr := json.Marshal([]any{value})

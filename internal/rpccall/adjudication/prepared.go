@@ -54,7 +54,7 @@ func FreezeParams(params []any) ([]any, json.RawMessage, error) {
 			offset++
 		}
 		end := offset + copy(snapshot[offset:], raw)
-		frozen[i] = json.RawMessage(snapshot[offset:end:end])
+		frozen[i] = snapshot[offset:end:end]
 		encoded[i] = nil
 		offset = end
 	}

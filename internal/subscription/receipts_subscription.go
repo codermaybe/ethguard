@@ -279,7 +279,7 @@ func (s *ReceiptsSubscription) fetchBlock(head *protocol.Header, headerHold *con
 		return ReceiptsDelivery{}, nil, err
 	}
 	var indices []int
-	inputHold := txHold
+	var inputHold *contentOwnership
 	if s.rounds != nil {
 		var indexHold func()
 		indices, indexHold, err = s.prepareReceiptSelection(ctx, head, txs)

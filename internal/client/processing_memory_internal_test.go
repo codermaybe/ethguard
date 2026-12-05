@@ -150,7 +150,7 @@ func TestProcessingMemoryRecorderOutsideSlotAndCloseDoesNotJoin(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		value, result, err := c.ChainID(ctx)
-		if value != nil || result.Err != err {
+		if value != nil || result.Err != err { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 			t.Error("owner-close delivered a typed result")
 		}
 		done <- err
@@ -200,7 +200,7 @@ func TestProcessingMemoryTypedPermitAndReservationSurviveClose(t *testing.T) {
 			}
 			return value, result, nil
 		})
-		if value != nil || result.Err != err {
+		if value != nil || result.Err != err { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 			t.Error("typed close did not erase delivery")
 		}
 		done <- err

@@ -91,7 +91,7 @@ func genericAnchorDuplexEndpoint(t *testing.T, kind string, head json.RawMessage
 				return
 			}
 			peer.connections.Add(1)
-			defer conn.Close()
+			defer func() { _ = conn.Close() }()
 			serve(conn.ReadMessage, conn.WriteText)
 		}))
 		t.Cleanup(server.Close)
@@ -106,7 +106,7 @@ func genericAnchorDuplexEndpoint(t *testing.T, kind string, head json.RawMessage
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	path := filepath.Join(dir, "anchor.sock")
-	listener, err := net.Listen("unix", path)
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func genericAnchorDuplexEndpoint(t *testing.T, kind string, head json.RawMessage
 			active.Store(conn, struct{}{})
 			peer.connections.Add(1)
 			workers.Go(func() {
-				defer conn.Close()
+				defer func() { _ = conn.Close() }()
 				defer active.Delete(conn)
 				reader := bufio.NewReader(conn)
 				serve(func() ([]byte, error) { return reader.ReadBytes('\n') }, func(body []byte) error {

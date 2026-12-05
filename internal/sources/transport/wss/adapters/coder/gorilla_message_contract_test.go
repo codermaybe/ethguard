@@ -258,7 +258,11 @@ func newMessageContractPair(t *testing.T, factory string, limit int64) *messageC
 					return raw, nil
 				},
 			}
-			native, _, err := dialer.DialContext(t.Context(), "ws://message-contract.invalid/", nil)
+			native, response, err := dialer.DialContext(t.Context(), "ws://message-contract.invalid/", nil)
+			if response != nil && response.Body != nil {
+				// Gorilla's successful response body is an empty reader, separate from Conn.
+				defer func() { _ = response.Body.Close() }()
+			}
 			if err != nil {
 				t.Fatalf("Gorilla pipe handshake: %v", err)
 			}
@@ -338,14 +342,6 @@ func (p *messageContractPair) readRequest(t *testing.T, method string) messageCo
 		t.Fatalf("peer request=%+v, want method %q and a request ID", request, method)
 	}
 	return request
-}
-
-func (p *messageContractPair) respond(t *testing.T, request messageContractRequest, result string) {
-	t.Helper()
-	body := []byte(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":%q}`, request.ID, result))
-	if _, err := p.peer.Write(wstest.ServerFrame(true, opText, body)); err != nil {
-		t.Fatalf("peer response: %v", err)
-	}
 }
 
 func TestGorillaMessageConnClosingCallbackWinsSuccessfulWrite(t *testing.T) {

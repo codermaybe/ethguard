@@ -148,7 +148,6 @@ func workloadNamedQuantityDepth(v reflect.Value, name string, depth int) (uint64
 	}
 	return 0, false
 }
-func workloadQuantityValue(v reflect.Value) (uint64, bool) { return workloadQuantityValueDepth(v, 0) }
 func workloadQuantityValueDepth(v reflect.Value, depth int) (uint64, bool) {
 	if depth > 32 {
 		return 0, false

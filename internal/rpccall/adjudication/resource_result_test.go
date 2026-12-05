@@ -188,7 +188,7 @@ func TestSourceResourceCauseUsesLocalAuthoritativeFacts(t *testing.T) {
 			if (got != nil) != tc.local {
 				t.Fatalf("cause %v", got)
 			}
-			if got != nil && got != local {
+			if got != nil && got != local { //nolint:errorlint // The retained local cause must be the original instance, not a rebuilt or wrapped equivalent.
 				t.Fatal("cause was rebuilt")
 			}
 		})

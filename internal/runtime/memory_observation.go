@@ -337,7 +337,7 @@ func (b *memoryBudget) recordMemoryRejectionLocked(kind memoryRejection, err err
 	}
 	// Subscription cancellation is committed by the existing admission cut.
 	// Do not count the provisional resource cause it superseded.
-	if failure, ok := err.(*sub.AdmissionFailure); ok && failure.Reason != sub.AdmissionResource {
+	if failure, ok := err.(*sub.AdmissionFailure); ok && failure.Reason != sub.AdmissionResource { //nolint:errorlint // Only the admission cut's direct failure owns this accounting decision, not a nested cause.
 		return
 	}
 	var counter *uint64

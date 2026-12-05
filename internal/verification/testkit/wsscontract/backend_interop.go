@@ -380,7 +380,7 @@ func (b *BackendSuite) backendInteropNewPeer(t *testing.T, authenticate bool) *b
 			peer.invalid.Add(1)
 			return
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 		peer.upgrades.Add(1)
 		ctx, cancel := context.WithTimeout(r.Context(), 8*InteropTimeout)
 		defer cancel()
@@ -468,12 +468,12 @@ func (b *BackendSuite) backendInteropProxy(t *testing.T, target string) (*url.UR
 			http.Error(w, "unavailable", http.StatusBadGateway)
 			return
 		}
-		defer upstream.Close()
+		defer func() { _ = upstream.Close() }()
 		client, buffered, err := w.(http.Hijacker).Hijack()
 		if err != nil {
 			return
 		}
-		defer client.Close()
+		defer func() { _ = client.Close() }()
 		deadline := time.Now().Add(8 * InteropTimeout)
 		_ = client.SetDeadline(deadline)
 		_ = upstream.SetDeadline(deadline)

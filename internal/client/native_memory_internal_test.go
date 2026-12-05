@@ -247,7 +247,7 @@ func TestNativeMemoryHTTPReadMethodsAndShapes(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			result, err := tc.run(ctx, c)
-			if (tc.want == nil && err != nil) || (tc.want != nil && !errors.Is(err, tc.want)) || result.Err != err || result.Decision == nil {
+			if (tc.want == nil && err != nil) || (tc.want != nil && !errors.Is(err, tc.want)) || result.Err != err || result.Decision == nil { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 				t.Fatalf("native %s result=%+v err=%v want=%v", tc.name, result, err, tc.want)
 			}
 			d := result.Decision

@@ -140,7 +140,7 @@ func TestControlledEvidenceResumedNetworkFailureKeepsMaterial(t *testing.T) {
 	state.recordEvidenceInScope(scope, "dependency", "m", rpc.SourceRef{}, nil, "network error")
 	scope.Close()
 	material := state.collector.Snapshot()
-	if err != want || len(material.Raw) != 1 || material.Raw[0].Error != "network error" || material.Dropped != 0 || len(gate.permits) != 0 {
+	if !errors.Is(err, want) || len(material.Raw) != 1 || material.Raw[0].Error != "network error" || material.Dropped != 0 || len(gate.permits) != 0 {
 		t.Fatalf("network error hid resumed processing: err=%v evidence=%+v", err, material)
 	}
 }

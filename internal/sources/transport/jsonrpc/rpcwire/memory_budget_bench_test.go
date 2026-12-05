@@ -30,7 +30,7 @@ func BenchmarkMemoryBudgetRPCWire(b *testing.B) {
 				if checked.Err() != nil || !bytes.Equal(checked.Answer.Result, result) {
 					b.Fatalf("fixture envelope: %v", checked.Err())
 				}
-				checked = rpc.Response{}
+				checked = rpc.Response{} //nolint:wastedassign // Exclude the validation response from the input-only heap profile below.
 				b.Logf("fixture result=%d envelope=%d sha256=%x", len(result), len(body), sha256.Sum256(body))
 				var response rpc.Response
 				var public *Response

@@ -67,7 +67,7 @@ func memoryBudgetReceiveCase(b *testing.B, payload []byte, fragment int) {
 	if err != nil || !bytes.Equal(checked, payload) {
 		b.Fatalf("fixture: %v", err)
 	}
-	checked = nil
+	checked = nil //nolint:ineffassign,wastedassign // Exclude the validation output from the input-only heap profile below.
 	b.Logf("fixture payload=%d wire=%d frames=%d fragment=%d sha256=%x", len(payload), len(wire), frames, fragment, sha256.Sum256(wire))
 	var output []byte
 	memoryBudgetHeap(b, "inputs", payload, wire, input, buffer, reader)

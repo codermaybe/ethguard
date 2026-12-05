@@ -135,7 +135,7 @@ func (s *channelSubscription[T]) send(ch chan<- T) {
 					select {
 					case ch <- value:
 						var zero T
-						batch.values[i], value = zero, zero
+						batch.values[i], value = zero, zero //nolint:ineffassign,wastedassign // Drop both private payload aliases before delivery accounting and the next potentially blocked send.
 						s.delivery.Delivered()
 					case <-s.life.Done():
 						return

@@ -119,12 +119,12 @@ func TestWriteProcessingProtocolHooksOutsideDAndCopiesIndependent(t *testing.T) 
 	clone := decision.Clone()
 	clone.Sources[0].Rejection.Data[0] = '!'
 	clone.Faults[0] = nil
-	if !reflect.DeepEqual(before, probe.calls) || string(decision.Sources[0].Rejection.Data) != string(raw) || decision.Faults[0] != cause {
+	if !reflect.DeepEqual(before, probe.calls) || string(decision.Sources[0].Rejection.Data) != string(raw) || decision.Faults[0] != cause { //nolint:errorlint // Source facts and pure clones must preserve the exact cause without invoking user error hooks.
 		t.Fatal("pure clone invoked error hooks or shared owned payload")
 	}
 	decision.Sources[0].Rejection.Data[0] = '?'
 	decision.Faults[0] = nil
-	if string(answer.Rejection.Data) != string(raw) || faults[0] != cause || response.Answer.Cause != cause {
+	if string(answer.Rejection.Data) != string(raw) || faults[0] != cause || response.Answer.Cause != cause { //nolint:errorlint // Source facts and pure clones must preserve the exact cause without invoking user error hooks.
 		t.Fatal("resolver decision shares caller-owned rejection or fault storage")
 	}
 	scope.Close()
@@ -159,7 +159,7 @@ func TestWriteProcessingInterruptionPreservesFactsWithoutNewJudgment(t *testing.
 		response := rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted},
 			Answer: rpc.Answer{Kind: rpc.AnswerProtocolError, Cause: cause, RPCError: &rpc.RPCError{Code: -32010}}}
 		answer, err := InterpretSendRawTransactionWithScope(writeSource("a"), &response, scope)
-		if !errors.Is(err, context.Canceled) || answer.Hash != "" || answer.Rejection != nil || answer.Answer.Kind != rpc.AnswerProtocolError || answer.Answer.Cause != cause || response.Answer.Interpretation.State != rpc.InterpretationUnassessed || len(probe.gate) != 0 {
+		if !errors.Is(err, context.Canceled) || answer.Hash != "" || answer.Rejection != nil || answer.Answer.Kind != rpc.AnswerProtocolError || answer.Answer.Cause != cause || response.Answer.Interpretation.State != rpc.InterpretationUnassessed || len(probe.gate) != 0 { //nolint:errorlint // Source facts and pure clones must preserve the exact cause without invoking user error hooks.
 			t.Fatal("canceled re-entry processed a payload or rewrote source facts")
 		}
 	})
@@ -172,7 +172,7 @@ func TestWriteProcessingInterruptionPreservesFactsWithoutNewJudgment(t *testing.
 		first := rpc.SourceAnswer{SourceSummary: rpc.SourceSummary{Source: writeSource("a"), Exchange: rpc.Exchange{Cause: cause}}}
 		later := writeHash("b", "0xaaa")
 		decision, err := ResolveWriteBroadcastWithScope(2, adjudication.Corroboration{}, "0xaaa", []rpc.SourceAnswer{first, later}, nil, scope)
-		if !errors.Is(err, context.Canceled) || decision.Status != rpc.WriteUnconfirmed || decision.Hash != "" || len(decision.Sources) != 2 || !decision.Sources[1].Attempted || decision.Sources[0].Exchange.Cause != cause || decision.Adjudication.Reason == rpc.ReasonResourceLimit || len(probe.gate) != 0 {
+		if !errors.Is(err, context.Canceled) || decision.Status != rpc.WriteUnconfirmed || decision.Hash != "" || len(decision.Sources) != 2 || !decision.Sources[1].Attempted || decision.Sources[0].Exchange.Cause != cause || decision.Adjudication.Reason == rpc.ReasonResourceLimit || len(probe.gate) != 0 { //nolint:errorlint // Source facts and pure clones must preserve the exact cause without invoking user error hooks.
 			t.Fatal("processing interruption lost attempted facts or manufactured a conclusion")
 		}
 	})

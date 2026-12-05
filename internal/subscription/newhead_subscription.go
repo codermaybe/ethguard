@@ -190,7 +190,7 @@ func (s *HeadSubscription) nextTyped(ctx context.Context, destination MemoryBudg
 		return nil
 	})
 	if err != nil {
-		if failed, ok := err.(*projectionFailure); ok {
+		if failed, ok := err.(*projectionFailure); ok { //nolint:errorlint // Only this queue's direct projection marker owns the retained destination release.
 			out = HeadEvent{}
 			if release != nil {
 				release()

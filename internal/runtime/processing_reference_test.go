@@ -103,7 +103,7 @@ func TestProcessingReferenceCanceledAfterCollectionKeepsFacts(t *testing.T) {
 type processingParentDialer struct{ raw json.RawMessage }
 
 func (d processingParentDialer) DialContext(context.Context, string) (transport.Transport, error) {
-	return processingParentTransport{d.raw}, nil
+	return processingParentTransport(d), nil
 }
 
 type processingParentTransport struct{ raw json.RawMessage }

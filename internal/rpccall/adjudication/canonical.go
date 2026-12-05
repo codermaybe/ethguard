@@ -102,7 +102,7 @@ type CanonicalObservation struct {
 // NewCanonicalObservation checks the material-bearing handoff before dropping
 // the raw body. No response payload is retained by the returned observation.
 func NewCanonicalObservation(observation rpc.Observation, result CanonicalResult) (CanonicalObservation, error) {
-	if err := observation.Response.Validate(); err != nil && err != rpc.ErrNoResponse {
+	if err := observation.Response.Validate(); err != nil && err != rpc.ErrNoResponse { //nolint:errorlint // Validate returns structural sentinels directly; only its exact no-response state is accepted here.
 		return CanonicalObservation{}, fmt.Errorf("%w: invalid material-bearing observation: %w", rpc.ErrInvalidCanonicalResult, err)
 	}
 	return CanonicalFromSummary(SourceFacts(observation), result)

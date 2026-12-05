@@ -93,7 +93,7 @@ func TestReferenceServiceBoundedRejectsBeforeBasisAndNetwork(t *testing.T) {
 			first := sourcecapture.NewControlledCollector(sourcecapture.Config{BudgetBytes: 4096}, true)
 			second := sourcecapture.NewControlledCollector(sourcecapture.Config{BudgetBytes: 4096}, true)
 			ctx, limits := t.Context(), standaloneServiceLimits()
-			tag, want := "latest", error(transport.ErrBoundedReadUnsupported)
+			tag, want := "latest", transport.ErrBoundedReadUnsupported
 			switch kind {
 			case "collector mismatch":
 				ctx, limits.EvidenceCollector = sourcecapture.WithCollector(ctx, first), second

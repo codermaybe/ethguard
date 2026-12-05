@@ -51,7 +51,7 @@ func (s WireSuite) threeWireServer(t *testing.T, wire []byte) (string, <-chan th
 			done <- threeWirePeerResult{Error: e.Error()}
 			return
 		}
-		defer c.Close()
+		defer func() { _ = c.Close() }()
 		_ = c.SetDeadline(time.Now().Add(3 * time.Second))
 		_, e = fmt.Fprintf(rw, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n", wstest.Accept(r.Header.Get("Sec-WebSocket-Key")))
 		if e == nil {
@@ -260,7 +260,7 @@ func (s WireSuite) TestThreeWireTLSAndRedirect(t *testing.T) {
 		if e != nil {
 			return
 		}
-		defer c.Close()
+		defer func() { _ = c.Close() }()
 		_, _ = fmt.Fprintf(rw, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n", wstest.Accept(r.Header.Get("Sec-WebSocket-Key")))
 		_ = rw.Flush()
 		// Client closure, not a sleep, releases this handler.
@@ -316,7 +316,7 @@ func (s WireSuite) TestThreeWireUnrequestedNegotiation(t *testing.T) {
 				if err != nil {
 					return
 				}
-				defer c.Close()
+				defer func() { _ = c.Close() }()
 				_ = c.SetDeadline(time.Now().Add(2 * time.Second))
 				_, _ = fmt.Fprintf(rw, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n%s\r\n", wstest.Accept(r.Header.Get("Sec-WebSocket-Key")), tc.header)
 				_ = rw.Flush()

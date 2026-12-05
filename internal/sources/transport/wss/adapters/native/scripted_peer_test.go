@@ -55,10 +55,6 @@ func (p *scriptedPeer) respond(request []byte, result string) {
 	p.writeFrame([]byte(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":%s}`, requestID(request), result)))
 }
 
-func (p *scriptedPeer) respondError(request []byte, code int, message, data string) {
-	p.writeFrame([]byte(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"error":{"code":%d,"message":%q%s}}`, requestID(request), code, message, data)))
-}
-
 func requestID(request []byte) string {
 	var wire struct {
 		ID json.RawMessage `json:"id"`

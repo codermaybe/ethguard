@@ -136,7 +136,7 @@ func (c *Client) TryAdapterSubscription(ctx context.Context, declaration adapter
 		}
 	}()
 	workErr := work(e.ctx, a.view, a)
-	work = nil // no From input or setup callback survives the stack handoff.
+	work = nil //nolint:ineffassign,wastedassign // No From input or setup callback may survive the stack handoff and its input-token refund.
 	escaped := a.endWork(workErr)
 	returned = true
 	a.mu.Lock()
@@ -293,7 +293,7 @@ func sameSubscriptionError(a, b error) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil
 	}
-	return reflect.ValueOf(a).Comparable() && reflect.ValueOf(b).Comparable() && a == b
+	return reflect.ValueOf(a).Comparable() && reflect.ValueOf(b).Comparable() && a == b //nolint:errorlint // Compare only immediate native error identity; Is/Unwrap may run user code while setup state is held.
 }
 
 func (a *adapterSubscription) finishWhenIdle() {
@@ -357,7 +357,7 @@ func (a *adapterSubscription) coordinate() {
 		_ = nativeClose()
 	}
 	run(out)
-	run, nativeClose = nil, nil
+	run, nativeClose = nil, nil //nolint:ineffassign,wastedassign // Release callback captures before refunding the stream and publishing owner completion.
 	a.mu.Lock()
 	a.setup, a.owner, a.detach = nil, nil, nil
 	a.mu.Unlock()

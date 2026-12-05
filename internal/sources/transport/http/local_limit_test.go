@@ -35,11 +35,19 @@ func TestCallBoundedLocalLimitAfterGzipAndConnectionReuse(t *testing.T) {
 			value = strings.Repeat("a", 1024)
 			w.Header().Set("Content-Encoding", "gzip")
 			z := gzip.NewWriter(w)
-			defer z.Close()
-			fmt.Fprintf(z, `{"jsonrpc":"2.0","id":%s,"result":%q}`, req.ID, value)
+			defer func() {
+				if err := z.Close(); err != nil {
+					t.Errorf("finish gzip fixture: %v", err)
+				}
+			}()
+			if _, err := fmt.Fprintf(z, `{"jsonrpc":"2.0","id":%s,"result":%q}`, req.ID, value); err != nil {
+				t.Errorf("write gzip fixture: %v", err)
+			}
 			return
 		}
-		fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":%q}`, req.ID, value)
+		if _, err := fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":%q}`, req.ID, value); err != nil {
+			t.Errorf("write result fixture: %v", err)
+		}
 	}))
 	defer server.Close()
 	tr := newTransport(server.URL, DefaultBodyLimit)
@@ -61,7 +69,9 @@ func TestCallBoundedStatusFailureKeepsProviderAttribution(t *testing.T) {
 			t.Run(fmt.Sprintf("wire=%d/body=%d", wireLimit, size), func(t *testing.T) {
 				server := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
 					w.WriteHeader(503)
-					io.WriteString(w, strings.Repeat("x", size))
+					if _, err := io.WriteString(w, strings.Repeat("x", size)); err != nil {
+						t.Errorf("write status fixture: %v", err)
+					}
 				}))
 				defer server.Close()
 				tr := newTransport(server.URL, wireLimit)
@@ -91,7 +101,9 @@ func TestCallBoundedCancellationJoinsHeaderAndBodyReads(t *testing.T) {
 				_ = r.Body.Close()
 				if body {
 					w.WriteHeader(200)
-					io.WriteString(w, `{"jsonrpc":"2.0","result":"`)
+					if _, err := io.WriteString(w, `{"jsonrpc":"2.0","result":"`); err != nil {
+						t.Errorf("write partial fixture: %v", err)
+					}
 					w.(nethttp.Flusher).Flush()
 				}
 				close(started)

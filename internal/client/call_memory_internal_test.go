@@ -186,14 +186,14 @@ func TestClientCallMemoryQueuesBeforeHTTPAndCancelsWithoutRefund(t *testing.T) {
 	second := make(chan error, 1)
 	go func() {
 		_, result, err := c.ChainID(queuedCtx)
-		if result.Err != err {
+		if result.Err != err { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 			t.Error("queued error delivery mismatch")
 		}
 		second <- err
 	}()
 	waitMemoryState(t, c, func(u runtime.CallMemoryUsage) bool { return u.Waiters == 1 && u.Entries == 2 })
 	value, result, err := c.ChainID(t.Context())
-	if value != nil || !errors.Is(err, rpc.ErrMemoryBudget) || result.Err != err || result.Decision == nil || result.Decision.Adjudication.Reason != rpc.ReasonResourceLimit || result.Decision.Prepared != nil {
+	if value != nil || !errors.Is(err, rpc.ErrMemoryBudget) || result.Err != err || result.Decision == nil || result.Decision.Adjudication.Reason != rpc.ReasonResourceLimit || result.Decision.Prepared != nil { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 		t.Fatalf("entry rejection: %v %+v %v", value, result, err)
 	}
 	if calls.Load() != 2 {
@@ -258,7 +258,7 @@ func TestClientCallMemoryTypedOwnerSurvivesClose(t *testing.T) {
 	}
 	once.Do(func() { close(release) })
 	out := memoryReceive(t, done)
-	if out.value != nil || !errors.Is(out.err, ErrPoolClosed) || out.result.Err != out.err || out.result.Decision.Status != rpc.Unknown || out.result.Decision.Value != nil || out.result.Decision.Prepared == nil {
+	if out.value != nil || !errors.Is(out.err, ErrPoolClosed) || out.result.Err != out.err || out.result.Decision.Status != rpc.Unknown || out.result.Decision.Value != nil || out.result.Decision.Prepared == nil { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 		t.Fatalf("Close final commit: %+v", out)
 	}
 	assertMemoryIdle(t, c)
@@ -281,7 +281,7 @@ func TestClientCallMemoryFinalCancellationKeepsObservedFacts(t *testing.T) {
 		}
 		return value, result, err
 	})
-	if value != nil || !errors.Is(err, context.Canceled) || errors.Is(err, ErrPoolClosed) || result.Err != err {
+	if value != nil || !errors.Is(err, context.Canceled) || errors.Is(err, ErrPoolClosed) || result.Err != err { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 		t.Fatalf("typed cancel: %v %+v %v", value, result, err)
 	}
 	got := result.Decision
@@ -318,7 +318,7 @@ func TestClientCallMemoryFinalCancellationPreservesFirstCause(t *testing.T) {
 				}
 				return value, result, err
 			})
-			if value != nil || !errors.Is(err, context.Canceled) || errors.Is(err, ErrPoolClosed) != ownerFirst || result.Err != err {
+			if value != nil || !errors.Is(err, context.Canceled) || errors.Is(err, ErrPoolClosed) != ownerFirst || result.Err != err { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 				t.Fatalf("final cause mapping: value=%v result=%+v err=%v", value, result, err)
 			}
 			assertMemoryIdle(t, c)
@@ -344,7 +344,7 @@ func TestClientCallMemoryCloseMarkBeforeLifecycleCallback(t *testing.T) {
 		}
 		return value, result, nil
 	})
-	if value != nil || !errors.Is(err, ErrPoolClosed) || !errors.Is(err, context.Canceled) || result.Err != err || result.Decision.Status != rpc.Unknown {
+	if value != nil || !errors.Is(err, ErrPoolClosed) || !errors.Is(err, context.Canceled) || result.Err != err || result.Decision.Status != rpc.Unknown { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 		t.Fatalf("closed mark lost in-flight cause: %v %+v %v", value, result, err)
 	}
 	assertMemoryIdle(t, c)
@@ -367,7 +367,7 @@ func TestOperationOrdinaryMarshalerCanCloseSynchronously(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		result, err := c.Call(t.Context(), methods.MethodChainID, param)
-		if result.Err != err {
+		if result.Err != err { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 			t.Error("marshaler-close result mismatch")
 		}
 		done <- err
@@ -439,7 +439,7 @@ func TestClientCallMemoryRecorderCanCloseSynchronously(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		_, result, err := c.ChainID(t.Context())
-		if result.Err != err {
+		if result.Err != err { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 			t.Error("recorder-close result mismatch")
 		}
 		done <- err
@@ -456,7 +456,7 @@ func TestClientCallMemoryRecorderCanCloseSynchronously(t *testing.T) {
 func TestClientCallMemoryUnsupportedEntriesRejectBeforePreparation(t *testing.T) {
 	c, calls := memoryClient(t, 1, clientMemoryPolicy(1), nil)
 	param := &sampleChangingParam{}
-	if result, err := c.Call(t.Context(), methods.MethodChainID, param); !errors.Is(err, rpc.ErrInvalidRequest) || result.Err != err {
+	if result, err := c.Call(t.Context(), methods.MethodChainID, param); !errors.Is(err, rpc.ErrInvalidRequest) || result.Err != err { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 		t.Fatalf("generic call: %+v / %v", result, err)
 	}
 	if _, _, err := c.NetworkID(t.Context()); !errors.Is(err, rpc.ErrInvalidRequest) {
@@ -476,11 +476,11 @@ func TestClientCallMemoryUnsupportedEntriesRejectBeforePreparation(t *testing.T)
 	}
 	ctx, capture := WithResult(t.Context())
 	result, err := c.Call(ctx, methods.MethodChainID)
-	if !errors.Is(err, rpc.ErrInvalidRequest) || result.Err != err {
+	if !errors.Is(err, rpc.ErrInvalidRequest) || result.Err != err { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 		t.Fatalf("capture rejection: %+v / %v", result, err)
 	}
 	published, ok, captureErr := capture.Result()
-	if !ok || captureErr != nil || published.Err != err || published.Decision == nil {
+	if !ok || captureErr != nil || published.Err != err || published.Decision == nil { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 		t.Fatalf("rejection did not publish actual result: %+v %v %v", published, ok, captureErr)
 	}
 	_, _ = c.Call(ctx, methods.MethodChainID)
@@ -514,7 +514,7 @@ func TestClientCallMemoryCleanupOnPanicAndFailure(t *testing.T) {
 	assertMemoryIdle(t, c)
 	failure := errors.New("body failure")
 	_, result, err := executeOperation(c, t.Context(), runtime.CallEntryNativeQuantity, methods.MethodChainID, func(*execution) (int, CallResult, error) { return 0, CallResult{}, failure })
-	if err != failure || result.Err != err {
+	if err != failure || result.Err != err { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 		t.Fatalf("failure delivery: %+v / %v", result, err)
 	}
 	assertMemoryIdle(t, c)
@@ -538,7 +538,7 @@ func TestClientCallMemoryReceiveCeilingsReachIdentityAndBusiness(t *testing.T) {
 			value, result, err := c.ChainID(t.Context())
 			// This asserts reception and ownership, not the deferred source-level
 			// resource-result matrix or its eventual business error category.
-			if value != nil || err == nil || result.Err != err || result.Decision == nil {
+			if value != nil || err == nil || result.Err != err || result.Decision == nil { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 				t.Fatalf("oversized response accepted: %v %+v %v", value, result, err)
 			}
 			if calls.Load() != oversized {

@@ -351,7 +351,7 @@ func (b *BackendSuite) backendOwnerSession(ctx context.Context, cfg DialConfig, 
 		e.localStop = true
 		e.mu.Unlock()
 		cancel()
-		head.Close()
+		_ = head.Close()
 		<-done
 		if out.Outcome == "window-local-close" {
 			natural, pending, boundary := false, false, false
@@ -600,7 +600,7 @@ func (b *BackendSuite) TestBackendOwnerSoakLocal(t *testing.T) {
 					invalid.Add(1)
 					return
 				}
-				defer conn.Close()
+				defer func() { _ = conn.Close() }()
 				n := connections.Add(1)
 				if n > int32(rounds+1) {
 					invalid.Add(1)

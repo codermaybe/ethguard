@@ -86,7 +86,7 @@ func resourceClient(t *testing.T, shape string, waitLast bool) (*Client, []*atom
 
 func assertResourceResult(t *testing.T, value *big.Int, result CallResult, err, want error, reason rpc.DecisionReason) {
 	t.Helper()
-	if result.Err != err || result.Decision == nil {
+	if result.Err != err || result.Decision == nil { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 		t.Fatalf("result delivery: value=%v result=%+v error=%v", value, result, err)
 	}
 	d := result.Decision
@@ -264,7 +264,7 @@ func TestClientResourceResultFinalCancellationWins(t *testing.T) {
 				}
 				return value, result, err
 			})
-			if value != nil || !errors.Is(err, context.Canceled) || errors.Is(err, rpc.ErrMemoryBudget) || errors.Is(err, rpc.ErrConflict) || result.Err != err || result.Decision == observed {
+			if value != nil || !errors.Is(err, context.Canceled) || errors.Is(err, rpc.ErrMemoryBudget) || errors.Is(err, rpc.ErrConflict) || result.Err != err || result.Decision == observed { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 				t.Fatalf("final cancellation did not take precedence: %v %+v %v", value, result, err)
 			}
 			expected := *observed

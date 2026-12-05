@@ -23,7 +23,7 @@ func diagnosticJSONError(err error) error {
 	// Error method would copy that literal again before a post-format cap.
 	// The codec's target types and field paths are fixed; only Value needs
 	// bounding. SyntaxError messages identify syntax, not full input values.
-	if typed, ok := err.(*json.UnmarshalTypeError); ok && len(typed.Value) > diagnosticValueBytes {
+	if typed, ok := err.(*json.UnmarshalTypeError); ok && len(typed.Value) > diagnosticValueBytes { //nolint:errorlint // The local JSON decoder returns this direct error; do not traverse or discard an arbitrary wrapper chain.
 		bounded := *typed
 		bounded.Value = fmt.Sprintf("%s... (%d bytes)", typed.Value[:diagnosticValueBytes], len(typed.Value))
 		return &bounded

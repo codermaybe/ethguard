@@ -24,7 +24,6 @@ import (
 	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/ethadapter"
 	"github.com/codermaybe/ethguard/internal/client/adapterbridge"
-	"github.com/codermaybe/ethguard/internal/runtime"
 	"github.com/codermaybe/ethguard/internal/verification/testkit/wstest"
 	"github.com/codermaybe/ethguard/rpc"
 	ethereum "github.com/ethereum/go-ethereum"
@@ -512,20 +511,28 @@ func (s *adapterSubscriptionSink) assertOpenAndEmpty(t *testing.T) {
 	}
 }
 
-func adapterSubscriptionPolicy(t *testing.T) *ethguard.AdapterMemoryPolicy {
+// The public scope starts only after complete setup A and bridge R admission.
+func adapterSubscriptionPublicAmounts(t *testing.T, endpoint string, kind adapterbridge.SubscriptionKind) (fixed, fast, active, bridge uint64) {
 	t.Helper()
-	p := adapterPolicy(t)
-	p.CapacityBytes = 8 << 30
-	p.MaxResidents = 3 // one bridge, one native stream, one physical connection
-	// Default native Head/content rounds require 64KiB/1MiB responses. The
-	// control ID ceiling must also fit its worst-case unsubscribe escaping.
-	p.Small.Limits.ResponseLimit = 512
-	p.Heavy.Limits.ResponseLimit = 1 << 20
-	p.Heavy.Limits.ReferenceResponseLimit = 64 << 10
-	p.Heavy.Limits.DependencyResponseLimit = 1 << 20
-	p.Heavy.Limits.MaxRetainedResponseBytes = 2 << 20
-	p.Duplex = runtime.DuplexMemoryPolicy{ReadLimit: 2 << 20, MessageTimeout: 2 * time.Second, PendingMessages: 16, PendingBytes: 4 << 20, ResidentBytes: 16 << 20}
-	return p
+	core, _ := adapterOpen(t, endpoint, adapterTestCapacity, nil, nil)
+	initial := core.Status().Memory
+	if _, _, err := core.ChainID(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	fast = core.Status().Memory.PeakActiveBytes
+	sentinel := errors.New("public subscription amount probe")
+	out := core.TryAdapterSubscription(t.Context(), adapterbridge.SubscriptionDeclaration{Kind: kind}, func(context.Context, *ethguard.Client, adapterbridge.SubscriptionScope) error {
+		held := core.Status().Memory
+		active, bridge = held.ActiveBytes, held.ResidentBytes-initial.ResidentBytes
+		return sentinel
+	})
+	if !out.Handled || out.NativeStarted || !errors.Is(out.AdapterErr, sentinel) || active == 0 || bridge != 256<<20 {
+		t.Fatalf("setup amount probe=%+v A=%d R=%d", out, active, bridge)
+	}
+	fixed = initial.BaselineBytes + initial.EvidenceDeclaredBytes + initial.ResidentBytes
+	core.Close()
+	adapterAwaitConnectionRetirement(t, core)
+	return
 }
 
 func adapterSubscriptionPeerFor(t *testing.T, transport string, blocks ...*adapterSubscriptionBlock) *adapterSubscriptionPeer {
@@ -553,8 +560,8 @@ func adapterSubscriptionEventually(t *testing.T, predicate func() bool) {
 	}
 }
 
-func adapterSubscriptionResidentBytes(kind string, p *ethguard.AdapterMemoryPolicy) uint64 {
-	n := uint64(256<<20) + ethguard.DefaultHeadSubscriptionPolicy().MemoryBytes + p.Duplex.ResidentBytes
+func adapterSubscriptionResidentBytes(kind string, connection uint64) uint64 {
+	n := uint64(256<<20) + ethguard.DefaultHeadSubscriptionPolicy().MemoryBytes + connection
 	switch kind {
 	case "logs":
 		n += ethguard.DefaultLogsSubscriptionPolicy().MemoryBytes
@@ -586,8 +593,8 @@ func TestAdapterSubscriptionMemoryThreePathsTwoRoundsAndSetupCut(t *testing.T) {
 				first := adapterSubscriptionFixture(t, common.Hash{}, 17, 1, 1, 1)
 				second := adapterSubscriptionFixture(t, first.header.Hash(), 18, 2, 1, 1)
 				peer := adapterSubscriptionPeerFor(t, transport, first, second)
-				policy := adapterSubscriptionPolicy(t)
-				core, _ := adapterOpen(t, peer.url, policy, nil, nil)
+				core, _ := adapterOpen(t, peer.url, adapterTestCapacity, nil, nil)
+				connection := core.Status().Memory.ResidentBytes
 				events := make(chan ethadapter.AuditEvent, 8)
 				client := ethadapter.New(core, ethadapter.WithAudit(func(_ context.Context, e ethadapter.AuditEvent) { events <- e }))
 				sink := newAdapterSubscriptionSink(kind, 0)
@@ -613,17 +620,17 @@ func TestAdapterSubscriptionMemoryThreePathsTwoRoundsAndSetupCut(t *testing.T) {
 					}
 				}
 				adapterSubscriptionEventually(t, func() bool {
-					u := ethguard.AdapterMemoryUsageForTest(core)
-					return u.Entries == 0 && u.ReservedBytes == 0
+					u := core.Status().Memory
+					return u.Entries == 0 && u.ActiveBytes == 0
 				})
-				u := ethguard.AdapterMemoryUsageForTest(core)
-				if u.Residents != 3 || u.ResidentReservedBytes != adapterSubscriptionResidentBytes(kind, policy) || u.TotalReservedBytes != u.BaselineBytes+u.EvidenceCapacityBytes+u.ResidentReservedBytes {
+				u := core.Status().Memory
+				if u.ResidentOwners != 3 || u.ResidentBytes != adapterSubscriptionResidentBytes(kind, connection) || u.TotalBytes != u.BaselineBytes+u.EvidenceDeclaredBytes+u.ResidentBytes {
 					t.Fatalf("stream and bridge do not share the owner ledger: %+v", u)
 				}
 				sub.Unsubscribe()
 				adapterSubscriptionWaitDone(t, sub, nil)
-				u = ethguard.AdapterMemoryUsageForTest(core)
-				if u.Residents != 1 || u.ResidentReservedBytes != policy.Duplex.ResidentBytes {
+				u = core.Status().Memory
+				if u.ResidentOwners != 1 || u.ResidentBytes != connection {
 					t.Fatalf("Done preceded bridge/native refund: %+v", u)
 				}
 				sink.assertOpenAndEmpty(t)
@@ -635,46 +642,74 @@ func TestAdapterSubscriptionMemoryThreePathsTwoRoundsAndSetupCut(t *testing.T) {
 }
 
 func TestAdapterSubscriptionMemoryResidentShortageBeforeNetwork(t *testing.T) {
+	// Public defaults have N+16 resident slots: one connection and eight pairs
+	// of native/bridge owners. Internal tests retain the configurable 0/1/2 cases.
 	for _, kind := range []string{"heads", "logs", "receipts"} {
-		for _, residents := range []int{0, 1, 2} {
-			t.Run(fmt.Sprintf("%s/%d", kind, residents), func(t *testing.T) {
-				peer := newAdapterSubscriptionPeer(t)
-				policy := adapterSubscriptionPolicy(t)
-				policy.MaxResidents = residents
-				if residents == 0 {
-					core, err := ethguard.OpenAdapterMemoryForTest(ethguard.Config{ChainID: 1, Endpoints: []string{peer.url}}, policy)
-					if core != nil {
-						core.Close()
+		t.Run(kind, func(t *testing.T) {
+			peer := newAdapterSubscriptionPeer(t)
+			core, client := adapterOpen(t, peer.url, adapterTestCapacity, nil, nil)
+			connection := core.Status().Memory.ResidentBytes
+			streams := make([]ethereum.Subscription, 0, 8)
+			defer func() {
+				for _, stream := range streams {
+					stream.Unsubscribe()
+				}
+			}()
+			for established := 1; established <= 8; established++ {
+				stream, err := newAdapterSubscriptionSink(kind, 0).subscribe(t.Context(), client)
+				if err != nil {
+					t.Fatal(err)
+				}
+				streams = append(streams, stream)
+				// Public setup returns before source registration. Complete each
+				// real registration and release its control entry before starting
+				// the next setup: this case fills resident slots, while concurrent
+				// control rounds would compete for the six ordinary entry slots.
+				peer.wait(t, func(requests []adapterSubscriptionRequest, subscriptions int) bool {
+					count := 0
+					for _, req := range requests {
+						if req.Method == "eth_subscribe" {
+							count++
+						}
 					}
-					if core != nil || !errors.Is(err, rpc.ErrMemoryBudget) {
-						t.Fatalf("connection resident admission=%v %v", core, err)
-					}
-					peer.mu.Lock()
-					defer peer.mu.Unlock()
-					if len(peer.requests) != 0 || len(peer.connections) != 0 {
-						t.Fatal("Open resident failure reached network")
-					}
-					return
+					return subscriptions == established && count == established
+				})
+				adapterSubscriptionEventually(t, func() bool {
+					u := core.Status().Memory
+					return u.Entries == 0 && u.ActiveBytes == 0
+				})
+				if u := core.Status().Memory; u.ResidentOwners != uint64(1+2*established) || u.RejectedCapacity != 0 || u.RejectedEntries != 0 || u.RejectedQueue != 0 || u.RejectedWaitTimeout != 0 || u.RejectedResident != 0 || u.RejectedShape != 0 {
+					t.Fatalf("resident setup %d was not admitted cleanly: %+v", established, u)
 				}
-				core, client := adapterOpen(t, peer.url, policy, nil, nil)
-				sub, err := newAdapterSubscriptionSink(kind, 0).subscribe(t.Context(), client)
-				if sub != nil || !errors.Is(err, rpc.ErrMemoryBudget) {
-					t.Fatalf("residents=%d: sub=%v err=%v", residents, sub, err)
-				}
-				peer.mu.Lock()
-				requests, connections := len(peer.requests), len(peer.connections)
-				peer.mu.Unlock()
-				if requests != 0 || connections != 0 {
-					t.Fatalf("admission failure reached network: %d requests, %d connections", requests, connections)
-				}
-				adapterIdle(t, core)
-				if u := ethguard.AdapterMemoryUsageForTest(core); u.Residents != 1 || u.ResidentReservedBytes != policy.Duplex.ResidentBytes {
-					t.Fatalf("failed setup retained stream R or lost connection R: %+v", u)
-				}
-				core.Close()
-				adapterAwaitConnectionRetirement(t, core)
-			})
-		}
+			}
+			peer.mu.Lock()
+			before := len(peer.requests)
+			peer.mu.Unlock()
+			stream, err := newAdapterSubscriptionSink(kind, 0).subscribe(t.Context(), client)
+			if stream != nil || !errors.Is(err, rpc.ErrMemoryBudget) {
+				t.Fatalf("resident ceiling: %v %v", stream, err)
+			}
+			peer.mu.Lock()
+			after := len(peer.requests)
+			peer.mu.Unlock()
+			if after != before {
+				t.Fatalf("resident rejection added requests: %d -> %d", before, after)
+			}
+			if u := core.Status().Memory; u.ResidentOwners != 17 || u.RejectedResident == 0 {
+				t.Fatalf("public resident limit: %+v", u)
+			}
+			for _, stream := range streams {
+				stream.Unsubscribe()
+				adapterSubscriptionWaitDone(t, stream, nil)
+			}
+			adapterSubscriptionEventually(t, func() bool { return core.Status().Memory.ResidentOwners == 1 })
+			if u := core.Status().Memory; u.ResidentBytes != connection {
+				t.Fatalf("resident rejection lost connection R: %+v", u)
+			}
+			adapterIdle(t, core)
+			core.Close()
+			adapterAwaitConnectionRetirement(t, core)
+		})
 	}
 }
 
@@ -682,7 +717,7 @@ func TestAdapterSubscriptionMemoryPreflightAndFailureObserverClose(t *testing.T)
 	for _, stage := range []string{"head_nil_channel", "logs_shape", "logs_from", "receipts_shape", "cancel"} {
 		t.Run(stage, func(t *testing.T) {
 			peer := newAdapterSubscriptionPeer(t)
-			core, _ := adapterOpen(t, peer.url, adapterSubscriptionPolicy(t), nil, nil)
+			core, _ := adapterOpen(t, peer.url, adapterTestCapacity, nil, nil)
 			observed := 0
 			client := ethadapter.New(core, ethadapter.WithAudit(func(_ context.Context, e ethadapter.AuditEvent) {
 				observed++
@@ -697,11 +732,11 @@ func TestAdapterSubscriptionMemoryPreflightAndFailureObserverClose(t *testing.T)
 			case "head_nil_channel":
 				sub, err = client.SubscribeNewHead(t.Context(), nil)
 			case "logs_shape":
-				sub, err = client.SubscribeFilterLogs(t.Context(), ethereum.FilterQuery{Addresses: make([]common.Address, 1000)}, make(chan types.Log))
+				sub, err = client.SubscribeFilterLogs(t.Context(), ethereum.FilterQuery{Addresses: make([]common.Address, 40000)}, make(chan types.Log))
 			case "logs_from":
 				sub, err = client.SubscribeFilterLogs(t.Context(), ethereum.FilterQuery{BlockHash: new(common.Hash), FromBlock: big.NewInt(1)}, make(chan types.Log))
 			case "receipts_shape":
-				sub, err = client.SubscribeTransactionReceipts(t.Context(), &ethereum.TransactionReceiptsQuery{TransactionHashes: make([]common.Hash, 1000)}, make(chan []*types.Receipt))
+				sub, err = client.SubscribeTransactionReceipts(t.Context(), &ethereum.TransactionReceiptsQuery{TransactionHashes: make([]common.Hash, 40000)}, make(chan []*types.Receipt))
 			case "cancel":
 				ctx, cancel := context.WithCancel(t.Context())
 				cancel()
@@ -727,7 +762,7 @@ func TestAdapterSubscriptionMemoryObserverOutsideDAndCloseKeepsR(t *testing.T) {
 		t.Run(phase, func(t *testing.T) {
 			block := adapterSubscriptionFixture(t, common.Hash{}, 17, 1, 1, 1)
 			peer := newAdapterSubscriptionPeer(t, block)
-			core, _ := adapterOpen(t, peer.url, adapterSubscriptionPolicy(t), nil, nil)
+			core, _ := adapterOpen(t, peer.url, adapterTestCapacity, nil, nil)
 			entered, gate := make(chan struct{}), make(chan struct{})
 			release := sync.OnceFunc(func() { close(gate) })
 			t.Cleanup(release)
@@ -751,8 +786,8 @@ func TestAdapterSubscriptionMemoryObserverOutsideDAndCloseKeepsR(t *testing.T) {
 				go func() { sub.Unsubscribe(); close(stopped) }()
 			}
 			adapterSubscriptionSignal(t, entered)
-			// With D=1 and MaxCalls=1 this call proves neither event observation
-			// nor terminal observation still owns a processing permit.
+			// Public defaults use D=2; this verifies progress during blocked audit.
+			// The D=1 exclusion proof remains in internal adapter lifecycle tests.
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 			id, callErr := client.ChainID(ctx)
 			cancel()
@@ -766,7 +801,7 @@ func TestAdapterSubscriptionMemoryObserverOutsideDAndCloseKeepsR(t *testing.T) {
 				t.Fatal("Close passed a blocked subscription observer")
 			default:
 			}
-			if u := ethguard.AdapterMemoryUsageForTest(core); u.ResidentReservedBytes < 256<<20 || u.Residents == 0 {
+			if u := core.Status().Memory; u.ResidentBytes < 256<<20 || u.ResidentOwners == 0 {
 				t.Fatalf("blocked observer lost bridge R: %+v", u)
 			}
 			release()
@@ -787,7 +822,7 @@ func TestAdapterSubscriptionMemoryQuerySnapshotAndRetraction(t *testing.T) {
 			first := adapterSubscriptionFixture(t, base.header.Hash(), 17, 2, 1, 1)
 			fork := adapterSubscriptionFixture(t, base.header.Hash(), 17, 3, 1, 1)
 			peer := newAdapterSubscriptionPeer(t, base, first, fork)
-			core, client := adapterOpen(t, peer.url, adapterSubscriptionPolicy(t), nil, nil)
+			core, client := adapterOpen(t, peer.url, adapterTestCapacity, nil, nil)
 			sink := newAdapterSubscriptionSink(kind, 0)
 			var sub ethereum.Subscription
 			var err error
@@ -815,7 +850,7 @@ func TestAdapterSubscriptionMemoryQuerySnapshotAndRetraction(t *testing.T) {
 			peer.push(t, fork)
 			adapterSubscriptionWaitDone(t, sub, ethguard.ErrReorgDetected)
 			sink.assertOpenAndEmpty(t)
-			if u := ethguard.AdapterMemoryUsageForTest(core); u.Residents != 1 {
+			if u := core.Status().Memory; u.ResidentOwners != 1 {
 				t.Fatalf("retraction retained stream: %+v", u)
 			}
 			core.Close()
@@ -837,27 +872,24 @@ func TestAdapterSubscriptionMemoryCompleteSetupExactAndOneByteShort(t *testing.T
 	for _, kind := range []adapterbridge.SubscriptionKind{adapterbridge.SubscriptionHeads, adapterbridge.SubscriptionLogs, adapterbridge.SubscriptionReceipts} {
 		t.Run(fmt.Sprint(kind), func(t *testing.T) {
 			peer := newAdapterSubscriptionPeer(t)
-			probe, _ := adapterOpen(t, peer.url, adapterSubscriptionPolicy(t), nil, nil)
-			active, bridge, fixed, err := ethguard.AdapterSubscriptionMemoryAmountsForTest(probe, adapterbridge.SubscriptionDeclaration{Kind: kind})
-			if err != nil || active == 0 || bridge != 256<<20 || fixed < 64<<10 {
-				t.Fatalf("declared setup=%d/%d/%d %v", active, bridge, fixed, err)
-			}
-			probe.Close()
+			fixed, fast, active, bridge := adapterSubscriptionPublicAmounts(t, peer.url, kind)
+			peer.mu.Lock()
+			before := len(peer.requests)
+			peer.mu.Unlock()
 			for _, short := range []uint64{0, 1} {
-				p := adapterSubscriptionPolicy(t)
-				p.CapacityBytes = p.BaselineBytes + p.EvidenceBytes + p.Duplex.ResidentBytes + active + bridge - short
-				core, client := adapterOpen(t, peer.url, p, nil, nil)
-				var sub ethereum.Subscription
+				core, client := adapterOpen(t, peer.url, fixed+fast+active+bridge-short, nil, nil)
+				var stream ethereum.Subscription
+				var err error
 				switch kind {
 				case adapterbridge.SubscriptionHeads:
-					sub, err = client.SubscribeNewHead(t.Context(), nil)
+					stream, err = client.SubscribeNewHead(t.Context(), nil)
 				case adapterbridge.SubscriptionLogs:
-					sub, err = client.SubscribeFilterLogs(t.Context(), ethereum.FilterQuery{BlockHash: new(common.Hash), FromBlock: big.NewInt(1)}, make(chan types.Log))
+					stream, err = client.SubscribeFilterLogs(t.Context(), ethereum.FilterQuery{BlockHash: new(common.Hash), FromBlock: big.NewInt(1)}, make(chan types.Log))
 				case adapterbridge.SubscriptionReceipts:
-					sub, err = client.SubscribeTransactionReceipts(t.Context(), nil, nil)
+					stream, err = client.SubscribeTransactionReceipts(t.Context(), nil, nil)
 				}
-				if sub != nil || err == nil {
-					t.Fatalf("precondition=%v %v", sub, err)
+				if stream != nil || err == nil {
+					t.Fatalf("precondition=%v %v", stream, err)
 				}
 				if short == 1 && !errors.Is(err, rpc.ErrMemoryBudget) {
 					t.Fatalf("setup exact-1 did not reject before From/channel: %v", err)
@@ -878,11 +910,12 @@ func TestAdapterSubscriptionMemoryCompleteSetupExactAndOneByteShort(t *testing.T
 			}
 			peer.mu.Lock()
 			defer peer.mu.Unlock()
-			if len(peer.requests) != 0 {
+			if len(peer.requests) != before {
 				t.Fatal("setup boundary failures reached network")
 			}
 		})
 	}
+
 }
 
 func TestAdapterSubscriptionMemoryLargeDeclaredInputKeepsOnlyActualShape(t *testing.T) {
@@ -890,9 +923,9 @@ func TestAdapterSubscriptionMemoryLargeDeclaredInputKeepsOnlyActualShape(t *test
 		t.Run(kind, func(t *testing.T) {
 			block := adapterSubscriptionFixture(t, common.Hash{}, 17, 1, 1, 1)
 			peer := newAdapterSubscriptionPeer(t, block)
-			p := adapterSubscriptionPolicy(t)
-			p.Heavy.Limits.Request.MaxBytes = 2 << 20 // maximum From exceeds the entire bridge R
-			core, client := adapterOpen(t, peer.url, p, nil, nil)
+			// Default Heavy input declaration (1MiB plus item storage, scaled by
+			// 256) exceeds bridge R; a small actual query must still fit.
+			core, client := adapterOpen(t, peer.url, adapterTestCapacity, nil, nil)
 			sink := newAdapterSubscriptionSink(kind, 0)
 			sub, err := sink.subscribe(t.Context(), client)
 			if err != nil {
@@ -920,7 +953,7 @@ func TestAdapterSubscriptionMemoryCloseDuringSourceSubscriptionSetupJoins(t *tes
 			peer.mu.Lock()
 			peer.gate = gate
 			peer.mu.Unlock()
-			core, client := adapterOpen(t, peer.url, adapterSubscriptionPolicy(t), nil, nil)
+			core, client := adapterOpen(t, peer.url, adapterTestCapacity, nil, nil)
 			t.Cleanup(release)
 			// Public setup commits before the native producer's asynchronous
 			// eth_subscribe completes. Keep that stream alive until Close races
@@ -939,7 +972,7 @@ func TestAdapterSubscriptionMemoryCloseDuringSourceSubscriptionSetupJoins(t *tes
 				}
 				return false
 			})
-			if u := ethguard.AdapterMemoryUsageForTest(core); u.Residents != 3 {
+			if u := core.Status().Memory; u.ResidentOwners != 3 {
 				t.Fatalf("blocked source setup lost owners: %+v", u)
 			}
 			closed := make(chan struct{})

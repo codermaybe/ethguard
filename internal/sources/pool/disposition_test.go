@@ -101,7 +101,7 @@ func TestProcessingCancellationPreservesCompletedSourceFactsAndHealth(t *testing
 			if kind == "validated" {
 				emission.FinalizeHealth(nil)
 			}
-			cause := error(context.Canceled)
+			cause := context.Canceled
 			if kind != "result" {
 				cause = ProcessingWaitCanceled(cause)
 			}
@@ -129,7 +129,7 @@ func TestProcessingCancellationPreservesCompletedSourceFactsAndHealth(t *testing
 
 func TestProcessingWaitCancellationMarkerPreservesOrdinaryDisposition(t *testing.T) {
 	original := errors.New("ordinary failure")
-	if ProcessingWaitCanceled(original) != original || ProcessingWaitCanceled(nil) != nil {
+	if ProcessingWaitCanceled(original) != original || ProcessingWaitCanceled(nil) != nil { //nolint:errorlint // Non-context errors must be returned unchanged, without adding a processing marker.
 		t.Fatal("non-context error marked as processing wait")
 	}
 	for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {

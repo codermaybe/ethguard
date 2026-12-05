@@ -188,7 +188,7 @@ func newContentSubscriptionObserved[E any](owner, setup context.Context, sources
 		if dropInput != nil {
 			dropInput()
 		}
-		sources = nil
+		sources = nil //nolint:ineffassign,wastedassign // Drop failed setup's source references before rolling back and retiring its resource owners.
 		fixed()
 		terminalReserve()
 		rollbackHead()

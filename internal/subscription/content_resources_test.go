@@ -202,7 +202,7 @@ func TestContentControlledReceiptsKeepProofPresenceAndEscaping(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer s.Close()
+		defer func() { _ = s.Close() }()
 		pushLogsHead([]*newHeadTestFeed{feed}, block.head)
 		event := nextReceipts(t, s)
 		if len(event.Path.Appended) != 1 || len(event.Path.Appended[0].Receipts) != 1 || event.Path.Appended[0].Proof != ReceiptsBlockCommitment {
@@ -320,7 +320,7 @@ func TestContentLocalResourceCommitPrecedesLaterCancellation(t *testing.T) {
 		t.Fatalf("local capacity failure was not committed: %v", err)
 	}
 	cancelRequest()
-	if got := s.commitResourceFailure(life, request, err); got != err || s.pendingResource() != err || life.Err() == nil {
+	if got := s.commitResourceFailure(life, request, err); got != err || s.pendingResource() != err || life.Err() == nil { //nolint:errorlint // Late cancellation must preserve the exact committed resource failure in both locations.
 		t.Fatalf("late request cancellation replaced committed resource: %v", got)
 	}
 	s.finish(context.Canceled, AuditRange{}, nil, nil)

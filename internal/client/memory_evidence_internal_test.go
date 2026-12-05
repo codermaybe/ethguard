@@ -188,7 +188,7 @@ func TestMemoryEvidenceForeignCollectorRejectedBeforeAdmission(t *testing.T) {
 	if requests[0].Load() != 0 || c.runtime.CallMemoryUsage().PeakReservedBytes != 0 || len(foreign.Snapshot().Raw) != 0 || foreign.Snapshot().Dropped != 0 {
 		t.Fatal("foreign collector caused work before rejection")
 	}
-	if got := evidenceCapture(t, capture); got.Err != err || got.SourceEvidence != nil {
+	if got := evidenceCapture(t, capture); got.Err != err || got.SourceEvidence != nil { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 		t.Fatal("bounded rejection lost result capture")
 	}
 	assertEvidenceIdle(t, c)
@@ -282,7 +282,7 @@ func TestMemoryEvidenceCanceledBodyStillCopiesObservedFacts(t *testing.T) {
 		return value, result, err
 	})
 	captured := evidenceCapture(t, capture)
-	if value != nil || !errors.Is(err, context.Canceled) || result.Err != err || captured.Err != err || observed == nil || observed.Value == nil || observed.Status != rpc.Forwarded {
+	if value != nil || !errors.Is(err, context.Canceled) || result.Err != err || captured.Err != err || observed == nil || observed.Value == nil || observed.Status != rpc.Forwarded { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 		t.Fatalf("canceled body delivery: value=%v result=%+v err=%v", value, result, err)
 	}
 	if result.Decision == observed || result.Decision.Status != rpc.Unknown || result.Decision.Value != nil || result.Decision.Adjudication.Reason != rpc.ReasonUnassessed || !reflect.DeepEqual(captured, result) || captured.Decision == result.Decision || result.SourceEvidence == nil || len(result.SourceEvidence.Raw) != 1 {
@@ -347,7 +347,7 @@ func TestMemoryEvidenceCommitFollowsBothPreparedCopies(t *testing.T) {
 		t.Fatalf("final cancellation delivery: %v / %v", value, err)
 	}
 	captured := evidenceCapture(t, capture)
-	if captured.Err != err || captured.Decision.Participants[0].Name == "after-prepare" || captured.Decision.Status != rpc.Unknown || captured.Decision.Value != nil {
+	if captured.Err != err || captured.Decision.Participants[0].Name == "after-prepare" || captured.Decision.Status != rpc.Unknown || captured.Decision.Value != nil { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 		t.Fatal("capture copied after final cancellation or lost cancellation")
 	}
 	for _, evidence := range []*rpc.SourceEvidence{result.SourceEvidence, captured.SourceEvidence} {
@@ -478,7 +478,7 @@ func TestMemoryEvidenceRecorderCloseKeepsOwnershipAndCompletesCapture(t *testing
 		t.Fatalf("Recorder Close refunded a live evidence root: %+v", usage)
 	}
 	out := memoryReceive(t, done)
-	if out.value != nil || !errors.Is(out.err, ErrPoolClosed) || out.result.Err != out.err || out.result.Decision == nil || out.result.Decision.Status != rpc.Unknown || out.result.Decision.Value != nil || out.result.SourceEvidence == nil || len(out.result.SourceEvidence.Raw) != 1 {
+	if out.value != nil || !errors.Is(out.err, ErrPoolClosed) || out.result.Err != out.err || out.result.Decision == nil || out.result.Decision.Status != rpc.Unknown || out.result.Decision.Value != nil || out.result.SourceEvidence == nil || len(out.result.SourceEvidence.Raw) != 1 { //nolint:errorlint // Return, committed result and capture must share the exact error instance; equivalence would hide replacement.
 		t.Fatalf("Recorder Close lost evidence/cancellation: %+v", out)
 	}
 	if captured := evidenceCapture(t, capture); !reflect.DeepEqual(captured, out.result) || captured.Decision == out.result.Decision {
@@ -582,13 +582,13 @@ func TestMemoryEvidenceCaptureReusePanicAndBodyErrors(t *testing.T) {
 		_, result, err := executeOperation(c, bodyCtx, runtime.CallEntryNativeRead, methods.MethodChainID, func(*execution) (int, CallResult, error) {
 			return 0, CallResult{}, failure
 		})
-		if err != failure || result.Err != failure {
+		if err != failure || result.Err != failure { //nolint:errorlint // Pure delivery must retain the exact immutable or typed-nil error without invoking Is/Unwrap hooks.
 			t.Fatal("uncanceled root rewrote or traversed its body error")
 		}
 		completed.mu.Lock()
 		state, capturedError := completed.state, completed.result.Err
 		completed.mu.Unlock()
-		if state != captureCompleted || capturedError != failure {
+		if state != captureCompleted || capturedError != failure { //nolint:errorlint // Pure delivery must retain the exact immutable or typed-nil error without invoking Is/Unwrap hooks.
 			t.Fatal("pure delivery failed to share immutable error")
 		}
 	}
@@ -613,7 +613,7 @@ func TestMemoryEvidencePureDeliveryCloneOwnsOnlyDirectRevert(t *testing.T) {
 		result.Err = err
 		result.ReceiptWait = &ReceiptWaitResult{LastAttempt: &ReceiptAttempt{Err: err}, LastObservation: &ReceiptAttempt{Err: err}}
 		copy := result.cloneForDelivery()
-		if copy.Err != err || copy.ReceiptWait.LastAttempt.Err != err || copy.ReceiptWait.LastObservation.Err != err {
+		if copy.Err != err || copy.ReceiptWait.LastAttempt.Err != err || copy.ReceiptWait.LastObservation.Err != err { //nolint:errorlint // Pure delivery must retain the exact immutable or typed-nil error without invoking Is/Unwrap hooks.
 			t.Fatal("pure clone replaced an immutable or typed-nil error")
 		}
 	}

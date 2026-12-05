@@ -11,7 +11,11 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path $PSScriptRoot -Parent
-$commit = '3853cbe06be0cdd4921b89ad4d1d9ce2b929cc4b'
+$historicalCommit = '3853cbe06be0cdd4921b89ad4d1d9ce2b929cc4b'
+$identityJson = & python (Join-Path $PSScriptRoot 'memory-budget-inputs.py') --resolve-commit $historicalCommit
+if ($LASTEXITCODE -ne 0) { throw 'Historical baseline identity could not be verified.' }
+$identity = ($identityJson -join [Environment]::NewLine) | ConvertFrom-Json
+$commit = $identity.resolved_commit
 $locationFile = Join-Path $repoRoot 'docs/tmp/memory-budget-2026-12-03-baseline-location.txt'
 if (-not $BaselineRoot) {
     if (Test-Path -LiteralPath $locationFile) {
@@ -96,7 +100,7 @@ try {
         $arguments += @("-cpuprofile=$(Join-Path $runRoot 'cpu.pprof')", "-o=$(Join-Path $runRoot 'bench.test.exe')")
     }
     $arguments += @("-benchtime=$Benchtime", "-count=$Count", $selected[0])
-    "baseline=$commit`nsource=$sourceRoot`nGOMAXPROCS=2 GOWORK=off GOGC=100 GOMEMLIMIT=off`ncommand=go $($arguments -join ' ')`nartifacts=$runRoot" | Set-Content -LiteralPath $log -Encoding utf8
+    "historical_baseline=$historicalCommit`nresolved_baseline=$commit`nresolved_tree=$($identity.resolved_tree)`nsource=$sourceRoot`nGOMAXPROCS=2 GOWORK=off GOGC=100 GOMEMLIMIT=off`ncommand=go $($arguments -join ' ')`nartifacts=$runRoot" | Set-Content -LiteralPath $log -Encoding utf8
     Push-Location $sourceRoot
     try {
         & go @arguments 2>&1 | Tee-Object -FilePath $log -Append

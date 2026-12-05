@@ -296,7 +296,7 @@ func TestReadStreamFreezesContextClassAndCustomCause(t *testing.T) {
 	for range stream.Results() {
 	}
 	stream.Close()
-	if stream.Err() != context.Canceled || !errors.Is(stream.Cause(), cause) {
+	if stream.Err() != context.Canceled || !errors.Is(stream.Cause(), cause) { //nolint:errorlint // Err must remain the frozen Context.Err sentinel; the custom cause is reported separately.
 		t.Fatalf("termination = %v / %v", stream.Err(), stream.Cause())
 	}
 }

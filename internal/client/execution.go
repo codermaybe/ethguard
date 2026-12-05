@@ -171,12 +171,8 @@ func (e *execution) finish(result CallResult) CallResult {
 	return result
 }
 
-// operationContext binds a caller's work to the client lifetime without
+// operationContextObserved binds a caller's work to the client lifetime without
 // binding a result capture or choosing a read/write execution path.
-func (c *Client) operationContext(ctx context.Context) (context.Context, func()) {
-	return c.operationContextObserved(ctx, nil)
-}
-
 func (c *Client) operationContextObserved(ctx context.Context, tracking *operationTracking) (context.Context, func()) {
 	bounded, finish := pool.OperationContext(ctx)
 	merged, cancel := context.WithCancelCause(bounded)
@@ -408,17 +404,6 @@ func (e *execution) commitError(caller context.Context) error {
 		return errors.Join(ErrPoolClosed, context.Canceled)
 	}
 	return nil
-}
-
-// operationPair is the entry for reads with two business values (the
-// pending-flagged transaction read). It rides the single-value entry with a
-// transient pair, so the entry rules stay defined exactly once.
-func operationPair[A, B any](c *Client, ctx context.Context, body func(opCtx context.Context) (A, B, CallResult, error)) (A, B, CallResult, error) {
-	out, result, err := operation(c, ctx, func(opCtx context.Context) (pairOf[A, B], CallResult, error) {
-		a, b, r, bodyErr := body(opCtx)
-		return pairOf[A, B]{first: a, second: b}, r, bodyErr
-	})
-	return out.first, out.second, result, err
 }
 
 type pairOf[A, B any] struct {

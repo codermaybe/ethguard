@@ -405,7 +405,7 @@ func (b *BackendSuite) backendSoakLocalSession(t *testing.T, backend string, nat
 			invalid.Add(1)
 			return
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 		upgrades.Add(1)
 		ctx, cancel := context.WithTimeout(r.Context(), 4*SoakBudget)
 		defer cancel()

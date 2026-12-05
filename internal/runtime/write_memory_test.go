@@ -129,7 +129,7 @@ func TestWriteMemoryRequestIncludesActualMaxIDWireEnvelope(t *testing.T) {
 	if err != nil || len(body) != 93+2*len(raw) || int64(len(body)) > limits.MaxBytes {
 		t.Fatalf("write envelope exceeded H/P: bytes=%d / %v", len(body), err)
 	}
-	if err := checkWriteInput(append(raw, 0), limits); !errors.Is(err, rpc.ErrMemoryBudget) {
+	if err := checkWriteInput(make([]byte, len(raw)+1), limits); !errors.Is(err, rpc.ErrMemoryBudget) {
 		t.Fatal("raw bytes spent P without hex/envelope charge")
 	}
 	limits.MaxBytes--

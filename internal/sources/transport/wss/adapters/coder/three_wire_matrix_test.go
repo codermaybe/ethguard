@@ -35,7 +35,7 @@ func threeWireDial(t *testing.T, backend, layer, endpoint string, cfg *tls.Confi
 		d := websocket.Dialer{TLSClientConfig: cfg, HandshakeTimeout: time.Second}
 		c, resp, err := d.DialContext(ctx, endpoint, nil)
 		if resp != nil && resp.Body != nil {
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 		}
 		if err != nil {
 			return wsscontract.WireClient{}, err

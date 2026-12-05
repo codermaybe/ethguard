@@ -48,7 +48,7 @@ func assertReferenceLimitNeutral(t *testing.T, before, after observe.HealthSnaps
 	t.Helper()
 	if after.Successes != before.Successes || after.Failures != before.Failures || after.ConsecutiveFailures != before.ConsecutiveFailures ||
 		after.LatencyEWMA != before.LatencyEWMA || after.LatencyP95 != before.LatencyP95 || after.LatencyP99 != before.LatencyP99 ||
-		after.LastSuccess != before.LastSuccess || after.LastFailure != before.LastFailure || after.LastError != before.LastError {
+		after.LastSuccess != before.LastSuccess || after.LastFailure != before.LastFailure || after.LastError != before.LastError { //nolint:errorlint // Health neutrality must preserve the original stored error object, not just its class.
 		t.Fatalf("local response limit changed health: before=%+v after=%+v", before, after)
 	}
 }

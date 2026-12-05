@@ -153,7 +153,7 @@ func TestReceiveLimitsRejectBeforePreparationAndNetwork(t *testing.T) {
 			limits := ReceiveLimits{ResponseLimit: 1024, IdentityResponseLimit: 256}
 			stage := &scriptedStage{}
 			opts := []Option{WithReferenceStage(stage)}
-			want := error(rpc.ErrInvalidReadPlan)
+			want := rpc.ErrInvalidReadPlan
 			switch name {
 			case "undeclared":
 				plan.Workload, want = adjudication.WorkloadUnspecified, transport.ErrBoundedReadUnsupported
