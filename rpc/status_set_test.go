@@ -10,7 +10,7 @@ import (
 // Failed constant still compiles, and this test fails: "failed" belongs to
 // observe.DecisionEvent, not to Status.
 func TestStatusStringSetExcludesFailed(t *testing.T) {
-	raw, err := os.ReadFile("types.go")
+	raw, err := os.ReadFile("decision.go")
 	if err != nil {
 		t.Fatal(err)
 	}

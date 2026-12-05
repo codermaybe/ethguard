@@ -16,9 +16,9 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// DuplexMemoryPolicy is an explicit internal connection experiment. Its zero
-// value leaves controlled duplex reads unsupported. All fields must be supplied
-// together; no production ceiling, timeout or resident amount is selected here.
+// DuplexMemoryPolicy declares controlled connection limits and residency.
+// Its zero value leaves controlled duplex reads unsupported. DefaultMemoryPlan
+// or an explicit internal policy supplies all fields together.
 type DuplexMemoryPolicy struct {
 	ReadLimit       int64
 	MessageTimeout  time.Duration

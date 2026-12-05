@@ -4,10 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
-	"time"
 
-	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/internal/rpccall/read"
@@ -16,52 +13,11 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// CallMemoryPolicy is an explicit internal experiment policy. It has no
-// defaults and is not part of the public Client configuration. The amounts
-// admit controlled working sets; they do not measure actual heap or RSS bytes.
-type CallMemoryPolicy struct {
-	// CapacityBytes is the single controlled total. BaselineBytes and
-	// EvidenceBytes are deducted at construction and never lent to calls.
-	// The optional amounts remain explicit; no production baseline is inferred.
-	CapacityBytes   uint64
-	BaselineBytes   uint64
-	EvidenceBytes   uint64
-	MaxResidents    int
-	Duplex          DuplexMemoryPolicy
-	MaxCalls        int
-	ProcessingSlots int
-	MaxWaiters      int
-	WaitTimeout     time.Duration
-	// Fast admission is explicitly configured as a set. All zero retains the
-	// single FIFO policy. Classification uses the complete computed amount.
-	FastMaxBytes, FastBytes  uint64
-	FastEntries, FastWaiters int
-	Quantity                 QuantityWorkset
-	Small, Dynamic, Heavy    Workset
-	legacyQuantity           bool // normalized at construction; Quantity no longer remains active
-}
-
-// Workset is one explicit maximum supported processing shape. All receive,
-// request and retained limits belong to this same whole-call reservation.
-// No coefficient or ceiling is selected from the host's memory size.
-type Workset struct {
-	Limits                     read.ReceiveLimits
-	FixedBytes, PerMemberBytes uint64
-}
-
-// QuantityWorkset covers the complete no-parameter quantity call, including N
-// received envelopes, identity probes, processing, errors and typed delivery.
-// Its coefficients are supplied together with the audited receive ceilings;
-// this slice does not select or calibrate a production default.
-type QuantityWorkset struct {
-	ResponseLimit         int64
-	IdentityResponseLimit int64
-	FixedBytes            uint64
-	PerMemberBytes        uint64
-}
+// A call credential follows entry -> whole admission -> input/consume -> release.
+// The client owns its lifetime through delivery; memory_budget.go owns the ledger.
 
 // CallEntry distinguishes the public root's execution shape. A method name by
-// itself is not a reservation and cannot opt a generic call into this slice.
+// itself is not a reservation and cannot grant execution authority.
 type CallEntry uint8
 
 const (
@@ -114,157 +70,8 @@ type CallMemoryUsage struct {
 }
 
 var errCallMemoryUnsupported = fmt.Errorf("runtime: call shape is not supported by the internal memory policy: %w", rpc.ErrInvalidRequest)
+
 var errCallReservation = fmt.Errorf("runtime: call requires its own live unused reservation: %w", rpc.ErrInvalidRequest)
-
-func (r *Runtime) initCallMemory(policy *CallMemoryPolicy, fullCoreDiagnostics bool) error {
-	if policy == nil {
-		return nil
-	}
-	owned := *policy
-	if err := validateDuplexMemory(owned.Duplex); err != nil {
-		return err
-	}
-	if owned.ProcessingSlots <= 0 {
-		return fmt.Errorf("runtime: ProcessingSlots must be positive: %w", rpc.ErrInvalidRequest)
-	}
-	owned.legacyQuantity = false
-	if owned.Quantity != (QuantityWorkset{}) {
-		if fullCoreDiagnostics {
-			return fmt.Errorf("runtime: full diagnostics require explicit worksets, not legacy Quantity: %w", rpc.ErrInvalidRequest)
-		}
-		if owned.Small != (Workset{}) {
-			return fmt.Errorf("runtime: Quantity and Small policies are mutually exclusive: %w", rpc.ErrInvalidRequest)
-		}
-		legacy := owned.Quantity
-		owned.Small = Workset{Limits: read.ReceiveLimits{ResponseLimit: legacy.ResponseLimit, IdentityResponseLimit: legacy.IdentityResponseLimit}, FixedBytes: legacy.FixedBytes, PerMemberBytes: legacy.PerMemberBytes}
-		owned.Quantity, owned.legacyQuantity = QuantityWorkset{}, true
-	}
-	if owned.BaselineBytes != 0 || owned.EvidenceBytes != 0 || owned.MaxResidents != 0 || owned.Duplex != (DuplexMemoryPolicy{}) {
-		minimum, err := minimumCallMemoryBaseline(owned, r.pool.Len())
-		if err != nil {
-			return err
-		}
-		if owned.BaselineBytes < minimum {
-			return fmt.Errorf("runtime: baseline %d is below metadata minimum %d: %w", owned.BaselineBytes, minimum, rpc.ErrInvalidRequest)
-		}
-	}
-	budget, err := newMemoryBudget(memoryBudgetLimits{
-		callBytes: owned.CapacityBytes, callEntries: owned.MaxCalls,
-		baselineBytes: owned.BaselineBytes, evidenceBytes: owned.EvidenceBytes,
-		maxResidents: owned.MaxResidents, callWaiters: owned.MaxWaiters,
-		callWaitTimeout: owned.WaitTimeout,
-		fastMaxBytes:    owned.FastMaxBytes, fastBytes: owned.FastBytes,
-		fastEntries: owned.FastEntries, fastWaiters: owned.FastWaiters,
-	})
-	if err != nil {
-		return fmt.Errorf("runtime: invalid call memory policy: %w: %w", err, rpc.ErrInvalidRequest)
-	}
-	configured, fits := false, false
-	for class, work := range []Workset{owned.Small, owned.Dynamic, owned.Heavy} {
-		if work == (Workset{}) {
-			continue
-		}
-		configured = true
-		if fullCoreDiagnostics != (work.Limits.FieldAggregation != (adjudication.FieldAggregationLimits{})) {
-			return fmt.Errorf("runtime: full diagnostics mode and workset declaration must match: %w", rpc.ErrInvalidRequest)
-		}
-		if err := validateWorkset(work, owned.legacyQuantity && class == 0); err != nil {
-			return err
-		}
-		amount, err := worksetBytes(work, r.pool.Len())
-		if err != nil {
-			return err
-		}
-		if budget.canEverFit(amount) {
-			fits = true
-			if budget.basicCallBytes == 0 || amount < budget.basicCallBytes {
-				budget.basicCallBytes = amount
-			}
-		}
-	}
-	if !configured || !fits {
-		return fmt.Errorf("runtime: no configured call workset fits capacity: %w", rpc.ErrInvalidRequest)
-	}
-	r.callPolicy, r.callMemory = &owned, budget
-	r.processing = newProcessingGate(owned.ProcessingSlots)
-	return nil
-}
-
-func validateWorkset(work Workset, legacy bool) error {
-	limits := work.Limits
-	if err := limits.FieldAggregation.Validate(); err != nil {
-		return err
-	}
-	if limits.EvidenceCollector != nil {
-		return fmt.Errorf("runtime: workset cannot preauthorize an evidence collector: %w", rpc.ErrInvalidRequest)
-	}
-	if limits.ResponseLimit <= 0 || limits.ResponseLimit > jsonsafe.MaxBodyBytes || limits.IdentityResponseLimit <= 0 || limits.IdentityResponseLimit > jsonsafe.MaxBodyBytes {
-		return fmt.Errorf("runtime: memory policy requires positive response ceilings within %d bytes: %w", jsonsafe.MaxBodyBytes, rpc.ErrInvalidRequest)
-	}
-	if !legacy && (limits.ReferenceResponseLimit <= 0 || limits.ReferenceResponseLimit > jsonsafe.MaxBodyBytes || limits.DependencyResponseLimit <= 0 || limits.DependencyResponseLimit > jsonsafe.MaxBodyBytes || limits.MaxRetainedResponseBytes <= 0 || limits.Request.MaxBytes <= 0 || limits.Request.MaxBytes > jsonsafe.MaxBodyBytes || limits.Request.MaxDepth <= 0) {
-		return fmt.Errorf("runtime: workset requires explicit request/reference/dependency/retained limits: %w", rpc.ErrInvalidRequest)
-	}
-	if !legacy {
-		if err := limits.Request.Validate(); err != nil {
-			return err
-		}
-		if limits.Request.MaxDepth > jsonsafe.MaxNestingDepth {
-			return fmt.Errorf("runtime: request nesting exceeds JSON processing limit: %w", rpc.ErrInvalidRequest)
-		}
-	}
-	return nil
-}
-
-func worksetBytes(work Workset, members int) (uint64, error) {
-	base, err := quantityWorksetBytes(QuantityWorkset{FixedBytes: work.FixedBytes, PerMemberBytes: work.PerMemberBytes}, members)
-	if err != nil {
-		return 0, err
-	}
-	// A source-local custom read can retain a composite response larger than
-	// one wire response. The sole diagnostic formula covers that complete
-	// observation and the independently declared projection input.
-	diagnostics, err := adjudication.FieldAggregationWorksetBytes(work.Limits.FieldAggregation, members, max(work.Limits.ResponseLimit, work.Limits.MaxRetainedResponseBytes))
-	if err != nil {
-		return 0, err
-	}
-	if diagnostics > math.MaxUint64-base {
-		return 0, fmt.Errorf("runtime: complete diagnostic workset overflows: %w", rpc.ErrInvalidRequest)
-	}
-	return base + diagnostics, nil
-}
-
-func (r *Runtime) methodWorkset(class adjudication.WorkloadClass) (Workset, bool) {
-	if r.callPolicy.legacyQuantity && class == adjudication.WorkloadSmall {
-		return Workset{}, false
-	}
-	var work Workset
-	switch class {
-	case adjudication.WorkloadQuantityNoParams, adjudication.WorkloadSmall:
-		work = r.callPolicy.Small
-	case adjudication.WorkloadDynamic:
-		work = r.callPolicy.Dynamic
-	case adjudication.WorkloadHeavy:
-		work = r.callPolicy.Heavy
-	default:
-		return Workset{}, false
-	}
-	return work, work != (Workset{})
-}
-
-func quantityWorksetBytes(work QuantityWorkset, members int) (uint64, error) {
-	if members <= 0 || work.FixedBytes == 0 || work.PerMemberBytes == 0 {
-		return 0, fmt.Errorf("runtime: quantity workset requires members and positive fixed/member costs: %w", rpc.ErrInvalidRequest)
-	}
-	count := uint64(members)
-	if work.PerMemberBytes > math.MaxUint64/count {
-		return 0, fmt.Errorf("runtime: quantity member workset overflows: %w", rpc.ErrInvalidRequest)
-	}
-	variable := count * work.PerMemberBytes
-	if work.FixedBytes > math.MaxUint64-variable {
-		return 0, fmt.Errorf("runtime: quantity total workset overflows: %w", rpc.ErrInvalidRequest)
-	}
-	return work.FixedBytes + variable, nil
-}
 
 // CallMemoryEnabled reports whether this runtime uses the explicit internal
 // enforcement mode. An observation ledger never grants execution rights.
@@ -562,6 +369,43 @@ func (s *CallReservation) CheckInput(method string, params []any, auxiliary ...a
 	}
 	s.checked = true
 	return rpc.Decision{}, nil
+}
+
+// PrepareEvidence creates this admitted root's one collector. Optional E is
+// attempted once without waiting; exhaustion retains only bounded drop counts.
+// The exact pointer is authorized only when this reservation is consumed.
+func (s *CallReservation) PrepareEvidence(ctx context.Context, cfg sourcecapture.Config) (*sourcecapture.Capture, error) {
+	if s == nil || s.owner == nil || s.lease == nil || !s.owner.CallMemoryEnabled() || s.lease.budget != s.owner.callMemory || ctx == nil {
+		return nil, errCallReservation
+	}
+	generations := s.evidenceGenerations
+	if generations == 0 {
+		generations = 3
+	}
+	amount, err := sourcecapture.ControlledWorksetBytesForGenerations(cfg, generations)
+	if err != nil {
+		return nil, err
+	}
+	b := s.lease.budget
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if s.lease.released || s.lease.bytes == 0 || s.consumed || s.collector != nil || s.lease.evidenceAttempted || s.entry == CallEntryRawSample || !s.transactionEvidenceAllowedLocked() {
+		return nil, errCallReservation
+	}
+	if err := b.admissionErrorLocked(ctx); err != nil {
+		if errors.Is(err, errMemoryBudgetClosed) {
+			err = pool.ErrClosed
+		}
+		return nil, err
+	}
+	retained, err := s.tryReserveEvidenceLocked(amount)
+	if err != nil {
+		return nil, err
+	}
+	// Construction allocates only the fixed shell charged to A. The collector
+	// creates any retained backing later, under D and its already-owned E.
+	s.collector = sourcecapture.NewControlledCollector(cfg, retained)
+	return s.collector, nil
 }
 
 // TryReserveEvidence attempts optional evidence only after mandatory call

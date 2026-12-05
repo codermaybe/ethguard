@@ -2,69 +2,8 @@ package rpc
 
 import (
 	"encoding/json"
-	"errors"
-	"time"
+	"fmt"
 )
-
-// Request is an arbitrary JSON-RPC request.
-type Request struct {
-	Method string
-	Params []any
-}
-
-// SourceRef is immutable source identity carried in observations and decision
-// evidence. Keeping this value type in rpc prevents the policy layer from
-// depending on pool's connection and health implementation.
-// Strict resolution requires a nonempty, unique ID for every observation.
-type SourceRef struct {
-	// Name is the configured display label (config.Upstream.ID).
-	Name string
-	URL  string
-	// ID is the canonical endpoint identity used to distinguish voting members;
-	// it is not the configured display label.
-	ID string
-}
-
-// SourceFault attributes one collection-phase error to the source that
-// produced it. It is diagnostic evidence, not an adjudication input: Faults
-// stays the human-readable list, while SourceFaults lets report generators
-// attribute failures without parsing error strings.
-type SourceFault struct {
-	Source SourceRef
-	Err    error
-}
-
-// RPCError is the structured protocol error returned by a JSON-RPC upstream.
-// Data is retained verbatim because contract-specific callers may need it.
-type RPCError struct {
-	Code         int
-	Message      string
-	Data         json.RawMessage
-	DataPresence ErrorDataPresenceState
-}
-
-// Raw returns a stable JSON representation of the protocol error body. It is
-// used only by policies that explicitly opt into treating protocol errors as
-// clusterable values.
-func (e RPCError) Raw() json.RawMessage {
-	body := struct {
-		Code    int             `json:"code"`
-		Message string          `json:"message"`
-		Data    json.RawMessage `json:"data,omitempty"`
-	}{Code: e.Code, Message: e.Message, Data: e.Data}
-	raw, _ := json.Marshal(body)
-	return raw
-}
-
-// Observation is one source's raw response to a request.
-type Observation struct {
-	// Attempted is scheduling evidence, independent of wire progress.
-	Attempted bool
-	Source    SourceRef
-	Response  Response
-	// Evidence remains same-source admission evidence, never a second raw answer.
-	Evidence json.RawMessage
-}
 
 // Status describes the confidence class a decision's aggregation reached.
 // Unknown is the zero value and carries no claim: the invocation formed no
@@ -91,55 +30,20 @@ const (
 	Forwarded
 )
 
-// ReferenceEvidence describes the prerequisite used for a moving-state read.
-// Reported finality is provider evidence, not an Ethereum consensus proof.
-// Status follows Decision: a formed status survives a later guarantee failure.
-//
-// Freshness is this call only (decision 0026). The reference is established
-// inside the invocation that needs it and held only for that invocation's
-// dependent reads. There is no cross-call reuse and no TTL: a cache would
-// present another call's head as this call's evidence. ObservedAt is the
-// establishment time for this call, including when establishment fails.
-//
-// Failure is a Prepare-phase error wrapping the anchor cause. The business
-// method is not fanned out. Any formed Status and the failed establishment
-// evidence remain available; Reason records an unmet guarantee separately.
-// Before final resolution, Adjudication.Candidates may record decoded head
-// groups compared by reference selection. Sources then remain Admitted and
-// unassessed as votes; a fork at that height prevents final resolution.
-type ReferenceEvidence struct {
-	Sources      []SourceSummary
-	Adjudication Adjudication
-	Tag          string
-	Hash         string
-	Height       uint64
-	Status       Status
-	Origin       string
-	ObservedAt   time.Time
-	Participants []SourceRef
-	Support      []SourceRef
-	Reject       []SourceRef
-	Faults       []error
-	// SourceFaults is the structured attribution of Faults that belong to a
-	// single source. CollectionFaults holds pool-level failures that cannot
-	// be attributed to one source.
-	SourceFaults     []SourceFault
-	CollectionFaults []error
-	// Paths records current source observations supporting the selected block
-	// through verified ancestry. Object suppliers do not gain support votes.
-	// Raw provider material remains in the optional per-call source capture.
-	Paths []ReferencePath
-	// RangeEnd is the independently frozen upper endpoint of a mixed range.
-	// Its voting basis is identical; it is not an additional business vote.
-	RangeEnd *ReferenceEvidence
-}
-
-// ReferencePath is a bounded, payload-free witness for one source's support.
-// Hashes runs from the observed tip to the selected reference, inclusive.
-type ReferencePath struct {
-	Source    SourceRef
-	TipHeight uint64
-	Hashes    []string
+// String names the confidence class for observability sinks.
+func (s Status) String() string {
+	switch s {
+	case Unknown:
+		return "unknown"
+	case Corroborated:
+		return "corroborated"
+	case Selected:
+		return "selected"
+	case Forwarded:
+		return "forwarded"
+	default:
+		return "unknown"
+	}
 }
 
 // Decision carries the selected result and its adjudication. Sources exposes
@@ -224,12 +128,58 @@ type Decision struct {
 	DeletedFields []string
 }
 
+// Clone returns an independent copy of the decision: reference evidence,
+// value and provenance bytes, extensions, diagnostics, dimensions, the
+// prepared-request snapshot, and every source list. Faults keep their error
+// values (errors are immutable once published) but get their own slices.
+func (d Decision) Clone() Decision {
+	d.Sources = append([]SourceSummary(nil), d.Sources...)
+	d.Adjudication = d.Adjudication.Clone()
+	if d.Reference != nil {
+		ref := d.Reference.Clone()
+		d.Reference = &ref
+	}
+	d.Participants = cloneSourceRefs(d.Participants)
+	d.Value = cloneRaw(d.Value)
+	d.Revert = d.Revert.Clone()
+	if d.Extensions != nil {
+		ext := d.Extensions.Clone()
+		d.Extensions = &ext
+	}
+	if d.Diagnostics != nil {
+		diag := d.Diagnostics.Clone()
+		d.Diagnostics = &diag
+	}
+	d.Support = cloneSourceRefs(d.Support)
+	d.Reject = cloneSourceRefs(d.Reject)
+	d.Faults = cloneErrors(d.Faults)
+	d.Prepared = d.Prepared.Clone()
+	d.SourceFaults = cloneSourceFaults(d.SourceFaults)
+	d.CollectionFaults = cloneErrors(d.CollectionFaults)
+	d.Provenance = cloneRaw(d.Provenance)
+	d.Dimensions = cloneDimensions(d.Dimensions)
+	if d.DeletedFields != nil {
+		d.DeletedFields = append([]string(nil), d.DeletedFields...)
+	}
+	return d
+}
+
 // RevertContext is the source-selected context of an eth_call execution
 // revert. It is kept separate from Decision.Value because JSON-RPC error code
 // and message are provider dialect, not execution-apis result fields.
 type RevertContext struct {
 	Code    int
 	Message string
+}
+
+// Clone isolates the revert context. It carries only scalars today; the
+// method exists so producers and consumers own one isolation seam.
+func (r *RevertContext) Clone() *RevertContext {
+	if r == nil {
+		return nil
+	}
+	out := *r
+	return &out
 }
 
 // DimensionEvidence is one method-declared dimension of a decision.
@@ -244,29 +194,96 @@ type DimensionEvidence struct {
 	Returned bool
 }
 
-// String names the confidence class for observability sinks.
-func (s Status) String() string {
-	switch s {
-	case Unknown:
-		return "unknown"
-	case Corroborated:
-		return "corroborated"
-	case Selected:
-		return "selected"
-	case Forwarded:
+// Clone isolates one dimension's supporter lists.
+func (d DimensionEvidence) Clone() DimensionEvidence {
+	d.Support = cloneSourceRefs(d.Support)
+	d.Reject = cloneSourceRefs(d.Reject)
+	d.Abstain = cloneSourceRefs(d.Abstain)
+	return d
+}
+
+// DecisionReason is the conclusion formed at adjudication, independent of
+// transport errors and of whether minority disagreement was observed.
+type DecisionReason uint8
+
+const (
+	ReasonUnassessed DecisionReason = iota
+	ReasonAccepted
+	ReasonNoCandidate
+	ReasonInsufficientSupport
+	ReasonConflictingCandidates
+	ReasonGuaranteeNotMet
+	ReasonHashMismatch
+	ReasonInternalFailure
+	ReasonRejected
+	// ReasonResourceLimit records a conclusion withheld by a local resource
+	// limit. It does not classify the provider as unhealthy.
+	ReasonResourceLimit
+)
+
+// CandidateGroup records membership without retaining another raw payload.
+type CandidateGroup struct{ Sources []SourceRef }
+
+// Adjudication records the fixed denominator and the groups actually observed.
+// Multiple groups can coexist with ReasonAccepted under a majority policy.
+type Adjudication struct {
+	Basis      int
+	Required   int
+	Candidates []CandidateGroup
+	Reason     DecisionReason
+}
+
+func (a Adjudication) Clone() Adjudication {
+	if a.Candidates != nil {
+		groups := make([]CandidateGroup, len(a.Candidates))
+		for i, group := range a.Candidates {
+			groups[i].Sources = cloneSourceRefs(group.Sources)
+		}
+		a.Candidates = groups
+	}
+	return a
+}
+
+// CorroborationMode selects how clustered admissible answers are adjudicated
+// against the invocation's fixed voting basis (decision 0028).
+type CorroborationMode int
+
+const (
+	// CorroborationMajority is the default mode: the winning cluster must
+	// hold a strict majority of the voting basis and the support floor; a
+	// minority of dissenting admissible answers does not fail the call.
+	CorroborationMajority CorroborationMode = iota
+	// CorroborationUnanimity additionally requires every admissible answer
+	// to agree. It applies the same support floor and majority bound, so a
+	// smaller surviving set cannot succeed solely because survivors agree.
+	CorroborationUnanimity
+	// CorroborationForwarded is intentional single-source mode. The selected
+	// source is still subject to the method policy's local normalization and
+	// binding checks, but no corroboration claim is made.
+	CorroborationForwarded
+)
+
+// String names the mode for diagnostics.
+func (m CorroborationMode) String() string {
+	switch m {
+	case CorroborationMajority:
+		return "majority"
+	case CorroborationUnanimity:
+		return "unanimity"
+	case CorroborationForwarded:
 		return "forwarded"
 	default:
-		return "unknown"
+		return fmt.Sprintf("corroboration(%d)", int(m))
 	}
 }
 
-// Error classes for the decision pipeline.
-var (
-	ErrInsufficientSupport = errors.New("rpc: insufficient support")
-	ErrGuaranteeNotMet     = errors.New("rpc: required guarantee not met")
-	ErrHashMismatch        = errors.New("rpc: transaction hash does not match submitted payload")
-	ErrConflict            = errors.New("rpc: conflicting responses")
-	ErrNoValidResponse     = errors.New("rpc: no valid response")
-	ErrMalformedResponse   = errors.New("rpc: malformed response")
-	ErrInvalidRequest      = errors.New("rpc: invalid request")
-)
+func cloneDimensions(dims []DimensionEvidence) []DimensionEvidence {
+	if dims == nil {
+		return nil
+	}
+	out := make([]DimensionEvidence, len(dims))
+	for i, dim := range dims {
+		out[i] = dim.Clone()
+	}
+	return out
+}

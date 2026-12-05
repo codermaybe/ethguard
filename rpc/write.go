@@ -1,5 +1,7 @@
 package rpc
 
+import ()
+
 // WriteMethodEthSendRawTransaction is the JSON-RPC method the write pipeline
 // broadcasts. It is deliberately the only write method in scope (decision-map
 // #4): the same raw bytes re-sent to several sources is idempotent — every
@@ -55,6 +57,12 @@ type SourceAnswer struct {
 	Rejection *RPCError
 }
 
+// Clone isolates one source answer, including its rejection body.
+func (a SourceAnswer) Clone() SourceAnswer {
+	a.Rejection = a.Rejection.Clone()
+	return a
+}
+
 // WriteDecision is the relative-trust result of one broadcast. It never
 // claims Ethereum consensus finality: Accepted means a hash agreement reached the
 // configured support bound across the voting basis, with every other
@@ -69,4 +77,25 @@ type WriteDecision struct {
 	Adjudication Adjudication
 	// Faults contains collection-level failures. Source causes live in Sources.
 	Faults []error
+}
+
+// Clone returns an independent copy of the write decision: every per-source
+// answer, candidate membership, and the collection fault slice. Errors stay shared by the
+// error-immutability contract.
+func (w WriteDecision) Clone() WriteDecision {
+	w.Sources = cloneSourceAnswers(w.Sources)
+	w.Adjudication = w.Adjudication.Clone()
+	w.Faults = cloneErrors(w.Faults)
+	return w
+}
+
+func cloneSourceAnswers(answers []SourceAnswer) []SourceAnswer {
+	if answers == nil {
+		return nil
+	}
+	out := make([]SourceAnswer, len(answers))
+	for i, answer := range answers {
+		out[i] = answer.Clone()
+	}
+	return out
 }

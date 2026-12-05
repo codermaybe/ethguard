@@ -1,6 +1,15 @@
 package rpc
 
-import "encoding/json"
+import (
+	"context"
+	"encoding/json"
+)
+
+// Request is an arbitrary JSON-RPC request.
+type Request struct {
+	Method string
+	Params []any
+}
 
 // PreparedRequest is the request fact recorded on a Decision: the method and
 // the parameter JSON that actually went out. It is a frozen snapshot, not a
@@ -27,3 +36,9 @@ func (p *PreparedRequest) Clone() *PreparedRequest {
 	}
 	return out
 }
+
+// AdmissionCaller performs a dependent request against the same upstream
+// source that produced the primary response.  Method policies use it for
+// content that the primary JSON-RPC result references by commitment (for
+// example uncle headers referenced by an execution block).
+type AdmissionCaller func(context.Context, string, []any) (json.RawMessage, error)
