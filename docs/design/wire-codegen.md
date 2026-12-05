@@ -226,7 +226,7 @@ go run ./internal/rpcschema/gen -source-dir /tmp/candidate/spec -manifest intern
 
 运行时方法必须先执行已声明有限兼容，再使用对应生成方法根或生成器绑定的严格原语。比较键、typed uint64 范围、storage 固定字节宽度及内容承诺保留各自责任，不能因为都检查同一个字符串就机械删除。`rpcschema/codec` 不反向调用 ethapi；生成模型和实际消费者共享严格原语，而宽松兼容有具名入口。
 
-实际消费由 [`standard_consumption_test.go`](../../internal/rpccall/methods/standard_consumption_test.go) 枚举实际注册读方法并执行 CompilePlan 正反例，再用独立有效 schema 检查成功输出；typed 范围与对象内容关系由各入口合同测试补证。兼容标识集中在 `internal/rpcschema/codec/compatibility.go`，分别覆盖 wire hex 大小写、仅小写前缀的 DATA、peerCount 前导零以及 net_version 历史非负等价拼写。
+实际消费由 [`standard_consumption_test.go`](../../internal/rpccall/methods/standard_consumption_test.go) 枚举实际注册读方法并执行 CompilePlan 正反例，再用独立有效 schema 检查成功输出；typed 范围与对象内容关系由各入口合同测试补证。兼容标识集中在 `internal/rpcschema/codec/hex.go`，十六进制与十进制转换分别在 `hex.go`、`decimal.go` 显式调用，覆盖 wire hex 大小写、仅小写前缀的 DATA、peerCount 前导零以及 net_version 历史非负等价拼写。
 
 这轮明确的接受域收紧包括：`net_version` 拒绝负非零值；FeeHistory 拒绝缺失／null 的 required `gasUsedRatio`，拒绝 `reward` 内 null 行。FeeHistory 可选字段的整体 null-as-absence、旧成员拼写和无关字段投影保留；这些属于具名兼容，不能伪称官方 schema 本身允许。`+1`、冗余零与负零等非负等价 net_version 拼写仍可前置转换，typed 可表示范围另验。
 

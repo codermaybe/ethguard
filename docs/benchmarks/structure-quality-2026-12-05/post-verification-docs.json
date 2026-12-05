@@ -1,0 +1,48 @@
+{
+  "verified_manifest": "final-inputs.json in acceptance-evidence.tar.xz",
+  "verified_input_sha256": "4f96159866a6e7ecac2989a49a246e02c83a538a95495a46cfacfeee4e83e195",
+  "go_tests_fixtures_module_scripts_unchanged": true,
+  "all_changed_existing_paths_are_documentation_or_review_configuration": true,
+  "self_referential_outputs_excluded": [
+    "docs/benchmarks/structure-quality-2026-12-05/SHA256SUMS",
+    "docs/benchmarks/structure-quality-2026-12-05/post-verification-docs.json"
+  ],
+  "changes": {
+    "docs/benchmarks/structure-quality-2026-12-05/README.md": {
+      "before": null,
+      "after": "a1bc1c302d9a8704985fc0c201a2f302607cc2c62d6d425179e9162d9d65b49e"
+    },
+    "docs/benchmarks/structure-quality-2026-12-05/acceptance-evidence.tar.xz": {
+      "before": null,
+      "after": "1b4032ae53c182dad7f8038fed871b80a2cfe7e051896dbbb9823f614d4b4012"
+    },
+    "docs/benchmarks/structure-quality-2026-12-05/acceptance-summary.json": {
+      "before": null,
+      "after": "bbd3c49f2d90809efa9c7ed2490fb315e61af832daab21e76944d38a981078a0"
+    },
+    "docs/benchmarks/structure-quality-2026-12-05/measurement-inputs.json": {
+      "before": null,
+      "after": "7419b9c7c0143322c93efd58b3caf76d3689c42431a8b71e3c11563b5e4f7bbf"
+    },
+    "docs/benchmarks/structure-quality-2026-12-05/measurement-summary.json": {
+      "before": null,
+      "after": "efb3fb8580f6d89bcf95830a4f0f80ffceee1dc268f273ddd513e97b56379796"
+    },
+    "docs/benchmarks/structure-quality-2026-12-05/measurements.tar.gz": {
+      "before": null,
+      "after": "1f02b6f8ec5b656ae3c2b972ba8570263dc1e67d3805aec448eaa4113a002ded"
+    },
+    "docs/design/codebase-topology.md": {
+      "before": "40ead8949c82be4dd067f5fba3113aceb07bd50919060f5c1ac19a6e02332160",
+      "after": "44782fb3f5acacc5163a747b11fc93d6fbd48a10572fc60ac5d42eae49bb6648"
+    },
+    "docs/design/project-roadmap.md": {
+      "before": "550ba710ee0a13aed6e03637610853e0bdeacf53a7325b2638fc1c961260f846",
+      "after": "61ef1e41f54e949bc0b1109b7b2567535d3a56e372c3835389414503b5d13b36"
+    },
+    "docs/design/subscription-contract.md": {
+      "before": "022bd468fa3a07328ffe9533176ef40a22929b0565ece9b8b1a8ee9e64497965",
+      "after": "5ec2e5cfb7cb01e8771ac7a6e81a931fced40f62b780f24f59c96115a7accb68"
+    }
+  }
+}

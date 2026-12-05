@@ -108,7 +108,7 @@ HeadSubscriptionPolicy 不设隐含业务期限。以下资源值必须显式为
 
 关系必须满足 MaxMessageBytes ≤ WireBytes ≤ MemoryBytes。多个来源的通知共享该订阅的 MemoryBytes；WireBytes 不是每源额外增加的一份总预算。最大通知能通过尺寸检查，不表示剩余预算一定能容纳它的解码与保留材料。
 
-`DefaultHeadSubscriptionPolicy()`、`DefaultLogsSubscriptionPolicy()` 与 `DefaultReceiptsSubscriptionPolicy()` 返回可检查、可修改的结构体值，统一数值由 `internal/subscription/defaults.go` 拥有。手工构造全零 policy 仍本地拒绝。适配器直接使用这组预设，不再要求 geth 调用方填写预算。
+`DefaultHeadSubscriptionPolicy()`、`DefaultLogsSubscriptionPolicy()` 与 `DefaultReceiptsSubscriptionPolicy()` 返回可检查、可修改的结构体值，各自预设与流类型同归 `internal/subscription/newhead_subscription.go`、`logs_subscription.go` 和 `receipts_subscription.go`，默认数值保持原值。手工构造全零 policy 仍本地拒绝。适配器直接使用这组预设，不再要求 geth 调用方填写预算。
 
 | 预设 | 固定默认值 |
 | --- | --- |

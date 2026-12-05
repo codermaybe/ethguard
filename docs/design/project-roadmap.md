@@ -2,6 +2,10 @@
 
 本文可直接用于重启对话：说明当前架构、验收状态和独立未决事项，不依赖旧聊天、`docs/tmp/`或`/tmp`材料。具体业务合同由末尾链接的正式文档维护。
 
+**内存保护后的五包职责整理与质量复核已完成（2026-12-05）。** 先核对14项关键资源不变量及实际断言，再按职责归并 runtime、adjudication、subscription、rpc、codec；生产文件117→74，1,226个顶层声明token和包级导入集合与 `cd173ee2` 一致，包边界、公开签名、金额公式与生命周期保持。两名执行者互相审查，主控独立验收；发现并增强 Decision.Clone 的三处底层字节隔离断言，三种故障均被旧测试漏过、被新断言捕获，生产实现原本正确。
+
+本地提交：`c592d130`（runtime/rpc/codec）、`cc95963b`（adjudication/subscription）、`ff4716b1`（Clone断言）。本轮全仓普通与两轮coverage race各65个测试包、12,834个通过事件、6个skip、0失败；包内/跨包覆盖率75.5%/84.0%。Verification乱序race×2、默认/anvil lint、vet/build、生成/模块/依赖边界及Windows交叉检查通过；15场景/18独立进程、241操作全部符合场景预期。完整命令、真实拒绝、早期失败及输入身份见 [本轮结构与质量验收](../benchmarks/structure-quality-2026-12-05/README.md)，职责入口见 [代码库拓扑](codebase-topology.md)。这是本轮的新证据；下文R9c保留历史语境。生产标定、Sync进程峰值、真实Windows pipe/live provider/Anvil、长fuzz和发布仍独立，订阅六流×三源同步突发entry拒绝仍保留。
+
 **R9c 与本轮 R4–R9 已完成本地验收（2026-12-05）。** 17项 adapter 真实链测试已迁入常规公开 Open/Status 测试，临时 overlay 桥移除。15场景/18独立进程最终矩阵全部通过，共241操作，成功/冲突/拒绝/取消分别统计；同步六流×三源突发的入口拒绝作为真实边界保留。全仓普通、包内与跨包 coverage 的全仓 race、Verification 乱序race×2、lint默认/anvil、vet/build、生成/模块/架构、Windows交叉build/vet及发布配置检查通过；具体计数、命令、coverage、原始失败与平台限制见 [R9c 实测与最终验收](../benchmarks/memory-budget-2026-12-04/README.md)。生产系数标定、真实Windows pipe/live provider/Anvil、长fuzz和发布仍独立。
 
 **R9b 已独立验收（2026-12-04，历史切片）。** 公开 `MaxMemoryBytes`/严格 YAML、正值构造前置检查、同账本 `Status().Memory`、普通 native/adapter/Sync/三订阅及 HTTP/WSS/IPC 真实生命周期接线完成。零值只观察，正值使用既有受控能力；固定 B/E 与实际仍活跃的 A/R/E 分别呈现。新增35项顶层测试；九包定向、十五包整包、九包定向 race 与 root 真实 adapter overlay 整包 race 全通过，后者5.982s。1105份 Go/module/fixture/overlay 输入 SHA256 `b1afd3a60e3df4f2dc4a1f4c8c8e90da605a3b16eb5de542fe18d95309820a6e` 无漂移。首轮仅修新 WS 握手取消测试的错误预期，并加旧无观察构造对照，保原单源转发分类。该切片后续 R9c 已完成，见本文开头；本段保留当时验收范围，未宣称生产峰值标定或新版本发布。

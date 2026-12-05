@@ -79,6 +79,16 @@ reviews:
         request → Collect → Admit or Canonical Process → Resolve → Project,
         with invocation-scoped Basis and Outcome semantics.
 
+    - path: "internal/rpccall/adjudication/reference.go"
+      instructions: |
+        Reference requirements and request rewriting are the reference part of
+        ReadPlan. Keep invocation membership and Basis frozen before preparation;
+        preserve Prepare -> ReferenceStage -> PrepareWithReference -> Freeze
+        ordering, and keep source-local pending separate from historical anchors.
+        No connection ownership, hidden reference construction or second method
+        registry belongs here. Moving these declarations must not change the
+        method's reference guarantee or retain mutable caller parameters.
+
     - path: "internal/rpccall/methods/**"
       instructions: |
         MethodSpec is the business-semantic owner of registered read methods.

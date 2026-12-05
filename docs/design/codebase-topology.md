@@ -1,6 +1,6 @@
 # 代码库拓扑与模块所有权
 
-截至 2026-12-02，当前工作树的 `internal/` 有 12 个一级目录。下表是日常找实现的入口。需要从旧路径定位文件时，查[目录迁移对照表](directory-layout-proposal.md)。
+截至 2026-12-05，当前工作树的 `internal/` 有 12 个一级目录。下表是日常找实现的入口。需要从旧路径定位文件时，查[目录迁移对照表](directory-layout-proposal.md)。
 
 ## 1. 模块地图
 
@@ -102,6 +102,20 @@ R9a 在 runtime 原 `memoryBudget` 内加入固定 observe/enforce 模式、非�
 
 R9c 的 root `adapter_memory_test.go` 与 `adapter_subscription_memory_test.go` 通过公开 Open/Status 验证17项真实适配链，已移除 testdata 构造桥。`memory_measurement*_test.go` 只在显式选择 case 时运行；`scripts/memory-budget-measure.py` 编译一次并顺序启动独立进程，输出完整 fixture/input 指纹、业务分类、Status 与 heap/RSS 时间线。这些均为测试职责，不增加生产 owner 或第二账本。结果与已知突发入口边界见 [R9c 实测与最终验收](../benchmarks/memory-budget-2026-12-04/README.md)。
 
+### 包内职责导航（2026-12-05）
+
+本轮保持上述包边界、调用合同和单一执行 owner，只调整包内声明的位置及阅读入口。类型与其复制方法共处；同一账本的申请和退款相邻；普通与受控执行的同一业务拉取共处。文件数量用于描述结果，不作为职责清晰的判断标准。
+
+| 包 | 从哪里读职责 |
+| --- | --- |
+| `runtime` | `runtime.go`/`composition.go` 装配；`memory_policy.go` 校验策略与结构下限，`memory_plan.go` 给出纯默认金额；`memory_budget.go` 拥有同一账本、租约和常驻申请/退款；`call_admission.go` 拥有 entry、完整准入、输入/证据凭证及释放。`memory_observation.go` 是同账本观察内核，`observation_plan.go` 是观察金额计划；D、连接、订阅及 adapter 保留各自完整职责。Sync 跨轮状态与 retained 公式同归 `transaction_session.go`。 |
+| `rpccall/adjudication` | `request.go` 扫描和冻结输入，`request_encoder.go` 完成有界编码；`read_plan.go` 描述执行计划，`reference.go` 集中参考需求和重写，`invocation.go` 冻结成员与上下文；`corroboration.go`/`canonical.go`/`outcome.go` 提供共同裁决规则，Strict、Median、CallRevert、SingleSource 算法保持独立；`field_aggregation.go` 包含完整字段聚合及计费，`extensions.go` 拥有有界扩展提取。 |
+| `subscription` | `memory.go` 拥有局部预算和转移估算，`resources.go` 声明受控/观察合同，`resource_rounds.go` 准备完整轮次并持有跨轮产物；Head 的生命周期、来源尝试和恢复分别在 `newhead_subscription.go`/`head_sources.go`/`head_recovery.go`；Logs/Receipts 的生命周期与内容拉取分别在 `*_subscription.go`/`*_fetch.go`，普通与受控 supplier 相邻。共享内容错误归 `content_subscription.go`，来源能力归 `source.go`，进度和稳定终因归 `status.go`；默认策略跟随各自流类型。 |
+| `rpc` | `request.go`/`reference.go` 为请求与参考，`response.go`/`sources.go` 为响应与来源事实，`decision.go`/`write.go` 为裁决合同，`evidence.go` 为字段和来源材料，`errors.go`/`values.go` 为错误与纯值。各类型的 Clone 跟随类型；包文档统一说明错误共享与可变数据复制合同。 |
+| `rpcschema/codec` | `hex.go` 拥有十六进制严格检查、具名兼容和规范编码；`decimal.go` 拥有精确十进制数值及 ratio；`json.go` 拥有 JSON 字符串、相等和编解码。严格谓词与兼容转换仍为分开的显式函数，归并文件不扩大接受域。 |
+
+从资源生命周期定位时，先看 runtime 的账本和调用凭证，再沿 client 的执行/交付与 subscription 的轮次/转移回到最后持有者。subscription 拥有资源接口、runtime 提供实现的方向保持不变；观察句柄不授予执行能力。`methods` 的一 RPC 方法一文件、协议原语与平台 build-tag 文件继续保留。
+
 ### 响应事实与裁定的模块归属（2026-11-21，已验收）
 
 公开诊断首选无网络I/O的`Client.Status()`，包含来源健康和有界订阅摘要。底层诊断还提供`Client.Sources()` 的 `SourceSnapshot{Source rpc.SourceRef, Health observe.HealthSnapshot}` 值快照与 `Client.Sample(ctx, method, params...)` 原始采样进入。`HealthSnapshot` 的定义属于 `observe`，pool 只生产该数据。`Sample` 复用 client lifecycle、单次参数冻结及 Collect 的来源顺序、eligibility/健康和默认 latest-tip gate，使用单次调用的总context边界，无期限时应用内部有限默认；完整返回 `rpc.Observation.Response` 与 Attempted/Source，Evidence 为空，不做 reference、admit 或裁决，也不经过限额 capture。收集错误与已有 observation 一同返回；响应可变字节由调用方独占。soak 的 deep-dive 保持第二轮真实请求与 Normalize 聚类。公开 API 不暴露 pool/source 执行句柄；pool 唯一生产工厂为 `NewWithMembers`。
@@ -112,7 +126,7 @@ R9c 的 root `adapter_memory_test.go` 与 `adapter_subscription_memory_test.go` 
 
 内部执行接口统一为`adjudication.Resolver.Resolve → adjudication.Outcome`，声明跨源能力的resolver通过`ResolveCorroborated → Outcome`消费冻结Basis中的构造规则。Outcome拥有本次解释形成的方法判断及来源关系；输入Observation继续拥有通信及协议事实。公开`SourceSummary`把两者投影为Exchange、Answer摘要与Relation，不保留另一份完整result。健康与事件只消费这些判断，不能再次Normalize或CanonicalOf。canonical resolver仍因输入是已处理结果而保留独立入口，它不是可选Outcome旁路。
 
-`rpc/response.go`拥有两层事实及其合法性检查，`rpc/sources.go`拥有公开来源摘要，`rpc/adjudication.go`与`rpc/write.go`拥有可交付的裁定及写入数据。`internal/rpccall/adjudication/outcome.go`拥有逐源判断与摘要投影，`internal/rpccall/adjudication/adjudicate.go`拥有候选分组及裁定算法，`internal/rpccall/broadcast/write.go`拥有传播裁定及本地交易hash绑定。`internal/client/call_result.go`、`internal/runtime/write.go`与`internal/client/result_capture.go`分别拥有操作结果、同步等待和复制交付；根包只公开相应入口与类型。公开数据合同不导入执行引擎；内部算法直接消费这些合同，不保留旧路径的别名或转发入口。
+`rpc/response.go`拥有两层事实及其合法性检查，`rpc/sources.go`拥有公开来源摘要，`rpc/decision.go`与`rpc/write.go`拥有可交付的裁定及写入数据。`internal/rpccall/adjudication/outcome.go`拥有逐源判断与摘要投影，`internal/rpccall/adjudication/corroboration.go`拥有支持门槛、候选排名投影及共同裁定规则，`internal/rpccall/broadcast/write.go`拥有传播裁定及本地交易hash绑定。`internal/client/call_result.go`、`internal/runtime/write.go`与`internal/client/result_capture.go`分别拥有操作结果、同步等待和复制交付；根包只公开相应入口与类型。公开数据合同不导入执行引擎；内部算法直接消费这些合同，不保留旧路径的别名或转发入口。
 
 用户确认无兼容负担，允许直接替换旧接口和结果表示；全部消费者与测试在同一专题迁移，旧出口与临时转换必须删除后才能验收。文件继续按实际业务职责组织，不建立浅层分组包或平行V2实现。详细执行合同在现有module-simplification总纲及ethguard模块记录中维护；整体迁移已通过全仓验收，订阅生命周期专题保持独立。
 
@@ -270,7 +284,7 @@ Close 只封闭准入、唤醒等待并沿原合同关闭 pool/订阅，不新�
 
 Generic/Anchor/RawSample 的 entry kind 与凭证由 runtime 同锁验证。Generic 的 read.AggregateWithLimits 只是原非 strict 算法的有界入口；ReferenceService 与业务 reference 共用 boundedStage 校验/复制，但独立 Anchor 显式保 StandaloneAnchor purpose。Sample 使用完整 Heavy 及唯一最低声明筛查，共用 client 的有限 entry/owner/A 生命周期，不进入 capture 发布流程；raw 方法与参数共享请求界，原 Collect 后必要完整克隆仍借同 D。三类入口的 HTTP/WSS/IPC、取消与退款已独立验收。
 
-单轮 Broadcast 使用独立根种类与完整 Heavy，runtime 拥有唯一写请求界和最低声明公式；typed 的用户编码在 A/E 内、D 外恰一次，runtime 在长度界后才 clone/hash/hex。pool 的 WithBroadcastLimits 在全固定 basis preflight 后传真实双 cap，broadcast 模块以显式 ProcessingScope 在 D 内复制/解释/聚类，窄错误 hook 外移；唯一 SourceResourceCause 驱动写资源终局。发送结束并 join 后在原 A/WithoutCancel 同 D 完成交付，取消保已发送及 Accepted 事实，不自动重试。Sync 由独立 TransactionSync 根持有一个 entry、固定 max(Aw,Ar) 分类及唯一 R，首广播和各回执使用全新 child token；transaction_session.go 负责 exact 身份与生命周期，memory_budget.go 的唯一 FIFO 内核负责逐轮准入，write_sync_memory.go 负责 checked 3Aw+10Ar+64KiB。write.go 的 WaitForReceipt 与普通 BroadcastAndWait 复用同一 polling 内核；产物交 R 后才退本轮 A，轮间 entry/E/R 保留，最终 root R/D 完成独立交付。client/write.go 的首轮 helper 使私有 raw 不跨轮留存；无新普通根 join。
+单轮 Broadcast 使用独立根种类与完整 Heavy，runtime 拥有唯一写请求界和最低声明公式；typed 的用户编码在 A/E 内、D 外恰一次，runtime 在长度界后才 clone/hash/hex。pool 的 WithBroadcastLimits 在全固定 basis preflight 后传真实双 cap，broadcast 模块以显式 ProcessingScope 在 D 内复制/解释/聚类，窄错误 hook 外移；唯一 SourceResourceCause 驱动写资源终局。发送结束并 join 后在原 A/WithoutCancel 同 D 完成交付，取消保已发送及 Accepted 事实，不自动重试。Sync 由独立 TransactionSync 根持有一个 entry、固定 max(Aw,Ar) 分类及唯一 R，首广播和各回执使用全新 child token；transaction_session.go 负责 exact 身份、生命周期及 checked 3Aw+10Ar+64KiB 公式，memory_budget.go 的唯一 FIFO 内核负责逐轮准入。write.go 的 WaitForReceipt 与普通 BroadcastAndWait 复用同一 polling 内核；产物交 R 后才退本轮 A，轮间 entry/E/R 保留，最终 root R/D 完成独立交付。client/write.go 的首轮 helper 使私有 raw 不跨轮留存；无新普通根 join。
 
 ## 4. 后续整体优化的设计标准
 
@@ -291,7 +305,7 @@ Generic/Anchor/RawSample 的 entry kind 与凭证由 runtime 同锁验证。Gene
 | ethobject／client/values／client：交易 Candidate 准入后，`client/values/decoder.go` 重检 payload，`transaction_reads.go` 再绑定 hash | 可按 admitted projection 局部减少重复规则；本轮不混入接受域迁移 | 独立 TransactionPayload 是任意用户输入，TransactionSender 仍须检查输入与远端关系；provider、typed、adapter 的错误归属不同 |
 | protocol/fromrpc／client/values／ethadapter：原生计算共同消费选中 ethapi branch，adapter 独立转换 geth 类型 | 核心扩展字段不再受 geth JSON 二次语法约束；adapter 转换仍可独立失败 | `calculation_boundary_test.go` 保留跨分支开放字段反例；原生 ErrMalformedResponse、用户 ErrInvalidRequest、adapter ConversionError 不可混合 |
 | adjudication／read：Outcome 内完成校验投影，`resolveValue` 再 Validate／ProjectSources | 保留 coordinator 接纳边界；健康、事件、证据继续消费同一 verdict，不重跑方法解释 | 自定义 resolver、冻结成员身份核对及派生 fault 去重不能省略；Outcome 不是可选能力 |
-| adjudication／runtime／read：ReferenceEvidence 建立、stage 接纳和 rewrite 复核 | 规则已集中于 `reference_evidence.go`，保留不同信任边界 | standalone Anchor 与单源业务 Forwarded 不同；失败的部分证据不等于已建立 reference |
+| adjudication／runtime／read：ReferenceEvidence 建立、stage 接纳和 rewrite 复核 | 规则已集中于 `internal/rpccall/adjudication/reference.go`，保留不同信任边界 | standalone Anchor 与单源业务 Forwarded 不同；失败的部分证据不等于已建立 reference |
 | subscription：EpochGate 并发有效性、HeadTracker 串行路径、内容网络前后复核 | 保留各自生命周期，不合并为一个状态 | 请求期间退休需要完成后复核；provider 内容坏与内部 fatal error 不可统一成 stale |
 | endpoint／config／runtime／pool：纯身份解析、可变配置规范化、冻结目标装配和成员保存 | 身份算法只有 endpoint 一个 owner；公开配置可被调用者修改，装配重新解析不是第二套算法 | 显示名不等于 canonical endpoint ID；相对 IPC 路径在配置边界冻结，不能借缓存忽略公开字段变更 |
 | observe／pool／client：HealthSnapshot、健康记账和 Activity 展示 | 保留被动数据、生产和显示分工，不增加独立连接状态推断 | observed 不表示就绪，Activity 不决定投票资格；有界错误文本与 Sources 的错误值快照用途不同 |

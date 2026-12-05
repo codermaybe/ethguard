@@ -1,0 +1,2202 @@
+{
+  "schema_version": 1,
+  "baseline": "cd173ee2",
+  "implementation_head": "ff4716b1907d7c235c3755f94af5c8940c14295e",
+  "gates": {
+    "batch1-packages": {
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "-count=1",
+        "-timeout=15m",
+        "./rpc",
+        "./internal/rpcschema/codec",
+        "./ethapi",
+        "./internal/runtime",
+        "./internal/client",
+        "./ethadapter",
+        "./internal/ethobject/...",
+        "./internal/rpccall/...",
+        "./internal/verification"
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/batch1-inputs.json",
+      "input_sha256": "37382a374320a27e6134fe591608ac9f04b9148096e331f589818c8edb0e35bc",
+      "started_utc": "2026-12-05T07:29:55.350145+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 1,
+      "elapsed_seconds": 82.305,
+      "manifest_check_exit": 0,
+      "log_sha256": "ea58223e2f7757624cb824dfffa022217a38301c370d6c490dfe01487e25f287"
+    },
+    "batch1-race": {
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "-count=1",
+        "-race",
+        "-timeout=15m",
+        "./rpc",
+        "./internal/rpcschema/codec",
+        "./internal/runtime"
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/batch1-fixed-inputs.json",
+      "input_sha256": "b03f3943c4dcd014a6bfb71a84885771e4cb0bbb58e01c3f1831bc3f1f3b2544",
+      "started_utc": "2026-12-05T07:32:32.831602+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 25.818,
+      "manifest_check_exit": 0,
+      "log_sha256": "4c251094b1afa9d828bb4ef2d9d5c11eed147fad9b0a1bd04761c002f4c630ef"
+    },
+    "batch1-rpc-fixed": {
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "-count=1",
+        "./rpc"
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/batch1-fixed-inputs.json",
+      "input_sha256": "b03f3943c4dcd014a6bfb71a84885771e4cb0bbb58e01c3f1831bc3f1f3b2544",
+      "started_utc": "2026-12-05T07:32:30.324120+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 0.565,
+      "manifest_check_exit": 0,
+      "log_sha256": "b98fb87464b1ab60ae252c089600082e783217ebaa6805761d559f8ea869c824"
+    },
+    "batch2-packages": {
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "-count=1",
+        "-timeout=15m",
+        "./internal/rpccall/adjudication",
+        "./internal/subscription",
+        "./internal/rpccall/methods",
+        "./internal/rpccall/read",
+        "./internal/runtime",
+        "./internal/client",
+        "./ethadapter",
+        "./internal/verification",
+        "."
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/batch2-inputs.json",
+      "input_sha256": "dd8640b3f44b70544f540e53455d1fc4f6bace886140f8288b30fe13c1553cf8",
+      "started_utc": "2026-12-05T07:36:02.421267+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 96.037,
+      "manifest_check_exit": 0,
+      "log_sha256": "eadecb9e41a7d984fa84101a9b768cac3385cc42e52fb22abee458f1a318247c"
+    },
+    "batch2-race": {
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "-count=1",
+        "-race",
+        "-timeout=15m",
+        "./internal/rpccall/adjudication",
+        "./internal/subscription"
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/batch2-inputs.json",
+      "input_sha256": "dd8640b3f44b70544f540e53455d1fc4f6bace886140f8288b30fe13c1553cf8",
+      "started_utc": "2026-12-05T07:37:54.752008+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 311.094,
+      "manifest_check_exit": 0,
+      "log_sha256": "90f498636fff9dc2c221b2e9ce85bd8e45b1955061bf918bfee27569de05910b"
+    },
+    "clone-applied-race": {
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "-count=1",
+        "-race",
+        "-timeout=5m",
+        "-json",
+        "./rpc"
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/clone-applied-inputs.json",
+      "input_sha256": "4f96159866a6e7ecac2989a49a246e02c83a538a95495a46cfacfeee4e83e195",
+      "started_utc": "2026-12-05T07:47:00.368979+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 1.918,
+      "manifest_check_exit": 0,
+      "log_sha256": "5033f9e37b90be2401775e657819a62a564243003395bf947bc9b3e7dafa55ee",
+      "tests": {
+        "test_events": {
+          "pass": 50
+        },
+        "package_terminal_events": {
+          "pass": 1
+        },
+        "packages_with_executed_tests": 1,
+        "unique_passed_tests": 50,
+        "pass_repeat_histogram": {
+          "1": 50
+        },
+        "skips": [],
+        "failures": [],
+        "shuffle": []
+      }
+    },
+    "clone-conflict-new": {
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "-count=1",
+        "-overlay",
+        "/tmp/ethguard-structure-20261205/clone-ownership-regression/conflict-new.overlay.json",
+        "./rpc",
+        "-run",
+        "^TestDecisionCloneIsolatesNestedMaterial$"
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/batch2-inputs.json",
+      "input_sha256": "dd8640b3f44b70544f540e53455d1fc4f6bace886140f8288b30fe13c1553cf8",
+      "started_utc": "2026-12-05T07:43:38.503488+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 1,
+      "elapsed_seconds": 0.515,
+      "manifest_check_exit": 0,
+      "log_sha256": "ddd6e076be2a31499cbd8f99bfe561fd94efb40180bd97649ef7bb13da1a37f7"
+    },
+    "clone-conflict-old": {
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "-count=1",
+        "-overlay",
+        "/tmp/ethguard-structure-20261205/clone-ownership-regression/conflict-old.overlay.json",
+        "./rpc",
+        "-run",
+        "^TestDecisionCloneIsolatesNestedMaterial$"
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/batch2-inputs.json",
+      "input_sha256": "dd8640b3f44b70544f540e53455d1fc4f6bace886140f8288b30fe13c1553cf8",
+      "started_utc": "2026-12-05T07:43:36.180080+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 0.515,
+      "manifest_check_exit": 0,
+      "log_sha256": "1430c95a9beb7a4435daa9d0f2f650a8602b425a064e713afea34a2ac1d0e5ca"
+    },
+    "clone-extension-new": {
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "-count=1",
+        "-overlay",
+        "/tmp/ethguard-structure-20261205/clone-ownership-regression/extension-new.overlay.json",
+        "./rpc",
+        "-run",
+        "^TestDecisionCloneIsolatesNestedMaterial$"
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/batch2-inputs.json",
+      "input_sha256": "dd8640b3f44b70544f540e53455d1fc4f6bace886140f8288b30fe13c1553cf8",
+      "started_utc": "2026-12-05T07:43:29.189767+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 1,
+      "elapsed_seconds": 0.515,
+      "manifest_check_exit": 0,
+      "log_sha256": "640e98c639b703974f222af63433cad210cba1174020d576941527431643c6b5"
+    },
+    "clone-extension-old": {
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "-count=1",
+        "-overlay",
+        "/tmp/ethguard-structure-20261205/clone-ownership-regression/extension-old.overlay.json",
+        "./rpc",
+        "-run",
+        "^TestDecisionCloneIsolatesNestedMaterial$"
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/batch2-inputs.json",
+      "input_sha256": "dd8640b3f44b70544f540e53455d1fc4f6bace886140f8288b30fe13c1553cf8",
+      "started_utc": "2026-12-05T07:43:26.908935+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 0.515,
+      "manifest_check_exit": 0,
+      "log_sha256": "1430c95a9beb7a4435daa9d0f2f650a8602b425a064e713afea34a2ac1d0e5ca"
+    },
+    "clone-residual-new": {
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "-count=1",
+        "-overlay",
+        "/tmp/ethguard-structure-20261205/clone-ownership-regression/residual-new.overlay.json",
+        "./rpc",
+        "-run",
+        "^TestDecisionCloneIsolatesNestedMaterial$"
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/batch2-inputs.json",
+      "input_sha256": "dd8640b3f44b70544f540e53455d1fc4f6bace886140f8288b30fe13c1553cf8",
+      "started_utc": "2026-12-05T07:43:33.813906+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 1,
+      "elapsed_seconds": 0.517,
+      "manifest_check_exit": 0,
+      "log_sha256": "0df983d4babba7577ca3a14142ea165d73444ccb52b8e1ba91db1e7576ab2361"
+    },
+    "clone-residual-old": {
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "-count=1",
+        "-overlay",
+        "/tmp/ethguard-structure-20261205/clone-ownership-regression/residual-old.overlay.json",
+        "./rpc",
+        "-run",
+        "^TestDecisionCloneIsolatesNestedMaterial$"
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/batch2-inputs.json",
+      "input_sha256": "dd8640b3f44b70544f540e53455d1fc4f6bace886140f8288b30fe13c1553cf8",
+      "started_utc": "2026-12-05T07:43:31.547433+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 0.515,
+      "manifest_check_exit": 0,
+      "log_sha256": "1430c95a9beb7a4435daa9d0f2f650a8602b425a064e713afea34a2ac1d0e5ca"
+    },
+    "clone-strengthened": {
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "-count=1",
+        "-overlay",
+        "/tmp/ethguard-structure-20261205/clone-ownership-regression/strengthened.overlay.json",
+        "./rpc",
+        "-run",
+        "^TestDecisionCloneIsolatesNestedMaterial$"
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/batch2-inputs.json",
+      "input_sha256": "dd8640b3f44b70544f540e53455d1fc4f6bace886140f8288b30fe13c1553cf8",
+      "started_utc": "2026-12-05T07:43:24.509737+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 0.565,
+      "manifest_check_exit": 0,
+      "log_sha256": "1430c95a9beb7a4435daa9d0f2f650a8602b425a064e713afea34a2ac1d0e5ca"
+    },
+    "final-anvil-compile": {
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "-tags",
+        "anvil",
+        "-run",
+        "^$",
+        "./..."
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/final-inputs.json",
+      "input_sha256": "4f96159866a6e7ecac2989a49a246e02c83a538a95495a46cfacfeee4e83e195",
+      "started_utc": "2026-12-05T08:27:41.997970+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 23.811,
+      "manifest_check_exit": 0,
+      "log_sha256": "599745deb38585c6db33c96af71559e0e70328cd1e8d2ecf08d546d975e2c212"
+    },
+    "final-build": {
+      "command": [
+        "go",
+        "build",
+        "-p=1",
+        "./..."
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/final-inputs.json",
+      "input_sha256": "4f96159866a6e7ecac2989a49a246e02c83a538a95495a46cfacfeee4e83e195",
+      "started_utc": "2026-12-05T08:27:29.280400+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 11.086,
+      "manifest_check_exit": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "final-coverage-summary": {
+      "command": [
+        "go",
+        "tool",
+        "cover",
+        "-func=/tmp/ethguard-structure-20261205/coverage.out"
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/final-inputs.json",
+      "input_sha256": "4f96159866a6e7ecac2989a49a246e02c83a538a95495a46cfacfeee4e83e195",
+      "started_utc": "2026-12-05T08:31:20.855903+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 0.866,
+      "manifest_check_exit": 0,
+      "log_sha256": "aea3a81df4848d82b0c3b7e143f56b3829e8e3397d935bc1feeee3ba8c8f6f88"
+    },
+    "final-cross-coverage-summary": {
+      "command": [
+        "go",
+        "tool",
+        "cover",
+        "-func=/tmp/ethguard-structure-20261205/coverage-cross.out"
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/final-inputs.json",
+      "input_sha256": "4f96159866a6e7ecac2989a49a246e02c83a538a95495a46cfacfeee4e83e195",
+      "started_utc": "2026-12-05T08:31:23.361307+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 1.467,
+      "manifest_check_exit": 0,
+      "log_sha256": "798059140c60ed5549ac0536e52aa98555415381456ee45f11905bc6e80d5cc2"
+    },
+    "final-cross-race": {
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "-count=1",
+        "-timeout=15m",
+        "-json",
+        "-race",
+        "-covermode=atomic",
+        "-coverpkg=./...",
+        "-coverprofile=/tmp/ethguard-structure-20261205/coverage-cross.out",
+        "./..."
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/final-inputs.json",
+      "input_sha256": "4f96159866a6e7ecac2989a49a246e02c83a538a95495a46cfacfeee4e83e195",
+      "started_utc": "2026-12-05T08:07:41.829480+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 1071.925,
+      "manifest_check_exit": 0,
+      "log_sha256": "062eba23684a090734a74821f152b4bcc5fe38e891a4779c2f7c4f8d3fd8465d",
+      "tests": {
+        "test_events": {
+          "pass": 12834,
+          "skip": 6
+        },
+        "package_terminal_events": {
+          "pass": 78,
+          "skip": 1
+        },
+        "packages_with_executed_tests": 65,
+        "unique_passed_tests": 12834,
+        "pass_repeat_histogram": {
+          "1": 12834
+        },
+        "skips": [
+          {
+            "package": "github.com/codermaybe/ethguard",
+            "test": "TestMemoryMeasurement"
+          },
+          {
+            "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/coder",
+            "test": "TestBackendInteropLive"
+          },
+          {
+            "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/coder",
+            "test": "TestBackendPairedDialLive"
+          },
+          {
+            "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/coder",
+            "test": "TestBackendLongConnectionLive"
+          },
+          {
+            "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/coder",
+            "test": "TestBackendOwnerLongConnectionLive"
+          },
+          {
+            "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/native",
+            "test": "TestBackendInteropLocal/owned/connect-proxy"
+          }
+        ],
+        "failures": [],
+        "shuffle": []
+      }
+    },
+    "final-hygiene": {
+      "command": [
+        "python3",
+        "-B",
+        "docs/tmp/memory-final-checks.py",
+        "hygiene"
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/final-inputs.json",
+      "input_sha256": "4f96159866a6e7ecac2989a49a246e02c83a538a95495a46cfacfeee4e83e195",
+      "started_utc": "2026-12-05T08:28:07.464003+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 65.039,
+      "manifest_check_exit": 0,
+      "log_sha256": "655499624b407364a451487de4d1dddcd7bfda2dd7a0c30e22ccb2758478b6ac"
+    },
+    "final-links": {
+      "command": [
+        "python3",
+        "-B",
+        "docs/tmp/memory-final-checks.py",
+        "links"
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/final-inputs.json",
+      "input_sha256": "4f96159866a6e7ecac2989a49a246e02c83a538a95495a46cfacfeee4e83e195",
+      "started_utc": "2026-12-05T08:29:14.142562+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 0.415,
+      "manifest_check_exit": 0,
+      "log_sha256": "5184fa4402ccb408fd498dee2b990e281d6e98167e9391031e4318dadc22dd6a"
+    },
+    "final-lint": {
+      "command": [
+        "env",
+        "GOLANGCI_LINT=/home/v/.local/bin/golangci-lint",
+        "bash",
+        "scripts/lint.sh"
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/final-inputs.json",
+      "input_sha256": "4f96159866a6e7ecac2989a49a246e02c83a538a95495a46cfacfeee4e83e195",
+      "started_utc": "2026-12-05T07:47:40.444040+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 75.277,
+      "manifest_check_exit": 0,
+      "log_sha256": "025269eca9ae88f55065f4bca2cb9de59e5c80692bf61834a80c911421979eaf"
+    },
+    "final-measurements": {
+      "command": [
+        "python3",
+        "-B",
+        "scripts/memory-budget-measure.py",
+        "--output",
+        "/tmp/ethguard-structure-20261205/measurements"
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/final-inputs.json",
+      "input_sha256": "4f96159866a6e7ecac2989a49a246e02c83a538a95495a46cfacfeee4e83e195",
+      "started_utc": "2026-12-05T08:29:45.573682+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 93.648,
+      "manifest_check_exit": 0,
+      "log_sha256": "fd09da03d7412c00a2011b9364c878a35ad12e0dfd6a8fdb05c67781808c4348"
+    },
+    "final-normal": {
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "-count=1",
+        "-timeout=15m",
+        "-json",
+        "./..."
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/final-inputs.json",
+      "input_sha256": "4f96159866a6e7ecac2989a49a246e02c83a538a95495a46cfacfeee4e83e195",
+      "started_utc": "2026-12-05T07:48:57.623312+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 269.139,
+      "manifest_check_exit": 0,
+      "log_sha256": "e933ecf34f6ac2cba5cf9828ee28aca2047851edc5ae619f921cef38a643b937",
+      "tests": {
+        "test_events": {
+          "pass": 12834,
+          "skip": 6
+        },
+        "package_terminal_events": {
+          "pass": 65,
+          "skip": 14
+        },
+        "packages_with_executed_tests": 65,
+        "unique_passed_tests": 12834,
+        "pass_repeat_histogram": {
+          "1": 12834
+        },
+        "skips": [
+          {
+            "package": "github.com/codermaybe/ethguard",
+            "test": "TestMemoryMeasurement"
+          },
+          {
+            "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/coder",
+            "test": "TestBackendInteropLive"
+          },
+          {
+            "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/coder",
+            "test": "TestBackendPairedDialLive"
+          },
+          {
+            "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/coder",
+            "test": "TestBackendLongConnectionLive"
+          },
+          {
+            "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/coder",
+            "test": "TestBackendOwnerLongConnectionLive"
+          },
+          {
+            "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/native",
+            "test": "TestBackendInteropLocal/owned/connect-proxy"
+          }
+        ],
+        "failures": [],
+        "shuffle": []
+      }
+    },
+    "final-race": {
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "-count=1",
+        "-timeout=15m",
+        "-json",
+        "-race",
+        "-covermode=atomic",
+        "-coverprofile=/tmp/ethguard-structure-20261205/coverage.out",
+        "./..."
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/final-inputs.json",
+      "input_sha256": "4f96159866a6e7ecac2989a49a246e02c83a538a95495a46cfacfeee4e83e195",
+      "started_utc": "2026-12-05T07:53:28.356989+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 851.641,
+      "manifest_check_exit": 0,
+      "log_sha256": "6c47c1fee02f1fd679a852ad0d89917406b034a0612c56d04490c6544b8d1449",
+      "tests": {
+        "test_events": {
+          "pass": 12834,
+          "skip": 6
+        },
+        "package_terminal_events": {
+          "pass": 78,
+          "skip": 1
+        },
+        "packages_with_executed_tests": 65,
+        "unique_passed_tests": 12834,
+        "pass_repeat_histogram": {
+          "1": 12834
+        },
+        "skips": [
+          {
+            "package": "github.com/codermaybe/ethguard",
+            "test": "TestMemoryMeasurement"
+          },
+          {
+            "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/coder",
+            "test": "TestBackendInteropLive"
+          },
+          {
+            "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/coder",
+            "test": "TestBackendPairedDialLive"
+          },
+          {
+            "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/coder",
+            "test": "TestBackendLongConnectionLive"
+          },
+          {
+            "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/coder",
+            "test": "TestBackendOwnerLongConnectionLive"
+          },
+          {
+            "package": "github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/native",
+            "test": "TestBackendInteropLocal/owned/connect-proxy"
+          }
+        ],
+        "failures": [],
+        "shuffle": []
+      }
+    },
+    "final-verification": {
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-parallel=1",
+        "./internal/verification/integration",
+        "-run",
+        "^TestVerification",
+        "-race",
+        "-count=2",
+        "-shuffle=on",
+        "-timeout=15m",
+        "-json"
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/final-inputs.json",
+      "input_sha256": "4f96159866a6e7ecac2989a49a246e02c83a538a95495a46cfacfeee4e83e195",
+      "started_utc": "2026-12-05T08:25:35.520639+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 103.696,
+      "manifest_check_exit": 0,
+      "log_sha256": "42034cc60e47cce7f06333a874f178d88b9738316a9e6ba08eae4266fabb1137",
+      "tests": {
+        "test_events": {
+          "pass": 1102
+        },
+        "package_terminal_events": {
+          "pass": 1
+        },
+        "packages_with_executed_tests": 1,
+        "unique_passed_tests": 551,
+        "pass_repeat_histogram": {
+          "2": 551
+        },
+        "skips": [],
+        "failures": [],
+        "shuffle": [
+          "-test.shuffle 1796459147096352624"
+        ]
+      }
+    },
+    "final-vet": {
+      "command": [
+        "go",
+        "vet",
+        "-p=1",
+        "./..."
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/final-inputs.json",
+      "input_sha256": "4f96159866a6e7ecac2989a49a246e02c83a538a95495a46cfacfeee4e83e195",
+      "started_utc": "2026-12-05T08:27:20.882777+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 6.727,
+      "manifest_check_exit": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "final-windows": {
+      "command": [
+        "python3",
+        "-B",
+        "docs/tmp/memory-final-checks.py",
+        "windows-build"
+      ],
+      "manifest": "/tmp/ethguard-structure-20261205/final-inputs.json",
+      "input_sha256": "4f96159866a6e7ecac2989a49a246e02c83a538a95495a46cfacfeee4e83e195",
+      "started_utc": "2026-12-05T08:29:16.126886+00:00",
+      "environment": {
+        "GOMAXPROCS": "2",
+        "GOTMPDIR": "/tmp/ethguard-go-tmp",
+        "GOCACHE": "/tmp/ethguard-go-cache",
+        "GOGC": "100",
+        "GOMEMLIMIT": "off",
+        "GOWORK": "off",
+        "GOFLAGS": "-p=1",
+        "GOTOOLCHAIN": "local",
+        "PATH": "/home/v/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/bin:/tmp/ethguard-python311/python/bin:/tmp/ethguard-release-tools:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/home/v/.local/bin:/home/v/.codex/tmp/arg0-linux/codex-arg09z8dqp:/home/v/.codex/packages/app-server-daemon/releases/0.174.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0BWqrG5:/home/v/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex-path:/home/v/.codex/tmp/arg0-linux/codex-arg0vwc4R4:/home/v/.local/share/nodejs/node-v26.14.0-linux-x64/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/home/v/.local/bin:/data/devtools/pnpm/global-bin-dir:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/npm-global/bin:/home/v/.nvm/versions/node/v26.14.0/bin:/home/v/.opencode/bin:/data/devtools/dev/apps/sdkman/candidates/maven/current/bin:/data/devtools/dev/apps/sdkman/candidates/java/current/bin:/data/devtools/dev/apps/sdkman/candidates/gradle/current/bin:/home/v/.local/bin:/home/v/.local/share/solana/install/active_release/bin:/data/devtools/dev/cargo/bin:/home/v/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/data/devtools/dev/go/bin:/data/devtools/dev/cargo/bin:/home/v/.foundry/bin"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 27.819,
+      "manifest_check_exit": 0,
+      "log_sha256": "39da934407e5a3d356bdd2efa5191189849b849757964f795a5cb6fb674b9268"
+    }
+  },
+  "production_equivalence": {
+    "internal/rpccall/adjudication": {
+      "before_declarations": 337,
+      "after_declarations": 337,
+      "declarations_equal": true,
+      "imports_equal": true,
+      "removed_or_changed": [],
+      "added_or_changed": [],
+      "imports_before": [
+        ":\"bytes\"",
+        ":\"container/heap\"",
+        ":\"context\"",
+        ":\"crypto/rand\"",
+        ":\"crypto/sha256\"",
+        ":\"encoding\"",
+        ":\"encoding/hex\"",
+        ":\"encoding/json\"",
+        ":\"errors\"",
+        ":\"fmt\"",
+        ":\"github.com/codermaybe/ethguard/internal/jsonsafe\"",
+        ":\"github.com/codermaybe/ethguard/internal/sources/transport\"",
+        ":\"github.com/codermaybe/ethguard/rpc\"",
+        ":\"math\"",
+        ":\"math/big\"",
+        ":\"reflect\"",
+        ":\"sort\"",
+        ":\"strconv\"",
+        ":\"strings\"",
+        ":\"unicode\"",
+        ":\"unicode/utf8\"",
+        ":\"unsafe\""
+      ],
+      "imports_after": [
+        ":\"bytes\"",
+        ":\"container/heap\"",
+        ":\"context\"",
+        ":\"crypto/rand\"",
+        ":\"crypto/sha256\"",
+        ":\"encoding\"",
+        ":\"encoding/hex\"",
+        ":\"encoding/json\"",
+        ":\"errors\"",
+        ":\"fmt\"",
+        ":\"github.com/codermaybe/ethguard/internal/jsonsafe\"",
+        ":\"github.com/codermaybe/ethguard/internal/sources/transport\"",
+        ":\"github.com/codermaybe/ethguard/rpc\"",
+        ":\"math\"",
+        ":\"math/big\"",
+        ":\"reflect\"",
+        ":\"sort\"",
+        ":\"strconv\"",
+        ":\"strings\"",
+        ":\"unicode\"",
+        ":\"unicode/utf8\"",
+        ":\"unsafe\""
+      ]
+    },
+    "internal/rpcschema/codec": {
+      "before_declarations": 47,
+      "after_declarations": 47,
+      "declarations_equal": true,
+      "imports_equal": true,
+      "removed_or_changed": [],
+      "added_or_changed": [],
+      "imports_before": [
+        ":\"bytes\"",
+        ":\"encoding/json\"",
+        ":\"fmt\"",
+        ":\"io\"",
+        ":\"math/big\"",
+        ":\"strconv\"",
+        ":\"strings\""
+      ],
+      "imports_after": [
+        ":\"bytes\"",
+        ":\"encoding/json\"",
+        ":\"fmt\"",
+        ":\"io\"",
+        ":\"math/big\"",
+        ":\"strconv\"",
+        ":\"strings\""
+      ]
+    },
+    "internal/runtime": {
+      "before_declarations": 318,
+      "after_declarations": 318,
+      "declarations_equal": true,
+      "imports_equal": true,
+      "removed_or_changed": [],
+      "added_or_changed": [],
+      "imports_before": [
+        ":\"bytes\"",
+        ":\"container/list\"",
+        ":\"context\"",
+        ":\"encoding/hex\"",
+        ":\"encoding/json\"",
+        ":\"errors\"",
+        ":\"fmt\"",
+        ":\"github.com/codermaybe/ethguard/config\"",
+        ":\"github.com/codermaybe/ethguard/ethapi\"",
+        ":\"github.com/codermaybe/ethguard/internal/chainpath\"",
+        ":\"github.com/codermaybe/ethguard/internal/client/values\"",
+        ":\"github.com/codermaybe/ethguard/internal/ethobject/transaction\"",
+        ":\"github.com/codermaybe/ethguard/internal/jsonsafe\"",
+        ":\"github.com/codermaybe/ethguard/internal/rpccall/adjudication\"",
+        ":\"github.com/codermaybe/ethguard/internal/rpccall/broadcast\"",
+        ":\"github.com/codermaybe/ethguard/internal/rpccall/fieldprojection\"",
+        ":\"github.com/codermaybe/ethguard/internal/rpccall/methods\"",
+        ":\"github.com/codermaybe/ethguard/internal/rpccall/read\"",
+        ":\"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture\"",
+        ":\"github.com/codermaybe/ethguard/internal/rpcschema/codec\"",
+        ":\"github.com/codermaybe/ethguard/internal/sources/endpoint\"",
+        ":\"github.com/codermaybe/ethguard/internal/sources/pool\"",
+        ":\"github.com/codermaybe/ethguard/internal/sources/transport\"",
+        ":\"github.com/codermaybe/ethguard/internal/sources/transport/ipc\"",
+        ":\"github.com/codermaybe/ethguard/internal/sources/transport/jsonrpc/streamrpc\"",
+        ":\"github.com/codermaybe/ethguard/internal/sources/transport/wss\"",
+        ":\"github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/native\"",
+        ":\"github.com/codermaybe/ethguard/internal/subscription\"",
+        ":\"github.com/codermaybe/ethguard/observe\"",
+        ":\"github.com/codermaybe/ethguard/rpc\"",
+        ":\"math\"",
+        ":\"strings\"",
+        ":\"sync\"",
+        ":\"time\"",
+        ":\"unsafe\"",
+        "nativehttp:\"github.com/codermaybe/ethguard/internal/sources/transport/http\"",
+        "nethttp:\"net/http\"",
+        "objectheader:\"github.com/codermaybe/ethguard/internal/ethobject/header\"",
+        "sub:\"github.com/codermaybe/ethguard/internal/subscription\""
+      ],
+      "imports_after": [
+        ":\"bytes\"",
+        ":\"container/list\"",
+        ":\"context\"",
+        ":\"encoding/hex\"",
+        ":\"encoding/json\"",
+        ":\"errors\"",
+        ":\"fmt\"",
+        ":\"github.com/codermaybe/ethguard/config\"",
+        ":\"github.com/codermaybe/ethguard/ethapi\"",
+        ":\"github.com/codermaybe/ethguard/internal/chainpath\"",
+        ":\"github.com/codermaybe/ethguard/internal/client/values\"",
+        ":\"github.com/codermaybe/ethguard/internal/ethobject/transaction\"",
+        ":\"github.com/codermaybe/ethguard/internal/jsonsafe\"",
+        ":\"github.com/codermaybe/ethguard/internal/rpccall/adjudication\"",
+        ":\"github.com/codermaybe/ethguard/internal/rpccall/broadcast\"",
+        ":\"github.com/codermaybe/ethguard/internal/rpccall/fieldprojection\"",
+        ":\"github.com/codermaybe/ethguard/internal/rpccall/methods\"",
+        ":\"github.com/codermaybe/ethguard/internal/rpccall/read\"",
+        ":\"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture\"",
+        ":\"github.com/codermaybe/ethguard/internal/rpcschema/codec\"",
+        ":\"github.com/codermaybe/ethguard/internal/sources/endpoint\"",
+        ":\"github.com/codermaybe/ethguard/internal/sources/pool\"",
+        ":\"github.com/codermaybe/ethguard/internal/sources/transport\"",
+        ":\"github.com/codermaybe/ethguard/internal/sources/transport/ipc\"",
+        ":\"github.com/codermaybe/ethguard/internal/sources/transport/jsonrpc/streamrpc\"",
+        ":\"github.com/codermaybe/ethguard/internal/sources/transport/wss\"",
+        ":\"github.com/codermaybe/ethguard/internal/sources/transport/wss/adapters/native\"",
+        ":\"github.com/codermaybe/ethguard/internal/subscription\"",
+        ":\"github.com/codermaybe/ethguard/observe\"",
+        ":\"github.com/codermaybe/ethguard/rpc\"",
+        ":\"math\"",
+        ":\"strings\"",
+        ":\"sync\"",
+        ":\"time\"",
+        ":\"unsafe\"",
+        "nativehttp:\"github.com/codermaybe/ethguard/internal/sources/transport/http\"",
+        "nethttp:\"net/http\"",
+        "objectheader:\"github.com/codermaybe/ethguard/internal/ethobject/header\"",
+        "sub:\"github.com/codermaybe/ethguard/internal/subscription\""
+      ]
+    },
+    "internal/subscription": {
+      "before_declarations": 401,
+      "after_declarations": 401,
+      "declarations_equal": true,
+      "imports_equal": true,
+      "removed_or_changed": [],
+      "added_or_changed": [],
+      "imports_before": [
+        ":\"bytes\"",
+        ":\"context\"",
+        ":\"encoding/hex\"",
+        ":\"encoding/json\"",
+        ":\"errors\"",
+        ":\"fmt\"",
+        ":\"github.com/codermaybe/ethguard/ethapi\"",
+        ":\"github.com/codermaybe/ethguard/internal/chainpath\"",
+        ":\"github.com/codermaybe/ethguard/internal/client/values\"",
+        ":\"github.com/codermaybe/ethguard/internal/protocol\"",
+        ":\"github.com/codermaybe/ethguard/internal/rpccall/adjudication\"",
+        ":\"github.com/codermaybe/ethguard/internal/rpcschema/codec\"",
+        ":\"github.com/codermaybe/ethguard/internal/sources/transport\"",
+        ":\"github.com/codermaybe/ethguard/rpc\"",
+        ":\"iter\"",
+        ":\"log/slog\"",
+        ":\"math\"",
+        ":\"reflect\"",
+        ":\"slices\"",
+        ":\"sort\"",
+        ":\"strconv\"",
+        ":\"strings\"",
+        ":\"sync\"",
+        ":\"sync/atomic\"",
+        ":\"time\"",
+        ":\"unsafe\"",
+        "objectblock:\"github.com/codermaybe/ethguard/internal/ethobject/block\"",
+        "objectheader:\"github.com/codermaybe/ethguard/internal/ethobject/header\"",
+        "objectlog:\"github.com/codermaybe/ethguard/internal/ethobject/log\"",
+        "objectreceipt:\"github.com/codermaybe/ethguard/internal/ethobject/receipt\""
+      ],
+      "imports_after": [
+        ":\"bytes\"",
+        ":\"context\"",
+        ":\"encoding/hex\"",
+        ":\"encoding/json\"",
+        ":\"errors\"",
+        ":\"fmt\"",
+        ":\"github.com/codermaybe/ethguard/ethapi\"",
+        ":\"github.com/codermaybe/ethguard/internal/chainpath\"",
+        ":\"github.com/codermaybe/ethguard/internal/client/values\"",
+        ":\"github.com/codermaybe/ethguard/internal/protocol\"",
+        ":\"github.com/codermaybe/ethguard/internal/rpccall/adjudication\"",
+        ":\"github.com/codermaybe/ethguard/internal/rpcschema/codec\"",
+        ":\"github.com/codermaybe/ethguard/internal/sources/transport\"",
+        ":\"github.com/codermaybe/ethguard/rpc\"",
+        ":\"iter\"",
+        ":\"log/slog\"",
+        ":\"math\"",
+        ":\"reflect\"",
+        ":\"slices\"",
+        ":\"sort\"",
+        ":\"strconv\"",
+        ":\"strings\"",
+        ":\"sync\"",
+        ":\"sync/atomic\"",
+        ":\"time\"",
+        ":\"unsafe\"",
+        "objectblock:\"github.com/codermaybe/ethguard/internal/ethobject/block\"",
+        "objectheader:\"github.com/codermaybe/ethguard/internal/ethobject/header\"",
+        "objectlog:\"github.com/codermaybe/ethguard/internal/ethobject/log\"",
+        "objectreceipt:\"github.com/codermaybe/ethguard/internal/ethobject/receipt\""
+      ]
+    },
+    "rpc": {
+      "before_declarations": 123,
+      "after_declarations": 123,
+      "declarations_equal": true,
+      "imports_equal": true,
+      "removed_or_changed": [],
+      "added_or_changed": [],
+      "imports_before": [
+        ":\"bytes\"",
+        ":\"context\"",
+        ":\"crypto/sha256\"",
+        ":\"encoding/hex\"",
+        ":\"encoding/json\"",
+        ":\"errors\"",
+        ":\"fmt\"",
+        ":\"github.com/codermaybe/ethguard/internal/jsonsafe\"",
+        ":\"strconv\"",
+        ":\"strings\"",
+        ":\"time\""
+      ],
+      "imports_after": [
+        ":\"bytes\"",
+        ":\"context\"",
+        ":\"crypto/sha256\"",
+        ":\"encoding/hex\"",
+        ":\"encoding/json\"",
+        ":\"errors\"",
+        ":\"fmt\"",
+        ":\"github.com/codermaybe/ethguard/internal/jsonsafe\"",
+        ":\"strconv\"",
+        ":\"strings\"",
+        ":\"time\""
+      ]
+    }
+  },
+  "production_file_counts": {
+    "internal/rpccall/adjudication": {
+      "before": 31,
+      "after": 18
+    },
+    "internal/rpcschema/codec": {
+      "before": 12,
+      "after": 4
+    },
+    "internal/runtime": {
+      "before": 30,
+      "after": 22
+    },
+    "internal/subscription": {
+      "before": 24,
+      "after": 20
+    },
+    "rpc": {
+      "before": 20,
+      "after": 10
+    }
+  },
+  "clone_experiments": {
+    "inputs": {
+      "conflict-new.overlay.json": "8473acf68b49e283ba16db227bb72714e715971c22d5e1c117baff14ef226036",
+      "clone-test.patch": "0283259526085405cfe9a31a3fa7236794b49fd504fedd819088401718e3d2a4",
+      "manifest.json": "33170f17fe72c829c1d0f8065d0b67962c52a2eac1d3a9edde978c04d4b06b61",
+      "conflict-old.overlay.json": "12daa9a9ae3a6b55cc453bdd1dda9dee96c6d4041ae0aaf562a16f816ed84de2",
+      "clone_test.strengthened.go": "7513d9f07fe43f8e5c883ca2fe9e73d91d0772b9e26f1e59bd89c6819011c2cd",
+      "extension-old.overlay.json": "5b3780e479f64d158edc35bdbcab6f46a208889463fddb597133b8a534e70198",
+      "residual-new.overlay.json": "631d9518ffae28547d51d4bcf511ccac32f1846325be59d8f945faf67c2e0af4",
+      "clone_test.original.go": "87287593be61d53770aee2538323bb29647c0ee19af75b2137f4f5e4bdbb5efc",
+      "residual-old.overlay.json": "7790c609110e5e52593299c3ab749525b707ede97f6921c56f680234f7aef7e0",
+      "conflict-mutant.patch": "4178d0ab9c9dead07a813e25ab04881a37fe94ac9db0fa5f8ac3806c1cf9c3e1",
+      "extension-new.overlay.json": "9a555a2d6c0cbd71dbe818639f37528531bb0ae3be3dfb2d3d3f62e0347e9515",
+      "evidence.residual-mutant.go": "b83b20d92f4f4e526f36c8cc6f775da7d22f91d0d81f4ac46916b19710e4d0aa",
+      "strengthened.overlay.json": "53b27698a4091cf740c25cf785a4262e41b596d4f9ef2e60e857aa3f61f370fb",
+      "residual-mutant.patch": "0ad6dc682413027ae33938058a39af779277dd9e3ae0ab103736cb8771e9ace3",
+      "evidence.extension-mutant.go": "87ccf57dcf288a811860b830e3510fc362906e327c534ea4ed79b13f6cced5ca",
+      "evidence.conflict-mutant.go": "69f660fb2179a0492c927c0462bcd5e0edbb9d38dc55751d724cd963f8186645",
+      "README.md": "c2512e78af0f8dd01fdff8b773c7c35d81df53f13ee7c79d1699b29acd8fd06c",
+      "extension-mutant.patch": "ef993dc9b299bfcd81f31405487ea8612707d78025637bddfa23544f9f77b07d",
+      "evidence.original.go": "4a1cb579cbb7aa4d77f1b81bd12c64cb358a9863fb52182ef504c642469965d0"
+    },
+    "cases": [
+      {
+        "case": "strengthened",
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "required_diagnostic": null,
+        "expectation_met": true,
+        "log": "clone-strengthened.log"
+      },
+      {
+        "case": "extension-old",
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "required_diagnostic": null,
+        "expectation_met": true,
+        "log": "clone-extension-old.log"
+      },
+      {
+        "case": "extension-new",
+        "expected_exit": 1,
+        "actual_exit": 1,
+        "required_diagnostic": "extensions leaked through the clone:",
+        "expectation_met": true,
+        "log": "clone-extension-new.log"
+      },
+      {
+        "case": "residual-old",
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "required_diagnostic": null,
+        "expectation_met": true,
+        "log": "clone-residual-old.log"
+      },
+      {
+        "case": "residual-new",
+        "expected_exit": 1,
+        "actual_exit": 1,
+        "required_diagnostic": "diagnostic residuals leaked through the clone:",
+        "expectation_met": true,
+        "log": "clone-residual-new.log"
+      },
+      {
+        "case": "conflict-old",
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "required_diagnostic": null,
+        "expectation_met": true,
+        "log": "clone-conflict-old.log"
+      },
+      {
+        "case": "conflict-new",
+        "expected_exit": 1,
+        "actual_exit": 1,
+        "required_diagnostic": "diagnostic conflicts leaked through the clone:",
+        "expectation_met": true,
+        "log": "clone-conflict-new.log"
+      }
+    ]
+  },
+  "coverage-summary": [
+    "total:\t\t\t\t\t\t\t\t\t\t\t\t\t\t(statements)\t\t\t\t\t\t\t75.5%"
+  ],
+  "cross-coverage-summary": [
+    "total:\t\t\t\t\t\t\t\t\t\t\t\t\t\t(statements)\t\t\t\t\t\t\t84.0%"
+  ],
+  "measurements": {
+    "passed": true,
+    "processes": 18,
+    "cases": 15,
+    "outcomes": {
+      "success": 187,
+      "conflict": 8,
+      "resource-rejection": 35,
+      "canceled": 8,
+      "other-error": 3
+    },
+    "operations": 241,
+    "manifest_sha256": "ccf87900cc9de2dbb9c11c586e3f46c3b2ff8c8572ab17a4020e5d9669e13151",
+    "ranges": {
+      "block-adapter-n3-k1-enforce-same": {
+        "passed": true,
+        "ranges": {
+          "PeakActiveBytes": {
+            "max": 24644871568,
+            "min": 24644871568
+          },
+          "PeakEvidenceActiveBytes": {
+            "max": 0,
+            "min": 0
+          },
+          "PeakResidentBytes": {
+            "max": 0,
+            "min": 0
+          },
+          "PeakTotalBytes": {
+            "max": 24671640928,
+            "min": 24671640928
+          },
+          "WaitCount": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsMax": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsTotal": {
+            "max": 0,
+            "min": 0
+          },
+          "elapsed_nanoseconds": {
+            "max": 6267096055,
+            "min": 6267096055
+          },
+          "heap_alloc_peak": {
+            "max": 157415344,
+            "min": 157415344
+          },
+          "heap_inuse_peak": {
+            "max": 158588928,
+            "min": 158588928
+          },
+          "p95_nanoseconds": {
+            "max": 3167196998,
+            "min": 3167196998
+          },
+          "rss_peak": {
+            "max": 203800576,
+            "min": 203800576
+          }
+        },
+        "repetitions": 1
+      },
+      "block-adapter-n5-k2-observe-distinct": {
+        "passed": true,
+        "ranges": {
+          "PeakActiveBytes": {
+            "max": 78334771808,
+            "min": 78334771808
+          },
+          "PeakEvidenceActiveBytes": {
+            "max": 0,
+            "min": 0
+          },
+          "PeakResidentBytes": {
+            "max": 0,
+            "min": 0
+          },
+          "PeakTotalBytes": {
+            "max": 78361878800,
+            "min": 78361878800
+          },
+          "WaitCount": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsMax": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsTotal": {
+            "max": 0,
+            "min": 0
+          },
+          "elapsed_nanoseconds": {
+            "max": 13170890591,
+            "min": 13170890591
+          },
+          "heap_alloc_peak": {
+            "max": 349567784,
+            "min": 349567784
+          },
+          "heap_inuse_peak": {
+            "max": 350928896,
+            "min": 350928896
+          },
+          "p95_nanoseconds": {
+            "max": 6684977128,
+            "min": 6684977128
+          },
+          "rss_peak": {
+            "max": 434581504,
+            "min": 434581504
+          }
+        },
+        "repetitions": 1
+      },
+      "block-native-n1-k1-observe-same": {
+        "passed": true,
+        "ranges": {
+          "PeakActiveBytes": {
+            "max": 6170456952,
+            "min": 6170456952
+          },
+          "PeakEvidenceActiveBytes": {
+            "max": 0,
+            "min": 0
+          },
+          "PeakResidentBytes": {
+            "max": 0,
+            "min": 0
+          },
+          "PeakTotalBytes": {
+            "max": 6196888680,
+            "min": 6196888680
+          },
+          "WaitCount": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsMax": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsTotal": {
+            "max": 0,
+            "min": 0
+          },
+          "elapsed_nanoseconds": {
+            "max": 3018364908,
+            "min": 2893169081
+          },
+          "heap_alloc_peak": {
+            "max": 91131800,
+            "min": 90206464
+          },
+          "heap_inuse_peak": {
+            "max": 92536832,
+            "min": 91398144
+          },
+          "p95_nanoseconds": {
+            "max": 1522250208,
+            "min": 1457491040
+          },
+          "rss_peak": {
+            "max": 125026304,
+            "min": 123547648
+          }
+        },
+        "repetitions": 2
+      },
+      "block-native-n3-k2-enforce-distinct": {
+        "passed": true,
+        "ranges": {
+          "PeakActiveBytes": {
+            "max": 22216303248,
+            "min": 22216303248
+          },
+          "PeakEvidenceActiveBytes": {
+            "max": 0,
+            "min": 0
+          },
+          "PeakResidentBytes": {
+            "max": 0,
+            "min": 0
+          },
+          "PeakTotalBytes": {
+            "max": 22243072608,
+            "min": 22243072608
+          },
+          "WaitCount": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsMax": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsTotal": {
+            "max": 0,
+            "min": 0
+          },
+          "elapsed_nanoseconds": {
+            "max": 7888489202,
+            "min": 7888489202
+          },
+          "heap_alloc_peak": {
+            "max": 258612952,
+            "min": 258612952
+          },
+          "heap_inuse_peak": {
+            "max": 259915776,
+            "min": 259915776
+          },
+          "p95_nanoseconds": {
+            "max": 4015282554,
+            "min": 4015282554
+          },
+          "rss_peak": {
+            "max": 306511872,
+            "min": 306511872
+          }
+        },
+        "repetitions": 1
+      },
+      "http-n1-k4-observe-slow": {
+        "passed": true,
+        "ranges": {
+          "PeakActiveBytes": {
+            "max": 1351286240,
+            "min": 1351286240
+          },
+          "PeakEvidenceActiveBytes": {
+            "max": 0,
+            "min": 0
+          },
+          "PeakResidentBytes": {
+            "max": 0,
+            "min": 0
+          },
+          "PeakTotalBytes": {
+            "max": 1377717968,
+            "min": 1377717968
+          },
+          "WaitCount": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsMax": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsTotal": {
+            "max": 0,
+            "min": 0
+          },
+          "elapsed_nanoseconds": {
+            "max": 262998003,
+            "min": 262998003
+          },
+          "heap_alloc_peak": {
+            "max": 2771312,
+            "min": 2771312
+          },
+          "heap_inuse_peak": {
+            "max": 4014080,
+            "min": 4014080
+          },
+          "p95_nanoseconds": {
+            "max": 262012589,
+            "min": 262012589
+          },
+          "rss_peak": {
+            "max": 26390528,
+            "min": 26390528
+          }
+        },
+        "repetitions": 1
+      },
+      "http-n3-k24-enforce-admission": {
+        "passed": true,
+        "ranges": {
+          "PeakActiveBytes": {
+            "max": 964347536,
+            "min": 964347536
+          },
+          "PeakEvidenceActiveBytes": {
+            "max": 0,
+            "min": 0
+          },
+          "PeakResidentBytes": {
+            "max": 0,
+            "min": 0
+          },
+          "PeakTotalBytes": {
+            "max": 991116896,
+            "min": 991116896
+          },
+          "WaitCount": {
+            "max": 6,
+            "min": 6
+          },
+          "WaitNanosecondsMax": {
+            "max": 118046609,
+            "min": 117588077
+          },
+          "WaitNanosecondsTotal": {
+            "max": 399093690,
+            "min": 396882044
+          },
+          "elapsed_nanoseconds": {
+            "max": 139058866,
+            "min": 139050543
+          },
+          "heap_alloc_peak": {
+            "max": 3220224,
+            "min": 3203264
+          },
+          "heap_inuse_peak": {
+            "max": 4415488,
+            "min": 4161536
+          },
+          "p95_nanoseconds": {
+            "max": 118050516,
+            "min": 117600616
+          },
+          "rss_peak": {
+            "max": 26505216,
+            "min": 26427392
+          }
+        },
+        "repetitions": 2
+      },
+      "http-n5-k1-enforce-slow": {
+        "passed": true,
+        "ranges": {
+          "PeakActiveBytes": {
+            "max": 27306776,
+            "min": 27306776
+          },
+          "PeakEvidenceActiveBytes": {
+            "max": 0,
+            "min": 0
+          },
+          "PeakResidentBytes": {
+            "max": 0,
+            "min": 0
+          },
+          "PeakTotalBytes": {
+            "max": 54413768,
+            "min": 54413768
+          },
+          "WaitCount": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsMax": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsTotal": {
+            "max": 0,
+            "min": 0
+          },
+          "elapsed_nanoseconds": {
+            "max": 122200814,
+            "min": 122200814
+          },
+          "heap_alloc_peak": {
+            "max": 3041272,
+            "min": 3041272
+          },
+          "heap_inuse_peak": {
+            "max": 4284416,
+            "min": 4284416
+          },
+          "p95_nanoseconds": {
+            "max": 121444202,
+            "min": 121444202
+          },
+          "rss_peak": {
+            "max": 26341376,
+            "min": 26341376
+          }
+        },
+        "repetitions": 1
+      },
+      "http-n5-k12-observe-cancel": {
+        "passed": true,
+        "ranges": {
+          "PeakActiveBytes": {
+            "max": 6785271072,
+            "min": 6785271072
+          },
+          "PeakEvidenceActiveBytes": {
+            "max": 0,
+            "min": 0
+          },
+          "PeakResidentBytes": {
+            "max": 0,
+            "min": 0
+          },
+          "PeakTotalBytes": {
+            "max": 6812378064,
+            "min": 6812378064
+          },
+          "WaitCount": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsMax": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsTotal": {
+            "max": 0,
+            "min": 0
+          },
+          "elapsed_nanoseconds": {
+            "max": 305531667,
+            "min": 305531667
+          },
+          "heap_alloc_peak": {
+            "max": 3717832,
+            "min": 3717832
+          },
+          "heap_inuse_peak": {
+            "max": 4833280,
+            "min": 4833280
+          },
+          "p95_nanoseconds": {
+            "max": 304185831,
+            "min": 304185831
+          },
+          "rss_peak": {
+            "max": 26279936,
+            "min": 26279936
+          }
+        },
+        "repetitions": 1
+      },
+      "subscriptions-n3-enforce": {
+        "passed": true,
+        "ranges": {
+          "PeakActiveBytes": {
+            "max": 33840108504,
+            "min": 33336792024
+          },
+          "PeakEvidenceActiveBytes": {
+            "max": 0,
+            "min": 0
+          },
+          "PeakResidentBytes": {
+            "max": 7814853504,
+            "min": 7814853504
+          },
+          "PeakTotalBytes": {
+            "max": 41681299704,
+            "min": 41177983224
+          },
+          "WaitCount": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsMax": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsTotal": {
+            "max": 0,
+            "min": 0
+          },
+          "elapsed_nanoseconds": {
+            "max": 767125662,
+            "min": 748800491
+          },
+          "heap_alloc_peak": {
+            "max": 7131208,
+            "min": 7064880
+          },
+          "heap_inuse_peak": {
+            "max": 8658944,
+            "min": 8601600
+          },
+          "p95_nanoseconds": {
+            "max": 152916,
+            "min": 93708
+          },
+          "rss_peak": {
+            "max": 31006720,
+            "min": 30932992
+          }
+        },
+        "repetitions": 2
+      },
+      "subscriptions-n3-observe": {
+        "passed": true,
+        "ranges": {
+          "PeakActiveBytes": {
+            "max": 11095470408,
+            "min": 11095470408
+          },
+          "PeakEvidenceActiveBytes": {
+            "max": 0,
+            "min": 0
+          },
+          "PeakResidentBytes": {
+            "max": 8909723520,
+            "min": 8909723520
+          },
+          "PeakTotalBytes": {
+            "max": 12582447720,
+            "min": 12582447720
+          },
+          "WaitCount": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsMax": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsTotal": {
+            "max": 0,
+            "min": 0
+          },
+          "elapsed_nanoseconds": {
+            "max": 623876993,
+            "min": 623876993
+          },
+          "heap_alloc_peak": {
+            "max": 7800728,
+            "min": 7800728
+          },
+          "heap_inuse_peak": {
+            "max": 9445376,
+            "min": 9445376
+          },
+          "p95_nanoseconds": {
+            "max": 39583,
+            "min": 39583
+          },
+          "rss_peak": {
+            "max": 31485952,
+            "min": 31485952
+          }
+        },
+        "repetitions": 1
+      },
+      "ws-n1-enforce-fragmented": {
+        "passed": true,
+        "ranges": {
+          "PeakActiveBytes": {
+            "max": 493433720,
+            "min": 493433720
+          },
+          "PeakEvidenceActiveBytes": {
+            "max": 0,
+            "min": 0
+          },
+          "PeakResidentBytes": {
+            "max": 121923200,
+            "min": 121923200
+          },
+          "PeakTotalBytes": {
+            "max": 641644760,
+            "min": 641644760
+          },
+          "WaitCount": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsMax": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsTotal": {
+            "max": 0,
+            "min": 0
+          },
+          "elapsed_nanoseconds": {
+            "max": 82565680,
+            "min": 82565680
+          },
+          "heap_alloc_peak": {
+            "max": 6977888,
+            "min": 6977888
+          },
+          "heap_inuse_peak": {
+            "max": 8044544,
+            "min": 8044544
+          },
+          "p95_nanoseconds": {
+            "max": 28698582,
+            "min": 28698582
+          },
+          "rss_peak": {
+            "max": 28475392,
+            "min": 28475392
+          }
+        },
+        "repetitions": 1
+      },
+      "ws-n1-enforce-long-error": {
+        "passed": true,
+        "ranges": {
+          "PeakActiveBytes": {
+            "max": 2260856,
+            "min": 2260856
+          },
+          "PeakEvidenceActiveBytes": {
+            "max": 0,
+            "min": 0
+          },
+          "PeakResidentBytes": {
+            "max": 121923200,
+            "min": 121923200
+          },
+          "PeakTotalBytes": {
+            "max": 150471896,
+            "min": 150471896
+          },
+          "WaitCount": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsMax": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsTotal": {
+            "max": 0,
+            "min": 0
+          },
+          "elapsed_nanoseconds": {
+            "max": 45263225,
+            "min": 45263225
+          },
+          "heap_alloc_peak": {
+            "max": 5145712,
+            "min": 5145712
+          },
+          "heap_inuse_peak": {
+            "max": 6316032,
+            "min": 6316032
+          },
+          "p95_nanoseconds": {
+            "max": 20877869,
+            "min": 20877869
+          },
+          "rss_peak": {
+            "max": 26644480,
+            "min": 26644480
+          }
+        },
+        "repetitions": 1
+      },
+      "ws-n1-observe-fragmented": {
+        "passed": true,
+        "ranges": {
+          "PeakActiveBytes": {
+            "max": 493433720,
+            "min": 493433720
+          },
+          "PeakEvidenceActiveBytes": {
+            "max": 0,
+            "min": 0
+          },
+          "PeakResidentBytes": {
+            "max": 486879872,
+            "min": 486879872
+          },
+          "PeakTotalBytes": {
+            "max": 1006601432,
+            "min": 1006601432
+          },
+          "WaitCount": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsMax": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsTotal": {
+            "max": 0,
+            "min": 0
+          },
+          "elapsed_nanoseconds": {
+            "max": 81272898,
+            "min": 81272898
+          },
+          "heap_alloc_peak": {
+            "max": 7168224,
+            "min": 7168224
+          },
+          "heap_inuse_peak": {
+            "max": 8216576,
+            "min": 8216576
+          },
+          "p95_nanoseconds": {
+            "max": 27348849,
+            "min": 27348849
+          },
+          "rss_peak": {
+            "max": 29122560,
+            "min": 29122560
+          }
+        },
+        "repetitions": 1
+      },
+      "ws-n1-observe-long-error": {
+        "passed": true,
+        "ranges": {
+          "PeakActiveBytes": {
+            "max": 2260856,
+            "min": 2260856
+          },
+          "PeakEvidenceActiveBytes": {
+            "max": 0,
+            "min": 0
+          },
+          "PeakResidentBytes": {
+            "max": 486879872,
+            "min": 486879872
+          },
+          "PeakTotalBytes": {
+            "max": 515428568,
+            "min": 515428568
+          },
+          "WaitCount": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsMax": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsTotal": {
+            "max": 0,
+            "min": 0
+          },
+          "elapsed_nanoseconds": {
+            "max": 95182450,
+            "min": 95182450
+          },
+          "heap_alloc_peak": {
+            "max": 5953104,
+            "min": 5953104
+          },
+          "heap_inuse_peak": {
+            "max": 7036928,
+            "min": 7036928
+          },
+          "p95_nanoseconds": {
+            "max": 52005198,
+            "min": 52005198
+          },
+          "rss_peak": {
+            "max": 28200960,
+            "min": 28200960
+          }
+        },
+        "repetitions": 1
+      },
+      "ws-n1-observe-long-path": {
+        "passed": true,
+        "ranges": {
+          "PeakActiveBytes": {
+            "max": 5499335544,
+            "min": 5499335544
+          },
+          "PeakEvidenceActiveBytes": {
+            "max": 10809344,
+            "min": 10809344
+          },
+          "PeakResidentBytes": {
+            "max": 486879872,
+            "min": 486879872
+          },
+          "PeakTotalBytes": {
+            "max": 6012503256,
+            "min": 6012503256
+          },
+          "WaitCount": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsMax": {
+            "max": 0,
+            "min": 0
+          },
+          "WaitNanosecondsTotal": {
+            "max": 0,
+            "min": 0
+          },
+          "elapsed_nanoseconds": {
+            "max": 44887522,
+            "min": 44887522
+          },
+          "heap_alloc_peak": {
+            "max": 3493832,
+            "min": 3493832
+          },
+          "heap_inuse_peak": {
+            "max": 4554752,
+            "min": 4554752
+          },
+          "p95_nanoseconds": {
+            "max": 20946780,
+            "min": 20946780
+          },
+          "rss_peak": {
+            "max": 26112000,
+            "min": 26112000
+          }
+        },
+        "repetitions": 1
+      }
+    }
+  }
+}
