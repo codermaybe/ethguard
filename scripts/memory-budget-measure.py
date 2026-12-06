@@ -177,7 +177,7 @@ def main():
                "scope": "isolated whole-process samples; includes fixture, server and sampler; nominal reservations are not heap/RSS bounds; small-sample p95 is descriptive"}
     try:
         binary = output / "memory-measure.test"
-        command = [args.go, "test", "-c", "-p=1", "-mod=readonly", "-o", str(binary), "."]
+        command = [args.go, "test", "-c", "-p=1", "-mod=readonly", "-o", str(binary), "./internal/verification/facade"]
         summary["build"] = run_process(command, repo, env, max(300, args.timeout), output / "build.log")
         check_frozen(repo, output, frozen)
         if summary["build"]["exit_code"] != 0:

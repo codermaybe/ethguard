@@ -91,7 +91,7 @@ class MeasurementRunnerTests(unittest.TestCase):
         self.assertIn("actual dynamic ownership did not retire", measure.validate_report(report, measure.CASES[0], "frozen"))
 
     def test_explicit_go_registry_matches_runner(self):
-        source = (ROOT.parent / "memory_measurement_test.go").read_text()
+        source = (ROOT.parent / "internal/verification/facade/memory_measurement_test.go").read_text()
         registry = source.split("var measurementCases = []string{", 1)[1].split("}", 1)[0]
         names = tuple(json.loads(line.strip().rstrip(",")) for line in registry.splitlines() if line.strip())
         self.assertEqual(names, measure.CASES)

@@ -1,6 +1,6 @@
 # 代码库拓扑与模块所有权
 
-截至 2026-12-05，当前工作树的 `internal/` 有 12 个一级目录。本轮具体响应形态与未知字段迁移仍待最终全仓验收，当前所有权以 [响应聚合合同](response-aggregation.md) 为准；下文早期验收与实测记录仅证明对应历史版本。下表是日常找实现的入口。需要从旧路径定位文件时，查[目录迁移对照表](directory-layout-proposal.md)。
+截至 2026-12-06，当前工作树的 `internal/` 有 12 个一级目录。具体响应形态与未知字段迁移已完成本地验收，当前所有权以 [响应聚合合同](response-aggregation.md) 为准，证据见[本轮验收报告](../benchmarks/response-aggregation-2026-12-06/README.md)；下文早期验收与实测记录仅证明对应历史版本。下表是日常找实现的入口。需要从旧路径定位文件时，查[目录迁移对照表](directory-layout-proposal.md)。
 
 ## 1. 模块地图
 
@@ -62,7 +62,7 @@
 
 根包的六个 Go 文件提供薄门面。`client.go` 提供构造、生命周期入口和诊断查询，`rpc.go` 声明读写和原始 RPC 方法，`subscription.go` 声明流接口，`result.go` 聚合结果与错误类型，`doc.go` 提供包说明；`adapter.go` 转发内置适配层的有限 owner 合同，不暴露 runtime 或预算句柄。
 
-`ethguard.Open` 委托给 `internal/client`。该包转换公开配置、绑定调用生命周期并组装 `CallResult`；静态配置规范化由 `config.Normalize` 拥有，`internal/runtime.Compose` 调用它后装配执行图。根包仅直接导出纯解码器与订阅类型／默认策略，不承接执行装配。实现白盒测试留在其归属包，公开入口和仓库级契约分别由 `internal/verification/facade` 和 `internal/verification` 验证。
+`ethguard.Open` 委托给 `internal/client`。该包转换公开配置、绑定调用生命周期并组装 `CallResult`；静态配置规范化由 `config.Normalize` 拥有，`internal/runtime.Compose` 调用它后装配执行图。根包仅直接导出纯解码器与订阅类型／默认策略，不承接执行装配。实现白盒测试留在其归属包，公开入口和仓库级契约分别由 `internal/verification/facade` 和 `internal/verification` 验证。根目录不放置测试或测量 Go 文件；`TestRootGoFilesAreFacadeFiles` 对全部根 Go 文件核对上述六文件清单，根包无直接测试的原因由测试库存互锁记录。
 
 | 操作 | 从哪里读代码 |
 | --- | --- |
@@ -100,7 +100,7 @@ R8c2 的三类订阅也通过该合同接入同一 owner。client 持有 setup v
 
 R9a 在 runtime 原 `memoryBudget` 内加入固定 observe/enforce 模式、非授权观察句柄及标量快照，复用 A/R/E 字段和同一把锁，没有第二账本或观察 owner 表。read 拥有唯一纯 native 工作额公式及真实壳分项；runtime 的纯默认 plan 组合拓扑、raw/write 下限、连接和证据声明，并提供 borrowed 配置长度下限。R9b 已接通公开 `MaxMemoryBytes` 与 `Status().Memory`：零值沿原业务流程仅记录，正值按纯 plan 装配既有受控能力。client 拥有普通/adapter 精确 view 根和真实 E，runtime 拥有 Sync 各轮及唯一账本，transport 拥有 HTTP header/duplex 代次，subscription 拥有局部预算及原 watcher 的观察引用。观察接口不授 Process/Reserve/网络能力；关闭后仍被调用者保留的流只留 ledger factory，不反向持 runtime/pool。
 
-R9c 的 root `adapter_memory_test.go` 与 `adapter_subscription_memory_test.go` 通过公开 Open/Status 验证17项真实适配链，已移除 testdata 构造桥。`memory_measurement*_test.go` 只在显式选择 case 时运行；`scripts/memory-budget-measure.py` 编译一次并顺序启动独立进程，输出完整 fixture/input 指纹、业务分类、Status 与 heap/RSS 时间线。这些均为测试职责，不增加生产 owner 或第二账本。结果与已知突发入口边界见 [R9c 实测与最终验收](../benchmarks/memory-budget-2026-12-04/README.md)。
+R9c 的 `adapter_memory_test.go` 与 `adapter_subscription_memory_test.go` 现归 `internal/verification/facade`，通过公开 Open/Status 验证17项真实适配链，已移除 testdata 构造桥。公开内存配置与普通观测测试，以及 `memory_measurement*_test.go` 同归该包；测量与常规验收共享同包适配链夹具，不复制或另建生产 owner。测量只在显式选择 case 时运行；`scripts/memory-budget-measure.py` 编译 facade 测试包一次，再顺序启动独立进程，输出完整 fixture/input 指纹、业务分类、Status 与 heap/RSS 时间线。历史测量的源码路径与指纹保留原记录，迁移不改写旧证据。合包会改变测试二进制和进程初始化基线，新测量须以自身输入与二进制指纹记录，不能将路径迁移视为性能等价证明。结果与已知突发入口边界见 [R9c 实测与最终验收](../benchmarks/memory-budget-2026-12-04/README.md)。
 
 ### 包内职责导航（2026-12-05）
 
@@ -210,7 +210,7 @@ flowchart TD
 4. pool 不解释 Ethereum 方法参数；read 不解释字段表；生产不导入 verification／testkit。
 5. 只有一个 Composition Root 和一个原生 typed 实现。ethadapter 转换公开 geth 类型及 NotFound sentinel，通过内置桥接登记 channel 交付；原生客户端负责执行、重试、JSON 接受和证据。Core以审计补全的ethapi模型接受业务对象，原生错误归 rpc 数据合同，普通标量编解码不依赖 geth。对象、typed 与订阅内容检查统一消费原生协议投影；RLP 使用仓库内 Go 实现，核心直接导入及完整原生编译图均禁止所有 geth 包；协议层不得反向依赖 RPC 或执行层。
 6. 对象结构、编码与请求绑定只属于 internal/ethobject 单树；对象允许依赖 rpc 数据合同，禁止反向导入 adjudication、methods、read、pool、projection、runtime 或 root facade。标量原语属于 rpcschema/codec，离线生成器属于 rpcschema/gen；生产不得导入 testkit 的 encoder coverage helper。
-7. 订阅仅由 internal/subscription 执行，允许消费 adjudication 及中立 transport port；禁止导入 root、pool、runtime、methods 或具体 transport。白盒测试随 owner，公开入口验收留在 root／verification。
+7. 订阅仅由 internal/subscription 执行，允许消费 adjudication 及中立 transport port；禁止导入 root、pool、runtime、methods 或具体 transport。白盒测试随 owner，公开入口验收归 `internal/verification/facade`，仓库级契约归 `internal/verification`。
 8. 生产当前装配 native HTTP／WSS／IPC；endpoint 纯解析拥有传输推导与身份，config 统一规范化，runtime 消费已冻结目标并选择 dialer，pool 保存构造期有界订阅能力。IPC复用共享双工核，平台拨号与消息边界属于传输模块。SDK 不暴露 HTTP adapter 开关或 dialer 注入。geth 的具体 client／rpc 仅用于现有静态 interlock 允许的测试和显式诊断，历史观察保持原 provenance。
 9. 核心生产包禁止导入整个 `internal/diagnostics` 树，包括未来新增子包。interlock 按包边界排除 cmd、examples、rpctest、diagnostics、testkit、verification 消费树，其余生产包默认受保护；新增核心 helper 不需逐包登记。诊断目录迁移保留原始 fixture 内容与历史 provenance。
 
