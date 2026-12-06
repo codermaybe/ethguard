@@ -74,3 +74,97 @@ func TestDecodeCallSuccessRejectsRevertOnlyHexSpellings(t *testing.T) {
 		t.Fatalf("legal success DATA escape rejected: data=%x revert=%+v err=%v", data, revert, err)
 	}
 }
+
+func TestDecodeCallRevertUsesExactMemberNames(t *testing.T) {
+	for _, entry := range []struct {
+		name   string
+		decode func(json.RawMessage) ([]byte, *Revert, error)
+	}{
+		{name: "raw", decode: DecodeCallResult},
+		{name: "decision", decode: func(raw json.RawMessage) ([]byte, *Revert, error) {
+			return DecodeCallDecision(rpc.Decision{Value: raw, Status: rpc.Corroborated, Revert: &rpc.RevertContext{Code: 3, Message: "selected context"}})
+		}},
+	} {
+		for _, tc := range []struct {
+			name    string
+			members string
+			wantRaw string
+			want    []byte
+		}{
+			{name: "official before alias", members: `"data":"0xdead","Data":"0xbeef"`, wantRaw: `"0xdead"`, want: []byte{0xde, 0xad}},
+			{name: "official after alias", members: `"Data":"0xbeef","data":"0xdead"`, wantRaw: `"0xdead"`, want: []byte{0xde, 0xad}},
+			{name: "wrong type alias before", members: `"DATA":false,"data":"0xdead"`, wantRaw: `"0xdead"`, want: []byte{0xde, 0xad}},
+			{name: "wrong type alias after", members: `"data":"0xdead","Data":{"secret":1}`, wantRaw: `"0xdead"`, want: []byte{0xde, 0xad}},
+			{name: "only hex alias withheld", members: `"Data":"0xdeadbeef"`},
+			{name: "only nonhex alias withheld", members: `"Data":{"secret":1}`},
+			{name: "only null alias withheld", members: `"DATA":null`},
+			{name: "null official cannot be filled", members: `"data":null,"Data":"0xbeef"`, wantRaw: `null`},
+			{name: "nonhex official retained", members: `"data":{"reason":1},"Data":"0xbeef"`, wantRaw: `{"reason":1}`},
+			{name: "escaped official", members: `"d\u0061ta":"0xdead","Data":"0xbeef"`, wantRaw: `"0xdead"`, want: []byte{0xde, 0xad}},
+		} {
+			t.Run(entry.name+"/"+tc.name, func(t *testing.T) {
+				raw := json.RawMessage(`{"code":3,"message":"official","Code":false,"Message":17,` + tc.members + `}`)
+				data, revert, err := entry.decode(raw)
+				if err != nil || data != nil || revert == nil {
+					t.Fatalf("accepted revert = %x / %+v / %v", data, revert, err)
+				}
+				wantMessage := "official"
+				if entry.name == "decision" {
+					wantMessage = "selected context"
+				}
+				if revert.Message != wantMessage || !reflect.DeepEqual(revert.Data, tc.want) || string(revert.DataRaw) != tc.wantRaw {
+					t.Fatalf("revert = %+v, want message=%q data=%#v raw=%s", revert, wantMessage, tc.want, tc.wantRaw)
+				}
+				for i := range raw {
+					raw[i] = ' '
+				}
+				if string(revert.DataRaw) != tc.wantRaw {
+					t.Fatalf("public raw data borrowed caller storage: %s", revert.DataRaw)
+				}
+			})
+		}
+	}
+}
+
+func TestDecodeCallResultUsesExactRevertContext(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{name: "message alias before", raw: `{"Message":"alias","code":3,"message":"official"}`, want: "official"},
+		{name: "message alias after", raw: `{"code":3,"message":"official","MESSAGE":"alias"}`, want: "official"},
+		{name: "alias cannot supply missing message", raw: `{"code":3,"Message":"alias"}`},
+		{name: "escaped context", raw: `{"co\u0064e":3,"mess\u0061ge":"official","data":"0x"}`, want: "official"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, revert, err := DecodeCallResult(json.RawMessage(tc.raw))
+			if err != nil || revert == nil || revert.Message != tc.want {
+				t.Fatalf("revert = %+v / %v, want message %q", revert, err, tc.want)
+			}
+		})
+	}
+	for _, raw := range []string{
+		`{"Code":3,"Message":"alias","data":"0xdead"}`,
+		`{"Code":3,"message":"","data":"0xdead"}`,
+		`{"code":"invalid","Code":3,"message":"official"}`,
+		`{"code":3,"message":false,"Message":"alias"}`,
+	} {
+		data, revert, err := DecodeCallResult(json.RawMessage(raw))
+		if !errors.Is(err, rpc.ErrMalformedResponse) || data != nil || revert != nil {
+			t.Fatalf("invalid context accepted: %s => %x / %+v / %v", raw, data, revert, err)
+		}
+	}
+}
+
+func TestDecodeCallDecisionRejectsUnsafeRevertData(t *testing.T) {
+	for _, raw := range []string{
+		`{"code":3,"message":"execution reverted","data":{"reason":1,"reason":2}}`,
+		`{"data":{"reason":1,"reas\u006fn":2}}`,
+	} {
+		data, revert, err := DecodeCallDecision(rpc.Decision{Value: json.RawMessage(raw), Revert: &rpc.RevertContext{Code: 3, Message: "selected"}})
+		if !errors.Is(err, rpc.ErrMalformedResponse) || data != nil || revert != nil {
+			t.Fatalf("unsafe data surfaced: %s => %x / %+v / %v", raw, data, revert, err)
+		}
+	}
+}

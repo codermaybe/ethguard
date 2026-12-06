@@ -95,6 +95,8 @@ Provenance 的准入证据、withheld 字节和代表源必须同源；不得从
 
 `eth_call` 成功只输出规范 DATA。revert 分开裁决 execution 与 data：缺失/null 对 data 弃权，空字节、具体 hex 与非 hex JSON 是不同断言；未达门槛的 data 不进入 Value。provider code/message 留在 `Decision.Revert` 作为上下文，不拼装固定错误信封，也不声称文案获佐证。当前 `RevertError` 只承接受保护 data，不暴露旧 provider `ErrorCode()`。依据为决策 0039、0052、0054、0061。
 
+成功信封中的非 DATA `result` 不能改解释为 revert；只有协议错误可以进入 revert 分类。参与方法裁决的错误候选在解释 data 前也须通过完整 JSON 安全检查，适用于 corroborating、Forwarded 和 pending-local 路线；这不改变传输信封既定的重复成员兼容语义。裁决和 typed 交付均按精确成员名读取，大小写别名不能补回缺失或已删除的 data；corroborated revert 的 Core 只含获准交付的 data，不携带任意错误信封附加成员。
+
 传输保真必须按 adapter 区分：历史 geth WSS seam 的 missing/null 折叠不能外推到现行 raw WSS，也不能用 HTTP 证据替代 WSS。具体范围由 [传输契约](transport-contract.md) 和 [WSS 契约](wss-wire-contract.md) 维护。
 
 ### 同步写入的结果与诊断

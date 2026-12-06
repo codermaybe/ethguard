@@ -103,22 +103,37 @@ func resolveLocal(normalize func(json.RawMessage) (string, error), policy Resolv
 			}
 			continue
 		}
-		if _, err := normalize(value); err != nil {
-			rejectVerdict(v, err)
-			if reason, cause := localRefusal(v.Summary(item.Response)); cause != nil {
-				decision.Adjudication.Reason = reason
-				return completeOutcome(obs, decision, verdicts, cause)
+		if call, ok := policy.(callRevertFunc); ok {
+			// Calls must preserve the result/error distinction even on the local
+			// pending route. Reuse admission, not just the comparison normalizer.
+			answer, _, err := call.processCallValue(item, value)
+			if err != nil {
+				rejectVerdict(v, err)
+				if reason, cause := localRefusal(v.Summary(item.Response)); cause != nil {
+					decision.Adjudication.Reason = reason
+					return completeOutcome(obs, decision, verdicts, cause)
+				}
+				continue
 			}
-			continue
-		}
-		if canonical, err := CanonicalOf(policy, value); err == nil {
-			value = canonical
-		} else if !errors.Is(err, rpc.ErrNotCanonicalScalar) {
-			rejectVerdict(v, err)
-			if reason, _ := localRefusal(v.Summary(item.Response)); reason != rpc.ReasonUnassessed {
-				decision.Adjudication.Reason = reason
+			value = answer.value
+		} else {
+			if _, err := normalize(value); err != nil {
+				rejectVerdict(v, err)
+				if reason, cause := localRefusal(v.Summary(item.Response)); cause != nil {
+					decision.Adjudication.Reason = reason
+					return completeOutcome(obs, decision, verdicts, cause)
+				}
+				continue
 			}
-			return completeOutcome(obs, decision, verdicts, fmt.Errorf("local encode: %w", err))
+			if canonical, err := CanonicalOf(policy, value); err == nil {
+				value = canonical
+			} else if !errors.Is(err, rpc.ErrNotCanonicalScalar) {
+				rejectVerdict(v, err)
+				if reason, _ := localRefusal(v.Summary(item.Response)); reason != rpc.ReasonUnassessed {
+					decision.Adjudication.Reason = reason
+				}
+				return completeOutcome(obs, decision, verdicts, fmt.Errorf("local encode: %w", err))
+			}
 		}
 		v.Kind, v.Method = rpc.VerdictSupported, rpc.Interpretation{State: rpc.InterpretationValidated}
 		decision.Status, decision.Value, decision.Support = rpc.Selected, value, []rpc.SourceRef{item.Source}

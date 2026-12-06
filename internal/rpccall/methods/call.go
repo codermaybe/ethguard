@@ -8,6 +8,7 @@ import (
 	"github.com/codermaybe/ethguard/ethapi"
 	"strings"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -75,9 +76,12 @@ func normalizeCallOutcome(value json.RawMessage) (string, error) {
 		}
 		return "ok|" + data, nil
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(value, &fields); err != nil || fields == nil {
-		return "", fmt.Errorf("call outcome: unrecognized payload")
+	// Candidate is the preserved protocol-error snapshot, not the transport
+	// envelope. Check it once before any structured or generic decoding so all
+	// call routes share the same duplicate-key and resource boundaries.
+	fields, err := jsonsafe.ObjectFields(value)
+	if err != nil {
+		return "", fmt.Errorf("%w: call outcome: unsafe candidate: %w", rpc.ErrMalformedResponse, err)
 	}
 	var code int
 	var message string
@@ -105,9 +109,8 @@ func normalizeCallOutcome(value json.RawMessage) (string, error) {
 }
 
 // encodeCallSuccess canonicalizes a successful eth_call result. The returned
-// JSON is the execution key and the committed Value. Revert envelopes return
-// ErrNotCanonicalScalar, keep the reverted| key, and do not enter Value as
-// canonical DATA. The ok| prefix is not part of the returned JSON string.
+// JSON is the execution key and the committed Value. Non-scalar results are
+// refused; only protocol errors may use the resolver's revert path.
 func encodeCallSuccess(value json.RawMessage) (json.RawMessage, error) {
 	var text string
 	if err := json.Unmarshal(value, &text); err != nil {

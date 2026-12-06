@@ -11,6 +11,7 @@ import (
 	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
+	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -60,12 +61,35 @@ func bindInclusion(ctx context.Context, _ rpc.Request, ref *rpc.ReferenceEvidenc
 	if codec.IsJSONNull(value) {
 		return sourceObservesReference(ctx, ref, call)
 	}
-	var fields struct {
-		BlockHash   *string `json:"blockHash"`
-		BlockNumber *string `json:"blockNumber"`
-	}
-	if err := json.Unmarshal(value, &fields); err != nil {
+	input, err := jsonsafe.Parse(value)
+	if err != nil {
 		return fmt.Errorf("%w: inclusion: %v", rpc.ErrMalformedResponse, err)
+	}
+	var blockHash, blockNumber jsonsafe.Value
+	if err := input.Members(func(name string, member jsonsafe.Value) error {
+		switch name {
+		case "blockHash":
+			blockHash = member
+		case "blockNumber":
+			blockNumber = member
+		}
+		return nil
+	}); err != nil {
+		return fmt.Errorf("%w: inclusion: %v", rpc.ErrMalformedResponse, err)
+	}
+	var fields struct {
+		BlockHash   *string
+		BlockNumber *string
+	}
+	if blockHash.Kind() != 0 {
+		if err := json.Unmarshal(blockHash.Raw(), &fields.BlockHash); err != nil {
+			return fmt.Errorf("%w: inclusion: %v", rpc.ErrMalformedResponse, err)
+		}
+	}
+	if blockNumber.Kind() != 0 {
+		if err := json.Unmarshal(blockNumber.Raw(), &fields.BlockNumber); err != nil {
+			return fmt.Errorf("%w: inclusion: %v", rpc.ErrMalformedResponse, err)
+		}
 	}
 	if fields.BlockHash == nil {
 		return sourceObservesReference(ctx, ref, call)
@@ -235,24 +259,36 @@ func rangeHeight(v any) (uint64, error) {
 // fixed-basis source observations; no atomic-snapshot or state-proof guarantee
 // is manufactured for them.
 func bindFeeHistory(ctx context.Context, _ rpc.Request, ref *rpc.ReferenceEvidence, value json.RawMessage, call rpc.AdmissionCaller) error {
-	var body struct {
-		Oldest   string    `json:"oldestBlock"`
-		BaseFee  []string  `json:"baseFeePerGas"`
-		GasRatio []float64 `json:"gasUsedRatio"`
+	input, err := jsonsafe.Parse(value)
+	if err != nil {
+		return fmt.Errorf("%w: fee history: %v", rpc.ErrMalformedResponse, err)
 	}
-	if err := json.Unmarshal(value, &body); err != nil {
+	fields, err := response.ReadFeeHistoryResult(input, true)
+	if err != nil {
+		return fmt.Errorf("%w: fee history: %v", rpc.ErrMalformedResponse, err)
+	}
+	var oldestBlock string
+	var baseFee []string
+	var gasRatio []float64
+	if fields.BaseFeePerGas.Kind() != '[' || fields.GasUsedRatio.Kind() != '[' ||
+		json.Unmarshal(fields.OldestBlock.Raw(), &oldestBlock) != nil ||
+		json.Unmarshal(fields.BaseFeePerGas.Raw(), &baseFee) != nil ||
+		json.Unmarshal(fields.GasUsedRatio.Raw(), &gasRatio) != nil {
 		return fmt.Errorf("%w: fee history", rpc.ErrMalformedResponse)
 	}
-	oldest, err := rpc.ParseHexQuantity(body.Oldest)
+	oldest, err := rpc.ParseHexQuantity(oldestBlock)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: fee history oldest block: %v", rpc.ErrMalformedResponse, err)
 	}
-	if len(body.GasRatio) == 0 || oldest > ref.Height || uint64(len(body.GasRatio)-1) != ref.Height-oldest {
+	if len(gasRatio) == 0 || len(baseFee) != len(gasRatio)+1 {
+		return fmt.Errorf("%w: fee history array dimensions", rpc.ErrMalformedResponse)
+	}
+	if oldest > ref.Height || uint64(len(gasRatio)-1) != ref.Height-oldest {
 		return fmt.Errorf("%w: fee history does not end at frozen reference", rpc.ErrAnchorMismatch)
 	}
 	return walkReference(ctx, ref, oldest, call, func(height uint64, _ string, want *big.Int, gasUsed, gasLimit uint64) error {
 		i := height - oldest
-		fee, ok := new(big.Int).SetString(strings.TrimPrefix(body.BaseFee[i], "0x"), 16)
+		fee, ok := new(big.Int).SetString(strings.TrimPrefix(baseFee[i], "0x"), 16)
 		if want == nil {
 			want = new(big.Int)
 		}
@@ -263,7 +299,7 @@ func bindFeeHistory(ctx context.Context, _ rpc.Request, ref *rpc.ReferenceEviden
 		if gasLimit > 0 {
 			ratio = float64(gasUsed) / float64(gasLimit)
 		}
-		if math.Abs(body.GasRatio[i]-ratio) > 1e-12 {
+		if math.Abs(gasRatio[i]-ratio) > 1e-12 {
 			return fmt.Errorf("%w: fee history gas ratio disagrees with path at %d", rpc.ErrAnchorMismatch, height)
 		}
 		return nil

@@ -264,10 +264,19 @@ func (p callRevertFunc) processCall(item rpc.Observation) (callAnswer, string, e
 	if err != nil {
 		return callAnswer{}, "response", err
 	}
+	return p.processCallValue(item, value)
+}
+
+// processCallValue also serves pending-local selection after Candidate has
+// preserved the protocol kind and material without serializing it twice.
+func (p callRevertFunc) processCallValue(item rpc.Observation, value json.RawMessage) (callAnswer, string, error) {
 	var canonical json.RawMessage
 	if p.encode != nil {
 		encoded, err := p.encode(value)
-		if err != nil && !errors.Is(err, rpc.ErrNotCanonicalScalar) {
+		if err != nil && (item.Response.Answer.Kind == rpc.AnswerResult || !errors.Is(err, rpc.ErrNotCanonicalScalar)) {
+			if errors.Is(err, rpc.ErrNotCanonicalScalar) {
+				err = fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)
+			}
 			return callAnswer{}, "encode", err
 		}
 		if err == nil {
@@ -281,6 +290,15 @@ func (p callRevertFunc) processCall(item rpc.Observation) (callAnswer, string, e
 	answer, err := classifyCall(item.Source, value, item.Evidence, flat)
 	if err != nil {
 		return callAnswer{}, "normalize", err
+	}
+	if answer.success != (item.Response.Answer.Kind == rpc.AnswerResult) {
+		return callAnswer{}, "normalize", fmt.Errorf("%w: call comparison does not match protocol answer kind", rpc.ErrMalformedResponse)
+	}
+	if !answer.success {
+		// Candidate already established a real protocol error. Context is an
+		// authoritative response fact, not a second case-insensitive JSON view.
+		protocol := item.Response.Answer.RPCError
+		answer.revert = &rpc.RevertContext{Code: protocol.Code, Message: protocol.Message}
 	}
 	if answer.success && p.encode != nil {
 		if len(canonical) == 0 {
@@ -315,15 +333,6 @@ func classifyCall(source rpc.SourceRef, value, evidence json.RawMessage, flat st
 		answer.data = strings.TrimPrefix(flat, "reverted|")
 	default:
 		return callAnswer{}, fmt.Errorf("call: unrecognized comparison %q", flat)
-	}
-	if !answer.success {
-		var envelope struct {
-			Code    int    `json:"code"`
-			Message string `json:"message"`
-		}
-		if err := json.Unmarshal(value, &envelope); err == nil {
-			answer.revert = &rpc.RevertContext{Code: envelope.Code, Message: envelope.Message}
-		}
 	}
 	return answer, nil
 }
@@ -374,7 +383,7 @@ func projectRevertData(c Corroboration, validAnswersOnly bool, voters int, decis
 	if material {
 		decision.Revert = cloneRevertContext(rep.revert)
 		if returned {
-			decision.Value = revertValue(rep.value, true)
+			decision.Value = revertValue(rep.value)
 			decision.Provenance = bytes.Clone(rep.evidence)
 		} else {
 			decision.Value, decision.DeletedFields = withoutData(rep)
@@ -546,35 +555,27 @@ func sourcesOf(answers []callAnswer) []rpc.SourceRef {
 
 func withoutData(answer callAnswer) (json.RawMessage, []string) {
 	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(answer.value, &fields); err != nil || fields == nil {
-		return append(json.RawMessage(nil), answer.value...), nil
+	_ = json.Unmarshal(answer.value, &fields)
+	if _, present := fields["data"]; present {
+		return json.RawMessage(`{}`), []string{"data"}
 	}
-	_, present := fields["data"]
-	return revertValue(answer.value, false), func() []string {
-		if present {
-			return []string{"data"}
-		}
-		return nil
-	}()
+	return json.RawMessage(`{}`), nil
 }
 
-func revertValue(raw json.RawMessage, keepData bool) json.RawMessage {
+func revertValue(raw json.RawMessage) json.RawMessage {
+	// Core contains only adjudicated fields, never aliases or vendor context
+	// that a downstream case-insensitive decoder could revive as protected data.
 	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
-		return append(json.RawMessage(nil), raw...)
+	if json.Unmarshal(raw, &fields) == nil {
+		if data, ok := fields["data"]; ok {
+			value := canonicalRevertData(data)
+			out := make(json.RawMessage, 0, len(value)+len(`{"data":}`))
+			out = append(out, `{"data":`...)
+			out = append(out, value...)
+			return append(out, '}')
+		}
 	}
-	delete(fields, "code")
-	delete(fields, "message")
-	if !keepData {
-		delete(fields, "data")
-	} else if data, ok := fields["data"]; ok {
-		fields["data"] = canonicalRevertData(data)
-	}
-	out, err := json.Marshal(fields)
-	if err != nil {
-		return append(json.RawMessage(nil), raw...)
-	}
-	return out
+	return json.RawMessage(`{}`)
 }
 
 // canonicalRevertData renders the accepted data projection in one spelling.
