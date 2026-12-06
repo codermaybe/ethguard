@@ -74,17 +74,13 @@ type Decision struct {
 	// revert. Code and Message are diagnostics, not protected result fields;
 	// the canonical Value keeps only the accepted data dimension.
 	Revert *RevertContext
-	// Extensions contains accepted non-core fields projected by an optional
-	// method semantic projector and bound to Value's core fingerprint.
+	// Extensions contains original unknown members supplied by observed
+	// sources that support the formed official result.
 	Extensions *ExtensionSet
-	// Diagnostics contains source-backed observations that did not enter the
-	// accepted field set. It carries no Ethereum semantic claim and does not
-	// alter the core decision.
-	Diagnostics *FieldDiagnostics
-	BlockRef    string
-	Support     []SourceRef
-	Reject      []SourceRef
-	Faults      []error
+	BlockRef   string
+	Support    []SourceRef
+	Reject     []SourceRef
+	Faults     []error
 	// Prepared is the frozen request fact observed at the policy boundary
 	// after moving-tag rewriting: the method and the parameter JSON that
 	// actually went out, owned independently of the caller's objects. It is
@@ -129,7 +125,7 @@ type Decision struct {
 }
 
 // Clone returns an independent copy of the decision: reference evidence,
-// value and provenance bytes, extensions, diagnostics, dimensions, the
+// value and provenance bytes, extensions, fault views, dimensions, the
 // prepared-request snapshot, and every source list. Faults keep their error
 // values (errors are immutable once published) but get their own slices.
 func (d Decision) Clone() Decision {
@@ -146,10 +142,7 @@ func (d Decision) Clone() Decision {
 		ext := d.Extensions.Clone()
 		d.Extensions = &ext
 	}
-	if d.Diagnostics != nil {
-		diag := d.Diagnostics.Clone()
-		d.Diagnostics = &diag
-	}
+
 	d.Support = cloneSourceRefs(d.Support)
 	d.Reject = cloneSourceRefs(d.Reject)
 	d.Faults = cloneErrors(d.Faults)

@@ -107,7 +107,15 @@ func TestGenerationAuditRetainsDeduplicatedPathsAndLiteralPolicies(t *testing.T)
 			}
 		}
 		for path, native := range map[string]string{"/properties/nested/oneOf/0/properties/address": "Address", "/properties/nested/oneOf/0/properties/bytes/items": "HexByte"} {
-			if p := paths[root+path]; p.Native != native || !p.KeepStrings || p.Policy != representationPolicies[preserveLiteral] {
+			keep := !strings.HasSuffix(root, ".result")
+			policy := representationPolicies[preserveLiteral]
+			if !keep {
+				policy = representationPolicies[lowercaseAddress]
+				if native == "HexByte" {
+					policy = representationPolicies[minimalHexByte]
+				}
+			}
+			if p := paths[root+path]; p.Native != native || p.KeepStrings != keep || p.Policy != policy {
 				t.Fatalf("composition string context or native type omitted: %+v", p)
 			}
 		}

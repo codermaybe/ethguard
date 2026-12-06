@@ -1,13 +1,11 @@
 package transaction
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/protocol"
 	"github.com/codermaybe/ethguard/internal/protocol/fromrpc"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
@@ -20,27 +18,22 @@ import (
 // nothing here caches between invocations, and no candidate method mutates
 // the receiver.
 type Candidate struct {
-	// canonical is the merged canonical bytes: typed values win, members the
-	// official mask kept but the typed branch did not express are backfilled
-	// from the official projection.
+	// Both products belong to this single-source preparation. Only canonical
+	// bytes enter the cross-source CandidateTable; the typed value is released
+	// after protocol checks and request binding.
 	canonical json.RawMessage
-	// fields owns only the original declarations used by admission. Signed
-	// payload bytes live in canonical; unknown fields are never retained here.
-	fields map[string]json.RawMessage
+	value     *ethapi.Transaction
 }
 
-// Prepare runs the object's representation work on one raw response: the
-// bounded JSON-safety gate, the official-mask projection with its hex
-// canonicalization, the applicable generated-schema parse (unsupported typed
-// payloads keep their joined sentinel), the pending/mined consistency guard,
-// and the canonical merge. Payload integrity and request binding are checked
-// by Candidate.AdmitByHash or Candidate.AdmitInBlock before commitment.
+// Prepare validates the concrete official shape and retains its typed model
+// for protocol calculation. Payload integrity and request binding remain the
+// responsibility of AdmitByHash and AdmitInBlock.
 func Prepare(raw json.RawMessage) (Candidate, error) {
-	canonical, err := encodeCanonical(raw)
+	value, canonical, err := prepareValue(raw)
 	if err != nil {
 		return Candidate{}, err
 	}
-	return Candidate{canonical: canonical, fields: fieldsOf(raw)}, nil
+	return Candidate{canonical: canonical, value: value}, nil
 }
 
 // Canonical returns a copy of the candidate's canonical bytes. The bytes are
@@ -54,42 +47,19 @@ func (c Candidate) Canonical() json.RawMessage {
 // Calculation constructs the signed-payload algorithm input through the
 // audited native model, without invoking geth's JSON acceptance grammar.
 func (c Candidate) Calculation() (*protocol.Transaction, error) {
-	v, err := ethapi.NewTransaction(c.canonical)
-	if err != nil {
-		return nil, err
+	if c.value == nil {
+		return nil, fmt.Errorf("transaction: absent payload")
 	}
-	return fromrpc.Transaction(v)
+	return fromrpc.Transaction(*c.value)
 }
 
 // Pending reports whether the candidate's inclusion context is a pending
 // state: a non-null candidate whose blockHash is null. The object kernel does
 // not act on pending by itself — whether a pending object is acceptable is
-// the method's acceptance rule; the encode merge only guarantees the three
+// the method's acceptance rule; preparation guarantees the four
 // inclusion members agree with each other.
 func (c Candidate) Pending() bool {
-	if c.fields == nil {
-		return false
-	}
-	return codec.IsJSONNull(c.fields["blockHash"])
-}
-
-// fieldsOf retains independent copies of the few original declarations that
-// admission needs. Prepare has already validated the complete source. Borrowed
-// views stay local so a candidate neither aliases nor pins a large raw response.
-func fieldsOf(raw json.RawMessage) map[string]json.RawMessage {
-	value, err := jsonsafe.Parse(raw)
-	if err != nil || value.Kind() != '{' {
-		return nil
-	}
-	fields := make(map[string]json.RawMessage, 4)
-	_ = value.Members(func(name string, member jsonsafe.Value) error {
-		switch name {
-		case "hash", "from", "blockHash", "chainId":
-			fields[name] = bytes.Clone(member.Raw())
-		}
-		return nil
-	})
-	return fields
+	return c.value != nil && contextOf(c.value).blockHash == nil
 }
 
 // validatedContext is local to one admission call. Retaining the checked
@@ -103,87 +73,45 @@ type validatedContext struct {
 	indexPresent bool
 }
 
-// validatePrepared is the object's one full payload validation: the
-// native protocol projection of the canonical bytes, the declared-hash
-// grammar and payload match, the declared sender grammar, the signature
-// presence, the protected-legacy chainId declaration, and the inclusion
-// context grammar. Wire grammar checks use the original exact-key field view.
-// The canonical payload and context are each decoded once here, without a
-// re-encode or second schema parse. Admission classifies these failures with
-// rpc.ErrMalformedResponse, then reuses the checked context for binding.
+// validatePrepared reuses the checked typed model for payload and inclusion
+// validation. Official key presence and spelling were checked before this
+// model was constructed; no original unknown fields enter protocol checks.
 func validatePrepared(c Candidate) (validatedContext, error) {
-	tx, err := c.Calculation()
+	return validateValue(c.value)
+}
+
+func validateValue(value *ethapi.Transaction) (validatedContext, error) {
+	if value == nil {
+		return validatedContext{}, fmt.Errorf("transaction: absent payload")
+	}
+	tx, err := PayloadFromValue(*value)
 	if err != nil {
-		return validatedContext{}, fmt.Errorf("transaction: invalid payload: %w", err)
+		return validatedContext{}, err
 	}
-	var wireValue struct {
-		Hash             *string         `json:"hash"`
-		From             *string         `json:"from"`
-		BlockHash        *string         `json:"blockHash"`
-		BlockNumber      json.RawMessage `json:"blockNumber"`
-		TransactionIndex json.RawMessage `json:"transactionIndex"`
-	}
-	if err := json.Unmarshal(c.canonical, &wireValue); err != nil {
-		return validatedContext{}, fmt.Errorf("transaction: invalid context: %w", err)
-	}
-	if wireValue.Hash == nil {
-		return validatedContext{}, fmt.Errorf("transaction: missing hash")
-	}
-	if _, err := codec.ValidateWireFixedHex(c.fields["hash"], 64, "hash"); err != nil {
-		return validatedContext{}, fmt.Errorf("transaction: hash: %w", err)
-	}
-	declaredHash := protocol.HexToHash(*wireValue.Hash)
-	if _, matches := matchPayloadHash(tx, declaredHash); !matches {
-		return validatedContext{}, fmt.Errorf("transaction: hash does not match signed payload")
-	}
-	if tx.Type() == protocol.LegacyTxType && tx.Protected() {
-		if declared, exists := c.fields["chainId"]; exists {
-			chainID, err := codec.NormalizeWireQuantity(declared)
-			if err != nil {
-				return validatedContext{}, fmt.Errorf("transaction: chainId: %w", err)
-			}
-			if chainID != tx.ChainId().String() {
-				return validatedContext{}, fmt.Errorf("transaction: chainId does not match signed payload")
-			}
+	wire := contextOf(value)
+	if tx.Type() == protocol.LegacyTxType && tx.Protected() && wire.chainID != nil {
+		declared, err := codec.QuantityDecimal(string(*wire.chainID))
+		if err != nil || declared != tx.ChainId().String() {
+			return validatedContext{}, fmt.Errorf("transaction: chainId does not match signed payload")
 		}
-	}
-	if wireValue.From == nil {
-		return validatedContext{}, fmt.Errorf("transaction: missing sender")
-	}
-	if _, err := codec.ValidateWireFixedHex(c.fields["from"], 40, "from"); err != nil {
-		return validatedContext{}, fmt.Errorf("transaction: from: %w", err)
-	}
-	if !querySignaturePresent(tx) {
-		return validatedContext{}, fmt.Errorf("transaction: missing signature")
-	}
-	blockSet, indexSet := codec.PresentNonNull(wireValue.BlockNumber), codec.PresentNonNull(wireValue.TransactionIndex)
-	if blockSet {
-		if _, err := codec.NormalizeWireQuantity(wireValue.BlockNumber); err != nil {
-			return validatedContext{}, fmt.Errorf("transaction: blockNumber: %w", err)
-		}
-	}
-	var index string
-	if indexSet {
-		var err error
-		index, err = codec.NormalizeWireQuantity(wireValue.TransactionIndex)
-		if err != nil {
-			return validatedContext{}, fmt.Errorf("transaction: transactionIndex: %w", err)
-		}
-	}
-	if wireValue.BlockHash != nil {
-		if _, err := codec.ValidateWireFixedHex(c.fields["blockHash"], 64, "blockHash"); err != nil {
-			return validatedContext{}, fmt.Errorf("transaction: blockHash: %w", err)
-		}
-	}
-	if wireValue.BlockHash != nil && (!blockSet || !indexSet) {
-		return validatedContext{}, fmt.Errorf("transaction: incomplete inclusion context")
 	}
 	var blockHash *protocol.Hash
-	if wireValue.BlockHash != nil {
-		v := protocol.HexToHash(*wireValue.BlockHash)
-		blockHash = &v
+	if wire.blockHash != nil {
+		if wire.blockNumber == nil || wire.index == nil {
+			return validatedContext{}, fmt.Errorf("transaction: incomplete inclusion context")
+		}
+		hash := protocol.HexToHash(string(*wire.blockHash))
+		blockHash = &hash
 	}
-	return validatedContext{hash: declaredHash, payload: tx, blockHash: blockHash, index: index, indexPresent: indexSet}, nil
+	var index string
+	if wire.index != nil {
+		index, err = codec.QuantityDecimal(string(*wire.index))
+		if err != nil {
+			return validatedContext{}, err
+		}
+	}
+	return validatedContext{hash: protocol.HexToHash(string(wire.hash)), payload: tx,
+		blockHash: blockHash, index: index, indexPresent: wire.index != nil}, nil
 }
 
 // AdmitByHash binds a prepared candidate to a by-hash request. A root null

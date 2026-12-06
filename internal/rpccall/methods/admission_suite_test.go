@@ -298,7 +298,7 @@ func admissionCases(t *testing.T) []admissionCase {
 			normalize: normalizeReceiptObject,
 			valid:     receipt,
 			// Compatibility spellings and receipts with logs share the contract.
-			more:    []json.RawMessage{logged, foldReceiptHex(t, receipt)},
+			more:    []json.RawMessage{logged, receiptAddressVariant(t, receipt)},
 			outside: injectReceiptField(t, receipt, "mark", "1"),
 			inside:  replaceReceiptField(t, receipt, "gasUsed", `"0x1"`),
 			reject: []json.RawMessage{

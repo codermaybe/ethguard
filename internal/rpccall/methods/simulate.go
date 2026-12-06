@@ -8,9 +8,10 @@ import (
 	"fmt"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethobject/hexcompat"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
+	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -24,7 +25,7 @@ func simulateV1Spec() MethodSpec {
 		KeySource: adjudication.RuleKeyCanonicalBytes, CompareKind: adjudication.RuleCompareObject,
 		Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true, DefaultTag: "latest"},
 		Pending:   PendingSpec{Mode: PendingObserve, Pos: 1},
-		Prepare:   prepareSimulateV1Request, PrepareBounded: prepareSimulateV1Bounded, ObservationProjectorID: ProjectorSimulateV1,
+		Prepare:   prepareSimulateV1Request, PrepareBounded: prepareSimulateV1Bounded,
 	}
 }
 
@@ -93,7 +94,11 @@ func prepareSimulateV1(_ context.Context, req rpc.Request, limits adjudication.R
 }
 
 func encodeSimulateV1(raw json.RawMessage) (json.RawMessage, error) {
-	candidate, err := hexcompat.SimulateResult(raw)
+	view, err := jsonsafe.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("simulate result JSON: %w", err)
+	}
+	candidate, err := response.ProjectResult(MethodSimulateV1, view)
 	if err != nil {
 		return nil, fmt.Errorf("simulate result JSON: %w", err)
 	}

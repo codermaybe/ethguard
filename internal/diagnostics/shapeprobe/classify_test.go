@@ -4,11 +4,9 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-
-	"github.com/codermaybe/ethguard/rpc"
 )
 
-func TestClassifyFieldsSeparatesCoreAcceptedExtensionAndResidual(t *testing.T) {
+func TestClassifyFieldsSeparatesCoreAndWholeUnknownValues(t *testing.T) {
 	samples := []FieldSample{
 		{SourceID: "s1", Result: json.RawMessage(`{"oldestBlock":"0x10","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[0.1,0.2],"vendor":{"mode":"fast"}}`)},
 		{SourceID: "s2", Result: json.RawMessage(`{"oldestBlock":"0x10","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[0.1,0.2],"vendor":{"mode":"fast"}}`)},
@@ -21,15 +19,16 @@ func TestClassifyFieldsSeparatesCoreAcceptedExtensionAndResidual(t *testing.T) {
 	if !hasField(classification.Core, "/oldestBlock") || !hasField(classification.Core, "/baseFeePerGas/0") {
 		t.Fatalf("standard fields were not classified as Core: %#v", classification.Core)
 	}
-	if !hasField(classification.Extensions, "/vendor/mode") {
+	if !hasField(classification.Extensions, "/vendor") {
 		t.Fatalf("accepted shared extension missing: %#v", classification.Extensions)
 	}
-	if !hasField(classification.Diagnostics.Residuals, "/vendor/mode") {
-		t.Fatalf("unsupported extension value missing from diagnostics: %#v", classification.Diagnostics)
+	if len(classification.Extensions) != 2 {
+		t.Fatalf("raw variants missing: %+v", classification.Extensions)
 	}
+
 }
 
-func TestClassifyFieldsRetainsDivergentExtensionValuesAsResidual(t *testing.T) {
+func TestClassifyFieldsRetainsEveryDivergentUnknownValue(t *testing.T) {
 	samples := []FieldSample{
 		{SourceID: "s1", Result: json.RawMessage(`{"oldestBlock":"0x10","baseFeePerGas":["0x1"],"gasUsedRatio":[0.1],"vendor":"a"}`)},
 		{SourceID: "s2", Result: json.RawMessage(`{"oldestBlock":"0x10","baseFeePerGas":["0x1"],"gasUsedRatio":[0.1],"vendor":"b"}`)},
@@ -39,12 +38,10 @@ func TestClassifyFieldsRetainsDivergentExtensionValuesAsResidual(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hasField(classification.Extensions, "/vendor") {
-		t.Fatalf("divergent extension was accepted: %#v", classification.Extensions)
+	if len(classification.Extensions) != 3 {
+		t.Fatalf("divergent raw variants missing: %+v", classification.Extensions)
 	}
-	if len(classification.Diagnostics.Residuals) != 3 {
-		t.Fatalf("unexpected residuals: %#v", classification.Diagnostics.Residuals)
-	}
+
 }
 
 func TestClassifyFieldsUsesScalarRootAsCore(t *testing.T) {
@@ -61,7 +58,7 @@ func TestClassifyFieldsUsesScalarRootAsCore(t *testing.T) {
 	}
 }
 
-func TestClassifyFieldsKeepsUnavailableSourcesInVotingBasis(t *testing.T) {
+func TestClassifyFieldsReportsUnavailableSourcesWithoutVoting(t *testing.T) {
 	classification, err := ClassifyFields("eth_chainId", []FieldSample{
 		{SourceID: "s1", Result: json.RawMessage(`"0x1"`)},
 		{SourceID: "s2", Result: json.RawMessage(`"0x1"`)},
@@ -71,15 +68,13 @@ func TestClassifyFieldsKeepsUnavailableSourcesInVotingBasis(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hasField(classification.Core, "") {
-		t.Fatalf("two of four sources should not pass the majority basis: %#v", classification.Core)
+	if !hasField(classification.Core, "") || len(classification.Problems) != 2 {
+		t.Fatalf("observed inventory/unavailable sources: %+v", classification)
 	}
-	if len(classification.Diagnostics.Residuals) != 1 {
-		t.Fatalf("expected one residual scalar value: %#v", classification.Diagnostics.Residuals)
-	}
+
 }
 
-func hasField(fields []rpc.FieldObservation, path string) bool {
+func hasField(fields []ObservedField, path string) bool {
 	for _, field := range fields {
 		if field.Path == path {
 			return true
@@ -95,7 +90,7 @@ func TestReportIncludesFieldClassification(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(text, "字段分类（按原始 JSON 叶值、固定调用门槛）") {
+	if !strings.Contains(text, "字段分类（逐源原始值清单，不作字段投票）") {
 		t.Fatalf("classification section missing:\n%s", text)
 	}
 }

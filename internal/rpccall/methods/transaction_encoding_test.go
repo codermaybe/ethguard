@@ -145,7 +145,7 @@ func TestTransactionPendingContextIsAnEntireConsistentState(t *testing.T) {
 	if _, err := processTransactionInBlock(context.Background(), byBlock, pending, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("pending transaction accepted by block/index: %v", err)
 	}
-	if _, err := processTransactionInBlock(context.Background(), byBlock, foldHex(t, raw), nil); err != nil {
+	if _, err := processTransactionInBlock(context.Background(), byBlock, legalAddressVariant(t, raw), nil); err != nil {
 		t.Fatalf("mined case compatibility rejected by block/index: %v", err)
 	}
 }

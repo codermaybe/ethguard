@@ -1,7 +1,6 @@
 package adjudication
 
 import (
-	"encoding/json"
 	"fmt"
 
 	"github.com/codermaybe/ethguard/rpc"
@@ -15,14 +14,6 @@ import (
 // and fault views; custom resolvers only supply non-source diagnostics in Faults.
 type Resolver interface {
 	Resolve([]rpc.Observation) (Outcome, error)
-}
-
-// ObservationProjector is an optional semantic-room capability. It turns a
-// generic observation into source-bound extensions for the selected core
-// value. Resolvers that do not implement it retain the existing decision
-// shape.
-type ObservationProjector interface {
-	ProjectObservation(json.RawMessage, Evaluation) (rpc.ExtensionSet, error)
 }
 
 // CorroboratingResolver is the optional capability of a resolver whose resolution

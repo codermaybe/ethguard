@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/codermaybe/ethguard/internal/rpccall/fieldprojection"
+	"github.com/codermaybe/ethguard/internal/diagnostics/fieldinventory"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -60,28 +60,9 @@ type t09FieldRow struct {
 
 	protected []string
 	outside   []string
-	// omitted lists fields the method's declared result domain deliberately
-	// omits: standard schema metadata that is derived from the core result or
-	// from inclusion context, and vendor fields where no semantic projector
-	// exists. The omission is asserted, not inferred.
-	omitted []string
-	// schema is the exact official result-path set for this method. It is
-	// compared for equality, so a newly added nested transaction, log, or
-	// receipt field fails until the row declares it.
+	// schema catalogs every declared branch path for inventory coverage only.
+	// Actual response ownership is checked against its successful shape.
 	schema []string
-	// schemaOmitted lists nested official paths the encoder deliberately drops
-	// even though their top-level object is protected.
-	schemaOmitted []string
-	projector     bool
-	// nullOmitted lists protected members whose source JSON null folds to
-	// omission (the registered geth unset-pointer fold for the post-fork
-	// optional header members), while other protected nulls keep their
-	// row-level nullPreserved treatment.
-	nullOmitted []string
-	// nullPreserved declares that admitted protected JSON null fields survive
-	// encoding (block headers and standalone transactions). Other rows retain
-	// their existing projection contract, where null is omitted from Value.
-	nullPreserved bool
 	// whole marks upstream-local methods whose entire answer is the selected
 	// value. They have no cross-source protected-field admission; the typed
 	// boundary is asserted separately.
@@ -485,8 +466,8 @@ func t09FieldRows(t *testing.T) []t09FieldRow {
 			variants: t09Variants(t, simulate), other: simulateOther, mutation: simulateMutation,
 			fieldHint: "SimulateBlock", decode: t09DecodeSimulate, typed: t09TypedSimulate,
 			schema: t09SimulateSchemaPaths, resolution: t09Strict,
-			protected: append(append([]string{}, blockProtected...), "calls"),
-			outside:   []string{"vendor"}, projector: true,
+			protected:      append(append([]string{}, blockProtected...), "calls"),
+			outside:        []string{"vendor"},
 			mutationExpect: t09MutationStrict, mutationReject: 1,
 		},
 		{
@@ -515,9 +496,6 @@ func t09FieldRows(t *testing.T) []t09FieldRow {
 			resolution:     t09Strict,
 			protected:      blockProtected,
 			outside:        []string{"totalDifficulty", "vendor"},
-			projector:      true,
-			nullOmitted:    []string{"baseFeePerGas", "withdrawalsRoot", "blobGasUsed", "excessBlobGas", "parentBeaconBlockRoot", "requestsHash", "blockAccessListHash", "slotNumber"},
-			nullPreserved:  true,
 			mutationExpect: t09MutationStrict,
 			mutationReject: 0,
 			notes:          "a different block cannot satisfy the requested hash; the second dissent is an admission fault, not a legal Reject. JSON-escaped hex is covered by TestVerificationEscapedHexAdmissionBoundary",
@@ -535,9 +513,6 @@ func t09FieldRows(t *testing.T) []t09FieldRow {
 			resolution:     t09Strict,
 			protected:      blockProtected,
 			outside:        []string{"totalDifficulty", "vendor"},
-			projector:      true,
-			nullOmitted:    []string{"baseFeePerGas", "withdrawalsRoot", "blobGasUsed", "excessBlobGas", "parentBeaconBlockRoot", "requestsHash", "blockAccessListHash", "slotNumber"},
-			nullPreserved:  true,
 			mutationExpect: t09MutationStrict,
 			mutationReject: 1,
 			notes:          "JSON-escaped hex is covered by TestVerificationEscapedHexAdmissionBoundary",
@@ -569,7 +544,6 @@ func t09FieldRows(t *testing.T) []t09FieldRow {
 			resolution:     t09Strict,
 			protected:      receiptProtected,
 			outside:        []string{"l1Fee", "vendor"},
-			projector:      true,
 			mutationExpect: t09MutationStrict,
 			mutationReject: 1,
 		},
@@ -586,11 +560,9 @@ func t09FieldRows(t *testing.T) []t09FieldRow {
 			resolution:     t09Strict,
 			protected:      txProtected,
 			outside:        []string{"vendor"},
-			projector:      true,
-			nullPreserved:  true,
 			mutationExpect: t09MutationStrict,
 			mutationReject: 1,
-			notes:          "JSON-escaped hex is covered by TestVerificationEscapedHexAdmissionBoundary; legal official null fee fields retain their presence",
+			notes:          "JSON-escaped hex is covered by TestVerificationEscapedHexAdmissionBoundary; inactive branch fee fields remain unknown values",
 		},
 		{
 			method:         methods.MethodGetBlockReceipts,
@@ -605,7 +577,6 @@ func t09FieldRows(t *testing.T) []t09FieldRow {
 			resolution:     t09Strict,
 			protected:      receiptProtected,
 			outside:        []string{"l1Fee", "vendor"},
-			projector:      true,
 			mutationExpect: t09MutationStrict,
 			mutationReject: 1,
 		},
@@ -629,7 +600,7 @@ func t09FieldRows(t *testing.T) []t09FieldRow {
 			variants:       t09Variants(t, json.RawMessage(`"0xa"`)),
 			other:          json.RawMessage(`"0xb"`),
 			mutation:       json.RawMessage(`"0x01"`),
-			fieldHint:      "hex quantity",
+			fieldHint:      methods.MethodGetBlockTransactionCountByHash,
 			decode:         t09DecodeBig,
 			typed:          t09TypedTransactionCount,
 			resolution:     t09Strict,
@@ -643,7 +614,7 @@ func t09FieldRows(t *testing.T) []t09FieldRow {
 			variants:       t09Variants(t, json.RawMessage(`"0xa"`)),
 			other:          json.RawMessage(`"0xb"`),
 			mutation:       json.RawMessage(`true`),
-			fieldHint:      "hex quantity",
+			fieldHint:      methods.MethodGetBlockTransactionCountByNumber,
 			decode:         t09DecodeQuantity,
 			typed:          t09TypedPendingTransactionCount,
 			resolution:     t09Local,
@@ -678,8 +649,6 @@ func t09FieldRows(t *testing.T) []t09FieldRow {
 			schema:         t09TransactionSchemaPaths,
 			protected:      txProtected,
 			outside:        []string{"vendor"},
-			projector:      true,
-			nullPreserved:  true,
 			mutationExpect: t09MutationStrict,
 			mutationReject: 1,
 			notes:          "inclusion context is part of the protected transaction envelope; vendor metadata is projected out",
@@ -719,7 +688,7 @@ func t09FieldRows(t *testing.T) []t09FieldRow {
 			variants:       t09Variants(t, json.RawMessage(`"0x5208"`)),
 			other:          json.RawMessage(`"0x5209"`),
 			mutation:       json.RawMessage(`"0x05208"`),
-			fieldHint:      "hex quantity",
+			fieldHint:      methods.MethodEstimateGas,
 			decode:         t09DecodeQuantity,
 			typed:          t09TypedEstimateGas,
 			resolution:     t09Median,
@@ -740,7 +709,6 @@ func t09FieldRows(t *testing.T) []t09FieldRow {
 			resolution:     t09Strict,
 			protected:      logProtected,
 			outside:        []string{"vendor"},
-			projector:      true,
 			mutationExpect: t09MutationStrict,
 			mutationReject: 1,
 		},
@@ -757,7 +725,6 @@ func t09FieldRows(t *testing.T) []t09FieldRow {
 			resolution:     t09Strict,
 			protected:      feeProtected,
 			outside:        []string{"vendor"},
-			projector:      true,
 			mutationExpect: t09MutationStrict,
 			mutationReject: 1,
 		},
@@ -766,7 +733,7 @@ func t09FieldRows(t *testing.T) []t09FieldRow {
 			variants:       t09Variants(t, json.RawMessage(`"0x3b9aca00"`)),
 			other:          json.RawMessage(`"0x3b9aca01"`),
 			mutation:       json.RawMessage(`"0x03b9aca00"`),
-			fieldHint:      "hex quantity",
+			fieldHint:      methods.MethodGasPrice,
 			decode:         t09DecodeBig,
 			typed:          t09TypedGasPrice,
 			resolution:     t09Median,
@@ -779,7 +746,7 @@ func t09FieldRows(t *testing.T) []t09FieldRow {
 			variants:       t09Variants(t, json.RawMessage(`"0x5f5e100"`)),
 			other:          json.RawMessage(`"0x5f5e101"`),
 			mutation:       json.RawMessage(`"0x05f5e100"`),
-			fieldHint:      "hex quantity",
+			fieldHint:      methods.MethodMaxPriorityFeePerGas,
 			decode:         t09DecodeBig,
 			typed:          t09TypedMaxPriorityFee,
 			resolution:     t09Median,
@@ -792,7 +759,7 @@ func t09FieldRows(t *testing.T) []t09FieldRow {
 			variants:       t09Variants(t, json.RawMessage(`"0x1"`)),
 			other:          json.RawMessage(`"0x2"`),
 			mutation:       json.RawMessage(`"0x01"`),
-			fieldHint:      "hex quantity",
+			fieldHint:      methods.MethodBlobBaseFee,
 			decode:         t09DecodeBig,
 			typed:          t09TypedBlobBaseFee,
 			resolution:     t09Median,
@@ -813,17 +780,16 @@ func t09FieldRows(t *testing.T) []t09FieldRow {
 			resolution:     t09Strict,
 			protected:      accessProtected,
 			outside:        []string{"vendor"},
-			omitted:        []string{"vendor"},
 			mutationExpect: t09MutationStrict,
 			mutationReject: 1,
-			notes:          "no semantic projector is registered; vendor fields are a declared encoder omission",
+			notes:          "unknown vendor members are delivered from actual Core supporters",
 		},
 		{
 			method:         methods.MethodPeerCount,
-			variants:       []json.RawMessage{json.RawMessage(`"0x5"`), json.RawMessage(`"0x05"`), json.RawMessage(`"\u0030x5"`)},
+			variants:       []json.RawMessage{json.RawMessage(`"0x5"`), json.RawMessage(` "0x5" `), json.RawMessage(`"\u0030x5"`)},
 			other:          json.RawMessage(`"0x6"`),
 			mutation:       json.RawMessage(`"0xzz"`),
-			fieldHint:      "hex quantity",
+			fieldHint:      methods.MethodPeerCount,
 			decode:         t09DecodeQuantity,
 			typed:          t09TypedPeerCount,
 			resolution:     t09Local,
@@ -846,7 +812,7 @@ func t09FieldRows(t *testing.T) []t09FieldRow {
 		},
 		{
 			method:         methods.MethodNetVersion,
-			variants:       []json.RawMessage{json.RawMessage(`"1"`), json.RawMessage(`"01"`), json.RawMessage(`"\u0031"`)},
+			variants:       []json.RawMessage{json.RawMessage(`"1"`), json.RawMessage(` "1" `), json.RawMessage(`"\u0031"`)},
 			other:          json.RawMessage(`"2"`),
 			mutation:       json.RawMessage(`"0x1"`),
 			fieldHint:      "decimal string",
@@ -937,17 +903,17 @@ func TestVerificationFieldLifecycleCoverage(t *testing.T) {
 // path set with the row's declaration. Nested transaction, log, receipt, and
 // fee paths are included, so adding one to the schema fails until the row names
 // it. Each path is then classified by its nearest declared object, with
-// schemaOmitted for nested fields the encoder drops.
+// all possible branch paths used only as a declaration catalog.
 func assertSchemaFieldsDeclared(t *testing.T, row t09FieldRow) {
 	t.Helper()
-	fields, err := fieldprojection.ExecutionAPIStandardFields(row.method)
+	fields, err := fieldinventory.DeclaredPaths(row.method)
 	if err != nil {
 		t.Fatalf("%s: schema fields: %v", row.method, err)
 	}
 
 	official := make(map[string]bool, len(fields))
 	for _, field := range fields {
-		official[field.Path] = true
+		official[field] = true
 	}
 	if len(official) == 1 && official[""] {
 		if len(row.protected) == 0 || row.protected[0] != "$" {
@@ -982,14 +948,11 @@ func assertSchemaFieldsDeclared(t *testing.T, row t09FieldRow) {
 		if normalized == "" || strings.Trim(normalized, "/*") == "" {
 			continue
 		}
-		if containsString(row.schemaOmitted, normalized) {
-			continue
-		}
 		top := topLevelField(normalized)
 		if top == "" {
 			t.Fatalf("%s: schema path %q has no field token", row.method, path)
 		}
-		if !containsString(row.protected, top) && !containsString(row.outside, top) && !containsString(row.omitted, top) {
+		if !containsString(row.protected, top) && !containsString(row.outside, top) {
 			t.Fatalf("%s: schema path %q (root %q) has no lifecycle declaration", row.method, path, top)
 		}
 	}
@@ -1078,10 +1041,10 @@ func TestVerificationFieldRepresentationStability(t *testing.T) {
 	}
 }
 
-// TestVerificationEvidenceDiagnosticsConservation requires all three live sources
+// TestVerificationWinnerUnknownConservation requires all three live sources
 // on a fixed four-member basis. Their identical core value corroborates, but
-// differing vendor fields remain residuals without their own extension quorum.
-func TestVerificationEvidenceDiagnosticsConservation(t *testing.T) {
+// differing vendor fields are all retained with their exact observed sources.
+func TestVerificationWinnerUnknownConservation(t *testing.T) {
 	base := t09FeeHistory()
 	outlier := t09SetField(t, base, "vendor", "other")
 	fleet := t09NewFleet(t, 4)
@@ -1101,21 +1064,18 @@ func TestVerificationEvidenceDiagnosticsConservation(t *testing.T) {
 	if decision.Status != rpc.Corroborated || len(decision.Support) != 3 {
 		t.Fatalf("decision = %+v, want all three live sources supporting the core value", decision)
 	}
-	if decision.Diagnostics == nil {
-		t.Fatal("diagnostics missing")
+	if decision.Extensions == nil || len(decision.Extensions.Fields) != 2 {
+		t.Fatalf("all observed winner versions: %+v", decision.Extensions)
 	}
-	var residual *rpc.FieldObservation
-	for i := range decision.Diagnostics.Residuals {
-		if decision.Diagnostics.Residuals[i].Path == "/vendor" && string(decision.Diagnostics.Residuals[i].Value) == `"other"` {
-			residual = &decision.Diagnostics.Residuals[i]
+	var variant *rpc.ExtensionField
+	for i := range decision.Extensions.Fields {
+		field := &decision.Extensions.Fields[i]
+		if field.Path == "/vendor" && string(field.Value) == `"other"` {
+			variant = field
 		}
 	}
-	if residual == nil || string(residual.Value) != `"other"` || len(residual.Sources) != 1 || residual.Sources[0].Name != fleet.names[3] {
-		t.Fatalf("vendor residual = %+v", residual)
-	}
-
-	if decision.Extensions != nil && len(decision.Extensions.Fields) != 0 {
-		t.Fatalf("two vendor observations gained a three-source extension majority: %+v", decision.Extensions)
+	if variant == nil || len(variant.Sources) != 1 || variant.Sources[0].Name != fleet.names[3] {
+		t.Fatalf("singleton winner variant: %+v", variant)
 	}
 
 	if bytes.Contains(decision.Value, []byte("vendor")) {
@@ -1329,81 +1289,11 @@ func t09AssertTypedRoundTrip(t *testing.T, row t09FieldRow, raw, canonical json.
 	}
 }
 
-// t09AssertConservation traces every field of one observation to a declared
-// destination: the protected Value, a declared encoder omission, or (for
-// upstream-local whole answers) the selected value itself.
+// t09AssertConservation checks every member against the concrete official
+// shape and the complete unknown values delivered from observed supporters.
 func t09AssertConservation(t *testing.T, row t09FieldRow, raw json.RawMessage, decision rpc.Decision) {
 	t.Helper()
-	if row.whole {
-		t09AssertWholeCanonical(t, row.method, raw, decision.Value)
-		return
-	}
-	if row.protected[0] == "$" {
-		if len(decision.Value) == 0 {
-			t.Fatal("scalar canonical Value is empty")
-		}
-		return
-	}
-	rawObject := t09FirstObject(t, raw)
-	valueObject := t09FirstObject(t, decision.Value)
-	for key := range rawObject {
-		if !containsString(row.protected, key) && !containsString(row.outside, key) && !containsString(row.omitted, key) {
-			t.Fatalf("field %q has no declared lifecycle destination", key)
-		}
-	}
-	for key := range valueObject {
-		if !containsString(row.protected, key) {
-			t.Fatalf("Value contains undeclared field %q", key)
-		}
-	}
-	for _, key := range row.protected {
-		rawValue, present := rawObject[key]
-		if !present {
-			continue
-		}
-		_, inValue := valueObject[key]
-		if bytes.Equal(bytes.TrimSpace(rawValue), []byte("null")) {
-			if row.nullPreserved && !containsString(row.nullOmitted, key) {
-				if !inValue || !bytes.Equal(bytes.TrimSpace(valueObject[key]), []byte("null")) {
-					t.Fatalf("null field %q was not preserved by the canonical encoder", key)
-				}
-				continue
-			}
-			// The canonical projection drops JSON null: the field has no
-			// value, so its absence from Value is the declared destination.
-			if inValue {
-				t.Fatalf("null field %q entered Value", key)
-			}
-			continue
-		}
-		if !inValue {
-			t.Fatalf("protected field %q disappeared from Value", key)
-		}
-	}
-	for _, key := range row.outside {
-		if _, present := valueObject[key]; present {
-			t.Fatalf("outside field %q entered Value", key)
-		}
-	}
-	for _, key := range row.omitted {
-		if _, present := valueObject[key]; present {
-			t.Fatalf("encoder-omitted field %q entered Value", key)
-		}
-	}
-	if row.projector {
-		found := false
-		for _, field := range decision.Extensions.Fields {
-			if strings.HasSuffix(field.Path, "/vendor") || field.Path == "/vendor" {
-				found = true
-				if len(field.Sources) != len(decision.Support) {
-					t.Fatalf("vendor extension sources = %d, want 3", len(field.Sources))
-				}
-			}
-		}
-		if !found {
-			t.Fatalf("vendor field was not projected as an extension: %+v", decision.Extensions)
-		}
-	}
+	t09TraceConservation(t, row, raw, decision.Value, decision)
 }
 
 func t09FirstObject(t *testing.T, raw json.RawMessage) map[string]json.RawMessage {
@@ -1606,20 +1496,37 @@ func TestVerificationCallRevertAbstainConservation(t *testing.T) {
 // TestVerificationLocalWholeAnswerShapeBoundary records the method-specific limit of
 // the mutation invariant for upstream-local whole answers. T09 exercises only
 // the top-level shapes each method declares (boolean for net_listening, false
-// for eth_syncing); an illegal top-level shape is a policy fault and the typed
-// path reports the same no-valid-response boundary. The syncing progress
-// object is deliberately not synthesized here; pipeline 5.1.1 keeps that state
-// a capture gap.
+// for eth_syncing). A non-boolean listening response fails official admission
+// and retains its source fault; syncing true reaches the method's false-only
+// rule and its no-valid-response boundary. The syncing progress object is
+// deliberately not synthesized here; pipeline 5.1.1 keeps that state a capture gap.
 func TestVerificationLocalWholeAnswerShapeBoundary(t *testing.T) {
 	t.Run(methods.MethodListening, func(t *testing.T) {
 		fleet := t09NewFleet(t, 1)
 		fleet.returnOne(methods.MethodListening, json.RawMessage(`"yes"`))
-		decision, err := callDecision(fleet.client.Call(fleet.context(t), methods.MethodListening))
-		if !errors.Is(err, rpc.ErrNoValidResponse) || decision.Status != rpc.Unknown || len(decision.Value) != 0 {
+		result, err := fleet.client.Call(fleet.context(t), methods.MethodListening)
+		if result.Decision == nil {
+			t.Fatalf("non-boolean listening lost its decision: %v", err)
+		}
+		decision := result.Decision
+		if !errors.Is(err, rpc.ErrMalformedResponse) || decision.Status != rpc.Unknown || len(decision.Value) != 0 {
 			t.Fatalf("non-boolean listening = status %v value %s err %v", decision.Status, decision.Value, err)
 		}
-		if _, err := fleet.client.Call(fleet.context(t), methods.MethodListening); !errors.Is(err, rpc.ErrNoValidResponse) {
-			t.Fatalf("call boundary error = %v, want no valid response", err)
+		if decision.Adjudication.Basis != 1 || decision.Adjudication.Required != 1 || len(decision.Participants) != 1 || len(decision.Sources) != 1 || len(decision.Support) != 0 || len(decision.Reject) != 0 || decision.Extensions != nil || len(decision.Faults) != 1 || len(decision.SourceFaults) != 1 || len(decision.CollectionFaults) != 0 {
+			t.Fatalf("non-boolean listening lost its source basis or fault attribution: %+v", decision)
+		}
+		source := decision.Sources[0]
+		if source.Source.ID == "" || source.Source.Name != fleet.names[0] || source.Source.ID != decision.Participants[0].ID || !source.Attempted || source.Exchange.Progress != rpc.ExchangeCompleted || source.Exchange.Cause != nil || source.Answer.Kind != rpc.AnswerResult || source.Answer.Cause != nil || source.Answer.Interpretation.State != rpc.InterpretationRejected || !errors.Is(source.Answer.Interpretation.Cause, rpc.ErrMalformedResponse) || source.Relation != rpc.VerdictUnusable {
+			t.Fatalf("non-boolean listening changed provider response facts: %+v", source)
+		}
+		fault := decision.SourceFaults[0]
+		if fault.Source.ID != source.Source.ID || !errors.Is(fault.Err, rpc.ErrMalformedResponse) {
+			t.Fatalf("non-boolean listening fault lost its rejected source: %+v", fault)
+		}
+		for _, snapshot := range fleet.client.Sources() {
+			if snapshot.Health.Failures != 1 || snapshot.Health.RequestInFlight != 0 {
+				t.Fatalf("non-boolean listening was treated as a local refusal: %+v", snapshot)
+			}
 		}
 	})
 	t.Run(methods.MethodSyncing, func(t *testing.T) {
@@ -1654,30 +1561,24 @@ func t09SourceNames(refs []rpc.SourceRef) []string {
 	return out
 }
 
-// TestVerificationUpperPrefixSpelling covers the `0X` form where the method contract
-// accepts it. Both eth_chainId and eth_getBalance use NormalizeWireQuantity,
-// whose prefix comparison is case-insensitive; the canonical Value must still
-// be the lowercase 0x form. Methods whose wire grammar requires the literal
-// "0x" prefix are deliberately not extended here.
-func TestVerificationUpperPrefixSpelling(t *testing.T) {
+// Strict provider scalar input never repairs uppercase prefixes or padding.
+func TestVerificationRejectsNoncanonicalScalarSpelling(t *testing.T) {
 	for _, tc := range []struct {
 		method string
 		params []any
 		raw    string
-		want   string
 	}{
-		{methods.MethodChainID, nil, `"0X1"`, `"0x1"`},
-		{methods.MethodGetBalance, []any{t09Address, "0x10"}, `"0X64"`, `"0x64"`},
+		{methods.MethodChainID, nil, `"0X1"`},
+		{methods.MethodGetBalance, []any{t09Address, "0x10"}, `"0X64"`},
+		{methods.MethodPeerCount, nil, `"0x05"`},
+		{methods.MethodNetVersion, nil, `"01"`},
 	} {
 		t.Run(tc.method, func(t *testing.T) {
 			fleet := t09NewFleet(t, 3)
 			fleet.returnOne(tc.method, json.RawMessage(tc.raw))
 			decision, err := callDecision(fleet.client.Call(fleet.context(t), tc.method, tc.params...))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if decision.Status != rpc.Corroborated || string(decision.Value) != tc.want {
-				t.Fatalf("decision = %+v, Value = %s, want %s", decision, decision.Value, tc.want)
+			if err == nil || decision.Status != rpc.Unknown || len(decision.Value) != 0 || len(decision.Support) != 0 {
+				t.Fatalf("invalid scalar admitted: %+v %v", decision, err)
 			}
 		})
 	}

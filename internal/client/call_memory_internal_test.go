@@ -26,13 +26,15 @@ import (
 
 func clientMemoryPolicy(n int) *runtime.CallMemoryPolicy {
 	// Explicit fixture policy: these coefficients are not calibrated defaults.
-	return &runtime.CallMemoryPolicy{
+	policy := &runtime.CallMemoryPolicy{
 		CapacityBytes: uint64(1+n) << 20, MaxCalls: 2, ProcessingSlots: 1, MaxWaiters: 1, WaitTimeout: 10 * time.Second,
 		Small: runtime.Workset{
 			Limits:     read.ReceiveLimits{ResponseLimit: 1024, IdentityResponseLimit: 512, ReferenceResponseLimit: 1024, DependencyResponseLimit: 1024, MaxRetainedResponseBytes: 1024, Request: adjudication.RequestLimits{MaxBytes: 4096, MaxItems: 256, MaxDepth: 16, MaxDependencies: 0}},
 			FixedBytes: 1 << 20, PerMemberBytes: 1 << 20,
 		},
 	}
+	policy.CapacityBytes = clientWorksetAmount(policy.Small, n)
+	return policy
 }
 
 // readMemoryChainID executes a test-owned operation body after checking its

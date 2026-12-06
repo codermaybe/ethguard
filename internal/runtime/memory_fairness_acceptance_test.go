@@ -262,8 +262,8 @@ func TestMemoryFairnessQueueDeadlineAndCloseKeepOwners(t *testing.T) {
 func TestMemoryFairnessClassificationUsesCompleteFleetAmount(t *testing.T) {
 	for _, members := range []int{1, 2} {
 		policy := callMemoryTestPolicy(members)
-		policy.CapacityBytes, policy.MaxCalls, policy.MaxWaiters = 2000, 3, 0
-		policy.FastMaxBytes, policy.FastBytes = 450, 450
+		policy.CapacityBytes, policy.MaxCalls, policy.MaxWaiters = 2000*memoryTestUnit, 3, 0
+		policy.FastMaxBytes, policy.FastBytes = 450*memoryTestUnit, 450*memoryTestUnit
 		policy.FastEntries = 1
 		r := callMemoryRuntime(t, members, &policy)
 		first, _, err := r.BeginCall(t.Context(), CallEntryNativeRead, methods.MethodChainID)
@@ -279,7 +279,7 @@ func TestMemoryFairnessClassificationUsesCompleteFleetAmount(t *testing.T) {
 			if err != nil || second == nil {
 				t.Fatalf("same method's 500-byte call stayed in the small class: %v", err)
 			}
-			if got := r.CallMemoryUsage(); got.Entries != 2 || got.ReservedBytes != 1000 {
+			if got := r.CallMemoryUsage(); got.Entries != 2 || got.ReservedBytes != 1000*memoryTestUnit {
 				t.Fatalf("fleet amount was not included in classification: %+v", got)
 			}
 			second.Release()
@@ -291,12 +291,12 @@ func TestMemoryFairnessClassificationUsesCompleteFleetAmount(t *testing.T) {
 func TestMemoryFairnessImpossibleNormalRejectsBeforeEntry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		policy := workloadMemoryPolicy()
-		policy.CapacityBytes, policy.MaxCalls, policy.MaxWaiters = 100, 4, 2
+		policy.CapacityBytes, policy.MaxCalls, policy.MaxWaiters = 100*memoryTestUnit, 4, 2
 		policy.WaitTimeout = time.Second
-		policy.FastMaxBytes, policy.FastBytes, policy.FastEntries, policy.FastWaiters = 20, 20, 2, 1
-		policy.Small.FixedBytes, policy.Small.PerMemberBytes = 10, 10
-		policy.Dynamic.FixedBytes, policy.Dynamic.PerMemberBytes = 40, 40
-		policy.Heavy.FixedBytes, policy.Heavy.PerMemberBytes = 45, 45
+		policy.FastMaxBytes, policy.FastBytes, policy.FastEntries, policy.FastWaiters = 20*memoryTestUnit, 20*memoryTestUnit, 2, 1
+		policy.Small = memoryTestWorkset(policy.Small.Limits, 10*memoryTestUnit, 10*memoryTestUnit)
+		policy.Dynamic = memoryTestWorkset(policy.Dynamic.Limits, 40*memoryTestUnit, 40*memoryTestUnit)
+		policy.Heavy = memoryTestWorkset(policy.Heavy.Limits, 45*memoryTestUnit, 45*memoryTestUnit)
 		r := callMemoryRuntime(t, 1, &policy)
 		start := time.Now()
 		entry, decision, err := r.BeginCallEntry(t.Context(), CallEntryNativeRead, methods.MethodGetBlockByNumber)

@@ -27,14 +27,14 @@ func TestContentBlockAdmissionContract(t *testing.T) {
 		{name: "valid"},
 		{name: "escaped"},
 		{name: "extension"},
-		{"missing size", "rpc: malformed response: block shape: block encode: Block: missing required field size", true},
+		{"missing size", "rpc: malformed response: block shape: response Block: missing required field size", true},
 		{"header before shape", "rpc: malformed response: block header: header: wire hash disagrees with computed header hash", true},
 		{"request hash", "rpc: malformed response: block hash does not match requested hash", true},
 		{"transaction root", "rpc: malformed response: transactions root mismatch", true},
-		{"signature", "rpc: malformed response: transaction 0: rpc: malformed response\ntransaction: invalid payload: transaction: invalid signature values", true},
-		{"hash-only", "rpc: malformed response: transaction 0 is hash-only", true},
+		{"signature", "rpc: malformed response: transaction 0: rpc: malformed response: transaction payload: transaction: invalid signature values", true},
+		{"hash-only", "rpc: malformed response: transactions are hash-only", true},
 		{"null", "ethguard: full block has no transaction list: <nil>", false},
-		{"spaced null", "rpc: malformed response: block header: header: expected object", true},
+		{"spaced null", "rpc: malformed response: block header: response Header: expected a non-null object", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := bytes.Clone(f.block)

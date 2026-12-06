@@ -44,6 +44,7 @@ func transactionProcessorFixtures(t *testing.T) []json.RawMessage {
 	// The local fixtures: the recorded Anvil pending observation and the
 	// block-receipt sample. Provenance stays local/synthetic.
 	_, pendingRaw, _ := observedPendingTransaction(t)
+	pendingRaw = injectField(t, pendingRaw, "blockTimestamp", `null`)
 	fixtures = append(fixtures, pendingRaw, sampleResults(t, "block-receipt-tx", "tx-one")[0])
 	return fixtures
 }
@@ -168,6 +169,7 @@ func TestTransactionInBlockProcessorPreparationIdempotence(t *testing.T) {
 // legacy chainId declaration all keep their classes.
 func TestTransactionProcessorBindingSemanticsUnchanged(t *testing.T) {
 	request, raw, _ := observedPendingTransaction(t)
+	raw = injectField(t, raw, "blockTimestamp", `null`)
 	// By-hash binding: the pending fixture must bind to its own hash and
 	// reject another one.
 	if _, err := processTransactionByHash(context.Background(), request, raw, nil); err != nil {
@@ -224,6 +226,7 @@ func TestTransactionProcessorBindingSemanticsUnchanged(t *testing.T) {
 // output immutability, and source isolation.
 func TestTransactionProcessingWitnesses(t *testing.T) {
 	request, raw, _ := observedPendingTransaction(t)
+	raw = injectField(t, raw, "blockTimestamp", `null`)
 	process := func(value json.RawMessage) json.RawMessage {
 		result, err := processTransactionByHash(context.Background(), request, value, nil)
 		if err != nil {

@@ -6,7 +6,6 @@ import (
 
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -23,8 +22,8 @@ func chainIDSpec() MethodSpec {
 		Workload:     adjudication.WorkloadSmall,
 		RequestFacts: chainIDRequestFacts,
 		Resolver:     ResolverStrict,
-		Normalize:    standardQuantityResult(ethapi.NewChainIdResult, codec.FoldWireHexCase),
-		Encode:       standardQuantityEncoding(ethapi.NewChainIdResult, codec.FoldWireHexCase),
+		Normalize:    standardQuantityResult(ethapi.NewChainIdResult),
+		Encode:       standardQuantityEncoding(ethapi.NewChainIdResult),
 		KeySource:    adjudication.RuleKeyCanonicalBytes,
 		CompareKind:  adjudication.RuleCompareQuantity,
 		Prepare: func(_ context.Context, req rpc.Request) (rpc.Request, error) {

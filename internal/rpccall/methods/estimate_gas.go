@@ -3,7 +3,6 @@ package methods
 import (
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 )
 
 // MethodEstimateGas is the JSON-RPC method spelling this file owns: the gas
@@ -20,8 +19,8 @@ func estimateGasSpec() MethodSpec {
 		Method:      MethodEstimateGas,
 		Workload:    adjudication.WorkloadDynamic,
 		Resolver:    ResolverMedian,
-		Normalize:   standardQuantityResult(ethapi.NewEstimateGasResult, codec.FoldWireHexCase),
-		Encode:      standardQuantityEncoding(ethapi.NewEstimateGasResult, codec.FoldWireHexCase),
+		Normalize:   standardQuantityResult(ethapi.NewEstimateGasResult),
+		Encode:      standardQuantityEncoding(ethapi.NewEstimateGasResult),
 		CompareKind: adjudication.RuleCompareQuantity,
 		Reference:   ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true},
 		Pending:     PendingSpec{Mode: PendingObserve, Pos: 1},

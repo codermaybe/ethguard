@@ -1,0 +1,38 @@
+{
+  "baseline": {
+    "command": [
+      "go",
+      "test",
+      "-c",
+      "-p",
+      "1",
+      "-o",
+      "/tmp/ethguard-response-final-20261206/baseline-responsebench.test",
+      "./internal/verification/responsebench"
+    ],
+    "harness_sha256": {
+      "fixtures_test.go": "e3f415440c7d45a63dc2ccc6cce9f7ce4c196b3e29bbdaf1051cbd8b455de5b7",
+      "measurement_test.go": "8cc5d789340ea173d617a075e625c5d6e40c71804dc927fb8e4bc51786546d8c",
+      "server_test.go": "a69a25432fcacc488bb2a9ce9dbb01cfe34694a45af42829fe609504ebf4fb12"
+    },
+    "binary_sha256": "14228c58aca229219cef9babc8f65e69eaaddd0bcbb0900fed7f78c64f457ac0"
+  },
+  "current": {
+    "command": [
+      "go",
+      "test",
+      "-c",
+      "-p",
+      "1",
+      "-o",
+      "/tmp/ethguard-response-final-20261206/current-responsebench.test",
+      "./internal/verification/responsebench"
+    ],
+    "harness_sha256": {
+      "fixtures_test.go": "e3f415440c7d45a63dc2ccc6cce9f7ce4c196b3e29bbdaf1051cbd8b455de5b7",
+      "measurement_test.go": "8cc5d789340ea173d617a075e625c5d6e40c71804dc927fb8e4bc51786546d8c",
+      "server_test.go": "a69a25432fcacc488bb2a9ce9dbb01cfe34694a45af42829fe609504ebf4fb12"
+    },
+    "binary_sha256": "290e41f720e1323de35aa192c179dc029c8785f071874058539f021d2d1b237f"
+  }
+}

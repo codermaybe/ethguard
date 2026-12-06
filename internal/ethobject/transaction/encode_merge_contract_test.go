@@ -1,16 +1,12 @@
 package transaction
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
-	"strings"
 	"testing"
-
-	"github.com/codermaybe/ethguard/internal/ethobject/wiremask"
 )
 
-// recordedMainnetTransaction loads the recorded mainnet 1559 transaction
-// used as the canonical baseline for both merge contracts.
 func recordedMainnetTransaction(t *testing.T) map[string]json.RawMessage {
 	t.Helper()
 	data, err := os.ReadFile("testdata/tx-one-mainnet-1559.json")
@@ -27,134 +23,43 @@ func recordedMainnetTransaction(t *testing.T) map[string]json.RawMessage {
 	return fields
 }
 
-// TestPreparePreservesOfficiallyToleratedMembers pins the open-branch
-// contract: the official transaction branches declare no
-// additionalProperties:false, so a member outside the declared set is an
-// officially tolerated extra. It must reach the canonical value through the
-// pruned-key backfill instead of being silently dropped.
-func TestPreparePreservesOfficiallyToleratedMembers(t *testing.T) {
+func TestPrepareUsesOnlySuccessfulTransactionBranch(t *testing.T) {
 	fields := recordedMainnetTransaction(t)
-	locked, err := json.Marshal(fields)
+	raw, _ := json.Marshal(fields)
+	base, err := Prepare(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	candidate, err := Prepare(locked)
-	if err != nil {
-		t.Fatalf("recorded transaction stopped encoding: %v", err)
-	}
-	fields["maxFeePerBlobGas"] = json.RawMessage(`"0x0"`)
-	tolerated, err := json.Marshal(fields)
+	// A blob field has no official meaning in a type 0x2 response, even when
+	// its value could never satisfy the blob branch's scalar constraints.
+	fields["maxFeePerBlobGas"] = json.RawMessage(`{"debug":[1,null,{"nested":true}]}`)
+	fields["blobVersionedHashes"] = json.RawMessage(`false`)
+	enriched, _ := json.Marshal(fields)
+	got, err := Prepare(enriched)
 	if err != nil {
 		t.Fatal(err)
 	}
-	enriched, err := Prepare(tolerated)
-	if err != nil {
-		t.Fatalf("officially tolerated member rejected: %v", err)
+	if !bytes.Equal(base.Canonical(), got.Canonical()) {
+		t.Fatalf("cross-branch fields changed official value: %s", got.Canonical())
 	}
-	var extra struct {
-		MaxFeePerBlobGas json.RawMessage `json:"maxFeePerBlobGas"`
-	}
-	if err := json.Unmarshal(enriched.Canonical(), &extra); err != nil {
-		t.Fatal(err)
-	}
-	if string(extra.MaxFeePerBlobGas) != `"0x0"` {
-		t.Fatalf("tolerated member lost from canonical value: %s", enriched.Canonical())
-	}
-	if _, err := Prepare(candidate.Canonical()); err != nil {
-		t.Fatalf("re-encoding canonical value failed: %v", err)
+	fields["type"] = json.RawMessage(`"0x3"`)
+	blob, _ := json.Marshal(fields)
+	if _, err := Prepare(blob); err == nil {
+		t.Fatal("blob branch accepted invalid official blob fields")
 	}
 }
-
-// TestPrepareMasksClosedObjectForeignMembers pins the closed-sub-object
-// contract: the official accessList item is a closed object
-// (additionalProperties:false), so an undeclared member is masked out of the
-// comparison key and the canonical value rather than silently merged into
-// either. The transaction keeps encoding: the item's official members
-// already validated through the typed branch.
-func TestPrepareMasksClosedObjectForeignMembers(t *testing.T) {
+func TestPrepareSeparatesClosedObjectUnknownMembers(t *testing.T) {
 	fields := recordedMainnetTransaction(t)
-	fields["accessList"] = json.RawMessage(`[{"address":"0x0000000000000000000000000000000000000001","storageKeys":[],"vendor":"0x1"}]`)
-	annotated, err := json.Marshal(fields)
+	fields["accessList"] = json.RawMessage(`[{"address":"0x0000000000000000000000000000000000000001","storageKeys":[],"vendor":{"debug":true}}]`)
+	raw, _ := json.Marshal(fields)
+	got, err := Prepare(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	candidate, err := Prepare(annotated)
-	if err != nil {
-		t.Fatalf("annotated transaction stopped encoding: %v", err)
+	if bytes.Contains(got.Canonical(), []byte(`"vendor"`)) {
+		t.Fatal("nested unknown entered official value")
 	}
-	encoded := candidate.Canonical()
-	for _, payload := range []json.RawMessage{annotated, encoded} {
-		key, err := wiremask.PruneMethod("eth_getTransactionByHash", payload)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if accessListHasMember(t, key, "vendor") {
-			t.Fatalf("closed-object foreign member reached the comparison key: %s", key)
-		}
-	}
-	var encodedFields struct {
-		AccessList []map[string]json.RawMessage `json:"accessList"`
-	}
-	if err := json.Unmarshal(encoded, &encodedFields); err != nil {
+	if _, err := Prepare(got.Canonical()); err != nil {
 		t.Fatal(err)
-	}
-	if len(encodedFields.AccessList) != 1 {
-		t.Fatalf("access list lost items: %s", encoded)
-	}
-	if _, exists := encodedFields.AccessList[0]["vendor"]; exists {
-		t.Fatalf("closed-object foreign member reached the canonical value: %s", encoded)
-	}
-}
-
-func accessListHasMember(t *testing.T, key string, member string) bool {
-	t.Helper()
-	var fields struct {
-		AccessList []map[string]json.RawMessage `json:"accessList"`
-	}
-	if err := json.Unmarshal([]byte(key), &fields); err != nil {
-		t.Fatal(err)
-	}
-	for _, item := range fields.AccessList {
-		if _, exists := item[member]; exists {
-			return true
-		}
-	}
-	return false
-}
-
-// TestPrepareTypePinsTheBranchAcrossForeignMembers pins the branch-selection
-// rule behind the union mask: each official branch constrains the type value
-// by pattern, so a type=0x2 response is parsed as a 1559 transaction even
-// when it carries other branches' members (the 4844 blob hash list and blob
-// fee here). Those members are officially tolerated extras: the union mask
-// keeps them in the comparison key, the typed branch does not express them,
-// and the merge backfills them into the canonical value.
-func TestPrepareTypePinsTheBranchAcrossForeignMembers(t *testing.T) {
-	fields := recordedMainnetTransaction(t)
-	blobHash := `"0x` + strings.Repeat("ab", 32) + `"`
-	fields["blobVersionedHashes"] = json.RawMessage(`[` + blobHash + `]`)
-	fields["maxFeePerBlobGas"] = json.RawMessage(`"0x10"`)
-	annotated, err := json.Marshal(fields)
-	if err != nil {
-		t.Fatal(err)
-	}
-	candidate, err := Prepare(annotated)
-	if err != nil {
-		t.Fatalf("cross-branch tolerated members rejected: %v", err)
-	}
-	encoded := candidate.Canonical()
-	var carried struct {
-		Type                string          `json:"type"`
-		BlobVersionedHashes json.RawMessage `json:"blobVersionedHashes"`
-		MaxFeePerBlobGas    json.RawMessage `json:"maxFeePerBlobGas"`
-	}
-	if err := json.Unmarshal(encoded, &carried); err != nil {
-		t.Fatal(err)
-	}
-	if carried.Type != "0x2" {
-		t.Fatalf("branch flipped: type=%s", carried.Type)
-	}
-	if string(carried.BlobVersionedHashes) != `[`+blobHash+`]` || string(carried.MaxFeePerBlobGas) != `"0x10"` {
-		t.Fatalf("tolerated members lost: %s", encoded)
 	}
 }

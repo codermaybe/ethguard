@@ -35,7 +35,12 @@ func lifecycleFleet(t *testing.T) *Client {
 			if full || ref != "latest" {
 				return nil, rpctest.RPCError(-32602, "unexpected anchor probe "+ref)
 			}
-			return &types.Header{Number: big.NewInt(16), Difficulty: new(big.Int), UncleHash: types.EmptyUncleHash, TxHash: types.EmptyTxsHash, ReceiptHash: types.EmptyReceiptsHash, GasLimit: 30_000_000}, nil
+			head := &types.Header{Number: big.NewInt(16), Difficulty: new(big.Int), UncleHash: types.EmptyUncleHash, TxHash: types.EmptyTxsHash, ReceiptHash: types.EmptyReceiptsHash, GasLimit: 30_000_000}
+			raw, err := head.MarshalJSON()
+			if err != nil {
+				return nil, err
+			}
+			return validClientHeader(t, raw), nil
 		})
 		cfg.Upstreams = append(cfg.Upstreams, config.Upstream{
 			ID:       fmt.Sprintf("node-%c", 'a'+i),

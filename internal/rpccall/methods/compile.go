@@ -88,7 +88,6 @@ func CompilePlan(spec MethodSpec) (adjudication.ReadPlan, error) {
 		Reference:        spec.Reference,
 		Pending:          spec.Pending,
 		Prepare:          spec.Prepare,
-		ProjectorID:      spec.ObservationProjectorID,
 	}
 	if spec.ProcessCanonical != nil {
 		plan.Canonical = &adjudication.CanonicalRead{Process: spec.ProcessCanonical, Resolver: adjudication.CanonicalStrict(spec.CompareKind)}

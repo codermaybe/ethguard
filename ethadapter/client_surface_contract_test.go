@@ -161,7 +161,7 @@ func TestIndependentHTTPStateAndContractMethodsUseNativeExecution(t *testing.T) 
 		node.Return(method, value)
 	}
 	node.Return("eth_syncing", false)
-	node.Return("eth_getBlockByNumber", contractBaseHeader())
+	node.Return("eth_getBlockByNumber", contractHeaderFields(t, contractBaseHeader()))
 	client := contractClient(t, node)
 	address, key := common.HexToAddress("0x99"), common.HexToHash("0x88")
 	msg := ethereum.CallMsg{To: &address, Data: []byte{1}}

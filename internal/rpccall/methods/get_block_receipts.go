@@ -11,7 +11,6 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 
 	receiptobject "github.com/codermaybe/ethguard/internal/ethobject/receipt"
-	"github.com/codermaybe/ethguard/internal/ethobject/wiremask"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -93,9 +92,8 @@ func getBlockReceiptsSpec() MethodSpec {
 		Prepare: func(ctx context.Context, req rpc.Request) (rpc.Request, error) {
 			return req, validateBlockReceiptsRequest(ctx, req)
 		},
-		ProcessCanonical:       processBlockReceipts,
-		Bind:                   bindReferenceReceipts,
-		ObservationProjectorID: ProjectorBlockReceipts,
+		ProcessCanonical: processBlockReceipts,
+		Bind:             bindReferenceReceipts,
 	}
 	spec.PrepareBounded = boundedValidation(spec.Prepare)
 	return spec
@@ -124,7 +122,7 @@ func processBlockReceipts(_ context.Context, req rpc.Request, value json.RawMess
 // the committed value's encoder owns any further shaping. A second
 // marshal here would be an independent owner that can only drift.
 func normalizeBlockReceiptList(value json.RawMessage) (string, error) {
-	return receiptobject.NormalizeBlock(value, wiremask.PruneMethod, MethodGetBlockReceipts)
+	return receiptobject.NormalizeBlock(value)
 }
 
 // validateBlockReceiptsRequest owns the local rejections the

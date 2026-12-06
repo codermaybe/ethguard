@@ -18,11 +18,11 @@ import (
 )
 
 type standardConsumerCase struct {
-	valid         json.RawMessage
-	invalid       json.RawMessage
-	request       rpc.Request
-	compatibility string
-	scope         string
+	valid   json.RawMessage
+	invalid json.RawMessage
+	request rpc.Request
+
+	scope string
 }
 
 // This inventory contains executable evidence, never copied schema rules.
@@ -58,21 +58,21 @@ func TestRegisteredStandardConsumption(t *testing.T) {
 	}
 	fixtures := map[string]standardConsumerCase{}
 	for _, method := range []string{MethodChainID, MethodGetBalance, MethodGetTransactionCount, MethodEstimateGas, MethodGasPrice, MethodMaxPriorityFeePerGas, MethodBlobBaseFee, MethodBlockNumber, MethodGetBlockTransactionCountByHash, MethodGetBlockTransactionCountByNumber} {
-		fixtures[method] = standardConsumerCase{valid: json.RawMessage(`"0XA"`), invalid: json.RawMessage(`"0x01"`), compatibility: codec.CompatWireHexCase, scope: "complete generated method root; method null/business policy retained"}
+		fixtures[method] = standardConsumerCase{valid: json.RawMessage(`"0xa"`), invalid: json.RawMessage(`"0x01"`), scope: "complete generated method root; method null/business policy retained"}
 	}
-	fixtures[MethodPeerCount] = standardConsumerCase{valid: json.RawMessage(`"0x000A"`), invalid: json.RawMessage(`"0XA"`), compatibility: codec.CompatPeerQuantityZeros, scope: "complete generated method root"}
-	fixtures[MethodNetVersion] = standardConsumerCase{valid: json.RawMessage(`"+0001"`), invalid: json.RawMessage(`"-1"`), compatibility: codec.CompatLegacyDecimal, scope: "complete generated method root"}
+	fixtures[MethodPeerCount] = standardConsumerCase{valid: json.RawMessage(`"0xa"`), invalid: json.RawMessage(`"0X1"`), scope: "complete generated method root"}
+	fixtures[MethodNetVersion] = standardConsumerCase{valid: json.RawMessage(`"1"`), invalid: json.RawMessage(`"-1"`), scope: "complete generated method root"}
 	fixtures[MethodListening] = standardConsumerCase{valid: json.RawMessage(`true`), invalid: json.RawMessage(`null`), scope: "complete generated method root"}
 	for _, method := range []string{MethodGetCode, MethodCall} {
-		fixtures[method] = standardConsumerCase{valid: json.RawMessage(`"0x00AB"`), invalid: json.RawMessage(`"0x0"`), compatibility: codec.CompatLowerPrefixHexCase, scope: "complete success result; call RPC errors remain a separate outcome contract"}
+		fixtures[method] = standardConsumerCase{valid: json.RawMessage(`"0x00ab"`), invalid: json.RawMessage(`"0x0"`), scope: "complete success result; call RPC errors remain a separate outcome contract"}
 	}
-	fixtures[MethodGetStorageAt] = standardConsumerCase{valid: json.RawMessage(`"0x` + strings.Repeat("AB", 32) + `"`), invalid: json.RawMessage(`"0x00"`), compatibility: codec.CompatLowerPrefixHexCase, scope: "complete generated DATA root plus 32-byte method bound"}
-	fixtures[MethodFeeHistory] = standardConsumerCase{request: rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(1), "latest", []float64{}}}, valid: json.RawMessage(`{"oldestBlock":"0X1","baseFeePerGas":["0X1","0x2"],"gasUsedRatio":[0.5],"reward":null}`), invalid: json.RawMessage(`{"oldestBlock":"0x1","baseFeePerGas":["0x1"],"gasUsedRatio":null}`), compatibility: "fee-history-members-v1; " + codec.CompatWireHexCase, scope: "complete generated root after optional-null/member compatibility; range/ratio rules additional"}
-	fixtures[MethodCreateAccessList] = standardConsumerCase{valid: json.RawMessage(`{"ACCESSLIST":[],"gasUsed":null,"error":null}`), invalid: json.RawMessage(`{"accessList":[],"gasUsed":"0x01"}`), compatibility: "access-list-members-v1; " + codec.CompatWireHexCase, scope: "complete generated root after field construction; accessList additionally required"}
-	fixtures[MethodSyncing] = standardConsumerCase{valid: json.RawMessage(`false`), invalid: json.RawMessage(`true`), compatibility: "syncing-object-projection-v1", scope: "complete generated method root"}
-	fixtures[MethodSimulateV1] = standardConsumerCase{valid: json.RawMessage(`[]`), invalid: json.RawMessage(`null`), compatibility: "simulate-result-projection-v1", scope: "complete generated method root; business execution is not inferred"}
-	log := json.RawMessage(`{"address":"0x` + strings.Repeat("a", 40) + `","topics":[],"data":"0x00AB","blockNumber":"0X1","transactionHash":"0x` + strings.Repeat("1", 64) + `","transactionIndex":"0x0","blockHash":"0x` + strings.Repeat("2", 64) + `","logIndex":"0x0","removed":false,"blockTimestamp":null}`)
-	fixtures[MethodGetLogs] = standardConsumerCase{request: rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{}}}, valid: append(append(json.RawMessage{'['}, log...), ']'), invalid: json.RawMessage(`[null]`), compatibility: "log-members-v1; " + codec.CompatWireHexCase, scope: "complete Log constructors and result array; method-required inclusion fields additional"}
+	fixtures[MethodGetStorageAt] = standardConsumerCase{valid: json.RawMessage(`"0x` + strings.Repeat("ab", 32) + `"`), invalid: json.RawMessage(`"0x00"`), scope: "complete generated DATA root plus 32-byte method bound"}
+	fixtures[MethodFeeHistory] = standardConsumerCase{request: rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(1), "latest", []float64{}}}, valid: json.RawMessage(`{"oldestBlock":"0x1","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[0.5]}`), invalid: json.RawMessage(`{"oldestBlock":"0x1","baseFeePerGas":["0x1"],"gasUsedRatio":null}`), scope: "complete generated root after concrete shape validation; range/ratio rules additional"}
+	fixtures[MethodCreateAccessList] = standardConsumerCase{valid: json.RawMessage(`{"accessList":[]}`), invalid: json.RawMessage(`{"accessList":[],"gasUsed":"0x01"}`), scope: "complete generated root after concrete shape validation; accessList additionally required"}
+	fixtures[MethodSyncing] = standardConsumerCase{valid: json.RawMessage(`false`), invalid: json.RawMessage(`true`), scope: "complete generated method root"}
+	fixtures[MethodSimulateV1] = standardConsumerCase{valid: json.RawMessage(`[]`), invalid: json.RawMessage(`null`), scope: "complete generated method root; business execution is not inferred"}
+	log := json.RawMessage(`{"address":"0x` + strings.Repeat("a", 40) + `","topics":[],"data":"0x00ab","blockNumber":"0x1","transactionHash":"0x` + strings.Repeat("1", 64) + `","transactionIndex":"0x0","blockHash":"0x` + strings.Repeat("2", 64) + `","logIndex":"0x0","removed":false}`)
+	fixtures[MethodGetLogs] = standardConsumerCase{request: rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{}}}, valid: append(append(json.RawMessage{'['}, log...), ']'), invalid: json.RawMessage(`[null]`), scope: "complete Log constructors and result array; method-required inclusion fields additional"}
 	for _, method := range []string{MethodGetBlockByHash, MethodGetBlockByNumber} {
 		valid := first(method)
 		var fields map[string]json.RawMessage
@@ -93,19 +93,19 @@ func TestRegisteredStandardConsumption(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		fixtures[method] = standardConsumerCase{request: rpc.Request{Method: method, Params: []any{reference, false}}, valid: valid, invalid: invalid, compatibility: "block-header-body-projection-v1", scope: "complete Block on full-object route; minimal reference reads and header-only reads retain separate explicit contracts"}
+		fixtures[method] = standardConsumerCase{request: rpc.Request{Method: method, Params: []any{reference, false}}, valid: valid, invalid: invalid, scope: "complete Block on full-object route; internal reference reads retain separate explicit contracts"}
 	}
 	tx := sampleResults(t, "block-receipt-tx", "tx-one")[0]
 	var txFields struct{ Hash, BlockHash, TransactionIndex string }
 	if err := json.Unmarshal(tx, &txFields); err != nil {
 		t.Fatal(err)
 	}
-	fixtures[MethodGetTransactionByHash] = standardConsumerCase{valid: tx, invalid: json.RawMessage(`{}`), request: rpc.Request{Method: MethodGetTransactionByHash, Params: []any{txFields.Hash}}, compatibility: "transaction-mask-and-hex-v1; pending timestamp derivation is admission-owned", scope: "complete generated root then payload/hash/request binding"}
-	fixtures[MethodGetTransactionByBlockHashAndIndex] = standardConsumerCase{valid: tx, invalid: json.RawMessage(`{}`), request: rpc.Request{Method: MethodGetTransactionByBlockHashAndIndex, Params: []any{txFields.BlockHash, txFields.TransactionIndex}}, compatibility: "transaction-mask-and-hex-v1", scope: "complete method root after shared transaction preparation; mined block/index binding"}
+	fixtures[MethodGetTransactionByHash] = standardConsumerCase{valid: tx, invalid: json.RawMessage(`{}`), request: rpc.Request{Method: MethodGetTransactionByHash, Params: []any{txFields.Hash}}, scope: "complete generated root then payload/hash/request binding"}
+	fixtures[MethodGetTransactionByBlockHashAndIndex] = standardConsumerCase{valid: tx, invalid: json.RawMessage(`{}`), request: rpc.Request{Method: MethodGetTransactionByBlockHashAndIndex, Params: []any{txFields.BlockHash, txFields.TransactionIndex}}, scope: "complete method root after shared transaction preparation; mined block/index binding"}
 	receipt := sampleReceipt(t)
-	fixtures[MethodGetTransactionReceipt] = standardConsumerCase{valid: receipt, invalid: json.RawMessage(`{}`), request: rpc.Request{Method: MethodGetTransactionReceipt, Params: []any{sampleReceiptHash(t)}}, compatibility: "receipt-members-v1 and log-members-v1", scope: "complete Receipt plus null root; bloom/inclusion/request bindings additional"}
+	fixtures[MethodGetTransactionReceipt] = standardConsumerCase{valid: receipt, invalid: json.RawMessage(`{}`), request: rpc.Request{Method: MethodGetTransactionReceipt, Params: []any{sampleReceiptHash(t)}}, scope: "complete Receipt plus null root; bloom/inclusion/request bindings additional"}
 	receipts := append(append(json.RawMessage{'['}, receipt...), ']')
-	fixtures[MethodGetBlockReceipts] = standardConsumerCase{valid: receipts, invalid: json.RawMessage(`[null]`), request: blockReceiptProcessingRequest(t, receipt), compatibility: "receipt-members-v1 and log-members-v1", scope: "complete per-receipt schemas and nullable array; ordering/block bindings additional"}
+	fixtures[MethodGetBlockReceipts] = standardConsumerCase{valid: receipts, invalid: json.RawMessage(`[null]`), request: blockReceiptProcessingRequest(t, receipt), scope: "complete per-receipt schemas and nullable array; ordering/block bindings additional"}
 	if len(fixtures) != len(Specs()) {
 		t.Fatalf("unregistered/untested contract: %d fixtures %d methods", len(fixtures), len(Specs()))
 	}
@@ -159,7 +159,7 @@ func TestRegisteredStandardConsumption(t *testing.T) {
 			if value, err := run(fixture.invalid); err == nil || len(value) != 0 {
 				t.Fatalf("invalid route produced a value: %s %v", value, err)
 			}
-			t.Logf("source=%s.result %s compatibility=%s scope=%s", registered.Method, identity, fixture.compatibility, fixture.scope)
+			t.Logf("source=%s.result %s scope=%s", registered.Method, identity, fixture.scope)
 		})
 	}
 }

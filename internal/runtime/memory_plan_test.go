@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/config"
-	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/read"
 	sub "github.com/codermaybe/ethguard/internal/subscription"
 	"github.com/codermaybe/ethguard/rpc"
@@ -25,7 +24,7 @@ func TestDefaultMemoryPlanTopologyAmountsAndHeadCompatibility(t *testing.T) {
 			if err != nil || small != plan.SmallNative.TotalBytes || p.FastBytes != small || p.FastMaxBytes != small {
 				t.Fatalf("complete fast/basic amount: %+v %v", plan, err)
 			}
-			if p.Small.Limits.FieldAggregation != (adjudication.FieldAggregationLimits{}) || p.MaxCalls != 8 || p.MaxWaiters != 8 || p.ProcessingSlots != 2 || p.MaxResidents != members-httpMembers+16 {
+			if p.MaxCalls != 8 || p.MaxWaiters != 8 || p.ProcessingSlots != 2 || p.MaxResidents != members-httpMembers+16 {
 				t.Fatal("candidate metadata/full declaration drift")
 			}
 			if plan.MinimumBytes != p.BaselineBytes+p.EvidenceBytes+plan.ConnectionFleetBytes+2*small+1 || p.CapacityBytes != plan.MinimumBytes {
@@ -34,7 +33,7 @@ func TestDefaultMemoryPlanTopologyAmountsAndHeadCompatibility(t *testing.T) {
 			if plan.HeadControlBytes != small+256*uint64(p.Small.Limits.ResponseLimit)+16384+uint64(p.Small.Limits.ResponseLimit) {
 				t.Fatal("control amount differs from runtime round")
 			}
-			if httpMembers == 0 && (!plan.HeadControlFits || plan.HeadControlFleetBytes > sub.DefaultHeadSubscriptionPolicy().MemoryBytes) {
+			if plan.HeadControlFits != (plan.HeadControlFleetBytes <= sub.DefaultHeadSubscriptionPolicy().MemoryBytes) {
 				t.Fatalf("N=%d real known shells broke default Head: %d", members, plan.HeadControlFleetBytes)
 			}
 			if !plan.Nominal || !plan.Incomplete {

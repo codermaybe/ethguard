@@ -43,10 +43,10 @@ func TestBlockReceiptAdmissionOrder(t *testing.T) {
 		{"shape-before-request", badRequest, json.RawMessage(`{}`), rpc.ErrMalformedResponse, "rpc: malformed response: block receipts must be an array"},
 		{"request-before-row", badRequest, json.RawMessage(`[null]`), rpc.ErrInvalidRequest, "rpc: invalid request: block reference must be a string or object"},
 		{"null-row", validRequest, json.RawMessage(`[null]`), rpc.ErrMalformedResponse, "rpc: malformed response: receipt 0: receipt: invalid payload"},
-		{"row-shape-before-binding", validRequest, blockReceiptArray(t, deleteField(t, foreign, "logs")), rpc.ErrMalformedResponse, "rpc: malformed response: receipt 0: receipt: logs must be an array"},
+		{"row-shape-before-binding", validRequest, blockReceiptArray(t, deleteField(t, foreign, "logs")), rpc.ErrMalformedResponse, "rpc: malformed response: receipt 0: receipt: response Receipt: missing required field logs"},
 		{"first-binding-before-second-shape", validRequest, blockReceiptArray(t, foreign, badLogs), rpc.ErrMalformedResponse, "rpc: malformed response: receipt 0 block hash does not match requested hash"},
 		{"second-binding", validRequest, blockReceiptArray(t, valid, foreign), rpc.ErrMalformedResponse, "rpc: malformed response: receipt 1 block hash does not match requested hash"},
-		{"second-shape", validRequest, blockReceiptArray(t, valid, badLogs), rpc.ErrMalformedResponse, "rpc: malformed response: receipt 1: receipt: logs must be an array"},
+		{"second-shape", validRequest, blockReceiptArray(t, valid, badLogs), rpc.ErrMalformedResponse, "rpc: malformed response: receipt 1: receipt: response Receipt: missing required field logs"},
 		{"height-binding", rpc.Request{Params: []any{"0x1"}}, blockReceiptArray(t, valid), rpc.ErrMalformedResponse, "rpc: malformed response: receipt 0 block number does not match requested number"},
 		{"zero-identity", validRequest, blockReceiptArray(t, replaceField(t, valid, "transactionHash", "0x"+strings.Repeat("00", 32))), rpc.ErrMalformedResponse, "rpc: malformed response: receipt 0: receipt: missing transaction or block hash"},
 	}

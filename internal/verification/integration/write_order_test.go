@@ -51,7 +51,7 @@ func TestSyncWriteDependencyCancellationEvidenceOrder(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				raw, hash := writeTxFixture(t)
 				receipt := syncReceiptFixture(t, hash, 17)
-				header, err := json.Marshal(referenceHeader(17, 0))
+				header, err := json.Marshal(wireHeader(referenceHeader(17, 0)))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -67,7 +67,11 @@ func TestSyncWriteDependencyCancellationEvidenceOrder(t *testing.T) {
 							return orderedWriteResponse(json.RawMessage(`"` + hash.Hex() + `"`))
 						case methods.MethodGetTransactionReceipt:
 							if i == 1 {
-								<-firstBound
+								select {
+								case <-firstBound:
+								case <-ctx.Done():
+									return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: ctx.Err()}}
+								}
 							}
 							return orderedWriteResponse(receipt)
 						case methods.MethodGetBlockByNumber:
@@ -119,7 +123,15 @@ func TestSyncWriteDependencyCancellationEvidenceOrder(t *testing.T) {
 						t.Errorf("sync result: receipt=%+v write=%+v err=%v", got, write, callErr)
 					}
 				}()
-				<-entered
+				select {
+				case <-entered:
+				case <-finished:
+					t.Fatal("sync call finished before entering the expected dependency")
+				case <-time.After(time.Second):
+					cancel()
+					<-finished
+					t.Fatal("receipt did not reach the expected dependency")
+				}
 				synctest.Wait()
 				select {
 				case <-finished:
@@ -232,7 +244,7 @@ func TestSyncWriteVirtualReceiptDeadline(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				raw, hash := writeTxFixture(t)
-				header, err := json.Marshal(referenceHeader(17, 0))
+				header, err := json.Marshal(wireHeader(referenceHeader(17, 0)))
 				if err != nil {
 					t.Fatal(err)
 				}

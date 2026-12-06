@@ -2,53 +2,23 @@
 package log
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"math/big"
 	"strings"
 
-	"github.com/codermaybe/ethguard/internal/jsonsafe"
+	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/protocol"
-	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
 // ValidateResponse validates a getLogs response and binds it to its request.
 func ValidateResponse(req rpc.Request, value json.RawMessage) error {
-	trimmed := bytes.TrimSpace(value)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return fmt.Errorf("logs: expected an array")
-	}
-	rows, err := jsonsafe.Parse(trimmed)
-	if err != nil {
-		return fmt.Errorf("log JSON: %w", err)
-	}
-	if rows.Kind() != '[' {
-		return fmt.Errorf("logs: expected an array")
-	}
-	if err := rows.Elements(func(i int, row jsonsafe.Value) error {
-		if err := Validate(row.Raw()); err != nil {
-			return fmt.Errorf("logs[%d]: %w", i, err)
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	binding, err := responseBinding(req)
+	logs, err := Decode(value)
 	if err != nil {
 		return err
 	}
-	if binding.hash == nil && binding.from == nil && binding.to == nil {
-		return nil
-	}
-	return rows.Elements(func(i int, row jsonsafe.Value) error {
-		fields, err := jsonsafe.ObjectFields(row.Raw())
-		if err != nil {
-			return fmt.Errorf("log %d is malformed: %w", i, err)
-		}
-		return binding.check(i, fields)
-	})
+	return bindValues(req, logs)
 }
 
 // ValidateRequestBinding ensures logs match the requested hash or block range.
@@ -61,11 +31,11 @@ func ValidateRequestBinding(req rpc.Request, rows []json.RawMessage) error {
 		return nil
 	}
 	for i, row := range rows {
-		obj, err := jsonsafe.ObjectFields(row)
-		if err != nil && binding.hash == nil {
-			return fmt.Errorf("log %d is malformed: %w", i, err)
+		value, err := EncodeOne(row)
+		if err != nil {
+			return fmt.Errorf("log %d: %w", i, err)
 		}
-		if err := binding.check(i, obj); err != nil {
+		if err := binding.checkValue(i, value); err != nil {
 			return err
 		}
 	}
@@ -114,10 +84,9 @@ func responseBinding(req rpc.Request) (logBinding, error) {
 	return binding, nil
 }
 
-func (b logBinding) check(i int, obj map[string]json.RawMessage) error {
+func (b logBinding) checkValue(i int, value ethapi.Log) error {
 	if b.hash != nil {
-		var got protocol.Hash
-		if err := json.Unmarshal(obj["blockHash"], &got); err != nil || got != *b.hash {
+		if value.BlockHash == nil || protocol.HexToHash(string(*value.BlockHash)) != *b.hash {
 			return fmt.Errorf("log %d blockHash does not match requested blockHash", i)
 		}
 		return nil
@@ -125,15 +94,14 @@ func (b logBinding) check(i int, obj map[string]json.RawMessage) error {
 	if b.from == nil && b.to == nil {
 		return nil
 	}
-	block, err := codec.NormalizeWireQuantity(obj["blockNumber"])
-	if err != nil {
-		return fmt.Errorf("log %d blockNumber: %w", i, err)
+	if value.BlockNumber == nil {
+		return fmt.Errorf("log %d missing blockNumber", i)
 	}
-	value, ok := new(big.Int).SetString(block, 10)
-	if !ok || !value.IsUint64() {
+	number, ok := new(big.Int).SetString(string(*value.BlockNumber)[2:], 16)
+	if !ok || !number.IsUint64() {
 		return fmt.Errorf("log %d blockNumber is out of range", i)
 	}
-	height := value.Uint64()
+	height := number.Uint64()
 	if b.from != nil && height < *b.from || b.to != nil && height > *b.to {
 		return fmt.Errorf("log %d blockNumber is outside requested range", i)
 	}

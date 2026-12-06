@@ -47,10 +47,12 @@ func TestCanonicalReceiptLogTimestampThroughAdapter(t *testing.T) {
 		raw     json.RawMessage
 		want    uint64
 		encoded string
+		valid   bool
 	}{
-		{"present", json.RawMessage(`"0xAB"`), 171, `"blockTimestamp":"0xab"`},
-		{"missing", nil, 0, ""},
-		{"null", json.RawMessage(`null`), 0, ""},
+		{"present", json.RawMessage(`"\u0030xab"`), 171, `"blockTimestamp":"0xab"`, true},
+		{"missing", nil, 0, "", true},
+		{"null", json.RawMessage(`null`), 0, "", false},
+		{"nonofficial-quantity", json.RawMessage(`"0xAB"`), 0, "", false},
 	} {
 		t.Run(timestamp.name, func(t *testing.T) {
 			client, nodes := fleet(t, 3)
@@ -62,6 +64,16 @@ func TestCanonicalReceiptLogTimestampThroughAdapter(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			result, _, err := client.TransactionReceipt(ctx, hash)
+			if !timestamp.valid {
+				if result != nil || !errors.Is(err, rpc.ErrMalformedResponse) {
+					t.Fatalf("invalid timestamp admitted: result=%+v err=%v", result, err)
+				}
+				decision, callErr := callDecision(client.Call(ctx, methods.MethodGetTransactionReceipt, string(hash)))
+				if !errors.Is(callErr, rpc.ErrMalformedResponse) || decision.Status != rpc.Unknown || len(decision.Support) != 0 || decision.Extensions != nil {
+					t.Fatalf("invalid timestamp contributed to decision: %+v %v", decision, callErr)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -106,26 +118,16 @@ func TestCanonicalReceiptTimestampDisagreementIsConflict(t *testing.T) {
 	if !errors.Is(err, rpc.ErrConflict) || decision.Status != rpc.Unknown || len(decision.Support) != 1 || len(decision.Reject) != 1 {
 		t.Fatalf("decision = %+v err %v", decision, err)
 	}
-	// Core disagreement remains a business conflict with both candidate groups.
-	// Default diagnostics retain bounded extensions, not full Core spelling
-	// trees. The explicit internal diagnostic route has separate coverage.
+	// Core disagreement retains the official candidate and source facts;
+	// unsuccessful adjudication cannot deliver unknown fields.
 	if decision.Value != nil {
 		t.Fatalf("failed aggregation carries %s", decision.Value)
 	}
 	if len(decision.Adjudication.Candidates) != 2 || len(decision.Sources) != 2 {
 		t.Fatalf("Core disagreement lost source evidence: %+v", decision)
 	}
-	if decision.Diagnostics != nil {
-		for _, conflict := range decision.Diagnostics.Conflicts {
-			if conflict.Path == "/logs/0/blockTimestamp" {
-				t.Fatal("default diagnostics retained full Core conflict")
-			}
-		}
-		for _, residual := range decision.Diagnostics.Residuals {
-			if residual.Path == "/logs/0/blockTimestamp" {
-				t.Fatal("default diagnostics retained full Core residual")
-			}
-		}
+	if decision.Extensions != nil {
+		t.Fatal("failed aggregation delivered unknown fields")
 	}
 }
 
@@ -169,7 +171,7 @@ func TestCanonicalBlockReceiptsThroughAdapter(t *testing.T) {
 	// a third lowercase source would let early success bypass the uppercase one.
 	client, nodes := fleet(t, 2)
 	hash := ethapi.Hash("0x" + strings.Repeat("ab", 32))
-	raw := receiptLogField(t, receiptAtReference(t, fixtureReceipt(t, hash, 16)), "blockTimestamp", json.RawMessage(`"0xAB"`))
+	raw := receiptLogField(t, receiptAtReference(t, fixtureReceipt(t, hash, 16)), "blockTimestamp", json.RawMessage(`"0xab"`))
 	for i, node := range nodes {
 		var obj map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &obj); err != nil {

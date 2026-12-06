@@ -141,7 +141,7 @@ func TestCandidateBindingErrorOrderPreserved(t *testing.T) {
 	if err := candidate.AdmitByHash(rpc.Request{Params: []any{"nothex"}}); !errors.Is(err, rpc.ErrInvalidRequest) || errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("request error must outrank the payload verdict: %v", err)
 	}
-	if err := candidate.AdmitByHash(rpc.Request{Params: []any{"0x" + strings.Repeat("11", 32)}}); !errors.Is(err, rpc.ErrMalformedResponse) || !strings.Contains(err.Error(), "hash does not match signed payload") {
+	if err := candidate.AdmitByHash(rpc.Request{Params: []any{"0x" + strings.Repeat("11", 32)}}); !errors.Is(err, rpc.ErrMalformedResponse) || !strings.Contains(err.Error(), "disagrees with computed transaction hash") {
 		t.Fatalf("forged payload was not rejected: %v", err)
 	}
 	_, err = Prepare(json.RawMessage(`{"type":"0x7f"}`))

@@ -163,7 +163,7 @@ func processingHeader(t *testing.T) (*types.Header, json.RawMessage) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return h, raw
+	return h, processingHeaderWire(t, raw)
 }
 func TestProcessingHTTPD1UncleFeeAndLogsDependencies(t *testing.T) {
 	for _, kind := range []string{"uncle", "fee", "logs"} {
@@ -201,7 +201,7 @@ func TestProcessingHTTPD1UncleFeeAndLogsDependencies(t *testing.T) {
 					t.Fatal(err)
 				}
 				var obj map[string]json.RawMessage
-				if err = json.Unmarshal(header, &obj); err != nil {
+				if err = json.Unmarshal(processingHeaderWire(t, header), &obj); err != nil {
 					t.Fatal(err)
 				}
 				obj["size"], _ = json.Marshal(fmt.Sprintf("0x%x", types.NewBlockWithHeader(head).Size()))
@@ -211,7 +211,7 @@ func TestProcessingHTTPD1UncleFeeAndLogsDependencies(t *testing.T) {
 				method = methods.MethodGetBlockByHash
 				params = []any{head.Hash().Hex(), true}
 				node.Return(method, json.RawMessage(raw))
-				node.Handle("eth_getUncleByBlockHashAndIndex", dependency(u))
+				node.Handle("eth_getUncleByBlockHashAndIndex", dependency(processingHeaderWire(t, u)))
 			case "fee":
 				method = methods.MethodFeeHistory
 				params = []any{uint64(1), "latest", []float64{}}
@@ -251,4 +251,24 @@ func TestProcessingHTTPD1UncleFeeAndLogsDependencies(t *testing.T) {
 			}
 		})
 	}
+}
+
+// processingHeaderWire renders a synthetic header with optional absent fork
+// fields omitted. Production admission never repairs a provider's null fields.
+func processingHeaderWire(t *testing.T, raw json.RawMessage) json.RawMessage {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range fields {
+		if string(value) == "null" {
+			delete(fields, key)
+		}
+	}
+	out, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }

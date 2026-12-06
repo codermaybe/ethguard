@@ -91,6 +91,15 @@ func TestGeneratedOutputsRejectEquivalentTargets(t *testing.T) {
 	if err != nil || !same {
 		t.Fatalf("same inode: %v %v", same, err)
 	}
+	files := map[string]string{target: "typed", filepath.Join(dir, "readers.gen.go"): "readers"}
+	for _, path := range []string{target, alias, filepath.Join(dir, ".", "readers.gen.go")} {
+		if err := addGeneratedOutput(files, path, "audit"); err == nil {
+			t.Fatalf("overlapping generated target accepted: %s", path)
+		}
+	}
+	if len(files) != 2 || files[target] != "typed" {
+		t.Fatal("rejected output replaced a staged source")
+	}
 }
 
 func TestCompilerRequiresManifestExtractionScope(t *testing.T) {

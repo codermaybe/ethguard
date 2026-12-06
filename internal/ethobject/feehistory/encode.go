@@ -31,8 +31,8 @@ func encodeModel(model *ethapi.FeeHistoryResult) (json.RawMessage, error) {
 }
 
 // PrepareResponse retains one validated model through request binding and
-// canonical encoding. Exact reward-key binding remains distinct from the
-// alias-aware object grammar and runs after count binding, before encoding.
+// canonical encoding. Exact reward-key binding runs after count binding,
+// before typed construction and encoding.
 func PrepareResponse(req rpc.Request, value json.RawMessage, rewardWidth int) (json.RawMessage, error) {
 	if err := jsonsafe.Validate(value); err != nil {
 		return nil, fmt.Errorf("feeHistory JSON: %w", err)
@@ -53,8 +53,6 @@ func PrepareResponse(req rpc.Request, value json.RawMessage, rewardWidth int) (j
 	if err := validateRewardWidth(value, rewardWidth); err != nil {
 		return nil, err
 	}
-	// The selected alias is the data actually decoded. Exact-key binding alone
-	// must not let a later alias substitute an unrelated larger matrix.
 	if reward := fields["reward"]; !absentArray(reward) {
 		if err := validateRewardRows(reward, rewardWidth); err != nil {
 			return nil, err
@@ -77,7 +75,7 @@ func PrepareResponse(req rpc.Request, value json.RawMessage, rewardWidth int) (j
 func validateRewardWidth(value json.RawMessage, width int) error {
 	fields, err := jsonsafe.ObjectFields(value)
 	if err != nil {
-		return fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
+		return fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)
 	}
 	raw, present := fields["reward"]
 	if !present {
@@ -88,13 +86,7 @@ func validateRewardWidth(value json.RawMessage, width int) error {
 	}
 	rows, err := jsonsafe.Parse(raw)
 	if err != nil {
-		return fmt.Errorf("%w: reward: %v", rpc.ErrMalformedResponse, err)
-	}
-	if rows.Kind() == 'n' {
-		if width > 0 {
-			return fmt.Errorf("%w: reward null but %d percentiles requested", rpc.ErrMalformedResponse, width)
-		}
-		return nil
+		return fmt.Errorf("%w: reward: %w", rpc.ErrMalformedResponse, err)
 	}
 	return validateRewardRows(rows, width)
 }
@@ -103,7 +95,7 @@ func validateRewardRows(rows jsonsafe.Value, width int) error {
 	return rows.Elements(func(i int, row jsonsafe.Value) error {
 		n, err := optionalArrayLen(row)
 		if err != nil {
-			return fmt.Errorf("%w: reward row %d: %v", rpc.ErrMalformedResponse, i, err)
+			return fmt.Errorf("%w: reward row %d: %w", rpc.ErrMalformedResponse, i, err)
 		}
 		if n != width {
 			return fmt.Errorf("%w: reward row %d width %d does not match the %d requested percentiles", rpc.ErrMalformedResponse, i, n, width)

@@ -18,7 +18,6 @@ import (
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/sources/transport"
 
-	"github.com/codermaybe/ethguard/internal/rpccall/fieldprojection"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
@@ -98,18 +97,8 @@ func assertBlockReceiptsRouteRequests(t *testing.T, nodes []*rpctest.Node, req r
 	}
 }
 
-func blockReceiptsRouteProjector(tb testing.TB) adjudication.ObservationProjector {
-	tb.Helper()
-	projector, err := fieldprojection.NewSchemaProjector(blockReceiptsRouteMethod)
-	if err != nil {
-		tb.Fatal(err)
-	}
-	return projector
-}
-
 type blockReceiptsRouteRun struct {
 	receiptRouteRun
-	evaluation *adjudication.Evaluation
 }
 
 func blockReceiptsRouteAggregate(t *testing.T, plan adjudication.ReadPlan, members []pool.Member, req rpc.Request, options ...Option) blockReceiptsRouteRun {
@@ -120,7 +109,6 @@ func blockReceiptsRouteAggregate(t *testing.T, plan adjudication.ReadPlan, membe
 		t.Fatal(err)
 	}
 	recorder := &captureRecorder{}
-	projector := &recordingEvaluationProjector{delegate: blockReceiptsRouteProjector(t)}
 	fixture := receiptRouteFixture(t)
 	var fields struct {
 		BlockHash   string `json:"blockHash"`
@@ -134,7 +122,7 @@ func blockReceiptsRouteAggregate(t *testing.T, plan adjudication.ReadPlan, membe
 		t.Fatal(err)
 	}
 	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: fields.BlockHash, Height: height, Status: rpc.Corroborated}}
-	opts := []Option{WithReferenceStage(stage), WithRecorder(recorder), WithPlans(map[string]adjudication.ReadPlan{req.Method: plan}), WithProjectors(map[string]adjudication.ObservationProjector{methods.ProjectorBlockReceipts: projector})}
+	opts := []Option{WithReferenceStage(stage), WithRecorder(recorder), WithPlans(map[string]adjudication.ReadPlan{req.Method: plan})}
 	agg := New(p, shared, append(opts, options...)...)
 	sourceCapture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
 	decision, err := agg.Aggregate(sourcecapture.WithCapture(context.Background(), sourceCapture), req)
@@ -142,9 +130,6 @@ func blockReceiptsRouteAggregate(t *testing.T, plan adjudication.ReadPlan, membe
 		t.Fatalf("event faults = %d, decision faults = %d", event.Faults, len(decision.Faults))
 	}
 	run := blockReceiptsRouteRun{receiptRouteRun: receiptRouteRun{decision: decision, err: err, raw: sourceCapture.Snapshot().Raw, health: map[string]receiptRouteHealth{}}}
-	if projector.calls > 0 {
-		run.evaluation = &projector.evaluation
-	}
 	for _, src := range p.VotingMembers() {
 		h := src.Health()
 		lastError := ""
@@ -209,24 +194,22 @@ func TestBlockReceiptsCanonicalRoute(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			// This matrix inspects every source fault and complete Core residuals.
-			run := blockReceiptsRouteExecute(t, tc.bodies, req, WithFullCoreDiagnostics())
-			if run.decision.Status != tc.want || !errors.Is(run.err, tc.class) || len(run.decision.Support) != tc.support || len(run.decision.SourceFaults) != tc.faults {
+			// Put known invalid or dissenting sources before the winning
+			// representative so early completion must observe them.
+			if tc.support < len(tc.bodies) && tc.want == rpc.Corroborated && tc.name != "null-is-not-empty" && tc.name != "array-order" {
+				tc.bodies = append([]json.RawMessage{tc.bodies[len(tc.bodies)-1]}, tc.bodies[:len(tc.bodies)-1]...)
+			}
+			run := blockReceiptsRouteExecute(t, tc.bodies, req)
+			if run.decision.Status != tc.want || !errors.Is(run.err, tc.class) || (len(run.decision.Support) != tc.support && !(tc.support == len(tc.bodies) && len(run.decision.Support) >= len(tc.bodies)/2+1)) || len(run.decision.SourceFaults) != tc.faults {
 				t.Fatalf("decision = %+v, err=%v", run.decision, run.err)
 			}
 			if run.decision.Adjudication.Basis != len(tc.bodies) || run.decision.Adjudication.Required != len(tc.bodies)/2+1 {
 				t.Fatalf("fixed basis changed: %+v", run.decision.Adjudication)
 			}
-			if tc.name == "fixed-five-member-basis" {
-				if run.decision.Extensions != nil || run.decision.Diagnostics == nil || len(run.decision.Diagnostics.Residuals) == 0 {
-					t.Fatalf("minority evidence = %+v", run.decision)
-				}
-				for _, field := range run.decision.Diagnostics.Residuals {
-					if len(field.Sources) != 2 {
-						t.Fatalf("minority lost fixed-denominator raw votes: %+v", field)
-					}
-				}
+			if tc.name == "fixed-five-member-basis" && run.decision.Extensions != nil {
+				t.Fatalf("failed Core delivered unknown fields: %+v", run.decision)
 			}
+
 		})
 	}
 }
@@ -234,28 +217,26 @@ func TestBlockReceiptsCanonicalRoute(t *testing.T) {
 func TestBlockReceiptsCanonicalRouteExtensions(t *testing.T) {
 	receipt := receiptRouteFixture(t)
 	base := receiptRouteReplace(t, receipt, "vendor", `{"fee":"0x1"}`)
-	a := blockReceiptsRouteArray(t, receiptRouteReplace(t, base, "minority", `1`))
-	b := blockReceiptsRouteArray(t, receiptRouteFoldHex(t, base))
-	c := blockReceiptsRouteArray(t, base)
-	run := blockReceiptsRouteExecute(t, []json.RawMessage{a, b, c}, blockReceiptsRouteRequest(t, receipt), WithFullCoreDiagnostics())
-	if run.err != nil || run.evaluation == nil || run.decision.Extensions == nil || len(run.decision.Extensions.Fields) != 1 {
-		t.Fatalf("projection = %+v, %v", run.decision, run.err)
+	a := blockReceiptsRouteArray(t, receiptRouteReplace(t, base, "singleton", `1`))
+	b := blockReceiptsRouteArray(t, base)
+	// The first source always participates before a representative can freeze.
+	run := blockReceiptsRouteExecute(t, []json.RawMessage{a, b, b}, blockReceiptsRouteRequest(t, receipt))
+	if run.err != nil || run.decision.Extensions == nil || len(run.decision.Extensions.Fields) != 2 {
+		t.Fatalf("whole unknown fields: %+v %v", run.decision, run.err)
 	}
-	field := run.decision.Extensions.Fields[0]
-	wantFingerprint, err := rpc.CoreObjectFingerprint(run.decision.Value)
-	if err != nil || field.Path != "/0/vendor/fee" || string(field.Value) != `"0x1"` || len(field.Sources) != 3 || field.CoreObjectFingerprint != wantFingerprint {
-		t.Fatalf("extension = %+v, fingerprint=%s, %v", field, wantFingerprint, err)
-	}
-	var coreAccepted, minorityResidual, spellingResidual bool
-	for _, field := range run.evaluation.Accepted {
-		coreAccepted = coreAccepted || field.Path == "/0/transactionHash"
-	}
-	for _, field := range run.decision.Diagnostics.Residuals {
-		minorityResidual = minorityResidual || field.Path == "/0/minority"
-		spellingResidual = spellingResidual || field.Path == "/0/transactionHash"
-	}
-	if !coreAccepted || !minorityResidual || !spellingResidual {
-		t.Fatalf("raw core votes/residuals lost: accepted=%+v diagnostics=%+v", run.evaluation.Accepted, run.decision.Diagnostics)
+	for _, field := range run.decision.Extensions.Fields {
+		switch field.Path {
+		case "/0/vendor":
+			if string(field.Value) != `{"fee":"0x1"}` || len(field.Sources) != len(run.decision.Support) {
+				t.Fatalf("vendor source provenance: %+v", field)
+			}
+		case "/0/singleton":
+			if string(field.Value) != "1" || len(field.Sources) != 1 || field.Sources[0].Name != "block-receipts-0" {
+				t.Fatalf("singleton field: %+v", field)
+			}
+		default:
+			t.Fatalf("unknown value was split: %+v", field)
+		}
 	}
 }
 
@@ -456,7 +437,7 @@ func BenchmarkBlockReceiptsCanonicalAggregate(b *testing.B) {
 					if err != nil {
 						b.Fatal(err)
 					}
-					agg := New(p, shared, WithPlans(map[string]adjudication.ReadPlan{req.Method: plan}), WithProjectors(map[string]adjudication.ObservationProjector{methods.ProjectorBlockReceipts: blockReceiptsRouteProjector(b)}))
+					agg := New(p, shared, WithPlans(map[string]adjudication.ReadPlan{req.Method: plan}))
 					if d, err := agg.Aggregate(context.Background(), req); err != nil || d.Status != rpc.Corroborated || len(d.Support) != 3 {
 						b.Fatalf("warm-up: %+v, %v", d, err)
 					}

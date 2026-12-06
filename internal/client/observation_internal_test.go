@@ -192,7 +192,7 @@ func TestObservationSyncBetweenRoundsOwnsOnlyResidentAndEvidence(t *testing.T) {
 	defer tick.Stop()
 	for {
 		u := c.runtime.MemoryUsage()
-		if fullDiagnosticsBusinessCount(nodes[0], methods.MethodGetTransactionReceipt) == 1 && u.ActiveBytes == 0 && u.ObservedRoots == 1 {
+		if extensionMemoryBusinessCount(nodes[0], methods.MethodGetTransactionReceipt) == 1 && u.ActiveBytes == 0 && u.ObservedRoots == 1 {
 			if u.ResidentBytes == 0 || u.EvidenceActiveBytes == 0 || u.Entries != 0 {
 				t.Fatalf("poll interval ownership: %+v", u)
 			}

@@ -59,11 +59,10 @@ func eventBenchResolution(b *testing.B, sources []*pool.Source) (adjudication.Re
 		b.Fatalf("verdicts = %d, want one per source", len(outcome.Verdicts))
 	}
 	decision := rpc.Decision{
-		Status:      rpc.Corroborated,
-		Value:       json.RawMessage(`"0x64"`),
-		Support:     []rpc.SourceRef{{Name: sources[0].Name(), ID: sources[0].ID()}, {Name: sources[1].Name(), ID: sources[1].ID()}, {Name: sources[2].Name(), ID: sources[2].ID()}},
-		Reference:   &rpc.ReferenceEvidence{Hash: "0x1111111111111111111111111111111111111111111111111111111111111111", Status: rpc.Corroborated},
-		Diagnostics: &rpc.FieldDiagnostics{},
+		Status:    rpc.Corroborated,
+		Value:     json.RawMessage(`"0x64"`),
+		Support:   []rpc.SourceRef{{Name: sources[0].Name(), ID: sources[0].ID()}, {Name: sources[1].Name(), ID: sources[1].ID()}, {Name: sources[2].Name(), ID: sources[2].ID()}},
+		Reference: &rpc.ReferenceEvidence{Hash: "0x1111111111111111111111111111111111111111111111111111111111111111", Status: rpc.Corroborated},
 	}
 	return policy, decision, emissions, outcome.Verdicts
 }

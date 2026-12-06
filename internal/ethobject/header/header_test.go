@@ -21,6 +21,19 @@ func testHeader(t *testing.T) json.RawMessage {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"baseFeePerGas", "withdrawalsRoot", "blobGasUsed", "excessBlobGas", "parentBeaconBlockRoot", "requestsHash", "blockAccessListHash", "slotNumber"} {
+		if string(fields[name]) == "null" {
+			delete(fields, name)
+		}
+	}
+	raw, err = json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return raw
 }
 
@@ -90,11 +103,11 @@ func TestNormalizeRejectsMinimalReferenceAndMissingDifficulty(t *testing.T) {
 	}
 }
 
-func TestNormalizeOptionalNullPolicyDoesNotHideMalformedValues(t *testing.T) {
-	raw := testHeader(t) // Actual geth MarshalJSON includes all eight nulls.
+func TestNormalizeOptionalFieldsRejectNullAndMalformedValues(t *testing.T) {
+	raw := testHeader(t)
 	canonical, err := Normalize(raw)
 	if err != nil {
-		t.Fatalf("native pre-fork geth header rejected: %v", err)
+		t.Fatalf("valid pre-fork header rejected: %v", err)
 	}
 	var canonicalFields map[string]json.RawMessage
 	_ = json.Unmarshal(canonical, &canonicalFields)
@@ -105,10 +118,12 @@ func TestNormalizeOptionalNullPolicyDoesNotHideMalformedValues(t *testing.T) {
 		t.Run(field, func(t *testing.T) {
 			var fields map[string]json.RawMessage
 			_ = json.Unmarshal(raw, &fields)
-			fields[field] = json.RawMessage(`"garbage"`)
-			malformed, _ := json.Marshal(fields)
-			if _, err := Normalize(malformed); err == nil {
-				t.Fatal("malformed optional value accepted")
+			for _, invalid := range []string{`"garbage"`, `null`} {
+				fields[field] = json.RawMessage(invalid)
+				malformed, _ := json.Marshal(fields)
+				if _, err := Normalize(malformed); err == nil {
+					t.Fatalf("invalid optional value %s accepted", invalid)
+				}
 			}
 		})
 	}
@@ -137,6 +152,9 @@ func TestNormalizeJSONEscapesAndCanonicalScalarsBeforeGethBridge(t *testing.T) {
 		fields[name], _ = json.Marshal(value)
 	}
 	noncanonical, _ := json.Marshal(fields)
+	if _, err := Normalize(noncanonical); err == nil {
+		t.Fatal("uppercase quantity repaired")
+	}
 	fields["difficulty"] = json.RawMessage(`"0x01"`)
 	leadingZero, _ := json.Marshal(fields)
 	if _, err := Normalize(leadingZero); err == nil {
@@ -147,7 +165,6 @@ func TestNormalizeJSONEscapesAndCanonicalScalarsBeforeGethBridge(t *testing.T) {
 		raw  json.RawMessage
 	}{
 		{"escaped hexadecimal strings", json.RawMessage(strings.ReplaceAll(string(raw), `"0x`, `"\u0030x`))},
-		{"source case quantities", noncanonical},
 	}
 	for _, tc := range variants {
 		t.Run(tc.name, func(t *testing.T) {

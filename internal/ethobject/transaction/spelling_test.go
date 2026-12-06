@@ -29,7 +29,7 @@ func TestTypedSignatureByteCompatibilityReachesPayloadBridge(t *testing.T) {
 	if err := json.Unmarshal(fields["hash"], &requestedHash); err != nil {
 		t.Fatal(err)
 	}
-	for _, value := range []string{`"0x00"`, `"0X00"`} {
+	for _, value := range []string{`"0x00"`} {
 		t.Run(value, func(t *testing.T) {
 			fields["v"], fields["yParity"] = json.RawMessage(value), json.RawMessage(value)
 			raw, err := json.Marshal(fields)
@@ -98,7 +98,7 @@ func TestPublicTransactionInBlockRetainsSenderCaseCompatibility(t *testing.T) {
 	if err := json.Unmarshal(fields["blockHash"], &blockHash); err != nil {
 		t.Fatal(err)
 	}
-	fields["from"] = json.RawMessage(strings.ToUpper(string(fields["from"])))
+	fields["from"] = json.RawMessage(strings.Replace(strings.ToUpper(string(fields["from"])), "0X", "0x", 1))
 	raw, err := json.Marshal(fields)
 	if err != nil {
 		t.Fatal(err)

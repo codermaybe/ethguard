@@ -121,7 +121,7 @@ func TestAccessListValueValidationSchemaMutationsReachConsumer(t *testing.T) {
 		name, pointer, value, input string
 		valid                       bool
 	}{
-		{"baseline", "", "", `{"ACCESSLIST":[],"vendor":1,"error":null,"gasUsed":null}`, true},
+		{"baseline", "", "", `{"accessList":[],"vendor":1}`, true},
 		{"root-not", "not", `{"required":["accessList","gasUsed"]}`, `{"accessList":[],"gasUsed":"0x1"}`, false},
 		{"array-max", "properties/accessList/maxItems", `0`, `{"accessList":[{"address":"0x0000000000000000000000000000000000000001","storageKeys":[]}]}`, false},
 		{"nested-max", "properties/accessList/items/properties/storageKeys/maxItems", `0`, `{"accessList":[{"address":"0x0000000000000000000000000000000000000001","storageKeys":["0x0000000000000000000000000000000000000000000000000000000000000001"]}]}`, false},
@@ -209,17 +209,7 @@ func TestAccessListRequiredMutationChangesValueAndConsumerContract(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := runValueGeneratedTests(t, reg, map[string]*ref{"eth_createAccessList": r}, valueRequiredMutationTest, false)
-	// Making a field required changes its Go shape, so the old preparation
-	// cannot silently keep omitting it. It must be updated consciously.
-	copyInternalSource(t, dir, "ethobject/accesslist/encode.go")
-	cmd := exec.CommandContext(t.Context(), "go", "test", "./internal/ethobject/accesslist")
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOWORK=off", "GOTOOLCHAIN=local", "GOPROXY=off")
-	output, err := cmd.CombinedOutput()
-	if err == nil || !bytes.Contains(output, []byte("cannot use &gas")) || !bytes.Contains(output, []byte("ethapi.Quantity")) {
-		t.Fatalf("required field did not guard consumer migration: %v\n%s", err, output)
-	}
+	runValueGeneratedTests(t, reg, map[string]*ref{"eth_createAccessList": r}, valueRequiredMutationTest, true)
 }
 
 func runValueGeneratedTests(t *testing.T, reg *registry, roots map[string]*ref, tests string, consumer bool) string {
@@ -246,6 +236,7 @@ func runValueGeneratedTests(t *testing.T, reg *registry, roots map[string]*ref, 
 	if err := emit(reg, "value-test", roots, target); err != nil {
 		t.Fatal(err)
 	}
+	emitResponseFixture(t, reg, roots, "value-test", dir)
 	first, err := os.ReadFile(target)
 	if err != nil {
 		t.Fatal(err)
@@ -357,6 +348,7 @@ import (
  "encoding/json"
  "testing"
  "github.com/codermaybe/ethguard/ethapi"
+ "github.com/codermaybe/ethguard/internal/ethobject/accesslist"
 )
 func TestRequiredValue(t *testing.T) {
  for _, tc:=range []struct{quantity ethapi.Quantity; valid bool}{{"",false},{"0x0",true},{"0x01",false}} {
@@ -367,5 +359,9 @@ func TestRequiredValue(t *testing.T) {
   if (parseErr==nil)!=tc.valid || (valueErr==nil)!=tc.valid{t.Fatalf("constructor=%v value=%v want-valid=%v",parseErr,valueErr,tc.valid)}
  }
  if _,err:=ethapi.NewCreateAccessListResult(json.RawMessage("{}"));err==nil{t.Fatal("new required member was ignored")}
+ for _,tc:=range []struct{raw string; valid bool}{{"{\"accessList\":[]}",false},{"{\"accessList\":[],\"gasUsed\":\"0x0\"}",true},{"{\"accessList\":[],\"gasUsed\":\"0x01\"}",false}} {
+  _,err:=accesslist.Encode(json.RawMessage(tc.raw))
+  if (err==nil)!=tc.valid{t.Fatalf("consumer raw=%s err=%v want-valid=%v",tc.raw,err,tc.valid)}
+ }
 }
 `

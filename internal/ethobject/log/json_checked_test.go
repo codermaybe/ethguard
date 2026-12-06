@@ -4,37 +4,34 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/codermaybe/ethguard/internal/jsonsafe"
 )
 
-func TestJSONCheckedLogPreservesAdmissionAndAliasStages(t *testing.T) {
-	for _, text := range []string{
-		logBase() + `}`, logBase() + `,"Address":"0x` + strings.Repeat("77", 20) + `"}`,
-		logBase() + `,"Data":"oops"}`, logBase() + `,"BlockTimestamp":"oops"}`,
-		logBase() + `,"Topics":null}`, logBase() + `,"BlockTimestamp":null}`,
-		strings.Replace(logBase(), `"address":`, `"ADDRESS":`, 1) + `}`,
-		`{}`, `null`, `[]`, `1`,
-	} {
-		raw := json.RawMessage(text)
-		original := bytes.Clone(raw)
-		if err := jsonsafe.Validate(raw); err != nil {
-			t.Fatal(err)
+func TestLogOfficialKeysAreExact(t *testing.T) {
+	raw := json.RawMessage(logBase() + `}`)
+	want, err := EncodeOne(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, extra := range []string{`"Address":"bad"`, `"Data":null`, `"Topics":{}`, `"BlockTimestamp":"oops"`} {
+		input := json.RawMessage(logBase() + `,` + extra + `}`)
+		before := bytes.Clone(input)
+		got, err := EncodeOne(input)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("alias influenced official result: %+v %v", got, err)
 		}
-		want, wantErr := EncodeOne(raw)
-		got, gotErr := EncodeOneJSONChecked(raw)
-		if !reflect.DeepEqual(got, want) || !reflect.DeepEqual(gotErr, wantErr) {
-			t.Fatalf("checked(%s) = %+v, %v; raw = %+v, %v", raw, got, gotErr, want, wantErr)
-		}
-		if !bytes.Equal(raw, original) {
-			t.Fatal("checked encoder modified input")
+		if !bytes.Equal(before, input) {
+			t.Fatal("input mutated")
 		}
 	}
+	aliasOnly := json.RawMessage(strings.Replace(string(raw), `"address":`, `"Address":`, 1))
+	if _, err := EncodeOne(aliasOnly); err == nil {
+		t.Fatal("alias supplied required official key")
+	}
 }
-
 func TestLogArraySafetyStillPrecedesItemSemantics(t *testing.T) {
 	// The first row is semantically incomplete. A later duplicate must still
 	// be rejected by the whole-array gate before any row is interpreted.

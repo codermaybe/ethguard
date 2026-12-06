@@ -93,24 +93,6 @@ func IsLowerFixedHex(text string, hexDigits int) bool {
 	return true
 }
 
-// Compatibility identifiers describe finite transformations, not a second
-// schema validator. Their result must enter the strict constructor afterwards.
-const (
-	CompatWireHexCase        = "wire-hex-case-v1"
-	CompatLowerPrefixHexCase = "lower-prefix-hex-case-v1"
-	CompatPeerQuantityZeros  = "peer-quantity-leading-zeros-v1"
-	CompatLegacyDecimal      = "legacy-decimal-nonnegative-v1"
-)
-
-// FoldWireHexCase preserves the legacy allowance for 0X and uppercase digits.
-func FoldWireHexCase(raw json.RawMessage) (json.RawMessage, error) {
-	value, err := decodedScalarString(raw, "")
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(foldWireHexText(value))
-}
-
 func foldWireHexText(value string) string {
 	if len(value) >= 2 && strings.EqualFold(value[:2], "0x") {
 		return strings.ToLower(value)
@@ -118,38 +100,11 @@ func foldWireHexText(value string) string {
 	return value
 }
 
-// FoldLowerPrefixHexCase preserves the literal lowercase prefix requirement
-// of code, successful call data and storage results.
-func FoldLowerPrefixHexCase(raw json.RawMessage) (json.RawMessage, error) {
-	value, err := decodedScalarString(raw, "")
-	if err != nil {
-		return nil, err
-	}
-	value, err = foldLowerPrefixHexText(value)
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(value)
-}
-
 func foldLowerPrefixHexText(value string) (string, error) {
 	if len(value) < 2 || value[:2] != "0x" {
 		return "", fmt.Errorf("expected lowercase 0x prefix")
 	}
 	return strings.ToLower(value), nil
-}
-
-// FoldPeerQuantity also folds redundant leading zeroes. It does not permit 0X.
-func FoldPeerQuantity(raw json.RawMessage) (json.RawMessage, error) {
-	value, err := decodedScalarString(raw, "")
-	if err != nil {
-		return nil, err
-	}
-	value, err = foldPeerQuantityText(value)
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(value)
 }
 
 func foldPeerQuantityText(value string) (string, error) {
@@ -210,8 +165,8 @@ func ValidateWireFixedHex(value json.RawMessage, digits int, kind string) (strin
 	return text, nil
 }
 
-// NormalizeHexQuantity retains peer-count numeric compatibility before the
-// strict quantity gate; no other method gains this leading-zero allowance.
+// NormalizeHexQuantity accepts the existing caller-side numeric conveniences.
+// Official source quantities use the strict generated result validators.
 func NormalizeHexQuantity(value json.RawMessage) (string, error) {
 	text, err := decodedScalarString(value, "hex quantity")
 	if err != nil {

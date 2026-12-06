@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/internal/diagnostics/rpcsample"
-	"github.com/codermaybe/ethguard/internal/ethobject/wiremask"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -28,7 +27,7 @@ func TestRealShapesAgreeAfterPruneAndCaseFold(t *testing.T) {
 		t.Fatalf("block identity diverged: %s vs %s", left, right)
 	}
 	withVendor := injectField(t, blocks[0], "vendorExtension", `"nope"`)
-	folded := foldHex(t, withVendor)
+	folded := legalAddressVariant(t, withVendor)
 	got, err := normalizeBlockIdentity(folded)
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +41,7 @@ func TestRealShapesAgreeAfterPruneAndCaseFold(t *testing.T) {
 	if mustNormalize(t, normalizeReceiptObject, receipts[1]) != receiptKey {
 		t.Fatal("receipt sources diverged after pruning")
 	}
-	if mustNormalize(t, normalizeReceiptObject, foldHex(t, injectField(t, receipts[0], "vendorExtension", "1"))) != receiptKey {
+	if mustNormalize(t, normalizeReceiptObject, legalAddressVariant(t, injectField(t, receipts[0], "vendorExtension", "1"))) != receiptKey {
 		t.Fatal("vendor field or hex case changed the receipt key")
 	}
 
@@ -54,7 +53,7 @@ func TestRealShapesAgreeAfterPruneAndCaseFold(t *testing.T) {
 	if !bytes.Contains(txs[0], []byte(`"blockTimestamp"`)) || !bytes.Contains(txs[1], []byte(`"blockTimestamp"`)) {
 		t.Fatal("capture lost blockTimestamp; both sources carried it")
 	}
-	if mustNormalize(t, normalizeTransactionByHash, foldHex(t, injectField(t, txs[0], "vendorExtension", `"extra"`))) != txKey {
+	if mustNormalize(t, normalizeTransactionByHash, legalAddressVariant(t, injectField(t, txs[0], "vendorExtension", `"extra"`))) != txKey {
 		t.Fatal("vendor field or hex case changed the transaction key")
 	}
 }
@@ -69,9 +68,9 @@ func TestMissingRequiredFieldsStayOutOfAdmission(t *testing.T) {
 	if errors.Is(err, rpc.ErrConflict) || errors.Is(err, rpc.ErrNoValidResponse) || errors.Is(err, rpc.ErrInvalidRequest) {
 		t.Fatalf("missing field swallowed as %v", err)
 	}
-	// Normalize still has a canonical pruned form. Admission, not the key, rejects it.
-	if _, err := normalizeReceiptObject(receipt); err != nil {
-		t.Fatalf("normalize rejected a shaped receipt; that is admission's job: %v", err)
+	// A comparison value requires the same complete official shape.
+	if _, err := normalizeReceiptObject(receipt); err == nil {
+		t.Fatal("incomplete official receipt acquired a comparison value")
 	}
 
 	tx := deleteField(t, sampleResults(t, "block-receipt-tx", "tx-one")[0], "from")
@@ -182,7 +181,7 @@ func TestReceiptFromAnotherTransactionIsRejected(t *testing.T) {
 
 func TestWireNormalizeDoesNotRejectUnknownFields(t *testing.T) {
 	raw := injectField(t, sampleResults(t, "block-receipt-tx", "receipt-one")[0], "vendorExtension", `{"nested":true}`)
-	key, err := wiremask.PruneMethod(MethodGetTransactionReceipt, raw)
+	key, err := normalizeReceiptObject(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,13 +256,13 @@ func deleteField(t *testing.T, raw json.RawMessage, key string) json.RawMessage 
 	return out
 }
 
-func foldHex(t *testing.T, raw json.RawMessage) json.RawMessage {
+func legalAddressVariant(t *testing.T, raw json.RawMessage) json.RawMessage {
 	t.Helper()
 	var value any
 	if err := json.Unmarshal(raw, &value); err != nil {
 		t.Fatal(err)
 	}
-	upperHex(&value)
+	upperAddresses(&value)
 	out, err := json.Marshal(value)
 	if err != nil {
 		t.Fatal(err)
@@ -271,20 +270,20 @@ func foldHex(t *testing.T, raw json.RawMessage) json.RawMessage {
 	return out
 }
 
-func upperHex(value *any) {
+func upperAddresses(value *any) {
 	switch item := (*value).(type) {
 	case map[string]any:
 		for key, child := range item {
-			upperHex(&child)
+			if text, ok := child.(string); ok && (key == "address" || key == "from" || key == "to" || key == "miner") && strings.HasPrefix(text, "0x") {
+				item[key] = "0x" + strings.ToUpper(text[2:])
+				continue
+			}
+			upperAddresses(&child)
 			item[key] = child
 		}
 	case []any:
 		for i := range item {
-			upperHex(&item[i])
-		}
-	case string:
-		if strings.HasPrefix(item, "0x") {
-			*value = "0x" + strings.ToUpper(item[2:])
+			upperAddresses(&item[i])
 		}
 	}
 }

@@ -10,6 +10,8 @@ func TestRequiredArraysAndRewardRowsRetainSchemaPresence(t *testing.T) {
 	// These historical inputs were collapsed to empty slices by struct decode.
 	// They are an explicit acceptance tightening, not a spelling compatibility.
 	for _, raw := range []string{
+		`{"oldestBlock":"0X1","baseFeePerGas":["0X1","0x2"],"gasUsedRatio":[0.5],"reward":null,"baseFeePerBlobGas":null,"blobGasUsedRatio":null}`,
+
 		`{"oldestBlock":"0x1","baseFeePerGas":["0x1"]}`,
 		`{"oldestBlock":"0x1","baseFeePerGas":["0x1"],"gasUsedRatio":null}`,
 		`{"oldestBlock":"0x1","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[0.5],"reward":[null]}`,
@@ -23,11 +25,10 @@ func TestRequiredArraysAndRewardRowsRetainSchemaPresence(t *testing.T) {
 	}
 	for _, raw := range []string{
 		`{"oldestBlock":"0x1","baseFeePerGas":["0x1"],"gasUsedRatio":[]}`,
-		`{"oldestBlock":"0X1","baseFeePerGas":["0X1","0x2"],"gasUsedRatio":[0.5],"reward":null,"baseFeePerBlobGas":null,"blobGasUsedRatio":null}`,
 		`{"oldestBlock":"0x1","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[0.5],"reward":[[]]}`,
 	} {
 		if _, err := Encode(json.RawMessage(raw)); err != nil {
-			t.Fatalf("valid/finite-compatible value rejected: %s %v", raw, err)
+			t.Fatalf("valid value rejected: %s %v", raw, err)
 		}
 	}
 }
@@ -37,7 +38,7 @@ func TestStandardValueKeepsHistoricalRatioAndEmptyOptionalSpellings(t *testing.T
 		raw, encoded, key string
 	}{
 		{
-			`{"oldestBlock":"0X10","baseFeePerGas":["0X1","0x2"],"gasUsedRatio":[1e-7],"blobGasUsedRatio":[1e-7]}`,
+			`{"oldestBlock":"0x10","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[1e-7],"blobGasUsedRatio":[1e-7]}`,
 			`{"oldestBlock":"0x10","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[0.0000001],"blobGasUsedRatio":[0.0000001]}`,
 			`{"oldestBlock":"16","baseFeePerGas":["1","2"],"gasUsedRatio":[0.0000001],"blobGasUsedRatio":[0.0000001]}`,
 		},

@@ -24,7 +24,14 @@ func TestCallRevertForwardedPublicDelivery(t *testing.T) {
 		{name: "missing"},
 		{name: "null", data: `null`},
 		{name: "empty", data: `"0x"`, wantData: []byte{}},
-		{name: "hex", data: `"0xDEAD"`, wantData: []byte{0xde, 0xad}},
+		{name: "uppercase empty prefix", data: `"0X"`, wantData: []byte{}},
+		{name: "hex", data: `"0xdead"`, wantData: []byte{0xde, 0xad}},
+		{name: "escaped hex", data: `"\u0030xdead"`, wantData: []byte{0xde, 0xad}},
+		{name: "uppercase hex", data: `"0xDEAD"`, wantData: []byte{0xde, 0xad}},
+		{name: "uppercase prefix", data: `"0XDeAd"`, wantData: []byte{0xde, 0xad}},
+		{name: "escaped uppercase hex", data: `"\u0030X\u0044eAd"`, wantData: []byte{0xde, 0xad}},
+		{name: "invalid hex stays raw", data: `"0xzz"`},
+		{name: "odd hex stays raw", data: `"0x0"`},
 		{name: "structured", data: `{"reason":"nope"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

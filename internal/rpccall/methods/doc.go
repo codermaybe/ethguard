@@ -16,7 +16,7 @@
 // interprets and adjudicates its responses.
 //
 // Scalar normalization lives in internal/rpcschema/codec; shared object semantics
-// and spec-driven pruning live in internal/ethobject and its wiremask package;
+// live in internal/ethobject, with generated shapes in rpcschema/response;
 // standard-field projection in internal/rpccall/fieldprojection. A method file composes those,
 // it does not reimplement them.
 package methods

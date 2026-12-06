@@ -3,7 +3,6 @@ package methods
 import (
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 )
 
 // MethodBlobBaseFee is the JSON-RPC method spelling this file owns: the
@@ -18,8 +17,8 @@ func blobBaseFeeSpec() MethodSpec {
 		Method:      MethodBlobBaseFee,
 		Workload:    adjudication.WorkloadSmall,
 		Resolver:    ResolverMedian,
-		Normalize:   standardQuantityResult(ethapi.NewBlobBaseFeeResult, codec.FoldWireHexCase),
-		Encode:      standardQuantityEncoding(ethapi.NewBlobBaseFeeResult, codec.FoldWireHexCase),
+		Normalize:   standardQuantityResult(ethapi.NewBlobBaseFeeResult),
+		Encode:      standardQuantityEncoding(ethapi.NewBlobBaseFeeResult),
 		CompareKind: adjudication.RuleCompareQuantity,
 	}
 }

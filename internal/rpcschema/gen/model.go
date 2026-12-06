@@ -82,6 +82,7 @@ const (
 
 type ref struct {
 	kind               refKind
+	response           bool   // shared generated response readers own wire constraints
 	native             string // refScalar: native Go name ("Quantity", "bool", ...)
 	typeName           string // refObject/refUnion: registry name
 	elem               *ref   // refArray element
@@ -134,12 +135,13 @@ type branchModel struct {
 }
 
 type unionModel struct {
-	name     string
-	branches []branchModel
-	nullable bool // a null branch participated in the official union
-	from     []string
-	kind     string
-	request  bool
+	name                 string
+	branches             []branchModel
+	nullable             bool // a null branch participated in the official union
+	from                 []string
+	kind                 string
+	request              bool
+	stableRepresentation bool // native representation cannot change branch selection
 }
 
 type registry struct {

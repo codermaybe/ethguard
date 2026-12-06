@@ -175,10 +175,7 @@ func TestSubscribeNewHeadPublicEntrypointsUsePathWitnessesAndHashRecovery(t *tes
 		missing := birth
 		missing.ParentHash = birth.Hash()
 		missing.Number = big.NewInt(18)
-		middleFixture, err := json.Marshal(&missing)
-		if err != nil {
-			t.Fatal(err)
-		}
+		middleFixture := wireHeader(&missing)
 		b := newSubscriptionPeer(t, map[string][]byte{"eth_chainId": []byte(`"0x1"`), "eth_getBlockByHash": middleFixture})
 		a.queueNotification(raw)
 		b.queueNotification(raw)
@@ -186,9 +183,7 @@ func TestSubscribeNewHeadPublicEntrypointsUsePathWitnessesAndHashRecovery(t *tes
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
-		var sub *ethguard.HeadSubscription
-
-		sub, err = client.SubscribeNewHead(ctx, ethguard.HeadSubscriptionPolicy{MemoryBytes: 8 << 20, RetainedNodes: 64, MaxConcurrentRequests: 8, RecoveryTimeout: 5 * time.Second, WireMessages: 8, WireBytes: 1 << 16, MaxMessageBytes: 1 << 14})
+		sub, err := client.SubscribeNewHead(ctx, ethguard.HeadSubscriptionPolicy{MemoryBytes: 8 << 20, RetainedNodes: 64, MaxConcurrentRequests: 8, RecoveryTimeout: 5 * time.Second, WireMessages: 8, WireBytes: 1 << 16, MaxMessageBytes: 1 << 14})
 
 		if err != nil {
 			t.Fatal(err)
@@ -235,17 +230,11 @@ func TestSubscribeNewHeadPublicEntrypointsUsePathWitnessesAndHashRecovery(t *tes
 		birthHash := alternate.Hash()
 		alternate.ParentHash = birthHash
 		alternate.Number = big.NewInt(18)
-		forward, err := json.Marshal(&alternate)
-		if err != nil {
-			t.Fatal(err)
-		}
+		forward := wireHeader(&alternate)
 		middle := forward
 		alternate.ParentHash = alternate.Hash()
 		alternate.Number = big.NewInt(19)
-		forward, err = json.Marshal(&alternate)
-		if err != nil {
-			t.Fatal(err)
-		}
+		forward = wireHeader(&alternate)
 		for _, peer := range []*subscriptionPeer{a, b} {
 			peer.mu.Lock()
 			peer.headResponse = forward
@@ -278,10 +267,7 @@ func TestSubscribeNewHeadPublicEntrypointsUsePathWitnessesAndHashRecovery(t *tes
 			t.Fatal("missing same-member hash recovery")
 		}
 		alternate.Extra = append(alternate.Extra, byte(77))
-		changed, err := json.Marshal(&alternate)
-		if err != nil {
-			t.Fatal(err)
-		}
+		changed := wireHeader(&alternate)
 		// Geth's Header marshal includes its recomputed hash.
 		for _, peer := range []*subscriptionPeer{a, b} {
 			peer.mu.Lock()

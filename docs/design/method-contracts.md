@@ -1,6 +1,6 @@
 # 方法合同
 
-状态：2026-11-20 方法基线；2026-11-28 同步标准流水线后的已决标量接受域。接受域政策与外部证据缺口独立维护。本文统一维护跨方法保证、裁定门槛、逐方法保护范围与独立交易规则。公开类型迁移已完成；剩余接受域差异和证据缺口按下文分别维护。
+状态：2026-12-05 按具体官方形态与原始未知字段合同更新，本轮全链验收状态见路线图。本文维护跨方法保证、门槛和接受域，历史实测保持其原日期。
 
 ## 1. 权威来源与职责
 
@@ -8,21 +8,19 @@
 
 每个方法说明它返回什么事实、参考什么状态、比较和保护什么、失败如何表达，以及成本和未证明范围。schema requiredness、方法绑定、算法承诺和多源信任是不同职责；不能用其中一项通过推导其他项完成。
 
-### 前置生态兼容与官方语义检查
+### 具体响应形态与官方语义检查
 
-原始 execution-apis 固定数据经审核的标准勘误形成有效 schema，供生成、mask 和字段投影共同消费。勘误修正固定规范表达，不处理运行时报文。方法仅对有明确依据、完整等价条件及正反例的官方直接 key 做有限兼容；未经兼容的合法值也须完整检查与比较。
+固定 execution-apis 与审核后的勘误是唯一规则源。生成器为每种具体 JSON 形态保留完整 required、nullable、值约束和分支条件；官方字段只包含公共声明与当前成功分支。数组中的每个元素独立选形态，不以全分支字段名并集代替。
 
-共同职责顺序为：保真接收与有界 JSON 安全检查 → 官方字段识别 → 已审核的有限兼容 → 适用生成约束／方法绑定／算法检查 → 逐源规范表示 → 方法裁决 → 分通道交付。具体调用链可以不同，不能为统一外观改变决策类别。
+处理顺序是保真接收与全 JSON 安全检查、原始官方形态校验、方法绑定和协议检查、规范编码、正式裁决、分通道交付。合法 Address/HexByte 表示只在分支选择和校验成功后规范化。错误大小写 key 不覆盖官方 key，非法 hex/QUANTITY 不修复，非 nullable null 不删除，必需字段不推导。
 
-生成构造器先检查有效schema的原始输入接受域，封闭结果拒绝未知成员，所有对象按精确key读取。Header／Receipt／Syncing等需要接收provider扩展的入口先显式投影，再调用构造器；已有hex大小写兼容也由已知字段的前置处理承担，不由构造器隐含放宽。自由文本和未知扩展不参与新增的大小写折合。详细规则与审计入口见 [生成合同](wire-codegen.md)。
-
-不以放宽 pattern、忽略 required、补零或混源补字段提高通过率。未声明内容沿 Extensions／Diagnostics／预算内原始证据交付，不进入主结果保护域。项目额外限制、官方合法输入被拒或官方输出不完整，应明确登记为差异。
+公开生成构造器对封闭对象保持严格。provider 投影允许未知成员存在，但不放宽任何官方约束；未知 value 内部只做统一 JSON 安全检查。最终 Extensions 只接收成功官方支持源的未知 key 和完整原字节，不作叶级解释或额外投票。SourceEvidence 独立按需保留原始材料。完整规则见 [响应聚合合同](response-aggregation.md)。
 
 ## 2. 固定成员与裁定门槛
 
 SDK 构造时固定成员与 Corroboration 值配置；每次 invocation 在请求前将成员身份与规则副本冻结到 Basis。业务 Strict 与 CanonicalStrict 使用 `Q = max(H, floor(N/2)+1)`；默认 H=2。N 是完整冻结 Basis，每个失败、gated、不可准入或未尝试成员仍占一个槽位。N<=0 的历史阈值为 1，实际以无有效响应失败；单一支持者最高 Selected，Corroborated 至少需要两个支持源。Unanimity 在同一 Q 上另要求所有 admissible 答案一致。
 
-直接引擎／reference 消费的 raw Strict 保留其构造合同：未指定 quorum 时要求所有有效回答一致，显式选项按对应规则执行；CallRevert 的直接构造语义也保留。生产读取编排器（`rpccall/read`） 不再提供无配置执行分支，canonical 只接收明确 Corroboration 规则。Forwarded 的 H=0，不进行字段聚合、投影或跨源裁决，仍执行适用方法检查。Median／Local 不套 Strict 成功公式，保持 Selected；eth_call revert 不因字段观察获得额外 agreement。此次固定配置取代旧共享可变容器，见决策 0074。
+直接引擎／reference 消费的 raw Strict 保留其构造合同：未指定 quorum 时要求所有有效回答一致，显式选项按对应规则执行；CallRevert 的直接构造语义也保留。生产读取编排器（`rpccall/read`） 不再提供无配置执行分支，canonical 只接收明确 Corroboration 规则。Forwarded 的 H=0，仍执行适用方法检查；有正式官方形态且通过校验的所选来源可交付未知字段，不进行跨源裁决，不提升状态或保证。Median／Local 不套 Strict 成功公式，保持 Selected；eth_call revert 不因字段观察获得额外 agreement。此次固定配置取代旧共享可变容器，见决策 0074。
 
 reference 建立有自己的候选与确认算法，见 [reference 合同](reference-freshness-policy.md)；公式相似不授权合并。健康、freshness 和来源超时不能换成员、改票权、降门槛或自动退回 Forwarded。代表源是捕获成员顺序的第一个支持者，不能靠代表源原文补回未保护内容。
 
@@ -36,11 +34,11 @@ reference 建立有自己的候选与确认算法，见 [reference 合同](refer
 
 | 方法族 | 保护与比较依据 | 明确未证明／例外 |
 | --- | --- | --- |
-| `eth_chainId`、`net_version` | 无块参考的身份事实，分别使用 hex quantity 与非负 decimal；net ID 不与 chain ID 互换 | 身份预检与单次裁决独立；`net_version` 允许零，有限兼容后执行生成结果根，拒绝负非零值 |
+| `eth_chainId`、`net_version` | 无块参考的身份事实，分别使用 hex quantity 与非负 decimal；net ID 不与 chain ID 互换 | 身份预检与单次裁决独立；`net_version` 允许零，直接执行严格生成结果根，拒绝加号、负值与冗余前导零 |
 | balance／nonce／code／storage | 调用内共同参考上的数量或 DATA；storage word 为 32 字节 | 一致响应不等于验证 state trie proof；tag 与 pending 按专属矩阵 |
 | 完整 block（`fullTx=true`） | Header 自哈希、请求身份、完整有序交易 trie root、适用的 withdrawals root、完整 uncle 头承诺；完整官方规范对象字节作为比较键，保留并比较size与内嵌交易上下文／from声明 | 不重执行 EVM，不证明 canonical chain／finality；头中的根值受承诺不等于加载并验证其全部对应内容 |
-| header-only／`fullTx=false` block | reference可使用较窄number/hash身份；完整Header逐源在重编码前核对原声明hash与自算hash，生成Header投影检查required及fork字段，typed查询另绑定请求hash／高度 | 不外推完整body trie／withdrawals／uncle载荷承诺；纯Header不强制EmptyUncleHash，历史PoW非空uncle root合法 |
-| 独立 transaction | 方法级完整 key 修正后执行生成 query required／nullable／分支约束及 payload hash、签名／声明一致性；by-block/index 另绑定上下文并拒绝 pending 对象；官方字段和 presence 完整比较 | 不恢复 sender，不证明 inclusion 或 blockHash／height 关系；pending 时间戳的有限同源派生与显式标准勘误见 下文“独立交易的有限兼容与对象合同” |
+| header-only／`fullTx=false` block | 内部 reference 采用独立 Header 合同；注册 fullTx=false block 要求完整 Block 形态；完整 Header 核对原声明hash与自算hash，typed查询另绑定请求hash／高度 | 不外推完整body trie／withdrawals／uncle载荷承诺；纯Header不强制EmptyUncleHash，历史PoW非空uncle root合法 |
+| 独立 transaction | 原始响应直接执行当前具体 query 形态的 required／nullable／分支约束及 payload hash、签名／声明一致性；by-block/index 另绑定上下文并拒绝 pending 对象；官方字段和 presence 完整比较 | 不恢复 sender，不证明 inclusion 或 blockHash／height 关系；pending 的必需时间戳不再派生；见下文具体形态合同 |
 | transaction receipt／block receipts | 官方 receipt 形态的 required／nullable／byte 校验，来源提供的字段经规范编码比较；请求 tx／block 绑定，日志非零 hash 的父子一致性，logsBloom 与日志内容一致 | 不证明收据集合完整、receipt trie inclusion、from 的 sender recovery 或链上执行正确；完整日志要求与零 hash 容忍仍是项目接受政策，不能误写为完整官方输入域；见决策 0068 |
 | `eth_getLogs` | 非 null 日志数组，要求完整日志字段，绑定请求 blockHash 或高度范围 | 不是 logs inclusion proof；当前并未核对全部 address/topics filter；只支持 logs 分支而非 pinned schema 的 hash-array 分支 |
 | `eth_feeHistory` | 规范数量与 ratio，数组之间的长度关系，响应长度等于请求 count，reward 行宽等于请求 percentile 数（请求感知准入绑定，2026-11-15 起） | 官方允许返回 supported 子区间；高精度 ratio gate 也是项目限制。两项问题均待调整，不在本文认可为更强安全保证 |
@@ -94,39 +92,28 @@ NotFound、Conflict、InsufficientSupport 和 GuaranteeNotMet 均允许继续观
 - 单源响应的 malformed／请求绑定失败／无法规范编码不贡献支持，保留故障及分母；标准方法能力错误、合法异见和调用者取消不能一律归为 provider 不规范。
 - 公开 Call 本地拒绝未知方法；低层 Registry forwarding 不扩张公开 allow-list。主聚合失败清空公开 Decision.Value；后置 typed／派生绑定失败保留已经形成的聚合事实，业务返回值和最终错误仍表达失败。corroborated null／revert 的业务映射按返回值合同区分。
 
-## 5. 独立交易的有限兼容与对象合同
+## 5. 独立交易的具体形态与对象合同
 
-适用 `eth_getTransactionByHash` 与 `eth_getTransactionByBlockHashAndIndex`。方法拥有完整官方直接 key 的兼容规则；外层按 key、内层按完整值状态分支，原始同源上下文只读、候选独立写入，每个 key（含允许缺失派生的 key）只处理一次。无额外规则的方法不增加空 switch。
+适用 `eth_getTransactionByHash` 与 `eth_getTransactionByBlockHashAndIndex`。按原始字段选择唯一成功 type 分支，公共字段和该分支字段共同进入官方比较值。type=0x2 携带 maxFeePerBlobGas 时，该 key 属于未知成员；type=0x3 中它是官方字段，必须完整校验。不能把开放分支未约束的其他分支字段回填进官方结果。
 
-三种出口分别是：命中规则并产生完整候选；未命中、保留完整原值交后续检查；已知非法／歧义返回错误。未命中不等于合法，不丢掉 required、nullable、分支或 signed payload 检查。
+query 模型与 BlockTransaction 各有自己的 inclusion 合同。by-hash 的 pending 响应仍须提供必需的 blockTimestamp（允许的 null 与缺失不同），不从其他字段合成。by-block/index 保持 mined-only。内嵌交易采用已经验证的类型值与显式 inclusion 上下文转换，不通过逐交易 JSON 编码／再解析实现转换。
 
-当前唯一缺失派生是 by-hash 的 blockTimestamp：该 key 缺失且同源 blockHash、blockNumber、transactionIndex 三项都明确存在为 null 时补完整 null。其他缺失或混合上下文不修正。in-block 保持 mined-only，不能继承 by-hash 的 pending 派生。
+`Candidate` 在单源处理期间复用已检查的类型值；payload hash、签名形态、protected legacy chainId、from 语法、包含上下文和请求绑定继续检查。不做 sender recovery 或 inclusion proof，不按 hash 跨调用缓存。未知 typed payload 无法验证时拒绝，不能因 raw 相同获得已验证交易保证。
 
-对象准备使用有效生成 query 模型，保留 payload hash、签名形态、from 语法、包含上下文及请求绑定检查；protected legacy 的 chainId 声明与签名派生值核对。当前不做 sender recovery 或 inclusion proof。未知 typed payload 无法验证时保留可分类拒绝与原始材料，不能因 raw 一致获得已验证交易的保证。
+官方 type 0–4 向量、跨分支未知字段、required／nullable、原始字节、绑定、来源资格和类型转换字段完整性分别验证。历史 Anvil 生命周期证据保持原日期，不等于本轮运行真实 provider 或链。
 
-`Candidate` 共享对象准备，两个 processor 消费同一结果；Normalize 作为方法的独立比较键能力保留，生产 canonical 执行不再装配 raw Encode／Admit 适配器。canonical 结果只在一次 invocation 内复用，不按 hash 跨调用缓存。规范 typed 值优先，仅补回官方 mask 保留而当前分支未表达的成员：开放分支中官方容忍的跨分支附加项保持；闭子对象的域外成员由 mask 隔离，差异不处罚健康。mask 成员身份不等于值已验证，不以合并掩盖覆盖缺口。
+## 6. 逐对象实现与独立限制
 
-独立 query 与 BlockTransaction 的有效上下文合同不同。完整块输出已经接入生成 Block；当前 block admission 仍有 transaction Candidate／私有 geth 处理，不能沿用旧“内嵌交易完全不走独立内核”的描述，也不能只凭代码复用宣称两者接受域完全一致。该关系属于后续审查，本文不修改生产行为。
-
-兼容规则应确定、无来源偏好、与遍历或到达顺序无关；等价关系须自反、对称、传递。不能只因调用效果相似合并不同 DATA、签名或 payload，也不建立 key×type×path×context 注册体系或对子路径／数组元素持续扩展方言修正。provider 方言需真实可追溯样例，状态派生需状态验证，纯官方 required 修复可依据规范和独立反例进行。
-
-### 现有证据与未覆盖范围
-
-官方 type 0–4 向量、required／nullable、合并、绑定、原始材料和健康最终记账已有测试。固定 Anvil 1.7.1 的无 fork transaction 生命周期曾通过 HTTP／raw WSS、Root／view 的 88 条消费断言；一个实例的多连接不算多个独立 provider。相关规则与 fixture 已保存于源码；旧运行日志和分批提交详情由 Git 保留，不复制为当前检查结果。
-
-新公网方言采集、更多交易类型的真实状态生命周期和完整 provider 兼容仍未完成；文档重组没有运行这些观察。验收必须覆盖合法表示聚合、真实内容不误合并、非法一致回答仍被拒绝、vendor 差异不干扰主裁决、固定分母、最终 typed 及来源材料。
-
-## 6. 实施状态与剩余裁决
-
-| 事项 | 已知事实与处理边界 |
+| 对象 | 当前实现与边界 |
 | --- | --- |
-| FeeHistory | 准入构造生成的 `ethapi.FeeHistoryResult` 并校验 count，但当前 raw 路线不向 Bind／Encode 传递该模型；Encode 会重新构造并直接编码标准值，试裁决也可能重复编码。独立 Normalize 的十进制数量键保留自己的调用者。精确小写 reward 请求绑定与 struct alias 分开，ratio gate、数组关系、optional presence 和错误阶段保持。现有 canonical seam 拒绝 PendingObserve，且会将部分 `encode:` 失败前移到 `admission:`；本轮不作该迁移，也不借 evidence 或共享缓存偷渡检查产物 |
-| AccessList | 已消费生成的 AccessListItem／AccessListResult，方法适配仍强制 accessList 存在，并将 error／gasUsed 的 null 折合省略；保留基线别名、条目形态检查及错误顺序。适配成本单独实测，不因采用生成类型自动认定性能通过 |
-| 共享 Log | `EncodeOne` 交付已检查的 `ethapi.Log`，不再维护平行 CanonicalLog。raw 精确键准入、别名顺序及 timestamp 编码错误阶段保持；raw typed 复用检查产物，最终已准入结果仅经过 JSON 安全门和标准模型投影，不能将此入口用于未检查的 provider 原文 |
-| 本地观测 | local Provenance、无可尝试来源与 identity 错误优先级仍需逐模块复核，不将旧探针当现行缺陷证明 |
-| net_version（已实施） | 标准结果根接受规范非负十进制，允许零，拒绝负值、加号和冗余前导零。方法先应用具名兼容 `legacy-decimal-nonnegative-v1`，将 `+1`、前导零和 `-0` 折合为规范非负表示，再由生成结果根严格校验；负非零值与 hex 字符串拒绝。这是明确的接受域收紧。方法兼容与 typed 返回类型／范围分别负责，NetworkID 的 `*big.Int` 投影不另造标准规则；NetworkID 与 ChainID 不强制相等、不额外查询。公开边界由 [TestTypedScalarStandardAndFiniteCompatibility](../../internal/verification/facade/standard_scalar_contract_test.go) 验证 |
+| FeeHistory | `PrepareResponse` 保留一次已检查模型完成 request count/reward 绑定与规范编码；严格精确 key，不删除 optional null。ratio 精度 gate 与要求完整请求 count 仍是独立的项目限制。 |
+| AccessList | 生成结果根检查完整形态，方法额外要求 accessList；不折合 error/gasUsed null，不解释未知成员。 |
+| Log | 完整原始官方形态先于请求绑定；合法 typed 值服务绑定和编码。精确 blockTimestamp 受 schema 约束，错误大小写 key 为未知成员。 |
+| Receipt | 单项与批量共享检查过的类型值，批量 typed 消费不再先重编码整数组再反序列化。bloom、日志父子关系与请求绑定保留。 |
+| net_version | 只接收规范非负十进制并允许零；typed 范围与身份语义单独负责，不与 ChainID 混同。 |
+| Syncing | schema 校验之外，方法只接受 false 或完整进度对象；true 不表示有效进度。 |
 
-文档基线之后的实现与审计已推进上述事项，剩余差异继续由本合同和路线图维护。静态候选不等于已经复现的漏洞或已授权的新合同；实现切片通过也不代替跨模块与成本验收。
+性能结果须同时说明累计分配、峰值和端到端延迟，不以生成类型替代性能验收。公网 provider、真实 Windows pipe、长 fuzz 和生产系数标定仍按各自计划执行。
 
 ## 7. 验证入口
 

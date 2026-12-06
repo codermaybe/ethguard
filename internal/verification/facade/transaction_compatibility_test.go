@@ -141,7 +141,7 @@ func transactionCompatibilityValue(t *testing.T, got, want json.RawMessage) {
 }
 
 // Unlike the existing basic transport tests, these assertions protect the
-// complete official Value across case correction, vendor disagreement and
+// complete official Value across legal address spelling, vendor disagreement and
 // reversed source order, through both public typed entry points.
 func TestTransactionCompatibilityWholeKeysAndVendorTransport(t *testing.T) {
 	raw, signed := transactionCompatibilityFixture(t)
@@ -150,7 +150,7 @@ func TestTransactionCompatibilityWholeKeysAndVendorTransport(t *testing.T) {
 		t.Fatal(err)
 	}
 	edits := map[string]json.RawMessage{"vendorTransaction": json.RawMessage(`"wss"`)}
-	for _, key := range []string{"hash", "blockHash", "from", "to", "input"} {
+	for _, key := range []string{"from", "to"} {
 		var text string
 		if err := json.Unmarshal(fields[key], &text); err != nil {
 			t.Fatal(err)
@@ -216,8 +216,18 @@ func TestTransactionCompatibilityWholeKeysAndVendorTransport(t *testing.T) {
 					t.Fatalf("nonofficial output: %v", err)
 				}
 				transactionCompatibilityTyped(t, got, signed)
-				if d.Diagnostics == nil || len(d.Diagnostics.Residuals)+len(d.Diagnostics.Conflicts) == 0 {
-					t.Fatal("vendor disagreement lost its ancillary diagnostics")
+				if d.Extensions == nil || len(d.Extensions.Fields) != 2 {
+					t.Fatalf("vendor versions were not delivered: %+v", d.Extensions)
+				}
+				versions := map[string]string{}
+				for _, field := range d.Extensions.Fields {
+					if field.Path != "/vendorTransaction" || len(field.Sources) != 1 {
+						t.Fatalf("unknown field attribution: %+v", field)
+					}
+					versions[field.Sources[0].Name] = string(field.Value)
+				}
+				if versions["http"] != `"http"` || versions["wss"] != `"wss"` {
+					t.Fatalf("unknown originals lost: %+v", versions)
 				}
 				if result.SourceEvidence == nil || len(businessEvidence(result, method)) != 2 {
 					t.Fatalf("source evidence missing: %+v", result.SourceEvidence)
@@ -243,6 +253,17 @@ func TestTransactionCompatibilityRejectsIdenticalInvalidSources(t *testing.T) {
 	cases := map[string]map[string]json.RawMessage{}
 	for _, key := range []string{"type", "blockHash", "blockNumber", "blockTimestamp", "transactionIndex", "yParity", "accessList", "gasPrice"} {
 		cases["missing-"+key] = map[string]json.RawMessage{key: nil}
+	}
+	for _, key := range []string{"hash", "blockHash", "input"} {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			t.Fatal(err)
+		}
+		var value string
+		if err := json.Unmarshal(fields[key], &value); err != nil {
+			t.Fatal(err)
+		}
+		cases["nonofficial-uppercase-"+key] = map[string]json.RawMessage{key: json.RawMessage(`"0x` + strings.ToUpper(value[2:]) + `"`)}
 	}
 	cases["original-hash-conflict"] = map[string]json.RawMessage{"hash": json.RawMessage(`"` + transactionCompatibilityBlock + `"`)}
 	cases["signature-payload-conflict"] = map[string]json.RawMessage{"r": json.RawMessage(`"0x1"`)}
@@ -303,14 +324,6 @@ func TestTransactionCompatibilityPendingExplicitNulls(t *testing.T) {
 				node.ReturnRaw(methods.MethodGetTransactionByHash, bad)
 			}
 			got, _, result, err := client.TransactionByHash(context.Background(), ethapi.Hash(signed.Hash().Hex()))
-			if key == "blockTimestamp" {
-				if err != nil || got == nil || !result.IsCorroborated() || len(result.Decision.Support) != 2 {
-					t.Fatalf("explicit pending state did not derive timestamp: tx=%v result=%+v err=%v", got, result, err)
-				}
-				transactionCompatibilityValue(t, result.Decision.Value, pendingRaw)
-				transactionCompatibilityTyped(t, got, signed)
-				return
-			}
 			if got != nil || !errors.Is(err, ethguard.ErrMalformedResponse) || result.Decision == nil || len(result.Decision.Faults) != 2 || len(result.Decision.Support) != 0 {
 				t.Fatalf("missing pending %s silently became null: tx=%v result=%+v err=%v", key, got, result, err)
 			}

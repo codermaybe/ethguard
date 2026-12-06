@@ -93,7 +93,7 @@ func TestMemoryDuplexFleetIsResidentBeforeAnyRootOrDial(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer r.Close()
-		if usage := r.CallMemoryUsage(); usage.Residents != 2 || usage.ResidentReservedBytes != 2*policy.Duplex.ResidentBytes || usage.ReservedBytes != 0 || usage.CallCapacityBytes != 10000 || dialer.dials.Load() != 0 {
+		if usage := r.CallMemoryUsage(); usage.Residents != 2 || usage.ResidentReservedBytes != 2*policy.Duplex.ResidentBytes || usage.ReservedBytes != 0 || usage.CallCapacityBytes != policy.CapacityBytes-policy.BaselineBytes-2*policy.Duplex.ResidentBytes || dialer.dials.Load() != 0 {
 			t.Fatalf("fleet was not reserved before publication: %+v, dials=%d", usage, dialer.dials.Load())
 		}
 		call, _, err := r.BeginCall(t.Context(), CallEntryNativeRead, methods.MethodChainID)
@@ -120,10 +120,10 @@ func TestMemoryDuplexFleetFailureRollsBackAllAcquiredResidents(t *testing.T) {
 		case "bytes":
 			// The first resident and a two-member basic call fit. The second
 			// resident must fail without consuming the first reservation.
-			policy.CapacityBytes = policy.BaselineBytes + policy.Duplex.ResidentBytes + 500
+			policy.CapacityBytes = policy.BaselineBytes + policy.Duplex.ResidentBytes + completeMemoryAmount(t, policy.Small, 2)
 		}
 		r := &Runtime{pool: p}
-		if err := r.initCallMemory(&policy, false); err != nil {
+		if err := r.initCallMemory(&policy); err != nil {
 			t.Fatal(err)
 		}
 		if err := r.attachConnectionMemory(); err == nil {

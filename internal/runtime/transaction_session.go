@@ -399,7 +399,7 @@ func (s *CallReservation) releaseTransaction() {
 }
 
 // transactionSyncRetainedBytes uses the complete worksets selected by the
-// actual broadcast and receipt plans, including full diagnostics. Its units
+// actual broadcast and receipt plans, including complete extension storage. Its units
 // are experimental allowances, not measured live heap or RSS.
 //
 // Three write generations cover the runtime/direct result, its capture, and

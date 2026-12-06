@@ -48,33 +48,6 @@ const (
 // See docs/design/codebase-topology.md.
 type ReferenceSpec = adjudication.ReferenceSpec
 
-// Observation projector IDs. A spec declares the projection family its read
-// belongs to by business identity, not by method name: two methods sharing
-// one observation shape share one ID, and the runtime binds what each ID
-// resolves to. An empty declaration keeps the read unprojected — it stays
-// empty instead of falling back to the method name.
-const (
-	// ProjectorScalarStandard is the scalar projection shared by
-	// `eth_getBalance` and `eth_call`.
-	ProjectorScalarStandard = "scalar-standard"
-	// ProjectorBlock is the block-object projection shared by both block
-	// methods.
-	ProjectorBlock = "block"
-	// ProjectorReceipt is the receipt-object projection.
-	ProjectorReceipt = "receipt"
-	// ProjectorBlockReceipts is the block-receipt list projection.
-	ProjectorBlockReceipts = "block-receipts"
-	// ProjectorTransaction is the transaction-object projection.
-	ProjectorTransaction = "transaction"
-	// ProjectorLogs is the log list projection.
-	ProjectorLogs = "logs"
-	// ProjectorFeeHistory is the fee-history range projection.
-	ProjectorFeeHistory = "fee-history"
-	// ProjectorSyncing separates official progress from provider counters.
-	ProjectorSyncing    = "syncing"
-	ProjectorSimulateV1 = "simulate-v1"
-)
-
 // MethodSpec is the data form of one read method's contract: resolver, value
 // domain, reference declaration, pending handling, workload shape, and hooks.
 // Compile turns it into the read plan the runtime installs. Workload is a
@@ -115,10 +88,6 @@ type MethodSpec struct {
 	// requires Strict and canonical-bytes, excludes raw Encode, preserves
 	// the pending declaration, and leaves Normalize independently available.
 	ProcessCanonical adjudication.CanonicalProcessor
-
-	// ObservationProjectorID names the runtime-bound projector; the spec
-	// never carries a factory (internal/rpccall/methods stays clear of projection/typed).
-	ObservationProjectorID string
 }
 
 // SpecFor returns the registered spec for one method name. It is the lookup

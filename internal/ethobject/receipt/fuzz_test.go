@@ -2,8 +2,6 @@ package receipt
 
 import (
 	"testing"
-
-	"github.com/codermaybe/ethguard/internal/ethobject/wiremask"
 )
 
 // The canonical form re-encodes to itself and keeps the same pruned
@@ -18,11 +16,11 @@ func FuzzEncodeKeyStableAndIdempotent(f *testing.F) {
 		if err != nil {
 			return
 		}
-		want, err := Normalize(data, wiremask.PruneMethod, "eth_getTransactionReceipt")
+		want, err := Normalize(data)
 		if err != nil {
 			t.Fatalf("Encode accepted what Normalize rejects: %v", err)
 		}
-		got, err := Normalize(out, wiremask.PruneMethod, "eth_getTransactionReceipt")
+		got, err := Normalize(out)
 		if err != nil {
 			t.Fatalf("canonical output rejected by Normalize: %v", err)
 		}

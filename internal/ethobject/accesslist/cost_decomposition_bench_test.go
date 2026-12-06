@@ -1,10 +1,11 @@
 package accesslist
 
 import (
-	"encoding/json"
 	"testing"
 
 	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
+	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 )
 
 // BenchmarkAccessListCostDecomposition is a diagnostic-only split of the
@@ -15,10 +16,8 @@ import (
 // serialization of a pre-built result.
 func BenchmarkAccessListCostDecomposition(b *testing.B) {
 	value := benchAccessList(b, 64)
-	var fields struct {
-		AccessList json.RawMessage `json:"accessList"`
-	}
-	if err := json.Unmarshal(value, &fields); err != nil {
+	view, err := jsonsafe.Parse(value)
+	if err != nil {
 		b.Fatal(err)
 	}
 	if _, err := Encode(value); err != nil {
@@ -28,11 +27,11 @@ func BenchmarkAccessListCostDecomposition(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	b.Run("shape-plus-model", func(b *testing.B) {
+	b.Run("concrete-projection", func(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for range b.N {
-			if _, err := checkItems(fields.AccessList); err != nil {
+			if _, err := response.ProjectResult("eth_createAccessList", view); err != nil {
 				b.Fatal(err)
 			}
 		}

@@ -26,15 +26,8 @@ func TestDecisionCloneIsolatesNestedMaterial(t *testing.T) {
 		Provenance:       json.RawMessage(`{"p":true}`),
 		Revert:           &RevertContext{Code: 3, Message: "revert"},
 		Extensions: &ExtensionSet{Fields: []ExtensionField{{
-			Kind: AcceptedExtension, Path: "extra", Value: json.RawMessage(`"x"`), Sources: []SourceRef{{Name: "s1"}},
+			Path: "extra", Value: json.RawMessage(`"x"`), Sources: []SourceRef{{Name: "s1"}},
 		}}},
-		Diagnostics: &FieldDiagnostics{
-			Residuals: []FieldObservation{{Path: "r", Value: json.RawMessage(`1`), Sources: []SourceRef{{Name: "s1"}}}},
-			Conflicts: []ConflictField{{Path: "c", Values: []FieldObservation{
-				{Path: "c", Value: json.RawMessage(`1`), Sources: []SourceRef{{Name: "s1"}}},
-				{Path: "c", Value: json.RawMessage(`2`), Sources: []SourceRef{{Name: "s2"}}},
-			}}},
-		},
 		Dimensions:    []DimensionEvidence{{Name: "revert-data", Support: []SourceRef{{Name: "s1"}}, Abstain: []SourceRef{{Name: "s3"}}}},
 		Prepared:      &PreparedRequest{Method: "eth_getBalance", Params: json.RawMessage(`["0x1","latest"]`)},
 		DeletedFields: []string{"temp"},
@@ -56,10 +49,6 @@ func TestDecisionCloneIsolatesNestedMaterial(t *testing.T) {
 	clone.Revert.Message = "mutated"
 	clone.Extensions.Fields[0].Value[1] = 'y'
 	clone.Extensions.Fields[0].Sources[0].Name = "mutated"
-	clone.Diagnostics.Residuals[0].Value[0] = '9'
-	clone.Diagnostics.Residuals[0].Sources[0].Name = "mutated"
-	clone.Diagnostics.Conflicts[0].Values[0].Value[0] = '9'
-	clone.Diagnostics.Conflicts[0].Values[0].Sources[0].Name = "mutated"
 	clone.Dimensions[0].Support[0].Name = "mutated"
 	clone.Dimensions[0].Abstain[0].Name = "mutated"
 	clone.Prepared.Params[2] = 'X' // ["0x1",...] -> ["Xx1",...]
@@ -87,12 +76,6 @@ func TestDecisionCloneIsolatesNestedMaterial(t *testing.T) {
 	if string(original.Extensions.Fields[0].Value) != `"x"` || original.Extensions.Fields[0].Sources[0].Name != "s1" {
 		t.Fatalf("extensions leaked through the clone: %+v", original.Extensions)
 	}
-	if string(original.Diagnostics.Residuals[0].Value) != `1` || original.Diagnostics.Residuals[0].Sources[0].Name != "s1" {
-		t.Fatalf("diagnostic residuals leaked through the clone: %+v", original.Diagnostics)
-	}
-	if string(original.Diagnostics.Conflicts[0].Values[0].Value) != `1` || original.Diagnostics.Conflicts[0].Values[0].Sources[0].Name != "s1" {
-		t.Fatalf("diagnostic conflicts leaked through the clone: %+v", original.Diagnostics)
-	}
 	if original.Dimensions[0].Support[0].Name != "s1" || original.Dimensions[0].Abstain[0].Name != "s3" {
 		t.Fatalf("dimensions leaked through the clone: %+v", original.Dimensions)
 	}
@@ -117,7 +100,7 @@ func TestDecisionCloneIsolatesNestedMaterial(t *testing.T) {
 func TestDecisionCloneNilPointersStayNil(t *testing.T) {
 	var original Decision
 	clone := original.Clone()
-	if clone.Reference != nil || clone.Extensions != nil || clone.Diagnostics != nil ||
+	if clone.Reference != nil || clone.Extensions != nil ||
 		clone.Revert != nil || clone.Prepared != nil || clone.Dimensions != nil {
 		t.Fatalf("clone materialized nil pointers: %+v", clone)
 	}

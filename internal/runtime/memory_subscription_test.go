@@ -23,7 +23,7 @@ func (*subscriptionConstructionDialer) SupportsBoundedSubscriptions() bool { ret
 func subscriptionMemoryRuntime(t *testing.T, change func(*CallMemoryPolicy)) (*Runtime, *subscriptionConstructionDialer) {
 	t.Helper()
 	policy := duplexMemoryTestPolicy()
-	policy.CapacityBytes = policy.BaselineBytes + policy.Duplex.ResidentBytes + 8<<20
+	policy.CapacityBytes = policy.BaselineBytes + policy.Duplex.ResidentBytes + 4*completeMemoryAmount(t, policy.Heavy, 1) + 8<<20
 	policy.Small.Limits.ResponseLimit = 512
 	policy.MaxCalls, policy.MaxWaiters, policy.WaitTimeout = 4, 2, time.Second
 	if change != nil {
@@ -54,7 +54,7 @@ func TestMemorySubscriptionPreparedAmountsOwnDataAndControl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if data.Bytes() != 256*1024+16384+900 || data.ControlBytes() != 0 || control.Bytes() != 256*512+16384+300 || control.ControlBytes() != control.Bytes()+512 {
+	if data.Bytes() != 256*1024+16384+completeMemoryAmount(t, r.callPolicy.Heavy, 1) || data.ControlBytes() != 0 || control.Bytes() != 256*512+16384+completeMemoryAmount(t, r.callPolicy.Small, 1) || control.ControlBytes() != control.Bytes()+512 {
 		t.Fatalf("prepared amounts data=%d control=%d/%d", data.Bytes(), control.Bytes(), control.ControlBytes())
 	}
 	before := r.CallMemoryUsage()

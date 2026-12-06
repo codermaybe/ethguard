@@ -321,10 +321,7 @@ func TestIPCAndWSSSubscriptionsKeepTheSameEvidenceBasis(t *testing.T) {
 							t.Fatal("fixture header hash does not match the validated block")
 						}
 						next.ParentHash, next.Number = hash, big.NewInt(18)
-						raw, err := json.Marshal(&next)
-						if err != nil {
-							t.Fatal(err)
-						}
+						raw := wireHeader(&next)
 						ws := peers[1]
 						ws.mu.Lock()
 						push := ws.push

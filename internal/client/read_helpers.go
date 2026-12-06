@@ -33,11 +33,7 @@ func aggregateScalar[T ~string](e *execution, method string, decode func(json.Ra
 		return nil, decision, err
 	}
 	defer release()
-	raw, err := codec.FoldWireHexCase(decision.Value)
-	if err != nil {
-		return nil, decision, fmt.Errorf("%w: decode %s: %w", rpc.ErrMalformedResponse, method, err)
-	}
-	value, err := decode(raw)
+	value, err := decode(decision.Value)
 	if err != nil {
 		return nil, decision, fmt.Errorf("%w: decode %s: %w", rpc.ErrMalformedResponse, method, err)
 	}

@@ -297,25 +297,3 @@ func IsCanonicalDecimal(text string) bool {
 	}
 	return true
 }
-
-// FoldLegacyDecimal preserves +, redundant zeroes and negative zero. Negative
-// nonzero values remain negative and are rejected by the strict decimal gate.
-func FoldLegacyDecimal(raw json.RawMessage) (json.RawMessage, error) {
-	value, err := decodedScalarString(raw, "decimal string")
-	if err != nil {
-		return nil, err
-	}
-	value, err = foldLegacyDecimalText(value)
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(value)
-}
-
-func foldLegacyDecimalText(value string) (string, error) {
-	number, ok := new(big.Int).SetString(value, 10)
-	if !ok {
-		return "", fmt.Errorf("decimal string: invalid number %q", value)
-	}
-	return number.String(), nil
-}

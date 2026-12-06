@@ -49,7 +49,7 @@ type Workset struct {
 	FixedBytes, PerMemberBytes uint64
 }
 
-func (r *Runtime) initCallMemory(policy *CallMemoryPolicy, fullCoreDiagnostics bool) error {
+func (r *Runtime) initCallMemory(policy *CallMemoryPolicy) error {
 	if policy == nil {
 		return nil
 	}
@@ -86,9 +86,6 @@ func (r *Runtime) initCallMemory(policy *CallMemoryPolicy, fullCoreDiagnostics b
 			continue
 		}
 		configured = true
-		if fullCoreDiagnostics != (work.Limits.FieldAggregation != (adjudication.FieldAggregationLimits{})) {
-			return fmt.Errorf("runtime: full diagnostics mode and workset declaration must match: %w", rpc.ErrInvalidRequest)
-		}
 		if err := validateWorkset(work); err != nil {
 			return err
 		}
@@ -113,9 +110,6 @@ func (r *Runtime) initCallMemory(policy *CallMemoryPolicy, fullCoreDiagnostics b
 
 func validateWorkset(work Workset) error {
 	limits := work.Limits
-	if err := limits.FieldAggregation.Validate(); err != nil {
-		return err
-	}
 	if limits.EvidenceCapture != nil {
 		return fmt.Errorf("runtime: workset cannot preauthorize an evidence capture: %w", rpc.ErrInvalidRequest)
 	}
@@ -139,17 +133,16 @@ func worksetBytes(work Workset, members int) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	// A source-local custom read can retain a composite response larger than
-	// one wire response. The sole diagnostic formula covers that complete
-	// observation and the independently declared projection input.
-	diagnostics, err := adjudication.FieldAggregationWorksetBytes(work.Limits.FieldAggregation, members, max(work.Limits.ResponseLimit, work.Limits.MaxRetainedResponseBytes))
+	// All observed sources may qualify. Reserve complete raw extensions before
+	// winners are known, using the same declaration as the native plan.
+	extensions, err := adjudication.ExtensionWorksetBytes(uint64(max(work.Limits.ResponseLimit, work.Limits.MaxRetainedResponseBytes)), members)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("runtime: invalid extension workset: %v: %w", err, rpc.ErrInvalidRequest)
 	}
-	if diagnostics > math.MaxUint64-base {
-		return 0, fmt.Errorf("runtime: complete diagnostic workset overflows: %w", rpc.ErrInvalidRequest)
+	if extensions > (math.MaxUint64-base)/2 {
+		return 0, fmt.Errorf("runtime: extension workset overflows: %w", rpc.ErrInvalidRequest)
 	}
-	return base + diagnostics, nil
+	return base + 2*extensions, nil
 }
 
 func (r *Runtime) methodWorkset(class adjudication.WorkloadClass) (Workset, bool) {

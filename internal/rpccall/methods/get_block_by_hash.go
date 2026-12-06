@@ -17,15 +17,14 @@ const MethodGetBlockByHash = "eth_getBlockByHash"
 // binding. No whole-key compatibility correction applies to this method.
 func getBlockByHashSpec() MethodSpec {
 	return MethodSpec{
-		Method:                 MethodGetBlockByHash,
-		Workload:               adjudication.WorkloadHeavy,
-		RequestFacts:           blockRequestFacts,
-		Resolver:               ResolverStrict,
-		Normalize:              normalizeBlockIdentity,
-		ProcessCanonical:       processBlockByHash,
-		KeySource:              adjudication.RuleKeyCanonicalBytes,
-		CompareKind:            adjudication.RuleCompareMethodSpecific,
-		ObservationProjectorID: ProjectorBlock,
+		Method:           MethodGetBlockByHash,
+		Workload:         adjudication.WorkloadHeavy,
+		RequestFacts:     blockRequestFacts,
+		Resolver:         ResolverStrict,
+		Normalize:        normalizeBlockIdentity,
+		ProcessCanonical: processBlockByHash,
+		KeySource:        adjudication.RuleKeyCanonicalBytes,
+		CompareKind:      adjudication.RuleCompareMethodSpecific,
 	}
 }
 

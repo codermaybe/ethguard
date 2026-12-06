@@ -8,8 +8,10 @@ import (
 
 // Both JSON parsing and explicit value validation compile these assertions
 // from the same ref. Only their error return signatures differ. The local
-// value is named out in either generated context.
-func emitValueAssertions(g *jen.Group, r *ref, fail func(jen.Code) *jen.Statement) {
+// value is named out in each generated context. String assertions receive its
+// actual representation: a native string in response readers or a conversion
+// from the public named type in typed parsers and value validators.
+func emitValueAssertions(g *jen.Group, r *ref, stringValue jen.Code, fail func(jen.Code) *jen.Statement) {
 	if r.kind == refArray {
 		if r.minItems != nil {
 			g.If(jen.Len(jen.Id("out")).Op("<").Lit(*r.minItems)).Block(fail(errorf(r.path + ": fewer than minItems")))
@@ -23,7 +25,7 @@ func emitValueAssertions(g *jen.Group, r *ref, fail func(jen.Code) *jen.Statemen
 		}
 	}
 	if r.hasEnum {
-		emitEnumCheck(g, r, fail)
+		emitEnumCheck(g, r, stringValue, fail)
 	}
 	if r.hasConst && r.native != "int" {
 		var condition *jen.Statement
@@ -35,7 +37,7 @@ func emitValueAssertions(g *jen.Group, r *ref, fail func(jen.Code) *jen.Statemen
 		g.If(condition).Block(fail(errorf(r.path + ": expected constant")))
 	}
 	if r.pattern != "" && nativeForPattern(r.pattern) != r.native {
-		g.If(jen.Op("!").Id(r.parser + "Pattern").Dot("MatchString").Call(jen.String().Call(jen.Id("out")))).Block(
+		g.If(jen.Op("!").Id(r.parser + "Pattern").Dot("MatchString").Call(stringValue)).Block(
 			fail(errorf(r.path + ": does not match official pattern")),
 		)
 	}

@@ -338,10 +338,18 @@ func TestOfflineFixtureGeneratesAndCompilesIsolatedVersion(t *testing.T) {
 	vectors.Version = commit
 	vectors.Commit = commit
 	testWriteJSON(t, input.Source, MaterialSource{source, vectors})
-	generatedPath := filepath.Join(workspace, "ethapi/types.gen.go")
-	before, err := os.ReadFile(generatedPath)
-	if err != nil {
-		t.Fatal(err)
+	artifactPaths := map[string]string{
+		"types.gen.go":            "ethapi/types.gen.go",
+		"types.audit.json":        "ethapi/types.audit.json",
+		"response/readers.gen.go": "internal/rpcschema/response/readers.gen.go",
+		"response/results.gen.go": "internal/rpcschema/response/results.gen.go",
+	}
+	before := make(map[string][]byte, len(artifactPaths))
+	for name, path := range artifactPaths {
+		before[name], err = os.ReadFile(filepath.Join(workspace, path))
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	out := filepath.Join(dir, "candidate")
 	toolchain, err := selectGoToolchain(t.Context(), workspace, "")
@@ -377,19 +385,57 @@ func TestOfflineFixtureGeneratesAndCompilesIsolatedVersion(t *testing.T) {
 	if len(report.Validation) < 2 || report.Validation[0].Status != "passed" || report.Validation[1].Status != "passed" {
 		t.Fatalf("compiler or build did not execute: %+v", report.Validation)
 	}
-	after, err := os.ReadFile(generatedPath)
-	if err != nil {
+	if len(report.Generated.Artifacts) != len(artifactPaths) {
+		t.Fatalf("generated artifact report is incomplete: %+v", report.Generated.Artifacts)
+	}
+	var inventory map[string]string
+	if err := readJSON(filepath.Join(out, "snapshot.json"), &inventory); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(before, after) {
-		t.Fatal("fixture mutated active generated models")
-	}
-	candidate, err := os.ReadFile(filepath.Join(out, "generated/types.gen.go"))
-	if err != nil {
+	var audit generatedAuditFixture
+	if err := readJSON(filepath.Join(out, "generated/types.audit.json"), &audit); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(candidate, []byte(commit)) {
-		t.Fatal("candidate retained active source pin")
+	if audit.FormatVersion != 2 || audit.Version != commit || !reflect.DeepEqual(audit.Source, report.Source) || audit.ManifestSHA256 != report.ManifestSHA256 {
+		t.Fatalf("candidate audit does not identify the fixture inputs: version=%s source=%+v", audit.Version, audit.Source)
+	}
+	if len(audit.ResponseSHA256) != 2 {
+		t.Fatalf("candidate audit must identify both response assets: %+v", audit.ResponseSHA256)
+	}
+	for name, path := range artifactPaths {
+		after, err := os.ReadFile(filepath.Join(workspace, path))
+		if err != nil || !bytes.Equal(before[name], after) {
+			t.Fatalf("fixture mutated active %s: %v", path, err)
+		}
+		candidate, err := os.ReadFile(filepath.Join(out, "generated", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(candidate, []byte(commit)) {
+			t.Fatalf("candidate %s retained active source pin", name)
+		}
+		snapshotBytes, err := os.ReadFile(filepath.Join(out, "workspace", path))
+		if err != nil || !bytes.Equal(candidate, snapshotBytes) || inventory[path] != hash(candidate) {
+			t.Fatalf("candidate %s differs from the validated snapshot: %v", name, err)
+		}
+		found := false
+		for _, artifact := range report.Generated.Artifacts {
+			if artifact.Name == name {
+				found = true
+				if !artifact.Changed || artifact.BeforeSHA256 != hash(before[name]) || artifact.AfterSHA256 != hash(candidate) {
+					t.Fatalf("incorrect artifact identity: %+v", artifact)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("candidate report omitted %s", name)
+		}
+		if name == "types.gen.go" && audit.GeneratedSHA256 != hash(candidate) {
+			t.Fatal("audit does not identify generated ethapi")
+		}
+		if strings.HasPrefix(name, "response/") && audit.ResponseSHA256[filepath.Base(name)] != hash(candidate) {
+			t.Fatalf("audit does not identify generated %s", name)
+		}
 	}
 	snapshot, err := rpcschema.ReadFrom(os.DirFS(filepath.Join(out, "workspace/internal/rpcschema/spec")))
 	if err != nil {

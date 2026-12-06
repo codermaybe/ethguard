@@ -25,6 +25,33 @@ func referenceHeader(number uint64) *types.Header {
 	return header
 }
 
+// wireHeader constructs synthetic responses using official optional presence.
+// Geth's header projection emits null for inactive fork fields; the RPC shape
+// omits those fields instead. It does not change provider capture bytes.
+func wireHeader(head *types.Header) json.RawMessage {
+	if head == nil {
+		return json.RawMessage("null")
+	}
+	raw, err := head.MarshalJSON()
+	if err != nil {
+		panic(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		panic(err)
+	}
+	for _, key := range []string{"baseFeePerGas", "withdrawalsRoot", "blobGasUsed", "excessBlobGas", "parentBeaconBlockRoot", "requestsHash", "blockAccessListHash", "slotNumber"} {
+		if string(fields[key]) == "null" {
+			delete(fields, key)
+		}
+	}
+	raw, err = json.Marshal(fields)
+	if err != nil {
+		panic(err)
+	}
+	return raw
+}
+
 var headFixtureHash = referenceHeader(16).Hash().Hex()
 
 func defaultReference(call rpctest.Call) (any, error) {
@@ -42,7 +69,7 @@ func defaultReference(call rpctest.Call) (any, error) {
 			return nil, err
 		}
 	}
-	return referenceHeader(n), nil
+	return wireHeader(referenceHeader(n)), nil
 }
 func referenceHash(raw json.RawMessage) string {
 	var ref struct {
@@ -82,7 +109,7 @@ func referenceByHash(call rpctest.Call) (any, error) {
 	for n := uint64(0); n <= 128; n++ {
 		h := referenceHeader(n)
 		if h.Hash().Hex() == hash {
-			return h, nil
+			return wireHeader(h), nil
 		}
 	}
 	return nil, nil

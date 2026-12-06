@@ -105,6 +105,12 @@ func adapterHeader(t *testing.T) (json.RawMessage, common.Hash) {
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		t.Fatal(err)
 	}
+	// Omit inactive optional header fields in the synthetic provider fixture.
+	for key, value := range fields {
+		if string(value) == "null" {
+			delete(fields, key)
+		}
+	}
 	fields["transactions"] = json.RawMessage(`[]`)
 	fields["uncles"] = json.RawMessage(`[]`)
 	fields["size"] = json.RawMessage(`"0x200"`)

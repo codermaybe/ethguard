@@ -565,7 +565,7 @@ func TestTypedFeeHistoryTransportFixture(t *testing.T) {
 	answer := func(slot *atomic.Value) func(sourceWireRequest) string {
 		return func(req sourceWireRequest) string {
 			if req.Method == methods.MethodGetBlockByNumber {
-				raw, _ := json.Marshal(referenceHeader(16))
+				raw, _ := json.Marshal(wireHeader(referenceHeader(16)))
 				return `"result":` + string(raw)
 			}
 			if req.Method == methods.MethodFeeHistory {

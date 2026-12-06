@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"reflect"
-	"sort"
 	"strings"
 	"testing"
 
@@ -20,7 +18,6 @@ import (
 	"github.com/codermaybe/ethguard/internal/diagnostics/rpcsample"
 	objectreceipt "github.com/codermaybe/ethguard/internal/ethobject/receipt"
 
-	"github.com/codermaybe/ethguard/internal/rpccall/fieldprojection"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
@@ -30,7 +27,7 @@ import (
 )
 
 // Receipt acceptance runs the registered canonical plan through real HTTP
-// collection, processing, diagnostics, field projection and health accounting.
+// collection, processing, winner extensions and health accounting.
 // receiptRouteMethod is the method under test.
 const receiptRouteMethod = methods.MethodGetTransactionReceipt
 
@@ -125,9 +122,9 @@ func receiptRouteFoldHex(tb testing.TB, raw json.RawMessage) json.RawMessage {
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		tb.Fatal(err)
 	}
-	for _, key := range []string{"transactionHash", "blockHash", "from", "to"} {
+	for _, key := range []string{"from", "to"} {
 		if value, ok := fields[key].(string); ok {
-			fields[key] = strings.ToUpper(value)
+			fields[key] = "0x" + strings.ToUpper(strings.TrimPrefix(value, "0x"))
 		}
 	}
 	out, err := json.Marshal(fields)
@@ -215,17 +212,8 @@ func assertReceiptRouteRequests(t *testing.T, nodes []*rpctest.Node, perNode int
 	}
 }
 
-// receiptRouteProjector binds the production receipt projector, so
 // extensions and diagnostics are compared through the same assembly the
 // runtime installs.
-func receiptRouteProjector(tb testing.TB) adjudication.ObservationProjector {
-	tb.Helper()
-	projector, err := fieldprojection.NewSchemaProjector(receiptRouteMethod)
-	if err != nil {
-		tb.Fatal(err)
-	}
-	return projector
-}
 
 // receiptRouteCompiledPlan compiles the registered receipt contract.
 func receiptRouteCompiledPlan(tb testing.TB) adjudication.ReadPlan {
@@ -282,7 +270,7 @@ func receiptRouteAggregate(t *testing.T, plan adjudication.ReadPlan, members []p
 		t.Fatal(err)
 	}
 	recorder := &captureRecorder{}
-	opts := []Option{WithRecorder(recorder), WithPlans(map[string]adjudication.ReadPlan{req.Method: plan}), WithProjectors(map[string]adjudication.ObservationProjector{methods.ProjectorReceipt: receiptRouteProjector(t)})}
+	opts := []Option{WithRecorder(recorder), WithPlans(map[string]adjudication.ReadPlan{req.Method: plan})}
 	agg := New(p, shared, append(opts, options...)...)
 	sourceCapture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
 	ctx := sourcecapture.WithCapture(context.Background(), sourceCapture)
@@ -383,15 +371,15 @@ func TestReceiptCanonicalRouteDissent(t *testing.T) {
 	}
 	for _, item := range cases {
 		t.Run(item.name, func(t *testing.T) {
-			bodies := []json.RawMessage{valid, valid, item.other}
-			candidate := receiptRouteExecute(t, bodies, self, rpc.CorroborationMajority, 2, WithFullCoreDiagnostics())
+			bodies := []json.RawMessage{item.other, valid, valid}
+			candidate := receiptRouteExecute(t, bodies, self, rpc.CorroborationMajority, 2)
 			if candidate.decision.Status != rpc.Corroborated {
 				t.Fatalf("status = %v", candidate.decision.Status)
 			}
 			if len(candidate.decision.Support) != 2 || len(candidate.decision.Reject) != 1 {
 				t.Fatalf("support/reject = %d/%d", len(candidate.decision.Support), len(candidate.decision.Reject))
 			}
-			if candidate.decision.Reject[0].Name != receiptRouteSourceByIndex(2) {
+			if candidate.decision.Reject[0].Name != receiptRouteSourceByIndex(0) {
 				t.Fatalf("reject = %+v", candidate.decision.Reject)
 			}
 		})
@@ -417,15 +405,15 @@ func TestReceiptCanonicalRouteDenominator(t *testing.T) {
 	if len(candidate.decision.SourceFaults) != 1 || candidate.decision.SourceFaults[0].Source.Name != receiptRouteSourceByIndex(3) {
 		t.Fatalf("source faults = %+v", candidate.decision.SourceFaults)
 	}
-	if !strings.Contains(candidate.decision.SourceFaults[0].Err.Error(), "logs must be an array") {
+	if !strings.Contains(candidate.decision.SourceFaults[0].Err.Error(), "missing required field logs") {
 		t.Fatalf("bad source attribution = %v", candidate.decision.SourceFaults[0].Err)
 	}
 }
 
-func TestReceiptCanonicalRouteIdenticalMinorityRemainsResidual(t *testing.T) {
+func TestReceiptCanonicalRouteFailedCoreWithSupportHasNoExtensions(t *testing.T) {
 	valid := receiptRouteFixture(t)
 	bad := receiptRouteDelete(t, valid, "logs")
-	candidate := receiptRouteExecute(t, []json.RawMessage{valid, valid, bad, bad, bad}, receiptRouteHash(t, valid), rpc.CorroborationMajority, 2, WithFullCoreDiagnostics())
+	candidate := receiptRouteExecute(t, []json.RawMessage{valid, valid, bad, bad, bad}, receiptRouteHash(t, valid), rpc.CorroborationMajority, 2)
 	decision := candidate.decision
 	if !errors.Is(candidate.err, rpc.ErrInsufficientSupport) || decision.Status != rpc.Unknown {
 		t.Fatalf("identical minority status/error = %v/%v", decision.Status, candidate.err)
@@ -433,29 +421,13 @@ func TestReceiptCanonicalRouteIdenticalMinorityRemainsResidual(t *testing.T) {
 	if decision.Adjudication.Basis != 5 || decision.Adjudication.Required != 3 {
 		t.Fatalf("fixed denominator changed: %+v", decision.Adjudication)
 	}
-	if len(decision.SourceFaults) != 3 || decision.Diagnostics == nil || len(decision.Diagnostics.Conflicts) != 0 {
-		t.Fatalf("rejected sources or diagnostics lost: %+v / %+v", decision.SourceFaults, decision.Diagnostics)
+	if len(decision.SourceFaults) != 3 || decision.Extensions != nil {
+		t.Fatalf("failed main Core delivered unknowns or lost source faults: %+v", decision)
 	}
-	foundHash := false
-	for _, residual := range decision.Diagnostics.Residuals {
-		names := make([]string, len(residual.Sources))
-		for i, source := range residual.Sources {
-			names[i] = source.Name
-		}
-		sort.Strings(names)
-		if !reflect.DeepEqual(names, []string{receiptRouteSourceByIndex(0), receiptRouteSourceByIndex(1)}) {
-			t.Fatalf("raw leaf gained or lost a source vote: %+v", residual)
-		}
-		if residual.Path == "/transactionHash" {
-			foundHash = string(residual.Value) == `"`+receiptRouteHash(t, valid)+`"`
-		}
-	}
-	if !foundHash {
-		t.Fatalf("identical valid replies lost their residual: %+v", decision.Diagnostics)
-	}
+
 }
 
-func TestReceiptCanonicalRouteTimestampSpellingRemainsDiagnostic(t *testing.T) {
+func TestReceiptCanonicalRouteRejectsNoncanonicalTimestamp(t *testing.T) {
 	valid := receiptRouteFixture(t)
 	self := receiptRouteHash(t, valid)
 	withLog := receiptRouteWithLogs(t, valid, self)
@@ -473,25 +445,14 @@ func TestReceiptCanonicalRouteTimestampSpellingRemainsDiagnostic(t *testing.T) {
 		return receiptRouteReplace(t, withLog, "logs", string(raw))
 	}
 	lower, upper := withTimestamp("0xab"), withTimestamp("0xAB")
-	candidate := receiptRouteExecute(t, []json.RawMessage{upper, lower, lower}, self, rpc.CorroborationMajority, 2, WithFullCoreDiagnostics())
-	if candidate.err != nil || candidate.decision.Status != rpc.Corroborated || len(candidate.decision.Support) != 3 {
-		t.Fatalf("canonical timestamp spellings did not agree: %+v / %v", candidate.decision, candidate.err)
+	candidate := receiptRouteExecute(t, []json.RawMessage{upper, lower, lower}, self, rpc.CorroborationMajority, 2)
+	if candidate.err != nil || candidate.decision.Status != rpc.Corroborated || len(candidate.decision.Support) != 2 || len(candidate.decision.SourceFaults) != 1 {
+		t.Fatalf("noncanonical timestamp source was repaired: %+v %v", candidate.decision, candidate.err)
 	}
 	if !bytes.Contains(candidate.decision.Value, []byte(`"blockTimestamp":"0xab"`)) {
-		t.Fatalf("canonical timestamp missing: %s", candidate.decision.Value)
+		t.Fatalf("valid timestamp missing: %s", candidate.decision.Value)
 	}
-	if candidate.decision.Diagnostics == nil {
-		t.Fatal("raw spelling diagnostics missing")
-	}
-	for _, residual := range candidate.decision.Diagnostics.Residuals {
-		if residual.Path == "/logs/0/blockTimestamp" {
-			if string(residual.Value) != `"0xAB"` || len(residual.Sources) != 1 || residual.Sources[0].Name != receiptRouteSourceByIndex(0) {
-				t.Fatalf("raw timestamp residual = %+v", residual)
-			}
-			return
-		}
-	}
-	t.Fatalf("canonical agreement hid the raw timestamp spelling: %+v", candidate.decision.Diagnostics)
+
 }
 
 // TestReceiptCanonicalRouteAllMalformed keeps the malformed-response class
@@ -587,8 +548,8 @@ func TestReceiptCanonicalRouteForwarded(t *testing.T) {
 	}
 }
 
-// TestReceiptCanonicalRouteProjection keeps Extensions and Diagnostics
-// sourced from the original response even though the committed value is the
+// TestReceiptCanonicalRouteProjection keeps whole unknown members sourced
+// from the original response even though the committed value is the
 // canonical receipt without the vendor members.
 func TestReceiptCanonicalRouteProjection(t *testing.T) {
 	valid := receiptRouteFixture(t)
@@ -615,21 +576,19 @@ func TestReceiptCanonicalRouteProjection(t *testing.T) {
 	if !found {
 		t.Fatalf("vendor extension missing: %+v", candidate.decision.Extensions)
 	}
-	if candidate.decision.Diagnostics == nil {
-		t.Fatal("diagnostics from the original response are missing")
-	}
 	found = false
-	for _, residual := range candidate.decision.Diagnostics.Residuals {
-		if residual.Path == "/diagnosticOnly" {
+	for _, field := range candidate.decision.Extensions.Fields {
+		if field.Path == "/diagnosticOnly" {
 			found = true
-			if string(residual.Value) != `"y"` || len(residual.Sources) != 1 || residual.Sources[0].Name != receiptRouteSourceByIndex(0) {
-				t.Fatalf("diagnostic field = %+v", residual)
+			if string(field.Value) != `"y"` || len(field.Sources) != 1 || field.Sources[0].Name != receiptRouteSourceByIndex(0) {
+				t.Fatalf("singleton winner field: %+v", field)
 			}
 		}
 	}
 	if !found {
-		t.Fatalf("diagnostic residual missing: %+v", candidate.decision.Diagnostics)
+		t.Fatalf("singleton winner field missing: %+v", candidate.decision.Extensions)
 	}
+
 }
 
 // Each usable source runs one processor and no standalone normalization.
@@ -664,7 +623,7 @@ func receiptRouteBenchPool(b *testing.B, members []pool.Member) *pool.Pool {
 	return p
 }
 
-// receiptRouteBenchAggregator installs one plan and the production projector.
+// receiptRouteBenchAggregator installs the registered receipt plan.
 func receiptRouteBenchAggregator(b *testing.B, p *pool.Pool, plan adjudication.ReadPlan, mode rpc.CorroborationMode, floor int) *Aggregator {
 	b.Helper()
 	plan.Reference, plan.Bind = adjudication.ReferenceSpec{}, nil
@@ -673,7 +632,7 @@ func receiptRouteBenchAggregator(b *testing.B, p *pool.Pool, plan adjudication.R
 	if err != nil {
 		b.Fatal(err)
 	}
-	return New(p, shared, WithPlans(map[string]adjudication.ReadPlan{receiptRouteMethod: plan}), WithProjectors(map[string]adjudication.ObservationProjector{methods.ProjectorReceipt: receiptRouteProjector(b)}))
+	return New(p, shared, WithPlans(map[string]adjudication.ReadPlan{receiptRouteMethod: plan}))
 }
 
 // BenchmarkReceiptCanonicalMicro measures the registered processor.

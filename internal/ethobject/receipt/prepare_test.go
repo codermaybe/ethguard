@@ -68,9 +68,9 @@ func TestPrepareTransactionReturnsValidatedCanonicalBytes(t *testing.T) {
 		t.Fatalf("fixture carries no transactionHash: %v", err)
 	}
 	shouted := strings.ToUpper(receiptTxHash)
-	again, err := PrepareTransaction(rpc.Request{Params: []any{shouted}}, replaceField(t, raw, "transactionHash", shouted))
+	again, err := PrepareTransaction(rpc.Request{Params: []any{shouted}}, raw)
 	if err != nil || !bytes.Equal(again, canonical) {
-		t.Fatalf("case-folded spelling = %s, %v", again, err)
+		t.Fatalf("legal request spelling = %s, %v", again, err)
 	}
 }
 
@@ -81,8 +81,8 @@ func TestPrepareTransactionMalformedWrapUnchanged(t *testing.T) {
 		raw  json.RawMessage
 		want string
 	}{
-		{"missing-logs", deleteField(t, base, "logs"), "receipt: logs must be an array"},
-		{"non-object", json.RawMessage(`"0x1"`), "receipt: expected an object"},
+		{"missing-logs", deleteField(t, base, "logs"), "receipt: response Receipt: missing required field logs"},
+		{"non-object", json.RawMessage(`"0x1"`), "receipt: response Receipt: expected a non-null object"},
 		{
 			"bloom-mismatch",
 			replaceField(t, base, "logsBloom", "0x"+strings.Repeat("00", 255)+"01"),

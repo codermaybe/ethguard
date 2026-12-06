@@ -29,7 +29,7 @@ func nativeMemoryPolicy(n int) *runtime.CallMemoryPolicy {
 	// Explicit test coefficients and ceilings, never calibrated defaults.
 	limits := read.ReceiveLimits{ResponseLimit: 1 << 20, IdentityResponseLimit: 512, ReferenceResponseLimit: 1 << 20, DependencyResponseLimit: 1 << 20, MaxRetainedResponseBytes: 8 << 20, Request: adjudication.RequestLimits{MaxBytes: 1 << 20, MaxItems: 10000, MaxDepth: 32, MaxDependencies: 1024}}
 	work := runtime.Workset{Limits: limits, FixedBytes: 1 << 20, PerMemberBytes: 1 << 20}
-	return &runtime.CallMemoryPolicy{CapacityBytes: uint64(n+1) << 20, MaxCalls: 2, ProcessingSlots: 1, MaxWaiters: 1, WaitTimeout: time.Second, Small: work, Dynamic: work, Heavy: work}
+	return &runtime.CallMemoryPolicy{CapacityBytes: clientWorksetAmount(work, n), MaxCalls: 2, ProcessingSlots: 1, MaxWaiters: 1, WaitTimeout: time.Second, Small: work, Dynamic: work, Heavy: work}
 }
 
 func nativeMemoryFleet(t *testing.T, head json.RawMessage, policies ...*runtime.CallMemoryPolicy) (*Client, []*rpctest.Node) {
@@ -66,6 +66,11 @@ func nativeMemoryHeader(t *testing.T) (json.RawMessage, ethapi.Hash) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		t.Fatal(err)
+	}
+	for key, value := range fields {
+		if string(value) == "null" {
+			delete(fields, key)
+		}
 	}
 	fields["transactions"] = json.RawMessage(`[]`)
 	fields["uncles"] = json.RawMessage(`[]`)
@@ -557,7 +562,7 @@ func TestNativeMemoryHTTPFullBlockUncleAndHeader(t *testing.T) {
 		t.Fatal(err)
 	}
 	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil {
+	if err := json.Unmarshal(validClientHeader(t, raw), &fields); err != nil {
 		t.Fatal(err)
 	}
 	fields["transactions"] = json.RawMessage(`[]`)
@@ -575,7 +580,7 @@ func TestNativeMemoryHTTPFullBlockUncleAndHeader(t *testing.T) {
 			}
 			c, nodes := nativeMemoryFleet(t, raw, policy)
 			for _, node := range nodes {
-				node.ReturnRaw("eth_getUncleByBlockHashAndIndex", uncleRaw)
+				node.ReturnRaw("eth_getUncleByBlockHashAndIndex", validClientHeader(t, uncleRaw))
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
@@ -643,4 +648,22 @@ func TestNativeMemoryHTTPLogRangeUsesCustomRead(t *testing.T) {
 		t.Fatal("custom read did not contact the fixed quorum")
 	}
 	assertMemoryIdle(t, c)
+}
+
+func validClientHeader(t *testing.T, raw json.RawMessage) json.RawMessage {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range fields {
+		if string(value) == "null" {
+			delete(fields, key)
+		}
+	}
+	out, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }

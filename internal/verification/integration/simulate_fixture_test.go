@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethobject/hexcompat"
 	"github.com/codermaybe/ethguard/internal/rpcschema/spec"
 )
 
@@ -38,11 +37,7 @@ func t09SimulateResult(t *testing.T) json.RawMessage {
 }
 
 func t09DecodeSimulate(raw json.RawMessage) (string, error) {
-	candidate, err := hexcompat.SimulateResult(raw)
-	if err != nil {
-		return "", err
-	}
-	value, err := ethapi.NewSimulateV1Result(candidate)
+	value, err := ethapi.NewSimulateV1Result(raw)
 	if err != nil {
 		return "", err
 	}

@@ -1,0 +1,38 @@
+{
+  "standards": {
+    "original_report": "review-standards.md",
+    "hard_findings": 1,
+    "judgement_findings": 1,
+    "remediated": 2,
+    "resolution": "ethapi README now states four generated assets, strict provider inputs, full Block contract and shared response dependency; five Go comments reflect current owners"
+  },
+  "spec": {
+    "original_report": "review-spec.md",
+    "implementation_findings": 0,
+    "open_acceptance": "Closed: all final planned gates and 132 paired measurement processes passed on identical frozen inputs."
+  },
+  "additional_primary_defect": {
+    "description": "strict success DATA decoder incorrectly applied to revert envelope hex payload",
+    "red": "revert-red",
+    "green": "affected-third",
+    "fix": "separate revert-only hex decoder, retain original DataRaw and strict success validator"
+  },
+  "performance_followup": {
+    "finding": "block5m typed allocations +127.29%; repeated nested validation copies the same DATA string three times",
+    "evidence": "measurement-allocation-review-a.md",
+    "disposition": "Closed: generator route preserves strict branch validation; exact old-source allocation red and new-source green, full final normal/race/static gates, and repeated 132-process measurements passed."
+  },
+  "typed_followup": {
+    "review": "typed-union-spec-review-b.md",
+    "implementation": "typed-followup-implementation-a.md",
+    "status": "Closed: independent source/generated-artifact review, regression red/green, complete final gates, and paired measurements passed."
+  },
+  "final_manifest_sha256": "039e254b6a28d3e7b6b5c754d141f5a923129b46221ac8a7fa3ea22415c5d468",
+  "final_measurement_review": "measurement-review.md",
+  "final_report_review": "review-final-report-b.md",
+  "limitations": [
+    "No live-provider, live Anvil, real Windows pipe, long fuzz, production throughput or budget calibration claim.",
+    "Heap/RSS metrics are sampled observations; some allocation and memory metrics increased.",
+    "Public runs retain early stop, so observed supporters can differ despite identical planned N and official output."
+  ]
+}

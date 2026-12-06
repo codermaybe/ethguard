@@ -11,7 +11,6 @@ import (
 	"fmt"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -21,7 +20,8 @@ import (
 type Revert struct {
 	Message string
 	// Data is set only when the provider data is a hex string. Missing and
-	// JSON null leave it nil; empty bytes ("0x") are a non-nil empty slice.
+	// JSON null leave it nil; empty bytes ("0x" or "0X") are a non-nil empty
+	// slice. Revert data keeps the method's case-insensitive hex convention.
 	Data []byte
 	// DataRaw is the original JSON data value. Structured data stays here
 	// and is not forced into hex. Missing data leaves DataRaw empty; JSON
@@ -42,7 +42,7 @@ func DecodeCallResult(raw json.RawMessage) ([]byte, *Revert, error) {
 	if err := json.Unmarshal(raw, &envelope); err == nil && (envelope.Code != 0 || envelope.Message != "") {
 		revert := &Revert{Message: envelope.Message, DataRaw: append(json.RawMessage(nil), envelope.Data...)}
 		if len(envelope.Data) > 0 {
-			if data, err := decodeCallData(envelope.Data); err == nil {
+			if data, err := decodeRevertData(envelope.Data); err == nil {
 				revert.Data = data
 			}
 		}
@@ -71,7 +71,7 @@ func DecodeCallDecision(decision rpc.Decision) ([]byte, *Revert, error) {
 	}
 	if err := json.Unmarshal(decision.Value, &payload); err == nil && len(payload.Data) > 0 {
 		revert.DataRaw = append(json.RawMessage(nil), payload.Data...)
-		if data, err := decodeCallData(payload.Data); err == nil {
+		if data, err := decodeRevertData(payload.Data); err == nil {
 			revert.Data = data
 		}
 	}
@@ -79,13 +79,23 @@ func DecodeCallDecision(decision rpc.Decision) ([]byte, *Revert, error) {
 }
 
 func decodeCallData(raw json.RawMessage) ([]byte, error) {
-	folded, err := codec.FoldWireHexCase(raw)
-	if err != nil {
-		return nil, err
-	}
-	value, err := ethapi.NewData(folded)
+	value, err := ethapi.NewData(raw)
 	if err != nil {
 		return nil, err
 	}
 	return hex.DecodeString(string(value)[2:])
+}
+
+// Revert data belongs to the method's error-envelope contract. Its hex
+// convention allows either case; successful DATA still uses the official
+// generated validator above. Neither path rewrites the retained raw value.
+func decodeRevertData(raw json.RawMessage) ([]byte, error) {
+	var text string
+	if err := json.Unmarshal(raw, &text); err != nil {
+		return nil, err
+	}
+	if len(text) < 2 || text[0] != '0' || (text[1] != 'x' && text[1] != 'X') {
+		return nil, fmt.Errorf("revert data: expected a hex string")
+	}
+	return hex.DecodeString(text[2:])
 }

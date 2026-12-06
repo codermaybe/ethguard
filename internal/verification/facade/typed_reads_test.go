@@ -116,10 +116,7 @@ func fixtureBlock(t *testing.T, number int64) json.RawMessage {
 	t.Helper()
 	head := referenceHeader(uint64(number))
 	block := types.NewBlockWithHeader(head)
-	raw, err := head.MarshalJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := wireHeader(head)
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &obj); err != nil {
 		t.Fatal(err)
@@ -153,7 +150,7 @@ func TestTypedBalanceAtPinsMovingTag(t *testing.T) {
 	client, nodes := fleet(t, 3)
 	pinned := headFixtureHash
 	for i, node := range nodes {
-		node.Return("eth_getBlockByNumber", referenceHeader(16))
+		node.Return("eth_getBlockByNumber", wireHeader(referenceHeader(16)))
 		node.Handle("eth_getBalance", func(c rpctest.Call) (any, error) {
 			if len(c.Params) == 2 && referenceHash(c.Params[1]) == pinned {
 				return "0x64", nil
@@ -302,7 +299,7 @@ func TestTypedSurfacesMalformedClass(t *testing.T) {
 	// Passes head normalization (number and hash present) but cannot become
 	// a block: the failure must surface as the typed-boundary class.
 	for _, node := range nodes {
-		node.Return("eth_getBlockByNumber", referenceHeader(16))
+		node.Return("eth_getBlockByNumber", wireHeader(referenceHeader(16)))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -578,7 +575,7 @@ func TestTypedAnchoredStateReads(t *testing.T) {
 	client, nodes := fleet(t, 3)
 	pinned := headFixtureHash
 	for i, node := range nodes {
-		node.Return("eth_getBlockByNumber", referenceHeader(16))
+		node.Return("eth_getBlockByNumber", wireHeader(referenceHeader(16)))
 		node.Handle("eth_getTransactionCount", func(c rpctest.Call) (any, error) {
 			if len(c.Params) == 2 && referenceHash(c.Params[1]) == pinned {
 				return "0x7", nil
@@ -651,7 +648,7 @@ func TestTypedBlockReceiptsAcceptsNumberTagAndHash(t *testing.T) {
 	txHash := ethapi.Hash("0x" + strings.Repeat("42", 32))
 	raw := receiptAtReference(t, fixtureReceipt(t, txHash, 16))
 	for _, node := range nodes {
-		node.Return("eth_getBlockByNumber", referenceHeader(16))
+		node.Return("eth_getBlockByNumber", wireHeader(referenceHeader(16)))
 		node.Handle("eth_getBlockReceipts", func(c rpctest.Call) (any, error) {
 			var ref string
 			if err := json.Unmarshal(c.Params[0], &ref); err != nil {
@@ -871,7 +868,7 @@ func TestTypedBlockReceiptsNumberFormAcceptsEmptyBlock(t *testing.T) {
 // anchored reads rewrite moving tags deterministically.
 func headFixture(nodes []*rpctest.Node) {
 	for _, node := range nodes {
-		node.Return("eth_getBlockByNumber", referenceHeader(16))
+		node.Return("eth_getBlockByNumber", wireHeader(referenceHeader(16)))
 	}
 }
 
@@ -1087,7 +1084,7 @@ func TestDecodeTransactionRejectsUnsigned(t *testing.T) {
 func TestTypedRequiresCorroborationWithoutChangingMethodSignatures(t *testing.T) {
 	client, nodes := fleet(t, 2)
 	for _, node := range nodes {
-		node.Return(methods.MethodGetBlockByNumber, referenceHeader(16))
+		node.Return(methods.MethodGetBlockByNumber, wireHeader(referenceHeader(16)))
 	}
 	nodes[0].Return(methods.MethodGetBalance, "0x1")
 	nodes[1].Fail(methods.MethodGetBalance, -32603, "unavailable")

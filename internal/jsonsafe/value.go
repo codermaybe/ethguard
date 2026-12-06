@@ -179,7 +179,11 @@ func decodedName(raw []byte) string {
 
 // validateValueLimits visits only object keys and container boundaries. Scalar
 // contents never become Go strings, numbers, interface values or array slots.
-func validateValueLimits(v Value, depth int) error {
+func validateValueLimits(v Value, depth int, remaining *int) error {
+	if *remaining == 0 {
+		return ErrTooManyValues
+	}
+	*remaining--
 	switch v.Kind() {
 	case '{':
 		if depth >= MaxNestingDepth {
@@ -194,14 +198,14 @@ func validateValueLimits(v Value, depth int) error {
 			if len(seen) > MaxObjectKeys {
 				return ErrTooManyKeys
 			}
-			return validateValueLimits(child, depth+1)
+			return validateValueLimits(child, depth+1, remaining)
 		})
 	case '[':
 		if depth >= MaxNestingDepth {
 			return ErrTooDeep
 		}
 		return v.Elements(func(_ int, child Value) error {
-			return validateValueLimits(child, depth+1)
+			return validateValueLimits(child, depth+1, remaining)
 		})
 	default:
 		return nil

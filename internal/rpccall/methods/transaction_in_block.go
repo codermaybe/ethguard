@@ -23,10 +23,9 @@ func transactionInBlockSpec() MethodSpec {
 		// the normalizer returns the encoder's bytes, so the clusters and
 		// their ordering are unchanged while the declared key source now
 		// names what the route actually compares.
-		KeySource:              adjudication.RuleKeyCanonicalBytes,
-		CompareKind:            adjudication.RuleCompareMethodSpecific,
-		ProcessCanonical:       processTransactionInBlock,
-		ObservationProjectorID: ProjectorTransaction,
+		KeySource:        adjudication.RuleKeyCanonicalBytes,
+		CompareKind:      adjudication.RuleCompareMethodSpecific,
+		ProcessCanonical: processTransactionInBlock,
 	}
 }
 

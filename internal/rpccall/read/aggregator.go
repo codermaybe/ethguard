@@ -19,12 +19,10 @@ import (
 
 // Aggregator is the small orchestration seam between pool and method policy.
 type Aggregator struct {
-	processingGate      adjudication.ProcessingGate
-	pool                *pool.Pool
-	rec                 observe.Recorder
-	collectTimeout      time.Duration
-	projectors          map[string]adjudication.ObservationProjector
-	fullCoreDiagnostics bool
+	processingGate adjudication.ProcessingGate
+	pool           *pool.Pool
+	rec            observe.Recorder
+	collectTimeout time.Duration
 	// corrob is the construction-time adjudication rule, copied into each
 	// invocation alongside its fixed voting membership.
 	corrob adjudication.Corroboration
@@ -41,14 +39,6 @@ type Option func(*Aggregator)
 // WithProcessingGate installs the Client's one shared leaf-processing gate.
 func WithProcessingGate(gate adjudication.ProcessingGate) Option {
 	return func(a *Aggregator) { a.processingGate = gate }
-}
-
-// WithFullCoreDiagnostics opts into retaining raw results and flattening full
-// Core diagnostics. Normal reads only retain bounded extensions. This internal
-// diagnostic path waits for complete collection, is intentionally expensive,
-// and has no public Client option.
-func WithFullCoreDiagnostics() Option {
-	return func(a *Aggregator) { a.fullCoreDiagnostics = true }
 }
 
 // WithRecorder routes one observability event per aggregate decision into r.
@@ -76,20 +66,8 @@ func WithReferenceStage(stage ReferenceStage) Option {
 	}
 }
 
-// WithProjectors binds each plan's declared projector ID to its projector.
-// Multiple methods may share one projector ID. Nil projectors are skipped.
-func WithProjectors(projectors map[string]adjudication.ObservationProjector) Option {
-	return func(a *Aggregator) {
-		for key, projector := range projectors {
-			if projector != nil {
-				a.projectors[key] = projector
-			}
-		}
-	}
-}
-
 func New(p *pool.Pool, corrob adjudication.Corroboration, opts ...Option) *Aggregator {
-	a := &Aggregator{pool: p, corrob: corrob, rec: observe.Nop, projectors: make(map[string]adjudication.ObservationProjector), plans: make(map[string]adjudication.ReadPlan)}
+	a := &Aggregator{pool: p, corrob: corrob, rec: observe.Nop, plans: make(map[string]adjudication.ReadPlan)}
 	for _, opt := range opts {
 		opt(a)
 	}
@@ -151,12 +129,6 @@ func (a *Aggregator) aggregate(ctx context.Context, req rpc.Request, requireCorr
 		RecordRound(a.rec, started, req.Method, decision, err, nil, nil)
 		return decision, err
 	}
-	if err := a.checkFullDiagnosticsDeclaration(limits); err != nil {
-		n := a.pool.Len()
-		decision := rpc.Decision{Status: rpc.Unknown, Adjudication: rpc.Adjudication{Basis: n, Required: a.corrob.Required(n)}}
-		RecordRound(a.rec, started, req.Method, decision, err, nil, nil)
-		return decision, err
-	}
 	// Freeze the construction rule and member identities before preparation
 	// or any request. Health and scheduling cannot shrink this basis.
 	snap := a.corrob
@@ -207,23 +179,7 @@ func (a *Aggregator) aggregate(ctx context.Context, req rpc.Request, requireCorr
 		ref := state.reference.Clone()
 		value, err := plan.ProjectReference(ref)
 		decision := rpc.Decision{Status: ref.Status, Value: value, Reference: &ref, BlockRef: ref.Hash, Sources: ref.Sources, Adjudication: ref.Adjudication, Participants: ref.Participants, Support: ref.Support, Reject: ref.Reject, Faults: ref.Faults, SourceFaults: ref.SourceFaults, CollectionFaults: ref.CollectionFaults, Prepared: preparedRequest(req.Method, state.preparedJSON)}
-		if limitErr := state.limits.FieldAggregation.CheckProjectionBytes(len(value)); limitErr != nil {
-			// The reference remains corroborated evidence; the top-level
-			// projection formed no result and cannot retain supporter relations.
-			outcome := adjudication.UnassessedSources(decision.Sources)
-			decision.Sources = outcome.Decision.Sources
-			if err != nil {
-				decision.Faults = append(decision.Faults, err)
-			}
-			decision.Status, decision.Value = rpc.Unknown, nil
-			decision.Support, decision.Reject = nil, nil
-			decision.Adjudication = rpc.Adjudication{Basis: state.invocation.Basis().Size(), Required: state.invocation.Basis().Required(), Reason: rpc.ReasonResourceLimit}
-			decision.Faults = append(decision.Faults, limitErr)
-			err = limitErr
-			if state.ctx.Err() != nil {
-				err, decision.Adjudication.Reason = state.ctx.Err(), rpc.ReasonUnassessed
-			}
-		}
+
 		scope.Close()
 		RecordRound(a.rec, started, req.Method, decision, err, nil, nil)
 		return decision, err
@@ -247,16 +203,6 @@ func unknownDecision(reference *rpc.ReferenceEvidence, participants []rpc.Source
 		Participants: participants,
 		Prepared:     prepared,
 	}
-}
-
-// sourceFaultOf renders one field-aggregation abstention with the source
-// identity, matching the resolver faults' attribution shape.
-func sourceFaultOf(m adjudication.MalformedSource) error {
-	id := m.Source.ID
-	if id == "" {
-		id = m.Source.Name
-	}
-	return fmt.Errorf("source %q: malformed response: %v", id, m.Err)
 }
 
 // preparedRequest snapshots the frozen request fact observed at the policy

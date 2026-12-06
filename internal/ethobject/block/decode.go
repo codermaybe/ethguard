@@ -7,9 +7,8 @@ import (
 
 	"github.com/codermaybe/ethguard/ethapi"
 	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
+	"github.com/codermaybe/ethguard/internal/ethobject/transaction"
 	"github.com/codermaybe/ethguard/internal/protocol"
-	"github.com/codermaybe/ethguard/internal/protocol/fromrpc"
-	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 )
 
 // DecodeWithEvidence checks a direct raw block and constructs its official
@@ -23,68 +22,41 @@ func DecodeWithEvidence(raw, evidence json.RawMessage) (*ethapi.Block, error) {
 	if err != nil {
 		return nil, decodeError("decode block header", err)
 	}
-	fields, err := projectHeader(raw)
-	if err != nil {
-		return nil, decodeError("decode block header", err)
-	}
-	if err := projectBody(raw, fields); err != nil {
-		return nil, decodeError("decode block body", err)
-	}
-	value, err := parseBlock(fields)
+	value, err := prepareBlock(raw)
 	if err != nil {
 		return nil, decodeError("decode block", err)
 	}
-	// The canonical copy is the re-marshalled re-validated value: the
-	// generated constructor resolved equivalent JSON spellings, so the
-	// payload bridge consumes normalized transaction bytes — never the
-	// original raw spelling.
-	normalized, err := codec.MarshalNoEscape(value)
-	if err != nil {
-		return nil, decodeError("decode block", err)
+	if hashes := value.Transactions.TransactionHashes; hashes != nil && len(*hashes) != 0 {
+		return nil, decodeError("hash-only transaction list; request the block with full transactions", nil)
 	}
-	var body struct {
-		Transactions []json.RawMessage `json:"transactions"`
-		UncleHashes  []string          `json:"uncles"`
-	}
-	if err := json.Unmarshal(normalized, &body); err != nil {
-		return nil, decodeError("decode block body", err)
-	}
-	// The direct entry validates every private transaction payload,
-	// now over canonical ethapi transaction values. The calculation bridge
-	// checks widths and signature arithmetic without introducing a second
-	// JSON acceptance grammar.
-	// The failure class stays the response class; the trie proof stays with
-	// the admission owner.
-	for i, item := range body.Transactions {
-		if len(item) > 0 && item[0] == '"' {
-			return nil, decodeError("hash-only transaction list; request the block with full transactions", nil)
-		}
-		value, err := ethapi.NewTransaction(item)
-		if err == nil {
-			_, err = fromrpc.Transaction(value)
-		}
-		if err != nil {
-			return nil, decodeError(fmt.Sprintf("decode transaction %d", i), err)
+	txCount := 0
+	if rows := value.Transactions.FullTransactions; rows != nil {
+		txCount = len(*rows)
+		for i, item := range *rows {
+			if _, err := transaction.PayloadFromBlockValue(item); err != nil {
+				return nil, decodeError(fmt.Sprintf("decode transaction %d", i), err)
+			}
 		}
 	}
-	if head.TxHash == protocol.EmptyTxsHash && len(body.Transactions) > 0 {
+	uncleHashes := value.Uncles
+	if head.TxHash == protocol.EmptyTxsHash && txCount > 0 {
 		return nil, decodeError("non-empty transactions for an empty transaction root", nil)
 	}
-	if head.TxHash != protocol.EmptyTxsHash && len(body.Transactions) == 0 {
+	if head.TxHash != protocol.EmptyTxsHash && txCount == 0 {
 		return nil, decodeError("empty transactions for a non-empty transaction root", nil)
 	}
-	if head.UncleHash == protocol.EmptyUncleHash && len(body.UncleHashes) > 0 {
+	if head.UncleHash == protocol.EmptyUncleHash && len(uncleHashes) > 0 {
 		return nil, decodeError("server returned uncles for an uncle-free header", nil)
 	}
-	if head.UncleHash != protocol.EmptyUncleHash && len(body.UncleHashes) == 0 {
+	if head.UncleHash != protocol.EmptyUncleHash && len(uncleHashes) == 0 {
 		return nil, decodeError("server returned no uncles for a non-empty uncle root", nil)
 	}
-	if len(body.UncleHashes) > 0 {
+	if len(uncleHashes) > 0 {
 		if len(evidence) == 0 {
 			return nil, decodeError("uncle headers were not admitted", nil)
 		}
 		var uncleRaw []json.RawMessage
-		if err := json.Unmarshal(evidence, &uncleRaw); err != nil || len(uncleRaw) != len(body.UncleHashes) {
+		if err := json.Unmarshal(evidence, &uncleRaw); err != nil || len(uncleRaw) != len(uncleHashes) {
 			return nil, decodeError("decode admitted uncle headers", err)
 		}
 		uncles := make([]*protocol.Header, len(uncleRaw))
@@ -94,7 +66,7 @@ func DecodeWithEvidence(raw, evidence json.RawMessage) (*ethapi.Block, error) {
 			if err != nil {
 				return nil, decodeError(fmt.Sprintf("decode uncle %d", i), err)
 			}
-			if uncles[i].Hash() != protocol.HexToHash(body.UncleHashes[i]) {
+			if uncles[i].Hash() != protocol.HexToHash(string(uncleHashes[i])) {
 				return nil, decodeError(fmt.Sprintf("uncle %d hash mismatch", i), nil)
 			}
 		}

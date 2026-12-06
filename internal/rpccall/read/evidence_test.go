@@ -13,7 +13,7 @@ import (
 )
 
 func TestControlledEvidenceRequiresExactCaptureBeforeInvocation(t *testing.T) {
-	for _, kind := range []string{"undeclared", "different", "missing", "full core"} {
+	for _, kind := range []string{"undeclared", "different", "missing"} {
 		t.Run(kind, func(t *testing.T) {
 			p, _, dialer := receiveLimitsPool(t, 2)
 			plan := receiveQuantityPlan(t)
@@ -28,8 +28,6 @@ func TestControlledEvidenceRequiresExactCaptureBeforeInvocation(t *testing.T) {
 				declared = sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 4096}, true)
 			case "missing":
 				ctx = t.Context()
-			case "full core":
-				opts = append(opts, WithFullCoreDiagnostics())
 			}
 			limits := declaredReadLimits()
 			limits.ResponseLimit, limits.EvidenceCapture = 1024, declared

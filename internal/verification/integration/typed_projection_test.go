@@ -156,7 +156,7 @@ func t09TypedWantBytes(t *testing.T, raw json.RawMessage) string {
 
 func t09TypedWantBlock(t *testing.T, raw json.RawMessage) string {
 	t.Helper()
-	block, err := ethguard.DecodeBlock(t09FoldNulls(t09SemanticJSON(t, raw)))
+	block, err := ethguard.DecodeBlock(t09SemanticJSON(t, raw))
 	if err != nil {
 		t.Fatalf("decode expected block: %v", err)
 	}

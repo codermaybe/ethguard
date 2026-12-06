@@ -8,18 +8,18 @@ import (
 	"testing"
 )
 
-func TestBlockBodySpellingCompatibilityReachesAdmissionAndRawDecode(t *testing.T) {
+func TestBlockBodyLegalRepresentationReachesAdmissionAndRawDecode(t *testing.T) {
 	raw, req := completeBlock(t)
 	want, err := Encode(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
 	changed := mutateBlock(t, raw, func(block, tx map[string]json.RawMessage) {
-		block["size"] = json.RawMessage(`"0X321"`)
-		for _, field := range []string{"type", "hash", "from", "to", "input", "gas", "blockHash"} {
-			tx[field] = json.RawMessage(strings.ToUpper(string(tx[field])))
+
+		for _, field := range []string{"from", "to"} {
+			tx[field] = json.RawMessage(strings.Replace(strings.ToUpper(string(tx[field])), "0X", "0x", 1))
 		}
-		tx["v"], tx["yParity"] = json.RawMessage(`"0X00"`), json.RawMessage(`"0x00"`)
+		tx["v"], tx["yParity"] = json.RawMessage(`"0x00"`), json.RawMessage(`"0x00"`)
 	})
 	before := bytes.Clone(changed)
 	got, err := Encode(changed)

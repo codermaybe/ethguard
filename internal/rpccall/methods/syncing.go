@@ -22,13 +22,12 @@ const MethodSyncing = "eth_syncing"
 // method.
 func syncingSpec() MethodSpec {
 	return MethodSpec{
-		Method:                 MethodSyncing,
-		Workload:               adjudication.WorkloadDynamic,
-		Resolver:               ResolverLocal,
-		Normalize:              normalizeSyncing,
-		Encode:                 encodeSyncing,
-		ObservationProjectorID: ProjectorSyncing,
-		CompareKind:            adjudication.RuleCompareObject,
+		Method:      MethodSyncing,
+		Workload:    adjudication.WorkloadDynamic,
+		Resolver:    ResolverLocal,
+		Normalize:   normalizeSyncing,
+		Encode:      encodeSyncing,
+		CompareKind: adjudication.RuleCompareObject,
 	}
 }
 

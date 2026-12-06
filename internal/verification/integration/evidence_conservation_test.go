@@ -10,13 +10,14 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/diagnostics/fieldinventory"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// Official keys outside the active legacy branch remain protected in full.
-// No rule authorizes folding their explicit null into a missing member.
-func TestVerificationTransactionNullPresence(t *testing.T) {
+// Fields declared only by another transaction branch remain whole unknown
+// values. Their absence, explicit null and unrelated shape never split Core.
+func TestVerificationTransactionInactiveBranchUnknownPresence(t *testing.T) {
 	chain := t09NewChain(t)
 	_, hash := chain.block(t09AnchorHeight, 1_700_000_000, 21_000)
 	base := chain.txObject(true, hash, t09AnchorHeight, 0)
@@ -28,51 +29,45 @@ func TestVerificationTransactionNullPresence(t *testing.T) {
 		t.Run(method, func(t *testing.T) {
 			for _, field := range []string{"maxFeePerGas", "maxPriorityFeePerGas"} {
 				t.Run(field, func(t *testing.T) {
-					withNull := t09SetField(t, base, field, nil)
-					missing := t09DeleteField(t, base, field)
-					for _, preserveNull := range []bool{true, false} {
-						t.Run(fmt.Sprintf("null_majority_%t", preserveNull), func(t *testing.T) {
-							majority, minority := withNull, missing
-							if !preserveNull {
-								majority, minority = missing, withNull
+					fleet := t09NewFleet(t, 3)
+					payloads := []json.RawMessage{t09SetField(t, base, field, nil), t09DeleteField(t, base, field), t09SetField(t, base, field, map[string]any{"opaque": true})}
+					fleet.returnRaw(method, payloads)
+					decision, err := callDecision(fleet.client.Call(fleet.context(t), method, params...))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if decision.Status != rpc.Corroborated || len(decision.Support) < 2 || len(decision.Reject) != 0 || len(decision.Faults) != 0 {
+						t.Fatalf("inactive branch split Core: %+v", decision)
+					}
+					if _, present := t09FirstObject(t, decision.Value)[field]; present {
+						t.Fatalf("inactive branch field %s entered Core", field)
+					}
+					extensions := extensionPaths(decision)
+					for _, index := range t09ObservedIndices(decision, fleet, []int{0, 2}) {
+						value := fieldOf(t, payloads[index], field)
+						found := false
+						for _, version := range extensions["/"+field] {
+							if bytes.Equal(version.value, value) {
+								for _, source := range version.sources {
+									found = found || source.Name == fleet.names[index]
+								}
 							}
-							fleet := t09NewFleet(t, 3)
-							fleet.nodes[0].ReturnRaw(method, majority)
-							fleet.nodes[1].ReturnRaw(method, majority)
-							fleet.nodes[2].ReturnRaw(method, minority)
-							decision, err := callDecision(fleet.client.Call(fleet.context(t), method, params...))
-							if err != nil {
-								t.Fatal(err)
-							}
-							if decision.Status != rpc.Corroborated || len(decision.Support) != 2 || len(decision.Reject) != len(t09ObservedIndices(decision, fleet, []int{2})) || len(decision.Faults) != 0 || len(decision.Participants) != 3 {
-								t.Fatalf("null/missing must be legal distinct answers: %+v", decision)
-							}
-							if len(decision.Reject) > 0 && decision.Reject[0].Name != fleet.names[2] {
-								t.Fatalf("reject = %+v, want minority %q", decision.Reject, fleet.names[2])
-							}
-							value, present := t09FirstObject(t, decision.Value)[field]
-							if present != preserveNull || (present && !bytes.Equal(bytes.TrimSpace(value), []byte("null"))) {
-								t.Fatalf("%s presence = %t, value = %s, want null presence %t", field, present, value, preserveNull)
-							}
-						})
+						}
+						if !found {
+							t.Fatalf("observed unknown %s from %s lost: %+v", value, fleet.names[index], extensions)
+						}
 					}
 				})
 			}
-			// Legacy gasPrice and nonce are active, non-nullable fields.
 			for _, field := range []string{"gasPrice", "nonce"} {
 				t.Run(field+"_null_rejected", func(t *testing.T) {
-					// Both sources are required so the null response must be assessed.
 					fleet := t09NewFleet(t, 2)
 					fleet.nodes[0].ReturnRaw(method, base)
 					fleet.nodes[1].ReturnRaw(method, t09SetField(t, base, field, nil))
 					decision, err := callDecision(fleet.client.Call(fleet.context(t), method, params...))
-					if !errors.Is(err, rpc.ErrInsufficientSupport) || decision.Status != rpc.Unknown || len(decision.Support) != 1 || len(decision.Reject) != 0 || len(decision.Faults) != 1 || len(decision.Participants) != 2 {
-						t.Fatalf("active non-nullable %s: decision = %+v, err = %v", field, decision, err)
+					if !errors.Is(err, rpc.ErrInsufficientSupport) || decision.Status != rpc.Unknown || len(decision.Support) != 1 || len(decision.SourceFaults) != 1 || decision.Extensions != nil {
+						t.Fatalf("active required field accepted null: %+v %v", decision, err)
 					}
-					if len(decision.SourceFaults) != 1 || decision.SourceFaults[0].Source.Name != fleet.names[1] {
-						t.Fatalf("active non-nullable %s source fault = %+v", field, decision.SourceFaults)
-					}
-					t09AssertSourceAbsent(t, method, fleet.names[1], decision.Support, decision.Reject)
 				})
 			}
 		})
@@ -107,20 +102,20 @@ func TestVerificationEvidenceConservationPerObservation(t *testing.T) {
 			if err != nil {
 				t.Fatalf("variants: %v", err)
 			}
-			for _, variant := range row.variants {
-				t09TraceConservation(t, row, variant, decision.Value, decision)
+			for _, index := range t09ObservedIndices(decision, fleet, t09AllIndices(len(row.variants))) {
+				t09TraceConservation(t, row, row.variants[index], decision.Value, decision)
 			}
 		})
 	}
 }
 
-// TestVerificationEvidenceOutsideDiagnosticsPerObservation gives each source a distinct
+// TestVerificationEvidenceOutsideVariantsPerObservation gives each source a distinct
 // out-of-domain value. Every value must stay out of Value and appear in
-// Diagnostics with exactly its own source, so attribution is per observation,
+// Extensions with exactly its own source, so attribution is per observation,
 // not borrowed from the winning response.
-func TestVerificationEvidenceOutsideDiagnosticsPerObservation(t *testing.T) {
+func TestVerificationEvidenceOutsideVariantsPerObservation(t *testing.T) {
 	for _, row := range t09FieldRows(t) {
-		if !row.projector || !containsString(row.outside, "vendor") {
+		if len(row.outside) == 0 || !containsString(row.outside, "vendor") {
 			continue
 		}
 		t.Run(row.method, func(t *testing.T) {
@@ -145,23 +140,26 @@ func TestVerificationEvidenceOutsideDiagnosticsPerObservation(t *testing.T) {
 			if bytesContain(decision.Value, []byte(`"vendor"`)) {
 				t.Fatalf("vendor entered Value: %s", trimValue(decision.Value))
 			}
+			if decision.Extensions == nil {
+				t.Fatal("winner unknowns missing")
+			}
 			seen := 0
-			for _, residual := range decision.Diagnostics.Residuals {
-				if residual.Path != path {
+			for _, variant := range decision.Extensions.Fields {
+				if variant.Path != path {
 					continue
 				}
 				seen++
-				if len(residual.Sources) != 1 {
-					t.Fatalf("residual %s has sources %v, want exactly one", path, t09SourceNames(residual.Sources))
+				if len(variant.Sources) != 1 {
+					t.Fatalf("variant %s has sources %v, want exactly one", path, t09SourceNames(variant.Sources))
 				}
-				name := residual.Sources[0].Name
+				name := variant.Sources[0].Name
 				var value string
-				if err := json.Unmarshal(residual.Value, &value); err != nil || value != name {
-					t.Fatalf("residual %s value = %s, want %q", path, residual.Value, name)
+				if err := json.Unmarshal(variant.Value, &value); err != nil || value != name {
+					t.Fatalf("variant %s value = %s, want %q", path, variant.Value, name)
 				}
 			}
 			if seen != len(t09ObservedIndices(decision, fleet, t09AllIndices(len(row.variants)))) {
-				t.Fatalf("residuals for %s = %d, want one per observation %d: %+v", path, seen, len(row.variants), decision.Diagnostics.Residuals)
+				t.Fatalf("unknown variants for %s = %d, want one per observation %d: %+v", path, seen, len(row.variants), decision.Extensions.Fields)
 			}
 		})
 	}
@@ -190,7 +188,7 @@ func TestVerificationEvidenceNestedDeclaredHashBinding(t *testing.T) {
 		t.Fatalf("decision = %+v", decision)
 	}
 	t09AssertSourceAbsent(t, methods.MethodGetBlockByHash, fleet.names[0], decision.Support, decision.Reject)
-	if !strings.Contains(decision.Faults[0].Error(), "hash does not match signed payload") {
+	if !strings.Contains(decision.Faults[0].Error(), "disagrees with computed transaction hash") {
 		t.Fatalf("wrong fault: %v", decision.Faults)
 	}
 	if bytesContain(decision.Value, []byte(tampered)) {
@@ -212,10 +210,13 @@ func TestVerificationEvidenceNestedDeclaredHashBinding(t *testing.T) {
 // t09TraceConservation recursively compares one observation with Value.
 func t09TraceConservation(t *testing.T, row t09FieldRow, payload, value json.RawMessage, decision rpc.Decision) {
 	t.Helper()
+	inventory, err := fieldinventory.Inspect(row.method, payload)
+	if err != nil {
+		t.Fatalf("invalid source fixture: %v", err)
+	}
 	rawTree := decodeJSONTree(t, t09SemanticJSON(t, payload))
 	valueTree := decodeJSONTree(t, value)
 	extensions := extensionPaths(decision)
-	residuals := residualPaths(decision)
 	var walk func(path string, raw, canonical any)
 	walk = func(path string, raw, canonical any) {
 		switch rawValue := raw.(type) {
@@ -226,21 +227,17 @@ func t09TraceConservation(t *testing.T, row t09FieldRow, payload, value json.Raw
 			}
 			for key, rawChild := range rawValue {
 				childPath := joinPath(path, key)
-				if t09OutsideField(row, key) {
+				if _, unknown := inventory.Unknown[childPath]; unknown {
 					if _, present := canonicalObject[key]; present {
 						t.Fatalf("%s: outside field entered Value", childPath)
 					}
-					t09AssertOutsideDestination(t, row, childPath, rawChild, extensions, residuals)
+					t09AssertOutsideDestination(t, childPath, rawChild, extensions)
 					continue
 				}
 				canonicalChild, present := canonicalObject[key]
 				if rawChild == nil {
-					if row.nullPreserved && !containsString(row.nullOmitted, key) {
-						if !present || canonicalChild != nil {
-							t.Fatalf("%s: null protected field was not preserved", childPath)
-						}
-					} else if present {
-						t.Fatalf("%s: null protected field entered Value", childPath)
+					if !present || canonicalChild != nil {
+						t.Fatalf("%s: official null was not preserved", childPath)
 					}
 					continue
 				}
@@ -250,7 +247,7 @@ func t09TraceConservation(t *testing.T, row t09FieldRow, payload, value json.Raw
 				walk(childPath, rawChild, canonicalChild)
 			}
 			for key := range canonicalObject {
-				if _, present := rawValue[key]; !present && !t09OutsideField(row, key) {
+				if _, present := rawValue[key]; !present {
 					t.Fatalf("%s: Value carries field %q absent from the observation", path, key)
 				}
 			}
@@ -277,69 +274,32 @@ func t09TraceConservation(t *testing.T, row t09FieldRow, payload, value json.Raw
 	}
 }
 
-func t09OutsideField(row t09FieldRow, key string) bool {
-	return containsString(row.outside, key) || containsString(row.omitted, key)
-}
-
-func t09OmittedField(row t09FieldRow, key string) bool {
-	return containsString(row.omitted, key)
-}
-
 type t09ObservedField struct {
 	value   json.RawMessage
 	sources []rpc.SourceRef
 }
 
-func t09AssertOutsideDestination(t *testing.T, row t09FieldRow, path string, raw any, extensions, residuals map[string]t09ObservedField) {
+func t09AssertOutsideDestination(t *testing.T, path string, raw any, extensions map[string][]t09ObservedField) {
 	t.Helper()
-	omittedKey := strings.TrimPrefix(path[strings.LastIndex(path, "/"):], "/")
-	if t09OmittedField(row, omittedKey) || !row.projector {
-		// Diagnostics may still carry a non-quorum spelling as evidence; the
-		// omission claim is about the accepted set, which must not promote it
-		// to an extension.
-		if _, present := extensions[path]; present {
-			t.Fatalf("%s: encoder-omitted field unexpectedly became an extension", path)
+	for _, field := range extensions[path] {
+		var observed any
+		decoder := json.NewDecoder(bytes.NewReader(field.value))
+		decoder.UseNumber()
+		if err := decoder.Decode(&observed); err != nil {
+			t.Fatalf("%s: destination value: %v", path, err)
 		}
-		return
-	}
-	field, ok := extensions[path]
-	if !ok {
-		field, ok = residuals[path]
-	}
-	if !ok {
-		keys := make([]string, 0, len(extensions)+len(residuals))
-		for key := range extensions {
-			keys = append(keys, key)
+		if semanticJSONEqual(raw, observed) {
+			return
 		}
-		for key := range residuals {
-			keys = append(keys, key)
-		}
-		t.Fatalf("%s: outside field has no extension or diagnostic destination (have %v)", path, keys)
 	}
-	var observed any
-	if err := json.Unmarshal(field.value, &observed); err != nil {
-		t.Fatalf("%s: destination value: %v", path, err)
-	}
-	if !semanticJSONEqual(raw, observed) {
-		t.Fatalf("%s: destination value %v differs from observation %v", path, observed, raw)
-	}
+	t.Fatalf("%s: no observed winner version matches %v (have %+v)", path, raw, extensions[path])
 }
 
-func extensionPaths(decision rpc.Decision) map[string]t09ObservedField {
-	out := map[string]t09ObservedField{}
+func extensionPaths(decision rpc.Decision) map[string][]t09ObservedField {
+	out := make(map[string][]t09ObservedField)
 	if decision.Extensions != nil {
 		for _, field := range decision.Extensions.Fields {
-			out[field.Path] = t09ObservedField{value: field.Value, sources: field.Sources}
-		}
-	}
-	return out
-}
-
-func residualPaths(decision rpc.Decision) map[string]t09ObservedField {
-	out := map[string]t09ObservedField{}
-	if decision.Diagnostics != nil {
-		for _, field := range decision.Diagnostics.Residuals {
-			out[field.Path] = t09ObservedField{value: field.Value, sources: field.Sources}
+			out[field.Path] = append(out[field.Path], t09ObservedField{value: field.Value, sources: field.Sources})
 		}
 	}
 	return out
@@ -363,6 +323,30 @@ func joinPath(path, key string) string {
 
 func semanticJSONEqual(left, right any) bool {
 	switch leftValue := left.(type) {
+	case map[string]any:
+		rightValue, ok := right.(map[string]any)
+		if !ok || len(leftValue) != len(rightValue) {
+			return false
+		}
+		for key, value := range leftValue {
+			other, present := rightValue[key]
+			if !present || !semanticJSONEqual(value, other) {
+				return false
+			}
+		}
+		return true
+	case []any:
+		rightValue, ok := right.([]any)
+		if !ok || len(leftValue) != len(rightValue) {
+			return false
+		}
+		for i, value := range leftValue {
+			if !semanticJSONEqual(value, rightValue[i]) {
+				return false
+			}
+		}
+		return true
+
 	case nil:
 		return right == nil
 	case bool:

@@ -519,7 +519,7 @@ func logsFacadeBlock(t *testing.T) (json.RawMessage, json.RawMessage, common.Has
 	}
 	var txFields, headFields, receiptFields map[string]json.RawMessage
 	_ = json.Unmarshal(encode(tx), &txFields)
-	_ = json.Unmarshal(encode(head), &headFields)
+	_ = json.Unmarshal(wireHeader(head), &headFields)
 	_ = json.Unmarshal(encode(receipt), &receiptFields)
 	txFields["from"] = encode(crypto.PubkeyToAddress(key.PublicKey).Hex())
 	txFields["blockHash"] = encode(head.Hash().Hex())

@@ -36,8 +36,7 @@ func feeHistorySpec() MethodSpec {
 		Prepare: func(_ context.Context, req rpc.Request) (rpc.Request, error) {
 			return req, validateFeeHistoryRequest(req)
 		},
-		Bind:                   bindFeeHistory,
-		ObservationProjectorID: ProjectorFeeHistory,
+		Bind: bindFeeHistory,
 	}
 	spec.PrepareBounded = boundedValidation(spec.Prepare)
 	return spec

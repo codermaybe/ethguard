@@ -335,7 +335,7 @@ func TestAdapterOperationSyncLibraryTokenFirstRoundAndRetainedTail(t *testing.T)
 			nodes := clientRawNodes(t, 3)
 			clientSyncScript(t, nodes, hash, 1)
 			p, _, _ := clientSyncMemoryPolicy(t, 3, false)
-			p.CapacityBytes = 1 << 34
+			p.CapacityBytes = 1 << 38
 			if holdOtherRoot {
 				p.MaxCalls = 2
 			}

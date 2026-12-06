@@ -101,13 +101,11 @@ func TestPendingTransactionCountAllMalformedIsUnknown(t *testing.T) {
 	}
 
 	count, result, err := client.PendingTransactionCount(context.Background())
-	if count != 0 || err == nil || !errors.Is(err, ethguard.ErrNoValidResponse) {
-		t.Fatalf("pending all malformed = %d result=%+v err=%v, want no-valid-response", count, result, err)
+	if count != 0 || !errors.Is(err, ethguard.ErrMalformedResponse) {
+		t.Fatalf("pending all malformed = %d result=%+v err=%v, want malformed-response", count, result, err)
 	}
-	if result.Decision == nil || result.Decision.Status != rpc.Unknown {
-		t.Fatalf("pending all malformed decision = %+v, want Unknown", result.Decision)
-	}
-	if errors.Is(err, ethguard.ErrConflict) || errors.Is(err, ethguard.ErrMalformedResponse) {
+	if errors.Is(err, ethguard.ErrConflict) || errors.Is(err, ethguard.ErrNoValidResponse) {
 		t.Fatalf("pending all malformed was misclassified: result=%+v err=%v", result, err)
 	}
+	requireMalformedTransactionCountEvidence(t, client, result)
 }

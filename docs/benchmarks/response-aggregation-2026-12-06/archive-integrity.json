@@ -1,0 +1,18 @@
+{
+  "acceptance-evidence.tar.xz": {
+    "sha256": "5de1c67984b616260bc6b76452bb63ed9493bc96b0484e8a52000267312d6f30",
+    "file_members": 273,
+    "uncompressed_file_bytes": 619704047,
+    "every_member_matches_source_sha256": true,
+    "safe_relative_paths_regular_files_or_directories_only": true,
+    "user_owned_files_excluded": true
+  },
+  "measurements.tar.gz": {
+    "sha256": "40688d566c41985f87721318c7221325507712bb014d040bfdda1ef99c8d58ac",
+    "file_members": 910,
+    "uncompressed_file_bytes": 5140167,
+    "every_member_matches_source_sha256": true,
+    "safe_relative_paths_regular_files_or_directories_only": true,
+    "user_owned_files_excluded": true
+  }
+}

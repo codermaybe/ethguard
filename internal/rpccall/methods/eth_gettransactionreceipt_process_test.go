@@ -106,14 +106,14 @@ func TestReceiptProcessingEntryFailuresReturnZeroResultAndUnchangedErrors(t *tes
 			req:   rpc.Request{Method: MethodGetTransactionReceipt, Params: []any{self}},
 			raw:   deleteReceiptField(t, raw, "logs"),
 			class: rpc.ErrMalformedResponse,
-			want:  "rpc: malformed response: receipt: logs must be an array",
+			want:  "rpc: malformed response: receipt: response Receipt: missing required field logs",
 		},
 		{
 			name:  "non-object",
 			req:   rpc.Request{Method: MethodGetTransactionReceipt, Params: []any{self}},
 			raw:   json.RawMessage(`"0x1"`),
 			class: rpc.ErrMalformedResponse,
-			want:  "rpc: malformed response: receipt: expected an object",
+			want:  "rpc: malformed response: receipt: response Receipt: expected a non-null object",
 		},
 		{
 			name:  "bloom-mismatch",

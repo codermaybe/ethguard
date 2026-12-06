@@ -2,8 +2,6 @@ package rpc
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -58,7 +56,7 @@ func TestCanonicalJSONOwnsEncodedBytes(t *testing.T) {
 func TestCanonicalJSONScalarErrorOrder(t *testing.T) {
 	// Canonical object members are visited in sorted order. Numeric conversion
 	// errors refer to that individual scalar rather than its source offset.
-	for _, encode := range []func(json.RawMessage) (string, error){CanonicalJSON, CoreObjectFingerprint} {
+	for _, encode := range []func(json.RawMessage) (string, error){CanonicalJSON} {
 		got, err := encode(json.RawMessage(`{"z":1e400,"a":2e400}`))
 		var overflow *json.UnmarshalTypeError
 		if got != "" || !errors.As(err, &overflow) || overflow.Value != "number 2e400" || overflow.Type != reflect.TypeFor[float64]() {
@@ -75,39 +73,6 @@ func TestCanonicalNumberErrorsMatchStandardScalarDecode(t *testing.T) {
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("number error = %#v, standard scalar decode = %#v", got, want)
 		}
-	}
-}
-
-func TestCoreFingerprintDoesNotMaterializeArray(t *testing.T) {
-	var smallAllocations float64
-	for _, count := range []int{8, 65536} {
-		raw := json.RawMessage("[" + strings.Repeat("null,", count-1) + "null]")
-		sum := sha256.Sum256(raw)
-		want := hex.EncodeToString(sum[:])
-		allocated := testing.AllocsPerRun(3, func() {
-			got, err := CoreObjectFingerprint(raw)
-			if err != nil || got != want {
-				t.Fatalf("fingerprint = %s/%v, want %s", got, err, want)
-			}
-		})
-		if count == 8 {
-			smallAllocations = allocated
-		} else if allocated > smallAllocations+2 {
-			t.Fatalf("array size grew allocation count from %.0f to %.0f", smallAllocations, allocated)
-		}
-	}
-}
-
-func TestEmptyExtensionSetDoesNotMaterializeCore(t *testing.T) {
-	raw := json.RawMessage("[" + strings.Repeat("1e400,", 65535) + "1e400]")
-	allocated := testing.AllocsPerRun(3, func() {
-		got, err := NewExtensionSet(raw, nil)
-		if err != nil || got.Fields != nil {
-			t.Fatalf("valid core without fields = %#v/%v", got, err)
-		}
-	})
-	if allocated > 2 {
-		t.Fatalf("core-only validation allocated %.0f objects", allocated)
 	}
 }
 
@@ -134,20 +99,7 @@ func checkCanonicalReference(t *testing.T, raw []byte) {
 	if (err == nil) != (wantErr == nil) || reflect.TypeOf(err) != reflect.TypeOf(wantErr) || !bytes.Equal(got, want) {
 		t.Fatalf("canonical JSON = %s/%T %v; reference = %s/%T %v", got, err, err, want, wantErr, wantErr)
 	}
-	fingerprint, fingerprintErr := CoreObjectFingerprint(raw)
-	if (fingerprintErr == nil) != (wantErr == nil) || reflect.TypeOf(fingerprintErr) != reflect.TypeOf(wantErr) {
-		t.Fatalf("fingerprint error = %T %v; reference = %T %v", fingerprintErr, fingerprintErr, wantErr, wantErr)
-	}
-	if wantErr != nil {
-		if fingerprint != "" {
-			t.Fatal("failed canonical encoding published a fingerprint")
-		}
-		return
-	}
-	sum := sha256.Sum256(want)
-	if wantFingerprint := hex.EncodeToString(sum[:]); fingerprint != wantFingerprint {
-		t.Fatalf("fingerprint = %s, want %s", fingerprint, wantFingerprint)
-	}
+
 }
 
 func canonicalDecodedReference(raw []byte) (json.RawMessage, error) {
@@ -173,8 +125,6 @@ func BenchmarkCanonicalJSONBorrowedPayload(b *testing.B) {
 				run  func(json.RawMessage) error
 			}{
 				{"encode", func(raw json.RawMessage) error { _, err := EncodeCanonicalJSON(raw); return err }},
-				{"fingerprint", func(raw json.RawMessage) error { _, err := CoreObjectFingerprint(raw); return err }},
-				{"no-extensions", func(raw json.RawMessage) error { _, err := NewExtensionSet(raw, nil); return err }},
 				{"decoded-reference", func(raw json.RawMessage) error { _, err := canonicalDecodedReference(raw); return err }},
 			} {
 				b.Run(operation.name, func(b *testing.B) {

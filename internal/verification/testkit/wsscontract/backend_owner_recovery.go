@@ -59,6 +59,12 @@ func (b *BackendSuite) TestBackendPoolAndSubscriptionOwnerRecoverSocketCut(t *te
 				if err := json.Unmarshal(raw, &fields); err != nil {
 					t.Fatal(err)
 				}
+				// Model an official response, which omits inactive fork fields.
+				for _, name := range []string{"baseFeePerGas", "withdrawalsRoot", "blobGasUsed", "excessBlobGas", "parentBeaconBlockRoot", "requestsHash", "blockAccessListHash", "slotNumber"} {
+					if string(fields[name]) == "null" {
+						delete(fields, name)
+					}
+				}
 				fields["hash"] = json.RawMessage(fmt.Sprintf("%q", h.Hash().Hex()))
 				raw, err = json.Marshal(fields)
 				if err != nil {

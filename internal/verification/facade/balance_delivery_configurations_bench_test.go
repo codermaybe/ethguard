@@ -35,7 +35,7 @@ func balanceDeliveryFleet(b *testing.B) (*ethguard.Client, []*rpctest.Node) {
 			if full || ref != "latest" {
 				return nil, rpctest.RPCError(-32602, "unexpected anchor probe "+ref)
 			}
-			return referenceHeader(16), nil
+			return wireHeader(referenceHeader(16)), nil
 		})
 		node.Return(methods.MethodGetBalance, "0x64")
 	}

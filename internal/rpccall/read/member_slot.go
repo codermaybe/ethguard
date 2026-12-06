@@ -6,12 +6,14 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/rpccall/fieldprojection"
+	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
 // memberSlot is the sole retained member state. Before admission (and for raw
-// resolvers/full diagnostics), Emission owns the complete response. Compaction
+// resolvers), Emission owns the complete response. Compaction
 // moves its facts to summary and clears Response/Evidence; the remaining
 // Emission retains only dispatch metadata and its payload-free health handle.
 // These two response representations are mutually exclusive.
@@ -21,7 +23,7 @@ type memberSlot struct {
 	summary         *responseFacts
 	result          adjudication.CanonicalResult
 	callResult      *adjudication.CallResult
-	fields          adjudication.FieldSample
+	extensions      adjudication.ExtensionSample
 	complete        bool
 	judged          bool
 	relation        rpc.VerdictKind
@@ -60,9 +62,6 @@ func slotsFromEmissions(emissions []pool.Emission) []memberSlot {
 	slots := make([]memberSlot, len(emissions))
 	for i, emission := range emissions {
 		slots[i].Emission = emission
-		if emission.Src != nil {
-			slots[i].fields.Source = emission.Src.Ref()
-		}
 	}
 	return slots
 }
@@ -136,35 +135,10 @@ func (state *invocationState) verdicts() []adjudication.SourceVerdict {
 	return verdicts
 }
 
-func (a *Aggregator) observationProjector(state *invocationState) adjudication.ObservationProjector {
-	if state.plan == nil {
-		return nil
-	}
-	if projector := a.projectors[state.plan.ProjectorID]; projector != nil {
-		return projector
-	}
-	projector, _ := state.plan.Resolver.(adjudication.ObservationProjector)
-	return projector
-}
-
-func (a *Aggregator) extensionClassifier(state *invocationState) adjudication.ExtensionClassifier {
-	classifier, _ := a.observationProjector(state).(adjudication.ExtensionClassifier)
-	return classifier
-}
-
-// unobservedFieldState uses the source owner's payload-free projection. Local
-// exclusions leave unknown votes; provider/method refusals leave no field vote.
-func unobservedFieldState(source rpc.SourceSummary) adjudication.FieldObservationState {
-	if pool.DispositionFacts(source.Exchange, source.Answer, nil, nil).LocalExcluded {
-		return adjudication.FieldsUnknown
-	}
-	return adjudication.FieldsExcluded
-}
-
 // admitSlot is the only source-processing writer. The receiving coordinator
 // calls it synchronously within this invocation. The shared processing gate
 // bounds pure work across invocations; dependency waits release its permit. Binding
-// and bounded extension extraction finish while a successful result's original
+// and complete extension extraction finish while a successful result's original
 // body is alive; only then may its saved canonical value replace that body.
 func (a *Aggregator) admitSlot(state *invocationState, i int) {
 	if state.slots[i].complete {
@@ -191,7 +165,7 @@ func (a *Aggregator) admitSlot(state *invocationState, i int) {
 			state.recordAdmissionFault(i, pool.ProcessingWaitCanceled(gateErr))
 		}
 		state.slots[i].complete = true
-		if !a.fullCoreDiagnostics && (state.processorRoute != nil || state.callResolver != nil) {
+		if state.processorRoute != nil || state.callResolver != nil {
 			state.slots[i].compactResponse()
 		}
 		return
@@ -207,10 +181,6 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, scope *a
 		return
 	}
 	defer func() { slot.complete = true }()
-	if slot.Src != nil {
-		slot.fields.Source = slot.Src.Ref()
-	}
-	slot.fields.State = unobservedFieldState(slot.sourceFacts())
 	if err := slot.Response.Validate(); err != nil && !errors.Is(err, rpc.ErrNoResponse) {
 		state.internalFault = errors.Join(state.internalFault, fmt.Errorf("%w: invalid source response: %w", rpc.ErrInvalidOutcome, err))
 		return
@@ -222,18 +192,20 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, scope *a
 		if adjudication.SourceCause(slot.sourceFacts(), state.callResolver != nil) != nil {
 			slot.result = adjudication.CanonicalResult{}
 			slot.callResult = nil
-			slot.fields.Fields = nil
-			slot.fields.State = unobservedFieldState(slot.sourceFacts())
+			slot.extensions = adjudication.ExtensionSample{}
 		}
-		if !a.fullCoreDiagnostics && (state.processorRoute != nil || state.callResolver != nil) {
+		if state.processorRoute != nil || state.callResolver != nil {
 			slot.compactResponse()
 		}
 	}()
 	if state.callResolver == nil && (slot.Response.Err() != nil || slot.Response.Answer.Result == nil) {
 		return
 	}
+	var value jsonsafe.Value
 	if slot.Response.Answer.Kind == rpc.AnswerResult {
-		if err := jsonsafe.Validate(slot.Response.Answer.Result); err != nil {
+		var err error
+		value, err = jsonsafe.Parse(slot.Response.Answer.Result)
+		if err != nil {
 			slot.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationRejected, Cause: fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)}
 			return
 		}
@@ -248,7 +220,7 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, scope *a
 			}
 			if state.sourceCapture != nil && slot.Response.Answer.Interpretation.Cause != nil {
 				scope.Close()
-				state.recordEvidence(state.ctx, "admission", state.preparedMethod, slot.fields.Source, nil, evidenceError(state.ctx, slot.Response.Answer.Interpretation.Cause))
+				state.recordEvidence(state.ctx, "admission", state.preparedMethod, slot.Src.Ref(), nil, evidenceError(state.ctx, slot.Response.Answer.Interpretation.Cause))
 			}
 			return
 		}
@@ -281,16 +253,28 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, scope *a
 		// The processor and any same-source binding have both completed.
 		slot.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationValidated}
 	}
-	if slot.Response.Answer.Kind == rpc.AnswerResult && !state.forwarded() && !a.fullCoreDiagnostics {
-		if classifier := a.extensionClassifier(state); classifier != nil {
-			fields, err := adjudication.ExtractExtensions(slot.fields.Source, slot.Response.Answer.Result, classifier, adjudication.DefaultExtensionLimits())
-			if err != nil {
-				state.aggregateFaults = append(state.aggregateFaults, fmt.Errorf("extract extensions: %w", err))
-			} else {
-				slot.fields = fields
+	if slot.Response.Answer.Kind == rpc.AnswerResult && response.HasResult(state.preparedMethod) {
+		// Raw custom resolvers perform method judgment later. Establish the
+		// generated official-shape precondition before walking their unknowns.
+		if state.processorRoute == nil && state.callResolver == nil {
+			if err := response.ValidateResult(state.preparedMethod, value); err != nil {
+				state.recordAdmissionFault(i, fmt.Errorf("%w: official response: %v", rpc.ErrMalformedResponse, err), scope)
+				return
 			}
 		}
+		extensions, err := fieldprojection.Extract(state.preparedMethod, slot.Src.Ref(), value)
+		if err != nil {
+			if errors.Is(err, rpc.ErrInvalidOutcome) || errors.Is(err, rpc.ErrMemoryBudget) {
+				state.internalFault = errors.Join(state.internalFault, err)
+				slot.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: err}
+			} else {
+				state.recordAdmissionFault(i, fmt.Errorf("%w: extension shape: %v", rpc.ErrMalformedResponse, err), scope)
+			}
+			return
+		}
+		slot.extensions = extensions
 	}
+
 	if state.processorRoute != nil {
 		paired, err := adjudication.NewCanonicalObservation(ObservationFromEmission(slot.Emission), slot.result)
 		if err == nil && !state.forwarded() && !state.pendingLocal {
@@ -314,7 +298,6 @@ func (state *invocationState) freezeUnobserved() {
 			continue
 		}
 		slot.Response.Exchange.Cause = rpc.ErrDecisionComplete
-		slot.fields.State = adjudication.FieldsUnknown
 	}
 }
 
@@ -393,6 +376,6 @@ func (state *invocationState) initializeMemberSlots(members []*pool.Source) {
 		if usage == nil && state.limits.Request != (adjudication.RequestLimits{}) {
 			usage = &dependencyUsage{}
 		}
-		state.slots[i] = memberSlot{Emission: pool.Emission{Src: src}, dependencyUsage: usage, fields: adjudication.FieldSample{Source: src.Ref()}}
+		state.slots[i] = memberSlot{Emission: pool.Emission{Src: src}, dependencyUsage: usage}
 	}
 }

@@ -133,15 +133,11 @@ func TestEncodeBloomSpellingAgreesWithCanonicalLogs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	encoded, err := Encode(shouted)
-	if err != nil {
-		t.Fatalf("uppercase spelling = %v", err)
-	}
-	if !bytes.Equal(encoded, canonical) {
-		t.Fatalf("spelling changed Value:\n%s\n%s", encoded, canonical)
+	if _, err := Encode(shouted); err == nil {
+		t.Fatal("noncanonical hash/bloom spelling accepted")
 	}
 	escaped := json.RawMessage(strings.ReplaceAll(string(raw), `"0x`, `"`+`\u0030x`))
-	encoded, err = Encode(escaped)
+	encoded, err := Encode(escaped)
 	if err != nil {
 		t.Fatalf("escaped spelling = %v", err)
 	}
@@ -186,22 +182,21 @@ func TestEncodeTreatsZeroLogHashAsOmission(t *testing.T) {
 	}
 }
 
-func TestEncodePreservesSharedLogTimestampNullOmission(t *testing.T) {
+func TestEncodeDistinguishesAbsentAndNullLogTimestamp(t *testing.T) {
 	entry := logFixture()
 	withoutTimestamp, err := Encode(receiptFixture(t, entry))
 	if err != nil {
 		t.Fatal(err)
 	}
 	entry["blockTimestamp"] = nil
-	withNullTimestamp, err := Encode(receiptFixture(t, entry))
-	if err != nil {
-		t.Fatal(err)
+	if _, err := Encode(receiptFixture(t, entry)); err == nil {
+		t.Fatal("nonnullable timestamp null accepted")
 	}
-	if !bytes.Equal(withoutTimestamp, withNullTimestamp) || bytes.Contains(withNullTimestamp, []byte(`"blockTimestamp"`)) {
-		t.Fatalf("null log timestamp changed protected value: %s", withNullTimestamp)
+	if bytes.Contains(withoutTimestamp, []byte(`"blockTimestamp"`)) {
+		t.Fatal("absent timestamp synthesized")
 	}
-	again, err := Encode(withNullTimestamp)
-	if err != nil || !bytes.Equal(withNullTimestamp, again) {
-		t.Fatalf("checked log value is not idempotent: %s, %v", again, err)
+	again, err := Encode(withoutTimestamp)
+	if err != nil || !bytes.Equal(withoutTimestamp, again) {
+		t.Fatalf("canonical receipt is not idempotent: %v", err)
 	}
 }

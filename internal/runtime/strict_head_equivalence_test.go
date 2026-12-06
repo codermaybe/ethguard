@@ -41,6 +41,20 @@ func equivHeader(t *testing.T, height uint64, parent string) (json.RawMessage, s
 	if err != nil {
 		t.Fatal(err)
 	}
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &object); err != nil {
+		t.Fatal(err)
+	}
+	// Synthetic pre-fork headers omit optional fields that are not active.
+	for key, value := range object {
+		if string(value) == "null" {
+			delete(object, key)
+		}
+	}
+	raw, err = json.Marshal(object)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return raw, header.Hash().Hex()
 }
 

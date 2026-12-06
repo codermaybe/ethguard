@@ -46,6 +46,12 @@ func testHeader(block *types.Header) json.RawMessage {
 	raw, _ := json.Marshal(block)
 	var object map[string]json.RawMessage
 	_ = json.Unmarshal(raw, &object)
+	// Geth emits null for inactive fork fields; the official response omits them.
+	for _, name := range []string{"baseFeePerGas", "withdrawalsRoot", "blobGasUsed", "excessBlobGas", "parentBeaconBlockRoot", "requestsHash", "blockAccessListHash", "slotNumber"} {
+		if string(object[name]) == "null" {
+			delete(object, name)
+		}
+	}
 	object["hash"] = json.RawMessage(fmt.Sprintf("%q", block.Hash().Hex()))
 	raw, _ = json.Marshal(object)
 	return raw

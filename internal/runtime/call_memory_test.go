@@ -17,17 +17,47 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// These deliberately small accounting amounts exercise admission arithmetic;
-// they are not calibrated production costs or claims about live heap bytes.
-func callMemoryTestPolicy(n int) CallMemoryPolicy {
-	return CallMemoryPolicy{
-		CapacityBytes: 100 + uint64(n)*200, MaxCalls: 2, ProcessingSlots: 1,
-		MaxWaiters: 1, WaitTimeout: time.Second,
-		Small: Workset{
-			Limits:     read.ReceiveLimits{ResponseLimit: 1024, IdentityResponseLimit: 512, ReferenceResponseLimit: 1024, DependencyResponseLimit: 1024, MaxRetainedResponseBytes: 1024, Request: adjudication.RequestLimits{MaxBytes: 4096, MaxItems: 256, MaxDepth: 16, MaxDependencies: 0}},
-			FixedBytes: 100, PerMemberBytes: 200,
-		},
+// Scheduler fixtures use nominal units large enough to include complete
+// extension storage. No allocation is made for the declared capacity itself.
+const memoryTestUnit = uint64(32 << 20)
+
+// memoryTestWorkset gives the complete workset the requested affine amount.
+// Extension storage remains inside the production accounting path.
+func memoryTestWorkset(limits read.ReceiveLimits, fixed, perMember uint64) Workset {
+	t := uint64(max(limits.ResponseLimit, limits.MaxRetainedResponseBytes))
+	one, err := adjudication.ExtensionWorksetBytes(t, 1)
+	if err != nil {
+		panic(err)
 	}
+	two, err := adjudication.ExtensionWorksetBytes(t, 2)
+	if err != nil {
+		panic(err)
+	}
+	extensionMember := 2 * (two - one)
+	extensionFixed := 2*one - extensionMember
+	if fixed <= extensionFixed || perMember <= extensionMember {
+		panic("test target does not cover complete extension declaration")
+	}
+	return Workset{Limits: limits, FixedBytes: fixed - extensionFixed, PerMemberBytes: perMember - extensionMember}
+}
+
+// memoryTestWorksetAtMinimum sets the total declaration at the independently
+// computed raw/write floor, including the production extension allowance.
+func memoryTestWorksetAtMinimum(t *testing.T, limits read.ReceiveLimits, members int, minimum uint64) Workset {
+	t.Helper()
+	extension, err := adjudication.ExtensionWorksetBytes(uint64(max(limits.ResponseLimit, limits.MaxRetainedResponseBytes)), members)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if minimum <= 2*extension+uint64(members) {
+		t.Fatalf("test minimum %d cannot cover extension declaration %d", minimum, 2*extension)
+	}
+	return Workset{Limits: limits, FixedBytes: minimum - 2*extension - uint64(members), PerMemberBytes: 1}
+}
+
+func callMemoryTestPolicy(n int) CallMemoryPolicy {
+	limits := read.ReceiveLimits{ResponseLimit: 1024, IdentityResponseLimit: 512, ReferenceResponseLimit: 1024, DependencyResponseLimit: 1024, MaxRetainedResponseBytes: 1024, Request: adjudication.RequestLimits{MaxBytes: 4096, MaxItems: 256, MaxDepth: 16, MaxDependencies: 0}}
+	return CallMemoryPolicy{CapacityBytes: (100 + uint64(n)*200) * memoryTestUnit, MaxCalls: 2, ProcessingSlots: 1, MaxWaiters: 1, WaitTimeout: time.Second, Small: memoryTestWorkset(limits, 100*memoryTestUnit, 200*memoryTestUnit)}
 }
 
 func callMemoryComposition(n int, policy *CallMemoryPolicy) Composition {
@@ -84,15 +114,15 @@ func TestCallMemoryPolicyValidation(t *testing.T) {
 
 func TestCallMemoryFastPolicyValidation(t *testing.T) {
 	base := callMemoryTestPolicy(1)
-	base.CapacityBytes, base.MaxCalls, base.MaxWaiters = 1000, 4, 4
-	base.FastMaxBytes, base.FastBytes = 300, 300
+	base.CapacityBytes, base.MaxCalls, base.MaxWaiters = 1000*memoryTestUnit, 4, 4
+	base.FastMaxBytes, base.FastBytes = 300*memoryTestUnit, 300*memoryTestUnit
 	base.FastEntries, base.FastWaiters = 2, 2
 	for name, change := range map[string]func(*CallMemoryPolicy){
 		"missing request threshold": func(p *CallMemoryPolicy) { p.FastMaxBytes = 0 },
 		"missing byte reserve":      func(p *CallMemoryPolicy) { p.FastBytes = 0 },
-		"request exceeds reserve":   func(p *CallMemoryPolicy) { p.FastMaxBytes = 301 },
+		"request exceeds reserve":   func(p *CallMemoryPolicy) { p.FastMaxBytes = 301 * memoryTestUnit },
 		"no ordinary bytes":         func(p *CallMemoryPolicy) { p.FastBytes = p.CapacityBytes },
-		"no possible ordinary size": func(p *CallMemoryPolicy) { p.FastBytes = 700 },
+		"no possible ordinary size": func(p *CallMemoryPolicy) { p.FastBytes = 700 * memoryTestUnit },
 		"no fast entries":           func(p *CallMemoryPolicy) { p.FastEntries = 0 },
 		"negative fast entries":     func(p *CallMemoryPolicy) { p.FastEntries = -1 },
 		"no ordinary entries":       func(p *CallMemoryPolicy) { p.FastEntries = p.MaxCalls },
@@ -128,12 +158,12 @@ func TestCallMemoryFastPolicyValidation(t *testing.T) {
 
 func TestCallMemoryFastPolicyRequiresAWorksetThatActuallyFits(t *testing.T) {
 	policy := callMemoryTestPolicy(1)
-	policy.CapacityBytes, policy.MaxCalls, policy.MaxWaiters = 1000, 4, 4
-	policy.FastMaxBytes, policy.FastBytes = 100, 500
+	policy.CapacityBytes, policy.MaxCalls, policy.MaxWaiters = 1000*memoryTestUnit, 4, 4
+	policy.FastMaxBytes, policy.FastBytes = 100*memoryTestUnit, 500*memoryTestUnit
 	policy.FastEntries, policy.FastWaiters = 2, 2
 	// This one supported workset fits the total but cannot use the fast
 	// reserve: admitting the configuration would leave every call impossible.
-	policy.Small.FixedBytes, policy.Small.PerMemberBytes = 600, 200
+	policy.Small = memoryTestWorkset(policy.Small.Limits, 600*memoryTestUnit, 200*memoryTestUnit)
 	r, err := Compose(callMemoryComposition(1, &policy))
 	if r != nil {
 		r.Close()
@@ -141,7 +171,7 @@ func TestCallMemoryFastPolicyRequiresAWorksetThatActuallyFits(t *testing.T) {
 	if !errors.Is(err, rpc.ErrInvalidRequest) {
 		t.Fatalf("configuration has no executable workset: runtime=%v err=%v", r, err)
 	}
-	policy.Small.FixedBytes = 300 // exactly the ordinary class's 500 bytes
+	policy.Small = memoryTestWorkset(policy.Small.Limits, 300*memoryTestUnit, 200*memoryTestUnit) // exactly the ordinary capacity
 	r, err = Compose(callMemoryComposition(1, &policy))
 	if err != nil {
 		t.Fatalf("ordinary workset at its real capacity: %v", err)
@@ -158,7 +188,7 @@ func TestCallMemoryBaselineConstructionChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	base.BaselineBytes = minimum
-	base.CapacityBytes = minimum + base.EvidenceBytes + 300
+	base.CapacityBytes = minimum + base.EvidenceBytes + 300*memoryTestUnit
 	for name, change := range map[string]func(*CallMemoryPolicy){
 		"missing baseline":           func(p *CallMemoryPolicy) { p.BaselineBytes = 0 },
 		"metadata below minimum":     func(p *CallMemoryPolicy) { p.BaselineBytes-- },
@@ -181,7 +211,7 @@ func TestCallMemoryBaselineConstructionChecks(t *testing.T) {
 	}
 	r := callMemoryRuntime(t, 1, &base)
 	usage := r.CallMemoryUsage()
-	if usage.CallCapacityBytes != 300 || usage.TotalReservedBytes != minimum+40 || usage.EvidenceReservedBytes != 0 || usage.ReservedBytes != 0 {
+	if usage.CallCapacityBytes != 300*memoryTestUnit || usage.TotalReservedBytes != minimum+40 || usage.EvidenceReservedBytes != 0 || usage.ReservedBytes != 0 {
 		t.Fatalf("static construction accounting: %+v", usage)
 	}
 	reservation, _, err := r.BeginCall(t.Context(), CallEntryNativeRead, methods.MethodChainID)
@@ -194,14 +224,14 @@ func TestCallMemoryBaselineConstructionChecks(t *testing.T) {
 func TestCallMemoryFastGeometryUsesCapacityAfterBaselineAndEvidence(t *testing.T) {
 	policy := callMemoryTestPolicy(1)
 	policy.MaxCalls, policy.MaxWaiters = 4, 4
-	policy.FastMaxBytes, policy.FastBytes = 300, 300
+	policy.FastMaxBytes, policy.FastBytes = 300*memoryTestUnit, 300*memoryTestUnit
 	policy.FastEntries, policy.FastWaiters = 2, 2
 	minimum, err := minimumCallMemoryBaseline(policy, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	policy.BaselineBytes, policy.EvidenceBytes = minimum, 40
-	policy.CapacityBytes = minimum + 40 + 600
+	policy.CapacityBytes = minimum + 40 + 600*memoryTestUnit
 	r, err := Compose(callMemoryComposition(1, &policy))
 	if r != nil {
 		r.Close()
@@ -211,8 +241,8 @@ func TestCallMemoryFastGeometryUsesCapacityAfterBaselineAndEvidence(t *testing.T
 	}
 	policy.CapacityBytes++
 	r = callMemoryRuntime(t, 1, &policy)
-	if got := r.CallMemoryUsage().CallCapacityBytes; got != 601 {
-		t.Fatalf("remaining class capacity = %d, want 601", got)
+	if got := r.CallMemoryUsage().CallCapacityBytes; got != 600*memoryTestUnit+1 {
+		t.Fatalf("remaining class capacity = %d, want exact ordinary progress capacity", got)
 	}
 }
 
@@ -226,7 +256,7 @@ func TestCallMemoryOwnsPolicyAndCloseDoesNotRefund(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer scope.Release()
-	if u := r.CallMemoryUsage(); u.ReservedBytes != 500 || u.Entries != 1 || u.Waiters != 0 {
+	if u := r.CallMemoryUsage(); u.ReservedBytes != 500*memoryTestUnit || u.Entries != 1 || u.Waiters != 0 {
 		t.Fatalf("owned policy usage: %+v", u)
 	}
 	if _, err := scope.CheckInput(methods.MethodChainID, nil); err != nil {
@@ -237,7 +267,7 @@ func TestCallMemoryOwnsPolicyAndCloseDoesNotRefund(t *testing.T) {
 		t.Fatalf("owned caps: %+v / %v", limits, err)
 	}
 	r.Close()
-	if u := r.CallMemoryUsage(); !u.Closed || u.ReservedBytes != 500 || u.Entries != 1 {
+	if u := r.CallMemoryUsage(); !u.Closed || u.ReservedBytes != 500*memoryTestUnit || u.Entries != 1 {
 		t.Fatalf("Close refunded a live root: %+v", u)
 	}
 	_, decision, err := r.BeginCall(t.Context(), CallEntryNativeRead, methods.MethodChainID)
@@ -246,7 +276,7 @@ func TestCallMemoryOwnsPolicyAndCloseDoesNotRefund(t *testing.T) {
 	}
 	scope.Release()
 	scope.Release()
-	if u := r.CallMemoryUsage(); u.ReservedBytes != 0 || u.Entries != 0 || u.PeakReservedBytes != 500 {
+	if u := r.CallMemoryUsage(); u.ReservedBytes != 0 || u.Entries != 0 || u.PeakReservedBytes != 500*memoryTestUnit {
 		t.Fatalf("last root did not release exactly once: %+v", u)
 	}
 }

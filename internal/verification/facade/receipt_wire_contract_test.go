@@ -307,7 +307,7 @@ func receiptReplayHeader(t *testing.T, receipt json.RawMessage) json.RawMessage 
 		t.Fatal(err)
 	}
 	if row.BlockHash == "" {
-		raw, err := json.Marshal(referenceHeader(16))
+		raw, err := json.Marshal(wireHeader(referenceHeader(16)))
 		if err != nil {
 			t.Fatal(err)
 		}

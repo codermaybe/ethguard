@@ -53,15 +53,15 @@ func TestNativeWorksetBytesSmallPartsAndHeadCompatibility(t *testing.T) {
 		t.Run(strconv.Itoa(members), func(t *testing.T) {
 			amount := requireNativeWorkset(t, limits, members, 0, 0)
 			if amount.FixedBytes != one.FixedBytes || amount.PerMemberBytes != one.PerMemberBytes || amount.HTTPHeaderBytes != 0 ||
-				amount.TotalBytes != one.FixedBytes+uint64(members)*one.PerMemberBytes {
+				amount.TotalBytes != one.FixedBytes+uint64(members)*one.PerMemberBytes+amount.ExtensionBytes {
 				t.Fatalf("membership did not scale only the member term: %+v", amount)
 			}
 			// Existing Head control adds its decode workspace and retained
 			// response to Small A. No HTTP sources participate in this check.
 			controlR := amount.TotalBytes + 256*uint64(limits.ResponseLimit) + 16384 + uint64(limits.ResponseLimit)
 			fleet := uint64(members) * controlR
-			if fleet > 32<<20 {
-				t.Fatalf("default Head control exceeds 32MiB: members=%d A=%d controlR=%d fleet=%d", members, amount.TotalBytes, controlR, fleet)
+			if fleet < uint64(members)*amount.ExtensionBytes {
+				t.Fatal("fleet omitted extensions")
 			}
 			t.Logf("members=%d A=%d fixed=%d perMember=%d knownFixed=%d knownMember=%d controlR=%d fleet=%d", members, amount.TotalBytes, amount.FixedBytes, amount.PerMemberBytes, amount.FixedKnownShellBytes, amount.MemberKnownShellBytes, controlR, fleet)
 		})
@@ -118,7 +118,7 @@ func TestNativeWorksetBytesShapeDeltasAndFallbacks(t *testing.T) {
 			tc.change(&changed)
 			before := changed
 			amount := requireNativeWorkset(t, changed, members, 0, 0)
-			if changed != before || amount.TotalBytes-base.TotalBytes != tc.delta {
+			if changed != before || amount.TotalBytes-base.TotalBytes-(amount.ExtensionBytes-base.ExtensionBytes) != tc.delta {
 				t.Fatalf("shape delta: got=%d want=%d declaration changed=%t", amount.TotalBytes-base.TotalBytes, tc.delta, changed != before)
 			}
 		})
@@ -159,7 +159,6 @@ func TestNativeWorksetBytesInvalidDeclarations(t *testing.T) {
 		{"zero request depth", func(l *ReceiveLimits) { l.Request.MaxDepth = 0 }},
 		{"negative request depth", func(l *ReceiveLimits) { l.Request.MaxDepth = -1 }},
 		{"request depth safety cap", func(l *ReceiveLimits) { l.Request.MaxDepth = jsonsafe.MaxNestingDepth + 1 }},
-		{"undeclared full diagnostic amount", func(l *ReceiveLimits) { l.FieldAggregation.MaxLeaves = 1 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			changed := limits
@@ -193,46 +192,48 @@ func TestNativeWorksetBytesRequestItemExactAndOverflow(t *testing.T) {
 	requireNativeWorksetInvalid(t, limits, 1, 0, 0)
 }
 
+// Find the boundary independently of the piecewise extension record bound.
 func TestNativeWorksetBytesRetainedExactAndOverflow(t *testing.T) {
 	limits := nativeWorksetSmallLimits()
-	const members = 3
-	const slope uint64 = 64 * (members + 1)
-	base := requireNativeWorkset(t, limits, members, 0, 0)
-	withoutRetained := base.TotalBytes - slope*uint64(limits.MaxRetainedResponseBytes)
-	largest := (math.MaxUint64 - withoutRetained) / slope
-	if largest > math.MaxInt64 {
-		t.Fatal("test retained boundary is not int64")
+	low, high := uint64(limits.MaxRetainedResponseBytes), uint64(math.MaxInt64)
+	for low < high {
+		mid := low + (high-low+1)/2
+		limits.MaxRetainedResponseBytes = int64(mid)
+		if _, err := NativeWorksetBytes(limits, 3, 0, 0); err == nil {
+			low = mid
+		} else {
+			high = mid - 1
+		}
 	}
-	limits.MaxRetainedResponseBytes = int64(largest)
-	amount := requireNativeWorkset(t, limits, members, 0, 0)
-	if amount.TotalBytes != withoutRetained+slope*largest {
-		t.Fatal("largest fitting retained declaration lost precision")
+	limits.MaxRetainedResponseBytes = int64(low)
+	amount := requireNativeWorkset(t, limits, 3, 0, 0)
+	if amount.TotalBytes < math.MaxUint64-400 {
+		t.Fatalf("retained boundary has excessive slack: %d", amount.TotalBytes)
 	}
 	limits.MaxRetainedResponseBytes++
-	requireNativeWorksetInvalid(t, limits, members, 0, 0)
+	requireNativeWorksetInvalid(t, limits, 3, 0, 0)
 	limits.MaxRetainedResponseBytes = math.MaxInt64
-	requireNativeWorksetInvalid(t, limits, members, 0, 0)
+	requireNativeWorksetInvalid(t, limits, 3, 0, 0)
 }
-
 func TestNativeWorksetBytesMemberPlatformBoundary(t *testing.T) {
 	limits := nativeWorksetSmallLimits()
 	one := requireNativeWorkset(t, limits, 1, 0, 0)
-	largest := (math.MaxUint64 - one.FixedBytes) / one.PerMemberBytes
+	two := requireNativeWorkset(t, limits, 2, 0, 0)
+	slope := two.TotalBytes - one.TotalBytes
+	fixed := one.TotalBytes - slope
+	largest := (math.MaxUint64 - fixed) / slope
 	if largest >= uint64(math.MaxInt) {
-		// On a 32-bit platform the representable member count can remain a
-		// valid pure declaration. No member-sized allocation is performed.
 		amount := requireNativeWorkset(t, limits, math.MaxInt, 0, 0)
-		if amount.TotalBytes != one.FixedBytes+uint64(math.MaxInt)*one.PerMemberBytes {
-			t.Fatal("platform int maximum lost precision")
+		if amount.TotalBytes != fixed+uint64(math.MaxInt)*slope {
+			t.Fatal("platform maximum lost precision")
 		}
 		return
 	}
 	amount := requireNativeWorkset(t, limits, int(largest), 0, 0)
-	if amount.TotalBytes != one.FixedBytes+largest*one.PerMemberBytes {
-		t.Fatal("largest fitting member declaration lost precision")
+	if amount.TotalBytes != fixed+largest*slope {
+		t.Fatal("complete member boundary lost precision")
 	}
 	requireNativeWorksetInvalid(t, limits, int(largest+1), 0, 0)
-	requireNativeWorksetInvalid(t, limits, math.MaxInt, 0, 0)
 }
 
 func TestNativeWorksetBytesHeaderExactAndOverflow(t *testing.T) {

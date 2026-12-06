@@ -47,7 +47,7 @@ func contentMemoryBlock(t *testing.T) (json.RawMessage, func(string, []json.RawM
 	receipt := &types.Receipt{Status: 1, CumulativeGasUsed: 21000, Logs: []*types.Log{{Address: to, Topics: []common.Hash{common.HexToHash("0x1")}, Data: []byte{1, 2}}}}
 	receipt.Bloom = types.CreateBloom(receipt)
 	head := &types.Header{UncleHash: types.EmptyUncleHash, Number: big.NewInt(16), Difficulty: big.NewInt(1), Time: 192, GasLimit: 30000000, GasUsed: 21000, TxHash: types.DeriveSha(types.Transactions{tx}, trie.NewStackTrie(nil)), ReceiptHash: types.DeriveSha(types.Receipts{receipt}, trie.NewStackTrie(nil)), Bloom: receipt.Bloom}
-	header := contentMemoryJSON(t, head)
+	header := validClientHeader(t, contentMemoryJSON(t, head))
 	var block, transaction map[string]any
 	if err := json.Unmarshal(header, &block); err != nil {
 		t.Fatal(err)
@@ -89,7 +89,7 @@ func contentMemoryPolicies(t *testing.T) (*runtime.CallMemoryPolicy, sub.LogsSub
 	if err != nil {
 		t.Fatal(err)
 	}
-	amount := policy.Heavy.FixedBytes + policy.Heavy.PerMemberBytes
+	amount := clientWorksetAmount(policy.Heavy, 1)
 	var largest uint64
 	for _, spec := range [...]sub.RoundSpec{specs.Head, specs.Fetch, specs.Header, specs.Resolve} {
 		largest = max(largest, amount+spec.WorkingBytes)

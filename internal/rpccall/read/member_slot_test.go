@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/rpccall/fieldprojection"
 	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/internal/sources/transport"
@@ -30,15 +29,13 @@ func slotFixture(t *testing.T, options ...Option) (*Aggregator, *invocationState
 	process := func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 		return adjudication.NewCanonicalResult(json.RawMessage(`{"core":1}`), nil)
 	}
-	plan := &adjudication.ReadPlan{Method: "m", ProjectorID: "fields", Canonical: &adjudication.CanonicalRead{Process: process, Resolver: adjudication.CanonicalStrict("fixture")}}
-	projector := fieldprojection.NewStandardProjector([]fieldprojection.StandardField{{Path: "/core", Required: true}})
-	opts := append([]Option{WithProjectors(map[string]adjudication.ObservationProjector{"fields": projector})}, options...)
-	a := New(nil, snap, opts...)
-	state := &invocationState{ctx: t.Context(), snap: snap, plan: plan, preparedMethod: "m", processorRoute: process, canonicalResolver: plan.Canonical.Resolver, invocation: beginInvocation(snap, sources, nil, false)}
+	plan := &adjudication.ReadPlan{Method: "eth_syncing", Canonical: &adjudication.CanonicalRead{Process: process, Resolver: adjudication.CanonicalStrict("fixture")}}
+	a := New(nil, snap, options...)
+	state := &invocationState{ctx: t.Context(), snap: snap, plan: plan, preparedMethod: "eth_syncing", processorRoute: process, canonicalResolver: plan.Canonical.Resolver, invocation: beginInvocation(snap, sources, nil, false)}
 	for i, src := range sources {
-		raw := `{"core":1,"vendor":1}`
+		raw := `{"startingBlock":"0x0","currentBlock":"0x1","highestBlock":"0x2","vendor":1}`
 		if i == 2 {
-			raw = `{"core":1,"vendor":2}`
+			raw = `{"startingBlock":"0x0","currentBlock":"0x1","highestBlock":"0x2","vendor":2}`
 		}
 		state.slots = append(state.slots, memberSlot{Emission: pool.Emission{Src: src, Attempted: true, Response: slotResult(raw)}})
 	}
@@ -54,7 +51,7 @@ func TestMemberSlotBindingBeforeValidationAndExtraction(t *testing.T) {
 			state.plan.Bind = func(_ context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, raw json.RawMessage, _ rpc.AdmissionCaller) error {
 				binds++
 				slot := state.slots[0]
-				if slot.Response.Answer.Interpretation.State != rpc.InterpretationUnassessed || len(slot.fields.Fields) != 0 || !strings.Contains(string(raw), "vendor") {
+				if slot.Response.Answer.Interpretation.State != rpc.InterpretationUnassessed || slot.extensions.Source.ID != "" || !strings.Contains(string(raw), "vendor") {
 					t.Fatal("binding ran after validation/extraction/raw release")
 				}
 				if fail {
@@ -70,52 +67,47 @@ func TestMemberSlotBindingBeforeValidationAndExtraction(t *testing.T) {
 				t.Fatal("binding repeated or exchange facts changed")
 			}
 			if fail {
-				if slot.Response.Answer.Result != nil || !slot.result.IsZero() || slot.fields.State != adjudication.FieldsExcluded || !errors.Is(adjudication.SourceCause(slot.sourceFacts(), false), rpc.ErrMalformedResponse) {
+				if slot.Response.Answer.Result != nil || !slot.result.IsZero() || slot.extensions.Source.ID != "" || !errors.Is(adjudication.SourceCause(slot.sourceFacts(), false), rpc.ErrMalformedResponse) {
 					t.Fatalf("failed material retained: %+v", slot)
 				}
-			} else if slot.sourceFacts().Answer.Interpretation.State != rpc.InterpretationValidated || string(slot.result.Value()) != `{"core":1}` || len(slot.fields.Fields) != 1 || slot.fields.Fields[0].Path != "/vendor" {
+			} else if slot.sourceFacts().Answer.Interpretation.State != rpc.InterpretationValidated || string(slot.result.Value()) != `{"core":1}` || slot.extensions.Source.ID == "" {
 				t.Fatalf("bound slot not compact/validated: %+v", slot)
 			}
 		})
 	}
 }
 
-func TestMemberSlotsDefaultBoundedAndExplicitCoreDiagnostics(t *testing.T) {
-	for _, full := range []bool{false, true} {
-		t.Run(map[bool]string{false: "bounded", true: "full-core-opt-in"}[full], func(t *testing.T) {
-			var options []Option
-			if full {
-				options = append(options, WithFullCoreDiagnostics())
-			}
-			a, state := slotFixture(t, options...)
-			a.admitPhase(state)
-			if exit := a.resolvePhase(state, time.Now()); exit != nil {
-				t.Fatal(exit.err)
-			}
-			decision, err := state.resolveValue()
-			if err != nil {
-				t.Fatal(err)
-			}
-			decision, err = a.projectPhase(state, time.Now(), decision, err)
-			if err != nil || decision.Extensions == nil || len(decision.Extensions.Fields) != 1 || decision.Extensions.Fields[0].Path != "/vendor" {
-				t.Fatalf("extension projection: %+v %v", decision, err)
-			}
-			core := false
-			for _, field := range state.evaluation.Accepted {
-				core = core || field.Path == "/core"
-			}
-			if core != full {
-				t.Fatalf("Core diagnostics opt-in ignored: %+v", state.evaluation)
-			}
-			for _, slot := range state.slots {
-				if strings.Contains(string(slot.Response.Answer.Result), "vendor") != full || (slot.summary == nil) != full {
-					t.Fatal("raw retention ignored explicit diagnostic choice")
-				}
-			}
-			if !full && state.slots[0].result != state.slots[1].result {
-				t.Fatal("equal slots retained separate candidate bodies")
-			}
-		})
+func TestMemberSlotsDeliverAllWinnerVariantsAndCompactRaw(t *testing.T) {
+	a, state := slotFixture(t)
+	a.admitPhase(state)
+	if exit := a.resolvePhase(state, time.Now()); exit != nil {
+		t.Fatal(exit.err)
+	}
+	decision, err := state.resolveValue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	decision, err = a.projectPhase(state, time.Now(), decision, err)
+	if err != nil || decision.Extensions == nil || len(decision.Extensions.Fields) != 2 {
+		t.Fatalf("all winner variants: %+v %v", decision, err)
+	}
+	supplied := 0
+	for _, field := range decision.Extensions.Fields {
+		if field.Path != "/vendor" {
+			t.Fatalf("official member escaped: %+v", field)
+		}
+		supplied += len(field.Sources)
+	}
+	if supplied != 3 {
+		t.Fatal("singleton winner field was not delivered")
+	}
+	for _, slot := range state.slots {
+		if slot.Response.Answer.Result != nil || slot.summary == nil || slot.extensions.Source.ID != "" {
+			t.Fatal("retained response/sample after delivery")
+		}
+	}
+	if state.slots[0].result != state.slots[1].result {
+		t.Fatal("equal core candidates not interned")
 	}
 }
 
@@ -131,7 +123,7 @@ func TestMemberSlotsExcludeFinalNormalizationFailuresFromExtensions(t *testing.T
 		return "same", nil
 	})
 	a.admitPhase(state)
-	if state.slots[2].fields.State != adjudication.FieldsComplete {
+	if state.slots[2].extensions.Source.ID == "" {
 		t.Fatal("fixture did not first extract raw extensions")
 	}
 	if exit := a.resolvePhase(state, time.Now()); exit != nil {
@@ -142,22 +134,165 @@ func TestMemberSlotsExcludeFinalNormalizationFailuresFromExtensions(t *testing.T
 		t.Fatal(err)
 	}
 	decision, err = a.projectPhase(state, time.Now(), decision, err)
-	if err != nil || state.slots[2].fields.State != adjudication.FieldsExcluded || len(state.slots[2].fields.Fields) != 0 {
-		t.Fatal("method refusal retained extension votes")
+	if err != nil || state.slots[2].extensions.Source.ID != "" {
+		t.Fatal("method refusal retained extension samples")
 	}
 	if decision.Extensions == nil || len(decision.Extensions.Fields) != 1 || len(decision.Extensions.Fields[0].Sources) != 2 {
-		t.Fatalf("bounded votes: %+v", decision)
+		t.Fatalf("winner extensions: %+v", decision)
 	}
 }
 
-func TestForwardedMemberSlotDoesNotExtractExtensions(t *testing.T) {
+func TestMemberSlotsExcludeFinalCoreDissenterFromExtensions(t *testing.T) {
+	a, state := slotFixture(t)
+	state.processorRoute = func(_ context.Context, _ rpc.Request, raw json.RawMessage, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+		core := `{"core":1}`
+		if strings.Contains(string(raw), `"vendor":2`) {
+			core = `{"core":2}`
+		}
+		return adjudication.NewCanonicalResult(json.RawMessage(core), nil)
+	}
+	a.admitPhase(state)
+	if state.slots[2].extensions.Source.ID == "" {
+		t.Fatal("dissenter fixture was not staged")
+	}
+	decision, err := state.resolveValue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	decision, err = a.projectPhase(state, time.Now(), decision, err)
+	if err != nil || len(decision.Reject) != 1 || decision.Extensions == nil || len(decision.Extensions.Fields) != 1 || string(decision.Extensions.Fields[0].Value) != "1" || len(decision.Extensions.Fields[0].Sources) != 2 {
+		t.Fatalf("dissenter contributed unknown fields: %+v %v", decision, err)
+	}
+}
+
+func TestMemberSlotsDeliverSelectedCoreBeforeTypedGuaranteeGate(t *testing.T) {
+	for _, strict := range []bool{false, true} {
+		t.Run(map[bool]string{false: "selected", true: "typed-guarantee"}[strict], func(t *testing.T) {
+			a, state := slotFixture(t)
+			state.slots = state.slots[:1]
+			state.snap.Floor = 1
+			state.invocation = beginInvocation(state.snap, []*pool.Source{state.slots[0].Src}, nil, strict)
+			a.admitPhase(state)
+			decision, err := state.resolveValue()
+			if strict && !errors.Is(err, rpc.ErrGuaranteeNotMet) || !strict && err != nil {
+				t.Fatalf("unexpected resolution: %+v %v", decision, err)
+			}
+			decision, err = a.projectPhase(state, time.Now(), decision, err)
+			if decision.Status != rpc.Selected || decision.Extensions == nil || len(decision.Extensions.Fields) != 1 || len(decision.Extensions.Fields[0].Sources) != 1 || strict && !errors.Is(err, rpc.ErrGuaranteeNotMet) {
+				t.Fatalf("formed selected Core lost unknowns: %+v %v", decision, err)
+			}
+		})
+	}
+}
+
+func TestForwardedMemberSlotDeliversItsOwnExtensions(t *testing.T) {
 	a, state := slotFixture(t)
 	state.snap.Mode = rpc.CorroborationForwarded
+	state.slots = state.slots[:1]
+	state.invocation = beginInvocation(state.snap, []*pool.Source{state.slots[0].Src}, nil, false)
+	state.slots[0].Response = slotResult(`{"startingBlock":"0x0","currentBlock":"0x1","highestBlock":"0x2","vendor":{ "opaque": [1, 1.0] }}`)
 	a.admitPhase(state)
-	for _, slot := range state.slots {
-		if len(slot.fields.Fields) != 0 || slot.fields.State != adjudication.FieldsExcluded {
-			t.Fatal("forward path extracted extensions")
-		}
+	if state.slots[0].extensions.Source.ID == "" || !reflect.ValueOf(state.candidates).IsZero() {
+		t.Fatal("Forwarded did not retain its sample independently of candidate sharing")
+	}
+	decision, err := state.resolveValue()
+	decision, err = a.projectPhase(state, time.Now(), decision, err)
+	if err != nil || decision.Status != rpc.Forwarded || decision.Adjudication.Basis != 1 || decision.Adjudication.Required != 1 || len(decision.Support) != 1 {
+		t.Fatalf("Forwarded contract changed: %+v %v", decision, err)
+	}
+	if decision.Extensions == nil || len(decision.Extensions.Fields) != 1 {
+		t.Fatalf("missing Forwarded sample: %+v", decision.Extensions)
+	}
+	field := decision.Extensions.Fields[0]
+	if field.Path != "/vendor" || string(field.Value) != `{ "opaque": [1, 1.0] }` || !reflect.DeepEqual(field.Sources, decision.Support) {
+		t.Fatalf("Forwarded source or original value lost: %+v", field)
+	}
+}
+
+func TestForwardedUnregisteredMethodHasNoExtensions(t *testing.T) {
+	a, state := slotFixture(t)
+	state.snap.Mode = rpc.CorroborationForwarded
+	state.preparedMethod, state.plan.Method = "custom_unregistered", "custom_unregistered"
+	state.slots = state.slots[:1]
+	state.invocation = beginInvocation(state.snap, []*pool.Source{state.slots[0].Src}, nil, false)
+	a.admitPhase(state)
+	decision, err := state.resolveValue()
+	decision, err = a.projectPhase(state, time.Now(), decision, err)
+	if err != nil || decision.Status != rpc.Forwarded || decision.Extensions != nil || state.slots[0].extensions.Source.ID != "" {
+		t.Fatalf("unregistered method acquired a schema: %+v %v", decision, err)
+	}
+}
+
+type extensionInjectingResolver struct {
+	adjudication.CanonicalOutcomeResolver
+	injected *rpc.ExtensionSet
+}
+
+func (r extensionInjectingResolver) ResolveCanonicalCorroborated(c adjudication.Corroboration, observations []adjudication.CanonicalObservation) (adjudication.Outcome, error) {
+	outcome, err := r.CanonicalOutcomeResolver.ResolveCanonicalCorroborated(c, observations)
+	outcome.Decision.Extensions = r.injected
+	return outcome, err
+}
+
+func TestResolverExtensionsCannotBypassFinalSourceQualification(t *testing.T) {
+	for _, name := range []string{"success", "core-failure", "unregistered", "no-sample", "processing-failure"} {
+		t.Run(name, func(t *testing.T) {
+			a, state := slotFixture(t)
+			injected := &rpc.ExtensionSet{Fields: []rpc.ExtensionField{{Path: "/injected", Value: json.RawMessage(`{"forged":true}`), Sources: []rpc.SourceRef{{ID: "not-a-member"}}}}}
+			state.canonicalResolver = extensionInjectingResolver{CanonicalOutcomeResolver: state.canonicalResolver, injected: injected}
+			if name == "unregistered" {
+				state.preparedMethod, state.plan.Method = "custom_unregistered", "custom_unregistered"
+			}
+			if name == "core-failure" {
+				state.snap.Floor = 3
+				state.invocation = beginInvocation(state.snap, []*pool.Source{state.slots[0].Src, state.slots[1].Src, state.slots[2].Src}, nil, false)
+				state.processorRoute = func(_ context.Context, _ rpc.Request, raw json.RawMessage, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+					return adjudication.NewCanonicalResult(raw, nil)
+				}
+			}
+			a.admitPhase(state)
+			if name == "no-sample" {
+				for i := range state.slots {
+					state.slots[i].extensions = adjudication.ExtensionSample{}
+				}
+			}
+			decision, err := state.resolveValue()
+			if decision.Extensions != injected {
+				t.Fatal("fixture did not exercise resolver-supplied extensions")
+			}
+			if name == "core-failure" {
+				if !errors.Is(err, rpc.ErrConflict) || state.coreResolved {
+					t.Fatalf("fixture formed a Core: %+v %v", decision, err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if name == "processing-failure" {
+				ctx, cancel := context.WithCancel(state.ctx)
+				cancel()
+				state.ctx = ctx
+				a.processingGate = newReadProcessingGate()
+			}
+			decision, err = a.projectPhase(state, time.Now(), decision, err)
+			if name == "success" {
+				if err != nil || decision.Extensions == nil || len(decision.Extensions.Fields) != 2 {
+					t.Fatalf("real samples were not rebuilt: %+v %v", decision, err)
+				}
+				for _, field := range decision.Extensions.Fields {
+					if field.Path != "/vendor" {
+						t.Fatalf("resolver field escaped: %+v", field)
+					}
+				}
+			} else if decision.Extensions != nil {
+				t.Fatalf("resolver extensions escaped %s: %+v", name, decision.Extensions)
+			}
+			if name == "processing-failure" && !errors.Is(err, context.Canceled) {
+				t.Fatalf("processing failure lost: %v", err)
+			}
+			if len(injected.Fields) != 1 || injected.Fields[0].Path != "/injected" || string(injected.Fields[0].Value) != `{"forged":true}` {
+				t.Fatal("resolver-owned value was mutated while discarding it")
+			}
+		})
 	}
 }
 
@@ -221,7 +356,7 @@ func TestMajorityFreezeIgnoresLateMaterialAndJoinsCleanup(t *testing.T) {
 		url := "http://" + name + ".test"
 		members[i] = pool.Member{Name: name, URL: url}
 		dialer[url] = func(ctx context.Context, method string) rpc.Response {
-			if method != "m" {
+			if method != "eth_syncing" {
 				return slotResult(`"0x1"`)
 			}
 			if name == "c" {
@@ -235,7 +370,7 @@ func TestMajorityFreezeIgnoresLateMaterialAndJoinsCleanup(t *testing.T) {
 			case <-lateStarted:
 			case <-ctx.Done():
 			}
-			return slotResult(`{"core":1,"vendor":1}`)
+			return slotResult(`{"startingBlock":"0x0","currentBlock":"0x1","highestBlock":"0x2","vendor":1}`)
 		}
 	}
 	p := fixedPoolWith(t, 1, []pool.PoolOption{pool.WithDialer(dialer)}, members...)
@@ -244,19 +379,18 @@ func TestMajorityFreezeIgnoresLateMaterialAndJoinsCleanup(t *testing.T) {
 		processed.Add(1)
 		return adjudication.NewCanonicalResult(json.RawMessage(`{"core":1}`), json.RawMessage(`"saved"`))
 	}
-	plan := adjudication.ReadPlan{Method: "m", ProjectorID: "fields", Canonical: &adjudication.CanonicalRead{Process: process, Resolver: adjudication.CanonicalStrict("fixture")}}
-	projector := fieldprojection.NewStandardProjector([]fieldprojection.StandardField{{Path: "/core"}})
+	plan := adjudication.ReadPlan{Method: "eth_syncing", Canonical: &adjudication.CanonicalRead{Process: process, Resolver: adjudication.CanonicalStrict("fixture")}}
 	recorder := &captureRecorder{}
 	gate := newReadProcessingGate()
-	a := New(p, adjudication.Corroboration{Floor: 2}, WithProcessingGate(gate), WithPlans(map[string]adjudication.ReadPlan{"m": plan}), WithProjectors(map[string]adjudication.ObservationProjector{"fields": projector}), WithRecorder(recorder))
+	a := New(p, adjudication.Corroboration{Floor: 2}, WithProcessingGate(gate), WithPlans(map[string]adjudication.ReadPlan{"eth_syncing": plan}), WithRecorder(recorder))
 	capture := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 1 << 20}, true)
 	ctx, cancel := context.WithTimeout(sourcecapture.WithCapture(t.Context(), capture), 2*time.Second)
 	defer cancel()
-	decision, err := a.Aggregate(ctx, rpc.Request{Method: "m"})
+	decision, err := a.Aggregate(ctx, rpc.Request{Method: "eth_syncing"})
 	if err != nil || ctx.Err() != nil || !joined.Load() || processed.Load() != 2 || len(decision.Support) != 2 || decision.Representative.Name != "a" {
 		t.Fatalf("freeze/cleanup: %+v %v processed=%d joined=%v", decision, err, processed.Load(), joined.Load())
 	}
-	if decision.Diagnostics == nil || !decision.Diagnostics.Incomplete || decision.Extensions == nil || len(decision.Extensions.Fields) != 1 || string(decision.Extensions.Fields[0].Value) != "1" || len(decision.Extensions.Fields[0].Sources) != 2 {
+	if decision.Extensions == nil || len(decision.Extensions.Fields) != 1 || string(decision.Extensions.Fields[0].Value) != "1" || len(decision.Extensions.Fields[0].Sources) != 2 {
 		t.Fatalf("late diagnostics changed frozen evidence: %+v", decision)
 	}
 	lateObserved := false
@@ -504,13 +638,14 @@ func TestLocalFieldExclusionsRemainUnknownThroughProjection(t *testing.T) {
 				}
 			}
 			a.admitPhase(state)
-			want := adjudication.FieldsExcluded
-			if tc.unknown {
-				want = adjudication.FieldsUnknown
+			if slot := state.slots[2]; slot.extensions.Source.ID != "" || slot.Response.Answer.Result != nil || !slot.result.IsZero() {
+				t.Fatalf("refused source retained material: %+v", slot)
 			}
-			if slot := state.slots[2]; slot.fields.State != want || len(slot.fields.Fields) != 0 || slot.Response.Answer.Result != nil || !slot.result.IsZero() {
-				t.Fatalf("admission field state/material: %+v", slot)
+			facts := state.slots[2].sourceFacts()
+			if got := pool.DispositionFacts(facts.Exchange, facts.Answer, nil, nil).LocalExcluded; got != tc.unknown {
+				t.Fatalf("source attribution changed: %+v", facts)
 			}
+
 			if exit := a.resolvePhase(state, time.Now()); exit != nil {
 				t.Fatal(exit.err)
 			}
@@ -519,9 +654,10 @@ func TestLocalFieldExclusionsRemainUnknownThroughProjection(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, err = a.projectPhase(state, time.Now(), decision, err)
-			if err != nil || state.slots[2].fields.State != want || state.evaluation == nil || state.evaluation.Diagnostics.Incomplete != tc.unknown {
-				t.Fatalf("final projection lost local unknown: state=%v evaluation=%+v err=%v", state.slots[2].fields.State, state.evaluation, err)
+			if err != nil || state.slots[2].extensions.Source.ID != "" {
+				t.Fatalf("refused source survived final delivery: %v", err)
 			}
+
 		})
 	}
 }

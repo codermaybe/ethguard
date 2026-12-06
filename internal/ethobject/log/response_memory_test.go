@@ -3,10 +3,12 @@ package log
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -21,13 +23,12 @@ func TestRejectedLogArraysDoNotPreallocateResponseSlots(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		run  func() error
-		want string
 	}{
-		{"decode", func() error { _, err := Decode(rows); return err }, "logs[0]: expected an object"},
-		{"prepare", func() error { _, err := PrepareResponse(rpc.Request{}, rows); return err }, "logs[0]: expected an object"},
-		{"admission", func() error { return ValidateResponse(rpc.Request{}, rows) }, "logs[0]: expected an object"},
-		{"topics", func() error { return Validate(topics) }, "topics[0]"},
-		{"topics alias", func() error { _, err := EncodeOne(aliasTopics); return err }, "topics[0]"},
+		{"decode", func() error { _, err := Decode(rows); return err }},
+		{"prepare", func() error { _, err := PrepareResponse(rpc.Request{}, rows); return err }},
+		{"admission", func() error { return ValidateResponse(rpc.Request{}, rows) }},
+		{"topics", func() error { return Validate(topics) }},
+		{"topics alias", func() error { _, err := EncodeOne(aliasTopics); return err }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			runtime.GC()
@@ -35,8 +36,8 @@ func TestRejectedLogArraysDoNotPreallocateResponseSlots(t *testing.T) {
 			runtime.ReadMemStats(&before)
 			err := test.run()
 			runtime.ReadMemStats(&after)
-			if err == nil || !strings.Contains(err.Error(), test.want) {
-				t.Fatalf("error = %v, want %s", err, test.want)
+			if !errors.Is(err, jsonsafe.ErrTooManyValues) {
+				t.Fatalf("error = %v, want whole-document value bound before semantic validation", err)
 			}
 			if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 4<<20 {
 				t.Fatalf("invalid response allocated %d bytes before rejection", allocated)

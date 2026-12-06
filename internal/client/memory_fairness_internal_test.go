@@ -23,12 +23,12 @@ import (
 func clientFairnessPolicy() *runtime.CallMemoryPolicy {
 	policy := nativeMemoryPolicy(1)
 	// Tiny accounting values exercise scheduling, not measured heap costs.
-	policy.CapacityBytes, policy.MaxCalls, policy.MaxWaiters = 100, 6, 4
+	policy.CapacityBytes, policy.MaxCalls, policy.MaxWaiters = 100*clientMemoryUnit, 6, 4
 	policy.WaitTimeout = 5 * time.Second
-	policy.FastMaxBytes, policy.FastBytes, policy.FastEntries, policy.FastWaiters = 20, 20, 3, 2
-	policy.Small.FixedBytes, policy.Small.PerMemberBytes = 10, 10
-	policy.Dynamic.FixedBytes, policy.Dynamic.PerMemberBytes = 40, 40
-	policy.Heavy.FixedBytes, policy.Heavy.PerMemberBytes = 45, 45
+	policy.FastMaxBytes, policy.FastBytes, policy.FastEntries, policy.FastWaiters = 20*clientMemoryUnit, 20*clientMemoryUnit, 3, 2
+	setClientTestAmount(&policy.Small, 20*clientMemoryUnit)
+	setClientTestAmount(&policy.Dynamic, 80*clientMemoryUnit)
+	setClientTestAmount(&policy.Heavy, 90*clientMemoryUnit)
 	return policy
 }
 
@@ -93,7 +93,7 @@ func TestMemoryFairnessSmallHTTPReadPassesWaitingNormalRead(t *testing.T) {
 	if codeCalls.Load() != 1 || chainCalls.Load() != 2 {
 		t.Fatalf("waiting root contacted HTTP or small root never entered: code=%d chain=%d", codeCalls.Load(), chainCalls.Load())
 	}
-	if usage := c.runtime.CallMemoryUsage(); usage.Entries != 2 || usage.Waiters != 1 || usage.ReservedBytes != 80 {
+	if usage := c.runtime.CallMemoryUsage(); usage.Entries != 2 || usage.Waiters != 1 || usage.ReservedBytes != 80*clientMemoryUnit {
 		t.Fatalf("small completion changed ordinary ownership: %+v", usage)
 	}
 	releaseOnce.Do(func() { close(releaseCode) })

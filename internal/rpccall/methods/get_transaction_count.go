@@ -3,7 +3,6 @@ package methods
 import (
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 )
 
 // MethodGetTransactionCount is the JSON-RPC method spelling this file owns:
@@ -20,8 +19,8 @@ func getTransactionCountSpec() MethodSpec {
 		Method:      MethodGetTransactionCount,
 		Workload:    adjudication.WorkloadSmall,
 		Resolver:    ResolverStrict,
-		Normalize:   standardQuantityResult(ethapi.NewGetTransactionCountResult, codec.FoldWireHexCase),
-		Encode:      standardQuantityEncoding(ethapi.NewGetTransactionCountResult, codec.FoldWireHexCase),
+		Normalize:   standardQuantityResult(ethapi.NewGetTransactionCountResult),
+		Encode:      standardQuantityEncoding(ethapi.NewGetTransactionCountResult),
 		KeySource:   adjudication.RuleKeyCanonicalBytes,
 		CompareKind: adjudication.RuleCompareQuantity,
 		Reference:   ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true},

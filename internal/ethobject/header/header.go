@@ -13,10 +13,11 @@ import (
 	"github.com/codermaybe/ethguard/internal/protocol"
 	"github.com/codermaybe/ethguard/internal/protocol/fromrpc"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
+	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 )
 
-// The explicit Header projection follows the generated model's JSON tags.
-// Its field inventory therefore changes only with the audited generation.
+// Reference-only detection follows the generated Header model's JSON tags.
+// Complete Header projection and validation use the generated response reader.
 var fields = func() []string {
 	t := reflect.TypeOf(ethapi.Header{})
 	names := make([]string, 0, t.NumField())
@@ -31,7 +32,7 @@ var fields = func() []string {
 
 // ReferenceOnly reports whether an already decoded source declares no
 // official Header members besides number/hash. Even an explicit null optional
-// member counts as a Header declaration before compatibility projection.
+// member counts as a Header declaration before projection.
 func ReferenceOnly(source map[string]json.RawMessage) bool {
 	for _, name := range fields {
 		if name == "number" || name == "hash" {
@@ -44,62 +45,28 @@ func ReferenceOnly(source map[string]json.RawMessage) bool {
 	return true
 }
 
-// Projection selects the official Header members, folds their hex spelling,
-// and folds geth's unset optional pointer nulls to omission. It does not validate a header or supply
-// missing members. Block uses the same explicit projection before its own
-// generated contract is checked.
+// Projection validates and selects the complete official Header shape.
+// Unknown members are excluded; invalid official values remain errors.
 func Projection(raw json.RawMessage) (json.RawMessage, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
+	view, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return nil, fmt.Errorf("header JSON: %w", err)
 	}
-	source, err := jsonsafe.ObjectFields(raw)
-	if err != nil {
-		return nil, fmt.Errorf("header: expected object")
-	}
-	return codec.MarshalNoEscape(projectFields(source))
-}
-
-func projectFields(source map[string]json.RawMessage) map[string]json.RawMessage {
-	out := make(map[string]json.RawMessage)
-	for _, name := range fields {
-		value, present := source[name]
-		if !present || (optional(name) && codec.IsJSONNull(value)) {
-			continue
-		}
-		out[name] = codec.FoldHexSpelling(value)
-	}
-	return out
-}
-
-// optionalNullMembers is the sole compatibility policy for geth's unset
-// optional pointer fields. These official nonnullable members fold null to
-// omission; required fields and malformed nonnull values never do.
-var optionalNullMembers = [...]string{
-	"baseFeePerGas", "withdrawalsRoot", "blobGasUsed", "excessBlobGas",
-	"parentBeaconBlockRoot", "requestsHash", "blockAccessListHash", "slotNumber",
-}
-
-func optional(name string) bool {
-	for _, member := range optionalNullMembers {
-		if name == member {
-			return true
-		}
-	}
-	return false
+	return response.ProjectHeader(view)
 }
 
 // Decode checks the original declared wire hash against the header's own
-// hash. Explicit scalar spelling folding runs before the generated check and native protocol projection,
-// so valid JSON escapes and equivalent scalar spellings remain transparent.
+// hash. Generated validation runs on the original official spelling before
+// the native protocol projection.
 // A Header has no uncle payload; a historical nonempty uncle root is valid.
 func Decode(raw json.RawMessage) (*protocol.Header, error) {
 	_, head, err := prepare(raw)
 	return head, err
 }
 
-// DecodeWithCanonical returns both products of the same original-header
-// check. Block admission can reuse the canonical projection without checking
-// the source hash and parsing the header again.
+// DecodeWithCanonical returns canonical bytes and the protocol Header from
+// the same original-header check. Callers needing both products share the
+// checked generated value rather than independently preparing it twice.
 func DecodeWithCanonical(raw json.RawMessage) (json.RawMessage, *protocol.Header, error) {
 	value, head, err := prepare(raw)
 	if err != nil {
@@ -128,20 +95,7 @@ func DecodeValue(raw json.RawMessage) (*ethapi.Header, error) {
 }
 
 func prepare(raw json.RawMessage) (*ethapi.Header, *protocol.Header, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
-		return nil, nil, fmt.Errorf("header JSON: %w", err)
-	}
-	source, err := jsonsafe.ObjectFields(raw)
-	if err != nil {
-		return nil, nil, fmt.Errorf("header: expected object")
-	}
-	// Retain the source declaration before any algorithm representation is
-	// constructed. The projection folds spelling before schema validation.
-	declared, err := codec.ValidateWireFixedHex(source["hash"], 64, "hash")
-	if err != nil {
-		return nil, nil, fmt.Errorf("header hash: %w", err)
-	}
-	projected, err := codec.MarshalNoEscape(projectFields(source))
+	projected, err := Projection(raw)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -153,7 +107,7 @@ func prepare(raw json.RawMessage) (*ethapi.Header, *protocol.Header, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("header: invalid payload: %w", err)
 	}
-	if protocol.HexToHash(declared) != head.Hash() {
+	if protocol.HexToHash(string(value.Hash)) != head.Hash() {
 		return nil, nil, fmt.Errorf("header: wire hash disagrees with computed header hash")
 	}
 	return &value, head, nil

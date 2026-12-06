@@ -177,6 +177,6 @@ func emitValidateRef(g *jen.Group, r *ref, value *jen.Statement) {
 				}
 			}
 		}
-		emitValueAssertions(g, r, func(err jen.Code) *jen.Statement { return jen.Return(err) })
+		emitValueAssertions(g, r, jen.String().Call(jen.Id("out")), func(err jen.Code) *jen.Statement { return jen.Return(err) })
 	})
 }

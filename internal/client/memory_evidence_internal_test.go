@@ -36,7 +36,7 @@ func clientEvidencePolicy(t *testing.T, duplex bool, evidenceRoots int) (*runtim
 	}
 	// Two complete roots can coexist. WithResult delivery is included in the
 	// same explicit fixture A whether optional evidence is off, full or empty.
-	policy.CapacityBytes += 2 << 20
+	policy.CapacityBytes += clientWorksetAmount(policy.Small, 1)
 	policy.MaxCalls, policy.MaxWaiters = 4, 2
 	policy.EvidenceBytes = uint64(evidenceRoots) * amount
 	policy.CapacityBytes += policy.EvidenceBytes
@@ -115,9 +115,9 @@ func TestMemoryEvidenceRealTransportsKeepMandatoryAdmissionAndBusiness(t *testin
 							return nil, CallResult{}, err
 						}
 						value, result, err := readQuantityExec(e.ctx, c, e.reservation, methods.MethodChainID)
-						wantA, wantEntries := uint64(2<<20), 1
+						wantA, wantEntries := clientWorksetAmount(policy.Small, 1), 1
 						if holder != nil {
-							wantA, wantEntries = 4<<20, 2
+							wantA, wantEntries = 2*clientWorksetAmount(policy.Small, 1), 2
 						}
 						wantE := uint64(0)
 						if mode == "funded" || mode == "full" {
@@ -240,7 +240,7 @@ func TestMemoryEvidenceConcurrentRootsOwnSeparateCaptures(t *testing.T) {
 	}
 	memoryReceive(t, arrived)
 	memoryReceive(t, arrived)
-	if usage := c.runtime.CallMemoryUsage(); usage.Entries != 2 || usage.ReservedBytes != 4<<20 || usage.EvidenceReservedBytes != 2*amount {
+	if usage := c.runtime.CallMemoryUsage(); usage.Entries != 2 || usage.ReservedBytes != 2*clientWorksetAmount(nativeMemoryPolicy(1).Small, 1) || usage.EvidenceReservedBytes != 2*amount {
 		t.Fatalf("concurrent evidence shares ownership: %+v", usage)
 	}
 	unblock()
@@ -417,7 +417,7 @@ func TestMemoryEvidenceCleanupWaitRetainsAAndEAfterCancelOrClose(t *testing.T) {
 					cancel()
 				}
 				synctest.Wait()
-				if usage := c.runtime.CallMemoryUsage(); usage.Entries != 2 || usage.ReservedBytes != 4<<20 || usage.EvidenceReservedBytes != amount || len(done) != 0 {
+				if usage := c.runtime.CallMemoryUsage(); usage.Entries != 2 || usage.ReservedBytes != 2*clientWorksetAmount(nativeMemoryPolicy(1).Small, 1) || usage.EvidenceReservedBytes != amount || len(done) != 0 {
 					t.Fatalf("cancellation skipped cleanup D or refunded live root: %+v", usage)
 				}
 				release()
@@ -429,7 +429,7 @@ func TestMemoryEvidenceCleanupWaitRetainsAAndEAfterCancelOrClose(t *testing.T) {
 				if captured := evidenceCapture(t, capture); !reflect.DeepEqual(captured, out.result) || captured.Decision == out.result.Decision {
 					t.Fatal("canceled cleanup did not publish independent facts")
 				}
-				if usage := c.runtime.CallMemoryUsage(); usage.Entries != 1 || usage.ReservedBytes != 2<<20 || usage.EvidenceReservedBytes != 0 {
+				if usage := c.runtime.CallMemoryUsage(); usage.Entries != 1 || usage.ReservedBytes != clientWorksetAmount(nativeMemoryPolicy(1).Small, 1) || usage.EvidenceReservedBytes != 0 {
 					t.Fatalf("cleanup returned another root's ownership: %+v", usage)
 				}
 				holder.Release()
@@ -474,7 +474,7 @@ func TestMemoryEvidenceRecorderCloseKeepsOwnershipAndCompletesCapture(t *testing
 		value, result, err := c.ChainID(ctx)
 		done <- completed{value, result, err}
 	}()
-	if usage := memoryReceive(t, callbackUsage); !usage.Closed || usage.Entries != 2 || usage.ReservedBytes != 4<<20 || usage.EvidenceReservedBytes != amount {
+	if usage := memoryReceive(t, callbackUsage); !usage.Closed || usage.Entries != 2 || usage.ReservedBytes != 2*clientWorksetAmount(nativeMemoryPolicy(1).Small, 1) || usage.EvidenceReservedBytes != amount {
 		t.Fatalf("Recorder Close refunded a live evidence root: %+v", usage)
 	}
 	out := memoryReceive(t, done)
@@ -484,7 +484,7 @@ func TestMemoryEvidenceRecorderCloseKeepsOwnershipAndCompletesCapture(t *testing
 	if captured := evidenceCapture(t, capture); !reflect.DeepEqual(captured, out.result) || captured.Decision == out.result.Decision {
 		t.Fatal("Recorder Close did not finish independent capture")
 	}
-	if usage := c.runtime.CallMemoryUsage(); usage.Entries != 1 || usage.ReservedBytes != 2<<20 || usage.EvidenceReservedBytes != 0 {
+	if usage := c.runtime.CallMemoryUsage(); usage.Entries != 1 || usage.ReservedBytes != clientWorksetAmount(nativeMemoryPolicy(1).Small, 1) || usage.EvidenceReservedBytes != 0 {
 		t.Fatalf("Recorder completion refunded another root: %+v", usage)
 	}
 	holder.Release()

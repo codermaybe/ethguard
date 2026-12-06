@@ -83,7 +83,7 @@ func TestPreparedBlockAdmissionUsesFrozenSemanticParams(t *testing.T) {
 	}
 }
 
-func TestPreparedBlockAdmissionAcceptsHeaderOnlyFalse(t *testing.T) {
+func TestPreparedBlockAdmissionRejectsIncompleteBlockFalse(t *testing.T) {
 	for _, method := range []string{methods.MethodGetBlockByNumber, methods.MethodGetBlockByHash} {
 		t.Run(method, func(t *testing.T) {
 			raw, hash := frozenAdmissionBlock(t, "valid-header")
@@ -93,8 +93,8 @@ func TestPreparedBlockAdmissionAcceptsHeaderOnlyFalse(t *testing.T) {
 			}
 			decision, err := frozenAdmissionAggregator(t, method, raw).Aggregate(context.Background(),
 				rpc.Request{Method: method, Params: []any{ref, false}})
-			if err != nil || decision.Status != rpc.Corroborated || len(decision.Value) == 0 {
-				t.Fatalf("header-only block rejected: status %v, value %s, err %v", decision.Status, decision.Value, err)
+			if !errors.Is(err, rpc.ErrMalformedResponse) || decision.Status != rpc.Unknown || len(decision.Value) != 0 || len(decision.SourceFaults) != 2 || !errors.Is(decision.SourceFaults[0].Err, rpc.ErrMalformedResponse) || !errors.Is(decision.SourceFaults[1].Err, rpc.ErrMalformedResponse) {
+				t.Fatalf("incomplete block rejection: status %v, value %s, sources %+v, err %v", decision.Status, decision.Value, decision.SourceFaults, err)
 			}
 		})
 	}
@@ -223,6 +223,11 @@ func frozenAdmissionBlock(t *testing.T, variant string) (json.RawMessage, common
 	var body map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &body); err != nil {
 		t.Fatal(err)
+	}
+	for key, value := range body {
+		if string(value) == "null" {
+			delete(body, key)
+		}
 	}
 	body["transactions"] = json.RawMessage(`[]`)
 	body["uncles"] = json.RawMessage(`[]`)

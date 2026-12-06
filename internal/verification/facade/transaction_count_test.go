@@ -92,10 +92,33 @@ func TestTransactionCountMultiSourceMalformedFailsWithoutValue(t *testing.T) {
 	}
 
 	count, result, err := client.TransactionCount(context.Background(), ethapi.Hash("0x"+strings.Repeat("0", 62)+"24"))
-	if count != 0 || !errors.Is(err, ethguard.ErrNoValidResponse) || result.Decision == nil {
+	if count != 0 || !errors.Is(err, ethguard.ErrMalformedResponse) || result.Decision == nil {
 		t.Fatalf("malformed = count:%d result:%+v err:%v", count, result, err)
 	}
-	if result.Decision.Status != rpc.Unknown || len(result.Decision.Support) != 0 || len(result.Decision.Faults) != 3 {
-		t.Fatalf("malformed decision = %+v, want unknown with three faults", result.Decision)
+	requireMalformedTransactionCountEvidence(t, client, result)
+}
+
+func requireMalformedTransactionCountEvidence(t *testing.T, client *ethguard.Client, result ethguard.CallResult) {
+	t.Helper()
+	d := result.Decision
+	if d == nil || d.Status != rpc.Unknown || len(d.Value) != 0 || len(d.Support) != 0 || len(d.Reject) != 0 || d.Extensions != nil || d.Adjudication.Basis != 3 || d.Adjudication.Required != 2 || len(d.Participants) != 3 || len(d.Sources) != 3 || len(d.Faults) != 3 || len(d.SourceFaults) != 3 || len(d.CollectionFaults) != 0 {
+		t.Fatalf("malformed count lost its fixed source basis or fault attribution: %+v", d)
+	}
+	seen := make(map[string]bool)
+	for _, source := range d.Sources {
+		if source.Source.ID == "" || seen[source.Source.ID] || !source.Attempted || source.Exchange.Progress != rpc.ExchangeCompleted || source.Exchange.Cause != nil || source.Answer.Kind != rpc.AnswerResult || source.Answer.Interpretation.State != rpc.InterpretationRejected || !errors.Is(source.Answer.Interpretation.Cause, rpc.ErrMalformedResponse) || source.Relation != rpc.VerdictUnusable {
+			t.Fatalf("malformed count changed provider response facts: %+v", source)
+		}
+		seen[source.Source.ID] = true
+	}
+	for _, fault := range d.SourceFaults {
+		if !seen[fault.Source.ID] || !errors.Is(fault.Err, rpc.ErrMalformedResponse) {
+			t.Fatalf("malformed count fault lacks its rejected source: %+v", fault)
+		}
+	}
+	for _, source := range client.Sources() {
+		if source.Health.Failures != 1 || source.Health.RequestInFlight != 0 {
+			t.Fatalf("malformed provider response was treated as a local refusal: %+v", source)
+		}
 	}
 }

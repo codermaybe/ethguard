@@ -7,13 +7,6 @@ import (
 	"testing"
 )
 
-// The protected value of eth_createAccessList must not move when a member the
-// comparison mask drops changes. encoding/json matches struct members
-// case-insensitively with the last occurrence winning, so the object rules
-// inherit exactly that matching: a case-variant alias is the same member, and
-// a vendor member — however spelled, whatever its shape — never rewrites the
-// resolved value or the error the encode stage reports.
-
 // mustEncode renders one accepted result's canonical bytes.
 func mustEncode(t *testing.T, raw string) string {
 	t.Helper()
@@ -27,8 +20,8 @@ func mustEncode(t *testing.T, raw string) string {
 func TestAccessListVendorMembersNeverRewriteTheValue(t *testing.T) {
 	duplicate := `{"accessList":[],"error":"a","Error":"b"}`
 	want := mustEncode(t, duplicate)
-	if !strings.Contains(want, `"error":"b"`) {
-		t.Fatalf("duplicate case-variant members must resolve last-wins, got %s", want)
+	if !strings.Contains(want, `"error":"a"`) {
+		t.Fatalf("case-variant members must not override the exact key, got %s", want)
 	}
 	for _, vendor := range []string{`null`, `"x"`, `{"v":1}`, `[1,2]`} {
 		withVendor := `{"accessList":[],"error":"a","Error":"b","vendor":` + vendor + `}`
@@ -38,14 +31,14 @@ func TestAccessListVendorMembersNeverRewriteTheValue(t *testing.T) {
 	}
 }
 
-func TestAccessListAcceptsCaseAliasesOfEveryMember(t *testing.T) {
-	if got := mustEncode(t, `{"ACCESSLIST":[]}`); got != `{"accessList":[]}` {
-		t.Fatalf("upper-case alias rejected: %s", got)
+func TestAccessListUsesExactMemberNames(t *testing.T) {
+	for _, raw := range []string{`{"ACCESSLIST":[]}`, `{"accessList":[{"ADDRESS":"0x` + strings.Repeat("a", 40) + `","storageKeys":[]}]}`, `{"accessList":[{"address":"0x` + strings.Repeat("a", 40) + `","STORAGEKEYS":[]}]}`} {
+		if _, err := Encode(json.RawMessage(raw)); err == nil {
+			t.Fatalf("alias supplied required member: %s", raw)
+		}
 	}
-	canonical := mustEncode(t, `{"accessList":[{"address":"`+"0x"+strings.Repeat("a", 40)+`","storageKeys":[]}],"gasUsed":"0x0","error":"e"}`)
-	aliases := mustEncode(t, `{"GASUSED":"0x0","accessList":[{"ADDRESS":"`+"0x"+strings.Repeat("A", 40)+`","STORAGEKEYS":[]}],"ERROR":"e"}`)
-	if canonical != aliases {
-		t.Fatalf("case aliases changed the canonical value:\n canonical %s\n aliases   %s", canonical, aliases)
+	if got := mustEncode(t, `{"accessList":[],"GASUSED":null,"ERROR":{},"ACCESSLIST":123}`); got != `{"accessList":[]}` {
+		t.Fatalf("aliases entered official value: %s", got)
 	}
 }
 
@@ -59,28 +52,30 @@ func TestAccessListFieldOrderDoesNotChangeTheValue(t *testing.T) {
 
 func TestAccessListItemPresencePrecedesValueValidation(t *testing.T) {
 	_, err := Encode(json.RawMessage(`{"accessList":[{"address":"bad"}]}`))
-	if err == nil || !strings.Contains(err.Error(), "missing storageKeys") {
+	if err == nil || !strings.Contains(err.Error(), "missing required field storageKeys") {
 		t.Fatalf("item with an invalid address and no storageKeys must report the missing member first, got %v", err)
 	}
 	_, err = Encode(json.RawMessage(`{"accessList":[{"storageKeys":[]}]}`))
-	if err == nil || !strings.Contains(err.Error(), "missing address") {
+	if err == nil || !strings.Contains(err.Error(), "missing required field address") {
 		t.Fatalf("item without an address must report the missing member, got %v", err)
 	}
 	_, err = Encode(json.RawMessage(`{"accessList":[5]}`))
-	if err == nil || !strings.Contains(err.Error(), "expected an object") {
+	if err == nil || !strings.Contains(err.Error(), "expected a non-null object") {
 		t.Fatalf("non-object item must report the shape, got %v", err)
 	}
 }
 
-func TestAccessListOmittedAndNullMembersStayOmitted(t *testing.T) {
+func TestAccessListDistinguishesOmittedAndNullMembers(t *testing.T) {
 	if got := mustEncode(t, `{"accessList":[]}`); got != `{"accessList":[]}` {
-		t.Fatalf("absent error and gasUsed must stay omitted, got %s", got)
+		t.Fatal(got)
 	}
-	if got := mustEncode(t, `{"accessList":[],"error":null,"gasUsed":null}`); got != `{"accessList":[]}` {
-		t.Fatalf("null error and gasUsed must fold to omission, got %s", got)
+	for _, raw := range []string{`{"accessList":[],"error":null}`, `{"accessList":[],"gasUsed":null}`, `{"accessList":null,"ACCESSLIST":[]}`} {
+		if _, err := Encode(json.RawMessage(raw)); err == nil {
+			t.Fatalf("nonnullable member null accepted: %s", raw)
+		}
 	}
 	if got := mustEncode(t, `{"accessList":[],"error":""}`); got != `{"accessList":[],"error":""}` {
-		t.Fatalf("an empty error string is present, got %s", got)
+		t.Fatalf("empty error omitted: %s", got)
 	}
 }
 
@@ -94,32 +89,28 @@ func TestAccessListEmptyArraysStayArrays(t *testing.T) {
 	}
 }
 
-func TestAccessListDuplicateAliasesFollowDocumentOrder(t *testing.T) {
-	// The last occurrence wins, exactly as a struct decode of the same
-	// document resolves it — independent of alphabetical re-rendering.
-	if got := mustEncode(t, `{"accessList":[],"error":"first","error":"second"}`); !strings.Contains(got, `"error":"second"`) {
-		t.Fatalf("duplicate member must keep the last occurrence, got %s", got)
+func TestAccessListRejectsDuplicateDecodedKeys(t *testing.T) {
+	for _, raw := range []string{`{"accessList":[],"error":"first","error":"second"}`, `{"accessList":[],"error":5,"\u0065rror":"x"}`} {
+		if _, err := Encode(json.RawMessage(raw)); err == nil {
+			t.Fatalf("duplicate decoded key accepted: %s", raw)
+		}
 	}
 }
 
-// Item members decode with the item struct's own types: storageKeys is an
-// array member, so a value of any other JSON type is a decode error the
-// encode stage has always reported as a malformed item shape — regardless of
-// a later alias carrying a legal array, of which alias spelling comes first,
-// or of which other errors the same item also has.
-
-func TestAccessListItemTypeErrorsRejectLikeTheItemStruct(t *testing.T) {
-	rejects := []string{
-		`{"accessList":[{"address":"0x` + strings.Repeat("11", 20) + `","StorageKeys":123,"storageKeys":[]}]}`,
-		`{"accessList":[{"address":"0x` + strings.Repeat("11", 20) + `","storageKeys":123,"StorageKeys":[]}]}`,
+func TestAccessListValidatesOnlyExactDeclaredItemMembers(t *testing.T) {
+	address := "0x" + strings.Repeat("11", 20)
+	if got := mustEncode(t, `{"accessList":[{"address":"`+address+`","StorageKeys":123,"storageKeys":[]}]}`); strings.Contains(got, "StorageKeys") {
+		t.Fatal(got)
+	}
+	for _, raw := range []string{
+		`{"accessList":[{"address":"` + address + `","storageKeys":123,"StorageKeys":[]}]}`,
 		`{"accessList":[{"storageKeys":123}]}`,
 		`{"accessList":[{"address":"bad","storageKeys":123}]}`,
-		`{"accessList":[{"address":"0x` + strings.Repeat("11", 20) + `","storageKeys":{}}]}`,
-		`{"accessList":[{"address":"0x` + strings.Repeat("11", 20) + `","storageKeys":"0x` + strings.Repeat("b", 64) + `"}]}`,
-	}
-	for _, raw := range rejects {
-		if _, err := Encode(json.RawMessage(raw)); err == nil || !strings.Contains(err.Error(), "expected an object") {
-			t.Fatalf("storageKeys type error must reject the item shape, got %v (input %s)", err, raw)
+		`{"accessList":[{"address":"` + address + `","storageKeys":{}}]}`,
+		`{"accessList":[{"address":"` + address + `","storageKeys":"0x` + strings.Repeat("b", 64) + `"}]}`,
+	} {
+		if _, err := Encode(json.RawMessage(raw)); err == nil {
+			t.Fatalf("invalid official item accepted: %s", raw)
 		}
 	}
 }
@@ -138,23 +129,13 @@ func TestAccessListItemErrorsFollowDocumentOrder(t *testing.T) {
 	}
 }
 
-func TestAccessListTopLevelScalarAliasesKeepStructSemantics(t *testing.T) {
-	// Top-level members decode into raw holders: a scalar type error never
-	// rejects the document, the last occurrence of a member wins, and null
-	// folds to absence — in both alias orders.
-	if got := mustEncode(t, `{"accessList":[],"error":null,"Error":"b"}`); !strings.Contains(got, `"error":"b"`) {
-		t.Fatalf("null then legal alias must resolve to the legal value, got %s", got)
+func TestAccessListAliasesCannotRepairOrEraseOfficialValues(t *testing.T) {
+	if got := mustEncode(t, `{"accessList":[],"error":"a","Error":null,"ACCESSLIST":null}`); got != `{"accessList":[],"error":"a"}` {
+		t.Fatal(got)
 	}
-	if got := mustEncode(t, `{"accessList":[],"error":"a","Error":null}`); got != `{"accessList":[]}` {
-		t.Fatalf("legal then null alias must fold to omission, got %s", got)
-	}
-	if _, err := Encode(json.RawMessage(`{"accessList":[],"ACCESSLIST":null}`)); err == nil || !strings.Contains(err.Error(), "missing accessList") {
-		t.Fatalf("a null alias overwrites the member: the required accessList goes missing, got %v", err)
-	}
-	if got := mustEncode(t, `{"accessList":null,"ACCESSLIST":[]}`); got != `{"accessList":[]}` {
-		t.Fatalf("null canonical then legal alias must resolve to the alias, got %s", got)
-	}
-	if _, err := Encode(json.RawMessage(`{"accessList":[],"error":5,"error":"x"}`)); err != nil {
-		t.Fatalf("a raw-typed member accepts any JSON shape with last-wins, got %v", err)
+	for _, raw := range []string{`{"accessList":[],"error":null,"Error":"b"}`, `{"accessList":null,"ACCESSLIST":[]}`, `{"accessList":[],"error":5,"Error":"x"}`} {
+		if _, err := Encode(json.RawMessage(raw)); err == nil {
+			t.Fatalf("alias repaired official value: %s", raw)
+		}
 	}
 }

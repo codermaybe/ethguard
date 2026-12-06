@@ -56,9 +56,7 @@ func t09NewChain(t *testing.T) *t09Chain {
 		t.Fatal(err)
 	}
 	to := common.HexToAddress(t09Address)
-	// A legacy transaction keeps gasPrice a concrete protected field; the
-	// EIP-1559 wire shape renders it as JSON null, which the canonical
-	// projection drops as absence rather than as a protected value.
+	// A legacy transaction keeps gasPrice in the active official branch.
 	sign := func(tx *types.LegacyTx) *types.Transaction {
 		signed, err := types.SignTx(types.NewTx(tx), types.LatestSignerForChainID(big.NewInt(1)), key)
 		if err != nil {
@@ -151,6 +149,13 @@ func (c *t09Chain) block(number, timestamp uint64, gasUsed uint64) (json.RawMess
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(headerRaw, &object); err != nil {
 		t09Panic(err)
+	}
+	// Geth emits null for absent fork fields; construct a legal source fixture
+	// with those optional fields absent before the response enters the library.
+	for key, value := range object {
+		if string(value) == "null" {
+			delete(object, key)
+		}
 	}
 	transactions := []json.RawMessage{c.txObject(true, hash, number, 0), c.tx2Object(true, hash, number, 1)}
 	for index := range transactions {
@@ -401,7 +406,7 @@ func (f *t09Fleet) totalCalls() int {
 }
 
 // t09Variants builds three spellings of one semantic response: the base
-// bytes, a reordered/indented form, and an uppercase/JSON-escaped form. The
+// bytes, a reordered/indented form, and an address-case/JSON-escaped form. The
 // caller injects any vendor fields before calling, so the same field appears
 // in every variant and only its position/spelling moves.
 func t09Variants(t *testing.T, base json.RawMessage) []json.RawMessage {
@@ -410,7 +415,7 @@ func t09Variants(t *testing.T, base json.RawMessage) []json.RawMessage {
 	return []json.RawMessage{literal[0], literal[1], t09EscapeFirstHex(t, literal[2])}
 }
 
-// t09VariantsNoEscape builds the literal key-order, whitespace, and hex-case
+// t09VariantsNoEscape builds the literal key-order, whitespace, and address-case
 // variants. t09Variants adds equivalent JSON string escapes; the independent
 // mixed-source escape and binding tests exercise those spellings separately.
 func t09VariantsNoEscape(t *testing.T, base json.RawMessage) []json.RawMessage {
@@ -419,49 +424,6 @@ func t09VariantsNoEscape(t *testing.T, base json.RawMessage) []json.RawMessage {
 	indented := t09Indent(t, reordered)
 	upper := t09UpperHex(t, base)
 	return []json.RawMessage{base, indented, upper}
-}
-
-// t09FoldNulls folds explicit JSON null members to absence before a typed
-// decode, mirroring the production projection's declared null folding for
-// geth's unset optional pointer fields. The generated official model treats
-// the folded form and the null form as one value (a nil optional member), so
-// the folded semantic re-encoding carries the same typed meaning as the raw
-// answer; the canonical encoder's own null handling is asserted separately by
-// the conservation tests on the unmodified raw bytes.
-func t09FoldNulls(raw json.RawMessage) json.RawMessage {
-	var value any
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	if err := decoder.Decode(&value); err != nil {
-		return raw
-	}
-	folded, ok := t09FoldNullsValue(value).(map[string]any)
-	if !ok {
-		return raw
-	}
-	return t09JSON(folded)
-}
-
-func t09FoldNullsValue(value any) any {
-	switch typed := value.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(typed))
-		for key, child := range typed {
-			if child == nil {
-				continue
-			}
-			out[key] = t09FoldNullsValue(child)
-		}
-		return out
-	case []any:
-		out := make([]any, len(typed))
-		for i, child := range typed {
-			out[i] = t09FoldNullsValue(child)
-		}
-		return out
-	default:
-		return value
-	}
 }
 
 // t09SemanticJSON re-encodes a response after JSON parsing. JSON escapes are
@@ -488,6 +450,8 @@ func t09Indent(t *testing.T, raw json.RawMessage) json.RawMessage {
 	return out.Bytes()
 }
 
+// t09UpperHex varies only Address fields whose schema accepts mixed case.
+// Hashes, quantities and DATA retain their required lowercase spelling.
 func t09UpperHex(t *testing.T, raw json.RawMessage) json.RawMessage {
 	t.Helper()
 	decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -496,36 +460,27 @@ func t09UpperHex(t *testing.T, raw json.RawMessage) json.RawMessage {
 	if err := decoder.Decode(&value); err != nil {
 		t.Fatal(err)
 	}
-	var walk func(any) any
-	walk = func(item any) any {
+	var walk func(any)
+	walk = func(item any) {
 		switch typed := item.(type) {
 		case map[string]any:
 			for key, child := range typed {
-				typed[key] = walk(child)
+				if key == "from" || key == "to" || key == "address" || key == "miner" || key == "contractAddress" {
+					if text, ok := child.(string); ok && len(text) == 42 && strings.HasPrefix(text, "0x") {
+						typed[key] = "0x" + strings.ToUpper(text[2:])
+						continue
+					}
+				}
+				walk(child)
 			}
-			return typed
 		case []any:
-			for i := range typed {
-				typed[i] = walk(typed[i])
+			for _, child := range typed {
+				walk(child)
 			}
-			return typed
-		case string:
-			if len(typed) < 2 {
-				return typed
-			}
-			if !strings.EqualFold(typed[:2], "0x") {
-				return typed
-			}
-			return "0x" + strings.ToUpper(typed[2:])
-		default:
-			return item
 		}
 	}
-	out, err := json.Marshal(walk(value))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
+	walk(value)
+	return t09JSON(value)
 }
 
 // t09EscapeFirstHex replaces the first hexadecimal string's leading '0' with
@@ -700,7 +655,7 @@ func t09BlockSummary(block *ethapi.Block) (string, error) {
 }
 
 func t09DecodeBlock(raw json.RawMessage) (string, error) {
-	block, err := ethguard.DecodeBlock(t09FoldNulls(raw))
+	block, err := ethguard.DecodeBlock(raw)
 	if errors.Is(err, ethguard.ErrNotFound) {
 		return "notfound", nil
 	}

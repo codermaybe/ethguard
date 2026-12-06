@@ -16,12 +16,13 @@ import (
 // HTTPHeader is the total addition for HTTP members only. The shell fields are
 // explanatory subitems, not additional charges.
 //
-// TotalBytes = FixedBytes + members*PerMemberBytes + HTTPHeaderBytes.
+// TotalBytes = FixedBytes + members*PerMemberBytes + HTTPHeaderBytes + ExtensionBytes.
 type NativeWorkset struct {
 	TotalBytes            uint64
 	FixedBytes            uint64
 	PerMemberBytes        uint64
 	HTTPHeaderBytes       uint64
+	ExtensionBytes        uint64
 	FixedKnownShellBytes  uint64
 	MemberKnownShellBytes uint64
 }
@@ -39,7 +40,8 @@ type NativeWorkset struct {
 //	member = 2*(4*(P+96) + 3*((R+1)+(I+1)+(F+1)+(D+1))
 //	            + 32*(T+I+F+D) + member known shells + 16KiB)
 //	header = 2*httpMembers*(32*httpHeaderLimit + 16KiB)
-//	total = fixed + members*member + header
+//	extensions = 2*adjudication.ExtensionWorksetBytes(T, members)
+//	total = fixed + members*member + header + extensions
 //
 // HTTP headers are additional to JSON-RPC body caps. A zero HTTP member count
 // ignores httpHeaderLimit, so a duplex-only declaration pays no HTTP amount.
@@ -50,8 +52,9 @@ type NativeWorkset struct {
 // The 32x decode/map/typed-copy allowance, reader growth 3x, request growth 4x,
 // fixed margins and outer factor two are experimental allowances pending
 // measurement, not a bound on heap, garbage or RSS. Optional source material
-// capture has its own E declaration. Full field diagnostics has its own
-// formula and is deliberately unsupported by this default-read declaration.
+// capture has its own E declaration. Complete unknown-field delivery is
+// included through its single checked storage declaration, with the same
+// outer allowance used for the other native work.
 func NativeWorksetBytes(limits ReceiveLimits, members, httpMembers int, httpHeaderLimit uint64) (NativeWorkset, error) {
 	if members <= 0 || httpMembers < 0 || httpMembers > members ||
 		(httpMembers > 0 && (httpHeaderLimit == 0 || httpHeaderLimit > math.MaxInt64)) {
@@ -67,9 +70,6 @@ func NativeWorksetBytes(limits ReceiveLimits, members, httpMembers int, httpHead
 	}
 	if err := limits.Request.Validate(); err != nil {
 		return NativeWorkset{}, err
-	}
-	if limits.FieldAggregation != (adjudication.FieldAggregationLimits{}) {
-		return NativeWorkset{}, fmt.Errorf("rpc: native default workset excludes full field diagnostics: %w", rpc.ErrInvalidRequest)
 	}
 
 	var overflow bool
@@ -94,7 +94,6 @@ func NativeWorksetBytes(limits ReceiveLimits, members, httpMembers int, httpHead
 	// allocator/map/tree internals are not invented as local shadow structs.
 	fixedShells := add(uint64(unsafe.Sizeof(invocationState{})), uint64(unsafe.Sizeof(adjudication.ReadPlan{})))
 	fixedShells = add(fixedShells, uint64(unsafe.Sizeof(adjudication.Outcome{})))
-	fixedShells = add(fixedShells, uint64(unsafe.Sizeof(adjudication.Evaluation{})))
 	fixedShells = add(fixedShells, uint64(unsafe.Sizeof(rpc.ReferenceEvidence{})))
 	fixedShells = add(fixedShells, uint64(unsafe.Sizeof(rpc.PreparedRequest{})))
 	fixedShells = add(fixedShells, mul(2, uint64(unsafe.Sizeof(rpc.Decision{}))))
@@ -128,12 +127,17 @@ func NativeWorksetBytes(limits ReceiveLimits, members, httpMembers int, httpHead
 	if httpMembers > 0 {
 		header = mul(mul(2, uint64(httpMembers)), add(mul(32, httpHeaderLimit), 16<<10))
 	}
-	total := add(add(fixed, mul(uint64(members), member)), header)
+	extensionBase, err := adjudication.ExtensionWorksetBytes(retained, members)
+	if err != nil {
+		return NativeWorkset{}, fmt.Errorf("rpc: invalid extension workset: %v: %w", err, rpc.ErrInvalidRequest)
+	}
+	extensions := mul(2, extensionBase)
+	total := add(add(add(fixed, mul(uint64(members), member)), header), extensions)
 	if overflow {
 		return NativeWorkset{}, fmt.Errorf("rpc: native workset overflows: %w", rpc.ErrInvalidRequest)
 	}
 	return NativeWorkset{
-		TotalBytes: total, FixedBytes: fixed, PerMemberBytes: member, HTTPHeaderBytes: header,
+		TotalBytes: total, FixedBytes: fixed, PerMemberBytes: member, HTTPHeaderBytes: header, ExtensionBytes: extensions,
 		FixedKnownShellBytes: fixedShells, MemberKnownShellBytes: memberShells,
 	}, nil
 }

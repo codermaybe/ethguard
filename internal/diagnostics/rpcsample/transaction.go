@@ -19,11 +19,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/rpccall/fieldprojection"
+	"github.com/codermaybe/ethguard/internal/diagnostics/fieldinventory"
 	"github.com/codermaybe/ethguard/internal/rpcschema/conformance"
 	"github.com/codermaybe/ethguard/internal/rpcschema/spec"
-	"github.com/codermaybe/ethguard/rpc"
 )
 
 type TransactionTarget struct {
@@ -46,9 +44,9 @@ type TransactionShape struct {
 	Source              string                     `json:"source"`
 	ShapeError          string                     `json:"shape_error,omitempty"`
 	Official            map[string]json.RawMessage `json:"official"`
-	External            map[string]json.RawMessage `json:"external"`
+	Unknown             map[string]json.RawMessage `json:"unknown"`
 	OfficialDifferences []string                   `json:"official_differences,omitempty"`
-	ExternalDifferences []string                   `json:"external_differences,omitempty"`
+	UnknownDifferences  []string                   `json:"unknown_differences,omitempty"`
 }
 
 // CollectTransaction records discovery before freezing a target. Failures remain
@@ -385,7 +383,6 @@ func transactionReport(records []Record, network Network, target TransactionTarg
 		report.Findings = append(report.Findings, "pinned schema bundle: "+err.Error())
 		return report
 	}
-	fieldSets := make(map[string][]fieldprojection.StandardField)
 	baselines := make(map[string]TransactionShape)
 	for _, record := range records {
 		raw, err := recordResult(record)
@@ -399,33 +396,16 @@ func transactionReport(records []Record, network Network, target TransactionTarg
 		if !covered {
 			continue
 		}
-		fields, cached := fieldSets[method]
-		if !cached {
-			fields, err = fieldprojection.ExecutionAPIStandardFields(method)
-			if err != nil {
-				report.Findings = append(report.Findings, err.Error())
-			}
-			fieldSets[method] = fields
-		}
-		shape := TransactionShape{Request: record.RequestID, Source: record.Source.ID, Official: map[string]json.RawMessage{}, External: map[string]json.RawMessage{}}
+		shape := TransactionShape{Request: record.RequestID, Source: record.Source.ID, Official: map[string]json.RawMessage{}, Unknown: map[string]json.RawMessage{}}
 		if err := conformance.ValidateResult(schema, raw); err != nil {
 			shape.ShapeError = err.Error()
 		}
-		// Threshold one recovers one source's structural inventory, not
-		// cross-provider corroboration. Original raw bytes remain in records.
-		evaluation, err := adjudication.AggregateFields([]rpc.Observation{{Attempted: true, Source: rpc.SourceRef{ID: record.Source.ID}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: raw}}}}, 1)
+		inventory, err := fieldinventory.Inspect(method, raw)
 		if err != nil {
 			report.Findings = append(report.Findings, record.RequestID+"/"+record.Source.ID+": field inventory: "+err.Error())
 		} else {
-			projected := fieldprojection.ProjectStandard(evaluation, fields)
-			for _, field := range projected.Core {
-				shape.Official[field.Path] = field.Value
-			}
-			for _, field := range projected.AcceptedExtensions {
-				shape.External[field.Path] = field.Value
-			}
-			// Required is a union across branches; only conformance decides
-			// required-field violations, never projected.Missing.
+			shape.Official = inventory.Official
+			shape.Unknown = inventory.Unknown
 		}
 		var object map[string]json.RawMessage
 		_ = json.Unmarshal(raw, &object)
@@ -433,7 +413,7 @@ func transactionReport(records []Record, network Network, target TransactionTarg
 		// Raw comparison only; no new equivalence or normalization rules.
 		if baseline, ok := baselines[method]; ok {
 			shape.OfficialDifferences = rawDifferences(baseline.Official, shape.Official)
-			shape.ExternalDifferences = rawDifferences(baseline.External, shape.External)
+			shape.UnknownDifferences = rawDifferences(baseline.Unknown, shape.Unknown)
 		} else {
 			baselines[method] = shape
 		}

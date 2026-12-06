@@ -7,9 +7,9 @@ import (
 
 	"github.com/codermaybe/ethguard/ethapi"
 	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
-	"github.com/codermaybe/ethguard/internal/ethobject/hexcompat"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
+	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -29,10 +29,6 @@ func Encode(raw json.RawMessage) (json.RawMessage, error) {
 	}
 	if !hasBlockHead(source) {
 		return nil, fmt.Errorf("block head: missing number or hash")
-	}
-	fields, err := projectHeader(raw)
-	if err != nil {
-		return nil, err
 	}
 	// Reference reads may carry provider extensions, but any declared official
 	// header/body member requires the complete corresponding object checks.
@@ -54,82 +50,48 @@ func Encode(raw json.RawMessage) (json.RawMessage, error) {
 			return canonicalHeader, nil
 		}
 	}
-	return encodeBody(raw, fields)
+	return encodeBody(raw)
 }
 
-// EncodeForRequest keeps hash binding ahead of body encoding and reuses the
-// verified header's canonical bytes. Number-addressed reference-only reads
-// retain Encode's minimal shape.
+// EncodeForRequest validates a complete registered block response, including
+// the hash-array body when fullTx=false. Internal reference-only projections
+// remain confined to Encode and the dedicated header paths.
 func EncodeForRequest(req rpc.Request, raw json.RawMessage, byHash bool) (json.RawMessage, error) {
-	if !byHash || len(req.Params) == 0 || codec.IsJSONNull(raw) {
-		return Encode(raw)
+	if codec.IsJSONNull(raw) {
+		return json.RawMessage("null"), nil
 	}
-	canonicalHeader, head, err := objectheader.DecodeWithCanonical(raw)
+	head, err := objectheader.Decode(raw)
 	if err != nil {
 		return nil, malformed("block header", err)
 	}
-	if want, ok := req.Params[0].(string); !ok || !strings.EqualFold(want, head.Hash().Hex()) {
-		return nil, fmt.Errorf("%w: block hash does not match request", rpc.ErrAnchorMismatch)
-	}
-	source, err := jsonsafe.ObjectFields(raw)
-	if err != nil {
-		return nil, malformed("block shape", err)
-	}
-	if _, txs := source["transactions"]; !txs {
-		if _, uncles := source["uncles"]; !uncles {
-			return canonicalHeader, nil
+	if byHash && len(req.Params) > 0 {
+		if want, ok := req.Params[0].(string); !ok || !strings.EqualFold(want, head.Hash().Hex()) {
+			return nil, fmt.Errorf("%w: block hash does not match request", rpc.ErrAnchorMismatch)
 		}
 	}
-	fields, err := jsonsafe.ObjectFields(canonicalHeader)
-	if err != nil {
-		return nil, malformed("block shape", err)
-	}
-	return encodeBody(raw, fields)
+	return encodeBody(raw)
 }
 
-func encodeBody(raw json.RawMessage, fields map[string]json.RawMessage) (json.RawMessage, error) {
-	if err := projectBody(raw, fields); err != nil {
-		return nil, err
-	}
-	out, err := parseBlock(fields)
+func encodeBody(raw json.RawMessage) (json.RawMessage, error) {
+	value, err := prepareBlock(raw)
 	if err != nil {
-		return nil, fmt.Errorf("block encode: %w", err)
+		return nil, malformed("block encode", err)
 	}
-	return codec.MarshalNoEscape(out)
+	return codec.MarshalNoEscape(value)
 }
 
-// Projection is shared by encoding and direct raw decoding. The entry points
-// retain their distinct order around header integrity and error attribution;
-// field selection, spelling compatibility and schema parsing live here once.
-func projectHeader(raw json.RawMessage) (map[string]json.RawMessage, error) {
-	projected, err := objectheader.Projection(raw)
-	if err != nil {
-		return nil, err
-	}
-	return jsonsafe.ObjectFields(projected)
-}
-
-func projectBody(raw json.RawMessage, fields map[string]json.RawMessage) error {
-	body, err := hexcompat.BlockBody(raw)
-	if err != nil {
-		return err
-	}
-	members, err := jsonsafe.ObjectFields(body)
-	if err != nil {
-		return err
-	}
-	for name, value := range members {
-		fields[name] = value
-	}
-	return nil
-}
-
-func parseBlock(fields map[string]json.RawMessage) (ethapi.Block, error) {
-	candidate, err := codec.MarshalNoEscape(fields)
+// prepareBlock is the shared concrete-shape projection for full block reads.
+// It validates original spellings before constructing the official model.
+func prepareBlock(raw json.RawMessage) (ethapi.Block, error) {
+	view, err := jsonsafe.Parse(raw)
 	if err != nil {
 		return ethapi.Block{}, err
 	}
-	return ethapi.NewBlock(candidate)
+	projected, err := response.ProjectBlock(view)
+	if err != nil {
+		return ethapi.Block{}, err
+	}
+	return ethapi.NewBlock(projected)
 }
 
 func hasBlockHead(source map[string]json.RawMessage) bool {
@@ -139,19 +101,16 @@ func hasBlockHead(source map[string]json.RawMessage) bool {
 }
 
 func encodeHeaderOnly(source map[string]json.RawMessage) (json.RawMessage, error) {
-	var number, hash string
-	if err := json.Unmarshal(source["number"], &number); err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(source["hash"], &hash); err != nil {
-		return nil, err
-	}
-	if number == "" || len(hash) < 3 {
-		return nil, fmt.Errorf("block head: missing number or hash")
-	}
-	height, err := rpc.ParseHexQuantity(number)
+	number, err := ethapi.NewQuantity(source["number"])
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(map[string]string{"hash": strings.ToLower(hash), "number": fmt.Sprintf("0x%x", height)})
+	hash, err := ethapi.NewHash(source["hash"])
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(struct {
+		Hash   ethapi.Hash     `json:"hash"`
+		Number ethapi.Quantity `json:"number"`
+	}{hash, number})
 }

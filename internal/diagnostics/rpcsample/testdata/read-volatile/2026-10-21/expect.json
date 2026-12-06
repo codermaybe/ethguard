@@ -146,7 +146,7 @@
           "comparison_key": "",
           "admission": "not_applicable",
           "faults": [
-            "hex quantity: expected string: json: cannot unmarshal object into Go value of type string"
+            "hex quantity: eth_blobBaseFee.result: expected string"
           ]
         },
         {

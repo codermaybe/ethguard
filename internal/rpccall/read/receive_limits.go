@@ -16,7 +16,6 @@ import (
 // are not proof of resource admission.
 type ReceiveLimits struct {
 	Request                 adjudication.RequestLimits
-	FieldAggregation        adjudication.FieldAggregationLimits
 	ResponseLimit           int64
 	IdentityResponseLimit   int64
 	ReferenceResponseLimit  int64
@@ -28,27 +27,6 @@ type ReceiveLimits struct {
 	// this root, including zero-retention shells. A context pointer alone is
 	// not admission. Direct internal Aggregator callers own their declaration.
 	EvidenceCapture *sourcecapture.Capture
-}
-
-// checkFullDiagnosticsDeclaration runs before voting-basis capture. A root
-// declares all full-diagnostic work before request freezing or network I/O;
-// merely supplying limits never turns on the internal diagnostics option.
-func (a *Aggregator) checkFullDiagnosticsDeclaration(limits ReceiveLimits) error {
-	if limits == (ReceiveLimits{}) {
-		return nil
-	}
-	if err := limits.FieldAggregation.Validate(); err != nil {
-		return err
-	}
-	declared := limits.FieldAggregation != (adjudication.FieldAggregationLimits{})
-	if a.fullCoreDiagnostics != declared {
-		return fmt.Errorf("rpc: full diagnostics option and reservation must agree: %w", transport.ErrBoundedReadUnsupported)
-	}
-	if declared {
-		_, err := adjudication.FieldAggregationWorksetBytes(limits.FieldAggregation, a.pool.Len(), max(limits.ResponseLimit, limits.MaxRetainedResponseBytes))
-		return err
-	}
-	return nil
 }
 
 func (l ReceiveLimits) ReferenceCeiling() int64 {

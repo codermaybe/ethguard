@@ -49,7 +49,7 @@ func projectionBlockFixture(b *testing.B) (block json.RawMessage, evidence json.
 		Time:        5,
 	}
 	blockHash := types.NewBlockWithHeader(head).Hash()
-	raw, err := head.MarshalJSON()
+	raw, err := marshalHeaderFixture(head)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -65,7 +65,8 @@ func projectionBlockFixture(b *testing.B) (block json.RawMessage, evidence json.
 		b.Fatal(err)
 	}
 	obj["uncles"] = uncleHashes
-	// Mirror the shared optional-null folding so the fixture spells the
+	// Build a schema-valid synthetic pre-fork fixture with absent optionals.
+	// The fixture spells the
 	// committed canonical shape.
 	for _, name := range []string{"baseFeePerGas", "withdrawalsRoot", "blobGasUsed", "excessBlobGas", "parentBeaconBlockRoot", "requestsHash", "blockAccessListHash", "slotNumber"} {
 		if value, ok := obj[name]; ok && string(value) == "null" {
@@ -76,11 +77,11 @@ func projectionBlockFixture(b *testing.B) (block json.RawMessage, evidence json.
 	if err != nil {
 		b.Fatal(err)
 	}
-	uncleRaw, err := uncle.MarshalJSON()
+	uncleRaw, err := marshalHeaderFixture(uncle)
 	if err != nil {
 		b.Fatal(err)
 	}
-	evidence, err = json.Marshal([]json.RawMessage{json.RawMessage(uncleRaw)})
+	evidence, err = json.Marshal([]json.RawMessage{uncleRaw})
 	if err != nil {
 		b.Fatal(err)
 	}

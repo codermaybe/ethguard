@@ -71,8 +71,8 @@ func decodeShoutedSpelling(t *testing.T, raw json.RawMessage) json.RawMessage {
 	if err := json.Unmarshal(raw, &obj); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"transactionHash", "blockHash", "from", "to"} {
-		obj[key] = strings.ToUpper(obj[key].(string))
+	for _, key := range []string{"from", "to"} {
+		obj[key] = "0x" + strings.ToUpper(obj[key].(string)[2:])
 	}
 	out, err := json.Marshal(obj)
 	if err != nil {
@@ -128,7 +128,7 @@ func TestDecodeWithCanonicalReturnsValidatedBytes(t *testing.T) {
 }
 
 // TestDecodeWithCanonicalPreservesErrors pins the failure contract: both
-// returns are nil and the error text is the one Decode has always produced,
+// returns are nil and Decode reports the same cause,
 // covering the encoder's own rejections and the private geth checks.
 func TestDecodeWithCanonicalPreservesErrors(t *testing.T) {
 	raw := decodeReceiptFixture(t)
@@ -156,14 +156,23 @@ func TestDecodeWithCanonicalPreservesErrors(t *testing.T) {
 		{
 			name: "logs-not-array",
 			raw: func() json.RawMessage {
-				return []byte(`{"transactionHash":"` + decodeTxHash + `"}`)
+				var fields map[string]json.RawMessage
+				if err := json.Unmarshal(raw, &fields); err != nil {
+					t.Fatal(err)
+				}
+				fields["logs"] = json.RawMessage(`{}`)
+				out, err := json.Marshal(fields)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return out
 			},
-			want: "receipt: logs must be an array",
+			want: "array view required",
 		},
 		{
 			name: "non-object",
 			raw:  func() json.RawMessage { return json.RawMessage(`"0x1"`) },
-			want: "receipt: expected an object",
+			want: "response Receipt: expected a non-null object",
 		},
 	}
 	for _, item := range cases {

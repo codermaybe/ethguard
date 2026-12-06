@@ -123,6 +123,7 @@ func TestWriteMemoryAdmissionRejectsBeforeEncoding(t *testing.T) {
 			}
 			if reason == "minimum" {
 				policy.Heavy.FixedBytes, policy.Heavy.PerMemberBytes = 1, 1
+				policy.Heavy.Limits.Request.MaxBytes = 32 << 20
 			}
 			c := clientRawOpen(t, nodes, policy, nil)
 			ctx, capture := evidenceContext(t, t.Context())
@@ -532,7 +533,7 @@ func TestWriteMemoryHTTPResponseCapsKeepQuorumAndAttemptFacts(t *testing.T) {
 				t.Fatalf("local caps concealed uncertain submission: %+v / %v", decision, err)
 			}
 			for i, node := range nodes {
-				if fullDiagnosticsBusinessCount(node, methods.MethodSendRawTransaction) != 1 || !decision.Sources[i].Attempted {
+				if extensionMemoryBusinessCount(node, methods.MethodSendRawTransaction) != 1 || !decision.Sources[i].Attempted {
 					t.Fatal("write local cap retried or erased attempt")
 				}
 				health := c.Sources()[i].Health

@@ -1,5 +1,5 @@
-// Package hexcompat owns the finite hexadecimal input compatibility used by
-// block, transaction and simulation consumers before generated validation.
+// Package hexcompat accepts finite hexadecimal spelling conveniences in
+// caller-constructed transactions before generated input validation.
 package hexcompat
 
 import (
@@ -21,7 +21,6 @@ import (
 type fieldTree struct {
 	hex        bool
 	hexByte    bool
-	project    bool
 	fields     map[string]*fieldTree
 	items      *fieldTree
 	txBranches map[string]*fieldTree
@@ -35,19 +34,7 @@ var hexTypes = map[reflect.Type]bool{
 	reflect.TypeOf(ethapi.Quantity64("")):  true,
 	reflect.TypeOf(ethapi.Quantity256("")): true,
 	reflect.TypeOf(ethapi.HexByte("")):     true,
-	reflect.TypeOf(ethapi.Bloom("")):       true,
-	reflect.TypeOf(ethapi.BlockNonce("")):  true,
 	reflect.TypeOf(ethapi.StorageKey("")):  true,
-}
-
-// These closed result objects historically entered consumers through a
-// declared-field projection. No missing fields or malformed values are
-// supplied by the projection. Open objects retain extras until their usual
-// generated result projection; the original source remains evidence.
-var projectedObjects = map[reflect.Type]bool{
-	reflect.TypeOf(ethapi.AccessListItem{}): true,
-	reflect.TypeOf(ethapi.Withdrawal{}):     true,
-	reflect.TypeOf(ethapi.Log{}):            true,
 }
 
 // Selecting the actual transaction variant matters: v is a QUANTITY in a
@@ -61,42 +48,13 @@ var transactionTypes = map[string]string{
 	"Signed7702Transaction":   "0x4",
 }
 
-var (
-	transactionFields = describe(reflect.TypeOf(ethapi.Transaction{}))
-	simulateFields    = describe(reflect.TypeOf([]ethapi.SimulateBlock{}))
-	bodyFields        = func() *fieldTree {
-		block := describe(reflect.TypeOf(ethapi.Block{}))
-		body := &fieldTree{project: true, fields: make(map[string]*fieldTree)}
-		for _, name := range []string{"size", "transactions", "uncles", "withdrawals"} {
-			field, exists := block.fields[name]
-			if !exists {
-				panic("hexcompat: missing block body field " + name)
-			}
-			body.fields[name] = field
-		}
-		return body
-	}()
-)
+var transactionFields = describe(reflect.TypeOf(ethapi.Transaction{}))
 
-// BlockBody selects the four declared body members and normalizes only
-// their known hex fields. Header projection and commitment checks stay with
-// the caller. Both the RPC encoder and public raw decoder use this candidate.
-func BlockBody(raw json.RawMessage) (json.RawMessage, error) {
-	return prepare(raw, bodyFields)
-}
-
-// Transaction folds a query transaction's known hex fields. Its generated
-// union still owns branch validation and nullable inclusion context; this
-// function supplies no pending defaults and does not verify a signature.
+// Transaction folds known hex fields of caller input. The generated union
+// still owns branch validation and nullable inclusion context; this function
+// supplies no pending defaults and does not verify a signature.
 func Transaction(raw json.RawMessage) (json.RawMessage, error) {
 	return prepare(raw, transactionFields)
-}
-
-// SimulateResult folds only known result hex fields. In particular, error
-// messages, numbers and unknown extensions keep their decoded meaning.
-// Simulation request inputs retain their separate strict schema contract.
-func SimulateResult(raw json.RawMessage) (json.RawMessage, error) {
-	return prepare(raw, simulateFields)
 }
 
 func prepare(raw json.RawMessage, tree *fieldTree) (json.RawMessage, error) {
@@ -120,12 +78,9 @@ func describe(t reflect.Type) *fieldTree {
 	}
 	switch t.Kind() {
 	case reflect.Slice:
-		if t == reflect.TypeOf(json.RawMessage{}) {
-			return nil
-		}
 		return &fieldTree{items: describe(t.Elem())}
 	case reflect.Struct:
-		if t == reflect.TypeOf(ethapi.Transaction{}) || t == reflect.TypeOf(ethapi.BlockTransaction{}) {
+		if t == reflect.TypeOf(ethapi.Transaction{}) {
 			if t.NumField() != len(transactionTypes) {
 				panic("hexcompat: changed transaction branch inventory")
 			}
@@ -140,45 +95,18 @@ func describe(t reflect.Type) *fieldTree {
 			}
 			return out
 		}
-		out := &fieldTree{project: projectedObjects[t], fields: make(map[string]*fieldTree)}
-		var union *fieldTree
+		out := &fieldTree{fields: make(map[string]*fieldTree)}
 		for i := 0; i < t.NumField(); i++ {
 			field := t.Field(i)
 			name := strings.Split(field.Tag.Get("json"), ",")[0]
 			if name != "" && name != "-" {
 				out.fields[name] = describe(field.Type)
-			} else if field.Type.Kind() == reflect.Pointer {
-				union = merge(union, describe(field.Type))
 			}
-		}
-		if len(out.fields) == 0 {
-			return union
 		}
 		return out
 	default:
 		return nil
 	}
-}
-
-func merge(a, b *fieldTree) *fieldTree {
-	if a == nil {
-		return b
-	}
-	if b == nil {
-		return a
-	}
-	out := &fieldTree{hex: a.hex || b.hex, hexByte: a.hexByte || b.hexByte, project: a.project && b.project,
-		fields: make(map[string]*fieldTree), items: merge(a.items, b.items), txBranches: a.txBranches}
-	if out.txBranches == nil {
-		out.txBranches = b.txBranches
-	}
-	for name, child := range a.fields {
-		out.fields[name] = child
-	}
-	for name, child := range b.fields {
-		out.fields[name] = merge(out.fields[name], child)
-	}
-	return out
 }
 
 func fold(view jsonsafe.Value, tree *fieldTree) (json.RawMessage, error) {
@@ -259,11 +187,9 @@ func fold(view jsonsafe.Value, tree *fieldTree) (json.RawMessage, error) {
 		if tree.fields == nil {
 			return raw, nil
 		}
-		out := make(map[string]json.RawMessage, len(tree.fields))
-		if !tree.project {
-			for name, member := range members {
-				out[name] = member.Raw()
-			}
+		out := make(map[string]json.RawMessage, len(members))
+		for name, member := range members {
+			out[name] = member.Raw()
 		}
 		changed := false
 		for name, child := range tree.fields {
@@ -276,7 +202,7 @@ func fold(view jsonsafe.Value, tree *fieldTree) (json.RawMessage, error) {
 				out[name] = value
 			}
 		}
-		if !changed && len(out) == len(members) {
+		if !changed {
 			return raw, nil
 		}
 		return codec.MarshalNoEscape(out)

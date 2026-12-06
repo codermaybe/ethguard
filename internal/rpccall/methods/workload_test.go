@@ -58,7 +58,7 @@ func TestChainIDOwnsItsInputAndDependencyContract(t *testing.T) {
 	if err != nil || facts.Dependencies != 0 {
 		t.Fatalf("no-parameter input: %+v / %v", facts, err)
 	}
-	if _, needed := plan.ReferenceRequirement(req); needed || plan.Pending.Mode != PendingNone || plan.Read != nil || plan.Bind != nil || plan.ProjectorID != "" {
+	if _, needed := plan.ReferenceRequirement(req); needed || plan.Pending.Mode != PendingNone || plan.Read != nil || plan.Bind != nil {
 		t.Fatal("chain identity acquired reference, dependency, pending or projector work")
 	}
 	rule := plan.MethodRule()

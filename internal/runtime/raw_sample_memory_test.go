@@ -18,13 +18,15 @@ func rawMemoryPolicy(t *testing.T, members int) CallMemoryPolicy {
 	t.Helper()
 	policy := workloadMemoryPolicy()
 	policy.MaxCalls = 4
-	policy.Heavy.Limits.Request = adjudication.RequestLimits{MaxBytes: 1024, MaxItems: 64, MaxDepth: 8, MaxDependencies: 4}
+	for _, work := range []*Workset{&policy.Small, &policy.Dynamic, &policy.Heavy} {
+		work.Limits.MaxRetainedResponseBytes = work.Limits.ResponseLimit
+	}
+	policy.Heavy.Limits.Request = adjudication.RequestLimits{MaxBytes: 1 << 20, MaxItems: 64, MaxDepth: 8, MaxDependencies: 4}
 	minimum, err := rawSampleMinimumBytes(policy.Heavy.Limits, members)
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy.Heavy.PerMemberBytes = 1
-	policy.Heavy.FixedBytes = minimum - uint64(members)
+	policy.Heavy = memoryTestWorksetAtMinimum(t, policy.Heavy.Limits, members, minimum)
 	policy.CapacityBytes = 2 * minimum
 	return policy
 }
@@ -155,20 +157,17 @@ func TestRawSampleMemoryHasNoEvidenceGrantOrForeignCapture(t *testing.T) {
 	}
 }
 
-func TestRawSampleMemoryFullModeKeepsWholeHeavyDeclaration(t *testing.T) {
+func TestRawSampleMemoryCompletePlanKeepsWholeHeavyDeclaration(t *testing.T) {
 	policy := rawMemoryPolicy(t, 2)
-	for _, work := range []*Workset{&policy.Small, &policy.Dynamic, &policy.Heavy} {
-		work.Limits.FieldAggregation = fullMemoryLimits()
-	}
-	want := fullMemoryAmount(t, policy.Heavy, 2)
+	want := completeMemoryAmount(t, policy.Heavy, 2)
 	policy.CapacityBytes = 2 * want
-	r := fullMemoryRuntime(t, 2, &policy)
+	r := completeMemoryRuntime(t, 2, &policy)
 	call, _, err := r.BeginCall(t.Context(), CallEntryRawSample, "unknown")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer call.Release()
-	if call.entry != CallEntryRawSample || call.lease.bytes != want || call.limits.FieldAggregation != policy.Heavy.Limits.FieldAggregation {
+	if call.entry != CallEntryRawSample || call.lease.bytes != want || call.limits.MaxRetainedResponseBytes != policy.Heavy.Limits.MaxRetainedResponseBytes {
 		t.Fatal("raw root selected a smaller workset or removed full allowance")
 	}
 	if _, err := call.CheckInput("unknown", []any{"x"}); err != nil {

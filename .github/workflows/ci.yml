@@ -71,13 +71,21 @@ jobs:
         run: |
           generated="$(mktemp)"
           audit="$(mktemp)"
-          trap 'rm -f "$generated" "$audit"' EXIT
-          go run ./internal/rpcschema/gen -out "$generated" -audit-out "$audit"
+          response="$(mktemp -d)"
+          trap 'rm -f "$generated" "$audit"; rm -rf "$response"' EXIT
+          go run ./internal/rpcschema/gen -out "$generated" -audit-out "$audit" -response-out "$response"
           if ! cmp -s "$generated" ethapi/types.gen.go; then
             echo "::error::regenerate ethapi/types.gen.go with go generate ./ethapi"
             diff -u ethapi/types.gen.go "$generated"
             exit 1
           fi
+          for response_file in readers.gen.go results.gen.go; do
+            if ! cmp -s "$response/$response_file" "internal/rpcschema/response/$response_file"; then
+              echo "::error::regenerate internal/rpcschema/response/$response_file with go generate ./ethapi"
+              diff -u "internal/rpcschema/response/$response_file" "$response/$response_file"
+              exit 1
+            fi
+          done
           if ! cmp -s "$audit" ethapi/types.audit.json; then
             echo "::error::regenerate ethapi/types.audit.json with go generate ./ethapi"
             diff -u ethapi/types.audit.json "$audit"

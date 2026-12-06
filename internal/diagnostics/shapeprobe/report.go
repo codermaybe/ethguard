@@ -246,32 +246,22 @@ func writeClassification(b *strings.Builder, method string, samples []FieldSampl
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(b, "- 字段分类（按原始 JSON 叶值、固定调用门槛）: Core=%d Extension=%d residual=%d conflict=%d\n",
-		len(classification.Core), len(classification.Extensions),
-		len(classification.Diagnostics.Residuals), len(classification.Diagnostics.Conflicts))
-	writeFields := func(label string, fields []rpc.FieldObservation) {
+	fmt.Fprintf(b, "- 字段分类（逐源原始值清单，不作字段投票）: Core=%d Extension=%d problems=%d\n", len(classification.Core), len(classification.Extensions), len(classification.Problems))
+	writeFields := func(label string, fields []ObservedField) {
 		if len(fields) == 0 {
 			return
 		}
 		fmt.Fprintf(b, "  - %s:\n", label)
 		for _, field := range fields {
-			fmt.Fprintf(b, "    - `%s` sources=%s value=%s\n",
-				reportPath(field.Path), sourceIDs(field.Sources), preview(string(field.Value), 160))
+			fmt.Fprintf(b, "    - `%s` sources=%s value=%s\n", reportPath(field.Path), sourceIDs(field.Sources), preview(string(field.Value), 160))
 		}
 	}
 	writeFields("Core", classification.Core)
 	writeFields("Extension", classification.Extensions)
-	writeFields("residual", classification.Diagnostics.Residuals)
-	if len(classification.Diagnostics.Conflicts) > 0 {
-		b.WriteString("  - conflict:\n")
-		for _, conflict := range classification.Diagnostics.Conflicts {
-			fmt.Fprintf(b, "    - `%s`:\n", reportPath(conflict.Path))
-			for _, field := range conflict.Values {
-				fmt.Fprintf(b, "      - sources=%s value=%s\n",
-					sourceIDs(field.Sources), preview(string(field.Value), 160))
-			}
-		}
+	for _, problem := range classification.Problems {
+		fmt.Fprintf(b, "  - unavailable: %s\n", problem)
 	}
+
 	return nil
 }
 

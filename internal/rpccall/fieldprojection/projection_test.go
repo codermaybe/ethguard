@@ -4,98 +4,61 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-func TestProjectStandardSeparatesCoreExtensionsAndMissing(t *testing.T) {
-	evaluation := adjudication.Evaluation{
-		Accepted: []rpc.FieldObservation{
-			{Path: "/transactionHash", Value: json.RawMessage(`"0x01"`)},
-			{Path: "/logs", Value: json.RawMessage(`[]`)},
-			{Path: "/l1Fee", Value: json.RawMessage(`"0x10"`)},
-		},
-		Diagnostics: rpc.FieldDiagnostics{Conflicts: []rpc.ConflictField{{Path: "/status"}}},
-	}
-
-	result := ProjectStandard(evaluation, []StandardField{
-		{Path: "/transactionHash", Required: true},
-		{Path: "/blockHash", Required: true},
-		{Path: "/logs", Required: true},
-	})
-
-	if len(result.Core) != 2 || result.Core[0].Path != "/logs" || result.Core[1].Path != "/transactionHash" {
-		t.Fatalf("core = %#v, want sorted standard fields", result.Core)
-	}
-	if len(result.AcceptedExtensions) != 1 || result.AcceptedExtensions[0].Path != "/l1Fee" {
-		t.Fatalf("extensions = %#v, want l1Fee", result.AcceptedExtensions)
-	}
-	if len(result.Missing) != 1 || result.Missing[0] != "/blockHash" {
-		t.Fatalf("missing = %#v, want blockHash", result.Missing)
-	}
-	if len(evaluation.Diagnostics.Conflicts) != 1 || evaluation.Diagnostics.Conflicts[0].Path != "/status" {
-		t.Fatalf("conflicts = %#v, want status", evaluation.Diagnostics.Conflicts)
-	}
-}
-
-func TestProjectionExtensionsBindFingerprintAndEvidenceKind(t *testing.T) {
-	evaluation := adjudication.Evaluation{
-		Accepted: []rpc.FieldObservation{{Path: "/l1Fee", Value: json.RawMessage(`"0x10"`), Sources: []rpc.SourceRef{{ID: "a"}, {ID: "b"}}}},
-		Diagnostics: rpc.FieldDiagnostics{
-			Residuals: []rpc.FieldObservation{{Path: "/revertReason", Value: json.RawMessage(`"oops"`), Sources: []rpc.SourceRef{{ID: "a"}}}},
-			Conflicts: []rpc.ConflictField{{Path: "/debug", Values: []rpc.FieldObservation{{Path: "/debug", Value: json.RawMessage(`1`), Sources: []rpc.SourceRef{{ID: "a"}}}, {Path: "/debug", Value: json.RawMessage(`2`), Sources: []rpc.SourceRef{{ID: "b"}}}}}},
-		},
-	}
-	p := ProjectStandard(evaluation, nil)
-	set, err := p.Carrier([]byte(`{"hash":"0x01"}`))
+func TestExtractUsesExactGeneratedNamesAndWholeUnknownValues(t *testing.T) {
+	raw := json.RawMessage(`{"oldestBlock":"0x1","baseFeePerGas":["0x2"],"gasUsedRatio":[0.5],"OldestBlock":{"untyped":true},"vendor":{ "b":1.0,"a":"\u0061" }}`)
+	value, err := jsonsafe.Parse(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(set.Fields) != 1 {
-		t.Fatalf("fields = %d, want 1 accepted extension", len(set.Fields))
-	}
-	if set.Fields[0].Kind != rpc.AcceptedExtension {
-		t.Fatalf("kinds = %#v", set.Fields)
-	}
-	if set.Fields[0].CoreObjectFingerprint == "" {
-		t.Fatalf("fingerprint missing: %#v", set.Fields)
-	}
-}
-
-func TestSchemaProjectorKeepsReceiptContainersCore(t *testing.T) {
-	fields, err := ExecutionAPIStandardFields("eth_getTransactionReceipt")
+	sample, err := Extract("eth_feeHistory", rpc.SourceRef{ID: "a"}, value)
 	if err != nil {
 		t.Fatal(err)
 	}
-	result := ProjectStandard(adjudication.Evaluation{Accepted: []rpc.FieldObservation{
-		{Path: "/logs", Value: json.RawMessage(`[]`)},
-		{Path: "/l1Fee", Value: json.RawMessage(`"0x10"`)},
-	}}, fields)
-	if len(result.Core) != 1 || result.Core[0].Path != "/logs" {
-		t.Fatalf("core = %#v, want receipt logs", result.Core)
-	}
-	if len(result.AcceptedExtensions) != 1 || result.AcceptedExtensions[0].Path != "/l1Fee" {
-		t.Fatalf("extensions = %#v, want l1Fee", result.AcceptedExtensions)
-	}
-}
-
-func TestProjectStandardMatchesArrayPathPatterns(t *testing.T) {
-	fields, err := ExecutionAPIStandardFields("eth_getLogs")
+	fields, err := adjudication.CollectExtensions([]adjudication.ExtensionSample{sample})
 	if err != nil {
 		t.Fatal(err)
 	}
-	result := ProjectStandard(adjudication.Evaluation{Accepted: []rpc.FieldObservation{
-		{Path: "/0/address", Value: json.RawMessage(`"0x01"`)},
-		{Path: "/1/topics/0", Value: json.RawMessage(`"0x02"`)},
-		{Path: "/0/vendor", Value: json.RawMessage(`true`)},
-	}}, fields)
-	if len(result.Core) != 2 {
-		t.Fatalf("core = %#v, want two wildcard matches", result.Core)
+	if len(fields.Fields) != 2 || fields.Fields[0].Path != "/OldestBlock" || fields.Fields[1].Path != "/vendor" || string(fields.Fields[1].Value) != `{ "b":1.0,"a":"\u0061" }` {
+		t.Fatalf("generated boundary: %+v", fields)
 	}
-	if len(result.AcceptedExtensions) != 1 || result.AcceptedExtensions[0].Path != "/0/vendor" {
-		t.Fatalf("extensions = %#v, want vendor field", result.AcceptedExtensions)
+}
+
+func TestExtractRequiresValidOfficialShape(t *testing.T) {
+	for _, raw := range []string{
+		`{"OldestBlock":"0x1","baseFeePerGas":[],"gasUsedRatio":[]}`,
+		`{"oldestBlock":"0x01","baseFeePerGas":[],"gasUsedRatio":[]}`,
+		`{"oldestBlock":"0x1","baseFeePerGas":null,"gasUsedRatio":[]}`,
+	} {
+		value, err := jsonsafe.Parse([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := response.ValidateResult("eth_feeHistory", value); err == nil {
+			t.Fatalf("invalid official shape admitted: %s", raw)
+		}
 	}
-	if len(result.Missing) != 0 {
-		t.Fatalf("missing = %#v, wildcard required fields must not be globally required", result.Missing)
+}
+
+func TestExtractNullableRoot(t *testing.T) {
+	value, err := jsonsafe.Parse([]byte("null"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sample, err := Extract("eth_getTransactionByHash", rpc.SourceRef{ID: "a"}, value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields, err := adjudication.CollectExtensions([]adjudication.ExtensionSample{sample})
+	if err != nil || len(fields.Fields) != 0 {
+		t.Fatalf("nullable root: %+v %v", fields, err)
+	}
+	if _, err := Extract("unknown", rpc.SourceRef{ID: "a"}, value); err == nil {
+		t.Fatal("unknown method silently accepted")
 	}
 }

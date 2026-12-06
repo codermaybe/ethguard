@@ -7,7 +7,6 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 
 	receiptobject "github.com/codermaybe/ethguard/internal/ethobject/receipt"
-	"github.com/codermaybe/ethguard/internal/ethobject/wiremask"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -21,17 +20,16 @@ const MethodGetTransactionReceipt = "eth_getTransactionReceipt"
 // method.
 func getTransactionReceiptSpec() MethodSpec {
 	return MethodSpec{
-		Method:                 MethodGetTransactionReceipt,
-		Workload:               adjudication.WorkloadDynamic,
-		RequestFacts:           receiptRequestFacts,
-		Resolver:               ResolverStrict,
-		Normalize:              normalizeReceiptObject,
-		KeySource:              adjudication.RuleKeyCanonicalBytes,
-		CompareKind:            adjudication.RuleCompareMethodSpecific,
-		ProcessCanonical:       processReceipt,
-		Reference:              ReferenceSpec{ImplicitTag: "latest"},
-		Bind:                   bindInclusion,
-		ObservationProjectorID: ProjectorReceipt,
+		Method:           MethodGetTransactionReceipt,
+		Workload:         adjudication.WorkloadDynamic,
+		RequestFacts:     receiptRequestFacts,
+		Resolver:         ResolverStrict,
+		Normalize:        normalizeReceiptObject,
+		KeySource:        adjudication.RuleKeyCanonicalBytes,
+		CompareKind:      adjudication.RuleCompareMethodSpecific,
+		ProcessCanonical: processReceipt,
+		Reference:        ReferenceSpec{ImplicitTag: "latest"},
+		Bind:             bindInclusion,
 	}
 }
 
@@ -54,7 +52,7 @@ func processReceipt(_ context.Context, req rpc.Request, value json.RawMessage, _
 }
 
 func normalizeReceiptObject(value json.RawMessage) (string, error) {
-	return receiptobject.Normalize(value, wiremask.PruneMethod, MethodGetTransactionReceipt)
+	return receiptobject.Normalize(value)
 }
 
 // receiptRequestFacts reserves the same-source block lookup for inclusion binding.

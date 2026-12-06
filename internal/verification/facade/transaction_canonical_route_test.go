@@ -4,18 +4,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"sort"
 	"testing"
 	"time"
 
 	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
+	"github.com/codermaybe/ethguard/rpc"
 )
 
-// Pilot-differential witnesses on the production path after the canonical
-// route went live: the missing-timestamp derivation keeps its original
-// evidence, key order and source order cannot change the committed value,
-// and TransactionCount stays outside the processing pilot.
+// Production-path witnesses for strict transaction shapes: raw evidence stays
+// original, and key order and source order cannot change the committed value.
 
 // TestTransactionCanonicalRouteKeyOrderInvariant sends the same transaction
 // with two different JSON key orders from two sources, in both upstream
@@ -48,47 +49,62 @@ func TestTransactionCanonicalRouteKeyOrderInvariant(t *testing.T) {
 	}
 }
 
-// TestTransactionCanonicalRoutePendingKeepsOriginalEvidence runs the pending
-// fixture through the production route: the derived blockTimestamp lands in
-// the committed value while the captured raw material stays the provider's
-// own bytes — no derived member is written back into the evidence.
+// Pending inclusion fields must all be present and null. Both accepted and
+// rejected source captures preserve the original provider bytes.
 func TestTransactionCanonicalRoutePendingKeepsOriginalEvidence(t *testing.T) {
 	raw, signed := transactionCompatibilityFixture(t)
-	// The Anvil pending shape: the timestamp member is absent, not null.
-	pending := transactionCompatibilityEdit(t, raw, map[string]json.RawMessage{
-		"blockHash":        json.RawMessage(`null`),
-		"blockNumber":      json.RawMessage(`null`),
-		"blockTimestamp":   nil,
-		"transactionIndex": json.RawMessage(`null`),
-	})
-	client, nodes := fleet(t, 2)
-	for _, node := range nodes {
-		node.ReturnRaw(methods.MethodGetTransactionByHash, pending)
-	}
-	base, err := ethguard.WithSourceEvidence(context.Background(), 1<<20)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(base, 5*time.Second)
-	defer cancel()
-	_, pendingFlag, result, err := client.TransactionByHash(ctx, ethapi.Hash(signed.Hash().Hex()))
-	if err != nil || !pendingFlag || !result.IsCorroborated() {
-		t.Fatalf("pending round: %v %v %v", pendingFlag, result.IsCorroborated(), err)
-	}
-	// The committed value carries the derived complete null; the raw evidence
-	// does not.
-	if !bytes.Contains(result.Decision.Value, []byte(`"blockTimestamp":null`)) {
-		t.Fatalf("committed value lost the derived timestamp: %s", result.Decision.Value)
-	}
-	for _, source := range result.SourceEvidence.Raw {
-		if bytes.Contains(source.Value, []byte("blockTimestamp")) {
-			t.Fatalf("raw evidence was rewritten with the derived member: %s", source.Value)
-		}
+	for _, tc := range []struct {
+		name      string
+		timestamp json.RawMessage
+	}{
+		{name: "explicit null", timestamp: json.RawMessage(`null`)},
+		{name: "missing timestamp"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pending := transactionCompatibilityEdit(t, raw, map[string]json.RawMessage{
+				"blockHash":        json.RawMessage(`null`),
+				"blockNumber":      json.RawMessage(`null`),
+				"blockTimestamp":   tc.timestamp,
+				"transactionIndex": json.RawMessage(`null`),
+			})
+			client, nodes := fleet(t, 2)
+			for _, node := range nodes {
+				node.ReturnRaw(methods.MethodGetTransactionByHash, pending)
+			}
+			base, err := ethguard.WithSourceEvidence(context.Background(), 1<<20)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(base, 5*time.Second)
+			defer cancel()
+			transaction, pendingFlag, result, err := client.TransactionByHash(ctx, ethapi.Hash(signed.Hash().Hex()))
+			if tc.timestamp == nil {
+				if transaction != nil || pendingFlag || !errors.Is(err, ethguard.ErrMalformedResponse) || result.Decision == nil || result.Decision.Status != rpc.Unknown || len(result.Decision.Value) != 0 || len(result.Decision.Support) != 0 || result.Decision.Extensions != nil {
+					t.Fatalf("missing timestamp was repaired: transaction=%v pending=%v result=%+v err=%v", transaction, pendingFlag, result, err)
+				}
+			} else {
+				if err != nil || !pendingFlag || !result.IsCorroborated() {
+					t.Fatalf("pending round: %v %v %v", pendingFlag, result.IsCorroborated(), err)
+				}
+				if !bytes.Contains(result.Decision.Value, []byte(`"blockTimestamp":null`)) {
+					t.Fatalf("committed value lost the explicit timestamp: %s", result.Decision.Value)
+				}
+			}
+			captured := businessEvidence(result, methods.MethodGetTransactionByHash)
+			if len(captured) != 2 {
+				t.Fatalf("source captures = %d, want both original responses", len(captured))
+			}
+			for _, source := range captured {
+				if !bytes.Equal(source.Value, pending) {
+					t.Fatalf("raw evidence was rewritten: %s, want %s", source.Value, pending)
+				}
+			}
+		})
 	}
 }
 
 // transactionCompatibilityReordered re-marshals the fixture's top-level
-// fields in reverse insertion order.
+// fields in reverse sorted order.
 func transactionCompatibilityReordered(t *testing.T, raw json.RawMessage) json.RawMessage {
 	t.Helper()
 	var fields map[string]json.RawMessage
@@ -99,10 +115,7 @@ func transactionCompatibilityReordered(t *testing.T, raw json.RawMessage) json.R
 	for key := range fields {
 		keys = append(keys, key)
 	}
-	// Reverse-order assembly: Go maps randomize, but a reversed write through
-	// an ordered slice keeps this deterministic in spirit — the claim under
-	// test is that no order matters, which the plain/reversed round pair
-	// exercises.
+	sort.Strings(keys)
 	var b bytes.Buffer
 	b.WriteByte('{')
 	for i := len(keys) - 1; i >= 0; i-- {

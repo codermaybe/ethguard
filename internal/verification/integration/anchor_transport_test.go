@@ -256,12 +256,12 @@ func agreedHeadHandler(method string, args []any) (any, error) {
 		if !ok {
 			return nil, scriptRPCError{code: -32602, msg: "unexpected anchor tag " + tag}
 		}
-		return referenceHeader(head.height, 0), nil
+		return wireHeader(referenceHeader(head.height, 0)), nil
 	case "eth_getBlockByHash":
 		hash, _ := args[0].(string)
 		for _, head := range agreedHeads {
 			if referenceHeader(head.height, 0).Hash().Hex() == hash {
-				return referenceHeader(head.height, 0), nil
+				return wireHeader(referenceHeader(head.height, 0)), nil
 			}
 		}
 		return nil, nil
@@ -422,12 +422,9 @@ func callMethod(ctx context.Context, client *ethguard.Client, method string, par
 	return callDecision(client.Call(ctx, method, params...))
 }
 
-// TestAnchorRequestHashIsLowercase pins the request spelling separately from
-// the returned value. When the winning head spells its hash with a 0X prefix,
-// the hash sent to sources afterwards is lowercase, while the block decision's
-// Value keeps the source's own 0X spelling. Folding only the comparison key,
-// or lowercasing the Value as well, fails this test.
-func TestAnchorRequestHashIsLowercase(t *testing.T) {
+// Noncanonical hash spellings cannot establish the reference used by a
+// dependent business read.
+func TestAnchorRejectsNoncanonicalResponseHash(t *testing.T) {
 	raw := json.RawMessage(fixtureBlock(t, 16))
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &object); err != nil {
@@ -437,64 +434,31 @@ func TestAnchorRequestHashIsLowercase(t *testing.T) {
 	if err := json.Unmarshal(object["hash"], &lower); err != nil {
 		t.Fatal(err)
 	}
-	upper := "0X" + strings.TrimPrefix(lower, "0x")
-	object["hash"] = json.RawMessage(fmt.Sprintf("%q", upper))
-
-	for _, channel := range []anchorChannel{channelNative} {
-		t.Run(string(channel), func(t *testing.T) {
-			client, nodes := newAnchorFleetOn(t, transportHTTP, 2, channel)
-			scriptSame(nodes, func(method string, args []any) (any, error) {
-				switch method {
-				case "eth_getBlockByNumber", "eth_getBlockByHash":
-					return object, nil
-				case "eth_getBalance":
-					return "0x64", nil
-				default:
-					return nil, errScriptPass
-				}
-			})
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-
-			decision, err := callMethod(ctx, client, methods.MethodGetBalance, "0xaddr", "latest")
-			if err != nil {
-				t.Fatalf("getBalance: %v\n%s", err, dumpCalls(nodes))
+	object["hash"] = json.RawMessage(fmt.Sprintf("%q", "0X"+strings.TrimPrefix(lower, "0x")))
+	client, nodes := newAnchorFleetOn(t, transportHTTP, 2, channelNative)
+	scriptSame(nodes, func(method string, args []any) (any, error) {
+		if method == methods.MethodGetBlockByNumber || method == methods.MethodGetBlockByHash {
+			return object, nil
+		}
+		return nil, errScriptPass
+	})
+	decision, err := callMethod(context.Background(), client, methods.MethodGetBalance, "0xaddr", "latest")
+	if !errors.Is(err, rpc.ErrMalformedResponse) || decision.Status != rpc.Unknown {
+		t.Fatalf("invalid hash established reference: %+v / %v", decision.Reference, err)
+	}
+	for _, node := range nodes {
+		for _, call := range node.snapshot() {
+			if call.Method == methods.MethodGetBalance {
+				t.Fatal("business read used an invalid reference")
 			}
-			if decision.Reference == nil || decision.Reference.Hash != lower {
-				t.Fatalf("reference hash = %+v, want %s", decision.Reference, lower)
-			}
-			for _, node := range nodes {
-				for _, call := range node.snapshot() {
-					if call.Method != methods.MethodGetBalance {
-						continue
-					}
-					block, _ := filterField(call.Args[1], "blockHash")
-					if block != lower {
-						t.Fatalf("balance block = %q, want lowercase %s", block, lower)
-					}
-					if block == upper {
-						t.Fatalf("balance block kept the source spelling %s", upper)
-					}
-				}
-			}
-
-			block, err := callMethod(ctx, client, methods.MethodGetBlockByNumber, "latest", false)
-			if err != nil {
-				t.Fatalf("getBlockByNumber: %v\n%s", err, dumpCalls(nodes))
-			}
-			if strings.Contains(string(block.Value), upper) {
-				t.Fatalf("block value kept source spelling: %s", block.Value)
-			}
-			if !strings.Contains(string(block.Value), lower) {
-				t.Fatalf("block value = %s, want canonical lowercase hash %s", block.Value, lower)
-			}
-		})
+		}
 	}
 }
 
 func TestAnchorRequestHashStableWhenSourceOrderSwaps(t *testing.T) {
 	lower := referenceHeader(16, 0).Hash().Hex()
-	upper := "0X" + strings.TrimPrefix(lower, "0x")
+	plain := fmt.Sprintf("%q", lower)
+	escaped := `"\u0030x` + strings.TrimPrefix(lower, "0x") + `"`
 
 	for _, channel := range []anchorChannel{channelNative} {
 		t.Run(string(channel), func(t *testing.T) {
@@ -506,12 +470,12 @@ func TestAnchorRequestHashStableWhenSourceOrderSwaps(t *testing.T) {
 					node.setHandler(func(method string, args []any) (any, error) {
 						switch method {
 						case "eth_getBlockByNumber":
-							raw, _ := json.Marshal(referenceHeader(16, 0))
+							raw, _ := json.Marshal(wireHeader(referenceHeader(16, 0)))
 							var obj map[string]json.RawMessage
 							if err := json.Unmarshal(raw, &obj); err != nil {
 								return nil, err
 							}
-							obj["hash"] = json.RawMessage(fmt.Sprintf("%q", spelling))
+							obj["hash"] = json.RawMessage(spelling)
 							return obj, nil
 						case "eth_getBalance":
 							return "0x64", nil
@@ -536,11 +500,11 @@ func TestAnchorRequestHashStableWhenSourceOrderSwaps(t *testing.T) {
 				t.Fatalf("source spellings %v: no balance request in decision %+v", spellings, decision)
 				return ""
 			}
-			if got := run([]string{upper, lower}); got != lower {
-				t.Fatalf("upper-first anchor request hash = %q, want %q", got, lower)
+			if got := run([]string{escaped, plain}); got != lower {
+				t.Fatalf("escaped-first anchor request hash = %q, want %q", got, lower)
 			}
-			if got := run([]string{lower, upper}); got != lower {
-				t.Fatalf("lower-first anchor request hash = %q, want %q", got, lower)
+			if got := run([]string{plain, escaped}); got != lower {
+				t.Fatalf("plain-first anchor request hash = %q, want %q", got, lower)
 			}
 		})
 	}
@@ -697,7 +661,7 @@ func TestAnchorTransportFailuresMatchAcrossHTTPAndWSS(t *testing.T) {
 				if method != "eth_getBlockByNumber" {
 					return nil, errScriptPass
 				}
-				return referenceHeader(16, byte(index)), nil
+				return wireHeader(referenceHeader(16, byte(index))), nil
 			}
 		})
 	})

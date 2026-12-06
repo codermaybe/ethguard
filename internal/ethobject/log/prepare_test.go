@@ -37,17 +37,17 @@ func TestPrepareResponseMatchesAdmittedCanonicalEncoding(t *testing.T) {
 
 func TestPrepareResponsePreservesAdmissionBindingAndEncodingOrder(t *testing.T) {
 	badTimestamp := fullLog(`,"blockTimestamp":"oops"`)
+	missingAddress := `{"transactionHash":"0x` + strings.Repeat("22", 32) + `"}`
 	for _, test := range []struct {
 		name, raw string
 		filter    map[string]any
 		want      string
 	}{
-		{"later admission before encoding", `[` + badTimestamp + `,{}]`, map[string]any{}, "logs[1]: missing address"},
-		{"later admission before binding", `[` + fullLog("") + `,{}]`, map[string]any{"blockHash": "0x" + strings.Repeat("ff", 32)}, "logs[1]: missing address"},
-		{"admission before filter grammar", `[{}]`, map[string]any{"fromBlock": "bad"}, "logs[0]: missing address"},
-		{"binding before timestamp", `[` + badTimestamp + `]`, map[string]any{"toBlock": "0x0"}, "outside requested range"},
-		{"timestamp after binding", `[` + badTimestamp + `]`, map[string]any{"toBlock": "0x1"}, "blockTimestamp"},
-		{"alias after binding", `[` + fullLog(`,"Data":"oops"`) + `]`, map[string]any{}, "data"},
+		{"official shape before completeness", `[` + badTimestamp + `,{}]`, map[string]any{}, "expected anyOf branch match"},
+		{"later completeness before binding", `[` + fullLog("") + `,` + missingAddress + `]`, map[string]any{"blockHash": "0x" + strings.Repeat("ff", 32)}, "logs[1]: missing address"},
+		{"completeness before filter grammar", `[` + missingAddress + `]`, map[string]any{"fromBlock": "bad"}, "logs[0]: missing address"},
+		{"official timestamp before binding", `[` + badTimestamp + `]`, map[string]any{"toBlock": "0x0"}, "expected anyOf branch match"},
+		{"official timestamp with matching binding", `[` + badTimestamp + `]`, map[string]any{"toBlock": "0x1"}, "expected anyOf branch match"},
 		{"empty result still binds", `[]`, map[string]any{"blockHash": "bad"}, "blockHash filter must"},
 		{"whole array safety before admission", `[{},` + fullLog(`,"data":"0x"`) + `]`, map[string]any{}, "duplicate object key"},
 	} {

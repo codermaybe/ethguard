@@ -3,13 +3,14 @@ package block
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 )
 
-func TestTransactionArrayMatchesStructSelection(t *testing.T) {
+func TestTransactionArrayUsesExactDecodedMember(t *testing.T) {
 	for _, raw := range []string{
 		`{}`, `{"transactions":null}`, `{"transactions":[]}`,
 		`{"Transactions":[null],"transactions":[]}`,
@@ -24,10 +25,19 @@ func TestTransactionArrayMatchesStructSelection(t *testing.T) {
 		`{"transactions":[],"vendor":[null],"TRANSACTIONS":[{"data":[1,2]}]}`,
 	} {
 		t.Run(raw, func(t *testing.T) {
-			var reference struct {
-				Transactions []json.RawMessage `json:"transactions"`
+			var object map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(raw), &object); err != nil {
+				t.Fatal(err)
 			}
-			wantErr := json.Unmarshal([]byte(raw), &reference)
+			var reference []json.RawMessage
+			var wantErr error
+			if selected, present := object["transactions"]; present {
+				if len(selected) == 0 || selected[0] != '[' {
+					wantErr = fmt.Errorf("expected array")
+				} else {
+					wantErr = json.Unmarshal(selected, &reference)
+				}
+			}
 			selected, err := transactionArray(json.RawMessage(raw))
 			if (err == nil) != (wantErr == nil) {
 				t.Fatalf("selection error=%v, struct error=%v", err, wantErr)
@@ -45,37 +55,37 @@ func TestTransactionArrayMatchesStructSelection(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if (got == nil) != (reference.Transactions == nil) || len(got) != len(reference.Transactions) {
-				t.Fatalf("selection=%s, struct=%s", got, reference.Transactions)
+			if (got == nil) != (reference == nil) || len(got) != len(reference) {
+				t.Fatalf("selection=%s, struct=%s", got, reference)
 			}
 			for i := range got {
-				if !bytes.Equal(got[i], reference.Transactions[i]) {
-					t.Fatalf("element %d=%s, want %s", i, got[i], reference.Transactions[i])
+				if !bytes.Equal(got[i], reference[i]) {
+					t.Fatalf("element %d=%s, want %s", i, got[i], reference[i])
 				}
 			}
 		})
 	}
 }
 
-func TestBlockAdmissionRejectsEarlierMalformedTransactionAlias(t *testing.T) {
+func TestBlockAdmissionIgnoresUnknownTransactionAliases(t *testing.T) {
 	raw, req := completeBenchmarkBlock(t, 0)
 	for _, alias := range []string{`{}`, `false`, `"bad"`, `1`} {
 		input := json.RawMessage(`{"Transactions":` + alias + `,` + string(raw[1:]))
-		if _, err := AdmitBlock(t.Context(), req, input, true, nil); err == nil || !strings.Contains(err.Error(), "block transactions") {
-			t.Fatalf("invalid earlier alias %s: error=%v", alias, err)
+		if _, err := AdmitBlock(t.Context(), req, input, true, nil); err != nil {
+			t.Fatalf("unknown alias influenced official array %s: error=%v", alias, err)
 		}
 	}
 }
 
-func TestBlockAdmissionRejectsTransactionAliasBeforeArrayAllocation(t *testing.T) {
+func TestBlockAdmissionDoesNotMaterializeUnknownTransactionAlias(t *testing.T) {
 	raw, req := completeBenchmarkBlock(t, 0)
 	var smallAllocations float64
 	for _, count := range []int{8, 65536} {
 		input := json.RawMessage(string(raw[:len(raw)-1]) + `,"Transactions":[` + strings.Repeat("null,", count-1) + "null]}")
 		before := bytes.Clone(input)
 		allocated := testing.AllocsPerRun(3, func() {
-			if _, err := AdmitBlock(t.Context(), req, input, true, nil); err == nil || !strings.Contains(err.Error(), "transaction 0 is hash-only") {
-				t.Fatalf("invalid first alias element: %v", err)
+			if _, err := AdmitBlock(t.Context(), req, input, true, nil); err != nil {
+				t.Fatalf("unknown array influenced official transactions: %v", err)
 			}
 		})
 		if !bytes.Equal(input, before) {
@@ -113,8 +123,8 @@ func BenchmarkBlockTransactionAliasAdmission(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := AdmitBlock(b.Context(), req, input, true, nil); err == nil || !strings.Contains(err.Error(), "transaction 0 is hash-only") {
-			b.Fatalf("invalid first alias element: %v", err)
+		if _, err := AdmitBlock(b.Context(), req, input, true, nil); err != nil {
+			b.Fatalf("unknown array influenced official transactions: %v", err)
 		}
 	}
 }

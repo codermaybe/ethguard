@@ -142,6 +142,7 @@ func TestTransactionProcessorsBindFixtureIdentities(t *testing.T) {
 // correction or encoding, on both methods' preparation paths.
 func TestTransactionJSONSafetyRejectsDuplicateKeys(t *testing.T) {
 	request, raw, _ := observedPendingTransaction(t)
+	raw = injectField(t, raw, "blockTimestamp", `null`)
 	duplicated := `{"hash":"` + request.Params[0].(string) + `","hash":"0x1"}`
 	for name, prepare := range map[string]func(json.RawMessage) (json.RawMessage, error){
 		"by-hash":  prepareTransactionByHash,
@@ -167,6 +168,7 @@ func TestTransactionJSONSafetyRejectsDuplicateKeys(t *testing.T) {
 // consumer that still re-enters the preparation entry.
 func TestTransactionPreparationIsIdempotentOnCanonicalInput(t *testing.T) {
 	request, raw, _ := observedPendingTransaction(t)
+	raw = injectField(t, raw, "blockTimestamp", `null`)
 	once, err := prepareTransactionByHash(raw)
 	if err != nil {
 		t.Fatal(err)
@@ -207,6 +209,7 @@ func TestTransactionPreparationIsIdempotentOnCanonicalInput(t *testing.T) {
 // the others rejects, independent of the by-hash derivation order.
 func TestTransactionInclusionContextGuardPerAsymmetricMember(t *testing.T) {
 	request, raw, _ := observedPendingTransaction(t)
+	raw = injectField(t, raw, "blockTimestamp", `null`)
 	minedValue := map[string]string{
 		"blockHash":        `"` + request.Params[0].(string) + `"`,
 		"blockNumber":      `"0x1"`,
@@ -242,6 +245,7 @@ func TestTransactionInclusionContextGuardPerAsymmetricMember(t *testing.T) {
 // not a comparison key.
 func TestTransactionMissingSignatureFieldsReject(t *testing.T) {
 	request, raw, _ := observedPendingTransaction(t)
+	raw = injectField(t, raw, "blockTimestamp", `null`)
 	for _, key := range []string{"r", "s", "v", "hash", "from"} {
 		t.Run(key, func(t *testing.T) {
 			missing := deleteField(t, raw, key)

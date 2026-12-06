@@ -51,10 +51,10 @@ func TestReceiptOptionalNonnullableAndByteBoundaries(t *testing.T) {
 	for _, field := range []string{"blobGasUsed", "blobGasPrice", "type", "status", "root"} {
 		t.Run(field+" null", func(t *testing.T) { assertReceiptRejected(t, replaceField(t, base, field, nil)) })
 	}
-	for _, kind := range []string{"0x100", "0xffff", "bad"} {
+	for _, kind := range []string{"0x100", "0xffff", "bad", "0XFF"} {
 		t.Run(kind, func(t *testing.T) { assertReceiptRejected(t, replaceField(t, base, "type", kind)) })
 	}
-	for _, kind := range []string{"0x0", "0xff", "0XFF", "0x00"} {
+	for _, kind := range []string{"0x0", "0xff", "0x00"} {
 		raw := replaceField(t, base, "type", kind)
 		encoded, err := Encode(raw)
 		if err != nil {

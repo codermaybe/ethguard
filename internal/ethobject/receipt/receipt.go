@@ -5,8 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"reflect"
-	"strings"
 
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/ethobject/log"
@@ -14,52 +12,62 @@ import (
 	"github.com/codermaybe/ethguard/internal/protocol"
 	"github.com/codermaybe/ethguard/internal/protocol/fromrpc"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
+	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 )
-
-// Receipt projection follows the audited generated model's member inventory.
-// Only its declared scalars receive hex spelling compatibility; logs use
-// their own protected encoder and provider extensions stay outside the value.
-var receiptFields = func() []string {
-	t := reflect.TypeOf(ethapi.Receipt{})
-	names := make([]string, 0, t.NumField())
-	for i := 0; i < t.NumField(); i++ {
-		name := strings.Split(t.Field(i).Tag.Get("json"), ",")[0]
-		if name != "" && name != "-" && name != "logs" {
-			names = append(names, name)
-		}
-	}
-	return names
-}()
 
 // EncodeBlock encodes one complete eth_getBlockReceipts response using the
 // same protected receipt model as Encode. Null is an absent block; [] is an
 // empty block. Null or invalid elements invalidate the whole source response.
 func EncodeBlock(value json.RawMessage) (json.RawMessage, error) {
+	_, canonical, err := decodeBlockValue(value, false)
+	return canonical, err
+}
+
+// DecodeBlockValue validates the whole response before constructing receipts.
+// Its canonical bytes and typed values come from the same checked models.
+func DecodeBlockValue(value json.RawMessage) ([]ethapi.Receipt, json.RawMessage, error) {
+	return decodeBlockValue(value, true)
+}
+
+func decodeBlockValue(value json.RawMessage, retain bool) ([]ethapi.Receipt, json.RawMessage, error) {
 	rows, err := jsonsafe.Parse(value)
 	if err != nil {
-		return nil, fmt.Errorf("receipt JSON: %w", err)
+		return nil, nil, fmt.Errorf("receipt JSON: %w", err)
 	}
 	if rows.Kind() == 'n' {
-		return json.RawMessage("null"), nil
+		return nil, json.RawMessage("null"), nil
 	}
 	if rows.Kind() != '[' {
-		return nil, fmt.Errorf("block receipts: expected an array")
+		return nil, nil, fmt.Errorf("block receipts: expected an array")
 	}
-	encoded := make([]json.RawMessage, 0)
+	receipts := make([]ethapi.Receipt, 0)
+	var encoded bytes.Buffer
+	encoded.WriteByte('[')
 	if err := rows.Elements(func(i int, row jsonsafe.Value) error {
 		if row.Kind() == 'n' {
 			return fmt.Errorf("block receipts[%d]: null receipt", i)
 		}
-		canonical, err := encodeJSONChecked(row.Raw())
+		model, err := prepareValue(row)
 		if err != nil {
 			return fmt.Errorf("block receipts[%d]: %w", i, err)
 		}
-		encoded = append(encoded, canonical)
+		canonical, err := codec.MarshalNoEscape(model)
+		if err != nil {
+			return err
+		}
+		if i > 0 {
+			encoded.WriteByte(',')
+		}
+		encoded.Write(canonical)
+		if retain {
+			receipts = append(receipts, *model)
+		}
 		return nil
 	}); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return codec.MarshalNoEscape(encoded)
+	encoded.WriteByte(']')
+	return receipts, encoded.Bytes(), nil
 }
 
 // Encode checks one eth_getTransactionReceipt result and returns the canonical
@@ -105,50 +113,29 @@ func encodeJSONChecked(value json.RawMessage) (json.RawMessage, error) {
 // prepareJSONChecked retains the generated value after all receipt checks.
 // The caller must have validated these unmodified bytes or their enclosure.
 func prepareJSONChecked(value json.RawMessage) (*ethapi.Receipt, error) {
-	trimmed := bytes.TrimSpace(value)
-	if codec.IsJSONNull(trimmed) {
+	view, err := jsonsafe.Parse(value)
+	if err != nil {
+		return nil, err
+	}
+	return prepareValue(view)
+}
+
+func prepareValue(view jsonsafe.Value) (*ethapi.Receipt, error) {
+	if view.Kind() == 'n' {
 		return nil, nil
 	}
-	fields, err := jsonsafe.ObjectFields(trimmed)
-	if err != nil {
-		return nil, fmt.Errorf("receipt: expected an object")
-	}
-	rows, err := jsonsafe.Parse(fields["logs"])
-	if err != nil || rows.Kind() != '[' {
-		return nil, fmt.Errorf("receipt: logs must be an array")
-	}
-	logs := make([]ethapi.Log, 0)
-	if err := rows.Elements(func(i int, row jsonsafe.Value) error {
-		item, err := log.EncodeOneJSONChecked(row.Raw())
-		if err != nil {
-			return fmt.Errorf("receipt logs[%d]: %w", i, err)
-		}
-		logs = append(logs, item)
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	// The official receipt parser must see the shared encoder's log objects,
-	// not a separate interpretation of the upstream logs. In particular, the
-	// existing log contract treats blockTimestamp:null as omission.
-	canonicalLogs, err := codec.MarshalNoEscape(logs)
-	if err != nil {
-		return nil, err
-	}
-	candidate := make(map[string]json.RawMessage, len(receiptFields)+1)
-	for _, name := range receiptFields {
-		if raw, present := fields[name]; present {
-			candidate[name] = codec.FoldHexSpelling(raw)
-		}
-	}
-	candidate["logs"] = canonicalLogs
-	checked, err := codec.MarshalNoEscape(candidate)
-	if err != nil {
-		return nil, err
-	}
-	out, err := ethapi.NewReceipt(checked)
+	projected, err := response.ProjectReceipt(view)
 	if err != nil {
 		return nil, fmt.Errorf("receipt: %w", err)
+	}
+	out, err := ethapi.NewReceipt(projected)
+	if err != nil {
+		return nil, fmt.Errorf("receipt: %w", err)
+	}
+	for i, item := range out.Logs {
+		if err := log.ValidateValue(item); err != nil {
+			return nil, fmt.Errorf("receipt logs[%d]: %w", i, err)
+		}
 	}
 	if out.Status == nil && out.Root == nil {
 		return nil, fmt.Errorf("receipt: missing status or root")
@@ -158,10 +145,10 @@ func prepareJSONChecked(value json.RawMessage) (*ethapi.Receipt, error) {
 	if out.Status != nil && *out.Status != "0x0" && *out.Status != "0x1" {
 		return nil, fmt.Errorf("receipt: status must be failure (0) or success (1)")
 	}
-	if err := checkLogBindings(logs, string(out.TransactionHash), string(out.BlockHash)); err != nil {
+	if err := checkLogBindings(out.Logs, string(out.TransactionHash), string(out.BlockHash)); err != nil {
 		return nil, err
 	}
-	if string(out.LogsBloom) != canonicalBloom(logs) {
+	if string(out.LogsBloom) != canonicalBloom(out.Logs) {
 		return nil, fmt.Errorf("receipt: logsBloom disagrees with logs")
 	}
 	return &out, nil

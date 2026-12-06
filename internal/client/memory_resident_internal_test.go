@@ -25,12 +25,12 @@ const clientResidentBaseline = uint64(1 << 20)
 func clientResidentPolicy() *runtime.CallMemoryPolicy {
 	policy := nativeMemoryPolicy(1)
 	// Small explicit accounting values isolate ownership and admission behavior.
-	policy.CapacityBytes, policy.BaselineBytes, policy.EvidenceBytes = clientResidentBaseline+110, clientResidentBaseline, 10
+	policy.CapacityBytes, policy.BaselineBytes, policy.EvidenceBytes = clientResidentBaseline+110*clientMemoryUnit, clientResidentBaseline, 10*clientMemoryUnit
 	policy.MaxCalls, policy.MaxWaiters, policy.MaxResidents = 4, 2, 2
 	policy.WaitTimeout = time.Second
-	policy.Small.FixedBytes, policy.Small.PerMemberBytes = 10, 10
-	policy.Dynamic.FixedBytes, policy.Dynamic.PerMemberBytes = 40, 40
-	policy.Heavy.FixedBytes, policy.Heavy.PerMemberBytes = 45, 45
+	setClientTestAmount(&policy.Small, 20*clientMemoryUnit)
+	setClientTestAmount(&policy.Dynamic, 80*clientMemoryUnit)
+	setClientTestAmount(&policy.Heavy, 90*clientMemoryUnit)
 	return policy
 }
 
@@ -86,14 +86,14 @@ func TestMemoryResidentHTTPCallsRespectActualOwnerLifetime(t *testing.T) {
 	}()
 	memoryReceive(t, entered)
 	before := c.runtime.CallMemoryUsage()
-	if owner, err := c.runtime.TryAcquireResident(ctx, 30, 0); owner != nil || !errors.Is(err, rpc.ErrMemoryBudget) || c.runtime.CallMemoryUsage() != before {
+	if owner, err := c.runtime.TryAcquireResident(ctx, 30*clientMemoryUnit, 0); owner != nil || !errors.Is(err, rpc.ErrMemoryBudget) || c.runtime.CallMemoryUsage() != before {
 		t.Fatalf("resident allocation displaced the in-flight HTTP root: %v / %v", owner, err)
 	}
 	unblockOnce.Do(func() { close(unblock) })
 	if err := memoryReceive(t, done); err != nil {
 		t.Fatal(err)
 	}
-	owner, err := c.runtime.TryAcquireResident(ctx, 30, 0)
+	owner, err := c.runtime.TryAcquireResident(ctx, 30*clientMemoryUnit, 0)
 	if err != nil || owner == nil {
 		t.Fatalf("completed HTTP root did not release capacity: %v", err)
 	}
@@ -109,7 +109,7 @@ func TestMemoryResidentHTTPCallsRespectActualOwnerLifetime(t *testing.T) {
 	if err != nil || chain == nil || chain.Int64() != 1 {
 		t.Fatalf("resident erased basic-call progress: %v / %v", chain, err)
 	}
-	if u := c.runtime.CallMemoryUsage(); u.ResidentReservedBytes != 30 || u.ReservedBytes != 0 || u.TotalReservedBytes != clientResidentBaseline+40 || u.CallCapacityBytes != 70 {
+	if u := c.runtime.CallMemoryUsage(); u.ResidentReservedBytes != 30*clientMemoryUnit || u.ReservedBytes != 0 || u.TotalReservedBytes != clientResidentBaseline+40*clientMemoryUnit || u.CallCapacityBytes != 70*clientMemoryUnit {
 		t.Fatalf("completed small root changed resident ownership: %+v", u)
 	}
 	owner.Release()
@@ -118,7 +118,7 @@ func TestMemoryResidentHTTPCallsRespectActualOwnerLifetime(t *testing.T) {
 		t.Fatalf("released resident did not reopen HTTP admission: code=%x calls=%d chain=%d err=%v", code, codeCalls.Load(), chainCalls.Load(), err)
 	}
 	assertMemoryIdle(t, c)
-	if u := c.runtime.CallMemoryUsage(); u.Residents != 0 || u.ResidentReservedBytes != 0 || u.TotalReservedBytes != clientResidentBaseline+10 {
+	if u := c.runtime.CallMemoryUsage(); u.Residents != 0 || u.ResidentReservedBytes != 0 || u.TotalReservedBytes != clientResidentBaseline+10*clientMemoryUnit {
 		t.Fatalf("HTTP ownership cleanup lost fixed baseline/evidence: %+v", u)
 	}
 }
@@ -126,7 +126,7 @@ func TestMemoryResidentHTTPCallsRespectActualOwnerLifetime(t *testing.T) {
 func TestMemoryResidentFullEvidenceLeavesHTTPBusinessCapacity(t *testing.T) {
 	url, requests := memoryHTTP(t, nil)
 	policy := clientResidentPolicy()
-	policy.CapacityBytes = clientResidentBaseline + 50 // B, E=10 and two complete 20-byte roots.
+	policy.CapacityBytes = clientResidentBaseline + 50*clientMemoryUnit // B, E=10*clientMemoryUnit and two complete 20*clientMemoryUnit-byte roots.
 	c, err := openWithCallMemory(Config{ChainID: 1, Endpoints: []string{url}}, policy)
 	if err != nil {
 		t.Fatal(err)
@@ -137,19 +137,19 @@ func TestMemoryResidentFullEvidenceLeavesHTTPBusinessCapacity(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer holder.Release()
-	if ok, err := holder.TryReserveEvidence(10); !ok || err != nil {
+	if ok, err := holder.TryReserveEvidence(10 * clientMemoryUnit); !ok || err != nil {
 		t.Fatalf("fill optional evidence: %v / %v", ok, err)
 	}
 	chain, result, err := c.ChainID(t.Context())
 	if err != nil || chain == nil || chain.Int64() != 1 || result.Decision == nil || result.Decision.Status != rpc.Forwarded || requests.Load() != 2 {
 		t.Fatalf("full optional evidence changed ordinary HTTP delivery: value=%v result=%+v requests=%d err=%v", chain, result, requests.Load(), err)
 	}
-	if u := c.runtime.CallMemoryUsage(); u.ReservedBytes != 20 || u.EvidenceReservedBytes != 10 || u.TotalReservedBytes != clientResidentBaseline+30 || u.CallCapacityBytes != 40 || u.Entries != 1 {
+	if u := c.runtime.CallMemoryUsage(); u.ReservedBytes != 20*clientMemoryUnit || u.EvidenceReservedBytes != 10*clientMemoryUnit || u.TotalReservedBytes != clientResidentBaseline+30*clientMemoryUnit || u.CallCapacityBytes != 40*clientMemoryUnit || u.Entries != 1 {
 		t.Fatalf("business cleanup returned the other root's evidence: %+v", u)
 	}
 	holder.Release()
 	assertMemoryIdle(t, c)
-	if u := c.runtime.CallMemoryUsage(); u.EvidenceReservedBytes != 0 || u.TotalReservedBytes != clientResidentBaseline+10 {
+	if u := c.runtime.CallMemoryUsage(); u.EvidenceReservedBytes != 0 || u.TotalReservedBytes != clientResidentBaseline+10*clientMemoryUnit {
 		t.Fatalf("evidence escaped its root owner: %+v", u)
 	}
 }

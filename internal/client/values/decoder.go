@@ -12,17 +12,16 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
-	"strings"
 
 	"github.com/codermaybe/ethguard/ethapi"
 	blockobject "github.com/codermaybe/ethguard/internal/ethobject/block"
 	headerobject "github.com/codermaybe/ethguard/internal/ethobject/header"
-	"github.com/codermaybe/ethguard/internal/ethobject/hexcompat"
 	receiptobject "github.com/codermaybe/ethguard/internal/ethobject/receipt"
 	transactionobject "github.com/codermaybe/ethguard/internal/ethobject/transaction"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/protocol"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
+	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -159,31 +158,22 @@ func DecodeReceiptBatch(raw json.RawMessage) ([]ethapi.Receipt, json.RawMessage,
 	if jsonNull(raw) {
 		return nil, nil, rpc.ErrNotFound
 	}
-	canonical, err := receiptobject.EncodeBlock(raw)
+	values, canonical, err := receiptobject.DecodeBlockValue(raw)
 	if err != nil {
 		return nil, nil, wrapMalformed("decode receipts", err)
-	}
-	values, err := projectReceiptRows(canonical)
-	if err != nil {
-		return nil, nil, err
 	}
 	return values, canonical, nil
 }
 
 func projectReceiptRows(canonical json.RawMessage) ([]ethapi.Receipt, error) {
-	var rows []json.RawMessage
-	if err := json.Unmarshal(canonical, &rows); err != nil {
+	value, err := ethapi.NewGetBlockReceiptsResult(canonical)
+	if err != nil {
 		return nil, wrapMalformed("decode receipts", err)
 	}
-	values := make([]ethapi.Receipt, 0, len(rows))
-	for i, row := range rows {
-		value, err := ethapi.NewReceipt(row)
-		if err != nil {
-			return nil, wrapMalformed(fmt.Sprintf("decode receipts[%d]", i), err)
-		}
-		values = append(values, value)
+	if value == nil {
+		return nil, rpc.ErrNotFound
 	}
-	return values, nil
+	return *value, nil
 }
 
 // DecodeTransaction shapes one corroborated eth_getTransactionByHash response
@@ -199,7 +189,11 @@ func DecodeTransaction(raw json.RawMessage) (*ethapi.Transaction, bool, error) {
 	if jsonNull(raw) {
 		return nil, false, rpc.ErrNotFound
 	}
-	candidate, err := hexcompat.Transaction(raw)
+	view, err := jsonsafe.Parse(raw)
+	if err != nil {
+		return nil, false, wrapMalformed("decode transaction", err)
+	}
+	candidate, err := response.ProjectTransaction(view)
 	if err != nil {
 		return nil, false, wrapMalformed("decode transaction", err)
 	}
@@ -266,7 +260,11 @@ func DecodeTransactionInBlock(raw json.RawMessage, blockHash ethapi.Hash, index 
 		BlockHash        *string         `json:"blockHash"`
 		TransactionIndex json.RawMessage `json:"transactionIndex"`
 	}
-	if err := json.Unmarshal(raw, &wire); err != nil {
+	canonical, err := codec.MarshalNoEscape(tx)
+	if err != nil {
+		return nil, wrapMalformed("decode transaction inclusion context", err)
+	}
+	if err := json.Unmarshal(canonical, &wire); err != nil {
 		return nil, wrapMalformed("decode transaction inclusion context", err)
 	}
 	if wire.From == nil {
@@ -276,7 +274,7 @@ func DecodeTransactionInBlock(raw json.RawMessage, blockHash ethapi.Hash, index 
 	if err != nil {
 		return nil, wrapMalformed("transaction sender", err)
 	}
-	from, err := ethapi.NewAddress(codec.FoldHexSpelling(fromRaw))
+	from, err := ethapi.NewAddress(fromRaw)
 	if err != nil {
 		return nil, wrapMalformed("transaction sender", err)
 	}
@@ -307,18 +305,11 @@ func DecodeTransactionInBlock(raw json.RawMessage, blockHash ethapi.Hash, index 
 }
 
 func normalizeQuantity(raw json.RawMessage) (string, error) {
-	var value string
-	if err := json.Unmarshal(raw, &value); err != nil {
+	value, err := ethapi.NewQuantity(raw)
+	if err != nil {
 		return "", err
 	}
-	if len(value) < 3 || !strings.EqualFold(value[:2], "0x") {
-		return "", fmt.Errorf("invalid quantity %q", value)
-	}
-	number, ok := new(big.Int).SetString(value[2:], 16)
-	if !ok {
-		return "", fmt.Errorf("invalid quantity %q", value)
-	}
-	return number.String(), nil
+	return codec.QuantityDecimal(string(value))
 }
 
 // wrapMalformed keeps every decode failure inside the malformed response

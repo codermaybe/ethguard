@@ -30,7 +30,7 @@ func anchoredFleet(t *testing.T, count int, opts ...ethguard.Config) (*ethguard.
 			if full || ref != "latest" {
 				return nil, rpctest.RPCError(-32602, "unexpected anchor probe "+ref)
 			}
-			return referenceHeader(16), nil
+			return wireHeader(referenceHeader(16)), nil
 		})
 	}
 	return client, nodes
@@ -119,7 +119,7 @@ func TestCloseConvergesInFlightBackgroundRead(t *testing.T) {
 		node.Handle(methods.MethodGetBlockByNumber, func(c rpctest.Call) (any, error) {
 			once.Do(func() { close(started) })
 			<-blocker
-			return referenceHeader(16), nil
+			return wireHeader(referenceHeader(16)), nil
 		})
 	}
 	done := make(chan error, 1)
@@ -181,7 +181,7 @@ func TestUserCancellationKeepsItsOwnCause(t *testing.T) {
 	for _, node := range nodes {
 		node.Handle(methods.MethodGetBlockByNumber, func(c rpctest.Call) (any, error) {
 			<-blocker
-			return referenceHeader(16), nil
+			return wireHeader(referenceHeader(16)), nil
 		})
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
@@ -210,7 +210,7 @@ func TestOwnerCloseWithLiveCallerContextKeepsBothCauses(t *testing.T) {
 		node.Handle(methods.MethodGetBlockByNumber, func(c rpctest.Call) (any, error) {
 			once.Do(func() { close(started) })
 			<-blocker
-			return referenceHeader(16), nil
+			return wireHeader(referenceHeader(16)), nil
 		})
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

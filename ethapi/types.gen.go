@@ -16,6 +16,7 @@ import (
 	"fmt"
 	jsonsafe "github.com/codermaybe/ethguard/internal/jsonsafe"
 	codec "github.com/codermaybe/ethguard/internal/rpcschema/codec"
+	response "github.com/codermaybe/ethguard/internal/rpcschema/response"
 	spec "github.com/codermaybe/ethguard/internal/rpcschema/spec"
 	"regexp"
 	"strings"
@@ -330,91 +331,66 @@ func NewText(raw json.RawMessage) (Text, error) {
 func (v Text) MarshalJSON() ([]byte, error) {
 	return codec.MarshalNoEscape(string(v))
 }
-func parseValue0(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_blobBaseFee.result: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue0(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue0(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_blobBaseFee.result: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue1(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_blockNumber.result: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue1(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue1(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_blockNumber.result: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue2(raw json.RawMessage, keepStrings bool) (Data, error) {
-	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_call.result: expected a non-null value")
-	}
-	value, err := NewData(raw)
+func parseValue2(input jsonsafe.Value, keepStrings bool) (Data, error) {
+	value, err := response.ReadValue2(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_call.result: %w", err)
+		var zero Data
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Data(value), nil
 }
-func parseValue3(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_chainId.result: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue3(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue3(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_chainId.result: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue4(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_createAccessList.result/properties/accessList/items/properties/address: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue4(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue4(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_createAccessList.result/properties/accessList/items/properties/address: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue5(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_createAccessList.result/properties/accessList/items/properties/storageKeys/items: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue5(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue5(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_createAccessList.result/properties/accessList/items/properties/storageKeys/items: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue6(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
+func parseValue6(input jsonsafe.Value, keepStrings bool) ([]Hash, error) {
 	var out []Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_createAccessList.result/properties/accessList/items/properties/storageKeys: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_createAccessList.result/properties/accessList/items/properties/storageKeys: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Hash, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue5(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue5(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_createAccessList.result/properties/accessList/items/properties/storageKeys[%d]: %w", i, err)
 		}
@@ -426,19 +402,15 @@ func parseValue6(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	}
 	return out, nil
 }
-func parseValue7(raw json.RawMessage, keepStrings bool) ([]AccessListItem, error) {
+func parseValue7(input jsonsafe.Value, keepStrings bool) ([]AccessListItem, error) {
 	var out []AccessListItem
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_createAccessList.result/properties/accessList: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_createAccessList.result/properties/accessList: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]AccessListItem, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseAccessListItem(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseAccessListItem(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_createAccessList.result/properties/accessList[%d]: %w", i, err)
 		}
@@ -450,67 +422,47 @@ func parseValue7(raw json.RawMessage, keepStrings bool) ([]AccessListItem, error
 	}
 	return out, nil
 }
-func parseValue8(raw json.RawMessage, keepStrings bool) (Text, error) {
-	var out Text
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_createAccessList.result/properties/error: expected a non-null value")
-	}
-	value, err := NewText(raw)
+func parseValue8(input jsonsafe.Value, keepStrings bool) (Text, error) {
+	value, err := response.ReadValue8(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_createAccessList.result/properties/error: %w", err)
+		var zero Text
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Text(value), nil
 }
-func parseValue9(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_createAccessList.result/properties/gasUsed: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue9(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue9(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_createAccessList.result/properties/gasUsed: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue10(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_estimateGas.result: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue10(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue10(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_estimateGas.result: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue11(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_feeHistory.result/properties/baseFeePerBlobGas/items: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue11(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue11(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_feeHistory.result/properties/baseFeePerBlobGas/items: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue12(raw json.RawMessage, keepStrings bool) ([]Quantity, error) {
+func parseValue12(input jsonsafe.Value, keepStrings bool) ([]Quantity, error) {
 	var out []Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_feeHistory.result/properties/baseFeePerBlobGas: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_feeHistory.result/properties/baseFeePerBlobGas: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Quantity, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue11(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue11(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_feeHistory.result/properties/baseFeePerBlobGas[%d]: %w", i, err)
 		}
@@ -522,31 +474,23 @@ func parseValue12(raw json.RawMessage, keepStrings bool) ([]Quantity, error) {
 	}
 	return out, nil
 }
-func parseValue13(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_feeHistory.result/properties/baseFeePerGas/items: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue13(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue13(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_feeHistory.result/properties/baseFeePerGas/items: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue14(raw json.RawMessage, keepStrings bool) ([]Quantity, error) {
+func parseValue14(input jsonsafe.Value, keepStrings bool) ([]Quantity, error) {
 	var out []Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_feeHistory.result/properties/baseFeePerGas: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_feeHistory.result/properties/baseFeePerGas: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Quantity, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue13(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue13(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_feeHistory.result/properties/baseFeePerGas[%d]: %w", i, err)
 		}
@@ -558,37 +502,23 @@ func parseValue14(raw json.RawMessage, keepStrings bool) ([]Quantity, error) {
 	}
 	return out, nil
 }
-func parseValue15(raw json.RawMessage, keepStrings bool) (Number, error) {
-	var out Number
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_feeHistory.result/properties/blobGasUsedRatio/items: expected a non-null value")
-	}
-	value, err := NewNumber(raw)
+func parseValue15(input jsonsafe.Value, keepStrings bool) (Number, error) {
+	value, err := response.ReadValue15(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_feeHistory.result/properties/blobGasUsedRatio/items: %w", err)
+		var zero Number
+		return zero, err
 	}
-	out = value
-	if codec.CompareNumbers(json.Number(out), json.Number("0")) < 0 {
-		return out, fmt.Errorf("eth_feeHistory.result/properties/blobGasUsedRatio/items: below official minimum")
-	}
-	if codec.CompareNumbers(json.Number(out), json.Number("1")) > 0 {
-		return out, fmt.Errorf("eth_feeHistory.result/properties/blobGasUsedRatio/items: above official maximum")
-	}
-	return out, nil
+	return Number(value), nil
 }
-func parseValue16(raw json.RawMessage, keepStrings bool) ([]Number, error) {
+func parseValue16(input jsonsafe.Value, keepStrings bool) ([]Number, error) {
 	var out []Number
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_feeHistory.result/properties/blobGasUsedRatio: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_feeHistory.result/properties/blobGasUsedRatio: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Number, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue15(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue15(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_feeHistory.result/properties/blobGasUsedRatio[%d]: %w", i, err)
 		}
@@ -600,37 +530,23 @@ func parseValue16(raw json.RawMessage, keepStrings bool) ([]Number, error) {
 	}
 	return out, nil
 }
-func parseValue17(raw json.RawMessage, keepStrings bool) (Number, error) {
-	var out Number
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_feeHistory.result/properties/gasUsedRatio/items: expected a non-null value")
-	}
-	value, err := NewNumber(raw)
+func parseValue17(input jsonsafe.Value, keepStrings bool) (Number, error) {
+	value, err := response.ReadValue17(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_feeHistory.result/properties/gasUsedRatio/items: %w", err)
+		var zero Number
+		return zero, err
 	}
-	out = value
-	if codec.CompareNumbers(json.Number(out), json.Number("0")) < 0 {
-		return out, fmt.Errorf("eth_feeHistory.result/properties/gasUsedRatio/items: below official minimum")
-	}
-	if codec.CompareNumbers(json.Number(out), json.Number("1")) > 0 {
-		return out, fmt.Errorf("eth_feeHistory.result/properties/gasUsedRatio/items: above official maximum")
-	}
-	return out, nil
+	return Number(value), nil
 }
-func parseValue18(raw json.RawMessage, keepStrings bool) ([]Number, error) {
+func parseValue18(input jsonsafe.Value, keepStrings bool) ([]Number, error) {
 	var out []Number
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_feeHistory.result/properties/gasUsedRatio: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_feeHistory.result/properties/gasUsedRatio: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Number, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue17(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue17(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_feeHistory.result/properties/gasUsedRatio[%d]: %w", i, err)
 		}
@@ -642,43 +558,31 @@ func parseValue18(raw json.RawMessage, keepStrings bool) ([]Number, error) {
 	}
 	return out, nil
 }
-func parseValue19(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_feeHistory.result/properties/oldestBlock: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue19(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue19(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_feeHistory.result/properties/oldestBlock: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue20(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_feeHistory.result/properties/reward/items/items: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue20(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue20(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_feeHistory.result/properties/reward/items/items: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue21(raw json.RawMessage, keepStrings bool) ([]Quantity, error) {
+func parseValue21(input jsonsafe.Value, keepStrings bool) ([]Quantity, error) {
 	var out []Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_feeHistory.result/properties/reward/items: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_feeHistory.result/properties/reward/items: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Quantity, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue20(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue20(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_feeHistory.result/properties/reward/items[%d]: %w", i, err)
 		}
@@ -690,19 +594,15 @@ func parseValue21(raw json.RawMessage, keepStrings bool) ([]Quantity, error) {
 	}
 	return out, nil
 }
-func parseValue22(raw json.RawMessage, keepStrings bool) ([][]Quantity, error) {
+func parseValue22(input jsonsafe.Value, keepStrings bool) ([][]Quantity, error) {
 	var out [][]Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_feeHistory.result/properties/reward: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_feeHistory.result/properties/reward: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([][]Quantity, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue21(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue21(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_feeHistory.result/properties/reward[%d]: %w", i, err)
 		}
@@ -714,331 +614,226 @@ func parseValue22(raw json.RawMessage, keepStrings bool) ([][]Quantity, error) {
 	}
 	return out, nil
 }
-func parseValue23(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_gasPrice.result: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue23(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue23(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_gasPrice.result: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue24(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBalance.result: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue24(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue24(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBalance.result: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue25(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/baseFeePerGas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue25(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue25(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/baseFeePerGas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue26(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/blobGasUsed: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue26(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue26(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/blobGasUsed: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue27(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/blockAccessListHash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue27(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue27(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/blockAccessListHash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue28(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/difficulty: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue28(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue28(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/difficulty: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue29(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/excessBlobGas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue29(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue29(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/excessBlobGas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue30(raw json.RawMessage, keepStrings bool) (Data, error) {
-	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/extraData: expected a non-null value")
-	}
-	value, err := NewData(raw)
+func parseValue30(input jsonsafe.Value, keepStrings bool) (Data, error) {
+	value, err := response.ReadValue30(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/extraData: %w", err)
+		var zero Data
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Data(value), nil
 }
-func parseValue31(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/gasLimit: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue31(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue31(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/gasLimit: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue32(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/gasUsed: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue32(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue32(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/gasUsed: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue33(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/hash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue33(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue33(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/hash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue34(raw json.RawMessage, keepStrings bool) (Bloom, error) {
-	var out Bloom
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/logsBloom: expected a non-null value")
-	}
-	value, err := NewBloom(raw)
+func parseValue34(input jsonsafe.Value, keepStrings bool) (Bloom, error) {
+	value, err := response.ReadValue34(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/logsBloom: %w", err)
+		var zero Bloom
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Bloom(value), nil
 }
-func parseValue35(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/miner: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue35(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue35(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/miner: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue36(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/mixHash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue36(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue36(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/mixHash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue37(raw json.RawMessage, keepStrings bool) (BlockNonce, error) {
-	var out BlockNonce
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/nonce: expected a non-null value")
-	}
-	value, err := NewBlockNonce(raw)
+func parseValue37(input jsonsafe.Value, keepStrings bool) (BlockNonce, error) {
+	value, err := response.ReadValue37(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/nonce: %w", err)
+		var zero BlockNonce
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return BlockNonce(value), nil
 }
-func parseValue38(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/number: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue38(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue38(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/number: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue39(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/parentBeaconBlockRoot: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue39(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue39(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/parentBeaconBlockRoot: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue40(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/parentHash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue40(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue40(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/parentHash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue41(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/receiptsRoot: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue41(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue41(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/receiptsRoot: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue42(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/requestsHash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue42(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue42(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/requestsHash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue43(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/sha3Uncles: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue43(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue43(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/sha3Uncles: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue44(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/size: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue44(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue44(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/size: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue45(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
-	var out Quantity64
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/slotNumber: expected a non-null value")
-	}
-	value, err := NewQuantity64(raw)
+func parseValue45(input jsonsafe.Value, keepStrings bool) (Quantity64, error) {
+	value, err := response.ReadValue45(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/slotNumber: %w", err)
+		var zero Quantity64
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity64(value), nil
 }
-func parseValue46(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/stateRoot: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue46(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue46(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/stateRoot: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue47(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/timestamp: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue47(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue47(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/timestamp: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue48(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/0/items: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue48(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue48(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/0/items: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue49(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
+func parseValue49(input jsonsafe.Value, keepStrings bool) ([]Hash, error) {
 	var out []Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/0: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/0: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Hash, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue48(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue48(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/0[%d]: %w", i, err)
 		}
@@ -1050,19 +845,15 @@ func parseValue49(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	}
 	return out, nil
 }
-func parseValue50(raw json.RawMessage, keepStrings bool) ([]AccessListItem, error) {
+func parseValue50(input jsonsafe.Value, keepStrings bool) ([]AccessListItem, error) {
 	var out []AccessListItem
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/accessList: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/accessList: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]AccessListItem, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseAccessListItem(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseAccessListItem(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/accessList[%d]: %w", i, err)
 		}
@@ -1074,91 +865,71 @@ func parseValue50(raw json.RawMessage, keepStrings bool) ([]AccessListItem, erro
 	}
 	return out, nil
 }
-func parseValue51(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/authorizationList/items/properties/address: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue51(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue51(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/authorizationList/items/properties/address: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue52(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/authorizationList/items/properties/chainId: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue52(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue52(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/authorizationList/items/properties/chainId: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue53(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/authorizationList/items/properties/nonce: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue53(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue53(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/authorizationList/items/properties/nonce: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue54(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
-	var out Quantity256
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/authorizationList/items/properties/r: expected a non-null value")
-	}
-	value, err := NewQuantity256(raw)
+func parseValue54(input jsonsafe.Value, keepStrings bool) (Quantity256, error) {
+	value, err := response.ReadValue54(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/authorizationList/items/properties/r: %w", err)
+		var zero Quantity256
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity256(value), nil
 }
-func parseValue55(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
-	var out Quantity256
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/authorizationList/items/properties/s: expected a non-null value")
-	}
-	value, err := NewQuantity256(raw)
+func parseValue55(input jsonsafe.Value, keepStrings bool) (Quantity256, error) {
+	value, err := response.ReadValue55(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/authorizationList/items/properties/s: %w", err)
+		var zero Quantity256
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity256(value), nil
 }
-func parseValue56(raw json.RawMessage, keepStrings bool) (HexByte, error) {
-	var out HexByte
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/authorizationList/items/properties/yParity: expected a non-null value")
-	}
-	value, err := parseHexByte(raw, keepStrings)
+func parseValue56(input jsonsafe.Value, keepStrings bool) (HexByte, error) {
+	value, err := response.ReadValue56(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/authorizationList/items/properties/yParity: %w", err)
+		var zero HexByte
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	return HexByte(value), nil
 }
-func parseValue57(raw json.RawMessage, keepStrings bool) ([]AuthorizationTuple, error) {
+func parseValue57(input jsonsafe.Value, keepStrings bool) ([]AuthorizationTuple, error) {
 	var out []AuthorizationTuple
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/authorizationList: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/authorizationList: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]AuthorizationTuple, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseAuthorizationTuple(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseAuthorizationTuple(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/authorizationList[%d]: %w", i, err)
 		}
@@ -1170,265 +941,194 @@ func parseValue57(raw json.RawMessage, keepStrings bool) ([]AuthorizationTuple, 
 	}
 	return out, nil
 }
-func parseValue58(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/chainId: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue58(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue58(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/chainId: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue59(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/gas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue59(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue59(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/gas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue60(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/gasPrice: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue60(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue60(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/gasPrice: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue61(raw json.RawMessage, keepStrings bool) (Data, error) {
-	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/input: expected a non-null value")
-	}
-	value, err := NewData(raw)
+func parseValue61(input jsonsafe.Value, keepStrings bool) (Data, error) {
+	value, err := response.ReadValue61(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/input: %w", err)
+		var zero Data
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Data(value), nil
 }
-func parseValue62(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/maxFeePerGas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue62(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue62(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/maxFeePerGas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue63(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/maxPriorityFeePerGas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue63(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue63(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/maxPriorityFeePerGas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue64(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/nonce: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue64(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue64(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/nonce: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue65(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/r: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue65(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue65(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/r: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue66(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/s: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue66(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue66(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/s: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue67(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/to: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue67(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue67(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/to: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
 
 var parseValue68Pattern = regexp.MustCompile("^0x4$")
 
-func parseValue68(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/type: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue68(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue68(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/type: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	if !parseValue68Pattern.MatchString(string(out)) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/type: does not match official pattern")
-	}
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue69(raw json.RawMessage, keepStrings bool) (HexByte, error) {
-	var out HexByte
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/v: expected a non-null value")
-	}
-	value, err := parseHexByte(raw, keepStrings)
+func parseValue69(input jsonsafe.Value, keepStrings bool) (HexByte, error) {
+	value, err := response.ReadValue69(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/v: %w", err)
+		var zero HexByte
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	return HexByte(value), nil
 }
-func parseValue70(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/value: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue70(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue70(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/value: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue71(raw json.RawMessage, keepStrings bool) (HexByte, error) {
-	var out HexByte
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/yParity: expected a non-null value")
-	}
-	value, err := parseHexByte(raw, keepStrings)
+func parseValue71(input jsonsafe.Value, keepStrings bool) (HexByte, error) {
+	value, err := response.ReadValue71(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/yParity: %w", err)
+		var zero HexByte
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	return HexByte(value), nil
 }
-func parseValue72(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/blockHash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue72(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue72(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/blockHash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue73(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/blockNumber: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue73(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue73(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/blockNumber: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue74(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/blockTimestamp: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue74(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue74(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/blockTimestamp: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue75(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/from: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue75(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue75(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/from: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue76(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/hash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue76(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue76(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/hash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue77(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/transactionIndex: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue77(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue77(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/transactionIndex: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue78(raw json.RawMessage, keepStrings bool) ([]AccessListItem, error) {
+func parseValue78(input jsonsafe.Value, keepStrings bool) ([]AccessListItem, error) {
 	var out []AccessListItem
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/accessList: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/accessList: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]AccessListItem, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseAccessListItem(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseAccessListItem(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/accessList[%d]: %w", i, err)
 		}
@@ -1440,31 +1140,23 @@ func parseValue78(raw json.RawMessage, keepStrings bool) ([]AccessListItem, erro
 	}
 	return out, nil
 }
-func parseValue79(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/blobVersionedHashes/items: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue79(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue79(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/blobVersionedHashes/items: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue80(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
+func parseValue80(input jsonsafe.Value, keepStrings bool) ([]Hash, error) {
 	var out []Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/blobVersionedHashes: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/blobVersionedHashes: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Hash, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue79(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue79(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/blobVersionedHashes[%d]: %w", i, err)
 		}
@@ -1476,277 +1168,202 @@ func parseValue80(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	}
 	return out, nil
 }
-func parseValue81(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/chainId: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue81(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue81(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/chainId: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue82(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/gas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue82(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue82(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/gas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue83(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/gasPrice: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue83(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue83(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/gasPrice: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue84(raw json.RawMessage, keepStrings bool) (Data, error) {
-	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/input: expected a non-null value")
-	}
-	value, err := NewData(raw)
+func parseValue84(input jsonsafe.Value, keepStrings bool) (Data, error) {
+	value, err := response.ReadValue84(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/input: %w", err)
+		var zero Data
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Data(value), nil
 }
-func parseValue85(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/maxFeePerBlobGas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue85(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue85(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/maxFeePerBlobGas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue86(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/maxFeePerGas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue86(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue86(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/maxFeePerGas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue87(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/maxPriorityFeePerGas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue87(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue87(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/maxPriorityFeePerGas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue88(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/nonce: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue88(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue88(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/nonce: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue89(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/r: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue89(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue89(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/r: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue90(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/s: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue90(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue90(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/s: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue91(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/to: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue91(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue91(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/to: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
 
 var parseValue92Pattern = regexp.MustCompile("^0x3$")
 
-func parseValue92(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/type: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue92(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue92(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/type: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	if !parseValue92Pattern.MatchString(string(out)) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/type: does not match official pattern")
-	}
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue93(raw json.RawMessage, keepStrings bool) (HexByte, error) {
-	var out HexByte
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/v: expected a non-null value")
-	}
-	value, err := parseHexByte(raw, keepStrings)
+func parseValue93(input jsonsafe.Value, keepStrings bool) (HexByte, error) {
+	value, err := response.ReadValue93(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/v: %w", err)
+		var zero HexByte
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	return HexByte(value), nil
 }
-func parseValue94(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/value: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue94(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue94(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/value: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue95(raw json.RawMessage, keepStrings bool) (HexByte, error) {
-	var out HexByte
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/yParity: expected a non-null value")
-	}
-	value, err := parseHexByte(raw, keepStrings)
+func parseValue95(input jsonsafe.Value, keepStrings bool) (HexByte, error) {
+	value, err := response.ReadValue95(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/yParity: %w", err)
+		var zero HexByte
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	return HexByte(value), nil
 }
-func parseValue96(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/blockHash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue96(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue96(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/blockHash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue97(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/blockNumber: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue97(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue97(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/blockNumber: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue98(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/blockTimestamp: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue98(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue98(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/blockTimestamp: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue99(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/from: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue99(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue99(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/from: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue100(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/hash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue100(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue100(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/hash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue101(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/transactionIndex: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue101(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue101(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/transactionIndex: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue102(raw json.RawMessage, keepStrings bool) ([]AccessListItem, error) {
+func parseValue102(input jsonsafe.Value, keepStrings bool) ([]AccessListItem, error) {
 	var out []AccessListItem
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/accessList: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/accessList: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]AccessListItem, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseAccessListItem(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseAccessListItem(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/accessList[%d]: %w", i, err)
 		}
@@ -1758,131 +1375,94 @@ func parseValue102(raw json.RawMessage, keepStrings bool) ([]AccessListItem, err
 	}
 	return out, nil
 }
-func parseValue103(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/chainId: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue103(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue103(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/chainId: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue104(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/gas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue104(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue104(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/gas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue105(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/gasPrice: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue105(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue105(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/gasPrice: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue106(raw json.RawMessage, keepStrings bool) (Data, error) {
-	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/input: expected a non-null value")
-	}
-	value, err := NewData(raw)
+func parseValue106(input jsonsafe.Value, keepStrings bool) (Data, error) {
+	value, err := response.ReadValue106(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/input: %w", err)
+		var zero Data
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Data(value), nil
 }
-func parseValue107(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/maxFeePerGas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue107(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue107(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/maxFeePerGas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue108(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/maxPriorityFeePerGas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue108(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue108(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/maxPriorityFeePerGas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue109(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/nonce: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue109(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue109(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/nonce: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue110(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/r: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue110(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue110(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/r: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue111(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/s: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue111(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue111(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/s: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue112(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/to/oneOf/1: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue112(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue112(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/to/oneOf/1: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue113(raw json.RawMessage, keepStrings bool) (*Address, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue113(input jsonsafe.Value, keepStrings bool) (*Address, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue112(raw, keepStrings)
+	value, err := parseValue112(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
@@ -1891,142 +1471,108 @@ func parseValue113(raw json.RawMessage, keepStrings bool) (*Address, error) {
 
 var parseValue114Pattern = regexp.MustCompile("^0x2$")
 
-func parseValue114(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/type: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue114(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue114(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/type: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	if !parseValue114Pattern.MatchString(string(out)) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/type: does not match official pattern")
-	}
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue115(raw json.RawMessage, keepStrings bool) (HexByte, error) {
-	var out HexByte
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/v: expected a non-null value")
-	}
-	value, err := parseHexByte(raw, keepStrings)
+func parseValue115(input jsonsafe.Value, keepStrings bool) (HexByte, error) {
+	value, err := response.ReadValue115(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/v: %w", err)
+		var zero HexByte
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	return HexByte(value), nil
 }
-func parseValue116(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/value: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue116(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue116(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/value: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue117(raw json.RawMessage, keepStrings bool) (HexByte, error) {
-	var out HexByte
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/yParity: expected a non-null value")
-	}
-	value, err := parseHexByte(raw, keepStrings)
+func parseValue117(input jsonsafe.Value, keepStrings bool) (HexByte, error) {
+	value, err := response.ReadValue117(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/yParity: %w", err)
+		var zero HexByte
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	return HexByte(value), nil
 }
-func parseValue118(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/blockHash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue118(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue118(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/blockHash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue119(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/blockNumber: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue119(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue119(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/blockNumber: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue120(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/blockTimestamp: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue120(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue120(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/blockTimestamp: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue121(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/from: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue121(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue121(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/from: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue122(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/hash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue122(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue122(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/hash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue123(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/transactionIndex: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue123(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue123(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/transactionIndex: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue124(raw json.RawMessage, keepStrings bool) ([]AccessListItem, error) {
+func parseValue124(input jsonsafe.Value, keepStrings bool) ([]AccessListItem, error) {
 	var out []AccessListItem
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/accessList: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/accessList: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]AccessListItem, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseAccessListItem(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseAccessListItem(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/accessList[%d]: %w", i, err)
 		}
@@ -2038,107 +1584,78 @@ func parseValue124(raw json.RawMessage, keepStrings bool) ([]AccessListItem, err
 	}
 	return out, nil
 }
-func parseValue125(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/chainId: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue125(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue125(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/chainId: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue126(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/gas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue126(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue126(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/gas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue127(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/gasPrice: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue127(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue127(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/gasPrice: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue128(raw json.RawMessage, keepStrings bool) (Data, error) {
-	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/input: expected a non-null value")
-	}
-	value, err := NewData(raw)
+func parseValue128(input jsonsafe.Value, keepStrings bool) (Data, error) {
+	value, err := response.ReadValue128(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/input: %w", err)
+		var zero Data
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Data(value), nil
 }
-func parseValue129(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/nonce: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue129(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue129(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/nonce: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue130(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/r: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue130(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue130(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/r: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue131(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/s: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue131(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue131(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/s: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue132(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/to/oneOf/1: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue132(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue132(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/to/oneOf/1: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue133(raw json.RawMessage, keepStrings bool) (*Address, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue133(input jsonsafe.Value, keepStrings bool) (*Address, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue132(raw, keepStrings)
+	value, err := parseValue132(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
@@ -2147,230 +1664,171 @@ func parseValue133(raw json.RawMessage, keepStrings bool) (*Address, error) {
 
 var parseValue134Pattern = regexp.MustCompile("^0x1$")
 
-func parseValue134(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/type: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue134(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue134(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/type: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	if !parseValue134Pattern.MatchString(string(out)) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/type: does not match official pattern")
-	}
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue135(raw json.RawMessage, keepStrings bool) (HexByte, error) {
-	var out HexByte
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/v: expected a non-null value")
-	}
-	value, err := parseHexByte(raw, keepStrings)
+func parseValue135(input jsonsafe.Value, keepStrings bool) (HexByte, error) {
+	value, err := response.ReadValue135(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/v: %w", err)
+		var zero HexByte
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	return HexByte(value), nil
 }
-func parseValue136(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/value: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue136(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue136(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/value: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue137(raw json.RawMessage, keepStrings bool) (HexByte, error) {
-	var out HexByte
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/yParity: expected a non-null value")
-	}
-	value, err := parseHexByte(raw, keepStrings)
+func parseValue137(input jsonsafe.Value, keepStrings bool) (HexByte, error) {
+	value, err := response.ReadValue137(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/yParity: %w", err)
+		var zero HexByte
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	return HexByte(value), nil
 }
-func parseValue138(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/blockHash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue138(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue138(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/blockHash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue139(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/blockNumber: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue139(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue139(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/blockNumber: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue140(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/blockTimestamp: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue140(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue140(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/blockTimestamp: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue141(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/from: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue141(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue141(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/from: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue142(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/hash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue142(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue142(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/hash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue143(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/transactionIndex: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue143(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue143(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/transactionIndex: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue144(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/chainId: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue144(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue144(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/chainId: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue145(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/gas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue145(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue145(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/gas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue146(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/gasPrice: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue146(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue146(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/gasPrice: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue147(raw json.RawMessage, keepStrings bool) (Data, error) {
-	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/input: expected a non-null value")
-	}
-	value, err := NewData(raw)
+func parseValue147(input jsonsafe.Value, keepStrings bool) (Data, error) {
+	value, err := response.ReadValue147(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/input: %w", err)
+		var zero Data
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Data(value), nil
 }
-func parseValue148(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/nonce: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue148(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue148(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/nonce: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue149(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/r: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue149(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue149(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/r: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue150(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/s: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue150(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue150(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/s: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue151(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/to/oneOf/1: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue151(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue151(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/to/oneOf/1: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue152(raw json.RawMessage, keepStrings bool) (*Address, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue152(input jsonsafe.Value, keepStrings bool) (*Address, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue151(raw, keepStrings)
+	value, err := parseValue151(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
@@ -2379,130 +1837,90 @@ func parseValue152(raw json.RawMessage, keepStrings bool) (*Address, error) {
 
 var parseValue153Pattern = regexp.MustCompile("^0x0$")
 
-func parseValue153(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/type: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue153(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue153(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/type: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	if !parseValue153Pattern.MatchString(string(out)) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/type: does not match official pattern")
-	}
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue154(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/v: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue154(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue154(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/v: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue155(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/value: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue155(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue155(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/value: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue156(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/blockHash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue156(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue156(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/blockHash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue157(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/blockNumber: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue157(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue157(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/blockNumber: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue158(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/blockTimestamp: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue158(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue158(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/blockTimestamp: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue159(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/from: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue159(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue159(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/from: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue160(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/hash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue160(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue160(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/hash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue161(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/transactionIndex: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue161(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue161(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/4/properties/transactionIndex: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue162(raw json.RawMessage, keepStrings bool) ([]BlockTransaction, error) {
+func parseValue162(input jsonsafe.Value, keepStrings bool) ([]BlockTransaction, error) {
 	var out []BlockTransaction
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]BlockTransaction, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseBlockTransaction(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseBlockTransaction(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1[%d]: %w", i, err)
 		}
@@ -2514,43 +1932,31 @@ func parseValue162(raw json.RawMessage, keepStrings bool) ([]BlockTransaction, e
 	}
 	return out, nil
 }
-func parseValue163(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactionsRoot: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue163(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue163(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactionsRoot: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue164(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/uncles/items: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue164(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue164(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/uncles/items: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue165(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
+func parseValue165(input jsonsafe.Value, keepStrings bool) ([]Hash, error) {
 	var out []Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/uncles: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/uncles: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Hash, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue164(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue164(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/uncles[%d]: %w", i, err)
 		}
@@ -2562,67 +1968,50 @@ func parseValue165(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	}
 	return out, nil
 }
-func parseValue166(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/withdrawals/items/properties/address: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue166(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue166(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/withdrawals/items/properties/address: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue167(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
-	var out Quantity256
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/withdrawals/items/properties/amount: expected a non-null value")
-	}
-	value, err := NewQuantity256(raw)
+func parseValue167(input jsonsafe.Value, keepStrings bool) (Quantity256, error) {
+	value, err := response.ReadValue167(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/withdrawals/items/properties/amount: %w", err)
+		var zero Quantity256
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity256(value), nil
 }
-func parseValue168(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
-	var out Quantity64
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/withdrawals/items/properties/index: expected a non-null value")
-	}
-	value, err := NewQuantity64(raw)
+func parseValue168(input jsonsafe.Value, keepStrings bool) (Quantity64, error) {
+	value, err := response.ReadValue168(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/withdrawals/items/properties/index: %w", err)
+		var zero Quantity64
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity64(value), nil
 }
-func parseValue169(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
-	var out Quantity64
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/withdrawals/items/properties/validatorIndex: expected a non-null value")
-	}
-	value, err := NewQuantity64(raw)
+func parseValue169(input jsonsafe.Value, keepStrings bool) (Quantity64, error) {
+	value, err := response.ReadValue169(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/withdrawals/items/properties/validatorIndex: %w", err)
+		var zero Quantity64
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity64(value), nil
 }
-func parseValue170(raw json.RawMessage, keepStrings bool) ([]Withdrawal, error) {
+func parseValue170(input jsonsafe.Value, keepStrings bool) ([]Withdrawal, error) {
 	var out []Withdrawal
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/withdrawals: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/withdrawals: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Withdrawal, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseWithdrawal(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseWithdrawal(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/withdrawals[%d]: %w", i, err)
 		}
@@ -2634,263 +2023,198 @@ func parseValue170(raw json.RawMessage, keepStrings bool) ([]Withdrawal, error) 
 	}
 	return out, nil
 }
-func parseValue171(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/withdrawalsRoot: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue171(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue171(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/withdrawalsRoot: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue172(raw json.RawMessage, keepStrings bool) (*Block, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue172(input jsonsafe.Value, keepStrings bool) (*Block, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseBlock(raw, keepStrings)
+	value, err := parseBlock(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue173(raw json.RawMessage, keepStrings bool) (*Block, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue173(input jsonsafe.Value, keepStrings bool) (*Block, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseBlock(raw, keepStrings)
+	value, err := parseBlock(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue174(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/blobGasPrice: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue174(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue174(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/blobGasPrice: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue175(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/blobGasUsed: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue175(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue175(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/blobGasUsed: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue176(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/blockHash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue176(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue176(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/blockHash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue177(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/blockNumber: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue177(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue177(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/blockNumber: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue178(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/contractAddress/oneOf/0: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue178(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue178(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/contractAddress/oneOf/0: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue179(raw json.RawMessage, keepStrings bool) (*Address, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue179(input jsonsafe.Value, keepStrings bool) (*Address, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue178(raw, keepStrings)
+	value, err := parseValue178(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue180(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/cumulativeGasUsed: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue180(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue180(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/cumulativeGasUsed: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue181(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/effectiveGasPrice: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue181(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue181(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/effectiveGasPrice: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue182(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/from: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue182(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue182(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/from: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue183(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/gasUsed: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue183(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue183(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/gasUsed: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue184(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/address: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue184(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue184(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/address: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue185(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/blockHash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue185(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue185(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/blockHash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue186(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/blockNumber: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue186(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue186(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/blockNumber: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue187(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/blockTimestamp: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue187(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue187(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/blockTimestamp: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue188(raw json.RawMessage, keepStrings bool) (Data, error) {
-	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/data: expected a non-null value")
-	}
-	value, err := NewData(raw)
+func parseValue188(input jsonsafe.Value, keepStrings bool) (Data, error) {
+	value, err := response.ReadValue188(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/data: %w", err)
+		var zero Data
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Data(value), nil
 }
-func parseValue189(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/logIndex: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue189(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue189(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/logIndex: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue190(raw json.RawMessage, keepStrings bool) (bool, error) {
-	var out bool
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/removed: expected a non-null value")
-	}
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/removed: %w", err)
-	}
-	return out, nil
-}
-func parseValue191(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/topics/items: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue190(input jsonsafe.Value, keepStrings bool) (bool, error) {
+	value, err := response.ReadValue190(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/topics/items: %w", err)
+		var zero bool
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return value, nil
 }
-func parseValue192(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
+func parseValue191(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue191(input)
+	if err != nil {
+		var zero Hash
+		return zero, err
+	}
+	return Hash(value), nil
+}
+func parseValue192(input jsonsafe.Value, keepStrings bool) ([]Hash, error) {
 	var out []Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/topics: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/topics: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Hash, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue191(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue191(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/topics[%d]: %w", i, err)
 		}
@@ -2902,43 +2226,31 @@ func parseValue192(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	}
 	return out, nil
 }
-func parseValue193(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/transactionHash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue193(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue193(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/transactionHash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue194(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/transactionIndex: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue194(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue194(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/transactionIndex: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue195(raw json.RawMessage, keepStrings bool) ([]Log, error) {
+func parseValue195(input jsonsafe.Value, keepStrings bool) ([]Log, error) {
 	var out []Log
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Log, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseLog(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseLog(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs[%d]: %w", i, err)
 		}
@@ -2950,113 +2262,89 @@ func parseValue195(raw json.RawMessage, keepStrings bool) ([]Log, error) {
 	}
 	return out, nil
 }
-func parseValue196(raw json.RawMessage, keepStrings bool) (Bloom, error) {
-	var out Bloom
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logsBloom: expected a non-null value")
-	}
-	value, err := NewBloom(raw)
+func parseValue196(input jsonsafe.Value, keepStrings bool) (Bloom, error) {
+	value, err := response.ReadValue196(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logsBloom: %w", err)
+		var zero Bloom
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Bloom(value), nil
 }
-func parseValue197(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/root: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue197(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue197(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/root: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue198(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/status: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue198(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue198(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/status: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue199(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/to/oneOf/1: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue199(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue199(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/to/oneOf/1: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue200(raw json.RawMessage, keepStrings bool) (*Address, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue200(input jsonsafe.Value, keepStrings bool) (*Address, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue199(raw, keepStrings)
+	value, err := parseValue199(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue201(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/transactionHash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue201(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue201(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/transactionHash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue202(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/transactionIndex: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue202(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue202(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/transactionIndex: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue203(raw json.RawMessage, keepStrings bool) (HexByte, error) {
-	var out HexByte
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/type: expected a non-null value")
-	}
-	value, err := parseHexByte(raw, keepStrings)
+func parseValue203(input jsonsafe.Value, keepStrings bool) (HexByte, error) {
+	value, err := response.ReadValue203(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/type: %w", err)
+		var zero HexByte
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	return HexByte(value), nil
 }
-func parseValue204(raw json.RawMessage, keepStrings bool) ([]Receipt, error) {
+func parseValue204(input jsonsafe.Value, keepStrings bool) ([]Receipt, error) {
 	var out []Receipt
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Receipt, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseReceipt(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseReceipt(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getBlockReceipts.result/oneOf/1[%d]: %w", i, err)
 		}
@@ -3068,405 +2356,292 @@ func parseValue204(raw json.RawMessage, keepStrings bool) ([]Receipt, error) {
 	}
 	return out, nil
 }
-func parseValue205(raw json.RawMessage, keepStrings bool) (*[]Receipt, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue205(input jsonsafe.Value, keepStrings bool) (*[]Receipt, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue204(raw, keepStrings)
+	value, err := parseValue204(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue206(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockTransactionCountByHash.result/oneOf/1: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue206(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue206(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockTransactionCountByHash.result/oneOf/1: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue207(raw json.RawMessage, keepStrings bool) (*Quantity, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue207(input jsonsafe.Value, keepStrings bool) (*Quantity, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue206(raw, keepStrings)
+	value, err := parseValue206(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue208(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getBlockTransactionCountByNumber.result/oneOf/1: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue208(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue208(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getBlockTransactionCountByNumber.result/oneOf/1: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue209(raw json.RawMessage, keepStrings bool) (*Quantity, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue209(input jsonsafe.Value, keepStrings bool) (*Quantity, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue208(raw, keepStrings)
+	value, err := parseValue208(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue210(raw json.RawMessage, keepStrings bool) (Data, error) {
-	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getCode.result: expected a non-null value")
-	}
-	value, err := NewData(raw)
+func parseValue210(input jsonsafe.Value, keepStrings bool) (Data, error) {
+	value, err := response.ReadValue210(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getCode.result: %w", err)
+		var zero Data
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Data(value), nil
 }
-func parseValue211(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/baseFeePerGas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue211(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue211(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/baseFeePerGas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue212(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/blobGasUsed: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue212(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue212(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/blobGasUsed: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue213(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/blockAccessListHash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue213(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue213(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/blockAccessListHash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue214(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/difficulty: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue214(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue214(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/difficulty: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue215(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/excessBlobGas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue215(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue215(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/excessBlobGas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue216(raw json.RawMessage, keepStrings bool) (Data, error) {
-	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/extraData: expected a non-null value")
-	}
-	value, err := NewData(raw)
+func parseValue216(input jsonsafe.Value, keepStrings bool) (Data, error) {
+	value, err := response.ReadValue216(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/extraData: %w", err)
+		var zero Data
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Data(value), nil
 }
-func parseValue217(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/gasLimit: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue217(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue217(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/gasLimit: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue218(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/gasUsed: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue218(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue218(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/gasUsed: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue219(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/hash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue219(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue219(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/hash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue220(raw json.RawMessage, keepStrings bool) (Bloom, error) {
-	var out Bloom
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/logsBloom: expected a non-null value")
-	}
-	value, err := NewBloom(raw)
+func parseValue220(input jsonsafe.Value, keepStrings bool) (Bloom, error) {
+	value, err := response.ReadValue220(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/logsBloom: %w", err)
+		var zero Bloom
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Bloom(value), nil
 }
-func parseValue221(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/miner: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue221(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue221(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/miner: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue222(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/mixHash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue222(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue222(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/mixHash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue223(raw json.RawMessage, keepStrings bool) (BlockNonce, error) {
-	var out BlockNonce
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/nonce: expected a non-null value")
-	}
-	value, err := NewBlockNonce(raw)
+func parseValue223(input jsonsafe.Value, keepStrings bool) (BlockNonce, error) {
+	value, err := response.ReadValue223(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/nonce: %w", err)
+		var zero BlockNonce
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return BlockNonce(value), nil
 }
-func parseValue224(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/number: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue224(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue224(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/number: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue225(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/parentBeaconBlockRoot: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue225(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue225(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/parentBeaconBlockRoot: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue226(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/parentHash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue226(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue226(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/parentHash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue227(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/receiptsRoot: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue227(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue227(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/receiptsRoot: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue228(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/requestsHash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue228(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue228(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/requestsHash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue229(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/sha3Uncles: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue229(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue229(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/sha3Uncles: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue230(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
-	var out Quantity64
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/slotNumber: expected a non-null value")
-	}
-	value, err := NewQuantity64(raw)
+func parseValue230(input jsonsafe.Value, keepStrings bool) (Quantity64, error) {
+	value, err := response.ReadValue230(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/slotNumber: %w", err)
+		var zero Quantity64
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity64(value), nil
 }
-func parseValue231(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/stateRoot: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue231(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue231(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/stateRoot: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue232(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/timestamp: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue232(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue232(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/timestamp: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue233(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/transactionsRoot: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue233(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue233(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/transactionsRoot: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue234(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/withdrawalsRoot: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue234(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue234(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getHeaderByHash.result/oneOf/1/properties/withdrawalsRoot: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue235(raw json.RawMessage, keepStrings bool) (*Header, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue235(input jsonsafe.Value, keepStrings bool) (*Header, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseHeader(raw, keepStrings)
+	value, err := parseHeader(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue236(raw json.RawMessage, keepStrings bool) (*Header, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue236(input jsonsafe.Value, keepStrings bool) (*Header, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseHeader(raw, keepStrings)
+	value, err := parseHeader(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue237(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getLogs.result/anyOf/0/items: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue237(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue237(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getLogs.result/anyOf/0/items: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue238(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
+func parseValue238(input jsonsafe.Value, keepStrings bool) ([]Hash, error) {
 	var out []Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getLogs.result/anyOf/0: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getLogs.result/anyOf/0: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Hash, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue237(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue237(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getLogs.result/anyOf/0[%d]: %w", i, err)
 		}
@@ -3478,19 +2653,15 @@ func parseValue238(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	}
 	return out, nil
 }
-func parseValue239(raw json.RawMessage, keepStrings bool) ([]Log, error) {
+func parseValue239(input jsonsafe.Value, keepStrings bool) ([]Log, error) {
 	var out []Log
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getLogs.result/anyOf/1: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getLogs.result/anyOf/1: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Log, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseLog(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseLog(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getLogs.result/anyOf/1[%d]: %w", i, err)
 		}
@@ -3502,31 +2673,23 @@ func parseValue239(raw json.RawMessage, keepStrings bool) ([]Log, error) {
 	}
 	return out, nil
 }
-func parseValue240(raw json.RawMessage, keepStrings bool) (Data, error) {
-	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getProof.result/properties/accountProof/items: expected a non-null value")
-	}
-	value, err := NewData(raw)
+func parseValue240(input jsonsafe.Value, keepStrings bool) (Data, error) {
+	value, err := response.ReadValue240(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getProof.result/properties/accountProof/items: %w", err)
+		var zero Data
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Data(value), nil
 }
-func parseValue241(raw json.RawMessage, keepStrings bool) ([]Data, error) {
+func parseValue241(input jsonsafe.Value, keepStrings bool) ([]Data, error) {
 	var out []Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getProof.result/properties/accountProof: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getProof.result/properties/accountProof: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Data, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue240(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue240(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getProof.result/properties/accountProof[%d]: %w", i, err)
 		}
@@ -3538,103 +2701,74 @@ func parseValue241(raw json.RawMessage, keepStrings bool) ([]Data, error) {
 	}
 	return out, nil
 }
-func parseValue242(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getProof.result/properties/address: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue242(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue242(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getProof.result/properties/address: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue243(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
-	var out Quantity256
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getProof.result/properties/balance: expected a non-null value")
-	}
-	value, err := NewQuantity256(raw)
+func parseValue243(input jsonsafe.Value, keepStrings bool) (Quantity256, error) {
+	value, err := response.ReadValue243(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getProof.result/properties/balance: %w", err)
+		var zero Quantity256
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity256(value), nil
 }
-func parseValue244(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getProof.result/properties/codeHash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue244(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue244(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getProof.result/properties/codeHash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue245(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
-	var out Quantity64
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getProof.result/properties/nonce: expected a non-null value")
-	}
-	value, err := NewQuantity64(raw)
+func parseValue245(input jsonsafe.Value, keepStrings bool) (Quantity64, error) {
+	value, err := response.ReadValue245(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getProof.result/properties/nonce: %w", err)
+		var zero Quantity64
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity64(value), nil
 }
-func parseValue246(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getProof.result/properties/storageHash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue246(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue246(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getProof.result/properties/storageHash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue247(raw json.RawMessage, keepStrings bool) (StorageKey, error) {
-	var out StorageKey
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getProof.result/properties/storageProof/items/properties/key: expected a non-null value")
-	}
-	value, err := NewStorageKey(raw)
+func parseValue247(input jsonsafe.Value, keepStrings bool) (StorageKey, error) {
+	value, err := response.ReadValue247(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getProof.result/properties/storageProof/items/properties/key: %w", err)
+		var zero StorageKey
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return StorageKey(value), nil
 }
-func parseValue248(raw json.RawMessage, keepStrings bool) (Data, error) {
-	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getProof.result/properties/storageProof/items/properties/proof/items: expected a non-null value")
-	}
-	value, err := NewData(raw)
+func parseValue248(input jsonsafe.Value, keepStrings bool) (Data, error) {
+	value, err := response.ReadValue248(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getProof.result/properties/storageProof/items/properties/proof/items: %w", err)
+		var zero Data
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Data(value), nil
 }
-func parseValue249(raw json.RawMessage, keepStrings bool) ([]Data, error) {
+func parseValue249(input jsonsafe.Value, keepStrings bool) ([]Data, error) {
 	var out []Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getProof.result/properties/storageProof/items/properties/proof: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getProof.result/properties/storageProof/items/properties/proof: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Data, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue248(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue248(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getProof.result/properties/storageProof/items/properties/proof[%d]: %w", i, err)
 		}
@@ -3646,31 +2780,23 @@ func parseValue249(raw json.RawMessage, keepStrings bool) ([]Data, error) {
 	}
 	return out, nil
 }
-func parseValue250(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
-	var out Quantity256
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getProof.result/properties/storageProof/items/properties/value: expected a non-null value")
-	}
-	value, err := NewQuantity256(raw)
+func parseValue250(input jsonsafe.Value, keepStrings bool) (Quantity256, error) {
+	value, err := response.ReadValue250(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getProof.result/properties/storageProof/items/properties/value: %w", err)
+		var zero Quantity256
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity256(value), nil
 }
-func parseValue251(raw json.RawMessage, keepStrings bool) ([]StorageProof, error) {
+func parseValue251(input jsonsafe.Value, keepStrings bool) ([]StorageProof, error) {
 	var out []StorageProof
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getProof.result/properties/storageProof: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getProof.result/properties/storageProof: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]StorageProof, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseStorageProof(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseStorageProof(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getProof.result/properties/storageProof[%d]: %w", i, err)
 		}
@@ -3682,41 +2808,33 @@ func parseValue251(raw json.RawMessage, keepStrings bool) ([]StorageProof, error
 	}
 	return out, nil
 }
-func parseValue252(raw json.RawMessage, keepStrings bool) (Data, error) {
-	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getStorageAt.result: expected a non-null value")
-	}
-	value, err := NewData(raw)
+func parseValue252(input jsonsafe.Value, keepStrings bool) (Data, error) {
+	value, err := response.ReadValue252(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getStorageAt.result: %w", err)
+		var zero Data
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Data(value), nil
 }
-func parseValue253(raw json.RawMessage, keepStrings bool) (*BlockTransaction, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue253(input jsonsafe.Value, keepStrings bool) (*BlockTransaction, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseBlockTransaction(raw, keepStrings)
+	value, err := parseBlockTransaction(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue254(raw json.RawMessage, keepStrings bool) ([]AccessListItem, error) {
+func parseValue254(input jsonsafe.Value, keepStrings bool) ([]AccessListItem, error) {
 	var out []AccessListItem
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/accessList: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/accessList: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]AccessListItem, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseAccessListItem(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseAccessListItem(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/accessList[%d]: %w", i, err)
 		}
@@ -3728,19 +2846,15 @@ func parseValue254(raw json.RawMessage, keepStrings bool) ([]AccessListItem, err
 	}
 	return out, nil
 }
-func parseValue255(raw json.RawMessage, keepStrings bool) ([]AuthorizationTuple, error) {
+func parseValue255(input jsonsafe.Value, keepStrings bool) ([]AuthorizationTuple, error) {
 	var out []AuthorizationTuple
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/authorizationList: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/authorizationList: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]AuthorizationTuple, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseAuthorizationTuple(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseAuthorizationTuple(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/authorizationList[%d]: %w", i, err)
 		}
@@ -3752,305 +2866,234 @@ func parseValue255(raw json.RawMessage, keepStrings bool) ([]AuthorizationTuple,
 	}
 	return out, nil
 }
-func parseValue256(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/chainId: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue256(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue256(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/chainId: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue257(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/gas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue257(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue257(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/gas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue258(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/gasPrice: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue258(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue258(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/gasPrice: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue259(raw json.RawMessage, keepStrings bool) (Data, error) {
-	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/input: expected a non-null value")
-	}
-	value, err := NewData(raw)
+func parseValue259(input jsonsafe.Value, keepStrings bool) (Data, error) {
+	value, err := response.ReadValue259(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/input: %w", err)
+		var zero Data
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Data(value), nil
 }
-func parseValue260(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/maxFeePerGas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue260(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue260(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/maxFeePerGas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue261(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/maxPriorityFeePerGas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue261(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue261(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/maxPriorityFeePerGas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue262(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/nonce: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue262(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue262(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/nonce: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue263(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/r: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue263(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue263(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/r: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue264(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/s: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue264(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue264(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/s: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue265(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/to: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue265(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue265(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/to: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
 
 var parseValue266Pattern = regexp.MustCompile("^0x4$")
 
-func parseValue266(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/type: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue266(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue266(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/type: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	if !parseValue266Pattern.MatchString(string(out)) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/type: does not match official pattern")
-	}
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue267(raw json.RawMessage, keepStrings bool) (HexByte, error) {
-	var out HexByte
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/v: expected a non-null value")
-	}
-	value, err := parseHexByte(raw, keepStrings)
+func parseValue267(input jsonsafe.Value, keepStrings bool) (HexByte, error) {
+	value, err := response.ReadValue267(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/v: %w", err)
+		var zero HexByte
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	return HexByte(value), nil
 }
-func parseValue268(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/value: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue268(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue268(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/value: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue269(raw json.RawMessage, keepStrings bool) (HexByte, error) {
-	var out HexByte
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/yParity: expected a non-null value")
-	}
-	value, err := parseHexByte(raw, keepStrings)
+func parseValue269(input jsonsafe.Value, keepStrings bool) (HexByte, error) {
+	value, err := response.ReadValue269(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/yParity: %w", err)
+		var zero HexByte
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	return HexByte(value), nil
 }
-func parseValue270(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/blockHash/oneOf/1: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue270(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue270(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/blockHash/oneOf/1: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue271(raw json.RawMessage, keepStrings bool) (*Hash, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue271(input jsonsafe.Value, keepStrings bool) (*Hash, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue270(raw, keepStrings)
+	value, err := parseValue270(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue272(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/blockNumber/oneOf/1: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue272(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue272(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/blockNumber/oneOf/1: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue273(raw json.RawMessage, keepStrings bool) (*Quantity, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue273(input jsonsafe.Value, keepStrings bool) (*Quantity, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue272(raw, keepStrings)
+	value, err := parseValue272(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue274(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/blockTimestamp/oneOf/1: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue274(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue274(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/blockTimestamp/oneOf/1: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue275(raw json.RawMessage, keepStrings bool) (*Quantity, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue275(input jsonsafe.Value, keepStrings bool) (*Quantity, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue274(raw, keepStrings)
+	value, err := parseValue274(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue276(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/from: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue276(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue276(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/from: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue277(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/hash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue277(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue277(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/hash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue278(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/transactionIndex/oneOf/1: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue278(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue278(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/transactionIndex/oneOf/1: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue279(raw json.RawMessage, keepStrings bool) (*Quantity, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue279(input jsonsafe.Value, keepStrings bool) (*Quantity, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue278(raw, keepStrings)
+	value, err := parseValue278(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue280(raw json.RawMessage, keepStrings bool) ([]AccessListItem, error) {
+func parseValue280(input jsonsafe.Value, keepStrings bool) ([]AccessListItem, error) {
 	var out []AccessListItem
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/accessList: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/accessList: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]AccessListItem, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseAccessListItem(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseAccessListItem(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/accessList[%d]: %w", i, err)
 		}
@@ -4062,31 +3105,23 @@ func parseValue280(raw json.RawMessage, keepStrings bool) ([]AccessListItem, err
 	}
 	return out, nil
 }
-func parseValue281(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/blobVersionedHashes/items: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue281(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue281(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/blobVersionedHashes/items: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue282(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
+func parseValue282(input jsonsafe.Value, keepStrings bool) ([]Hash, error) {
 	var out []Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/blobVersionedHashes: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/blobVersionedHashes: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Hash, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue281(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue281(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/blobVersionedHashes[%d]: %w", i, err)
 		}
@@ -4098,317 +3133,242 @@ func parseValue282(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	}
 	return out, nil
 }
-func parseValue283(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/chainId: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue283(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue283(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/chainId: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue284(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/gas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue284(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue284(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/gas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue285(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/gasPrice: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue285(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue285(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/gasPrice: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue286(raw json.RawMessage, keepStrings bool) (Data, error) {
-	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/input: expected a non-null value")
-	}
-	value, err := NewData(raw)
+func parseValue286(input jsonsafe.Value, keepStrings bool) (Data, error) {
+	value, err := response.ReadValue286(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/input: %w", err)
+		var zero Data
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Data(value), nil
 }
-func parseValue287(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/maxFeePerBlobGas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue287(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue287(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/maxFeePerBlobGas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue288(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/maxFeePerGas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue288(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue288(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/maxFeePerGas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue289(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/maxPriorityFeePerGas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue289(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue289(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/maxPriorityFeePerGas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue290(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/nonce: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue290(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue290(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/nonce: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue291(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/r: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue291(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue291(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/r: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue292(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/s: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue292(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue292(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/s: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue293(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/to: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue293(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue293(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/to: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
 
 var parseValue294Pattern = regexp.MustCompile("^0x3$")
 
-func parseValue294(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/type: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue294(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue294(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/type: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	if !parseValue294Pattern.MatchString(string(out)) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/type: does not match official pattern")
-	}
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue295(raw json.RawMessage, keepStrings bool) (HexByte, error) {
-	var out HexByte
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/v: expected a non-null value")
-	}
-	value, err := parseHexByte(raw, keepStrings)
+func parseValue295(input jsonsafe.Value, keepStrings bool) (HexByte, error) {
+	value, err := response.ReadValue295(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/v: %w", err)
+		var zero HexByte
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	return HexByte(value), nil
 }
-func parseValue296(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/value: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue296(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue296(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/value: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue297(raw json.RawMessage, keepStrings bool) (HexByte, error) {
-	var out HexByte
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/yParity: expected a non-null value")
-	}
-	value, err := parseHexByte(raw, keepStrings)
+func parseValue297(input jsonsafe.Value, keepStrings bool) (HexByte, error) {
+	value, err := response.ReadValue297(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/yParity: %w", err)
+		var zero HexByte
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	return HexByte(value), nil
 }
-func parseValue298(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/blockHash/oneOf/1: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue298(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue298(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/blockHash/oneOf/1: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue299(raw json.RawMessage, keepStrings bool) (*Hash, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue299(input jsonsafe.Value, keepStrings bool) (*Hash, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue298(raw, keepStrings)
+	value, err := parseValue298(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue300(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/blockNumber/oneOf/1: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue300(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue300(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/blockNumber/oneOf/1: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue301(raw json.RawMessage, keepStrings bool) (*Quantity, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue301(input jsonsafe.Value, keepStrings bool) (*Quantity, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue300(raw, keepStrings)
+	value, err := parseValue300(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue302(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/blockTimestamp/oneOf/1: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue302(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue302(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/blockTimestamp/oneOf/1: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue303(raw json.RawMessage, keepStrings bool) (*Quantity, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue303(input jsonsafe.Value, keepStrings bool) (*Quantity, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue302(raw, keepStrings)
+	value, err := parseValue302(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue304(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/from: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue304(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue304(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/from: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue305(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/hash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue305(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue305(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/hash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue306(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/transactionIndex/oneOf/1: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue306(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue306(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/transactionIndex/oneOf/1: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue307(raw json.RawMessage, keepStrings bool) (*Quantity, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue307(input jsonsafe.Value, keepStrings bool) (*Quantity, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue306(raw, keepStrings)
+	value, err := parseValue306(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue308(raw json.RawMessage, keepStrings bool) ([]AccessListItem, error) {
+func parseValue308(input jsonsafe.Value, keepStrings bool) ([]AccessListItem, error) {
 	var out []AccessListItem
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/accessList: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/accessList: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]AccessListItem, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseAccessListItem(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseAccessListItem(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/accessList[%d]: %w", i, err)
 		}
@@ -4420,131 +3380,94 @@ func parseValue308(raw json.RawMessage, keepStrings bool) ([]AccessListItem, err
 	}
 	return out, nil
 }
-func parseValue309(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/chainId: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue309(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue309(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/chainId: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue310(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/gas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue310(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue310(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/gas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue311(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/gasPrice: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue311(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue311(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/gasPrice: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue312(raw json.RawMessage, keepStrings bool) (Data, error) {
-	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/input: expected a non-null value")
-	}
-	value, err := NewData(raw)
+func parseValue312(input jsonsafe.Value, keepStrings bool) (Data, error) {
+	value, err := response.ReadValue312(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/input: %w", err)
+		var zero Data
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Data(value), nil
 }
-func parseValue313(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/maxFeePerGas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue313(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue313(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/maxFeePerGas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue314(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/maxPriorityFeePerGas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue314(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue314(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/maxPriorityFeePerGas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue315(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/nonce: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue315(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue315(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/nonce: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue316(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/r: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue316(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue316(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/r: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue317(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/s: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue317(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue317(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/s: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue318(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/to/oneOf/1: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue318(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue318(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/to/oneOf/1: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue319(raw json.RawMessage, keepStrings bool) (*Address, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue319(input jsonsafe.Value, keepStrings bool) (*Address, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue318(raw, keepStrings)
+	value, err := parseValue318(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
@@ -4553,182 +3476,148 @@ func parseValue319(raw json.RawMessage, keepStrings bool) (*Address, error) {
 
 var parseValue320Pattern = regexp.MustCompile("^0x2$")
 
-func parseValue320(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/type: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue320(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue320(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/type: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	if !parseValue320Pattern.MatchString(string(out)) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/type: does not match official pattern")
-	}
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue321(raw json.RawMessage, keepStrings bool) (HexByte, error) {
-	var out HexByte
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/v: expected a non-null value")
-	}
-	value, err := parseHexByte(raw, keepStrings)
+func parseValue321(input jsonsafe.Value, keepStrings bool) (HexByte, error) {
+	value, err := response.ReadValue321(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/v: %w", err)
+		var zero HexByte
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	return HexByte(value), nil
 }
-func parseValue322(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/value: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue322(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue322(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/value: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue323(raw json.RawMessage, keepStrings bool) (HexByte, error) {
-	var out HexByte
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/yParity: expected a non-null value")
-	}
-	value, err := parseHexByte(raw, keepStrings)
+func parseValue323(input jsonsafe.Value, keepStrings bool) (HexByte, error) {
+	value, err := response.ReadValue323(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/yParity: %w", err)
+		var zero HexByte
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	return HexByte(value), nil
 }
-func parseValue324(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/blockHash/oneOf/1: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue324(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue324(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/blockHash/oneOf/1: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue325(raw json.RawMessage, keepStrings bool) (*Hash, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue325(input jsonsafe.Value, keepStrings bool) (*Hash, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue324(raw, keepStrings)
+	value, err := parseValue324(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue326(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/blockNumber/oneOf/1: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue326(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue326(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/blockNumber/oneOf/1: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue327(raw json.RawMessage, keepStrings bool) (*Quantity, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue327(input jsonsafe.Value, keepStrings bool) (*Quantity, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue326(raw, keepStrings)
+	value, err := parseValue326(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue328(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/blockTimestamp/oneOf/1: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue328(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue328(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/blockTimestamp/oneOf/1: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue329(raw json.RawMessage, keepStrings bool) (*Quantity, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue329(input jsonsafe.Value, keepStrings bool) (*Quantity, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue328(raw, keepStrings)
+	value, err := parseValue328(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue330(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/from: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue330(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue330(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/from: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue331(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/hash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue331(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue331(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/hash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue332(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/transactionIndex/oneOf/1: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue332(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue332(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/transactionIndex/oneOf/1: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue333(raw json.RawMessage, keepStrings bool) (*Quantity, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue333(input jsonsafe.Value, keepStrings bool) (*Quantity, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue332(raw, keepStrings)
+	value, err := parseValue332(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue334(raw json.RawMessage, keepStrings bool) ([]AccessListItem, error) {
+func parseValue334(input jsonsafe.Value, keepStrings bool) ([]AccessListItem, error) {
 	var out []AccessListItem
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/accessList: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/accessList: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]AccessListItem, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseAccessListItem(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseAccessListItem(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/accessList[%d]: %w", i, err)
 		}
@@ -4740,107 +3629,78 @@ func parseValue334(raw json.RawMessage, keepStrings bool) ([]AccessListItem, err
 	}
 	return out, nil
 }
-func parseValue335(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/chainId: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue335(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue335(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/chainId: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue336(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/gas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue336(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue336(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/gas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue337(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/gasPrice: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue337(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue337(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/gasPrice: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue338(raw json.RawMessage, keepStrings bool) (Data, error) {
-	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/input: expected a non-null value")
-	}
-	value, err := NewData(raw)
+func parseValue338(input jsonsafe.Value, keepStrings bool) (Data, error) {
+	value, err := response.ReadValue338(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/input: %w", err)
+		var zero Data
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Data(value), nil
 }
-func parseValue339(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/nonce: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue339(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue339(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/nonce: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue340(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/r: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue340(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue340(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/r: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue341(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/s: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue341(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue341(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/s: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue342(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/to/oneOf/1: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue342(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue342(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/to/oneOf/1: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue343(raw json.RawMessage, keepStrings bool) (*Address, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue343(input jsonsafe.Value, keepStrings bool) (*Address, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue342(raw, keepStrings)
+	value, err := parseValue342(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
@@ -4849,270 +3709,211 @@ func parseValue343(raw json.RawMessage, keepStrings bool) (*Address, error) {
 
 var parseValue344Pattern = regexp.MustCompile("^0x1$")
 
-func parseValue344(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/type: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue344(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue344(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/type: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	if !parseValue344Pattern.MatchString(string(out)) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/type: does not match official pattern")
-	}
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue345(raw json.RawMessage, keepStrings bool) (HexByte, error) {
-	var out HexByte
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/v: expected a non-null value")
-	}
-	value, err := parseHexByte(raw, keepStrings)
+func parseValue345(input jsonsafe.Value, keepStrings bool) (HexByte, error) {
+	value, err := response.ReadValue345(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/v: %w", err)
+		var zero HexByte
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	return HexByte(value), nil
 }
-func parseValue346(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/value: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue346(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue346(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/value: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue347(raw json.RawMessage, keepStrings bool) (HexByte, error) {
-	var out HexByte
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/yParity: expected a non-null value")
-	}
-	value, err := parseHexByte(raw, keepStrings)
+func parseValue347(input jsonsafe.Value, keepStrings bool) (HexByte, error) {
+	value, err := response.ReadValue347(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/yParity: %w", err)
+		var zero HexByte
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	return HexByte(value), nil
 }
-func parseValue348(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/blockHash/oneOf/1: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue348(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue348(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/blockHash/oneOf/1: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue349(raw json.RawMessage, keepStrings bool) (*Hash, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue349(input jsonsafe.Value, keepStrings bool) (*Hash, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue348(raw, keepStrings)
+	value, err := parseValue348(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue350(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/blockNumber/oneOf/1: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue350(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue350(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/blockNumber/oneOf/1: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue351(raw json.RawMessage, keepStrings bool) (*Quantity, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue351(input jsonsafe.Value, keepStrings bool) (*Quantity, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue350(raw, keepStrings)
+	value, err := parseValue350(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue352(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/blockTimestamp/oneOf/1: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue352(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue352(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/blockTimestamp/oneOf/1: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue353(raw json.RawMessage, keepStrings bool) (*Quantity, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue353(input jsonsafe.Value, keepStrings bool) (*Quantity, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue352(raw, keepStrings)
+	value, err := parseValue352(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue354(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/from: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue354(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue354(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/from: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue355(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/hash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue355(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue355(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/hash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue356(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/transactionIndex/oneOf/1: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue356(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue356(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/transactionIndex/oneOf/1: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue357(raw json.RawMessage, keepStrings bool) (*Quantity, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue357(input jsonsafe.Value, keepStrings bool) (*Quantity, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue356(raw, keepStrings)
+	value, err := parseValue356(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue358(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/chainId: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue358(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue358(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/chainId: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue359(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/gas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue359(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue359(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/gas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue360(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/gasPrice: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue360(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue360(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/gasPrice: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue361(raw json.RawMessage, keepStrings bool) (Data, error) {
-	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/input: expected a non-null value")
-	}
-	value, err := NewData(raw)
+func parseValue361(input jsonsafe.Value, keepStrings bool) (Data, error) {
+	value, err := response.ReadValue361(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/input: %w", err)
+		var zero Data
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Data(value), nil
 }
-func parseValue362(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/nonce: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue362(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue362(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/nonce: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue363(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/r: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue363(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue363(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/r: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue364(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/s: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue364(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue364(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/s: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue365(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/to/oneOf/1: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue365(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue365(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/to/oneOf/1: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue366(raw json.RawMessage, keepStrings bool) (*Address, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue366(input jsonsafe.Value, keepStrings bool) (*Address, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue365(raw, keepStrings)
+	value, err := parseValue365(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
@@ -5121,388 +3922,276 @@ func parseValue366(raw json.RawMessage, keepStrings bool) (*Address, error) {
 
 var parseValue367Pattern = regexp.MustCompile("^0x0$")
 
-func parseValue367(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/type: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue367(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue367(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/type: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	if !parseValue367Pattern.MatchString(string(out)) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/type: does not match official pattern")
-	}
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue368(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/v: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue368(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue368(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/v: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue369(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/value: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue369(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue369(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/value: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue370(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/blockHash/oneOf/1: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue370(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue370(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/blockHash/oneOf/1: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue371(raw json.RawMessage, keepStrings bool) (*Hash, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue371(input jsonsafe.Value, keepStrings bool) (*Hash, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue370(raw, keepStrings)
+	value, err := parseValue370(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue372(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/blockNumber/oneOf/1: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue372(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue372(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/blockNumber/oneOf/1: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue373(raw json.RawMessage, keepStrings bool) (*Quantity, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue373(input jsonsafe.Value, keepStrings bool) (*Quantity, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue372(raw, keepStrings)
+	value, err := parseValue372(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue374(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/blockTimestamp/oneOf/1: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue374(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue374(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/blockTimestamp/oneOf/1: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue375(raw json.RawMessage, keepStrings bool) (*Quantity, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue375(input jsonsafe.Value, keepStrings bool) (*Quantity, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue374(raw, keepStrings)
+	value, err := parseValue374(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue376(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/from: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue376(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue376(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/from: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue377(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/hash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue377(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue377(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/hash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue378(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/transactionIndex/oneOf/1: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue378(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue378(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/4/properties/transactionIndex/oneOf/1: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue379(raw json.RawMessage, keepStrings bool) (*Quantity, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue379(input jsonsafe.Value, keepStrings bool) (*Quantity, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue378(raw, keepStrings)
+	value, err := parseValue378(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue380(raw json.RawMessage, keepStrings bool) (*Transaction, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue380(input jsonsafe.Value, keepStrings bool) (*Transaction, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseTransaction(raw, keepStrings)
+	value, err := parseTransaction(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue381(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_getTransactionCount.result: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue381(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue381(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_getTransactionCount.result: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue382(raw json.RawMessage, keepStrings bool) (*Receipt, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue382(input jsonsafe.Value, keepStrings bool) (*Receipt, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseReceipt(raw, keepStrings)
+	value, err := parseReceipt(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue383(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_maxPriorityFeePerGas.result: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue383(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue383(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_maxPriorityFeePerGas.result: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue384(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_sendRawTransaction.result: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue384(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue384(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_sendRawTransaction.result: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue385(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/baseFeePerGas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue385(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue385(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/baseFeePerGas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue386(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/blobGasUsed: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue386(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue386(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/blobGasUsed: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue387(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/blockAccessListHash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue387(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue387(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/blockAccessListHash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue388(raw json.RawMessage, keepStrings bool) (int, error) {
-	var out int
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/0/properties/error/oneOf/0/properties/code: expected a non-null value")
-	}
-	number, err := codec.CanonicalNumber(raw)
+func parseValue388(input jsonsafe.Value, keepStrings bool) (int, error) {
+	value, err := response.ReadValue388(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/0/properties/error/oneOf/0/properties/code: %w", err)
+		var zero int
+		return zero, err
 	}
-	if codec.CompareNumbers(number, json.Number("3")) != 0 {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/0/properties/error/oneOf/0/properties/code: expected constant")
-	}
-	out = 3
-	return out, nil
+	return value, nil
 }
 
 var parseValue389Pattern = regexp.MustCompile("^execution reverted.*")
 
-func parseValue389(raw json.RawMessage, keepStrings bool) (Text, error) {
-	var out Text
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/0/properties/error/oneOf/0/properties/message: expected a non-null value")
-	}
-	value, err := NewText(raw)
+func parseValue389(input jsonsafe.Value, keepStrings bool) (Text, error) {
+	value, err := response.ReadValue389(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/0/properties/error/oneOf/0/properties/message: %w", err)
+		var zero Text
+		return zero, err
 	}
-	out = value
-	if !parseValue389Pattern.MatchString(string(out)) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/0/properties/error/oneOf/0/properties/message: does not match official pattern")
-	}
-	return out, nil
+	return Text(value), nil
 }
-func parseValue390(raw json.RawMessage, keepStrings bool) (int, error) {
-	var out int
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/0/properties/error/oneOf/1/properties/code: expected a non-null value")
-	}
-	number, err := codec.CanonicalNumber(raw)
+func parseValue390(input jsonsafe.Value, keepStrings bool) (int, error) {
+	value, err := response.ReadValue390(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/0/properties/error/oneOf/1/properties/code: %w", err)
+		var zero int
+		return zero, err
 	}
-	if codec.CompareNumbers(number, json.Number("-32015")) != 0 {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/0/properties/error/oneOf/1/properties/code: expected constant")
-	}
-	out = -32015
-	return out, nil
+	return value, nil
 }
-func parseValue391(raw json.RawMessage, keepStrings bool) (Text, error) {
-	var out Text
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/0/properties/error/oneOf/1/properties/message: expected a non-null value")
-	}
-	value, err := NewText(raw)
+func parseValue391(input jsonsafe.Value, keepStrings bool) (Text, error) {
+	value, err := response.ReadValue391(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/0/properties/error/oneOf/1/properties/message: %w", err)
+		var zero Text
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Text(value), nil
 }
-func parseValue392(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
-	var out Quantity64
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/0/properties/gasUsed: expected a non-null value")
-	}
-	value, err := NewQuantity64(raw)
+func parseValue392(input jsonsafe.Value, keepStrings bool) (Quantity64, error) {
+	value, err := response.ReadValue392(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/0/properties/gasUsed: %w", err)
+		var zero Quantity64
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity64(value), nil
 }
-func parseValue393(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
-	var out Quantity64
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/0/properties/maxUsedGas: expected a non-null value")
-	}
-	value, err := NewQuantity64(raw)
+func parseValue393(input jsonsafe.Value, keepStrings bool) (Quantity64, error) {
+	value, err := response.ReadValue393(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/0/properties/maxUsedGas: %w", err)
+		var zero Quantity64
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity64(value), nil
 }
-func parseValue394(raw json.RawMessage, keepStrings bool) (Data, error) {
-	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/0/properties/returnData: expected a non-null value")
-	}
-	value, err := NewData(raw)
+func parseValue394(input jsonsafe.Value, keepStrings bool) (Data, error) {
+	value, err := response.ReadValue394(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/0/properties/returnData: %w", err)
+		var zero Data
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Data(value), nil
 }
 
 var parseValue395Pattern = regexp.MustCompile("^0x0$")
 
-func parseValue395(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/0/properties/status: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue395(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue395(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/0/properties/status: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	if !parseValue395Pattern.MatchString(string(out)) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/0/properties/status: does not match official pattern")
-	}
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue396(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
-	var out Quantity64
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/1/properties/gasUsed: expected a non-null value")
-	}
-	value, err := NewQuantity64(raw)
+func parseValue396(input jsonsafe.Value, keepStrings bool) (Quantity64, error) {
+	value, err := response.ReadValue396(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/1/properties/gasUsed: %w", err)
+		var zero Quantity64
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity64(value), nil
 }
-func parseValue397(raw json.RawMessage, keepStrings bool) ([]Log, error) {
+func parseValue397(input jsonsafe.Value, keepStrings bool) ([]Log, error) {
 	var out []Log
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/1/properties/logs: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/1/properties/logs: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Log, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseLog(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseLog(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/1/properties/logs[%d]: %w", i, err)
 		}
@@ -5514,61 +4203,42 @@ func parseValue397(raw json.RawMessage, keepStrings bool) ([]Log, error) {
 	}
 	return out, nil
 }
-func parseValue398(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
-	var out Quantity64
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/1/properties/maxUsedGas: expected a non-null value")
-	}
-	value, err := NewQuantity64(raw)
+func parseValue398(input jsonsafe.Value, keepStrings bool) (Quantity64, error) {
+	value, err := response.ReadValue398(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/1/properties/maxUsedGas: %w", err)
+		var zero Quantity64
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity64(value), nil
 }
-func parseValue399(raw json.RawMessage, keepStrings bool) (Data, error) {
-	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/1/properties/returnData: expected a non-null value")
-	}
-	value, err := NewData(raw)
+func parseValue399(input jsonsafe.Value, keepStrings bool) (Data, error) {
+	value, err := response.ReadValue399(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/1/properties/returnData: %w", err)
+		var zero Data
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Data(value), nil
 }
 
 var parseValue400Pattern = regexp.MustCompile("^0x1$")
 
-func parseValue400(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/1/properties/status: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue400(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue400(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/1/properties/status: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	if !parseValue400Pattern.MatchString(string(out)) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/1/properties/status: does not match official pattern")
-	}
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue401(raw json.RawMessage, keepStrings bool) ([]SimulateCallResult, error) {
+func parseValue401(input jsonsafe.Value, keepStrings bool) ([]SimulateCallResult, error) {
 	var out []SimulateCallResult
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]SimulateCallResult, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseSimulateCallResult(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseSimulateCallResult(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_simulateV1.result/items/properties/calls[%d]: %w", i, err)
 		}
@@ -5580,283 +4250,194 @@ func parseValue401(raw json.RawMessage, keepStrings bool) ([]SimulateCallResult,
 	}
 	return out, nil
 }
-func parseValue402(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/difficulty: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue402(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue402(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/difficulty: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue403(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/excessBlobGas: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue403(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue403(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/excessBlobGas: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue404(raw json.RawMessage, keepStrings bool) (Data, error) {
-	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/extraData: expected a non-null value")
-	}
-	value, err := NewData(raw)
+func parseValue404(input jsonsafe.Value, keepStrings bool) (Data, error) {
+	value, err := response.ReadValue404(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/extraData: %w", err)
+		var zero Data
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Data(value), nil
 }
-func parseValue405(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/gasLimit: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue405(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue405(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/gasLimit: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue406(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/gasUsed: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue406(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue406(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/gasUsed: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue407(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/hash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue407(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue407(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/hash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue408(raw json.RawMessage, keepStrings bool) (Bloom, error) {
-	var out Bloom
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/logsBloom: expected a non-null value")
-	}
-	value, err := NewBloom(raw)
+func parseValue408(input jsonsafe.Value, keepStrings bool) (Bloom, error) {
+	value, err := response.ReadValue408(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/logsBloom: %w", err)
+		var zero Bloom
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Bloom(value), nil
 }
-func parseValue409(raw json.RawMessage, keepStrings bool) (Address, error) {
-	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/miner: expected a non-null value")
-	}
-	value, err := parseAddress(raw, keepStrings)
+func parseValue409(input jsonsafe.Value, keepStrings bool) (Address, error) {
+	value, err := response.ReadValue409(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/miner: %w", err)
+		var zero Address
+		return zero, err
 	}
-	out = value
-	return out, nil
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	return Address(value), nil
 }
-func parseValue410(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/mixHash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue410(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue410(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/mixHash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue411(raw json.RawMessage, keepStrings bool) (BlockNonce, error) {
-	var out BlockNonce
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/nonce: expected a non-null value")
-	}
-	value, err := NewBlockNonce(raw)
+func parseValue411(input jsonsafe.Value, keepStrings bool) (BlockNonce, error) {
+	value, err := response.ReadValue411(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/nonce: %w", err)
+		var zero BlockNonce
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return BlockNonce(value), nil
 }
-func parseValue412(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/number: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue412(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue412(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/number: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue413(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/parentBeaconBlockRoot: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue413(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue413(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/parentBeaconBlockRoot: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue414(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/parentHash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue414(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue414(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/parentHash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue415(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/receiptsRoot: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue415(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue415(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/receiptsRoot: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue416(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/requestsHash: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue416(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue416(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/requestsHash: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue417(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/sha3Uncles: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue417(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue417(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/sha3Uncles: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue418(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/size: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue418(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue418(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/size: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue419(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
-	var out Quantity64
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/slotNumber: expected a non-null value")
-	}
-	value, err := NewQuantity64(raw)
+func parseValue419(input jsonsafe.Value, keepStrings bool) (Quantity64, error) {
+	value, err := response.ReadValue419(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/slotNumber: %w", err)
+		var zero Quantity64
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity64(value), nil
 }
-func parseValue420(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/stateRoot: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue420(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue420(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/stateRoot: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue421(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/timestamp: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue421(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue421(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/timestamp: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue422(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/transactionsRoot: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue422(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue422(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/transactionsRoot: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue423(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/uncles/items: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue423(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue423(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/uncles/items: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue424(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
+func parseValue424(input jsonsafe.Value, keepStrings bool) ([]Hash, error) {
 	var out []Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.result/items/properties/uncles: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/uncles: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Hash, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue423(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue423(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_simulateV1.result/items/properties/uncles[%d]: %w", i, err)
 		}
@@ -5868,19 +4449,15 @@ func parseValue424(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	}
 	return out, nil
 }
-func parseValue425(raw json.RawMessage, keepStrings bool) ([]Withdrawal, error) {
+func parseValue425(input jsonsafe.Value, keepStrings bool) ([]Withdrawal, error) {
 	var out []Withdrawal
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.result/items/properties/withdrawals: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/withdrawals: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Withdrawal, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseWithdrawal(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseWithdrawal(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_simulateV1.result/items/properties/withdrawals[%d]: %w", i, err)
 		}
@@ -5892,31 +4469,23 @@ func parseValue425(raw json.RawMessage, keepStrings bool) ([]Withdrawal, error) 
 	}
 	return out, nil
 }
-func parseValue426(raw json.RawMessage, keepStrings bool) (Hash, error) {
-	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/withdrawalsRoot: expected a non-null value")
-	}
-	value, err := NewHash(raw)
+func parseValue426(input jsonsafe.Value, keepStrings bool) (Hash, error) {
+	value, err := response.ReadValue426(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result/items/properties/withdrawalsRoot: %w", err)
+		var zero Hash
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Hash(value), nil
 }
-func parseValue427(raw json.RawMessage, keepStrings bool) ([]SimulateBlock, error) {
+func parseValue427(input jsonsafe.Value, keepStrings bool) ([]SimulateBlock, error) {
 	var out []SimulateBlock
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.result: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.result: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]SimulateBlock, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseSimulateBlock(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseSimulateBlock(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_simulateV1.result[%d]: %w", i, err)
 		}
@@ -5928,91 +4497,68 @@ func parseValue427(raw json.RawMessage, keepStrings bool) ([]SimulateBlock, erro
 	}
 	return out, nil
 }
-func parseValue428(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_syncing.result/oneOf/0/properties/currentBlock: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue428(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue428(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_syncing.result/oneOf/0/properties/currentBlock: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue429(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_syncing.result/oneOf/0/properties/highestBlock: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue429(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue429(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_syncing.result/oneOf/0/properties/highestBlock: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue430(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_syncing.result/oneOf/0/properties/startingBlock: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue430(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue430(input)
 	if err != nil {
-		return out, fmt.Errorf("eth_syncing.result/oneOf/0/properties/startingBlock: %w", err)
+		var zero Quantity
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return Quantity(value), nil
 }
-func parseValue431(raw json.RawMessage, keepStrings bool) (bool, error) {
-	var out bool
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("eth_syncing.result/oneOf/1: expected a non-null value")
-	}
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return out, fmt.Errorf("eth_syncing.result/oneOf/1: %w", err)
-	}
-	return out, nil
-}
-func parseValue432(raw json.RawMessage, keepStrings bool) (bool, error) {
-	var out bool
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("net_listening.result: expected a non-null value")
-	}
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return out, fmt.Errorf("net_listening.result: %w", err)
-	}
-	return out, nil
-}
-func parseValue433(raw json.RawMessage, keepStrings bool) (Quantity, error) {
-	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("net_peerCount.result: expected a non-null value")
-	}
-	value, err := NewQuantity(raw)
+func parseValue431(input jsonsafe.Value, keepStrings bool) (bool, error) {
+	value, err := response.ReadValue431(input)
 	if err != nil {
-		return out, fmt.Errorf("net_peerCount.result: %w", err)
+		var zero bool
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return value, nil
 }
-func parseValue434(raw json.RawMessage, keepStrings bool) (DecimalString, error) {
-	var out DecimalString
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
-		return out, fmt.Errorf("net_version.result: expected a non-null value")
-	}
-	value, err := NewDecimalString(raw)
+func parseValue432(input jsonsafe.Value, keepStrings bool) (bool, error) {
+	value, err := response.ReadValue432(input)
 	if err != nil {
-		return out, fmt.Errorf("net_version.result: %w", err)
+		var zero bool
+		return zero, err
 	}
-	out = value
-	return out, nil
+	return value, nil
 }
-func parseValue435(raw json.RawMessage, keepStrings bool) (Address, error) {
+func parseValue433(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
+	value, err := response.ReadValue433(input)
+	if err != nil {
+		var zero Quantity
+		return zero, err
+	}
+	return Quantity(value), nil
+}
+func parseValue434(input jsonsafe.Value, keepStrings bool) (DecimalString, error) {
+	value, err := response.ReadValue434(input)
+	if err != nil {
+		var zero DecimalString
+		return zero, err
+	}
+	return DecimalString(value), nil
+}
+func parseValue435(input jsonsafe.Value, keepStrings bool) (Address, error) {
 	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/accessList/items/properties/address: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := parseAddress(raw, keepStrings)
 	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/accessList/items/properties/address: %w", err)
@@ -6020,11 +4566,12 @@ func parseValue435(raw json.RawMessage, keepStrings bool) (Address, error) {
 	out = value
 	return out, nil
 }
-func parseValue436(raw json.RawMessage, keepStrings bool) (Hash, error) {
+func parseValue436(input jsonsafe.Value, keepStrings bool) (Hash, error) {
 	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/accessList/items/properties/storageKeys/items: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewHash(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/accessList/items/properties/storageKeys/items: %w", err)
@@ -6032,19 +4579,15 @@ func parseValue436(raw json.RawMessage, keepStrings bool) (Hash, error) {
 	out = value
 	return out, nil
 }
-func parseValue437(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
+func parseValue437(input jsonsafe.Value, keepStrings bool) ([]Hash, error) {
 	var out []Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/accessList/items/properties/storageKeys: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_call.params[0]/properties/accessList/items/properties/storageKeys: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Hash, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue436(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue436(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_call.params[0]/properties/accessList/items/properties/storageKeys[%d]: %w", i, err)
 		}
@@ -6056,19 +4599,15 @@ func parseValue437(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	}
 	return out, nil
 }
-func parseValue438(raw json.RawMessage, keepStrings bool) ([]SimulateAccessListItem, error) {
+func parseValue438(input jsonsafe.Value, keepStrings bool) ([]SimulateAccessListItem, error) {
 	var out []SimulateAccessListItem
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/accessList: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_call.params[0]/properties/accessList: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]SimulateAccessListItem, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseSimulateAccessListItem(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseSimulateAccessListItem(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_call.params[0]/properties/accessList[%d]: %w", i, err)
 		}
@@ -6080,11 +4619,12 @@ func parseValue438(raw json.RawMessage, keepStrings bool) ([]SimulateAccessListI
 	}
 	return out, nil
 }
-func parseValue439(raw json.RawMessage, keepStrings bool) (Address, error) {
+func parseValue439(input jsonsafe.Value, keepStrings bool) (Address, error) {
 	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/authorizationList/items/properties/address: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := parseAddress(raw, keepStrings)
 	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/authorizationList/items/properties/address: %w", err)
@@ -6092,11 +4632,12 @@ func parseValue439(raw json.RawMessage, keepStrings bool) (Address, error) {
 	out = value
 	return out, nil
 }
-func parseValue440(raw json.RawMessage, keepStrings bool) (Quantity, error) {
+func parseValue440(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/authorizationList/items/properties/chainId: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/authorizationList/items/properties/chainId: %w", err)
@@ -6104,11 +4645,12 @@ func parseValue440(raw json.RawMessage, keepStrings bool) (Quantity, error) {
 	out = value
 	return out, nil
 }
-func parseValue441(raw json.RawMessage, keepStrings bool) (Quantity, error) {
+func parseValue441(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/authorizationList/items/properties/nonce: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/authorizationList/items/properties/nonce: %w", err)
@@ -6116,11 +4658,12 @@ func parseValue441(raw json.RawMessage, keepStrings bool) (Quantity, error) {
 	out = value
 	return out, nil
 }
-func parseValue442(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
+func parseValue442(input jsonsafe.Value, keepStrings bool) (Quantity256, error) {
 	var out Quantity256
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/authorizationList/items/properties/r: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity256(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/authorizationList/items/properties/r: %w", err)
@@ -6128,11 +4671,12 @@ func parseValue442(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
 	out = value
 	return out, nil
 }
-func parseValue443(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
+func parseValue443(input jsonsafe.Value, keepStrings bool) (Quantity256, error) {
 	var out Quantity256
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/authorizationList/items/properties/s: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity256(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/authorizationList/items/properties/s: %w", err)
@@ -6140,11 +4684,12 @@ func parseValue443(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
 	out = value
 	return out, nil
 }
-func parseValue444(raw json.RawMessage, keepStrings bool) (HexByte, error) {
+func parseValue444(input jsonsafe.Value, keepStrings bool) (HexByte, error) {
 	var out HexByte
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/authorizationList/items/properties/yParity: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := parseHexByte(raw, keepStrings)
 	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/authorizationList/items/properties/yParity: %w", err)
@@ -6152,19 +4697,15 @@ func parseValue444(raw json.RawMessage, keepStrings bool) (HexByte, error) {
 	out = value
 	return out, nil
 }
-func parseValue445(raw json.RawMessage, keepStrings bool) ([]CallAuthorization, error) {
+func parseValue445(input jsonsafe.Value, keepStrings bool) ([]CallAuthorization, error) {
 	var out []CallAuthorization
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/authorizationList: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_call.params[0]/properties/authorizationList: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]CallAuthorization, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseCallAuthorization(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseCallAuthorization(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_call.params[0]/properties/authorizationList[%d]: %w", i, err)
 		}
@@ -6176,11 +4717,12 @@ func parseValue445(raw json.RawMessage, keepStrings bool) ([]CallAuthorization, 
 	}
 	return out, nil
 }
-func parseValue446(raw json.RawMessage, keepStrings bool) (Hash, error) {
+func parseValue446(input jsonsafe.Value, keepStrings bool) (Hash, error) {
 	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/blobVersionedHashes/items: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewHash(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/blobVersionedHashes/items: %w", err)
@@ -6188,19 +4730,15 @@ func parseValue446(raw json.RawMessage, keepStrings bool) (Hash, error) {
 	out = value
 	return out, nil
 }
-func parseValue447(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
+func parseValue447(input jsonsafe.Value, keepStrings bool) ([]Hash, error) {
 	var out []Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/blobVersionedHashes: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_call.params[0]/properties/blobVersionedHashes: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Hash, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue446(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue446(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_call.params[0]/properties/blobVersionedHashes[%d]: %w", i, err)
 		}
@@ -6212,11 +4750,12 @@ func parseValue447(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	}
 	return out, nil
 }
-func parseValue448(raw json.RawMessage, keepStrings bool) (Data, error) {
+func parseValue448(input jsonsafe.Value, keepStrings bool) (Data, error) {
 	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/blobs/items: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewData(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/blobs/items: %w", err)
@@ -6224,19 +4763,15 @@ func parseValue448(raw json.RawMessage, keepStrings bool) (Data, error) {
 	out = value
 	return out, nil
 }
-func parseValue449(raw json.RawMessage, keepStrings bool) ([]Data, error) {
+func parseValue449(input jsonsafe.Value, keepStrings bool) ([]Data, error) {
 	var out []Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/blobs: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_call.params[0]/properties/blobs: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Data, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue448(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue448(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_call.params[0]/properties/blobs[%d]: %w", i, err)
 		}
@@ -6248,11 +4783,12 @@ func parseValue449(raw json.RawMessage, keepStrings bool) ([]Data, error) {
 	}
 	return out, nil
 }
-func parseValue450(raw json.RawMessage, keepStrings bool) (Quantity, error) {
+func parseValue450(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/chainId: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/chainId: %w", err)
@@ -6260,11 +4796,12 @@ func parseValue450(raw json.RawMessage, keepStrings bool) (Quantity, error) {
 	out = value
 	return out, nil
 }
-func parseValue451(raw json.RawMessage, keepStrings bool) (Data, error) {
+func parseValue451(input jsonsafe.Value, keepStrings bool) (Data, error) {
 	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/commitments/items: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewData(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/commitments/items: %w", err)
@@ -6272,19 +4809,15 @@ func parseValue451(raw json.RawMessage, keepStrings bool) (Data, error) {
 	out = value
 	return out, nil
 }
-func parseValue452(raw json.RawMessage, keepStrings bool) ([]Data, error) {
+func parseValue452(input jsonsafe.Value, keepStrings bool) ([]Data, error) {
 	var out []Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/commitments: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_call.params[0]/properties/commitments: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Data, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue451(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue451(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_call.params[0]/properties/commitments[%d]: %w", i, err)
 		}
@@ -6296,11 +4829,12 @@ func parseValue452(raw json.RawMessage, keepStrings bool) ([]Data, error) {
 	}
 	return out, nil
 }
-func parseValue453(raw json.RawMessage, keepStrings bool) (Address, error) {
+func parseValue453(input jsonsafe.Value, keepStrings bool) (Address, error) {
 	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/from: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := parseAddress(raw, keepStrings)
 	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/from: %w", err)
@@ -6308,11 +4842,12 @@ func parseValue453(raw json.RawMessage, keepStrings bool) (Address, error) {
 	out = value
 	return out, nil
 }
-func parseValue454(raw json.RawMessage, keepStrings bool) (Quantity, error) {
+func parseValue454(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/gas: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/gas: %w", err)
@@ -6320,11 +4855,12 @@ func parseValue454(raw json.RawMessage, keepStrings bool) (Quantity, error) {
 	out = value
 	return out, nil
 }
-func parseValue455(raw json.RawMessage, keepStrings bool) (Quantity, error) {
+func parseValue455(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/gasPrice: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/gasPrice: %w", err)
@@ -6332,11 +4868,12 @@ func parseValue455(raw json.RawMessage, keepStrings bool) (Quantity, error) {
 	out = value
 	return out, nil
 }
-func parseValue456(raw json.RawMessage, keepStrings bool) (Data, error) {
+func parseValue456(input jsonsafe.Value, keepStrings bool) (Data, error) {
 	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/input: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewData(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/input: %w", err)
@@ -6344,11 +4881,12 @@ func parseValue456(raw json.RawMessage, keepStrings bool) (Data, error) {
 	out = value
 	return out, nil
 }
-func parseValue457(raw json.RawMessage, keepStrings bool) (Quantity, error) {
+func parseValue457(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/maxFeePerBlobGas: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/maxFeePerBlobGas: %w", err)
@@ -6356,11 +4894,12 @@ func parseValue457(raw json.RawMessage, keepStrings bool) (Quantity, error) {
 	out = value
 	return out, nil
 }
-func parseValue458(raw json.RawMessage, keepStrings bool) (Quantity, error) {
+func parseValue458(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/maxFeePerGas: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/maxFeePerGas: %w", err)
@@ -6368,11 +4907,12 @@ func parseValue458(raw json.RawMessage, keepStrings bool) (Quantity, error) {
 	out = value
 	return out, nil
 }
-func parseValue459(raw json.RawMessage, keepStrings bool) (Quantity, error) {
+func parseValue459(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/maxPriorityFeePerGas: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/maxPriorityFeePerGas: %w", err)
@@ -6380,11 +4920,12 @@ func parseValue459(raw json.RawMessage, keepStrings bool) (Quantity, error) {
 	out = value
 	return out, nil
 }
-func parseValue460(raw json.RawMessage, keepStrings bool) (Quantity, error) {
+func parseValue460(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/nonce: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/nonce: %w", err)
@@ -6392,11 +4933,12 @@ func parseValue460(raw json.RawMessage, keepStrings bool) (Quantity, error) {
 	out = value
 	return out, nil
 }
-func parseValue461(raw json.RawMessage, keepStrings bool) (Data, error) {
+func parseValue461(input jsonsafe.Value, keepStrings bool) (Data, error) {
 	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/proofs/items: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewData(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/proofs/items: %w", err)
@@ -6404,19 +4946,15 @@ func parseValue461(raw json.RawMessage, keepStrings bool) (Data, error) {
 	out = value
 	return out, nil
 }
-func parseValue462(raw json.RawMessage, keepStrings bool) ([]Data, error) {
+func parseValue462(input jsonsafe.Value, keepStrings bool) ([]Data, error) {
 	var out []Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/proofs: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_call.params[0]/properties/proofs: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Data, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue461(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue461(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_call.params[0]/properties/proofs[%d]: %w", i, err)
 		}
@@ -6428,11 +4966,12 @@ func parseValue462(raw json.RawMessage, keepStrings bool) ([]Data, error) {
 	}
 	return out, nil
 }
-func parseValue463(raw json.RawMessage, keepStrings bool) (Address, error) {
+func parseValue463(input jsonsafe.Value, keepStrings bool) (Address, error) {
 	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/to/oneOf/1: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := parseAddress(raw, keepStrings)
 	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/to/oneOf/1: %w", err)
@@ -6440,21 +4979,22 @@ func parseValue463(raw json.RawMessage, keepStrings bool) (Address, error) {
 	out = value
 	return out, nil
 }
-func parseValue464(raw json.RawMessage, keepStrings bool) (*Address, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue464(input jsonsafe.Value, keepStrings bool) (*Address, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue463(raw, keepStrings)
+	value, err := parseValue463(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue465(raw json.RawMessage, keepStrings bool) (HexByte, error) {
+func parseValue465(input jsonsafe.Value, keepStrings bool) (HexByte, error) {
 	var out HexByte
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/type: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := parseHexByte(raw, keepStrings)
 	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/type: %w", err)
@@ -6462,11 +5002,12 @@ func parseValue465(raw json.RawMessage, keepStrings bool) (HexByte, error) {
 	out = value
 	return out, nil
 }
-func parseValue466(raw json.RawMessage, keepStrings bool) (Quantity, error) {
+func parseValue466(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_call.params[0]/properties/value: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_call.params[0]/properties/value: %w", err)
@@ -6474,11 +5015,12 @@ func parseValue466(raw json.RawMessage, keepStrings bool) (Quantity, error) {
 	out = value
 	return out, nil
 }
-func parseValue467(raw json.RawMessage, keepStrings bool) (Quantity, error) {
+func parseValue467(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockReceipts.params[0]/anyOf/0: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_getBlockReceipts.params[0]/anyOf/0: %w", err)
@@ -6486,11 +5028,12 @@ func parseValue467(raw json.RawMessage, keepStrings bool) (Quantity, error) {
 	out = value
 	return out, nil
 }
-func parseValue468(raw json.RawMessage, keepStrings bool) (Text, error) {
+func parseValue468(input jsonsafe.Value, keepStrings bool) (Text, error) {
 	var out Text
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockReceipts.params[0]/anyOf/1: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewText(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_getBlockReceipts.params[0]/anyOf/1: %w", err)
@@ -6501,11 +5044,12 @@ func parseValue468(raw json.RawMessage, keepStrings bool) (Text, error) {
 	}
 	return out, nil
 }
-func parseValue469(raw json.RawMessage, keepStrings bool) (Hash, error) {
+func parseValue469(input jsonsafe.Value, keepStrings bool) (Hash, error) {
 	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockReceipts.params[0]/anyOf/2: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewHash(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_getBlockReceipts.params[0]/anyOf/2: %w", err)
@@ -6513,11 +5057,12 @@ func parseValue469(raw json.RawMessage, keepStrings bool) (Hash, error) {
 	out = value
 	return out, nil
 }
-func parseValue470(raw json.RawMessage, keepStrings bool) (Quantity, error) {
+func parseValue470(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockReceipts.params[0]/anyOf/3/properties/blockNumber: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_getBlockReceipts.params[0]/anyOf/3/properties/blockNumber: %w", err)
@@ -6525,11 +5070,12 @@ func parseValue470(raw json.RawMessage, keepStrings bool) (Quantity, error) {
 	out = value
 	return out, nil
 }
-func parseValue471(raw json.RawMessage, keepStrings bool) (Hash, error) {
+func parseValue471(input jsonsafe.Value, keepStrings bool) (Hash, error) {
 	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockReceipts.params[0]/anyOf/4/properties/blockHash: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewHash(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_getBlockReceipts.params[0]/anyOf/4/properties/blockHash: %w", err)
@@ -6537,21 +5083,23 @@ func parseValue471(raw json.RawMessage, keepStrings bool) (Hash, error) {
 	out = value
 	return out, nil
 }
-func parseValue472(raw json.RawMessage, keepStrings bool) (bool, error) {
+func parseValue472(input jsonsafe.Value, keepStrings bool) (bool, error) {
 	var out bool
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockReceipts.params[0]/anyOf/4/properties/requireCanonical: expected a non-null value")
 	}
+	raw := input.Raw()
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return out, fmt.Errorf("eth_getBlockReceipts.params[0]/anyOf/4/properties/requireCanonical: %w", err)
 	}
 	return out, nil
 }
-func parseValue473(raw json.RawMessage, keepStrings bool) (Address, error) {
+func parseValue473(input jsonsafe.Value, keepStrings bool) (Address, error) {
 	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/address/oneOf/1: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := parseAddress(raw, keepStrings)
 	if err != nil {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/address/oneOf/1: %w", err)
@@ -6559,11 +5107,12 @@ func parseValue473(raw json.RawMessage, keepStrings bool) (Address, error) {
 	out = value
 	return out, nil
 }
-func parseValue474(raw json.RawMessage, keepStrings bool) (Address, error) {
+func parseValue474(input jsonsafe.Value, keepStrings bool) (Address, error) {
 	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/address/oneOf/2/items: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := parseAddress(raw, keepStrings)
 	if err != nil {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/address/oneOf/2/items: %w", err)
@@ -6571,19 +5120,15 @@ func parseValue474(raw json.RawMessage, keepStrings bool) (Address, error) {
 	out = value
 	return out, nil
 }
-func parseValue475(raw json.RawMessage, keepStrings bool) ([]Address, error) {
+func parseValue475(input jsonsafe.Value, keepStrings bool) ([]Address, error) {
 	var out []Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/address/oneOf/2: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/address/oneOf/2: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Address, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue474(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue474(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/address/oneOf/2[%d]: %w", i, err)
 		}
@@ -6595,11 +5140,12 @@ func parseValue475(raw json.RawMessage, keepStrings bool) ([]Address, error) {
 	}
 	return out, nil
 }
-func parseValue476(raw json.RawMessage, keepStrings bool) (Quantity, error) {
+func parseValue476(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	var out Quantity
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/fromBlock/oneOf/0: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/fromBlock/oneOf/0: %w", err)
@@ -6607,11 +5153,12 @@ func parseValue476(raw json.RawMessage, keepStrings bool) (Quantity, error) {
 	out = value
 	return out, nil
 }
-func parseValue477(raw json.RawMessage, keepStrings bool) (Text, error) {
+func parseValue477(input jsonsafe.Value, keepStrings bool) (Text, error) {
 	var out Text
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/fromBlock/oneOf/1: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewText(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/fromBlock/oneOf/1: %w", err)
@@ -6622,11 +5169,12 @@ func parseValue477(raw json.RawMessage, keepStrings bool) (Text, error) {
 	}
 	return out, nil
 }
-func parseValue478(raw json.RawMessage, keepStrings bool) (Hash, error) {
+func parseValue478(input jsonsafe.Value, keepStrings bool) (Hash, error) {
 	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/topics/oneOf/1/items/oneOf/1: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewHash(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/topics/oneOf/1/items/oneOf/1: %w", err)
@@ -6634,11 +5182,12 @@ func parseValue478(raw json.RawMessage, keepStrings bool) (Hash, error) {
 	out = value
 	return out, nil
 }
-func parseValue479(raw json.RawMessage, keepStrings bool) (Hash, error) {
+func parseValue479(input jsonsafe.Value, keepStrings bool) (Hash, error) {
 	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/topics/oneOf/1/items/oneOf/2/items: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewHash(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/topics/oneOf/1/items/oneOf/2/items: %w", err)
@@ -6646,19 +5195,15 @@ func parseValue479(raw json.RawMessage, keepStrings bool) (Hash, error) {
 	out = value
 	return out, nil
 }
-func parseValue480(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
+func parseValue480(input jsonsafe.Value, keepStrings bool) ([]Hash, error) {
 	var out []Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/topics/oneOf/1/items/oneOf/2: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/topics/oneOf/1/items/oneOf/2: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Hash, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue479(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue479(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/topics/oneOf/1/items/oneOf/2[%d]: %w", i, err)
 		}
@@ -6670,19 +5215,15 @@ func parseValue480(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	}
 	return out, nil
 }
-func parseValue481(raw json.RawMessage, keepStrings bool) ([]FilterTopic, error) {
+func parseValue481(input jsonsafe.Value, keepStrings bool) ([]FilterTopic, error) {
 	var out []FilterTopic
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/topics/oneOf/1: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/topics/oneOf/1: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]FilterTopic, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseFilterTopic(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseFilterTopic(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getLogs.params[0]/oneOf/0/properties/topics/oneOf/1[%d]: %w", i, err)
 		}
@@ -6694,21 +5235,22 @@ func parseValue481(raw json.RawMessage, keepStrings bool) ([]FilterTopic, error)
 	}
 	return out, nil
 }
-func parseValue482(raw json.RawMessage, keepStrings bool) (*[]FilterTopic, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue482(input jsonsafe.Value, keepStrings bool) (*[]FilterTopic, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue481(raw, keepStrings)
+	value, err := parseValue481(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue483(raw json.RawMessage, keepStrings bool) (Hash, error) {
+func parseValue483(input jsonsafe.Value, keepStrings bool) (Hash, error) {
 	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/1/properties/blockHash: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewHash(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/1/properties/blockHash: %w", err)
@@ -6716,19 +5258,15 @@ func parseValue483(raw json.RawMessage, keepStrings bool) (Hash, error) {
 	out = value
 	return out, nil
 }
-func parseValue484(raw json.RawMessage, keepStrings bool) ([]FilterTopic, error) {
+func parseValue484(input jsonsafe.Value, keepStrings bool) ([]FilterTopic, error) {
 	var out []FilterTopic
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/1/properties/topics/oneOf/1: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_getLogs.params[0]/oneOf/1/properties/topics/oneOf/1: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]FilterTopic, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseFilterTopic(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseFilterTopic(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_getLogs.params[0]/oneOf/1/properties/topics/oneOf/1[%d]: %w", i, err)
 		}
@@ -6740,21 +5278,22 @@ func parseValue484(raw json.RawMessage, keepStrings bool) ([]FilterTopic, error)
 	}
 	return out, nil
 }
-func parseValue485(raw json.RawMessage, keepStrings bool) (*[]FilterTopic, error) {
-	if codec.IsJSONNull(raw) {
+func parseValue485(input jsonsafe.Value, keepStrings bool) (*[]FilterTopic, error) {
+	if input.Kind() == uint8(0x6e) {
 		return nil, nil
 	}
-	value, err := parseValue484(raw, keepStrings)
+	value, err := parseValue484(input, keepStrings)
 	if err != nil {
 		return nil, err
 	}
 	return &value, nil
 }
-func parseValue486(raw json.RawMessage, keepStrings bool) (Hash, error) {
+func parseValue486(input jsonsafe.Value, keepStrings bool) (Hash, error) {
 	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_subscribe.params[1]/oneOf/2/properties/transactionHashes/items: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewHash(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_subscribe.params[1]/oneOf/2/properties/transactionHashes/items: %w", err)
@@ -6762,19 +5301,15 @@ func parseValue486(raw json.RawMessage, keepStrings bool) (Hash, error) {
 	out = value
 	return out, nil
 }
-func parseValue487(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
+func parseValue487(input jsonsafe.Value, keepStrings bool) ([]Hash, error) {
 	var out []Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_subscribe.params[1]/oneOf/2/properties/transactionHashes: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_subscribe.params[1]/oneOf/2/properties/transactionHashes: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Hash, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue486(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue486(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_subscribe.params[1]/oneOf/2/properties/transactionHashes[%d]: %w", i, err)
 		}
@@ -6786,11 +5321,12 @@ func parseValue487(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	}
 	return out, nil
 }
-func parseValue488(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
+func parseValue488(input jsonsafe.Value, keepStrings bool) (Quantity256, error) {
 	var out Quantity256
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/baseFeePerGas: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity256(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/baseFeePerGas: %w", err)
@@ -6798,11 +5334,12 @@ func parseValue488(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
 	out = value
 	return out, nil
 }
-func parseValue489(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
+func parseValue489(input jsonsafe.Value, keepStrings bool) (Quantity64, error) {
 	var out Quantity64
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/blobBaseFee: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity64(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/blobBaseFee: %w", err)
@@ -6810,11 +5347,12 @@ func parseValue489(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
 	out = value
 	return out, nil
 }
-func parseValue490(raw json.RawMessage, keepStrings bool) (Address, error) {
+func parseValue490(input jsonsafe.Value, keepStrings bool) (Address, error) {
 	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/feeRecipient: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := parseAddress(raw, keepStrings)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/feeRecipient: %w", err)
@@ -6822,11 +5360,12 @@ func parseValue490(raw json.RawMessage, keepStrings bool) (Address, error) {
 	out = value
 	return out, nil
 }
-func parseValue491(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
+func parseValue491(input jsonsafe.Value, keepStrings bool) (Quantity64, error) {
 	var out Quantity64
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/gasLimit: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity64(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/gasLimit: %w", err)
@@ -6834,11 +5373,12 @@ func parseValue491(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
 	out = value
 	return out, nil
 }
-func parseValue492(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
+func parseValue492(input jsonsafe.Value, keepStrings bool) (Quantity64, error) {
 	var out Quantity64
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/number: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity64(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/number: %w", err)
@@ -6846,11 +5386,12 @@ func parseValue492(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
 	out = value
 	return out, nil
 }
-func parseValue493(raw json.RawMessage, keepStrings bool) (Hash, error) {
+func parseValue493(input jsonsafe.Value, keepStrings bool) (Hash, error) {
 	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/prevRandao: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewHash(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/prevRandao: %w", err)
@@ -6858,11 +5399,12 @@ func parseValue493(raw json.RawMessage, keepStrings bool) (Hash, error) {
 	out = value
 	return out, nil
 }
-func parseValue494(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
+func parseValue494(input jsonsafe.Value, keepStrings bool) (Quantity64, error) {
 	var out Quantity64
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/time: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity64(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/time: %w", err)
@@ -6870,11 +5412,12 @@ func parseValue494(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
 	out = value
 	return out, nil
 }
-func parseValue495(raw json.RawMessage, keepStrings bool) (Address, error) {
+func parseValue495(input jsonsafe.Value, keepStrings bool) (Address, error) {
 	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/withdrawals/items/properties/address: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := parseAddress(raw, keepStrings)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/withdrawals/items/properties/address: %w", err)
@@ -6882,11 +5425,12 @@ func parseValue495(raw json.RawMessage, keepStrings bool) (Address, error) {
 	out = value
 	return out, nil
 }
-func parseValue496(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
+func parseValue496(input jsonsafe.Value, keepStrings bool) (Quantity256, error) {
 	var out Quantity256
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/withdrawals/items/properties/amount: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity256(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/withdrawals/items/properties/amount: %w", err)
@@ -6894,11 +5438,12 @@ func parseValue496(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
 	out = value
 	return out, nil
 }
-func parseValue497(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
+func parseValue497(input jsonsafe.Value, keepStrings bool) (Quantity64, error) {
 	var out Quantity64
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/withdrawals/items/properties/index: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity64(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/withdrawals/items/properties/index: %w", err)
@@ -6906,11 +5451,12 @@ func parseValue497(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
 	out = value
 	return out, nil
 }
-func parseValue498(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
+func parseValue498(input jsonsafe.Value, keepStrings bool) (Quantity64, error) {
 	var out Quantity64
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/withdrawals/items/properties/validatorIndex: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity64(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/withdrawals/items/properties/validatorIndex: %w", err)
@@ -6918,19 +5464,15 @@ func parseValue498(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
 	out = value
 	return out, nil
 }
-func parseValue499(raw json.RawMessage, keepStrings bool) ([]SimulateWithdrawal, error) {
+func parseValue499(input jsonsafe.Value, keepStrings bool) ([]SimulateWithdrawal, error) {
 	var out []SimulateWithdrawal
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/withdrawals: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/withdrawals: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]SimulateWithdrawal, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseSimulateWithdrawal(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseSimulateWithdrawal(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/blockOverrides/properties/withdrawals[%d]: %w", i, err)
 		}
@@ -6942,19 +5484,15 @@ func parseValue499(raw json.RawMessage, keepStrings bool) ([]SimulateWithdrawal,
 	}
 	return out, nil
 }
-func parseValue500(raw json.RawMessage, keepStrings bool) ([]SimulateAccessListItem, error) {
+func parseValue500(input jsonsafe.Value, keepStrings bool) ([]SimulateAccessListItem, error) {
 	var out []SimulateAccessListItem
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/accessList: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/accessList: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]SimulateAccessListItem, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseSimulateAccessListItem(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseSimulateAccessListItem(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/accessList[%d]: %w", i, err)
 		}
@@ -6966,11 +5504,12 @@ func parseValue500(raw json.RawMessage, keepStrings bool) ([]SimulateAccessListI
 	}
 	return out, nil
 }
-func parseValue501(raw json.RawMessage, keepStrings bool) (Hash, error) {
+func parseValue501(input jsonsafe.Value, keepStrings bool) (Hash, error) {
 	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/blobVersionedHashes/items: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewHash(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/blobVersionedHashes/items: %w", err)
@@ -6978,19 +5517,15 @@ func parseValue501(raw json.RawMessage, keepStrings bool) (Hash, error) {
 	out = value
 	return out, nil
 }
-func parseValue502(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
+func parseValue502(input jsonsafe.Value, keepStrings bool) ([]Hash, error) {
 	var out []Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/blobVersionedHashes: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/blobVersionedHashes: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Hash, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseValue501(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseValue501(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/blobVersionedHashes[%d]: %w", i, err)
 		}
@@ -7002,11 +5537,12 @@ func parseValue502(raw json.RawMessage, keepStrings bool) ([]Hash, error) {
 	}
 	return out, nil
 }
-func parseValue503(raw json.RawMessage, keepStrings bool) (Address, error) {
+func parseValue503(input jsonsafe.Value, keepStrings bool) (Address, error) {
 	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/from: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := parseAddress(raw, keepStrings)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/from: %w", err)
@@ -7014,11 +5550,12 @@ func parseValue503(raw json.RawMessage, keepStrings bool) (Address, error) {
 	out = value
 	return out, nil
 }
-func parseValue504(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
+func parseValue504(input jsonsafe.Value, keepStrings bool) (Quantity64, error) {
 	var out Quantity64
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/gas: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity64(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/gas: %w", err)
@@ -7026,11 +5563,12 @@ func parseValue504(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
 	out = value
 	return out, nil
 }
-func parseValue505(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
+func parseValue505(input jsonsafe.Value, keepStrings bool) (Quantity256, error) {
 	var out Quantity256
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/gasPrice: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity256(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/gasPrice: %w", err)
@@ -7038,11 +5576,12 @@ func parseValue505(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
 	out = value
 	return out, nil
 }
-func parseValue506(raw json.RawMessage, keepStrings bool) (Data, error) {
+func parseValue506(input jsonsafe.Value, keepStrings bool) (Data, error) {
 	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/input: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewData(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/input: %w", err)
@@ -7050,11 +5589,12 @@ func parseValue506(raw json.RawMessage, keepStrings bool) (Data, error) {
 	out = value
 	return out, nil
 }
-func parseValue507(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
+func parseValue507(input jsonsafe.Value, keepStrings bool) (Quantity256, error) {
 	var out Quantity256
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/maxFeePerBlobGas: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity256(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/maxFeePerBlobGas: %w", err)
@@ -7062,11 +5602,12 @@ func parseValue507(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
 	out = value
 	return out, nil
 }
-func parseValue508(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
+func parseValue508(input jsonsafe.Value, keepStrings bool) (Quantity256, error) {
 	var out Quantity256
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/maxFeePerGas: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity256(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/maxFeePerGas: %w", err)
@@ -7074,11 +5615,12 @@ func parseValue508(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
 	out = value
 	return out, nil
 }
-func parseValue509(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
+func parseValue509(input jsonsafe.Value, keepStrings bool) (Quantity256, error) {
 	var out Quantity256
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/maxPriorityFeePerGas: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity256(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/maxPriorityFeePerGas: %w", err)
@@ -7086,11 +5628,12 @@ func parseValue509(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
 	out = value
 	return out, nil
 }
-func parseValue510(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
+func parseValue510(input jsonsafe.Value, keepStrings bool) (Quantity64, error) {
 	var out Quantity64
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/nonce: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity64(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/nonce: %w", err)
@@ -7098,11 +5641,12 @@ func parseValue510(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
 	out = value
 	return out, nil
 }
-func parseValue511(raw json.RawMessage, keepStrings bool) (Address, error) {
+func parseValue511(input jsonsafe.Value, keepStrings bool) (Address, error) {
 	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/to: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := parseAddress(raw, keepStrings)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/to: %w", err)
@@ -7110,11 +5654,12 @@ func parseValue511(raw json.RawMessage, keepStrings bool) (Address, error) {
 	out = value
 	return out, nil
 }
-func parseValue512(raw json.RawMessage, keepStrings bool) (HexByte, error) {
+func parseValue512(input jsonsafe.Value, keepStrings bool) (HexByte, error) {
 	var out HexByte
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/type: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := parseHexByte(raw, keepStrings)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/type: %w", err)
@@ -7122,11 +5667,12 @@ func parseValue512(raw json.RawMessage, keepStrings bool) (HexByte, error) {
 	out = value
 	return out, nil
 }
-func parseValue513(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
+func parseValue513(input jsonsafe.Value, keepStrings bool) (Quantity256, error) {
 	var out Quantity256
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/value: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity256(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls/items/properties/value: %w", err)
@@ -7134,19 +5680,15 @@ func parseValue513(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
 	out = value
 	return out, nil
 }
-func parseValue514(raw json.RawMessage, keepStrings bool) ([]SimulateCall, error) {
+func parseValue514(input jsonsafe.Value, keepStrings bool) ([]SimulateCall, error) {
 	var out []SimulateCall
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]SimulateCall, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseSimulateCall(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseSimulateCall(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/calls[%d]: %w", i, err)
 		}
@@ -7158,11 +5700,12 @@ func parseValue514(raw json.RawMessage, keepStrings bool) ([]SimulateCall, error
 	}
 	return out, nil
 }
-func parseValue515(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
+func parseValue515(input jsonsafe.Value, keepStrings bool) (Quantity256, error) {
 	var out Quantity256
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides/patternProperties/^0x[a-fA-F0-9]{40}$/properties/balance: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity256(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides/patternProperties/^0x[a-fA-F0-9]{40}$/properties/balance: %w", err)
@@ -7170,11 +5713,12 @@ func parseValue515(raw json.RawMessage, keepStrings bool) (Quantity256, error) {
 	out = value
 	return out, nil
 }
-func parseValue516(raw json.RawMessage, keepStrings bool) (Data, error) {
+func parseValue516(input jsonsafe.Value, keepStrings bool) (Data, error) {
 	var out Data
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides/patternProperties/^0x[a-fA-F0-9]{40}$/properties/code: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewData(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides/patternProperties/^0x[a-fA-F0-9]{40}$/properties/code: %w", err)
@@ -7182,11 +5726,12 @@ func parseValue516(raw json.RawMessage, keepStrings bool) (Data, error) {
 	out = value
 	return out, nil
 }
-func parseValue517(raw json.RawMessage, keepStrings bool) (Address, error) {
+func parseValue517(input jsonsafe.Value, keepStrings bool) (Address, error) {
 	var out Address
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides/patternProperties/^0x[a-fA-F0-9]{40}$/properties/movePrecompileToAddress: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := parseAddress(raw, keepStrings)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides/patternProperties/^0x[a-fA-F0-9]{40}$/properties/movePrecompileToAddress: %w", err)
@@ -7194,11 +5739,12 @@ func parseValue517(raw json.RawMessage, keepStrings bool) (Address, error) {
 	out = value
 	return out, nil
 }
-func parseValue518(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
+func parseValue518(input jsonsafe.Value, keepStrings bool) (Quantity64, error) {
 	var out Quantity64
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides/patternProperties/^0x[a-fA-F0-9]{40}$/properties/nonce: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewQuantity64(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides/patternProperties/^0x[a-fA-F0-9]{40}$/properties/nonce: %w", err)
@@ -7206,11 +5752,12 @@ func parseValue518(raw json.RawMessage, keepStrings bool) (Quantity64, error) {
 	out = value
 	return out, nil
 }
-func parseValue519(raw json.RawMessage, keepStrings bool) (Hash, error) {
+func parseValue519(input jsonsafe.Value, keepStrings bool) (Hash, error) {
 	var out Hash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides/patternProperties/^0x[a-fA-F0-9]{40}$/properties/state/patternProperties/^0x[a-fA-F0-9]{64}$: expected a non-null value")
 	}
+	raw := input.Raw()
 	value, err := NewHash(raw)
 	if err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides/patternProperties/^0x[a-fA-F0-9]{40}$/properties/state/patternProperties/^0x[a-fA-F0-9]{64}$: %w", err)
@@ -7218,19 +5765,15 @@ func parseValue519(raw json.RawMessage, keepStrings bool) (Hash, error) {
 	out = value
 	return out, nil
 }
-func parseValue520(raw json.RawMessage, keepStrings bool) ([]BlockStateCall, error) {
+func parseValue520(input jsonsafe.Value, keepStrings bool) ([]BlockStateCall, error) {
 	var out []BlockStateCall
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls: expected a non-null value")
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls: expected array: %w", err)
 	}
 	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]BlockStateCall, 0)
-	err = rows.Elements(func(i int, row jsonsafe.Value) error {
-		value, err := parseBlockStateCall(row.Raw(), keepStrings)
+	err := input.Elements(func(i int, row jsonsafe.Value) error {
+		value, err := parseBlockStateCall(row, keepStrings)
 		if err != nil {
 			return fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls[%d]: %w", i, err)
 		}
@@ -7242,31 +5785,34 @@ func parseValue520(raw json.RawMessage, keepStrings bool) ([]BlockStateCall, err
 	}
 	return out, nil
 }
-func parseValue521(raw json.RawMessage, keepStrings bool) (bool, error) {
+func parseValue521(input jsonsafe.Value, keepStrings bool) (bool, error) {
 	var out bool
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/returnFullTransactions: expected a non-null value")
 	}
+	raw := input.Raw()
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/returnFullTransactions: %w", err)
 	}
 	return out, nil
 }
-func parseValue522(raw json.RawMessage, keepStrings bool) (bool, error) {
+func parseValue522(input jsonsafe.Value, keepStrings bool) (bool, error) {
 	var out bool
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/traceTransfers: expected a non-null value")
 	}
+	raw := input.Raw()
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/traceTransfers: %w", err)
 	}
 	return out, nil
 }
-func parseValue523(raw json.RawMessage, keepStrings bool) (bool, error) {
+func parseValue523(input jsonsafe.Value, keepStrings bool) (bool, error) {
 	var out bool
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/validation: expected a non-null value")
 	}
+	raw := input.Raw()
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/validation: %w", err)
 	}
@@ -7279,31 +5825,32 @@ type AccountStorage map[string]Hash
 var AccountStorageKeyPattern0 = regexp.MustCompile("^0x[a-fA-F0-9]{64}$")
 
 func NewAccountStorage(raw json.RawMessage) (AccountStorage, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
 		var zero AccountStorage
 		return zero, err
 	}
-	return parseAccountStorage(raw, false)
+	return parseAccountStorage(input, false)
 }
-func parseAccountStorage(raw json.RawMessage, keepStrings bool) (AccountStorage, error) {
+func parseAccountStorage(input jsonsafe.Value, keepStrings bool) (AccountStorage, error) {
 	var out AccountStorage
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides/patternProperties/^0x[a-fA-F0-9]{40}$/properties/state: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides/patternProperties/^0x[a-fA-F0-9]{40}$/properties/state: expected object: %w", err)
-	}
-	out = make(AccountStorage, len(members))
-	for key, member := range members {
+	out = make(AccountStorage)
+	err := input.Members(func(key string, member jsonsafe.Value) error {
 		if !(false || AccountStorageKeyPattern0.MatchString(key)) {
-			return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides/patternProperties/^0x[a-fA-F0-9]{40}$/properties/state: unknown dictionary key %q", key)
+			return fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides/patternProperties/^0x[a-fA-F0-9]{40}$/properties/state: unknown dictionary key %q", key)
 		}
 		value, err := parseValue519(member, keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides/patternProperties/^0x[a-fA-F0-9]{40}$/properties/state[%q]: %w", key, err)
+			return fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides/patternProperties/^0x[a-fA-F0-9]{40}$/properties/state[%q]: %w", key, err)
 		}
 		out[key] = value
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -7317,31 +5864,32 @@ type StateOverrides map[string]AccountOverride
 var StateOverridesKeyPattern0 = regexp.MustCompile("^0x[a-fA-F0-9]{40}$")
 
 func NewStateOverrides(raw json.RawMessage) (StateOverrides, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
 		var zero StateOverrides
 		return zero, err
 	}
-	return parseStateOverrides(raw, false)
+	return parseStateOverrides(input, false)
 }
-func parseStateOverrides(raw json.RawMessage, keepStrings bool) (StateOverrides, error) {
+func parseStateOverrides(input jsonsafe.Value, keepStrings bool) (StateOverrides, error) {
 	var out StateOverrides
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
-	if err != nil {
-		return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides: expected object: %w", err)
-	}
-	out = make(StateOverrides, len(members))
-	for key, member := range members {
+	out = make(StateOverrides)
+	err := input.Members(func(key string, member jsonsafe.Value) error {
 		if !(false || StateOverridesKeyPattern0.MatchString(key)) {
-			return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides: unknown dictionary key %q", key)
+			return fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides: unknown dictionary key %q", key)
 		}
 		value, err := parseAccountOverride(member, keepStrings)
 		if err != nil {
-			return out, fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides[%q]: %w", key, err)
+			return fmt.Errorf("eth_simulateV1.params[0]/properties/blockStateCalls/items/properties/stateOverrides[%q]: %w", key, err)
 		}
 		out[key] = value
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -7358,38 +5906,35 @@ type AccessListItem struct {
 }
 
 func NewAccessListItem(raw json.RawMessage) (AccessListItem, error) {
-	return parseAccessListItem(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero AccessListItem
+		return zero, err
+	}
+	return parseAccessListItem(input, false)
 }
-func parseAccessListItem(raw json.RawMessage, keepStrings bool) (AccessListItem, error) {
+func parseAccessListItem(input jsonsafe.Value, keepStrings bool) (AccessListItem, error) {
 	var out AccessListItem
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("AccessListItem: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadAccessListItem(input, false)
 	if err != nil {
-		return out, fmt.Errorf("AccessListItem: expected object: %w", err)
+		return out, err
 	}
-	for key, member := range members {
-		switch key {
-		case "address", "storageKeys":
-			continue
-		}
-		_ = member
-		return out, fmt.Errorf("AccessListItem: unknown property %q", key)
-	}
-	if len(members["address"]) == 0 {
+	if slots.Address.Kind() == 0 {
 		return out, fmt.Errorf("AccessListItem: missing required field address")
 	} else {
-		value, err := parseValue4(members["address"], keepStrings)
+		value, err := parseValue4(slots.Address, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Address = value
 	}
-	if len(members["storageKeys"]) == 0 {
+	if slots.StorageKeys.Kind() == 0 {
 		return out, fmt.Errorf("AccessListItem: missing required field storageKeys")
 	} else {
-		value, err := parseValue6(members["storageKeys"], keepStrings)
+		value, err := parseValue6(slots.StorageKeys, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -7416,44 +5961,41 @@ type AccessListResult struct {
 }
 
 func NewAccessListResult(raw json.RawMessage) (AccessListResult, error) {
-	return parseAccessListResult(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero AccessListResult
+		return zero, err
+	}
+	return parseAccessListResult(input, false)
 }
-func parseAccessListResult(raw json.RawMessage, keepStrings bool) (AccessListResult, error) {
+func parseAccessListResult(input jsonsafe.Value, keepStrings bool) (AccessListResult, error) {
 	var out AccessListResult
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("AccessListResult: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadAccessListResult(input, false)
 	if err != nil {
-		return out, fmt.Errorf("AccessListResult: expected object: %w", err)
+		return out, err
 	}
-	for key, member := range members {
-		switch key {
-		case "accessList", "error", "gasUsed":
-			continue
-		}
-		_ = member
-		return out, fmt.Errorf("AccessListResult: unknown property %q", key)
-	}
-	if len(members["accessList"]) == 0 {
+	if slots.AccessList.Kind() == 0 {
 	} else {
-		value, err := parseValue7(members["accessList"], keepStrings)
+		value, err := parseValue7(slots.AccessList, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.AccessList = &value
 	}
-	if len(members["error"]) == 0 {
+	if slots.Error.Kind() == 0 {
 	} else {
-		value, err := parseValue8(members["error"], keepStrings)
+		value, err := parseValue8(slots.Error, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Error = &value
 	}
-	if len(members["gasUsed"]) == 0 {
+	if slots.GasUsed.Kind() == 0 {
 	} else {
-		value, err := parseValue9(members["gasUsed"], keepStrings)
+		value, err := parseValue9(slots.GasUsed, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -7485,71 +6027,68 @@ type FeeHistoryResult struct {
 }
 
 func NewFeeHistoryResult(raw json.RawMessage) (FeeHistoryResult, error) {
-	return parseFeeHistoryResult(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero FeeHistoryResult
+		return zero, err
+	}
+	return parseFeeHistoryResult(input, false)
 }
-func parseFeeHistoryResult(raw json.RawMessage, keepStrings bool) (FeeHistoryResult, error) {
+func parseFeeHistoryResult(input jsonsafe.Value, keepStrings bool) (FeeHistoryResult, error) {
 	var out FeeHistoryResult
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("FeeHistoryResult: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadFeeHistoryResult(input, false)
 	if err != nil {
-		return out, fmt.Errorf("FeeHistoryResult: expected object: %w", err)
+		return out, err
 	}
-	for key, member := range members {
-		switch key {
-		case "baseFeePerBlobGas", "baseFeePerGas", "blobGasUsedRatio", "gasUsedRatio", "oldestBlock", "reward":
-			continue
-		}
-		_ = member
-		return out, fmt.Errorf("FeeHistoryResult: unknown property %q", key)
-	}
-	if len(members["oldestBlock"]) == 0 {
+	if slots.OldestBlock.Kind() == 0 {
 		return out, fmt.Errorf("FeeHistoryResult: missing required field oldestBlock")
 	} else {
-		value, err := parseValue19(members["oldestBlock"], keepStrings)
+		value, err := parseValue19(slots.OldestBlock, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.OldestBlock = value
 	}
-	if len(members["baseFeePerGas"]) == 0 {
+	if slots.BaseFeePerGas.Kind() == 0 {
 		return out, fmt.Errorf("FeeHistoryResult: missing required field baseFeePerGas")
 	} else {
-		value, err := parseValue14(members["baseFeePerGas"], keepStrings)
+		value, err := parseValue14(slots.BaseFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BaseFeePerGas = value
 	}
-	if len(members["gasUsedRatio"]) == 0 {
+	if slots.GasUsedRatio.Kind() == 0 {
 		return out, fmt.Errorf("FeeHistoryResult: missing required field gasUsedRatio")
 	} else {
-		value, err := parseValue18(members["gasUsedRatio"], keepStrings)
+		value, err := parseValue18(slots.GasUsedRatio, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasUsedRatio = value
 	}
-	if len(members["reward"]) == 0 {
+	if slots.Reward.Kind() == 0 {
 	} else {
-		value, err := parseValue22(members["reward"], keepStrings)
+		value, err := parseValue22(slots.Reward, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Reward = &value
 	}
-	if len(members["baseFeePerBlobGas"]) == 0 {
+	if slots.BaseFeePerBlobGas.Kind() == 0 {
 	} else {
-		value, err := parseValue12(members["baseFeePerBlobGas"], keepStrings)
+		value, err := parseValue12(slots.BaseFeePerBlobGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BaseFeePerBlobGas = &value
 	}
-	if len(members["blobGasUsedRatio"]) == 0 {
+	if slots.BlobGasUsedRatio.Kind() == 0 {
 	} else {
-		value, err := parseValue16(members["blobGasUsedRatio"], keepStrings)
+		value, err := parseValue16(slots.BlobGasUsedRatio, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -7588,66 +6127,71 @@ type AuthorizationTuple struct {
 }
 
 func NewAuthorizationTuple(raw json.RawMessage) (AuthorizationTuple, error) {
-	return parseAuthorizationTuple(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero AuthorizationTuple
+		return zero, err
+	}
+	return parseAuthorizationTuple(input, false)
 }
-func parseAuthorizationTuple(raw json.RawMessage, keepStrings bool) (AuthorizationTuple, error) {
+func parseAuthorizationTuple(input jsonsafe.Value, keepStrings bool) (AuthorizationTuple, error) {
 	var out AuthorizationTuple
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("AuthorizationTuple: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadAuthorizationTuple(input, false)
 	if err != nil {
-		return out, fmt.Errorf("AuthorizationTuple: expected object: %w", err)
+		return out, err
 	}
-	if len(members["address"]) == 0 {
+	if slots.Address.Kind() == 0 {
 		return out, fmt.Errorf("AuthorizationTuple: missing required field address")
 	} else {
-		value, err := parseValue51(members["address"], keepStrings)
+		value, err := parseValue51(slots.Address, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Address = value
 	}
-	if len(members["chainId"]) == 0 {
+	if slots.ChainId.Kind() == 0 {
 		return out, fmt.Errorf("AuthorizationTuple: missing required field chainId")
 	} else {
-		value, err := parseValue52(members["chainId"], keepStrings)
+		value, err := parseValue52(slots.ChainId, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ChainId = value
 	}
-	if len(members["nonce"]) == 0 {
+	if slots.Nonce.Kind() == 0 {
 		return out, fmt.Errorf("AuthorizationTuple: missing required field nonce")
 	} else {
-		value, err := parseValue53(members["nonce"], keepStrings)
+		value, err := parseValue53(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if len(members["r"]) == 0 {
+	if slots.R.Kind() == 0 {
 		return out, fmt.Errorf("AuthorizationTuple: missing required field r")
 	} else {
-		value, err := parseValue54(members["r"], keepStrings)
+		value, err := parseValue54(slots.R, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.R = value
 	}
-	if len(members["s"]) == 0 {
+	if slots.S.Kind() == 0 {
 		return out, fmt.Errorf("AuthorizationTuple: missing required field s")
 	} else {
-		value, err := parseValue55(members["s"], keepStrings)
+		value, err := parseValue55(slots.S, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.S = value
 	}
-	if len(members["yParity"]) == 0 {
+	if slots.YParity.Kind() == 0 {
 		return out, fmt.Errorf("AuthorizationTuple: missing required field yParity")
 	} else {
-		value, err := parseValue56(members["yParity"], keepStrings)
+		value, err := parseValue56(slots.YParity, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -7701,208 +6245,213 @@ type BlockSetCodeTransaction struct {
 }
 
 func NewBlockSetCodeTransaction(raw json.RawMessage) (BlockSetCodeTransaction, error) {
-	return parseBlockSetCodeTransaction(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero BlockSetCodeTransaction
+		return zero, err
+	}
+	return parseBlockSetCodeTransaction(input, false)
 }
-func parseBlockSetCodeTransaction(raw json.RawMessage, keepStrings bool) (BlockSetCodeTransaction, error) {
+func parseBlockSetCodeTransaction(input jsonsafe.Value, keepStrings bool) (BlockSetCodeTransaction, error) {
 	var out BlockSetCodeTransaction
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("BlockSetCodeTransaction: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadBlockSetCodeTransaction(input, false)
 	if err != nil {
-		return out, fmt.Errorf("BlockSetCodeTransaction: expected object: %w", err)
+		return out, err
 	}
-	if len(members["accessList"]) == 0 {
+	if slots.AccessList.Kind() == 0 {
 		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field accessList")
 	} else {
-		value, err := parseValue50(members["accessList"], keepStrings)
+		value, err := parseValue50(slots.AccessList, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.AccessList = value
 	}
-	if len(members["authorizationList"]) == 0 {
+	if slots.AuthorizationList.Kind() == 0 {
 		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field authorizationList")
 	} else {
-		value, err := parseValue57(members["authorizationList"], keepStrings)
+		value, err := parseValue57(slots.AuthorizationList, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.AuthorizationList = value
 	}
-	if len(members["chainId"]) == 0 {
+	if slots.ChainId.Kind() == 0 {
 		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field chainId")
 	} else {
-		value, err := parseValue58(members["chainId"], keepStrings)
+		value, err := parseValue58(slots.ChainId, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ChainId = value
 	}
-	if len(members["gas"]) == 0 {
+	if slots.Gas.Kind() == 0 {
 		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field gas")
 	} else {
-		value, err := parseValue59(members["gas"], keepStrings)
+		value, err := parseValue59(slots.Gas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Gas = value
 	}
-	if len(members["gasPrice"]) == 0 {
+	if slots.GasPrice.Kind() == 0 {
 	} else {
-		value, err := parseValue60(members["gasPrice"], keepStrings)
+		value, err := parseValue60(slots.GasPrice, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasPrice = &value
 	}
-	if len(members["input"]) == 0 {
+	if slots.Input.Kind() == 0 {
 		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field input")
 	} else {
-		value, err := parseValue61(members["input"], keepStrings)
+		value, err := parseValue61(slots.Input, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Input = value
 	}
-	if len(members["maxFeePerGas"]) == 0 {
+	if slots.MaxFeePerGas.Kind() == 0 {
 		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field maxFeePerGas")
 	} else {
-		value, err := parseValue62(members["maxFeePerGas"], keepStrings)
+		value, err := parseValue62(slots.MaxFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxFeePerGas = value
 	}
-	if len(members["maxPriorityFeePerGas"]) == 0 {
+	if slots.MaxPriorityFeePerGas.Kind() == 0 {
 		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field maxPriorityFeePerGas")
 	} else {
-		value, err := parseValue63(members["maxPriorityFeePerGas"], keepStrings)
+		value, err := parseValue63(slots.MaxPriorityFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxPriorityFeePerGas = value
 	}
-	if len(members["nonce"]) == 0 {
+	if slots.Nonce.Kind() == 0 {
 		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field nonce")
 	} else {
-		value, err := parseValue64(members["nonce"], keepStrings)
+		value, err := parseValue64(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if len(members["r"]) == 0 {
+	if slots.R.Kind() == 0 {
 		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field r")
 	} else {
-		value, err := parseValue65(members["r"], keepStrings)
+		value, err := parseValue65(slots.R, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.R = value
 	}
-	if len(members["s"]) == 0 {
+	if slots.S.Kind() == 0 {
 		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field s")
 	} else {
-		value, err := parseValue66(members["s"], keepStrings)
+		value, err := parseValue66(slots.S, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.S = value
 	}
-	if len(members["to"]) == 0 {
+	if slots.To.Kind() == 0 {
 		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field to")
 	} else {
-		value, err := parseValue67(members["to"], keepStrings)
+		value, err := parseValue67(slots.To, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.To = value
 	}
-	if len(members["type"]) == 0 {
+	if slots.Type.Kind() == 0 {
 		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field type")
 	} else {
-		value, err := parseValue68(members["type"], keepStrings)
+		value, err := parseValue68(slots.Type, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Type = value
 	}
-	if len(members["v"]) == 0 {
+	if slots.V.Kind() == 0 {
 	} else {
-		value, err := parseValue69(members["v"], keepStrings)
+		value, err := parseValue69(slots.V, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.V = &value
 	}
-	if len(members["value"]) == 0 {
+	if slots.Value.Kind() == 0 {
 		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field value")
 	} else {
-		value, err := parseValue70(members["value"], keepStrings)
+		value, err := parseValue70(slots.Value, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Value = value
 	}
-	if len(members["yParity"]) == 0 {
+	if slots.YParity.Kind() == 0 {
 		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field yParity")
 	} else {
-		value, err := parseValue71(members["yParity"], keepStrings)
+		value, err := parseValue71(slots.YParity, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.YParity = value
 	}
-	if len(members["blockHash"]) == 0 {
+	if slots.BlockHash.Kind() == 0 {
 		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field blockHash")
 	} else {
-		value, err := parseValue72(members["blockHash"], keepStrings)
+		value, err := parseValue72(slots.BlockHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockHash = value
 	}
-	if len(members["blockNumber"]) == 0 {
+	if slots.BlockNumber.Kind() == 0 {
 		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field blockNumber")
 	} else {
-		value, err := parseValue73(members["blockNumber"], keepStrings)
+		value, err := parseValue73(slots.BlockNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockNumber = value
 	}
-	if len(members["blockTimestamp"]) == 0 {
+	if slots.BlockTimestamp.Kind() == 0 {
 		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field blockTimestamp")
 	} else {
-		value, err := parseValue74(members["blockTimestamp"], keepStrings)
+		value, err := parseValue74(slots.BlockTimestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockTimestamp = value
 	}
-	if len(members["from"]) == 0 {
+	if slots.From.Kind() == 0 {
 		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field from")
 	} else {
-		value, err := parseValue75(members["from"], keepStrings)
+		value, err := parseValue75(slots.From, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.From = value
 	}
-	if len(members["hash"]) == 0 {
+	if slots.Hash.Kind() == 0 {
 		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field hash")
 	} else {
-		value, err := parseValue76(members["hash"], keepStrings)
+		value, err := parseValue76(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if len(members["transactionIndex"]) == 0 {
+	if slots.TransactionIndex.Kind() == 0 {
 		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field transactionIndex")
 	} else {
-		value, err := parseValue77(members["transactionIndex"], keepStrings)
+		value, err := parseValue77(slots.TransactionIndex, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -7989,217 +6538,222 @@ type BlockBlobTransaction struct {
 }
 
 func NewBlockBlobTransaction(raw json.RawMessage) (BlockBlobTransaction, error) {
-	return parseBlockBlobTransaction(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero BlockBlobTransaction
+		return zero, err
+	}
+	return parseBlockBlobTransaction(input, false)
 }
-func parseBlockBlobTransaction(raw json.RawMessage, keepStrings bool) (BlockBlobTransaction, error) {
+func parseBlockBlobTransaction(input jsonsafe.Value, keepStrings bool) (BlockBlobTransaction, error) {
 	var out BlockBlobTransaction
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("BlockBlobTransaction: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadBlockBlobTransaction(input, false)
 	if err != nil {
-		return out, fmt.Errorf("BlockBlobTransaction: expected object: %w", err)
+		return out, err
 	}
-	if len(members["accessList"]) == 0 {
+	if slots.AccessList.Kind() == 0 {
 		return out, fmt.Errorf("BlockBlobTransaction: missing required field accessList")
 	} else {
-		value, err := parseValue78(members["accessList"], keepStrings)
+		value, err := parseValue78(slots.AccessList, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.AccessList = value
 	}
-	if len(members["blobVersionedHashes"]) == 0 {
+	if slots.BlobVersionedHashes.Kind() == 0 {
 		return out, fmt.Errorf("BlockBlobTransaction: missing required field blobVersionedHashes")
 	} else {
-		value, err := parseValue80(members["blobVersionedHashes"], keepStrings)
+		value, err := parseValue80(slots.BlobVersionedHashes, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlobVersionedHashes = value
 	}
-	if len(members["chainId"]) == 0 {
+	if slots.ChainId.Kind() == 0 {
 		return out, fmt.Errorf("BlockBlobTransaction: missing required field chainId")
 	} else {
-		value, err := parseValue81(members["chainId"], keepStrings)
+		value, err := parseValue81(slots.ChainId, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ChainId = value
 	}
-	if len(members["gas"]) == 0 {
+	if slots.Gas.Kind() == 0 {
 		return out, fmt.Errorf("BlockBlobTransaction: missing required field gas")
 	} else {
-		value, err := parseValue82(members["gas"], keepStrings)
+		value, err := parseValue82(slots.Gas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Gas = value
 	}
-	if len(members["gasPrice"]) == 0 {
+	if slots.GasPrice.Kind() == 0 {
 	} else {
-		value, err := parseValue83(members["gasPrice"], keepStrings)
+		value, err := parseValue83(slots.GasPrice, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasPrice = &value
 	}
-	if len(members["input"]) == 0 {
+	if slots.Input.Kind() == 0 {
 		return out, fmt.Errorf("BlockBlobTransaction: missing required field input")
 	} else {
-		value, err := parseValue84(members["input"], keepStrings)
+		value, err := parseValue84(slots.Input, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Input = value
 	}
-	if len(members["maxFeePerBlobGas"]) == 0 {
+	if slots.MaxFeePerBlobGas.Kind() == 0 {
 		return out, fmt.Errorf("BlockBlobTransaction: missing required field maxFeePerBlobGas")
 	} else {
-		value, err := parseValue85(members["maxFeePerBlobGas"], keepStrings)
+		value, err := parseValue85(slots.MaxFeePerBlobGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxFeePerBlobGas = value
 	}
-	if len(members["maxFeePerGas"]) == 0 {
+	if slots.MaxFeePerGas.Kind() == 0 {
 		return out, fmt.Errorf("BlockBlobTransaction: missing required field maxFeePerGas")
 	} else {
-		value, err := parseValue86(members["maxFeePerGas"], keepStrings)
+		value, err := parseValue86(slots.MaxFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxFeePerGas = value
 	}
-	if len(members["maxPriorityFeePerGas"]) == 0 {
+	if slots.MaxPriorityFeePerGas.Kind() == 0 {
 		return out, fmt.Errorf("BlockBlobTransaction: missing required field maxPriorityFeePerGas")
 	} else {
-		value, err := parseValue87(members["maxPriorityFeePerGas"], keepStrings)
+		value, err := parseValue87(slots.MaxPriorityFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxPriorityFeePerGas = value
 	}
-	if len(members["nonce"]) == 0 {
+	if slots.Nonce.Kind() == 0 {
 		return out, fmt.Errorf("BlockBlobTransaction: missing required field nonce")
 	} else {
-		value, err := parseValue88(members["nonce"], keepStrings)
+		value, err := parseValue88(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if len(members["r"]) == 0 {
+	if slots.R.Kind() == 0 {
 		return out, fmt.Errorf("BlockBlobTransaction: missing required field r")
 	} else {
-		value, err := parseValue89(members["r"], keepStrings)
+		value, err := parseValue89(slots.R, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.R = value
 	}
-	if len(members["s"]) == 0 {
+	if slots.S.Kind() == 0 {
 		return out, fmt.Errorf("BlockBlobTransaction: missing required field s")
 	} else {
-		value, err := parseValue90(members["s"], keepStrings)
+		value, err := parseValue90(slots.S, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.S = value
 	}
-	if len(members["to"]) == 0 {
+	if slots.To.Kind() == 0 {
 		return out, fmt.Errorf("BlockBlobTransaction: missing required field to")
 	} else {
-		value, err := parseValue91(members["to"], keepStrings)
+		value, err := parseValue91(slots.To, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.To = value
 	}
-	if len(members["type"]) == 0 {
+	if slots.Type.Kind() == 0 {
 		return out, fmt.Errorf("BlockBlobTransaction: missing required field type")
 	} else {
-		value, err := parseValue92(members["type"], keepStrings)
+		value, err := parseValue92(slots.Type, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Type = value
 	}
-	if len(members["v"]) == 0 {
+	if slots.V.Kind() == 0 {
 	} else {
-		value, err := parseValue93(members["v"], keepStrings)
+		value, err := parseValue93(slots.V, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.V = &value
 	}
-	if len(members["value"]) == 0 {
+	if slots.Value.Kind() == 0 {
 		return out, fmt.Errorf("BlockBlobTransaction: missing required field value")
 	} else {
-		value, err := parseValue94(members["value"], keepStrings)
+		value, err := parseValue94(slots.Value, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Value = value
 	}
-	if len(members["yParity"]) == 0 {
+	if slots.YParity.Kind() == 0 {
 		return out, fmt.Errorf("BlockBlobTransaction: missing required field yParity")
 	} else {
-		value, err := parseValue95(members["yParity"], keepStrings)
+		value, err := parseValue95(slots.YParity, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.YParity = value
 	}
-	if len(members["blockHash"]) == 0 {
+	if slots.BlockHash.Kind() == 0 {
 		return out, fmt.Errorf("BlockBlobTransaction: missing required field blockHash")
 	} else {
-		value, err := parseValue96(members["blockHash"], keepStrings)
+		value, err := parseValue96(slots.BlockHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockHash = value
 	}
-	if len(members["blockNumber"]) == 0 {
+	if slots.BlockNumber.Kind() == 0 {
 		return out, fmt.Errorf("BlockBlobTransaction: missing required field blockNumber")
 	} else {
-		value, err := parseValue97(members["blockNumber"], keepStrings)
+		value, err := parseValue97(slots.BlockNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockNumber = value
 	}
-	if len(members["blockTimestamp"]) == 0 {
+	if slots.BlockTimestamp.Kind() == 0 {
 		return out, fmt.Errorf("BlockBlobTransaction: missing required field blockTimestamp")
 	} else {
-		value, err := parseValue98(members["blockTimestamp"], keepStrings)
+		value, err := parseValue98(slots.BlockTimestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockTimestamp = value
 	}
-	if len(members["from"]) == 0 {
+	if slots.From.Kind() == 0 {
 		return out, fmt.Errorf("BlockBlobTransaction: missing required field from")
 	} else {
-		value, err := parseValue99(members["from"], keepStrings)
+		value, err := parseValue99(slots.From, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.From = value
 	}
-	if len(members["hash"]) == 0 {
+	if slots.Hash.Kind() == 0 {
 		return out, fmt.Errorf("BlockBlobTransaction: missing required field hash")
 	} else {
-		value, err := parseValue100(members["hash"], keepStrings)
+		value, err := parseValue100(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if len(members["transactionIndex"]) == 0 {
+	if slots.TransactionIndex.Kind() == 0 {
 		return out, fmt.Errorf("BlockBlobTransaction: missing required field transactionIndex")
 	} else {
-		value, err := parseValue101(members["transactionIndex"], keepStrings)
+		value, err := parseValue101(slots.TransactionIndex, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -8286,199 +6840,204 @@ type BlockEIP1559Transaction struct {
 }
 
 func NewBlockEIP1559Transaction(raw json.RawMessage) (BlockEIP1559Transaction, error) {
-	return parseBlockEIP1559Transaction(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero BlockEIP1559Transaction
+		return zero, err
+	}
+	return parseBlockEIP1559Transaction(input, false)
 }
-func parseBlockEIP1559Transaction(raw json.RawMessage, keepStrings bool) (BlockEIP1559Transaction, error) {
+func parseBlockEIP1559Transaction(input jsonsafe.Value, keepStrings bool) (BlockEIP1559Transaction, error) {
 	var out BlockEIP1559Transaction
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("BlockEIP1559Transaction: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadBlockEIP1559Transaction(input, false)
 	if err != nil {
-		return out, fmt.Errorf("BlockEIP1559Transaction: expected object: %w", err)
+		return out, err
 	}
-	if len(members["accessList"]) == 0 {
+	if slots.AccessList.Kind() == 0 {
 		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field accessList")
 	} else {
-		value, err := parseValue102(members["accessList"], keepStrings)
+		value, err := parseValue102(slots.AccessList, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.AccessList = value
 	}
-	if len(members["chainId"]) == 0 {
+	if slots.ChainId.Kind() == 0 {
 		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field chainId")
 	} else {
-		value, err := parseValue103(members["chainId"], keepStrings)
+		value, err := parseValue103(slots.ChainId, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ChainId = value
 	}
-	if len(members["gas"]) == 0 {
+	if slots.Gas.Kind() == 0 {
 		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field gas")
 	} else {
-		value, err := parseValue104(members["gas"], keepStrings)
+		value, err := parseValue104(slots.Gas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Gas = value
 	}
-	if len(members["gasPrice"]) == 0 {
+	if slots.GasPrice.Kind() == 0 {
 		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field gasPrice")
 	} else {
-		value, err := parseValue105(members["gasPrice"], keepStrings)
+		value, err := parseValue105(slots.GasPrice, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasPrice = value
 	}
-	if len(members["input"]) == 0 {
+	if slots.Input.Kind() == 0 {
 		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field input")
 	} else {
-		value, err := parseValue106(members["input"], keepStrings)
+		value, err := parseValue106(slots.Input, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Input = value
 	}
-	if len(members["maxFeePerGas"]) == 0 {
+	if slots.MaxFeePerGas.Kind() == 0 {
 		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field maxFeePerGas")
 	} else {
-		value, err := parseValue107(members["maxFeePerGas"], keepStrings)
+		value, err := parseValue107(slots.MaxFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxFeePerGas = value
 	}
-	if len(members["maxPriorityFeePerGas"]) == 0 {
+	if slots.MaxPriorityFeePerGas.Kind() == 0 {
 		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field maxPriorityFeePerGas")
 	} else {
-		value, err := parseValue108(members["maxPriorityFeePerGas"], keepStrings)
+		value, err := parseValue108(slots.MaxPriorityFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxPriorityFeePerGas = value
 	}
-	if len(members["nonce"]) == 0 {
+	if slots.Nonce.Kind() == 0 {
 		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field nonce")
 	} else {
-		value, err := parseValue109(members["nonce"], keepStrings)
+		value, err := parseValue109(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if len(members["r"]) == 0 {
+	if slots.R.Kind() == 0 {
 		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field r")
 	} else {
-		value, err := parseValue110(members["r"], keepStrings)
+		value, err := parseValue110(slots.R, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.R = value
 	}
-	if len(members["s"]) == 0 {
+	if slots.S.Kind() == 0 {
 		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field s")
 	} else {
-		value, err := parseValue111(members["s"], keepStrings)
+		value, err := parseValue111(slots.S, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.S = value
 	}
-	if len(members["to"]) == 0 {
+	if slots.To.Kind() == 0 {
 	} else {
-		value, err := parseValue113(members["to"], keepStrings)
+		value, err := parseValue113(slots.To, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.To = &value
 	}
-	if len(members["type"]) == 0 {
+	if slots.Type.Kind() == 0 {
 		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field type")
 	} else {
-		value, err := parseValue114(members["type"], keepStrings)
+		value, err := parseValue114(slots.Type, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Type = value
 	}
-	if len(members["v"]) == 0 {
+	if slots.V.Kind() == 0 {
 	} else {
-		value, err := parseValue115(members["v"], keepStrings)
+		value, err := parseValue115(slots.V, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.V = &value
 	}
-	if len(members["value"]) == 0 {
+	if slots.Value.Kind() == 0 {
 		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field value")
 	} else {
-		value, err := parseValue116(members["value"], keepStrings)
+		value, err := parseValue116(slots.Value, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Value = value
 	}
-	if len(members["yParity"]) == 0 {
+	if slots.YParity.Kind() == 0 {
 		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field yParity")
 	} else {
-		value, err := parseValue117(members["yParity"], keepStrings)
+		value, err := parseValue117(slots.YParity, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.YParity = value
 	}
-	if len(members["blockHash"]) == 0 {
+	if slots.BlockHash.Kind() == 0 {
 		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field blockHash")
 	} else {
-		value, err := parseValue118(members["blockHash"], keepStrings)
+		value, err := parseValue118(slots.BlockHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockHash = value
 	}
-	if len(members["blockNumber"]) == 0 {
+	if slots.BlockNumber.Kind() == 0 {
 		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field blockNumber")
 	} else {
-		value, err := parseValue119(members["blockNumber"], keepStrings)
+		value, err := parseValue119(slots.BlockNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockNumber = value
 	}
-	if len(members["blockTimestamp"]) == 0 {
+	if slots.BlockTimestamp.Kind() == 0 {
 		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field blockTimestamp")
 	} else {
-		value, err := parseValue120(members["blockTimestamp"], keepStrings)
+		value, err := parseValue120(slots.BlockTimestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockTimestamp = value
 	}
-	if len(members["from"]) == 0 {
+	if slots.From.Kind() == 0 {
 		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field from")
 	} else {
-		value, err := parseValue121(members["from"], keepStrings)
+		value, err := parseValue121(slots.From, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.From = value
 	}
-	if len(members["hash"]) == 0 {
+	if slots.Hash.Kind() == 0 {
 		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field hash")
 	} else {
-		value, err := parseValue122(members["hash"], keepStrings)
+		value, err := parseValue122(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if len(members["transactionIndex"]) == 0 {
+	if slots.TransactionIndex.Kind() == 0 {
 		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field transactionIndex")
 	} else {
-		value, err := parseValue123(members["transactionIndex"], keepStrings)
+		value, err := parseValue123(slots.TransactionIndex, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -8559,181 +7118,186 @@ type BlockAccessListTransaction struct {
 }
 
 func NewBlockAccessListTransaction(raw json.RawMessage) (BlockAccessListTransaction, error) {
-	return parseBlockAccessListTransaction(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero BlockAccessListTransaction
+		return zero, err
+	}
+	return parseBlockAccessListTransaction(input, false)
 }
-func parseBlockAccessListTransaction(raw json.RawMessage, keepStrings bool) (BlockAccessListTransaction, error) {
+func parseBlockAccessListTransaction(input jsonsafe.Value, keepStrings bool) (BlockAccessListTransaction, error) {
 	var out BlockAccessListTransaction
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("BlockAccessListTransaction: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadBlockAccessListTransaction(input, false)
 	if err != nil {
-		return out, fmt.Errorf("BlockAccessListTransaction: expected object: %w", err)
+		return out, err
 	}
-	if len(members["accessList"]) == 0 {
+	if slots.AccessList.Kind() == 0 {
 		return out, fmt.Errorf("BlockAccessListTransaction: missing required field accessList")
 	} else {
-		value, err := parseValue124(members["accessList"], keepStrings)
+		value, err := parseValue124(slots.AccessList, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.AccessList = value
 	}
-	if len(members["chainId"]) == 0 {
+	if slots.ChainId.Kind() == 0 {
 		return out, fmt.Errorf("BlockAccessListTransaction: missing required field chainId")
 	} else {
-		value, err := parseValue125(members["chainId"], keepStrings)
+		value, err := parseValue125(slots.ChainId, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ChainId = value
 	}
-	if len(members["gas"]) == 0 {
+	if slots.Gas.Kind() == 0 {
 		return out, fmt.Errorf("BlockAccessListTransaction: missing required field gas")
 	} else {
-		value, err := parseValue126(members["gas"], keepStrings)
+		value, err := parseValue126(slots.Gas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Gas = value
 	}
-	if len(members["gasPrice"]) == 0 {
+	if slots.GasPrice.Kind() == 0 {
 		return out, fmt.Errorf("BlockAccessListTransaction: missing required field gasPrice")
 	} else {
-		value, err := parseValue127(members["gasPrice"], keepStrings)
+		value, err := parseValue127(slots.GasPrice, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasPrice = value
 	}
-	if len(members["input"]) == 0 {
+	if slots.Input.Kind() == 0 {
 		return out, fmt.Errorf("BlockAccessListTransaction: missing required field input")
 	} else {
-		value, err := parseValue128(members["input"], keepStrings)
+		value, err := parseValue128(slots.Input, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Input = value
 	}
-	if len(members["nonce"]) == 0 {
+	if slots.Nonce.Kind() == 0 {
 		return out, fmt.Errorf("BlockAccessListTransaction: missing required field nonce")
 	} else {
-		value, err := parseValue129(members["nonce"], keepStrings)
+		value, err := parseValue129(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if len(members["r"]) == 0 {
+	if slots.R.Kind() == 0 {
 		return out, fmt.Errorf("BlockAccessListTransaction: missing required field r")
 	} else {
-		value, err := parseValue130(members["r"], keepStrings)
+		value, err := parseValue130(slots.R, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.R = value
 	}
-	if len(members["s"]) == 0 {
+	if slots.S.Kind() == 0 {
 		return out, fmt.Errorf("BlockAccessListTransaction: missing required field s")
 	} else {
-		value, err := parseValue131(members["s"], keepStrings)
+		value, err := parseValue131(slots.S, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.S = value
 	}
-	if len(members["to"]) == 0 {
+	if slots.To.Kind() == 0 {
 	} else {
-		value, err := parseValue133(members["to"], keepStrings)
+		value, err := parseValue133(slots.To, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.To = &value
 	}
-	if len(members["type"]) == 0 {
+	if slots.Type.Kind() == 0 {
 		return out, fmt.Errorf("BlockAccessListTransaction: missing required field type")
 	} else {
-		value, err := parseValue134(members["type"], keepStrings)
+		value, err := parseValue134(slots.Type, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Type = value
 	}
-	if len(members["v"]) == 0 {
+	if slots.V.Kind() == 0 {
 	} else {
-		value, err := parseValue135(members["v"], keepStrings)
+		value, err := parseValue135(slots.V, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.V = &value
 	}
-	if len(members["value"]) == 0 {
+	if slots.Value.Kind() == 0 {
 		return out, fmt.Errorf("BlockAccessListTransaction: missing required field value")
 	} else {
-		value, err := parseValue136(members["value"], keepStrings)
+		value, err := parseValue136(slots.Value, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Value = value
 	}
-	if len(members["yParity"]) == 0 {
+	if slots.YParity.Kind() == 0 {
 		return out, fmt.Errorf("BlockAccessListTransaction: missing required field yParity")
 	} else {
-		value, err := parseValue137(members["yParity"], keepStrings)
+		value, err := parseValue137(slots.YParity, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.YParity = value
 	}
-	if len(members["blockHash"]) == 0 {
+	if slots.BlockHash.Kind() == 0 {
 		return out, fmt.Errorf("BlockAccessListTransaction: missing required field blockHash")
 	} else {
-		value, err := parseValue138(members["blockHash"], keepStrings)
+		value, err := parseValue138(slots.BlockHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockHash = value
 	}
-	if len(members["blockNumber"]) == 0 {
+	if slots.BlockNumber.Kind() == 0 {
 		return out, fmt.Errorf("BlockAccessListTransaction: missing required field blockNumber")
 	} else {
-		value, err := parseValue139(members["blockNumber"], keepStrings)
+		value, err := parseValue139(slots.BlockNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockNumber = value
 	}
-	if len(members["blockTimestamp"]) == 0 {
+	if slots.BlockTimestamp.Kind() == 0 {
 		return out, fmt.Errorf("BlockAccessListTransaction: missing required field blockTimestamp")
 	} else {
-		value, err := parseValue140(members["blockTimestamp"], keepStrings)
+		value, err := parseValue140(slots.BlockTimestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockTimestamp = value
 	}
-	if len(members["from"]) == 0 {
+	if slots.From.Kind() == 0 {
 		return out, fmt.Errorf("BlockAccessListTransaction: missing required field from")
 	} else {
-		value, err := parseValue141(members["from"], keepStrings)
+		value, err := parseValue141(slots.From, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.From = value
 	}
-	if len(members["hash"]) == 0 {
+	if slots.Hash.Kind() == 0 {
 		return out, fmt.Errorf("BlockAccessListTransaction: missing required field hash")
 	} else {
-		value, err := parseValue142(members["hash"], keepStrings)
+		value, err := parseValue142(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if len(members["transactionIndex"]) == 0 {
+	if slots.TransactionIndex.Kind() == 0 {
 		return out, fmt.Errorf("BlockAccessListTransaction: missing required field transactionIndex")
 	} else {
-		value, err := parseValue143(members["transactionIndex"], keepStrings)
+		value, err := parseValue143(slots.TransactionIndex, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -8808,163 +7372,168 @@ type BlockLegacyTransaction struct {
 }
 
 func NewBlockLegacyTransaction(raw json.RawMessage) (BlockLegacyTransaction, error) {
-	return parseBlockLegacyTransaction(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero BlockLegacyTransaction
+		return zero, err
+	}
+	return parseBlockLegacyTransaction(input, false)
 }
-func parseBlockLegacyTransaction(raw json.RawMessage, keepStrings bool) (BlockLegacyTransaction, error) {
+func parseBlockLegacyTransaction(input jsonsafe.Value, keepStrings bool) (BlockLegacyTransaction, error) {
 	var out BlockLegacyTransaction
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("BlockLegacyTransaction: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadBlockLegacyTransaction(input, false)
 	if err != nil {
-		return out, fmt.Errorf("BlockLegacyTransaction: expected object: %w", err)
+		return out, err
 	}
-	if len(members["chainId"]) == 0 {
+	if slots.ChainId.Kind() == 0 {
 	} else {
-		value, err := parseValue144(members["chainId"], keepStrings)
+		value, err := parseValue144(slots.ChainId, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ChainId = &value
 	}
-	if len(members["gas"]) == 0 {
+	if slots.Gas.Kind() == 0 {
 		return out, fmt.Errorf("BlockLegacyTransaction: missing required field gas")
 	} else {
-		value, err := parseValue145(members["gas"], keepStrings)
+		value, err := parseValue145(slots.Gas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Gas = value
 	}
-	if len(members["gasPrice"]) == 0 {
+	if slots.GasPrice.Kind() == 0 {
 		return out, fmt.Errorf("BlockLegacyTransaction: missing required field gasPrice")
 	} else {
-		value, err := parseValue146(members["gasPrice"], keepStrings)
+		value, err := parseValue146(slots.GasPrice, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasPrice = value
 	}
-	if len(members["input"]) == 0 {
+	if slots.Input.Kind() == 0 {
 		return out, fmt.Errorf("BlockLegacyTransaction: missing required field input")
 	} else {
-		value, err := parseValue147(members["input"], keepStrings)
+		value, err := parseValue147(slots.Input, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Input = value
 	}
-	if len(members["nonce"]) == 0 {
+	if slots.Nonce.Kind() == 0 {
 		return out, fmt.Errorf("BlockLegacyTransaction: missing required field nonce")
 	} else {
-		value, err := parseValue148(members["nonce"], keepStrings)
+		value, err := parseValue148(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if len(members["r"]) == 0 {
+	if slots.R.Kind() == 0 {
 		return out, fmt.Errorf("BlockLegacyTransaction: missing required field r")
 	} else {
-		value, err := parseValue149(members["r"], keepStrings)
+		value, err := parseValue149(slots.R, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.R = value
 	}
-	if len(members["s"]) == 0 {
+	if slots.S.Kind() == 0 {
 		return out, fmt.Errorf("BlockLegacyTransaction: missing required field s")
 	} else {
-		value, err := parseValue150(members["s"], keepStrings)
+		value, err := parseValue150(slots.S, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.S = value
 	}
-	if len(members["to"]) == 0 {
+	if slots.To.Kind() == 0 {
 	} else {
-		value, err := parseValue152(members["to"], keepStrings)
+		value, err := parseValue152(slots.To, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.To = &value
 	}
-	if len(members["type"]) == 0 {
+	if slots.Type.Kind() == 0 {
 		return out, fmt.Errorf("BlockLegacyTransaction: missing required field type")
 	} else {
-		value, err := parseValue153(members["type"], keepStrings)
+		value, err := parseValue153(slots.Type, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Type = value
 	}
-	if len(members["v"]) == 0 {
+	if slots.V.Kind() == 0 {
 		return out, fmt.Errorf("BlockLegacyTransaction: missing required field v")
 	} else {
-		value, err := parseValue154(members["v"], keepStrings)
+		value, err := parseValue154(slots.V, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.V = value
 	}
-	if len(members["value"]) == 0 {
+	if slots.Value.Kind() == 0 {
 		return out, fmt.Errorf("BlockLegacyTransaction: missing required field value")
 	} else {
-		value, err := parseValue155(members["value"], keepStrings)
+		value, err := parseValue155(slots.Value, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Value = value
 	}
-	if len(members["blockHash"]) == 0 {
+	if slots.BlockHash.Kind() == 0 {
 		return out, fmt.Errorf("BlockLegacyTransaction: missing required field blockHash")
 	} else {
-		value, err := parseValue156(members["blockHash"], keepStrings)
+		value, err := parseValue156(slots.BlockHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockHash = value
 	}
-	if len(members["blockNumber"]) == 0 {
+	if slots.BlockNumber.Kind() == 0 {
 		return out, fmt.Errorf("BlockLegacyTransaction: missing required field blockNumber")
 	} else {
-		value, err := parseValue157(members["blockNumber"], keepStrings)
+		value, err := parseValue157(slots.BlockNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockNumber = value
 	}
-	if len(members["blockTimestamp"]) == 0 {
+	if slots.BlockTimestamp.Kind() == 0 {
 		return out, fmt.Errorf("BlockLegacyTransaction: missing required field blockTimestamp")
 	} else {
-		value, err := parseValue158(members["blockTimestamp"], keepStrings)
+		value, err := parseValue158(slots.BlockTimestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockTimestamp = value
 	}
-	if len(members["from"]) == 0 {
+	if slots.From.Kind() == 0 {
 		return out, fmt.Errorf("BlockLegacyTransaction: missing required field from")
 	} else {
-		value, err := parseValue159(members["from"], keepStrings)
+		value, err := parseValue159(slots.From, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.From = value
 	}
-	if len(members["hash"]) == 0 {
+	if slots.Hash.Kind() == 0 {
 		return out, fmt.Errorf("BlockLegacyTransaction: missing required field hash")
 	} else {
-		value, err := parseValue160(members["hash"], keepStrings)
+		value, err := parseValue160(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if len(members["transactionIndex"]) == 0 {
+	if slots.TransactionIndex.Kind() == 0 {
 		return out, fmt.Errorf("BlockLegacyTransaction: missing required field transactionIndex")
 	} else {
-		value, err := parseValue161(members["transactionIndex"], keepStrings)
+		value, err := parseValue161(slots.TransactionIndex, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -9023,56 +7592,53 @@ type Withdrawal struct {
 }
 
 func NewWithdrawal(raw json.RawMessage) (Withdrawal, error) {
-	return parseWithdrawal(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero Withdrawal
+		return zero, err
+	}
+	return parseWithdrawal(input, false)
 }
-func parseWithdrawal(raw json.RawMessage, keepStrings bool) (Withdrawal, error) {
+func parseWithdrawal(input jsonsafe.Value, keepStrings bool) (Withdrawal, error) {
 	var out Withdrawal
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("Withdrawal: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadWithdrawal(input, false)
 	if err != nil {
-		return out, fmt.Errorf("Withdrawal: expected object: %w", err)
+		return out, err
 	}
-	for key, member := range members {
-		switch key {
-		case "address", "amount", "index", "validatorIndex":
-			continue
-		}
-		_ = member
-		return out, fmt.Errorf("Withdrawal: unknown property %q", key)
-	}
-	if len(members["address"]) == 0 {
+	if slots.Address.Kind() == 0 {
 		return out, fmt.Errorf("Withdrawal: missing required field address")
 	} else {
-		value, err := parseValue166(members["address"], keepStrings)
+		value, err := parseValue166(slots.Address, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Address = value
 	}
-	if len(members["amount"]) == 0 {
+	if slots.Amount.Kind() == 0 {
 		return out, fmt.Errorf("Withdrawal: missing required field amount")
 	} else {
-		value, err := parseValue167(members["amount"], keepStrings)
+		value, err := parseValue167(slots.Amount, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Amount = value
 	}
-	if len(members["index"]) == 0 {
+	if slots.Index.Kind() == 0 {
 		return out, fmt.Errorf("Withdrawal: missing required field index")
 	} else {
-		value, err := parseValue168(members["index"], keepStrings)
+		value, err := parseValue168(slots.Index, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Index = value
 	}
-	if len(members["validatorIndex"]) == 0 {
+	if slots.ValidatorIndex.Kind() == 0 {
 		return out, fmt.Errorf("Withdrawal: missing required field validatorIndex")
 	} else {
-		value, err := parseValue169(members["validatorIndex"], keepStrings)
+		value, err := parseValue169(slots.ValidatorIndex, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -9129,254 +7695,259 @@ type Block struct {
 }
 
 func NewBlock(raw json.RawMessage) (Block, error) {
-	return parseBlock(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero Block
+		return zero, err
+	}
+	return parseBlock(input, false)
 }
-func parseBlock(raw json.RawMessage, keepStrings bool) (Block, error) {
+func parseBlock(input jsonsafe.Value, keepStrings bool) (Block, error) {
 	var out Block
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("Block: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadBlock(input, false)
 	if err != nil {
-		return out, fmt.Errorf("Block: expected object: %w", err)
+		return out, err
 	}
-	if len(members["baseFeePerGas"]) == 0 {
+	if slots.BaseFeePerGas.Kind() == 0 {
 	} else {
-		value, err := parseValue25(members["baseFeePerGas"], keepStrings)
+		value, err := parseValue25(slots.BaseFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BaseFeePerGas = &value
 	}
-	if len(members["blobGasUsed"]) == 0 {
+	if slots.BlobGasUsed.Kind() == 0 {
 	} else {
-		value, err := parseValue26(members["blobGasUsed"], keepStrings)
+		value, err := parseValue26(slots.BlobGasUsed, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlobGasUsed = &value
 	}
-	if len(members["blockAccessListHash"]) == 0 {
+	if slots.BlockAccessListHash.Kind() == 0 {
 	} else {
-		value, err := parseValue27(members["blockAccessListHash"], keepStrings)
+		value, err := parseValue27(slots.BlockAccessListHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockAccessListHash = &value
 	}
-	if len(members["difficulty"]) == 0 {
+	if slots.Difficulty.Kind() == 0 {
 	} else {
-		value, err := parseValue28(members["difficulty"], keepStrings)
+		value, err := parseValue28(slots.Difficulty, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Difficulty = &value
 	}
-	if len(members["excessBlobGas"]) == 0 {
+	if slots.ExcessBlobGas.Kind() == 0 {
 	} else {
-		value, err := parseValue29(members["excessBlobGas"], keepStrings)
+		value, err := parseValue29(slots.ExcessBlobGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ExcessBlobGas = &value
 	}
-	if len(members["extraData"]) == 0 {
+	if slots.ExtraData.Kind() == 0 {
 		return out, fmt.Errorf("Block: missing required field extraData")
 	} else {
-		value, err := parseValue30(members["extraData"], keepStrings)
+		value, err := parseValue30(slots.ExtraData, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ExtraData = value
 	}
-	if len(members["gasLimit"]) == 0 {
+	if slots.GasLimit.Kind() == 0 {
 		return out, fmt.Errorf("Block: missing required field gasLimit")
 	} else {
-		value, err := parseValue31(members["gasLimit"], keepStrings)
+		value, err := parseValue31(slots.GasLimit, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasLimit = value
 	}
-	if len(members["gasUsed"]) == 0 {
+	if slots.GasUsed.Kind() == 0 {
 		return out, fmt.Errorf("Block: missing required field gasUsed")
 	} else {
-		value, err := parseValue32(members["gasUsed"], keepStrings)
+		value, err := parseValue32(slots.GasUsed, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasUsed = value
 	}
-	if len(members["hash"]) == 0 {
+	if slots.Hash.Kind() == 0 {
 		return out, fmt.Errorf("Block: missing required field hash")
 	} else {
-		value, err := parseValue33(members["hash"], keepStrings)
+		value, err := parseValue33(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if len(members["logsBloom"]) == 0 {
+	if slots.LogsBloom.Kind() == 0 {
 		return out, fmt.Errorf("Block: missing required field logsBloom")
 	} else {
-		value, err := parseValue34(members["logsBloom"], keepStrings)
+		value, err := parseValue34(slots.LogsBloom, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.LogsBloom = value
 	}
-	if len(members["miner"]) == 0 {
+	if slots.Miner.Kind() == 0 {
 		return out, fmt.Errorf("Block: missing required field miner")
 	} else {
-		value, err := parseValue35(members["miner"], keepStrings)
+		value, err := parseValue35(slots.Miner, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Miner = value
 	}
-	if len(members["mixHash"]) == 0 {
+	if slots.MixHash.Kind() == 0 {
 		return out, fmt.Errorf("Block: missing required field mixHash")
 	} else {
-		value, err := parseValue36(members["mixHash"], keepStrings)
+		value, err := parseValue36(slots.MixHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MixHash = value
 	}
-	if len(members["nonce"]) == 0 {
+	if slots.Nonce.Kind() == 0 {
 		return out, fmt.Errorf("Block: missing required field nonce")
 	} else {
-		value, err := parseValue37(members["nonce"], keepStrings)
+		value, err := parseValue37(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if len(members["number"]) == 0 {
+	if slots.Number.Kind() == 0 {
 		return out, fmt.Errorf("Block: missing required field number")
 	} else {
-		value, err := parseValue38(members["number"], keepStrings)
+		value, err := parseValue38(slots.Number, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Number = value
 	}
-	if len(members["parentBeaconBlockRoot"]) == 0 {
+	if slots.ParentBeaconBlockRoot.Kind() == 0 {
 	} else {
-		value, err := parseValue39(members["parentBeaconBlockRoot"], keepStrings)
+		value, err := parseValue39(slots.ParentBeaconBlockRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ParentBeaconBlockRoot = &value
 	}
-	if len(members["parentHash"]) == 0 {
+	if slots.ParentHash.Kind() == 0 {
 		return out, fmt.Errorf("Block: missing required field parentHash")
 	} else {
-		value, err := parseValue40(members["parentHash"], keepStrings)
+		value, err := parseValue40(slots.ParentHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ParentHash = value
 	}
-	if len(members["receiptsRoot"]) == 0 {
+	if slots.ReceiptsRoot.Kind() == 0 {
 		return out, fmt.Errorf("Block: missing required field receiptsRoot")
 	} else {
-		value, err := parseValue41(members["receiptsRoot"], keepStrings)
+		value, err := parseValue41(slots.ReceiptsRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ReceiptsRoot = value
 	}
-	if len(members["requestsHash"]) == 0 {
+	if slots.RequestsHash.Kind() == 0 {
 	} else {
-		value, err := parseValue42(members["requestsHash"], keepStrings)
+		value, err := parseValue42(slots.RequestsHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.RequestsHash = &value
 	}
-	if len(members["sha3Uncles"]) == 0 {
+	if slots.Sha3uncles.Kind() == 0 {
 		return out, fmt.Errorf("Block: missing required field sha3Uncles")
 	} else {
-		value, err := parseValue43(members["sha3Uncles"], keepStrings)
+		value, err := parseValue43(slots.Sha3uncles, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Sha3uncles = value
 	}
-	if len(members["size"]) == 0 {
+	if slots.Size.Kind() == 0 {
 		return out, fmt.Errorf("Block: missing required field size")
 	} else {
-		value, err := parseValue44(members["size"], keepStrings)
+		value, err := parseValue44(slots.Size, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Size = value
 	}
-	if len(members["slotNumber"]) == 0 {
+	if slots.SlotNumber.Kind() == 0 {
 	} else {
-		value, err := parseValue45(members["slotNumber"], keepStrings)
+		value, err := parseValue45(slots.SlotNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.SlotNumber = &value
 	}
-	if len(members["stateRoot"]) == 0 {
+	if slots.StateRoot.Kind() == 0 {
 		return out, fmt.Errorf("Block: missing required field stateRoot")
 	} else {
-		value, err := parseValue46(members["stateRoot"], keepStrings)
+		value, err := parseValue46(slots.StateRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.StateRoot = value
 	}
-	if len(members["timestamp"]) == 0 {
+	if slots.Timestamp.Kind() == 0 {
 		return out, fmt.Errorf("Block: missing required field timestamp")
 	} else {
-		value, err := parseValue47(members["timestamp"], keepStrings)
+		value, err := parseValue47(slots.Timestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Timestamp = value
 	}
-	if len(members["transactions"]) == 0 {
+	if slots.Transactions.Kind() == 0 {
 		return out, fmt.Errorf("Block: missing required field transactions")
 	} else {
-		value, err := parseBlockTransactions(members["transactions"], keepStrings)
+		value, err := parseBlockTransactions(slots.Transactions, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Transactions = value
 	}
-	if len(members["transactionsRoot"]) == 0 {
+	if slots.TransactionsRoot.Kind() == 0 {
 		return out, fmt.Errorf("Block: missing required field transactionsRoot")
 	} else {
-		value, err := parseValue163(members["transactionsRoot"], keepStrings)
+		value, err := parseValue163(slots.TransactionsRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.TransactionsRoot = value
 	}
-	if len(members["uncles"]) == 0 {
+	if slots.Uncles.Kind() == 0 {
 		return out, fmt.Errorf("Block: missing required field uncles")
 	} else {
-		value, err := parseValue165(members["uncles"], keepStrings)
+		value, err := parseValue165(slots.Uncles, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Uncles = value
 	}
-	if len(members["withdrawals"]) == 0 {
+	if slots.Withdrawals.Kind() == 0 {
 	} else {
-		value, err := parseValue170(members["withdrawals"], keepStrings)
+		value, err := parseValue170(slots.Withdrawals, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Withdrawals = &value
 	}
-	if len(members["withdrawalsRoot"]) == 0 {
+	if slots.WithdrawalsRoot.Kind() == 0 {
 	} else {
-		value, err := parseValue171(members["withdrawalsRoot"], keepStrings)
+		value, err := parseValue171(slots.WithdrawalsRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -9463,101 +8034,98 @@ type Log struct {
 }
 
 func NewLog(raw json.RawMessage) (Log, error) {
-	return parseLog(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero Log
+		return zero, err
+	}
+	return parseLog(input, false)
 }
-func parseLog(raw json.RawMessage, keepStrings bool) (Log, error) {
+func parseLog(input jsonsafe.Value, keepStrings bool) (Log, error) {
 	var out Log
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("Log: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadLog(input, false)
 	if err != nil {
-		return out, fmt.Errorf("Log: expected object: %w", err)
+		return out, err
 	}
-	for key, member := range members {
-		switch key {
-		case "address", "blockHash", "blockNumber", "blockTimestamp", "data", "logIndex", "removed", "topics", "transactionHash", "transactionIndex":
-			continue
-		}
-		_ = member
-		return out, fmt.Errorf("Log: unknown property %q", key)
-	}
-	if len(members["address"]) == 0 {
+	if slots.Address.Kind() == 0 {
 	} else {
-		value, err := parseValue184(members["address"], keepStrings)
+		value, err := parseValue184(slots.Address, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Address = &value
 	}
-	if len(members["topics"]) == 0 {
+	if slots.Topics.Kind() == 0 {
 	} else {
-		value, err := parseValue192(members["topics"], keepStrings)
+		value, err := parseValue192(slots.Topics, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Topics = &value
 	}
-	if len(members["data"]) == 0 {
+	if slots.Data.Kind() == 0 {
 	} else {
-		value, err := parseValue188(members["data"], keepStrings)
+		value, err := parseValue188(slots.Data, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Data = &value
 	}
-	if len(members["blockNumber"]) == 0 {
+	if slots.BlockNumber.Kind() == 0 {
 	} else {
-		value, err := parseValue186(members["blockNumber"], keepStrings)
+		value, err := parseValue186(slots.BlockNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockNumber = &value
 	}
-	if len(members["transactionHash"]) == 0 {
+	if slots.TransactionHash.Kind() == 0 {
 		return out, fmt.Errorf("Log: missing required field transactionHash")
 	} else {
-		value, err := parseValue193(members["transactionHash"], keepStrings)
+		value, err := parseValue193(slots.TransactionHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.TransactionHash = value
 	}
-	if len(members["transactionIndex"]) == 0 {
+	if slots.TransactionIndex.Kind() == 0 {
 	} else {
-		value, err := parseValue194(members["transactionIndex"], keepStrings)
+		value, err := parseValue194(slots.TransactionIndex, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.TransactionIndex = &value
 	}
-	if len(members["blockHash"]) == 0 {
+	if slots.BlockHash.Kind() == 0 {
 	} else {
-		value, err := parseValue185(members["blockHash"], keepStrings)
+		value, err := parseValue185(slots.BlockHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockHash = &value
 	}
-	if len(members["logIndex"]) == 0 {
+	if slots.LogIndex.Kind() == 0 {
 	} else {
-		value, err := parseValue189(members["logIndex"], keepStrings)
+		value, err := parseValue189(slots.LogIndex, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.LogIndex = &value
 	}
-	if len(members["removed"]) == 0 {
+	if slots.Removed.Kind() == 0 {
 	} else {
-		value, err := parseValue190(members["removed"], keepStrings)
+		value, err := parseValue190(slots.Removed, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Removed = &value
 	}
-	if len(members["blockTimestamp"]) == 0 {
+	if slots.BlockTimestamp.Kind() == 0 {
 	} else {
-		value, err := parseValue187(members["blockTimestamp"], keepStrings)
+		value, err := parseValue187(slots.BlockTimestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -9615,166 +8183,163 @@ type Receipt struct {
 }
 
 func NewReceipt(raw json.RawMessage) (Receipt, error) {
-	return parseReceipt(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero Receipt
+		return zero, err
+	}
+	return parseReceipt(input, false)
 }
-func parseReceipt(raw json.RawMessage, keepStrings bool) (Receipt, error) {
+func parseReceipt(input jsonsafe.Value, keepStrings bool) (Receipt, error) {
 	var out Receipt
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("Receipt: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadReceipt(input, false)
 	if err != nil {
-		return out, fmt.Errorf("Receipt: expected object: %w", err)
+		return out, err
 	}
-	for key, member := range members {
-		switch key {
-		case "blobGasPrice", "blobGasUsed", "blockHash", "blockNumber", "contractAddress", "cumulativeGasUsed", "effectiveGasPrice", "from", "gasUsed", "logs", "logsBloom", "root", "status", "to", "transactionHash", "transactionIndex", "type":
-			continue
-		}
-		_ = member
-		return out, fmt.Errorf("Receipt: unknown property %q", key)
-	}
-	if len(members["transactionHash"]) == 0 {
+	if slots.TransactionHash.Kind() == 0 {
 		return out, fmt.Errorf("Receipt: missing required field transactionHash")
 	} else {
-		value, err := parseValue201(members["transactionHash"], keepStrings)
+		value, err := parseValue201(slots.TransactionHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.TransactionHash = value
 	}
-	if len(members["transactionIndex"]) == 0 {
+	if slots.TransactionIndex.Kind() == 0 {
 		return out, fmt.Errorf("Receipt: missing required field transactionIndex")
 	} else {
-		value, err := parseValue202(members["transactionIndex"], keepStrings)
+		value, err := parseValue202(slots.TransactionIndex, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.TransactionIndex = value
 	}
-	if len(members["blockHash"]) == 0 {
+	if slots.BlockHash.Kind() == 0 {
 		return out, fmt.Errorf("Receipt: missing required field blockHash")
 	} else {
-		value, err := parseValue176(members["blockHash"], keepStrings)
+		value, err := parseValue176(slots.BlockHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockHash = value
 	}
-	if len(members["blockNumber"]) == 0 {
+	if slots.BlockNumber.Kind() == 0 {
 		return out, fmt.Errorf("Receipt: missing required field blockNumber")
 	} else {
-		value, err := parseValue177(members["blockNumber"], keepStrings)
+		value, err := parseValue177(slots.BlockNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockNumber = value
 	}
-	if len(members["from"]) == 0 {
+	if slots.From.Kind() == 0 {
 		return out, fmt.Errorf("Receipt: missing required field from")
 	} else {
-		value, err := parseValue182(members["from"], keepStrings)
+		value, err := parseValue182(slots.From, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.From = value
 	}
-	if len(members["cumulativeGasUsed"]) == 0 {
+	if slots.CumulativeGasUsed.Kind() == 0 {
 		return out, fmt.Errorf("Receipt: missing required field cumulativeGasUsed")
 	} else {
-		value, err := parseValue180(members["cumulativeGasUsed"], keepStrings)
+		value, err := parseValue180(slots.CumulativeGasUsed, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.CumulativeGasUsed = value
 	}
-	if len(members["gasUsed"]) == 0 {
+	if slots.GasUsed.Kind() == 0 {
 		return out, fmt.Errorf("Receipt: missing required field gasUsed")
 	} else {
-		value, err := parseValue183(members["gasUsed"], keepStrings)
+		value, err := parseValue183(slots.GasUsed, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasUsed = value
 	}
-	if len(members["effectiveGasPrice"]) == 0 {
+	if slots.EffectiveGasPrice.Kind() == 0 {
 		return out, fmt.Errorf("Receipt: missing required field effectiveGasPrice")
 	} else {
-		value, err := parseValue181(members["effectiveGasPrice"], keepStrings)
+		value, err := parseValue181(slots.EffectiveGasPrice, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.EffectiveGasPrice = value
 	}
-	if len(members["logsBloom"]) == 0 {
+	if slots.LogsBloom.Kind() == 0 {
 		return out, fmt.Errorf("Receipt: missing required field logsBloom")
 	} else {
-		value, err := parseValue196(members["logsBloom"], keepStrings)
+		value, err := parseValue196(slots.LogsBloom, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.LogsBloom = value
 	}
-	if len(members["logs"]) == 0 {
+	if slots.Logs.Kind() == 0 {
 		return out, fmt.Errorf("Receipt: missing required field logs")
 	} else {
-		value, err := parseValue195(members["logs"], keepStrings)
+		value, err := parseValue195(slots.Logs, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Logs = value
 	}
-	if len(members["status"]) == 0 {
+	if slots.Status.Kind() == 0 {
 	} else {
-		value, err := parseValue198(members["status"], keepStrings)
+		value, err := parseValue198(slots.Status, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Status = &value
 	}
-	if len(members["root"]) == 0 {
+	if slots.Root.Kind() == 0 {
 	} else {
-		value, err := parseValue197(members["root"], keepStrings)
+		value, err := parseValue197(slots.Root, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Root = &value
 	}
-	if len(members["type"]) == 0 {
+	if slots.Type.Kind() == 0 {
 	} else {
-		value, err := parseValue203(members["type"], keepStrings)
+		value, err := parseValue203(slots.Type, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Type = &value
 	}
-	if len(members["contractAddress"]) == 0 {
+	if slots.ContractAddress.Kind() == 0 {
 	} else {
-		value, err := parseValue179(members["contractAddress"], keepStrings)
+		value, err := parseValue179(slots.ContractAddress, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ContractAddress = &value
 	}
-	if len(members["to"]) == 0 {
+	if slots.To.Kind() == 0 {
 	} else {
-		value, err := parseValue200(members["to"], keepStrings)
+		value, err := parseValue200(slots.To, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.To = &value
 	}
-	if len(members["blobGasUsed"]) == 0 {
+	if slots.BlobGasUsed.Kind() == 0 {
 	} else {
-		value, err := parseValue175(members["blobGasUsed"], keepStrings)
+		value, err := parseValue175(slots.BlobGasUsed, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlobGasUsed = &value
 	}
-	if len(members["blobGasPrice"]) == 0 {
+	if slots.BlobGasPrice.Kind() == 0 {
 	} else {
-		value, err := parseValue174(members["blobGasPrice"], keepStrings)
+		value, err := parseValue174(slots.BlobGasPrice, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -9853,228 +8418,225 @@ type Header struct {
 }
 
 func NewHeader(raw json.RawMessage) (Header, error) {
-	return parseHeader(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero Header
+		return zero, err
+	}
+	return parseHeader(input, false)
 }
-func parseHeader(raw json.RawMessage, keepStrings bool) (Header, error) {
+func parseHeader(input jsonsafe.Value, keepStrings bool) (Header, error) {
 	var out Header
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("Header: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadHeader(input, false)
 	if err != nil {
-		return out, fmt.Errorf("Header: expected object: %w", err)
+		return out, err
 	}
-	for key, member := range members {
-		switch key {
-		case "baseFeePerGas", "blobGasUsed", "blockAccessListHash", "difficulty", "excessBlobGas", "extraData", "gasLimit", "gasUsed", "hash", "logsBloom", "miner", "mixHash", "nonce", "number", "parentBeaconBlockRoot", "parentHash", "receiptsRoot", "requestsHash", "sha3Uncles", "slotNumber", "stateRoot", "timestamp", "transactionsRoot", "withdrawalsRoot":
-			continue
-		}
-		_ = member
-		return out, fmt.Errorf("Header: unknown property %q", key)
-	}
-	if len(members["baseFeePerGas"]) == 0 {
+	if slots.BaseFeePerGas.Kind() == 0 {
 	} else {
-		value, err := parseValue211(members["baseFeePerGas"], keepStrings)
+		value, err := parseValue211(slots.BaseFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BaseFeePerGas = &value
 	}
-	if len(members["blobGasUsed"]) == 0 {
+	if slots.BlobGasUsed.Kind() == 0 {
 	} else {
-		value, err := parseValue212(members["blobGasUsed"], keepStrings)
+		value, err := parseValue212(slots.BlobGasUsed, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlobGasUsed = &value
 	}
-	if len(members["blockAccessListHash"]) == 0 {
+	if slots.BlockAccessListHash.Kind() == 0 {
 	} else {
-		value, err := parseValue213(members["blockAccessListHash"], keepStrings)
+		value, err := parseValue213(slots.BlockAccessListHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockAccessListHash = &value
 	}
-	if len(members["difficulty"]) == 0 {
+	if slots.Difficulty.Kind() == 0 {
 		return out, fmt.Errorf("Header: missing required field difficulty")
 	} else {
-		value, err := parseValue214(members["difficulty"], keepStrings)
+		value, err := parseValue214(slots.Difficulty, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Difficulty = value
 	}
-	if len(members["excessBlobGas"]) == 0 {
+	if slots.ExcessBlobGas.Kind() == 0 {
 	} else {
-		value, err := parseValue215(members["excessBlobGas"], keepStrings)
+		value, err := parseValue215(slots.ExcessBlobGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ExcessBlobGas = &value
 	}
-	if len(members["extraData"]) == 0 {
+	if slots.ExtraData.Kind() == 0 {
 		return out, fmt.Errorf("Header: missing required field extraData")
 	} else {
-		value, err := parseValue216(members["extraData"], keepStrings)
+		value, err := parseValue216(slots.ExtraData, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ExtraData = value
 	}
-	if len(members["gasLimit"]) == 0 {
+	if slots.GasLimit.Kind() == 0 {
 		return out, fmt.Errorf("Header: missing required field gasLimit")
 	} else {
-		value, err := parseValue217(members["gasLimit"], keepStrings)
+		value, err := parseValue217(slots.GasLimit, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasLimit = value
 	}
-	if len(members["gasUsed"]) == 0 {
+	if slots.GasUsed.Kind() == 0 {
 		return out, fmt.Errorf("Header: missing required field gasUsed")
 	} else {
-		value, err := parseValue218(members["gasUsed"], keepStrings)
+		value, err := parseValue218(slots.GasUsed, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasUsed = value
 	}
-	if len(members["hash"]) == 0 {
+	if slots.Hash.Kind() == 0 {
 		return out, fmt.Errorf("Header: missing required field hash")
 	} else {
-		value, err := parseValue219(members["hash"], keepStrings)
+		value, err := parseValue219(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if len(members["logsBloom"]) == 0 {
+	if slots.LogsBloom.Kind() == 0 {
 		return out, fmt.Errorf("Header: missing required field logsBloom")
 	} else {
-		value, err := parseValue220(members["logsBloom"], keepStrings)
+		value, err := parseValue220(slots.LogsBloom, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.LogsBloom = value
 	}
-	if len(members["miner"]) == 0 {
+	if slots.Miner.Kind() == 0 {
 		return out, fmt.Errorf("Header: missing required field miner")
 	} else {
-		value, err := parseValue221(members["miner"], keepStrings)
+		value, err := parseValue221(slots.Miner, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Miner = value
 	}
-	if len(members["mixHash"]) == 0 {
+	if slots.MixHash.Kind() == 0 {
 		return out, fmt.Errorf("Header: missing required field mixHash")
 	} else {
-		value, err := parseValue222(members["mixHash"], keepStrings)
+		value, err := parseValue222(slots.MixHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MixHash = value
 	}
-	if len(members["nonce"]) == 0 {
+	if slots.Nonce.Kind() == 0 {
 		return out, fmt.Errorf("Header: missing required field nonce")
 	} else {
-		value, err := parseValue223(members["nonce"], keepStrings)
+		value, err := parseValue223(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if len(members["number"]) == 0 {
+	if slots.Number.Kind() == 0 {
 		return out, fmt.Errorf("Header: missing required field number")
 	} else {
-		value, err := parseValue224(members["number"], keepStrings)
+		value, err := parseValue224(slots.Number, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Number = value
 	}
-	if len(members["parentBeaconBlockRoot"]) == 0 {
+	if slots.ParentBeaconBlockRoot.Kind() == 0 {
 	} else {
-		value, err := parseValue225(members["parentBeaconBlockRoot"], keepStrings)
+		value, err := parseValue225(slots.ParentBeaconBlockRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ParentBeaconBlockRoot = &value
 	}
-	if len(members["parentHash"]) == 0 {
+	if slots.ParentHash.Kind() == 0 {
 		return out, fmt.Errorf("Header: missing required field parentHash")
 	} else {
-		value, err := parseValue226(members["parentHash"], keepStrings)
+		value, err := parseValue226(slots.ParentHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ParentHash = value
 	}
-	if len(members["receiptsRoot"]) == 0 {
+	if slots.ReceiptsRoot.Kind() == 0 {
 		return out, fmt.Errorf("Header: missing required field receiptsRoot")
 	} else {
-		value, err := parseValue227(members["receiptsRoot"], keepStrings)
+		value, err := parseValue227(slots.ReceiptsRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ReceiptsRoot = value
 	}
-	if len(members["requestsHash"]) == 0 {
+	if slots.RequestsHash.Kind() == 0 {
 	} else {
-		value, err := parseValue228(members["requestsHash"], keepStrings)
+		value, err := parseValue228(slots.RequestsHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.RequestsHash = &value
 	}
-	if len(members["sha3Uncles"]) == 0 {
+	if slots.Sha3uncles.Kind() == 0 {
 		return out, fmt.Errorf("Header: missing required field sha3Uncles")
 	} else {
-		value, err := parseValue229(members["sha3Uncles"], keepStrings)
+		value, err := parseValue229(slots.Sha3uncles, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Sha3uncles = value
 	}
-	if len(members["slotNumber"]) == 0 {
+	if slots.SlotNumber.Kind() == 0 {
 	} else {
-		value, err := parseValue230(members["slotNumber"], keepStrings)
+		value, err := parseValue230(slots.SlotNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.SlotNumber = &value
 	}
-	if len(members["stateRoot"]) == 0 {
+	if slots.StateRoot.Kind() == 0 {
 		return out, fmt.Errorf("Header: missing required field stateRoot")
 	} else {
-		value, err := parseValue231(members["stateRoot"], keepStrings)
+		value, err := parseValue231(slots.StateRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.StateRoot = value
 	}
-	if len(members["timestamp"]) == 0 {
+	if slots.Timestamp.Kind() == 0 {
 		return out, fmt.Errorf("Header: missing required field timestamp")
 	} else {
-		value, err := parseValue232(members["timestamp"], keepStrings)
+		value, err := parseValue232(slots.Timestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Timestamp = value
 	}
-	if len(members["transactionsRoot"]) == 0 {
+	if slots.TransactionsRoot.Kind() == 0 {
 		return out, fmt.Errorf("Header: missing required field transactionsRoot")
 	} else {
-		value, err := parseValue233(members["transactionsRoot"], keepStrings)
+		value, err := parseValue233(slots.TransactionsRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.TransactionsRoot = value
 	}
-	if len(members["withdrawalsRoot"]) == 0 {
+	if slots.WithdrawalsRoot.Kind() == 0 {
 	} else {
-		value, err := parseValue234(members["withdrawalsRoot"], keepStrings)
+		value, err := parseValue234(slots.WithdrawalsRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -10145,47 +8707,44 @@ type StorageProof struct {
 }
 
 func NewStorageProof(raw json.RawMessage) (StorageProof, error) {
-	return parseStorageProof(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero StorageProof
+		return zero, err
+	}
+	return parseStorageProof(input, false)
 }
-func parseStorageProof(raw json.RawMessage, keepStrings bool) (StorageProof, error) {
+func parseStorageProof(input jsonsafe.Value, keepStrings bool) (StorageProof, error) {
 	var out StorageProof
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("StorageProof: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadStorageProof(input, false)
 	if err != nil {
-		return out, fmt.Errorf("StorageProof: expected object: %w", err)
+		return out, err
 	}
-	for key, member := range members {
-		switch key {
-		case "key", "proof", "value":
-			continue
-		}
-		_ = member
-		return out, fmt.Errorf("StorageProof: unknown property %q", key)
-	}
-	if len(members["key"]) == 0 {
+	if slots.Key.Kind() == 0 {
 		return out, fmt.Errorf("StorageProof: missing required field key")
 	} else {
-		value, err := parseValue247(members["key"], keepStrings)
+		value, err := parseValue247(slots.Key, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Key = value
 	}
-	if len(members["proof"]) == 0 {
+	if slots.Proof.Kind() == 0 {
 		return out, fmt.Errorf("StorageProof: missing required field proof")
 	} else {
-		value, err := parseValue249(members["proof"], keepStrings)
+		value, err := parseValue249(slots.Proof, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Proof = value
 	}
-	if len(members["value"]) == 0 {
+	if slots.Value.Kind() == 0 {
 		return out, fmt.Errorf("StorageProof: missing required field value")
 	} else {
-		value, err := parseValue250(members["value"], keepStrings)
+		value, err := parseValue250(slots.Value, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -10218,83 +8777,80 @@ type AccountProofResult struct {
 }
 
 func NewAccountProofResult(raw json.RawMessage) (AccountProofResult, error) {
-	return parseAccountProofResult(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero AccountProofResult
+		return zero, err
+	}
+	return parseAccountProofResult(input, false)
 }
-func parseAccountProofResult(raw json.RawMessage, keepStrings bool) (AccountProofResult, error) {
+func parseAccountProofResult(input jsonsafe.Value, keepStrings bool) (AccountProofResult, error) {
 	var out AccountProofResult
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("AccountProofResult: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadAccountProofResult(input, false)
 	if err != nil {
-		return out, fmt.Errorf("AccountProofResult: expected object: %w", err)
+		return out, err
 	}
-	for key, member := range members {
-		switch key {
-		case "accountProof", "address", "balance", "codeHash", "nonce", "storageHash", "storageProof":
-			continue
-		}
-		_ = member
-		return out, fmt.Errorf("AccountProofResult: unknown property %q", key)
-	}
-	if len(members["accountProof"]) == 0 {
+	if slots.AccountProof.Kind() == 0 {
 		return out, fmt.Errorf("AccountProofResult: missing required field accountProof")
 	} else {
-		value, err := parseValue241(members["accountProof"], keepStrings)
+		value, err := parseValue241(slots.AccountProof, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.AccountProof = value
 	}
-	if len(members["address"]) == 0 {
+	if slots.Address.Kind() == 0 {
 		return out, fmt.Errorf("AccountProofResult: missing required field address")
 	} else {
-		value, err := parseValue242(members["address"], keepStrings)
+		value, err := parseValue242(slots.Address, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Address = value
 	}
-	if len(members["balance"]) == 0 {
+	if slots.Balance.Kind() == 0 {
 		return out, fmt.Errorf("AccountProofResult: missing required field balance")
 	} else {
-		value, err := parseValue243(members["balance"], keepStrings)
+		value, err := parseValue243(slots.Balance, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Balance = value
 	}
-	if len(members["codeHash"]) == 0 {
+	if slots.CodeHash.Kind() == 0 {
 		return out, fmt.Errorf("AccountProofResult: missing required field codeHash")
 	} else {
-		value, err := parseValue244(members["codeHash"], keepStrings)
+		value, err := parseValue244(slots.CodeHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.CodeHash = value
 	}
-	if len(members["nonce"]) == 0 {
+	if slots.Nonce.Kind() == 0 {
 		return out, fmt.Errorf("AccountProofResult: missing required field nonce")
 	} else {
-		value, err := parseValue245(members["nonce"], keepStrings)
+		value, err := parseValue245(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if len(members["storageHash"]) == 0 {
+	if slots.StorageHash.Kind() == 0 {
 		return out, fmt.Errorf("AccountProofResult: missing required field storageHash")
 	} else {
-		value, err := parseValue246(members["storageHash"], keepStrings)
+		value, err := parseValue246(slots.StorageHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.StorageHash = value
 	}
-	if len(members["storageProof"]) == 0 {
+	if slots.StorageProof.Kind() == 0 {
 		return out, fmt.Errorf("AccountProofResult: missing required field storageProof")
 	} else {
-		value, err := parseValue251(members["storageProof"], keepStrings)
+		value, err := parseValue251(slots.StorageProof, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -10350,208 +8906,213 @@ type SetCodeTransaction struct {
 }
 
 func NewSetCodeTransaction(raw json.RawMessage) (SetCodeTransaction, error) {
-	return parseSetCodeTransaction(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero SetCodeTransaction
+		return zero, err
+	}
+	return parseSetCodeTransaction(input, false)
 }
-func parseSetCodeTransaction(raw json.RawMessage, keepStrings bool) (SetCodeTransaction, error) {
+func parseSetCodeTransaction(input jsonsafe.Value, keepStrings bool) (SetCodeTransaction, error) {
 	var out SetCodeTransaction
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("SetCodeTransaction: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadSetCodeTransaction(input, false)
 	if err != nil {
-		return out, fmt.Errorf("SetCodeTransaction: expected object: %w", err)
+		return out, err
 	}
-	if len(members["accessList"]) == 0 {
+	if slots.AccessList.Kind() == 0 {
 		return out, fmt.Errorf("SetCodeTransaction: missing required field accessList")
 	} else {
-		value, err := parseValue254(members["accessList"], keepStrings)
+		value, err := parseValue254(slots.AccessList, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.AccessList = value
 	}
-	if len(members["authorizationList"]) == 0 {
+	if slots.AuthorizationList.Kind() == 0 {
 		return out, fmt.Errorf("SetCodeTransaction: missing required field authorizationList")
 	} else {
-		value, err := parseValue255(members["authorizationList"], keepStrings)
+		value, err := parseValue255(slots.AuthorizationList, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.AuthorizationList = value
 	}
-	if len(members["chainId"]) == 0 {
+	if slots.ChainId.Kind() == 0 {
 		return out, fmt.Errorf("SetCodeTransaction: missing required field chainId")
 	} else {
-		value, err := parseValue256(members["chainId"], keepStrings)
+		value, err := parseValue256(slots.ChainId, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ChainId = value
 	}
-	if len(members["gas"]) == 0 {
+	if slots.Gas.Kind() == 0 {
 		return out, fmt.Errorf("SetCodeTransaction: missing required field gas")
 	} else {
-		value, err := parseValue257(members["gas"], keepStrings)
+		value, err := parseValue257(slots.Gas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Gas = value
 	}
-	if len(members["gasPrice"]) == 0 {
+	if slots.GasPrice.Kind() == 0 {
 	} else {
-		value, err := parseValue258(members["gasPrice"], keepStrings)
+		value, err := parseValue258(slots.GasPrice, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasPrice = &value
 	}
-	if len(members["input"]) == 0 {
+	if slots.Input.Kind() == 0 {
 		return out, fmt.Errorf("SetCodeTransaction: missing required field input")
 	} else {
-		value, err := parseValue259(members["input"], keepStrings)
+		value, err := parseValue259(slots.Input, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Input = value
 	}
-	if len(members["maxFeePerGas"]) == 0 {
+	if slots.MaxFeePerGas.Kind() == 0 {
 		return out, fmt.Errorf("SetCodeTransaction: missing required field maxFeePerGas")
 	} else {
-		value, err := parseValue260(members["maxFeePerGas"], keepStrings)
+		value, err := parseValue260(slots.MaxFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxFeePerGas = value
 	}
-	if len(members["maxPriorityFeePerGas"]) == 0 {
+	if slots.MaxPriorityFeePerGas.Kind() == 0 {
 		return out, fmt.Errorf("SetCodeTransaction: missing required field maxPriorityFeePerGas")
 	} else {
-		value, err := parseValue261(members["maxPriorityFeePerGas"], keepStrings)
+		value, err := parseValue261(slots.MaxPriorityFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxPriorityFeePerGas = value
 	}
-	if len(members["nonce"]) == 0 {
+	if slots.Nonce.Kind() == 0 {
 		return out, fmt.Errorf("SetCodeTransaction: missing required field nonce")
 	} else {
-		value, err := parseValue262(members["nonce"], keepStrings)
+		value, err := parseValue262(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if len(members["r"]) == 0 {
+	if slots.R.Kind() == 0 {
 		return out, fmt.Errorf("SetCodeTransaction: missing required field r")
 	} else {
-		value, err := parseValue263(members["r"], keepStrings)
+		value, err := parseValue263(slots.R, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.R = value
 	}
-	if len(members["s"]) == 0 {
+	if slots.S.Kind() == 0 {
 		return out, fmt.Errorf("SetCodeTransaction: missing required field s")
 	} else {
-		value, err := parseValue264(members["s"], keepStrings)
+		value, err := parseValue264(slots.S, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.S = value
 	}
-	if len(members["to"]) == 0 {
+	if slots.To.Kind() == 0 {
 		return out, fmt.Errorf("SetCodeTransaction: missing required field to")
 	} else {
-		value, err := parseValue265(members["to"], keepStrings)
+		value, err := parseValue265(slots.To, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.To = value
 	}
-	if len(members["type"]) == 0 {
+	if slots.Type.Kind() == 0 {
 		return out, fmt.Errorf("SetCodeTransaction: missing required field type")
 	} else {
-		value, err := parseValue266(members["type"], keepStrings)
+		value, err := parseValue266(slots.Type, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Type = value
 	}
-	if len(members["v"]) == 0 {
+	if slots.V.Kind() == 0 {
 	} else {
-		value, err := parseValue267(members["v"], keepStrings)
+		value, err := parseValue267(slots.V, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.V = &value
 	}
-	if len(members["value"]) == 0 {
+	if slots.Value.Kind() == 0 {
 		return out, fmt.Errorf("SetCodeTransaction: missing required field value")
 	} else {
-		value, err := parseValue268(members["value"], keepStrings)
+		value, err := parseValue268(slots.Value, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Value = value
 	}
-	if len(members["yParity"]) == 0 {
+	if slots.YParity.Kind() == 0 {
 		return out, fmt.Errorf("SetCodeTransaction: missing required field yParity")
 	} else {
-		value, err := parseValue269(members["yParity"], keepStrings)
+		value, err := parseValue269(slots.YParity, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.YParity = value
 	}
-	if len(members["blockHash"]) == 0 {
+	if slots.BlockHash.Kind() == 0 {
 		return out, fmt.Errorf("SetCodeTransaction: missing required field blockHash")
 	} else {
-		value, err := parseValue271(members["blockHash"], keepStrings)
+		value, err := parseValue271(slots.BlockHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockHash = value
 	}
-	if len(members["blockNumber"]) == 0 {
+	if slots.BlockNumber.Kind() == 0 {
 		return out, fmt.Errorf("SetCodeTransaction: missing required field blockNumber")
 	} else {
-		value, err := parseValue273(members["blockNumber"], keepStrings)
+		value, err := parseValue273(slots.BlockNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockNumber = value
 	}
-	if len(members["blockTimestamp"]) == 0 {
+	if slots.BlockTimestamp.Kind() == 0 {
 		return out, fmt.Errorf("SetCodeTransaction: missing required field blockTimestamp")
 	} else {
-		value, err := parseValue275(members["blockTimestamp"], keepStrings)
+		value, err := parseValue275(slots.BlockTimestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockTimestamp = value
 	}
-	if len(members["from"]) == 0 {
+	if slots.From.Kind() == 0 {
 		return out, fmt.Errorf("SetCodeTransaction: missing required field from")
 	} else {
-		value, err := parseValue276(members["from"], keepStrings)
+		value, err := parseValue276(slots.From, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.From = value
 	}
-	if len(members["hash"]) == 0 {
+	if slots.Hash.Kind() == 0 {
 		return out, fmt.Errorf("SetCodeTransaction: missing required field hash")
 	} else {
-		value, err := parseValue277(members["hash"], keepStrings)
+		value, err := parseValue277(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if len(members["transactionIndex"]) == 0 {
+	if slots.TransactionIndex.Kind() == 0 {
 		return out, fmt.Errorf("SetCodeTransaction: missing required field transactionIndex")
 	} else {
-		value, err := parseValue279(members["transactionIndex"], keepStrings)
+		value, err := parseValue279(slots.TransactionIndex, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -10638,217 +9199,222 @@ type BlobTransaction struct {
 }
 
 func NewBlobTransaction(raw json.RawMessage) (BlobTransaction, error) {
-	return parseBlobTransaction(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero BlobTransaction
+		return zero, err
+	}
+	return parseBlobTransaction(input, false)
 }
-func parseBlobTransaction(raw json.RawMessage, keepStrings bool) (BlobTransaction, error) {
+func parseBlobTransaction(input jsonsafe.Value, keepStrings bool) (BlobTransaction, error) {
 	var out BlobTransaction
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("BlobTransaction: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadBlobTransaction(input, false)
 	if err != nil {
-		return out, fmt.Errorf("BlobTransaction: expected object: %w", err)
+		return out, err
 	}
-	if len(members["accessList"]) == 0 {
+	if slots.AccessList.Kind() == 0 {
 		return out, fmt.Errorf("BlobTransaction: missing required field accessList")
 	} else {
-		value, err := parseValue280(members["accessList"], keepStrings)
+		value, err := parseValue280(slots.AccessList, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.AccessList = value
 	}
-	if len(members["blobVersionedHashes"]) == 0 {
+	if slots.BlobVersionedHashes.Kind() == 0 {
 		return out, fmt.Errorf("BlobTransaction: missing required field blobVersionedHashes")
 	} else {
-		value, err := parseValue282(members["blobVersionedHashes"], keepStrings)
+		value, err := parseValue282(slots.BlobVersionedHashes, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlobVersionedHashes = value
 	}
-	if len(members["chainId"]) == 0 {
+	if slots.ChainId.Kind() == 0 {
 		return out, fmt.Errorf("BlobTransaction: missing required field chainId")
 	} else {
-		value, err := parseValue283(members["chainId"], keepStrings)
+		value, err := parseValue283(slots.ChainId, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ChainId = value
 	}
-	if len(members["gas"]) == 0 {
+	if slots.Gas.Kind() == 0 {
 		return out, fmt.Errorf("BlobTransaction: missing required field gas")
 	} else {
-		value, err := parseValue284(members["gas"], keepStrings)
+		value, err := parseValue284(slots.Gas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Gas = value
 	}
-	if len(members["gasPrice"]) == 0 {
+	if slots.GasPrice.Kind() == 0 {
 	} else {
-		value, err := parseValue285(members["gasPrice"], keepStrings)
+		value, err := parseValue285(slots.GasPrice, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasPrice = &value
 	}
-	if len(members["input"]) == 0 {
+	if slots.Input.Kind() == 0 {
 		return out, fmt.Errorf("BlobTransaction: missing required field input")
 	} else {
-		value, err := parseValue286(members["input"], keepStrings)
+		value, err := parseValue286(slots.Input, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Input = value
 	}
-	if len(members["maxFeePerBlobGas"]) == 0 {
+	if slots.MaxFeePerBlobGas.Kind() == 0 {
 		return out, fmt.Errorf("BlobTransaction: missing required field maxFeePerBlobGas")
 	} else {
-		value, err := parseValue287(members["maxFeePerBlobGas"], keepStrings)
+		value, err := parseValue287(slots.MaxFeePerBlobGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxFeePerBlobGas = value
 	}
-	if len(members["maxFeePerGas"]) == 0 {
+	if slots.MaxFeePerGas.Kind() == 0 {
 		return out, fmt.Errorf("BlobTransaction: missing required field maxFeePerGas")
 	} else {
-		value, err := parseValue288(members["maxFeePerGas"], keepStrings)
+		value, err := parseValue288(slots.MaxFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxFeePerGas = value
 	}
-	if len(members["maxPriorityFeePerGas"]) == 0 {
+	if slots.MaxPriorityFeePerGas.Kind() == 0 {
 		return out, fmt.Errorf("BlobTransaction: missing required field maxPriorityFeePerGas")
 	} else {
-		value, err := parseValue289(members["maxPriorityFeePerGas"], keepStrings)
+		value, err := parseValue289(slots.MaxPriorityFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxPriorityFeePerGas = value
 	}
-	if len(members["nonce"]) == 0 {
+	if slots.Nonce.Kind() == 0 {
 		return out, fmt.Errorf("BlobTransaction: missing required field nonce")
 	} else {
-		value, err := parseValue290(members["nonce"], keepStrings)
+		value, err := parseValue290(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if len(members["r"]) == 0 {
+	if slots.R.Kind() == 0 {
 		return out, fmt.Errorf("BlobTransaction: missing required field r")
 	} else {
-		value, err := parseValue291(members["r"], keepStrings)
+		value, err := parseValue291(slots.R, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.R = value
 	}
-	if len(members["s"]) == 0 {
+	if slots.S.Kind() == 0 {
 		return out, fmt.Errorf("BlobTransaction: missing required field s")
 	} else {
-		value, err := parseValue292(members["s"], keepStrings)
+		value, err := parseValue292(slots.S, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.S = value
 	}
-	if len(members["to"]) == 0 {
+	if slots.To.Kind() == 0 {
 		return out, fmt.Errorf("BlobTransaction: missing required field to")
 	} else {
-		value, err := parseValue293(members["to"], keepStrings)
+		value, err := parseValue293(slots.To, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.To = value
 	}
-	if len(members["type"]) == 0 {
+	if slots.Type.Kind() == 0 {
 		return out, fmt.Errorf("BlobTransaction: missing required field type")
 	} else {
-		value, err := parseValue294(members["type"], keepStrings)
+		value, err := parseValue294(slots.Type, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Type = value
 	}
-	if len(members["v"]) == 0 {
+	if slots.V.Kind() == 0 {
 	} else {
-		value, err := parseValue295(members["v"], keepStrings)
+		value, err := parseValue295(slots.V, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.V = &value
 	}
-	if len(members["value"]) == 0 {
+	if slots.Value.Kind() == 0 {
 		return out, fmt.Errorf("BlobTransaction: missing required field value")
 	} else {
-		value, err := parseValue296(members["value"], keepStrings)
+		value, err := parseValue296(slots.Value, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Value = value
 	}
-	if len(members["yParity"]) == 0 {
+	if slots.YParity.Kind() == 0 {
 		return out, fmt.Errorf("BlobTransaction: missing required field yParity")
 	} else {
-		value, err := parseValue297(members["yParity"], keepStrings)
+		value, err := parseValue297(slots.YParity, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.YParity = value
 	}
-	if len(members["blockHash"]) == 0 {
+	if slots.BlockHash.Kind() == 0 {
 		return out, fmt.Errorf("BlobTransaction: missing required field blockHash")
 	} else {
-		value, err := parseValue299(members["blockHash"], keepStrings)
+		value, err := parseValue299(slots.BlockHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockHash = value
 	}
-	if len(members["blockNumber"]) == 0 {
+	if slots.BlockNumber.Kind() == 0 {
 		return out, fmt.Errorf("BlobTransaction: missing required field blockNumber")
 	} else {
-		value, err := parseValue301(members["blockNumber"], keepStrings)
+		value, err := parseValue301(slots.BlockNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockNumber = value
 	}
-	if len(members["blockTimestamp"]) == 0 {
+	if slots.BlockTimestamp.Kind() == 0 {
 		return out, fmt.Errorf("BlobTransaction: missing required field blockTimestamp")
 	} else {
-		value, err := parseValue303(members["blockTimestamp"], keepStrings)
+		value, err := parseValue303(slots.BlockTimestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockTimestamp = value
 	}
-	if len(members["from"]) == 0 {
+	if slots.From.Kind() == 0 {
 		return out, fmt.Errorf("BlobTransaction: missing required field from")
 	} else {
-		value, err := parseValue304(members["from"], keepStrings)
+		value, err := parseValue304(slots.From, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.From = value
 	}
-	if len(members["hash"]) == 0 {
+	if slots.Hash.Kind() == 0 {
 		return out, fmt.Errorf("BlobTransaction: missing required field hash")
 	} else {
-		value, err := parseValue305(members["hash"], keepStrings)
+		value, err := parseValue305(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if len(members["transactionIndex"]) == 0 {
+	if slots.TransactionIndex.Kind() == 0 {
 		return out, fmt.Errorf("BlobTransaction: missing required field transactionIndex")
 	} else {
-		value, err := parseValue307(members["transactionIndex"], keepStrings)
+		value, err := parseValue307(slots.TransactionIndex, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -10935,199 +9501,204 @@ type EIP1559Transaction struct {
 }
 
 func NewEIP1559Transaction(raw json.RawMessage) (EIP1559Transaction, error) {
-	return parseEIP1559Transaction(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero EIP1559Transaction
+		return zero, err
+	}
+	return parseEIP1559Transaction(input, false)
 }
-func parseEIP1559Transaction(raw json.RawMessage, keepStrings bool) (EIP1559Transaction, error) {
+func parseEIP1559Transaction(input jsonsafe.Value, keepStrings bool) (EIP1559Transaction, error) {
 	var out EIP1559Transaction
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("EIP1559Transaction: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadEIP1559Transaction(input, false)
 	if err != nil {
-		return out, fmt.Errorf("EIP1559Transaction: expected object: %w", err)
+		return out, err
 	}
-	if len(members["accessList"]) == 0 {
+	if slots.AccessList.Kind() == 0 {
 		return out, fmt.Errorf("EIP1559Transaction: missing required field accessList")
 	} else {
-		value, err := parseValue308(members["accessList"], keepStrings)
+		value, err := parseValue308(slots.AccessList, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.AccessList = value
 	}
-	if len(members["chainId"]) == 0 {
+	if slots.ChainId.Kind() == 0 {
 		return out, fmt.Errorf("EIP1559Transaction: missing required field chainId")
 	} else {
-		value, err := parseValue309(members["chainId"], keepStrings)
+		value, err := parseValue309(slots.ChainId, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ChainId = value
 	}
-	if len(members["gas"]) == 0 {
+	if slots.Gas.Kind() == 0 {
 		return out, fmt.Errorf("EIP1559Transaction: missing required field gas")
 	} else {
-		value, err := parseValue310(members["gas"], keepStrings)
+		value, err := parseValue310(slots.Gas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Gas = value
 	}
-	if len(members["gasPrice"]) == 0 {
+	if slots.GasPrice.Kind() == 0 {
 		return out, fmt.Errorf("EIP1559Transaction: missing required field gasPrice")
 	} else {
-		value, err := parseValue311(members["gasPrice"], keepStrings)
+		value, err := parseValue311(slots.GasPrice, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasPrice = value
 	}
-	if len(members["input"]) == 0 {
+	if slots.Input.Kind() == 0 {
 		return out, fmt.Errorf("EIP1559Transaction: missing required field input")
 	} else {
-		value, err := parseValue312(members["input"], keepStrings)
+		value, err := parseValue312(slots.Input, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Input = value
 	}
-	if len(members["maxFeePerGas"]) == 0 {
+	if slots.MaxFeePerGas.Kind() == 0 {
 		return out, fmt.Errorf("EIP1559Transaction: missing required field maxFeePerGas")
 	} else {
-		value, err := parseValue313(members["maxFeePerGas"], keepStrings)
+		value, err := parseValue313(slots.MaxFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxFeePerGas = value
 	}
-	if len(members["maxPriorityFeePerGas"]) == 0 {
+	if slots.MaxPriorityFeePerGas.Kind() == 0 {
 		return out, fmt.Errorf("EIP1559Transaction: missing required field maxPriorityFeePerGas")
 	} else {
-		value, err := parseValue314(members["maxPriorityFeePerGas"], keepStrings)
+		value, err := parseValue314(slots.MaxPriorityFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxPriorityFeePerGas = value
 	}
-	if len(members["nonce"]) == 0 {
+	if slots.Nonce.Kind() == 0 {
 		return out, fmt.Errorf("EIP1559Transaction: missing required field nonce")
 	} else {
-		value, err := parseValue315(members["nonce"], keepStrings)
+		value, err := parseValue315(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if len(members["r"]) == 0 {
+	if slots.R.Kind() == 0 {
 		return out, fmt.Errorf("EIP1559Transaction: missing required field r")
 	} else {
-		value, err := parseValue316(members["r"], keepStrings)
+		value, err := parseValue316(slots.R, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.R = value
 	}
-	if len(members["s"]) == 0 {
+	if slots.S.Kind() == 0 {
 		return out, fmt.Errorf("EIP1559Transaction: missing required field s")
 	} else {
-		value, err := parseValue317(members["s"], keepStrings)
+		value, err := parseValue317(slots.S, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.S = value
 	}
-	if len(members["to"]) == 0 {
+	if slots.To.Kind() == 0 {
 	} else {
-		value, err := parseValue319(members["to"], keepStrings)
+		value, err := parseValue319(slots.To, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.To = &value
 	}
-	if len(members["type"]) == 0 {
+	if slots.Type.Kind() == 0 {
 		return out, fmt.Errorf("EIP1559Transaction: missing required field type")
 	} else {
-		value, err := parseValue320(members["type"], keepStrings)
+		value, err := parseValue320(slots.Type, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Type = value
 	}
-	if len(members["v"]) == 0 {
+	if slots.V.Kind() == 0 {
 	} else {
-		value, err := parseValue321(members["v"], keepStrings)
+		value, err := parseValue321(slots.V, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.V = &value
 	}
-	if len(members["value"]) == 0 {
+	if slots.Value.Kind() == 0 {
 		return out, fmt.Errorf("EIP1559Transaction: missing required field value")
 	} else {
-		value, err := parseValue322(members["value"], keepStrings)
+		value, err := parseValue322(slots.Value, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Value = value
 	}
-	if len(members["yParity"]) == 0 {
+	if slots.YParity.Kind() == 0 {
 		return out, fmt.Errorf("EIP1559Transaction: missing required field yParity")
 	} else {
-		value, err := parseValue323(members["yParity"], keepStrings)
+		value, err := parseValue323(slots.YParity, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.YParity = value
 	}
-	if len(members["blockHash"]) == 0 {
+	if slots.BlockHash.Kind() == 0 {
 		return out, fmt.Errorf("EIP1559Transaction: missing required field blockHash")
 	} else {
-		value, err := parseValue325(members["blockHash"], keepStrings)
+		value, err := parseValue325(slots.BlockHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockHash = value
 	}
-	if len(members["blockNumber"]) == 0 {
+	if slots.BlockNumber.Kind() == 0 {
 		return out, fmt.Errorf("EIP1559Transaction: missing required field blockNumber")
 	} else {
-		value, err := parseValue327(members["blockNumber"], keepStrings)
+		value, err := parseValue327(slots.BlockNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockNumber = value
 	}
-	if len(members["blockTimestamp"]) == 0 {
+	if slots.BlockTimestamp.Kind() == 0 {
 		return out, fmt.Errorf("EIP1559Transaction: missing required field blockTimestamp")
 	} else {
-		value, err := parseValue329(members["blockTimestamp"], keepStrings)
+		value, err := parseValue329(slots.BlockTimestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockTimestamp = value
 	}
-	if len(members["from"]) == 0 {
+	if slots.From.Kind() == 0 {
 		return out, fmt.Errorf("EIP1559Transaction: missing required field from")
 	} else {
-		value, err := parseValue330(members["from"], keepStrings)
+		value, err := parseValue330(slots.From, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.From = value
 	}
-	if len(members["hash"]) == 0 {
+	if slots.Hash.Kind() == 0 {
 		return out, fmt.Errorf("EIP1559Transaction: missing required field hash")
 	} else {
-		value, err := parseValue331(members["hash"], keepStrings)
+		value, err := parseValue331(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if len(members["transactionIndex"]) == 0 {
+	if slots.TransactionIndex.Kind() == 0 {
 		return out, fmt.Errorf("EIP1559Transaction: missing required field transactionIndex")
 	} else {
-		value, err := parseValue333(members["transactionIndex"], keepStrings)
+		value, err := parseValue333(slots.TransactionIndex, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -11208,181 +9779,186 @@ type AccessListTransaction struct {
 }
 
 func NewAccessListTransaction(raw json.RawMessage) (AccessListTransaction, error) {
-	return parseAccessListTransaction(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero AccessListTransaction
+		return zero, err
+	}
+	return parseAccessListTransaction(input, false)
 }
-func parseAccessListTransaction(raw json.RawMessage, keepStrings bool) (AccessListTransaction, error) {
+func parseAccessListTransaction(input jsonsafe.Value, keepStrings bool) (AccessListTransaction, error) {
 	var out AccessListTransaction
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("AccessListTransaction: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadAccessListTransaction(input, false)
 	if err != nil {
-		return out, fmt.Errorf("AccessListTransaction: expected object: %w", err)
+		return out, err
 	}
-	if len(members["accessList"]) == 0 {
+	if slots.AccessList.Kind() == 0 {
 		return out, fmt.Errorf("AccessListTransaction: missing required field accessList")
 	} else {
-		value, err := parseValue334(members["accessList"], keepStrings)
+		value, err := parseValue334(slots.AccessList, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.AccessList = value
 	}
-	if len(members["chainId"]) == 0 {
+	if slots.ChainId.Kind() == 0 {
 		return out, fmt.Errorf("AccessListTransaction: missing required field chainId")
 	} else {
-		value, err := parseValue335(members["chainId"], keepStrings)
+		value, err := parseValue335(slots.ChainId, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ChainId = value
 	}
-	if len(members["gas"]) == 0 {
+	if slots.Gas.Kind() == 0 {
 		return out, fmt.Errorf("AccessListTransaction: missing required field gas")
 	} else {
-		value, err := parseValue336(members["gas"], keepStrings)
+		value, err := parseValue336(slots.Gas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Gas = value
 	}
-	if len(members["gasPrice"]) == 0 {
+	if slots.GasPrice.Kind() == 0 {
 		return out, fmt.Errorf("AccessListTransaction: missing required field gasPrice")
 	} else {
-		value, err := parseValue337(members["gasPrice"], keepStrings)
+		value, err := parseValue337(slots.GasPrice, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasPrice = value
 	}
-	if len(members["input"]) == 0 {
+	if slots.Input.Kind() == 0 {
 		return out, fmt.Errorf("AccessListTransaction: missing required field input")
 	} else {
-		value, err := parseValue338(members["input"], keepStrings)
+		value, err := parseValue338(slots.Input, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Input = value
 	}
-	if len(members["nonce"]) == 0 {
+	if slots.Nonce.Kind() == 0 {
 		return out, fmt.Errorf("AccessListTransaction: missing required field nonce")
 	} else {
-		value, err := parseValue339(members["nonce"], keepStrings)
+		value, err := parseValue339(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if len(members["r"]) == 0 {
+	if slots.R.Kind() == 0 {
 		return out, fmt.Errorf("AccessListTransaction: missing required field r")
 	} else {
-		value, err := parseValue340(members["r"], keepStrings)
+		value, err := parseValue340(slots.R, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.R = value
 	}
-	if len(members["s"]) == 0 {
+	if slots.S.Kind() == 0 {
 		return out, fmt.Errorf("AccessListTransaction: missing required field s")
 	} else {
-		value, err := parseValue341(members["s"], keepStrings)
+		value, err := parseValue341(slots.S, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.S = value
 	}
-	if len(members["to"]) == 0 {
+	if slots.To.Kind() == 0 {
 	} else {
-		value, err := parseValue343(members["to"], keepStrings)
+		value, err := parseValue343(slots.To, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.To = &value
 	}
-	if len(members["type"]) == 0 {
+	if slots.Type.Kind() == 0 {
 		return out, fmt.Errorf("AccessListTransaction: missing required field type")
 	} else {
-		value, err := parseValue344(members["type"], keepStrings)
+		value, err := parseValue344(slots.Type, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Type = value
 	}
-	if len(members["v"]) == 0 {
+	if slots.V.Kind() == 0 {
 	} else {
-		value, err := parseValue345(members["v"], keepStrings)
+		value, err := parseValue345(slots.V, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.V = &value
 	}
-	if len(members["value"]) == 0 {
+	if slots.Value.Kind() == 0 {
 		return out, fmt.Errorf("AccessListTransaction: missing required field value")
 	} else {
-		value, err := parseValue346(members["value"], keepStrings)
+		value, err := parseValue346(slots.Value, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Value = value
 	}
-	if len(members["yParity"]) == 0 {
+	if slots.YParity.Kind() == 0 {
 		return out, fmt.Errorf("AccessListTransaction: missing required field yParity")
 	} else {
-		value, err := parseValue347(members["yParity"], keepStrings)
+		value, err := parseValue347(slots.YParity, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.YParity = value
 	}
-	if len(members["blockHash"]) == 0 {
+	if slots.BlockHash.Kind() == 0 {
 		return out, fmt.Errorf("AccessListTransaction: missing required field blockHash")
 	} else {
-		value, err := parseValue349(members["blockHash"], keepStrings)
+		value, err := parseValue349(slots.BlockHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockHash = value
 	}
-	if len(members["blockNumber"]) == 0 {
+	if slots.BlockNumber.Kind() == 0 {
 		return out, fmt.Errorf("AccessListTransaction: missing required field blockNumber")
 	} else {
-		value, err := parseValue351(members["blockNumber"], keepStrings)
+		value, err := parseValue351(slots.BlockNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockNumber = value
 	}
-	if len(members["blockTimestamp"]) == 0 {
+	if slots.BlockTimestamp.Kind() == 0 {
 		return out, fmt.Errorf("AccessListTransaction: missing required field blockTimestamp")
 	} else {
-		value, err := parseValue353(members["blockTimestamp"], keepStrings)
+		value, err := parseValue353(slots.BlockTimestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockTimestamp = value
 	}
-	if len(members["from"]) == 0 {
+	if slots.From.Kind() == 0 {
 		return out, fmt.Errorf("AccessListTransaction: missing required field from")
 	} else {
-		value, err := parseValue354(members["from"], keepStrings)
+		value, err := parseValue354(slots.From, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.From = value
 	}
-	if len(members["hash"]) == 0 {
+	if slots.Hash.Kind() == 0 {
 		return out, fmt.Errorf("AccessListTransaction: missing required field hash")
 	} else {
-		value, err := parseValue355(members["hash"], keepStrings)
+		value, err := parseValue355(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if len(members["transactionIndex"]) == 0 {
+	if slots.TransactionIndex.Kind() == 0 {
 		return out, fmt.Errorf("AccessListTransaction: missing required field transactionIndex")
 	} else {
-		value, err := parseValue357(members["transactionIndex"], keepStrings)
+		value, err := parseValue357(slots.TransactionIndex, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -11457,163 +10033,168 @@ type LegacyTransaction struct {
 }
 
 func NewLegacyTransaction(raw json.RawMessage) (LegacyTransaction, error) {
-	return parseLegacyTransaction(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero LegacyTransaction
+		return zero, err
+	}
+	return parseLegacyTransaction(input, false)
 }
-func parseLegacyTransaction(raw json.RawMessage, keepStrings bool) (LegacyTransaction, error) {
+func parseLegacyTransaction(input jsonsafe.Value, keepStrings bool) (LegacyTransaction, error) {
 	var out LegacyTransaction
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("LegacyTransaction: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadLegacyTransaction(input, false)
 	if err != nil {
-		return out, fmt.Errorf("LegacyTransaction: expected object: %w", err)
+		return out, err
 	}
-	if len(members["chainId"]) == 0 {
+	if slots.ChainId.Kind() == 0 {
 	} else {
-		value, err := parseValue358(members["chainId"], keepStrings)
+		value, err := parseValue358(slots.ChainId, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ChainId = &value
 	}
-	if len(members["gas"]) == 0 {
+	if slots.Gas.Kind() == 0 {
 		return out, fmt.Errorf("LegacyTransaction: missing required field gas")
 	} else {
-		value, err := parseValue359(members["gas"], keepStrings)
+		value, err := parseValue359(slots.Gas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Gas = value
 	}
-	if len(members["gasPrice"]) == 0 {
+	if slots.GasPrice.Kind() == 0 {
 		return out, fmt.Errorf("LegacyTransaction: missing required field gasPrice")
 	} else {
-		value, err := parseValue360(members["gasPrice"], keepStrings)
+		value, err := parseValue360(slots.GasPrice, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasPrice = value
 	}
-	if len(members["input"]) == 0 {
+	if slots.Input.Kind() == 0 {
 		return out, fmt.Errorf("LegacyTransaction: missing required field input")
 	} else {
-		value, err := parseValue361(members["input"], keepStrings)
+		value, err := parseValue361(slots.Input, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Input = value
 	}
-	if len(members["nonce"]) == 0 {
+	if slots.Nonce.Kind() == 0 {
 		return out, fmt.Errorf("LegacyTransaction: missing required field nonce")
 	} else {
-		value, err := parseValue362(members["nonce"], keepStrings)
+		value, err := parseValue362(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if len(members["r"]) == 0 {
+	if slots.R.Kind() == 0 {
 		return out, fmt.Errorf("LegacyTransaction: missing required field r")
 	} else {
-		value, err := parseValue363(members["r"], keepStrings)
+		value, err := parseValue363(slots.R, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.R = value
 	}
-	if len(members["s"]) == 0 {
+	if slots.S.Kind() == 0 {
 		return out, fmt.Errorf("LegacyTransaction: missing required field s")
 	} else {
-		value, err := parseValue364(members["s"], keepStrings)
+		value, err := parseValue364(slots.S, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.S = value
 	}
-	if len(members["to"]) == 0 {
+	if slots.To.Kind() == 0 {
 	} else {
-		value, err := parseValue366(members["to"], keepStrings)
+		value, err := parseValue366(slots.To, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.To = &value
 	}
-	if len(members["type"]) == 0 {
+	if slots.Type.Kind() == 0 {
 		return out, fmt.Errorf("LegacyTransaction: missing required field type")
 	} else {
-		value, err := parseValue367(members["type"], keepStrings)
+		value, err := parseValue367(slots.Type, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Type = value
 	}
-	if len(members["v"]) == 0 {
+	if slots.V.Kind() == 0 {
 		return out, fmt.Errorf("LegacyTransaction: missing required field v")
 	} else {
-		value, err := parseValue368(members["v"], keepStrings)
+		value, err := parseValue368(slots.V, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.V = value
 	}
-	if len(members["value"]) == 0 {
+	if slots.Value.Kind() == 0 {
 		return out, fmt.Errorf("LegacyTransaction: missing required field value")
 	} else {
-		value, err := parseValue369(members["value"], keepStrings)
+		value, err := parseValue369(slots.Value, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Value = value
 	}
-	if len(members["blockHash"]) == 0 {
+	if slots.BlockHash.Kind() == 0 {
 		return out, fmt.Errorf("LegacyTransaction: missing required field blockHash")
 	} else {
-		value, err := parseValue371(members["blockHash"], keepStrings)
+		value, err := parseValue371(slots.BlockHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockHash = value
 	}
-	if len(members["blockNumber"]) == 0 {
+	if slots.BlockNumber.Kind() == 0 {
 		return out, fmt.Errorf("LegacyTransaction: missing required field blockNumber")
 	} else {
-		value, err := parseValue373(members["blockNumber"], keepStrings)
+		value, err := parseValue373(slots.BlockNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockNumber = value
 	}
-	if len(members["blockTimestamp"]) == 0 {
+	if slots.BlockTimestamp.Kind() == 0 {
 		return out, fmt.Errorf("LegacyTransaction: missing required field blockTimestamp")
 	} else {
-		value, err := parseValue375(members["blockTimestamp"], keepStrings)
+		value, err := parseValue375(slots.BlockTimestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockTimestamp = value
 	}
-	if len(members["from"]) == 0 {
+	if slots.From.Kind() == 0 {
 		return out, fmt.Errorf("LegacyTransaction: missing required field from")
 	} else {
-		value, err := parseValue376(members["from"], keepStrings)
+		value, err := parseValue376(slots.From, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.From = value
 	}
-	if len(members["hash"]) == 0 {
+	if slots.Hash.Kind() == 0 {
 		return out, fmt.Errorf("LegacyTransaction: missing required field hash")
 	} else {
-		value, err := parseValue377(members["hash"], keepStrings)
+		value, err := parseValue377(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if len(members["transactionIndex"]) == 0 {
+	if slots.TransactionIndex.Kind() == 0 {
 		return out, fmt.Errorf("LegacyTransaction: missing required field transactionIndex")
 	} else {
-		value, err := parseValue379(members["transactionIndex"], keepStrings)
+		value, err := parseValue379(slots.TransactionIndex, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -11669,30 +10250,35 @@ type SimulateErrorRevert struct {
 }
 
 func NewSimulateErrorRevert(raw json.RawMessage) (SimulateErrorRevert, error) {
-	return parseSimulateErrorRevert(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero SimulateErrorRevert
+		return zero, err
+	}
+	return parseSimulateErrorRevert(input, false)
 }
-func parseSimulateErrorRevert(raw json.RawMessage, keepStrings bool) (SimulateErrorRevert, error) {
+func parseSimulateErrorRevert(input jsonsafe.Value, keepStrings bool) (SimulateErrorRevert, error) {
 	var out SimulateErrorRevert
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("SimulateErrorRevert: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadSimulateErrorRevert(input, false)
 	if err != nil {
-		return out, fmt.Errorf("SimulateErrorRevert: expected object: %w", err)
+		return out, err
 	}
-	if len(members["code"]) == 0 {
+	if slots.Code.Kind() == 0 {
 		return out, fmt.Errorf("SimulateErrorRevert: missing required field code")
 	} else {
-		value, err := parseValue388(members["code"], keepStrings)
+		value, err := parseValue388(slots.Code, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Code = value
 	}
-	if len(members["message"]) == 0 {
+	if slots.Message.Kind() == 0 {
 		return out, fmt.Errorf("SimulateErrorRevert: missing required field message")
 	} else {
-		value, err := parseValue389(members["message"], keepStrings)
+		value, err := parseValue389(slots.Message, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -11718,30 +10304,35 @@ type SimulateErrorVM struct {
 }
 
 func NewSimulateErrorVM(raw json.RawMessage) (SimulateErrorVM, error) {
-	return parseSimulateErrorVM(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero SimulateErrorVM
+		return zero, err
+	}
+	return parseSimulateErrorVM(input, false)
 }
-func parseSimulateErrorVM(raw json.RawMessage, keepStrings bool) (SimulateErrorVM, error) {
+func parseSimulateErrorVM(input jsonsafe.Value, keepStrings bool) (SimulateErrorVM, error) {
 	var out SimulateErrorVM
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("SimulateErrorVM: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadSimulateErrorVM(input, false)
 	if err != nil {
-		return out, fmt.Errorf("SimulateErrorVM: expected object: %w", err)
+		return out, err
 	}
-	if len(members["code"]) == 0 {
+	if slots.Code.Kind() == 0 {
 		return out, fmt.Errorf("SimulateErrorVM: missing required field code")
 	} else {
-		value, err := parseValue390(members["code"], keepStrings)
+		value, err := parseValue390(slots.Code, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Code = value
 	}
-	if len(members["message"]) == 0 {
+	if slots.Message.Kind() == 0 {
 		return out, fmt.Errorf("SimulateErrorVM: missing required field message")
 	} else {
-		value, err := parseValue391(members["message"], keepStrings)
+		value, err := parseValue391(slots.Message, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -11770,56 +10361,61 @@ type SimulateCallFailure struct {
 }
 
 func NewSimulateCallFailure(raw json.RawMessage) (SimulateCallFailure, error) {
-	return parseSimulateCallFailure(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero SimulateCallFailure
+		return zero, err
+	}
+	return parseSimulateCallFailure(input, false)
 }
-func parseSimulateCallFailure(raw json.RawMessage, keepStrings bool) (SimulateCallFailure, error) {
+func parseSimulateCallFailure(input jsonsafe.Value, keepStrings bool) (SimulateCallFailure, error) {
 	var out SimulateCallFailure
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("SimulateCallFailure: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadSimulateCallFailure(input, false)
 	if err != nil {
-		return out, fmt.Errorf("SimulateCallFailure: expected object: %w", err)
+		return out, err
 	}
-	if len(members["error"]) == 0 {
+	if slots.Error.Kind() == 0 {
 		return out, fmt.Errorf("SimulateCallFailure: missing required field error")
 	} else {
-		value, err := parseSimulateCallError(members["error"], keepStrings)
+		value, err := parseSimulateCallError(slots.Error, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Error = value
 	}
-	if len(members["gasUsed"]) == 0 {
+	if slots.GasUsed.Kind() == 0 {
 		return out, fmt.Errorf("SimulateCallFailure: missing required field gasUsed")
 	} else {
-		value, err := parseValue392(members["gasUsed"], keepStrings)
+		value, err := parseValue392(slots.GasUsed, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasUsed = value
 	}
-	if len(members["maxUsedGas"]) == 0 {
+	if slots.MaxUsedGas.Kind() == 0 {
 	} else {
-		value, err := parseValue393(members["maxUsedGas"], keepStrings)
+		value, err := parseValue393(slots.MaxUsedGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxUsedGas = &value
 	}
-	if len(members["returnData"]) == 0 {
+	if slots.ReturnData.Kind() == 0 {
 		return out, fmt.Errorf("SimulateCallFailure: missing required field returnData")
 	} else {
-		value, err := parseValue394(members["returnData"], keepStrings)
+		value, err := parseValue394(slots.ReturnData, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ReturnData = value
 	}
-	if len(members["status"]) == 0 {
+	if slots.Status.Kind() == 0 {
 		return out, fmt.Errorf("SimulateCallFailure: missing required field status")
 	} else {
-		value, err := parseValue395(members["status"], keepStrings)
+		value, err := parseValue395(slots.Status, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -11854,56 +10450,61 @@ type SimulateCallSuccess struct {
 }
 
 func NewSimulateCallSuccess(raw json.RawMessage) (SimulateCallSuccess, error) {
-	return parseSimulateCallSuccess(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero SimulateCallSuccess
+		return zero, err
+	}
+	return parseSimulateCallSuccess(input, false)
 }
-func parseSimulateCallSuccess(raw json.RawMessage, keepStrings bool) (SimulateCallSuccess, error) {
+func parseSimulateCallSuccess(input jsonsafe.Value, keepStrings bool) (SimulateCallSuccess, error) {
 	var out SimulateCallSuccess
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("SimulateCallSuccess: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadSimulateCallSuccess(input, false)
 	if err != nil {
-		return out, fmt.Errorf("SimulateCallSuccess: expected object: %w", err)
+		return out, err
 	}
-	if len(members["gasUsed"]) == 0 {
+	if slots.GasUsed.Kind() == 0 {
 		return out, fmt.Errorf("SimulateCallSuccess: missing required field gasUsed")
 	} else {
-		value, err := parseValue396(members["gasUsed"], keepStrings)
+		value, err := parseValue396(slots.GasUsed, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasUsed = value
 	}
-	if len(members["logs"]) == 0 {
+	if slots.Logs.Kind() == 0 {
 		return out, fmt.Errorf("SimulateCallSuccess: missing required field logs")
 	} else {
-		value, err := parseValue397(members["logs"], keepStrings)
+		value, err := parseValue397(slots.Logs, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Logs = value
 	}
-	if len(members["maxUsedGas"]) == 0 {
+	if slots.MaxUsedGas.Kind() == 0 {
 	} else {
-		value, err := parseValue398(members["maxUsedGas"], keepStrings)
+		value, err := parseValue398(slots.MaxUsedGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxUsedGas = &value
 	}
-	if len(members["returnData"]) == 0 {
+	if slots.ReturnData.Kind() == 0 {
 		return out, fmt.Errorf("SimulateCallSuccess: missing required field returnData")
 	} else {
-		value, err := parseValue399(members["returnData"], keepStrings)
+		value, err := parseValue399(slots.ReturnData, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ReturnData = value
 	}
-	if len(members["status"]) == 0 {
+	if slots.Status.Kind() == 0 {
 		return out, fmt.Errorf("SimulateCallSuccess: missing required field status")
 	} else {
-		value, err := parseValue400(members["status"], keepStrings)
+		value, err := parseValue400(slots.Status, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -11962,263 +10563,268 @@ type SimulateBlock struct {
 }
 
 func NewSimulateBlock(raw json.RawMessage) (SimulateBlock, error) {
-	return parseSimulateBlock(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero SimulateBlock
+		return zero, err
+	}
+	return parseSimulateBlock(input, false)
 }
-func parseSimulateBlock(raw json.RawMessage, keepStrings bool) (SimulateBlock, error) {
+func parseSimulateBlock(input jsonsafe.Value, keepStrings bool) (SimulateBlock, error) {
 	var out SimulateBlock
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("SimulateBlock: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadSimulateBlock(input, false)
 	if err != nil {
-		return out, fmt.Errorf("SimulateBlock: expected object: %w", err)
+		return out, err
 	}
-	if len(members["baseFeePerGas"]) == 0 {
+	if slots.BaseFeePerGas.Kind() == 0 {
 	} else {
-		value, err := parseValue385(members["baseFeePerGas"], keepStrings)
+		value, err := parseValue385(slots.BaseFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BaseFeePerGas = &value
 	}
-	if len(members["blobGasUsed"]) == 0 {
+	if slots.BlobGasUsed.Kind() == 0 {
 	} else {
-		value, err := parseValue386(members["blobGasUsed"], keepStrings)
+		value, err := parseValue386(slots.BlobGasUsed, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlobGasUsed = &value
 	}
-	if len(members["blockAccessListHash"]) == 0 {
+	if slots.BlockAccessListHash.Kind() == 0 {
 	} else {
-		value, err := parseValue387(members["blockAccessListHash"], keepStrings)
+		value, err := parseValue387(slots.BlockAccessListHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockAccessListHash = &value
 	}
-	if len(members["calls"]) == 0 {
+	if slots.Calls.Kind() == 0 {
 		return out, fmt.Errorf("SimulateBlock: missing required field calls")
 	} else {
-		value, err := parseValue401(members["calls"], keepStrings)
+		value, err := parseValue401(slots.Calls, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Calls = value
 	}
-	if len(members["difficulty"]) == 0 {
+	if slots.Difficulty.Kind() == 0 {
 	} else {
-		value, err := parseValue402(members["difficulty"], keepStrings)
+		value, err := parseValue402(slots.Difficulty, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Difficulty = &value
 	}
-	if len(members["excessBlobGas"]) == 0 {
+	if slots.ExcessBlobGas.Kind() == 0 {
 	} else {
-		value, err := parseValue403(members["excessBlobGas"], keepStrings)
+		value, err := parseValue403(slots.ExcessBlobGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ExcessBlobGas = &value
 	}
-	if len(members["extraData"]) == 0 {
+	if slots.ExtraData.Kind() == 0 {
 		return out, fmt.Errorf("SimulateBlock: missing required field extraData")
 	} else {
-		value, err := parseValue404(members["extraData"], keepStrings)
+		value, err := parseValue404(slots.ExtraData, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ExtraData = value
 	}
-	if len(members["gasLimit"]) == 0 {
+	if slots.GasLimit.Kind() == 0 {
 		return out, fmt.Errorf("SimulateBlock: missing required field gasLimit")
 	} else {
-		value, err := parseValue405(members["gasLimit"], keepStrings)
+		value, err := parseValue405(slots.GasLimit, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasLimit = value
 	}
-	if len(members["gasUsed"]) == 0 {
+	if slots.GasUsed.Kind() == 0 {
 		return out, fmt.Errorf("SimulateBlock: missing required field gasUsed")
 	} else {
-		value, err := parseValue406(members["gasUsed"], keepStrings)
+		value, err := parseValue406(slots.GasUsed, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasUsed = value
 	}
-	if len(members["hash"]) == 0 {
+	if slots.Hash.Kind() == 0 {
 		return out, fmt.Errorf("SimulateBlock: missing required field hash")
 	} else {
-		value, err := parseValue407(members["hash"], keepStrings)
+		value, err := parseValue407(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if len(members["logsBloom"]) == 0 {
+	if slots.LogsBloom.Kind() == 0 {
 		return out, fmt.Errorf("SimulateBlock: missing required field logsBloom")
 	} else {
-		value, err := parseValue408(members["logsBloom"], keepStrings)
+		value, err := parseValue408(slots.LogsBloom, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.LogsBloom = value
 	}
-	if len(members["miner"]) == 0 {
+	if slots.Miner.Kind() == 0 {
 		return out, fmt.Errorf("SimulateBlock: missing required field miner")
 	} else {
-		value, err := parseValue409(members["miner"], keepStrings)
+		value, err := parseValue409(slots.Miner, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Miner = value
 	}
-	if len(members["mixHash"]) == 0 {
+	if slots.MixHash.Kind() == 0 {
 		return out, fmt.Errorf("SimulateBlock: missing required field mixHash")
 	} else {
-		value, err := parseValue410(members["mixHash"], keepStrings)
+		value, err := parseValue410(slots.MixHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MixHash = value
 	}
-	if len(members["nonce"]) == 0 {
+	if slots.Nonce.Kind() == 0 {
 		return out, fmt.Errorf("SimulateBlock: missing required field nonce")
 	} else {
-		value, err := parseValue411(members["nonce"], keepStrings)
+		value, err := parseValue411(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if len(members["number"]) == 0 {
+	if slots.Number.Kind() == 0 {
 		return out, fmt.Errorf("SimulateBlock: missing required field number")
 	} else {
-		value, err := parseValue412(members["number"], keepStrings)
+		value, err := parseValue412(slots.Number, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Number = value
 	}
-	if len(members["parentBeaconBlockRoot"]) == 0 {
+	if slots.ParentBeaconBlockRoot.Kind() == 0 {
 	} else {
-		value, err := parseValue413(members["parentBeaconBlockRoot"], keepStrings)
+		value, err := parseValue413(slots.ParentBeaconBlockRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ParentBeaconBlockRoot = &value
 	}
-	if len(members["parentHash"]) == 0 {
+	if slots.ParentHash.Kind() == 0 {
 		return out, fmt.Errorf("SimulateBlock: missing required field parentHash")
 	} else {
-		value, err := parseValue414(members["parentHash"], keepStrings)
+		value, err := parseValue414(slots.ParentHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ParentHash = value
 	}
-	if len(members["receiptsRoot"]) == 0 {
+	if slots.ReceiptsRoot.Kind() == 0 {
 		return out, fmt.Errorf("SimulateBlock: missing required field receiptsRoot")
 	} else {
-		value, err := parseValue415(members["receiptsRoot"], keepStrings)
+		value, err := parseValue415(slots.ReceiptsRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ReceiptsRoot = value
 	}
-	if len(members["requestsHash"]) == 0 {
+	if slots.RequestsHash.Kind() == 0 {
 	} else {
-		value, err := parseValue416(members["requestsHash"], keepStrings)
+		value, err := parseValue416(slots.RequestsHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.RequestsHash = &value
 	}
-	if len(members["sha3Uncles"]) == 0 {
+	if slots.Sha3uncles.Kind() == 0 {
 		return out, fmt.Errorf("SimulateBlock: missing required field sha3Uncles")
 	} else {
-		value, err := parseValue417(members["sha3Uncles"], keepStrings)
+		value, err := parseValue417(slots.Sha3uncles, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Sha3uncles = value
 	}
-	if len(members["size"]) == 0 {
+	if slots.Size.Kind() == 0 {
 		return out, fmt.Errorf("SimulateBlock: missing required field size")
 	} else {
-		value, err := parseValue418(members["size"], keepStrings)
+		value, err := parseValue418(slots.Size, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Size = value
 	}
-	if len(members["slotNumber"]) == 0 {
+	if slots.SlotNumber.Kind() == 0 {
 	} else {
-		value, err := parseValue419(members["slotNumber"], keepStrings)
+		value, err := parseValue419(slots.SlotNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.SlotNumber = &value
 	}
-	if len(members["stateRoot"]) == 0 {
+	if slots.StateRoot.Kind() == 0 {
 		return out, fmt.Errorf("SimulateBlock: missing required field stateRoot")
 	} else {
-		value, err := parseValue420(members["stateRoot"], keepStrings)
+		value, err := parseValue420(slots.StateRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.StateRoot = value
 	}
-	if len(members["timestamp"]) == 0 {
+	if slots.Timestamp.Kind() == 0 {
 		return out, fmt.Errorf("SimulateBlock: missing required field timestamp")
 	} else {
-		value, err := parseValue421(members["timestamp"], keepStrings)
+		value, err := parseValue421(slots.Timestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Timestamp = value
 	}
-	if len(members["transactions"]) == 0 {
+	if slots.Transactions.Kind() == 0 {
 		return out, fmt.Errorf("SimulateBlock: missing required field transactions")
 	} else {
-		value, err := parseBlockTransactions(members["transactions"], keepStrings)
+		value, err := parseBlockTransactions(slots.Transactions, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Transactions = value
 	}
-	if len(members["transactionsRoot"]) == 0 {
+	if slots.TransactionsRoot.Kind() == 0 {
 		return out, fmt.Errorf("SimulateBlock: missing required field transactionsRoot")
 	} else {
-		value, err := parseValue422(members["transactionsRoot"], keepStrings)
+		value, err := parseValue422(slots.TransactionsRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.TransactionsRoot = value
 	}
-	if len(members["uncles"]) == 0 {
+	if slots.Uncles.Kind() == 0 {
 		return out, fmt.Errorf("SimulateBlock: missing required field uncles")
 	} else {
-		value, err := parseValue424(members["uncles"], keepStrings)
+		value, err := parseValue424(slots.Uncles, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Uncles = value
 	}
-	if len(members["withdrawals"]) == 0 {
+	if slots.Withdrawals.Kind() == 0 {
 	} else {
-		value, err := parseValue425(members["withdrawals"], keepStrings)
+		value, err := parseValue425(slots.Withdrawals, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Withdrawals = &value
 	}
-	if len(members["withdrawalsRoot"]) == 0 {
+	if slots.WithdrawalsRoot.Kind() == 0 {
 	} else {
-		value, err := parseValue426(members["withdrawalsRoot"], keepStrings)
+		value, err := parseValue426(slots.WithdrawalsRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -12299,44 +10905,41 @@ type SyncProgress struct {
 }
 
 func NewSyncProgress(raw json.RawMessage) (SyncProgress, error) {
-	return parseSyncProgress(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero SyncProgress
+		return zero, err
+	}
+	return parseSyncProgress(input, false)
 }
-func parseSyncProgress(raw json.RawMessage, keepStrings bool) (SyncProgress, error) {
+func parseSyncProgress(input jsonsafe.Value, keepStrings bool) (SyncProgress, error) {
 	var out SyncProgress
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("SyncProgress: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	slots, err := response.ReadSyncProgress(input, false)
 	if err != nil {
-		return out, fmt.Errorf("SyncProgress: expected object: %w", err)
+		return out, err
 	}
-	for key, member := range members {
-		switch key {
-		case "currentBlock", "highestBlock", "startingBlock":
-			continue
-		}
-		_ = member
-		return out, fmt.Errorf("SyncProgress: unknown property %q", key)
-	}
-	if len(members["currentBlock"]) == 0 {
+	if slots.CurrentBlock.Kind() == 0 {
 	} else {
-		value, err := parseValue428(members["currentBlock"], keepStrings)
+		value, err := parseValue428(slots.CurrentBlock, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.CurrentBlock = &value
 	}
-	if len(members["highestBlock"]) == 0 {
+	if slots.HighestBlock.Kind() == 0 {
 	} else {
-		value, err := parseValue429(members["highestBlock"], keepStrings)
+		value, err := parseValue429(slots.HighestBlock, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.HighestBlock = &value
 	}
-	if len(members["startingBlock"]) == 0 {
+	if slots.StartingBlock.Kind() == 0 {
 	} else {
-		value, err := parseValue430(members["startingBlock"], keepStrings)
+		value, err := parseValue430(slots.StartingBlock, keepStrings)
 		if err != nil {
 			return out, err
 		}
@@ -12365,18 +10968,23 @@ type SimulateAccessListItem struct {
 }
 
 func NewSimulateAccessListItem(raw json.RawMessage) (SimulateAccessListItem, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
 		var zero SimulateAccessListItem
 		return zero, err
 	}
-	return parseSimulateAccessListItem(raw, false)
+	return parseSimulateAccessListItem(input, false)
 }
-func parseSimulateAccessListItem(raw json.RawMessage, keepStrings bool) (SimulateAccessListItem, error) {
+func parseSimulateAccessListItem(input jsonsafe.Value, keepStrings bool) (SimulateAccessListItem, error) {
 	var out SimulateAccessListItem
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("SimulateAccessListItem: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	members := make(map[string]jsonsafe.Value)
+	err := input.Members(func(name string, value jsonsafe.Value) error {
+		members[name] = value
+		return nil
+	})
 	if err != nil {
 		return out, fmt.Errorf("SimulateAccessListItem: expected object: %w", err)
 	}
@@ -12388,7 +10996,7 @@ func parseSimulateAccessListItem(raw json.RawMessage, keepStrings bool) (Simulat
 		_ = member
 		return out, fmt.Errorf("SimulateAccessListItem: unknown property %q", key)
 	}
-	if len(members["address"]) == 0 {
+	if members["address"].Kind() == 0 {
 		return out, fmt.Errorf("SimulateAccessListItem: missing required field address")
 	} else {
 		value, err := parseValue435(members["address"], keepStrings)
@@ -12397,7 +11005,7 @@ func parseSimulateAccessListItem(raw json.RawMessage, keepStrings bool) (Simulat
 		}
 		out.Address = value
 	}
-	if len(members["storageKeys"]) == 0 {
+	if members["storageKeys"].Kind() == 0 {
 		return out, fmt.Errorf("SimulateAccessListItem: missing required field storageKeys")
 	} else {
 		value, err := parseValue437(members["storageKeys"], keepStrings)
@@ -12431,18 +11039,23 @@ type CallAuthorization struct {
 }
 
 func NewCallAuthorization(raw json.RawMessage) (CallAuthorization, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
 		var zero CallAuthorization
 		return zero, err
 	}
-	return parseCallAuthorization(raw, false)
+	return parseCallAuthorization(input, false)
 }
-func parseCallAuthorization(raw json.RawMessage, keepStrings bool) (CallAuthorization, error) {
+func parseCallAuthorization(input jsonsafe.Value, keepStrings bool) (CallAuthorization, error) {
 	var out CallAuthorization
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("CallAuthorization: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	members := make(map[string]jsonsafe.Value)
+	err := input.Members(func(name string, value jsonsafe.Value) error {
+		members[name] = value
+		return nil
+	})
 	if err != nil {
 		return out, fmt.Errorf("CallAuthorization: expected object: %w", err)
 	}
@@ -12454,9 +11067,9 @@ func parseCallAuthorization(raw json.RawMessage, keepStrings bool) (CallAuthoriz
 		if out.AdditionalProperties == nil {
 			out.AdditionalProperties = make(map[string]json.RawMessage)
 		}
-		out.AdditionalProperties[key] = bytes.Clone(member)
+		out.AdditionalProperties[key] = bytes.Clone(member.Raw())
 	}
-	if len(members["address"]) == 0 {
+	if members["address"].Kind() == 0 {
 		return out, fmt.Errorf("CallAuthorization: missing required field address")
 	} else {
 		value, err := parseValue439(members["address"], keepStrings)
@@ -12465,7 +11078,7 @@ func parseCallAuthorization(raw json.RawMessage, keepStrings bool) (CallAuthoriz
 		}
 		out.Address = value
 	}
-	if len(members["chainId"]) == 0 {
+	if members["chainId"].Kind() == 0 {
 		return out, fmt.Errorf("CallAuthorization: missing required field chainId")
 	} else {
 		value, err := parseValue440(members["chainId"], keepStrings)
@@ -12474,7 +11087,7 @@ func parseCallAuthorization(raw json.RawMessage, keepStrings bool) (CallAuthoriz
 		}
 		out.ChainId = value
 	}
-	if len(members["nonce"]) == 0 {
+	if members["nonce"].Kind() == 0 {
 		return out, fmt.Errorf("CallAuthorization: missing required field nonce")
 	} else {
 		value, err := parseValue441(members["nonce"], keepStrings)
@@ -12483,7 +11096,7 @@ func parseCallAuthorization(raw json.RawMessage, keepStrings bool) (CallAuthoriz
 		}
 		out.Nonce = value
 	}
-	if len(members["r"]) == 0 {
+	if members["r"].Kind() == 0 {
 		return out, fmt.Errorf("CallAuthorization: missing required field r")
 	} else {
 		value, err := parseValue442(members["r"], keepStrings)
@@ -12492,7 +11105,7 @@ func parseCallAuthorization(raw json.RawMessage, keepStrings bool) (CallAuthoriz
 		}
 		out.R = value
 	}
-	if len(members["s"]) == 0 {
+	if members["s"].Kind() == 0 {
 		return out, fmt.Errorf("CallAuthorization: missing required field s")
 	} else {
 		value, err := parseValue443(members["s"], keepStrings)
@@ -12501,7 +11114,7 @@ func parseCallAuthorization(raw json.RawMessage, keepStrings bool) (CallAuthoriz
 		}
 		out.S = value
 	}
-	if len(members["yParity"]) == 0 {
+	if members["yParity"].Kind() == 0 {
 		return out, fmt.Errorf("CallAuthorization: missing required field yParity")
 	} else {
 		value, err := parseValue444(members["yParity"], keepStrings)
@@ -12557,18 +11170,23 @@ type CallMsg struct {
 }
 
 func NewCallMsg(raw json.RawMessage) (CallMsg, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
 		var zero CallMsg
 		return zero, err
 	}
-	return parseCallMsg(raw, false)
+	return parseCallMsg(input, false)
 }
-func parseCallMsg(raw json.RawMessage, keepStrings bool) (CallMsg, error) {
+func parseCallMsg(input jsonsafe.Value, keepStrings bool) (CallMsg, error) {
 	var out CallMsg
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("CallMsg: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	members := make(map[string]jsonsafe.Value)
+	err := input.Members(func(name string, value jsonsafe.Value) error {
+		members[name] = value
+		return nil
+	})
 	if err != nil {
 		return out, fmt.Errorf("CallMsg: expected object: %w", err)
 	}
@@ -12580,7 +11198,7 @@ func parseCallMsg(raw json.RawMessage, keepStrings bool) (CallMsg, error) {
 		_ = member
 		return out, fmt.Errorf("CallMsg: unknown property %q", key)
 	}
-	if len(members["accessList"]) == 0 {
+	if members["accessList"].Kind() == 0 {
 	} else {
 		value, err := parseValue438(members["accessList"], keepStrings)
 		if err != nil {
@@ -12588,7 +11206,7 @@ func parseCallMsg(raw json.RawMessage, keepStrings bool) (CallMsg, error) {
 		}
 		out.AccessList = &value
 	}
-	if len(members["authorizationList"]) == 0 {
+	if members["authorizationList"].Kind() == 0 {
 	} else {
 		value, err := parseValue445(members["authorizationList"], keepStrings)
 		if err != nil {
@@ -12596,7 +11214,7 @@ func parseCallMsg(raw json.RawMessage, keepStrings bool) (CallMsg, error) {
 		}
 		out.AuthorizationList = &value
 	}
-	if len(members["blobVersionedHashes"]) == 0 {
+	if members["blobVersionedHashes"].Kind() == 0 {
 	} else {
 		value, err := parseValue447(members["blobVersionedHashes"], keepStrings)
 		if err != nil {
@@ -12604,7 +11222,7 @@ func parseCallMsg(raw json.RawMessage, keepStrings bool) (CallMsg, error) {
 		}
 		out.BlobVersionedHashes = &value
 	}
-	if len(members["blobs"]) == 0 {
+	if members["blobs"].Kind() == 0 {
 	} else {
 		value, err := parseValue449(members["blobs"], keepStrings)
 		if err != nil {
@@ -12612,7 +11230,7 @@ func parseCallMsg(raw json.RawMessage, keepStrings bool) (CallMsg, error) {
 		}
 		out.Blobs = &value
 	}
-	if len(members["chainId"]) == 0 {
+	if members["chainId"].Kind() == 0 {
 	} else {
 		value, err := parseValue450(members["chainId"], keepStrings)
 		if err != nil {
@@ -12620,7 +11238,7 @@ func parseCallMsg(raw json.RawMessage, keepStrings bool) (CallMsg, error) {
 		}
 		out.ChainId = &value
 	}
-	if len(members["commitments"]) == 0 {
+	if members["commitments"].Kind() == 0 {
 	} else {
 		value, err := parseValue452(members["commitments"], keepStrings)
 		if err != nil {
@@ -12628,7 +11246,7 @@ func parseCallMsg(raw json.RawMessage, keepStrings bool) (CallMsg, error) {
 		}
 		out.Commitments = &value
 	}
-	if len(members["from"]) == 0 {
+	if members["from"].Kind() == 0 {
 	} else {
 		value, err := parseValue453(members["from"], keepStrings)
 		if err != nil {
@@ -12636,7 +11254,7 @@ func parseCallMsg(raw json.RawMessage, keepStrings bool) (CallMsg, error) {
 		}
 		out.From = &value
 	}
-	if len(members["gas"]) == 0 {
+	if members["gas"].Kind() == 0 {
 	} else {
 		value, err := parseValue454(members["gas"], keepStrings)
 		if err != nil {
@@ -12644,7 +11262,7 @@ func parseCallMsg(raw json.RawMessage, keepStrings bool) (CallMsg, error) {
 		}
 		out.Gas = &value
 	}
-	if len(members["gasPrice"]) == 0 {
+	if members["gasPrice"].Kind() == 0 {
 	} else {
 		value, err := parseValue455(members["gasPrice"], keepStrings)
 		if err != nil {
@@ -12652,7 +11270,7 @@ func parseCallMsg(raw json.RawMessage, keepStrings bool) (CallMsg, error) {
 		}
 		out.GasPrice = &value
 	}
-	if len(members["input"]) == 0 {
+	if members["input"].Kind() == 0 {
 	} else {
 		value, err := parseValue456(members["input"], keepStrings)
 		if err != nil {
@@ -12660,7 +11278,7 @@ func parseCallMsg(raw json.RawMessage, keepStrings bool) (CallMsg, error) {
 		}
 		out.Input = &value
 	}
-	if len(members["maxFeePerBlobGas"]) == 0 {
+	if members["maxFeePerBlobGas"].Kind() == 0 {
 	} else {
 		value, err := parseValue457(members["maxFeePerBlobGas"], keepStrings)
 		if err != nil {
@@ -12668,7 +11286,7 @@ func parseCallMsg(raw json.RawMessage, keepStrings bool) (CallMsg, error) {
 		}
 		out.MaxFeePerBlobGas = &value
 	}
-	if len(members["maxFeePerGas"]) == 0 {
+	if members["maxFeePerGas"].Kind() == 0 {
 	} else {
 		value, err := parseValue458(members["maxFeePerGas"], keepStrings)
 		if err != nil {
@@ -12676,7 +11294,7 @@ func parseCallMsg(raw json.RawMessage, keepStrings bool) (CallMsg, error) {
 		}
 		out.MaxFeePerGas = &value
 	}
-	if len(members["maxPriorityFeePerGas"]) == 0 {
+	if members["maxPriorityFeePerGas"].Kind() == 0 {
 	} else {
 		value, err := parseValue459(members["maxPriorityFeePerGas"], keepStrings)
 		if err != nil {
@@ -12684,7 +11302,7 @@ func parseCallMsg(raw json.RawMessage, keepStrings bool) (CallMsg, error) {
 		}
 		out.MaxPriorityFeePerGas = &value
 	}
-	if len(members["nonce"]) == 0 {
+	if members["nonce"].Kind() == 0 {
 	} else {
 		value, err := parseValue460(members["nonce"], keepStrings)
 		if err != nil {
@@ -12692,7 +11310,7 @@ func parseCallMsg(raw json.RawMessage, keepStrings bool) (CallMsg, error) {
 		}
 		out.Nonce = &value
 	}
-	if len(members["proofs"]) == 0 {
+	if members["proofs"].Kind() == 0 {
 	} else {
 		value, err := parseValue462(members["proofs"], keepStrings)
 		if err != nil {
@@ -12700,7 +11318,7 @@ func parseCallMsg(raw json.RawMessage, keepStrings bool) (CallMsg, error) {
 		}
 		out.Proofs = &value
 	}
-	if len(members["to"]) == 0 {
+	if members["to"].Kind() == 0 {
 	} else {
 		value, err := parseValue464(members["to"], keepStrings)
 		if err != nil {
@@ -12708,7 +11326,7 @@ func parseCallMsg(raw json.RawMessage, keepStrings bool) (CallMsg, error) {
 		}
 		out.To = &value
 	}
-	if len(members["type"]) == 0 {
+	if members["type"].Kind() == 0 {
 	} else {
 		value, err := parseValue465(members["type"], keepStrings)
 		if err != nil {
@@ -12716,7 +11334,7 @@ func parseCallMsg(raw json.RawMessage, keepStrings bool) (CallMsg, error) {
 		}
 		out.Type = &value
 	}
-	if len(members["value"]) == 0 {
+	if members["value"].Kind() == 0 {
 	} else {
 		value, err := parseValue466(members["value"], keepStrings)
 		if err != nil {
@@ -12775,18 +11393,23 @@ type BlockNumberReference struct {
 }
 
 func NewBlockNumberReference(raw json.RawMessage) (BlockNumberReference, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
 		var zero BlockNumberReference
 		return zero, err
 	}
-	return parseBlockNumberReference(raw, false)
+	return parseBlockNumberReference(input, false)
 }
-func parseBlockNumberReference(raw json.RawMessage, keepStrings bool) (BlockNumberReference, error) {
+func parseBlockNumberReference(input jsonsafe.Value, keepStrings bool) (BlockNumberReference, error) {
 	var out BlockNumberReference
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("BlockNumberReference: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	members := make(map[string]jsonsafe.Value)
+	err := input.Members(func(name string, value jsonsafe.Value) error {
+		members[name] = value
+		return nil
+	})
 	if err != nil {
 		return out, fmt.Errorf("BlockNumberReference: expected object: %w", err)
 	}
@@ -12798,7 +11421,7 @@ func parseBlockNumberReference(raw json.RawMessage, keepStrings bool) (BlockNumb
 		_ = member
 		return out, fmt.Errorf("BlockNumberReference: unknown property %q", key)
 	}
-	if len(members["blockNumber"]) == 0 {
+	if members["blockNumber"].Kind() == 0 {
 		return out, fmt.Errorf("BlockNumberReference: missing required field blockNumber")
 	} else {
 		value, err := parseValue470(members["blockNumber"], keepStrings)
@@ -12823,18 +11446,23 @@ type BlockHashReference struct {
 }
 
 func NewBlockHashReference(raw json.RawMessage) (BlockHashReference, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
 		var zero BlockHashReference
 		return zero, err
 	}
-	return parseBlockHashReference(raw, false)
+	return parseBlockHashReference(input, false)
 }
-func parseBlockHashReference(raw json.RawMessage, keepStrings bool) (BlockHashReference, error) {
+func parseBlockHashReference(input jsonsafe.Value, keepStrings bool) (BlockHashReference, error) {
 	var out BlockHashReference
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("BlockHashReference: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	members := make(map[string]jsonsafe.Value)
+	err := input.Members(func(name string, value jsonsafe.Value) error {
+		members[name] = value
+		return nil
+	})
 	if err != nil {
 		return out, fmt.Errorf("BlockHashReference: expected object: %w", err)
 	}
@@ -12846,7 +11474,7 @@ func parseBlockHashReference(raw json.RawMessage, keepStrings bool) (BlockHashRe
 		_ = member
 		return out, fmt.Errorf("BlockHashReference: unknown property %q", key)
 	}
-	if len(members["blockHash"]) == 0 {
+	if members["blockHash"].Kind() == 0 {
 		return out, fmt.Errorf("BlockHashReference: missing required field blockHash")
 	} else {
 		value, err := parseValue471(members["blockHash"], keepStrings)
@@ -12855,7 +11483,7 @@ func parseBlockHashReference(raw json.RawMessage, keepStrings bool) (BlockHashRe
 		}
 		out.BlockHash = value
 	}
-	if len(members["requireCanonical"]) == 0 {
+	if members["requireCanonical"].Kind() == 0 {
 	} else {
 		value, err := parseValue472(members["requireCanonical"], keepStrings)
 		if err != nil {
@@ -12886,18 +11514,23 @@ type FilterQueryRange struct {
 }
 
 func NewFilterQueryRange(raw json.RawMessage) (FilterQueryRange, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
 		var zero FilterQueryRange
 		return zero, err
 	}
-	return parseFilterQueryRange(raw, false)
+	return parseFilterQueryRange(input, false)
 }
-func parseFilterQueryRange(raw json.RawMessage, keepStrings bool) (FilterQueryRange, error) {
+func parseFilterQueryRange(input jsonsafe.Value, keepStrings bool) (FilterQueryRange, error) {
 	var out FilterQueryRange
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("FilterQueryRange: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	members := make(map[string]jsonsafe.Value)
+	err := input.Members(func(name string, value jsonsafe.Value) error {
+		members[name] = value
+		return nil
+	})
 	if err != nil {
 		return out, fmt.Errorf("FilterQueryRange: expected object: %w", err)
 	}
@@ -12916,9 +11549,9 @@ func parseFilterQueryRange(raw json.RawMessage, keepStrings bool) (FilterQueryRa
 		if out.AdditionalProperties == nil {
 			out.AdditionalProperties = make(map[string]json.RawMessage)
 		}
-		out.AdditionalProperties[key] = bytes.Clone(member)
+		out.AdditionalProperties[key] = bytes.Clone(member.Raw())
 	}
-	if len(members["address"]) == 0 {
+	if members["address"].Kind() == 0 {
 	} else {
 		value, err := parseFilterAddress(members["address"], keepStrings)
 		if err != nil {
@@ -12926,7 +11559,7 @@ func parseFilterQueryRange(raw json.RawMessage, keepStrings bool) (FilterQueryRa
 		}
 		out.Address = &value
 	}
-	if len(members["fromBlock"]) == 0 {
+	if members["fromBlock"].Kind() == 0 {
 	} else {
 		value, err := parseFilterBlock(members["fromBlock"], keepStrings)
 		if err != nil {
@@ -12934,7 +11567,7 @@ func parseFilterQueryRange(raw json.RawMessage, keepStrings bool) (FilterQueryRa
 		}
 		out.FromBlock = &value
 	}
-	if len(members["toBlock"]) == 0 {
+	if members["toBlock"].Kind() == 0 {
 	} else {
 		value, err := parseFilterBlock(members["toBlock"], keepStrings)
 		if err != nil {
@@ -12942,7 +11575,7 @@ func parseFilterQueryRange(raw json.RawMessage, keepStrings bool) (FilterQueryRa
 		}
 		out.ToBlock = &value
 	}
-	if len(members["topics"]) == 0 {
+	if members["topics"].Kind() == 0 {
 	} else {
 		value, err := parseValue482(members["topics"], keepStrings)
 		if err != nil {
@@ -12989,18 +11622,23 @@ type FilterQueryHash struct {
 }
 
 func NewFilterQueryHash(raw json.RawMessage) (FilterQueryHash, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
 		var zero FilterQueryHash
 		return zero, err
 	}
-	return parseFilterQueryHash(raw, false)
+	return parseFilterQueryHash(input, false)
 }
-func parseFilterQueryHash(raw json.RawMessage, keepStrings bool) (FilterQueryHash, error) {
+func parseFilterQueryHash(input jsonsafe.Value, keepStrings bool) (FilterQueryHash, error) {
 	var out FilterQueryHash
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("FilterQueryHash: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	members := make(map[string]jsonsafe.Value)
+	err := input.Members(func(name string, value jsonsafe.Value) error {
+		members[name] = value
+		return nil
+	})
 	if err != nil {
 		return out, fmt.Errorf("FilterQueryHash: expected object: %w", err)
 	}
@@ -13012,9 +11650,9 @@ func parseFilterQueryHash(raw json.RawMessage, keepStrings bool) (FilterQueryHas
 		if out.AdditionalProperties == nil {
 			out.AdditionalProperties = make(map[string]json.RawMessage)
 		}
-		out.AdditionalProperties[key] = bytes.Clone(member)
+		out.AdditionalProperties[key] = bytes.Clone(member.Raw())
 	}
-	if len(members["address"]) == 0 {
+	if members["address"].Kind() == 0 {
 	} else {
 		value, err := parseFilterAddress(members["address"], keepStrings)
 		if err != nil {
@@ -13022,7 +11660,7 @@ func parseFilterQueryHash(raw json.RawMessage, keepStrings bool) (FilterQueryHas
 		}
 		out.Address = &value
 	}
-	if len(members["blockHash"]) == 0 {
+	if members["blockHash"].Kind() == 0 {
 		return out, fmt.Errorf("FilterQueryHash: missing required field blockHash")
 	} else {
 		value, err := parseValue483(members["blockHash"], keepStrings)
@@ -13031,7 +11669,7 @@ func parseFilterQueryHash(raw json.RawMessage, keepStrings bool) (FilterQueryHas
 		}
 		out.BlockHash = value
 	}
-	if len(members["topics"]) == 0 {
+	if members["topics"].Kind() == 0 {
 	} else {
 		value, err := parseValue485(members["topics"], keepStrings)
 		if err != nil {
@@ -13070,18 +11708,23 @@ type TransactionReceiptsQuery struct {
 }
 
 func NewTransactionReceiptsQuery(raw json.RawMessage) (TransactionReceiptsQuery, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
 		var zero TransactionReceiptsQuery
 		return zero, err
 	}
-	return parseTransactionReceiptsQuery(raw, false)
+	return parseTransactionReceiptsQuery(input, false)
 }
-func parseTransactionReceiptsQuery(raw json.RawMessage, keepStrings bool) (TransactionReceiptsQuery, error) {
+func parseTransactionReceiptsQuery(input jsonsafe.Value, keepStrings bool) (TransactionReceiptsQuery, error) {
 	var out TransactionReceiptsQuery
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("TransactionReceiptsQuery: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	members := make(map[string]jsonsafe.Value)
+	err := input.Members(func(name string, value jsonsafe.Value) error {
+		members[name] = value
+		return nil
+	})
 	if err != nil {
 		return out, fmt.Errorf("TransactionReceiptsQuery: expected object: %w", err)
 	}
@@ -13093,7 +11736,7 @@ func parseTransactionReceiptsQuery(raw json.RawMessage, keepStrings bool) (Trans
 		_ = member
 		return out, fmt.Errorf("TransactionReceiptsQuery: unknown property %q", key)
 	}
-	if len(members["transactionHashes"]) == 0 {
+	if members["transactionHashes"].Kind() == 0 {
 	} else {
 		value, err := parseValue487(members["transactionHashes"], keepStrings)
 		if err != nil {
@@ -13119,18 +11762,23 @@ type SimulateWithdrawal struct {
 }
 
 func NewSimulateWithdrawal(raw json.RawMessage) (SimulateWithdrawal, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
 		var zero SimulateWithdrawal
 		return zero, err
 	}
-	return parseSimulateWithdrawal(raw, false)
+	return parseSimulateWithdrawal(input, false)
 }
-func parseSimulateWithdrawal(raw json.RawMessage, keepStrings bool) (SimulateWithdrawal, error) {
+func parseSimulateWithdrawal(input jsonsafe.Value, keepStrings bool) (SimulateWithdrawal, error) {
 	var out SimulateWithdrawal
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("SimulateWithdrawal: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	members := make(map[string]jsonsafe.Value)
+	err := input.Members(func(name string, value jsonsafe.Value) error {
+		members[name] = value
+		return nil
+	})
 	if err != nil {
 		return out, fmt.Errorf("SimulateWithdrawal: expected object: %w", err)
 	}
@@ -13142,7 +11790,7 @@ func parseSimulateWithdrawal(raw json.RawMessage, keepStrings bool) (SimulateWit
 		_ = member
 		return out, fmt.Errorf("SimulateWithdrawal: unknown property %q", key)
 	}
-	if len(members["address"]) == 0 {
+	if members["address"].Kind() == 0 {
 		return out, fmt.Errorf("SimulateWithdrawal: missing required field address")
 	} else {
 		value, err := parseValue495(members["address"], keepStrings)
@@ -13151,7 +11799,7 @@ func parseSimulateWithdrawal(raw json.RawMessage, keepStrings bool) (SimulateWit
 		}
 		out.Address = value
 	}
-	if len(members["amount"]) == 0 {
+	if members["amount"].Kind() == 0 {
 		return out, fmt.Errorf("SimulateWithdrawal: missing required field amount")
 	} else {
 		value, err := parseValue496(members["amount"], keepStrings)
@@ -13160,7 +11808,7 @@ func parseSimulateWithdrawal(raw json.RawMessage, keepStrings bool) (SimulateWit
 		}
 		out.Amount = value
 	}
-	if len(members["index"]) == 0 {
+	if members["index"].Kind() == 0 {
 		return out, fmt.Errorf("SimulateWithdrawal: missing required field index")
 	} else {
 		value, err := parseValue497(members["index"], keepStrings)
@@ -13169,7 +11817,7 @@ func parseSimulateWithdrawal(raw json.RawMessage, keepStrings bool) (SimulateWit
 		}
 		out.Index = value
 	}
-	if len(members["validatorIndex"]) == 0 {
+	if members["validatorIndex"].Kind() == 0 {
 		return out, fmt.Errorf("SimulateWithdrawal: missing required field validatorIndex")
 	} else {
 		value, err := parseValue498(members["validatorIndex"], keepStrings)
@@ -13209,18 +11857,23 @@ type BlockOverrides struct {
 }
 
 func NewBlockOverrides(raw json.RawMessage) (BlockOverrides, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
 		var zero BlockOverrides
 		return zero, err
 	}
-	return parseBlockOverrides(raw, false)
+	return parseBlockOverrides(input, false)
 }
-func parseBlockOverrides(raw json.RawMessage, keepStrings bool) (BlockOverrides, error) {
+func parseBlockOverrides(input jsonsafe.Value, keepStrings bool) (BlockOverrides, error) {
 	var out BlockOverrides
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("BlockOverrides: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	members := make(map[string]jsonsafe.Value)
+	err := input.Members(func(name string, value jsonsafe.Value) error {
+		members[name] = value
+		return nil
+	})
 	if err != nil {
 		return out, fmt.Errorf("BlockOverrides: expected object: %w", err)
 	}
@@ -13232,9 +11885,9 @@ func parseBlockOverrides(raw json.RawMessage, keepStrings bool) (BlockOverrides,
 		if out.AdditionalProperties == nil {
 			out.AdditionalProperties = make(map[string]json.RawMessage)
 		}
-		out.AdditionalProperties[key] = bytes.Clone(member)
+		out.AdditionalProperties[key] = bytes.Clone(member.Raw())
 	}
-	if len(members["baseFeePerGas"]) == 0 {
+	if members["baseFeePerGas"].Kind() == 0 {
 	} else {
 		value, err := parseValue488(members["baseFeePerGas"], keepStrings)
 		if err != nil {
@@ -13242,7 +11895,7 @@ func parseBlockOverrides(raw json.RawMessage, keepStrings bool) (BlockOverrides,
 		}
 		out.BaseFeePerGas = &value
 	}
-	if len(members["blobBaseFee"]) == 0 {
+	if members["blobBaseFee"].Kind() == 0 {
 	} else {
 		value, err := parseValue489(members["blobBaseFee"], keepStrings)
 		if err != nil {
@@ -13250,7 +11903,7 @@ func parseBlockOverrides(raw json.RawMessage, keepStrings bool) (BlockOverrides,
 		}
 		out.BlobBaseFee = &value
 	}
-	if len(members["feeRecipient"]) == 0 {
+	if members["feeRecipient"].Kind() == 0 {
 	} else {
 		value, err := parseValue490(members["feeRecipient"], keepStrings)
 		if err != nil {
@@ -13258,7 +11911,7 @@ func parseBlockOverrides(raw json.RawMessage, keepStrings bool) (BlockOverrides,
 		}
 		out.FeeRecipient = &value
 	}
-	if len(members["gasLimit"]) == 0 {
+	if members["gasLimit"].Kind() == 0 {
 	} else {
 		value, err := parseValue491(members["gasLimit"], keepStrings)
 		if err != nil {
@@ -13266,7 +11919,7 @@ func parseBlockOverrides(raw json.RawMessage, keepStrings bool) (BlockOverrides,
 		}
 		out.GasLimit = &value
 	}
-	if len(members["number"]) == 0 {
+	if members["number"].Kind() == 0 {
 	} else {
 		value, err := parseValue492(members["number"], keepStrings)
 		if err != nil {
@@ -13274,7 +11927,7 @@ func parseBlockOverrides(raw json.RawMessage, keepStrings bool) (BlockOverrides,
 		}
 		out.Number = &value
 	}
-	if len(members["prevRandao"]) == 0 {
+	if members["prevRandao"].Kind() == 0 {
 	} else {
 		value, err := parseValue493(members["prevRandao"], keepStrings)
 		if err != nil {
@@ -13282,7 +11935,7 @@ func parseBlockOverrides(raw json.RawMessage, keepStrings bool) (BlockOverrides,
 		}
 		out.PrevRandao = &value
 	}
-	if len(members["time"]) == 0 {
+	if members["time"].Kind() == 0 {
 	} else {
 		value, err := parseValue494(members["time"], keepStrings)
 		if err != nil {
@@ -13290,7 +11943,7 @@ func parseBlockOverrides(raw json.RawMessage, keepStrings bool) (BlockOverrides,
 		}
 		out.Time = &value
 	}
-	if len(members["withdrawals"]) == 0 {
+	if members["withdrawals"].Kind() == 0 {
 	} else {
 		value, err := parseValue499(members["withdrawals"], keepStrings)
 		if err != nil {
@@ -13359,18 +12012,23 @@ type SimulateCall struct {
 }
 
 func NewSimulateCall(raw json.RawMessage) (SimulateCall, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
 		var zero SimulateCall
 		return zero, err
 	}
-	return parseSimulateCall(raw, false)
+	return parseSimulateCall(input, false)
 }
-func parseSimulateCall(raw json.RawMessage, keepStrings bool) (SimulateCall, error) {
+func parseSimulateCall(input jsonsafe.Value, keepStrings bool) (SimulateCall, error) {
 	var out SimulateCall
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("SimulateCall: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	members := make(map[string]jsonsafe.Value)
+	err := input.Members(func(name string, value jsonsafe.Value) error {
+		members[name] = value
+		return nil
+	})
 	if err != nil {
 		return out, fmt.Errorf("SimulateCall: expected object: %w", err)
 	}
@@ -13382,9 +12040,9 @@ func parseSimulateCall(raw json.RawMessage, keepStrings bool) (SimulateCall, err
 		if out.AdditionalProperties == nil {
 			out.AdditionalProperties = make(map[string]json.RawMessage)
 		}
-		out.AdditionalProperties[key] = bytes.Clone(member)
+		out.AdditionalProperties[key] = bytes.Clone(member.Raw())
 	}
-	if len(members["accessList"]) == 0 {
+	if members["accessList"].Kind() == 0 {
 	} else {
 		value, err := parseValue500(members["accessList"], keepStrings)
 		if err != nil {
@@ -13392,7 +12050,7 @@ func parseSimulateCall(raw json.RawMessage, keepStrings bool) (SimulateCall, err
 		}
 		out.AccessList = &value
 	}
-	if len(members["blobVersionedHashes"]) == 0 {
+	if members["blobVersionedHashes"].Kind() == 0 {
 	} else {
 		value, err := parseValue502(members["blobVersionedHashes"], keepStrings)
 		if err != nil {
@@ -13400,7 +12058,7 @@ func parseSimulateCall(raw json.RawMessage, keepStrings bool) (SimulateCall, err
 		}
 		out.BlobVersionedHashes = &value
 	}
-	if len(members["from"]) == 0 {
+	if members["from"].Kind() == 0 {
 	} else {
 		value, err := parseValue503(members["from"], keepStrings)
 		if err != nil {
@@ -13408,7 +12066,7 @@ func parseSimulateCall(raw json.RawMessage, keepStrings bool) (SimulateCall, err
 		}
 		out.From = &value
 	}
-	if len(members["gas"]) == 0 {
+	if members["gas"].Kind() == 0 {
 	} else {
 		value, err := parseValue504(members["gas"], keepStrings)
 		if err != nil {
@@ -13416,7 +12074,7 @@ func parseSimulateCall(raw json.RawMessage, keepStrings bool) (SimulateCall, err
 		}
 		out.Gas = &value
 	}
-	if len(members["gasPrice"]) == 0 {
+	if members["gasPrice"].Kind() == 0 {
 	} else {
 		value, err := parseValue505(members["gasPrice"], keepStrings)
 		if err != nil {
@@ -13424,7 +12082,7 @@ func parseSimulateCall(raw json.RawMessage, keepStrings bool) (SimulateCall, err
 		}
 		out.GasPrice = &value
 	}
-	if len(members["input"]) == 0 {
+	if members["input"].Kind() == 0 {
 	} else {
 		value, err := parseValue506(members["input"], keepStrings)
 		if err != nil {
@@ -13432,7 +12090,7 @@ func parseSimulateCall(raw json.RawMessage, keepStrings bool) (SimulateCall, err
 		}
 		out.Input = &value
 	}
-	if len(members["maxFeePerBlobGas"]) == 0 {
+	if members["maxFeePerBlobGas"].Kind() == 0 {
 	} else {
 		value, err := parseValue507(members["maxFeePerBlobGas"], keepStrings)
 		if err != nil {
@@ -13440,7 +12098,7 @@ func parseSimulateCall(raw json.RawMessage, keepStrings bool) (SimulateCall, err
 		}
 		out.MaxFeePerBlobGas = &value
 	}
-	if len(members["maxFeePerGas"]) == 0 {
+	if members["maxFeePerGas"].Kind() == 0 {
 	} else {
 		value, err := parseValue508(members["maxFeePerGas"], keepStrings)
 		if err != nil {
@@ -13448,7 +12106,7 @@ func parseSimulateCall(raw json.RawMessage, keepStrings bool) (SimulateCall, err
 		}
 		out.MaxFeePerGas = &value
 	}
-	if len(members["maxPriorityFeePerGas"]) == 0 {
+	if members["maxPriorityFeePerGas"].Kind() == 0 {
 	} else {
 		value, err := parseValue509(members["maxPriorityFeePerGas"], keepStrings)
 		if err != nil {
@@ -13456,7 +12114,7 @@ func parseSimulateCall(raw json.RawMessage, keepStrings bool) (SimulateCall, err
 		}
 		out.MaxPriorityFeePerGas = &value
 	}
-	if len(members["nonce"]) == 0 {
+	if members["nonce"].Kind() == 0 {
 	} else {
 		value, err := parseValue510(members["nonce"], keepStrings)
 		if err != nil {
@@ -13464,7 +12122,7 @@ func parseSimulateCall(raw json.RawMessage, keepStrings bool) (SimulateCall, err
 		}
 		out.Nonce = &value
 	}
-	if len(members["to"]) == 0 {
+	if members["to"].Kind() == 0 {
 	} else {
 		value, err := parseValue511(members["to"], keepStrings)
 		if err != nil {
@@ -13472,7 +12130,7 @@ func parseSimulateCall(raw json.RawMessage, keepStrings bool) (SimulateCall, err
 		}
 		out.To = &value
 	}
-	if len(members["type"]) == 0 {
+	if members["type"].Kind() == 0 {
 	} else {
 		value, err := parseValue512(members["type"], keepStrings)
 		if err != nil {
@@ -13480,7 +12138,7 @@ func parseSimulateCall(raw json.RawMessage, keepStrings bool) (SimulateCall, err
 		}
 		out.Type = &value
 	}
-	if len(members["value"]) == 0 {
+	if members["value"].Kind() == 0 {
 	} else {
 		value, err := parseValue513(members["value"], keepStrings)
 		if err != nil {
@@ -13557,18 +12215,23 @@ type AccountOverride struct {
 }
 
 func NewAccountOverride(raw json.RawMessage) (AccountOverride, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
 		var zero AccountOverride
 		return zero, err
 	}
-	return parseAccountOverride(raw, false)
+	return parseAccountOverride(input, false)
 }
-func parseAccountOverride(raw json.RawMessage, keepStrings bool) (AccountOverride, error) {
+func parseAccountOverride(input jsonsafe.Value, keepStrings bool) (AccountOverride, error) {
 	var out AccountOverride
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("AccountOverride: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	members := make(map[string]jsonsafe.Value)
+	err := input.Members(func(name string, value jsonsafe.Value) error {
+		members[name] = value
+		return nil
+	})
 	if err != nil {
 		return out, fmt.Errorf("AccountOverride: expected object: %w", err)
 	}
@@ -13590,9 +12253,9 @@ func parseAccountOverride(raw json.RawMessage, keepStrings bool) (AccountOverrid
 		if out.AdditionalProperties == nil {
 			out.AdditionalProperties = make(map[string]json.RawMessage)
 		}
-		out.AdditionalProperties[key] = bytes.Clone(member)
+		out.AdditionalProperties[key] = bytes.Clone(member.Raw())
 	}
-	if len(members["balance"]) == 0 {
+	if members["balance"].Kind() == 0 {
 	} else {
 		value, err := parseValue515(members["balance"], keepStrings)
 		if err != nil {
@@ -13600,7 +12263,7 @@ func parseAccountOverride(raw json.RawMessage, keepStrings bool) (AccountOverrid
 		}
 		out.Balance = &value
 	}
-	if len(members["code"]) == 0 {
+	if members["code"].Kind() == 0 {
 	} else {
 		value, err := parseValue516(members["code"], keepStrings)
 		if err != nil {
@@ -13608,7 +12271,7 @@ func parseAccountOverride(raw json.RawMessage, keepStrings bool) (AccountOverrid
 		}
 		out.Code = &value
 	}
-	if len(members["movePrecompileToAddress"]) == 0 {
+	if members["movePrecompileToAddress"].Kind() == 0 {
 	} else {
 		value, err := parseValue517(members["movePrecompileToAddress"], keepStrings)
 		if err != nil {
@@ -13616,7 +12279,7 @@ func parseAccountOverride(raw json.RawMessage, keepStrings bool) (AccountOverrid
 		}
 		out.MovePrecompileToAddress = &value
 	}
-	if len(members["nonce"]) == 0 {
+	if members["nonce"].Kind() == 0 {
 	} else {
 		value, err := parseValue518(members["nonce"], keepStrings)
 		if err != nil {
@@ -13624,7 +12287,7 @@ func parseAccountOverride(raw json.RawMessage, keepStrings bool) (AccountOverrid
 		}
 		out.Nonce = &value
 	}
-	if len(members["state"]) == 0 {
+	if members["state"].Kind() == 0 {
 	} else {
 		value, err := parseAccountStorage(members["state"], keepStrings)
 		if err != nil {
@@ -13632,7 +12295,7 @@ func parseAccountOverride(raw json.RawMessage, keepStrings bool) (AccountOverrid
 		}
 		out.State = &value
 	}
-	if len(members["stateDiff"]) == 0 {
+	if members["stateDiff"].Kind() == 0 {
 	} else {
 		value, err := parseAccountStorage(members["stateDiff"], keepStrings)
 		if err != nil {
@@ -13685,18 +12348,23 @@ type BlockStateCall struct {
 }
 
 func NewBlockStateCall(raw json.RawMessage) (BlockStateCall, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
 		var zero BlockStateCall
 		return zero, err
 	}
-	return parseBlockStateCall(raw, false)
+	return parseBlockStateCall(input, false)
 }
-func parseBlockStateCall(raw json.RawMessage, keepStrings bool) (BlockStateCall, error) {
+func parseBlockStateCall(input jsonsafe.Value, keepStrings bool) (BlockStateCall, error) {
 	var out BlockStateCall
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("BlockStateCall: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	members := make(map[string]jsonsafe.Value)
+	err := input.Members(func(name string, value jsonsafe.Value) error {
+		members[name] = value
+		return nil
+	})
 	if err != nil {
 		return out, fmt.Errorf("BlockStateCall: expected object: %w", err)
 	}
@@ -13708,9 +12376,9 @@ func parseBlockStateCall(raw json.RawMessage, keepStrings bool) (BlockStateCall,
 		if out.AdditionalProperties == nil {
 			out.AdditionalProperties = make(map[string]json.RawMessage)
 		}
-		out.AdditionalProperties[key] = bytes.Clone(member)
+		out.AdditionalProperties[key] = bytes.Clone(member.Raw())
 	}
-	if len(members["blockOverrides"]) == 0 {
+	if members["blockOverrides"].Kind() == 0 {
 	} else {
 		value, err := parseBlockOverrides(members["blockOverrides"], keepStrings)
 		if err != nil {
@@ -13718,7 +12386,7 @@ func parseBlockStateCall(raw json.RawMessage, keepStrings bool) (BlockStateCall,
 		}
 		out.BlockOverrides = &value
 	}
-	if len(members["calls"]) == 0 {
+	if members["calls"].Kind() == 0 {
 	} else {
 		value, err := parseValue514(members["calls"], keepStrings)
 		if err != nil {
@@ -13726,7 +12394,7 @@ func parseBlockStateCall(raw json.RawMessage, keepStrings bool) (BlockStateCall,
 		}
 		out.Calls = &value
 	}
-	if len(members["stateOverrides"]) == 0 {
+	if members["stateOverrides"].Kind() == 0 {
 	} else {
 		value, err := parseStateOverrides(members["stateOverrides"], keepStrings)
 		if err != nil {
@@ -13771,18 +12439,23 @@ type SimulateV1Request struct {
 }
 
 func NewSimulateV1Request(raw json.RawMessage) (SimulateV1Request, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
 		var zero SimulateV1Request
 		return zero, err
 	}
-	return parseSimulateV1Request(raw, false)
+	return parseSimulateV1Request(input, false)
 }
-func parseSimulateV1Request(raw json.RawMessage, keepStrings bool) (SimulateV1Request, error) {
+func parseSimulateV1Request(input jsonsafe.Value, keepStrings bool) (SimulateV1Request, error) {
 	var out SimulateV1Request
-	if len(raw) == 0 || codec.IsJSONNull(raw) {
+	if input.Kind() != uint8(0x7b) {
 		return out, fmt.Errorf("SimulateV1Request: expected a non-null object")
 	}
-	members, err := jsonsafe.ObjectFields(raw)
+	members := make(map[string]jsonsafe.Value)
+	err := input.Members(func(name string, value jsonsafe.Value) error {
+		members[name] = value
+		return nil
+	})
 	if err != nil {
 		return out, fmt.Errorf("SimulateV1Request: expected object: %w", err)
 	}
@@ -13794,9 +12467,9 @@ func parseSimulateV1Request(raw json.RawMessage, keepStrings bool) (SimulateV1Re
 		if out.AdditionalProperties == nil {
 			out.AdditionalProperties = make(map[string]json.RawMessage)
 		}
-		out.AdditionalProperties[key] = bytes.Clone(member)
+		out.AdditionalProperties[key] = bytes.Clone(member.Raw())
 	}
-	if len(members["blockStateCalls"]) == 0 {
+	if members["blockStateCalls"].Kind() == 0 {
 		return out, fmt.Errorf("SimulateV1Request: missing required field blockStateCalls")
 	} else {
 		value, err := parseValue520(members["blockStateCalls"], keepStrings)
@@ -13805,7 +12478,7 @@ func parseSimulateV1Request(raw json.RawMessage, keepStrings bool) (SimulateV1Re
 		}
 		out.BlockStateCalls = value
 	}
-	if len(members["returnFullTransactions"]) == 0 {
+	if members["returnFullTransactions"].Kind() == 0 {
 	} else {
 		value, err := parseValue521(members["returnFullTransactions"], keepStrings)
 		if err != nil {
@@ -13813,7 +12486,7 @@ func parseSimulateV1Request(raw json.RawMessage, keepStrings bool) (SimulateV1Re
 		}
 		out.ReturnFullTransactions = &value
 	}
-	if len(members["traceTransfers"]) == 0 {
+	if members["traceTransfers"].Kind() == 0 {
 	} else {
 		value, err := parseValue522(members["traceTransfers"], keepStrings)
 		if err != nil {
@@ -13821,7 +12494,7 @@ func parseSimulateV1Request(raw json.RawMessage, keepStrings bool) (SimulateV1Re
 		}
 		out.TraceTransfers = &value
 	}
-	if len(members["validation"]) == 0 {
+	if members["validation"].Kind() == 0 {
 	} else {
 		value, err := parseValue523(members["validation"], keepStrings)
 		if err != nil {
@@ -13873,35 +12546,82 @@ type BlockTransaction struct {
 }
 
 func NewBlockTransaction(raw json.RawMessage) (BlockTransaction, error) {
-	return parseBlockTransaction(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero BlockTransaction
+		return zero, err
+	}
+	return parseBlockTransaction(input, false)
 }
-func parseBlockTransaction(raw json.RawMessage, keepStrings bool) (BlockTransaction, error) {
+func parseBlockTransaction(input jsonsafe.Value, keepStrings bool) (BlockTransaction, error) {
 	var out BlockTransaction
-	matches := 0
-	if value, err := parseBlockSetCodeTransaction(raw, true); err == nil {
-		matches++
+	// Routing proves only which branch could match. Its parser still validates every field and owns the returned values.
+	selected := response.RouteBlockTransaction(input)
+	if selected < 0 {
+		var err error
+		selected, err = response.SelectBlockTransaction(input, false)
+		if err != nil {
+			return out, err
+		}
+	}
+	switch selected {
+	case 0:
+		value, err := parseBlockSetCodeTransaction(input, keepStrings)
+		if err != nil {
+			// Only failures repeat selection, preserving the union's existing diagnostics.
+			if _, selectionErr := response.SelectBlockTransaction(input, false); selectionErr != nil {
+				return out, selectionErr
+			}
+			return out, err
+		}
 		out.Signed7702Transaction = &value
-	}
-	if value, err := parseBlockBlobTransaction(raw, true); err == nil {
-		matches++
+		return out, nil
+	case 1:
+		value, err := parseBlockBlobTransaction(input, keepStrings)
+		if err != nil {
+			// Only failures repeat selection, preserving the union's existing diagnostics.
+			if _, selectionErr := response.SelectBlockTransaction(input, false); selectionErr != nil {
+				return out, selectionErr
+			}
+			return out, err
+		}
 		out.Signed4844Transaction = &value
-	}
-	if value, err := parseBlockEIP1559Transaction(raw, true); err == nil {
-		matches++
+		return out, nil
+	case 2:
+		value, err := parseBlockEIP1559Transaction(input, keepStrings)
+		if err != nil {
+			// Only failures repeat selection, preserving the union's existing diagnostics.
+			if _, selectionErr := response.SelectBlockTransaction(input, false); selectionErr != nil {
+				return out, selectionErr
+			}
+			return out, err
+		}
 		out.Signed1559Transaction = &value
-	}
-	if value, err := parseBlockAccessListTransaction(raw, true); err == nil {
-		matches++
+		return out, nil
+	case 3:
+		value, err := parseBlockAccessListTransaction(input, keepStrings)
+		if err != nil {
+			// Only failures repeat selection, preserving the union's existing diagnostics.
+			if _, selectionErr := response.SelectBlockTransaction(input, false); selectionErr != nil {
+				return out, selectionErr
+			}
+			return out, err
+		}
 		out.Signed2930Transaction = &value
-	}
-	if value, err := parseBlockLegacyTransaction(raw, true); err == nil {
-		matches++
+		return out, nil
+	case 4:
+		value, err := parseBlockLegacyTransaction(input, keepStrings)
+		if err != nil {
+			// Only failures repeat selection, preserving the union's existing diagnostics.
+			if _, selectionErr := response.SelectBlockTransaction(input, false); selectionErr != nil {
+				return out, selectionErr
+			}
+			return out, err
+		}
 		out.SignedLegacyTransaction = &value
+		return out, nil
 	}
-	if matches != 1 {
-		return BlockTransaction{}, fmt.Errorf("BlockTransaction: expected oneOf branch match, got %d", matches)
-	}
-	return out, nil
+	return out, fmt.Errorf("BlockTransaction: invalid selected response branch")
 }
 func (u BlockTransaction) MarshalJSON() ([]byte, error) {
 	selected := 0
@@ -13949,19 +12669,49 @@ type BlockTransactions struct {
 }
 
 func NewBlockTransactions(raw json.RawMessage) (BlockTransactions, error) {
-	return parseBlockTransactions(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero BlockTransactions
+		return zero, err
+	}
+	return parseBlockTransactions(input, false)
 }
-func parseBlockTransactions(raw json.RawMessage, keepStrings bool) (BlockTransactions, error) {
+func parseBlockTransactions(input jsonsafe.Value, keepStrings bool) (BlockTransactions, error) {
 	var out BlockTransactions
-	if value, err := parseValue49(raw, true); err == nil {
+	// Routing proves only which branch could match. Its parser still validates every field and owns the returned values.
+	selected := response.RouteBlockTransactions(input)
+	if selected < 0 {
+		var err error
+		selected, err = response.SelectBlockTransactions(input, false)
+		if err != nil {
+			return out, err
+		}
+	}
+	switch selected {
+	case 0:
+		value, err := parseValue49(input, keepStrings)
+		if err != nil {
+			// Only failures repeat selection, preserving the union's existing diagnostics.
+			if _, selectionErr := response.SelectBlockTransactions(input, false); selectionErr != nil {
+				return out, selectionErr
+			}
+			return out, err
+		}
 		out.TransactionHashes = &value
 		return out, nil
-	}
-	if value, err := parseValue162(raw, true); err == nil {
+	case 1:
+		value, err := parseValue162(input, keepStrings)
+		if err != nil {
+			// Only failures repeat selection, preserving the union's existing diagnostics.
+			if _, selectionErr := response.SelectBlockTransactions(input, false); selectionErr != nil {
+				return out, selectionErr
+			}
+			return out, err
+		}
 		out.FullTransactions = &value
 		return out, nil
 	}
-	return BlockTransactions{}, fmt.Errorf("BlockTransactions: expected anyOf branch match")
+	return out, fmt.Errorf("BlockTransactions: invalid selected response branch")
 }
 func (u BlockTransactions) MarshalJSON() ([]byte, error) {
 	selected := 0
@@ -13990,19 +12740,49 @@ type FilterResults struct {
 }
 
 func NewFilterResults(raw json.RawMessage) (FilterResults, error) {
-	return parseFilterResults(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero FilterResults
+		return zero, err
+	}
+	return parseFilterResults(input, false)
 }
-func parseFilterResults(raw json.RawMessage, keepStrings bool) (FilterResults, error) {
+func parseFilterResults(input jsonsafe.Value, keepStrings bool) (FilterResults, error) {
 	var out FilterResults
-	if value, err := parseValue238(raw, true); err == nil {
+	// Routing proves only which branch could match. Its parser still validates every field and owns the returned values.
+	selected := response.RouteFilterResults(input)
+	if selected < 0 {
+		var err error
+		selected, err = response.SelectFilterResults(input, false)
+		if err != nil {
+			return out, err
+		}
+	}
+	switch selected {
+	case 0:
+		value, err := parseValue238(input, keepStrings)
+		if err != nil {
+			// Only failures repeat selection, preserving the union's existing diagnostics.
+			if _, selectionErr := response.SelectFilterResults(input, false); selectionErr != nil {
+				return out, selectionErr
+			}
+			return out, err
+		}
 		out.NewBlockOrTransactionHashes = &value
 		return out, nil
-	}
-	if value, err := parseValue239(raw, true); err == nil {
+	case 1:
+		value, err := parseValue239(input, keepStrings)
+		if err != nil {
+			// Only failures repeat selection, preserving the union's existing diagnostics.
+			if _, selectionErr := response.SelectFilterResults(input, false); selectionErr != nil {
+				return out, selectionErr
+			}
+			return out, err
+		}
 		out.NewLogs = &value
 		return out, nil
 	}
-	return FilterResults{}, fmt.Errorf("FilterResults: expected anyOf branch match")
+	return out, fmt.Errorf("FilterResults: invalid selected response branch")
 }
 func (u FilterResults) MarshalJSON() ([]byte, error) {
 	selected := 0
@@ -14037,35 +12817,82 @@ type Transaction struct {
 }
 
 func NewTransaction(raw json.RawMessage) (Transaction, error) {
-	return parseTransaction(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero Transaction
+		return zero, err
+	}
+	return parseTransaction(input, false)
 }
-func parseTransaction(raw json.RawMessage, keepStrings bool) (Transaction, error) {
+func parseTransaction(input jsonsafe.Value, keepStrings bool) (Transaction, error) {
 	var out Transaction
-	matches := 0
-	if value, err := parseSetCodeTransaction(raw, true); err == nil {
-		matches++
+	// Routing proves only which branch could match. Its parser still validates every field and owns the returned values.
+	selected := response.RouteTransaction(input)
+	if selected < 0 {
+		var err error
+		selected, err = response.SelectTransaction(input, false)
+		if err != nil {
+			return out, err
+		}
+	}
+	switch selected {
+	case 0:
+		value, err := parseSetCodeTransaction(input, keepStrings)
+		if err != nil {
+			// Only failures repeat selection, preserving the union's existing diagnostics.
+			if _, selectionErr := response.SelectTransaction(input, false); selectionErr != nil {
+				return out, selectionErr
+			}
+			return out, err
+		}
 		out.Signed7702Transaction = &value
-	}
-	if value, err := parseBlobTransaction(raw, true); err == nil {
-		matches++
+		return out, nil
+	case 1:
+		value, err := parseBlobTransaction(input, keepStrings)
+		if err != nil {
+			// Only failures repeat selection, preserving the union's existing diagnostics.
+			if _, selectionErr := response.SelectTransaction(input, false); selectionErr != nil {
+				return out, selectionErr
+			}
+			return out, err
+		}
 		out.Signed4844Transaction = &value
-	}
-	if value, err := parseEIP1559Transaction(raw, true); err == nil {
-		matches++
+		return out, nil
+	case 2:
+		value, err := parseEIP1559Transaction(input, keepStrings)
+		if err != nil {
+			// Only failures repeat selection, preserving the union's existing diagnostics.
+			if _, selectionErr := response.SelectTransaction(input, false); selectionErr != nil {
+				return out, selectionErr
+			}
+			return out, err
+		}
 		out.Signed1559Transaction = &value
-	}
-	if value, err := parseAccessListTransaction(raw, true); err == nil {
-		matches++
+		return out, nil
+	case 3:
+		value, err := parseAccessListTransaction(input, keepStrings)
+		if err != nil {
+			// Only failures repeat selection, preserving the union's existing diagnostics.
+			if _, selectionErr := response.SelectTransaction(input, false); selectionErr != nil {
+				return out, selectionErr
+			}
+			return out, err
+		}
 		out.Signed2930Transaction = &value
-	}
-	if value, err := parseLegacyTransaction(raw, true); err == nil {
-		matches++
+		return out, nil
+	case 4:
+		value, err := parseLegacyTransaction(input, keepStrings)
+		if err != nil {
+			// Only failures repeat selection, preserving the union's existing diagnostics.
+			if _, selectionErr := response.SelectTransaction(input, false); selectionErr != nil {
+				return out, selectionErr
+			}
+			return out, err
+		}
 		out.SignedLegacyTransaction = &value
+		return out, nil
 	}
-	if matches != 1 {
-		return Transaction{}, fmt.Errorf("Transaction: expected oneOf branch match, got %d", matches)
-	}
-	return out, nil
+	return out, fmt.Errorf("Transaction: invalid selected response branch")
 }
 func (u Transaction) MarshalJSON() ([]byte, error) {
 	selected := 0
@@ -14112,23 +12939,49 @@ type SimulateCallError struct {
 }
 
 func NewSimulateCallError(raw json.RawMessage) (SimulateCallError, error) {
-	return parseSimulateCallError(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero SimulateCallError
+		return zero, err
+	}
+	return parseSimulateCallError(input, false)
 }
-func parseSimulateCallError(raw json.RawMessage, keepStrings bool) (SimulateCallError, error) {
+func parseSimulateCallError(input jsonsafe.Value, keepStrings bool) (SimulateCallError, error) {
 	var out SimulateCallError
-	matches := 0
-	if value, err := parseSimulateErrorRevert(raw, true); err == nil {
-		matches++
+	// Routing proves only which branch could match. Its parser still validates every field and owns the returned values.
+	selected := response.RouteSimulateCallError(input)
+	if selected < 0 {
+		var err error
+		selected, err = response.SelectSimulateCallError(input, false)
+		if err != nil {
+			return out, err
+		}
+	}
+	switch selected {
+	case 0:
+		value, err := parseSimulateErrorRevert(input, keepStrings)
+		if err != nil {
+			// Only failures repeat selection, preserving the union's existing diagnostics.
+			if _, selectionErr := response.SelectSimulateCallError(input, false); selectionErr != nil {
+				return out, selectionErr
+			}
+			return out, err
+		}
 		out.SimulateErrorRevert = &value
-	}
-	if value, err := parseSimulateErrorVM(raw, true); err == nil {
-		matches++
+		return out, nil
+	case 1:
+		value, err := parseSimulateErrorVM(input, keepStrings)
+		if err != nil {
+			// Only failures repeat selection, preserving the union's existing diagnostics.
+			if _, selectionErr := response.SelectSimulateCallError(input, false); selectionErr != nil {
+				return out, selectionErr
+			}
+			return out, err
+		}
 		out.SimulateErrorVM = &value
+		return out, nil
 	}
-	if matches != 1 {
-		return SimulateCallError{}, fmt.Errorf("SimulateCallError: expected oneOf branch match, got %d", matches)
-	}
-	return out, nil
+	return out, fmt.Errorf("SimulateCallError: invalid selected response branch")
 }
 func (u SimulateCallError) MarshalJSON() ([]byte, error) {
 	selected := 0
@@ -14157,23 +13010,49 @@ type SimulateCallResult struct {
 }
 
 func NewSimulateCallResult(raw json.RawMessage) (SimulateCallResult, error) {
-	return parseSimulateCallResult(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero SimulateCallResult
+		return zero, err
+	}
+	return parseSimulateCallResult(input, false)
 }
-func parseSimulateCallResult(raw json.RawMessage, keepStrings bool) (SimulateCallResult, error) {
+func parseSimulateCallResult(input jsonsafe.Value, keepStrings bool) (SimulateCallResult, error) {
 	var out SimulateCallResult
-	matches := 0
-	if value, err := parseSimulateCallFailure(raw, true); err == nil {
-		matches++
+	// Routing proves only which branch could match. Its parser still validates every field and owns the returned values.
+	selected := response.RouteSimulateCallResult(input)
+	if selected < 0 {
+		var err error
+		selected, err = response.SelectSimulateCallResult(input, false)
+		if err != nil {
+			return out, err
+		}
+	}
+	switch selected {
+	case 0:
+		value, err := parseSimulateCallFailure(input, keepStrings)
+		if err != nil {
+			// Only failures repeat selection, preserving the union's existing diagnostics.
+			if _, selectionErr := response.SelectSimulateCallResult(input, false); selectionErr != nil {
+				return out, selectionErr
+			}
+			return out, err
+		}
 		out.ResultOfCallFailure = &value
-	}
-	if value, err := parseSimulateCallSuccess(raw, true); err == nil {
-		matches++
+		return out, nil
+	case 1:
+		value, err := parseSimulateCallSuccess(input, keepStrings)
+		if err != nil {
+			// Only failures repeat selection, preserving the union's existing diagnostics.
+			if _, selectionErr := response.SelectSimulateCallResult(input, false); selectionErr != nil {
+				return out, selectionErr
+			}
+			return out, err
+		}
 		out.ResultOfCallSuccess = &value
+		return out, nil
 	}
-	if matches != 1 {
-		return SimulateCallResult{}, fmt.Errorf("SimulateCallResult: expected oneOf branch match, got %d", matches)
-	}
-	return out, nil
+	return out, fmt.Errorf("SimulateCallResult: invalid selected response branch")
 }
 func (u SimulateCallResult) MarshalJSON() ([]byte, error) {
 	selected := 0
@@ -14202,23 +13081,49 @@ type SyncingStatus struct {
 }
 
 func NewSyncingStatus(raw json.RawMessage) (SyncingStatus, error) {
-	return parseSyncingStatus(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero SyncingStatus
+		return zero, err
+	}
+	return parseSyncingStatus(input, false)
 }
-func parseSyncingStatus(raw json.RawMessage, keepStrings bool) (SyncingStatus, error) {
+func parseSyncingStatus(input jsonsafe.Value, keepStrings bool) (SyncingStatus, error) {
 	var out SyncingStatus
-	matches := 0
-	if value, err := parseSyncProgress(raw, true); err == nil {
-		matches++
+	// Routing proves only which branch could match. Its parser still validates every field and owns the returned values.
+	selected := response.RouteSyncingStatus(input)
+	if selected < 0 {
+		var err error
+		selected, err = response.SelectSyncingStatus(input, false)
+		if err != nil {
+			return out, err
+		}
+	}
+	switch selected {
+	case 0:
+		value, err := parseSyncProgress(input, keepStrings)
+		if err != nil {
+			// Only failures repeat selection, preserving the union's existing diagnostics.
+			if _, selectionErr := response.SelectSyncingStatus(input, false); selectionErr != nil {
+				return out, selectionErr
+			}
+			return out, err
+		}
 		out.SyncingProgress = &value
-	}
-	if value, err := parseValue431(raw, true); err == nil {
-		matches++
+		return out, nil
+	case 1:
+		value, err := parseValue431(input, keepStrings)
+		if err != nil {
+			// Only failures repeat selection, preserving the union's existing diagnostics.
+			if _, selectionErr := response.SelectSyncingStatus(input, false); selectionErr != nil {
+				return out, selectionErr
+			}
+			return out, err
+		}
 		out.NotSyncing = &value
+		return out, nil
 	}
-	if matches != 1 {
-		return SyncingStatus{}, fmt.Errorf("SyncingStatus: expected oneOf branch match, got %d", matches)
-	}
-	return out, nil
+	return out, fmt.Errorf("SyncingStatus: invalid selected response branch")
 }
 func (u SyncingStatus) MarshalJSON() ([]byte, error) {
 	selected := 0
@@ -14254,31 +13159,32 @@ type BlockReference struct {
 }
 
 func NewBlockReference(raw json.RawMessage) (BlockReference, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
 		var zero BlockReference
 		return zero, err
 	}
-	return parseBlockReference(raw, false)
+	return parseBlockReference(input, false)
 }
-func parseBlockReference(raw json.RawMessage, keepStrings bool) (BlockReference, error) {
+func parseBlockReference(input jsonsafe.Value, keepStrings bool) (BlockReference, error) {
 	var out BlockReference
-	if value, err := parseValue467(raw, true); err == nil {
+	if value, err := parseValue467(input, true); err == nil {
 		out.BlockNumber = &value
 		return out, nil
 	}
-	if value, err := parseValue468(raw, true); err == nil {
+	if value, err := parseValue468(input, true); err == nil {
 		out.BlockTag = &value
 		return out, nil
 	}
-	if value, err := parseValue469(raw, true); err == nil {
+	if value, err := parseValue469(input, true); err == nil {
 		out.BlockHash = &value
 		return out, nil
 	}
-	if value, err := parseBlockNumberReference(raw, true); err == nil {
+	if value, err := parseBlockNumberReference(input, true); err == nil {
 		out.Eip1898BlockNumberObject = &value
 		return out, nil
 	}
-	if value, err := parseBlockHashReference(raw, true); err == nil {
+	if value, err := parseBlockHashReference(input, true); err == nil {
 		out.Eip1898BlockHashObject = &value
 		return out, nil
 	}
@@ -14329,23 +13235,24 @@ type FilterAddress struct {
 }
 
 func NewFilterAddress(raw json.RawMessage) (FilterAddress, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
 		var zero FilterAddress
 		return zero, err
 	}
-	return parseFilterAddress(raw, false)
+	return parseFilterAddress(input, false)
 }
-func parseFilterAddress(raw json.RawMessage, keepStrings bool) (FilterAddress, error) {
+func parseFilterAddress(input jsonsafe.Value, keepStrings bool) (FilterAddress, error) {
 	var out FilterAddress
 	matches := 0
-	if codec.IsJSONNull(raw) {
+	if input.Kind() == uint8(0x6e) {
 		matches++
 	}
-	if value, err := parseValue473(raw, true); err == nil {
+	if value, err := parseValue473(input, true); err == nil {
 		matches++
 		out.Address = &value
 	}
-	if value, err := parseValue475(raw, true); err == nil {
+	if value, err := parseValue475(input, true); err == nil {
 		matches++
 		out.Addresses = &value
 	}
@@ -14384,20 +13291,21 @@ type FilterBlock struct {
 }
 
 func NewFilterBlock(raw json.RawMessage) (FilterBlock, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
 		var zero FilterBlock
 		return zero, err
 	}
-	return parseFilterBlock(raw, false)
+	return parseFilterBlock(input, false)
 }
-func parseFilterBlock(raw json.RawMessage, keepStrings bool) (FilterBlock, error) {
+func parseFilterBlock(input jsonsafe.Value, keepStrings bool) (FilterBlock, error) {
 	var out FilterBlock
 	matches := 0
-	if value, err := parseValue476(raw, true); err == nil {
+	if value, err := parseValue476(input, true); err == nil {
 		matches++
 		out.BlockNumber = &value
 	}
-	if value, err := parseValue477(raw, true); err == nil {
+	if value, err := parseValue477(input, true); err == nil {
 		matches++
 		out.BlockTag = &value
 	}
@@ -14433,23 +13341,24 @@ type FilterTopic struct {
 }
 
 func NewFilterTopic(raw json.RawMessage) (FilterTopic, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
 		var zero FilterTopic
 		return zero, err
 	}
-	return parseFilterTopic(raw, false)
+	return parseFilterTopic(input, false)
 }
-func parseFilterTopic(raw json.RawMessage, keepStrings bool) (FilterTopic, error) {
+func parseFilterTopic(input jsonsafe.Value, keepStrings bool) (FilterTopic, error) {
 	var out FilterTopic
 	matches := 0
-	if codec.IsJSONNull(raw) {
+	if input.Kind() == uint8(0x6e) {
 		matches++
 	}
-	if value, err := parseValue478(raw, true); err == nil {
+	if value, err := parseValue478(input, true); err == nil {
 		matches++
 		out.SingleTopicMatch = &value
 	}
-	if value, err := parseValue480(raw, true); err == nil {
+	if value, err := parseValue480(input, true); err == nil {
 		matches++
 		out.MultipleTopicMatch = &value
 	}
@@ -14488,20 +13397,21 @@ type FilterQuery struct {
 }
 
 func NewFilterQuery(raw json.RawMessage) (FilterQuery, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
 		var zero FilterQuery
 		return zero, err
 	}
-	return parseFilterQuery(raw, false)
+	return parseFilterQuery(input, false)
 }
-func parseFilterQuery(raw json.RawMessage, keepStrings bool) (FilterQuery, error) {
+func parseFilterQuery(input jsonsafe.Value, keepStrings bool) (FilterQuery, error) {
 	var out FilterQuery
 	matches := 0
-	if value, err := parseFilterQueryRange(raw, true); err == nil {
+	if value, err := parseFilterQueryRange(input, true); err == nil {
 		matches++
 		out.FilterByBlockRange = &value
 	}
-	if value, err := parseFilterQueryHash(raw, true); err == nil {
+	if value, err := parseFilterQueryHash(input, true); err == nil {
 		matches++
 		out.FilterByBlockHash = &value
 	}
@@ -14536,152 +13446,302 @@ func NewSimulateBlockReference(raw json.RawMessage) (SimulateBlockReference, err
 
 // NewBlobBaseFeeResult parses the complete official eth_blobBaseFee result.
 func NewBlobBaseFeeResult(raw json.RawMessage) (Quantity, error) {
-	return parseValue0(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero Quantity
+		return zero, err
+	}
+	return parseValue0(input, false)
 }
 
 // NewBlockNumberResult parses the complete official eth_blockNumber result.
 func NewBlockNumberResult(raw json.RawMessage) (Quantity, error) {
-	return parseValue1(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero Quantity
+		return zero, err
+	}
+	return parseValue1(input, false)
 }
 
 // NewCallResult parses the complete official eth_call result.
 func NewCallResult(raw json.RawMessage) (Data, error) {
-	return parseValue2(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero Data
+		return zero, err
+	}
+	return parseValue2(input, false)
 }
 
 // NewChainIdResult parses the complete official eth_chainId result.
 func NewChainIdResult(raw json.RawMessage) (Quantity, error) {
-	return parseValue3(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero Quantity
+		return zero, err
+	}
+	return parseValue3(input, false)
 }
 
 // NewCreateAccessListResult parses the complete official eth_createAccessList result.
 func NewCreateAccessListResult(raw json.RawMessage) (AccessListResult, error) {
-	return parseAccessListResult(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero AccessListResult
+		return zero, err
+	}
+	return parseAccessListResult(input, false)
 }
 
 // NewEstimateGasResult parses the complete official eth_estimateGas result.
 func NewEstimateGasResult(raw json.RawMessage) (Quantity, error) {
-	return parseValue10(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero Quantity
+		return zero, err
+	}
+	return parseValue10(input, false)
 }
 
 // NewGasPriceResult parses the complete official eth_gasPrice result.
 func NewGasPriceResult(raw json.RawMessage) (Quantity, error) {
-	return parseValue23(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero Quantity
+		return zero, err
+	}
+	return parseValue23(input, false)
 }
 
 // NewGetBalanceResult parses the complete official eth_getBalance result.
 func NewGetBalanceResult(raw json.RawMessage) (Quantity, error) {
-	return parseValue24(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero Quantity
+		return zero, err
+	}
+	return parseValue24(input, false)
 }
 
 // NewGetBlockByHashResult parses the complete official eth_getBlockByHash result.
 func NewGetBlockByHashResult(raw json.RawMessage) (*Block, error) {
-	return parseValue172(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero *Block
+		return zero, err
+	}
+	return parseValue172(input, false)
 }
 
 // NewGetBlockByNumberResult parses the complete official eth_getBlockByNumber result.
 func NewGetBlockByNumberResult(raw json.RawMessage) (*Block, error) {
-	return parseValue173(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero *Block
+		return zero, err
+	}
+	return parseValue173(input, false)
 }
 
 // NewGetBlockReceiptsResult parses the complete official eth_getBlockReceipts result.
 func NewGetBlockReceiptsResult(raw json.RawMessage) (*[]Receipt, error) {
-	return parseValue205(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero *[]Receipt
+		return zero, err
+	}
+	return parseValue205(input, false)
 }
 
 // NewGetBlockTransactionCountByHashResult parses the complete official eth_getBlockTransactionCountByHash result.
 func NewGetBlockTransactionCountByHashResult(raw json.RawMessage) (*Quantity, error) {
-	return parseValue207(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero *Quantity
+		return zero, err
+	}
+	return parseValue207(input, false)
 }
 
 // NewGetBlockTransactionCountByNumberResult parses the complete official eth_getBlockTransactionCountByNumber result.
 func NewGetBlockTransactionCountByNumberResult(raw json.RawMessage) (*Quantity, error) {
-	return parseValue209(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero *Quantity
+		return zero, err
+	}
+	return parseValue209(input, false)
 }
 
 // NewGetCodeResult parses the complete official eth_getCode result.
 func NewGetCodeResult(raw json.RawMessage) (Data, error) {
-	return parseValue210(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero Data
+		return zero, err
+	}
+	return parseValue210(input, false)
 }
 
 // NewGetHeaderByHashResult parses the complete official eth_getHeaderByHash result.
 func NewGetHeaderByHashResult(raw json.RawMessage) (*Header, error) {
-	return parseValue235(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero *Header
+		return zero, err
+	}
+	return parseValue235(input, false)
 }
 
 // NewGetHeaderByNumberResult parses the complete official eth_getHeaderByNumber result.
 func NewGetHeaderByNumberResult(raw json.RawMessage) (*Header, error) {
-	return parseValue236(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero *Header
+		return zero, err
+	}
+	return parseValue236(input, false)
 }
 
 // NewGetLogsResult parses the complete official eth_getLogs result.
 func NewGetLogsResult(raw json.RawMessage) (FilterResults, error) {
-	return parseFilterResults(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero FilterResults
+		return zero, err
+	}
+	return parseFilterResults(input, false)
 }
 
 // NewGetProofResult parses the complete official eth_getProof result.
 func NewGetProofResult(raw json.RawMessage) (AccountProofResult, error) {
-	return parseAccountProofResult(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero AccountProofResult
+		return zero, err
+	}
+	return parseAccountProofResult(input, false)
 }
 
 // NewGetStorageAtResult parses the complete official eth_getStorageAt result.
 func NewGetStorageAtResult(raw json.RawMessage) (Data, error) {
-	return parseValue252(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero Data
+		return zero, err
+	}
+	return parseValue252(input, false)
 }
 
 // NewGetTransactionByBlockHashAndIndexResult parses the complete official eth_getTransactionByBlockHashAndIndex result.
 func NewGetTransactionByBlockHashAndIndexResult(raw json.RawMessage) (*BlockTransaction, error) {
-	return parseValue253(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero *BlockTransaction
+		return zero, err
+	}
+	return parseValue253(input, false)
 }
 
 // NewGetTransactionByHashResult parses the complete official eth_getTransactionByHash result.
 func NewGetTransactionByHashResult(raw json.RawMessage) (*Transaction, error) {
-	return parseValue380(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero *Transaction
+		return zero, err
+	}
+	return parseValue380(input, false)
 }
 
 // NewGetTransactionCountResult parses the complete official eth_getTransactionCount result.
 func NewGetTransactionCountResult(raw json.RawMessage) (Quantity, error) {
-	return parseValue381(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero Quantity
+		return zero, err
+	}
+	return parseValue381(input, false)
 }
 
 // NewGetTransactionReceiptResult parses the complete official eth_getTransactionReceipt result.
 func NewGetTransactionReceiptResult(raw json.RawMessage) (*Receipt, error) {
-	return parseValue382(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero *Receipt
+		return zero, err
+	}
+	return parseValue382(input, false)
 }
 
 // NewMaxPriorityFeePerGasResult parses the complete official eth_maxPriorityFeePerGas result.
 func NewMaxPriorityFeePerGasResult(raw json.RawMessage) (Quantity, error) {
-	return parseValue383(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero Quantity
+		return zero, err
+	}
+	return parseValue383(input, false)
 }
 
 // NewSendRawTransactionResult parses the complete official eth_sendRawTransaction result.
 func NewSendRawTransactionResult(raw json.RawMessage) (Hash, error) {
-	return parseValue384(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero Hash
+		return zero, err
+	}
+	return parseValue384(input, false)
 }
 
 // NewSimulateV1Result parses the complete official eth_simulateV1 result.
 func NewSimulateV1Result(raw json.RawMessage) ([]SimulateBlock, error) {
-	return parseValue427(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero []SimulateBlock
+		return zero, err
+	}
+	return parseValue427(input, false)
 }
 
 // NewSyncingResult parses the complete official eth_syncing result.
 func NewSyncingResult(raw json.RawMessage) (SyncingStatus, error) {
-	return parseSyncingStatus(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero SyncingStatus
+		return zero, err
+	}
+	return parseSyncingStatus(input, false)
 }
 
 // NewListeningResult parses the complete official net_listening result.
 func NewListeningResult(raw json.RawMessage) (bool, error) {
-	return parseValue432(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero bool
+		return zero, err
+	}
+	return parseValue432(input, false)
 }
 
 // NewPeerCountResult parses the complete official net_peerCount result.
 func NewPeerCountResult(raw json.RawMessage) (Quantity, error) {
-	return parseValue433(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero Quantity
+		return zero, err
+	}
+	return parseValue433(input, false)
 }
 
 // NewVersionResult parses the complete official net_version result.
 func NewVersionResult(raw json.RawMessage) (DecimalString, error) {
-	return parseValue434(raw, false)
+	input, err := jsonsafe.Parse(raw)
+	if err != nil {
+		var zero DecimalString
+		return zero, err
+	}
+	return parseValue434(input, false)
 }
 
 // ValidateCreateAccessListResult checks the value as encoded by MarshalJSON against the complete official eth_createAccessList result.

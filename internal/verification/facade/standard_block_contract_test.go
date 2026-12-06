@@ -12,8 +12,8 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 )
 
-// Generic false/fullTx reads require a complete self-consistent header. An
-// identity-only response cannot establish an authenticated block identity.
+// Generic and typed block methods require the complete official Block shape.
+// Header-only and identity-only responses cannot satisfy that method shape.
 // Exercise all three branches through the public facade so consumer evidence
 // cannot accidentally treat the complete-object fixture as universal coverage.
 func TestStandardBlockConsumptionBranches(t *testing.T) {
@@ -40,7 +40,7 @@ func TestStandardBlockConsumptionBranches(t *testing.T) {
 		block, header bool
 	}{
 		{"full", full, true, true},
-		{"header", header, false, true},
+		{"header", header, false, false},
 		{"reference", reference, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -58,9 +58,9 @@ func TestStandardBlockConsumptionBranches(t *testing.T) {
 				{methods.MethodGetBlockByNumber, "0x10"},
 			} {
 				result, err := client.Call(ctx, request.method, request.ref, false)
-				if tc.name == "reference" {
+				if !tc.block {
 					if !errors.Is(err, ethguard.ErrMalformedResponse) {
-						t.Fatalf("identity-only response accepted: %v", err)
+						t.Fatalf("incomplete block response accepted: %v", err)
 					}
 					continue
 				}

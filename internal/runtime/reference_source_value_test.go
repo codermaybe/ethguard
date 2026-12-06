@@ -18,7 +18,7 @@ func TestForwardedReferenceRestoresSourceWireSpelling(t *testing.T) {
 	if err := json.Unmarshal(raw, &obj); err != nil {
 		t.Fatal(err)
 	}
-	obj["hash"], _ = json.Marshal("0x" + strings.ToUpper(hash[2:]))
+	obj["hash"] = json.RawMessage(`"\u0030x` + hash[2:] + `"`)
 	raw, err := json.MarshalIndent(obj, "", "  ")
 	if err != nil {
 		t.Fatal(err)

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
@@ -40,18 +41,28 @@ func TestTransactionRequiredFieldsRejectBeforeVoting(t *testing.T) {
 
 func TestTransactionMethodRulesShareCanonicalOutput(t *testing.T) {
 	raw := sampleResults(t, "block-receipt-tx", "tx-one")[0]
-	upper := foldHex(t, injectField(t, raw, "vendorExtension", `{"nonce":9007199254740993}`))
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatal(err)
+	}
+	var from string
+	if err := json.Unmarshal(fields["from"], &from); err != nil {
+		t.Fatal(err)
+	}
+	upper := injectField(t, raw, "from", fmt.Sprintf("%q", "0x"+strings.ToUpper(from[2:])))
+	upper = injectField(t, upper, "vendorExtension", `{"nonce":9007199254740993}`)
+	upper = injectField(t, upper, "maxFeePerBlobGas", `{"opaque":"other transaction branch"}`)
 	want, err := normalizeTransactionByHash(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
 	request := rpc.Request{Method: MethodGetTransactionByHash, Params: []any{txHash(t, raw)}}
 	if _, err := processTransactionByHash(context.Background(), request, upper, nil); err != nil {
-		t.Fatalf("whole-key case compatibility rejected: %v", err)
+		t.Fatalf("legal address spelling rejected: %v", err)
 	}
 	got, err := normalizeTransactionByHash(upper)
 	if err != nil || got != want {
-		t.Fatalf("case compatibility = %s, %v; want %s", got, err, want)
+		t.Fatalf("legal address representation = %s, %v; want %s", got, err, want)
 	}
 	for _, observations := range [][]rpc.Observation{
 		{{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: raw}}}, {Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: upper}}}},
@@ -127,7 +138,16 @@ func TestTransactionByHashPendingTimestampPreservesEvidenceAndPayload(t *testing
 			t.Fatalf("raw %s = %s, want explicit null", key, original[key])
 		}
 	}
-	candidate, err := prepareTransactionByHash(raw)
+	if _, err := prepareTransactionByHash(raw); !errors.Is(err, rpc.ErrMalformedResponse) {
+		t.Fatalf("missing required timestamp acquired canonical value: %v", err)
+	}
+	if _, err := processTransactionByHash(context.Background(), request, raw, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
+		t.Fatalf("missing required timestamp admitted: %v", err)
+	}
+	// The recorded provider response remains unchanged. This derived fixture
+	// explicitly supplies the required nullable field for valid-path checks.
+	explicit := injectField(t, raw, "blockTimestamp", `null`)
+	candidate, err := prepareTransactionByHash(explicit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +156,7 @@ func TestTransactionByHashPendingTimestampPreservesEvidenceAndPayload(t *testing
 		t.Fatal(err)
 	}
 	if string(fields["blockTimestamp"]) != "null" || len(fields) != len(original)+1 {
-		t.Fatalf("candidate must add exactly blockTimestamp:null: %s", candidate)
+		t.Fatalf("canonical explicit timestamp changed: %s", candidate)
 	}
 	for key, value := range original {
 		if !bytes.Equal(fields[key], value) {
@@ -159,26 +179,26 @@ func TestTransactionByHashPendingTimestampPreservesEvidenceAndPayload(t *testing
 		t.Fatal(err)
 	}
 	if !bytes.Equal(originalPayload, candidatePayload) || originalTx.Hash() != candidateTx.Hash() || originalTx.Hash().Hex() != request.Params[0] {
-		t.Fatal("pending derivation changed signed payload or hash")
+		t.Fatal("explicit inclusion field changed signed payload or hash")
 	}
-	if _, err := processTransactionByHash(context.Background(), request, raw, nil); err != nil {
+	if _, err := processTransactionByHash(context.Background(), request, explicit, nil); err != nil {
 		t.Fatal(err)
 	}
-	explicit := injectField(t, raw, "blockTimestamp", `null`)
 	decision, err := resolveCanonical(t, request, adjudication.Corroboration{Floor: 2}, []rpc.Observation{
-		{Attempted: true, Source: rpc.SourceRef{ID: "derived"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: raw}}},
-		{Attempted: true, Source: rpc.SourceRef{ID: "explicit"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: explicit}}},
+		{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: explicit}}},
+		{Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: explicit}}},
 	})
 	if err != nil || decision.Decision.Status != rpc.Corroborated || !bytes.Equal(decision.Decision.Value, candidate) {
 		t.Fatalf("pending canonical Value = %+v, %v", decision, err)
 	}
 	if !bytes.Equal(raw, before) || !bytes.Equal(response, responseBefore) || bytes.Contains(raw, []byte("blockTimestamp")) {
-		t.Fatal("candidate construction mutated raw evidence")
+		t.Fatal("valid-path fixture construction mutated raw evidence")
 	}
 }
 
 func TestTransactionByHashPendingTimestampRequiresExplicitPendingState(t *testing.T) {
-	request, raw, _ := observedPendingTransaction(t)
+	request, observed, _ := observedPendingTransaction(t)
+	raw := injectField(t, observed, "blockTimestamp", `null`)
 	for _, key := range []string{"blockHash", "blockNumber", "transactionIndex"} {
 		for _, form := range []string{"missing", "non-null"} {
 			t.Run(key+"/"+form, func(t *testing.T) {
@@ -189,13 +209,6 @@ func TestTransactionByHashPendingTimestampRequiresExplicitPendingState(t *testin
 						value = fmt.Sprintf("%q", request.Params[0])
 					}
 					mutated = injectField(t, raw, key, value)
-				}
-				var fields map[string]json.RawMessage
-				if err := json.Unmarshal(mutated, &fields); err != nil {
-					t.Fatal(err)
-				}
-				if _, matched, err := correctTransactionByHashKey("blockTimestamp", nil, fields); err != nil || matched {
-					t.Fatalf("incomplete/non-pending context derived timestamp: matched=%v, %v", matched, err)
 				}
 				if _, err := prepareTransactionByHash(mutated); !errors.Is(err, rpc.ErrMalformedResponse) {
 					t.Fatalf("invalid context acquired canonical Value: %v", err)
@@ -211,7 +224,7 @@ func TestTransactionByHashPendingTimestampRequiresExplicitPendingState(t *testin
 			t.Fatalf("explicit non-null timestamp %s was repaired: %v", value, err)
 		}
 	}
-	mined := injectField(t, raw, "blockHash", fmt.Sprintf("%q", request.Params[0]))
+	mined := injectField(t, observed, "blockHash", fmt.Sprintf("%q", request.Params[0]))
 	mined = injectField(t, mined, "blockNumber", `"0x1"`)
 	mined = injectField(t, mined, "transactionIndex", `"0x0"`)
 	if _, err := prepareTransactionByHash(mined); !errors.Is(err, rpc.ErrMalformedResponse) {
@@ -220,7 +233,11 @@ func TestTransactionByHashPendingTimestampRequiresExplicitPendingState(t *testin
 }
 
 func TestTransactionByHashLegacyChainIDMatchesSignedPayload(t *testing.T) {
-	request, raw, _ := observedPendingTransaction(t)
+	request, observed, _ := observedPendingTransaction(t)
+	raw := injectField(t, observed, "blockTimestamp", `null`)
+	if _, err := processTransactionByHash(context.Background(), request, raw, nil); err != nil {
+		t.Fatalf("valid baseline: %v", err)
+	}
 	conflicting := injectField(t, raw, "chainId", `"0x1"`)
 	if _, err := processTransactionByHash(context.Background(), request, conflicting, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
 		var tx types.Transaction
@@ -235,8 +252,12 @@ func TestTransactionByHashLegacyChainIDMatchesSignedPayload(t *testing.T) {
 	}
 }
 
-func TestTransactionByHashPendingTimestampDoesNotRescueInvalidPayload(t *testing.T) {
-	request, raw, _ := observedPendingTransaction(t)
+func TestTransactionByHashPendingContextDoesNotRescueInvalidPayload(t *testing.T) {
+	request, observed, _ := observedPendingTransaction(t)
+	raw := injectField(t, observed, "blockTimestamp", `null`)
+	if _, err := processTransactionByHash(context.Background(), request, raw, nil); err != nil {
+		t.Fatalf("valid baseline: %v", err)
+	}
 	for _, edit := range []struct{ key, value string }{
 		{"hash", `"0x0000000000000000000000000000000000000000000000000000000000000001"`},
 		{"r", `"0x1"`},
@@ -247,7 +268,7 @@ func TestTransactionByHashPendingTimestampDoesNotRescueInvalidPayload(t *testing
 			before := bytes.Clone(invalid)
 			_, admissionErr := processTransactionByHash(context.Background(), request, invalid, nil)
 			if !errors.Is(admissionErr, rpc.ErrMalformedResponse) {
-				t.Fatalf("pending correction rescued invalid %s: %v", edit.key, admissionErr)
+				t.Fatalf("pending context rescued invalid %s: %v", edit.key, admissionErr)
 			}
 			decision, err := resolveCanonical(t, request, adjudication.Corroboration{Floor: 2}, []rpc.Observation{
 				{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: raw}}},
@@ -265,37 +286,37 @@ func TestTransactionByHashPendingTimestampDoesNotRescueInvalidPayload(t *testing
 	}
 }
 
-// TestTransactionByHashCorrectionIdempotence pins the single-pass contract:
-// every whole-key correction is idempotent over its own output, and repeated
-// preparation of the same response yields the identical canonical string no
-// matter how often it runs.
-func TestTransactionByHashCorrectionIdempotence(t *testing.T) {
-	_, raw, _ := observedPendingTransaction(t)
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil {
-		t.Fatal(err)
-	}
-	for key, value := range fields {
-		once, matched, err := correctTransactionByHashKey(key, value, fields)
-		if err != nil || !matched {
-			continue
-		}
-		twice, again, err := correctTransactionByHashKey(key, once, fields)
-		if err != nil {
-			t.Fatalf("%s: canonicalized value rejected on re-entry: %v", key, err)
-		}
-		if again && string(once) != string(twice) {
-			t.Fatalf("%s: correction is not idempotent: %s vs %s", key, once, twice)
-		}
-	}
+func TestTransactionByHashCanonicalEncodingIsIdempotent(t *testing.T) {
+	_, observed, _ := observedPendingTransaction(t)
+	raw := injectField(t, observed, "blockTimestamp", `null`)
 	first, err := normalizeTransactionByHash(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 5; i++ {
-		again, err := normalizeTransactionByHash(raw)
+		again, err := normalizeTransactionByHash(json.RawMessage(first))
 		if err != nil || again != first {
-			t.Fatalf("repeated preparation diverged at round %d: %s, %v", i, again, err)
+			t.Fatalf("canonical encoding diverged at round %d: %s, %v", i, again, err)
 		}
+	}
+}
+
+func TestTransactionByHashDoesNotRepairNoncanonicalOfficialValues(t *testing.T) {
+	raw := sampleResults(t, "block-receipt-tx", "tx-one")[0]
+	request := rpc.Request{Method: MethodGetTransactionByHash, Params: []any{txHash(t, raw)}}
+	for name, invalid := range map[string]json.RawMessage{
+		"hex case":       json.RawMessage(strings.ReplaceAll(string(raw), `"0x`, `"0X`)),
+		"quantity width": injectField(t, raw, "gas", `"0x01"`),
+		"null required":  injectField(t, raw, "accessList", `null`),
+		"wrong case key": injectField(t, deleteField(t, raw, "from"), "FROM", `"0x0000000000000000000000000000000000000001"`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := processTransactionByHash(context.Background(), request, invalid, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
+				t.Fatalf("invalid official input admitted: %v", err)
+			}
+			if _, err := normalizeTransactionByHash(invalid); err == nil {
+				t.Fatal("invalid official input acquired a comparison key")
+			}
+		})
 	}
 }

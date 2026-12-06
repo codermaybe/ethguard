@@ -98,9 +98,11 @@ func emit(reg *registry, version string, roots map[string]*ref, outPath string) 
 			continue
 		}
 		f.Commentf("%s parses the complete official %s result.", methodShimName(method), method)
-		f.Func().Id(methodShimName(method)).Params(rawParameter()).Params(typeCode(r), jen.Error()).Block(
-			jen.Return(jen.Id(r.parser).Call(jen.Id("raw"), jen.False())),
-		)
+		f.Func().Id(methodShimName(method)).Params(rawParameter()).Params(typeCode(r), jen.Error()).BlockFunc(func(g *jen.Group) {
+			g.List(jen.Id("input"), jen.Err()).Op(":=").Qual(safePackage, "Parse").Call(jen.Id("raw"))
+			g.If(jen.Err().Op("!=").Nil()).Block(jen.Var().Id("zero").Add(typeCode(r)), jen.Return(jen.Id("zero"), jen.Err()))
+			g.Return(jen.Id(r.parser).Call(jen.Id("input"), jen.False()))
+		})
 	}
 	emitValueValidators(f, reg, roots, valueObjects)
 	if err := f.Save(outPath); err != nil {
@@ -249,22 +251,27 @@ func emitValue(f *jen.File, r *ref) {
 	if pattern != "" {
 		f.Var().Id(r.parser+"Pattern").Op("=").Qual("regexp", "MustCompile").Call(jen.Lit(pattern))
 	}
-	f.Func().Id(r.parser).Params(rawParameter(), keepStringsParameter()).Params(typeCode(r), jen.Error()).BlockFunc(func(g *jen.Group) {
+	if r.response && !r.pointer && r.kind == refScalar {
+		emitTypedResponseScalar(f, r)
+		return
+	}
+	f.Func().Id(r.parser).Params(valueParameter(), keepStringsParameter()).Params(typeCode(r), jen.Error()).BlockFunc(func(g *jen.Group) {
 		if r.pointer {
-			g.If(jen.Qual(codecPackage, "IsJSONNull").Call(jen.Id("raw"))).Block(jen.Return(jen.Nil(), jen.Nil()))
-			g.List(jen.Id("value"), jen.Err()).Op(":=").Id(r.inner.parser).Call(jen.Id("raw"), jen.Id("keepStrings"))
+			g.If(jen.Id("input").Dot("Kind").Call().Op("==").Lit(byte('n'))).Block(jen.Return(jen.Nil(), jen.Nil()))
+			g.List(jen.Id("value"), jen.Err()).Op(":=").Id(r.inner.parser).Call(jen.Id("input"), jen.Id("keepStrings"))
 			g.If(jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Nil(), jen.Err()))
 			g.Return(jen.Op("&").Id("value"), jen.Nil())
 			return
 		}
 		g.Var().Id("out").Add(typeCode(r))
 		if r.kind != refUnion {
-			g.If(jen.Len(jen.Id("raw")).Op("==").Lit(0).Op("||").Qual(codecPackage, "IsJSONNull").Call(jen.Id("raw"))).Block(
+			g.If(jen.Id("input").Dot("Kind").Call().Op("==").Lit(0).Op("||").Id("input").Dot("Kind").Call().Op("==").Lit(byte('n'))).Block(
 				jen.Return(jen.Id("out"), errorf(r.path+": expected a non-null value")),
 			)
 		}
 		switch r.kind {
 		case refScalar:
+			g.Id("raw").Op(":=").Id("input").Dot("Raw").Call()
 			if r.native == "int" {
 				g.List(jen.Id("number"), jen.Err()).Op(":=").Qual(codecPackage, "CanonicalNumber").Call(jen.Id("raw"))
 				g.If(jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Id("out"), errorf(r.path+": %w", jen.Err())))
@@ -286,23 +293,21 @@ func emitValue(f *jen.File, r *ref) {
 				g.Id("out").Op("=").Id("value")
 			}
 		case refObject, refUnion, refMap:
-			g.List(jen.Id("value"), jen.Err()).Op(":=").Id("parse"+r.typeName).Call(jen.Id("raw"), jen.Id("keepStrings"))
+			g.List(jen.Id("value"), jen.Err()).Op(":=").Id("parse"+r.typeName).Call(jen.Id("input"), jen.Id("keepStrings"))
 			g.If(jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Id("out"), jen.Err()))
 			g.Id("out").Op("=").Id("value")
 		case refArray:
-			g.List(jen.Id("rows"), jen.Err()).Op(":=").Qual(safePackage, "Parse").Call(jen.Id("raw"))
-			g.If(jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Id("out"), errorf(r.path+": expected array: %w", jen.Err())))
 			g.Comment("Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.")
 			g.Id("out").Op("=").Make(typeCode(r), jen.Lit(0))
-			g.Err().Op("=").Id("rows").Dot("Elements").Call(jen.Func().Params(jen.Id("i").Int(), jen.Id("row").Qual(safePackage, "Value")).Error().Block(
-				jen.List(jen.Id("value"), jen.Err()).Op(":=").Id(r.elem.parser).Call(jen.Id("row").Dot("Raw").Call(), jen.Id("keepStrings")),
+			g.Err().Op(":=").Id("input").Dot("Elements").Call(jen.Func().Params(jen.Id("i").Int(), jen.Id("row").Qual(safePackage, "Value")).Error().Block(
+				jen.List(jen.Id("value"), jen.Err()).Op(":=").Id(r.elem.parser).Call(jen.Id("row"), jen.Id("keepStrings")),
 				jen.If(jen.Err().Op("!=").Nil()).Block(jen.Return(errorf(r.path+"[%d]: %w", jen.Id("i"), jen.Err()))),
 				jen.Id("out").Op("=").Append(jen.Id("out"), jen.Id("value")),
 				jen.Return(jen.Nil()),
 			))
 			g.If(jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Id("out"), jen.Err()))
 		}
-		emitValueAssertions(g, r, func(err jen.Code) *jen.Statement { return jen.Return(jen.Id("out"), err) })
+		emitValueAssertions(g, r, jen.String().Call(jen.Id("out")), func(err jen.Code) *jen.Statement { return jen.Return(jen.Id("out"), err) })
 		g.Return(jen.Id("out"), jen.Nil())
 	})
 }
@@ -357,24 +362,33 @@ func emitObject(f *jen.File, obj *objectModel) {
 		f.Commentf("Shape shared by: %s.", strings.Join(obj.from, ", "))
 	}
 	f.Type().Id(obj.name).StructFunc(func(g *jen.Group) { emitFields(g, obj) })
-	emitConstructor(f, obj.name, obj.request)
-	f.Func().Id("parse"+obj.name).Params(rawParameter(), keepStringsParameter()).Params(jen.Id(obj.name), jen.Error()).BlockFunc(func(g *jen.Group) {
+	emitConstructor(f, obj.name)
+	f.Func().Id("parse"+obj.name).Params(valueParameter(), keepStringsParameter()).Params(jen.Id(obj.name), jen.Error()).BlockFunc(func(g *jen.Group) {
 		g.Var().Id("out").Id(obj.name)
-		g.If(jen.Len(jen.Id("raw")).Op("==").Lit(0).Op("||").Qual(codecPackage, "IsJSONNull").Call(jen.Id("raw"))).Block(
+		g.If(jen.Id("input").Dot("Kind").Call().Op("!=").Lit(byte('{'))).Block(
 			jen.Return(jen.Id("out"), errorf(obj.name+": expected a non-null object")),
 		)
-		g.List(jen.Id("members"), jen.Err()).Op(":=").Qual(safePackage, "ObjectFields").Call(jen.Id("raw"))
-		g.If(jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Id("out"), errorf(obj.name+": expected object: %w", jen.Err())))
-		if obj.hasForbiddenRequired {
-			emitForbiddenRequired(g, obj)
-		}
-		if obj.closed || obj.retainAdditional {
-			emitAdditionalMembers(g, obj)
+		if !obj.request {
+			g.List(jen.Id("slots"), jen.Err()).Op(":=").Qual(responsePackage, "Read"+obj.name).Call(jen.Id("input"), jen.False())
+			g.If(jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Id("out"), jen.Err()))
+		} else {
+			g.Id("members").Op(":=").Make(jen.Map(jen.String()).Qual(safePackage, "Value"))
+			g.Err().Op(":=").Id("input").Dot("Members").Call(jen.Func().Params(jen.Id("name").String(), jen.Id("value").Qual(safePackage, "Value")).Error().Block(jen.Id("members").Index(jen.Id("name")).Op("=").Id("value"), jen.Return(jen.Nil())))
+			g.If(jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Id("out"), errorf(obj.name+": expected object: %w", jen.Err())))
+			if obj.hasForbiddenRequired {
+				emitForbiddenRequired(g, obj)
+			}
+			if obj.closed || obj.retainAdditional {
+				emitAdditionalMembers(g, obj)
+			}
 		}
 
 		for _, field := range obj.fields {
 			rawField := jen.Id("members").Index(jen.Lit(field.json))
-			g.If(jen.Len(rawField).Op("==").Lit(0)).BlockFunc(func(missing *jen.Group) {
+			if !obj.request {
+				rawField = jen.Id("slots").Dot(field.goName)
+			}
+			g.If(rawField.Clone().Dot("Kind").Call().Op("==").Lit(0)).BlockFunc(func(missing *jen.Group) {
 				if field.req {
 					missing.Return(jen.Id("out"), errorf(obj.name+": missing required field "+field.json))
 				}
@@ -421,9 +435,13 @@ func emitUnion(f *jen.File, u *unionModel) {
 			g.Id(b.goName).Op("*").Add(typeCode(b.ref)).Tag(map[string]string{"json": "-"})
 		}
 	})
-	emitConstructor(f, u.name, u.request)
-	f.Func().Id("parse"+u.name).Params(rawParameter(), keepStringsParameter()).Params(jen.Id(u.name), jen.Error()).BlockFunc(func(g *jen.Group) {
+	emitConstructor(f, u.name)
+	f.Func().Id("parse"+u.name).Params(valueParameter(), keepStringsParameter()).Params(jen.Id(u.name), jen.Error()).BlockFunc(func(g *jen.Group) {
 		g.Var().Id("out").Id(u.name)
+		if !u.request {
+			emitTypedResponseUnion(g, u)
+			return
+		}
 		// Competing branches inspect JSON string identity. Preserve it through
 		// every selected child so representation cannot create a new match.
 		branchKeepStrings := jen.Id("keepStrings")
@@ -437,7 +455,7 @@ func emitUnion(f *jen.File, u *unionModel) {
 			g.Id("matches").Op(":=").Lit(0)
 		}
 		if u.nullable {
-			g.If(jen.Qual(codecPackage, "IsJSONNull").Call(jen.Id("raw"))).BlockFunc(func(null *jen.Group) {
+			g.If(jen.Id("input").Dot("Kind").Call().Op("==").Lit(byte('n'))).BlockFunc(func(null *jen.Group) {
 				if u.kind == "anyOf" {
 					null.Return(jen.Id("out"), jen.Nil())
 				} else {
@@ -446,7 +464,7 @@ func emitUnion(f *jen.File, u *unionModel) {
 			})
 		}
 		for _, b := range u.branches {
-			g.If(jen.List(jen.Id("value"), jen.Err()).Op(":=").Id(b.ref.parser).Call(jen.Id("raw"), branchKeepStrings), jen.Err().Op("==").Nil()).BlockFunc(func(match *jen.Group) {
+			g.If(jen.List(jen.Id("value"), jen.Err()).Op(":=").Id(b.ref.parser).Call(jen.Id("input"), branchKeepStrings), jen.Err().Op("==").Nil()).BlockFunc(func(match *jen.Group) {
 				if u.kind == "oneOf" {
 					match.Id("matches").Op("++")
 				}
@@ -528,7 +546,7 @@ func emitAdditionalMembers(g *jen.Group, obj *objectModel) {
 			loop.Return(jen.Id("out"), errorf(obj.name+": unknown property %q", jen.Id("key")))
 		} else {
 			loop.If(jen.Id("out").Dot("AdditionalProperties").Op("==").Nil()).Block(jen.Id("out").Dot("AdditionalProperties").Op("=").Make(jen.Map(jen.String()).Qual("encoding/json", "RawMessage")))
-			loop.Id("out").Dot("AdditionalProperties").Index(jen.Id("key")).Op("=").Qual("bytes", "Clone").Call(jen.Id("member"))
+			loop.Id("out").Dot("AdditionalProperties").Index(jen.Id("key")).Op("=").Qual("bytes", "Clone").Call(jen.Id("member").Dot("Raw").Call())
 		}
 	})
 }
@@ -561,13 +579,13 @@ func emitOpenObjectMarshal(f *jen.File, obj *objectModel) {
 	})
 }
 
-func emitEnumCheck(g *jen.Group, r *ref, fail func(jen.Code) *jen.Statement) {
+func emitEnumCheck(g *jen.Group, r *ref, stringValue jen.Code, fail func(jen.Code) *jen.Statement) {
 	failures := []jen.Code{}
 	for _, value := range r.enumValues {
 		switch value := value.(type) {
 		case string:
 			if r.native != "bool" && r.native != "int" && r.native != "Number" {
-				failures = append(failures, jen.String().Call(jen.Id("out")).Op("!=").Lit(value))
+				failures = append(failures, jen.Add(stringValue).Op("!=").Lit(value))
 			}
 		case bool:
 			if r.native == "bool" {
@@ -606,40 +624,45 @@ func emitUniqueItems(g *jen.Group, r *ref) {
 func emitDictionary(f *jen.File, m *mapModel) {
 	f.Commentf("%s is the official pattern-keyed dictionary.", m.name)
 	f.Type().Id(m.name).Map(jen.String()).Add(typeCode(m.elem))
-	for i, pattern := range m.patterns {
-		f.Var().Id(m.name+"KeyPattern"+itoa(i)).Op("=").Qual("regexp", "MustCompile").Call(jen.Lit(pattern))
+	if m.request {
+		for i, pattern := range m.patterns {
+			f.Var().Id(m.name+"KeyPattern"+itoa(i)).Op("=").Qual("regexp", "MustCompile").Call(jen.Lit(pattern))
+		}
 	}
-	emitConstructor(f, m.name, m.request)
-	f.Func().Id("parse"+m.name).Params(rawParameter(), keepStringsParameter()).Params(jen.Id(m.name), jen.Error()).BlockFunc(func(g *jen.Group) {
+	emitConstructor(f, m.name)
+	f.Func().Id("parse"+m.name).Params(valueParameter(), keepStringsParameter()).Params(jen.Id(m.name), jen.Error()).BlockFunc(func(g *jen.Group) {
 		g.Var().Id("out").Id(m.name)
-		g.If(jen.Len(jen.Id("raw")).Op("==").Lit(0).Op("||").Qual(codecPackage, "IsJSONNull").Call(jen.Id("raw"))).Block(jen.Return(jen.Id("out"), errorf(m.path+": expected a non-null object")))
-		g.List(jen.Id("members"), jen.Err()).Op(":=").Qual(safePackage, "ObjectFields").Call(jen.Id("raw"))
-		g.If(jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Id("out"), errorf(m.path+": expected object: %w", jen.Err())))
-		g.Id("out").Op("=").Make(jen.Id(m.name), jen.Len(jen.Id("members")))
-		g.For(jen.List(jen.Id("key"), jen.Id("member")).Op(":=").Range().Id("members")).BlockFunc(func(loop *jen.Group) {
+		g.If(jen.Id("input").Dot("Kind").Call().Op("!=").Lit(byte('{'))).Block(jen.Return(jen.Id("out"), errorf(m.path+": expected a non-null object")))
+		g.Id("out").Op("=").Make(jen.Id(m.name))
+		g.Err().Op(":=").Id("input").Dot("Members").Call(jen.Func().Params(jen.Id("key").String(), jen.Id("member").Qual(safePackage, "Value")).Error().BlockFunc(func(loop *jen.Group) {
 			valid := jen.False()
-			for i := range m.patterns {
-				valid.Op("||").Id(m.name + "KeyPattern" + itoa(i)).Dot("MatchString").Call(jen.Id("key"))
+			if !m.request {
+				valid = jen.Qual(responsePackage, "Valid"+m.name+"Key").Call(jen.Id("key"))
+			} else {
+				for i := range m.patterns {
+					valid.Op("||").Id(m.name + "KeyPattern" + itoa(i)).Dot("MatchString").Call(jen.Id("key"))
+				}
 			}
-			loop.If(jen.Op("!").Parens(valid)).Block(jen.Return(jen.Id("out"), errorf(m.path+": unknown dictionary key %q", jen.Id("key"))))
+			loop.If(jen.Op("!").Parens(valid)).Block(jen.Return(errorf(m.path+": unknown dictionary key %q", jen.Id("key"))))
 			loop.List(jen.Id("value"), jen.Err()).Op(":=").Id(m.elem.parser).Call(jen.Id("member"), jen.Id("keepStrings"))
-			loop.If(jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Id("out"), errorf(m.path+"[%q]: %w", jen.Id("key"), jen.Err())))
+			loop.If(jen.Err().Op("!=").Nil()).Block(jen.Return(errorf(m.path+"[%q]: %w", jen.Id("key"), jen.Err())))
 			loop.Id("out").Index(jen.Id("key")).Op("=").Id("value")
-		})
+			loop.Return(jen.Nil())
+		}))
+		g.If(jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Id("out"), jen.Err()))
 		g.Return(jen.Id("out"), jen.Nil())
 	})
 	f.Func().Params(jen.Id("v").Id(m.name)).Id("MarshalJSON").Params().Params(jen.Index().Byte(), jen.Error()).Block(jen.Return(jen.Qual(codecPackage, "MarshalNoEscape").Call(jen.Map(jen.String()).Add(typeCode(m.elem)).Call(jen.Id("v")))))
 }
 
-// Public constructors start without a composition context. Request roots also
-// validate JSON safety once; children preserve that guard and their caller's
+// Public constructors start without a composition context and validate JSON
+// safety once; children preserve that guard and their caller's
 // string context through private parsers without changing the public model.
-func emitConstructor(f *jen.File, name string, request bool) {
+func emitConstructor(f *jen.File, name string) {
 	f.Func().Id("New"+name).Params(rawParameter()).Params(jen.Id(name), jen.Error()).BlockFunc(func(g *jen.Group) {
-		if request {
-			g.If(jen.Err().Op(":=").Qual(safePackage, "Validate").Call(jen.Id("raw")), jen.Err().Op("!=").Nil()).Block(jen.Var().Id("zero").Id(name), jen.Return(jen.Id("zero"), jen.Err()))
-		}
-		g.Return(jen.Id("parse"+name).Call(jen.Id("raw"), jen.False()))
+		g.List(jen.Id("input"), jen.Err()).Op(":=").Qual(safePackage, "Parse").Call(jen.Id("raw"))
+		g.If(jen.Err().Op("!=").Nil()).Block(jen.Var().Id("zero").Id(name), jen.Return(jen.Id("zero"), jen.Err()))
+		g.Return(jen.Id("parse"+name).Call(jen.Id("input"), jen.False()))
 	})
 }
 

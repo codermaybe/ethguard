@@ -9,6 +9,7 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
+	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/rpc"
@@ -103,15 +104,9 @@ type invocationState struct {
 	collectErr error
 	admitted   bool
 
-	// evaluation/aggregateErr/aggregateFaults carry the field-aggregation
-	// outcome; the error itself is kept so every return path can attach it to
-	// Faults instead of dropping it silently.
-	evaluation      *adjudication.Evaluation
-	aggregateErr    error
-	aggregateFaults []error
-	// localAggregationLimit can only be set by this invocation's full-field
-	// guards. A provider's arbitrary ErrMemoryBudget wrapper is not proof.
-	localAggregationLimit *adjudication.FieldAggregationLimitError
+	// coreResolved freezes the main adjudication success before a later
+	// typed guarantee gate can add an error to an otherwise formed result.
+	coreResolved bool
 }
 
 // resolverPolicy is the policy whose validity contract classifies answers
@@ -307,7 +302,7 @@ func (a *Aggregator) collectPhase(state *invocationState, members []*pool.Source
 		}
 		for _, member := range members {
 			if !seen[member.ID()] {
-				state.slots = append(state.slots, memberSlot{Emission: pool.Emission{Src: member}, fields: adjudication.FieldSample{Source: member.Ref()}})
+				state.slots = append(state.slots, memberSlot{Emission: pool.Emission{Src: member}})
 			}
 		}
 	}
@@ -422,7 +417,7 @@ func (a *Aggregator) sameSourceCaller(state *invocationState, i int, scopes ...*
 	}
 }
 
-// resolvePhase assembles observations, aggregates fields, and adjudicates.
+// resolvePhase checks collection and source admission before adjudication.
 // A non-nil early exit reports the two degraded exits (collection failure
 // with nothing usable, and every-delivered-response-malformed) plus the
 // canonical route's internal-contract abort; otherwise the state carries the
@@ -454,26 +449,6 @@ func (a *Aggregator) resolvePhase(state *invocationState, started time.Time) *ea
 		recordSlots(a.rec, started, state.preparedMethod, decision, state.internalFault, state.slots, state.verdicts())
 		return &earlyExit{decision: decision, err: state.internalFault}
 	}
-	// Full diagnostics explicitly opt into retaining and flattening raw Core.
-	// Default extension votes wait for the resolver's final method verdicts.
-	if !state.forwarded() && a.fullCoreDiagnostics {
-		common, err := adjudication.AggregateFieldsWithLimits(state.observations(), state.invocation.Basis().Required(), state.limits.FieldAggregation)
-		if err != nil {
-			state.aggregateErr = err
-			if local, ok := err.(*adjudication.FieldAggregationLimitError); ok { //nolint:errorlint // Only the evaluator's directly owned limit error establishes local aggregation ownership; do not traverse source error chains.
-				state.localAggregationLimit = local
-				if state.ctx.Err() != nil {
-					return a.unknownExit(state, started, state.ctx.Err(), scope)
-				}
-				return a.unknownExit(state, started, err, scope)
-			}
-		} else {
-			state.evaluation = &common
-			for _, m := range common.Malformed {
-				state.aggregateFaults = append(state.aggregateFaults, fmt.Errorf("aggregate fields: %w", sourceFaultOf(m)))
-			}
-		}
-	}
 	if state.collectErr != nil && !hasUsableSources(state.sourceFacts()) {
 		return a.unknownExit(state, started, state.collectErr, scope)
 	}
@@ -498,9 +473,7 @@ func (a *Aggregator) unknownExit(state *invocationState, started time.Time, reso
 	state.recordVerdicts(outcome.Verdicts)
 	decision.Sources, decision.SourceFaults, decision.Faults = outcome.Decision.Sources, outcome.Decision.SourceFaults, outcome.Decision.Faults
 	decision.Adjudication = rpc.Adjudication{Basis: state.invocation.Basis().Size(), Required: state.invocation.Basis().Required()}
-	if state.localAggregationLimit != nil && state.ctx.Err() == nil {
-		decision.Adjudication.Reason = rpc.ReasonResourceLimit
-	} else if errors.Is(resolveErr, rpc.ErrInvalidCanonicalResult) || errors.Is(resolveErr, rpc.ErrInvalidOutcome) {
+	if errors.Is(resolveErr, rpc.ErrInvalidCanonicalResult) || errors.Is(resolveErr, rpc.ErrInvalidOutcome) {
 		decision.Adjudication.Reason = rpc.ReasonInternalFailure
 	} else if state.ctx.Err() == nil && errors.Is(resolveErr, rpc.ErrMemoryBudget) {
 		for _, source := range state.sourceFacts() {
@@ -570,6 +543,7 @@ func (state *invocationState) resolveValue() (rpc.Decision, error) {
 	// routes consume the frozen rule; other resolver classes retain their
 	// own thresholds. Validation never repairs a claimed basis or bound.
 	state.recordVerdicts(outcome.Verdicts)
+	state.coreResolved = resolveErr == nil && contractErr == nil
 	if resolveErr == nil && state.forwarded() {
 		decision.Status = rpc.Forwarded
 	}
@@ -594,10 +568,13 @@ func (state *invocationState) resolveValue() (rpc.Decision, error) {
 }
 
 // projectPhase finishes the decision: reference, participants, prepared
-// request, diagnostics, semantic projection, block pin, and the fault lists.
+// request, winner extensions, block pin, and the fault lists.
 // The observability event names the real prepared method, like every other
 // phase — nothing reads the caller's request after preparation.
 func (a *Aggregator) projectPhase(state *invocationState, started time.Time, decision rpc.Decision, resolveErr error) (rpc.Decision, error) {
+	// Only this stage may build extensions from the final supported samples.
+	// Discard resolver-owned data before the processing-gate failure exit too.
+	decision.Extensions = nil
 	scope, gateErr := adjudication.BeginProcessing(state.ctx, a.processingGate)
 	if gateErr != nil {
 		decision.Status, decision.Value, decision.Adjudication.Reason = rpc.Unknown, nil, rpc.ReasonUnassessed
@@ -606,60 +583,39 @@ func (a *Aggregator) projectPhase(state *invocationState, started time.Time, dec
 		return decision, gateErr
 	}
 	defer scope.Close()
-	// Errors may still carry a formed Core. Check before all projection and
-	// initial delivery, including absent projectors and empty accepted fields.
-	if err := state.limits.FieldAggregation.CheckProjectionBytes(len(decision.Value)); err != nil {
-		state.localAggregationLimit = err.(*adjudication.FieldAggregationLimitError) //nolint:errorlint // A nonnegative projection length can only return the directly constructed local limit error from this check.
-		state.aggregateErr = err
-		if resolveErr != nil {
-			state.aggregateFaults = append(state.aggregateFaults, resolveErr)
-		}
-		if state.ctx.Err() != nil {
-			err = state.ctx.Err()
-		}
-		exit := a.unknownExit(state, started, err, scope)
-		return exit.decision, exit.err
-	}
-	if !state.forwarded() && !a.fullCoreDiagnostics && a.extensionClassifier(state) != nil {
-		samples := make([]adjudication.FieldSample, len(state.slots))
-		for i := range state.slots {
-			slot := &state.slots[i]
-			if slot.judged && slot.complete && (slot.relation == rpc.VerdictUnusable || slot.relation == rpc.VerdictExcluded) {
-				slot.fields.State, slot.fields.Fields = unobservedFieldState(slot.sourceFacts()), nil
-			}
-			samples[i] = slot.fields
-		}
-		common, err := adjudication.EvaluateExtensions(samples, state.invocation.Basis())
-		if err != nil {
-			state.aggregateErr = err
-		} else {
-			state.evaluation = &common
-		}
-	}
 	decision.Reference = state.establishedReference()
 	decision.Participants = state.participants()
 	decision.Prepared = preparedRequest(state.preparedMethod, state.preparedJSON)
-	if resolveErr == nil && state.evaluation != nil {
-		var (
-			projector adjudication.ObservationProjector
-			ok        bool
-		)
-		// Resolve the plan's declared projector ID first, then use the
-		// resolver's projection capability when no binding was found.
-		// With neither, the decision has no observation extensions.
-		if state.plan.ProjectorID != "" {
-			projector, ok = a.projectors[state.plan.ProjectorID]
-		}
-		if !ok {
-			projector, ok = state.plan.Resolver.(adjudication.ObservationProjector)
-		}
-		if ok {
-			if extensions, projectionErr := projector.ProjectObservation(decision.Value, *state.evaluation); projectionErr == nil {
-				decision.Extensions = &extensions
-			} else {
-				decision.Faults = append(decision.Faults, fmt.Errorf("projection: %w", projectionErr))
+	if state.coreResolved && response.HasResult(state.preparedMethod) {
+		count := 0
+		for i := range state.slots {
+			slot := &state.slots[i]
+			if slot.complete && slot.judged && slot.relation == rpc.VerdictSupported && slot.extensions.Source.ID != "" {
+				count++
 			}
 		}
+		if count > 0 {
+			samples := make([]adjudication.ExtensionSample, count)
+			next := 0
+			for i := range state.slots {
+				slot := &state.slots[i]
+				if slot.complete && slot.judged && slot.relation == rpc.VerdictSupported && slot.extensions.Source.ID != "" {
+					samples[next] = slot.extensions
+					next++
+				}
+			}
+			extensions, err := adjudication.CollectExtensions(samples)
+			if err != nil {
+				state.internalFault = errors.Join(state.internalFault, err)
+				exit := a.unknownExit(state, started, fmt.Errorf("collect extensions: %w", err), scope)
+				return exit.decision, exit.err
+			}
+			decision.Extensions = &extensions
+		}
+	}
+	// No source sample remains attached to the invocation after delivery.
+	for i := range state.slots {
+		state.slots[i].extensions = adjudication.ExtensionSample{}
 	}
 	// The plan records its pin at rewrite time.
 	decision.BlockRef = state.planPin

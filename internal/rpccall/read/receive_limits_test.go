@@ -143,7 +143,7 @@ func (m receiveLimitsMarshaler) MarshalJSON() ([]byte, error) {
 
 func TestReceiveLimitsRejectBeforePreparationAndNetwork(t *testing.T) {
 	for _, name := range []string{
-		"undeclared", "params", "prepare", "reference", "processor", "full core", "capture",
+		"undeclared", "params", "prepare", "reference", "processor", "capture",
 		"business only", "identity only", "missing request", "missing retained", "negative", "overflow", "canceled",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -174,8 +174,6 @@ func TestReceiveLimitsRejectBeforePreparationAndNetwork(t *testing.T) {
 					calls++
 					return adjudication.CanonicalResult{}, nil
 				}}
-			case "full core":
-				opts, want = append(opts, WithFullCoreDiagnostics()), transport.ErrBoundedReadUnsupported
 			case "capture":
 				ctx, want = sourcecapture.WithCapture(ctx, sourcecapture.New(sourcecapture.Config{BudgetBytes: 1024})), transport.ErrBoundedReadUnsupported
 			case "business only":

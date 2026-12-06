@@ -106,6 +106,11 @@ func fullBlockJSON(t *testing.T, number int64) (map[string]any, string) {
 	if err := json.Unmarshal(raw, &object); err != nil {
 		t.Fatalf("decode header: %v", err)
 	}
+	for key, value := range object {
+		if value == nil {
+			delete(object, key)
+		}
+	}
 	hash := block.Hash().Hex()
 	object["hash"] = hash
 	object["transactions"] = []any{}

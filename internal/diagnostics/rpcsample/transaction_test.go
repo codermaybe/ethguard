@@ -152,26 +152,40 @@ func TestTransactionTargetRequiresMatchingSourceIdentity(t *testing.T) {
 	}
 }
 
-func TestTransactionReportSeparatesNestedExternalDifferences(t *testing.T) {
-	records := []Record{
-		transactionResultRecord("a", "eth_getTransactionByHash", `{"hash":"0x01","accessList":[{"address":"0x1234","storageKeys":[],"vendor":"a"}]}`),
-		transactionResultRecord("b", "eth_getTransactionByBlockHashAndIndex", `{"hash":"0x02","accessList":[{"address":"0x1234","storageKeys":[],"vendor":"b"}]}`),
+func TestTransactionReportRejectsInvalidShapeBeforeClassification(t *testing.T) {
+	records := []Record{transactionResultRecord("a", "eth_getTransactionByHash", `{"hash":"0x01","accessList":[{"address":"0x1234","storageKeys":[],"vendor":"a"}]}`)}
+	report := transactionReport(records, Network{ChainID: 1}, TransactionTarget{})
+	if len(report.Observations) != 1 || report.Observations[0].ShapeError == "" {
+		t.Fatalf("invalid shape not reported: %+v", report)
 	}
+	shape := report.Observations[0]
+	if len(shape.Official) != 0 || len(shape.Unknown) != 0 {
+		t.Fatalf("invalid branch was approximately classified: %+v", shape)
+	}
+}
+
+func TestTransactionReportSeparatesNestedUnknownDifferences(t *testing.T) {
+	fixture := func(hashDigit, vendor string) string {
+		return fmt.Sprintf(`{"type":"0x1","chainId":"0x1","nonce":"0x0","gasPrice":"0x1","gas":"0x5208","to":null,"value":"0x0","input":"0x","accessList":[{"address":"0x%s","storageKeys":[],"vendor":%q}],"v":"0x0","r":"0x1","s":"0x1","yParity":"0x0","hash":"0x%s","from":"0x%s","blockHash":null,"blockNumber":null,"blockTimestamp":null,"transactionIndex":null}`, strings.Repeat("11", 20), vendor, strings.Repeat(hashDigit, 64), strings.Repeat("22", 20))
+	}
+	records := []Record{transactionResultRecord("a", "eth_getTransactionByHash", fixture("1", "a")), transactionResultRecord("b", "eth_getTransactionByBlockHashAndIndex", fixture("2", "b"))}
 	report := transactionReport(records, Network{ChainID: 1}, TransactionTarget{})
 	if len(report.Observations) != 2 {
 		t.Fatalf("missing observations: %+v", report)
 	}
 	shape := report.Observations[1]
+	// The pinned schema closes access-list entries, so the original provider
+	// object reports non-conformance while its official projection is valid.
 	if shape.ShapeError == "" {
-		t.Fatal("invalid official wire shape not reported by conformance")
+		t.Fatal("closed-schema vendor extension was not reported")
 	}
 	if _, ok := shape.Official["/hash"]; !ok {
 		t.Fatal("official hash misclassified")
 	}
-	if _, ok := shape.External["/accessList/0/vendor"]; !ok {
-		t.Fatal("nested external field lost")
+	if _, ok := shape.Unknown["/accessList/0/vendor"]; !ok {
+		t.Fatal("nested unknown member lost")
 	}
-	if strings.Join(shape.OfficialDifferences, ",") != "/hash" || strings.Join(shape.ExternalDifferences, ",") != "/accessList/0/vendor" {
-		t.Fatalf("official/external differences mixed: %+v", shape)
+	if strings.Join(shape.OfficialDifferences, ",") != "/hash" || strings.Join(shape.UnknownDifferences, ",") != "/accessList/0/vendor" {
+		t.Fatalf("official/unknown differences mixed: %+v", shape)
 	}
 }

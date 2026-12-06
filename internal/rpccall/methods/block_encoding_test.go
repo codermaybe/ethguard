@@ -55,24 +55,12 @@ func TestBlockPolicyCanonicalizesCompleteOfficialValue(t *testing.T) {
 	}
 }
 
-func TestBlockByNumberHeaderOnlyUsesCanonicalValue(t *testing.T) {
-	first := json.RawMessage(`{"number":"0x010","hash":"0xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","vendor":true}`)
-	second := json.RawMessage(`{"hash":"0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","number":"0x10","extra":"ignored"}`)
-	request := rpc.Request{Method: MethodGetBlockByNumber, Params: []any{"0x10", false}}
-	decision, err := resolveCanonical(t, request, adjudication.Corroboration{Floor: 2}, []rpc.Observation{
-		{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: first}}},
-		{Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: second}}},
-	})
-	if err != nil || decision.Decision.Status != rpc.Corroborated {
-		t.Fatalf("decision = %+v err %v", decision, err)
-	}
-	want := json.RawMessage(`{"hash":"0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","number":"0x10"}`)
-	if !bytes.Equal(decision.Decision.Value, want) {
-		t.Fatalf("value = %s, want canonical %s", decision.Decision.Value, want)
-	}
-	for _, field := range []string{"vendor", "extra"} {
-		if bytes.Contains(decision.Decision.Value, []byte(`"`+field+`"`)) {
-			t.Fatalf("source-only field %s survived: %s", field, decision.Decision.Value)
+func TestOrdinaryBlockRejectsMinimalReferenceShape(t *testing.T) {
+	raw := json.RawMessage(`{"number":"0x10","hash":"0x` + strings.Repeat("a", 64) + `","vendor":true}`)
+	for _, method := range []string{MethodGetBlockByHash, MethodGetBlockByNumber} {
+		result, err := processBlockResponse(t.Context(), rpc.Request{Method: method, Params: []any{"0x10", false}}, raw, false, nil)
+		if !errors.Is(err, rpc.ErrMalformedResponse) || len(result.Value()) != 0 {
+			t.Fatalf("ordinary block accepted incomplete reference shape: %v", err)
 		}
 	}
 }
@@ -186,7 +174,7 @@ func TestBlockPolicyPreservesMissingHeadDiagnostic(t *testing.T) {
 	for _, fault := range decision.Decision.Faults {
 		faults += fault.Error() + "\n"
 	}
-	if err == nil || !strings.Contains(faults, "missing number or hash") {
+	if err == nil || !strings.Contains(faults, "missing required field") {
 		t.Fatalf("decision = %+v err = %v, want missing-head diagnostic", decision, err)
 	}
 }
@@ -246,13 +234,15 @@ func TestBlockReferenceFallbackCannotBypassHeaderOrFullBodyChecks(t *testing.T) 
 	}
 }
 
-func TestBlockReferenceRetainsInternalShortHashGrammar(t *testing.T) {
+func TestBlockReadRejectsIncompleteReferenceShapes(t *testing.T) {
 	request := rpc.Request{Method: MethodGetBlockByNumber, Params: []any{"0x1", false}}
-	decision, err := resolveCanonical(t, request, adjudication.Corroboration{Floor: 2}, []rpc.Observation{
-		{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`{"hash":"0xABC","number":"0x01","vendor":true}`)}}},
-		{Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`{"hash":"0xabc","number":"0x1","extra":true}`)}}},
-	})
-	if err != nil || decision.Decision.Status != rpc.Corroborated || string(decision.Decision.Value) != `{"hash":"0xabc","number":"0x1"}` {
-		t.Fatalf("internal reference grammar changed: %+v %v", decision, err)
+	for _, raw := range []string{
+		`{"hash":"0xABC","number":"0x01","vendor":true}`,
+		`{"hash":"0xabc","number":"0x1","extra":true}`,
+	} {
+		decision, err := resolveCanonical(t, request, adjudication.Corroboration{Floor: 1}, []rpc.Observation{observation(rpc.SourceRef{ID: "a"}, raw, "")})
+		if err == nil || decision.Decision.Status != rpc.Unknown || len(decision.Decision.Value) != 0 || len(decision.Decision.Faults) != 1 {
+			t.Fatalf("incomplete source admitted: %+v %v", decision, err)
+		}
 	}
 }

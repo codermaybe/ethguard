@@ -13,9 +13,6 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// Pruner removes fields that are outside the method's comparison shape.
-type Pruner func(method string, raw json.RawMessage) (string, error)
-
 // PrepareTransaction validates and binds a receipt, returning the canonical
 // bytes it checked for the caller to commit. The fixed order: a JSON
 // null short-circuits to the canonical "null" before any request parsing;
@@ -35,7 +32,7 @@ func PrepareTransaction(req rpc.Request, value json.RawMessage) (json.RawMessage
 	}
 	canonical, r, err := DecodeWithCanonical(value)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
+		return nil, fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)
 	}
 	if r == nil || string(r.value.TransactionHash) != want.Hex() {
 		return nil, fmt.Errorf("%w: receipt transaction hash does not match requested hash", rpc.ErrMalformedResponse)
@@ -70,7 +67,7 @@ func PrepareBlock(req rpc.Request, value json.RawMessage) (json.RawMessage, erro
 	if err := rows.Elements(func(i int, row jsonsafe.Value) error {
 		canonical, r, err := DecodeWithCanonical(row.Raw())
 		if err != nil || r == nil {
-			return fmt.Errorf("%w: receipt %d: %v", rpc.ErrMalformedResponse, i, err)
+			return fmt.Errorf("%w: receipt %d: %w", rpc.ErrMalformedResponse, i, err)
 		}
 		if hash != nil && string(r.value.BlockHash) != hash.Hex() {
 			return fmt.Errorf("%w: receipt %d block hash does not match requested hash", rpc.ErrMalformedResponse, i)
@@ -148,37 +145,13 @@ func ParseBlockHeight(value any) (*protocol.Hash, *big.Int, error) {
 	return nil, n, nil
 }
 
-// Normalize chooses the comparison key. Vendor fields disappear in the
-// whitelist prune and are not rejected here. Any non-object payload and an
-// object carrying at most one field are incomplete answers, not votes. A
-// value with no canonical form errors. Required-field rejection belongs to
-// receipt decoding and the Prepare functions.
-func Normalize(value json.RawMessage, prune Pruner, method string) (string, error) {
-	if codec.IsJSONNull(value) {
-		return "null", nil
-	}
-	shape, err := jsonsafe.ObjectFields(value)
-	if err != nil || len(shape) <= 1 {
-		return "", fmt.Errorf("receipt: incomplete object")
-	}
-	return prune(method, value)
+// Normalize compares the same checked official receipt as delivery.
+func Normalize(value json.RawMessage) (string, error) {
+	canonical, err := Encode(value)
+	return string(canonical), err
 }
 
-func NormalizeBlock(value json.RawMessage, prune Pruner, method string) (string, error) {
-	if codec.IsJSONNull(value) {
-		return "null", nil
-	}
-	rows, err := jsonsafe.Parse(value)
-	if err != nil || rows.Kind() != '[' {
-		return "", fmt.Errorf("block receipts: expected array")
-	}
-	if err := rows.Elements(func(i int, row jsonsafe.Value) error {
-		if row.Kind() == 'n' {
-			return fmt.Errorf("block receipts[%d]: null receipt", i)
-		}
-		return nil
-	}); err != nil {
-		return "", err
-	}
-	return prune(method, value)
+func NormalizeBlock(value json.RawMessage) (string, error) {
+	canonical, err := EncodeBlock(value)
+	return string(canonical), err
 }

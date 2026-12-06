@@ -7,9 +7,9 @@ import (
 	"testing"
 )
 
-func TestHexSpellingCompatibilityDoesNotChangeTextOrRepairValues(t *testing.T) {
+func TestLegalAddressRepresentationDoesNotChangeTextOrRepairValues(t *testing.T) {
 	for _, message := range []string{"0xAB", "0XAB"} {
-		raw := json.RawMessage(`{"accessList":[{"address":"0X` + strings.Repeat("AB", 20) + `","storageKeys":["0X` + strings.Repeat("CD", 32) + `"],"vendor":"0XAB"}],"gasUsed":"0XFF","error":"` + message + `","vendor":{"error":"0xCD"}}`)
+		raw := json.RawMessage(`{"accessList":[{"address":"0x` + strings.Repeat("AB", 20) + `","storageKeys":["0x` + strings.Repeat("cd", 32) + `"],"vendor":"0XAB"}],"gasUsed":"0xff","error":"` + message + `","vendor":{"error":"0xCD"}}`)
 		before := bytes.Clone(raw)
 		out, err := Encode(raw)
 		if err != nil {
@@ -21,6 +21,8 @@ func TestHexSpellingCompatibilityDoesNotChangeTextOrRepairValues(t *testing.T) {
 		}
 	}
 	for _, raw := range []string{
+		`{"accessList":[],"gasUsed":"0XFF"}`,
+		`{"accessList":[{"address":"0X` + strings.Repeat("ab", 20) + `","storageKeys":[]}]}`,
 		`{"accessList":[],"gasUsed":"0X00"}`,
 		`{"accessList":[],"gasUsed":12}`,
 		`{"accessList":[],"gasUsed":"0XAG"}`,

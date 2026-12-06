@@ -21,7 +21,7 @@ func bindingHeader(t *testing.T, height uint64, parent string) (json.RawMessage,
 	if err != nil {
 		t.Fatal(err)
 	}
-	return raw, h.Hash().Hex()
+	return validHeaderFixture(t, raw), h.Hash().Hex()
 }
 
 func TestFrozenLogsRangeReadsEveryBlockWithoutNarrowing(t *testing.T) {
@@ -140,4 +140,22 @@ func TestBlockReceiptReferenceBindsHeightAndHash(t *testing.T) {
 	if err := bindReferenceReceipts(t.Context(), rpc.Request{}, ref, value, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("wrong height admitted: %v", err)
 	}
+}
+
+func validHeaderFixture(t *testing.T, raw json.RawMessage) json.RawMessage {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range fields {
+		if string(value) == "null" {
+			delete(fields, key)
+		}
+	}
+	out, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }

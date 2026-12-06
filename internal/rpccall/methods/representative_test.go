@@ -27,7 +27,7 @@ func TestRepresentativeIsFirstCapturedSource(t *testing.T) {
 
 	t.Run("strict", func(t *testing.T) {
 		policy := adjudication.Strict(identityKey, adjudication.WithQuorum(2))
-		first := observation(a, `"0xA"`, `{"from":"a"}`)
+		first := observation(a, `"\u0030xa"`, `{"from":"a"}`)
 		second := observation(b, `"0xa"`, `{"from":"b"}`)
 		assertFirstSource(t, policy, first, second)
 	})
@@ -95,7 +95,7 @@ func TestRepresentativeWithoutEvidenceStaysEmpty(t *testing.T) {
 	t.Run("strict", func(t *testing.T) {
 		policy := adjudication.Strict(identityKey, adjudication.WithQuorum(2))
 		decision := resolvePair(t, policy,
-			observation(a, `"0xA"`, ""),
+			observation(a, `"\u0030xa"`, ""),
 			observation(b, `"0xa"`, `{"from":"b"}`),
 		)
 		if len(decision.Provenance) != 0 {
@@ -210,7 +210,7 @@ func payloadOf(item rpc.Observation) json.RawMessage {
 func TestMigratedScalarValueIsCanonical(t *testing.T) {
 	a := rpc.SourceRef{Name: "a", ID: "a"}
 	b := rpc.SourceRef{Name: "b", ID: "b"}
-	wordA := `"0x` + strings.Repeat("00", 31) + `AB"`
+	wordA := `"0x` + strings.Repeat("00", 31) + `ab"`
 	wordB := `"0x` + strings.Repeat("00", 31) + `ab"`
 	wordCanon := `"0x` + strings.Repeat("00", 31) + `ab"`
 
@@ -221,13 +221,13 @@ func TestMigratedScalarValueIsCanonical(t *testing.T) {
 		second string
 		want   string
 	}{
-		{"chain id", planResolver(t, MethodChainID, adjudication.WithQuorum(2)), `"0xA"`, `"0xa"`, `"0xa"`},
-		{"balance", planResolver(t, MethodGetBalance), `"0xA"`, `"0xa"`, `"0xa"`},
-		{"nonce", planResolver(t, MethodGetTransactionCount), `"0xA"`, `"0xa"`, `"0xa"`},
-		{"code", planResolver(t, MethodGetCode), `"0xAB"`, `"0xab"`, `"0xab"`},
+		{"chain id", planResolver(t, MethodChainID, adjudication.WithQuorum(2)), `"\u0030xa"`, `"0xa"`, `"0xa"`},
+		{"balance", planResolver(t, MethodGetBalance), `"\u0030xa"`, `"0xa"`, `"0xa"`},
+		{"nonce", planResolver(t, MethodGetTransactionCount), `"\u0030xa"`, `"0xa"`, `"0xa"`},
+		{"code", planResolver(t, MethodGetCode), `"\u0030xab"`, `"0xab"`, `"0xab"`},
 		{"storage", planResolver(t, MethodGetStorageAt), wordA, wordB, wordCanon},
-		{"net version", planResolver(t, MethodNetVersion, adjudication.WithQuorum(2)), `"01"`, `"1"`, `"1"`},
-		{"call success", planResolver(t, MethodCall, adjudication.WithQuorum(2)), `"0xAB"`, `"0xab"`, `"0xab"`},
+		{"net version", planResolver(t, MethodNetVersion, adjudication.WithQuorum(2)), `"\u0031"`, `"1"`, `"1"`},
+		{"call success", planResolver(t, MethodCall, adjudication.WithQuorum(2)), `"\u0030xab"`, `"0xab"`, `"0xab"`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -259,7 +259,7 @@ func TestTypedQuantityReadsCanonicalValue(t *testing.T) {
 	a := rpc.SourceRef{Name: "a", ID: "a"}
 	b := rpc.SourceRef{Name: "b", ID: "b"}
 	decision := resolvePair(t, policy,
-		observation(a, `"0xA"`, ""),
+		observation(a, `"\u0030xa"`, ""),
 		observation(b, `"0xa"`, ""),
 	)
 	if string(decision.Value) != `"0xa"` {
@@ -277,7 +277,7 @@ func TestTypedDataReadsCanonicalValue(t *testing.T) {
 	a := rpc.SourceRef{Name: "a", ID: "a"}
 	b := rpc.SourceRef{Name: "b", ID: "b"}
 	decision := resolvePair(t, policy,
-		observation(a, `"0xAB"`, ""),
+		observation(a, `"\u0030xab"`, ""),
 		observation(b, `"0xab"`, ""),
 	)
 	if string(decision.Value) != `"0xab"` {
@@ -295,7 +295,7 @@ func TestTypedCallSuccessReadsCanonicalData(t *testing.T) {
 	a := rpc.SourceRef{Name: "a", ID: "a"}
 	b := rpc.SourceRef{Name: "b", ID: "b"}
 	decision := resolvePair(t, policy,
-		observation(a, `"0xAB"`, ""),
+		observation(a, `"\u0030xab"`, ""),
 		observation(b, `"0xab"`, ""),
 	)
 	if string(decision.Value) != `"0xab"` || bytes.Contains(decision.Value, []byte("ok|")) {
@@ -364,7 +364,7 @@ func TestScalarMutationCannotManufactureEquality(t *testing.T) {
 
 func TestCanonicalDisagreementDoesNotRevote(t *testing.T) {
 	_, err := adjudication.CommitCanonical([]json.RawMessage{
-		json.RawMessage(`"0xA"`),
+		json.RawMessage(`"\u0030xa"`),
 		json.RawMessage(`"0xa"`),
 	})
 	if !errors.Is(err, rpc.ErrInvalidCanonicalResult) || !strings.Contains(err.Error(), "result encoding disagrees within cluster") {
@@ -387,7 +387,7 @@ func TestCanonicalDisagreementDoesNotRevote(t *testing.T) {
 	a := rpc.SourceRef{Name: "a", ID: "a"}
 	b := rpc.SourceRef{Name: "b", ID: "b"}
 	decision, err := policy.(adjudication.CorroboratingResolver).ResolveCorroborated(adjudication.Corroboration{Floor: 2}, []rpc.Observation{
-		observation(a, `"0xA"`, ""),
+		observation(a, `"\u0030xa"`, ""),
 		observation(b, `"0xa"`, ""),
 	})
 	if !errors.Is(err, rpc.ErrConflict) {
@@ -406,7 +406,7 @@ func TestMigratedQuantityTieUsesCanonicalKey(t *testing.T) {
 	d := rpc.SourceRef{Name: "d", ID: "d"}
 	decision, err := policy.(adjudication.CorroboratingResolver).ResolveCorroborated(adjudication.Corroboration{Floor: 1}, []rpc.Observation{
 		observation(a, `"0x2"`, `{"from":"a"}`),
-		observation(b, `"0xA"`, `{"from":"b"}`),
+		observation(b, `"\u0030xa"`, `{"from":"b"}`),
 		observation(c, `"0x2"`, `{"from":"c"}`),
 		observation(d, `"0xa"`, `{"from":"d"}`),
 	})
@@ -455,7 +455,7 @@ func TestLocalPeerCountEncodesOnlyTheSelectedSource(t *testing.T) {
 	first := rpc.SourceRef{Name: "a", ID: "a"}
 	second := rpc.SourceRef{Name: "b", ID: "b"}
 	decision, err := policy.Resolve([]rpc.Observation{
-		{Attempted: true, Source: first, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x0A"`)}}},
+		{Attempted: true, Source: first, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x\u0061"`)}}},
 		{Attempted: true, Source: second, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x1"`)}}},
 	})
 	if err != nil {
@@ -476,7 +476,7 @@ func TestResolveLocalKeepsRepresentativeZero(t *testing.T) {
 	policy := compiledPlan(t, MethodGetBalance).Resolver
 	first := rpc.SourceRef{Name: "a", ID: "a"}
 	decision, err := adjudication.ResolveLocalObservation(compiledPlan(t, MethodGetBalance).Normalize, policy, []rpc.Observation{
-		{Attempted: true, Source: first, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0xA"`)}}},
+		{Attempted: true, Source: first, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"\u0030xa"`)}}},
 		{Attempted: true, Source: rpc.SourceRef{Name: "b", ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x1"`)}}},
 	})
 	if err != nil {

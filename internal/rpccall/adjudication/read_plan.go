@@ -84,10 +84,6 @@ type ReadPlan struct {
 	Read             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, rpc.AdmissionCaller) (json.RawMessage, error)
 	Bind             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, json.RawMessage, rpc.AdmissionCaller) error
 	ProjectReference func(rpc.ReferenceEvidence) (json.RawMessage, error)
-
-	// ProjectorID names the runtime-bound observation projector. The plan
-	// never carries a factory; the runtime binds the projector by method.
-	ProjectorID string
 }
 
 // CanonicalRead pairs a method processor with a resolver that consumes only

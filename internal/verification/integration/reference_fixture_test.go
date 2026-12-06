@@ -9,6 +9,32 @@ import (
 	"github.com/ethereum/go-ethereum/core/types"
 )
 
+// wireHeader renders synthetic geth fixtures using the official optional-field
+// presence rules. Missing pre-fork fields are omitted at fixture construction.
+func wireHeader(head *types.Header) json.RawMessage {
+	if head == nil {
+		return json.RawMessage("null")
+	}
+	raw, err := head.MarshalJSON()
+	if err != nil {
+		panic(err)
+	}
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &object); err != nil {
+		panic(err)
+	}
+	for key, value := range object {
+		if string(value) == "null" {
+			delete(object, key)
+		}
+	}
+	raw, err = json.Marshal(object)
+	if err != nil {
+		panic(err)
+	}
+	return raw
+}
+
 func defaultReferenceHash(call rpctest.Call) (any, error) {
 	var hash string
 	if len(call.Params) > 0 {
@@ -17,7 +43,7 @@ func defaultReferenceHash(call rpctest.Call) (any, error) {
 	for height := uint64(0); height <= 32; height++ {
 		head := referenceHeader(height, 0)
 		if strings.EqualFold(head.Hash().Hex(), hash) {
-			return head, nil
+			return wireHeader(head), nil
 		}
 	}
 	return nil, nil
@@ -54,10 +80,10 @@ func installFeePath(nodes []*rpctest.Node) {
 			}
 			for _, head := range heads {
 				if tag == "0x"+head.Number.Text(16) {
-					return head, nil
+					return wireHeader(head), nil
 				}
 			}
-			return heads[len(heads)-1], nil
+			return wireHeader(heads[len(heads)-1]), nil
 		})
 		node.Handle("eth_getBlockByHash", func(call rpctest.Call) (any, error) {
 			var hash string
@@ -66,7 +92,7 @@ func installFeePath(nodes []*rpctest.Node) {
 			}
 			for _, head := range heads {
 				if strings.EqualFold(hash, head.Hash().Hex()) {
-					return head, nil
+					return wireHeader(head), nil
 				}
 			}
 			return nil, nil

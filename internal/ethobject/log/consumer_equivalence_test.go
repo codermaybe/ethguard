@@ -17,9 +17,9 @@ func logFixture(extra string) string {
 		`"blockHash":"0x` + strings.Repeat("44", 32) + `","logIndex":"0x0","removed":false` + extra + `}`
 }
 
-func TestKernelRejectsCaseAliasesLikeTheBaselineMapContract(t *testing.T) {
-	// The kernel's map-based member lookup matches keys exactly: a
-	// case-variant spelling is not the member, and the required-field pass
+func TestKernelRequiresExactOfficialKeys(t *testing.T) {
+	// Official member lookup matches keys exactly: a
+	// case-variant spelling is not the member, and the completeness check
 	// names the first missing one.
 	_, err := EncodeOne(json.RawMessage(strings.Replace(logFixture(""), `"address":"0x`, `"ADDRESS":"0x`, 1)))
 	if err == nil || !strings.Contains(err.Error(), "missing address") {
@@ -40,16 +40,14 @@ func TestKernelReportsTheFirstRequiredFieldItFindsMissing(t *testing.T) {
 	}
 }
 
-func TestReceiptEmbeddedLogKeepsTheTimestampAtTheEncodeStage(t *testing.T) {
-	// Receipts encode each embedded log through EncodeOne: a malformed
-	// optional timestamp rejects the receipt's log at the encode stage, while
-	// the admission kernel the getLogs route consults stays silent.
+func TestReceiptEmbeddedLogAndAdmissionRejectMalformedTimestamp(t *testing.T) {
+	// Receipts and direct log admission apply the same official field rules.
 	_, err := EncodeOne(json.RawMessage(logFixture(`,"blockTimestamp":"oops"`)))
 	if err == nil || !strings.Contains(err.Error(), "blockTimestamp") {
 		t.Fatalf("receipt log encode must reject the malformed timestamp, got %v", err)
 	}
-	if err := Validate(json.RawMessage(logFixture(`,"blockTimestamp":"oops"`))); err != nil {
-		t.Fatalf("the same log must pass the admission kernel, got %v", err)
+	if err := Validate(json.RawMessage(logFixture(`,"blockTimestamp":"oops"`))); err == nil || !strings.Contains(err.Error(), "blockTimestamp") {
+		t.Fatalf("the same log must fail admission, got %v", err)
 	}
 }
 

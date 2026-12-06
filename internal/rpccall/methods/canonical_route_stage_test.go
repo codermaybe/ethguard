@@ -14,7 +14,7 @@ import (
 
 // Step 1a makes canonical processing the sole production route. The former
 // encode-only failures now reject processing; exact-key admission and request
-// binding still precede the alias/optional-field encoding checks.
+// binding follow validation of the complete official shape.
 func TestBlockAndLogsDeclareOnlyCanonicalProcessing(t *testing.T) {
 	for _, spec := range []MethodSpec{getBlockByHashSpec(), getBlockByNumberSpec(), getLogsSpec()} {
 		if spec.ProcessCanonical == nil || spec.Encode != nil {
@@ -42,22 +42,30 @@ func TestBlockHashWithoutFullTransactionsValidatesIdentity(t *testing.T) {
 	}
 }
 
-func TestLogsTimestampRejectsCanonicalProcessingAfterBinding(t *testing.T) {
+func TestLogsTimestampChecksOfficialShapeBeforeBinding(t *testing.T) {
 	spec := getLogsSpec()
 	for _, name := range []string{"blockTimestamp", "BlockTimestamp"} {
 		raw := json.RawMessage(strings.Replace(canonicalLogValue(), `"removed":false`, `"removed":false,"`+name+`":"bad"`, 1))
 		req := rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{}}}
-		if err := logobject.ValidateResponse(req, raw); err != nil {
-			t.Fatalf("%s changed the exact-key admission contract: %v", name, err)
-		}
+		admissionErr := logobject.ValidateResponse(req, raw)
 		result, err := spec.ProcessCanonical(t.Context(), req, raw, nil)
-		if !errors.Is(err, rpc.ErrMalformedResponse) || !strings.Contains(err.Error(), "blockTimestamp") || len(result.Value()) != 0 {
-			t.Fatalf("%s processing error=%v, value=%s", name, err, result.Value())
+		if name == "blockTimestamp" {
+			if admissionErr == nil || !errors.Is(err, rpc.ErrMalformedResponse) || len(result.Value()) != 0 {
+				t.Fatalf("official timestamp accepted: %v / %v", admissionErr, err)
+			}
+		} else if admissionErr != nil || err != nil || bytes.Contains(result.Value(), []byte(name)) {
+			t.Fatalf("unknown key altered official value: %s / %v / %v", result.Value(), admissionErr, err)
 		}
 		req.Params[0] = map[string]any{"blockHash": "0x" + strings.Repeat("ff", 32)}
 		_, err = spec.ProcessCanonical(t.Context(), req, raw, nil)
-		if err == nil || !strings.Contains(err.Error(), "does not match requested blockHash") || strings.Contains(err.Error(), "blockTimestamp") {
-			t.Fatalf("binding did not precede %s: %v", name, err)
+		if err == nil {
+			t.Fatal("foreign block accepted")
+		}
+		if name == "blockTimestamp" && strings.Contains(err.Error(), "does not match requested blockHash") {
+			t.Fatalf("binding ran before complete shape: %v", err)
+		}
+		if name == "BlockTimestamp" && !strings.Contains(err.Error(), "does not match requested blockHash") {
+			t.Fatalf("unknown key blocked binding: %v", err)
 		}
 	}
 }

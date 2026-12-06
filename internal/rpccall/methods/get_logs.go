@@ -12,7 +12,6 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 
 	logobject "github.com/codermaybe/ethguard/internal/ethobject/log"
-	"github.com/codermaybe/ethguard/internal/ethobject/wiremask"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -26,19 +25,18 @@ const MethodGetLogs = "eth_getLogs"
 // No whole-key compatibility correction applies to this method.
 func getLogsSpec() MethodSpec {
 	spec := MethodSpec{
-		Method:                 MethodGetLogs,
-		Workload:               adjudication.WorkloadHeavy,
-		RequestFacts:           logsRequestFacts,
-		Resolver:               ResolverStrict,
-		Normalize:              normalizeLogs,
-		ProcessCanonical:       processLogs,
-		KeySource:              adjudication.RuleKeyCanonicalBytes,
-		CompareKind:            adjudication.RuleCompareMethodSpecific,
-		Reference:              ReferenceSpec{Kind: ReferenceShapeHeightFieldsAt, ParamPos: 0, Fields: []string{"fromBlock", "toBlock"}},
-		Pending:                PendingSpec{Mode: PendingRefuse, Pos: 0},
-		Prepare:                func(_ context.Context, req rpc.Request) (rpc.Request, error) { return req, validateLogRequest(req) },
-		Read:                   readLogsOnReference,
-		ObservationProjectorID: ProjectorLogs,
+		Method:           MethodGetLogs,
+		Workload:         adjudication.WorkloadHeavy,
+		RequestFacts:     logsRequestFacts,
+		Resolver:         ResolverStrict,
+		Normalize:        normalizeLogs,
+		ProcessCanonical: processLogs,
+		KeySource:        adjudication.RuleKeyCanonicalBytes,
+		CompareKind:      adjudication.RuleCompareMethodSpecific,
+		Reference:        ReferenceSpec{Kind: ReferenceShapeHeightFieldsAt, ParamPos: 0, Fields: []string{"fromBlock", "toBlock"}},
+		Pending:          PendingSpec{Mode: PendingRefuse, Pos: 0},
+		Prepare:          func(_ context.Context, req rpc.Request) (rpc.Request, error) { return req, validateLogRequest(req) },
+		Read:             readLogsOnReference,
 	}
 	spec.PrepareBounded = boundedValidation(spec.Prepare)
 	return spec
@@ -59,15 +57,9 @@ func processLogs(_ context.Context, req rpc.Request, value json.RawMessage, _ rp
 	return adjudication.NewCanonicalResult(canonical, nil)
 }
 
-// This file is the Log object slice: Log validation (requiredness) and the
-// logs projection.
-//
-// Ownership split per R2: the generated mask (shared with the receipt slice)
-// owns the Log WHITELIST — which fields participate in comparison; this file
-// owns Log REQUIREDNESS — which fields must be present for a log to vote.
-// Requiredness stays hand-written because the spec union spans variants a
-// single response never carries; the whitelist stays generated because it
-// must track the standard field-for-field.
+// This file owns the log request and method plan. The generated response shape
+// owns official members and their schema constraints; ethobject/log adds
+// mined-log completeness and request binding before canonical encoding.
 
 func validateLogRequest(req rpc.Request) error {
 	if len(req.Params) != 1 {
@@ -185,21 +177,10 @@ func validateLogBound(key string, value any) error {
 	}
 }
 
-// normalizeLogs validates every log row, then reduces the array to its pruned
-// comparison key. Ordering and duplicates stay significant; hexadecimal casing
-// and vendor extension fields do not create false disagreement.
+// normalizeLogs compares the same complete official value that is delivered.
 func normalizeLogs(value json.RawMessage) (string, error) {
-	trimmed := bytes.TrimSpace(value)
-	var rawLogs []json.RawMessage
-	if err := json.Unmarshal(trimmed, &rawLogs); err != nil || string(trimmed) == "null" {
-		return "", fmt.Errorf("logs: expected an array")
-	}
-	for i, raw := range rawLogs {
-		if err := logobject.Validate(raw); err != nil {
-			return "", fmt.Errorf("logs[%d]: %w", i, err)
-		}
-	}
-	return wiremask.PruneMethod(MethodGetLogs, trimmed)
+	canonical, err := logobject.Encode(value)
+	return string(canonical), err
 }
 
 // validateLogsResponse is intentionally stricter than types.Log's JSON

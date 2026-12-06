@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -73,9 +74,9 @@ func TestDeepDiveMakesAnotherFullSampleAndNormalizesClusters(t *testing.T) {
 		t.Cleanup(node.Close)
 		value := "0xa"
 		if i == 1 {
-			value = "0xA"
+			value = `0x\u0061`
 		}
-		node.Return("eth_chainId", value)
+		node.ReturnRaw("eth_chainId", json.RawMessage(`"`+value+`"`))
 		cfg.Upstreams = append(cfg.Upstreams, config.Upstream{ID: value, Endpoint: node.URL()})
 	}
 	client, err := ethguard.Open(ethguard.Config{ChainID: cfg.ChainID, Upstreams: cfg.Upstreams})

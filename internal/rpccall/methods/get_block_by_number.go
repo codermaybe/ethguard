@@ -19,18 +19,17 @@ const MethodGetBlockByNumber = "eth_getBlockByNumber"
 // compatibility correction applies to this method.
 func getBlockByNumberSpec() MethodSpec {
 	return MethodSpec{
-		Method:                 MethodGetBlockByNumber,
-		Workload:               adjudication.WorkloadHeavy,
-		RequestFacts:           blockRequestFacts,
-		Resolver:               ResolverStrict,
-		Normalize:              normalizeBlockIdentity,
-		ProcessCanonical:       processBlockByNumber,
-		KeySource:              adjudication.RuleKeyCanonicalBytes,
-		CompareKind:            adjudication.RuleCompareMethodSpecific,
-		Reference:              ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{0}, HashMethod: MethodGetBlockByHash},
-		Pending:                PendingSpec{Mode: PendingObserve, Pos: 0},
-		Bind:                   bindReferenceBlock,
-		ObservationProjectorID: ProjectorBlock,
+		Method:           MethodGetBlockByNumber,
+		Workload:         adjudication.WorkloadHeavy,
+		RequestFacts:     blockRequestFacts,
+		Resolver:         ResolverStrict,
+		Normalize:        normalizeBlockIdentity,
+		ProcessCanonical: processBlockByNumber,
+		KeySource:        adjudication.RuleKeyCanonicalBytes,
+		CompareKind:      adjudication.RuleCompareMethodSpecific,
+		Reference:        ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{0}, HashMethod: MethodGetBlockByHash},
+		Pending:          PendingSpec{Mode: PendingObserve, Pos: 0},
+		Bind:             bindReferenceBlock,
 	}
 }
 

@@ -184,6 +184,7 @@ func clientHeadMemoryPolicies() (*runtime.CallMemoryPolicy, sub.HeadSubscription
 	policy.Duplex = runtime.DuplexMemoryPolicy{ReadLimit: 4096, MessageTimeout: 2 * time.Second, PendingMessages: 8, PendingBytes: 8192, ResidentBytes: 64 << 10}
 	for _, work := range []*runtime.Workset{&policy.Small, &policy.Dynamic, &policy.Heavy} {
 		work.Limits.ResponseLimit = 4096
+		work.Limits.MaxRetainedResponseBytes = 4096
 		work.Limits.IdentityResponseLimit = 512
 		work.Limits.ReferenceResponseLimit, work.Limits.DependencyResponseLimit = 4096, 4096
 	}
@@ -191,7 +192,7 @@ func clientHeadMemoryPolicies() (*runtime.CallMemoryPolicy, sub.HeadSubscription
 	policy.MaxCalls, policy.MaxWaiters, policy.WaitTimeout = 3, 2, time.Second
 	head := sub.HeadSubscriptionPolicy{MemoryBytes: 4 << 20, RetainedNodes: 16, MaxConcurrentRequests: 1, WireMessages: 4, WireBytes: 16384, MaxMessageBytes: 4096, RequestTimeout: 2 * time.Second}
 	// Two complete stream residents plus exactly one largest Head data round.
-	dataBytes := uint64(2<<20) + head.MaxMessageBytes*256 + 16384
+	dataBytes := clientWorksetAmount(policy.Heavy, 1) + head.MaxMessageBytes*256 + 16384
 	policy.CapacityBytes = policy.BaselineBytes + policy.Duplex.ResidentBytes + 2*head.MemoryBytes + dataBytes
 	return policy, head
 }
@@ -236,7 +237,7 @@ func TestMemorySubscriptionRealHeadSharesCallsAndClosesActualOwners(t *testing.T
 			}
 			t.Cleanup(func() { _ = second.Close() })
 			waitMemoryState(t, c, func(u runtime.CallMemoryUsage) bool { return u.Residents == 3 && u.Waiters == 1 })
-			if usage := c.runtime.CallMemoryUsage(); usage.ReservedBytes != 2<<20 || peer.subscribes.Load() != 1 {
+			if usage := c.runtime.CallMemoryUsage(); usage.ReservedBytes != clientWorksetAmount(policy.Small, 1) || peer.subscribes.Load() != 1 {
 				t.Fatalf("second setup bypassed ordinary A: usage=%+v subscribes=%d", usage, peer.subscribes.Load())
 			}
 			cancelOrdinary()

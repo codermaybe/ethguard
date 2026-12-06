@@ -1,8 +1,23 @@
 # 官方具体响应形态与原始附加字段
 
-状态：目标合同，2026-12-05，已完成双执行者交叉审核并进入实施。用户已确认语义与实施方向；本文和共享接口先于代码确定。基线提交为 9896c8e1。本文中的目标行为尚不能当作当前实现已通过验收的事实。
+状态：设计合同于2026-12-05冻结，2026-12-06完成实现与本地验收。实现基线为 `9896c8e1`，最初完整设计提交为 `1959b987`。最终冻结树的全仓普通、包内race及跨包race均单次通过，132个独立进程与66组输入/官方输出配对通过。具体收益、回退及边界见[本轮验收报告](../benchmarks/response-aggregation-2026-12-06/README.md)。本地保存，无推送或发布。
 
-本文负责官方响应形态、未知字段归属与交付、处理表示及其资源边界。工作集账本由 [内存保护合同](client-memory-budget.md) 负责；对象签名、承诺、请求绑定与方法门槛由 [方法合同](method-contracts.md) 负责；生成输入与勘误由 [类型生成合同](wire-codegen.md) 负责。实现完成后，这些文档中被本文取代的旧规则必须同步更新。
+本文负责官方响应形态、未知字段归属与交付、处理表示及资源边界。工作集账本由[内存保护合同](client-memory-budget.md)负责；对象签名、承诺、请求绑定与方法门槛由[方法合同](method-contracts.md)负责；生成输入与勘误由[类型生成合同](wire-codegen.md)负责。相关活动文档已同步，历史验收记录保留当时语境。
+
+## 0. 实现与验收状态（2026-12-06）
+
+本轮由主控负责规划、静审、文档和串行验收，两名执行者负责互斥范围的实现与测试修复。正式合同与验收证据保存在仓库中，不依赖临时handoff；按用户授权本地保存，不推送。
+
+设计理由已经确定：官方响应具有固定约束，按实际成功形态生成完整规则；外部字段没有统一语义，递归展开为map或逐叶适配会扩大内存和业务复杂度。因此只解释官方形态，对第一个未知key的整个value做原字节交付。用户只消费最终产物，不负责内部投票、存储或释放。完整规则以第1–10节为准，其他合同按文首链接分工。
+
+暂停时的两个实现缺口已补齐，并有独立红例与最终回归证据：
+
+1. 已注册官方结果的Forwarded路线在完整形态与方法检查成功后交付所选来源的原始未知字段，状态仍为Forwarded；选择、早停与候选共享政策保留。未注册形态不建立Extensions。`TestForwardedMemberSlotDeliversItsOwnExtensions`与公开路线回归覆盖该行为。
+2. read的`projectPhase`先清空resolver自带的`Decision.Extensions`，再根据实际完成且最终Supported的合格来源样本构建输出。失败、未注册形态、没有合格样本及处理许可失败都不能沿用注入数据；`TestResolverExtensionsCannotBypassFinalSourceQualification`覆盖这些出口。
+
+独立验收另修复成功DATA严格解码误用于revert信封的回归，保留原错误数据接受域与DataRaw。首轮测量发现typed嵌套union重复完整验证和物化大DATA，随后增加仅定位唯一候选的生成Route，严格分支构造仍保留；旧源分配红例、新源绿例、语义及独立所有权检查通过。外圈合成fixture按规范修正，历史provider原文未改。
+
+最终全仓普通与两种coverage的全仓race各12,293个通过事件、7个skip；默认/Anvil lint、vet/build、四资产新鲜度、specsync隔离候选、模块/依赖及Windows交叉检查通过。首轮曾有跨包race订阅包900秒超时并补验；最终新一轮使用1800秒包限时完整通过，原失败和补验仍保留。生成完成后的最终门禁与测量统一使用1858份冻结输入，摘要`039e254b6a28d3e7b6b5c754d141f5a923129b46221ac8a7fa3ea22415c5d468`，期间无漂移；最终文档另有逐文件证明。
 
 ## 1. 已采纳的决策
 
@@ -50,6 +65,8 @@
 - null：只有 schema 明确允许的 null 才成立；null、字段缺失、空对象和空数组保持不同状态。
 
 当前结果 schema 中不存在必须动态解释的字典或自由对象；请求中的 StateOverrides、AccountStorage 及开放请求对象仍需要原有能力。未来官方 schema 引入新的结果形态时，生成器必须显式支持或拒绝生成，不能自动退化为完整 map 树或静默丢字段。
+
+输入对象的成员顺序不构成形态条件。官方字段、未知字段和用于选择分支的 type 可以任意交错，type 也可以最后出现；不能假设供应商先返回官方字段或先给出分支标识。对相同成员和值，仅重排外层对象成员不得改变官方验证、分支选择、Core 或未知字段归属。未知 value 内部的成员顺序仍属于原始字节身份，按第4节处理；这与外层读取不依赖顺序是两个不同约束。
 
 ### 3.2 交易分支迁移示例
 
@@ -117,9 +134,11 @@ Path 按解码后的成员名生成并遵守 JSON Pointer 转义；同名 key �
 
 来源的官方解析、协议验证和请求/参考绑定均成功后，才能暂存未知样本。暂存不等于最终交付资格。
 
-最终资格由正式 Core 裁决及其支持来源确定。不能只排除 Unusable/Excluded 而保留 Dissent，不能把网络成功当作投票成功，也不能从一个 candidate 指针反推全部方法的资格。合法 Selected 路线不能仅因没有 Corroborated 状态被排除。
+最终资格由正式 Core 裁决及其支持来源确定。不能只排除 Unusable/Excluded 而保留 Dissent，不能把网络成功当作投票成功，也不能从一个 candidate 指针反推全部方法的资格。合法 Selected 或 Forwarded 路线不能仅因没有 Corroborated 状态被排除。已注册官方对象的单源仍须通过完整形态与方法检查，仅其实际所选支持源交付未知字段，状态保持 Forwarded；未注册形态不建立未知分类。
 
 主裁决失败时，即使诊断里保留某些候选支持者，也不交付未知字段。后续业务错误与主裁决是否形成需要分别表达，不用最终 error 是否为 nil 取代官方来源资格。
+
+`Decision.Extensions` 的唯一组装者是 read 最终交付阶段，resolver 只决定官方结果与来源支持关系。任何 resolver 预填的 Extensions 都不能成为信任依据，必须在统一出口拒绝或清空后重新构造；处理许可失败、主裁决失败、未注册形态、无合格样本也遵守这一规则。
 
 本合同不把 RPC 错误 envelope 自动改成未知字段集合。eth_call 的 execution/data 维度、RevertContext 和原始审计材料保持其既有方法职责。
 
@@ -135,7 +154,7 @@ Path 按解码后的成员名生成并遵守 JSON Pointer 转义；同名 key �
 
 完整 JSON 必须通过语法、重复键、正文大小及结构限制。即使非法内容位于未知子树，或官方字段出现在非法后缀之前，也不能得到部分成功结果。未知 value 不做业务解码不等于跳过语法与安全检查。
 
-沿用现有全局正文上限 32 MiB、嵌套深度 32、每对象 4096 个 key；方法和传输可以声明更小接收上限。新增统一的整文档 MaxValues=1<<20，根值及每个容器/标量各计一次，官方与未知内容使用同一规则。该数值是本轮设计上限，尚待边界及代表性负载验收，不是已经标定的性能保证。
+沿用现有全局正文上限 32 MiB、嵌套深度 32、每对象 4096 个 key；方法和传输可以声明更小接收上限。新增统一的整文档 MaxValues=1<<20，根值及每个容器/标量各计一次，官方与未知内容使用同一规则。该数值是本轮结构上限；恰好上限、超限、容器及未知子树计数、非法后缀优先级已通过边界回归，代表性负载证据见第10节。它不是生产容量或性能保证，生产标定仍单列。
 
 整份输入的结构统计不建立完整 token 索引或 map[string]any 树。语法错误与安全错误的既有优先级需要明确测试，不能让未检查的后缀逃逸。
 
@@ -180,17 +199,23 @@ total = N*perSource + 2*sizeof(ExtensionSet)
 
 固定 schema 在生成期解析、组合、校验并编译为具体形态。产物同时服务 typed 读取和官方/未知成员分类，禁止继续维护运行时的全分支白名单或供应商特例表。
 
+固定结构来自同一份有效 schema 的生成规则，不另建手写官方响应结构体作为第二套规范。这样新增字段或交易分支只沿明确的生成与验证链路演进；不能为了减少 map 分配而引入另一套需要人工同步的官方定义。未知字段继续按不透明原值处理，不因某个 L2 或供应商的使用频率而升级成专属类型。
+
 每个形态明确记录精确字段名、required、nullable、标量约束、嵌套对象/数组及组合条件。公共字段可以在生成期复用，但最终行为必须等价于完整具体形态；不能只记录一个没有类型条件的 key 集合。
 
 当前 schema 可以证明的互斥 kind、required singleton/type discriminator 可用于提前排除分支。匹配候选仍必须经过完整校验；一般 oneOf 匹配数量和 anyOf 合法分支语义不得被 type 猜测取代。生成期无法证明安全的投影/选择组合应显式报错或保留完整校验路径，不得静默使用第一分支。
 
 生成产物位于 internal/rpcschema/response，仅依赖底层 jsonsafe/codec，不依赖 ethapi。唯一生成中间模型提供：具体对象的精确字段固定槽 reader、标量约束 reader、完整 validator、union selector，以及字段遍历。ethapi 的私有 parser 复用这些 reader/selector 后构造公开类型，不迁移公开类型，也不向 ethapi 公开接口泄漏 internal 类型。
 
+生成的 `RouteX` 仅凭可证明互斥的 JSON kind、必需单值 discriminator 或非空数组首元素 kind 返回唯一可能分支，不证明输入有效。typed parser 仍须完整构造并检查该分支；无法证明唯一候选时使用完整 `SelectX`，保留 oneOf/anyOf 匹配与顺序语义。空数组不能用元素 kind 路由；首元素选择不能免除后续元素及数组约束检查。成功路径避免为外层 union、内层 union 和最终构造重复完整验证与物化大标量，失败路径可重做选择以保持原错误契约。
+
 对象 reader 区分公开 strict constructor 与供应商未知成员分离模式。后者只放宽未知成员处理，不放宽 required、null、标量、not 或分支约束；closed schema 的未知成员不写入官方投影。not.required 必须按完整原对象中精确解码 key 的出现情况检查，即使该 key 未列入 properties 也不能先删除再验证；大小写别名不会命中该 key。typed 输出、Core 投影和未知提取必须通过同一组形态一致性测试。
 
 fieldprojection 消费以下内部接口，不再自行加载 bundle 或判断分支：
 
 ```go
+HasResult(method string) bool
+ValidateResult(method string, value jsonsafe.Value) error
 WalkUnknown(method string, value jsonsafe.Value,
     visit func(pathSegments []string, value jsonsafe.Value) error) error
 MaxOfficialPrefixBytes(method string, maxIndexDigits int) (int, error)
@@ -211,6 +236,8 @@ ProjectHeader(value jsonsafe.Value) (json.RawMessage, error)
 ```
 
 投影使用同 reader/selector 完整验证当前官方形态，输出独立拥有的 JSON，仅保留该形态声明的字段，叶值保持原拼写，不做 hex Fold、不填缺失、不改变 null。它只是已验证的官方投影，方法绑定和协议验证仍由对象 owner 完成。owner 再调用 NewX、进行合法表示规范化并编码，第一阶段保留这次根构造。Header 子模型可用于 Header 检查，但完整 block 响应的未知字段必须从真实方法根识别，不能把 transactions 误列为 Header 的未知字段。
+
+生成新鲜度覆盖四份配套产物：`ethapi/types.gen.go`、`ethapi/types.audit.json`、`internal/rpcschema/response/readers.gen.go`、`internal/rpcschema/response/results.gen.go`。CI、发布检查及 specsync 候选快照必须一起生成、复制并比较；仅更新 types.gen.go 不算完成。audit 应关联三份生成 Go 文件，候选生成不得改活动工作区。固定结果若出现无法证明有界官方前缀的字典形态，生成期明确拒绝；不能为继续生成而静默降级。
 
 ### 6.2 先优化私有递归读取
 
@@ -260,6 +287,8 @@ receipt、transaction 先消除同一对象内部的编码/再解析，再接入
 
 | 场景 | 通过标准 |
 | --- | --- |
+| 合法单源 Forwarded 官方对象 | 所选源未知字段完整交付，状态不升级；失败、未注册及 RPC error 不贡献 |
+| resolver 注入 Extensions | 所有出口拒绝或清空注入内容，仅按最终合格样本构造 |
 | 单个赢家独有未知字段 | 原值和该来源正常交付，无额外 quorum |
 | 同 key 多个不同原值 | 所有实际赢家版本保留，不递归拼接 |
 | 同 key 完全相同原字节 | 一份 value，来源完整且无重复 |
@@ -275,6 +304,7 @@ receipt、transaction 先消除同一对象内部的编码/再解析，再接入
 | MaxValues 边界及密集小节点 | 在完整物化前执行限制，计数无溢出 |
 | 超旧扩展限额但在新声明范围内 | 完整交付，不沿用 16 KiB/64 KiB/64 条截断 |
 | 数组元素不同形态、嵌套未知成员 | 逐元素选择正确，路径不指向其他元素 |
+| 官方与未知成员交错、type 最后出现、外层成员重排 | 形态、Core 与未知归属不变；未知 value 内部原字节差异仍分别交付 |
 | 早停、取消、清理、晚到响应 | 截止后不追加字段，来源事实与健康收尾一致 |
 | 原响应释放及结果修改 | 输出仍有效；小字段不钉住大原文；快照彼此隔离 |
 | 无未知字段与不适用方法 | 不生成无用指纹，不混入 RPC 错误信封 |
@@ -289,6 +319,10 @@ receipt、transaction 先消除同一对象内部的编码/再解析，再接入
 以 9896c8e1 为实现基线，沿用已有公开调用的 5 MiB 完整区块、单源与三源测量。新增大未知字符串/对象、密集未知成员、同 Core 多种未知原文、多个不同官方候选、批量 receipt 及多调用重叠场景。分别测量单源处理、最终 typed 交付和完整公开调用。
 
 CPU、累计分配、存活堆峰值、HeapInuse、RSS、延迟与拒绝率分别报告。fixture 准备和 warmup 与调用测量分开；额外 profile 包含 setup 时必须标明。不得从 B/op 推导峰值，也不预先承诺固定倍数、生产 L2 吞吐或物理 RSS 上界。
+
+2026-12-06已完成22组场景/层/来源数组合、两版本各三次独立进程测量，66对输入与成功官方输出一致。5 MiB区块三源公开调用CPU中位数降低65.00%、累计分配降低34.87%、返回耗时降低66.52%；typed区块累计分配降低23.02%。原typed分配回升已由生成器修复，修复前测量完整保留。公开调用维持早停，实际观察支持源数允许不同，百分比不能当作严格等量来源工作的每源效率。
+
+大opaque公开场景累计分配仍有增加，overlap堆与GC live、RSS观测值也未统一降低。本轮HeapAlloc/HeapInuse及RSS为端点与定时采样最大值，GC live为最近完成GC的存活估计；短typed窗口采样不足，均不证明精确瞬时存活峰值改善。MaxMemoryBytes=0仅用于观测，未标定启用预算时的容量。完整CPU、分配、GC、heap/RSS、返回/总窗口耗时、结果及采样数见[性能与方法记录](../benchmarks/response-aggregation-2026-12-06/README.md)。
 
 验收先确认结构性目标：未知 value 不做业务解码或重编码；官方嵌套 parser 不逐层重复完整验证；可证明互斥的交易分支不再逐个完整解析；同 owner 的重复编码/解析往返被消除；必要所有权隔离和安全检查仍成立。量化收益以实际完整链路证据确认。
 

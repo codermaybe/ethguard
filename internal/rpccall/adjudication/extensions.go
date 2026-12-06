@@ -1,283 +1,252 @@
 package adjudication
 
 import (
-	"container/heap"
+	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"math"
 	"sort"
-	"strconv"
+	"strings"
+	"unsafe"
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// ExtensionClassifier supplies the method's standard-field boundary. Only
-// registered projectors implement it; the generic evaluator knows no fields.
-type ExtensionClassifier interface{ IsCorePath(string) bool }
-
-// ExtensionLimits bound retained diagnostics per source. These are internal
-// implementation parameters, never caller configuration.
-type ExtensionLimits struct{ Paths, PathBytes, ValueBytes, Bytes int }
-
-func DefaultExtensionLimits() ExtensionLimits {
-	return ExtensionLimits{Paths: 64, PathBytes: 1024, ValueBytes: 16 << 10, Bytes: 64 << 10}
-}
-
-type FieldObservationState uint8
-
-const (
-	FieldsUnknown FieldObservationState = iota
-	FieldsExcluded
-	FieldsComplete
-	FieldsTruncated
-)
-
-// FieldSample owns only bounded nonstandard leaves. Unknown and truncated
-// samples may supply a vote for any path they did not explicitly record.
-type FieldSample struct {
+// ExtensionSample owns the complete unknown members of one admitted source.
+// Its source is stored once. Only final Core supporters may be collected.
+type ExtensionSample struct {
 	Source rpc.SourceRef
-	State  FieldObservationState
-	Fields []rpc.FieldObservation
+	fields []extensionValue
 }
 
-// ExtractExtensions inspects one admitted result while its decode slot is
-// held. Traversal borrows the validated input and decodes only leaves that may
-// enter the bounded result. A max-heap keeps the first Paths+1 leaves in
-// escaped JSON Pointer byte order; sorting this
-// small set then applies the total-byte stopping rule. The extra leaf tells
-// whether the path limit truncated an otherwise complete observation.
-func ExtractExtensions(source rpc.SourceRef, raw json.RawMessage, classifier ExtensionClassifier, limits ExtensionLimits) (FieldSample, error) {
-	sample := FieldSample{Source: source, State: FieldsComplete}
-	if classifier == nil || limits.Paths <= 0 || limits.PathBytes <= 0 || limits.ValueBytes <= 0 || limits.Bytes <= 0 {
-		return sample, fmt.Errorf("invalid extension extraction limits or classifier")
+type extensionValue struct {
+	path  string
+	value json.RawMessage
+}
+
+// ExtensionWalker visits the first unknown member of each official subtree.
+// Paths contain decoded, unescaped segments including the unknown key. Both
+// arguments are borrowed for the callback. Unknown values are not descended.
+type ExtensionWalker func(jsonsafe.Value, func([]string, jsonsafe.Value) error) error
+
+type extensionMeasure struct{ entries, paths, values uint64 }
+
+func extensionAdd(a, b uint64) (uint64, error) {
+	if b > math.MaxUint64-a {
+		return 0, fmt.Errorf("extension size overflows: %w", rpc.ErrMemoryBudget)
 	}
-	value, err := jsonsafe.Parse(raw)
+	return a + b, nil
+}
+func extensionMul(a, b uint64) (uint64, error) {
+	if b != 0 && a > math.MaxUint64/b {
+		return 0, fmt.Errorf("extension size overflows: %w", rpc.ErrMemoryBudget)
+	}
+	return a * b, nil
+}
+
+func pointerSize(parts []string) (uint64, error) {
+	var size uint64
+	for _, part := range parts {
+		n, err := extensionAdd(uint64(len(part)), 1)
+		if err != nil {
+			return 0, err
+		}
+		for i := 0; i < len(part); i++ {
+			if part[i] == '~' || part[i] == '/' {
+				n, err = extensionAdd(n, 1)
+				if err != nil {
+					return 0, err
+				}
+			}
+		}
+		size, err = extensionAdd(size, n)
+		if err != nil {
+			return 0, err
+		}
+	}
+	return size, nil
+}
+
+func encodePointer(parts []string, size int) string {
+	var out strings.Builder
+	out.Grow(size)
+	for _, part := range parts {
+		out.WriteByte('/')
+		for i := 0; i < len(part); i++ {
+			switch part[i] {
+			case '~':
+				out.WriteString("~0")
+			case '/':
+				out.WriteString("~1")
+			default:
+				out.WriteByte(part[i])
+			}
+		}
+	}
+	return out.String()
+}
+
+func (m *extensionMeasure) add(parts []string, value jsonsafe.Value) (uint64, error) {
+	if len(parts) == 0 || value.Kind() == 0 {
+		return 0, fmt.Errorf("invalid generated unknown member: %w", rpc.ErrInvalidOutcome)
+	}
+	pathBytes, err := pointerSize(parts)
 	if err != nil {
-		return FieldSample{Source: source, State: FieldsExcluded}, err
+		return 0, err
 	}
-	selected := &extensionHeap{}
-	var visit func(string, jsonsafe.Value) error
-	visit = func(path string, value jsonsafe.Value) error {
-		children := false
-		child := func(token string, value jsonsafe.Value) error {
-			children = true
-			size, fits := fieldPointerBytes(path, token)
-			if !fits || size > uint64(limits.PathBytes) {
-				sample.State = FieldsTruncated
-				return nil
-			}
-			return visit(joinJSONPointer(path, token), value)
+	m.entries, err = extensionAdd(m.entries, 1)
+	if err != nil {
+		return 0, err
+	}
+	m.paths, err = extensionAdd(m.paths, pathBytes)
+	if err != nil {
+		return 0, err
+	}
+	m.values, err = extensionAdd(m.values, uint64(len(value.Raw())))
+	if err != nil {
+		return 0, err
+	}
+	return pathBytes, nil
+}
+
+// ExtractExtensions counts entries, escaped paths and value bytes before
+// allocating retained records. Every value owns its original token bytes.
+func ExtractExtensions(source rpc.SourceRef, value jsonsafe.Value, walk ExtensionWalker) (ExtensionSample, error) {
+	if source.ID == "" || walk == nil || value.Kind() == 0 {
+		return ExtensionSample{}, fmt.Errorf("invalid extension extraction input: %w", rpc.ErrInvalidOutcome)
+	}
+	var measured extensionMeasure
+	if err := walk(value, func(parts []string, child jsonsafe.Value) error { _, err := measured.add(parts, child); return err }); err != nil {
+		return ExtensionSample{}, err
+	}
+	if measured.entries > uint64(jsonsafe.MaxValues) || measured.paths > uint64(math.MaxInt) || measured.values > uint64(len(value.Raw())) || measured.entries > uint64(math.MaxInt)/uint64(unsafe.Sizeof(extensionValue{})) {
+		return ExtensionSample{}, fmt.Errorf("invalid generated extension measure: %w", rpc.ErrInvalidOutcome)
+	}
+	sample := ExtensionSample{Source: source}
+	if measured.entries == 0 {
+		return sample, nil
+	}
+	sample.fields = make([]extensionValue, int(measured.entries))
+	var copied extensionMeasure
+	err := walk(value, func(parts []string, child jsonsafe.Value) error {
+		pathBytes, err := copied.add(parts, child)
+		if err != nil {
+			return err
 		}
-		switch value.Kind() {
-		case '{':
-			if err := value.Members(child); err != nil {
-				return err
-			}
-		case '[':
-			if err := value.Elements(func(index int, item jsonsafe.Value) error {
-				return child(strconv.Itoa(index), item)
-			}); err != nil {
-				return err
-			}
+		if copied.entries > measured.entries || copied.paths > measured.paths || copied.values > measured.values {
+			return fmt.Errorf("generated extension walk changed: %w", rpc.ErrInvalidOutcome)
 		}
-		if children || classifier.IsCorePath(path) {
-			return nil
-		}
-		// A full heap already proves truncation. A later path cannot enter
-		// the retained prefix, so neither its string nor encoding is needed.
-		if selected.Len() > limits.Paths && path >= (*selected)[0].Path {
-			return nil
-		}
-		if fieldValueMinimumBytes(value) > uint64(limits.ValueBytes) {
-			sample.State = FieldsTruncated
-			return nil
-		}
-		leaf := decodeFieldLeaf(value)
-		size, fits := fieldValueBytes(leaf)
-		if !fits || size > uint64(limits.ValueBytes) {
-			sample.State = FieldsTruncated
-			return nil
-		}
-		field := rpc.FieldObservation{Path: path, Value: mustMarshal(leaf)}
-		if selected.Len() <= limits.Paths {
-			heap.Push(selected, field)
-		} else {
-			heap.Pop(selected)
-			heap.Push(selected, field)
-		}
+		raw := make(json.RawMessage, len(child.Raw()))
+		copy(raw, child.Raw())
+		sample.fields[copied.entries-1] = extensionValue{path: encodePointer(parts, int(pathBytes)), value: raw}
 		return nil
+	})
+	if err != nil {
+		return ExtensionSample{}, err
 	}
-	if err := visit("", value); err != nil {
-		return FieldSample{Source: source, State: FieldsExcluded}, err
-	}
-	sort.Slice(*selected, func(i, j int) bool { return (*selected)[i].Path < (*selected)[j].Path })
-	used, count := 0, 0
-	for _, field := range *selected {
-		// The retained-data allowance includes field/source metadata and
-		// byte capacity. Decode and allocator overhead belong to the work
-		// reservation, not this diagnostic retention allowance.
-		charge := len(field.Path) + cap(field.Value) + 128
-		if count >= limits.Paths || charge > limits.Bytes-used {
-			sample.State = FieldsTruncated
-			break
-		}
-		used += charge
-		count++
-	}
-	// Allocate the final field slice once. Append growth must not retain
-	// spare field slots outside the explicit retention allowance.
-	if count > 0 {
-		sample.Fields = make([]rpc.FieldObservation, count)
-		for i := range sample.Fields {
-			field := (*selected)[i]
-			field.Sources = []rpc.SourceRef{source}
-			sample.Fields[i] = field
-		}
+	if copied != measured {
+		return ExtensionSample{}, fmt.Errorf("generated extension walk changed: %w", rpc.ErrInvalidOutcome)
 	}
 	return sample, nil
 }
 
-type extensionHeap []rpc.FieldObservation
-
-func (h extensionHeap) Len() int { return len(h) }
-
-func (h extensionHeap) Less(i, j int) bool { return h[i].Path > h[j].Path }
-
-func (h extensionHeap) Swap(i, j int) { h[i], h[j] = h[j], h[i] }
-
-func (h *extensionHeap) Push(v any) { *h = append(*h, v.(rpc.FieldObservation)) }
-
-func (h *extensionHeap) Pop() any {
-	old := *h
-	n := len(old) - 1
-	v := old[n]
-	old[n] = rpc.FieldObservation{}
-	*h = old[:n]
-	return v
+type extensionRef struct {
+	sample int
+	field  int
+	digest [sha256.Size]byte
 }
 
-// EvaluateExtensions merges bounded source samples using the frozen basis.
-// Eligible dissenters may vote. Missing observations never lower Required.
-// T(p) includes only unknown/truncated members without an explicit p vote.
-func EvaluateExtensions(samples []FieldSample, basis Basis) (Evaluation, error) {
-	result := Evaluation{}
-	if basis.Required() <= 0 {
-		return result, fmt.Errorf("invalid extension support threshold")
-	}
-	members := make(map[string]rpc.SourceRef, len(basis.Members))
-	for _, member := range basis.Members {
-		if member.ID == "" {
-			return result, fmt.Errorf("extension member has no identity")
+// CollectExtensions consumes only actual final Core supporters, without voting.
+// Equal path/length/digest still requires full byte equality. Value ownership
+// transfers from immutable samples; Clone provides delivery isolation.
+func CollectExtensions(samples []ExtensionSample) (rpc.ExtensionSet, error) {
+	return collectExtensions(samples, sha256.Sum256)
+}
+
+func collectExtensions(samples []ExtensionSample, digest func([]byte) [sha256.Size]byte) (rpc.ExtensionSet, error) {
+	var count uint64
+	for i, sample := range samples {
+		if sample.Source.ID == "" {
+			return rpc.ExtensionSet{}, fmt.Errorf("extension source has no identity: %w", rpc.ErrInvalidOutcome)
 		}
-		if _, exists := members[member.ID]; exists {
-			return result, fmt.Errorf("duplicate extension member %q", member.ID)
-		}
-		members[member.ID] = member
-	}
-	recorded := make(map[string]FieldSample, len(samples))
-	groups := make(map[string]map[string]*fieldCandidate)
-	for _, sample := range samples {
-		member, ok := members[sample.Source.ID]
-		if !ok || member != sample.Source {
-			return result, fmt.Errorf("extension sample changed frozen member")
-		}
-		if _, exists := recorded[sample.Source.ID]; exists {
-			return result, fmt.Errorf("duplicate extension sample")
-		}
-		if sample.State > FieldsTruncated {
-			return result, fmt.Errorf("invalid extension observation state")
-		}
-		if (sample.State == FieldsExcluded || sample.State == FieldsUnknown) && len(sample.Fields) != 0 {
-			return result, fmt.Errorf("unobserved source has extension fields")
-		}
-		recorded[sample.Source.ID] = sample
-		paths := make(map[string]bool, len(sample.Fields))
-		for _, field := range sample.Fields {
-			if paths[field.Path] {
-				return result, fmt.Errorf("duplicate source extension path")
+		for _, previous := range samples[:i] {
+			if previous.Source.ID == sample.Source.ID {
+				return rpc.ExtensionSet{}, fmt.Errorf("duplicate extension source: %w", rpc.ErrInvalidOutcome)
 			}
-			paths[field.Path] = true
-			byValue := groups[field.Path]
-			if byValue == nil {
-				byValue = make(map[string]*fieldCandidate)
-				groups[field.Path] = byValue
-			}
-			key := string(field.Value)
-			candidate := byValue[key]
-			if candidate == nil {
-				candidate = &fieldCandidate{value: field.Value}
-				byValue[key] = candidate
-			}
-			candidate.sources = append(candidate.sources, sample.Source)
+		}
+		var err error
+		count, err = extensionAdd(count, uint64(len(sample.fields)))
+		if err != nil {
+			return rpc.ExtensionSet{}, err
 		}
 	}
-	for _, member := range basis.Members {
-		sample, exists := recorded[member.ID]
-		if !exists || sample.State == FieldsUnknown || sample.State == FieldsTruncated {
-			result.Diagnostics.Incomplete = true
+	maxEntry := max(uint64(unsafe.Sizeof(extensionRef{})), uint64(unsafe.Sizeof(rpc.ExtensionField{})), uint64(unsafe.Sizeof(rpc.SourceRef{})))
+	if count > uint64(math.MaxInt)/maxEntry {
+		return rpc.ExtensionSet{}, fmt.Errorf("extension records exceed addressable memory: %w", rpc.ErrMemoryBudget)
+	}
+	if count == 0 {
+		return rpc.ExtensionSet{}, nil
+	}
+	refs := make([]extensionRef, int(count))
+	pos := 0
+	for i, sample := range samples {
+		for j, field := range sample.fields {
+			refs[pos] = extensionRef{sample: i, field: j, digest: digest(field.value)}
+			pos++
 		}
 	}
-	for path, byValue := range groups {
-		unknown := 0
-		for _, member := range basis.Members {
-			sample, exists := recorded[member.ID]
-			if exists && sample.State != FieldsUnknown && sample.State != FieldsTruncated {
-				continue
-			}
-			explicit := false
-			for _, field := range sample.Fields {
-				if field.Path == path {
-					explicit = true
-					break
-				}
-			}
-			if !explicit {
-				unknown++
-			}
+	fieldOf := func(ref extensionRef) extensionValue { return samples[ref.sample].fields[ref.field] }
+	sort.Slice(refs, func(i, j int) bool {
+		a, b := refs[i], refs[j]
+		x, y := fieldOf(a), fieldOf(b)
+		if x.path != y.path {
+			return x.path < y.path
 		}
-		var winner *fieldCandidate
-		qualifying := 0
-		for _, candidate := range byValue {
-			if len(candidate.sources) >= basis.Required() {
-				winner = candidate
-				qualifying++
-			}
+		if len(x.value) != len(y.value) {
+			return len(x.value) < len(y.value)
 		}
-		accepted := qualifying == 1
-		if accepted && unknown > 0 {
-			accepted = basis.Corroboration.Mode != rpc.CorroborationUnanimity
-			second := 0
-			for _, candidate := range byValue {
-				if candidate != winner && len(candidate.sources) > second {
-					second = len(candidate.sources)
-				}
-			}
-			accepted = accepted && second+unknown < basis.Required()
+		if n := bytes.Compare(a.digest[:], b.digest[:]); n != 0 {
+			return n < 0
 		}
-		var conflicts []rpc.FieldObservation
-		for _, candidate := range byValue {
-			sortSourceRefs(candidate.sources)
-			field := rpc.FieldObservation{Path: path, Value: candidate.value, Sources: candidate.sources}
-			switch {
-			case accepted && candidate == winner:
-				result.Accepted = append(result.Accepted, field)
-			case qualifying > 1 && len(candidate.sources) >= basis.Required():
-				conflicts = append(conflicts, field)
-			default:
-				// Below-quorum observations remain residual evidence. Distinct
-				// spellings alone do not turn them into qualified conflicts.
-				result.Diagnostics.Residuals = append(result.Diagnostics.Residuals, field)
-			}
+		if n := bytes.Compare(x.value, y.value); n != 0 {
+			return n < 0
 		}
-		if len(conflicts) > 0 {
-			sortFieldObservations(conflicts)
-			result.Diagnostics.Conflicts = append(result.Diagnostics.Conflicts, rpc.ConflictField{Path: path, Values: conflicts})
+		sa, sb := samples[a.sample].Source, samples[b.sample].Source
+		if sa.Name != sb.Name {
+			return sa.Name < sb.Name
 		}
-	}
-	sortFieldObservations(result.Accepted)
-	sortFieldObservations(result.Diagnostics.Residuals)
-	sort.Slice(result.Diagnostics.Conflicts, func(i, j int) bool {
-		return result.Diagnostics.Conflicts[i].Path < result.Diagnostics.Conflicts[j].Path
+		if sa.URL != sb.URL {
+			return sa.URL < sb.URL
+		}
+		return sa.ID < sb.ID
 	})
-	return result, nil
+	same := func(a, b extensionRef) bool {
+		x, y := fieldOf(a), fieldOf(b)
+		return x.path == y.path && len(x.value) == len(y.value) && a.digest == b.digest && bytes.Equal(x.value, y.value)
+	}
+	groups := 1
+	for i := 1; i < len(refs); i++ {
+		if !same(refs[i-1], refs[i]) {
+			groups++
+		}
+	}
+	out := rpc.ExtensionSet{Fields: make([]rpc.ExtensionField, groups)}
+	sources := make([]rpc.SourceRef, len(refs))
+	group := 0
+	for start := 0; start < len(refs); {
+		end := start + 1
+		for end < len(refs) && same(refs[start], refs[end]) {
+			end++
+		}
+		field := fieldOf(refs[start])
+		for i := start; i < end; i++ {
+			sources[i] = samples[refs[i].sample].Source
+		}
+		out.Fields[group] = rpc.ExtensionField{Path: field.path, Value: field.value, Sources: sources[start:end:end]}
+		group++
+		start = end
+	}
+	return out, nil
 }

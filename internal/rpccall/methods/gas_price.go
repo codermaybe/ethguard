@@ -3,7 +3,6 @@ package methods
 import (
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 )
 
 // MethodGasPrice is the JSON-RPC method spelling this file owns: the node's
@@ -18,8 +17,8 @@ func gasPriceSpec() MethodSpec {
 		Method:      MethodGasPrice,
 		Workload:    adjudication.WorkloadSmall,
 		Resolver:    ResolverMedian,
-		Normalize:   standardQuantityResult(ethapi.NewGasPriceResult, codec.FoldWireHexCase),
-		Encode:      standardQuantityEncoding(ethapi.NewGasPriceResult, codec.FoldWireHexCase),
+		Normalize:   standardQuantityResult(ethapi.NewGasPriceResult),
+		Encode:      standardQuantityEncoding(ethapi.NewGasPriceResult),
 		CompareKind: adjudication.RuleCompareQuantity,
 	}
 }

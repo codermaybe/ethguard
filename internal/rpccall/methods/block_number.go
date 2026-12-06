@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -26,8 +25,8 @@ func blockNumberSpec() MethodSpec {
 			return json.Marshal(fmt.Sprintf("0x%x", ref.Height))
 		},
 		Resolver:    ResolverStrict,
-		Normalize:   standardQuantityResult(ethapi.NewBlockNumberResult, codec.FoldWireHexCase),
-		Encode:      standardQuantityEncoding(ethapi.NewBlockNumberResult, codec.FoldWireHexCase),
+		Normalize:   standardQuantityResult(ethapi.NewBlockNumberResult),
+		Encode:      standardQuantityEncoding(ethapi.NewBlockNumberResult),
 		CompareKind: adjudication.RuleCompareQuantity,
 	}
 }

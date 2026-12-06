@@ -6,9 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
-	"strings"
 
+	"github.com/codermaybe/ethguard/ethapi"
 	blockobject "github.com/codermaybe/ethguard/internal/ethobject/block"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
@@ -57,29 +58,44 @@ func isTrueParam(value any) bool {
 // their encoding and admission paths. Both production block specs compare
 // and deliver the values produced by their CanonicalProcessor.
 //
-// The identity is "<decimal number>|<lowercase hash>". Parsing the height
-// numerically makes equivalent hexadecimal spellings (for example 0x010f and
-// 0x10f) agree. The height is a uint64-shaped quantity, so the shared
-// wire-quantity primitive owns the spelling contract.
+// The identity is "<decimal number>|<hash>". Exact official keys and generated
+// scalar validation apply before constructing the identity.
 func normalizeBlockIdentity(value json.RawMessage) (string, error) {
-	if string(value) == "null" {
-		return "null", nil
-	}
-	var head struct {
-		Number string `json:"number"`
-		Hash   string `json:"hash"`
-	}
-	if err := json.Unmarshal(value, &head); err != nil {
+	view, err := jsonsafe.Parse(value)
+	if err != nil {
 		return "", err
 	}
-	if head.Number == "" || len(head.Hash) < 3 {
+	if view.Kind() == 'n' {
+		return "null", nil
+	}
+	var number, hash json.RawMessage
+	if err := view.Members(func(name string, child jsonsafe.Value) error {
+		switch name {
+		case "number":
+			number = child.Raw()
+		case "hash":
+			hash = child.Raw()
+		}
+		return nil
+	}); err != nil {
+		return "", err
+	}
+	if number == nil || hash == nil {
 		return "", fmt.Errorf("block head: missing number or hash")
 	}
-	height, err := rpc.ParseHexQuantity(head.Number)
+	height, err := ethapi.NewQuantity64(number)
 	if err != nil {
 		return "", fmt.Errorf("block head: %w", err)
 	}
-	return strconv.FormatUint(height, 10) + "|" + strings.ToLower(head.Hash), nil
+	declaredHash, err := ethapi.NewHash(hash)
+	if err != nil {
+		return "", fmt.Errorf("block head: %w", err)
+	}
+	n, err := strconv.ParseUint(string(height)[2:], 16, 64)
+	if err != nil {
+		return "", fmt.Errorf("block head: %w", err)
+	}
+	return strconv.FormatUint(n, 10) + "|" + string(declaredHash), nil
 }
 
 // blockRequestFacts covers the header and uncle lookups needed to bind a full

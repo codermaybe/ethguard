@@ -125,11 +125,11 @@ func TestAdapterMemoryExactCapacityFastClassAndCheckedOverflow(t *testing.T) {
 	}
 }
 
-func TestAdapterMemoryFullDiagnosticsUsesCompleteBaseTwice(t *testing.T) {
+func TestAdapterMemoryExtensionsUsesCompleteBaseTwice(t *testing.T) {
 	p := workloadMemoryPolicy()
 	plain, _ := worksetBytes(p.Heavy, 2)
 	ordinary, _ := adapterCallBytes(plain, p.Heavy.Limits, methods.MethodGetBlockByHash, AdapterHeader)
-	p.Heavy.Limits.FieldAggregation = fullMemoryLimits()
+	p.Heavy.Limits.MaxRetainedResponseBytes *= 2
 	full, err := worksetBytes(p.Heavy, 2)
 	if err != nil {
 		t.Fatal(err)

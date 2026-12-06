@@ -1,0 +1,50 @@
+{
+  "reference": "full-race-local-inputs.json",
+  "reference_manifest_sha256": "039e254b6a28d3e7b6b5c754d141f5a923129b46221ac8a7fa3ea22415c5d468",
+  "non_document_inputs_unchanged": true,
+  "protected_files_unchanged": {
+    "scripts/measure-memory.py": "ef68e0b2a43d6996f8a1c9587b78e4a09507d40d47ddbde39ff6eddc6642cdaf",
+    "internal/verification/memorybench/adapter_test.go": "32e33ec8934153a5abbb8b656657fe95fa7cb8d1afcaf5e37ff8c3b7c77ac6a7",
+    "internal/verification/memorybench/fixtures_test.go": "5858835220270c5c2b3f6d33ddb8c0508068cdc61e37ded1d9571a06961a0e69",
+    "internal/verification/memorybench/large_test.go": "f1911360b9c0383680959ce39ef008aef85458d3cc79956296c0c2ccf5adf26a",
+    "internal/verification/memorybench/methods_test.go": "52e719b56f343e2234d792f6f316f4648f69c58981212745b829afc04de084ec"
+  },
+  "allowed_post_verification_docs": {
+    "docs/design/client-memory-budget.md": {
+      "before": "7c080cac3167b10cfd92e3f9aeb6f8e7188ab7951f764984de270db7ce9cef34",
+      "after": "e42e54763bc69dec85e288ef9a2f3d632ff03222e2deb224f5dcf9311516a9b5"
+    },
+    "docs/design/project-roadmap.md": {
+      "before": "5e222716890bdab9c445b176cb2987a2cf2ad7de4de87f2bd105575e0fb1fc2b",
+      "after": "fab4e1359c5613069766b793392f837ce763d25ddee7fcd829c924c49f32e49f"
+    },
+    "docs/design/response-aggregation.md": {
+      "before": "27ae9cd012d41aac30c1f855df384c2181754c2429603a2968a8d5cce6514bba",
+      "after": "77d86e934e226544b3c3a47cb432e73238d2ee13079dc09229ac8f6782e6f67f"
+    },
+    "docs/design/wire-codegen.md": {
+      "before": "1a53b594746d98de266f39d29a2c7b8afdc0f6f861ef2d6472c1be8e6ae0ca05",
+      "after": "221094fb76c0fe8862ed1a95d1400b8ad8a7d34b0705b7c8e475f7f2b5e68e3a"
+    }
+  },
+  "new_evidence_files": [
+    "docs/benchmarks/response-aggregation-2026-12-06/README.md",
+    "docs/benchmarks/response-aggregation-2026-12-06/SHA256SUMS",
+    "docs/benchmarks/response-aggregation-2026-12-06/acceptance-evidence.tar.xz",
+    "docs/benchmarks/response-aggregation-2026-12-06/acceptance-summary.json",
+    "docs/benchmarks/response-aggregation-2026-12-06/archive-integrity.json",
+    "docs/benchmarks/response-aggregation-2026-12-06/before-typed-fix-acceptance-summary.json",
+    "docs/benchmarks/response-aggregation-2026-12-06/before-typed-fix-measurement-summary.json",
+    "docs/benchmarks/response-aggregation-2026-12-06/invariant-matrix.json",
+    "docs/benchmarks/response-aggregation-2026-12-06/measurement-build-inputs.json",
+    "docs/benchmarks/response-aggregation-2026-12-06/measurement-current-source-inputs.json",
+    "docs/benchmarks/response-aggregation-2026-12-06/measurement-summary.json",
+    "docs/benchmarks/response-aggregation-2026-12-06/measurements.tar.gz",
+    "docs/benchmarks/response-aggregation-2026-12-06/post-verification-docs.json",
+    "docs/benchmarks/response-aggregation-2026-12-06/review-disposition.json"
+  ],
+  "notes": [
+    "Evidence manifest and SHA256SUMS are generated after this comparison and exclude themselves from recursive digests.",
+    "No production, test, fixture, module, workflow, or script input changed after frozen acceptance."
+  ]
+}

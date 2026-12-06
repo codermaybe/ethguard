@@ -2,8 +2,9 @@ package feehistory
 
 import (
 	"bytes"
+	"errors"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"runtime"
-	"strings"
 	"testing"
 
 	"github.com/codermaybe/ethguard/rpc"
@@ -23,7 +24,7 @@ func TestResponseDimensionsAndLeavesRejectBeforeMaterialization(t *testing.T) {
 		{"base leaves", `{"oldestBlock":"0x1","baseFeePerGas":` + string(nulls) + `,"gasUsedRatio":` + string(zeros) + `}`, false},
 		{"reward leaves", base + `,"reward":[` + string(nulls) + `]}`, false},
 		{"request count", `{"oldestBlock":"0x1","baseFeePerGas":[],"gasUsedRatio":` + string(zeros) + `}`, true},
-		{"selected reward alias", base + `,"reward":[["0x3"]],"Reward":[` + string(nulls) + `]}`, true},
+		{"unknown alias still counts toward structure limit", base + `,"reward":[["0x3"]],"Reward":[` + string(nulls) + `]}`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := []byte(tc.raw)
@@ -40,8 +41,8 @@ func TestResponseDimensionsAndLeavesRejectBeforeMaterialization(t *testing.T) {
 			if err == nil {
 				t.Fatal("invalid response accepted")
 			}
-			if tc.name == "selected reward alias" && !strings.Contains(err.Error(), "requested percentiles") {
-				t.Fatalf("selected alias decoded before dimension refusal: %v", err)
+			if tc.name == "unknown alias still counts toward structure limit" && !errors.Is(err, jsonsafe.ErrTooManyValues) {
+				t.Fatalf("unknown subtree bypassed whole-document value bound: %v", err)
 			}
 			if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 4<<20 {
 				t.Fatalf("refusal allocated %d bytes", allocated)

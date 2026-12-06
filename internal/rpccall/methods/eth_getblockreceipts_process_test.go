@@ -39,7 +39,7 @@ func TestBlockReceiptsProcessingDelivery(t *testing.T) {
 	spec := getBlockReceiptsSpec()
 	for _, raw := range []json.RawMessage{
 		json.RawMessage(`null`), json.RawMessage(`[]`), receiptArray(t, receipt),
-		receiptArray(t, reorderReceipt(t, receipt), foldReceiptHex(t, receipt)),
+		receiptArray(t, reorderReceipt(t, receipt), receiptAddressVariant(t, receipt)),
 		receiptArray(t, injectReceiptField(t, receipt, "vendor", `{"fee":"0x1"}`)),
 	} {
 		want, err := receiptobj.EncodeBlock(raw)

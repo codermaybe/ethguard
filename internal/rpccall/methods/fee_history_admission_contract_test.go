@@ -183,53 +183,26 @@ func TestFeeHistoryAdmissionChecksDimensionsBeforeModel(t *testing.T) {
 	}
 }
 
-func TestFeeHistorySelectedRewardAliasCannotBypassRequestWidth(t *testing.T) {
-	// The old chain checked only the exact reward key, then encoded the final
-	// case-insensitive alias. A provider could substitute an unrelated matrix
-	// after passing the request bound. The selected matrix now also has to fit
-	// before any model is built; this intentionally tightens those inputs.
-	head := `{"oldestBlock":"0x1","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[0.5]`
-	for _, test := range []struct {
-		name        string
-		percentiles []float64
-		fields      string
-		width       int
-	}{
-		{"wider alias", []float64{10}, `,"reward":[["0x3"]],"Reward":[["0x3","0x4"]]}`, 2},
-		{"narrower alias", []float64{10, 50}, `,"reward":[["0x3","0x4"]],"Reward":[["0x3"]]}`, 1},
-		{"alias-only unrequested samples", nil, `,"Reward":[["0x3"]]}`, 1},
-		{"null exact key then unrequested samples", nil, `,"reward":null,"Reward":[["0x3"]]}`, 1},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			req := rpc.Request{Method: MethodFeeHistory, Params: []any{1, "latest", test.percentiles}}
-			input := json.RawMessage(head + test.fields)
-			before := bytes.Clone(input)
-			legacy, err := admitFeeHistoryViaNormalizedKey(context.Background(), req, input, nil)
-			if err != nil || len(legacy) == 0 {
-				t.Fatalf("old chain must demonstrate the alias bypass: %s, %v", legacy, err)
-			}
-			result, err := processFeeHistory(context.Background(), req, input, nil)
-			want := fmt.Sprintf("reward row 0 width %d does not match the %d requested percentiles", test.width, len(test.percentiles))
-			if !errors.Is(err, rpc.ErrMalformedResponse) || !bytes.Contains([]byte(err.Error()), []byte(want)) {
-				t.Fatalf("admission error = %v; want malformed response containing %q", err, want)
-			}
-			if result.Value() != nil || result.Evidence() != nil {
-				t.Fatal("rejected alias retained a canonical result or dependency evidence")
-			}
-			if !bytes.Equal(input, before) {
-				t.Fatal("admission rewrote response input")
-			}
-		})
+func TestFeeHistoryUnknownAliasCannotChangeOfficialReward(t *testing.T) {
+	base := json.RawMessage(`{"oldestBlock":"0x1","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[0.5],"reward":[["0x3"]]}`)
+	req := rpc.Request{Method: MethodFeeHistory, Params: []any{1, "latest", []float64{10}}}
+	want, err := processFeeHistory(t.Context(), req, base, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, extra := range []string{`[["0x3","0x4"]]`, `null`, `{"debug":true}`} {
+		raw := injectField(t, base, "Reward", extra)
+		got, err := processFeeHistory(t.Context(), req, raw, nil)
+		if err != nil || !bytes.Equal(got.Value(), want.Value()) {
+			t.Fatal("unknown alias changed official result", err)
+		}
+	}
+	invalid := injectField(t, base, "reward", `null`)
+	if _, err := processFeeHistory(t.Context(), req, invalid, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
+		t.Fatal("nonnullable official reward accepted", err)
 	}
 }
 
-// validateFeeHistoryRewardWidth binds the response's reward rows to the
-// request's percentile list. The official result derives every sample from
-// the requested block percentiles, and geth emits rows of exactly that
-// width when percentiles are requested and omits the reward member entirely
-// when none are (omitempty on a nil slice). The request-blind normalize
-// pass can only enforce row-width uniformity; a fleet that is uniformly
-// wrong in the same way must not cluster into Corroborated.
 func validateFeeHistoryRewardWidth(req rpc.Request, value json.RawMessage) error {
 	percentiles, err := requestPercentiles(req.Params[2])
 	if err != nil {

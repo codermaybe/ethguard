@@ -18,9 +18,7 @@ func TestPrepareCanonicalizesTypedSignatureBytes(t *testing.T) {
 			fields := officialTransactionFields(t, kind)
 			for _, spelling := range []struct{ input, want string }{
 				{`"0x00"`, `"0x0"`},
-				{`"0X00"`, `"0x0"`},
 				{`"0x0f"`, `"0xf"`},
-				{`"0X0F"`, `"0xf"`},
 			} {
 				t.Run(spelling.input, func(t *testing.T) {
 					// Prepare owns schema representation, before signature integrity.
@@ -69,10 +67,10 @@ func TestPrepareCanonicalizesSetCodeAuthorizationParity(t *testing.T) {
 		t.Fatal("set-code fixture has no authorizations")
 	}
 	for _, spelling := range []struct{ input, want string }{
-		{`"0X00"`, `"0x0"`},
-		{`"0X01"`, `"0x1"`},
-		{`"0X0F"`, `"0xf"`},
-		{`"0x000"`, ""},
+		{`"0x00"`, `"0x0"`},
+		{`"0x01"`, `"0x1"`},
+		{`"0x0f"`, `"0xf"`},
+		{`"0x000"`, ""}, {`"0X00"`, ""}, {`"0x0F"`, ""},
 	} {
 		t.Run(spelling.input, func(t *testing.T) {
 			for _, authorization := range authorizations {
@@ -109,7 +107,7 @@ func TestPrepareCanonicalizesSetCodeAuthorizationParity(t *testing.T) {
 	}
 }
 
-func TestPrepareLeavesCrossBranchSignatureBytesAsOpenValues(t *testing.T) {
+func TestPrepareExcludesCrossBranchFieldsFromCanonicalResult(t *testing.T) {
 	for _, kind := range []string{"0x0", "0x1", "0x2", "0x3"} {
 		t.Run(kind, func(t *testing.T) {
 			fields := officialTransactionFields(t, kind)
@@ -130,42 +128,41 @@ func TestPrepareLeavesCrossBranchSignatureBytesAsOpenValues(t *testing.T) {
 			if err := json.Unmarshal(candidate.Canonical(), &canonical); err != nil {
 				t.Fatal(err)
 			}
-			if got, want := string(canonical["authorizationList"]), `[{"nonce":9007199254740993,"yParity":"0x00"}]`; got != want {
-				t.Fatalf("cross-branch authorization changed: %s, want %s", got, want)
+			if _, exists := canonical["authorizationList"]; exists {
+				t.Fatal("cross-branch authorization entered official result")
 			}
-			if kind == "0x0" && string(canonical["yParity"]) != `"0x00"` {
-				t.Fatalf("legacy extra yParity was shortened: %s", canonical["yParity"])
-			}
-			if kind != "0x3" {
-				const want = `{"hex":"0xab","n":9007199254740993,"text":"keep \u003c\u003e\u0026"}`
-				if string(canonical["maxFeePerBlobGas"]) != want {
-					t.Fatalf("open value lost spelling or number fidelity: %s, want %s", canonical["maxFeePerBlobGas"], want)
+			if kind == "0x0" {
+				if _, exists := canonical["yParity"]; exists {
+					t.Fatal("legacy extra yParity entered official result")
 				}
 			}
+			if kind != "0x3" {
+				if _, exists := canonical["maxFeePerBlobGas"]; exists {
+					t.Fatal("cross-branch blob fee entered official result")
+				}
+			}
+
 		})
 	}
 }
 
-func TestPrepareRejectsProjectionExpansionBeforeSchema(t *testing.T) {
+func TestPrepareDoesNotExpandUnknownValueIntoCanonicalResult(t *testing.T) {
 	fields := recordedMainnetTransaction(t)
-	// The raw string fits the safety bound; json.Marshal in the comparison
-	// mask escapes each '<' to six bytes before generated schema parsing.
 	fields["maxFeePerBlobGas"] = json.RawMessage(`"` + strings.Repeat("<", int(jsonsafe.MaxBodyBytes/6)+1) + `"`)
 	for _, kind := range []string{"0x2", "0x7f"} {
-		t.Run(kind, func(t *testing.T) {
-			fields["type"] = json.RawMessage(`"` + kind + `"`)
-			raw := marshalRepresentation(t, fields)
-			if err := jsonsafe.Validate(raw); err != nil {
-				t.Fatalf("fixture must pass the initial safety gate: %v", err)
+		fields["type"] = json.RawMessage(`"` + kind + `"`)
+		raw := marshalRepresentation(t, fields)
+		if err := jsonsafe.Validate(raw); err != nil {
+			t.Fatal(err)
+		}
+		candidate, err := Prepare(raw)
+		if kind == "0x2" {
+			if err != nil || len(candidate.Canonical()) > 2048 || bytes.Contains(candidate.Canonical(), []byte("maxFeePerBlobGas")) {
+				t.Fatalf("unknown expanded canonical result: %d %v", len(candidate.Canonical()), err)
 			}
-			candidate, err := Prepare(raw)
-			if !errors.Is(err, jsonsafe.ErrTooLarge) || err.Error() != "jsonsafe: body too large" || len(candidate.Canonical()) != 0 {
-				t.Fatalf("expanded comparison key reached schema parsing: bytes=%d, canonical=%d, err=%v", len(raw), len(candidate.Canonical()), err)
-			}
-			if errors.Is(err, rpc.ErrMalformedResponse) || errors.Is(err, rpc.ErrUnsupportedTypedObject) || errors.Is(err, rpc.ErrInvalidRequest) {
-				t.Fatalf("expanded comparison key acquired a later error classification: %v", err)
-			}
-		})
+		} else if !errors.Is(err, rpc.ErrMalformedResponse) || !errors.Is(err, rpc.ErrUnsupportedTypedObject) || len(candidate.Canonical()) != 0 {
+			t.Fatalf("unsupported branch bypassed official validation: %v", err)
+		}
 	}
 }
 

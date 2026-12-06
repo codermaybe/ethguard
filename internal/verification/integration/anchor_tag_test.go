@@ -32,7 +32,7 @@ func TestAnchorBlockHashForTagKeepsTagLevels(t *testing.T) {
 			if !ok {
 				return nil, rpctest.RPCError(-32602, "unexpected anchor tag "+tag)
 			}
-			return referenceHeader(heights[tag], 0), nil
+			return wireHeader(referenceHeader(heights[tag], 0)), nil
 		})
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

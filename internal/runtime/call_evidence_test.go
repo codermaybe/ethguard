@@ -60,7 +60,7 @@ func TestMemoryEvidencePreparationRequiresItsLiveUnconsumedRoot(t *testing.T) {
 		t.Fatalf("admitted capture preparation: %p / %v", sourceCapture, err)
 	}
 	before := r.CallMemoryUsage()
-	if before.EvidenceReservedBytes != amount || before.Entries != 1 || before.ReservedBytes != 300 {
+	if before.EvidenceReservedBytes != amount || before.Entries != 1 || before.ReservedBytes != completeMemoryAmount(t, r.callPolicy.Small, 1) {
 		t.Fatalf("optional amount changed mandatory ownership: %+v", before)
 	}
 	if next, err := entry.PrepareEvidence(t.Context(), cfg); next != nil || !errors.Is(err, rpc.ErrInvalidRequest) || r.CallMemoryUsage() != before {

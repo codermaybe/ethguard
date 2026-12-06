@@ -1,31 +1,35 @@
 package receipt
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/rpccall/fieldprojection"
+	"github.com/codermaybe/ethguard/internal/diagnostics/fieldinventory"
 	"github.com/codermaybe/ethguard/internal/verification/testkit/coverage"
 )
 
 func TestCanonicalReceiptEncoderCoversOfficialPaths(t *testing.T) {
-	paths := coverage.JSONPaths(ethapi.Receipt{})
-	root := make([]fieldprojection.StandardField, len(paths))
-	for i, path := range paths {
-		root[i] = fieldprojection.StandardField{Path: path}
-	}
+	root := coverage.JSONPaths(ethapi.Receipt{})
 	for _, method := range []string{"eth_getTransactionReceipt", "eth_getBlockReceipts"} {
-		declared := root
+		paths := slices.Clone(root)
 		if method == "eth_getBlockReceipts" {
-			declared = make([]fieldprojection.StandardField, len(root))
-			for i, field := range root {
-				declared[i] = fieldprojection.StandardField{Path: "/*" + field.Path}
+			for i := range paths {
+				paths[i] = "/*" + paths[i]
 			}
 		}
-		gaps, err := fieldprojection.StandardFieldCoverageGaps(method, declared)
+		declared, err := fieldinventory.DeclaredPaths(method)
 		if err != nil {
 			t.Fatal(err)
+		}
+		var gaps []string
+		for _, path := range declared {
+			if !slices.ContainsFunc(paths, func(encoded string) bool {
+				return encoded == path || strings.HasPrefix(encoded, path+"/")
+			}) {
+				gaps = append(gaps, path)
+			}
 		}
 		if len(gaps) != 0 {
 			t.Fatalf("%s encoder gaps: %s", method, strings.Join(gaps, ", "))

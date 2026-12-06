@@ -33,14 +33,14 @@ func TestMixedSourcesPreserveCallErrorData(t *testing.T) {
 			peers := []*sourceWirePeer{
 				newSourceWirePeer(t, false, func(req sourceWireRequest) string {
 					if req.Method == "eth_getBlockByNumber" {
-						raw, _ := json.Marshal(referenceHeader(16))
+						raw, _ := json.Marshal(wireHeader(referenceHeader(16)))
 						return `"result":` + string(raw)
 					}
 					return `"error":{"code":3,"message":"execution reverted"` + tc.httpData + `}`
 				}),
 				newSourceWirePeer(t, true, func(req sourceWireRequest) string {
 					if req.Method == "eth_getBlockByNumber" {
-						raw, _ := json.Marshal(referenceHeader(16))
+						raw, _ := json.Marshal(wireHeader(referenceHeader(16)))
 						return `"result":` + string(raw)
 					}
 					return `"error":{"code":3,"message":"execution reverted"` + tc.wsData + `}`

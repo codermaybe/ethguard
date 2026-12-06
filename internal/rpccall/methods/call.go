@@ -24,14 +24,13 @@ const MethodCall = "eth_call"
 // classification this file owns.
 func callSpec() MethodSpec {
 	return MethodSpec{
-		Method:                 MethodCall,
-		Workload:               adjudication.WorkloadDynamic,
-		Resolver:               ResolverCallRevert,
-		Normalize:              normalizeCallComparisonKey,
-		CompareKind:            adjudication.RuleCompareMethodSpecific,
-		Reference:              ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true},
-		Pending:                PendingSpec{Mode: PendingObserve, Pos: 1},
-		ObservationProjectorID: ProjectorScalarStandard,
+		Method:      MethodCall,
+		Workload:    adjudication.WorkloadDynamic,
+		Resolver:    ResolverCallRevert,
+		Normalize:   normalizeCallComparisonKey,
+		CompareKind: adjudication.RuleCompareMethodSpecific,
+		Reference:   ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true},
+		Pending:     PendingSpec{Mode: PendingObserve, Pos: 1},
 	}
 }
 

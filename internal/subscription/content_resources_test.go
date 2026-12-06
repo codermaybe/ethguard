@@ -254,7 +254,11 @@ func TestContentControlledCommittedResourceSurvivesCancellation(t *testing.T) {
 		}
 		s, feed := controlledLogsFixture(t, resources, testLogsPolicy(), logsFixtureLookup(t, block))
 		pushLogsHead([]*newHeadTestFeed{feed}, block.head)
-		<-s.Terminated()
+		select {
+		case <-s.Terminated():
+		case <-time.After(time.Second):
+			t.Fatal("content did not reach the injected resource refusal")
+		}
 		if !errors.Is(s.TerminalError(), rpc.ErrMemoryBudget) {
 			t.Fatalf("resource cause changed: %v", s.TerminalError())
 		}

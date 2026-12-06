@@ -28,9 +28,11 @@
       "sources": [
         {
           "id": "s1",
-          "comparison_key": "{}",
+          "comparison_key": "",
           "admission": "not_applicable",
-          "faults": []
+          "faults": [
+            "accessList: missing accessList"
+          ]
         },
         {
           "id": "s2",
@@ -40,9 +42,11 @@
         },
         {
           "id": "s3",
-          "comparison_key": "{}",
+          "comparison_key": "",
           "admission": "not_applicable",
-          "faults": []
+          "faults": [
+            "accessList: missing accessList"
+          ]
         },
         {
           "id": "s4",
@@ -112,9 +116,11 @@
         },
         {
           "id": "s3",
-          "comparison_key": "{}",
+          "comparison_key": "",
           "admission": "not_applicable",
-          "faults": []
+          "faults": [
+            "accessList: missing accessList"
+          ]
         },
         {
           "id": "s4",
@@ -185,9 +191,11 @@
         },
         {
           "id": "s3",
-          "comparison_key": "{}",
+          "comparison_key": "",
           "admission": "not_applicable",
-          "faults": []
+          "faults": [
+            "accessList: missing accessList"
+          ]
         },
         {
           "id": "s4",
@@ -242,7 +250,7 @@
           "comparison_key": "",
           "admission": "not_applicable",
           "faults": [
-            "hex quantity: expected string: json: cannot unmarshal object into Go value of type string"
+            "hex quantity: eth_getBalance.result: expected string"
           ]
         },
         {
@@ -256,7 +264,7 @@
           "comparison_key": "",
           "admission": "not_applicable",
           "faults": [
-            "hex quantity: expected string: json: cannot unmarshal object into Go value of type string"
+            "hex quantity: eth_getBalance.result: expected string"
           ]
         },
         {
@@ -386,7 +394,7 @@
           "comparison_key": "",
           "admission": "not_applicable",
           "faults": [
-            "hex quantity: expected string: json: cannot unmarshal object into Go value of type string"
+            "hex quantity: eth_getBalance.result: expected string"
           ]
         },
         {
@@ -400,7 +408,7 @@
           "comparison_key": "",
           "admission": "not_applicable",
           "faults": [
-            "hex quantity: expected string: json: cannot unmarshal object into Go value of type string"
+            "hex quantity: eth_getBalance.result: expected string"
           ]
         },
         {
@@ -531,7 +539,7 @@
           "comparison_key": "",
           "admission": "not_applicable",
           "faults": [
-            "hex quantity: expected string: json: cannot unmarshal object into Go value of type string"
+            "hex quantity: eth_getBalance.result: expected string"
           ]
         },
         {
@@ -539,7 +547,7 @@
           "comparison_key": "",
           "admission": "not_applicable",
           "faults": [
-            "hex quantity: expected string: json: cannot unmarshal object into Go value of type string"
+            "hex quantity: eth_getBalance.result: expected string"
           ]
         },
         {
@@ -547,7 +555,7 @@
           "comparison_key": "",
           "admission": "not_applicable",
           "faults": [
-            "hex quantity: expected string: json: cannot unmarshal object into Go value of type string"
+            "hex quantity: eth_getBalance.result: expected string"
           ]
         },
         {
@@ -601,7 +609,7 @@
           "comparison_key": "",
           "admission": "not_applicable",
           "faults": [
-            "hex quantity: expected string: json: cannot unmarshal object into Go value of type string"
+            "hex quantity: eth_getBalance.result: expected string"
           ]
         },
         {
@@ -615,7 +623,7 @@
           "comparison_key": "",
           "admission": "not_applicable",
           "faults": [
-            "hex quantity: expected string: json: cannot unmarshal object into Go value of type string"
+            "hex quantity: eth_getBalance.result: expected string"
           ]
         },
         {
@@ -740,7 +748,7 @@
           "comparison_key": "",
           "admission": "not_applicable",
           "faults": [
-            "hex quantity: expected string: json: cannot unmarshal object into Go value of type string"
+            "hex quantity: eth_getBalance.result: expected string"
           ]
         },
         {
@@ -754,7 +762,7 @@
           "comparison_key": "",
           "admission": "not_applicable",
           "faults": [
-            "hex quantity: expected string: json: cannot unmarshal object into Go value of type string"
+            "hex quantity: eth_getBalance.result: expected string"
           ]
         },
         {
@@ -814,7 +822,7 @@
           "comparison_key": "",
           "admission": "not_applicable",
           "faults": [
-            "hex quantity: expected string: json: cannot unmarshal object into Go value of type string"
+            "hex quantity: eth_getBalance.result: expected string"
           ]
         },
         {
@@ -828,7 +836,7 @@
           "comparison_key": "",
           "admission": "not_applicable",
           "faults": [
-            "hex quantity: expected string: json: cannot unmarshal object into Go value of type string"
+            "hex quantity: eth_getBalance.result: expected string"
           ]
         },
         {
@@ -959,7 +967,7 @@
           "comparison_key": "",
           "admission": "not_applicable",
           "faults": [
-            "hex data: expected string: json: cannot unmarshal object into Go value of type string"
+            "hex data: eth_getCode.result: expected string"
           ]
         },
         {
@@ -973,7 +981,7 @@
           "comparison_key": "",
           "admission": "not_applicable",
           "faults": [
-            "hex data: expected string: json: cannot unmarshal object into Go value of type string"
+            "hex data: eth_getCode.result: expected string"
           ]
         },
         {
@@ -1035,7 +1043,7 @@
           "comparison_key": "",
           "admission": "not_applicable",
           "faults": [
-            "hex quantity: expected string: json: cannot unmarshal object into Go value of type string"
+            "hex quantity: eth_estimateGas.result: expected string"
           ]
         },
         {
@@ -1043,7 +1051,7 @@
           "comparison_key": "",
           "admission": "not_applicable",
           "faults": [
-            "hex quantity: expected string: json: cannot unmarshal object into Go value of type string"
+            "hex quantity: eth_estimateGas.result: expected string"
           ]
         },
         {
@@ -1051,7 +1059,7 @@
           "comparison_key": "",
           "admission": "not_applicable",
           "faults": [
-            "hex quantity: expected string: json: cannot unmarshal object into Go value of type string"
+            "hex quantity: eth_estimateGas.result: expected string"
           ]
         },
         {
@@ -1248,7 +1256,7 @@
           "comparison_key": "",
           "admission": "not_applicable",
           "faults": [
-            "hex quantity: expected string: json: cannot unmarshal object into Go value of type string"
+            "hex quantity: eth_getTransactionCount.result: expected string"
           ]
         },
         {
@@ -1262,7 +1270,7 @@
           "comparison_key": "",
           "admission": "not_applicable",
           "faults": [
-            "hex quantity: expected string: json: cannot unmarshal object into Go value of type string"
+            "hex quantity: eth_getTransactionCount.result: expected string"
           ]
         },
         {
@@ -1322,7 +1330,7 @@
           "comparison_key": "",
           "admission": "not_applicable",
           "faults": [
-            "storage word: expected string: json: cannot unmarshal object into Go value of type string"
+            "storage word: eth_getStorageAt.result: expected string"
           ]
         },
         {
@@ -1336,7 +1344,7 @@
           "comparison_key": "",
           "admission": "not_applicable",
           "faults": [
-            "storage word: expected string: json: cannot unmarshal object into Go value of type string"
+            "storage word: eth_getStorageAt.result: expected string"
           ]
         },
         {

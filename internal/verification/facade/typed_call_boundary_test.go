@@ -24,7 +24,7 @@ func TestT082CallSuccessUsesCanonicalDataThroughAdapter(t *testing.T) {
 	client, nodes := fleet(t, 3)
 	headFixture(nodes)
 	for _, node := range nodes {
-		node.ReturnRaw(methods.MethodCall, json.RawMessage(`"0xDEAD"`))
+		node.ReturnRaw(methods.MethodCall, json.RawMessage(`"\u0030xdead"`))
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -133,7 +133,7 @@ func TestT082CallConflictStaysUnknownThroughAdapter(t *testing.T) {
 func TestT082CallPendingRemainsSelected(t *testing.T) {
 	client, nodes := fleet(t, 3)
 	for _, node := range nodes {
-		node.ReturnRaw(methods.MethodCall, json.RawMessage(`"0xAB"`))
+		node.ReturnRaw(methods.MethodCall, json.RawMessage(`"\u0030xab"`))
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

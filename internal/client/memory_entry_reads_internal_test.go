@@ -75,16 +75,16 @@ func TestEntryReadsMemoryGenericHTTPKeepsMethodGuaranteesAndCapture(t *testing.T
 	}
 }
 
-func TestEntryReadsMemoryGenericAndAnchorUseFullDiagnosticsAndEvidence(t *testing.T) {
-	nodes, hash := fullDiagnosticsNodes(t, true)
-	policy, _ := clientFullPolicy(t, 1, 1)
-	c := fullDiagnosticsClient(t, nodes, policy, true, nil)
-	ctx, capture := fullEvidenceContext(t, t.Context())
+func TestEntryReadsMemoryGenericAndAnchorUseExtensionsAndEvidence(t *testing.T) {
+	nodes, hash := extensionMemoryNodes(t, true)
+	policy, _ := clientExtensionPolicy(t, 1, 1)
+	c := extensionMemoryClient(t, nodes, policy, nil)
+	ctx, capture := extensionEvidenceContext(t, t.Context())
 	result, err := c.Call(ctx, methods.MethodGetBlockByHash, string(hash), false)
-	if err != nil || result.Decision == nil || result.Decision.Status != rpc.Corroborated || result.Decision.Extensions == nil || len(result.Decision.Extensions.Fields) == 0 || result.Decision.Diagnostics == nil || result.SourceEvidence == nil || !reflect.DeepEqual(evidenceCapture(t, capture), result) {
+	if err != nil || result.Decision == nil || result.Decision.Status != rpc.Corroborated || result.Decision.Extensions == nil || len(result.Decision.Extensions.Fields) == 0 || result.SourceEvidence == nil || !reflect.DeepEqual(evidenceCapture(t, capture), result) {
 		t.Fatalf("generic full mode/capture missing: %+v / %v", result, err)
 	}
-	ctx, capture = fullEvidenceContext(t, t.Context())
+	ctx, capture = extensionEvidenceContext(t, t.Context())
 	gotHash, result, err := c.AnchorBlockHashForTag(ctx, "SAFE")
 	if err != nil || gotHash != string(hash) || result.Decision == nil || result.Decision.Reference == nil || result.Decision.Reference.Tag != "safe" || result.SourceEvidence == nil || len(result.SourceEvidence.Raw) == 0 || !reflect.DeepEqual(evidenceCapture(t, capture), result) {
 		t.Fatalf("bounded standalone anchor/capture missing: %+v / %v", result, err)
@@ -106,7 +106,7 @@ func TestEntryReadsMemoryPreAdmissionAndInvalidTextKeepFixedFacts(t *testing.T) 
 				target = &policy.Small
 			}
 			target.FixedBytes = 10 << 20
-			amount := target.FixedBytes + 3*target.PerMemberBytes
+			amount := clientWorksetAmount(*target, 3)
 			policy.CapacityBytes = policy.BaselineBytes + policy.EvidenceBytes + amount - 1
 			c := clientRawOpen(t, nodes, policy, nil)
 			ctx, capture := evidenceContext(t, t.Context())
@@ -178,7 +178,7 @@ func TestEntryReadsMemoryExactCapacityRunsCompleteRoot(t *testing.T) {
 				target = &policy.Small
 			}
 			target.FixedBytes = 10 << 20
-			amount := target.FixedBytes + 3*target.PerMemberBytes
+			amount := clientWorksetAmount(*target, 3)
 			policy.CapacityBytes = policy.BaselineBytes + policy.EvidenceBytes + amount
 			c := clientRawOpen(t, nodes, policy, nil)
 			ctx, capture := evidenceContext(t, t.Context())

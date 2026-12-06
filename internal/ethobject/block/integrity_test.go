@@ -168,7 +168,7 @@ func TestFullBlockUncleEvidenceStaysSourceBoundAndChecksOriginalHash(t *testing.
 	fields["transactions"] = json.RawMessage(`[]`)
 	fields["uncles"], _ = json.Marshal([]common.Hash{uncle.Hash()})
 	raw, _ = json.Marshal(fields)
-	uncleRaw, _ := json.Marshal(uncle)
+	uncleRaw, _ := marshalTestHeader(t, uncle)
 	req := rpc.Request{Params: []any{head.Hash().Hex(), true}}
 	caller := func(_ context.Context, method string, params []any) (json.RawMessage, error) {
 		if method != "eth_getUncleByBlockHashAndIndex" || len(params) != 2 || params[0] != head.Hash().Hex() || params[1] != "0x0" {
@@ -234,7 +234,7 @@ func TestFullBlockEmbeddedTransactionJSONEscapesUseCanonicalPayload(t *testing.T
 	forged := mutateBlock(t, escaped, func(_ map[string]json.RawMessage, tx map[string]json.RawMessage) {
 		tx["hash"], _ = json.Marshal(common.HexToHash("0xdead").Hex())
 	})
-	if _, err := AdmitBlock(context.Background(), req, forged, true, nil); err == nil || !strings.Contains(err.Error(), "hash does not match signed payload") {
+	if _, err := AdmitBlock(context.Background(), req, forged, true, nil); err == nil || !strings.Contains(err.Error(), "disagrees with computed transaction hash") {
 		t.Fatalf("canonicalization hid false original transaction hash: %v", err)
 	}
 }

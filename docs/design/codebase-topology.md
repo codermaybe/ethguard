@@ -1,6 +1,6 @@
 # 代码库拓扑与模块所有权
 
-截至 2026-12-05，当前工作树的 `internal/` 有 12 个一级目录。下表是日常找实现的入口。需要从旧路径定位文件时，查[目录迁移对照表](directory-layout-proposal.md)。
+截至 2026-12-05，当前工作树的 `internal/` 有 12 个一级目录。本轮具体响应形态与未知字段迁移仍待最终全仓验收，当前所有权以 [响应聚合合同](response-aggregation.md) 为准；下文早期验收与实测记录仅证明对应历史版本。下表是日常找实现的入口。需要从旧路径定位文件时，查[目录迁移对照表](directory-layout-proposal.md)。
 
 ## 1. 模块地图
 
@@ -12,8 +12,8 @@
 | [ethobject](../../internal/ethobject) | 校验来源声明，核对交易哈希与区块承诺，把响应绑定到请求。 |
 | [jsonsafe](../../internal/jsonsafe) | JSON 结构、资源预算与共享响应体字节上限。 |
 | [protocol](../../internal/protocol) | 协议类型、RLP、哈希与内容承诺。`fromrpc` 将已检查的 `ethapi` 值转换为协议计算输入。`spec` 存固定材料，`gen` 离线生成 Go 与审计产物。 |
-| [rpccall](../../internal/rpccall) | `methods` 装配方法规则，`read` 编排一次读取，`adjudication` 提供读取与订阅使用的冻结支持规则和裁决。`broadcast` 解释发送响应并裁决交易传播。`fieldprojection` 和 `sourcecapture` 分别处理字段证据与原文。 |
-| [rpcschema](../../internal/rpcschema) | 装配固定 execution-apis 来源与勘误，维护公开 `ethapi` 生成链、升级工具与共享 `codec`。 |
+| [rpccall](../../internal/rpccall) | `methods` 装配方法规则，`read` 编排一次读取，`adjudication` 提供读取与订阅使用的冻结支持规则和裁决。`broadcast` 解释发送响应并裁决交易传播。`fieldprojection` 提取具体形态外的未知原值，`sourcecapture` 独立保存显式审计原文。 |
+| [rpcschema](../../internal/rpcschema) | 装配固定 execution-apis 来源与勘误，生成公开 `ethapi` 和内部具体响应 reader／projection，维护升级工具与共享 `codec`。 |
 | [runtime](../../internal/runtime) | 装配来源与执行计划，驱动参考点取数、广播 I/O、同步回执轮询。 |
 | [sources](../../internal/sources) | `endpoint` 规范化来源身份，`pool` 调度固定成员，`transport` 执行 HTTP、WSS 和 IPC 收发。 |
 | [subscription](../../internal/subscription) | 跟踪连续路径，证明并交付订阅内容。`bridge` 协调适配器交付登记与关闭。 |
@@ -30,20 +30,20 @@
 | `rpc` | 公开 Request、Response、Observation、Decision、来源摘要与 evidence 数据合同，以及纯值辅助函数 | Resolver、执行编排、裁决算法、内部执行包依赖 |
 | `internal/rpccall/adjudication` | Resolver、ReadPlan、Invocation／Basis、canonical 处理、Outcome 与读取裁决；资源事实查询仅借用 transport Port 的能力 sentinel | 网络连接、对象字段语义、methods／read／pool／runtime 反依赖 |
 | `internal/rpccall/broadcast` | 解释逐源发送响应，按冻结支持规则与本地交易哈希裁决传播结果 | 发送 I/O、回执获取与轮询 |
-| `internal/rpccall/fieldprojection` | 官方字段投影的装配与覆盖索引 | 来源收集、裁决循环 |
+| `internal/rpccall/fieldprojection` | 消费生成的具体响应形态，先计量后复制未知成员的完整原始 value | schema 解释、全分支白名单、来源收集、字段投票 |
 | `internal/rpccall/methods` | 请求语义、admission、比较键、encoder 与 reference 需求的装配、catalog | transport 生命周期、另一套 quorum 循环 |
 | `internal/chainpath` | 仅依赖标准库的父子路径与固定多数共同参考选择算法 | pool、methods、read、runtime、ethapi、geth 或网络知识 |
 | `ethapi`／`internal/rpcschema/codec` | 公开 schema 生成业务模型／共享数值和 JSON 原语 | 传输、投票、执行策略 |
 | `internal/rpcschema` | 固定参考 bundle／显式标准勘误的统一读取与身份检查 | 按来源或调用动态改写 schema、响应兼容或方法注册 |
 | `internal/ethobject/{header,block,transaction,receipt,log,accesslist,feehistory,syncing}` | 唯一对象树：结构、显式投影、规范编码、内容承诺与请求绑定；查询和订阅共用相应内核，可消费 rpc 数据合同 | adjudication、methods、read、pool、runtime、subscription、facade 反依赖及投票 |
-| `internal/ethobject/wiremask` | 有效 schema 的比较字段 mask、剪枝与既有 hex 规范化；供仍使用此比较合同的对象及方法消费 | 方法装配、投票、网络 |
+| `internal/rpcschema/response` | 共享生成的固定槽 reader、完整 validator／selector、官方投影、未知成员遍历及前缀界 | `ethapi` 反依赖、协议验证、方法绑定、字段投票 |
 | `internal/protocol`／`internal/protocol/rlp` | 固定官方来源生成的私有协议值／编码及经审计的 RLP、hash、bloom、MPT、签名恢复原语 | RPC 模型、网络、fork 选择、执行有效性与 geth 依赖 |
 | `internal/protocol/fromrpc` | 将已检查的交易、头、回执与提款映射成 `protocol` 值，检查计算所需的数值范围 | JSON 解码、请求绑定、投票 |
 | `internal/protocol/spec`／`internal/protocol/gen` | 固定来源、许可证、选择与兼容 Manifest；离线 AST 提取、协议编码生成及覆盖审计 | 请求期解释、动态来源升级、公开 RPC 模型 |
-| `internal/rpcschema/gen` | 离线 schema 编译、模型及 audit 生成；生成器测试与生产生成命令 | 运行期执行与 provider 接纳政策 |
-| `internal/ethobject/hexcompat` | BlockBody／Transaction／SimulateResult的有限已知字段拼写兼容及明确嵌套投影，字段形态取自生成模型 | 通用规则注册、任意未知字段遍历、schema校验、业务派生或承诺 |
+| `internal/rpcschema/gen` | 从同一 IR 生成 ethapi、response 及 audit；证明分支与未知边界稳定性 | 运行期 schema 解释、provider 修复或方法绑定 |
+| `internal/ethobject/hexcompat` | 仅为调用者构造的 Transaction 输入提供按已选分支的有限拼写便利 | 来源响应处理、任意未知字段解释、schema 校验、业务派生或承诺 |
 | `internal/client/values` | 原始或已准入的 RPC 值到公开 Go 类型的投影，供公开解码、读取与订阅使用 | source collection、投票、网络取数 |
-| `internal/diagnostics/{livecanary,shapeprobe,rpcsample,chainlist}` | canary、形态探测、采集／回放、registry读取及各自fixture；消费核心能力 | 被核心生产包反向导入、独立实现核心规则 |
+| `internal/diagnostics/{livecanary,shapeprobe,rpcsample,chainlist,fieldinventory}` | canary、形态探测、采集／回放、registry 与离线声明字段 inventory；消费核心能力 | 被核心生产包反向导入、生产字段投票或独立实现核心规则 |
 | `internal/sources/transport` | Port-only 类型、能力与中立 sentinel | 方法 policy、quorum、安全裁决 |
 | `internal/sources/transport/{http,wss,ipc}` | 原生 HTTP、WSS 握手／帧、IPC 平台拨号／有界 JSON 边界与物理连接薄装配 | 把 provider 错误重新解释为业务共识；依赖 ethclient |
 | `internal/sources/transport/jsonrpc/streamrpc` | 双工 pending/demux、通知租约与 pre-bind、订阅建立清理及 graceful/abort；消费 MessageConn 三态写处置 | 具体 WSS/IPC 依赖、物理写锁、业务裁定、重连／重放 |
@@ -51,7 +51,7 @@
 | `internal/subscription` | Head/Logs/Receipts 状态机、Tip+DAG、连续路径/重组、过滤与内容证明、worker/恢复、证人/审计、预算/队列与来源 attempt 代次归属；通过注入能力编排 | 连接实现、pool/runtime/methods 具体依赖、第二套内容投票器、复用unary CallResult假装流式生命周期 |
 | `internal/subscription/bridge` | 原生订阅建立时登记适配器 worker，将 channel 交付进度关联到同一个原生状态记录 | 具体客户端、geth 值转换、网络与裁决 |
 | `internal/rpccall/sourcecapture` | `Capture` 拥有 invocation 来源材料、留存预算与截断事实；交付 `rpc.SourceEvidence`，不承担 `client.ResultCapture` 的一次结果发布 | 方法裁决、source连接与对adjudication的反依赖 |
-| `internal/jsonsafe`／`internal/jsonsafe` | JSON结构与资源安全检查／共享响应大小边界 | Ethereum方法字段规则、执行编排 |
+| `internal/jsonsafe` | 完整 JSON 语法、重复 key、正文／深度／成员／值数上限与借用子树视图 | Ethereum 方法字段规则、执行编排 |
 | `internal/verification`、`internal/verification/testkit`、`rpctest` | 公开 seam 的黑盒、跨模块和 fixture 验证 | 被生产 Module 反向导入或成为生产事实源 |
 | `internal/sources/endpoint` | 标准库纯解析；不可变端点类型、传输、拨号目标与规范身份 | 网络、配置装配、运行时与具体传输依赖 |
 | `config` | 公开配置数据、装载、同一规范化校验、id/transport补全与相对路径冻结 | runtime装配与网络连接 |
@@ -76,11 +76,11 @@
 
 公开SDK只保留原生`ethguard.Client`和兼容`ethadapter.Client`两个执行面，配合ethapi业务模型、rpc数据合同、config、observe及订阅稳定类型。ethadapter 消费 root／ethapi／rpc 公开合同，并使用 `internal/subscription/bridge` 登记交付和上报进度。其依赖受架构互锁限制；根与internal原生执行图不链接ethadapter、ethclient或bind/v2。47项精确签名、channel桥及关闭登记边界均已本地验收。`rpc`不暴露执行计划、resolver或裁决实现。原公开的来源池、读取编排、RPC 方法和投影执行包已移入各自internal owner，无旧路径alias或forwarder；Client.Pool()已退出，诊断首选无I/O的Status，Sources提供健康值快照，Sample显式采集原始响应，均不暴露pool/source执行能力。根包保留订阅入口、类型 alias 和默认策略构造。Head／Logs／Receipts 状态机和状态记录属于 `internal/subscription`。
 
-`internal/diagnostics`集中livecanary、shapeprobe、rpcsample与chainlist，连同各自活动fixture一起归属。采集和离线回放共用rpcsample的批次格式。诊断消费核心，核心生产包禁止导入整个 diagnostics 树；命令、rpctest、testkit和公开验证各留在原有边界。归档decisions与samples保留其历史provenance，不随代码路径迁移改写记录。
+`internal/diagnostics` 集中 livecanary、shapeprobe、rpcsample、chainlist 与 fieldinventory，连同各自活动 fixture 一起归属。fieldinventory 只服务离线报告和测试覆盖，不能反向成为运行期字段分类规则。采集和离线回放共用rpcsample的批次格式。诊断消费核心，核心生产包禁止导入整个 diagnostics 树；命令、rpctest、testkit和公开验证各留在原有边界。归档decisions与samples保留其历史provenance，不随代码路径迁移改写记录。
 
 公共 `gethcompat` 构造与单源 Simulate seam 退出。`internal/verification/testkit/gethoracle` 仅供测试和显式诊断使用，`internal/verification/testkit/protocoloracle` 仅将独立 geth 编码的测试材料转换为原生协议值；两者都不是生产 runtime。native 执行图不得依赖任何 geth 包。迁移边界见 [兼容政策](go-ethereum-compatibility-policy.md)。
 
-完整块的对象 owner 同时供方法准入、订阅内容证明和 direct raw 解码使用。`block.AdmitBlock` 保留通过完整 shape 编码与承诺检查的 `FullBlock`；方法复用保留的规范值与叔块证据，订阅按需从规范块解析交易，不再经方法 catalog 绕行或对原文执行第二次 Encode。原始字段证据与同源叔块调用保持原顺序。`block.DecodeWithEvidence` 共用该对象的 header/body 投影与生成构造，保留 direct raw 的 header/hash、payload、空非空根及叔块证据检查；它不证明完整交易 trie。`client/values` 只做公开值交付、NotFound 与错误映射，已准入的 Block 仍仅检查生成形态，不重新要求已从 Value 剔除的叔块 bodies。
+完整块的对象 owner 同时供方法准入、订阅内容证明和 direct raw 解码使用。`block.AdmitBlock` 保留通过完整 shape 编码与承诺检查的 `FullBlock`；方法复用保留的规范值与叔块证据，订阅按需从规范块解析交易，不再经方法 catalog 绕行或对原文执行第二次 Encode。未知字段在来源官方准入后提取，同源叔块调用仍保留独立来源证据。`block.DecodeWithEvidence` 共用该对象的 header/body 投影与生成构造，保留 direct raw 的 header/hash、payload、空非空根及叔块证据检查；它不证明完整交易 trie。`client/values` 只做公开值交付、NotFound 与错误映射，已准入的 Block 仍仅检查生成形态，不重新要求已从 Value 剔除的叔块 bodies。
 
 目录必须隐藏实际行为并拥有清楚的 seam；不为视觉分组创建浅层 forwarding package。`internal/rpccall/methods` 保持一个生产模块，不因文件数增加就拆成名词包。
 
@@ -92,7 +92,7 @@ Head主锁串行拥有来源 SourceEpoch／attempt 代次的准入与退休、�
 
 显式内存策略通过 `subscription.Resources/PreparedRound/Round` 注入 Client 的同一 A/R/D，接口归订阅，实现在 runtime；来源继承本轮限额，经 pool 返回完整 `rpc.Response`。client 在状态/桥接登记前取得有限 setup entry，建流 R 成功后交接。Head 通知和恢复拉取使用完整轮次 A，取消后的有界退订使用建流时已有的每源 R 控制工作区。局部预算同时满足 producer 已退出与持有清零才释放全局 R；FIFO 及外移审计可继续持有。typed Head 投影在源事件退款前完成，其新增壳额度在发布前取得。streamrpc 仅依赖 wire codec 和中立 transport/rpc，通用 JSON 安全限额由 rpcwire 引用单一来源。Logs/Receipts 在同一 setup entry 下以 A/D 检查原 filter，组合 Head+内容 R 成立后才启动。订阅拥有唯一 ContentResourceSpecs 标量公式；runtime 复用它确定最大单轮。block/receipt/header/resolve 分轮使用 A，留存产物先交局部 R，resolve 独立取 A/D；两个局部 owner 均退休且持有清零才归还组合 R。局部容量和取消原因同锁提交。
 
-完整 Core 诊断的五项标量限制、路径/值/source-reference 前置检查及唯一额外金额由 `internal/rpccall/adjudication` 拥有，原入口与受限入口共用同一算法。runtime 校验 full 声明并将完整金额加入根 A、fast 分类与订阅最大单轮；read 传递声明，在 projector 前检查最终 Core，把本地耗尽与 provider 事实分开。sourcecapture 的唯一 `Capture` 继续独立拥有可选材料的 E 金额与留存，client 的 `ResultCapture` 拥有一次结果发布；client 负责同 A/E/D 内的必要复制和最终所有权交付。
+未知字段的暂存、去重、来源列表与交付复制由 `adjudication.ExtensionWorksetBytes` 声明，runtime 和 read 将其纳入现有整次工作集；不另建账本。旧完整 Core 字段诊断及其专项预算、逐叶投票和截断出口已退出。sourcecapture 的唯一 `Capture` 继续独立拥有显式原始材料的 E 金额与留存，client 的 `ResultCapture` 拥有一次结果发布；必要副本仍在同一 A/E/D 内完成。
 
 R8c1 的 unary/Sync 适配调用通过 std-only `internal/client/adapterbridge` 合同进入同一个 client owner。root 仅转发；client 以精确短命 view 复用 native body，并拥有 From/native/To/audit 的唯一生命周期；runtime 选择完整金额和3/4代 E，ethadapter 拥有 geth shape、转换与有限报告。架构门只额外允许这一精确合同包，不开放整个 internal/client；一级 internal 目录仍为12个。
 
@@ -104,15 +104,16 @@ R9c 的 root `adapter_memory_test.go` 与 `adapter_subscription_memory_test.go` 
 
 ### 包内职责导航（2026-12-05）
 
-本轮保持上述包边界、调用合同和单一执行 owner，只调整包内声明的位置及阅读入口。类型与其复制方法共处；同一账本的申请和退款相邻；普通与受控执行的同一业务拉取共处。文件数量用于描述结果，不作为职责清晰的判断标准。
+文件整理保持上述包边界与单一执行 owner；后续具体响应形态迁移按已确认合同收紧来源接受域并替换字段交付机制。类型与其复制方法共处；同一账本的申请和退款相邻；普通与受控执行的同一业务拉取共处。文件数量用于描述结果，不作为职责清晰的判断标准。
 
 | 包 | 从哪里读职责 |
 | --- | --- |
 | `runtime` | `runtime.go`/`composition.go` 装配；`memory_policy.go` 校验策略与结构下限，`memory_plan.go` 给出纯默认金额；`memory_budget.go` 拥有同一账本、租约和常驻申请/退款；`call_admission.go` 拥有 entry、完整准入、输入/证据凭证及释放。`memory_observation.go` 是同账本观察内核，`observation_plan.go` 是观察金额计划；D、连接、订阅及 adapter 保留各自完整职责。Sync 跨轮状态与 retained 公式同归 `transaction_session.go`。 |
-| `rpccall/adjudication` | `request.go` 扫描和冻结输入，`request_encoder.go` 完成有界编码；`read_plan.go` 描述执行计划，`reference.go` 集中参考需求和重写，`invocation.go` 冻结成员与上下文；`corroboration.go`/`canonical.go`/`outcome.go` 提供共同裁决规则，Strict、Median、CallRevert、SingleSource 算法保持独立；`field_aggregation.go` 包含完整字段聚合及计费，`extensions.go` 拥有有界扩展提取，二者借用已校验 JSON 逐叶读取；`field_values.go` 集中叶值编码和编码前额度检查。 |
+| `rpccall/adjudication` | `request.go` 扫描和冻结输入，`request_encoder.go` 完成有界编码；`read_plan.go` 描述执行计划，`reference.go` 集中参考需求和重写，`invocation.go` 冻结成员与上下文；`corroboration.go`/`canonical.go`/`outcome.go` 提供共同裁决规则，Strict、Median、CallRevert、SingleSource 算法保持独立；`extensions.go` 只按 Path 与原始 Value 去重最终支持来源的扩展，`extension_workset.go` 拥有唯一 checked 存储声明；旧逐叶聚合文件已删除。 |
 | `subscription` | `memory.go` 拥有局部预算和转移估算，`resources.go` 声明受控/观察合同，`resource_rounds.go` 准备完整轮次并持有跨轮产物；Head 的生命周期、来源尝试和恢复分别在 `newhead_subscription.go`/`head_sources.go`/`head_recovery.go`；Logs/Receipts 的生命周期与内容拉取分别在 `*_subscription.go`/`*_fetch.go`，普通与受控 supplier 相邻。`block_content.go` 拥有两种内容流共享的交易取数和完整区块承诺证明，`logs_content.go`/`receipts_content.go` 保留各自交付投影。共享内容错误归 `content_subscription.go`，来源能力归 `source.go`，进度和稳定终因归 `status.go`；默认策略跟随各自流类型。 |
 | `rpc` | `request.go`/`reference.go` 为请求与参考，`response.go`/`sources.go` 为响应与来源事实，`decision.go`/`write.go` 为裁决合同，`evidence.go` 为字段和来源材料，`errors.go`/`values.go` 为错误与纯值。各类型的 Clone 跟随类型；包文档统一说明错误共享与可变数据复制合同。 |
-| `rpcschema/codec` | `hex.go` 拥有十六进制严格检查、具名兼容和规范编码；`decimal.go` 拥有精确十进制数值及 ratio；`json.go` 拥有 JSON 字符串、相等和编解码。严格谓词与兼容转换仍为分开的显式函数，归并文件不扩大接受域。 |
+| `rpcschema/gen`／`response` | `response.go` 编译共享形态并证明边界；`emit_response.go` 生成 reader／validator／selector，`emit_response_walk.go` 生成投影、未知遍历与前缀界，`emit_typed_response.go` 连接公开类型。所有产物来自同一 IR。 |
+| `rpcschema/codec` | `hex.go` 拥有严格十六进制原语及调用者输入所需便利；`decimal.go` 拥有精确十进制数值及 ratio；`json.go` 拥有 JSON 字符串、相等和编解码。来源响应不在检查前使用宽松转换。 |
 
 从资源生命周期定位时，先看 runtime 的账本和调用凭证，再沿 client 的执行/交付与 subscription 的轮次/转移回到最后持有者。subscription 拥有资源接口、runtime 提供实现的方向保持不变；观察句柄不授予执行能力。`methods` 的一 RPC 方法一文件、协议原语与平台 build-tag 文件继续保留。
 
@@ -132,17 +133,15 @@ R9c 的 root `adapter_memory_test.go` 与 `adapter_subscription_memory_test.go` 
 
 ### 方法自治组织
 
-全部注册读方法采用同一组织：每个方法文件拥有自己的 RPC 名称、公开业务接口映射、现有 MethodSpec／只读 MethodDescriptor，以及方法特定的准备、完整 key 修正规则与请求绑定。公开 Go 签名仍在 root／ethadapter；一个底层 RPC 策略可服务多个公开入口，不为目录整齐复制策略。
+全部注册读方法采用同一组织：每个方法文件拥有自己的 RPC 名称、公开业务接口映射、现有 MethodSpec／只读 MethodDescriptor，以及方法特定的准备、业务校验与请求绑定。公开 Go 签名仍在 root／ethadapter；一个底层 RPC 策略可服务多个公开入口，不为目录整齐复制策略。
 
-`spec_inventory.go` 与 catalog 对全部方法只收集其所属文件给出的定义，不再次展开配置；集中方法名称表已退役，每个 RPC 拼写由其方法文件唯一声明。方法之间不得调用对方的准备／修正函数；共用对象校验和编码依赖相应 internal/ethobject，通用 codec 依赖 internal/rpcschema/codec。按方法的白盒测试随同名文件，跨方法输出一致性与公开路径测试仍按既有验证 owner 保留。
+`spec_inventory.go` 与 catalog 对全部方法只收集其所属文件给出的定义，不再次展开配置；集中方法名称表已退役，每个 RPC 拼写由其方法文件唯一声明。方法之间不得调用对方的准备或校验函数；共用对象校验和编码依赖相应 internal/ethobject，通用 codec 依赖 internal/rpcschema/codec。按方法的白盒测试随同名文件，跨方法输出一致性与公开路径测试仍按既有验证 owner 保留。
 
 本小节仅说明方法文件的知识归属；方法自治的文件组织本身不改变方法集合、兼容规则、quorum、保护域或证据合同。本轮整体架构收敛另含明确的 SDK 接口收口，公开边界以上文为准，不能把这项局部组织约束理解为整轮无 API 变化。后续模块优化可以重选内部接口和表示，但须依据明确目标及行为验收，不借组织整理移除能力。
 
-已确认的规则组织为**外层按官方直接 key 分支，内层按该 key 的完整形态／状态分支**。方法文件拥有经审核的整 key 兼容转换和方法接受域；rpcschema/codec 拥有通用原语，ethobject/wiremask 拥有来源驱动的比较投影；ethapi 拥有生成结构约束；ethobject 拥有共享对象一致性、规范编码和请求绑定。Receipt／Log 的绑定与跨查询、订阅内核在各自同一包中，`client/values` 负责类型投影，不复制内核检查。内层状态判断不授权嵌套路径或数组元素局部修正，不构成组合注册表；无额外兼容规则的方法不需要空 switch。
+官方字段和分支的完整约束由 `rpcschema/gen` 编译到 `response`；`ethapi` 的私有 parser 复用该 reader／selector，负责公开类型构造与合法表示规范化。方法文件只拥有方法接受域、请求／参考绑定与 processor 装配；共享对象的协议转换、内容一致性和规范编码留在 `ethobject`。Receipt／Log 的查询、订阅和 typed 入口共用同一对象检查，`client/values` 保留交付与错误映射职责。
 
-状态判定读取原始同源只读上下文，修正写入独立候选；缺失规则与已有 key 去重，每个 key 只处理一次。未命中修正仍须完整校验、编码和比较。当前 PruneMethod 还包含 hex 规范化，消除职责重叠须检查实际实现，不能仅修改归属描述。两 transaction 方法已完成双 switch 收敛，全部方法已按本节自治组织。
-
-标准增强由 `rpcschema` 在固定数据上执行，`ethapi` 忠实检查有效schema。既有大小写兼容由实际入口选择已知hex字段，再调用 `codec.FoldHexSpelling`，不处理自由文本或未知扩展。Syncing的官方字段投影与检查由 `internal/ethobject/syncing` 同时供方法和typed入口使用；新增此owner是为了共用实际行为，不复制官方字段清单。完整生成与表示合同见 [wire-codegen](wire-codegen.md)。
+来源原文只读。`ProjectResult` 或命名模型投影先校验具体官方形态，再生成独立的官方 JSON；它不补字段、不折合非法 null、不修复 hex。交易不会把其他分支成员补回 Core。`hexcompat.Transaction` 仅服务调用者交易输入，Filter 的调用者便利由 `log` 的输入代码拥有。Syncing 的对象 owner 额外保持 false-or-progress 方法规则；完整生成与表示合同见 [wire-codegen](wire-codegen.md)。
 
 ## 2. 依赖与稳定 seam
 
@@ -165,7 +164,7 @@ flowchart TD
     Runtime --> Pool[internal/sources/pool]
     Runtime --> Read[internal/rpccall/read]
     Runtime --> Methods[internal/rpccall/methods]
-    Runtime --> Projection[internal/rpccall/fieldprojection]
+    Read --> Projection[internal/rpccall/fieldprojection]
     Runtime --> Reference[internal/chainpath]
     Runtime --> Values
     Runtime --> Engine[internal/rpccall/adjudication]
@@ -178,6 +177,12 @@ flowchart TD
     Runtime -. 实现 .-> Stage
     Methods --> Engine
     Projection --> Engine
+    Projection --> Shape[internal/rpcschema/response]
+    Engine --> Shape
+    Objects --> Shape
+    Models --> Shape
+    Shape --> Codec
+    Shape --> JSON[internal/jsonsafe]
     Engine --> RPC[rpc 数据合同与纯值函数]
     Methods --> Objects[internal/ethobject]
     Methods --> Codec[internal/rpcschema/codec]
@@ -218,7 +223,7 @@ ApplyReferenceDefault → Prepare／本地拒绝
   → ReferenceRequirement → ReferenceStage（需要时）→ PrepareWithReference
   → FreezeParams／冻结处理路线 → Collect → JSON 安全检查
   → raw Admit 或 CanonicalProcessor → ReadPlan.Bind 同源参考／包含关系校验
-  → Resolve Outcome → 原始观察的投影／证据／健康最终记账 → typed projection
+  → Resolve Outcome → 最终支持来源的未知字段交付／证据／健康记账 → typed projection
 ```
 
 `MethodSpec.Prepare` 与编译后的 `ReadPlan.Prepare` 共用 `func(context.Context, Request) (Request, error)`。coordinator 消费返回请求并拒绝 Method 改名；方法不能原地改调用者参数。Simulate 先快照输入并经生成模型检查，reference 后的最终 wire 冻结只消费库持有值；输入快照和最终请求冻结是两个阶段，不能称为只编码一次。
@@ -263,24 +268,24 @@ ReadPlan 的执行合同互斥：raw 路线携带 Resolver；canonical 路线携
 - 失败来源保留槽位且无结果；成功必须有结果。非法 JSON、错误的槽位配对、成功缺结果、非零 result+error 是 `ErrInvalidCanonicalResult`，整轮失败，不能归罪 provider。
 - 每个源仍完成一次健康 finalizer；完整成功可计健康成功，本地容量排除和内部合同错误均为中性，不新增来源失败或伪造成功。原始协议／传输故障保持自身归因。
 - 方法处理失败保持 `admission: %w` 归因、同源依赖捕获和并发槽位语义。raw standalone 路线的 encode/normalize 故障阶段保持原合同。
-- Transaction 通过 `Prepare → Candidate.AdmitByHash/AdmitInBlock` 交付已绑定的规范值，包级旧 Encode／Admit／Validate 入口已删除。表示处理复用 wiremask 的字段投影与 hex 折叠；生成模型选定并验证完整分支后，只对该分支的 typed V／YParity（含 7702 授权项）形成最短 HexByte。该路径不再经过 hexcompat 的完整字段树；legacy QUANTITY、跨分支开放字段的回填、pending 一致性和原始字段绑定保持各自职责。裁剪重编码可能因 HTML 转义膨胀，故其输出仍须通过 JSON 安全门。
+- Transaction 通过 `Prepare → Candidate.AdmitByHash/AdmitInBlock` 交付已绑定的规范值。`Prepare` 使用生成的具体形态投影与 typed parser；Candidate 单源复用该模型完成协议与包含关系检查。合法 Address 和 HexByte 在分支安全时规范化；其他分支字段归未知，不回填。Block 的非 null 包含字段通过 `inclusion.go` 映射到同一 query 检查内核，手写五分支复制由完整字段回归保护。
 - BlockReceipts 复用逐条 receipt 准入已验证的 canonical bytes；保持 null、列表形状、请求、逐条完整验证与绑定的原顺序，成功后才编码数组。整列表的大小和深度由 coordinator 的 `RejectUnsafeJSON` 前置安全门保护；逐条检查不替代整列表检查，不再保留重复准备的 raw Admit／Encode 适配器。
 - 两路共用聚类、排序、裁定、verdict 与提交内核；raw finish 保留 encoder 声明门，canonical 直接提交已验证结果。
 - 编译只允许 Strict + canonical-bytes 的 CanonicalRead；独立 Normalize 保留，raw Encode 必须为空。CallRevert、Median、Local 保留其语义入口；Forward／pending 的选择不依赖候选聚类来授予 agreement。
 
 ### 读取内存所有权与诊断
 
-read 的长期成员状态仅由冻结顺序的 `[]memberSlot` 拥有。收包后在单个处理槽内完成 JSON 安全、方法处理、参考绑定及有界扩展提取；默认路径随后释放原体。adjudication 的 CandidateTable 按 SHA-256 与长度选桶、按字节相等去重，仅共享规范正文；逐源证据保持原来源。公开交付复制获选正文，临时 resolver／event 投影视图不再另持平行状态。默认规范/eth_call 路线在校验、绑定及材料提取后，将通信/解释事实保存在既有 AnswerSummary 中并清空完整 Response；摘要和完整响应在同一 slot 内互斥。原始 resolver 与完整 Core 诊断保留完整 Response，原始入口仍执行正文存在性检查。
+read 的长期成员状态仅由冻结顺序的 `[]memberSlot` 拥有。收包后在单个处理槽内完成 JSON 安全、方法处理、参考绑定及未知原值提取；默认路径随后释放原体。adjudication 的 CandidateTable 按 SHA-256 与长度选桶、按字节相等去重，仅共享规范正文；逐源证据保持原来源。公开交付复制获选正文，临时 resolver／event 投影视图不再另持平行状态。默认规范/eth_call 路线在校验、绑定及材料提取后，将通信/解释事实保存在既有 AnswerSummary 中并清空完整 Response；摘要和完整响应在同一 slot 内互斥。需要原文的 raw resolver 保留完整 Response，原始入口仍执行正文存在性检查；不再为完整 Core 字段诊断额外保留响应。
 
 主流程分 Prepare、Observe、Finalize 三个所有权阶段，准备阶段内部仍保持 Prepare → Reference → PrepareWithReference → FreezeParams 的严格顺序。纯候选评价不调用方法 hook；早停须保证代表源此前的成员已完成，随后冻结观察，末位 I/O 只负责清理和健康结算。规范处理通过后统一使用 InterpretationValidated，旧 Admitted 中间态退出。
 
-默认字段观察先由 jsonsafe 完整验证，再借用原文逐叶读取，只保留每源封顶扩展及 Incomplete 标记；路径与值额度在相应分配前检查，未知／截断按内存设计 §2.1 保守发布。完整 Core 拼写诊断通过内部显式选项启用，沿同一借用遍历并累计检查五项额度。字段输出拥有独立编码，不保留借用视图；名义金额没有因这次减少中间对象而下调。fieldprojection 拥有标准字段表；adjudication 只消费分类能力并做纯投票，不能反向依赖 methods、pool 或 runtime。
+`jsonsafe` 对整份文档先执行语法、重复 key 和资源检查，包括 `MaxValues=1<<20`。`fieldprojection` 消费生成的 `WalkUnknown`，在第一个未知成员停下，保留完整原始 value token；只生成该成员的 JSON Pointer，不展开其内部对象或数组。提取先计量 E/P/V，再精确分配并取得原值所有权。最终 read 按正式 Outcome 的支持关系筛选样本，adjudication 以 Path、摘要和完整字节去重，交付同路径的所有原文版本与来源。未知值不投票、不按旧条数／字节上限截断；失败官方裁决不交付扩展。只有显式审计捕获按自己的预算保存原文，离线 fieldinventory 不参与生产分类。
 
 Client 工作集准入的具体账本由 runtime 拥有，私有实现以同一凭证先取得有限 entry，再登记 owner、等待整次 bytes，清理后整体 Release；两类有限入口/队列按完整金额分类，类内 FIFO，small 保留余量和普通等待后的借用限制保证进展。内部显式策略已接通 26 个 native HTTP 读取方法：27 个注册 read 的 Workload 与可选 RequestFacts 经 Compile 进入 ReadPlan，专属事实位于相应方法文件，无专属事实的方法不安装空 hook，runtime 只消费 Small/Dynamic/Heavy 三档完整 Workset，按固定成员、最大形状和显式系数推导整次金额；client 的唯一 executeOperation 在操作体准备前取得单次凭证，持有至 typed 转换、最终取消检查、finish 与 context 清理结束。read 只接收不可变 ReceiveLimits，请求形状、业务/身份/参考/依赖 cap、累计留存和实际依赖限次在准备或接收前约束；pool/transport 执行完整信封限长，lease 不向下传播。runtime 同时拥有唯一 processingGate，read 的 ProcessingScope、逐调用参考 stage 和 client typed 转换共用它；网络、Recorder/Logger 与用户序列化回调在 D 外，依赖返回后沿原 ctx 重新取得 D，不能嵌套等待。公开 `MaxMemoryBytes=0` 不启用该受控策略，仅记录真实生命周期的名义额度；正值按固定拓扑和唯一声明启用。
 
 同一 runtime 账本也拥有内部 B/E/A/R 总量：B/E 静态扣除，CallReservation 单次取得可选 E 并随根释放；ResidentReservation 非阻塞新增/Resize、独立实际释放，有限 owner 集合同锁检查全局最大单轮需求及 fast 余量。输入为显式内部策略，已知结构下限只校验最低元数据，不是生产总堆公式。显式 Duplex 策略已将固定 WSS/IPC fleet 在 Build 前取得 R，再以窄 release 钩移交 pool；Source 的唯一 retiring 屏障防止旧 reader 未退出时重拨。streamrpc 拥有带 local cap 的 pending 和真实 Done，物理 WSS/IPC 拥有首字节起算的整消息期限与最终读 backing 清理；各层不导入 runtime 凭证。三类订阅已接入同一资源供应接缝。sourcecapture 拥有唯一证据金额函数、固定容量留存和零留存壳；runtime 在完整 A 后单次准备 E 并绑定确切 `sourcecapture.Capture`，consumeCall/read/reference 通过 `EvidenceCapture` 显式复核同一实例，不以 context 中存在 Capture 当作额度凭证。
 
-Close 只封闭准入、唤醒等待并沿原合同关闭 pool/订阅，不新增普通根同步 join，也不代替根释放。HTTP/WSS/IPC 已有独立 ChainIDBounded；pool 冻结所选 dialer 的完整有界读取能力与双工 ceiling，拨号前预检固定成员、探测前回查实例，能力缺失独立于内存不足。实验模式的未支持入口、方法与诊断组合在发网前拒绝。Strict/canonical、eth_call 双维、Median/Local/pending 资源矩阵、native HTTP 扩围和显式双工调用已切片验收；共享 D 的本批验收记录见路线图。受控结果捕获与材料交付已验收：client 在仍持 A/E 时用同一 D 完成 Snapshot 和独立交付副本，再最终检查取消、publishOwned 转移所有权；清私有引用后退款。必要尾部可在取消后借 D，不继续网络。完整 Core 诊断、Generic/Anchor/Sample、单轮广播、Sync 跨轮及 adapter unary/Sync/三类订阅均已完成内部接线。owner 回调已在有限 entry 内登记并在归还前清理；不能视为已发布的总预算能力，参见 [目标合同](client-memory-budget.md)。
+Close 只封闭准入、唤醒等待并沿原合同关闭 pool/订阅，不新增普通根同步 join，也不代替根释放。HTTP/WSS/IPC 已有独立 ChainIDBounded；pool 冻结所选 dialer 的完整有界读取能力与双工 ceiling，拨号前预检固定成员、探测前回查实例，能力缺失独立于内存不足。实验模式的未支持入口、方法与诊断组合在发网前拒绝。Strict/canonical、eth_call 双维、Median/Local/pending 资源矩阵、native HTTP 扩围和显式双工调用已切片验收；共享 D 的本批验收记录见路线图。受控结果捕获与材料交付已验收：client 在仍持 A/E 时用同一 D 完成 Snapshot 和独立交付副本，再最终检查取消、publishOwned 转移所有权；清私有引用后退款。必要尾部可在取消后借 D，不继续网络。Generic/Anchor/Sample、单轮广播、Sync 跨轮及 adapter unary/Sync/三类订阅已有内部接线与对应历史验收；本轮扩展工作集替换须重新验收。owner 回调已在有限 entry 内登记并在归还前清理；不能视为已发布的总预算能力，参见 [目标合同](client-memory-budget.md)。
 
 Generic/Anchor/RawSample 的 entry kind 与凭证由 runtime 同锁验证。Generic 的 read.AggregateWithLimits 只是原非 strict 算法的有界入口；ReferenceService 与业务 reference 共用 boundedStage 校验/复制，但独立 Anchor 显式保 StandaloneAnchor purpose。Sample 使用完整 Heavy 及唯一最低声明筛查，共用 client 的有限 entry/owner/A 生命周期，不进入 capture 发布流程；raw 方法与参数共享请求界，原 Collect 后必要完整克隆仍借同 D。三类入口的 HTTP/WSS/IPC、取消与退款已独立验收。
 
@@ -300,9 +305,9 @@ Generic/Anchor/RawSample 的 entry kind 与凭证由 runtime 同锁验证。Gene
 
 | 当前维护者与重复位置 | 可合并证据／处置 | 必须保留的反例或边界 |
 | --- | --- | --- |
-| methods／feehistory：`ValidateForRequest` 构造模型后丢弃，`Encode` 重建，试裁决再编码 | 确为同源模型重复；本轮保留 raw 路线，不扩展产物传递合同 | 现有 canonical 执行拒绝 PendingObserve，且会将部分 encode 失败前移 admission；count、精确 reward、ratio 和同源 header 绑定不变 |
-| methods／block：`admitBlockResponse` 只返回 `FullBlock.UncleEvidence`，raw resolver 再 Encode | FullBlock 已有规范字节，但 unary 尚未贯通；需复评阶段后再迁移 | fullTx=false、minimal reference、null、by-number pending；`TestBlockAdmissionKeepsTransactionAliasViewAndErrorOrder` 锁定别名和错误顺序 |
-| ethobject／client/values／client：交易 Candidate 准入后，`client/values/decoder.go` 重检 payload，`transaction_reads.go` 再绑定 hash | 可按 admitted projection 局部减少重复规则；本轮不混入接受域迁移 | 独立 TransactionPayload 是任意用户输入，TransactionSender 仍须检查输入与远端关系；provider、typed、adapter 的错误归属不同 |
+| methods／feehistory：生成模型、请求窗口绑定与规范结果 | 已使用 canonical processor，在单源阶段复用准备值；保留完整 ratio、reward 和同源 header 校验 | 缺失／null、非规范输入必须按新接受域拒绝，不把模型复用当作兼容修复 |
+| methods／block：`FullBlock` 的规范正文与叔块证据 | 已贯通 canonical 处理；同一 typed Block 供 header、payload 与 trie 检查使用 | fullTx=false、reference/header/null、by-number pending 仍分别验证 |
+| ethobject／client/values／client：交易与回执的单源模型及最终 typed 值 | 单源验证复用模型，跨来源仅保留规范正文；最终 typed 构造保留明确交付边界 | 独立 TransactionPayload 是调用者输入；TransactionSender 关系检查与 provider／adapter 错误归属保持独立 |
 | protocol/fromrpc／client/values／ethadapter：原生计算共同消费选中 ethapi branch，adapter 独立转换 geth 类型 | 核心扩展字段不再受 geth JSON 二次语法约束；adapter 转换仍可独立失败 | `calculation_boundary_test.go` 保留跨分支开放字段反例；原生 ErrMalformedResponse、用户 ErrInvalidRequest、adapter ConversionError 不可混合 |
 | adjudication／read：Outcome 内完成校验投影，`resolveValue` 再 Validate／ProjectSources | 保留 coordinator 接纳边界；健康、事件、证据继续消费同一 verdict，不重跑方法解释 | 自定义 resolver、冻结成员身份核对及派生 fault 去重不能省略；Outcome 不是可选能力 |
 | adjudication／runtime／read：ReferenceEvidence 建立、stage 接纳和 rewrite 复核 | 规则已集中于 `internal/rpccall/adjudication/reference.go`，保留不同信任边界 | standalone Anchor 与单源业务 Forwarded 不同；失败的部分证据不等于已建立 reference |
@@ -311,7 +316,7 @@ Generic/Anchor/RawSample 的 entry kind 与凭证由 runtime 同锁验证。Gene
 | observe／pool／client：HealthSnapshot、健康记账和 Activity 展示 | 保留被动数据、生产和显示分工，不增加独立连接状态推断 | observed 不表示就绪，Activity 不决定投票资格；有界错误文本与 Sources 的错误值快照用途不同 |
 | runtime／broadcast／sourcecapture：写传播、ReceiptWait 的 LastAttempt／LastObservation、外层材料预算 | 保留各阶段；生产写门槛只使用 `Corroboration.Required`，无调用者的 WriteQuorum 副本及其专属测试已删除 | WriteAccepted 不证明入块；后来取消不抹掉已形成观察，不跨 poll 借票；多个内部轮共享同一公开 operation 的材料预算 |
 
-本轮无须改动公开保证、pending 路由或其他失败归属。上述高影响去重候选均已有保留／复评结论，不作为 WSS 实现切换的隐含前置改造；MessageConn 写入结果和关闭语义在下一阶段单独评估。
+本轮具体响应合同显式收紧来源接受域并改变未知字段交付，不能再将它描述为纯性能等价重构。此前 WSS 与内存保护的验收记录仍按原版本解释；新的行为、所有权及资源声明以本轮实际回归为准。
 
 
 

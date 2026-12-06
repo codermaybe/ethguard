@@ -12,7 +12,6 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 
 	receiptobj "github.com/codermaybe/ethguard/internal/ethobject/receipt"
-	"github.com/codermaybe/ethguard/internal/ethobject/wiremask"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -33,7 +32,7 @@ func TestBlockReceiptSpellingsAndFromShareCanonicalValue(t *testing.T) {
 	variants := []json.RawMessage{
 		receiptArray(t, raw),
 		receiptArray(t, reorderReceipt(t, raw)),
-		receiptArray(t, foldReceiptHex(t, raw)),
+		receiptArray(t, receiptAddressVariant(t, raw)),
 		// Equivalent JSON string escape spelling.
 		json.RawMessage(strings.Replace(string(receiptArray(t, raw)), `"0x`, `"\u0030x`, 1)),
 	}
@@ -134,7 +133,7 @@ func TestBlockReceiptComparisonKeyIsASingleCanonicalPass(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	direct, err := receiptobj.NormalizeBlock(raw, wiremask.PruneMethod, MethodGetBlockReceipts)
+	direct, err := receiptobj.NormalizeBlock(raw)
 	if err != nil {
 		t.Fatal(err)
 	}

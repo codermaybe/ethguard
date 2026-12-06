@@ -23,8 +23,18 @@ import (
 
 const (
 	specPath            = "internal/rpcschema/spec"
+	responsePath        = "internal/rpcschema/response"
 	defaultManifestPath = "internal/rpcschema/manifest.json"
 )
+
+// Workspace paths and candidate artifact paths share one inventory so a
+// successful report cannot omit one part of the generated runtime contract.
+var generatedArtifacts = [...]struct{ workspace, artifact string }{
+	{"ethapi/types.gen.go", "types.gen.go"},
+	{"ethapi/types.audit.json", "types.audit.json"},
+	{responsePath + "/readers.gen.go", "response/readers.gen.go"},
+	{responsePath + "/results.gen.go", "response/results.gen.go"},
+}
 
 type Options struct {
 	Inputs                   Inputs
@@ -272,7 +282,7 @@ func prepare(ctx context.Context, options Options, workspace, manifestPath, stag
 	if err := writeFile(filepath.Join(snapshot, defaultManifestPath), manifestRaw); err != nil {
 		return err
 	}
-	if err := runEvidence(ctx, snapshot, stage, report, []string{"go", "run", "./internal/rpcschema/gen", "-source-dir", specPath, "-manifest", defaultManifestPath, "-out", "ethapi/types.gen.go", "-audit-out", "ethapi/types.audit.json"}); err != nil {
+	if err := runEvidence(ctx, snapshot, stage, report, []string{"go", "run", "./internal/rpcschema/gen", "-source-dir", specPath, "-manifest", defaultManifestPath, "-out", "ethapi/types.gen.go", "-audit-out", "ethapi/types.audit.json", "-response-out", responsePath}); err != nil {
 		return err
 	}
 	generated, err := compareGenerated(workspace, snapshot)
@@ -280,12 +290,12 @@ func prepare(ctx context.Context, options Options, workspace, manifestPath, stag
 		return err
 	}
 	report.Generated = generated
-	for _, name := range []string{"types.gen.go", "types.audit.json"} {
-		raw, err := os.ReadFile(filepath.Join(snapshot, "ethapi", name))
+	for _, output := range generatedArtifacts {
+		raw, err := os.ReadFile(filepath.Join(snapshot, output.workspace))
 		if err != nil {
 			return err
 		}
-		if err := writeFile(filepath.Join(stage, "generated", name), raw); err != nil {
+		if err := writeFile(filepath.Join(stage, "generated", output.artifact), raw); err != nil {
 			return err
 		}
 	}
@@ -445,17 +455,17 @@ func treeDigests(root string) (map[string]string, error) {
 }
 func compareGenerated(before, after string) (*GeneratedDiff, error) {
 	out := &GeneratedDiff{Artifacts: []conformance.ArtifactDiff{}, AddedSignatures: []string{}, RemovedSignatures: []string{}}
-	for _, name := range []string{"types.gen.go", "types.audit.json"} {
-		a, err := os.ReadFile(filepath.Join(before, "ethapi", name))
+	for _, output := range generatedArtifacts {
+		a, err := os.ReadFile(filepath.Join(before, output.workspace))
 		if err != nil {
 			return nil, err
 		}
-		b, err := os.ReadFile(filepath.Join(after, "ethapi", name))
+		b, err := os.ReadFile(filepath.Join(after, output.workspace))
 		if err != nil {
 			return nil, err
 		}
-		out.Artifacts = append(out.Artifacts, conformance.ArtifactDiff{Name: name, BeforeSHA256: hash(a), AfterSHA256: hash(b), Changed: !bytes.Equal(a, b)})
-		if name == "types.gen.go" {
+		out.Artifacts = append(out.Artifacts, conformance.ArtifactDiff{Name: output.artifact, BeforeSHA256: hash(a), AfterSHA256: hash(b), Changed: !bytes.Equal(a, b)})
+		if output.workspace == "ethapi/types.gen.go" {
 			left, err := publicSignatures(a)
 			if err != nil {
 				return nil, err

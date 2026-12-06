@@ -222,7 +222,7 @@ func entryUncleFixture(t *testing.T, number int64) (block json.RawMessage, evide
 		Time:        5,
 	}
 	blockHash := types.NewBlockWithHeader(head).Hash()
-	raw, err := head.MarshalJSON()
+	raw, err := marshalHeaderFixture(head)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,8 @@ func entryUncleFixture(t *testing.T, number int64) (block json.RawMessage, evide
 		t.Fatal(err)
 	}
 	obj["uncles"] = uncleHashes
-	// Mirror the shared optional-null folding so the fixture spells the
+	// Build a schema-valid synthetic pre-fork fixture with absent optionals.
+	// The fixture spells the
 	// admitted canonical shape (geth writes unset optional members as null;
 	// the committed canonical form omits them).
 	for _, name := range []string{"baseFeePerGas", "withdrawalsRoot", "blobGasUsed", "excessBlobGas", "parentBeaconBlockRoot", "requestsHash", "blockAccessListHash", "slotNumber"} {
@@ -250,11 +251,11 @@ func entryUncleFixture(t *testing.T, number int64) (block json.RawMessage, evide
 	if err != nil {
 		t.Fatal(err)
 	}
-	uncleRaw, err := uncle.MarshalJSON()
+	uncleRaw, err := marshalHeaderFixture(uncle)
 	if err != nil {
 		t.Fatal(err)
 	}
-	evidence, err = json.Marshal([]json.RawMessage{json.RawMessage(uncleRaw)})
+	evidence, err = json.Marshal([]json.RawMessage{uncleRaw})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +279,11 @@ func TestDecodeBlockWithEvidenceAdmitsSameSourceUncles(t *testing.T) {
 	// Keep the foreign header internally self-consistent so this exercises
 	// binding to the block's uncle list, beyond the header hash check.
 	original[0].ParentHash = common.HexToHash("0x99")
-	foreign, err := json.Marshal(original)
+	foreignRow, err := marshalHeaderFixture(original[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := json.Marshal([]json.RawMessage{foreignRow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,4 +316,23 @@ func TestDecodeBlockAdmittedAcceptsUncleBearingCanonicalValue(t *testing.T) {
 	if _, err := DecodeBlock(block); err == nil {
 		t.Fatal("direct entry accepted an uncle-bearing value without evidence")
 	}
+}
+
+// Geth's test builder emits null for absent fork fields. Synthetic RPC
+// fixtures explicitly omit them; production response readers never do this.
+func marshalHeaderFixture(head *types.Header) (json.RawMessage, error) {
+	raw, err := head.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, err
+	}
+	for name, value := range fields {
+		if string(value) == "null" {
+			delete(fields, name)
+		}
+	}
+	return json.Marshal(fields)
 }

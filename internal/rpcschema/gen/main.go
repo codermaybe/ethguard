@@ -13,6 +13,7 @@ import (
 func main() {
 	out := flag.String("out", "types.gen.go", "output Go file")
 	auditOut := flag.String("audit-out", "", "deterministic generation audit output")
+	responseOut := flag.String("response-out", "", "output directory for shared response readers and traversal")
 	manifestPath := flag.String("manifest", "internal/rpcschema/manifest.json", "build-time generation contract")
 	sourceDir := flag.String("source-dir", "", "candidate spec directory; empty uses embedded source")
 	flag.Parse()
@@ -42,19 +43,31 @@ func main() {
 	if err = emit(reg, bundle.Version, roots, generated); err != nil {
 		fail("%v", err)
 	}
+	readers, results := filepath.Join(staging, "readers.gen.go"), filepath.Join(staging, "results.gen.go")
+	if err = emitResponse(reg, bundle.Version, roots, readers, results); err != nil {
+		fail("%v", err)
+	}
 	audit := filepath.Join(staging, "types.audit.json")
 	// Audit validation always runs, even when no audit output was requested.
-	if err = writeGenerationAudit(bundle, reg, roots, generated, audit); err != nil {
+	if err = writeGenerationAudit(bundle, reg, roots, generated, audit, readers, results); err != nil {
 		fail("%v", err)
 	}
 	files := map[string]string{*out: generated}
-	if *auditOut != "" {
-		if same, err := sameOutputFile(*auditOut, *out); err != nil {
+	if *responseOut != "" {
+		if err = os.MkdirAll(*responseOut, 0755); err != nil {
 			fail("%v", err)
-		} else if same {
-			fail("Go and audit output must differ")
 		}
-		files[*auditOut] = audit
+		if err = addGeneratedOutput(files, filepath.Join(*responseOut, "readers.gen.go"), readers); err != nil {
+			fail("%v", err)
+		}
+		if err = addGeneratedOutput(files, filepath.Join(*responseOut, "results.gen.go"), results); err != nil {
+			fail("%v", err)
+		}
+	}
+	if *auditOut != "" {
+		if err = addGeneratedOutput(files, *auditOut, audit); err != nil {
+			fail("%v", err)
+		}
 	}
 	if err = publishGenerated(files); err != nil {
 		fail("%v", err)
@@ -122,11 +135,33 @@ func compileBundle(bundle rpcschema.Bundle, manifest rpcschema.Manifest) (*regis
 	if _, err := reg.valueValidationObjects(roots); err != nil {
 		return nil, nil, err
 	}
+	plan := compileResponsePlan(reg, roots)
+	for _, method := range responseMethodNames(plan) {
+		for _, bound := range plan.prefixBounds(plan.roots[method], prefixBound{}) {
+			if bound.bytes < 0 {
+				return nil, nil, fmt.Errorf("spec: %s.result: dynamic result keys require an explicit official-prefix resource bound", method)
+			}
+		}
+	}
 	return reg, roots, nil
 }
 
-// Prepare both outputs before replacing either. On publication failure restore
-// prior bytes so failed generation does not leave a successful-looking pair.
+func addGeneratedOutput(files map[string]string, path, staged string) error {
+	for existing := range files {
+		same, err := sameOutputFile(path, existing)
+		if err != nil {
+			return err
+		}
+		if same {
+			return fmt.Errorf("generated output targets must differ: %s and %s", existing, path)
+		}
+	}
+	files[path] = staged
+	return nil
+}
+
+// Prepare every output before replacing any. On publication failure restore
+// prior bytes so failed generation does not leave mixed generated versions.
 func publishGenerated(files map[string]string) error {
 	paths := make([]string, 0, len(files))
 	for path := range files {

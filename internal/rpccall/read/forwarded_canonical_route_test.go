@@ -13,7 +13,6 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 
-	"github.com/codermaybe/ethguard/internal/rpccall/fieldprojection"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
@@ -73,28 +72,11 @@ func forwardedCanonicalAggregate(t *testing.T, ctx context.Context, plan adjudic
 	}
 	recorder := &captureRecorder{}
 	opts := []Option{WithRecorder(recorder), WithPlans(map[string]adjudication.ReadPlan{req.Method: plan})}
-	var projector *recordingEvaluationProjector
-	if plan.ProjectorID != "" {
-		// The runtime binds both transaction methods to the by-hash schema.
-		schemaMethod := req.Method
-		if plan.ProjectorID == methods.ProjectorTransaction {
-			schemaMethod = methods.MethodGetTransactionByHash
-		}
-		delegate, err := fieldprojection.NewSchemaProjector(schemaMethod)
-		if err != nil {
-			t.Fatal(err)
-		}
-		projector = &recordingEvaluationProjector{delegate: delegate}
-		opts = append(opts, WithProjectors(map[string]adjudication.ObservationProjector{plan.ProjectorID: projector}))
-	}
 	sourceCapture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
 	if capture {
 		ctx = sourcecapture.WithCapture(ctx, sourceCapture)
 	}
 	d, err := New(p, shared, opts...).Aggregate(ctx, req)
-	if projector != nil && projector.calls != 0 {
-		t.Fatalf("Forwarded unexpectedly projected field evidence %d times", projector.calls)
-	}
 	event := oneEvent(t, recorder)
 	if event.Faults != len(d.Faults) {
 		t.Fatalf("event faults=%d, decision faults=%d", event.Faults, len(d.Faults))
@@ -173,8 +155,8 @@ func forwardedCanonicalExecute(t *testing.T, ctx context.Context, fixture forwar
 	if canonical && (counts.admit.Load() != 0 || counts.encode.Load() != 0 || counts.normalize.Load() != 0) {
 		t.Fatalf("canonical Forwarded reran raw hooks: admit=%d encode=%d normalize=%d", counts.admit.Load(), counts.encode.Load(), counts.normalize.Load())
 	}
-	if candidate.decision.Extensions != nil || candidate.decision.Diagnostics != nil {
-		t.Fatal("Forwarded gained agreement evidence")
+	if candidate.err != nil && candidate.decision.Extensions != nil {
+		t.Fatal("failed Forwarded read delivered unknown fields")
 	}
 
 	if candidate.decision.Reference != nil || candidate.decision.Revert != nil || len(candidate.decision.Dimensions) != 0 || len(candidate.decision.DeletedFields) != 0 {
@@ -265,6 +247,23 @@ func TestForwardedCanonicalRegisteredRoutes(t *testing.T) {
 						if !errors.Is(run.err, want) || (want == nil && run.decision.Status != rpc.Forwarded) {
 							t.Fatalf("outcome=%+v, err=%v, want %v", run.decision, run.err, want)
 						}
+						if variant == "extensions" {
+							path := "/vendor"
+							if tc.req.Method == methods.MethodGetBlockReceipts {
+								path = "/0/vendor"
+							}
+							found := false
+							if run.decision.Extensions != nil {
+								for _, field := range run.decision.Extensions.Fields {
+									if field.Path == path && string(field.Value) == `{"fee":"0x1"}` && len(field.Sources) == 1 && field.Sources[0] == run.decision.Representative {
+										found = true
+									}
+								}
+							}
+							if !found {
+								t.Fatalf("selected source unknown value missing: %+v", run.decision.Extensions)
+							}
+						}
 					})
 				}
 			}
@@ -319,7 +318,14 @@ func TestForwardedCanonicalPendingTransaction(t *testing.T) {
 	if err := json.Unmarshal(response.Result, &tx); err != nil || tx.Hash == "" {
 		t.Fatalf("pending capture identity: %v", err)
 	}
+	// The archived node omitted required pending blockTimestamp. Preserve
+	// that rejection, then exercise the legal pending shape synthetically.
 	fixture := forwardedCanonicalFixture{rpc.Request{Method: methods.MethodGetTransactionByHash, Params: []any{tx.Hash}}, response.Result}
+	archived := forwardedCanonicalExecute(t, context.Background(), fixture, true, 1)
+	if !errors.Is(archived.err, rpc.ErrMalformedResponse) {
+		t.Fatalf("incomplete captured pending transaction admitted: %v", archived.err)
+	}
+	fixture.raw = receiptRouteReplace(t, response.Result, "blockTimestamp", `null`)
 	run := forwardedCanonicalExecute(t, context.Background(), fixture, true, 1)
 	if run.err != nil || run.decision.Status != rpc.Forwarded {
 		t.Fatalf("pending by-hash = %+v, %v", run.decision, run.err)
@@ -377,7 +383,7 @@ func TestForwardedCanonicalProtocolAnswer(t *testing.T) {
 			counts := &workCounters{}
 			plan := instrumentedPlan(t, fixture.req.Method, counts)
 			candidate := forwardedCanonicalAggregate(t, context.Background(), plan, members, fixture.req, true)
-			if candidate.decision.Status != rpc.Unknown || candidate.err == nil {
+			if candidate.decision.Status != rpc.Unknown || candidate.err == nil || candidate.decision.Extensions != nil {
 				t.Fatalf("protocol error = %+v, %v", candidate.decision, candidate.err)
 			}
 			assertForwardedCanonicalRequests(t, nodes, fixture.req, 1)

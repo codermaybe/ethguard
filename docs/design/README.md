@@ -8,9 +8,9 @@
 | --- | --- |
 | 当前架构、验收状态和独立未决事项 | [项目路线图](project-roadmap.md) |
 | 当前 12 个内部入口、读写与订阅依赖、迁移前后的路径 | [代码库拓扑与执行合同](codebase-topology.md) · [目录迁移对照表](directory-layout-proposal.md) |
-| 方法保证、业务门槛、有限兼容与独立交易规则 | [方法合同](method-contracts.md) |
+| 方法保证、业务门槛、具体响应形态与独立交易规则 | [方法合同](method-contracts.md) |
 | 受保护Value、规范编码、typed与材料通道 | [返回值合同](return-value-design.md) |
-| 官方具体响应形态、原始未知字段、严格输入与响应内存优化（目标，实施中） | [响应聚合合同](response-aggregation.md) |
+| 官方具体响应形态、原始未知字段、严格输入与响应内存优化 | [响应聚合合同](response-aggregation.md) |
 | reference候选／确认、freshness与F1未决项 | [Reference与freshness](reference-freshness-policy.md) |
 | 固定官方来源、勘误、生成策略和新鲜度 | [类型生成合同](wire-codegen.md)；原始数据操作见 [spec说明](../../internal/rpcschema/spec/README.md) |
 | 逐方法tag／EIP-1898／pending | [引用矩阵](moving-tag-matrix.md)；其结构由测试检查 |
@@ -43,7 +43,7 @@ method-rules.md、ethapi生成代码／audit、固定schema、JSON report/schema
 | 已合并内容 | 当前负责人 |
 | --- | --- |
 | resolver seam与读取阶段 | codebase-topology.md |
-| 业务Strict门槛／独立交易兼容与对象规则 | method-contracts.md |
+| 业务Strict门槛／独立交易具体形态与对象规则 | method-contracts.md |
 | finalized门槛／确认与F1 | reference-freshness-policy.md |
 | capture/golden／外部测试设计／工具与证据保留 | method-verification-pipeline.md |
 | 原architecture导航 | 本导航及codebase-topology.md |

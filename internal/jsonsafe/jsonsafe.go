@@ -17,14 +17,18 @@ const (
 	MaxBodyBytes    int64 = 32 << 20
 	MaxNestingDepth       = 32
 	MaxObjectKeys         = 4096
+	// MaxValues bounds containers and scalars across the complete document,
+	// including opaque unknown fields. Member names are not separate values.
+	MaxValues = 1 << 20
 )
 
 var (
-	ErrTooLarge     = errors.New("jsonsafe: body too large")
-	ErrTooDeep      = errors.New("jsonsafe: nesting depth exceeded")
-	ErrDuplicateKey = errors.New("jsonsafe: duplicate object key")
-	ErrTooManyKeys  = errors.New("jsonsafe: object key limit exceeded")
-	ErrTrailingData = errors.New("jsonsafe: trailing data")
+	ErrTooLarge      = errors.New("jsonsafe: body too large")
+	ErrTooDeep       = errors.New("jsonsafe: nesting depth exceeded")
+	ErrDuplicateKey  = errors.New("jsonsafe: duplicate object key")
+	ErrTooManyKeys   = errors.New("jsonsafe: object key limit exceeded")
+	ErrTooManyValues = errors.New("jsonsafe: document value limit exceeded")
+	ErrTrailingData  = errors.New("jsonsafe: trailing data")
 )
 
 // Validate checks one complete JSON value against the resource and syntax
@@ -37,7 +41,8 @@ func Validate(raw []byte) error {
 	// and per-object key sets for our structural checks, never a token string
 	// for each payload or a decoded tree.
 	if json.Valid(raw) {
-		return validateValueLimits(valueView(bytes.TrimSpace(raw)), 0)
+		remaining := MaxValues
+		return validateValueLimits(valueView(bytes.TrimSpace(raw)), 0, &remaining)
 	}
 	if len(bytes.Trim(raw, " \t\r\n")) == 0 {
 		return io.EOF

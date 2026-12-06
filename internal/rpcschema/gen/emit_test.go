@@ -101,6 +101,7 @@ func TestEmittedParsersPreserveSchemaSemantics(t *testing.T) {
 	if err := emit(reg, "emission-test", roots, target); err != nil {
 		t.Fatal(err)
 	}
+	emitResponseFixture(t, reg, roots, "emission-test", dir)
 	first, err := os.ReadFile(target)
 	if err != nil {
 		t.Fatal(err)
@@ -134,6 +135,17 @@ func TestEmittedParsersPreserveSchemaSemantics(t *testing.T) {
 	cmd.Env = append(os.Environ(), "GOWORK=off", "GOTOOLCHAIN=local", "GOPROXY=off")
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("freshly generated parser behavior: %v\n%s", err, output)
+	}
+}
+
+func emitResponseFixture(t *testing.T, reg *registry, roots map[string]*ref, version, dir string) {
+	t.Helper()
+	output := filepath.Join(dir, "internal", "rpcschema", "response")
+	if err := os.MkdirAll(output, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := emitResponse(reg, version, roots, filepath.Join(output, "readers.gen.go"), filepath.Join(output, "results.gen.go")); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -195,8 +207,8 @@ func TestGeneratedBehavior(t *testing.T) {
 		{name:"oneOf native input identity",field:"nativeChoice",value:"\"0x4A\""},
 		{name:"anyOf native input identity",field:"nativeAlternative",value:"\"0x4A\""},
 		{name:"oneOf byte representation",field:"byteChoice",value:"\"0x04\""},
-		{name:"oneOf byte actual overlap",field:"byteChoice",value:"\"0x4\"",wantErr:"ByteChoice: expected oneOf branch match, got 2"},
-		{name:"oneOf still validates pattern",field:"byteChoice",value:"\"0x4A\"",wantErr:"ByteChoice: expected oneOf branch match, got 0"},
+		{name:"oneOf byte actual overlap",field:"byteChoice",value:"\"0x4\"",wantErr:"response ByteChoice: expected oneOf branch match, got 2"},
+		{name:"oneOf still validates pattern",field:"byteChoice",value:"\"0x4A\"",wantErr:"response ByteChoice: expected oneOf branch match, got 0"},
 		{name:"anyOf byte representation",field:"byteAlternative",value:"\"0x04\""},
 		{name:"oneOf address representation",field:"addressChoice",value:"\"0xABCDEF0000000000000000000000000000000000\""},
 		{name:"ordinary carrier representation",field:"ordinaryCarrier",value:"{\"value\":\"0x04\"}"},
@@ -214,11 +226,11 @@ func TestGeneratedBehavior(t *testing.T) {
 		{name:"exact constant",field:"exact",value:"1",wantErr:"eth_emitterFixture.result/properties/exact: expected constant"},
 		{name:"minimum",field:"bounded",value:"0.3",wantErr:"eth_emitterFixture.result/properties/bounded: below official minimum"},
 		{name:"maximum",field:"bounded",value:"0.30000000000000003",wantErr:"eth_emitterFixture.result/properties/bounded: above official maximum"},
-		{name:"overlapping oneOf",field:"selection",value:"\"ok\"",wantErr:"Selection: expected oneOf branch match, got 2"},
-		{name:"unmatched oneOf",field:"selection",value:"\"bad\"",wantErr:"Selection: expected oneOf branch match, got 0"},
-		{name:"unmatched anyOf",field:"empty",value:"[1]",wantErr:"EmptyChoice: expected anyOf branch match"},
+		{name:"overlapping oneOf",field:"selection",value:"\"ok\"",wantErr:"response Selection: expected oneOf branch match, got 2"},
+		{name:"unmatched oneOf",field:"selection",value:"\"bad\"",wantErr:"response Selection: expected oneOf branch match, got 0"},
+		{name:"unmatched anyOf",field:"empty",value:"[1]",wantErr:"response EmptyChoice: expected anyOf branch match"},
 		{name:"non-null array",field:"rows",value:"null",wantErr:"eth_emitterFixture.result/properties/rows: expected a non-null value"},
-		{name:"missing required",field:"rows",wantErr:"EmissionFixture: missing required field rows"},
+		{name:"missing required",field:"rows",wantErr:"response EmissionFixture: missing required field rows"},
 	} {
 		t.Run(tc.name,func(t *testing.T){
 			var fields map[string]json.RawMessage

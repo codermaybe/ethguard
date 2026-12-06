@@ -3,7 +3,6 @@ package methods
 import (
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 )
 
 // MethodMaxPriorityFeePerGas is the JSON-RPC method spelling this file owns:
@@ -19,8 +18,8 @@ func maxPriorityFeePerGasSpec() MethodSpec {
 		Method:      MethodMaxPriorityFeePerGas,
 		Workload:    adjudication.WorkloadSmall,
 		Resolver:    ResolverMedian,
-		Normalize:   standardQuantityResult(ethapi.NewMaxPriorityFeePerGasResult, codec.FoldWireHexCase),
-		Encode:      standardQuantityEncoding(ethapi.NewMaxPriorityFeePerGasResult, codec.FoldWireHexCase),
+		Normalize:   standardQuantityResult(ethapi.NewMaxPriorityFeePerGasResult),
+		Encode:      standardQuantityEncoding(ethapi.NewMaxPriorityFeePerGasResult),
 		CompareKind: adjudication.RuleCompareQuantity,
 	}
 }

@@ -124,7 +124,7 @@ func reviewedScalarPolicies(manifest rpcschema.Manifest) ([]scalarPolicy, error)
 // Traverse source nodes independently of model deduplication: the audit must
 // retain each method/path even when several paths share one generated type.
 func collectSchemaPolicies(n *schema, path, role string, preserve, keepStrings bool, out *[]schemaPolicy) {
-	keepStrings = keepStrings || len(nonNullBranches(n.branches)) > 1
+	keepStrings = keepStrings || len(nonNullBranches(n.branches)) > 1 && (role == "request" || !stableBranchRepresentation(n))
 	policy := schemaPolicy{Path: path, Role: role, Pattern: n.pattern, KeepStrings: keepStrings}
 	if n.typeVal == "string" || n.typeVal == "number" {
 		policy.Native = nativeForPattern(n.pattern)

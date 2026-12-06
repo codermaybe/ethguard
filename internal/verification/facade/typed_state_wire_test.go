@@ -31,11 +31,11 @@ var (
 func tagHead(tag string) any {
 	switch tag {
 	case "safe":
-		return referenceHeader(32)
+		return wireHeader(referenceHeader(32))
 	case "finalized":
-		return referenceHeader(24)
+		return wireHeader(referenceHeader(24))
 	default:
-		return referenceHeader(16)
+		return wireHeader(referenceHeader(16))
 	}
 }
 

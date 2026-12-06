@@ -20,6 +20,7 @@ func (reg *registry) walk(node *schema, path string) (*ref, error) {
 		return nil, err
 	}
 	r.path = path
+	r.response = !reg.strictRequests
 	r.pattern = node.pattern
 	r.minimum, r.maximum = node.minimum, node.maximum
 	r.enumValues, r.hasEnum = node.enumValues, node.hasEnum
@@ -374,6 +375,9 @@ func (reg *registry) unionOf(n *schema, path string) (*ref, error) {
 		if err := validateResultProjection(n, path); err != nil {
 			return nil, err
 		}
+		if err := validateResponseBoundary(n, path); err != nil {
+			return nil, err
+		}
 	}
 	key := reg.modelFingerprint(n)
 	if prev := reg.unions[key]; prev != nil {
@@ -405,7 +409,7 @@ func (reg *registry) unionOf(n *schema, path string) (*ref, error) {
 	if err != nil {
 		return nil, err
 	}
-	um := &unionModel{name: name, branches: branches, nullable: n.hasNullBranch(), kind: n.compKind, request: reg.strictRequests, from: []string{methodOfPath(path)}}
+	um := &unionModel{name: name, branches: branches, nullable: n.hasNullBranch(), kind: n.compKind, request: reg.strictRequests, stableRepresentation: stableBranchRepresentation(n), from: []string{methodOfPath(path)}}
 	reg.unions[key] = um
 	reg.unionList = append(reg.unionList, um)
 	return &ref{kind: refUnion, typeName: name}, nil

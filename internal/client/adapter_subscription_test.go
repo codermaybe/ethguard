@@ -36,6 +36,7 @@ func adapterSubscriptionClient(t *testing.T, change func(*runtime.CallMemoryPoli
 	policy.CapacityBytes, policy.BaselineBytes, policy.MaxResidents = 8<<30, 1<<20, 8
 	policy.MaxCalls, policy.ProcessingSlots = 1, 1
 	policy.Small.Limits.ResponseLimit = 512
+	policy.Small.Limits.MaxRetainedResponseBytes = 4096
 	policy.Duplex = runtime.DuplexMemoryPolicy{ReadLimit: 2 << 20, MessageTimeout: time.Second, PendingMessages: 8, PendingBytes: 2 << 20, ResidentBytes: 16 << 20}
 	if change != nil {
 		change(policy)

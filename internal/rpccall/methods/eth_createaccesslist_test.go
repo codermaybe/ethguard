@@ -83,7 +83,7 @@ func TestAccessListMissingAddressIsAnEncodeFault(t *testing.T) {
 	if !errors.Is(err, rpc.ErrNoValidResponse) || decision.Decision.Status != rpc.Unknown {
 		t.Fatalf("decision = %+v err %v", decision, err)
 	}
-	if len(decision.Decision.Faults) != 1 || !strings.Contains(decision.Decision.Faults[0].Error(), "missing address") {
+	if len(decision.Decision.Faults) != 1 || !strings.Contains(decision.Decision.Faults[0].Error(), "missing required field address") {
 		t.Fatalf("faults = %v", decision.Decision.Faults)
 	}
 }
@@ -147,7 +147,7 @@ func TestAccessListCanonicalBytesDisagreeWithinCluster(t *testing.T) {
 
 func TestAccessListPendingEncodesTheSelectedSource(t *testing.T) {
 	plan := compiledPlan(t, MethodCreateAccessList)
-	selected := accessListBody(strings.ToUpper(accessAddress), []string{strings.ToUpper(accessKey)}, "0x5208", "")
+	selected := accessListBody("0x"+strings.ToUpper(accessAddress[2:]), []string{accessKey}, "0x5208", "")
 	decision, err := adjudication.ResolveLocalObservation(plan.Normalize, plan.Resolver, []rpc.Observation{
 		{Attempted: true, Source: rpc.SourceRef{Name: "a", ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(selected)}}},
 		{Attempted: true, Source: rpc.SourceRef{Name: "b", ID: "b"}, Response: rpc.Response{
@@ -212,14 +212,14 @@ func TestAccessListHexErrorTextCannotSilentlyMerge(t *testing.T) {
 	decision, err := policy.(adjudication.CorroboratingResolver).ResolveCorroborated(adjudication.Corroboration{Floor: 1}, []rpc.Observation{
 		observation(rpc.SourceRef{ID: "a"}, string(first), ""), observation(rpc.SourceRef{ID: "b"}, string(second), ""),
 	})
-	if !errors.Is(err, rpc.ErrConflict) || decision.Decision.Status != rpc.Unknown || len(decision.Decision.Support) != 1 || len(decision.Decision.Reject) != 1 {
+	if !errors.Is(err, rpc.ErrConflict) || decision.Decision.Status != rpc.Unknown || len(decision.Decision.Support) != 1 || len(decision.Decision.Faults) != 0 {
 		t.Fatalf("decision = %+v err %v", decision, err)
 	}
 }
 
 func TestAccessListHexErrorEscapesKeepTextSemantics(t *testing.T) {
 	policy := planResolver(t, MethodCreateAccessList, adjudication.WithQuorum(1))
-	first := accessListBody(strings.ToUpper(accessAddress), []string{strings.ToUpper(accessKey)}, "0x5208", "0xAB")
+	first := accessListBody("0x"+strings.ToUpper(accessAddress[2:]), []string{accessKey}, "0x5208", "0xAB")
 	second := accessListBody(accessAddress, []string{accessKey}, "0x5208", `0x\u0041B`)
 	decision, err := policy.(adjudication.CorroboratingResolver).ResolveCorroborated(adjudication.Corroboration{Floor: 1}, []rpc.Observation{
 		observation(rpc.SourceRef{ID: "a"}, first, ""), observation(rpc.SourceRef{ID: "b"}, second, ""),
@@ -236,13 +236,13 @@ func TestAccessListNullErrorDoesNotBecomeEmptyText(t *testing.T) {
 	decision, err := policy.(adjudication.CorroboratingResolver).ResolveCorroborated(adjudication.Corroboration{Floor: 1}, []rpc.Observation{
 		observation(rpc.SourceRef{ID: "a"}, null, ""), observation(rpc.SourceRef{ID: "b"}, empty, ""),
 	})
-	if !errors.Is(err, rpc.ErrConflict) || decision.Decision.Status != rpc.Unknown || len(decision.Decision.Support) != 1 || len(decision.Decision.Reject) != 1 {
+	if !errors.Is(err, rpc.ErrInsufficientSupport) || decision.Decision.Status != rpc.Unknown || len(decision.Decision.Support) != 1 || len(decision.Decision.Faults) != 1 {
 		t.Fatalf("decision = %+v err %v", decision, err)
 	}
 	decision, err = policy.(adjudication.CorroboratingResolver).ResolveCorroborated(adjudication.Corroboration{Floor: 1}, []rpc.Observation{
 		observation(rpc.SourceRef{ID: "a"}, null, ""), observation(rpc.SourceRef{ID: "b"}, null, ""),
 	})
-	if err != nil || decision.Decision.Status != rpc.Corroborated || string(decision.Decision.Value) != `{"accessList":[]}` {
+	if !errors.Is(err, rpc.ErrNoValidResponse) || decision.Decision.Status != rpc.Unknown || len(decision.Decision.Value) != 0 {
 		t.Fatalf("decision = %+v err %v", decision, err)
 	}
 }

@@ -18,12 +18,16 @@ func writeMemoryPolicy(t *testing.T, members int) CallMemoryPolicy {
 	t.Helper()
 	p := workloadMemoryPolicy()
 	p.MaxCalls = 4
+	for _, work := range []*Workset{&p.Small, &p.Dynamic, &p.Heavy} {
+		work.Limits.MaxRetainedResponseBytes = work.Limits.ResponseLimit
+	}
+	p.Heavy.Limits.Request.MaxBytes = 1 << 20
 	p.Heavy.Limits.Request.MaxItems, p.Heavy.Limits.Request.MaxDepth = 64, 8
 	minimum, err := writeMinimumBytes(p.Heavy.Limits, members)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Heavy.FixedBytes, p.Heavy.PerMemberBytes = minimum-uint64(members), 1
+	p.Heavy = memoryTestWorksetAtMinimum(t, p.Heavy.Limits, members, minimum)
 	p.CapacityBytes = 2 * minimum
 	return p
 }
@@ -184,7 +188,7 @@ func TestWriteMemoryCredentialGateBeforeActualInput(t *testing.T) {
 				ctx = sourcecapture.WithCapture(ctx, sourceCapture)
 			}
 			// If input processing happened first, this would be MemoryBudget.
-			decision, err := r.Broadcast(ctx, make([]byte, 4096), call)
+			decision, err := r.Broadcast(ctx, make([]byte, policy.Heavy.Limits.Request.MaxBytes), call)
 			if !errors.Is(err, rpc.ErrInvalidRequest) || errors.Is(err, rpc.ErrMemoryBudget) || decision == nil || decision.Status != rpc.WriteUnknown || decision.SubmittedHash != "" || decision.Adjudication.Basis != 1 || len(decision.Sources) != 0 {
 				t.Fatalf("invalid %s credential reached input: %+v / %v", state, decision, err)
 			}
@@ -214,7 +218,7 @@ func TestWriteMemoryRechecksActualBytesAndKeepsEvidenceGrant(t *testing.T) {
 		t.Fatalf("write evidence grant: %v", err)
 	}
 	ctx := sourcecapture.WithCapture(t.Context(), sourceCapture)
-	decision, err := r.Broadcast(ctx, make([]byte, 4096), call)
+	decision, err := r.Broadcast(ctx, make([]byte, policy.Heavy.Limits.Request.MaxBytes), call)
 	if !errors.Is(err, rpc.ErrMemoryBudget) || decision == nil || decision.Adjudication.Reason != rpc.ReasonResourceLimit || decision.SubmittedHash != "" || !call.consumed || !call.lease.evidenceAttempted {
 		t.Fatalf("checked small payload authorized later oversized bytes: %+v / %v", decision, err)
 	}
@@ -225,19 +229,16 @@ func TestWriteMemoryRechecksActualBytesAndKeepsEvidenceGrant(t *testing.T) {
 
 func TestWriteMemoryFullDeclarationRequiresHeavyClass(t *testing.T) {
 	policy := writeMemoryPolicy(t, 2)
-	for _, work := range []*Workset{&policy.Small, &policy.Dynamic, &policy.Heavy} {
-		work.Limits.FieldAggregation = fullMemoryLimits()
-	}
-	amount := fullMemoryAmount(t, policy.Heavy, 2)
+	amount := completeMemoryAmount(t, policy.Heavy, 2)
 	policy.CapacityBytes = amount
-	r := fullMemoryRuntime(t, 2, &policy)
+	r := completeMemoryRuntime(t, 2, &policy)
 	call, _, err := r.BeginCall(t.Context(), CallEntryBroadcast, methods.MethodSendRawTransaction)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer call.Release()
 	if call.lease.bytes != amount || call.limits != policy.Heavy.Limits {
-		t.Fatal("write shortened complete full-mode Heavy")
+		t.Fatal("write shortened the complete Heavy declaration")
 	}
 	for _, method := range []string{"", methods.MethodChainID, strings.Repeat("x", 1<<20)} {
 		if call, _, err := r.BeginCallEntry(t.Context(), CallEntryBroadcast, method); call != nil || !errors.Is(err, rpc.ErrInvalidRequest) || len(err.Error()) > 256 {

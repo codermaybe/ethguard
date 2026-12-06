@@ -21,7 +21,7 @@ import (
 func TestReceiptSpellingsShareOneCanonicalValue(t *testing.T) {
 	raw := sampleReceipt(t)
 	reordered := reorderReceipt(t, raw)
-	upper := foldReceiptHex(t, raw)
+	upper := receiptAddressVariant(t, raw)
 	a := rpc.SourceRef{Name: "a", ID: "a"}
 	b := rpc.SourceRef{Name: "b", ID: "b"}
 	first := observation(a, string(upper), `{"from":"a"}`)
@@ -170,20 +170,8 @@ func reorderReceipt(t *testing.T, raw json.RawMessage) json.RawMessage {
 	return buf.Bytes()
 }
 
-func foldReceiptHex(t *testing.T, raw json.RawMessage) json.RawMessage {
-	t.Helper()
-	var obj map[string]any
-	if err := json.Unmarshal(raw, &obj); err != nil {
-		t.Fatal(err)
-	}
-	for _, key := range []string{"transactionHash", "blockHash", "to", "from"} {
-		obj[key] = strings.ToUpper(obj[key].(string))
-	}
-	out, err := json.Marshal(obj)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
+func receiptAddressVariant(t *testing.T, raw json.RawMessage) json.RawMessage {
+	return legalAddressVariant(t, raw)
 }
 
 func replaceReceiptField(t *testing.T, raw json.RawMessage, key, value string) json.RawMessage {

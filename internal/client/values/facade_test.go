@@ -72,8 +72,8 @@ func TestDecodeGasEstimate(t *testing.T) {
 	}
 }
 
-func TestDecodeGasEstimatePreservesUint64AndHexCase(t *testing.T) {
-	for _, raw := range []string{`"0xffffffffffffffff"`, `"0XFFFFFFFFFFFFFFFF"`} {
+func TestDecodeGasEstimatePreservesUint64AndRejectsNoncanonicalHex(t *testing.T) {
+	for _, raw := range []string{`"0xffffffffffffffff"`} {
 		gas, err := DecodeGasEstimate(json.RawMessage(raw))
 		if err != nil || gas != ^uint64(0) {
 			t.Fatalf("gas (%s) = %d, %v", raw, gas, err)
@@ -81,14 +81,20 @@ func TestDecodeGasEstimatePreservesUint64AndHexCase(t *testing.T) {
 	}
 }
 
+func TestDecodeGasEstimateRejectsNoncanonicalHex(t *testing.T) {
+	if _, err := DecodeGasEstimate(json.RawMessage(`"0XFFFFFFFFFFFFFFFF"`)); !errors.Is(err, rpc.ErrMalformedResponse) {
+		t.Fatalf("uppercase quantity accepted: %v", err)
+	}
+}
+
 func TestDecodeCallResultScalarPresence(t *testing.T) {
-	for _, raw := range []string{`"0x"`, `"0X"`} {
+	for _, raw := range []string{`"0x"`} {
 		data, revert, err := DecodeCallResult(json.RawMessage(raw))
 		if err != nil || revert != nil || data == nil || len(data) != 0 {
 			t.Fatalf("empty data (%s) = %#v, %v, %v", raw, data, revert, err)
 		}
 	}
-	for _, raw := range []string{`"0x0"`, `null`, `"0xzz"`} {
+	for _, raw := range []string{`"0x0"`, `null`, `"0xzz"`, `"0X"`} {
 		if _, _, err := DecodeCallResult(json.RawMessage(raw)); !errors.Is(err, rpc.ErrMalformedResponse) {
 			t.Fatalf("invalid call data (%s) = %v", raw, err)
 		}

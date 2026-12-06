@@ -44,7 +44,7 @@ func (a *Aggregator) collectVotingProcessed(state *invocationState, members []*p
 		i := indices[emission.Src.ID()]
 		state.slots[i].Emission = emission
 		a.admitSlot(state, i)
-		if !a.fullCoreDiagnostics && state.canStop() {
+		if state.canStop() {
 			frozen = true
 			state.freezeUnobserved()
 			cancel(rpc.ErrDecisionComplete)

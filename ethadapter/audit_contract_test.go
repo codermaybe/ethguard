@@ -74,7 +74,7 @@ func TestIndependentAuditSeparatesPreCoreAndPostConversionFailures(t *testing.T)
 			node := rpctest.NewNode(1)
 			t.Cleanup(node.Close)
 			node.Return("eth_getBalance", "0x2a")
-			node.Return("eth_getBlockByNumber", contractBaseHeader())
+			node.Return("eth_getBlockByNumber", contractHeaderFields(t, contractBaseHeader()))
 			node.ReturnRaw("eth_syncing", json.RawMessage(`{"startingBlock":"0x0","currentBlock":"0x10000000000000000","highestBlock":"0x10000000000000001"}`))
 			if stage == "core" {
 				node.Fail("eth_getBalance", -32001, "provider refused the request")
@@ -119,8 +119,8 @@ func TestIndependentAuditSeparatesPreCoreAndPostConversionFailures(t *testing.T)
 				if callErr != nil || !published || result.Err != nil || event.CoreErr != nil || event.AdapterErr != nil || result.Decision == nil || result.Decision.Status != rpc.Forwarded {
 					t.Fatalf("successful Forwarded call lost its result: %v %#v %#v", callErr, result, event)
 				}
-				if !event.EvidenceScope.Forwarded || event.EvidenceScope.ExtensionsObserved || event.EvidenceScope.SourceEvidenceObserved {
-					t.Fatalf("Forwarded evidence scope overclaimed: %#v", event.EvidenceScope)
+				if result.Decision.Extensions == nil || len(result.Decision.Extensions.Fields) != 0 || !event.EvidenceScope.Forwarded || !event.EvidenceScope.ExtensionsObserved || event.EvidenceScope.SourceEvidenceObserved {
+					t.Fatalf("Forwarded registered result lost its empty extension observation: decision=%#v scope=%#v", result.Decision, event.EvidenceScope)
 				}
 			}
 		})
@@ -133,10 +133,10 @@ func TestIndependentAuditAndLoggerBothReceiveCalls(t *testing.T) {
 			node := rpctest.NewNode(1)
 			t.Cleanup(node.Close)
 			node.Return("eth_getBalance", "0x2a")
-			node.Return("eth_getBlockByNumber", contractBaseHeader())
+			node.Return("eth_getBlockByNumber", contractHeaderFields(t, contractBaseHeader()))
 			head := contractBaseHeader()
 			head.Number = big.NewInt(17)
-			node.Return("eth_getBlockByNumber", head)
+			node.Return("eth_getBlockByNumber", contractHeaderFields(t, head))
 			var output bytes.Buffer
 			calls := 0
 			logger := slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -164,7 +164,7 @@ func TestIndependentAuditScopeReflectsExplicitSourceEvidence(t *testing.T) {
 	node := rpctest.NewNode(1)
 	t.Cleanup(node.Close)
 	node.Return("eth_getBalance", "0x2a")
-	node.Return("eth_getBlockByNumber", contractBaseHeader())
+	node.Return("eth_getBlockByNumber", contractHeaderFields(t, contractBaseHeader()))
 	var event ethadapter.AuditEvent
 	client := contractClient(t, node, ethadapter.WithAudit(func(_ context.Context, observed ethadapter.AuditEvent) { event = observed }))
 	ctx, err := ethguard.WithSourceEvidence(t.Context(), 65536)
@@ -227,7 +227,7 @@ func TestIndependentRevertErrorDataPreservesNativeChainAndEmptyCapture(t *testin
 		t.Run(test.name, func(t *testing.T) {
 			node := rpctest.NewNode(1)
 			t.Cleanup(node.Close)
-			node.Return("eth_getBlockByNumber", contractBaseHeader())
+			node.Return("eth_getBlockByNumber", contractHeaderFields(t, contractBaseHeader()))
 			node.FailWithData("eth_call", 3, "execution reverted", json.RawMessage(test.raw), test.raw != "")
 			client := contractClient(t, node)
 			ctx, capture := ethguard.WithResult(t.Context())

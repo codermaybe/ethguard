@@ -28,6 +28,7 @@ func TestFeeHistoryAdmissionBindsRewardWidthToRequestedPercentiles(t *testing.T)
 	}{
 		{"wrong width with percentiles", []any{uint64(1), "latest", []float64{10, 50}}, head + `,"reward":[["0x10"]]}`},
 		{"absent reward with percentiles", []any{uint64(1), "latest", []float64{10}}, head + `}`},
+		{"null without percentiles", []any{uint64(1), "latest", []float64{}}, head + `,"reward":null}`},
 		{"null reward with percentiles", []any{uint64(1), "latest", []float64{10}}, head + `,"reward":null}`},
 		{"samples without requested percentiles", []any{uint64(1), "latest", []float64{}}, head + `,"reward":[["0x10"]]}`},
 	}
@@ -44,7 +45,6 @@ func TestFeeHistoryAdmissionBindsRewardWidthToRequestedPercentiles(t *testing.T)
 	}{
 		{"matching width", []any{uint64(1), "latest", []float64{10, 50}}, head + `,"reward":[["0x10","0x20"]]}`},
 		{"absent without percentiles", []any{uint64(1), "latest", []float64{}}, head + `}`},
-		{"null without percentiles", []any{uint64(1), "latest", []float64{}}, head + `,"reward":null}`},
 		{"empty rows without percentiles", []any{uint64(1), "latest", []float64{}}, head + `,"reward":[[]]}`},
 	}
 	for _, tc := range admit {
@@ -146,7 +146,7 @@ func TestFeeHistoryRatioSpellingsShareOneCanonicalValue(t *testing.T) {
 	request := rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(1), "latest", []float64{50}}}
 	a := rpc.SourceRef{Name: "a", ID: "a"}
 	b := rpc.SourceRef{Name: "b", ID: "b"}
-	first := observation(a, feeHistory("0xA", "0.50", "0x10"), `{"from":"a"}`)
+	first := observation(a, feeHistory(`0x\u0061`, "0.50", "0x10"), `{"from":"a"}`)
 	second := observation(b, `{"vendor":"kept-out","oldestBlock":"0xa","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[0.5],"reward":[["0x10"]]}`, `{"from":"b"}`)
 	want := `{"oldestBlock":"0xa","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[0.5],"reward":[["0x10"]]}`
 
@@ -234,7 +234,7 @@ func TestFeeHistoryCanonicalBytesDisagreeWithinCluster(t *testing.T) {
 func TestFeeHistoryPendingEncodesTheSelectedSource(t *testing.T) {
 	plan := compiledPlan(t, MethodFeeHistory)
 	observations := []rpc.Observation{
-		{Attempted: true, Source: rpc.SourceRef{Name: "a", ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(feeHistory("0xA", "0.50", ""))}}},
+		{Attempted: true, Source: rpc.SourceRef{Name: "a", ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(feeHistory(`0x\u0061`, "0.50", ""))}}},
 		{Attempted: true, Source: rpc.SourceRef{Name: "b", ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(feeHistory("0x1", "0.1", ""))}}},
 	}
 	req := rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(1), "pending", []float64{}}}

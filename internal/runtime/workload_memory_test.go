@@ -14,12 +14,19 @@ import (
 
 func workloadMemoryPolicy() CallMemoryPolicy {
 	limits := read.ReceiveLimits{ResponseLimit: 4096, IdentityResponseLimit: 512, ReferenceResponseLimit: 4096, DependencyResponseLimit: 4096, MaxRetainedResponseBytes: 1 << 20, Request: adjudication.RequestLimits{MaxBytes: 4096, MaxItems: 1024, MaxDepth: 16, MaxDependencies: 512}}
-	return CallMemoryPolicy{CapacityBytes: 10000, MaxCalls: 2, ProcessingSlots: 1, Small: Workset{Limits: limits, FixedBytes: 100, PerMemberBytes: 200}, Dynamic: Workset{Limits: limits, FixedBytes: 200, PerMemberBytes: 300}, Heavy: Workset{Limits: limits, FixedBytes: 400, PerMemberBytes: 500}}
+	policy := CallMemoryPolicy{MaxCalls: 2, ProcessingSlots: 1, Small: Workset{Limits: limits, FixedBytes: 100, PerMemberBytes: 200}, Dynamic: Workset{Limits: limits, FixedBytes: 200, PerMemberBytes: 300}, Heavy: Workset{Limits: limits, FixedBytes: 400, PerMemberBytes: 500}}
+	amount, err := worksetBytes(policy.Heavy, 5)
+	if err != nil {
+		panic(err)
+	}
+	policy.CapacityBytes = 4 * amount
+	return policy
 }
 
 func TestWorkloadMemoryPolicySelectionAndOwnership(t *testing.T) {
 	policy := workloadMemoryPolicy()
 	r := callMemoryRuntime(t, 2, &policy)
+	original := policy
 	policy.Small.Limits.ResponseLimit = 1
 	policy.Dynamic.FixedBytes = math.MaxUint64
 	for _, tc := range []struct {
@@ -27,9 +34,9 @@ func TestWorkloadMemoryPolicySelectionAndOwnership(t *testing.T) {
 		params []any
 		amount uint64
 	}{
-		{methods.MethodChainID, nil, 500},
-		{methods.MethodGetCode, []any{"0x" + strings.Repeat("0", 40), "pending"}, 800},
-		{methods.MethodGetBlockByNumber, []any{"0x1", true}, 1400},
+		{methods.MethodChainID, nil, completeMemoryAmount(t, original.Small, 2)},
+		{methods.MethodGetCode, []any{"0x" + strings.Repeat("0", 40), "pending"}, completeMemoryAmount(t, original.Dynamic, 2)},
+		{methods.MethodGetBlockByNumber, []any{"0x1", true}, completeMemoryAmount(t, original.Heavy, 2)},
 	} {
 		scope, _, err := r.BeginCall(t.Context(), CallEntryNativeRead, tc.method)
 		if err != nil {
@@ -77,7 +84,7 @@ func TestWorkloadMemoryPolicyInvalidAndCapacityBoundaries(t *testing.T) {
 		})
 	}
 	policy := workloadMemoryPolicy()
-	policy.CapacityBytes = 500 // a basic call fits; a declared larger one is a resource refusal
+	policy.CapacityBytes = completeMemoryAmount(t, policy.Small, 2) // a basic call fits; a declared larger one is a resource refusal
 	r := callMemoryRuntime(t, 2, &policy)
 	scope, d, err := r.BeginCall(t.Context(), CallEntryNativeRead, methods.MethodGetBlockByNumber)
 	if scope != nil || !errors.Is(err, rpc.ErrMemoryBudget) || d.Adjudication.Reason != rpc.ReasonResourceLimit || d.Adjudication.Basis != 2 || d.Prepared != nil {

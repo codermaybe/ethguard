@@ -40,7 +40,7 @@ func clientRawMemoryPolicy(t *testing.T, members, roots int, duplex bool) (*runt
 		t.Fatal(err)
 	}
 	policy.EvidenceBytes = optional
-	amount := policy.Heavy.FixedBytes + uint64(members)*policy.Heavy.PerMemberBytes
+	amount := clientWorksetAmount(policy.Heavy, members)
 	policy.CapacityBytes = policy.BaselineBytes + policy.EvidenceBytes + uint64(members)*policy.Duplex.ResidentBytes + uint64(roots)*amount
 	return policy, amount
 }
@@ -289,6 +289,7 @@ func TestRawSampleMemoryAdmissionRejectsBeforeMarshalOrEvidence(t *testing.T) {
 			}
 			if reason == "minimum" {
 				policy.Heavy.FixedBytes, policy.Heavy.PerMemberBytes = 1, 1
+				policy.Heavy.Limits.Request.MaxBytes = 32 << 20
 			}
 			c := clientRawOpen(t, nodes, policy, nil)
 			ctx, capture := evidenceContext(t, t.Context())

@@ -74,7 +74,7 @@ func TestEstimateGasNativeHTTPAndRawWSSMalformedAndAllError(t *testing.T) {
 		wantStatus rpc.Status
 		wantValue  bool
 	}{
-		{name: "null", result: "null", wantError: ethguard.ErrNoValidResponse, wantStatus: rpc.Unknown},
+		{name: "null", result: "null", wantError: ethguard.ErrMalformedResponse, wantStatus: rpc.Unknown},
 		{name: "overflow", result: `"0x10000000000000000"`, wantError: ethguard.ErrMalformedResponse, wantStatus: rpc.Selected, wantValue: true},
 		{name: "all provider errors", result: `"error":{"code":-32000,"message":"execution reverted"}`, rpcError: true, wantError: ethguard.ErrNoValidResponse, wantStatus: rpc.Unknown},
 	} {

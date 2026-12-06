@@ -126,7 +126,7 @@ func defaultReference(call rpctest.Call) (any, error) {
 			return nil, err
 		}
 	}
-	return referenceHeader(n, 0), nil
+	return wireHeader(referenceHeader(n, 0)), nil
 }
 
 var agreedHeadHash = referenceHeader(16, 0).Hash().Hex()
@@ -134,7 +134,7 @@ var agreedHeadHash = referenceHeader(16, 0).Hash().Hex()
 func agreeOnHead(nodes []*rpctest.Node) {
 	head := referenceHeader(16, 0)
 	for _, node := range nodes {
-		node.Return(methods.MethodGetBlockByNumber, head)
+		node.Return(methods.MethodGetBlockByNumber, wireHeader(head))
 	}
 	balancePinnedAt(nodes, head.Hash().Hex())
 }
@@ -148,9 +148,9 @@ func scriptFinalizedHeads(t testing.TB, nodes []*rpctest.Node, latest, finalized
 				return nil, rpctest.RPCError(-32602, "invalid tag")
 			}
 			if tag == "finalized" {
-				return finalized(i), nil
+				return wireHeader(finalized(i)), nil
 			}
-			return latest(i), nil
+			return wireHeader(latest(i)), nil
 		})
 	}
 }
@@ -264,9 +264,6 @@ func TestClientMajorityToleratesMinorityDissentOnChainID(t *testing.T) {
 	assertTwoSourceMajority(t, decision, nodes[2])
 	// Core dissent is already represented by candidates and source relations.
 	// The default path does not retain a second field-by-field Core audit tree.
-	if decision.Diagnostics != nil && (len(decision.Diagnostics.Residuals) != 0 || len(decision.Diagnostics.Conflicts) != 0) {
-		t.Fatalf("unexpected default Core diagnostics: %+v", decision.Diagnostics)
-	}
 	if string(decision.Value) != `"0x1"` {
 		t.Fatalf("expected majority value in evidence, got %s", decision.Value)
 	}
@@ -353,9 +350,9 @@ func TestClientFailsWhenHeadsDivergeForAnchoring(t *testing.T) {
 	client, nodes := fleet(t, 1, 1, 3)
 	// Three mutually divergent heads: no cluster reaches the majority bound
 	// Q=2 of the 3-member basis, so anchor establishment fails closed.
-	nodes[0].Return("eth_getBlockByNumber", referenceHeader(16, 0))
-	nodes[1].Return("eth_getBlockByNumber", referenceHeader(16, 1))
-	nodes[2].Return("eth_getBlockByNumber", referenceHeader(16, 2))
+	nodes[0].Return("eth_getBlockByNumber", wireHeader(referenceHeader(16, 0)))
+	nodes[1].Return("eth_getBlockByNumber", wireHeader(referenceHeader(16, 1)))
+	nodes[2].Return("eth_getBlockByNumber", wireHeader(referenceHeader(16, 2)))
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
@@ -373,9 +370,9 @@ func TestClientFailsWhenHeadsDivergeForAnchoring(t *testing.T) {
 // the divergent third head is Reject evidence rather than a conflict.
 func TestClientMajorityAnchorPinsTwoOfThreeHeads(t *testing.T) {
 	client, nodes := fleet(t, 1, 1, 3)
-	nodes[0].Return("eth_getBlockByNumber", referenceHeader(16, 0))
-	nodes[1].Return("eth_getBlockByNumber", referenceHeader(16, 0))
-	nodes[2].Return("eth_getBlockByNumber", referenceHeader(16, 2))
+	nodes[0].Return("eth_getBlockByNumber", wireHeader(referenceHeader(16, 0)))
+	nodes[1].Return("eth_getBlockByNumber", wireHeader(referenceHeader(16, 0)))
+	nodes[2].Return("eth_getBlockByNumber", wireHeader(referenceHeader(16, 2)))
 	balancePinnedAt(nodes, agreedHeadHash)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -799,8 +796,8 @@ func TestAnchorEventsReportUnderBoundedLabel(t *testing.T) {
 		t.Fatalf("decisions_total{anchor,corroborated} = %v, want 1", got)
 	}
 
-	nodes[1].Return("eth_getBlockByNumber", referenceHeader(16, 1))
-	nodes[2].Return("eth_getBlockByNumber", referenceHeader(16, 2))
+	nodes[1].Return("eth_getBlockByNumber", wireHeader(referenceHeader(16, 1)))
+	nodes[2].Return("eth_getBlockByNumber", wireHeader(referenceHeader(16, 2)))
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel2()
 	// Three mutually divergent heads leave no majority: anchoring conflicts.
@@ -1154,15 +1151,12 @@ func TestClientAttachesReceiptExtensionsToDecision(t *testing.T) {
 		t.Fatalf("extensions = %#v, want one extension", decision.Extensions)
 	}
 	extension := decision.Extensions.Fields[0]
-	if extension.Kind != rpc.AcceptedExtension || extension.Path != "/l1Fee" || len(extension.Sources) != len(decision.Support) {
+	if extension.Path != "/l1Fee" || len(extension.Sources) != len(decision.Support) {
 		t.Fatalf("extension = %#v", extension)
-	}
-	if extension.CoreObjectFingerprint == "" {
-		t.Fatal("extension has no core object fingerprint")
 	}
 }
 
-func TestClientWithholdsBelowThresholdReceiptExtension(t *testing.T) {
+func TestClientDeliversSingletonWinnerReceiptExtension(t *testing.T) {
 	// Both core votes are required, including the one carrying the extension.
 	client, nodes := fleet(t, 1, 1, 2)
 	txHash := "0x" + strings.Repeat("44", 32)
@@ -1174,21 +1168,14 @@ func TestClientWithholdsBelowThresholdReceiptExtension(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if decision.Extensions == nil || len(decision.Extensions.Fields) != 0 {
-		t.Fatalf("below-threshold extension was accepted: %#v", decision.Extensions)
+	if decision.Extensions == nil || len(decision.Extensions.Fields) != 1 {
+		t.Fatalf("singleton winner unknown missing: %+v", decision.Extensions)
 	}
-	if decision.Diagnostics == nil || !hasDiagnosticPath(decision.Diagnostics.Residuals, "/l1Fee") {
-		t.Fatalf("below-threshold extension was not retained in diagnostics: %#v", decision.Diagnostics)
+	field := decision.Extensions.Fields[0]
+	if field.Path != "/l1Fee" || string(field.Value) != `"0x10"` || len(field.Sources) != 1 {
+		t.Fatalf("singleton winner provenance: %+v", field)
 	}
-}
 
-func hasDiagnosticPath(fields []rpc.FieldObservation, path string) bool {
-	for _, field := range fields {
-		if field.Path == path {
-			return true
-		}
-	}
-	return false
 }
 
 func TestClientRejectsReceiptThatDoesNotMatchRequestedTransaction(t *testing.T) {
@@ -1422,7 +1409,7 @@ func TestClientPinsBlockReceiptsToCorroboratedReference(t *testing.T) {
 	receipt["blockNumber"] = "0x10"
 	receipts := []any{receipt}
 	for _, node := range nodes {
-		node.Return("eth_getBlockByNumber", referenceHeader(16, 0))
+		node.Return("eth_getBlockByNumber", wireHeader(referenceHeader(16, 0)))
 		node.Handle(methods.MethodGetBlockReceipts, func(c rpctest.Call) (any, error) {
 			var pin struct {
 				BlockHash string `json:"blockHash"`
@@ -1517,7 +1504,7 @@ func TestClientCorroboratesNetVersionAcrossSpellings(t *testing.T) {
 	client, nodes := fleet(t, 1, 1, 3)
 	nodes[0].Return(methods.MethodNetVersion, "1")
 	nodes[1].Return(methods.MethodNetVersion, "1")
-	nodes[2].Return(methods.MethodNetVersion, "01") // same identity, looser spelling
+	nodes[2].ReturnRaw(methods.MethodNetVersion, json.RawMessage(`"\u0031"`)) // same decoded value
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
@@ -1615,9 +1602,9 @@ func TestClientBlockNumberDerivesFromCorroboratedReference(t *testing.T) {
 		client, nodes := fleet(t, 1, 1, 3)
 		// Three mutually divergent heads: no majority cluster exists, so the
 		// anchor establishment itself conflicts.
-		nodes[0].Return("eth_getBlockByNumber", referenceHeader(16, 0))
-		nodes[1].Return("eth_getBlockByNumber", referenceHeader(16, 1))
-		nodes[2].Return("eth_getBlockByNumber", referenceHeader(16, 2))
+		nodes[0].Return("eth_getBlockByNumber", wireHeader(referenceHeader(16, 0)))
+		nodes[1].Return("eth_getBlockByNumber", wireHeader(referenceHeader(16, 1)))
+		nodes[2].Return("eth_getBlockByNumber", wireHeader(referenceHeader(16, 2)))
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
@@ -1644,7 +1631,7 @@ func fixtureBlock(t *testing.T, number int64) string {
 		Time:        5,
 	}
 	block := types.NewBlockWithHeader(head)
-	raw, err := head.MarshalJSON()
+	raw, err := json.Marshal(wireHeader(head))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1985,7 +1972,7 @@ func TestClientResolvesNewMethods(t *testing.T) {
 		head := referenceHeader(1, 0)
 		// All nodes answer head block for anchoring
 		for _, n := range nodes {
-			n.Return("eth_getBlockByNumber", head)
+			n.Return("eth_getBlockByNumber", wireHeader(head))
 			n.Return("eth_createAccessList", map[string]any{
 				"accessList": []map[string]any{
 					{

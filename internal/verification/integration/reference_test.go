@@ -46,7 +46,7 @@ func commonHeads(t *testing.T, nodes []*rpctest.Node, heights []uint64) map[uint
 				return nil, rpctest.RPCError(-32602, "invalid block reference")
 			}
 			if tag == "latest" || tag == "safe" || tag == "finalized" {
-				return chain[heights[i]], nil
+				return wireHeader(chain[heights[i]]), nil
 			}
 			if len(tag) < 3 || tag[:2] != "0x" {
 				return nil, rpctest.RPCError(-32602, "invalid quantity")
@@ -55,14 +55,14 @@ func commonHeads(t *testing.T, nodes []*rpctest.Node, heights []uint64) map[uint
 			if err != nil {
 				return nil, err
 			}
-			return chain[height], nil
+			return wireHeader(chain[height]), nil
 		})
 		node.Handle(methods.MethodGetBlockByHash, func(call rpctest.Call) (any, error) {
 			var hash string
 			if len(call.Params) == 0 || json.Unmarshal(call.Params[0], &hash) != nil {
 				return nil, rpctest.RPCError(-32602, "invalid block hash")
 			}
-			return byHash[hash], nil
+			return wireHeader(byHash[hash]), nil
 		})
 		node.Return(methods.MethodGetBalance, "0x1")
 	}
@@ -175,7 +175,7 @@ func TestCommonReferenceRejectsWrongAncestorObject(t *testing.T) {
 	client, nodes := fleet(t, 1, 1, 2)
 	chain := commonHeads(t, nodes, []uint64{100, 102})
 	for _, node := range nodes {
-		node.Return(methods.MethodGetBlockByHash, chain[102])
+		node.Return(methods.MethodGetBlockByHash, wireHeader(chain[102]))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
@@ -233,12 +233,12 @@ func TestCommonReferenceStaysFixedWhileHeadsAdvance(t *testing.T) {
 	chain := commonHeads(t, nodes, []uint64{100, 101, 101})
 	// Make every initial observation 100, while retaining the 101 object.
 	for _, node := range nodes {
-		node.Return(methods.MethodGetBlockByNumber, chain[100])
+		node.Return(methods.MethodGetBlockByNumber, wireHeader(chain[100]))
 	}
 	for _, node := range nodes {
 		node.Handle(methods.MethodGetBalance, func(call rpctest.Call) (any, error) {
 			for _, peer := range nodes {
-				peer.Return(methods.MethodGetBlockByNumber, chain[101])
+				peer.Return(methods.MethodGetBlockByNumber, wireHeader(chain[101]))
 			}
 			if objectBlockHash(call) != chain[100].Hash().Hex() {
 				return nil, rpctest.RPCError(-32602, "reference changed during invocation")
@@ -259,8 +259,8 @@ func TestCommonReferenceStaysFixedWhileHeadsAdvance(t *testing.T) {
 func TestExplicitHeightCannotVoteAcrossForksOrRetreat(t *testing.T) {
 	client, nodes := fleet(t, 1, 1, 3)
 	for i, node := range nodes {
-		node.Return(methods.MethodGetBlockByNumber, referenceHeader(100, byte(i)))
-		node.Return(methods.MethodGetBlockByHash, referenceHeader(99, 0))
+		node.Return(methods.MethodGetBlockByNumber, wireHeader(referenceHeader(100, byte(i))))
+		node.Return(methods.MethodGetBlockByHash, wireHeader(referenceHeader(99, 0)))
 		node.Return(methods.MethodGetBalance, "0x1")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)

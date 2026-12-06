@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/rpccall/fieldprojection"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -41,50 +40,32 @@ func BenchmarkMemoryBudgetSinglePass(b *testing.B) {
 	}
 }
 
-func BenchmarkMemoryBudgetBoundedExtensions(b *testing.B) {
+func BenchmarkMemoryBudgetCompleteExtensions(b *testing.B) {
 	for _, size := range []int{64 << 10, 5 << 20} {
 		b.Run(fmt.Sprintf("bytes-%d", size), func(b *testing.B) {
 			raw, _, canonical := memoryBudgetBlock(b, size, 0)
 			observations := memoryBudgetObservations(b, raw, canonical, true)
-			projector, err := fieldprojection.NewSchemaProjector("eth_getBlockByHash")
-			if err != nil {
-				b.Fatal(err)
-			}
-			classifier := projector.(adjudication.ExtensionClassifier)
-			members := make([]rpc.SourceRef, len(observations))
-			for i, observation := range observations {
-				members[i] = observation.Source
-			}
-			basis := adjudication.FreezeBasis(members, adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 3})
-			var evaluation adjudication.Evaluation
+			var result rpc.ExtensionSet
 			b.ReportAllocs()
 			b.SetBytes(int64(len(raw) * len(observations)))
 			b.ResetTimer()
 			for range b.N {
-				samples := make([]adjudication.FieldSample, len(observations))
-				for i, observation := range observations {
-					samples[i], err = adjudication.ExtractExtensions(observation.Source, observation.Response.Answer.Result, classifier, adjudication.DefaultExtensionLimits())
-					if err != nil {
-						b.Fatal(err)
-					}
-				}
-				evaluation, err = adjudication.EvaluateExtensions(samples, basis)
+				var err error
+				result, err = collectFixtureExtensions(observations)
 				if err != nil {
 					b.Fatal(err)
 				}
 			}
 			b.StopTimer()
-			// Large per-provider fixture extensions exceed the single-value
-			// ceiling. They cannot form agreement or retain the original body.
-			if len(evaluation.Accepted) != 0 {
-				b.Fatal("distinct extensions formed agreement")
+			if len(result.Fields) != len(observations) {
+				b.Fatal("distinct unknown values lost")
 			}
 			retained := 0
-			for _, field := range evaluation.Diagnostics.Residuals {
+			for _, field := range result.Fields {
 				retained += cap(field.Value)
 			}
 			b.ReportMetric(float64(retained), "retained-value-bytes/op")
-			runtime.KeepAlive(evaluation)
+			runtime.KeepAlive(result)
 		})
 	}
 }

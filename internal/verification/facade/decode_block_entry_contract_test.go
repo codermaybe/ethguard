@@ -23,10 +23,7 @@ import (
 func entryBlockFixture(t *testing.T, head *types.Header, uncles []string, transactions string) json.RawMessage {
 	t.Helper()
 	block := types.NewBlockWithHeader(head)
-	raw, err := head.MarshalJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := wireHeader(head)
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &obj); err != nil {
 		t.Fatal(err)

@@ -96,10 +96,7 @@ func TestEncodeKeepsCommittedEmptyWithdrawals(t *testing.T) {
 	}
 }
 
-// TestEncodeOmitsUnsetOptionalHeaderMembers pins the null→omit fold: a
-// pre-fork block served with geth's unset-pointer nulls commits those
-// members omitted, keeping the value a legal subset of the official schema
-// instead of declaring non-nullable optional fields null.
+// An omitted pre-fork field stays omitted. Explicit null is rejected.
 func TestEncodeOmitsUnsetOptionalHeaderMembers(t *testing.T) {
 	header := &types.Header{
 		ParentHash:  common.HexToHash("0x1"),
@@ -138,7 +135,7 @@ func TestEncodeCanonicalizesHeaderOnlyAnchor(t *testing.T) {
 	}
 }
 
-func TestEncodeSlotNumberPreservesCommittedValueAndOmitsUnsetNull(t *testing.T) {
+func TestEncodeSlotNumberPreservesCommittedValueAndOmission(t *testing.T) {
 	slot := uint64(7)
 	header := &types.Header{ParentHash: common.HexToHash("0x1"), UncleHash: types.EmptyUncleHash, Root: common.HexToHash("0x2"), TxHash: types.EmptyTxsHash, ReceiptHash: common.HexToHash("0x3"), Difficulty: new(big.Int), Number: big.NewInt(1), GasLimit: 1, Time: 1, SlotNumber: &slot}
 	originalHash := header.Hash()
@@ -184,5 +181,18 @@ func TestEncodeSlotNumberPreservesCommittedValueAndOmitsUnsetNull(t *testing.T) 
 
 func marshalTestHeader(t *testing.T, head *types.Header) (json.RawMessage, error) {
 	t.Helper()
-	return json.Marshal(head)
+	raw, err := json.Marshal(head)
+	if err != nil {
+		return nil, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, err
+	}
+	for _, name := range []string{"baseFeePerGas", "withdrawalsRoot", "blobGasUsed", "excessBlobGas", "parentBeaconBlockRoot", "requestsHash", "blockAccessListHash", "slotNumber"} {
+		if string(fields[name]) == "null" {
+			delete(fields, name)
+		}
+	}
+	return json.Marshal(fields)
 }

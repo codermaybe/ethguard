@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 
 	"github.com/codermaybe/ethguard/internal/rpcschema"
@@ -71,9 +72,10 @@ type generationAudit struct {
 	Exclusions         map[string]string           `json:"excludedResultMethods"`
 	RuntimeConsumption string                      `json:"runtimeConsumption"`
 	GeneratedSHA256    string                      `json:"generatedSHA256"`
+	ResponseSHA256     map[string]string           `json:"responseGeneratedSHA256,omitempty"`
 }
 
-func writeGenerationAudit(bundle rpcschema.Bundle, reg *registry, roots map[string]*ref, generated, target string) error {
+func writeGenerationAudit(bundle rpcschema.Bundle, reg *registry, roots map[string]*ref, generated, target string, responseFiles ...string) error {
 	audit, err := buildGenerationAudit(bundle, reg, roots)
 	if err != nil {
 		return err
@@ -83,6 +85,16 @@ func writeGenerationAudit(bundle rpcschema.Bundle, reg *registry, roots map[stri
 		return err
 	}
 	audit.GeneratedSHA256 = fmt.Sprintf("%x", sha256.Sum256(raw))
+	if len(responseFiles) != 0 {
+		audit.ResponseSHA256 = map[string]string{}
+	}
+	for _, path := range responseFiles {
+		generated, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		audit.ResponseSHA256[filepath.Base(path)] = fmt.Sprintf("%x", sha256.Sum256(generated))
+	}
 	raw, err = json.MarshalIndent(audit, "", "  ")
 	if err != nil {
 		return err

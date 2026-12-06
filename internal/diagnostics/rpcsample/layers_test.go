@@ -464,7 +464,20 @@ func scriptTaggedHeads(nodes []*rpctest.Node) {
 					return nil, rpctest.RPCError(-32602, "unscripted height")
 				}
 			}
-			return replayFixtureHeader(height), nil
+			raw, err := json.Marshal(replayFixtureHeader(height))
+			if err != nil {
+				return nil, err
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &fields); err != nil {
+				return nil, err
+			}
+			for key, value := range fields {
+				if string(value) == "null" {
+					delete(fields, key)
+				}
+			}
+			return fields, nil
 		})
 	}
 }

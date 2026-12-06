@@ -9,7 +9,7 @@ import (
 )
 
 func TestSourceProjectionPrecedesTheClosedOfficialSchema(t *testing.T) {
-	raw := json.RawMessage(`{"currentBlock":"0XAB","highestBlock":"0xCD","provider":{"text":"0xAB","counter":9007199254740993}}`)
+	raw := json.RawMessage(`{"currentBlock":"0xab","highestBlock":"0xcd","provider":{"text":"0xAB","counter":9007199254740993}}`)
 	before := bytes.Clone(raw)
 	if _, err := ethapi.NewSyncingResult(raw); err == nil {
 		t.Fatal("strict constructor accepted unprojected provider response")
@@ -28,7 +28,7 @@ func TestSourceProjectionPrecedesTheClosedOfficialSchema(t *testing.T) {
 	for _, raw := range []string{
 		`true`, `null`, `[]`, `"0XAB"`,
 		`{"currentBlock":null}`, `{"currentBlock":7}`,
-		`{"currentBlock":"0X00"}`, `{"currentBlock":"0XAG"}`,
+		`{"currentBlock":"0XAB"}`, `{"currentBlock":"0xCD"}`, `{"currentBlock":"0X00"}`, `{"currentBlock":"0XAG"}`,
 		`{"currentBlock":"0x1","currentBlock":"0X2"}`,
 	} {
 		if _, err := Decode(json.RawMessage(raw)); err == nil {

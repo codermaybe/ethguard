@@ -94,9 +94,9 @@ func TestReturnValueReceiptFromAndSpellingThroughClient(t *testing.T) {
 		raw["from"] = "0x" + strings.Repeat("aa", 20)
 		raw["vendor"] = i
 		if i == 0 {
-			raw["transactionHash"] = strings.ToUpper(hash)
-			raw["to"] = strings.ToUpper(raw["to"].(string))
-			raw["from"] = strings.ToUpper(raw["from"].(string))
+			raw["transactionHash"] = json.RawMessage(`"\u0030x` + hash[2:] + `"`)
+			raw["to"] = "0x" + strings.ToUpper(raw["to"].(string)[2:])
+			raw["from"] = "0x" + strings.ToUpper(raw["from"].(string)[2:])
 		}
 		node.Return(methods.MethodGetTransactionReceipt, raw)
 	}

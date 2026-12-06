@@ -27,7 +27,7 @@ func TestBlockAdmissionRejectsTransactionRootMismatch(t *testing.T) {
 	head := &types.Header{ParentHash: common.HexToHash("0x03"), UncleHash: types.EmptyUncleHash, TxHash: common.HexToHash("0x04"), Number: big.NewInt(1), GasLimit: 1, Time: 1, Difficulty: new(big.Int)}
 	raw := blockRaw(t, head, nil)
 	var obj map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &obj); err != nil {
+	if err := json.Unmarshal(validHeaderFixture(t, raw), &obj); err != nil {
 		t.Fatal(err)
 	}
 	obj["hash"], _ = json.Marshal(head.Hash())
@@ -46,10 +46,11 @@ func TestBlockAdmissionFetchesAndBindsUnclesFromSameSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	uncleRaw = validHeaderFixture(t, uncleRaw)
 	head := &types.Header{ParentHash: common.HexToHash("0x02"), UncleHash: types.CalcUncleHash([]*types.Header{uncle}), TxHash: types.EmptyTxsHash, Number: big.NewInt(1), GasLimit: 1, Time: 2, Difficulty: new(big.Int)}
 	raw := blockRaw(t, head, []common.Hash{uncle.Hash()})
 	var obj map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &obj); err != nil {
+	if err := json.Unmarshal(validHeaderFixture(t, raw), &obj); err != nil {
 		t.Fatal(err)
 	}
 	hash := head.Hash()
@@ -100,7 +101,7 @@ func admissionBlock(t *testing.T, txs []json.RawMessage) (json.RawMessage, commo
 	head := &types.Header{ParentHash: common.HexToHash("0x03"), UncleHash: types.EmptyUncleHash, TxHash: types.EmptyTxsHash, Number: big.NewInt(1), GasLimit: 1, Time: 1, Difficulty: new(big.Int)}
 	raw := blockRaw(t, head, nil)
 	var obj map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &obj); err != nil {
+	if err := json.Unmarshal(validHeaderFixture(t, raw), &obj); err != nil {
 		t.Fatal(err)
 	}
 	obj["hash"], _ = json.Marshal(head.Hash())
@@ -120,7 +121,7 @@ func blockRaw(t *testing.T, head *types.Header, uncles []common.Hash) json.RawMe
 		t.Fatal(err)
 	}
 	var obj map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &obj); err != nil {
+	if err := json.Unmarshal(validHeaderFixture(t, raw), &obj); err != nil {
 		t.Fatal(err)
 	}
 	// This synthetic source declares the encoded empty body's actual size.

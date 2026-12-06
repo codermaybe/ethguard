@@ -21,7 +21,9 @@ import (
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethereum/go-ethereum/trie"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/rpccall/fieldprojection"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -64,6 +66,11 @@ func memoryBudgetBlock(tb testing.TB, size, salt int) (json.RawMessage, rpc.Requ
 		if err := json.Unmarshal(marshalBlockBenchmarkValue(tb, tx), &row); err != nil {
 			tb.Fatal(err)
 		}
+		// Geth emits these as null for legacy transactions. They belong to
+		// other branches; this fixture reserves unknown data for its one
+		// explicit benchmarkExtension member.
+		delete(row, "maxFeePerGas")
+		delete(row, "maxPriorityFeePerGas")
 		row["from"] = marshalBlockBenchmarkValue(tb, crypto.PubkeyToAddress(key.PublicKey).Hex())
 		row["blockHash"] = marshalBlockBenchmarkValue(tb, head.Hash().Hex())
 		row["blockNumber"] = json.RawMessage(`"0x8"`)
@@ -131,9 +138,9 @@ func TestMemoryBudgetBlockFixture(t *testing.T) {
 	// ordinary test inexpensive; the runner's smoke phase validates every case.
 	raw, _, core := memoryBudgetBlock(t, 64<<10, 0)
 	obs := memoryBudgetObservations(t, raw, core, true)
-	got, err := adjudication.AggregateFields(obs, 3)
-	if err != nil || len(got.Malformed) != 0 || len(got.Diagnostics.Residuals) != 5 {
-		t.Fatalf("extension votes: residuals=%d malformed=%d err=%v", len(got.Diagnostics.Residuals), len(got.Malformed), err)
+	got, err := collectFixtureExtensions(obs)
+	if err != nil || len(got.Fields) != 5 {
+		t.Fatalf("extension values=%d err=%v", len(got.Fields), err)
 	}
 }
 
@@ -176,7 +183,7 @@ func BenchmarkMemoryBudgetBlockPipeline(b *testing.B) {
 	}
 }
 
-func BenchmarkMemoryBudgetAggregateFields(b *testing.B) {
+func BenchmarkMemoryBudgetCollectExtensions(b *testing.B) {
 	for _, size := range []int{64 << 10, 5 << 20} {
 		b.Run(fmt.Sprintf("bytes-%d", size), func(b *testing.B) {
 			raw, _, canonical := memoryBudgetBlock(b, size, 0)
@@ -188,28 +195,28 @@ func BenchmarkMemoryBudgetAggregateFields(b *testing.B) {
 				b.Run(name, func(b *testing.B) {
 					obs := memoryBudgetObservations(b, raw, canonical, different)
 					memoryBudgetHeap(b, "inputs", raw, canonical, obs)
-					var result adjudication.Evaluation
+					var result rpc.ExtensionSet
 					b.SetBytes(int64(5 * len(raw)))
 					b.ReportAllocs()
 					b.ResetTimer()
 					for range b.N {
 						var err error
-						result, err = adjudication.AggregateFields(obs, 3)
-						if err != nil || len(result.Malformed) != 0 || len(result.Accepted) == 0 {
-							b.Fatalf("aggregation: %v, malformed=%d", err, len(result.Malformed))
+						result, err = collectFixtureExtensions(obs)
+						if err != nil || len(result.Fields) == 0 {
+							b.Fatalf("collection: %v", err)
 						}
 					}
 					b.StopTimer()
-					wantResiduals := 0
+					wantVersions := 1
 					if different {
-						wantResiduals = 5
+						wantVersions = 5
 					}
-					if len(result.Diagnostics.Residuals) != wantResiduals {
-						b.Fatalf("residuals=%d, want %d", len(result.Diagnostics.Residuals), wantResiduals)
+					if len(result.Fields) != wantVersions {
+						b.Fatalf("extension versions=%d, want %d", len(result.Fields), wantVersions)
 					}
 					memoryBudgetHeap(b, "retained", raw, canonical, obs, result)
 					b.ReportMetric(float64(5*len(raw)), "source-bytes/op")
-					b.ReportMetric(float64(len(result.Accepted)), "accepted-paths/op")
+					b.ReportMetric(float64(len(result.Fields)), "extension-values/op")
 					runtime.KeepAlive(result)
 				})
 			}
@@ -300,4 +307,20 @@ func memoryBudgetHeap(b *testing.B, stage string, keep ...any) {
 	}
 	b.Logf("heap-checkpoint=%s HeapAlloc=%d HeapInuse=%d HeapSys=%d NumGC=%d MemProfileRate=%d", name, stats.HeapAlloc, stats.HeapInuse, stats.HeapSys, stats.NumGC, runtime.MemProfileRate)
 	runtime.KeepAlive(keep)
+}
+
+// All supplied fixture sources have the same admitted official value.
+func collectFixtureExtensions(observations []rpc.Observation) (rpc.ExtensionSet, error) {
+	samples := make([]adjudication.ExtensionSample, len(observations))
+	for i, observation := range observations {
+		view, err := jsonsafe.Parse(observation.Response.Answer.Result)
+		if err != nil {
+			return rpc.ExtensionSet{}, err
+		}
+		samples[i], err = fieldprojection.Extract("eth_getBlockByHash", observation.Source, view)
+		if err != nil {
+			return rpc.ExtensionSet{}, err
+		}
+	}
+	return adjudication.CollectExtensions(samples)
 }

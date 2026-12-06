@@ -25,8 +25,8 @@ type MemoryTopology struct {
 }
 
 // MemoryPlan contains nominal defaults selected by positive public limits.
-// Full diagnostics are disabled. Known structural terms
-// and experimental allowances are distinguished for audit and calibration.
+// Known structural terms and experimental allowances are distinguished
+// for audit and calibration. Complete extension storage is included.
 type MemoryPlan struct {
 	Policy                                        CallMemoryPolicy
 	SmallNative, DynamicNative, HeavyNative       read.NativeWorkset

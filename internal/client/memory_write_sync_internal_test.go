@@ -27,7 +27,7 @@ func clientSyncMemoryPolicy(t *testing.T, members int, duplex bool) (*runtime.Ca
 	policy, writeAmount := clientRawMemoryPolicy(t, members, 1, duplex)
 	policy.MaxCalls, policy.MaxWaiters, policy.MaxResidents = 1, 1, members+1
 	policy.Dynamic.Limits.ResponseLimit = 4096
-	receiptAmount := policy.Dynamic.FixedBytes + uint64(members)*policy.Dynamic.PerMemberBytes
+	receiptAmount := clientWorksetAmount(policy.Dynamic, members)
 	maximum := max(writeAmount, receiptAmount)
 	retained := 3*writeAmount + 10*receiptAmount + 64<<10
 	policy.CapacityBytes = policy.BaselineBytes + policy.EvidenceBytes + uint64(members)*policy.Duplex.ResidentBytes + retained + maximum
@@ -98,7 +98,7 @@ func TestSyncMemoryHTTPMaxCallsOnePollsAndOwnsCopies(t *testing.T) {
 				t.Fatal("receipt positions, capture or typed value share mutable backing")
 			}
 			for _, node := range nodes {
-				if fullDiagnosticsBusinessCount(node, methods.MethodSendRawTransaction) != 1 || fullDiagnosticsBusinessCount(node, methods.MethodGetTransactionReceipt) != 3 {
+				if extensionMemoryBusinessCount(node, methods.MethodSendRawTransaction) != 1 || extensionMemoryBusinessCount(node, methods.MethodGetTransactionReceipt) != 3 {
 					t.Fatal("Sync rebroadcast or mixed receipt generations")
 				}
 			}
@@ -128,6 +128,7 @@ func TestSyncMemoryPreflightRejectsBeforeEncodingOrNetwork(t *testing.T) {
 				policy.Dynamic.Limits.Request.MaxDependencies = 0
 			case "write minimum":
 				policy.Heavy.FixedBytes, policy.Heavy.PerMemberBytes = 1, 1
+				policy.Heavy.Limits.Request.MaxBytes = 32 << 20
 			}
 			c := clientRawOpen(t, nodes, policy, nil)
 			ctx, capture := evidenceContext(t, t.Context())
@@ -163,7 +164,7 @@ func TestSyncMemoryBetweenRoundsKeepsRootAndEvidence(t *testing.T) {
 		done <- syncMemoryResult{receipt, result, err}
 	}()
 	waitMemoryState(t, c, func(u runtime.CallMemoryUsage) bool {
-		return u.ReservedBytes == 0 && u.Entries == 1 && fullDiagnosticsBusinessCount(nodes[0], methods.MethodGetTransactionReceipt) == 1
+		return u.ReservedBytes == 0 && u.Entries == 1 && extensionMemoryBusinessCount(nodes[0], methods.MethodGetTransactionReceipt) == 1
 	})
 	if usage := c.runtime.CallMemoryUsage(); usage.ResidentReservedBytes != retained || usage.EvidenceReservedBytes != policy.EvidenceBytes || usage.Residents != 1 {
 		t.Fatalf("poll interval refunded R/E: %+v", usage)
@@ -227,7 +228,7 @@ func TestSyncMemoryThirdRoundAdmissionPreservesSecondObservation(t *testing.T) {
 		t.Fatalf("failed third admission erased independent facts: %+v / %v", result, err)
 	}
 	for _, node := range nodes {
-		if fullDiagnosticsBusinessCount(node, methods.MethodSendRawTransaction) != 1 || fullDiagnosticsBusinessCount(node, methods.MethodGetTransactionReceipt) != 2 {
+		if extensionMemoryBusinessCount(node, methods.MethodSendRawTransaction) != 1 || extensionMemoryBusinessCount(node, methods.MethodGetTransactionReceipt) != 2 {
 			t.Fatal("failed third admission reached the network")
 		}
 	}
@@ -298,7 +299,7 @@ func TestSyncMemoryTimeoutOrderAndReceiptDeadline(t *testing.T) {
 			} else if err != nil || receipt == nil {
 				t.Fatalf("valid/default receipt timeout failed: %+v / %v", result, err)
 			}
-			if result.WriteDecision == nil || result.WriteDecision.Status != rpc.WriteAccepted || fullDiagnosticsBusinessCount(nodes[0], methods.MethodSendRawTransaction) != 1 || !reflect.DeepEqual(evidenceCapture(t, capture), result) {
+			if result.WriteDecision == nil || result.WriteDecision.Status != rpc.WriteAccepted || extensionMemoryBusinessCount(nodes[0], methods.MethodSendRawTransaction) != 1 || !reflect.DeepEqual(evidenceCapture(t, capture), result) {
 				t.Fatal("timeout erased accepted propagation facts")
 			}
 			assertEvidenceIdle(t, c)
@@ -319,7 +320,7 @@ func TestSyncMemoryEvidenceGrantSurvivesRounds(t *testing.T) {
 			}
 			if mode == "full" {
 				policy.MaxCalls = 2
-				policy.CapacityBytes += policy.Small.FixedBytes + policy.Small.PerMemberBytes
+				policy.CapacityBytes += clientWorksetAmount(policy.Small, 1)
 			}
 			c := clientRawOpen(t, nodes, policy, nil)
 			var holder *runtime.CallReservation
@@ -349,10 +350,10 @@ func TestSyncMemoryEvidenceGrantSurvivesRounds(t *testing.T) {
 			}()
 			wantA := uint64(0)
 			if holder != nil {
-				wantA = policy.Small.FixedBytes + policy.Small.PerMemberBytes
+				wantA = clientWorksetAmount(policy.Small, 1)
 			}
 			waitMemoryState(t, c, func(u runtime.CallMemoryUsage) bool {
-				return u.ReservedBytes == wantA && u.ResidentReservedBytes == retained && fullDiagnosticsBusinessCount(nodes[0], methods.MethodGetTransactionReceipt) == 1
+				return u.ReservedBytes == wantA && u.ResidentReservedBytes == retained && extensionMemoryBusinessCount(nodes[0], methods.MethodGetTransactionReceipt) == 1
 			})
 			wantE := uint64(0)
 			if mode == "funded" || mode == "full" {
@@ -487,7 +488,7 @@ func TestSyncMemoryHTTPReceiptCapsPreserveAcceptedBroadcast(t *testing.T) {
 				t.Fatalf("HTTP receipt cap changed broadcast facts: %+v / %v", result, err)
 			}
 			for i, node := range nodes {
-				if fullDiagnosticsBusinessCount(node, methods.MethodSendRawTransaction) != 1 || fullDiagnosticsBusinessCount(node, methods.MethodGetTransactionReceipt) != 1 || c.Sources()[i].Health.Failures != 0 {
+				if extensionMemoryBusinessCount(node, methods.MethodSendRawTransaction) != 1 || extensionMemoryBusinessCount(node, methods.MethodGetTransactionReceipt) != 1 || c.Sources()[i].Health.Failures != 0 {
 					t.Fatal("local receipt cap rebroadcast or punished a source")
 				}
 			}
@@ -504,7 +505,7 @@ func TestSyncMemoryUserMarshalerAndRecorderCanClose(t *testing.T) {
 			clientSyncScript(t, nodes, hash, 0)
 			policy, maximum, retained := clientSyncMemoryPolicy(t, 1, false)
 			policy.MaxCalls = 2
-			holderAmount := policy.Small.FixedBytes + policy.Small.PerMemberBytes
+			holderAmount := clientWorksetAmount(policy.Small, 1)
 			policy.CapacityBytes += holderAmount
 			var c *Client
 			var callbacks atomic.Int32
@@ -571,7 +572,7 @@ func TestSyncMemoryCancellationDuringRootDeliveryKeepsFactsAndCharges(t *testing
 			clientSyncScript(t, nodes, hash, 0)
 			policy, _, retained := clientSyncMemoryPolicy(t, 1, false)
 			policy.MaxCalls = 2
-			holderAmount := policy.Small.FixedBytes + policy.Small.PerMemberBytes
+			holderAmount := clientWorksetAmount(policy.Small, 1)
 			policy.CapacityBytes += holderAmount
 			c := clientRawOpen(t, nodes, policy, nil)
 			holder, _, err := c.runtime.BeginCall(t.Context(), runtime.CallEntryNativeRead, methods.MethodChainID)

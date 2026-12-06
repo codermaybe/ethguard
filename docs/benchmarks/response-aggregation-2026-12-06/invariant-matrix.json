@@ -1,0 +1,122 @@
+[
+  {
+    "invariant": "Forwarded 注册官方结果仅交付实际单源未知字段",
+    "implementation": "internal/rpccall/read/member_slot.go; invocation.go",
+    "assertions": [
+      "TestForwardedMemberSlotDeliversItsOwnExtensions",
+      "TestForwardedCanonicalRegisteredRoutes"
+    ],
+    "historical_evidence": "read-red-local → affected-first PASS",
+    "evidence": "PASS in final full-normal, full-race-local, full-race-cross; identical frozen inputs"
+  },
+  {
+    "invariant": "resolver 注入不能绕过 read 最终资格筛选或 gate 失败",
+    "implementation": "internal/rpccall/read/invocation.go projectPhase",
+    "assertions": [
+      "TestResolverExtensionsCannotBypassFinalSourceQualification"
+    ],
+    "historical_evidence": "4 rejection paths red → affected-first PASS",
+    "evidence": "PASS in final full-normal, full-race-local, full-race-cross; identical frozen inputs"
+  },
+  {
+    "invariant": "具体分支、精确 key、not.required、成员任意顺序",
+    "implementation": "internal/rpcschema/gen/; response/",
+    "assertions": [
+      "TestConcreteTransactionBoundaryDoesNotMergeOtherBranches",
+      "TestConcreteTransactionShapeIgnoresObjectMemberOrder",
+      "TestGeneratedResponseValidationChecksCompleteObject"
+    ],
+    "historical_evidence": "response PASS; gen/freshness pending",
+    "evidence": "PASS in final full-normal, full-race-local, full-race-cross; identical frozen inputs"
+  },
+  {
+    "invariant": "未知成员整个原值、字节身份、碰撞确认、独立所有权",
+    "implementation": "internal/rpccall/adjudication/extensions.go",
+    "assertions": [
+      "TestExtensionsPreserveWholeOriginalTokens",
+      "TestExtensionsDistinctBytesSurviveHashCollisions",
+      "TestExtensionsCompleteAboveFormerLimits"
+    ],
+    "historical_evidence": "adjudication PASS",
+    "evidence": "PASS in final full-normal, full-race-local, full-race-cross; identical frozen inputs"
+  },
+  {
+    "invariant": "全输入安全检查与MaxValues",
+    "implementation": "internal/jsonsafe/",
+    "assertions": [
+      "TestDocumentValueLimit",
+      "TestValueLimitCountsContainersAndUnknownSubtrees",
+      "TestExtensionSafetyStillChecksUnknownSubtrees"
+    ],
+    "historical_evidence": "adjudication PASS; jsonsafe final pending",
+    "evidence": "PASS in final full-normal, full-race-local, full-race-cross; identical frozen inputs"
+  },
+  {
+    "invariant": "同账本完整额度、exact/one-byte-short、D1生命周期",
+    "implementation": "internal/runtime/memory_policy.go; internal/rpccall/read/native_workset.go",
+    "assertions": [
+      "TestExtensionMemoryRejectsOneByteShortBeforeRootWork",
+      "TestExtensionMemoryD1ConcurrentCallbacksKeepRootsUntilExit",
+      "TestExtensionMemoryFinalCommitFollowsEvidenceAndFieldCopies"
+    ],
+    "historical_evidence": "runtime/client final pending",
+    "evidence": "PASS in final full-normal, full-race-local, full-race-cross; identical frozen inputs"
+  },
+  {
+    "invariant": "schema严格化不篡改协议绑定或健康归属",
+    "implementation": "internal/ethobject/; internal/rpccall/methods/; internal/client/values/",
+    "assertions": [
+      "TestOfficialTimestampValidationPrecedesRequestBinding",
+      "TestPrepareTransactionBindingMismatch",
+      "TestCandidateBindingErrorOrderPreserved",
+      "TestDecodeReceiptRejectsForeignLogBindings"
+    ],
+    "historical_evidence": "affected-second subscription/WSS/adapter PASS; affected-third values/facade/methods PASS; revert envelope regression independently found, red→green",
+    "scope_note": "Representative exact tests listed; complete owner/method/facade/transport suites also passed.",
+    "evidence": "PASS in final full-normal, full-race-local, full-race-cross; identical frozen inputs"
+  },
+  {
+    "invariant": "离线清单仍可用且不恢复生产逐叶投票",
+    "implementation": "internal/diagnostics/fieldinventory/; shapeprobe/; rpcsample/",
+    "assertions": [
+      "TestInspectOwnsOfficialLeavesAndOpaqueUnknownValues"
+    ],
+    "historical_evidence": "fieldinventory PASS; full diagnostics final pending",
+    "evidence": "PASS in final full-normal, full-race-local, full-race-cross; identical frozen inputs"
+  },
+  {
+    "invariant": "生成4资产一致、候选不污染活动树",
+    "implementation": ".github/workflows/ci.yml; scripts/release_check.sh; internal/rpcschema/sync/",
+    "assertions": [
+      "TestOfflineFixtureGeneratesAndCompilesIsolatedVersion"
+    ],
+    "historical_evidence": "static wiring reviewed; frozen full gate pending",
+    "evidence": "PASS in final full-normal, full-race-local, full-race-cross; identical frozen inputs"
+  },
+  {
+    "invariant": "eth_call 成功DATA严格，revert错误data保持原方法hex合同与原字节",
+    "implementation": "internal/client/values/call.go",
+    "assertions": [
+      "TestDecodeRevertDataPreservesMethodContract",
+      "TestDecodeCallSuccessRejectsRevertOnlyHexSpellings",
+      "TestCallRevertForwardedPublicDelivery"
+    ],
+    "historical_evidence": "revert-red eight subcases fail; affected-third entire values/facade/methods PASS",
+    "evidence": "PASS in final full-normal, full-race-local, full-race-cross; identical frozen inputs"
+  },
+  {
+    "invariant": "typed互斥union只路由候选后严格构造一次；空数组/一般重叠保留完整选择；无借用泄漏",
+    "implementation": "internal/rpcschema/gen/emit_response.go; emit_typed_response.go",
+    "assertions": [
+      "TestEmittedTypedResponseRoutesValidateOnce"
+    ],
+    "historical_evidence": "typed-route-red-second: 3171968 allocated bytes for 1048578-byte DATA; typed-route-green and typed-generated-packages PASS; full final gates pending",
+    "generated_fixture_assertions": [
+      "TestNestedTypedDataHasOneOwnedMaterialization",
+      "TestRoutedRowsKeepStrictBoundary",
+      "TestRoutingKeepsOverlapsAndArrayConstraints"
+    ],
+    "scope_note": "Parent test compiles and executes all named generated-fixture tests in a temporary module; child events are not emitted separately in the outer Go JSON stream.",
+    "evidence": "PASS in final full-normal, full-race-local, full-race-cross; identical frozen inputs"
+  }
+]

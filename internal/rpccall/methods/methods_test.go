@@ -148,48 +148,39 @@ func TestTransactionAdmissionClassifiesUnsupportedTypedObject(t *testing.T) {
 	}
 }
 
-func TestBlockByHashPolicyIgnoresObjectOrderAndHexCase(t *testing.T) {
-	p := compiledPlan(t, MethodGetBlockByHash)
-	first, err := p.Normalize(json.RawMessage(`{"hash":"0xAB","number":"0x1","transactions":[]}`))
+func TestBlockIdentityUsesExactOfficialScalars(t *testing.T) {
+	hash := "0x" + strings.Repeat("ab", 32)
+	first := json.RawMessage(`{"number":"0x10f","hash":"` + hash + `"}`)
+	second := json.RawMessage(`{"hash":"` + hash + `","number":"\u0030x10f","Hash":false}`)
+	a, err := normalizeBlockIdentity(first)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := p.Normalize(json.RawMessage(`{"transactions":[],"number":"0x1","hash":"0xab"}`))
-	if err != nil {
-		t.Fatal(err)
+	b, err := normalizeBlockIdentity(second)
+	if err != nil || a != b || a != "271|"+hash {
+		t.Fatal(a, b, err)
 	}
-	if first != second {
-		t.Fatalf("expected canonical block values to match: %s != %s", first, second)
+	for _, raw := range []json.RawMessage{
+		json.RawMessage(strings.Replace(string(first), "0x10f", "0x010f", 1)),
+		json.RawMessage(strings.Replace(string(first), `"number":`, `"Number":`, 1)),
+		json.RawMessage(strings.Replace(string(first), hash, strings.ToUpper(hash), 1)),
+	} {
+		if _, err := normalizeBlockIdentity(raw); err == nil {
+			t.Fatal("invalid identity accepted")
+		}
 	}
 }
 
-func TestBlockByNumberPolicyComparesHeightsNumerically(t *testing.T) {
-	p := compiledPlan(t, MethodGetBlockByNumber)
-	first, err := p.Normalize(json.RawMessage(`{"number":"0x010f","hash":"0xAB"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := p.Normalize(json.RawMessage(`{"number":"0x10f","hash":"0xab"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first != second || first != "271|0xab" {
-		t.Fatalf("expected numerically equal block heads, got %q vs %q", first, second)
-	}
-}
-
-func TestTransactionReceiptPolicyIgnoresObjectOrderAndHexCase(t *testing.T) {
+func TestReceiptPolicyIgnoresObjectOrderAndLegalAddressCase(t *testing.T) {
 	p := compiledPlan(t, MethodGetTransactionReceipt)
-	first, err := p.Normalize(json.RawMessage(`{"transactionHash":"0xAB","status":"0x1","gasUsed":"0x10","logs":[]}`))
+	raw := sampleReceipt(t)
+	first, err := p.Normalize(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := p.Normalize(json.RawMessage(`{"logs":[],"gasUsed":"0x10","status":"0x1","transactionHash":"0xab"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first != second {
-		t.Fatalf("expected canonical receipt values to match: %s != %s", first, second)
+	second, err := p.Normalize(legalAddressVariant(t, reorderReceipt(t, raw)))
+	if err != nil || first != second {
+		t.Fatal(first, second, err)
 	}
 }
 
@@ -240,7 +231,7 @@ func TestNormalizeHexDataFoldsCaseAndAllowsEmpty(t *testing.T) {
 
 func TestNormalizeStorageWordRequiresExactly32Bytes(t *testing.T) {
 	p := compiledPlan(t, MethodGetStorageAt)
-	word := `"0x00000000000000000000000000000000000000000000000000000000000000AB"`
+	word := `"0x00000000000000000000000000000000000000000000000000000000000000ab"`
 	canonical, err := p.Normalize(json.RawMessage(word))
 	if err != nil {
 		t.Fatal(err)
@@ -257,7 +248,7 @@ func TestNormalizeStorageWordRequiresExactly32Bytes(t *testing.T) {
 
 func TestNormalizeDecimalStringComparesNumerically(t *testing.T) {
 	p := compiledPlan(t, MethodNetVersion)
-	first, err := p.Normalize(json.RawMessage(`"01"`))
+	first, err := p.Normalize(json.RawMessage(`"\u0031"`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +271,7 @@ func TestNormalizeCallOutcomeClustersResultsAndReverts(t *testing.T) {
 		want    string
 		wantErr bool
 	}{
-		{"return data compares case-insensitively", `"0xDEADbeef"`, "ok|0xdeadbeef", false},
+		{"nonofficial data spelling rejected", `"0xDEADbeef"`, "", true},
 		{"empty result is valid data", `"0x"`, "ok|0x", false},
 		{"revert wording is not the key; missing data stays missing", `{"code":-32000,"message":"execution reverted: ERC20: insufficient allowance"}`, "reverted|missing", false},
 		{"bare revert with no data field", `{"code":-32000,"message":"execution reverted"}`, "reverted|missing", false},

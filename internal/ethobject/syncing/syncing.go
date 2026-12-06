@@ -1,51 +1,27 @@
-// Package syncing owns source progress projection before the official schema.
+// Package syncing owns the official source progress result.
 package syncing
 
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
-	"reflect"
-	"strings"
+	"errors"
 
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
-	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
+	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 )
 
-var fields = func() []string {
-	t := reflect.TypeOf(ethapi.SyncProgress{})
-	names := make([]string, 0, t.NumField())
-	for i := 0; i < t.NumField(); i++ {
-		name := strings.Split(t.Field(i).Tag.Get("json"), ",")[0]
-		if name != "" && name != "-" {
-			names = append(names, name)
-		}
-	}
-	return names
-}()
-
-// Decode keeps false or the official progress fields, folding only their
-// hexadecimal spelling before the strict generated constructor. Provider
-// counters remain source evidence and never enter the official result.
+// Decode accepts false or the complete official progress shape. Unknown
+// counters remain outside the official value; no source spelling is repaired.
 func Decode(raw json.RawMessage) (ethapi.SyncingStatus, error) {
-	if err := jsonsafe.Validate(raw); err != nil {
+	view, err := jsonsafe.Parse(raw)
+	if err != nil {
 		return ethapi.SyncingStatus{}, err
 	}
-	if bytes.Equal(bytes.TrimSpace(raw), []byte("false")) {
-		return ethapi.NewSyncingResult(raw)
+	if bytes.Equal(bytes.TrimSpace(raw), []byte("true")) {
+		return ethapi.SyncingStatus{}, errors.New("syncing: expected false or progress object")
 	}
-	var source map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &source); err != nil || source == nil {
-		return ethapi.SyncingStatus{}, fmt.Errorf("syncing: expected false or an object")
-	}
-	candidate := make(map[string]json.RawMessage, len(fields))
-	for _, name := range fields {
-		if value, present := source[name]; present {
-			candidate[name] = codec.FoldHexSpelling(value)
-		}
-	}
-	projected, err := codec.MarshalNoEscape(candidate)
+	projected, err := response.ProjectResult("eth_syncing", view)
 	if err != nil {
 		return ethapi.SyncingStatus{}, err
 	}

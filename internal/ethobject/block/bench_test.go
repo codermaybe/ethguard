@@ -20,6 +20,21 @@ func marshalBlockBenchmarkValue(tb testing.TB, value any) json.RawMessage {
 	if err != nil {
 		tb.Fatal(err)
 	}
+	if _, ok := value.(*types.Header); ok {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			tb.Fatal(err)
+		}
+		for key, value := range fields {
+			if string(value) == "null" {
+				delete(fields, key)
+			}
+		}
+		raw, err = json.Marshal(fields)
+		if err != nil {
+			tb.Fatal(err)
+		}
+	}
 	return raw
 }
 
@@ -49,6 +64,11 @@ func completeBenchmarkBlock(tb testing.TB, count int) (json.RawMessage, rpc.Requ
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(marshalBlockBenchmarkValue(tb, head), &fields); err != nil {
 		tb.Fatal(err)
+	}
+	for key, value := range fields {
+		if string(value) == "null" {
+			delete(fields, key)
+		}
 	}
 	rows := make([]json.RawMessage, count)
 	for i, tx := range txs {
