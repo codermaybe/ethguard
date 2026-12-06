@@ -1,7 +1,6 @@
 package methods
 
 import (
-	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 )
 
@@ -15,12 +14,13 @@ const MethodPeerCount = "net_peerCount"
 // method.
 func peerCountSpec() MethodSpec {
 	return MethodSpec{
-		Method:      MethodPeerCount,
-		Workload:    adjudication.WorkloadSmall,
-		Resolver:    ResolverLocal,
-		Normalize:   standardQuantityResult(ethapi.NewPeerCountResult),
-		Encode:      standardQuantityEncoding(ethapi.NewPeerCountResult),
-		CompareKind: adjudication.RuleCompareQuantity,
+		Method:         MethodPeerCount,
+		Workload:       adjudication.WorkloadSmall,
+		Resolver:       ResolverLocal,
+		ProcessChecked: standardQuantityProcessing(MethodPeerCount),
+		Normalize:      standardQuantityResult(MethodPeerCount),
+		Encode:         standardQuantityEncoding(MethodPeerCount),
+		CompareKind:    adjudication.RuleCompareQuantity,
 	}
 }
 

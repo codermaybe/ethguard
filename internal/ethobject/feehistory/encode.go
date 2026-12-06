@@ -34,12 +34,18 @@ func encodeModel(model *ethapi.FeeHistoryResult) (json.RawMessage, error) {
 // canonical encoding. Exact reward-key binding runs after count binding,
 // before typed construction and encoding.
 func PrepareResponse(req rpc.Request, value json.RawMessage, rewardWidth int) (json.RawMessage, error) {
-	if err := jsonsafe.Validate(value); err != nil {
+	view, err := jsonsafe.Parse(value)
+	if err != nil {
 		return nil, fmt.Errorf("feeHistory JSON: %w", err)
 	}
-	// Check response dimensions while they are borrowed spans, before a
-	// provider can make a small request allocate an unrelated large matrix.
-	fields, err := feeHistoryFields(value)
+	return PrepareResponseChecked(req, view, rewardWidth)
+}
+
+// PrepareResponseChecked shares one response view through dimension checks,
+// request binding and typed construction. No raw subtree is validated again.
+func PrepareResponseChecked(req rpc.Request, view jsonsafe.Value, rewardWidth int) (json.RawMessage, error) {
+	// Bound dimensions before typed construction can allocate the matrix.
+	fields, err := feeHistoryFields(view)
 	if err != nil {
 		return nil, fmt.Errorf("feeHistory: %w", err)
 	}
@@ -50,15 +56,15 @@ func PrepareResponse(req rpc.Request, value json.RawMessage, rewardWidth int) (j
 	if err := validateBlockCount(req.Params, count); err != nil {
 		return nil, err
 	}
-	if err := validateRewardWidth(value, rewardWidth); err != nil {
+	reward := fields["reward"]
+	if absentArray(reward) {
+		if rewardWidth > 0 {
+			return nil, fmt.Errorf("%w: reward absent but %d percentiles requested", rpc.ErrMalformedResponse, rewardWidth)
+		}
+	} else if err := validateRewardRows(reward, rewardWidth); err != nil {
 		return nil, err
 	}
-	if reward := fields["reward"]; !absentArray(reward) {
-		if err := validateRewardRows(reward, rewardWidth); err != nil {
-			return nil, err
-		}
-	}
-	model, err := parseFeeHistory(value)
+	model, err := parseFeeHistoryChecked(view, fields)
 	if err != nil {
 		return nil, fmt.Errorf("feeHistory: %w", err)
 	}
@@ -70,25 +76,6 @@ func PrepareResponse(req rpc.Request, value json.RawMessage, rewardWidth int) (j
 		return nil, fmt.Errorf("canonical feeHistory JSON: %w", err)
 	}
 	return canonical, nil
-}
-
-func validateRewardWidth(value json.RawMessage, width int) error {
-	fields, err := jsonsafe.ObjectFields(value)
-	if err != nil {
-		return fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)
-	}
-	raw, present := fields["reward"]
-	if !present {
-		if width > 0 {
-			return fmt.Errorf("%w: reward absent but %d percentiles requested", rpc.ErrMalformedResponse, width)
-		}
-		return nil
-	}
-	rows, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return fmt.Errorf("%w: reward: %w", rpc.ErrMalformedResponse, err)
-	}
-	return validateRewardRows(rows, width)
 }
 
 func validateRewardRows(rows jsonsafe.Value, width int) error {

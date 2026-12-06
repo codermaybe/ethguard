@@ -87,14 +87,13 @@ func (a *Aggregator) checkReceiveLimits(state *invocationState, req rpc.Request)
 		if state.limits.MaxRetainedResponseBytes <= 0 {
 			return fmt.Errorf("rpc: declared workload requires a retained-response ceiling: %w", rpc.ErrInvalidRequest)
 		}
-		if err := state.checkRequestInput(req); err != nil {
+		// This is structural preflight only. Method facts consume the owned
+		// JSON view in preparation, never caller-dependent Go representations.
+		if _, err := adjudication.CheckRequestInput(req.Params, state.limits.Request); err != nil {
 			return err
 		}
 	default:
 		return fmt.Errorf("rpc: read has no supported workload declaration: %w", transport.ErrBoundedReadUnsupported)
-	}
-	if err := a.checkReferenceCapability(state, req); err != nil {
-		return err
 	}
 	return state.plan.ValidateExecution()
 }

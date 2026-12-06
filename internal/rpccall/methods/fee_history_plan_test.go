@@ -35,7 +35,7 @@ func TestFeeHistoryPlanPathOwnsTheFullOutcome(t *testing.T) {
 	obs := feeHistoryObservations()
 	processed := make([]adjudication.CanonicalObservation, len(obs))
 	for i, item := range obs {
-		result, err := plan.Canonical.Process(t.Context(), req, item.Response.Answer.Result, nil)
+		result, err := processCanonicalRawForTest(t.Context(), plan.Canonical.Process, req, item.Response.Answer.Result, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -53,6 +53,12 @@ func Decode(raw json.RawMessage) ([]ethapi.Log, error) {
 	if err != nil {
 		return nil, fmt.Errorf("log JSON: %w", err)
 	}
+	return DecodeChecked(view)
+}
+
+// DecodeChecked consumes an immutable view whose complete document has passed
+// JSON safety. Projection and mined-log checks reuse that input boundary.
+func DecodeChecked(view jsonsafe.Value) ([]ethapi.Log, error) {
 	projected, err := response.ProjectResult("eth_getLogs", view)
 	if err != nil {
 		return nil, fmt.Errorf("logs: %w", err)
@@ -82,6 +88,11 @@ func EncodeOne(raw json.RawMessage) (ethapi.Log, error) {
 	if err != nil {
 		return ethapi.Log{}, fmt.Errorf("log JSON: %w", err)
 	}
+	return EncodeOneChecked(view)
+}
+
+// EncodeOneChecked checks one mined log from an already JSON-safe document.
+func EncodeOneChecked(view jsonsafe.Value) (ethapi.Log, error) {
 	projected, err := response.ProjectLog(view)
 	if err != nil {
 		return ethapi.Log{}, err

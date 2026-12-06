@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/protocol"
 	"github.com/codermaybe/ethguard/internal/protocol/fromrpc"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
@@ -29,11 +30,54 @@ type Candidate struct {
 // for protocol calculation. Payload integrity and request binding remain the
 // responsibility of AdmitByHash and AdmitInBlock.
 func Prepare(raw json.RawMessage) (Candidate, error) {
-	value, canonical, err := prepareValue(raw)
+	view, err := jsonsafe.Parse(raw)
+	if err != nil {
+		return Candidate{}, fmt.Errorf("%w: transaction JSON: %w", rpc.ErrMalformedResponse, err)
+	}
+	return PrepareChecked(view)
+}
+
+// PrepareChecked consumes the complete response safety gate without rescanning
+// the original bytes. Official projection and payload admission remain separate.
+func PrepareChecked(view jsonsafe.Value) (Candidate, error) {
+	value, canonical, err := prepareValueChecked(view)
 	if err != nil {
 		return Candidate{}, err
 	}
 	return Candidate{canonical: canonical, value: value}, nil
+}
+
+// DecodeValue checks a raw query response through the same complete admission
+// rules as method execution, without binding it to a caller-supplied identity.
+func DecodeValue(raw json.RawMessage) (*ethapi.Transaction, bool, error) {
+	candidate, err := Prepare(raw)
+	if err != nil {
+		return nil, false, err
+	}
+	if candidate.value == nil {
+		return nil, false, rpc.ErrNotFound
+	}
+	if _, err := validatePrepared(candidate); err != nil {
+		return nil, false, errors.Join(rpc.ErrMalformedResponse, err)
+	}
+	return candidate.value, candidate.Pending(), nil
+}
+
+// DecodeInBlockValue additionally applies the mined-only block/index binding.
+// It verifies the signed payload once and does not recover the declared sender
+// or establish a transaction inclusion proof.
+func DecodeInBlockValue(raw json.RawMessage, blockHash ethapi.Hash, index uint64) (*ethapi.Transaction, error) {
+	candidate, err := Prepare(raw)
+	if err != nil {
+		return nil, err
+	}
+	if candidate.value == nil {
+		return nil, rpc.ErrNotFound
+	}
+	if _, err := candidate.AdmitInBlock(rpc.Request{Params: []any{string(blockHash), index}}); err != nil {
+		return nil, err
+	}
+	return candidate.value, nil
 }
 
 // Canonical returns a copy of the candidate's canonical bytes. The bytes are

@@ -92,13 +92,13 @@ func TestTransactionByHashProcessorPreparationIdempotence(t *testing.T) {
 				if err != nil {
 					return nil, err
 				}
-				if _, err := processTransactionByHash(context.Background(), request, candidate, nil); err != nil {
+				if _, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, candidate, nil); err != nil {
 					return nil, err
 				}
 				return candidate, nil
 			}
 			processRoute := func() (json.RawMessage, error) {
-				result, err := processTransactionByHash(context.Background(), request, raw, nil)
+				result, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, raw, nil)
 				if err != nil {
 					return nil, err
 				}
@@ -139,13 +139,13 @@ func TestTransactionInBlockProcessorPreparationIdempotence(t *testing.T) {
 				if err != nil {
 					return nil, err
 				}
-				if _, err := processTransactionInBlock(context.Background(), request, candidate, nil); err != nil {
+				if _, err := processCanonicalRawForTest(context.Background(), processTransactionInBlock, request, candidate, nil); err != nil {
 					return nil, err
 				}
 				return candidate, nil
 			}
 			processRoute := func() (json.RawMessage, error) {
-				result, err := processTransactionInBlock(context.Background(), request, raw, nil)
+				result, err := processCanonicalRawForTest(context.Background(), processTransactionInBlock, request, raw, nil)
 				if err != nil {
 					return nil, err
 				}
@@ -172,16 +172,16 @@ func TestTransactionProcessorBindingSemanticsUnchanged(t *testing.T) {
 	raw = injectField(t, raw, "blockTimestamp", `null`)
 	// By-hash binding: the pending fixture must bind to its own hash and
 	// reject another one.
-	if _, err := processTransactionByHash(context.Background(), request, raw, nil); err != nil {
+	if _, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, raw, nil); err != nil {
 		t.Fatalf("self-hash binding = %v", err)
 	}
 	other := rpc.Request{Method: MethodGetTransactionByHash, Params: []any{"0x" + strings.Repeat("22", 32)}}
-	if _, err := processTransactionByHash(context.Background(), other, raw, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
+	if _, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, other, raw, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("other-hash binding = %v, want malformed", err)
 	}
 	// In-block binding: pending rejects; mined binds to its own context;
 	// grammar errors stay request errors.
-	if _, err := processTransactionInBlock(context.Background(), rpc.Request{Method: MethodGetTransactionByBlockHashAndIndex, Params: []any{"0x" + strings.Repeat("aa", 32), "0x0"}}, raw, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
+	if _, err := processCanonicalRawForTest(context.Background(), processTransactionInBlock, rpc.Request{Method: MethodGetTransactionByBlockHashAndIndex, Params: []any{"0x" + strings.Repeat("aa", 32), "0x0"}}, raw, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("pending in-block = %v, want malformed", err)
 	}
 	mined := sampleResults(t, "block-receipt-tx", "tx-one")[0]
@@ -193,30 +193,30 @@ func TestTransactionProcessorBindingSemanticsUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	minedRequest := rpc.Request{Method: MethodGetTransactionByBlockHashAndIndex, Params: []any{fields.BlockHash, fields.TransactionIndex}}
-	if _, err := processTransactionInBlock(context.Background(), minedRequest, mined, nil); err != nil {
+	if _, err := processCanonicalRawForTest(context.Background(), processTransactionInBlock, minedRequest, mined, nil); err != nil {
 		t.Fatalf("mined in-block binding = %v", err)
 	}
 	wrongIndex := rpc.Request{Method: MethodGetTransactionByBlockHashAndIndex, Params: []any{fields.BlockHash, "0x1"}}
-	if _, err := processTransactionInBlock(context.Background(), wrongIndex, mined, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
+	if _, err := processCanonicalRawForTest(context.Background(), processTransactionInBlock, wrongIndex, mined, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("wrong index binding = %v, want malformed", err)
 	}
 	badGrammar := rpc.Request{Method: MethodGetTransactionByBlockHashAndIndex, Params: []any{fields.BlockHash, "zz"}}
-	if _, err := processTransactionInBlock(context.Background(), badGrammar, mined, nil); !errors.Is(err, rpc.ErrInvalidRequest) {
+	if _, err := processCanonicalRawForTest(context.Background(), processTransactionInBlock, badGrammar, mined, nil); !errors.Is(err, rpc.ErrInvalidRequest) {
 		t.Fatalf("bad index grammar = %v, want invalid request", err)
 	}
 	// Unsupported payload keeps its joined sentinel on both processors.
 	unsupported := injectField(t, raw, "type", `"0x7f"`)
-	_, byHashErr := processTransactionByHash(context.Background(), request, unsupported, nil)
+	_, byHashErr := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, unsupported, nil)
 	if !errors.Is(byHashErr, rpc.ErrUnsupportedTypedObject) || !errors.Is(byHashErr, rpc.ErrMalformedResponse) {
 		t.Fatalf("unsupported by-hash = %v", byHashErr)
 	}
-	_, inBlockErr := processTransactionInBlock(context.Background(), minedRequest, unsupported, nil)
+	_, inBlockErr := processCanonicalRawForTest(context.Background(), processTransactionInBlock, minedRequest, unsupported, nil)
 	if !errors.Is(inBlockErr, rpc.ErrUnsupportedTypedObject) {
 		t.Fatalf("unsupported in-block = %v", inBlockErr)
 	}
 	// Protected legacy chainId declaration must match the signed payload.
 	conflicting := injectField(t, raw, "chainId", `"0x1"`)
-	if _, err := processTransactionByHash(context.Background(), request, conflicting, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
+	if _, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, conflicting, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("chainId conflict = %v, want malformed", err)
 	}
 }
@@ -228,7 +228,7 @@ func TestTransactionProcessingWitnesses(t *testing.T) {
 	request, raw, _ := observedPendingTransaction(t)
 	raw = injectField(t, raw, "blockTimestamp", `null`)
 	process := func(value json.RawMessage) json.RawMessage {
-		result, err := processTransactionByHash(context.Background(), request, value, nil)
+		result, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, value, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -265,7 +265,7 @@ func TestTransactionProcessingWitnesses(t *testing.T) {
 		minedRequest.Params[0] = hash
 	}
 	processMined := func(value json.RawMessage) json.RawMessage {
-		result, err := processTransactionByHash(context.Background(), minedRequest, value, nil)
+		result, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, minedRequest, value, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

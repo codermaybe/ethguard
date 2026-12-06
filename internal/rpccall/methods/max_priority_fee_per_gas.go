@@ -1,7 +1,6 @@
 package methods
 
 import (
-	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 )
 
@@ -15,12 +14,13 @@ const MethodMaxPriorityFeePerGas = "eth_maxPriorityFeePerGas"
 // applies to this method.
 func maxPriorityFeePerGasSpec() MethodSpec {
 	return MethodSpec{
-		Method:      MethodMaxPriorityFeePerGas,
-		Workload:    adjudication.WorkloadSmall,
-		Resolver:    ResolverMedian,
-		Normalize:   standardQuantityResult(ethapi.NewMaxPriorityFeePerGasResult),
-		Encode:      standardQuantityEncoding(ethapi.NewMaxPriorityFeePerGasResult),
-		CompareKind: adjudication.RuleCompareQuantity,
+		Method:         MethodMaxPriorityFeePerGas,
+		Workload:       adjudication.WorkloadSmall,
+		Resolver:       ResolverMedian,
+		ProcessChecked: standardQuantityProcessing(MethodMaxPriorityFeePerGas),
+		Normalize:      standardQuantityResult(MethodMaxPriorityFeePerGas),
+		Encode:         standardQuantityEncoding(MethodMaxPriorityFeePerGas),
+		CompareKind:    adjudication.RuleCompareQuantity,
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/internal/diagnostics/rpcsample"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/rpc"
@@ -247,7 +248,12 @@ func classifySource(t *testing.T, plan adjudication.ReadPlan, req rpc.Request, i
 		payload := append(json.RawMessage(nil), item.Response.Answer.Result...)
 		if plan.Canonical != nil {
 			var err error
-			result, err = plan.Canonical.Process(context.Background(), req, item.Response.Answer.Result, refuseCaller(t))
+			view, parseErr := jsonsafe.Parse(item.Response.Answer.Result)
+			if parseErr != nil {
+				err = fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, parseErr)
+			} else {
+				result, err = plan.Canonical.Process(context.Background(), req, view, refuseCaller(t))
+			}
 			if err != nil {
 				state := rpc.InterpretationRejected
 				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {

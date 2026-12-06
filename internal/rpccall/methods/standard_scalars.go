@@ -3,117 +3,144 @@ package methods
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 
-	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
+	"github.com/codermaybe/ethguard/internal/rpcschema/response"
+	"github.com/codermaybe/ethguard/rpc"
 )
 
-// Each binding validates the original response through its generated method root.
-// Method wrappers own the stable scalar diagnostic class. Generated schema
-// paths remain in the wrapped cause, rather than replacing that attribution.
-func standardQuantityResult(parse func(json.RawMessage) (ethapi.Quantity, error)) func(json.RawMessage) (string, error) {
+// Raw offline capabilities enter through the same checked interpretation as
+// collected responses. Neither adapter calls the other raw-input capability.
+func checkedResult(process adjudication.CheckedProcessor) func(json.RawMessage) (string, error) {
 	return func(raw json.RawMessage) (string, error) {
-		value, err := parse(raw)
-		if err != nil {
-			return "", fmt.Errorf("hex quantity: %w", err)
-		}
-		return codec.QuantityDecimal(string(value))
-	}
-}
-func standardNullableQuantityResult(parse func(json.RawMessage) (*ethapi.Quantity, error), allowNull bool) func(json.RawMessage) (string, error) {
-	return func(raw json.RawMessage) (string, error) {
-		value, _, err := prepareNullableQuantity(raw, parse, allowNull)
+		view, err := jsonsafe.Parse(raw)
 		if err != nil {
 			return "", err
 		}
-		if value == nil {
-			return "null", nil
-		}
-		return codec.QuantityDecimal(string(*value))
+		value, err := process(view)
+		return value.Key, err
 	}
 }
 
-func prepareNullableQuantity(raw json.RawMessage, parse func(json.RawMessage) (*ethapi.Quantity, error), allowNull bool) (*ethapi.Quantity, json.RawMessage, error) {
-	value, err := parse(raw)
-	if err != nil {
-		return nil, nil, fmt.Errorf("hex quantity: %w", err)
-	}
-	if value == nil && !allowNull {
-		return nil, nil, fmt.Errorf("hex quantity: null is not admitted by this method")
-	}
-	encoded, err := json.Marshal(value)
-	return value, encoded, err
-}
-
-func standardDataResult(parse func(json.RawMessage) (ethapi.Data, error), bytes int) func(json.RawMessage) (string, error) {
-	return func(raw json.RawMessage) (string, error) {
-		value, _, err := prepareStandardData(raw, parse, bytes)
-		return string(value), err
-	}
-}
-
-func prepareStandardData(raw json.RawMessage, parse func(json.RawMessage) (ethapi.Data, error), bytes int) (ethapi.Data, json.RawMessage, error) {
-	kind := "hex data"
-	if bytes > 0 {
-		kind = "storage word"
-	}
-	value, err := parse(raw)
-	if err != nil {
-		return "", nil, fmt.Errorf("%s: %w", kind, err)
-	}
-	if bytes > 0 && len(value) != 2+2*bytes {
-		return "", nil, fmt.Errorf("storage word: expected %d-byte data", bytes)
-	}
-	encoded, err := json.Marshal(value)
-	return value, encoded, err
-}
-func normalizeNetworkVersion(raw json.RawMessage) (string, error) {
-	value, err := ethapi.NewVersionResult(raw)
-	if err != nil {
-		return "", fmt.Errorf("decimal string: %w", err)
-	}
-	return string(value), nil
-}
-
-func standardQuantityEncoding(parse func(json.RawMessage) (ethapi.Quantity, error)) func(json.RawMessage) (json.RawMessage, error) {
+func checkedEncoding(process adjudication.CheckedProcessor) func(json.RawMessage) (json.RawMessage, error) {
 	return func(raw json.RawMessage) (json.RawMessage, error) {
-		value, err := parse(raw)
-		if err != nil {
-			return nil, fmt.Errorf("hex quantity: %w", err)
-		}
-		return json.Marshal(value)
-	}
-}
-func standardNullableQuantityEncoding(parse func(json.RawMessage) (*ethapi.Quantity, error), allowNull bool) func(json.RawMessage) (json.RawMessage, error) {
-	return func(raw json.RawMessage) (json.RawMessage, error) {
-		value, candidate, err := prepareNullableQuantity(raw, parse, allowNull)
+		view, err := jsonsafe.Parse(raw)
 		if err != nil {
 			return nil, err
 		}
-		if value == nil {
-			return json.RawMessage("null"), nil
+		value, err := process(view)
+		return value.Canonical, err
+	}
+}
+
+// Each binding validates the original view through its generated method root.
+// The method wrapper retains the stable scalar diagnostic class, and the
+// generated schema path stays in the wrapped cause.
+func standardQuantityProcessing(method string) adjudication.CheckedProcessor {
+	return standardNullableQuantityProcessing(method, false)
+}
+
+func standardNullableQuantityProcessing(method string, allowNull bool) adjudication.CheckedProcessor {
+	return func(view jsonsafe.Value) (adjudication.ProcessedValue, error) {
+		if err := response.ValidateResult(method, view); err != nil {
+			return adjudication.ProcessedValue{}, fmt.Errorf("%w: hex quantity: %w", rpc.ErrMalformedResponse, err)
 		}
-		return candidate, nil
+		if view.Kind() == 'n' {
+			if !allowNull {
+				return adjudication.ProcessedValue{}, fmt.Errorf("%w: hex quantity: null is not admitted by this method", rpc.ErrMalformedResponse)
+			}
+			return adjudication.ProcessedValue{Key: "null", Canonical: json.RawMessage("null")}, nil
+		}
+		text, err := codec.DecodeJSONString(view.Raw())
+		if err != nil {
+			return adjudication.ProcessedValue{}, fmt.Errorf("%w: hex quantity: %w", rpc.ErrMalformedResponse, err)
+		}
+		key, err := codec.QuantityDecimal(text)
+		if err != nil {
+			return adjudication.ProcessedValue{}, fmt.Errorf("%w: hex quantity: %w", rpc.ErrMalformedResponse, err)
+		}
+		canonical, err := json.Marshal(text)
+		return adjudication.ProcessedValue{Key: key, Canonical: canonical}, err
 	}
 }
-func standardDataEncoding(parse func(json.RawMessage) (ethapi.Data, error), size int) func(json.RawMessage) (json.RawMessage, error) {
-	return func(raw json.RawMessage) (json.RawMessage, error) {
-		// Share the method-root and storage-width checks with the result path.
-		_, candidate, err := prepareStandardData(raw, parse, size)
-		return candidate, err
+
+func standardDataProcessing(method string, size int) adjudication.CheckedProcessor {
+	return func(view jsonsafe.Value) (adjudication.ProcessedValue, error) {
+		kind := "hex data"
+		if size > 0 {
+			kind = "storage word"
+		}
+		if err := response.ValidateResult(method, view); err != nil {
+			return adjudication.ProcessedValue{}, fmt.Errorf("%w: %s: %w", rpc.ErrMalformedResponse, kind, err)
+		}
+		text, err := codec.DecodeJSONString(view.Raw())
+		if err != nil {
+			return adjudication.ProcessedValue{}, fmt.Errorf("%w: %s: %w", rpc.ErrMalformedResponse, kind, err)
+		}
+		if size > 0 && len(text) != 2+2*size {
+			return adjudication.ProcessedValue{}, fmt.Errorf("%w: storage word: expected %d-byte data", rpc.ErrMalformedResponse, size)
+		}
+		canonical, err := json.Marshal(text)
+		return adjudication.ProcessedValue{Key: text, Canonical: canonical}, err
 	}
 }
+
+func standardQuantityResult(method string) func(json.RawMessage) (string, error) {
+	return checkedResult(standardQuantityProcessing(method))
+}
+
+func standardNullableQuantityResult(method string, allowNull bool) func(json.RawMessage) (string, error) {
+	return checkedResult(standardNullableQuantityProcessing(method, allowNull))
+}
+
+func standardDataResult(method string, size int) func(json.RawMessage) (string, error) {
+	return checkedResult(standardDataProcessing(method, size))
+}
+
+func standardQuantityEncoding(method string) func(json.RawMessage) (json.RawMessage, error) {
+	return checkedEncoding(standardQuantityProcessing(method))
+}
+
+func standardNullableQuantityEncoding(method string, allowNull bool) func(json.RawMessage) (json.RawMessage, error) {
+	return checkedEncoding(standardNullableQuantityProcessing(method, allowNull))
+}
+
+func standardDataEncoding(method string, size int) func(json.RawMessage) (json.RawMessage, error) {
+	return checkedEncoding(standardDataProcessing(method, size))
+}
+
+func processNetworkVersion(view jsonsafe.Value) (adjudication.ProcessedValue, error) {
+	if err := response.ValidateResult(MethodNetVersion, view); err != nil {
+		return adjudication.ProcessedValue{}, fmt.Errorf("%w: decimal string: %w", rpc.ErrMalformedResponse, err)
+	}
+	text, err := codec.DecodeJSONString(view.Raw())
+	if err != nil {
+		return adjudication.ProcessedValue{}, fmt.Errorf("%w: decimal string: %w", rpc.ErrMalformedResponse, err)
+	}
+	canonical, err := json.Marshal(text)
+	return adjudication.ProcessedValue{Key: text, Canonical: canonical}, err
+}
+
+func normalizeNetworkVersion(raw json.RawMessage) (string, error) {
+	return checkedResult(processNetworkVersion)(raw)
+}
+
 func encodeNetworkVersion(raw json.RawMessage) (json.RawMessage, error) {
-	text, err := normalizeNetworkVersion(raw)
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(text)
+	return checkedEncoding(processNetworkVersion)(raw)
 }
-func encodeListening(raw json.RawMessage) (json.RawMessage, error) {
-	value, err := ethapi.NewListeningResult(raw)
-	if err != nil {
-		return nil, err
+
+func processListening(view jsonsafe.Value) (adjudication.ProcessedValue, error) {
+	if err := response.ValidateResult(MethodListening, view); err != nil {
+		return adjudication.ProcessedValue{}, fmt.Errorf("%w: listening: %w", rpc.ErrMalformedResponse, err)
 	}
-	return json.Marshal(value)
+	value := view.Kind() == 't'
+	text := strconv.FormatBool(value)
+	return adjudication.ProcessedValue{Key: text, Canonical: json.RawMessage(text)}, nil
+}
+
+func encodeListening(raw json.RawMessage) (json.RawMessage, error) {
+	return checkedEncoding(processListening)(raw)
 }

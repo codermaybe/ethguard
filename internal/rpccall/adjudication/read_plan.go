@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -74,15 +75,16 @@ type ReadPlan struct {
 	// this nil; the Pending column still records the declared semantics.
 	PendingReject func(rpc.Request) error
 
-	// Prepare validates and prepares an owned request before establishment.
-	// It must preserve Method and must not mutate the caller's request.
-	// Later phases consume the returned request, including any frozen inputs.
+	// Prepare validates owned JSON semantics before establishment. Input is
+	// read-only; replacements must be library-owned JSON values, not user
+	// callbacks. Method must be preserved. The pipeline snapshots the result
+	// before pending validation and reference derivation.
 	Prepare        func(context.Context, rpc.Request) (rpc.Request, error)
 	PrepareBounded func(context.Context, rpc.Request, RequestLimits, *ProcessingScope) (rpc.Request, error)
 	// Read performs a source-local composite read at an established reference.
 	// Bind checks path-dependent result facts after ordinary object admission.
 	Read             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, rpc.AdmissionCaller) (json.RawMessage, error)
-	Bind             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, json.RawMessage, rpc.AdmissionCaller) error
+	Bind             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, jsonsafe.Value, rpc.AdmissionCaller) error
 	ProjectReference func(rpc.ReferenceEvidence) (json.RawMessage, error)
 }
 

@@ -34,6 +34,16 @@ func decodeBlockValue(value json.RawMessage, retain bool) ([]ethapi.Receipt, jso
 	if err != nil {
 		return nil, nil, fmt.Errorf("receipt JSON: %w", err)
 	}
+	return decodeBlockValueChecked(rows, retain)
+}
+
+// DecodeBlockValueChecked consumes an entire safety-checked receipt response;
+// its elements inherit that gate rather than rescanning the original bytes.
+func DecodeBlockValueChecked(rows jsonsafe.Value) ([]ethapi.Receipt, json.RawMessage, error) {
+	return decodeBlockValueChecked(rows, true)
+}
+
+func decodeBlockValueChecked(rows jsonsafe.Value, retain bool) ([]ethapi.Receipt, json.RawMessage, error) {
 	if rows.Kind() == 'n' {
 		return nil, json.RawMessage("null"), nil
 	}
@@ -85,38 +95,26 @@ func decodeBlockValue(value json.RawMessage, retain bool) ([]ethapi.Receipt, jso
 // Log data keeps leading zeros. Array order is unchanged. JSON is compact,
 // HTML escaping is off, and field order is the encoder struct order.
 func Encode(value json.RawMessage) (json.RawMessage, error) {
-	if err := jsonsafe.Validate(value); err != nil {
-		return nil, fmt.Errorf("receipt JSON: %w", err)
-	}
-	return encodeJSONChecked(value)
-}
-
-// DecodeValue returns the checked official receipt without constructing the
-// mined calculation representation. JSON null remains an absent value.
-func DecodeValue(value json.RawMessage) (*ethapi.Receipt, error) {
-	if err := jsonsafe.Validate(value); err != nil {
-		return nil, fmt.Errorf("receipt JSON: %w", err)
-	}
-	return prepareJSONChecked(value)
-}
-
-// encodeJSONChecked consumes unmodified receipt bytes from a successful
-// jsonsafe.Validate of this value or its enclosing response.
-func encodeJSONChecked(value json.RawMessage) (json.RawMessage, error) {
-	out, err := prepareJSONChecked(value)
+	out, err := DecodeValue(value)
 	if err != nil {
 		return nil, err
 	}
 	return codec.MarshalNoEscape(out)
 }
 
-// prepareJSONChecked retains the generated value after all receipt checks.
-// The caller must have validated these unmodified bytes or their enclosure.
-func prepareJSONChecked(value json.RawMessage) (*ethapi.Receipt, error) {
+// DecodeValue returns the checked official receipt without constructing the
+// mined calculation representation. JSON null remains an absent value.
+func DecodeValue(value json.RawMessage) (*ethapi.Receipt, error) {
 	view, err := jsonsafe.Parse(value)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("receipt JSON: %w", err)
 	}
+	return DecodeValueChecked(view)
+}
+
+// DecodeValueChecked applies receipt integrity to a complete safety-checked
+// source view. Newly projected bytes still cross the generated constructor gate.
+func DecodeValueChecked(view jsonsafe.Value) (*ethapi.Receipt, error) {
 	return prepareValue(view)
 }
 
@@ -223,16 +221,17 @@ func Decode(value json.RawMessage) (*protocol.Receipt, error) {
 // Callers bind that canonical value to the request without rebuilding it.
 // On failure both returns are nil and the error is exactly Decode's.
 func DecodeWithCanonical(value json.RawMessage) (json.RawMessage, *Decoded, error) {
-	if err := jsonsafe.Validate(value); err != nil {
+	view, err := jsonsafe.Parse(value)
+	if err != nil {
 		return nil, nil, fmt.Errorf("receipt JSON: %w", err)
 	}
-	return decodeWithCanonicalJSONChecked(value)
+	return decodeWithCanonicalChecked(view)
 }
 
-// decodeWithCanonicalJSONChecked keeps the checked official model for the
-// calculation bridge while reusing only the original bytes' JSON safety gate.
-func decodeWithCanonicalJSONChecked(value json.RawMessage) (json.RawMessage, *Decoded, error) {
-	native, err := prepareJSONChecked(value)
+// decodeWithCanonicalChecked keeps the checked official model for the
+// calculation bridge without rescanning the original document or child row.
+func decodeWithCanonicalChecked(value jsonsafe.Value) (json.RawMessage, *Decoded, error) {
+	native, err := prepareValue(value)
 	if err != nil {
 		return nil, nil, err
 	}

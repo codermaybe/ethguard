@@ -34,15 +34,35 @@ var (
 // Validate checks one complete JSON value against the resource and syntax
 // limits. It does not retain a decoded representation.
 func Validate(raw []byte) error {
+	if err := validateSyntax(raw); err != nil {
+		return err
+	}
+	remaining := MaxValues
+	return validateValueLimits(valueView(bytes.TrimSpace(raw)), 0, &remaining)
+}
+
+// ValidateParams checks a complete request parameter metadata array. The array
+// itself is not an application value or nesting level; its elements share one
+// value budget and each starts at application depth zero. This exception is
+// only for request metadata, never for response arrays or nested request arrays.
+func ValidateParams(raw []byte) error {
+	if err := validateSyntax(raw); err != nil {
+		return err
+	}
+	remaining := MaxValues
+	return valueView(bytes.TrimSpace(raw)).Elements(func(_ int, value Value) error {
+		return validateValueLimits(value, 0, &remaining)
+	})
+}
+
+func validateSyntax(raw []byte) error {
 	if int64(len(raw)) > MaxBodyBytes {
 		return ErrTooLarge
 	}
 	// The standard library owns syntax. Valid input only needs borrowed spans
-	// and per-object key sets for our structural checks, never a token string
-	// for each payload or a decoded tree.
+	// and per-object key sets, never a decoded application value tree.
 	if json.Valid(raw) {
-		remaining := MaxValues
-		return validateValueLimits(valueView(bytes.TrimSpace(raw)), 0, &remaining)
+		return nil
 	}
 	if len(bytes.Trim(raw, " \t\r\n")) == 0 {
 		return io.EOF

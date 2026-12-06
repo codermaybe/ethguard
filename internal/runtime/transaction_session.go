@@ -164,8 +164,23 @@ func (s *CallReservation) awaitTransactionAdmission(ctx context.Context) (decisi
 	if err != nil {
 		return rpc.Decision{}, err
 	}
-	_, err = methods.CheckWorkloadInput(methods.MethodGetTransactionReceipt, []any{transactionReceiptProbeHash}, session.receiptLimits.Request)
-	return rpc.Decision{}, err
+	// This probe is library-owned JSON, so method facts can be checked before
+	// any user transaction encoder runs. Borrowed caller preflight alone cannot
+	// establish the receipt's derived dependency requirement.
+	probe := rpc.Request{Method: methods.MethodGetTransactionReceipt, Params: []any{transactionReceiptProbeHash}}
+	facts, err := methods.CheckWorkloadInput(probe.Method, probe.Params, session.receiptLimits.Request)
+	if err != nil {
+		return rpc.Decision{}, err
+	}
+	spec, _ := methods.SpecFor(probe.Method)
+	extra, err := spec.RequestFacts(probe)
+	if err != nil {
+		return rpc.Decision{}, err
+	}
+	if extra.Items > session.receiptLimits.Request.MaxItems-facts.Items || extra.Dependencies > session.receiptLimits.Request.MaxDependencies {
+		return rpc.Decision{}, fmt.Errorf("receipt probe exceeds reserved workset: %w", rpc.ErrMemoryBudget)
+	}
+	return rpc.Decision{}, nil
 }
 
 // admissionLiveLocked is used at entry and after every wake by the existing

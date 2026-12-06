@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"reflect"
 	"sync"
 	"testing"
@@ -42,12 +43,11 @@ func TestPreparedPendingRouteStaysFrozenAfterPrepare(t *testing.T) {
 	pendingObject := map[string]any{"blockNumber": "pending"}
 	var mutated sync.Once
 	plan.Resolver = nil
-	plan.Canonical = &adjudication.CanonicalRead{Resolver: adjudication.CanonicalStrict("probe"), Process: func(_ context.Context, _ rpc.Request, raw json.RawMessage, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
-		// Runs after preparation and collection, before resolution: the Go
+	plan.Canonical = &adjudication.CanonicalRead{Resolver: adjudication.CanonicalStrict("probe"), Process: func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) { // Runs after preparation and collection, before resolution: the Go
 		// map is still the caller's object, but the invocation's pending
 		// fact and the wire bytes were frozen long before this write.
 		mutated.Do(func() { pendingObject["blockNumber"] = "latest" })
-		return adjudication.NewCanonicalResult(raw, nil)
+		return adjudication.NewCanonicalResult(raw.Raw(), nil)
 	}}
 	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}))
 	decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", pendingObject}})
@@ -169,7 +169,7 @@ func TestAdmissionAndProcessorShareTheFrozenSemantics(t *testing.T) {
 		)
 
 		origProcess := plan.Canonical.Process
-		plan.Canonical.Process = func(ctx context.Context, req rpc.Request, value json.RawMessage, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+		plan.Canonical.Process = func(ctx context.Context, req rpc.Request, value jsonsafe.Value, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 			mu.Lock()
 			seen, calls = req, calls+1
 			mu.Unlock()
@@ -211,11 +211,8 @@ func TestAdmissionAndProcessorShareTheFrozenSemantics(t *testing.T) {
 	stageView(t)
 }
 
-// TestFreezeFailureKeepsEvidenceAndZeroFanOut pins the freeze-failure
-// contract: a parameter whose marshaler fails ends the read after the
-// reference establishment but before any business fan-out, the established
-// evidence stays on the decision, and the failure is an argument error.
-func TestFreezeFailureKeepsEvidenceAndZeroFanOut(t *testing.T) {
+// Invalid JSON cannot select a semantic branch or contact a reference source.
+func TestFreezeFailurePrecedesReferenceAndFanOut(t *testing.T) {
 	nodes, p := probeNodes(t, "0x64", 2)
 	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: "0xabc", Height: 16, Status: rpc.Corroborated}}
 	plan, err := methods.CompilePlan(probeSpec())
@@ -227,11 +224,8 @@ func TestFreezeFailureKeepsEvidenceAndZeroFanOut(t *testing.T) {
 	if !errors.Is(aggErr, rpc.ErrInvalidRequest) || decision.Status != rpc.Unknown {
 		t.Fatalf("freeze failure did not fail the read: %+v %v", decision, aggErr)
 	}
-	if decision.Reference == nil {
-		t.Fatal("the established reference evidence did not survive the freeze failure")
-	}
-	if len(stage.rounds) != 1 {
-		t.Fatalf("establishment rounds = %d, want the one round that completed", len(stage.rounds))
+	if decision.Reference != nil || len(stage.rounds) != 0 {
+		t.Fatalf("failed freeze contacted reference stage: ref=%+v rounds=%d", decision.Reference, len(stage.rounds))
 	}
 	for _, node := range nodes {
 		if len(node.Calls()) != 0 {
@@ -251,8 +245,8 @@ func TestUnencodableElementKeepsZeroFanOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan.Resolver = nil
-	plan.Canonical = &adjudication.CanonicalRead{Resolver: adjudication.CanonicalStrict("probe"), Process: func(_ context.Context, _ rpc.Request, raw json.RawMessage, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
-		return adjudication.NewCanonicalResult(raw, nil)
+	plan.Canonical = &adjudication.CanonicalRead{Resolver: adjudication.CanonicalStrict("probe"), Process: func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+		return adjudication.NewCanonicalResult(raw.Raw(), nil)
 	}}
 	agg := New(p, mustMajorityRule(t), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}))
 	decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", json.RawMessage(`{"blockNumber":`)}})

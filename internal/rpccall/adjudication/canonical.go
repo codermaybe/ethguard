@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -27,12 +28,12 @@ import (
 // CanonicalProcessor is one method's controlled processing entry. The
 // coordinator calls it at most once per available source per invocation with
 // the frozen semantic request (numbers preserved as json.Number), that
-// source's raw response, and the same-source caller the admission phase
+// source's safety-checked immutable view, and the same-source caller the admission phase
 // already binds. A processor failure is the method's own admission-class
 // verdict for that source; a processor must return a zero result whenever it
 // returns a non-nil error, and a non-zero result beside an error is the
 // internal contract error, not a provider fault.
-type CanonicalProcessor func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (CanonicalResult, error)
+type CanonicalProcessor func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (CanonicalResult, error)
 
 // CanonicalResult is one source's immutable processed answer: the canonical
 // JSON bytes the method would commit for that response, plus the admission

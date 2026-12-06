@@ -17,7 +17,7 @@ import (
 func TestBlockAdmissionRejectsMissingRequiredBody(t *testing.T) {
 	raw, hash := admissionBlock(t, nil)
 	p := compiledPlan(t, MethodGetBlockByHash)
-	_, err := p.Canonical.Process(context.Background(), rpc.Request{Method: MethodGetBlockByHash, Params: []any{hash.Hex(), true}}, raw, nil)
+	_, err := processCanonicalRawForTest(context.Background(), p.Canonical.Process, rpc.Request{Method: MethodGetBlockByHash, Params: []any{hash.Hex(), true}}, raw, nil)
 	if err == nil || !strings.Contains(err.Error(), "transactions") {
 		t.Fatalf("expected missing transactions rejection, got %v", err)
 	}
@@ -34,7 +34,7 @@ func TestBlockAdmissionRejectsTransactionRootMismatch(t *testing.T) {
 	// An empty body cannot produce the deliberately non-empty transaction root.
 	raw, _ = json.Marshal(obj)
 	p := compiledPlan(t, MethodGetBlockByHash)
-	_, err := p.Canonical.Process(context.Background(), rpc.Request{Method: MethodGetBlockByHash, Params: []any{head.Hash().Hex(), true}}, raw, nil)
+	_, err := processCanonicalRawForTest(context.Background(), p.Canonical.Process, rpc.Request{Method: MethodGetBlockByHash, Params: []any{head.Hash().Hex(), true}}, raw, nil)
 	if err == nil || !strings.Contains(err.Error(), "transactions root") {
 		t.Fatalf("expected transaction-root rejection, got %v", err)
 	}
@@ -58,7 +58,7 @@ func TestBlockAdmissionFetchesAndBindsUnclesFromSameSource(t *testing.T) {
 	raw, _ = json.Marshal(obj)
 	p := compiledPlan(t, MethodGetBlockByHash)
 	calls := 0
-	result, err := p.Canonical.Process(context.Background(), rpc.Request{Method: MethodGetBlockByHash, Params: []any{hash.Hex(), true}}, raw, func(_ context.Context, method string, params []any) (json.RawMessage, error) {
+	result, err := processCanonicalRawForTest(context.Background(), p.Canonical.Process, rpc.Request{Method: MethodGetBlockByHash, Params: []any{hash.Hex(), true}}, raw, func(_ context.Context, method string, params []any) (json.RawMessage, error) {
 		calls++
 		if method != "eth_getUncleByBlockHashAndIndex" || len(params) != 2 || params[0] != hash.Hex() || params[1] != "0x0" {
 			t.Fatalf("unexpected uncle request %s %#v", method, params)
@@ -79,7 +79,7 @@ func TestBlockAdmissionUsesDeclaredIdentity(t *testing.T) {
 	// The plan's hash identity is a compiled fact. A caller-side method label
 	// cannot silently turn the same full-block response into a number request.
 	hashPlan := compiledPlan(t, MethodGetBlockByHash)
-	if _, err := hashPlan.Canonical.Process(context.Background(), rpc.Request{
+	if _, err := processCanonicalRawForTest(context.Background(), hashPlan.Canonical.Process, rpc.Request{
 		Method: MethodGetBlockByNumber,
 		Params: []any{hash.Hex(), true},
 	}, raw, nil); err != nil {
@@ -89,7 +89,7 @@ func TestBlockAdmissionUsesDeclaredIdentity(t *testing.T) {
 	// Number reads are rewritten to the declared hash route before admission.
 	// Admission must validate that frozen hash, not the old input height.
 	numberPlan := compiledPlan(t, MethodGetBlockByNumber)
-	if _, err := numberPlan.Canonical.Process(context.Background(), rpc.Request{
+	if _, err := processCanonicalRawForTest(context.Background(), numberPlan.Canonical.Process, rpc.Request{
 		Method: MethodGetBlockByHash,
 		Params: []any{hash.Hex(), true},
 	}, raw, nil); err != nil {

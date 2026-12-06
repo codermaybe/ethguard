@@ -93,6 +93,8 @@ type invocationState struct {
 	canonicalResolver adjudication.CanonicalOutcomeResolver
 	// callResolver consumes eth_call method facts saved in the same member slots.
 	callResolver adjudication.ProcessedCallResolver
+	// checkedResolver consumes method keys and values prepared once per source.
+	checkedResolver adjudication.CheckedResolver
 	// internalFault records an internal contract failure of the canonical
 	// seam (rpc.ErrInvalidCanonicalResult class). It terminates the round's
 	// success regardless of quorum, stays out of the per-source fault tables,
@@ -155,7 +157,23 @@ func (state *invocationState) resolve() (adjudication.Outcome, error) {
 		return state.canonicalResolver.ResolveCanonicalCorroborated(state.snap, observations)
 	}
 	if state.callResolver != nil {
+		if state.forwarded() {
+			return adjudication.ResolveForwardedCall(state.callObservations())
+		}
+		if state.pendingLocal {
+			return adjudication.ResolvePendingCall(state.callObservations())
+		}
 		return state.callResolver.ResolveCall(state.snap, state.callObservations())
+	}
+	if state.checkedResolver != nil {
+		observations := state.checkedObservations()
+		if state.forwarded() {
+			return adjudication.ResolveForwardedChecked(state.snap, observations)
+		}
+		if state.pendingLocal {
+			return adjudication.ResolvePendingChecked(state.snap, observations)
+		}
+		return state.checkedResolver.ResolveChecked(state.snap, observations)
 	}
 	return resolvePlannedInvocation(state.plan, state.snap, state.pendingLocal, state.observations())
 }
@@ -458,7 +476,7 @@ func (a *Aggregator) resolvePhase(state *invocationState, started time.Time) *ea
 	// typed callers instead of replacing it with ErrNoValidResponse.
 	if state.collectErr == nil && !hasUsableSources(state.sourceFacts()) && hasMalformedSources(state.sourceFacts()) {
 		admissionErr := firstMalformedSource(state.sourceFacts())
-		return a.unknownExit(state, started, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, admissionErr), scope)
+		return a.unknownExit(state, started, fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, admissionErr), scope)
 	}
 	return nil
 }
@@ -507,7 +525,7 @@ func (state *invocationState) resolveValue() (rpc.Decision, error) {
 	outcome, resolveErr := state.resolve()
 	observations := state.sourceFacts()
 	var contractErr error
-	if state.processorRoute == nil && state.callResolver == nil {
+	if state.processorRoute == nil && state.callResolver == nil && state.checkedResolver == nil {
 		contractErr = outcome.Validate(state.observations())
 	} else {
 		contractErr = outcome.ValidateSources(observations)

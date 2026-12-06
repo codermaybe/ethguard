@@ -2,8 +2,6 @@ package methods
 
 import (
 	"encoding/json"
-	"github.com/codermaybe/ethguard/ethapi"
-	"strconv"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 )
@@ -18,12 +16,13 @@ const MethodListening = "net_listening"
 // method.
 func listeningSpec() MethodSpec {
 	return MethodSpec{
-		Method:      MethodListening,
-		Workload:    adjudication.WorkloadSmall,
-		Resolver:    ResolverLocal,
-		Normalize:   normalizeListening,
-		Encode:      encodeListening,
-		CompareKind: adjudication.RuleCompareObject,
+		Method:         MethodListening,
+		Workload:       adjudication.WorkloadSmall,
+		Resolver:       ResolverLocal,
+		ProcessChecked: processListening,
+		Normalize:      normalizeListening,
+		Encode:         encodeListening,
+		CompareKind:    adjudication.RuleCompareObject,
 	}
 }
 
@@ -39,9 +38,5 @@ func listeningDescriptor() MethodDescriptor {
 // registered plan resolves net_listening through rpc.Local with this
 // normalizer and the generated official boolean result constructor.
 func normalizeListening(value json.RawMessage) (string, error) {
-	parsed, err := ethapi.NewListeningResult(value)
-	if err != nil {
-		return "", err
-	}
-	return strconv.FormatBool(parsed), nil
+	return checkedResult(processListening)(value)
 }

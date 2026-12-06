@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"testing"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
@@ -42,7 +43,7 @@ func TestInvocationBasisStaysFrozenAcrossRounds(t *testing.T) {
 }
 
 func TestAdmissionDoesNotRejectCanceledOrUnscheduledSources(t *testing.T) {
-	process := func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	process := func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 		t.Fatal("processing ran without an available response")
 		return adjudication.CanonicalResult{}, nil
 	}
@@ -61,7 +62,7 @@ func TestAdmissionDoesNotRejectCanceledOrUnscheduledSources(t *testing.T) {
 func TestCanonicalInternalFailureRetainsFactsAndReleasesBody(t *testing.T) {
 	response := rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`null`)}}
 	state := &invocationState{ctx: context.Background(), slots: slotsFromEmissions([]pool.Emission{{Attempted: true, Response: response}}),
-		processorRoute: func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+		processorRoute: func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 			return adjudication.CanonicalResult{}, rpc.ErrInvalidCanonicalResult
 		},
 	}

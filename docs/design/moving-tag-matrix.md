@@ -29,6 +29,8 @@ availability faults) and recheck run `40078416681` (`repeatable=true`,
 provider-only differences). Those runs exercised the production path, not the
 historical rows below, and do not upgrade any row's evidence level.
 
+All reference and pending decisions consume the owned JSON semantics of one caller-input snapshot, not the caller's Go dynamic types. Omitted or JSON-null optional references for `eth_createAccessList`, `eth_estimateGas`, and `eth_simulateV1` use the declared latest default before reference establishment. Equivalent RawMessage, named-type, map, struct, and marshaler spellings follow the same path; explicit pending and fixed references retain the matrix semantics. The full ordering and trust boundaries are owned by the [JSON execution contract](codebase-topology.md#json-阶段与信任边界).
+
 ## Reading the columns
 
 - **Reference position**: zero-based `params` index of the block reference,

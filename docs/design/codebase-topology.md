@@ -218,17 +218,48 @@ flowchart TD
 
 一个逻辑调用拥有一个 Invocation 和冻结 Basis。reference 与业务轮共享该身份，不嵌套 Aggregate；成员故障、gate 或准入拒绝均不缩小分母。
 
-```text
-ApplyReferenceDefault → Prepare／本地拒绝
-  → ReferenceRequirement → ReferenceStage（需要时）→ PrepareWithReference
-  → FreezeParams／冻结处理路线 → Collect → JSON 安全检查
-  → raw Admit 或 CanonicalProcessor → ReadPlan.Bind 同源参考／包含关系校验
-  → Resolve Outcome → 最终支持来源的未知字段交付／证据／健康记账 → typed projection
+```mermaid
+flowchart TD
+    Input[调用方 Go 值] --> Admission[有界预检与整次准入]
+    Admission --> Snapshot[一次受控序列化与完整 JSON 安全检查]
+    Snapshot --> Prepare[owned 语义请求／默认值／方法准备与 pending 检查]
+    Prepare --> Reference[共同 reference／重写]
+    Reference --> Wire[最终冻结参数：wire 与 Prepared 同字节]
+    Wire --> Receive[收集：协议信封与方法正文分离]
+    Receive --> Safety[完整方法正文 JSON 安全检查]
+    Safety --> Official[具体官方形态／对象准入／同源绑定]
+    Official --> Candidate[规范候选与原始未知 token 分别保存]
+    Candidate --> Resolve[固定 Basis 裁决与支持来源冻结]
+    Resolve --> Delivery[官方 Value／合格来源 Extensions／typed 交付]
 ```
 
-`MethodSpec.Prepare` 与编译后的 `ReadPlan.Prepare` 共用 `func(context.Context, Request) (Request, error)`。coordinator 消费返回请求并拒绝 Method 改名；方法不能原地改调用者参数。Simulate 先快照输入并经生成模型检查，reference 后的最终 wire 冻结只消费库持有值；输入快照和最终请求冻结是两个阶段，不能称为只编码一次。
+### JSON 阶段与信任边界
 
-Prepared 参数与实际 fan-out 同字节。准入把冻结 JSON 解码成只读语义请求，数字保留 `json.Number`，同一请求供各来源共享；调用者 marshaler 不能让网络和准入看到不同 fullTx 或数量。reference 失败不发业务请求。`AdmissionCaller` 是 invocation/source 级依赖，由 coordinator 注入，不能放入静态 spec 或让 resolver 执行网络。
+此流程是所有注册读取的共同约束，不是另一套方法注册表。`read` 拥有阶段顺序，`jsonsafe` 拥有整域安全，生成层拥有具体形态，`ethobject` 拥有对象一致性与请求绑定；resolver 只消费已记录的逐源事实。方法不能用额外的 raw 入口跳过其中一层。
+
+**请求入口：先冻结表示，再解释语义。** 有界预检只借用调用方值统计资源形状，不能据原生 Go 类型决定 reference／pending。取得根调用预留后才序列化；任意用户 MarshalJSON 只执行一次，回调返回后先检查产物再复制，期间不持有 processing permit。完整快照必须在解码和任何 reference 网络之前通过 JSON 安全检查；语义解码使用 `json.Number`，不能经 float64 丢失整数。原生 string、命名类型、RawMessage、map、struct 和自定义 marshaler 只要产生同一合法 JSON，就必须进入同一安全路线。nil 参数列表与空数组保持区别。
+
+`MethodSpec.Prepare`／`ReadPlan.Prepare` 消费库持有的只读语义请求，返回库持有的准备结果；不得改写调用方对象或引入第二次用户回调。准备结果必须在 reference 推导前形成确定的 JSON 语义。Simulate 的生成请求校验属于该阶段，不再拥有独立的调用方快照路径。声明的可选参考默认值按解码后的 null／缺失物化；`eth_createAccessList` 和 `eth_estimateGas` 使用 latest。必填参考不因这条规则自动获得默认值，pending、显式 hash／高度和 requireCanonical 继续遵守各方法合同。
+
+**参考与发送：只允许库持有值发生显式转换。** requirement、pending、rewrite 和后续来源处理不得分别读取调用方值或不同次 marshaler 输出。reference 只在本 invocation 的冻结 Basis 上建立；失败不发业务请求。最终参数冻结后的同一快照同时供 wire 与 `Decision.Prepared` 使用，处理路线和来源准入读取其只读语义。调用方序列化一次不等于库持有值只编码一次；默认值、方法准备和 reference 重写后的编码属于受控转换，不得借此再次执行用户代码。无变化路径可复用既有快照，不用整树相等比较猜测是否发生改变。
+
+**接收与解释：信封不是方法结果。** transport 保持自己的 ID、result/error、正文限长及历史信封兼容合同；不以方法 JSON 检查静默改写信封接受域。只有成功 result 能进入成功处理器；只有声明支持错误语义的方法才解释 RPC error。参与该语义的错误正文也先过完整 JSON 安全检查。完整文档的非法后缀、decoded 重复 key、超深／超多值／超限正文必须在 null、NotFound、空数组、分支选择及任何依赖查询之前拒绝，未知子树不能豁免。
+
+`jsonsafe` 统一正文大小、深度、每对象 key 和整文档 value 上限；字符串解码遵循 `encoding/json` 既有 UTF-8／转义语义，不另造一套解码规则。成员名按解码后的精确字符串匹配，重复检查先于投影；大小写别名是未知 key，不能替代官方字段。只有 JSON 的四种空白可围绕 null；非法空白和超限空白不能变成合法缺失值。合法 null 的业务含义由方法决定，不在共享 parser 中统一成成功或失败。
+
+同一未修改正文只在其信任入口执行一次完整安全扫描，并以不可伪造原始字节的 `jsonsafe.Value` 视图或已检查的类型值向下传递。来源处理槽把同一个视图交给 canonical／checked 方法处理、reference 绑定和未知字段提取；只有这些消费者结束后才释放原文。Strict、Median、Local 和 eth_call 的增量评估、最终裁决只读保存的比较值、规范正文与来源事实，不重新执行方法处理。`*Checked` 入口只消费该视图，禁止用 raw 字节加一个可信布尔值绕过检查。独立 raw 解码与离线 resolver 仍各有输入安全门，但安装了 checked 处理器时共用其解释内核。typed 投影优先使用生成的 nullable 结果构造器，一次完成完整安全与形态检查后再处理 null；不在每个 helper 上先 Validate、再交另一个 raw parser。投影／编码／拼接确实产生新字节时才建立新安全边界，不把相同 raw 在多个层次重新包装为“新输入”。
+
+**对象与材料：校验对象，不修复来源。** 先验证原始具体官方形态，再作协议计算、声明一致性和请求绑定；required、nullable 与类型分支不能由零值或别名补齐。交易 raw 解码必须复用 owner 的 payload hash、protected legacy chainId 和包含上下文检查，不以“能重建 hash”代替完整准入，也不扩张为 sender recovery 或 inclusion proof。规范 Value、来源证据与未知字段分别存储，只有前者参加既有官方比较。
+
+未知 value 的原始 token 不能进入会 compact／重编码它的通用 JSON encoder。范围日志等组合读取先验证各子结果及同源绑定，计量后按最终顺序直接拼接借用的完整行 token，再检查组合文档的全局安全界；每个子结果合格不代表总字节／总 value 数合格。借用视图保持原数组存活，因此同时限制累计原文留存与最终输出字节。仅允许重建数组标点和外围空白，不改写未知 value 内部空白、键序、数值或转义。
+
+**raw 与 admitted typed 入口有不同前提。** 公开 raw 解码和订阅原始事件没有上游准入证明，必须走完整安全与对象检查；null 判断不能提前返回。内部 `*Admitted` 投影只消费对应成功方法提交的 `Decision.Value`，仍检查最终字节安全和公开形态，不重跑已经完成的协议计算，不得用于任意 raw 字节。规范编码、范围拼接和 typed 构造各自生成新字节时，都不能继承旧正文的大小保证。
+
+**失败与生命周期保持原归属。** 请求非法在发网前返回；来源正文、对象或绑定失败记录相应来源 fault，该来源不贡献支持但仍在冻结分母；库内资源拒绝保持健康中性。主裁决失败不交付 Value／Extensions，合法 null、revert 与后处理错误按返回值合同保留各自已形成事实；不能靠重试另一条 raw 路线、降低门槛或选另一来源掩盖失败。敌对输入必须在正常验证流程中拒绝，不能依赖 panic 恢复代替边界检查。早停冻结支持与扩展资格，晚到结果只做 I/O 清理及健康收尾；预留直到真实清理与交付完成才整体释放。
+
+新增或修改方法时，必须在已有 owner 上说明：默认／null／pending、具体形态、对象与请求绑定、规范值、未知 token、资源界和错误出口。验收至少包含等价 Go 表示、一次回调、非法完整文档、合法／非法 null、分支 required／nullable、错误绑定、固定分母、组合结果上限及 raw／admitted 调用链；不接受只测 resolver 或源码文本互锁替代这些行为。
+
+`AdmissionCaller` 是 invocation/source 级依赖，由 coordinator 注入，不能放入静态 spec 或让 resolver 执行网络。
 
 投票 fan-out 在全部请求结束时冻结 context 的终止类别与原因，分别保留 `Err` 和 `Cause`。聚合出口将两者映射为 collection error：自定义原因不替代 `context.Canceled`，调用方 deadline 保留 `context.DeadlineExceeded`；内部采集 deadline 仍是轮次故障。多数完成取消以 `ErrDecisionComplete` 区分，不作为未完成来源的健康失败。Client 生命周期入口只补充先发生的 owner-close 归属，不把调用方先发生的取消改判为关闭。
 
@@ -277,7 +308,7 @@ ReadPlan 的执行合同互斥：raw 路线携带 Resolver；canonical 路线携
 
 read 的长期成员状态仅由冻结顺序的 `[]memberSlot` 拥有。收包后在单个处理槽内完成 JSON 安全、方法处理、参考绑定及未知原值提取；默认路径随后释放原体。adjudication 的 CandidateTable 按 SHA-256 与长度选桶、按字节相等去重，仅共享规范正文；逐源证据保持原来源。公开交付复制获选正文，临时 resolver／event 投影视图不再另持平行状态。默认规范/eth_call 路线在校验、绑定及材料提取后，将通信/解释事实保存在既有 AnswerSummary 中并清空完整 Response；摘要和完整响应在同一 slot 内互斥。需要原文的 raw resolver 保留完整 Response，原始入口仍执行正文存在性检查；不再为完整 Core 字段诊断额外保留响应。
 
-主流程分 Prepare、Observe、Finalize 三个所有权阶段，准备阶段内部仍保持 Prepare → Reference → PrepareWithReference → FreezeParams 的严格顺序。纯候选评价不调用方法 hook；早停须保证代表源此前的成员已完成，随后冻结观察，末位 I/O 只负责清理和健康结算。规范处理通过后统一使用 InterpretationValidated，旧 Admitted 中间态退出。
+主流程分 Prepare、Observe、Finalize 三个所有权阶段；准备阶段先取得完整快照语义，再按上述顺序执行方法准备、reference 与最终参数冻结。纯候选评价不调用方法 hook；早停须保证代表源此前的成员已完成，随后冻结观察，末位 I/O 只负责清理和健康结算。规范处理通过后统一使用 InterpretationValidated，旧 Admitted 中间态退出。
 
 `jsonsafe` 对整份文档先执行语法、重复 key 和资源检查，包括 `MaxValues=1<<20`。`fieldprojection` 消费生成的 `WalkUnknown`，在第一个未知成员停下，保留完整原始 value token；只生成该成员的 JSON Pointer，不展开其内部对象或数组。提取先计量 E/P/V，再精确分配并取得原值所有权。最终 read 按正式 Outcome 的支持关系筛选样本，adjudication 以 Path、摘要和完整字节去重，交付同路径的所有原文版本与来源。未知值不投票、不按旧条数／字节上限截断；失败官方裁决不交付扩展。只有显式审计捕获按自己的预算保存原文，离线 fieldinventory 不参与生产分类。
 
@@ -331,7 +362,7 @@ Generic/Anchor/RawSample 的 entry kind 与凭证由 runtime 同锁验证。Gene
 | `projectSourceFaults` | Exchange→Interpretation→Answer是可消费的原因优先级，直接sourceFaultView断言标识本owner产物；不能用errors.As吞掉包装或Join中的独立诊断 |
 | Canonical invocation | prepare在reference及业务网络前校验完整互斥执行合同，缺失／混合合同立即拒绝；状态传递typed能力供唯一显式规则入口resolve消费 |
 | Logs过滤 | ethobject/log.FreezeFilterQuery 共享已验证 canonical 副本；FilterArgument 拥有 unary wire 构造及 UseNumber/扩展字段，subscription 拥有 stream 过滤且拒绝未知扩展 |
-| Simulate冻结断言 | FreezeParams成功时逐项产生RawMessage且保留长度，私有消费者紧接校验两个参数；保留两个有构造证明的断言，避免为语法检查增加表示和转换 |
+| 请求快照 | 所有注册读取共用一次调用方序列化与 owned JSON 语义；Simulate 在同一准备阶段执行生成模型检查，最终 wire 与 Prepared 同字节，不保留专用快照路线 |
 | 工具与fixture错误 | 普通报告接受writer并返回写出错误；rpctest在提交HTTP响应前完成JSON编码。失败沿已有owner返回，取消后清理不误归RPC协议错误；不为静态规则新增统一错误包装层 |
 | 预算公式 | content固定开销、Head工作空间和AtomicMemoryBudget分别在原owner检查乘加/累计可表示性；零配置额度仍表示无额度上限，账本不能绕回。局部公式便于验证，预算数值保持，不抽全局算术helper |
 | 剩余测试evalOrder | VotingMembers/Sources/Hash返回附属值时不改变同条return中的指针或slice值，三个报告保留；原三个解码return已显式先decode后return，使顺序直观可读 |

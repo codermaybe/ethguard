@@ -33,7 +33,7 @@ func TestFeeHistoryAdmissionBindsRewardWidthToRequestedPercentiles(t *testing.T)
 		{"samples without requested percentiles", []any{uint64(1), "latest", []float64{}}, head + `,"reward":[["0x10"]]}`},
 	}
 	for _, tc := range reject {
-		_, err := plan.Canonical.Process(context.Background(), rpc.Request{Method: MethodFeeHistory, Params: tc.request}, json.RawMessage(tc.value), nil)
+		_, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: MethodFeeHistory, Params: tc.request}, json.RawMessage(tc.value), nil)
 		if !errors.Is(err, rpc.ErrMalformedResponse) {
 			t.Fatalf("%s: expected ErrMalformedResponse, got %v", tc.name, err)
 		}
@@ -48,7 +48,7 @@ func TestFeeHistoryAdmissionBindsRewardWidthToRequestedPercentiles(t *testing.T)
 		{"empty rows without percentiles", []any{uint64(1), "latest", []float64{}}, head + `,"reward":[[]]}`},
 	}
 	for _, tc := range admit {
-		if _, err := plan.Canonical.Process(context.Background(), rpc.Request{Method: MethodFeeHistory, Params: tc.request}, json.RawMessage(tc.value), nil); err != nil {
+		if _, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: MethodFeeHistory, Params: tc.request}, json.RawMessage(tc.value), nil); err != nil {
 			t.Fatalf("%s: official shape rejected: %v", tc.name, err)
 		}
 	}
@@ -114,7 +114,7 @@ func TestFeeHistoryRequestValidatesTypedAndRawInputs(t *testing.T) {
 func TestFeeHistoryAdmissionRejectsMalformedResponse(t *testing.T) {
 	plan := compiledPlan(t, MethodFeeHistory)
 	bad := json.RawMessage(`{"oldestBlock":"0x1","baseFeePerGas":["0x1"],"gasUsedRatio":[0.5]}`)
-	_, err := plan.Canonical.Process(context.Background(), rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(1), "latest", []float64{}}}, bad, nil)
+	_, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(1), "latest", []float64{}}}, bad, nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("expected malformed response, got %v", err)
 	}
@@ -123,7 +123,7 @@ func TestFeeHistoryAdmissionRejectsMalformedResponse(t *testing.T) {
 func TestFeeHistoryAdmissionRequiresRequestedBlockCount(t *testing.T) {
 	plan := compiledPlan(t, MethodFeeHistory)
 	value := json.RawMessage(`{"oldestBlock":"0x1","baseFeePerGas":["0x1","0x2","0x3"],"gasUsedRatio":[0.5],"reward":[[]]}`)
-	_, err := plan.Canonical.Process(context.Background(), rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(2), "0x2", []float64{}}}, value, nil)
+	_, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(2), "0x2", []float64{}}}, value, nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("expected block-count mismatch, got %v", err)
 	}
@@ -240,7 +240,7 @@ func TestFeeHistoryPendingEncodesTheSelectedSource(t *testing.T) {
 	req := rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(1), "pending", []float64{}}}
 	processed := make([]adjudication.CanonicalObservation, len(observations))
 	for i, item := range observations {
-		result, err := plan.Canonical.Process(t.Context(), req, item.Response.Answer.Result, nil)
+		result, err := processCanonicalRawForTest(t.Context(), plan.Canonical.Process, req, item.Response.Answer.Result, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

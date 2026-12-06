@@ -157,9 +157,9 @@ func TestCallSafetyPublicForwardedAndPending(t *testing.T) {
 				{name: "missing revert data", body: `"error":{"code":3,"message":"execution reverted: selected"}`, wantValue: `{"code":3,"message":"execution reverted: selected"}`},
 				{name: "structured revert data", body: `"error":{"code":3,"message":"execution reverted: selected","data":{"reason":"nope"}}`, wantValue: `{"code":3,"message":"execution reverted: selected","data":{"reason":"nope"}}`, wantRaw: `{"reason":"nope"}`},
 				{name: "object result rejected", body: `"result":{"code":3,"message":"execution reverted","data":"0x1111","Data":"0xdeadbeef"}`, wantError: ethguard.ErrMalformedResponse},
-				{name: "duplicate data rejected", body: `"error":{"code":3,"message":"execution reverted","data":{"reason":1,"reason":2}}`, wantError: ethguard.ErrNoValidResponse},
-				{name: "escaped duplicate data rejected", body: `"error":{"code":3,"message":"execution reverted","data":{"reason":1,"reas\u006fn":2}}`, wantError: ethguard.ErrNoValidResponse},
-				{name: "deep data rejected", body: `"error":{"code":3,"message":"execution reverted","data":` + strings.Repeat("[", jsonsafe.MaxNestingDepth+1) + "0" + strings.Repeat("]", jsonsafe.MaxNestingDepth+1) + `}`, wantError: ethguard.ErrNoValidResponse},
+				{name: "duplicate data rejected", body: `"error":{"code":3,"message":"execution reverted","data":{"reason":1,"reason":2}}`, wantError: ethguard.ErrMalformedResponse},
+				{name: "escaped duplicate data rejected", body: `"error":{"code":3,"message":"execution reverted","data":{"reason":1,"reas\u006fn":2}}`, wantError: ethguard.ErrMalformedResponse},
+				{name: "deep data rejected", body: `"error":{"code":3,"message":"execution reverted","data":` + strings.Repeat("[", jsonsafe.MaxNestingDepth+1) + "0" + strings.Repeat("]", jsonsafe.MaxNestingDepth+1) + `}`, wantError: ethguard.ErrMalformedResponse},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					bodies := make([]string, route.count)

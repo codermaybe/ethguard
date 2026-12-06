@@ -196,15 +196,15 @@ func TestBlockReceiptEscapesPreserveAdmissionChecks(t *testing.T) {
 		return json.RawMessage(strings.ReplaceAll(string(value), `"0x`, `"\u0030x`))
 	}
 	req := rpc.Request{Method: MethodGetBlockReceipts, Params: []any{hash}}
-	if _, err := processBlockReceipts(context.Background(), req, escape(receiptArray(t, raw)), nil); err != nil {
+	if _, err := processCanonicalRawForTest(context.Background(), processBlockReceipts, req, escape(receiptArray(t, raw)), nil); err != nil {
 		t.Fatal(err)
 	}
 	foreign := rpc.Request{Method: MethodGetBlockReceipts, Params: []any{"0x" + strings.Repeat("34", 32)}}
-	if _, err := processBlockReceipts(context.Background(), foreign, escape(receiptArray(t, raw)), nil); !errors.Is(err, rpc.ErrMalformedResponse) {
+	if _, err := processCanonicalRawForTest(context.Background(), processBlockReceipts, foreign, escape(receiptArray(t, raw)), nil); !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("foreign block = %v", err)
 	}
 	badBloom := replaceReceiptField(t, raw, "logsBloom", `"0x`+strings.Repeat("00", 255)+`01"`)
-	if _, err := processBlockReceipts(context.Background(), req, escape(receiptArray(t, badBloom)), nil); !errors.Is(err, rpc.ErrMalformedResponse) || !strings.Contains(err.Error(), "logsBloom disagrees with logs") {
+	if _, err := processCanonicalRawForTest(context.Background(), processBlockReceipts, req, escape(receiptArray(t, badBloom)), nil); !errors.Is(err, rpc.ErrMalformedResponse) || !strings.Contains(err.Error(), "logsBloom disagrees with logs") {
 		t.Fatalf("bloom = %v", err)
 	}
 }

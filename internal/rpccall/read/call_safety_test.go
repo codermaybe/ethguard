@@ -19,9 +19,9 @@ import (
 	"github.com/codermaybe/ethguard/rpctest"
 )
 
-// The real registered processor releases the other HTTP responses only after
-// processing the first member. This ensures rejection evidence is observed
-// even when the other two members can form an early majority.
+// Saved evaluation releases the other HTTP responses after the first member
+// has been admitted or rejected, including failures before method processing.
+// Rejection evidence is therefore observed before a possible early majority.
 type callSafetyResolver struct {
 	adjudication.Resolver
 	adjudication.ProcessedCallResolver
@@ -32,15 +32,17 @@ type callSafetyResolver struct {
 	once  sync.Once
 }
 
-func (r *callSafetyResolver) ProcessCall(item rpc.Observation) adjudication.CallObservation {
-	out := r.ProcessedCallResolver.ProcessCall(item)
-	if item.Source.ID == r.first {
-		r.once.Do(func() { close(r.ready) })
+func (r *callSafetyResolver) EvaluateCall(c adjudication.Corroboration, items []adjudication.CallObservation) (rpc.Decision, error) {
+	for _, item := range items {
+		if item.Source.Source.ID == r.first && item.Source.Answer.Interpretation.State != rpc.InterpretationUnassessed {
+			r.once.Do(func() { close(r.ready) })
+			break
+		}
 	}
-	return out
+	return r.ProcessedCallResolver.EvaluateCall(c, items)
 }
 
-func callSafetyAggregate(t *testing.T, handlers [3]rpctest.Handler) (rpc.Decision, error, rpc.SourceRef) {
+func callSafetyAggregate(t *testing.T, handlers [3]rpctest.Handler) (rpc.Decision, rpc.SourceRef, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
@@ -98,7 +100,7 @@ func callSafetyAggregate(t *testing.T, handlers [3]rpctest.Handler) (rpc.Decisio
 	if ctx.Err() != nil {
 		t.Fatalf("call safety fixture reached deadline: %v", ctx.Err())
 	}
-	return d, err, first
+	return d, first, err
 }
 
 func callSafetyError(data string) rpctest.Handler {
@@ -161,7 +163,7 @@ func TestCallSafetyRegisteredResultCannotVoteAsRevert(t *testing.T) {
 		{name: "unavailable third source", want: rpc.ErrInsufficientSupport},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d, err, first := callSafetyAggregate(t, [3]rpctest.Handler{bad, callSafetyError(""), tc.third})
+			d, first, err := callSafetyAggregate(t, [3]rpctest.Handler{bad, callSafetyError(""), tc.third})
 			if !errors.Is(err, tc.want) || d.Status != rpc.Unknown {
 				t.Fatalf("false revert quorum: status=%s value=%s support=%+v err=%v", d.Status, d.Value, d.Support, err)
 			}
@@ -177,7 +179,7 @@ func TestCallSafetyRegisteredResultCannotVoteAsRevert(t *testing.T) {
 		{name: "revert majority", good: callSafetyError(`"0xdead"`), want: `{"data":"0xdead"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d, err, first := callSafetyAggregate(t, [3]rpctest.Handler{bad, tc.good, tc.good})
+			d, first, err := callSafetyAggregate(t, [3]rpctest.Handler{bad, tc.good, tc.good})
 			if err != nil || d.Status != rpc.Corroborated || len(d.Support) != 2 || string(d.Value) != tc.want {
 				t.Fatalf("legal majority lost: status=%s value=%s support=%+v err=%v", d.Status, d.Value, d.Support, err)
 			}
@@ -208,7 +210,7 @@ func TestCallSafetyRegisteredUnsafeErrorDataCannotVote(t *testing.T) {
 		{name: "document values", data: "[" + strings.Repeat("0,", jsonsafe.MaxValues) + "0]", cause: jsonsafe.ErrTooManyValues},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d, err, first := callSafetyAggregate(t, [3]rpctest.Handler{callSafetyError(tc.data), callSafetyError(""), rpctest.Value(json.RawMessage(`"0xbeef"`))})
+			d, first, err := callSafetyAggregate(t, [3]rpctest.Handler{callSafetyError(tc.data), callSafetyError(""), rpctest.Value(json.RawMessage(`"0xbeef"`))})
 			if !errors.Is(err, rpc.ErrConflict) || d.Status != rpc.Unknown {
 				t.Fatalf("unsafe error formed revert quorum: status=%s value=%s err=%v", d.Status, d.Value, err)
 			}

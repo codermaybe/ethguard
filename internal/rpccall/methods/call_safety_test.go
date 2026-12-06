@@ -58,6 +58,7 @@ func TestCallRejectsResultErrorImpersonation(t *testing.T) {
 		`{"code":3,"message":"execution reverted","data":"0xdead"}`,
 		`{"code":3,"message":"execution reverted","data":"0x1111","Data":"0xdeadbeef"}`,
 		`{"Code":3,"Message":"execution reverted","Data":"0xdeadbeef"}`,
+		`{"code":-32603,"message":"internal error"}`,
 	} {
 		for _, route := range []string{"direct", "saved", "forwarded", "pending"} {
 			for _, scenario := range []string{"all-malformed", "insufficient", "good-majority"} {
@@ -108,9 +109,6 @@ func TestCallRejectsResultErrorImpersonation(t *testing.T) {
 							wantStatus = rpc.Selected
 						}
 						wantSupport := 1
-						if route == "forwarded" && scenario == "good-majority" {
-							wantSupport = 2
-						}
 						if d.Status != wantStatus || len(d.Support) != wantSupport || d.Support[0].ID != "b" || string(d.Value) != string(obs[1].Response.Answer.RPCError.Raw()) {
 							t.Fatalf("forwarded/local selection changed envelope or observed supporters: %+v", d)
 						}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math"
 	"math/big"
 	"strconv"
 	"strings"
@@ -13,10 +12,11 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// CheckWorkloadInput shares one input budget between wire inputs and native
-// auxiliary material. Method-specific facts never interpret auxiliary values.
+// CheckWorkloadInput bounds borrowed wire inputs and native auxiliary material
+// before conversion. Method facts run only on the owned JSON semantic request;
+// this preflight never rejects an equivalent wire value by its Go dynamic type.
 func CheckWorkloadInput(method string, params []any, limits adjudication.RequestLimits, auxiliary ...any) (adjudication.WorkloadFacts, error) {
-	spec, ok := SpecFor(method)
+	_, ok := SpecFor(method)
 	if !ok {
 		return adjudication.WorkloadFacts{}, fmt.Errorf("unknown workload method: %w", rpc.ErrInvalidRequest)
 	}
@@ -32,22 +32,6 @@ func CheckWorkloadInput(method string, params []any, limits adjudication.Request
 	facts, err := adjudication.CheckRequestInput(combined, limits)
 	if err != nil {
 		return facts, err
-	}
-	if spec.RequestFacts != nil {
-		extra, err := spec.RequestFacts(rpc.Request{Method: method, Params: params})
-		if err != nil {
-			return facts, err
-		}
-		if extra.Items > math.MaxUint64-facts.Items {
-			return facts, workloadShapeError()
-		}
-		facts.Items += extra.Items
-		facts.Dependencies = extra.Dependencies
-		facts.FullTransactions = extra.FullTransactions
-		facts.Opaque = facts.Opaque || extra.Opaque
-	}
-	if facts.Items > limits.MaxItems || facts.Dependencies > limits.MaxDependencies {
-		return facts, workloadShapeError()
 	}
 	return facts, nil
 }

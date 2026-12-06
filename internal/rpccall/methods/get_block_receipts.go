@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 
@@ -107,10 +108,9 @@ func getBlockReceiptsDescriptor() MethodDescriptor {
 }
 
 // processBlockReceipts reuses the canonical row bytes checked during admission.
-// Safety admission has already checked the complete raw list. The original raw
-// Admit/Encode route remains available to invocations without this processor.
-func processBlockReceipts(_ context.Context, req rpc.Request, value json.RawMessage, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
-	canonical, err := receiptobject.PrepareBlock(req, value)
+// Its view inherits the complete response gate, including every receipt row.
+func processBlockReceipts(_ context.Context, req rpc.Request, value jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	canonical, err := receiptobject.PrepareBlockChecked(req, value)
 	if err != nil {
 		return adjudication.CanonicalResult{}, err
 	}

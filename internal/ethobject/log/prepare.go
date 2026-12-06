@@ -13,7 +13,16 @@ import (
 // PrepareResponse retains one checked typed list through request binding and
 // encoding. Source aliases never replace members of that official value.
 func PrepareResponse(req rpc.Request, raw json.RawMessage) (json.RawMessage, error) {
-	logs, err := Decode(raw)
+	view, err := jsonsafe.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("log JSON: %w", err)
+	}
+	return PrepareResponseChecked(req, view)
+}
+
+// PrepareResponseChecked binds and encodes one complete safety-checked view.
+func PrepareResponseChecked(req rpc.Request, view jsonsafe.Value) (json.RawMessage, error) {
+	logs, err := DecodeChecked(view)
 	if err != nil {
 		return nil, err
 	}

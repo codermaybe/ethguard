@@ -32,7 +32,7 @@ func TestBlockHashWithoutFullTransactionsValidatesIdentity(t *testing.T) {
 	raw := json.RawMessage(`{"number":"0x1","hash":"bad","transactions":false}`)
 	for _, fullTx := range []any{false, json.RawMessage(`false`)} {
 		req := rpc.Request{Method: MethodGetBlockByHash, Params: []any{"0x" + strings.Repeat("11", 32), fullTx}}
-		result, err := spec.ProcessCanonical(t.Context(), req, raw, nil)
+		result, err := processCanonicalRawForTest(t.Context(), spec.ProcessCanonical, req, raw, nil)
 		if err == nil || len(result.Value()) != 0 || len(result.Evidence()) != 0 {
 			t.Fatal("malformed block identity escaped canonical processing")
 		}
@@ -48,7 +48,7 @@ func TestLogsTimestampChecksOfficialShapeBeforeBinding(t *testing.T) {
 		raw := json.RawMessage(strings.Replace(canonicalLogValue(), `"removed":false`, `"removed":false,"`+name+`":"bad"`, 1))
 		req := rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{}}}
 		admissionErr := logobject.ValidateResponse(req, raw)
-		result, err := spec.ProcessCanonical(t.Context(), req, raw, nil)
+		result, err := processCanonicalRawForTest(t.Context(), spec.ProcessCanonical, req, raw, nil)
 		if name == "blockTimestamp" {
 			if admissionErr == nil || !errors.Is(err, rpc.ErrMalformedResponse) || len(result.Value()) != 0 {
 				t.Fatalf("official timestamp accepted: %v / %v", admissionErr, err)
@@ -57,7 +57,7 @@ func TestLogsTimestampChecksOfficialShapeBeforeBinding(t *testing.T) {
 			t.Fatalf("unknown key altered official value: %s / %v / %v", result.Value(), admissionErr, err)
 		}
 		req.Params[0] = map[string]any{"blockHash": "0x" + strings.Repeat("ff", 32)}
-		_, err = spec.ProcessCanonical(t.Context(), req, raw, nil)
+		_, err = processCanonicalRawForTest(t.Context(), spec.ProcessCanonical, req, raw, nil)
 		if err == nil {
 			t.Fatal("foreign block accepted")
 		}
@@ -83,7 +83,7 @@ func TestBlockProcessingReusesCanonicalValueAndPreservesRequestBinding(t *testin
 				reference = hash.Hex()
 			}
 			req := rpc.Request{Method: spec.Method, Params: []any{reference, full}}
-			result, err := spec.ProcessCanonical(t.Context(), req, raw, nil)
+			result, err := processCanonicalRawForTest(t.Context(), spec.ProcessCanonical, req, raw, nil)
 			if err != nil || !bytes.Equal(result.Value(), want) || result.Evidence() != nil {
 				t.Fatalf("%s full=%v: value=%s error=%v", spec.Method, full, result.Value(), err)
 			}
@@ -92,7 +92,7 @@ func TestBlockProcessingReusesCanonicalValueAndPreservesRequestBinding(t *testin
 			if !bytes.Equal(result.Value(), want) {
 				t.Fatal("canonical result aliases its getter")
 			}
-			null, err := spec.ProcessCanonical(t.Context(), req, json.RawMessage(" \nnull\t"), nil)
+			null, err := processCanonicalRawForTest(t.Context(), spec.ProcessCanonical, req, json.RawMessage(" \nnull\t"), nil)
 			if err != nil || string(null.Value()) != "null" || null.Evidence() != nil {
 				t.Fatalf("null block = %s, %v", null.Value(), err)
 			}
@@ -100,13 +100,13 @@ func TestBlockProcessingReusesCanonicalValueAndPreservesRequestBinding(t *testin
 	}
 	for _, full := range []any{true, json.RawMessage(`true`), false, json.RawMessage(`false`)} {
 		req := rpc.Request{Method: MethodGetBlockByHash, Params: []any{"0x" + strings.Repeat("ff", 32), full}}
-		result, err := getBlockByHashSpec().ProcessCanonical(t.Context(), req, raw, nil)
+		result, err := processCanonicalRawForTest(t.Context(), getBlockByHashSpec().ProcessCanonical, req, raw, nil)
 		if err == nil || len(result.Value()) != 0 {
 			t.Fatalf("foreign hash accepted for full=%v", full)
 		}
 	}
 	req := rpc.Request{Method: MethodGetBlockByNumber, Params: []any{"0x2", true}}
-	if _, err := getBlockByNumberSpec().ProcessCanonical(t.Context(), req, raw, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
+	if _, err := processCanonicalRawForTest(t.Context(), getBlockByNumberSpec().ProcessCanonical, req, raw, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("foreign height accepted: %v", err)
 	}
 }

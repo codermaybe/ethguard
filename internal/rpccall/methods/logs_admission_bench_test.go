@@ -29,13 +29,13 @@ func BenchmarkLogsCanonicalProcessing(b *testing.B) {
 			if err := validateLogRequest(req); err != nil {
 				b.Fatal(err)
 			}
-			if _, err := processLogs(ctx, req, value, nil); err != nil {
+			if _, err := processCanonicalRawForTest(ctx, processLogs, req, value, nil); err != nil {
 				b.Fatal(err)
 			}
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				if _, err := processLogs(ctx, req, value, nil); err != nil {
+				if _, err := processCanonicalRawForTest(ctx, processLogs, req, value, nil); err != nil {
 					b.Fatal(err)
 				}
 			}

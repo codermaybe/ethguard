@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 
 	logobject "github.com/codermaybe/ethguard/internal/ethobject/log"
@@ -179,7 +181,7 @@ func TestNormalizeLogsRejectsMalformedEntries(t *testing.T) {
 
 func TestLogsAdmissionRejectsIncompleteLog(t *testing.T) {
 	plan := compiledPlan(t, MethodGetLogs)
-	_, err := plan.Canonical.Process(context.Background(), rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{}}}, json.RawMessage(`[{"address":"0x0000000000000000000000000000000000000001"}]`), nil)
+	_, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{}}}, json.RawMessage(`[{"address":"0x0000000000000000000000000000000000000001"}]`), nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("expected malformed response, got %v", err)
 	}
@@ -188,7 +190,7 @@ func TestLogsAdmissionRejectsIncompleteLog(t *testing.T) {
 func TestLogsAdmissionBindsBlockHash(t *testing.T) {
 	plan := compiledPlan(t, MethodGetLogs)
 	row := `{"address":"0x0000000000000000000000000000000000000001","topics":[],"data":"0x","blockNumber":"0x1","transactionHash":"0x0000000000000000000000000000000000000000000000000000000000000001","transactionIndex":"0x0","blockHash":"0x0000000000000000000000000000000000000000000000000000000000000002","logIndex":"0x0","removed":false}`
-	_, err := plan.Canonical.Process(context.Background(), rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{"blockHash": "0x0000000000000000000000000000000000000000000000000000000000000003"}}}, json.RawMessage("["+row+"]"), nil)
+	_, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{"blockHash": "0x0000000000000000000000000000000000000000000000000000000000000003"}}}, json.RawMessage("["+row+"]"), nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("expected block binding failure, got %v", err)
 	}
@@ -197,7 +199,7 @@ func TestLogsAdmissionBindsBlockHash(t *testing.T) {
 func TestLogsAdmissionBindsRequestedRange(t *testing.T) {
 	plan := compiledPlan(t, MethodGetLogs)
 	row := `{"address":"0x0000000000000000000000000000000000000001","topics":[],"data":"0x","blockNumber":"0x5","transactionHash":"0x0000000000000000000000000000000000000000000000000000000000000001","transactionIndex":"0x0","blockHash":"0x0000000000000000000000000000000000000000000000000000000000000002","logIndex":"0x0","removed":false}`
-	_, err := plan.Canonical.Process(context.Background(), rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{"fromBlock": "0x1", "toBlock": "0x4"}}}, json.RawMessage("["+row+"]"), nil)
+	_, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{"fromBlock": "0x1", "toBlock": "0x4"}}}, json.RawMessage("["+row+"]"), nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("expected range binding failure, got %v", err)
 	}
@@ -321,22 +323,24 @@ func TestLogsAdmissionPreservesArrayAndBindingErrorOrder(t *testing.T) {
 		filter           map[string]any
 		wantErr          string
 		canonicalErrPart string
+		cause            error
+		syntax           bool
 	}{
-		{name: "empty", wantErr: "log JSON:"},
-		{name: "whitespace", raw: " \n\t", wantErr: "log JSON:"},
+		{name: "empty", cause: io.EOF},
+		{name: "whitespace", raw: " \n\t", cause: io.EOF},
 		{name: "null", raw: "null", wantErr: "logs: response FilterResults"},
 		{name: "spaced null", raw: " \nnull\t", wantErr: "logs: response FilterResults"},
 		{name: "object", raw: `{}`, wantErr: "logs: response FilterResults"},
 		{name: "number", raw: `1`, wantErr: "logs: response FilterResults"},
 		{name: "string", raw: `"[]"`, wantErr: "logs: response FilterResults"},
-		{name: "malformed array", raw: `[`, canonicalErrPart: "log JSON:"},
-		{name: "trailing value", raw: `[] null`, canonicalErrPart: "log JSON:"},
+		{name: "malformed array", raw: `[`, syntax: true},
+		{name: "trailing value", raw: `[] null`, cause: jsonsafe.ErrTrailingData, syntax: true},
 		{name: "empty array", raw: `[]`},
 		{name: "null row", raw: `[null]`, wantErr: "logs: response FilterResults"},
 		{name: "array row", raw: `[[]]`, wantErr: "logs: response FilterResults"},
 		{name: "first required field", raw: `[{}]`, wantErr: "logs: response FilterResults"},
 		{name: "exact key required", raw: array(strings.Replace(good, `"data":`, `"Data":`, 1)), wantErr: "logs[0]: missing data"},
-		{name: "duplicate key", raw: array(row(`"data":"0x00ff"`)), wantErr: `log JSON: jsonsafe: duplicate object key: "data"`},
+		{name: "duplicate key", raw: array(row(`"data":"0x00ff"`)), cause: jsonsafe.ErrDuplicateKey},
 		{name: "alias checked during encode", raw: array(row(`"Data":"oops"`))},
 		{name: "timestamp checked during encode", raw: array(row(`"blockTimestamp":"oops"`)), canonicalErrPart: "FilterResults"},
 		{name: "timestamp alias is unknown", raw: array(row(`"BlockTimestamp":"oops"`))},
@@ -362,12 +366,25 @@ func TestLogsAdmissionPreservesArrayAndBindingErrorOrder(t *testing.T) {
 			}
 			req := rpc.Request{Method: MethodGetLogs, Params: []any{filter}}
 			input := json.RawMessage(tc.raw)
-			result, err := processLogs(context.Background(), req, input, nil)
+			result, err := processCanonicalRawForTest(context.Background(), processLogs, req, input, nil)
 			if string(input) != tc.raw {
 				t.Fatal("admission changed the input")
 			}
 			if result.Evidence() != nil {
 				t.Fatalf("processing returned evidence: %s", result.Evidence())
+			}
+			if tc.cause != nil || tc.syntax {
+				if !errors.Is(err, rpc.ErrMalformedResponse) || len(result.Value()) != 0 {
+					t.Fatalf("unsafe JSON produced a result or lost malformed class: %s, %v", result.Value(), err)
+				}
+				if tc.cause != nil && !errors.Is(err, tc.cause) {
+					t.Fatalf("JSON cause = %v, want %v", err, tc.cause)
+				}
+				var syntax *json.SyntaxError
+				if tc.syntax && !errors.As(err, &syntax) {
+					t.Fatalf("JSON syntax cause lost: %v", err)
+				}
+				return
 			}
 			if tc.wantErr != "" {
 				want := rpc.ErrMalformedResponse.Error() + ": " + tc.wantErr

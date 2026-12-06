@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -34,6 +35,7 @@ type strictConfig struct {
 	compareKind     string
 	encode          CanonicalEncoder
 	objectEncode    CanonicalEncoder
+	checked         CheckedProcessor
 }
 
 // WithQuorum sets the support floor H: the winning cluster must hold at
@@ -98,6 +100,11 @@ func WithCanonicalObject(encode CanonicalEncoder) StrictOption {
 	return func(s *strictConfig) { s.objectEncode = encode }
 }
 
+// WithCheckedProcessing installs the method's single checked interpretation.
+func WithCheckedProcessing(process CheckedProcessor) StrictOption {
+	return func(s *strictConfig) { s.checked = process }
+}
+
 // Strict binds a response normalizer to strict-corroboration resolution. Method
 // authors supply only the normalizer — the one part that varies per method —
 // instead of re-implementing the Resolver contract.
@@ -116,7 +123,7 @@ func Strict(normalize func(json.RawMessage) (string, error), opts ...StrictOptio
 	for _, opt := range opts {
 		opt(&cfg)
 	}
-	p := strictFunc{normalize: normalize, includeRPCError: cfg.includeRPCError, compareKind: cfg.compareKind, encode: cfg.encode, objectEncode: cfg.objectEncode}
+	p := strictFunc{normalize: normalize, includeRPCError: cfg.includeRPCError, compareKind: cfg.compareKind, encode: cfg.encode, objectEncode: cfg.objectEncode, checked: cfg.checked}
 	if cfg.modeSet || cfg.floorSet {
 		p.corroboration = &Corroboration{Mode: cfg.mode, Floor: cfg.floor}
 	}
@@ -130,16 +137,16 @@ func Strict(normalize func(json.RawMessage) (string, error), opts ...StrictOptio
 // it does not change the public plan or the standalone Resolver entry points.
 func CanonicalReadFor(resolver Resolver) *CanonicalRead {
 	strict, ok := resolver.(strictFunc)
-	if !ok || strict.encode == nil || strict.includeRPCError {
+	if !ok || strict.encode == nil || strict.includeRPCError || strict.checked == nil {
 		return nil
 	}
 	return &CanonicalRead{
-		Process: func(_ context.Context, _ rpc.Request, raw json.RawMessage, _ rpc.AdmissionCaller) (CanonicalResult, error) {
-			encoded, err := strict.encode(raw)
+		Process: func(_ context.Context, _ rpc.Request, view jsonsafe.Value, _ rpc.AdmissionCaller) (CanonicalResult, error) {
+			value, err := strict.checked(view)
 			if err != nil {
 				return CanonicalResult{}, fmt.Errorf("encode: %w", err)
 			}
-			return NewCanonicalResult(encoded, nil)
+			return NewCanonicalResult(value.Canonical, nil)
 		},
 		Resolver: CanonicalStrict(strict.compareKind),
 	}
@@ -152,6 +159,7 @@ type strictFunc struct {
 	compareKind     string
 	encode          CanonicalEncoder
 	objectEncode    CanonicalEncoder
+	checked         CheckedProcessor
 }
 
 func (f strictFunc) IncludeRPCError() bool { return f.includeRPCError }
@@ -298,11 +306,30 @@ func (f strictFunc) adjudicated(c Corroboration, obs []rpc.Observation) (rpc.Dec
 }
 
 func (f strictFunc) outcome(c Corroboration, obs []rpc.Observation) (Outcome, error) {
+	if f.checked != nil {
+		if c.Mode == rpc.CorroborationForwarded {
+			return ResolveForwardedChecked(c, rawCheckedLocal(obs, f))
+		}
+		return f.ResolveChecked(c, rawCheckedObservations(obs, f))
+	}
 	decision, verdicts, err := f.adjudicated(c, obs)
 	return completeOutcome(obs, decision, verdicts, err)
 }
 
 func (f strictFunc) outcomeValidAnswers(obs []rpc.Observation) (Outcome, error) {
+	if f.checked != nil {
+		items := rawCheckedObservations(obs, f)
+		facts := checkedSources(items)
+		ranked, skipped, err := rankChecked(items, true)
+		if decision, resourceErr, handled := resourceAdjudication(Corroboration{}, true, facts, ranked, skipped, err); handled {
+			return completeSourceOutcome(facts, decision, verdictsFromRanked(facts, ranked, skipped), resourceErr)
+		}
+		if err != nil {
+			return completeSourceOutcome(facts, rpc.Decision{Adjudication: rankedAdjudication(len(obs), 1, nil)}, verdictsFromRanked(facts, nil, skipped), err)
+		}
+		decision, verdicts, err := adjudicateValidAnswers(ranked, skipped, facts, f.finishChecked)
+		return completeSourceOutcome(facts, decision, verdicts, err)
+	}
 	decision, verdicts, err := f.validAnswersCore(obs)
 	return completeOutcome(obs, decision, verdicts, err)
 }

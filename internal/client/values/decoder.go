@@ -7,11 +7,9 @@
 package values
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/big"
 
 	"github.com/codermaybe/ethguard/ethapi"
 	blockobject "github.com/codermaybe/ethguard/internal/ethobject/block"
@@ -19,9 +17,6 @@ import (
 	receiptobject "github.com/codermaybe/ethguard/internal/ethobject/receipt"
 	transactionobject "github.com/codermaybe/ethguard/internal/ethobject/transaction"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
-	"github.com/codermaybe/ethguard/internal/protocol"
-	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
-	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -51,10 +46,14 @@ func DecodeBlock(raw json.RawMessage) (*ethapi.Block, error) {
 // re-validated value — never the original spelling, so generated-accepted
 // equivalent JSON spellings are not re-judged by a narrower wire grammar.
 func DecodeBlockWithEvidence(raw json.RawMessage, evidence json.RawMessage) (*ethapi.Block, error) {
-	if jsonNull(raw) {
+	view, err := jsonsafe.Parse(raw)
+	if err != nil {
+		return nil, wrapMalformed("decode block", err)
+	}
+	if view.Kind() == 'n' {
 		return nil, rpc.ErrNotFound
 	}
-	value, err := blockobject.DecodeWithEvidence(raw, evidence)
+	value, err := blockobject.DecodeWithEvidenceChecked(view, evidence)
 	if err != nil && !errors.Is(err, rpc.ErrUnsupportedTypedObject) {
 		return nil, fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)
 	}
@@ -70,14 +69,14 @@ func DecodeBlockWithEvidence(raw json.RawMessage, evidence json.RawMessage) (*et
 // projection does not carry and would reject legitimate admitted historical
 // blocks. The generated constructor is the remaining boundary work.
 func DecodeBlockAdmitted(raw json.RawMessage) (*ethapi.Block, error) {
-	if jsonNull(raw) {
-		return nil, rpc.ErrNotFound
-	}
-	value, err := ethapi.NewBlock(raw)
+	value, err := ethapi.NewGetBlockByHashResult(raw)
 	if err != nil {
 		return nil, wrapMalformed("decode block", err)
 	}
-	return &value, nil
+	if value == nil {
+		return nil, rpc.ErrNotFound
+	}
+	return value, nil
 }
 
 // DecodeBlockHeaderOnly decodes the header returned by a fullTx=false block
@@ -86,10 +85,14 @@ func DecodeBlockAdmitted(raw json.RawMessage) (*ethapi.Block, error) {
 // Transaction and uncle bodies are intentionally absent;
 // callers must not present this value as a fully content-corroborated block.
 func DecodeBlockHeaderOnly(raw json.RawMessage) (*ethapi.Header, error) {
-	if jsonNull(raw) {
+	view, err := jsonsafe.Parse(raw)
+	if err != nil {
+		return nil, wrapMalformed("decode block header", err)
+	}
+	if view.Kind() == 'n' {
 		return nil, rpc.ErrNotFound
 	}
-	header, err := headerobject.DecodeValue(raw)
+	header, err := headerobject.DecodeValueChecked(view)
 	if err != nil {
 		return nil, wrapMalformed("decode block header", err)
 	}
@@ -101,10 +104,14 @@ func DecodeBlockHeaderOnly(raw json.RawMessage) (*ethapi.Header, error) {
 // and root presence, log bindings and bloom consistency; its checked model
 // preserves absence and explicit null without another JSON parse.
 func DecodeReceipt(raw json.RawMessage) (*ethapi.Receipt, error) {
-	if jsonNull(raw) {
+	view, err := jsonsafe.Parse(raw)
+	if err != nil {
+		return nil, wrapMalformed("decode receipt", err)
+	}
+	if view.Kind() == 'n' {
 		return nil, rpc.ErrNotFound
 	}
-	value, err := receiptobject.DecodeValue(raw)
+	value, err := receiptobject.DecodeValueChecked(view)
 	if err != nil {
 		return nil, wrapMalformed("decode receipt", err)
 	}
@@ -117,29 +124,20 @@ func DecodeReceipt(raw json.RawMessage) (*ethapi.Receipt, error) {
 // value. Check the final bytes' safety budget because encoding cannot inherit
 // the original response's byte budget, then construct the public model.
 func DecodeReceiptAdmitted(raw json.RawMessage) (*ethapi.Receipt, error) {
-	if jsonNull(raw) {
-		return nil, rpc.ErrNotFound
-	}
-	if err := jsonsafe.Validate(raw); err != nil {
-		return nil, wrapMalformed("decode receipt", fmt.Errorf("receipt JSON: %w", err))
-	}
-	value, err := ethapi.NewReceipt(raw)
+	value, err := ethapi.NewGetTransactionReceiptResult(raw)
 	if err != nil {
 		return nil, wrapMalformed("decode receipt", err)
 	}
-	return &value, nil
+	if value == nil {
+		return nil, rpc.ErrNotFound
+	}
+	return value, nil
 }
 
 // DecodeReceiptsAdmitted is the batch counterpart of DecodeReceiptAdmitted.
 // Only a successful block-receipt read may use it; raw and subscription
 // payloads still require DecodeReceipts or DecodeReceiptBatch.
 func DecodeReceiptsAdmitted(raw json.RawMessage) ([]ethapi.Receipt, error) {
-	if jsonNull(raw) {
-		return nil, rpc.ErrNotFound
-	}
-	if err := jsonsafe.Validate(raw); err != nil {
-		return nil, wrapMalformed("decode receipts", fmt.Errorf("receipt JSON: %w", err))
-	}
 	return projectReceiptRows(raw)
 }
 
@@ -155,10 +153,14 @@ func DecodeReceipts(raw json.RawMessage) ([]ethapi.Receipt, error) {
 // encoding a projection back to JSON would discard required sender/context
 // information.
 func DecodeReceiptBatch(raw json.RawMessage) ([]ethapi.Receipt, json.RawMessage, error) {
-	if jsonNull(raw) {
+	view, err := jsonsafe.Parse(raw)
+	if err != nil {
+		return nil, nil, wrapMalformed("decode receipts", err)
+	}
+	if view.Kind() == 'n' {
 		return nil, nil, rpc.ErrNotFound
 	}
-	values, canonical, err := receiptobject.DecodeBlockValue(raw)
+	values, canonical, err := receiptobject.DecodeBlockValueChecked(view)
 	if err != nil {
 		return nil, nil, wrapMalformed("decode receipts", err)
 	}
@@ -176,52 +178,25 @@ func projectReceiptRows(canonical json.RawMessage) ([]ethapi.Receipt, error) {
 	return *value, nil
 }
 
-// DecodeTransaction shapes one corroborated eth_getTransactionByHash response
-// into the official generated transaction union, reporting whether the fleet
-// saw it as still pending (no block number on the wire). The generated
-// constructor owns the official branch schema; the transaction owner
-// then checks, on the constructor's canonical copy, that the declared hash
-// equals the hash recomputed from the decoded signature (the
-// transaction-side analogue of the block wire-hash check) and that an
-// unsigned payload is rejected — honest sources only hold signed
-// transactions.
+// DecodeTransaction checks a caller-supplied raw query response through the
+// transaction owner's full schema, payload and inclusion consistency rules.
 func DecodeTransaction(raw json.RawMessage) (*ethapi.Transaction, bool, error) {
-	if jsonNull(raw) {
+	return transactionobject.DecodeValue(raw)
+}
+
+// DecodeTransactionAdmitted projects only a successful method admission's
+// canonical value. The owner already checked the signed payload and inclusion;
+// the final encoded bytes still cross their own JSON safety boundary.
+func DecodeTransactionAdmitted(raw json.RawMessage) (*ethapi.Transaction, bool, error) {
+	value, err := ethapi.NewGetTransactionByHashResult(raw)
+	if err != nil {
+		return nil, false, wrapMalformed("decode transaction", err)
+	}
+	if value == nil {
 		return nil, false, rpc.ErrNotFound
 	}
-	view, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return nil, false, wrapMalformed("decode transaction", err)
-	}
-	candidate, err := response.ProjectTransaction(view)
-	if err != nil {
-		return nil, false, wrapMalformed("decode transaction", err)
-	}
-	union, err := ethapi.NewTransaction(candidate)
-	if err != nil {
-		return nil, false, wrapMalformed("decode transaction", err)
-	}
-	canonical, err := codec.MarshalNoEscape(union)
-	if err != nil {
-		return nil, false, wrapMalformed("decode transaction", err)
-	}
-	if _, err := transactionobject.PayloadFromValue(union); err != nil {
-		return nil, false, err
-	}
-	var context struct {
-		BlockHash        *protocol.Hash  `json:"blockHash"`
-		BlockNumber      json.RawMessage `json:"blockNumber"`
-		TransactionIndex json.RawMessage `json:"transactionIndex"`
-	}
-	if err := json.Unmarshal(canonical, &context); err != nil {
-		return nil, false, wrapMalformed("decode transaction context", err)
-	}
-	blockNumberSet := len(bytes.TrimSpace(context.BlockNumber)) > 0 && string(bytes.TrimSpace(context.BlockNumber)) != "null"
-	transactionIndexSet := len(bytes.TrimSpace(context.TransactionIndex)) > 0 && string(bytes.TrimSpace(context.TransactionIndex)) != "null"
-	if context.BlockHash != nil && (!blockNumberSet || !transactionIndexSet) {
-		return nil, false, wrapMalformed("transaction incomplete inclusion context", nil)
-	}
-	return &union, !blockNumberSet, nil
+	pending, _ := transactionobject.QueryContext(value)
+	return value, pending, nil
 }
 
 // DecodedTransaction preserves the inclusion metadata needed by
@@ -244,54 +219,29 @@ type DecodedTransaction struct {
 // the requested block and index. The by-block/index contract keeps its own
 // non-pending admission; the generated union is only the public projection.
 func DecodeTransactionInBlock(raw json.RawMessage, blockHash ethapi.Hash, index uint64) (*DecodedTransaction, error) {
-	if jsonNull(raw) {
-		return nil, rpc.ErrNotFound
-	}
-	tx, _, err := DecodeTransaction(raw)
+	tx, err := transactionobject.DecodeInBlockValue(raw, blockHash, index)
 	if err != nil {
 		return nil, err
 	}
+	return projectTransactionInBlock(tx, blockHash, index)
+}
+
+// DecodeTransactionInBlockAdmitted projects a successful block/index admission
+// without repeating the owner's payload checks or request binding.
+func DecodeTransactionInBlockAdmitted(raw json.RawMessage, blockHash ethapi.Hash, index uint64) (*DecodedTransaction, error) {
+	tx, _, err := DecodeTransactionAdmitted(raw)
+	if err != nil {
+		return nil, err
+	}
+	return projectTransactionInBlock(tx, blockHash, index)
+}
+
+func projectTransactionInBlock(tx *ethapi.Transaction, blockHash ethapi.Hash, index uint64) (*DecodedTransaction, error) {
 	declared, err := transactionobject.DeclaredHash(tx)
 	if err != nil {
 		return nil, wrapMalformed("decode transaction inclusion context", err)
 	}
-	var wire struct {
-		From             *string         `json:"from"`
-		BlockHash        *string         `json:"blockHash"`
-		TransactionIndex json.RawMessage `json:"transactionIndex"`
-	}
-	canonical, err := codec.MarshalNoEscape(tx)
-	if err != nil {
-		return nil, wrapMalformed("decode transaction inclusion context", err)
-	}
-	if err := json.Unmarshal(canonical, &wire); err != nil {
-		return nil, wrapMalformed("decode transaction inclusion context", err)
-	}
-	if wire.From == nil {
-		return nil, wrapMalformed("transaction missing sender", nil)
-	}
-	fromRaw, err := json.Marshal(*wire.From)
-	if err != nil {
-		return nil, wrapMalformed("transaction sender", err)
-	}
-	from, err := ethapi.NewAddress(fromRaw)
-	if err != nil {
-		return nil, wrapMalformed("transaction sender", err)
-	}
-	if wire.BlockHash == nil || *wire.BlockHash != string(blockHash) {
-		return nil, wrapMalformed("transaction block hash does not match request", nil)
-	}
-	if len(bytes.TrimSpace(wire.TransactionIndex)) == 0 || string(bytes.TrimSpace(wire.TransactionIndex)) == "null" {
-		return nil, wrapMalformed("transaction missing index", nil)
-	}
-	decimal, err := normalizeQuantity(wire.TransactionIndex)
-	if err != nil {
-		return nil, wrapMalformed("decode transaction index", err)
-	}
-	got, ok := new(big.Int).SetString(decimal, 10)
-	if !ok || !got.IsUint64() || got.Uint64() != index {
-		return nil, wrapMalformed("transaction index does not match request", nil)
-	}
+	_, from := transactionobject.QueryContext(tx)
 	return &DecodedTransaction{
 		Tx:               tx,
 		TxHash:           declared,
@@ -302,14 +252,6 @@ func DecodeTransactionInBlock(raw json.RawMessage, blockHash ethapi.Hash, index 
 		TransactionIndex: index,
 		HasIndex:         true,
 	}, nil
-}
-
-func normalizeQuantity(raw json.RawMessage) (string, error) {
-	value, err := ethapi.NewQuantity(raw)
-	if err != nil {
-		return "", err
-	}
-	return codec.QuantityDecimal(string(value))
 }
 
 // wrapMalformed keeps every decode failure inside the malformed response

@@ -263,6 +263,19 @@ func TestNativeMemoryHTTPReadMethodsAndShapes(t *testing.T) {
 			if d.Status != status || d.Adjudication.Basis != 3 || d.Adjudication.Required < 1 {
 				t.Fatalf("native method lost its contract: %+v", d)
 			}
+			if tc.name == "access-list" {
+				if d.Reference == nil || d.Reference.Hash != string(hash) || d.Prepared == nil {
+					t.Fatalf("omitted access-list reference was not established: %+v", d)
+				}
+				var params []json.RawMessage
+				if err := json.Unmarshal(d.Prepared.Params, &params); err != nil || len(params) != 2 {
+					t.Fatalf("access-list default parameters: %s / %v", d.Prepared.Params, err)
+				}
+				var pinned map[string]string
+				if err := json.Unmarshal(params[1], &pinned); err != nil || pinned["blockHash"] != string(hash) {
+					t.Fatalf("access-list default did not bind Prepared to its reference: %s / %v", params[1], err)
+				}
+			}
 			if u := c.runtime.CallMemoryUsage(); u.PeakReservedBytes != nativeMemoryPolicy(3).CapacityBytes || u.Entries != 0 || u.ReservedBytes != 0 {
 				t.Fatalf("native %s bypassed or leaked its root: %+v", tc.name, u)
 			}

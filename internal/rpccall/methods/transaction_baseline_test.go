@@ -21,7 +21,7 @@ func TestTransactionRequestBindingErrorClasses(t *testing.T) {
 	raw := sampleResults(t, "block-receipt-tx", "tx-one")[0]
 	valid := raw
 	byHash := func(params []any) error {
-		_, err := processTransactionByHash(context.Background(), rpc.Request{Method: MethodGetTransactionByHash, Params: params}, valid, nil)
+		_, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, rpc.Request{Method: MethodGetTransactionByHash, Params: params}, valid, nil)
 		return err
 	}
 	for name, params := range map[string][]any{
@@ -38,7 +38,7 @@ func TestTransactionRequestBindingErrorClasses(t *testing.T) {
 		})
 	}
 	inBlock := func(params []any) error {
-		_, err := processTransactionInBlock(context.Background(), rpc.Request{Method: MethodGetTransactionByBlockHashAndIndex, Params: params}, valid, nil)
+		_, err := processCanonicalRawForTest(context.Background(), processTransactionInBlock, rpc.Request{Method: MethodGetTransactionByBlockHashAndIndex, Params: params}, valid, nil)
 		return err
 	}
 	blockHash := `"0x` + string(bytes.Repeat([]byte("aa"), 32)) + `"`
@@ -101,7 +101,7 @@ func TestTransactionProcessorsBindFixtureIdentities(t *testing.T) {
 			if item.request.Method == MethodGetTransactionByBlockHashAndIndex {
 				processor = processTransactionInBlock
 			}
-			result, err := processor(context.Background(), item.request, raw, nil)
+			result, err := processCanonicalRawForTest(context.Background(), processor, item.request, raw, nil)
 			if nullShape {
 				if err != nil || string(result.Value()) != "null" {
 					t.Fatalf("%s null result = %s, %v", item.name, result.Value(), err)
@@ -198,7 +198,7 @@ func TestTransactionPreparationIsIdempotentOnCanonicalInput(t *testing.T) {
 	if err != nil || !bytes.Equal(pendingOnce, pendingTwice) {
 		t.Fatalf("pending derivation not stable under re-entry: %v", err)
 	}
-	if _, err := processTransactionByHash(context.Background(), request, pendingTwice, nil); err != nil {
+	if _, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, pendingTwice, nil); err != nil {
 		t.Fatalf("prepared candidate re-admission = %v", err)
 	}
 }
@@ -249,7 +249,7 @@ func TestTransactionMissingSignatureFieldsReject(t *testing.T) {
 	for _, key := range []string{"r", "s", "v", "hash", "from"} {
 		t.Run(key, func(t *testing.T) {
 			missing := deleteField(t, raw, key)
-			_, err := processTransactionByHash(context.Background(), request, missing, nil)
+			_, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, missing, nil)
 			if !errors.Is(err, rpc.ErrMalformedResponse) {
 				t.Fatalf("absent %s admitted: %v", key, err)
 			}

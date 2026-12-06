@@ -42,16 +42,14 @@ type ReferenceSpec struct {
 	DefaultTag string
 }
 
-// ApplyReferenceDefault materializes an optional positional reference without
-// changing the caller's parameter slice. It is idempotent and method-agnostic.
+// ApplyReferenceDefault consumes the pipeline's owned JSON semantics. Null in
+// any Go representation has already become nil. It is idempotent and does not
+// modify the input parameter slice.
 func (p ReadPlan) ApplyReferenceDefault(req rpc.Request) rpc.Request {
-	if p.Reference.DefaultTag == "" || len(p.Reference.Positions) != 1 || (p.Reference.Kind != ReferenceShapeHashAt && p.Reference.Kind != ReferenceShapeHeightAt) {
+	if !p.ReferenceDefaultNeeded(req) {
 		return req
 	}
 	pos := p.Reference.Positions[0]
-	if pos < 0 || pos > len(req.Params) || (pos < len(req.Params) && req.Params[pos] != nil) {
-		return req
-	}
 	params := append([]any(nil), req.Params...)
 	if pos == len(params) {
 		params = append(params, p.Reference.DefaultTag)
@@ -59,6 +57,16 @@ func (p ReadPlan) ApplyReferenceDefault(req rpc.Request) rpc.Request {
 		params[pos] = p.Reference.DefaultTag
 	}
 	return rpc.Request{Method: req.Method, Params: params}
+}
+
+// ReferenceDefaultNeeded reports an actual default insertion on owned JSON,
+// allowing the pipeline to retain an unchanged snapshot without comparing trees.
+func (p ReadPlan) ReferenceDefaultNeeded(req rpc.Request) bool {
+	if p.Reference.DefaultTag == "" || len(p.Reference.Positions) != 1 || (p.Reference.Kind != ReferenceShapeHashAt && p.Reference.Kind != ReferenceShapeHeightAt) {
+		return false
+	}
+	pos := p.Reference.Positions[0]
+	return pos >= 0 && pos <= len(req.Params) && (pos == len(req.Params) || req.Params[pos] == nil)
 }
 
 // ReferenceRequirement reports the moving tag or fixed height this request

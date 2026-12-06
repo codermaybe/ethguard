@@ -20,3 +20,14 @@ func TestSyncingRejectsMalformedOfficialFieldsBeforeSourceSelection(t *testing.T
 		t.Fatalf("official progress = %s, %v", got, err)
 	}
 }
+
+func TestSyncingOpaqueCountersDoNotEnterOfficialEncoding(t *testing.T) {
+	const raw = `{"currentBlock":"0x1","opaque":{"count":1e1000}}`
+	got, err := encodeSyncing(json.RawMessage(raw))
+	if err != nil || string(got) != `{"currentBlock":"0x1"}` {
+		t.Fatalf("opaque numeric evidence changed official progress: %s, %v", got, err)
+	}
+	if _, err := normalizeSyncing(json.RawMessage(raw)); err == nil {
+		t.Fatal("diagnostic key silently discarded an unrepresentable source counter")
+	}
+}

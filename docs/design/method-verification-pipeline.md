@@ -27,7 +27,7 @@ MethodSpec／CompilePlan／ReadPlan 是运行时声明；Specs、Catalog 与 Reg
 
 ## 3. 字段生命周期与安全边界
 
-原始响应经 整份 JSON 安全检查、具体官方形态与对象／方法检查及规范表示，进入既有裁定；typed 只消费最终 Value。canonical processor 一次产出对象结果，raw 选择／数量／eth_call 等语义入口保留其声明；旧独立 Admit hook 已退出，验证不能通过重新运行处理来推测来源判断。
+原始响应经整份 JSON 安全检查后，以同一 `jsonsafe.Value` 进入具体官方形态、对象／方法检查、绑定和未知字段提取；规范表示再进入既有裁定，typed 只消费最终 Value。canonical processor 一次产出对象结果，数量、选择及 eth_call 等方法通过各自 checked 处理器保存比较值与交付表示；独立 raw 入口保留完整安全检查。增量评估和最终裁决复用保存结果，不再解析同份原文或重跑处理；不能通过重新执行方法推测来源判断。
 
 每个受保护字段有清晰的 required／optional／derived／Value／Extensions／Diagnostics／删减或 fault 去向。字段的保护依据是比较、请求绑定、已验证承诺或公开派生规则；进入 mask 或 encoder 不单独证明有效性。
 

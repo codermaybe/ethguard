@@ -20,11 +20,23 @@ import (
 // checks payload commitments, body relations and method request binding.
 // Internal number/hash anchor reads retain their separate minimal shape.
 func Encode(raw json.RawMessage) (json.RawMessage, error) {
-	if codec.IsJSONNull(raw) {
+	view, err := jsonsafe.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("block encode: expected object: %w", err)
+	}
+	return EncodeChecked(view)
+}
+
+// EncodeChecked encodes one complete safety-checked block or reference view.
+func EncodeChecked(view jsonsafe.Value) (json.RawMessage, error) {
+	if view.Kind() == 'n' {
 		return json.RawMessage("null"), nil
 	}
-	source, err := jsonsafe.ObjectFields(raw)
-	if err != nil {
+	source := make(map[string]json.RawMessage)
+	if err := view.Members(func(name string, child jsonsafe.Value) error {
+		source[name] = child.Raw()
+		return nil
+	}); err != nil {
 		return nil, fmt.Errorf("block encode: expected object: %w", err)
 	}
 	if !hasBlockHead(source) {
@@ -41,26 +53,35 @@ func Encode(raw json.RawMessage) (json.RawMessage, error) {
 	if reference {
 		return encodeHeaderOnly(source)
 	}
-	canonicalHeader, _, err := objectheader.DecodeWithCanonical(raw)
+	header, err := objectheader.DecodeValueChecked(view)
 	if err != nil {
 		return nil, fmt.Errorf("block encode: %w", err)
 	}
 	if _, txs := source["transactions"]; !txs {
 		if _, uncles := source["uncles"]; !uncles {
-			return canonicalHeader, nil
+			return codec.MarshalNoEscape(header)
 		}
 	}
-	return encodeBody(raw)
+	return encodeBodyChecked(view)
 }
 
 // EncodeForRequest validates a complete registered block response, including
 // the hash-array body when fullTx=false. Internal reference-only projections
 // remain confined to Encode and the dedicated header paths.
 func EncodeForRequest(req rpc.Request, raw json.RawMessage, byHash bool) (json.RawMessage, error) {
-	if codec.IsJSONNull(raw) {
+	view, err := jsonsafe.Parse(raw)
+	if err != nil {
+		return nil, malformed("block JSON", err)
+	}
+	return EncodeForRequestChecked(req, view, byHash)
+}
+
+// EncodeForRequestChecked binds and encodes an already safety-checked response.
+func EncodeForRequestChecked(req rpc.Request, view jsonsafe.Value, byHash bool) (json.RawMessage, error) {
+	if view.Kind() == 'n' {
 		return json.RawMessage("null"), nil
 	}
-	head, err := objectheader.Decode(raw)
+	head, err := objectheader.DecodeChecked(view)
 	if err != nil {
 		return nil, malformed("block header", err)
 	}
@@ -69,24 +90,18 @@ func EncodeForRequest(req rpc.Request, raw json.RawMessage, byHash bool) (json.R
 			return nil, fmt.Errorf("%w: block hash does not match request", rpc.ErrAnchorMismatch)
 		}
 	}
-	return encodeBody(raw)
+	return encodeBodyChecked(view)
 }
 
-func encodeBody(raw json.RawMessage) (json.RawMessage, error) {
-	value, err := prepareBlock(raw)
+func encodeBodyChecked(view jsonsafe.Value) (json.RawMessage, error) {
+	value, err := prepareBlockChecked(view)
 	if err != nil {
 		return nil, malformed("block encode", err)
 	}
 	return codec.MarshalNoEscape(value)
 }
 
-// prepareBlock is the shared concrete-shape projection for full block reads.
-// It validates original spellings before constructing the official model.
-func prepareBlock(raw json.RawMessage) (ethapi.Block, error) {
-	view, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return ethapi.Block{}, err
-	}
+func prepareBlockChecked(view jsonsafe.Value) (ethapi.Block, error) {
 	projected, err := response.ProjectBlock(view)
 	if err != nil {
 		return ethapi.Block{}, err

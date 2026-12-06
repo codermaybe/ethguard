@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
 )
@@ -75,7 +76,11 @@ func TestCallRevertCoreDropsUnadjudicatedAliases(t *testing.T) {
 				}
 				// Exercise the saved kernel with a generic resolver's classified
 				// material, including context outside the protected data domain.
-				answer, err := classifyCall(item.Source, raw, nil, key)
+				view, err := jsonsafe.Parse(raw)
+				if err != nil {
+					t.Fatal(err)
+				}
+				answer, err := classifyCall(item.Source, view, nil, key, nil)
 				if err != nil {
 					t.Fatal(err)
 				}

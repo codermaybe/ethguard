@@ -20,11 +20,11 @@ import (
 // shared JSON safety gate. Request dimensions now precede model construction;
 // invalid responses need not retain the former full error text or order.
 func admitFeeHistoryViaNormalizedKey(_ context.Context, req rpc.Request, value json.RawMessage, _ rpc.AdmissionCaller) (json.RawMessage, error) {
+	if err := jsonsafe.Validate(value); err != nil {
+		return nil, fmt.Errorf("%w: feeHistory JSON: %w", rpc.ErrMalformedResponse, err)
+	}
 	if err := validateFeeHistoryRequest(req); err != nil {
 		return nil, fmt.Errorf("%w: %v", rpc.ErrInvalidRequest, err)
-	}
-	if err := jsonsafe.Validate(value); err != nil {
-		return nil, fmt.Errorf("%w: feeHistory JSON: %v", rpc.ErrMalformedResponse, err)
 	}
 	if _, err := normalizeFeeHistory(value); err != nil {
 		return nil, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
@@ -117,7 +117,7 @@ func TestFeeHistoryAdmissionPreservesNormalizedChain(t *testing.T) {
 				input := json.RawMessage(response.value)
 				before := bytes.Clone(input)
 				want, wantErr := admitFeeHistoryViaNormalizedKey(context.Background(), req, input, nil)
-				result, err := processFeeHistory(context.Background(), req, input, nil)
+				result, err := processCanonicalRawForTest(context.Background(), processFeeHistory, req, input, nil)
 				got := result.Value()
 				if result.Evidence() != nil {
 					t.Fatal("fee history invented dependency evidence")
@@ -169,7 +169,7 @@ func TestFeeHistoryAdmissionChecksDimensionsBeforeModel(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			req := rpc.Request{Method: MethodFeeHistory, Params: []any{tt.count, "latest", []float64{10}}}
-			_, err := processFeeHistory(context.Background(), req, json.RawMessage(tt.value), nil)
+			_, err := processCanonicalRawForTest(context.Background(), processFeeHistory, req, json.RawMessage(tt.value), nil)
 			if tt.kind == nil {
 				if err != nil {
 					t.Fatal(err)
@@ -186,19 +186,19 @@ func TestFeeHistoryAdmissionChecksDimensionsBeforeModel(t *testing.T) {
 func TestFeeHistoryUnknownAliasCannotChangeOfficialReward(t *testing.T) {
 	base := json.RawMessage(`{"oldestBlock":"0x1","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[0.5],"reward":[["0x3"]]}`)
 	req := rpc.Request{Method: MethodFeeHistory, Params: []any{1, "latest", []float64{10}}}
-	want, err := processFeeHistory(t.Context(), req, base, nil)
+	want, err := processCanonicalRawForTest(t.Context(), processFeeHistory, req, base, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, extra := range []string{`[["0x3","0x4"]]`, `null`, `{"debug":true}`} {
 		raw := injectField(t, base, "Reward", extra)
-		got, err := processFeeHistory(t.Context(), req, raw, nil)
+		got, err := processCanonicalRawForTest(t.Context(), processFeeHistory, req, raw, nil)
 		if err != nil || !bytes.Equal(got.Value(), want.Value()) {
 			t.Fatal("unknown alias changed official result", err)
 		}
 	}
 	invalid := injectField(t, base, "reward", `null`)
-	if _, err := processFeeHistory(t.Context(), req, invalid, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
+	if _, err := processCanonicalRawForTest(t.Context(), processFeeHistory, req, invalid, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatal("nonnullable official reward accepted", err)
 	}
 }

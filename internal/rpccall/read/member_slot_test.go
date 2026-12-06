@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"math/big"
 	"reflect"
 	"strings"
@@ -26,7 +27,7 @@ func slotFixture(t *testing.T, options ...Option) (*Aggregator, *invocationState
 	t.Helper()
 	sources := namedSources(t, "a", "b", "c")
 	snap := adjudication.Corroboration{Floor: 2}
-	process := func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	process := func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 		return adjudication.NewCanonicalResult(json.RawMessage(`{"core":1}`), nil)
 	}
 	plan := &adjudication.ReadPlan{Method: "eth_syncing", Canonical: &adjudication.CanonicalRead{Process: process, Resolver: adjudication.CanonicalStrict("fixture")}}
@@ -48,10 +49,10 @@ func TestMemberSlotBindingBeforeValidationAndExtraction(t *testing.T) {
 			a, state := slotFixture(t)
 			state.reference = &rpc.ReferenceEvidence{}
 			binds := 0
-			state.plan.Bind = func(_ context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, raw json.RawMessage, _ rpc.AdmissionCaller) error {
+			state.plan.Bind = func(_ context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, raw jsonsafe.Value, _ rpc.AdmissionCaller) error {
 				binds++
 				slot := state.slots[0]
-				if slot.Response.Answer.Interpretation.State != rpc.InterpretationUnassessed || slot.extensions.Source.ID != "" || !strings.Contains(string(raw), "vendor") {
+				if slot.Response.Answer.Interpretation.State != rpc.InterpretationUnassessed || slot.extensions.Source.ID != "" || !strings.Contains(string(raw.Raw()), "vendor") {
 					t.Fatal("binding ran after validation/extraction/raw release")
 				}
 				if fail {
@@ -144,9 +145,9 @@ func TestMemberSlotsExcludeFinalNormalizationFailuresFromExtensions(t *testing.T
 
 func TestMemberSlotsExcludeFinalCoreDissenterFromExtensions(t *testing.T) {
 	a, state := slotFixture(t)
-	state.processorRoute = func(_ context.Context, _ rpc.Request, raw json.RawMessage, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	state.processorRoute = func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 		core := `{"core":1}`
-		if strings.Contains(string(raw), `"vendor":2`) {
+		if strings.Contains(string(raw.Raw()), `"vendor":2`) {
 			core = `{"core":2}`
 		}
 		return adjudication.NewCanonicalResult(json.RawMessage(core), nil)
@@ -246,8 +247,8 @@ func TestResolverExtensionsCannotBypassFinalSourceQualification(t *testing.T) {
 			if name == "core-failure" {
 				state.snap.Floor = 3
 				state.invocation = beginInvocation(state.snap, []*pool.Source{state.slots[0].Src, state.slots[1].Src, state.slots[2].Src}, nil, false)
-				state.processorRoute = func(_ context.Context, _ rpc.Request, raw json.RawMessage, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
-					return adjudication.NewCanonicalResult(raw, nil)
+				state.processorRoute = func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+					return adjudication.NewCanonicalResult(raw.Raw(), nil)
 				}
 			}
 			a.admitPhase(state)
@@ -375,7 +376,7 @@ func TestMajorityFreezeIgnoresLateMaterialAndJoinsCleanup(t *testing.T) {
 	}
 	p := fixedPoolWith(t, 1, []pool.PoolOption{pool.WithDialer(dialer)}, members...)
 	var processed atomic.Int32
-	process := func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	process := func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 		processed.Add(1)
 		return adjudication.NewCanonicalResult(json.RawMessage(`{"core":1}`), json.RawMessage(`"saved"`))
 	}
@@ -455,7 +456,7 @@ func TestForwardAndPendingKeepCandidateTableEmpty(t *testing.T) {
 				state.slots = state.slots[:1]
 			}
 			var results []adjudication.CanonicalResult
-			state.processorRoute = func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+			state.processorRoute = func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 				evidence, err := json.Marshal(state.slots[len(results)].Src.Name())
 				if err != nil {
 					t.Fatal(err)
@@ -528,7 +529,7 @@ func TestQueuedResponsesUseOneAdmissionAndBindingWriter(t *testing.T) {
 	}
 	p := fixedPoolWith(t, 1, []pool.PoolOption{pool.WithDialer(dialer)}, members...)
 	var active, maxActive, processed, bindings atomic.Int32
-	process := func(ctx context.Context, _ rpc.Request, raw json.RawMessage, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	process := func(ctx context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 		current := active.Add(1)
 		for old := maxActive.Load(); current > old && !maxActive.CompareAndSwap(old, current); old = maxActive.Load() {
 		}
@@ -541,10 +542,10 @@ func TestQueuedResponsesUseOneAdmissionAndBindingWriter(t *testing.T) {
 			return adjudication.CanonicalResult{}, ctx.Err()
 		}
 		// Binding completes this processing interval, so overlap includes it.
-		return adjudication.NewCanonicalResult(raw, nil)
+		return adjudication.NewCanonicalResult(raw.Raw(), nil)
 	}
 	plan := adjudication.ReadPlan{Method: "m", Canonical: &adjudication.CanonicalRead{Process: process, Resolver: adjudication.CanonicalStrict("serial")}}
-	plan.Bind = func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, _ json.RawMessage, call rpc.AdmissionCaller) error {
+	plan.Bind = func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, _ jsonsafe.Value, call rpc.AdmissionCaller) error {
 		defer active.Add(-1)
 		bindings.Add(1)
 		_, err := call(ctx, "dependency", nil)
@@ -622,16 +623,16 @@ func TestLocalFieldExclusionsRemainUnknownThroughProjection(t *testing.T) {
 				state.slots[2].Response = rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeResponded, HTTPStatus: tc.status, Cause: tc.cause}}
 			case "process":
 				process := state.processorRoute
-				state.processorRoute = func(ctx context.Context, req rpc.Request, raw json.RawMessage, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
-					if strings.Contains(string(raw), `"vendor":2`) {
+				state.processorRoute = func(ctx context.Context, req rpc.Request, raw jsonsafe.Value, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+					if strings.Contains(string(raw.Raw()), `"vendor":2`) {
 						return adjudication.CanonicalResult{}, tc.cause
 					}
 					return process(ctx, req, raw, caller)
 				}
 			case "bind":
 				state.reference = &rpc.ReferenceEvidence{}
-				state.plan.Bind = func(_ context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, raw json.RawMessage, _ rpc.AdmissionCaller) error {
-					if strings.Contains(string(raw), `"vendor":2`) {
+				state.plan.Bind = func(_ context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, raw jsonsafe.Value, _ rpc.AdmissionCaller) error {
+					if strings.Contains(string(raw.Raw()), `"vendor":2`) {
 						return tc.cause
 					}
 					return nil

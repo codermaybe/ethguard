@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -343,7 +344,7 @@ func TestForwardedCanonicalInternalContractFault(t *testing.T) {
 			fixture := forwardedCanonicalFixtures(t)[2]
 			counts := &workCounters{}
 			plan := instrumentedPlan(t, fixture.req.Method, counts)
-			plan.Canonical.Process = func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+			plan.Canonical.Process = func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 				counts.process.Add(1)
 				if withResult {
 					result, err := adjudication.NewCanonicalResult(json.RawMessage(`null`), nil)

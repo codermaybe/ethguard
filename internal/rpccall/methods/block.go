@@ -11,25 +11,24 @@ import (
 	blockobject "github.com/codermaybe/ethguard/internal/ethobject/block"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
 // processBlockResponse produces the canonical value and dependency evidence in
 // one admission. The method supplies hash-versus-number binding explicitly.
-func processBlockResponse(ctx context.Context, req rpc.Request, value json.RawMessage, byHash bool, call rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
-	if codec.IsJSONNull(value) {
+func processBlockResponse(ctx context.Context, req rpc.Request, value jsonsafe.Value, byHash bool, call rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	if value.Kind() == 'n' {
 		return adjudication.NewCanonicalResult(json.RawMessage("null"), nil)
 	}
 	fullTx := len(req.Params) > 1 && isTrueParam(req.Params[1])
 	if !fullTx {
-		canonical, err := blockobject.EncodeForRequest(req, value, byHash)
+		canonical, err := blockobject.EncodeForRequestChecked(req, value, byHash)
 		if err != nil {
 			return adjudication.CanonicalResult{}, err
 		}
 		return adjudication.NewCanonicalResult(canonical, nil)
 	}
-	full, err := blockobject.AdmitBlock(ctx, req, value, byHash, call)
+	full, err := blockobject.AdmitBlockChecked(ctx, req, value, byHash, call)
 	if err != nil {
 		return adjudication.CanonicalResult{}, err
 	}

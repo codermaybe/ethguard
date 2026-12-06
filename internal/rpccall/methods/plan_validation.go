@@ -96,6 +96,9 @@ func validatePlanComposition(spec MethodSpec) error {
 	// key and the processed bytes disagree. Normalize remains independent;
 	// raw encoding cannot coexist with canonical execution.
 	if spec.ProcessCanonical != nil {
+		if spec.ProcessChecked != nil {
+			return fmt.Errorf("methods: %s mixes canonical and checked processing", spec.Method)
+		}
 		if spec.Resolver != ResolverStrict {
 			return fmt.Errorf("methods: %s declares a canonical processor with resolver %q; the processing route requires %q",
 				spec.Method, spec.Resolver, ResolverStrict)

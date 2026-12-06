@@ -68,7 +68,6 @@ func TestChainIDOwnsItsInputAndDependencyContract(t *testing.T) {
 	for _, prepare := range []func(rpc.Request) error{
 		func(req rpc.Request) error { _, err := plan.Prepare(t.Context(), req); return err },
 		func(req rpc.Request) error { _, err := plan.PrepareBounded(t.Context(), req, limits, nil); return err },
-		func(req rpc.Request) error { _, err := CheckWorkloadInput(req.Method, req.Params, limits); return err },
 	} {
 		if err := prepare(req); err != nil {
 			t.Fatal(err)

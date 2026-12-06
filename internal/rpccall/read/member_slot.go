@@ -23,6 +23,7 @@ type memberSlot struct {
 	summary         *responseFacts
 	result          adjudication.CanonicalResult
 	callResult      *adjudication.CallResult
+	checkedResult   *adjudication.ProcessedValue
 	extensions      adjudication.ExtensionSample
 	complete        bool
 	judged          bool
@@ -112,6 +113,14 @@ func (state *invocationState) callObservations() []adjudication.CallObservation 
 	return obs
 }
 
+func (state *invocationState) checkedObservations() []adjudication.CheckedObservation {
+	obs := make([]adjudication.CheckedObservation, len(state.slots))
+	for i, slot := range state.slots {
+		obs[i] = adjudication.CheckedObservation{Source: slot.sourceFacts(), Result: slot.checkedResult}
+	}
+	return obs
+}
+
 // Store only the final method judgment/relation in its owning slot. Source
 // identities and responses are not retained in a parallel verdict array.
 func (state *invocationState) recordVerdicts(verdicts []adjudication.SourceVerdict) {
@@ -160,12 +169,12 @@ func (a *Aggregator) admitSlot(state *invocationState, i int) {
 		state.sourceCapture.Drop()
 		slot := &state.slots[i]
 		method := slot.Response.Answer.Interpretation
-		eligible := slot.Response.Answer.Kind == rpc.AnswerResult
+		eligible := slot.Response.Answer.Kind == rpc.AnswerResult || state.callResolver != nil && slot.Response.Answer.Kind == rpc.AnswerProtocolError
 		if eligible && slot.Response.Exchange.Cause == nil && method.State == rpc.InterpretationUnassessed && method.Cause == nil {
 			state.recordAdmissionFault(i, pool.ProcessingWaitCanceled(gateErr))
 		}
 		state.slots[i].complete = true
-		if state.processorRoute != nil || state.callResolver != nil {
+		if state.processorRoute != nil || state.callResolver != nil || state.checkedResolver != nil {
 			state.slots[i].compactResponse()
 		}
 		return
@@ -192,27 +201,30 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, scope *a
 		if adjudication.SourceCause(slot.sourceFacts(), state.callResolver != nil) != nil {
 			slot.result = adjudication.CanonicalResult{}
 			slot.callResult = nil
+			slot.checkedResult = nil
 			slot.extensions = adjudication.ExtensionSample{}
 		}
-		if state.processorRoute != nil || state.callResolver != nil {
+		if state.processorRoute != nil || state.callResolver != nil || state.checkedResolver != nil {
 			slot.compactResponse()
 		}
 	}()
-	if state.callResolver == nil && (slot.Response.Err() != nil || slot.Response.Answer.Result == nil) {
+	if slot.Response.CandidateErr(state.callResolver != nil) != nil {
 		return
 	}
-	var value jsonsafe.Value
+	var candidate []byte
 	if slot.Response.Answer.Kind == rpc.AnswerResult {
-		var err error
-		value, err = jsonsafe.Parse(slot.Response.Answer.Result)
-		if err != nil {
-			slot.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationRejected, Cause: fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)}
-			return
-		}
+		candidate = slot.Response.Answer.Result
+	} else if state.callResolver != nil {
+		candidate, _ = slot.Response.Candidate(true)
+	}
+	value, err := jsonsafe.Parse(candidate)
+	if err != nil {
+		slot.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationRejected, Cause: fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)}
+		return
 	}
 	var savedCall adjudication.CallObservation
 	if state.callResolver != nil {
-		savedCall = state.callResolver.ProcessCall(ObservationFromEmission(slot.Emission))
+		savedCall = state.callResolver.ProcessCallChecked(ObservationFromEmission(slot.Emission), value)
 		if savedCall.Result == nil {
 			slot.Response.Answer.Interpretation = savedCall.Source.Answer.Interpretation
 			if slot.Response.Answer.Interpretation.State == rpc.InterpretationInternalFailure {
@@ -227,7 +239,7 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, scope *a
 		slot.callResult = savedCall.Result
 	}
 	if state.processorRoute != nil {
-		result, err := state.processorRoute(state.ctx, state.admissionRequest, slot.Response.Answer.Result, a.sameSourceCaller(state, i, scope))
+		result, err := state.processorRoute(state.ctx, state.admissionRequest, value, a.sameSourceCaller(state, i, scope))
 		switch {
 		case errors.Is(err, rpc.ErrInvalidCanonicalResult), err != nil && !result.IsZero(), err == nil && result.IsZero():
 			if !errors.Is(err, rpc.ErrInvalidCanonicalResult) {
@@ -242,21 +254,32 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, scope *a
 		}
 		slot.result = result
 	}
+	if state.checkedResolver != nil {
+		processed := state.checkedResolver.ProcessChecked(ObservationFromEmission(slot.Emission), value)
+		if processed.Result == nil {
+			slot.Response.Answer.Interpretation = processed.Source.Answer.Interpretation
+			if processed.Source.Answer.Interpretation.State == rpc.InterpretationInternalFailure {
+				state.internalFault = errors.Join(state.internalFault, processed.Source.Answer.Interpretation.Cause)
+			}
+			return
+		}
+		slot.checkedResult = processed.Result
+	}
 
 	if state.plan != nil && state.plan.Bind != nil && state.reference != nil && slot.Response.Answer.Kind == rpc.AnswerResult {
-		if err := state.plan.Bind(state.ctx, state.admissionRequest, state.reference, slot.Response.Answer.Result, a.sameSourceCaller(state, i, scope)); err != nil {
+		if err := state.plan.Bind(state.ctx, state.admissionRequest, state.reference, value, a.sameSourceCaller(state, i, scope)); err != nil {
 			state.recordAdmissionFault(i, err, scope)
 			return
 		}
 	}
-	if state.processorRoute != nil || state.callResolver != nil {
+	if state.processorRoute != nil || state.callResolver != nil || state.checkedResolver != nil {
 		// The processor and any same-source binding have both completed.
 		slot.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationValidated}
 	}
 	if slot.Response.Answer.Kind == rpc.AnswerResult && response.HasResult(state.preparedMethod) {
 		// Raw custom resolvers perform method judgment later. Establish the
 		// generated official-shape precondition before walking their unknowns.
-		if state.processorRoute == nil && state.callResolver == nil {
+		if state.processorRoute == nil && state.callResolver == nil && state.checkedResolver == nil {
 			if err := response.ValidateResult(state.preparedMethod, value); err != nil {
 				state.recordAdmissionFault(i, fmt.Errorf("%w: official response: %v", rpc.ErrMalformedResponse, err), scope)
 				return
@@ -318,6 +341,8 @@ func (state *invocationState) canStop() bool {
 	var err error
 	if state.callResolver != nil {
 		decision, err = state.callResolver.EvaluateCall(state.snap, state.callObservations())
+	} else if state.checkedResolver != nil {
+		decision, err = state.checkedResolver.EvaluateChecked(state.snap, state.checkedObservations())
 	} else {
 		evaluator, ok := state.canonicalResolver.(adjudication.CanonicalEvaluator)
 		if !ok {

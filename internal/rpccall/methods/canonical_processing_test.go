@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -28,7 +29,7 @@ func processingSpec(method string, mutate func(*MethodSpec)) MethodSpec {
 }
 
 func TestCompilePlanProcessorRequiresStrictCanonicalBytes(t *testing.T) {
-	processor := func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	processor := func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 		return adjudication.CanonicalResult{}, nil
 	}
 	cases := []struct {
@@ -67,9 +68,9 @@ func TestCompilePlanCanonicalContractHasIndependentNormalize(t *testing.T) {
 			normalizeCalls++
 			return string(raw), nil
 		}
-		s.ProcessCanonical = func(_ context.Context, _ rpc.Request, raw json.RawMessage, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+		s.ProcessCanonical = func(_ context.Context, _ rpc.Request, view jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 			calls++
-			return adjudication.NewCanonicalResult(raw, nil)
+			return adjudication.NewCanonicalResult(view.Raw(), nil)
 		}
 	})
 	plan, err := CompilePlan(spec)
@@ -83,7 +84,7 @@ func TestCompilePlanCanonicalContractHasIndependentNormalize(t *testing.T) {
 	if key, err := plan.Normalize(raw); err != nil || key != string(raw) || calls != 0 {
 		t.Fatalf("standalone normalization = %q, %v; processing calls %d", key, err, calls)
 	}
-	result, err := plan.Canonical.Process(context.Background(), rpc.Request{Method: plan.Method}, raw, nil)
+	result, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: plan.Method}, raw, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

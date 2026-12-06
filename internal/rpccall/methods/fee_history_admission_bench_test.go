@@ -21,7 +21,7 @@ func BenchmarkFeeHistoryCanonicalProcessing(b *testing.B) {
 			b.SetBytes(int64(len(value)))
 			b.ResetTimer()
 			for range b.N {
-				if _, err := processFeeHistory(ctx, req, value, nil); err != nil {
+				if _, err := processCanonicalRawForTest(ctx, processFeeHistory, req, value, nil); err != nil {
 					b.Fatal(err)
 				}
 			}

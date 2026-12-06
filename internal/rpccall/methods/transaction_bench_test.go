@@ -65,7 +65,7 @@ func BenchmarkTransactionByHashProcess(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := processTransactionByHash(context.Background(), request, raw, nil); err != nil {
+		if _, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, raw, nil); err != nil {
 			b.Fatal(err)
 		}
 	}

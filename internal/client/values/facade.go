@@ -5,22 +5,14 @@
 package values
 
 import (
-	"bytes"
 	"encoding/json"
 	"strconv"
 
 	"github.com/codermaybe/ethguard/ethapi"
 	logobject "github.com/codermaybe/ethguard/internal/ethobject/log"
 	syncingobject "github.com/codermaybe/ethguard/internal/ethobject/syncing"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 )
-
-// jsonNull reports whether the raw value is JSON null (whitespace tolerated).
-// A method answer that is null is a shape question, not a decode default:
-// decoders that own a null rule must see through surrounding whitespace, or a
-// padded null would slip past the check and take the zero-value path.
-func jsonNull(raw json.RawMessage) bool {
-	return string(bytes.TrimSpace(raw)) == "null"
-}
 
 // DecodeAccessListResult returns the official generated object with optional
 // field presence intact, rather than a second handwritten business structure.
@@ -45,24 +37,28 @@ func DecodeFeeHistory(raw json.RawMessage) (*ethapi.FeeHistoryResult, error) {
 // DecodeGasEstimate shapes the selected eth_estimateGas quantity. It does not
 // establish a cross-source agreement guarantee.
 func DecodeGasEstimate(raw json.RawMessage) (uint64, error) {
-	if jsonNull(raw) {
-		return 0, wrapMalformed("decode gas estimate: JSON null", nil)
-	}
-	gas, err := ethapi.NewQuantity64(raw)
+	gas, err := ethapi.NewEstimateGasResult(raw)
 	if err != nil {
 		return 0, wrapMalformed("decode gas estimate", err)
 	}
-	value, _ := strconv.ParseUint(string(gas)[2:], 16, 64)
+	value, err := strconv.ParseUint(string(gas)[2:], 16, 64)
+	if err != nil {
+		return 0, wrapMalformed("decode gas estimate", err)
+	}
 	return value, nil
 }
 
 // DecodeLogs checks raw provider logs, including complete mined-log fields and
 // strict official field spelling. Successful queries use DecodeLogsAdmitted instead.
 func DecodeLogs(raw json.RawMessage) ([]ethapi.Log, error) {
-	if jsonNull(raw) {
+	view, err := jsonsafe.Parse(raw)
+	if err != nil {
+		return nil, wrapMalformed("decode logs", err)
+	}
+	if view.Kind() == 'n' {
 		return nil, wrapMalformed("log array is JSON null", nil)
 	}
-	logs, err := logobject.Decode(raw)
+	logs, err := logobject.DecodeChecked(view)
 	if err != nil {
 		return nil, wrapMalformed("decode logs", err)
 	}
@@ -73,9 +69,6 @@ func DecodeLogs(raw json.RawMessage) ([]ethapi.Log, error) {
 // object owner already checked mined completeness and timestamps.
 // Encoding does not inherit the original response's JSON safety budget.
 func DecodeLogsAdmitted(raw json.RawMessage) ([]ethapi.Log, error) {
-	if jsonNull(raw) {
-		return nil, wrapMalformed("log array is JSON null", nil)
-	}
 	value, err := ethapi.NewGetLogsResult(raw)
 	if err != nil {
 		return nil, wrapMalformed("decode logs", err)

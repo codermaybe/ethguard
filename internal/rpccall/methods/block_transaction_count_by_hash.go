@@ -2,7 +2,6 @@ package methods
 
 import (
 	"encoding/json"
-	"github.com/codermaybe/ethguard/ethapi"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 )
@@ -17,13 +16,14 @@ const MethodGetBlockTransactionCountByHash = "eth_getBlockTransactionCountByHash
 // correction applies to this method.
 func blockTransactionCountByHashSpec() MethodSpec {
 	return MethodSpec{
-		Method:      MethodGetBlockTransactionCountByHash,
-		Workload:    adjudication.WorkloadSmall,
-		Resolver:    ResolverStrict,
-		Normalize:   normalizeTransactionCount,
-		Encode:      encodeTransactionCount,
-		KeySource:   adjudication.RuleKeyNormalizer,
-		CompareKind: adjudication.RuleCompareQuantity,
+		Method:         MethodGetBlockTransactionCountByHash,
+		Workload:       adjudication.WorkloadSmall,
+		Resolver:       ResolverStrict,
+		ProcessChecked: standardNullableQuantityProcessing(MethodGetBlockTransactionCountByHash, true),
+		Normalize:      normalizeTransactionCount,
+		Encode:         encodeTransactionCount,
+		KeySource:      adjudication.RuleKeyNormalizer,
+		CompareKind:    adjudication.RuleCompareQuantity,
 	}
 }
 
@@ -38,9 +38,9 @@ func blockTransactionCountByHashDescriptor() MethodDescriptor {
 // resolution can preserve it for the typed boundary, while applying the
 // canonical wire quantity grammar to actual counts.
 func normalizeTransactionCount(value json.RawMessage) (string, error) {
-	return standardNullableQuantityResult(ethapi.NewGetBlockTransactionCountByHashResult, true)(value)
+	return standardNullableQuantityResult(MethodGetBlockTransactionCountByHash, true)(value)
 }
 
 func encodeTransactionCount(value json.RawMessage) (json.RawMessage, error) {
-	return standardNullableQuantityEncoding(ethapi.NewGetBlockTransactionCountByHashResult, true)(value)
+	return standardNullableQuantityEncoding(MethodGetBlockTransactionCountByHash, true)(value)
 }

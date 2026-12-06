@@ -1,7 +1,6 @@
 package methods
 
 import (
-	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 )
 
@@ -15,15 +14,16 @@ const MethodGetCode = "eth_getCode"
 // correction applies to this method.
 func getCodeSpec() MethodSpec {
 	return MethodSpec{
-		Method:      MethodGetCode,
-		Workload:    adjudication.WorkloadDynamic,
-		Resolver:    ResolverStrict,
-		Normalize:   standardDataResult(ethapi.NewGetCodeResult, 0),
-		Encode:      standardDataEncoding(ethapi.NewGetCodeResult, 0),
-		KeySource:   adjudication.RuleKeyCanonicalBytes,
-		CompareKind: adjudication.RuleCompareMethodSpecific,
-		Reference:   ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true},
-		Pending:     PendingSpec{Mode: PendingObserve, Pos: 1},
+		Method:         MethodGetCode,
+		Workload:       adjudication.WorkloadDynamic,
+		Resolver:       ResolverStrict,
+		ProcessChecked: standardDataProcessing(MethodGetCode, 0),
+		Normalize:      standardDataResult(MethodGetCode, 0),
+		Encode:         standardDataEncoding(MethodGetCode, 0),
+		KeySource:      adjudication.RuleKeyCanonicalBytes,
+		CompareKind:    adjudication.RuleCompareMethodSpecific,
+		Reference:      ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true},
+		Pending:        PendingSpec{Mode: PendingObserve, Pos: 1},
 	}
 }
 

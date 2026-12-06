@@ -399,7 +399,11 @@ func BenchmarkBlockReceiptsCanonicalMicro(b *testing.B) {
 					b.ResetTimer()
 					for range b.N {
 
-						if _, err := plan.Canonical.Process(context.Background(), req, raw, nil); err != nil {
+						view, err := jsonsafe.Parse(raw)
+						if err != nil {
+							b.Fatal(err)
+						}
+						if _, err := plan.Canonical.Process(context.Background(), req, view, nil); err != nil {
 							b.Fatal(err)
 						}
 

@@ -64,6 +64,8 @@ receipt 已采用官方形态与保护闭环：`from`／`effectiveGasPrice` 必�
 
 标量与 JSON 原语由 internal/rpcschema/codec 维护；对象规则与请求绑定统一位于 internal/ethobject，具体形态校验与投影由生成的 internal/rpcschema/response 提供，公开模型来自 ethapi。算法输入视图不能冒充第二份官方模型。不要在文档再维护一份可独立漂移的字段清单。
 
+公开 raw 解码和订阅原始事件先检查完整 JSON，再判断 null／NotFound 或空集合；非法外围空白及超限空白包围的 null 不能提前返回。raw 交易复用对象 owner 的完整声明与包含上下文检查；内部 `*Admitted` 投影仅供对应已成功准入的 `Decision.Value`，不重跑签名载荷计算，但仍检查最终字节安全与公开形态。统一阶段与信任边界由[JSON 执行合同](codebase-topology.md#json-阶段与信任边界)维护。
+
 ## 5. 代表源和证据
 
 代表源是获胜簇中本次捕获成员顺序的第一个来源，不按到达先后或 source ID 排序。对已规范编码的方法，它决定审计锚点，不决定 Value 拼写。

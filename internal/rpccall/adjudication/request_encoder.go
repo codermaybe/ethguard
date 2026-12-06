@@ -9,8 +9,8 @@ import (
 	"reflect"
 	"sort"
 	"strconv"
-	"unicode/utf8"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -42,6 +42,7 @@ func FreezeParamsBoundedWithScope(params []any, limits RequestLimits, scope *Pro
 	if err := checkRawParams(snapshot, limits); err != nil {
 		return nil, nil, err
 	}
+	snapshot = snapshot[:len(snapshot):len(snapshot)]
 	// A bounded top-level syntax scan finds views without unmarshaling/copying
 	// the values or invoking a custom marshaler a second time.
 	spans := requestArraySpans(snapshot)
@@ -79,29 +80,8 @@ func (e *boundedRequestEncoder) raw(raw []byte, limit, depth int) ([]byte, error
 	if err := checkRawRequest(raw, limits, depth); err != nil {
 		return nil, err
 	}
-	if !json.Valid(raw) {
-		return nil, fmt.Errorf("invalid Marshaler JSON: %w", rpc.ErrInvalidRequest)
-	}
-	growth := 0
-	for i := 0; i < len(raw); i++ {
-		switch raw[i] {
-		case '<', '>', '&':
-			if growth > limit-5 {
-				return nil, requestLimitError()
-			}
-			growth += 5
-		default:
-			if raw[i] >= utf8.RuneSelf {
-				r, size := utf8.DecodeRune(raw[i:])
-				if r == '\u2028' || r == '\u2029' {
-					growth += 3
-				}
-				i += size - 1
-			}
-		}
-		if growth > limit-len(raw) {
-			return nil, requestLimitError()
-		}
+	if _, ok := requestRawSize(raw, uint64(limit)); !ok {
+		return nil, requestLimitError()
 	}
 	return json.Marshal(json.RawMessage(raw))
 }
@@ -606,7 +586,13 @@ func checkRawParams(snapshot []byte, limits RequestLimits) error {
 	if len(snapshot) < 2 {
 		return fmt.Errorf("invalid request snapshot: %w", rpc.ErrInvalidRequest)
 	}
-	return checkRawRequest(snapshot[1:len(snapshot)-1], limits, 0)
+	if err := checkRawRequest(snapshot[1:len(snapshot)-1], limits, 0); err != nil {
+		return err
+	}
+	if err := jsonsafe.ValidateParams(snapshot); err != nil {
+		return fmt.Errorf("invalid request snapshot: %w: %w", rpc.ErrInvalidRequest, err)
+	}
+	return nil
 }
 
 func (e *boundedRequestEncoder) checkValue(v reflect.Value, remaining, depth int) error {

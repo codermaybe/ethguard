@@ -48,7 +48,7 @@ func TestReceiptProcessingEntrySuccessCarriesNilEvidence(t *testing.T) {
 		t.Fatalf("sample carries no transactionHash: %v", err)
 	}
 	req := rpc.Request{Method: MethodGetTransactionReceipt, Params: []any{fields.TransactionHash}}
-	result, err := processReceipt(context.Background(), req, raw, nil)
+	result, err := processCanonicalRawForTest(context.Background(), processReceipt, req, raw, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestReceiptProcessingEntrySuccessCarriesNilEvidence(t *testing.T) {
 	}
 	// A second spelling of the same source processes to the identical bytes.
 	reordered := reorderReceipt(t, raw)
-	again, err := processReceipt(context.Background(), req, reordered, nil)
+	again, err := processCanonicalRawForTest(context.Background(), processReceipt, req, reordered, nil)
 	if err != nil || !jsonEqual(again.Value(), want) {
 		t.Fatalf("reordered spelling = %s, %v", again.Value(), err)
 	}
@@ -74,7 +74,7 @@ func TestReceiptProcessingEntrySuccessCarriesNilEvidence(t *testing.T) {
 
 func TestReceiptProcessingEntryNullIsCanonicalNull(t *testing.T) {
 	req := rpc.Request{Method: MethodGetTransactionReceipt, Params: []any{"0x" + strings.Repeat("11", 32)}}
-	result, err := processReceipt(context.Background(), req, json.RawMessage(`null`), nil)
+	result, err := processCanonicalRawForTest(context.Background(), processReceipt, req, json.RawMessage(`null`), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestReceiptProcessingEntryFailuresReturnZeroResultAndUnchangedErrors(t *tes
 	}
 	for _, item := range cases {
 		t.Run(item.name, func(t *testing.T) {
-			result, err := processReceipt(context.Background(), item.req, item.raw, nil)
+			result, err := processCanonicalRawForTest(context.Background(), processReceipt, item.req, item.raw, nil)
 			if result.Value() != nil || result.Evidence() != nil {
 				t.Fatalf("failure returned a result: value=%s evidence=%s", result.Value(), result.Evidence())
 			}
@@ -143,7 +143,7 @@ func TestReceiptProcessingEntryFailuresReturnZeroResultAndUnchangedErrors(t *tes
 	}
 	t.Run("shape-before-binding", func(t *testing.T) {
 		req := rpc.Request{Method: MethodGetTransactionReceipt, Params: []any{otherHash}}
-		result, err := processReceipt(context.Background(), req, deleteReceiptField(t, raw, "logs"), nil)
+		result, err := processCanonicalRawForTest(context.Background(), processReceipt, req, deleteReceiptField(t, raw, "logs"), nil)
 		if result.Value() != nil || err == nil || !errors.Is(err, rpc.ErrMalformedResponse) {
 			t.Fatalf("err = %v", err)
 		}

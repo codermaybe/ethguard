@@ -1,7 +1,6 @@
 package methods
 
 import (
-	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 )
 
@@ -14,12 +13,13 @@ const MethodGasPrice = "eth_gasPrice"
 // internally. No whole-key compatibility correction applies to this method.
 func gasPriceSpec() MethodSpec {
 	return MethodSpec{
-		Method:      MethodGasPrice,
-		Workload:    adjudication.WorkloadSmall,
-		Resolver:    ResolverMedian,
-		Normalize:   standardQuantityResult(ethapi.NewGasPriceResult),
-		Encode:      standardQuantityEncoding(ethapi.NewGasPriceResult),
-		CompareKind: adjudication.RuleCompareQuantity,
+		Method:         MethodGasPrice,
+		Workload:       adjudication.WorkloadSmall,
+		Resolver:       ResolverMedian,
+		ProcessChecked: standardQuantityProcessing(MethodGasPrice),
+		Normalize:      standardQuantityResult(MethodGasPrice),
+		Encode:         standardQuantityEncoding(MethodGasPrice),
+		CompareKind:    adjudication.RuleCompareQuantity,
 	}
 }
 

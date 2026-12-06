@@ -1,7 +1,6 @@
 package methods
 
 import (
-	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 )
 
@@ -16,15 +15,16 @@ const MethodGetTransactionCount = "eth_getTransactionCount"
 // whole-key compatibility correction applies to this method.
 func getTransactionCountSpec() MethodSpec {
 	return MethodSpec{
-		Method:      MethodGetTransactionCount,
-		Workload:    adjudication.WorkloadSmall,
-		Resolver:    ResolverStrict,
-		Normalize:   standardQuantityResult(ethapi.NewGetTransactionCountResult),
-		Encode:      standardQuantityEncoding(ethapi.NewGetTransactionCountResult),
-		KeySource:   adjudication.RuleKeyCanonicalBytes,
-		CompareKind: adjudication.RuleCompareQuantity,
-		Reference:   ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true},
-		Pending:     PendingSpec{Mode: PendingObserve, Pos: 1},
+		Method:         MethodGetTransactionCount,
+		Workload:       adjudication.WorkloadSmall,
+		Resolver:       ResolverStrict,
+		ProcessChecked: standardQuantityProcessing(MethodGetTransactionCount),
+		Normalize:      standardQuantityResult(MethodGetTransactionCount),
+		Encode:         standardQuantityEncoding(MethodGetTransactionCount),
+		KeySource:      adjudication.RuleKeyCanonicalBytes,
+		CompareKind:    adjudication.RuleCompareQuantity,
+		Reference:      ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true},
+		Pending:        PendingSpec{Mode: PendingObserve, Pos: 1},
 	}
 }
 

@@ -69,7 +69,7 @@ func TestTransactionMethodsAcceptOfficialPayloadTypes(t *testing.T) {
 				}
 				covered[fields.Type] = true
 				request := rpc.Request{Method: MethodGetTransactionByHash, Params: []any{fields.Hash}}
-				if _, err := processTransactionByHash(context.Background(), request, vector.Result, nil); err != nil {
+				if _, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, vector.Result, nil); err != nil {
 					t.Fatalf("official by-hash type %s rejected: %v", fields.Type, err)
 				}
 				byHash, err := normalizeTransactionByHash(vector.Result)
@@ -77,7 +77,7 @@ func TestTransactionMethodsAcceptOfficialPayloadTypes(t *testing.T) {
 					t.Fatal(err)
 				}
 				request = rpc.Request{Method: MethodGetTransactionByBlockHashAndIndex, Params: []any{fields.BlockHash, fields.Index}}
-				if _, err := processTransactionInBlock(context.Background(), request, vector.Result, nil); err != nil {
+				if _, err := processCanonicalRawForTest(context.Background(), processTransactionInBlock, request, vector.Result, nil); err != nil {
 					t.Fatalf("official block/index type %s rejected: %v", fields.Type, err)
 				}
 				byBlock, err := normalizeTransactionInBlock(vector.Result)
@@ -105,7 +105,7 @@ func TestTransactionPendingContextIsAnEntireConsistentState(t *testing.T) {
 		pending = injectField(t, pending, field, `null`)
 	}
 	request := rpc.Request{Method: MethodGetTransactionByHash, Params: []any{txHash(t, raw)}}
-	if _, err := processTransactionByHash(context.Background(), request, pending, nil); err != nil {
+	if _, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, pending, nil); err != nil {
 		t.Fatalf("pending admission = %v", err)
 	}
 	key, err := normalizeTransactionByHash(pending)
@@ -123,12 +123,12 @@ func TestTransactionPendingContextIsAnEntireConsistentState(t *testing.T) {
 		if field == "blockTimestamp" {
 			continue
 		}
-		if _, err := processTransactionByHash(context.Background(), request, deleteField(t, pending, field), nil); !errors.Is(err, rpc.ErrMalformedResponse) {
+		if _, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, deleteField(t, pending, field), nil); !errors.Is(err, rpc.ErrMalformedResponse) {
 			t.Fatalf("missing pending %s admission = %v", field, err)
 		}
 	}
 	mixed := injectField(t, raw, "blockHash", `null`)
-	if _, err := processTransactionByHash(context.Background(), request, mixed, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
+	if _, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, mixed, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("mixed inclusion state admission = %v", err)
 	}
 	var mined struct {
@@ -142,10 +142,10 @@ func TestTransactionPendingContextIsAnEntireConsistentState(t *testing.T) {
 	if _, err := normalizeTransactionInBlock(pending); !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("pending transaction contributed a block/index comparison key: %v", err)
 	}
-	if _, err := processTransactionInBlock(context.Background(), byBlock, pending, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
+	if _, err := processCanonicalRawForTest(context.Background(), processTransactionInBlock, byBlock, pending, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("pending transaction accepted by block/index: %v", err)
 	}
-	if _, err := processTransactionInBlock(context.Background(), byBlock, legalAddressVariant(t, raw), nil); err != nil {
+	if _, err := processCanonicalRawForTest(context.Background(), processTransactionInBlock, byBlock, legalAddressVariant(t, raw), nil); err != nil {
 		t.Fatalf("mined case compatibility rejected by block/index: %v", err)
 	}
 }

@@ -48,7 +48,7 @@ func TestBlockReceiptsProcessingDelivery(t *testing.T) {
 		}
 
 		if spec.ProcessCanonical != nil {
-			result, err := spec.ProcessCanonical(context.Background(), req, raw, nil)
+			result, err := processCanonicalRawForTest(context.Background(), spec.ProcessCanonical, req, raw, nil)
 			if err != nil || !bytes.Equal(result.Value(), want) || result.Evidence() != nil {
 				t.Fatalf("processed = %s, evidence=%s: %v; want %s", result.Value(), result.Evidence(), err, want)
 			}
@@ -66,7 +66,7 @@ func TestBlockReceiptsProcessingFailures(t *testing.T) {
 	} {
 
 		if spec.ProcessCanonical != nil {
-			result, err := spec.ProcessCanonical(context.Background(), req, raw, nil)
+			result, err := processCanonicalRawForTest(context.Background(), spec.ProcessCanonical, req, raw, nil)
 			if !errors.Is(err, rpc.ErrMalformedResponse) || result.Value() != nil || result.Evidence() != nil {
 				t.Fatalf("processed failure = %+v, %v", result, err)
 			}

@@ -33,58 +33,24 @@ type RequestLimits struct {
 	MaxDependencies uint64
 }
 
-// FreezeParams performs the one controlled serialization of an executable
-// request's parameters. Each element is marshaled exactly once — custom
-// MarshalJSON implementations run here and nowhere else — and the frozen
-// bytes travel both to the wire and into the prepared-request record, so a
-// nondeterministic marshaler cannot produce two different facts.
-//
-// It returns the executable parameter list (read-only raw JSON views) and
-// their single owned array snapshot for the record. Both views are immutable
-// until delivery; neither owns a second retained copy of the parameter bytes.
-// Nil parameters stay nil in both results, matching a wire request without a
-// params member. A serialization failure is an argument error: the caller
-// fails the operation before any
-// fan-out and must not fall back to the unfrozen values.
+// FreezeParams performs the same controlled serialization in both memory modes.
+// User callbacks run once, the complete snapshot passes the shared safety domain
+// before semantic use, and raw wire views borrow that one owned snapshot.
+// Nil parameters remain nil, distinct from an explicitly empty array.
 func FreezeParams(params []any) ([]any, json.RawMessage, error) {
-	if params == nil {
-		return nil, nil, nil
-	}
-	// Brackets and separators are charged before any byte arithmetic.
-	maximum := int(^uint(0) >> 1)
-	if len(params) > maximum-2 {
-		return nil, nil, fmt.Errorf("rpc: parameter snapshot is too large: %w", rpc.ErrInvalidRequest)
-	}
-	encoded := make([]json.RawMessage, len(params))
-	size := 2 + max(0, len(params)-1)
-	for i, element := range params {
-		raw, err := json.Marshal(element)
-		if err != nil {
-			return nil, nil, fmt.Errorf("rpc: encode parameter %d: %v: %w", i, err, rpc.ErrInvalidRequest)
-		}
-		if len(raw) > maximum-size {
-			return nil, nil, fmt.Errorf("rpc: parameter snapshot is too large: %w", rpc.ErrInvalidRequest)
-		}
-		encoded[i] = raw
-		size += len(raw)
-	}
-	// Each marshaled element overlaps the exact-sized snapshot only while
-	// joining. Release those slices here; the wire list borrows the snapshot.
-	snapshot := make(json.RawMessage, size)
-	snapshot[0], snapshot[size-1] = '[', ']'
-	frozen := make([]any, len(params))
-	offset := 1
-	for i, raw := range encoded {
-		if i > 0 {
-			snapshot[offset] = ','
-			offset++
-		}
-		end := offset + copy(snapshot[offset:], raw)
-		frozen[i] = snapshot[offset:end:end]
-		encoded[i] = nil
-		offset = end
-	}
-	return frozen, snapshot, nil
+	return FreezeParamsWithScope(params, nil)
+}
+
+// FreezeParamsWithScope applies the JSON safety ceilings without a reserved
+// workset, releasing the processing permit around arbitrary user callbacks.
+func FreezeParamsWithScope(params []any, scope *ProcessingScope) ([]any, json.RawMessage, error) {
+	return FreezeParamsBoundedWithScope(params, RequestLimits{
+		MaxBytes: jsonsafe.MaxBodyBytes,
+		// The resource preflight also counts object names; jsonsafe counts only
+		// values. Its complete-document validation remains authoritative.
+		MaxItems: 2 * jsonsafe.MaxValues,
+		MaxDepth: jsonsafe.MaxNestingDepth,
+	}, scope)
 }
 
 func (l RequestLimits) Validate() error {
@@ -155,17 +121,20 @@ func (s *requestInputScan) visit(v reflect.Value, depth int) error {
 	if depth > s.limits.MaxDepth {
 		return requestLimitError()
 	}
+	// Interface slots carry Go representation, not another JSON value or
+	// application nesting level. Normalize them before charging either limit.
+	for v.IsValid() && v.Kind() == reflect.Interface {
+		if v.IsNil() {
+			v = reflect.Value{}
+			break
+		}
+		v = v.Elem()
+	}
 	if err := s.addItems(1); err != nil {
 		return err
 	}
 	if !v.IsValid() {
 		return s.addBytes(4)
-	}
-	if v.Kind() == reflect.Interface {
-		if v.IsNil() {
-			return s.addBytes(4)
-		}
-		return s.visit(v.Elem(), depth+1)
 	}
 	if v.Kind() == reflect.Pointer && v.IsNil() {
 		return s.addBytes(4)
@@ -183,7 +152,11 @@ func (s *requestInputScan) visit(v reflect.Value, depth int) error {
 		if err := checkRawRequest(raw, s.limits, depth); err != nil {
 			return err
 		}
-		return s.addBytes(uint64(len(raw)) * 6)
+		size, ok := requestRawSize(raw, uint64(s.limits.MaxBytes)-s.facts.InputBytes)
+		if !ok {
+			return requestLimitError()
+		}
+		return s.addBytes(size)
 	}
 	if !nativeJSONType(v.Type()) && (v.Type().Implements(requestMarshalerType) || v.Type().Implements(requestTextType) || v.CanAddr() && (v.Addr().Type().Implements(requestMarshalerType) || v.Addr().Type().Implements(requestTextType))) {
 		s.facts.Opaque = true
@@ -347,6 +320,36 @@ func requestStringSize(value string, remaining uint64) (uint64, bool) {
 		n += width
 	}
 	return n, true
+}
+
+// Raw JSON is already quoted and escaped. Account only for HTML and line
+// separator expansion that encoding/json adds while compacting its product;
+// charging every byte six times rejects safe ASCII snapshots unnecessarily.
+func requestRawSize(raw []byte, remaining uint64) (uint64, bool) {
+	size := uint64(len(raw))
+	if size > remaining {
+		return 0, false
+	}
+	for i := 0; i < len(raw); i++ {
+		growth := uint64(0)
+		switch raw[i] {
+		case '<', '>', '&':
+			growth = 5
+		default:
+			if raw[i] >= utf8.RuneSelf {
+				r, width := utf8.DecodeRune(raw[i:])
+				if r == '\u2028' || r == '\u2029' {
+					growth = 3
+				}
+				i += width - 1
+			}
+		}
+		if growth > remaining-size {
+			return 0, false
+		}
+		size += growth
+	}
+	return size, true
 }
 
 // checkRawRequest bounds a marshaler product before a JSON decoder/compactor

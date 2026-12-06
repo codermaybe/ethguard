@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/codermaybe/ethguard/internal/ethobject/feehistory"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -48,12 +49,12 @@ func feeHistoryDescriptor() MethodDescriptor {
 	}
 }
 
-func processFeeHistory(_ context.Context, req rpc.Request, value json.RawMessage, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+func processFeeHistory(_ context.Context, req rpc.Request, value jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 	if err := validateFeeHistoryRequest(req); err != nil {
 		return adjudication.CanonicalResult{}, fmt.Errorf("%w: %v", rpc.ErrInvalidRequest, err)
 	}
 	percentiles, _ := requestPercentiles(req.Params[2])
-	canonical, err := feehistory.PrepareResponse(req, value, len(percentiles))
+	canonical, err := feehistory.PrepareResponseChecked(req, value, len(percentiles))
 	if err != nil {
 		return adjudication.CanonicalResult{}, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
 	}

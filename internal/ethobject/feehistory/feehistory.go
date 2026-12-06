@@ -24,10 +24,18 @@ import (
 // and ratios pass the project ratio gate. Bare errors; callers add their own
 // stage prefix.
 func parseFeeHistory(value json.RawMessage) (*ethapi.FeeHistoryResult, error) {
-	fields, err := feeHistoryFields(value)
+	view, err := jsonsafe.Parse(value)
+	if err != nil {
+		return nil, fmt.Errorf("malformed response: %w", err)
+	}
+	fields, err := feeHistoryFields(view)
 	if err != nil {
 		return nil, err
 	}
+	return parseFeeHistoryChecked(view, fields)
+}
+
+func parseFeeHistoryChecked(view jsonsafe.Value, fields map[string]jsonsafe.Value) (*ethapi.FeeHistoryResult, error) {
 	gasLength, err := optionalArrayLen(fields["gasUsedRatio"])
 	if err != nil {
 		return nil, fmt.Errorf("gasUsedRatio: %w", err)
@@ -77,10 +85,6 @@ func parseFeeHistory(value json.RawMessage) (*ethapi.FeeHistoryResult, error) {
 			return nil, err
 		}
 	}
-	view, err := jsonsafe.Parse(value)
-	if err != nil {
-		return nil, err
-	}
 	projected, err := response.ProjectResult("eth_feeHistory", view)
 	if err != nil {
 		return nil, fmt.Errorf("feeHistory: %w", err)
@@ -112,13 +116,9 @@ func parseFeeHistory(value json.RawMessage) (*ethapi.FeeHistoryResult, error) {
 
 // feeHistoryFields borrows only exact official members for early dimension
 // checks. No provider alias can change the array that those checks examine.
-func feeHistoryFields(raw json.RawMessage) (map[string]jsonsafe.Value, error) {
-	value, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return nil, fmt.Errorf("malformed response: %w", err)
-	}
+func feeHistoryFields(value jsonsafe.Value) (map[string]jsonsafe.Value, error) {
 	fields := make(map[string]jsonsafe.Value, 6)
-	err = value.Members(func(name string, field jsonsafe.Value) error {
+	err := value.Members(func(name string, field jsonsafe.Value) error {
 		for _, known := range []string{"oldestBlock", "baseFeePerGas", "gasUsedRatio", "reward", "baseFeePerBlobGas", "blobGasUsedRatio"} {
 			if name == known {
 				if known != "oldestBlock" && field.Kind() != '[' {

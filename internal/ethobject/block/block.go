@@ -66,28 +66,21 @@ func (b *FullBlock) UncleEvidence() json.RawMessage {
 // This delivery step is separate from admission: methods that only consume
 // evidence do not pay for it or acquire an additional failure stage.
 func (b *FullBlock) Transactions() (protocol.Transactions, error) {
-	rows, err := transactionArray(b.canonical)
+	value, err := ethapi.NewBlock(b.canonical)
 	if err != nil {
 		return nil, err
 	}
-	txs := make(protocol.Transactions, 0)
-	if rows.Kind() == 0 {
-		return txs, nil
+	rows := value.Transactions.FullTransactions
+	if rows == nil {
+		return protocol.Transactions{}, nil
 	}
-	err = rows.Elements(func(_ int, row jsonsafe.Value) error {
-		value, err := ethapi.NewTransaction(row.Raw())
+	txs := make(protocol.Transactions, 0, len(*rows))
+	for _, row := range *rows {
+		tx, err := transaction.CalculationFromBlockValue(row)
 		if err != nil {
-			return err
-		}
-		tx, err := fromrpc.Transaction(value)
-		if err != nil {
-			return err
+			return nil, err
 		}
 		txs = append(txs, tx)
-		return nil
-	})
-	if err != nil {
-		return nil, err
 	}
 	return txs, nil
 }
@@ -96,15 +89,28 @@ func (b *FullBlock) Transactions() (protocol.Transactions, error) {
 // body commitments. It retains the canonical value produced by the shape
 // check so content delivery can consume it without encoding the original again.
 func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHash bool, call rpc.AdmissionCaller) (*FullBlock, error) {
-	head, err := objectheader.Decode(raw)
+	view, err := jsonsafe.Parse(raw)
+	if err != nil {
+		return nil, malformed("block JSON", err)
+	}
+	return AdmitBlockChecked(ctx, req, view, byHash, call)
+}
+
+// AdmitBlockChecked consumes the complete response safety gate shared by the
+// canonical processor and later binding; projected buffers keep their own gate.
+func AdmitBlockChecked(ctx context.Context, req rpc.Request, view jsonsafe.Value, byHash bool, call rpc.AdmissionCaller) (*FullBlock, error) {
+	head, err := objectheader.DecodeChecked(view)
 	if err != nil {
 		return nil, malformed("block header", err)
 	}
-	source, err := jsonsafe.ObjectFields(raw)
-	if err != nil {
+	source := make(map[string]json.RawMessage)
+	if err := view.Members(func(name string, child jsonsafe.Value) error {
+		source[name] = child.Raw()
+		return nil
+	}); err != nil {
 		return nil, malformed("block shape", err)
 	}
-	value, err := prepareBlock(raw)
+	value, err := prepareBlockChecked(view)
 	if err != nil {
 		return nil, malformed("block shape", err)
 	}
@@ -210,10 +216,14 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 		if len(rawUncle) > MaxHeaderBytes {
 			return nil, fmt.Errorf("local_method_cap: uncle %d header exceeds %d bytes: %w", i, MaxHeaderBytes, rpc.ErrMemoryBudget)
 		}
-		if codec.IsJSONNull(rawUncle) {
+		uncleView, err := jsonsafe.Parse(rawUncle)
+		if err != nil {
+			return nil, malformed(fmt.Sprintf("uncle %d JSON", i), err)
+		}
+		if uncleView.Kind() == 'n' {
 			return nil, malformed(fmt.Sprintf("uncle %d is null", i), nil)
 		}
-		uncle, err := objectheader.Decode(rawUncle)
+		uncle, err := objectheader.DecodeChecked(uncleView)
 		if err != nil {
 			return nil, malformed(fmt.Sprintf("uncle %d header", i), err)
 		}
@@ -244,29 +254,6 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 	}
 	uncleEvidence = append(uncleEvidence, ']')
 	return &FullBlock{canonical: canonicalBlock, uncles: uncleEvidence}, nil
-}
-
-// transactionArray selects only the exact official transactions member.
-// Aliases remain unknown and cannot override or clear the official array.
-func transactionArray(raw json.RawMessage) (jsonsafe.Value, error) {
-	value, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return jsonsafe.Value{}, err
-	}
-	var selected jsonsafe.Value
-	err = value.Members(func(name string, member jsonsafe.Value) error {
-		if name != "transactions" {
-			return nil
-		}
-		switch member.Kind() {
-		case '[':
-			selected = member
-		default:
-			return fmt.Errorf("transactions: expected array")
-		}
-		return nil
-	})
-	return selected, err
 }
 
 // bodyFromValue reuses the official model for the native commitment inputs.

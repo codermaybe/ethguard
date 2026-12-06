@@ -146,7 +146,7 @@
           "comparison_key": "",
           "admission": "not_applicable",
           "faults": [
-            "hex quantity: eth_blobBaseFee.result: expected string"
+            "rpc: malformed response: hex quantity: eth_blobBaseFee.result: expected string"
           ]
         },
         {

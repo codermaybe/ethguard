@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpcschema/conformance"
 	"github.com/codermaybe/ethguard/internal/rpcschema/spec"
 	"github.com/codermaybe/ethguard/rpc"
@@ -71,7 +72,7 @@ func TestSimulateV1ReferenceForms(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := rpc.Request{Method: MethodSimulateV1, Params: tc.params}
-			prepared, err := plan.Prepare(context.Background(), plan.ApplyReferenceDefault(req))
+			prepared, err := prepareOwnedSimulation(plan, req)
 			if (err == nil) != tc.valid || (err != nil && !errors.Is(err, rpc.ErrInvalidRequest)) {
 				t.Fatalf("validation error = %v, valid = %v", err, tc.valid)
 			}
@@ -207,7 +208,7 @@ func TestSimulateV1PreparationConsumesAllOfficialRequests(t *testing.T) {
 			for i := range request.Params {
 				params[i] = request.Params[i]
 			}
-			prepared, err := plan.Prepare(context.Background(), plan.ApplyReferenceDefault(rpc.Request{Method: MethodSimulateV1, Params: params}))
+			prepared, err := prepareOwnedSimulation(plan, rpc.Request{Method: MethodSimulateV1, Params: params})
 			if err != nil {
 				t.Fatalf("%s rejected: %v", vector.Identity(), err)
 			}
@@ -223,4 +224,19 @@ func TestSimulateV1PreparationConsumesAllOfficialRequests(t *testing.T) {
 	if count != 95 {
 		t.Fatalf("prepared %d requests, want 95", count)
 	}
+}
+
+func prepareOwnedSimulation(plan adjudication.ReadPlan, req rpc.Request) (rpc.Request, error) {
+	_, snapshot, err := adjudication.FreezeParams(req.Params)
+	if err != nil {
+		return rpc.Request{}, err
+	}
+	if snapshot != nil {
+		decoder := json.NewDecoder(bytes.NewReader(snapshot))
+		decoder.UseNumber()
+		if err := decoder.Decode(&req.Params); err != nil {
+			return rpc.Request{}, err
+		}
+	}
+	return plan.Prepare(context.Background(), plan.ApplyReferenceDefault(req))
 }

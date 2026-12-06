@@ -17,6 +17,7 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/diagnostics/rpcsample"
 	objectreceipt "github.com/codermaybe/ethguard/internal/ethobject/receipt"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
@@ -644,7 +645,11 @@ func BenchmarkReceiptCanonicalMicro(b *testing.B) {
 	b.SetBytes(int64(len(raw)))
 	b.ResetTimer()
 	for range b.N {
-		if _, err := plan.Canonical.Process(context.Background(), req, raw, nil); err != nil {
+		view, err := jsonsafe.Parse(raw)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if _, err := plan.Canonical.Process(context.Background(), req, view, nil); err != nil {
 			b.Fatal(err)
 		}
 	}

@@ -23,6 +23,9 @@ func assembleResolver(spec MethodSpec, opts []adjudication.StrictOption) (adjudi
 				opts = append([]adjudication.StrictOption{adjudication.WithCanonicalObject(spec.Encode)}, opts...)
 			}
 		}
+		if spec.ProcessChecked != nil {
+			opts = append(opts, adjudication.WithCheckedProcessing(spec.ProcessChecked))
+		}
 	}
 
 	switch spec.Resolver {
@@ -39,11 +42,17 @@ func assembleResolver(spec MethodSpec, opts []adjudication.StrictOption) (adjudi
 		if spec.Encode != nil {
 			medianOpts = append(medianOpts, adjudication.WithMedianCanonical(spec.Encode))
 		}
+		if spec.ProcessChecked != nil {
+			medianOpts = append(medianOpts, adjudication.WithMedianCheckedProcessing(spec.ProcessChecked))
+		}
 		return adjudication.Median(spec.Normalize, medianOpts...), nil
 	case ResolverLocal:
 		localOpts := []adjudication.LocalOption{adjudication.WithLocalRuleCompareKind(spec.CompareKind)}
 		if spec.Encode != nil {
 			localOpts = append(localOpts, adjudication.WithLocalCanonical(spec.Encode))
+		}
+		if spec.ProcessChecked != nil {
+			localOpts = append(localOpts, adjudication.WithLocalCheckedProcessing(spec.ProcessChecked))
 		}
 		return adjudication.Local(spec.Normalize, localOpts...), nil
 	case ResolverCallRevert:

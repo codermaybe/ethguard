@@ -1,7 +1,6 @@
 package methods
 
 import (
-	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 )
 
@@ -15,15 +14,16 @@ const MethodGetBlockTransactionCountByNumber = "eth_getBlockTransactionCountByNu
 // No whole-key compatibility correction applies to this method.
 func blockTransactionCountByNumberSpec() MethodSpec {
 	return MethodSpec{
-		Method:      MethodGetBlockTransactionCountByNumber,
-		Workload:    adjudication.WorkloadSmall,
-		Resolver:    ResolverStrict,
-		Normalize:   standardNullableQuantityResult(ethapi.NewGetBlockTransactionCountByNumberResult, false),
-		Encode:      standardNullableQuantityEncoding(ethapi.NewGetBlockTransactionCountByNumberResult, false),
-		KeySource:   adjudication.RuleKeyCanonicalBytes,
-		CompareKind: adjudication.RuleCompareQuantity,
-		Reference:   ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{0}, HashMethod: MethodGetBlockTransactionCountByHash},
-		Pending:     PendingSpec{Mode: PendingObserve, Pos: 0},
+		Method:         MethodGetBlockTransactionCountByNumber,
+		Workload:       adjudication.WorkloadSmall,
+		Resolver:       ResolverStrict,
+		ProcessChecked: standardNullableQuantityProcessing(MethodGetBlockTransactionCountByNumber, false),
+		Normalize:      standardNullableQuantityResult(MethodGetBlockTransactionCountByNumber, false),
+		Encode:         standardNullableQuantityEncoding(MethodGetBlockTransactionCountByNumber, false),
+		KeySource:      adjudication.RuleKeyCanonicalBytes,
+		CompareKind:    adjudication.RuleCompareQuantity,
+		Reference:      ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{0}, HashMethod: MethodGetBlockTransactionCountByHash},
+		Pending:        PendingSpec{Mode: PendingObserve, Pos: 0},
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"strings"
 	"sync"
 	"testing"
@@ -51,11 +52,11 @@ func processingPlan(hooks *processingHooks, process adjudication.CanonicalProces
 // echoProcessor is the minimal well-formed processor: the raw response is
 // already canonical, evidence absent.
 func echoProcessor(hooks *processingHooks) adjudication.CanonicalProcessor {
-	return func(ctx context.Context, req rpc.Request, raw json.RawMessage, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	return func(ctx context.Context, req rpc.Request, raw jsonsafe.Value, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 		hooks.mu.Lock()
 		hooks.process++
 		hooks.mu.Unlock()
-		return adjudication.NewCanonicalResult(raw, nil)
+		return adjudication.NewCanonicalResult(raw.Raw(), nil)
 	}
 }
 
@@ -191,14 +192,14 @@ func TestCanonicalRouteZeroProcessingOnDegradedExits(t *testing.T) {
 	})
 	t.Run("admission-class-failure", func(t *testing.T) {
 		hooks := &processingHooks{}
-		rejecting := func(ctx context.Context, req rpc.Request, raw json.RawMessage, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+		rejecting := func(ctx context.Context, req rpc.Request, raw jsonsafe.Value, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 			hooks.mu.Lock()
 			hooks.process++
 			hooks.mu.Unlock()
-			if strings.Contains(string(raw), "bad") {
+			if strings.Contains(string(raw.Raw()), "bad") {
 				return adjudication.CanonicalResult{}, fmt.Errorf("required field: %w", rpc.ErrMalformedResponse)
 			}
-			return adjudication.NewCanonicalResult(raw, nil)
+			return adjudication.NewCanonicalResult(raw.Raw(), nil)
 		}
 		agg, _ := canonicalAggregator(t, processingPlan(hooks, rejecting), `"good"`, `"bad"`, `"good"`)
 		agg.corrob = mustCorroboration(t, rpc.CorroborationUnanimity, 2)
@@ -252,14 +253,14 @@ func TestCanonicalRouteArrivalOrderDoesNotChangeValue(t *testing.T) {
 // health is untouched.
 func TestCanonicalRouteInternalContractFaultTerminatesRound(t *testing.T) {
 	hooks := &processingHooks{}
-	internalProcessor := func(ctx context.Context, req rpc.Request, raw json.RawMessage, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	internalProcessor := func(ctx context.Context, req rpc.Request, raw jsonsafe.Value, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 		hooks.mu.Lock()
 		hooks.process++
 		hooks.mu.Unlock()
-		if strings.Contains(string(raw), "internal") {
+		if strings.Contains(string(raw.Raw()), "internal") {
 			return adjudication.CanonicalResult{}, rpc.ErrInvalidCanonicalResult
 		}
-		return adjudication.NewCanonicalResult(raw, nil)
+		return adjudication.NewCanonicalResult(raw.Raw(), nil)
 	}
 	agg, _ := canonicalAggregator(t, processingPlan(hooks, internalProcessor), `"internal"`, `"same"`, "")
 	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})
@@ -303,7 +304,7 @@ func TestCanonicalRouteInternalContractFaultTerminatesRound(t *testing.T) {
 // The complete processor owns provenance; no independent admission runs.
 func TestCanonicalRouteRetainsProcessingProvenance(t *testing.T) {
 	hooks := &processingHooks{}
-	process := func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	process := func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 		hooks.mu.Lock()
 		hooks.process++
 		hooks.mu.Unlock()
@@ -370,14 +371,14 @@ func TestCanonicalRouteGatedMemberStaysAbsentWithGateFault(t *testing.T) {
 	hooks := &processingHooks{}
 	// The bad source fails the object's semantic validation three times, the
 	// same gating shape the raw route produces; the other two corroborate.
-	rejecting := func(ctx context.Context, req rpc.Request, raw json.RawMessage, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	rejecting := func(ctx context.Context, req rpc.Request, raw jsonsafe.Value, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 		hooks.mu.Lock()
 		hooks.process++
 		hooks.mu.Unlock()
-		if strings.Contains(string(raw), "bad") {
+		if strings.Contains(string(raw.Raw()), "bad") {
 			return adjudication.CanonicalResult{}, fmt.Errorf("required field: %w", rpc.ErrMalformedResponse)
 		}
-		return adjudication.NewCanonicalResult(raw, nil)
+		return adjudication.NewCanonicalResult(raw.Raw(), nil)
 	}
 	agg, nodes := canonicalAggregator(t, processingPlan(hooks, rejecting), `"same"`, `"same"`, `"bad"`)
 	// Observe every rejection while seeding the gate; then test majority cutoff.
@@ -422,15 +423,15 @@ func TestCanonicalRouteGatedMemberStaysAbsentWithGateFault(t *testing.T) {
 // reach, no fault or health table blames the source; health is neutral.
 func TestCanonicalProcessorResultBesideErrorAbortsInternally(t *testing.T) {
 	hooks := &processingHooks{}
-	mixed := func(ctx context.Context, req rpc.Request, raw json.RawMessage, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	mixed := func(ctx context.Context, req rpc.Request, raw jsonsafe.Value, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 		hooks.mu.Lock()
 		hooks.process++
 		hooks.mu.Unlock()
-		result, buildErr := adjudication.NewCanonicalResult(raw, nil)
+		result, buildErr := adjudication.NewCanonicalResult(raw.Raw(), nil)
 		if buildErr != nil {
 			return adjudication.CanonicalResult{}, buildErr
 		}
-		if strings.Contains(string(raw), "broken") {
+		if strings.Contains(string(raw.Raw()), "broken") {
 			return result, fmt.Errorf("required field: %w", rpc.ErrMalformedResponse)
 		}
 		return result, nil
@@ -475,8 +476,8 @@ func TestCanonicalProcessorResultBesideErrorAbortsInternally(t *testing.T) {
 // provider admission fault, internal abort, corroborated success — never
 // collapsed into one failure class.
 func TestCanonicalProcessorPairingOutcomes(t *testing.T) {
-	build := func(raw json.RawMessage) (adjudication.CanonicalResult, error) {
-		return adjudication.NewCanonicalResult(raw, nil)
+	build := func(raw jsonsafe.Value) (adjudication.CanonicalResult, error) {
+		return adjudication.NewCanonicalResult(raw.Raw(), nil)
 	}
 	run := func(process adjudication.CanonicalProcessor) (rpc.Decision, *Aggregator, error) {
 		hooks := &processingHooks{}
@@ -485,9 +486,9 @@ func TestCanonicalProcessorPairingOutcomes(t *testing.T) {
 		return decision, agg, err
 	}
 	t.Run("sentinel-beside-result", func(t *testing.T) {
-		decision, agg, err := run(func(ctx context.Context, req rpc.Request, raw json.RawMessage, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+		decision, agg, err := run(func(ctx context.Context, req rpc.Request, raw jsonsafe.Value, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 			result, _ := build(raw)
-			if strings.Contains(string(raw), "odd") {
+			if strings.Contains(string(raw.Raw()), "odd") {
 				return result, rpc.ErrInvalidCanonicalResult
 			}
 			return result, nil
@@ -505,8 +506,8 @@ func TestCanonicalProcessorPairingOutcomes(t *testing.T) {
 		}
 	})
 	t.Run("plain-error-with-zero-result", func(t *testing.T) {
-		decision, _, err := run(func(ctx context.Context, req rpc.Request, raw json.RawMessage, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
-			if strings.Contains(string(raw), "odd") {
+		decision, _, err := run(func(ctx context.Context, req rpc.Request, raw jsonsafe.Value, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+			if strings.Contains(string(raw.Raw()), "odd") {
 				return adjudication.CanonicalResult{}, fmt.Errorf("required field: %w", rpc.ErrMalformedResponse)
 			}
 			return build(raw)
@@ -522,8 +523,8 @@ func TestCanonicalProcessorPairingOutcomes(t *testing.T) {
 		}
 	})
 	t.Run("nil-error-with-zero-result", func(t *testing.T) {
-		decision, agg, err := run(func(ctx context.Context, req rpc.Request, raw json.RawMessage, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
-			if strings.Contains(string(raw), "odd") {
+		decision, agg, err := run(func(ctx context.Context, req rpc.Request, raw jsonsafe.Value, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+			if strings.Contains(string(raw.Raw()), "odd") {
 				return adjudication.CanonicalResult{}, nil
 			}
 			return build(raw)

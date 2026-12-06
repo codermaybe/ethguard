@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/codermaybe/ethguard/internal/ethobject/transaction"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -46,8 +47,8 @@ func transactionByHashDescriptor() MethodDescriptor {
 // hash, and hands out the immutable canonical result. The canonical bytes are
 // both the comparison key and the committed value; no additional admission
 // evidence is needed.
-func processTransactionByHash(_ context.Context, req rpc.Request, value json.RawMessage, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
-	candidate, err := prepareTransactionCandidateByHash(value)
+func processTransactionByHash(_ context.Context, req rpc.Request, value jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	candidate, err := transaction.PrepareChecked(value)
 	if err != nil {
 		return adjudication.CanonicalResult{}, err
 	}
@@ -57,11 +58,6 @@ func processTransactionByHash(_ context.Context, req rpc.Request, value json.Raw
 	return adjudication.NewCanonicalResult(candidate.Canonical(), nil)
 }
 
-// prepareTransactionCandidateByHash validates the unmodified response.
-func prepareTransactionCandidateByHash(value json.RawMessage) (transaction.Candidate, error) {
-	return transaction.Prepare(value)
-}
-
 func normalizeTransactionByHash(value json.RawMessage) (string, error) {
 	candidate, err := prepareTransactionByHash(value)
 	return string(candidate), err
@@ -69,7 +65,7 @@ func normalizeTransactionByHash(value json.RawMessage) (string, error) {
 
 // prepareTransactionByHash returns only the validated concrete official result.
 func prepareTransactionByHash(value json.RawMessage) (json.RawMessage, error) {
-	candidate, err := prepareTransactionCandidateByHash(value)
+	candidate, err := transaction.Prepare(value)
 	if err != nil {
 		return nil, err
 	}

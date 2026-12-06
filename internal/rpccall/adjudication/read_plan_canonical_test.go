@@ -7,6 +7,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -18,7 +19,7 @@ func (s *pendingCanonicalResolverSpy) ResolveCanonicalCorroborated(Corroboration
 }
 
 func TestReadPlanCanonicalPendingExecutionContract(t *testing.T) {
-	process := func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (CanonicalResult, error) {
+	process := func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (CanonicalResult, error) {
 		t.Fatal("execution validation invoked the processor")
 		return CanonicalResult{}, nil
 	}
@@ -49,7 +50,7 @@ func TestReadPlanCanonicalPendingExecutionContract(t *testing.T) {
 func TestCanonicalPendingSelectsProcessedValueAndEvidenceOnce(t *testing.T) {
 	processorCalls := 0
 	resolver := &pendingCanonicalResolverSpy{}
-	route := CanonicalRead{Process: func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (CanonicalResult, error) {
+	route := CanonicalRead{Process: func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (CanonicalResult, error) {
 		processorCalls++
 		return CanonicalResult{}, errors.New("pending reprocessed a response")
 	}, Resolver: resolver}

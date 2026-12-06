@@ -41,7 +41,7 @@ func (e *execution) transactionByHashExec(hash ethapi.Hash) (*ethapi.Transaction
 		return nil, false, CallResult{Decision: decisionOf(decision)}, err
 	}
 	defer release()
-	tx, pending, err := values.DecodeTransaction(decision.Value)
+	tx, pending, err := values.DecodeTransactionAdmitted(decision.Value)
 	if err != nil {
 		return nil, false, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -115,7 +115,7 @@ func (e *execution) transactionInBlockExec(blockHash ethapi.Hash, index uint) (*
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
 	defer release()
-	decoded, err := values.DecodeTransactionInBlock(decision.Value, blockHash, uint64(index))
+	decoded, err := values.DecodeTransactionInBlockAdmitted(decision.Value, blockHash, uint64(index))
 	if err != nil {
 		return nil, CallResult{Decision: decisionOf(decision)}, err
 	}
@@ -155,7 +155,7 @@ func (e *execution) transactionSenderExec(tx *ethapi.Transaction, blockHash etha
 		return "", CallResult{Decision: decisionOf(decision)}, err
 	}
 	defer release()
-	decoded, err := values.DecodeTransactionInBlock(decision.Value, blockHash, uint64(index))
+	decoded, err := values.DecodeTransactionInBlockAdmitted(decision.Value, blockHash, uint64(index))
 	if err != nil {
 		return "", CallResult{Decision: decisionOf(decision)}, err
 	}

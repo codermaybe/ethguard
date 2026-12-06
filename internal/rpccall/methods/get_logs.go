@@ -12,6 +12,7 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 
 	logobject "github.com/codermaybe/ethguard/internal/ethobject/log"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -49,8 +50,8 @@ func getLogsDescriptor() MethodDescriptor {
 	}
 }
 
-func processLogs(_ context.Context, req rpc.Request, value json.RawMessage, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
-	canonical, err := logobject.PrepareResponse(req, value)
+func processLogs(_ context.Context, req rpc.Request, value jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	canonical, err := logobject.PrepareResponseChecked(req, value)
 	if err != nil {
 		return adjudication.CanonicalResult{}, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
 	}
@@ -181,13 +182,6 @@ func validateLogBound(key string, value any) error {
 func normalizeLogs(value json.RawMessage) (string, error) {
 	canonical, err := logobject.Encode(value)
 	return string(canonical), err
-}
-
-// validateLogsResponse is intentionally stricter than types.Log's JSON
-// decoder.  The decoder assigns zero values to omitted fields, which would
-// allow an incomplete response to become a valid vote.
-func validateLogsResponse(req rpc.Request, value json.RawMessage) error {
-	return logobject.ValidateResponse(req, value)
 }
 
 // logsRequestFacts accounts for both the ancestry walk and the per-block log

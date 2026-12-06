@@ -38,9 +38,18 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 	}
 	defer scope.Close()
 	plan := state.plan
-	req = plan.ApplyReferenceDefault(req)
-	// Validate / Prepare: the method's own validation and its executable
-	// pending rejection run before anything else and fail the read locally.
+	// Own and validate the complete JSON before any semantic hook or query.
+	owned, frozen, snapshot, err := state.snapshotRequest(req, scope)
+	if err != nil {
+		return a.prepareFailureExit(state, started, req, err, scope)
+	}
+	snapshotCurrent := !plan.ReferenceDefaultNeeded(owned)
+	req = plan.ApplyReferenceDefault(owned)
+	if err := state.checkRequestInput(req); err != nil {
+		return a.prepareFailureExit(state, started, req, err, scope)
+	}
+	// Hooks read owned JSON values and return owned replacements, never caller
+	// values or callbacks. Normalize their output before deriving references.
 	if plan.Prepare != nil {
 		var prepared rpc.Request
 		var err error
@@ -58,7 +67,15 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 		if prepared.Method != req.Method {
 			return a.prepareFailureExit(state, started, req, fmt.Errorf("rpc: prepare changed method %q to %q: %w", req.Method, prepared.Method, rpc.ErrInvalidRequest), scope)
 		}
-		req = prepared
+		owned, frozen, snapshot, err = state.snapshotRequest(prepared, scope)
+		if err != nil {
+			return a.prepareFailureExit(state, started, prepared, err, scope)
+		}
+		req = owned
+		snapshotCurrent = true
+		if err := state.checkRequestInput(req); err != nil {
+			return a.prepareFailureExit(state, started, req, err, scope)
+		}
 	}
 	if plan.PendingReject != nil {
 		if err := plan.PendingReject(req); err != nil {
@@ -72,12 +89,12 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 	if err := plan.ValidateExecution(); err != nil {
 		return a.prepareFailureExit(state, started, req, err, scope)
 	}
-	if err := state.checkRequestInput(req); err != nil {
-		return a.prepareFailureExit(state, started, req, err, scope)
-	}
 	// ReferenceRequirement: the declaration and the request decide whether
 	// this read needs its reference; a request without a moving tag never
 	// establishes.
+	if err := a.checkReferenceCapability(state, req); err != nil {
+		return a.prepareFailureExit(state, started, req, err, scope)
+	}
 	request, needed := plan.ReferenceRequirement(req)
 	// ReferenceStage: the one establishment path. The rounds run on this
 	// invocation's frozen basis; the evidence belongs to that invocation.
@@ -93,22 +110,19 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 	if err != nil {
 		return a.prepareFailureExit(state, started, req, err, scope)
 	}
-	// Finalize the prepared parameters for both wire and recorded evidence.
-	// A preparing hook that snapshots user values returns owned JSON, so this
-	// step cannot execute those user marshalers again. Other plans retain their
-	// one input serialization here. Encoding failures precede business fan-out.
-	if err := state.checkRequestInput(prepared); err != nil {
-		return a.prepareFailureExit(state, started, prepared, err, scope)
+	// Reuse the current snapshot unless defaults or the declared rewrite have
+	// changed it. All re-encoding here consumes only library-owned JSON values.
+	if pin != "" {
+		snapshotCurrent = false
 	}
-	var frozen []any
-	var snapshot json.RawMessage
-	if state.limits.Request != (adjudication.RequestLimits{}) {
-		frozen, snapshot, err = adjudication.FreezeParamsBoundedWithScope(prepared.Params, state.limits.Request, scope)
-	} else {
-		frozen, snapshot, err = adjudication.FreezeParams(prepared.Params)
-	}
-	if err != nil {
-		return a.prepareFailureExit(state, started, req, err, scope)
+	if !snapshotCurrent {
+		prepared, frozen, snapshot, err = state.snapshotRequest(prepared, scope)
+		if err != nil {
+			return a.prepareFailureExit(state, started, req, err, scope)
+		}
+		if err := state.checkRequestInput(prepared); err != nil {
+			return a.prepareFailureExit(state, started, prepared, err, scope)
+		}
 	}
 	state.planPin = pin
 	state.wireParams = frozen
@@ -132,30 +146,44 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 		if saved := adjudication.CanonicalReadFor(plan.Resolver); saved != nil {
 			state.processorRoute = saved.Process
 			state.canonicalResolver = saved.Resolver
-		} else {
-			state.callResolver, _ = plan.Resolver.(adjudication.ProcessedCallResolver)
 		}
 	}
-	// The per-source stage reads the wire's semantic JSON once, shared
-	// read-only across sources. Keep numeric tokens exact rather than
-	// rounding them to float64. The original Go values remain available on
-	// prepared for plan queries. A plan with a processor needs the same view
-	// even without an admission hook — the processor receives the identical
-	// semantic request the wire and Decision.Prepared carry.
+	if state.callResolver == nil && state.processorRoute == nil {
+		state.callResolver, _ = plan.Resolver.(adjudication.ProcessedCallResolver)
+	}
+	if state.processorRoute == nil && state.callResolver == nil {
+		state.checkedResolver = adjudication.CheckedResolverFor(plan.Resolver)
+	}
+	// Routing and per-source processing share the final owned semantic fact;
+	// wire and evidence borrow its matching JSON snapshot.
 	if state.processorRoute != nil || state.plan.Read != nil || state.plan.Bind != nil {
-		state.admissionRequest = rpc.Request{Method: prepared.Method}
-		if refOK && plan.Reference.HashMethod != "" {
-			state.admissionRequest.Method = plan.Reference.HashMethod
-		}
-		if snapshot != nil {
-			decoder := json.NewDecoder(bytes.NewReader(snapshot))
-			decoder.UseNumber()
-			if err := decoder.Decode(&state.admissionRequest.Params); err != nil {
-				return a.prepareFailureExit(state, started, req, fmt.Errorf("decode prepared parameters: %v: %w", err, rpc.ErrInvalidRequest), scope)
-			}
-		}
+		state.admissionRequest = prepared
+		state.admissionRequest.Method = state.preparedMethod
 	}
 	return nil
+}
+
+func (state *invocationState) snapshotRequest(req rpc.Request, scope *adjudication.ProcessingScope) (rpc.Request, []any, json.RawMessage, error) {
+	var frozen []any
+	var snapshot json.RawMessage
+	var err error
+	if state.limits.Request != (adjudication.RequestLimits{}) {
+		frozen, snapshot, err = adjudication.FreezeParamsBoundedWithScope(req.Params, state.limits.Request, scope)
+	} else {
+		frozen, snapshot, err = adjudication.FreezeParamsWithScope(req.Params, scope)
+	}
+	if err != nil {
+		return rpc.Request{}, nil, nil, err
+	}
+	owned := rpc.Request{Method: req.Method}
+	if snapshot != nil {
+		decoder := json.NewDecoder(bytes.NewReader(snapshot))
+		decoder.UseNumber()
+		if err := decoder.Decode(&owned.Params); err != nil {
+			return rpc.Request{}, nil, nil, fmt.Errorf("decode request parameters: %v: %w", err, rpc.ErrInvalidRequest)
+		}
+	}
+	return owned, frozen, snapshot, nil
 }
 
 // preparedTipFreshness reports whether the prepared business request still

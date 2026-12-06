@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"testing"
 	"time"
 
@@ -59,11 +60,11 @@ func TestResponseHealthMalformedReachesGateWithFixedBasis(t *testing.T) {
 			}
 			plan := adjudication.ReadPlan{Canonical: &adjudication.CanonicalRead{
 				Resolver: adjudication.CanonicalStrict("health"),
-				Process: func(_ context.Context, _ rpc.Request, raw json.RawMessage, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
-					if string(raw) == bad {
+				Process: func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+					if string(raw.Raw()) == bad {
 						return adjudication.CanonicalResult{}, fmt.Errorf("%s: %w", stage, rpc.ErrMalformedResponse)
 					}
-					return adjudication.NewCanonicalResult(raw, nil)
+					return adjudication.NewCanonicalResult(raw.Raw(), nil)
 				},
 			}}
 			agg, nodes := responseHealthAggregator(t, plan, "voting", `"good"`, `"good"`, bad)
@@ -168,13 +169,13 @@ func TestResponseHealthEarlyExitsAndCancellation(t *testing.T) {
 					body = `{"x":1,"x":2}`
 				case "admission-cancel":
 					plan.Resolver = nil
-					plan.Canonical = &adjudication.CanonicalRead{Resolver: adjudication.CanonicalStrict("health"), Process: func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+					plan.Canonical = &adjudication.CanonicalRead{Resolver: adjudication.CanonicalStrict("health"), Process: func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 						cancel()
 						return adjudication.CanonicalResult{}, context.Canceled
 					}}
 				case "admission-malformed-cancel":
 					plan.Resolver = nil
-					plan.Canonical = &adjudication.CanonicalRead{Resolver: adjudication.CanonicalStrict("health"), Process: func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+					plan.Canonical = &adjudication.CanonicalRead{Resolver: adjudication.CanonicalStrict("health"), Process: func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 						cancel()
 						return adjudication.CanonicalResult{}, rpc.ErrMalformedResponse
 					}}

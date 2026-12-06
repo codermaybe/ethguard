@@ -95,7 +95,27 @@ func DecodeValue(raw json.RawMessage) (*ethapi.Header, error) {
 }
 
 func prepare(raw json.RawMessage) (*ethapi.Header, *protocol.Header, error) {
-	projected, err := Projection(raw)
+	view, err := jsonsafe.Parse(raw)
+	if err != nil {
+		return nil, nil, fmt.Errorf("header JSON: %w", err)
+	}
+	return prepareChecked(view)
+}
+
+// DecodeValueChecked consumes one complete safety-checked header view.
+func DecodeValueChecked(view jsonsafe.Value) (*ethapi.Header, error) {
+	value, _, err := prepareChecked(view)
+	return value, err
+}
+
+// DecodeChecked shares the checked source view with enclosing object owners.
+func DecodeChecked(view jsonsafe.Value) (*protocol.Header, error) {
+	_, head, err := prepareChecked(view)
+	return head, err
+}
+
+func prepareChecked(view jsonsafe.Value) (*ethapi.Header, *protocol.Header, error) {
+	projected, err := response.ProjectHeader(view)
 	if err != nil {
 		return nil, nil, err
 	}

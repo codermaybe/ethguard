@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/protocol"
+	"github.com/codermaybe/ethguard/internal/protocol/fromrpc"
 )
 
 // inclusion is the common context of an already validated transaction branch.
@@ -12,27 +13,46 @@ type inclusion struct {
 	hash                                   ethapi.Hash
 	blockHash                              *ethapi.Hash
 	blockNumber, timestamp, index, chainID *ethapi.Quantity
+	from                                   ethapi.Address
 }
 
 func contextOf(value *ethapi.Transaction) inclusion {
 	switch {
 	case value.Signed7702Transaction != nil:
 		v := value.Signed7702Transaction
-		return inclusion{v.Hash, v.BlockHash, v.BlockNumber, v.BlockTimestamp, v.TransactionIndex, &v.ChainId}
+		return inclusion{v.Hash, v.BlockHash, v.BlockNumber, v.BlockTimestamp, v.TransactionIndex, &v.ChainId, v.From}
 	case value.Signed4844Transaction != nil:
 		v := value.Signed4844Transaction
-		return inclusion{v.Hash, v.BlockHash, v.BlockNumber, v.BlockTimestamp, v.TransactionIndex, &v.ChainId}
+		return inclusion{v.Hash, v.BlockHash, v.BlockNumber, v.BlockTimestamp, v.TransactionIndex, &v.ChainId, v.From}
 	case value.Signed1559Transaction != nil:
 		v := value.Signed1559Transaction
-		return inclusion{v.Hash, v.BlockHash, v.BlockNumber, v.BlockTimestamp, v.TransactionIndex, &v.ChainId}
+		return inclusion{v.Hash, v.BlockHash, v.BlockNumber, v.BlockTimestamp, v.TransactionIndex, &v.ChainId, v.From}
 	case value.Signed2930Transaction != nil:
 		v := value.Signed2930Transaction
-		return inclusion{v.Hash, v.BlockHash, v.BlockNumber, v.BlockTimestamp, v.TransactionIndex, &v.ChainId}
+		return inclusion{v.Hash, v.BlockHash, v.BlockNumber, v.BlockTimestamp, v.TransactionIndex, &v.ChainId, v.From}
 	case value.SignedLegacyTransaction != nil:
 		v := value.SignedLegacyTransaction
-		return inclusion{v.Hash, v.BlockHash, v.BlockNumber, v.BlockTimestamp, v.TransactionIndex, v.ChainId}
+		return inclusion{v.Hash, v.BlockHash, v.BlockNumber, v.BlockTimestamp, v.TransactionIndex, v.ChainId, v.From}
 	}
 	return inclusion{}
+}
+
+// QueryContext borrows the context of a generated-constructor-checked query
+// value. It does not repeat admission, recover a sender, or reparse JSON.
+func QueryContext(value *ethapi.Transaction) (pending bool, from ethapi.Address) {
+	wire := contextOf(value)
+	return wire.blockHash == nil, wire.from
+}
+
+// CalculationFromBlockValue constructs algorithm input from a generated-model
+// checked block row. The containing block already admitted its payload, so
+// delivery does not repeat the transaction hash or inclusion verification.
+func CalculationFromBlockValue(value ethapi.BlockTransaction) (*protocol.Transaction, error) {
+	query, err := queryFromBlock(value)
+	if err != nil {
+		return nil, err
+	}
+	return fromrpc.Transaction(query)
 }
 
 // PayloadFromBlockValue shares the signed-payload checks with transaction
@@ -42,7 +62,11 @@ func PayloadFromBlockValue(value ethapi.BlockTransaction) (*protocol.Transaction
 	if err != nil {
 		return nil, err
 	}
-	return PayloadFromValue(query)
+	checked, err := validateValue(&query)
+	if err != nil {
+		return nil, err
+	}
+	return checked.payload, nil
 }
 
 // AdmitBlockValue binds a checked full-block transaction without encoding or

@@ -2,10 +2,10 @@ package read
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"testing"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -19,7 +19,7 @@ import (
 
 func TestCanonicalInternalFaultStaysInDecisionAndEvent(t *testing.T) {
 	hooks := &processingHooks{}
-	brokenProcessor := func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	brokenProcessor := func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 		return adjudication.CanonicalResult{}, rpc.ErrInvalidCanonicalResult
 	}
 	aggregator, _ := canonicalAggregator(t, processingPlan(hooks, brokenProcessor), `"same"`, `"same"`)

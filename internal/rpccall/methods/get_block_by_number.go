@@ -2,8 +2,8 @@ package methods
 
 import (
 	"context"
-	"encoding/json"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -42,6 +42,6 @@ func getBlockByNumberDescriptor() MethodDescriptor {
 
 // processBlockByNumber binds the number-addressed block identity
 // including the hash route frozen by reference preparation.
-func processBlockByNumber(ctx context.Context, req rpc.Request, value json.RawMessage, call rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+func processBlockByNumber(ctx context.Context, req rpc.Request, value jsonsafe.Value, call rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 	return processBlockResponse(ctx, req, value, req.Method == MethodGetBlockByHash, call)
 }

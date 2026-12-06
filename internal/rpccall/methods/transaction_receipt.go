@@ -7,6 +7,7 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 
 	receiptobject "github.com/codermaybe/ethguard/internal/ethobject/receipt"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -43,8 +44,8 @@ func getTransactionReceiptDescriptor() MethodDescriptor {
 // processReceipt validates and binds the response, then returns its checked
 // canonical bytes for resolution. Failure returns no result; success carries
 // no additional admission evidence.
-func processReceipt(_ context.Context, req rpc.Request, value json.RawMessage, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
-	canonical, err := receiptobject.PrepareTransaction(req, value)
+func processReceipt(_ context.Context, req rpc.Request, value jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	canonical, err := receiptobject.PrepareTransactionChecked(req, value)
 	if err != nil {
 		return adjudication.CanonicalResult{}, err
 	}

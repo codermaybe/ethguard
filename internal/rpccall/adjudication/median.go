@@ -40,9 +40,14 @@ func WithMedianCanonical(encode CanonicalEncoder) MedianOption {
 	return func(f *medianFunc) { f.encode = encode }
 }
 
+func WithMedianCheckedProcessing(process CheckedProcessor) MedianOption {
+	return func(f *medianFunc) { f.checked = process }
+}
+
 type medianFunc struct {
 	normalize func(json.RawMessage) (string, error)
 	encode    CanonicalEncoder
+	checked   CheckedProcessor
 }
 
 // MethodRule reports median resolution. Median's contract is a base-10
@@ -56,17 +61,20 @@ func (f medianFunc) CanonicalValue(raw json.RawMessage) (json.RawMessage, error)
 	return encodeCanonicalValue(f.encode, raw)
 }
 
+type medianSample struct {
+	source    rpc.SourceRef
+	value     *big.Int
+	raw       json.RawMessage
+	evidence  json.RawMessage
+	canonical json.RawMessage
+}
+
 func (f medianFunc) Resolve(obs []rpc.Observation) (Outcome, error) {
-	decision := rpc.Decision{Adjudication: rpc.Adjudication{Basis: len(obs), Required: 1, Reason: rpc.ReasonNoCandidate}}
-	verdicts := initialVerdicts(obs)
-	type sample struct {
-		source    rpc.SourceRef
-		value     *big.Int
-		raw       json.RawMessage
-		evidence  json.RawMessage
-		canonical json.RawMessage
+	if f.checked != nil {
+		return f.ResolveChecked(Corroboration{}, rawCheckedObservations(obs, f))
 	}
-	samples := make([]sample, 0, len(obs))
+	verdicts := initialVerdicts(obs)
+	samples := make([]medianSample, 0, len(obs))
 	var refusals localRefusals
 	for i, item := range obs {
 		if item.Response.Err() != nil {
@@ -100,20 +108,25 @@ func (f medianFunc) Resolve(obs []rpc.Observation) (Outcome, error) {
 			rejectVerdict(&verdicts[i], err)
 			continue
 		}
-		samples = append(samples, sample{
+		samples = append(samples, medianSample{
 			source: item.Source, value: value, raw: item.Response.Answer.Result, evidence: item.Evidence, canonical: canonical,
 		})
 	}
+	return f.resolveSamples(sourceFacts(obs), samples, verdicts, refusals, true)
+}
+
+func (f medianFunc) resolveSamples(obs []rpc.SourceSummary, samples []medianSample, verdicts []SourceVerdict, refusals localRefusals, material bool) (Outcome, error) {
+	decision := rpc.Decision{Adjudication: rpc.Adjudication{Basis: len(obs), Required: 1, Reason: rpc.ReasonNoCandidate}}
 	if len(samples) == 0 {
 		if refusals.internal != nil {
 			decision.Adjudication.Reason = rpc.ReasonInternalFailure
-			return completeOutcome(obs, decision, verdicts, refusals.internal)
+			return completeSourceOutcome(obs, decision, verdicts, refusals.internal)
 		}
 		if len(refusals.causes) > 0 {
 			decision.Adjudication.Reason = rpc.ReasonResourceLimit
-			return completeOutcome(obs, decision, verdicts, refusals.err())
+			return completeSourceOutcome(obs, decision, verdicts, refusals.err())
 		}
-		return completeOutcome(obs, decision, verdicts, noValidResponse("median", len(obs)))
+		return completeSourceOutcome(obs, decision, verdicts, noValidResponse("median", len(obs)))
 	}
 
 	// Keep equal-valued samples in pool order. When the median value has
@@ -174,19 +187,19 @@ func (f medianFunc) Resolve(obs []rpc.Observation) (Outcome, error) {
 			canonical[i] = candidate.canonical
 		}
 		if err := checkCanonical(canonical); err != nil {
-			if len(refusals.causes) == 0 && refusals.internal == nil {
+			if material && len(refusals.causes) == 0 && refusals.internal == nil {
 				// Preserve the ordinary failed-encoding evidence contract.
 				decision.Representative = equal[0].source
 				decision.Provenance = bytes.Clone(equal[0].evidence)
 			}
 			decision.Adjudication.Reason = rpc.ReasonInternalFailure
 			decision.Faults = append(decision.Faults, err)
-			return completeOutcome(obs, decision, verdicts, err)
+			return completeSourceOutcome(obs, decision, verdicts, err)
 		}
 	}
 	if refusals.internal != nil {
 		decision.Adjudication.Reason = rpc.ReasonInternalFailure
-		return completeOutcome(obs, decision, verdicts, refusals.internal)
+		return completeSourceOutcome(obs, decision, verdicts, refusals.internal)
 	}
 	local := len(refusals.causes)
 	if local > 0 {
@@ -196,14 +209,18 @@ func (f medianFunc) Resolve(obs []rpc.Observation) (Outcome, error) {
 		k := len(samples)
 		if k <= local || samples[(k-local-1)/2].value.Cmp(samples[(k+local-1)/2].value) != 0 {
 			decision.Adjudication.Reason = rpc.ReasonResourceLimit
-			return completeOutcome(obs, decision, verdicts, refusals.err())
+			return completeSourceOutcome(obs, decision, verdicts, refusals.err())
 		}
 	}
-	rep := firstRepresentative(equal)
 	decision.Status = rpc.Selected
-	decision.Value, decision.Provenance, decision.Representative = rep.value, rep.evidence, rep.source
-	if len(canonical) > 0 {
-		decision.Value = bytes.Clone(canonical[0])
+	if material {
+		rep := equal[0]
+		decision.Provenance, decision.Representative = bytes.Clone(rep.evidence), rep.source
+		if len(canonical) > 0 {
+			decision.Value = bytes.Clone(canonical[0])
+		} else {
+			decision.Value = bytes.Clone(rep.value)
+		}
 	}
-	return completeOutcome(obs, decision, verdicts, nil)
+	return completeSourceOutcome(obs, decision, verdicts, nil)
 }

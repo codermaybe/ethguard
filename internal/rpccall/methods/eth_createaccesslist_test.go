@@ -69,7 +69,7 @@ func TestAccessListMissingStorageKeysStaysInTheDenominator(t *testing.T) {
 	if decision.Decision.Status != rpc.Unknown || len(decision.Decision.Support) != 2 {
 		t.Fatalf("status %v support %d, want unknown with the two encodable sources", decision.Decision.Status, len(decision.Decision.Support))
 	}
-	if len(decision.Decision.Faults) != 1 || !strings.Contains(decision.Decision.Faults[0].Error(), "encode:") {
+	if len(decision.Decision.Faults) != 1 || !strings.Contains(decision.Decision.Faults[0].Error(), "storageKeys") {
 		t.Fatalf("faults = %v", decision.Decision.Faults)
 	}
 }

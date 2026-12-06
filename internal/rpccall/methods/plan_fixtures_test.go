@@ -110,7 +110,7 @@ func resolveCanonical(t *testing.T, req rpc.Request, c adjudication.Corroboratio
 		var result adjudication.CanonicalResult
 		if item.Response.Err() == nil {
 			var err error
-			result, err = plan.Canonical.Process(context.Background(), req, item.Response.Answer.Result, nil)
+			result, err = processCanonicalRawForTest(context.Background(), plan.Canonical.Process, req, item.Response.Answer.Result, nil)
 			if err != nil {
 				item.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationRejected, Cause: fmt.Errorf("admission: %w", err)}
 			}

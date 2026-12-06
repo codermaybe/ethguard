@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"math/big"
 	"strings"
 	"sync"
@@ -75,21 +76,21 @@ func bindingSafetyAggregate(t *testing.T, req rpc.Request, bodies []json.RawMess
 	process, bind := spec.ProcessCanonical, spec.Bind
 	var processed json.RawMessage
 	var processOK bool
-	spec.ProcessCanonical = func(ctx context.Context, req rpc.Request, raw json.RawMessage, call rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	spec.ProcessCanonical = func(ctx context.Context, req rpc.Request, raw jsonsafe.Value, call rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 		result, err := process(ctx, req, raw, call)
-		processed, processOK = raw, err == nil
-		if bytes.Equal(raw, bodies[0]) {
+		processed, processOK = raw.Raw(), err == nil
+		if bytes.Equal(raw.Raw(), bodies[0]) {
 			run.firstProcesses++
 			run.firstProcessErr = err
 		}
 		release.Do(func() { close(ready) })
 		return result, err
 	}
-	spec.Bind = func(ctx context.Context, req rpc.Request, ref *rpc.ReferenceEvidence, raw json.RawMessage, call rpc.AdmissionCaller) error {
-		if !processOK || !bytes.Equal(processed, raw) {
-			t.Errorf("Bind ran before successful processing: %s", raw)
+	spec.Bind = func(ctx context.Context, req rpc.Request, ref *rpc.ReferenceEvidence, raw jsonsafe.Value, call rpc.AdmissionCaller) error {
+		if !processOK || !bytes.Equal(processed, raw.Raw()) {
+			t.Errorf("Bind ran before successful processing: %s", raw.Raw())
 		}
-		if bytes.Equal(raw, bodies[0]) {
+		if bytes.Equal(raw.Raw(), bodies[0]) {
 			run.firstBinds++
 		}
 		return bind(ctx, req, ref, raw, call)

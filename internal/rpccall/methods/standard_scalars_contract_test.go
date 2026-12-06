@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"github.com/codermaybe/ethguard/ethapi"
 	"strings"
 	"testing"
+
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
+	"github.com/codermaybe/ethguard/rpc"
 )
 
 func TestStandardQuantitiesValidateOriginalSpelling(t *testing.T) {
@@ -40,7 +42,7 @@ func TestStandardQuantitiesValidateOriginalSpelling(t *testing.T) {
 	}
 }
 func TestStandardDataKeepsLeadingZeroesAndRejectsRepairs(t *testing.T) {
-	encode := standardDataEncoding(ethapi.NewCallResult, 0)
+	encode := standardDataEncoding(MethodCall, 0)
 	for _, raw := range []string{`"0x"`, `"0x0001"`, `"\u0030x00ab"`} {
 		got, err := encode(json.RawMessage(raw))
 		if err != nil {
@@ -61,13 +63,45 @@ func TestStandardDataKeepsLeadingZeroesAndRejectsRepairs(t *testing.T) {
 		}
 	}
 }
-func TestScalarEncodingAlwaysUsesGeneratedRoot(t *testing.T) {
-	rootErr := errors.New("root rejected")
-	root := func(json.RawMessage) (ethapi.Quantity, error) { return "", rootErr }
-	for _, raw := range []string{`true`, `"0x1"`} {
-		if _, err := standardQuantityEncoding(root)(json.RawMessage(raw)); !errors.Is(err, rootErr) {
-			t.Fatal(err)
-		}
+
+func TestCheckedMethodsRetainMalformedResponseClass(t *testing.T) {
+	for _, tc := range []struct {
+		method string
+		raw    string
+	}{
+		{MethodChainID, `"0x01"`},
+		{MethodGetBalance, `null`},
+		{MethodGetTransactionCount, `"0X1"`},
+		{MethodGetBlockTransactionCountByHash, `"0x01"`},
+		{MethodGetBlockTransactionCountByNumber, `null`},
+		{MethodEstimateGas, `true`},
+		{MethodGasPrice, `"0xA"`},
+		{MethodMaxPriorityFeePerGas, `null`},
+		{MethodBlobBaseFee, `false`},
+		{MethodBlockNumber, `"1"`},
+		{MethodPeerCount, `1`},
+		{MethodGetCode, `"0x0"`},
+		{MethodGetStorageAt, `"0x00"`},
+		{MethodNetVersion, `"-1"`},
+		{MethodListening, `null`},
+		{MethodCreateAccessList, `{}`},
+		{MethodCreateAccessList, `{"accessList":[{"address":"0x0000000000000000000000000000000000000001"}]}`},
+		{MethodSyncing, `true`},
+		{MethodSyncing, `{"currentBlock":null}`},
+		{MethodSimulateV1, `null`},
+		{MethodCall, `true`},
+	} {
+		t.Run(tc.method+"/"+tc.raw, func(t *testing.T) {
+			view, err := jsonsafe.Parse([]byte(tc.raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			spec := compiledSpec(t, tc.method)
+			value, err := spec.ProcessChecked(view)
+			if !errors.Is(err, rpc.ErrMalformedResponse) || value.Key != "" || value.Canonical != nil {
+				t.Fatalf("invalid method result lost malformed attribution or returned a value: %+v, %v", value, err)
+			}
+		})
 	}
 }
 func BenchmarkStandardScalarEncoding(b *testing.B) {

@@ -22,7 +22,7 @@ func TestTransactionRequiredFieldsRejectBeforeVoting(t *testing.T) {
 		t.Run(field, func(t *testing.T) {
 			missing := deleteField(t, raw, field)
 			request := rpc.Request{Method: MethodGetTransactionByHash, Params: []any{txHash(t, raw)}}
-			if _, err := processTransactionByHash(context.Background(), request, missing, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
+			if _, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, missing, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
 				t.Fatalf("missing %s admission = %v", field, err)
 			}
 			if _, err := normalizeTransactionByHash(missing); err == nil {
@@ -57,7 +57,7 @@ func TestTransactionMethodRulesShareCanonicalOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := rpc.Request{Method: MethodGetTransactionByHash, Params: []any{txHash(t, raw)}}
-	if _, err := processTransactionByHash(context.Background(), request, upper, nil); err != nil {
+	if _, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, upper, nil); err != nil {
 		t.Fatalf("legal address spelling rejected: %v", err)
 	}
 	got, err := normalizeTransactionByHash(upper)
@@ -141,7 +141,7 @@ func TestTransactionByHashPendingTimestampPreservesEvidenceAndPayload(t *testing
 	if _, err := prepareTransactionByHash(raw); !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("missing required timestamp acquired canonical value: %v", err)
 	}
-	if _, err := processTransactionByHash(context.Background(), request, raw, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
+	if _, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, raw, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("missing required timestamp admitted: %v", err)
 	}
 	// The recorded provider response remains unchanged. This derived fixture
@@ -181,7 +181,7 @@ func TestTransactionByHashPendingTimestampPreservesEvidenceAndPayload(t *testing
 	if !bytes.Equal(originalPayload, candidatePayload) || originalTx.Hash() != candidateTx.Hash() || originalTx.Hash().Hex() != request.Params[0] {
 		t.Fatal("explicit inclusion field changed signed payload or hash")
 	}
-	if _, err := processTransactionByHash(context.Background(), request, explicit, nil); err != nil {
+	if _, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, explicit, nil); err != nil {
 		t.Fatal(err)
 	}
 	decision, err := resolveCanonical(t, request, adjudication.Corroboration{Floor: 2}, []rpc.Observation{
@@ -213,7 +213,7 @@ func TestTransactionByHashPendingTimestampRequiresExplicitPendingState(t *testin
 				if _, err := prepareTransactionByHash(mutated); !errors.Is(err, rpc.ErrMalformedResponse) {
 					t.Fatalf("invalid context acquired canonical Value: %v", err)
 				}
-				if _, err := processTransactionByHash(context.Background(), request, mutated, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
+				if _, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, mutated, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
 					t.Fatalf("invalid context admitted: %v", err)
 				}
 			})
@@ -235,11 +235,11 @@ func TestTransactionByHashPendingTimestampRequiresExplicitPendingState(t *testin
 func TestTransactionByHashLegacyChainIDMatchesSignedPayload(t *testing.T) {
 	request, observed, _ := observedPendingTransaction(t)
 	raw := injectField(t, observed, "blockTimestamp", `null`)
-	if _, err := processTransactionByHash(context.Background(), request, raw, nil); err != nil {
+	if _, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, raw, nil); err != nil {
 		t.Fatalf("valid baseline: %v", err)
 	}
 	conflicting := injectField(t, raw, "chainId", `"0x1"`)
-	if _, err := processTransactionByHash(context.Background(), request, conflicting, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
+	if _, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, conflicting, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
 		var tx types.Transaction
 		if decodeErr := json.Unmarshal(conflicting, &tx); decodeErr != nil {
 			t.Fatal(decodeErr)
@@ -255,7 +255,7 @@ func TestTransactionByHashLegacyChainIDMatchesSignedPayload(t *testing.T) {
 func TestTransactionByHashPendingContextDoesNotRescueInvalidPayload(t *testing.T) {
 	request, observed, _ := observedPendingTransaction(t)
 	raw := injectField(t, observed, "blockTimestamp", `null`)
-	if _, err := processTransactionByHash(context.Background(), request, raw, nil); err != nil {
+	if _, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, raw, nil); err != nil {
 		t.Fatalf("valid baseline: %v", err)
 	}
 	for _, edit := range []struct{ key, value string }{
@@ -266,7 +266,7 @@ func TestTransactionByHashPendingContextDoesNotRescueInvalidPayload(t *testing.T
 		t.Run(edit.key, func(t *testing.T) {
 			invalid := injectField(t, raw, edit.key, edit.value)
 			before := bytes.Clone(invalid)
-			_, admissionErr := processTransactionByHash(context.Background(), request, invalid, nil)
+			_, admissionErr := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, invalid, nil)
 			if !errors.Is(admissionErr, rpc.ErrMalformedResponse) {
 				t.Fatalf("pending context rescued invalid %s: %v", edit.key, admissionErr)
 			}
@@ -311,7 +311,7 @@ func TestTransactionByHashDoesNotRepairNoncanonicalOfficialValues(t *testing.T) 
 		"wrong case key": injectField(t, deleteField(t, raw, "from"), "FROM", `"0x0000000000000000000000000000000000000001"`),
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := processTransactionByHash(context.Background(), request, invalid, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
+			if _, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, invalid, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
 				t.Fatalf("invalid official input admitted: %v", err)
 			}
 			if _, err := normalizeTransactionByHash(invalid); err == nil {

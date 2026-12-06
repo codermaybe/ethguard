@@ -3,69 +3,9 @@ package block
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"testing"
-
-	"github.com/codermaybe/ethguard/internal/jsonsafe"
 )
-
-func TestTransactionArrayUsesExactDecodedMember(t *testing.T) {
-	for _, raw := range []string{
-		`{}`, `{"transactions":null}`, `{"transactions":[]}`,
-		`{"Transactions":[null],"transactions":[]}`,
-		`{"transactions":[],"Transactions":[null]}`,
-		`{"transactions":[null],"Transactions":null}`,
-		`{"transactions":null,"TRANSACTIONS":[{},"hash",null]}`,
-		`{"transactions":[],"tranſactionſ":[1,2]}`,
-		`{"transactions":[],"\u0054ransactions":[3]}`,
-		`{"Transactions":{},"transactions":[]}`,
-		`{"Transactions":false,"transactions":null}`,
-		`{"transactions":[],"Transactions":"bad"}`,
-		`{"transactions":[],"vendor":[null],"TRANSACTIONS":[{"data":[1,2]}]}`,
-	} {
-		t.Run(raw, func(t *testing.T) {
-			var object map[string]json.RawMessage
-			if err := json.Unmarshal([]byte(raw), &object); err != nil {
-				t.Fatal(err)
-			}
-			var reference []json.RawMessage
-			var wantErr error
-			if selected, present := object["transactions"]; present {
-				if len(selected) == 0 || selected[0] != '[' {
-					wantErr = fmt.Errorf("expected array")
-				} else {
-					wantErr = json.Unmarshal(selected, &reference)
-				}
-			}
-			selected, err := transactionArray(json.RawMessage(raw))
-			if (err == nil) != (wantErr == nil) {
-				t.Fatalf("selection error=%v, struct error=%v", err, wantErr)
-			}
-			if err != nil {
-				return
-			}
-			var got []json.RawMessage
-			if selected.Kind() != 0 {
-				got = make([]json.RawMessage, 0)
-				if err := selected.Elements(func(_ int, value jsonsafe.Value) error {
-					got = append(got, value.Raw())
-					return nil
-				}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if (got == nil) != (reference == nil) || len(got) != len(reference) {
-				t.Fatalf("selection=%s, struct=%s", got, reference)
-			}
-			for i := range got {
-				if !bytes.Equal(got[i], reference[i]) {
-					t.Fatalf("element %d=%s, want %s", i, got[i], reference[i])
-				}
-			}
-		})
-	}
-}
 
 func TestBlockAdmissionIgnoresUnknownTransactionAliases(t *testing.T) {
 	raw, req := completeBenchmarkBlock(t, 0)

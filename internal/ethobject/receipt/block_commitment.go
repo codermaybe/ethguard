@@ -64,7 +64,7 @@ func VerifyBlockRows(header *protocol.Header, txs protocol.Transactions, raw jso
 		if txs[i] == nil {
 			return fmt.Errorf("receipt commitment: transaction %d is nil", i)
 		}
-		checked, r, err := decodeWithCanonicalJSONChecked(row.Raw())
+		checked, r, err := decodeWithCanonicalChecked(row)
 		if err != nil {
 			return fmt.Errorf("receipt commitment: receipt %d: %w", i, err)
 		}

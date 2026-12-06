@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"strings"
 	"testing"
 	"time"
@@ -87,15 +88,15 @@ func TestWorkloadLimitsRejectFactsBeforePrepareAndHTTP(t *testing.T) {
 func TestWorkloadLimitsDependenciesShareOneMemberCounter(t *testing.T) {
 	p, peer, _ := receiveLimitsPool(t, 1)
 	snap := adjudication.Corroboration{Floor: 1}
-	process := func(ctx context.Context, _ rpc.Request, raw json.RawMessage, call rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	process := func(ctx context.Context, _ rpc.Request, raw jsonsafe.Value, call rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 		if _, err := call(ctx, "processor", nil); err != nil {
 			return adjudication.CanonicalResult{}, err
 		}
-		return adjudication.NewCanonicalResult(raw, nil)
+		return adjudication.NewCanonicalResult(raw.Raw(), nil)
 	}
 	plan := &adjudication.ReadPlan{Method: "m", Workload: adjudication.WorkloadHeavy, RequestFacts: func(rpc.Request) (adjudication.WorkloadFacts, error) { return adjudication.WorkloadFacts{}, nil }, Canonical: &adjudication.CanonicalRead{Process: process, Resolver: adjudication.CanonicalStrict("fixture")}, Read: func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, call rpc.AdmissionCaller) (json.RawMessage, error) {
 		return call(ctx, "custom-read", nil)
-	}, Bind: func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, _ json.RawMessage, call rpc.AdmissionCaller) error {
+	}, Bind: func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, _ jsonsafe.Value, call rpc.AdmissionCaller) error {
 		_, err := call(ctx, "bind-must-not-send", nil)
 		return err
 	}}

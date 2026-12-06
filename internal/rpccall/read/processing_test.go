@@ -81,53 +81,70 @@ func processingRead(t *testing.T, node *rpctest.Node, method string, gate *readP
 	return New(p, adjudication.Corroboration{Floor: 1}, opts...), p
 }
 func TestProcessingHTTPCompletedBodyCanceledWhileWaitingForD(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-	defer cancel()
-	node := rpctest.NewNode(1)
-	defer node.Close()
-	gate := newReadProcessingGate()
-	held := make(chan func(), 1)
-	node.Handle(methods.MethodGasPrice, func(c rpctest.Call) (any, error) {
-		release, err := gate.Acquire(c.Context)
-		if err != nil {
-			return nil, err
-		}
-		held <- release
-		return "0x7", nil
-	})
-	a, p := processingRead(t, node, methods.MethodGasPrice, gate)
-	type result struct {
-		d   rpc.Decision
-		err error
-	}
-	done := make(chan result, 1)
-	go func() {
-		d, err := a.AggregateStrict(ctx, rpc.Request{Method: methods.MethodGasPrice}, declaredReadLimits())
-		done <- result{d, err}
-	}()
-	var release func()
-	select {
-	case release = <-held:
-	case <-ctx.Done():
-		t.Fatal("HTTP handler never ran")
-	}
-	defer release()
-	select {
-	case <-gate.waiting:
-	case <-ctx.Done():
-		t.Fatal("completed body never queued for D")
-	}
-	cancel()
-	got := <-done
-	if !errors.Is(got.err, context.Canceled) || got.d.Value != nil || len(got.d.Sources) != 1 {
-		t.Fatalf("canceled D wait: %+v %v", got.d, got.err)
-	}
-	source := got.d.Sources[0]
-	if source.Exchange.Progress != rpc.ExchangeCompleted || source.Exchange.Cause != nil || source.Answer.Kind != rpc.AnswerResult || source.Answer.Interpretation.State != rpc.InterpretationUnassessed || !errors.Is(source.Answer.Interpretation.Cause, context.Canceled) || errors.Is(got.err, rpc.ErrMemoryBudget) || errors.Is(got.err, rpc.ErrDecisionComplete) {
-		t.Fatalf("rewritten completed exchange: %+v %v", source, got.err)
-	}
-	if h := p.VotingMembers()[0].Health(); h.Successes != 0 || h.Failures != 0 {
-		t.Fatalf("unprocessed body charged source: %+v", h)
+	for _, kind := range []string{"result", "revert"} {
+		t.Run(kind, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			node := rpctest.NewNode(1)
+			defer node.Close()
+			gate := newReadProcessingGate()
+			held := make(chan func(), 1)
+			method := methods.MethodGasPrice
+			params := []any(nil)
+			wantKind := rpc.AnswerResult
+			if kind == "revert" {
+				method = methods.MethodCall
+				params = []any{map[string]any{}, "pending"}
+				wantKind = rpc.AnswerProtocolError
+			}
+			node.Handle(method, func(c rpctest.Call) (any, error) {
+				release, err := gate.Acquire(c.Context)
+				if err != nil {
+					return nil, err
+				}
+				held <- release
+				if kind == "revert" {
+					return nil, rpctest.RPCErrorWithData(3, "execution reverted", json.RawMessage(`"0xdead"`), true)
+				}
+				return "0x7", nil
+			})
+			a, p := processingRead(t, node, method, gate)
+			type result struct {
+				d   rpc.Decision
+				err error
+			}
+			done := make(chan result, 1)
+			go func() {
+				d, err := a.AggregateStrict(ctx, rpc.Request{Method: method, Params: params}, declaredReadLimits())
+				done <- result{d, err}
+			}()
+			var release func()
+			select {
+			case release = <-held:
+			case <-ctx.Done():
+				t.Fatal("HTTP handler never ran")
+			}
+			defer release()
+			select {
+			case <-gate.waiting:
+			case <-ctx.Done():
+				t.Fatal("completed body never queued for D")
+			}
+			cancel()
+			got := <-done
+			if !errors.Is(got.err, context.Canceled) || got.d.Value != nil || len(got.d.Sources) != 1 {
+				t.Fatalf("canceled D wait: %+v %v", got.d, got.err)
+			}
+			source := got.d.Sources[0]
+			if source.Exchange.Progress != rpc.ExchangeCompleted || source.Exchange.Cause != nil || source.Answer.Kind != wantKind || source.Answer.Interpretation.State != rpc.InterpretationUnassessed || !errors.Is(source.Answer.Interpretation.Cause, context.Canceled) || errors.Is(got.err, rpc.ErrMemoryBudget) || errors.Is(got.err, rpc.ErrDecisionComplete) || errors.Is(got.err, rpc.ErrInvalidCanonicalResult) {
+				t.Fatalf("rewritten completed exchange: %+v %v", source, got.err)
+			}
+			// A completed protocol answer owns its healthy exchange independently
+			// of method processing; only an unprocessed Result is health-neutral.
+			if h := p.VotingMembers()[0].Health(); h.Failures != 0 || kind == "result" && h.Successes != 0 || kind == "revert" && h.Successes != 1 {
+				t.Fatalf("processing cancellation rewrote communication health: %+v", h)
+			}
+		})
 	}
 }
 func TestProcessingHTTPRecorderOutsideDAndValidatedHealthSurvivesCancel(t *testing.T) {

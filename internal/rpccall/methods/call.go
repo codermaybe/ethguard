@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/codermaybe/ethguard/ethapi"
 	"strings"
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
@@ -25,13 +24,14 @@ const MethodCall = "eth_call"
 // classification this file owns.
 func callSpec() MethodSpec {
 	return MethodSpec{
-		Method:      MethodCall,
-		Workload:    adjudication.WorkloadDynamic,
-		Resolver:    ResolverCallRevert,
-		Normalize:   normalizeCallComparisonKey,
-		CompareKind: adjudication.RuleCompareMethodSpecific,
-		Reference:   ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true},
-		Pending:     PendingSpec{Mode: PendingObserve, Pos: 1},
+		Method:         MethodCall,
+		Workload:       adjudication.WorkloadDynamic,
+		Resolver:       ResolverCallRevert,
+		ProcessChecked: processCallOutcome,
+		Normalize:      normalizeCallComparisonKey,
+		CompareKind:    adjudication.RuleCompareMethodSpecific,
+		Reference:      ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true},
+		Pending:        PendingSpec{Mode: PendingObserve, Pos: 1},
 	}
 }
 
@@ -68,55 +68,73 @@ func normalizeCallComparisonKey(value json.RawMessage) (string, error) {
 // a payload with no canonical form errors, and a non-revert protocol error
 // errors so it stays a fault. Method admission is not this function's job.
 func normalizeCallOutcome(value json.RawMessage) (string, error) {
-	var result string
-	if err := json.Unmarshal(value, &result); err == nil {
-		data, err := standardDataResult(ethapi.NewCallResult, 0)(value)
-		if err != nil {
-			return "", err
-		}
-		return "ok|" + data, nil
-	}
-	// Candidate is the preserved protocol-error snapshot, not the transport
-	// envelope. Check it once before any structured or generic decoding so all
-	// call routes share the same duplicate-key and resource boundaries.
-	fields, err := jsonsafe.ObjectFields(value)
+	view, err := jsonsafe.Parse(value)
 	if err != nil {
 		return "", fmt.Errorf("%w: call outcome: unsafe candidate: %w", rpc.ErrMalformedResponse, err)
+	}
+	processed, err := processCallOutcome(view)
+	return processed.Key, err
+}
+
+// processCallOutcome keeps the resolver's flat outcome key distinct from the
+// standalone diagnostic presentation, and saves canonical data only on success.
+func processCallOutcome(view jsonsafe.Value) (adjudication.ProcessedValue, error) {
+	if view.Kind() == '"' {
+		value, err := standardDataProcessing(MethodCall, 0)(view)
+		if err != nil {
+			return adjudication.ProcessedValue{}, fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)
+		}
+		value.Key = "ok|" + value.Key
+		return value, nil
+	}
+	fields := make(map[string]json.RawMessage, 3)
+	if err := view.Members(func(name string, child jsonsafe.Value) error {
+		switch name {
+		case "code", "message", "data":
+			fields[name] = child.Raw()
+		}
+		return nil
+	}); err != nil {
+		return adjudication.ProcessedValue{}, fmt.Errorf("%w: call outcome: unrecognized payload: %w", rpc.ErrMalformedResponse, err)
 	}
 	var code int
 	var message string
 	if raw, ok := fields["code"]; ok {
 		if err := json.Unmarshal(raw, &code); err != nil {
-			return "", fmt.Errorf("call outcome: unrecognized payload")
+			return adjudication.ProcessedValue{}, fmt.Errorf("%w: call outcome: unrecognized payload", rpc.ErrMalformedResponse)
 		}
 	}
 	if raw, ok := fields["message"]; ok && string(bytes.TrimSpace(raw)) != "null" {
 		if err := json.Unmarshal(raw, &message); err != nil {
-			return "", fmt.Errorf("call outcome: unrecognized payload")
+			return adjudication.ProcessedValue{}, fmt.Errorf("%w: call outcome: unrecognized payload", rpc.ErrMalformedResponse)
 		}
 	}
 	if code == 0 && message == "" {
-		return "", fmt.Errorf("call outcome: unrecognized payload")
+		return adjudication.ProcessedValue{}, fmt.Errorf("%w: call outcome: unrecognized payload", rpc.ErrMalformedResponse)
 	}
 	state, err := revertDataState(fields)
 	if err != nil {
-		return "", err
+		return adjudication.ProcessedValue{}, fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)
 	}
 	if isRevertObservation(code, message) || bareHexRevert(code, message, state) {
-		return "reverted|" + state, nil
+		return adjudication.ProcessedValue{Key: "reverted|" + state}, nil
 	}
-	return "", fmt.Errorf("call outcome: protocol error %d is not an execution observation", code)
+	return adjudication.ProcessedValue{}, fmt.Errorf("call outcome: protocol error %d is not an execution observation", code)
 }
 
 // encodeCallSuccess canonicalizes a successful eth_call result. The returned
 // JSON is the execution key and the committed Value. Non-scalar results are
 // refused; only protocol errors may use the resolver's revert path.
 func encodeCallSuccess(value json.RawMessage) (json.RawMessage, error) {
-	var text string
-	if err := json.Unmarshal(value, &text); err != nil {
+	view, err := jsonsafe.Parse(value)
+	if err != nil {
+		return nil, err
+	}
+	if view.Kind() != '"' {
 		return nil, rpc.ErrNotCanonicalScalar
 	}
-	return standardDataEncoding(ethapi.NewCallResult, 0)(value)
+	processed, err := standardDataProcessing(MethodCall, 0)(view)
+	return processed.Canonical, err
 }
 
 // revertDataState is the data half of a revert key. Missing, JSON null,

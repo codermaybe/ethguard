@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/ethobject/transaction"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -43,9 +43,12 @@ func transactionInBlockDescriptor() MethodDescriptor {
 // context cannot satisfy the request. No whole-key compatibility correction
 // applies here — by-hash's pending timestamp derivation is not this method's
 // rule and is not copied.
-func processTransactionInBlock(_ context.Context, req rpc.Request, value json.RawMessage, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
-	candidate, err := prepareTransactionCandidateInBlock(value)
+func processTransactionInBlock(_ context.Context, req rpc.Request, value jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	candidate, err := transaction.PrepareChecked(value)
 	if err != nil {
+		return adjudication.CanonicalResult{}, err
+	}
+	if err := requireMinedTransaction(candidate); err != nil {
 		return adjudication.CanonicalResult{}, err
 	}
 	if _, err := candidate.AdmitInBlock(req); err != nil {
@@ -54,20 +57,14 @@ func processTransactionInBlock(_ context.Context, req rpc.Request, value json.Ra
 	return adjudication.NewCanonicalResult(candidate.Canonical(), nil)
 }
 
-// prepareTransactionCandidateInBlock encodes the shared transaction candidate
-// and rejects the pending shape before any request binding.
-func prepareTransactionCandidateInBlock(value json.RawMessage) (transaction.Candidate, error) {
-	candidate, err := transaction.Prepare(value)
-	if err != nil {
-		return transaction.Candidate{}, err
-	}
+// requireMinedTransaction uses the checked query model's inclusion consistency:
+// preparation requires all four mined members together, so no second schema
+// construction or canonical copy is needed to enforce this method's policy.
+func requireMinedTransaction(candidate transaction.Candidate) error {
 	if candidate.Pending() {
-		return transaction.Candidate{}, fmt.Errorf("%w: pending transaction has no requested block/index", rpc.ErrMalformedResponse)
+		return fmt.Errorf("%w: pending transaction has no requested block/index", rpc.ErrMalformedResponse)
 	}
-	if _, err := ethapi.NewGetTransactionByBlockHashAndIndexResult(candidate.Canonical()); err != nil {
-		return transaction.Candidate{}, fmt.Errorf("%w: transaction in block standard result: %v", rpc.ErrMalformedResponse, err)
-	}
-	return candidate, nil
+	return nil
 }
 
 func normalizeTransactionInBlock(value json.RawMessage) (string, error) {
@@ -78,8 +75,11 @@ func normalizeTransactionInBlock(value json.RawMessage) (string, error) {
 // prepareTransactionInBlock supplies the standalone normalizer with the
 // canonical bytes of a prepared, mined transaction.
 func prepareTransactionInBlock(value json.RawMessage) (json.RawMessage, error) {
-	candidate, err := prepareTransactionCandidateInBlock(value)
+	candidate, err := transaction.Prepare(value)
 	if err != nil {
+		return nil, err
+	}
+	if err := requireMinedTransaction(candidate); err != nil {
 		return nil, err
 	}
 	return candidate.Canonical(), nil

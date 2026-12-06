@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/diagnostics/rpcsample"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/read"
 	"github.com/codermaybe/ethguard/internal/runtime"
@@ -284,7 +285,11 @@ func assertCapturedContent(t *testing.T, records []rpcsample.Record, plan adjudi
 	if plan.Canonical != nil {
 		processed := make([]adjudication.CanonicalObservation, len(obs))
 		for i, item := range obs {
-			result, err := plan.Canonical.Process(context.Background(), req, item.Response.Answer.Result, refuseCaller(t))
+			view, err := jsonsafe.Parse(item.Response.Answer.Result)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := plan.Canonical.Process(context.Background(), req, view, refuseCaller(t))
 			if err != nil {
 				t.Fatal(err)
 			}

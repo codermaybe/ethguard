@@ -8,6 +8,7 @@ import (
 	"github.com/codermaybe/ethguard/ethapi"
 	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
 	"github.com/codermaybe/ethguard/internal/ethobject/transaction"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/protocol"
 )
 
@@ -18,11 +19,21 @@ import (
 // those stronger guarantees belong to AdmitBlock. Root absence and delivery
 // error classes remain with the typed caller.
 func DecodeWithEvidence(raw, evidence json.RawMessage) (*ethapi.Block, error) {
-	head, err := objectheader.Decode(raw)
+	view, err := jsonsafe.Parse(raw)
+	if err != nil {
+		return nil, decodeError("decode block JSON", err)
+	}
+	return DecodeWithEvidenceChecked(view, evidence)
+}
+
+// DecodeWithEvidenceChecked shares one safety-checked source view between the
+// header and body checks. Projected new bytes retain their constructor gates.
+func DecodeWithEvidenceChecked(view jsonsafe.Value, evidence json.RawMessage) (*ethapi.Block, error) {
+	head, err := objectheader.DecodeChecked(view)
 	if err != nil {
 		return nil, decodeError("decode block header", err)
 	}
-	value, err := prepareBlock(raw)
+	value, err := prepareBlockChecked(view)
 	if err != nil {
 		return nil, decodeError("decode block", err)
 	}
@@ -55,20 +66,27 @@ func DecodeWithEvidence(raw, evidence json.RawMessage) (*ethapi.Block, error) {
 		if len(evidence) == 0 {
 			return nil, decodeError("uncle headers were not admitted", nil)
 		}
-		var uncleRaw []json.RawMessage
-		if err := json.Unmarshal(evidence, &uncleRaw); err != nil || len(uncleRaw) != len(uncleHashes) {
+		uncleRows, err := jsonsafe.Parse(evidence)
+		if err != nil {
 			return nil, decodeError("decode admitted uncle headers", err)
 		}
-		uncles := make([]*protocol.Header, len(uncleRaw))
-		for i, item := range uncleRaw {
+		count, err := uncleRows.ArrayLen()
+		if err != nil || count != len(uncleHashes) {
+			return nil, decodeError("decode admitted uncle headers", err)
+		}
+		uncles := make([]*protocol.Header, count)
+		if err := uncleRows.Elements(func(i int, item jsonsafe.Value) error {
 			var err error
-			uncles[i], err = objectheader.Decode(item)
+			uncles[i], err = objectheader.DecodeChecked(item)
 			if err != nil {
-				return nil, decodeError(fmt.Sprintf("decode uncle %d", i), err)
+				return decodeError(fmt.Sprintf("decode uncle %d", i), err)
 			}
 			if uncles[i].Hash() != protocol.HexToHash(string(uncleHashes[i])) {
-				return nil, decodeError(fmt.Sprintf("uncle %d hash mismatch", i), nil)
+				return decodeError(fmt.Sprintf("uncle %d hash mismatch", i), nil)
 			}
+			return nil
+		}); err != nil {
+			return nil, err
 		}
 		if protocol.CalcUncleHash(uncles) != head.UncleHash {
 			return nil, decodeError("uncle root mismatch", nil)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"io/fs"
 	"strings"
 	"sync/atomic"
@@ -56,7 +57,7 @@ func instrumentedPlan(tb testing.TB, method string, counts *workCounters) adjudi
 	}
 	if spec.ProcessCanonical != nil {
 		original := spec.ProcessCanonical
-		spec.ProcessCanonical = func(ctx context.Context, req rpc.Request, value json.RawMessage, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+		spec.ProcessCanonical = func(ctx context.Context, req rpc.Request, value jsonsafe.Value, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 			counts.process.Add(1)
 			return original(ctx, req, value, caller)
 		}

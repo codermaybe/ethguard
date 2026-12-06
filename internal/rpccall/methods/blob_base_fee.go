@@ -1,7 +1,6 @@
 package methods
 
 import (
-	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 )
 
@@ -14,12 +13,13 @@ const MethodBlobBaseFee = "eth_blobBaseFee"
 // internally. No whole-key compatibility correction applies to this method.
 func blobBaseFeeSpec() MethodSpec {
 	return MethodSpec{
-		Method:      MethodBlobBaseFee,
-		Workload:    adjudication.WorkloadSmall,
-		Resolver:    ResolverMedian,
-		Normalize:   standardQuantityResult(ethapi.NewBlobBaseFeeResult),
-		Encode:      standardQuantityEncoding(ethapi.NewBlobBaseFeeResult),
-		CompareKind: adjudication.RuleCompareQuantity,
+		Method:         MethodBlobBaseFee,
+		Workload:       adjudication.WorkloadSmall,
+		Resolver:       ResolverMedian,
+		ProcessChecked: standardQuantityProcessing(MethodBlobBaseFee),
+		Normalize:      standardQuantityResult(MethodBlobBaseFee),
+		Encode:         standardQuantityEncoding(MethodBlobBaseFee),
+		CompareKind:    adjudication.RuleCompareQuantity,
 	}
 }
 

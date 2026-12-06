@@ -16,6 +16,7 @@ import (
 
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/diagnostics/rpcsample"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/rpc"
@@ -956,9 +957,9 @@ func TestCapturedCanonicalReplayProcessesEachSourceOnce(t *testing.T) {
 					return "archived-key", nil
 				},
 				Canonical: &adjudication.CanonicalRead{
-					Process: func(_ context.Context, _ rpc.Request, raw json.RawMessage, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+					Process: func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 						calls++
-						if bytes.Equal(raw, []byte(`{"bad":true}`)) {
+						if bytes.Equal(raw.Raw(), []byte(`{"bad":true}`)) {
 							return adjudication.CanonicalResult{}, rpc.ErrMalformedResponse
 						}
 						return adjudication.NewCanonicalResult(json.RawMessage(`{"core":1}`), nil)

@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
+	logobject "github.com/codermaybe/ethguard/internal/ethobject/log"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
-	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -57,16 +57,12 @@ func walkReference(ctx context.Context, ref *rpc.ReferenceEvidence, low uint64, 
 // the original voting basis. This does not claim an ancestry proof from the
 // current head. A null/pending response remains an observation in the frozen
 // reference context, never proof of global absence.
-func bindInclusion(ctx context.Context, _ rpc.Request, ref *rpc.ReferenceEvidence, value json.RawMessage, call rpc.AdmissionCaller) error {
-	if codec.IsJSONNull(value) {
+func bindInclusion(ctx context.Context, _ rpc.Request, ref *rpc.ReferenceEvidence, value jsonsafe.Value, call rpc.AdmissionCaller) error {
+	if value.Kind() == 'n' {
 		return sourceObservesReference(ctx, ref, call)
 	}
-	input, err := jsonsafe.Parse(value)
-	if err != nil {
-		return fmt.Errorf("%w: inclusion: %v", rpc.ErrMalformedResponse, err)
-	}
 	var blockHash, blockNumber jsonsafe.Value
-	if err := input.Members(func(name string, member jsonsafe.Value) error {
+	if err := value.Members(func(name string, member jsonsafe.Value) error {
 		switch name {
 		case "blockHash":
 			blockHash = member
@@ -117,29 +113,30 @@ func bindInclusion(ctx context.Context, _ rpc.Request, ref *rpc.ReferenceEvidenc
 
 // bindReferenceBlock retains both parts of an established block identity when
 // the wire request has been rewritten from a height to a hash.
-func bindReferenceBlock(_ context.Context, _ rpc.Request, ref *rpc.ReferenceEvidence, value json.RawMessage, _ rpc.AdmissionCaller) error {
-	if codec.IsJSONNull(value) {
+func bindReferenceBlock(_ context.Context, _ rpc.Request, ref *rpc.ReferenceEvidence, value jsonsafe.Value, _ rpc.AdmissionCaller) error {
+	if value.Kind() == 'n' {
 		return nil
 	}
 	return bindBlockIdentity(ref, value, "number", "hash")
 }
 
-func bindReferenceReceipts(_ context.Context, _ rpc.Request, ref *rpc.ReferenceEvidence, value json.RawMessage, _ rpc.AdmissionCaller) error {
-	var rows []json.RawMessage
-	if err := json.Unmarshal(value, &rows); err != nil {
-		return fmt.Errorf("%w: receipt list: %v", rpc.ErrMalformedResponse, err)
+func bindReferenceReceipts(_ context.Context, _ rpc.Request, ref *rpc.ReferenceEvidence, value jsonsafe.Value, _ rpc.AdmissionCaller) error {
+	if value.Kind() == 'n' {
+		return nil
 	}
-	for _, row := range rows {
-		if err := bindBlockIdentity(ref, row, "blockNumber", "blockHash"); err != nil {
-			return err
-		}
-	}
-	return nil
+	return value.Elements(func(_ int, row jsonsafe.Value) error {
+		return bindBlockIdentity(ref, row, "blockNumber", "blockHash")
+	})
 }
 
-func bindBlockIdentity(ref *rpc.ReferenceEvidence, value json.RawMessage, numberField, hashField string) error {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(value, &fields); err != nil {
+func bindBlockIdentity(ref *rpc.ReferenceEvidence, value jsonsafe.Value, numberField, hashField string) error {
+	fields := make(map[string]json.RawMessage)
+	if err := value.Members(func(name string, child jsonsafe.Value) error {
+		if name == numberField || name == hashField {
+			fields[name] = child.Raw()
+		}
+		return nil
+	}); err != nil {
 		return fmt.Errorf("%w: block identity: %v", rpc.ErrMalformedResponse, err)
 	}
 	var number, hash string
@@ -200,10 +197,11 @@ func readLogsOnReference(ctx context.Context, req rpc.Request, ref *rpc.Referenc
 			query[key] = v
 		}
 	}
-	// Store only actual returned content. The header walk itself is constant
-	// memory; a response exceeding the normal RPC byte budget fails boundedly.
-	var chunks [][]json.RawMessage
+	// Keep borrowed row tokens until one exact-sized output is assembled. A
+	// RawMessage encoder would compact unknown values and destroy byte identity.
+	var chunks []jsonsafe.Value
 	total := 2
+	retained := 0
 	err = walkReference(ctx, end, from, call, func(height uint64, hash string, _ *big.Int, _, _ uint64) error {
 		if ref.RangeEnd != nil && height == ref.Height && !strings.EqualFold(hash, ref.Hash) {
 			return fmt.Errorf("%w: range endpoints belong to different paths", rpc.ErrAnchorMismatch)
@@ -213,30 +211,61 @@ func readLogsOnReference(ctx context.Context, req rpc.Request, ref *rpc.Referenc
 		if err != nil {
 			return err
 		}
-		if err := validateLogsResponse(rpc.Request{Method: req.Method, Params: []any{query}}, raw); err != nil {
-			return fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
+		view, err := jsonsafe.Parse(raw)
+		if err != nil {
+			return fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)
 		}
-		var rows []json.RawMessage
-		if err := json.Unmarshal(raw, &rows); err != nil {
-			return err
+		if err := logobject.ValidateResponseChecked(rpc.Request{Method: req.Method, Params: []any{query}}, view); err != nil {
+			return fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)
 		}
-		if len(rows) > 0 {
-			total += len(raw)
-			if int64(total) > jsonsafe.MaxBodyBytes {
+		count := 0
+		if err := view.Elements(func(_ int, row jsonsafe.Value) error {
+			separator := 0
+			if total > 2 {
+				separator = 1
+			}
+			if len(row.Raw()) > int(jsonsafe.MaxBodyBytes)-total-separator {
 				return fmt.Errorf("%w: log range exceeds response byte budget", rpc.ErrMalformedResponse)
 			}
-			chunks = append(chunks, rows)
+			total += separator + len(row.Raw())
+			count++
+			return nil
+		}); err != nil {
+			return err
+		}
+		if count > 0 {
+			// Borrowing a row keeps the whole source array alive, including its
+			// outer whitespace. Bound that storage independently of output size.
+			if len(raw) > int(jsonsafe.MaxBodyBytes)-retained {
+				return fmt.Errorf("%w: log range exceeds retained response byte budget", rpc.ErrMalformedResponse)
+			}
+			retained += len(raw)
+			chunks = append(chunks, view)
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	rows := make([]json.RawMessage, 0)
+	out := make(json.RawMessage, 1, total)
+	out[0] = '['
 	for i := len(chunks) - 1; i >= 0; i-- {
-		rows = append(rows, chunks[i]...)
+		if err := chunks[i].Elements(func(_ int, row jsonsafe.Value) error {
+			if len(out) > 1 {
+				out = append(out, ',')
+			}
+			out = append(out, row.Raw()...)
+			return nil
+		}); err != nil {
+			return nil, err
+		}
 	}
-	return codec.MarshalNoEscape(rows)
+	out = append(out, ']')
+	// Per-block limits do not imply the combined document's value-count limit.
+	if err := jsonsafe.Validate(out); err != nil {
+		return nil, fmt.Errorf("%w: log range JSON: %v", rpc.ErrMalformedResponse, err)
+	}
+	return out, nil
 }
 
 func rangeHeight(v any) (uint64, error) {
@@ -258,12 +287,8 @@ func rangeHeight(v any) (uint64, error) {
 // fields that headers actually commit to. Rewards and the forecast entry remain
 // fixed-basis source observations; no atomic-snapshot or state-proof guarantee
 // is manufactured for them.
-func bindFeeHistory(ctx context.Context, _ rpc.Request, ref *rpc.ReferenceEvidence, value json.RawMessage, call rpc.AdmissionCaller) error {
-	input, err := jsonsafe.Parse(value)
-	if err != nil {
-		return fmt.Errorf("%w: fee history: %v", rpc.ErrMalformedResponse, err)
-	}
-	fields, err := response.ReadFeeHistoryResult(input, true)
+func bindFeeHistory(ctx context.Context, _ rpc.Request, ref *rpc.ReferenceEvidence, value jsonsafe.Value, call rpc.AdmissionCaller) error {
+	fields, err := response.ReadFeeHistoryResult(value, true)
 	if err != nil {
 		return fmt.Errorf("%w: fee history: %v", rpc.ErrMalformedResponse, err)
 	}

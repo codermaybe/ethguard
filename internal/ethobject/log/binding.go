@@ -8,13 +8,23 @@ import (
 	"strings"
 
 	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/protocol"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
 // ValidateResponse validates a getLogs response and binds it to its request.
 func ValidateResponse(req rpc.Request, value json.RawMessage) error {
-	logs, err := Decode(value)
+	view, err := jsonsafe.Parse(value)
+	if err != nil {
+		return fmt.Errorf("log JSON: %w", err)
+	}
+	return ValidateResponseChecked(req, view)
+}
+
+// ValidateResponseChecked binds one already JSON-safe response to its request.
+func ValidateResponseChecked(req rpc.Request, view jsonsafe.Value) error {
+	logs, err := DecodeChecked(view)
 	if err != nil {
 		return err
 	}

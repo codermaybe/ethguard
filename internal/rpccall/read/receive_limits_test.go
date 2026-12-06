@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"math"
 	"math/big"
 	"sync"
@@ -151,6 +152,7 @@ func TestReceiveLimitsRejectBeforePreparationAndNetwork(t *testing.T) {
 			plan := receiveQuantityPlan(t)
 			ctx := t.Context()
 			calls := 0
+			wantCalls := 0
 			req := rpc.Request{Method: plan.Method}
 			limits := declaredReadLimits()
 			limits.ResponseLimit = 1024
@@ -162,6 +164,7 @@ func TestReceiveLimitsRejectBeforePreparationAndNetwork(t *testing.T) {
 				plan.Workload, want = adjudication.WorkloadUnspecified, transport.ErrBoundedReadUnsupported
 			case "params":
 				req.Params, want = []any{receiveLimitsMarshaler{&calls}}, rpc.ErrInvalidRequest
+				wantCalls = 1
 			case "prepare":
 				plan.PrepareBounded = nil
 				plan.Prepare = func(_ context.Context, r rpc.Request) (rpc.Request, error) { calls++; return r, nil }
@@ -170,7 +173,7 @@ func TestReceiveLimitsRejectBeforePreparationAndNetwork(t *testing.T) {
 				want = transport.ErrBoundedReadUnsupported
 			case "processor":
 				plan.Resolver = adjudication.Strict(plan.Normalize)
-				plan.Canonical = &adjudication.CanonicalRead{Resolver: adjudication.CanonicalStrict(adjudication.RuleCompareQuantity), Process: func(context.Context, rpc.Request, json.RawMessage, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+				plan.Canonical = &adjudication.CanonicalRead{Resolver: adjudication.CanonicalStrict(adjudication.RuleCompareQuantity), Process: func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 					calls++
 					return adjudication.CanonicalResult{}, nil
 				}}
@@ -199,7 +202,7 @@ func TestReceiveLimitsRejectBeforePreparationAndNetwork(t *testing.T) {
 			if !errors.Is(err, want) || errors.Is(err, rpc.ErrMemoryBudget) {
 				t.Fatalf("error=%v want=%v", err, want)
 			}
-			if calls != 0 || len(stage.rounds) != 0 || dialer.dials.Load() != 0 || peer.legacyCalls.Load() != 0 || peer.legacyProbes.Load() != 0 {
+			if calls != wantCalls || len(stage.rounds) != 0 || dialer.dials.Load() != 0 || peer.legacyCalls.Load() != 0 || peer.legacyProbes.Load() != 0 {
 				t.Fatalf("preflight executed work: hooks=%d refs=%v dials=%d", calls, stage.rounds, dialer.dials.Load())
 			}
 			if d.Status != rpc.Unknown || d.Value != nil || d.Prepared != nil || d.Reference != nil || len(d.Sources) != 0 || d.Adjudication.Basis != 2 || d.Adjudication.Required != 2 {
@@ -227,7 +230,7 @@ func TestReceiveLimitsZeroPreservesOrdinaryPreparation(t *testing.T) {
 	}
 }
 
-func TestChainIDRejectsParametersBeforeSerializationAndNetwork(t *testing.T) {
+func TestChainIDRejectsParametersAfterSnapshotBeforeNetwork(t *testing.T) {
 	for _, bounded := range []bool{false, true} {
 		t.Run(map[bool]string{false: "ordinary", true: "controlled"}[bounded], func(t *testing.T) {
 			p, peer, dialer := receiveLimitsPool(t, 1)
@@ -240,7 +243,7 @@ func TestChainIDRejectsParametersBeforeSerializationAndNetwork(t *testing.T) {
 			}
 			calls := 0
 			d, err := a.AggregateStrict(t.Context(), rpc.Request{Method: plan.Method, Params: []any{receiveLimitsMarshaler{&calls}}}, limits)
-			if !errors.Is(err, rpc.ErrInvalidRequest) || calls != 0 || dialer.dials.Load() != 0 || peer.legacyCalls.Load() != 0 || d.Prepared != nil {
+			if !errors.Is(err, rpc.ErrInvalidRequest) || calls != 1 || dialer.dials.Load() != 0 || peer.legacyCalls.Load() != 0 || d.Prepared != nil {
 				t.Fatalf("invalid chain identity request reached work: %+v / %v marshals=%d dials=%d", d, err, calls, dialer.dials.Load())
 			}
 		})

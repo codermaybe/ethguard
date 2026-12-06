@@ -3,6 +3,7 @@ package read
 import (
 	"context"
 	"encoding/json"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -108,7 +109,7 @@ func transactionPreparationAggregator(b *testing.B, p *pool.Pool, counts *prepar
 	}
 	if spec.ProcessCanonical != nil {
 		original := spec.ProcessCanonical
-		spec.ProcessCanonical = func(ctx context.Context, req rpc.Request, value json.RawMessage, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+		spec.ProcessCanonical = func(ctx context.Context, req rpc.Request, value jsonsafe.Value, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 			counts.process.Add(1)
 			return original(ctx, req, value, caller)
 		}

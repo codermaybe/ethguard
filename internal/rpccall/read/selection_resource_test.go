@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"sync/atomic"
 	"testing"
 
@@ -51,9 +52,9 @@ func TestPendingResourceSelectionRawAndCanonical(t *testing.T) {
 				plan := adjudication.ReadPlan{Method: "m", Normalize: normalize, Resolver: adjudication.Strict(normalize), Pending: adjudication.PendingSpec{Mode: adjudication.PendingObserve, Pos: 0}}
 				if canonical {
 					plan.Resolver = nil
-					plan.Canonical = &adjudication.CanonicalRead{Process: func(_ context.Context, _ rpc.Request, raw json.RawMessage, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+					plan.Canonical = &adjudication.CanonicalRead{Process: func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 						processed.Add(1)
-						return adjudication.NewCanonicalResult(raw, nil)
+						return adjudication.NewCanonicalResult(raw.Raw(), nil)
 					}, Resolver: adjudication.CanonicalStrict("quantity")}
 				}
 				a := New(p, adjudication.Corroboration{Floor: 2}, WithPlans(map[string]adjudication.ReadPlan{"m": plan}))
@@ -115,12 +116,12 @@ func TestPendingResourceMethodProcessingRawAndCanonical(t *testing.T) {
 			plan := adjudication.ReadPlan{Method: "m", Normalize: normalize, Resolver: adjudication.Strict(normalize), Pending: adjudication.PendingSpec{Mode: adjudication.PendingObserve, Pos: 0}}
 			if canonical {
 				plan.Resolver = nil
-				plan.Canonical = &adjudication.CanonicalRead{Process: func(_ context.Context, _ rpc.Request, raw json.RawMessage, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+				plan.Canonical = &adjudication.CanonicalRead{Process: func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 					processed.Add(1)
-					if string(raw) == `"large"` {
+					if string(raw.Raw()) == `"large"` {
 						return adjudication.CanonicalResult{}, local
 					}
-					return adjudication.NewCanonicalResult(raw, nil)
+					return adjudication.NewCanonicalResult(raw.Raw(), nil)
 				}, Resolver: adjudication.CanonicalStrict("fixture")}
 			}
 			a := New(p, adjudication.Corroboration{Floor: 2}, WithPlans(map[string]adjudication.ReadPlan{"m": plan}))

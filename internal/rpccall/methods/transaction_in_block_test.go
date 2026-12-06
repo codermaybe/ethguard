@@ -20,7 +20,7 @@ func TestTransactionInBlockPolicyRejectsPendingWithoutAdmission(t *testing.T) {
 	if _, err := spec.Normalize(pending); !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("pending contributed a block/index key: %v", err)
 	}
-	if _, err := spec.ProcessCanonical(context.Background(), request, pending, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
+	if _, err := processCanonicalRawForTest(context.Background(), spec.ProcessCanonical, request, pending, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("pending contributed a block/index Value: %v", err)
 	}
 	decision, err := resolveCanonical(t, request, adjudication.Corroboration{Floor: 2}, []rpc.Observation{
@@ -30,10 +30,10 @@ func TestTransactionInBlockPolicyRejectsPendingWithoutAdmission(t *testing.T) {
 	if err == nil || len(decision.Decision.Value) != 0 || len(decision.Decision.Support) != 0 {
 		t.Fatalf("pending bypassed admission via policy: %+v, %v", decision, err)
 	}
-	if value, err := spec.ProcessCanonical(context.Background(), request, json.RawMessage("null"), nil); err != nil || string(value.Value()) != "null" {
+	if value, err := processCanonicalRawForTest(context.Background(), spec.ProcessCanonical, request, json.RawMessage("null"), nil); err != nil || string(value.Value()) != "null" {
 		t.Fatalf("root null must remain valid: %s, %v", value.Value(), err)
 	}
-	if _, err := spec.ProcessCanonical(context.Background(), request, pending, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
+	if _, err := processCanonicalRawForTest(context.Background(), spec.ProcessCanonical, request, pending, nil); !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("pending was admitted for an immutable block/index: %v", err)
 	}
 }

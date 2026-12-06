@@ -136,7 +136,7 @@ func TestQuantityPoliciesRejectNonCanonicalWireValues(t *testing.T) {
 
 func TestTransactionAdmissionClassifiesUnsupportedTypedObject(t *testing.T) {
 	plan := compiledPlan(t, MethodGetTransactionByHash)
-	_, err := plan.Canonical.Process(context.Background(), rpc.Request{
+	_, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{
 		Method: MethodGetTransactionByHash,
 		Params: []any{"0x0000000000000000000000000000000000000000000000000000000000000001"},
 	}, json.RawMessage(`{"type":"0x7f"}`), nil)

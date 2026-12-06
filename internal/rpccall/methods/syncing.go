@@ -1,14 +1,14 @@
 package methods
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 
+	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
-
-	syncingobject "github.com/codermaybe/ethguard/internal/ethobject/syncing"
+	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -22,12 +22,13 @@ const MethodSyncing = "eth_syncing"
 // method.
 func syncingSpec() MethodSpec {
 	return MethodSpec{
-		Method:      MethodSyncing,
-		Workload:    adjudication.WorkloadDynamic,
-		Resolver:    ResolverLocal,
-		Normalize:   normalizeSyncing,
-		Encode:      encodeSyncing,
-		CompareKind: adjudication.RuleCompareObject,
+		Method:         MethodSyncing,
+		Workload:       adjudication.WorkloadDynamic,
+		Resolver:       ResolverLocal,
+		ProcessChecked: processSyncing,
+		Normalize:      normalizeSyncing,
+		Encode:         encodeSyncing,
+		CompareKind:    adjudication.RuleCompareObject,
 	}
 }
 
@@ -42,26 +43,47 @@ func syncingDescriptor() MethodDescriptor {
 // fully synced node, or a progress object. JSON null, booleans other than
 // false, and scalars are malformed answers, not local truth.
 func normalizeSyncing(value json.RawMessage) (string, error) {
-	trimmed := bytes.TrimSpace(value)
-	if bytes.Equal(trimmed, []byte("false")) {
-		return "false", nil
-	}
-	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return "", fmt.Errorf("syncing: expected false or an object")
-	}
-	if _, err := syncingobject.Decode(trimmed); err != nil {
-		return "", fmt.Errorf("syncing: invalid official progress fields: %w", err)
-	}
-	return rpc.CanonicalJSON(value)
+	return checkedResult(processSyncing)(value)
 }
 
-// encodeSyncing keeps only fields declared by the official result schema.
-// Original source observations remain available for extension/diagnostic and
-// explicitly budgeted raw-evidence delivery.
+// encodeSyncing keeps only official fields while the diagnostic comparison key
+// retains the complete checked source, including unknown counters.
 func encodeSyncing(raw json.RawMessage) (json.RawMessage, error) {
-	value, err := syncingobject.Decode(raw)
+	view, err := jsonsafe.Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	value, err := decodeSyncingChecked(view)
 	if err != nil {
 		return nil, err
 	}
 	return codec.MarshalNoEscape(value)
+}
+
+func processSyncing(view jsonsafe.Value) (adjudication.ProcessedValue, error) {
+	value, err := decodeSyncingChecked(view)
+	if err != nil {
+		return adjudication.ProcessedValue{}, err
+	}
+	key, err := jsonsafe.EncodeCanonicalJSON(view)
+	if err != nil {
+		return adjudication.ProcessedValue{}, fmt.Errorf("%w: syncing: %w", rpc.ErrMalformedResponse, err)
+	}
+	canonical, err := codec.MarshalNoEscape(value)
+	return adjudication.ProcessedValue{Key: string(key), Canonical: canonical}, err
+}
+
+func decodeSyncingChecked(view jsonsafe.Value) (ethapi.SyncingStatus, error) {
+	if view.Kind() != 'f' && view.Kind() != '{' {
+		return ethapi.SyncingStatus{}, fmt.Errorf("%w: syncing: expected false or an object", rpc.ErrMalformedResponse)
+	}
+	projected, err := response.ProjectResult(MethodSyncing, view)
+	if err != nil {
+		return ethapi.SyncingStatus{}, fmt.Errorf("%w: syncing: invalid official progress fields: %w", rpc.ErrMalformedResponse, err)
+	}
+	value, err := ethapi.NewSyncingResult(projected)
+	if err != nil {
+		return ethapi.SyncingStatus{}, fmt.Errorf("%w: syncing: invalid official progress fields: %w", rpc.ErrMalformedResponse, err)
+	}
+	return value, nil
 }

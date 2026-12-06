@@ -131,6 +131,12 @@ func TestCallProviderErrorDoesNotEnterRevertKey(t *testing.T) {
 	if errors.Is(err, rpc.ErrConflict) || decision.Decision.Status != rpc.Unknown {
 		t.Fatalf("provider errors entered adjudication: status %v err %v", decision.Decision.Status, err)
 	}
+	for _, id := range []string{"a", "b", "c"} {
+		verdict, ok := decision.VerdictFor(id)
+		if !ok || verdict.Kind != rpc.VerdictUnusable || errors.Is(verdict.Method.Cause, rpc.ErrMalformedResponse) {
+			t.Fatalf("legal protocol rejection was reclassified as malformed: %+v", verdict)
+		}
+	}
 }
 
 func TestCallRPCErrorRawPreservesDataAbsence(t *testing.T) {

@@ -12,14 +12,9 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// prepareValue validates the complete concrete official shape before typed
-// construction. Fields declared only by another transaction branch never
-// enter this projection or its canonical encoding.
-func prepareValue(raw json.RawMessage) (*ethapi.Transaction, json.RawMessage, error) {
-	view, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return nil, nil, fmt.Errorf("%w: transaction JSON: %w", rpc.ErrMalformedResponse, err)
-	}
+// prepareValueChecked validates the complete concrete official shape before
+// typed construction. Foreign-branch members never enter the projection.
+func prepareValueChecked(view jsonsafe.Value) (*ethapi.Transaction, json.RawMessage, error) {
 	projected, err := response.ProjectResult("eth_getTransactionByHash", view)
 	if err != nil {
 		return nil, nil, transactionShapeError(view, err)

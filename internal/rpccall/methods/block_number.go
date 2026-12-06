@@ -3,7 +3,6 @@ package methods
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -24,10 +23,11 @@ func blockNumberSpec() MethodSpec {
 		ProjectReference: func(ref rpc.ReferenceEvidence) (json.RawMessage, error) {
 			return json.Marshal(fmt.Sprintf("0x%x", ref.Height))
 		},
-		Resolver:    ResolverStrict,
-		Normalize:   standardQuantityResult(ethapi.NewBlockNumberResult),
-		Encode:      standardQuantityEncoding(ethapi.NewBlockNumberResult),
-		CompareKind: adjudication.RuleCompareQuantity,
+		Resolver:       ResolverStrict,
+		ProcessChecked: standardQuantityProcessing(MethodBlockNumber),
+		Normalize:      standardQuantityResult(MethodBlockNumber),
+		Encode:         standardQuantityEncoding(MethodBlockNumber),
+		CompareKind:    adjudication.RuleCompareQuantity,
 	}
 }
 

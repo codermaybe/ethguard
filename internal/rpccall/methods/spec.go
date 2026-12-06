@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -59,7 +60,7 @@ type MethodSpec struct {
 	Workload         adjudication.WorkloadClass
 	RequestFacts     func(rpc.Request) (adjudication.WorkloadFacts, error)
 	Read             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, rpc.AdmissionCaller) (json.RawMessage, error)
-	Bind             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, json.RawMessage, rpc.AdmissionCaller) error
+	Bind             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, jsonsafe.Value, rpc.AdmissionCaller) error
 
 	Resolver ResolverKind
 
@@ -88,6 +89,11 @@ type MethodSpec struct {
 	// requires Strict and canonical-bytes, excludes raw Encode, preserves
 	// the pending declaration, and leaves Normalize independently available.
 	ProcessCanonical adjudication.CanonicalProcessor
+
+	// ProcessChecked interprets an admitted response once, producing both its
+	// standalone comparison key and the optional canonical delivery value.
+	// Normalize and Encode remain independent raw-input offline capabilities.
+	ProcessChecked adjudication.CheckedProcessor
 }
 
 // SpecFor returns the registered spec for one method name. It is the lookup

@@ -61,7 +61,7 @@ func TestRealShapesAgreeAfterPruneAndCaseFold(t *testing.T) {
 func TestMissingRequiredFieldsStayOutOfAdmission(t *testing.T) {
 	receipt := deleteField(t, sampleResults(t, "block-receipt-tx", "receipt-one")[0], "logs")
 	req := rpc.Request{Method: MethodGetTransactionReceipt, Params: []any{txHash(t, sampleResults(t, "block-receipt-tx", "receipt-one")[0])}}
-	_, err := processReceipt(context.Background(), req, receipt, nil)
+	_, err := processCanonicalRawForTest(context.Background(), processReceipt, req, receipt, nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("err = %v, want ErrMalformedResponse", err)
 	}
@@ -75,7 +75,7 @@ func TestMissingRequiredFieldsStayOutOfAdmission(t *testing.T) {
 
 	tx := deleteField(t, sampleResults(t, "block-receipt-tx", "tx-one")[0], "from")
 	txReq := rpc.Request{Method: MethodGetTransactionByHash, Params: []any{txHash(t, sampleResults(t, "block-receipt-tx", "tx-one")[0])}}
-	_, err = processTransactionByHash(context.Background(), txReq, tx, nil)
+	_, err = processCanonicalRawForTest(context.Background(), processTransactionByHash, txReq, tx, nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("tx err = %v, want ErrMalformedResponse", err)
 	}
@@ -85,7 +85,7 @@ func TestAdmitDoesNotChangeComparisonKey(t *testing.T) {
 	raw := sampleResults(t, "block-receipt-tx", "receipt-one")[0]
 	before := mustNormalize(t, normalizeReceiptObject, raw)
 	req := rpc.Request{Method: MethodGetTransactionReceipt, Params: []any{txHash(t, raw)}}
-	if _, err := processReceipt(context.Background(), req, raw, nil); err != nil {
+	if _, err := processCanonicalRawForTest(context.Background(), processReceipt, req, raw, nil); err != nil {
 		t.Fatal(err)
 	}
 	if mustNormalize(t, normalizeReceiptObject, raw) != before {
@@ -125,7 +125,7 @@ func TestEmptyBlockUnclesAreLegalAndForeignBlockIsRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan := compiledPlan(t, MethodGetBlockByHash)
-	if _, err := plan.Canonical.Process(context.Background(), rpc.Request{Method: MethodGetBlockByHash, Params: []any{head.Hash, true}}, empty, nil); err != nil {
+	if _, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: MethodGetBlockByHash, Params: []any{head.Hash, true}}, empty, nil); err != nil {
 		t.Fatalf("empty uncle list and empty transaction list must be legal: %v", err)
 	}
 	var other struct {
@@ -134,7 +134,7 @@ func TestEmptyBlockUnclesAreLegalAndForeignBlockIsRejected(t *testing.T) {
 	if err := json.Unmarshal(filled, &other); err != nil {
 		t.Fatal(err)
 	}
-	_, err := plan.Canonical.Process(context.Background(), rpc.Request{Method: MethodGetBlockByHash, Params: []any{other.Hash, true}}, empty, nil)
+	_, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: MethodGetBlockByHash, Params: []any{other.Hash, true}}, empty, nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("foreign block content err = %v, want ErrMalformedResponse", err)
 	}
@@ -142,7 +142,7 @@ func TestEmptyBlockUnclesAreLegalAndForeignBlockIsRejected(t *testing.T) {
 		t.Fatalf("impersonation swallowed as %v", err)
 	}
 	tampered := injectField(t, empty, "uncles", `["0x`+strings.Repeat("ab", 32)+`"]`)
-	_, err = plan.Canonical.Process(context.Background(), rpc.Request{Method: MethodGetBlockByHash, Params: []any{head.Hash, true}}, tampered, nil)
+	_, err = processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: MethodGetBlockByHash, Params: []any{head.Hash, true}}, tampered, nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("non-empty uncles for an empty root: %v", err)
 	}
@@ -154,7 +154,7 @@ func TestReceiptFromAnotherTransactionIsRejected(t *testing.T) {
 	// also verifies the fixture); substitute a different hash.
 	_ = txHash(t, sampleResults(t, "block-receipt-tx", "tx-one")[0])
 	other := "0x" + strings.Repeat("12", 32)
-	_, err := processReceipt(context.Background(), rpc.Request{Method: MethodGetTransactionReceipt, Params: []any{other}}, raw, nil)
+	_, err := processCanonicalRawForTest(context.Background(), processReceipt, rpc.Request{Method: MethodGetTransactionReceipt, Params: []any{other}}, raw, nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("err = %v, want ErrMalformedResponse", err)
 	}
@@ -169,11 +169,11 @@ func TestReceiptFromAnotherTransactionIsRejected(t *testing.T) {
 	if err := json.Unmarshal(sampleResults(t, "block-receipt-tx", "block-filled-number")[0], &block); err != nil {
 		t.Fatal(err)
 	}
-	_, err = processBlockReceipts(context.Background(), rpc.Request{Method: MethodGetBlockReceipts, Params: []any{block.Hash}}, json.RawMessage("[]"), nil)
+	_, err = processCanonicalRawForTest(context.Background(), processBlockReceipts, rpc.Request{Method: MethodGetBlockReceipts, Params: []any{block.Hash}}, json.RawMessage("[]"), nil)
 	if err != nil {
 		t.Fatalf("empty receipt array for a real block hash must stay legal: %v", err)
 	}
-	_, err = processBlockReceipts(context.Background(), rpc.Request{Method: MethodGetBlockReceipts, Params: []any{"0x" + strings.Repeat("34", 32)}}, rows, nil)
+	_, err = processCanonicalRawForTest(context.Background(), processBlockReceipts, rpc.Request{Method: MethodGetBlockReceipts, Params: []any{"0x" + strings.Repeat("34", 32)}}, rows, nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("receipts of another block: %v", err)
 	}
