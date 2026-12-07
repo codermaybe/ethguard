@@ -8,11 +8,10 @@ import (
 
 	"github.com/codermaybe/ethguard/config"
 	"github.com/codermaybe/ethguard/internal/rpccall/read"
-	sub "github.com/codermaybe/ethguard/internal/subscription"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-func TestDefaultMemoryPlanTopologyAmountsAndHeadCompatibility(t *testing.T) {
+func TestDefaultMemoryPlanTopologyAmounts(t *testing.T) {
 	for _, members := range []int{1, 3, 5} {
 		for _, httpMembers := range []int{0, members} {
 			plan, err := DefaultMemoryPlan(MemoryTopology{Members: members, HTTPMembers: httpMembers, DuplexMembers: members - httpMembers})
@@ -30,16 +29,10 @@ func TestDefaultMemoryPlanTopologyAmountsAndHeadCompatibility(t *testing.T) {
 			if plan.MinimumBytes != p.BaselineBytes+p.EvidenceBytes+plan.ConnectionFleetBytes+2*small+1 || p.CapacityBytes != plan.MinimumBytes {
 				t.Fatal("minimum includes a different progress rule")
 			}
-			if plan.HeadControlBytes != small+256*uint64(p.Small.Limits.ResponseLimit)+16384+uint64(p.Small.Limits.ResponseLimit) {
-				t.Fatal("control amount differs from runtime round")
-			}
-			if plan.HeadControlFits != (plan.HeadControlFleetBytes <= sub.DefaultHeadSubscriptionPolicy().MemoryBytes) {
-				t.Fatalf("N=%d real known shells broke default Head: %d", members, plan.HeadControlFleetBytes)
-			}
 			if !plan.Nominal || !plan.Incomplete {
 				t.Fatal("untested candidates claimed physical completeness")
 			}
-			t.Logf("N=%d HTTP=%d SmallA=%d controlR=%d fleetControl=%d HeadFits=%v B=%d E=%d Rfleet=%d Cmin=%d fixedShell=%d memberShell=%d", members, httpMembers, small, plan.HeadControlBytes, plan.HeadControlFleetBytes, plan.HeadControlFits, p.BaselineBytes, p.EvidenceBytes, plan.ConnectionFleetBytes, plan.MinimumBytes, plan.SmallNative.FixedKnownShellBytes, plan.SmallNative.MemberKnownShellBytes)
+			t.Logf("N=%d HTTP=%d SmallA=%d B=%d E=%d Rfleet=%d Cmin=%d fixedShell=%d memberShell=%d", members, httpMembers, small, p.BaselineBytes, p.EvidenceBytes, plan.ConnectionFleetBytes, plan.MinimumBytes, plan.SmallNative.FixedKnownShellBytes, plan.SmallNative.MemberKnownShellBytes)
 		}
 	}
 }

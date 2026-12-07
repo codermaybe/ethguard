@@ -125,6 +125,29 @@ func skipSpace(raw []byte, i int) int {
 }
 
 func stringEnd(raw []byte, i int) int {
+	// Syntax is already checked, so a closing quote exists. Skip long string
+	// contents with byte search on each borrowed traversal.
+	i += 1 + bytes.IndexByte(raw[i+1:], '"')
+	if raw[i-1] != '\\' {
+		return i + 1
+	}
+	return escapedStringEnd(raw, i)
+}
+
+// escapedStringEnd handles a candidate quote immediately after a backslash.
+func escapedStringEnd(raw []byte, i int) int {
+	escaped := false
+	for j := i - 1; raw[j] == '\\'; j -= 2 {
+		if raw[j-1] != '\\' {
+			escaped = true
+			break
+		}
+	}
+	if !escaped {
+		return i + 1
+	}
+	// Escape-dense strings retain the linear scalar path rather than paying
+	// for a separate byte search at every escaped quote.
 	for i++; ; i++ {
 		switch raw[i] {
 		case '\\':

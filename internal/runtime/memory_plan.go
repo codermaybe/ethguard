@@ -12,7 +12,6 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpccall/read"
 	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	nativehttp "github.com/codermaybe/ethguard/internal/sources/transport/http"
-	sub "github.com/codermaybe/ethguard/internal/subscription"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -34,8 +33,6 @@ type MemoryPlan struct {
 	BaselineStructureBytes, BaselineControlBytes  uint64
 	BaselineConfigurationBytes, BaselineHTTPBytes uint64
 	ConnectionFleetBytes, MinimumBytes            uint64
-	HeadControlBytes, HeadControlFleetBytes       uint64
-	HeadControlFits                               bool
 	Nominal, Incomplete                           bool
 }
 
@@ -153,12 +150,9 @@ func defaultMemoryPlan(topology MemoryTopology, classified bool) (MemoryPlan, er
 	policy.BaselineBytes = a.add(a.mul(2, plan.BaselineStructureBytes), plan.BaselineConfigurationBytes, plan.BaselineControlBytes, plan.BaselineHTTPBytes)
 	plan.MinimumBytes = a.add(policy.BaselineBytes, policy.EvidenceBytes, plan.ConnectionFleetBytes, a.mul(2, policy.FastMaxBytes), 1)
 	policy.CapacityBytes = plan.MinimumBytes
-	plan.HeadControlBytes = a.add(plan.SmallNative.TotalBytes, a.mul(256, uint64(declarations[0].ResponseLimit)), 16384, uint64(declarations[0].ResponseLimit))
-	plan.HeadControlFleetBytes = a.mul(uint64(topology.Members), plan.HeadControlBytes)
 	if a.overflow {
 		return MemoryPlan{}, memoryPlanError()
 	}
-	plan.HeadControlFits = plan.HeadControlFleetBytes <= sub.DefaultHeadSubscriptionPolicy().MemoryBytes
 	plan.Policy = policy
 	return plan, nil
 }

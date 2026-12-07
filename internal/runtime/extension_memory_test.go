@@ -8,6 +8,7 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
+	"github.com/codermaybe/ethguard/internal/rpccall/read"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	sub "github.com/codermaybe/ethguard/internal/subscription"
 	"github.com/codermaybe/ethguard/rpc"
@@ -214,7 +215,13 @@ func TestExtensionMemorySubscriptionUsesCompleteRoundAndProjectionLimit(t *testi
 		t.Fatal(err)
 	}
 	wantData := completeMemoryAmount(t, policy.Heavy, 1) + 256*1024 + 16384
-	wantControl := completeMemoryAmount(t, policy.Small, 1) + 256*512 + 16384
+	// Small's affine fixture is a whole business read declaration; the limited
+	// control capability uses one complete native declaration under its limits.
+	nativeControl, err := read.NativeWorksetBytes(policy.Small.Limits, 1, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantControl := nativeControl.TotalBytes + 256*512 + 16384
 	if data.Bytes() != wantData || control.Bytes() != wantControl || control.ControlBytes() != wantControl+512 {
 		t.Fatal("subscription used a second extension formula or base-only amount")
 	}

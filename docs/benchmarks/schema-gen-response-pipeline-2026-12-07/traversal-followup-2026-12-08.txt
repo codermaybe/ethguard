@@ -1,0 +1,586 @@
+# Checked string span traversal follow-up — 2026-12-08
+
+GOMAXPROCS=2; Go 1.26.11 linux/amd64
+Baseline block binary compiled before scanner edits from actual starting worktree (HEAD f445d9f2 plus pre-existing user changes).
+Baseline jsonsafe binary compiled via Go -overlay replacing only value.go with the exact before-edit copy; both sides use the new same benchmark and tests.
+Micro: -test.run ^$ -test.bench ^BenchmarkValueStringTraversal$ -test.benchtime=100ms -test.count=3 -test.benchmem
+Pipeline: ETHGUARD_RESPONSE_BYTES=65536 ETHGUARD_RESPONSE_MEMBERS=1 ETHGUARD_RESPONSE_LAYER={source,public} ETHGUARD_RESPONSE_SHAPE={calldata,dense} ETHGUARD_RESPONSE_SCENARIO={same,unknown}
+-test.run ^$ -test.bench ^BenchmarkPipelineScenario$ -test.benchtime=20x -test.count=3 -test.benchmem
+Unknown uses shape=calldata, scenario=unknown.
+Public lifecycle: GOGC=100 GOMEMLIMIT=off ETHGUARD_RESPONSE_MEASURE=1 ETHGUARD_RESPONSE_BYTES=65536 ETHGUARD_RESPONSE_MEMBERS=1 ETHGUARD_RESPONSE_LAYER=public ETHGUARD_RESPONSE_SHAPE={calldata,dense}
+-test.run ^TestPipelineMeasuredScenario$ -test.count=1 -test.v -test.timeout=10s
+Verification:
+go test -p 2 ./internal/jsonsafe ./internal/rpcschema/codec ./internal/rpcschema/response ./internal/rpcschema/typedresponse ./ethapi ./internal/ethobject/block ./internal/client/values ./internal/rpccall/fieldprojection -count=1 -timeout=60s
+go test -p 2 ./internal/rpccall/read ./internal/rpccall/methods ./internal/rpccall/adjudication ./internal/verification/facade -run 'Test(Block|FullBlock|PreparedBlock|CallSafety|MemberSlot|ForwardedMemberSlot|ResolverExtensions|ReferenceBinding|QueuedResponses|LocalField|Canonical|DecodeBlock|.*JSON|.*Safety)' -count=1 -timeout=60s
+go vet ./internal/jsonsafe
+gofmt -l internal/jsonsafe/value.go internal/jsonsafe/value_test.go
+GOMAXPROCS=2 go test ./internal/jsonsafe -run ^$ -fuzz ^FuzzValueTraversalMatchesStandardJSON$ -fuzztime=2s -parallel=2
+All twelve test packages completed successfully. The initial composite command then hit its 60s tool deadline during broader vet; only the separate successful jsonsafe vet is claimed. First fuzz instrumentation attempt hit a 15s tool deadline; cached final fuzz succeeded. Both timeouts are not counted as passes.
+Serial benchmark pairs below had no agent-started tests running concurrently. Preliminary measurements overlapping verification are excluded. Repeated paired samples are exploratory, not confidence intervals, RSS bounds or throughput proof. No runtime allocations/backing/limits were removed. No full 5MiB matrix, multi-source overlap, full-suite race or live provider checks were run this round.
+Lifecycle comparison: fixture/header/canonical/output digests, response sizes, transaction counts and outcome counts match for each shape. In all four processes final ActiveWorkItems/ActiveBytes/LocalActivities/ObservedRoots/Entries/Waiters are zero. Single-sample heap/CPU below are diagnostic only, not asserted gains.
+
+## SHA256 identities
+52632f4dfb3fc4f32abada97d192a063197ec88c3664fef4ed47e94c6f40023c  baseline/internal/jsonsafe/value.go
+93bb4b0c0dcf0c2332d2edb60a86daf3345b4ac4c3cd989234dac7fd0e2f90e3  current/internal/jsonsafe/value.go
+c4b61c46841d9f0a24c1401d057803f6cfa60edde27bcfc4f91ef679b6dbb8f1  current/internal/jsonsafe/value_test.go
+dbff3b2639ac2eabfc76cd911da475d7bc9da56f4c134830bba289d9d0878c2c  block-baseline.test
+ea029d60cdab8b1951b3521b60e59174e3ff40426dbc3d1c6dbe037b941b6728  block-final.test
+5952f5e4fa2ea09059e98511b21365c6cbaf3462fdbac6b1294a37983683c418  jsonsafe-baseline.test
+a056ef5fa291c568b926a243ae625c03b953187d361bccfa74da72ef1f522bad  jsonsafe-final.test
+
+## Pipeline medians (ns/op, B/op, allocs/op)
+[
+  {
+    "layer": "source",
+    "scenario": "calldata",
+    "baseline": [
+      1753543,
+      283937,
+      1475
+    ],
+    "current": [
+      917474,
+      283930,
+      1475
+    ],
+    "time_change_pct": -47.68
+  },
+  {
+    "layer": "source",
+    "scenario": "dense",
+    "baseline": [
+      3952810,
+      896728,
+      30201
+    ],
+    "current": [
+      3796703,
+      896691,
+      30200
+    ],
+    "time_change_pct": -3.95
+  },
+  {
+    "layer": "source",
+    "scenario": "unknown",
+    "baseline": [
+      780493,
+      54968,
+      1474
+    ],
+    "current": [
+      443952,
+      54968,
+      1474
+    ],
+    "time_change_pct": -43.12
+  },
+  {
+    "layer": "public",
+    "scenario": "calldata",
+    "baseline": [
+      16479819,
+      652970,
+      2481
+    ],
+    "current": [
+      16564701,
+      653007,
+      2481
+    ],
+    "time_change_pct": 0.52
+  },
+  {
+    "layer": "public",
+    "scenario": "dense",
+    "baseline": [
+      16313752,
+      1546858,
+      47195
+    ],
+    "current": [
+      16384568,
+      1543591,
+      47195
+    ],
+    "time_change_pct": 0.43
+  },
+  {
+    "layer": "public",
+    "scenario": "unknown",
+    "baseline": [
+      16339511,
+      512016,
+      2481
+    ],
+    "current": [
+      16645209,
+      511976,
+      2481
+    ],
+    "time_change_pct": 1.87
+  }
+]
+
+## paired-micro.txt
+
+VERSION baseline
+goos: linux
+goarch: amd64
+pkg: github.com/codermaybe/ethguard/internal/jsonsafe
+cpu: Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz
+BenchmarkValueStringTraversal/short-2         	 4483959	        26.94 ns/op	 890.98 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/short-2         	 4769683	        26.88 ns/op	 893.01 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/short-2         	 3635740	        31.48 ns/op	 762.39 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/large-ascii-2   	    3410	     34493 ns/op	1900.18 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/large-ascii-2   	    3452	     35741 ns/op	1833.78 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/large-ascii-2   	    3475	     34340 ns/op	1908.62 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/escaped-quotes-2         	    7003	     17237 ns/op	3802.43 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/escaped-quotes-2         	    7060	     17220 ns/op	3806.19 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/escaped-quotes-2         	    7041	     17038 ns/op	3846.78 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/trailing-backslashes-2   	    7062	     17381 ns/op	3770.91 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/trailing-backslashes-2   	    7008	     17556 ns/op	3733.37 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/trailing-backslashes-2   	    7027	     17624 ns/op	3719.01 MB/s	       0 B/op	       0 allocs/op
+PASS
+
+VERSION final
+goos: linux
+goarch: amd64
+pkg: github.com/codermaybe/ethguard/internal/jsonsafe
+cpu: Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz
+BenchmarkValueStringTraversal/short-2         	 4710319	        23.65 ns/op	1014.96 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/short-2         	 5794851	        25.58 ns/op	 938.34 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/short-2         	 5043856	        21.79 ns/op	1101.44 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/large-ascii-2   	   69154	      1737 ns/op	37742.99 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/large-ascii-2   	   69621	      1731 ns/op	37852.95 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/large-ascii-2   	   69388	      1782 ns/op	36785.09 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/escaped-quotes-2         	    6144	     20249 ns/op	3236.80 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/escaped-quotes-2         	    6982	     17105 ns/op	3831.74 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/escaped-quotes-2         	    7076	     18436 ns/op	3555.19 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/trailing-backslashes-2   	    6478	     20130 ns/op	3256.01 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/trailing-backslashes-2   	    6021	     18741 ns/op	3497.17 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/trailing-backslashes-2   	    6499	     18576 ns/op	3528.37 MB/s	       0 B/op	       0 allocs/op
+PASS
+
+## paired-pipeline.txt
+
+VERSION baseline LAYER source SCENARIO calldata BYTES 65536 MEMBERS 1
+goos: linux
+goarch: amd64
+pkg: github.com/codermaybe/ethguard/internal/ethobject/block
+cpu: Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz
+BenchmarkPipelineScenario-2   	      20	   1779559 ns/op	  36.62 MB/s	  283937 B/op	    1475 allocs/op
+BenchmarkPipelineScenario-2   	      20	   1684250 ns/op	  38.69 MB/s	  283952 B/op	    1475 allocs/op
+BenchmarkPipelineScenario-2   	      20	   1753543 ns/op	  37.16 MB/s	  283934 B/op	    1475 allocs/op
+PASS
+
+VERSION baseline LAYER source SCENARIO dense BYTES 65536 MEMBERS 1
+goos: linux
+goarch: amd64
+pkg: github.com/codermaybe/ethguard/internal/ethobject/block
+cpu: Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz
+BenchmarkPipelineScenario-2   	      20	   3952810 ns/op	  16.31 MB/s	  896700 B/op	   30201 allocs/op
+BenchmarkPipelineScenario-2   	      20	   3861342 ns/op	  16.69 MB/s	  896728 B/op	   30201 allocs/op
+BenchmarkPipelineScenario-2   	      20	   3983808 ns/op	  16.18 MB/s	  896744 B/op	   30201 allocs/op
+PASS
+
+VERSION baseline LAYER source SCENARIO unknown BYTES 65536 MEMBERS 1
+goos: linux
+goarch: amd64
+pkg: github.com/codermaybe/ethguard/internal/ethobject/block
+cpu: Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz
+BenchmarkPipelineScenario-2   	      20	    774879 ns/op	  90.67 MB/s	   54968 B/op	    1474 allocs/op
+BenchmarkPipelineScenario-2   	      20	    783271 ns/op	  89.70 MB/s	   54968 B/op	    1474 allocs/op
+BenchmarkPipelineScenario-2   	      20	    780493 ns/op	  90.02 MB/s	   54968 B/op	    1474 allocs/op
+PASS
+
+VERSION baseline LAYER public SCENARIO calldata BYTES 65536 MEMBERS 1
+goos: linux
+goarch: amd64
+pkg: github.com/codermaybe/ethguard/internal/ethobject/block
+cpu: Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz
+BenchmarkPipelineScenario-2   	      20	  16492376 ns/op	   3.95 MB/s	  652981 B/op	    2481 allocs/op
+BenchmarkPipelineScenario-2   	      20	  16372299 ns/op	   3.98 MB/s	  652938 B/op	    2480 allocs/op
+BenchmarkPipelineScenario-2   	      20	  16479819 ns/op	   3.95 MB/s	  652970 B/op	    2481 allocs/op
+PASS
+
+VERSION baseline LAYER public SCENARIO dense BYTES 65536 MEMBERS 1
+goos: linux
+goarch: amd64
+pkg: github.com/codermaybe/ethguard/internal/ethobject/block
+cpu: Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz
+BenchmarkPipelineScenario-2   	      20	  16213525 ns/op	   3.98 MB/s	 1543630 B/op	   47195 allocs/op
+BenchmarkPipelineScenario-2   	      20	  16514971 ns/op	   3.90 MB/s	 1546858 B/op	   47195 allocs/op
+BenchmarkPipelineScenario-2   	      20	  16313752 ns/op	   3.95 MB/s	 1546994 B/op	   47196 allocs/op
+PASS
+
+VERSION baseline LAYER public SCENARIO unknown BYTES 65536 MEMBERS 1
+goos: linux
+goarch: amd64
+pkg: github.com/codermaybe/ethguard/internal/ethobject/block
+cpu: Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz
+BenchmarkPipelineScenario-2   	      20	  16302419 ns/op	   4.31 MB/s	  512008 B/op	    2481 allocs/op
+BenchmarkPipelineScenario-2   	      20	  16503710 ns/op	   4.26 MB/s	  512016 B/op	    2481 allocs/op
+BenchmarkPipelineScenario-2   	      20	  16339511 ns/op	   4.30 MB/s	  512091 B/op	    2482 allocs/op
+PASS
+
+VERSION final LAYER source SCENARIO calldata BYTES 65536 MEMBERS 1
+goos: linux
+goarch: amd64
+pkg: github.com/codermaybe/ethguard/internal/ethobject/block
+cpu: Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz
+BenchmarkPipelineScenario-2   	      20	    917955 ns/op	  70.99 MB/s	  283930 B/op	    1475 allocs/op
+BenchmarkPipelineScenario-2   	      20	    917474 ns/op	  71.03 MB/s	  283930 B/op	    1475 allocs/op
+BenchmarkPipelineScenario-2   	      20	    875355 ns/op	  74.45 MB/s	  283929 B/op	    1475 allocs/op
+PASS
+
+VERSION final LAYER source SCENARIO dense BYTES 65536 MEMBERS 1
+goos: linux
+goarch: amd64
+pkg: github.com/codermaybe/ethguard/internal/ethobject/block
+cpu: Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz
+BenchmarkPipelineScenario-2   	      20	   3858113 ns/op	  16.71 MB/s	  896691 B/op	   30200 allocs/op
+BenchmarkPipelineScenario-2   	      20	   3796703 ns/op	  16.98 MB/s	  896712 B/op	   30201 allocs/op
+BenchmarkPipelineScenario-2   	      20	   3753918 ns/op	  17.17 MB/s	  896655 B/op	   30200 allocs/op
+PASS
+
+VERSION final LAYER source SCENARIO unknown BYTES 65536 MEMBERS 1
+goos: linux
+goarch: amd64
+pkg: github.com/codermaybe/ethguard/internal/ethobject/block
+cpu: Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz
+BenchmarkPipelineScenario-2   	      20	    441783 ns/op	 159.04 MB/s	   54968 B/op	    1474 allocs/op
+BenchmarkPipelineScenario-2   	      20	    443952 ns/op	 158.26 MB/s	   54968 B/op	    1474 allocs/op
+BenchmarkPipelineScenario-2   	      20	    478079 ns/op	 146.97 MB/s	   54968 B/op	    1474 allocs/op
+PASS
+
+VERSION final LAYER public SCENARIO calldata BYTES 65536 MEMBERS 1
+goos: linux
+goarch: amd64
+pkg: github.com/codermaybe/ethguard/internal/ethobject/block
+cpu: Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz
+BenchmarkPipelineScenario-2   	      20	  16645665 ns/op	   3.92 MB/s	  653007 B/op	    2481 allocs/op
+BenchmarkPipelineScenario-2   	      20	  16564701 ns/op	   3.93 MB/s	  652991 B/op	    2481 allocs/op
+BenchmarkPipelineScenario-2   	      20	  16446466 ns/op	   3.96 MB/s	  653017 B/op	    2481 allocs/op
+PASS
+
+VERSION final LAYER public SCENARIO dense BYTES 65536 MEMBERS 1
+goos: linux
+goarch: amd64
+pkg: github.com/codermaybe/ethguard/internal/ethobject/block
+cpu: Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz
+BenchmarkPipelineScenario-2   	      20	  16423060 ns/op	   3.92 MB/s	 1546966 B/op	   47196 allocs/op
+BenchmarkPipelineScenario-2   	      20	  16265614 ns/op	   3.96 MB/s	 1541924 B/op	   47194 allocs/op
+BenchmarkPipelineScenario-2   	      20	  16384568 ns/op	   3.93 MB/s	 1543591 B/op	   47195 allocs/op
+PASS
+
+VERSION final LAYER public SCENARIO unknown BYTES 65536 MEMBERS 1
+goos: linux
+goarch: amd64
+pkg: github.com/codermaybe/ethguard/internal/ethobject/block
+cpu: Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz
+BenchmarkPipelineScenario-2   	      20	  16722453 ns/op	   4.20 MB/s	  511976 B/op	    2481 allocs/op
+BenchmarkPipelineScenario-2   	      20	  16645209 ns/op	   4.22 MB/s	  512038 B/op	    2482 allocs/op
+BenchmarkPipelineScenario-2   	      20	  16505706 ns/op	   4.26 MB/s	  511968 B/op	    2481 allocs/op
+PASS
+
+## escape-followup.txt
+
+VERSION baseline
+goos: linux
+goarch: amd64
+pkg: github.com/codermaybe/ethguard/internal/jsonsafe
+cpu: Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz
+BenchmarkValueStringTraversal/escaped-quotes-2         	    7011	     17586 ns/op	3726.90 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/escaped-quotes-2         	    6973	     17559 ns/op	3732.70 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/escaped-quotes-2         	    7000	     17697 ns/op	3703.60 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/trailing-backslashes-2   	    6822	     17840 ns/op	3673.92 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/trailing-backslashes-2   	    7012	     17382 ns/op	3770.64 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/trailing-backslashes-2   	    7051	     17076 ns/op	3838.19 MB/s	       0 B/op	       0 allocs/op
+PASS
+
+VERSION final
+goos: linux
+goarch: amd64
+pkg: github.com/codermaybe/ethguard/internal/jsonsafe
+cpu: Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz
+BenchmarkValueStringTraversal/escaped-quotes-2         	    6384	     17418 ns/op	3762.99 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/escaped-quotes-2         	    6805	     17732 ns/op	3696.17 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/escaped-quotes-2         	    6904	     17954 ns/op	3650.45 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/trailing-backslashes-2   	    5984	     18569 ns/op	3529.73 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/trailing-backslashes-2   	    6345	     18822 ns/op	3482.29 MB/s	       0 B/op	       0 allocs/op
+BenchmarkValueStringTraversal/trailing-backslashes-2   	    6379	     19603 ns/op	3343.46 MB/s	       0 B/op	       0 allocs/op
+PASS
+
+## final-tests.txt
+ok  	github.com/codermaybe/ethguard/internal/jsonsafe	1.450s
+ok  	github.com/codermaybe/ethguard/internal/rpcschema/codec	0.210s
+ok  	github.com/codermaybe/ethguard/internal/rpcschema/response	0.040s
+ok  	github.com/codermaybe/ethguard/internal/rpcschema/typedresponse	0.010s
+ok  	github.com/codermaybe/ethguard/ethapi	7.258s
+ok  	github.com/codermaybe/ethguard/internal/ethobject/block	0.373s
+ok  	github.com/codermaybe/ethguard/internal/client/values	0.088s
+ok  	github.com/codermaybe/ethguard/internal/rpccall/fieldprojection	0.002s
+
+## final-callers.txt
+ok  	github.com/codermaybe/ethguard/internal/rpccall/read	2.283s
+ok  	github.com/codermaybe/ethguard/internal/rpccall/methods	3.030s
+ok  	github.com/codermaybe/ethguard/internal/rpccall/adjudication	0.011s
+ok  	github.com/codermaybe/ethguard/internal/verification/facade	5.495s
+
+## final-static.txt
+jsonsafe vet and changed-file formatting: PASS
+
+## final-fuzz-cached.txt
+fuzz: elapsed: 0s, gathering baseline coverage: 0/150 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 150/150 completed, now fuzzing with 2 workers
+fuzz: elapsed: 2s, execs: 90602 (44768/sec), new interesting: 16 (total: 166)
+PASS
+ok  	github.com/codermaybe/ethguard/internal/jsonsafe	2.069s
+
+## paired-lifecycle-baseline-calldata.txt
+=== RUN   TestPipelineMeasuredScenario
+RESPONSE_MEASURE_BEGIN 823581
+RESPONSE_MEASURE_END 823581
+RESPONSE_MEASURE_JSON {"extension_contract":"complete","scenario":"same","shape":"calldata","target_bytes":65536,"canonical_bytes":[65135],"canonical_ids":["5f81c8b4f6e16f72f276cccbcb7da18915e364a2640c4317dc36da2bbdc1b025"],"rss_start_bytes":17166336,"rss_end_bytes":17928192,"rss_sampled_max_bytes":17928192,"rss_samples":17,"state_before":{"LimitBytes":0,"BaselineBytes":485424,"EvidenceDeclaredBytes":25944064,"EvidenceBytes":25944064,"ActiveBytes":0,"ResidentBytes":0,"EvidenceActiveBytes":0,"TotalBytes":26429488,"PeakTotalBytes":7690060552,"PeakActiveBytes":7663631064,"PeakResidentBytes":0,"PeakEvidenceActiveBytes":0,"ActiveWorkItems":0,"PeakActiveWorkItems":2,"ResidentOwners":0,"PeakResidentOwners":0,"EvidenceOwners":0,"PeakEvidenceOwners":0,"LocalActivities":0,"PeakLocalActivities":0,"ObservedRoots":0,"PeakObservedRoots":1,"Entries":0,"PeakEntries":0,"Waiters":0,"PeakWaiters":0,"WaitCount":0,"WaitNanosecondsTotal":0,"WaitNanosecondsMax":0,"RejectedCapacity":0,"RejectedEntries":0,"RejectedQueue":0,"RejectedWaitTimeout":0,"RejectedResident":0,"RejectedShape":0,"Enforcing":false,"Nominal":true,"Incomplete":true,"Closed":false,"CurrentOverflow":false,"EverOverflow":false},"state_peak":{"LimitBytes":0,"BaselineBytes":485424,"EvidenceDeclaredBytes":25944064,"EvidenceBytes":25944064,"ActiveBytes":7663631064,"ResidentBytes":0,"EvidenceActiveBytes":0,"TotalBytes":7690060552,"PeakTotalBytes":7690060552,"PeakActiveBytes":7663631064,"PeakResidentBytes":0,"PeakEvidenceActiveBytes":0,"ActiveWorkItems":2,"PeakActiveWorkItems":2,"ResidentOwners":0,"PeakResidentOwners":0,"EvidenceOwners":0,"PeakEvidenceOwners":0,"LocalActivities":0,"PeakLocalActivities":0,"ObservedRoots":1,"PeakObservedRoots":1,"Entries":0,"PeakEntries":0,"Waiters":0,"PeakWaiters":0,"WaitCount":0,"WaitNanosecondsTotal":0,"WaitNanosecondsMax":0,"RejectedCapacity":0,"RejectedEntries":0,"RejectedQueue":0,"RejectedWaitTimeout":0,"RejectedResident":0,"RejectedShape":0,"Enforcing":false,"Nominal":true,"Incomplete":true,"Closed":false,"CurrentOverflow":false,"EverOverflow":false},"state_after":{"LimitBytes":0,"BaselineBytes":485424,"EvidenceDeclaredBytes":25944064,"EvidenceBytes":25944064,"ActiveBytes":0,"ResidentBytes":0,"EvidenceActiveBytes":0,"TotalBytes":26429488,"PeakTotalBytes":7690060552,"PeakActiveBytes":7663631064,"PeakResidentBytes":0,"PeakEvidenceActiveBytes":0,"ActiveWorkItems":0,"PeakActiveWorkItems":2,"ResidentOwners":0,"PeakResidentOwners":0,"EvidenceOwners":0,"PeakEvidenceOwners":0,"LocalActivities":0,"PeakLocalActivities":0,"ObservedRoots":0,"PeakObservedRoots":1,"Entries":0,"PeakEntries":0,"Waiters":0,"PeakWaiters":0,"WaitCount":0,"WaitNanosecondsTotal":0,"WaitNanosecondsMax":0,"RejectedCapacity":0,"RejectedEntries":0,"RejectedQueue":0,"RejectedWaitTimeout":0,"RejectedResident":0,"RejectedShape":0,"Enforcing":false,"Nominal":true,"Incomplete":true,"Closed":false,"CurrentOverflow":false,"EverOverflow":false},"layer":"public","members":1,"max_memory_bytes":0,"fixture_sha256":["5b3ffcb3dfee68faf81ad67c08cfbc8f2b26bf0c7d70c144f091258e1afb06dc"],"header_sha256":"e68cdca8ffcd680a16029b976c8367b74dafc358de4199eb9d8f0d5b99bda28d","response_bytes":[65170],"transactions":4,"operations":1,"success":1,"conflict":0,"resource_rejection":0,"other_error":0,"elapsed_ns":18597958,"call_return_ns":18588733,"user_cpu_us":7305,"system_cpu_us":1457,"total_alloc_bytes":731424,"mallocs":2742,"gcs":0,"gc_pause_ns":0,"heap_start_bytes":473520,"heap_end_bytes":1204944,"heap_peak_bytes":1204944,"heap_inuse_peak_bytes":2146304,"heap_samples":17,"gc_live_start_bytes":470024,"gc_live_end_bytes":470024,"gc_live_sampled_max_bytes":470024,"gc_live_samples":17,"outputs":[{"operation":0,"representation":"public_decision_value","bytes":65135,"sha256":"5f81c8b4f6e16f72f276cccbcb7da18915e364a2640c4317dc36da2bbdc1b025"}],"decisions":[{"status":"forwarded","completed_sources":1,"supported_sources":1,"attempted_sources":1,"sources":[{"ID":"http://127.0.0.1:44129","Relation":"supported","Attempted":true}],"support":["http://127.0.0.1:44129"],"extension_fields":1,"extension_value_bytes":25,"extension_source_references":1,"official_bytes":65135}],"provider_before":{"Calls":{"0:business":1,"0:eth_chainId":1,"0:eth_getBlockByHash":1},"MaxActive":1,"BarrierTimeouts":0,"Active":0,"BarrierReleases":0},"provider_after":{"Calls":{"0:business":2,"0:eth_chainId":1,"0:eth_getBlockByHash":2},"MaxActive":1,"BarrierTimeouts":0,"Active":0,"BarrierReleases":0},"notes":["zero observational budget; no calibrated physical bound","setup and one warmup excluded","sampled peaks may miss short transients","CPU measures this process only; provider child excluded","public interval includes retirement and 1ms lifecycle status polling","gc_live_* reads /gc/heap/live:bytes, the most recent completed GC's live estimate; it is not instantaneous HeapAlloc or an exact live peak","gc_live_sampled_max includes start/end points and timer samples; gc_live_samples counts timer samples only; no forced GC inside the measured window","CPU and allocation deltas include in-process Heap/RSS/status sampling and runtime overhead","retained results stay live through output checks; capture/audit off, no subscription queue, no forced GC during measurement","RSS is self /proc/statm sampling; zero indicates unavailable, timer sampling can miss transients","public majority uses actual early stop; completed/supported source counts are recorded, never assumed N3","successful output encoding and SHA256 checks are excluded from CPU/allocation/elapsed and begin after the RSS END marker"]}
+--- PASS: TestPipelineMeasuredScenario (0.04s)
+PASS
+
+## paired-lifecycle-baseline-dense.txt
+=== RUN   TestPipelineMeasuredScenario
+RESPONSE_MEASURE_BEGIN 823595
+RESPONSE_MEASURE_END 823595
+RESPONSE_MEASURE_JSON {"extension_contract":"complete","scenario":"same","shape":"dense","target_bytes":65536,"canonical_bytes":[64417],"canonical_ids":["7b6fa9c0caff727ceab0198fb5508409cd5dd5079c2be03a77a85faa23d1abe7"],"rss_start_bytes":17391616,"rss_end_bytes":19030016,"rss_sampled_max_bytes":19030016,"rss_samples":16,"state_before":{"LimitBytes":0,"BaselineBytes":485424,"EvidenceDeclaredBytes":25944064,"EvidenceBytes":25944064,"ActiveBytes":0,"ResidentBytes":0,"EvidenceActiveBytes":0,"TotalBytes":26429488,"PeakTotalBytes":7690060552,"PeakActiveBytes":7663631064,"PeakResidentBytes":0,"PeakEvidenceActiveBytes":0,"ActiveWorkItems":0,"PeakActiveWorkItems":2,"ResidentOwners":0,"PeakResidentOwners":0,"EvidenceOwners":0,"PeakEvidenceOwners":0,"LocalActivities":0,"PeakLocalActivities":0,"ObservedRoots":0,"PeakObservedRoots":1,"Entries":0,"PeakEntries":0,"Waiters":0,"PeakWaiters":0,"WaitCount":0,"WaitNanosecondsTotal":0,"WaitNanosecondsMax":0,"RejectedCapacity":0,"RejectedEntries":0,"RejectedQueue":0,"RejectedWaitTimeout":0,"RejectedResident":0,"RejectedShape":0,"Enforcing":false,"Nominal":true,"Incomplete":true,"Closed":false,"CurrentOverflow":false,"EverOverflow":false},"state_peak":{"LimitBytes":0,"BaselineBytes":485424,"EvidenceDeclaredBytes":25944064,"EvidenceBytes":25944064,"ActiveBytes":7663631064,"ResidentBytes":0,"EvidenceActiveBytes":0,"TotalBytes":7690060552,"PeakTotalBytes":7690060552,"PeakActiveBytes":7663631064,"PeakResidentBytes":0,"PeakEvidenceActiveBytes":0,"ActiveWorkItems":2,"PeakActiveWorkItems":2,"ResidentOwners":0,"PeakResidentOwners":0,"EvidenceOwners":0,"PeakEvidenceOwners":0,"LocalActivities":0,"PeakLocalActivities":0,"ObservedRoots":1,"PeakObservedRoots":1,"Entries":0,"PeakEntries":0,"Waiters":0,"PeakWaiters":0,"WaitCount":0,"WaitNanosecondsTotal":0,"WaitNanosecondsMax":0,"RejectedCapacity":0,"RejectedEntries":0,"RejectedQueue":0,"RejectedWaitTimeout":0,"RejectedResident":0,"RejectedShape":0,"Enforcing":false,"Nominal":true,"Incomplete":true,"Closed":false,"CurrentOverflow":false,"EverOverflow":false},"state_after":{"LimitBytes":0,"BaselineBytes":485424,"EvidenceDeclaredBytes":25944064,"EvidenceBytes":25944064,"ActiveBytes":0,"ResidentBytes":0,"EvidenceActiveBytes":0,"TotalBytes":26429488,"PeakTotalBytes":7690060552,"PeakActiveBytes":7663631064,"PeakResidentBytes":0,"PeakEvidenceActiveBytes":0,"ActiveWorkItems":0,"PeakActiveWorkItems":2,"ResidentOwners":0,"PeakResidentOwners":0,"EvidenceOwners":0,"PeakEvidenceOwners":0,"LocalActivities":0,"PeakLocalActivities":0,"ObservedRoots":0,"PeakObservedRoots":1,"Entries":0,"PeakEntries":0,"Waiters":0,"PeakWaiters":0,"WaitCount":0,"WaitNanosecondsTotal":0,"WaitNanosecondsMax":0,"RejectedCapacity":0,"RejectedEntries":0,"RejectedQueue":0,"RejectedWaitTimeout":0,"RejectedResident":0,"RejectedShape":0,"Enforcing":false,"Nominal":true,"Incomplete":true,"Closed":false,"CurrentOverflow":false,"EverOverflow":false},"layer":"public","members":1,"max_memory_bytes":0,"fixture_sha256":["b5685847bcf34b198c3cc35e46664eac9f0a369a35a5eff69f471d6a228518cb"],"header_sha256":"9cf10cbe33253b1a8a44d8a8be89e7d723d87bca3b2915a390e3b3a16cfa68c8","response_bytes":[64452],"transactions":107,"operations":1,"success":1,"conflict":0,"resource_rejection":0,"other_error":0,"elapsed_ns":18998369,"call_return_ns":18990003,"user_cpu_us":8860,"system_cpu_us":0,"total_alloc_bytes":1612120,"mallocs":47437,"gcs":0,"gc_pause_ns":0,"heap_start_bytes":474352,"heap_end_bytes":2086472,"heap_peak_bytes":2086472,"heap_inuse_peak_bytes":2973696,"heap_samples":16,"gc_live_start_bytes":470216,"gc_live_end_bytes":470216,"gc_live_sampled_max_bytes":470216,"gc_live_samples":16,"outputs":[{"operation":0,"representation":"public_decision_value","bytes":64417,"sha256":"7b6fa9c0caff727ceab0198fb5508409cd5dd5079c2be03a77a85faa23d1abe7"}],"decisions":[{"status":"forwarded","completed_sources":1,"supported_sources":1,"attempted_sources":1,"sources":[{"ID":"http://127.0.0.1:38865","Relation":"supported","Attempted":true}],"support":["http://127.0.0.1:38865"],"extension_fields":1,"extension_value_bytes":25,"extension_source_references":1,"official_bytes":64417}],"provider_before":{"Calls":{"0:business":1,"0:eth_chainId":1,"0:eth_getBlockByHash":1},"MaxActive":1,"BarrierTimeouts":0,"Active":0,"BarrierReleases":0},"provider_after":{"Calls":{"0:business":2,"0:eth_chainId":1,"0:eth_getBlockByHash":2},"MaxActive":1,"BarrierTimeouts":0,"Active":0,"BarrierReleases":0},"notes":["zero observational budget; no calibrated physical bound","setup and one warmup excluded","sampled peaks may miss short transients","CPU measures this process only; provider child excluded","public interval includes retirement and 1ms lifecycle status polling","gc_live_* reads /gc/heap/live:bytes, the most recent completed GC's live estimate; it is not instantaneous HeapAlloc or an exact live peak","gc_live_sampled_max includes start/end points and timer samples; gc_live_samples counts timer samples only; no forced GC inside the measured window","CPU and allocation deltas include in-process Heap/RSS/status sampling and runtime overhead","retained results stay live through output checks; capture/audit off, no subscription queue, no forced GC during measurement","RSS is self /proc/statm sampling; zero indicates unavailable, timer sampling can miss transients","public majority uses actual early stop; completed/supported source counts are recorded, never assumed N3","successful output encoding and SHA256 checks are excluded from CPU/allocation/elapsed and begin after the RSS END marker"]}
+--- PASS: TestPipelineMeasuredScenario (0.05s)
+PASS
+
+## paired-lifecycle-final-calldata.txt
+=== RUN   TestPipelineMeasuredScenario
+RESPONSE_MEASURE_BEGIN 823608
+RESPONSE_MEASURE_END 823608
+RESPONSE_MEASURE_JSON {"extension_contract":"complete","scenario":"same","shape":"calldata","target_bytes":65536,"canonical_bytes":[65135],"canonical_ids":["5f81c8b4f6e16f72f276cccbcb7da18915e364a2640c4317dc36da2bbdc1b025"],"rss_start_bytes":17162240,"rss_end_bytes":17682432,"rss_sampled_max_bytes":17686528,"rss_samples":16,"state_before":{"LimitBytes":0,"BaselineBytes":485424,"EvidenceDeclaredBytes":25944064,"EvidenceBytes":25944064,"ActiveBytes":0,"ResidentBytes":0,"EvidenceActiveBytes":0,"TotalBytes":26429488,"PeakTotalBytes":7690060552,"PeakActiveBytes":7663631064,"PeakResidentBytes":0,"PeakEvidenceActiveBytes":0,"ActiveWorkItems":0,"PeakActiveWorkItems":2,"ResidentOwners":0,"PeakResidentOwners":0,"EvidenceOwners":0,"PeakEvidenceOwners":0,"LocalActivities":0,"PeakLocalActivities":0,"ObservedRoots":0,"PeakObservedRoots":1,"Entries":0,"PeakEntries":0,"Waiters":0,"PeakWaiters":0,"WaitCount":0,"WaitNanosecondsTotal":0,"WaitNanosecondsMax":0,"RejectedCapacity":0,"RejectedEntries":0,"RejectedQueue":0,"RejectedWaitTimeout":0,"RejectedResident":0,"RejectedShape":0,"Enforcing":false,"Nominal":true,"Incomplete":true,"Closed":false,"CurrentOverflow":false,"EverOverflow":false},"state_peak":{"LimitBytes":0,"BaselineBytes":485424,"EvidenceDeclaredBytes":25944064,"EvidenceBytes":25944064,"ActiveBytes":7663631064,"ResidentBytes":0,"EvidenceActiveBytes":0,"TotalBytes":7690060552,"PeakTotalBytes":7690060552,"PeakActiveBytes":7663631064,"PeakResidentBytes":0,"PeakEvidenceActiveBytes":0,"ActiveWorkItems":2,"PeakActiveWorkItems":2,"ResidentOwners":0,"PeakResidentOwners":0,"EvidenceOwners":0,"PeakEvidenceOwners":0,"LocalActivities":0,"PeakLocalActivities":0,"ObservedRoots":1,"PeakObservedRoots":1,"Entries":0,"PeakEntries":0,"Waiters":0,"PeakWaiters":0,"WaitCount":0,"WaitNanosecondsTotal":0,"WaitNanosecondsMax":0,"RejectedCapacity":0,"RejectedEntries":0,"RejectedQueue":0,"RejectedWaitTimeout":0,"RejectedResident":0,"RejectedShape":0,"Enforcing":false,"Nominal":true,"Incomplete":true,"Closed":false,"CurrentOverflow":false,"EverOverflow":false},"state_after":{"LimitBytes":0,"BaselineBytes":485424,"EvidenceDeclaredBytes":25944064,"EvidenceBytes":25944064,"ActiveBytes":0,"ResidentBytes":0,"EvidenceActiveBytes":0,"TotalBytes":26429488,"PeakTotalBytes":7690060552,"PeakActiveBytes":7663631064,"PeakResidentBytes":0,"PeakEvidenceActiveBytes":0,"ActiveWorkItems":0,"PeakActiveWorkItems":2,"ResidentOwners":0,"PeakResidentOwners":0,"EvidenceOwners":0,"PeakEvidenceOwners":0,"LocalActivities":0,"PeakLocalActivities":0,"ObservedRoots":0,"PeakObservedRoots":1,"Entries":0,"PeakEntries":0,"Waiters":0,"PeakWaiters":0,"WaitCount":0,"WaitNanosecondsTotal":0,"WaitNanosecondsMax":0,"RejectedCapacity":0,"RejectedEntries":0,"RejectedQueue":0,"RejectedWaitTimeout":0,"RejectedResident":0,"RejectedShape":0,"Enforcing":false,"Nominal":true,"Incomplete":true,"Closed":false,"CurrentOverflow":false,"EverOverflow":false},"layer":"public","members":1,"max_memory_bytes":0,"fixture_sha256":["5b3ffcb3dfee68faf81ad67c08cfbc8f2b26bf0c7d70c144f091258e1afb06dc"],"header_sha256":"e68cdca8ffcd680a16029b976c8367b74dafc358de4199eb9d8f0d5b99bda28d","response_bytes":[65170],"transactions":4,"operations":1,"success":1,"conflict":0,"resource_rejection":0,"other_error":0,"elapsed_ns":17137582,"call_return_ns":17129506,"user_cpu_us":2418,"system_cpu_us":2654,"total_alloc_bytes":725936,"mallocs":2708,"gcs":0,"gc_pause_ns":0,"heap_start_bytes":473584,"heap_end_bytes":1199520,"heap_peak_bytes":1199648,"heap_inuse_peak_bytes":2195456,"heap_samples":16,"gc_live_start_bytes":469928,"gc_live_end_bytes":469928,"gc_live_sampled_max_bytes":469928,"gc_live_samples":16,"outputs":[{"operation":0,"representation":"public_decision_value","bytes":65135,"sha256":"5f81c8b4f6e16f72f276cccbcb7da18915e364a2640c4317dc36da2bbdc1b025"}],"decisions":[{"status":"forwarded","completed_sources":1,"supported_sources":1,"attempted_sources":1,"sources":[{"ID":"http://127.0.0.1:37635","Relation":"supported","Attempted":true}],"support":["http://127.0.0.1:37635"],"extension_fields":1,"extension_value_bytes":25,"extension_source_references":1,"official_bytes":65135}],"provider_before":{"Calls":{"0:business":1,"0:eth_chainId":1,"0:eth_getBlockByHash":1},"MaxActive":1,"BarrierTimeouts":0,"Active":0,"BarrierReleases":0},"provider_after":{"Calls":{"0:business":2,"0:eth_chainId":1,"0:eth_getBlockByHash":2},"MaxActive":1,"BarrierTimeouts":0,"Active":0,"BarrierReleases":0},"notes":["zero observational budget; no calibrated physical bound","setup and one warmup excluded","sampled peaks may miss short transients","CPU measures this process only; provider child excluded","public interval includes retirement and 1ms lifecycle status polling","gc_live_* reads /gc/heap/live:bytes, the most recent completed GC's live estimate; it is not instantaneous HeapAlloc or an exact live peak","gc_live_sampled_max includes start/end points and timer samples; gc_live_samples counts timer samples only; no forced GC inside the measured window","CPU and allocation deltas include in-process Heap/RSS/status sampling and runtime overhead","retained results stay live through output checks; capture/audit off, no subscription queue, no forced GC during measurement","RSS is self /proc/statm sampling; zero indicates unavailable, timer sampling can miss transients","public majority uses actual early stop; completed/supported source counts are recorded, never assumed N3","successful output encoding and SHA256 checks are excluded from CPU/allocation/elapsed and begin after the RSS END marker"]}
+--- PASS: TestPipelineMeasuredScenario (0.04s)
+PASS
+
+## paired-lifecycle-final-dense.txt
+=== RUN   TestPipelineMeasuredScenario
+RESPONSE_MEASURE_BEGIN 823621
+RESPONSE_MEASURE_END 823621
+RESPONSE_MEASURE_JSON {"extension_contract":"complete","scenario":"same","shape":"dense","target_bytes":65536,"canonical_bytes":[64417],"canonical_ids":["7b6fa9c0caff727ceab0198fb5508409cd5dd5079c2be03a77a85faa23d1abe7"],"rss_start_bytes":17862656,"rss_end_bytes":19357696,"rss_sampled_max_bytes":19357696,"rss_samples":20,"state_before":{"LimitBytes":0,"BaselineBytes":485424,"EvidenceDeclaredBytes":25944064,"EvidenceBytes":25944064,"ActiveBytes":0,"ResidentBytes":0,"EvidenceActiveBytes":0,"TotalBytes":26429488,"PeakTotalBytes":7690060552,"PeakActiveBytes":7663631064,"PeakResidentBytes":0,"PeakEvidenceActiveBytes":0,"ActiveWorkItems":0,"PeakActiveWorkItems":2,"ResidentOwners":0,"PeakResidentOwners":0,"EvidenceOwners":0,"PeakEvidenceOwners":0,"LocalActivities":0,"PeakLocalActivities":0,"ObservedRoots":0,"PeakObservedRoots":1,"Entries":0,"PeakEntries":0,"Waiters":0,"PeakWaiters":0,"WaitCount":0,"WaitNanosecondsTotal":0,"WaitNanosecondsMax":0,"RejectedCapacity":0,"RejectedEntries":0,"RejectedQueue":0,"RejectedWaitTimeout":0,"RejectedResident":0,"RejectedShape":0,"Enforcing":false,"Nominal":true,"Incomplete":true,"Closed":false,"CurrentOverflow":false,"EverOverflow":false},"state_peak":{"LimitBytes":0,"BaselineBytes":485424,"EvidenceDeclaredBytes":25944064,"EvidenceBytes":25944064,"ActiveBytes":7663631064,"ResidentBytes":0,"EvidenceActiveBytes":0,"TotalBytes":7690060552,"PeakTotalBytes":7690060552,"PeakActiveBytes":7663631064,"PeakResidentBytes":0,"PeakEvidenceActiveBytes":0,"ActiveWorkItems":2,"PeakActiveWorkItems":2,"ResidentOwners":0,"PeakResidentOwners":0,"EvidenceOwners":0,"PeakEvidenceOwners":0,"LocalActivities":0,"PeakLocalActivities":0,"ObservedRoots":1,"PeakObservedRoots":1,"Entries":0,"PeakEntries":0,"Waiters":0,"PeakWaiters":0,"WaitCount":0,"WaitNanosecondsTotal":0,"WaitNanosecondsMax":0,"RejectedCapacity":0,"RejectedEntries":0,"RejectedQueue":0,"RejectedWaitTimeout":0,"RejectedResident":0,"RejectedShape":0,"Enforcing":false,"Nominal":true,"Incomplete":true,"Closed":false,"CurrentOverflow":false,"EverOverflow":false},"state_after":{"LimitBytes":0,"BaselineBytes":485424,"EvidenceDeclaredBytes":25944064,"EvidenceBytes":25944064,"ActiveBytes":0,"ResidentBytes":0,"EvidenceActiveBytes":0,"TotalBytes":26429488,"PeakTotalBytes":7690060552,"PeakActiveBytes":7663631064,"PeakResidentBytes":0,"PeakEvidenceActiveBytes":0,"ActiveWorkItems":0,"PeakActiveWorkItems":2,"ResidentOwners":0,"PeakResidentOwners":0,"EvidenceOwners":0,"PeakEvidenceOwners":0,"LocalActivities":0,"PeakLocalActivities":0,"ObservedRoots":0,"PeakObservedRoots":1,"Entries":0,"PeakEntries":0,"Waiters":0,"PeakWaiters":0,"WaitCount":0,"WaitNanosecondsTotal":0,"WaitNanosecondsMax":0,"RejectedCapacity":0,"RejectedEntries":0,"RejectedQueue":0,"RejectedWaitTimeout":0,"RejectedResident":0,"RejectedShape":0,"Enforcing":false,"Nominal":true,"Incomplete":true,"Closed":false,"CurrentOverflow":false,"EverOverflow":false},"layer":"public","members":1,"max_memory_bytes":0,"fixture_sha256":["b5685847bcf34b198c3cc35e46664eac9f0a369a35a5eff69f471d6a228518cb"],"header_sha256":"9cf10cbe33253b1a8a44d8a8be89e7d723d87bca3b2915a390e3b3a16cfa68c8","response_bytes":[64452],"transactions":107,"operations":1,"success":1,"conflict":0,"resource_rejection":0,"other_error":0,"elapsed_ns":21409070,"call_return_ns":21393792,"user_cpu_us":12149,"system_cpu_us":2073,"total_alloc_bytes":1619032,"mallocs":47464,"gcs":0,"gc_pause_ns":0,"heap_start_bytes":475136,"heap_end_bytes":2094168,"heap_peak_bytes":2094192,"heap_inuse_peak_bytes":3063808,"heap_samples":20,"gc_live_start_bytes":471480,"gc_live_end_bytes":471480,"gc_live_sampled_max_bytes":471480,"gc_live_samples":20,"outputs":[{"operation":0,"representation":"public_decision_value","bytes":64417,"sha256":"7b6fa9c0caff727ceab0198fb5508409cd5dd5079c2be03a77a85faa23d1abe7"}],"decisions":[{"status":"forwarded","completed_sources":1,"supported_sources":1,"attempted_sources":1,"sources":[{"ID":"http://127.0.0.1:42015","Relation":"supported","Attempted":true}],"support":["http://127.0.0.1:42015"],"extension_fields":1,"extension_value_bytes":25,"extension_source_references":1,"official_bytes":64417}],"provider_before":{"Calls":{"0:business":1,"0:eth_chainId":1,"0:eth_getBlockByHash":1},"MaxActive":1,"BarrierTimeouts":0,"Active":0,"BarrierReleases":0},"provider_after":{"Calls":{"0:business":2,"0:eth_chainId":1,"0:eth_getBlockByHash":2},"MaxActive":1,"BarrierTimeouts":0,"Active":0,"BarrierReleases":0},"notes":["zero observational budget; no calibrated physical bound","setup and one warmup excluded","sampled peaks may miss short transients","CPU measures this process only; provider child excluded","public interval includes retirement and 1ms lifecycle status polling","gc_live_* reads /gc/heap/live:bytes, the most recent completed GC's live estimate; it is not instantaneous HeapAlloc or an exact live peak","gc_live_sampled_max includes start/end points and timer samples; gc_live_samples counts timer samples only; no forced GC inside the measured window","CPU and allocation deltas include in-process Heap/RSS/status sampling and runtime overhead","retained results stay live through output checks; capture/audit off, no subscription queue, no forced GC during measurement","RSS is self /proc/statm sampling; zero indicates unavailable, timer sampling can miss transients","public majority uses actual early stop; completed/supported source counts are recorded, never assumed N3","successful output encoding and SHA256 checks are excluded from CPU/allocation/elapsed and begin after the RSS END marker"]}
+--- PASS: TestPipelineMeasuredScenario (0.06s)
+PASS
+
+## Exact baseline value.go for overlay reproduction
+package jsonsafe
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"unicode/utf8"
+)
+
+// Value is a read-only view of one validated JSON value. It borrows its input;
+// callers must keep that input immutable and copy any bytes they retain beyond
+// the operation. Child views do not allocate a decoded object or array tree.
+// The zero Value is invalid.
+type Value struct{ raw []byte }
+
+// Parse validates the whole input, including duplicate keys and resource
+// limits, before returning a borrowed view. Traversal cannot turn an invalid
+// suffix into a partially accepted response.
+func Parse(raw []byte) (Value, error) {
+	if err := Validate(raw); err != nil {
+		return Value{}, err
+	}
+	return valueView(bytes.TrimSpace(raw)), nil
+}
+
+func valueView(raw []byte) Value { return Value{raw: raw[:len(raw):len(raw)]} }
+
+// Kind returns the first JSON byte, or zero for an invalid view. Numbers start
+// with '-' or a decimal digit; objects, arrays and strings start with '{', '['
+// and '"'. This is syntax, not a method-specific interpretation.
+func (v Value) Kind() byte {
+	if len(v.raw) == 0 {
+		return 0
+	}
+	return v.raw[0]
+}
+
+// Raw returns the borrowed JSON spelling with capacity limited to its length.
+// It must not be mutated. Retaining a child also retains the original input.
+func (v Value) Raw() []byte { return v.raw }
+
+// ObjectFields returns a shallow index of borrowed member spellings. Unlike
+// unmarshaling into map[string]json.RawMessage, this does not copy each payload.
+// Parse bounds the key count before the index is allocated. The index may be
+// changed by its owner; its byte values retain Raw's immutable borrowing rule.
+func ObjectFields(raw []byte) (map[string]json.RawMessage, error) {
+	value, err := Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	fields := make(map[string]json.RawMessage)
+	err = value.Members(func(name string, child Value) error {
+		fields[name] = child.Raw()
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return fields, nil
+}
+
+// ArrayLen counts elements without retaining them. A typed decoder can then
+// allocate its final result once, without a second []RawMessage representation.
+func (v Value) ArrayLen() (int, error) {
+	n := 0
+	err := v.Elements(func(_ int, _ Value) error { n++; return nil })
+	return n, err
+}
+
+// Members visits object members in wire order. Names have encoding/json's
+// decoded string semantics, including replacement of invalid UTF-8. Returning
+// an error stops traversal immediately; no remaining values are materialized.
+func (v Value) Members(visit func(name string, value Value) error) error {
+	if v.Kind() != '{' {
+		return fmt.Errorf("jsonsafe: object view required")
+	}
+	for i := skipSpace(v.raw, 1); v.raw[i] != '}'; {
+		end := stringEnd(v.raw, i)
+		name := decodedName(v.raw[i:end])
+		i = skipSpace(v.raw, end) + 1 // colon
+		i = skipSpace(v.raw, i)
+		end = valueEnd(v.raw, i)
+		if err := visit(name, valueView(v.raw[i:end])); err != nil {
+			return err
+		}
+		i = skipSpace(v.raw, end)
+		if v.raw[i] == ',' {
+			i = skipSpace(v.raw, i+1)
+		}
+	}
+	return nil
+}
+
+// Elements visits array elements without allocating an element slice.
+func (v Value) Elements(visit func(index int, value Value) error) error {
+	if v.Kind() != '[' {
+		return fmt.Errorf("jsonsafe: array view required")
+	}
+	index := 0
+	for i := skipSpace(v.raw, 1); v.raw[i] != ']'; index++ {
+		end := valueEnd(v.raw, i)
+		if err := visit(index, valueView(v.raw[i:end])); err != nil {
+			return err
+		}
+		i = skipSpace(v.raw, end)
+		if v.raw[i] == ',' {
+			i = skipSpace(v.raw, i+1)
+		}
+	}
+	return nil
+}
+
+// The span helpers below only consume syntax already accepted by json.Valid.
+// They locate borrowed values; they are not an alternative JSON validator.
+func skipSpace(raw []byte, i int) int {
+	for i < len(raw) {
+		switch raw[i] {
+		case ' ', '\t', '\r', '\n':
+			i++
+		default:
+			return i
+		}
+	}
+	return i
+}
+
+func stringEnd(raw []byte, i int) int {
+	for i++; ; i++ {
+		switch raw[i] {
+		case '\\':
+			i++
+		case '"':
+			return i + 1
+		}
+	}
+}
+
+func valueEnd(raw []byte, i int) int {
+	switch raw[i] {
+	case '"':
+		return stringEnd(raw, i)
+	case '{', '[':
+		depth := 1
+		for i++; ; i++ {
+			switch raw[i] {
+			case '"':
+				i = stringEnd(raw, i) - 1
+			case '{', '[':
+				depth++
+			case '}', ']':
+				depth--
+				if depth == 0 {
+					return i + 1
+				}
+			}
+		}
+	default:
+		for i < len(raw) {
+			switch raw[i] {
+			case ' ', '\t', '\r', '\n', ',', '}', ']':
+				return i
+			default:
+				i++
+			}
+		}
+		return i
+	}
+}
+
+func decodedName(raw []byte) string {
+	text := raw[1 : len(raw)-1]
+	if bytes.IndexByte(text, '\\') < 0 && utf8.Valid(text) {
+		return string(text)
+	}
+	var name string
+	_ = json.Unmarshal(raw, &name) // syntax was validated before traversal
+	return name
+}
+
+// validateValueLimits visits only object keys and container boundaries. Scalar
+// contents never become Go strings, numbers, interface values or array slots.
+func validateValueLimits(v Value, depth int, remaining *int) error {
+	if *remaining == 0 {
+		return ErrTooManyValues
+	}
+	*remaining--
+	switch v.Kind() {
+	case '{':
+		if depth >= MaxNestingDepth {
+			return ErrTooDeep
+		}
+		seen := make(map[string]struct{})
+		return v.Members(func(name string, child Value) error {
+			if _, exists := seen[name]; exists {
+				return fmt.Errorf("%w: %q", ErrDuplicateKey, name)
+			}
+			seen[name] = struct{}{}
+			if len(seen) > MaxObjectKeys {
+				return ErrTooManyKeys
+			}
+			return validateValueLimits(child, depth+1, remaining)
+		})
+	case '[':
+		if depth >= MaxNestingDepth {
+			return ErrTooDeep
+		}
+		return v.Elements(func(_ int, child Value) error {
+			return validateValueLimits(child, depth+1, remaining)
+		})
+	default:
+		return nil
+	}
+}

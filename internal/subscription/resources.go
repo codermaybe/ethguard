@@ -31,7 +31,8 @@ const (
 
 // WorkingBytes preserves the stream's existing conservative processing floor.
 // ResponseLimit covers a complete business envelope, including recovery calls.
-// Control rounds derive their explicit limits from the client's small workset.
+// Control rounds reuse the client's small receive limits for one duplex source;
+// their per-source amount excludes fleet work and HTTP header allowances.
 type RoundSpec struct {
 	Kind          RoundKind
 	WorkingBytes  uint64

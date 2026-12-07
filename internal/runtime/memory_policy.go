@@ -93,7 +93,7 @@ func (r *Runtime) initCallMemory(policy *CallMemoryPolicy) error {
 		if err != nil {
 			return err
 		}
-		if budget.canEverFit(amount) {
+		if budget.canEverFit(amount, budget.isFast(amount)) {
 			fits = true
 			if budget.basicCallBytes == 0 || amount < budget.basicCallBytes {
 				budget.basicCallBytes = amount

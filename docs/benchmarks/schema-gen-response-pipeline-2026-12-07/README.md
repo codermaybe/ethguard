@@ -126,3 +126,46 @@ layer 为 source／typed／public；scenario 为 same、candidates、variants、
 ## 阶段结论
 
 保留完整 Block 试点：官方正文主导的两种密度已得到语义等价和分配／采样工作集共同改善的证据。**不据此自动迁移 receipt、transaction、logs、组合读取或订阅，不调整预算系数。** 大 unknown／最终 typed 尾部的非统一表现、真实早停差异及单次采样局限仍存在。下一阶段必须按独立 owner 的实际 profile、受信任交付边界与完整生命周期证据重新放行，而非把本轮收益外推。未重写 jsonsafe 扫描器，也未以 unchecked raw 入口取消既有安全责任。
+
+## 后续局部优化：借用视图字符串边界（2026-12-08）
+
+本节是后续小输入实验，不替换上文 5 MiB 验收或改写其原始归档。基线是本轮实际起始工作树，保留订阅内存控制等已有修改；不是以干净 HEAD 偷换基线。原始成对输出、检查命令、源码／二进制摘要及用于 overlay 的原版 `value.go` 见 [独立证据](traversal-followup-2026-12-08.txt)。
+
+当前状态：下述扫描器实现仍是本轮已写入工作树、未提交且未通过整体放行的实验，不是后续必须保留的生产结论。下一轮先按[自顶向下执行计划](../../tmp/top-down-quality-execution-plan.md)处理基线，默认撤回本轮自己的生产扫描器实验，保留边界测试与历史测量，再从整体流程审查开始。本轮没有在收口时继续修改运行时代码。
+
+流程不改：完整 JSON 安全门 → header／具体官方形态 → 规范正文与逐笔协议检查 → reference 绑定及未知原值提取 → 候选裁决 → 公开 typed 交付。规范写出发生在部分协议检查之前，不代表当时已经取得候选支持资格。候选共享、owned 移交和公开隔离继续沿用；没有新增 worker、队列、索引或受信任 raw 入口。
+
+### 实际修改与取舍
+
+`jsonsafe.stringEnd` 只定位已经通过语法检查的字符串 span，不承担验证或解码。首个候选引号改用 `bytes.IndexByte` 定位；紧邻反斜杠时成对回看，区分转义奇偶，首个转义引号之后继续使用线性标量路径。这样避免多次遍历大 DATA／unknown 时反复逐字节搜索，同时不在密集转义中为每个引号调用搜索。
+
+完整语法、重复键、正文／深度／成员／值数上限、UTF-8 替换、官方约束、错误先后、协议承诺及来源资格未放宽。没有消除任何正文 backing，遍历微基准仍为 `0 B/op、0 allocs/op`；不能称为新的内存缩减。
+
+### 串行缩小输入测量
+
+Go 1.26.11、Linux amd64、`GOMAXPROCS=2`。复用现有签名合成 fixture，目标 64 KiB、N1，每项 20 次、三份样本取中位数；两侧使用相同测量源码。测量串行运行，不与本轮测试并发。source 包含完整单源准入，public 包含公开调用及实际退休等待。
+
+| 层／形状 | 基线 ms/op | 当前 ms/op | 耗时变化 |
+| --- | ---: | ---: | ---: |
+| source／calldata | 1.754 | 0.917 | -47.7% |
+| source／dense | 3.953 | 3.797 | -4.0% |
+| source／大 unknown、小 Core | 0.780 | 0.444 | -43.1% |
+| public／calldata | 16.480 | 16.565 | +0.5% |
+| public／dense | 16.314 | 16.385 | +0.4% |
+| public／大 unknown、小 Core | 16.340 | 16.645 | +1.9% |
+
+source 的分配与容量基本不变；dense 的微小差值不作为稳定收益。**该实验没有观察到 public 的墙钟加速**，不能把 source 的百分比外推成端到端收益或生产吞吐。公开调用样本的处理、I/O、调度与退休成本未在这里分解归因。
+
+独立字符串遍历微基准中，64 KiB ASCII 中位数 `34.493 → 1.737 µs/op`；这只衡量已验证视图遍历，不包含完整安全门。另一次边界复测中，密集转义引号 `17.586 → 17.732 µs/op`，长末尾反斜杠 `17.382 → 18.822 µs/op`。后者仍有约 8% 的局部代价，不能宣称所有字符串都更快；保留线性复杂度，不为消除这点代价增加更多运行时策略。
+
+### 本次验证与后续优先级
+
+- jsonsafe、codec、response、typedresponse、ethapi、block、values、fieldprojection 八包全包测试通过；read、methods、adjudication、facade 四包的 Block／JSON 安全／绑定／Extensions 相关选定用例通过。
+- 新增转义边界用例覆盖奇偶反斜杠、字符串内伪结构符、连续转义引号及 16／32／64 字节附近长度；`ArrayLen`、`Elements`、`Members` 的完整值与后续成员均核对。现有 traversal 差分 fuzz 最终成功运行 2 秒、90,602 次。
+- 变更包 `go vet ./internal/jsonsafe` 和两份 Go 文件格式检查通过。初次组合检查在八包及四包测试全部完成后，于更广 vet 阶段触及工具期限；初次 fuzz 冷启动也触及工具期限。不将它们算作成功，分别以单独 vet 与缓存后的 fuzz 成功结果为准。
+- 两类公开小输入各在基线／当前独立进程运行一次，fixture、header、canonical 与输出摘要一致；退出后活动工作、活动字节、roots、局部活动、entries 和 waiters 均清零。单次采样不用于宣称 heap／CPU 改善。
+- 高密度剩余成本应优先分解生成 reader／selector 的重复访问、字段名与标量构造、协议编码；顶层 map→slots 仅是局部候选，不能替代完整 unknown 的安全责任。
+- 最终 `DecodeBlockAdmitted`、External 原值复制与公开修改隔离保留。取消安全门需要明确的不可伪造信任传递，不能因 owned 或内部调用而直接删去；最终 typed 尾部不是本次已优化项。
+
+本轮未重跑完整 5 MiB 矩阵、N3／重叠测量、全仓测试／race 或 live provider；不调整预算系数，不扩围其他 owner。
+

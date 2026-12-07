@@ -4,13 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
+	"github.com/codermaybe/ethguard/internal/rpccall/read"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
+	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/internal/sources/transport/jsonrpc/rpcwire"
 	sub "github.com/codermaybe/ethguard/internal/subscription"
 	"github.com/codermaybe/ethguard/rpc"
@@ -54,7 +58,14 @@ func TestMemorySubscriptionPreparedAmountsOwnDataAndControl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if data.Bytes() != 256*1024+16384+completeMemoryAmount(t, r.callPolicy.Heavy, 1) || data.ControlBytes() != 0 || control.Bytes() != 256*512+16384+completeMemoryAmount(t, r.callPolicy.Small, 1) || control.ControlBytes() != control.Bytes()+512 {
+	// The explicit fixture's affine Small cost declares a business read, not
+	// bounded setup/cleanup. Control instead owns the complete one-source native
+	// workset under those same request/receive limits, even when it costs more.
+	native, err := read.NativeWorksetBytes(r.callPolicy.Small.Limits, 1, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data.Bytes() != 256*1024+16384+completeMemoryAmount(t, r.callPolicy.Heavy, 1) || data.ControlBytes() != 0 || control.Bytes() != 256*512+16384+native.TotalBytes || control.ControlBytes() != control.Bytes()+512 {
 		t.Fatalf("prepared amounts data=%d control=%d/%d", data.Bytes(), control.Bytes(), control.ControlBytes())
 	}
 	before := r.CallMemoryUsage()
@@ -89,6 +100,176 @@ func TestMemorySubscriptionPreparedAmountsOwnDataAndControl(t *testing.T) {
 	resident()
 	if usage := r.CallMemoryUsage(); usage.ReservedBytes != 0 || usage.Entries != 0 || usage.ResidentReservedBytes != before.ResidentReservedBytes {
 		t.Fatalf("round/resident cleanup changed fixed connection ownership: %+v", usage)
+	}
+}
+
+func TestMemorySubscriptionControlScopeIndependentOfPoolTopology(t *testing.T) {
+	var singleBytes, singleControlBytes uint64
+	for _, topology := range []MemoryTopology{
+		{Members: 1, DuplexMembers: 1},
+		{Members: 5, DuplexMembers: 5},
+		{Members: 8, DuplexMembers: 5, HTTPMembers: 3},
+	} {
+		t.Run(fmt.Sprintf("ws%d_http%d", topology.DuplexMembers, topology.HTTPMembers), func(t *testing.T) {
+			plan, err := DefaultMemoryPlan(topology)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Leave capacity for full Heavy data and the stream's resident budget;
+			// the plan's construction minimum only promises Small-call progress.
+			policy := plan.Policy
+			policy.CapacityBytes = 1 << 40
+			dialer := &subscriptionConstructionDialer{duplexConstructionDialer: duplexConstructionDialer{limit: policy.Duplex.ReadLimit, supported: true}}
+			httpDialer := &duplexConstructionDialer{supported: true}
+			members := make([]pool.Member, topology.Members)
+			for i := range members {
+				members[i] = pool.Member{Name: fmt.Sprintf("source%d", i), URL: fmt.Sprintf("ws://source%d.invalid", i), Dialer: dialer}
+				if i >= topology.DuplexMembers {
+					members[i].URL = fmt.Sprintf("http://source%d.invalid", i)
+					members[i].Dialer = httpDialer
+				}
+			}
+			p, err := pool.NewWithMembers(0, members)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(p.Close)
+			r, err := Build(Inputs{Pool: p, CallMemory: &policy})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(r.Close)
+			head := sub.DefaultHeadSubscriptionPolicy()
+			resources, finish, err := r.BeginSubscriptionSetup(t.Context(), head)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer finish()
+			control, err := resources.Prepare(sub.RoundSpec{Kind: sub.RoundControl})
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := resources.Prepare(sub.RoundSpec{Kind: sub.RoundHead, WorkingBytes: head.MaxMessageBytes*256 + 16384, ResponseLimit: int64(head.MaxMessageBytes)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if topology.Members == 1 {
+				singleBytes, singleControlBytes = control.Bytes(), control.ControlBytes()
+				if singleBytes != completeMemoryAmount(t, policy.Small, 1)+256*uint64(policy.Small.Limits.ResponseLimit)+16384 {
+					t.Fatal("default one-WS control declaration changed")
+				}
+			}
+			if control.Bytes() != singleBytes || control.ControlBytes() != singleControlBytes {
+				t.Fatalf("unrelated members changed one-source control: A=%d R=%d, single=%d/%d", control.Bytes(), control.ControlBytes(), singleBytes, singleControlBytes)
+			}
+			if fleet := uint64(topology.DuplexMembers) * control.ControlBytes(); fleet > head.MemoryBytes {
+				t.Fatalf("default Head cannot retain setup/cleanup for its WS fleet: %d > %d", fleet, head.MemoryBytes)
+			}
+			if want := completeMemoryAmount(t, policy.Heavy, topology.Members) + head.MaxMessageBytes*256 + 16384; data.Bytes() != want {
+				t.Fatalf("data stopped charging full Heavy/fixed membership: got=%d want=%d", data.Bytes(), want)
+			}
+			release, err := resources.AcquireResident(t.Context(), head.MemoryBytes, max(data.Bytes(), control.Bytes()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer release()
+			round, err := control.BeginEntry(t.Context(), t.Context(), t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer round.Release()
+			if err := round.AwaitAdmission(); err != nil {
+				t.Fatal(err)
+			}
+			if usage := r.CallMemoryUsage(); usage.ReservedBytes != singleBytes || usage.Entries != 1 || usage.ResidentReservedBytes != plan.ConnectionFleetBytes+head.MemoryBytes {
+				t.Fatalf("control did not use the common whole-work ledger: %+v", usage)
+			}
+			source := p.Sources()[0]
+			if got := round.Call(t.Context(), source, "eth_chainId"); !errors.Is(got.Err(), errCallMemoryUnsupported) {
+				t.Fatalf("control gained business Call capability: %v", got.Err())
+			}
+			for _, kind := range []string{"logs", "newHeads"} {
+				args := []any(nil)
+				if kind == "newHeads" {
+					args = []any{"unexpected"}
+				}
+				if stream, err := round.Subscribe(t.Context(), source, transport.NotificationPolicy{}, kind, args...); stream != nil || !errors.Is(err, errCallMemoryUnsupported) {
+					t.Fatalf("control accepted unsupported subscription %s: %v", kind, err)
+				}
+			}
+			// Concurrent source setups must retain ordinary entries even when
+			// their single-source amount falls below Small's fast threshold.
+			controls := []sub.Round{round}
+			for i := 1; i < topology.DuplexMembers; i++ {
+				next, err := control.BeginEntry(t.Context(), t.Context(), t.Context())
+				if err != nil {
+					t.Fatalf("source %d could not retain its control entry: %v", i, err)
+				}
+				defer next.Release()
+				if err := next.AwaitAdmission(); err != nil {
+					t.Fatal(err)
+				}
+				controls = append(controls, next)
+			}
+			if topology.DuplexMembers == 5 {
+				if r.callMemory.fastEntries != 0 || r.callMemory.fastUsed != 0 {
+					t.Fatal("control consumed Small's reserved fast class")
+				}
+				lastOrdinary, err := control.BeginEntry(t.Context(), t.Context(), t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer lastOrdinary.Release()
+				if extra, err := control.BeginEntry(t.Context(), t.Context(), t.Context()); extra != nil || !errors.Is(err, rpc.ErrMemoryBudget) {
+					t.Fatalf("control bypassed ordinary entry bound: %v", err)
+				}
+				lastOrdinary.Release()
+				var smallEntries []*CallReservation
+				for range policy.FastEntries {
+					entry, _, err := r.BeginCallEntry(t.Context(), CallEntryNativeRead, methods.MethodChainID)
+					if err != nil {
+						t.Fatalf("control stole a reserved Small entry: %v", err)
+					}
+					defer entry.Release()
+					if _, err := entry.AwaitAdmission(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+					smallEntries = append(smallEntries, entry)
+				}
+				if extra, _, err := r.BeginCallEntry(t.Context(), CallEntryNativeRead, methods.MethodChainID); extra != nil || !errors.Is(err, rpc.ErrMemoryBudget) {
+					t.Fatalf("Small bypassed its reserved entry bound: %v", err)
+				}
+				for _, entry := range smallEntries {
+					entry.Release()
+				}
+			}
+			for _, held := range controls {
+				held.Release()
+			}
+			if usage := r.CallMemoryUsage(); usage.Entries != 0 || usage.ReservedBytes != 0 || r.callMemory.fastEntries != 0 || r.callMemory.fastUsed != 0 {
+				t.Fatalf("control class release changed fast or byte accounting: %+v", usage)
+			}
+			if dialer.dials.Load() != 0 || httpDialer.dials.Load() != 0 {
+				t.Fatal("unsupported control capability dialed")
+			}
+		})
+	}
+}
+
+func TestMemorySubscriptionControlRejectsUnboundedNativeDeclarationBeforeDial(t *testing.T) {
+	for name, change := range map[string]func(*CallMemoryPolicy){
+		"missing cleanup item":        func(p *CallMemoryPolicy) { p.Small.Limits.Request.MaxItems = 0 },
+		"request arithmetic overflow": func(p *CallMemoryPolicy) { p.Small.Limits.Request.MaxItems = math.MaxUint64 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, dialer := subscriptionMemoryRuntime(t, change)
+			if prepared, err := r.SubscriptionResources().Prepare(sub.RoundSpec{Kind: sub.RoundControl}); prepared != nil || !errors.Is(err, rpc.ErrInvalidRequest) {
+				t.Fatalf("unbounded control declaration accepted: %v", err)
+			}
+			if usage := r.CallMemoryUsage(); usage.Entries != 0 || usage.ReservedBytes != 0 || dialer.dials.Load() != 0 {
+				t.Fatalf("invalid control performed work: %+v", usage)
+			}
+		})
 	}
 }
 
@@ -228,7 +409,7 @@ func TestMemorySubscriptionQueueCauseCannotBeRewrittenByLaterTimeout(t *testing.
 		request, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 		defer cancel()
 		scopes := subscriptionAdmission{life: t.Context(), parent: t.Context(), request: request}
-		lease, err := budget.acquireEntry(request, 4, &scopes)
+		lease, err := budget.acquireEntry(request, 4, budget.isFast(4), &scopes)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -264,7 +445,7 @@ func TestMemorySubscriptionRequestTimeoutLeavesParentAvailableForRetry(t *testin
 		request, cancel := context.WithTimeout(parent, 50*time.Millisecond)
 		defer cancel()
 		scopes := subscriptionAdmission{life: t.Context(), parent: parent, request: request}
-		lease, err := budget.acquireEntry(request, 4, &scopes)
+		lease, err := budget.acquireEntry(request, 4, budget.isFast(4), &scopes)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -284,7 +465,7 @@ func TestMemorySubscriptionRequestTimeoutLeavesParentAvailableForRetry(t *testin
 		next, cancelNext := context.WithTimeout(parent, 50*time.Millisecond)
 		defer cancelNext()
 		scopes.request = next
-		retry, err := budget.acquireEntry(next, 4, &scopes)
+		retry, err := budget.acquireEntry(next, 4, budget.isFast(4), &scopes)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -322,7 +503,7 @@ func TestMemorySubscriptionAdmissionWakesForEachScopeAndCommitsPriority(t *testi
 				defer stopParent()
 				defer stopRequest()
 				scopes := subscriptionAdmission{life, parent, request}
-				lease, err := budget.acquireEntry(request, 4, &scopes)
+				lease, err := budget.acquireEntry(request, 4, budget.isFast(4), &scopes)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -349,4 +530,74 @@ func TestMemorySubscriptionAdmissionWakesForEachScopeAndCommitsPriority(t *testi
 			})
 		})
 	}
+}
+
+func TestMemorySubscriptionControlQueueCancellationPreservesFastReservations(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, dialer := subscriptionMemoryRuntime(t, func(p *CallMemoryPolicy) {
+			p.CapacityBytes = 1 << 40
+			p.FastMaxBytes, p.FastBytes = 1<<30, 1<<30
+			p.FastEntries, p.FastWaiters = 2, 1
+			p.MaxCalls, p.MaxWaiters = 8, 4
+		})
+		prepared, err := r.SubscriptionResources().Prepare(sub.RoundSpec{Kind: sub.RoundControl})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if prepared.Bytes() > r.callPolicy.FastMaxBytes {
+			t.Fatal("fixture must distinguish forced ordinary from amount-based fast admission")
+		}
+		budget := r.callMemory
+		blocker := memoryTestCall(t, budget, r.CallMemoryUsage().CallCapacityBytes-r.callPolicy.FastBytes)
+		defer blocker.Release()
+		request, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		round, err := prepared.BeginEntry(t.Context(), t.Context(), request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer round.Release()
+		result := make(chan error, 1)
+		go func() { result <- round.AwaitAdmission() }()
+		synctest.Wait()
+		if usage := r.CallMemoryUsage(); usage.Waiters != 1 || usage.Entries != 2 || usage.ReservedBytes != blocker.bytes || budget.waiters.Len() != 1 || budget.fastQueue.Len() != 0 || budget.fastEntries != 0 {
+			t.Fatalf("control used the wrong queue or admitted against fast capacity: %+v", usage)
+		}
+		small, _, err := r.BeginCallEntry(t.Context(), CallEntryNativeRead, methods.MethodChainID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer small.Release()
+		if _, err := small.AwaitAdmission(t.Context()); err != nil {
+			t.Fatalf("ordinary control waiter blocked reserved Small progress: %v", err)
+		}
+		smallBytes := small.lease.bytes
+		cancel()
+		synctest.Wait()
+		assertSubscriptionAdmission(t, <-result, sub.AdmissionRequest, context.Canceled)
+		if usage := r.CallMemoryUsage(); usage.Entries != 3 || usage.Waiters != 0 || usage.ReservedBytes != blocker.bytes+smallBytes || budget.fastEntries != 1 || budget.fastUsed != smallBytes {
+			t.Fatalf("cancellation refunded a live owner or changed fast accounting: %+v", usage)
+		}
+		round.Release()
+		if usage := r.CallMemoryUsage(); usage.Entries != 2 || budget.fastEntries != 1 || budget.fastUsed != smallBytes {
+			t.Fatalf("ordinary entry cleanup refunded a fast entry: %+v", usage)
+		}
+		retry, err := prepared.BeginEntry(t.Context(), t.Context(), t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer retry.Release()
+		blocker.Release()
+		if err := retry.AwaitAdmission(); err != nil {
+			t.Fatalf("returned ordinary capacity could not admit control: %v", err)
+		}
+		if usage := r.CallMemoryUsage(); usage.ReservedBytes != prepared.Bytes()+smallBytes || budget.fastUsed != smallBytes {
+			t.Fatalf("admitted control charged or borrowed the wrong class: %+v", usage)
+		}
+		retry.Release()
+		small.Release()
+		if usage := r.CallMemoryUsage(); usage.ReservedBytes != 0 || usage.Entries != 0 || usage.Waiters != 0 || budget.fastEntries != 0 || budget.fastUsed != 0 || dialer.dials.Load() != 0 {
+			t.Fatalf("control cancellation/retry leaked accounting or dialed: %+v", usage)
+		}
+	})
 }

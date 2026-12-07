@@ -135,6 +135,7 @@ type memoryLease struct {
 	budget            *memoryBudget
 	requested, bytes  uint64
 	evidenceBytes     uint64
+	fast              bool // Immutable entry/queue/byte class, independent of requested.
 	admissionStarted  bool
 	evidenceAttempted bool
 	released          bool
@@ -164,10 +165,10 @@ func (b *memoryBudget) AcquireCall(ctx context.Context, bytes uint64) (*memoryLe
 // callback. It neither reserves bytes nor publishes a queue item. An impossible
 // amount, full entry limit or already-full required queue fails immediately.
 func (b *memoryBudget) AcquireEntry(ctx context.Context, bytes uint64) (*memoryLease, error) {
-	return b.acquireEntry(ctx, bytes, nil)
+	return b.acquireEntry(ctx, bytes, b.isFast(bytes), nil)
 }
 
-func (b *memoryBudget) acquireEntry(ctx context.Context, bytes uint64, scopes *subscriptionAdmission) (_ *memoryLease, err error) {
+func (b *memoryBudget) acquireEntry(ctx context.Context, bytes uint64, fast bool, scopes *subscriptionAdmission) (_ *memoryLease, err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	var rejection memoryRejection
@@ -184,21 +185,21 @@ func (b *memoryBudget) acquireEntry(ctx context.Context, bytes uint64, scopes *s
 	if err := b.admissionErrorLocked(ctx); err != nil {
 		return nil, err
 	}
-	if !b.canEverFit(bytes) {
+	if !b.canEverFit(bytes, fast) {
 		rejection = memoryRejectCapacity
-		return nil, b.callCapacityError(bytes)
+		return nil, b.callCapacityError(bytes, fast)
 	}
-	if !b.entryAvailableLocked(bytes) {
+	if !b.entryAvailableLocked(fast) {
 		rejection = memoryRejectEntries
 		return nil, errMemoryEntryFull
 	}
-	queue, maxWaiters := b.queueFor(bytes)
-	if (queue.Len() != 0 || !b.canReserveLocked(bytes)) && queue.Len() >= maxWaiters {
+	queue, maxWaiters := b.queueFor(fast)
+	if (queue.Len() != 0 || !b.canReserveLocked(bytes, fast)) && queue.Len() >= maxWaiters {
 		rejection = memoryRejectQueue
 		return nil, errMemoryWaitQueueFull
 	}
-	b.addEntryLocked(bytes)
-	return &memoryLease{budget: b, requested: bytes}, nil
+	b.addEntryLocked(fast)
+	return &memoryLease{budget: b, requested: bytes, fast: fast}, nil
 }
 
 // AwaitAdmission obtains the complete amount after lifecycle attachment. The
@@ -252,12 +253,12 @@ func (l *memoryLease) awaitAdmissionFor(ctx context.Context, scopes *subscriptio
 	if err := b.admissionErrorLocked(ctx); err != nil {
 		return err
 	}
-	if !b.canEverFit(l.requested) {
+	if !b.canEverFit(l.requested, l.fast) {
 		rejection = memoryRejectCapacity
-		return b.callCapacityError(l.requested)
+		return b.callCapacityError(l.requested, l.fast)
 	}
-	queue, maxWaiters := b.queueFor(l.requested)
-	if queue.Len() == 0 && b.reserveLocked(l.requested) {
+	queue, maxWaiters := b.queueFor(l.fast)
+	if queue.Len() == 0 && b.reserveLocked(l.requested, l.fast) {
 		l.bytes = l.requested
 		return nil
 	}
@@ -319,11 +320,11 @@ func (l *memoryLease) awaitAdmissionFor(ctx context.Context, scopes *subscriptio
 			rejection = memoryRejectWaitTimeout
 			return errMemoryWaitTimeout
 		}
-		if !b.canEverFit(l.requested) {
+		if !b.canEverFit(l.requested, l.fast) {
 			rejection = memoryRejectCapacity
-			return b.callCapacityError(l.requested)
+			return b.callCapacityError(l.requested, l.fast)
 		}
-		if queue.Front() == waiter && b.reserveLocked(l.requested) {
+		if queue.Front() == waiter && b.reserveLocked(l.requested, l.fast) {
 			l.bytes = l.requested
 			return nil
 		}
@@ -354,7 +355,7 @@ func (l *memoryLease) releaseLocked() {
 		b.removeMemoryLocked(ObservationEvidence, l.evidenceBytes)
 	}
 	b.entries--
-	if b.isFast(l.requested) {
+	if l.fast {
 		b.fastUsed -= l.bytes
 		b.fastEntries--
 	}
@@ -369,7 +370,7 @@ func (l *memoryLease) releaseRoundLocked() {
 	if l.bytes != 0 {
 		b.removeMemoryLocked(ObservationActive, l.bytes)
 	}
-	if b.isFast(l.requested) {
+	if l.fast {
 		b.fastUsed -= l.bytes
 	}
 	l.bytes = 0
@@ -393,19 +394,20 @@ func (b *memoryBudget) admissionErrorLocked(ctx context.Context) error {
 	return nil
 }
 
-// Classification uses the full reservation, including all configured sources,
-// rather than a method name or its eventual response length. Policy is immutable.
+// Business entries derive their immutable class from the complete reservation,
+// not a method name or response length. Single-source subscription control
+// explicitly retains the ordinary class without inflating its declared bytes.
 func (b *memoryBudget) isFast(bytes uint64) bool {
 	return b.fastMaxBytes != 0 && bytes <= b.fastMaxBytes
 }
 
 // Capacity helpers run under mu, or before the constructed budget is published.
-func (b *memoryBudget) classCapacity(bytes uint64) uint64 {
-	return b.classCapacityAt(bytes, b.callCapacityLocked())
+func (b *memoryBudget) classCapacity(fast bool) uint64 {
+	return b.classCapacityAt(fast, b.callCapacityLocked())
 }
 
-func (b *memoryBudget) classCapacityAt(bytes, capacity uint64) uint64 {
-	if b.fastMaxBytes != 0 && !b.isFast(bytes) {
+func (b *memoryBudget) classCapacityAt(fast bool, capacity uint64) uint64 {
+	if b.fastMaxBytes != 0 && !fast {
 		if capacity < b.fastBytes {
 			return 0
 		}
@@ -414,12 +416,12 @@ func (b *memoryBudget) classCapacityAt(bytes, capacity uint64) uint64 {
 	return capacity
 }
 
-func (b *memoryBudget) canEverFit(bytes uint64) bool {
-	return bytes != 0 && bytes <= b.classCapacity(bytes)
+func (b *memoryBudget) canEverFit(bytes uint64, fast bool) bool {
+	return bytes != 0 && bytes <= b.classCapacity(fast)
 }
 
-func (b *memoryBudget) callCapacityError(bytes uint64) error {
-	return fmt.Errorf("runtime call reservation %d cannot fit class capacity %d: %w", bytes, b.classCapacity(bytes), rpc.ErrMemoryBudget)
+func (b *memoryBudget) callCapacityError(bytes uint64, fast bool) error {
+	return fmt.Errorf("runtime call reservation %d cannot fit class capacity %d: %w", bytes, b.classCapacity(fast), rpc.ErrMemoryBudget)
 }
 
 // The immutable baseline and evidence ceiling are charged even while their
@@ -431,37 +433,37 @@ func (b *memoryBudget) callCapacityLocked() uint64 {
 	return b.limit - b.baseline - b.evidenceLimit - b.residentUsed
 }
 
-func (b *memoryBudget) queueFor(bytes uint64) (*list.List, int) {
-	if b.isFast(bytes) {
+func (b *memoryBudget) queueFor(fast bool) (*list.List, int) {
+	if fast {
 		return &b.fastQueue, b.maxFastWaiters
 	}
 	return &b.waiters, b.maxWaiters - b.maxFastWaiters
 }
 
-func (b *memoryBudget) entryAvailableLocked(bytes uint64) bool {
+func (b *memoryBudget) entryAvailableLocked(fast bool) bool {
 	if b.entries >= b.maxEntries {
 		return false
 	}
 	if b.fastMaxBytes == 0 {
 		return true
 	}
-	if b.isFast(bytes) {
+	if fast {
 		return b.fastEntries < b.maxFastEntries
 	}
 	return b.entries-b.fastEntries < b.maxEntries-b.maxFastEntries
 }
 
-func (b *memoryBudget) addEntryLocked(bytes uint64) {
+func (b *memoryBudget) addEntryLocked(fast bool) {
 	// entries < maxEntries was checked before reaching this point, including
 	// when maxEntries is MaxInt. Incrementing therefore cannot overflow.
 	b.entries++
-	if b.isFast(bytes) {
+	if fast {
 		b.fastEntries++
 	}
 	b.peakEntries = max(b.peakEntries, b.entries)
 }
 
-func (b *memoryBudget) canReserveLocked(bytes uint64) bool {
+func (b *memoryBudget) canReserveLocked(bytes uint64, fast bool) bool {
 	// Subtract before adding: used never exceeds shared capacity, preventing
 	// uint64 overflow when the configured capacity is MaxUint64.
 	capacity := b.callCapacityLocked()
@@ -471,7 +473,7 @@ func (b *memoryBudget) canReserveLocked(bytes uint64) bool {
 	if b.fastMaxBytes == 0 {
 		return true
 	}
-	if b.isFast(bytes) {
+	if fast {
 		// Existing borrowers retain their reservations. Once ordinary work
 		// waits, new fast calls use only the reserved fast capacity, allowing
 		// the ordinary FIFO head to progress as earlier work actually exits.
@@ -480,12 +482,12 @@ func (b *memoryBudget) canReserveLocked(bytes uint64) bool {
 	return bytes <= (capacity-b.fastBytes)-(b.used-b.fastUsed)
 }
 
-func (b *memoryBudget) reserveLocked(bytes uint64) bool {
-	if !b.canReserveLocked(bytes) {
+func (b *memoryBudget) reserveLocked(bytes uint64, fast bool) bool {
+	if !b.canReserveLocked(bytes, fast) {
 		return false
 	}
 	b.addMemoryLocked(ObservationActive, bytes)
-	if b.isFast(bytes) {
+	if fast {
 		b.fastUsed += bytes
 	}
 	return true
@@ -642,7 +644,7 @@ func (b *memoryBudget) checkResidentLocked(replacing *ResidentReservation, candi
 			return fmt.Errorf("runtime resident capacity would displace fast admission capacity: %w", rpc.ErrMemoryBudget)
 		}
 	}
-	if requiredRound == 0 || requiredRound > b.classCapacityAt(requiredRound, remaining) {
+	if requiredRound == 0 || requiredRound > b.classCapacityAt(b.isFast(requiredRound), remaining) {
 		return fmt.Errorf("runtime resident capacity leaves no complete required round of %d bytes: %w", requiredRound, rpc.ErrMemoryBudget)
 	}
 	return nil

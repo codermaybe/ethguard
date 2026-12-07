@@ -304,7 +304,20 @@ func (r *Runtime) prepareSubscriptionRound(spec sub.RoundSpec) (preparedSubscrip
 	} else if spec.WorkingBytes < minimum {
 		return preparedSubscriptionRound{}, fmt.Errorf("runtime: subscription workspace is below the existing structural allowance: %w", rpc.ErrInvalidRequest)
 	}
-	amount, err := worksetBytes(work, r.pool.Len())
+	var amount uint64
+	var err error
+	if control {
+		// This capability can only set up/clean up one original newHeads
+		// source, never execute a business read. Derive its complete native
+		// declaration from Small's limits, not its whole-pool business costs
+		// (whose fixed term may also contain unrelated HTTP headers). Explicit
+		// internal policies retain all their request/receive ceilings here.
+		var native read.NativeWorkset
+		native, err = read.NativeWorksetBytes(work.Limits, 1, 0, 0)
+		amount = native.TotalBytes
+	} else {
+		amount, err = worksetBytes(work, r.pool.Len())
+	}
 	if err != nil {
 		return preparedSubscriptionRound{}, err
 	}
@@ -372,7 +385,11 @@ func (p *preparedSubscriptionRound) BeginEntry(life, parent, request context.Con
 		return nil, errCallReservation
 	}
 	scopes := subscriptionAdmission{life: life, parent: parent, request: request}
-	lease, err := p.owner.callMemory.acquireEntry(request, p.bytes, &scopes)
+	budget := p.owner.callMemory
+	// Control setup retains its original ordinary entry/queue share; a smaller
+	// single-source declaration must not consume Small's reserved fast slots.
+	fast := p.kind != sub.RoundControl && budget.isFast(p.bytes)
+	lease, err := budget.acquireEntry(request, p.bytes, fast, &scopes)
 	if err != nil {
 		return nil, err
 	}

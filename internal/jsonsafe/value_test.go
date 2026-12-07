@@ -71,6 +71,49 @@ func TestValueRejectsBeforeVisitingAndStopsOnConsumerError(t *testing.T) {
 	}
 }
 
+func TestValueStringEscapeBoundaries(t *testing.T) {
+	for _, slashes := range []int{0, 1, 2, 3, 7, 15, 16, 31, 32, 63, 64, 65, 1024} {
+		// Interior quotes follow odd wire escape runs; the final quote follows
+		// an even one. String contents must not end an object or array span.
+		text := "before" + strings.Repeat("\\", slashes) + "\"}]," + strings.Repeat("\\", slashes)
+		key, err := json.Marshal(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		token, err := json.Marshal(text + "\"\"tail")
+		if err != nil {
+			t.Fatal(err)
+		}
+		object := []byte("{" + string(key) + ":" + string(token) + ",\"tail\":null}")
+		value, err := Parse([]byte("[" + string(object) + "," + string(key) + ",7]"))
+		if err != nil {
+			t.Fatalf("slashes=%d: %v", slashes, err)
+		}
+		if count, err := value.ArrayLen(); err != nil || count != 3 {
+			t.Fatalf("slashes=%d: array length=%d, %v", slashes, count, err)
+		}
+		var got [][]byte
+		err = value.Elements(func(index int, child Value) error {
+			got = append(got, child.Raw())
+			if index != 0 {
+				return nil
+			}
+			fields := make(map[string]json.RawMessage)
+			err := child.Members(func(name string, field Value) error {
+				fields[name] = field.Raw()
+				return nil
+			})
+			if want := map[string]json.RawMessage{text: token, "tail": json.RawMessage("null")}; !reflect.DeepEqual(fields, want) {
+				t.Fatalf("slashes=%d: members=%q, want=%q", slashes, fields, want)
+			}
+			return err
+		})
+		if want := [][]byte{object, key, []byte("7")}; err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("slashes=%d: elements=%q, %v", slashes, got, err)
+		}
+	}
+}
+
 func FuzzValueTraversalMatchesStandardJSON(f *testing.F) {
 	for _, raw := range []string{`[]`, `{}`, `[0,{},null,"x"]`, `{"\u0078":[{"/":1e400}],"y":false}`, `{"x":"\ud800"}`} {
 		f.Add([]byte(raw))
@@ -129,5 +172,35 @@ func BenchmarkValidateLargeArray(b *testing.B) {
 		if err := Validate(raw); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func BenchmarkValueStringTraversal(b *testing.B) {
+	for _, fixture := range []struct {
+		name, text string
+	}{
+		{"short", "0x1234567890abcdef"},
+		{"large-ascii", strings.Repeat("ab", 32<<10)},
+		{"escaped-quotes", strings.Repeat("\"", 32<<10)},
+		{"trailing-backslashes", strings.Repeat("\\", 32<<10)},
+	} {
+		b.Run(fixture.name, func(b *testing.B) {
+			token, err := json.Marshal(fixture.text)
+			if err != nil {
+				b.Fatal(err)
+			}
+			value, err := Parse([]byte("[" + string(token) + ",0]"))
+			if err != nil {
+				b.Fatal(err)
+			}
+			b.SetBytes(int64(len(value.Raw())))
+			b.ReportAllocs()
+			b.ResetTimer()
+			for range b.N {
+				if err := value.Elements(func(_ int, _ Value) error { return nil }); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
