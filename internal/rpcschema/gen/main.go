@@ -14,6 +14,7 @@ func main() {
 	out := flag.String("out", "types.gen.go", "output Go file")
 	auditOut := flag.String("audit-out", "", "deterministic generation audit output")
 	responseOut := flag.String("response-out", "", "output directory for shared response readers and traversal")
+	typedResponseOut := flag.String("typed-response-out", "", "output directory for internal checked-view typed construction")
 	manifestPath := flag.String("manifest", "internal/rpcschema/manifest.json", "build-time generation contract")
 	sourceDir := flag.String("source-dir", "", "candidate spec directory; empty uses embedded source")
 	flag.Parse()
@@ -47,9 +48,17 @@ func main() {
 	if err = emitResponse(reg, bundle.Version, roots, readers, results); err != nil {
 		fail("%v", err)
 	}
+	typedDirectory := filepath.Join(staging, "typedresponse")
+	if err = os.MkdirAll(typedDirectory, 0755); err != nil {
+		fail("%v", err)
+	}
+	typedBlock := filepath.Join(typedDirectory, "block.gen.go")
+	if err = emitTypedResponseBridge(compileResponsePlan(reg, roots), bundle.Version, typedBlock); err != nil {
+		fail("%v", err)
+	}
 	audit := filepath.Join(staging, "types.audit.json")
 	// Audit validation always runs, even when no audit output was requested.
-	if err = writeGenerationAudit(bundle, reg, roots, generated, audit, readers, results); err != nil {
+	if err = writeGenerationAudit(bundle, reg, roots, generated, audit, readers, results, typedBlock); err != nil {
 		fail("%v", err)
 	}
 	files := map[string]string{*out: generated}
@@ -61,6 +70,14 @@ func main() {
 			fail("%v", err)
 		}
 		if err = addGeneratedOutput(files, filepath.Join(*responseOut, "results.gen.go"), results); err != nil {
+			fail("%v", err)
+		}
+	}
+	if *typedResponseOut != "" {
+		if err = os.MkdirAll(*typedResponseOut, 0755); err != nil {
+			fail("%v", err)
+		}
+		if err = addGeneratedOutput(files, filepath.Join(*typedResponseOut, "block.gen.go"), typedBlock); err != nil {
 			fail("%v", err)
 		}
 	}

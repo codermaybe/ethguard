@@ -387,7 +387,6 @@ func parseValue6(input jsonsafe.Value, keepStrings bool) ([]Hash, error) {
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_createAccessList.result/properties/accessList/items/properties/storageKeys: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Hash, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseValue5(row, keepStrings)
@@ -407,7 +406,6 @@ func parseValue7(input jsonsafe.Value, keepStrings bool) ([]AccessListItem, erro
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_createAccessList.result/properties/accessList: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]AccessListItem, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseAccessListItem(row, keepStrings)
@@ -459,7 +457,6 @@ func parseValue12(input jsonsafe.Value, keepStrings bool) ([]Quantity, error) {
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_feeHistory.result/properties/baseFeePerBlobGas: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Quantity, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseValue11(row, keepStrings)
@@ -487,7 +484,6 @@ func parseValue14(input jsonsafe.Value, keepStrings bool) ([]Quantity, error) {
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_feeHistory.result/properties/baseFeePerGas: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Quantity, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseValue13(row, keepStrings)
@@ -515,7 +511,6 @@ func parseValue16(input jsonsafe.Value, keepStrings bool) ([]Number, error) {
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_feeHistory.result/properties/blobGasUsedRatio: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Number, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseValue15(row, keepStrings)
@@ -543,7 +538,6 @@ func parseValue18(input jsonsafe.Value, keepStrings bool) ([]Number, error) {
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_feeHistory.result/properties/gasUsedRatio: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Number, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseValue17(row, keepStrings)
@@ -579,7 +573,6 @@ func parseValue21(input jsonsafe.Value, keepStrings bool) ([]Quantity, error) {
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_feeHistory.result/properties/reward/items: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Quantity, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseValue20(row, keepStrings)
@@ -599,7 +592,6 @@ func parseValue22(input jsonsafe.Value, keepStrings bool) ([][]Quantity, error) 
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_feeHistory.result/properties/reward: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([][]Quantity, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseValue21(row, keepStrings)
@@ -830,7 +822,6 @@ func parseValue49(input jsonsafe.Value, keepStrings bool) ([]Hash, error) {
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/0: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Hash, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseValue48(row, keepStrings)
@@ -850,7 +841,6 @@ func parseValue50(input jsonsafe.Value, keepStrings bool) ([]AccessListItem, err
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/accessList: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]AccessListItem, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseAccessListItem(row, keepStrings)
@@ -926,7 +916,6 @@ func parseValue57(input jsonsafe.Value, keepStrings bool) ([]AuthorizationTuple,
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/0/properties/authorizationList: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]AuthorizationTuple, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseAuthorizationTuple(row, keepStrings)
@@ -1024,9 +1013,6 @@ func parseValue67(input jsonsafe.Value, keepStrings bool) (Address, error) {
 	}
 	return Address(value), nil
 }
-
-var parseValue68Pattern = regexp.MustCompile("^0x4$")
-
 func parseValue68(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	value, err := response.ReadValue68(input)
 	if err != nil {
@@ -1125,7 +1111,6 @@ func parseValue78(input jsonsafe.Value, keepStrings bool) ([]AccessListItem, err
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/accessList: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]AccessListItem, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseAccessListItem(row, keepStrings)
@@ -1153,7 +1138,6 @@ func parseValue80(input jsonsafe.Value, keepStrings bool) ([]Hash, error) {
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/1/properties/blobVersionedHashes: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Hash, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseValue79(row, keepStrings)
@@ -1259,9 +1243,6 @@ func parseValue91(input jsonsafe.Value, keepStrings bool) (Address, error) {
 	}
 	return Address(value), nil
 }
-
-var parseValue92Pattern = regexp.MustCompile("^0x3$")
-
 func parseValue92(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	value, err := response.ReadValue92(input)
 	if err != nil {
@@ -1360,7 +1341,6 @@ func parseValue102(input jsonsafe.Value, keepStrings bool) ([]AccessListItem, er
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/2/properties/accessList: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]AccessListItem, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseAccessListItem(row, keepStrings)
@@ -1468,9 +1448,6 @@ func parseValue113(input jsonsafe.Value, keepStrings bool) (*Address, error) {
 	}
 	return &value, nil
 }
-
-var parseValue114Pattern = regexp.MustCompile("^0x2$")
-
 func parseValue114(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	value, err := response.ReadValue114(input)
 	if err != nil {
@@ -1569,7 +1546,6 @@ func parseValue124(input jsonsafe.Value, keepStrings bool) ([]AccessListItem, er
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1/items/oneOf/3/properties/accessList: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]AccessListItem, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseAccessListItem(row, keepStrings)
@@ -1661,9 +1637,6 @@ func parseValue133(input jsonsafe.Value, keepStrings bool) (*Address, error) {
 	}
 	return &value, nil
 }
-
-var parseValue134Pattern = regexp.MustCompile("^0x1$")
-
 func parseValue134(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	value, err := response.ReadValue134(input)
 	if err != nil {
@@ -1834,9 +1807,6 @@ func parseValue152(input jsonsafe.Value, keepStrings bool) (*Address, error) {
 	}
 	return &value, nil
 }
-
-var parseValue153Pattern = regexp.MustCompile("^0x0$")
-
 func parseValue153(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	value, err := response.ReadValue153(input)
 	if err != nil {
@@ -1917,7 +1887,6 @@ func parseValue162(input jsonsafe.Value, keepStrings bool) ([]BlockTransaction, 
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/transactions/anyOf/1: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]BlockTransaction, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseBlockTransaction(row, keepStrings)
@@ -1953,7 +1922,6 @@ func parseValue165(input jsonsafe.Value, keepStrings bool) ([]Hash, error) {
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/uncles: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Hash, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseValue164(row, keepStrings)
@@ -2008,7 +1976,6 @@ func parseValue170(input jsonsafe.Value, keepStrings bool) ([]Withdrawal, error)
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockByHash.result/oneOf/1/properties/withdrawals: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Withdrawal, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseWithdrawal(row, keepStrings)
@@ -2211,7 +2178,6 @@ func parseValue192(input jsonsafe.Value, keepStrings bool) ([]Hash, error) {
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs/items/properties/topics: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Hash, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseValue191(row, keepStrings)
@@ -2247,7 +2213,6 @@ func parseValue195(input jsonsafe.Value, keepStrings bool) ([]Log, error) {
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1/items/properties/logs: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Log, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseLog(row, keepStrings)
@@ -2341,7 +2306,6 @@ func parseValue204(input jsonsafe.Value, keepStrings bool) ([]Receipt, error) {
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getBlockReceipts.result/oneOf/1: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Receipt, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseReceipt(row, keepStrings)
@@ -2638,7 +2602,6 @@ func parseValue238(input jsonsafe.Value, keepStrings bool) ([]Hash, error) {
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getLogs.result/anyOf/0: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Hash, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseValue237(row, keepStrings)
@@ -2658,7 +2621,6 @@ func parseValue239(input jsonsafe.Value, keepStrings bool) ([]Log, error) {
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getLogs.result/anyOf/1: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Log, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseLog(row, keepStrings)
@@ -2686,7 +2648,6 @@ func parseValue241(input jsonsafe.Value, keepStrings bool) ([]Data, error) {
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getProof.result/properties/accountProof: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Data, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseValue240(row, keepStrings)
@@ -2765,7 +2726,6 @@ func parseValue249(input jsonsafe.Value, keepStrings bool) ([]Data, error) {
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getProof.result/properties/storageProof/items/properties/proof: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Data, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseValue248(row, keepStrings)
@@ -2793,7 +2753,6 @@ func parseValue251(input jsonsafe.Value, keepStrings bool) ([]StorageProof, erro
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getProof.result/properties/storageProof: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]StorageProof, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseStorageProof(row, keepStrings)
@@ -2831,7 +2790,6 @@ func parseValue254(input jsonsafe.Value, keepStrings bool) ([]AccessListItem, er
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/accessList: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]AccessListItem, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseAccessListItem(row, keepStrings)
@@ -2851,7 +2809,6 @@ func parseValue255(input jsonsafe.Value, keepStrings bool) ([]AuthorizationTuple
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/0/properties/authorizationList: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]AuthorizationTuple, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseAuthorizationTuple(row, keepStrings)
@@ -2949,9 +2906,6 @@ func parseValue265(input jsonsafe.Value, keepStrings bool) (Address, error) {
 	}
 	return Address(value), nil
 }
-
-var parseValue266Pattern = regexp.MustCompile("^0x4$")
-
 func parseValue266(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	value, err := response.ReadValue266(input)
 	if err != nil {
@@ -3090,7 +3044,6 @@ func parseValue280(input jsonsafe.Value, keepStrings bool) ([]AccessListItem, er
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/accessList: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]AccessListItem, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseAccessListItem(row, keepStrings)
@@ -3118,7 +3071,6 @@ func parseValue282(input jsonsafe.Value, keepStrings bool) ([]Hash, error) {
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/1/properties/blobVersionedHashes: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Hash, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseValue281(row, keepStrings)
@@ -3224,9 +3176,6 @@ func parseValue293(input jsonsafe.Value, keepStrings bool) (Address, error) {
 	}
 	return Address(value), nil
 }
-
-var parseValue294Pattern = regexp.MustCompile("^0x3$")
-
 func parseValue294(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	value, err := response.ReadValue294(input)
 	if err != nil {
@@ -3365,7 +3314,6 @@ func parseValue308(input jsonsafe.Value, keepStrings bool) ([]AccessListItem, er
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/2/properties/accessList: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]AccessListItem, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseAccessListItem(row, keepStrings)
@@ -3473,9 +3421,6 @@ func parseValue319(input jsonsafe.Value, keepStrings bool) (*Address, error) {
 	}
 	return &value, nil
 }
-
-var parseValue320Pattern = regexp.MustCompile("^0x2$")
-
 func parseValue320(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	value, err := response.ReadValue320(input)
 	if err != nil {
@@ -3614,7 +3559,6 @@ func parseValue334(input jsonsafe.Value, keepStrings bool) ([]AccessListItem, er
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_getTransactionByHash.result/oneOf/1/oneOf/3/properties/accessList: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]AccessListItem, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseAccessListItem(row, keepStrings)
@@ -3706,9 +3650,6 @@ func parseValue343(input jsonsafe.Value, keepStrings bool) (*Address, error) {
 	}
 	return &value, nil
 }
-
-var parseValue344Pattern = regexp.MustCompile("^0x1$")
-
 func parseValue344(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	value, err := response.ReadValue344(input)
 	if err != nil {
@@ -3919,9 +3860,6 @@ func parseValue366(input jsonsafe.Value, keepStrings bool) (*Address, error) {
 	}
 	return &value, nil
 }
-
-var parseValue367Pattern = regexp.MustCompile("^0x0$")
-
 func parseValue367(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	value, err := response.ReadValue367(input)
 	if err != nil {
@@ -4113,9 +4051,6 @@ func parseValue388(input jsonsafe.Value, keepStrings bool) (int, error) {
 	}
 	return value, nil
 }
-
-var parseValue389Pattern = regexp.MustCompile("^execution reverted.*")
-
 func parseValue389(input jsonsafe.Value, keepStrings bool) (Text, error) {
 	value, err := response.ReadValue389(input)
 	if err != nil {
@@ -4164,9 +4099,6 @@ func parseValue394(input jsonsafe.Value, keepStrings bool) (Data, error) {
 	}
 	return Data(value), nil
 }
-
-var parseValue395Pattern = regexp.MustCompile("^0x0$")
-
 func parseValue395(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	value, err := response.ReadValue395(input)
 	if err != nil {
@@ -4188,7 +4120,6 @@ func parseValue397(input jsonsafe.Value, keepStrings bool) ([]Log, error) {
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls/items/oneOf/1/properties/logs: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Log, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseLog(row, keepStrings)
@@ -4219,9 +4150,6 @@ func parseValue399(input jsonsafe.Value, keepStrings bool) (Data, error) {
 	}
 	return Data(value), nil
 }
-
-var parseValue400Pattern = regexp.MustCompile("^0x1$")
-
 func parseValue400(input jsonsafe.Value, keepStrings bool) (Quantity, error) {
 	value, err := response.ReadValue400(input)
 	if err != nil {
@@ -4235,7 +4163,6 @@ func parseValue401(input jsonsafe.Value, keepStrings bool) ([]SimulateCallResult
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.result/items/properties/calls: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]SimulateCallResult, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseSimulateCallResult(row, keepStrings)
@@ -4434,7 +4361,6 @@ func parseValue424(input jsonsafe.Value, keepStrings bool) ([]Hash, error) {
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.result/items/properties/uncles: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Hash, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseValue423(row, keepStrings)
@@ -4454,7 +4380,6 @@ func parseValue425(input jsonsafe.Value, keepStrings bool) ([]Withdrawal, error)
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.result/items/properties/withdrawals: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]Withdrawal, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseWithdrawal(row, keepStrings)
@@ -4482,7 +4407,6 @@ func parseValue427(input jsonsafe.Value, keepStrings bool) ([]SimulateBlock, err
 	if input.Kind() == 0 || input.Kind() == uint8(0x6e) {
 		return out, fmt.Errorf("eth_simulateV1.result: expected a non-null value")
 	}
-	// Grow only after an element validates; hostile arrays cannot preallocate a typed slot for every invalid value.
 	out = make([]SimulateBlock, 0)
 	err := input.Elements(func(i int, row jsonsafe.Value) error {
 		value, err := parseSimulateBlock(row, keepStrings)
@@ -5922,18 +5846,14 @@ func parseAccessListItem(input jsonsafe.Value, keepStrings bool) (AccessListItem
 	if err != nil {
 		return out, err
 	}
-	if slots.Address.Kind() == 0 {
-		return out, fmt.Errorf("AccessListItem: missing required field address")
-	} else {
+	if slots.Address.Kind() != 0 {
 		value, err := parseValue4(slots.Address, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Address = value
 	}
-	if slots.StorageKeys.Kind() == 0 {
-		return out, fmt.Errorf("AccessListItem: missing required field storageKeys")
-	} else {
+	if slots.StorageKeys.Kind() != 0 {
 		value, err := parseValue6(slots.StorageKeys, keepStrings)
 		if err != nil {
 			return out, err
@@ -5977,24 +5897,21 @@ func parseAccessListResult(input jsonsafe.Value, keepStrings bool) (AccessListRe
 	if err != nil {
 		return out, err
 	}
-	if slots.AccessList.Kind() == 0 {
-	} else {
+	if slots.AccessList.Kind() != 0 {
 		value, err := parseValue7(slots.AccessList, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.AccessList = &value
 	}
-	if slots.Error.Kind() == 0 {
-	} else {
+	if slots.Error.Kind() != 0 {
 		value, err := parseValue8(slots.Error, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Error = &value
 	}
-	if slots.GasUsed.Kind() == 0 {
-	} else {
+	if slots.GasUsed.Kind() != 0 {
 		value, err := parseValue9(slots.GasUsed, keepStrings)
 		if err != nil {
 			return out, err
@@ -6043,51 +5960,42 @@ func parseFeeHistoryResult(input jsonsafe.Value, keepStrings bool) (FeeHistoryRe
 	if err != nil {
 		return out, err
 	}
-	if slots.OldestBlock.Kind() == 0 {
-		return out, fmt.Errorf("FeeHistoryResult: missing required field oldestBlock")
-	} else {
+	if slots.OldestBlock.Kind() != 0 {
 		value, err := parseValue19(slots.OldestBlock, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.OldestBlock = value
 	}
-	if slots.BaseFeePerGas.Kind() == 0 {
-		return out, fmt.Errorf("FeeHistoryResult: missing required field baseFeePerGas")
-	} else {
+	if slots.BaseFeePerGas.Kind() != 0 {
 		value, err := parseValue14(slots.BaseFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BaseFeePerGas = value
 	}
-	if slots.GasUsedRatio.Kind() == 0 {
-		return out, fmt.Errorf("FeeHistoryResult: missing required field gasUsedRatio")
-	} else {
+	if slots.GasUsedRatio.Kind() != 0 {
 		value, err := parseValue18(slots.GasUsedRatio, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasUsedRatio = value
 	}
-	if slots.Reward.Kind() == 0 {
-	} else {
+	if slots.Reward.Kind() != 0 {
 		value, err := parseValue22(slots.Reward, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Reward = &value
 	}
-	if slots.BaseFeePerBlobGas.Kind() == 0 {
-	} else {
+	if slots.BaseFeePerBlobGas.Kind() != 0 {
 		value, err := parseValue12(slots.BaseFeePerBlobGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BaseFeePerBlobGas = &value
 	}
-	if slots.BlobGasUsedRatio.Kind() == 0 {
-	} else {
+	if slots.BlobGasUsedRatio.Kind() != 0 {
 		value, err := parseValue16(slots.BlobGasUsedRatio, keepStrings)
 		if err != nil {
 			return out, err
@@ -6143,54 +6051,42 @@ func parseAuthorizationTuple(input jsonsafe.Value, keepStrings bool) (Authorizat
 	if err != nil {
 		return out, err
 	}
-	if slots.Address.Kind() == 0 {
-		return out, fmt.Errorf("AuthorizationTuple: missing required field address")
-	} else {
+	if slots.Address.Kind() != 0 {
 		value, err := parseValue51(slots.Address, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Address = value
 	}
-	if slots.ChainId.Kind() == 0 {
-		return out, fmt.Errorf("AuthorizationTuple: missing required field chainId")
-	} else {
+	if slots.ChainId.Kind() != 0 {
 		value, err := parseValue52(slots.ChainId, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ChainId = value
 	}
-	if slots.Nonce.Kind() == 0 {
-		return out, fmt.Errorf("AuthorizationTuple: missing required field nonce")
-	} else {
+	if slots.Nonce.Kind() != 0 {
 		value, err := parseValue53(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if slots.R.Kind() == 0 {
-		return out, fmt.Errorf("AuthorizationTuple: missing required field r")
-	} else {
+	if slots.R.Kind() != 0 {
 		value, err := parseValue54(slots.R, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.R = value
 	}
-	if slots.S.Kind() == 0 {
-		return out, fmt.Errorf("AuthorizationTuple: missing required field s")
-	} else {
+	if slots.S.Kind() != 0 {
 		value, err := parseValue55(slots.S, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.S = value
 	}
-	if slots.YParity.Kind() == 0 {
-		return out, fmt.Errorf("AuthorizationTuple: missing required field yParity")
-	} else {
+	if slots.YParity.Kind() != 0 {
 		value, err := parseValue56(slots.YParity, keepStrings)
 		if err != nil {
 			return out, err
@@ -6261,196 +6157,154 @@ func parseBlockSetCodeTransaction(input jsonsafe.Value, keepStrings bool) (Block
 	if err != nil {
 		return out, err
 	}
-	if slots.AccessList.Kind() == 0 {
-		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field accessList")
-	} else {
+	if slots.AccessList.Kind() != 0 {
 		value, err := parseValue50(slots.AccessList, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.AccessList = value
 	}
-	if slots.AuthorizationList.Kind() == 0 {
-		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field authorizationList")
-	} else {
+	if slots.AuthorizationList.Kind() != 0 {
 		value, err := parseValue57(slots.AuthorizationList, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.AuthorizationList = value
 	}
-	if slots.ChainId.Kind() == 0 {
-		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field chainId")
-	} else {
+	if slots.ChainId.Kind() != 0 {
 		value, err := parseValue58(slots.ChainId, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ChainId = value
 	}
-	if slots.Gas.Kind() == 0 {
-		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field gas")
-	} else {
+	if slots.Gas.Kind() != 0 {
 		value, err := parseValue59(slots.Gas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Gas = value
 	}
-	if slots.GasPrice.Kind() == 0 {
-	} else {
+	if slots.GasPrice.Kind() != 0 {
 		value, err := parseValue60(slots.GasPrice, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasPrice = &value
 	}
-	if slots.Input.Kind() == 0 {
-		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field input")
-	} else {
+	if slots.Input.Kind() != 0 {
 		value, err := parseValue61(slots.Input, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Input = value
 	}
-	if slots.MaxFeePerGas.Kind() == 0 {
-		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field maxFeePerGas")
-	} else {
+	if slots.MaxFeePerGas.Kind() != 0 {
 		value, err := parseValue62(slots.MaxFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxFeePerGas = value
 	}
-	if slots.MaxPriorityFeePerGas.Kind() == 0 {
-		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field maxPriorityFeePerGas")
-	} else {
+	if slots.MaxPriorityFeePerGas.Kind() != 0 {
 		value, err := parseValue63(slots.MaxPriorityFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxPriorityFeePerGas = value
 	}
-	if slots.Nonce.Kind() == 0 {
-		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field nonce")
-	} else {
+	if slots.Nonce.Kind() != 0 {
 		value, err := parseValue64(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if slots.R.Kind() == 0 {
-		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field r")
-	} else {
+	if slots.R.Kind() != 0 {
 		value, err := parseValue65(slots.R, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.R = value
 	}
-	if slots.S.Kind() == 0 {
-		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field s")
-	} else {
+	if slots.S.Kind() != 0 {
 		value, err := parseValue66(slots.S, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.S = value
 	}
-	if slots.To.Kind() == 0 {
-		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field to")
-	} else {
+	if slots.To.Kind() != 0 {
 		value, err := parseValue67(slots.To, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.To = value
 	}
-	if slots.Type.Kind() == 0 {
-		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field type")
-	} else {
+	if slots.Type.Kind() != 0 {
 		value, err := parseValue68(slots.Type, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Type = value
 	}
-	if slots.V.Kind() == 0 {
-	} else {
+	if slots.V.Kind() != 0 {
 		value, err := parseValue69(slots.V, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.V = &value
 	}
-	if slots.Value.Kind() == 0 {
-		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field value")
-	} else {
+	if slots.Value.Kind() != 0 {
 		value, err := parseValue70(slots.Value, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Value = value
 	}
-	if slots.YParity.Kind() == 0 {
-		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field yParity")
-	} else {
+	if slots.YParity.Kind() != 0 {
 		value, err := parseValue71(slots.YParity, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.YParity = value
 	}
-	if slots.BlockHash.Kind() == 0 {
-		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field blockHash")
-	} else {
+	if slots.BlockHash.Kind() != 0 {
 		value, err := parseValue72(slots.BlockHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockHash = value
 	}
-	if slots.BlockNumber.Kind() == 0 {
-		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field blockNumber")
-	} else {
+	if slots.BlockNumber.Kind() != 0 {
 		value, err := parseValue73(slots.BlockNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockNumber = value
 	}
-	if slots.BlockTimestamp.Kind() == 0 {
-		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field blockTimestamp")
-	} else {
+	if slots.BlockTimestamp.Kind() != 0 {
 		value, err := parseValue74(slots.BlockTimestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockTimestamp = value
 	}
-	if slots.From.Kind() == 0 {
-		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field from")
-	} else {
+	if slots.From.Kind() != 0 {
 		value, err := parseValue75(slots.From, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.From = value
 	}
-	if slots.Hash.Kind() == 0 {
-		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field hash")
-	} else {
+	if slots.Hash.Kind() != 0 {
 		value, err := parseValue76(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if slots.TransactionIndex.Kind() == 0 {
-		return out, fmt.Errorf("BlockSetCodeTransaction: missing required field transactionIndex")
-	} else {
+	if slots.TransactionIndex.Kind() != 0 {
 		value, err := parseValue77(slots.TransactionIndex, keepStrings)
 		if err != nil {
 			return out, err
@@ -6554,205 +6408,161 @@ func parseBlockBlobTransaction(input jsonsafe.Value, keepStrings bool) (BlockBlo
 	if err != nil {
 		return out, err
 	}
-	if slots.AccessList.Kind() == 0 {
-		return out, fmt.Errorf("BlockBlobTransaction: missing required field accessList")
-	} else {
+	if slots.AccessList.Kind() != 0 {
 		value, err := parseValue78(slots.AccessList, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.AccessList = value
 	}
-	if slots.BlobVersionedHashes.Kind() == 0 {
-		return out, fmt.Errorf("BlockBlobTransaction: missing required field blobVersionedHashes")
-	} else {
+	if slots.BlobVersionedHashes.Kind() != 0 {
 		value, err := parseValue80(slots.BlobVersionedHashes, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlobVersionedHashes = value
 	}
-	if slots.ChainId.Kind() == 0 {
-		return out, fmt.Errorf("BlockBlobTransaction: missing required field chainId")
-	} else {
+	if slots.ChainId.Kind() != 0 {
 		value, err := parseValue81(slots.ChainId, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ChainId = value
 	}
-	if slots.Gas.Kind() == 0 {
-		return out, fmt.Errorf("BlockBlobTransaction: missing required field gas")
-	} else {
+	if slots.Gas.Kind() != 0 {
 		value, err := parseValue82(slots.Gas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Gas = value
 	}
-	if slots.GasPrice.Kind() == 0 {
-	} else {
+	if slots.GasPrice.Kind() != 0 {
 		value, err := parseValue83(slots.GasPrice, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasPrice = &value
 	}
-	if slots.Input.Kind() == 0 {
-		return out, fmt.Errorf("BlockBlobTransaction: missing required field input")
-	} else {
+	if slots.Input.Kind() != 0 {
 		value, err := parseValue84(slots.Input, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Input = value
 	}
-	if slots.MaxFeePerBlobGas.Kind() == 0 {
-		return out, fmt.Errorf("BlockBlobTransaction: missing required field maxFeePerBlobGas")
-	} else {
+	if slots.MaxFeePerBlobGas.Kind() != 0 {
 		value, err := parseValue85(slots.MaxFeePerBlobGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxFeePerBlobGas = value
 	}
-	if slots.MaxFeePerGas.Kind() == 0 {
-		return out, fmt.Errorf("BlockBlobTransaction: missing required field maxFeePerGas")
-	} else {
+	if slots.MaxFeePerGas.Kind() != 0 {
 		value, err := parseValue86(slots.MaxFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxFeePerGas = value
 	}
-	if slots.MaxPriorityFeePerGas.Kind() == 0 {
-		return out, fmt.Errorf("BlockBlobTransaction: missing required field maxPriorityFeePerGas")
-	} else {
+	if slots.MaxPriorityFeePerGas.Kind() != 0 {
 		value, err := parseValue87(slots.MaxPriorityFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxPriorityFeePerGas = value
 	}
-	if slots.Nonce.Kind() == 0 {
-		return out, fmt.Errorf("BlockBlobTransaction: missing required field nonce")
-	} else {
+	if slots.Nonce.Kind() != 0 {
 		value, err := parseValue88(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if slots.R.Kind() == 0 {
-		return out, fmt.Errorf("BlockBlobTransaction: missing required field r")
-	} else {
+	if slots.R.Kind() != 0 {
 		value, err := parseValue89(slots.R, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.R = value
 	}
-	if slots.S.Kind() == 0 {
-		return out, fmt.Errorf("BlockBlobTransaction: missing required field s")
-	} else {
+	if slots.S.Kind() != 0 {
 		value, err := parseValue90(slots.S, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.S = value
 	}
-	if slots.To.Kind() == 0 {
-		return out, fmt.Errorf("BlockBlobTransaction: missing required field to")
-	} else {
+	if slots.To.Kind() != 0 {
 		value, err := parseValue91(slots.To, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.To = value
 	}
-	if slots.Type.Kind() == 0 {
-		return out, fmt.Errorf("BlockBlobTransaction: missing required field type")
-	} else {
+	if slots.Type.Kind() != 0 {
 		value, err := parseValue92(slots.Type, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Type = value
 	}
-	if slots.V.Kind() == 0 {
-	} else {
+	if slots.V.Kind() != 0 {
 		value, err := parseValue93(slots.V, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.V = &value
 	}
-	if slots.Value.Kind() == 0 {
-		return out, fmt.Errorf("BlockBlobTransaction: missing required field value")
-	} else {
+	if slots.Value.Kind() != 0 {
 		value, err := parseValue94(slots.Value, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Value = value
 	}
-	if slots.YParity.Kind() == 0 {
-		return out, fmt.Errorf("BlockBlobTransaction: missing required field yParity")
-	} else {
+	if slots.YParity.Kind() != 0 {
 		value, err := parseValue95(slots.YParity, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.YParity = value
 	}
-	if slots.BlockHash.Kind() == 0 {
-		return out, fmt.Errorf("BlockBlobTransaction: missing required field blockHash")
-	} else {
+	if slots.BlockHash.Kind() != 0 {
 		value, err := parseValue96(slots.BlockHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockHash = value
 	}
-	if slots.BlockNumber.Kind() == 0 {
-		return out, fmt.Errorf("BlockBlobTransaction: missing required field blockNumber")
-	} else {
+	if slots.BlockNumber.Kind() != 0 {
 		value, err := parseValue97(slots.BlockNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockNumber = value
 	}
-	if slots.BlockTimestamp.Kind() == 0 {
-		return out, fmt.Errorf("BlockBlobTransaction: missing required field blockTimestamp")
-	} else {
+	if slots.BlockTimestamp.Kind() != 0 {
 		value, err := parseValue98(slots.BlockTimestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockTimestamp = value
 	}
-	if slots.From.Kind() == 0 {
-		return out, fmt.Errorf("BlockBlobTransaction: missing required field from")
-	} else {
+	if slots.From.Kind() != 0 {
 		value, err := parseValue99(slots.From, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.From = value
 	}
-	if slots.Hash.Kind() == 0 {
-		return out, fmt.Errorf("BlockBlobTransaction: missing required field hash")
-	} else {
+	if slots.Hash.Kind() != 0 {
 		value, err := parseValue100(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if slots.TransactionIndex.Kind() == 0 {
-		return out, fmt.Errorf("BlockBlobTransaction: missing required field transactionIndex")
-	} else {
+	if slots.TransactionIndex.Kind() != 0 {
 		value, err := parseValue101(slots.TransactionIndex, keepStrings)
 		if err != nil {
 			return out, err
@@ -6856,187 +6666,147 @@ func parseBlockEIP1559Transaction(input jsonsafe.Value, keepStrings bool) (Block
 	if err != nil {
 		return out, err
 	}
-	if slots.AccessList.Kind() == 0 {
-		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field accessList")
-	} else {
+	if slots.AccessList.Kind() != 0 {
 		value, err := parseValue102(slots.AccessList, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.AccessList = value
 	}
-	if slots.ChainId.Kind() == 0 {
-		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field chainId")
-	} else {
+	if slots.ChainId.Kind() != 0 {
 		value, err := parseValue103(slots.ChainId, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ChainId = value
 	}
-	if slots.Gas.Kind() == 0 {
-		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field gas")
-	} else {
+	if slots.Gas.Kind() != 0 {
 		value, err := parseValue104(slots.Gas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Gas = value
 	}
-	if slots.GasPrice.Kind() == 0 {
-		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field gasPrice")
-	} else {
+	if slots.GasPrice.Kind() != 0 {
 		value, err := parseValue105(slots.GasPrice, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasPrice = value
 	}
-	if slots.Input.Kind() == 0 {
-		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field input")
-	} else {
+	if slots.Input.Kind() != 0 {
 		value, err := parseValue106(slots.Input, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Input = value
 	}
-	if slots.MaxFeePerGas.Kind() == 0 {
-		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field maxFeePerGas")
-	} else {
+	if slots.MaxFeePerGas.Kind() != 0 {
 		value, err := parseValue107(slots.MaxFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxFeePerGas = value
 	}
-	if slots.MaxPriorityFeePerGas.Kind() == 0 {
-		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field maxPriorityFeePerGas")
-	} else {
+	if slots.MaxPriorityFeePerGas.Kind() != 0 {
 		value, err := parseValue108(slots.MaxPriorityFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxPriorityFeePerGas = value
 	}
-	if slots.Nonce.Kind() == 0 {
-		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field nonce")
-	} else {
+	if slots.Nonce.Kind() != 0 {
 		value, err := parseValue109(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if slots.R.Kind() == 0 {
-		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field r")
-	} else {
+	if slots.R.Kind() != 0 {
 		value, err := parseValue110(slots.R, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.R = value
 	}
-	if slots.S.Kind() == 0 {
-		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field s")
-	} else {
+	if slots.S.Kind() != 0 {
 		value, err := parseValue111(slots.S, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.S = value
 	}
-	if slots.To.Kind() == 0 {
-	} else {
+	if slots.To.Kind() != 0 {
 		value, err := parseValue113(slots.To, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.To = &value
 	}
-	if slots.Type.Kind() == 0 {
-		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field type")
-	} else {
+	if slots.Type.Kind() != 0 {
 		value, err := parseValue114(slots.Type, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Type = value
 	}
-	if slots.V.Kind() == 0 {
-	} else {
+	if slots.V.Kind() != 0 {
 		value, err := parseValue115(slots.V, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.V = &value
 	}
-	if slots.Value.Kind() == 0 {
-		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field value")
-	} else {
+	if slots.Value.Kind() != 0 {
 		value, err := parseValue116(slots.Value, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Value = value
 	}
-	if slots.YParity.Kind() == 0 {
-		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field yParity")
-	} else {
+	if slots.YParity.Kind() != 0 {
 		value, err := parseValue117(slots.YParity, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.YParity = value
 	}
-	if slots.BlockHash.Kind() == 0 {
-		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field blockHash")
-	} else {
+	if slots.BlockHash.Kind() != 0 {
 		value, err := parseValue118(slots.BlockHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockHash = value
 	}
-	if slots.BlockNumber.Kind() == 0 {
-		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field blockNumber")
-	} else {
+	if slots.BlockNumber.Kind() != 0 {
 		value, err := parseValue119(slots.BlockNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockNumber = value
 	}
-	if slots.BlockTimestamp.Kind() == 0 {
-		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field blockTimestamp")
-	} else {
+	if slots.BlockTimestamp.Kind() != 0 {
 		value, err := parseValue120(slots.BlockTimestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockTimestamp = value
 	}
-	if slots.From.Kind() == 0 {
-		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field from")
-	} else {
+	if slots.From.Kind() != 0 {
 		value, err := parseValue121(slots.From, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.From = value
 	}
-	if slots.Hash.Kind() == 0 {
-		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field hash")
-	} else {
+	if slots.Hash.Kind() != 0 {
 		value, err := parseValue122(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if slots.TransactionIndex.Kind() == 0 {
-		return out, fmt.Errorf("BlockEIP1559Transaction: missing required field transactionIndex")
-	} else {
+	if slots.TransactionIndex.Kind() != 0 {
 		value, err := parseValue123(slots.TransactionIndex, keepStrings)
 		if err != nil {
 			return out, err
@@ -7134,169 +6904,133 @@ func parseBlockAccessListTransaction(input jsonsafe.Value, keepStrings bool) (Bl
 	if err != nil {
 		return out, err
 	}
-	if slots.AccessList.Kind() == 0 {
-		return out, fmt.Errorf("BlockAccessListTransaction: missing required field accessList")
-	} else {
+	if slots.AccessList.Kind() != 0 {
 		value, err := parseValue124(slots.AccessList, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.AccessList = value
 	}
-	if slots.ChainId.Kind() == 0 {
-		return out, fmt.Errorf("BlockAccessListTransaction: missing required field chainId")
-	} else {
+	if slots.ChainId.Kind() != 0 {
 		value, err := parseValue125(slots.ChainId, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ChainId = value
 	}
-	if slots.Gas.Kind() == 0 {
-		return out, fmt.Errorf("BlockAccessListTransaction: missing required field gas")
-	} else {
+	if slots.Gas.Kind() != 0 {
 		value, err := parseValue126(slots.Gas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Gas = value
 	}
-	if slots.GasPrice.Kind() == 0 {
-		return out, fmt.Errorf("BlockAccessListTransaction: missing required field gasPrice")
-	} else {
+	if slots.GasPrice.Kind() != 0 {
 		value, err := parseValue127(slots.GasPrice, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasPrice = value
 	}
-	if slots.Input.Kind() == 0 {
-		return out, fmt.Errorf("BlockAccessListTransaction: missing required field input")
-	} else {
+	if slots.Input.Kind() != 0 {
 		value, err := parseValue128(slots.Input, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Input = value
 	}
-	if slots.Nonce.Kind() == 0 {
-		return out, fmt.Errorf("BlockAccessListTransaction: missing required field nonce")
-	} else {
+	if slots.Nonce.Kind() != 0 {
 		value, err := parseValue129(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if slots.R.Kind() == 0 {
-		return out, fmt.Errorf("BlockAccessListTransaction: missing required field r")
-	} else {
+	if slots.R.Kind() != 0 {
 		value, err := parseValue130(slots.R, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.R = value
 	}
-	if slots.S.Kind() == 0 {
-		return out, fmt.Errorf("BlockAccessListTransaction: missing required field s")
-	} else {
+	if slots.S.Kind() != 0 {
 		value, err := parseValue131(slots.S, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.S = value
 	}
-	if slots.To.Kind() == 0 {
-	} else {
+	if slots.To.Kind() != 0 {
 		value, err := parseValue133(slots.To, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.To = &value
 	}
-	if slots.Type.Kind() == 0 {
-		return out, fmt.Errorf("BlockAccessListTransaction: missing required field type")
-	} else {
+	if slots.Type.Kind() != 0 {
 		value, err := parseValue134(slots.Type, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Type = value
 	}
-	if slots.V.Kind() == 0 {
-	} else {
+	if slots.V.Kind() != 0 {
 		value, err := parseValue135(slots.V, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.V = &value
 	}
-	if slots.Value.Kind() == 0 {
-		return out, fmt.Errorf("BlockAccessListTransaction: missing required field value")
-	} else {
+	if slots.Value.Kind() != 0 {
 		value, err := parseValue136(slots.Value, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Value = value
 	}
-	if slots.YParity.Kind() == 0 {
-		return out, fmt.Errorf("BlockAccessListTransaction: missing required field yParity")
-	} else {
+	if slots.YParity.Kind() != 0 {
 		value, err := parseValue137(slots.YParity, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.YParity = value
 	}
-	if slots.BlockHash.Kind() == 0 {
-		return out, fmt.Errorf("BlockAccessListTransaction: missing required field blockHash")
-	} else {
+	if slots.BlockHash.Kind() != 0 {
 		value, err := parseValue138(slots.BlockHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockHash = value
 	}
-	if slots.BlockNumber.Kind() == 0 {
-		return out, fmt.Errorf("BlockAccessListTransaction: missing required field blockNumber")
-	} else {
+	if slots.BlockNumber.Kind() != 0 {
 		value, err := parseValue139(slots.BlockNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockNumber = value
 	}
-	if slots.BlockTimestamp.Kind() == 0 {
-		return out, fmt.Errorf("BlockAccessListTransaction: missing required field blockTimestamp")
-	} else {
+	if slots.BlockTimestamp.Kind() != 0 {
 		value, err := parseValue140(slots.BlockTimestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockTimestamp = value
 	}
-	if slots.From.Kind() == 0 {
-		return out, fmt.Errorf("BlockAccessListTransaction: missing required field from")
-	} else {
+	if slots.From.Kind() != 0 {
 		value, err := parseValue141(slots.From, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.From = value
 	}
-	if slots.Hash.Kind() == 0 {
-		return out, fmt.Errorf("BlockAccessListTransaction: missing required field hash")
-	} else {
+	if slots.Hash.Kind() != 0 {
 		value, err := parseValue142(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if slots.TransactionIndex.Kind() == 0 {
-		return out, fmt.Errorf("BlockAccessListTransaction: missing required field transactionIndex")
-	} else {
+	if slots.TransactionIndex.Kind() != 0 {
 		value, err := parseValue143(slots.TransactionIndex, keepStrings)
 		if err != nil {
 			return out, err
@@ -7388,151 +7122,119 @@ func parseBlockLegacyTransaction(input jsonsafe.Value, keepStrings bool) (BlockL
 	if err != nil {
 		return out, err
 	}
-	if slots.ChainId.Kind() == 0 {
-	} else {
+	if slots.ChainId.Kind() != 0 {
 		value, err := parseValue144(slots.ChainId, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ChainId = &value
 	}
-	if slots.Gas.Kind() == 0 {
-		return out, fmt.Errorf("BlockLegacyTransaction: missing required field gas")
-	} else {
+	if slots.Gas.Kind() != 0 {
 		value, err := parseValue145(slots.Gas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Gas = value
 	}
-	if slots.GasPrice.Kind() == 0 {
-		return out, fmt.Errorf("BlockLegacyTransaction: missing required field gasPrice")
-	} else {
+	if slots.GasPrice.Kind() != 0 {
 		value, err := parseValue146(slots.GasPrice, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasPrice = value
 	}
-	if slots.Input.Kind() == 0 {
-		return out, fmt.Errorf("BlockLegacyTransaction: missing required field input")
-	} else {
+	if slots.Input.Kind() != 0 {
 		value, err := parseValue147(slots.Input, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Input = value
 	}
-	if slots.Nonce.Kind() == 0 {
-		return out, fmt.Errorf("BlockLegacyTransaction: missing required field nonce")
-	} else {
+	if slots.Nonce.Kind() != 0 {
 		value, err := parseValue148(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if slots.R.Kind() == 0 {
-		return out, fmt.Errorf("BlockLegacyTransaction: missing required field r")
-	} else {
+	if slots.R.Kind() != 0 {
 		value, err := parseValue149(slots.R, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.R = value
 	}
-	if slots.S.Kind() == 0 {
-		return out, fmt.Errorf("BlockLegacyTransaction: missing required field s")
-	} else {
+	if slots.S.Kind() != 0 {
 		value, err := parseValue150(slots.S, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.S = value
 	}
-	if slots.To.Kind() == 0 {
-	} else {
+	if slots.To.Kind() != 0 {
 		value, err := parseValue152(slots.To, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.To = &value
 	}
-	if slots.Type.Kind() == 0 {
-		return out, fmt.Errorf("BlockLegacyTransaction: missing required field type")
-	} else {
+	if slots.Type.Kind() != 0 {
 		value, err := parseValue153(slots.Type, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Type = value
 	}
-	if slots.V.Kind() == 0 {
-		return out, fmt.Errorf("BlockLegacyTransaction: missing required field v")
-	} else {
+	if slots.V.Kind() != 0 {
 		value, err := parseValue154(slots.V, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.V = value
 	}
-	if slots.Value.Kind() == 0 {
-		return out, fmt.Errorf("BlockLegacyTransaction: missing required field value")
-	} else {
+	if slots.Value.Kind() != 0 {
 		value, err := parseValue155(slots.Value, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Value = value
 	}
-	if slots.BlockHash.Kind() == 0 {
-		return out, fmt.Errorf("BlockLegacyTransaction: missing required field blockHash")
-	} else {
+	if slots.BlockHash.Kind() != 0 {
 		value, err := parseValue156(slots.BlockHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockHash = value
 	}
-	if slots.BlockNumber.Kind() == 0 {
-		return out, fmt.Errorf("BlockLegacyTransaction: missing required field blockNumber")
-	} else {
+	if slots.BlockNumber.Kind() != 0 {
 		value, err := parseValue157(slots.BlockNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockNumber = value
 	}
-	if slots.BlockTimestamp.Kind() == 0 {
-		return out, fmt.Errorf("BlockLegacyTransaction: missing required field blockTimestamp")
-	} else {
+	if slots.BlockTimestamp.Kind() != 0 {
 		value, err := parseValue158(slots.BlockTimestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockTimestamp = value
 	}
-	if slots.From.Kind() == 0 {
-		return out, fmt.Errorf("BlockLegacyTransaction: missing required field from")
-	} else {
+	if slots.From.Kind() != 0 {
 		value, err := parseValue159(slots.From, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.From = value
 	}
-	if slots.Hash.Kind() == 0 {
-		return out, fmt.Errorf("BlockLegacyTransaction: missing required field hash")
-	} else {
+	if slots.Hash.Kind() != 0 {
 		value, err := parseValue160(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if slots.TransactionIndex.Kind() == 0 {
-		return out, fmt.Errorf("BlockLegacyTransaction: missing required field transactionIndex")
-	} else {
+	if slots.TransactionIndex.Kind() != 0 {
 		value, err := parseValue161(slots.TransactionIndex, keepStrings)
 		if err != nil {
 			return out, err
@@ -7608,36 +7310,28 @@ func parseWithdrawal(input jsonsafe.Value, keepStrings bool) (Withdrawal, error)
 	if err != nil {
 		return out, err
 	}
-	if slots.Address.Kind() == 0 {
-		return out, fmt.Errorf("Withdrawal: missing required field address")
-	} else {
+	if slots.Address.Kind() != 0 {
 		value, err := parseValue166(slots.Address, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Address = value
 	}
-	if slots.Amount.Kind() == 0 {
-		return out, fmt.Errorf("Withdrawal: missing required field amount")
-	} else {
+	if slots.Amount.Kind() != 0 {
 		value, err := parseValue167(slots.Amount, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Amount = value
 	}
-	if slots.Index.Kind() == 0 {
-		return out, fmt.Errorf("Withdrawal: missing required field index")
-	} else {
+	if slots.Index.Kind() != 0 {
 		value, err := parseValue168(slots.Index, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Index = value
 	}
-	if slots.ValidatorIndex.Kind() == 0 {
-		return out, fmt.Errorf("Withdrawal: missing required field validatorIndex")
-	} else {
+	if slots.ValidatorIndex.Kind() != 0 {
 		value, err := parseValue169(slots.ValidatorIndex, keepStrings)
 		if err != nil {
 			return out, err
@@ -7711,242 +7405,196 @@ func parseBlock(input jsonsafe.Value, keepStrings bool) (Block, error) {
 	if err != nil {
 		return out, err
 	}
-	if slots.BaseFeePerGas.Kind() == 0 {
-	} else {
+	if slots.BaseFeePerGas.Kind() != 0 {
 		value, err := parseValue25(slots.BaseFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BaseFeePerGas = &value
 	}
-	if slots.BlobGasUsed.Kind() == 0 {
-	} else {
+	if slots.BlobGasUsed.Kind() != 0 {
 		value, err := parseValue26(slots.BlobGasUsed, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlobGasUsed = &value
 	}
-	if slots.BlockAccessListHash.Kind() == 0 {
-	} else {
+	if slots.BlockAccessListHash.Kind() != 0 {
 		value, err := parseValue27(slots.BlockAccessListHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockAccessListHash = &value
 	}
-	if slots.Difficulty.Kind() == 0 {
-	} else {
+	if slots.Difficulty.Kind() != 0 {
 		value, err := parseValue28(slots.Difficulty, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Difficulty = &value
 	}
-	if slots.ExcessBlobGas.Kind() == 0 {
-	} else {
+	if slots.ExcessBlobGas.Kind() != 0 {
 		value, err := parseValue29(slots.ExcessBlobGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ExcessBlobGas = &value
 	}
-	if slots.ExtraData.Kind() == 0 {
-		return out, fmt.Errorf("Block: missing required field extraData")
-	} else {
+	if slots.ExtraData.Kind() != 0 {
 		value, err := parseValue30(slots.ExtraData, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ExtraData = value
 	}
-	if slots.GasLimit.Kind() == 0 {
-		return out, fmt.Errorf("Block: missing required field gasLimit")
-	} else {
+	if slots.GasLimit.Kind() != 0 {
 		value, err := parseValue31(slots.GasLimit, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasLimit = value
 	}
-	if slots.GasUsed.Kind() == 0 {
-		return out, fmt.Errorf("Block: missing required field gasUsed")
-	} else {
+	if slots.GasUsed.Kind() != 0 {
 		value, err := parseValue32(slots.GasUsed, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasUsed = value
 	}
-	if slots.Hash.Kind() == 0 {
-		return out, fmt.Errorf("Block: missing required field hash")
-	} else {
+	if slots.Hash.Kind() != 0 {
 		value, err := parseValue33(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if slots.LogsBloom.Kind() == 0 {
-		return out, fmt.Errorf("Block: missing required field logsBloom")
-	} else {
+	if slots.LogsBloom.Kind() != 0 {
 		value, err := parseValue34(slots.LogsBloom, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.LogsBloom = value
 	}
-	if slots.Miner.Kind() == 0 {
-		return out, fmt.Errorf("Block: missing required field miner")
-	} else {
+	if slots.Miner.Kind() != 0 {
 		value, err := parseValue35(slots.Miner, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Miner = value
 	}
-	if slots.MixHash.Kind() == 0 {
-		return out, fmt.Errorf("Block: missing required field mixHash")
-	} else {
+	if slots.MixHash.Kind() != 0 {
 		value, err := parseValue36(slots.MixHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MixHash = value
 	}
-	if slots.Nonce.Kind() == 0 {
-		return out, fmt.Errorf("Block: missing required field nonce")
-	} else {
+	if slots.Nonce.Kind() != 0 {
 		value, err := parseValue37(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if slots.Number.Kind() == 0 {
-		return out, fmt.Errorf("Block: missing required field number")
-	} else {
+	if slots.Number.Kind() != 0 {
 		value, err := parseValue38(slots.Number, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Number = value
 	}
-	if slots.ParentBeaconBlockRoot.Kind() == 0 {
-	} else {
+	if slots.ParentBeaconBlockRoot.Kind() != 0 {
 		value, err := parseValue39(slots.ParentBeaconBlockRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ParentBeaconBlockRoot = &value
 	}
-	if slots.ParentHash.Kind() == 0 {
-		return out, fmt.Errorf("Block: missing required field parentHash")
-	} else {
+	if slots.ParentHash.Kind() != 0 {
 		value, err := parseValue40(slots.ParentHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ParentHash = value
 	}
-	if slots.ReceiptsRoot.Kind() == 0 {
-		return out, fmt.Errorf("Block: missing required field receiptsRoot")
-	} else {
+	if slots.ReceiptsRoot.Kind() != 0 {
 		value, err := parseValue41(slots.ReceiptsRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ReceiptsRoot = value
 	}
-	if slots.RequestsHash.Kind() == 0 {
-	} else {
+	if slots.RequestsHash.Kind() != 0 {
 		value, err := parseValue42(slots.RequestsHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.RequestsHash = &value
 	}
-	if slots.Sha3uncles.Kind() == 0 {
-		return out, fmt.Errorf("Block: missing required field sha3Uncles")
-	} else {
+	if slots.Sha3uncles.Kind() != 0 {
 		value, err := parseValue43(slots.Sha3uncles, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Sha3uncles = value
 	}
-	if slots.Size.Kind() == 0 {
-		return out, fmt.Errorf("Block: missing required field size")
-	} else {
+	if slots.Size.Kind() != 0 {
 		value, err := parseValue44(slots.Size, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Size = value
 	}
-	if slots.SlotNumber.Kind() == 0 {
-	} else {
+	if slots.SlotNumber.Kind() != 0 {
 		value, err := parseValue45(slots.SlotNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.SlotNumber = &value
 	}
-	if slots.StateRoot.Kind() == 0 {
-		return out, fmt.Errorf("Block: missing required field stateRoot")
-	} else {
+	if slots.StateRoot.Kind() != 0 {
 		value, err := parseValue46(slots.StateRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.StateRoot = value
 	}
-	if slots.Timestamp.Kind() == 0 {
-		return out, fmt.Errorf("Block: missing required field timestamp")
-	} else {
+	if slots.Timestamp.Kind() != 0 {
 		value, err := parseValue47(slots.Timestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Timestamp = value
 	}
-	if slots.Transactions.Kind() == 0 {
-		return out, fmt.Errorf("Block: missing required field transactions")
-	} else {
+	if slots.Transactions.Kind() != 0 {
 		value, err := parseBlockTransactions(slots.Transactions, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Transactions = value
 	}
-	if slots.TransactionsRoot.Kind() == 0 {
-		return out, fmt.Errorf("Block: missing required field transactionsRoot")
-	} else {
+	if slots.TransactionsRoot.Kind() != 0 {
 		value, err := parseValue163(slots.TransactionsRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.TransactionsRoot = value
 	}
-	if slots.Uncles.Kind() == 0 {
-		return out, fmt.Errorf("Block: missing required field uncles")
-	} else {
+	if slots.Uncles.Kind() != 0 {
 		value, err := parseValue165(slots.Uncles, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Uncles = value
 	}
-	if slots.Withdrawals.Kind() == 0 {
-	} else {
+	if slots.Withdrawals.Kind() != 0 {
 		value, err := parseValue170(slots.Withdrawals, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Withdrawals = &value
 	}
-	if slots.WithdrawalsRoot.Kind() == 0 {
-	} else {
+	if slots.WithdrawalsRoot.Kind() != 0 {
 		value, err := parseValue171(slots.WithdrawalsRoot, keepStrings)
 		if err != nil {
 			return out, err
@@ -8050,81 +7698,70 @@ func parseLog(input jsonsafe.Value, keepStrings bool) (Log, error) {
 	if err != nil {
 		return out, err
 	}
-	if slots.Address.Kind() == 0 {
-	} else {
+	if slots.Address.Kind() != 0 {
 		value, err := parseValue184(slots.Address, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Address = &value
 	}
-	if slots.Topics.Kind() == 0 {
-	} else {
+	if slots.Topics.Kind() != 0 {
 		value, err := parseValue192(slots.Topics, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Topics = &value
 	}
-	if slots.Data.Kind() == 0 {
-	} else {
+	if slots.Data.Kind() != 0 {
 		value, err := parseValue188(slots.Data, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Data = &value
 	}
-	if slots.BlockNumber.Kind() == 0 {
-	} else {
+	if slots.BlockNumber.Kind() != 0 {
 		value, err := parseValue186(slots.BlockNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockNumber = &value
 	}
-	if slots.TransactionHash.Kind() == 0 {
-		return out, fmt.Errorf("Log: missing required field transactionHash")
-	} else {
+	if slots.TransactionHash.Kind() != 0 {
 		value, err := parseValue193(slots.TransactionHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.TransactionHash = value
 	}
-	if slots.TransactionIndex.Kind() == 0 {
-	} else {
+	if slots.TransactionIndex.Kind() != 0 {
 		value, err := parseValue194(slots.TransactionIndex, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.TransactionIndex = &value
 	}
-	if slots.BlockHash.Kind() == 0 {
-	} else {
+	if slots.BlockHash.Kind() != 0 {
 		value, err := parseValue185(slots.BlockHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockHash = &value
 	}
-	if slots.LogIndex.Kind() == 0 {
-	} else {
+	if slots.LogIndex.Kind() != 0 {
 		value, err := parseValue189(slots.LogIndex, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.LogIndex = &value
 	}
-	if slots.Removed.Kind() == 0 {
-	} else {
+	if slots.Removed.Kind() != 0 {
 		value, err := parseValue190(slots.Removed, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Removed = &value
 	}
-	if slots.BlockTimestamp.Kind() == 0 {
-	} else {
+	if slots.BlockTimestamp.Kind() != 0 {
 		value, err := parseValue187(slots.BlockTimestamp, keepStrings)
 		if err != nil {
 			return out, err
@@ -8199,146 +7836,119 @@ func parseReceipt(input jsonsafe.Value, keepStrings bool) (Receipt, error) {
 	if err != nil {
 		return out, err
 	}
-	if slots.TransactionHash.Kind() == 0 {
-		return out, fmt.Errorf("Receipt: missing required field transactionHash")
-	} else {
+	if slots.TransactionHash.Kind() != 0 {
 		value, err := parseValue201(slots.TransactionHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.TransactionHash = value
 	}
-	if slots.TransactionIndex.Kind() == 0 {
-		return out, fmt.Errorf("Receipt: missing required field transactionIndex")
-	} else {
+	if slots.TransactionIndex.Kind() != 0 {
 		value, err := parseValue202(slots.TransactionIndex, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.TransactionIndex = value
 	}
-	if slots.BlockHash.Kind() == 0 {
-		return out, fmt.Errorf("Receipt: missing required field blockHash")
-	} else {
+	if slots.BlockHash.Kind() != 0 {
 		value, err := parseValue176(slots.BlockHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockHash = value
 	}
-	if slots.BlockNumber.Kind() == 0 {
-		return out, fmt.Errorf("Receipt: missing required field blockNumber")
-	} else {
+	if slots.BlockNumber.Kind() != 0 {
 		value, err := parseValue177(slots.BlockNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockNumber = value
 	}
-	if slots.From.Kind() == 0 {
-		return out, fmt.Errorf("Receipt: missing required field from")
-	} else {
+	if slots.From.Kind() != 0 {
 		value, err := parseValue182(slots.From, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.From = value
 	}
-	if slots.CumulativeGasUsed.Kind() == 0 {
-		return out, fmt.Errorf("Receipt: missing required field cumulativeGasUsed")
-	} else {
+	if slots.CumulativeGasUsed.Kind() != 0 {
 		value, err := parseValue180(slots.CumulativeGasUsed, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.CumulativeGasUsed = value
 	}
-	if slots.GasUsed.Kind() == 0 {
-		return out, fmt.Errorf("Receipt: missing required field gasUsed")
-	} else {
+	if slots.GasUsed.Kind() != 0 {
 		value, err := parseValue183(slots.GasUsed, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasUsed = value
 	}
-	if slots.EffectiveGasPrice.Kind() == 0 {
-		return out, fmt.Errorf("Receipt: missing required field effectiveGasPrice")
-	} else {
+	if slots.EffectiveGasPrice.Kind() != 0 {
 		value, err := parseValue181(slots.EffectiveGasPrice, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.EffectiveGasPrice = value
 	}
-	if slots.LogsBloom.Kind() == 0 {
-		return out, fmt.Errorf("Receipt: missing required field logsBloom")
-	} else {
+	if slots.LogsBloom.Kind() != 0 {
 		value, err := parseValue196(slots.LogsBloom, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.LogsBloom = value
 	}
-	if slots.Logs.Kind() == 0 {
-		return out, fmt.Errorf("Receipt: missing required field logs")
-	} else {
+	if slots.Logs.Kind() != 0 {
 		value, err := parseValue195(slots.Logs, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Logs = value
 	}
-	if slots.Status.Kind() == 0 {
-	} else {
+	if slots.Status.Kind() != 0 {
 		value, err := parseValue198(slots.Status, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Status = &value
 	}
-	if slots.Root.Kind() == 0 {
-	} else {
+	if slots.Root.Kind() != 0 {
 		value, err := parseValue197(slots.Root, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Root = &value
 	}
-	if slots.Type.Kind() == 0 {
-	} else {
+	if slots.Type.Kind() != 0 {
 		value, err := parseValue203(slots.Type, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Type = &value
 	}
-	if slots.ContractAddress.Kind() == 0 {
-	} else {
+	if slots.ContractAddress.Kind() != 0 {
 		value, err := parseValue179(slots.ContractAddress, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ContractAddress = &value
 	}
-	if slots.To.Kind() == 0 {
-	} else {
+	if slots.To.Kind() != 0 {
 		value, err := parseValue200(slots.To, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.To = &value
 	}
-	if slots.BlobGasUsed.Kind() == 0 {
-	} else {
+	if slots.BlobGasUsed.Kind() != 0 {
 		value, err := parseValue175(slots.BlobGasUsed, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlobGasUsed = &value
 	}
-	if slots.BlobGasPrice.Kind() == 0 {
-	} else {
+	if slots.BlobGasPrice.Kind() != 0 {
 		value, err := parseValue174(slots.BlobGasPrice, keepStrings)
 		if err != nil {
 			return out, err
@@ -8434,208 +8044,168 @@ func parseHeader(input jsonsafe.Value, keepStrings bool) (Header, error) {
 	if err != nil {
 		return out, err
 	}
-	if slots.BaseFeePerGas.Kind() == 0 {
-	} else {
+	if slots.BaseFeePerGas.Kind() != 0 {
 		value, err := parseValue211(slots.BaseFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BaseFeePerGas = &value
 	}
-	if slots.BlobGasUsed.Kind() == 0 {
-	} else {
+	if slots.BlobGasUsed.Kind() != 0 {
 		value, err := parseValue212(slots.BlobGasUsed, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlobGasUsed = &value
 	}
-	if slots.BlockAccessListHash.Kind() == 0 {
-	} else {
+	if slots.BlockAccessListHash.Kind() != 0 {
 		value, err := parseValue213(slots.BlockAccessListHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockAccessListHash = &value
 	}
-	if slots.Difficulty.Kind() == 0 {
-		return out, fmt.Errorf("Header: missing required field difficulty")
-	} else {
+	if slots.Difficulty.Kind() != 0 {
 		value, err := parseValue214(slots.Difficulty, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Difficulty = value
 	}
-	if slots.ExcessBlobGas.Kind() == 0 {
-	} else {
+	if slots.ExcessBlobGas.Kind() != 0 {
 		value, err := parseValue215(slots.ExcessBlobGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ExcessBlobGas = &value
 	}
-	if slots.ExtraData.Kind() == 0 {
-		return out, fmt.Errorf("Header: missing required field extraData")
-	} else {
+	if slots.ExtraData.Kind() != 0 {
 		value, err := parseValue216(slots.ExtraData, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ExtraData = value
 	}
-	if slots.GasLimit.Kind() == 0 {
-		return out, fmt.Errorf("Header: missing required field gasLimit")
-	} else {
+	if slots.GasLimit.Kind() != 0 {
 		value, err := parseValue217(slots.GasLimit, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasLimit = value
 	}
-	if slots.GasUsed.Kind() == 0 {
-		return out, fmt.Errorf("Header: missing required field gasUsed")
-	} else {
+	if slots.GasUsed.Kind() != 0 {
 		value, err := parseValue218(slots.GasUsed, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasUsed = value
 	}
-	if slots.Hash.Kind() == 0 {
-		return out, fmt.Errorf("Header: missing required field hash")
-	} else {
+	if slots.Hash.Kind() != 0 {
 		value, err := parseValue219(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if slots.LogsBloom.Kind() == 0 {
-		return out, fmt.Errorf("Header: missing required field logsBloom")
-	} else {
+	if slots.LogsBloom.Kind() != 0 {
 		value, err := parseValue220(slots.LogsBloom, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.LogsBloom = value
 	}
-	if slots.Miner.Kind() == 0 {
-		return out, fmt.Errorf("Header: missing required field miner")
-	} else {
+	if slots.Miner.Kind() != 0 {
 		value, err := parseValue221(slots.Miner, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Miner = value
 	}
-	if slots.MixHash.Kind() == 0 {
-		return out, fmt.Errorf("Header: missing required field mixHash")
-	} else {
+	if slots.MixHash.Kind() != 0 {
 		value, err := parseValue222(slots.MixHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MixHash = value
 	}
-	if slots.Nonce.Kind() == 0 {
-		return out, fmt.Errorf("Header: missing required field nonce")
-	} else {
+	if slots.Nonce.Kind() != 0 {
 		value, err := parseValue223(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if slots.Number.Kind() == 0 {
-		return out, fmt.Errorf("Header: missing required field number")
-	} else {
+	if slots.Number.Kind() != 0 {
 		value, err := parseValue224(slots.Number, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Number = value
 	}
-	if slots.ParentBeaconBlockRoot.Kind() == 0 {
-	} else {
+	if slots.ParentBeaconBlockRoot.Kind() != 0 {
 		value, err := parseValue225(slots.ParentBeaconBlockRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ParentBeaconBlockRoot = &value
 	}
-	if slots.ParentHash.Kind() == 0 {
-		return out, fmt.Errorf("Header: missing required field parentHash")
-	} else {
+	if slots.ParentHash.Kind() != 0 {
 		value, err := parseValue226(slots.ParentHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ParentHash = value
 	}
-	if slots.ReceiptsRoot.Kind() == 0 {
-		return out, fmt.Errorf("Header: missing required field receiptsRoot")
-	} else {
+	if slots.ReceiptsRoot.Kind() != 0 {
 		value, err := parseValue227(slots.ReceiptsRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ReceiptsRoot = value
 	}
-	if slots.RequestsHash.Kind() == 0 {
-	} else {
+	if slots.RequestsHash.Kind() != 0 {
 		value, err := parseValue228(slots.RequestsHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.RequestsHash = &value
 	}
-	if slots.Sha3uncles.Kind() == 0 {
-		return out, fmt.Errorf("Header: missing required field sha3Uncles")
-	} else {
+	if slots.Sha3uncles.Kind() != 0 {
 		value, err := parseValue229(slots.Sha3uncles, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Sha3uncles = value
 	}
-	if slots.SlotNumber.Kind() == 0 {
-	} else {
+	if slots.SlotNumber.Kind() != 0 {
 		value, err := parseValue230(slots.SlotNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.SlotNumber = &value
 	}
-	if slots.StateRoot.Kind() == 0 {
-		return out, fmt.Errorf("Header: missing required field stateRoot")
-	} else {
+	if slots.StateRoot.Kind() != 0 {
 		value, err := parseValue231(slots.StateRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.StateRoot = value
 	}
-	if slots.Timestamp.Kind() == 0 {
-		return out, fmt.Errorf("Header: missing required field timestamp")
-	} else {
+	if slots.Timestamp.Kind() != 0 {
 		value, err := parseValue232(slots.Timestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Timestamp = value
 	}
-	if slots.TransactionsRoot.Kind() == 0 {
-		return out, fmt.Errorf("Header: missing required field transactionsRoot")
-	} else {
+	if slots.TransactionsRoot.Kind() != 0 {
 		value, err := parseValue233(slots.TransactionsRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.TransactionsRoot = value
 	}
-	if slots.WithdrawalsRoot.Kind() == 0 {
-	} else {
+	if slots.WithdrawalsRoot.Kind() != 0 {
 		value, err := parseValue234(slots.WithdrawalsRoot, keepStrings)
 		if err != nil {
 			return out, err
@@ -8723,27 +8293,21 @@ func parseStorageProof(input jsonsafe.Value, keepStrings bool) (StorageProof, er
 	if err != nil {
 		return out, err
 	}
-	if slots.Key.Kind() == 0 {
-		return out, fmt.Errorf("StorageProof: missing required field key")
-	} else {
+	if slots.Key.Kind() != 0 {
 		value, err := parseValue247(slots.Key, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Key = value
 	}
-	if slots.Proof.Kind() == 0 {
-		return out, fmt.Errorf("StorageProof: missing required field proof")
-	} else {
+	if slots.Proof.Kind() != 0 {
 		value, err := parseValue249(slots.Proof, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Proof = value
 	}
-	if slots.Value.Kind() == 0 {
-		return out, fmt.Errorf("StorageProof: missing required field value")
-	} else {
+	if slots.Value.Kind() != 0 {
 		value, err := parseValue250(slots.Value, keepStrings)
 		if err != nil {
 			return out, err
@@ -8793,63 +8357,49 @@ func parseAccountProofResult(input jsonsafe.Value, keepStrings bool) (AccountPro
 	if err != nil {
 		return out, err
 	}
-	if slots.AccountProof.Kind() == 0 {
-		return out, fmt.Errorf("AccountProofResult: missing required field accountProof")
-	} else {
+	if slots.AccountProof.Kind() != 0 {
 		value, err := parseValue241(slots.AccountProof, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.AccountProof = value
 	}
-	if slots.Address.Kind() == 0 {
-		return out, fmt.Errorf("AccountProofResult: missing required field address")
-	} else {
+	if slots.Address.Kind() != 0 {
 		value, err := parseValue242(slots.Address, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Address = value
 	}
-	if slots.Balance.Kind() == 0 {
-		return out, fmt.Errorf("AccountProofResult: missing required field balance")
-	} else {
+	if slots.Balance.Kind() != 0 {
 		value, err := parseValue243(slots.Balance, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Balance = value
 	}
-	if slots.CodeHash.Kind() == 0 {
-		return out, fmt.Errorf("AccountProofResult: missing required field codeHash")
-	} else {
+	if slots.CodeHash.Kind() != 0 {
 		value, err := parseValue244(slots.CodeHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.CodeHash = value
 	}
-	if slots.Nonce.Kind() == 0 {
-		return out, fmt.Errorf("AccountProofResult: missing required field nonce")
-	} else {
+	if slots.Nonce.Kind() != 0 {
 		value, err := parseValue245(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if slots.StorageHash.Kind() == 0 {
-		return out, fmt.Errorf("AccountProofResult: missing required field storageHash")
-	} else {
+	if slots.StorageHash.Kind() != 0 {
 		value, err := parseValue246(slots.StorageHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.StorageHash = value
 	}
-	if slots.StorageProof.Kind() == 0 {
-		return out, fmt.Errorf("AccountProofResult: missing required field storageProof")
-	} else {
+	if slots.StorageProof.Kind() != 0 {
 		value, err := parseValue251(slots.StorageProof, keepStrings)
 		if err != nil {
 			return out, err
@@ -8922,196 +8472,154 @@ func parseSetCodeTransaction(input jsonsafe.Value, keepStrings bool) (SetCodeTra
 	if err != nil {
 		return out, err
 	}
-	if slots.AccessList.Kind() == 0 {
-		return out, fmt.Errorf("SetCodeTransaction: missing required field accessList")
-	} else {
+	if slots.AccessList.Kind() != 0 {
 		value, err := parseValue254(slots.AccessList, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.AccessList = value
 	}
-	if slots.AuthorizationList.Kind() == 0 {
-		return out, fmt.Errorf("SetCodeTransaction: missing required field authorizationList")
-	} else {
+	if slots.AuthorizationList.Kind() != 0 {
 		value, err := parseValue255(slots.AuthorizationList, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.AuthorizationList = value
 	}
-	if slots.ChainId.Kind() == 0 {
-		return out, fmt.Errorf("SetCodeTransaction: missing required field chainId")
-	} else {
+	if slots.ChainId.Kind() != 0 {
 		value, err := parseValue256(slots.ChainId, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ChainId = value
 	}
-	if slots.Gas.Kind() == 0 {
-		return out, fmt.Errorf("SetCodeTransaction: missing required field gas")
-	} else {
+	if slots.Gas.Kind() != 0 {
 		value, err := parseValue257(slots.Gas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Gas = value
 	}
-	if slots.GasPrice.Kind() == 0 {
-	} else {
+	if slots.GasPrice.Kind() != 0 {
 		value, err := parseValue258(slots.GasPrice, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasPrice = &value
 	}
-	if slots.Input.Kind() == 0 {
-		return out, fmt.Errorf("SetCodeTransaction: missing required field input")
-	} else {
+	if slots.Input.Kind() != 0 {
 		value, err := parseValue259(slots.Input, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Input = value
 	}
-	if slots.MaxFeePerGas.Kind() == 0 {
-		return out, fmt.Errorf("SetCodeTransaction: missing required field maxFeePerGas")
-	} else {
+	if slots.MaxFeePerGas.Kind() != 0 {
 		value, err := parseValue260(slots.MaxFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxFeePerGas = value
 	}
-	if slots.MaxPriorityFeePerGas.Kind() == 0 {
-		return out, fmt.Errorf("SetCodeTransaction: missing required field maxPriorityFeePerGas")
-	} else {
+	if slots.MaxPriorityFeePerGas.Kind() != 0 {
 		value, err := parseValue261(slots.MaxPriorityFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxPriorityFeePerGas = value
 	}
-	if slots.Nonce.Kind() == 0 {
-		return out, fmt.Errorf("SetCodeTransaction: missing required field nonce")
-	} else {
+	if slots.Nonce.Kind() != 0 {
 		value, err := parseValue262(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if slots.R.Kind() == 0 {
-		return out, fmt.Errorf("SetCodeTransaction: missing required field r")
-	} else {
+	if slots.R.Kind() != 0 {
 		value, err := parseValue263(slots.R, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.R = value
 	}
-	if slots.S.Kind() == 0 {
-		return out, fmt.Errorf("SetCodeTransaction: missing required field s")
-	} else {
+	if slots.S.Kind() != 0 {
 		value, err := parseValue264(slots.S, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.S = value
 	}
-	if slots.To.Kind() == 0 {
-		return out, fmt.Errorf("SetCodeTransaction: missing required field to")
-	} else {
+	if slots.To.Kind() != 0 {
 		value, err := parseValue265(slots.To, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.To = value
 	}
-	if slots.Type.Kind() == 0 {
-		return out, fmt.Errorf("SetCodeTransaction: missing required field type")
-	} else {
+	if slots.Type.Kind() != 0 {
 		value, err := parseValue266(slots.Type, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Type = value
 	}
-	if slots.V.Kind() == 0 {
-	} else {
+	if slots.V.Kind() != 0 {
 		value, err := parseValue267(slots.V, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.V = &value
 	}
-	if slots.Value.Kind() == 0 {
-		return out, fmt.Errorf("SetCodeTransaction: missing required field value")
-	} else {
+	if slots.Value.Kind() != 0 {
 		value, err := parseValue268(slots.Value, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Value = value
 	}
-	if slots.YParity.Kind() == 0 {
-		return out, fmt.Errorf("SetCodeTransaction: missing required field yParity")
-	} else {
+	if slots.YParity.Kind() != 0 {
 		value, err := parseValue269(slots.YParity, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.YParity = value
 	}
-	if slots.BlockHash.Kind() == 0 {
-		return out, fmt.Errorf("SetCodeTransaction: missing required field blockHash")
-	} else {
+	if slots.BlockHash.Kind() != 0 {
 		value, err := parseValue271(slots.BlockHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockHash = value
 	}
-	if slots.BlockNumber.Kind() == 0 {
-		return out, fmt.Errorf("SetCodeTransaction: missing required field blockNumber")
-	} else {
+	if slots.BlockNumber.Kind() != 0 {
 		value, err := parseValue273(slots.BlockNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockNumber = value
 	}
-	if slots.BlockTimestamp.Kind() == 0 {
-		return out, fmt.Errorf("SetCodeTransaction: missing required field blockTimestamp")
-	} else {
+	if slots.BlockTimestamp.Kind() != 0 {
 		value, err := parseValue275(slots.BlockTimestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockTimestamp = value
 	}
-	if slots.From.Kind() == 0 {
-		return out, fmt.Errorf("SetCodeTransaction: missing required field from")
-	} else {
+	if slots.From.Kind() != 0 {
 		value, err := parseValue276(slots.From, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.From = value
 	}
-	if slots.Hash.Kind() == 0 {
-		return out, fmt.Errorf("SetCodeTransaction: missing required field hash")
-	} else {
+	if slots.Hash.Kind() != 0 {
 		value, err := parseValue277(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if slots.TransactionIndex.Kind() == 0 {
-		return out, fmt.Errorf("SetCodeTransaction: missing required field transactionIndex")
-	} else {
+	if slots.TransactionIndex.Kind() != 0 {
 		value, err := parseValue279(slots.TransactionIndex, keepStrings)
 		if err != nil {
 			return out, err
@@ -9215,205 +8723,161 @@ func parseBlobTransaction(input jsonsafe.Value, keepStrings bool) (BlobTransacti
 	if err != nil {
 		return out, err
 	}
-	if slots.AccessList.Kind() == 0 {
-		return out, fmt.Errorf("BlobTransaction: missing required field accessList")
-	} else {
+	if slots.AccessList.Kind() != 0 {
 		value, err := parseValue280(slots.AccessList, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.AccessList = value
 	}
-	if slots.BlobVersionedHashes.Kind() == 0 {
-		return out, fmt.Errorf("BlobTransaction: missing required field blobVersionedHashes")
-	} else {
+	if slots.BlobVersionedHashes.Kind() != 0 {
 		value, err := parseValue282(slots.BlobVersionedHashes, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlobVersionedHashes = value
 	}
-	if slots.ChainId.Kind() == 0 {
-		return out, fmt.Errorf("BlobTransaction: missing required field chainId")
-	} else {
+	if slots.ChainId.Kind() != 0 {
 		value, err := parseValue283(slots.ChainId, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ChainId = value
 	}
-	if slots.Gas.Kind() == 0 {
-		return out, fmt.Errorf("BlobTransaction: missing required field gas")
-	} else {
+	if slots.Gas.Kind() != 0 {
 		value, err := parseValue284(slots.Gas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Gas = value
 	}
-	if slots.GasPrice.Kind() == 0 {
-	} else {
+	if slots.GasPrice.Kind() != 0 {
 		value, err := parseValue285(slots.GasPrice, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasPrice = &value
 	}
-	if slots.Input.Kind() == 0 {
-		return out, fmt.Errorf("BlobTransaction: missing required field input")
-	} else {
+	if slots.Input.Kind() != 0 {
 		value, err := parseValue286(slots.Input, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Input = value
 	}
-	if slots.MaxFeePerBlobGas.Kind() == 0 {
-		return out, fmt.Errorf("BlobTransaction: missing required field maxFeePerBlobGas")
-	} else {
+	if slots.MaxFeePerBlobGas.Kind() != 0 {
 		value, err := parseValue287(slots.MaxFeePerBlobGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxFeePerBlobGas = value
 	}
-	if slots.MaxFeePerGas.Kind() == 0 {
-		return out, fmt.Errorf("BlobTransaction: missing required field maxFeePerGas")
-	} else {
+	if slots.MaxFeePerGas.Kind() != 0 {
 		value, err := parseValue288(slots.MaxFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxFeePerGas = value
 	}
-	if slots.MaxPriorityFeePerGas.Kind() == 0 {
-		return out, fmt.Errorf("BlobTransaction: missing required field maxPriorityFeePerGas")
-	} else {
+	if slots.MaxPriorityFeePerGas.Kind() != 0 {
 		value, err := parseValue289(slots.MaxPriorityFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxPriorityFeePerGas = value
 	}
-	if slots.Nonce.Kind() == 0 {
-		return out, fmt.Errorf("BlobTransaction: missing required field nonce")
-	} else {
+	if slots.Nonce.Kind() != 0 {
 		value, err := parseValue290(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if slots.R.Kind() == 0 {
-		return out, fmt.Errorf("BlobTransaction: missing required field r")
-	} else {
+	if slots.R.Kind() != 0 {
 		value, err := parseValue291(slots.R, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.R = value
 	}
-	if slots.S.Kind() == 0 {
-		return out, fmt.Errorf("BlobTransaction: missing required field s")
-	} else {
+	if slots.S.Kind() != 0 {
 		value, err := parseValue292(slots.S, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.S = value
 	}
-	if slots.To.Kind() == 0 {
-		return out, fmt.Errorf("BlobTransaction: missing required field to")
-	} else {
+	if slots.To.Kind() != 0 {
 		value, err := parseValue293(slots.To, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.To = value
 	}
-	if slots.Type.Kind() == 0 {
-		return out, fmt.Errorf("BlobTransaction: missing required field type")
-	} else {
+	if slots.Type.Kind() != 0 {
 		value, err := parseValue294(slots.Type, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Type = value
 	}
-	if slots.V.Kind() == 0 {
-	} else {
+	if slots.V.Kind() != 0 {
 		value, err := parseValue295(slots.V, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.V = &value
 	}
-	if slots.Value.Kind() == 0 {
-		return out, fmt.Errorf("BlobTransaction: missing required field value")
-	} else {
+	if slots.Value.Kind() != 0 {
 		value, err := parseValue296(slots.Value, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Value = value
 	}
-	if slots.YParity.Kind() == 0 {
-		return out, fmt.Errorf("BlobTransaction: missing required field yParity")
-	} else {
+	if slots.YParity.Kind() != 0 {
 		value, err := parseValue297(slots.YParity, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.YParity = value
 	}
-	if slots.BlockHash.Kind() == 0 {
-		return out, fmt.Errorf("BlobTransaction: missing required field blockHash")
-	} else {
+	if slots.BlockHash.Kind() != 0 {
 		value, err := parseValue299(slots.BlockHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockHash = value
 	}
-	if slots.BlockNumber.Kind() == 0 {
-		return out, fmt.Errorf("BlobTransaction: missing required field blockNumber")
-	} else {
+	if slots.BlockNumber.Kind() != 0 {
 		value, err := parseValue301(slots.BlockNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockNumber = value
 	}
-	if slots.BlockTimestamp.Kind() == 0 {
-		return out, fmt.Errorf("BlobTransaction: missing required field blockTimestamp")
-	} else {
+	if slots.BlockTimestamp.Kind() != 0 {
 		value, err := parseValue303(slots.BlockTimestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockTimestamp = value
 	}
-	if slots.From.Kind() == 0 {
-		return out, fmt.Errorf("BlobTransaction: missing required field from")
-	} else {
+	if slots.From.Kind() != 0 {
 		value, err := parseValue304(slots.From, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.From = value
 	}
-	if slots.Hash.Kind() == 0 {
-		return out, fmt.Errorf("BlobTransaction: missing required field hash")
-	} else {
+	if slots.Hash.Kind() != 0 {
 		value, err := parseValue305(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if slots.TransactionIndex.Kind() == 0 {
-		return out, fmt.Errorf("BlobTransaction: missing required field transactionIndex")
-	} else {
+	if slots.TransactionIndex.Kind() != 0 {
 		value, err := parseValue307(slots.TransactionIndex, keepStrings)
 		if err != nil {
 			return out, err
@@ -9517,187 +8981,147 @@ func parseEIP1559Transaction(input jsonsafe.Value, keepStrings bool) (EIP1559Tra
 	if err != nil {
 		return out, err
 	}
-	if slots.AccessList.Kind() == 0 {
-		return out, fmt.Errorf("EIP1559Transaction: missing required field accessList")
-	} else {
+	if slots.AccessList.Kind() != 0 {
 		value, err := parseValue308(slots.AccessList, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.AccessList = value
 	}
-	if slots.ChainId.Kind() == 0 {
-		return out, fmt.Errorf("EIP1559Transaction: missing required field chainId")
-	} else {
+	if slots.ChainId.Kind() != 0 {
 		value, err := parseValue309(slots.ChainId, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ChainId = value
 	}
-	if slots.Gas.Kind() == 0 {
-		return out, fmt.Errorf("EIP1559Transaction: missing required field gas")
-	} else {
+	if slots.Gas.Kind() != 0 {
 		value, err := parseValue310(slots.Gas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Gas = value
 	}
-	if slots.GasPrice.Kind() == 0 {
-		return out, fmt.Errorf("EIP1559Transaction: missing required field gasPrice")
-	} else {
+	if slots.GasPrice.Kind() != 0 {
 		value, err := parseValue311(slots.GasPrice, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasPrice = value
 	}
-	if slots.Input.Kind() == 0 {
-		return out, fmt.Errorf("EIP1559Transaction: missing required field input")
-	} else {
+	if slots.Input.Kind() != 0 {
 		value, err := parseValue312(slots.Input, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Input = value
 	}
-	if slots.MaxFeePerGas.Kind() == 0 {
-		return out, fmt.Errorf("EIP1559Transaction: missing required field maxFeePerGas")
-	} else {
+	if slots.MaxFeePerGas.Kind() != 0 {
 		value, err := parseValue313(slots.MaxFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxFeePerGas = value
 	}
-	if slots.MaxPriorityFeePerGas.Kind() == 0 {
-		return out, fmt.Errorf("EIP1559Transaction: missing required field maxPriorityFeePerGas")
-	} else {
+	if slots.MaxPriorityFeePerGas.Kind() != 0 {
 		value, err := parseValue314(slots.MaxPriorityFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxPriorityFeePerGas = value
 	}
-	if slots.Nonce.Kind() == 0 {
-		return out, fmt.Errorf("EIP1559Transaction: missing required field nonce")
-	} else {
+	if slots.Nonce.Kind() != 0 {
 		value, err := parseValue315(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if slots.R.Kind() == 0 {
-		return out, fmt.Errorf("EIP1559Transaction: missing required field r")
-	} else {
+	if slots.R.Kind() != 0 {
 		value, err := parseValue316(slots.R, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.R = value
 	}
-	if slots.S.Kind() == 0 {
-		return out, fmt.Errorf("EIP1559Transaction: missing required field s")
-	} else {
+	if slots.S.Kind() != 0 {
 		value, err := parseValue317(slots.S, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.S = value
 	}
-	if slots.To.Kind() == 0 {
-	} else {
+	if slots.To.Kind() != 0 {
 		value, err := parseValue319(slots.To, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.To = &value
 	}
-	if slots.Type.Kind() == 0 {
-		return out, fmt.Errorf("EIP1559Transaction: missing required field type")
-	} else {
+	if slots.Type.Kind() != 0 {
 		value, err := parseValue320(slots.Type, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Type = value
 	}
-	if slots.V.Kind() == 0 {
-	} else {
+	if slots.V.Kind() != 0 {
 		value, err := parseValue321(slots.V, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.V = &value
 	}
-	if slots.Value.Kind() == 0 {
-		return out, fmt.Errorf("EIP1559Transaction: missing required field value")
-	} else {
+	if slots.Value.Kind() != 0 {
 		value, err := parseValue322(slots.Value, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Value = value
 	}
-	if slots.YParity.Kind() == 0 {
-		return out, fmt.Errorf("EIP1559Transaction: missing required field yParity")
-	} else {
+	if slots.YParity.Kind() != 0 {
 		value, err := parseValue323(slots.YParity, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.YParity = value
 	}
-	if slots.BlockHash.Kind() == 0 {
-		return out, fmt.Errorf("EIP1559Transaction: missing required field blockHash")
-	} else {
+	if slots.BlockHash.Kind() != 0 {
 		value, err := parseValue325(slots.BlockHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockHash = value
 	}
-	if slots.BlockNumber.Kind() == 0 {
-		return out, fmt.Errorf("EIP1559Transaction: missing required field blockNumber")
-	} else {
+	if slots.BlockNumber.Kind() != 0 {
 		value, err := parseValue327(slots.BlockNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockNumber = value
 	}
-	if slots.BlockTimestamp.Kind() == 0 {
-		return out, fmt.Errorf("EIP1559Transaction: missing required field blockTimestamp")
-	} else {
+	if slots.BlockTimestamp.Kind() != 0 {
 		value, err := parseValue329(slots.BlockTimestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockTimestamp = value
 	}
-	if slots.From.Kind() == 0 {
-		return out, fmt.Errorf("EIP1559Transaction: missing required field from")
-	} else {
+	if slots.From.Kind() != 0 {
 		value, err := parseValue330(slots.From, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.From = value
 	}
-	if slots.Hash.Kind() == 0 {
-		return out, fmt.Errorf("EIP1559Transaction: missing required field hash")
-	} else {
+	if slots.Hash.Kind() != 0 {
 		value, err := parseValue331(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if slots.TransactionIndex.Kind() == 0 {
-		return out, fmt.Errorf("EIP1559Transaction: missing required field transactionIndex")
-	} else {
+	if slots.TransactionIndex.Kind() != 0 {
 		value, err := parseValue333(slots.TransactionIndex, keepStrings)
 		if err != nil {
 			return out, err
@@ -9795,169 +9219,133 @@ func parseAccessListTransaction(input jsonsafe.Value, keepStrings bool) (AccessL
 	if err != nil {
 		return out, err
 	}
-	if slots.AccessList.Kind() == 0 {
-		return out, fmt.Errorf("AccessListTransaction: missing required field accessList")
-	} else {
+	if slots.AccessList.Kind() != 0 {
 		value, err := parseValue334(slots.AccessList, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.AccessList = value
 	}
-	if slots.ChainId.Kind() == 0 {
-		return out, fmt.Errorf("AccessListTransaction: missing required field chainId")
-	} else {
+	if slots.ChainId.Kind() != 0 {
 		value, err := parseValue335(slots.ChainId, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ChainId = value
 	}
-	if slots.Gas.Kind() == 0 {
-		return out, fmt.Errorf("AccessListTransaction: missing required field gas")
-	} else {
+	if slots.Gas.Kind() != 0 {
 		value, err := parseValue336(slots.Gas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Gas = value
 	}
-	if slots.GasPrice.Kind() == 0 {
-		return out, fmt.Errorf("AccessListTransaction: missing required field gasPrice")
-	} else {
+	if slots.GasPrice.Kind() != 0 {
 		value, err := parseValue337(slots.GasPrice, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasPrice = value
 	}
-	if slots.Input.Kind() == 0 {
-		return out, fmt.Errorf("AccessListTransaction: missing required field input")
-	} else {
+	if slots.Input.Kind() != 0 {
 		value, err := parseValue338(slots.Input, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Input = value
 	}
-	if slots.Nonce.Kind() == 0 {
-		return out, fmt.Errorf("AccessListTransaction: missing required field nonce")
-	} else {
+	if slots.Nonce.Kind() != 0 {
 		value, err := parseValue339(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if slots.R.Kind() == 0 {
-		return out, fmt.Errorf("AccessListTransaction: missing required field r")
-	} else {
+	if slots.R.Kind() != 0 {
 		value, err := parseValue340(slots.R, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.R = value
 	}
-	if slots.S.Kind() == 0 {
-		return out, fmt.Errorf("AccessListTransaction: missing required field s")
-	} else {
+	if slots.S.Kind() != 0 {
 		value, err := parseValue341(slots.S, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.S = value
 	}
-	if slots.To.Kind() == 0 {
-	} else {
+	if slots.To.Kind() != 0 {
 		value, err := parseValue343(slots.To, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.To = &value
 	}
-	if slots.Type.Kind() == 0 {
-		return out, fmt.Errorf("AccessListTransaction: missing required field type")
-	} else {
+	if slots.Type.Kind() != 0 {
 		value, err := parseValue344(slots.Type, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Type = value
 	}
-	if slots.V.Kind() == 0 {
-	} else {
+	if slots.V.Kind() != 0 {
 		value, err := parseValue345(slots.V, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.V = &value
 	}
-	if slots.Value.Kind() == 0 {
-		return out, fmt.Errorf("AccessListTransaction: missing required field value")
-	} else {
+	if slots.Value.Kind() != 0 {
 		value, err := parseValue346(slots.Value, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Value = value
 	}
-	if slots.YParity.Kind() == 0 {
-		return out, fmt.Errorf("AccessListTransaction: missing required field yParity")
-	} else {
+	if slots.YParity.Kind() != 0 {
 		value, err := parseValue347(slots.YParity, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.YParity = value
 	}
-	if slots.BlockHash.Kind() == 0 {
-		return out, fmt.Errorf("AccessListTransaction: missing required field blockHash")
-	} else {
+	if slots.BlockHash.Kind() != 0 {
 		value, err := parseValue349(slots.BlockHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockHash = value
 	}
-	if slots.BlockNumber.Kind() == 0 {
-		return out, fmt.Errorf("AccessListTransaction: missing required field blockNumber")
-	} else {
+	if slots.BlockNumber.Kind() != 0 {
 		value, err := parseValue351(slots.BlockNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockNumber = value
 	}
-	if slots.BlockTimestamp.Kind() == 0 {
-		return out, fmt.Errorf("AccessListTransaction: missing required field blockTimestamp")
-	} else {
+	if slots.BlockTimestamp.Kind() != 0 {
 		value, err := parseValue353(slots.BlockTimestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockTimestamp = value
 	}
-	if slots.From.Kind() == 0 {
-		return out, fmt.Errorf("AccessListTransaction: missing required field from")
-	} else {
+	if slots.From.Kind() != 0 {
 		value, err := parseValue354(slots.From, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.From = value
 	}
-	if slots.Hash.Kind() == 0 {
-		return out, fmt.Errorf("AccessListTransaction: missing required field hash")
-	} else {
+	if slots.Hash.Kind() != 0 {
 		value, err := parseValue355(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if slots.TransactionIndex.Kind() == 0 {
-		return out, fmt.Errorf("AccessListTransaction: missing required field transactionIndex")
-	} else {
+	if slots.TransactionIndex.Kind() != 0 {
 		value, err := parseValue357(slots.TransactionIndex, keepStrings)
 		if err != nil {
 			return out, err
@@ -10049,151 +9437,119 @@ func parseLegacyTransaction(input jsonsafe.Value, keepStrings bool) (LegacyTrans
 	if err != nil {
 		return out, err
 	}
-	if slots.ChainId.Kind() == 0 {
-	} else {
+	if slots.ChainId.Kind() != 0 {
 		value, err := parseValue358(slots.ChainId, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ChainId = &value
 	}
-	if slots.Gas.Kind() == 0 {
-		return out, fmt.Errorf("LegacyTransaction: missing required field gas")
-	} else {
+	if slots.Gas.Kind() != 0 {
 		value, err := parseValue359(slots.Gas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Gas = value
 	}
-	if slots.GasPrice.Kind() == 0 {
-		return out, fmt.Errorf("LegacyTransaction: missing required field gasPrice")
-	} else {
+	if slots.GasPrice.Kind() != 0 {
 		value, err := parseValue360(slots.GasPrice, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasPrice = value
 	}
-	if slots.Input.Kind() == 0 {
-		return out, fmt.Errorf("LegacyTransaction: missing required field input")
-	} else {
+	if slots.Input.Kind() != 0 {
 		value, err := parseValue361(slots.Input, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Input = value
 	}
-	if slots.Nonce.Kind() == 0 {
-		return out, fmt.Errorf("LegacyTransaction: missing required field nonce")
-	} else {
+	if slots.Nonce.Kind() != 0 {
 		value, err := parseValue362(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if slots.R.Kind() == 0 {
-		return out, fmt.Errorf("LegacyTransaction: missing required field r")
-	} else {
+	if slots.R.Kind() != 0 {
 		value, err := parseValue363(slots.R, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.R = value
 	}
-	if slots.S.Kind() == 0 {
-		return out, fmt.Errorf("LegacyTransaction: missing required field s")
-	} else {
+	if slots.S.Kind() != 0 {
 		value, err := parseValue364(slots.S, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.S = value
 	}
-	if slots.To.Kind() == 0 {
-	} else {
+	if slots.To.Kind() != 0 {
 		value, err := parseValue366(slots.To, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.To = &value
 	}
-	if slots.Type.Kind() == 0 {
-		return out, fmt.Errorf("LegacyTransaction: missing required field type")
-	} else {
+	if slots.Type.Kind() != 0 {
 		value, err := parseValue367(slots.Type, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Type = value
 	}
-	if slots.V.Kind() == 0 {
-		return out, fmt.Errorf("LegacyTransaction: missing required field v")
-	} else {
+	if slots.V.Kind() != 0 {
 		value, err := parseValue368(slots.V, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.V = value
 	}
-	if slots.Value.Kind() == 0 {
-		return out, fmt.Errorf("LegacyTransaction: missing required field value")
-	} else {
+	if slots.Value.Kind() != 0 {
 		value, err := parseValue369(slots.Value, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Value = value
 	}
-	if slots.BlockHash.Kind() == 0 {
-		return out, fmt.Errorf("LegacyTransaction: missing required field blockHash")
-	} else {
+	if slots.BlockHash.Kind() != 0 {
 		value, err := parseValue371(slots.BlockHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockHash = value
 	}
-	if slots.BlockNumber.Kind() == 0 {
-		return out, fmt.Errorf("LegacyTransaction: missing required field blockNumber")
-	} else {
+	if slots.BlockNumber.Kind() != 0 {
 		value, err := parseValue373(slots.BlockNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockNumber = value
 	}
-	if slots.BlockTimestamp.Kind() == 0 {
-		return out, fmt.Errorf("LegacyTransaction: missing required field blockTimestamp")
-	} else {
+	if slots.BlockTimestamp.Kind() != 0 {
 		value, err := parseValue375(slots.BlockTimestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockTimestamp = value
 	}
-	if slots.From.Kind() == 0 {
-		return out, fmt.Errorf("LegacyTransaction: missing required field from")
-	} else {
+	if slots.From.Kind() != 0 {
 		value, err := parseValue376(slots.From, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.From = value
 	}
-	if slots.Hash.Kind() == 0 {
-		return out, fmt.Errorf("LegacyTransaction: missing required field hash")
-	} else {
+	if slots.Hash.Kind() != 0 {
 		value, err := parseValue377(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if slots.TransactionIndex.Kind() == 0 {
-		return out, fmt.Errorf("LegacyTransaction: missing required field transactionIndex")
-	} else {
+	if slots.TransactionIndex.Kind() != 0 {
 		value, err := parseValue379(slots.TransactionIndex, keepStrings)
 		if err != nil {
 			return out, err
@@ -10266,18 +9622,14 @@ func parseSimulateErrorRevert(input jsonsafe.Value, keepStrings bool) (SimulateE
 	if err != nil {
 		return out, err
 	}
-	if slots.Code.Kind() == 0 {
-		return out, fmt.Errorf("SimulateErrorRevert: missing required field code")
-	} else {
+	if slots.Code.Kind() != 0 {
 		value, err := parseValue388(slots.Code, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Code = value
 	}
-	if slots.Message.Kind() == 0 {
-		return out, fmt.Errorf("SimulateErrorRevert: missing required field message")
-	} else {
+	if slots.Message.Kind() != 0 {
 		value, err := parseValue389(slots.Message, keepStrings)
 		if err != nil {
 			return out, err
@@ -10320,18 +9672,14 @@ func parseSimulateErrorVM(input jsonsafe.Value, keepStrings bool) (SimulateError
 	if err != nil {
 		return out, err
 	}
-	if slots.Code.Kind() == 0 {
-		return out, fmt.Errorf("SimulateErrorVM: missing required field code")
-	} else {
+	if slots.Code.Kind() != 0 {
 		value, err := parseValue390(slots.Code, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Code = value
 	}
-	if slots.Message.Kind() == 0 {
-		return out, fmt.Errorf("SimulateErrorVM: missing required field message")
-	} else {
+	if slots.Message.Kind() != 0 {
 		value, err := parseValue391(slots.Message, keepStrings)
 		if err != nil {
 			return out, err
@@ -10377,44 +9725,35 @@ func parseSimulateCallFailure(input jsonsafe.Value, keepStrings bool) (SimulateC
 	if err != nil {
 		return out, err
 	}
-	if slots.Error.Kind() == 0 {
-		return out, fmt.Errorf("SimulateCallFailure: missing required field error")
-	} else {
+	if slots.Error.Kind() != 0 {
 		value, err := parseSimulateCallError(slots.Error, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Error = value
 	}
-	if slots.GasUsed.Kind() == 0 {
-		return out, fmt.Errorf("SimulateCallFailure: missing required field gasUsed")
-	} else {
+	if slots.GasUsed.Kind() != 0 {
 		value, err := parseValue392(slots.GasUsed, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasUsed = value
 	}
-	if slots.MaxUsedGas.Kind() == 0 {
-	} else {
+	if slots.MaxUsedGas.Kind() != 0 {
 		value, err := parseValue393(slots.MaxUsedGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxUsedGas = &value
 	}
-	if slots.ReturnData.Kind() == 0 {
-		return out, fmt.Errorf("SimulateCallFailure: missing required field returnData")
-	} else {
+	if slots.ReturnData.Kind() != 0 {
 		value, err := parseValue394(slots.ReturnData, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ReturnData = value
 	}
-	if slots.Status.Kind() == 0 {
-		return out, fmt.Errorf("SimulateCallFailure: missing required field status")
-	} else {
+	if slots.Status.Kind() != 0 {
 		value, err := parseValue395(slots.Status, keepStrings)
 		if err != nil {
 			return out, err
@@ -10466,44 +9805,35 @@ func parseSimulateCallSuccess(input jsonsafe.Value, keepStrings bool) (SimulateC
 	if err != nil {
 		return out, err
 	}
-	if slots.GasUsed.Kind() == 0 {
-		return out, fmt.Errorf("SimulateCallSuccess: missing required field gasUsed")
-	} else {
+	if slots.GasUsed.Kind() != 0 {
 		value, err := parseValue396(slots.GasUsed, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasUsed = value
 	}
-	if slots.Logs.Kind() == 0 {
-		return out, fmt.Errorf("SimulateCallSuccess: missing required field logs")
-	} else {
+	if slots.Logs.Kind() != 0 {
 		value, err := parseValue397(slots.Logs, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Logs = value
 	}
-	if slots.MaxUsedGas.Kind() == 0 {
-	} else {
+	if slots.MaxUsedGas.Kind() != 0 {
 		value, err := parseValue398(slots.MaxUsedGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MaxUsedGas = &value
 	}
-	if slots.ReturnData.Kind() == 0 {
-		return out, fmt.Errorf("SimulateCallSuccess: missing required field returnData")
-	} else {
+	if slots.ReturnData.Kind() != 0 {
 		value, err := parseValue399(slots.ReturnData, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ReturnData = value
 	}
-	if slots.Status.Kind() == 0 {
-		return out, fmt.Errorf("SimulateCallSuccess: missing required field status")
-	} else {
+	if slots.Status.Kind() != 0 {
 		value, err := parseValue400(slots.Status, keepStrings)
 		if err != nil {
 			return out, err
@@ -10579,251 +9909,203 @@ func parseSimulateBlock(input jsonsafe.Value, keepStrings bool) (SimulateBlock, 
 	if err != nil {
 		return out, err
 	}
-	if slots.BaseFeePerGas.Kind() == 0 {
-	} else {
+	if slots.BaseFeePerGas.Kind() != 0 {
 		value, err := parseValue385(slots.BaseFeePerGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BaseFeePerGas = &value
 	}
-	if slots.BlobGasUsed.Kind() == 0 {
-	} else {
+	if slots.BlobGasUsed.Kind() != 0 {
 		value, err := parseValue386(slots.BlobGasUsed, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlobGasUsed = &value
 	}
-	if slots.BlockAccessListHash.Kind() == 0 {
-	} else {
+	if slots.BlockAccessListHash.Kind() != 0 {
 		value, err := parseValue387(slots.BlockAccessListHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.BlockAccessListHash = &value
 	}
-	if slots.Calls.Kind() == 0 {
-		return out, fmt.Errorf("SimulateBlock: missing required field calls")
-	} else {
+	if slots.Calls.Kind() != 0 {
 		value, err := parseValue401(slots.Calls, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Calls = value
 	}
-	if slots.Difficulty.Kind() == 0 {
-	} else {
+	if slots.Difficulty.Kind() != 0 {
 		value, err := parseValue402(slots.Difficulty, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Difficulty = &value
 	}
-	if slots.ExcessBlobGas.Kind() == 0 {
-	} else {
+	if slots.ExcessBlobGas.Kind() != 0 {
 		value, err := parseValue403(slots.ExcessBlobGas, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ExcessBlobGas = &value
 	}
-	if slots.ExtraData.Kind() == 0 {
-		return out, fmt.Errorf("SimulateBlock: missing required field extraData")
-	} else {
+	if slots.ExtraData.Kind() != 0 {
 		value, err := parseValue404(slots.ExtraData, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ExtraData = value
 	}
-	if slots.GasLimit.Kind() == 0 {
-		return out, fmt.Errorf("SimulateBlock: missing required field gasLimit")
-	} else {
+	if slots.GasLimit.Kind() != 0 {
 		value, err := parseValue405(slots.GasLimit, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasLimit = value
 	}
-	if slots.GasUsed.Kind() == 0 {
-		return out, fmt.Errorf("SimulateBlock: missing required field gasUsed")
-	} else {
+	if slots.GasUsed.Kind() != 0 {
 		value, err := parseValue406(slots.GasUsed, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.GasUsed = value
 	}
-	if slots.Hash.Kind() == 0 {
-		return out, fmt.Errorf("SimulateBlock: missing required field hash")
-	} else {
+	if slots.Hash.Kind() != 0 {
 		value, err := parseValue407(slots.Hash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Hash = value
 	}
-	if slots.LogsBloom.Kind() == 0 {
-		return out, fmt.Errorf("SimulateBlock: missing required field logsBloom")
-	} else {
+	if slots.LogsBloom.Kind() != 0 {
 		value, err := parseValue408(slots.LogsBloom, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.LogsBloom = value
 	}
-	if slots.Miner.Kind() == 0 {
-		return out, fmt.Errorf("SimulateBlock: missing required field miner")
-	} else {
+	if slots.Miner.Kind() != 0 {
 		value, err := parseValue409(slots.Miner, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Miner = value
 	}
-	if slots.MixHash.Kind() == 0 {
-		return out, fmt.Errorf("SimulateBlock: missing required field mixHash")
-	} else {
+	if slots.MixHash.Kind() != 0 {
 		value, err := parseValue410(slots.MixHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.MixHash = value
 	}
-	if slots.Nonce.Kind() == 0 {
-		return out, fmt.Errorf("SimulateBlock: missing required field nonce")
-	} else {
+	if slots.Nonce.Kind() != 0 {
 		value, err := parseValue411(slots.Nonce, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Nonce = value
 	}
-	if slots.Number.Kind() == 0 {
-		return out, fmt.Errorf("SimulateBlock: missing required field number")
-	} else {
+	if slots.Number.Kind() != 0 {
 		value, err := parseValue412(slots.Number, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Number = value
 	}
-	if slots.ParentBeaconBlockRoot.Kind() == 0 {
-	} else {
+	if slots.ParentBeaconBlockRoot.Kind() != 0 {
 		value, err := parseValue413(slots.ParentBeaconBlockRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ParentBeaconBlockRoot = &value
 	}
-	if slots.ParentHash.Kind() == 0 {
-		return out, fmt.Errorf("SimulateBlock: missing required field parentHash")
-	} else {
+	if slots.ParentHash.Kind() != 0 {
 		value, err := parseValue414(slots.ParentHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ParentHash = value
 	}
-	if slots.ReceiptsRoot.Kind() == 0 {
-		return out, fmt.Errorf("SimulateBlock: missing required field receiptsRoot")
-	} else {
+	if slots.ReceiptsRoot.Kind() != 0 {
 		value, err := parseValue415(slots.ReceiptsRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.ReceiptsRoot = value
 	}
-	if slots.RequestsHash.Kind() == 0 {
-	} else {
+	if slots.RequestsHash.Kind() != 0 {
 		value, err := parseValue416(slots.RequestsHash, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.RequestsHash = &value
 	}
-	if slots.Sha3uncles.Kind() == 0 {
-		return out, fmt.Errorf("SimulateBlock: missing required field sha3Uncles")
-	} else {
+	if slots.Sha3uncles.Kind() != 0 {
 		value, err := parseValue417(slots.Sha3uncles, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Sha3uncles = value
 	}
-	if slots.Size.Kind() == 0 {
-		return out, fmt.Errorf("SimulateBlock: missing required field size")
-	} else {
+	if slots.Size.Kind() != 0 {
 		value, err := parseValue418(slots.Size, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Size = value
 	}
-	if slots.SlotNumber.Kind() == 0 {
-	} else {
+	if slots.SlotNumber.Kind() != 0 {
 		value, err := parseValue419(slots.SlotNumber, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.SlotNumber = &value
 	}
-	if slots.StateRoot.Kind() == 0 {
-		return out, fmt.Errorf("SimulateBlock: missing required field stateRoot")
-	} else {
+	if slots.StateRoot.Kind() != 0 {
 		value, err := parseValue420(slots.StateRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.StateRoot = value
 	}
-	if slots.Timestamp.Kind() == 0 {
-		return out, fmt.Errorf("SimulateBlock: missing required field timestamp")
-	} else {
+	if slots.Timestamp.Kind() != 0 {
 		value, err := parseValue421(slots.Timestamp, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Timestamp = value
 	}
-	if slots.Transactions.Kind() == 0 {
-		return out, fmt.Errorf("SimulateBlock: missing required field transactions")
-	} else {
+	if slots.Transactions.Kind() != 0 {
 		value, err := parseBlockTransactions(slots.Transactions, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Transactions = value
 	}
-	if slots.TransactionsRoot.Kind() == 0 {
-		return out, fmt.Errorf("SimulateBlock: missing required field transactionsRoot")
-	} else {
+	if slots.TransactionsRoot.Kind() != 0 {
 		value, err := parseValue422(slots.TransactionsRoot, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.TransactionsRoot = value
 	}
-	if slots.Uncles.Kind() == 0 {
-		return out, fmt.Errorf("SimulateBlock: missing required field uncles")
-	} else {
+	if slots.Uncles.Kind() != 0 {
 		value, err := parseValue424(slots.Uncles, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Uncles = value
 	}
-	if slots.Withdrawals.Kind() == 0 {
-	} else {
+	if slots.Withdrawals.Kind() != 0 {
 		value, err := parseValue425(slots.Withdrawals, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.Withdrawals = &value
 	}
-	if slots.WithdrawalsRoot.Kind() == 0 {
-	} else {
+	if slots.WithdrawalsRoot.Kind() != 0 {
 		value, err := parseValue426(slots.WithdrawalsRoot, keepStrings)
 		if err != nil {
 			return out, err
@@ -10921,24 +10203,21 @@ func parseSyncProgress(input jsonsafe.Value, keepStrings bool) (SyncProgress, er
 	if err != nil {
 		return out, err
 	}
-	if slots.CurrentBlock.Kind() == 0 {
-	} else {
+	if slots.CurrentBlock.Kind() != 0 {
 		value, err := parseValue428(slots.CurrentBlock, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.CurrentBlock = &value
 	}
-	if slots.HighestBlock.Kind() == 0 {
-	} else {
+	if slots.HighestBlock.Kind() != 0 {
 		value, err := parseValue429(slots.HighestBlock, keepStrings)
 		if err != nil {
 			return out, err
 		}
 		out.HighestBlock = &value
 	}
-	if slots.StartingBlock.Kind() == 0 {
-	} else {
+	if slots.StartingBlock.Kind() != 0 {
 		value, err := parseValue430(slots.StartingBlock, keepStrings)
 		if err != nil {
 			return out, err

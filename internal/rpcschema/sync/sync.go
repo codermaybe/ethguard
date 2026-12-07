@@ -24,6 +24,7 @@ import (
 const (
 	specPath            = "internal/rpcschema/spec"
 	responsePath        = "internal/rpcschema/response"
+	typedResponsePath   = "internal/rpcschema/typedresponse"
 	defaultManifestPath = "internal/rpcschema/manifest.json"
 )
 
@@ -34,6 +35,7 @@ var generatedArtifacts = [...]struct{ workspace, artifact string }{
 	{"ethapi/types.audit.json", "types.audit.json"},
 	{responsePath + "/readers.gen.go", "response/readers.gen.go"},
 	{responsePath + "/results.gen.go", "response/results.gen.go"},
+	{typedResponsePath + "/block.gen.go", "typedresponse/block.gen.go"},
 }
 
 type Options struct {
@@ -282,7 +284,7 @@ func prepare(ctx context.Context, options Options, workspace, manifestPath, stag
 	if err := writeFile(filepath.Join(snapshot, defaultManifestPath), manifestRaw); err != nil {
 		return err
 	}
-	if err := runEvidence(ctx, snapshot, stage, report, []string{"go", "run", "./internal/rpcschema/gen", "-source-dir", specPath, "-manifest", defaultManifestPath, "-out", "ethapi/types.gen.go", "-audit-out", "ethapi/types.audit.json", "-response-out", responsePath}); err != nil {
+	if err := runEvidence(ctx, snapshot, stage, report, []string{"go", "run", "./internal/rpcschema/gen", "-source-dir", specPath, "-manifest", defaultManifestPath, "-out", "ethapi/types.gen.go", "-audit-out", "ethapi/types.audit.json", "-response-out", responsePath, "-typed-response-out", typedResponsePath}); err != nil {
 		return err
 	}
 	generated, err := compareGenerated(workspace, snapshot)
@@ -312,7 +314,7 @@ func prepare(ctx context.Context, options Options, workspace, manifestPath, stag
 		return err
 	}
 	if source.Category == "fixture" {
-		if err := runEvidence(ctx, snapshot, stage, report, []string{"go", "build", "./ethapi"}); err != nil {
+		if err := runEvidence(ctx, snapshot, stage, report, []string{"go", "build", "./ethapi", "./" + typedResponsePath}); err != nil {
 			return err
 		}
 		report.Validation = append(report.Validation, Evidence{Command: []string{"go", "test", "./..."}, Status: "not-applicable", Reason: "synthetic fixture cannot be consumed as embedded official runtime source"})

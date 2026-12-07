@@ -69,10 +69,10 @@ func PayloadFromBlockValue(value ethapi.BlockTransaction) (*protocol.Transaction
 	return checked.payload, nil
 }
 
-// AdmitBlockValue binds a checked full-block transaction without encoding or
-// parsing it again. The caller releases the block model after source-local
-// commitment checks; no typed payload enters the cross-source candidate table.
-func AdmitBlockValue(value ethapi.BlockTransaction, head *protocol.Header, index int) (*protocol.Transaction, error) {
+// AdmitBlockConsensusBytes binds a checked full-block transaction and transfers
+// its independently owned signed consensus encoding for source-local trie input.
+// Neither the protocol payload nor the typed model is retained with the bytes.
+func AdmitBlockConsensusBytes(value ethapi.BlockTransaction, head *protocol.Header, index int) ([]byte, error) {
 	query, err := queryFromBlock(value)
 	if err != nil {
 		return nil, err
@@ -94,7 +94,7 @@ func AdmitBlockValue(value ethapi.BlockTransaction, head *protocol.Header, index
 	if !checked.indexPresent || checked.index != fmt.Sprint(index) {
 		return nil, fmt.Errorf("transactionIndex does not match containing block")
 	}
-	return checked.payload, nil
+	return checked.consensus, nil
 }
 
 // queryFromBlock changes only non-null inclusion members to their nullable

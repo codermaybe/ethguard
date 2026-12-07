@@ -339,10 +339,11 @@ func TestOfflineFixtureGeneratesAndCompilesIsolatedVersion(t *testing.T) {
 	vectors.Commit = commit
 	testWriteJSON(t, input.Source, MaterialSource{source, vectors})
 	artifactPaths := map[string]string{
-		"types.gen.go":            "ethapi/types.gen.go",
-		"types.audit.json":        "ethapi/types.audit.json",
-		"response/readers.gen.go": "internal/rpcschema/response/readers.gen.go",
-		"response/results.gen.go": "internal/rpcschema/response/results.gen.go",
+		"types.gen.go":               "ethapi/types.gen.go",
+		"types.audit.json":           "ethapi/types.audit.json",
+		"response/readers.gen.go":    "internal/rpcschema/response/readers.gen.go",
+		"response/results.gen.go":    "internal/rpcschema/response/results.gen.go",
+		"typedresponse/block.gen.go": "internal/rpcschema/typedresponse/block.gen.go",
 	}
 	before := make(map[string][]byte, len(artifactPaths))
 	for name, path := range artifactPaths {
@@ -399,8 +400,8 @@ func TestOfflineFixtureGeneratesAndCompilesIsolatedVersion(t *testing.T) {
 	if audit.FormatVersion != 2 || audit.Version != commit || !reflect.DeepEqual(audit.Source, report.Source) || audit.ManifestSHA256 != report.ManifestSHA256 {
 		t.Fatalf("candidate audit does not identify the fixture inputs: version=%s source=%+v", audit.Version, audit.Source)
 	}
-	if len(audit.ResponseSHA256) != 2 {
-		t.Fatalf("candidate audit must identify both response assets: %+v", audit.ResponseSHA256)
+	if len(audit.ResponseSHA256) != 3 {
+		t.Fatalf("candidate audit must identify response readers, writer and typed bridge: %+v", audit.ResponseSHA256)
 	}
 	for name, path := range artifactPaths {
 		after, err := os.ReadFile(filepath.Join(workspace, path))
@@ -434,6 +435,9 @@ func TestOfflineFixtureGeneratesAndCompilesIsolatedVersion(t *testing.T) {
 			t.Fatal("audit does not identify generated ethapi")
 		}
 		if strings.HasPrefix(name, "response/") && audit.ResponseSHA256[filepath.Base(name)] != hash(candidate) {
+			t.Fatalf("audit does not identify generated %s", name)
+		}
+		if name == "typedresponse/block.gen.go" && audit.ResponseSHA256[name] != hash(candidate) {
 			t.Fatalf("audit does not identify generated %s", name)
 		}
 	}

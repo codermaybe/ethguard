@@ -27414,9 +27414,10 @@
     "txpool_status": "Not selected for the reviewed public model surface; inventory presence does not imply runtime support."
   },
   "runtimeConsumption": "Not inferred by generation; verified by method consumer contract tests",
-  "generatedSHA256": "14713db0c83ef61080205cf0690aac80071afd1198d25da48b37ba02be88e5b3",
+  "generatedSHA256": "e7131bd9d4c5919112d0651d2f26abd86d151b983011c724c6858076314961c1",
   "responseGeneratedSHA256": {
-    "readers.gen.go": "6b0819142c545747e929424a8add53e255a0c65305049fe052dc4f3c65c0571b",
-    "results.gen.go": "8c8f579fc5701007dcedc6bcae81c27c1ea1eb88523bbf21f5ae6f635208f5a4"
+    "readers.gen.go": "21b5d98c51aa8ef414062442ddd75355e5d99899789da8ba733f1a876a588f12",
+    "results.gen.go": "4ff433de55c9a31ecd3f44feedb184974ff2a9c0a237020f76bb273aae7a5871",
+    "typedresponse/block.gen.go": "7a731827d30ca1bd5d050f2750570ae63a097246717767eae41d70fabdc08365"
   }
 }

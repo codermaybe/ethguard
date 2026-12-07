@@ -23,12 +23,21 @@ type Transaction struct {
 	network []byte
 }
 
+// NewTx constructs a transaction with a deep copy of data's mutable backing.
 func NewTx(data TxData) *Transaction {
 	if data == nil {
 		return &Transaction{}
 	}
 	return &Transaction{inner: data.copyData()}
 }
+
+// NewTxOwned consumes data without copying. The caller must exclusively own
+// data and all its mutable backing (including nested slices, pointers and
+// big.Int values), and must not access any of them after this call.
+func NewTxOwned(data TxData) *Transaction {
+	return &Transaction{inner: data}
+}
+
 func (t *Transaction) Type() uint8 {
 	if t == nil || t.inner == nil {
 		return LegacyTxType

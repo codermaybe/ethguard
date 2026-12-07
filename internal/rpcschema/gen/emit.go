@@ -127,14 +127,22 @@ func errorf(message string, args ...jen.Code) *jen.Statement {
 	return jen.Qual("fmt", "Errorf").Call(append([]jen.Code{jen.Lit(message)}, args...)...)
 }
 
-func typeCode(r *ref) *jen.Statement {
+func typeCode(r *ref) *jen.Statement { return qualifiedTypeCode(r, "") }
+
+func qualifiedTypeCode(r *ref, pkg string) *jen.Statement {
 	var code *jen.Statement
 	if r.kind == refArray {
-		code = jen.Index().Add(typeCode(r.elem))
-	} else if r.kind == refScalar {
-		code = jen.Id(r.native)
+		code = jen.Index().Add(qualifiedTypeCode(r.elem, pkg))
 	} else {
-		code = jen.Id(r.typeName)
+		name := r.typeName
+		if r.kind == refScalar {
+			name = r.native
+		}
+		if pkg == "" || name == "bool" || name == "int" {
+			code = jen.Id(name)
+		} else {
+			code = jen.Qual(pkg, name)
+		}
 	}
 	if r.pointer {
 		return jen.Op("*").Add(code)
@@ -244,17 +252,11 @@ func fixedLowerHexPatternDigits(pattern string) int {
 }
 
 func emitValue(f *jen.File, r *ref) {
-	pattern := r.pattern
-	if nativeForPattern(pattern) == r.native {
-		pattern = ""
-	}
-	if pattern != "" {
-		f.Var().Id(r.parser+"Pattern").Op("=").Qual("regexp", "MustCompile").Call(jen.Lit(pattern))
-	}
-	if r.response && !r.pointer && r.kind == refScalar {
-		emitTypedResponseScalar(f, r)
+	if r.response {
+		emitTypedResponseValue(f, r, "")
 		return
 	}
+	emitValuePattern(f, r)
 	f.Func().Id(r.parser).Params(valueParameter(), keepStringsParameter()).Params(typeCode(r), jen.Error()).BlockFunc(func(g *jen.Group) {
 		if r.pointer {
 			g.If(jen.Id("input").Dot("Kind").Call().Op("==").Lit(byte('n'))).Block(jen.Return(jen.Nil(), jen.Nil()))
@@ -369,8 +371,8 @@ func emitObject(f *jen.File, obj *objectModel) {
 			jen.Return(jen.Id("out"), errorf(obj.name+": expected a non-null object")),
 		)
 		if !obj.request {
-			g.List(jen.Id("slots"), jen.Err()).Op(":=").Qual(responsePackage, "Read"+obj.name).Call(jen.Id("input"), jen.False())
-			g.If(jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Id("out"), jen.Err()))
+			emitTypedResponseObject(g, obj, false)
+			return
 		} else {
 			g.Id("members").Op(":=").Make(jen.Map(jen.String()).Qual(safePackage, "Value"))
 			g.Err().Op(":=").Id("input").Dot("Members").Call(jen.Func().Params(jen.Id("name").String(), jen.Id("value").Qual(safePackage, "Value")).Error().Block(jen.Id("members").Index(jen.Id("name")).Op("=").Id("value"), jen.Return(jen.Nil())))
@@ -385,9 +387,6 @@ func emitObject(f *jen.File, obj *objectModel) {
 
 		for _, field := range obj.fields {
 			rawField := jen.Id("members").Index(jen.Lit(field.json))
-			if !obj.request {
-				rawField = jen.Id("slots").Dot(field.goName)
-			}
 			g.If(rawField.Clone().Dot("Kind").Call().Op("==").Lit(0)).BlockFunc(func(missing *jen.Group) {
 				if field.req {
 					missing.Return(jen.Id("out"), errorf(obj.name+": missing required field "+field.json))

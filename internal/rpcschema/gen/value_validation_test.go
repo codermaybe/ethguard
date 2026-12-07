@@ -109,6 +109,23 @@ func TestGeneratedValueValidationPreservesEncodedSemantics(t *testing.T) {
 	runValueGeneratedTests(t, reg, map[string]*ref{"eth_fixture": r}, valueEncodedSemanticsTest, false)
 }
 
+func TestGeneratedValueValidationPatternedRoots(t *testing.T) {
+	reg := newRegistry(rpcschema.Manifest{ValueValidationResults: []string{"eth_patterned", "eth_patternedRows", "eth_nullablePatterned"}}, &genReport{visited: map[string]bool{}})
+	roots := map[string]*ref{}
+	for _, fixture := range []struct{ method, schema string }{
+		{"eth_patterned", `{"type":"string","pattern":"^ok$"}`},
+		{"eth_patternedRows", `{"type":"array","minItems":1,"items":{"type":"string","pattern":"^ok$"}}`},
+		{"eth_nullablePatterned", `{"anyOf":[{"type":"null"},{"type":"string","pattern":"^ok$"}]}`},
+	} {
+		root, err := reg.walk(testSchema(t, fixture.schema), fixture.method+".result")
+		if err != nil {
+			t.Fatal(err)
+		}
+		roots[fixture.method] = root
+	}
+	runValueGeneratedTests(t, reg, roots, patternedRootSemanticsTest, false)
+}
+
 // Compile real generated models together with the unchanged production
 // accesslist preparation code. A disconnected validator can pass synthetic
 // generator tests while the runtime still bypasses a newly added constraint.
@@ -212,7 +229,7 @@ func TestAccessListRequiredMutationChangesValueAndConsumerContract(t *testing.T)
 	runValueGeneratedTests(t, reg, map[string]*ref{"eth_createAccessList": r}, valueRequiredMutationTest, true)
 }
 
-func runValueGeneratedTests(t *testing.T, reg *registry, roots map[string]*ref, tests string, consumer bool) string {
+func runValueGeneratedTests(t *testing.T, reg *registry, roots map[string]*ref, tests string, consumer bool, extraFiles ...map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
 	write := func(path string, raw []byte) {
@@ -228,6 +245,11 @@ func runValueGeneratedTests(t *testing.T, reg *registry, roots map[string]*ref, 
 	write("go.mod", []byte("module github.com/codermaybe/ethguard\n\ngo 1.26.10\n"))
 	write("internal/rpcschema/spec/spec.go", []byte("package spec\nfunc Version() string { return \"value-test\" }\n"))
 	write("ethapi/generated_test.go", []byte(tests))
+	for _, files := range extraFiles {
+		for path, content := range files {
+			write(path, []byte(content))
+		}
+	}
 	copyModelDependencies(t, dir)
 	if consumer {
 		copyInternalSource(t, dir, "ethobject/accesslist/encode.go")
@@ -362,6 +384,41 @@ func TestRequiredValue(t *testing.T) {
  for _,tc:=range []struct{raw string; valid bool}{{"{\"accessList\":[]}",false},{"{\"accessList\":[],\"gasUsed\":\"0x0\"}",true},{"{\"accessList\":[],\"gasUsed\":\"0x01\"}",false}} {
   _,err:=accesslist.Encode(json.RawMessage(tc.raw))
   if (err==nil)!=tc.valid{t.Fatalf("consumer raw=%s err=%v want-valid=%v",tc.raw,err,tc.valid)}
+ }
+}
+`
+
+const patternedRootSemanticsTest = `package ethapi_test
+
+import (
+ "encoding/json"
+ "testing"
+
+ "github.com/codermaybe/ethguard/ethapi"
+)
+
+func TestPatternedRootValuesMatchEncodedSchema(t *testing.T) {
+ for _,value:=range []ethapi.Text{"ok","bad","okay",""}{
+  raw,err:=json.Marshal(value);if err!=nil{t.Fatal(err)}
+  _,parseErr:=ethapi.NewPatternedResult(raw)
+  valueErr:=ethapi.ValidatePatternedResult(value)
+  valid:=value=="ok"
+  if (parseErr==nil)!=valid||(valueErr==nil)!=valid{t.Fatalf("scalar %q: parse=%v value=%v want-valid=%v",value,parseErr,valueErr,valid)}
+ }
+ for _,value:=range [][]ethapi.Text{nil,{}, {"ok"},{"bad"},{"ok","bad"}}{
+  raw,err:=json.Marshal(value);if err!=nil{t.Fatal(err)}
+  _,parseErr:=ethapi.NewPatternedRowsResult(raw)
+  valueErr:=ethapi.ValidatePatternedRowsResult(value)
+  valid:=len(value)==1&&value[0]=="ok"
+  if (parseErr==nil)!=valid||(valueErr==nil)!=valid{t.Fatalf("array %q: parse=%v value=%v want-valid=%v",value,parseErr,valueErr,valid)}
+ }
+ ok,bad:=ethapi.Text("ok"),ethapi.Text("bad")
+ for _,value:=range []*ethapi.Text{nil,&ok,&bad}{
+  raw,err:=json.Marshal(value);if err!=nil{t.Fatal(err)}
+  _,parseErr:=ethapi.NewNullablePatternedResult(raw)
+  valueErr:=ethapi.ValidateNullablePatternedResult(value)
+  valid:=value==nil||*value=="ok"
+  if (parseErr==nil)!=valid||(valueErr==nil)!=valid{t.Fatalf("nullable %s: parse=%v value=%v want-valid=%v",raw,parseErr,valueErr,valid)}
  }
 }
 `

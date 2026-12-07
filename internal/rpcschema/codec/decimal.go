@@ -283,17 +283,4 @@ func sameSignificand(a, b string) bool {
 	}
 }
 
-func IsCanonicalDecimal(text string) bool {
-	if text == "0" {
-		return true
-	}
-	if len(text) == 0 || text[0] < '1' || text[0] > '9' {
-		return false
-	}
-	for i := 1; i < len(text); i++ {
-		if text[i] < '0' || text[i] > '9' {
-			return false
-		}
-	}
-	return true
-}
+func IsCanonicalDecimal(text string) bool { return isCanonicalDecimal(text) }

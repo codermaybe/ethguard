@@ -52,34 +52,38 @@ func DeclaredHash(tx *ethapi.Transaction) (ethapi.Hash, error) {
 // checks. Failures retain the response-error classification; caller-input
 // boundaries must re-attribute them to ErrInvalidRequest.
 func PayloadFromValue(checked ethapi.Transaction) (*protocol.Transaction, error) {
+	tx, _, err := payloadFromValue(checked)
+	return tx, err
+}
+
+// payloadFromValue owns the signed consensus encoding used to check the declared
+// hash. Callers that also need a trie value can consume it without re-encoding;
+// PayloadFromValue releases it instead of retaining it on the returned payload.
+func payloadFromValue(checked ethapi.Transaction) (*protocol.Transaction, []byte, error) {
 	declared, err := DeclaredHash(&checked)
 	if err != nil {
-		return nil, fmt.Errorf("%w: transaction payload: %w", rpc.ErrMalformedResponse, err)
+		return nil, nil, fmt.Errorf("%w: transaction payload: %w", rpc.ErrMalformedResponse, err)
 	}
 	tx, err := fromrpc.Transaction(checked)
 	if err != nil {
-		return nil, fmt.Errorf("%w: transaction payload: %w", rpc.ErrMalformedResponse, err)
+		return nil, nil, fmt.Errorf("%w: transaction payload: %w", rpc.ErrMalformedResponse, err)
 	}
 	if !querySignaturePresent(tx) {
-		return nil, fmt.Errorf("%w: transaction without signature", rpc.ErrMalformedResponse)
+		return nil, nil, fmt.Errorf("%w: transaction without signature", rpc.ErrMalformedResponse)
 	}
-	computed, matches := matchPayloadHash(tx, protocol.HexToHash(string(declared)))
-	if !matches {
-		return nil, fmt.Errorf("%w: wire hash %s disagrees with computed transaction hash %s",
+	consensus, err := tx.ConsensusBytes()
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: transaction payload: %w", rpc.ErrMalformedResponse, err)
+	}
+	computed := protocol.Keccak(consensus)
+	if computed != protocol.HexToHash(string(declared)) {
+		return nil, nil, fmt.Errorf("%w: wire hash %s disagrees with computed transaction hash %s",
 			rpc.ErrMalformedResponse, declared, computed)
 	}
-	return tx, nil
+	return tx, consensus, nil
 }
 
 func querySignaturePresent(tx *protocol.Transaction) bool {
 	_, r, s := tx.RawSignatureValues()
 	return r != nil && s != nil && r.Sign() != 0 && s.Sign() != 0
-}
-
-// matchPayloadHash consumes a declaration whose representation grammar has
-// already been checked by the entry's constructor or exact-key wire gate.
-// Returning the computed identity keeps diagnostics from hashing it again.
-func matchPayloadHash(tx *protocol.Transaction, declared protocol.Hash) (protocol.Hash, bool) {
-	computed := tx.Hash()
-	return computed, declared == computed
 }

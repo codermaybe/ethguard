@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -309,9 +310,19 @@ func TestBlobWrappersIdentityAndVersions(t *testing.T) {
 		if e != nil || !bytes.Equal(raw, b) {
 			t.Fatal("network wrapper not retained")
 		}
+		b[0] ^= 0xff
+		again, e := decoded.MarshalBinary()
+		if e != nil || !bytes.Equal(raw, again) {
+			t.Fatal("network encoding mutation changed retained wrapper")
+		}
 		b, e = decoded.ConsensusBytes()
 		if e != nil || !bytes.Equal(consensus, b) || decoded.Hash() != tx.Hash() || decoded.SigningHash() != tx.SigningHash() {
 			t.Fatal("sidecar affected identity")
+		}
+		b[0] ^= 0xff
+		again, e = decoded.ConsensusBytes()
+		if e != nil || !bytes.Equal(consensus, again) || decoded.Hash() != tx.Hash() || decoded.SigningHash() != tx.SigningHash() {
+			t.Fatal("consensus encoding mutation changed blob identity")
 		}
 	}
 	for _, version := range []uint64{0, 2, 255, 256} {
@@ -345,5 +356,56 @@ func TestTransactionOwnershipAndAtomicDecode(t *testing.T) {
 	}
 	if tx.Hash() != before {
 		t.Fatal("failed decode mutated transaction")
+	}
+}
+
+func TestNewTxOwnsMutablePayloads(t *testing.T) {
+	word := big.NewInt(3)
+	to := Address{1}
+	data := []byte{1, 2}
+	access := AccessList{{Address: to, StorageKeys: []Hash{{2}}}}
+	hashes := []Hash{{1}}
+	auths := []SetCodeAuthorization{{ChainID: word, Address: to, Nonce: 1, R: word, S: word}}
+	payloads := []TxData{
+		&LegacyTx{GasPrice: word, To: &to, Value: word, Data: data, V: word, R: word, S: word},
+		&AccessListTx{ChainID: word, GasPrice: word, To: &to, Value: word, Data: data, AccessList: access, V: word, R: word, S: word},
+		&DynamicFeeTx{ChainID: word, GasTipCap: word, GasFeeCap: word, To: &to, Value: word, Data: data, AccessList: access, V: word, R: word, S: word},
+		&BlobTx{ChainID: word, GasTipCap: word, GasFeeCap: word, To: to, Value: word, Data: data, AccessList: access, BlobFeeCap: word, BlobHashes: hashes, V: word, R: word, S: word},
+		&SetCodeTx{ChainID: word, GasTipCap: word, GasFeeCap: word, To: to, Value: word, Data: data, AccessList: access, AuthList: auths, V: word, R: word, S: word},
+	}
+	type snapshot struct {
+		tx            *Transaction
+		encoded       []byte
+		hash, signing Hash
+	}
+	snapshots := make([]snapshot, len(payloads))
+	for i, payload := range payloads {
+		tx := NewTx(payload)
+		encoded, err := tx.ConsensusBytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapshots[i] = snapshot{tx, encoded, tx.Hash(), tx.SigningHash()}
+	}
+	word.SetInt64(99)
+	to[0]++
+	data[0]++
+	access[0].Address[0]++
+	access[0].StorageKeys[0][0]++
+	access[0].StorageKeys = nil
+	hashes[0][0]++
+	auths[0].Address[0]++
+	auths[0].Nonce++
+	auths[0].V++
+	for _, snapshot := range snapshots {
+		t.Run(fmt.Sprintf("type-%d", snapshot.tx.Type()), func(t *testing.T) {
+			encoded, err := snapshot.tx.ConsensusBytes()
+			if err != nil || !bytes.Equal(encoded, snapshot.encoded) {
+				t.Fatalf("NewTx retained mutable payload backing: %x %v", encoded, err)
+			}
+			if snapshot.tx.Hash() != snapshot.hash || snapshot.tx.SigningHash() != snapshot.signing {
+				t.Fatal("input mutation changed transaction identity")
+			}
+		})
 	}
 }

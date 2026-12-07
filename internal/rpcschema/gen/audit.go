@@ -93,7 +93,11 @@ func writeGenerationAudit(bundle rpcschema.Bundle, reg *registry, roots map[stri
 		if err != nil {
 			return err
 		}
-		audit.ResponseSHA256[filepath.Base(path)] = fmt.Sprintf("%x", sha256.Sum256(generated))
+		name := filepath.Base(path)
+		if name == "block.gen.go" {
+			name = "typedresponse/" + name
+		}
+		audit.ResponseSHA256[name] = fmt.Sprintf("%x", sha256.Sum256(generated))
 	}
 	raw, err = json.MarshalIndent(audit, "", "  ")
 	if err != nil {

@@ -16,6 +16,12 @@ func emitResponseResults(p *responsePlan, version, path string) error {
 		emitResponseProjector(f, p, r)
 		emitResponseUnknownWalker(f, p, r)
 	}
+	for _, r := range p.canonicalRefs() {
+		emitResponseWriter(f, p, r, true)
+		if !r.pointer && (r.typeName == "Block" || r.typeName == "BlockTransaction") {
+			emitCanonicalEntry(f, "Canonical"+r.typeName, r)
+		}
+	}
 	for _, r := range p.refs {
 		if !r.pointer && (r.kind == refObject || r.kind == refUnion || r.kind == refMap) {
 			emitProjectEntry(f, "Project"+r.typeName, r)
@@ -76,7 +82,9 @@ func unknownVisitor() *jen.Statement {
 func emitProjectionBuffer(f *jen.File) {
 	f.Type().Id("projectionBuffer").Struct(jen.Id("size").Int(), jen.Id("bytes").Index().Byte())
 	f.Func().Params(jen.Id("p").Op("*").Id("projectionBuffer")).Id("append").Params(jen.Id("raw").Index().Byte()).Error().Block(
-		jen.If(jen.Id("p").Dot("bytes").Op("!=").Nil()).Block(jen.Id("p").Dot("bytes").Op("=").Append(jen.Id("p").Dot("bytes"), jen.Id("raw").Op("...")), jen.Return(jen.Nil())),
+		jen.If(jen.Id("p").Dot("bytes").Op("!=").Nil()).Block(
+			jen.If(jen.Len(jen.Id("raw")).Op(">").Int().Call(jen.Op("^").Uint().Call(jen.Lit(0)).Op(">>").Lit(1)).Op("-").Len(jen.Id("p").Dot("bytes"))).Block(jen.Return(errorf("official projection length overflows int"))),
+			jen.Id("p").Dot("bytes").Op("=").Append(jen.Id("p").Dot("bytes"), jen.Id("raw").Op("...")), jen.Return(jen.Nil())),
 		jen.If(jen.Len(jen.Id("raw")).Op(">").Int().Call(jen.Op("^").Uint().Call(jen.Lit(0)).Op(">>").Lit(1)).Op("-").Id("p").Dot("size")).Block(jen.Return(errorf("official projection length overflows int"))),
 		jen.Id("p").Dot("size").Op("+=").Len(jen.Id("raw")), jen.Return(jen.Nil()),
 	)
@@ -104,15 +112,36 @@ func emitAppend(g *jen.Group, value jen.Code) {
 func emitLiteral(g *jen.Group, value string) { emitAppend(g, jen.Index().Byte().Call(jen.Lit(value))) }
 
 func emitResponseProjector(f *jen.File, p *responsePlan, r *ref) {
-	f.Func().Id(responseName(r, "project")).Params(valueParameter(), jen.Id("out").Op("*").Id("projectionBuffer")).Error().BlockFunc(func(g *jen.Group) {
+	emitResponseWriter(f, p, r, false)
+}
+
+func emitResponseWriter(f *jen.File, p *responsePlan, r *ref, canonical bool) {
+	prefix := "project"
+	params := []jen.Code{valueParameter(), jen.Id("out").Op("*").Id("projectionBuffer")}
+	if canonical {
+		prefix = "canonical"
+		params = append(params, keepStringsParameter())
+	}
+	call := func(child *ref, input, keep jen.Code) *jen.Statement {
+		args := []jen.Code{input, jen.Id("out")}
+		if canonical {
+			args = append(args, keep)
+		}
+		return jen.Id(responseName(child, prefix)).Call(args...)
+	}
+	f.Func().Id(responseName(r, prefix)).Params(params...).Error().BlockFunc(func(g *jen.Group) {
 		if r.pointer {
 			g.If(jen.Id("input").Dot("Kind").Call().Op("==").Lit(byte('n'))).Block(jen.Return(jen.Id("out").Dot("append").Call(jen.Id("input").Dot("Raw").Call())))
-			g.Return(jen.Id(responseName(r.inner, "project")).Call(jen.Id("input"), jen.Id("out")))
+			g.Return(call(r.inner, jen.Id("input"), jen.Id("keepStrings")))
 			return
 		}
 		switch r.kind {
 		case refScalar:
-			g.Return(jen.Id("out").Dot("append").Call(jen.Id("input").Dot("Raw").Call()))
+			if canonical {
+				emitCanonicalScalar(g, r)
+			} else {
+				g.Return(jen.Id("out").Dot("append").Call(jen.Id("input").Dot("Raw").Call()))
+			}
 		case refObject:
 			g.List(jen.Id("slots"), jen.Err()).Op(":=").Id("Read"+r.typeName).Call(jen.Id("input"), jen.True())
 			g.If(jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Err()))
@@ -123,6 +152,9 @@ func emitResponseProjector(f *jen.File, p *responsePlan, r *ref) {
 			}
 			for i, field := range fields {
 				key, _ := json.Marshal(field.json)
+				if canonical {
+					key = canonicalFieldKey(field.json)
+				}
 				g.If(jen.Id("slots").Dot(field.goName).Dot("Kind").Call().Op("!=").Lit(0)).BlockFunc(func(child *jen.Group) {
 					if i > 0 {
 						child.If(jen.Op("!").Id("first")).BlockFunc(func(comma *jen.Group) { emitLiteral(comma, ",") })
@@ -131,7 +163,7 @@ func emitResponseProjector(f *jen.File, p *responsePlan, r *ref) {
 						child.Id("first").Op("=").False()
 					}
 					emitLiteral(child, string(key)+":")
-					child.If(jen.Err().Op(":=").Id(responseName(field.ref, "project")).Call(jen.Id("slots").Dot(field.goName), jen.Id("out")), jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Err()))
+					child.If(jen.Err().Op(":=").Add(call(field.ref, jen.Id("slots").Dot(field.goName), jen.Id("keepStrings"))), jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Err()))
 				})
 			}
 			g.Return(jen.Id("out").Dot("append").Call(jen.Index().Byte().Call(jen.Lit("}"))))
@@ -143,7 +175,11 @@ func emitResponseProjector(f *jen.File, p *responsePlan, r *ref) {
 					s.Case(jen.Lit(-1)).Block(jen.Return(jen.Id("out").Dot("append").Call(jen.Id("input").Dot("Raw").Call())))
 				}
 				for i, b := range p.unions[r.typeName].branches {
-					s.Case(jen.Lit(i)).Block(jen.Return(jen.Id(responseName(b.ref, "project")).Call(jen.Id("input"), jen.Id("out"))))
+					keep := jen.Id("keepStrings")
+					if canonical {
+						keep = responseUnionKeep(p.unions[r.typeName])
+					}
+					s.Case(jen.Lit(i)).Block(jen.Return(call(b.ref, jen.Id("input"), keep)))
 				}
 			})
 			g.Return(errorf("invalid selected response branch"))
@@ -151,11 +187,15 @@ func emitResponseProjector(f *jen.File, p *responsePlan, r *ref) {
 			emitLiteral(g, "[")
 			g.Err().Op(":=").Id("input").Dot("Elements").Call(jen.Func().Params(jen.Id("index").Int(), jen.Id("child").Qual(safePackage, "Value")).Error().BlockFunc(func(e *jen.Group) {
 				e.If(jen.Id("index").Op("!=").Lit(0)).BlockFunc(func(c *jen.Group) { emitLiteral(c, ",") })
-				e.Return(jen.Id(responseName(r.elem, "project")).Call(jen.Id("child"), jen.Id("out")))
+				e.Return(call(r.elem, jen.Id("child"), jen.Id("keepStrings")))
 			}))
 			g.If(jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Err()))
 			g.Return(jen.Id("out").Dot("append").Call(jen.Index().Byte().Call(jen.Lit("]"))))
 		case refMap:
+			if canonical {
+				emitCanonicalMap(g, p.maps[r.typeName], call)
+				break
+			}
 			emitLiteral(g, "{")
 			g.Id("first").Op(":=").True()
 			g.Err().Op(":=").Id("input").Dot("Members").Call(jen.Func().Params(jen.Id("name").String(), jen.Id("child").Qual(safePackage, "Value")).Error().BlockFunc(func(e *jen.Group) {
@@ -165,7 +205,7 @@ func emitResponseProjector(f *jen.File, p *responsePlan, r *ref) {
 				e.If(jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Err()))
 				emitAppend(e, jen.Id("key"))
 				emitLiteral(e, ":")
-				e.Return(jen.Id(responseName(p.maps[r.typeName].elem, "project")).Call(jen.Id("child"), jen.Id("out")))
+				e.Return(call(p.maps[r.typeName].elem, jen.Id("child"), jen.Id("keepStrings")))
 			}))
 			g.If(jen.Err().Op("!=").Nil()).Block(jen.Return(jen.Err()))
 			g.Return(jen.Id("out").Dot("append").Call(jen.Index().Byte().Call(jen.Lit("}"))))

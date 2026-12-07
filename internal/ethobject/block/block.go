@@ -14,6 +14,8 @@ import (
 	"github.com/codermaybe/ethguard/internal/protocol"
 	"github.com/codermaybe/ethguard/internal/protocol/fromrpc"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
+	"github.com/codermaybe/ethguard/internal/rpcschema/response"
+	"github.com/codermaybe/ethguard/internal/rpcschema/typedresponse"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -36,8 +38,8 @@ type blockWire struct {
 // FullBlock retains the complete canonical value and same-source uncle
 // evidence produced by full-block admission. Its bytes are owned privately;
 // methods reuse both products while content delivery requests a transaction view.
-// The transaction view decodes the canonical Block representation after the
-// source-local typed model used for trie verification has been released.
+// The transaction view decodes the canonical Block representation independently
+// of the per-transaction models used and released during admission.
 type FullBlock struct {
 	canonical json.RawMessage
 	uncles    json.RawMessage
@@ -58,6 +60,17 @@ func (b *FullBlock) UncleEvidence() json.RawMessage {
 	out := make(json.RawMessage, len(b.uncles))
 	copy(out, b.uncles)
 	return out
+}
+
+// TakeCanonical transfers the canonical value and same-source uncle evidence.
+// It consumes both private buffers: subsequent getters return empty values.
+// The caller exclusively owns the returned bytes and must not use aliases
+// after transferring them to another owner. Copying getters remain available
+// to consumers, including subscription delivery, that do not consume the block.
+func (b *FullBlock) TakeCanonical() (json.RawMessage, json.RawMessage) {
+	canonical, evidence := b.canonical, b.uncles
+	b.canonical, b.uncles = nil, nil
+	return canonical, evidence
 }
 
 // Transactions parses the checked canonical Block's private payload view.
@@ -110,15 +123,17 @@ func AdmitBlockChecked(ctx context.Context, req rpc.Request, view jsonsafe.Value
 	}); err != nil {
 		return nil, malformed("block shape", err)
 	}
-	value, err := prepareBlockChecked(view)
+	canonicalBlock, err := response.CanonicalBlock(view)
 	if err != nil {
 		return nil, malformed("block shape", err)
 	}
-	canonicalBlock, err := codec.MarshalNoEscape(value)
+	// ReadBlock checks required fields, so collect these slots only after the
+	// complete shape check has preserved header-before-body failure ordering.
+	fields, err := response.ReadBlock(view, true)
 	if err != nil {
-		return nil, malformed("block encoding", err)
+		return nil, malformed("block shape", err)
 	}
-	body, err := bodyFromValue(value)
+	body, err := bodyFromFields(fields)
 	if err != nil {
 		return nil, malformed("block body", err)
 	}
@@ -135,20 +150,34 @@ func AdmitBlockChecked(ctx context.Context, req rpc.Request, view jsonsafe.Value
 		return nil, err
 	}
 
-	txs := make(protocol.Transactions, 0)
-	if hashes := value.Transactions.TransactionHashes; hashes != nil && len(*hashes) != 0 {
-		return nil, malformed("transactions are hash-only", nil)
+	// Complete shape validation above includes every transaction before any
+	// protocol check. Retain only signed encodings, not a block-wide typed model.
+	count, err := fields.Transactions.ArrayLen()
+	if err != nil {
+		return nil, malformed("block shape", err)
 	}
-	if rows := value.Transactions.FullTransactions; rows != nil {
-		for i, item := range *rows {
-			tx, err := transaction.AdmitBlockValue(item, head, i)
-			if err != nil {
-				return nil, malformed(fmt.Sprintf("transaction %d", i), err)
-			}
-			txs = append(txs, tx)
+	var consensus [][]byte
+	if err := fields.Transactions.Elements(func(i int, item jsonsafe.Value) error {
+		if item.Kind() == '"' {
+			return malformed("transactions are hash-only", nil)
 		}
+		if consensus == nil {
+			consensus = make([][]byte, count)
+		}
+		value, err := typedresponse.ReadBlockTransaction(item)
+		if err != nil {
+			return malformed("block shape", err)
+		}
+		encoded, err := transaction.AdmitBlockConsensusBytes(value, head, i)
+		if err != nil {
+			return malformed(fmt.Sprintf("transaction %d", i), err)
+		}
+		consensus[i] = encoded
+		return nil
+	}); err != nil {
+		return nil, err
 	}
-	if got, err := protocol.TransactionRoot(txs); err != nil || got != head.TxHash {
+	if protocol.OrderedRoot(consensus) != head.TxHash {
 		return nil, malformed("transactions root mismatch", nil)
 	}
 
@@ -256,21 +285,49 @@ func AdmitBlockChecked(ctx context.Context, req rpc.Request, view jsonsafe.Value
 	return &FullBlock{canonical: canonicalBlock, uncles: uncleEvidence}, nil
 }
 
-// bodyFromValue reuses the official model for the native commitment inputs.
-func bodyFromValue(value ethapi.Block) (blockWire, error) {
-	hash := protocol.HexToHash(string(value.Hash))
-	body := blockWire{Hash: &hash, UncleHashes: make([]protocol.Hash, len(value.Uncles))}
-	for i, item := range value.Uncles {
-		body.UncleHashes[i] = protocol.HexToHash(string(item))
+// bodyFromFields materializes only the small inputs required for commitments.
+// Full shape validation has already completed; each constructor still retains
+// its own safety gate and legal JSON string normalization.
+func bodyFromFields(fields response.BlockFields) (blockWire, error) {
+	value, err := ethapi.NewHash(fields.Hash.Raw())
+	if err != nil {
+		return blockWire{}, err
 	}
-	if value.Withdrawals != nil {
-		body.Withdrawals = make([]*protocol.Withdrawal, len(*value.Withdrawals))
-		for i, item := range *value.Withdrawals {
-			var err error
-			body.Withdrawals[i], err = fromrpc.Withdrawal(item)
+	hash := protocol.HexToHash(string(value))
+	count, err := fields.Uncles.ArrayLen()
+	if err != nil {
+		return blockWire{}, err
+	}
+	body := blockWire{Hash: &hash, UncleHashes: make([]protocol.Hash, count)}
+	if err := fields.Uncles.Elements(func(i int, item jsonsafe.Value) error {
+		value, err := ethapi.NewHash(item.Raw())
+		if err != nil {
+			return err
+		}
+		body.UncleHashes[i] = protocol.HexToHash(string(value))
+		return nil
+	}); err != nil {
+		return blockWire{}, err
+	}
+	if fields.Withdrawals.Kind() != 0 && fields.Withdrawals.Kind() != 'n' {
+		count, err := fields.Withdrawals.ArrayLen()
+		if err != nil {
+			return blockWire{}, err
+		}
+		body.Withdrawals = make([]*protocol.Withdrawal, count)
+		if err := fields.Withdrawals.Elements(func(i int, item jsonsafe.Value) error {
+			projected, err := response.ProjectWithdrawal(item)
 			if err != nil {
-				return blockWire{}, err
+				return err
 			}
+			value, err := ethapi.NewWithdrawal(projected)
+			if err != nil {
+				return err
+			}
+			body.Withdrawals[i], err = fromrpc.Withdrawal(value)
+			return err
+		}); err != nil {
+			return blockWire{}, err
 		}
 	}
 	return body, nil

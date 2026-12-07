@@ -22,8 +22,9 @@ echo "==> checking generated public types"
 generated_types="$(mktemp)"
 generated_audit="$(mktemp)"
 generated_response="$(mktemp -d)"
-trap 'rm -f "$generated_types" "$generated_audit"; rm -rf "$generated_response"' EXIT
-go run ./internal/rpcschema/gen -out "$generated_types" -audit-out "$generated_audit" -response-out "$generated_response"
+generated_typed_response="$(mktemp -d)"
+trap 'rm -f "$generated_types" "$generated_audit"; rm -rf "$generated_response" "$generated_typed_response"' EXIT
+go run ./internal/rpcschema/gen -out "$generated_types" -audit-out "$generated_audit" -response-out "$generated_response" -typed-response-out "$generated_typed_response"
 if ! cmp -s "$generated_types" ethapi/types.gen.go; then
     echo "ethapi/types.gen.go is stale; run go generate ./ethapi" >&2
     diff -u ethapi/types.gen.go "$generated_types" || true
@@ -41,6 +42,11 @@ for response_file in readers.gen.go results.gen.go; do
         exit 1
     fi
 done
+if ! cmp -s "$generated_typed_response/block.gen.go" internal/rpcschema/typedresponse/block.gen.go; then
+    echo "internal/rpcschema/typedresponse/block.gen.go is stale; run go generate ./ethapi" >&2
+    diff -u internal/rpcschema/typedresponse/block.gen.go "$generated_typed_response/block.gen.go" || true
+    exit 1
+fi
 
 echo "==> checking generated protocol and extraction rules"
 python3 internal/protocol/gen/generate.py --check

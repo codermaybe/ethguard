@@ -34,64 +34,28 @@ const (
 	DecimalStringPattern = `^(0|[1-9][0-9]*)$`
 )
 
-func IsCanonicalQuantity(text string) bool {
-	if len(text) < 3 {
-		return false
-	}
-	if text[2] == '0' && len(text) != 3 {
-		return false
-	}
-	return IsLowerFixedHex(text, len(text)-2)
-}
+func IsCanonicalQuantity(text string) bool { return isCanonicalQuantity(text) }
 
 func IsCanonicalQuantity64(text string) bool {
-	return len(text) <= 18 && IsCanonicalQuantity(text)
+	return len(text) <= 18 && isCanonicalQuantity(text)
 }
 
 func IsCanonicalQuantity256(text string) bool {
-	return len(text) <= 66 && IsCanonicalQuantity(text)
+	return len(text) <= 66 && isCanonicalQuantity(text)
 }
 
-func IsWholeByteData(text string) bool {
-	return len(text)%2 == 0 && IsLowerFixedHex(text, len(text)-2)
-}
+func IsWholeByteData(text string) bool { return isWholeByteData(text) }
 
-func IsAddress(text string) bool {
-	if len(text) != 42 || text[0] != '0' || text[1] != 'x' {
-		return false
-	}
-	for i := 2; i < len(text); i++ {
-		c := text[i]
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
-			return false
-		}
-	}
-	return true
-}
+func IsAddress(text string) bool { return isAddress(text) }
 
-func IsHexByte(text string) bool {
-	return (len(text) == 3 || len(text) == 4) && IsLowerFixedHex(text, len(text)-2)
-}
+func IsHexByte(text string) bool { return isHexByte(text) }
 
-func IsStorageKey(text string) bool {
-	return len(text) <= 66 && IsLowerFixedHex(text, len(text)-2)
-}
+func IsStorageKey(text string) bool { return isStorageKey(text) }
 
 // IsLowerFixedHex reports whether text is exactly a lowercase "0x" prefix
 // followed by hexDigits ASCII digits from 0-9 or a-f. It checks an already
 // decoded string and does not parse JSON or normalize its spelling.
-func IsLowerFixedHex(text string, hexDigits int) bool {
-	if hexDigits < 0 || len(text) < 2 || len(text)-2 != hexDigits || text[0] != '0' || text[1] != 'x' {
-		return false
-	}
-	for i := 2; i < len(text); i++ {
-		c := text[i]
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
-			return false
-		}
-	}
-	return true
-}
+func IsLowerFixedHex(text string, hexDigits int) bool { return isLowerFixedHex(text, hexDigits) }
 
 func foldWireHexText(value string) string {
 	if len(value) >= 2 && strings.EqualFold(value[:2], "0x") {

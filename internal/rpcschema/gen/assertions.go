@@ -6,6 +6,14 @@ import (
 	"github.com/dave/jennifer/jen"
 )
 
+// emitValuePattern declares the package-local helper referenced by the shared
+// assertions when a scalar's constraints are stricter than its native type.
+func emitValuePattern(f *jen.File, r *ref) {
+	if r.pattern != "" && nativeForPattern(r.pattern) != r.native {
+		f.Var().Id(r.parser+"Pattern").Op("=").Qual("regexp", "MustCompile").Call(jen.Lit(r.pattern))
+	}
+}
+
 // Both JSON parsing and explicit value validation compile these assertions
 // from the same ref. Only their error return signatures differ. The local
 // value is named out in each generated context. String assertions receive its

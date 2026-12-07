@@ -112,6 +112,7 @@ func (c Candidate) Pending() bool {
 type validatedContext struct {
 	hash         protocol.Hash
 	payload      *protocol.Transaction
+	consensus    []byte
 	blockHash    *protocol.Hash
 	index        string
 	indexPresent bool
@@ -128,7 +129,7 @@ func validateValue(value *ethapi.Transaction) (validatedContext, error) {
 	if value == nil {
 		return validatedContext{}, fmt.Errorf("transaction: absent payload")
 	}
-	tx, err := PayloadFromValue(*value)
+	tx, consensus, err := payloadFromValue(*value)
 	if err != nil {
 		return validatedContext{}, err
 	}
@@ -154,7 +155,7 @@ func validateValue(value *ethapi.Transaction) (validatedContext, error) {
 			return validatedContext{}, err
 		}
 	}
-	return validatedContext{hash: protocol.HexToHash(string(wire.hash)), payload: tx,
+	return validatedContext{hash: protocol.HexToHash(string(wire.hash)), payload: tx, consensus: consensus,
 		blockHash: blockHash, index: index, indexPresent: wire.index != nil}, nil
 }
 

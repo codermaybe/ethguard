@@ -1,7 +1,7 @@
 # 官方来源与类型生成合同
 
 
-维护日期：2026-12-06。具体响应形态迁移已完成实现与本地验收，四份生成资产逐字节新鲜度、隔离候选编译及audit摘要检查通过；业务合同见 [官方响应与未知字段](response-aggregation.md)，门禁及范围见[本轮验收报告](../benchmarks/response-aggregation-2026-12-06/README.md)。本文件拥有来源、Manifest、Overlay、通用编译、审计和隔离升级的工程合同。SDK 用户保证与示例集中在 [ethapi/README.md](../../ethapi/README.md)；方法绑定、密码学承诺及多源裁决仍由各自合同定义。完整生成与真实消费的测试证据分别验收，不能由公开类型已存在推导所有消费者已迁移。
+维护日期：2026-12-07。2026-12-06 的具体响应形态迁移及四资产历史验收见[原验收报告](../benchmarks/response-aggregation-2026-12-06/README.md)；完整 Block 试点新增同 IR 的 typedresponse 第五资产，同次生成、audit、隔离候选及五资产新鲜度已接通并通过定向验收，见[当前验收](../benchmarks/schema-gen-response-pipeline-2026-12-07/README.md)。本文件拥有来源、Manifest、Overlay、通用编译、审计和隔离升级的工程合同；业务语义仍归[官方响应与未知字段](response-aggregation.md)。SDK 用户保证与示例集中在 [ethapi/README.md](../../ethapi/README.md)。
 
 ## 来源、契约与单向依赖
 
@@ -30,7 +30,7 @@ Manifest 同时驱动提取和编译，是二者共用的构建输入。`rpcsche
 
 四种状态分开证明：上游存在由完整 inventory 证明；已收录由提取物与 Manifest 证明；已生成由编译产物和 audit 证明；运行时已消费由下游实际方法、对象及 typed 入口行为测试证明。Header 模型和尚未实现的方法可以处于不同状态，不能以强行集合全等掩盖合法差异。
 
-运行期对象与方法消费 `ethapi` 和 `internal/rpcschema/response`；`ethapi` 的私有响应 parser 复用 `response` 的固定槽 reader 和完整 union selector。`response` 只依赖 `jsonsafe`、`rpcschema/codec` 和标准库，不反向依赖 `ethapi`。`rpcschema/gen` 不导入 methods、执行引擎或客户端。生产投影与未知字段提取不加载 schema bundle，也不维护全分支字段并集；生成物不承担投票、信任判断或业务绑定。
+运行期对象与方法消费 `ethapi`、`internal/rpcschema/response`，完整 block 试点还消费生成的 `internal/rpcschema/typedresponse`。ethapi 私有 parser 复用 response 固定槽 reader 与完整 union selector；response 只依赖 jsonsafe、codec 和标准库，不反向依赖 ethapi。typedresponse 单向依赖 ethapi／response，用同一 IR、typed emitter 与表示 policy 从安全 Value 构造局部公开模型，不能手写另一份字段规则。rpcschema/gen 不导入 methods、执行引擎或客户端。生产投影与未知字段提取不加载 schema bundle，生成物不承担投票、来源信任或业务绑定。
 
 ## 唯一 Manifest 与忠实编译
 
@@ -55,9 +55,9 @@ Manifest 的未知字段、重复条目、路径丢失／子分支漂移、未�
 
 `internal/rpcschema/gen` 是唯一离线编译器，`go generate ./ethapi` 与新鲜度门使用同一入口。它使用有序 schema 模型及 Jennifer 结构化输出，保留 required、nullable、组合、对象开放性、精确数值和所有已支持约束。不支持或无法忠实表达的约束直接报错，不能降级为宽松 Go 类型，也不能标记“由运行时保证”后放行。已删除 methods.list、requestRoots 硬编码切片和编译器内手写命名／别名／字段序表。
 
-`ethapi/types.gen.go`、`types.audit.json` 及 `internal/rpcschema/response/{readers,results}.gen.go` 都是可再生产物，不是修正入口。同一次编译先准备全部产物，再发布；输出路径不能相互重叠。普通生成离线运行；同一输入应得到字节一致的 Go 和 audit。来源、Overlay 或 Manifest 变化后都必须重生成并执行独立行为验证。
+`ethapi/types.gen.go`、`types.audit.json`、`internal/rpcschema/response/{readers,results}.gen.go` 与 `internal/rpcschema/typedresponse/block.gen.go` 是同次生成的五份产物，不是手工修正入口。同一次编译先准备全部产物再发布，输出路径不能相互重叠。普通生成离线且确定；来源、Overlay 或 Manifest 变化后必须重生成并执行独立行为验证。显式 `-typed-response-out` 指定第五资产目录；`go generate ./ethapi`、CI、release 与 specsync 使用相同入口。
 
-`response/readers.gen.go` 提供精确字段槽、标量检查、完整 validator 和分支选择；`results.gen.go` 提供 `ValidateResult`、`ProjectResult`、命名模型投影、`WalkUnknown` 和官方路径前缀界。投影先验证、计量，再分配独立 JSON；叶值保留原拼写。`WalkUnknown` 的前提是同一不可变输入已通过官方形态验证，遇到首个未知 key 就交付借用的完整 value，不递归解释其中内容。生成期无法给出固定官方路径前缀界的结果字典明确拒绝；请求字典继续保留既有能力。
+response readers 提供精确字段槽、标量检查、完整 validator 与分支选择；精确 pattern 的无转义严格标量可在借用字节上检查，合法转义及非匹配模式保持原有解码语义。results 提供 ValidateResult、保留叶值原拼写的 Project、WalkUnknown、路径界，以及与既有 typed 编码逐字节等价的 CanonicalBlock 写出。typedresponse 的 ReadBlockTransaction 直接消费安全子 Value，构造时仍执行同源官方约束及 keepStrings 规则，不重新完整 Parse 同一文档。安全视图不等于已完成官方形态或协议检查。完整 block 先检查全量形态，再逐笔协议消费；公开 constructor 的安全门不变。
 
 ## 结果值验证试点
 
@@ -129,7 +129,7 @@ DATA 规则当前包含 23 个根的 69 个节点，继承结构修正之后的�
 
 交易的 `Prepare` 使用生成形态投影后构造所选 typed 分支，Candidate 在单源阶段复用该模型完成协议转换、签名和包含关系检查。合法 Address、typed V／YParity 及 7702 授权项 YParity 的表示变化由同一生成 parser 完成；legacy V 仍是 QUANTITY。跨分支成员交给未知字段交付，不再回填官方规范值。
 
-Block 的 header/body 形态与协议检查由 `internal/ethobject/block` 维护。完整块准入复用单次构造的 Block 模型验证 header、逐交易 payload 与承诺，再保留规范 JSON；`transaction/inclusion.go` 仅把非 null 的包含字段映射为 query 模型的 nullable 表示，五分支完整字段回归防止手写复制漏项。跨来源候选表继续只保留官方规范正文，最终交付仍可以重新构造 typed 值。
+Block 的 header/body 形态与协议检查由 `internal/ethobject/block` 维护。完整 block 试点先按同一生成规则检查并写出规范 JSON，协议阶段由生成 typed bridge 从安全子视图逐笔构造模型，保留必要 signed 编码而不持有整批公开交易模型；错误阶段顺序保持。`transaction/inclusion.go` 只把非 null 包含字段映射为 query 模型的 nullable 表示，五分支字段回归防止漏项。候选表继续只保留规范正文，最终交付仍重新构造 typed 值；其他 owner 与独立 Encode 不自动切换。
 
 既有 generic `Call` 也能触达 Block 的 reference-only／header-only 分支，不能把它们写成仅内部调用。仅 number/hash 的参考值不经过完整 Block 根；完整 header 缺少 body 时按 Header 合同处理；携带 body 的路线才执行 Block 构造与对应承诺检查。消费审计分别标明这些范围，不声称所有 block 返回路径都具有完整 Block schema 保证。
 
@@ -175,7 +175,7 @@ path override、title override 和稳定回退仅决定 Go 名称，不得改变
 
 审计不写时钟、临时绝对路径或机器差异。生成 Go 摘要证明身份，重新生成证明新鲜度，执行正反例证明被测行为；三者不能相互代替。未选择请求根、顶层 RPC 错误及缺少官方向量的方法如实保留覆盖边界。
 
-CI 和 release 门将 ethapi、response 的两份 Go 产物及 audit 写入临时目录，逐一与已提交产物比较，防止同版本 schema／生成器修改后忘记重生成。audit 包含上述三份 Go 产物摘要；新鲜度不能单独证明语义正确，版本字面量、源码片段或函数数量测试也不能代替独立行为验证。
+CI 和 release 将五份产物写入临时目录逐份比较；specsync 同时生成、复制并在隔离候选中验收 typedresponse。audit 包含 types、两份 response Go 文件及 `typedresponse/block.gen.go` 的摘要。新鲜度不能单独证明语义正确，版本字面量、源码片段或函数数量测试不能替代独立行为验证。
 
 ## 独立验证
 
@@ -217,18 +217,18 @@ go run ./cmd/specsync -openrpc <file> -vectors-dir <dir> -source <material-sourc
 
 `-out` 必须是全新仓外目录。活动 VERSION、原件与生成物从不临时替换；候选写入 staging 后整体移入输出目录，失败保留 `report.json` 并标未就绪。`-prepare-only` 只形成来源和诊断，`ready` 必须为 false，不能冒称已编译／测试。
 
-默认验证复制当前实际工作区（含未提交文件，排除 Git 内部状态），检测复制期间源文件变化，再在同一快照替换候选 spec／Manifest／ethapi／response／audit。生成 Go 的 init 版本互锁与候选 VERSION 保持同一快照。生成成功后执行全仓 `go test -p 2 ./...`、`go vet ./...` 和 `go build ./...`。固定版本来源断言与历史 oracle 随升级审阅更新；工具不保证任意新 commit 无人审阅即可通过。fixture 仅执行真实生成和 `go build ./ethapi`，消费测试明确标为不适用并说明非官方身份。
+默认验证复制当前实际工作区（含未提交文件，排除 Git 内部状态），检测复制期间源文件变化，再在同一快照替换候选 spec／Manifest／ethapi／response／typedresponse／audit。生成 Go 的 init 版本互锁与候选 VERSION 保持同一快照。生成成功后执行全仓 `go test -p 2 ./...`、`go vet ./...` 和 `go build ./...`。固定版本来源断言与历史 oracle 随升级审阅更新；工具不保证任意新 commit 无人审阅即可通过。fixture 仅执行真实生成和隔离候选编译，消费测试明确标为不适用并说明非官方身份。
 
 输出目录包含 `spec/`、`generated/`、`workspace/`、`snapshot.json`、`logs/`、原始输入材料和 `report.json`。报告绑定前后来源、Manifest、完整源码快照和产物摘要，附真实命令、状态、日志文件及摘要。`ready=true` 表示适用的本地候选验证成功；`publishable` 仍为 false，代码审阅与外部 replay 另行提供，不自动提交、推送或虚报 replay。
 
 ```sh
 go run ./cmd/specdiff -before-dir internal/rpcschema/spec -after-dir /tmp/candidate/spec -json
-go run ./internal/rpcschema/gen -source-dir /tmp/candidate/spec -manifest internal/rpcschema/manifest.json -out /tmp/types.gen.go -audit-out /tmp/types.audit.json -response-out /tmp/response
+go run ./internal/rpcschema/gen -source-dir /tmp/candidate/spec -manifest internal/rpcschema/manifest.json -out /tmp/types.gen.go -audit-out /tmp/types.audit.json -response-out /tmp/response -typed-response-out /tmp/typedresponse
 ```
 
 `specdiff` 同时比较 result 和 request：方法增删、参数数量／顺序／名称／required、完整 schema 关键词和对象字段顺序。原始字节摘要另行保留，不能用 canonical 排序吞掉输出顺序变化。`-check` 是无差异门，出现来源字节变化即失败；历史 `conformancePassed`／`replayPassed` 布尔迁移记录仅为历史证据，不作为新升级验证入口。
 
-`specsync` 汇总原始定义差异、逐目标 Overlay 状态、有效定义差异，以及生成公开类型／签名和 ethapi／response／audit 产物差异。原始 conformance 按原始 schema 报告；有官方缺陷时如实列出，不能借有效修正伪造原始通过率。当前 226 个 `.io` 文件包含 227 次 RPC 交换，其中 185 个成功结果和 42 个顶层错误；文件数与交互数不混用。
+`specsync` 汇总原始定义差异、逐目标 Overlay 状态、有效定义差异，以及生成公开类型／签名和 ethapi／response／typedresponse／audit 产物差异。原始 conformance 按原始 schema 报告；有官方缺陷时如实列出，不能借有效修正伪造原始通过率。当前 226 个 `.io` 文件包含 227 次 RPC 交换，其中 185 个成功结果和 42 个顶层错误；文件数与交互数不混用。
 
 ## 维护与实际消费验证
 

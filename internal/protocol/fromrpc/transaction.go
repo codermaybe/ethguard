@@ -67,7 +67,9 @@ func Transaction(v ethapi.Transaction) (*protocol.Transaction, error) {
 	if c.err != nil {
 		return nil, c.err
 	}
-	tx := protocol.NewTx(data)
+	// Every payload member above is freshly decoded or allocated by this
+	// conversion; no mutable backing is borrowed from v or retained locally.
+	tx := protocol.NewTxOwned(data)
 	vSig, r, s := tx.RawSignatureValues()
 	if vSig.Sign() != 0 || r.Sign() != 0 || s.Sign() != 0 {
 		recovery := new(big.Int).Set(vSig)

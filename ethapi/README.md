@@ -11,7 +11,7 @@ quantity, err := ethapi.NewQuantity(json.RawMessage(`"0x1"`))
 
 ## 设计原则与核心约束
 
-1. **生成物只读**：`types.gen.go`、`types.audit.json` 与 `internal/rpcschema/response` 下的 `readers.gen.go`、`results.gen.go` 由同一个 `internal/rpcschema/gen` 模型离线生成，**严禁手工修改生成文件**，也不得在调用方手写平行 DTO 绕开本包。
+1. **生成物只读**：`types.gen.go`、`types.audit.json`、`internal/rpcschema/response/{readers,results}.gen.go` 与 `internal/rpcschema/typedresponse/block.gen.go` 由同一个 `internal/rpcschema/gen` 模型离线生成，**严禁手工修改生成文件**。内部 typed bridge 复用同源规则，不允许手写平行 DTO；公开 raw 构造器的严格安全边界不变。
 2. **两层定义、权威清晰**：
    - **官方原件只读**（固定 commit 的 Execution APIs 定义）作为标准锚点；
    - **审定修正（Overlay）** 显式记录依据与退出条件，只在官方定义存在缺陷或滞后于已定案协议／主网事实时提供**临时覆盖**，不把项目修正冒称为原始官方要求；上游追平后须审阅退休。
@@ -25,7 +25,7 @@ quantity, err := ethapi.NewQuantity(json.RawMessage(`"0x1"`))
    - 模型构造通过只证明数据形态符合有效 schema，不替代请求绑定、区块／交易／收据内容承诺或多源裁决。
    - 下游消费保证按入口区分：typed Block／Header 要求相应完整模型；通用区块 `Call(..., false)` 同样要求完整官方 Block 形态及适用协议检查。reference 层从完整校验后的 Header 提取 number／hash／parentHash，不以身份字段代替完整形态校验（见[消费测试](../internal/verification/facade/standard_block_contract_test.go)）。
 5. **依赖与构建红线**：
-   - 允许依赖方向固定为 `rpccall/methods、ethobject → ethapi → rpcschema/response → jsonsafe、codec`；`response` 与 `codec` 不得反向导入 `ethapi`，`internal/rpcschema/gen` 不得导入运行时执行包；
+   - 允许依赖方向为 `rpccall/methods、ethobject → ethapi → rpcschema/response → jsonsafe、codec`；内部生成的 `typedresponse → ethapi、response` 供对象 owner 消费，`response` 与 `codec` 不反向导入 ethapi，公开 ethapi 签名不泄漏 internal 类型；生成器不导入运行时执行包；
    - 生产运行时 `rpcschema.Read()`／`ReadOriginal()` 零 Manifest 加载、零 `types.audit.json` 反读。
 
 ## 权威材料索引
@@ -45,7 +45,7 @@ quantity, err := ethapi.NewQuantity(json.RawMessage(`"0x1"`))
 
 ```sh
 go generate ./ethapi
-go test ./internal/rpcschema ./internal/rpcschema/gen ./internal/rpcschema/response ./ethapi
+go test ./internal/rpcschema ./internal/rpcschema/gen ./internal/rpcschema/response ./internal/rpcschema/typedresponse ./ethapi
 ```
 
 普通生成全程离线且确定；上游同步（`cmd/specsync`）、双向差异检查（`cmd/specdiff`）与发布门禁见[完整工程合同](../docs/design/wire-codegen.md)。

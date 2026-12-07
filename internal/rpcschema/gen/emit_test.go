@@ -147,6 +147,13 @@ func emitResponseFixture(t *testing.T, reg *registry, roots map[string]*ref, ver
 	if err := emitResponse(reg, version, roots, filepath.Join(output, "readers.gen.go"), filepath.Join(output, "results.gen.go")); err != nil {
 		t.Fatal(err)
 	}
+	typedOutput := filepath.Join(dir, "internal", "rpcschema", "typedresponse")
+	if err := os.MkdirAll(typedOutput, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := emitTypedResponseBridge(compileResponsePlan(reg, roots), version, filepath.Join(typedOutput, "block.gen.go")); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // Build the isolated module against the same scalar and JSON implementations

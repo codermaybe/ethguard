@@ -84,6 +84,34 @@ func (reg *registry) valueValidationObjects(roots map[string]*ref) ([]*objectMod
 func emitValueValidators(f *jen.File, reg *registry, roots map[string]*ref, objects []*objectModel) {
 	methods := append([]string(nil), reg.manifest.ValueValidationResults...)
 	sort.Strings(methods)
+	// Response parsers delegate scalar checks to another package's readers;
+	// their private regex helpers are not emitted here. Value validation still
+	// checks typed strings locally, so emit the helpers for its selected graph.
+	// Selected objects cover nested fields; roots and array/nullable scalars
+	// also need visiting even when no object validator is generated.
+	seenPatterns := map[string]bool{}
+	var emitPatterns func(*ref)
+	emitPatterns = func(r *ref) {
+		if seenPatterns[r.parser] {
+			return
+		}
+		seenPatterns[r.parser] = true
+		if r.pointer {
+			emitPatterns(r.inner)
+		} else if r.kind == refArray {
+			emitPatterns(r.elem)
+		} else if r.kind == refScalar && r.response {
+			emitValuePattern(f, r)
+		}
+	}
+	for _, method := range methods {
+		emitPatterns(roots[method])
+	}
+	for _, obj := range objects {
+		for _, field := range obj.fields {
+			emitPatterns(field.ref)
+		}
+	}
 	for _, method := range methods {
 		r := roots[method]
 		f.Commentf("%s checks the value as encoded by MarshalJSON against the complete official %s result.", methodValidatorName(method), method)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"math/big"
 	"os"
 	"strings"
@@ -121,6 +122,36 @@ func TestFullBlockRejectsMissingRequiredAndFalseOriginalDeclarations(t *testing.
 			bad := mutateBlock(t, raw, tc.mutate)
 			if _, err := AdmitBlock(context.Background(), req, bad, true, nil); err == nil {
 				t.Fatal("invalid source accepted")
+			}
+		})
+	}
+}
+
+func TestFullBlockTransactionValidationFailureOrder(t *testing.T) {
+	raw, req := completeBlock(t)
+	faults := []struct{ field, value, diagnostic string }{
+		{"r", `"0x0"`, "invalid signature values"},
+		{"hash", `"0x` + strings.Repeat("11", 32) + `"`, "wire hash"},
+		{"blockHash", `"0x` + strings.Repeat("22", 32) + `"`, "blockHash does not match containing block"},
+		{"blockNumber", `"0x9"`, "blockNumber does not match containing block"},
+		{"blockTimestamp", `"0xd"`, "blockTimestamp does not match containing block"},
+		{"transactionIndex", `"0x1"`, "transactionIndex does not match containing block"},
+	}
+	for i, fault := range faults {
+		t.Run(fault.field, func(t *testing.T) {
+			// Each row is invalid at this field and every later stage, so
+			// the diagnostic must still identify the earliest source failure.
+			bad := mutateBlock(t, raw, func(_ map[string]json.RawMessage, tx map[string]json.RawMessage) {
+				for _, later := range faults[i:] {
+					tx[later.field] = json.RawMessage(later.value)
+				}
+			})
+			got, err := AdmitBlock(t.Context(), req, bad, true, nil)
+			if got != nil || !errors.Is(err, rpc.ErrMalformedResponse) || errors.Is(err, rpc.ErrInvalidRequest) {
+				t.Fatalf("source failure attribution changed: full block %v, error %v", got, err)
+			}
+			if !strings.Contains(err.Error(), "transaction 0:") || !strings.Contains(err.Error(), fault.diagnostic) {
+				t.Fatalf("wrong first transaction failure: %v, want %q", err, fault.diagnostic)
 			}
 		})
 	}

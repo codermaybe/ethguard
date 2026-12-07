@@ -9879,18 +9879,30 @@ func selectSyncingStatus(input jsonsafe.Value, allowUnknown bool, checked bool) 
 	return selected, nil
 }
 func validateValue0(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue0(input)
 	return err
 }
 func validateValue1(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue1(input)
 	return err
 }
 func validateValue2(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x([0-9a-f]{2})*$") {
+		return nil
+	}
 	_, err := ReadValue2(input)
 	return err
 }
 func validateValue3(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue3(input)
 	return err
 }
@@ -9948,6 +9960,9 @@ func validateAccessListItem(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue4(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue4(input)
 	return err
 }
@@ -9966,6 +9981,9 @@ func validateValue6(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue5(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue5(input)
 	return err
 }
@@ -9974,10 +9992,16 @@ func validateValue8(input jsonsafe.Value, allowUnknown bool) error {
 	return err
 }
 func validateValue9(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue9(input)
 	return err
 }
 func validateValue10(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue10(input)
 	return err
 }
@@ -10019,6 +10043,9 @@ func validateFeeHistoryResult(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue19(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue19(input)
 	return err
 }
@@ -10037,6 +10064,9 @@ func validateValue14(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue13(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue13(input)
 	return err
 }
@@ -10087,6 +10117,9 @@ func validateValue21(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue20(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue20(input)
 	return err
 }
@@ -10105,6 +10138,9 @@ func validateValue12(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue11(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue11(input)
 	return err
 }
@@ -10127,10 +10163,16 @@ func validateValue15(input jsonsafe.Value, allowUnknown bool) error {
 	return err
 }
 func validateValue23(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue23(input)
 	return err
 }
 func validateValue24(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue24(input)
 	return err
 }
@@ -10288,94 +10330,163 @@ func validateBlock(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue25(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue25(input)
 	return err
 }
 func validateValue26(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue26(input)
 	return err
 }
 func validateValue27(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue27(input)
 	return err
 }
 func validateValue28(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue28(input)
 	return err
 }
 func validateValue29(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue29(input)
 	return err
 }
 func validateValue30(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x([0-9a-f]{2})*$") {
+		return nil
+	}
 	_, err := ReadValue30(input)
 	return err
 }
 func validateValue31(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue31(input)
 	return err
 }
 func validateValue32(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue32(input)
 	return err
 }
 func validateValue33(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue33(input)
 	return err
 }
 func validateValue34(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{512}$") {
+		return nil
+	}
 	_, err := ReadValue34(input)
 	return err
 }
 func validateValue35(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue35(input)
 	return err
 }
 func validateValue36(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue36(input)
 	return err
 }
 func validateValue37(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{16}$") {
+		return nil
+	}
 	_, err := ReadValue37(input)
 	return err
 }
 func validateValue38(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue38(input)
 	return err
 }
 func validateValue39(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue39(input)
 	return err
 }
 func validateValue40(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue40(input)
 	return err
 }
 func validateValue41(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue41(input)
 	return err
 }
 func validateValue42(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue42(input)
 	return err
 }
 func validateValue43(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue43(input)
 	return err
 }
 func validateValue44(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue44(input)
 	return err
 }
 func validateValue45(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]{0,15})$") {
+		return nil
+	}
 	_, err := ReadValue45(input)
 	return err
 }
 func validateValue46(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue46(input)
 	return err
 }
 func validateValue47(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue47(input)
 	return err
 }
@@ -10398,6 +10509,9 @@ func validateValue49(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue48(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue48(input)
 	return err
 }
@@ -10602,66 +10716,114 @@ func validateAuthorizationTuple(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue51(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue51(input)
 	return err
 }
 func validateValue52(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue52(input)
 	return err
 }
 func validateValue53(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue53(input)
 	return err
 }
 func validateValue54(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]{0,63})$") {
+		return nil
+	}
 	_, err := ReadValue54(input)
 	return err
 }
 func validateValue55(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]{0,63})$") {
+		return nil
+	}
 	_, err := ReadValue55(input)
 	return err
 }
 func validateValue56(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{1,2}$") {
+		return nil
+	}
 	_, err := ReadValue56(input)
 	return err
 }
 func validateValue58(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue58(input)
 	return err
 }
 func validateValue59(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue59(input)
 	return err
 }
 func validateValue60(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue60(input)
 	return err
 }
 func validateValue61(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x([0-9a-f]{2})*$") {
+		return nil
+	}
 	_, err := ReadValue61(input)
 	return err
 }
 func validateValue62(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue62(input)
 	return err
 }
 func validateValue63(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue63(input)
 	return err
 }
 func validateValue64(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue64(input)
 	return err
 }
 func validateValue65(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue65(input)
 	return err
 }
 func validateValue66(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue66(input)
 	return err
 }
 func validateValue67(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue67(input)
 	return err
 }
@@ -10670,38 +10832,65 @@ func validateValue68(input jsonsafe.Value, allowUnknown bool) error {
 	return err
 }
 func validateValue69(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{1,2}$") {
+		return nil
+	}
 	_, err := ReadValue69(input)
 	return err
 }
 func validateValue70(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue70(input)
 	return err
 }
 func validateValue71(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{1,2}$") {
+		return nil
+	}
 	_, err := ReadValue71(input)
 	return err
 }
 func validateValue72(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue72(input)
 	return err
 }
 func validateValue73(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue73(input)
 	return err
 }
 func validateValue74(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue74(input)
 	return err
 }
 func validateValue75(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue75(input)
 	return err
 }
 func validateValue76(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue76(input)
 	return err
 }
 func validateValue77(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue77(input)
 	return err
 }
@@ -10856,50 +11045,86 @@ func validateValue80(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue79(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue79(input)
 	return err
 }
 func validateValue81(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue81(input)
 	return err
 }
 func validateValue82(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue82(input)
 	return err
 }
 func validateValue83(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue83(input)
 	return err
 }
 func validateValue84(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x([0-9a-f]{2})*$") {
+		return nil
+	}
 	_, err := ReadValue84(input)
 	return err
 }
 func validateValue85(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue85(input)
 	return err
 }
 func validateValue86(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue86(input)
 	return err
 }
 func validateValue87(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue87(input)
 	return err
 }
 func validateValue88(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue88(input)
 	return err
 }
 func validateValue89(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue89(input)
 	return err
 }
 func validateValue90(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue90(input)
 	return err
 }
 func validateValue91(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue91(input)
 	return err
 }
@@ -10908,38 +11133,65 @@ func validateValue92(input jsonsafe.Value, allowUnknown bool) error {
 	return err
 }
 func validateValue93(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{1,2}$") {
+		return nil
+	}
 	_, err := ReadValue93(input)
 	return err
 }
 func validateValue94(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue94(input)
 	return err
 }
 func validateValue95(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{1,2}$") {
+		return nil
+	}
 	_, err := ReadValue95(input)
 	return err
 }
 func validateValue96(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue96(input)
 	return err
 }
 func validateValue97(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue97(input)
 	return err
 }
 func validateValue98(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue98(input)
 	return err
 }
 func validateValue99(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue99(input)
 	return err
 }
 func validateValue100(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue100(input)
 	return err
 }
 func validateValue101(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue101(input)
 	return err
 }
@@ -11070,38 +11322,65 @@ func validateValue102(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue103(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue103(input)
 	return err
 }
 func validateValue104(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue104(input)
 	return err
 }
 func validateValue105(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue105(input)
 	return err
 }
 func validateValue106(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x([0-9a-f]{2})*$") {
+		return nil
+	}
 	_, err := ReadValue106(input)
 	return err
 }
 func validateValue107(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue107(input)
 	return err
 }
 func validateValue108(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue108(input)
 	return err
 }
 func validateValue109(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue109(input)
 	return err
 }
 func validateValue110(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue110(input)
 	return err
 }
 func validateValue111(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue111(input)
 	return err
 }
@@ -11112,6 +11391,9 @@ func validateValue113(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue112(input, allowUnknown)
 }
 func validateValue112(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue112(input)
 	return err
 }
@@ -11120,38 +11402,65 @@ func validateValue114(input jsonsafe.Value, allowUnknown bool) error {
 	return err
 }
 func validateValue115(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{1,2}$") {
+		return nil
+	}
 	_, err := ReadValue115(input)
 	return err
 }
 func validateValue116(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue116(input)
 	return err
 }
 func validateValue117(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{1,2}$") {
+		return nil
+	}
 	_, err := ReadValue117(input)
 	return err
 }
 func validateValue118(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue118(input)
 	return err
 }
 func validateValue119(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue119(input)
 	return err
 }
 func validateValue120(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue120(input)
 	return err
 }
 func validateValue121(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue121(input)
 	return err
 }
 func validateValue122(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue122(input)
 	return err
 }
 func validateValue123(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue123(input)
 	return err
 }
@@ -11272,30 +11581,51 @@ func validateValue124(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue125(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue125(input)
 	return err
 }
 func validateValue126(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue126(input)
 	return err
 }
 func validateValue127(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue127(input)
 	return err
 }
 func validateValue128(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x([0-9a-f]{2})*$") {
+		return nil
+	}
 	_, err := ReadValue128(input)
 	return err
 }
 func validateValue129(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue129(input)
 	return err
 }
 func validateValue130(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue130(input)
 	return err
 }
 func validateValue131(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue131(input)
 	return err
 }
@@ -11306,6 +11636,9 @@ func validateValue133(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue132(input, allowUnknown)
 }
 func validateValue132(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue132(input)
 	return err
 }
@@ -11314,38 +11647,65 @@ func validateValue134(input jsonsafe.Value, allowUnknown bool) error {
 	return err
 }
 func validateValue135(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{1,2}$") {
+		return nil
+	}
 	_, err := ReadValue135(input)
 	return err
 }
 func validateValue136(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue136(input)
 	return err
 }
 func validateValue137(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{1,2}$") {
+		return nil
+	}
 	_, err := ReadValue137(input)
 	return err
 }
 func validateValue138(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue138(input)
 	return err
 }
 func validateValue139(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue139(input)
 	return err
 }
 func validateValue140(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue140(input)
 	return err
 }
 func validateValue141(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue141(input)
 	return err
 }
 func validateValue142(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue142(input)
 	return err
 }
 func validateValue143(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue143(input)
 	return err
 }
@@ -11442,30 +11802,51 @@ func validateBlockLegacyTransaction(input jsonsafe.Value, allowUnknown bool) err
 	return nil
 }
 func validateValue144(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue144(input)
 	return err
 }
 func validateValue145(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue145(input)
 	return err
 }
 func validateValue146(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue146(input)
 	return err
 }
 func validateValue147(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x([0-9a-f]{2})*$") {
+		return nil
+	}
 	_, err := ReadValue147(input)
 	return err
 }
 func validateValue148(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue148(input)
 	return err
 }
 func validateValue149(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue149(input)
 	return err
 }
 func validateValue150(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue150(input)
 	return err
 }
@@ -11476,6 +11857,9 @@ func validateValue152(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue151(input, allowUnknown)
 }
 func validateValue151(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue151(input)
 	return err
 }
@@ -11484,38 +11868,65 @@ func validateValue153(input jsonsafe.Value, allowUnknown bool) error {
 	return err
 }
 func validateValue154(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue154(input)
 	return err
 }
 func validateValue155(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue155(input)
 	return err
 }
 func validateValue156(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue156(input)
 	return err
 }
 func validateValue157(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue157(input)
 	return err
 }
 func validateValue158(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue158(input)
 	return err
 }
 func validateValue159(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue159(input)
 	return err
 }
 func validateValue160(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue160(input)
 	return err
 }
 func validateValue161(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue161(input)
 	return err
 }
 func validateValue163(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue163(input)
 	return err
 }
@@ -11534,6 +11945,9 @@ func validateValue165(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue164(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue164(input)
 	return err
 }
@@ -11579,22 +11993,37 @@ func validateWithdrawal(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue166(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue166(input)
 	return err
 }
 func validateValue167(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]{0,63})$") {
+		return nil
+	}
 	_, err := ReadValue167(input)
 	return err
 }
 func validateValue168(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]{0,15})$") {
+		return nil
+	}
 	_, err := ReadValue168(input)
 	return err
 }
 func validateValue169(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]{0,15})$") {
+		return nil
+	}
 	_, err := ReadValue169(input)
 	return err
 }
 func validateValue171(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue171(input)
 	return err
 }
@@ -11717,38 +12146,65 @@ func validateReceipt(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue201(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue201(input)
 	return err
 }
 func validateValue202(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue202(input)
 	return err
 }
 func validateValue176(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue176(input)
 	return err
 }
 func validateValue177(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue177(input)
 	return err
 }
 func validateValue182(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue182(input)
 	return err
 }
 func validateValue180(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue180(input)
 	return err
 }
 func validateValue183(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue183(input)
 	return err
 }
 func validateValue181(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue181(input)
 	return err
 }
 func validateValue196(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{512}$") {
+		return nil
+	}
 	_, err := ReadValue196(input)
 	return err
 }
@@ -11824,6 +12280,9 @@ func validateLog(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue184(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue184(input)
 	return err
 }
@@ -11842,30 +12301,51 @@ func validateValue192(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue191(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue191(input)
 	return err
 }
 func validateValue188(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x([0-9a-f]{2})*$") {
+		return nil
+	}
 	_, err := ReadValue188(input)
 	return err
 }
 func validateValue186(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue186(input)
 	return err
 }
 func validateValue193(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue193(input)
 	return err
 }
 func validateValue194(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue194(input)
 	return err
 }
 func validateValue185(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue185(input)
 	return err
 }
 func validateValue189(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue189(input)
 	return err
 }
@@ -11874,18 +12354,30 @@ func validateValue190(input jsonsafe.Value, allowUnknown bool) error {
 	return err
 }
 func validateValue187(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue187(input)
 	return err
 }
 func validateValue198(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue198(input)
 	return err
 }
 func validateValue197(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue197(input)
 	return err
 }
 func validateValue203(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{1,2}$") {
+		return nil
+	}
 	_, err := ReadValue203(input)
 	return err
 }
@@ -11896,6 +12388,9 @@ func validateValue179(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue178(input, allowUnknown)
 }
 func validateValue178(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue178(input)
 	return err
 }
@@ -11906,14 +12401,23 @@ func validateValue200(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue199(input, allowUnknown)
 }
 func validateValue199(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue199(input)
 	return err
 }
 func validateValue175(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue175(input)
 	return err
 }
 func validateValue174(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue174(input)
 	return err
 }
@@ -11924,6 +12428,9 @@ func validateValue207(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue206(input, allowUnknown)
 }
 func validateValue206(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue206(input)
 	return err
 }
@@ -11934,10 +12441,16 @@ func validateValue209(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue208(input, allowUnknown)
 }
 func validateValue208(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue208(input)
 	return err
 }
 func validateValue210(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x([0-9a-f]{2})*$") {
+		return nil
+	}
 	_, err := ReadValue210(input)
 	return err
 }
@@ -12075,98 +12588,170 @@ func validateHeader(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue211(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue211(input)
 	return err
 }
 func validateValue212(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue212(input)
 	return err
 }
 func validateValue213(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue213(input)
 	return err
 }
 func validateValue214(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue214(input)
 	return err
 }
 func validateValue215(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue215(input)
 	return err
 }
 func validateValue216(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x([0-9a-f]{2})*$") {
+		return nil
+	}
 	_, err := ReadValue216(input)
 	return err
 }
 func validateValue217(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue217(input)
 	return err
 }
 func validateValue218(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue218(input)
 	return err
 }
 func validateValue219(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue219(input)
 	return err
 }
 func validateValue220(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{512}$") {
+		return nil
+	}
 	_, err := ReadValue220(input)
 	return err
 }
 func validateValue221(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue221(input)
 	return err
 }
 func validateValue222(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue222(input)
 	return err
 }
 func validateValue223(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{16}$") {
+		return nil
+	}
 	_, err := ReadValue223(input)
 	return err
 }
 func validateValue224(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue224(input)
 	return err
 }
 func validateValue225(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue225(input)
 	return err
 }
 func validateValue226(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue226(input)
 	return err
 }
 func validateValue227(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue227(input)
 	return err
 }
 func validateValue228(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue228(input)
 	return err
 }
 func validateValue229(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue229(input)
 	return err
 }
 func validateValue230(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]{0,15})$") {
+		return nil
+	}
 	_, err := ReadValue230(input)
 	return err
 }
 func validateValue231(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue231(input)
 	return err
 }
 func validateValue232(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue232(input)
 	return err
 }
 func validateValue233(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue233(input)
 	return err
 }
 func validateValue234(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue234(input)
 	return err
 }
@@ -12195,6 +12780,9 @@ func validateValue238(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue237(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue237(input)
 	return err
 }
@@ -12269,26 +12857,44 @@ func validateValue241(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue240(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x([0-9a-f]{2})*$") {
+		return nil
+	}
 	_, err := ReadValue240(input)
 	return err
 }
 func validateValue242(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue242(input)
 	return err
 }
 func validateValue243(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]{0,63})$") {
+		return nil
+	}
 	_, err := ReadValue243(input)
 	return err
 }
 func validateValue244(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue244(input)
 	return err
 }
 func validateValue245(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]{0,15})$") {
+		return nil
+	}
 	_, err := ReadValue245(input)
 	return err
 }
 func validateValue246(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue246(input)
 	return err
 }
@@ -12329,6 +12935,9 @@ func validateStorageProof(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue247(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{0,64}$") {
+		return nil
+	}
 	_, err := ReadValue247(input)
 	return err
 }
@@ -12347,14 +12956,23 @@ func validateValue249(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue248(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x([0-9a-f]{2})*$") {
+		return nil
+	}
 	_, err := ReadValue248(input)
 	return err
 }
 func validateValue250(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]{0,63})$") {
+		return nil
+	}
 	_, err := ReadValue250(input)
 	return err
 }
 func validateValue252(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x([0-9a-f]{2})*$") {
+		return nil
+	}
 	_, err := ReadValue252(input)
 	return err
 }
@@ -12520,42 +13138,72 @@ func validateValue255(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue256(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue256(input)
 	return err
 }
 func validateValue257(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue257(input)
 	return err
 }
 func validateValue258(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue258(input)
 	return err
 }
 func validateValue259(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x([0-9a-f]{2})*$") {
+		return nil
+	}
 	_, err := ReadValue259(input)
 	return err
 }
 func validateValue260(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue260(input)
 	return err
 }
 func validateValue261(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue261(input)
 	return err
 }
 func validateValue262(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue262(input)
 	return err
 }
 func validateValue263(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue263(input)
 	return err
 }
 func validateValue264(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue264(input)
 	return err
 }
 func validateValue265(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue265(input)
 	return err
 }
@@ -12564,14 +13212,23 @@ func validateValue266(input jsonsafe.Value, allowUnknown bool) error {
 	return err
 }
 func validateValue267(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{1,2}$") {
+		return nil
+	}
 	_, err := ReadValue267(input)
 	return err
 }
 func validateValue268(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue268(input)
 	return err
 }
 func validateValue269(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{1,2}$") {
+		return nil
+	}
 	_, err := ReadValue269(input)
 	return err
 }
@@ -12582,6 +13239,9 @@ func validateValue271(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue270(input, allowUnknown)
 }
 func validateValue270(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue270(input)
 	return err
 }
@@ -12592,6 +13252,9 @@ func validateValue273(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue272(input, allowUnknown)
 }
 func validateValue272(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue272(input)
 	return err
 }
@@ -12602,14 +13265,23 @@ func validateValue275(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue274(input, allowUnknown)
 }
 func validateValue274(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue274(input)
 	return err
 }
 func validateValue276(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue276(input)
 	return err
 }
 func validateValue277(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue277(input)
 	return err
 }
@@ -12620,6 +13292,9 @@ func validateValue279(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue278(input, allowUnknown)
 }
 func validateValue278(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue278(input)
 	return err
 }
@@ -12774,50 +13449,86 @@ func validateValue282(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue281(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue281(input)
 	return err
 }
 func validateValue283(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue283(input)
 	return err
 }
 func validateValue284(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue284(input)
 	return err
 }
 func validateValue285(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue285(input)
 	return err
 }
 func validateValue286(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x([0-9a-f]{2})*$") {
+		return nil
+	}
 	_, err := ReadValue286(input)
 	return err
 }
 func validateValue287(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue287(input)
 	return err
 }
 func validateValue288(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue288(input)
 	return err
 }
 func validateValue289(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue289(input)
 	return err
 }
 func validateValue290(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue290(input)
 	return err
 }
 func validateValue291(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue291(input)
 	return err
 }
 func validateValue292(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue292(input)
 	return err
 }
 func validateValue293(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue293(input)
 	return err
 }
@@ -12826,14 +13537,23 @@ func validateValue294(input jsonsafe.Value, allowUnknown bool) error {
 	return err
 }
 func validateValue295(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{1,2}$") {
+		return nil
+	}
 	_, err := ReadValue295(input)
 	return err
 }
 func validateValue296(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue296(input)
 	return err
 }
 func validateValue297(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{1,2}$") {
+		return nil
+	}
 	_, err := ReadValue297(input)
 	return err
 }
@@ -12844,6 +13564,9 @@ func validateValue299(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue298(input, allowUnknown)
 }
 func validateValue298(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue298(input)
 	return err
 }
@@ -12854,6 +13577,9 @@ func validateValue301(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue300(input, allowUnknown)
 }
 func validateValue300(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue300(input)
 	return err
 }
@@ -12864,14 +13590,23 @@ func validateValue303(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue302(input, allowUnknown)
 }
 func validateValue302(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue302(input)
 	return err
 }
 func validateValue304(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue304(input)
 	return err
 }
 func validateValue305(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue305(input)
 	return err
 }
@@ -12882,6 +13617,9 @@ func validateValue307(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue306(input, allowUnknown)
 }
 func validateValue306(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue306(input)
 	return err
 }
@@ -13012,38 +13750,65 @@ func validateValue308(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue309(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue309(input)
 	return err
 }
 func validateValue310(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue310(input)
 	return err
 }
 func validateValue311(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue311(input)
 	return err
 }
 func validateValue312(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x([0-9a-f]{2})*$") {
+		return nil
+	}
 	_, err := ReadValue312(input)
 	return err
 }
 func validateValue313(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue313(input)
 	return err
 }
 func validateValue314(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue314(input)
 	return err
 }
 func validateValue315(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue315(input)
 	return err
 }
 func validateValue316(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue316(input)
 	return err
 }
 func validateValue317(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue317(input)
 	return err
 }
@@ -13054,6 +13819,9 @@ func validateValue319(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue318(input, allowUnknown)
 }
 func validateValue318(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue318(input)
 	return err
 }
@@ -13062,14 +13830,23 @@ func validateValue320(input jsonsafe.Value, allowUnknown bool) error {
 	return err
 }
 func validateValue321(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{1,2}$") {
+		return nil
+	}
 	_, err := ReadValue321(input)
 	return err
 }
 func validateValue322(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue322(input)
 	return err
 }
 func validateValue323(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{1,2}$") {
+		return nil
+	}
 	_, err := ReadValue323(input)
 	return err
 }
@@ -13080,6 +13857,9 @@ func validateValue325(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue324(input, allowUnknown)
 }
 func validateValue324(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue324(input)
 	return err
 }
@@ -13090,6 +13870,9 @@ func validateValue327(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue326(input, allowUnknown)
 }
 func validateValue326(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue326(input)
 	return err
 }
@@ -13100,14 +13883,23 @@ func validateValue329(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue328(input, allowUnknown)
 }
 func validateValue328(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue328(input)
 	return err
 }
 func validateValue330(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue330(input)
 	return err
 }
 func validateValue331(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue331(input)
 	return err
 }
@@ -13118,6 +13910,9 @@ func validateValue333(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue332(input, allowUnknown)
 }
 func validateValue332(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue332(input)
 	return err
 }
@@ -13238,30 +14033,51 @@ func validateValue334(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue335(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue335(input)
 	return err
 }
 func validateValue336(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue336(input)
 	return err
 }
 func validateValue337(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue337(input)
 	return err
 }
 func validateValue338(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x([0-9a-f]{2})*$") {
+		return nil
+	}
 	_, err := ReadValue338(input)
 	return err
 }
 func validateValue339(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue339(input)
 	return err
 }
 func validateValue340(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue340(input)
 	return err
 }
 func validateValue341(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue341(input)
 	return err
 }
@@ -13272,6 +14088,9 @@ func validateValue343(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue342(input, allowUnknown)
 }
 func validateValue342(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue342(input)
 	return err
 }
@@ -13280,14 +14099,23 @@ func validateValue344(input jsonsafe.Value, allowUnknown bool) error {
 	return err
 }
 func validateValue345(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{1,2}$") {
+		return nil
+	}
 	_, err := ReadValue345(input)
 	return err
 }
 func validateValue346(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue346(input)
 	return err
 }
 func validateValue347(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{1,2}$") {
+		return nil
+	}
 	_, err := ReadValue347(input)
 	return err
 }
@@ -13298,6 +14126,9 @@ func validateValue349(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue348(input, allowUnknown)
 }
 func validateValue348(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue348(input)
 	return err
 }
@@ -13308,6 +14139,9 @@ func validateValue351(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue350(input, allowUnknown)
 }
 func validateValue350(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue350(input)
 	return err
 }
@@ -13318,14 +14152,23 @@ func validateValue353(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue352(input, allowUnknown)
 }
 func validateValue352(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue352(input)
 	return err
 }
 func validateValue354(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue354(input)
 	return err
 }
 func validateValue355(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue355(input)
 	return err
 }
@@ -13336,6 +14179,9 @@ func validateValue357(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue356(input, allowUnknown)
 }
 func validateValue356(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue356(input)
 	return err
 }
@@ -13432,30 +14278,51 @@ func validateLegacyTransaction(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue358(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue358(input)
 	return err
 }
 func validateValue359(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue359(input)
 	return err
 }
 func validateValue360(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue360(input)
 	return err
 }
 func validateValue361(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x([0-9a-f]{2})*$") {
+		return nil
+	}
 	_, err := ReadValue361(input)
 	return err
 }
 func validateValue362(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue362(input)
 	return err
 }
 func validateValue363(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue363(input)
 	return err
 }
 func validateValue364(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue364(input)
 	return err
 }
@@ -13466,6 +14333,9 @@ func validateValue366(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue365(input, allowUnknown)
 }
 func validateValue365(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue365(input)
 	return err
 }
@@ -13474,10 +14344,16 @@ func validateValue367(input jsonsafe.Value, allowUnknown bool) error {
 	return err
 }
 func validateValue368(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue368(input)
 	return err
 }
 func validateValue369(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue369(input)
 	return err
 }
@@ -13488,6 +14364,9 @@ func validateValue371(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue370(input, allowUnknown)
 }
 func validateValue370(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue370(input)
 	return err
 }
@@ -13498,6 +14377,9 @@ func validateValue373(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue372(input, allowUnknown)
 }
 func validateValue372(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue372(input)
 	return err
 }
@@ -13508,14 +14390,23 @@ func validateValue375(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue374(input, allowUnknown)
 }
 func validateValue374(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue374(input)
 	return err
 }
 func validateValue376(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue376(input)
 	return err
 }
 func validateValue377(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue377(input)
 	return err
 }
@@ -13526,10 +14417,16 @@ func validateValue379(input jsonsafe.Value, allowUnknown bool) error {
 	return validateValue378(input, allowUnknown)
 }
 func validateValue378(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue378(input)
 	return err
 }
 func validateValue381(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue381(input)
 	return err
 }
@@ -13540,10 +14437,16 @@ func validateValue382(input jsonsafe.Value, allowUnknown bool) error {
 	return validateReceipt(input, allowUnknown)
 }
 func validateValue383(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue383(input)
 	return err
 }
 func validateValue384(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue384(input)
 	return err
 }
@@ -13714,14 +14617,23 @@ func validateSimulateBlock(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue385(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue385(input)
 	return err
 }
 func validateValue386(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue386(input)
 	return err
 }
 func validateValue387(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue387(input)
 	return err
 }
@@ -13830,14 +14742,23 @@ func validateValue391(input jsonsafe.Value, allowUnknown bool) error {
 	return err
 }
 func validateValue392(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]{0,15})$") {
+		return nil
+	}
 	_, err := ReadValue392(input)
 	return err
 }
 func validateValue393(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]{0,15})$") {
+		return nil
+	}
 	_, err := ReadValue393(input)
 	return err
 }
 func validateValue394(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x([0-9a-f]{2})*$") {
+		return nil
+	}
 	_, err := ReadValue394(input)
 	return err
 }
@@ -13878,6 +14799,9 @@ func validateSimulateCallSuccess(input jsonsafe.Value, allowUnknown bool) error 
 	return nil
 }
 func validateValue396(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]{0,15})$") {
+		return nil
+	}
 	_, err := ReadValue396(input)
 	return err
 }
@@ -13896,10 +14820,16 @@ func validateValue397(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue398(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]{0,15})$") {
+		return nil
+	}
 	_, err := ReadValue398(input)
 	return err
 }
 func validateValue399(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x([0-9a-f]{2})*$") {
+		return nil
+	}
 	_, err := ReadValue399(input)
 	return err
 }
@@ -13908,86 +14838,149 @@ func validateValue400(input jsonsafe.Value, allowUnknown bool) error {
 	return err
 }
 func validateValue402(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue402(input)
 	return err
 }
 func validateValue403(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue403(input)
 	return err
 }
 func validateValue404(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x([0-9a-f]{2})*$") {
+		return nil
+	}
 	_, err := ReadValue404(input)
 	return err
 }
 func validateValue405(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue405(input)
 	return err
 }
 func validateValue406(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue406(input)
 	return err
 }
 func validateValue407(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue407(input)
 	return err
 }
 func validateValue408(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{512}$") {
+		return nil
+	}
 	_, err := ReadValue408(input)
 	return err
 }
 func validateValue409(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-fA-F]{40}$") {
+		return nil
+	}
 	_, err := ReadValue409(input)
 	return err
 }
 func validateValue410(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue410(input)
 	return err
 }
 func validateValue411(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{16}$") {
+		return nil
+	}
 	_, err := ReadValue411(input)
 	return err
 }
 func validateValue412(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue412(input)
 	return err
 }
 func validateValue413(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue413(input)
 	return err
 }
 func validateValue414(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue414(input)
 	return err
 }
 func validateValue415(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue415(input)
 	return err
 }
 func validateValue416(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue416(input)
 	return err
 }
 func validateValue417(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue417(input)
 	return err
 }
 func validateValue418(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue418(input)
 	return err
 }
 func validateValue419(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]{0,15})$") {
+		return nil
+	}
 	_, err := ReadValue419(input)
 	return err
 }
 func validateValue420(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue420(input)
 	return err
 }
 func validateValue421(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue421(input)
 	return err
 }
 func validateValue422(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue422(input)
 	return err
 }
@@ -14006,6 +14999,9 @@ func validateValue424(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue423(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue423(input)
 	return err
 }
@@ -14024,6 +15020,9 @@ func validateValue425(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue426(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x[0-9a-f]{64}$") {
+		return nil
+	}
 	_, err := ReadValue426(input)
 	return err
 }
@@ -14054,14 +15053,23 @@ func validateSyncProgress(input jsonsafe.Value, allowUnknown bool) error {
 	return nil
 }
 func validateValue428(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue428(input)
 	return err
 }
 func validateValue429(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue429(input)
 	return err
 }
 func validateValue430(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue430(input)
 	return err
 }
@@ -14074,10 +15082,16 @@ func validateValue432(input jsonsafe.Value, allowUnknown bool) error {
 	return err
 }
 func validateValue433(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^0x(0|[1-9a-f][0-9a-f]*)$") {
+		return nil
+	}
 	_, err := ReadValue433(input)
 	return err
 }
 func validateValue434(input jsonsafe.Value, allowUnknown bool) error {
+	if codec.MatchUnescapedJSONString(input.Raw(), "^(0|[1-9][0-9]*)$") {
+		return nil
+	}
 	_, err := ReadValue434(input)
 	return err
 }

@@ -60,9 +60,7 @@ func emitResponse(reg *registry, version string, roots map[string]*ref, readersP
 }
 
 func emitResponseScalar(f *jen.File, r *ref) {
-	if r.pattern != "" && nativeForPattern(r.pattern) != r.native {
-		f.Var().Id(r.parser+"Pattern").Op("=").Qual("regexp", "MustCompile").Call(jen.Lit(r.pattern))
-	}
+	emitValuePattern(f, r)
 	f.Func().Id(responseName(r, "Read")).Params(valueParameter()).Params(responseScalarType(r), jen.Error()).BlockFunc(func(g *jen.Group) {
 		g.Var().Id("out").Add(responseScalarType(r))
 		fail := func(err jen.Code) *jen.Statement { return jen.Return(jen.Id("out"), err) }
@@ -423,6 +421,12 @@ func emitResponseValidator(f *jen.File, p *responsePlan, r *ref) {
 		}
 		switch r.kind {
 		case refScalar:
+			// Only an exact native pattern with no additional assertions can
+			// return early. Escaped strings and every other constraint retain
+			// the authoritative reader and its diagnostic order.
+			if responseStrictSpan(r) {
+				g.If(jen.Qual(codecPackage, "MatchUnescapedJSONString").Call(jen.Id("input").Dot("Raw").Call(), jen.Lit(r.pattern))).Block(jen.Return(jen.Nil()))
+			}
 			g.List(jen.Id("_"), jen.Err()).Op(":=").Id(responseName(r, "Read")).Call(jen.Id("input"))
 			g.Return(jen.Err())
 		case refObject:

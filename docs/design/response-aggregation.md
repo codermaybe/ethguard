@@ -4,6 +4,8 @@
 
 本文负责官方响应形态、未知字段归属与交付、处理表示及资源边界。工作集账本由[内存保护合同](client-memory-budget.md)负责；对象签名、承诺、请求绑定与方法门槛由[方法合同](method-contracts.md)负责；生成输入与勘误由[类型生成合同](wire-codegen.md)负责。相关活动文档已同步，历史验收记录保留当时语境。
 
+2026-12-07 完整 Block 准入完成生成规范 writer、安全视图逐笔 typed bridge 与独占正文移交试点；五资产新鲜度和定向消费者／race 检查通过。两类约 5 MiB 官方正文观察到分配与采样工作集改善，但大未知字段及最终 typed 尾部并非一致改善，不扩围、不调预算系数。当前实现范围与测量局限见[Block 流水线验收](../benchmarks/schema-gen-response-pipeline-2026-12-07/README.md)，不以本轮定向门禁替代下文历史全仓验收的范围。
+
 ## 0. 实现与验收状态（2026-12-06）
 
 本轮由主控负责规划、静审、文档和串行验收，两名执行者负责互斥范围的实现与测试修复。正式合同与验收证据保存在仓库中，不依赖临时handoff；按用户授权本地保存，不推送。
@@ -209,7 +211,7 @@ total = N*perSource + 2*sizeof(ExtensionSet)
 
 当前 schema 可以证明的互斥 kind、required singleton/type discriminator 可用于提前排除分支。匹配候选仍必须经过完整校验；一般 oneOf 匹配数量和 anyOf 合法分支语义不得被 type 猜测取代。生成期无法证明安全的投影/选择组合应显式报错或保留完整校验路径，不得静默使用第一分支。
 
-生成产物位于 internal/rpcschema/response，仅依赖底层 jsonsafe/codec，不依赖 ethapi。唯一生成中间模型提供：具体对象的精确字段固定槽 reader、标量约束 reader、完整 validator、union selector，以及字段遍历。ethapi 的私有 parser 复用这些 reader/selector 后构造公开类型，不迁移公开类型，也不向 ethapi 公开接口泄漏 internal 类型。
+底层生成产物位于 internal/rpcschema/response，仅依赖 jsonsafe/codec，不依赖 ethapi。唯一生成中间模型提供精确字段固定槽 reader、标量约束 reader、完整 validator、union selector、规范写出及字段遍历。ethapi 私有 parser 复用这些规则构造公开类型，不向公开接口泄漏 internal 类型。完整 block 试点另生成 internal/rpcschema/typedresponse/block.gen.go：单向依赖 ethapi 与 response，从已安全的借用 Value 直接构造单笔 BlockTransaction，避免中间交易 JSON 和公开 raw 构造器重做完整安全检查；它仍检查官方字段，不把安全 Value 当作形态或协议凭证。
 
 生成的 `RouteX` 仅凭可证明互斥的 JSON kind、必需单值 discriminator 或非空数组首元素 kind 返回唯一可能分支，不证明输入有效。typed parser 仍须完整构造并检查该分支；无法证明唯一候选时使用完整 `SelectX`，保留 oneOf/anyOf 匹配与顺序语义。空数组不能用元素 kind 路由；首元素选择不能免除后续元素及数组约束检查。成功路径避免为外层 union、内层 union 和最终构造重复完整验证与物化大标量，失败路径可重做选择以保持原错误契约。
 
@@ -239,9 +241,9 @@ ProjectHeader(value jsonsafe.Value) (json.RawMessage, error)
 // ProjectTransaction、ProjectBlockTransaction 等已有非请求命名模型入口。
 ```
 
-投影使用同 reader/selector 完整验证当前官方形态，输出独立拥有的 JSON，仅保留该形态声明的字段，叶值保持原拼写，不做 hex Fold、不填缺失、不改变 null。它只是已验证的官方投影，方法绑定和协议验证仍由对象 owner 完成。owner 再调用 NewX、进行合法表示规范化并编码，第一阶段保留这次根构造。Header 子模型可用于 Header 检查，但完整 block 响应的未知字段必须从真实方法根识别，不能把 transactions 误列为 Header 的未知字段。
+投影使用同 reader/selector 完整验证当前官方形态，输出独立拥有的 JSON，仅保留该形态声明的字段，叶值保持原拼写，不做 hex Fold、不填缺失、不改变 null。Project 的职责不因规范 writer 引入而改变；仍消费它的对象 owner 保持原入口。完整 block 试点改由 CanonicalBlock 生成同表示策略的规范正文，协议阶段逐笔构造局部模型；Header 子模型仍可用于先行检查，完整 block 的未知字段必须从真实方法根识别，不能把 transactions 误列为 Header 未知字段。
 
-生成新鲜度覆盖四份配套产物：`ethapi/types.gen.go`、`ethapi/types.audit.json`、`internal/rpcschema/response/readers.gen.go`、`internal/rpcschema/response/results.gen.go`。CI、发布检查及 specsync 候选快照必须一起生成、复制并比较；仅更新 types.gen.go 不算完成。audit 应关联三份生成 Go 文件，候选生成不得改活动工作区。固定结果若出现无法证明有界官方前缀的字典形态，生成期明确拒绝；不能为继续生成而静默降级。
+生成新鲜度覆盖五份配套产物：`ethapi/types.gen.go`、`ethapi/types.audit.json`、`internal/rpcschema/response/readers.gen.go`、`internal/rpcschema/response/results.gen.go`、`internal/rpcschema/typedresponse/block.gen.go`。CI、发布检查及 specsync 候选快照必须一起生成、复制并比较；audit 关联四份生成 Go 文件。候选生成不得改活动工作区。固定结果若出现无法证明有界官方前缀的字典形态，生成期明确拒绝，不能静默降级。
 
 ### 6.2 先优化私有递归读取
 
@@ -249,11 +251,15 @@ ProjectHeader(value jsonsafe.Value) (json.RawMessage, error)
 
 数组元素验证成功后才增长最终 typed 切片，不能先按敌对元素数量预分配大 typed 数组。请求字典及开放请求模型仍由生成器完整支持。
 
-现有 Value 定位子树仍可能重扫，因此本阶段不宣称整条链物理单遍。公开 closed-schema constructor 也不能直接接纳含未知字段的原文；必要的官方投影和根构造成本保留，不为消灭最后一次根验证迁移全部 ethapi 类型。
+Value 定位子树仍可能重扫，不宣称整条链物理单遍。公开 closed-schema constructor 保留自身完整 JSON 安全门；内部同一不可变输入优先消费已安全 Value，按需要保留独立的 schema／协议检查。完整 block 试点通过生成 typed bridge 避免逐笔重开 raw 入口；其他 owner 尚有独立投影或新文档安全门，不能因试点接通而一并删除。
 
 ### 6.3 单源模型复用与候选生命周期
 
 receipt、transaction 先消除同一对象内部的编码/再解析，再接入 block、header、logs、批量 receipt。一次已验证的 typed 值可以在单源处理期间服务协议转换、绑定检查及规范编码，完成后释放。
+
+交易协议转换只移交本次新建且不再访问的 payload backing；普通交易构造仍防御复制，公开模型及编码返回值的修改隔离不变。完整区块中的声明 hash 校验与交易 trie root 共用源内一次生成的 signed 共识编码；逐笔完成 payload 与包含上下文检查后只收集编码，不为计算 root 留存整批协议交易对象。此复用不改变校验覆盖或失败归因顺序，也不构成跨调用缓存。
+
+完整 block 试点在保持 header、全量形态、body／scalar、绑定、交易、withdrawals 和叔块检查顺序的前提下，退出准入期间的整块公开模型：先完整检查并写出规范正文，原阶段逐笔从安全视图构造交易算法输入，只保留共识编码供 trie 使用。FullBlock 的 consuming 移交与 CanonicalResult owned 入口删除冗余正文复制；owned 不等于已验证，裸字节构造继续检查 JSON。最终 typed／geth 交付、Extensions 来源资格和修改隔离保持。试点实现与当轮验收状态见阶段设计，不将它写成其他对象已迁移或峰值收益已证明。
 
 不默认跨来源保存所有完整 typed 模型。CandidateTable 继续只负责官方规范正文的摘要分桶、字节确认及不可变共享；来源和未知字段状态保留在 read 的现有来源状态中。
 

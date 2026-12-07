@@ -53,13 +53,28 @@ type CanonicalResult struct {
 // business validity — that is the method processor's job, already done by the
 // time a result reaches this constructor.
 func NewCanonicalResult(value, evidence json.RawMessage) (CanonicalResult, error) {
+	return newCanonicalResult(value, evidence, false)
+}
+
+// NewCanonicalResultOwned consumes exclusively owned canonical value bytes.
+// The caller must relinquish all aliases on success; on failure no bytes are
+// retained. Evidence is independently copied, as in NewCanonicalResult. Owned
+// is an aliasing contract, not proof of safety: both JSON checks remain intact.
+func NewCanonicalResultOwned(value, evidence json.RawMessage) (CanonicalResult, error) {
+	return newCanonicalResult(value, evidence, true)
+}
+
+func newCanonicalResult(value, evidence json.RawMessage, owned bool) (CanonicalResult, error) {
 	if len(value) == 0 {
 		return CanonicalResult{}, fmt.Errorf("%w: empty canonical value", rpc.ErrInvalidCanonicalResult)
 	}
 	if !json.Valid(value) {
 		return CanonicalResult{}, fmt.Errorf("%w: canonical value is not valid JSON", rpc.ErrInvalidCanonicalResult)
 	}
-	result := CanonicalResult{body: &canonicalBody{value: bytes.Clone(value), digest: sha256.Sum256(value)}}
+	if !owned {
+		value = bytes.Clone(value)
+	}
+	result := CanonicalResult{body: &canonicalBody{value: value, digest: sha256.Sum256(value)}}
 	if len(evidence) > 0 {
 		if !json.Valid(evidence) {
 			return CanonicalResult{}, fmt.Errorf("%w: canonical evidence is not valid JSON", rpc.ErrInvalidCanonicalResult)
