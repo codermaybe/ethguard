@@ -1,0 +1,39 @@
+goos: linux
+goarch: amd64
+pkg: github.com/codermaybe/ethguard/internal/ethobject/log
+cpu: Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz
+BenchmarkLogResultEncode/logs-0-5         	  223132	       494.4 ns/op	   4.05 MB/s	     162 B/op	       5 allocs/op
+BenchmarkLogResultEncode/logs-0-5         	  202602	       509.8 ns/op	   3.92 MB/s	     162 B/op	       5 allocs/op
+BenchmarkLogResultEncode/logs-0-5         	  236929	       487.8 ns/op	   4.10 MB/s	     162 B/op	       5 allocs/op
+BenchmarkLogResultEncode/logs-1-5         	    3462	     32886 ns/op	  22.96 MB/s	    6143 B/op	     120 allocs/op
+BenchmarkLogResultEncode/logs-1-5         	    3376	     31635 ns/op	  23.87 MB/s	    6141 B/op	     120 allocs/op
+BenchmarkLogResultEncode/logs-1-5         	    3837	     31329 ns/op	  24.10 MB/s	    6144 B/op	     120 allocs/op
+BenchmarkLogResultEncode/logs-64-5        	      73	   1793233 ns/op	  26.94 MB/s	  395588 B/op	    7121 allocs/op
+BenchmarkLogResultEncode/logs-64-5        	      60	   1851096 ns/op	  26.10 MB/s	  398014 B/op	    7121 allocs/op
+BenchmarkLogResultEncode/logs-64-5        	      67	   1872065 ns/op	  25.80 MB/s	  398938 B/op	    7121 allocs/op
+PASS
+ok  	github.com/codermaybe/ethguard/internal/ethobject/log	1.295s
+goos: linux
+goarch: amd64
+pkg: github.com/codermaybe/ethguard/internal/ethobject/block
+cpu: Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz
+BenchmarkHashOnlyBlockEncode/transactions-1-5         	    1317	     80335 ns/op	  17.53 MB/s	   21959 B/op	     365 allocs/op
+BenchmarkHashOnlyBlockEncode/transactions-1-5         	    1333	     80875 ns/op	  17.41 MB/s	   21957 B/op	     365 allocs/op
+BenchmarkHashOnlyBlockEncode/transactions-1-5         	    1360	     80382 ns/op	  17.52 MB/s	   21966 B/op	     365 allocs/op
+BenchmarkHashOnlyBlockEncode/transactions-100-5       	     324	    370359 ns/op	  22.25 MB/s	   75282 B/op	     669 allocs/op
+BenchmarkHashOnlyBlockEncode/transactions-100-5       	     330	    383634 ns/op	  21.48 MB/s	   75194 B/op	     669 allocs/op
+BenchmarkHashOnlyBlockEncode/transactions-100-5       	     312	    395974 ns/op	  20.81 MB/s	   75086 B/op	     669 allocs/op
+PASS
+ok  	github.com/codermaybe/ethguard/internal/ethobject/block	0.930s
+goos: linux
+goarch: amd64
+pkg: github.com/codermaybe/ethguard/internal/ethobject/feehistory
+cpu: Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz
+BenchmarkFeeHistoryEncode/blocks-1-5         	    7898	     14902 ns/op	  13.22 MB/s	    3289 B/op	     124 allocs/op
+BenchmarkFeeHistoryEncode/blocks-1-5         	    7424	     15293 ns/op	  12.88 MB/s	    3289 B/op	     124 allocs/op
+BenchmarkFeeHistoryEncode/blocks-1-5         	    5604	     20232 ns/op	   9.74 MB/s	    3289 B/op	     124 allocs/op
+BenchmarkFeeHistoryEncode/blocks-64-5        	     297	    405427 ns/op	   9.93 MB/s	  100510 B/op	    3680 allocs/op
+BenchmarkFeeHistoryEncode/blocks-64-5        	     273	    396768 ns/op	  10.15 MB/s	  100552 B/op	    3680 allocs/op
+BenchmarkFeeHistoryEncode/blocks-64-5        	     291	    397030 ns/op	  10.14 MB/s	  100429 B/op	    3680 allocs/op
+PASS
+ok  	github.com/codermaybe/ethguard/internal/ethobject/feehistory	0.975s
