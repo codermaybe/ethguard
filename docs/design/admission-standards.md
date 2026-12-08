@@ -10,7 +10,8 @@
 | --- | --- | --- |
 | FeeHistory ratio | 原方法层 float64 往返门是历史表示限制 | 删除；生成层精确十进制与精确 [0,1] 范围是唯一数字准入标准。0.30000000000000001 合法；1.00000000000000001 非法 |
 | FeeHistory 输出 | 原方法层固定小数与空数组省略 | 采用 CanonicalNumber 的科学指数 [-6,20] 固定表示规则；1e-7 保持科学记数。合法显式空 reward/blobGasUsedRatio 保留，缺失继续缺失；不改非法 null 或维度约束 |
-| FeeHistory 关系 | base fee 长度比 ratio 多一、blob 维度、reward 行宽/行数、blockCount/percentiles 绑定 | ethobject 保留；没有浮点响应规则。请求 percentiles 的公开 float64 表示是另一个输入合同 |
+| FeeHistory 关系 | base fee 长度比 ratio 多一、blob 维度、reward 行宽/行数、blockCount/percentiles 绑定 | ethobject 保留。请求 percentiles 的公开 float64 表示是另一个输入合同 |
+| FeeHistory header 绑定 | 历史 bindFeeHistory 用 float64 比较 gasUsedRatio 与 header.gasUsed/gasLimit | 保留绝对容差 1e-12，改为精确十进制与精确有理数的闭区间比较，恰好等于容差时接受；gasLimit=0 时目标比值仍为零。极小指数按数位比较，不因 float64 下溢或指数展开收窄 schema。此项是 methods 的跨字段/header 承诺规则；先验证范围，再倒序逐 header 检查 base fee、gas ratio。reward 与下一块预测值不由此获得 header 证明 |
 | Receipt 身份/完整性 | status/root 至少一项；status 0/1；mined logs 完整性；Bloom；非零 log hash 与父项绑定 | ethobject 保留。root/status 共存规则和零 log hash 容忍不变；普通 mined 准入仍拒绝顶层零 transaction/block hash |
 | Receipt 类型 | EIP-2718 envelope 范围 | protected receipt 拒绝大于 0x7f；ethapi 的 HexByte schema 不因此改变。范围合法不代表已知类型、fork 激活、有效执行；承诺路径还须与同索引交易类型匹配 |
 | Receipt 数值 | cumulativeGasUsed 的计算范围；transactionIndex/gasUsed/blobGasUsed、receipt 内 log 的 blockNumber/transactionIndex/logIndex/blockTimestamp 现有 uint64 域 | 提升为 receipt owner 的显式检查，所有受保护编码/准入与承诺入口共享，不再依赖 fromrpc 的额外物化。元数据限制属于项目合同，不将所有 QUANTITY 改为 uint64；独立 getLogs 不增加未声明限制 |
@@ -24,13 +25,15 @@
 
 本次无需新增官方 schema 勘误。FeeHistory 差异来自历史手写限制；receipt 类型属于协议语义；元数据宽度是项目合同。EIP-2718 范围依据见 [固定规范](../../internal/protocol/spec/eips/EIPS/eip-2718.md) 的 Receipts 条款。uint64 宽度不等于“RLP 只能编码 uint64”。
 
-主要源码归属：FeeHistory 的 parseFeeHistoryChecked；receipt 的 prepareValue/validateReceiptNumbers；log 的 ValidateValue/responseBinding；block 的 AdmitBlockChecked/EncodeForRequestChecked；header.prepareChecked；transaction 的 prepareValueChecked/payloadFromValue/Candidate；accesslist.Encode；methods.processSimulateV1。规范写出通过 response.CanonicalResult 与同源对象入口。
+主要源码归属：FeeHistory 的 validateDimensions/PrepareResponseChecked 与 methods.bindFeeHistory/feeHistoryGasRatioMatches；receipt 的 validateView/validateReceiptNumbers；log 的 ValidateFields/responseBinding；block 的 AdmitBlockChecked/EncodeForRequestChecked；header.prepareChecked；transaction 的 prepareValueChecked/payloadFromValue/Candidate；methods.canonicalAccessList 与独立 accesslist.Encode；methods.canonicalSimulateV1。规范写出通过 response.CanonicalResult 与同源对象入口。完整 block 直接使用生成的 BlockFields 检查 body 字段存在性，标量形态由 CanonicalBlock 的完整 validator 统一负责；最小 header/reference 路径保留自身的字段提取。
 
 ## 阶段与信任
 
 每份独立不可信输入各过一次完整 JSON 安全门，内部借用同一不可变 Value。依赖响应各有入口；合成 logs 必须独立证明全局字节数、深度、值数与 backing 保活预算，不能因为子输入合规就删除重验。
 
 Owned 只消除可证明独占字节的复制，保留 value/evidence JSON 校验。Trusted 是另行证明的切片：私有字段不是线性所有权，须覆盖零值、复制、切片别名与失败回收；value 的可信性不证明 evidence。没有完成证明时保持严格路径。
+
+当前替换不包含 Step 2T 的 Trusted 交接或 Step 4 的 typed/geth 出口去重验。Decode*Admitted 仍接收普通字节，CanonicalResult 的交接也不携带方法专属 schema 证明；出口因此保留完整校验，geth 适配的 map/Marshal/Unmarshal 仍待独立改造。不得仅凭 Admitted 命名或上游已经规范写出就跳过安全门。
 
 普通 receipt Prepare 证明逐行形态、语义与请求绑定，不证明 receiptsRoot。bindReferenceReceipts 仅绑定区块身份；订阅内容路径经 VerifyBlockRows/VerifyBlockCommitment 才计算 receiptsRoot，必要的协议树与 data 解码属于后者。
 

@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math"
 	"math/big"
+	"strconv"
 	"strings"
 
 	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
 	logobject "github.com/codermaybe/ethguard/internal/ethobject/log"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -294,11 +295,18 @@ func bindFeeHistory(ctx context.Context, _ rpc.Request, ref *rpc.ReferenceEviden
 	}
 	var oldestBlock string
 	var baseFee []string
-	var gasRatio []float64
 	if fields.BaseFeePerGas.Kind() != '[' || fields.GasUsedRatio.Kind() != '[' ||
 		json.Unmarshal(fields.OldestBlock.Raw(), &oldestBlock) != nil ||
-		json.Unmarshal(fields.BaseFeePerGas.Raw(), &baseFee) != nil ||
-		json.Unmarshal(fields.GasUsedRatio.Raw(), &gasRatio) != nil {
+		json.Unmarshal(fields.BaseFeePerGas.Raw(), &baseFee) != nil {
+		return fmt.Errorf("%w: fee history", rpc.ErrMalformedResponse)
+	}
+	count, _ := fields.GasUsedRatio.ArrayLen()
+	gasRatio := make([]json.Number, count)
+	if err := fields.GasUsedRatio.Elements(func(i int, item jsonsafe.Value) error {
+		number, err := codec.CanonicalNumber(item.Raw())
+		gasRatio[i] = number
+		return err
+	}); err != nil {
 		return fmt.Errorf("%w: fee history", rpc.ErrMalformedResponse)
 	}
 	oldest, err := rpc.ParseHexQuantity(oldestBlock)
@@ -320,13 +328,57 @@ func bindFeeHistory(ctx context.Context, _ rpc.Request, ref *rpc.ReferenceEviden
 		if !ok || fee.Cmp(want) != 0 {
 			return fmt.Errorf("%w: fee history base fee disagrees with path at %d", rpc.ErrAnchorMismatch, height)
 		}
-		ratio := float64(0)
-		if gasLimit > 0 {
-			ratio = float64(gasUsed) / float64(gasLimit)
-		}
-		if math.Abs(gasRatio[i]-ratio) > 1e-12 {
+		if !feeHistoryGasRatioMatches(gasRatio[i], gasUsed, gasLimit) {
 			return fmt.Errorf("%w: fee history gas ratio disagrees with path at %d", rpc.ErrAnchorMismatch, height)
 		}
 		return nil
 	})
+}
+
+// feeHistoryGasRatioMatches compares a canonical schema-admitted ratio to the
+// exact header fraction with the existing inclusive absolute tolerance 1e-12.
+// This is a cross-field rule, not an additional numeric representation limit.
+func feeHistoryGasRatioMatches(number json.Number, gasUsed, gasLimit uint64) bool {
+	want := new(big.Rat)
+	if gasLimit != 0 {
+		want.SetFrac(new(big.Int).SetUint64(gasUsed), new(big.Int).SetUint64(gasLimit))
+	}
+	tolerance := big.NewRat(1, 1_000_000_000_000)
+	lower := new(big.Rat).Sub(want, tolerance)
+	upper := new(big.Rat).Add(want, tolerance)
+	if codec.CompareNumbers(number, "0") < 0 {
+		return false // The admitted schema requires a nonnegative ratio.
+	}
+	if codec.CompareNumbers(number, "1e-32") < 0 {
+		// Any positive lower bound is at least 1/(gasLimit * 10^12),
+		// which exceeds 1e-32 for uint64 gasLimit. The upper bound is
+		// always at least 1e-12. Thus no exponent expansion is needed
+		// even for an input such as 1e-999999999999999999999999.
+		return lower.Sign() <= 0
+	}
+	// A schema-admitted number is <= 1. After the tiny-number case above,
+	// its canonical scientific order is in [-32, 0]. The denominator
+	// below therefore grows only with the supplied significant digits.
+	coefficient := number.String()
+	exponent := 0
+	if index := strings.IndexByte(coefficient, 'e'); index >= 0 {
+		var err error
+		exponent, err = strconv.Atoi(coefficient[index+1:])
+		if err != nil || exponent < -32 || exponent > 0 {
+			return false
+		}
+		coefficient = coefficient[:index]
+	}
+	scale := -exponent
+	if point := strings.IndexByte(coefficient, '.'); point >= 0 {
+		scale += len(coefficient) - point - 1
+		coefficient = coefficient[:point] + coefficient[point+1:]
+	}
+	numerator, ok := new(big.Int).SetString(coefficient, 10)
+	if !ok {
+		return false
+	}
+	denominator := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(scale)), nil)
+	actual := new(big.Rat).SetFrac(numerator, denominator)
+	return actual.Cmp(lower) >= 0 && actual.Cmp(upper) <= 0
 }

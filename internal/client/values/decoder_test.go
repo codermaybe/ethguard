@@ -159,7 +159,7 @@ func TestDecodeReceiptEnvelopeBoundaries(t *testing.T) {
 		}
 		assertTypedReceiptRejected(t, raw)
 	}
-	for _, kind := range []string{"0x0", "0xff", "0x100"} {
+	for _, kind := range []string{"0x0", "0x7f", "0x80", "0xff", "0x100"} {
 		var obj map[string]json.RawMessage
 		if err := json.Unmarshal(typedReceiptFixture(t), &obj); err != nil {
 			t.Fatal(err)
@@ -169,7 +169,7 @@ func TestDecodeReceiptEnvelopeBoundaries(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if kind == "0x100" {
+		if kind == "0x80" || kind == "0xff" || kind == "0x100" {
 			assertTypedReceiptRejected(t, raw)
 			continue
 		}
