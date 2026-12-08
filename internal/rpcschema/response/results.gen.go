@@ -9985,6 +9985,544 @@ func projectValue434(input jsonsafe.Value, out *projectionBuffer) error {
 func walkValue434(input jsonsafe.Value, path []string, visit func([]string, jsonsafe.Value) error) error {
 	return nil
 }
+func canonicalValue0(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue0(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue1(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue1(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue2(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue2(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue3(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue3(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalAccessListResult(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	slots, err := ReadAccessListResult(input, true)
+	if err != nil {
+		return err
+	}
+	if err := out.append([]byte("{")); err != nil {
+		return err
+	}
+	first := true
+	if slots.AccessList.Kind() != 0 {
+		first = false
+		if err := out.append([]byte("\"accessList\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue7(slots.AccessList, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Error.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"error\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue8(slots.Error, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.GasUsed.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		if err := out.append([]byte("\"gasUsed\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue9(slots.GasUsed, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	return out.append([]byte("}"))
+}
+func canonicalValue7(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalAccessListItem(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalAccessListItem(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	slots, err := ReadAccessListItem(input, true)
+	if err != nil {
+		return err
+	}
+	if err := out.append([]byte("{")); err != nil {
+		return err
+	}
+	first := true
+	if slots.Address.Kind() != 0 {
+		first = false
+		if err := out.append([]byte("\"address\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue4(slots.Address, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.StorageKeys.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		if err := out.append([]byte("\"storageKeys\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue6(slots.StorageKeys, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	return out.append([]byte("}"))
+}
+func canonicalValue4(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue4(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue6(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalValue5(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalValue5(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue5(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue8(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue8(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue9(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue9(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue10(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue10(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalFeeHistoryResult(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	slots, err := ReadFeeHistoryResult(input, true)
+	if err != nil {
+		return err
+	}
+	if err := out.append([]byte("{")); err != nil {
+		return err
+	}
+	first := true
+	if slots.OldestBlock.Kind() != 0 {
+		first = false
+		if err := out.append([]byte("\"oldestBlock\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue19(slots.OldestBlock, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BaseFeePerGas.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"baseFeePerGas\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue14(slots.BaseFeePerGas, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.GasUsedRatio.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"gasUsedRatio\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue18(slots.GasUsedRatio, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Reward.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"reward\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue22(slots.Reward, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BaseFeePerBlobGas.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"baseFeePerBlobGas\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue12(slots.BaseFeePerBlobGas, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlobGasUsedRatio.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		if err := out.append([]byte("\"blobGasUsedRatio\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue16(slots.BlobGasUsedRatio, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	return out.append([]byte("}"))
+}
+func canonicalValue19(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue19(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue14(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalValue13(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalValue13(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue13(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue18(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalValue17(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalValue17(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	value, err := ReadValue17(input)
+	if err != nil {
+		return err
+	}
+	return out.append([]byte(value))
+}
+func canonicalValue22(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalValue21(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalValue21(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalValue20(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalValue20(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue20(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue12(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalValue11(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalValue11(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue11(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue16(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalValue15(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalValue15(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	value, err := ReadValue15(input)
+	if err != nil {
+		return err
+	}
+	return out.append([]byte(value))
+}
+func canonicalValue23(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue23(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue24(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue24(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue172(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalBlock(input, out, keepStrings)
+}
 func canonicalBlock(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
 	slots, err := ReadBlock(input, true)
 	if err != nil {
@@ -10381,26 +10919,6 @@ func canonicalBlock(input jsonsafe.Value, out *projectionBuffer, keepStrings boo
 		}
 	}
 	return out.append([]byte("}"))
-}
-
-// CanonicalBlock validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
-// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
-func CanonicalBlock(input jsonsafe.Value) (json.RawMessage, error) {
-	if err := validateBlock(input, true); err != nil {
-		return nil, err
-	}
-	var out projectionBuffer
-	if err := canonicalBlock(input, &out, false); err != nil {
-		return nil, err
-	}
-	if int64(out.size) > jsonsafe.MaxBodyBytes {
-		return nil, jsonsafe.ErrTooLarge
-	}
-	out.bytes = make([]byte, 0, out.size)
-	if err := canonicalBlock(input, &out, false); err != nil {
-		return nil, err
-	}
-	return out.bytes, nil
 }
 func canonicalValue25(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
 	if codec.IsPlainJSONString(input.Raw()) {
@@ -10807,26 +11325,6 @@ func canonicalBlockTransaction(input jsonsafe.Value, out *projectionBuffer, keep
 	}
 	return fmt.Errorf("invalid selected response branch")
 }
-
-// CanonicalBlockTransaction validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
-// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
-func CanonicalBlockTransaction(input jsonsafe.Value) (json.RawMessage, error) {
-	if err := validateBlockTransaction(input, true); err != nil {
-		return nil, err
-	}
-	var out projectionBuffer
-	if err := canonicalBlockTransaction(input, &out, false); err != nil {
-		return nil, err
-	}
-	if int64(out.size) > jsonsafe.MaxBodyBytes {
-		return nil, jsonsafe.ErrTooLarge
-	}
-	out.bytes = make([]byte, 0, out.size)
-	if err := canonicalBlockTransaction(input, &out, false); err != nil {
-		return nil, err
-	}
-	return out.bytes, nil
-}
 func canonicalBlockSetCodeTransaction(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
 	slots, err := ReadBlockSetCodeTransaction(input, true)
 	if err != nil {
@@ -11156,87 +11654,6 @@ func canonicalValue50(input jsonsafe.Value, out *projectionBuffer, keepStrings b
 		return err
 	}
 	return out.append([]byte("]"))
-}
-func canonicalAccessListItem(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
-	slots, err := ReadAccessListItem(input, true)
-	if err != nil {
-		return err
-	}
-	if err := out.append([]byte("{")); err != nil {
-		return err
-	}
-	first := true
-	if slots.Address.Kind() != 0 {
-		first = false
-		if err := out.append([]byte("\"address\":")); err != nil {
-			return err
-		}
-		if err := canonicalValue4(slots.Address, out, keepStrings); err != nil {
-			return err
-		}
-	}
-	if slots.StorageKeys.Kind() != 0 {
-		if !first {
-			if err := out.append([]byte(",")); err != nil {
-				return err
-			}
-		}
-		if err := out.append([]byte("\"storageKeys\":")); err != nil {
-			return err
-		}
-		if err := canonicalValue6(slots.StorageKeys, out, keepStrings); err != nil {
-			return err
-		}
-	}
-	return out.append([]byte("}"))
-}
-func canonicalValue4(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
-	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
-		return out.append(input.Raw())
-	}
-	value, err := ReadValue4(input)
-	if err != nil {
-		return err
-	}
-	if !keepStrings {
-		value = strings.ToLower(value)
-	}
-	raw, err := codec.MarshalNoEscape(value)
-	if err != nil {
-		return err
-	}
-	return out.append(raw)
-}
-func canonicalValue6(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
-	if err := out.append([]byte("[")); err != nil {
-		return err
-	}
-	err := input.Elements(func(index int, child jsonsafe.Value) error {
-		if index != 0 {
-			if err := out.append([]byte(",")); err != nil {
-				return err
-			}
-		}
-		return canonicalValue5(child, out, keepStrings)
-	})
-	if err != nil {
-		return err
-	}
-	return out.append([]byte("]"))
-}
-func canonicalValue5(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
-	if codec.IsPlainJSONString(input.Raw()) {
-		return out.append(input.Raw())
-	}
-	value, err := ReadValue5(input)
-	if err != nil {
-		return err
-	}
-	raw, err := codec.MarshalNoEscape(value)
-	if err != nil {
-		return err
-	}
-	return out.append(raw)
 }
 func canonicalValue57(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
 	if err := out.append([]byte("[")); err != nil {
@@ -14286,6 +14703,6585 @@ func canonicalValue171(input jsonsafe.Value, out *projectionBuffer, keepStrings 
 	}
 	return out.append(raw)
 }
+func canonicalValue173(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalBlock(input, out, keepStrings)
+}
+func canonicalValue205(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue204(input, out, keepStrings)
+}
+func canonicalValue204(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalReceipt(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalReceipt(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	slots, err := ReadReceipt(input, true)
+	if err != nil {
+		return err
+	}
+	if err := out.append([]byte("{")); err != nil {
+		return err
+	}
+	first := true
+	if slots.TransactionHash.Kind() != 0 {
+		first = false
+		if err := out.append([]byte("\"transactionHash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue201(slots.TransactionHash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.TransactionIndex.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"transactionIndex\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue202(slots.TransactionIndex, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlockHash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blockHash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue176(slots.BlockHash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlockNumber.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blockNumber\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue177(slots.BlockNumber, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.From.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"from\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue182(slots.From, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.CumulativeGasUsed.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"cumulativeGasUsed\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue180(slots.CumulativeGasUsed, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.GasUsed.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"gasUsed\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue183(slots.GasUsed, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.EffectiveGasPrice.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"effectiveGasPrice\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue181(slots.EffectiveGasPrice, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.LogsBloom.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"logsBloom\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue196(slots.LogsBloom, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Logs.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"logs\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue195(slots.Logs, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Status.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"status\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue198(slots.Status, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Root.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"root\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue197(slots.Root, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Type.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"type\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue203(slots.Type, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.ContractAddress.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"contractAddress\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue179(slots.ContractAddress, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.To.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"to\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue200(slots.To, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlobGasUsed.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blobGasUsed\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue175(slots.BlobGasUsed, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlobGasPrice.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		if err := out.append([]byte("\"blobGasPrice\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue174(slots.BlobGasPrice, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	return out.append([]byte("}"))
+}
+func canonicalValue201(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue201(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue202(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue202(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue176(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue176(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue177(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue177(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue182(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue182(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue180(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue180(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue183(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue183(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue181(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue181(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue196(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue196(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue195(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalLog(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalLog(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	slots, err := ReadLog(input, true)
+	if err != nil {
+		return err
+	}
+	if err := out.append([]byte("{")); err != nil {
+		return err
+	}
+	first := true
+	if slots.Address.Kind() != 0 {
+		first = false
+		if err := out.append([]byte("\"address\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue184(slots.Address, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Topics.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"topics\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue192(slots.Topics, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Data.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"data\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue188(slots.Data, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlockNumber.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blockNumber\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue186(slots.BlockNumber, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.TransactionHash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"transactionHash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue193(slots.TransactionHash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.TransactionIndex.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"transactionIndex\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue194(slots.TransactionIndex, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlockHash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blockHash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue185(slots.BlockHash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.LogIndex.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"logIndex\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue189(slots.LogIndex, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Removed.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"removed\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue190(slots.Removed, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlockTimestamp.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		if err := out.append([]byte("\"blockTimestamp\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue187(slots.BlockTimestamp, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	return out.append([]byte("}"))
+}
+func canonicalValue184(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue184(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue192(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalValue191(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalValue191(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue191(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue188(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue188(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue186(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue186(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue193(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue193(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue194(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue194(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue185(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue185(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue189(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue189(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue190(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	return out.append(input.Raw())
+}
+func canonicalValue187(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue187(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue198(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue198(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue197(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue197(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue203(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue203(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue179(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue178(input, out, keepStrings)
+}
+func canonicalValue178(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue178(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue200(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue199(input, out, keepStrings)
+}
+func canonicalValue199(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue199(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue175(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue175(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue174(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue174(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue207(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue206(input, out, keepStrings)
+}
+func canonicalValue206(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue206(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue209(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue208(input, out, keepStrings)
+}
+func canonicalValue208(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue208(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue210(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue210(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue235(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalHeader(input, out, keepStrings)
+}
+func canonicalHeader(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	slots, err := ReadHeader(input, true)
+	if err != nil {
+		return err
+	}
+	if err := out.append([]byte("{")); err != nil {
+		return err
+	}
+	first := true
+	if slots.BaseFeePerGas.Kind() != 0 {
+		first = false
+		if err := out.append([]byte("\"baseFeePerGas\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue211(slots.BaseFeePerGas, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlobGasUsed.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blobGasUsed\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue212(slots.BlobGasUsed, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlockAccessListHash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blockAccessListHash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue213(slots.BlockAccessListHash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Difficulty.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"difficulty\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue214(slots.Difficulty, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.ExcessBlobGas.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"excessBlobGas\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue215(slots.ExcessBlobGas, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.ExtraData.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"extraData\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue216(slots.ExtraData, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.GasLimit.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"gasLimit\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue217(slots.GasLimit, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.GasUsed.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"gasUsed\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue218(slots.GasUsed, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Hash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"hash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue219(slots.Hash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.LogsBloom.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"logsBloom\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue220(slots.LogsBloom, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Miner.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"miner\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue221(slots.Miner, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.MixHash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"mixHash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue222(slots.MixHash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Nonce.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"nonce\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue223(slots.Nonce, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Number.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"number\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue224(slots.Number, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.ParentBeaconBlockRoot.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"parentBeaconBlockRoot\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue225(slots.ParentBeaconBlockRoot, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.ParentHash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"parentHash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue226(slots.ParentHash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.ReceiptsRoot.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"receiptsRoot\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue227(slots.ReceiptsRoot, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.RequestsHash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"requestsHash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue228(slots.RequestsHash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Sha3uncles.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"sha3Uncles\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue229(slots.Sha3uncles, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.SlotNumber.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"slotNumber\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue230(slots.SlotNumber, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.StateRoot.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"stateRoot\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue231(slots.StateRoot, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Timestamp.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"timestamp\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue232(slots.Timestamp, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.TransactionsRoot.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"transactionsRoot\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue233(slots.TransactionsRoot, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.WithdrawalsRoot.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		if err := out.append([]byte("\"withdrawalsRoot\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue234(slots.WithdrawalsRoot, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	return out.append([]byte("}"))
+}
+func canonicalValue211(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue211(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue212(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue212(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue213(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue213(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue214(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue214(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue215(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue215(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue216(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue216(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue217(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue217(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue218(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue218(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue219(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue219(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue220(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue220(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue221(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue221(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue222(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue222(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue223(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue223(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue224(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue224(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue225(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue225(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue226(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue226(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue227(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue227(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue228(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue228(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue229(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue229(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue230(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue230(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue231(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue231(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue232(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue232(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue233(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue233(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue234(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue234(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue236(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalHeader(input, out, keepStrings)
+}
+func canonicalFilterResults(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	selected, err := selectFilterResults(input, true, true)
+	if err != nil {
+		return err
+	}
+	switch selected {
+	case 0:
+		return canonicalValue238(input, out, keepStrings)
+	case 1:
+		return canonicalValue239(input, out, keepStrings)
+	}
+	return fmt.Errorf("invalid selected response branch")
+}
+func canonicalValue238(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalValue237(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalValue237(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue237(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue239(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalLog(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalAccountProofResult(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	slots, err := ReadAccountProofResult(input, true)
+	if err != nil {
+		return err
+	}
+	if err := out.append([]byte("{")); err != nil {
+		return err
+	}
+	first := true
+	if slots.AccountProof.Kind() != 0 {
+		first = false
+		if err := out.append([]byte("\"accountProof\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue241(slots.AccountProof, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Address.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"address\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue242(slots.Address, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Balance.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"balance\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue243(slots.Balance, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.CodeHash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"codeHash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue244(slots.CodeHash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Nonce.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"nonce\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue245(slots.Nonce, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.StorageHash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"storageHash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue246(slots.StorageHash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.StorageProof.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		if err := out.append([]byte("\"storageProof\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue251(slots.StorageProof, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	return out.append([]byte("}"))
+}
+func canonicalValue241(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalValue240(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalValue240(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue240(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue242(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue242(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue243(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue243(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue244(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue244(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue245(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue245(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue246(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue246(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue251(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalStorageProof(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalStorageProof(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	slots, err := ReadStorageProof(input, true)
+	if err != nil {
+		return err
+	}
+	if err := out.append([]byte("{")); err != nil {
+		return err
+	}
+	first := true
+	if slots.Key.Kind() != 0 {
+		first = false
+		if err := out.append([]byte("\"key\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue247(slots.Key, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Proof.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"proof\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue249(slots.Proof, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Value.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		if err := out.append([]byte("\"value\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue250(slots.Value, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	return out.append([]byte("}"))
+}
+func canonicalValue247(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue247(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue249(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalValue248(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalValue248(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue248(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue250(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue250(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue252(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue252(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue253(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalBlockTransaction(input, out, keepStrings)
+}
+func canonicalValue380(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalTransaction(input, out, keepStrings)
+}
+func canonicalTransaction(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	selected, err := selectTransaction(input, true, true)
+	if err != nil {
+		return err
+	}
+	switch selected {
+	case 0:
+		return canonicalSetCodeTransaction(input, out, keepStrings)
+	case 1:
+		return canonicalBlobTransaction(input, out, keepStrings)
+	case 2:
+		return canonicalEIP1559Transaction(input, out, keepStrings)
+	case 3:
+		return canonicalAccessListTransaction(input, out, keepStrings)
+	case 4:
+		return canonicalLegacyTransaction(input, out, keepStrings)
+	}
+	return fmt.Errorf("invalid selected response branch")
+}
+func canonicalSetCodeTransaction(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	slots, err := ReadSetCodeTransaction(input, true)
+	if err != nil {
+		return err
+	}
+	if err := out.append([]byte("{")); err != nil {
+		return err
+	}
+	first := true
+	if slots.AccessList.Kind() != 0 {
+		first = false
+		if err := out.append([]byte("\"accessList\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue254(slots.AccessList, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.AuthorizationList.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"authorizationList\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue255(slots.AuthorizationList, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.ChainId.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"chainId\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue256(slots.ChainId, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Gas.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"gas\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue257(slots.Gas, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.GasPrice.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"gasPrice\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue258(slots.GasPrice, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Input.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"input\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue259(slots.Input, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.MaxFeePerGas.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"maxFeePerGas\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue260(slots.MaxFeePerGas, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.MaxPriorityFeePerGas.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"maxPriorityFeePerGas\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue261(slots.MaxPriorityFeePerGas, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Nonce.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"nonce\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue262(slots.Nonce, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.R.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"r\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue263(slots.R, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.S.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"s\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue264(slots.S, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.To.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"to\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue265(slots.To, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Type.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"type\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue266(slots.Type, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.V.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"v\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue267(slots.V, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Value.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"value\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue268(slots.Value, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.YParity.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"yParity\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue269(slots.YParity, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlockHash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blockHash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue271(slots.BlockHash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlockNumber.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blockNumber\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue273(slots.BlockNumber, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlockTimestamp.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blockTimestamp\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue275(slots.BlockTimestamp, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.From.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"from\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue276(slots.From, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Hash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"hash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue277(slots.Hash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.TransactionIndex.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		if err := out.append([]byte("\"transactionIndex\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue279(slots.TransactionIndex, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	return out.append([]byte("}"))
+}
+func canonicalValue254(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalAccessListItem(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalValue255(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalAuthorizationTuple(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalValue256(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue256(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue257(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue257(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue258(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue258(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue259(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue259(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue260(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue260(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue261(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue261(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue262(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue262(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue263(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue263(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue264(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue264(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue265(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue265(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue266(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue266(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue267(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue267(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue268(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue268(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue269(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue269(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue271(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue270(input, out, keepStrings)
+}
+func canonicalValue270(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue270(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue273(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue272(input, out, keepStrings)
+}
+func canonicalValue272(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue272(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue275(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue274(input, out, keepStrings)
+}
+func canonicalValue274(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue274(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue276(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue276(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue277(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue277(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue279(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue278(input, out, keepStrings)
+}
+func canonicalValue278(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue278(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalBlobTransaction(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	slots, err := ReadBlobTransaction(input, true)
+	if err != nil {
+		return err
+	}
+	if err := out.append([]byte("{")); err != nil {
+		return err
+	}
+	first := true
+	if slots.AccessList.Kind() != 0 {
+		first = false
+		if err := out.append([]byte("\"accessList\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue280(slots.AccessList, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlobVersionedHashes.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blobVersionedHashes\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue282(slots.BlobVersionedHashes, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.ChainId.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"chainId\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue283(slots.ChainId, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Gas.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"gas\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue284(slots.Gas, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.GasPrice.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"gasPrice\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue285(slots.GasPrice, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Input.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"input\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue286(slots.Input, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.MaxFeePerBlobGas.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"maxFeePerBlobGas\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue287(slots.MaxFeePerBlobGas, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.MaxFeePerGas.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"maxFeePerGas\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue288(slots.MaxFeePerGas, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.MaxPriorityFeePerGas.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"maxPriorityFeePerGas\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue289(slots.MaxPriorityFeePerGas, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Nonce.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"nonce\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue290(slots.Nonce, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.R.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"r\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue291(slots.R, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.S.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"s\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue292(slots.S, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.To.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"to\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue293(slots.To, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Type.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"type\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue294(slots.Type, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.V.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"v\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue295(slots.V, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Value.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"value\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue296(slots.Value, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.YParity.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"yParity\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue297(slots.YParity, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlockHash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blockHash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue299(slots.BlockHash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlockNumber.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blockNumber\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue301(slots.BlockNumber, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlockTimestamp.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blockTimestamp\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue303(slots.BlockTimestamp, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.From.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"from\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue304(slots.From, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Hash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"hash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue305(slots.Hash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.TransactionIndex.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		if err := out.append([]byte("\"transactionIndex\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue307(slots.TransactionIndex, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	return out.append([]byte("}"))
+}
+func canonicalValue280(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalAccessListItem(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalValue282(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalValue281(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalValue281(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue281(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue283(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue283(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue284(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue284(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue285(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue285(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue286(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue286(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue287(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue287(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue288(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue288(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue289(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue289(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue290(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue290(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue291(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue291(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue292(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue292(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue293(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue293(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue294(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue294(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue295(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue295(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue296(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue296(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue297(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue297(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue299(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue298(input, out, keepStrings)
+}
+func canonicalValue298(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue298(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue301(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue300(input, out, keepStrings)
+}
+func canonicalValue300(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue300(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue303(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue302(input, out, keepStrings)
+}
+func canonicalValue302(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue302(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue304(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue304(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue305(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue305(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue307(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue306(input, out, keepStrings)
+}
+func canonicalValue306(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue306(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalEIP1559Transaction(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	slots, err := ReadEIP1559Transaction(input, true)
+	if err != nil {
+		return err
+	}
+	if err := out.append([]byte("{")); err != nil {
+		return err
+	}
+	first := true
+	if slots.AccessList.Kind() != 0 {
+		first = false
+		if err := out.append([]byte("\"accessList\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue308(slots.AccessList, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.ChainId.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"chainId\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue309(slots.ChainId, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Gas.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"gas\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue310(slots.Gas, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.GasPrice.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"gasPrice\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue311(slots.GasPrice, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Input.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"input\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue312(slots.Input, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.MaxFeePerGas.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"maxFeePerGas\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue313(slots.MaxFeePerGas, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.MaxPriorityFeePerGas.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"maxPriorityFeePerGas\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue314(slots.MaxPriorityFeePerGas, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Nonce.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"nonce\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue315(slots.Nonce, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.R.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"r\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue316(slots.R, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.S.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"s\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue317(slots.S, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.To.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"to\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue319(slots.To, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Type.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"type\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue320(slots.Type, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.V.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"v\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue321(slots.V, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Value.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"value\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue322(slots.Value, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.YParity.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"yParity\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue323(slots.YParity, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlockHash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blockHash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue325(slots.BlockHash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlockNumber.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blockNumber\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue327(slots.BlockNumber, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlockTimestamp.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blockTimestamp\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue329(slots.BlockTimestamp, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.From.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"from\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue330(slots.From, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Hash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"hash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue331(slots.Hash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.TransactionIndex.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		if err := out.append([]byte("\"transactionIndex\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue333(slots.TransactionIndex, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	return out.append([]byte("}"))
+}
+func canonicalValue308(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalAccessListItem(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalValue309(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue309(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue310(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue310(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue311(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue311(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue312(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue312(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue313(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue313(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue314(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue314(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue315(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue315(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue316(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue316(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue317(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue317(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue319(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue318(input, out, keepStrings)
+}
+func canonicalValue318(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue318(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue320(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue320(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue321(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue321(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue322(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue322(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue323(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue323(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue325(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue324(input, out, keepStrings)
+}
+func canonicalValue324(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue324(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue327(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue326(input, out, keepStrings)
+}
+func canonicalValue326(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue326(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue329(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue328(input, out, keepStrings)
+}
+func canonicalValue328(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue328(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue330(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue330(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue331(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue331(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue333(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue332(input, out, keepStrings)
+}
+func canonicalValue332(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue332(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalAccessListTransaction(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	slots, err := ReadAccessListTransaction(input, true)
+	if err != nil {
+		return err
+	}
+	if err := out.append([]byte("{")); err != nil {
+		return err
+	}
+	first := true
+	if slots.AccessList.Kind() != 0 {
+		first = false
+		if err := out.append([]byte("\"accessList\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue334(slots.AccessList, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.ChainId.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"chainId\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue335(slots.ChainId, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Gas.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"gas\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue336(slots.Gas, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.GasPrice.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"gasPrice\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue337(slots.GasPrice, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Input.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"input\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue338(slots.Input, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Nonce.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"nonce\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue339(slots.Nonce, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.R.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"r\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue340(slots.R, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.S.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"s\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue341(slots.S, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.To.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"to\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue343(slots.To, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Type.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"type\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue344(slots.Type, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.V.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"v\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue345(slots.V, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Value.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"value\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue346(slots.Value, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.YParity.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"yParity\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue347(slots.YParity, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlockHash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blockHash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue349(slots.BlockHash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlockNumber.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blockNumber\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue351(slots.BlockNumber, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlockTimestamp.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blockTimestamp\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue353(slots.BlockTimestamp, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.From.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"from\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue354(slots.From, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Hash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"hash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue355(slots.Hash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.TransactionIndex.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		if err := out.append([]byte("\"transactionIndex\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue357(slots.TransactionIndex, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	return out.append([]byte("}"))
+}
+func canonicalValue334(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalAccessListItem(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalValue335(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue335(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue336(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue336(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue337(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue337(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue338(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue338(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue339(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue339(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue340(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue340(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue341(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue341(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue343(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue342(input, out, keepStrings)
+}
+func canonicalValue342(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue342(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue344(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue344(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue345(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue345(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue346(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue346(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue347(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue347(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		if len(value) == 4 && value[2] == uint8(0x30) {
+			value = "0x" + value[3:]
+		}
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue349(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue348(input, out, keepStrings)
+}
+func canonicalValue348(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue348(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue351(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue350(input, out, keepStrings)
+}
+func canonicalValue350(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue350(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue353(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue352(input, out, keepStrings)
+}
+func canonicalValue352(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue352(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue354(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue354(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue355(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue355(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue357(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue356(input, out, keepStrings)
+}
+func canonicalValue356(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue356(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalLegacyTransaction(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	slots, err := ReadLegacyTransaction(input, true)
+	if err != nil {
+		return err
+	}
+	if err := out.append([]byte("{")); err != nil {
+		return err
+	}
+	first := true
+	if slots.ChainId.Kind() != 0 {
+		first = false
+		if err := out.append([]byte("\"chainId\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue358(slots.ChainId, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Gas.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"gas\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue359(slots.Gas, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.GasPrice.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"gasPrice\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue360(slots.GasPrice, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Input.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"input\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue361(slots.Input, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Nonce.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"nonce\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue362(slots.Nonce, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.R.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"r\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue363(slots.R, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.S.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"s\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue364(slots.S, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.To.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"to\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue366(slots.To, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Type.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"type\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue367(slots.Type, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.V.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"v\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue368(slots.V, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Value.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"value\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue369(slots.Value, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlockHash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blockHash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue371(slots.BlockHash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlockNumber.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blockNumber\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue373(slots.BlockNumber, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlockTimestamp.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blockTimestamp\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue375(slots.BlockTimestamp, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.From.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"from\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue376(slots.From, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Hash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"hash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue377(slots.Hash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.TransactionIndex.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		if err := out.append([]byte("\"transactionIndex\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue379(slots.TransactionIndex, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	return out.append([]byte("}"))
+}
+func canonicalValue358(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue358(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue359(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue359(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue360(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue360(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue361(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue361(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue362(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue362(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue363(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue363(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue364(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue364(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue366(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue365(input, out, keepStrings)
+}
+func canonicalValue365(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue365(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue367(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue367(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue368(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue368(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue369(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue369(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue371(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue370(input, out, keepStrings)
+}
+func canonicalValue370(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue370(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue373(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue372(input, out, keepStrings)
+}
+func canonicalValue372(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue372(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue375(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue374(input, out, keepStrings)
+}
+func canonicalValue374(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue374(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue376(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue376(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue377(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue377(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue379(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalValue378(input, out, keepStrings)
+}
+func canonicalValue378(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue378(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue381(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue381(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue382(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if input.Kind() == uint8(0x6e) {
+		return out.append(input.Raw())
+	}
+	return canonicalReceipt(input, out, keepStrings)
+}
+func canonicalValue383(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue383(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue384(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue384(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue427(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalSimulateBlock(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalSimulateBlock(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	slots, err := ReadSimulateBlock(input, true)
+	if err != nil {
+		return err
+	}
+	if err := out.append([]byte("{")); err != nil {
+		return err
+	}
+	first := true
+	if slots.BaseFeePerGas.Kind() != 0 {
+		first = false
+		if err := out.append([]byte("\"baseFeePerGas\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue385(slots.BaseFeePerGas, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlobGasUsed.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blobGasUsed\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue386(slots.BlobGasUsed, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.BlockAccessListHash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"blockAccessListHash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue387(slots.BlockAccessListHash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Calls.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"calls\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue401(slots.Calls, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Difficulty.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"difficulty\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue402(slots.Difficulty, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.ExcessBlobGas.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"excessBlobGas\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue403(slots.ExcessBlobGas, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.ExtraData.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"extraData\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue404(slots.ExtraData, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.GasLimit.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"gasLimit\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue405(slots.GasLimit, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.GasUsed.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"gasUsed\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue406(slots.GasUsed, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Hash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"hash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue407(slots.Hash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.LogsBloom.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"logsBloom\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue408(slots.LogsBloom, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Miner.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"miner\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue409(slots.Miner, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.MixHash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"mixHash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue410(slots.MixHash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Nonce.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"nonce\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue411(slots.Nonce, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Number.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"number\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue412(slots.Number, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.ParentBeaconBlockRoot.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"parentBeaconBlockRoot\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue413(slots.ParentBeaconBlockRoot, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.ParentHash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"parentHash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue414(slots.ParentHash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.ReceiptsRoot.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"receiptsRoot\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue415(slots.ReceiptsRoot, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.RequestsHash.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"requestsHash\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue416(slots.RequestsHash, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Sha3uncles.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"sha3Uncles\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue417(slots.Sha3uncles, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Size.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"size\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue418(slots.Size, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.SlotNumber.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"slotNumber\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue419(slots.SlotNumber, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.StateRoot.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"stateRoot\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue420(slots.StateRoot, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Timestamp.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"timestamp\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue421(slots.Timestamp, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Transactions.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"transactions\":")); err != nil {
+			return err
+		}
+		if err := canonicalBlockTransactions(slots.Transactions, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.TransactionsRoot.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"transactionsRoot\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue422(slots.TransactionsRoot, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Uncles.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"uncles\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue424(slots.Uncles, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Withdrawals.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"withdrawals\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue425(slots.Withdrawals, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.WithdrawalsRoot.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		if err := out.append([]byte("\"withdrawalsRoot\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue426(slots.WithdrawalsRoot, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	return out.append([]byte("}"))
+}
+func canonicalValue385(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue385(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue386(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue386(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue387(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue387(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue401(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalSimulateCallResult(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalSimulateCallResult(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	selected, err := selectSimulateCallResult(input, true, true)
+	if err != nil {
+		return err
+	}
+	switch selected {
+	case 0:
+		return canonicalSimulateCallFailure(input, out, keepStrings)
+	case 1:
+		return canonicalSimulateCallSuccess(input, out, keepStrings)
+	}
+	return fmt.Errorf("invalid selected response branch")
+}
+func canonicalSimulateCallFailure(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	slots, err := ReadSimulateCallFailure(input, true)
+	if err != nil {
+		return err
+	}
+	if err := out.append([]byte("{")); err != nil {
+		return err
+	}
+	first := true
+	if slots.Error.Kind() != 0 {
+		first = false
+		if err := out.append([]byte("\"error\":")); err != nil {
+			return err
+		}
+		if err := canonicalSimulateCallError(slots.Error, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.GasUsed.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"gasUsed\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue392(slots.GasUsed, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.MaxUsedGas.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"maxUsedGas\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue393(slots.MaxUsedGas, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.ReturnData.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"returnData\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue394(slots.ReturnData, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Status.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		if err := out.append([]byte("\"status\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue395(slots.Status, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	return out.append([]byte("}"))
+}
+func canonicalSimulateCallError(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	selected, err := selectSimulateCallError(input, true, true)
+	if err != nil {
+		return err
+	}
+	switch selected {
+	case 0:
+		return canonicalSimulateErrorRevert(input, out, keepStrings)
+	case 1:
+		return canonicalSimulateErrorVM(input, out, keepStrings)
+	}
+	return fmt.Errorf("invalid selected response branch")
+}
+func canonicalSimulateErrorRevert(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	slots, err := ReadSimulateErrorRevert(input, true)
+	if err != nil {
+		return err
+	}
+	if err := out.append([]byte("{")); err != nil {
+		return err
+	}
+	first := true
+	if slots.Code.Kind() != 0 {
+		first = false
+		if err := out.append([]byte("\"code\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue388(slots.Code, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Message.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		if err := out.append([]byte("\"message\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue389(slots.Message, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	return out.append([]byte("}"))
+}
+func canonicalValue388(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	value, err := ReadValue388(input)
+	if err != nil {
+		return err
+	}
+	return out.append(strconv.AppendInt(nil, int64(value), 10))
+}
+func canonicalValue389(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue389(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalSimulateErrorVM(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	slots, err := ReadSimulateErrorVM(input, true)
+	if err != nil {
+		return err
+	}
+	if err := out.append([]byte("{")); err != nil {
+		return err
+	}
+	first := true
+	if slots.Code.Kind() != 0 {
+		first = false
+		if err := out.append([]byte("\"code\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue390(slots.Code, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Message.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		if err := out.append([]byte("\"message\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue391(slots.Message, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	return out.append([]byte("}"))
+}
+func canonicalValue390(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	value, err := ReadValue390(input)
+	if err != nil {
+		return err
+	}
+	return out.append(strconv.AppendInt(nil, int64(value), 10))
+}
+func canonicalValue391(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue391(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue392(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue392(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue393(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue393(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue394(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue394(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue395(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue395(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalSimulateCallSuccess(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	slots, err := ReadSimulateCallSuccess(input, true)
+	if err != nil {
+		return err
+	}
+	if err := out.append([]byte("{")); err != nil {
+		return err
+	}
+	first := true
+	if slots.GasUsed.Kind() != 0 {
+		first = false
+		if err := out.append([]byte("\"gasUsed\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue396(slots.GasUsed, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Logs.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"logs\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue397(slots.Logs, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.MaxUsedGas.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"maxUsedGas\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue398(slots.MaxUsedGas, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.ReturnData.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"returnData\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue399(slots.ReturnData, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.Status.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		if err := out.append([]byte("\"status\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue400(slots.Status, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	return out.append([]byte("}"))
+}
+func canonicalValue396(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue396(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue397(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalLog(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalValue398(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue398(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue399(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue399(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue400(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue400(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue402(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue402(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue403(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue403(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue404(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue404(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue405(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue405(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue406(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue406(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue407(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue407(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue408(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue408(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue409(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if keepStrings && codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue409(input)
+	if err != nil {
+		return err
+	}
+	if !keepStrings {
+		value = strings.ToLower(value)
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue410(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue410(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue411(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue411(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue412(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue412(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue413(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue413(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue414(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue414(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue415(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue415(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue416(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue416(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue417(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue417(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue418(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue418(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue419(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue419(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue420(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue420(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue421(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue421(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue422(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue422(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue424(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalValue423(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalValue423(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue423(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue425(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if err := out.append([]byte("[")); err != nil {
+		return err
+	}
+	err := input.Elements(func(index int, child jsonsafe.Value) error {
+		if index != 0 {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		return canonicalWithdrawal(child, out, keepStrings)
+	})
+	if err != nil {
+		return err
+	}
+	return out.append([]byte("]"))
+}
+func canonicalValue426(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue426(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalSyncingStatus(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	selected, err := selectSyncingStatus(input, true, true)
+	if err != nil {
+		return err
+	}
+	switch selected {
+	case 0:
+		return canonicalSyncProgress(input, out, keepStrings)
+	case 1:
+		return canonicalValue431(input, out, keepStrings)
+	}
+	return fmt.Errorf("invalid selected response branch")
+}
+func canonicalSyncProgress(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	slots, err := ReadSyncProgress(input, true)
+	if err != nil {
+		return err
+	}
+	if err := out.append([]byte("{")); err != nil {
+		return err
+	}
+	first := true
+	if slots.CurrentBlock.Kind() != 0 {
+		first = false
+		if err := out.append([]byte("\"currentBlock\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue428(slots.CurrentBlock, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.HighestBlock.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		first = false
+		if err := out.append([]byte("\"highestBlock\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue429(slots.HighestBlock, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	if slots.StartingBlock.Kind() != 0 {
+		if !first {
+			if err := out.append([]byte(",")); err != nil {
+				return err
+			}
+		}
+		if err := out.append([]byte("\"startingBlock\":")); err != nil {
+			return err
+		}
+		if err := canonicalValue430(slots.StartingBlock, out, keepStrings); err != nil {
+			return err
+		}
+	}
+	return out.append([]byte("}"))
+}
+func canonicalValue428(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue428(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue429(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue429(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue430(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue430(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue431(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	return out.append(input.Raw())
+}
+func canonicalValue432(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	return out.append(input.Raw())
+}
+func canonicalValue433(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue433(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
+func canonicalValue434(input jsonsafe.Value, out *projectionBuffer, keepStrings bool) error {
+	if codec.IsPlainJSONString(input.Raw()) {
+		return out.append(input.Raw())
+	}
+	value, err := ReadValue434(input)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.MarshalNoEscape(value)
+	if err != nil {
+		return err
+	}
+	return out.append(raw)
+}
 func ProjectAccessListResult(input jsonsafe.Value) (json.RawMessage, error) {
 	if err := validateAccessListResult(input, true); err != nil {
 		return nil, err
@@ -14296,6 +21292,26 @@ func ProjectAccessListResult(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	out.bytes = make([]byte, 0, out.size)
 	if err := projectAccessListResult(input, &out); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// CanonicalAccessListResult validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalAccessListResult(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateAccessListResult(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalAccessListResult(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalAccessListResult(input, &out, false); err != nil {
 		return nil, err
 	}
 	return out.bytes, nil
@@ -14314,6 +21330,26 @@ func ProjectAccessListItem(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	return out.bytes, nil
 }
+
+// CanonicalAccessListItem validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalAccessListItem(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateAccessListItem(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalAccessListItem(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalAccessListItem(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
 func ProjectFeeHistoryResult(input jsonsafe.Value) (json.RawMessage, error) {
 	if err := validateFeeHistoryResult(input, true); err != nil {
 		return nil, err
@@ -14324,6 +21360,26 @@ func ProjectFeeHistoryResult(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	out.bytes = make([]byte, 0, out.size)
 	if err := projectFeeHistoryResult(input, &out); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// CanonicalFeeHistoryResult validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalFeeHistoryResult(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateFeeHistoryResult(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalFeeHistoryResult(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalFeeHistoryResult(input, &out, false); err != nil {
 		return nil, err
 	}
 	return out.bytes, nil
@@ -14342,6 +21398,26 @@ func ProjectBlock(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	return out.bytes, nil
 }
+
+// CanonicalBlock validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalBlock(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateBlock(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalBlock(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalBlock(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
 func ProjectBlockTransactions(input jsonsafe.Value) (json.RawMessage, error) {
 	if err := validateBlockTransactions(input, true); err != nil {
 		return nil, err
@@ -14352,6 +21428,26 @@ func ProjectBlockTransactions(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	out.bytes = make([]byte, 0, out.size)
 	if err := projectBlockTransactions(input, &out); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// CanonicalBlockTransactions validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalBlockTransactions(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateBlockTransactions(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalBlockTransactions(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalBlockTransactions(input, &out, false); err != nil {
 		return nil, err
 	}
 	return out.bytes, nil
@@ -14370,6 +21466,26 @@ func ProjectBlockTransaction(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	return out.bytes, nil
 }
+
+// CanonicalBlockTransaction validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalBlockTransaction(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateBlockTransaction(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalBlockTransaction(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalBlockTransaction(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
 func ProjectBlockSetCodeTransaction(input jsonsafe.Value) (json.RawMessage, error) {
 	if err := validateBlockSetCodeTransaction(input, true); err != nil {
 		return nil, err
@@ -14380,6 +21496,26 @@ func ProjectBlockSetCodeTransaction(input jsonsafe.Value) (json.RawMessage, erro
 	}
 	out.bytes = make([]byte, 0, out.size)
 	if err := projectBlockSetCodeTransaction(input, &out); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// CanonicalBlockSetCodeTransaction validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalBlockSetCodeTransaction(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateBlockSetCodeTransaction(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalBlockSetCodeTransaction(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalBlockSetCodeTransaction(input, &out, false); err != nil {
 		return nil, err
 	}
 	return out.bytes, nil
@@ -14398,6 +21534,26 @@ func ProjectAuthorizationTuple(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	return out.bytes, nil
 }
+
+// CanonicalAuthorizationTuple validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalAuthorizationTuple(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateAuthorizationTuple(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalAuthorizationTuple(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalAuthorizationTuple(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
 func ProjectBlockBlobTransaction(input jsonsafe.Value) (json.RawMessage, error) {
 	if err := validateBlockBlobTransaction(input, true); err != nil {
 		return nil, err
@@ -14408,6 +21564,26 @@ func ProjectBlockBlobTransaction(input jsonsafe.Value) (json.RawMessage, error) 
 	}
 	out.bytes = make([]byte, 0, out.size)
 	if err := projectBlockBlobTransaction(input, &out); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// CanonicalBlockBlobTransaction validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalBlockBlobTransaction(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateBlockBlobTransaction(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalBlockBlobTransaction(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalBlockBlobTransaction(input, &out, false); err != nil {
 		return nil, err
 	}
 	return out.bytes, nil
@@ -14426,6 +21602,26 @@ func ProjectBlockEIP1559Transaction(input jsonsafe.Value) (json.RawMessage, erro
 	}
 	return out.bytes, nil
 }
+
+// CanonicalBlockEIP1559Transaction validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalBlockEIP1559Transaction(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateBlockEIP1559Transaction(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalBlockEIP1559Transaction(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalBlockEIP1559Transaction(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
 func ProjectBlockAccessListTransaction(input jsonsafe.Value) (json.RawMessage, error) {
 	if err := validateBlockAccessListTransaction(input, true); err != nil {
 		return nil, err
@@ -14436,6 +21632,26 @@ func ProjectBlockAccessListTransaction(input jsonsafe.Value) (json.RawMessage, e
 	}
 	out.bytes = make([]byte, 0, out.size)
 	if err := projectBlockAccessListTransaction(input, &out); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// CanonicalBlockAccessListTransaction validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalBlockAccessListTransaction(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateBlockAccessListTransaction(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalBlockAccessListTransaction(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalBlockAccessListTransaction(input, &out, false); err != nil {
 		return nil, err
 	}
 	return out.bytes, nil
@@ -14454,6 +21670,26 @@ func ProjectBlockLegacyTransaction(input jsonsafe.Value) (json.RawMessage, error
 	}
 	return out.bytes, nil
 }
+
+// CanonicalBlockLegacyTransaction validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalBlockLegacyTransaction(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateBlockLegacyTransaction(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalBlockLegacyTransaction(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalBlockLegacyTransaction(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
 func ProjectWithdrawal(input jsonsafe.Value) (json.RawMessage, error) {
 	if err := validateWithdrawal(input, true); err != nil {
 		return nil, err
@@ -14464,6 +21700,26 @@ func ProjectWithdrawal(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	out.bytes = make([]byte, 0, out.size)
 	if err := projectWithdrawal(input, &out); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// CanonicalWithdrawal validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalWithdrawal(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateWithdrawal(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalWithdrawal(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalWithdrawal(input, &out, false); err != nil {
 		return nil, err
 	}
 	return out.bytes, nil
@@ -14482,6 +21738,26 @@ func ProjectReceipt(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	return out.bytes, nil
 }
+
+// CanonicalReceipt validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalReceipt(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateReceipt(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalReceipt(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalReceipt(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
 func ProjectLog(input jsonsafe.Value) (json.RawMessage, error) {
 	if err := validateLog(input, true); err != nil {
 		return nil, err
@@ -14492,6 +21768,26 @@ func ProjectLog(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	out.bytes = make([]byte, 0, out.size)
 	if err := projectLog(input, &out); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// CanonicalLog validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalLog(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateLog(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalLog(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalLog(input, &out, false); err != nil {
 		return nil, err
 	}
 	return out.bytes, nil
@@ -14510,6 +21806,26 @@ func ProjectHeader(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	return out.bytes, nil
 }
+
+// CanonicalHeader validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalHeader(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateHeader(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalHeader(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalHeader(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
 func ProjectFilterResults(input jsonsafe.Value) (json.RawMessage, error) {
 	if err := validateFilterResults(input, true); err != nil {
 		return nil, err
@@ -14520,6 +21836,26 @@ func ProjectFilterResults(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	out.bytes = make([]byte, 0, out.size)
 	if err := projectFilterResults(input, &out); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// CanonicalFilterResults validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalFilterResults(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateFilterResults(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalFilterResults(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalFilterResults(input, &out, false); err != nil {
 		return nil, err
 	}
 	return out.bytes, nil
@@ -14538,6 +21874,26 @@ func ProjectAccountProofResult(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	return out.bytes, nil
 }
+
+// CanonicalAccountProofResult validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalAccountProofResult(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateAccountProofResult(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalAccountProofResult(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalAccountProofResult(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
 func ProjectStorageProof(input jsonsafe.Value) (json.RawMessage, error) {
 	if err := validateStorageProof(input, true); err != nil {
 		return nil, err
@@ -14548,6 +21904,26 @@ func ProjectStorageProof(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	out.bytes = make([]byte, 0, out.size)
 	if err := projectStorageProof(input, &out); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// CanonicalStorageProof validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalStorageProof(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateStorageProof(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalStorageProof(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalStorageProof(input, &out, false); err != nil {
 		return nil, err
 	}
 	return out.bytes, nil
@@ -14566,6 +21942,26 @@ func ProjectTransaction(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	return out.bytes, nil
 }
+
+// CanonicalTransaction validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalTransaction(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateTransaction(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalTransaction(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalTransaction(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
 func ProjectSetCodeTransaction(input jsonsafe.Value) (json.RawMessage, error) {
 	if err := validateSetCodeTransaction(input, true); err != nil {
 		return nil, err
@@ -14576,6 +21972,26 @@ func ProjectSetCodeTransaction(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	out.bytes = make([]byte, 0, out.size)
 	if err := projectSetCodeTransaction(input, &out); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// CanonicalSetCodeTransaction validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalSetCodeTransaction(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateSetCodeTransaction(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalSetCodeTransaction(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalSetCodeTransaction(input, &out, false); err != nil {
 		return nil, err
 	}
 	return out.bytes, nil
@@ -14594,6 +22010,26 @@ func ProjectBlobTransaction(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	return out.bytes, nil
 }
+
+// CanonicalBlobTransaction validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalBlobTransaction(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateBlobTransaction(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalBlobTransaction(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalBlobTransaction(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
 func ProjectEIP1559Transaction(input jsonsafe.Value) (json.RawMessage, error) {
 	if err := validateEIP1559Transaction(input, true); err != nil {
 		return nil, err
@@ -14604,6 +22040,26 @@ func ProjectEIP1559Transaction(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	out.bytes = make([]byte, 0, out.size)
 	if err := projectEIP1559Transaction(input, &out); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// CanonicalEIP1559Transaction validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalEIP1559Transaction(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateEIP1559Transaction(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalEIP1559Transaction(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalEIP1559Transaction(input, &out, false); err != nil {
 		return nil, err
 	}
 	return out.bytes, nil
@@ -14622,6 +22078,26 @@ func ProjectAccessListTransaction(input jsonsafe.Value) (json.RawMessage, error)
 	}
 	return out.bytes, nil
 }
+
+// CanonicalAccessListTransaction validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalAccessListTransaction(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateAccessListTransaction(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalAccessListTransaction(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalAccessListTransaction(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
 func ProjectLegacyTransaction(input jsonsafe.Value) (json.RawMessage, error) {
 	if err := validateLegacyTransaction(input, true); err != nil {
 		return nil, err
@@ -14632,6 +22108,26 @@ func ProjectLegacyTransaction(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	out.bytes = make([]byte, 0, out.size)
 	if err := projectLegacyTransaction(input, &out); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// CanonicalLegacyTransaction validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalLegacyTransaction(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateLegacyTransaction(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalLegacyTransaction(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalLegacyTransaction(input, &out, false); err != nil {
 		return nil, err
 	}
 	return out.bytes, nil
@@ -14650,6 +22146,26 @@ func ProjectSimulateBlock(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	return out.bytes, nil
 }
+
+// CanonicalSimulateBlock validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalSimulateBlock(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateSimulateBlock(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalSimulateBlock(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalSimulateBlock(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
 func ProjectSimulateCallResult(input jsonsafe.Value) (json.RawMessage, error) {
 	if err := validateSimulateCallResult(input, true); err != nil {
 		return nil, err
@@ -14660,6 +22176,26 @@ func ProjectSimulateCallResult(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	out.bytes = make([]byte, 0, out.size)
 	if err := projectSimulateCallResult(input, &out); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// CanonicalSimulateCallResult validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalSimulateCallResult(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateSimulateCallResult(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalSimulateCallResult(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalSimulateCallResult(input, &out, false); err != nil {
 		return nil, err
 	}
 	return out.bytes, nil
@@ -14678,6 +22214,26 @@ func ProjectSimulateCallFailure(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	return out.bytes, nil
 }
+
+// CanonicalSimulateCallFailure validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalSimulateCallFailure(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateSimulateCallFailure(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalSimulateCallFailure(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalSimulateCallFailure(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
 func ProjectSimulateCallError(input jsonsafe.Value) (json.RawMessage, error) {
 	if err := validateSimulateCallError(input, true); err != nil {
 		return nil, err
@@ -14688,6 +22244,26 @@ func ProjectSimulateCallError(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	out.bytes = make([]byte, 0, out.size)
 	if err := projectSimulateCallError(input, &out); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// CanonicalSimulateCallError validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalSimulateCallError(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateSimulateCallError(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalSimulateCallError(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalSimulateCallError(input, &out, false); err != nil {
 		return nil, err
 	}
 	return out.bytes, nil
@@ -14706,6 +22282,26 @@ func ProjectSimulateErrorRevert(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	return out.bytes, nil
 }
+
+// CanonicalSimulateErrorRevert validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalSimulateErrorRevert(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateSimulateErrorRevert(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalSimulateErrorRevert(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalSimulateErrorRevert(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
 func ProjectSimulateErrorVM(input jsonsafe.Value) (json.RawMessage, error) {
 	if err := validateSimulateErrorVM(input, true); err != nil {
 		return nil, err
@@ -14716,6 +22312,26 @@ func ProjectSimulateErrorVM(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	out.bytes = make([]byte, 0, out.size)
 	if err := projectSimulateErrorVM(input, &out); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// CanonicalSimulateErrorVM validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalSimulateErrorVM(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateSimulateErrorVM(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalSimulateErrorVM(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalSimulateErrorVM(input, &out, false); err != nil {
 		return nil, err
 	}
 	return out.bytes, nil
@@ -14734,6 +22350,26 @@ func ProjectSimulateCallSuccess(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	return out.bytes, nil
 }
+
+// CanonicalSimulateCallSuccess validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalSimulateCallSuccess(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateSimulateCallSuccess(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalSimulateCallSuccess(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalSimulateCallSuccess(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
 func ProjectSyncingStatus(input jsonsafe.Value) (json.RawMessage, error) {
 	if err := validateSyncingStatus(input, true); err != nil {
 		return nil, err
@@ -14748,6 +22384,26 @@ func ProjectSyncingStatus(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	return out.bytes, nil
 }
+
+// CanonicalSyncingStatus validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalSyncingStatus(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateSyncingStatus(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalSyncingStatus(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalSyncingStatus(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
 func ProjectSyncProgress(input jsonsafe.Value) (json.RawMessage, error) {
 	if err := validateSyncProgress(input, true); err != nil {
 		return nil, err
@@ -14758,6 +22414,715 @@ func ProjectSyncProgress(input jsonsafe.Value) (json.RawMessage, error) {
 	}
 	out.bytes = make([]byte, 0, out.size)
 	if err := projectSyncProgress(input, &out); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// CanonicalSyncProgress validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func CanonicalSyncProgress(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateSyncProgress(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalSyncProgress(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalSyncProgress(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// CanonicalResult validates the declared result shape and returns independently owned canonical JSON, permitting and removing undeclared members. The caller supplies an immutable jsonsafe-checked view; protocol and request validation remain the caller's responsibility.
+func CanonicalResult(method string, input jsonsafe.Value) (json.RawMessage, error) {
+	switch method {
+	case "eth_blobBaseFee":
+		return canonicalResultBlobBaseFee(input)
+	case "eth_blockNumber":
+		return canonicalResultBlockNumber(input)
+	case "eth_call":
+		return canonicalResultCall(input)
+	case "eth_chainId":
+		return canonicalResultChainId(input)
+	case "eth_createAccessList":
+		return canonicalResultCreateAccessList(input)
+	case "eth_estimateGas":
+		return canonicalResultEstimateGas(input)
+	case "eth_feeHistory":
+		return canonicalResultFeeHistory(input)
+	case "eth_gasPrice":
+		return canonicalResultGasPrice(input)
+	case "eth_getBalance":
+		return canonicalResultGetBalance(input)
+	case "eth_getBlockByHash":
+		return canonicalResultGetBlockByHash(input)
+	case "eth_getBlockByNumber":
+		return canonicalResultGetBlockByNumber(input)
+	case "eth_getBlockReceipts":
+		return canonicalResultGetBlockReceipts(input)
+	case "eth_getBlockTransactionCountByHash":
+		return canonicalResultGetBlockTransactionCountByHash(input)
+	case "eth_getBlockTransactionCountByNumber":
+		return canonicalResultGetBlockTransactionCountByNumber(input)
+	case "eth_getCode":
+		return canonicalResultGetCode(input)
+	case "eth_getHeaderByHash":
+		return canonicalResultGetHeaderByHash(input)
+	case "eth_getHeaderByNumber":
+		return canonicalResultGetHeaderByNumber(input)
+	case "eth_getLogs":
+		return canonicalResultGetLogs(input)
+	case "eth_getProof":
+		return canonicalResultGetProof(input)
+	case "eth_getStorageAt":
+		return canonicalResultGetStorageAt(input)
+	case "eth_getTransactionByBlockHashAndIndex":
+		return canonicalResultGetTransactionByBlockHashAndIndex(input)
+	case "eth_getTransactionByHash":
+		return canonicalResultGetTransactionByHash(input)
+	case "eth_getTransactionCount":
+		return canonicalResultGetTransactionCount(input)
+	case "eth_getTransactionReceipt":
+		return canonicalResultGetTransactionReceipt(input)
+	case "eth_maxPriorityFeePerGas":
+		return canonicalResultMaxPriorityFeePerGas(input)
+	case "eth_sendRawTransaction":
+		return canonicalResultSendRawTransaction(input)
+	case "eth_simulateV1":
+		return canonicalResultSimulateV1(input)
+	case "eth_syncing":
+		return canonicalResultSyncing(input)
+	case "net_listening":
+		return canonicalResultListening(input)
+	case "net_peerCount":
+		return canonicalResultPeerCount(input)
+	case "net_version":
+		return canonicalResultVersion(input)
+	}
+	return nil, fmt.Errorf("no generated result schema for %q", method)
+}
+
+// canonicalResultBlobBaseFee validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultBlobBaseFee(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue0(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue0(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue0(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultBlockNumber validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultBlockNumber(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue1(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue1(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue1(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultCall validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultCall(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue2(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue2(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue2(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultChainId validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultChainId(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue3(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue3(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue3(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultCreateAccessList validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultCreateAccessList(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateAccessListResult(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalAccessListResult(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalAccessListResult(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultEstimateGas validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultEstimateGas(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue10(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue10(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue10(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultFeeHistory validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultFeeHistory(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateFeeHistoryResult(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalFeeHistoryResult(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalFeeHistoryResult(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultGasPrice validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultGasPrice(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue23(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue23(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue23(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultGetBalance validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultGetBalance(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue24(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue24(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue24(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultGetBlockByHash validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultGetBlockByHash(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue172(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue172(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue172(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultGetBlockByNumber validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultGetBlockByNumber(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue173(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue173(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue173(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultGetBlockReceipts validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultGetBlockReceipts(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue205(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue205(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue205(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultGetBlockTransactionCountByHash validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultGetBlockTransactionCountByHash(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue207(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue207(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue207(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultGetBlockTransactionCountByNumber validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultGetBlockTransactionCountByNumber(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue209(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue209(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue209(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultGetCode validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultGetCode(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue210(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue210(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue210(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultGetHeaderByHash validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultGetHeaderByHash(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue235(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue235(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue235(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultGetHeaderByNumber validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultGetHeaderByNumber(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue236(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue236(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue236(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultGetLogs validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultGetLogs(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateFilterResults(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalFilterResults(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalFilterResults(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultGetProof validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultGetProof(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateAccountProofResult(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalAccountProofResult(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalAccountProofResult(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultGetStorageAt validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultGetStorageAt(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue252(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue252(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue252(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultGetTransactionByBlockHashAndIndex validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultGetTransactionByBlockHashAndIndex(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue253(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue253(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue253(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultGetTransactionByHash validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultGetTransactionByHash(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue380(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue380(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue380(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultGetTransactionCount validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultGetTransactionCount(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue381(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue381(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue381(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultGetTransactionReceipt validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultGetTransactionReceipt(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue382(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue382(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue382(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultMaxPriorityFeePerGas validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultMaxPriorityFeePerGas(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue383(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue383(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue383(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultSendRawTransaction validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultSendRawTransaction(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue384(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue384(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue384(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultSimulateV1 validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultSimulateV1(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue427(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue427(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue427(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultSyncing validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultSyncing(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateSyncingStatus(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalSyncingStatus(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalSyncingStatus(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultListening validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultListening(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue432(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue432(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue432(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultPeerCount validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultPeerCount(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue433(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue433(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue433(input, &out, false); err != nil {
+		return nil, err
+	}
+	return out.bytes, nil
+}
+
+// canonicalResultVersion validates the complete concrete official shape, permits and removes unknown members, and returns independently owned canonical JSON. The caller supplies an immutable jsonsafe-checked view; this is not protocol validation.
+// Removing fields preserves the checked input's depth, member and value limits. Canonical string encoding can grow, so the measured output has its own byte limit before allocation.
+func canonicalResultVersion(input jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateValue434(input, true); err != nil {
+		return nil, err
+	}
+	var out projectionBuffer
+	if err := canonicalValue434(input, &out, false); err != nil {
+		return nil, err
+	}
+	if int64(out.size) > jsonsafe.MaxBodyBytes {
+		return nil, jsonsafe.ErrTooLarge
+	}
+	out.bytes = make([]byte, 0, out.size)
+	if err := canonicalValue434(input, &out, false); err != nil {
 		return nil, err
 	}
 	return out.bytes, nil

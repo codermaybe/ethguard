@@ -2,6 +2,75 @@ package main
 
 import "testing"
 
+func TestEmittedCanonicalMethodRoots(t *testing.T) {
+	reg := testRegistry()
+	reg.manifest.Aliases = nil
+	reg.manifest.ValueValidationResults = nil
+	reg.manifest.FieldOrder = nil
+	const row = `{"title":"Receipt","type":"object","additionalProperties":false,"required":["ratio","data"],"properties":{"ratio":{"type":"number","minimum":0,"maximum":1},"data":{"type":"string","pattern":"^0x([0-9a-f]{2})*$"},"optional":{"type":"array","items":{"type":"string"}}}}`
+	roots := map[string]*ref{}
+	for _, fixture := range []struct{ method, schema string }{
+		{"eth_receipts", `{"anyOf":[{"type":"null"},{"type":"array","items":` + row + `}]}`},
+		{"eth_logs", `{"type":"array","items":` + row + `}`},
+		{"eth_flag", `{"type":"boolean"}`},
+	} {
+		root, err := reg.walk(testSchema(t, fixture.schema), fixture.method+".result")
+		if err != nil {
+			t.Fatal(err)
+		}
+		roots[fixture.method] = root
+	}
+	runValueGeneratedTests(t, reg, roots, emittedCanonicalRootsTest, false)
+}
+
+const emittedCanonicalRootsTest = `package ethapi_test
+import (
+ "bytes"
+ "encoding/json"
+ "testing"
+ "github.com/codermaybe/ethguard/ethapi"
+ "github.com/codermaybe/ethguard/internal/jsonsafe"
+ "github.com/codermaybe/ethguard/internal/rpcschema/codec"
+ "github.com/codermaybe/ethguard/internal/rpcschema/response"
+)
+func constructor[T any](parse func(json.RawMessage)(T,error)) func(json.RawMessage)(any,error) {
+ return func(raw json.RawMessage)(any,error){ return parse(raw) }
+}
+func TestCanonicalMethodRootDomains(t *testing.T) {
+ for _,tc:=range []struct{method string;parse func(json.RawMessage)(any,error);valid,invalid []string}{
+  {"eth_receipts",constructor(ethapi.NewReceiptsResult),[]string{"null","[]","[{\"ratio\":0.30000000000000001,\"data\":\"\\u0030x0001\",\"optional\":[]}]"},[]string{"[null]","{}","[{\"ratio\":1.00000000000000001,\"data\":\"0x\"}]"}},
+  {"eth_logs",constructor(ethapi.NewLogsResult),[]string{"[]","[{\"ratio\":1e-7,\"data\":\"0x\"}]"},[]string{"null","[null]","[{}]"}},
+  {"eth_flag",constructor(ethapi.NewFlagResult),[]string{"true","false"},[]string{"null","0"}},
+ } {
+  t.Run(tc.method,func(t *testing.T){
+   for _,raw:=range tc.valid {
+    source:=[]byte(raw);input,err:=jsonsafe.Parse(source);if err!=nil{t.Fatal(err)}
+    typed,err:=tc.parse(source);if err!=nil{t.Fatal(err)}
+    want,err:=codec.MarshalNoEscape(typed);if err!=nil{t.Fatal(err)}
+    got,err:=response.CanonicalResult(tc.method,input);if err!=nil{t.Fatal(err)}
+    if !bytes.Equal(got,want)||len(got)!=cap(got){t.Fatalf("%s: got %s want %s",raw,got,want)}
+    for i:=range source{source[i]=' '};if !bytes.Equal(got,want){t.Fatal("canonical output borrows its input")}
+   }
+   for _,raw:=range tc.invalid {
+    input,err:=jsonsafe.Parse([]byte(raw));if err!=nil{t.Fatal(err)}
+    if _,err:=tc.parse([]byte(raw));err==nil{t.Fatalf("typed oracle accepted %s",raw)}
+    if got,err:=response.CanonicalResult(tc.method,input);err==nil||got!=nil{t.Fatalf("canonical accepted %s: %s %v",raw,got,err)}
+   }
+  })
+ }
+ input,err:=jsonsafe.Parse([]byte("[]"));if err!=nil{t.Fatal(err)}
+ if got,err:=response.CanonicalResult("eth_unknown",input);err==nil||got!=nil{t.Fatalf("unknown method: %s %v",got,err)}
+}
+func TestCanonicalMethodRootUnknownFields(t *testing.T) {
+ raw:=[]byte("[{\"ratio\":0.5,\"data\":\"0x\",\"vendor\":{\"opaque\":1e100000}}]")
+ input,err:=jsonsafe.Parse(raw);if err!=nil{t.Fatal(err)}
+ projected,err:=response.ProjectResult("eth_receipts",input);if err!=nil{t.Fatal(err)}
+ typed,err:=ethapi.NewReceiptsResult(projected);if err!=nil{t.Fatal(err)}
+ want,err:=codec.MarshalNoEscape(typed);if err!=nil{t.Fatal(err)}
+ got,err:=response.CanonicalResult("eth_receipts",input);if err!=nil||!bytes.Equal(got,want){t.Fatalf("%s %v want %s",got,err,want)}
+}
+`
+
 func TestEmittedCanonicalRepresentation(t *testing.T) {
 	reg := testRegistry()
 	reg.manifest.Aliases = nil

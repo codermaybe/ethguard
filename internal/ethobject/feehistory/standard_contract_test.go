@@ -2,7 +2,6 @@ package feehistory
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 )
 
@@ -33,19 +32,19 @@ func TestRequiredArraysAndRewardRowsRetainSchemaPresence(t *testing.T) {
 	}
 }
 
-func TestStandardValueKeepsHistoricalRatioAndEmptyOptionalSpellings(t *testing.T) {
+func TestStandardValueUsesExactNumbersAndPreservesEmptyOptionalArrays(t *testing.T) {
 	for _, tt := range []struct {
 		raw, encoded, key string
 	}{
 		{
 			`{"oldestBlock":"0x10","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[1e-7],"blobGasUsedRatio":[1e-7]}`,
-			`{"oldestBlock":"0x10","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[0.0000001],"blobGasUsedRatio":[0.0000001]}`,
-			`{"oldestBlock":"16","baseFeePerGas":["1","2"],"gasUsedRatio":[0.0000001],"blobGasUsedRatio":[0.0000001]}`,
+			`{"oldestBlock":"0x10","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[1e-7],"blobGasUsedRatio":[1e-7]}`,
+			`{"oldestBlock":"16","baseFeePerGas":["1","2"],"gasUsedRatio":[1e-7],"blobGasUsedRatio":[1e-7]}`,
 		},
 		{
 			`{"oldestBlock":"0x1","baseFeePerGas":["0x1"],"gasUsedRatio":[],"reward":[],"blobGasUsedRatio":[]}`,
-			`{"oldestBlock":"0x1","baseFeePerGas":["0x1"],"gasUsedRatio":[]}`,
-			`{"oldestBlock":"1","baseFeePerGas":["1"],"gasUsedRatio":[]}`,
+			`{"oldestBlock":"0x1","baseFeePerGas":["0x1"],"gasUsedRatio":[],"reward":[],"blobGasUsedRatio":[]}`,
+			`{"oldestBlock":"1","baseFeePerGas":["1"],"gasUsedRatio":[],"reward":[],"blobGasUsedRatio":[]}`,
 		},
 	} {
 		encoded, err := Encode(json.RawMessage(tt.raw))
@@ -57,7 +56,7 @@ func TestStandardValueKeepsHistoricalRatioAndEmptyOptionalSpellings(t *testing.T
 			t.Fatalf("Normalize = %s, %v; want %s", key, err, tt.key)
 		}
 	}
-	if _, err := Encode([]byte(`{"oldestBlock":"0x1","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[0.1234567890123456789]}`)); err == nil || !strings.Contains(err.Error(), "gasUsedRatio[0]") {
-		t.Fatalf("narrow project ratio gate lost: %v", err)
+	if _, err := Encode([]byte(`{"oldestBlock":"0x1","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[0.1234567890123456789]}`)); err != nil {
+		t.Fatalf("exact ratio rejected: %v", err)
 	}
 }

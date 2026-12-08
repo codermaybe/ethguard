@@ -7,9 +7,23 @@ import (
 	"github.com/dave/jennifer/jen"
 )
 
-// The pilot chooses entrypoints, not fields or rules. Every reachable writer
-// uses the same refs, ordered fields and union representation as typed parsing.
-func (p *responsePlan) canonicalRefs() []*ref { return p.reachableRefs("Block", "BlockTransaction") }
+// Method roots retain their array, nullable and union contracts. Every writer
+// uses the same refs, ordered fields and representation as typed parsing.
+func emitCanonicalResults(f *jen.File, p *responsePlan) {
+	methods := responseMethodNames(p)
+	f.Comment("CanonicalResult validates the declared result shape and returns independently owned canonical JSON, permitting and removing undeclared members. The caller supplies an immutable jsonsafe-checked view; protocol and request validation remain the caller's responsibility.")
+	f.Func().Id("CanonicalResult").Params(jen.Id("method").String(), valueParameter()).Params(jen.Qual("encoding/json", "RawMessage"), jen.Error()).BlockFunc(func(g *jen.Group) {
+		g.Switch(jen.Id("method")).BlockFunc(func(s *jen.Group) {
+			for _, method := range methods {
+				s.Case(jen.Lit(method)).Block(jen.Return(jen.Id("canonicalResult" + methodCamel(method)).Call(jen.Id("input"))))
+			}
+		})
+		g.Return(jen.Nil(), errorf("no generated result schema for %q", jen.Id("method")))
+	})
+	for _, method := range methods {
+		emitCanonicalEntry(f, "canonicalResult"+methodCamel(method), p.roots[method])
+	}
+}
 
 func (p *responsePlan) reachableRefs(names ...string) []*ref {
 	seen := map[string]bool{}

@@ -20,13 +20,6 @@ func Encode(value json.RawMessage) (json.RawMessage, error) {
 }
 
 func encodeModel(model *ethapi.FeeHistoryResult) (json.RawMessage, error) {
-	// Preserve the established omission of empty optional arrays.
-	if model.Reward != nil && len(*model.Reward) == 0 {
-		model.Reward = nil
-	}
-	if model.BlobGasUsedRatio != nil && len(*model.BlobGasUsedRatio) == 0 {
-		model.BlobGasUsedRatio = nil
-	}
 	return model.MarshalJSON()
 }
 

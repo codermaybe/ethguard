@@ -21,7 +21,7 @@ import (
 // a wire quantity, baseFeePerGas tracks gasUsedRatio length plus one, the
 // optional blob arrays keep their lengths, reward rows are uniform in width
 // and track gasUsedRatio length, quantities are canonical wire quantities,
-// and ratios pass the project ratio gate. Bare errors; callers add their own
+// and ratios retain the exact decimal domain of the generated schema. Bare errors; callers add their own
 // stage prefix.
 func parseFeeHistory(value json.RawMessage) (*ethapi.FeeHistoryResult, error) {
 	view, err := jsonsafe.Parse(value)
@@ -93,24 +93,6 @@ func parseFeeHistoryChecked(view jsonsafe.Value, fields map[string]jsonsafe.Valu
 	if err != nil {
 		return nil, fmt.Errorf("feeHistory: %w", err)
 	}
-	canonicalRatios := func(name string, values []ethapi.Number) error {
-		for i, value := range values {
-			number, err := codec.CanonicalRatio(json.RawMessage(value))
-			if err != nil {
-				return fmt.Errorf("%s[%d]: %w", name, i, err)
-			}
-			values[i] = ethapi.Number(number)
-		}
-		return nil
-	}
-	if err := canonicalRatios("gasUsedRatio", model.GasUsedRatio); err != nil {
-		return nil, err
-	}
-	if model.BlobGasUsedRatio != nil {
-		if err := canonicalRatios("blobGasUsedRatio", *model.BlobGasUsedRatio); err != nil {
-			return nil, err
-		}
-	}
 	return &model, nil
 }
 
@@ -160,7 +142,7 @@ func optionalArrayLen(value jsonsafe.Value) (int, error) {
 
 // Normalize reduces one fee-history response to its comparison key. Quantities
 // compare as decimals so any wire spelling the grammar accepts yields the same
-// key; ratios stay the canonical decimal text admitted by the ratio gate.
+// key; ratios retain the generated exact decimal representation.
 func Normalize(value json.RawMessage) (string, error) {
 	model, err := parseFeeHistory(value)
 	if err != nil {
@@ -170,7 +152,7 @@ func Normalize(value json.RawMessage) (string, error) {
 		Oldest       string           `json:"oldestBlock"`
 		Base         []string         `json:"baseFeePerGas"`
 		Gas          []ethapi.Number  `json:"gasUsedRatio"`
-		Reward       [][]string       `json:"reward,omitempty"`
+		Reward       *[][]string      `json:"reward,omitempty"`
 		BaseBlob     []string         `json:"baseFeePerBlobGas,omitempty"`
 		BlobGasRatio *[]ethapi.Number `json:"blobGasUsedRatio,omitempty"`
 	}{
@@ -179,15 +161,16 @@ func Normalize(value json.RawMessage) (string, error) {
 		Gas:    model.GasUsedRatio,
 	}
 	if model.Reward != nil {
-		key.Reward = make([][]string, len(*model.Reward))
+		reward := make([][]string, len(*model.Reward))
 		for i, row := range *model.Reward {
-			key.Reward[i] = quantityDecimals(row)
+			reward[i] = quantityDecimals(row)
 		}
+		key.Reward = &reward
 	}
 	if model.BaseFeePerBlobGas != nil {
 		key.BaseBlob = quantityDecimals(*model.BaseFeePerBlobGas)
 	}
-	if model.BlobGasUsedRatio != nil && len(*model.BlobGasUsedRatio) != 0 {
+	if model.BlobGasUsedRatio != nil {
 		key.BlobGasRatio = model.BlobGasUsedRatio
 	}
 	encoded, err := json.Marshal(key)

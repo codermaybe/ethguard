@@ -9,10 +9,8 @@ import (
 // and all query metadata remain owned by ethapi and the receipt package.
 func Receipt(v ethapi.Receipt) (*protocol.Receipt, error) {
 	c := new(conversion)
-	// Location and execution metadata stay in the checked ethapi value. Retain
-	// their former uint64 checks even though the commitment does not consume them.
-	c.uint64("transactionIndex", string(v.TransactionIndex))
-	c.uint64("gasUsed", string(v.GasUsed))
+	// The receipt owner checks mined metadata before calling this bridge.
+	// Convert only the fields consumed by the commitment.
 	r := &protocol.Receipt{
 		CumulativeGasUsed: c.uint64("cumulativeGasUsed", string(v.CumulativeGasUsed)),
 		Bloom:             protocol.BytesToBloom(c.bytes("logsBloom", string(v.LogsBloom))),
@@ -20,8 +18,8 @@ func Receipt(v ethapi.Receipt) (*protocol.Receipt, error) {
 	}
 	if v.Type != nil {
 		n := c.uint64("type", string(*v.Type))
-		if n > 255 {
-			c.fail("type", "exceeds uint8 width")
+		if n > protocol.MaxEnvelopeType {
+			c.fail("type", "exceeds EIP-2718 envelope range")
 		}
 		r.Type = uint8(n)
 	}
@@ -30,9 +28,6 @@ func Receipt(v ethapi.Receipt) (*protocol.Receipt, error) {
 	}
 	if v.Root != nil {
 		r.PostState = c.bytes("root", string(*v.Root))
-	}
-	if v.BlobGasUsed != nil {
-		c.uint64("blobGasUsed", string(*v.BlobGasUsed))
 	}
 	for i, l := range v.Logs {
 		out := new(protocol.Log)
@@ -47,18 +42,6 @@ func Receipt(v ethapi.Receipt) (*protocol.Receipt, error) {
 		}
 		if l.Data != nil {
 			out.Data = c.bytes("log.data", string(*l.Data))
-		}
-		if l.BlockNumber != nil {
-			c.uint64("log.blockNumber", string(*l.BlockNumber))
-		}
-		if l.TransactionIndex != nil {
-			c.uint64("log.transactionIndex", string(*l.TransactionIndex))
-		}
-		if l.LogIndex != nil {
-			c.uint64("log.logIndex", string(*l.LogIndex))
-		}
-		if l.BlockTimestamp != nil {
-			c.uint64("log.blockTimestamp", string(*l.BlockTimestamp))
 		}
 		r.Logs[i] = out
 	}

@@ -16,17 +16,16 @@ func emitResponseResults(p *responsePlan, version, path string) error {
 		emitResponseProjector(f, p, r)
 		emitResponseUnknownWalker(f, p, r)
 	}
-	for _, r := range p.canonicalRefs() {
+	for _, r := range p.refs {
 		emitResponseWriter(f, p, r, true)
-		if !r.pointer && (r.typeName == "Block" || r.typeName == "BlockTransaction") {
-			emitCanonicalEntry(f, "Canonical"+r.typeName, r)
-		}
 	}
 	for _, r := range p.refs {
 		if !r.pointer && (r.kind == refObject || r.kind == refUnion || r.kind == refMap) {
 			emitProjectEntry(f, "Project"+r.typeName, r)
+			emitCanonicalEntry(f, "Canonical"+r.typeName, r)
 		}
 	}
+	emitCanonicalResults(f, p)
 	methods := responseMethodNames(p)
 	f.Func().Id("HasResult").Params(jen.Id("method").String()).Bool().BlockFunc(func(g *jen.Group) {
 		g.Switch(jen.Id("method")).BlockFunc(func(s *jen.Group) {

@@ -59,7 +59,7 @@ receipt 已采用官方形态与保护闭环：`from`／`effectiveGasPrice` 必�
 | DATA | 保留字节长度与前导零；不得把 `0x00`、`0x`、`0x0` 合并。storage word 另要求 32 字节 |
 | 地址及对象 | 地址规范为小写；对象按 encoder 的字段顺序紧凑编码，关闭 HTML escaping；键序不表示语义优先级 |
 | 官方 Number | 精确保留 JSON 十进制数，界限来自 schema，不经 float64；由生成层处理 |
-| 受保护 feeHistory ratio | 仍执行项目 `CanonicalRatio` 的 float64 最短十进制保值 gate；`0.50` 可折合，`0.30000000000000001` 被拒。这是项目接受域限制，不是官方 number 定义 |
+| 受保护 feeHistory ratio | 与官方 Number 共用精确十进制、[0,1] 边界和规范拼写；接受 0.30000000000000001，保留合法显式空可选数组；维度和请求关系另行校验 |
 | 缺失与 null | 保留 schema 定义的 presence 和 nullable 状态。非 nullable 字段的显式 null 拒绝，必需字段缺失拒绝；不删除 null，不推导缺失 blockTimestamp。 |
 
 标量与 JSON 原语由 internal/rpcschema/codec 维护；对象规则与请求绑定统一位于 internal/ethobject，具体形态校验与投影由生成的 internal/rpcschema/response 提供，公开模型来自 ethapi。算法输入视图不能冒充第二份官方模型。不要在文档再维护一份可独立漂移的字段清单。

@@ -174,17 +174,17 @@ func TestFeeHistoryRatioSpellingsShareOneCanonicalValue(t *testing.T) {
 	}
 }
 
-// TestFeeHistoryUnencodableRatioStaysInTheDenominator pins the failure path.
+// TestFeeHistoryOutOfRangeRatioStaysInTheDenominator pins the failure path.
 // Four sources, floor 2. The required support is 3. The fourth ratio's
-// shortest form changes the decimal original, so it is a Fault and does not
+// exact value exceeds the schema maximum, so it is a Fault and does not
 // vote. Dropping it would shrink the denominator to 3 and let the other three
 // succeed. They must not: the denominator stays 4 and two votes are short.
-func TestFeeHistoryUnencodableRatioStaysInTheDenominator(t *testing.T) {
+func TestFeeHistoryOutOfRangeRatioStaysInTheDenominator(t *testing.T) {
 	request := rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(1), "latest", []float64{}}}
 	a := observation(rpc.SourceRef{Name: "a", ID: "a"}, feeHistory("0x1", "0.5", ""), "")
 	b := observation(rpc.SourceRef{Name: "b", ID: "b"}, feeHistory("0x1", "0.50", ""), "")
 	d := observation(rpc.SourceRef{Name: "d", ID: "d"}, feeHistory("0x2", "0.1", ""), "")
-	c := observation(rpc.SourceRef{Name: "c", ID: "c"}, feeHistory("0x1", "0.30000000000000001", ""), "")
+	c := observation(rpc.SourceRef{Name: "c", ID: "c"}, feeHistory("0x1", "1.00000000000000001", ""), "")
 	decision, err := resolveCanonical(t, request, adjudication.Corroboration{Floor: 2}, []rpc.Observation{a, b, d, c})
 	if !errors.Is(err, rpc.ErrConflict) {
 		t.Fatalf("err = %v, want the floor to hold against the unreduced denominator", err)

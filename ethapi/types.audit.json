@@ -27417,7 +27417,7 @@
   "generatedSHA256": "e7131bd9d4c5919112d0651d2f26abd86d151b983011c724c6858076314961c1",
   "responseGeneratedSHA256": {
     "readers.gen.go": "21b5d98c51aa8ef414062442ddd75355e5d99899789da8ba733f1a876a588f12",
-    "results.gen.go": "4ff433de55c9a31ecd3f44feedb184974ff2a9c0a237020f76bb273aae7a5871",
+    "results.gen.go": "02ea3d7a1eececda42d1f05676d48df828ea7f9e1e6f2d1a84b60ba3f96535ca",
     "typedresponse/block.gen.go": "7a731827d30ca1bd5d050f2750570ae63a097246717767eae41d70fabdc08365"
   }
 }

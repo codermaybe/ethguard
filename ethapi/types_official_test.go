@@ -400,9 +400,9 @@ func TestGeneratedNonNullableResultsRejectNull(t *testing.T) {
 	}
 }
 
-func TestOfficialFeeHistoryNumbersDoNotInheritProtectedFloatGate(t *testing.T) {
-	// Official JSON numbers are exact decimal values. This value lies within
-	// schema [0,1] but cannot survive the protected encoder's float64 key.
+func TestOfficialFeeHistoryNumbersMatchProtectedExactEncoding(t *testing.T) {
+	// The public model and protected encoder share exact decimal values, even
+	// when a float64 round trip would change the source's value.
 	raw := json.RawMessage(`{"oldestBlock":"0x1","baseFeePerGas":["0x1","0x1"],"gasUsedRatio":[0.30000000000000001]}`)
 	out := assertOfficialRoundTrip(t, resultConstructor(ethapi.NewFeeHistoryResult), officialResultSchemas(t)["eth_feeHistory"], raw)
 	var result struct {
@@ -414,8 +414,8 @@ func TestOfficialFeeHistoryNumbersDoNotInheritProtectedFloatGate(t *testing.T) {
 	if len(result.GasUsedRatio) != 1 || string(result.GasUsedRatio[0]) != "0.30000000000000001" {
 		t.Fatalf("official number lost decimal precision: %s", out)
 	}
-	if _, err := feehistory.Encode(raw); err == nil {
-		t.Fatal("protected float64 comparison key must not silently round a high-precision ratio")
+	if protected, err := feehistory.Encode(raw); err != nil || !bytes.Equal(protected, out) {
+		t.Fatalf("protected encoding = %s, %v; want exact public encoding %s", protected, err, out)
 	}
 	for _, ratio := range []string{"1.00000000000000000001", "-0.00000000000000000001"} {
 		invalid := json.RawMessage(`{"oldestBlock":"0x1","baseFeePerGas":["0x1","0x1"],"gasUsedRatio":[` + ratio + `]}`)

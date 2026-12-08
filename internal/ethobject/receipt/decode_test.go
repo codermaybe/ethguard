@@ -222,9 +222,9 @@ func TestDecodeWithCanonicalPreservesErrors(t *testing.T) {
 	})
 }
 
-// Removed protocol metadata must retain its historical numeric acceptance domain.
-func TestReceiptMetadataWidthAfterProjectionSlimming(t *testing.T) {
-	for _, field := range []string{"transactionIndex", "gasUsed", "blobGasUsed", "log.blockNumber", "log.transactionIndex", "log.logIndex", "log.blockTimestamp"} {
+// Metadata limits belong to receipt admission even when no RLP input is built.
+func TestReceiptAdmissionMetadataWidths(t *testing.T) {
+	for _, field := range []string{"cumulativeGasUsed", "transactionIndex", "gasUsed", "blobGasUsed", "log.blockNumber", "log.transactionIndex", "log.logIndex", "log.blockTimestamp"} {
 		t.Run(field, func(t *testing.T) {
 			for _, value := range []string{"0xffffffffffffffff", "0x10000000000000000"} {
 				var object map[string]any
@@ -245,7 +245,11 @@ func TestReceiptMetadataWidthAfterProjectionSlimming(t *testing.T) {
 					t.Fatalf("uint64 maximum: %v", err)
 				}
 				if value == "0x10000000000000000" && (err == nil || err.Error() != "receipt: invalid payload") {
-					t.Fatalf("overflow must fail at protocol projection: %v", err)
+					t.Fatalf("overflow must fail at receipt admission: %v", err)
+				}
+				_, encodeErr := Encode(raw)
+				if (encodeErr == nil) != (err == nil) {
+					t.Fatalf("Encode/Decode disagree on width: %v / %v", encodeErr, err)
 				}
 			}
 		})

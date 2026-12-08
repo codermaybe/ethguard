@@ -149,6 +149,9 @@ func prepareValue(view jsonsafe.Value) (*ethapi.Receipt, error) {
 	if string(out.LogsBloom) != canonicalBloom(out.Logs) {
 		return nil, fmt.Errorf("receipt: logsBloom disagrees with logs")
 	}
+	if err := validateReceiptNumbers(view); err != nil {
+		return nil, err
+	}
 	return &out, nil
 }
 

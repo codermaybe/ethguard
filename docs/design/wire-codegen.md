@@ -117,7 +117,7 @@ DATA 规则当前包含 23 个根的 69 个节点，继承结构修正之后的�
 - 分支选择始终比较原始解码字符串。响应 union 只有在生成期证明 kind 或必需的单值 discriminator 不受表示变化影响时，才允许选中分支继续执行合法的 Address／HexByte 规范化；其余组合递归传递 `keepStrings`。请求组合维持原有字符串身份策略，单个 nullable 包装只传递已有上下文。独立子模型构造器从无组合上下文开始，其合法表示可能与经组合根构造不同，两者都须满足相应 schema。
 - 官方 Number 只接受完整 JSON number，精确保留任意十进制值，不经 float64；minimum/maximum 来自各 schema 的真实边界，由精确比较执行。`0.30000000000000001` 不因 float64 精度损失被拒绝。负零规范为 `0`，科学计数法与 fixed 输出的选择只影响拼写，不限制数值域；不会展开巨大指数。
 - 数字 const 按精确 JSON 数值比较。即使其 Go 表示为 int，`3`、`3.0`、`3e0` 也都匹配常量 3，再赋值为 3；字符串 `"3"` 和精确不等的十进制数不匹配。
-- `CanonicalRatio` 仍是项目受保护 feeHistory encoder 的额外规范化政策：`[0,1]` 内按 Go 最短 round-trip 输出，并拒绝改变精确十进制原值的输入。官方生成 Number 不调用它；两者不能共用一个“是否合法”的结论。
+- FeeHistory 与官方 Number 统一使用精确十进制及 schema 的精确 [0,1] 边界；删除历史 CanonicalRatio 的 float64 往返限制。规范拼写由 CanonicalNumber 决定，显式合法空 reward/blobGasUsedRatio 数组保留；方法层仅增加维度与请求关系检查。详见 [准入标准](admission-standards.md)。
 - Quantity256 上限为 64 个 hex digits，即 32 bytes；Bloom 为 512 个 hex digits，即 256 bytes。
 - 固定字符串 pattern 约束输入；当前 net_version 的官方模式允许十进制 `"0"`，拒绝 `"000"`、`"+1"` 和负数；对象／方法层的接受政策另列，不能称为官方限制。
 - 字段顺序采用确定的文档顺序，已有受保护编码器金标的对象族保留显式顺序表。紧凑 JSON、无 HTML 转义。
