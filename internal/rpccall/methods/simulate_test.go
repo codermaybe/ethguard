@@ -10,8 +10,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/internal/rpcschema/conformance"
+	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 	"github.com/codermaybe/ethguard/internal/rpcschema/spec"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -129,9 +133,41 @@ func TestSimulateV1NormalizationOfficialResult(t *testing.T) {
 	if err != nil || !bytes.Equal(encoded, encodedAgain) {
 		t.Fatalf("canonical result not stable: %v", err)
 	}
+	// Retain an independent Project -> typed model -> Marshal oracle while
+	// the registered route writes canonical bytes directly from its view.
+	view, err := jsonsafe.Parse(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	projected, err := response.ProjectResult(MethodSimulateV1, view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err := ethapi.NewSimulateV1Result(projected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := codec.MarshalNoEscape(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := compiledPlan(t, MethodSimulateV1)
+	processed, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: MethodSimulateV1}, result, nil)
+	if err != nil || !bytes.Equal(processed.Value(), want) {
+		t.Fatalf("canonical processor differs from typed oracle: %v", err)
+	}
+	for i := range result {
+		result[i] = 'x'
+	}
+	if !bytes.Equal(processed.Value(), want) || processed.Evidence() != nil {
+		t.Fatal("simulate processor retained source bytes or invented evidence")
+	}
 	for _, invalid := range []string{`null`, `{}`, `[{}]`, `[{"calls":[],"calls":[]}]`, `not json`} {
 		if _, err := normalizeSimulateV1(json.RawMessage(invalid)); err == nil {
 			t.Errorf("accepted invalid result %s", invalid)
+		}
+		if value, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: MethodSimulateV1}, json.RawMessage(invalid), nil); err == nil || !value.IsZero() {
+			t.Errorf("canonical processor accepted invalid result %s: %v", invalid, err)
 		}
 	}
 }

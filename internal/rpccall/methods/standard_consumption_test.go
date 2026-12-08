@@ -115,6 +115,7 @@ func TestRegisteredStandardConsumption(t *testing.T) {
 			if !ok {
 				t.Fatal("registered route has no executable standard evidence")
 			}
+			fixture.request.Method = registered.Method
 			schemaRaw := bundle.Results[registered.Method]
 			if len(schemaRaw) == 0 {
 				t.Fatal("registered route lacks official result")

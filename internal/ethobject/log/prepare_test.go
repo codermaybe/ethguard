@@ -3,9 +3,11 @@ package log
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -23,7 +25,11 @@ func TestPrepareResponseMatchesAdmittedCanonicalEncoding(t *testing.T) {
 			if err := ValidateResponse(req, raw); err != nil {
 				t.Fatal(err)
 			}
-			want, err := Encode(raw)
+			model, err := Decode(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := codec.MarshalNoEscape(model)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -32,6 +38,52 @@ func TestPrepareResponseMatchesAdmittedCanonicalEncoding(t *testing.T) {
 				t.Fatalf("prepared=%s want=%s err=%v", got, want, err)
 			}
 		}
+	}
+}
+
+func TestBorrowedLogBindingPreservesRangeOnlyWidthAndDecodedStrings(t *testing.T) {
+	for _, number := range []string{`0xffffffffffffffff`, `0x10000000000000000`, `0x\u0031`} {
+		raw := json.RawMessage(`[` + strings.Replace(fullLog(""), `"blockNumber":"0x1"`, `"blockNumber":"`+number+`"`, 1) + `]`)
+		for _, filter := range []map[string]any{
+			{}, {"blockHash": "0x" + strings.Repeat("33", 32)},
+			{"fromBlock": "0x0", "toBlock": "0xffffffffffffffff"},
+		} {
+			req := rpc.Request{Params: []any{filter}}
+			rows, err := Decode(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			binding, err := responseBinding(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantErr := binding.checkValue(0, rows[0])
+			got, err := PrepareResponse(req, raw)
+			if fmt.Sprint(err) != fmt.Sprint(wantErr) {
+				t.Fatalf("%s: borrowed error=%v typed error=%v", number, err, wantErr)
+			}
+			if err == nil {
+				want, err := codec.MarshalNoEscape(rows)
+				if err != nil || !bytes.Equal(got, want) {
+					t.Fatalf("borrowed=%s typed=%s error=%v", got, want, err)
+				}
+			}
+		}
+	}
+}
+
+func TestPreparedLogsOwnOutput(t *testing.T) {
+	raw := json.RawMessage(`[` + fullLog("") + `]`)
+	got, err := PrepareResponse(rpc.Request{}, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := bytes.Clone(got)
+	for i := range raw {
+		raw[i] = 'x'
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatal("prepared logs retained source bytes")
 	}
 }
 

@@ -13,7 +13,6 @@ import (
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/protocol"
 	"github.com/codermaybe/ethguard/internal/protocol/fromrpc"
-	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 	"github.com/codermaybe/ethguard/internal/rpcschema/typedresponse"
 	"github.com/codermaybe/ethguard/rpc"
@@ -116,13 +115,8 @@ func AdmitBlockChecked(ctx context.Context, req rpc.Request, view jsonsafe.Value
 	if err != nil {
 		return nil, malformed("block header", err)
 	}
-	source := make(map[string]json.RawMessage)
-	if err := view.Members(func(name string, child jsonsafe.Value) error {
-		source[name] = child.Raw()
-		return nil
-	}); err != nil {
-		return nil, malformed("block shape", err)
-	}
+	// The generated shape check owns every wire scalar constraint as well as
+	// transaction shape. Protocol and request checks below consume its slots.
 	canonicalBlock, err := response.CanonicalBlock(view)
 	if err != nil {
 		return nil, malformed("block shape", err)
@@ -136,9 +130,6 @@ func AdmitBlockChecked(ctx context.Context, req rpc.Request, view jsonsafe.Value
 	body, err := bodyFromFields(fields)
 	if err != nil {
 		return nil, malformed("block body", err)
-	}
-	if err := validateBlockWireScalars(source); err != nil {
-		return nil, malformed("block scalar", err)
 	}
 	if body.Hash == nil {
 		return nil, malformed("full block missing hash", nil)
@@ -181,19 +172,19 @@ func AdmitBlockChecked(ctx context.Context, req rpc.Request, view jsonsafe.Value
 		return nil, malformed("transactions root mismatch", nil)
 	}
 
-	for _, field := range []string{"transactions", "uncles"} {
-		item, present := source[field]
-		if !present || string(item) == "null" {
-			return nil, malformed("full block missing "+field, nil)
-		}
+	if fields.Transactions.Kind() == 0 || fields.Transactions.Kind() == 'n' {
+		return nil, malformed("full block missing transactions", nil)
 	}
-	withdrawalsPresent := source["withdrawals"] != nil
+	if fields.Uncles.Kind() == 0 || fields.Uncles.Kind() == 'n' {
+		return nil, malformed("full block missing uncles", nil)
+	}
+	withdrawalsPresent := fields.Withdrawals.Kind() != 0
 	if head.WithdrawalsHash == nil {
-		if withdrawalsPresent && string(source["withdrawals"]) != "null" {
+		if withdrawalsPresent && fields.Withdrawals.Kind() != 'n' {
 			return nil, malformed("withdrawals supplied before withdrawals fork", nil)
 		}
 	} else {
-		if !withdrawalsPresent || string(source["withdrawals"]) == "null" {
+		if !withdrawalsPresent || fields.Withdrawals.Kind() == 'n' {
 			return nil, malformed("withdrawals missing for header commitment", nil)
 		}
 		for i, withdrawal := range body.Withdrawals {
@@ -331,47 +322,6 @@ func bodyFromFields(fields response.BlockFields) (blockWire, error) {
 		}
 	}
 	return body, nil
-}
-
-// validateBlockWireScalars applies context-sensitive wire checks to fields
-// that are present in a block response. Fork-specific optional fields remain
-// optional; their presence still cannot bypass the scalar contract.
-func validateBlockWireScalars(obj map[string]json.RawMessage) error {
-	for _, field := range []string{"hash", "parentHash", "sha3Uncles", "transactionsRoot", "stateRoot", "receiptsRoot", "withdrawalsRoot", "parentBeaconBlockRoot", "requestsHash"} {
-		if value, ok := obj[field]; ok && !codec.IsJSONNull(value) {
-			if _, err := codec.ValidateWireFixedHex(value, 64, field); err != nil {
-				return fmt.Errorf("%s: %w", field, err)
-			}
-		}
-	}
-	for _, field := range []string{"number", "gasLimit", "gasUsed", "timestamp", "size", "baseFeePerGas", "blobGasUsed", "excessBlobGas"} {
-		if value, ok := obj[field]; ok && !codec.IsJSONNull(value) {
-			if _, err := codec.NormalizeWireQuantity(value); err != nil {
-				return fmt.Errorf("%s: %w", field, err)
-			}
-		}
-	}
-	if value, ok := obj["logsBloom"]; ok && !codec.IsJSONNull(value) {
-		if _, err := codec.ValidateWireFixedHex(value, 512, "logsBloom"); err != nil {
-			return err
-		}
-	}
-	if value, ok := obj["nonce"]; ok && !codec.IsJSONNull(value) {
-		if _, err := codec.ValidateWireFixedHex(value, 16, "nonce"); err != nil {
-			return err
-		}
-	}
-	if value, ok := obj["extraData"]; ok && !codec.IsJSONNull(value) {
-		if _, err := codec.NormalizeWireData(value); err != nil {
-			return fmt.Errorf("extraData: %w", err)
-		}
-	}
-	if value, ok := obj["miner"]; ok && !codec.IsJSONNull(value) {
-		if _, err := codec.ValidateWireFixedHex(value, 40, "miner"); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func bindBlockRequest(req rpc.Request, head *protocol.Header, hash protocol.Hash, byHash bool) error {

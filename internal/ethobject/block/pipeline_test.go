@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/internal/rpcschema/conformance"
 	"github.com/codermaybe/ethguard/internal/rpcschema/spec"
 	"github.com/codermaybe/ethguard/rpc"
@@ -155,7 +156,15 @@ func TestFullBlockCanonicalPipelineMatchesRetainedOracleForEveryTransactionBranc
 	fields["vendor"] = json.RawMessage(`[ { "n":1e0 } ]`)
 	raw := marshalBlockBenchmarkValue(t, fields)
 	before := bytes.Clone(raw)
-	want, err := Encode(raw) // Retained ProjectBlock -> NewBlock -> encoder oracle.
+	view, err := jsonsafe.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err := prepareBlockChecked(view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := codec.MarshalNoEscape(model) // Retained typed encoder oracle.
 	if err != nil {
 		t.Fatal(err)
 	}

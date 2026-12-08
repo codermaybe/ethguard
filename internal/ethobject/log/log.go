@@ -6,7 +6,6 @@ import (
 
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
-	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 )
 
@@ -19,18 +18,31 @@ func Validate(raw json.RawMessage) error {
 // ValidateValue applies mined-log completeness to an already schema-checked
 // value. Receipts reuse their typed logs without encoding or decoding them.
 func ValidateValue(value ethapi.Log) error {
-	for _, field := range []struct {
-		name    string
-		present bool
-	}{
-		{"address", value.Address != nil}, {"topics", value.Topics != nil},
-		{"data", value.Data != nil}, {"blockNumber", value.BlockNumber != nil},
-		{"transactionIndex", value.TransactionIndex != nil},
-		{"blockHash", value.BlockHash != nil}, {"logIndex", value.LogIndex != nil},
-		{"removed", value.Removed != nil},
+	return validatePresence([8]bool{
+		value.Address != nil, value.Topics != nil, value.Data != nil,
+		value.BlockNumber != nil, value.TransactionIndex != nil,
+		value.BlockHash != nil, value.LogIndex != nil, value.Removed != nil,
+	})
+}
+
+// ValidateFields applies mined-log completeness to borrowed, schema-checked
+// fields. It neither retains the input nor decodes log payload bytes.
+func ValidateFields(fields response.LogFields) error {
+	present := func(value jsonsafe.Value) bool { return value.Kind() != 0 && value.Kind() != 'n' }
+	return validatePresence([8]bool{
+		present(fields.Address), present(fields.Topics), present(fields.Data),
+		present(fields.BlockNumber), present(fields.TransactionIndex),
+		present(fields.BlockHash), present(fields.LogIndex), present(fields.Removed),
+	})
+}
+
+func validatePresence(present [8]bool) error {
+	for i, name := range [...]string{
+		"address", "topics", "data", "blockNumber",
+		"transactionIndex", "blockHash", "logIndex", "removed",
 	} {
-		if !field.present {
-			return fmt.Errorf("missing %s", field.name)
+		if !present[i] {
+			return fmt.Errorf("missing %s", name)
 		}
 	}
 	return nil
@@ -38,11 +50,35 @@ func ValidateValue(value ethapi.Log) error {
 
 // Encode returns canonical official logs in their original array order.
 func Encode(raw json.RawMessage) (json.RawMessage, error) {
-	logs, err := Decode(raw)
+	view, err := jsonsafe.Parse(raw)
 	if err != nil {
+		return nil, fmt.Errorf("log JSON: %w", err)
+	}
+	if err := validateLogsChecked(view); err != nil {
 		return nil, err
 	}
-	return codec.MarshalNoEscape(logs)
+	return response.CanonicalResult("eth_getLogs", view)
+}
+
+// validateLogsChecked preserves whole-list shape validation before mined
+// completeness without constructing a typed log list or copying its data.
+func validateLogsChecked(view jsonsafe.Value) error {
+	if err := response.ValidateResult("eth_getLogs", view); err != nil {
+		return fmt.Errorf("logs: %w", err)
+	}
+	return view.Elements(func(i int, item jsonsafe.Value) error {
+		if item.Kind() != '{' {
+			return fmt.Errorf("logs: expected an array of log objects")
+		}
+		fields, err := response.ReadLog(item, true)
+		if err != nil {
+			return err
+		}
+		if err := ValidateFields(fields); err != nil {
+			return fmt.Errorf("logs[%d]: %w", i, err)
+		}
+		return nil
+	})
 }
 
 // Decode validates the complete original input, projects its concrete schema

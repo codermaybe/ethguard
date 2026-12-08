@@ -7,7 +7,6 @@ import (
 
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
-	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -15,11 +14,11 @@ import (
 // prepareValueChecked validates the complete concrete official shape before
 // typed construction. Foreign-branch members never enter the projection.
 func prepareValueChecked(view jsonsafe.Value) (*ethapi.Transaction, json.RawMessage, error) {
-	projected, err := response.ProjectResult("eth_getTransactionByHash", view)
+	canonical, err := response.CanonicalResult("eth_getTransactionByHash", view)
 	if err != nil {
 		return nil, nil, transactionShapeError(view, err)
 	}
-	value, err := ethapi.NewGetTransactionByHashResult(projected)
+	value, err := ethapi.NewGetTransactionByHashResult(canonical)
 	if err != nil {
 		return nil, nil, transactionShapeError(view, err)
 	}
@@ -30,11 +29,7 @@ func prepareValueChecked(view jsonsafe.Value) (*ethapi.Transaction, json.RawMess
 			return nil, nil, fmt.Errorf("%w: inconsistent pending/mined transaction context", rpc.ErrMalformedResponse)
 		}
 	}
-	encoded, err := codec.MarshalNoEscape(value)
-	if err != nil {
-		return nil, nil, fmt.Errorf("%w: transaction encoding: %w", rpc.ErrMalformedResponse, err)
-	}
-	return value, encoded, nil
+	return value, canonical, nil
 }
 
 func transactionShapeError(view jsonsafe.Value, cause error) error {

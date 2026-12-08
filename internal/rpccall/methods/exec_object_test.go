@@ -155,11 +155,7 @@ func TestCreateAccessListObjectForms(t *testing.T) {
 		if pin != fixtureHash {
 			t.Fatalf("pin = %q, want %s", pin, fixtureHash)
 		}
-		corroborating, ok := plan.Resolver.(adjudication.CorroboratingResolver)
-		if !ok {
-			t.Fatal("lost the corroborating resolver")
-		}
-		decision, err := corroborating.ResolveCorroborated(adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}, []rpc.Observation{
+		decision, err := resolveCanonical(t, rpc.Request{Method: MethodCreateAccessList}, adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}, []rpc.Observation{
 			{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: body}}},
 			{Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`{"gasUsed":"0x5208","accessList":[{"address":"0x0000000000000000000000000000000000000abc","storageKeys":["0x0000000000000000000000000000000000000000000000000000000000000001"]}]}`)}}},
 		})
@@ -169,8 +165,7 @@ func TestCreateAccessListObjectForms(t *testing.T) {
 	})
 
 	t.Run("conflicting payloads stay unknown", func(t *testing.T) {
-		corroborating := plan.Resolver.(adjudication.CorroboratingResolver)
-		decision, err := corroborating.ResolveCorroborated(adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}, []rpc.Observation{
+		decision, err := resolveCanonical(t, rpc.Request{Method: MethodCreateAccessList}, adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}, []rpc.Observation{
 			{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: body}}},
 			{Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: other}}},
 		})
@@ -205,7 +200,7 @@ func TestCreateAccessListObjectForms(t *testing.T) {
 		if got := prepared.Params[1].(map[string]any); got["blockNumber"] != "pending" {
 			t.Fatalf("pending object rewritten: %#v", got)
 		}
-		decision, err := adjudication.ResolveLocalObservation(plan.Normalize, plan.Resolver, []rpc.Observation{
+		decision, err := resolveCanonicalPending(t, prepared, []rpc.Observation{
 			{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: body}}},
 			{Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: body}}},
 		})
@@ -215,7 +210,7 @@ func TestCreateAccessListObjectForms(t *testing.T) {
 	})
 
 	t.Run("provider errors stay unknown", func(t *testing.T) {
-		decision, err := plan.Resolver.Resolve([]rpc.Observation{
+		decision, err := resolveCanonical(t, rpc.Request{Method: MethodCreateAccessList}, adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}, []rpc.Observation{
 			{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("down")}}},
 			{Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("down")}}},
 		})

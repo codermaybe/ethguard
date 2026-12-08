@@ -105,6 +105,17 @@ func preparePlanRequest(t *testing.T, plan adjudication.ReadPlan, req rpc.Reques
 func resolveCanonical(t *testing.T, req rpc.Request, c adjudication.Corroboration, obs []rpc.Observation) (adjudication.Outcome, error) {
 	t.Helper()
 	plan := compiledPlan(t, req.Method)
+	return plan.Canonical.Resolver.ResolveCanonicalCorroborated(c, canonicalObservationsForTest(t, plan, req, obs))
+}
+
+func resolveCanonicalPending(t *testing.T, req rpc.Request, obs []rpc.Observation) (adjudication.Outcome, error) {
+	t.Helper()
+	plan := compiledPlan(t, req.Method)
+	return plan.Canonical.ResolvePending(canonicalObservationsForTest(t, plan, req, obs))
+}
+
+func canonicalObservationsForTest(t *testing.T, plan adjudication.ReadPlan, req rpc.Request, obs []rpc.Observation) []adjudication.CanonicalObservation {
+	t.Helper()
 	processed := make([]adjudication.CanonicalObservation, len(obs))
 	for i, item := range obs {
 		var result adjudication.CanonicalResult
@@ -121,7 +132,7 @@ func resolveCanonical(t *testing.T, req rpc.Request, c adjudication.Corroboratio
 			t.Fatal(err)
 		}
 	}
-	return plan.Canonical.Resolver.ResolveCanonicalCorroborated(c, processed)
+	return processed
 }
 
 func receiptRequest(t *testing.T) rpc.Request {

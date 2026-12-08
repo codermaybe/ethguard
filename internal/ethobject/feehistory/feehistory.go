@@ -36,9 +36,24 @@ func parseFeeHistory(value json.RawMessage) (*ethapi.FeeHistoryResult, error) {
 }
 
 func parseFeeHistoryChecked(view jsonsafe.Value, fields map[string]jsonsafe.Value) (*ethapi.FeeHistoryResult, error) {
+	if err := validateDimensions(fields); err != nil {
+		return nil, err
+	}
+	projected, err := response.ProjectResult("eth_feeHistory", view)
+	if err != nil {
+		return nil, fmt.Errorf("feeHistory: %w", err)
+	}
+	model, err := ethapi.NewFeeHistoryResult(projected)
+	if err != nil {
+		return nil, fmt.Errorf("feeHistory: %w", err)
+	}
+	return &model, nil
+}
+
+func validateDimensions(fields map[string]jsonsafe.Value) error {
 	gasLength, err := optionalArrayLen(fields["gasUsedRatio"])
 	if err != nil {
-		return nil, fmt.Errorf("gasUsedRatio: %w", err)
+		return fmt.Errorf("gasUsedRatio: %w", err)
 	}
 	for _, item := range []struct {
 		name     string
@@ -55,20 +70,20 @@ func parseFeeHistoryChecked(view jsonsafe.Value, fields map[string]jsonsafe.Valu
 		}
 		n, err := optionalArrayLen(field)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", item.name, err)
+			return fmt.Errorf("%s: %w", item.name, err)
 		}
 		if n != item.length {
 			suffix := ""
 			if item.length == gasLength+1 {
 				suffix = " plus one"
 			}
-			return nil, fmt.Errorf("%s must have gasUsedRatio length%s", item.name, suffix)
+			return fmt.Errorf("%s must have gasUsedRatio length%s", item.name, suffix)
 		}
 	}
 	if reward := fields["reward"]; !absentArray(reward) {
 		n, err := reward.ArrayLen()
 		if err != nil || n != gasLength {
-			return nil, errors.New("reward must have gasUsedRatio length")
+			return errors.New("reward must have gasUsedRatio length")
 		}
 		width := -1
 		if err := reward.Elements(func(i int, row jsonsafe.Value) error {
@@ -82,18 +97,10 @@ func parseFeeHistoryChecked(view jsonsafe.Value, fields map[string]jsonsafe.Valu
 			width = n
 			return nil
 		}); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	projected, err := response.ProjectResult("eth_feeHistory", view)
-	if err != nil {
-		return nil, fmt.Errorf("feeHistory: %w", err)
-	}
-	model, err := ethapi.NewFeeHistoryResult(projected)
-	if err != nil {
-		return nil, fmt.Errorf("feeHistory: %w", err)
-	}
-	return &model, nil
+	return nil
 }
 
 // feeHistoryFields borrows only exact official members for early dimension

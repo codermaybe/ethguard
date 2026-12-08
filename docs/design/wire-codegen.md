@@ -57,7 +57,7 @@ Manifest 的未知字段、重复条目、路径丢失／子分支漂移、未�
 
 `ethapi/types.gen.go`、`types.audit.json`、`internal/rpcschema/response/{readers,results}.gen.go` 与 `internal/rpcschema/typedresponse/block.gen.go` 是同次生成的五份产物，不是手工修正入口。同一次编译先准备全部产物再发布，输出路径不能相互重叠。普通生成离线且确定；来源、Overlay 或 Manifest 变化后必须重生成并执行独立行为验证。显式 `-typed-response-out` 指定第五资产目录；`go generate ./ethapi`、CI、release 与 specsync 使用相同入口。
 
-response readers 提供精确字段槽、标量检查、完整 validator 与分支选择；精确 pattern 的无转义严格标量可在借用字节上检查，合法转义及非匹配模式保持原有解码语义。results 提供 ValidateResult、保留叶值原拼写的 Project、WalkUnknown、路径界，以及与既有 typed 编码逐字节等价的 CanonicalBlock 写出。typedresponse 的 ReadBlockTransaction 直接消费安全子 Value，构造时仍执行同源官方约束及 keepStrings 规则，不重新完整 Parse 同一文档。安全视图不等于已完成官方形态或协议检查。完整 block 先检查全量形态，再逐笔协议消费；公开 constructor 的安全门不变。
+response readers 提供精确字段槽、标量检查、完整 validator 与分支选择；精确 pattern 的无转义严格标量可在借用字节上检查，合法转义及非匹配模式保持原有解码语义。results 提供 ValidateResult、保留叶值原拼写的 Project、WalkUnknown、路径界，以及规范写出入口 CanonicalResult 和各模型的 Canonical*。CanonicalResult 覆盖已选择方法的全部结果根，包括数组和 nullable 根；模型入口覆盖对象、union 与字典。写出先执行同源完整形态检查，再精确计算输出大小、检查 MaxBodyBytes，最后分配独立缓冲区；表示与同源 typed 编码逐字节等价，不借用输入存储。typedresponse 的 ReadBlockTransaction 直接消费安全子 Value，构造时仍执行同源官方约束及 keepStrings 规则，不重新完整 Parse 同一文档。安全视图不等于已完成官方形态或协议检查。完整 block 先检查全量形态，再逐笔协议消费；公开 constructor 的安全门不变。
 
 ## 结果值验证试点
 
@@ -67,7 +67,7 @@ response readers 提供精确字段槽、标量检查、完整 validator 与分�
 
 选择根的完整可达图必须受支持：字符串及严格标量、pattern／const／enum、对象 required／optional／nullable／`not.required`、数组 minItems／maxItems。当前 uniqueItems、多个非 null 分支的 union、非字符串标量、字典及保留额外成员的对象会使生成失败；未选择值验证的根仍保持原有生成能力。未来升级触及这些形态时必须明确扩充能力或调整选择，不能静默跳过约束。
 
-AccessList 准备层先通过完整 JSON 安全检查和生成的官方形态投影，再构造、验证公开值并编码。错误大小写 key 仅作为未知成员，非 nullable null 直接拒绝；生成投影允许 provider 扩展，不改变公开封闭对象构造器拒绝未知 key 的合同。JSON 安全、原始输入身份和业务准入不属于 Go 值验证的证明。现场 schema 变异同时验证 New／Validate 和实际 accesslist 消费者；required 改变 Go 字段类型时，旧消费者的编译失败也是必须处理的升级信号。audit 在该结果根记录 `valueValidator`，不扩成全模型 Validate 接口。
+独立 accesslist.Encode 路径先通过完整 JSON 安全检查和生成的官方形态投影，再构造、验证公开值并编码。已注册方法的 canonicalAccessList 路径借用安全 Value，检查同源完整 schema 与显式 accessList 存在性后直接规范写出，不构造中间 typed 值。错误大小写 key 仅作为未知成员，非 nullable null 直接拒绝；生成投影允许 provider 扩展，不改变公开封闭对象构造器拒绝未知 key 的合同。JSON 安全、原始输入身份和业务准入不属于 Go 值验证的证明。现场 schema 变异同时验证 New／Validate 和实际 accesslist 消费者；required 改变 Go 字段类型时，旧消费者的编译失败也是必须处理的升级信号。audit 在该结果根记录 `valueValidator`，不扩成全模型 Validate 接口。
 
 ## 请求构造与生成能力
 

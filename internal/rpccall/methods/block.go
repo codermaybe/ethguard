@@ -18,7 +18,7 @@ import (
 // one admission. The method supplies hash-versus-number binding explicitly.
 func processBlockResponse(ctx context.Context, req rpc.Request, value jsonsafe.Value, byHash bool, call rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 	if value.Kind() == 'n' {
-		return adjudication.NewCanonicalResult(json.RawMessage("null"), nil)
+		return adjudication.NewCanonicalResultOwned(json.RawMessage("null"), nil)
 	}
 	fullTx := len(req.Params) > 1 && isTrueParam(req.Params[1])
 	if !fullTx {
@@ -26,7 +26,7 @@ func processBlockResponse(ctx context.Context, req rpc.Request, value jsonsafe.V
 		if err != nil {
 			return adjudication.CanonicalResult{}, err
 		}
-		return adjudication.NewCanonicalResult(canonical, nil)
+		return adjudication.NewCanonicalResultOwned(canonical, nil)
 	}
 	full, err := blockobject.AdmitBlockChecked(ctx, req, value, byHash, call)
 	if err != nil {

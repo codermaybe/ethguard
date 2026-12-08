@@ -4,28 +4,39 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
+	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
 // Encode returns the checked standard value directly. Decimal quantity
 // rendering is confined to Normalize's historical comparison key.
 func Encode(value json.RawMessage) (json.RawMessage, error) {
-	model, err := parseFeeHistory(value)
+	view, err := jsonsafe.Parse(value)
+	if err != nil {
+		return nil, fmt.Errorf("feeHistory: malformed response: %w", err)
+	}
+	fields, err := feeHistoryFields(view)
 	if err != nil {
 		return nil, fmt.Errorf("feeHistory: %w", err)
 	}
-	return encodeModel(model)
+	return encodeChecked(view, fields)
 }
 
-func encodeModel(model *ethapi.FeeHistoryResult) (json.RawMessage, error) {
-	return model.MarshalJSON()
+func encodeChecked(view jsonsafe.Value, fields map[string]jsonsafe.Value) (json.RawMessage, error) {
+	if err := validateDimensions(fields); err != nil {
+		return nil, fmt.Errorf("feeHistory: %w", err)
+	}
+	canonical, err := response.CanonicalFeeHistoryResult(view)
+	if err != nil {
+		return nil, fmt.Errorf("feeHistory: feeHistory: %w", err)
+	}
+	return canonical, nil
 }
 
-// PrepareResponse retains one validated model through request binding and
+// PrepareResponse borrows one validated view through request binding and
 // canonical encoding. Exact reward-key binding runs after count binding,
-// before typed construction and encoding.
+// before complete schema validation and encoding.
 func PrepareResponse(req rpc.Request, value json.RawMessage, rewardWidth int) (json.RawMessage, error) {
 	view, err := jsonsafe.Parse(value)
 	if err != nil {
@@ -35,9 +46,9 @@ func PrepareResponse(req rpc.Request, value json.RawMessage, rewardWidth int) (j
 }
 
 // PrepareResponseChecked shares one response view through dimension checks,
-// request binding and typed construction. No raw subtree is validated again.
+// request binding and canonical encoding. No raw subtree is validated again.
 func PrepareResponseChecked(req rpc.Request, view jsonsafe.Value, rewardWidth int) (json.RawMessage, error) {
-	// Bound dimensions before typed construction can allocate the matrix.
+	// Bind dimensions before the canonical output is allocated.
 	fields, err := feeHistoryFields(view)
 	if err != nil {
 		return nil, fmt.Errorf("feeHistory: %w", err)
@@ -57,18 +68,7 @@ func PrepareResponseChecked(req rpc.Request, view jsonsafe.Value, rewardWidth in
 	} else if err := validateRewardRows(reward, rewardWidth); err != nil {
 		return nil, err
 	}
-	model, err := parseFeeHistoryChecked(view, fields)
-	if err != nil {
-		return nil, fmt.Errorf("feeHistory: %w", err)
-	}
-	canonical, err := encodeModel(model)
-	if err != nil {
-		return nil, err
-	}
-	if err := jsonsafe.Validate(canonical); err != nil {
-		return nil, fmt.Errorf("canonical feeHistory JSON: %w", err)
-	}
-	return canonical, nil
+	return encodeChecked(view, fields)
 }
 
 func validateRewardRows(rows jsonsafe.Value, width int) error {

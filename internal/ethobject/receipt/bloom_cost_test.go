@@ -1,6 +1,7 @@
 package receipt
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/ethereum/go-ethereum/core/types"
 
 	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 )
 
 // The former implementation stays here as an independent geth oracle and
@@ -43,14 +45,14 @@ func bloomCostLogs(count int) []ethapi.Log {
 func TestCanonicalBloomMatchesGethTree(t *testing.T) {
 	for _, count := range []int{0, 1, 4, 100, 1000} {
 		rows := bloomCostLogs(count)
-		if got, want := canonicalBloom(rows), referenceCanonicalBloom(rows); got != want {
+		if got, want := borrowedBloom(t, bloomView(t, rows)), referenceCanonicalBloom(rows); got != want {
 			t.Fatalf("%d logs: bloom = %s, want %s", count, got, want)
 		}
 	}
 	address := ethapi.Address("0x" + strings.Repeat("ff", 20))
 	topics := []ethapi.Hash{ethapi.Hash("0x" + strings.Repeat("ff", 32))}
 	rows := []ethapi.Log{{Address: &address, Topics: &topics}}
-	if got, want := canonicalBloom(rows), referenceCanonicalBloom(rows); got != want {
+	if got, want := borrowedBloom(t, bloomView(t, rows)), referenceCanonicalBloom(rows); got != want {
 		t.Fatalf("high-byte bloom = %s, want %s", got, want)
 	}
 }
@@ -61,18 +63,46 @@ func BenchmarkCanonicalBloom(b *testing.B) {
 	for _, count := range []int{0, 1, 100, 1000} {
 		b.Run(fmt.Sprintf("logs-%d", count), func(b *testing.B) {
 			rows := bloomCostLogs(count)
+			view := bloomView(b, rows)
 			for _, implementation := range []struct {
 				name string
-				run  func([]ethapi.Log) string
-			}{{"production", canonicalBloom}, {"reference-tree", referenceCanonicalBloom}} {
+				run  func() string
+			}{{"production", func() string { return borrowedBloom(b, view) }}, {"reference-tree", func() string { return referenceCanonicalBloom(rows) }}} {
 				b.Run(implementation.name, func(b *testing.B) {
 					b.ReportAllocs()
 					b.ResetTimer()
 					for range b.N {
-						bloomCostSink = implementation.run(rows)
+						bloomCostSink = implementation.run()
 					}
 				})
 			}
 		})
 	}
+}
+
+func bloomView(t testing.TB, rows []ethapi.Log) jsonsafe.Value {
+	t.Helper()
+	// Reader tests need the required transactionHash slot; full schema admission
+	// is exercised by the receipt tests separately.
+	for i := range rows {
+		hash := ethapi.Hash(zeroHash)
+		rows[i].TransactionHash = hash
+	}
+	raw, err := json.Marshal(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := jsonsafe.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return view
+}
+func borrowedBloom(t testing.TB, view jsonsafe.Value) string {
+	t.Helper()
+	bloom, err := bloomFromLogs(view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hexutil.Encode(bloom[:])
 }

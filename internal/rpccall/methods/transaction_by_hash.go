@@ -55,7 +55,7 @@ func processTransactionByHash(_ context.Context, req rpc.Request, value jsonsafe
 	if err := candidate.AdmitByHash(req); err != nil {
 		return adjudication.CanonicalResult{}, err
 	}
-	return adjudication.NewCanonicalResult(candidate.Canonical(), nil)
+	return adjudication.NewCanonicalResultOwned(candidate.Canonical(), nil)
 }
 
 func normalizeTransactionByHash(value json.RawMessage) (string, error) {

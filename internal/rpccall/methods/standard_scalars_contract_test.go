@@ -2,6 +2,7 @@ package methods
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -97,6 +98,13 @@ func TestCheckedMethodsRetainMalformedResponseClass(t *testing.T) {
 				t.Fatal(err)
 			}
 			spec := compiledSpec(t, tc.method)
+			if spec.ProcessCanonical != nil {
+				value, err := spec.ProcessCanonical(context.Background(), rpc.Request{Method: tc.method}, view, nil)
+				if !errors.Is(err, rpc.ErrMalformedResponse) || value.Value() != nil || value.Evidence() != nil {
+					t.Fatalf("invalid canonical result lost malformed attribution or returned a value: %+v, %v", value, err)
+				}
+				return
+			}
 			value, err := spec.ProcessChecked(view)
 			if !errors.Is(err, rpc.ErrMalformedResponse) || value.Key != "" || value.Canonical != nil {
 				t.Fatalf("invalid method result lost malformed attribution or returned a value: %+v, %v", value, err)

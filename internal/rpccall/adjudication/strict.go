@@ -146,7 +146,8 @@ func CanonicalReadFor(resolver Resolver) *CanonicalRead {
 			if err != nil {
 				return CanonicalResult{}, fmt.Errorf("encode: %w", err)
 			}
-			return NewCanonicalResult(value.Canonical, nil)
+			// CheckedProcessor transfers exclusive ownership of Canonical.
+			return NewCanonicalResultOwned(value.Canonical, nil)
 		},
 		Resolver: CanonicalStrict(strict.compareKind),
 	}

@@ -114,7 +114,7 @@ func processBlockReceipts(_ context.Context, req rpc.Request, value jsonsafe.Val
 	if err != nil {
 		return adjudication.CanonicalResult{}, err
 	}
-	return adjudication.NewCanonicalResult(canonical, nil)
+	return adjudication.NewCanonicalResultOwned(canonical, nil)
 }
 
 // normalizeBlockReceiptList is the single canonical pass: the pruner's

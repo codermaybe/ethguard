@@ -71,7 +71,9 @@ func startProvider(tb testing.TB, f fixture, n int) *provider {
 			}
 		case <-time.After(10 * time.Second):
 			_ = cmd.Process.Kill()
-			<-done
+			if err := <-done; err != nil {
+				tb.Logf("terminated provider: %v", err)
+			}
 			tb.Error("provider cleanup timeout")
 		}
 	})
@@ -97,7 +99,7 @@ func (p *provider) control(path string, out any) {
 	if err != nil {
 		p.tb.Fatal(err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
 		p.tb.Fatalf("provider control: %s", res.Status)
 	}

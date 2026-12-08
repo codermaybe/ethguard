@@ -20,9 +20,9 @@ func simulateV1Spec() MethodSpec {
 	return MethodSpec{
 		Method:   MethodSimulateV1,
 		Workload: adjudication.WorkloadHeavy, Resolver: ResolverStrict,
-		Normalize: normalizeSimulateV1, Encode: encodeSimulateV1,
-		ProcessChecked: processSimulateV1,
-		KeySource:      adjudication.RuleKeyCanonicalBytes, CompareKind: adjudication.RuleCompareObject,
+		Normalize: normalizeSimulateV1,
+		ProcessCanonical: processSimulateV1Canonical,
+		KeySource:        adjudication.RuleKeyCanonicalBytes, CompareKind: adjudication.RuleCompareObject,
 		Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true, DefaultTag: "latest"},
 		Pending:   PendingSpec{Mode: PendingObserve, Pos: 1},
 		Prepare:   prepareSimulateV1Request, PrepareBounded: boundedValidation(prepareSimulateV1Request),
@@ -84,14 +84,22 @@ func normalizeSimulateV1(raw json.RawMessage) (string, error) {
 }
 
 func processSimulateV1(view jsonsafe.Value) (adjudication.ProcessedValue, error) {
-	candidate, err := response.ProjectResult(MethodSimulateV1, view)
-	if err != nil {
-		return adjudication.ProcessedValue{}, fmt.Errorf("%w: simulate result JSON: %w", rpc.ErrMalformedResponse, err)
-	}
-	value, err := ethapi.NewSimulateV1Result(candidate)
-	if err != nil {
-		return adjudication.ProcessedValue{}, fmt.Errorf("%w: simulate result JSON: %w", rpc.ErrMalformedResponse, err)
-	}
-	canonical, err := codec.MarshalNoEscape(value)
+	canonical, err := canonicalSimulateV1(view)
 	return adjudication.ProcessedValue{Key: string(canonical), Canonical: canonical}, err
+}
+
+func canonicalSimulateV1(view jsonsafe.Value) (json.RawMessage, error) {
+	canonical, err := response.CanonicalResult(MethodSimulateV1, view)
+	if err != nil {
+		return nil, fmt.Errorf("%w: simulate result JSON: %w", rpc.ErrMalformedResponse, err)
+	}
+	return canonical, nil
+}
+
+func processSimulateV1Canonical(_ context.Context, _ rpc.Request, view jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	canonical, err := canonicalSimulateV1(view)
+	if err != nil {
+		return adjudication.CanonicalResult{}, err
+	}
+	return adjudication.NewCanonicalResultOwned(canonical, nil)
 }

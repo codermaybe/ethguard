@@ -54,7 +54,7 @@ func processTransactionInBlock(_ context.Context, req rpc.Request, value jsonsaf
 	if _, err := candidate.AdmitInBlock(req); err != nil {
 		return adjudication.CanonicalResult{}, err
 	}
-	return adjudication.NewCanonicalResult(candidate.Canonical(), nil)
+	return adjudication.NewCanonicalResultOwned(candidate.Canonical(), nil)
 }
 
 // requireMinedTransaction uses the checked query model's inclusion consistency:

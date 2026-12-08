@@ -1,10 +1,10 @@
 package methods
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 
-	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpcschema/response"
@@ -22,16 +22,15 @@ const MethodCreateAccessList = "eth_createAccessList"
 // spelling; no whole-key compatibility correction applies to this method.
 func createAccessListSpec() MethodSpec {
 	return MethodSpec{
-		Method:         MethodCreateAccessList,
-		Workload:       adjudication.WorkloadDynamic,
-		Resolver:       ResolverStrict,
-		ProcessChecked: processAccessList,
-		Normalize:      normalizeAccessList,
-		Encode:         checkedEncoding(processAccessList),
-		KeySource:      adjudication.RuleKeyCanonicalBytes,
-		CompareKind:    adjudication.RuleCompareMethodSpecific,
-		Reference:      ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true, DefaultTag: "latest"},
-		Pending:        PendingSpec{Mode: PendingObserve, Pos: 1},
+		Method:           MethodCreateAccessList,
+		Workload:         adjudication.WorkloadDynamic,
+		Resolver:         ResolverStrict,
+		ProcessCanonical: processAccessListCanonical,
+		Normalize:        normalizeAccessList,
+		KeySource:        adjudication.RuleKeyCanonicalBytes,
+		CompareKind:      adjudication.RuleCompareMethodSpecific,
+		Reference:        ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true, DefaultTag: "latest"},
+		Pending:          PendingSpec{Mode: PendingObserve, Pos: 1},
 	}
 }
 
@@ -47,17 +46,32 @@ func normalizeAccessList(value json.RawMessage) (string, error) {
 }
 
 func processAccessList(view jsonsafe.Value) (adjudication.ProcessedValue, error) {
-	projected, err := response.ProjectResult(MethodCreateAccessList, view)
-	if err != nil {
-		return adjudication.ProcessedValue{}, fmt.Errorf("%w: accessList: %w", rpc.ErrMalformedResponse, err)
-	}
-	value, err := ethapi.NewCreateAccessListResult(projected)
-	if err != nil {
-		return adjudication.ProcessedValue{}, fmt.Errorf("%w: accessList: %w", rpc.ErrMalformedResponse, err)
-	}
-	if value.AccessList == nil {
-		return adjudication.ProcessedValue{}, fmt.Errorf("%w: accessList: missing accessList", rpc.ErrMalformedResponse)
-	}
-	canonical, err := value.MarshalJSON()
+	canonical, err := canonicalAccessList(view)
 	return adjudication.ProcessedValue{Key: string(canonical), Canonical: canonical}, err
+}
+
+func canonicalAccessList(view jsonsafe.Value) (json.RawMessage, error) {
+	if err := response.ValidateResult(MethodCreateAccessList, view); err != nil {
+		return nil, fmt.Errorf("%w: accessList: %w", rpc.ErrMalformedResponse, err)
+	}
+	fields, err := response.ReadAccessListResult(view, true)
+	if err != nil {
+		return nil, fmt.Errorf("%w: accessList: %w", rpc.ErrMalformedResponse, err)
+	}
+	if fields.AccessList.Kind() == 0 {
+		return nil, fmt.Errorf("%w: accessList: missing accessList", rpc.ErrMalformedResponse)
+	}
+	canonical, err := response.CanonicalResult(MethodCreateAccessList, view)
+	if err != nil {
+		return nil, fmt.Errorf("%w: accessList: %w", rpc.ErrMalformedResponse, err)
+	}
+	return canonical, nil
+}
+
+func processAccessListCanonical(_ context.Context, _ rpc.Request, view jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	canonical, err := canonicalAccessList(view)
+	if err != nil {
+		return adjudication.CanonicalResult{}, err
+	}
+	return adjudication.NewCanonicalResultOwned(canonical, nil)
 }

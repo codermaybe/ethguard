@@ -49,7 +49,7 @@ func processReceipt(_ context.Context, req rpc.Request, value jsonsafe.Value, _ 
 	if err != nil {
 		return adjudication.CanonicalResult{}, err
 	}
-	return adjudication.NewCanonicalResult(canonical, nil)
+	return adjudication.NewCanonicalResultOwned(canonical, nil)
 }
 
 func normalizeReceiptObject(value json.RawMessage) (string, error) {

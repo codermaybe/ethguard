@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
+	"strconv"
 	"strings"
 
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/protocol"
+	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
+	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -24,11 +27,51 @@ func ValidateResponse(req rpc.Request, value json.RawMessage) error {
 
 // ValidateResponseChecked binds one already JSON-safe response to its request.
 func ValidateResponseChecked(req rpc.Request, view jsonsafe.Value) error {
-	logs, err := DecodeChecked(view)
+	if err := validateLogsChecked(view); err != nil {
+		return err
+	}
+	binding, err := responseBinding(req)
 	if err != nil {
 		return err
 	}
-	return bindValues(req, logs)
+	if binding.hash == nil && binding.from == nil && binding.to == nil {
+		return nil
+	}
+	return view.Elements(func(i int, item jsonsafe.Value) error {
+		fields, err := response.ReadLog(item, true)
+		if err != nil {
+			return err
+		}
+		return binding.checkFields(i, fields)
+	})
+}
+
+func (b logBinding) checkFields(i int, fields response.LogFields) error {
+	if b.hash != nil {
+		hash, err := codec.DecodeJSONString(fields.BlockHash.Raw())
+		if err != nil || protocol.HexToHash(hash) != *b.hash {
+			return fmt.Errorf("log %d blockHash does not match requested blockHash", i)
+		}
+		return nil
+	}
+	if b.from == nil && b.to == nil {
+		return nil
+	}
+	if fields.BlockNumber.Kind() == 0 || fields.BlockNumber.Kind() == 'n' {
+		return fmt.Errorf("log %d missing blockNumber", i)
+	}
+	number, err := codec.DecodeJSONString(fields.BlockNumber.Raw())
+	if err != nil {
+		return fmt.Errorf("log %d blockNumber is out of range", i)
+	}
+	height, err := strconv.ParseUint(number[2:], 16, 64)
+	if err != nil {
+		return fmt.Errorf("log %d blockNumber is out of range", i)
+	}
+	if b.from != nil && height < *b.from || b.to != nil && height > *b.to {
+		return fmt.Errorf("log %d blockNumber is outside requested range", i)
+	}
+	return nil
 }
 
 // ValidateRequestBinding ensures logs match the requested hash or block range.

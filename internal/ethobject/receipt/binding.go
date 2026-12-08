@@ -10,6 +10,7 @@ import (
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/protocol"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
+	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -17,11 +18,9 @@ import (
 // bytes it checked for the caller to commit. The fixed order: a JSON
 // null short-circuits after complete JSON safety and before request parsing;
 // the requested hash is parsed next so a request error keeps its class and
-// precedence over any payload verdict; checked decoding then performs the
-// complete wire validation (encoder, native protocol projection, nil and zero-hash
-// checks) and returns the already-validated canonical bytes; finally the
-// decoded receipt's transaction hash must match the request. Errors keep the
-// admission classes and wrapping.
+// precedence over any payload verdict; complete schema and receipt semantics
+// precede mined identity and request binding. Canonical bytes are written only
+// after those checks, without constructing a typed or protocol receipt tree.
 func PrepareTransaction(req rpc.Request, value json.RawMessage) (json.RawMessage, error) {
 	view, err := jsonsafe.Parse(value)
 	if err != nil {
@@ -40,12 +39,19 @@ func PrepareTransactionChecked(req rpc.Request, view jsonsafe.Value) (json.RawMe
 	if err != nil {
 		return nil, err
 	}
-	canonical, r, err := decodeWithCanonicalChecked(view)
+	fields, err := validateView(view)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)
 	}
-	if r == nil || string(r.value.TransactionHash) != want.Hex() {
+	if err := checkMinedIdentity(fields); err != nil {
+		return nil, fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)
+	}
+	if checkedString(fields.TransactionHash) != want.Hex() {
 		return nil, fmt.Errorf("%w: receipt transaction hash does not match requested hash", rpc.ErrMalformedResponse)
+	}
+	canonical, err := response.CanonicalReceipt(view)
+	if err != nil {
+		return nil, fmt.Errorf("%w: receipt: %w", rpc.ErrMalformedResponse, err)
 	}
 	return canonical, nil
 }
@@ -79,24 +85,29 @@ func PrepareBlockChecked(req rpc.Request, rows jsonsafe.Value) (json.RawMessage,
 	if err != nil {
 		return nil, err
 	}
-	encoded := make([]json.RawMessage, 0)
 	if err := rows.Elements(func(i int, row jsonsafe.Value) error {
-		canonical, r, err := decodeWithCanonicalChecked(row)
-		if err != nil || r == nil {
+		fields, err := validateView(row)
+		if err == nil {
+			err = checkMinedIdentity(fields)
+		}
+		if err != nil {
 			return fmt.Errorf("%w: receipt %d: %w", rpc.ErrMalformedResponse, i, err)
 		}
-		if hash != nil && string(r.value.BlockHash) != hash.Hex() {
+		if hash != nil && checkedString(fields.BlockHash) != hash.Hex() {
 			return fmt.Errorf("%w: receipt %d block hash does not match requested hash", rpc.ErrMalformedResponse, i)
 		}
-		if height != nil && string(r.value.BlockNumber) != "0x"+height.Text(16) {
+		if height != nil && checkedString(fields.BlockNumber) != "0x"+height.Text(16) {
 			return fmt.Errorf("%w: receipt %d block number does not match requested number", rpc.ErrMalformedResponse, i)
 		}
-		encoded = append(encoded, canonical)
 		return nil
 	}); err != nil {
 		return nil, err
 	}
-	return codec.MarshalNoEscape(encoded)
+	canonical, err := response.CanonicalResult("eth_getBlockReceipts", rows)
+	if err != nil {
+		return nil, fmt.Errorf("%w: block receipts: %w", rpc.ErrMalformedResponse, err)
+	}
+	return canonical, nil
 }
 
 func RequestedHash(req rpc.Request) (protocol.Hash, error) {

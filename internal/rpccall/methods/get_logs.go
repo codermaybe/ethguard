@@ -55,7 +55,7 @@ func processLogs(_ context.Context, req rpc.Request, value jsonsafe.Value, _ rpc
 	if err != nil {
 		return adjudication.CanonicalResult{}, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
 	}
-	return adjudication.NewCanonicalResult(canonical, nil)
+	return adjudication.NewCanonicalResultOwned(canonical, nil)
 }
 
 // This file owns the log request and method plan. The generated response shape

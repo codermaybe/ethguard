@@ -58,7 +58,7 @@ func processFeeHistory(_ context.Context, req rpc.Request, value jsonsafe.Value,
 	if err != nil {
 		return adjudication.CanonicalResult{}, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
 	}
-	return adjudication.NewCanonicalResult(canonical, nil)
+	return adjudication.NewCanonicalResultOwned(canonical, nil)
 }
 
 func validateFeeHistoryRequest(req rpc.Request) error {

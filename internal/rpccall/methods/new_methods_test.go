@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -82,7 +83,7 @@ func TestCreateAccessListPolicyAnchoringAndNormalization(t *testing.T) {
 			{Attempted: true, Source: sources[0], Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: resp1}}},
 			{Attempted: true, Source: sources[1], Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: resp2}}},
 		}
-		decision, err := plan.Resolver.Resolve(observations)
+		decision, err := resolveCanonical(t, rpc.Request{Method: MethodCreateAccessList}, adjudication.Corroboration{Floor: 2}, observations)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}

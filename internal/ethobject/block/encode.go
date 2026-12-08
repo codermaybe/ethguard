@@ -85,7 +85,7 @@ func EncodeForRequestChecked(req rpc.Request, view jsonsafe.Value, byHash bool) 
 	if err != nil {
 		return nil, malformed("block header", err)
 	}
-	value, err := prepareBlockChecked(view)
+	canonical, err := response.CanonicalBlock(view)
 	if err != nil {
 		return nil, malformed("block encode", err)
 	}
@@ -94,15 +94,15 @@ func EncodeForRequestChecked(req rpc.Request, view jsonsafe.Value, byHash bool) 
 			return nil, fmt.Errorf("%w: block hash does not match request", rpc.ErrAnchorMismatch)
 		}
 	}
-	return codec.MarshalNoEscape(value)
+	return canonical, nil
 }
 
 func encodeBodyChecked(view jsonsafe.Value) (json.RawMessage, error) {
-	value, err := prepareBlockChecked(view)
+	canonical, err := response.CanonicalBlock(view)
 	if err != nil {
 		return nil, malformed("block encode", err)
 	}
-	return codec.MarshalNoEscape(value)
+	return canonical, nil
 }
 
 func prepareBlockChecked(view jsonsafe.Value) (ethapi.Block, error) {

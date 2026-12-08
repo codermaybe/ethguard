@@ -1,13 +1,10 @@
 package receipt
 
 import (
-	"bytes"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/ethobject/log"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/protocol"
 	"github.com/codermaybe/ethguard/internal/protocol/fromrpc"
@@ -50,34 +47,29 @@ func decodeBlockValueChecked(rows jsonsafe.Value, retain bool) ([]ethapi.Receipt
 	if rows.Kind() != '[' {
 		return nil, nil, fmt.Errorf("block receipts: expected an array")
 	}
-	receipts := make([]ethapi.Receipt, 0)
-	var encoded bytes.Buffer
-	encoded.WriteByte('[')
 	if err := rows.Elements(func(i int, row jsonsafe.Value) error {
 		if row.Kind() == 'n' {
 			return fmt.Errorf("block receipts[%d]: null receipt", i)
 		}
-		model, err := prepareValue(row)
-		if err != nil {
+		if _, err := validateView(row); err != nil {
 			return fmt.Errorf("block receipts[%d]: %w", i, err)
-		}
-		canonical, err := codec.MarshalNoEscape(model)
-		if err != nil {
-			return err
-		}
-		if i > 0 {
-			encoded.WriteByte(',')
-		}
-		encoded.Write(canonical)
-		if retain {
-			receipts = append(receipts, *model)
 		}
 		return nil
 	}); err != nil {
 		return nil, nil, err
 	}
-	encoded.WriteByte(']')
-	return receipts, encoded.Bytes(), nil
+	canonical, err := response.CanonicalResult("eth_getBlockReceipts", rows)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !retain {
+		return nil, canonical, nil
+	}
+	receipts, err := ethapi.NewGetBlockReceiptsResult(canonical)
+	if err != nil {
+		return nil, nil, err
+	}
+	return *receipts, canonical, nil
 }
 
 // Encode checks one eth_getTransactionReceipt result and returns the canonical
@@ -95,11 +87,17 @@ func decodeBlockValueChecked(rows jsonsafe.Value, retain bool) ([]ethapi.Receipt
 // Log data keeps leading zeros. Array order is unchanged. JSON is compact,
 // HTML escaping is off, and field order is the encoder struct order.
 func Encode(value json.RawMessage) (json.RawMessage, error) {
-	out, err := DecodeValue(value)
+	view, err := jsonsafe.Parse(value)
 	if err != nil {
+		return nil, fmt.Errorf("receipt JSON: %w", err)
+	}
+	if view.Kind() == 'n' {
+		return json.RawMessage("null"), nil
+	}
+	if _, err := validateView(view); err != nil {
 		return nil, err
 	}
-	return codec.MarshalNoEscape(out)
+	return response.CanonicalReceipt(view)
 }
 
 // DecodeValue returns the checked official receipt without constructing the
@@ -122,83 +120,22 @@ func prepareValue(view jsonsafe.Value) (*ethapi.Receipt, error) {
 	if view.Kind() == 'n' {
 		return nil, nil
 	}
-	projected, err := response.ProjectReceipt(view)
+	if _, err := validateView(view); err != nil {
+		return nil, err
+	}
+	canonical, err := response.CanonicalReceipt(view)
 	if err != nil {
 		return nil, fmt.Errorf("receipt: %w", err)
 	}
-	out, err := ethapi.NewReceipt(projected)
+	out, err := ethapi.NewReceipt(canonical)
 	if err != nil {
 		return nil, fmt.Errorf("receipt: %w", err)
-	}
-	for i, item := range out.Logs {
-		if err := log.ValidateValue(item); err != nil {
-			return nil, fmt.Errorf("receipt logs[%d]: %w", i, err)
-		}
-	}
-	if out.Status == nil && out.Root == nil {
-		return nil, fmt.Errorf("receipt: missing status or root")
-	}
-	// The official field description defines an execution outcome, even
-	// though its machine pattern accepts a wider QUANTITY domain.
-	if out.Status != nil && *out.Status != "0x0" && *out.Status != "0x1" {
-		return nil, fmt.Errorf("receipt: status must be failure (0) or success (1)")
-	}
-	if err := checkLogBindings(out.Logs, string(out.TransactionHash), string(out.BlockHash)); err != nil {
-		return nil, err
-	}
-	if string(out.LogsBloom) != canonicalBloom(out.Logs) {
-		return nil, fmt.Errorf("receipt: logsBloom disagrees with logs")
-	}
-	if err := validateReceiptNumbers(view); err != nil {
-		return nil, err
 	}
 	return &out, nil
 }
 
-// zeroHash is the spelling a source writes when it leaves a hash out. The
-// admission check this replaces compared a log's hashes only when they were
-// non-zero, so Encode keeps that tolerance: a zero is an omission, not a
-// claim about a different transaction. Without it this step would silently
-// turn a Corroborated receipt into an encoding fault.
+// A zero log hash is an explicit omission under the receipt binding contract.
 var zeroHash = protocol.Hash{}.Hex()
-
-// checkLogBindings binds every log to the receipt that carries it. Both sides
-// are already canonical, so a mismatch is a source disagreeing with itself
-// rather than two spellings of one value.
-func checkLogBindings(logs []ethapi.Log, transactionHash, blockHash string) error {
-	for i, item := range logs {
-		if string(item.TransactionHash) != zeroHash && string(item.TransactionHash) != transactionHash {
-			return fmt.Errorf("receipt logs[%d]: transactionHash %s does not match receipt transactionHash %s", i, item.TransactionHash, transactionHash)
-		}
-		if string(*item.BlockHash) != zeroHash && string(*item.BlockHash) != blockHash {
-			return fmt.Errorf("receipt logs[%d]: blockHash %s does not match receipt blockHash %s", i, *item.BlockHash, blockHash)
-		}
-	}
-	return nil
-}
-
-// canonicalBloom builds the bloom of the logs this encoder just produced, so
-// the emitted logsBloom is checked against the value EthGuard ships rather
-// than against a second decoding of the source payload.
-func canonicalBloom(logs []ethapi.Log) string {
-	var bloom protocol.Bloom
-	var address [protocol.AddressLength]byte
-	var topic [protocol.HashLength]byte
-	for _, item := range logs {
-		// The log encoder already proved the exact widths and hex alphabet.
-		// Decode into fixed storage instead of building a second log tree.
-		_, _ = hex.Decode(address[:], []byte((*item.Address)[2:]))
-		bloom.Add(address[:])
-		for _, text := range *item.Topics {
-			_, _ = hex.Decode(topic[:], []byte(text[2:]))
-			bloom.Add(topic[:])
-		}
-	}
-	var encoded [2 + 2*len(bloom)]byte
-	copy(encoded[:2], "0x")
-	hex.Encode(encoded[2:], bloom[:])
-	return string(encoded[:])
-}
 
 // Decoded couples the consensus input with its checked RPC context. Identity,
 // presence and location belong to this object, never to protocol. The same

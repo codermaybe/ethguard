@@ -12,7 +12,7 @@ import (
 
 // Canonical methods compile a processed-only execution contract and keep
 // their standalone diagnostic normalizer. TestRegisteredSpecsDeclareOnlyReviewedProcessors below pins the
-// reviewed transaction, receipt, block and log methods in both directions: every reviewed
+// reviewed object methods in both directions: every reviewed
 // method declares a processor, and no other registered method does.
 func processingSpec(method string, mutate func(*MethodSpec)) MethodSpec {
 	spec := MethodSpec{
@@ -107,6 +107,8 @@ func TestCompilePlanCanonicalContractHasIndependentNormalize(t *testing.T) {
 
 func TestRegisteredSpecsDeclareOnlyReviewedProcessors(t *testing.T) {
 	reviewed := map[string]bool{
+		MethodCreateAccessList:                  true,
+		MethodSimulateV1:                        true,
 		MethodFeeHistory:                        true,
 		MethodGetBlockByNumber:                  true,
 		MethodGetBlockByHash:                    true,

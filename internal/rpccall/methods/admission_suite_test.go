@@ -370,6 +370,8 @@ func TestAdmissionProtectedDomainClustering(t *testing.T) {
 						req = rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(1), "latest", []float64{50}}}
 					} else if item.method == MethodGetLogs {
 						req = rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{}}}
+					} else if item.method == MethodCreateAccessList {
+						req = rpc.Request{Method: MethodCreateAccessList}
 					}
 					outcome, err = resolveCanonical(t, req, adjudication.Corroboration{Floor: 1}, obs)
 				} else {
