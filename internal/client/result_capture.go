@@ -3,7 +3,6 @@ package client
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"reflect"
 	"sync"
@@ -221,8 +220,8 @@ func cloneResultError(err error) error {
 	// mutable data and must isolate it just like a decision payload.
 	if errors.As(err, &revert) && revert != nil && directRevertError(err, revert) {
 		copyRevert := *revert
-		copyRevert.Data = append([]byte(nil), revert.Data...)
-		copyRevert.DataRaw = append(json.RawMessage(nil), revert.DataRaw...)
+		copyRevert.Data = bytes.Clone(revert.Data)
+		copyRevert.DataRaw = bytes.Clone(revert.DataRaw)
 		return &copyRevert
 	}
 	return err

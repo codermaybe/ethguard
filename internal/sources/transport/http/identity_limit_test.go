@@ -11,6 +11,7 @@ import (
 	nethttp "net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/sources/transport"
@@ -112,10 +113,33 @@ func TestChainIDBoundedInvalidLimitDoesNotSend(t *testing.T) {
 		t.Fatal("invalid identity cap sent HTTP")
 		return nil, nil
 	})
-	for _, limit := range []int64{-1, 0, jsonsafe.MaxBodyBytes + 1, math.MaxInt64} {
-		if value, err := tr.ChainIDBounded(t.Context(), limit); value != nil || err == nil {
-			t.Fatalf("limit=%d value=%v err=%v", limit, value, err)
-		}
+	for _, state := range []string{"active", "canceled", "deadline"} {
+		t.Run(state, func(t *testing.T) {
+			ctx := t.Context()
+			switch state {
+			case "canceled":
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithCancel(ctx)
+				cancel()
+			case "deadline":
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithDeadline(ctx, time.Time{})
+				defer cancel()
+			}
+			want := ctx.Err()
+			if want == nil {
+				want = rpc.ErrMemoryBudget
+			}
+			for _, limit := range []int64{-1, 0, jsonsafe.MaxBodyBytes + 1, math.MaxInt64} {
+				response := tr.CallBounded(ctx, limit, "eth_chainId")
+				if !errors.Is(response.Err(), want) || response.Exchange.Progress != rpc.ExchangeNotStarted || response.Answer.Kind != rpc.AnswerUnassessed {
+					t.Fatalf("limit=%d response=%+v err=%v want=%v", limit, response, response.Err(), want)
+				}
+				if value, err := tr.ChainIDBounded(ctx, limit); value != nil || !errors.Is(err, want) {
+					t.Fatalf("limit=%d value=%v err=%v want=%v", limit, value, err, want)
+				}
+			}
+		})
 	}
 }
 

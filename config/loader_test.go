@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -82,6 +84,49 @@ func TestRetiredRuntimePolicyFieldsAreRejected(t *testing.T) {
 	for _, field := range []string{"collect_timeout: 30s", "anchoring: {preset: finalized}", "tip_tracking: {interval: 10s}", "logger: anything", "recorder: anything"} {
 		if _, err := ParseYAML([]byte("upstreams:\n  - endpoint: https://a.example\n" + field + "\n")); err == nil {
 			t.Fatalf("accepted retired/runtime field %q", field)
+		}
+	}
+}
+
+func TestYAMLRejectsTrailingDocuments(t *testing.T) {
+	const document = "max_memory_bytes: 1024\nchain_id: 7\nupstreams:\n  - endpoint: https://node.example\n"
+	for _, entry := range []string{"ParseYAML", "LoadFile"} {
+		for _, tc := range []struct {
+			name, suffix string
+			valid        bool
+		}{
+			{"single", "", true},
+			{"trailing-comment", "\n# no second configuration\n", true},
+			{"document-end", "...\n# no second configuration\n", true},
+			{"second-config", "---\nmax_memory_bytes: 4096\nupstreams:\n  - endpoint: https://other.example\n", false},
+			{"unknown-second-field", "---\nunknown_security_knob: true\n", false},
+			{"empty-second", "---\n", false},
+			{"null-second", "---\nnull\n", false},
+			{"malformed-second", "---\n[\n", false},
+		} {
+			t.Run(entry+"/"+tc.name, func(t *testing.T) {
+				data := []byte(document + tc.suffix)
+				var cfg Config
+				var err error
+				if entry == "LoadFile" {
+					path := filepath.Join(t.TempDir(), "config.yaml")
+					if err := os.WriteFile(path, data, 0o600); err != nil {
+						t.Fatal(err)
+					}
+					cfg, err = LoadFile(path)
+				} else {
+					cfg, err = ParseYAML(data)
+				}
+				if tc.valid {
+					if err != nil || cfg.MaxMemoryBytes != 1024 || cfg.ChainID != 7 || len(cfg.Upstreams) != 1 || cfg.Upstreams[0].Endpoint != "https://node.example" {
+						t.Fatalf("single configuration changed: cfg=%+v err=%v", cfg, err)
+					}
+					return
+				}
+				if err == nil || !strings.HasPrefix(err.Error(), "config: parse yaml:") || cfg.MaxMemoryBytes != 0 || cfg.ChainID != 0 || cfg.Upstreams != nil {
+					t.Fatalf("trailing document was not rejected atomically: cfg=%+v err=%v", cfg, err)
+				}
+			})
 		}
 	}
 }

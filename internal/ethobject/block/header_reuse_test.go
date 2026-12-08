@@ -2,6 +2,7 @@ package block
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
@@ -62,7 +63,69 @@ func TestHashOnlyRequestRequiresCompleteBlock(t *testing.T) {
 	}
 	fields["transactions"] = json.RawMessage(`false`)
 	req.Params[0] = "0x" + strings.Repeat("ff", 32)
-	if _, err := EncodeForRequest(req, marshalBlockBenchmarkValue(t, fields), true); !errors.Is(err, rpc.ErrAnchorMismatch) {
-		t.Fatalf("binding displaced: %v", err)
+	if _, err := EncodeForRequest(req, marshalBlockBenchmarkValue(t, fields), true); !errors.Is(err, rpc.ErrMalformedResponse) || errors.Is(err, rpc.ErrAnchorMismatch) {
+		t.Fatalf("request binding overtook complete block shape: %v", err)
+	}
+}
+
+func TestBlockRequestShapePrecedesHashBinding(t *testing.T) {
+	raw, req := completeBenchmarkBlock(t, 0)
+	var original map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &original); err != nil {
+		t.Fatal(err)
+	}
+	for _, fullTx := range []bool{false, true} {
+		name := "hash-only"
+		if fullTx {
+			name = "full"
+		}
+		t.Run(name, func(t *testing.T) {
+			request := req
+			request.Params = []any{"0x" + strings.Repeat("ff", 32), fullTx}
+			for _, fault := range []string{"size", "transactions", "uncles", "header", "binding"} {
+				t.Run(fault, func(t *testing.T) {
+					fields := make(map[string]json.RawMessage, len(original))
+					for key, value := range original {
+						fields[key] = value
+					}
+					switch fault {
+					case "size", "transactions", "uncles":
+						delete(fields, fault)
+					case "header":
+						fields["hash"] = json.RawMessage(`"0x` + strings.Repeat("00", 32) + `"`)
+						delete(fields, "size")
+					}
+					input := marshalBlockBenchmarkValue(t, fields)
+					var err error
+					calls := 0
+					if fullTx {
+						_, err = AdmitBlock(t.Context(), request, input, true, func(context.Context, string, []any) (json.RawMessage, error) {
+							calls++
+							return nil, nil
+						})
+					} else {
+						_, err = EncodeForRequest(request, input, true)
+					}
+					if fault == "binding" && !fullTx {
+						if !errors.Is(err, rpc.ErrAnchorMismatch) {
+							t.Fatalf("valid shape lost binding failure: %v", err)
+						}
+						return
+					}
+					if !errors.Is(err, rpc.ErrMalformedResponse) || errors.Is(err, rpc.ErrAnchorMismatch) {
+						t.Fatalf("wrong failure class: %v", err)
+					}
+					want := "missing required field " + fault
+					if fault == "header" {
+						want = "block header"
+					} else if fault == "binding" {
+						want = "block hash does not match requested hash"
+					}
+					if !strings.Contains(err.Error(), want) || calls != 0 {
+						t.Fatalf("wrong failure stage or dependency dispatch: %v, calls=%d", err, calls)
+					}
+				})
+			}
+		})
 	}
 }

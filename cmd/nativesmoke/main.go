@@ -23,11 +23,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"runtime/debug"
@@ -193,12 +195,12 @@ func smokeAdapter(rawURL, adapter string, timeout time.Duration) *adapterReport 
 			res.ErrClass = "jsonrpc_error"
 			code := pe.ErrorCode()
 			res.ErrCode = &code
-			res.ErrMsg = truncate(pe.Error(), 240)
+			res.ErrMsg = redactError(rawURL, pe)
 			var presence rpc.ErrorDataPresence
 			if errors.As(err, &presence) {
 				if d, ok := presence.ErrorDataJSON(); ok {
 					res.DataPresent = true
-					res.DataRaw = truncate(string(d), 240)
+					res.DataRaw = redactErrorData(rawURL, d)
 				}
 			}
 			return
@@ -393,4 +395,47 @@ func redactError(rawURL string, err error) string {
 	}
 	message := strings.ReplaceAll(err.Error(), rawURL, redactProviderURL(rawURL))
 	return truncate(message, 240)
+}
+
+// Error data retains JSON spelling. Decode string tokens before matching the
+// endpoint, while preserving every other byte (including exact JSON numbers).
+func redactErrorData(rawURL string, raw json.RawMessage) string {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	replacement := redactProviderURL(rawURL)
+	var out []byte
+	copied := 0
+	for {
+		before := int(decoder.InputOffset())
+		token, err := decoder.Token()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return `"[invalid error data]"`
+		}
+		value, ok := token.(string)
+		if !ok {
+			continue
+		}
+		redacted := strings.ReplaceAll(value, rawURL, replacement)
+		if redacted == value {
+			continue
+		}
+		end := int(decoder.InputOffset())
+		// Between token offsets, only separators/space precede this quote.
+		start := before + bytes.IndexByte(raw[before:end], '"')
+		encoded, err := json.Marshal(redacted)
+		if err != nil {
+			return `"[invalid error data]"`
+		}
+		out = append(out, raw[copied:start]...)
+		out = append(out, encoded...)
+		copied = end
+	}
+	if copied == 0 {
+		return truncate(string(raw), 240)
+	}
+	out = append(out, raw[copied:]...)
+	return truncate(string(out), 240)
 }

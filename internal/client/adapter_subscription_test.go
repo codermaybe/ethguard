@@ -35,8 +35,11 @@ func adapterSubscriptionClient(t *testing.T, change func(*runtime.CallMemoryPoli
 	policy := nativeMemoryPolicy(1)
 	policy.CapacityBytes, policy.BaselineBytes, policy.MaxResidents = 8<<30, 1<<20, 8
 	policy.MaxCalls, policy.ProcessingSlots = 1, 1
-	policy.Small.Limits.ResponseLimit = 512
-	policy.Small.Limits.MaxRetainedResponseBytes = 4096
+	plan, err := runtime.DefaultMemoryPlan(runtime.MemoryTopology{Members: 1, DuplexMembers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy.Small.Limits = plan.Policy.Small.Limits
 	policy.Duplex = runtime.DuplexMemoryPolicy{ReadLimit: 2 << 20, MessageTimeout: time.Second, PendingMessages: 8, PendingBytes: 2 << 20, ResidentBytes: 16 << 20}
 	if change != nil {
 		change(policy)

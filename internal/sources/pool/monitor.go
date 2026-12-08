@@ -103,20 +103,27 @@ func (m *monitor) observeSuccess(rtt time.Duration) {
 }
 
 func (m *monitor) observeFailure(err error) {
+	rateLimited, serverError := isRateLimitError(err), isProtocolServerError(err)
+	m.observeClassifiedFailure(err, rateLimited, serverError)
+}
+
+// observeClassifiedFailure commits only facts: error capabilities may run
+// caller code and must be inspected before either the source or monitor lock.
+func (m *monitor) observeClassifiedFailure(err error, rateLimited, serverError bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	m.failures++
 	m.consecutiveFailures++
-	if isRateLimitError(err) {
+	if rateLimited {
 		m.rateLimited++
 	}
-	if isProtocolServerError(err) {
+	if serverError {
 		m.protocolServerErrors++
 	}
 	m.lastFailure = time.Now()
 	m.lastError = err
-	m.adaptFailureLocked(err)
+	m.adaptFailureLocked(rateLimited)
 }
 
 // acquireRequest reserves one source-level scheduling slot. A caller that
@@ -198,11 +205,11 @@ func (m *monitor) adaptSuccessLocked() {
 	m.signalScheduleLocked()
 }
 
-func (m *monitor) adaptFailureLocked(err error) {
+func (m *monitor) adaptFailureLocked(rateLimited bool) {
 	if m.schedulePace <= 0 {
 		m.schedulePace = initialRequestPace
 	}
-	if isRateLimitError(err) {
+	if rateLimited {
 		m.schedulePace *= 2
 	} else {
 		m.schedulePace = m.schedulePace * 3 / 2

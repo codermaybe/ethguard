@@ -62,7 +62,7 @@ func DecodeCallResult(raw json.RawMessage) ([]byte, *Revert, error) {
 	}
 	out, err := decodeCallData(raw)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: decode call result: %v", rpc.ErrMalformedResponse, err)
+		return nil, nil, fmt.Errorf("%w: decode call result: %w", rpc.ErrMalformedResponse, err)
 	}
 	return out, nil, nil
 }
@@ -122,7 +122,7 @@ func projectCallRevert(message string, raw json.RawMessage) *Revert {
 }
 
 func decodeCallData(raw json.RawMessage) ([]byte, error) {
-	value, err := ethapi.NewData(raw)
+	value, err := ethapi.NewCallResult(raw)
 	if err != nil {
 		return nil, err
 	}

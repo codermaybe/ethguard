@@ -3,7 +3,9 @@ package pool
 import (
 	"errors"
 	"math"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -136,5 +138,96 @@ func TestMonitorCountsRateLimitsDistinctly(t *testing.T) {
 	}
 	if snap.ConsecutiveFailures != 0 {
 		t.Fatalf("success must reset the circuit regardless of throttle history")
+	}
+}
+
+type monitorErrorHook struct{ hook func() }
+
+func (e monitorErrorHook) Error() string {
+	e.hook()
+	return "upstream unavailable"
+}
+
+type monitorAsHook struct{ hook func() }
+
+func (monitorAsHook) Error() string { return "upstream unavailable" }
+func (e monitorAsHook) As(any) bool {
+	e.hook()
+	return false
+}
+
+type monitorRateLimitHook struct{ hook func() }
+
+func (monitorRateLimitHook) Error() string { return "upstream unavailable" }
+func (e monitorRateLimitHook) IsRateLimit() bool {
+	e.hook()
+	return true
+}
+
+type monitorProtocolHook struct{ hook func() }
+
+func (monitorProtocolHook) Error() string { return "upstream unavailable" }
+func (e monitorProtocolHook) ErrorCode() int {
+	e.hook()
+	return -32603
+}
+
+func TestFailureErrorHooksAllowHealthDuringConcurrentClose(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		newError    func(func()) error
+		rateLimited uint64
+		serverError uint64
+	}{
+		{name: "Error", newError: func(hook func()) error { return &monitorErrorHook{hook} }},
+		{name: "As", newError: func(hook func()) error { return &monitorAsHook{hook} }},
+		{name: "IsRateLimit", newError: func(hook func()) error { return &monitorRateLimitHook{hook} }, rateLimited: 1},
+		{name: "ErrorCode", newError: func(hook func()) error { return &monitorProtocolHook{hook} }, serverError: 1},
+	} {
+		for _, closePool := range []bool{false, true} {
+			name := tc.name + "/health"
+			if closePool {
+				name = tc.name + "/close"
+			}
+			t.Run(name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					p, err := NewWithMembers(0, []Member{{Name: "one", URL: "https://one.invalid"}})
+					if err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(p.Close)
+					source := p.Sources()[0]
+					entered, resume := make(chan struct{}), make(chan struct{})
+					pause := sync.OnceFunc(func() { close(entered); <-resume })
+					failure := tc.newError(func() {
+						_ = source.Health()
+						if closePool {
+							pause()
+						}
+					})
+					done := make(chan struct{})
+					go func() {
+						source.recordFailedCall(failure)
+						close(done)
+					}()
+					if closePool {
+						<-entered
+						p.Close()
+						close(resume)
+					}
+					<-done
+					health := source.Health()
+					if closePool {
+						if health.Failures != 0 || health.Successes != 0 {
+							t.Fatalf("failure published after callback closed source: %+v", health)
+						}
+						return
+					}
+					if health.Failures != 1 || health.ConsecutiveFailures != 1 || health.Successes != 0 || health.RateLimited != tc.rateLimited || health.ProtocolServerErrors != tc.serverError || !errors.Is(health.LastError, failure) {
+						t.Fatalf("reentrant error changed failure facts: %+v", health)
+					}
+				})
+			})
+		}
 	}
 }

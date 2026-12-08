@@ -2,7 +2,9 @@ package config
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -44,7 +46,7 @@ func FromEndpoints(urls ...string) (Config, error) {
 	return Normalize(cfg)
 }
 
-// ParseYAML unmarshals YAML bytes into Config and runs basic validation.
+// ParseYAML decodes exactly one YAML document and runs basic validation.
 // Unknown fields are rejected: silently ignoring a misspelled security
 // knob (decision 0004) is worse than failing fast at startup.
 func ParseYAML(data []byte) (Config, error) {
@@ -56,6 +58,13 @@ func ParseYAML(data []byte) (Config, error) {
 	dec.KnownFields(true)
 	if err := dec.Decode(&cfg); err != nil {
 		return Config{}, fmt.Errorf("config: parse yaml: %w", err)
+	}
+	var extra yaml.Node
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		if err != nil {
+			return Config{}, fmt.Errorf("config: parse yaml: %w", err)
+		}
+		return Config{}, fmt.Errorf("config: parse yaml: expected a single document")
 	}
 	// String fields alone cannot distinguish an omitted id from an explicit
 	// empty/null id. Preserve that YAML distinction only while loading; the

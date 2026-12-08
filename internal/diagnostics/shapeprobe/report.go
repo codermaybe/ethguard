@@ -295,9 +295,9 @@ func observe(record rpcsample.Record, sum string) (observation, error) {
 	if record.Method == ClientVersionMethod {
 		return obs, nil
 	}
-	if len(record.Errors) > 0 && record.Response.Body == "" {
+	if len(record.Errors) > 0 || record.Response.Truncated || record.Response.HTTPStatus < 200 || record.Response.HTTPStatus >= 300 {
 		obs.rejected = true
-		obs.normErr = "没有响应体"
+		obs.normErr = "采集失败，响应不参与比较或字段分类"
 		return obs, nil
 	}
 	result, ok, err := resultOf(record.Response.Body)
@@ -331,9 +331,7 @@ func resultOf(body string) (json.RawMessage, bool, error) {
 		return nil, false, nil
 	}
 	var fields map[string]json.RawMessage
-	dec := json.NewDecoder(bytes.NewReader([]byte(body)))
-	dec.UseNumber()
-	if err := dec.Decode(&fields); err != nil {
+	if err := json.Unmarshal([]byte(body), &fields); err != nil {
 		return nil, false, fmt.Errorf("响应不是 JSON 对象: %w", err)
 	}
 	if errBody, ok := fields["error"]; ok && len(bytes.TrimSpace(errBody)) > 0 && string(bytes.TrimSpace(errBody)) != "null" {

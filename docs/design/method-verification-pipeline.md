@@ -221,6 +221,8 @@ fork 是独立在线专项，需固定远端 chain、height 与 hash、版本、
 
 包级直接测试清单由 `go test ./internal/verification -run '^TestPackageTestInventoryInterlock$' -count=1` 与 Go 包库存双向核对。比如 `cmd/specbundle` 的行为测试在 `rpcschema/builder`，协议生成器的语义回归在 Python 套件。
 
+`nativesmoke` 对协议错误 message 及保留的 `error.data` 中完整 provider URL 应用其既有 URL 脱敏；JSON data 的字符串 token 先解码再匹配 URL，覆盖合法 JSON 转义，其他原始字节（含精确数值）保持不变，完成脱敏后才截断诊断预览。错误 code、data presence 和诊断分类保持不变；截断预览不承诺仍为完整 JSON。此文本处理不证明 provider 已兼容，也不替代原始采集的来源审计。
+
 工具与证据消费核心运行时，核心不得反向导入工具、verification 或 testkit。cmd 是 binary；内部诊断实现与活动 fixture 归 internal/diagnostics，architecture interlock 禁止核心生产包导入整个目录树，未来新增子包也受约束。
 
 活动样本存放 internal/diagnostics/rpcsample/testdata、internal/diagnostics/livecanary/testdata；被测试引用就有归属。docs/samples 是有日期和采集说明的归档，独立原始证明价值不因无测试引用而消失。真实失败记录也不能被合成替代。原始输出入树须有活动测试或归档归属；仓库外产物可记录定位与摘要，不能冒充可下载 attestation。

@@ -30,7 +30,6 @@ var zeroDirectTestAllowlist = map[string]string{
 	"github.com/codermaybe/ethguard/cmd/specdiff":                                 "spec utility; output compared against pinned VERSION",
 	"github.com/codermaybe/ethguard/examples/basic":                               "README runnable demo",
 	"github.com/codermaybe/ethguard/examples/subscription":                        "README runnable subscription demo",
-	"github.com/codermaybe/ethguard/internal/protocol/fromrpc":                    "explicit algorithm bridge; validated by ethobject header, transaction, block and receipt tests",
 	"github.com/codermaybe/ethguard/examples/migration":                           "README runnable demo",
 	"github.com/codermaybe/ethguard/internal/rpcschema/spec":                      "data-only embed accessor; validated by rpcschema/builder and rpcschema/conformance",
 	"github.com/codermaybe/ethguard/internal/verification/testkit/coverage":       "table coverage; enforced by the methods inventory interlock",

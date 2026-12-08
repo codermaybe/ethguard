@@ -11,9 +11,9 @@ import (
 // head height read.
 const MethodBlockNumber = "eth_blockNumber"
 
-// blockNumberSpec is the method's compiled contract: quantity sampling over
-// the median resolver; the median resolver pins its comparison-key class
-// internally. No whole-key compatibility correction applies to this method.
+// blockNumberSpec projects the height of the established latest reference,
+// without a second business fan-out or median sampling of unbound tip heights.
+// Its strict quantity resolver also supports standalone plan consumers.
 func blockNumberSpec() MethodSpec {
 	return MethodSpec{
 		Method:    MethodBlockNumber,

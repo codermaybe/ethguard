@@ -61,6 +61,12 @@ func LoadBatch(dir string) (Index, []Record, error) {
 		if record.RequestID != entry.RequestID || record.Source.ID != entry.SourceID || record.Method != entry.Method {
 			return Index{}, nil, fmt.Errorf("rpcsample replay: %s identity does not match the index", entry.File)
 		}
+		var wire struct {
+			Method string `json:"method"`
+		}
+		if err := json.Unmarshal([]byte(record.Request), &wire); err != nil || wire.Method != record.Method {
+			return Index{}, nil, fmt.Errorf("rpcsample replay: %s wire method does not match record method %s", entry.File, record.Method)
+		}
 		records = append(records, record)
 	}
 	return index, records, nil

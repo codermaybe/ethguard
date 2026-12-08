@@ -263,3 +263,58 @@ func callErrorRecord(scenario, errorBody string) captureRecord {
 		DataRaw:       data,
 	}
 }
+
+func TestCaptureRedactsCloseReasons(t *testing.T) {
+	const secret = "close-token-12345"
+	for _, stage := range []string{"response", "follow-up"} {
+		t.Run(stage, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				conn, err := wstest.Upgrade(t, w, r)
+				if err != nil {
+					return
+				}
+				defer conn.Close() //nolint:errcheck // Each scripted close owns the observed error; this only releases the peer.
+				if _, err := conn.ReadMessage(); err != nil {
+					return
+				}
+				if stage == "follow-up" {
+					if err := conn.WriteText([]byte(`{"jsonrpc":"2.0","id":1,"result":"0x1"}`)); err != nil {
+						return
+					}
+					if _, err := conn.ReadMessage(); err != nil {
+						return
+					}
+				}
+				if err := conn.WriteClose(context.Background(), 1008, "credential "+secret); err != nil {
+					t.Errorf("write close: %v", err)
+				}
+			}))
+			defer server.Close()
+			endpoint := "ws" + strings.TrimPrefix(server.URL, "http") + "?token=" + secret
+			dir := t.TempDir()
+			cfg := captureConfig{Timeout: time.Second, ChainID: 1, ProviderClass: "local-test"}
+			if err := capture(context.Background(), []string{endpoint}, dir, cfg); err != nil {
+				t.Fatal(err)
+			}
+			_, records, err := loadCapture(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(records) != len(scenarios) {
+				t.Fatalf("missing close observations: %d", len(records))
+			}
+			for _, record := range records {
+				code, text := record.CloseCode, record.CloseText
+				if stage == "follow-up" {
+					if record.FollowUp == nil {
+						t.Fatalf("missing follow-up close: %+v", record)
+					}
+					code, text = record.FollowUp.CloseCode, record.FollowUp.CloseText
+				}
+				if code != 1008 || strings.Contains(text, secret) || !strings.Contains(text, "[REDACTED]") {
+					t.Fatalf("close observation = %d %q", code, text)
+				}
+			}
+		})
+	}
+}

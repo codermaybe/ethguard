@@ -1,9 +1,13 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/codermaybe/ethguard/internal/sources/transport/jsonrpc/rpcwire"
@@ -148,5 +152,135 @@ func TestRedactErrorRemovesProviderURL(t *testing.T) {
 	}
 	if !strings.Contains(got, "example.invalid") {
 		t.Fatalf("redactError removed provider identity: %q", got)
+	}
+}
+
+func TestSmokeAdapterRedactsProtocolErrorEndpoint(t *testing.T) {
+	var endpoint string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			ID json.RawMessage `json:"id"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Errorf("decode request: %v", err)
+			return
+		}
+		response := struct {
+			JSONRPC string          `json:"jsonrpc"`
+			ID      json.RawMessage `json:"id"`
+			Error   struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+				Data    string `json:"data"`
+			} `json:"error"`
+		}{JSONRPC: "2.0", ID: request.ID}
+		response.Error.Code = -32603
+		response.Error.Message = "request to " + endpoint + " rejected"
+		response.Error.Data = endpoint
+		if err := json.NewEncoder(w).Encode(response); err != nil {
+			t.Errorf("write response: %v", err)
+		}
+	}))
+	defer server.Close()
+	endpoint = server.URL + "/private-token?api_key=endpoint-credential"
+	for _, adapter := range []string{"native", "geth"} {
+		t.Run(adapter, func(t *testing.T) {
+			report := smokeAdapter(endpoint, adapter, time.Second)
+			if report.DialErr != "" || len(report.Calls) != 4 {
+				t.Fatalf("missing protocol observations: %+v", report)
+			}
+			for _, call := range report.Calls {
+				if call.OK || call.ErrClass != "jsonrpc_error" {
+					t.Fatalf("lost protocol error: %+v", call)
+				}
+				if adapter == "native" && !call.DataPresent {
+					t.Fatalf("lost native protocol error data: %+v", call)
+				}
+				texts := []string{call.ErrMsg}
+				if call.DataPresent {
+					texts = append(texts, call.DataRaw)
+				}
+				for _, text := range texts {
+					if strings.Contains(text, "private-token") || strings.Contains(text, "endpoint-credential") {
+						t.Fatalf("protocol observation leaked endpoint: %s", text)
+					}
+					if !strings.Contains(text, "127.0.0.1") {
+						t.Fatalf("protocol observation lost provider identity: %s", text)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestSmokeAdapterRedactsEscapedProtocolErrorData(t *testing.T) {
+	for _, form := range []string{"standard", "slashes", "unicode", "nested", "object-key"} {
+		t.Run(form, func(t *testing.T) {
+			var endpoint string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var request struct {
+					ID json.RawMessage `json:"id"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+					t.Errorf("decode request: %v", err)
+					return
+				}
+				encoded, err := json.Marshal(endpoint)
+				if err != nil {
+					t.Errorf("encode endpoint: %v", err)
+					return
+				}
+				data := string(encoded)
+				switch form {
+				case "slashes":
+					data = strings.ReplaceAll(data, "/", `\/`)
+				case "unicode":
+					data = strings.ReplaceAll(data, "http", `\u0068ttp`)
+				case "nested":
+					data = `[{"endpoint":` + data + `},9007199254740993,true,null]`
+				case "object-key":
+					data = `{` + data + `:"keep","count":9007199254740993}`
+				}
+				response := struct {
+					JSONRPC string          `json:"jsonrpc"`
+					ID      json.RawMessage `json:"id"`
+					Error   struct {
+						Code    int             `json:"code"`
+						Message string          `json:"message"`
+						Data    json.RawMessage `json:"data"`
+					} `json:"error"`
+				}{JSONRPC: "2.0", ID: request.ID}
+				response.Error.Code = -32603
+				response.Error.Message = "request to " + endpoint + " rejected"
+				response.Error.Data = json.RawMessage(data)
+				if err := json.NewEncoder(w).Encode(response); err != nil {
+					t.Errorf("write response: %v", err)
+				}
+			}))
+			defer server.Close()
+			endpoint = server.URL + "/private-token?api_key=endpoint-credential&region=test"
+			report := smokeAdapter(endpoint, "native", time.Second)
+			if report.DialErr != "" || len(report.Calls) != 4 {
+				t.Fatalf("missing protocol observations: %+v", report)
+			}
+			for _, call := range report.Calls {
+				if call.OK || call.ErrClass != "jsonrpc_error" || call.ErrCode == nil || *call.ErrCode != -32603 || !call.DataPresent {
+					t.Fatalf("lost protocol error facts: %+v", call)
+				}
+				encoded, err := json.Marshal(call)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(string(encoded), "private-token") || strings.Contains(string(encoded), "endpoint-credential") {
+					t.Fatalf("saved protocol observation leaked endpoint: %s", encoded)
+				}
+				if !json.Valid([]byte(call.DataRaw)) || !strings.Contains(call.DataRaw, "127.0.0.1") {
+					t.Fatalf("lost JSON data or provider identity: %s", call.DataRaw)
+				}
+				if (form == "nested" || form == "object-key") && !strings.Contains(call.DataRaw, "9007199254740993") {
+					t.Fatalf("redaction changed a non-sensitive integer: %s", call.DataRaw)
+				}
+			}
+		})
 	}
 }

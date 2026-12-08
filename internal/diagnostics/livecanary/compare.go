@@ -139,7 +139,7 @@ func CompareReports(manifestBytes, originalBytes, recheckBytes []byte) (Comparis
 	add(nil, "state_reasons", reasonSignature(original.StateReasons), reasonSignature(recheck.StateReasons),
 		classifyReasonDiff(original.StateReasons, recheck.StateReasons))
 	compareSourceHealth(&report, original.SourceHealth, recheck.SourceHealth)
-	compareSteps(manifest, original.Steps, recheck.Steps, add, stepID)
+	compareSteps(&report, manifest, original.Steps, recheck.Steps, add, stepID)
 
 	hasCode, hasRegistry, hasProvider := false, false, false
 	for _, diff := range report.Differences {
@@ -169,7 +169,7 @@ func CompareReports(manifestBytes, originalBytes, recheckBytes []byte) (Comparis
 	return report, nil
 }
 
-func compareSteps(manifest *Manifest, original, recheck []StepReport, add func(*string, string, string, string, string), stepID func(StepReport) *string) {
+func compareSteps(report *ComparisonReport, manifest *Manifest, original, recheck []StepReport, add func(*string, string, string, string, string), stepID func(StepReport) *string) {
 	if len(original) != len(recheck) {
 		add(nil, "steps.length", strconv.Itoa(len(original)), strconv.Itoa(len(recheck)), DiffCodeMismatch)
 	}
@@ -190,7 +190,7 @@ func compareSteps(manifest *Manifest, original, recheck []StepReport, add func(*
 		add(id, "logical_request.method", left.LogicalRequest.Method, right.LogicalRequest.Method, DiffCodeMismatch)
 		add(id, "logical_request.params", jsonText(left.LogicalRequest.Params), jsonText(right.LogicalRequest.Params), requestParamsDifferenceClass(manifest, left.ID))
 		comparePrepared(manifest, left, right, id, add)
-		compareInvariants(id, left.Invariants, right.Invariants, add)
+		compareInvariants(report, id, left.Invariants, right.Invariants, add)
 		compareDecision(id, left.Decision, right.Decision, add)
 		compareReference(manifest, left, right, id, add)
 		compareTyped(id, left.Typed, right.Typed, add)
@@ -242,7 +242,7 @@ func containsRunReferencePlaceholder(value any) bool {
 	return false
 }
 
-func compareInvariants(id *string, a, b InvariantReport, add func(*string, string, string, string, string)) {
+func compareInvariants(report *ComparisonReport, id *string, a, b InvariantReport, add func(*string, string, string, string, string)) {
 	fields := []struct {
 		name  string
 		value func(InvariantReport) *bool
@@ -261,6 +261,15 @@ func compareInvariants(id *string, a, b InvariantReport, add func(*string, strin
 	for _, field := range fields {
 		left, right := field.value(a), field.value(b)
 		if left == nil && right == nil {
+			continue
+		}
+		// Reproducing a broken code invariant is not repeatability. Unlike
+		// ordinary differences, an equal false assertion must be retained.
+		if left != nil && right != nil && !*left && !*right && field.class == DiffCodeMismatch {
+			report.Differences = append(report.Differences, ComparisonDifference{
+				StepID: id, Field: "invariants." + field.name,
+				Original: "false", Recheck: "false", Classification: field.class,
+			})
 			continue
 		}
 		if left == nil || right == nil || *left != *right || !*left {

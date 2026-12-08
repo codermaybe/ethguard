@@ -310,8 +310,10 @@ func TestCallMemoryReservationIsRequiredAndSingleUse(t *testing.T) {
 			}
 		})
 	}
-	if _, err := scope.CheckInput(methods.MethodChainID, []any{1}); !errors.Is(err, rpc.ErrInvalidRequest) || scope.checked {
-		t.Fatalf("invalid chain ID parameters passed input validation: %v", err)
+	// Borrowed preflight checks structural bounds; method semantics run only
+	// after the request has become owned JSON during preparation.
+	if _, err := scope.CheckInput(methods.MethodChainID, make([]any, policy.Small.Limits.Request.MaxItems+1)); !errors.Is(err, rpc.ErrMemoryBudget) || scope.checked {
+		t.Fatalf("oversized parameters passed structural input validation: %v", err)
 	}
 	if _, err := scope.CheckInput(methods.MethodChainID, nil); err != nil {
 		t.Fatal(err)

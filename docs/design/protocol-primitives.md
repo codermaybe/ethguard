@@ -11,7 +11,7 @@
 | RLP `EncodeBytes/Uint64/Big/List`、`Parse`；`internal/protocol/rlp` | 仓库内 Go 字节／列表实现，仅依赖标准库；固定 ethereum-rlp 0.1.6 与 ethereum/tests 提供语义参考和独立向量 | 本项目实现按仓库许可证；参考来源许可证见 SOURCE |
 | 有序 MPT `OrderedRoot`；`internal/protocol/trie.go` | 保留现有有限手写 root 实现，参考 EELS `b4520550591e1fdac0d18424f10c7d34e9cb3887`；通过本地 RLP 与 Keccak 接口依赖上、下两项 | 官方参考 CC0-1.0；本项目实现按仓库许可证 |
 | Bloom `Add/Lookup`；`internal/protocol/bloom.go` | 保留显式短实现，Add/Lookup 共用 `bloomPositions`；参考同一 EELS 的 prague/bloom.py，依赖 Keccak | 官方参考 CC0-1.0；不是自动翻译产物 |
-| Keccak `Keccak(parts...)`；`internal/protocol/crypto.go` | `golang.org/x/crypto/sha3 v0.57.0`，commit `3f62bf119e84c6e35e8518a2958089ade622d1a3`；闭包另含 `golang.org/x/sys/cpu v0.48.0` | BSD-3-Clause |
+| Keccak `Keccak(parts...)`；`internal/protocol/crypto.go` | `golang.org/x/crypto/sha3 v0.59.0`；闭包另含 `golang.org/x/sys/cpu v0.50.0`，当前模块版本与校验和以 `go.mod`／`go.sum` 为准 | BSD-3-Clause |
 | 签名恢复 `RecoverSender`；`internal/protocol/crypto.go` | `decred/dcrd/dcrec/secp256k1/v4 v4.0.1`，commit `1eff7272fddf441a1c722617337a8c44f9cec634`；仅该模块根包与 `/ecdsa` | ISC |
 
 原生闭包以架构测试和 CI 的 `go list -deps` 为准；RLP 不使用反射结构体编解码、不暴露 geth 类型。仓库实现承担长度前缀、canonicality、全树检查、所有权、深度与整数宽度政策。历史 geth 运行库许可证副本保留在 `internal/protocol/testdata/runtime-licenses`，其存在不表示当前原生依赖。

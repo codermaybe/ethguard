@@ -201,7 +201,7 @@ func (c Collector) Collect(ctx context.Context, p Plan, outDir string) (Index, e
 			if err := ensureBytesContainNoSecrets(rel, encoded, redactor.scan); err != nil {
 				return Index{}, err
 			}
-			if err := writeFile(filepath.Join(outDir, filepath.FromSlash(rel)), encoded); err != nil {
+			if err := writeFile(filepath.Join(outDir, filepath.FromSlash(rel)), encoded, false); err != nil {
 				return Index{}, err
 			}
 			sum := sha256.Sum256(encoded)
@@ -220,7 +220,7 @@ func (c Collector) Collect(ctx context.Context, p Plan, outDir string) (Index, e
 	if err := ensureBytesContainNoSecrets("index.json", encoded, redactor.scan); err != nil {
 		return Index{}, err
 	}
-	if err := writeFile(filepath.Join(outDir, "index.json"), append(encoded, '\n')); err != nil {
+	if err := writeFile(filepath.Join(outDir, "index.json"), append(encoded, '\n'), false); err != nil {
 		return Index{}, err
 	}
 	if err := ensureNoSecrets(outDir, redactor.scan); err != nil {
@@ -457,7 +457,7 @@ func ensureNoSecrets(dir string, secrets []string) error {
 	})
 }
 
-func writeFile(path string, data []byte) (resultErr error) {
+func writeFile(path string, data []byte, replace bool) (resultErr error) {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
 	if err != nil {
@@ -482,5 +482,13 @@ func writeFile(path string, data []byte) (resultErr error) {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmpPath, path)
+	if replace {
+		return os.Rename(tmpPath, path)
+	}
+	// Publish a complete file without replacing an earlier observation, even
+	// when another collector wins the destination concurrently.
+	if err := os.Link(tmpPath, path); err != nil {
+		return err
+	}
+	return os.Remove(tmpPath)
 }

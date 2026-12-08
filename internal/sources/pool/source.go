@@ -245,12 +245,13 @@ func (s *Source) recordSuccessfulCall(rtt time.Duration) {
 
 // recordFailedCall updates health on a failed/errored RPC.
 func (s *Source) recordFailedCall(err error) {
+	rateLimited, serverError := isRateLimitError(err), isProtocolServerError(err)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		return
 	}
-	s.stats.observeFailure(err)
+	s.stats.observeClassifiedFailure(err, rateLimited, serverError)
 }
 
 // acquireRequest reserves this source's adaptive scheduling budget. Waiting

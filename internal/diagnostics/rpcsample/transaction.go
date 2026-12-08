@@ -82,7 +82,7 @@ func (c Collector) CollectTransaction(ctx context.Context, p Plan, out string) (
 		if err := ensureBytesContainNoSecrets(name, body, redact.scan); err != nil {
 			return err
 		}
-		return writeFile(filepath.Join(out, name), body)
+		return writeFile(filepath.Join(out, name), body, name == "index.json")
 	}
 	if err := persist("plan.json", p); err != nil {
 		return Index{}, err

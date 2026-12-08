@@ -282,3 +282,20 @@ func TestCompareIncludesSourceDispositions(t *testing.T) {
 		t.Fatalf("missing source comparisons: %+v", comparison.Differences)
 	}
 }
+
+func TestCompareBothFalseInvariantIsCodeMismatch(t *testing.T) {
+	manifestBytes, reportBytes := compareExample(t)
+	broken := mutateReport(t, reportBytes, func(report *Report) {
+		compareReportStep(t, report, "pinned.block").Invariants.RequestBinding = boolPointer(false)
+	})
+	comparison, err := CompareReports(manifestBytes, broken, broken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if comparison.Classification != DiffCodeMismatch || comparison.Repeatable {
+		t.Fatalf("repeated broken invariant accepted: %+v", comparison)
+	}
+	if len(comparison.Differences) != 1 || comparison.Differences[0].Field != "invariants.request_binding" || comparison.Differences[0].Original != "false" || comparison.Differences[0].Recheck != "false" {
+		t.Fatalf("broken assertion evidence changed: %+v", comparison.Differences)
+	}
+}

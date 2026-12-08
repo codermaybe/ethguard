@@ -18,7 +18,7 @@
   `block-hash-position`：把 EIP-1898 object 放在 `eth_getBlockByNumber` 的 block 位置，
   观察拒绝 envelope，不据此承诺该方法支持这种参数。
 - 工具只持久化 `scheme://host`，丢弃 userinfo/path/query；request/response/error
-  文本脱敏并二次扫描。capture 目录不得提交入库。
+  文本（含主请求和 follow-up 的 close reason）脱敏并二次扫描。capture 目录不得提交入库。
 
 ```text
 ETHGUARD_WSS_ENDPOINTS=<comma-separated endpoints> \

@@ -131,7 +131,7 @@ DATA 规则当前包含 23 个根的 69 个节点，继承结构修正之后的�
 
 Block 的 header/body 形态与协议检查由 `internal/ethobject/block` 维护。完整 block 试点先按同一生成规则检查并写出规范 JSON，协议阶段由生成 typed bridge 从安全子视图逐笔构造模型，保留必要 signed 编码而不持有整批公开交易模型；错误阶段顺序保持。`transaction/inclusion.go` 只把非 null 包含字段映射为 query 模型的 nullable 表示，五分支字段回归防止漏项。候选表继续只保留规范正文，最终交付仍重新构造 typed 值；其他 owner 与独立 Encode 不自动切换。
 
-既有 generic `Call` 也能触达 Block 的 reference-only／header-only 分支，不能把它们写成仅内部调用。仅 number/hash 的参考值不经过完整 Block 根；完整 header 缺少 body 时按 Header 合同处理；携带 body 的路线才执行 Block 构造与对应承诺检查。消费审计分别标明这些范围，不声称所有 block 返回路径都具有完整 Block schema 保证。
+注册 block 方法的 generic `Call` 无论 fullTx=false 或 true 都要求完整官方 Block 形态；false 路线不因此获得 fullTx=true 的交易内容承诺保证。reference-only／header-only 编码仅供内部参考与专用 Header 路线，不能替代注册完整结果。消费审计另行区分直接 raw 解码与已准入 canonical 的信任前提，不把 Header 自洽或完整 schema 通过写成所有 Block 内容承诺均已证明。
 
 公开Filter入口保留其已承诺的大小写兼容，按固定字段及数组层级处理冻结快照；调用方额外成员保持。CallMsg、Simulate原始请求及直接标准构造器遵守有效schema，不因旧构造器曾隐含接受大写或非规范十进制而扩张前置规则。直接Go赋值后Marshal仍不等于通过构造检查。
 

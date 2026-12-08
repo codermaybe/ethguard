@@ -19,6 +19,9 @@ func (c *Client) prepareSubscriptionObservation(method string, detail *Subscript
 	if !c.observing() {
 		return p
 	}
+	// Each observation owns its member backing; callbacks cannot alter the
+	// fixed basis retained for later event and terminal observations.
+	detail.Basis.Members = append([]string(nil), detail.Basis.Members...)
 	p.event = AuditEvent{Method: method, Subscription: detail, ConversionReport: ConversionReport{Omissions: append([]ConversionOmission(nil), report.Omissions...)}, CoreErr: coreErr, AdapterErr: adapterErr}
 	p.attrs = [12]slog.Attr{slog.String("method", method), slog.String("phase", detail.Phase), {}, slog.Int("basis", len(detail.Basis.Members)), slog.Int("quorum", detail.Basis.Quorum), slog.Any("tier", detail.Basis.Tier), slog.Any("core_error", coreErr), slog.Any("adapter_error", adapterErr), slog.Int("omissions", len(report.Omissions))}
 	var version uint64
@@ -55,12 +58,13 @@ func (c *Client) observePreparedSubscription(ctx context.Context, started time.T
 	defer func() { _ = recover() }()
 	p.event.Duration = time.Since(started)
 	p.attrs[2] = slog.Duration("duration", p.event.Duration)
+	// Classify before exposing the mutable audit detail to caller code.
+	failedSetup := p.event.Subscription.Phase == "setup" && (p.event.CoreErr != nil || p.event.AdapterErr != nil)
 	if c.audit != nil {
 		func() { defer func() { _ = recover() }(); c.audit(ctx, p.event) }()
 	}
 	// An established stream is joined by Close, so it cannot run a host log
 	// handler. A failed setup has already detached before this call.
-	failedSetup := p.event.Subscription.Phase == "setup" && (p.event.CoreErr != nil || p.event.AdapterErr != nil)
 	if c.logger != nil && failedSetup {
 		c.logger.LogAttrs(ctx, p.level, "ethadapter subscription", p.attrs[:]...)
 	}

@@ -15,6 +15,7 @@ import (
 
 type bridgeAuditRecord struct {
 	method, phase, kind           string
+	member                        string
 	members, eventPointers        int
 	appended, retracted, logCount int
 	version                       uint64
@@ -29,6 +30,9 @@ func bridgeAuditSnapshot(ev ethadapter.AuditEvent) bridgeAuditRecord {
 	}
 	s := ev.Subscription
 	r.phase, r.members = s.Phase, len(s.Basis.Members)
+	if len(s.Basis.Members) != 0 {
+		r.member = s.Basis.Members[0]
+	}
 	if s.Head != nil {
 		r.eventPointers++
 		r.kind, r.version = "heads", s.Head.Path.NewVersion
@@ -72,6 +76,9 @@ func TestIndependentBridgeAuditPreservesNativeEventsAndReorgDespiteMutation(t *t
 			client := bridgeObservedClient(t, peer, func(_ context.Context, ev ethadapter.AuditEvent) {
 				audits <- bridgeAuditSnapshot(ev)
 				if s := ev.Subscription; s != nil {
+					if len(s.Basis.Members) != 0 {
+						s.Basis.Members[0] = "observer mutation"
+					}
 					if s.Head != nil {
 						s.Head.Path.Retracted = nil
 					}
@@ -104,6 +111,9 @@ func TestIndependentBridgeAuditPreservesNativeEventsAndReorgDespiteMutation(t *t
 				if event.phase != "event" || event.method != setup.method || event.kind != kind || event.eventPointers != 1 || event.members != 1 || event.appended != 1 || event.retracted != 0 || event.version <= previous || event.unaryResultPresent || event.coreErr != nil || event.adapterErr != nil {
 					t.Fatalf("native event audit=%+v", event)
 				}
+				if event.member != setup.member {
+					t.Fatalf("observer changed the fixed basis: setup=%q event=%q", setup.member, event.member)
+				}
 				previous = event.version
 			}
 			peer.push(t, fork)
@@ -114,6 +124,9 @@ func TestIndependentBridgeAuditPreservesNativeEventsAndReorgDespiteMutation(t *t
 			}
 			if terminal.phase != "terminal" || terminal.eventPointers != 0 || terminal.members != 1 || terminal.method != setup.method || !errors.Is(terminal.adapterErr, ethguard.ErrReorgDetected) || terminal.coreErr != nil || terminal.unaryResultPresent {
 				t.Fatalf("terminal audit=%+v", terminal)
+			}
+			if reorg.member != setup.member || terminal.member != setup.member {
+				t.Fatalf("observer changed reorg/terminal basis: setup=%q reorg=%q terminal=%q", setup.member, reorg.member, terminal.member)
 			}
 			sink.assertOpenAndEmpty(t)
 		})

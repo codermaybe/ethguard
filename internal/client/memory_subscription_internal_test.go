@@ -178,7 +178,12 @@ func clientHeadMemoryPeer(t *testing.T, kind string, header json.RawMessage, con
 	return path, state
 }
 
-func clientHeadMemoryPolicies() (*runtime.CallMemoryPolicy, sub.HeadSubscriptionPolicy) {
+func clientHeadMemoryPolicies(t *testing.T) (*runtime.CallMemoryPolicy, sub.HeadSubscriptionPolicy) {
+	t.Helper()
+	plan, err := runtime.DefaultMemoryPlan(runtime.MemoryTopology{Members: 1, DuplexMembers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
 	policy := nativeMemoryPolicy(1)
 	policy.BaselineBytes, policy.MaxResidents = 1<<20, 4
 	policy.Duplex = runtime.DuplexMemoryPolicy{ReadLimit: 4096, MessageTimeout: 2 * time.Second, PendingMessages: 8, PendingBytes: 8192, ResidentBytes: 64 << 10}
@@ -188,7 +193,7 @@ func clientHeadMemoryPolicies() (*runtime.CallMemoryPolicy, sub.HeadSubscription
 		work.Limits.IdentityResponseLimit = 512
 		work.Limits.ReferenceResponseLimit, work.Limits.DependencyResponseLimit = 4096, 4096
 	}
-	policy.Small.Limits.ResponseLimit = 512
+	policy.Small.Limits = plan.Policy.Small.Limits
 	policy.MaxCalls, policy.MaxWaiters, policy.WaitTimeout = 3, 2, time.Second
 	head := sub.HeadSubscriptionPolicy{MemoryBytes: 4 << 20, RetainedNodes: 16, MaxConcurrentRequests: 1, WireMessages: 4, WireBytes: 16384, MaxMessageBytes: 4096, RequestTimeout: 2 * time.Second}
 	// Two complete stream residents plus exactly one largest Head data round.
@@ -202,7 +207,7 @@ func TestMemorySubscriptionRealHeadSharesCallsAndClosesActualOwners(t *testing.T
 		t.Run(kind, func(t *testing.T) {
 			header, _ := nativeMemoryHeader(t)
 			endpoint, peer := clientHeadMemoryPeer(t, kind, header)
-			policy, head := clientHeadMemoryPolicies()
+			policy, head := clientHeadMemoryPolicies(t)
 			c, err := openWithCallMemory(Config{ChainID: 1, Endpoints: []string{endpoint}}, policy)
 			if err != nil {
 				t.Fatal(err)
@@ -272,7 +277,7 @@ func TestMemorySubscriptionRealHeadSharesCallsAndClosesActualOwners(t *testing.T
 func TestMemorySubscriptionSetupEntryPrecedesStatusAndSingleEntryHeadStarts(t *testing.T) {
 	header, _ := nativeMemoryHeader(t)
 	endpoint, peer := clientHeadMemoryPeer(t, "wss", header)
-	policy, head := clientHeadMemoryPolicies()
+	policy, head := clientHeadMemoryPolicies(t)
 	policy.MaxCalls, policy.MaxWaiters, policy.WaitTimeout = 1, 0, 0
 	c, err := openWithCallMemory(Config{ChainID: 1, Endpoints: []string{endpoint}}, policy)
 	if err != nil {
@@ -306,7 +311,7 @@ func TestMemorySubscriptionSetupEntryPrecedesStatusAndSingleEntryHeadStarts(t *t
 func TestMemorySubscriptionFailedCreationReturnsEntryWithoutNetwork(t *testing.T) {
 	header, _ := nativeMemoryHeader(t)
 	endpoint, peer := clientHeadMemoryPeer(t, "wss", header)
-	policy, head := clientHeadMemoryPolicies()
+	policy, head := clientHeadMemoryPolicies(t)
 	c, err := openWithCallMemory(Config{ChainID: 1, Endpoints: []string{endpoint}}, policy)
 	if err != nil {
 		t.Fatal(err)

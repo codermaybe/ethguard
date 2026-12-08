@@ -153,6 +153,39 @@ func TestResultCaptureNilAndZeroValueReadClean(t *testing.T) {
 }
 
 func TestCallResultCloneCopiesDirectRevertDataOnly(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data []byte
+		raw  json.RawMessage
+	}{
+		{"missing", nil, nil},
+		{"null", nil, json.RawMessage(`null`)},
+		{"empty", []byte{}, json.RawMessage(`"0x"`)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			revert := &RevertError{Data: tc.data, DataRaw: tc.raw}
+			attempt := &ReceiptAttempt{Err: revert}
+			original := CallResult{Err: revert, ReceiptWait: &ReceiptWaitResult{LastAttempt: attempt, LastObservation: attempt}}
+			_, capture := WithResult(t.Context())
+			if !capture.bind() {
+				t.Fatal("bind failed")
+			}
+			capture.publish(original)
+			captured, published, err := capture.Result()
+			if !published || err != nil {
+				t.Fatalf("capture delivery = %v, %v", published, err)
+			}
+			for _, result := range []CallResult{original.Clone(), captured} {
+				for _, copiedError := range []error{result.Err, result.ReceiptWait.LastAttempt.Err, result.ReceiptWait.LastObservation.Err} {
+					owned, ok := copiedError.(*RevertError) //nolint:errorlint // Only directly owned errors must receive isolated copies.
+					if !ok || owned == revert || (owned.Data == nil) != (tc.data == nil) || string(owned.DataRaw) != string(tc.raw) {
+						t.Fatalf("revert presence changed during clone: %#v, want data=%#v raw=%s", copiedError, tc.data, tc.raw)
+					}
+				}
+			}
+		})
+	}
+
 	direct := &RevertError{Data: []byte{1, 2}, DataRaw: json.RawMessage(`{"x":1}`)}
 	clone := (CallResult{Err: direct}).Clone()
 	cloned, ok := clone.Err.(*RevertError) //nolint:errorlint // Only a directly owned RevertError is cloned; a wrapped one must not satisfy this assertion.

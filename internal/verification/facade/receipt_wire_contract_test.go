@@ -40,9 +40,8 @@ func receiptWireSchema(t *testing.T, method string) any {
 	return bundle.Results[method]
 }
 
-func replayReceiptWire(t *testing.T, raw json.RawMessage, hash ethapi.Hash) {
+func replayReceiptWire(t *testing.T, raw json.RawMessage, hash ethapi.Hash, header json.RawMessage, bindingError error) {
 	t.Helper()
-	header := receiptReplayHeader(t, raw)
 	schema := receiptWireSchema(t, methods.MethodGetTransactionReceipt)
 	if err := conformance.ValidateResult(schema, raw); err != nil {
 		t.Fatalf("input is not official wire: %v", err)
@@ -80,6 +79,17 @@ func replayReceiptWire(t *testing.T, raw json.RawMessage, hash ethapi.Hash) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	got, result, err := client.TransactionReceipt(ctx, hash)
+	if bindingError != nil {
+		if err == nil || got != nil || result.Decision == nil || len(result.Decision.Value) != 0 || len(result.Decision.Faults) != len(peers) {
+			t.Fatalf("inconsistent source inclusion was not rejected: receipt=%+v result=%+v err=%v", got, result, err)
+		}
+		for _, fault := range result.Decision.Faults {
+			if !errors.Is(fault, bindingError) {
+				t.Fatalf("receipt failed before inclusion binding: %v", fault)
+			}
+		}
+		return
+	}
 	// The expected value is the official object parsed straight from the same
 	// wire, independent of the production decode path under test.
 	var want *ethapi.Receipt
@@ -133,10 +143,18 @@ func replayReceiptWire(t *testing.T, raw json.RawMessage, hash ethapi.Hash) {
 }
 
 func TestReceiptWireOfficialVectors(t *testing.T) {
-	paths, err := fs.Glob(spec.VectorsFS(), "eth_getTransactionReceipt/*.io")
+	paths, err := fs.Glob(spec.VectorsFS(), "vectors/eth_getTransactionReceipt/*.io")
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Official receipt vectors omit their containing headers. Keep their bytes
+	// unchanged and reject mined results against a contradictory source header;
+	// the captured replay below exercises successful inclusion binding.
+	header, err := json.Marshal(wireHeader(referenceHeader(16)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayed := 0
 	for _, path := range paths {
 		vectors, err := conformance.ParseVector(spec.VectorsFS(), path)
 		if err != nil {
@@ -153,9 +171,17 @@ func TestReceiptWireOfficialVectors(t *testing.T) {
 				if err := json.Unmarshal(vector.Request, &request); err != nil || len(request.Params) != 1 {
 					t.Fatalf("invalid vector request: %s, %v", vector.Request, err)
 				}
-				replayReceiptWire(t, vector.Result, request.Params[0])
+				var bindingError error
+				if strings.TrimSpace(string(vector.Result)) != "null" {
+					bindingError = rpc.ErrAnchorMismatch
+				}
+				replayReceiptWire(t, vector.Result, request.Params[0], header, bindingError)
 			})
+			replayed++
 		}
+	}
+	if replayed == 0 {
+		t.Fatal("no official receipt result vectors discovered")
 	}
 }
 
@@ -186,7 +212,7 @@ func TestReceiptWireCapturedReplay(t *testing.T) {
 			if err := json.Unmarshal(body, &response); err != nil {
 				t.Fatal(err)
 			}
-			replayReceiptWire(t, response.Result, request.Params[0])
+			replayReceiptWire(t, response.Result, request.Params[0], receiptReplayHeader(t, response.Result), nil)
 		})
 	}
 }

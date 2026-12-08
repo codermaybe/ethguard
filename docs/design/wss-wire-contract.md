@@ -60,6 +60,7 @@ adapter 文件已存在；本文不再保留完成阶段的逐提交计划，也
   恰好一个值且精确匹配 `base64(SHA1(key + GUID))`，重复同值或异值均拒绝
   （RFC6455 §11.3.3）。遍历全部 `Sec-WebSocket-Extensions` 与
   `Sec-WebSocket-Protocol` 响应头值，任一非空值均拒绝，不接受未请求的协商。
+- opening response 的状态行、全部 header 与结束空行合计最多 64KiB；在 HTTP 解析分配前限制读取，超限关闭连接。该门仅约束握手，不扣后续 message 的读额度；握手后已预读的帧字节仍按原顺序交给同一连接。它是 wire 输入上界，不是任意 `ResidentBytes` 配置的实际堆上界。
 - 握手 timeout 默认 10s（现 adapter 值）；与 context 较早的 deadline 共同确定
   一个绝对截止点，覆盖 DNS、TCP 拨号、TLS、Upgrade 请求写入与响应读取，各阶段
   不重置预算。context 取消中止握手；TLS 证书错误仍归类为握手失败。
@@ -78,8 +79,7 @@ adapter 文件已存在；本文不再保留完成阶段的逐提交计划，也
   pong(0xA)；未知 opcode 与 RSV1/2/3 非零（无扩展协商）拒绝。
 - fragmented message：FIN=0 的 data 帧后接 continuation 序列；control 帧
   不允许分片且 payload ≤ 125 字节。
-- text 消息（含分片重组后的完整消息）必须为合法 UTF-8；跨分片边界用增量
-  校验，失败按协议错误关闭（close code 1007）。
+- text 消息（含跨分片重组后的完整消息）交付前统一验证 UTF-8，失败按协议错误关闭（close code 1007）。当前不承诺收到坏分片时提前拒绝；重组仍受完整 message 的 byte 与消息期限上限约束。
 - close 帧：2 字节 code + UTF-8 reason；code 校验合法接收集合
   （1000–1003、1007–1011、1012–1014、3000–4999；1004/1005/1006/1015 及
   其他 1016–2999 非法）。截断 close 帧按协议错误分类。

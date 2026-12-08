@@ -219,3 +219,50 @@ func TestReadBodyBoundsUnconfiguredLimit(t *testing.T) {
 		t.Fatalf("explicit under-limit read changed: %q truncated=%v err=%v", whole, truncated, err)
 	}
 }
+
+func TestCollectDoesNotReplaceExistingEvidence(t *testing.T) {
+	var calls int
+	c := Collector{Client: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		body := `{"jsonrpc":"2.0","id":1,"result":"0x1"}`
+		if calls > 1 {
+			body = `{"jsonrpc":"2.0","id":1,"result":"0x2"}`
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+	})}}
+	plan := Plan{Schema: PlanSchema, Network: Network{ChainID: 1, Fork: "test"}, Sources: []Source{{ID: "s1", Endpoint: "https://rpc.example"}}, Requests: []Request{{ID: "head", Method: "eth_blockNumber", Params: json.RawMessage(`[]`)}}}
+	out := t.TempDir()
+	if _, err := c.Collect(context.Background(), plan, out); err != nil {
+		t.Fatal(err)
+	}
+	before := make(map[string]string)
+	for _, name := range []string{"index.json", "records/head--s1.json"} {
+		raw, err := os.ReadFile(filepath.Join(out, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		before[name] = string(raw)
+	}
+	for _, requestID := range []string{"head", "other-head"} {
+		plan.Requests[0].ID = requestID
+		if _, err := c.Collect(context.Background(), plan, out); !errors.Is(err, os.ErrExist) {
+			t.Fatalf("existing evidence collection error = %v, want ErrExist", err)
+		}
+		for name, want := range before {
+			raw, err := os.ReadFile(filepath.Join(out, name))
+			if err != nil || string(raw) != want {
+				t.Fatalf("existing %s changed: %v", name, err)
+			}
+		}
+	}
+	_, records, err := LoadBatch(out)
+	if err != nil || records[0].Response.Body != `{"jsonrpc":"2.0","id":1,"result":"0x1"}` {
+		t.Fatalf("original replay = %+v, %v", records, err)
+	}
+	for _, dir := range []string{out, filepath.Join(out, "records")} {
+		matches, err := filepath.Glob(filepath.Join(dir, ".*.tmp-*"))
+		if err != nil || len(matches) != 0 {
+			t.Fatalf("temporary output remains: %v, %v", matches, err)
+		}
+	}
+}

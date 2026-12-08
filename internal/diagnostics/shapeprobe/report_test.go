@@ -142,3 +142,36 @@ func rpcsampleSource(id string) rpcsample.Record {
 	}
 	return record
 }
+
+func TestReportExcludesFailedCapturesFromClassification(t *testing.T) {
+	for _, kind := range []string{"http", "transport", "truncated", "trailing-json"} {
+		t.Run(kind, func(t *testing.T) {
+			index, records := feeObservations(t)
+			for i := range records {
+				record := &records[i]
+				if record.Method != methods.MethodChainID || record.Source.ID != "s3" {
+					continue
+				}
+				record.Response.Body = `{"jsonrpc":"2.0","id":1,"result":"0xdead"}`
+				switch kind {
+				case "http":
+					record.Response.HTTPStatus = 502
+				case "transport":
+					record.Errors = []rpcsample.RecordedError{{Kind: "transport", Message: "body read failed"}}
+				case "truncated":
+					record.Response.Truncated = true
+				case "trailing-json":
+					record.Response.Body += ` {"result":"0x2"}`
+				}
+			}
+			text, err := RenderReport(Meta{BatchID: "test"}, index, records)
+			if err != nil {
+				t.Fatal(err)
+			}
+			section := strings.Split(strings.Split(text, "## eth_chainId\n")[1], "## ")[0]
+			if strings.Contains(section, "0xdead") || !strings.Contains(section, "problems=1") || !strings.Contains(section, "比较键: 一致") {
+				t.Fatalf("failed capture contributed a key or fields:\n%s", section)
+			}
+		})
+	}
+}

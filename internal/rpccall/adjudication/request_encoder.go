@@ -34,7 +34,16 @@ func FreezeParamsBoundedWithScope(params []any, limits RequestLimits, scope *Pro
 	enc := boundedRequestEncoder{limits: limits, scope: scope}
 	snapshot, err := enc.params(params)
 	if err != nil {
-		if errors.Is(err, rpc.ErrMemoryBudget) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		// Error classification can invoke a user error's Is or Unwrap hooks.
+		// Like the marshaler itself, those hooks must run outside the leaf D.
+		var passthrough bool
+		if resumeErr := scope.Outside(func() error {
+			passthrough = errors.Is(err, rpc.ErrMemoryBudget) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+			return nil
+		}); resumeErr != nil {
+			return nil, nil, errors.Join(err, resumeErr)
+		}
+		if passthrough {
 			return nil, nil, err
 		}
 		return nil, nil, boundedRequestEncodingError{cause: err}

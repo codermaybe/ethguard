@@ -79,7 +79,7 @@ func contentMemoryBlock(t *testing.T) (json.RawMessage, func(string, []json.RawM
 
 func contentMemoryPolicies(t *testing.T) (*runtime.CallMemoryPolicy, sub.LogsSubscriptionPolicy, sub.ReceiptsSubscriptionPolicy) {
 	t.Helper()
-	policy, head := clientHeadMemoryPolicies()
+	policy, head := clientHeadMemoryPolicies(t)
 	// Make an ordinary call large enough to block filter setup even
 	// before the new composite stream has claimed its resident capacity.
 	policy.Heavy.FixedBytes = 15 << 20

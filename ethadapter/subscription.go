@@ -206,7 +206,10 @@ func startChannelObserved[E, T any](c *Client, ctx context.Context, method strin
 		return nil, err
 	}
 	basis := native.Basis()
-	fixed := uint64(16384 + len(basis.DomainID) + cap(basis.Members)*16)
+	fixed := uint64(16384+len(basis.DomainID)) + uint64(cap(basis.Members))*16
+	if c.observing() {
+		fixed += uint64(len(basis.Members)) * 16 // Independent audit member backing.
+	}
 	for _, member := range basis.Members {
 		fixed += uint64(len(member))
 	}

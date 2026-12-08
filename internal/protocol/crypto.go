@@ -10,7 +10,7 @@ import (
 )
 
 // Keccak implements pre-NIST Keccak-256, as required by Ethereum, not SHA3-256.
-// Primitive implementation: Go x/crypto v0.57.0 (BSD-3-Clause).
+// Primitive implementation: golang.org/x/crypto/sha3 (BSD-3-Clause); version pinned in go.mod.
 func Keccak(parts ...[]byte) Hash {
 	hasher := sha3.NewLegacyKeccak256()
 	for _, part := range parts {

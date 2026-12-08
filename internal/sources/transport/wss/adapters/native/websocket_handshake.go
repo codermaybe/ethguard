@@ -17,6 +17,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -38,6 +39,33 @@ const websocketGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 // Every refusal carries it so tests and future dial classification match the
 // outcome, not the message text.
 var errHandshakeRejected = errors.New("wss: websocket handshake rejected")
+
+// Opening response headers have a separate fixed bound; the message read limit
+// applies only after the upgrade. Count the status line and final empty line.
+const maxHandshakeHeaderBytes = 64 << 10
+
+var errHandshakeHeaderTooLarge = errors.New("wss: opening response header exceeds 64 KiB")
+
+// handshakeHeaderReader limits only the opening response. The same buffered
+// reader survives the handoff, including any frame bytes it already read.
+type handshakeHeaderReader struct {
+	reader    io.Reader
+	remaining int
+	exceeded  bool
+}
+
+func (r *handshakeHeaderReader) Read(p []byte) (int, error) {
+	if r.remaining == 0 {
+		r.exceeded = true
+		return 0, errHandshakeHeaderTooLarge
+	}
+	if r.remaining < 0 {
+		return r.reader.Read(p)
+	}
+	n, err := r.reader.Read(p[:min(len(p), r.remaining)])
+	r.remaining -= n
+	return n, err
+}
 
 // HandshakeError reports why an HTTP response failed the upgrade validation.
 // StatusCode carries the HTTP status the server answered with, so evidence
@@ -157,9 +185,15 @@ func dialWebSocket(ctx context.Context, rawURL string, opts dialOptions) (*hands
 		return nil, contextOutcome(ctx, err, "wss: write upgrade request: %w", err)
 	}
 
-	br := bufio.NewReader(conn)
+	headerReader := &handshakeHeaderReader{reader: conn, remaining: maxHandshakeHeaderBytes}
+	br := bufio.NewReader(headerReader)
 	resp, err := http.ReadResponse(br, &http.Request{Method: http.MethodGet})
 	if err != nil {
+		if headerReader.exceeded {
+			// The HTTP parser can replace a truncated final line's read error
+			// with a syntax error. Preserve the byte gate as the failure cause.
+			err = errHandshakeHeaderTooLarge
+		}
 		return nil, contextOutcome(ctx, err, "wss: read handshake response: %w", err)
 	}
 	if resp.StatusCode != http.StatusSwitchingProtocols {
@@ -173,6 +207,7 @@ func dialWebSocket(ctx context.Context, rawURL string, opts dialOptions) (*hands
 	if err := validateUpgradeResponse(resp, key); err != nil {
 		return nil, err
 	}
+	headerReader.remaining = -1
 	if opts.beforeHandoff != nil {
 		opts.beforeHandoff()
 	}

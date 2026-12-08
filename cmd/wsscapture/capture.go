@@ -273,7 +273,7 @@ func probeScenario(ctx context.Context, rawURL, label, endpoint string, sc scena
 		cancelWrite()
 		record.DataState = "write-error"
 		record.ReadError = redact.text(err.Error())
-		record.CloseCode, record.CloseText = closeInfo(err)
+		record.CloseCode, record.CloseText = closeInfo(err, redact)
 		return record
 	}
 	cancelWrite()
@@ -285,7 +285,7 @@ func probeScenario(ctx context.Context, rawURL, label, endpoint string, sc scena
 	if err != nil {
 		record.DataState = "read-error"
 		record.ReadError = redact.text(err.Error())
-		record.CloseCode, record.CloseText = closeInfo(err)
+		record.CloseCode, record.CloseText = closeInfo(err, redact)
 		return record
 	}
 	record.ResponseFrame = redact.text(string(frame))
@@ -306,7 +306,7 @@ func probeFollowUp(ctx context.Context, conn *native.Conn, cfg captureConfig, re
 			err = fmt.Errorf("wss: incomplete write outcome %d", outcome)
 		}
 		result.Error = redact.text(err.Error())
-		result.CloseCode, result.CloseText = closeInfo(err)
+		result.CloseCode, result.CloseText = closeInfo(err, redact)
 		return result
 	}
 	start := time.Now()
@@ -315,7 +315,7 @@ func probeFollowUp(ctx context.Context, conn *native.Conn, cfg captureConfig, re
 	result.LatencyMS = time.Since(start).Milliseconds()
 	if err != nil {
 		result.Error = redact.text(err.Error())
-		result.CloseCode, result.CloseText = closeInfo(err)
+		result.CloseCode, result.CloseText = closeInfo(err, redact)
 		return result
 	}
 	var envelope struct {
@@ -386,10 +386,10 @@ func classifyErrorData(raw json.RawMessage) (state string, present bool, dataRaw
 	}
 }
 
-func closeInfo(err error) (int, string) {
+func closeInfo(err error, redact *redactor) (int, string) {
 	var closeErr native.CloseError
 	if errors.As(err, &closeErr) {
-		return closeErr.Code, closeErr.Reason
+		return closeErr.Code, redact.text(closeErr.Reason)
 	}
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 		// 1006 is a synthesized state, never a wire value: the connection

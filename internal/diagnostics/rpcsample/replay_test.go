@@ -1,6 +1,9 @@
 package rpcsample
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -146,5 +149,41 @@ func copyTree(t *testing.T, src, dst string) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLoadBatchRejectsMislabeledWireMethod(t *testing.T) {
+	index, records, err := LoadBatch(batchDir("revert-data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Keep the original record and digest intact. A consistently relabeled
+	// index/record must still not replay bytes captured for another method.
+	records[0].Method = "eth_chainId"
+	index.Records = index.Records[:1]
+	index.Records[0].Method = records[0].Method
+	raw, err := json.Marshal(records[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(raw)
+	index.Records[0].SHA256 = hex.EncodeToString(sum[:])
+	out := t.TempDir()
+	path := filepath.Join(out, index.Records[0].File)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(out, "index.json"), encoded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := LoadBatch(out); err == nil {
+		t.Fatal("mislabeled wire method replayed")
 	}
 }

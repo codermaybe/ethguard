@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -166,5 +167,36 @@ func TestDecodeCallDecisionRejectsUnsafeRevertData(t *testing.T) {
 		if !errors.Is(err, rpc.ErrMalformedResponse) || data != nil || revert != nil {
 			t.Fatalf("unsafe data surfaced: %s => %x / %+v / %v", raw, data, revert, err)
 		}
+	}
+}
+
+func TestDecodeCallResultChecksFinalJSONSafety(t *testing.T) {
+	oversized := bytes.Repeat([]byte{' '}, int(jsonsafe.MaxBodyBytes)+1)
+	copy(oversized[len(oversized)-4:], `"0x"`)
+	for _, entry := range []struct {
+		name   string
+		decode func(json.RawMessage) ([]byte, *Revert, error)
+	}{
+		{name: "raw", decode: DecodeCallResult},
+		{name: "decision", decode: func(raw json.RawMessage) ([]byte, *Revert, error) {
+			return DecodeCallDecision(rpc.Decision{Value: raw})
+		}},
+	} {
+		t.Run(entry.name, func(t *testing.T) {
+			data, revert, err := entry.decode(oversized[1:])
+			if err != nil || revert != nil || data == nil || len(data) != 0 {
+				t.Fatalf("at-limit empty DATA = %#v / %+v / %v", data, revert, err)
+			}
+			data, revert, err = entry.decode(oversized)
+			if data != nil || revert != nil || !errors.Is(err, rpc.ErrMalformedResponse) || !errors.Is(err, jsonsafe.ErrTooLarge) {
+				t.Fatalf("oversized padded DATA = %#v / %+v / %v", data, revert, err)
+			}
+			for _, raw := range []string{`"0x" null`, `"0x" {`, "\v\"0x\""} {
+				data, revert, err := entry.decode(json.RawMessage(raw))
+				if data != nil || revert != nil || !errors.Is(err, rpc.ErrMalformedResponse) {
+					t.Fatalf("unsafe DATA %q = %#v / %+v / %v", raw, data, revert, err)
+				}
+			}
+		})
 	}
 }
