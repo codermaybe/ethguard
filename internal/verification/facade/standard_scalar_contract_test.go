@@ -33,7 +33,7 @@ func TestTypedScalarsValidateOriginalStandardSpelling(t *testing.T) {
 				node.Return(methods.MethodNetVersion, raw)
 			}
 			value, result, err := client.NetworkID(ctx)
-			if value != nil || !errors.Is(err, ethguard.ErrNoValidResponse) {
+			if value != nil || !errors.Is(err, ethguard.ErrMalformedResponse) {
 				t.Fatalf("nonofficial network response %q: value=%v result=%+v err=%v", raw, value, result, err)
 			}
 			requireRejectedScalarEvidence(t, result)

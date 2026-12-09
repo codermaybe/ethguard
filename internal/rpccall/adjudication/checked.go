@@ -157,8 +157,8 @@ func checkedSources(items []CheckedObservation) []rpc.SourceSummary {
 	return out
 }
 
-func checkedRefusal(item CheckedObservation) error {
-	cause := SourceCause(item.Source, true)
+func checkedRefusal(item CheckedObservation, includeProtocol bool) error {
+	cause := SourceCause(item.Source, includeProtocol)
 	if cause == nil && item.Result == nil {
 		return fmt.Errorf("successful checked observation has no processed value: %w", rpc.ErrInvalidCanonicalResult)
 	}
@@ -195,7 +195,7 @@ func requireCheckedCanonical(out CheckedObservation, encode CanonicalEncoder) Ch
 	return out
 }
 
-func rankChecked(items []CheckedObservation, material bool) ([]cluster, []skippedAnswer, error) {
+func rankChecked(items []CheckedObservation, material, includeProtocol bool) ([]cluster, []skippedAnswer, error) {
 	groups := make(map[string][]representativeCandidate)
 	var skipped []skippedAnswer
 	seen := make(map[string]int, len(items))
@@ -208,7 +208,7 @@ func rankChecked(items []CheckedObservation, material bool) ([]cluster, []skippe
 			return nil, skipped, duplicateIdentity("strict", "observation", source.ID, first, i)
 		}
 		seen[source.ID] = i
-		if cause := checkedRefusal(item); cause != nil {
+		if cause := checkedRefusal(item, includeProtocol); cause != nil {
 			if item.Source.Answer.Interpretation.State == rpc.InterpretationInternalFailure || internalCheckedError(cause) {
 				return nil, skipped, cause
 			}
@@ -264,7 +264,7 @@ func (f strictFunc) ResolveChecked(c Corroboration, items []CheckedObservation) 
 		return ResolveForwardedChecked(c, items)
 	}
 	obs := checkedSources(items)
-	ranked, skipped, err := rankChecked(items, true)
+	ranked, skipped, err := rankChecked(items, true, f.includeRPCError)
 	decision, verdicts, err := adjudicationCore(c, obs, ranked, skipped, err, f.finishChecked)
 	return completeSourceOutcome(obs, decision, verdicts, err)
 }
@@ -274,7 +274,7 @@ func (f strictFunc) EvaluateChecked(c Corroboration, items []CheckedObservation)
 		return out.Decision, err
 	}
 	obs := checkedSources(items)
-	ranked, skipped, err := rankChecked(items, false)
+	ranked, skipped, err := rankChecked(items, false, f.includeRPCError)
 	if decision, resourceErr, handled := resourceAdjudication(c, false, obs, ranked, skipped, err); handled {
 		return decision, resourceErr
 	}
@@ -297,7 +297,7 @@ func (f medianFunc) checkedSamples(items []CheckedObservation) ([]rpc.SourceSumm
 	samples := make([]medianSample, 0, len(items))
 	var refusals localRefusals
 	for i, item := range items {
-		if cause := checkedRefusal(item); cause != nil {
+		if cause := checkedRefusal(item, false); cause != nil {
 			if internalCheckedError(cause) {
 				rejectVerdict(&verdicts[i], cause)
 				if refusals.internal == nil {
@@ -358,7 +358,7 @@ func resolveCheckedLocal(c Corroboration, items []CheckedObservation, pending, m
 	verdicts := initialSourceVerdicts(obs)
 	decision := rpc.Decision{Adjudication: rpc.Adjudication{Basis: len(items), Required: 1, Reason: rpc.ReasonNoCandidate}}
 	for i, item := range items {
-		if cause := checkedRefusal(item); cause != nil {
+		if cause := checkedRefusal(item, false); cause != nil {
 			if internalCheckedError(cause) {
 				rejectVerdict(&verdicts[i], cause)
 				decision.Adjudication.Reason = rpc.ReasonInternalFailure

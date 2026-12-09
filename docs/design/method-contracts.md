@@ -91,6 +91,7 @@ NotFound、Conflict、InsufficientSupport 和 GuaranteeNotMet 均允许继续观
 - typed pending block/header、pending logs 和 block receipts 的拒绝与普通 pending 状态读取分别维护，不概括成全支持或全拒绝。
 - pending-local 与显式 Forwarded `eth_call` 的 raw Value 可保留 provider revert 信封；Corroborated mined 路线只交付受保护 data。typed 边界按同一错误语义投影为 `RevertError`，保留所属 Decision 的状态；差异不能被写成所有 raw 路线完全相同。
 - 单源响应的 malformed／请求绑定失败／无法规范编码不贡献支持，保留故障及分母；标准方法能力错误、合法异见和调用者取消不能一律归为 provider 不规范。
+- 聚合读取在没有可用回答且已记录 malformed 准入故障时，统一返回 `ErrMalformedResponse`，不因 Strict／Median／Local／pending 或 checked／canonical 执行路径改变。只有协议错误、通信失败等不可用来源而没有 malformed 故障时，交由 resolver 返回 `ErrNoValidResponse`；调用取消、collection 失败、内部错误及本地资源拒绝仍遵循各自的终止优先级。逐源原始事实、故障和固定分母始终保留。后置 typed 范围错误按其独立合同处理，不改写已经形成的选择事实。
 - 公开 Call 本地拒绝未知方法；低层 Registry forwarding 不扩张公开 allow-list。主聚合失败清空公开 Decision.Value；后置 typed／派生绑定失败保留已经形成的聚合事实，业务返回值和最终错误仍表达失败。corroborated null／revert 的业务映射按返回值合同区分。
 
 ## 5. 独立交易的具体形态与对象合同

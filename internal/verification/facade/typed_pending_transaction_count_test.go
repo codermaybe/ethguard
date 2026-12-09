@@ -41,8 +41,8 @@ func TestPendingTransactionCountNullIsMalformed(t *testing.T) {
 	defer cancel()
 
 	count, result, err := client.PendingTransactionCount(ctx)
-	if count != 0 || result.Decision == nil || err == nil || !errors.Is(err, ethguard.ErrNoValidResponse) {
-		t.Fatalf("pending null = count:%d result:%+v err:%v, want no-valid-response", count, result, err)
+	if count != 0 || result.Decision == nil || !errors.Is(err, ethguard.ErrMalformedResponse) {
+		t.Fatalf("pending null = count:%d result:%+v err:%v, want malformed-response", count, result, err)
 	}
 }
 

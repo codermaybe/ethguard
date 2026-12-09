@@ -1496,10 +1496,10 @@ func TestVerificationCallRevertAbstainConservation(t *testing.T) {
 // TestVerificationLocalWholeAnswerShapeBoundary records the method-specific limit of
 // the mutation invariant for upstream-local whole answers. T09 exercises only
 // the top-level shapes each method declares (boolean for net_listening, false
-// for eth_syncing). A non-boolean listening response fails official admission
-// and retains its source fault; syncing true reaches the method's false-only
-// rule and its no-valid-response boundary. The syncing progress object is
-// deliberately not synthesized here; pipeline 5.1.1 keeps that state a capture gap.
+// for eth_syncing). A non-boolean listening response and syncing true both
+// fail method admission and retain their malformed-response source fault.
+// The syncing progress object is deliberately not synthesized here; pipeline
+// 5.1.1 keeps that state a capture gap.
 func TestVerificationLocalWholeAnswerShapeBoundary(t *testing.T) {
 	t.Run(methods.MethodListening, func(t *testing.T) {
 		fleet := t09NewFleet(t, 1)
@@ -1533,11 +1533,11 @@ func TestVerificationLocalWholeAnswerShapeBoundary(t *testing.T) {
 		fleet := t09NewFleet(t, 1)
 		fleet.returnOne(methods.MethodSyncing, json.RawMessage(`true`))
 		decision, err := callDecision(fleet.client.Call(fleet.context(t), methods.MethodSyncing))
-		if !errors.Is(err, rpc.ErrNoValidResponse) || decision.Status != rpc.Unknown || len(decision.Value) != 0 {
+		if !errors.Is(err, rpc.ErrMalformedResponse) || decision.Status != rpc.Unknown || len(decision.Value) != 0 {
 			t.Fatalf("true syncing = status %v value %s err %v", decision.Status, decision.Value, err)
 		}
-		if _, _, err := fleet.client.SyncProgress(fleet.context(t)); !errors.Is(err, rpc.ErrNoValidResponse) {
-			t.Fatalf("typed boundary error = %v, want no valid response", err)
+		if _, _, err := fleet.client.SyncProgress(fleet.context(t)); !errors.Is(err, rpc.ErrMalformedResponse) {
+			t.Fatalf("typed boundary error = %v, want malformed response", err)
 		}
 	})
 }

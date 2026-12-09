@@ -166,7 +166,7 @@ func (o Outcome) ValidateSources(obs []rpc.SourceSummary) error {
 				return bad("exclusion without interpretation")
 			}
 		case rpc.VerdictUnusable:
-			if SourceCause(b, true) == nil {
+			if SourceCause(b, false) == nil {
 				return bad("unusable source has no recorded cause")
 			}
 		}

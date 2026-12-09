@@ -470,10 +470,10 @@ func (a *Aggregator) resolvePhase(state *invocationState, started time.Time) *ea
 	if state.collectErr != nil && !hasUsableSources(state.sourceFacts()) {
 		return a.unknownExit(state, started, state.collectErr, scope)
 	}
-	// Admission runs before clustering, so when every delivered response is
-	// malformed there is no usable cluster from which Strict could preserve
-	// the more specific malformed-response class. Keep that class visible to
-	// typed callers instead of replacing it with ErrNoValidResponse.
+	// Admission owns malformed-response attribution on every processing route.
+	// If no usable answer remains, preserve that class rather than letting an
+	// implementation detail (checked versus canonical processing) choose the
+	// public error. Protocol and exchange failures alone still reach resolution.
 	if state.collectErr == nil && !hasUsableSources(state.sourceFacts()) && hasMalformedSources(state.sourceFacts()) {
 		admissionErr := firstMalformedSource(state.sourceFacts())
 		return a.unknownExit(state, started, fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, admissionErr), scope)

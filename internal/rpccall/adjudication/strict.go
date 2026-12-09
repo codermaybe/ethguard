@@ -321,7 +321,7 @@ func (f strictFunc) outcomeValidAnswers(obs []rpc.Observation) (Outcome, error) 
 	if f.checked != nil {
 		items := rawCheckedObservations(obs, f)
 		facts := checkedSources(items)
-		ranked, skipped, err := rankChecked(items, true)
+		ranked, skipped, err := rankChecked(items, true, f.includeRPCError)
 		if decision, resourceErr, handled := resourceAdjudication(Corroboration{}, true, facts, ranked, skipped, err); handled {
 			return completeSourceOutcome(facts, decision, verdictsFromRanked(facts, ranked, skipped), resourceErr)
 		}

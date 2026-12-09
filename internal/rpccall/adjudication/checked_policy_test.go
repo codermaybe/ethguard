@@ -198,3 +198,81 @@ func TestCheckedCallMissingViewAndSavedResultAreInternal(t *testing.T) {
 		t.Fatalf("missing saved call result was silently skipped: %+v, %v", out, err)
 	}
 }
+
+func TestCheckedPoliciesPreserveUnavailableSourceCauses(t *testing.T) {
+	process := func(view jsonsafe.Value) (ProcessedValue, error) {
+		return ProcessedValue{Key: "1", Canonical: bytes.Clone(view.Raw())}, nil
+	}
+	protocol := checkedPolicyObservation("protocol", `null`)
+	protocol.Response.Answer = rpc.ProtocolAnswer(rpctest.RPCErrorWithData(-32000, "provider refusal", nil, false))
+	exchange := checkedPolicyObservation("exchange", `null`)
+	exchange.Response = rpc.Response{Exchange: rpc.Exchange{Cause: errors.New("connection failed")}}
+	rejected := checkedPolicyObservation("rejected", `true`)
+	rejected.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationRejected, Cause: rpc.ErrMalformedResponse}
+	excluded := checkedPolicyObservation("excluded", `true`)
+	excluded.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationExcluded, Cause: errors.New("outside candidate domain")}
+	for _, tc := range []struct {
+		name   string
+		policy Resolver
+	}{
+		{"strict", Strict(nil, WithCheckedProcessing(process))},
+		{"median", Median(nil, WithMedianCheckedProcessing(process))},
+		{"local", Local(nil, WithLocalCheckedProcessing(process))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			policy := CheckedResolverFor(tc.policy)
+			for _, mixed := range []bool{false, true} {
+				observations := []rpc.Observation{protocol}
+				if mixed {
+					observations = append(observations, exchange, rejected, excluded)
+				}
+				// Admission need not invoke a method processor for a source
+				// already unavailable at the response boundary.
+				items := make([]CheckedObservation, 0, len(observations)+5)
+				for _, item := range observations {
+					items = append(items, CheckedObservation{Source: SourceFacts(item)})
+				}
+				out, err := policy.ResolveChecked(Corroboration{}, items)
+				if !errors.Is(err, rpc.ErrNoValidResponse) || errors.Is(err, rpc.ErrInvalidCanonicalResult) || out.Decision.Status != rpc.Unknown || out.Decision.Value != nil || out.Decision.Adjudication.Reason != rpc.ReasonNoCandidate {
+					t.Fatalf("mixed=%v: unavailable source became internal failure: %+v, %v", mixed, out.Decision, err)
+				}
+				if err := out.ValidateSources(checkedSources(items)); err != nil {
+					t.Fatalf("mixed=%v: lost source facts: %v", mixed, err)
+				}
+				if _, err := policy.EvaluateChecked(Corroboration{}, items); !errors.Is(err, rpc.ErrNoValidResponse) {
+					t.Fatalf("mixed=%v: evaluation changed refusal class: %v", mixed, err)
+				}
+				if _, err := tc.policy.Resolve(observations); !errors.Is(err, rpc.ErrNoValidResponse) {
+					t.Fatalf("mixed=%v: standalone entry changed refusal class: %v", mixed, err)
+				}
+				for _, id := range []string{"valid-a", "valid-b", "valid-c", "valid-d", "valid-e"} {
+					item := checkedPolicyObservation(id, `"0x1"`)
+					view, err := jsonsafe.Parse(item.Response.Answer.Result)
+					if err != nil {
+						t.Fatal(err)
+					}
+					items = append(items, policy.ProcessChecked(item, view))
+				}
+				out, err = policy.ResolveChecked(Corroboration{}, items)
+				if err != nil || string(out.Decision.Value) != `"0x1"` || out.Decision.Adjudication.Reason != rpc.ReasonAccepted {
+					t.Fatalf("mixed=%v: unavailable sources hid usable candidates: %+v, %v", mixed, out.Decision, err)
+				}
+				if err := out.ValidateSources(checkedSources(items)); err != nil {
+					t.Fatalf("mixed=%v: successful selection lost source facts: %v", mixed, err)
+				}
+			}
+		})
+	}
+}
+
+func TestCheckedStrictIncludesProtocolOnlyWhenDeclared(t *testing.T) {
+	item := checkedPolicyObservation("protocol", `null`)
+	item.Response.Answer = rpc.ProtocolAnswer(rpctest.RPCErrorWithData(-32000, "provider refusal", nil, false))
+	policy := Strict(nil, WithRPCErrorBodies(), WithCheckedProcessing(func(view jsonsafe.Value) (ProcessedValue, error) {
+		return ProcessedValue{Key: "protocol", Canonical: bytes.Clone(view.Raw())}, nil
+	}))
+	out, err := policy.Resolve([]rpc.Observation{item})
+	if err != nil || out.Decision.Status != rpc.Selected || len(out.Decision.Support) != 1 || !bytes.Contains(out.Decision.Value, []byte(`"message":"provider refusal"`)) {
+		t.Fatalf("declared protocol candidate refused: %+v, %v", out.Decision, err)
+	}
+}
