@@ -190,7 +190,8 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 				case modulePath, modulePath + "/ethapi", modulePath + "/rpc", subscriptionBridgePath, adapterBridgePath,
 					"github.com/ethereum/go-ethereum", "github.com/ethereum/go-ethereum/common",
 					"github.com/ethereum/go-ethereum/core/types", "github.com/ethereum/go-ethereum/crypto",
-					"github.com/ethereum/go-ethereum/trie", "github.com/ethereum/go-ethereum/ethclient", "github.com/ethereum/go-ethereum/rpc":
+					"github.com/ethereum/go-ethereum/trie", "github.com/ethereum/go-ethereum/ethclient", "github.com/ethereum/go-ethereum/rpc",
+					"github.com/holiman/uint256":
 				default:
 					t.Errorf("ethadapter imports unapproved production dependency %s", imp)
 				}

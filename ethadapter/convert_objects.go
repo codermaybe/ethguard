@@ -11,6 +11,7 @@ import (
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethereum/go-ethereum/trie"
+	"github.com/holiman/uint256"
 )
 
 // ToGethHeader converts all header commitments and verifies the advertised hash.
@@ -54,149 +55,267 @@ func ToGethTransaction(tx *ethapi.Transaction) (*types.Transaction, ConversionRe
 	if tx == nil {
 		return nil, ConversionReport{}, conversionError("Transaction", "value", "nil transaction", nil)
 	}
-	raw, err := json.Marshal(tx)
-	if err != nil {
-		return nil, ConversionReport{}, conversionError("Transaction", "value", "invalid union", err)
-	}
-	if _, err := ethapi.NewTransaction(raw); err != nil {
-		return nil, ConversionReport{}, conversionError("Transaction", "value", "invalid public model", err)
-	}
-	return toGethTransactionAdmitted(raw)
+	return toGethTransactionValue(*tx)
 }
 
-// toGethTransactionAdmitted consumes JSON already accepted by NewTransaction.
-// Admission preserves scalar spellings; geth width, signature and hash checks
-// still belong to this conversion, including for adapter-produced input.
-func toGethTransactionAdmitted(raw json.RawMessage) (*types.Transaction, ConversionReport, error) {
-	var fields map[string]json.RawMessage
-	err := json.Unmarshal(raw, &fields)
-	if err != nil {
-		return nil, ConversionReport{}, conversionError("Transaction", "value", "invalid JSON", err)
+// transactionFields borrows the signed payload and RPC context of either public
+// transaction union. Block context is mandatory; query context may be null.
+type transactionFields struct {
+	typ               uint8
+	txType            ethapi.Quantity
+	chainID           *ethapi.Quantity
+	nonce, gas, value ethapi.Quantity
+	gasPrice          *ethapi.Quantity
+	feeCap, tipCap    ethapi.Quantity
+	blobFeeCap        ethapi.Quantity
+	input             ethapi.Data
+	to                *ethapi.Address
+	legacyV, r, s     ethapi.Quantity
+	parity            ethapi.HexByte
+	v                 *ethapi.HexByte
+	access            []ethapi.AccessListItem
+	blobHashes        []ethapi.Hash
+	authorizations    []ethapi.AuthorizationTuple
+	from              ethapi.Address
+	hash              ethapi.Hash
+	blockHash         *ethapi.Hash
+	blockNumber       *ethapi.Quantity
+	blockTimestamp    *ethapi.Quantity
+	transactionIndex  *ethapi.Quantity
+}
+
+func transactionDestination(value **ethapi.Address) *ethapi.Address {
+	if value == nil {
+		return nil
 	}
-	c := converter{kind: "Transaction"}
-	text := func(field string) string {
-		var value string
-		if err := json.Unmarshal(fields[field], &value); err != nil {
-			c.fail(field, "expected quantity or hex string", err)
+	return *value
+}
+
+func toGethTransactionValue[T ethapi.Transaction | ethapi.BlockTransaction](tx T) (*types.Transaction, ConversionReport, error) {
+	var fields transactionFields
+	branches := 0
+	switch value := any(tx).(type) {
+	case ethapi.Transaction:
+		if v := value.SignedLegacyTransaction; v != nil {
+			branches++
+			fields = transactionFields{typ: types.LegacyTxType, txType: v.Type, chainID: v.ChainId,
+				nonce: v.Nonce, gas: v.Gas, value: v.Value, gasPrice: &v.GasPrice, input: v.Input,
+				to: transactionDestination(v.To), legacyV: v.V, r: v.R, s: v.S, from: v.From, hash: v.Hash,
+				blockHash: v.BlockHash, blockNumber: v.BlockNumber, blockTimestamp: v.BlockTimestamp, transactionIndex: v.TransactionIndex}
 		}
-		return value
+		if v := value.Signed2930Transaction; v != nil {
+			branches++
+			fields = transactionFields{typ: types.AccessListTxType, txType: v.Type, chainID: &v.ChainId,
+				nonce: v.Nonce, gas: v.Gas, value: v.Value, gasPrice: &v.GasPrice, input: v.Input,
+				to: transactionDestination(v.To), parity: v.YParity, v: v.V, r: v.R, s: v.S, access: v.AccessList,
+				from: v.From, hash: v.Hash, blockHash: v.BlockHash, blockNumber: v.BlockNumber,
+				blockTimestamp: v.BlockTimestamp, transactionIndex: v.TransactionIndex}
+		}
+		if v := value.Signed1559Transaction; v != nil {
+			branches++
+			fields = transactionFields{typ: types.DynamicFeeTxType, txType: v.Type, chainID: &v.ChainId,
+				nonce: v.Nonce, gas: v.Gas, value: v.Value, gasPrice: &v.GasPrice, feeCap: v.MaxFeePerGas, tipCap: v.MaxPriorityFeePerGas,
+				input: v.Input, to: transactionDestination(v.To), parity: v.YParity, v: v.V, r: v.R, s: v.S, access: v.AccessList,
+				from: v.From, hash: v.Hash, blockHash: v.BlockHash, blockNumber: v.BlockNumber,
+				blockTimestamp: v.BlockTimestamp, transactionIndex: v.TransactionIndex}
+		}
+		if v := value.Signed4844Transaction; v != nil {
+			branches++
+			fields = transactionFields{typ: types.BlobTxType, txType: v.Type, chainID: &v.ChainId,
+				nonce: v.Nonce, gas: v.Gas, value: v.Value, gasPrice: v.GasPrice, feeCap: v.MaxFeePerGas, tipCap: v.MaxPriorityFeePerGas,
+				blobFeeCap: v.MaxFeePerBlobGas, input: v.Input, to: &v.To, parity: v.YParity, v: v.V, r: v.R, s: v.S,
+				access: v.AccessList, blobHashes: v.BlobVersionedHashes, from: v.From, hash: v.Hash,
+				blockHash: v.BlockHash, blockNumber: v.BlockNumber, blockTimestamp: v.BlockTimestamp, transactionIndex: v.TransactionIndex}
+		}
+		if v := value.Signed7702Transaction; v != nil {
+			branches++
+			fields = transactionFields{typ: types.SetCodeTxType, txType: v.Type, chainID: &v.ChainId,
+				nonce: v.Nonce, gas: v.Gas, value: v.Value, gasPrice: v.GasPrice, feeCap: v.MaxFeePerGas, tipCap: v.MaxPriorityFeePerGas,
+				input: v.Input, to: &v.To, parity: v.YParity, v: v.V, r: v.R, s: v.S, access: v.AccessList, authorizations: v.AuthorizationList,
+				from: v.From, hash: v.Hash, blockHash: v.BlockHash, blockNumber: v.BlockNumber,
+				blockTimestamp: v.BlockTimestamp, transactionIndex: v.TransactionIndex}
+		}
+	case ethapi.BlockTransaction:
+		if v := value.SignedLegacyTransaction; v != nil {
+			branches++
+			fields = transactionFields{typ: types.LegacyTxType, txType: v.Type, chainID: v.ChainId,
+				nonce: v.Nonce, gas: v.Gas, value: v.Value, gasPrice: &v.GasPrice, input: v.Input,
+				to: transactionDestination(v.To), legacyV: v.V, r: v.R, s: v.S, from: v.From, hash: v.Hash,
+				blockHash: &v.BlockHash, blockNumber: &v.BlockNumber, blockTimestamp: &v.BlockTimestamp, transactionIndex: &v.TransactionIndex}
+		}
+		if v := value.Signed2930Transaction; v != nil {
+			branches++
+			fields = transactionFields{typ: types.AccessListTxType, txType: v.Type, chainID: &v.ChainId,
+				nonce: v.Nonce, gas: v.Gas, value: v.Value, gasPrice: &v.GasPrice, input: v.Input,
+				to: transactionDestination(v.To), parity: v.YParity, v: v.V, r: v.R, s: v.S, access: v.AccessList,
+				from: v.From, hash: v.Hash, blockHash: &v.BlockHash, blockNumber: &v.BlockNumber,
+				blockTimestamp: &v.BlockTimestamp, transactionIndex: &v.TransactionIndex}
+		}
+		if v := value.Signed1559Transaction; v != nil {
+			branches++
+			fields = transactionFields{typ: types.DynamicFeeTxType, txType: v.Type, chainID: &v.ChainId,
+				nonce: v.Nonce, gas: v.Gas, value: v.Value, gasPrice: &v.GasPrice, feeCap: v.MaxFeePerGas, tipCap: v.MaxPriorityFeePerGas,
+				input: v.Input, to: transactionDestination(v.To), parity: v.YParity, v: v.V, r: v.R, s: v.S, access: v.AccessList,
+				from: v.From, hash: v.Hash, blockHash: &v.BlockHash, blockNumber: &v.BlockNumber,
+				blockTimestamp: &v.BlockTimestamp, transactionIndex: &v.TransactionIndex}
+		}
+		if v := value.Signed4844Transaction; v != nil {
+			branches++
+			fields = transactionFields{typ: types.BlobTxType, txType: v.Type, chainID: &v.ChainId,
+				nonce: v.Nonce, gas: v.Gas, value: v.Value, gasPrice: v.GasPrice, feeCap: v.MaxFeePerGas, tipCap: v.MaxPriorityFeePerGas,
+				blobFeeCap: v.MaxFeePerBlobGas, input: v.Input, to: &v.To, parity: v.YParity, v: v.V, r: v.R, s: v.S,
+				access: v.AccessList, blobHashes: v.BlobVersionedHashes, from: v.From, hash: v.Hash,
+				blockHash: &v.BlockHash, blockNumber: &v.BlockNumber, blockTimestamp: &v.BlockTimestamp, transactionIndex: &v.TransactionIndex}
+		}
+		if v := value.Signed7702Transaction; v != nil {
+			branches++
+			fields = transactionFields{typ: types.SetCodeTxType, txType: v.Type, chainID: &v.ChainId,
+				nonce: v.Nonce, gas: v.Gas, value: v.Value, gasPrice: v.GasPrice, feeCap: v.MaxFeePerGas, tipCap: v.MaxPriorityFeePerGas,
+				input: v.Input, to: &v.To, parity: v.YParity, v: v.V, r: v.R, s: v.S, access: v.AccessList, authorizations: v.AuthorizationList,
+				from: v.From, hash: v.Hash, blockHash: &v.BlockHash, blockNumber: &v.BlockNumber,
+				blockTimestamp: &v.BlockTimestamp, transactionIndex: &v.TransactionIndex}
+		}
 	}
-	getBig := func(field string) *big.Int { return c.big(field, text(field)) }
-	getU64 := func(field string) uint64 { return c.u64(field, text(field)) }
+	if branches != 1 {
+		return nil, ConversionReport{}, conversionError("Transaction", "value", "invalid union", nil)
+	}
+	return convertTransactionFields(fields)
+}
+
+func (c *converter) uint256(field, value string) *uint256.Int {
+	n, err := parseCanonicalUint256(value)
+	if err != nil {
+		c.fail(field, "invalid uint256 quantity", err)
+		return new(uint256.Int)
+	}
+	return n
+}
+
+func (c *converter) quantitySpelling(field string, value *ethapi.Quantity) {
+	if value != nil {
+		if err := validateCanonicalQuantity(string(*value)); err != nil {
+			c.fail(field, "invalid unsigned quantity", err)
+		}
+	}
+}
+
+func (c *converter) accessList(value []ethapi.AccessListItem) types.AccessList {
+	if value == nil {
+		c.fail("accessList", "expected a non-null array", nil)
+	}
+	out := make(types.AccessList, len(value))
+	for i, item := range value {
+		out[i].Address = c.address("accessList.address", string(item.Address))
+		if item.StorageKeys == nil {
+			c.fail("accessList.storageKeys", "expected a non-null array", nil)
+		}
+		out[i].StorageKeys = make([]common.Hash, len(item.StorageKeys))
+		for j, key := range item.StorageKeys {
+			out[i].StorageKeys[j] = c.hash("accessList.storageKeys", string(key))
+		}
+	}
+	return out
+}
+
+func convertTransactionFields(f transactionFields) (*types.Transaction, ConversionReport, error) {
+	c := converter{kind: "Transaction"}
+	if c.u64("type", string(f.txType)) != uint64(f.typ) {
+		c.fail("type", "disagrees with transaction union branch", nil)
+	}
+	nonce, gas := c.u64("nonce", string(f.nonce)), c.u64("gas", string(f.gas))
+	input := c.bytes("input", string(f.input), -1)
 	var to *common.Address
-	if value := fields["to"]; len(value) != 0 && string(value) != "null" {
-		a := c.address("to", text("to"))
+	if f.to != nil {
+		a := c.address("to", string(*f.to))
 		to = &a
 	}
+	c.address("from", string(f.from))
+	c.optionalHash("blockHash", f.blockHash)
+	c.quantitySpelling("blockNumber", f.blockNumber)
+	c.quantitySpelling("blockTimestamp", f.blockTimestamp)
+	c.quantitySpelling("transactionIndex", f.transactionIndex)
+	want := c.hash("hash", string(f.hash))
+	var gasPrice *big.Int
+	if f.typ == types.LegacyTxType || f.typ == types.AccessListTxType {
+		gasPrice = c.big("gasPrice", string(*f.gasPrice))
+	} else {
+		c.quantitySpelling("gasPrice", f.gasPrice)
+	}
 	var access types.AccessList
-	if value := fields["accessList"]; len(value) != 0 {
-		if err := json.Unmarshal(value, &access); err != nil {
-			c.fail("accessList", "invalid access list", err)
+	if f.typ != types.LegacyTxType {
+		access = c.accessList(f.access)
+	}
+	var parity byte
+	if f.typ != types.LegacyTxType {
+		parity = c.hexByte("yParity", string(f.parity))
+		if parity > 1 {
+			c.fail("yParity", "must be zero or one", nil)
+		}
+		if f.v != nil && c.hexByte("v", string(*f.v)) != parity {
+			c.fail("v", "disagrees with yParity", nil)
 		}
 	}
 	var out *types.Transaction
-	typ := getU64("type")
-	if typ <= types.DynamicFeeTxType {
-		nonce, gas, value, input := getU64("nonce"), getU64("gas"), getBig("value"), c.bytes("input", text("input"), -1)
-		r, s := getBig("r"), getBig("s")
-		var v *big.Int
-		if typ == types.LegacyTxType {
-			v = getBig("v")
-		} else {
-			// yParity is a byte in the standard model, whereas V is a quantity.
-			parity := c.hexByte("yParity", text("yParity"))
-			v = new(big.Int).SetUint64(uint64(parity))
-			if parity > 1 {
-				c.fail("yParity", "must be zero or one", nil)
-			}
-			if len(fields["v"]) != 0 && c.hexByte("v", text("v")) != parity {
-				c.fail("v", "disagrees with yParity", nil)
-			}
+	switch f.typ {
+	case types.LegacyTxType:
+		out = types.NewTx(&types.LegacyTx{Nonce: nonce, GasPrice: gasPrice, Gas: gas, To: to,
+			Value: c.big("value", string(f.value)), Data: input, V: c.big("v", string(f.legacyV)), R: c.big("r", string(f.r)), S: c.big("s", string(f.s))})
+		if f.chainID != nil && out.ChainId().Cmp(c.big("chainId", string(*f.chainID))) != 0 {
+			c.fail("chainId", "disagrees with signature V", nil)
 		}
-		switch typ {
-		case types.LegacyTxType:
-			out = types.NewTx(&types.LegacyTx{Nonce: nonce, GasPrice: getBig("gasPrice"), Gas: gas, To: to, Value: value, Data: input, V: v, R: r, S: s})
-			if len(fields["chainId"]) != 0 && out.ChainId().Cmp(getBig("chainId")) != 0 {
-				c.fail("chainId", "disagrees with signature V", nil)
-			}
-		case types.AccessListTxType:
-			out = types.NewTx(&types.AccessListTx{ChainID: getBig("chainId"), Nonce: nonce, GasPrice: getBig("gasPrice"), Gas: gas, To: to, Value: value, Data: input, AccessList: access, V: v, R: r, S: s})
-		case types.DynamicFeeTxType:
-			out = types.NewTx(&types.DynamicFeeTx{ChainID: getBig("chainId"), Nonce: nonce, GasTipCap: getBig("maxPriorityFeePerGas"), GasFeeCap: getBig("maxFeePerGas"), Gas: gas, To: to, Value: value, Data: input, AccessList: access, V: v, R: r, S: s})
+	case types.AccessListTxType:
+		out = types.NewTx(&types.AccessListTx{ChainID: c.big("chainId", string(*f.chainID)), Nonce: nonce, GasPrice: gasPrice, Gas: gas, To: to,
+			Value: c.big("value", string(f.value)), Data: input, AccessList: access, V: new(big.Int).SetUint64(uint64(parity)), R: c.big("r", string(f.r)), S: c.big("s", string(f.s))})
+	case types.DynamicFeeTxType:
+		out = types.NewTx(&types.DynamicFeeTx{ChainID: c.big("chainId", string(*f.chainID)), Nonce: nonce,
+			GasTipCap: c.big("maxPriorityFeePerGas", string(f.tipCap)), GasFeeCap: c.big("maxFeePerGas", string(f.feeCap)), Gas: gas, To: to,
+			Value: c.big("value", string(f.value)), Data: input, AccessList: access, V: new(big.Int).SetUint64(uint64(parity)), R: c.big("r", string(f.r)), S: c.big("s", string(f.s))})
+	case types.BlobTxType:
+		if f.blobHashes == nil {
+			c.fail("blobVersionedHashes", "expected a non-null array", nil)
 		}
-	} else if typ == types.BlobTxType || typ == types.SetCodeTxType {
-		// Geth's blob/set-code codec uses MustFromBig for several uint256
-		// fields. Check every protocol-width quantity before invoking it so
-		// hostile direct ethapi values produce ConversionError, never panic.
-		for _, field := range []string{"chainId", "maxPriorityFeePerGas", "maxFeePerGas", "maxFeePerBlobGas", "value", "r", "s"} {
-			if len(fields[field]) != 0 && getBig(field).BitLen() > 256 {
-				c.fail(field, "overflows uint256", nil)
-			}
+		hashes := make([]common.Hash, len(f.blobHashes))
+		for i, hash := range f.blobHashes {
+			hashes[i] = c.hash("blobVersionedHashes", string(hash))
 		}
-		if c.err != nil {
-			return nil, c.report, c.err
+		out = types.NewTx(&types.BlobTx{ChainID: c.uint256("chainId", string(*f.chainID)), Nonce: nonce,
+			GasTipCap: c.uint256("maxPriorityFeePerGas", string(f.tipCap)), GasFeeCap: c.uint256("maxFeePerGas", string(f.feeCap)), Gas: gas, To: *to,
+			Value: c.uint256("value", string(f.value)), Data: input, AccessList: access, BlobFeeCap: c.uint256("maxFeePerBlobGas", string(f.blobFeeCap)), BlobHashes: hashes,
+			V: uint256.NewInt(uint64(parity)), R: c.uint256("r", string(f.r)), S: c.uint256("s", string(f.s))})
+	case types.SetCodeTxType:
+		if f.authorizations == nil {
+			c.fail("authorizationList", "expected a non-null array", nil)
 		}
-		// The codec owns the actual blob/auth tuple representation.
-		out = new(types.Transaction)
-		for _, field := range []string{"yParity", "v"} {
-			if len(fields[field]) != 0 {
-				fields[field], err = json.Marshal(quantity(uint64(c.hexByte(field, text(field)))))
-				if err != nil {
-					c.fail(field, "encode signature byte", err)
-				}
+		auth := make([]types.SetCodeAuthorization, len(f.authorizations))
+		for i, item := range f.authorizations {
+			p := c.hexByte("authorizationList.yParity", string(item.YParity))
+			if p > 1 {
+				c.fail("authorizationList.yParity", "must be zero or one", nil)
 			}
+			auth[i] = types.SetCodeAuthorization{ChainID: *c.uint256("authorizationList.chainId", string(item.ChainId)),
+				Address: c.address("authorizationList.address", string(item.Address)), Nonce: c.u64("authorizationList.nonce", string(item.Nonce)),
+				V: p, R: *c.uint256("authorizationList.r", string(item.R)), S: *c.uint256("authorizationList.s", string(item.S))}
 		}
-		if typ == types.SetCodeTxType {
-			var authorizations []map[string]json.RawMessage
-			if err := json.Unmarshal(fields["authorizationList"], &authorizations); err != nil {
-				c.fail("authorizationList", "invalid authorizations", err)
-			}
-			for _, auth := range authorizations {
-				var parity string
-				if err := json.Unmarshal(auth["yParity"], &parity); err != nil {
-					c.fail("authorizationList.yParity", "invalid parity", err)
-					continue
-				}
-				b := c.hexByte("authorizationList.yParity", parity)
-				if b > 1 {
-					c.fail("authorizationList.yParity", "must be zero or one", nil)
-				}
-				encoded, err := json.Marshal(quantity(uint64(b)))
-				if err != nil {
-					c.fail("authorizationList.yParity", "encode parity", err)
-				}
-				auth["yParity"] = encoded
-			}
-			encoded, err := json.Marshal(authorizations)
-			if err != nil {
-				c.fail("authorizationList", "encode authorizations", err)
-			}
-			fields["authorizationList"] = encoded
-		}
-		normalized, marshalErr := json.Marshal(fields)
-		if marshalErr != nil {
-			c.fail("value", "encode typed transaction", marshalErr)
-		} else if err := json.Unmarshal(normalized, out); err != nil {
-			c.fail("value", "invalid typed transaction", err)
-		}
-	} else {
-		c.fail("type", "unsupported transaction type", nil)
+		out = types.NewTx(&types.SetCodeTx{ChainID: c.uint256("chainId", string(*f.chainID)), Nonce: nonce,
+			GasTipCap: c.uint256("maxPriorityFeePerGas", string(f.tipCap)), GasFeeCap: c.uint256("maxFeePerGas", string(f.feeCap)), Gas: gas, To: *to,
+			Value: c.uint256("value", string(f.value)), Data: input, AccessList: access, AuthList: auth,
+			V: uint256.NewInt(uint64(parity)), R: c.uint256("r", string(f.r)), S: c.uint256("s", string(f.s))})
 	}
-	want := c.hash("hash", text("hash"))
 	if c.err != nil {
 		return nil, c.report, c.err
 	}
 	v, r, sigS := out.RawSignatureValues()
-	parity := new(big.Int).Set(v)
-	if typ == types.LegacyTxType {
+	var signatureParity big.Int
+	signatureParity.Set(v)
+	if f.typ == types.LegacyTxType {
 		if v.Cmp(big.NewInt(35)) >= 0 {
-			parity.Sub(v, big.NewInt(35))
-			parity.And(parity, big.NewInt(1))
+			signatureParity.Sub(v, big.NewInt(35))
+			signatureParity.And(&signatureParity, big.NewInt(1))
 		} else {
-			parity.Sub(v, big.NewInt(27))
+			signatureParity.Sub(v, big.NewInt(27))
 		}
 	}
-	if !parity.IsUint64() || parity.Uint64() > 1 || !crypto.ValidateSignatureValues(byte(parity.Uint64()), r, sigS, false) {
+	if !signatureParity.IsUint64() || signatureParity.Uint64() > 1 || !crypto.ValidateSignatureValues(byte(signatureParity.Uint64()), r, sigS, false) {
 		return nil, c.report, conversionError("Transaction", "signature", "invalid signed transaction", nil)
 	}
 	if out.Hash() != want {
@@ -205,12 +324,12 @@ func toGethTransactionAdmitted(raw json.RawMessage) (*types.Transaction, Convers
 	for _, field := range []string{"from", "blockHash", "blockNumber", "blockTimestamp", "transactionIndex"} {
 		c.report.add(field, "RPC context is not carried by types.Transaction")
 	}
-	if typ == types.DynamicFeeTxType || typ == types.BlobTxType || typ == types.SetCodeTxType {
-		if len(fields["gasPrice"]) != 0 {
+	if f.typ == types.DynamicFeeTxType || f.typ == types.BlobTxType || f.typ == types.SetCodeTxType {
+		if f.gasPrice != nil {
 			c.report.add("gasPrice", "effective RPC gas price is not a signed dynamic-fee transaction field")
 		}
 	}
-	if typ == types.BlobTxType {
+	if f.typ == types.BlobTxType {
 		c.report.add("blobSidecar", "ethapi exposes signed blob hashes but does not carry a blob sidecar")
 	}
 	return out, c.report, nil
@@ -266,14 +385,7 @@ func ToGethBlock(b *ethapi.Block, uncles []*ethapi.Header) (*types.Block, Conver
 	if b.Transactions.FullTransactions != nil {
 		body.Transactions = make([]*types.Transaction, len(*b.Transactions.FullTransactions))
 		for i, item := range *b.Transactions.FullTransactions {
-			raw, err := json.Marshal(item)
-			if err != nil {
-				return nil, c.report, conversionError("Block", "transactions", "invalid transaction union", err)
-			}
-			if _, err := ethapi.NewTransaction(raw); err != nil {
-				return nil, c.report, conversionError("Block", "transactions", "invalid transaction", err)
-			}
-			converted, extra, err := toGethTransactionAdmitted(raw)
+			converted, extra, err := toGethTransactionValue(item)
 			c.report.merge(extra)
 			if err != nil {
 				return nil, c.report, err

@@ -29,6 +29,7 @@ func TestAdapterProductionDependenciesAcrossPlatforms(t *testing.T) {
 		"github.com/ethereum/go-ethereum/trie":                         true,
 		"github.com/ethereum/go-ethereum/ethclient":                    true,
 		"github.com/ethereum/go-ethereum/rpc":                          true,
+		"github.com/holiman/uint256":                                   true,
 	}
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
