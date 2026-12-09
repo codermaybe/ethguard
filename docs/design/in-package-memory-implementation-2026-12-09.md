@@ -32,7 +32,7 @@ receipt hex 快路径仅在完整 schema 校验后且 IsPlainJSONString 成立�
 
 ## 独立保留的后续切片
 
-Step 2T Trusted 去 json.Valid **未实施**。目前 CanonicalResult 只证明 JSON 结构交接，并未携带方法专属 schema 证明；Go 私有字段也不提供线性所有权。value 与 evidence 的现有校验均保留。
+Step 2T 在后续切片中已实施生成 writer 的一次性 CanonicalDocument 交接，范围与证据见 [阶段推进记录](in-package-memory-stage2t-2026-12-09.md)。初轮 9e19f920 测量尚未包含此切片。新入口只移除有 writer 来源证明的 value JSON 扫描，evidence 保留独立检查；普通 Owned 和未迁移生产者保持严格。该凭证不等于最终 typed 消费者的方法专属证明。
 
 Step 4 的 trusted typed 出口 **未实施**。Decode*Admitted 仍接受普通 RawMessage，rpc.Decision.Value 可由外部构造和修改，不能直接当作不可伪造证明。后续须从方法专属准入结果到最终 decoder 建立完整不可变参数通道，再生成“只物化”路径，并验证复制、零值、重复消费、返回字节修改及失败回收。当前严格出口是有意保留的安全边界，不是已完成的去重验优化。
 
@@ -46,4 +46,4 @@ Spec 审计确认前三个实施阶段的主要路径落地，并明确上面尚
 
 完整性能数据、复现命令及最终验证记录见 [测量报告](../benchmarks/in-package-memory-2026-12-09/README.md)。
 
-最终独立进程测量 144/144 成功，六类 fixture 在两版和所有路径上的 canonical 输出摘要一致。同工作量单源公开请求的累计分配减少 44.4%–65.6%，来源准入层减少 69.7%–92.1%；这些结论限定于报告内的大样本。全部样本返回及关闭后的活动工作、驻留工作、等待者计数为零，调用方仍持有结果 evidence。全仓普通/race 仍有原始基线复现的七组失败；定向检查、vet、固定 lint 通过，protocol freshness 仍受 Python 3.11 环境缺失限制。上述未实施切片不包含在本次验收成果中。
+首轮独立进程测量 144/144 成功，六类 fixture 在两版和所有路径上的 canonical 输出摘要一致。同工作量单源公开请求的累计分配减少 44.4%–65.6%，来源准入层减少 69.7%–92.1%；这些结论限定于报告内的大样本。全部样本返回及关闭后的活动工作、驻留工作、等待者计数为零，调用方仍持有结果 evidence。首轮全仓普通/race 有原始基线复现的七组失败；定向检查、vet、固定 lint 通过，protocol freshness 当时受 Python 3.11 环境缺失限制。Step 2T 后续已在临时 Python 3.11.9 环境完成 protocol freshness，最新验证状态见阶段推进记录。上述未实施出口切片不包含在验收成果中。

@@ -32,26 +32,37 @@ func PrepareTransaction(req rpc.Request, value json.RawMessage) (json.RawMessage
 // PrepareTransactionChecked binds the same safety-checked response view used
 // by canonical processing, without a second raw-response gate.
 func PrepareTransactionChecked(req rpc.Request, view jsonsafe.Value) (json.RawMessage, error) {
-	if view.Kind() == 'n' {
-		return json.RawMessage("null"), nil
-	}
-	want, err := RequestedHash(req)
+	document, err := PrepareTransactionDocumentChecked(req, view)
 	if err != nil {
 		return nil, err
 	}
+	raw, _ := document.Take()
+	return raw, nil
+}
+
+// PrepareTransactionDocumentChecked preserves the checked admission rules
+// and keeps generated output sealed until its single ownership transfer.
+func PrepareTransactionDocumentChecked(req rpc.Request, view jsonsafe.Value) (response.CanonicalDocument, error) {
+	if view.Kind() == 'n' {
+		return response.CanonicalResultDocument("eth_getTransactionReceipt", view)
+	}
+	want, err := RequestedHash(req)
+	if err != nil {
+		return response.CanonicalDocument{}, err
+	}
 	fields, err := validateView(view)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)
+		return response.CanonicalDocument{}, fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)
 	}
 	if err := checkMinedIdentity(fields); err != nil {
-		return nil, fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)
+		return response.CanonicalDocument{}, fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)
 	}
 	if checkedString(fields.TransactionHash) != want.Hex() {
-		return nil, fmt.Errorf("%w: receipt transaction hash does not match requested hash", rpc.ErrMalformedResponse)
+		return response.CanonicalDocument{}, fmt.Errorf("%w: receipt transaction hash does not match requested hash", rpc.ErrMalformedResponse)
 	}
-	canonical, err := response.CanonicalReceipt(view)
+	canonical, err := response.CanonicalResultDocument("eth_getTransactionReceipt", view)
 	if err != nil {
-		return nil, fmt.Errorf("%w: receipt: %w", rpc.ErrMalformedResponse, err)
+		return response.CanonicalDocument{}, fmt.Errorf("%w: receipt: %w", rpc.ErrMalformedResponse, err)
 	}
 	return canonical, nil
 }
@@ -75,15 +86,26 @@ func PrepareBlock(req rpc.Request, value json.RawMessage) (json.RawMessage, erro
 // PrepareBlockChecked shares the enclosing response's complete safety check
 // with all receipt elements and request binding.
 func PrepareBlockChecked(req rpc.Request, rows jsonsafe.Value) (json.RawMessage, error) {
+	document, err := PrepareBlockDocumentChecked(req, rows)
+	if err != nil {
+		return nil, err
+	}
+	raw, _ := document.Take()
+	return raw, nil
+}
+
+// PrepareBlockDocumentChecked preserves the checked admission rules
+// and keeps generated output sealed until its single ownership transfer.
+func PrepareBlockDocumentChecked(req rpc.Request, rows jsonsafe.Value) (response.CanonicalDocument, error) {
 	if rows.Kind() == 'n' {
-		return json.RawMessage("null"), nil
+		return response.CanonicalResultDocument("eth_getBlockReceipts", rows)
 	}
 	if rows.Kind() != '[' {
-		return nil, fmt.Errorf("%w: block receipts must be an array", rpc.ErrMalformedResponse)
+		return response.CanonicalDocument{}, fmt.Errorf("%w: block receipts must be an array", rpc.ErrMalformedResponse)
 	}
 	hash, height, err := RequestedBlockRef(req)
 	if err != nil {
-		return nil, err
+		return response.CanonicalDocument{}, err
 	}
 	if err := rows.Elements(func(i int, row jsonsafe.Value) error {
 		fields, err := validateView(row)
@@ -101,11 +123,11 @@ func PrepareBlockChecked(req rpc.Request, rows jsonsafe.Value) (json.RawMessage,
 		}
 		return nil
 	}); err != nil {
-		return nil, err
+		return response.CanonicalDocument{}, err
 	}
-	canonical, err := response.CanonicalResult("eth_getBlockReceipts", rows)
+	canonical, err := response.CanonicalResultDocument("eth_getBlockReceipts", rows)
 	if err != nil {
-		return nil, fmt.Errorf("%w: block receipts: %w", rpc.ErrMalformedResponse, err)
+		return response.CanonicalDocument{}, fmt.Errorf("%w: block receipts: %w", rpc.ErrMalformedResponse, err)
 	}
 	return canonical, nil
 }

@@ -54,11 +54,11 @@ func processFeeHistory(_ context.Context, req rpc.Request, value jsonsafe.Value,
 		return adjudication.CanonicalResult{}, fmt.Errorf("%w: %v", rpc.ErrInvalidRequest, err)
 	}
 	percentiles, _ := requestPercentiles(req.Params[2])
-	canonical, err := feehistory.PrepareResponseChecked(req, value, len(percentiles))
+	canonical, err := feehistory.PrepareResponseDocumentChecked(req, value, len(percentiles))
 	if err != nil {
 		return adjudication.CanonicalResult{}, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
 	}
-	return adjudication.NewCanonicalResultOwned(canonical, nil)
+	return adjudication.NewCanonicalResultDocument(canonical, nil)
 }
 
 func validateFeeHistoryRequest(req rpc.Request) error {

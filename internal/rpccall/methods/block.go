@@ -22,11 +22,11 @@ func processBlockResponse(ctx context.Context, req rpc.Request, value jsonsafe.V
 	}
 	fullTx := len(req.Params) > 1 && isTrueParam(req.Params[1])
 	if !fullTx {
-		canonical, err := blockobject.EncodeForRequestChecked(req, value, byHash)
+		canonical, err := blockobject.EncodeForRequestDocumentChecked(req, value, byHash)
 		if err != nil {
 			return adjudication.CanonicalResult{}, err
 		}
-		return adjudication.NewCanonicalResultOwned(canonical, nil)
+		return adjudication.NewCanonicalResultDocument(canonical, nil)
 	}
 	full, err := blockobject.AdmitBlockChecked(ctx, req, value, byHash, call)
 	if err != nil {

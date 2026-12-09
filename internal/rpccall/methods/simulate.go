@@ -20,7 +20,7 @@ func simulateV1Spec() MethodSpec {
 	return MethodSpec{
 		Method:   MethodSimulateV1,
 		Workload: adjudication.WorkloadHeavy, Resolver: ResolverStrict,
-		Normalize: normalizeSimulateV1,
+		Normalize:        normalizeSimulateV1,
 		ProcessCanonical: processSimulateV1Canonical,
 		KeySource:        adjudication.RuleKeyCanonicalBytes, CompareKind: adjudication.RuleCompareObject,
 		Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true, DefaultTag: "latest"},
@@ -89,17 +89,26 @@ func processSimulateV1(view jsonsafe.Value) (adjudication.ProcessedValue, error)
 }
 
 func canonicalSimulateV1(view jsonsafe.Value) (json.RawMessage, error) {
-	canonical, err := response.CanonicalResult(MethodSimulateV1, view)
+	document, err := canonicalSimulateV1Document(view)
 	if err != nil {
-		return nil, fmt.Errorf("%w: simulate result JSON: %w", rpc.ErrMalformedResponse, err)
+		return nil, err
+	}
+	raw, _ := document.Take()
+	return raw, nil
+}
+
+func canonicalSimulateV1Document(view jsonsafe.Value) (response.CanonicalDocument, error) {
+	canonical, err := response.CanonicalResultDocument(MethodSimulateV1, view)
+	if err != nil {
+		return response.CanonicalDocument{}, fmt.Errorf("%w: simulate result JSON: %w", rpc.ErrMalformedResponse, err)
 	}
 	return canonical, nil
 }
 
 func processSimulateV1Canonical(_ context.Context, _ rpc.Request, view jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
-	canonical, err := canonicalSimulateV1(view)
+	canonical, err := canonicalSimulateV1Document(view)
 	if err != nil {
 		return adjudication.CanonicalResult{}, err
 	}
-	return adjudication.NewCanonicalResultOwned(canonical, nil)
+	return adjudication.NewCanonicalResultDocument(canonical, nil)
 }

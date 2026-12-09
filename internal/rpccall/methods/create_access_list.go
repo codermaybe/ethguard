@@ -51,27 +51,36 @@ func processAccessList(view jsonsafe.Value) (adjudication.ProcessedValue, error)
 }
 
 func canonicalAccessList(view jsonsafe.Value) (json.RawMessage, error) {
+	document, err := canonicalAccessListDocument(view)
+	if err != nil {
+		return nil, err
+	}
+	raw, _ := document.Take()
+	return raw, nil
+}
+
+func canonicalAccessListDocument(view jsonsafe.Value) (response.CanonicalDocument, error) {
 	if err := response.ValidateResult(MethodCreateAccessList, view); err != nil {
-		return nil, fmt.Errorf("%w: accessList: %w", rpc.ErrMalformedResponse, err)
+		return response.CanonicalDocument{}, fmt.Errorf("%w: accessList: %w", rpc.ErrMalformedResponse, err)
 	}
 	fields, err := response.ReadAccessListResult(view, true)
 	if err != nil {
-		return nil, fmt.Errorf("%w: accessList: %w", rpc.ErrMalformedResponse, err)
+		return response.CanonicalDocument{}, fmt.Errorf("%w: accessList: %w", rpc.ErrMalformedResponse, err)
 	}
 	if fields.AccessList.Kind() == 0 {
-		return nil, fmt.Errorf("%w: accessList: missing accessList", rpc.ErrMalformedResponse)
+		return response.CanonicalDocument{}, fmt.Errorf("%w: accessList: missing accessList", rpc.ErrMalformedResponse)
 	}
-	canonical, err := response.CanonicalResult(MethodCreateAccessList, view)
+	canonical, err := response.CanonicalResultDocument(MethodCreateAccessList, view)
 	if err != nil {
-		return nil, fmt.Errorf("%w: accessList: %w", rpc.ErrMalformedResponse, err)
+		return response.CanonicalDocument{}, fmt.Errorf("%w: accessList: %w", rpc.ErrMalformedResponse, err)
 	}
 	return canonical, nil
 }
 
 func processAccessListCanonical(_ context.Context, _ rpc.Request, view jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
-	canonical, err := canonicalAccessList(view)
+	canonical, err := canonicalAccessListDocument(view)
 	if err != nil {
 		return adjudication.CanonicalResult{}, err
 	}
-	return adjudication.NewCanonicalResultOwned(canonical, nil)
+	return adjudication.NewCanonicalResultDocument(canonical, nil)
 }

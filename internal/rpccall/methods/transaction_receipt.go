@@ -45,11 +45,11 @@ func getTransactionReceiptDescriptor() MethodDescriptor {
 // canonical bytes for resolution. Failure returns no result; success carries
 // no additional admission evidence.
 func processReceipt(_ context.Context, req rpc.Request, value jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
-	canonical, err := receiptobject.PrepareTransactionChecked(req, value)
+	canonical, err := receiptobject.PrepareTransactionDocumentChecked(req, value)
 	if err != nil {
 		return adjudication.CanonicalResult{}, err
 	}
-	return adjudication.NewCanonicalResultOwned(canonical, nil)
+	return adjudication.NewCanonicalResultDocument(canonical, nil)
 }
 
 func normalizeReceiptObject(value json.RawMessage) (string, error) {

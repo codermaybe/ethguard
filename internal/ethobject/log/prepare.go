@@ -21,8 +21,19 @@ func PrepareResponse(req rpc.Request, raw json.RawMessage) (json.RawMessage, err
 
 // PrepareResponseChecked binds and encodes one complete safety-checked view.
 func PrepareResponseChecked(req rpc.Request, view jsonsafe.Value) (json.RawMessage, error) {
-	if err := ValidateResponseChecked(req, view); err != nil {
+	document, err := PrepareResponseDocumentChecked(req, view)
+	if err != nil {
 		return nil, err
 	}
-	return response.CanonicalResult("eth_getLogs", view)
+	raw, _ := document.Take()
+	return raw, nil
+}
+
+// PrepareResponseDocumentChecked preserves the checked admission rules
+// and keeps generated output sealed until its single ownership transfer.
+func PrepareResponseDocumentChecked(req rpc.Request, view jsonsafe.Value) (response.CanonicalDocument, error) {
+	if err := ValidateResponseChecked(req, view); err != nil {
+		return response.CanonicalDocument{}, err
+	}
+	return response.CanonicalResultDocument("eth_getLogs", view)
 }

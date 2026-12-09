@@ -51,11 +51,11 @@ func getLogsDescriptor() MethodDescriptor {
 }
 
 func processLogs(_ context.Context, req rpc.Request, value jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
-	canonical, err := logobject.PrepareResponseChecked(req, value)
+	canonical, err := logobject.PrepareResponseDocumentChecked(req, value)
 	if err != nil {
 		return adjudication.CanonicalResult{}, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
 	}
-	return adjudication.NewCanonicalResultOwned(canonical, nil)
+	return adjudication.NewCanonicalResultDocument(canonical, nil)
 }
 
 // This file owns the log request and method plan. The generated response shape

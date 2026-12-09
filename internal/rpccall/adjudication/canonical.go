@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
+	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -62,6 +63,22 @@ func NewCanonicalResult(value, evidence json.RawMessage) (CanonicalResult, error
 // is an aliasing contract, not proof of safety: both JSON checks remain intact.
 func NewCanonicalResultOwned(value, evidence json.RawMessage) (CanonicalResult, error) {
 	return newCanonicalResult(value, evidence, true)
+}
+
+// NewCanonicalResultDocument consumes a generated writer's single-use output.
+// Its provenance makes another JSON syntax scan of value unnecessary. Evidence
+// is independent: it is checked before consuming the document and copied into
+// the result. Malformed evidence leaves the document available to its caller. A zero or
+// previously consumed document is an internal handoff error, never success.
+func NewCanonicalResultDocument(document response.CanonicalDocument, evidence json.RawMessage) (CanonicalResult, error) {
+	if len(evidence) > 0 && !json.Valid(evidence) {
+		return CanonicalResult{}, fmt.Errorf("%w: canonical evidence is not valid JSON", rpc.ErrInvalidCanonicalResult)
+	}
+	value, ok := document.Take()
+	if !ok {
+		return CanonicalResult{}, fmt.Errorf("%w: empty or consumed canonical document", rpc.ErrInvalidCanonicalResult)
+	}
+	return CanonicalResult{body: &canonicalBody{value: value, digest: sha256.Sum256(value)}, evidence: string(evidence)}, nil
 }
 
 func newCanonicalResult(value, evidence json.RawMessage, owned bool) (CanonicalResult, error) {

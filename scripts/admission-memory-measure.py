@@ -11,14 +11,18 @@ parser.add_argument('--baseline-binary', type=Path, required=True)
 parser.add_argument('--current-binary', type=Path, required=True)
 parser.add_argument('--output', type=Path, required=True)
 parser.add_argument('--repeat', type=int, default=1)
+shapes = ['receipts-data', 'receipts-dense', 'logs-data', 'logs-dense', 'hashblock', 'feehistory']
+modes = ['source1', 'public1', 'public3', 'overlap3']
+parser.add_argument('--shapes', nargs='+', choices=shapes, default=shapes)
+parser.add_argument('--modes', nargs='+', choices=modes, default=modes)
 args = parser.parse_args()
 if args.repeat < 1:
     parser.error('--repeat must be positive')
 root = Path(__file__).resolve().parents[1]
 args.output.mkdir(parents=True, exist_ok=True)
 records = []
-for shape in ['receipts-data', 'receipts-dense', 'logs-data', 'logs-dense', 'hashblock', 'feehistory']:
-    for mode in ['source1', 'public1', 'public3', 'overlap3']:
+for shape in args.shapes:
+    for mode in args.modes:
         for repeat in range(args.repeat):
             for version, binary in [('baseline', args.baseline_binary), ('current', args.current_binary)]:
                 env = dict(os.environ, GOMAXPROCS='5', ETHGUARD_ADMISSION_SHAPE=shape, ETHGUARD_ADMISSION_MODE=mode)

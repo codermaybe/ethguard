@@ -24,12 +24,21 @@ func Encode(value json.RawMessage) (json.RawMessage, error) {
 }
 
 func encodeChecked(view jsonsafe.Value, fields map[string]jsonsafe.Value) (json.RawMessage, error) {
-	if err := validateDimensions(fields); err != nil {
-		return nil, fmt.Errorf("feeHistory: %w", err)
-	}
-	canonical, err := response.CanonicalFeeHistoryResult(view)
+	document, err := encodeDocumentChecked(view, fields)
 	if err != nil {
-		return nil, fmt.Errorf("feeHistory: feeHistory: %w", err)
+		return nil, err
+	}
+	raw, _ := document.Take()
+	return raw, nil
+}
+
+func encodeDocumentChecked(view jsonsafe.Value, fields map[string]jsonsafe.Value) (response.CanonicalDocument, error) {
+	if err := validateDimensions(fields); err != nil {
+		return response.CanonicalDocument{}, fmt.Errorf("feeHistory: %w", err)
+	}
+	canonical, err := response.CanonicalResultDocument("eth_feeHistory", view)
+	if err != nil {
+		return response.CanonicalDocument{}, fmt.Errorf("feeHistory: feeHistory: %w", err)
 	}
 	return canonical, nil
 }
@@ -48,27 +57,38 @@ func PrepareResponse(req rpc.Request, value json.RawMessage, rewardWidth int) (j
 // PrepareResponseChecked shares one response view through dimension checks,
 // request binding and canonical encoding. No raw subtree is validated again.
 func PrepareResponseChecked(req rpc.Request, view jsonsafe.Value, rewardWidth int) (json.RawMessage, error) {
+	document, err := PrepareResponseDocumentChecked(req, view, rewardWidth)
+	if err != nil {
+		return nil, err
+	}
+	raw, _ := document.Take()
+	return raw, nil
+}
+
+// PrepareResponseDocumentChecked preserves the checked admission rules
+// and keeps generated output sealed until its single ownership transfer.
+func PrepareResponseDocumentChecked(req rpc.Request, view jsonsafe.Value, rewardWidth int) (response.CanonicalDocument, error) {
 	// Bind dimensions before the canonical output is allocated.
 	fields, err := feeHistoryFields(view)
 	if err != nil {
-		return nil, fmt.Errorf("feeHistory: %w", err)
+		return response.CanonicalDocument{}, fmt.Errorf("feeHistory: %w", err)
 	}
 	count, err := optionalArrayLen(fields["gasUsedRatio"])
 	if err != nil {
-		return nil, fmt.Errorf("gasUsedRatio: %w", err)
+		return response.CanonicalDocument{}, fmt.Errorf("gasUsedRatio: %w", err)
 	}
 	if err := validateBlockCount(req.Params, count); err != nil {
-		return nil, err
+		return response.CanonicalDocument{}, err
 	}
 	reward := fields["reward"]
 	if absentArray(reward) {
 		if rewardWidth > 0 {
-			return nil, fmt.Errorf("%w: reward absent but %d percentiles requested", rpc.ErrMalformedResponse, rewardWidth)
+			return response.CanonicalDocument{}, fmt.Errorf("%w: reward absent but %d percentiles requested", rpc.ErrMalformedResponse, rewardWidth)
 		}
 	} else if err := validateRewardRows(reward, rewardWidth); err != nil {
-		return nil, err
+		return response.CanonicalDocument{}, err
 	}
-	return encodeChecked(view, fields)
+	return encodeDocumentChecked(view, fields)
 }
 
 func validateRewardRows(rows jsonsafe.Value, width int) error {

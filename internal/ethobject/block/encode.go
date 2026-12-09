@@ -78,20 +78,35 @@ func EncodeForRequest(req rpc.Request, raw json.RawMessage, byHash bool) (json.R
 
 // EncodeForRequestChecked binds and encodes an already safety-checked response.
 func EncodeForRequestChecked(req rpc.Request, view jsonsafe.Value, byHash bool) (json.RawMessage, error) {
+	document, err := EncodeForRequestDocumentChecked(req, view, byHash)
+	if err != nil {
+		return nil, err
+	}
+	raw, _ := document.Take()
+	return raw, nil
+}
+
+// EncodeForRequestDocumentChecked preserves the checked admission rules
+// and keeps generated output sealed until its single ownership transfer.
+func EncodeForRequestDocumentChecked(req rpc.Request, view jsonsafe.Value, byHash bool) (response.CanonicalDocument, error) {
+	method := "eth_getBlockByNumber"
+	if byHash {
+		method = "eth_getBlockByHash"
+	}
 	if view.Kind() == 'n' {
-		return json.RawMessage("null"), nil
+		return response.CanonicalResultDocument(method, view)
 	}
 	head, err := objectheader.DecodeChecked(view)
 	if err != nil {
-		return nil, malformed("block header", err)
+		return response.CanonicalDocument{}, malformed("block header", err)
 	}
-	canonical, err := response.CanonicalBlock(view)
+	canonical, err := response.CanonicalResultDocument(method, view)
 	if err != nil {
-		return nil, malformed("block encode", err)
+		return response.CanonicalDocument{}, malformed("block encode", err)
 	}
 	if byHash && len(req.Params) > 0 {
 		if want, ok := req.Params[0].(string); !ok || !strings.EqualFold(want, head.Hash().Hex()) {
-			return nil, fmt.Errorf("%w: block hash does not match request", rpc.ErrAnchorMismatch)
+			return response.CanonicalDocument{}, fmt.Errorf("%w: block hash does not match request", rpc.ErrAnchorMismatch)
 		}
 	}
 	return canonical, nil

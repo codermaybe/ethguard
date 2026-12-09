@@ -49,6 +49,14 @@ func TestCanonicalResultMatchesTypedOfficialCorpus(t *testing.T) {
 			if len(got) != cap(got) {
 				t.Fatalf("canonical output retained capacity: len=%d cap=%d", len(got), cap(got))
 			}
+			document, err := response.CanonicalResultDocument(vector.Method, view)
+			if err != nil {
+				t.Fatal(err)
+			}
+			owned, ok := document.Take()
+			if !ok || !bytes.Equal(owned, want) || len(owned) != cap(owned) {
+				t.Fatal("document transfer changed canonical output or retained capacity")
+			}
 		})
 	}
 }

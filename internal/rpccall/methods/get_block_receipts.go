@@ -110,11 +110,11 @@ func getBlockReceiptsDescriptor() MethodDescriptor {
 // processBlockReceipts reuses the canonical row bytes checked during admission.
 // Its view inherits the complete response gate, including every receipt row.
 func processBlockReceipts(_ context.Context, req rpc.Request, value jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
-	canonical, err := receiptobject.PrepareBlockChecked(req, value)
+	canonical, err := receiptobject.PrepareBlockDocumentChecked(req, value)
 	if err != nil {
 		return adjudication.CanonicalResult{}, err
 	}
-	return adjudication.NewCanonicalResultOwned(canonical, nil)
+	return adjudication.NewCanonicalResultDocument(canonical, nil)
 }
 
 // normalizeBlockReceiptList is the single canonical pass: the pruner's

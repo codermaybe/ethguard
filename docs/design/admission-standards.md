@@ -33,7 +33,9 @@
 
 Owned 只消除可证明独占字节的复制，保留 value/evidence JSON 校验。Trusted 是另行证明的切片：私有字段不是线性所有权，须覆盖零值、复制、切片别名与失败回收；value 的可信性不证明 evidence。没有完成证明时保持严格路径。
 
-当前替换不包含 Step 2T 的 Trusted 交接或 Step 4 的 typed/geth 出口去重验。Decode*Admitted 仍接收普通字节，CanonicalResult 的交接也不携带方法专属 schema 证明；出口因此保留完整校验，geth 适配的 map/Marshal/Unmarshal 仍待独立改造。不得仅凭 Admitted 命名或上游已经规范写出就跳过安全门。
+Step 2T 已对 receipt、logs、hash-only block、FeeHistory、AccessList/Simulate 建立生成 writer 的 CanonicalDocument → NewCanonicalResultDocument 交接。凭证无任意字节构造入口，复制共享一次性消费状态；Take 后清除底层缓冲区引用。只有该入口免除 value 的 json.Valid，evidence 仍独立检查并复制，失败检查不消费凭证。普通 Owned、transaction、full-block、通用处理器及 block 的 null 快路径保持严格。
+
+Step 4 的 typed/geth 出口去重验仍未实施。Decode*Admitted 接收普通字节，CanonicalResult 的交接不携带可供最终消费者使用的方法专属 schema 证明；出口因此保留完整校验，geth 适配的 map/Marshal/Unmarshal 仍待独立改造。不得仅凭 Admitted 命名、JSON 凭证或上游已经规范写出就跳过安全门。
 
 普通 receipt Prepare 证明逐行形态、语义与请求绑定，不证明 receiptsRoot。bindReferenceReceipts 仅绑定区块身份；订阅内容路径经 VerifyBlockRows/VerifyBlockCommitment 才计算 receiptsRoot，必要的协议树与 data 解码属于后者。
 
