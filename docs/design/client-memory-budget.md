@@ -5,9 +5,11 @@
 
 实际进度以 [项目路线图](project-roadmap.md) 为准。R1–R9 已完成本轮实现与本地验收：唯一公开 `MaxMemoryBytes`、零值普通生命周期观测、`Status().Memory`、17 项常规公共 adapter 测试及 15 场景/18 独立进程实测已接通。全仓普通、两种 coverage 的全仓 race 与其余已列门禁见 [R9c 实测与最终验收](../benchmarks/memory-budget-2026-12-04/README.md)。名义系数仍不代表生产标定，Windows 真实运行、live provider、长 fuzz 与发布各有独立前提。
 
-当前实现使用 runtime 的唯一账本、Small/Dynamic/Heavy 三种工作集声明、准备前整次预留和 Client 共享处理槽。本文按 2026-12-05 当前文件职责统一术语；已完成的阶段验收和历史测量保留各自记录。处理实现减少临时对象不自动改变名义金额，系数调整仍需覆盖相同工作负载与完整生命周期的独立证据。
+当前实现使用 runtime 的唯一账本、Small/Dynamic/Heavy 三种工作集声明、准备前整次预留和 Client 共享处理槽。本文沿用 R1–R9 的职责与术语；已完成的阶段验收和历史测量保留各自记录。处理实现减少临时对象不自动改变名义金额，系数调整仍需覆盖相同工作负载与完整生命周期的独立证据。
 
 2026-12-06完成具体响应形态与完整原始未知字段迁移，同账本扩展额度及生命周期已通过本轮回归；当前证据见[响应聚合验收](../benchmarks/response-aggregation-2026-12-06/README.md)。132进程性能测量使用零预算观测模式，报告累计分配与heap/RSS采样，不能代替正值预算容量或生产系数标定，也没有统一瞬时峰值下降结论。
+
+2026-12-10 Phase 4 已收敛单层工作集、订阅及 adapter 余量，并校准默认入口／等待各32、fast各4、D=2。当前15场景／18进程及容量边界见 [Phase 4 实测](../benchmarks/memory-budget-2026-12-10/README.md)。采样名义峰均覆盖 HeapAlloc；2×–6×理想倍率未全面达到，尤其小载荷多流订阅仍按声明上限整额预留，不能据此宣称通用生产标定完成。
 
 ## 1. 目标与保证边界
 
@@ -51,7 +53,7 @@
 | 未知字段 | 全 JSON 验证后按具体形态定位首个未知 key，完整 value 保留原字节；只交付最终官方支持源 | 先计量再分配，不展开未知子树，不设置隐式截断或额外投票 |
 | 请求和 wire | FreezeParams 共享；HTTP 有界容量 reader；Address/Hash 长度先检；error 顶层选择性 span 提取 | 覆盖序列化瞬态、信封重复键/未知字段、解析缓冲、错误能力及 typed 交付重叠 |
 | 同源依赖 | 身份、参考、Bind/叔块/custom Read 已实际接通独立 cap、累计留存及限次 | R6–R8 已接通双工、订阅及其余入口并逐项验收；新增路径仍须核对真实所有权与退出，不能只援引 native HTTP 证据 |
-| 订阅估算 | 旧 256×/64× 仍在使用 | 替代形状限制、真实峰值与终态预留验收后再删除，不凭期望倍数替换 |
+| 订阅估算 | 单轮工作 12×、逐源留存 4×，Head/Logs/Receipts 默认常驻 32/128/256 MiB | 保留限长与归属规则；同上限的小载荷预留/Heap 比率不作为硬保证 |
 
 压缩响应只能表达已校验的事实摘要与可选正文，不能在 `rpc.Response` 中长期保留 `AnswerResult` 且缺失 Result 再绕过 Validate。复用既有 AnswerSummary/SourceSummary，保留 Exchange.Progress、Cause 的错误能力和真实解释；不可用摘要伪造原始响应。
 
@@ -61,18 +63,15 @@
 
 接收及结构上限内完整交付合格未知字段，不保留旧路径/单值/总值截断政策。早停冻结实际观察集，晚到材料不能追加 Extensions。指定来源字段不保证稳定交付，等待全体或指定来源的策略留作后续独立工作。
 
-`adjudication.ExtensionWorksetBytes(T,N)` 是唯一附加金额声明，`T=max(ResponseLimit,MaxRetainedResponseBytes)`。令 `M=min(jsonsafe.MaxValues,T/4)`、`A` 为生成的最大官方路径前缀字节数、`P=3T+M(A+1)`：
+`adjudication.ExtensionWorksetBytes(T,N)` 是唯一附加金额声明，`T=max(ResponseLimit,MaxRetainedResponseBytes)`。按每源暂存、去重与独立交付线性计入：
 
 ```text
-perSource = 2P + 3T
-          + M*(sizeof(extensionValue) + sizeof(extensionRef)
-               + 2*sizeof(ExtensionField) + 2*sizeof(SourceRef))
-          + sizeof(ExtensionSample)
+perSource = 3T + 16KiB + sizeof(ExtensionSample)
 total = N*perSource + 2*sizeof(ExtensionSet)
         + 2*MaxNestingDepth*sizeof(string)
 ```
 
-这里 `M/A/P` 是公式局部参数，不是新的 runtime 账户。runtime/native 对 total 应用现有外层 2 倍 allowance，完整工作集只加入一次。根准入、fast 分类、最低容量、订阅最大轮次和 adapter 派生沿同一完整金额计算；不会执行中追加额度。金额覆盖计量后保存的路径/token、排序引用、结果来源 backing 与首份隔离快照。它是保守名义预留，不是实测 heap/RSS；最大形状下预留可能很大，不能为使旧测试容量适配而悄悄漏算或减小系数。
+runtime/native 对 total 只加入一次，不再套外层2倍 allowance。根准入、fast 分类、最低容量、订阅最大轮次和 adapter 派生沿同一完整金额计算；不会执行中追加额度。金额声明覆盖保存的路径/token、排序引用、结果来源 backing 与首份隔离快照，全部乘加 checked。它是按字节线性校准的名义余量，不是对所有合法形状或恶意输入的物理 heap/RSS 上界；最大键密度、深层路径与实际采样峰必须分别审视。
 
 ### 2.2 响应中间表示
 
@@ -84,7 +83,7 @@ total = N*perSource + 2*sizeof(ExtensionSet)
 
 transaction、block、logs、receipt 的单源检查尽量复用已验证 typed 值；批量 receipt 的最终 typed 路径不再编码数组后重新解析。正式候选仍按摘要与字节确认共享 canonical 正文，不跨来源保留全部完整 typed 模型。候选、协议工作区、最终 typed、结果捕获副本和传输缓冲仍需合并审计。
 
-旧全字段投票、CoreObjectFingerprint、全分支比较白名单和 fullCoreDiagnostics 已退出生产链路。SourceEvidence 继续有独立可选额度与截断语义，不能与完整 Extensions 混为一类。现有 native 32倍、订阅256倍/64倍及其他实验 allowance 不因局部分配下降自动下调；累计 B/op、采样峰值和真实拒绝各自报告。
+旧全字段投票、CoreObjectFingerprint、全分支比较白名单和 fullCoreDiagnostics 已退出生产链路。SourceEvidence 继续有独立可选额度与截断语义，不能与完整 Extensions 混为一类。现行单层工作集、订阅12倍/4倍及 adapter 4倍是本轮校准后的名义声明；历史 allowance 保留在对应报告，不把累计 B/op、采样峰值和真实拒绝混为同一指标。
 
 ## 3. 方法声明、一次准入与根生命周期
 
@@ -264,11 +263,11 @@ Local 和 pending 按冻结顺序首个可用来源选择；在该来源之前�
 - **终态交付**。`Terminated` 和 `TerminalError()` 可立即观察生产终态。`Next` 在生产失败时先交付已提交的 FIFO，最后一次性交付带原因及审计的终态。主动关闭沿既有合同释放未消费对象。`Close` 等实际任务退出。
 - **控制清理的归属**。订阅创建前从其常驻容量非阻塞取得每源有限控制工作区，覆盖已知订阅 ID 留存及有界 `eth_unsubscribe` 的编码、接收、解包。setup 失败后的已知 ID 补偿共用此所有者；到真实清理返回才归还。其 cap/容量来自同一准备声明，不能仅保留已释放的 setup 凭证，也不能在生命周期取消后无账执行。setup、业务拉取及一般解码仍归调用工作区；未知 ID 的已发送 setup 沿原合同退连接。
 - **消费移交**：`NextWithBudget` 先向目的预算非阻塞预留，成功后才出队、推进已交付位置并归还原账本额度。目的拒绝时事件仍在原 FIFO，已交付位置保持原值，可重试。Head 的失败审计若单独移交，其 release 由接收方持有。Logs/Receipts 在拒绝时保留完整事件及审计。消费者对自身获得的 release 负责，即使原生流已关闭。
-- **Head 的内部资源接缝**。runtime 提供显式 `Resources → PreparedRound → Round`，订阅包不反向依赖 runtime，也不通过 context 携带预算凭证。建流先持有限 setup entry，再登记状态/桥接并取得来源快照；常驻准入成功时在启动 producer 前归还该 entry。数据轮保留原 `256×response + 16KiB` 工作下限并加入 Heavy 完整工作集；控制轮沿用 Small 的请求与接收限制，按单个双工来源、无 HTTP 头 allowance 的 native 声明准备，不复用全池 Small 金额。控制轮固定使用普通准入类，不因单源金额较小而挤占小型请求的入口、队列或字节份额；类别随凭证保持至实际退款。每源常驻控制额为该完整控制轮加有界订阅 ID，setup 与实际退订清理消费同一准备声明；不在默认计划另存控制金额或兼容性副本。cleanup 的最坏请求信封仍按 `6×IDBytes + 84` 检查。普通零策略保留既有入口顺序与取消语义。
+- **Head 的内部资源接缝**。runtime 提供显式 `Resources → PreparedRound → Round`，订阅包不反向依赖 runtime，也不通过 context 携带预算凭证。建流先持有限 setup entry，再登记状态/桥接并取得来源快照；常驻准入成功时在启动 producer 前归还该 entry。数据轮使用统一的 `12×response + 16KiB` 工作声明，另计有界请求准备与单源 raw 交付；不叠加无关的全池 Heavy 业务返回树。原 Heavy 的请求/接收形状仍约束轮次。控制轮沿用 Small 的请求与接收限制，按单个双工来源、无 HTTP 头 allowance 的 native 声明准备，不复用全池 Small 金额。控制轮固定使用普通准入类，不挤占小型请求的入口、队列或字节份额；类别随凭证保持至实际退款。每源常驻控制额为该完整控制轮加有界订阅 ID，setup 与实际退订清理消费同一准备声明；cleanup 最坏请求信封仍按 `6×IDBytes + 84` 检查。普通零策略保留既有入口顺序与取消语义。
 - **Head 投影与实际退休**。发布前为新增 typed Appended backing 取得局部常驻额度；Next 在原 payload/path/event 所有权仍有效时完成纯投影，之后才移交并退款。不得在出队时再要求一份完整事件额度，否则恰好满额的已提交 FIFO 无法排空。全局流 R 仅在生产任务实际退出且局部持有清零后归还，两个条件同锁判断，回调在锁外执行。
-- **Logs/Receipts 组合建流**。原始 filter 在同一 setup entry 取得完整 A 后、D 内检查并编译；退出 D 后，一次取得 Head 与内容容量之和的 R，成功才交接 setup。两份局部预算均实际退休且持有清零后才退组合 R。Header、fetch、resolve 的 checked 声明由订阅包唯一计算，runtime 复用并加完整 Heavy 工作集；setup 与 resident.maxRound 覆盖全部轮次最大值，Head 消息 cap 大于内容 cap 时仍覆盖 Header 转换。
+- **Logs/Receipts 组合建流**。原始 filter 在同一 setup entry 取得完整 A 后、D 内检查并编译；退出 D 后，一次取得 Head 与内容容量之和的 R，成功才交接 setup。两份局部预算均实际退休且持有清零后才退组合 R。Header、fetch、resolve 的 checked 工作声明由订阅包唯一计算，runtime 另计有界准备/raw 恢复；setup 仍覆盖完整 Heavy 输入冻结，resident.maxRound 覆盖所有实际轮次最大值。Head 消息 cap 大于内容 cap 时仍覆盖 Header 转换。
 - **内容跨轮交接**。Logs 的 block/同源依赖证明产物先转 R，退出整轮 A 后再进入 receipt 轮，两个轮次共用原请求期限。Receipts 各候选先取得 R 再退出 worker A；协调者另取 resolve A/D，且在复制获选 typed 结果之前取得其独立 R。网络和同源依赖不持 D，不递归获取 A。规范结果超出声明上限为本地资源错误，不归因于 provider 畸形。局部 R 的容量判断与取消原因同锁提交，先前生命周期/父/请求取消不会升级成资源失败；已经提交的 Resource 不被晚取消或 epoch 改写。
-- **退出 `256× / 64×` 的放行条件**：仅在替代档位形状限制、工作集估计及峰值回归与终态预留均通过回归验收后才退出旧常数；常驻队列与 DAG 的 `~1×–2× cap` 仍作为待实测校准的估算口径。
+- **轮次与留存系数**：工作与逐源规范产物分别由唯一的 12×/4×声明覆盖，不再叠加旧 256×/64×；普通恢复只另计请求准备和交付 raw，不重计连接与流常驻已覆盖的接收/解码。流仍整额取得本地容量之和的 R；小载荷、多流场景的名义峰可能显著高于 Heap 峰，不能据此声称任意链负载均为固定放大比例。
 
 ### 5.4 可选证据、未知字段与交付
 
@@ -287,7 +286,7 @@ R8a 已验收 Generic、Anchor、RawSample 三种显式 entry；凭证在同一�
 
 独立 Anchor 使用完整 Small；原 tag 在 A/D 内先以 9 字节界检查，再 lowercase。`ReferenceForTagBounded` 先校验来源材料 Capture/caps，再建立 basis，显式保留 StandaloneAnchor purpose、参考及祖先的实际 ceiling。失败交付部分 Reference；最终 Reference/结果捕获复制在原 A/E/D 内完成，取消清业务返回值但保事实。
 
-Raw Sample 固定使用完整 Heavy，不新增档位或临时加款。唯一 checked 最低声明以 P/J/d 为请求界、R/I 为业务/身份 ceiling、N 为完整配置源数，计算 Prep=4(d+1)P+256(d+1)J、PerMember=4(P+96)+3(R+1)+3(I+1)+8(R+I)+R+Emission/Observation/两份 RPCError 壳，Minimum=2(Prep+N×PerMember+64KiB)。不足在 entry/Freeze/网络前拒绝；系数仍为实验 allowance，不是 heap/RSS 定理。方法 JSON 转义宽度与参数共同占 P，检查与实际 Freeze 使用同一扣减后的界；参数 J/d 不变。
+Raw Sample 固定使用完整 Heavy，不新增档位或临时加款。唯一 checked 最低声明以 P/J 为请求字节/项目界、R/I 为业务/身份 ceiling、N 为完整配置源数，计算 Prep=4P+64J、PerMember=4(P+96)+3(R+1)+3(I+1)+8(R+I)+R+Emission/Observation/两份 RPCError 壳，Minimum=Prep+N×PerMember+64KiB。不足在 entry/Freeze/网络前拒绝；深度仍限制形状，但不复制或倍乘整份请求。系数是名义 allowance，不是 heap/RSS 定理。方法 JSON 转义宽度与参数共同占 P，检查与实际 Freeze 使用同一扣减后的界；参数 J/d 不变。
 
 Sample 不查业务计划、不建立 reference/adjudication、不绑定或消费 WithResult、不准备来源材料 Capture/E。原 Collect 默认资格、latest-tip/cooldown、源顺序和完整 error.data 保留。收集结束后，必要 Response.Clone 使用仍持有的 A 与同一 D，取消后的部分 observations 仍交付；实际退出才归还。
 
@@ -295,7 +294,7 @@ Sample 不查业务计划、不建立 reference/adjudication、不绑定或消�
 
 SendRawTransaction/SendTransaction 使用独立 Broadcast entry，固定完整 Heavy 及 eth_sendRawTransaction；凭证同锁检查 owner、live、kind、完整额、单次消费及来源材料 Capture 的同一性。唯一 checked 最低额筛查在 entry 前完成，声明不足即拒绝，不临时扩大 A。令 P 为完整 JSON-RPC 请求字节界、R/I 为业务/身份响应界、N 为固定源数；当前最大 uint64 ID 的固定信封占 93 字节，保守 H=96，要求 P≥98 且 J≥1，原始签名交易 T=floor((P−96)/2)。真实 raw 长度必须先于 clone/hash/hex 检查，不能以先前检查过的小输入授权后来的大输入。
 
-最低额为 `2×(Preparation+N×PerMember+2×sizeof(WriteDecision))`，其中 Preparation=256T+8P+64KiB，PerMember=4P+3(R+1)+3(I+1)+12(R+I)+Metadata；Metadata 包含一份 Emission、四份 SourceAnswer/RPCError/CandidateGroup、八份 SourceRef 及 256 字节。全部乘加 checked，256/12/2 与 64KiB 仍是实验 allowance，不是实际 heap/RSS 上界。可选材料 E 独立沿唯一证据金额计入。
+最低额为 `Preparation+N×PerMember+2×sizeof(WriteDecision)`，其中 Preparation=256T+8P+64KiB，PerMember=4P+3(R+1)+3(I+1)+12(R+I)+Metadata；Metadata 包含一份 Emission、四份 SourceAnswer/RPCError/CandidateGroup、八份 SourceRef 及 256 字节。全部乘加 checked，不再套外层2倍；256/12 与 64KiB 仍是名义 allowance，不是实际 heap/RSS 上界。可选材料 E 独立沿唯一证据金额计入。
 
 完整 A/E 后，用户 BinaryTransaction.MarshalBinary 在 D 外恰一次；产物借给 runtime，界定后才取得唯一 raw 副本。受控编码失败使用固定有界 InvalidRequest 文字，普通文案保持。网络在 D 外；收集返回并 join 后，解释、裁决、材料留存和独立交付仍归原 A 与 WithoutCancel 同 D。任意错误 As/Is/Unwrap/ErrorCode/Error 及 Response.Err 的相关 hook 在 D 外，材料文字回库先限界。最终取消优先返回错误，但保已形成的 WriteAccepted/WriteUnconfirmed 与真实发送事实。
 
@@ -325,17 +324,17 @@ LastObservation 只在形成方法观察时替换：Accepted/ConflictingCandidat
 
 R8c1 已验收全部 unary/Sync 的内部显式策略接线。`internal/client/adapterbridge` 只声明有限合同，root `adapter.go` 薄转发；短命 view 共享唯一 owner，不复制锁、registry 或执行状态。完整金额先于 entry 分类取得，随后按 Prepare（原始 shape、From）→一次 native→Finish（To、报告）执行；纯转换使用同一 D。native 不重开 entry、deadline 或 `ResultCapture`。前置失败仅 AdapterErr 且 `ResultCapture` 未消费；native 真正开始才绑定结果捕获并授予一次 E。最终独立结果捕获/audit 复制、取消提交、publish 后才在 D 外调用 observer，最后退款。同步 observer Close 不回溯已发布结果，也不增加普通根 join。ordinary 保持原转换及结果捕获发布顺序。
 
-令 A0 为真实 native 计划的完整金额（含完整未知字段存储），P/J 为请求字节/项目上限，`Xfrom=256P+256J`（无参为0）、`Xto=256Bto`、`Xfixed=64KiB`，unary 唯一完整额为 `2A0+Xfrom+Xto+Xfixed`。第二 A0 对应独立 native audit，不包含另归 E 的来源材料。Bto：identity/SyncProgress 为0；Header/Transaction/Receipt/BlockReceipts/FeeHistory/Simulate 为 ResponseLimit；Logs 为 max(ResponseLimit,MaxRetainedResponseBytes)；FullBlock 为 ResponseLimit+32771。Sync 使用 `Aw'=Aw+Xfrom+Xfixed`、`Ar'=Ar+Xto` 后的 maxA 与唯一 `R=3Aw'+10Ar'+64KiB`。所有运算 checked，禁止执行中升级额度。
+令 A0 为真实 native 计划的完整金额（含完整未知字段存储），P/J 为请求字节/项目上限，`Xfrom=4(P+J)`（无参为0）、`Xto=4Bto`、`Xfixed=64KiB`，unary 唯一完整额为 `A0+Xfrom+Xto+Xfixed`。native 固定交付项已覆盖结果/audit 副本，不再整额重计 A0；来源材料另归 E。Bto：identity/SyncProgress 为0；Header/Transaction/Receipt/BlockReceipts/FeeHistory/Simulate 为 ResponseLimit；Logs 为 max(ResponseLimit,MaxRetainedResponseBytes)；FullBlock 为 ResponseLimit+32771。Sync 使用 `Aw'=Aw+Xfrom+Xfixed`、`Ar'=Ar+Xto` 后的 maxA 与唯一 `R=3Aw'+10Ar'+64KiB`。所有运算 checked，禁止执行中升级额度。
 
 来源材料沿 §5.4 唯一公式扩展为 g=3/4：`B(g)=R×(SR+SF)+(g−1)R×max(SR,SF)`，`E(g)=2×(gU+B(g))+64J+64KiB`。native 保持3代，adapter为独立 audit 一次申请4代及第三份交付数组；不足仅 drop，不补额。受控复制不调用任意 error hooks。
 
 geth 输入检查先于分配型 getter、Hash、Marshal 和 From。固定依赖的五类交易 payload 与 big.Int abs 采用精确只读布局校验，禁止 Interface、unsafe、linkname、cache值读取或任意图遍历；未知布局拒绝，超限按资源失败。库提供的 typed 编码 token 只在首 Broadcast child 的 A/D 内执行一次并清除捕获，私有 raw 不跨 Sync 轮；任意调用方 BinaryTransaction 保持原 D 外边界。报告采用有限35组 omission catalog 去重。
 
-上述256、3/10与固定 allowance 仍为名义声明。[R9c 实测与最终验收](../benchmarks/memory-budget-2026-12-04/README.md) 提供部分 adapter unary/订阅路径的进程峰值证据；Sync 3/10 跨轮 R 有功能与生命周期测试，但本轮矩阵没有直接测量 Sync 进程峰值，不能解释为 heap/RSS 硬界或生产标定。公开配置与零值观测已接通；原17项真实适配链测试已迁至 root 常规 external tests，以公开 Open/Status 验证。临时 overlay 构造桥及脚本已移除，D=1、可变 E 与 MaxCalls=1 等内部可注入边界保留对应直接测试。
+转换系数4、Sync的3/10与固定 allowance 仍为名义声明。历史 [R9c 实测与最终验收](../benchmarks/memory-budget-2026-12-04/README.md) 保留原系数与负载证据，不覆写为新结果。Sync 3/10 跨轮 R 有功能与生命周期测试，但独立进程矩阵未直接测量 Sync 峰值；不能解释为 heap/RSS 硬界或通用生产标定。公开配置与零值观测已接通；原17项真实适配链测试已迁至公开 Open/Status 常规测试，D=1、可变 E 与 MaxCalls=1 等内部可注入边界仍保留。
 
-R8c2 已验收 Head/Logs/Receipts 的订阅适配接线。bridge 固定256MiB全局 R 与原生订阅 R 共用 Client 账本。setup 完整 A 为原生 setup/maxRound 加 `256*(MaxP+MaxJ)+64KiB`；永久 maxRound 不含一次性 From 扩量。有限 shape 检查返回实际 P/J，whole R 的私有 input 槽先取得 `256*(actualP+actualJ)` 再执行 From，保留到 work/Prepare/native 真退出且清引用。原生 R 成功后先退 setup A/entry，随后才能启动事件 worker，MaxCalls=1 可前进。
+Head/Logs/Receipts 订阅适配的 bridge 固定64MiB全局 R 与原生订阅 R 共用 Client 账本。setup 完整 A 为原生 setup/maxRound 加 `4*(MaxP+MaxJ)+64KiB`；永久 maxRound 不含一次性 From 扩量。有限 shape 检查返回实际 P/J，whole R 的私有 input 槽先取得 `4*(actualP+actualJ)` 再执行 From，保留到 work/Prepare/native 真退出且清引用。原生 R 成功后先退 setup A/entry，随后才能启动事件 worker，MaxCalls=1 可前进。
 
-固定桥壳与有限 Basis 文本先 reserve 后创建；whole R 内最多8个 exact local token。受控转换额度为 `16*n+64KiB`（四组各4n），ordinary 保留原 `8*n+4096`。local Process 使用同一 D，等待 D 也属活动持有；Release 先封入口，最后实际 Process 退出才退款。Head 仅在目的确实提供 Process 时启用受控投影；等待 Next、目的 Reserve、网络与用户观察均不占 D。whole R 等所有 local 实际退出。
+固定桥壳与有限 Basis 文本先 reserve 后创建；whole R 内最多8个 exact local token。普通与受控转换统一为 `4*n+16KiB`，n 为完整原生目的预留，不是 wire 字节。local Process 使用同一 D，等待 D 也属活动持有；Release 先封入口，最后实际 Process 退出才退款。Head 仅在目的确实提供 Process 时启用受控投影；等待 Next、目的 Reserve、网络与用户观察均不占 D。whole R 等所有 local 实际退出。
 
 Bind 登记并启动唯一 coordinator，替代原 adapter 最外层 goroutine；Commit 只提出成功请求，setup work 与 callback 退出、最终取消检查完成后才启动三 worker。成功后的 caller setup context 取消不终止流，Client.Close 经登记的 Stop 关闭。退出依次取消/join worker、关闭 native、排空队列、在 fixed D 准备终态、D 外观察并交付 Err、释放 terminal、清图/退 local，run 返回后退 whole R，再 Complete 关闭 Done 并 detach。setup 失败观察在回滚/Complete/detach 后用固定空记录，可同步 Close；已建立订阅的 observer 仍不得同步 Close/Unsubscribe。
 
@@ -378,13 +377,13 @@ Step 1b 阶段当时只允许内部模式下已验收的 HTTP 读取组合；未
 
 ### 6.3 名义默认参数与标定边界
 
-各档请求/完整响应上限、结构维度、工作集系数、最小/前进容量、名额、D、连接与证据额度已有可审计的名义计划，统一归 runtime 的 memory_plan.go 与相应唯一金额公式。公开正值默认入口/等待各8、fast各2、D=2、等待期限1s、resident名额为双工成员数+16；它们不随宿主 RAM 或 GOMEMLIMIT 改变。形状和容量限制有确定性反例，R9c 有最小运行峰值/负载证据；生产参数标定、长期回归阈值及非零默认总额仍未决定。
+各档请求/完整响应上限、结构维度、工作集系数、最小/前进容量、名额、D、连接与证据额度由 runtime 的 memory_plan.go 与唯一金额公式推导。公开正值默认入口/等待各32、fast各4、D=2、等待期限1s、resident名额为双工成员数+16；它们不随宿主 RAM 或 GOMEMLIMIT 改变。入口和等待名额覆盖订阅推送、恢复与内容轮次的并存，不增加重处理并发度。观察与准入共用公式，但普通传输保留其原接收上限，因此两种模式的名义峰不必相等。非零默认总额及长期生产阈值仍未决定。
 
 R9a/R9b 已验收同一 `memoryBudget` 的 observe/enforce 内核、纯候选公式及公开 Config/Open、普通生命周期接线。观察句柄只记录固定标量，不授 entry、D、网络或局部预算能力；根释放先封入口，已有借用真实退出后才退款。A/R/Eactual 沿原账本字段，Eaccounted 为 max(Edecl,Eactual)，合计不重复加 Eactual。所有金额变动维护合计峰值；Close 不代退活动额，固定 B/E 保留。金额溢出时保守饱和，只有可证明全部持有者退出才恢复当前精度，历史溢出和不完整标记保持。
 
 公开 `Status().Memory` 固定标量快照分别报告 A/R/E 当前与峰值、活动项/owner、entry/等待、固定类别拒绝及真实出队等待时长。`ObservedRoots` 只计观察模式的业务根，`Entries` 只计受控入口，二者不冒称跨模式相同指标。取消或 Close 不计为资源拒绝。
 
-native 唯一纯公式归 read：令 P/J/d 为请求字节/项目/depth+1，R/I/F/Dp 为响应/身份/参考/依赖 cap，T=max(R,retained)，Q=4dP+256dJ；fixed=2(Q+32T+64KiB+真实固定壳)，member=2(4(P+96)+3((R+1)+(I+1)+(F+1)+(Dp+1))+32(T+I+F+Dp)+真实成员壳+16KiB)，header=2Nhttp(32H+16KiB)。完整额为 fixed+N×member+header+2×ExtensionWorksetBytes(T,N)，全部运算 checked；32×、增长余量及外层2×均为名义 allowance，R9c 的有限实测不足以证明通用硬界或支持下调。默认 plan 复用该公式和既有 raw/write 下限，最低容量为 B+E+连接 fleet R+2×SmallA+1，不预占未请求的 Heavy/Sync/订阅。borrowed 配置检查只读长度，提供复制和规范化之前的下限；公开接线与真实进程峰值证据见 [R9c 实测与最终验收](../benchmarks/memory-budget-2026-12-04/README.md)。默认有限入口在六流×三源同步通知时曾触发拒绝；最终慢消费成功矩阵按流推送，不承诺任意突发并发成功。
+native 唯一纯公式归 read：令 P/J 为请求字节/项目，R/I/F/Dp 为响应/身份/参考/依赖 cap，T=max(R,retained)，U=T+I+F+Dp。prepare=4P+64J；fixed=prepare+4U+64KiB+真实固定壳，覆盖调用内处理暂存与最终 typed/captured 交付；member=2(P+96)+2(R+I+F+Dp)+U+真实成员壳+16KiB，覆盖逐源请求/接收及留存，不再复制完整处理工作区；header=Nhttp(4H+16KiB)。完整额为 fixed+N×member+header+ExtensionWorksetBytes(T,N)，扩展额按每源3T+16KiB及固定壳线性声明，全部 checked。深度仍限制形状，但不乘正文；这些是校准用名义余量，不是恶意输入的堆/RSS证明。默认 Heavy 同时满足 raw/write 下限，两者不再用外层2倍重复计额；raw 准备同为4P+64J。连接为4×ReadLimit+2×其余已知结构+256KiB，组装下限的3L只计一次。最低容量仍为 B+E+连接 fleet R+2×SmallA+1，不预占未请求的 Heavy/Sync/订阅；borrowed 配置检查提供复制前长度下限。R9c 曾暴露六流×三源突发入口拒绝，新边界须按独立实测记录，不能用容量增加冒充并发保证。
 
 普通 HTTP 在原 lazy Clone 时点使用宿主配置，实际 header 上限以独立短 A 持有至 Body.Close/调用尾端；正值采用库自有 64KiB header、4KiB 读写缓冲、2 个 idle 的有限工厂，完整根已含 header，不重复计额。普通 WS/IPC 以真实 32MiB/256 条/8MiB 默认观察连接代次，不授连接 owner 能力或新增重连屏障；call/pump/watcher 可在 Done 之后继续持 R。普通订阅仍无 Resources 能力，Head+内容只记一组合 R，直到两个局部预算及原 watcher 真退；adapter bridge 另记 R 至原终态清理结束。关闭订阅残留观察器只持账本，不反向保留整个 runtime。
 

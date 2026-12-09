@@ -81,7 +81,6 @@ func TestRawSampleMemoryMinimumChecksPreparationAndOverflow(t *testing.T) {
 	for name, grow := range map[string]func(*CallMemoryPolicy){
 		"request":  func(p *CallMemoryPolicy) { p.Heavy.Limits.Request.MaxBytes++ },
 		"items":    func(p *CallMemoryPolicy) { p.Heavy.Limits.Request.MaxItems++ },
-		"depth":    func(p *CallMemoryPolicy) { p.Heavy.Limits.Request.MaxDepth++ },
 		"response": func(p *CallMemoryPolicy) { p.Heavy.Limits.ResponseLimit++ },
 		"identity": func(p *CallMemoryPolicy) { p.Heavy.Limits.IdentityResponseLimit++ },
 	} {
@@ -93,6 +92,11 @@ func TestRawSampleMemoryMinimumChecksPreparationAndOverflow(t *testing.T) {
 				t.Fatalf("raw minimum omitted %s: %d <= %d / %v", name, amount, base, err)
 			}
 		})
+	}
+	deeper := policy.Heavy.Limits
+	deeper.Request.MaxDepth++
+	if amount, err := rawSampleMinimumBytes(deeper, 1); err != nil || amount != base {
+		t.Fatalf("depth replicated bounded request storage: %d / %v", amount, err)
 	}
 	policy.Heavy.Limits.Request.MaxItems = math.MaxUint64
 	r := callMemoryRuntime(t, 1, &policy)

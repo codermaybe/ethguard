@@ -41,8 +41,8 @@ func TestNativeWorksetBytesSmallPartsAndHeadCompatibility(t *testing.T) {
 	limits := nativeWorksetSmallLimits()
 	one := requireNativeWorkset(t, limits, 1, 0, 0)
 	// These hand-calculated terms exclude the architecture-dependent real
-	// shells. The shell subitems must be included exactly once, before 2x.
-	if one.FixedBytes != 1277952+2*one.FixedKnownShellBytes || one.PerMemberBytes != 973592+2*one.MemberKnownShellBytes {
+	// shells. Processing and each known shell are charged exactly once.
+	if one.FixedBytes != 153600+one.FixedKnownShellBytes || one.PerMemberBytes != 64192+one.MemberKnownShellBytes {
 		t.Fatalf("small declaration parts: %+v", one)
 	}
 	if one.FixedKnownShellBytes < uint64(unsafe.Sizeof(invocationState{})) ||
@@ -56,9 +56,9 @@ func TestNativeWorksetBytesSmallPartsAndHeadCompatibility(t *testing.T) {
 				amount.TotalBytes != one.FixedBytes+uint64(members)*one.PerMemberBytes+amount.ExtensionBytes {
 				t.Fatalf("membership did not scale only the member term: %+v", amount)
 			}
-			// Existing Head control adds its decode workspace and retained
-			// response to Small A. No HTTP sources participate in this check.
-			controlR := amount.TotalBytes + 256*uint64(limits.ResponseLimit) + 16384 + uint64(limits.ResponseLimit)
+			// A control source adds its processing workspace and retained ID.
+			// No HTTP sources participate in this declaration.
+			controlR := amount.TotalBytes + 12*uint64(limits.ResponseLimit) + 16384 + uint64(limits.ResponseLimit)
 			fleet := uint64(members) * controlR
 			if fleet < uint64(members)*amount.ExtensionBytes {
 				t.Fatal("fleet omitted extensions")
@@ -77,7 +77,7 @@ func TestNativeWorksetBytesHTTPMembersOwnOnlyHeaderAddition(t *testing.T) {
 	}
 	for _, members := range []int{1, 3, 5} {
 		amount := requireNativeWorkset(t, limits, 5, members, 64<<10)
-		wantHeader := uint64(members) * 4227072
+		wantHeader := uint64(members) * (4*(64<<10) + 16<<10)
 		if amount.HTTPHeaderBytes != wantHeader || amount.TotalBytes-base.TotalBytes != wantHeader {
 			t.Fatalf("HTTP header not isolated to HTTP members: %+v base=%+v", amount, base)
 		}
@@ -89,7 +89,7 @@ func TestNativeWorksetBytesHTTPMembersOwnOnlyHeaderAddition(t *testing.T) {
 	}
 	positive := requireNativeWorkset(t, limits, 5, 2, 64<<10)
 	ordinary := requireNativeWorkset(t, limits, 5, 2, 10<<20)
-	if ordinary.TotalBytes-positive.TotalBytes != 2*64*((10<<20)-(64<<10)) {
+	if ordinary.TotalBytes-positive.TotalBytes != 2*4*((10<<20)-(64<<10)) {
 		t.Fatal("effective HTTP header limit was not preserved")
 	}
 }
@@ -103,14 +103,14 @@ func TestNativeWorksetBytesShapeDeltasAndFallbacks(t *testing.T) {
 		change func(*ReceiveLimits)
 		delta  uint64
 	}{
-		{"request byte", func(l *ReceiveLimits) { l.Request.MaxBytes++ }, 8*9 + 8*members},
-		{"request item", func(l *ReceiveLimits) { l.Request.MaxItems++ }, 512 * 9},
-		{"request depth", func(l *ReceiveLimits) { l.Request.MaxDepth++ }, 2 * (4*(8<<10) + 256*64)},
-		{"retained byte", func(l *ReceiveLimits) { l.MaxRetainedResponseBytes++ }, 64 * (members + 1)},
-		{"identity byte", func(l *ReceiveLimits) { l.IdentityResponseLimit++ }, 70 * members},
-		{"reference byte", func(l *ReceiveLimits) { l.ReferenceResponseLimit++ }, 70 * members},
-		{"dependency byte", func(l *ReceiveLimits) { l.DependencyResponseLimit++ }, 70 * members},
-		{"response below retained", func(l *ReceiveLimits) { l.ResponseLimit++ }, 6 * members},
+		{"request byte", func(l *ReceiveLimits) { l.Request.MaxBytes++ }, 4 + 2*members},
+		{"request item", func(l *ReceiveLimits) { l.Request.MaxItems++ }, 64},
+		{"request depth", func(l *ReceiveLimits) { l.Request.MaxDepth++ }, 0},
+		{"retained byte", func(l *ReceiveLimits) { l.MaxRetainedResponseBytes++ }, 4 + members},
+		{"identity byte", func(l *ReceiveLimits) { l.IdentityResponseLimit++ }, 4 + 3*members},
+		{"reference byte", func(l *ReceiveLimits) { l.ReferenceResponseLimit++ }, 4 + 3*members},
+		{"dependency byte", func(l *ReceiveLimits) { l.DependencyResponseLimit++ }, 4 + 3*members},
+		{"response below retained", func(l *ReceiveLimits) { l.ResponseLimit++ }, 2 * members},
 		{"sequential dependency count", func(l *ReceiveLimits) { l.Request.MaxDependencies = math.MaxUint64 }, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -180,7 +180,7 @@ func TestNativeWorksetBytesRequestItemExactAndOverflow(t *testing.T) {
 	limits := nativeWorksetSmallLimits()
 	limits.Request.MaxItems = 0
 	base := requireNativeWorkset(t, limits, 1, 0, 0)
-	slope := uint64(512 * (limits.Request.MaxDepth + 1))
+	slope := uint64(64)
 	limits.Request.MaxItems = (math.MaxUint64 - base.TotalBytes) / slope
 	amount := requireNativeWorkset(t, limits, 1, 0, 0)
 	if amount.TotalBytes != base.TotalBytes+slope*limits.Request.MaxItems {
@@ -192,7 +192,7 @@ func TestNativeWorksetBytesRequestItemExactAndOverflow(t *testing.T) {
 	requireNativeWorksetInvalid(t, limits, 1, 0, 0)
 }
 
-// Find the boundary independently of the piecewise extension record bound.
+// Find the boundary independently of the extension declaration.
 func TestNativeWorksetBytesRetainedExactAndOverflow(t *testing.T) {
 	limits := nativeWorksetSmallLimits()
 	low, high := uint64(limits.MaxRetainedResponseBytes), uint64(math.MaxInt64)
@@ -239,10 +239,10 @@ func TestNativeWorksetBytesMemberPlatformBoundary(t *testing.T) {
 func TestNativeWorksetBytesHeaderExactAndOverflow(t *testing.T) {
 	limits := nativeWorksetSmallLimits()
 	base := requireNativeWorkset(t, limits, 1, 0, 0)
-	const fixedHeader uint64 = 2 * (16 << 10)
-	largest := (math.MaxUint64 - base.TotalBytes - fixedHeader) / 64
+	const fixedHeader uint64 = 16 << 10
+	largest := (math.MaxUint64 - base.TotalBytes - fixedHeader) / 4
 	amount := requireNativeWorkset(t, limits, 1, 1, largest)
-	if amount.TotalBytes != base.TotalBytes+fixedHeader+64*largest {
+	if amount.TotalBytes != base.TotalBytes+fixedHeader+4*largest {
 		t.Fatal("largest fitting HTTP header declaration lost precision")
 	}
 	requireNativeWorksetInvalid(t, limits, 1, 1, largest+1)

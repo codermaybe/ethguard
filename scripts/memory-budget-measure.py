@@ -24,7 +24,7 @@ CASES = (
     "subscriptions-n3-observe",
     "subscriptions-n3-enforce",
     "http-n1-k4-observe-slow",
-    "http-n3-k24-enforce-admission",
+    "http-n3-k40-enforce-admission",
     "http-n5-k1-enforce-slow",
     "http-n5-k12-observe-cancel",
     "ws-n1-observe-fragmented",
@@ -35,7 +35,7 @@ CASES = (
 )
 REPRESENTATIVES = frozenset((
     "block-native-n1-k1-observe-same",
-    "http-n3-k24-enforce-admission",
+    "http-n3-k40-enforce-admission",
     "subscriptions-n3-enforce",
 ))
 RETIREMENT_FIELDS = (
@@ -117,6 +117,10 @@ def validate_report(report, case, manifest):
     memory = report.get("final", {}).get("memory", {})
     if not memory.get("Closed") or any(memory.get(key) != 0 for key in RETIREMENT_FIELDS):
         errors.append("actual dynamic ownership did not retire")
+    if memory.get("EverOverflow") or memory.get("CurrentOverflow"):
+        errors.append("nominal memory accounting overflowed")
+    if memory.get("PeakTotalBytes", 0) < report.get("heap_alloc_peak", 0):
+        errors.append("nominal peak does not cover sampled HeapAlloc")
     if report.get("sample_count", 0) < 2 or report.get("rss_peak", 0) == 0:
         errors.append("missing process samples")
     return errors

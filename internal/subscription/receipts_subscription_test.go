@@ -827,7 +827,11 @@ func TestReceiptsBudgetFailuresDoNotCommitOrLoseAudit(t *testing.T) {
 				p.MaxConcurrentRequests = 1
 				p.RetryDelay, p.MaxRecoveryAttempts = time.Millisecond, 3
 				if stage == "workspace" {
-					p.MemoryBytes = 3 << 20
+					working, err := RoundWorkingBytes(p.MaxResponseBytes)
+					if err != nil {
+						t.Fatal(err)
+					}
+					p.MemoryBytes = working - 1
 				}
 				var s *ReceiptsSubscription
 				reservations := make(chan func(), 1)

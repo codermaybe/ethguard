@@ -27,10 +27,10 @@ type ReceiptsSubscriptionPolicy struct {
 }
 
 // DefaultReceiptsSubscriptionPolicy additionally covers retained raw candidates,
-// transactions and 20 complete typed winners under the existing 64x accounting.
+// transactions and 20 complete typed winners.
 // Larger payloads or source sets may require an explicit native policy.
 func DefaultReceiptsSubscriptionPolicy() ReceiptsSubscriptionPolicy {
-	return ReceiptsSubscriptionPolicy{Head: DefaultHeadSubscriptionPolicy(), MemoryBytes: 2 << 30, MaxResponseBytes: 1 << 20, MaxConcurrentRequests: 2, RequestTimeout: 10 * time.Second, RecoveryTimeout: 2 * time.Minute, RetryDelay: 250 * time.Millisecond}
+	return ReceiptsSubscriptionPolicy{Head: DefaultHeadSubscriptionPolicy(), MemoryBytes: 256 << 20, MaxResponseBytes: 1 << 20, MaxConcurrentRequests: 2, RequestTimeout: 10 * time.Second, RecoveryTimeout: 2 * time.Minute, RetryDelay: 250 * time.Millisecond}
 }
 
 type ReceiptsProofKind uint8
@@ -104,7 +104,7 @@ func validateReceiptsPolicy(p ReceiptsSubscriptionPolicy) error {
 	if err := validateHeadPolicy(p.Head); err != nil {
 		return err
 	}
-	if p.MemoryBytes == 0 || p.MaxResponseBytes == 0 || p.MaxResponseBytes > (^uint64(0)-16384)/256 || p.MaxConcurrentRequests <= 0 {
+	if p.MemoryBytes == 0 || p.MaxResponseBytes == 0 || p.MaxResponseBytes > (^uint64(0)-subscriptionWorkFixedBytes)/subscriptionWorkMultiplier || p.MaxConcurrentRequests <= 0 {
 		return fmt.Errorf("%w: positive receipts memory, response bound and concurrency required", rpc.ErrInvalidRequest)
 	}
 	if p.RequestTimeout < 0 || p.RecoveryTimeout < 0 || p.RetryDelay < 0 {

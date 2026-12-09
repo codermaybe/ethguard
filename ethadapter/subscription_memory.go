@@ -8,16 +8,11 @@ import (
 	"github.com/codermaybe/ethguard/internal/client/adapterbridge"
 )
 
-// The controlled allowance separates four 4*n groups: the final geth graph,
-// field decoding temporaries, current-item/hash/RLP/error scratch, and object
-// capacity/structure slack. The fixed group covers bounded reports and audit
-// records. n is the complete native destination reservation, not wire bytes.
-// This is an experimental logical allowance, not a heap or RSS guarantee.
-func subscriptionConversionBytes(n uint64, controlled bool) (uint64, error) {
-	multiplier, fixed := uint64(8), uint64(4096)
-	if controlled {
-		multiplier, fixed = 16, 64<<10
-	}
+// Conversion retains a geth graph and bounded decoding/hash scratch. n is the
+// complete native destination reservation, not wire bytes. Ordinary and
+// controlled streams use the same logical allowance, not a heap/RSS guarantee.
+func subscriptionConversionBytes(n uint64) (uint64, error) {
+	const multiplier, fixed = uint64(4), uint64(16 << 10)
 	if n > (^uint64(0)-fixed)/multiplier {
 		return 0, ethguard.ErrHeadMemoryBudget
 	}

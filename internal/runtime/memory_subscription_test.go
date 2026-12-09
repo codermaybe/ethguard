@@ -50,7 +50,7 @@ func subscriptionMemoryRuntime(t *testing.T, change func(*CallMemoryPolicy)) (*R
 func TestMemorySubscriptionPreparedAmountsOwnDataAndControl(t *testing.T) {
 	r, dialer := subscriptionMemoryRuntime(t, nil)
 	resources := r.SubscriptionResources()
-	data, err := resources.Prepare(sub.RoundSpec{Kind: sub.RoundHead, WorkingBytes: 256*1024 + 16384, ResponseLimit: 1024})
+	data, err := resources.Prepare(sub.RoundSpec{Kind: sub.RoundHead, WorkingBytes: 12*1024 + 16384, ResponseLimit: 1024})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,12 @@ func TestMemorySubscriptionPreparedAmountsOwnDataAndControl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if data.Bytes() != 256*1024+16384+completeMemoryAmount(t, r.callPolicy.Heavy, 1) || data.ControlBytes() != 0 || control.Bytes() != 256*512+16384+native.TotalBytes || control.ControlBytes() != control.Bytes()+512 {
+	heavy := r.callPolicy.Heavy.Limits
+	recovery, err := subscriptionRecoveryBytes(uint64(heavy.Request.MaxBytes), heavy.Request.MaxItems, uint64(max(int64(1024), heavy.IdentityResponseLimit, heavy.ReferenceResponseLimit)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data.Bytes() != 12*1024+16384+recovery || data.ControlBytes() != 0 || control.Bytes() != 12*512+16384+native.TotalBytes || control.ControlBytes() != control.Bytes()+512 {
 		t.Fatalf("prepared amounts data=%d control=%d/%d", data.Bytes(), control.Bytes(), control.ControlBytes())
 	}
 	before := r.CallMemoryUsage()
@@ -149,13 +154,13 @@ func TestMemorySubscriptionControlScopeIndependentOfPoolTopology(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			data, err := resources.Prepare(sub.RoundSpec{Kind: sub.RoundHead, WorkingBytes: head.MaxMessageBytes*256 + 16384, ResponseLimit: int64(head.MaxMessageBytes)})
+			data, err := resources.Prepare(sub.RoundSpec{Kind: sub.RoundHead, WorkingBytes: head.MaxMessageBytes*12 + 16384, ResponseLimit: int64(head.MaxMessageBytes)})
 			if err != nil {
 				t.Fatal(err)
 			}
 			if topology.Members == 1 {
 				singleBytes, singleControlBytes = control.Bytes(), control.ControlBytes()
-				if singleBytes != completeMemoryAmount(t, policy.Small, 1)+256*uint64(policy.Small.Limits.ResponseLimit)+16384 {
+				if singleBytes != completeMemoryAmount(t, policy.Small, 1)+12*uint64(policy.Small.Limits.ResponseLimit)+16384 {
 					t.Fatal("default one-WS control declaration changed")
 				}
 			}
@@ -165,8 +170,14 @@ func TestMemorySubscriptionControlScopeIndependentOfPoolTopology(t *testing.T) {
 			if fleet := uint64(topology.DuplexMembers) * control.ControlBytes(); fleet > head.MemoryBytes {
 				t.Fatalf("default Head cannot retain setup/cleanup for its WS fleet: %d > %d", fleet, head.MemoryBytes)
 			}
-			if want := completeMemoryAmount(t, policy.Heavy, topology.Members) + head.MaxMessageBytes*256 + 16384; data.Bytes() != want {
-				t.Fatalf("data stopped charging full Heavy/fixed membership: got=%d want=%d", data.Bytes(), want)
+			heavy := policy.Heavy.Limits
+			recovery, err := subscriptionRecoveryBytes(uint64(heavy.Request.MaxBytes), heavy.Request.MaxItems,
+				max(head.MaxMessageBytes, uint64(heavy.IdentityResponseLimit), uint64(heavy.ReferenceResponseLimit)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := recovery + head.MaxMessageBytes*12 + 16384; data.Bytes() != want {
+				t.Fatalf("data round differs from one-source recovery and processing: got=%d want=%d", data.Bytes(), want)
 			}
 			release, err := resources.AcquireResident(t.Context(), head.MemoryBytes, max(data.Bytes(), control.Bytes()))
 			if err != nil {
@@ -214,6 +225,17 @@ func TestMemorySubscriptionControlScopeIndependentOfPoolTopology(t *testing.T) {
 			if topology.DuplexMembers == 5 {
 				if r.callMemory.fastEntries != 0 || r.callMemory.fastUsed != 0 {
 					t.Fatal("control consumed Small's reserved fast class")
+				}
+				for len(controls) < policy.MaxCalls-policy.FastEntries-1 {
+					next, err := control.BeginEntry(t.Context(), t.Context(), t.Context())
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer next.Release()
+					if err := next.AwaitAdmission(); err != nil {
+						t.Fatal(err)
+					}
+					controls = append(controls, next)
 				}
 				lastOrdinary, err := control.BeginEntry(t.Context(), t.Context(), t.Context())
 				if err != nil {
@@ -289,7 +311,7 @@ func TestMemorySubscriptionSetupEntryTransfersBeforeSingleEntryProducer(t *testi
 	if _, _, err := r.BeginSubscriptionSetup(t.Context(), policy); !errors.Is(err, rpc.ErrMemoryBudget) {
 		t.Fatalf("second setup bypassed finite entry: %v", err)
 	}
-	prepared, err := resources.Prepare(sub.RoundSpec{Kind: sub.RoundHead, WorkingBytes: 256*1024 + 16384, ResponseLimit: 1024})
+	prepared, err := resources.Prepare(sub.RoundSpec{Kind: sub.RoundHead, WorkingBytes: 12*1024 + 16384, ResponseLimit: 1024})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,9 +366,9 @@ func TestMemorySubscriptionPreparedRejectsInvalidShapesBeforeDial(t *testing.T) 
 	for _, spec := range []sub.RoundSpec{
 		{Kind: sub.RoundHead, WorkingBytes: 1024, ResponseLimit: 1024},
 		{Kind: sub.RoundHead, WorkingBytes: math.MaxUint64, ResponseLimit: 1024},
-		{Kind: sub.RoundHead, WorkingBytes: 256*4097 + 16384, ResponseLimit: 4097},
+		{Kind: sub.RoundHead, WorkingBytes: 12*4097 + 16384, ResponseLimit: 4097},
 		{Kind: sub.RoundControl, ResponseLimit: 1},
-		{Kind: sub.RoundKind(100), WorkingBytes: 256*1024 + 16384, ResponseLimit: 1024},
+		{Kind: sub.RoundKind(100), WorkingBytes: 12*1024 + 16384, ResponseLimit: 1024},
 	} {
 		if plan, err := r.SubscriptionResources().Prepare(spec); plan != nil || !errors.Is(err, rpc.ErrInvalidRequest) {
 			t.Fatalf("invalid round accepted: %+v / %v", spec, err)
@@ -600,4 +622,24 @@ func TestMemorySubscriptionControlQueueCancellationPreservesFastReservations(t *
 			t.Fatalf("control cancellation/retry leaked accounting or dialed: %+v", usage)
 		}
 	})
+}
+
+func TestSubscriptionRecoveryBytesLinearAndOverflowBoundary(t *testing.T) {
+	base, err := subscriptionRecoveryBytes(0, 0, 0)
+	if err != nil || base < 64<<10 {
+		t.Fatalf("recovery fixed ownership: %d %v", base, err)
+	}
+	amount, err := subscriptionRecoveryBytes(256, 4, 32<<20)
+	if err != nil || amount-base != 6*256+64*4+32<<20 {
+		t.Fatalf("recovery counted reader/decode residency twice: %d %v", amount, err)
+	}
+	maximum := uint64(math.MaxUint64) - base
+	if amount, err := subscriptionRecoveryBytes(0, 0, maximum); err != nil || amount != math.MaxUint64 {
+		t.Fatalf("exact recovery capacity: %d %v", amount, err)
+	}
+	for _, input := range [][3]uint64{{0, 0, maximum + 1}, {math.MaxUint64, 0, 0}, {0, math.MaxUint64, 0}} {
+		if _, err := subscriptionRecoveryBytes(input[0], input[1], input[2]); !errors.Is(err, rpc.ErrInvalidRequest) {
+			t.Fatalf("recovery overflow accepted: %v %v", input, err)
+		}
+	}
 }

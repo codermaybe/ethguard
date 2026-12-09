@@ -193,7 +193,7 @@ func subscriptionMeasurementScenario(t *testing.T, name string) (measurementScen
 		Parameters: map[string]any{
 			"n": 3, "native_streams": 3, "adapter_streams": 3, "rounds": 2, "transactions_per_block": rows, "logs_per_block": rows,
 			"enforcing": capacity != 0, "capacity_bytes": capacity, "load": "six-live-streams-with-consumer-pause", "consumer_pause_ms": 100,
-			"push_schedule":  "serial-by-stream-three-sources",
+			"push_schedule":  "simultaneous-six-streams-three-sources",
 			"fixture_sha256": hashes, "fixture_order": "first(header,block,receipts),second(header,block,receipts),chainId,unsubscribe-result",
 			"recorded_operations": "1 Sample + 6 Subscribe + 6 native Next + 36 adapter channel receives", "total_operations": 49,
 			"expected_outcomes": map[string]int{"success": 49},
@@ -258,33 +258,27 @@ func subscriptionMeasurementScenario(t *testing.T, name string) (measurementScen
 				awaitRegistration(len(natives) + len(adapters))
 			}
 			wholeNative := 2 * (3*ethguard.DefaultHeadSubscriptionPolicy().MemoryBytes + ethguard.DefaultLogsSubscriptionPolicy().MemoryBytes + ethguard.DefaultReceiptsSubscriptionPolicy().MemoryBytes)
-			wantR := connection.ResidentBytes + wholeNative + 3*(256<<20)
+			wantR := connection.ResidentBytes + wholeNative + 3*(64<<20)
 			if u := core.Status().Memory; u.ResidentOwners != 12 || u.ResidentBytes != wantR {
 				t.Fatalf("native/bridge/connection ownership: %+v want R=%d", u, wantR)
 			}
 			rec.Checkpoint("subscribed")
 			methods := []string{"eth_subscribe:newHeads", "eth_subscribe:newHeads", "eth_subscribe:logs", "eth_subscribe:logs", "eth_subscribe:transactionReceipts", "eth_subscribe:transactionReceipts"}
 			for round, block := range blocks {
-				// Stage one stream's three-source input at a time. All six streams
-				// retain pending data together before any consumer is released;
-				// simultaneous event-burst admission is a separate workload.
-				for index, method := range methods {
+				// Release all eighteen source/stream producers together, without
+				// waiting for earlier streams to finish processing or delivery.
+				start := make(chan struct{})
+				var pushes sync.WaitGroup
+				for index := range methods {
 					for _, peer := range peers {
-						measurementPushSubscription(t, peer, block, index+1)
+						pushes.Go(func() {
+							<-start
+							measurementPushSubscription(t, peer, block, index+1)
+						})
 					}
-					phase := fmt.Sprintf("round %d stream %d pending", round+1, index+1)
-					measurementWait(t, phase, 10*time.Second, func() bool {
-						status := core.Status()
-						measurementAssertNoRejections(t, phase, status.Memory)
-						pending := false
-						for _, stream := range status.Subscriptions {
-							if stream.Method == method && stream.Adapter == (index%2 == 1) {
-								pending = (!stream.Adapter && stream.PendingNative > 0) || (stream.Adapter && stream.PendingDelivery > 0)
-							}
-						}
-						return pending && status.Memory.Entries == 0 && status.Memory.ActiveBytes == 0 && status.Memory.ActiveWorkItems == 0
-					})
 				}
+				close(start)
+				pushes.Wait()
 				// This is a real pending-delivery handshake. The subsequent pause
 				// deliberately prolongs slow consumption for sampling; it is not
 				// used to infer completion or retirement.

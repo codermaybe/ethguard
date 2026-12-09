@@ -118,18 +118,19 @@ func defaultMemoryPlan(topology MemoryTopology, classified bool) (MemoryPlan, er
 	minimumHeavy := max(plan.RawMinimumBytes, plan.WriteMinimumBytes, plan.HeavyNative.TotalBytes)
 	a := memoryArithmetic{}
 	worksets[2].FixedBytes = a.add(worksets[2].FixedBytes, minimumHeavy-plan.HeavyNative.TotalBytes)
+	// Push, recovery and content rounds may wait concurrently; extra entries
+	// do not increase the two shared heavy-processing slots.
 	policy := CallMemoryPolicy{
-		MaxCalls: 8, MaxWaiters: 8, ProcessingSlots: 2, WaitTimeout: time.Second,
-		FastEntries: 2, FastWaiters: 2, FastMaxBytes: plan.SmallNative.TotalBytes, FastBytes: plan.SmallNative.TotalBytes,
+		MaxCalls: 32, MaxWaiters: 32, ProcessingSlots: 2, WaitTimeout: time.Second,
+		FastEntries: 4, FastWaiters: 4, FastMaxBytes: plan.SmallNative.TotalBytes, FastBytes: plan.SmallNative.TotalBytes,
 		MaxResidents: topology.DuplexMembers + 16,
 		Small:        worksets[0], Dynamic: worksets[1], Heavy: worksets[2],
 		Duplex: DuplexMemoryPolicy{ReadLimit: 8 << 20, MessageTimeout: 10 * time.Second, PendingMessages: 64, PendingBytes: 2 << 20},
 	}
-	duplexStructure, err := minimumDuplexResident(policy.Duplex)
+	policy.Duplex.ResidentBytes, err = duplexResidentBytes(policy.Duplex)
 	if err != nil {
 		return MemoryPlan{}, err
 	}
-	policy.Duplex.ResidentBytes = a.add(a.mul(2, duplexStructure), a.mul(8, uint64(policy.Duplex.ReadLimit)), 256<<10)
 	plan.ConnectionFleetBytes = a.mul(uint64(topology.DuplexMembers), policy.Duplex.ResidentBytes)
 	evidence, err := sourcecapture.ControlledWorksetBytesForGenerations(sourcecapture.Config{BudgetBytes: 1 << 20}, 4)
 	if err != nil {

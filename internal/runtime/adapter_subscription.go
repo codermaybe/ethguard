@@ -17,7 +17,7 @@ const (
 	AdapterSubscriptionHeads AdapterSubscriptionKind = iota + 1
 	AdapterSubscriptionLogs
 	AdapterSubscriptionReceipts
-	adapterSubscriptionResidentBytes uint64 = 256 << 20
+	adapterSubscriptionResidentBytes uint64 = 64 << 20
 )
 
 var errAdapterSubscription = fmt.Errorf("runtime: adapter subscription requires its exact live owner: %w", rpc.ErrInvalidRequest)

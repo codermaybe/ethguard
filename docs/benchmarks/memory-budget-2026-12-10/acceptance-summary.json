@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "scope": "Phase 4 local acceptance; not a release or live-provider/Anvil-chain run",
+  "environment": {
+    "GOMAXPROCS": "2",
+    "GOFLAGS": "-p=1",
+    "go_test_flags": [
+      "-p=1",
+      "-parallel=1",
+      "-count=1"
+    ]
+  },
+  "checks": [
+    {
+      "name": "vet",
+      "command": "go vet -p=1 ./...",
+      "log": "ethguard-phase4-vet-final.log",
+      "exit_code": 0
+    },
+    {
+      "name": "ordinary",
+      "command": "go test -p=1 -parallel=1 -count=1 ./...",
+      "log": "ethguard-phase4-ordinary-final.log",
+      "exit_code": 0,
+      "tested_package_count": 68
+    },
+    {
+      "name": "race-callers",
+      "command": "go test -race -p=1 -parallel=1 -count=1 ./internal/rpccall/read ./internal/rpccall/adjudication ./internal/runtime ./internal/subscription ./ethadapter ./internal/client ./internal/verification/facade",
+      "log": "ethguard-phase4-race-initial.log",
+      "note": "Six packages passed. Subscription had two outdated fixed-capacity workspace test inputs; all assertions were retained and the inputs changed to RoundWorkingBytes(MaxResponseBytes)-1.",
+      "exit_code": 1,
+      "passed_packages": [
+        "github.com/codermaybe/ethguard/internal/rpccall/read",
+        "github.com/codermaybe/ethguard/internal/rpccall/adjudication",
+        "github.com/codermaybe/ethguard/internal/runtime",
+        "github.com/codermaybe/ethguard/ethadapter",
+        "github.com/codermaybe/ethguard/internal/client",
+        "github.com/codermaybe/ethguard/internal/verification/facade"
+      ]
+    },
+    {
+      "name": "race-subscription",
+      "command": "go test -race -p=1 -parallel=1 -count=1 ./internal/subscription",
+      "log": "ethguard-phase4-subscription-race-final.log",
+      "exit_code": 0
+    },
+    {
+      "name": "workspace-boundaries",
+      "command": "go test -race -p=1 -parallel=1 -count=1 ./internal/subscription -run '^(TestLogsOversizeAndContentBudgetFailuresKeepAudit|TestReceiptsBudgetFailuresDoNotCommitOrLoseAudit)$' -v",
+      "log": "ethguard-phase4-workspace-boundaries-final.log",
+      "exit_code": 0
+    },
+    {
+      "name": "lint-default-anvil",
+      "command": "bash scripts/lint.sh",
+      "log": "ethguard-phase4-lint-final.log",
+      "exit_code": 0
+    },
+    {
+      "name": "one-gib-mixed",
+      "command": "go test -p=1 -parallel=1 -count=1 ./internal/verification/facade -run '^TestMemoryPhase4OneGiBBlockSmallAndSubscription$' -v",
+      "log": "ethguard-phase4-mixed-final.log",
+      "exit_code": 0
+    },
+    {
+      "name": "measurement-tools",
+      "command": "python3 -B scripts/test-memory-budget-tools.py",
+      "test_count": 8,
+      "exit_code": 0
+    }
+  ],
+  "earlier_evidence": {
+    "entry16_matrix": {
+      "cases": 15,
+      "processes": 18,
+      "passed_processes": 17,
+      "failure": "subscriptions-n3-enforce repetition 2: RejectedEntries=1; 7 success rather than 49"
+    },
+    "entry32_scoped_calibration": {
+      "cases": 2,
+      "processes": 6,
+      "passed_processes": 6
+    },
+    "first_entry32_complete_matrix": {
+      "cases": 15,
+      "processes": 18,
+      "passed_processes": 18,
+      "note": "Completed before the final test-only workspace input correction; implementation and workload semantics unchanged."
+    }
+  },
+  "not_executed": [
+    "live-provider tests",
+    "Windows named-pipe runtime",
+    "Anvil chain runtime",
+    "long fuzzing",
+    "full-repository race coverage"
+  ],
+  "measurement": {
+    "command": "python3 -B scripts/memory-budget-measure.py --output /tmp/ethguard-memory-phase4-verified",
+    "passed": true,
+    "cases": 15,
+    "processes": 18,
+    "operation_count": 273,
+    "outcomes": {
+      "success": 235,
+      "conflict": 8,
+      "resource-rejection": 19,
+      "canceled": 8,
+      "other-error": 3
+    },
+    "manifest_sha256": "1e2bc4f353e8b82e34d25facadbf228f2d27447220c2706099640995ce858d89",
+    "test_binary_sha256": "4d19fe507f86e5ab54ef17296111cff7e69ca69655b12e21ece3f0eef2167a8a",
+    "all_dynamic_retired": true,
+    "all_closed": true,
+    "any_overflow": false,
+    "all_nominal_peak_ge_heap_alloc_peak": true
+  },
+  "passed": true,
+  "ordinary_tested_packages": 68,
+  "final_race_passed_packages": [
+    "github.com/codermaybe/ethguard/internal/rpccall/read",
+    "github.com/codermaybe/ethguard/internal/rpccall/adjudication",
+    "github.com/codermaybe/ethguard/internal/runtime",
+    "github.com/codermaybe/ethguard/ethadapter",
+    "github.com/codermaybe/ethguard/internal/client",
+    "github.com/codermaybe/ethguard/internal/verification/facade",
+    "github.com/codermaybe/ethguard/internal/subscription"
+  ],
+  "one_gib_mixed": {
+    "passed": true,
+    "capacity_bytes": 1073741824,
+    "nominal_peak_bytes": 989477756,
+    "peak_entries": 3
+  }
+}

@@ -33,8 +33,8 @@ func memoryTestWorkset(limits read.ReceiveLimits, fixed, perMember uint64) Works
 	if err != nil {
 		panic(err)
 	}
-	extensionMember := 2 * (two - one)
-	extensionFixed := 2*one - extensionMember
+	extensionMember := two - one
+	extensionFixed := one - extensionMember
 	if fixed <= extensionFixed || perMember <= extensionMember {
 		panic("test target does not cover complete extension declaration")
 	}
@@ -49,10 +49,10 @@ func memoryTestWorksetAtMinimum(t *testing.T, limits read.ReceiveLimits, members
 	if err != nil {
 		t.Fatal(err)
 	}
-	if minimum <= 2*extension+uint64(members) {
-		t.Fatalf("test minimum %d cannot cover extension declaration %d", minimum, 2*extension)
+	if minimum <= extension+uint64(members) {
+		t.Fatalf("test minimum %d cannot cover extension declaration %d", minimum, extension)
 	}
-	return Workset{Limits: limits, FixedBytes: minimum - 2*extension - uint64(members), PerMemberBytes: 1}
+	return Workset{Limits: limits, FixedBytes: minimum - extension - uint64(members), PerMemberBytes: 1}
 }
 
 func callMemoryTestPolicy(n int) CallMemoryPolicy {

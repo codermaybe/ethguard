@@ -178,6 +178,28 @@ func clientHeadMemoryPeer(t *testing.T, kind string, header json.RawMessage, con
 	return path, state
 }
 
+// Probe immutable prepared amounts without dialing. Exact-capacity fixtures
+// exercise real admission below, rather than retaining a second round formula.
+func clientSubscriptionRoundMaximum(t *testing.T, policy *runtime.CallMemoryPolicy, specs ...sub.RoundSpec) uint64 {
+	t.Helper()
+	candidate := *policy
+	candidate.CapacityBytes = 64 << 30
+	probe, err := openWithCallMemory(Config{Endpoints: []string{"ws://round-memory.invalid"}}, &candidate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close()
+	var largest uint64
+	for _, spec := range specs {
+		prepared, err := probe.runtime.SubscriptionResources().Prepare(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		largest = max(largest, prepared.Bytes())
+	}
+	return largest
+}
+
 func clientHeadMemoryPolicies(t *testing.T) (*runtime.CallMemoryPolicy, sub.HeadSubscriptionPolicy) {
 	t.Helper()
 	plan, err := runtime.DefaultMemoryPlan(runtime.MemoryTopology{Members: 1, DuplexMembers: 1})
@@ -196,8 +218,17 @@ func clientHeadMemoryPolicies(t *testing.T) (*runtime.CallMemoryPolicy, sub.Head
 	policy.Small.Limits = plan.Policy.Small.Limits
 	policy.MaxCalls, policy.MaxWaiters, policy.WaitTimeout = 3, 2, time.Second
 	head := sub.HeadSubscriptionPolicy{MemoryBytes: 4 << 20, RetainedNodes: 16, MaxConcurrentRequests: 1, WireMessages: 4, WireBytes: 16384, MaxMessageBytes: 4096, RequestTimeout: 2 * time.Second}
-	// Two complete stream residents plus exactly one largest Head data round.
-	dataBytes := clientWorksetAmount(policy.Heavy, 1) + head.MaxMessageBytes*256 + 16384
+	// Two complete stream residents plus exactly one largest Head round.
+	working, err := sub.RoundWorkingBytes(head.MaxMessageBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dataBytes := clientSubscriptionRoundMaximum(t, policy,
+		sub.RoundSpec{Kind: sub.RoundHead, WorkingBytes: working, ResponseLimit: int64(head.MaxMessageBytes)},
+		sub.RoundSpec{Kind: sub.RoundControl})
+	// One ordinary call fills that whole available round, so setup must wait.
+	setClientTestAmount(&policy.Small, dataBytes)
+	setClientTestAmount(&policy.Dynamic, dataBytes)
 	policy.CapacityBytes = policy.BaselineBytes + policy.Duplex.ResidentBytes + 2*head.MemoryBytes + dataBytes
 	return policy, head
 }

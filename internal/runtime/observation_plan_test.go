@@ -80,7 +80,7 @@ func TestObservationDuplexUsesActualDefaultsAndMixedMembership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	amount := 2*minimum + 8*(32<<20) + (256 << 10)
+	amount := 2*(minimum-3*(32<<20)) + 4*(32<<20) + (256 << 10)
 	if got := r.MemoryUsage(); got.ResidentBytes != amount || got.ResidentOwners != 1 {
 		t.Fatalf("ordinary used bounded defaults: %+v", got)
 	}

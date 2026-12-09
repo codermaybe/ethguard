@@ -127,7 +127,7 @@ func (s *ReceiptsSubscription) fetchTransactionSupplier(ctx context.Context, sou
 			out.txs = nil
 		}
 	}()
-	workspace, err := s.budget.Reserve(s.policy.MaxResponseBytes*256 + 16384)
+	workspace, err := s.budget.Reserve(s.policy.MaxResponseBytes*subscriptionWorkMultiplier + subscriptionWorkFixedBytes)
 	if err != nil {
 		out.err = err
 		return
@@ -177,7 +177,7 @@ func (s *ReceiptsSubscription) fetchTransactionSupplier(ctx context.Context, sou
 	}
 	// The decoded transaction list is immutable and shared with every receipts
 	// verifier. Its lease outlives cancellation until all actual workers exit.
-	hold, err := s.budget.Reserve(uint64(len(raw))*64 + 16384)
+	hold, err := s.budget.Reserve(uint64(len(raw))*subscriptionRetainedMultiplier + 16384)
 	if err != nil {
 		out.err = err
 		return
@@ -398,7 +398,7 @@ func (s *ReceiptsSubscription) fetchReceiptSupplier(ctx context.Context, source 
 		out.err, out.reason = err, ContentStaleEpoch
 		return
 	}
-	workspace, err := s.budget.Reserve(s.policy.MaxResponseBytes*256 + 16384)
+	workspace, err := s.budget.Reserve(s.policy.MaxResponseBytes*subscriptionWorkMultiplier + subscriptionWorkFixedBytes)
 	if err != nil {
 		out.err = err
 		return
@@ -431,12 +431,12 @@ func (s *ReceiptsSubscription) fetchReceiptSupplier(ctx context.Context, source 
 	}
 	// This allowance covers retained raw/canonical candidates and the resolver's
 	// bounded copies. Oversized responses remain failures, inside the denominator.
-	if rawBytes > (^uint64(0)-4096)/64 {
+	if rawBytes > (^uint64(0)-4096)/subscriptionRetainedMultiplier {
 		out.err = ErrMemoryBudget
 		out.observation = rpc.Observation{}
 		return
 	}
-	out.release, out.err = s.budget.Reserve(rawBytes*64 + 4096)
+	out.release, out.err = s.budget.Reserve(rawBytes*subscriptionRetainedMultiplier + 4096)
 	if out.err != nil {
 		// This fatal local failure never reaches the resolver. Drop the borrowed
 		// payload before the workspace lease ends; no unowned raw answer crosses
@@ -520,13 +520,13 @@ func (s *ReceiptsSubscription) fetchControlledReceiptSupplier(parent context.Con
 		out.err = transport.ErrBodyTooLarge
 		return
 	}
-	if rawBytes > (math.MaxUint64-4096)/64 {
+	if rawBytes > (math.MaxUint64-4096)/subscriptionRetainedMultiplier {
 		out.err = ErrMemoryBudget
 		return
 	}
 	// Keep wire facts even for a remote error. The complete envelope is already
 	// bounded by the call; R owns every answer leaving this worker.
-	out.release, out.err = s.reserveContent(parent, ctx, rawBytes*64+4096)
+	out.release, out.err = s.reserveContent(parent, ctx, rawBytes*subscriptionRetainedMultiplier+4096)
 	if out.err != nil {
 		return
 	}
@@ -582,7 +582,7 @@ func (s *ReceiptsSubscription) resolveReceiptAnswers(ctx context.Context, answer
 	}
 	// Reserve support and the complete independent typed result before either
 	// allocation. Existing candidate R remains until this function returns.
-	hold, err := s.reserveContent(ctx, ctx, uint64(len(outcome.Decision.Value))*64+uint64(len(outcome.Decision.Support))*256+4096)
+	hold, err := s.reserveContent(ctx, ctx, uint64(len(outcome.Decision.Value))*subscriptionRetainedMultiplier+uint64(len(outcome.Decision.Support))*256+4096)
 	if err != nil {
 		return nil, ReceiptSupport{}, nil, err
 	}

@@ -76,10 +76,11 @@ class MeasurementRunnerTests(unittest.TestCase):
     def report(self):
         memory = {key: 0 for key in measure.RETIREMENT_FIELDS}
         memory["Closed"] = True
+        memory.update({"PeakTotalBytes": 4096, "EverOverflow": False, "CurrentOverflow": False})
         return {"case": measure.CASES[0], "input_manifest_sha256": "frozen", "passed": True,
                 "fixture_sha256": "a" * 64, "parameters": {"expected_outcomes": {"success": 2}},
                 "outcomes": {"success": 2}, "operation_count": 2,
-                "final": {"memory": memory}, "sample_count": 3, "rss_peak": 4096}
+                "final": {"memory": memory}, "sample_count": 3, "rss_peak": 4096, "heap_alloc_peak": 2048}
 
     def test_rejection_is_not_load_success_and_retirement_is_required(self):
         report = self.report()
@@ -89,6 +90,14 @@ class MeasurementRunnerTests(unittest.TestCase):
         report = self.report()
         report["final"]["memory"]["ResidentOwners"] = 1
         self.assertIn("actual dynamic ownership did not retire", measure.validate_report(report, measure.CASES[0], "frozen"))
+
+    def test_heap_coverage_and_accounting_overflow_are_required(self):
+        report = self.report()
+        report["heap_alloc_peak"] = 4097
+        self.assertIn("nominal peak does not cover sampled HeapAlloc", measure.validate_report(report, measure.CASES[0], "frozen"))
+        report = self.report()
+        report["final"]["memory"]["EverOverflow"] = True
+        self.assertIn("nominal memory accounting overflowed", measure.validate_report(report, measure.CASES[0], "frozen"))
 
     def test_explicit_go_registry_matches_runner(self):
         source = (ROOT.parent / "internal/verification/facade/memory_measurement_test.go").read_text()

@@ -105,10 +105,10 @@ func adapterAdd(values ...uint64) (uint64, error) {
 }
 
 func adapterScale(value uint64) (uint64, error) {
-	if value > math.MaxUint64/256 {
+	if value > math.MaxUint64/4 {
 		return 0, adapterAmountError()
 	}
-	return value * 256, nil
+	return value * 4, nil
 }
 
 func adapterAmountError() error {
@@ -164,7 +164,7 @@ func adapterCallBytes(base uint64, limits read.ReceiveLimits, method string, out
 	if err != nil {
 		return 0, err
 	}
-	return adapterAdd(base, base, from, to, 65536)
+	return adapterAdd(base, from, to, 65536)
 }
 
 func adapterTransactionBytes(write, receipt uint64, writeLimits, receiptLimits read.ReceiveLimits) (uint64, uint64, error) {

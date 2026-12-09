@@ -42,11 +42,11 @@ func TestAdapterMemoryCompleteAmountAndOutputFamilies(t *testing.T) {
 				t.Fatal(err)
 			}
 			base, _ := worksetBytes(work, 1)
-			from := uint64(256 * (4096 + 1024))
+			from := uint64(4 * (4096 + 1024))
 			if adapterNoParams(tc.method) {
 				from = 0
 			}
-			want := 2*base + from + 256*tc.to + 65536
+			want := base + from + 4*tc.to + 65536
 			root, _, err := r.BeginAdapterCallEntry(t.Context(), CallEntryNativeRead, tc.method, tc.output)
 			if err != nil {
 				t.Fatal(err)
@@ -108,7 +108,7 @@ func TestAdapterMemoryExactCapacityFastClassAndCheckedOverflow(t *testing.T) {
 	root.Release()
 	for _, check := range []func() error{
 		func() error {
-			_, err := adapterCallBytes(math.MaxUint64/2+1, p.Small.Limits, methods.MethodChainID, AdapterIdentity)
+			_, err := adapterCallBytes(math.MaxUint64-65536+1, p.Small.Limits, methods.MethodChainID, AdapterIdentity)
 			return err
 		},
 		func() error {
@@ -125,7 +125,7 @@ func TestAdapterMemoryExactCapacityFastClassAndCheckedOverflow(t *testing.T) {
 	}
 }
 
-func TestAdapterMemoryExtensionsUsesCompleteBaseTwice(t *testing.T) {
+func TestAdapterMemoryExtensionsUsesCompleteBaseOnce(t *testing.T) {
 	p := workloadMemoryPolicy()
 	plain, _ := worksetBytes(p.Heavy, 2)
 	ordinary, _ := adapterCallBytes(plain, p.Heavy.Limits, methods.MethodGetBlockByHash, AdapterHeader)
@@ -135,7 +135,7 @@ func TestAdapterMemoryExtensionsUsesCompleteBaseTwice(t *testing.T) {
 		t.Fatal(err)
 	}
 	adapter, err := adapterCallBytes(full, p.Heavy.Limits, methods.MethodGetBlockByHash, AdapterHeader)
-	if err != nil || full <= plain || adapter-ordinary != 2*(full-plain) {
+	if err != nil || full <= plain || adapter-ordinary != full-plain {
 		t.Fatalf("diagnostic audit omitted: %d %d %v", ordinary, adapter, err)
 	}
 }

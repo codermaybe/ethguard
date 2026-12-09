@@ -131,7 +131,7 @@ func (s *LogsSubscription) fetchSupplier(ctx context.Context, source Source, hea
 		out.err = fmt.Errorf("ethguard: logs supplier has no unary calls")
 		return
 	}
-	workspace, err := s.budget.Reserve(s.policy.MaxResponseBytes*256 + 16384)
+	workspace, err := s.budget.Reserve(s.policy.MaxResponseBytes*subscriptionWorkMultiplier + subscriptionWorkFixedBytes)
 	if err != nil {
 		out.err = err
 		return

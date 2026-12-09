@@ -118,7 +118,7 @@ func TestPublicMemoryHTTPUsesLazyHostCloneAndPositiveFactory(t *testing.T) {
 		t.Fatal(err)
 	}
 	status := ordinary.Status().Memory
-	if status.PeakActiveBytes < 2*32*(128<<10) {
+	if status.PeakActiveBytes < 4*(128<<10) {
 		t.Fatalf("host header not observed: %+v", status)
 	}
 	finite, err := Open(Config{Endpoints: []string{server.URL}, MaxMemoryBytes: math.MaxUint64})

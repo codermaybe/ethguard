@@ -2,12 +2,9 @@ package runtime
 
 import (
 	"math"
-	"unsafe"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
-	"github.com/codermaybe/ethguard/internal/sources/pool"
-	"github.com/codermaybe/ethguard/rpc"
 )
 
 // OperationObservationPlan selects nominal amounts only. No bounds in this
@@ -92,15 +89,11 @@ func (r *Runtime) SubscriptionObservationPlan() SubscriptionObservationPlan {
 	if r == nil || r.observationPolicy == nil {
 		return plan
 	}
-	// Recovery excludes the reader and decode workspaces already in resident
-	// ownership. These are the raw preparation/delivery terms, with the actual
-	// ordinary duplex message ceiling, not the positive mode's smaller ceiling.
-	a := memoryArithmetic{}
-	const p, j, depth, response, identity = uint64(256), uint64(4), uint64(2), uint64(32 << 20), uint64(32 << 20)
-	prepare := a.add(a.mul(a.mul(4, depth), p), a.mul(a.mul(256, depth), j))
-	shells := a.add(uint64(unsafe.Sizeof(pool.Emission{})), uint64(unsafe.Sizeof(rpc.Observation{})), a.mul(2, uint64(unsafe.Sizeof(rpc.RPCError{}))))
-	plan.RecoveryBytes = a.mul(2, a.add(prepare, a.mul(4, p+96), a.mul(8, a.add(response, identity)), response, shells, 64<<10))
-	if a.overflow {
+	// Reception and decoding already belong to connection/stream residency.
+	// Recovery adds only bounded preparation and the delivered raw response.
+	var err error
+	plan.RecoveryBytes, err = subscriptionRecoveryBytes(256, 4, 32<<20)
+	if err != nil {
 		plan.RecoveryBytes, plan.Overflow = math.MaxUint64, true
 	}
 	return plan

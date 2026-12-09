@@ -47,7 +47,7 @@ func TestAdapterSubscriptionSetupAmountAndNativeHandoff(t *testing.T) {
 		base := s.resources.setup.maxRound
 		from := uint64(0)
 		if kind != AdapterSubscriptionHeads {
-			from = 256 * (uint64(s.limits.MaxBytes) + s.limits.MaxItems)
+			from = 4 * (uint64(s.limits.MaxBytes) + s.limits.MaxItems)
 		}
 		if s.resources.setup.lease.requested != base+from+65536 || s.stream.fixed <= 65536 {
 			t.Fatalf("incomplete setup: %d / %d / %d", s.resources.setup.lease.requested, base, from)
@@ -89,14 +89,14 @@ func TestAdapterSubscriptionRetainsOnlyActualInputBeforeFrom(t *testing.T) {
 		if err := s.RetainInput(3, 2); err != nil {
 			return err
 		}
-		if s.stream.used != 256*5 || s.input == nil || !s.input.live() {
+		if s.stream.used != 4*5 || s.input == nil || !s.input.live() {
 			t.Fatal("From lacks exact actual-shape input token")
 		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if s.stream.used != 256*5 {
+	if s.stream.used != 4*5 {
 		t.Fatal("input refunded before work exit")
 	}
 	s.FinishInput()
@@ -122,7 +122,7 @@ func TestAdapterSubscriptionShapeAndAmountFailuresDoNotGrowLedger(t *testing.T) 
 	s.stream.Release()
 	before := r.CallMemoryUsage()
 	r.callPolicy.Heavy.Limits.Request.MaxBytes = math.MaxInt64
-	if setup, err := r.BeginAdapterSubscriptionEntry(t.Context(), AdapterSubscriptionLogs); setup != nil || !errors.Is(err, rpc.ErrMemoryBudget) {
+	if setup, err := r.BeginAdapterSubscriptionEntry(t.Context(), AdapterSubscriptionLogs); setup != nil || !errors.Is(err, rpc.ErrInvalidRequest) {
 		t.Fatalf("overflow setup: %v, %v", setup, err)
 	}
 	if after := r.CallMemoryUsage(); after.Entries != before.Entries || after.ReservedBytes != before.ReservedBytes || after.ResidentReservedBytes != before.ResidentReservedBytes {

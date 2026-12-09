@@ -615,7 +615,11 @@ func TestLogsOversizeAndContentBudgetFailuresKeepAudit(t *testing.T) {
 				if mode == "response" {
 					p.MaxResponseBytes = 128
 				} else {
-					p.MemoryBytes = 3 << 20
+					working, err := RoundWorkingBytes(p.MaxResponseBytes)
+					if err != nil {
+						t.Fatal(err)
+					}
+					p.MemoryBytes = working - 1
 				}
 				s, feeds := startTestLogs(t, context.Background(), `{}`, p, logsFixtureLookup(t, f))
 				pushLogsHead(feeds, f.head)

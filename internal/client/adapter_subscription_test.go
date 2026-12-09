@@ -328,7 +328,7 @@ func TestAdapterSubscriptionEscapedCallbacksRetainOwnershipUntilActualExit(t *te
 			if out.Committed || !errors.Is(out.AdapterErr, rpc.ErrInvalidRequest) {
 				t.Fatalf("escaped outcome: %+v", out)
 			}
-			if got := c.runtime.CallMemoryUsage(); got.ResidentReservedBytes != before+256<<20 || got.ReservedBytes == 0 {
+			if got := c.runtime.CallMemoryUsage(); got.ResidentReservedBytes != before+64<<20 || got.ReservedBytes == 0 {
 				t.Fatalf("escaped callback refunded early: %+v", got)
 			}
 			if owner != nil {

@@ -26,11 +26,11 @@ type LogsSubscriptionPolicy struct {
 	MaxRecoveryAttempts                         uint64
 }
 
-// DefaultLogsSubscriptionPolicy includes two concurrent 256 MiB decode
-// reservations and retained content for a 20-block atomic path change. The
-// logical allowance is not preallocated heap memory; exceeding it fails closed.
+// DefaultLogsSubscriptionPolicy covers two concurrent processing workspaces
+// and retained content for a 20-block atomic path change. The logical allowance
+// is not preallocated heap memory; exceeding it fails closed.
 func DefaultLogsSubscriptionPolicy() LogsSubscriptionPolicy {
-	return LogsSubscriptionPolicy{Head: DefaultHeadSubscriptionPolicy(), MemoryBytes: 1 << 30, MaxResponseBytes: 1 << 20, MaxConcurrentRequests: 2, RequestTimeout: 10 * time.Second, RecoveryTimeout: 2 * time.Minute, RetryDelay: 250 * time.Millisecond}
+	return LogsSubscriptionPolicy{Head: DefaultHeadSubscriptionPolicy(), MemoryBytes: 128 << 20, MaxResponseBytes: 1 << 20, MaxConcurrentRequests: 2, RequestTimeout: 10 * time.Second, RecoveryTimeout: 2 * time.Minute, RetryDelay: 250 * time.Millisecond}
 }
 
 type LogsProofKind uint8
@@ -170,7 +170,7 @@ func validateLogsPolicy(p LogsSubscriptionPolicy) error {
 	if err := validateHeadPolicy(p.Head); err != nil {
 		return err
 	}
-	if p.MemoryBytes == 0 || p.MaxResponseBytes == 0 || p.MaxResponseBytes > (^uint64(0)-16384)/256 || p.MaxConcurrentRequests <= 0 {
+	if p.MemoryBytes == 0 || p.MaxResponseBytes == 0 || p.MaxResponseBytes > (^uint64(0)-subscriptionWorkFixedBytes)/subscriptionWorkMultiplier || p.MaxConcurrentRequests <= 0 {
 		return fmt.Errorf("%w: positive logs memory, response bound and concurrency required", rpc.ErrInvalidRequest)
 	}
 	if p.RequestTimeout < 0 || p.RecoveryTimeout < 0 || p.RetryDelay < 0 {

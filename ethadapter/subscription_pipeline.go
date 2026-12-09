@@ -143,7 +143,7 @@ func (f *subscriptionFlow[E, T]) convertEvents() {
 			adapterErr = ethguard.ErrReorgDetected
 		} else {
 			var n uint64
-			n, adapterErr = subscriptionConversionBytes(admission.bytes, f.controlled)
+			n, adapterErr = subscriptionConversionBytes(admission.bytes)
 			if adapterErr == nil {
 				converted, adapterErr = f.stream.Reserve(n)
 			}

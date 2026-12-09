@@ -18,6 +18,33 @@ import (
 // Resident ownership spans retained products; each round lends processing only
 // around pure work and retires after its products have transferred to residency.
 
+const (
+	subscriptionWorkMultiplier     = uint64(12)
+	subscriptionRetainedMultiplier = uint64(4)
+	subscriptionWorkFixedBytes     = uint64(16 << 10)
+)
+
+// RoundWorkingBytes covers one receive, validation and canonicalization phase.
+// The same bound applies to ordinary local work and runtime-prepared rounds.
+func RoundWorkingBytes(responseBytes uint64) (uint64, error) {
+	if responseBytes > (math.MaxUint64-subscriptionWorkFixedBytes)/subscriptionWorkMultiplier {
+		return 0, ErrMemoryBudget
+	}
+	return responseBytes*subscriptionWorkMultiplier + subscriptionWorkFixedBytes, nil
+}
+
+// HeadResourceSpec is shared by native Head setup and runtime entry preparation.
+func HeadResourceSpec(maxMessageBytes uint64) (RoundSpec, error) {
+	if maxMessageBytes == 0 || maxMessageBytes > math.MaxInt64 {
+		return RoundSpec{}, ErrMemoryBudget
+	}
+	working, err := RoundWorkingBytes(maxMessageBytes)
+	if err != nil {
+		return RoundSpec{}, err
+	}
+	return RoundSpec{Kind: RoundHead, WorkingBytes: working, ResponseLimit: int64(maxMessageBytes)}, nil
+}
+
 func prepareHeadResources(owner, setup context.Context, policy HeadSubscriptionPolicy, sources int, resources Resources) (*AtomicMemoryBudget, PreparedRound, PreparedRound, []func(), error) {
 	budget := NewMemoryBudget(policy.MemoryBytes)
 	if resources == nil {
@@ -26,10 +53,11 @@ func prepareHeadResources(owner, setup context.Context, policy HeadSubscriptionP
 	if err := owner.Err(); err != nil {
 		return nil, nil, nil, nil, err
 	}
-	if policy.MaxMessageBytes > math.MaxInt64 || policy.MaxMessageBytes > (math.MaxUint64-16384)/256 {
-		return nil, nil, nil, nil, ErrMemoryBudget
+	spec, err := HeadResourceSpec(policy.MaxMessageBytes)
+	if err != nil {
+		return nil, nil, nil, nil, err
 	}
-	work, err := resources.Prepare(RoundSpec{Kind: RoundHead, WorkingBytes: policy.MaxMessageBytes*256 + 16384, ResponseLimit: int64(policy.MaxMessageBytes)})
+	work, err := resources.Prepare(spec)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -68,9 +96,9 @@ func prepareHeadResources(owner, setup context.Context, policy HeadSubscriptionP
 // is a complete round, not an increment to a live reservation.
 type ContentSpecs struct{ Head, Fetch, Header, Resolve RoundSpec }
 
-// ContentResourceSpecs keeps the existing 256x processing and 64x retained
-// allowances. The resolve round also covers all candidate/resolver copies and
-// the independent typed winner. It performs no allocation proportional to input.
+// ContentResourceSpecs covers working payloads and retained candidates once.
+// The resolve round includes candidate/resolver copies and the independent
+// typed winner. It performs no allocation proportional to input.
 func ContentResourceSpecs(headMaxMessageBytes, maxResponseBytes uint64, sources int) (ContentSpecs, error) {
 	if headMaxMessageBytes == 0 || headMaxMessageBytes > math.MaxInt64 || maxResponseBytes == 0 || maxResponseBytes > math.MaxInt64 || sources <= 0 {
 		return ContentSpecs{}, ErrMemoryBudget
@@ -90,13 +118,13 @@ func ContentResourceSpecs(headMaxMessageBytes, maxResponseBytes uint64, sources 
 		}
 		return a * b
 	}
-	h := add(mul(256, headMaxMessageBytes), 16384)
-	f := add(mul(256, maxResponseBytes), 16384)
-	j := mul(256, add(headMaxMessageBytes, uint64(unsafe.Sizeof(ethapi.Header{}))+8192))
+	h := add(mul(subscriptionWorkMultiplier, headMaxMessageBytes), subscriptionWorkFixedBytes)
+	f := add(mul(subscriptionWorkMultiplier, maxResponseBytes), subscriptionWorkFixedBytes)
+	j := mul(subscriptionWorkMultiplier, add(headMaxMessageBytes, uint64(unsafe.Sizeof(ethapi.Header{}))+8192))
 	n := uint64(sources)
-	p := add(f, mul(n, add(mul(64, maxResponseBytes), 4096)))
+	p := add(f, mul(n, add(mul(subscriptionRetainedMultiplier, maxResponseBytes), 4096)))
 	p = add(p, add(mul(n, 2048), 1024))
-	p = add(p, add(add(mul(64, maxResponseBytes), mul(n, 256)), 4096))
+	p = add(p, add(add(mul(subscriptionRetainedMultiplier, maxResponseBytes), mul(n, 256)), 4096))
 	if failed {
 		return ContentSpecs{}, ErrMemoryBudget
 	}

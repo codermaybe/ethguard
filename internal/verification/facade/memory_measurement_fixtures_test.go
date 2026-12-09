@@ -53,7 +53,7 @@ func makeMeasurementBlock(t *testing.T, size, declaration int) measurementBlock 
 		}
 	}
 	head := &types.Header{UncleHash: types.EmptyUncleHash, TxHash: types.DeriveSha(txs, trie.NewStackTrie(nil)), Difficulty: big.NewInt(1), Number: big.NewInt(8), Time: 12, GasLimit: 100000000, GasUsed: uint64(count) * gas}
-	fields := adapterSubscriptionFields(t, head)
+	fields := adapterSubscriptionHeaderFields(t, head)
 	rows := make([]map[string]json.RawMessage, count)
 	for i, tx := range txs {
 		row := adapterSubscriptionFields(t, tx)
@@ -147,6 +147,9 @@ func objectMeasurementScenario(t *testing.T, name string) (measurementScenario, 
 	capacity := uint64(0)
 	if enforce {
 		capacity = measurementPositiveLimit
+		if adapter && n == 3 {
+			capacity = 1 << 30
+		}
 	}
 	core, err := ethguard.Open(ethguard.Config{ChainID: 1, Endpoints: endpoints, MaxMemoryBytes: capacity})
 	if err != nil {

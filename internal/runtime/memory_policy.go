@@ -139,10 +139,10 @@ func worksetBytes(work Workset, members int) (uint64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("runtime: invalid extension workset: %v: %w", err, rpc.ErrInvalidRequest)
 	}
-	if extensions > (math.MaxUint64-base)/2 {
+	if extensions > math.MaxUint64-base {
 		return 0, fmt.Errorf("runtime: extension workset overflows: %w", rpc.ErrInvalidRequest)
 	}
-	return base + 2*extensions, nil
+	return base + extensions, nil
 }
 
 func (r *Runtime) methodWorkset(class adjudication.WorkloadClass) (Workset, bool) {

@@ -407,8 +407,8 @@ func checkWriteInput(raw []byte, l adjudication.RequestLimits) error {
 // and hash encodings, request copies, both bounded readers, and overlapping
 // response, interpreted rejection, decision and capture copies. Optional
 // evidence is charged separately to E; configured source strings belong to B.
-// The 256/12 coefficients, 64KiB and factor two are experimental allowances,
-// not a heap, garbage or RSS bound. The declaration is never enlarged here.
+// The RLP/decode coefficients and fixed margin are nominal allowances, not a
+// heap, garbage or RSS bound. No outer factor recharges those same stages.
 func writeMinimumBytes(l read.ReceiveLimits, members int) (uint64, error) {
 	t, err := writeRawLimit(l.Request)
 	if err != nil {
@@ -439,7 +439,7 @@ func writeMinimumBytes(l read.ReceiveLimits, members int) (uint64, error) {
 		8*uint64(unsafe.Sizeof(rpc.SourceRef{})) + 256
 	perMember := add(mul(4, p), add(mul(3, add(r, 1)), mul(3, add(identity, 1))))
 	perMember = add(perMember, add(mul(12, add(r, identity)), metadata))
-	minimum := mul(2, add(add(preparation, mul(uint64(members), perMember)), 2*uint64(unsafe.Sizeof(rpc.WriteDecision{}))))
+	minimum := add(add(preparation, mul(uint64(members), perMember)), 2*uint64(unsafe.Sizeof(rpc.WriteDecision{})))
 	if overflow {
 		return 0, fmt.Errorf("runtime: broadcast minimum overflows: %w", rpc.ErrInvalidRequest)
 	}

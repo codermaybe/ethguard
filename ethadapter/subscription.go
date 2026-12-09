@@ -34,7 +34,7 @@ type nativeSubscription[E any] interface {
 }
 
 const bridgeQueueCapacity = 2
-const bridgeMemoryLimit = 256 << 20
+const bridgeMemoryLimit = 64 << 20
 
 type bridgeMemory struct {
 	mu   sync.Mutex

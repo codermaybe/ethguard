@@ -89,11 +89,8 @@ func contentMemoryPolicies(t *testing.T) (*runtime.CallMemoryPolicy, sub.LogsSub
 	if err != nil {
 		t.Fatal(err)
 	}
-	amount := clientWorksetAmount(policy.Heavy, 1)
-	var largest uint64
-	for _, spec := range [...]sub.RoundSpec{specs.Head, specs.Fetch, specs.Header, specs.Resolve} {
-		largest = max(largest, amount+spec.WorkingBytes)
-	}
+	largest := max(clientWorksetAmount(policy.Heavy, 1), clientSubscriptionRoundMaximum(t, policy,
+		specs.Head, specs.Fetch, specs.Header, specs.Resolve, sub.RoundSpec{Kind: sub.RoundControl}))
 	content := uint64(4 << 20)
 	policy.CapacityBytes = policy.BaselineBytes + policy.Duplex.ResidentBytes + head.MemoryBytes + content + largest
 	logs := sub.LogsSubscriptionPolicy{Head: head, MemoryBytes: content, MaxResponseBytes: 4096, MaxConcurrentRequests: 1, RequestTimeout: 2 * time.Second}

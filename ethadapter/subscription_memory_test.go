@@ -58,40 +58,35 @@ func TestSubscriptionMemoryActualShapeAndReceiptSnapshot(t *testing.T) {
 }
 
 func TestSubscriptionMemoryConversionOverflowAndOrdinaryCapacity(t *testing.T) {
-	for _, controlled := range []bool{false, true} {
-		multiplier, fixed := uint64(8), uint64(4096)
-		if controlled {
-			multiplier, fixed = 16, 64<<10
-		}
-		max := (uint64(math.MaxUint64) - fixed) / multiplier
-		if n, err := subscriptionConversionBytes(max, controlled); err != nil || n < max {
-			t.Fatalf("largest accepted conversion=%d %v", n, err)
-		}
-		if _, err := subscriptionConversionBytes(max+1, controlled); !errors.Is(err, ethguard.ErrHeadMemoryBudget) {
-			t.Fatalf("overflow=%v", err)
-		}
-		var memory bridgeMemory
-		stream := ordinarySubscriptionStream{memory: &memory}
-		n, err := subscriptionConversionBytes(1024, controlled)
-		if err != nil {
-			t.Fatal(err)
-		}
-		hold, err := memory.Reserve(bridgeMemoryLimit - n)
-		if err != nil {
-			t.Fatal(err)
-		}
-		token, err := stream.Reserve(n)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := stream.Reserve(1); !errors.Is(err, ethguard.ErrHeadMemoryBudget) {
-			t.Fatal("exact local capacity allowed one more byte")
-		}
-		token.Release()
-		hold()
-		if memory.used != 0 {
-			t.Fatal("conversion reservations leaked")
-		}
+	const multiplier, fixed = uint64(4), uint64(16 << 10)
+	max := (uint64(math.MaxUint64) - fixed) / multiplier
+	if n, err := subscriptionConversionBytes(max); err != nil || n < max {
+		t.Fatalf("largest accepted conversion=%d %v", n, err)
+	}
+	if _, err := subscriptionConversionBytes(max + 1); !errors.Is(err, ethguard.ErrHeadMemoryBudget) {
+		t.Fatalf("overflow=%v", err)
+	}
+	var memory bridgeMemory
+	stream := ordinarySubscriptionStream{memory: &memory}
+	n, err := subscriptionConversionBytes(1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hold, err := memory.Reserve(bridgeMemoryLimit - n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := stream.Reserve(n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stream.Reserve(1); !errors.Is(err, ethguard.ErrHeadMemoryBudget) {
+		t.Fatal("exact local capacity allowed one more byte")
+	}
+	token.Release()
+	hold()
+	if memory.used != 0 {
+		t.Fatal("conversion reservations leaked")
 	}
 }
 
@@ -294,7 +289,7 @@ func TestSubscriptionMemorySlowSenderAndFIFOKeepSixLiveRoles(t *testing.T) {
 	}
 	native.events <- 4
 	independentBridgeWait(t, entered)
-	amount, err := subscriptionConversionBytes(1024, true)
+	amount, err := subscriptionConversionBytes(1024)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +307,7 @@ func TestSubscriptionMemorySlowSenderAndFIFOKeepSixLiveRoles(t *testing.T) {
 }
 
 func TestSubscriptionMemoryConversionRefusalUsesIncomingProcessing(t *testing.T) {
-	amount, err := subscriptionConversionBytes(1024, true)
+	amount, err := subscriptionConversionBytes(1024)
 	if err != nil {
 		t.Fatal(err)
 	}

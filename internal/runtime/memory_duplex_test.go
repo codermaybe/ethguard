@@ -81,6 +81,14 @@ func TestMemoryDuplexValidatesExplicitLimitsAndStructuralFloor(t *testing.T) {
 	if err := validateDuplexMemory(base); err != nil {
 		t.Fatalf("exact structural minimum rejected: %v", err)
 	}
+	amount, err := duplexResidentBytes(base)
+	if err != nil || amount != 2*(minimum-3*uint64(base.ReadLimit))+4*uint64(base.ReadLimit)+256<<10 || amount < minimum {
+		t.Fatalf("assembly backing counted twice or omitted: %d / %v", amount, err)
+	}
+	base.PendingBytes = math.MaxUint64 / 2
+	if _, err := duplexResidentBytes(base); !errors.Is(err, rpc.ErrInvalidRequest) {
+		t.Fatalf("resident metadata allowance overflow accepted: %v", err)
+	}
 }
 
 func TestMemoryDuplexFleetIsResidentBeforeAnyRootOrDial(t *testing.T) {

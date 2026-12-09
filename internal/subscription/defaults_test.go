@@ -30,7 +30,7 @@ func TestDefaultRepresentativeWireSizes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("canonicalReceiptBytes=%d twentyWinnerRetention=%d", len(canonical), 20*(uint64(len(canonical))*64+4096))
+	t.Logf("canonicalReceiptBytes=%d twentyWinnerRetention=%d", len(canonical), 20*(uint64(len(canonical))*subscriptionRetainedMultiplier+4096))
 	t.Logf("transactions=%d logs=%d blockBytes=%d receiptsBytes=%d logRetentionBytes=%d", len(fixture.txs), len(logs), len(fixture.block), len(receipts), logsContentBytes(logs))
 }
 
@@ -146,7 +146,7 @@ func TestDefaultsRepresentativeContinuousAndTwentyBlockReorg(t *testing.T) {
 			push(last.head)
 			check(next(), 1, 0)
 			t.Logf("actual content calls=%d ownedRequests=%d sampledPeakContent=%d sampledPeakHead=%d", maximum.Load(), maxOwned.Load(), peakContent.Load(), peakHead.Load())
-			if peakContent.Load() < 2*(p.MaxResponseBytes*256+16384) {
+			if peakContent.Load() < 2*(p.MaxResponseBytes*subscriptionWorkMultiplier+subscriptionWorkFixedBytes) {
 				t.Fatal("two content workspaces were not simultaneously held")
 			}
 			if maxOwned.Load() < 2 {
@@ -256,7 +256,7 @@ func TestDefaultsRepresentativeContinuousAndTwentyBlockReorg(t *testing.T) {
 			push(last.head)
 			check(next(), 1, 0)
 			t.Logf("actual content calls=%d ownedRequests=%d sampledPeakContent=%d sampledPeakHead=%d", maximum.Load(), maxOwned.Load(), peakContent.Load(), peakHead.Load())
-			if peakContent.Load() < 2*(p.MaxResponseBytes*256+16384) {
+			if peakContent.Load() < 2*(p.MaxResponseBytes*subscriptionWorkMultiplier+subscriptionWorkFixedBytes) {
 				t.Fatal("two content workspaces were not simultaneously held")
 			}
 			if maxOwned.Load() < 2 {

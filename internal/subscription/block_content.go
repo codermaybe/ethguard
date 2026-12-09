@@ -43,10 +43,10 @@ func (s *contentSubscription[E]) fetchControlledBlockTransactions(parent, ctx co
 	if err != nil {
 		return nil, nil, err
 	}
-	if uint64(len(raw)) > (math.MaxUint64-16384)/64 {
+	if uint64(len(raw)) > (math.MaxUint64-16384)/subscriptionRetainedMultiplier {
 		return nil, nil, ErrMemoryBudget
 	}
-	held, err := s.reserveContent(parent, ctx, uint64(len(raw))*64+16384)
+	held, err := s.reserveContent(parent, ctx, uint64(len(raw))*subscriptionRetainedMultiplier+16384)
 	if err != nil {
 		return nil, nil, err
 	}

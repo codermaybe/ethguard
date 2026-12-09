@@ -16,15 +16,14 @@ import (
 // rawSampleMinimumBytes screens a declared Heavy workset before admitting
 // raw sampling. It never enlarges the declaration or creates another budget.
 //
-// P/J/d are the existing request byte/item/depth bounds; R/I are business and
-// identity wire caps. Preparation includes nested encoder buffers and field,
-// map, span and frozen-argument storage. Each member includes request encoding,
-// bounded reader growth (3*(cap+1)), envelope/error storage and the final raw
-// clone while emissions still exist. Configured source text belongs to B.
+// P/J are the existing request byte/item bounds; R/I are business and identity
+// wire caps. Preparation owns the controlled snapshot and frozen arguments,
+// without replicating them by nesting depth. Each member owns request encoding,
+// bounded reader growth, envelope/error storage and the final raw clone while
+// emissions still exist. Configured source text belongs to B.
 //
-// The 256/8 allowances, outer factor two and 64KiB are explicit experimental
-// margins pending calibration, not a Go heap, garbage or RSS theorem. A full
-// diagnostic Heavy amount may conservatively pay for work Sample never does.
+// The decode and fixed allowances are nominal, not a heap or RSS theorem.
+// Sample uses the shared Heavy declaration and never enlarges a live lease.
 func rawSampleMinimumBytes(l read.ReceiveLimits, members int) (uint64, error) {
 	if members <= 0 || l.ResponseLimit <= 0 || l.IdentityResponseLimit <= 0 {
 		return 0, fmt.Errorf("runtime: raw sampling needs positive receive declarations: %w", rpc.ErrInvalidRequest)
@@ -47,15 +46,15 @@ func rawSampleMinimumBytes(l read.ReceiveLimits, members int) (uint64, error) {
 		}
 		return a * b
 	}
-	p, j, depth := uint64(l.Request.MaxBytes), l.Request.MaxItems, uint64(l.Request.MaxDepth)+1
+	p, j := uint64(l.Request.MaxBytes), l.Request.MaxItems
 	r, identity := uint64(l.ResponseLimit), uint64(l.IdentityResponseLimit)
-	prepare := add(mul(mul(4, depth), p), mul(mul(256, depth), j))
+	prepare := add(mul(4, p), mul(64, j))
 	perMember := add(mul(4, add(p, 96)), add(mul(3, add(r, 1)), mul(3, add(identity, 1))))
 	perMember = add(perMember, add(mul(8, add(r, identity)), r))
 	perMember = add(perMember, uint64(unsafe.Sizeof(pool.Emission{})))
 	perMember = add(perMember, uint64(unsafe.Sizeof(rpc.Observation{})))
 	perMember = add(perMember, mul(2, uint64(unsafe.Sizeof(rpc.RPCError{}))))
-	minimum := mul(2, add(add(prepare, mul(uint64(members), perMember)), 64<<10))
+	minimum := add(add(prepare, mul(uint64(members), perMember)), 64<<10)
 	if overflow {
 		return 0, fmt.Errorf("runtime: raw sample minimum overflows: %w", rpc.ErrInvalidRequest)
 	}

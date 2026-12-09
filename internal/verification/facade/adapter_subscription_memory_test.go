@@ -274,9 +274,9 @@ func (p *adapterSubscriptionPeer) serve(t *testing.T, ctx context.Context, conn 
 			delete(p.subs, id)
 			p.mu.Unlock()
 			result = json.RawMessage("true")
-		case "eth_getBlockByHash", "eth_getBlockReceipts":
+		case "eth_getBlockByHash", "eth_getBlockByNumber", "eth_getBlockReceipts":
 			var hash common.Hash
-			if len(req.Params) > 0 {
+			if req.Method != "eth_getBlockByNumber" && len(req.Params) > 0 {
 				if err := json.Unmarshal(req.Params[0], &hash); err != nil {
 					var ref struct{ BlockHash common.Hash }
 					if json.Unmarshal(req.Params[0], &ref) == nil {
@@ -286,6 +286,17 @@ func (p *adapterSubscriptionPeer) serve(t *testing.T, ctx context.Context, conn 
 			}
 			p.mu.Lock()
 			block := p.blocks[hash]
+			if req.Method == "eth_getBlockByNumber" && len(req.Params) > 0 {
+				var number string
+				if err := json.Unmarshal(req.Params[0], &number); err == nil {
+					for _, candidate := range p.blocks {
+						if number == "0x"+candidate.header.Number.Text(16) {
+							block = candidate
+							break
+						}
+					}
+				}
+			}
 			p.mu.Unlock()
 			if block != nil {
 				if req.Method == "eth_getBlockReceipts" {
@@ -526,7 +537,7 @@ func adapterSubscriptionPublicAmounts(t *testing.T, endpoint string, kind adapte
 		active, bridge = held.ActiveBytes, held.ResidentBytes-initial.ResidentBytes
 		return sentinel
 	})
-	if !out.Handled || out.NativeStarted || !errors.Is(out.AdapterErr, sentinel) || active == 0 || bridge != 256<<20 {
+	if !out.Handled || out.NativeStarted || !errors.Is(out.AdapterErr, sentinel) || active == 0 || bridge != 64<<20 {
 		t.Fatalf("setup amount probe=%+v A=%d R=%d", out, active, bridge)
 	}
 	fixed = initial.BaselineBytes + initial.EvidenceDeclaredBytes + initial.ResidentBytes
@@ -561,7 +572,7 @@ func adapterSubscriptionEventually(t *testing.T, predicate func() bool) {
 }
 
 func adapterSubscriptionResidentBytes(kind string, connection uint64) uint64 {
-	n := uint64(256<<20) + ethguard.DefaultHeadSubscriptionPolicy().MemoryBytes + connection
+	n := uint64(64<<20) + ethguard.DefaultHeadSubscriptionPolicy().MemoryBytes + connection
 	switch kind {
 	case "logs":
 		n += ethguard.DefaultLogsSubscriptionPolicy().MemoryBytes
@@ -801,7 +812,7 @@ func TestAdapterSubscriptionMemoryObserverOutsideDAndCloseKeepsR(t *testing.T) {
 				t.Fatal("Close passed a blocked subscription observer")
 			default:
 			}
-			if u := core.Status().Memory; u.ResidentBytes < 256<<20 || u.ResidentOwners == 0 {
+			if u := core.Status().Memory; u.ResidentBytes < 64<<20 || u.ResidentOwners == 0 {
 				t.Fatalf("blocked observer lost bridge R: %+v", u)
 			}
 			release()

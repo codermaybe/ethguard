@@ -257,10 +257,8 @@ func (r *Runtime) observeDuplexConnection() transport.MemoryObservation {
 	// Ordinary transport defaults are deliberately independent of the bounded
 	// factory's 8MiB/64-message/2MiB declarations.
 	policy := DuplexMemoryPolicy{ReadLimit: 32 << 20, PendingMessages: 256, PendingBytes: 8 << 20}
-	structure, err := minimumDuplexResident(policy)
-	a := memoryArithmetic{}
-	amount := a.add(a.mul(2, structure), a.mul(8, uint64(policy.ReadLimit)), 256<<10)
-	overflow := err != nil || a.overflow
+	amount, err := duplexResidentBytes(policy)
+	overflow := err != nil
 	if overflow {
 		amount = math.MaxUint64
 	}

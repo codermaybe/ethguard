@@ -167,8 +167,8 @@ func TestHeadControlledFIFOOutlivesProducerAndUsesSharedWork(t *testing.T) {
 		if resources.released.Load() != 0 || resources.residents.Load() != 1 || s.budget.Used() == 0 || s.work != nil || s.control != nil {
 			t.Fatal("producer exit lost queued ownership or retained runtime plans")
 		}
-		if resources.maxRound != policy.MaxMessageBytes*256+16384+1024 || resources.residentBytes != policy.MemoryBytes || resources.processed.Load() != 1 || resources.active.Load() != 0 || resources.processing.Load() != 0 {
-			t.Fatal("Head decode did not retain its old floor in shared A/D")
+		if resources.maxRound != policy.MaxMessageBytes*subscriptionWorkMultiplier+subscriptionWorkFixedBytes+1024 || resources.residentBytes != policy.MemoryBytes || resources.processed.Load() != 1 || resources.active.Load() != 0 || resources.processing.Load() != 0 {
+			t.Fatal("Head decode did not retain its complete workspace in shared A/D")
 		}
 		event, err := s.Next(t.Context())
 		if err != nil || len(event.Path.Appended) != 1 || event.Path.Appended[0].Header == nil {

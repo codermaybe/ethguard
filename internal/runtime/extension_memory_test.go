@@ -60,10 +60,10 @@ func TestExtensionMemoryAmountIncludesCompositeAndCheckedSum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := completeMemoryAmount(t, work, 3); got != base+2*extra || extra <= wire {
+	if got := completeMemoryAmount(t, work, 3); got != base+extra || extra <= wire {
 		t.Fatalf("complete extension amount: got=%d base=%d extra=%d wire=%d", got, base, extra, wire)
 	}
-	work.FixedBytes = math.MaxUint64 - 3*work.PerMemberBytes - 2*extra + 1
+	work.FixedBytes = math.MaxUint64 - 3*work.PerMemberBytes - extra + 1
 	if _, err := worksetBytes(work, 3); !errors.Is(err, rpc.ErrInvalidRequest) {
 		t.Fatalf("complete sum overflow accepted: %v", err)
 	}
@@ -206,7 +206,7 @@ func TestExtensionMemorySubscriptionUsesCompleteRoundAndProjectionLimit(t *testi
 		t.Fatal(err)
 	}
 	defer finish()
-	data, err := resources.Prepare(sub.RoundSpec{Kind: sub.RoundHead, ResponseLimit: 1024, WorkingBytes: 256*1024 + 16384})
+	data, err := resources.Prepare(sub.RoundSpec{Kind: sub.RoundHead, ResponseLimit: 1024, WorkingBytes: 12*1024 + 16384})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,16 +214,21 @@ func TestExtensionMemorySubscriptionUsesCompleteRoundAndProjectionLimit(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantData := completeMemoryAmount(t, policy.Heavy, 1) + 256*1024 + 16384
+	heavy := policy.Heavy.Limits
+	recovery, err := subscriptionRecoveryBytes(uint64(heavy.Request.MaxBytes), heavy.Request.MaxItems, uint64(max(int64(1024), heavy.IdentityResponseLimit, heavy.ReferenceResponseLimit)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantData := recovery + 12*1024 + 16384
 	// Small's affine fixture is a whole business read declaration; the limited
 	// control capability uses one complete native declaration under its limits.
 	nativeControl, err := read.NativeWorksetBytes(policy.Small.Limits, 1, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantControl := nativeControl.TotalBytes + 256*512 + 16384
+	wantControl := nativeControl.TotalBytes + 12*512 + 16384
 	if data.Bytes() != wantData || control.Bytes() != wantControl || control.ControlBytes() != wantControl+512 {
-		t.Fatal("subscription used a second extension formula or base-only amount")
+		t.Fatal("subscription round omitted single-source recovery, processing or control ownership")
 	}
 	prepared := data.(*preparedSubscriptionRound)
 	if prepared.limits.ResponseLimit != 1024 || prepared.limits.DependencyResponseLimit != 1024 || prepared.limits.MaxRetainedResponseBytes != policy.Heavy.Limits.MaxRetainedResponseBytes {

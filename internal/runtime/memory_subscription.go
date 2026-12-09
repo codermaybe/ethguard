@@ -7,6 +7,7 @@ import (
 	"math"
 	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
@@ -61,10 +62,11 @@ func (r *Runtime) BeginSubscriptionSetup(ctx context.Context, policy sub.HeadSub
 }
 
 func (r *Runtime) headSubscriptionSetupAmount(policy sub.HeadSubscriptionPolicy) (uint64, error) {
-	if policy.MaxMessageBytes == 0 || policy.MaxMessageBytes > math.MaxInt64 || policy.MaxMessageBytes > (math.MaxUint64-16384)/256 {
+	spec, err := sub.HeadResourceSpec(policy.MaxMessageBytes)
+	if err != nil {
 		return 0, fmt.Errorf("runtime: invalid subscription message bound: %w", rpc.ErrInvalidRequest)
 	}
-	work, err := r.prepareSubscriptionRound(sub.RoundSpec{Kind: sub.RoundHead, WorkingBytes: policy.MaxMessageBytes*256 + 16384, ResponseLimit: int64(policy.MaxMessageBytes)})
+	work, err := r.prepareSubscriptionRound(spec)
 	if err != nil {
 		return 0, err
 	}
@@ -73,6 +75,19 @@ func (r *Runtime) headSubscriptionSetupAmount(policy sub.HeadSubscriptionPolicy)
 		return 0, err
 	}
 	return max(work.Bytes(), control.Bytes()), nil
+}
+
+// Recovery owns request preparation, its wire copies and one delivered raw
+// response. Reader assembly and Head decoding already belong to residency.
+func subscriptionRecoveryBytes(requestBytes, requestItems, responseBytes uint64) (uint64, error) {
+	a := memoryArithmetic{}
+	prepare := a.add(a.mul(4, requestBytes), a.mul(64, requestItems))
+	shells := a.add(uint64(unsafe.Sizeof(pool.Emission{})), uint64(unsafe.Sizeof(rpc.Observation{})), a.mul(2, uint64(unsafe.Sizeof(rpc.RPCError{}))))
+	amount := a.add(prepare, a.mul(2, a.add(requestBytes, 96)), responseBytes, shells, 64<<10)
+	if a.overflow {
+		return 0, memoryPlanError()
+	}
+	return amount, nil
 }
 
 // BeginContentSubscriptionSetup uses the subscription package's scalar specs
@@ -292,20 +307,18 @@ func (r *Runtime) prepareSubscriptionRound(spec sub.RoundSpec) (preparedSubscrip
 		return preparedSubscriptionRound{}, fmt.Errorf("runtime: subscription requires a complete explicit workset and response ceiling: %w", rpc.ErrInvalidRequest)
 	}
 	response := uint64(spec.ResponseLimit)
-	// Keep the existing subscription working allowance until its replacement
-	// has independent evidence. The explicit runtime amount additionally covers
-	// request/identity/fixed work; this is not a calibrated production estimate.
-	if response > (math.MaxUint64-16384)/256 {
+	minimum, err := sub.RoundWorkingBytes(response)
+	if err != nil {
 		return preparedSubscriptionRound{}, fmt.Errorf("runtime: subscription workspace overflows: %w", rpc.ErrInvalidRequest)
 	}
-	minimum := response*256 + 16384
 	if control {
 		spec.WorkingBytes = minimum
 	} else if spec.WorkingBytes < minimum {
-		return preparedSubscriptionRound{}, fmt.Errorf("runtime: subscription workspace is below the existing structural allowance: %w", rpc.ErrInvalidRequest)
+		return preparedSubscriptionRound{}, fmt.Errorf("runtime: subscription workspace is below the structural allowance: %w", rpc.ErrInvalidRequest)
 	}
+	limits := work.Limits
+	limits.ResponseLimit, limits.DependencyResponseLimit = spec.ResponseLimit, spec.ResponseLimit
 	var amount uint64
-	var err error
 	if control {
 		// This capability can only set up/clean up one original newHeads
 		// source, never execute a business read. Derive its complete native
@@ -316,7 +329,11 @@ func (r *Runtime) prepareSubscriptionRound(spec sub.RoundSpec) (preparedSubscrip
 		native, err = read.NativeWorksetBytes(work.Limits, 1, 0, 0)
 		amount = native.TotalBytes
 	} else {
-		amount, err = worksetBytes(work, r.pool.Len())
+		// A data round owns one source request, not a whole-pool business read.
+		// Its processing/retained products are already covered by the working
+		// allowance and stream residency; no Heavy typed/extension graph is live.
+		amount, err = subscriptionRecoveryBytes(uint64(limits.Request.MaxBytes), limits.Request.MaxItems,
+			uint64(max(limits.ResponseLimit, limits.IdentityResponseLimit, limits.ReferenceResponseLimit)))
 	}
 	if err != nil {
 		return preparedSubscriptionRound{}, err
@@ -325,8 +342,6 @@ func (r *Runtime) prepareSubscriptionRound(spec sub.RoundSpec) (preparedSubscrip
 		return preparedSubscriptionRound{}, fmt.Errorf("runtime: subscription round overflows: %w", rpc.ErrInvalidRequest)
 	}
 	amount += spec.WorkingBytes
-	limits := work.Limits
-	limits.ResponseLimit, limits.DependencyResponseLimit = spec.ResponseLimit, spec.ResponseLimit
 	if err := r.pool.CheckSubscriptionRead(limits.ResponseLimit, limits.IdentityResponseLimit); err != nil {
 		return preparedSubscriptionRound{}, err
 	}

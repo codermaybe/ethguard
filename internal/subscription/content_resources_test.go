@@ -47,7 +47,7 @@ func TestContentControlledResolverAdmitsWithAllCandidatesResident(t *testing.T) 
 	answers := make([]receiptContentResult, 3)
 	for i := range answers {
 		id := fmt.Sprintf("source-%d", i)
-		held, err := budget.Reserve(uint64(len(raw))*64 + 4096)
+		held, err := budget.Reserve(uint64(len(raw))*subscriptionRetainedMultiplier + 4096)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -150,7 +150,7 @@ func TestContentControlledLogsTransfersTransactionsBeforeNextRound(t *testing.T)
 		call := func(ctx context.Context, method string, args ...any) (json.RawMessage, error) {
 			if method == "eth_getBlockReceipts" {
 				receiptCalls.Add(1)
-				if resources.active.Load() != 1 || stream.budget.Used() <= uint64(len(block.block))*64 {
+				if resources.active.Load() != 1 || stream.budget.Used() <= uint64(len(block.block))*subscriptionRetainedMultiplier {
 					t.Error("transaction round was not transferred before the receipt round")
 				}
 			}
@@ -223,7 +223,7 @@ func TestContentControlledRequestAdmissionTimeoutRecovers(t *testing.T) {
 		resources := &headResourceFixture{t: t}
 		var attempts atomic.Int32
 		resources.await = func(r *headRoundFixture) error {
-			if r.prepared.spec.Kind == RoundContent && r.prepared.spec.WorkingBytes == testLogsPolicy().MaxResponseBytes*256+16384 && attempts.Add(1) == 1 {
+			if r.prepared.spec.Kind == RoundContent && r.prepared.spec.WorkingBytes == testLogsPolicy().MaxResponseBytes*subscriptionWorkMultiplier+subscriptionWorkFixedBytes && attempts.Add(1) == 1 {
 				<-r.request.Done()
 				return &AdmissionFailure{Reason: AdmissionRequest, Cause: r.request.Err()}
 			}
@@ -247,7 +247,7 @@ func TestContentControlledCommittedResourceSurvivesCancellation(t *testing.T) {
 		block := makeLogsBlock(t, nil, 100, 1, 1)
 		resources := &headResourceFixture{t: t}
 		resources.await = func(r *headRoundFixture) error {
-			if r.prepared.spec.Kind == RoundContent && r.prepared.spec.WorkingBytes == testLogsPolicy().MaxResponseBytes*256+16384 {
+			if r.prepared.spec.Kind == RoundContent && r.prepared.spec.WorkingBytes == testLogsPolicy().MaxResponseBytes*subscriptionWorkMultiplier+subscriptionWorkFixedBytes {
 				return &AdmissionFailure{Reason: AdmissionResource, Cause: rpc.ErrMemoryBudget}
 			}
 			return nil
@@ -376,5 +376,23 @@ func TestContentControlledUncleDependencySuspendsProcessing(t *testing.T) {
 	hold.drop()
 	if s.budget.Used() != 0 {
 		t.Fatal("transaction ownership leaked")
+	}
+}
+
+func TestRoundWorkingBytesExactOverflowBoundary(t *testing.T) {
+	maximum := (uint64(math.MaxUint64) - subscriptionWorkFixedBytes) / subscriptionWorkMultiplier
+	for _, input := range []uint64{0, 1, maximum} {
+		amount, err := RoundWorkingBytes(input)
+		if err != nil || amount != input*subscriptionWorkMultiplier+subscriptionWorkFixedBytes {
+			t.Fatalf("working bound %d: %d %v", input, amount, err)
+		}
+	}
+	if _, err := RoundWorkingBytes(maximum + 1); !errors.Is(err, ErrMemoryBudget) {
+		t.Fatalf("working overflow accepted: %v", err)
+	}
+	for _, input := range []uint64{0, maximum + 1, math.MaxUint64} {
+		if _, err := HeadResourceSpec(input); !errors.Is(err, ErrMemoryBudget) {
+			t.Fatalf("invalid Head message bound %d accepted: %v", input, err)
+		}
 	}
 }

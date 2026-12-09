@@ -41,7 +41,7 @@ var measurementCases = []string{
 	"subscriptions-n3-observe",
 	"subscriptions-n3-enforce",
 	"http-n1-k4-observe-slow",
-	"http-n3-k24-enforce-admission",
+	"http-n3-k40-enforce-admission",
 	"http-n5-k1-enforce-slow",
 	"http-n5-k12-observe-cancel",
 	"ws-n1-observe-fragmented",
@@ -271,6 +271,9 @@ func (r *measurementRecorder) write(t *testing.T, name string, scenario measurem
 	if r.rssError != "" {
 		t.Errorf("RSS sampling unavailable: %s", r.rssError)
 	}
+	if memory := r.core.Status().Memory; memory.EverOverflow || memory.CurrentOverflow || memory.PeakTotalBytes < heapAlloc {
+		t.Errorf("nominal coverage/overflow: peak=%d heap=%d currentOverflow=%t everOverflow=%t", memory.PeakTotalBytes, heapAlloc, memory.CurrentOverflow, memory.EverOverflow)
+	}
 	report := map[string]any{
 		"schema_version": 1, "case": name, "passed": !t.Failed(),
 		"fixture_sha256": scenario.FixtureSHA256, "parameters": scenario.Parameters,
@@ -310,7 +313,7 @@ func (r *measurementRecorder) write(t *testing.T, name string, scenario measurem
 
 func transportMeasurementScenario(t *testing.T, name string) measurementScenario {
 	t.Helper()
-	if name == "http-n3-k24-enforce-admission" {
+	if name == "http-n3-k40-enforce-admission" {
 		return admissionMeasurementScenario(t)
 	}
 	if strings.HasPrefix(name, "http-") {
@@ -490,12 +493,12 @@ func admissionMeasurementScenario(t *testing.T) measurementScenario {
 	gated.Store(true)
 	return measurementScenario{
 		Core: core, FixtureSHA256: measurementFixtureHash(chain, code),
-		Parameters: map[string]any{"n": 3, "k": 24, "total": 24, "load": "staged burst: 2 fast active, 6 ordinary queued, 16 ordinary rejected",
+		Parameters: map[string]any{"n": 3, "k": 40, "total": 40, "load": "staged burst: 4 fast active, 28 ordinary queued, 8 ordinary rejected",
 			"capacity_bytes": capacity, "public_probe_small_bytes": small, "public_probe_dynamic_bytes": dynamic,
 			"code_reference":           "pending source-local selection; no corroborated historical reference",
-			"public_probe_fixed_bytes": base, "expected_queue_peak": 6,
-			"queue_rejection_note": "default same-class entry limit equals queue limit and is checked first; queue-full rejection is dominated",
-			"expected_outcomes":    map[string]int{"success": 8, "resource-rejection": 16}},
+			"public_probe_fixed_bytes": base, "expected_queue_peak": 28,
+			"queue_rejection_note": "default same-class entry limit is checked before queue admission",
+			"expected_outcomes":    map[string]int{"success": 32, "resource-rejection": 8}},
 		Run: func(rec *measurementRecorder) {
 			var accepted, rejected sync.WaitGroup
 			defer func() {
@@ -503,7 +506,7 @@ func admissionMeasurementScenario(t *testing.T) measurementScenario {
 				accepted.Wait()
 				rejected.Wait()
 			}()
-			for range 2 {
+			for range 4 {
 				accepted.Go(func() {
 					began := time.Now()
 					value, _, err := core.ChainID(t.Context())
@@ -513,11 +516,11 @@ func admissionMeasurementScenario(t *testing.T) measurementScenario {
 					}
 				})
 			}
-			measurementWait(t, "two fast roots", 5*time.Second, func() bool {
+			measurementWait(t, "four fast roots", 5*time.Second, func() bool {
 				m := core.Status().Memory
-				return m.Entries == 2 && m.ActiveBytes == 2*small
+				return m.Entries == 4 && m.ActiveBytes == 4*small
 			})
-			for range 6 {
+			for range 28 {
 				accepted.Go(func() {
 					began := time.Now()
 					value, call, err := core.PendingCodeAt(t.Context(), address)
@@ -527,12 +530,12 @@ func admissionMeasurementScenario(t *testing.T) measurementScenario {
 					}
 				})
 			}
-			measurementWait(t, "six ordinary waiters", 500*time.Millisecond, func() bool {
+			measurementWait(t, "twenty-eight ordinary waiters", 500*time.Millisecond, func() bool {
 				m := core.Status().Memory
-				return m.Waiters == 6 && m.Entries == 8
+				return m.Waiters == 28 && m.Entries == 32
 			})
 			rec.Checkpoint("queue-at-effective-limit")
-			for range 16 {
+			for range 8 {
 				rejected.Go(func() {
 					began := time.Now()
 					_, _, err := core.PendingCodeAt(t.Context(), address)
@@ -547,7 +550,7 @@ func admissionMeasurementScenario(t *testing.T) measurementScenario {
 			unblock()
 			accepted.Wait()
 			m := core.Status().Memory
-			if m.WaitCount != 6 || m.PeakWaiters != 6 || m.WaitNanosecondsTotal == 0 || m.WaitNanosecondsMax == 0 || m.RejectedEntries != 16 || m.RejectedQueue != 0 || m.RejectedWaitTimeout != 0 {
+			if m.WaitCount != 28 || m.PeakWaiters != 28 || m.WaitNanosecondsTotal == 0 || m.WaitNanosecondsMax == 0 || m.RejectedEntries != 8 || m.RejectedQueue != 0 || m.RejectedWaitTimeout != 0 {
 				t.Errorf("admission experiment did not meet staged contract: %+v", m)
 			}
 			rec.Checkpoint("waiters-completed")

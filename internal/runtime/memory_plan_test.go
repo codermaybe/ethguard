@@ -23,7 +23,7 @@ func TestDefaultMemoryPlanTopologyAmounts(t *testing.T) {
 			if err != nil || small != plan.SmallNative.TotalBytes || p.FastBytes != small || p.FastMaxBytes != small {
 				t.Fatalf("complete fast/basic amount: %+v %v", plan, err)
 			}
-			if p.MaxCalls != 8 || p.MaxWaiters != 8 || p.ProcessingSlots != 2 || p.MaxResidents != members-httpMembers+16 {
+			if p.MaxCalls != 32 || p.MaxWaiters != 32 || p.FastEntries != 4 || p.FastWaiters != 4 || p.ProcessingSlots != 2 || p.MaxResidents != members-httpMembers+16 {
 				t.Fatal("candidate metadata/full declaration drift")
 			}
 			if plan.MinimumBytes != p.BaselineBytes+p.EvidenceBytes+plan.ConnectionFleetBytes+2*small+1 || p.CapacityBytes != plan.MinimumBytes {

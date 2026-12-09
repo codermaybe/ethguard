@@ -415,7 +415,7 @@ func clientWorksetAmount(work runtime.Workset, members int) uint64 {
 	if err != nil {
 		panic(err)
 	}
-	return work.FixedBytes + uint64(members)*work.PerMemberBytes + 2*extra
+	return work.FixedBytes + uint64(members)*work.PerMemberBytes + extra
 }
 
 // Scheduler fixtures use large nominal units so their chosen complete amounts
@@ -424,8 +424,8 @@ const clientMemoryUnit = 1 << 30
 
 func setClientTestAmount(work *runtime.Workset, total uint64) {
 	extra, err := adjudication.ExtensionWorksetBytes(uint64(max(work.Limits.ResponseLimit, work.Limits.MaxRetainedResponseBytes)), 1)
-	if err != nil || total <= 2*extra+1 {
+	if err != nil || total <= extra+1 {
 		panic("test workset cannot fit extension storage")
 	}
-	work.FixedBytes, work.PerMemberBytes = total-2*extra-1, 1
+	work.FixedBytes, work.PerMemberBytes = total-extra-1, 1
 }

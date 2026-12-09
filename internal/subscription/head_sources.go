@@ -239,21 +239,22 @@ func (s *HeadSubscription) decodeWithRound(ctx context.Context, raw []byte, roun
 	if uint64(len(raw)) > s.policy.MaxMessageBytes {
 		return AnchorNode{}, PayloadLease{}, transport.ErrBodyTooLarge
 	}
-	if uint64(len(raw)) > (^uint64(0)-(16<<10))/256 {
+	working, err := RoundWorkingBytes(uint64(len(raw)))
+	if err != nil {
 		return AnchorNode{}, PayloadLease{}, ErrMemoryBudget
 	}
 	// JSON token/maps, string decoding, canonical projections and hash bridge
 	// use more space than wire bytes. Charge a conservative structural allowance
 	// before parsing; this is allocation accounting, not a Go heap/RSS limit.
 	var release func()
-	var err error
+	var reserveErr error
 	if round == nil {
-		release, err = s.budget.Reserve(uint64(len(raw))*256 + 16<<10)
+		release, reserveErr = s.budget.Reserve(working)
 	} else {
-		release, err = round.AcquireProcessing(ctx)
+		release, reserveErr = round.AcquireProcessing(ctx)
 	}
-	if err != nil {
-		return AnchorNode{}, PayloadLease{}, err
+	if reserveErr != nil {
+		return AnchorNode{}, PayloadLease{}, reserveErr
 	}
 	defer release()
 	h, err := values.DecodeHeader(raw)

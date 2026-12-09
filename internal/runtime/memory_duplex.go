@@ -89,6 +89,24 @@ func minimumDuplexResident(policy DuplexMemoryPolicy) (uint64, error) {
 	return total, nil
 }
 
+// duplexResidentBytes counts the three assembly buffers in the floor once,
+// allowing one further message backing and twice the remaining metadata.
+// Observe and enforce differ in transport caps, not in this accounting model.
+func duplexResidentBytes(policy DuplexMemoryPolicy) (uint64, error) {
+	minimum, err := minimumDuplexResident(policy)
+	if err != nil {
+		return 0, err
+	}
+	message := uint64(policy.ReadLimit)
+	structure := minimum - 3*message
+	a := memoryArithmetic{}
+	amount := a.add(a.mul(2, structure), a.mul(4, message), 256<<10)
+	if a.overflow {
+		return 0, memoryPlanError()
+	}
+	return amount, nil
+}
+
 // attachConnectionMemory runs before Build publishes the runtime. It acquires
 // the complete fixed duplex fleet without dialing, then atomically transfers
 // release ownership to pool. A failed construction returns every acquired R.
