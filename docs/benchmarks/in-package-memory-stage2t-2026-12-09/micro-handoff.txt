@@ -1,0 +1,26 @@
+goos: linux
+goarch: amd64
+pkg: github.com/codermaybe/ethguard/internal/rpccall/adjudication
+cpu: Intel(R) Core(TM) i5-8300H CPU @ 2.30GHz
+BenchmarkCanonicalDocumentHandoff/scalar/Owned-5   	  869589	       359.5 ns/op	      69 B/op	       2 allocs/op
+BenchmarkCanonicalDocumentHandoff/scalar/Owned-5   	 1000000	       363.5 ns/op	      69 B/op	       2 allocs/op
+BenchmarkCanonicalDocumentHandoff/scalar/Owned-5   	  982048	       380.2 ns/op	      69 B/op	       2 allocs/op
+BenchmarkCanonicalDocumentHandoff/scalar/Owned-5   	  916719	       381.8 ns/op	      69 B/op	       2 allocs/op
+BenchmarkCanonicalDocumentHandoff/scalar/Owned-5   	 1000000	       359.0 ns/op	      69 B/op	       2 allocs/op
+BenchmarkCanonicalDocumentHandoff/scalar/Document-5         	 1000000	       353.9 ns/op	     101 B/op	       3 allocs/op
+BenchmarkCanonicalDocumentHandoff/scalar/Document-5         	 1000000	       359.4 ns/op	     101 B/op	       3 allocs/op
+BenchmarkCanonicalDocumentHandoff/scalar/Document-5         	 1000000	       348.1 ns/op	     101 B/op	       3 allocs/op
+BenchmarkCanonicalDocumentHandoff/scalar/Document-5         	 1000000	       350.6 ns/op	     101 B/op	       3 allocs/op
+BenchmarkCanonicalDocumentHandoff/scalar/Document-5         	  899544	       352.4 ns/op	     101 B/op	       3 allocs/op
+BenchmarkCanonicalDocumentHandoff/data5MiB/Owned-5          	       9	  37952312 ns/op	 5251394 B/op	       3 allocs/op
+BenchmarkCanonicalDocumentHandoff/data5MiB/Owned-5          	       9	  36387161 ns/op	 5251473 B/op	       3 allocs/op
+BenchmarkCanonicalDocumentHandoff/data5MiB/Owned-5          	       9	  37354586 ns/op	 5251466 B/op	       3 allocs/op
+BenchmarkCanonicalDocumentHandoff/data5MiB/Owned-5          	       9	  36838718 ns/op	 5251473 B/op	       3 allocs/op
+BenchmarkCanonicalDocumentHandoff/data5MiB/Owned-5          	       9	  37122070 ns/op	 5251480 B/op	       3 allocs/op
+BenchmarkCanonicalDocumentHandoff/data5MiB/Document-5       	      15	  21999003 ns/op	 5251168 B/op	       3 allocs/op
+BenchmarkCanonicalDocumentHandoff/data5MiB/Document-5       	      16	  22577007 ns/op	 5251168 B/op	       3 allocs/op
+BenchmarkCanonicalDocumentHandoff/data5MiB/Document-5       	      16	  21693323 ns/op	 5251168 B/op	       3 allocs/op
+BenchmarkCanonicalDocumentHandoff/data5MiB/Document-5       	      16	  21716804 ns/op	 5251168 B/op	       3 allocs/op
+BenchmarkCanonicalDocumentHandoff/data5MiB/Document-5       	      16	  21685378 ns/op	 5251168 B/op	       3 allocs/op
+PASS
+ok  	github.com/codermaybe/ethguard/internal/rpccall/adjudication	6.931s
