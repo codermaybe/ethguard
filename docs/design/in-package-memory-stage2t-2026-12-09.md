@@ -19,7 +19,7 @@
 
 最新验证：全仓普通测试仍有首轮已在原始基线复现的七组 facade/integration 失败；本阶段相关对象、methods、ethapi、adjudication、response 的 race 检查、全仓 vet、固定 lint 默认/anvil、五份 schema 生成资产 freshness 均通过。protocol freshness 已在临时 CPython 3.11.9 下通过；80 项 Python 测试首次 79 项通过，剩余一项指定 Go 1.26.11 后独立重跑通过。没有把定向 race 描述为本阶段全仓 race，也没有宣称全仓绿灯。
 
-保留事项：Step 4 私有可信结果通道与 FeeHistory 仅物化出口未实施；receipt/geth 出口后续单列。未迁移的 Owned 生产者和独立 evidence 继续严格检查，runtime 内存系数未调整。下方 Step 4 清单只是恢复工作时的入口，不代表正在执行。临时 Python 构建位于 /tmp，后续环境可能需要重新准备；持久证据以版本库内报告和 JSON 为准。本地 docs/tmp 计划已同步，但仍按仓库规则保持忽略，不作为唯一交接记录。
+保留事项：Step 4 私有可信结果通道与 FeeHistory 仅物化出口曾以原型落地并完成 40 组独立进程测量，综合收益与跨层双出口维护成本后决定不合入 `master`，完整代码与测量证据归档于分支 `archive/step4-feehistory-outlet`（`433af4df`），决策记录见 [Step 4 归档说明](in-package-memory-step4-archived-2026-12-09.md)。未迁移的 Owned 生产者和独立 evidence 继续严格检查，runtime 内存系数未调整。下方 Step 4 清单保留为历史边界参考，不代表正在执行。临时 Python 构建位于 /tmp，后续环境可能需要重新准备；持久证据以版本库内报告和 JSON 为准。本地 docs/tmp 计划已同步，但仍按仓库规则保持忽略，不作为唯一交接记录。
 
 ## 实现与边界
 
