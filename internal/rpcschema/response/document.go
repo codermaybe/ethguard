@@ -8,10 +8,10 @@ import (
 )
 
 // CanonicalDocument is the generated writer's exclusively owned JSON output.
-// Only CanonicalResultDocument creates a nonzero document; arbitrary bytes
-// cannot be promoted to one. Copies share a single consumption state, so even
-// concurrent consumers can obtain the buffer only once. It proves JSON writer
-// provenance, not protocol validity, request binding, or evidence validity.
+// Only the canonical writer constructors create a nonzero document; arbitrary
+// bytes cannot be promoted to one. Copies share a single consumption state, so
+// even concurrent consumers can obtain the buffer only once. It proves JSON
+// writer provenance, not protocol validity, request binding, or evidence validity.
 type CanonicalDocument struct {
 	state *documentState
 }
@@ -26,6 +26,16 @@ type documentState struct {
 // ownership. The input must remain immutable for the duration of the call.
 func CanonicalResultDocument(method string, input jsonsafe.Value) (CanonicalDocument, error) {
 	value, err := CanonicalResult(method, input)
+	if err != nil {
+		return CanonicalDocument{}, err
+	}
+	return CanonicalDocument{state: &documentState{value: value}}, nil
+}
+
+// CanonicalBlockDocument validates and writes a complete Block, keeping the
+// generated writer's fresh buffer sealed until its single ownership transfer.
+func CanonicalBlockDocument(input jsonsafe.Value) (CanonicalDocument, error) {
+	value, err := CanonicalBlock(input)
 	if err != nil {
 		return CanonicalDocument{}, err
 	}

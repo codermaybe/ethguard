@@ -462,7 +462,7 @@ func (s *ReceiptsSubscription) fetchReceiptSupplier(ctx context.Context, source 
 		out.err = err
 		return
 	}
-	out.canonical, out.err = adjudication.NewCanonicalResult(canonical, nil)
+	out.canonical, out.err = adjudication.NewCanonicalResultOwned(canonical, nil)
 	if out.err == nil {
 		out.reason = ContentVerified
 	}
@@ -546,7 +546,7 @@ func (s *ReceiptsSubscription) fetchControlledReceiptSupplier(parent context.Con
 		out.reason = ContentRequestFailure
 		return
 	}
-	out.canonical, out.err = adjudication.NewCanonicalResult(canonical, nil)
+	out.canonical, out.err = adjudication.NewCanonicalResultOwned(canonical, nil)
 	if out.err == nil {
 		out.reason = ContentVerified
 	}

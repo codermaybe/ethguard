@@ -61,17 +61,6 @@ func (b *FullBlock) UncleEvidence() json.RawMessage {
 	return out
 }
 
-// TakeCanonical transfers the canonical value and same-source uncle evidence.
-// It consumes both private buffers: subsequent getters return empty values.
-// The caller exclusively owns the returned bytes and must not use aliases
-// after transferring them to another owner. Copying getters remain available
-// to consumers, including subscription delivery, that do not consume the block.
-func (b *FullBlock) TakeCanonical() (json.RawMessage, json.RawMessage) {
-	canonical, evidence := b.canonical, b.uncles
-	b.canonical, b.uncles = nil, nil
-	return canonical, evidence
-}
-
 // Transactions parses the checked canonical Block's private payload view.
 // The stored bytes have already passed object admission; delivery constructs
 // each selected transaction branch and converts it to the protocol value.
@@ -111,41 +100,56 @@ func AdmitBlock(ctx context.Context, req rpc.Request, raw json.RawMessage, byHas
 // AdmitBlockChecked consumes the complete response safety gate shared by the
 // canonical processor and later binding; projected buffers keep their own gate.
 func AdmitBlockChecked(ctx context.Context, req rpc.Request, view jsonsafe.Value, byHash bool, call rpc.AdmissionCaller) (*FullBlock, error) {
+	document, evidence, err := admitBlockCheckedCore(ctx, req, view, byHash, call)
+	if err != nil {
+		return nil, err
+	}
+	canonical, _ := document.Take()
+	return &FullBlock{canonical: canonical, uncles: evidence}, nil
+}
+
+// AdmitBlockDocumentChecked performs the same complete source-local admission,
+// leaving the generated value sealed for a single canonical result handoff.
+func AdmitBlockDocumentChecked(ctx context.Context, req rpc.Request, view jsonsafe.Value, byHash bool, call rpc.AdmissionCaller) (response.CanonicalDocument, json.RawMessage, error) {
+	return admitBlockCheckedCore(ctx, req, view, byHash, call)
+}
+
+func admitBlockCheckedCore(ctx context.Context, req rpc.Request, view jsonsafe.Value, byHash bool, call rpc.AdmissionCaller) (response.CanonicalDocument, json.RawMessage, error) {
 	head, err := objectheader.DecodeChecked(view)
 	if err != nil {
-		return nil, malformed("block header", err)
+		return response.CanonicalDocument{}, nil, malformed("block header", err)
 	}
 	// The generated shape check owns every wire scalar constraint as well as
 	// transaction shape. Protocol and request checks below consume its slots.
-	canonicalBlock, err := response.CanonicalBlock(view)
+	document, err := response.CanonicalBlockDocument(view)
 	if err != nil {
-		return nil, malformed("block shape", err)
+		return response.CanonicalDocument{}, nil, malformed("block shape", err)
 	}
 	// ReadBlock checks required fields, so collect these slots only after the
 	// complete shape check has preserved header-before-body failure ordering.
 	fields, err := response.ReadBlock(view, true)
 	if err != nil {
-		return nil, malformed("block shape", err)
+		return response.CanonicalDocument{}, nil, malformed("block shape", err)
 	}
 	body, err := bodyFromFields(fields)
 	if err != nil {
-		return nil, malformed("block body", err)
+		return response.CanonicalDocument{}, nil, malformed("block body", err)
 	}
 	if body.Hash == nil {
-		return nil, malformed("full block missing hash", nil)
+		return response.CanonicalDocument{}, nil, malformed("full block missing hash", nil)
 	}
 	if *body.Hash != head.Hash() {
-		return nil, malformed("wire hash disagrees with computed header hash", nil)
+		return response.CanonicalDocument{}, nil, malformed("wire hash disagrees with computed header hash", nil)
 	}
 	if err := bindBlockRequest(req, head, *body.Hash, byHash); err != nil {
-		return nil, err
+		return response.CanonicalDocument{}, nil, err
 	}
 
 	// Complete shape validation above includes every transaction before any
 	// protocol check. Retain only signed encodings, not a block-wide typed model.
 	count, err := fields.Transactions.ArrayLen()
 	if err != nil {
-		return nil, malformed("block shape", err)
+		return response.CanonicalDocument{}, nil, malformed("block shape", err)
 	}
 	var consensus [][]byte
 	if err := fields.Transactions.Elements(func(i int, item jsonsafe.Value) error {
@@ -166,40 +170,40 @@ func AdmitBlockChecked(ctx context.Context, req rpc.Request, view jsonsafe.Value
 		consensus[i] = encoded
 		return nil
 	}); err != nil {
-		return nil, err
+		return response.CanonicalDocument{}, nil, err
 	}
 	if protocol.OrderedRoot(consensus) != head.TxHash {
-		return nil, malformed("transactions root mismatch", nil)
+		return response.CanonicalDocument{}, nil, malformed("transactions root mismatch", nil)
 	}
 
 	if fields.Transactions.Kind() == 0 || fields.Transactions.Kind() == 'n' {
-		return nil, malformed("full block missing transactions", nil)
+		return response.CanonicalDocument{}, nil, malformed("full block missing transactions", nil)
 	}
 	if fields.Uncles.Kind() == 0 || fields.Uncles.Kind() == 'n' {
-		return nil, malformed("full block missing uncles", nil)
+		return response.CanonicalDocument{}, nil, malformed("full block missing uncles", nil)
 	}
 	withdrawalsPresent := fields.Withdrawals.Kind() != 0
 	if head.WithdrawalsHash == nil {
 		if withdrawalsPresent && fields.Withdrawals.Kind() != 'n' {
-			return nil, malformed("withdrawals supplied before withdrawals fork", nil)
+			return response.CanonicalDocument{}, nil, malformed("withdrawals supplied before withdrawals fork", nil)
 		}
 	} else {
 		if !withdrawalsPresent || fields.Withdrawals.Kind() == 'n' {
-			return nil, malformed("withdrawals missing for header commitment", nil)
+			return response.CanonicalDocument{}, nil, malformed("withdrawals missing for header commitment", nil)
 		}
 		for i, withdrawal := range body.Withdrawals {
 			if withdrawal == nil {
-				return nil, malformed(fmt.Sprintf("withdrawal %d is null", i), nil)
+				return response.CanonicalDocument{}, nil, malformed(fmt.Sprintf("withdrawal %d is null", i), nil)
 			}
 		}
 		got := protocol.WithdrawalRoot(body.Withdrawals)
 		if got != *head.WithdrawalsHash {
-			return nil, malformed("withdrawals root mismatch", nil)
+			return response.CanonicalDocument{}, nil, malformed("withdrawals root mismatch", nil)
 		}
 	}
 
 	if len(body.UncleHashes) > MaxUncles {
-		return nil, malformed(fmt.Sprintf("uncle count %d exceeds limit %d", len(body.UncleHashes), MaxUncles), nil)
+		return response.CanonicalDocument{}, nil, malformed(fmt.Sprintf("uncle count %d exceeds limit %d", len(body.UncleHashes), MaxUncles), nil)
 	}
 
 	// An empty uncle list is legal when the header's uncle root is empty,
@@ -207,15 +211,15 @@ func AdmitBlockChecked(ctx context.Context, req rpc.Request, view jsonsafe.Value
 	// root is not. This is per-response integrity, not a completeness claim.
 	if head.UncleHash == protocol.EmptyUncleHash {
 		if len(body.UncleHashes) != 0 {
-			return nil, malformed("uncle list is non-empty for empty uncle root", nil)
+			return response.CanonicalDocument{}, nil, malformed("uncle list is non-empty for empty uncle root", nil)
 		}
-		return &FullBlock{canonical: canonicalBlock}, nil
+		return document, nil, nil
 	}
 	if len(body.UncleHashes) == 0 {
-		return nil, malformed("uncle list missing for non-empty uncle root", nil)
+		return response.CanonicalDocument{}, nil, malformed("uncle list missing for non-empty uncle root", nil)
 	}
 	if call == nil {
-		return nil, malformed("uncle loader unavailable", nil)
+		return response.CanonicalDocument{}, nil, malformed("uncle loader unavailable", nil)
 	}
 	// Keep only the final compact evidence array. Reserve the closing bracket
 	// on each check so oversized evidence cannot trigger another dependency.
@@ -224,44 +228,44 @@ func AdmitBlockChecked(ctx context.Context, req rpc.Request, view jsonsafe.Value
 	uncleHeaders := make([]*protocol.Header, len(body.UncleHashes))
 	for i, expected := range body.UncleHashes {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return response.CanonicalDocument{}, nil, err
 		}
 		rawUncle, err := call(ctx, "eth_getUncleByBlockHashAndIndex", []any{body.Hash.Hex(), fmt.Sprintf("0x%x", i)})
 		if err != nil {
-			return nil, fmt.Errorf("uncle %d: %w", i, err)
+			return response.CanonicalDocument{}, nil, fmt.Errorf("uncle %d: %w", i, err)
 		}
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return response.CanonicalDocument{}, nil, err
 		}
 		if len(rawUncle) > MaxHeaderBytes {
-			return nil, fmt.Errorf("local_method_cap: uncle %d header exceeds %d bytes: %w", i, MaxHeaderBytes, rpc.ErrMemoryBudget)
+			return response.CanonicalDocument{}, nil, fmt.Errorf("local_method_cap: uncle %d header exceeds %d bytes: %w", i, MaxHeaderBytes, rpc.ErrMemoryBudget)
 		}
 		uncleView, err := jsonsafe.Parse(rawUncle)
 		if err != nil {
-			return nil, malformed(fmt.Sprintf("uncle %d JSON", i), err)
+			return response.CanonicalDocument{}, nil, malformed(fmt.Sprintf("uncle %d JSON", i), err)
 		}
 		if uncleView.Kind() == 'n' {
-			return nil, malformed(fmt.Sprintf("uncle %d is null", i), nil)
+			return response.CanonicalDocument{}, nil, malformed(fmt.Sprintf("uncle %d is null", i), nil)
 		}
 		uncle, err := objectheader.DecodeChecked(uncleView)
 		if err != nil {
-			return nil, malformed(fmt.Sprintf("uncle %d header", i), err)
+			return response.CanonicalDocument{}, nil, malformed(fmt.Sprintf("uncle %d header", i), err)
 		}
 		if uncle.Hash() != expected {
-			return nil, malformed(fmt.Sprintf("uncle %d hash mismatch", i), nil)
+			return response.CanonicalDocument{}, nil, malformed(fmt.Sprintf("uncle %d hash mismatch", i), nil)
 		}
 		// Preserve json.Marshal([]json.RawMessage)'s evidence spelling,
 		// including HTML escaping of provider extension strings.
 		encoded, err := json.Marshal(rawUncle)
 		if err != nil {
-			return nil, malformed(fmt.Sprintf("uncle %d evidence", i), err)
+			return response.CanonicalDocument{}, nil, malformed(fmt.Sprintf("uncle %d evidence", i), err)
 		}
 		separator := 0
 		if i > 0 {
 			separator = 1
 		}
 		if len(encoded) > MaxUncleEvidenceBytes-len(uncleEvidence)-separator-1 {
-			return nil, fmt.Errorf("local_method_cap: uncle evidence exceeds %d bytes: %w", MaxUncleEvidenceBytes, rpc.ErrMemoryBudget)
+			return response.CanonicalDocument{}, nil, fmt.Errorf("local_method_cap: uncle evidence exceeds %d bytes: %w", MaxUncleEvidenceBytes, rpc.ErrMemoryBudget)
 		}
 		if separator != 0 {
 			uncleEvidence = append(uncleEvidence, ',')
@@ -270,10 +274,10 @@ func AdmitBlockChecked(ctx context.Context, req rpc.Request, view jsonsafe.Value
 		uncleHeaders[i] = uncle
 	}
 	if got := protocol.CalcUncleHash(uncleHeaders); got != head.UncleHash {
-		return nil, malformed("uncle root mismatch", nil)
+		return response.CanonicalDocument{}, nil, malformed("uncle root mismatch", nil)
 	}
 	uncleEvidence = append(uncleEvidence, ']')
-	return &FullBlock{canonical: canonicalBlock, uncles: uncleEvidence}, nil
+	return document, uncleEvidence, nil
 }
 
 // bodyFromFields materializes only the small inputs required for commitments.

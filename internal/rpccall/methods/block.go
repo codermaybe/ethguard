@@ -28,12 +28,11 @@ func processBlockResponse(ctx context.Context, req rpc.Request, value jsonsafe.V
 		}
 		return adjudication.NewCanonicalResultDocument(canonical, nil)
 	}
-	full, err := blockobject.AdmitBlockChecked(ctx, req, value, byHash, call)
+	document, evidence, err := blockobject.AdmitBlockDocumentChecked(ctx, req, value, byHash, call)
 	if err != nil {
 		return adjudication.CanonicalResult{}, err
 	}
-	canonical, evidence := full.TakeCanonical()
-	return adjudication.NewCanonicalResultOwned(canonical, evidence)
+	return adjudication.NewCanonicalResultDocument(document, evidence)
 }
 
 // isTrueParam recognizes the fullTx flag in the spellings a generic Call

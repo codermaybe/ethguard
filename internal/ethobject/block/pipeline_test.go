@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/internal/rpcschema/conformance"
 	"github.com/codermaybe/ethguard/internal/rpcschema/spec"
@@ -20,29 +21,58 @@ import (
 	"github.com/ethereum/go-ethereum/trie"
 )
 
-func TestFullBlockTakeCanonicalConsumesBothBuffersAndPreservesCopies(t *testing.T) {
+func TestFullBlockDocumentHandoffPreservesCanonicalValue(t *testing.T) {
 	raw, req := completeBlock(t)
 	full, err := AdmitBlock(t.Context(), req, raw, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Evidence is source-local and may carry a different raw spelling from
-	// the canonical value. Its move must not borrow a canonical subslice.
-	full.uncles = json.RawMessage(`[{ "source":"uncle" }]`)
-	wantCanonical, wantEvidence := full.Canonical(), full.UncleEvidence()
-	canonical, evidence := full.TakeCanonical()
-	if !bytes.Equal(canonical, wantCanonical) || !bytes.Equal(evidence, wantEvidence) {
-		t.Fatal("consuming handoff changed either product")
+	view, err := jsonsafe.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(full.Canonical()) != 0 || full.UncleEvidence() != nil {
-		t.Fatal("consuming handoff retained an original field")
+	document, evidence, err := AdmitBlockDocumentChecked(t.Context(), req, view, true, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if again, proof := full.TakeCanonical(); again != nil || proof != nil {
-		t.Fatal("a consumed owner handed out its buffers twice")
+	copied := document
+	raw[0] = 'x'
+	result, err := adjudication.NewCanonicalResultDocument(document, evidence)
+	if err != nil || !bytes.Equal(result.Value(), full.Canonical()) || !bytes.Equal(result.Evidence(), full.UncleEvidence()) {
+		t.Fatalf("document changed admitted value or evidence: %v", err)
 	}
-	canonical[0], evidence[0] = 'x', 'x'
-	if wantCanonical[0] != '{' || wantEvidence[0] != '[' {
-		t.Fatal("earlier copying getters alias moved buffers")
+	if again, err := adjudication.NewCanonicalResultDocument(copied, nil); !again.IsZero() || !errors.Is(err, rpc.ErrInvalidCanonicalResult) {
+		t.Fatalf("copied document transferred the value twice: %v", err)
+	}
+}
+
+func TestFullBlockDocumentFailureDoesNotExposeWriterOutput(t *testing.T) {
+	raw, req := completeBlock(t)
+	for _, tc := range []struct {
+		name string
+		raw  json.RawMessage
+		req  rpc.Request
+		want string
+	}{
+		{"shape", json.RawMessage(`{}`), req, "block header"},
+		{"binding", raw, rpc.Request{Params: []any{common.HexToHash("0xbeef").Hex(), true}}, "block hash does not match requested hash"},
+		{"signature", mutateBlock(t, raw, func(_ map[string]json.RawMessage, tx map[string]json.RawMessage) {
+			tx["r"] = json.RawMessage(`"0x0"`)
+		}), req, "transaction 0:"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			view, err := jsonsafe.Parse(tc.raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			document, evidence, err := AdmitBlockDocumentChecked(t.Context(), tc.req, view, true, nil)
+			if !errors.Is(err, rpc.ErrMalformedResponse) || !strings.Contains(err.Error(), tc.want) || evidence != nil {
+				t.Fatalf("failed document admission changed attribution or returned evidence: %s, %v", evidence, err)
+			}
+			if value, ok := document.Take(); ok || value != nil {
+				t.Fatal("failed admission exposed unverified canonical bytes")
+			}
+		})
 	}
 }
 

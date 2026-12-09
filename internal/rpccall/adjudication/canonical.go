@@ -74,11 +74,12 @@ func NewCanonicalResultDocument(document response.CanonicalDocument, evidence js
 	if len(evidence) > 0 && !json.Valid(evidence) {
 		return CanonicalResult{}, fmt.Errorf("%w: canonical evidence is not valid JSON", rpc.ErrInvalidCanonicalResult)
 	}
+	savedEvidence := string(evidence)
 	value, ok := document.Take()
 	if !ok {
 		return CanonicalResult{}, fmt.Errorf("%w: empty or consumed canonical document", rpc.ErrInvalidCanonicalResult)
 	}
-	return CanonicalResult{body: &canonicalBody{value: value, digest: sha256.Sum256(value)}, evidence: string(evidence)}, nil
+	return CanonicalResult{body: &canonicalBody{value: value, digest: sha256.Sum256(value)}, evidence: savedEvidence}, nil
 }
 
 func newCanonicalResult(value, evidence json.RawMessage, owned bool) (CanonicalResult, error) {
