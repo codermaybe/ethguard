@@ -2,6 +2,8 @@
 
 标准合同：[admission-standards.md](../../design/admission-standards.md)。范围、所有权及未实施项：[实施审计记录](../../design/in-package-memory-implementation-2026-12-09.md)。
 
+本页保留首轮 9e19f920 的测量与当时验证记录。最新状态：Step 2T 已完成，本次任务暂时结束；后续增量结果及已关闭的工具链环境缺口见 [Step 2T 报告](../in-package-memory-stage2t-2026-12-09/README.md)，完整阶段状态见 [收尾记录](../../design/in-package-memory-stage2t-2026-12-09.md)。
+
 ## 实测结论
 
 144 个独立测试进程全部成功，六类 fixture 在两版、四种路径、三次重复间的 canonical 输出 SHA-256 一致。完整表格、来源事实与生命周期观测见 [RESULTS.md](RESULTS.md)，全部原始计数见 [measurements.json](measurements.json)。
@@ -73,6 +75,6 @@ python3 scripts/admission-memory-measure.py \
 - 第一次普通全仓运行的 TestSyncWritePersistentReceiptObservationsTimeOut 出现一次计时敏感断言失败；同版全仓 race 通过该测试，隔离 -count=3 重跑通过；基线定向运行也通过。保留该不稳定性记录，不称已修复。
 - 全仓首次发现的 values 旧 type=0xff 接受断言已按新标准更新，包内重跑和 race 通过。
 - go vet 全仓通过；golangci-lint 2.15.0 默认/anvil 两种路径均通过。另修复原有 block provider 测试两处 errcheck，以实际处理退出错误并明确关闭响应体。
-- protocol 生成 freshness 未通过环境门：要求 Python 3.11.x，当前只有 3.12.3。没有绕过固定 AST 版本检查，也未修改 protocol 生成文件；新增 envelope 常量是手写文件。此项仍待具备指定解释器的环境执行。
+- 首轮 protocol 生成 freshness 未通过环境门：当时只有 Python 3.12.3，而生成器要求 3.11.x。后续 Step 2T 已在临时 CPython 3.11.9 环境完成此检查，未绕过 AST 版本限制；详见增量报告。
 
-Step 2T 去 json.Valid、Step 4 trusted typed/geth 出口未实施；保留严格校验的理由及需要建立的可信参数通道见实施审计记录。runtime 内存系数未调整。
+首轮测量不包含 Step 2T 去 json.Valid；该切片随后已完成并单独测量。Step 4 trusted typed/geth 出口仍未实施，所需可信参数通道见实施审计记录。runtime 内存系数未调整。

@@ -2,6 +2,25 @@
 
 日期：2026-12-09。上一阶段基线为 af30736c（生产代码为 9e19f920）。本次完成生成 writer 到 adjudication 的受控 JSON 交接；Step 4 typed/geth 出口仍保留严格验证。
 
+## 当前状态与任务收尾
+
+截至 2026-12-09，按用户要求，本次任务暂时结束，不继续执行下一阶段。Step 1 标准统一、Step 2 Owned、Step 3 包内迁移、限定范围的 Step 2T、两轮测量及审计均已完成；整份计划未全部完成。
+
+| 成果 | 提交 |
+| --- | --- |
+| 统一标准与生成根入口 | ed0af5b9 |
+| FeeHistory 精确 header 绑定补充／性能标准基线 | 026dfa15 |
+| 借用视图与 Owned 包内迁移 | 9e19f920 |
+| 首轮测量与审计证据 | af30736c |
+| Step 2T 一次性生成文档交接 | 7349bfc4 |
+| Step 2T 增量测量与验证证据 | 0d42479e |
+
+首轮 144/144 测量成功，完整单源累计分配减少 44.4%–65.6%；Step 2T 的 120/120 测量成功，相对上一阶段完整单源 CPU 中位数减少 4.8%–12.4%，分配基本持平。两轮均逐 fixture 核对 canonical 输出一致；这些是限定负载下的样本结果，不是精确峰值或生产性能保证。
+
+最新验证：全仓普通测试仍有首轮已在原始基线复现的七组 facade/integration 失败；本阶段相关对象、methods、ethapi、adjudication、response 的 race 检查、全仓 vet、固定 lint 默认/anvil、五份 schema 生成资产 freshness 均通过。protocol freshness 已在临时 CPython 3.11.9 下通过；80 项 Python 测试首次 79 项通过，剩余一项指定 Go 1.26.11 后独立重跑通过。没有把定向 race 描述为本阶段全仓 race，也没有宣称全仓绿灯。
+
+保留事项：Step 4 私有可信结果通道与 FeeHistory 仅物化出口未实施；receipt/geth 出口后续单列。未迁移的 Owned 生产者和独立 evidence 继续严格检查，runtime 内存系数未调整。下方 Step 4 清单只是恢复工作时的入口，不代表正在执行。临时 Python 构建位于 /tmp，后续环境可能需要重新准备；持久证据以版本库内报告和 JSON 为准。本地 docs/tmp 计划已同步，但仍按仓库规则保持忽略，不作为唯一交接记录。
+
 ## 实现与边界
 
 response.CanonicalResultDocument 复用同一生成方法根 writer，只有完整 shape 校验、输出限额与独立缓冲区写出成功后才签发 CanonicalDocument。没有从任意 RawMessage 升级凭证的构造器，也没有可变字节 getter。它证明 writer 产物的 JSON 合法性，不证明协议语义、请求绑定或最终胜出方法。

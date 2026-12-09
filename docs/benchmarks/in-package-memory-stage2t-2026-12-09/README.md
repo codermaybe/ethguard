@@ -2,6 +2,8 @@
 
 本报告只对照上一阶段 af30736c（生产代码 9e19f920）与新增 CanonicalDocument 路径 7349bfc4。上一轮消除 typed/protocol 中间树的收益不归入本轮。
 
+收尾状态（2026-12-09）：本报告及原始证据已提交为 0d42479e。本次任务按用户要求暂时结束，Step 4 未启动；当前完成项、验证限制与恢复入口见 [阶段收尾记录](../../design/in-package-memory-stage2t-2026-12-09.md)。
+
 ## 实测结果
 
 120/120 独立进程成功，六类 fixture 在两版及两种路径上的输入/输出摘要逐类一致，所有样本实际验证和支持来源均为一个。五次中位数显示，source1 CPU 减少 9.0%–20.5%，public1 CPU 减少 4.8%–12.4%；累计分配基本持平，不能宣称再获得上一轮的内存降幅。完整数据见 [RESULTS.md](RESULTS.md) 和 [measurements.json](measurements.json)。

@@ -2,6 +2,8 @@
 
 日期：2026-12-09。历史源码基线为 49f0dc5a，初次标准基线为 ed0af5b9，精确 header 绑定审计补充提交为 026dfa15；最终大样本对照使用 026dfa15。规则合同见 [admission-standards.md](admission-standards.md)。本文件记录落地范围与边界，不把临时计划中的全部目标当成已经完成。
 
+最新状态：本次任务已于 2026-12-09 按用户要求暂时结束；Step 2T 后续切片已完成，Step 4 出口未实施。提交索引、最新验证限制与恢复入口统一见 [阶段推进记录](in-package-memory-stage2t-2026-12-09.md)。
+
 ## 已实施的链路
 
 - 同一 schema IR 生成全部 31 个方法根的 CanonicalResult，覆盖数组、nullable、union、scalar；对象入口覆盖 Receipt、Log、FeeHistoryResult、Transaction、AccessListResult 等。完整 shape 校验后精确计量，输出字节限额检查先于独立分配。官方成功结果 corpus 与 Project → ethapi → Marshal 独立对照。
@@ -42,7 +44,7 @@ geth 适配的 map → Marshal → geth 解码、full-block 交易协议桥与�
 
 Standards 审计核对 schema/表示/协议/项目范围的分层，未发现确定的 Owned 或借用视图安全缺陷。已修正文档中仅列 CanonicalBlock 的陈旧说明，移除 full-block 重复 wire scalar 清单。
 
-Spec 审计确认前三个实施阶段的主要路径落地，并明确上面尚未实施的 Trusted/出口切片。测试迁移保留 receipt 逐行绑定和 logs 整批完整性优先级、错误类别、null/absence、独立 evidence、未知字段和来源分母语义。性能结论以独立进程报告为准，不能仅凭删除 typed 树宣称峰值收益。
+首轮 Spec 审计确认前三个实施阶段的主要路径落地；当时独立保留的 Step 2T 已在后续实现并另行审计，Step 4 出口仍未实施。测试迁移保留 receipt 逐行绑定和 logs 整批完整性优先级、错误类别、null/absence、独立 evidence、未知字段和来源分母语义。性能结论以独立进程报告为准，不能仅凭删除 typed 树宣称峰值收益。
 
 完整性能数据、复现命令及最终验证记录见 [测量报告](../benchmarks/in-package-memory-2026-12-09/README.md)。
 
