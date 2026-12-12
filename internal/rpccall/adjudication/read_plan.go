@@ -126,14 +126,9 @@ func (c CanonicalRead) ResolvePending(cobs []CanonicalObservation) (Outcome, err
 			}
 			continue
 		}
-		verdicts[i].Kind = rpc.VerdictSupported
-		verdicts[i].Method = rpc.Interpretation{State: rpc.InterpretationValidated}
-		decision.Status = rpc.Selected
 		decision.Value = item.Result().Value()
 		decision.Provenance = item.Result().Evidence()
-		decision.Support = []rpc.SourceRef{obs[i].Source}
-		decision.Adjudication.Reason = rpc.ReasonAccepted
-		decision.Adjudication.Candidates = []rpc.CandidateGroup{{Sources: decision.Support}}
+		selectSingleSource(&decision, &verdicts[i], obs[i].Source, rpc.Selected)
 		return completeSourceOutcome(obs, decision, verdicts, nil)
 	}
 	return completeSourceOutcome(obs, decision, verdicts, noValidResponse("pending canonical", len(obs)))

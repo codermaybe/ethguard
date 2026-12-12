@@ -128,3 +128,92 @@ func TestWriteMemoryEvidenceErrorHooksOutsideDAndMetadataBounded(t *testing.T) {
 	reservation.Release()
 	residentAssertIdle(t, r, policy.BaselineBytes+policy.EvidenceBytes)
 }
+
+type writeCancelAfterSendTransport struct {
+	cancel context.CancelFunc
+	hash   string
+}
+
+func (d writeCancelAfterSendTransport) DialContext(context.Context, string) (transport.Transport, error) {
+	return d, nil
+}
+func (writeCancelAfterSendTransport) SupportsBoundedReads() bool { return true }
+func (writeCancelAfterSendTransport) Close()                     {}
+func (writeCancelAfterSendTransport) ChainID(context.Context) (*big.Int, error) {
+	return big.NewInt(1), nil
+}
+func (d writeCancelAfterSendTransport) ChainIDBounded(ctx context.Context, _ int64) (*big.Int, error) {
+	return d.ChainID(ctx)
+}
+func (d writeCancelAfterSendTransport) Call(context.Context, string, ...any) rpc.Response {
+	d.cancel()
+	return rpc.Response{
+		Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted},
+		Answer:   rpc.Answer{Kind: rpc.AnswerResult, Result: []byte(`"` + d.hash + `"`)},
+	}
+}
+func (d writeCancelAfterSendTransport) CallBounded(ctx context.Context, _ int64, method string, params ...any) rpc.Response {
+	return d.Call(ctx, method, params...)
+}
+
+func TestWriteBroadcastCompletesDeliveryAfterPostSendCancellation(t *testing.T) {
+	key, err := crypto.HexToECDSA(strings.Repeat("02", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx := types.NewTransaction(1, common.HexToAddress("0x"+strings.Repeat("cc", 20)), big.NewInt(1), 21000, big.NewInt(1), nil)
+	signed, err := types.SignTx(tx, types.HomesteadSigner{}, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := signed.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	p, err := pool.NewWithMembers(1, []pool.Member{{Name: "node", URL: "http://write.invalid"}}, pool.WithDialer(writeCancelAfterSendTransport{cancel: cancel, hash: signed.Hash().Hex()}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	policy := writeMemoryPolicy(t, 1)
+	policy.BaselineBytes = 1 << 20
+	policy.EvidenceBytes, err = sourcecapture.ControlledWorksetBytes(sourcecapture.Config{BudgetBytes: 8192})
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy.CapacityBytes += policy.BaselineBytes + policy.EvidenceBytes
+	r, err := Build(Inputs{Pool: p, CallMemory: &policy, Corroboration: adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.Close)
+	reservation, _, err := r.BeginCall(ctx, CallEntryBroadcast, methods.MethodSendRawTransaction)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reservation.Release()
+	sourceCapture, err := reservation.PrepareEvidence(ctx, sourcecapture.Config{BudgetBytes: 8192})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decision, err := r.Broadcast(sourcecapture.WithCapture(ctx, sourceCapture), raw, reservation)
+	if err != nil {
+		t.Fatalf("post-send cancellation lost accepted broadcast: %v", err)
+	}
+	if ctx.Err() == nil {
+		t.Fatal("test transport did not cancel context")
+	}
+	if decision == nil || decision.Status != rpc.WriteAccepted || decision.Hash != signed.Hash().Hex() {
+		t.Fatalf("post-send cancellation corrupted propagation facts: %+v", decision)
+	}
+	if material := sourceCapture.Snapshot(); len(material.Raw) != 1 {
+		t.Fatalf("post-send cancellation dropped evidence capture: %+v", material)
+	}
+	if len(r.processing.(*processingGate).slots) != 0 {
+		t.Fatal("post-send delivery leaked processing slot")
+	}
+	reservation.Release()
+	residentAssertIdle(t, r, policy.BaselineBytes+policy.EvidenceBytes)
+}

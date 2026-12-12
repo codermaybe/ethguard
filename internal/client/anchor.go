@@ -92,10 +92,7 @@ func (c *Client) anchorOperation(ctx context.Context, tag string, tagged bool) (
 			ref.Tag = lowered
 		}
 		// Partial reference facts must still be copied after cancellation.
-		release, gateErr := e.reservation.AcquireProcessing(context.WithoutCancel(e.ctx))
-		if gateErr != nil {
-			panic(gateErr) // a live root must retain its delivery ownership
-		}
+		release = e.reservation.MustAcquireDeliveryProcessing(e.ctx)
 		defer release()
 		return ref, anchorResult(ref, err), err
 	})

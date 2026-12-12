@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/codermaybe/ethguard/rpc"
@@ -88,36 +89,39 @@ func warmSamplerPool(t *testing.T, p *Pool, peer *samplerPeer, ctx context.Conte
 // the manual refresh path may start another probe, and a repeated Close
 // stays inert.
 func TestCloseStopsTipSamplerAndRefusesLaterProbes(t *testing.T) {
-	peer := &samplerPeer{entered: make(chan struct{}, 16), release: make(chan struct{}), returne: make(chan time.Time, 1)}
-	p := samplerPool(t, 15*time.Millisecond, peer)
-	t.Cleanup(func() { p.Close() })
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	synctest.Test(t, func(t *testing.T) {
+		peer := &samplerPeer{entered: make(chan struct{}, 16), release: make(chan struct{}), returne: make(chan time.Time, 1)}
+		p := samplerPool(t, 15*time.Millisecond, peer)
+		defer p.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
 
-	warmSamplerPool(t, p, peer, ctx)
-	for peer.callCount() < 3 {
-		select {
-		case <-peer.entered:
-		case <-ctx.Done():
-			t.Fatal("tip sampler never probed")
+		warmSamplerPool(t, p, peer, ctx)
+		for peer.callCount() < 3 {
+			select {
+			case <-peer.entered:
+			case <-ctx.Done():
+				t.Fatal("tip sampler never probed")
+			}
 		}
-	}
 
-	p.Close()
-	afterClose := peer.callCount()
-	// Several sampling intervals must pass without a new probe.
-	time.Sleep(10 * 15 * time.Millisecond)
-	if got := peer.callCount(); got != afterClose {
-		t.Fatalf("probes ran after Close: %d -> %d", afterClose, got)
-	}
-	p.RefreshTips(ctx)
-	if got := peer.callCount(); got != afterClose {
-		t.Fatalf("manual refresh dialed after Close: %d -> %d", afterClose, got)
-	}
-	p.Close() // idempotent
-	if got := peer.callCount(); got != afterClose {
-		t.Fatalf("second Close started a probe: %d -> %d", afterClose, got)
-	}
+		p.Close()
+		afterClose := peer.callCount()
+		// Several sampling intervals must pass without a new probe.
+		time.Sleep(10 * 15 * time.Millisecond)
+		synctest.Wait()
+		if got := peer.callCount(); got != afterClose {
+			t.Fatalf("probes ran after Close: %d -> %d", afterClose, got)
+		}
+		p.RefreshTips(ctx)
+		if got := peer.callCount(); got != afterClose {
+			t.Fatalf("manual refresh dialed after Close: %d -> %d", afterClose, got)
+		}
+		p.Close() // idempotent
+		if got := peer.callCount(); got != afterClose {
+			t.Fatalf("second Close started a probe: %d -> %d", afterClose, got)
+		}
+	})
 }
 
 // Every concurrent Close caller waits out the sampler lifecycle: only one
@@ -125,88 +129,94 @@ func TestCloseStopsTipSamplerAndRefusesLaterProbes(t *testing.T) {
 // sampler has exited — including the caller whose probe was still finishing
 // its bounded exit.
 func TestConcurrentCloseWaitsForSamplerLifecycle(t *testing.T) {
-	peer := &samplerPeer{entered: make(chan struct{}, 4), release: make(chan struct{}), returne: make(chan time.Time, 1), cleanup: 150 * time.Millisecond}
-	p := samplerPool(t, 50*time.Millisecond, peer)
-	t.Cleanup(func() { p.Close() })
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+	synctest.Test(t, func(t *testing.T) {
+		peer := &samplerPeer{entered: make(chan struct{}, 4), release: make(chan struct{}), returne: make(chan time.Time, 1), cleanup: 150 * time.Millisecond}
+		p := samplerPool(t, 50*time.Millisecond, peer)
+		defer p.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
 
-	warmSamplerPool(t, p, peer, ctx)
-	select {
-	case <-peer.entered:
-	case <-ctx.Done():
-		t.Fatal("tip sampler never probed")
-	}
-	const closers = 8
-	closeDone := make(chan time.Time, closers)
-	for i := 0; i < closers; i++ {
-		go func() {
-			p.Close()
-			closeDone <- time.Now()
-		}()
-	}
-	var probeReturned time.Time
-	select {
-	case probeReturned = <-peer.returne:
-	case <-ctx.Done():
-		t.Fatal("in-flight probe never finished its bounded exit")
-	}
-	for i := 0; i < closers; i++ {
+		warmSamplerPool(t, p, peer, ctx)
 		select {
-		case at := <-closeDone:
-			if at.Before(probeReturned) {
-				t.Fatalf("concurrent Close returned at %v, before the sampler probe finished at %v", at, probeReturned)
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatal("concurrent Close did not return after the sampler exited")
+		case <-peer.entered:
+		case <-ctx.Done():
+			t.Fatal("tip sampler never probed")
 		}
-	}
-	afterClose := peer.callCount()
-	time.Sleep(5 * 50 * time.Millisecond)
-	if got := peer.callCount(); got != afterClose {
-		t.Fatalf("probes ran after Close: %d -> %d", afterClose, got)
-	}
+		const closers = 8
+		closeDone := make(chan time.Time, closers)
+		for range closers {
+			go func() {
+				p.Close()
+				closeDone <- time.Now()
+			}()
+		}
+		var probeReturned time.Time
+		select {
+		case probeReturned = <-peer.returne:
+		case <-ctx.Done():
+			t.Fatal("in-flight probe never finished its bounded exit")
+		}
+		for range closers {
+			select {
+			case at := <-closeDone:
+				if at.Before(probeReturned) {
+					t.Fatalf("concurrent Close returned at %v, before the sampler probe finished at %v", at, probeReturned)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("concurrent Close did not return after the sampler exited")
+			}
+		}
+		afterClose := peer.callCount()
+		time.Sleep(5 * 50 * time.Millisecond)
+		synctest.Wait()
+		if got := peer.callCount(); got != afterClose {
+			t.Fatalf("probes ran after Close: %d -> %d", afterClose, got)
+		}
+	})
 }
 
 // Close waits for the pool-owned sampler: while one of its probes is still
 // finishing a bounded exit, Close must not return, and afterwards no probe
 // may run again.
 func TestCloseWaitsForInFlightSamplerProbe(t *testing.T) {
-	peer := &samplerPeer{entered: make(chan struct{}, 4), release: make(chan struct{}), returne: make(chan time.Time, 1), cleanup: 150 * time.Millisecond}
-	p := samplerPool(t, 50*time.Millisecond, peer)
-	t.Cleanup(func() { p.Close() })
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+	synctest.Test(t, func(t *testing.T) {
+		peer := &samplerPeer{entered: make(chan struct{}, 4), release: make(chan struct{}), returne: make(chan time.Time, 1), cleanup: 150 * time.Millisecond}
+		p := samplerPool(t, 50*time.Millisecond, peer)
+		defer p.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
 
-	warmSamplerPool(t, p, peer, ctx)
-	select {
-	case <-peer.entered:
-	case <-ctx.Done():
-		t.Fatal("tip sampler never probed")
-	}
-	closeDone := make(chan time.Time, 1)
-	go func() {
-		p.Close()
-		closeDone <- time.Now()
-	}()
-	var probeReturned time.Time
-	select {
-	case probeReturned = <-peer.returne:
-	case <-ctx.Done():
-		t.Fatal("in-flight probe never finished its bounded exit")
-	}
-	var closeReturned time.Time
-	select {
-	case closeReturned = <-closeDone:
-	case <-time.After(5 * time.Second):
-		t.Fatal("Close did not return after the sampler exited")
-	}
-	if closeReturned.Before(probeReturned) {
-		t.Fatalf("Close returned at %v, before the in-flight sampler probe finished at %v", closeReturned, probeReturned)
-	}
-	afterClose := peer.callCount()
-	time.Sleep(5 * 50 * time.Millisecond)
-	if got := peer.callCount(); got != afterClose {
-		t.Fatalf("probes ran after Close: %d -> %d", afterClose, got)
-	}
+		warmSamplerPool(t, p, peer, ctx)
+		select {
+		case <-peer.entered:
+		case <-ctx.Done():
+			t.Fatal("tip sampler never probed")
+		}
+		closeDone := make(chan time.Time, 1)
+		go func() {
+			p.Close()
+			closeDone <- time.Now()
+		}()
+		var probeReturned time.Time
+		select {
+		case probeReturned = <-peer.returne:
+		case <-ctx.Done():
+			t.Fatal("in-flight probe never finished its bounded exit")
+		}
+		var closeReturned time.Time
+		select {
+		case closeReturned = <-closeDone:
+		case <-time.After(5 * time.Second):
+			t.Fatal("Close did not return after the sampler exited")
+		}
+		if closeReturned.Before(probeReturned) {
+			t.Fatalf("Close returned at %v, before the in-flight sampler probe finished at %v", closeReturned, probeReturned)
+		}
+		afterClose := peer.callCount()
+		time.Sleep(5 * 50 * time.Millisecond)
+		synctest.Wait()
+		if got := peer.callCount(); got != afterClose {
+			t.Fatalf("probes ran after Close: %d -> %d", afterClose, got)
+		}
+	})
 }

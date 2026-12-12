@@ -218,3 +218,31 @@ func TestProcessingMemoryTypedPermitAndReservationSurviveClose(t *testing.T) {
 	}
 	assertMemoryIdle(t, c)
 }
+
+func TestProcessingMemoryReleasedReservationPanicsAtDeliveryAndAbortsCapture(t *testing.T) {
+	c, _ := memoryClient(t, 1, clientMemoryPolicy(1), nil)
+	ctx, capture := WithResult(t.Context())
+	var panicked any
+	func() {
+		defer func() {
+			panicked = recover()
+		}()
+		_, _, _ = executeOperation(c, ctx, runtime.CallEntryNativeRead, methods.MethodChainID, func(e *execution) (*big.Int, CallResult, error) {
+			value, result, err := readMemoryChainID(e)
+			if err != nil {
+				return nil, result, err
+			}
+			// Simulate corrupted/prematurely released root ownership before delivery.
+			e.reservation.Release()
+			return value, result, nil
+		})
+	}()
+	panicErr, ok := panicked.(error)
+	if !ok || !errors.Is(panicErr, ErrInvalidRequest) {
+		t.Fatalf("corrupted reservation did not fail fast with ownership panic: %v", panicked)
+	}
+	if _, published, err := capture.Result(); published || !errors.Is(err, ErrCaptureAborted) {
+		t.Fatalf("corrupted delivery published shallow copy instead of aborting capture: published=%v err=%v", published, err)
+	}
+	assertMemoryIdle(t, c)
+}

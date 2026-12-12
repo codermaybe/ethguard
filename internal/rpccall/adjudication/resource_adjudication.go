@@ -121,10 +121,7 @@ func resourceDecision(obs []rpc.SourceSummary, ranked []cluster, required int) r
 	decision := rpc.Decision{Adjudication: rankedAdjudication(len(obs), required, ranked)}
 	if len(ranked) > 0 {
 		decision.Representative = ranked[0].sources[0]
-		decision.Support = ranked[0].sources
-		for _, group := range ranked[1:] {
-			decision.Reject = append(decision.Reject, group.sources...)
-		}
+		decision.Support, decision.Reject = rankedSupportReject(ranked)
 	}
 	return decision
 }

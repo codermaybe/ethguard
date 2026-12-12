@@ -244,17 +244,14 @@ func verdictsFromSources(obs []rpc.SourceSummary, supported, dissented map[strin
 // empty cluster set — the shape a failed clustering reports — classifies
 // every source as unusable instead of panicking on the absent winner.
 func verdictsFromRanked(obs []rpc.SourceSummary, ranked []cluster, skipped []skippedAnswer) []SourceVerdict {
-	supported := make(map[string]struct{})
-	dissented := make(map[string]struct{})
-	if len(ranked) > 0 {
-		for _, source := range ranked[0].sources {
-			supported[source.ID] = struct{}{}
-		}
-		for _, cl := range ranked[1:] {
-			for _, source := range cl.sources {
-				dissented[source.ID] = struct{}{}
-			}
-		}
+	support, reject := rankedSupportReject(ranked)
+	supported := make(map[string]struct{}, len(support))
+	for _, source := range support {
+		supported[source.ID] = struct{}{}
+	}
+	dissented := make(map[string]struct{}, len(reject))
+	for _, source := range reject {
+		dissented[source.ID] = struct{}{}
 	}
 	return verdictsFromSources(obs, supported, dissented, skipped)
 }

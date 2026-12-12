@@ -110,11 +110,175 @@ func (s *requestInputScan) addItems(n uint64) error {
 	return nil
 }
 
+type requestValueKind uint8
+
+const (
+	requestValueUnsupported requestValueKind = iota
+	requestValueBigIntPtr
+	requestValueBigInt
+	requestValueRawMessage
+	requestValueJSONNumber
+	requestValuePointer
+	requestValueString
+	requestValueBool
+	requestValueNumber
+	requestValueByteSlice
+	requestValueSlice
+	requestValueArray
+	requestValueMap
+	requestValueStruct
+)
+
+type requestTypeFlags uint8
+
+const (
+	requestTypeNative requestTypeFlags = 1 << iota
+	requestTypeControlled
+	requestTypeJSONMarshaler
+	requestTypePtrJSONMarshaler
+	requestTypeTextMarshaler
+	requestTypePtrTextMarshaler
+	requestTypeZeroer
+	requestTypePtrZeroer
+)
+
+type requestTypeInfo struct {
+	kind  requestValueKind
+	flags requestTypeFlags
+}
+
+func (i requestTypeInfo) has(flag requestTypeFlags) bool {
+	return i.flags&flag != 0
+}
+
+func (i requestTypeInfo) isNative() bool     { return i.has(requestTypeNative) }
+func (i requestTypeInfo) isControlled() bool { return i.has(requestTypeControlled) }
+
+func (i requestTypeInfo) hasJSONMarshaler(canAddr bool) bool {
+	return i.has(requestTypeJSONMarshaler) || canAddr && i.has(requestTypePtrJSONMarshaler)
+}
+
+func (i requestTypeInfo) hasTextMarshaler(canAddr bool) bool {
+	return i.has(requestTypeTextMarshaler) || canAddr && i.has(requestTypePtrTextMarshaler)
+}
+
+func (i requestTypeInfo) hasMarshaler(canAddr bool) bool {
+	return i.hasJSONMarshaler(canAddr) || i.hasTextMarshaler(canAddr)
+}
+
+func (i requestTypeInfo) isOpaqueMarshaler(canAddr bool) bool {
+	return !i.isNative() && i.hasMarshaler(canAddr)
+}
+
+func (i requestTypeInfo) hasAnyZeroer() bool {
+	return i.has(requestTypeZeroer | requestTypePtrZeroer)
+}
+
+func (i requestTypeInfo) needsPreflight() bool {
+	if i.isControlled() {
+		return true
+	}
+	switch i.kind {
+	case requestValueRawMessage, requestValueByteSlice, requestValueSlice, requestValueArray, requestValueMap, requestValueStruct:
+		return true
+	default:
+		return false
+	}
+}
+
+var (
+	requestBigIntPtrType  = reflect.TypeOf((*big.Int)(nil))
+	requestBigIntType     = reflect.TypeOf(big.Int{})
+	requestRawMessageType = reflect.TypeOf(json.RawMessage{})
+	requestJSONNumberType = reflect.TypeOf(json.Number(""))
+)
+
 func nativeJSONType(t reflect.Type) bool {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 	return t.PkgPath() == "github.com/codermaybe/ethguard/ethapi"
+}
+
+// classifyRequestType inspects reflect.Type only and never invokes user
+// callbacks (MarshalJSON, MarshalText, IsZero).
+func classifyRequestType(t reflect.Type) requestTypeInfo {
+	var info requestTypeInfo
+	if nativeJSONType(t) {
+		info.flags |= requestTypeNative | requestTypeControlled
+	}
+	if t.Implements(requestMarshalerType) {
+		info.flags |= requestTypeJSONMarshaler
+	}
+	if t.Implements(requestTextType) {
+		info.flags |= requestTypeTextMarshaler
+	}
+	if t.Implements(requestZeroType) {
+		info.flags |= requestTypeZeroer
+	}
+	ptr := reflect.PointerTo(t)
+	if ptr.Implements(requestMarshalerType) {
+		info.flags |= requestTypePtrJSONMarshaler
+	}
+	if ptr.Implements(requestTextType) {
+		info.flags |= requestTypePtrTextMarshaler
+	}
+	if ptr.Implements(requestZeroType) {
+		info.flags |= requestTypePtrZeroer
+	}
+	switch t {
+	case requestBigIntPtrType:
+		info.kind = requestValueBigIntPtr
+		info.flags |= requestTypeControlled
+		return info
+	case requestBigIntType:
+		info.kind = requestValueBigInt
+		info.flags |= requestTypeControlled
+		return info
+	case requestRawMessageType:
+		info.kind = requestValueRawMessage
+		return info
+	case requestJSONNumberType:
+		info.kind = requestValueJSONNumber
+		return info
+	}
+	switch t.Kind() {
+	case reflect.Pointer:
+		info.kind = requestValuePointer
+	case reflect.String:
+		info.kind = requestValueString
+	case reflect.Bool:
+		info.kind = requestValueBool
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
+		reflect.Float32, reflect.Float64:
+		info.kind = requestValueNumber
+	case reflect.Slice:
+		if t.Elem().Kind() == reflect.Uint8 {
+			info.kind = requestValueByteSlice
+		} else {
+			info.kind = requestValueSlice
+		}
+	case reflect.Array:
+		info.kind = requestValueArray
+	case reflect.Map:
+		info.kind = requestValueMap
+	case reflect.Struct:
+		info.kind = requestValueStruct
+	}
+	return info
+}
+
+func requestStructFieldRule(field reflect.StructField, maxTagBytes int64, includeOmittedNative bool) (tag requestJSONTag, skip bool, err error) {
+	jsonTag := field.Tag.Get("json")
+	if int64(len(jsonTag)) > maxTagBytes {
+		return requestJSONTag{}, false, requestLimitError()
+	}
+	options := requestFieldTag(jsonTag)
+	if options.omit && !includeOmittedNative {
+		return options, true, nil
+	}
+	return options, false, nil
 }
 
 func (s *requestInputScan) visit(v reflect.Value, depth int) error {
@@ -133,150 +297,177 @@ func (s *requestInputScan) visit(v reflect.Value, depth int) error {
 	if err := s.addItems(1); err != nil {
 		return err
 	}
-	if !v.IsValid() {
+	if !v.IsValid() || (v.Kind() == reflect.Pointer && v.IsNil()) {
 		return s.addBytes(4)
 	}
-	if v.Kind() == reflect.Pointer && v.IsNil() {
-		return s.addBytes(4)
-	}
-	if v.CanInterface() && v.Type() == reflect.TypeOf((*big.Int)(nil)) {
-		n := v.Interface().(*big.Int)
-		return s.addBytes(uint64(n.BitLen()) + 8)
-	}
-	if v.CanInterface() && v.Type() == reflect.TypeOf(big.Int{}) {
-		n := v.Interface().(big.Int)
-		return s.addBytes(uint64(n.BitLen()) + 8)
-	}
-	if v.CanInterface() && v.Type() == reflect.TypeOf(json.RawMessage{}) {
-		raw := v.Interface().(json.RawMessage)
-		if err := checkRawRequest(raw, s.limits, depth); err != nil {
-			return err
+	info := classifyRequestType(v.Type())
+	switch info.kind {
+	case requestValueBigIntPtr:
+		if v.CanInterface() {
+			n := v.Interface().(*big.Int)
+			return s.addBytes(uint64(n.BitLen()) + 8)
 		}
-		size, ok := requestRawSize(raw, uint64(s.limits.MaxBytes)-s.facts.InputBytes)
-		if !ok {
-			return requestLimitError()
+	case requestValueBigInt:
+		if v.CanInterface() {
+			n := v.Interface().(big.Int)
+			return s.addBytes(uint64(n.BitLen()) + 8)
 		}
-		return s.addBytes(size)
+	case requestValueRawMessage:
+		if v.CanInterface() {
+			return s.visitRawMessage(v.Interface().(json.RawMessage), depth)
+		}
 	}
-	if !nativeJSONType(v.Type()) && (v.Type().Implements(requestMarshalerType) || v.Type().Implements(requestTextType) || v.CanAddr() && (v.Addr().Type().Implements(requestMarshalerType) || v.Addr().Type().Implements(requestTextType))) {
+	if info.isOpaqueMarshaler(v.CanAddr()) {
 		s.facts.Opaque = true
 		return nil
 	}
-	if v.Type().Implements(requestZeroType) || reflect.PointerTo(v.Type()).Implements(requestZeroType) {
+	if info.hasAnyZeroer() {
 		s.facts.Opaque = true
 	}
-	switch v.Kind() {
-	case reflect.Pointer:
+	switch info.kind {
+	case requestValuePointer:
 		return s.visit(v.Elem(), depth+1)
-	case reflect.String:
-		size, ok := requestStringSize(v.String(), uint64(s.limits.MaxBytes)-s.facts.InputBytes)
-		if !ok {
-			return requestLimitError()
-		}
-		return s.addBytes(size)
-	case reflect.Bool:
+	case requestValueString, requestValueJSONNumber:
+		return s.visitString(v.String())
+	case requestValueBool:
 		return s.addBytes(5)
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr, reflect.Float32, reflect.Float64:
+	case requestValueNumber:
 		return s.addBytes(32)
-	case reflect.Array, reflect.Slice:
-		if v.Kind() == reflect.Slice && v.IsNil() {
-			return s.addBytes(4)
-		}
-		if v.Kind() == reflect.Slice && v.Type().Elem().Kind() == reflect.Uint8 {
-			if uint64(v.Len()) > uint64(s.limits.MaxBytes) {
-				return requestLimitError()
-			}
-			return s.addBytes((uint64(v.Len())+2)/3*4 + 2)
-		}
-		if uint64(v.Len()) > s.limits.MaxItems-s.facts.Items {
-			return requestLimitError()
-		}
-		if err := s.addBytes(2 + uint64(v.Len())); err != nil {
-			return err
-		}
-		for i := 0; i < v.Len(); i++ {
-			if err := s.visit(v.Index(i), depth+1); err != nil {
-				return err
-			}
-		}
-	case reflect.Map:
-		if !requestMapKeySupported(v.Type().Key()) {
-			return fmt.Errorf("unsupported JSON map key: %w", rpc.ErrInvalidRequest)
-		}
+	case requestValueByteSlice:
 		if v.IsNil() {
 			return s.addBytes(4)
 		}
-		if v.Len() > 0 && (v.Type().Key().Size() > uintptr(s.limits.MaxBytes) || v.Type().Elem().Size() > uintptr(s.limits.MaxBytes)) {
+		if uint64(v.Len()) > uint64(s.limits.MaxBytes) {
 			return requestLimitError()
 		}
-		if uint64(v.Len()) > s.limits.MaxItems-s.facts.Items {
-			return requestLimitError()
-		}
-		if err := s.addBytes(2 + uint64(v.Len())*2); err != nil {
-			return err
-		}
-		it := v.MapRange()
-		for it.Next() {
-			if err := s.visit(it.Key(), depth+1); err != nil {
-				return err
-			}
-			if err := s.visit(it.Value(), depth+1); err != nil {
-				return err
-			}
-		}
-	case reflect.Struct:
-		if err := s.addBytes(2); err != nil {
-			return err
-		}
-		native := nativeJSONType(v.Type())
-		for i := 0; i < v.NumField(); i++ {
-			field := v.Type().Field(i)
-			if field.PkgPath != "" {
-				continue
-			}
-			jsonTag := field.Tag.Get("json")
-			if int64(len(jsonTag)) > s.limits.MaxBytes {
-				return requestLimitError()
-			}
-			options := requestFieldTag(jsonTag)
-			if options.omit && !native {
-				continue
-			}
-			tag := options.name
-			if tag == "" || options.omit {
-				tag = field.Name
-			}
-			size, ok := requestStringSize(tag, uint64(s.limits.MaxBytes)-s.facts.InputBytes)
-			if !ok {
-				return requestLimitError()
-			}
-			if err := s.addBytes(size + 2); err != nil {
-				return err
-			}
-			if options.quoted {
-				if err := s.addBytes(8); err != nil {
-					return err
-				}
-				value := v.Field(i)
-				for value.Kind() == reflect.Pointer && !value.IsNil() {
-					value = value.Elem()
-				}
-				if value.Kind() == reflect.String {
-					if uint64(value.Len()) > uint64(s.limits.MaxBytes)/12 {
-						return requestLimitError()
-					}
-					if err := s.addBytes(uint64(value.Len()) * 12); err != nil {
-						return err
-					}
-				}
-			}
-			if err := s.visit(v.Field(i), depth+1); err != nil {
-				return err
-			}
-		}
+		return s.addBytes((uint64(v.Len())+2)/3*4 + 2)
+	case requestValueSlice, requestValueArray, requestValueRawMessage:
+		return s.visitSequence(v, info.kind == requestValueSlice || info.kind == requestValueRawMessage, depth)
+	case requestValueMap:
+		return s.visitMap(v, depth)
+	case requestValueStruct, requestValueBigInt:
+		return s.visitStruct(v, info.isNative(), depth)
+	case requestValueBigIntPtr:
+		return s.visit(v.Elem(), depth+1)
 	default:
 		// Opaque custom values are interpreted exactly once by their marshaler.
 		return fmt.Errorf("request contains unsupported JSON value: %w", rpc.ErrInvalidRequest)
+	}
+}
+
+func (s *requestInputScan) visitString(value string) error {
+	size, ok := requestStringSize(value, uint64(s.limits.MaxBytes)-s.facts.InputBytes)
+	if !ok {
+		return requestLimitError()
+	}
+	return s.addBytes(size)
+}
+
+func (s *requestInputScan) visitRawMessage(raw json.RawMessage, depth int) error {
+	if err := checkRawRequest(raw, s.limits, depth); err != nil {
+		return err
+	}
+	size, ok := requestRawSize(raw, uint64(s.limits.MaxBytes)-s.facts.InputBytes)
+	if !ok {
+		return requestLimitError()
+	}
+	return s.addBytes(size)
+}
+
+func (s *requestInputScan) visitSequence(v reflect.Value, isSlice bool, depth int) error {
+	if isSlice && v.IsNil() {
+		return s.addBytes(4)
+	}
+	if uint64(v.Len()) > s.limits.MaxItems-s.facts.Items {
+		return requestLimitError()
+	}
+	if err := s.addBytes(2 + uint64(v.Len())); err != nil {
+		return err
+	}
+	for i := range v.Len() {
+		if err := s.visit(v.Index(i), depth+1); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *requestInputScan) visitMap(v reflect.Value, depth int) error {
+	if !requestMapKeySupported(v.Type().Key()) {
+		return fmt.Errorf("unsupported JSON map key: %w", rpc.ErrInvalidRequest)
+	}
+	if v.IsNil() {
+		return s.addBytes(4)
+	}
+	if v.Len() > 0 && (v.Type().Key().Size() > uintptr(s.limits.MaxBytes) || v.Type().Elem().Size() > uintptr(s.limits.MaxBytes)) {
+		return requestLimitError()
+	}
+	if uint64(v.Len()) > s.limits.MaxItems-s.facts.Items {
+		return requestLimitError()
+	}
+	if err := s.addBytes(2 + uint64(v.Len())*2); err != nil {
+		return err
+	}
+	it := v.MapRange()
+	for it.Next() {
+		if err := s.visit(it.Key(), depth+1); err != nil {
+			return err
+		}
+		if err := s.visit(it.Value(), depth+1); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *requestInputScan) visitStruct(v reflect.Value, native bool, depth int) error {
+	if err := s.addBytes(2); err != nil {
+		return err
+	}
+	typ := v.Type()
+	for i := range v.NumField() {
+		field := typ.Field(i)
+		if field.PkgPath != "" {
+			continue
+		}
+		options, skip, err := requestStructFieldRule(field, s.limits.MaxBytes, native)
+		if err != nil {
+			return err
+		}
+		if skip {
+			continue
+		}
+		tag := options.name
+		if tag == "" || options.omit {
+			tag = field.Name
+		}
+		size, ok := requestStringSize(tag, uint64(s.limits.MaxBytes)-s.facts.InputBytes)
+		if !ok {
+			return requestLimitError()
+		}
+		if err := s.addBytes(size + 2); err != nil {
+			return err
+		}
+		if options.quoted {
+			if err := s.addBytes(8); err != nil {
+				return err
+			}
+			value := v.Field(i)
+			for value.Kind() == reflect.Pointer && !value.IsNil() {
+				value = value.Elem()
+			}
+			if value.Kind() == reflect.String {
+				if uint64(value.Len()) > uint64(s.limits.MaxBytes)/12 {
+					return requestLimitError()
+				}
+				if err := s.addBytes(uint64(value.Len()) * 12); err != nil {
+					return err
+				}
+			}
+		}
+		if err := s.visit(v.Field(i), depth+1); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -407,10 +598,6 @@ func requestValidTag(tag string) bool {
 		}
 	}
 	return true
-}
-
-func controlledRequestMarshaler(t reflect.Type) bool {
-	return nativeJSONType(t) || t == reflect.TypeOf(big.Int{}) || t == reflect.TypeOf((*big.Int)(nil))
 }
 
 func requestMapKeySupported(t reflect.Type) bool {

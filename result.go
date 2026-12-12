@@ -103,7 +103,7 @@ type BinaryTransaction = client.BinaryTransaction
 //	ErrNoValidResponse    sources answered but no response survived
 //	                      normalization
 //	ErrMalformedResponse  a resolved value cannot be shaped at a typed
-//	                      typed boundary, anchor head)
+//	                      boundary (typed object, anchor head)
 //	ErrInvalidRequest     the request cannot be prepared at all (pending on
 //	                      incomparable methods, contradictory anchors)
 //	ErrCaptureReused      a ResultCapture handle entered a second independent

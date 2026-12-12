@@ -34,6 +34,18 @@ func BeginProcessing(ctx context.Context, gate ProcessingGate) (*ProcessingScope
 	}
 	return scope, nil
 }
+
+// BeginDeliveryProcessing starts a processing scope for bounded, network-free
+// fact delivery that must survive caller cancellation. When gate is nil it
+// returns a nil scope (ordinary mode). A ProcessingGate that rejects a
+// non-cancelable context violates the delivery ownership invariant and panics.
+func BeginDeliveryProcessing(ctx context.Context, gate ProcessingGate) *ProcessingScope {
+	scope, err := BeginProcessing(context.WithoutCancel(ctx), gate)
+	if err != nil {
+		panic(err)
+	}
+	return scope
+}
 func (s *ProcessingScope) Suspend() {
 	if s == nil {
 		return
@@ -94,4 +106,13 @@ func (s *ProcessingScope) Outside(callback func() error) error {
 		return resumeErr
 	}
 	return err
+}
+
+// MustOutside runs callback outside the processing permit and re-enters on an
+// uncancelable delivery scope. Any re-entry error indicates a violated
+// delivery-scope invariant and panics.
+func (s *ProcessingScope) MustOutside(callback func()) {
+	if err := s.Outside(func() error { callback(); return nil }); err != nil {
+		panic(err)
+	}
 }

@@ -131,10 +131,8 @@ func resolveLocal(normalize func(json.RawMessage) (string, error), policy Resolv
 			}
 			return completeOutcome(obs, decision, verdicts, fmt.Errorf("local encode: %w", err))
 		}
-		v.Kind, v.Method = rpc.VerdictSupported, rpc.Interpretation{State: rpc.InterpretationValidated}
-		decision.Status, decision.Value, decision.Support = rpc.Selected, value, []rpc.SourceRef{item.Source}
-		decision.Adjudication.Reason = rpc.ReasonAccepted
-		decision.Adjudication.Candidates = []rpc.CandidateGroup{{Sources: decision.Support}}
+		decision.Value = value
+		selectSingleSource(&decision, v, item.Source, rpc.Selected)
 		if pending {
 			decision.Provenance = append(json.RawMessage(nil), item.Evidence...)
 		}
@@ -176,15 +174,11 @@ func (ForwardResolver) Resolve(obs []rpc.Observation) (Outcome, error) {
 			unavailableVerdict(&verdicts[i], item.Response)
 			continue
 		}
-		verdicts[i].Kind, verdicts[i].Method = rpc.VerdictSupported, rpc.Interpretation{State: rpc.InterpretationValidated}
-		decision.Support = []rpc.SourceRef{item.Source}
-		decision.Status = rpc.Forwarded
-		decision.Adjudication.Reason = rpc.ReasonAccepted
-		decision.Adjudication.Candidates = []rpc.CandidateGroup{{Sources: decision.Support}}
+		selectSingleSource(&decision, &verdicts[i], item.Source, rpc.Forwarded)
 		if item.Response.Answer.Kind == rpc.AnswerProtocolError {
 			return completeOutcome(obs, decision, verdicts, item.Response.Answer.Cause)
 		}
-		decision.Status, decision.Value = rpc.Forwarded, item.Response.Answer.Result
+		decision.Value = item.Response.Answer.Result
 		return completeOutcome(obs, decision, verdicts, nil)
 	}
 	return completeOutcome(obs, decision, verdicts, fmt.Errorf("forward: no source responded: %w", rpc.ErrNoValidResponse))

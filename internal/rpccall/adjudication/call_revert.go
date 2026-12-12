@@ -836,13 +836,13 @@ func resolveLocalCall(c Corroboration, items []CallObservation, pending, forward
 			continue
 		}
 		result := item.Result
-		verdicts[i].Kind, verdicts[i].Method = rpc.VerdictSupported, rpc.Interpretation{State: rpc.InterpretationValidated}
-		decision.Status, decision.Support = rpc.Selected, []rpc.SourceRef{item.Source.Source}
+		status := rpc.Selected
 		if forwarded {
-			decision.Status, decision.Representative = rpc.Forwarded, item.Source.Source
+			status = rpc.Forwarded
+			decision.Representative = item.Source.Source
 		}
-		decision.Adjudication.Required, decision.Adjudication.Reason = 1, rpc.ReasonAccepted
-		decision.Adjudication.Candidates = []rpc.CandidateGroup{{Sources: decision.Support}}
+		decision.Adjudication.Required = 1
+		selectSingleSource(&decision, &verdicts[i], item.Source.Source, status)
 		if forwarded {
 			decision.Dimensions = callExecutionDimensions(decision, []callAnswer{{source: item.Source.Source, CallResult: *result}})
 		}

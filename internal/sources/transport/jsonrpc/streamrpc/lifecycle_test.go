@@ -7,6 +7,7 @@ import (
 	"net"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/sources/transport"
@@ -25,7 +26,7 @@ func awaitLifecycleSignal(t *testing.T, signal <-chan struct{}) {
 	t.Helper()
 	select {
 	case <-signal:
-	case <-time.After(3 * time.Second):
+	case <-t.Context().Done():
 		t.Fatal("lifecycle event did not complete")
 	}
 }
@@ -35,7 +36,7 @@ func lifecycleResult(t *testing.T, result <-chan error) error {
 	select {
 	case err := <-result:
 		return err
-	case <-time.After(3 * time.Second):
+	case <-t.Context().Done():
 		t.Fatal("pending call did not finish")
 		return nil
 	}
@@ -82,46 +83,41 @@ func TestCancellationClearsPendingAndKeepsTheConnection(t *testing.T) {
 }
 
 func TestCancellationWaitingForWriterDoesNotSendOrAbort(t *testing.T) {
-	peerURL := newScriptedPeer(t, func(peer *scriptedPeer) {
-		request := <-peer.requests
-		if method := requestMethod(request); method != "eth_followup" {
-			t.Errorf("canceled writer emitted %q", method)
-		}
-		peer.respond(request, `"ok"`)
-	})
-	tr := dialTestTransport(t, peerURL, 0)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	// The write lock is the capacity-1 channel semaphore now; holding it
-	// from the test goroutine parks the queued call on the lock exactly as
-	// the old mutex did.
-	releaseWriter := tr.conn.(*scriptedConn).holdWriter()
-	result := make(chan error, 1)
-	go func() { var value string; result <- tr.Call(ctx, "eth_queued").Decode(&value) }()
-	// The pending entry is installed before waiting on the single-writer lock.
-	deadline := time.NewTimer(3 * time.Second)
-	ticker := time.NewTicker(time.Millisecond)
-	defer deadline.Stop()
-	defer ticker.Stop()
-	for tr.pendingCount() != 1 {
-		select {
-		case <-ticker.C:
-		case <-deadline.C:
+	synctest.Test(t, func(t *testing.T) {
+		peerURL := newScriptedPeer(t, func(peer *scriptedPeer) {
+			request := <-peer.requests
+			if method := requestMethod(request); method != "eth_followup" {
+				t.Errorf("canceled writer emitted %q", method)
+			}
+			peer.respond(request, `"ok"`)
+		})
+		tr := dialTestTransport(t, peerURL, 0)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		// The write lock is the capacity-1 channel semaphore now; holding it
+		// from the test goroutine parks the queued call on the lock exactly as
+		// the old mutex did.
+		releaseWriter := tr.conn.(*scriptedConn).holdWriter()
+		result := make(chan error, 1)
+		go func() { var value string; result <- tr.Call(ctx, "eth_queued").Decode(&value) }()
+		// The pending entry is installed before waiting on the single-writer lock.
+		synctest.Wait()
+		if tr.pendingCount() != 1 {
 			releaseWriter()
 			t.Fatal("writer did not enter pending table")
 		}
-	}
-	cancel()
-	releaseWriter()
-	if err := lifecycleResult(t, result); !errors.Is(err, context.Canceled) {
-		t.Fatalf("queued cancel: %v", err)
-	}
-	followCtx, followCancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer followCancel()
-	var value string
-	if err := tr.Call(followCtx, "eth_followup").Decode(&value); err != nil || value != "ok" {
-		t.Fatalf("healthy socket poisoned: %q %v", value, err)
-	}
+		cancel()
+		releaseWriter()
+		if err := lifecycleResult(t, result); !errors.Is(err, context.Canceled) {
+			t.Fatalf("queued cancel: %v", err)
+		}
+		followCtx, followCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer followCancel()
+		var value string
+		if err := tr.Call(followCtx, "eth_followup").Decode(&value); err != nil || value != "ok" {
+			t.Fatalf("healthy socket poisoned: %q %v", value, err)
+		}
+	})
 }
 
 func TestReadFailureAbortsEveryPendingCall(t *testing.T) {
@@ -185,11 +181,7 @@ func TestAbortOwnsFailureWhileSocketCloseIsBlocked(t *testing.T) {
 		tr.abort(tr.classifyReadError(net.ErrClosed))
 		close(secondDone)
 	}()
-	select {
-	case <-secondDone:
-	case <-time.After(3 * time.Second):
-		t.Fatal("secondary abort joined the in-progress failure fan-out")
-	}
+	awaitLifecycleSignal(t, secondDone)
 	release()
 	awaitLifecycleSignal(t, firstDone)
 	for name, cause := range map[string]error{"pending": (<-pending).err, "subscription": lifecycleResult(t, stream.Err())} {

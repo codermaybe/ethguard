@@ -348,12 +348,7 @@ func (e *execution) prepareDelivery(result CallResult) preparedDelivery {
 }
 
 func (e *execution) prepareDeliveryFor(result CallResult, audit bool) preparedDelivery {
-	release, err := e.reservation.AcquireProcessing(context.WithoutCancel(e.ctx))
-	if err != nil {
-		// A root cannot legitimately lose its reservation before done. Treat a
-		// violated owner invariant as an abnormal exit, never a shallow publish.
-		panic(err)
-	}
+	release := e.reservation.MustAcquireDeliveryProcessing(e.ctx)
 	defer release()
 	if e.sourceCapture != nil {
 		snapshot := e.sourceCapture.Snapshot()

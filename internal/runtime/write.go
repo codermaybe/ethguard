@@ -77,14 +77,7 @@ func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte, reservation *Call
 	// Sending has finished and joined every producer. Cancellation cannot erase
 	// formed propagation facts; only this bounded, network-free phase ignores
 	// cancellation while borrowing D from the original live A.
-	processingCtx := ctx
-	if reservation != nil {
-		processingCtx = context.WithoutCancel(ctx)
-	}
-	scope, err = adjudication.BeginProcessing(processingCtx, r.processing)
-	if err != nil {
-		panic(err) // a live broadcast must retain its fact-delivery ownership
-	}
+	scope = adjudication.BeginDeliveryProcessing(ctx, r.processing)
 	defer scope.Close()
 	answers := make([]rpc.SourceAnswer, 0, len(emissions))
 	var faults []error
@@ -102,15 +95,12 @@ func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte, reservation *Call
 		source := emission.Src.Ref()
 		if sourceCapture != nil {
 			errText := ""
-			if err := scope.Outside(func() error {
+			scope.MustOutside(func() {
 				// Err itself may consult arbitrary error hooks.
 				if cause := emission.Response.Err(); cause != nil {
 					errText = cause.Error()
 				}
-				return nil
-			}); err != nil {
-				panic(err)
-			}
+			})
 			if reservation != nil {
 				errText = boundedWriteEvidenceText(errText)
 			}
@@ -129,9 +119,7 @@ func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte, reservation *Call
 	}
 	if sourceCapture != nil && collectErr != nil {
 		var errText string
-		if err := scope.Outside(func() error { errText = collectErr.Error(); return nil }); err != nil {
-			panic(err)
-		}
+		scope.MustOutside(func() { errText = collectErr.Error() })
 		if reservation != nil {
 			errText = boundedWriteEvidenceText(errText)
 		}
@@ -323,19 +311,13 @@ func (r *Runtime) pollReceiptRoundObserved(ctx context.Context, hash ethapi.Hash
 }
 
 func retainReceiptAttempt(ctx context.Context, owner *CallReservation, wait *ReceiptWait, sequence uint64, decision *rpc.Decision, err error) {
-	release, processingErr := owner.AcquireProcessing(context.WithoutCancel(ctx))
-	if processingErr != nil {
-		panic(processingErr) // live round/root ownership must survive cancellation
-	}
+	release := owner.MustAcquireDeliveryProcessing(ctx)
 	defer release()
 	setReceiptAttempt(wait, sequence, decision, err)
 }
 
 func retainReceiptRejection(ctx context.Context, owner *CallReservation, wait *ReceiptWait, sequence uint64, decision rpc.Decision, err error) {
-	release, processingErr := owner.AcquireProcessing(context.WithoutCancel(ctx))
-	if processingErr != nil {
-		panic(processingErr)
-	}
+	release := owner.MustAcquireDeliveryProcessing(ctx)
 	defer release()
 	retained := decision
 	setReceiptAttempt(wait, sequence, &retained, err)

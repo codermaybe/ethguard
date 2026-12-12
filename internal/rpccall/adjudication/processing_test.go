@@ -84,6 +84,69 @@ func TestProcessingScopeOutsideErrorCancellationAndPanic(t *testing.T) {
 	}
 }
 
+type processingErrorGate struct{ err error }
+
+func (g processingErrorGate) Acquire(context.Context) (func(), error) { return nil, g.err }
+
+func TestBeginDeliveryProcessingAndMustOutside(t *testing.T) {
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	// Ordinary mode (nil gate) returns nil scope and MustOutside still runs callback.
+	var ordinaryRan bool
+	ordinary := BeginDeliveryProcessing(canceled, nil)
+	if ordinary != nil {
+		t.Fatal("nil gate returned non-nil delivery scope")
+	}
+	ordinary.MustOutside(func() { ordinaryRan = true })
+	if !ordinaryRan {
+		t.Fatal("nil delivery scope skipped MustOutside callback")
+	}
+
+	// Controlled gate ignores caller cancellation for both begin and MustOutside re-entry.
+	gate := make(processingTestGate, 1)
+	scope := BeginDeliveryProcessing(canceled, gate)
+	if len(gate) != 1 {
+		t.Fatal("delivery scope did not acquire permit")
+	}
+	var outsideRan bool
+	scope.MustOutside(func() {
+		outsideRan = true
+		if len(gate) != 0 {
+			t.Error("MustOutside held permit during callback")
+		}
+	})
+	if !outsideRan || len(gate) != 1 {
+		t.Fatal("MustOutside did not run callback and re-acquire permit")
+	}
+	scope.Close()
+	if len(gate) != 0 {
+		t.Fatal("Close leaked delivery permit")
+	}
+
+	// A gate that rejects a non-cancelable context panics at BeginDeliveryProcessing.
+	sentinel := errors.New("corrupted gate")
+	func() {
+		defer func() {
+			got, ok := recover().(error)
+			if !ok || !errors.Is(got, sentinel) {
+				t.Fatalf("BeginDeliveryProcessing panic: got=%v want=%v", got, sentinel)
+			}
+		}()
+		_ = BeginDeliveryProcessing(t.Context(), processingErrorGate{err: sentinel})
+	}()
+
+	// MustOutside panics on a closed scope instead of silently continuing without permit.
+	func() {
+		defer func() {
+			got, ok := recover().(error)
+			if !ok || !errors.Is(got, rpc.ErrInvalidOutcome) {
+				t.Fatalf("MustOutside closed scope panic: got=%v", got)
+			}
+		}()
+		scope.MustOutside(func() {})
+	}()
+}
+
 type processingJSONCallback func() ([]byte, error)
 
 func (f processingJSONCallback) MarshalJSON() ([]byte, error) { return f() }

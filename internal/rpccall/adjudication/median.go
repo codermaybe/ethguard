@@ -166,18 +166,7 @@ func (f medianFunc) resolveSamples(obs []rpc.SourceSummary, samples []medianSamp
 		decision.Adjudication.Candidates = append(decision.Adjudication.Candidates, rpc.CandidateGroup{Sources: groups[key]})
 	}
 	decision.Adjudication.Reason = rpc.ReasonAccepted
-	for i := range verdicts {
-		for _, source := range decision.Support {
-			if source.ID == verdicts[i].Source.ID {
-				verdicts[i].Kind, verdicts[i].Method = rpc.VerdictSupported, rpc.Interpretation{State: rpc.InterpretationValidated}
-			}
-		}
-		for _, source := range decision.Reject {
-			if source.ID == verdicts[i].Source.ID {
-				verdicts[i].Kind, verdicts[i].Method = rpc.VerdictDissented, rpc.Interpretation{State: rpc.InterpretationValidated}
-			}
-		}
-	}
+	applyCandidateVerdicts(verdicts, decision.Support, decision.Reject)
 	// Check the known median cluster's encoding before resource stability,
 	// without copying any candidate body into a prospective delivery.
 	var canonical []json.RawMessage

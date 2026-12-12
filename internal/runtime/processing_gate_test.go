@@ -176,3 +176,57 @@ func TestProcessingGateReservationCancellationAfterGrant(t *testing.T) {
 		t.Fatal("canceled grant leaked D or refunded the live root")
 	}
 }
+
+func TestMustAcquireDeliveryProcessing(t *testing.T) {
+	p := callMemoryTestPolicy(1)
+	r := callMemoryRuntime(t, 1, &p)
+	gate := r.processing.(*processingGate)
+
+	// Ordinary (nil) reservation succeeds even on a canceled context.
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	var ordinary *CallReservation
+	ordinary.MustAcquireDeliveryProcessing(canceled)()
+
+	// Live reservation ignores caller cancellation for bounded delivery.
+	res, _, err := r.BeginCall(t.Context(), CallEntryNativeRead, methods.MethodChainID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := res.MustAcquireDeliveryProcessing(canceled)
+	if len(gate.slots) != 1 {
+		t.Fatal("delivery acquisition did not borrow processing slot")
+	}
+	release()
+	if len(gate.slots) != 0 {
+		t.Fatal("delivery release leaked processing slot")
+	}
+
+	// Released reservation fails fast with errCallReservation panic.
+	res.Release()
+	func() {
+		defer func() {
+			got, ok := recover().(error)
+			if !ok || !errors.Is(got, errCallReservation) {
+				t.Fatalf("released reservation panic: got=%v want=%v", got, errCallReservation)
+			}
+		}()
+		_ = res.MustAcquireDeliveryProcessing(t.Context())
+	}()
+
+	// Corrupted/foreign reservations also fail fast with errCallReservation panic.
+	for _, invalid := range []*CallReservation{{}, {owner: r}, {owner: r, lease: &memoryLease{budget: &memoryBudget{}}}} {
+		func() {
+			defer func() {
+				got, ok := recover().(error)
+				if !ok || !errors.Is(got, errCallReservation) {
+					t.Fatalf("invalid reservation panic: got=%v want=%v", got, errCallReservation)
+				}
+			}()
+			_ = invalid.MustAcquireDeliveryProcessing(t.Context())
+		}()
+	}
+	if len(gate.slots) != 0 {
+		t.Fatal("panic paths leaked processing permits")
+	}
+}

@@ -3,8 +3,8 @@ package runtime
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
-	"time"
 
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/rpc"
@@ -124,16 +124,20 @@ func TestReferenceRoundAttemptsOneRequestPerMember(t *testing.T) {
 // canceled context fails both rounds with context.Canceled, and the fleet
 // sees no second attempt after the cancellation.
 func TestReferenceRoundHonorsCancellation(t *testing.T) {
+	entered := make(chan struct{}, 3)
 	release := make(chan struct{})
 	nodes, p := phaseMappingFleet(t, func(i int, node *rpctest.Node) {
 		node.Handle("eth_getBlockByNumber", func(call rpctest.Call) (any, error) {
+			entered <- struct{}{}
 			<-release
 			return map[string]any{"number": "0x64", "hash": "0xabc"}, nil
 		})
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
-		time.Sleep(50 * time.Millisecond)
+		for range len(nodes) {
+			<-entered
+		}
 		cancel()
 	}()
 	aggregate, _ := traceAggregator(t, p)
@@ -160,12 +164,15 @@ func TestReferenceRoundHonorsCancellation(t *testing.T) {
 func TestReferenceRoundSourceIdentityIsFrozenBasis(t *testing.T) {
 	head, _ := equivHeader(t, 100, "0x1")
 	other, _ := equivHeader(t, 100, "0x2")
+	dissenterServed := make(chan struct{})
+	var markDissenter sync.Once
 	_, p := phaseMappingFleet(t, func(i int, node *rpctest.Node) {
 		node.Handle("eth_getBlockByNumber", func(rpctest.Call) (any, error) {
 			if i == 2 {
+				markDissenter.Do(func() { close(dissenterServed) })
 				return other, nil
 			}
-			time.Sleep(20 * time.Millisecond)
+			<-dissenterServed
 			return head, nil
 		})
 		node.Return("eth_getBalance", "0x64")

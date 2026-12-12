@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/runtime"
@@ -165,85 +166,89 @@ func TestSamplePreservesProtocolDataAndCollectionErrors(t *testing.T) {
 func TestSampleLifecycleAndTimeout(t *testing.T) {
 	for _, mode := range []string{"owner close", "caller cancellation", "caller deadline", "collection deadline", "closed", "canceled before dispatch"} {
 		t.Run(mode, func(t *testing.T) {
-			started := make(chan struct{}, 1)
-			timeout := time.Second
-			if mode == "collection deadline" {
-				timeout = 25 * time.Millisecond
-			}
-			c := sampleClient(t, timeout, func(ctx context.Context, _ string, _ ...any) rpc.Response {
-				started <- struct{}{}
-				<-ctx.Done()
-				return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: ctx.Err()}}
-			})
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			if mode == "caller deadline" {
-				var stop context.CancelFunc
-				ctx, stop = context.WithTimeout(ctx, 10*time.Millisecond)
-				defer stop()
-			}
-			if mode == "closed" {
-				c.Close()
-			}
-			if mode == "canceled before dispatch" {
-				cancel()
-			}
-			done := make(chan error, 1)
-			go func() { _, err := c.Sample(ctx, "debug_block"); done <- err }()
-			if mode == "owner close" || mode == "caller cancellation" {
-				<-started
-				if mode == "owner close" {
+			synctest.Test(t, func(t *testing.T) {
+				started := make(chan struct{}, 1)
+				timeout := time.Second
+				if mode == "collection deadline" {
+					timeout = 25 * time.Millisecond
+				}
+				c := sampleClient(t, timeout, func(ctx context.Context, _ string, _ ...any) rpc.Response {
+					started <- struct{}{}
+					<-ctx.Done()
+					return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: ctx.Err()}}
+				})
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				if mode == "caller deadline" {
+					var stop context.CancelFunc
+					ctx, stop = context.WithTimeout(ctx, 10*time.Millisecond)
+					defer stop()
+				}
+				if mode == "closed" {
 					c.Close()
-				} else {
+				}
+				if mode == "canceled before dispatch" {
 					cancel()
 				}
-			}
-			var err error
-			select {
-			case err = <-done:
-			case <-time.After(time.Second):
-				t.Fatal("sample did not converge")
-			}
-			switch mode {
-			case "closed", "owner close":
-				if !errors.Is(err, ErrPoolClosed) {
-					t.Fatalf("close error=%v", err)
+				done := make(chan error, 1)
+				go func() { _, err := c.Sample(ctx, "debug_block"); done <- err }()
+				if mode == "owner close" || mode == "caller cancellation" {
+					<-started
+					if mode == "owner close" {
+						c.Close()
+					} else {
+						cancel()
+					}
 				}
-			case "caller cancellation", "canceled before dispatch":
-				if !errors.Is(err, context.Canceled) || errors.Is(err, ErrPoolClosed) {
-					t.Fatalf("caller cancellation=%v", err)
-				}
-			default:
-				if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrPoolClosed) {
-					t.Fatalf("deadline=%v", err)
-				}
-			}
-			if mode == "closed" || mode == "canceled before dispatch" {
+				var err error
 				select {
-				case <-started:
-					t.Fatal("rejected sample reached source")
-				default:
+				case err = <-done:
+				case <-time.After(time.Second):
+					t.Fatal("sample did not converge")
 				}
-			}
-			h := c.Sources()[0].Health
-			if mode != "collection deadline" && (h.Successes != 0 || h.Failures != 0) {
-				t.Fatalf("caller lifecycle changed health: %+v", h)
-			}
+				switch mode {
+				case "closed", "owner close":
+					if !errors.Is(err, ErrPoolClosed) {
+						t.Fatalf("close error=%v", err)
+					}
+				case "caller cancellation", "canceled before dispatch":
+					if !errors.Is(err, context.Canceled) || errors.Is(err, ErrPoolClosed) {
+						t.Fatalf("caller cancellation=%v", err)
+					}
+				default:
+					if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrPoolClosed) {
+						t.Fatalf("deadline=%v", err)
+					}
+				}
+				if mode == "closed" || mode == "canceled before dispatch" {
+					select {
+					case <-started:
+						t.Fatal("rejected sample reached source")
+					default:
+					}
+				}
+				h := c.Sources()[0].Health
+				if mode != "collection deadline" && (h.Successes != 0 || h.Failures != 0) {
+					t.Fatalf("caller lifecycle changed health: %+v", h)
+				}
+			})
 		})
 	}
 }
 
 func TestSampleUsableResponseKeepsCollectDeadlinePriority(t *testing.T) {
-	c := sampleClient(t, 20*time.Millisecond,
-		func(context.Context, string, ...any) rpc.Response { return sampleResult(json.RawMessage(`"ok"`)) },
-		func(ctx context.Context, _ string, _ ...any) rpc.Response {
-			<-ctx.Done()
-			return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: ctx.Err()}}
-		})
-	observations, err := c.Sample(t.Context(), "debug_partial")
-	if err != nil || len(observations) != 2 || string(observations[0].Response.Answer.Result) != `"ok"` || !errors.Is(observations[1].Response.Err(), context.DeadlineExceeded) {
-		t.Fatalf("Collect priority changed: %+v %v", observations, err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		c := sampleClient(t, 20*time.Millisecond,
+			func(context.Context, string, ...any) rpc.Response { return sampleResult(json.RawMessage(`"ok"`)) },
+			func(ctx context.Context, _ string, _ ...any) rpc.Response {
+				<-ctx.Done()
+				return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: ctx.Err()}}
+			})
+		observations, err := c.Sample(t.Context(), "debug_partial")
+		if err != nil || len(observations) != 2 || string(observations[0].Response.Answer.Result) != `"ok"` || !errors.Is(observations[1].Response.Err(), context.DeadlineExceeded) {
+			t.Fatalf("Collect priority changed: %+v %v", observations, err)
+		}
+	})
 }
 
 func TestSampleInvalidParamsFailBeforeDispatch(t *testing.T) {

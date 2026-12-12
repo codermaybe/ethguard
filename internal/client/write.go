@@ -143,10 +143,7 @@ func (e *execution) sendTransactionSyncControlled(tx BinaryTransaction, rawTx []
 	if wait != nil {
 		// Each read has already transferred its facts to R and refunded A.
 		// The exact Sync root can still borrow D for this independent delivery.
-		release, processingErr := e.reservation.AcquireProcessing(context.WithoutCancel(e.ctx))
-		if processingErr != nil {
-			panic(processingErr)
-		}
+		release := e.reservation.MustAcquireDeliveryProcessing(e.ctx)
 		func() {
 			defer release()
 			result.ReceiptWait = &ReceiptWaitResult{

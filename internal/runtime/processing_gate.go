@@ -90,6 +90,20 @@ func (s *CallReservation) AcquireProcessing(ctx context.Context) (func(), error)
 	return release, nil
 }
 
+// MustAcquireDeliveryProcessing borrows the processing gate under
+// context.WithoutCancel(ctx) for bounded, network-free fact delivery after an
+// operation or round has completed. A live reservation must retain its
+// delivery ownership; losing it indicates a violated ownership invariant and
+// panics at this single point instead of silently shallow-copying or
+// double-publishing.
+func (s *CallReservation) MustAcquireDeliveryProcessing(ctx context.Context) func() {
+	release, err := s.AcquireProcessing(context.WithoutCancel(ctx))
+	if err != nil {
+		panic(err)
+	}
+	return release
+}
+
 func (s *CallReservation) transactionProcessingAllowedLocked() bool {
 	session := s.session
 	if s.round != nil {

@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/sources/transport"
@@ -61,65 +62,66 @@ func (d oneShotDialer) DialContext(context.Context, string) (transport.Transport
 // after the transport has actually closed, never while the sequence is
 // still in flight.
 func TestConcurrentCloseWaitsForResourceClosure(t *testing.T) {
-	tr := &blockingCloseTransport{entered: make(chan struct{}), release: make(chan struct{})}
-	p, err := NewWithMembers(1, []Member{{
-		Name:   "provider",
-		URL:    "https://provider.example",
-		Dialer: oneShotDialer{tr},
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Warm the source so its transport exists and is closeable.
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if _, err := p.Collect(ctx, "eth_blockNumber", nil, CollectOptions{}); err != nil {
-		t.Fatalf("warm call: %v", err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		tr := &blockingCloseTransport{entered: make(chan struct{}), release: make(chan struct{})}
+		p, err := NewWithMembers(1, []Member{{
+			Name:   "provider",
+			URL:    "https://provider.example",
+			Dialer: oneShotDialer{tr},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Warm the source so its transport exists and is closeable.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := p.Collect(ctx, "eth_blockNumber", nil, CollectOptions{}); err != nil {
+			t.Fatalf("warm call: %v", err)
+		}
 
-	const closers = 4
-	var wg sync.WaitGroup
-	returned := make(chan struct{}, closers)
-	for i := 0; i < closers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			p.Close()
-			returned <- struct{}{}
-		}()
-	}
-	// The close sequence is in flight once the transport's Close is entered.
-	select {
-	case <-tr.entered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the close sequence never reached the transport")
-	}
+		const closers = 4
+		var wg sync.WaitGroup
+		returned := make(chan struct{}, closers)
+		for range closers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				p.Close()
+				returned <- struct{}{}
+			}()
+		}
+		// The close sequence is in flight once the transport's Close is entered.
+		select {
+		case <-tr.entered:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the close sequence never reached the transport")
+		}
 
-	for i := 0; i < closers-1; i++ {
+		synctest.Wait()
 		select {
 		case <-returned:
 			t.Fatal("a Close returned while the transport was still closing")
-		case <-time.After(50 * time.Millisecond):
-		}
-	}
-	close(tr.release) // let the transport's Close finish
-	done := make(chan struct{})
-	go func() { wg.Wait(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("concurrent Closers did not all return after completion")
-	}
-	for i := 0; i < closers; i++ {
-		select {
-		case <-returned:
 		default:
-			t.Fatal("a Close caller never returned")
 		}
-	}
-	if !tr.closeCompleted() {
-		t.Fatal("Close callers returned before the transport finished closing")
-	}
-	// A further Close returns under the same completed conditions.
-	p.Close()
+		close(tr.release) // let the transport's Close finish
+		done := make(chan struct{})
+		go func() { wg.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("concurrent Closers did not all return after completion")
+		}
+		for range closers {
+			select {
+			case <-returned:
+			default:
+				t.Fatal("a Close caller never returned")
+			}
+		}
+		if !tr.closeCompleted() {
+			t.Fatal("Close callers returned before the transport finished closing")
+		}
+		// A further Close returns under the same completed conditions.
+		p.Close()
+	})
 }

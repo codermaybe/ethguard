@@ -113,75 +113,126 @@ func validateMaterialObservations(obs []rpc.Observation) error {
 
 // ValidateSources checks outcomes over already-processed, payload-free facts.
 func (o Outcome) ValidateSources(obs []rpc.SourceSummary) error {
-	bad := func(reason string) error { return fmt.Errorf("%w: %s", rpc.ErrInvalidOutcome, reason) }
+	ledger, err := buildOutcomeLedger(o, obs)
+	if err != nil {
+		return err
+	}
+	if err := validateSupportRejectPartition(o, &ledger); err != nil {
+		return err
+	}
+	return validateCandidatesAndAdjudication(o, &ledger)
+}
+
+type outcomeLedger struct {
+	inputs    map[string]rpc.SourceSummary
+	relations map[string]rpc.VerdictKind
+	members   map[string]rpc.VerdictKind
+}
+
+func invalidOutcome(reason string) error {
+	return fmt.Errorf("%w: %s", rpc.ErrInvalidOutcome, reason)
+}
+
+// buildOutcomeLedger performs single-pass ledger construction while running
+// predicates 1 (identity & coverage), 2 (per-source facts & prior refusal
+// preservation), and 3 (verdict legality).
+func buildOutcomeLedger(o Outcome, obs []rpc.SourceSummary) (outcomeLedger, error) {
+	inputs, err := validateOutcomeCoverage(o, obs)
+	if err != nil {
+		return outcomeLedger{}, err
+	}
+	relations := make(map[string]rpc.VerdictKind, len(o.Verdicts))
+	for _, v := range o.Verdicts {
+		input, exists := inputs[v.Source.ID]
+		if _, duplicate := relations[v.Source.ID]; !exists || duplicate || input.Source != v.Source {
+			return outcomeLedger{}, invalidOutcome("unknown, duplicate or changed source")
+		}
+		relations[v.Source.ID] = v.Kind
+		if err := validateVerdictFacts(v, input); err != nil {
+			return outcomeLedger{}, err
+		}
+		if err := validateVerdictLegality(v, input); err != nil {
+			return outcomeLedger{}, err
+		}
+	}
+	return outcomeLedger{inputs: inputs, relations: relations}, nil
+}
+
+// Predicate 1: identity & coverage.
+func validateOutcomeCoverage(o Outcome, obs []rpc.SourceSummary) (map[string]rpc.SourceSummary, error) {
 	if o.Decision.Status < rpc.Unknown || o.Decision.Status > rpc.Forwarded || o.Decision.Adjudication.Reason > rpc.ReasonResourceLimit {
-		return bad("unknown decision status or reason")
+		return nil, invalidOutcome("unknown decision status or reason")
 	}
 	if len(o.Verdicts) != len(obs) {
-		return bad("source coverage differs from input")
+		return nil, invalidOutcome("source coverage differs from input")
 	}
 	inputs := make(map[string]rpc.SourceSummary, len(obs))
 	for _, item := range obs {
 		if item.Source.ID == "" {
-			return bad("empty input source identity")
+			return nil, invalidOutcome("empty input source identity")
 		}
 		if _, duplicate := inputs[item.Source.ID]; duplicate {
-			return bad("duplicate input source identity")
+			return nil, invalidOutcome("duplicate input source identity")
 		}
 		if !item.Attempted && (item.Exchange.Progress != rpc.ExchangeNotStarted || item.Answer.Kind != rpc.AnswerUnassessed) {
-			return bad("unattempted source carries an exchange or answer")
+			return nil, invalidOutcome("unattempted source carries an exchange or answer")
 		}
 		inputs[item.Source.ID] = item
 	}
-	seen := make(map[string]bool, len(obs))
-	for _, v := range o.Verdicts {
-		input, exists := inputs[v.Source.ID]
-		if !exists || seen[v.Source.ID] || input.Source != v.Source {
-			return bad("unknown, duplicate or changed source")
+	return inputs, nil
+}
+
+// Predicate 2: per-source facts & prior refusal preservation.
+func validateVerdictFacts(v SourceVerdict, input rpc.SourceSummary) error {
+	if v.Kind > rpc.VerdictExcluded || v.Method.State > rpc.InterpretationValidated {
+		return invalidOutcome("unknown source relation")
+	}
+	prior := input.Answer.Interpretation
+	if prior.Cause != nil && (v.Method.State != prior.State || v.Method.Cause == nil) {
+		return invalidOutcome("resolver overwrote a prior method refusal")
+	}
+	b := input
+	b.Answer.Interpretation = v.Method
+	if b.Answer.Validate(b.Exchange) != nil && input.Answer.Validate(input.Exchange) == nil {
+		return invalidOutcome("invalid method interpretation")
+	}
+	return nil
+}
+
+// Predicate 3: verdict legality.
+func validateVerdictLegality(v SourceVerdict, input rpc.SourceSummary) error {
+	b := input
+	b.Answer.Interpretation = v.Method
+	switch v.Kind {
+	case rpc.VerdictSupported, rpc.VerdictDissented:
+		if SourceCause(input, true) != nil || SourceCause(b, true) != nil || b.Answer.Interpretation.State != rpc.InterpretationValidated {
+			return invalidOutcome("support/dissent without completed method interpretation")
 		}
-		seen[v.Source.ID] = true
-		if v.Kind > rpc.VerdictExcluded || v.Method.State > rpc.InterpretationValidated {
-			return bad("unknown source relation")
+	case rpc.VerdictAbsent:
+		if input.Attempted {
+			return invalidOutcome("absence after scheduling an attempt")
 		}
-		b := input
-		prior := b.Answer.Interpretation
-		if prior.Cause != nil && (v.Method.State != prior.State || v.Method.Cause == nil) {
-			return bad("resolver overwrote a prior method refusal")
+	case rpc.VerdictExcluded:
+		if b.Answer.Interpretation.State != rpc.InterpretationExcluded {
+			return invalidOutcome("exclusion without interpretation")
 		}
-		b.Answer.Interpretation = v.Method
-		if b.Answer.Validate(b.Exchange) != nil && input.Answer.Validate(input.Exchange) == nil {
-			return bad("invalid method interpretation")
-		}
-		switch v.Kind {
-		case rpc.VerdictSupported, rpc.VerdictDissented:
-			if SourceCause(input, true) != nil || SourceCause(b, true) != nil || b.Answer.Interpretation.State != rpc.InterpretationValidated {
-				return bad("support/dissent without completed method interpretation")
-			}
-		case rpc.VerdictAbsent:
-			if input.Attempted {
-				return bad("absence after scheduling an attempt")
-			}
-		case rpc.VerdictExcluded:
-			if b.Answer.Interpretation.State != rpc.InterpretationExcluded {
-				return bad("exclusion without interpretation")
-			}
-		case rpc.VerdictUnusable:
-			if SourceCause(b, false) == nil {
-				return bad("unusable source has no recorded cause")
-			}
+	case rpc.VerdictUnusable:
+		if SourceCause(b, false) == nil {
+			return invalidOutcome("unusable source has no recorded cause")
 		}
 	}
-	if o.Decision.Adjudication.Basis != len(obs) {
-		return bad("voting basis differs from input membership")
+	return nil
+}
+
+// Predicate 4: support/reject partition consistency.
+func validateSupportRejectPartition(o Outcome, ledger *outcomeLedger) error {
+	if o.Decision.Adjudication.Basis != len(ledger.inputs) {
+		return invalidOutcome("voting basis differs from input membership")
 	}
 	if o.Decision.Adjudication.Required < 0 || (o.Decision.Adjudication.Reason != rpc.ReasonUnassessed && o.Decision.Adjudication.Required < 1) {
-		return bad("invalid required support")
+		return invalidOutcome("invalid required support")
 	}
-	relations := make(map[string]rpc.VerdictKind, len(o.Verdicts))
-	for _, v := range o.Verdicts {
-		relations[v.Source.ID] = v.Kind
-	}
-	members := make(map[string]rpc.VerdictKind)
+	members := make(map[string]rpc.VerdictKind, len(o.Decision.Support)+len(o.Decision.Reject))
 	for _, set := range []struct {
 		sources []rpc.SourceRef
 		kind    rpc.VerdictKind
@@ -190,60 +241,64 @@ func (o Outcome) ValidateSources(obs []rpc.SourceSummary) error {
 	} {
 		for _, source := range set.sources {
 			if _, duplicate := members[source.ID]; duplicate {
-				return bad("duplicate supporter or source in both support and dissent")
+				return invalidOutcome("duplicate supporter or source in both support and dissent")
 			}
-			if input, exists := inputs[source.ID]; !exists || input.Source != source || relations[source.ID] != set.kind {
-				return bad("support/dissent disagrees with source judgment")
+			if input, exists := ledger.inputs[source.ID]; !exists || input.Source != source || ledger.relations[source.ID] != set.kind {
+				return invalidOutcome("support/dissent disagrees with source judgment")
 			}
 			members[source.ID] = set.kind
 		}
 	}
 	for _, v := range o.Verdicts {
 		if (v.Kind == rpc.VerdictSupported || v.Kind == rpc.VerdictDissented) && members[v.Source.ID] != v.Kind {
-			return bad("judged candidate missing from support/dissent")
+			return invalidOutcome("judged candidate missing from support/dissent")
 		}
 	}
+	ledger.members = members
+	return nil
+}
+
+// Predicate 5: candidate group & adjudication arithmetic consistency.
+func validateCandidatesAndAdjudication(o Outcome, ledger *outcomeLedger) error {
 	supportedGroups := 0
-	grouped := make(map[string]bool)
+	grouped := make(map[string]bool, len(ledger.members))
 	for _, group := range o.Decision.Adjudication.Candidates {
 		if len(group.Sources) == 0 {
-			return bad("empty candidate group")
+			return invalidOutcome("empty candidate group")
 		}
 		var relation rpc.VerdictKind
 		for i, source := range group.Sources {
-			input, exists := inputs[source.ID]
-			kind := relations[source.ID]
+			input, exists := ledger.inputs[source.ID]
+			kind := ledger.relations[source.ID]
 			if !exists || source != input.Source || grouped[source.ID] || (kind != rpc.VerdictSupported && kind != rpc.VerdictDissented) {
-				return bad("duplicate or invalid candidate member")
+				return invalidOutcome("duplicate or invalid candidate member")
 			}
 			if i > 0 && relation != kind {
-				return bad("candidate group mixes support and dissent")
+				return invalidOutcome("candidate group mixes support and dissent")
 			}
 			relation, grouped[source.ID] = kind, true
 		}
 		if relation == rpc.VerdictSupported {
 			supportedGroups++
 			if supportedGroups > 1 {
-				return bad("support split across multiple candidates")
+				return invalidOutcome("support split across multiple candidates")
 			}
 		}
 	}
-	for id := range members {
+	for id := range ledger.members {
 		if !grouped[id] {
-			return bad("candidate missing from groups")
+			return invalidOutcome("candidate missing from groups")
 		}
 	}
 	if o.Decision.Adjudication.Reason == rpc.ReasonAccepted && len(o.Decision.Support) < o.Decision.Adjudication.Required {
-		return bad("acceptance below required support")
+		return invalidOutcome("acceptance below required support")
 	}
-
 	if o.Decision.Status == rpc.Corroborated && len(o.Decision.Support) < 2 {
-		return bad("corroboration requires distinct supporters")
+		return invalidOutcome("corroboration requires distinct supporters")
 	}
 	if o.Decision.Adjudication.Reason == rpc.ReasonAccepted && o.Decision.Status == rpc.Unknown {
-		return bad("accepted conclusion without formed status")
+		return invalidOutcome("accepted conclusion without formed status")
 	}
-
 	return nil
 }
 
@@ -377,6 +432,34 @@ func rejectVerdict(v *SourceVerdict, cause error) {
 	}
 	v.Method = rpc.Interpretation{State: state, Cause: cause}
 	v.Kind = rpc.VerdictUnusable
+}
+
+// selectSingleSource records a single-source acceptance consistently across
+// the source's verdict, Decision.Support, and Decision.Adjudication.Candidates.
+func selectSingleSource(decision *rpc.Decision, verdict *SourceVerdict, source rpc.SourceRef, status rpc.Status) {
+	verdict.Kind = rpc.VerdictSupported
+	verdict.Method = rpc.Interpretation{State: rpc.InterpretationValidated}
+	decision.Status = status
+	decision.Support = []rpc.SourceRef{source}
+	decision.Adjudication.Reason = rpc.ReasonAccepted
+	decision.Adjudication.Candidates = []rpc.CandidateGroup{{Sources: decision.Support}}
+}
+
+// applyCandidateVerdicts updates verdicts in O(n) from canonical Support and Reject lists.
+func applyCandidateVerdicts(verdicts []SourceVerdict, support, reject []rpc.SourceRef) {
+	kinds := make(map[string]rpc.VerdictKind, len(support)+len(reject))
+	for _, source := range support {
+		kinds[source.ID] = rpc.VerdictSupported
+	}
+	for _, source := range reject {
+		kinds[source.ID] = rpc.VerdictDissented
+	}
+	for i := range verdicts {
+		if kind, ok := kinds[verdicts[i].Source.ID]; ok {
+			verdicts[i].Kind = kind
+			verdicts[i].Method = rpc.Interpretation{State: rpc.InterpretationValidated}
+		}
+	}
 }
 
 func completeOutcome(obs []rpc.Observation, decision rpc.Decision, verdicts []SourceVerdict, err error) (Outcome, error) {

@@ -38,6 +38,17 @@ func (c Corroboration) Required(n int) int {
 // block every adjudication starts from: the winner's value, provenance, and
 // representative, the losing clusters as rejects, and the given fault list.
 // The status stays Unknown until the caller's rule decides it.
+func rankedSupportReject(ranked []cluster) (support, reject []rpc.SourceRef) {
+	if len(ranked) == 0 {
+		return nil, nil
+	}
+	support = ranked[0].sources
+	for _, cl := range ranked[1:] {
+		reject = append(reject, cl.sources...)
+	}
+	return support, reject
+}
+
 func winnerDecision(ranked []cluster, faults []error) rpc.Decision {
 	var decision rpc.Decision
 	decision.Status = rpc.Unknown
@@ -46,10 +57,7 @@ func winnerDecision(ranked []cluster, faults []error) rpc.Decision {
 	decision.Value = winner.value
 	decision.Provenance = append(json.RawMessage(nil), winner.evidence...)
 	decision.Representative = winner.sources[0]
-	decision.Support = winner.sources
-	for _, cl := range ranked[1:] {
-		decision.Reject = append(decision.Reject, cl.sources...)
-	}
+	decision.Support, decision.Reject = rankedSupportReject(ranked)
 	return decision
 }
 

@@ -371,14 +371,12 @@ func resolveCheckedLocal(c Corroboration, items []CheckedObservation, pending, m
 			}
 			continue
 		}
-		verdicts[i].Kind, verdicts[i].Method = rpc.VerdictSupported, rpc.Interpretation{State: rpc.InterpretationValidated}
-		decision.Status, decision.Support = rpc.Selected, []rpc.SourceRef{item.Source.Source}
+		status := rpc.Selected
 		if !pending && c.Mode == rpc.CorroborationForwarded {
-			decision.Status = rpc.Forwarded
+			status = rpc.Forwarded
 			decision.Representative = item.Source.Source
 		}
-		decision.Adjudication.Reason = rpc.ReasonAccepted
-		decision.Adjudication.Candidates = []rpc.CandidateGroup{{Sources: decision.Support}}
+		selectSingleSource(&decision, &verdicts[i], item.Source.Source, status)
 		if material {
 			decision.Value = bytes.Clone(item.Result.value())
 			if pending {

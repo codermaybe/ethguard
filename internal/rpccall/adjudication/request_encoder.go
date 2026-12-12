@@ -107,239 +107,282 @@ func (e *boundedRequestEncoder) value(v reflect.Value, limit, depth int) ([]byte
 		return nil, requestLimitError()
 	}
 	if !v.IsValid() {
-		if limit < 4 {
-			return nil, requestLimitError()
-		}
-		return []byte("null"), nil
+		return e.nullValue(limit)
 	}
 	for v.Kind() == reflect.Interface {
 		if v.IsNil() {
-			return e.value(reflect.Value{}, limit, depth)
+			return e.nullValue(limit)
 		}
 		v = v.Elem()
 	}
 	if v.Kind() == reflect.Pointer && v.IsNil() {
-		return e.value(reflect.Value{}, limit, depth)
+		return e.nullValue(limit)
 	}
-	if controlledRequestMarshaler(v.Type()) || v.Kind() == reflect.Slice || v.Kind() == reflect.Array || v.Kind() == reflect.Map || v.Kind() == reflect.Struct {
+	info := classifyRequestType(v.Type())
+	if info.needsPreflight() {
 		if err := e.checkValue(v, limit, depth); err != nil {
 			return nil, err
 		}
 	}
-	if v.CanInterface() && v.Type() == reflect.TypeOf(json.Number("")) {
-		raw, err := json.Marshal(v.Interface())
-		if len(raw) > limit {
-			return nil, requestLimitError()
-		}
+	if info.kind == requestValueJSONNumber && v.CanInterface() {
+		return e.marshalLimited(v.Interface(), limit)
+	}
+	if raw, handled, err := e.marshalCustom(v, info, limit, depth); handled {
 		return raw, err
 	}
-	var marshaler json.Marshaler
-	var text encoding.TextMarshaler
-	if v.CanAddr() && v.Addr().CanInterface() && v.Addr().Type().Implements(requestMarshalerType) {
-		marshaler = v.Addr().Interface().(json.Marshaler)
-	} else if v.CanInterface() && v.Type().Implements(requestMarshalerType) {
-		marshaler = v.Interface().(json.Marshaler)
-	}
-	if marshaler != nil {
-		var raw []byte
-		err := e.userCallback(v.Type(), func() error { var err error; raw, err = marshaler.MarshalJSON(); return err })
-		if err != nil {
-			return nil, err
-		}
-		return e.raw(raw, limit, depth)
-	}
-	if v.CanAddr() && v.Addr().CanInterface() && v.Addr().Type().Implements(requestTextType) {
-		text = v.Addr().Interface().(encoding.TextMarshaler)
-	} else if v.CanInterface() && v.Type().Implements(requestTextType) {
-		text = v.Interface().(encoding.TextMarshaler)
-	}
-	if text != nil {
-		var raw []byte
-		err := e.userCallback(v.Type(), func() error { var err error; raw, err = text.MarshalText(); return err })
-		if err != nil {
-			return nil, err
-		}
-		if len(raw) > limit {
-			return nil, requestLimitError()
-		}
-		return e.quoted(string(raw), limit)
-	}
-	switch v.Kind() {
-	case reflect.Pointer:
+	switch info.kind {
+	case requestValuePointer, requestValueBigIntPtr:
 		return e.value(v.Elem(), limit, depth+1)
-	case reflect.String:
+	case requestValueString, requestValueJSONNumber:
 		return e.quoted(v.String(), limit)
-	case reflect.Slice, reflect.Array:
-		if v.Kind() == reflect.Slice && v.IsNil() {
-			return e.value(reflect.Value{}, limit, depth)
-		}
-		if v.Kind() == reflect.Slice && v.Type().Elem().Kind() == reflect.Uint8 && v.CanInterface() {
-			if uint64(v.Len()) > uint64(max(0, limit)) || (uint64(v.Len())+2)/3*4+2 > uint64(max(0, limit)) {
-				return nil, requestLimitError()
-			}
-			raw, err := json.Marshal(v.Interface())
-			if len(raw) > limit {
-				return nil, requestLimitError()
-			}
-			return raw, err
-		}
-		out := []byte{'['}
-		for i := 0; i < v.Len(); i++ {
-			if i > 0 {
-				var err error
-				out, err = e.append(out, []byte{','}, limit)
-				if err != nil {
-					return nil, err
-				}
-			}
-			raw, err := e.value(v.Index(i), limit-len(out)-1, depth+1)
-			if err != nil {
-				return nil, err
-			}
-			out, err = e.append(out, raw, limit)
-			if err != nil {
-				return nil, err
-			}
-		}
-		return e.append(out, []byte{']'}, limit)
-	case reflect.Map:
-		if !requestMapKeySupported(v.Type().Key()) {
-			return nil, fmt.Errorf("unsupported JSON map key")
-		}
-		if v.Len() > 0 && (v.Type().Key().Size() > uintptr(max(0, limit)) || v.Type().Elem().Size() > uintptr(max(0, limit))) {
-			return nil, requestLimitError()
-		}
-		if v.IsNil() {
-			return e.value(reflect.Value{}, limit, depth)
-		}
-		type member struct {
-			key   string
-			value reflect.Value
-		}
-		members := make([]member, 0, v.Len())
-		keyRemaining := limit - 2
-		it := v.MapRange()
-		for it.Next() {
-			if uint64(len(members)) >= e.limits.MaxItems || uint64(v.Len()) > e.limits.MaxItems {
-				return nil, requestLimitError()
-			}
-			key, err := requestMapKey(it.Key(), keyRemaining, e.scope)
-			if err != nil {
-				return nil, err
-			}
-			if uint64(v.Len()) > e.limits.MaxItems {
-				return nil, requestLimitError()
-			}
-			width, ok := requestStringSize(key, uint64(max(0, keyRemaining)))
-			if !ok || width+2 > uint64(max(0, keyRemaining)) {
-				return nil, requestLimitError()
-			}
-			keyRemaining -= int(width) + 2
-			members = append(members, member{key, it.Value()})
-		}
-		sort.Slice(members, func(i, j int) bool { return members[i].key < members[j].key })
-		out := []byte{'{'}
-		for i, m := range members {
-			if i > 0 {
-				var err error
-				out, err = e.append(out, []byte{','}, limit)
-				if err != nil {
-					return nil, err
-				}
-			}
-			key, err := e.quoted(m.key, limit-len(out)-2)
-			if err != nil {
-				return nil, err
-			}
-			out, err = e.append(out, key, limit)
-			if err != nil {
-				return nil, err
-			}
-			out, err = e.append(out, []byte{':'}, limit)
-			if err != nil {
-				return nil, err
-			}
-			raw, err := e.value(m.value, limit-len(out)-1, depth+1)
-			if err != nil {
-				return nil, err
-			}
-			out, err = e.append(out, raw, limit)
-			if err != nil {
-				return nil, err
-			}
-		}
-		return e.append(out, []byte{'}'}, limit)
-	case reflect.Struct:
-		fields, err := requestStructFields(v, e.limits.MaxItems, e.limits.MaxDepth-depth, limit)
-		if err != nil {
-			return nil, err
-		}
-		out := []byte{'{'}
-		used := 0
-		for _, f := range fields {
-			if f.absent {
-				continue
-			}
-			if f.omitZero {
-				if err := e.checkValue(f.value, limit-len(out)-1, depth+1); err != nil {
-					return nil, err
-				}
-			}
-			zero := false
-			if f.omitZero {
-				zero, err = requestZero(f.value, limit-len(out)-1, e.scope)
-				if err != nil {
-					return nil, err
-				}
-			}
-			if f.omitEmpty && requestEmpty(f.value) || zero {
-				continue
-			}
-			if used > 0 {
-				out, err = e.append(out, []byte{','}, limit)
-				if err != nil {
-					return nil, err
-				}
-			}
-			key, err := e.quoted(f.name, limit-len(out)-2)
-			if err != nil {
-				return nil, err
-			}
-			out, err = e.append(out, key, limit)
-			if err != nil {
-				return nil, err
-			}
-			out, err = e.append(out, []byte{':'}, limit)
-			if err != nil {
-				return nil, err
-			}
-			raw, err := e.value(f.value, limit-len(out)-1, depth+1)
-			if err != nil {
-				return nil, err
-			}
-			if f.quoted && requestStringOption(f.value) {
-				raw, err = e.quoted(string(raw), limit-len(out)-1)
-				if err != nil {
-					return nil, err
-				}
-			}
-			out, err = e.append(out, raw, limit)
-			if err != nil {
-				return nil, err
-			}
-			used++
-		}
-		return e.append(out, []byte{'}'}, limit)
+	case requestValueByteSlice:
+		return e.encodeByteSlice(v, limit, depth)
+	case requestValueSlice, requestValueArray, requestValueRawMessage:
+		return e.encodeSequence(v, info.kind != requestValueArray, limit, depth)
+	case requestValueMap:
+		return e.encodeMap(v, limit, depth)
+	case requestValueStruct, requestValueBigInt:
+		return e.encodeStruct(v, limit, depth)
 	default:
 		if !v.CanInterface() {
 			return nil, fmt.Errorf("inaccessible JSON field")
 		}
-		raw, err := json.Marshal(v.Interface())
+		return e.marshalLimited(v.Interface(), limit)
+	}
+}
+
+func (e *boundedRequestEncoder) nullValue(limit int) ([]byte, error) {
+	if limit < 4 {
+		return nil, requestLimitError()
+	}
+	return []byte("null"), nil
+}
+
+func (e *boundedRequestEncoder) marshalLimited(v any, limit int) ([]byte, error) {
+	raw, err := json.Marshal(v)
+	if len(raw) > limit {
+		return nil, requestLimitError()
+	}
+	return raw, err
+}
+
+func (e *boundedRequestEncoder) marshalCustom(v reflect.Value, info requestTypeInfo, limit, depth int) ([]byte, bool, error) {
+	if marshaler := requestJSONMarshaler(v, info); marshaler != nil {
+		var raw []byte
+		err := e.userCallback(info, func() error { var err error; raw, err = marshaler.MarshalJSON(); return err })
+		if err != nil {
+			return nil, true, err
+		}
+		encoded, err := e.raw(raw, limit, depth)
+		return encoded, true, err
+	}
+	if text := requestTextMarshaler(v, info); text != nil {
+		var raw []byte
+		err := e.userCallback(info, func() error { var err error; raw, err = text.MarshalText(); return err })
+		if err != nil {
+			return nil, true, err
+		}
 		if len(raw) > limit {
+			return nil, true, requestLimitError()
+		}
+		encoded, err := e.quoted(string(raw), limit)
+		return encoded, true, err
+	}
+	return nil, false, nil
+}
+
+func requestJSONMarshaler(v reflect.Value, info requestTypeInfo) json.Marshaler {
+	if v.CanAddr() && info.has(requestTypePtrJSONMarshaler) {
+		if addr := v.Addr(); addr.CanInterface() {
+			return addr.Interface().(json.Marshaler)
+		}
+	}
+	if info.has(requestTypeJSONMarshaler) && v.CanInterface() {
+		return v.Interface().(json.Marshaler)
+	}
+	return nil
+}
+
+func requestTextMarshaler(v reflect.Value, info requestTypeInfo) encoding.TextMarshaler {
+	if v.CanAddr() && info.has(requestTypePtrTextMarshaler) {
+		if addr := v.Addr(); addr.CanInterface() {
+			return addr.Interface().(encoding.TextMarshaler)
+		}
+	}
+	if info.has(requestTypeTextMarshaler) && v.CanInterface() {
+		return v.Interface().(encoding.TextMarshaler)
+	}
+	return nil
+}
+
+func (e *boundedRequestEncoder) encodeByteSlice(v reflect.Value, limit, depth int) ([]byte, error) {
+	if v.IsNil() {
+		return e.nullValue(limit)
+	}
+	if v.CanInterface() {
+		if uint64(v.Len()) > uint64(max(0, limit)) || (uint64(v.Len())+2)/3*4+2 > uint64(max(0, limit)) {
 			return nil, requestLimitError()
 		}
-		return raw, err
+		return e.marshalLimited(v.Interface(), limit)
 	}
+	return e.encodeSequence(v, true, limit, depth)
+}
+
+func (e *boundedRequestEncoder) encodeSequence(v reflect.Value, isSlice bool, limit, depth int) ([]byte, error) {
+	if isSlice && v.IsNil() {
+		return e.nullValue(limit)
+	}
+	out := []byte{'['}
+	for i := range v.Len() {
+		if i > 0 {
+			var err error
+			out, err = e.append(out, []byte{','}, limit)
+			if err != nil {
+				return nil, err
+			}
+		}
+		raw, err := e.value(v.Index(i), limit-len(out)-1, depth+1)
+		if err != nil {
+			return nil, err
+		}
+		out, err = e.append(out, raw, limit)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return e.append(out, []byte{']'}, limit)
+}
+
+func (e *boundedRequestEncoder) encodeMap(v reflect.Value, limit, depth int) ([]byte, error) {
+	if !requestMapKeySupported(v.Type().Key()) {
+		return nil, fmt.Errorf("unsupported JSON map key")
+	}
+	if v.Len() > 0 && (v.Type().Key().Size() > uintptr(max(0, limit)) || v.Type().Elem().Size() > uintptr(max(0, limit))) {
+		return nil, requestLimitError()
+	}
+	if v.IsNil() {
+		return e.nullValue(limit)
+	}
+	type member struct {
+		key   string
+		value reflect.Value
+	}
+	members := make([]member, 0, v.Len())
+	keyRemaining := limit - 2
+	it := v.MapRange()
+	for it.Next() {
+		if uint64(len(members)) >= e.limits.MaxItems || uint64(v.Len()) > e.limits.MaxItems {
+			return nil, requestLimitError()
+		}
+		key, err := requestMapKey(it.Key(), keyRemaining, e.scope)
+		if err != nil {
+			return nil, err
+		}
+		if uint64(v.Len()) > e.limits.MaxItems {
+			return nil, requestLimitError()
+		}
+		width, ok := requestStringSize(key, uint64(max(0, keyRemaining)))
+		if !ok || width+2 > uint64(max(0, keyRemaining)) {
+			return nil, requestLimitError()
+		}
+		keyRemaining -= int(width) + 2
+		members = append(members, member{key, it.Value()})
+	}
+	sort.Slice(members, func(i, j int) bool { return members[i].key < members[j].key })
+	out := []byte{'{'}
+	for i, m := range members {
+		if i > 0 {
+			var err error
+			out, err = e.append(out, []byte{','}, limit)
+			if err != nil {
+				return nil, err
+			}
+		}
+		key, err := e.quoted(m.key, limit-len(out)-2)
+		if err != nil {
+			return nil, err
+		}
+		out, err = e.append(out, key, limit)
+		if err != nil {
+			return nil, err
+		}
+		out, err = e.append(out, []byte{':'}, limit)
+		if err != nil {
+			return nil, err
+		}
+		raw, err := e.value(m.value, limit-len(out)-1, depth+1)
+		if err != nil {
+			return nil, err
+		}
+		out, err = e.append(out, raw, limit)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return e.append(out, []byte{'}'}, limit)
+}
+
+func (e *boundedRequestEncoder) encodeStruct(v reflect.Value, limit, depth int) ([]byte, error) {
+	fields, err := requestStructFields(v, e.limits.MaxItems, e.limits.MaxDepth-depth, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := []byte{'{'}
+	used := 0
+	for _, f := range fields {
+		if f.absent {
+			continue
+		}
+		if f.omitZero {
+			if err := e.checkValue(f.value, limit-len(out)-1, depth+1); err != nil {
+				return nil, err
+			}
+		}
+		zero := false
+		if f.omitZero {
+			zero, err = requestZero(f.value, limit-len(out)-1, e.scope)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if f.omitEmpty && requestEmpty(f.value) || zero {
+			continue
+		}
+		if used > 0 {
+			out, err = e.append(out, []byte{','}, limit)
+			if err != nil {
+				return nil, err
+			}
+		}
+		key, err := e.quoted(f.name, limit-len(out)-2)
+		if err != nil {
+			return nil, err
+		}
+		out, err = e.append(out, key, limit)
+		if err != nil {
+			return nil, err
+		}
+		out, err = e.append(out, []byte{':'}, limit)
+		if err != nil {
+			return nil, err
+		}
+		raw, err := e.value(f.value, limit-len(out)-1, depth+1)
+		if err != nil {
+			return nil, err
+		}
+		if f.quoted && requestStringOption(f.value) {
+			raw, err = e.quoted(string(raw), limit-len(out)-1)
+			if err != nil {
+				return nil, err
+			}
+		}
+		out, err = e.append(out, raw, limit)
+		if err != nil {
+			return nil, err
+		}
+		used++
+	}
+	return e.append(out, []byte{'}'}, limit)
 }
 
 func requestMapKey(v reflect.Value, limit int, scope *ProcessingScope) (string, error) {
@@ -405,12 +448,11 @@ func requestStructFields(v reflect.Value, maxItems uint64, maxDepth, metadataByt
 			if field.PkgPath != "" && !(field.Anonymous && base.Kind() == reflect.Struct) {
 				continue
 			}
-			jsonTag := field.Tag.Get("json")
-			if len(jsonTag) > metadataBytes {
-				return requestLimitError()
+			options, skip, err := requestStructFieldRule(field, int64(metadataBytes), false)
+			if err != nil {
+				return err
 			}
-			options := requestFieldTag(jsonTag)
-			if options.omit {
+			if skip {
 				continue
 			}
 			name := options.name
@@ -495,20 +537,21 @@ var requestTextType = reflect.TypeOf((*encoding.TextMarshaler)(nil)).Elem()
 var requestZeroType = reflect.TypeOf((*interface{ IsZero() bool })(nil)).Elem()
 
 func requestZero(v reflect.Value, limit int, scope *ProcessingScope) (bool, error) {
+	info := classifyRequestType(v.Type())
 	var zeroer interface{ IsZero() bool }
-	if v.Type().Implements(requestZeroType) && v.CanInterface() {
+	if info.has(requestTypeZeroer) && v.CanInterface() {
 		if (v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface) && v.IsNil() {
 			return true, nil
 		}
 		if v.Kind() == reflect.Interface && v.Elem().Kind() == reflect.Pointer && v.Elem().IsNil() {
 			return true, nil
 		}
-		if v.CanAddr() && v.Addr().CanInterface() && v.Addr().Type().Implements(requestZeroType) {
+		if v.CanAddr() && info.has(requestTypePtrZeroer) && v.Addr().CanInterface() {
 			zeroer = v.Addr().Interface().(interface{ IsZero() bool })
 		} else {
 			zeroer = v.Interface().(interface{ IsZero() bool })
 		}
-	} else if reflect.PointerTo(v.Type()).Implements(requestZeroType) {
+	} else if info.has(requestTypePtrZeroer) {
 		if !v.CanAddr() {
 			if v.Type().Size() > uintptr(max(0, limit)) {
 				return false, requestLimitError()
@@ -524,7 +567,7 @@ func requestZero(v reflect.Value, limit int, scope *ProcessingScope) (bool, erro
 	if zeroer == nil {
 		return v.IsZero(), nil
 	}
-	if controlledRequestMarshaler(v.Type()) {
+	if info.isControlled() {
 		return zeroer.IsZero(), nil
 	}
 	var zero bool
@@ -533,7 +576,8 @@ func requestZero(v reflect.Value, limit int, scope *ProcessingScope) (bool, erro
 }
 
 func requestStringOption(v reflect.Value) bool {
-	if v.Type().Implements(requestMarshalerType) || v.Type().Implements(requestTextType) || v.CanAddr() && (v.Addr().Type().Implements(requestMarshalerType) || v.Addr().Type().Implements(requestTextType)) {
+	info := classifyRequestType(v.Type())
+	if info.hasMarshaler(v.CanAddr()) {
 		return false
 	}
 	if v.Kind() == reflect.Pointer && v.Type().Name() == "" {
@@ -656,8 +700,8 @@ func requestStringBytesSize(raw []byte, limit int) (int, bool) {
 	return len(raw)*6 + 2, true
 }
 
-func (e *boundedRequestEncoder) userCallback(typ reflect.Type, callback func() error) error {
-	if controlledRequestMarshaler(typ) || typ == reflect.TypeOf(json.RawMessage{}) {
+func (e *boundedRequestEncoder) userCallback(info requestTypeInfo, callback func() error) error {
+	if info.isControlled() || info.kind == requestValueRawMessage {
 		return callback()
 	}
 	return e.scope.Outside(callback)
