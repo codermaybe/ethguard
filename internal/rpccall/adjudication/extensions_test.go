@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"math"
 	"strings"
 	"testing"
 
@@ -130,25 +129,6 @@ func TestExtensionPointerMeasureMatchesEncoding(t *testing.T) {
 	}
 	if sample.fields[0].path != "/\ufffd~1~0" || len(sample.fields[0].path) > 3*len(raw)+1 {
 		t.Fatalf("decoded path: %q", sample.fields[0].path)
-	}
-}
-
-func TestExtensionWorksetRejectsOverflow(t *testing.T) {
-	for _, input := range []struct {
-		bytes   uint64
-		members int
-	}{{0, 1}, {1, 0}, {math.MaxUint64, 1}, {1 << 30, math.MaxInt}} {
-		if _, err := ExtensionWorksetBytes(input.bytes, input.members); err == nil {
-			t.Fatalf("invalid workset accepted: %+v", input)
-		}
-	}
-	small, err := ExtensionWorksetBytes(1<<20, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	large, err := ExtensionWorksetBytes(1<<20, 3)
-	if err != nil || large <= small {
-		t.Fatalf("all-source charge: %d %d %v", small, large, err)
 	}
 }
 

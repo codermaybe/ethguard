@@ -84,11 +84,7 @@ func TestReferenceServiceBoundedRejectsBeforeBasisAndNetwork(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			nodes := equivFleet(t)
 			p := equivPool(t, nodes)
-			var processing atomic.Int32
-			stage := NewReferenceStage(ReferenceStageConfig{Pool: p, Recorder: observe.Nop, ProcessingGate: processingGateFunc(func(context.Context) (func(), error) {
-				processing.Add(1)
-				return func() {}, nil
-			})})
+			stage := NewReferenceStage(ReferenceStageConfig{Pool: p, Recorder: observe.Nop})
 			service := NewReferenceService(stage, adjudication.Corroboration{Floor: 2})
 			first := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 4096}, true)
 			second := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 4096}, true)
@@ -117,8 +113,8 @@ func TestReferenceServiceBoundedRejectsBeforeBasisAndNetwork(t *testing.T) {
 				tag, want = strings.Repeat("LONG", 1<<18), rpc.ErrInvalidRequest
 			}
 			ref, err := service.ReferenceForTagBounded(ctx, tag, limits)
-			if !errors.Is(err, want) || !reflect.DeepEqual(ref, rpc.ReferenceEvidence{}) || processing.Load() != 0 {
-				t.Fatalf("rejection copied basis or lost cause: %+v/%v processing=%d", ref, err, processing.Load())
+			if !errors.Is(err, want) || !reflect.DeepEqual(ref, rpc.ReferenceEvidence{}) {
+				t.Fatalf("rejection copied basis or lost cause: %+v/%v", ref, err)
 			}
 			if len(err.Error()) > 512 {
 				t.Fatal("bounded rejection retained arbitrary tag text")
@@ -198,19 +194,13 @@ type standaloneRecorder func(observe.DecisionEvent)
 
 func (f standaloneRecorder) RecordDecision(event observe.DecisionEvent) { f(event) }
 
-func TestReferenceServiceBoundedD1CaptureAndConcurrentCeilings(t *testing.T) {
+func TestReferenceServiceBoundedCaptureAndConcurrentCeilings(t *testing.T) {
 	raw, hash := equivHeader(t, 100, "0x1")
-	gate := newProcessingGate(1)
 	ready := make(chan struct{})
 	var calls atomic.Int32
 	nodes := equivFleet(t, rpctest.Value(raw), rpctest.Value(raw))
 	for _, node := range nodes {
 		node.Handle("eth_getBlockByNumber", func(call rpctest.Call) (any, error) {
-			release, err := gate.Acquire(call.Context)
-			if err != nil {
-				return nil, err
-			}
-			release()
 			if calls.Add(1) == 4 {
 				close(ready)
 			}
@@ -223,16 +213,8 @@ func TestReferenceServiceBoundedD1CaptureAndConcurrentCeilings(t *testing.T) {
 		})
 	}
 	var events atomic.Int32
-	stage := NewReferenceStage(ReferenceStageConfig{Pool: equivPool(t, nodes), ProcessingGate: gate, Recorder: standaloneRecorder(func(observe.DecisionEvent) {
+	stage := NewReferenceStage(ReferenceStageConfig{Pool: equivPool(t, nodes), Recorder: standaloneRecorder(func(observe.DecisionEvent) {
 		events.Add(1)
-		probe, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-		defer cancel()
-		release, err := gate.Acquire(probe)
-		if err != nil {
-			t.Errorf("standalone recorder could not acquire D: %v", err)
-			return
-		}
-		release()
 	})})
 	service := NewReferenceService(stage, adjudication.Corroboration{Floor: 2})
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -261,8 +243,8 @@ func TestReferenceServiceBoundedD1CaptureAndConcurrentCeilings(t *testing.T) {
 		})
 	}
 	workers.Wait()
-	if calls.Load() != 4 || events.Load() != 2 || len(gate.slots) != 0 || stage.strict.responseLimit != 0 || stage.strict.identityResponseLimit != 0 {
-		t.Fatalf("concurrent stage changed ownership: calls=%d events=%d held=%d", calls.Load(), events.Load(), len(gate.slots))
+	if calls.Load() != 4 || events.Load() != 2 || stage.strict.responseLimit != 0 || stage.strict.identityResponseLimit != 0 {
+		t.Fatalf("concurrent stage changed ownership: calls=%d events=%d", calls.Load(), events.Load())
 	}
 	for _, source := range stage.pool.VotingMembers() {
 		if health := source.Health(); health.Successes != 1 || health.Failures != 0 {
@@ -271,70 +253,14 @@ func TestReferenceServiceBoundedD1CaptureAndConcurrentCeilings(t *testing.T) {
 	}
 }
 
-func TestReferenceServiceBoundedCanceledBasisWaitDoesNotDispatch(t *testing.T) {
-	nodes := equivFleet(t)
-	gate := newProcessingGate(1)
-	held, err := gate.Acquire(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer held()
-	queued := make(chan struct{})
-	stage := NewReferenceStage(ReferenceStageConfig{Pool: equivPool(t, nodes), Recorder: observe.Nop, ProcessingGate: processingGateFunc(func(ctx context.Context) (func(), error) {
-		close(queued)
-		return gate.Acquire(ctx)
-	})})
-	service := NewReferenceService(stage, adjudication.Corroboration{Floor: 2})
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	type completed struct {
-		ref rpc.ReferenceEvidence
-		err error
-	}
-	done := make(chan completed, 1)
-	go func() {
-		ref, err := service.ReferenceForTagBounded(ctx, "latest", standaloneServiceLimits())
-		done <- completed{ref, err}
-	}()
-	select {
-	case <-queued:
-	case <-time.After(3 * time.Second):
-		t.Fatal("standalone basis did not wait for D")
-	}
-	cancel()
-	select {
-	case got := <-done:
-		if !errors.Is(got.err, context.Canceled) || !reflect.DeepEqual(got.ref, rpc.ReferenceEvidence{}) {
-			t.Fatalf("canceled basis formed reference: %+v/%v", got.ref, got.err)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("canceled basis wait did not exit")
-	}
-	for _, node := range nodes {
-		if len(node.Calls()) != 0 {
-			t.Fatal("canceled basis wait performed network")
-		}
-	}
-	held()
-	if len(gate.slots) != 0 {
-		t.Fatal("canceled basis wait retained D")
-	}
-}
-
 func TestReferenceServiceBoundedAncestorKeepsReferenceCeilingAndCapture(t *testing.T) {
 	parent, parentHash := equivHeader(t, 100, "0x1")
 	middle, middleHash := equivHeader(t, 101, parentHash)
 	child, _ := equivHeader(t, 102, middleHash)
 	nodes := equivFleet(t, rpctest.Value(child), rpctest.Value(parent))
-	gate := newProcessingGate(1)
 	var dependencies atomic.Int32
 	for _, node := range nodes {
 		node.Handle("eth_getBlockByHash", func(call rpctest.Call) (any, error) {
-			release, err := gate.Acquire(call.Context)
-			if err != nil {
-				return nil, err
-			}
-			release()
 			dependencies.Add(1)
 			if len(call.Params) != 2 || string(call.Params[0]) != `"`+middleHash+`"` || string(call.Params[1]) != "false" {
 				return nil, rpctest.RPCError(-32602, "unexpected ancestor")
@@ -342,7 +268,7 @@ func TestReferenceServiceBoundedAncestorKeepsReferenceCeilingAndCapture(t *testi
 			return middle, nil
 		})
 	}
-	stage := NewReferenceStage(ReferenceStageConfig{Pool: equivPool(t, nodes), Recorder: observe.Nop, ProcessingGate: gate})
+	stage := NewReferenceStage(ReferenceStageConfig{Pool: equivPool(t, nodes), Recorder: observe.Nop})
 	service := NewReferenceService(stage, adjudication.Corroboration{Floor: 2})
 	capture := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 1 << 20}, true)
 	limits := standaloneServiceLimits()
@@ -350,7 +276,7 @@ func TestReferenceServiceBoundedAncestorKeepsReferenceCeilingAndCapture(t *testi
 	ctx, cancel := context.WithTimeout(sourcecapture.WithCapture(t.Context(), capture), 5*time.Second)
 	defer cancel()
 	ref, err := service.ReferenceForTagBounded(ctx, "latest", limits)
-	if err != nil || ref.Status != rpc.Corroborated || ref.Hash != parentHash || ref.Height != 100 || len(ref.Support) != 2 || dependencies.Load() == 0 || len(gate.slots) != 0 {
+	if err != nil || ref.Status != rpc.Corroborated || ref.Hash != parentHash || ref.Height != 100 || len(ref.Support) != 2 || dependencies.Load() == 0 {
 		t.Fatalf("standalone ancestor lost its reference ceiling: %+v/%v dependencies=%d", ref, err, dependencies.Load())
 	}
 	var initial, dependency int

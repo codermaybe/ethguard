@@ -197,11 +197,21 @@ func TestSubscriptionMemoryFieldParsingFitsIndependentScratchGroup(t *testing.T)
 }
 
 func TestSubscriptionMemoryFixedReportsDoNotGrowWithRows(t *testing.T) {
-	var aggregate ConversionReport
-	for i := 0; i < 4096; i++ {
-		aggregate.merge(ConversionReport{Omissions: memoryOmissionCatalog[:]})
+	omissionCatalog := [...]ConversionOmission{
+		{Field: "block.size", Reason: "not represented on geth type"},
+		{Field: "block.totalDifficulty", Reason: "not represented on geth type"},
+		{Field: "transaction.blockHash", Reason: "not represented on geth type"},
+		{Field: "transaction.blockNumber", Reason: "not represented on geth type"},
+		{Field: "transaction.from", Reason: "not represented on geth type"},
+		{Field: "receipt.from", Reason: "not represented on geth type"},
+		{Field: "receipt.to", Reason: "not represented on geth type"},
+		{Field: "log.removed", Reason: "not represented on geth type"},
 	}
-	if len(aggregate.Omissions) != len(memoryOmissionCatalog) {
+	var aggregate ConversionReport
+	for range 4096 {
+		aggregate.merge(ConversionReport{Omissions: omissionCatalog[:]})
+	}
+	if len(aggregate.Omissions) != len(omissionCatalog) {
 		t.Fatal("report grew with event rows")
 	}
 	// Three simultaneous reports: current item, aggregate, and observer copy.

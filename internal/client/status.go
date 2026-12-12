@@ -55,7 +55,7 @@ func (c *Client) Status() StatusReport {
 	}
 	report := StatusReport{At: time.Now(), Mode: c.Mode(), Closed: c.isClosed()}
 	if c.runtime != nil {
-		report.Memory = c.runtime.MemoryUsage()
+		report.Memory = c.runtime.MemoryStatus()
 		for _, source := range c.Sources() {
 			health := source.Health
 			lastError := statusError(health.LastError).Message

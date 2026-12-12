@@ -12,108 +12,52 @@ import (
 )
 
 // Block lets the registered read plan establish and bind the block reference.
-func (r *Runtime) Block(ctx context.Context, ref string, scopes ...*CallReservation) (*ethapi.Block, *rpc.Decision, error) {
-	scope, err := r.nativeReservation(scopes)
-	if err != nil {
-		decision := r.callRejection(err)
-		return nil, &decision, err
-	}
-	decision, err := r.readBlock(ctx, ref, true, scope)
+func (r *Runtime) Block(ctx context.Context, ref string) (*ethapi.Block, *rpc.Decision, error) {
+	decision, err := r.readBlock(ctx, ref, true)
 	if err != nil {
 		return nil, &decision, err
 	}
-	release, err := scope.AcquireProcessing(ctx)
-	if err != nil {
-		return nil, &decision, err
-	}
-	defer release()
 	block, err := values.DecodeBlockAdmitted(decision.Value)
 	return block, &decision, err
 }
 
-func (r *Runtime) Header(ctx context.Context, ref string, scopes ...*CallReservation) (*ethapi.Header, *rpc.Decision, error) {
-	scope, err := r.nativeReservation(scopes)
-	if err != nil {
-		decision := r.callRejection(err)
-		return nil, &decision, err
-	}
-	decision, err := r.readBlock(ctx, ref, false, scope)
+func (r *Runtime) Header(ctx context.Context, ref string) (*ethapi.Header, *rpc.Decision, error) {
+	decision, err := r.readBlock(ctx, ref, false)
 	if err != nil {
 		return nil, &decision, err
 	}
-	release, err := scope.AcquireProcessing(ctx)
-	if err != nil {
-		return nil, &decision, err
-	}
-	defer release()
 	header, err := values.DecodeBlockHeaderOnly(decision.Value)
 	return header, &decision, err
 }
 
-func (r *Runtime) readBlock(ctx context.Context, ref string, full bool, scope *CallReservation) (rpc.Decision, error) {
+func (r *Runtime) readBlock(ctx context.Context, ref string, full bool) (rpc.Decision, error) {
 	method := methods.MethodGetBlockByNumber
 	if codec.IsLowerFixedHex(strings.ToLower(ref), 64) {
 		method = methods.MethodGetBlockByHash
 	}
-	return r.ReadStrict(ctx, rpc.Request{Method: method, Params: []any{ref, full}}, scope)
+	return r.ReadStrict(ctx, rpc.Request{Method: method, Params: []any{ref, full}})
 }
 
 // TransactionReceipt is shared by the public read and synchronous write. The
 // receipt plan owns transaction binding and current inclusion evidence.
-func (r *Runtime) TransactionReceipt(ctx context.Context, hash ethapi.Hash, scopes ...*CallReservation) (*ethapi.Receipt, *rpc.Decision, error) {
-	scope, err := r.nativeReservation(scopes)
-	if err != nil {
-		decision := r.callRejection(err)
-		return nil, &decision, err
-	}
-	decision, err := r.ReadStrict(ctx, rpc.Request{Method: methods.MethodGetTransactionReceipt, Params: []any{string(hash)}}, scope)
+func (r *Runtime) TransactionReceipt(ctx context.Context, hash ethapi.Hash) (*ethapi.Receipt, *rpc.Decision, error) {
+	decision, err := r.ReadStrict(ctx, rpc.Request{Method: methods.MethodGetTransactionReceipt, Params: []any{string(hash)}})
 	if err != nil {
 		return nil, &decision, err
 	}
-	release, err := scope.AcquireProcessing(ctx)
-	if err != nil {
-		return nil, &decision, err
-	}
-	defer release()
 	receipt, err := values.DecodeReceiptAdmitted(decision.Value)
 	return receipt, &decision, err
 }
 
-func (r *Runtime) BlockReceipts(ctx context.Context, ref ethapi.BlockReference, scopes ...*CallReservation) ([]ethapi.Receipt, *rpc.Decision, error) {
-	scope, err := r.nativeReservation(scopes)
-	if err != nil {
-		decision := r.callRejection(err)
-		return nil, &decision, err
-	}
+func (r *Runtime) BlockReceipts(ctx context.Context, ref ethapi.BlockReference) ([]ethapi.Receipt, *rpc.Decision, error) {
 	arg, err := methods.BlockReceiptsArgument(ref)
 	if err != nil {
 		return nil, nil, err
 	}
-	decision, err := r.ReadStrict(ctx, rpc.Request{Method: methods.MethodGetBlockReceipts, Params: []any{arg}}, scope)
+	decision, err := r.ReadStrict(ctx, rpc.Request{Method: methods.MethodGetBlockReceipts, Params: []any{arg}})
 	if err != nil {
 		return nil, &decision, err
 	}
-	release, err := scope.AcquireProcessing(ctx)
-	if err != nil {
-		return nil, &decision, err
-	}
-	defer release()
 	receipts, err := values.DecodeReceiptsAdmitted(decision.Value)
 	return receipts, &decision, err
-}
-
-// The optional argument preserves ordinary internal subscription/write callers.
-// Controlled native roots always supply their one live reservation explicitly.
-func (r *Runtime) nativeReservation(scopes []*CallReservation) (*CallReservation, error) {
-	if len(scopes) > 1 {
-		return nil, errCallReservation
-	}
-	var scope *CallReservation
-	if len(scopes) == 1 {
-		scope = scopes[0]
-	}
-	if r.CallMemoryEnabled() && (scope == nil || scope.owner != r) || !r.CallMemoryEnabled() && scope != nil {
-		return nil, errCallReservation
-	}
-	return scope, nil
 }

@@ -48,8 +48,6 @@ type Dialer struct {
 	BodyLimit int64
 	// Finite selects the library-owned bounded HTTP factory.
 	Finite bool
-	// ObserveHeader records the actual lazy-cloned transport's header allowance.
-	ObserveHeader func(int64) transport.MemoryObservation
 }
 
 // NewDialer returns the native HTTP adapter factory used by internal/runtime.
@@ -70,7 +68,7 @@ func (d Dialer) DialContext(ctx context.Context, rawURL string) (transport.Trans
 	default:
 		return nil, fmt.Errorf("http: no known transport for URL scheme %q", endpoint.Scheme)
 	}
-	return newTransportWithMemory(rawURL, d.bodyLimit(), d.Finite, d.ObserveHeader), nil
+	return newTransportWithOptions(rawURL, d.bodyLimit(), d.Finite), nil
 }
 
 func (d Dialer) bodyLimit() int64 {
@@ -92,14 +90,13 @@ type Transport struct {
 
 	closed        atomic.Bool
 	closeOnce     sync.Once
-	observeHeader func(int64) transport.MemoryObservation
 }
 
 func newTransport(rawURL string, limit int64) *Transport {
-	return newTransportWithMemory(rawURL, limit, false, nil)
+	return newTransportWithOptions(rawURL, limit, false)
 }
 
-func newTransportWithMemory(rawURL string, limit int64, finite bool, observeHeader func(int64) transport.MemoryObservation) *Transport {
+func newTransportWithOptions(rawURL string, limit int64, finite bool) *Transport {
 	// One base transport per adapter so CloseIdleConnections stays scoped to
 	// it. Clone keeps net/http defaults (proxy, keep-alive, idle-constraint
 	// behavior), which is the audited connection-reuse baseline.
@@ -122,7 +119,6 @@ func newTransportWithMemory(rawURL string, limit int64, finite bool, observeHead
 	}
 	return &Transport{
 		url:           rawURL,
-		observeHeader: observeHeader,
 		client: &nethttp.Client{
 			Transport: conns,
 			// One call is exactly one JSON-RPC request: a redirect's second
@@ -175,16 +171,6 @@ func (t *Transport) call(ctx context.Context, responseLimit int64, limitSource t
 	}
 	if t.closed.Load() {
 		return failed(ErrTransportClosed)
-	}
-	if t.observeHeader != nil {
-		header := t.conns.MaxResponseHeaderBytes
-		if header <= 0 {
-			header = 10 << 20
-		}
-		observation := t.observeHeader(header)
-		if observation != nil {
-			defer observation.Release()
-		}
 	}
 	id := t.ids.Next()
 	body, err := rpcwire.EncodeRequest(id, method, args)

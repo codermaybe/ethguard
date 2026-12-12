@@ -65,21 +65,7 @@ func (s *HeadSubscription) runSource(source Source) {
 
 func (s *HeadSubscription) subscribeSource(source Source) (transport.Subscription, error) {
 	policy := transport.NotificationPolicy{Messages: s.policy.WireMessages, Bytes: s.policy.WireBytes, MaxMessageBytes: s.policy.MaxMessageBytes, Reserve: s.budget.Reserve}
-	if s.control == nil {
-		return source.SubscribeBounded(s.life, policy, "newHeads")
-	}
-	ctx := s.life
-	cancel := func() {}
-	if s.policy.RequestTimeout > 0 {
-		ctx, cancel = context.WithTimeout(ctx, s.policy.RequestTimeout)
-	}
-	defer cancel()
-	round, err := awaitRound(s.control, s.life, s.life, ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer round.Release()
-	return round.Subscribe(ctx, source, policy, "newHeads")
+	return source.SubscribeBounded(s.life, policy, "newHeads")
 }
 
 // admitSourceEpoch serializes stopping, attempt opening and tracker binding.
@@ -218,24 +204,14 @@ func (s *HeadSubscription) readSource(epoch SourceEpoch, inner transport.Subscri
 }
 
 func (s *HeadSubscription) decodeNotification(raw []byte) (AnchorNode, PayloadLease, error) {
-	if s.work == nil {
-		return s.decode(raw)
-	}
-	round, err := awaitRound(s.work, s.life, s.life, s.life)
-	if err != nil {
-		return AnchorNode{}, PayloadLease{}, err
-	}
-	defer round.Release()
-	return s.decodeWithRound(s.life, raw, round)
+	return s.decode(raw)
 }
 
 func (s *HeadSubscription) decode(raw []byte) (AnchorNode, PayloadLease, error) {
-	return s.decodeWithRound(s.life, raw, nil)
+	return s.decodeWithContext(s.life, raw)
 }
 
-func (s *HeadSubscription) decodeWithRound(ctx context.Context, raw []byte, round Round) (AnchorNode, PayloadLease, error) {
-	activity := s.observation.activity()
-	defer releaseObservation(activity)
+func (s *HeadSubscription) decodeWithContext(ctx context.Context, raw []byte) (AnchorNode, PayloadLease, error) {
 	if uint64(len(raw)) > s.policy.MaxMessageBytes {
 		return AnchorNode{}, PayloadLease{}, transport.ErrBodyTooLarge
 	}
@@ -246,17 +222,16 @@ func (s *HeadSubscription) decodeWithRound(ctx context.Context, raw []byte, roun
 	// JSON token/maps, string decoding, canonical projections and hash bridge
 	// use more space than wire bytes. Charge a conservative structural allowance
 	// before parsing; this is allocation accounting, not a Go heap/RSS limit.
-	var release func()
-	var reserveErr error
-	if round == nil {
-		release, reserveErr = s.budget.Reserve(working)
-	} else {
-		release, reserveErr = round.AcquireProcessing(ctx)
-	}
+	release, reserveErr := s.budget.Reserve(working)
 	if reserveErr != nil {
 		return AnchorNode{}, PayloadLease{}, reserveErr
 	}
 	defer release()
+	decodeRelease, err := s.hooks.acquireDecode(ctx)
+	if err != nil {
+		return AnchorNode{}, PayloadLease{}, err
+	}
+	defer decodeRelease()
 	h, err := values.DecodeHeader(raw)
 	if err != nil {
 		return AnchorNode{}, PayloadLease{}, err

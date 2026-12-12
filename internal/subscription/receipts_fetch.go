@@ -104,11 +104,6 @@ func (s *ReceiptsSubscription) retry(ctx context.Context, attempt uint64) error 
 }
 
 func (s *ReceiptsSubscription) fetchTransactionSupplier(ctx context.Context, source Source, head *protocol.Header, supplier ObjectSupplier) (out transactionContentResult) {
-	activity := s.observation.activity()
-	defer releaseObservation(activity)
-	if s.rounds != nil {
-		return s.fetchControlledTransactionSupplier(ctx, source, head, supplier)
-	}
 	out.supplier, out.reason = supplier, ContentRequestFailure
 	if err := s.head.epochs.Accept(supplier.Epoch); err != nil {
 		out.err, out.reason = err, ContentStaleEpoch
@@ -153,7 +148,12 @@ func (s *ReceiptsSubscription) fetchTransactionSupplier(ctx context.Context, sou
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		fetchRelease, err := s.hooks.acquireFetch(ctx)
+		if err != nil {
+			return nil, err
+		}
 		response := unary.Call(ctx, method, args...)
+		fetchRelease()
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -171,7 +171,13 @@ func (s *ReceiptsSubscription) fetchTransactionSupplier(ctx context.Context, sou
 		return
 	}
 	out.reason = ContentInvalid
+	decodeRelease, err := s.hooks.acquireDecode(ctx)
+	if err != nil {
+		out.err = err
+		return
+	}
 	out.txs, out.err = verifyBlockTransactions(ctx, head, raw, call)
+	decodeRelease()
 	if out.err != nil {
 		return
 	}
@@ -187,47 +193,7 @@ func (s *ReceiptsSubscription) fetchTransactionSupplier(ctx context.Context, sou
 	return
 }
 
-func (s *ReceiptsSubscription) fetchControlledTransactionSupplier(parent context.Context, source Source, head *protocol.Header, supplier ObjectSupplier) (out transactionContentResult) {
-	out.supplier, out.reason = supplier, ContentRequestFailure
-	ctx, cancel := contentRequestContext(parent, s.policy.RequestTimeout)
-	defer cancel()
-	defer func() {
-		out.err = s.commitResourceFailure(parent, ctx, out.err)
-		if err := s.head.epochs.Accept(supplier.Epoch); err != nil && !fatalContentError(out.err) && (out.err == nil || out.reason != ContentInvalid) {
-			out.err, out.reason = err, ContentStaleEpoch
-		}
-		if out.err == nil {
-			out.err = ctx.Err()
-		}
-		out.reason = contentReason(out.err, out.reason)
-		if out.err != nil {
-			if out.hold != nil {
-				out.hold.drop()
-				out.hold = nil
-			}
-			out.txs = nil
-		}
-	}()
-	if err := s.head.epochs.Accept(supplier.Epoch); err != nil {
-		out.err, out.reason = err, ContentStaleEpoch
-		return
-	}
-	out.txs, out.hold, out.err = s.fetchControlledBlockTransactions(parent, ctx, source, head, &out.reason)
-	if out.err == nil {
-		out.reason = ContentVerified
-	}
-	return
-}
-
 func (s *ReceiptsSubscription) prepareReceiptSelection(ctx context.Context, head *protocol.Header, txs protocol.Transactions) ([]int, func(), error) {
-	work, err := s.beginWork(ctx, ctx, s.rounds.resolve)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer work.close()
-	if err := work.processing(); err != nil {
-		return nil, nil, err
-	}
 	if uint64(len(txs)) > (math.MaxUint64-256)/uint64(unsafe.Sizeof(int(0))) {
 		return nil, nil, ErrMemoryBudget
 	}
@@ -275,8 +241,6 @@ func (s *ReceiptsSubscription) fetchReceipts(ctx context.Context, head *protocol
 }
 
 func (s *ReceiptsSubscription) receiptAttempt(ctx context.Context, head *protocol.Header, headerHold *contentOwnership, txs protocol.Transactions, txHold *contentOwnership, indices []int, node AnchorNode, attempt uint64) ([]ethapi.Receipt, ReceiptSupport, func(), error) {
-	activity := s.observation.activity()
-	defer releaseObservation(activity)
 	group, stop := context.WithCancel(ctx)
 	defer stop()
 	// Fixed slots include failures and members never scheduled before Q. Raw
@@ -369,11 +333,6 @@ func (s *ReceiptsSubscription) receiptAttempt(ctx context.Context, head *protoco
 }
 
 func (s *ReceiptsSubscription) fetchReceiptSupplier(ctx context.Context, source Source, head *protocol.Header, txs protocol.Transactions, indices []int, supplier ObjectSupplier) (out receiptContentResult) {
-	activity := s.observation.activity()
-	defer releaseObservation(activity)
-	if s.rounds != nil {
-		return s.fetchControlledReceiptSupplier(ctx, source, head, txs, indices, supplier)
-	}
 	out.supplier, out.reason = supplier, ContentRequestFailure
 	out.observation = rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: source.ID()}, Response: rpc.Response{Exchange: rpc.Exchange{Cause: errReceiptNotRequested}}}
 	// Local failures before transport keep a truthful not-started response.
@@ -424,7 +383,13 @@ func (s *ReceiptsSubscription) fetchReceiptSupplier(ctx context.Context, source 
 		out.err = err
 		return
 	}
+	fetchRelease, err := s.hooks.acquireFetch(ctx)
+	if err != nil {
+		out.err = err
+		return
+	}
 	out.observation.Response = unary.Call(ctx, "eth_getBlockReceipts", head.Hash().Hex())
+	fetchRelease()
 	rawBytes := uint64(len(out.observation.Response.Answer.Result))
 	if body := out.observation.Response.Answer.RPCError; body != nil {
 		rawBytes += uint64(len(body.Message) + len(body.Data))
@@ -457,93 +422,15 @@ func (s *ReceiptsSubscription) fetchReceiptSupplier(ctx context.Context, source 
 		return
 	}
 	out.reason = ContentInvalid
+	decodeRelease, err := s.hooks.acquireDecode(ctx)
+	if err != nil {
+		out.err = err
+		return
+	}
 	canonical, err := proveSelectedReceipts(head, txs, indices, out.observation.Response.Answer.Result)
+	decodeRelease()
 	if err != nil {
 		out.err = err
-		return
-	}
-	out.canonical, out.err = adjudication.NewCanonicalResultOwned(canonical, nil)
-	if out.err == nil {
-		out.reason = ContentVerified
-	}
-	return
-}
-
-func (s *ReceiptsSubscription) fetchControlledReceiptSupplier(parent context.Context, source Source, head *protocol.Header, txs protocol.Transactions, indices []int, supplier ObjectSupplier) (out receiptContentResult) {
-	out.supplier, out.reason = supplier, ContentRequestFailure
-	out.observation = rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: source.ID()}, Response: rpc.Response{Exchange: rpc.Exchange{Cause: errReceiptNotRequested}}}
-	ctx, cancel := contentRequestContext(parent, s.policy.RequestTimeout)
-	defer cancel()
-	defer func() {
-		out.err = s.commitResourceFailure(parent, ctx, out.err)
-		if err := s.head.epochs.Accept(supplier.Epoch); err != nil && !fatalContentError(out.err) && (out.err == nil || out.reason != ContentInvalid) {
-			out.err, out.reason = err, ContentStaleEpoch
-		}
-		if out.err == nil {
-			out.err = ctx.Err()
-		}
-		out.reason = contentReason(out.err, out.reason)
-		if out.err != nil {
-			out.canonical = adjudication.CanonicalResult{}
-			if out.release == nil {
-				out.observation = rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: source.ID()}, Response: rpc.Response{Exchange: rpc.Exchange{Cause: out.err}}}
-			} else if out.observation.Response.Answer.Kind == rpc.AnswerResult && out.observation.Response.Err() == nil {
-				state := rpc.InterpretationUnassessed
-				if out.reason == ContentInvalid {
-					state = rpc.InterpretationRejected
-				}
-				out.observation.Response.Answer.Interpretation = rpc.Interpretation{State: state, Cause: out.err}
-			}
-		}
-	}()
-	if err := s.head.epochs.Accept(supplier.Epoch); err != nil {
-		out.err, out.reason = err, ContentStaleEpoch
-		return
-	}
-	work, err := s.beginWork(parent, ctx, s.rounds.fetch)
-	if err != nil {
-		out.err = err
-		return
-	}
-	defer func() {
-		if out.release == nil {
-			out.observation.Response = rpc.Response{Exchange: rpc.Exchange{Cause: out.err}}
-		}
-		work.close()
-	}()
-	out.observation.Response = work.call(source, "eth_getBlockReceipts", head.Hash().Hex())
-	rawBytes := uint64(len(out.observation.Response.Answer.Result))
-	if body := out.observation.Response.Answer.RPCError; body != nil {
-		rawBytes += uint64(len(body.Message) + len(body.Data))
-	}
-	if rawBytes > s.policy.MaxResponseBytes {
-		out.err = transport.ErrBodyTooLarge
-		return
-	}
-	if rawBytes > (math.MaxUint64-4096)/subscriptionRetainedMultiplier {
-		out.err = ErrMemoryBudget
-		return
-	}
-	// Keep wire facts even for a remote error. The complete envelope is already
-	// bounded by the call; R owns every answer leaving this worker.
-	out.release, out.err = s.reserveContent(parent, ctx, rawBytes*subscriptionRetainedMultiplier+4096)
-	if out.err != nil {
-		return
-	}
-	if out.err = out.observation.Response.Err(); out.err != nil {
-		return
-	}
-	if out.err = work.processing(); out.err != nil {
-		return
-	}
-	out.reason = ContentInvalid
-	canonical, err := proveSelectedReceipts(head, txs, indices, out.observation.Response.Answer.Result)
-	if err != nil {
-		out.err = err
-		return
-	}
-	if out.err = boundedCanonical(canonical, s.policy.MaxResponseBytes); out.err != nil {
-		out.reason = ContentRequestFailure
 		return
 	}
 	out.canonical, out.err = adjudication.NewCanonicalResultOwned(canonical, nil)
@@ -554,20 +441,11 @@ func (s *ReceiptsSubscription) fetchControlledReceiptSupplier(parent context.Con
 }
 
 func (s *ReceiptsSubscription) resolveReceiptAnswers(ctx context.Context, answers []receiptContentResult, attempt uint64) ([]ethapi.Receipt, ReceiptSupport, func(), error) {
-	activity := s.observation.activity()
-	defer releaseObservation(activity)
-	var work *contentWork
-	if s.rounds != nil {
-		var err error
-		work, err = s.beginWork(ctx, ctx, s.rounds.resolve)
-		if err != nil {
-			return nil, ReceiptSupport{}, nil, err
-		}
-		defer work.close()
-		if err := work.processing(); err != nil {
-			return nil, ReceiptSupport{}, nil, err
-		}
+	decodeRelease, err := s.hooks.acquireDecode(ctx)
+	if err != nil {
+		return nil, ReceiptSupport{}, nil, err
 	}
+	defer decodeRelease()
 	canonical := make([]adjudication.CanonicalObservation, len(answers))
 	for i, answer := range answers {
 		var err error

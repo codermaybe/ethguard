@@ -2,14 +2,12 @@ package subscription
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 	"unsafe"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	objectreceipt "github.com/codermaybe/ethguard/internal/ethobject/receipt"
 	"github.com/codermaybe/ethguard/internal/protocol"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/rpc"
@@ -114,25 +112,8 @@ func validateReceiptsPolicy(p ReceiptsSubscriptionPolicy) error {
 }
 
 // NewReceipts freezes the filter and validates its policy before obtaining sources.
-func NewReceipts(owner, setup context.Context, load func() ([]Source, error), q *ethapi.TransactionReceiptsQuery, p ReceiptsSubscriptionPolicy, mode rpc.CorroborationMode, resources Resources) (*ReceiptsSubscription, error) {
-	return NewReceiptsObserved(owner, setup, load, q, p, mode, resources, nil)
-}
-
-func NewReceiptsObserved(owner, setup context.Context, load func() ([]Source, error), q *ethapi.TransactionReceiptsQuery, p ReceiptsSubscriptionPolicy, mode rpc.CorroborationMode, resources Resources, observation *MemoryObservationOptions) (*ReceiptsSubscription, error) {
-	var releaseInput func()
-	if resources != nil {
-		var err error
-		releaseInput, err = resources.PrepareInput(owner, setup, q)
-		if err != nil {
-			return nil, err
-		}
-	}
-	filter, err := func() (receiptsFilter, error) {
-		if releaseInput != nil {
-			defer releaseInput()
-		}
-		return compileReceiptsFilter(q)
-	}()
+func NewReceipts(owner, setup context.Context, load func() ([]Source, error), q *ethapi.TransactionReceiptsQuery, p ReceiptsSubscriptionPolicy, mode rpc.CorroborationMode, hooks ...RuntimeHooks) (*ReceiptsSubscription, error) {
+	filter, err := compileReceiptsFilter(q)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +125,7 @@ func NewReceiptsObserved(owner, setup context.Context, load func() ([]Source, er
 		return nil, err
 	}
 	resolver := adjudication.CanonicalStrict(adjudication.RuleCompareMethodSpecific)
-	shared, err := newContentSubscriptionObserved[ReceiptsEvent](owner, setup, sources, p.Head, p.MemoryBytes, p.MaxConcurrentRequests, uint64(unsafe.Sizeof(ReceiptsSubscription{}))+uint64(len(filter))*192, mode, p.MaxResponseBytes, resources, func() { filter = nil; sources = nil }, observation)
+	shared, err := newContentSubscription[ReceiptsEvent](owner, setup, sources, p.Head, p.MemoryBytes, p.MaxConcurrentRequests, uint64(unsafe.Sizeof(ReceiptsSubscription{}))+uint64(len(filter))*192, mode, hooks...)
 	if err != nil {
 		return nil, err
 	}
@@ -223,19 +204,7 @@ func (s *ReceiptsSubscription) run() {
 			return
 		}
 		releases = append(releases, reservation)
-		var out ReceiptsEvent
-		var pure PreparedRound
-		if s.rounds != nil {
-			pure = s.rounds.resolve
-		}
-		err = s.pureContent(pure, func() error {
-			out = ReceiptsEvent{Path: ReceiptsPathDelta{BaseVersion: d.BaseVersion, NewVersion: d.NewVersion, CommonAncestor: d.CommonAncestor, Retracted: d.Retracted, PreBirthProof: d.PreBirthProof, Reason: d.Reason, Appended: make([]ReceiptsDelivery, 0, len(d.Appended))}, Evaluation: e.Evaluation, Audit: e.Audit}
-			return nil
-		})
-		if err != nil {
-			s.finish(err, e.Audit, nil, releases)
-			return
-		}
+		out := ReceiptsEvent{Path: ReceiptsPathDelta{BaseVersion: d.BaseVersion, NewVersion: d.NewVersion, CommonAncestor: d.CommonAncestor, Retracted: d.Retracted, PreBirthProof: d.PreBirthProof, Reason: d.Reason, Appended: make([]ReceiptsDelivery, 0, len(d.Appended))}, Evaluation: e.Evaluation, Audit: e.Audit}
 		for _, entry := range d.Appended {
 			value, ok := entry.HeaderValue.(*ethapi.Header)
 			if !ok {
@@ -282,30 +251,15 @@ func (s *ReceiptsSubscription) fetchBlock(head *protocol.Header, headerHold *con
 	if err != nil {
 		return ReceiptsDelivery{}, nil, err
 	}
-	var indices []int
-	var inputHold *contentOwnership
-	if s.rounds != nil {
-		var indexHold func()
-		indices, indexHold, err = s.prepareReceiptSelection(ctx, head, txs)
-		if err != nil {
-			txHold.drop()
-			return ReceiptsDelivery{}, nil, err
-		}
-		inputHold = &contentOwnership{refs: 1, release: func() { txHold.drop(); indexHold() }}
-	} else {
-		bytes, overflow := observedProduct(uint64(len(txs)), 2*uint64(unsafe.Sizeof(int(0))))
-		selection := s.observation.active(bytes, overflow, overflow)
-		indices = s.filter.indices(txs)
-		inputHold = &contentOwnership{refs: 1, release: func() { txHold.drop(); releaseObservation(selection) }}
+	indices, indexHold, err := s.prepareReceiptSelection(ctx, head, txs)
+	if err != nil {
+		txHold.drop()
+		return ReceiptsDelivery{}, nil, err
 	}
+	inputHold := &contentOwnership{refs: 1, release: func() { txHold.drop(); indexHold() }}
 	defer inputHold.drop()
 	delivery := ReceiptsDelivery{Node: node, Receipts: make([]ethapi.Receipt, 0), BlockSupplier: supplier, Proof: ReceiptsTransactionsExcluded}
 	if len(txs) == 0 {
-		if s.rounds == nil {
-			if _, err := objectreceipt.VerifyBlockCommitment(head, txs, json.RawMessage(`[]`)); err != nil {
-				return ReceiptsDelivery{}, nil, err
-			}
-		}
 		delivery.Proof = ReceiptsEmptyBlock
 		return delivery, nil, nil
 	}

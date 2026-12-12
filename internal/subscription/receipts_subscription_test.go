@@ -69,7 +69,7 @@ func startTestReceipts(t *testing.T, owner context.Context, query *ethapi.Transa
 	if len(calls) == 1 {
 		mode = rpc.CorroborationForwarded
 	}
-	s, err := NewReceipts(owner, context.Background(), func() ([]Source, error) { return sources, nil }, query, p, mode, nil)
+	s, err := NewReceipts(owner, context.Background(), func() ([]Source, error) { return sources, nil }, query, p, mode)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -611,7 +611,7 @@ func TestReceiptsDisconnectedSupplierCannotVoteDuringSlowUnsubscribe(t *testing.
 				&receiptTestSource{b, lookup},
 				&receiptTestSource{c, lookup},
 			}, nil
-		}, nil, p, rpc.CorroborationMajority, nil)
+		}, nil, p, rpc.CorroborationMajority)
 		if err != nil {
 			t.Fatal(err)
 		}

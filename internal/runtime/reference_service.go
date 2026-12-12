@@ -92,31 +92,18 @@ func (s *ReferenceService) ReferenceForTagBounded(ctx context.Context, tag strin
 	if len(tag) > len(string(rpc.ReferenceFinalized)) {
 		return rpc.ReferenceEvidence{}, fmt.Errorf("anchor: tag length %d exceeds the moving-tag limit: %w", len(tag), rpc.ErrInvalidRequest)
 	}
-	scope, err := adjudication.BeginProcessing(ctx, stage.strict.processing)
-	if err != nil {
-		return rpc.ReferenceEvidence{}, err
-	}
-	var invocation adjudication.Invocation
 	var kind rpc.ReferenceKind
-	func() {
-		defer scope.Close()
-		lowered := strings.ToLower(tag)
-		switch lowered {
-		case "", string(rpc.ReferenceLatest):
-			kind = rpc.ReferenceLatest
-		case string(rpc.ReferenceSafe):
-			kind = rpc.ReferenceSafe
-		case string(rpc.ReferenceFinalized):
-			kind = rpc.ReferenceFinalized
-		default:
-			err = fmt.Errorf("anchor: tag %q is not an anchorable moving tag: %w", tag, rpc.ErrInvalidRequest)
-			return
-		}
-		invocation = facadeInvocation(ctx, stage.memberRefs(), s.rule)
-	}()
-	if err != nil {
-		return rpc.ReferenceEvidence{}, err
+	switch strings.ToLower(tag) {
+	case "", string(rpc.ReferenceLatest):
+		kind = rpc.ReferenceLatest
+	case string(rpc.ReferenceSafe):
+		kind = rpc.ReferenceSafe
+	case string(rpc.ReferenceFinalized):
+		kind = rpc.ReferenceFinalized
+	default:
+		return rpc.ReferenceEvidence{}, fmt.Errorf("anchor: tag %q is not an anchorable moving tag: %w", tag, rpc.ErrInvalidRequest)
 	}
+	invocation := facadeInvocation(ctx, stage.memberRefs(), s.rule)
 	evidence, err := stage.establish(ctx, invocation, rpc.ReferenceRequest{Kind: kind}, adjudication.ReferencePurposeStandaloneAnchor)
 	return referenceServiceResult(evidence, err)
 }

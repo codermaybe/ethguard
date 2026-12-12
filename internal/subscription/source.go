@@ -10,6 +10,35 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
+// RuntimeHooks connects a subscription to optional runtime gates and lifecycle callbacks.
+type RuntimeHooks struct {
+	FetchGate      func(context.Context) (func(), error)
+	DecodeGate     func(context.Context) (func(), error)
+	OnBytesChanged func(delta int64)
+	OnClose        func()
+}
+
+func firstRuntimeHooks(hooks []RuntimeHooks) RuntimeHooks {
+	if len(hooks) == 0 {
+		return RuntimeHooks{}
+	}
+	return hooks[0]
+}
+
+func (h RuntimeHooks) acquireFetch(ctx context.Context) (func(), error) {
+	if h.FetchGate == nil {
+		return func() {}, nil
+	}
+	return h.FetchGate(ctx)
+}
+
+func (h RuntimeHooks) acquireDecode(ctx context.Context) (func(), error) {
+	if h.DecodeGate == nil {
+		return func() {}, nil
+	}
+	return h.DecodeGate(ctx)
+}
+
 // Source supplies one fixed member's identity and bounded subscription capability;
 // the subscription owner never creates or owns the underlying connection.
 // Head recovery and Logs content requests additionally use CallContext when

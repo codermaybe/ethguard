@@ -77,7 +77,7 @@ func processingRead(t *testing.T, node *rpctest.Node, method string, gate *readP
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts = append(opts, WithProcessingGate(gate), WithPlans(map[string]adjudication.ReadPlan{method: plan}))
+	opts = append(opts, WithDecodeGate(gate), WithPlans(map[string]adjudication.ReadPlan{method: plan}))
 	return New(p, adjudication.Corroboration{Floor: 1}, opts...), p
 }
 func TestProcessingHTTPCompletedBodyCanceledWhileWaitingForD(t *testing.T) {
@@ -108,7 +108,13 @@ func TestProcessingHTTPCompletedBodyCanceledWhileWaitingForD(t *testing.T) {
 				}
 				return "0x7", nil
 			})
-			a, p := processingRead(t, node, method, gate)
+			p := fixedPoolWith(t, 1, nil, pool.Member{Name: "s", URL: node.URL(), Dialer: nativehttp.NewDialer()})
+			plan, err := methods.PlanFor(method)
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan.Workload = adjudication.WorkloadHeavy
+			a := New(p, adjudication.Corroboration{Floor: 1}, WithDecodeGate(gate), WithPlans(map[string]adjudication.ReadPlan{method: plan}))
 			type result struct {
 				d   rpc.Decision
 				err error

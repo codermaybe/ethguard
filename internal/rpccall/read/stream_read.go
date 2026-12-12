@@ -76,6 +76,6 @@ func (a *Aggregator) collectVotingProcessed(state *invocationState, members []*p
 	}
 	state.admitted = true
 	if state.sourceCapture != nil && state.collectErr != nil {
-		state.recordEvidence(parent, "collect", state.preparedMethod, rpc.SourceRef{}, nil, state.collectErr.Error())
+		state.recordEvidence("collect", state.preparedMethod, rpc.SourceRef{}, nil, state.collectErr.Error())
 	}
 }

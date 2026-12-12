@@ -2,19 +2,38 @@ package ethadapter
 
 import (
 	"encoding/json"
+	"fmt"
 	"math/big"
 
 	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/rpc"
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethclient"
 	gethrpc "github.com/ethereum/go-ethereum/rpc"
 )
 
+const (
+	maxAdapterRequestBytes = 2 << 20
+	maxAdapterFilterItems  = 16384
+)
+
 // FromGethCallMsg preserves optional amounts and uses input for call data.
 // Gas zero follows geth's omission convention and is reported explicitly.
 func FromGethCallMsg(msg ethereum.CallMsg) (ethapi.CallMsg, ConversionReport, error) {
 	report := ConversionReport{}
+	if len(msg.Data)*2 > maxAdapterRequestBytes {
+		return ethapi.CallMsg{}, report, fmt.Errorf("ethadapter: call data size %d exceeds limit: %w", len(msg.Data), rpc.ErrMemoryBudget)
+	}
+	if len(msg.AccessList) > maxAdapterFilterItems {
+		return ethapi.CallMsg{}, report, fmt.Errorf("ethadapter: accessList length %d exceeds limit %d: %w", len(msg.AccessList), maxAdapterFilterItems, rpc.ErrMemoryBudget)
+	}
+	if len(msg.BlobHashes) > maxAdapterFilterItems {
+		return ethapi.CallMsg{}, report, fmt.Errorf("ethadapter: blobVersionedHashes length %d exceeds limit %d: %w", len(msg.BlobHashes), maxAdapterFilterItems, rpc.ErrMemoryBudget)
+	}
+	if len(msg.AuthorizationList) > maxAdapterFilterItems {
+		return ethapi.CallMsg{}, report, fmt.Errorf("ethadapter: authorizationList length %d exceeds limit %d: %w", len(msg.AuthorizationList), maxAdapterFilterItems, rpc.ErrMemoryBudget)
+	}
 	fields := map[string]any{"from": msg.From, "to": msg.To}
 	for _, item := range []struct {
 		field string
@@ -85,6 +104,19 @@ func blockNumberArg(n *big.Int, nilValue string) (string, error) {
 // FromGethFilterQuery preserves hash/range exclusion and geth's default range
 // (genesis through latest). Empty topic alternatives retain wildcard meaning.
 func FromGethFilterQuery(q ethereum.FilterQuery) (ethapi.FilterQuery, ConversionReport, error) {
+	if len(q.Addresses) > maxAdapterFilterItems {
+		return ethapi.FilterQuery{}, ConversionReport{}, fmt.Errorf("ethadapter: filter addresses length %d exceeds limit %d: %w", len(q.Addresses), maxAdapterFilterItems, rpc.ErrMemoryBudget)
+	}
+	if len(q.Topics) > maxAdapterFilterItems {
+		return ethapi.FilterQuery{}, ConversionReport{}, fmt.Errorf("ethadapter: filter topics length %d exceeds limit %d: %w", len(q.Topics), maxAdapterFilterItems, rpc.ErrMemoryBudget)
+	}
+	totalTopics := 0
+	for _, group := range q.Topics {
+		totalTopics += len(group)
+		if totalTopics > maxAdapterFilterItems {
+			return ethapi.FilterQuery{}, ConversionReport{}, fmt.Errorf("ethadapter: filter topic items exceed limit %d: %w", maxAdapterFilterItems, rpc.ErrMemoryBudget)
+		}
+	}
 	if q.BlockHash != nil && (q.FromBlock != nil || q.ToBlock != nil) {
 		return ethapi.FilterQuery{}, ConversionReport{}, conversionError("FilterQuery", "blockHash", "cannot combine hash and range", nil)
 	}

@@ -3,68 +3,61 @@ package ethadapter
 import (
 	"context"
 	"fmt"
+	"math"
 	"sync"
 	"time"
 
 	"github.com/codermaybe/ethguard"
-	"github.com/codermaybe/ethguard/internal/client/adapterbridge"
 )
 
-// One pipeline serves both admission modes. It never captures a setup view,
-// caller query, From closure, or the transient input reservation.
-type subscriptionFlow[E, T any] struct {
-	client            *Client
-	sub               *channelSubscription[T]
-	native            nativeSubscription[E]
-	basis             ethguard.HeadEvidenceBasis
-	stream            adapterbridge.StreamScope
-	fixed             adapterbridge.LocalReservation
-	controlled        bool
-	memoryObservation adapterbridge.ObservationLease
-	observationCtx    context.Context
-	setupCtx          context.Context
-	setupObserved     preparedSubscriptionObservation
-	method            string
-	started           time.Time
-	channel           chan<- T
-	convert           func(E) ([]T, ConversionReport, error)
-	audit             func(E) *SubscriptionAudit
+type incomingAdmission struct {
+	memory   *bridgeMemory
+	bytes    uint64
+	rejected bool
 }
 
-func (f *subscriptionFlow[E, T]) runControlled(out adapterbridge.SubscriptionOutcome) {
-	if !out.Committed {
-		// The coordinator has already stopped this owner and joined native
-		// rollback. No event worker may be started on a failed setup.
-		f.sub.mu.Lock()
-		f.sub.coreErr, f.sub.adapterErr = out.CoreErr, out.AdapterErr
-		f.sub.mu.Unlock()
+func (a *incomingAdmission) Reserve(n uint64) (func(), error) {
+	release, err := a.memory.Reserve(n)
+	if err != nil {
+		a.rejected = true
+		return nil, err
 	}
-	f.run(out.Committed)
+	a.bytes = n
+	return release, nil
 }
 
-func (f *subscriptionFlow[E, T]) run(committed bool) {
+func subscriptionConversionBytes(nativeBytes uint64) (uint64, error) {
+	const overhead = 4096
+	if nativeBytes > (math.MaxUint64-overhead)/8 {
+		return 0, fmt.Errorf("%w: adapter subscription conversion overflow", ethguard.ErrHeadMemoryBudget)
+	}
+	return nativeBytes*8 + overhead, nil
+}
+
+type subscriptionFlow[E, T any] struct {
+	client         *Client
+	sub            *channelSubscription[T]
+	native         nativeSubscription[E]
+	basis          ethguard.HeadEvidenceBasis
+	fixedRelease   func()
+	observationCtx context.Context
+	method         string
+	started        time.Time
+	channel        chan<- T
+	convert        func(E) ([]T, ConversionReport, error)
+	audit          func(E) *SubscriptionAudit
+}
+
+func (f *subscriptionFlow[E, T]) run() {
 	s := f.sub
 	defer func() {
-		// finishPayload transfers the terminal cause into the caller-visible
-		// channel before dropping a source audit lease. Complete is separate.
 		s.finishPayload()
-		fixed := f.fixed
-		memoryObservation := f.memoryObservation
-		if f.controlled {
-			s.delivery = nil
-		}
+		fixedRelease := f.fixedRelease
 		*f = subscriptionFlow[E, T]{}
-		fixed.Release()
-		releaseSubscriptionObservation(memoryObservation)
+		if fixedRelease != nil {
+			fixedRelease()
+		}
 	}()
-	if !committed {
-		return
-	}
-	if f.controlled && f.client.observing() {
-		f.client.observePreparedSubscription(f.setupCtx, f.started, &f.setupObserved)
-		f.setupObserved = preparedSubscriptionObservation{}
-		f.setupCtx = nil
-	}
 	var workers sync.WaitGroup
 	workers.Add(3)
 	go func() { defer workers.Done(); s.send(f.channel) }()
@@ -91,30 +84,15 @@ func (f *subscriptionFlow[E, T]) run(committed bool) {
 
 drained:
 	if f.client.observing() {
-		var p preparedSubscriptionObservation
-		// Stop has canceled life, but the fixed token stays live until the
-		// complete terminal record and Err handoff are finished.
-		err := f.fixed.Process(context.WithoutCancel(s.life), func() error {
-			p = f.client.prepareSubscriptionObservation(f.method, &SubscriptionAudit{Phase: "terminal", Basis: f.basis}, ConversionReport{}, s.coreErr, s.adapterErr)
-			return nil
-		})
-		if err == nil {
-			f.client.observePreparedSubscription(f.observationCtx, f.started, &p)
-		}
-		p = preparedSubscriptionObservation{}
+		f.client.observeSubscription(f.observationCtx, f.method, f.started, &SubscriptionAudit{Phase: "terminal", Basis: f.basis}, ConversionReport{}, s.coreErr, s.adapterErr)
 	}
 }
 
 func (f *subscriptionFlow[E, T]) convertEvents() {
 	s := f.sub
 	for s.life.Err() == nil {
-		admission := &incomingAdmission{stream: f.stream}
-		var destination ethguard.SubscriptionMemoryBudget = admission
-		if f.controlled {
-			destination = controlledIncomingAdmission{admission}
-		}
-		event, sourceRelease, nextErr := f.native.NextWithBudget(s.life, destination)
-		destination = nil //nolint:ineffassign,wastedassign // The incoming budget wrapper must not retain its admission token past native transfer.
+		admission := &incomingAdmission{memory: &s.memory}
+		event, sourceRelease, nextErr := f.native.NextWithBudget(s.life, admission)
 		if nextErr != nil {
 			cause, adapterCause := nextErr, error(nil)
 			if admission.rejected {
@@ -137,7 +115,7 @@ func (f *subscriptionFlow[E, T]) convertEvents() {
 			}
 			return
 		}
-		var converted adapterbridge.LocalReservation
+		var convertedRelease func()
 		var adapterErr error
 		if nativeRetraction(event) {
 			adapterErr = ethguard.ErrReorgDetected
@@ -145,56 +123,34 @@ func (f *subscriptionFlow[E, T]) convertEvents() {
 			var n uint64
 			n, adapterErr = subscriptionConversionBytes(admission.bytes)
 			if adapterErr == nil {
-				converted, adapterErr = f.stream.Reserve(n)
+				convertedRelease, adapterErr = s.memory.Reserve(n)
 			}
-		}
-		processing := converted
-		if processing == nil {
-			processing = admission.token
-		}
-		if processing == nil {
-			processing = f.fixed
 		}
 		var values []T
 		var report ConversionReport
-		var observation preparedSubscriptionObservation
-		prepared := false
-		processErr := processing.Process(s.life, func() error {
-			if adapterErr == nil {
-				values, report, adapterErr = f.convert(event)
-			}
-			if f.client.observing() {
-				detail := f.audit(event)
-				detail.Phase, detail.Basis = "event", f.basis
-				observation = f.client.prepareSubscriptionObservation(f.method, detail, report, nil, adapterErr)
-				prepared = true
-			}
-			return nil
-		})
-		if processErr != nil && adapterErr == nil {
-			adapterErr = processErr
+		if adapterErr == nil {
+			values, report, adapterErr = f.convert(event)
 		}
 		if adapterErr != nil {
 			s.stop(nil, adapterErr)
 		}
-		if prepared {
-			f.client.observePreparedSubscription(f.observationCtx, f.started, &observation)
+		if f.client.observing() {
+			detail := f.audit(event)
+			detail.Phase, detail.Basis = "event", f.basis
+			f.client.observeSubscription(f.observationCtx, f.method, f.started, detail, report, nil, adapterErr)
 		}
-		// Both native and converted objects remain funded through observation.
-		// Release only after all private aliases of the native event are gone.
 		var zero E
 		event = zero
 		report = ConversionReport{}
-		observation = preparedSubscriptionObservation{}
-		processing, admission = nil, nil //nolint:wastedassign // Clear both reservation aliases before refunding the native event and waiting for another one.
+		admission = nil //nolint:wastedassign // Clear admission before refunding the native event.
 		if sourceRelease != nil {
 			sourceRelease()
 		}
-		sourceRelease = nil //nolint:ineffassign,wastedassign // The released callback may retain the native event; clear it before the next blocking receive.
+		sourceRelease = nil //nolint:ineffassign,wastedassign // Clear before next blocking receive.
 		if adapterErr != nil || len(values) == 0 {
 			values = nil
-			if converted != nil {
-				converted.Release()
+			if convertedRelease != nil {
+				convertedRelease()
 			}
 			if adapterErr != nil {
 				return
@@ -202,8 +158,8 @@ func (f *subscriptionFlow[E, T]) convertEvents() {
 			continue
 		}
 		s.delivery.Pending(len(values))
-		batch := deliveryBatch[T]{values: values, release: converted.Release}
-		values, converted = nil, nil
+		batch := deliveryBatch[T]{values: values, release: convertedRelease}
+		values, convertedRelease = nil, nil
 		select {
 		case <-s.life.Done():
 			batch.values = nil

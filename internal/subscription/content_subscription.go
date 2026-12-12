@@ -87,8 +87,8 @@ type contentSubscription[E any] struct {
 	drainedOnce                       sync.Once
 	head                              *HeadSubscription
 	budget                            *AtomicMemoryBudget
-	rounds                            *contentRounds
-	observation                       *MemoryObservationOptions
+	hooks                             RuntimeHooks
+	onCloseOnce                       sync.Once
 	sources                           []Source
 	slots                             chan struct{}
 	wg                                sync.WaitGroup
@@ -123,15 +123,7 @@ type contentRequest struct {
 	release      func()
 }
 
-func newContentSubscription[E any](owner, setup context.Context, sources []Source, headPolicy HeadSubscriptionPolicy, memory uint64, concurrency int, extra uint64, mode rpc.CorroborationMode) (*contentSubscription[E], error) {
-	return newContentSubscriptionWithResources[E](owner, setup, sources, headPolicy, memory, concurrency, extra, mode, 0, nil, nil)
-}
-
-func newContentSubscriptionWithResources[E any](owner, setup context.Context, sources []Source, headPolicy HeadSubscriptionPolicy, memory uint64, concurrency int, extra uint64, mode rpc.CorroborationMode, response uint64, resources Resources, dropInput func()) (*contentSubscription[E], error) {
-	return newContentSubscriptionObserved[E](owner, setup, sources, headPolicy, memory, concurrency, extra, mode, response, resources, dropInput, nil)
-}
-
-func newContentSubscriptionObserved[E any](owner, setup context.Context, sources []Source, headPolicy HeadSubscriptionPolicy, memory uint64, concurrency int, extra uint64, mode rpc.CorroborationMode, response uint64, resources Resources, dropInput func(), observation *MemoryObservationOptions) (*contentSubscription[E], error) {
+func newContentSubscription[E any](owner, setup context.Context, sources []Source, headPolicy HeadSubscriptionPolicy, memory uint64, concurrency int, extra uint64, mode rpc.CorroborationMode, hooks ...RuntimeHooks) (*contentSubscription[E], error) {
 	if err := setup.Err(); err != nil {
 		return nil, err
 	}
@@ -152,19 +144,8 @@ func newContentSubscriptionObserved[E any](owner, setup context.Context, sources
 	if extra > ^uint64(0)-fixedBytes {
 		return nil, ErrMemoryBudget
 	}
-	var resident MemoryObservation
-	if resources == nil && observation != nil {
-		bytes, overflow := observedSum(memory, headPolicy.MemoryBytes)
-		resident = observation.residentOwner(bytes, overflow)
-		copied := *observation
-		copied.resident = resident
-		observation = &copied
-	}
-	defer releaseObservation(resident)
-	budget := NewMemoryBudget(memory)
-	if resident != nil {
-		budget.onDrained = resident.Retain()
-	}
+	h := firstRuntimeHooks(hooks)
+	budget := newMemoryBudgetWithHook(memory, h.OnBytesChanged)
 	constructed := false
 	defer func() {
 		if !constructed {
@@ -180,30 +161,22 @@ func newContentSubscriptionObserved[E any](owner, setup context.Context, sources
 		fixed()
 		return nil, err
 	}
-	rounds, headResources, rollbackHead, err := prepareContentResources(setup, headPolicy, memory, response, len(sources), budget, resources)
-	if err != nil {
-		fixed()
-		terminalReserve()
-		return nil, err
-	}
 	life, cancel := context.WithCancel(owner)
-	head, err := startNewHeadSubscriptionObserved(life, setup, sources, headPolicy, mode, headResources, observation)
+	headHooks := RuntimeHooks{
+		FetchGate:      h.FetchGate,
+		DecodeGate:     h.DecodeGate,
+		OnBytesChanged: h.OnBytesChanged,
+	}
+	head, err := startNewHeadSubscription(life, setup, sources, headPolicy, mode, headHooks)
 	if err != nil {
 		cancel()
-		if dropInput != nil {
-			dropInput()
-		}
-		sources = nil //nolint:ineffassign,wastedassign // Drop failed setup's source references before rolling back and retiring its resource owners.
 		fixed()
 		terminalReserve()
-		rollbackHead()
 		budget.retire()
 		return nil, err
 	}
-	s := &contentSubscription[E]{progress: observerFrom(setup), life: life, cancel: cancel, done: make(chan struct{}), terminated: make(chan struct{}), drained: make(chan struct{}), watcherDone: make(chan struct{}), head: head, budget: budget, rounds: rounds, sources: append([]Source(nil), sources...), slots: make(chan struct{}, concurrency), notify: make(chan struct{}, 1), terminalReserve: terminalReserve, fixedRelease: fixed, observation: observation}
-	watcherRelease := retainObservation(resident)
+	s := &contentSubscription[E]{progress: observerFrom(setup), life: life, cancel: cancel, done: make(chan struct{}), terminated: make(chan struct{}), drained: make(chan struct{}), watcherDone: make(chan struct{}), head: head, budget: budget, hooks: h, sources: append([]Source(nil), sources...), slots: make(chan struct{}, concurrency), notify: make(chan struct{}, 1), terminalReserve: terminalReserve, fixedRelease: fixed}
 	go func() {
-		defer watcherRelease()
 		defer close(s.watcherDone)
 		select {
 		case <-owner.Done():
@@ -213,6 +186,14 @@ func newContentSubscriptionObserved[E any](owner, setup context.Context, sources
 	}()
 	constructed = true
 	return s, nil
+}
+
+func (s *contentSubscription[E]) reserveContent(parent, request context.Context, bytes uint64) (func(), error) {
+	return s.budget.reserveSubscription(s.life, parent, request, bytes)
+}
+
+func (s *contentSubscription[E]) headTransferBudget() MemoryBudget {
+	return s.budget
 }
 
 func (s *contentSubscription[E]) Basis() EvidenceBasis { return s.head.Basis() }
@@ -231,9 +212,13 @@ func (s *contentSubscription[E]) joinWork() {
 	s.wg.Wait()
 	s.sources = nil
 	s.active = nil
-	s.rounds = nil
 	s.fixedRelease()
 	s.fixedRelease = nil
+	s.onCloseOnce.Do(func() {
+		if s.hooks.OnClose != nil {
+			s.hooks.OnClose()
+		}
+	})
 }
 
 func releaseContentOwnership(releases []func()) {
@@ -338,7 +323,7 @@ func (s *contentSubscription[E]) nextWithBudget(ctx context.Context, destination
 			var retained func()
 			var err error
 			if destination != nil {
-				retained, err = destination.Reserve(saturatingAdd(transferValueBytes(item.event), transferValueBytes(item.audit)))
+				retained, err = destination.Reserve(saturatingAdd(estimateTransferBytes(item.event), estimateTransferBytes(item.audit)))
 			}
 			s.mu.Lock()
 			aborted := s.aborted
@@ -382,7 +367,7 @@ func (s *contentSubscription[E]) nextWithBudget(ctx context.Context, destination
 				size := uint64(4096)
 				var contentTerminal *contentTerminalError
 				if errors.As(terminal, &contentTerminal) {
-					size = saturatingAdd(size, saturatingAdd(transferValueBytes(contentTerminal.Audit), transferValueBytes(contentTerminal.ContentAudit)))
+					size = saturatingAdd(size, saturatingAdd(estimateTransferBytes(contentTerminal.Audit), estimateTransferBytes(contentTerminal.ContentAudit)))
 				}
 				retained, err = destination.Reserve(size)
 			}
@@ -635,30 +620,19 @@ func (h *contentOwnership) drop() {
 }
 
 func (s *contentSubscription[E]) decodeHeader(value *ethapi.Header) (*protocol.Header, *contentOwnership, error) {
-	activity := s.observation.activity()
-	defer releaseObservation(activity)
 	// Header strings are already admitted; reserve their serialization and
 	// decoder workspace before producing another private representation.
 	bytes := uint64(unsafe.Sizeof(*value)) + 8192 + uint64(len(value.ExtraData))
-	var release func()
-	var err error
-	if s.rounds != nil {
-		work, workErr := s.beginWork(s.life, s.life, s.rounds.header)
-		if workErr != nil {
-			return nil, nil, workErr
-		}
-		defer work.close()
-		if err := work.processing(); err != nil {
-			return nil, nil, err
-		}
-		release = func() {}
-	} else {
-		release, err = s.budget.Reserve(bytes * 256)
-	}
+	release, err := s.budget.Reserve(bytes * 256)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer release()
+	decodeRelease, err := s.hooks.acquireDecode(s.life)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer decodeRelease()
 	raw, err := json.Marshal(value)
 	if err != nil {
 		return nil, nil, err

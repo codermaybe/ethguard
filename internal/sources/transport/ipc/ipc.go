@@ -26,7 +26,6 @@ type Dialer struct {
 	MessageTimeout  time.Duration
 	PendingMessages int
 	PendingBytes    uint64
-	BeginMemory     func() transport.MemoryObservation
 }
 
 func NewDialer() Dialer                           { return Dialer{} }
@@ -44,16 +43,6 @@ func (d Dialer) ConnectionReadLimit() int64 {
 }
 
 func (d Dialer) DialContext(ctx context.Context, target string) (transport.Transport, error) {
-	var observation transport.MemoryObservation
-	if d.BeginMemory != nil {
-		observation = d.BeginMemory()
-	}
-	transferred := false
-	defer func() {
-		if !transferred && observation != nil {
-			observation.Release()
-		}
-	}()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -79,8 +68,7 @@ func (d Dialer) DialContext(ctx context.Context, target string) (transport.Trans
 	if limit <= 0 {
 		limit = DefaultReadLimit
 	}
-	transferred = true
-	return &Transport{Transport: streamrpc.New(newConnWithTimeout(raw, limit, d.MessageTimeout), streamrpc.Options{PendingMessages: d.PendingMessages, PendingBytes: d.PendingBytes, Memory: observation, ResponseLimit: limit})}, nil
+	return &Transport{Transport: streamrpc.New(newConnWithTimeout(raw, limit, d.MessageTimeout), streamrpc.Options{PendingMessages: d.PendingMessages, PendingBytes: d.PendingBytes, ResponseLimit: limit})}, nil
 }
 
 // Transport delegates all call, subscription and lifecycle state to streamrpc.

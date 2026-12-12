@@ -134,7 +134,7 @@ func (w *workload) waitRetired(tb testing.TB) {
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		m := w.c.Status().Memory
-		if m.ObservedRoots == 0 && m.ActiveWorkItems == 0 && m.LocalActivities == 0 && m.ActiveBytes == 0 {
+		if m.InFlightLight == 0 && m.InFlightHeavy == 0 && m.WaitingCalls == 0 && m.ActiveSyncWrites == 0 && m.ActiveSubscriptions == 0 && m.SubscriptionBytes == 0 {
 			return
 		}
 		if time.Now().After(deadline) {
@@ -526,8 +526,10 @@ func TestPipelineMeasuredScenario(t *testing.T) {
 				}
 				if w.c != nil {
 					state := w.c.Status().Memory
-					if state.ActiveWorkItems > maxWork || state.ObservedRoots > maxRoots {
-						maxWork, maxRoots = max(maxWork, state.ActiveWorkItems), max(maxRoots, state.ObservedRoots)
+					active := uint64(state.InFlightLight + state.InFlightHeavy + state.ActiveSyncWrites)
+					waiting := uint64(state.WaitingCalls + state.ActiveSubscriptions)
+					if active > maxWork || waiting > maxRoots {
+						maxWork, maxRoots = max(maxWork, active), max(maxRoots, waiting)
 						peakState = state
 					}
 				}

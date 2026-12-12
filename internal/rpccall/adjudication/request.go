@@ -38,19 +38,13 @@ type RequestLimits struct {
 // before semantic use, and raw wire views borrow that one owned snapshot.
 // Nil parameters remain nil, distinct from an explicitly empty array.
 func FreezeParams(params []any) ([]any, json.RawMessage, error) {
-	return FreezeParamsWithScope(params, nil)
-}
-
-// FreezeParamsWithScope applies the JSON safety ceilings without a reserved
-// workset, releasing the processing permit around arbitrary user callbacks.
-func FreezeParamsWithScope(params []any, scope *ProcessingScope) ([]any, json.RawMessage, error) {
-	return FreezeParamsBoundedWithScope(params, RequestLimits{
+	return FreezeParamsBounded(params, RequestLimits{
 		MaxBytes: jsonsafe.MaxBodyBytes,
 		// The resource preflight also counts object names; jsonsafe counts only
 		// values. Its complete-document validation remains authoritative.
 		MaxItems: 2 * jsonsafe.MaxValues,
 		MaxDepth: jsonsafe.MaxNestingDepth,
-	}, scope)
+	})
 }
 
 func (l RequestLimits) Validate() error {

@@ -52,7 +52,7 @@ func ownedRequestFleet(t *testing.T, plan adjudication.ReadPlan, gate *readProce
 	}
 	p := fixedPoolWith(t, 1, nil, members...)
 	stage := &limitsReferenceStage{scriptedStage: scriptedStage{ref: rpc.ReferenceEvidence{Hash: "0x" + strings.Repeat("ab", 32), Height: 16, Status: rpc.Corroborated}}}
-	a := New(p, mustMajorityRule(t), WithPlans(map[string]adjudication.ReadPlan{plan.Method: plan}), WithReferenceStage(stage), WithProcessingGate(gate))
+	a := New(p, mustMajorityRule(t), WithPlans(map[string]adjudication.ReadPlan{plan.Method: plan}), WithReferenceStage(stage), WithDecodeGate(gate))
 	return a, nodes, stage
 }
 
@@ -101,7 +101,7 @@ func TestOwnedRequestReferenceRepresentations(t *testing.T) {
 						}
 						return req, nil
 					}
-					plan.PrepareBounded = func(ctx context.Context, req rpc.Request, _ adjudication.RequestLimits, _ *adjudication.ProcessingScope) (rpc.Request, error) {
+					plan.PrepareBounded = func(ctx context.Context, req rpc.Request, _ adjudication.RequestLimits) (rpc.Request, error) {
 						return plan.Prepare(ctx, req)
 					}
 					a, nodes, stage := ownedRequestFleet(t, plan, gate, `"0x64"`)
@@ -352,7 +352,7 @@ func TestOwnedRequestKeepsJSONUTF8ReplacementSemantics(t *testing.T) {
 				}
 				return req, nil
 			}
-			plan.PrepareBounded = func(ctx context.Context, req rpc.Request, _ adjudication.RequestLimits, _ *adjudication.ProcessingScope) (rpc.Request, error) {
+			plan.PrepareBounded = func(ctx context.Context, req rpc.Request, _ adjudication.RequestLimits) (rpc.Request, error) {
 				return plan.Prepare(ctx, req)
 			}
 			a, nodes, _ := ownedRequestFleet(t, plan, newReadProcessingGate(), `"0x1"`)

@@ -23,11 +23,6 @@ import (
 // before any network contact; the response decoders keep their own
 // response-error classification.
 func (e *execution) transactionPayload(tx *ethapi.Transaction) (*protocol.Transaction, error) {
-	release, err := e.reservation.AcquireProcessing(e.ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer release()
 	return transactionPayload(tx)
 }
 

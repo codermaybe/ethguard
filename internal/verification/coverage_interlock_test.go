@@ -21,7 +21,6 @@ import (
 // of hoping it stays obvious.
 var zeroDirectTestAllowlist = map[string]string{
 	"github.com/codermaybe/ethguard":                                              "thin public facade; public behavior, adapter and memory lifecycle contracts are exercised by internal/verification/facade tests",
-	"github.com/codermaybe/ethguard/internal/client/adapterbridge":                "declaration-only adapter contract; execution, ownership and admission are verified by client, runtime and ethadapter tests",
 	"github.com/codermaybe/ethguard/internal/protocol/gen":                        "offline Python compiler and Go launcher; semantic mutation tests in test_generate.py run in CI/release alongside deterministic freshness checks",
 	"github.com/codermaybe/ethguard/internal/verification/testkit/protocoloracle": "test-only conversion seam; exercised by receipt commitment and subscription content contracts using independent geth encoders",
 	"github.com/codermaybe/ethguard/cmd/rpcsample":                                "CLI recording tool; exercised via internal/diagnostics/rpcsample tests",

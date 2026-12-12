@@ -3,6 +3,7 @@ package runtime
 
 import (
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
@@ -20,23 +21,20 @@ type Inputs struct {
 	Recorder       observe.Recorder
 	CollectTimeout time.Duration
 	Corroboration  adjudication.Corroboration
-	// CallMemory supplies the workset admission policy; nil leaves enforcement
-	// disabled. Build owns a copy. Compose selects the public memory mode.
-	CallMemory *CallMemoryPolicy
+	MaxMemoryBytes uint64
 }
 
 // Runtime owns the assembled execution graph for one client.
 type Runtime struct {
-	pool              *pool.Pool
-	corroboration     adjudication.Corroboration
-	reference         *ReferenceService
-	plans             map[string]adjudication.ReadPlan
-	aggregator        *read.Aggregator
-	collectTimeout    time.Duration
-	callPolicy        *CallMemoryPolicy
-	observationPolicy *CallMemoryPolicy
-	callMemory        *memoryBudget
-	processing        adjudication.ProcessingGate
+	pool           *pool.Pool
+	corroboration  adjudication.Corroboration
+	reference      *ReferenceService
+	plans          map[string]adjudication.ReadPlan
+	aggregator     *read.Aggregator
+	collectTimeout time.Duration
+	limiter        *Limiter
+	decodeGate     *decodeGate
+	subBytes       atomic.Int64
 }
 
 // Build assembles the method catalog, the reference stage and the aggregator. Method binding lives here; the
@@ -48,15 +46,15 @@ func Build(in Inputs) (*Runtime, error) {
 	if in.Pool == nil {
 		return nil, fmt.Errorf("runtime: nil pool")
 	}
-	r := &Runtime{pool: in.Pool}
-	if err := r.initCallMemory(in.CallMemory); err != nil {
-		return nil, err
+	r := &Runtime{
+		pool:       in.Pool,
+		limiter:    NewLimiter(in.MaxMemoryBytes),
+		decodeGate: newDecodeGate(),
 	}
 	stage := NewReferenceStage(ReferenceStageConfig{
-		Pool:           in.Pool,
-		Timeout:        in.CollectTimeout,
-		Recorder:       in.Recorder,
-		ProcessingGate: r.processing,
+		Pool:     in.Pool,
+		Timeout:  in.CollectTimeout,
+		Recorder: in.Recorder,
 	})
 	// The plan registry is assembled from the frozen MethodSpec inventory:
 	// one explicit plan per registered method. The coverage gate holds the
@@ -75,15 +73,12 @@ func Build(in Inputs) (*Runtime, error) {
 	r.collectTimeout = in.CollectTimeout
 	readOptions := []read.Option{
 		read.WithRecorder(in.Recorder),
-		read.WithProcessingGate(r.processing),
+		read.WithDecodeGate(r.decodeGate),
 		read.WithCollectTimeout(in.CollectTimeout),
 		read.WithReferenceStage(stage),
 		read.WithPlans(plans),
 	}
 	r.aggregator = read.New(in.Pool, in.Corroboration, readOptions...)
-	if err := r.attachConnectionMemory(); err != nil {
-		return nil, err
-	}
 	return r, nil
 }
 

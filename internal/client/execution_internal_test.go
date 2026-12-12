@@ -15,6 +15,24 @@ import (
 	"github.com/codermaybe/ethguard/rpctest"
 )
 
+func validClientHeader(t *testing.T, raw []byte) json.RawMessage {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range fields {
+		if string(value) == "null" {
+			delete(fields, name)
+		}
+	}
+	out, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 // lifecycleFleet builds a two-source client whose anchor establishment has
 // one coherent answer.
 func lifecycleFleet(t *testing.T) *Client {
@@ -61,7 +79,7 @@ func lifecycleFleet(t *testing.T) *Client {
 func TestEstablishAnchorNeverTouchesCapture(t *testing.T) {
 	client := lifecycleFleet(t)
 	ctx, capture := WithResult(context.Background())
-	ref, err := client.establishAnchor(ctx, "", nil)
+	ref, err := client.establishAnchor(ctx, "")
 	if err != nil {
 		t.Fatalf("establish: %v", err)
 	}

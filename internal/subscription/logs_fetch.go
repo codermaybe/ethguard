@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"unsafe"
 
 	"github.com/codermaybe/ethguard/ethapi"
@@ -101,11 +100,6 @@ func (s *LogsSubscription) fetchBlock(head *protocol.Header, headerOwnership *co
 }
 
 func (s *LogsSubscription) fetchSupplier(ctx context.Context, source Source, head *protocol.Header, supplier ObjectSupplier) (out logsFetchResult) {
-	activity := s.observation.activity()
-	defer releaseObservation(activity)
-	if s.rounds != nil {
-		return s.fetchControlledSupplier(ctx, source, head, supplier)
-	}
 	out.supplier = supplier
 	if err := s.head.epochs.Accept(supplier.Epoch); err != nil {
 		out.err = err
@@ -156,7 +150,12 @@ func (s *LogsSubscription) fetchSupplier(ctx context.Context, source Source, hea
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		fetchRelease, err := s.hooks.acquireFetch(ctx)
+		if err != nil {
+			return nil, err
+		}
 		raw, err := unary.CallContext(ctx, method, args...)
+		fetchRelease()
 		if canceled := ctx.Err(); canceled != nil {
 			return nil, canceled
 		}
@@ -175,7 +174,13 @@ func (s *LogsSubscription) fetchSupplier(ctx context.Context, source Source, hea
 		return
 	}
 	out.reason = ContentInvalid
+	decodeRelease, err := s.hooks.acquireDecode(ctx)
+	if err != nil {
+		out.err = err
+		return
+	}
 	txs, err := verifyBlockTransactions(ctx, head, raw, call)
+	decodeRelease()
 	if err != nil {
 		out.err = err
 		return
@@ -187,7 +192,13 @@ func (s *LogsSubscription) fetchSupplier(ctx context.Context, source Source, hea
 		return
 	}
 	out.reason = ContentInvalid
+	decodeRelease, err = s.hooks.acquireDecode(ctx)
+	if err != nil {
+		out.err = err
+		return
+	}
 	all, err := proveBlockLogs(head, txs, raw)
+	decodeRelease()
 	if err != nil {
 		out.err = err
 		return
@@ -204,84 +215,6 @@ func (s *LogsSubscription) fetchSupplier(ctx context.Context, source Source, hea
 	if out.err == nil {
 		out.reason = ContentVerified
 	}
-	return
-}
-
-func (s *LogsSubscription) fetchControlledSupplier(parent context.Context, source Source, head *protocol.Header, supplier ObjectSupplier) (out logsFetchResult) {
-	out.supplier, out.reason = supplier, ContentRequestFailure
-	ctx, cancel := contentRequestContext(parent, s.policy.RequestTimeout)
-	defer cancel()
-	defer func() {
-		out.err = s.commitResourceFailure(parent, ctx, out.err)
-		if err := s.head.epochs.Accept(supplier.Epoch); err != nil && !memoryFailure(out.err) && (out.err == nil || out.reason != ContentInvalid) {
-			out.err, out.reason = err, ContentStaleEpoch
-		}
-		if out.err == nil {
-			out.err = ctx.Err()
-		}
-		out.reason = contentReason(out.err, out.reason)
-		if out.err != nil {
-			if out.release != nil {
-				out.release()
-				out.release = nil
-			}
-			out.logs = nil
-		}
-	}()
-	if err := s.head.epochs.Accept(supplier.Epoch); err != nil {
-		out.err, out.reason = err, ContentStaleEpoch
-		return
-	}
-	var txHold *contentOwnership
-	var txs protocol.Transactions
-	txs, txHold, out.err = s.fetchControlledBlockTransactions(parent, ctx, source, head, &out.reason)
-	if out.err != nil {
-		return
-	}
-	defer txHold.drop()
-	// The complete transaction round has returned its A. Its retained product
-	// now lives in this stream's R while the same timeout enters the next round.
-	work, err := s.beginWork(parent, ctx, s.rounds.fetch)
-	if err != nil {
-		out.err = err
-		return
-	}
-	defer work.close()
-	response := work.call(source, "eth_getBlockReceipts", head.Hash().Hex())
-	if out.err = response.Err(); out.err != nil {
-		return
-	}
-	if uint64(len(response.Answer.Result)) > s.policy.MaxResponseBytes {
-		out.err = transport.ErrBodyTooLarge
-		return
-	}
-	if out.err = work.processing(); out.err != nil {
-		return
-	}
-	out.reason = ContentInvalid
-	all, err := proveBlockLogs(head, txs, response.Answer.Result)
-	if err != nil {
-		out.err = err
-		return
-	}
-	matched := make([]ethapi.Log, 0, len(all))
-	for _, entry := range all {
-		if s.filter.matches(entry) {
-			matched = append(matched, entry)
-		}
-	}
-	// Acquire the independent event storage before copying selected entries.
-	bytes := logsContentBytes(matched)
-	if uint64(len(supplier.Epoch.SourceID)) > math.MaxUint64-bytes {
-		out.err = ErrMemoryBudget
-		return
-	}
-	out.release, out.err = s.reserveContent(parent, ctx, bytes+uint64(len(supplier.Epoch.SourceID)))
-	if out.err != nil {
-		return
-	}
-	out.logs = append(make([]ethapi.Log, 0, len(matched)), matched...)
-	out.reason = ContentVerified
 	return
 }
 

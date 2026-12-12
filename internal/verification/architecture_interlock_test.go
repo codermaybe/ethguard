@@ -17,7 +17,6 @@ import (
 const modulePath = "github.com/codermaybe/ethguard"
 const subscriptionBridgePath = modulePath + "/internal/subscription/bridge"
 const clientPath = modulePath + "/internal/client"
-const adapterBridgePath = clientPath + "/adapterbridge"
 
 // Repository-level tests share paths relative to the module root.
 func TestMain(m *testing.M) {
@@ -126,7 +125,7 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 
 		if inPackageTree(pkg.ImportPath, modulePath+"/ethadapter") {
 			for imp := range imports {
-				if inPackageTree(imp, modulePath+"/internal") && imp != subscriptionBridgePath && imp != adapterBridgePath {
+				if inPackageTree(imp, modulePath+"/internal") && imp != subscriptionBridgePath {
 					t.Errorf("adapter %s imports private package %s", pkg.ImportPath, imp)
 				}
 			}
@@ -187,7 +186,7 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 					continue
 				}
 				switch imp {
-				case modulePath, modulePath + "/ethapi", modulePath + "/rpc", subscriptionBridgePath, adapterBridgePath,
+				case modulePath, modulePath + "/ethapi", modulePath + "/rpc", subscriptionBridgePath,
 					"github.com/ethereum/go-ethereum", "github.com/ethereum/go-ethereum/common",
 					"github.com/ethereum/go-ethereum/core/types", "github.com/ethereum/go-ethereum/crypto",
 					"github.com/ethereum/go-ethereum/trie", "github.com/ethereum/go-ethereum/ethclient", "github.com/ethereum/go-ethereum/rpc",
@@ -211,17 +210,11 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 					continue
 				}
 				switch imp {
-				case clientPath, modulePath + "/internal/client/values", modulePath + "/internal/subscription", adapterBridgePath:
+				case clientPath, modulePath + "/internal/client/values", modulePath + "/internal/subscription":
 					// Explicit client methods, pure decoders and subscription
 					// type/default exports remain a facade, not execution assembly.
 				default:
 					t.Errorf("root facade imports implementation package %s directly", imp)
-				}
-			}
-		case adapterBridgePath:
-			for _, imp := range pkg.Imports {
-				if strings.Contains(strings.Split(imp, "/")[0], ".") {
-					t.Errorf("adapter contract imports non-standard dependency %s", imp)
 				}
 			}
 		case clientPath:
@@ -498,7 +491,7 @@ func TestRootGoFilesAreFacadeFiles(t *testing.T) {
 			files = append(files, entry.Name())
 		}
 	}
-	want := []string{"adapter.go", "client.go", "doc.go", "result.go", "rpc.go", "subscription.go"}
+	want := []string{"client.go", "doc.go", "result.go", "rpc.go", "subscription.go"}
 	if !slices.Equal(files, want) {
 		t.Fatalf("root Go sources = %v, want facade files %v", files, want)
 	}

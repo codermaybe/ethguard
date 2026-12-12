@@ -1,9 +1,9 @@
 package read
 
 import (
+	"context"
 	"errors"
 	"fmt"
-
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/fieldprojection"
@@ -144,11 +144,39 @@ func (state *invocationState) verdicts() []adjudication.SourceVerdict {
 	return verdicts
 }
 
+// decodePermit tracks a single Heavy-tier decode gate lease across
+// same-source dependency pauses so it is always released once.
+type decodePermit struct {
+	gate    DecodeGate
+	release func()
+}
+
+func (p *decodePermit) acquire(ctx context.Context) error {
+	if p == nil || p.gate == nil {
+		return nil
+	}
+	release, err := p.gate.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	p.release = release
+	return nil
+}
+
+func (p *decodePermit) releaseIfHeld() {
+	if p == nil || p.release == nil {
+		return
+	}
+	release := p.release
+	p.release = nil
+	release()
+}
+
 // admitSlot is the only source-processing writer. The receiving coordinator
-// calls it synchronously within this invocation. The shared processing gate
-// bounds pure work across invocations; dependency waits release its permit. Binding
-// and complete extension extraction finish while a successful result's original
-// body is alive; only then may its saved canonical value replace that body.
+// calls it synchronously within this invocation. Heavy-tier reads acquire the
+// shared decode gate around JSON decoding; dependency waits release its permit.
+// Binding and complete extension extraction finish while a successful result's
+// original body is alive; only then may its saved canonical value replace that body.
 func (a *Aggregator) admitSlot(state *invocationState, i int) {
 	if state.slots[i].complete {
 		return
@@ -159,14 +187,13 @@ func (a *Aggregator) admitSlot(state *invocationState, i int) {
 	}
 	response := state.slots[i].Response
 	bodyEligible := response.Exchange.Cause == nil && (response.Answer.Kind == rpc.AnswerResult && len(response.Answer.Result) > 0 || state.callResolver != nil && response.Answer.Kind == rpc.AnswerProtocolError)
-	if !bodyEligible {
-		state.recordEvidence(state.ctx, "response", state.preparedMethod, state.slots[i].Src.Ref(), response.Answer.Result, errText)
+	state.recordEvidence("response", state.preparedMethod, state.slots[i].Src.Ref(), response.Answer.Result, errText)
+	if !bodyEligible || a.decodeGate == nil || state.plan == nil || state.plan.Workload != adjudication.WorkloadHeavy {
 		a.admitSlotProcessing(state, i, nil)
 		return
 	}
-	scope, gateErr := adjudication.BeginProcessing(state.ctx, a.processingGate)
-	if gateErr != nil {
-		state.sourceCapture.Drop()
+	permit := &decodePermit{gate: a.decodeGate}
+	if gateErr := permit.acquire(state.ctx); gateErr != nil {
 		slot := &state.slots[i]
 		method := slot.Response.Answer.Interpretation
 		eligible := slot.Response.Answer.Kind == rpc.AnswerResult || state.callResolver != nil && slot.Response.Answer.Kind == rpc.AnswerProtocolError
@@ -179,12 +206,11 @@ func (a *Aggregator) admitSlot(state *invocationState, i int) {
 		}
 		return
 	}
-	defer scope.Close()
-	state.recordEvidenceInScope(scope, "response", state.preparedMethod, state.slots[i].Src.Ref(), response.Answer.Result, errText)
-	a.admitSlotProcessing(state, i, scope)
+	defer permit.releaseIfHeld()
+	a.admitSlotProcessing(state, i, permit)
 }
 
-func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, scope *adjudication.ProcessingScope) {
+func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, permit *decodePermit) {
 	slot := &state.slots[i]
 	if slot.complete {
 		return
@@ -231,15 +257,14 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, scope *a
 				state.internalFault = errors.Join(state.internalFault, slot.Response.Answer.Interpretation.Cause)
 			}
 			if state.sourceCapture != nil && slot.Response.Answer.Interpretation.Cause != nil {
-				scope.Close()
-				state.recordEvidence(state.ctx, "admission", state.preparedMethod, slot.Src.Ref(), nil, evidenceError(state.ctx, slot.Response.Answer.Interpretation.Cause))
+				state.recordEvidence("admission", state.preparedMethod, slot.Src.Ref(), nil, evidenceError(state.ctx, slot.Response.Answer.Interpretation.Cause))
 			}
 			return
 		}
 		slot.callResult = savedCall.Result
 	}
 	if state.processorRoute != nil {
-		result, err := state.processorRoute(state.ctx, state.admissionRequest, value, a.sameSourceCaller(state, i, scope))
+		result, err := state.processorRoute(state.ctx, state.admissionRequest, value, a.sameSourceCaller(state, i, permit))
 		switch {
 		case errors.Is(err, rpc.ErrInvalidCanonicalResult), err != nil && !result.IsZero(), err == nil && result.IsZero():
 			if !errors.Is(err, rpc.ErrInvalidCanonicalResult) {
@@ -249,7 +274,7 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, scope *a
 			slot.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: err}
 			return
 		case err != nil:
-			state.recordAdmissionFault(i, err, scope)
+			state.recordAdmissionFault(i, err)
 			return
 		}
 		slot.result = result
@@ -267,8 +292,8 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, scope *a
 	}
 
 	if state.plan != nil && state.plan.Bind != nil && state.reference != nil && slot.Response.Answer.Kind == rpc.AnswerResult {
-		if err := state.plan.Bind(state.ctx, state.admissionRequest, state.reference, value, a.sameSourceCaller(state, i, scope)); err != nil {
-			state.recordAdmissionFault(i, err, scope)
+		if err := state.plan.Bind(state.ctx, state.admissionRequest, state.reference, value, a.sameSourceCaller(state, i, permit)); err != nil {
+			state.recordAdmissionFault(i, err)
 			return
 		}
 	}
@@ -281,7 +306,7 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, scope *a
 		// generated official-shape precondition before walking their unknowns.
 		if state.processorRoute == nil && state.callResolver == nil && state.checkedResolver == nil {
 			if err := response.ValidateResult(state.preparedMethod, value); err != nil {
-				state.recordAdmissionFault(i, fmt.Errorf("%w: official response: %v", rpc.ErrMalformedResponse, err), scope)
+				state.recordAdmissionFault(i, fmt.Errorf("%w: official response: %v", rpc.ErrMalformedResponse, err))
 				return
 			}
 		}
@@ -291,7 +316,7 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, scope *a
 				state.internalFault = errors.Join(state.internalFault, err)
 				slot.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: err}
 			} else {
-				state.recordAdmissionFault(i, fmt.Errorf("%w: extension shape: %v", rpc.ErrMalformedResponse, err), scope)
+				state.recordAdmissionFault(i, fmt.Errorf("%w: extension shape: %v", rpc.ErrMalformedResponse, err))
 			}
 			return
 		}
@@ -332,11 +357,6 @@ func (state *invocationState) canStop() bool {
 	if state.internalFault != nil || state.snap.Mode == rpc.CorroborationUnanimity || state.forwarded() || state.pendingLocal || state.ctx.Err() != nil {
 		return false
 	}
-	scope, gateErr := adjudication.BeginProcessing(state.ctx, state.processingGate)
-	if gateErr != nil {
-		return false
-	}
-	defer scope.Close()
 	var decision rpc.Decision
 	var err error
 	if state.callResolver != nil {

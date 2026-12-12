@@ -44,7 +44,6 @@ type StrictHeadEstablishment struct {
 	// identityResponseLimit is independent of reference body reception. Zero
 	// preserves ordinary construction; bounded calls set it on a local copy.
 	identityResponseLimit int64
-	processing            adjudication.ProcessingGate
 	// Reference candidates contain only the hash/number identity already
 	// checked by collectCommon. Business block bodies are not reference keys.
 	head adjudication.CanonicalOutcomeResolver
@@ -95,25 +94,6 @@ func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool
 }
 
 func (e *StrictHeadEstablishment) finishCommon(ctx context.Context, members []*pool.Source, snap adjudication.Corroboration, tag string, purpose adjudication.ReferencePurpose, common commonHeadRound, started time.Time) (strictHeadRound, error) {
-	release, gateErr := acquireProcessing(ctx, e.processing)
-	if gateErr != nil {
-		// The collected facts already belong to this round. Cancellation while
-		// waiting for D withholds adjudication, not those observed source facts.
-		// This fallback builds metadata only; it never decodes or copies bodies.
-		outcome := read.RoundOutcome(common.emissions)
-		decision := attachReferenceParentFaults(outcome.Decision, common.parentFaults)
-		decision.Adjudication.Basis, decision.Adjudication.Required = len(members), snap.Required(len(members))
-		decision.Adjudication.Reason = rpc.ReasonUnassessed
-		decision.Participants = make([]rpc.SourceRef, len(members))
-		for i, source := range members {
-			decision.Participants[i] = source.Ref()
-		}
-		decision = attachRoundFaults(decision, common.err)
-		reference := evidenceFromDecision(decision, tag)
-		read.RecordRound(e.rec, started, anchorMethodName, decision, gateErr, common.emissions, outcome.Verdicts)
-		return strictHeadRound{reference: reference, emissions: common.emissions, collectErr: common.err}, gateErr
-	}
-	defer release()
 	emissions, collectErr := common.emissions, common.err
 	if collectErr == nil {
 		answered := false
@@ -161,7 +141,6 @@ func (e *StrictHeadEstablishment) finishCommon(ctx context.Context, members []*p
 			ref.Adjudication.Reason = rpc.ReasonGuaranteeNotMet
 			ref.Hash, ref.Height, ref.Paths = "", 0, nil
 		}
-		release()
 		read.RecordRound(e.rec, started, anchorMethodName, decision, err, emissions, outcome.Verdicts)
 		return strictHeadRound{reference: ref, emissions: emissions}, err
 	}
@@ -170,7 +149,6 @@ func (e *StrictHeadEstablishment) finishCommon(ctx context.Context, members []*p
 		// own sentinel, with the round's faults attached.
 		decision = attachRoundFaults(decision, collectErr)
 		reference := evidenceFromDecision(decision, tag)
-		release()
 		read.RecordRound(e.rec, started, anchorMethodName, decision, collectErr, emissions, slotOutcome.Verdicts)
 		return strictHeadRound{reference: reference, emissions: emissions, collectErr: collectErr}, collectErr
 	}
@@ -178,7 +156,6 @@ func (e *StrictHeadEstablishment) finishCommon(ctx context.Context, members []*p
 		if malformed, malformedErr := read.RoundMalformedFault(emissions); malformed {
 			err := fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, malformedErr)
 			reference := evidenceFromDecision(decision, tag)
-			release()
 			read.RecordRound(e.rec, started, anchorMethodName, decision, err, emissions, slotOutcome.Verdicts)
 			return strictHeadRound{reference: reference, emissions: emissions, collectErr: collectErr}, err
 		}
@@ -217,7 +194,6 @@ func (e *StrictHeadEstablishment) finishCommon(ctx context.Context, members []*p
 	decision = attachRoundFaults(decision, collectErr)
 	reference := evidenceFromDecision(decision, tag)
 	if resolveErr != nil {
-		release()
 		read.RecordRound(e.rec, started, anchorMethodName, decision, resolveErr, emissions, verdicts)
 		return strictHeadRound{reference: reference, emissions: emissions, collectErr: collectErr}, resolveErr
 	}
@@ -237,7 +213,6 @@ func (e *StrictHeadEstablishment) finishCommon(ctx context.Context, members []*p
 			reference.Adjudication.Reason = rpc.ReasonGuaranteeNotMet
 		}
 	}
-	release()
 	read.RecordRound(e.rec, started, anchorMethodName, decision, err, emissions, verdicts)
 	return strictHeadRound{reference: reference, emissions: emissions, collectErr: collectErr}, err
 }

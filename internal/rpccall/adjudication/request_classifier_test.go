@@ -2,7 +2,6 @@ package adjudication
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"math/big"
@@ -10,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/rpc"
@@ -550,38 +548,6 @@ func TestRequestClassifierDifferentialCorpus(t *testing.T) {
 				t.Fatalf("snapshot mismatch:\n got: %s\nwant: %s", snapshot, want)
 			}
 		})
-	}
-}
-
-func TestRequestClassifierCallbackCancellationAndScopeRelease(t *testing.T) {
-	gate := make(processingTestGate, 1)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
-
-	scope, err := BeginProcessing(ctx, gate)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer scope.Close()
-
-	calls := 0
-	param := processingJSONCallback(func() ([]byte, error) {
-		calls++
-		// Verify permit was released before invoking user callback.
-		release, err := gate.Acquire(ctx)
-		if err != nil {
-			return nil, err
-		}
-		release()
-		cancel()
-		return []byte(`"ok"`), nil
-	})
-	_, _, err = FreezeParamsBoundedWithScope([]any{param}, boundedRequestLimits(), scope)
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("expected context.Canceled, got %v", err)
-	}
-	if calls != 1 {
-		t.Fatalf("callback calls = %d, want 1", calls)
 	}
 }
 

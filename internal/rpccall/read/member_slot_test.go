@@ -236,7 +236,7 @@ func (r extensionInjectingResolver) ResolveCanonicalCorroborated(c adjudication.
 }
 
 func TestResolverExtensionsCannotBypassFinalSourceQualification(t *testing.T) {
-	for _, name := range []string{"success", "core-failure", "unregistered", "no-sample", "processing-failure"} {
+	for _, name := range []string{"success", "core-failure", "unregistered", "no-sample"} {
 		t.Run(name, func(t *testing.T) {
 			a, state := slotFixture(t)
 			injected := &rpc.ExtensionSet{Fields: []rpc.ExtensionField{{Path: "/injected", Value: json.RawMessage(`{"forged":true}`), Sources: []rpc.SourceRef{{ID: "not-a-member"}}}}}
@@ -268,12 +268,6 @@ func TestResolverExtensionsCannotBypassFinalSourceQualification(t *testing.T) {
 			} else if err != nil {
 				t.Fatal(err)
 			}
-			if name == "processing-failure" {
-				ctx, cancel := context.WithCancel(state.ctx)
-				cancel()
-				state.ctx = ctx
-				a.processingGate = newReadProcessingGate()
-			}
 			decision, err = a.projectPhase(state, time.Now(), decision, err)
 			if name == "success" {
 				if err != nil || decision.Extensions == nil || len(decision.Extensions.Fields) != 2 {
@@ -286,9 +280,6 @@ func TestResolverExtensionsCannotBypassFinalSourceQualification(t *testing.T) {
 				}
 			} else if decision.Extensions != nil {
 				t.Fatalf("resolver extensions escaped %s: %+v", name, decision.Extensions)
-			}
-			if name == "processing-failure" && !errors.Is(err, context.Canceled) {
-				t.Fatalf("processing failure lost: %v", err)
 			}
 			if len(injected.Fields) != 1 || injected.Fields[0].Path != "/injected" || string(injected.Fields[0].Value) != `{"forged":true}` {
 				t.Fatal("resolver-owned value was mutated while discarding it")
@@ -383,7 +374,7 @@ func TestMajorityFreezeIgnoresLateMaterialAndJoinsCleanup(t *testing.T) {
 	plan := adjudication.ReadPlan{Method: "eth_syncing", Canonical: &adjudication.CanonicalRead{Process: process, Resolver: adjudication.CanonicalStrict("fixture")}}
 	recorder := &captureRecorder{}
 	gate := newReadProcessingGate()
-	a := New(p, adjudication.Corroboration{Floor: 2}, WithProcessingGate(gate), WithPlans(map[string]adjudication.ReadPlan{"eth_syncing": plan}), WithRecorder(recorder))
+	a := New(p, adjudication.Corroboration{Floor: 2}, WithDecodeGate(gate), WithPlans(map[string]adjudication.ReadPlan{"eth_syncing": plan}), WithRecorder(recorder))
 	capture := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 1 << 20}, true)
 	ctx, cancel := context.WithTimeout(sourcecapture.WithCapture(t.Context(), capture), 2*time.Second)
 	defer cancel()

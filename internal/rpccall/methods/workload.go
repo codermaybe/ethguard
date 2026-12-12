@@ -41,8 +41,8 @@ func workloadShapeError() error {
 
 // boundedValidation adapts validation-only hooks, without copying or invoking
 // their logic twice. Snapshotting hooks provide their own bounded capability.
-func boundedValidation(prepare func(context.Context, rpc.Request) (rpc.Request, error)) func(context.Context, rpc.Request, adjudication.RequestLimits, *adjudication.ProcessingScope) (rpc.Request, error) {
-	return func(ctx context.Context, req rpc.Request, limits adjudication.RequestLimits, _ *adjudication.ProcessingScope) (rpc.Request, error) {
+func boundedValidation(prepare func(context.Context, rpc.Request) (rpc.Request, error)) func(context.Context, rpc.Request, adjudication.RequestLimits) (rpc.Request, error) {
+	return func(ctx context.Context, req rpc.Request, limits adjudication.RequestLimits) (rpc.Request, error) {
 		if _, err := adjudication.CheckRequestInput(req.Params, limits); err != nil {
 			return rpc.Request{}, err
 		}

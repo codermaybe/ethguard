@@ -1,57 +1,18 @@
 package subscription
 
 // Logs and Receipts share the complete block content beneath a selected head.
-// The controlled fetch transfers transactions to residency before ending its
-// round; the proofs below serve both ordinary and controlled suppliers.
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math"
 
 	"github.com/codermaybe/ethguard/ethapi"
 	objectblock "github.com/codermaybe/ethguard/internal/ethobject/block"
 	objectreceipt "github.com/codermaybe/ethguard/internal/ethobject/receipt"
 	"github.com/codermaybe/ethguard/internal/protocol"
-	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/rpc"
 )
-
-// Transactions become resident before this round ends. Dependency calls reuse
-// its A and suspend D through ProcessingScope.Outside.
-func (s *contentSubscription[E]) fetchControlledBlockTransactions(parent, ctx context.Context, source Source, head *protocol.Header, reason *ContentReason) (protocol.Transactions, *contentOwnership, error) {
-	*reason = ContentRequestFailure
-	work, err := s.beginWork(parent, ctx, s.rounds.fetch)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer work.close()
-	response := work.call(source, "eth_getBlockByHash", head.Hash().Hex(), true)
-	if err := response.Err(); err != nil {
-		return nil, nil, err
-	}
-	if uint64(len(response.Answer.Result)) > s.rounds.response {
-		return nil, nil, transport.ErrBodyTooLarge
-	}
-	if err := work.processing(); err != nil {
-		return nil, nil, err
-	}
-	*reason = ContentInvalid
-	raw := response.Answer.Result
-	txs, err := verifyBlockTransactions(ctx, head, raw, work.caller(source))
-	if err != nil {
-		return nil, nil, err
-	}
-	if uint64(len(raw)) > (math.MaxUint64-16384)/subscriptionRetainedMultiplier {
-		return nil, nil, ErrMemoryBudget
-	}
-	held, err := s.reserveContent(parent, ctx, uint64(len(raw))*subscriptionRetainedMultiplier+16384)
-	if err != nil {
-		return nil, nil, err
-	}
-	return txs, &contentOwnership{refs: 1, release: held}, nil
-}
 
 // verifyBlockTransactions uses the existing full-block admission, including the
 // transaction root and original declarations. The head is already selected by

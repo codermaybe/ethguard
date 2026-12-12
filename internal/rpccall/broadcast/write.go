@@ -13,21 +13,11 @@ import (
 // the frozen basis and binds the winner to the locally submitted transaction.
 // Minority dissent does not defeat a quorum; a foreign winning hash does.
 func ResolveWriteBroadcast(basis int, rule adjudication.Corroboration, expectedHash string, answers []rpc.SourceAnswer, faults []error) (rpc.WriteDecision, error) {
-	return ResolveWriteBroadcastWithScope(basis, rule, expectedHash, answers, faults, nil)
-}
-
-// ResolveWriteBroadcastWithScope releases only around error-contract queries.
-// Cloning, clustering and the decision remain within the caller's processing
-// permit. Local resource refusals retain candidates without inventing support.
-func ResolveWriteBroadcastWithScope(basis int, rule adjudication.Corroboration, expectedHash string, answers []rpc.SourceAnswer, faults []error, scope *adjudication.ProcessingScope) (rpc.WriteDecision, error) {
 	decision := rpc.WriteDecision{SubmittedHash: expectedHash,
 		Adjudication: rpc.Adjudication{Basis: basis, Required: rule.Required(basis), Reason: rpc.ReasonNoCandidate},
 	}
 	if rule.Mode == rpc.CorroborationForwarded {
 		decision.Adjudication.Required = 1
-	}
-	if err := scope.Resume(); err != nil {
-		return decision, err
 	}
 	decision.Sources = answers
 	decision = decision.Clone()
@@ -47,10 +37,7 @@ func ResolveWriteBroadcastWithScope(basis int, rule adjudication.Corroboration, 
 	if expectedHash == "" || basis < 0 || basis != len(answers) || rule.Mode < rpc.CorroborationMajority || rule.Mode > rpc.CorroborationForwarded || rule.Floor < 0 {
 		return invalid("missing submitted hash or inconsistent voting basis")
 	}
-	facts, invalidMsg, err := admitWriteAnswers(decision.Sources, scope)
-	if err != nil {
-		return decision, err
-	}
+	facts, invalidMsg := admitWriteAnswers(decision.Sources)
 	if invalidMsg != "" {
 		return invalid(invalidMsg)
 	}
@@ -75,69 +62,54 @@ type writeSourceFact struct {
 	localCause error
 }
 
-// admitWriteAnswers runs Phase 1: structural admission and all external
-// error-contract queries (Answer.Validate, SourceResourceCause, ProtocolError)
-// under scope.Outside, producing normalized per-source facts.
-func admitWriteAnswers(sources []rpc.SourceAnswer, scope *adjudication.ProcessingScope) ([]writeSourceFact, string, error) {
+// admitWriteAnswers runs Phase 1: structural admission and error-contract
+// queries, producing normalized per-source facts.
+func admitWriteAnswers(sources []rpc.SourceAnswer) ([]writeSourceFact, string) {
 	facts := make([]writeSourceFact, len(sources))
 	seen := make(map[string]bool, len(sources))
 	for i := range sources {
-		fact, invalidMsg, err := admitWriteAnswer(&sources[i], seen, scope)
-		if err != nil || invalidMsg != "" {
-			return nil, invalidMsg, err
+		fact, invalidMsg := admitWriteAnswer(&sources[i], seen)
+		if invalidMsg != "" {
+			return nil, invalidMsg
 		}
 		facts[i] = fact
 	}
-	return facts, "", nil
+	return facts, ""
 }
 
-func admitWriteAnswer(answer *rpc.SourceAnswer, seen map[string]bool, scope *adjudication.ProcessingScope) (writeSourceFact, string, error) {
+func admitWriteAnswer(answer *rpc.SourceAnswer, seen map[string]bool) (writeSourceFact, string) {
 	if answer.Source.ID == "" || seen[answer.Source.ID] {
-		return writeSourceFact{}, "duplicate or missing source identity", nil
+		return writeSourceFact{}, "duplicate or missing source identity"
 	}
 	if !answer.Attempted && (answer.Exchange.Progress != rpc.ExchangeNotStarted || answer.Answer.Kind != rpc.AnswerUnassessed) {
-		return writeSourceFact{}, "unattempted source carries an exchange or answer", nil
+		return writeSourceFact{}, "unattempted source carries an exchange or answer"
 	}
-	var validationErr error
-	if err := scope.Outside(func() error { validationErr = answer.Answer.Validate(answer.Exchange); return nil }); err != nil {
-		return writeSourceFact{}, "", err
-	}
-	if validationErr != nil {
-		return writeSourceFact{}, "invalid source response summary", nil
+	if answer.Answer.Validate(answer.Exchange) != nil {
+		return writeSourceFact{}, "invalid source response summary"
 	}
 	if msg := validateWriteAnswerCause(answer); msg != "" {
-		return writeSourceFact{}, msg, nil
+		return writeSourceFact{}, msg
 	}
 	seen[answer.Source.ID] = true
 	if answer.Answer.Interpretation.State == rpc.InterpretationInternalFailure {
-		return writeSourceFact{}, "internal write interpretation failure", nil
+		return writeSourceFact{}, "internal write interpretation failure"
 	}
-	var localCause error
-	if err := scope.Outside(func() error { localCause = adjudication.SourceResourceCause(answer.SourceSummary); return nil }); err != nil {
-		return writeSourceFact{}, "", err
-	}
+	localCause := adjudication.SourceResourceCause(answer.SourceSummary)
 	fact := writeSourceFact{source: answer.Source, attempted: answer.Attempted}
 	switch {
 	case answer.Hash != "":
 		if answer.Rejection != nil || answer.Answer.Kind != rpc.AnswerResult || answer.Answer.Interpretation.State != rpc.InterpretationValidated || answer.Exchange.Progress != rpc.ExchangeCompleted || answer.Exchange.Cause != nil {
-			return writeSourceFact{}, "hash without validated result", nil
+			return writeSourceFact{}, "hash without validated result"
 		}
 		fact.kind = writeSourceHash
 		fact.hash = answer.Hash
 	case answer.Rejection != nil:
 		if answer.Answer.Kind != rpc.AnswerProtocolError || answer.Answer.Interpretation.State != rpc.InterpretationValidated || answer.Exchange.Cause != nil {
-			return writeSourceFact{}, "rejection without validated protocol error", nil
+			return writeSourceFact{}, "rejection without validated protocol error"
 		}
-		var matches bool
-		if err := scope.Outside(func() error {
-			var protocol rpc.ProtocolError
-			matches = errors.As(answer.Answer.Cause, &protocol) && protocol.ErrorCode() == answer.Rejection.Code
-			return nil
-		}); err != nil {
-			return writeSourceFact{}, "", err
-		}
-		if !matches {
-			return writeSourceFact{}, "rejection without validated protocol error", nil
+		var protocol rpc.ProtocolError
+		if !errors.As(answer.Answer.Cause, &protocol) || protocol.ErrorCode() != answer.Rejection.Code {
+			return writeSourceFact{}, "rejection without validated protocol error"
 		}
 		fact.kind = writeSourceRejected
 	case localCause != nil:
@@ -148,13 +120,13 @@ func admitWriteAnswer(answer *rpc.SourceAnswer, seen map[string]bool, scope *adj
 	case answer.Exchange.Cause != nil:
 		// A communication termination retains any answer already observed.
 	case answer.Answer.Kind == rpc.AnswerProtocolError:
-		return writeSourceFact{}, "protocol answer without write rejection", nil
+		return writeSourceFact{}, "protocol answer without write rejection"
 	case answer.Answer.Kind == rpc.AnswerResult && answer.Answer.Interpretation.State != rpc.InterpretationRejected:
-		return writeSourceFact{}, "result without a write method judgment", nil
+		return writeSourceFact{}, "result without a write method judgment"
 	case answer.Answer.Kind == rpc.AnswerInvalid || (answer.Answer.Kind == rpc.AnswerResult && answer.Answer.Interpretation.State == rpc.InterpretationRejected):
 		fact.kind = writeSourceMalformed
 	}
-	return fact, "", nil
+	return fact, ""
 }
 
 func validateWriteAnswerCause(answer *rpc.SourceAnswer) string {

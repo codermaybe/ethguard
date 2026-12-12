@@ -56,7 +56,7 @@ func BenchmarkReceiptsContentRoundTrip(b *testing.B) {
 			p := testReceiptsPolicy()
 			p.MaxConcurrentRequests = 1
 			p.RequestTimeout, p.RecoveryTimeout = 0, 0
-			s, err := NewReceipts(context.Background(), context.Background(), func() ([]Source, error) { return sources, nil }, query, p, mode, nil)
+			s, err := NewReceipts(context.Background(), context.Background(), func() ([]Source, error) { return sources, nil }, query, p, mode)
 			if err != nil {
 				b.Fatal(err)
 			}

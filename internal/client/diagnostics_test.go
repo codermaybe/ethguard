@@ -26,7 +26,13 @@ type sampleTransport struct {
 func (s *sampleTransport) Call(ctx context.Context, method string, params ...any) rpc.Response {
 	return s.call(ctx, method, params...)
 }
+func (s *sampleTransport) CallBounded(ctx context.Context, _ int64, method string, params ...any) rpc.Response {
+	return s.call(ctx, method, params...)
+}
 func (*sampleTransport) ChainID(context.Context) (*big.Int, error) { return big.NewInt(1), nil }
+func (s *sampleTransport) ChainIDBounded(ctx context.Context, _ int64) (*big.Int, error) {
+	return s.ChainID(ctx)
+}
 func (*sampleTransport) Close()                                    {}
 
 type sampleDialer struct{ transport transport.Transport }
@@ -34,6 +40,7 @@ type sampleDialer struct{ transport transport.Transport }
 func (d sampleDialer) DialContext(context.Context, string) (transport.Transport, error) {
 	return d.transport, nil
 }
+func (sampleDialer) SupportsBoundedReads() bool { return true }
 
 func sampleClient(t *testing.T, timeout time.Duration, callbacks ...func(context.Context, string, ...any) rpc.Response) *Client {
 	t.Helper()

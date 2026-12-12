@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/codermaybe/ethguard/internal/runtime"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -61,39 +60,20 @@ func (c *Client) AnchorBlockHeight(ctx context.Context) (uint64, CallResult, err
 }
 
 func (c *Client) anchorOperation(ctx context.Context, tag string, tagged bool) (rpc.ReferenceEvidence, CallResult, error) {
-	return executeOperation(c, ctx, runtime.CallEntryAnchor, "", func(e *execution) (rpc.ReferenceEvidence, CallResult, error) {
-		// The root binds capture and admits A before any lowercase or clone.
-		release, err := e.reservation.AcquireProcessing(e.ctx)
-		if err != nil {
-			return rpc.ReferenceEvidence{}, CallResult{}, err
-		}
-		lowered, checked, err := func() (string, rpc.Decision, error) {
-			defer release()
-			decision, err := e.reservation.CheckInput("", []any{tag})
-			if err != nil {
-				return "", decision, err
-			}
-			if !tagged {
-				return "", rpc.Decision{}, nil
-			}
-			lowered := strings.ToLower(tag)
+	return executeOperation(c, ctx, func(e *execution) (rpc.ReferenceEvidence, CallResult, error) {
+		lowered := ""
+		if tagged {
+			lowered = strings.ToLower(tag)
 			switch lowered {
 			case "latest", "safe", "finalized":
-				return lowered, rpc.Decision{}, nil
 			default:
-				return "", rpc.Decision{Status: rpc.Unknown}, fmt.Errorf("ethguard: anchor tag %q is not an anchorable moving tag: %w", tag, rpc.ErrInvalidRequest)
+				return rpc.ReferenceEvidence{}, CallResult{Decision: decisionOf(rpc.Decision{Status: rpc.Unknown})}, fmt.Errorf("ethguard: anchor tag %q is not an anchorable moving tag: %w", tag, rpc.ErrInvalidRequest)
 			}
-		}()
-		if err != nil {
-			return rpc.ReferenceEvidence{}, CallResult{Decision: decisionOf(checked)}, err
 		}
-		ref, err := c.establishAnchor(e.ctx, lowered, e.reservation)
+		ref, err := c.establishAnchor(e.ctx, lowered)
 		if tagged {
 			ref.Tag = lowered
 		}
-		// Partial reference facts must still be copied after cancellation.
-		release = e.reservation.MustAcquireDeliveryProcessing(e.ctx)
-		defer release()
 		return ref, anchorResult(ref, err), err
 	})
 }

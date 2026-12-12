@@ -3,7 +3,6 @@ package client
 import (
 	"context"
 
-	"github.com/codermaybe/ethguard/internal/runtime"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -25,19 +24,8 @@ import (
 // entry: it applies no typed object decoding and makes no corroboration
 // demand beyond the method's own contract.
 func (c *Client) Call(ctx context.Context, method string, params ...any) (CallResult, error) {
-	_, result, err := executeOperation(c, ctx, runtime.CallEntryGenericRead, method, func(e *execution) (struct{}, CallResult, error) {
-		release, err := e.reservation.AcquireProcessing(e.ctx)
-		if err != nil {
-			return struct{}{}, CallResult{}, err
-		}
-		checked, err := func() (rpc.Decision, error) {
-			defer release()
-			return e.reservation.CheckInput(method, params)
-		}()
-		if err != nil {
-			return struct{}{}, CallResult{Decision: decisionOf(checked)}, err
-		}
-		decision, err := c.runtime.Read(e.ctx, rpc.Request{Method: method, Params: params}, e.reservation)
+	_, result, err := executeOperation(c, ctx, func(e *execution) (struct{}, CallResult, error) {
+		decision, err := c.runtime.Read(e.ctx, rpc.Request{Method: method, Params: params})
 		return struct{}{}, CallResult{Decision: decision}, err
 	})
 	return result, err

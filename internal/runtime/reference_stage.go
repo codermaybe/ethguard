@@ -23,8 +23,7 @@ type ReferenceStageConfig struct {
 	// ResponseLimit is the internal per-response wire ceiling for reference
 	// heads and ancestor lookups. Zero keeps the transport's existing default.
 	// This guard alone does not reserve the reference round's memory budget.
-	ResponseLimit  int64
-	ProcessingGate adjudication.ProcessingGate
+	ResponseLimit int64
 }
 
 // ReferenceStage implements the aggregator-owned establishment seam over the
@@ -45,7 +44,6 @@ type ReferenceStage struct {
 func NewReferenceStage(cfg ReferenceStageConfig) *ReferenceStage {
 	strict := NewStrictHeadEstablishment(cfg.Pool, cfg.Recorder, cfg.Timeout)
 	strict.responseLimit = cfg.ResponseLimit
-	strict.processing = cfg.ProcessingGate
 	return &ReferenceStage{pool: cfg.Pool, strict: strict}
 }
 
@@ -153,20 +151,13 @@ func (s *ReferenceStage) establish(ctx context.Context, invocation adjudication.
 	if collectErr != nil || emissions != nil {
 		// The raw responses of the round stay on the invocation's own trail,
 		// exactly the records the pipeline's collect phase would keep.
-		captureEmission(ctx, s.strict.processing, invocation, emissions, collectErr)
+		captureEmission(invocation, emissions, collectErr)
 	}
 	// The evidence records the requested tag: latest rides as the default
 	// reference with no tag, every other level names itself.
 	ref.Tag = taggedOriginTag(request.Spelling())
 	if err == nil {
-		err = func() error {
-			release, gateErr := acquireProcessing(ctx, s.strict.processing)
-			if gateErr != nil {
-				return gateErr
-			}
-			defer release()
-			return adjudication.ValidateReferenceEvidence(purpose, invocation.Basis(), request.Spelling(), ref)
-		}()
+		err = adjudication.ValidateReferenceEvidence(purpose, invocation.Basis(), request.Spelling(), ref)
 	}
 	if err != nil {
 		// A failed establishment hands back the evidence it formed: the
@@ -209,19 +200,10 @@ func (s *ReferenceStage) basisSources(basis adjudication.Basis) ([]*pool.Source,
 // captureEmission records the round's raw responses and the collection error
 // into the invocation's own raw-data capture, so a stage inside a business
 // invocation keeps the same raw trail the pipeline's collect phase keeps.
-func captureEmission(ctx context.Context, gate adjudication.ProcessingGate, invocation adjudication.Invocation, emissions []pool.Emission, collectErr error) {
+func captureEmission(invocation adjudication.Invocation, emissions []pool.Emission, collectErr error) {
 	capture := invocation.Capture()
 	if capture == nil {
 		return
-	}
-	record := capture.Record
-	if controlled, ok := capture.(*sourcecapture.Capture); ok {
-		if controlled == nil {
-			return
-		}
-		record = func(stage, method string, source rpc.SourceRef, raw []byte, errText string) {
-			recordReferenceEvidence(ctx, gate, controlled, stage, method, source, raw, errText)
-		}
 	}
 	for _, emission := range emissions {
 		errText := ""
@@ -229,24 +211,9 @@ func captureEmission(ctx context.Context, gate adjudication.ProcessingGate, invo
 			errText = err.Error()
 		}
 		value := emission.Response.Answer.Result
-		record("response", anchorMethodName, emission.Src.Ref(), value, errText)
+		capture.Record("response", anchorMethodName, emission.Src.Ref(), value, errText)
 	}
 	if collectErr != nil {
-		record("collect", anchorMethodName, rpc.SourceRef{}, nil, collectErr.Error())
+		capture.Record("collect", anchorMethodName, rpc.SourceRef{}, nil, collectErr.Error())
 	}
-}
-
-// Callers render arbitrary errors before borrowing D. A canceled optional
-// capture records only a drop, without replacing the reference's business cause.
-func recordReferenceEvidence(ctx context.Context, gate adjudication.ProcessingGate, capture *sourcecapture.Capture, stage, method string, source rpc.SourceRef, raw []byte, errText string) {
-	if capture == nil {
-		return
-	}
-	scope, err := adjudication.BeginProcessing(ctx, gate)
-	if err != nil {
-		capture.Drop()
-		return
-	}
-	defer scope.Close()
-	capture.Record(stage, method, source, raw, errText)
 }

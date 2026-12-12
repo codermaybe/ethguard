@@ -20,7 +20,6 @@ func TestAdapterProductionDependenciesAcrossPlatforms(t *testing.T) {
 		"github.com/codermaybe/ethguard":                               true,
 		"github.com/codermaybe/ethguard/ethapi":                        true,
 		"github.com/codermaybe/ethguard/internal/subscription/bridge":  true,
-		"github.com/codermaybe/ethguard/internal/client/adapterbridge": true,
 		"github.com/codermaybe/ethguard/rpc":                           true,
 		"github.com/ethereum/go-ethereum":                              true,
 		"github.com/ethereum/go-ethereum/common":                       true,

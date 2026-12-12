@@ -156,10 +156,6 @@ func (s *HeadSubscription) pumpFetchLocked(now time.Time) {
 }
 
 func (s *HeadSubscription) fetchOne(f *headFetch, target headFetchTarget) {
-	if o := s.observation; o != nil && s.work == nil {
-		lease := o.active(o.RecoveryBytes, o.RecoveryIncomplete, o.RecoveryOverflow)
-		defer releaseObservation(lease)
-	}
 	ctx := f.ctx
 	cancel := func() {}
 	if s.policy.RequestTimeout > 0 {
@@ -170,34 +166,25 @@ func (s *HeadSubscription) fetchOne(f *headFetch, target headFetchTarget) {
 	var lease PayloadLease
 	var err error
 	reason := ReasonRequestFailure
-	var round Round
-	if s.work != nil {
-		round, err = awaitRound(s.work, s.life, f.ctx, ctx)
+	var raw []byte
+	if unary, ok := target.source.(subscriptionUnarySource); ok {
+		fetchRelease, gateErr := s.hooks.acquireFetch(ctx)
+		if gateErr != nil {
+			err = gateErr
+		} else {
+			raw, err = unary.CallContext(ctx, "eth_getBlockByHash", "0x"+hex.EncodeToString(f.request.Hash[:]), false)
+			fetchRelease()
+		}
+	} else {
+		err = ErrUnknownSource
 	}
 	if err == nil {
-		var raw []byte
-		if round != nil {
-			response := round.Call(ctx, target.source, "eth_getBlockByHash", "0x"+hex.EncodeToString(f.request.Hash[:]), false)
-			err = response.Err()
-			if err == nil {
-				raw = response.Answer.Result
-			}
-		} else if unary, ok := target.source.(subscriptionUnarySource); ok {
-			raw, err = unary.CallContext(ctx, "eth_getBlockByHash", "0x"+hex.EncodeToString(f.request.Hash[:]), false)
+		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			reason = ReasonNullObject
 		} else {
-			err = ErrUnknownSource
+			reason = ReasonInvalidObject
 		}
-		if err == nil {
-			if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-				reason = ReasonNullObject
-			} else {
-				reason = ReasonInvalidObject
-			}
-			node, lease, err = s.decodeWithRound(ctx, raw, round)
-		}
-	}
-	if round != nil {
-		round.Release()
+		node, lease, err = s.decodeWithContext(ctx, raw)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

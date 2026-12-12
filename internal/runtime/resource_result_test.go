@@ -59,7 +59,7 @@ func runtimeResourceFleet(t *testing.T, shape string, wireCap int64, mode rpc.Co
 			}
 			switch shape[i] {
 			case 'L':
-				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"extra":"%s","result":"0x1"}`, call.ID, strings.Repeat("x", 2048))
+				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"extra":"%s","result":"0x1"}`, call.ID, strings.Repeat("x", 65<<10))
 			case 'A':
 				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":"0x1"}`, call.ID)
 			case 'B':
@@ -74,7 +74,6 @@ func runtimeResourceFleet(t *testing.T, shape string, wireCap int64, mode rpc.Co
 		t.Fatal(err)
 	}
 	t.Cleanup(p.Close)
-	policy := callMemoryTestPolicy(len(shape))
 	floor := 2
 	if mode == rpc.CorroborationForwarded {
 		floor = 0
@@ -83,7 +82,7 @@ func runtimeResourceFleet(t *testing.T, shape string, wireCap int64, mode rpc.Co
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := Build(Inputs{Pool: p, Corroboration: rule, CallMemory: &policy})
+	r, err := Build(Inputs{Pool: p, Corroboration: rule})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,15 +104,7 @@ func TestRuntimeResourceResultUnanimity(t *testing.T) {
 			r, calls := runtimeResourceFleet(t, tc.shape, 0, rpc.CorroborationUnanimity)
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			lease, _, err := r.BeginCall(ctx, CallEntryNativeRead, methods.MethodChainID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer lease.Release()
-			if _, err := lease.CheckInput(methods.MethodChainID, nil); err != nil {
-				t.Fatal(err)
-			}
-			d, err := r.ReadStrict(ctx, rpc.Request{Method: methods.MethodChainID}, lease)
+			d, err := r.ReadStrict(ctx, rpc.Request{Method: methods.MethodChainID})
 			if !errors.Is(err, tc.err) || errors.Is(err, rpc.ErrMemoryBudget) != errors.Is(tc.err, rpc.ErrMemoryBudget) || errors.Is(err, rpc.ErrConflict) != errors.Is(tc.err, rpc.ErrConflict) {
 				t.Fatalf("unanimity wrong conclusion: %+v error=%v want=%v", d, err, tc.err)
 			}
@@ -163,32 +154,20 @@ func TestRuntimeResourceResultUnanimity(t *testing.T) {
 			if grouped != tc.support+tc.reject {
 				t.Fatalf("candidate groups lost observed membership: %+v", d.Adjudication)
 			}
-			if u := r.CallMemoryUsage(); u.Entries != 1 || u.ReservedBytes == 0 {
-				t.Fatalf("read result released root-owned reservation: %+v", u)
-			}
-			lease.Release()
-			if u := r.CallMemoryUsage(); u.ReservedBytes != 0 || u.Entries != 0 || u.Waiters != 0 {
-				t.Fatalf("last owner leaked: %+v", u)
+			if s := r.MemoryStatus(); s.InFlightLight != 0 || s.WaitingCalls != 0 {
+				t.Fatalf("read leaked lane slot: %+v", s)
 			}
 		})
 	}
 }
 
 func TestRuntimeResourceResultWireLimitIsNotLocalUnknown(t *testing.T) {
-	// The transport ceiling is lower than the call's 1024-byte cap. The same
+	// The transport ceiling is lower than the call's 64KiB cap. The same
 	// oversized response is now a real wire fault, not a local resource vote.
 	r, calls := runtimeResourceFleet(t, "L", 128, rpc.CorroborationForwarded)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	lease, _, err := r.BeginCall(ctx, CallEntryNativeRead, methods.MethodChainID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer lease.Release()
-	if _, err := lease.CheckInput(methods.MethodChainID, nil); err != nil {
-		t.Fatal(err)
-	}
-	d, err := r.ReadStrict(ctx, rpc.Request{Method: methods.MethodChainID}, lease)
+	d, err := r.ReadStrict(ctx, rpc.Request{Method: methods.MethodChainID})
 	if err == nil || errors.Is(err, rpc.ErrMemoryBudget) || d.Adjudication.Reason == rpc.ReasonResourceLimit || d.Status != rpc.Unknown || d.Value != nil || len(d.Sources) != 1 {
 		t.Fatalf("wire failure became local uncertainty: %+v / %v", d, err)
 	}
@@ -204,9 +183,8 @@ func TestRuntimeResourceResultWireLimitIsNotLocalUnknown(t *testing.T) {
 	if h := r.Sources()[0].Health; h.Successes != 0 || h.Failures != 1 || calls[0].Load() != 2 {
 		t.Fatalf("wire fault health/retry: %+v requests=%d", h, calls[0].Load())
 	}
-	lease.Release()
-	if u := r.CallMemoryUsage(); u.ReservedBytes != 0 || u.Entries != 0 {
-		t.Fatalf("wire failure leaked: %+v", u)
+	if s := r.MemoryStatus(); s.InFlightLight != 0 || s.WaitingCalls != 0 {
+		t.Fatalf("wire failure leaked lane slot: %+v", s)
 	}
 }
 
@@ -216,17 +194,9 @@ func TestRuntimeResourceResultSingleLocalCap(t *testing.T) {
 	r, calls := runtimeResourceFleet(t, "L", 0, rpc.CorroborationForwarded)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	lease, _, err := r.BeginCall(ctx, CallEntryNativeRead, methods.MethodChainID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer lease.Release()
-	if _, err := lease.CheckInput(methods.MethodChainID, nil); err != nil {
-		t.Fatal(err)
-	}
-	d, err := r.ReadStrict(ctx, rpc.Request{Method: methods.MethodChainID}, lease)
+	d, err := r.ReadStrict(ctx, rpc.Request{Method: methods.MethodChainID})
 	var limit *transport.BodyLimitError
-	if !errors.Is(err, rpc.ErrMemoryBudget) || !errors.Is(err, transport.ErrBodyTooLarge) || !errors.As(err, &limit) || limit.Source != transport.LocalMethodCap || limit.Limit != 1024 || errors.Is(err, pool.ErrAllSourcesDown) {
+	if !errors.Is(err, rpc.ErrMemoryBudget) || !errors.Is(err, transport.ErrBodyTooLarge) || !errors.As(err, &limit) || limit.Source != transport.LocalMethodCap || limit.Limit != 64<<10 || errors.Is(err, pool.ErrAllSourcesDown) {
 		t.Fatalf("single local cap lost actual resource cause: %+v / %v", d, err)
 	}
 	if d.Status != rpc.Unknown || d.Value != nil || d.Adjudication.Reason != rpc.ReasonResourceLimit || d.Adjudication.Basis != 1 || d.Adjudication.Required != 1 || len(d.Adjudication.Candidates) != 0 || len(d.Support) != 0 || len(d.Reject) != 0 || d.Prepared == nil || d.Prepared.Method != methods.MethodChainID || len(d.Sources) != 1 || len(d.Participants) != 1 {
@@ -244,11 +214,7 @@ func TestRuntimeResourceResultSingleLocalCap(t *testing.T) {
 	if h := snapshot.Health; source.Source != snapshot.Source || d.Participants[0] != source.Source || calls[0].Load() != 2 || h.Successes != 0 || h.Failures != 0 || h.ConsecutiveFailures != 0 || !h.LastSuccess.IsZero() || !h.LastFailure.IsZero() || h.LatencyEWMA != 0 || h.LatencyP95 != 0 || h.LatencyP99 != 0 {
 		t.Fatalf("local cap changed membership, retried or updated health: %+v requests=%d", snapshot, calls[0].Load())
 	}
-	if u := r.CallMemoryUsage(); u.Entries != 1 || u.ReservedBytes == 0 {
-		t.Fatalf("local cap prematurely released reservation: %+v", u)
-	}
-	lease.Release()
-	if u := r.CallMemoryUsage(); u.ReservedBytes != 0 || u.Entries != 0 || u.Waiters != 0 {
-		t.Fatalf("local cap leaked reservation: %+v", u)
+	if s := r.MemoryStatus(); s.InFlightLight != 0 || s.WaitingCalls != 0 {
+		t.Fatalf("local cap leaked lane slot: %+v", s)
 	}
 }

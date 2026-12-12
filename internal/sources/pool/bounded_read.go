@@ -87,12 +87,6 @@ func checkBoundedReadMembers(members []*Source, limits ...int64) error {
 			return fmt.Errorf("pool: member at index %d: %w", i, upstream.ErrBoundedReadUnsupported)
 		}
 		if src.connectionReadLimit > 0 {
-			src.mu.RLock()
-			owned := src.connectionOwner != nil
-			src.mu.RUnlock()
-			if !owned {
-				return fmt.Errorf("pool: bounded duplex member at index %d has no connection owner: %w", i, upstream.ErrBoundedReadUnsupported)
-			}
 			for _, limit := range limits {
 				if limit > src.connectionReadLimit {
 					return fmt.Errorf("pool: response limit %d exceeds member %d connection ceiling %d: %w: %w", limit, i, src.connectionReadLimit, upstream.ErrBoundedReadUnsupported, rpc.ErrInvalidRequest)

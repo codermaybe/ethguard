@@ -80,7 +80,7 @@ type ReadPlan struct {
 	// callbacks. Method must be preserved. The pipeline snapshots the result
 	// before pending validation and reference derivation.
 	Prepare        func(context.Context, rpc.Request) (rpc.Request, error)
-	PrepareBounded func(context.Context, rpc.Request, RequestLimits, *ProcessingScope) (rpc.Request, error)
+	PrepareBounded func(context.Context, rpc.Request, RequestLimits) (rpc.Request, error)
 	// Read performs a source-local composite read at an established reference.
 	// Bind checks path-dependent result facts after ordinary object admission.
 	Read             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, rpc.AdmissionCaller) (json.RawMessage, error)

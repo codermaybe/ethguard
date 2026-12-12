@@ -17,9 +17,14 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
+// DecodeGate bounds concurrent Heavy-tier JSON decoding across invocations.
+type DecodeGate interface {
+	Acquire(ctx context.Context) (func(), error)
+}
+
 // Aggregator is the small orchestration seam between pool and method policy.
 type Aggregator struct {
-	processingGate adjudication.ProcessingGate
+	decodeGate     DecodeGate
 	pool           *pool.Pool
 	rec            observe.Recorder
 	collectTimeout time.Duration
@@ -36,11 +41,10 @@ type Aggregator struct {
 // Option tunes an Aggregator at construction time.
 type Option func(*Aggregator)
 
-// WithProcessingGate installs the Client's one shared leaf-processing gate.
-func WithProcessingGate(gate adjudication.ProcessingGate) Option {
-	return func(a *Aggregator) { a.processingGate = gate }
+// WithDecodeGate installs the shared Heavy-tier JSON decode gate.
+func WithDecodeGate(gate DecodeGate) Option {
+	return func(a *Aggregator) { a.decodeGate = gate }
 }
-
 // WithRecorder routes one observability event per aggregate decision into r.
 func WithRecorder(r observe.Recorder) Option {
 	return func(a *Aggregator) {
@@ -141,24 +145,22 @@ func (a *Aggregator) aggregate(ctx context.Context, req rpc.Request, requireCorr
 		plan = forwardPlan(req.Method)
 	}
 	state := &invocationState{
-		ctx:            ctx,
-		processingGate: a.processingGate,
-		plan:           &plan,
-		snap:           snap,
-		sourceCapture:  sourceCapture,
-		limits:         limits,
+		ctx:           ctx,
+		plan:          &plan,
+		snap:          snap,
+		sourceCapture: sourceCapture,
+		limits:        limits,
 	}
 	state.invocation = beginInvocation(snap, members, sourceCapture, requireCorroboration)
 	defer state.finalizeHealth()
 
-	inputScope, inputErr := adjudication.BeginProcessing(ctx, a.processingGate)
-	if inputErr != nil {
-		exit := a.requestFailureExit(state, started, req, inputErr)
-		return exit.decision, exit.err
+	if a.decodeGate != nil {
+		if err := state.ctx.Err(); err != nil {
+			exit := a.requestFailureExit(state, started, req, err)
+			return exit.decision, exit.err
+		}
 	}
-	var inputCheckErr error
-	func() { defer inputScope.Close(); inputCheckErr = a.checkReceiveLimits(state, req) }()
-	if err := inputCheckErr; err != nil {
+	if err := a.checkReceiveLimits(state, req); err != nil {
 		exit := a.requestFailureExit(state, started, req, err)
 		return exit.decision, exit.err
 	}
@@ -170,17 +172,9 @@ func (a *Aggregator) aggregate(ctx context.Context, req rpc.Request, requireCorr
 			exit := a.requestFailureExit(state, started, req, err)
 			return exit.decision, exit.err
 		}
-		scope, gateErr := adjudication.BeginProcessing(state.ctx, a.processingGate)
-		if gateErr != nil {
-			exit := a.requestFailureExit(state, started, req, gateErr)
-			return exit.decision, exit.err
-		}
-		defer scope.Close()
 		ref := state.reference.Clone()
 		value, err := plan.ProjectReference(ref)
 		decision := rpc.Decision{Status: ref.Status, Value: value, Reference: &ref, BlockRef: ref.Hash, Sources: ref.Sources, Adjudication: ref.Adjudication, Participants: ref.Participants, Support: ref.Support, Reject: ref.Reject, Faults: ref.Faults, SourceFaults: ref.SourceFaults, CollectionFaults: ref.CollectionFaults, Prepared: preparedRequest(req.Method, state.preparedJSON)}
-
-		scope.Close()
 		RecordRound(a.rec, started, req.Method, decision, err, nil, nil)
 		return decision, err
 	}
