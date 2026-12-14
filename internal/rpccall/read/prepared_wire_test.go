@@ -15,8 +15,7 @@ import (
 func TestPreparedRequestMatchesTheSentWireFact(t *testing.T) {
 	nodes, p := probeNodes(t, "0x64", 2)
 	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: "0xabc", Height: 16, Status: rpc.Corroborated}}
-	decision, err := probeAggregator(t, p, stage).Aggregate(context.Background(),
-		rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}})
+	decision, err := probeAggregator(t, p, stage).Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}}, TestReceiveLimits())
 	if err != nil {
 		t.Fatalf("planned read failed: %v", err)
 	}
@@ -52,8 +51,7 @@ func TestPreparedRequestFreezesCustomMarshalers(t *testing.T) {
 	nodes, p := probeNodes(t, "0x64", 2)
 	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: "0xabc", Height: 16, Status: rpc.Corroborated}}
 	wobbly := &wobblyMarshaler{}
-	decision, err := probeAggregator(t, p, stage).Aggregate(context.Background(),
-		rpc.Request{Method: probeMethod, Params: []any{"0x1", wobbly}})
+	decision, err := probeAggregator(t, p, stage).Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", wobbly}}, TestReceiveLimits())
 	if err != nil {
 		t.Fatalf("planned read failed: %v", err)
 	}

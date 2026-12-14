@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/codermaybe/ethguard/internal/ethobject/feehistory"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -33,7 +32,7 @@ func TestFeeHistoryAdmissionBindsRewardWidthToRequestedPercentiles(t *testing.T)
 		{"samples without requested percentiles", []any{uint64(1), "latest", []float64{}}, head + `,"reward":[["0x10"]]}`},
 	}
 	for _, tc := range reject {
-		_, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: MethodFeeHistory, Params: tc.request}, json.RawMessage(tc.value), nil)
+		_, err := processPlanRawForTest(context.Background(), plan, rpc.Request{Method: MethodFeeHistory, Params: tc.request}, json.RawMessage(tc.value), nil)
 		if !errors.Is(err, rpc.ErrMalformedResponse) {
 			t.Fatalf("%s: expected ErrMalformedResponse, got %v", tc.name, err)
 		}
@@ -48,7 +47,7 @@ func TestFeeHistoryAdmissionBindsRewardWidthToRequestedPercentiles(t *testing.T)
 		{"empty rows without percentiles", []any{uint64(1), "latest", []float64{}}, head + `,"reward":[[]]}`},
 	}
 	for _, tc := range admit {
-		if _, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: MethodFeeHistory, Params: tc.request}, json.RawMessage(tc.value), nil); err != nil {
+		if _, err := processPlanRawForTest(context.Background(), plan, rpc.Request{Method: MethodFeeHistory, Params: tc.request}, json.RawMessage(tc.value), nil); err != nil {
 			t.Fatalf("%s: official shape rejected: %v", tc.name, err)
 		}
 	}
@@ -114,7 +113,7 @@ func TestFeeHistoryRequestValidatesTypedAndRawInputs(t *testing.T) {
 func TestFeeHistoryAdmissionRejectsMalformedResponse(t *testing.T) {
 	plan := compiledPlan(t, MethodFeeHistory)
 	bad := json.RawMessage(`{"oldestBlock":"0x1","baseFeePerGas":["0x1"],"gasUsedRatio":[0.5]}`)
-	_, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(1), "latest", []float64{}}}, bad, nil)
+	_, err := processPlanRawForTest(context.Background(), plan, rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(1), "latest", []float64{}}}, bad, nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("expected malformed response, got %v", err)
 	}
@@ -123,7 +122,7 @@ func TestFeeHistoryAdmissionRejectsMalformedResponse(t *testing.T) {
 func TestFeeHistoryAdmissionRequiresRequestedBlockCount(t *testing.T) {
 	plan := compiledPlan(t, MethodFeeHistory)
 	value := json.RawMessage(`{"oldestBlock":"0x1","baseFeePerGas":["0x1","0x2","0x3"],"gasUsedRatio":[0.5],"reward":[[]]}`)
-	_, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(2), "0x2", []float64{}}}, value, nil)
+	_, err := processPlanRawForTest(context.Background(), plan, rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(2), "0x2", []float64{}}}, value, nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("expected block-count mismatch, got %v", err)
 	}
@@ -197,37 +196,6 @@ func TestFeeHistoryOutOfRangeRatioStaysInTheDenominator(t *testing.T) {
 	}
 }
 
-// TestFeeHistoryCanonicalBytesDisagreeWithinCluster is the narrow-key defect.
-// Both sources pass EncodeCheck and share the feeHistory key, but the
-// injected encoder spells one of them differently. The result is Unknown,
-// ErrMalformedResponse, and there is no second vote. The registered encoder
-// cannot produce this on its own: the same key yields the same bytes.
-func TestFeeHistoryCanonicalBytesDisagreeWithinCluster(t *testing.T) {
-	injected := adjudication.Strict(normalizeFeeHistory, adjudication.WithQuorum(1), adjudication.WithCanonicalObject(func(raw json.RawMessage) (json.RawMessage, error) {
-		encoded, err := feehistory.Encode(raw)
-		if err != nil {
-			return nil, err
-		}
-		if bytes.Contains(raw, []byte(`"mark"`)) {
-			return append(json.RawMessage(nil), append(encoded, ' ')...), nil
-		}
-		return encoded, nil
-	}))
-	decision, err := injected.(adjudication.CorroboratingResolver).ResolveCorroborated(adjudication.Corroboration{Floor: 1}, []rpc.Observation{
-		observation(rpc.SourceRef{Name: "a", ID: "a"}, `{"mark":1,"oldestBlock":"0x1","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[0.5]}`, ""),
-		observation(rpc.SourceRef{Name: "b", ID: "b"}, feeHistory("0x1", "0.50", ""), ""),
-	})
-	if !errors.Is(err, rpc.ErrInvalidCanonicalResult) || !strings.Contains(err.Error(), "result encoding disagrees within cluster") {
-		t.Fatalf("err = %v", err)
-	}
-	if decision.Decision.Status != rpc.Unknown || len(decision.Decision.Value) != 0 {
-		t.Fatalf("decision = %s status %v", decision.Decision.Value, decision.Decision.Status)
-	}
-	if decision.Decision.Representative != (rpc.SourceRef{Name: "a", ID: "a"}) {
-		t.Fatalf("representative = %+v, want the first captured supporter", decision.Decision.Representative)
-	}
-}
-
 // TestFeeHistoryPendingEncodesTheSelectedSource pins the canonical local path.
 // Resolution selects already processed bytes, keeps the representative zero,
 // and remains Selected even when independent pending views agree.
@@ -238,18 +206,7 @@ func TestFeeHistoryPendingEncodesTheSelectedSource(t *testing.T) {
 		{Attempted: true, Source: rpc.SourceRef{Name: "b", ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(feeHistory("0x1", "0.1", ""))}}},
 	}
 	req := rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(1), "pending", []float64{}}}
-	processed := make([]adjudication.CanonicalObservation, len(observations))
-	for i, item := range observations {
-		result, err := processCanonicalRawForTest(t.Context(), plan.Canonical.Process, req, item.Response.Answer.Result, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		processed[i], err = adjudication.NewCanonicalObservation(item, result)
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	decision, err := plan.Canonical.ResolvePending(processed)
+	decision, err := adjudication.ResolveObservations(t.Context(), plan.Engine, nil, true, req, observations)
 	if err != nil {
 		t.Fatal(err)
 	}

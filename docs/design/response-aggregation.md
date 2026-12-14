@@ -2,7 +2,7 @@
 
 状态：设计合同于2026-12-05冻结，2026-12-06完成实现与本地验收。实现基线为 `9896c8e1`，最初完整设计提交为 `1959b987`。最终冻结树的全仓普通、包内race及跨包race均单次通过，132个独立进程与66组输入/官方输出配对通过。具体收益、回退及边界见[本轮验收报告](../benchmarks/response-aggregation-2026-12-06/README.md)。本地保存，无推送或发布。
 
-本文负责官方响应形态、未知字段归属与交付、处理表示及资源边界。工作集账本由[内存保护合同](client-memory-budget.md)负责；对象签名、承诺、请求绑定与方法门槛由[方法合同](method-contracts.md)负责；生成输入与勘误由[类型生成合同](wire-codegen.md)负责。相关活动文档已同步，历史验收记录保留当时语境。
+本文负责官方响应形态、未知字段归属与交付、处理表示及资源边界。并发、接收和结构限制由[内存保护合同](client-memory-budget.md)负责；对象签名、承诺、请求绑定与方法门槛由[方法合同](method-contracts.md)负责；生成输入与勘误由[类型生成合同](wire-codegen.md)负责。相关活动文档已同步，历史验收记录保留当时语境。
 
 2026-12-07 完整 Block 准入完成生成规范 writer、安全视图逐笔 typed bridge 与独占正文移交试点；五资产新鲜度和定向消费者／race 检查通过。两类约 5 MiB 官方正文观察到分配与采样工作集改善，但大未知字段及最终 typed 尾部并非一致改善，不扩围、不调预算系数。当前实现范围与测量局限见[Block 流水线验收](../benchmarks/schema-gen-response-pipeline-2026-12-07/README.md)，不以本轮定向门禁替代下文历史全仓验收的范围。
 
@@ -44,10 +44,10 @@
 | 响应形态 | 某个具体有效分支的完整字段、必需性、可空性、数组元素及值约束 | 同一个生成器的中间模型与产物 |
 | 官方结果 / Core | 通过该具体形态和方法验证、用于官方裁决的值 | ethobject 与方法 processor；adjudication 裁决 |
 | 未知字段 / Extension | 当前具体形态未声明的成员，其 value 按原始字节保留 | 来源处理阶段提取；read 按最终来源资格交付 |
-| 来源资格 | 正式裁决给出的最终支持关系 | resolver 的 Outcome；不由字段集合自行推断 |
+| 来源资格 | 正式裁决给出的最终支持关系 | ReadEngine 的 Outcome；不由字段集合自行推断 |
 | 官方候选 | 官方比较值及其独立来源事实 | 现有 CanonicalResult、CandidateTable、memberSlot |
 | 原始审计材料 | 显式启用、独立预算的来源响应记录 | sourcecapture.Capture；不等于 Extensions |
-| 工作集 | 库内部处理和交付重叠所需的保守额度 | 现有 Workset 与同一 runtime 账本 |
+| 资源限制 | 同时处理的调用、正文大小与结构数量 | runtime 静态车道、decodeGate、ReceiveLimits 与 jsonsafe |
 
 不再为同一未知字段增加 accepted、residual、conflict 等证据等级。不增加平行的 FieldAggregation 交付容器、来源身份体系、公开租约或 Release 要求。
 
@@ -142,7 +142,7 @@ Path 按解码后的成员名生成并遵守 JSON Pointer 转义；同名 key �
 
 主裁决失败时，即使诊断里保留某些候选支持者，也不交付未知字段。后续业务错误与主裁决是否形成需要分别表达，不用最终 error 是否为 nil 取代官方来源资格。
 
-`Decision.Extensions` 的唯一组装者是 read 最终交付阶段，resolver 只决定官方结果与来源支持关系。任何 resolver 预填的 Extensions 都不能成为信任依据，必须在统一出口拒绝或清空后重新构造；处理许可失败、主裁决失败、未注册形态、无合格样本也遵守这一规则。
+`Decision.Extensions` 由 read 的最终交付阶段组装。`ReadEngine` 的 `Outcome` 提供官方结果与来源支持关系。交付阶段清除引擎预填的 Extensions，再根据合格样本构造。处理许可失败、主裁决失败、未注册形态或无合格样本时，Extensions 为空。
 
 本合同不把 RPC 错误 envelope 自动改成未知字段集合。eth_call 的 execution/data 维度、RevertContext 和原始审计材料保持其既有方法职责。
 
@@ -174,30 +174,13 @@ Path 按解码后的成员名生成并遵守 JSON Pointer 转义；同名 key �
 
 借用 span 仅在原始响应存活期间有效；跨阶段保存的 token 必须拥有字节。不可因保存一个小字段而长久引用整份大响应，也不要求用户参与释放。
 
-### 5.3 同一账本覆盖全部同时存活数据
+### 5.3 有界接收与同时存活数据
 
-设接收上限为 R、来源数为 N。未知子树互不重叠，因此单源 V 不超过 R；这不包含路径、条目、桶及来源列表。
+当前实现使用 runtime 静态车道限制并发，Heavy 处理进入 decodeGate；ReceiveLimits 限制请求、响应、依赖和条目，jsonsafe 限制整文档大小、深度、对象成员与总值数。扩展提取仍先计量再分配，不增加独立账本。
 
-生成的具体形态须能提供保守的官方路径前缀界 A，数组索引宽度由统一结构上限限定。单源 E 不超过整文档值数或 R/4：每个未知成员至少消耗两个 key 引号、冒号和一个 value 字节。可用 P <= 3R + E*(A+1) 作为保守路径界，再由精确计量核对。不同未知成员的 key 原始拼写互不重叠；正常 UTF-8 的 Pointer 转义最多翻倍，非法 UTF-8 解码为 U+FFFD 最多三倍，JSON 转义解码不会超过这个界。这些边界必须有针对性测试，不能把路径字节界当作完整物理内存上界。
+设响应接收上限为 R。未知子树互不重叠，因此单源原值总字节不超过 R；这不包含路径与元数据。生成形态提供官方路径前缀界，实际提取核对路径、条目与值的数量。默认处理释放原文，只保留规范候选、来源事实和已拥有的未知原值；候选去重不改变固定分母。只有最终支持来源贡献交付扩展，显式原始 capture 使用自己的保留上限。
 
-现有 Workset 必须覆盖：所有 N 个来源的候选暂存，原始响应与处理模型重叠，不同官方候选的规范正文，未知字段的值及元数据，去重分组和最终交付，以及实际需要的 capture/audit 隔离副本。不能只按去重后的最终结果预留，也不能让先到的败者占用共享输出额度而永久挤掉后来的赢家。
-
-扩展处理不增加第二套账本。删除旧 full field diagnostics 的生产开关和专项公式后，新的受控形状与临时量仍归同一次调用的完整工作集。未知字段完整交付没有正常截断或省略分支。
-
-adjudication.ExtensionWorksetBytes(T uint64, members int) 是扩展存储的唯一 checked 声明入口，T 为 max(接收上限, 同源组合保留上限)。工作档位没有 method，因此 A 使用生成的 MaxResultPrefixBytes(indexDigits) 返回全方法上界，不以空 method 作为隐式哨兵。令 E=min(MaxValues,T/4)、P=3T+E*(A+1)，则声明基数为：
-
-```text
-perSource = 2P + 3T
-          + E*(sizeof(extensionValue) + sizeof(extensionRef)
-               + 2*sizeof(ExtensionField) + 2*sizeof(SourceRef))
-          + sizeof(ExtensionSample)
-total = N*perSource + 2*sizeof(ExtensionSet)
-        + 2*MaxNestingDepth*sizeof(string)
-```
-
-暂存记录只含 Path/Value；排序引用只含来源索引、字段索引与摘要。平坦引用排序后先计数再精确分配输出及来源 backing，避免 map 桶和逐组切片。2P 覆盖保留路径及临时/快照路径；3T 覆盖原值、输出和首次隔离快照；两份字段/来源数组覆盖交付与快照。来源文本借用不可变配置。这是可审核的存储基数，native 仍应用既有外层 allowance，其他显式工作档位同样将基数纳入整次准入；原始响应/typed 模型等现有金额保持独立，不从中扣减。所有 sizeof 来自实际 owner 类型，不手填假想 Go 壳大小。
-
-工作集额度仍是保守准入声明，不是精确 heap/RSS 上界。不得因累计分配下降就降低名义系数。多个来源提供不同大值时，输出本身的字节成本不可消除；官方大型 input、logs、交易数组也必须独立验收。
+这些限制控制资源放大，不能解释为精确 heap/RSS 上界。历史 Workset 公式已移至 [历史账本设计](../archive/response-extension-budget-2026-12-06.md)，不得继续作为生产准入机制或新增内存收益的依据。
 
 ## 6. 生成器和处理表示
 
@@ -288,7 +271,7 @@ receipt、transaction 先消除同一对象内部的编码/再解析，再接入
 | read/member_slot.go、invocation.go、stream_read.go | 来源处理、最终资格过滤、清理和既有早停 |
 | ethobject 各对象 owner | 原始规范输入验证、协议正确性、绑定及单源模型复用 |
 | client/values | 最终 typed 交付及直接 raw 入口；去掉批量 RawMessage 中间复制 |
-| runtime/memory_policy.go、read/native_workset.go | 同一工作集声明覆盖新形状，退出旧 full diagnostics 公式 |
+| runtime/lanes.go、rpccall/read/receive_limits.go | 按 workload 推导静态接收上限与并发车道，退出旧 full diagnostics 公式 |
 | diagnostics/shapeprobe、diagnostics/rpcsample | 离线逐源字段 inventory/比较报告，不重新引入生产字段投票 |
 | sourcecapture | 显式、有界的原始审计材料，与 Extensions 分离 |
 
@@ -310,7 +293,7 @@ receipt、transaction 先消除同一对象内部的编码/再解析，再接入
 | 场景 | 通过标准 |
 | --- | --- |
 | 合法单源 Forwarded 官方对象 | 所选源未知字段完整交付，状态不升级；失败、未注册及 RPC error 不贡献 |
-| resolver 注入 Extensions | 所有出口拒绝或清空注入内容，仅按最终合格样本构造 |
+| 裁决结果预填 Extensions | 交付阶段清除预填内容，按最终合格样本构造 |
 | 单个赢家独有未知字段 | 原值和该来源正常交付，无额外 quorum |
 | 同 key 多个不同原值 | 所有实际赢家版本保留，不递归拼接 |
 | 同 key 完全相同原字节 | 一份 value，来源完整且无重复 |

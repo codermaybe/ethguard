@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/internal/sources/transport/jsonrpc/rpcwire"
 	"github.com/codermaybe/ethguard/rpc"
@@ -73,7 +75,6 @@ func replayDirectory(dir string, out io.Writer) error {
 		if err != nil {
 			return fmt.Errorf("%s/%s: eth_call plan: %w", record.Provider, record.Scenario, err)
 		}
-		policy := plan.Resolver
 		observations := []rpc.Observation{
 			{Attempted: true, Source: rpc.SourceRef{ID: "s1"}, Response: rpc.Response{
 				Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted},
@@ -86,7 +87,7 @@ func replayDirectory(dir string, out io.Writer) error {
 			},
 			},
 		}
-		outcome, err := policy.Resolve(observations)
+		outcome, err := adjudication.ResolveObservations(context.Background(), plan.Engine, &adjudication.Corroboration{Floor: 2}, false, rpc.Request{Method: methods.MethodCall}, observations)
 		decision := outcome.Decision
 		if err != nil {
 			return fmt.Errorf("%s/%s: eth_call resolve: %w", record.Provider, record.Scenario, err)

@@ -12,9 +12,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/codermaybe/ethguard/internal/verification/testkit/wstest"
+	ethereum "github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
@@ -196,6 +196,7 @@ func (p *bridgePeer) serve(t *testing.T, ctx context.Context, conn bridgeWireCon
 			}
 		}
 		result := json.RawMessage("null")
+		var subscribed string
 		switch req.Method {
 		case "eth_chainId":
 			result = json.RawMessage(`"0x1"`)
@@ -207,7 +208,7 @@ func (p *bridgePeer) serve(t *testing.T, ctx context.Context, conn bridgeWireCon
 			p.mu.Lock()
 			p.seq++
 			id := fmt.Sprintf("bridge-%d", p.seq)
-			p.subs[id] = conn
+			subscribed = id
 			p.mu.Unlock()
 			result = contractJSON(t, id)
 		case "eth_unsubscribe":
@@ -251,6 +252,13 @@ func (p *bridgePeer) serve(t *testing.T, ctx context.Context, conn bridgeWireCon
 		if err != nil {
 			return
 		}
+		// Publish readiness only after the subscribe response is on the wire.
+		// A notification must never overtake registration's response.
+		if subscribed != "" {
+			p.mu.Lock()
+			p.subs[subscribed] = conn
+			p.mu.Unlock()
+		}
 		p.signal()
 	}
 }
@@ -281,8 +289,6 @@ func (p *bridgePeer) stop() {
 
 func (p *bridgePeer) wait(t *testing.T, predicate func([]bridgeRequest, int) bool) {
 	t.Helper()
-	deadline := time.NewTimer(10 * time.Second)
-	defer deadline.Stop()
 	for {
 		p.mu.Lock()
 		ok := predicate(p.requests, len(p.subs))
@@ -292,8 +298,10 @@ func (p *bridgePeer) wait(t *testing.T, predicate func([]bridgeRequest, int) boo
 		}
 		select {
 		case <-p.changed:
-		case <-deadline.C:
-			t.Fatal("subscription peer condition did not occur")
+		case <-p.stopped:
+			t.Fatal("subscription peer stopped before condition occurred")
+		case <-t.Context().Done():
+			t.Fatal("test ended before subscription peer condition occurred")
 		}
 	}
 }
@@ -318,17 +326,27 @@ func (p *bridgePeer) push(t *testing.T, block *bridgeBlock) {
 	}
 }
 
-func bridgeAwait[T any](t *testing.T, ch <-chan T) T {
+// bridgeAwait is for real socket integration only. Socket I/O cannot durably
+// block in a synctest bubble; the test process timeout bounds this wire seam.
+// A stream terminal is checked alongside delivery so a producer failure is not
+// disguised as a delivery timeout.
+func bridgeAwait[T any](t *testing.T, ch <-chan T, streams ...ethereum.Subscription) T {
 	t.Helper()
+	var terminal <-chan error
+	if len(streams) != 0 {
+		terminal = streams[0].Err()
+	}
 	select {
 	case value, ok := <-ch:
 		if !ok {
 			t.Fatal("caller channel unexpectedly closed")
 		}
 		return value
-	case <-time.After(10 * time.Second):
-		t.Fatal("subscription delivery timed out")
-		var zero T
-		return zero
+	case err, ok := <-terminal:
+		t.Fatalf("subscription terminated before delivery: err=%v open=%v", err, ok)
+	case <-t.Context().Done():
+		t.Fatal("test ended before subscription delivery")
 	}
+	var zero T
+	return zero
 }

@@ -223,8 +223,8 @@ func receiptRouteCompiledPlan(tb testing.TB) adjudication.ReadPlan {
 	if !ok {
 		tb.Fatalf("%s is not registered", receiptRouteMethod)
 	}
-	if spec.ProcessCanonical == nil {
-		tb.Fatal("receipt spec declares no processor")
+	if _, ok := spec.Engine.(adjudication.SlotInterner); !ok {
+		tb.Fatal("receipt spec declares no canonical engine")
 	}
 	plan, err := methods.CompilePlan(spec)
 	if err != nil {
@@ -275,7 +275,7 @@ func receiptRouteAggregate(t *testing.T, plan adjudication.ReadPlan, members []p
 	agg := New(p, shared, append(opts, options...)...)
 	sourceCapture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
 	ctx := sourcecapture.WithCapture(context.Background(), sourceCapture)
-	decision, err := agg.Aggregate(ctx, req)
+	decision, err := agg.Aggregate(ctx, req, TestReceiveLimits())
 	if event := oneEvent(t, recorder); event.Faults != len(decision.Faults) {
 		t.Fatalf("event faults = %d, decision faults = %d", event.Faults, len(decision.Faults))
 	}
@@ -649,8 +649,9 @@ func BenchmarkReceiptCanonicalMicro(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		if _, err := plan.Canonical.Process(context.Background(), req, view, nil); err != nil {
-			b.Fatal(err)
+		obs := rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: "bench"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: raw}}}
+		if slot := plan.Engine.Process(context.Background(), req, obs, view, nil); slot.Value == nil {
+			b.Fatalf("process failed: %+v", slot.Source)
 		}
 	}
 }
@@ -665,14 +666,14 @@ func BenchmarkReceiptCanonicalAggregate(b *testing.B) {
 			plan := receiptRouteCompiledPlan(b)
 			p := receiptRouteBenchPool(b, members)
 			agg := receiptRouteBenchAggregator(b, p, plan, rpc.CorroborationMajority, 2)
-			warm, err := agg.Aggregate(context.Background(), req)
+			warm, err := agg.Aggregate(context.Background(), req, TestReceiveLimits())
 			if err != nil || warm.Status != rpc.Corroborated || len(warm.Support) != 3 {
 				b.Fatalf("warm-up = %v, %v", warm.Status, err)
 			}
 			b.ReportAllocs()
 			b.ResetTimer()
 			for range b.N {
-				decision, err := agg.Aggregate(context.Background(), req)
+				decision, err := agg.Aggregate(context.Background(), req, TestReceiveLimits())
 				if err != nil || decision.Status != rpc.Corroborated || len(decision.Support) != 3 {
 					b.Fatalf("aggregate = %v, %v", decision.Status, err)
 				}
@@ -706,7 +707,7 @@ func TestReceiptAdmissionRetainsResponseFacts(t *testing.T) {
 				before := emissions[0].Response
 				plan := receiptRouteCompiledPlan(t)
 				plan.Bind = nil // This witness isolates canonical admission facts.
-				state := &invocationState{ctx: context.Background(), plan: &plan, admissionRequest: req, preparedMethod: req.Method, processorRoute: plan.Canonical.Process, slots: slotsFromEmissions(emissions)}
+				state := &invocationState{ctx: context.Background(), plan: &plan, engine: plan.Engine, admissionRequest: req, preparedMethod: req.Method, slots: slotsFromEmissions(emissions)}
 				New(p, adjudication.Corroboration{Floor: 1}).admitPhase(state)
 				got := state.slots[0].sourceFacts()
 				if got.Exchange != before.Exchange || got.Exchange.Progress != rpc.ExchangeCompleted || got.Exchange.HTTPStatus != 200 || got.Answer.Kind != rpc.AnswerResult {
@@ -718,8 +719,8 @@ func TestReceiptAdmissionRetainsResponseFacts(t *testing.T) {
 				if tc.want == rpc.InterpretationRejected && state.slots[0].Response.Answer.Result != nil {
 					t.Fatal("rejected body retained")
 				}
-				if tc.want == rpc.InterpretationValidated && string(state.slots[0].result.Value()) != string(tc.raw) {
-					t.Fatal("canonical null changed")
+				if tc.want == rpc.InterpretationValidated && state.slots[0].processed == nil {
+					t.Fatal("canonical null not saved")
 				}
 				if (adjudication.SourceCause(got, false) == nil) != (tc.want == rpc.InterpretationValidated) {
 					t.Fatalf("candidate eligibility contradicts method state: %+v", got)

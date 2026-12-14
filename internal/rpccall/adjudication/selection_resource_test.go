@@ -1,6 +1,7 @@
 package adjudication
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"math/big"
@@ -57,7 +58,7 @@ func TestMedianResourcePossibleInterval(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			items := selectionResourceObservations(tc.values...)
-			o, err := Median(decimal).Resolve(items)
+			o, err := ResolveObservations(context.Background(), NewMedianEngine(decimal), nil, false, rpc.Request{}, items)
 			d := o.Decision
 			if d.Adjudication.Reason != tc.reason || d.Adjudication.Basis != len(items) || d.Adjudication.Required != 1 || string(d.Value) != tc.value || errors.Is(err, rpc.ErrMemoryBudget) != (tc.reason == rpc.ReasonResourceLimit) || (err == nil) != (tc.reason == rpc.ReasonAccepted) {
 				t.Fatalf("interval decision: %+v %v", o, err)
@@ -81,7 +82,7 @@ func TestMedianResourcePossibleInterval(t *testing.T) {
 func TestMedianResourceKeepsActualRepresentativeAndProcessingCauses(t *testing.T) {
 	items := selectionResourceObservations("L", "+007", "7", "7")
 	items[1].Evidence = json.RawMessage(`"actual-first"`)
-	o, err := Median(decimal).Resolve(items)
+	o, err := ResolveObservations(context.Background(), NewMedianEngine(decimal), nil, false, rpc.Request{}, items)
 	if err != nil || o.Decision.Status != rpc.Selected || string(o.Decision.Value) != `"+007"` || string(o.Decision.Provenance) != `"actual-first"` || o.Decision.Representative != items[1].Source {
 		t.Fatalf("representative invented from local: %+v %v", o, err)
 	}
@@ -109,7 +110,7 @@ func TestMedianResourceKeepsActualRepresentativeAndProcessingCauses(t *testing.T
 				}))
 			}
 			items := selectionResourceObservations("1", "2", "3", "large")
-			o, err := Median(normalize, options...).Resolve(items)
+			o, err := ResolveObservations(context.Background(), NewMedianEngine(normalize, options...), nil, false, rpc.Request{}, items)
 			if !errors.Is(err, local) || o.Decision.Adjudication.Reason != rpc.ReasonResourceLimit || o.Decision.Value != nil || o.Decision.Sources[3].Answer.Interpretation.State != rpc.InterpretationRejected {
 				t.Fatalf("processing resource refusal lost: %+v %v", o, err)
 			}
@@ -123,7 +124,7 @@ func TestMedianResourceKeepsActualRepresentativeAndProcessingCauses(t *testing.T
 		value, _ := new(big.Int).SetString(key, 10)
 		return json.Marshal(value.String())
 	}
-	o, err = Median(decimal, WithMedianCanonical(canonical)).Resolve(items)
+	o, err = ResolveObservations(context.Background(), NewMedianEngine(decimal, WithMedianCanonical(canonical)), nil, false, rpc.Request{}, items)
 	if err != nil || string(o.Decision.Value) != `"7"` || o.Decision.Representative != items[1].Source || string(o.Decision.Provenance) != `"actual-first"` {
 		t.Fatalf("canonical selected evidence changed: %+v %v", o, err)
 	}
@@ -145,7 +146,7 @@ func TestMedianResourceInternalPrecedesUnknownInterval(t *testing.T) {
 		} else {
 			options = append(options, WithMedianCanonical(func(raw json.RawMessage) (json.RawMessage, error) { return raw, nil }))
 		}
-		o, err := Median(normalize, options...).Resolve(items)
+		o, err := ResolveObservations(context.Background(), NewMedianEngine(normalize, options...), nil, false, rpc.Request{}, items)
 		if o.Decision.Adjudication.Reason != rpc.ReasonInternalFailure || o.Decision.Value != nil || !(errors.Is(err, rpc.ErrInvalidOutcome) || errors.Is(err, rpc.ErrInvalidCanonicalResult)) {
 			t.Fatalf("internal failure lost: %+v %v", o, err)
 		}
@@ -170,13 +171,13 @@ func TestLocalResourceFirstUsableSelection(t *testing.T) {
 				items := selectionResourceObservations(tc.values...)
 				calls := 0
 				normalize := func(raw json.RawMessage) (string, error) { calls++; return quantity(raw) }
-				policy := Local(normalize)
+				policy := NewLocalEngine(normalize)
 				var o Outcome
 				var err error
 				if pending {
-					o, err = ResolveLocalObservation(normalize, policy, items)
+					o, err = ResolveObservations(t.Context(), policy, &Corroboration{}, true, rpc.Request{}, items)
 				} else {
-					o, err = policy.Resolve(items)
+					o, err = ResolveObservations(context.Background(), policy, nil, false, rpc.Request{}, items)
 				}
 				if o.Decision.Adjudication.Reason != tc.reason || o.Decision.Adjudication.Basis != len(items) || o.Decision.Adjudication.Required != 1 || errors.Is(err, rpc.ErrMemoryBudget) != (tc.reason == rpc.ReasonResourceLimit) {
 					t.Fatalf("first usable: %+v %v", o, err)
@@ -223,7 +224,7 @@ func TestLocalResourceProcessingAndLegacyEncodeFailure(t *testing.T) {
 					}
 					return raw, nil
 				}
-				o, err := Local(normalize, WithLocalCanonical(encode)).Resolve(selectionResourceObservations("large", "7"))
+				o, err := ResolveObservations(context.Background(), NewLocalEngine(normalize, WithLocalCanonical(encode)), nil, false, rpc.Request{}, selectionResourceObservations("large", "7"))
 				if kind == "ordinary" && stage == "normalize" {
 					if err != nil || processed != 2 || string(o.Decision.Value) != `"7"` {
 						t.Fatal("ordinary normalize no longer skips")
@@ -249,8 +250,8 @@ func TestLocalResourceProcessingAndLegacyEncodeFailure(t *testing.T) {
 	// A pending revert still uses the method's raw single-source surface.
 	protocol := selectionResourceObservations("U")
 	protocol[0].Response = rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.ProtocolAnswer(rpctest.RPCErrorWithData(3, "execution reverted", json.RawMessage(`"0xaa"`), true))}
-	policy := NewCallRevertResolver(resourceCallNormalize, WithRPCErrorBodies())
-	o, err := ResolveLocalObservation(resourceCallNormalize, policy, protocol)
+	policy := NewCallRevertEngine(resourceCallNormalize, WithRPCErrorBodies())
+	o, err := ResolveObservations(t.Context(), policy, &Corroboration{}, true, rpc.Request{}, protocol)
 	var body map[string]json.RawMessage
 	if err != nil || o.Decision.Status != rpc.Selected || json.Unmarshal(o.Decision.Value, &body) != nil || body["code"] == nil || body["message"] == nil || body["data"] == nil {
 		t.Fatalf("pending revert surface changed: %+v %v", o, err)
@@ -262,11 +263,11 @@ func TestSelectionResourceDoesNotPromoteExcludedProtocolCause(t *testing.T) {
 		for _, median := range []bool{false, true} {
 			items := selectionResourceObservations("7", "7")
 			items[0].Response = rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.ProtocolAnswer(resourceProtocolError{wrapped})}
-			resolver := Local(quantity)
+			resolver := NewLocalEngine(quantity)
 			if median {
-				resolver = Median(decimal)
+				resolver = NewMedianEngine(decimal)
 			}
-			o, err := resolver.Resolve(items)
+			o, err := ResolveObservations(context.Background(), resolver, nil, false, rpc.Request{}, items)
 			if err != nil || o.Decision.Status != rpc.Selected || string(o.Decision.Value) != `"7"` || o.Decision.Adjudication.Reason != rpc.ReasonAccepted || len(o.Decision.Support) != 1 || o.Decision.Support[0] != items[1].Source {
 				t.Fatalf("excluded upstream protocol cause became local: median=%t %+v %v", median, o, err)
 			}
@@ -281,7 +282,7 @@ func TestPendingResourceSavedInternalPrecedesFirstSelection(t *testing.T) {
 			items[0] = selectionResourceObservations("L")[0]
 		}
 		items[1].Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: rpc.ErrInvalidCanonicalResult}
-		saved := make([]CanonicalObservation, len(items))
+		saved := make([]SlotObservation, len(items))
 		for i, item := range items {
 			var result CanonicalResult
 			if i == 0 && !firstLocal {
@@ -292,12 +293,12 @@ func TestPendingResourceSavedInternalPrecedesFirstSelection(t *testing.T) {
 				}
 			}
 			var err error
-			saved[i], err = NewCanonicalObservation(item, result)
+			saved[i], err = NewCanonicalSlot(item, result)
 			if err != nil {
 				t.Fatal(err)
 			}
 		}
-		o, err := (CanonicalRead{}).ResolvePending(saved)
+		o, err := resolveLocalCanonical(Corroboration{}, true, saved)
 		if !errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrMemoryBudget) || o.Decision.Adjudication.Reason != rpc.ReasonInternalFailure || o.Decision.Value != nil || o.Decision.Status != rpc.Unknown {
 			t.Fatalf("saved internal failure was hidden: %+v %v", o, err)
 		}
@@ -307,7 +308,7 @@ func TestPendingResourceSavedInternalPrecedesFirstSelection(t *testing.T) {
 func TestMedianResourceNoLocalCanonicalFailureKeepsEvidence(t *testing.T) {
 	items := selectionResourceObservations("7", "07")
 	items[0].Evidence = json.RawMessage(`"original witness"`)
-	o, err := Median(decimal, WithMedianCanonical(func(raw json.RawMessage) (json.RawMessage, error) { return raw, nil })).Resolve(items)
+	o, err := ResolveObservations(context.Background(), NewMedianEngine(decimal, WithMedianCanonical(func(raw json.RawMessage) (json.RawMessage, error) { return raw, nil })), nil, false, rpc.Request{}, items)
 	if !errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrMemoryBudget) || o.Decision.Status != rpc.Unknown || o.Decision.Value != nil || o.Decision.Representative != items[0].Source || string(o.Decision.Provenance) != `"original witness"` {
 		t.Fatalf("ordinary canonical failure facts changed: %+v %v", o, err)
 	}

@@ -61,7 +61,7 @@ func aggregateOwnedRequest(t *testing.T, a *Aggregator, req rpc.Request, bounded
 	if bounded {
 		return a.AggregateStrict(t.Context(), req, declaredReadLimits())
 	}
-	return a.Aggregate(t.Context(), req)
+	return a.Aggregate(t.Context(), req, TestReceiveLimits())
 }
 
 func TestOwnedRequestReferenceRepresentations(t *testing.T) {
@@ -94,15 +94,14 @@ func TestOwnedRequestReferenceRepresentations(t *testing.T) {
 						t.Fatal(err)
 					}
 					var hookReference any
-					plan.Prepare = func(_ context.Context, req rpc.Request) (rpc.Request, error) {
+					plan.ValidateRequest = func(_ context.Context, view adjudication.RequestView) error {
+						req := view.Request()
+						_ = req
 						hookReference = req.Params[1]
 						if req.Params[0].(map[string]any)["n"] != json.Number("9007199254740993") {
 							t.Fatalf("hook lost exact numeric semantics: %#v", req.Params[0])
 						}
-						return req, nil
-					}
-					plan.PrepareBounded = func(ctx context.Context, req rpc.Request, _ adjudication.RequestLimits) (rpc.Request, error) {
-						return plan.Prepare(ctx, req)
+						return nil
 					}
 					a, nodes, stage := ownedRequestFleet(t, plan, gate, `"0x64"`)
 					d, err := aggregateOwnedRequest(t, a, rpc.Request{Method: plan.Method, Params: []any{json.RawMessage(`{"n":9007199254740993}`), reference}}, bounded)
@@ -221,6 +220,41 @@ func TestOwnedRequestDefaultsAndPending(t *testing.T) {
 	}
 }
 
+func TestOwnedRequestChecksDefaultAndRewrittenReferenceBudgets(t *testing.T) {
+	spec := probeSpec()
+	spec.Reference.DefaultTag = "latest"
+	plan, err := methods.CompilePlan(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name       string
+		bytes      int64
+		items      uint64
+		wantRounds int
+	}{
+		{"default bytes", 12, 32, 0},
+		{"default items", 128, 1, 0},
+		{"pin bytes", 32, 32, 1},
+		{"pin items", 128, 2, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, nodes, stage := ownedRequestFleet(t, plan, newReadProcessingGate(), `"0x1"`)
+			limits := declaredReadLimits()
+			limits.Request.MaxBytes, limits.Request.MaxItems = tc.bytes, tc.items
+			d, err := a.AggregateStrict(t.Context(), rpc.Request{Method: plan.Method, Params: []any{"x"}}, limits)
+			if !errors.Is(err, rpc.ErrMemoryBudget) || d.Prepared != nil || len(stage.rounds) != tc.wantRounds {
+				t.Fatalf("request exceeded its budget: decision=%+v err=%v rounds=%+v", d, err, stage.rounds)
+			}
+			for _, node := range nodes {
+				if len(node.Calls()) != 0 {
+					t.Fatalf("over-budget request contacted source: %+v", node.Calls())
+				}
+			}
+		})
+	}
+}
+
 func TestOwnedRequestRejectsUnsafeWholeDocumentBeforeSources(t *testing.T) {
 	for _, bounded := range []bool{false, true} {
 		for _, tc := range []struct {
@@ -321,7 +355,7 @@ func TestOwnedRequestBudgetAndGatePrecedeCallbacks(t *testing.T) {
 			}
 			var d rpc.Decision
 			if mode == "ordinary-canceled" {
-				d, err = a.Aggregate(ctx, rpc.Request{Method: plan.Method, Params: params})
+				d, err = a.Aggregate(ctx, rpc.Request{Method: plan.Method, Params: params}, TestReceiveLimits())
 			} else {
 				d, err = a.AggregateStrict(ctx, rpc.Request{Method: plan.Method, Params: params}, declaredReadLimits())
 			}
@@ -346,14 +380,13 @@ func TestOwnedRequestKeepsJSONUTF8ReplacementSemantics(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			plan.Prepare = func(_ context.Context, req rpc.Request) (rpc.Request, error) {
+			plan.ValidateRequest = func(_ context.Context, view adjudication.RequestView) error {
+				req := view.Request()
+				_ = req
 				if got := req.Params[0].(map[string]any)["vendor"]; got != "\ufffd" {
 					t.Fatalf("UTF-8 replacement semantics changed: %#v", got)
 				}
-				return req, nil
-			}
-			plan.PrepareBounded = func(ctx context.Context, req rpc.Request, _ adjudication.RequestLimits) (rpc.Request, error) {
-				return plan.Prepare(ctx, req)
+				return nil
 			}
 			a, nodes, _ := ownedRequestFleet(t, plan, newReadProcessingGate(), `"0x1"`)
 			d, err := aggregateOwnedRequest(t, a, rpc.Request{Method: plan.Method, Params: []any{json.RawMessage("{\"vendor\":\"\xff\"}"), "latest"}}, bounded)
@@ -367,50 +400,45 @@ func TestOwnedRequestKeepsJSONUTF8ReplacementSemantics(t *testing.T) {
 
 func TestOwnedFeeHistoryFactsUseSnapshotBeforeReference(t *testing.T) {
 	type namedCount uint64
-	for _, bounded := range []bool{false, true} {
-		for _, form := range []string{"raw", "named-string", "named-number", "custom"} {
-			t.Run(form+map[bool]string{false: "/ordinary", true: "/bounded"}[bounded], func(t *testing.T) {
-				plan := planFor(t, methods.MethodFeeHistory)
-				gate := newReadProcessingGate()
-				custom := &changingOwnedReference{raw: `"0x2"`, gate: gate}
-				var count any
-				switch form {
-				case "raw":
-					count = json.RawMessage(`"0x2"`)
-				case "named-string":
-					count = namedRequestTag("0x2")
-				case "named-number":
-					count = namedCount(2)
-				default:
-					count = custom
+	for _, form := range []string{"raw", "named-string", "named-number", "custom"} {
+		t.Run(form, func(t *testing.T) {
+			plan := planFor(t, methods.MethodFeeHistory)
+			gate := newReadProcessingGate()
+			custom := &changingOwnedReference{raw: `"0x2"`, gate: gate}
+			var count any
+			switch form {
+			case "raw":
+				count = json.RawMessage(`"0x2"`)
+			case "named-string":
+				count = namedRequestTag("0x2")
+			case "named-number":
+				count = namedCount(2)
+			default:
+				count = custom
+			}
+			a, nodes, stage := ownedRequestFleet(t, plan, gate, `{}`)
+			snap := mustMajorityRule(t)
+			state := &invocationState{ctx: t.Context(), plan: &plan, snap: snap, limits: declaredReadLimits(), invocation: beginInvocation(snap, a.pool.VotingMembers(), nil, false)}
+			req := rpc.Request{Method: plan.Method, Params: []any{count, json.RawMessage(`"latest"`), []any{}}}
+			if exit := a.planPreparePhase(state, time.Now(), req); exit != nil {
+				t.Fatalf("equivalent fee count rejected: %v", exit.err)
+			}
+			if len(stage.rounds) != 1 || stage.rounds[0].Kind != rpc.ReferenceLatest || state.admissionRequest.Params[1] != "0x10" {
+				t.Fatalf("fee reference drift: rounds=%+v prepared=%s", stage.rounds, state.preparedJSON)
+			}
+			facts, err := plan.RequestFacts(state.admissionRequest)
+			if err != nil || facts.Dependencies != 2 || facts.Items != 4 {
+				t.Fatalf("post-freeze facts=%+v err=%v", facts, err)
+			}
+			if form == "custom" && (custom.calls != 1 || custom.held) {
+				t.Fatalf("count callback calls=%d held=%v", custom.calls, custom.held)
+			}
+			for _, node := range nodes {
+				if len(node.Calls()) != 0 {
+					t.Fatalf("preparation performed business I/O: %+v", node.Calls())
 				}
-				a, nodes, stage := ownedRequestFleet(t, plan, gate, `{}`)
-				snap := mustMajorityRule(t)
-				state := &invocationState{ctx: t.Context(), plan: &plan, snap: snap, invocation: beginInvocation(snap, a.pool.VotingMembers(), nil, false)}
-				if bounded {
-					state.limits = declaredReadLimits()
-				}
-				req := rpc.Request{Method: plan.Method, Params: []any{count, json.RawMessage(`"latest"`), []any{}}}
-				if exit := a.planPreparePhase(state, time.Now(), req); exit != nil {
-					t.Fatalf("equivalent fee count rejected: %v", exit.err)
-				}
-				if len(stage.rounds) != 1 || stage.rounds[0].Kind != rpc.ReferenceLatest || state.admissionRequest.Params[1] != "0x10" {
-					t.Fatalf("fee reference drift: rounds=%+v prepared=%s", stage.rounds, state.preparedJSON)
-				}
-				facts, err := plan.RequestFacts(state.admissionRequest)
-				if err != nil || facts.Dependencies != 2 || facts.Items != 4 {
-					t.Fatalf("post-freeze facts=%+v err=%v", facts, err)
-				}
-				if form == "custom" && (custom.calls != 1 || custom.held) {
-					t.Fatalf("count callback calls=%d held=%v", custom.calls, custom.held)
-				}
-				for _, node := range nodes {
-					if len(node.Calls()) != 0 {
-						t.Fatalf("preparation performed business I/O: %+v", node.Calls())
-					}
-				}
-			})
-		}
+			}
+		})
 	}
 	for _, limit := range []string{"dependencies", "items"} {
 		t.Run("bounded/"+limit, func(t *testing.T) {

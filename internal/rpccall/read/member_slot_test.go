@@ -16,6 +16,7 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/internal/sources/transport"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -30,9 +31,10 @@ func slotFixture(t *testing.T, options ...Option) (*Aggregator, *invocationState
 	process := func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 		return adjudication.NewCanonicalResult(json.RawMessage(`{"core":1}`), nil)
 	}
-	plan := &adjudication.ReadPlan{Method: "eth_syncing", Canonical: &adjudication.CanonicalRead{Process: process, Resolver: adjudication.CanonicalStrict("fixture")}}
+	engine := adjudication.NewCanonicalEngine(process, "fixture")
+	plan := &adjudication.ReadPlan{Method: "eth_syncing", Engine: engine}
 	a := New(nil, snap, options...)
-	state := &invocationState{ctx: t.Context(), snap: snap, plan: plan, preparedMethod: "eth_syncing", processorRoute: process, canonicalResolver: plan.Canonical.Resolver, invocation: beginInvocation(snap, sources, nil, false)}
+	state := &invocationState{ctx: t.Context(), snap: snap, plan: plan, engine: engine, preparedMethod: "eth_syncing", invocation: beginInvocation(snap, sources, nil, false)}
 	for i, src := range sources {
 		raw := `{"startingBlock":"0x0","currentBlock":"0x1","highestBlock":"0x2","vendor":1}`
 		if i == 2 {
@@ -68,10 +70,10 @@ func TestMemberSlotBindingBeforeValidationAndExtraction(t *testing.T) {
 				t.Fatal("binding repeated or exchange facts changed")
 			}
 			if fail {
-				if slot.Response.Answer.Result != nil || !slot.result.IsZero() || slot.extensions.Source.ID != "" || !errors.Is(adjudication.SourceCause(slot.sourceFacts(), false), rpc.ErrMalformedResponse) {
+				if slot.Response.Answer.Result != nil || slot.processed != nil || slot.extensions.Source.ID != "" || !errors.Is(adjudication.SourceCause(slot.sourceFacts(), false), rpc.ErrMalformedResponse) {
 					t.Fatalf("failed material retained: %+v", slot)
 				}
-			} else if slot.sourceFacts().Answer.Interpretation.State != rpc.InterpretationValidated || string(slot.result.Value()) != `{"core":1}` || slot.extensions.Source.ID == "" {
+			} else if slot.sourceFacts().Answer.Interpretation.State != rpc.InterpretationValidated || slot.processed == nil || slot.extensions.Source.ID == "" {
 				t.Fatalf("bound slot not compact/validated: %+v", slot)
 			}
 		})
@@ -107,25 +109,24 @@ func TestMemberSlotsDeliverAllWinnerVariantsAndCompactRaw(t *testing.T) {
 			t.Fatal("retained response/sample after delivery")
 		}
 	}
-	if state.slots[0].result != state.slots[1].result {
+	if state.slots[0].processed != state.slots[1].processed {
 		t.Fatal("equal core candidates not interned")
 	}
 }
 
 func TestMemberSlotsExcludeFinalNormalizationFailuresFromExtensions(t *testing.T) {
 	a, state := slotFixture(t)
-	state.processorRoute = nil
-	state.canonicalResolver = nil
-	state.plan.Canonical = nil
-	state.plan.Resolver = adjudication.Strict(func(raw json.RawMessage) (string, error) {
+	engine := adjudicationfixture.Strict(func(raw json.RawMessage) (string, error) {
 		if strings.Contains(string(raw), `"vendor":2`) {
 			return "", rpc.ErrMalformedResponse
 		}
 		return "same", nil
 	})
+	state.plan.Engine = engine
+	state.engine = engine
 	a.admitPhase(state)
-	if state.slots[2].extensions.Source.ID == "" {
-		t.Fatal("fixture did not first extract raw extensions")
+	if state.slots[2].extensions.Source.ID != "" {
+		t.Fatal("rejected slot extracted extensions")
 	}
 	if exit := a.resolvePhase(state, time.Now()); exit != nil {
 		t.Fatal(exit.err)
@@ -145,13 +146,14 @@ func TestMemberSlotsExcludeFinalNormalizationFailuresFromExtensions(t *testing.T
 
 func TestMemberSlotsExcludeFinalCoreDissenterFromExtensions(t *testing.T) {
 	a, state := slotFixture(t)
-	state.processorRoute = func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	state.engine = adjudication.NewCanonicalEngine(func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 		core := `{"core":1}`
 		if strings.Contains(string(raw.Raw()), `"vendor":2`) {
 			core = `{"core":2}`
 		}
 		return adjudication.NewCanonicalResult(json.RawMessage(core), nil)
-	}
+	}, "fixture")
+	state.plan.Engine = state.engine
 	a.admitPhase(state)
 	if state.slots[2].extensions.Source.ID == "" {
 		t.Fatal("dissenter fixture was not staged")
@@ -224,13 +226,13 @@ func TestForwardedUnregisteredMethodHasNoExtensions(t *testing.T) {
 	}
 }
 
-type extensionInjectingResolver struct {
-	adjudication.CanonicalOutcomeResolver
+type extensionInjectingEngine struct {
+	adjudication.ReadEngine
 	injected *rpc.ExtensionSet
 }
 
-func (r extensionInjectingResolver) ResolveCanonicalCorroborated(c adjudication.Corroboration, observations []adjudication.CanonicalObservation) (adjudication.Outcome, error) {
-	outcome, err := r.CanonicalOutcomeResolver.ResolveCanonicalCorroborated(c, observations)
+func (r extensionInjectingEngine) Resolve(c *adjudication.Corroboration, pendingLocal bool, observations []adjudication.SlotObservation) (adjudication.Outcome, error) {
+	outcome, err := r.ReadEngine.Resolve(c, pendingLocal, observations)
 	outcome.Decision.Extensions = r.injected
 	return outcome, err
 }
@@ -240,17 +242,18 @@ func TestResolverExtensionsCannotBypassFinalSourceQualification(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			a, state := slotFixture(t)
 			injected := &rpc.ExtensionSet{Fields: []rpc.ExtensionField{{Path: "/injected", Value: json.RawMessage(`{"forged":true}`), Sources: []rpc.SourceRef{{ID: "not-a-member"}}}}}
-			state.canonicalResolver = extensionInjectingResolver{CanonicalOutcomeResolver: state.canonicalResolver, injected: injected}
 			if name == "unregistered" {
 				state.preparedMethod, state.plan.Method = "custom_unregistered", "custom_unregistered"
 			}
 			if name == "core-failure" {
 				state.snap.Floor = 3
 				state.invocation = beginInvocation(state.snap, []*pool.Source{state.slots[0].Src, state.slots[1].Src, state.slots[2].Src}, nil, false)
-				state.processorRoute = func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+				state.engine = adjudication.NewCanonicalEngine(func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 					return adjudication.NewCanonicalResult(raw.Raw(), nil)
-				}
+				}, "fixture")
 			}
+			state.engine = extensionInjectingEngine{ReadEngine: state.engine, injected: injected}
+			state.plan.Engine = state.engine
 			a.admitPhase(state)
 			if name == "no-sample" {
 				for i := range state.slots {
@@ -289,14 +292,14 @@ func TestResolverExtensionsCannotBypassFinalSourceQualification(t *testing.T) {
 }
 
 type slotDimensionEvaluator struct {
-	adjudication.CanonicalOutcomeResolver
+	adjudication.ReadEngine
 	returned bool
 }
 
-func (e slotDimensionEvaluator) EvaluateCanonical(c adjudication.Corroboration, obs []adjudication.CanonicalObservation) (rpc.Decision, error) {
-	d, err := e.CanonicalOutcomeResolver.(adjudication.CanonicalEvaluator).EvaluateCanonical(c, obs)
-	d.Dimensions = []rpc.DimensionEvidence{{Returned: true}, {Returned: e.returned}}
-	return d, err
+func (e slotDimensionEvaluator) Evaluate(c *adjudication.Corroboration, obs []adjudication.SlotObservation) (rpc.Decision, error) {
+	decision, err := e.ReadEngine.Evaluate(c, obs)
+	decision.Dimensions = []rpc.DimensionEvidence{{Returned: true}, {Returned: e.returned}}
+	return decision, err
 }
 
 func TestPureEvaluateRequiresEarlierMembersAndEveryReturnedDimension(t *testing.T) {
@@ -311,11 +314,12 @@ func TestPureEvaluateRequiresEarlierMembersAndEveryReturnedDimension(t *testing.
 	}
 	state.slots[0].Response.Exchange.Cause = errors.New("dial failed")
 	a.admitSlot(state, 0)
-	state.canonicalResolver = slotDimensionEvaluator{CanonicalOutcomeResolver: state.plan.Canonical.Resolver}
+	baseEngine := state.plan.Engine
+	state.engine = slotDimensionEvaluator{ReadEngine: baseEngine}
 	if state.canStop() {
 		t.Fatal("withheld dimension allowed early completion")
 	}
-	state.canonicalResolver = slotDimensionEvaluator{CanonicalOutcomeResolver: state.plan.Canonical.Resolver, returned: true}
+	state.engine = slotDimensionEvaluator{ReadEngine: baseEngine, returned: true}
 	if !state.canStop() {
 		t.Fatal("fixed representative and returned dimensions did not permit completion")
 	}
@@ -324,6 +328,8 @@ func TestPureEvaluateRequiresEarlierMembersAndEveryReturnedDimension(t *testing.
 // Scripted transport makes receive, cancellation and cleanup order explicit.
 // It does not infer processing completion from HTTP handler completion.
 type slotScriptDialer map[string]func(context.Context, string) rpc.Response
+
+func (slotScriptDialer) SupportsBoundedReads() bool { return true }
 
 func (d slotScriptDialer) DialContext(_ context.Context, url string) (transport.Transport, error) {
 	return slotScriptTransport{call: d[url]}, nil
@@ -337,7 +343,13 @@ func (tr slotScriptTransport) Call(ctx context.Context, method string, _ ...any)
 	return tr.call(ctx, method)
 }
 func (slotScriptTransport) ChainID(context.Context) (*big.Int, error) { return big.NewInt(1), nil }
-func (slotScriptTransport) Close()                                    {}
+func (tr slotScriptTransport) CallBounded(ctx context.Context, _ int64, method string, params ...any) rpc.Response {
+	return tr.Call(ctx, method, params...)
+}
+func (tr slotScriptTransport) ChainIDBounded(ctx context.Context, _ int64) (*big.Int, error) {
+	return tr.ChainID(ctx)
+}
+func (slotScriptTransport) Close() {}
 
 func TestMajorityFreezeIgnoresLateMaterialAndJoinsCleanup(t *testing.T) {
 	lateStarted := make(chan struct{})
@@ -371,14 +383,14 @@ func TestMajorityFreezeIgnoresLateMaterialAndJoinsCleanup(t *testing.T) {
 		processed.Add(1)
 		return adjudication.NewCanonicalResult(json.RawMessage(`{"core":1}`), json.RawMessage(`"saved"`))
 	}
-	plan := adjudication.ReadPlan{Method: "eth_syncing", Canonical: &adjudication.CanonicalRead{Process: process, Resolver: adjudication.CanonicalStrict("fixture")}}
+	plan := adjudication.ReadPlan{Method: "eth_syncing", Workload: adjudication.WorkloadSmall, Engine: adjudication.NewCanonicalEngine(process, "fixture")}
 	recorder := &captureRecorder{}
 	gate := newReadProcessingGate()
 	a := New(p, adjudication.Corroboration{Floor: 2}, WithDecodeGate(gate), WithPlans(map[string]adjudication.ReadPlan{"eth_syncing": plan}), WithRecorder(recorder))
-	capture := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 1 << 20}, true)
+	capture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
 	ctx, cancel := context.WithTimeout(sourcecapture.WithCapture(t.Context(), capture), 2*time.Second)
 	defer cancel()
-	decision, err := a.Aggregate(ctx, rpc.Request{Method: "eth_syncing"})
+	decision, err := a.Aggregate(ctx, rpc.Request{Method: "eth_syncing"}, TestReceiveLimits())
 	if err != nil || ctx.Err() != nil || !joined.Load() || processed.Load() != 2 || len(decision.Support) != 2 || decision.Representative.Name != "a" {
 		t.Fatalf("freeze/cleanup: %+v %v processed=%d joined=%v", decision, err, processed.Load(), joined.Load())
 	}
@@ -426,7 +438,7 @@ func TestCanonicalPendingSelectsSavedFirstMember(t *testing.T) {
 	plan := processingPlan(hooks, echoProcessor(hooks))
 	plan.Pending = adjudication.PendingSpec{Mode: adjudication.PendingObserve, Pos: 0}
 	a, _ := canonicalAggregator(t, plan, `"one"`, `"two"`, `"three"`)
-	decision, err := a.Aggregate(t.Context(), rpc.Request{Method: "m", Params: []any{"pending"}})
+	decision, err := a.Aggregate(t.Context(), rpc.Request{Method: "m", Params: []any{"pending"}}, TestReceiveLimits())
 	normalize, encode, processed := hooks.snapshot()
 	if err != nil || decision.Status != rpc.Selected || string(decision.Value) != `"one"` || len(decision.Support) != 1 || decision.Support[0].Name != "proc-0" || decision.Representative != (rpc.SourceRef{}) || processed != 3 || normalize != 0 || encode != 0 {
 		t.Fatalf("pending replayed or corroborated local state: %+v %v work=%d/%d/%d", decision, err, processed, normalize, encode)
@@ -447,7 +459,7 @@ func TestForwardAndPendingKeepCandidateTableEmpty(t *testing.T) {
 				state.slots = state.slots[:1]
 			}
 			var results []adjudication.CanonicalResult
-			state.processorRoute = func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+			state.engine = adjudication.NewCanonicalEngine(func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 				evidence, err := json.Marshal(state.slots[len(results)].Src.Name())
 				if err != nil {
 					t.Fatal(err)
@@ -457,22 +469,17 @@ func TestForwardAndPendingKeepCandidateTableEmpty(t *testing.T) {
 					results = append(results, result)
 				}
 				return result, err
-			}
+			}, "fixture")
+			state.plan.Engine = state.engine
 			for i := range state.slots {
-				original := ObservationFromEmission(state.slots[i].Emission)
 				a.admitSlot(state, i)
 				if len(results) != i+1 || !state.slots[i].complete || !reflect.ValueOf(state.candidates).IsZero() {
 					t.Fatalf("local processing entered candidate table or failed: slot=%+v", state.slots[i])
 				}
-				compact, err := adjudication.NewCanonicalObservation(original, results[i])
-				if err != nil {
-					t.Fatal(err)
+				if state.slots[i].processed == nil || state.slots[i].Evidence != nil {
+					t.Fatal("local slot lost processed value or retained original material")
 				}
-				body := state.slots[i].result.Value()
-				if string(body) != `{"core":1}` || state.slots[i].result != compact.Result() || state.slots[i].Evidence != nil {
-					t.Fatal("local slot cloned the saved body or retained original material")
-				}
-				if i > 0 && state.slots[i].result == state.slots[0].result {
+				if i > 0 && state.slots[i].processed == state.slots[0].processed {
 					t.Fatal("source-local results were interned across members")
 				}
 			}
@@ -535,7 +542,7 @@ func TestQueuedResponsesUseOneAdmissionAndBindingWriter(t *testing.T) {
 		// Binding completes this processing interval, so overlap includes it.
 		return adjudication.NewCanonicalResult(raw.Raw(), nil)
 	}
-	plan := adjudication.ReadPlan{Method: "m", Canonical: &adjudication.CanonicalRead{Process: process, Resolver: adjudication.CanonicalStrict("serial")}}
+	plan := adjudication.ReadPlan{Method: "m", Workload: adjudication.WorkloadSmall, Engine: adjudication.NewCanonicalEngine(process, "serial")}
 	plan.Bind = func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, _ jsonsafe.Value, call rpc.AdmissionCaller) error {
 		defer active.Add(-1)
 		bindings.Add(1)
@@ -545,7 +552,7 @@ func TestQueuedResponsesUseOneAdmissionAndBindingWriter(t *testing.T) {
 	a := New(p, adjudication.Corroboration{Mode: rpc.CorroborationUnanimity, Floor: 2})
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
-	state := &invocationState{ctx: ctx, snap: a.corrob, plan: &plan, preparedMethod: "m", reference: &rpc.ReferenceEvidence{}, processorRoute: process, canonicalResolver: plan.Canonical.Resolver}
+	state := &invocationState{ctx: ctx, snap: a.corrob, plan: &plan, engine: plan.Engine, preparedMethod: "m", reference: &rpc.ReferenceEvidence{}}
 	done := make(chan struct{})
 	go func() {
 		a.collectVotingProcessed(state, p.VotingMembers(), pool.CollectOptions{Sources: p.VotingMembers(), DeferHealth: true})
@@ -613,13 +620,13 @@ func TestLocalFieldExclusionsRemainUnknownThroughProjection(t *testing.T) {
 			case "receive":
 				state.slots[2].Response = rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeResponded, HTTPStatus: tc.status, Cause: tc.cause}}
 			case "process":
-				process := state.processorRoute
-				state.processorRoute = func(ctx context.Context, req rpc.Request, raw jsonsafe.Value, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+				state.engine = adjudication.NewCanonicalEngine(func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 					if strings.Contains(string(raw.Raw()), `"vendor":2`) {
 						return adjudication.CanonicalResult{}, tc.cause
 					}
-					return process(ctx, req, raw, caller)
-				}
+					return adjudication.NewCanonicalResult(json.RawMessage(`{"core":1}`), nil)
+				}, "fixture")
+				state.plan.Engine = state.engine
 			case "bind":
 				state.reference = &rpc.ReferenceEvidence{}
 				state.plan.Bind = func(_ context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, raw jsonsafe.Value, _ rpc.AdmissionCaller) error {
@@ -630,7 +637,7 @@ func TestLocalFieldExclusionsRemainUnknownThroughProjection(t *testing.T) {
 				}
 			}
 			a.admitPhase(state)
-			if slot := state.slots[2]; slot.extensions.Source.ID != "" || slot.Response.Answer.Result != nil || !slot.result.IsZero() {
+			if slot := state.slots[2]; slot.extensions.Source.ID != "" || slot.Response.Answer.Result != nil || slot.processed != nil {
 				t.Fatalf("refused source retained material: %+v", slot)
 			}
 			facts := state.slots[2].sourceFacts()
@@ -651,17 +658,5 @@ func TestLocalFieldExclusionsRemainUnknownThroughProjection(t *testing.T) {
 			}
 
 		})
-	}
-}
-
-func TestRawResolverRetainsCompleteResponse(t *testing.T) {
-	a, state := slotFixture(t)
-	state.processorRoute, state.canonicalResolver, state.plan.Canonical = nil, nil, nil
-	state.plan.Resolver = adjudication.Strict(rpc.CanonicalJSON)
-	a.admitPhase(state)
-	for _, slot := range state.slots {
-		if slot.summary != nil || slot.Response.Validate() != nil || !strings.Contains(string(slot.Response.Answer.Result), "vendor") {
-			t.Fatalf("raw resolver lost complete material: %+v", slot)
-		}
 	}
 }

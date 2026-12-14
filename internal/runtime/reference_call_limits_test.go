@@ -69,7 +69,7 @@ func TestReferenceCallLimitsConcurrentIsolationAndOrdinaryFallback(t *testing.T)
 		go func() {
 			// The reference override can be larger than the business ceiling.
 			limits := read.ReceiveLimits{ResponseLimit: 32, IdentityResponseLimit: 512, ReferenceResponseLimit: limit}
-			ref, err := stage.EstablishBounded(ctx, boundedReferenceInvocation(ctx, stage), rpc.ReferenceRequest{Kind: rpc.ReferenceLatest}, limits)
+			ref, err := stage.Establish(ctx, boundedReferenceInvocation(ctx, stage), rpc.ReferenceRequest{Kind: rpc.ReferenceLatest}, limits)
 			finished <- completed{limit, ref, err}
 		}()
 	}
@@ -91,18 +91,12 @@ func TestReferenceCallLimitsConcurrentIsolationAndOrdinaryFallback(t *testing.T)
 		t.Fatal("bounded reference mutated shared configuration")
 	}
 	// Older two-cap callers use the business ceiling for reference replies.
-	fallback, fallbackErr := stage.EstablishBounded(ctx, boundedReferenceInvocation(ctx, stage), rpc.ReferenceRequest{Kind: rpc.ReferenceLatest}, read.ReceiveLimits{ResponseLimit: int64(len(raw) + 512), IdentityResponseLimit: 512})
+	fallback, fallbackErr := stage.Establish(ctx, boundedReferenceInvocation(ctx, stage), rpc.ReferenceRequest{Kind: rpc.ReferenceLatest}, read.ReceiveLimits{ResponseLimit: int64(len(raw) + 512), IdentityResponseLimit: 512})
 	if fallbackErr != nil || fallback == nil || fallback.Hash != hash {
 		t.Fatalf("reference zero override did not fall back to business cap: %+v / %v", fallback, fallbackErr)
 	}
-	// All-zero is the ordinary path and still uses the configured 123 cap.
-	ref, err := stage.EstablishBounded(ctx, boundedReferenceInvocation(ctx, stage), rpc.ReferenceRequest{Kind: rpc.ReferenceLatest}, read.ReceiveLimits{})
-	assertReferenceBodyLimit(t, err, 123)
-	if ref == nil || ref.Adjudication.Reason != rpc.ReasonResourceLimit {
-		t.Fatalf("ordinary fallback lost local failure: %+v", ref)
-	}
 	for _, node := range nodes {
-		assertReferenceCallCount(t, node, "eth_getBlockByNumber", 4)
+		assertReferenceCallCount(t, node, "eth_getBlockByNumber", 3)
 	}
 }
 
@@ -120,7 +114,7 @@ func TestReferenceCallLimitsIdentityBeforeHead(t *testing.T) {
 	stage := NewReferenceStage(ReferenceStageConfig{Pool: p, Recorder: observe.Nop})
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	ref, err := stage.EstablishBounded(ctx, boundedReferenceInvocation(ctx, stage), rpc.ReferenceRequest{Kind: rpc.ReferenceLatest}, read.ReceiveLimits{ResponseLimit: 4096, IdentityResponseLimit: 16, ReferenceResponseLimit: 8192})
+	ref, err := stage.Establish(ctx, boundedReferenceInvocation(ctx, stage), rpc.ReferenceRequest{Kind: rpc.ReferenceLatest}, read.ReceiveLimits{ResponseLimit: 4096, IdentityResponseLimit: 16, ReferenceResponseLimit: 8192})
 	assertReferenceBodyLimit(t, err, 16)
 	if ref == nil || ref.Status != rpc.Unknown || ref.Adjudication.Reason != rpc.ReasonResourceLimit || len(ref.Sources) != 3 {
 		t.Fatalf("identity refusal lost frozen facts: %+v", ref)
@@ -159,7 +153,7 @@ func TestReferenceCallLimitsRangeKeepsLowerEndpoint(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	limits := read.ReceiveLimits{ResponseLimit: 32, IdentityResponseLimit: 512, ReferenceResponseLimit: limit}
-	ref, err := stage.EstablishBounded(ctx, boundedReferenceInvocation(ctx, stage), rpc.ReferenceRequest{Kind: rpc.ReferenceHeight, Height: 100, RangeEnd: &rpc.ReferenceRequest{Kind: rpc.ReferenceHeight, Height: 101}}, limits)
+	ref, err := stage.Establish(ctx, boundedReferenceInvocation(ctx, stage), rpc.ReferenceRequest{Kind: rpc.ReferenceHeight, Height: 100, RangeEnd: &rpc.ReferenceRequest{Kind: rpc.ReferenceHeight, Height: 101}}, limits)
 	assertReferenceBodyLimit(t, err, limit)
 	if ref == nil || ref.Status != rpc.Corroborated || ref.Hash != hash || ref.RangeEnd == nil || ref.RangeEnd.Status != rpc.Unknown || ref.RangeEnd.Adjudication.Reason != rpc.ReasonResourceLimit || len(ref.RangeEnd.Support) != 2 {
 		t.Fatalf("bounded range erased an established endpoint: %+v / %v", ref, err)
@@ -224,7 +218,7 @@ func TestReferenceCallLimitsParentFailureAndStablePath(t *testing.T) {
 			defer cancel()
 			rule := adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}
 			inv := facadeInvocation(ctx, stage.memberRefs(), rule)
-			ref, err := stage.EstablishBounded(ctx, inv, rpc.ReferenceRequest{Kind: rpc.ReferenceLatest}, read.ReceiveLimits{ResponseLimit: 32, IdentityResponseLimit: 512, ReferenceResponseLimit: limit})
+			ref, err := stage.Establish(ctx, inv, rpc.ReferenceRequest{Kind: rpc.ReferenceLatest}, read.ReceiveLimits{ResponseLimit: 32, IdentityResponseLimit: 512, ReferenceResponseLimit: limit})
 			if stable {
 				if err != nil || ref == nil || ref.Status != rpc.Corroborated || ref.Hash != parentHash || ref.Height != 100 {
 					t.Fatalf("available path lost to local supplier refusal: %+v / %v", ref, err)

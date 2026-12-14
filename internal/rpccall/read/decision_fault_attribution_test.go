@@ -13,6 +13,7 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	nativehttp "github.com/codermaybe/ethguard/internal/sources/transport/http"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
 )
@@ -26,7 +27,7 @@ import (
 
 // faultAggregator builds an aggregator over scripted in-process nodes on
 // method "m", with an explicit construction rule.
-func faultAggregator(t *testing.T, policy adjudication.Resolver, corroborated bool, script func(i int, node *rpctest.Node), opts ...Option) (*Aggregator, []*rpctest.Node) {
+func faultAggregator(t *testing.T, policy adjudication.ReadEngine, corroborated bool, script func(i int, node *rpctest.Node), opts ...Option) (*Aggregator, []*rpctest.Node) {
 	t.Helper()
 	nodes := make([]*rpctest.Node, 2)
 	members := make([]pool.Member, 0, len(nodes))
@@ -49,7 +50,7 @@ func faultAggregator(t *testing.T, policy adjudication.Resolver, corroborated bo
 		}
 		corrob = shared
 	}
-	return New(p, corrob, append([]Option{WithPlans(map[string]adjudication.ReadPlan{"m": {Method: "m", Resolver: policy}})}, opts...)...), nodes
+	return New(p, corrob, append([]Option{WithPlans(map[string]adjudication.ReadPlan{"m": {Method: "m", Workload: adjudication.WorkloadSmall, Engine: policy}})}, opts...)...), nodes
 }
 
 func faultTables(t *testing.T, decision rpc.Decision) (faults, sourceFaults, collectionFaults string) {
@@ -84,7 +85,7 @@ func TestAllSourcesFailedAttribution(t *testing.T) {
 	agg, _ := faultAggregator(t, eventPolicy(), false, func(i int, node *rpctest.Node) {
 		node.FailHTTP("m", 503)
 	})
-	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})
+	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
 	if !errors.Is(err, pool.ErrAllSourcesDown) {
 		t.Fatalf("err = %v, want ErrAllSourcesDown", err)
 	}
@@ -120,7 +121,7 @@ func TestAllMalformedAttribution(t *testing.T) {
 	agg, _ := faultAggregator(t, eventPolicy(), false, func(i int, node *rpctest.Node) {
 		node.ReturnRaw("m", tooDeep)
 	})
-	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})
+	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("err = %v, want ErrMalformedResponse", err)
 	}
@@ -142,14 +143,14 @@ func TestAllMalformedAttribution(t *testing.T) {
 // human-readable fault and exactly one structured attribution, and no
 // collection fault is claimed.
 func TestPartialSuccessAttribution(t *testing.T) {
-	agg, _ := faultAggregator(t, adjudication.Local(rpc.CanonicalJSON), false, func(i int, node *rpctest.Node) {
+	agg, _ := faultAggregator(t, adjudicationfixture.Local(rpc.CanonicalJSON), false, func(i int, node *rpctest.Node) {
 		if i == 0 {
 			node.Return("m", "v1")
 			return
 		}
 		node.FailHTTP("m", 503)
 	})
-	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})
+	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
 	if err != nil || decision.Status != rpc.Selected {
 		t.Fatalf("expected a resolved decision, got %+v %v", decision.Status, err)
 	}
@@ -168,10 +169,10 @@ func TestPartialSuccessAttribution(t *testing.T) {
 // A clean corroborated resolve carries no faults and keeps the field
 // diagnostics the aggregation produced.
 func TestCorroboratedResolveHasNoInventedFaults(t *testing.T) {
-	agg, _ := faultAggregator(t, eventPolicy(adjudication.WithRPCErrorBodies()), true, func(i int, node *rpctest.Node) {
+	agg, _ := faultAggregator(t, eventPolicy(adjudicationfixture.WithRPCErrorBodies()), true, func(i int, node *rpctest.Node) {
 		node.Return("m", "v1")
 	})
-	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})
+	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
 	if err != nil || decision.Status != rpc.Corroborated {
 		t.Fatalf("expected a corroborated decision, got %+v %v", decision.Status, err)
 	}
@@ -211,11 +212,13 @@ func plannedFaultAggregator(t *testing.T, mutate func(*adjudication.ReadPlan), s
 func TestPlannedPrepareFailureKeepsFaultTablesEmpty(t *testing.T) {
 	validateErr := errors.New("planned validate: request rejected before any source was contacted")
 	agg := plannedFaultAggregator(t, func(plan *adjudication.ReadPlan) {
-		plan.Prepare = func(_ context.Context, req rpc.Request) (rpc.Request, error) {
-			return req, validateErr
+		plan.ValidateRequest = func(_ context.Context, view adjudication.RequestView) error {
+			req := view.Request()
+			_ = req
+			return validateErr
 		}
 	}, nil)
-	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}})
+	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}}, TestReceiveLimits())
 	if !errors.Is(err, validateErr) {
 		t.Fatalf("err = %v, want the validate failure", err)
 	}
@@ -227,7 +230,7 @@ func TestPlannedPrepareFailureKeepsFaultTablesEmpty(t *testing.T) {
 
 func TestPlannedReferenceFailureKeepsFaultTablesEmpty(t *testing.T) {
 	agg := plannedFaultAggregator(t, nil, nil)
-	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}})
+	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}}, TestReceiveLimits())
 	if !errors.Is(err, rpc.ErrReferenceRequired) {
 		t.Fatalf("err = %v, want ErrReferenceRequired", err)
 	}

@@ -14,16 +14,12 @@ const MethodGetBalance = "eth_getBalance"
 // compatibility correction applies to this method.
 func getBalanceSpec() MethodSpec {
 	return MethodSpec{
-		Method:         MethodGetBalance,
-		Workload:       adjudication.WorkloadSmall,
-		Resolver:       ResolverStrict,
-		ProcessChecked: standardQuantityProcessing(MethodGetBalance),
-		Normalize:      standardQuantityResult(MethodGetBalance),
-		Encode:         standardQuantityEncoding(MethodGetBalance),
-		KeySource:      adjudication.RuleKeyCanonicalBytes,
-		CompareKind:    adjudication.RuleCompareQuantity,
-		Reference:      ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true},
-		Pending:        PendingSpec{Mode: PendingObserve, Pos: 1},
+		Method:   MethodGetBalance,
+		Workload: adjudication.WorkloadSmall, Engine: adjudication.NewCheckedStrictEngine(standardQuantityProcessing(MethodGetBalance), adjudication.
+				RuleCompareQuantity), Normalize: standardQuantityResult(MethodGetBalance),
+
+		Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true},
+		Pending:   PendingSpec{Mode: PendingObserve, Pos: 1},
 	}
 }
 

@@ -713,6 +713,12 @@ func compareScripted(t *testing.T, class string, faultText string, handlerFor fu
 		t.Fatalf("%s failure diverged\nhttp %#v\nws %#v", class, views[transportHTTP], views[transportWS])
 	}
 	got := views[transportHTTP]
+	if class == "canceled" {
+		if got.Class != class || got.Decision != rpc.Unknown || got.Status != rpc.Unknown || got.Observed || got.AnchorPrefix {
+			t.Fatalf("%s view = %#v", class, got)
+		}
+		return
+	}
 	if got.Class != class || got.Decision != rpc.Unknown || got.Status != rpc.Unknown || !got.Observed || !got.AnchorPrefix {
 		t.Fatalf("%s view = %#v", class, got)
 	}

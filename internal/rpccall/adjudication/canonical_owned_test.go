@@ -36,7 +36,7 @@ func TestCanonicalResultOwnedKeepsJSONSafetyAndErrorOrder(t *testing.T) {
 
 func TestCanonicalResultOwnedGettersAndInternedEvidenceStayIndependent(t *testing.T) {
 	var table CandidateTable
-	var observed []CanonicalObservation
+	var observed []SlotObservation
 	for _, id := range []string{"a", "b"} {
 		evidence := json.RawMessage(`{"source":"` + id + `"}`)
 		result, err := NewCanonicalResultOwned(json.RawMessage(`{"v":1}`), evidence)
@@ -46,7 +46,7 @@ func TestCanonicalResultOwnedGettersAndInternedEvidenceStayIndependent(t *testin
 		// Evidence retains the copying constructor's independent ownership;
 		// only the canonical value has been exclusively transferred.
 		evidence[0] = '['
-		paired, err := NewCanonicalObservation(rpc.Observation{
+		paired, err := NewCanonicalSlot(rpc.Observation{
 			Source: rpc.SourceRef{ID: id}, Attempted: true,
 			Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`{"v":1}`)}},
 		}, result)
@@ -61,13 +61,13 @@ func TestCanonicalResultOwnedGettersAndInternedEvidenceStayIndependent(t *testin
 		valueCopy[0], evidenceCopy[0] = '[', '['
 		observed = append(observed, paired)
 	}
-	outcome, err := CanonicalStrict("test").ResolveCanonicalCorroborated(Corroboration{Floor: 2}, observed)
+	outcome, err := NewCanonicalEngine(nil, "test").Resolve(&Corroboration{Floor: 2}, false, observed)
 	if err != nil || string(outcome.Decision.Value) != `{"v":1}` || string(outcome.Decision.Provenance) != `{"source":"a"}` || len(outcome.Decision.Support) != 2 {
 		t.Fatalf("owned candidates changed value, support or representative evidence: %+v %v", outcome.Decision, err)
 	}
 	outcome.Decision.Value[0], outcome.Decision.Provenance[0] = '[', '['
 	for i, id := range []string{"a", "b"} {
-		if string(observed[i].Result().Value()) != `{"v":1}` || string(observed[i].Result().Evidence()) != `{"source":"`+id+`"}` {
+		if string(canonicalSlotValue(observed[i]).Value()) != `{"v":1}` || string(canonicalSlotValue(observed[i]).Evidence()) != `{"source":"`+id+`"}` {
 			t.Fatal("interning or delivery merged mutable body/evidence storage")
 		}
 	}

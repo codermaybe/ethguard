@@ -66,7 +66,7 @@ func (s *ReceiptsSubscription) fetchTransactions(ctx context.Context, head *prot
 				}()
 			case result := <-results:
 				active--
-				if ctx.Err() != nil && !committedResource(result.err) {
+				if ctx.Err() != nil && !memoryFailure(result.err) {
 					if result.hold != nil {
 						result.hold.drop()
 					}
@@ -303,7 +303,7 @@ func (s *ReceiptsSubscription) receiptAttempt(ctx context.Context, head *protoco
 		case result := <-results:
 			active--
 			answers[result.index] = result
-			if ctx.Err() != nil && !committedResource(result.err) {
+			if ctx.Err() != nil && !memoryFailure(result.err) {
 				return nil, ReceiptSupport{}, nil, ctx.Err()
 			}
 			if fatalContentError(result.err) {
@@ -446,15 +446,15 @@ func (s *ReceiptsSubscription) resolveReceiptAnswers(ctx context.Context, answer
 		return nil, ReceiptSupport{}, nil, err
 	}
 	defer decodeRelease()
-	canonical := make([]adjudication.CanonicalObservation, len(answers))
+	canonical := make([]adjudication.SlotObservation, len(answers))
 	for i, answer := range answers {
 		var err error
-		canonical[i], err = adjudication.NewCanonicalObservation(answer.observation, answer.canonical)
+		canonical[i], err = adjudication.NewCanonicalSlot(answer.observation, answer.canonical)
 		if err != nil {
 			return nil, ReceiptSupport{}, nil, err
 		}
 	}
-	outcome, err := s.resolver.ResolveCanonicalCorroborated(s.rule, canonical)
+	outcome, err := s.resolver.Resolve(&s.rule, false, canonical)
 	if err != nil {
 		return nil, ReceiptSupport{}, nil, err
 	}

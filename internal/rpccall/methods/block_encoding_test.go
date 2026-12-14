@@ -59,7 +59,7 @@ func TestOrdinaryBlockRejectsMinimalReferenceShape(t *testing.T) {
 	raw := json.RawMessage(`{"number":"0x10","hash":"0x` + strings.Repeat("a", 64) + `","vendor":true}`)
 	for _, method := range []string{MethodGetBlockByHash, MethodGetBlockByNumber} {
 		spec, _ := SpecFor(method)
-		result, err := processCanonicalRawForTest(t.Context(), spec.ProcessCanonical, rpc.Request{Method: method, Params: []any{"0x10", false}}, raw, nil)
+		result, err := processEngineRawForTest(t.Context(), spec.Engine, rpc.Request{Method: method, Params: []any{"0x10", false}}, raw, nil)
 		if !errors.Is(err, rpc.ErrMalformedResponse) || len(result.Value()) != 0 {
 			t.Fatalf("ordinary block accepted incomplete reference shape: %v", err)
 		}
@@ -230,7 +230,7 @@ func TestBlockReferenceFallbackCannotBypassHeaderOrFullBodyChecks(t *testing.T) 
 		}
 	}
 	plan := compiledPlan(t, MethodGetBlockByNumber)
-	if _, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: MethodGetBlockByNumber, Params: []any{"0x1", true}}, reference, nil); err == nil {
+	if _, err := processPlanRawForTest(context.Background(), plan, rpc.Request{Method: MethodGetBlockByNumber, Params: []any{"0x1", true}}, reference, nil); err == nil {
 		t.Fatal("fullTx admission accepted reference-only object")
 	}
 }

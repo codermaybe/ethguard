@@ -220,7 +220,7 @@ nil query、TransactionHashes未设置或空列表都表示全量实时收据；
 
 每块先从固定成员取得一份合法完整区块，直接消费 block.AdmitBlock 的完整准入产物，验证目标头hash、完整有序交易列表和TransactionsRoot，并从保留的规范 Block 解码交易；随后冻结交易及命中索引。过滤集合零命中直接交付带身份空集合。全量空块也无需收据网络请求，但仍验证空收据列表与头的ReceiptsRoot一致，拒绝矛盾的非空收据根。
 
-有命中时，固定成员各自提供完整收据列表。共享receipt内核验证数量、顺序、块/交易身份、type和ReceiptsRoot；所有日志的块、交易及全块索引、removed和提供的时间戳在过滤前核对。非命中行的结构、身份或根错误仍拒绝整份回答。证明成功后才本地过滤，实际交付的完整规范官方字段进入既有CanonicalOutcomeResolver的固定Q裁定；非命中行的非根声明差异不改变过滤后的候选。
+有命中时，固定成员各自提供完整收据列表。共享receipt内核验证数量、顺序、块/交易身份、type和ReceiptsRoot；所有日志的块、交易及全块索引、removed和提供的时间戳在过滤前核对。非命中行的结构、身份或根错误仍拒绝整份回答。证明成功后才本地过滤，实际交付的完整规范官方字段进入 `ReadEngine` 的固定 Q 裁定；非命中行的非根声明差异不改变过滤后的候选。
 
 ReceiptsRoot不覆盖from/to、单笔gasUsed、effectiveGasPrice、contractAddress和blob等全部官方字段。这些值获得的是Q份来源一致声明，不是独立执行或链规则验证；不引入ChainConfig，不猜测主网fork。root/status同时提供时，根编码未使用的额外status仍参与Q比较。optional/nullable按既有Receipt/Log Encode合同保留或规范化；例如Log.blockTimestamp的显式null沿既有规则规范化为缺席，不另造统一null政策。仅胜出规范值解码为ethapi.Receipt，provider扩展不自动进入稳定主值。
 

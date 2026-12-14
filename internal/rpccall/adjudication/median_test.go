@@ -1,6 +1,7 @@
 package adjudication
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -19,8 +20,8 @@ func decimal(v json.RawMessage) (string, error) {
 }
 
 func TestMedianPicksLowerMedianOverDistinctValues(t *testing.T) {
-	p := Median(decimal)
-	decision, err := p.Resolve([]rpc.Observation{obs(`"1"`), obs(`"2"`), obs(`"100"`)})
+	p := NewMedianEngine(decimal)
+	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{obs(`"1"`), obs(`"2"`), obs(`"100"`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,8 +37,8 @@ func TestMedianPicksLowerMedianOverDistinctValues(t *testing.T) {
 }
 
 func TestMedianEvenCountPrefersLowerMiddle(t *testing.T) {
-	p := Median(decimal)
-	decision, err := p.Resolve([]rpc.Observation{obs(`"1"`), obs(`"2"`), obs(`"3"`), obs(`"4"`)})
+	p := NewMedianEngine(decimal)
+	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{obs(`"1"`), obs(`"2"`), obs(`"3"`), obs(`"4"`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,8 +51,8 @@ func TestMedianEvenCountPrefersLowerMiddle(t *testing.T) {
 }
 
 func TestMedianUnanimousFleetStaysSelected(t *testing.T) {
-	p := Median(decimal)
-	decision, err := p.Resolve([]rpc.Observation{obs(`"7"`), obs(`"7"`), obs(`"7"`)})
+	p := NewMedianEngine(decimal)
+	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{obs(`"7"`), obs(`"7"`), obs(`"7"`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,8 +67,8 @@ func TestMedianUnanimousFleetStaysSelected(t *testing.T) {
 }
 
 func TestMedianDuplicatesClusterAroundWinner(t *testing.T) {
-	p := Median(decimal)
-	decision, err := p.Resolve([]rpc.Observation{obs(`"5"`), obs(`"900"`), obs(`"5"`)})
+	p := NewMedianEngine(decimal)
+	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{obs(`"5"`), obs(`"900"`), obs(`"5"`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,14 +78,14 @@ func TestMedianDuplicatesClusterAroundWinner(t *testing.T) {
 }
 
 func TestMedianUsesFirstPoolOrderSpellingOnEqualValues(t *testing.T) {
-	p := Median(func(v json.RawMessage) (string, error) {
+	p := NewMedianEngine(func(v json.RawMessage) (string, error) {
 		var s string
 		if err := json.Unmarshal(v, &s); err != nil {
 			return "", err
 		}
 		return map[string]string{"0x01": "1", "0x1": "1", "0x2": "2"}[s], nil
 	})
-	decision, err := p.Resolve([]rpc.Observation{obs(`"0x01"`), obs(`"0x1"`), obs(`"0x2"`)})
+	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{obs(`"0x01"`), obs(`"0x1"`), obs(`"0x2"`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,8 +95,8 @@ func TestMedianUsesFirstPoolOrderSpellingOnEqualValues(t *testing.T) {
 }
 
 func TestMedianInvalidResponsesRideAsFaults(t *testing.T) {
-	p := Median(decimal)
-	decision, err := p.Resolve([]rpc.Observation{
+	p := NewMedianEngine(decimal)
+	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
 		obs(`"5"`),
 		{Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("timeout")}}},
 		obs(`"not-a-number"`),
@@ -112,8 +113,8 @@ func TestMedianInvalidResponsesRideAsFaults(t *testing.T) {
 }
 
 func TestMedianAllInvalidIsNoValidResponse(t *testing.T) {
-	p := Median(decimal)
-	_, err := p.Resolve([]rpc.Observation{obs(`"junk"`), {Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("down")}}}})
+	p := NewMedianEngine(decimal)
+	_, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{obs(`"junk"`), {Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("down")}}}})
 	if !errors.Is(err, rpc.ErrNoValidResponse) {
 		t.Fatalf("expected no-valid-response class, got %v", err)
 	}

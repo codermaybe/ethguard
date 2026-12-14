@@ -40,7 +40,7 @@ func TestEstablishmentSuccessWithoutEvidenceFailsWithReferenceRequired(t *testin
 	stage := &scriptedStage{noEvidence: true}
 	plan := probePlanForTest(t)
 	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}))
-	decision, aggErr := agg.Aggregate(context.Background(), probeAnchorRequest())
+	decision, aggErr := agg.Aggregate(context.Background(), probeAnchorRequest(), TestReceiveLimits())
 	if aggErr == nil || decision.Status != rpc.Unknown {
 		t.Fatalf("evidence-less success did not fail the read: %+v %v", decision, aggErr)
 	}
@@ -74,7 +74,7 @@ func TestFailedEstablishmentKeepsItsPartialEvidence(t *testing.T) {
 	stage := &scriptedStage{err: cause, failEvidence: &partial}
 	plan := probePlanForTest(t)
 	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}))
-	decision, aggErr := agg.Aggregate(context.Background(), probeAnchorRequest())
+	decision, aggErr := agg.Aggregate(context.Background(), probeAnchorRequest(), TestReceiveLimits())
 	if aggErr == nil || decision.Status != rpc.Unknown {
 		t.Fatalf("failed establishment did not fail the read: %+v %v", decision, aggErr)
 	}

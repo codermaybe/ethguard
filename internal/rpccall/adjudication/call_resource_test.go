@@ -1,6 +1,7 @@
 package adjudication
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -94,7 +95,7 @@ func TestCallResourceMatrixRawSavedAndEvaluate(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(fmt.Sprintf("%s/%d", tc.pattern, tc.mode), func(t *testing.T) {
 			normalized, encoded := 0, 0
-			resolver := NewCallRevertResolver(func(raw json.RawMessage) (string, error) { normalized++; return resourceCallNormalize(raw) }, WithRPCErrorBodies(), WithCanonicalValue(func(raw json.RawMessage) (json.RawMessage, error) {
+			resolver := NewCallRevertEngine(func(raw json.RawMessage) (string, error) { normalized++; return resourceCallNormalize(raw) }, WithRPCErrorBodies(), WithCanonicalValue(func(raw json.RawMessage) (json.RawMessage, error) {
 				encoded++
 				var scalar string
 				if json.Unmarshal(raw, &scalar) != nil {
@@ -103,27 +104,27 @@ func TestCallResourceMatrixRawSavedAndEvaluate(t *testing.T) {
 				return json.Marshal(strings.ToLower(scalar))
 			}))
 			items := resourceCallObservations(tc.pattern)
-			savedResolver := resolver.(ProcessedCallResolver)
-			saved := make([]CallObservation, len(items))
+			savedResolver := resolver.(callRevertFunc)
+			saved := make([]SlotObservation, len(items))
 			for i, item := range items {
-				saved[i] = savedResolver.ProcessCall(item)
+				saved[i] = processCall(savedResolver, item)
 			}
 			beforeNormalize, beforeEncode := normalized, encoded
 			c := Corroboration{Mode: tc.mode, Floor: 2}
 			var evaluated rpc.Decision
 			for range 3 {
 				var err error
-				evaluated, err = savedResolver.EvaluateCall(c, saved)
+				evaluated, err = savedResolver.Evaluate(&c, saved)
 				checkCallResourceDecision(t, tc.reason, tc.dataReturned, tc.execution, evaluated, err)
 				if evaluated.Value != nil || evaluated.Provenance != nil || evaluated.Revert != nil || len(evaluated.DeletedFields) != 0 {
 					t.Fatalf("evaluation constructed material: %+v", evaluated)
 				}
 			}
-			final, finalErr := savedResolver.ResolveCall(c, saved)
+			final, finalErr := savedResolver.Resolve(&c, false, saved)
 			if normalized != beforeNormalize || encoded != beforeEncode {
 				t.Fatal("saved query replayed processing hooks")
 			}
-			raw, rawErr := resolver.(CorroboratingResolver).ResolveCorroborated(c, items)
+			raw, rawErr := ResolveObservations(context.Background(), resolver, &c, false, rpc.Request{}, items)
 			for _, run := range []struct {
 				name    string
 				outcome Outcome
@@ -186,14 +187,14 @@ func TestCallResourceDirectAndForwardedKeepOriginalRules(t *testing.T) {
 		reason  rpc.DecisionReason
 	}{{"xLUUU", false, rpc.ReasonResourceLimit}, {"xx--L", false, rpc.ReasonResourceLimit}, {"xSLUU", false, rpc.ReasonConflictingCandidates}, {"xUUUU", false, rpc.ReasonAccepted}, {"xLUUU", true, rpc.ReasonAccepted}, {"LUUUU", true, rpc.ReasonResourceLimit}} {
 		t.Run(fmt.Sprintf("%s/%t", tc.pattern, tc.forward), func(t *testing.T) {
-			p := NewCallRevertResolver(resourceCallNormalize, WithRPCErrorBodies())
+			p := NewCallRevertEngine(resourceCallNormalize, WithRPCErrorBodies())
 			items := resourceCallObservations(tc.pattern)
 			var o Outcome
 			var err error
 			if tc.forward {
-				o, err = p.(CorroboratingResolver).ResolveCorroborated(Corroboration{Mode: rpc.CorroborationForwarded}, items)
+				o, err = ResolveObservations(context.Background(), p, &Corroboration{Mode: rpc.CorroborationForwarded}, false, rpc.Request{}, items)
 			} else {
-				o, err = p.Resolve(items)
+				o, err = ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, items)
 			}
 			if o.Decision.Adjudication.Required != 1 || o.Decision.Adjudication.Reason != tc.reason || errors.Is(err, rpc.ErrMemoryBudget) != (tc.reason == rpc.ReasonResourceLimit) {
 				t.Fatalf("original rule changed: %+v %v", o, err)
@@ -244,13 +245,13 @@ func TestCallResourceNoLocalEmptyAndIdentityKeepLegacyRequired(t *testing.T) {
 			if identityError {
 				items[0].Source.ID = ""
 			}
-			resolver := NewCallRevertResolver(resourceCallNormalize, WithRPCErrorBodies())
+			resolver := NewCallRevertEngine(resourceCallNormalize, WithRPCErrorBodies())
 			var o Outcome
 			var err error
 			if forward {
-				o, err = resolver.(CorroboratingResolver).ResolveCorroborated(Corroboration{Mode: rpc.CorroborationForwarded}, items)
+				o, err = ResolveObservations(context.Background(), resolver, &Corroboration{Mode: rpc.CorroborationForwarded}, false, rpc.Request{}, items)
 			} else {
-				o, err = resolver.Resolve(items)
+				o, err = ResolveObservations(context.Background(), resolver, nil, false, rpc.Request{}, items)
 			}
 			if err == nil || o.Decision.Adjudication.Required != 3 || errors.Is(err, rpc.ErrMemoryBudget) {
 				t.Fatalf("legacy empty/identity facts changed: forward=%t identity=%t %+v %v", forward, identityError, o, err)
@@ -267,20 +268,20 @@ func TestCallResourceProcessingRefusalsAndInternalPriority(t *testing.T) {
 			processingErr = errors.Join(rpc.ErrInvalidOutcome, local)
 		}
 		items := resourceCallObservations("xxxxS")
-		resolver := NewCallRevertResolver(func(raw json.RawMessage) (string, error) {
+		resolver := NewCallRevertEngine(func(raw json.RawMessage) (string, error) {
 			if string(raw) == `"0x53"` {
 				return "", processingErr
 			}
 			return resourceCallNormalize(raw)
 		}, WithRPCErrorBodies())
 		c := Corroboration{Mode: rpc.CorroborationUnanimity, Floor: 2}
-		raw, rawErr := resolver.(CorroboratingResolver).ResolveCorroborated(c, items)
-		savedResolver := resolver.(ProcessedCallResolver)
-		saved := make([]CallObservation, len(items))
+		raw, rawErr := ResolveObservations(context.Background(), resolver, &c, false, rpc.Request{}, items)
+		savedResolver := resolver.(callRevertFunc)
+		saved := make([]SlotObservation, len(items))
 		for i, item := range items {
-			saved[i] = savedResolver.ProcessCall(item)
+			saved[i] = processCall(savedResolver, item)
 		}
-		final, finalErr := savedResolver.ResolveCall(c, saved)
+		final, finalErr := savedResolver.Resolve(&c, false, saved)
 		for _, run := range []struct {
 			outcome Outcome
 			err     error

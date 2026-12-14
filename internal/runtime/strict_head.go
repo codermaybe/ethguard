@@ -46,13 +46,13 @@ type StrictHeadEstablishment struct {
 	identityResponseLimit int64
 	// Reference candidates contain only the hash/number identity already
 	// checked by collectCommon. Business block bodies are not reference keys.
-	head adjudication.CanonicalOutcomeResolver
+	head adjudication.ReadEngine
 }
 
 // NewStrictHeadEstablishment builds the strict head establishment engine over
 // one pool. A zero timeout selects the pool's conservative collect default.
 func NewStrictHeadEstablishment(p *pool.Pool, rec observe.Recorder, timeout time.Duration) *StrictHeadEstablishment {
-	return &StrictHeadEstablishment{pool: p, rec: rec, timeout: timeout, head: adjudication.CanonicalStrict(adjudication.RuleCompareMethodSpecific)}
+	return &StrictHeadEstablishment{pool: p, rec: rec, timeout: timeout, head: adjudication.NewCanonicalEngine(nil, adjudication.RuleCompareMethodSpecific)}
 }
 
 // strictHeadRound carries the outcome of one establishment round: the
@@ -165,7 +165,7 @@ func (e *StrictHeadEstablishment) finishCommon(ctx context.Context, members []*p
 	outcome := slotOutcome
 	resolveErr := processingErr
 	if processingErr == nil {
-		outcome, resolveErr = e.head.ResolveCanonicalCorroborated(snap, processed)
+		outcome, resolveErr = e.head.Resolve(&snap, false, processed)
 		if common.parentResource == nil && common.parentInternal == nil {
 			outcome.Decision = restoreAnchorSourceValue(outcome.Decision, observations)
 		}
@@ -221,8 +221,8 @@ func (e *StrictHeadEstablishment) finishCommon(ctx context.Context, members []*p
 // once. collectCommon owns header integrity and requested-height binding; this
 // projection never decodes the source again or admits a minimal raw header.
 // Original observations remain paired with their own processed identities.
-func canonicalReferenceObservations(round commonHeadRound, obs []rpc.Observation) ([]adjudication.CanonicalObservation, error) {
-	out := make([]adjudication.CanonicalObservation, len(obs))
+func canonicalReferenceObservations(round commonHeadRound, obs []rpc.Observation) ([]adjudication.SlotObservation, error) {
+	out := make([]adjudication.SlotObservation, len(obs))
 	for i, item := range obs {
 		var result adjudication.CanonicalResult
 		if item.Response.Err() == nil {
@@ -242,7 +242,7 @@ func canonicalReferenceObservations(round commonHeadRound, obs []rpc.Observation
 				return nil, err
 			}
 		}
-		paired, err := adjudication.NewCanonicalObservation(item, result)
+		paired, err := adjudication.NewCanonicalSlot(item, result)
 		if err != nil {
 			return nil, err
 		}

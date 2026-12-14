@@ -14,10 +14,10 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/diagnostics/rpcsample"
-	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/read"
 	"github.com/codermaybe/ethguard/internal/runtime"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
@@ -68,11 +68,10 @@ func TestCapturedContentProcessorsAgreeWithResolvers(t *testing.T) {
 	})
 	t.Run("revert empty withholds data", func(t *testing.T) {
 		records := recordsByID(revert, "revert-empty-1")
-		policy := callPlan.Resolver
 		assertCapturedContent(t, records, callPlan)
 		assertDataStatesDiffer(t, callPlan.Normalize, records)
 		obs := []rpc.Observation{observationFromRecord(t, records[0]), observationFromRecord(t, records[1])}
-		decision, err := policy.Resolve(obs)
+		decision, err := adjudication.ResolveObservations(t.Context(), callPlan.Engine, &adjudication.Corroboration{Floor: 2}, false, rpc.Request{Method: methods.MethodCall}, obs)
 		if err != nil || decision.Decision.Status != rpc.Corroborated {
 			t.Fatalf("status %v err %v, want a corroborated revert", decision.Decision.Status, err)
 		}
@@ -112,7 +111,7 @@ func TestReplayErrorDataStatesStayDistinct(t *testing.T) {
 			raw := errorRaw(t, 3, "execution reverted", json.RawMessage(state.data), state.present)
 			left := observationFromError("s1", raw)
 			right := observationFromError("s2", raw)
-			policyDecision, policyErr := policy.Resolve([]rpc.Observation{left, right})
+			policyDecision, policyErr := adjudication.ResolveObservations(t.Context(), policy, &adjudication.Corroboration{Floor: 2}, false, rpc.Request{Method: methods.MethodCall}, []rpc.Observation{left, right})
 			if policyErr != nil || policyDecision.Decision.Status != rpc.Corroborated {
 				t.Fatalf("policy status %v err %v", policyDecision.Decision.Status, policyErr)
 			}
@@ -164,7 +163,6 @@ func TestReplayCallFixedBasisPrecedesTypedGate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy := plan.Resolver
 	success := rpc.Observation{Attempted: true, Source: rpc.SourceRef{Name: "s1", ID: "s1"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x01"`)}}}
 	fault := rpc.Observation{Attempted: true,
 		Source: rpc.SourceRef{Name: "s2", ID: "s2"}, Response: rpc.Response{
@@ -172,14 +170,9 @@ func TestReplayCallFixedBasisPrecedesTypedGate(t *testing.T) {
 			Answer:   rpc.Answer{Kind: rpc.AnswerProtocolError, RPCError: &rpc.RPCError{Code: -32603, Message: "panic"}, Cause: rpctest.RPCError(-32603, "panic")},
 		},
 	}
-	// eth_call uses the raw execution/data resolver. Production resolution
-	// applies the fixed basis before the typed gate.
-	if plan.Canonical != nil {
-		t.Fatal("eth_call plan changed from the raw execution/data contract")
-	}
-	policyDecision, policyErr := policy.Resolve([]rpc.Observation{success, fault})
-	if policyErr != nil || policyDecision.Decision.Status != rpc.Selected {
-		t.Fatalf("policy status %v err %v, want Selected", policyDecision.Decision.Status, policyErr)
+	configured, configuredErr := adjudication.ResolveObservations(t.Context(), plan.Engine, &adjudication.Corroboration{Floor: 1}, false, rpc.Request{Method: methods.MethodCall}, []rpc.Observation{success, fault})
+	if !errors.Is(configuredErr, rpc.ErrInsufficientSupport) || configured.Decision.Status != rpc.Unknown || configured.Decision.Adjudication.Required != 2 {
+		t.Fatalf("configured policy lost its bound: %+v, %v", configured, configuredErr)
 	}
 
 	agg, nodes := newReplayAggregator(t, 2)
@@ -188,17 +181,13 @@ func TestReplayCallFixedBasisPrecedesTypedGate(t *testing.T) {
 	nodes[1].Fail(methods.MethodCall, -32603, "panic")
 
 	openDecision, openErr := aggregateCall(t, agg, false)
-	configured, configuredErr := policy.(adjudication.CorroboratingResolver).ResolveCorroborated(adjudication.Corroboration{Floor: 1}, []rpc.Observation{success, fault})
-	if !errors.Is(configuredErr, rpc.ErrInsufficientSupport) || configured.Decision.Status != rpc.Unknown || configured.Decision.Adjudication.Required != 2 {
-		t.Fatalf("configured policy lost its bound: %+v, %v", configured, configuredErr)
-	}
 	if !errors.Is(openErr, rpc.ErrInsufficientSupport) || openDecision.Status != rpc.Unknown || openDecision.Adjudication.Basis != 2 || openDecision.Adjudication.Required != 2 || len(openDecision.Support) != 1 {
 		t.Fatalf("failed member shrank the fixed basis: %+v, %v", openDecision, openErr)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	gated, gatedErr := agg.AggregateStrict(ctx, callRequest(), read.ReceiveLimits{})
+	gated, gatedErr := agg.AggregateStrict(ctx, callRequest(), read.TestReceiveLimits())
 	// The fixed-basis resolver already rejects the lone supporter. The typed
 	// gate must preserve that failure instead of replacing it with a weaker
 	// Selected decision or a guarantee-only error.
@@ -215,7 +204,7 @@ func TestReplayCallFixedBasisPrecedesTypedGate(t *testing.T) {
 	if before < 1 {
 		t.Fatal("first call did not establish latest")
 	}
-	if _, err := agg.AggregateStrict(ctx, callRequest(), read.ReceiveLimits{}); !errors.Is(err, rpc.ErrInsufficientSupport) {
+	if _, err := agg.AggregateStrict(ctx, callRequest(), read.TestReceiveLimits()); !errors.Is(err, rpc.ErrInsufficientSupport) {
 		t.Fatalf("second typed call err = %v", err)
 	}
 	if methodCount(nodes[0], methods.MethodGetBlockByNumber) <= before {
@@ -228,7 +217,7 @@ func TestReplayChainIDAgreesWithoutAnchor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy := chainPlan.Resolver
+	engine := chainPlan.Engine
 	value := json.RawMessage(`"0x1"`)
 	obs := []rpc.Observation{
 		{Attempted: true, Source: rpc.SourceRef{Name: "s1", ID: "s1"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: value}}},
@@ -241,11 +230,11 @@ func TestReplayChainIDAgreesWithoutAnchor(t *testing.T) {
 	if _, err := chainPlan.Normalize(value); err != nil {
 		t.Fatal(err)
 	}
-	policyDecision, policyErr := policy.Resolve(obs)
+	policyDecision, policyErr := adjudication.ResolveObservations(t.Context(), engine, &adjudication.Corroboration{Floor: 1}, false, rpc.Request{Method: methods.MethodChainID}, obs)
 	agg, nodes := newReplayAggregator(t, 2)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	aggDecision, aggErr := agg.Aggregate(ctx, rpc.Request{Method: methods.MethodChainID})
+	aggDecision, aggErr := agg.Aggregate(ctx, rpc.Request{Method: methods.MethodChainID}, read.TestReceiveLimits())
 	sameDecision(t, policyDecision.Decision, policyErr, aggDecision, aggErr)
 	if aggDecision.Status != rpc.Corroborated {
 		t.Fatalf("status = %v", aggDecision.Status)
@@ -280,28 +269,7 @@ func assertCapturedContent(t *testing.T, records []rpcsample.Record, plan adjudi
 			t.Fatal(err)
 		}
 	}
-	var policyDecision adjudication.Outcome
-	var policyErr error
-	if plan.Canonical != nil {
-		processed := make([]adjudication.CanonicalObservation, len(obs))
-		for i, item := range obs {
-			view, err := jsonsafe.Parse(item.Response.Answer.Result)
-			if err != nil {
-				t.Fatal(err)
-			}
-			result, err := plan.Canonical.Process(context.Background(), req, view, refuseCaller(t))
-			if err != nil {
-				t.Fatal(err)
-			}
-			processed[i], err = adjudication.NewCanonicalObservation(item, result)
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
-		policyDecision, policyErr = plan.Canonical.Resolver.ResolveCanonicalCorroborated(adjudication.Corroboration{Floor: 1}, processed)
-	} else {
-		policyDecision, policyErr = plan.Resolver.Resolve(obs)
-	}
+	policyDecision, policyErr := adjudication.ResolveObservations(context.Background(), plan.Engine, &adjudication.Corroboration{Floor: 1}, false, req, obs)
 
 	// These captured payloads have no complete historical reference context.
 	// Their content processors and resolver are exercised above; inclusion and
@@ -350,9 +318,9 @@ func aggregateCall(t *testing.T, agg *read.Aggregator, typed bool) (rpc.Decision
 	if typed {
 		// The typed gate rides the invocation (AggregateStrict), not the
 		// context and not the request.
-		return agg.AggregateStrict(ctx, callRequest(), read.ReceiveLimits{})
+		return agg.AggregateStrict(ctx, callRequest(), read.TestReceiveLimits())
 	}
-	return agg.Aggregate(ctx, callRequest())
+	return agg.Aggregate(ctx, callRequest(), read.TestReceiveLimits())
 }
 
 func callRequest() rpc.Request {
@@ -404,7 +372,7 @@ func newSharedReplayAggregator(t *testing.T, names []string, corrob adjudication
 		if tag == "" {
 			tag = "latest"
 		}
-		return service.ReferenceForTag(ctx, tag)
+		return service.Establish(ctx, tag, read.TestReceiveLimits())
 	}
 	opts = append(opts, read.WithReferenceStage(stage))
 	tagged := func(tag string) (rpc.ReferenceEvidence, error) {
@@ -414,13 +382,13 @@ func newSharedReplayAggregator(t *testing.T, names []string, corrob adjudication
 }
 
 // callPlan compiles the eth_call plan for the replay assertions.
-func callPlan(t *testing.T) adjudication.Resolver {
+func callPlan(t *testing.T) adjudication.ReadEngine {
 	t.Helper()
 	plan, err := methods.PlanFor(methods.MethodCall)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return plan.Resolver
+	return plan.Engine
 }
 
 // replayPlans compiles the full registered plan inventory: the replay layer
@@ -758,7 +726,7 @@ func TestReplaySourceEvidenceDetectsTampering(t *testing.T) {
 			Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x2"`),
 				Interpretation: rpc.Interpretation{State: rpc.InterpretationRejected, Cause: rpc.ErrMalformedResponse}}}},
 	}
-	outcome, err := adjudication.Strict(rpc.CanonicalJSON).Resolve(obs)
+	outcome, err := adjudication.ResolveObservations(context.Background(), adjudicationfixture.Strict(rpc.CanonicalJSON), nil, false, rpc.Request{}, obs)
 	if err != nil || len(outcome.Decision.SourceFaults) != 2 {
 		t.Fatalf("outcome=%+v err=%v", outcome, err)
 	}

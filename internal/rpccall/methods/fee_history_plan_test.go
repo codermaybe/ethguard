@@ -28,24 +28,13 @@ func feeHistoryObservations() []rpc.Observation {
 // slots and repeated resolution consumes the already processed values.
 func TestFeeHistoryPlanPathOwnsTheFullOutcome(t *testing.T) {
 	plan := feeHistoryPlan(t)
-	if plan.Canonical == nil || plan.Resolver != nil {
-		t.Fatal("feeHistory retained raw execution")
+	if plan.Engine == nil {
+		t.Fatal("feeHistory has no engine")
 	}
 	req := rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(1), "latest", []float64{50}}}
 	obs := feeHistoryObservations()
-	processed := make([]adjudication.CanonicalObservation, len(obs))
-	for i, item := range obs {
-		result, err := processCanonicalRawForTest(t.Context(), plan.Canonical.Process, req, item.Response.Answer.Result, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		processed[i], err = adjudication.NewCanonicalObservation(item, result)
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
 	for range 2 {
-		outcome, err := plan.Canonical.Resolver.ResolveCanonicalCorroborated(adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}, processed)
+		outcome, err := adjudication.ResolveObservations(t.Context(), plan.Engine, &adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}, false, req, obs)
 		if err != nil || outcome.Decision.Status != rpc.Corroborated || len(outcome.Decision.Support) != 2 || len(outcome.Verdicts) != 2 {
 			t.Fatalf("canonical outcome=%+v error=%v", outcome, err)
 		}
@@ -53,7 +42,7 @@ func TestFeeHistoryPlanPathOwnsTheFullOutcome(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	pending, err := plan.Canonical.ResolvePending(processed)
+	pending, err := adjudication.ResolveObservations(t.Context(), plan.Engine, nil, true, req, obs)
 	if err != nil || pending.Decision.Status != rpc.Selected || len(pending.Decision.Support) != 1 || len(pending.Verdicts) != 2 {
 		t.Fatalf("pending outcome=%+v error=%v", pending, err)
 	}

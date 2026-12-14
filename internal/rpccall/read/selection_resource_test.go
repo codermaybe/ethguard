@@ -12,6 +12,7 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/internal/sources/transport"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -49,16 +50,15 @@ func TestPendingResourceSelectionRawAndCanonical(t *testing.T) {
 				p := fixedPoolWith(t, 1, []pool.PoolOption{pool.WithDialer(dialer)}, members...)
 				var processed atomic.Int32
 				normalize := func(raw json.RawMessage) (string, error) { processed.Add(1); return rpc.CanonicalJSON(raw) }
-				plan := adjudication.ReadPlan{Method: "m", Normalize: normalize, Resolver: adjudication.Strict(normalize), Pending: adjudication.PendingSpec{Mode: adjudication.PendingObserve, Pos: 0}}
+				plan := adjudication.ReadPlan{Method: "m", Workload: adjudication.WorkloadSmall, Normalize: normalize, Engine: adjudicationfixture.Strict(normalize), Pending: adjudication.PendingSpec{Mode: adjudication.PendingObserve, Pos: 0}}
 				if canonical {
-					plan.Resolver = nil
-					plan.Canonical = &adjudication.CanonicalRead{Process: func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+					plan.Engine = adjudication.NewCanonicalEngine(func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 						processed.Add(1)
 						return adjudication.NewCanonicalResult(raw.Raw(), nil)
-					}, Resolver: adjudication.CanonicalStrict("quantity")}
+					}, "quantity")
 				}
 				a := New(p, adjudication.Corroboration{Floor: 2}, WithPlans(map[string]adjudication.ReadPlan{"m": plan}))
-				d, err := a.Aggregate(t.Context(), rpc.Request{Method: "m", Params: []any{"pending"}})
+				d, err := a.Aggregate(t.Context(), rpc.Request{Method: "m", Params: []any{"pending"}}, TestReceiveLimits())
 				if errors.Is(err, rpc.ErrMemoryBudget) != tc.resource || d.Adjudication.Basis != len(members) || d.Reference != nil || len(d.Participants) != len(members) {
 					t.Fatalf("pending selection facts changed: %+v %v", d, err)
 				}
@@ -74,14 +74,8 @@ func TestPendingResourceSelectionRawAndCanonical(t *testing.T) {
 				} else if !errors.Is(err, pool.ErrAllSourcesDown) {
 					t.Fatalf("ordinary no-source error changed: %v", err)
 				}
-				wantProcessed := 0
-				if canonical {
-					wantProcessed = known
-				} else if tc.selected >= 0 {
-					wantProcessed = 1
-				}
-				if int(processed.Load()) != wantProcessed {
-					t.Fatalf("processing replay/late normalization: got=%d want=%d", processed.Load(), wantProcessed)
+				if int(processed.Load()) != known {
+					t.Fatalf("processing replay/late normalization: got=%d want=%d", processed.Load(), known)
 				}
 			})
 		}
@@ -113,28 +107,23 @@ func TestPendingResourceMethodProcessingRawAndCanonical(t *testing.T) {
 				}
 				return rpc.CanonicalJSON(raw)
 			}
-			plan := adjudication.ReadPlan{Method: "m", Normalize: normalize, Resolver: adjudication.Strict(normalize), Pending: adjudication.PendingSpec{Mode: adjudication.PendingObserve, Pos: 0}}
+			plan := adjudication.ReadPlan{Method: "m", Workload: adjudication.WorkloadSmall, Normalize: normalize, Engine: adjudicationfixture.Strict(normalize), Pending: adjudication.PendingSpec{Mode: adjudication.PendingObserve, Pos: 0}}
 			if canonical {
-				plan.Resolver = nil
-				plan.Canonical = &adjudication.CanonicalRead{Process: func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+				plan.Engine = adjudication.NewCanonicalEngine(func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 					processed.Add(1)
 					if string(raw.Raw()) == `"large"` {
 						return adjudication.CanonicalResult{}, local
 					}
 					return adjudication.NewCanonicalResult(raw.Raw(), nil)
-				}, Resolver: adjudication.CanonicalStrict("fixture")}
+				}, "fixture")
 			}
 			a := New(p, adjudication.Corroboration{Floor: 2}, WithPlans(map[string]adjudication.ReadPlan{"m": plan}))
-			d, err := a.Aggregate(t.Context(), rpc.Request{Method: "m", Params: []any{"pending"}})
+			d, err := a.Aggregate(t.Context(), rpc.Request{Method: "m", Params: []any{"pending"}}, TestReceiveLimits())
 			if !errors.Is(err, local) || d.Status != rpc.Unknown || d.Value != nil || d.Adjudication.Reason != rpc.ReasonResourceLimit || len(d.Sources) != 2 || !errors.Is(d.Sources[0].Answer.Interpretation.Cause, local) {
 				t.Fatalf("pending processing local lost: %+v %v", d, err)
 			}
-			want := int32(1)
-			if canonical {
-				want = 2
-			}
-			if processed.Load() != want {
-				t.Fatalf("processing repeated or crossed raw selection cutoff: %d", processed.Load())
+			if processed.Load() != 2 {
+				t.Fatalf("processing count = %d, want 2", processed.Load())
 			}
 		})
 	}

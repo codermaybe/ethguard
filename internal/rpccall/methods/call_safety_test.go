@@ -31,19 +31,12 @@ func resolveCallSafety(t *testing.T, route string, obs []rpc.Observation) (adjud
 	}
 	var outcome adjudication.Outcome
 	switch route {
-	case "direct":
-		outcome, err = plan.Resolver.(adjudication.CorroboratingResolver).ResolveCorroborated(invocationSnap(), obs)
-	case "saved":
-		resolver := plan.Resolver.(adjudication.ProcessedCallResolver)
-		saved := make([]adjudication.CallObservation, len(obs))
-		for i, item := range obs {
-			saved[i] = resolver.ProcessCall(item)
-		}
-		outcome, err = resolver.ResolveCall(invocationSnap(), saved)
+	case "direct", "saved":
+		outcome, err = adjudication.ResolveObservations(t.Context(), plan.Engine, &adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}, false, rpc.Request{Method: MethodCall}, obs)
 	case "forwarded":
-		outcome, err = plan.Resolver.(adjudication.CorroboratingResolver).ResolveCorroborated(adjudication.Corroboration{Mode: rpc.CorroborationForwarded}, obs)
+		outcome, err = adjudication.ResolveObservations(t.Context(), plan.Engine, &adjudication.Corroboration{Mode: rpc.CorroborationForwarded}, false, rpc.Request{Method: MethodCall}, obs)
 	case "pending":
-		outcome, err = adjudication.ResolveLocalObservation(plan.Normalize, plan.Resolver, obs)
+		outcome, err = adjudication.ResolveObservations(t.Context(), plan.Engine, nil, true, rpc.Request{Method: MethodCall}, obs)
 	default:
 		t.Fatalf("unknown route %q", route)
 	}
@@ -188,11 +181,8 @@ func TestCallRevertCandidateSafetyLimits(t *testing.T) {
 				if _, normalizeErr := plan.Normalize(legal.Response.Answer.RPCError.Raw()); normalizeErr != nil {
 					t.Fatalf("exact structural boundary was refused: %v", normalizeErr)
 				}
-				if route == "direct" {
-					outcome, err = plan.Resolver.Resolve([]rpc.Observation{legal})
-				} else if route == "saved" {
-					resolver := plan.Resolver.(adjudication.ProcessedCallResolver)
-					outcome, err = resolver.ResolveCall(adjudication.Corroboration{Floor: 1}, []adjudication.CallObservation{resolver.ProcessCall(legal)})
+				if route == "direct" || route == "saved" {
+					outcome, err = adjudication.ResolveObservations(t.Context(), plan.Engine, &adjudication.Corroboration{Floor: 1}, false, rpc.Request{Method: MethodCall}, []rpc.Observation{legal})
 				} else {
 					outcome, err = resolveCallSafety(t, route, []rpc.Observation{legal})
 				}

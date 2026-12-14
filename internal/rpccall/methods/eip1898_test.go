@@ -72,8 +72,8 @@ func sliceReference(t *testing.T, plan adjudication.ReadPlan, req rpc.Request, h
 func prepareSliceRequest(t *testing.T, tc slicePlan, params []any, hash string) (rpc.Request, string, error) {
 	t.Helper()
 	req := rpc.Request{Method: tc.name, Params: params}
-	if tc.plan.Prepare != nil {
-		prepared, err := tc.plan.Prepare(context.Background(), req)
+	if tc.plan.ValidateRequest != nil {
+		prepared, err := validatePlanRequest(tc.plan, context.Background(), req)
 		if err != nil {
 			return rpc.Request{}, "", err
 		}
@@ -85,7 +85,7 @@ func prepareSliceRequest(t *testing.T, tc slicePlan, params []any, hash string) 
 		}
 	}
 	ref, ok := sliceReference(t, tc.plan, req, hash)
-	return tc.plan.PrepareWithReference(req, ref, ok, planTestBasis())
+	return prepareReferenceForTest(tc.plan, req, ref, ok, planTestBasis())
 }
 
 // TestEIP1898BlockRefSlice covers the T02 first vertical slice: moving tags,
@@ -118,7 +118,7 @@ func TestEIP1898BlockRefSlice(t *testing.T) {
 			// The safe read is served the latest establishment: the evidence
 			// carries the wrong level, so the rewrite refuses it.
 			wrong := rpc.ReferenceEvidence{Hash: testHashSafe, Height: 16, Status: rpc.Corroborated, Tag: "latest"}
-			if _, _, err := tc.plan.PrepareWithReference(req, wrong, true, planTestBasis()); !errors.Is(err, rpc.ErrReferenceRequired) {
+			if _, _, err := prepareReferenceForTest(tc.plan, req, wrong, true, planTestBasis()); !errors.Is(err, rpc.ErrReferenceRequired) {
 				t.Fatalf("%s: safe read accepted latest evidence: %v", tc.name, err)
 			}
 		}
@@ -246,7 +246,7 @@ func TestEIP1898BlockRefSlice(t *testing.T) {
 				// refOK=false: the read declared a moving tag but no
 				// established reference exists.
 				req := rpc.Request{Method: tc.name, Params: withRef([]any{"0xabc"}, tc.pos, ref)}
-				if _, _, err := tc.plan.PrepareWithReference(req, rpc.ReferenceEvidence{}, false, planTestBasis()); !errors.Is(err, rpc.ErrReferenceRequired) || !strings.Contains(err.Error(), "missing established evidence") {
+				if _, _, err := prepareReferenceForTest(tc.plan, req, rpc.ReferenceEvidence{}, false, planTestBasis()); !errors.Is(err, rpc.ErrReferenceRequired) || !strings.Contains(err.Error(), "missing established evidence") {
 					t.Fatalf("%s %v: got %v, want missing established reference evidence", tc.name, ref, err)
 				}
 			}
@@ -284,7 +284,7 @@ func TestFeeHistoryRejectsHashInNewestBlock(t *testing.T) {
 	hash := "0x" + strings.Repeat("ab", 32)
 	for _, newest := range []any{hash, map[string]any{"blockHash": hash}, map[string]any{"blockNumber": "0x10"}} {
 		req := rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(4), newest, []any{}}}
-		prepared, err := plan.Prepare(context.Background(), req)
+		prepared, err := validatePlanRequest(plan, context.Background(), req)
 		if err == nil || !errors.Is(err, rpc.ErrInvalidRequest) {
 			t.Fatalf("newestBlock %v: got %v, prepared=%#v, want ErrInvalidRequest", newest, err, prepared)
 		}

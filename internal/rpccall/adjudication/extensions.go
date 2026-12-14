@@ -39,12 +39,6 @@ func extensionAdd(a, b uint64) (uint64, error) {
 	}
 	return a + b, nil
 }
-func extensionMul(a, b uint64) (uint64, error) {
-	if b != 0 && a > math.MaxUint64/b {
-		return 0, fmt.Errorf("extension size overflows: %w", rpc.ErrMemoryBudget)
-	}
-	return a * b, nil
-}
 
 func pointerSize(parts []string) (uint64, error) {
 	var size uint64

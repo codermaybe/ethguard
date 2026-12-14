@@ -1,0 +1,111 @@
+package adjudication
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"testing"
+
+	"github.com/codermaybe/ethguard/rpc"
+)
+
+type frozenCallback struct{ calls int }
+
+func (c *frozenCallback) MarshalJSON() ([]byte, error) {
+	c.calls++
+	return []byte("{\"n\":9007199254740993,\"vendor\":true}"), nil
+}
+
+func frozenLimits() RequestLimits {
+	return RequestLimits{MaxBytes: 4096, MaxDepth: 32, MaxItems: 128}
+}
+
+func TestFrozenRequestRewritesOnlyChangedSlots(t *testing.T) {
+	callback := &frozenCallback{}
+	frozen, err := FreezeRequest(rpc.Request{Method: "probe", Params: []any{callback, "latest"}}, frozenLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := frozen.wire[0].(json.RawMessage)
+	originalSnapshot := frozen.snapshot
+	originalView := frozen.View()
+	if err := frozen.ApplyReferenceDefault(ReadPlan{}); err != nil {
+		t.Fatal(err)
+	}
+	_, unchanged, err := frozen.Wire()
+	if err != nil || &unchanged[0] != &originalSnapshot[0] {
+		t.Fatalf("unchanged request rebuilt: %v", err)
+	}
+	plan := ReadPlan{Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true}}
+	if _, err := frozen.PrepareWithReference(plan, planEvidence("latest"), true, planTestBasis()); err != nil {
+		t.Fatal(err)
+	}
+	if slot := frozen.wire[0].(json.RawMessage); &slot[0] != &original[0] {
+		t.Fatal("unchanged slot copied before final assembly")
+	}
+	if originalView.Request().Params[1] != "latest" || string(originalView.ParamJSON(1)) != `"latest"` {
+		t.Fatal("reference rewrite changed a previously borrowed request view")
+	}
+	if got := frozen.Request().Params[0].(map[string]any)["n"]; got != json.Number("9007199254740993") {
+		t.Fatalf("integer rounded: %v", got)
+	}
+	wire, snapshot, err := frozen.Wire()
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(wire)
+	if err != nil || !bytes.Equal(encoded, snapshot) {
+		t.Fatalf("wire/audit disagree: %s %s %v", encoded, snapshot, err)
+	}
+	if callback.calls != 1 {
+		t.Fatalf("callback ran %d times", callback.calls)
+	}
+	if !bytes.Contains(snapshot, original) {
+		t.Fatal("unchanged spelling lost")
+	}
+}
+
+func TestFrozenRequestRejectsMultiSlotRewriteAtomically(t *testing.T) {
+	limits := frozenLimits()
+	limits.MaxBytes = 90
+	frozen, err := FreezeRequest(rpc.Request{Params: []any{"latest", "latest"}}, limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := ReadPlan{Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{0, 1}}}
+	ref := planEvidence("latest")
+	ref.Hash = "0x" + string(bytes.Repeat([]byte{'a'}, 64))
+	if _, err := frozen.PrepareWithReference(plan, ref, true, planTestBasis()); !errors.Is(err, rpc.ErrMemoryBudget) {
+		t.Fatalf("oversized combined rewrite: %v", err)
+	}
+	_, snapshot, err := frozen.Wire()
+	if err != nil || string(snapshot) != `["latest","latest"]` || frozen.Request().Params[0] != "latest" {
+		t.Fatalf("failed rewrite modified the request: %s, %+v, %v", snapshot, frozen.Request(), err)
+	}
+}
+
+func TestFrozenRequestNilEmptyAndReplacementGuards(t *testing.T) {
+	for _, params := range [][]any{nil, {}} {
+		frozen, err := FreezeRequest(rpc.Request{Method: "probe", Params: params}, frozenLimits())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := frozen.ApplyReferenceDefault(ReadPlan{}); err != nil {
+			t.Fatal(err)
+		}
+		wire, snapshot, err := frozen.Wire()
+		if err != nil || (wire == nil) != (params == nil) || (snapshot == nil) != (params == nil) {
+			t.Fatalf("nil/empty changed: %v %s %v", wire, snapshot, err)
+		}
+	}
+	limits := frozenLimits()
+	limits.MaxBytes = 32
+	frozen, err := FreezeRequest(rpc.Request{Method: "probe", Params: []any{"small"}}, limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := ReadPlan{Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, DefaultTag: string(bytes.Repeat([]byte{'x'}, 64))}}
+	if err := frozen.ApplyReferenceDefault(plan); !errors.Is(err, rpc.ErrMemoryBudget) {
+		t.Fatalf("oversized default: %v", err)
+	}
+}

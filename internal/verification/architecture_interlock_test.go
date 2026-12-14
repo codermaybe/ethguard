@@ -248,6 +248,12 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 					t.Errorf("broadcast imports %s outside the adjudication and response contracts", imp)
 				}
 			}
+		case modulePath + "/internal/runtime":
+			for imp := range imports {
+				if inPackageTree(imp, clientPath) || imp == modulePath+"/ethapi" {
+					t.Errorf("runtime imports typed projection dependency %s; client owns public models", imp)
+				}
+			}
 		case modulePath + "/internal/client/values":
 			if imports[clientPath] || imports[modulePath+"/internal/runtime"] {
 				t.Error("value decoders depend on their client or runtime consumer")

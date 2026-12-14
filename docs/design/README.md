@@ -7,7 +7,7 @@
 | 问题 | 主文档 |
 | --- | --- |
 | 当前架构、验收状态和独立未决事项 | [项目路线图](project-roadmap.md) |
-| 当前 12 个内部入口、读写与订阅依赖、迁移前后的路径 | [代码库拓扑与执行合同](codebase-topology.md) · [目录迁移对照表](directory-layout-proposal.md) |
+| 内部目录结构、统一 `ReadEngine` 管线、读写与订阅依赖、迁移对照 | [代码库拓扑与执行合同](codebase-topology.md) · [目录迁移对照表](directory-layout-proposal.md) |
 | 方法保证、业务门槛、具体响应形态与独立交易规则 | [方法合同](method-contracts.md) |
 | 受保护Value、规范编码、typed与材料通道 | [返回值合同](return-value-design.md) |
 | 官方具体响应形态、原始未知字段、严格输入与响应内存优化 | [响应聚合合同](response-aggregation.md) |
@@ -18,7 +18,7 @@
 | 公开类型与业务兼容目标 | [兼容政策](go-ethereum-compatibility-policy.md) |
 | 已有入口与逐方法／传输证据缺口 | [覆盖清单](method-transport-coverage.md) |
 | 统一接入平面、极简配置、IPC 与 `ethadapter` 设计及验收 | [接入平面、IPC 与适配器合同](access-plane-ipc-adapter.md)（S0–S6 本地验收及 PR #13 Windows 真实 named pipe 检查已通过） |
-| Client 工作集准入、传输硬限长与观测（R1–R9 已本地验收，生产标定与发布独立） | [内存保护合同](client-memory-budget.md) |
+| Client 并发车道、解码门控、静态接收上限、订阅局部预算与 `MemorySnapshot` | [内存与并发治理设计](client-memory-budget.md) |
 | HTTP协议与adapter生命周期 | [Transport合同](transport-contract.md) |
 | raw WSS握手／帧／通知与连接 | [WSS wire合同](wss-wire-contract.md) |
 | NewHead／Logs／Receipts连续路径、证明与资源合同；默认策略、终态和桥接所有权 | [订阅合同](subscription-contract.md) |
@@ -42,7 +42,7 @@ method-rules.md、ethapi生成代码／audit、固定schema、JSON report/schema
 
 | 已合并内容 | 当前负责人 |
 | --- | --- |
-| resolver seam与读取阶段 | codebase-topology.md |
+| 裁决引擎与读取阶段 | codebase-topology.md |
 | 业务Strict门槛／独立交易具体形态与对象规则 | method-contracts.md |
 | finalized门槛／确认与F1 | reference-freshness-policy.md |
 | capture/golden／外部测试设计／工具与证据保留 | method-verification-pipeline.md |

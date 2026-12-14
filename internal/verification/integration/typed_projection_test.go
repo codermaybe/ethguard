@@ -24,6 +24,7 @@ import (
 	"github.com/codermaybe/ethguard/internal/client/values"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/internal/verification/testkit/ethapitest"
+	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
 )
 
@@ -707,29 +708,49 @@ func TestTypedProjectionPreservesFullUint64BlockNumbers(t *testing.T) {
 }
 
 func TestTypedProjectionPreservesFullUint64FeeCount(t *testing.T) {
+	// Full uint64 blockCount values encode cleanly as valid unsigned hex
+	// quantities (never rejected as ErrInvalidRequest), then trip the unified
+	// request-shape ceiling (MaxDependencies/MaxItems) with ErrMemoryBudget
+	// before any network contact.
 	for _, count := range []uint64{1 << 63, math.MaxUint64} {
 		t.Run(fmt.Sprint(count), func(t *testing.T) {
 			f := t09NewFleet(t, 1)
 			f.nodes[0].Fail(methods.MethodFeeHistory, -32603, "quantity probe")
-			if _, err := t09TypedFeeHistory(t, f, []any{count, "0x10", []float64{50}}); err == nil {
-				t.Fatal("scripted provider failure was lost")
+			_, err := t09TypedFeeHistory(t, f, []any{count, "0x10", []float64{50}})
+			if !errors.Is(err, rpc.ErrMemoryBudget) {
+				t.Fatalf("err = %v, want ErrMemoryBudget", err)
 			}
-			var calls []rpctest.Call
-			for _, call := range f.nodes[0].Calls() {
-				if call.Method == methods.MethodFeeHistory {
-					calls = append(calls, call)
-				}
+			if errors.Is(err, rpc.ErrInvalidRequest) {
+				t.Fatalf("full uint64 count %d was rejected as invalid request: %v", count, err)
 			}
-			if len(calls) != 1 || calls[0].Method != methods.MethodFeeHistory {
-				t.Fatalf("calls = %+v, want one fee history request", calls)
-			}
-			var got hexutil.Uint64
-			if err := json.Unmarshal(calls[0].Params[0], &got); err != nil {
-				t.Fatal(err)
-			}
-			if uint64(got) != count {
-				t.Fatalf("fee count = %d, want %d", got, count)
+			if calls := f.nodes[0].Calls(); len(calls) != 0 {
+				t.Fatalf("calls = %+v, want zero network calls on request-limit rejection", calls)
 			}
 		})
 	}
+	// A boundary-valid blockCount reaches the wire with exact hex encoding.
+	t.Run("max-bounded-1024", func(t *testing.T) {
+		const count = uint64(1024)
+		f := t09NewFleet(t, 1)
+		f.nodes[0].Fail(methods.MethodFeeHistory, -32603, "quantity probe")
+		if _, err := t09TypedFeeHistory(t, f, []any{count, "0x10", []float64{50}}); err == nil {
+			t.Fatal("scripted provider failure was lost")
+		}
+		var calls []rpctest.Call
+		for _, call := range f.nodes[0].Calls() {
+			if call.Method == methods.MethodFeeHistory {
+				calls = append(calls, call)
+			}
+		}
+		if len(calls) != 1 || calls[0].Method != methods.MethodFeeHistory {
+			t.Fatalf("calls = %+v, want one fee history request", calls)
+		}
+		var got hexutil.Uint64
+		if err := json.Unmarshal(calls[0].Params[0], &got); err != nil {
+			t.Fatal(err)
+		}
+		if uint64(got) != count {
+			t.Fatalf("fee count = %d, want %d", got, count)
+		}
+	})
 }

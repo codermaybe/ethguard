@@ -6,7 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
+	"testing/synctest"
 
 	"github.com/codermaybe/ethguard"
 )
@@ -54,36 +54,25 @@ func (n *independentBridgeNative) Close() error {
 }
 func (n *independentBridgeNative) unblockClose() { n.gateOnce.Do(func() { close(n.closeGate) }) }
 
+// All callers run in a bubble. A settled operation must already have completed;
+// waiting on a timer here would hide missed cancellation and shutdown wakeups.
 func independentBridgeWait(t *testing.T, ch <-chan struct{}) {
 	t.Helper()
+	synctest.Wait()
 	select {
 	case <-ch:
-	case <-time.After(5 * time.Second):
-		t.Fatal("independent bridge synchronization timed out")
-	}
-}
-func independentBridgeEventually(t *testing.T, predicate func() bool) {
-	t.Helper()
-	ticker := time.NewTicker(time.Millisecond)
-	defer ticker.Stop()
-	timeout := time.NewTimer(5 * time.Second)
-	defer timeout.Stop()
-	for !predicate() {
-		select {
-		case <-ticker.C:
-		case <-timeout.C:
-			t.Fatal("independent bridge condition timed out")
-		}
+	default:
+		t.Fatal("independent bridge operation did not settle")
 	}
 }
 
-func independentStartBridge(t *testing.T, native *independentBridgeNative, ch chan<- int) (*Client, *channelSubscription[int]) {
+func independentStartBridge(t *testing.T, native *independentBridgeNative, ch chan<- int, opts ...Option) (*Client, *channelSubscription[int]) {
 	t.Helper()
 	core, err := ethguard.Dial("http://127.0.0.1:1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := New(core)
+	c := New(core, opts...)
 	t.Cleanup(func() { native.unblockClose(); c.Close() })
 	sub, err := startChannel(c, t.Context(), "independent", ch, nil,
 		func(context.Context) (nativeSubscription[int], error) { return native, nil },
@@ -92,6 +81,7 @@ func independentStartBridge(t *testing.T, native *independentBridgeNative, ch ch
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { native.unblockClose(); sub.Unsubscribe() })
 	return c, sub.(*channelSubscription[int])
 }
 
@@ -114,51 +104,61 @@ func independentBridgeAssertSettled(t *testing.T, native *independentBridgeNativ
 }
 
 func TestIndependentBridgeNativeFailureBypassesBlockedSendAndJoinsNativeClose(t *testing.T) {
-	native := newIndependentBridgeNative()
-	out := make(chan int)
-	_, sub := independentStartBridge(t, native, out)
-	independentBridgeWait(t, native.nextEntered)
-	native.events <- 7
-	independentBridgeWait(t, native.nextEntered)
-	independentBridgeEventually(t, func() bool { return len(sub.queue) == 0 })
-	// The only event has left the queue, while the caller never receives it.
-	native.cause = errors.New("independent native producer failed")
-	close(native.terminated)
-	independentBridgeWait(t, native.closeEntered)
-	select {
-	case err := <-sub.Err():
-		t.Fatalf("Err completed before delayed native Close: %v", err)
-	case <-sub.Done():
-		t.Fatal("Done completed before delayed native Close")
-	default:
-	}
-	native.unblockClose()
-	independentBridgeAssertSettled(t, native, sub, native.cause)
-	select {
-	case <-out:
-		t.Fatal("blocked caller received an event after terminal")
-	default:
-	}
+	synctest.Test(t, func(t *testing.T) {
+		native := newIndependentBridgeNative()
+		out := make(chan int)
+		_, sub := independentStartBridge(t, native, out)
+		independentBridgeWait(t, native.nextEntered)
+		native.events <- 7
+		independentBridgeWait(t, native.nextEntered)
+		synctest.Wait()
+		if len(sub.queue) != 0 {
+			t.Fatal("sender did not take the unread event")
+		}
+		// The only event has left the queue, while the caller never receives it.
+		native.cause = errors.New("independent native producer failed")
+		close(native.terminated)
+		independentBridgeWait(t, native.closeEntered)
+		select {
+		case err := <-sub.Err():
+			t.Fatalf("Err completed before delayed native Close: %v", err)
+		case <-sub.Done():
+			t.Fatal("Done completed before delayed native Close")
+		default:
+		}
+		native.unblockClose()
+		independentBridgeAssertSettled(t, native, sub, native.cause)
+		select {
+		case <-out:
+			t.Fatal("blocked caller received an event after terminal")
+		default:
+		}
+	})
 }
 
 func TestIndependentBridgeFixedHandoffSaturationStopsAndReleasesEveryLease(t *testing.T) {
-	native := newIndependentBridgeNative()
-	out := make(chan int)
-	_, sub := independentStartBridge(t, native, out)
-	independentBridgeWait(t, native.nextEntered)
-	native.events <- 1
-	independentBridgeWait(t, native.nextEntered)
-	independentBridgeEventually(t, func() bool { return len(sub.queue) == 0 })
-	// One batch is held by the unread sender; exactly two further events fit.
-	for value := 2; value <= 3; value++ {
-		native.events <- value
+	synctest.Test(t, func(t *testing.T) {
+		native := newIndependentBridgeNative()
+		out := make(chan int)
+		_, sub := independentStartBridge(t, native, out)
 		independentBridgeWait(t, native.nextEntered)
-	}
-	if len(sub.queue) != 2 || cap(sub.queue) != 2 {
-		t.Fatal("bridge no longer uses the frozen two-event handoff")
-	}
-	native.events <- 4
-	independentBridgeWait(t, native.closeEntered)
-	native.unblockClose()
-	independentBridgeAssertSettled(t, native, sub, ethguard.ErrHeadMemoryBudget)
+		native.events <- 1
+		independentBridgeWait(t, native.nextEntered)
+		synctest.Wait()
+		if len(sub.queue) != 0 {
+			t.Fatal("sender did not take the unread event")
+		}
+		// One batch is held by the unread sender; exactly two further events fit.
+		for value := 2; value <= 3; value++ {
+			native.events <- value
+			independentBridgeWait(t, native.nextEntered)
+		}
+		if len(sub.queue) != 2 || cap(sub.queue) != 2 {
+			t.Fatal("bridge no longer uses the frozen two-event handoff")
+		}
+		native.events <- 4
+		independentBridgeWait(t, native.closeEntered)
+		native.unblockClose()
+		independentBridgeAssertSettled(t, native, sub, ethguard.ErrHeadMemoryBudget)
+	})
 }

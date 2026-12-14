@@ -22,7 +22,7 @@ func TestEIP1898DeclarationWithoutPositionsNeverPanics(t *testing.T) {
 	if _, needed := plan.ReferenceRequirement(req); needed {
 		t.Fatal("an EIP1898 declaration without positions cannot serve a reference")
 	}
-	prepared, pin, err := plan.PrepareWithReference(req, rpc.ReferenceEvidence{}, false, planTestBasis())
+	prepared, pin, err := prepareReferenceForTest(plan, req, rpc.ReferenceEvidence{}, false, planTestBasis())
 	if err != nil {
 		t.Fatalf("prepare without positions must pass the request through: %v", err)
 	}
@@ -48,7 +48,7 @@ func TestFieldsRequirementMatchesRewriteStrictness(t *testing.T) {
 		if !needed || need.RangeEnd == nil || need.Spelling() != obj["fromBlock"] || need.RangeEnd.Spelling() != obj["toBlock"] {
 			t.Fatalf("%v: mixed tags lost separate endpoint requirements: %+v", obj, need)
 		}
-		_, _, err := plan.PrepareWithReference(req, rpc.ReferenceEvidence{}, false, planTestBasis())
+		_, _, err := prepareReferenceForTest(plan, req, rpc.ReferenceEvidence{}, false, planTestBasis())
 		if !errors.Is(err, rpc.ErrReferenceRequired) {
 			t.Fatalf("%v: missing endpoint evidence error=%v", obj, err)
 		}

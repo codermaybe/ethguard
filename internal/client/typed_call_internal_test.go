@@ -52,12 +52,15 @@ func TestToCallArgPreservesExplicitZeroNullAndAbsence(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var want map[string]any
+		var got, want map[string]any
+		if err := json.Unmarshal(arg, &got); err != nil {
+			t.Fatal(err)
+		}
 		if err := json.Unmarshal([]byte(source), &want); err != nil {
 			t.Fatal(err)
 		}
-		if !reflect.DeepEqual(arg, want) {
-			t.Fatalf("%s became %+v", source, arg)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s became %+v", source, got)
 		}
 	}
 }

@@ -6,7 +6,6 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
-	"github.com/codermaybe/ethguard/rpc"
 )
 
 // The shared public-operation entry.
@@ -87,19 +86,6 @@ func (e *execution) finish(result CallResult) CallResult {
 	return result
 }
 
-// operationContext binds a caller's work to the client lifetime without
-// binding a result capture or choosing a read/write execution path.
-func (c *Client) operationContext(ctx context.Context) (context.Context, func()) {
-	bounded, finish := pool.OperationContext(ctx)
-	merged, cancel := context.WithCancelCause(bounded)
-	stop := context.AfterFunc(c.lifeCtx, func() { cancel(pool.ErrClosed) })
-	return merged, func() {
-		stop()
-		cancel(nil)
-		finish()
-	}
-}
-
 // mapLifecycleError keeps the two cancellation causes distinguishable: a
 // user cancellation or deadline that fired first keeps its context error;
 // an owner close that fired first is recognizable as ErrPoolClosed. The
@@ -109,7 +95,7 @@ func mapLifecycleError(ctx context.Context, err error) error {
 	if cause == nil || !errors.Is(err, context.Canceled) {
 		return err
 	}
-	if errors.Is(cause, pool.ErrClosed) && !errors.Is(err, ErrPoolClosed) {
+	if errors.Is(cause, ErrPoolClosed) && !errors.Is(err, ErrPoolClosed) {
 		return errors.Join(ErrPoolClosed, err)
 	}
 	return err
@@ -122,28 +108,6 @@ func (e *execution) recoverPanic() {
 		e.capture.abort()
 		panic(r)
 	}
-}
-
-// operation is the full read-shaped entry: it runs body under the shared
-// entry rules and returns the business value, the completion result (Err
-// identical to the trailing error), and that error. The generic parameter is
-// the operation's business value.
-func operation[V any](c *Client, ctx context.Context, body func(opCtx context.Context) (V, CallResult, error)) (V, CallResult, error) {
-	return executeOperation(c, ctx, func(e *execution) (V, CallResult, error) {
-		return body(e.ctx)
-	})
-}
-
-func nativeRead[V any](c *Client, ctx context.Context, body func(*execution) (V, CallResult, error)) (V, CallResult, error) {
-	return executeOperation(c, ctx, body)
-}
-
-func nativeReadPair[A, B any](c *Client, ctx context.Context, body func(*execution) (A, B, CallResult, error)) (A, B, CallResult, error) {
-	out, result, err := executeOperation(c, ctx, func(e *execution) (pairOf[A, B], CallResult, error) {
-		a, b, r, err := body(e)
-		return pairOf[A, B]{first: a, second: b}, r, err
-	})
-	return out.first, out.second, result, err
 }
 
 // executeOperation is the single unified public operation root.
@@ -165,27 +129,17 @@ func executeOperation[V any](c *Client, ctx context.Context, body func(*executio
 	return value, result, result.Err
 }
 
-type pairOf[A, B any] struct {
-	first  A
-	second B
-}
-
-// writeOperation is the write-shaped entry: the body returns the broadcast
-// result, the entry publishes and returns it with the mapped error.
-func writeOperation(c *Client, ctx context.Context, body func(*execution) (CallResult, error)) (CallResult, error) {
-	_, result, err := executeOperation(c, ctx, func(e *execution) (struct{}, CallResult, error) {
-		result, err := body(e)
-		return struct{}{}, result, err
-	})
-	return result, err
-}
-
-// establishAnchor is the shared private anchor execution: it establishes the
-// reference for tag through the client's service and delivers the evidence
-// explicitly to the caller. It does not reenter a public operation, so no
-// nested capture binding and no early completion can happen. An empty tag means
-// the default reference. Each call establishes afresh and keeps any partial
-// evidence beside the error.
-func (c *Client) establishAnchor(ctx context.Context, tag string) (rpc.ReferenceEvidence, error) {
-	return c.runtime.Anchor(ctx, tag)
+// operationContext binds caller work to the owning client's lifecycle and
+// supplies the bounded default total operation lifetime used by all entries.
+// An existing caller deadline keeps priority; an owner close becomes a
+// recognizable pool-closed cancellation cause.
+func (c *Client) operationContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	bounded, finish := pool.OperationContext(ctx)
+	merged, cancel := context.WithCancelCause(bounded)
+	stop := context.AfterFunc(c.lifeCtx, func() { cancel(pool.ErrClosed) })
+	return merged, func() {
+		stop()
+		cancel(nil)
+		finish()
+	}
 }

@@ -41,8 +41,13 @@ func mcLargeJSON(tb testing.TB, value any) json.RawMessage {
 // called: the public BlockByHash operation validates the complete fixture.
 func mcMakeLargeFixture(tb testing.TB) mcLargeFixture {
 	tb.Helper()
+	return mcMakeSizedBlock(tb, mcLargeBytes)
+}
+
+func mcMakeSizedBlock(tb testing.TB, size int) mcLargeFixture {
+	tb.Helper()
 	const count = 64
-	data := bytes.Repeat([]byte{0xab}, (mcLargeBytes-mcLargeBytes/16)/(2*count)-1024)
+	data := bytes.Repeat([]byte{0xab}, (size-size/16)/(2*count)-1024)
 	key, err := crypto.HexToECDSA("deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef")
 	if err != nil {
 		tb.Fatal(err)
@@ -67,6 +72,12 @@ func mcMakeLargeFixture(tb testing.TB) mcLargeFixture {
 	if err := json.Unmarshal(header, &fields); err != nil {
 		tb.Fatal(err)
 	}
+	for key, raw := range fields {
+		if string(raw) == "null" {
+			delete(fields, key)
+		}
+	}
+	header = mcLargeJSON(tb, fields)
 	rows := make([]json.RawMessage, count)
 	for i, tx := range txs {
 		var row map[string]json.RawMessage
@@ -84,14 +95,14 @@ func mcMakeLargeFixture(tb testing.TB) mcLargeFixture {
 	fields["uncles"] = json.RawMessage(`[]`)
 	fields["size"] = mcLargeJSON(tb, fmt.Sprintf("0x%x", types.NewBlockWithHeader(head).WithBody(types.Body{Transactions: txs}).Size()))
 	fields["benchmarkExtension"] = json.RawMessage(`""`)
-	padding := mcLargeBytes - len(mcLargeJSON(tb, fields))
+	padding := size - len(mcLargeJSON(tb, fields))
 	if padding < 1 {
-		tb.Fatalf("large fixture exceeds %d bytes", mcLargeBytes)
+		tb.Fatalf("block fixture exceeds %d bytes", size)
 	}
 	fields["benchmarkExtension"] = mcLargeJSON(tb, string(bytes.Repeat([]byte{'a'}, padding)))
 	raw := mcLargeJSON(tb, fields)
-	if len(raw) != mcLargeBytes {
-		tb.Fatalf("large fixture length %d, want %d", len(raw), mcLargeBytes)
+	if len(raw) != size {
+		tb.Fatalf("block fixture length %d, want %d", len(raw), size)
 	}
 	return mcLargeFixture{
 		Raw: raw, Header: header, Hash: ethapi.Hash(head.Hash().Hex()),

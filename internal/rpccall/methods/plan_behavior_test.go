@@ -86,7 +86,7 @@ func planPrepareCases(method string) []planPrepareCase {
 	case MethodGetStorageAt:
 		return hashAnchor([]any{"0x1", "0x0"}, 2)
 	case MethodSimulateV1:
-		payload := json.RawMessage(`{"blockStateCalls":[]}`)
+		payload := map[string]any{"blockStateCalls": []any{}}
 		explicitHash := "0x1111111111111111111111111111111111111111111111111111111111111111"
 		return []planPrepareCase{
 			{name: "omitted base defaults to latest and pins the hash", params: []any{payload},
@@ -134,11 +134,11 @@ func planPrepareCases(method string) []planPrepareCase {
 	case MethodFeeHistory:
 		return []planPrepareCase{
 			{name: "latest rewrites to the established height", params: []any{uint64(4), "latest", []any{}},
-				want: []any{uint64(4), "0x10", []any{}}, pin: "0x10", establish: true},
+				want: []any{json.Number("4"), "0x10", []any{}}, pin: "0x10", establish: true},
 			{name: "explicit height resolves identity", params: []any{uint64(4), "0x10", []any{}},
-				want: []any{uint64(4), "0x10", []any{}}, pin: "0x10", establish: true},
+				want: []any{json.Number("4"), "0x10", []any{}}, pin: "0x10", establish: true},
 			{name: "pending passes through without establishment", params: []any{uint64(4), "pending", []any{}},
-				want: []any{uint64(4), "pending", []any{}}},
+				want: []any{json.Number("4"), "pending", []any{}}},
 		}
 	case MethodBlockNumber:
 		return []planPrepareCase{{name: "head height requires a shared latest reference", params: nil, want: nil, establish: true}}
@@ -226,8 +226,8 @@ func TestPlansDriveTheBehaviorMatrix(t *testing.T) {
 
 			// The capability projection follows the resolver class and the
 			// declared hooks.
-			if plan.Corroborating() != (spec.Resolver == ResolverStrict || spec.Resolver == ResolverCallRevert) {
-				t.Fatalf("corroborating = %v for resolver class %q", plan.Corroborating(), spec.Resolver)
+			if plan.Corroborating() != spec.Engine.Corroborating() {
+				t.Fatalf("corroborating = %v for resolver class %q", plan.Corroborating(), spec.Engine.MethodRule().Resolver)
 			}
 			if (plan.Pending.Mode == PendingObserve) != (spec.Pending.Mode == PendingObserve) {
 				t.Fatalf("pending observation declaration drifted")
@@ -260,7 +260,11 @@ func TestPlansDriveTheBehaviorMatrix(t *testing.T) {
 					}
 					// A request that declares no reference need must never
 					// demand establishment.
-					if _, needed := plan.ReferenceRequirement(req); needed != tc.establish {
+					frozen, err := freezePlanRequest(plan, req)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, needed := plan.ReferenceRequirement(frozen.Request()); needed != tc.establish {
 						t.Fatalf("reference requirement = %v, want %v", needed, tc.establish)
 					}
 				})
@@ -328,8 +332,8 @@ func TestCompilePlanCoversTheInventory(t *testing.T) {
 		if plan.Method != spec.Method {
 			t.Fatalf("plan method %q, want %q", plan.Method, spec.Method)
 		}
-		if plan.Resolver == nil && plan.Canonical == nil {
-			t.Fatalf("%s compiled no resolver", spec.Method)
+		if plan.Engine == nil {
+			t.Fatalf("%s compiled no engine", spec.Method)
 		}
 	}
 }
@@ -338,67 +342,31 @@ func TestCompilePlanCoversTheInventory(t *testing.T) {
 // rejections: a spec that cannot compose into one executable plan fails at
 // compile time with a named reason.
 func TestCompilePlanRejectsImpossibleDeclarations(t *testing.T) {
+	base := func() MethodSpec {
+		return MethodSpec{Method: "eth_broken", Engine: adjudication.NewCheckedStrictEngine(standardQuantityProcessing(MethodChainID), adjudication.RuleCompareQuantity)}
+	}
 	cases := []struct {
-		name string
-		spec MethodSpec
+		name   string
+		mutate func(*MethodSpec)
 	}{
-		{
-			name: "missing method name",
-			spec: MethodSpec{Resolver: ResolverStrict, Normalize: codec.NormalizeWireQuantity},
-		},
-		{
-			name: "missing normalizer",
-			spec: MethodSpec{Method: "eth_broken", Resolver: ResolverStrict},
-		},
-		{
-			name: "unknown resolver kind",
-			spec: MethodSpec{Method: "eth_broken", Resolver: "exotic", Normalize: codec.NormalizeWireQuantity},
-		},
-		{
-			name: "hash anchor without positions",
-			spec: MethodSpec{Method: "eth_broken", Resolver: ResolverStrict, Normalize: codec.NormalizeWireQuantity,
-				Reference: ReferenceSpec{Kind: ReferenceShapeHashAt}},
-		},
-		{
-			name: "height fields without fields",
-			spec: MethodSpec{Method: "eth_broken", Resolver: ResolverStrict, Normalize: codec.NormalizeWireQuantity,
-				Reference: ReferenceSpec{Kind: ReferenceShapeHeightFieldsAt, ParamPos: 0}},
-		},
-		{
-			name: "eip-1898 without exactly one position",
-			spec: MethodSpec{Method: "eth_broken", Resolver: ResolverStrict, Normalize: codec.NormalizeWireQuantity,
-				Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1, 2}, EIP1898: true}},
-		},
-		{
-			name: "eip-1898 on a height shape",
-			spec: MethodSpec{Method: "eth_broken", Resolver: ResolverStrict, Normalize: codec.NormalizeWireQuantity,
-				Reference: ReferenceSpec{Kind: ReferenceShapeHeightAt, Positions: []int{1}, EIP1898: true}},
-		},
-		{
-			name: "unknown pending mode",
-			spec: MethodSpec{Method: "eth_broken", Resolver: ResolverStrict, Normalize: codec.NormalizeWireQuantity,
-				Pending: PendingSpec{Mode: "elsewhere", Pos: 0}},
-		},
-		{
-			name: "canonical bytes without an encoder",
-			spec: MethodSpec{Method: "eth_broken", Resolver: ResolverStrict, Normalize: codec.NormalizeWireQuantity,
-				KeySource: adjudication.RuleKeyCanonicalBytes},
-		},
-		{
-			name: "encoder without a key source",
-			spec: MethodSpec{Method: "eth_broken", Resolver: ResolverStrict, Normalize: codec.NormalizeWireQuantity,
-				Encode: codec.EncodeQuantity},
-		},
-		{
-			name: "median with a non-quantity compare kind",
-			spec: MethodSpec{Method: "eth_broken", Resolver: ResolverMedian, Normalize: codec.NormalizeWireQuantity,
-				CompareKind: adjudication.RuleCompareObject},
-		},
+		{"missing method", func(s *MethodSpec) { s.Method = "" }},
+		{"missing engine", func(s *MethodSpec) { s.Engine = nil }},
+		{"hash without positions", func(s *MethodSpec) { s.Reference = ReferenceSpec{Kind: ReferenceShapeHashAt} }},
+		{"height fields without fields", func(s *MethodSpec) { s.Reference = ReferenceSpec{Kind: ReferenceShapeHeightFieldsAt} }},
+		{"eip1898 multiple positions", func(s *MethodSpec) {
+			s.Reference = ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1, 2}, EIP1898: true}
+		}},
+		{"eip1898 height", func(s *MethodSpec) {
+			s.Reference = ReferenceSpec{Kind: ReferenceShapeHeightAt, Positions: []int{1}, EIP1898: true}
+		}},
+		{"unknown pending", func(s *MethodSpec) { s.Pending = PendingSpec{Mode: "elsewhere"} }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := CompilePlan(tc.spec); err == nil {
-				t.Fatal("an impossible declaration compiled")
+			spec := base()
+			tc.mutate(&spec)
+			if _, err := CompilePlan(spec); err == nil {
+				t.Fatal("invalid composition compiled")
 			}
 		})
 	}
@@ -409,7 +377,7 @@ func TestCompilePlanRejectsImpossibleDeclarations(t *testing.T) {
 func TestCompilePlanReportsInconsistentEIP1898Declaration(t *testing.T) {
 	_, err := CompilePlan(MethodSpec{
 		Method:    "eth_broken",
-		Resolver:  ResolverStrict,
+		Engine:    adjudication.NewCheckedStrictEngine(standardQuantityProcessing(MethodChainID), adjudication.RuleCompareQuantity),
 		Normalize: codec.NormalizeWireQuantity,
 		Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, EIP1898: true},
 	})
@@ -426,12 +394,9 @@ func TestCompilePlanBindingsFollowResolverClass(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: compile plan: %v", spec.Method, err)
 		}
-		_, corroborating := plan.Resolver.(adjudication.CorroboratingResolver)
-		if plan.Canonical != nil {
-			corroborating = true
-		}
+		corroborating := plan.Engine.Corroborating()
 		if plan.Corroborating() != corroborating {
-			t.Fatalf("%s: declared corroborating=%v, resolver capability=%v", spec.Method, plan.Corroborating(), corroborating)
+			t.Fatalf("%s: declared corroborating=%v, engine capability=%v", spec.Method, plan.Corroborating(), corroborating)
 		}
 	}
 }
@@ -452,7 +417,11 @@ func TestPlansServeTheDeclaredTag(t *testing.T) {
 			}
 			params := planPrepareCases(spec.Method)[0].params
 			req := rpc.Request{Method: spec.Method, Params: params}
-			request, needed := plan.ReferenceRequirement(req)
+			frozen, err := freezePlanRequest(plan, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request, needed := plan.ReferenceRequirement(frozen.Request())
 			if !needed {
 				t.Fatal("the moving-tag fixture declared no reference need")
 			}
@@ -465,17 +434,17 @@ func TestPlansServeTheDeclaredTag(t *testing.T) {
 			} else {
 				wrong.Tag = ""
 			}
-			if _, _, err := plan.PrepareWithReference(req, wrong, true, planTestBasis()); !errors.Is(err, rpc.ErrReferenceRequired) {
+			if _, _, err := prepareReferenceForTest(plan, req, wrong, true, planTestBasis()); !errors.Is(err, rpc.ErrReferenceRequired) {
 				t.Fatalf("mismatched tag: err = %v, want ErrReferenceRequired", err)
 			}
 			// Uncorroborated evidence never rewrites a request.
 			unconfirmed := fixtureReference(tag)
 			unconfirmed.Status = rpc.Selected
-			if _, _, err := plan.PrepareWithReference(req, unconfirmed, true, planTestBasis()); !errors.Is(err, rpc.ErrGuaranteeNotMet) {
+			if _, _, err := prepareReferenceForTest(plan, req, unconfirmed, true, planTestBasis()); !errors.Is(err, rpc.ErrGuaranteeNotMet) {
 				t.Fatalf("uncorroborated: err = %v, want ErrGuaranteeNotMet", err)
 			}
 			// Serving evidence rewrites and records the pin.
-			_, pin, err := plan.PrepareWithReference(req, fixtureReference(tag), true, planTestBasis())
+			_, pin, err := prepareReferenceForTest(plan, req, fixtureReference(tag), true, planTestBasis())
 			if err != nil {
 				t.Fatalf("serving evidence failed: %v", err)
 			}

@@ -201,19 +201,6 @@ func (s *HeadSubscription) nextTyped(ctx context.Context, destination MemoryBudg
 	return out, release, nil
 }
 
-// Reserve only the new Appended backing storage; headers and topology already
-// belong to the queued event. The factor two covers allocation rounding.
-func headProjectionBytes(e Event) uint64 {
-	if e.Delta == nil {
-		return 0
-	}
-	unit := 2 * uint64(unsafe.Sizeof(HeadDelivery{}))
-	if uint64(len(e.Delta.Appended)) > ^uint64(0)/unit {
-		return ^uint64(0)
-	}
-	return uint64(len(e.Delta.Appended)) * unit
-}
-
 // Terminated closes at the producer terminal cut, independently of queued
 // delivery and cleanup. Next retains its FIFO drain and full audit contract.
 func (s *HeadSubscription) Terminated() <-chan struct{} { return s.terminated }
@@ -260,7 +247,7 @@ func (s *HeadSubscription) finishLocked(err error) {
 	// Owner cancellation may reach a source before the owner watcher obtains
 	// this lock. Visible cancellation owns the stop; it cannot become a new
 	// producer failure merely because the source runs first.
-	if lifecycleAdmission(err) || (s.life.Err() != nil && !committedResource(err)) {
+	if s.life.Err() != nil && !memoryFailure(err) {
 		err = nil
 	}
 	s.stopping = true
@@ -296,7 +283,6 @@ func (s *HeadSubscription) reapWork() {
 	s.fixedRelease()
 	s.fixedRelease = nil
 	s.mu.Unlock()
-	s.budget.retire()
 	s.onCloseOnce.Do(func() {
 		if s.hooks.OnClose != nil {
 			s.hooks.OnClose()
@@ -348,12 +334,6 @@ func startNewHeadSubscription(ownerCtx, setupCtx context.Context, sources []Sour
 	}
 	h := firstRuntimeHooks(hooks)
 	budget := newMemoryBudgetWithHook(policy.MemoryBytes, h.OnBytesChanged)
-	started := false
-	defer func() {
-		if !started {
-			budget.retire()
-		}
-	}()
 	members := make([]string, len(sources))
 	for i, p := range sources {
 		members[i] = p.ID()
@@ -402,7 +382,6 @@ func startNewHeadSubscription(ownerCtx, setupCtx context.Context, sources []Sour
 		case <-s.queue.Done():
 		}
 	}()
-	started = true
 	return s, nil
 }
 

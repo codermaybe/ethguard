@@ -163,11 +163,11 @@ func validateLogsPolicy(p LogsSubscriptionPolicy) error {
 }
 
 func (s *LogsSubscription) run() {
-	defer func() { s.joinWork(); s.filter = logsFilter{}; s.budget.retire(); close(s.done) }()
+	defer func() { s.joinWork(); s.filter = logsFilter{}; close(s.done) }()
 	for {
 		e, hold, err := s.head.queue.NextWithBudget(s.life, s.headTransferBudget())
 		if err != nil {
-			if s.life.Err() != nil && s.pendingResource() == nil && !committedResource(err) {
+			if s.life.Err() != nil && !memoryFailure(err) {
 				if hold != nil {
 					hold()
 				}

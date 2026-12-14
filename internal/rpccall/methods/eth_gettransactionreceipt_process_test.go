@@ -24,18 +24,18 @@ func TestReceiptProcessingEntryIsRegistered(t *testing.T) {
 	if !ok {
 		t.Fatal("receipt spec missing")
 	}
-	if spec.ProcessCanonical == nil {
+	if spec.Engine == nil {
 		t.Fatal("receipt spec declares no processor")
 	}
-	if spec.KeySource != adjudication.RuleKeyCanonicalBytes || spec.Encode != nil {
+	if spec.Engine.MethodRule().KeySource != adjudication.RuleKeyCanonicalBytes || spec.Engine.MethodRule().Result != adjudication.RuleResultCanonical {
 		t.Fatalf("processing assembly prerequisites changed: %+v", spec)
 	}
 	plan, err := CompilePlan(spec)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.Canonical == nil || plan.Resolver != nil {
-		t.Fatalf("compiled plan lost its canonical route: %+v", plan)
+	if plan.Engine == nil {
+		t.Fatalf("compiled plan lost its engine: %+v", plan)
 	}
 }
 

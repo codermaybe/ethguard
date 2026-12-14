@@ -5,12 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"io/fs"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpcschema/conformance"
 	"github.com/codermaybe/ethguard/internal/rpcschema/spec"
@@ -31,6 +31,18 @@ type workCounters struct {
 	process   atomic.Int64
 }
 
+type observedEngine struct {
+	adjudication.ReadEngine
+	adjudication.SlotInterner
+	observe func(jsonsafe.Value, adjudication.SlotObservation)
+}
+
+func (e observedEngine) Process(ctx context.Context, req rpc.Request, obs rpc.Observation, view jsonsafe.Value, call rpc.AdmissionCaller) adjudication.SlotObservation {
+	slot := e.ReadEngine.Process(ctx, req, obs, view, call)
+	e.observe(view, slot)
+	return slot
+}
+
 // instrumentedPlan compiles the registered transaction spec with counting
 // wrappers over its own hook functions — same functions, same composition,
 // same compiler — so the counts are the registered plan's real work.
@@ -41,13 +53,6 @@ func instrumentedPlan(tb testing.TB, method string, counts *workCounters) adjudi
 		tb.Fatalf("%s is not a registered method", method)
 	}
 
-	if spec.Encode != nil {
-		original := spec.Encode
-		spec.Encode = func(value json.RawMessage) (json.RawMessage, error) {
-			counts.encode.Add(1)
-			return original(value)
-		}
-	}
 	if spec.Normalize != nil {
 		original := spec.Normalize
 		spec.Normalize = func(value json.RawMessage) (string, error) {
@@ -55,12 +60,15 @@ func instrumentedPlan(tb testing.TB, method string, counts *workCounters) adjudi
 			return original(value)
 		}
 	}
-	if spec.ProcessCanonical != nil {
-		original := spec.ProcessCanonical
-		spec.ProcessCanonical = func(ctx context.Context, req rpc.Request, value jsonsafe.Value, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	interner, ok := spec.Engine.(adjudication.SlotInterner)
+	if !ok {
+		tb.Fatalf("%s is missing its canonical engine", method)
+	}
+	spec.Engine = observedEngine{
+		ReadEngine: spec.Engine, SlotInterner: interner,
+		observe: func(jsonsafe.Value, adjudication.SlotObservation) {
 			counts.process.Add(1)
-			return original(ctx, req, value, caller)
-		}
+		},
 	}
 	plan, err := methods.CompilePlan(spec)
 	if err != nil {
@@ -179,7 +187,7 @@ func TestTransactionRouteWorkCounts(t *testing.T) {
 				plan := instrumentedPlan(t, method, counts)
 				agg := transactionWorkFleet(t, method, plan, raw)
 				for round := 1; round <= 2; round++ {
-					decision, err := agg.Aggregate(context.Background(), request)
+					decision, err := agg.Aggregate(context.Background(), request, TestReceiveLimits())
 					if err != nil || decision.Status != rpc.Corroborated || len(decision.Support) != 3 {
 						t.Fatalf("round %d = %+v, %v", round, decision, err)
 					}

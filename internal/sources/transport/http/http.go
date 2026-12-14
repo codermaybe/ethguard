@@ -88,8 +88,8 @@ type Transport struct {
 	ids   *rpcwire.IDGen
 	limit int64
 
-	closed        atomic.Bool
-	closeOnce     sync.Once
+	closed    atomic.Bool
+	closeOnce sync.Once
 }
 
 func newTransport(rawURL string, limit int64) *Transport {
@@ -118,7 +118,7 @@ func newTransportWithOptions(rawURL string, limit int64, finite bool) *Transport
 		conns = base.Clone()
 	}
 	return &Transport{
-		url:           rawURL,
+		url: rawURL,
 		client: &nethttp.Client{
 			Transport: conns,
 			// One call is exactly one JSON-RPC request: a redirect's second

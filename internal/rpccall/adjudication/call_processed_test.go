@@ -27,7 +27,7 @@ func TestProcessedCallEvaluateDoesNotReplayHooks(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			normalized, encoded := 0, 0
-			resolver := NewCallRevertResolver(func(raw json.RawMessage) (string, error) {
+			resolver := NewCallRevertEngine(func(raw json.RawMessage) (string, error) {
 				normalized++
 				var scalar string
 				if json.Unmarshal(raw, &scalar) == nil {
@@ -51,8 +51,8 @@ func TestProcessedCallEvaluateDoesNotReplayHooks(t *testing.T) {
 				}
 				return json.Marshal(strings.ToLower(scalar))
 			}))
-			savedResolver := resolver.(ProcessedCallResolver)
-			var saved []CallObservation
+			savedResolver := resolver.(callRevertFunc)
+			var saved []SlotObservation
 			for i, id := range []string{"a", "b", "c"} {
 				item := obs(`"0xAA"`)
 				item.Source = rpc.SourceRef{ID: id, Name: id}
@@ -60,8 +60,8 @@ func TestProcessedCallEvaluateDoesNotReplayHooks(t *testing.T) {
 				if !tc.success {
 					item.Response.Answer = rpc.ProtocolAnswer(rpctest.RPCErrorWithData(3, "execution reverted", json.RawMessage(tc.data[i]), tc.data[i] != ""))
 				}
-				processed := savedResolver.ProcessCall(item)
-				if processed.Result == nil || processed.Source.Answer.Interpretation.State != rpc.InterpretationValidated {
+				processed := processCall(savedResolver, item)
+				if callSlotValue(processed) == nil || processed.Source.Answer.Interpretation.State != rpc.InterpretationValidated {
 					t.Fatalf("processing refused fixture: %+v", processed.Source)
 				}
 				if !tc.success {
@@ -77,7 +77,7 @@ func TestProcessedCallEvaluateDoesNotReplayHooks(t *testing.T) {
 			}
 			var evaluated rpc.Decision
 			for range 4 {
-				decision, err := savedResolver.EvaluateCall(Corroboration{Floor: 2}, saved)
+				decision, err := savedResolver.Evaluate(&Corroboration{Floor: 2}, saved)
 				if err != nil || decision.Status != rpc.Corroborated || decision.Representative != saved[tc.representative].Source.Source || len(decision.Support) != 3 {
 					t.Fatalf("saved call evaluation: %+v %v", decision, err)
 				}
@@ -99,7 +99,7 @@ func TestProcessedCallEvaluateDoesNotReplayHooks(t *testing.T) {
 				}
 				evaluated = decision
 			}
-			outcome, err := savedResolver.ResolveCall(Corroboration{Floor: 2}, saved)
+			outcome, err := savedResolver.Resolve(&Corroboration{Floor: 2}, false, saved)
 			decision := outcome.Decision
 			if err != nil || string(decision.Value) != tc.value || decision.Representative != evaluated.Representative || !reflect.DeepEqual(decision.Dimensions, evaluated.Dimensions) {
 				t.Fatalf("Resolve disagrees with saved evaluation: %+v %v", decision, err)

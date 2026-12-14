@@ -65,7 +65,7 @@ func establishmentBenchmark(b *testing.B, serve rpctest.Handler) {
 	before := nodeCalls(nodes)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_, _ = service.Reference(context.Background())
+		_, _ = service.Establish(context.Background(), "", testReceiveLimits())
 	}
 	b.StopTimer()
 	b.ReportMetric(float64(nodeCalls(nodes)-before)/float64(b.N), "requests/op")

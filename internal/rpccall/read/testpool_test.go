@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/internal/sources/pool"
+	nativehttp "github.com/codermaybe/ethguard/internal/sources/transport/http"
 )
 
 // fixedPool builds a pool with construction-time membership. Tests that only
@@ -15,7 +16,10 @@ func fixedPool(tb testing.TB, members ...pool.Member) *pool.Pool {
 
 func fixedPoolWith(tb testing.TB, chainID uint64, opts []pool.PoolOption, members ...pool.Member) *pool.Pool {
 	tb.Helper()
-	p, err := pool.NewWithMembers(chainID, members, opts...)
+	allOpts := make([]pool.PoolOption, 0, len(opts)+1)
+	allOpts = append(allOpts, pool.WithDialer(nativehttp.NewDialer()))
+	allOpts = append(allOpts, opts...)
+	p, err := pool.NewWithMembers(chainID, members, allOpts...)
 	if err != nil {
 		tb.Fatalf("NewWithMembers: %v", err)
 	}

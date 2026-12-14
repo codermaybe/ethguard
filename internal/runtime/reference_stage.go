@@ -7,9 +7,7 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/read"
-	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
-	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -48,7 +46,6 @@ func NewReferenceStage(cfg ReferenceStageConfig) *ReferenceStage {
 }
 
 var _ read.ReferenceStage = (*ReferenceStage)(nil)
-var _ read.BoundedReferenceStage = (*ReferenceStage)(nil)
 
 // memberRefs freezes the pool's current voting membership as the basis refs
 // one facade establishment runs against.
@@ -61,26 +58,12 @@ func (s *ReferenceStage) memberRefs() []rpc.SourceRef {
 	return refs
 }
 
-// Establish performs the reference rounds for the declared kind and returns
-// the evidence those rounds formed, whether or not the establishment
-// succeeded: the caller attaches success evidence to the invocation, and a
-// failed round's evidence stays visible to the decision.
-func (s *ReferenceStage) Establish(ctx context.Context, invocation adjudication.Invocation, request rpc.ReferenceRequest) (*rpc.ReferenceEvidence, error) {
-	return s.establish(ctx, invocation, request, adjudication.ReferencePurposeBusiness)
-}
-
-// EstablishBounded uses the root's already-reserved receive ceilings. The
-// shallow copies are invocation-local; concurrent calls and the ordinary
-// standalone reference service keep their own immutable configuration.
-func (s *ReferenceStage) EstablishBounded(ctx context.Context, invocation adjudication.Invocation, request rpc.ReferenceRequest, limits read.ReceiveLimits) (*rpc.ReferenceEvidence, error) {
-	if limits == (read.ReceiveLimits{}) {
-		return s.Establish(ctx, invocation, request)
-	}
-	sourceCapture := sourcecapture.FromContext(ctx)
-	invocationCapture, concrete := invocation.Capture().(*sourcecapture.Capture)
-	if sourceCapture != limits.EvidenceCapture || invocationCapture != sourceCapture || (!concrete && invocation.Capture() != nil) {
-		return nil, fmt.Errorf("reference: evidence capture is not declared by this root: %w", transport.ErrBoundedReadUnsupported)
-	}
+// Establish performs the reference rounds for the declared kind using the
+// root's already-reserved receive ceilings and returns the evidence those
+// rounds formed, whether or not the establishment succeeded: the caller
+// attaches success evidence to the invocation, and a failed round's evidence
+// stays visible to the decision.
+func (s *ReferenceStage) Establish(ctx context.Context, invocation adjudication.Invocation, request rpc.ReferenceRequest, limits read.ReceiveLimits) (*rpc.ReferenceEvidence, error) {
 	if !request.IsValid() {
 		return nil, fmt.Errorf("reference: unknown reference kind %q: %w", request.Kind, rpc.ErrInvalidRequest)
 	}
@@ -95,9 +78,6 @@ func (s *ReferenceStage) EstablishBounded(ctx context.Context, invocation adjudi
 // business seam and standalone anchors use this same immutable stage copy;
 // their caller still supplies the distinct establishment purpose.
 func (s *ReferenceStage) boundedStage(ctx context.Context, limits read.ReceiveLimits) (*ReferenceStage, error) {
-	if sourcecapture.FromContext(ctx) != limits.EvidenceCapture {
-		return nil, fmt.Errorf("reference: evidence capture is not declared by this root: %w", transport.ErrBoundedReadUnsupported)
-	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

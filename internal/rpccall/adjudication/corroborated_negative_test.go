@@ -1,6 +1,7 @@
 package adjudication
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -17,8 +18,8 @@ import (
 // carry Status Unknown (the zero value claims nothing, so only a nil error
 // plus Status == Corroborated counts).
 func TestCorroboratedRejectsSingleSource(t *testing.T) {
-	p := Strict(rpc.CanonicalJSON)
-	decision, err := p.Resolve([]rpc.Observation{
+	p := NewStrictEngine(rpc.CanonicalJSON)
+	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
 		{Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("timeout")}}},
 		obs(`"0x1"`),
 	})
@@ -34,8 +35,8 @@ func TestCorroboratedRejectsSingleSource(t *testing.T) {
 }
 
 func TestCorroboratedQuorumFailureIsConflict(t *testing.T) {
-	p := Strict(rpc.CanonicalJSON, WithQuorum(2))
-	decision, err := p.Resolve([]rpc.Observation{
+	p := NewStrictEngine(rpc.CanonicalJSON, WithQuorum(2))
+	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
 		obs(`1`), obs(`1`), obs(`2`), obs(`3`), obs(`4`),
 	})
 	if !errors.Is(err, rpc.ErrConflict) {
@@ -52,8 +53,8 @@ func TestCorroboratedQuorumFailureIsConflict(t *testing.T) {
 }
 
 func TestCorroboratedMedianAgreementStaysSelected(t *testing.T) {
-	p := Median(decimal)
-	decision, err := p.Resolve([]rpc.Observation{obs(`"9"`), obs(`"9"`), obs(`"9"`)})
+	p := NewMedianEngine(decimal)
+	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{obs(`"9"`), obs(`"9"`), obs(`"9"`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,8 +64,8 @@ func TestCorroboratedMedianAgreementStaysSelected(t *testing.T) {
 }
 
 func TestCorroboratedLocalAnswersStaySelected(t *testing.T) {
-	p := Local(rpc.CanonicalJSON)
-	decision, err := p.Resolve([]rpc.Observation{obs(`"up"`), obs(`"up"`), obs(`"up"`)})
+	p := NewLocalEngine(rpc.CanonicalJSON)
+	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{obs(`"up"`), obs(`"up"`), obs(`"up"`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +76,7 @@ func TestCorroboratedLocalAnswersStaySelected(t *testing.T) {
 
 func TestCorroboratedForwardingNeverClaimsAgreement(t *testing.T) {
 	observations := []rpc.Observation{obs(`"same"`), obs(`"same"`), obs(`"same"`)}
-	forwarded, err := ForwardResolver{}.Resolve(observations)
+	forwarded, err := ResolveObservations(context.Background(), ForwardEngine(), nil, false, rpc.Request{}, observations)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,8 +104,8 @@ func TestCorroboratedStatusLabels(t *testing.T) {
 
 func TestCorroboratedEvidenceIsProviderBacked(t *testing.T) {
 	a, b, c := src(), src(), src()
-	p := Strict(rpc.CanonicalJSON)
-	decision, err := p.Resolve([]rpc.Observation{
+	p := NewStrictEngine(rpc.CanonicalJSON)
+	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
 		{Attempted: true, Source: a, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: []byte(`"0x1"`)}}},
 		{Attempted: true, Source: b, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: []byte(`"0x1"`)}}},
 		{Attempted: true, Source: c, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: []byte(`"0x2"`)}}},
@@ -114,7 +115,7 @@ func TestCorroboratedEvidenceIsProviderBacked(t *testing.T) {
 	if err == nil {
 		t.Fatalf("legacy strict must reject dissent, got %+v", decision)
 	}
-	decision, err = p.Resolve([]rpc.Observation{
+	decision, err = ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
 		{Attempted: true, Source: a, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: []byte(`"0x1"`)}}},
 		{Attempted: true, Source: b, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: []byte(`"0x1"`)}}},
 	})

@@ -13,14 +13,8 @@ const MethodNetVersion = "net_version"
 // method.
 func netVersionSpec() MethodSpec {
 	return MethodSpec{
-		Method:         MethodNetVersion,
-		Workload:       adjudication.WorkloadSmall,
-		Resolver:       ResolverStrict,
-		ProcessChecked: processNetworkVersion,
-		Normalize:      normalizeNetworkVersion,
-		Encode:         encodeNetworkVersion,
-		KeySource:      adjudication.RuleKeyCanonicalBytes,
-		CompareKind:    adjudication.RuleCompareQuantity,
+		Method:   MethodNetVersion,
+		Workload: adjudication.WorkloadSmall, Engine: adjudication.NewCheckedStrictEngine(processNetworkVersion, adjudication.RuleCompareQuantity), Normalize: normalizeNetworkVersion,
 	}
 }
 

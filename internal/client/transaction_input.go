@@ -22,10 +22,6 @@ import (
 // or any payload violation is an input error (ErrInvalidRequest) rejected
 // before any network contact; the response decoders keep their own
 // response-error classification.
-func (e *execution) transactionPayload(tx *ethapi.Transaction) (*protocol.Transaction, error) {
-	return transactionPayload(tx)
-}
-
 func transactionPayload(tx *ethapi.Transaction) (*protocol.Transaction, error) {
 	if tx == nil {
 		return nil, fmt.Errorf("ethguard: nil transaction: %w", rpc.ErrInvalidRequest)

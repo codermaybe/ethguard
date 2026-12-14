@@ -42,15 +42,14 @@ func TestPreparedPendingRouteStaysFrozenAfterPrepare(t *testing.T) {
 	}
 	pendingObject := map[string]any{"blockNumber": "pending"}
 	var mutated sync.Once
-	plan.Resolver = nil
-	plan.Canonical = &adjudication.CanonicalRead{Resolver: adjudication.CanonicalStrict("probe"), Process: func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) { // Runs after preparation and collection, before resolution: the Go
+	plan.Engine = adjudication.NewCanonicalEngine(func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) { // Runs after preparation and collection, before resolution: the Go
 		// map is still the caller's object, but the invocation's pending
 		// fact and the wire bytes were frozen long before this write.
 		mutated.Do(func() { pendingObject["blockNumber"] = "latest" })
 		return adjudication.NewCanonicalResult(raw.Raw(), nil)
-	}}
+	}, "probe")
 	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}))
-	decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", pendingObject}})
+	decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", pendingObject}}, TestReceiveLimits())
 	if aggErr != nil {
 		t.Fatalf("pending observation failed: %v", aggErr)
 	}
@@ -88,7 +87,7 @@ func TestPreparedRecordCarriesTheRealMethod(t *testing.T) {
 	}
 	plan.Method = "eth_planFieldStale"
 	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}))
-	decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}})
+	decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}}, TestReceiveLimits())
 	if aggErr != nil || decision.Status != rpc.Corroborated {
 		t.Fatalf("planned read failed: %v, %v", decision.Status, aggErr)
 	}
@@ -128,7 +127,7 @@ func TestWireParamsKeepNilAndEmptyDistinct(t *testing.T) {
 			p := fixedPoolWith(t, 1, []pool.PoolOption{pool.WithDialer(nativehttp.NewDialer())},
 				pool.Member{Name: "solo", URL: node.URL()})
 			agg := New(p, mustMajorityRule(t))
-			decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: "eth_unregistered", Params: tc.params})
+			decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: "eth_unregistered", Params: tc.params}, TestReceiveLimits())
 			if aggErr != nil {
 				t.Fatalf("forward read failed: %v", aggErr)
 			}
@@ -168,16 +167,15 @@ func TestAdmissionAndProcessorShareTheFrozenSemantics(t *testing.T) {
 			calls int
 		)
 
-		origProcess := plan.Canonical.Process
-		plan.Canonical.Process = func(ctx context.Context, req rpc.Request, value jsonsafe.Value, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+		origEngine := plan.Engine
+		plan.Engine = &processSpyEngine{ReadEngine: origEngine, onProcess: func(req rpc.Request) {
 			mu.Lock()
 			seen, calls = req, calls+1
 			mu.Unlock()
-			return origProcess(ctx, req, value, caller)
-		}
+		}}
 
 		agg := transactionWorkFleet(t, methods.MethodGetTransactionByHash, plan, raw)
-		decision, aggErr := agg.Aggregate(context.Background(), request)
+		decision, aggErr := agg.Aggregate(context.Background(), request, TestReceiveLimits())
 		if aggErr != nil || decision.Status != rpc.Corroborated {
 			t.Fatalf("route (canonical) failed: %v, %v", decision.Status, aggErr)
 		}
@@ -220,7 +218,7 @@ func TestFreezeFailurePrecedesReferenceAndFanOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}))
-	decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{failingMarshaler{}, "latest"}})
+	decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{failingMarshaler{}, "latest"}}, TestReceiveLimits())
 	if !errors.Is(aggErr, rpc.ErrInvalidRequest) || decision.Status != rpc.Unknown {
 		t.Fatalf("freeze failure did not fail the read: %+v %v", decision, aggErr)
 	}
@@ -244,12 +242,11 @@ func TestUnencodableElementKeepsZeroFanOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan.Resolver = nil
-	plan.Canonical = &adjudication.CanonicalRead{Resolver: adjudication.CanonicalStrict("probe"), Process: func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	plan.Engine = adjudication.NewCanonicalEngine(func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 		return adjudication.NewCanonicalResult(raw.Raw(), nil)
-	}}
+	}, "probe")
 	agg := New(p, mustMajorityRule(t), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}))
-	decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", json.RawMessage(`{"blockNumber":`)}})
+	decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", json.RawMessage(`{"blockNumber":`)}}, TestReceiveLimits())
 	if !errors.Is(aggErr, rpc.ErrInvalidRequest) || decision.Status != rpc.Unknown {
 		t.Fatalf("unencodable element did not fail the read: %+v %v", decision, aggErr)
 	}
@@ -258,6 +255,16 @@ func TestUnencodableElementKeepsZeroFanOut(t *testing.T) {
 			t.Fatalf("undecodable request still fanned out: %+v", node.Calls())
 		}
 	}
+}
+
+type processSpyEngine struct {
+	adjudication.ReadEngine
+	onProcess func(rpc.Request)
+}
+
+func (e *processSpyEngine) Process(ctx context.Context, req rpc.Request, obs rpc.Observation, view jsonsafe.Value, call rpc.AdmissionCaller) adjudication.SlotObservation {
+	e.onProcess(req)
+	return e.ReadEngine.Process(ctx, req, obs, view, call)
 }
 
 // TestMaterialFollowsTheInstalledCapture pins the material-collection
@@ -273,7 +280,7 @@ func TestMaterialFollowsTheInstalledCapture(t *testing.T) {
 		p := fixedPoolWith(t, 1, []pool.PoolOption{pool.WithDialer(nativehttp.NewDialer())},
 			pool.Member{Name: "solo", URL: node.URL()})
 		agg := New(p, mustMajorityRule(t))
-		decision, err := agg.Aggregate(ctx, request)
+		decision, err := agg.Aggregate(ctx, request, TestReceiveLimits())
 		return nil, decision, err
 	}
 	installed := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})

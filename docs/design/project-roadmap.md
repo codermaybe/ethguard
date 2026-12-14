@@ -1,6 +1,16 @@
 # 项目路线图与新会话入口
 
-**自顶向下有限风险审计及独立复核（2026-12-08）。** 开工保存为 `9be72115`，后续审计修复与本次补修仍在未提交工作树。默认82包处置登记为63包不改、14包功能修复、3包测试修正、2包注释修正；主控末轮137个不同顶层测试的通过集合已独立复算。该结论限于风险主链与具名边界，不是全仓逐行审计、最终全套测试或发布放行。独立复核另发现并修复 `nativesmoke` 在正常 JSON 转义下未清除 error.data 中完整端点凭据的问题；新回归涵盖多query参数、slash／unicode转义、嵌套值及对象key，普通整包、定向race、vet与固定lint通过。
+**当前架构状态（架构收口重构已完成）。** 当前源码已完成并发与内存治理简化、有界接口收口、读取裁决引擎统一以及 `internal/client` 扁平化：
+- 并发与内存治理：`internal/runtime/lanes.go` 提供 5 条静态并发信号量车道 `Limiter`（`LaneLight=64`、`LaneHeavy=8`、`LaneSync=32`、`LaneReceiptPoll=8`、`LaneSubFetch=4`）与 `subSem=16`；`internal/runtime/decode_gate.go` 提供 `decodeGate`（`min(max(GOMAXPROCS, 1), 2)` 槽位）；`internal/runtime/memory_status.go` 的 `MemorySnapshot` 提供 8 个实时字段；`Config.MaxMemoryBytes` 默认 0 使用默认槽位，正值按比例缩放 `heavySlots` 和 `maxSubs`（下限 1）；`defaultReceiveLimits` 按 `WorkloadSmall`/`WorkloadDynamic`/`WorkloadHeavy` 提供静态响应上限（64KiB / 1MiB / 8MiB）及 `MaxRequestBytes=2MiB`。
+- 订阅内存控制：`internal/subscription/memory.go` 保留单订阅局部 `AtomicMemoryBudget`、`PayloadArena`/`PayloadLease`、`estimateTransferBytes` 与 `RetainedNodes`，经 `RuntimeHooks.OnBytesChanged` 同步至 `runtime.TrackSubscriptionBytes`。
+- 统一读取裁决管线：`ReadPlan.Engine` 指定唯一的 `ReadEngine`，其 `Process`、`Evaluate`、`Resolve` 使用统一的 `ProcessedSlot` 和 `SlotObservation`。规范正文可经 `SlotInterner` 在观察槽之间去重。
+- 请求固化：`FrozenRequest` 对调用方参数一次有界编码，`ValidateRequest` 校验冻结的 `RequestView`。`PrepareParam` 只允许方法替换一个声明的参数槽，默认值和参考改写也按槽执行。最终快照同时供 wire 和 `Decision.Prepared` 使用。
+- 单一有界接口：`read.ReferenceStage.Establish`、`runtime.ReferenceService.Establish`、`read.Aggregator.Aggregate` 与 `AggregateStrict` 均收口为单一有界路径。
+- Client 与 Runtime：公开业务操作经 `executeOperation` 绑定生命周期与 capture。Client 负责公开 typed 输入和投影，Runtime 负责装配、准入、读取编排、广播和同步回执轮询。依赖互锁覆盖 Runtime 到 Client 和公开 typed 模型的直接导入限制。
+
+以下各节保留历史阶段记录（包括 R1–R9 内存预算阶段、2026-12-06 响应形态迁移与 2026-12-08 风险审计）以维持历史溯源语境。
+
+**自顶向下有限风险审计及独立复核（2026-12-08，历史阶段）。** 开工保存为 `9be72115`，后续审计修复与本次补修仍在未提交工作树。默认82包处置登记为63包不改、14包功能修复、3包测试修正、2包注释修正；主控末轮137个不同顶层测试的通过集合已独立复算。该结论限于风险主链与具名边界，不是全仓逐行审计、最终全套测试或发布放行。独立复核另发现并修复 `nativesmoke` 在正常 JSON 转义下未清除 error.data 中完整端点凭据的问题；新回归涵盖多query参数、slash／unicode转义、嵌套值及对象key，普通整包、定向race、vet与固定lint通过。
 
 包级报告及日志已在本机OMP对应会话的 `local/` 目录定位：21份owner报告和8份其他引用材料均存在，核心材料抽查有支持。撤回独立复核初稿因未查到OMP路径而作出的“材料缺失／需补交”判断；当前无需复制到仓库，跨工作区移交时再考虑一并导出。临时评估材料在 `docs/tmp/top-down-quality-2026-12-08/`，接续入口为 `docs/tmp/top-down-quality-reassessment-handoff-2026-12-08.md`。本次初步评估已收束；下文历史全仓通过保持原日期语境。两处既有block测试errcheck、拟发布身份的完整门禁、真实平台／provider／Anvil、长fuzz／soak、生产容量标定及完整oracle重建保留为独立后续，不据此重开本轮审计。
 
@@ -151,7 +161,7 @@ R2b adjudication/methods 整包通过；read/client 整包与 native HTTP family
 | R6 双工与订阅 | 已验收内部显式策略：WSS/IPC 调用和连接 R、Head/Logs/Receipts 的 A/R/D、组合建流、跨轮/交付及实际退休；生产金额标定仍归后续 V2 |
 | R7 证据和交付 | 已验收内部显式策略：根 E/`sourcecapture.Capture`、WithResult 成功、prepare→commit→publishOwned、取消尾部；完整 Core 五项声明与唯一额外 A、本地耗尽及投影限额 |
 | R8 其余公开入口 | R8a Generic/Anchor/Sample、R8b1 单轮广播、R8b2 Sync 跨轮、R8c1 adapter unary/Sync及R8c2三类订阅bridge均已验收内部显式策略 |
-| R9 公开配置及观测 | R9a/b/c 已完成：单账本、名义公式、唯一 MaxMemoryBytes、普通生命周期/Status、常规公共测试、15场景18进程实测及最终本地门禁；保留已知入口突发边界，未宣称生产标定或发布 |
+| R9 公开配置及观测（历史阶段） | R9a/b/c 历史阶段记录；当前源码已收口为静态并发车道 `Limiter` + `decodeGate` 与实时 `MemorySnapshot`，详见文首“当前架构状态” |
 
 **R9a 内核切片验收（2026-12-04）**：新增27项顶层测试，read/runtime定向、九包整包、read/runtime/client定向race及根overlay真实adapter链race全部通过。最后一项5.893s；1085份Go/module/overlay输入SHA256 `89e91d744d06fb167cf75c30a1e231d7c50b5b85a32632d52f16ded76f1f0d1d`，前后无漂移，格式和diff检查通过。观察模式不授受控能力，真实持有/溢出恢复、E不双计、合计峰值和等待拒绝分别验证。公开Open尚未激活，公式为候选声明，不是堆/RSS标定。用户选择先完成通用保护与观测，以实测确定参数，继续R9b/R9c。
 

@@ -1,12 +1,14 @@
 package read
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -34,9 +36,9 @@ func eventBenchFleet(b *testing.B) []*pool.Source {
 // three-source resolution hands to the observability seam: the outcome's
 // verdicts, the per-source emissions with their observed RTTs, and the
 // decision those facts resolved to.
-func eventBenchResolution(b *testing.B, sources []*pool.Source) (adjudication.Resolver, rpc.Decision, []pool.Emission, []adjudication.SourceVerdict) {
+func eventBenchResolution(b *testing.B, sources []*pool.Source) (adjudication.ReadEngine, rpc.Decision, []pool.Emission, []adjudication.SourceVerdict) {
 	b.Helper()
-	policy := adjudication.Strict(func(v json.RawMessage) (string, error) {
+	policy := adjudicationfixture.Strict(func(v json.RawMessage) (string, error) {
 		var s string
 		err := json.Unmarshal(v, &s)
 		return s, err
@@ -51,7 +53,7 @@ func eventBenchResolution(b *testing.B, sources []*pool.Source) (adjudication.Re
 			RTT: 5 * time.Millisecond, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x64"`)}},
 		})
 	}
-	outcome, err := policy.Resolve(observations)
+	outcome, err := adjudication.ResolveObservations(context.Background(), policy, nil, false, rpc.Request{}, observations)
 	if err != nil {
 		b.Fatalf("Resolve: %v", err)
 	}

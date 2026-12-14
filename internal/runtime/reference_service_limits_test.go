@@ -22,6 +22,22 @@ import (
 	"github.com/codermaybe/ethguard/rpctest"
 )
 
+func testReceiveLimits() read.ReceiveLimits {
+	return read.ReceiveLimits{
+		Request: adjudication.RequestLimits{
+			MaxBytes:        maxRequestBytes,
+			MaxItems:        16384,
+			MaxDepth:        32,
+			MaxDependencies: 1024,
+		},
+		ResponseLimit:            64 << 10,
+		IdentityResponseLimit:    512,
+		ReferenceResponseLimit:   64 << 10,
+		DependencyResponseLimit:  8 << 20,
+		MaxRetainedResponseBytes: 32 << 20,
+	}
+}
+
 func standaloneServiceLimits() read.ReceiveLimits {
 	return read.ReceiveLimits{ResponseLimit: 32, IdentityResponseLimit: 512, ReferenceResponseLimit: 4096}
 }
@@ -42,20 +58,11 @@ func TestReferenceServiceBoundedKeepsTagsAndStandaloneGuarantee(t *testing.T) {
 					rule = adjudication.Corroboration{Mode: rpc.CorroborationForwarded}
 				}
 				service := NewReferenceService(stage, rule)
-				ordinary, ordinaryErr := service.ReferenceForTag(t.Context(), tag)
-				before := make([]int, n)
+				bounded, boundedErr := service.Establish(t.Context(), strings.ToUpper(tag), standaloneServiceLimits())
 				for i, node := range nodes {
-					before[i] = len(node.Calls())
-				}
-				bounded, boundedErr := service.ReferenceForTagBounded(t.Context(), strings.ToUpper(tag), standaloneServiceLimits())
-				for i, node := range nodes {
-					if delta := len(node.Calls()) - before[i]; delta != 1 {
+					if delta := len(node.Calls()); delta != 1 {
 						t.Fatalf("bounded reference made %d new requests at source %d", delta, i)
 					}
-				}
-				ordinary.ObservedAt, bounded.ObservedAt = time.Time{}, time.Time{}
-				if !reflect.DeepEqual(ordinary, bounded) || (ordinaryErr == nil) != (boundedErr == nil) {
-					t.Fatalf("standalone bounded evidence differs: ordinary=%+v/%v bounded=%+v/%v", ordinary, ordinaryErr, bounded, boundedErr)
 				}
 				if bounded.Adjudication.Basis != n || bounded.Adjudication.Required != n || len(bounded.Support) != n || len(bounded.Sources) != n {
 					t.Fatalf("standalone lost fixed support: %+v", bounded)
@@ -80,23 +87,15 @@ func TestReferenceServiceBoundedKeepsTagsAndStandaloneGuarantee(t *testing.T) {
 }
 
 func TestReferenceServiceBoundedRejectsBeforeBasisAndNetwork(t *testing.T) {
-	for _, kind := range []string{"capture mismatch", "capture missing", "undeclared capture", "canceled", "closed", "identity", "reference", "long tag"} {
+	for _, kind := range []string{"canceled", "closed", "identity", "reference", "long tag"} {
 		t.Run(kind, func(t *testing.T) {
 			nodes := equivFleet(t)
 			p := equivPool(t, nodes)
 			stage := NewReferenceStage(ReferenceStageConfig{Pool: p, Recorder: observe.Nop})
 			service := NewReferenceService(stage, adjudication.Corroboration{Floor: 2})
-			first := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 4096}, true)
-			second := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 4096}, true)
 			ctx, limits := t.Context(), standaloneServiceLimits()
-			tag, want := "latest", transport.ErrBoundedReadUnsupported
+			tag, want := "latest", rpc.ErrInvalidRequest
 			switch kind {
-			case "capture mismatch":
-				ctx, limits.EvidenceCapture = sourcecapture.WithCapture(ctx, first), second
-			case "capture missing":
-				limits.EvidenceCapture = first
-			case "undeclared capture":
-				ctx = sourcecapture.WithCapture(ctx, first)
 			case "canceled":
 				var cancel context.CancelFunc
 				ctx, cancel = context.WithCancel(ctx)
@@ -112,17 +111,12 @@ func TestReferenceServiceBoundedRejectsBeforeBasisAndNetwork(t *testing.T) {
 			case "long tag":
 				tag, want = strings.Repeat("LONG", 1<<18), rpc.ErrInvalidRequest
 			}
-			ref, err := service.ReferenceForTagBounded(ctx, tag, limits)
+			ref, err := service.Establish(ctx, tag, limits)
 			if !errors.Is(err, want) || !reflect.DeepEqual(ref, rpc.ReferenceEvidence{}) {
 				t.Fatalf("rejection copied basis or lost cause: %+v/%v", ref, err)
 			}
 			if len(err.Error()) > 512 {
 				t.Fatal("bounded rejection retained arbitrary tag text")
-			}
-			for _, capture := range []*sourcecapture.Capture{first, second} {
-				if got := capture.Snapshot(); got.Bytes != 0 || got.Dropped != 0 || len(got.Raw) != 0 {
-					t.Fatal("rejection wrote unauthorized capture")
-				}
 			}
 			for _, node := range nodes {
 				if len(node.Calls()) != 0 {
@@ -137,24 +131,18 @@ func TestReferenceServiceBoundedTagAndZeroCompatibility(t *testing.T) {
 	nodes := equivFleet(t)
 	stage := NewReferenceStage(ReferenceStageConfig{Pool: equivPool(t, nodes), Recorder: observe.Nop})
 	service := NewReferenceService(stage, adjudication.Corroboration{Floor: 3})
-	ref, err := service.ReferenceForTagBounded(t.Context(), "unknown", standaloneServiceLimits())
+	ref, err := service.Establish(t.Context(), "unknown", standaloneServiceLimits())
 	if !errors.Is(err, rpc.ErrInvalidRequest) || ref.Hash != "" {
 		t.Fatalf("bounded tag accepted unknown intent: %+v/%v", ref, err)
 	}
+	ref, err = service.Establish(t.Context(), "latest", read.ReceiveLimits{})
+	if !errors.Is(err, rpc.ErrInvalidRequest) || ref.Hash != "" {
+		t.Fatalf("zero limits bypassed bounded check: %+v/%v", ref, err)
+	}
 	for _, node := range nodes {
 		if len(node.Calls()) != 0 {
-			t.Fatal("unknown bounded tag reached network")
+			t.Fatal("rejected establish reached network")
 		}
-	}
-	ref, err = service.ReferenceForTagBounded(t.Context(), "unknown", read.ReceiveLimits{})
-	if err != nil || ref.Status != rpc.Corroborated || ref.Tag != "" || ref.Height != 100 {
-		t.Fatalf("zero limits changed ordinary tag compatibility: %+v/%v", ref, err)
-	}
-	stage.strict.responseLimit = 64
-	ref, err = service.ReferenceForTagBounded(t.Context(), "latest", read.ReceiveLimits{})
-	assertReferenceBodyLimit(t, err, 64)
-	if ref.Adjudication.Reason != rpc.ReasonResourceLimit || ref.Adjudication.Basis != 3 {
-		t.Fatalf("zero limits ignored ordinary stage configuration: %+v", ref)
 	}
 }
 
@@ -172,7 +160,7 @@ func TestReferenceServiceBoundedIdentityFailureAndRecovery(t *testing.T) {
 	service := NewReferenceService(NewReferenceStage(ReferenceStageConfig{Pool: p, Recorder: observe.Nop}), adjudication.Corroboration{Floor: 3})
 	limits := standaloneServiceLimits()
 	limits.IdentityResponseLimit = 16
-	ref, err := service.ReferenceForTagBounded(t.Context(), "safe", limits)
+	ref, err := service.Establish(t.Context(), "safe", limits)
 	assertReferenceBodyLimit(t, err, 16)
 	if ref.Status != rpc.Unknown || ref.Adjudication.Basis != 3 || ref.Adjudication.Required != 3 || ref.Adjudication.Reason != rpc.ReasonResourceLimit || len(ref.Sources) != 3 || ref.Tag != "safe" {
 		t.Fatalf("identity failure lost standalone evidence: %+v", ref)
@@ -184,7 +172,7 @@ func TestReferenceServiceBoundedIdentityFailureAndRecovery(t *testing.T) {
 			t.Fatalf("identity local refusal blamed source: %+v", h)
 		}
 	}
-	ref, err = service.ReferenceForTagBounded(t.Context(), "safe", standaloneServiceLimits())
+	ref, err = service.Establish(t.Context(), "safe", standaloneServiceLimits())
 	if err != nil || ref.Status != rpc.Corroborated || ref.Hash == "" {
 		t.Fatalf("identity local refusal poisoned service: %+v/%v", ref, err)
 	}
@@ -222,10 +210,10 @@ func TestReferenceServiceBoundedCaptureAndConcurrentCeilings(t *testing.T) {
 	var workers sync.WaitGroup
 	for _, cap := range []int64{64, 4096} {
 		workers.Go(func() {
-			capture := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 1 << 20}, true)
+			capture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
 			limits := standaloneServiceLimits()
-			limits.ReferenceResponseLimit, limits.EvidenceCapture = cap, capture
-			ref, err := service.ReferenceForTagBounded(sourcecapture.WithCapture(ctx, capture), "latest", limits)
+			limits.ReferenceResponseLimit = cap
+			ref, err := service.Establish(sourcecapture.WithCapture(ctx, capture), "latest", limits)
 			if ref.Adjudication.Basis != 2 || ref.Adjudication.Required != 2 || len(ref.Sources) != 2 {
 				t.Errorf("concurrent service lost frozen basis: %+v/%v", ref, err)
 			}
@@ -270,12 +258,12 @@ func TestReferenceServiceBoundedAncestorKeepsReferenceCeilingAndCapture(t *testi
 	}
 	stage := NewReferenceStage(ReferenceStageConfig{Pool: equivPool(t, nodes), Recorder: observe.Nop})
 	service := NewReferenceService(stage, adjudication.Corroboration{Floor: 2})
-	capture := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 1 << 20}, true)
+	capture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
 	limits := standaloneServiceLimits()
-	limits.EvidenceCapture, limits.DependencyResponseLimit = capture, 16
+	limits.DependencyResponseLimit = 16
 	ctx, cancel := context.WithTimeout(sourcecapture.WithCapture(t.Context(), capture), 5*time.Second)
 	defer cancel()
-	ref, err := service.ReferenceForTagBounded(ctx, "latest", limits)
+	ref, err := service.Establish(ctx, "latest", limits)
 	if err != nil || ref.Status != rpc.Corroborated || ref.Hash != parentHash || ref.Height != 100 || len(ref.Support) != 2 || dependencies.Load() == 0 {
 		t.Fatalf("standalone ancestor lost its reference ceiling: %+v/%v dependencies=%d", ref, err, dependencies.Load())
 	}

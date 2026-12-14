@@ -14,7 +14,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
@@ -31,11 +30,18 @@ type orderedWriteTransport struct {
 func (s orderedWriteTransport) Call(ctx context.Context, method string, args ...any) rpc.Response {
 	return s.call(ctx, method, args...)
 }
+func (s orderedWriteTransport) CallBounded(ctx context.Context, _ int64, method string, args ...any) rpc.Response {
+	return s.call(ctx, method, args...)
+}
 func (orderedWriteTransport) ChainID(context.Context) (*big.Int, error) { return big.NewInt(1), nil }
-func (orderedWriteTransport) Close()                                    {}
+func (s orderedWriteTransport) ChainIDBounded(ctx context.Context, _ int64) (*big.Int, error) {
+	return s.ChainID(ctx)
+}
+func (orderedWriteTransport) Close() {}
 func (s orderedWriteTransport) DialContext(context.Context, string) (transport.Transport, error) {
 	return s, nil
 }
+func (orderedWriteTransport) SupportsBoundedReads() bool { return true }
 
 func orderedWriteResponse(raw json.RawMessage) rpc.Response {
 	return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: raw}}
@@ -296,7 +302,7 @@ func TestSyncWriteVirtualReceiptDeadline(t *testing.T) {
 				var callErr error
 				go func() {
 					defer close(done)
-					var receipt *ethapi.Receipt
+					var receipt json.RawMessage
 					var write *rpc.WriteDecision
 					receipt, write, wait, callErr = engine.BroadcastAndWait(ctx, raw, tc.timeout)
 					if receipt != nil || write == nil || write.Status != rpc.WriteAccepted {

@@ -1,5 +1,7 @@
 # 包内内存优化实施与审计记录
 
+> 历史阶段记录：本文记录 2026-12-09 包内内存优化阶段的实施与审计结果；现行并发车道与内存治理实现见 [client-memory-budget.md](client-memory-budget.md)。
+
 日期：2026-12-09。历史源码基线为 49f0dc5a，初次标准基线为 ed0af5b9，精确 header 绑定审计补充提交为 026dfa15；最终大样本对照使用 026dfa15。规则合同见 [admission-standards.md](admission-standards.md)。本文件记录落地范围与边界，不把临时计划中的全部目标当成已经完成。
 
 最新状态：本次任务已于 2026-12-09 按用户要求暂时结束；Step 2T 后续切片已完成，Step 4 出口未实施。提交索引、最新验证限制与恢复入口统一见 [阶段推进记录](in-package-memory-stage2t-2026-12-09.md)。

@@ -60,30 +60,10 @@ func NewReferenceService(stage *ReferenceStage, rule adjudication.Corroboration)
 	return &ReferenceService{stage: stage, rule: rule}
 }
 
-// Reference establishes the highest currently supported common latest reference.
-// Other moving levels use ReferenceForTag and retain their requested tag.
-// Freshness is per call, with the pool's current voting membership frozen.
-func (s *ReferenceService) Reference(ctx context.Context) (rpc.ReferenceEvidence, error) {
-	return s.establish(ctx, rpc.ReferenceLatest, adjudication.ReferencePurposeStandaloneAnchor)
-}
-
-// ReferenceForTag establishes the reference for exactly the requested tag.
-// Safe always uses strict safe establishment. The stage records requested
-// intent in the evidence; that tag is not independent proof of the chain level.
-func (s *ReferenceService) ReferenceForTag(ctx context.Context, tag string) (rpc.ReferenceEvidence, error) {
-	if tag == "" || tag == string(rpc.ReferenceLatest) {
-		return s.Reference(ctx)
-	}
-	return s.establish(ctx, rpc.ReferenceKindForTag(tag), adjudication.ReferencePurposeStandaloneAnchor)
-}
-
-// ReferenceForTagBounded uses the standalone anchor guarantee with the root's
-// already-reserved ceilings. Authorization precedes a new invocation and its
-// basis. Zero limits retain the ordinary service's tag compatibility.
-func (s *ReferenceService) ReferenceForTagBounded(ctx context.Context, tag string, limits read.ReceiveLimits) (rpc.ReferenceEvidence, error) {
-	if limits == (read.ReceiveLimits{}) {
-		return s.ReferenceForTag(ctx, tag)
-	}
+// Establish establishes the standalone reference for the requested tag using
+// the root's already-reserved receive ceilings. An empty tag defaults to
+// "latest". Authorization precedes a new invocation and its basis.
+func (s *ReferenceService) Establish(ctx context.Context, tag string, limits read.ReceiveLimits) (rpc.ReferenceEvidence, error) {
 	stage, err := s.stage.boundedStage(ctx, limits)
 	if err != nil {
 		return rpc.ReferenceEvidence{}, err
@@ -105,15 +85,6 @@ func (s *ReferenceService) ReferenceForTagBounded(ctx context.Context, tag strin
 	}
 	invocation := facadeInvocation(ctx, stage.memberRefs(), s.rule)
 	evidence, err := stage.establish(ctx, invocation, rpc.ReferenceRequest{Kind: kind}, adjudication.ReferencePurposeStandaloneAnchor)
-	return referenceServiceResult(evidence, err)
-}
-
-// establish runs the shared stage on a fresh invocation with the current
-// members and this service's fixed rule. The stage returns its evidence
-// beside the error, preserving partial evidence from failed rounds.
-func (s *ReferenceService) establish(ctx context.Context, kind rpc.ReferenceKind, purpose adjudication.ReferencePurpose) (rpc.ReferenceEvidence, error) {
-	refs := s.stage.memberRefs()
-	evidence, err := s.stage.establish(ctx, facadeInvocation(ctx, refs, s.rule), rpc.ReferenceRequest{Kind: kind}, purpose)
 	return referenceServiceResult(evidence, err)
 }
 

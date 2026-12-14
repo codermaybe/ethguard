@@ -37,6 +37,14 @@ type mcServerConfig struct {
 	HeadersByNumber map[string]json.RawMessage
 	BlocksByHash    map[string]json.RawMessage
 	BlocksByNumber  map[string]json.RawMessage
+	SourceBlocks    []json.RawMessage
+	HeadEvents      []json.RawMessage
+}
+
+type mcWireRequest struct {
+	ID     json.RawMessage   `json:"id"`
+	Method string            `json:"method"`
+	Params []json.RawMessage `json:"params"`
 }
 
 type mcServer struct {
@@ -140,22 +148,10 @@ func TestMemoryBenchServer(t *testing.T) {
 	}
 	var mu sync.Mutex
 	counts := make(map[string]uint64)
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/__memorybench_stats" {
-			mu.Lock()
-			defer mu.Unlock()
-			_ = json.NewEncoder(w).Encode(counts)
-			return
-		}
-		var req struct {
-			ID     json.RawMessage   `json:"id"`
-			Method string            `json:"method"`
-			Params []json.RawMessage `json:"params"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, err.Error(), 400)
-			return
-		}
+	if len(cfg.SourceBlocks) != 0 && len(cfg.SourceBlocks) != n {
+		t.Fatal("source block fixture count must equal endpoint count")
+	}
+	reply := func(req mcWireRequest, source int) json.RawMessage {
 		mu.Lock()
 		counts[req.Method]++
 		mu.Unlock()
@@ -178,11 +174,29 @@ func TestMemoryBenchServer(t *testing.T) {
 			} else {
 				if full {
 					raw = cfg.BlocksByHash[key]
+					if raw != nil && len(cfg.SourceBlocks) != 0 {
+						raw = cfg.SourceBlocks[source]
+					}
 				} else {
 					raw = cfg.HeadersByHash[key]
 				}
 			}
 		}
+		return raw
+	}
+	handler := func(w http.ResponseWriter, r *http.Request, source int) {
+		if r.URL.Path == "/__memorybench_stats" {
+			mu.Lock()
+			defer mu.Unlock()
+			_ = json.NewEncoder(w).Encode(counts)
+			return
+		}
+		var req mcWireRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		raw := reply(req, source)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":`))
 		_, _ = w.Write(req.ID)
@@ -193,10 +207,14 @@ func TestMemoryBenchServer(t *testing.T) {
 		_, _ = w.Write([]byte(`,"result":`))
 		_, _ = w.Write(raw)
 		_, _ = w.Write([]byte(`}`))
-	})
+	}
 	endpoints := make([]string, n)
 	for i := range n {
-		srv := httptest.NewServer(handler)
+		var serve http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler(w, r, i) })
+		if len(cfg.HeadEvents) != 0 {
+			serve = mcWSHandler(t, serve, cfg.HeadEvents, func(req mcWireRequest) json.RawMessage { return reply(req, i) })
+		}
+		srv := httptest.NewServer(serve)
 		defer srv.Close()
 		endpoints[i] = srv.URL
 	}

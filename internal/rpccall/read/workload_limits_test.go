@@ -94,7 +94,7 @@ func TestWorkloadLimitsDependenciesShareOneMemberCounter(t *testing.T) {
 		}
 		return adjudication.NewCanonicalResult(raw.Raw(), nil)
 	}
-	plan := &adjudication.ReadPlan{Method: "m", Workload: adjudication.WorkloadHeavy, RequestFacts: func(rpc.Request) (adjudication.WorkloadFacts, error) { return adjudication.WorkloadFacts{}, nil }, Canonical: &adjudication.CanonicalRead{Process: process, Resolver: adjudication.CanonicalStrict("fixture")}, Read: func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, call rpc.AdmissionCaller) (json.RawMessage, error) {
+	plan := &adjudication.ReadPlan{Method: "m", Workload: adjudication.WorkloadHeavy, RequestFacts: func(rpc.Request) (adjudication.WorkloadFacts, error) { return adjudication.WorkloadFacts{}, nil }, Engine: adjudication.NewCanonicalEngine(process, "fixture"), Read: func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, call rpc.AdmissionCaller) (json.RawMessage, error) {
 		return call(ctx, "custom-read", nil)
 	}, Bind: func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, _ jsonsafe.Value, call rpc.AdmissionCaller) error {
 		_, err := call(ctx, "bind-must-not-send", nil)
@@ -102,7 +102,7 @@ func TestWorkloadLimitsDependenciesShareOneMemberCounter(t *testing.T) {
 	}}
 	limits := declaredReadLimits()
 	limits.Request.MaxDependencies = 2
-	state := &invocationState{ctx: t.Context(), plan: plan, snap: snap, invocation: beginInvocation(snap, p.VotingMembers(), nil, false), processorRoute: process, canonicalResolver: plan.Canonical.Resolver, preparedMethod: "m", reference: &rpc.ReferenceEvidence{}, limits: limits}
+	state := &invocationState{ctx: t.Context(), plan: plan, engine: plan.Engine, snap: snap, invocation: beginInvocation(snap, p.VotingMembers(), nil, false), preparedMethod: "m", reference: &rpc.ReferenceEvidence{}, limits: limits}
 	a := New(p, snap)
 	a.collectPhase(state, p.VotingMembers())
 	a.admitPhase(state)

@@ -8,26 +8,27 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
 )
 
 // Mandatory source judgments feed public faults, events and health. Median
 // records judgments while selecting the lower delivered decimal quantity.
-func medianQuantityPlan() adjudication.ReadPlan {
-	return adjudication.ReadPlan{Method: "m", Resolver: adjudication.Median(func(v json.RawMessage) (string, error) {
+func medianQuantityPolicy() adjudication.ReadEngine {
+	return adjudicationfixture.Median(func(v json.RawMessage) (string, error) {
 		var s string
 		if err := json.Unmarshal(v, &s); err != nil {
 			return "", err
 		}
 		return s, nil
-	})}
+	})
 }
 
 // A median outcome attributes each failed source once across all projections.
 func TestMedianOutcomeSharesSourceJudgments(t *testing.T) {
 	rec := &captureRecorder{}
-	agg, _ := faultAggregator(t, medianQuantityPlan().Resolver, false, func(i int, node *rpctest.Node) {
+	agg, _ := faultAggregator(t, medianQuantityPolicy(), false, func(i int, node *rpctest.Node) {
 		if i == 0 {
 			node.Return("m", "5")
 			return
@@ -35,7 +36,7 @@ func TestMedianOutcomeSharesSourceJudgments(t *testing.T) {
 		node.FailHTTP("m", 503)
 	}, WithRecorder(rec))
 
-	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})
+	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
 	if err != nil || decision.Status != rpc.Selected {
 		t.Fatalf("median read = %+v, %v, want a selected decision", decision.Status, err)
 	}
@@ -95,7 +96,7 @@ func TestCollectionTimeoutExitClassifiesFromItsOwnRecords(t *testing.T) {
 		})
 	}, WithRecorder(rec), WithCollectTimeout(50*time.Millisecond))
 
-	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})
+	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err = %v, want the fan-out deadline", err)
 	}
@@ -144,7 +145,7 @@ func TestVotingCollectionTimeoutKeepsRoundFaultAndSourceHealth(t *testing.T) {
 			return nil, call.Context.Err()
 		})
 	}
-	decision, err := agg.Aggregate(t.Context(), rpc.Request{Method: "m"})
+	decision, err := agg.Aggregate(t.Context(), rpc.Request{Method: "m"}, TestReceiveLimits())
 	if !errors.Is(err, context.DeadlineExceeded) || len(decision.CollectionFaults) != 1 || !errors.Is(decision.CollectionFaults[0], context.DeadlineExceeded) || len(decision.SourceFaults) != len(nodes) {
 		t.Fatalf("voting timeout = %+v, %v", decision, err)
 	}

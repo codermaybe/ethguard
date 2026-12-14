@@ -1,11 +1,13 @@
 package methods
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
 	"github.com/codermaybe/ethguard/internal/ethobject/receipt"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -32,18 +34,17 @@ func BenchmarkStrictResolveReceipt(b *testing.B) {
 	}
 	wirings := []struct {
 		name string
-		opt  adjudication.StrictOption
+		opt  adjudicationfixture.StrictOption
 	}{
-		{"narrow-key", adjudication.WithCanonicalObject(encode)},
-		{"canonical-bytes", adjudication.WithCanonicalValue(encode)},
+		{"canonical-bytes", adjudicationfixture.WithCanonicalValue(encode)},
 	}
 	for _, wiring := range wirings {
 		b.Run(wiring.name, func(b *testing.B) {
-			policy := adjudication.Strict(normalize, wiring.opt, adjudication.WithQuorum(2)).(adjudication.CorroboratingResolver)
+			policy := adjudicationfixture.Strict(normalize, wiring.opt, adjudicationfixture.WithQuorum(2))
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				decision, err := policy.ResolveCorroborated(adjudication.Corroboration{Floor: 2}, observations)
+				decision, err := adjudication.ResolveObservations(context.Background(), policy, &adjudication.Corroboration{Floor: 2}, false, rpc.Request{}, observations)
 				if err != nil || decision.Decision.Status != rpc.Corroborated {
 					b.Fatalf("decision = %+v err %v", decision, err)
 				}

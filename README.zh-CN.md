@@ -113,12 +113,12 @@ for {
 status := client.Status()
 fmt.Printf("sources: %+v\n", status.Sources)
 fmt.Printf("subscriptions: %+v\n", status.Subscriptions)
-fmt.Printf("memory reservations: %+v\n", status.Memory)
+fmt.Printf("memory status: %+v\n", status.Memory)
 ```
 
 `Status()` 只读内存，包含来源健康、订阅进度、待交付数量及独立的 Core/Adapter 终止原因。没有匹配日志时，订阅仍可能正常推进。参见[诊断说明](docs/design/developer-experience.md#status-and-diagnostic-interpretation)。
 
-`Config.MaxMemoryBytes` 默认为零，记录名义内存预留并保持普通调用行为；正数字节数启用工作集准入，低于配置最低容量时 `Open` 报错。`Status().Memory` 提供预留量、峰值、等待及拒绝计数。这些估计不代表实测堆占用或 RSS 上限，参见[内存合同](docs/design/client-memory-budget.md)。
+`Config.MaxMemoryBytes` 默认为零，使用默认静态并发车道与订阅上限（`LaneLight=64`、`LaneHeavy=8`、`LaneSync=32`、`LaneReceiptPoll=8`、`LaneSubFetch=4`、`maxSubs=16`）。设为正值时按 `maxMemoryBytes / 32MiB`（下限 1，上限 8）缩放 `LaneHeavy`，按 `maxMemoryBytes / 16MiB`（下限 1，上限 16）缩放 `maxSubs`；`Open` 接受任意正值，不会因数值较小而报错。`Status().Memory`（`MemorySnapshot`）实时报告 `LimitBytes`、`InFlightLight`、`InFlightHeavy`、`WaitingCalls`、`ActiveSyncWrites`、`ActiveSubscriptions`、`SubscriptionBytes` 和 `RejectedCalls`。这些字段反映运行时并发槽位与订阅追踪字节数，不代表实测 Go 堆占用或 RSS 上限，参见[内存与并发治理设计](docs/design/client-memory-budget.md)。
 
 ### 查看单次证据
 

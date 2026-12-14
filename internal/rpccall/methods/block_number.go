@@ -19,15 +19,11 @@ func blockNumberSpec() MethodSpec {
 		Method:    MethodBlockNumber,
 		Workload:  adjudication.WorkloadSmall,
 		Reference: ReferenceSpec{ImplicitTag: "latest"},
-		KeySource: adjudication.RuleKeyCanonicalBytes,
+
 		ProjectReference: func(ref rpc.ReferenceEvidence) (json.RawMessage, error) {
 			return json.Marshal(fmt.Sprintf("0x%x", ref.Height))
-		},
-		Resolver:       ResolverStrict,
-		ProcessChecked: standardQuantityProcessing(MethodBlockNumber),
-		Normalize:      standardQuantityResult(MethodBlockNumber),
-		Encode:         standardQuantityEncoding(MethodBlockNumber),
-		CompareKind:    adjudication.RuleCompareQuantity,
+		}, Engine: adjudication.NewCheckedStrictEngine(standardQuantityProcessing(MethodBlockNumber), adjudication.
+			RuleCompareQuantity), Normalize: standardQuantityResult(MethodBlockNumber),
 	}
 }
 

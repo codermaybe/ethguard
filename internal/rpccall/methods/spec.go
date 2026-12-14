@@ -10,16 +10,6 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// ResolverKind names the resolution algorithm compiled for a method.
-type ResolverKind string
-
-const (
-	ResolverStrict     ResolverKind = "strict"
-	ResolverMedian     ResolverKind = "median"
-	ResolverLocal      ResolverKind = "local"
-	ResolverCallRevert ResolverKind = "call-revert"
-)
-
 // PendingMode declares a method's pending handling at one position.
 type PendingMode = adjudication.PendingMode
 
@@ -62,38 +52,21 @@ type MethodSpec struct {
 	Read             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, rpc.AdmissionCaller) (json.RawMessage, error)
 	Bind             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, jsonsafe.Value, rpc.AdmissionCaller) error
 
-	Resolver ResolverKind
+	// Engine owns parsing, evaluation, and resolution. Its rule is the sole
+	// declaration of comparison and delivery semantics.
+	Engine adjudication.ReadEngine
 
-	// Normalize is the standalone comparison-key function. Canonical execution
-	// exposes it for diagnostics without invoking it. Encode, when set, is the
-	// canonical value encoder. KeySource is the frozen three-state
-	// declaration (rpc.RuleKeyCanonicalBytes | rpc.RuleKeyNormalizer | ""):
-	// canonical-bytes pairs with WithCanonicalValue, normalizer-with-encoder
-	// pairs with WithCanonicalObject, and an empty declaration has no
-	// encoder (raw results, local and median sampling).
+	// Normalize is an optional offline comparison-key diagnostic. Execution
+	// never invokes it or derives an engine from it.
 	Normalize func(json.RawMessage) (string, error)
-	Encode    func(json.RawMessage) (json.RawMessage, error)
-	KeySource string
-
-	CompareKind string
 
 	Reference ReferenceSpec
 	Pending   PendingSpec
 
-	// Prepare runs before reference establishment. Canonical processing owns
-	// collected response admission and same-source dependency checks.
-	Prepare        func(context.Context, rpc.Request) (rpc.Request, error)
-	PrepareBounded func(context.Context, rpc.Request, adjudication.RequestLimits) (rpc.Request, error)
-
-	// ProcessCanonical selects the processed-only execution contract. It
-	// requires Strict and canonical-bytes, excludes raw Encode, preserves
-	// the pending declaration, and leaves Normalize independently available.
-	ProcessCanonical adjudication.CanonicalProcessor
-
-	// ProcessChecked interprets an admitted response once, producing both its
-	// standalone comparison key and the optional canonical delivery value.
-	// Normalize and Encode remain independent raw-input offline capabilities.
-	ProcessChecked adjudication.CheckedProcessor
+	// Request validation and optional single-slot preparation run before
+	// reference establishment.
+	ValidateRequest func(context.Context, adjudication.RequestView) error
+	PrepareParam    *adjudication.RequestParamPreparation
 }
 
 // SpecFor returns the registered spec for one method name. It is the lookup

@@ -14,13 +14,8 @@ const MethodMaxPriorityFeePerGas = "eth_maxPriorityFeePerGas"
 // applies to this method.
 func maxPriorityFeePerGasSpec() MethodSpec {
 	return MethodSpec{
-		Method:         MethodMaxPriorityFeePerGas,
-		Workload:       adjudication.WorkloadSmall,
-		Resolver:       ResolverMedian,
-		ProcessChecked: standardQuantityProcessing(MethodMaxPriorityFeePerGas),
-		Normalize:      standardQuantityResult(MethodMaxPriorityFeePerGas),
-		Encode:         standardQuantityEncoding(MethodMaxPriorityFeePerGas),
-		CompareKind:    adjudication.RuleCompareQuantity,
+		Method:   MethodMaxPriorityFeePerGas,
+		Workload: adjudication.WorkloadSmall, Engine: adjudication.NewCheckedMedianEngine(standardQuantityProcessing(MethodMaxPriorityFeePerGas)), Normalize: standardQuantityResult(MethodMaxPriorityFeePerGas),
 	}
 }
 

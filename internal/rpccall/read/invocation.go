@@ -82,18 +82,9 @@ type invocationState struct {
 	// this fact instead of re-deriving it from the parameters.
 	freshness pool.TipFreshnessScope
 
-	// processorRoute is the invocation's frozen processing route: non-nil
-	// when this round resolves through the plan's canonical processor. The
-	// contract is validated before network work and frozen in prepare. Every later phase (admission, resolution, faults, events,
-	// health) consults this value instead of re-deriving it.
-	processorRoute adjudication.CanonicalProcessor
-	// canonicalResolver is the processed-only resolver validated with the plan.
-	canonicalResolver adjudication.CanonicalOutcomeResolver
-	// callResolver consumes eth_call method facts saved in the same member slots.
-	callResolver adjudication.ProcessedCallResolver
-	// checkedResolver consumes method keys and values prepared once per source.
-	checkedResolver adjudication.CheckedResolver
-	// internalFault records an internal contract failure of the canonical
+	// engine is the invocation's unified parsing, evaluation, and adjudication
+	// contract, validated before network work and frozen in prepare.
+	engine adjudication.ReadEngine
 	// seam (rpc.ErrInvalidCanonicalResult class). It terminates the round's
 	// success regardless of quorum, stays out of the per-source fault tables,
 	// and never blames a provider.
@@ -107,15 +98,6 @@ type invocationState struct {
 	// coreResolved freezes the main adjudication success before a later
 	// typed guarantee gate can add an error to an otherwise formed result.
 	coreResolved bool
-}
-
-// resolverPolicy is the policy whose validity contract classifies answers
-// and attempts on the raw contract, including the RPC-error-body opt-in.
-func (state *invocationState) resolverPolicy() adjudication.Resolver {
-	if state.plan == nil {
-		return nil
-	}
-	return state.plan.Resolver
 }
 
 // requiresAgreement uses the same execution capability that selects fixed-basis
@@ -138,42 +120,10 @@ func (state *invocationState) forwarded() bool {
 	return state.snap.Mode == rpc.CorroborationForwarded
 }
 
-// resolve runs the plan's declared resolution semantics. The canonical route
-// resolves through its processed-only resolver; the raw route reads the
-// invocation's frozen pending fact instead of the prepared parameters. The outcome is the resolution's
-// one production fact: mandatory per-source verdicts travel with it;
-// every input has a judgment, including unassessed inputs on early exits.
+// resolve runs the plan's declared resolution semantics through the frozen
+// ReadEngine. Every input has a judgment, including unassessed inputs on early exits.
 func (state *invocationState) resolve() (adjudication.Outcome, error) {
-	if state.processorRoute != nil {
-		observations, err := state.canonicalObservations()
-		if err != nil {
-			return adjudication.UnassessedSources(state.sourceFacts()), err
-		}
-		if state.pendingLocal {
-			return state.plan.Canonical.ResolvePending(observations)
-		}
-		return state.canonicalResolver.ResolveCanonicalCorroborated(state.snap, observations)
-	}
-	if state.callResolver != nil {
-		if state.forwarded() {
-			return adjudication.ResolveForwardedCall(state.callObservations())
-		}
-		if state.pendingLocal {
-			return adjudication.ResolvePendingCall(state.callObservations())
-		}
-		return state.callResolver.ResolveCall(state.snap, state.callObservations())
-	}
-	if state.checkedResolver != nil {
-		observations := state.checkedObservations()
-		if state.forwarded() {
-			return adjudication.ResolveForwardedChecked(state.snap, observations)
-		}
-		if state.pendingLocal {
-			return adjudication.ResolvePendingChecked(state.snap, observations)
-		}
-		return state.checkedResolver.ResolveChecked(state.snap, observations)
-	}
-	return resolvePlannedInvocation(state.plan, state.snap, state.pendingLocal, state.observations())
+	return state.engine.Resolve(&state.snap, state.pendingLocal, state.slotObservations())
 }
 
 // establishedReference returns a private copy of the evidence the
@@ -275,7 +225,7 @@ func (a *Aggregator) collectPhase(state *invocationState, members []*pool.Source
 	switch {
 	case opts.Read != nil:
 		a.collectVotingProcessed(state, members, opts)
-	case state.forwarded(), singleSourcePolicy(state.resolverPolicy()):
+	case state.forwarded(), state.engine.SingleSource():
 		// The frozen mode or the resolver's single-source declaration forwards.
 		emissions, err := a.pool.Forward(state.ctx, state.preparedMethod, state.wireParams, opts)
 		state.slots, state.collectErr = slotsFromEmissions(emissions), err
@@ -317,11 +267,6 @@ func (state *invocationState) finalizeHealth() {
 		// deferred accounting, including after the rejected body was released.
 		slot.FinalizeHealth(cause)
 	}
-}
-
-func singleSourcePolicy(policy adjudication.Resolver) bool {
-	single, ok := policy.(adjudication.SingleSourceResolver)
-	return ok && single.SingleSource()
 }
 
 // recordAdmissionFault writes one per-source stage failure to the raw
@@ -491,12 +436,7 @@ func (a *Aggregator) unknownExit(state *invocationState, started time.Time, reso
 func (state *invocationState) resolveValue() (rpc.Decision, error) {
 	outcome, resolveErr := state.resolve()
 	observations := state.sourceFacts()
-	var contractErr error
-	if state.processorRoute == nil && state.callResolver == nil && state.checkedResolver == nil {
-		contractErr = outcome.Validate(state.observations())
-	} else {
-		contractErr = outcome.ValidateSources(observations)
-	}
+	contractErr := outcome.ValidateSources(observations)
 	if contractErr == nil {
 		members := state.invocation.Basis().Members
 		if len(members) != len(observations) {

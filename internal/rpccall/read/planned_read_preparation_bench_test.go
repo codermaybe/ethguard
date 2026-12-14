@@ -93,13 +93,6 @@ func transactionPreparationAggregator(b *testing.B, p *pool.Pool, counts *prepar
 		b.Fatal("eth_getTransactionByHash is not registered")
 	}
 
-	if spec.Encode != nil {
-		original := spec.Encode
-		spec.Encode = func(value json.RawMessage) (json.RawMessage, error) {
-			counts.encode.Add(1)
-			return original(value)
-		}
-	}
 	if spec.Normalize != nil {
 		original := spec.Normalize
 		spec.Normalize = func(value json.RawMessage) (string, error) {
@@ -107,13 +100,7 @@ func transactionPreparationAggregator(b *testing.B, p *pool.Pool, counts *prepar
 			return original(value)
 		}
 	}
-	if spec.ProcessCanonical != nil {
-		original := spec.ProcessCanonical
-		spec.ProcessCanonical = func(ctx context.Context, req rpc.Request, value jsonsafe.Value, caller rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
-			counts.process.Add(1)
-			return original(ctx, req, value, caller)
-		}
-	}
+	spec.Engine = preparationEngine{ReadEngine: spec.Engine, counts: counts}
 	plan, err := methods.CompilePlan(spec)
 	if err != nil {
 		b.Fatalf("instrumented transaction plan does not compile: %v", err)
@@ -123,6 +110,20 @@ func transactionPreparationAggregator(b *testing.B, p *pool.Pool, counts *prepar
 		b.Fatal(err)
 	}
 	return New(p, shared, WithPlans(map[string]adjudication.ReadPlan{methods.MethodGetTransactionByHash: plan}))
+}
+
+type preparationEngine struct {
+	adjudication.ReadEngine
+	counts *preparationCounters
+}
+
+func (e preparationEngine) Process(ctx context.Context, req rpc.Request, obs rpc.Observation, view jsonsafe.Value, caller rpc.AdmissionCaller) adjudication.SlotObservation {
+	e.counts.process.Add(1)
+	return e.ReadEngine.Process(ctx, req, obs, view, caller)
+}
+
+func (e preparationEngine) Intern(table *adjudication.CandidateTable, source rpc.SourceSummary, slot adjudication.ProcessedSlot) (adjudication.ProcessedSlot, error) {
+	return e.ReadEngine.(adjudication.SlotInterner).Intern(table, source, slot)
 }
 
 // upstreamRequestsBefore snapshots the fleet's request count so the loop can
@@ -150,7 +151,7 @@ func BenchmarkPlannedReadPreparation(b *testing.B) {
 		counts := &preparationCounters{}
 		agg := probePreparationAggregator(b, p)
 		request := rpc.Request{Method: probeMethod, Params: []any{countedMarshaler{counts: counts}, "latest"}}
-		decision, err := agg.Aggregate(context.Background(), request)
+		decision, err := agg.Aggregate(context.Background(), request, TestReceiveLimits())
 		if err != nil || decision.Status != rpc.Corroborated || decision.Prepared == nil {
 			b.Fatalf("warm-up = %v, %v", decision.Status, err)
 		}
@@ -158,7 +159,7 @@ func BenchmarkPlannedReadPreparation(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for range b.N {
-			decision, aggErr := agg.Aggregate(context.Background(), request)
+			decision, aggErr := agg.Aggregate(context.Background(), request, TestReceiveLimits())
 			if aggErr != nil || decision.Status != rpc.Corroborated {
 				b.Fatalf("aggregate = %v, %v", decision.Status, aggErr)
 			}
@@ -177,7 +178,7 @@ func BenchmarkPlannedReadPreparation(b *testing.B) {
 			node.ReturnRaw(methods.MethodGetTransactionByHash, raw)
 		}
 		request := rpc.Request{Method: methods.MethodGetTransactionByHash, Params: []any{hash}}
-		decision, err := agg.Aggregate(context.Background(), request)
+		decision, err := agg.Aggregate(context.Background(), request, TestReceiveLimits())
 		if err != nil || decision.Status != rpc.Corroborated || decision.Prepared == nil {
 			b.Fatalf("warm-up = %v, %v", decision.Status, err)
 		}
@@ -185,7 +186,7 @@ func BenchmarkPlannedReadPreparation(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for range b.N {
-			decision, aggErr := agg.Aggregate(context.Background(), request)
+			decision, aggErr := agg.Aggregate(context.Background(), request, TestReceiveLimits())
 			if aggErr != nil || decision.Status != rpc.Corroborated {
 				b.Fatalf("aggregate = %v, %v", decision.Status, aggErr)
 			}

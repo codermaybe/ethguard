@@ -21,16 +21,12 @@ const MethodGetTransactionReceipt = "eth_getTransactionReceipt"
 // method.
 func getTransactionReceiptSpec() MethodSpec {
 	return MethodSpec{
-		Method:           MethodGetTransactionReceipt,
-		Workload:         adjudication.WorkloadDynamic,
-		RequestFacts:     receiptRequestFacts,
-		Resolver:         ResolverStrict,
-		Normalize:        normalizeReceiptObject,
-		KeySource:        adjudication.RuleKeyCanonicalBytes,
-		CompareKind:      adjudication.RuleCompareMethodSpecific,
-		ProcessCanonical: processReceipt,
-		Reference:        ReferenceSpec{ImplicitTag: "latest"},
-		Bind:             bindInclusion,
+		Method:       MethodGetTransactionReceipt,
+		Workload:     adjudication.WorkloadDynamic,
+		RequestFacts: receiptRequestFacts, Engine: adjudication.NewCanonicalEngine(processReceipt, adjudication.RuleCompareMethodSpecific), Normalize: normalizeReceiptObject,
+
+		Reference: ReferenceSpec{ImplicitTag: "latest"},
+		Bind:      bindInclusion,
 	}
 }
 

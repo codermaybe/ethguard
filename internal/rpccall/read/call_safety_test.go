@@ -22,24 +22,21 @@ import (
 // Saved evaluation releases the other HTTP responses after the first member
 // has been admitted or rejected, including failures before method processing.
 // Rejection evidence is therefore observed before a possible early majority.
-type callSafetyResolver struct {
-	adjudication.Resolver
-	adjudication.ProcessedCallResolver
-	adjudication.CorroboratingResolver
-	adjudication.RPCErrorResolver
+type callSafetyEngine struct {
+	adjudication.ReadEngine
 	first string
 	ready chan struct{}
 	once  sync.Once
 }
 
-func (r *callSafetyResolver) EvaluateCall(c adjudication.Corroboration, items []adjudication.CallObservation) (rpc.Decision, error) {
+func (r *callSafetyEngine) Evaluate(c *adjudication.Corroboration, items []adjudication.SlotObservation) (rpc.Decision, error) {
 	for _, item := range items {
 		if item.Source.Source.ID == r.first && item.Source.Answer.Interpretation.State != rpc.InterpretationUnassessed {
 			r.once.Do(func() { close(r.ready) })
 			break
 		}
 	}
-	return r.ProcessedCallResolver.EvaluateCall(c, items)
+	return r.ReadEngine.Evaluate(c, items)
 }
 
 func callSafetyAggregate(t *testing.T, handlers [3]rpctest.Handler) (rpc.Decision, rpc.SourceRef, error) {
@@ -67,13 +64,11 @@ func callSafetyAggregate(t *testing.T, handlers [3]rpctest.Handler) (rpc.Decisio
 	p := fixedPoolWith(t, 0, []pool.PoolOption{pool.WithDialer(nativehttp.NewDialer())}, members...)
 	voters := p.VotingMembers()
 	first := voters[0].Ref()
-	resolver := &callSafetyResolver{
-		Resolver: plan.Resolver, ProcessedCallResolver: plan.Resolver.(adjudication.ProcessedCallResolver),
-		CorroboratingResolver: plan.Resolver.(adjudication.CorroboratingResolver),
-		RPCErrorResolver:      plan.Resolver.(adjudication.RPCErrorResolver),
-		first:                 first.ID, ready: make(chan struct{}),
+	resolver := &callSafetyEngine{
+		ReadEngine: plan.Engine,
+		first:      first.ID, ready: make(chan struct{}),
 	}
-	plan.Resolver = resolver
+	plan.Engine = resolver
 	for i, voter := range voters {
 		handler := handlers[i]
 		if handler == nil {
@@ -95,8 +90,7 @@ func callSafetyAggregate(t *testing.T, handlers [3]rpctest.Handler) (rpc.Decisio
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := New(p, shared, WithPlans(map[string]adjudication.ReadPlan{methods.MethodCall: plan})).Aggregate(ctx,
-		rpc.Request{Method: methods.MethodCall, Params: []any{map[string]any{}, "0x10"}})
+	d, err := New(p, shared, WithPlans(map[string]adjudication.ReadPlan{methods.MethodCall: plan})).Aggregate(ctx, rpc.Request{Method: methods.MethodCall, Params: []any{map[string]any{}, "0x10"}}, TestReceiveLimits())
 	if ctx.Err() != nil {
 		t.Fatalf("call safety fixture reached deadline: %v", ctx.Err())
 	}

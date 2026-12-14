@@ -1,7 +1,6 @@
 package methods
 
 import (
-	"context"
 	"errors"
 	"testing"
 
@@ -28,21 +27,11 @@ func TestWorkloadDeclarationCoversRegisteredMethods(t *testing.T) {
 	}
 }
 
-func TestWorkloadDeclarationRejectsUnknownClassAndUnboundedPreparation(t *testing.T) {
-	for name, mutate := range map[string]func(*MethodSpec){
-		"unknown workload": func(s *MethodSpec) { s.Workload = adjudication.WorkloadClass(99) },
-		"unbounded preparation": func(s *MethodSpec) {
-			s.Prepare = func(context.Context, rpc.Request) (rpc.Request, error) { panic("validation executed preparation") }
-			s.PrepareBounded = nil
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			spec := chainIDSpec()
-			mutate(&spec)
-			if _, err := CompilePlan(spec); !errors.Is(err, rpc.ErrInvalidReadPlan) {
-				t.Fatalf("unsafe workload compiled: %v", err)
-			}
-		})
+func TestWorkloadDeclarationRejectsUnknownClass(t *testing.T) {
+	spec := chainIDSpec()
+	spec.Workload = adjudication.WorkloadClass(99)
+	if _, err := CompilePlan(spec); !errors.Is(err, rpc.ErrInvalidReadPlan) {
+		t.Fatalf("unsafe workload compiled: %v", err)
 	}
 }
 
@@ -65,16 +54,11 @@ func TestChainIDOwnsItsInputAndDependencyContract(t *testing.T) {
 	if rule.CompareKind != adjudication.RuleCompareQuantity || rule.KeySource != adjudication.RuleKeyCanonicalBytes {
 		t.Fatalf("chain identity lost canonical quantity semantics: %+v", rule)
 	}
-	for _, prepare := range []func(rpc.Request) error{
-		func(req rpc.Request) error { _, err := plan.Prepare(t.Context(), req); return err },
-		func(req rpc.Request) error { _, err := plan.PrepareBounded(t.Context(), req, limits); return err },
-	} {
-		if err := prepare(req); err != nil {
-			t.Fatal(err)
-		}
-		if err := prepare(rpc.Request{Method: MethodChainID, Params: []any{1}}); !errors.Is(err, rpc.ErrInvalidRequest) {
-			t.Fatalf("parameters accepted: %v", err)
-		}
+	if _, err := validatePlanRequest(plan, t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := validatePlanRequest(plan, t.Context(), rpc.Request{Method: MethodChainID, Params: []any{1}}); !errors.Is(err, rpc.ErrInvalidRequest) {
+		t.Fatalf("parameters accepted: %v", err)
 	}
 }
 

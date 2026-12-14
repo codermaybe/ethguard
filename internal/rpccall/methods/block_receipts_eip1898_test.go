@@ -18,7 +18,7 @@ const testReceiptsAnchorHash = "0x1111111111111111111111111111111111111111111111
 func TestBlockReceiptsMovingTagObjectAnchorsLikeTheMatrix(t *testing.T) {
 	plan := compiledPlan(t, MethodGetBlockReceipts)
 	req := rpc.Request{Method: MethodGetBlockReceipts, Params: []any{map[string]any{"blockNumber": "latest"}}}
-	prepared, err := plan.Prepare(context.Background(), req)
+	prepared, err := validatePlanRequest(plan, context.Background(), req)
 	if err != nil {
 		t.Fatalf("a moving-tag object without requireCanonical is a legal request: %v", err)
 	}
@@ -27,7 +27,7 @@ func TestBlockReceiptsMovingTagObjectAnchorsLikeTheMatrix(t *testing.T) {
 		t.Fatal("moving-tag object must declare a reference need")
 	}
 	evidence := rpc.ReferenceEvidence{Hash: testReceiptsAnchorHash, Height: 16, Status: rpc.Corroborated, Tag: "latest"}
-	prepared, pin, err := plan.PrepareWithReference(req, evidence, true, planTestBasis())
+	prepared, pin, err := prepareReferenceForTest(plan, req, evidence, true, planTestBasis())
 	if err != nil {
 		t.Fatalf("corroborated latest evidence must serve the rewrite: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestBlockReceiptsRequireCanonicalWithMovingTagRejectedLocally(t *testing.T)
 		{"blockNumber": "finalized", "requireCanonical": true},
 	} {
 		req := rpc.Request{Method: MethodGetBlockReceipts, Params: []any{obj}}
-		prepared, err := plan.Prepare(context.Background(), req)
+		prepared, err := validatePlanRequest(plan, context.Background(), req)
 		if !errors.Is(err, rpc.ErrInvalidRequest) {
 			t.Fatalf("%v: requireCanonical with a moving tag must be rejected locally, got %v, prepared=%#v", obj, err, prepared)
 		}
@@ -79,7 +79,7 @@ func TestBlockReceiptsExplicitObjectResolvesIdentityWithRequireCanonical(t *test
 		{"blockNumber": "earliest", "requireCanonical": true},
 	} {
 		req := rpc.Request{Method: MethodGetBlockReceipts, Params: []any{obj}}
-		prepared, err := plan.Prepare(context.Background(), req)
+		prepared, err := validatePlanRequest(plan, context.Background(), req)
 		if err != nil {
 			t.Fatalf("%v: explicit object must pass request validation: %v", obj, err)
 		}
@@ -88,7 +88,7 @@ func TestBlockReceiptsExplicitObjectResolvesIdentityWithRequireCanonical(t *test
 		if needed != (obj["blockNumber"] != nil) {
 			t.Fatalf("reference requirement=%v object=%v", needed, obj)
 		}
-		prepared, _, err = plan.PrepareWithReference(req, evidence, needed, planTestBasis())
+		prepared, _, err = prepareReferenceForTest(plan, req, evidence, needed, planTestBasis())
 		if err != nil {
 			t.Fatalf("%v: prepare failed: %v", obj, err)
 		}

@@ -25,7 +25,7 @@ type StatusReport struct {
 	Subscriptions []SubscriptionStatus
 }
 
-// MemoryStatus contains nominal reservation counters, not measured heap/RSS.
+// MemoryStatus reports live concurrency and subscription accounting, not measured heap/RSS.
 type MemoryStatus = runtime.MemorySnapshot
 
 // SourceStatus reuses existing health counters without retaining error chains.

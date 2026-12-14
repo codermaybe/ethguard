@@ -83,7 +83,7 @@ func BenchmarkMemoryBudgetInternedCandidates(b *testing.B) {
 					b.Fatal(err)
 				}
 			}
-			resolver := adjudication.CanonicalStrict(adjudication.RuleCompareMethodSpecific)
+			resolver := adjudication.NewCanonicalEngine(nil, adjudication.RuleCompareMethodSpecific)
 			rule := adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 3}
 			var value json.RawMessage
 			b.ReportAllocs()
@@ -91,9 +91,9 @@ func BenchmarkMemoryBudgetInternedCandidates(b *testing.B) {
 			b.ResetTimer()
 			for range b.N {
 				var table adjudication.CandidateTable
-				processed := make([]adjudication.CanonicalObservation, len(observations))
+				processed := make([]adjudication.SlotObservation, len(observations))
 				for i, observation := range observations {
-					paired, err := adjudication.NewCanonicalObservation(observation, results[i])
+					paired, err := adjudication.NewCanonicalSlot(observation, results[i])
 					if err != nil {
 						b.Fatal(err)
 					}
@@ -102,7 +102,7 @@ func BenchmarkMemoryBudgetInternedCandidates(b *testing.B) {
 						b.Fatal(err)
 					}
 				}
-				outcome, err := resolver.ResolveCanonicalCorroborated(rule, processed)
+				outcome, err := resolver.Resolve(&rule, false, processed)
 				if err != nil || outcome.Decision.Status != rpc.Corroborated || len(outcome.Decision.Support) != len(observations) {
 					b.Fatalf("resolution: %v", err)
 				}

@@ -2,6 +2,7 @@ package adjudication
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,42 +33,15 @@ func (v *ProcessedValue) value() json.RawMessage {
 	return v.raw
 }
 
-// CheckedObservation owns only saved method output and payload-free source
-// facts. A nil Result is unavailable, rejected or not yet processed; Source's
-// interpretation retains the reason. No borrowed view survives processing.
-type CheckedObservation struct {
-	Source rpc.SourceSummary
-	Result *ProcessedValue
-}
-
-type CheckedResolver interface {
-	ProcessChecked(rpc.Observation, jsonsafe.Value) CheckedObservation
-	EvaluateChecked(Corroboration, []CheckedObservation) (rpc.Decision, error)
-	ResolveChecked(Corroboration, []CheckedObservation) (Outcome, error)
-}
-
-// CheckedResolverFor selects only policies explicitly declaring this capability.
-// A legacy resolver's raw entry remains an independent safety boundary.
-func CheckedResolverFor(resolver Resolver) CheckedResolver {
-	switch f := resolver.(type) {
-	case strictFunc:
-		if f.checked != nil {
-			return f
-		}
-	case medianFunc:
-		if f.checked != nil {
-			return f
-		}
-	case localFunc:
-		if f.checked != nil {
-			return f
-		}
+func checkedSlotValue(item SlotObservation) *ProcessedValue {
+	if cs, ok := item.Value.(checkedSlot); ok {
+		return cs.result
 	}
 	return nil
 }
 
-func processChecked(item rpc.Observation, view jsonsafe.Value, process CheckedProcessor, includeProtocol bool) CheckedObservation {
-	out := CheckedObservation{Source: SourceFacts(item)}
+func processChecked(item rpc.Observation, view jsonsafe.Value, process CheckedProcessor, includeProtocol bool) SlotObservation {
+	out := SlotObservation{Source: SourceFacts(item)}
 	if err := item.Response.Validate(); err != nil && !errors.Is(err, rpc.ErrNoResponse) {
 		out.Source.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: fmt.Errorf("%w: invalid source response: %w", rpc.ErrInvalidOutcome, err)}
 		return out
@@ -93,63 +67,16 @@ func processChecked(item rpc.Observation, view jsonsafe.Value, process CheckedPr
 		value.raw = bytes.Clone(view.Raw())
 	}
 	value.evidence = bytes.Clone(item.Evidence)
-	out.Result = &value
+	out.Value = checkedSlot{result: &value}
 	out.Source.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationValidated}
 	return out
-}
-
-// processRawPolicy is the independent safety boundary for standalone Resolve.
-func processRawPolicy(item rpc.Observation, policy CheckedResolver) CheckedObservation {
-	includeProtocol := false
-	if strict, ok := policy.(strictFunc); ok {
-		includeProtocol = strict.includeRPCError
-	}
-	raw, err := item.Response.Candidate(includeProtocol)
-	if err != nil {
-		return policy.ProcessChecked(item, jsonsafe.Value{})
-	}
-	view, err := jsonsafe.Parse(raw)
-	if err != nil {
-		out := CheckedObservation{Source: SourceFacts(item)}
-		out.Source.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationRejected, Cause: fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)}
-		return out
-	}
-	return policy.ProcessChecked(item, view)
-}
-
-func rawCheckedObservations(obs []rpc.Observation, policy CheckedResolver) []CheckedObservation {
-	items := make([]CheckedObservation, len(obs))
-	for i, item := range obs {
-		items[i] = processRawPolicy(item, policy)
-	}
-	return items
-}
-
-// Local raw entry points process only the visited prefix of frozen membership.
-func rawCheckedLocal(obs []rpc.Observation, policy CheckedResolver) []CheckedObservation {
-	items := make([]CheckedObservation, len(obs))
-	stopped := false
-	for i, item := range obs {
-		items[i].Source = SourceFacts(item)
-		if stopped {
-			continue
-		}
-		items[i] = processRawPolicy(item, policy)
-		if items[i].Result != nil {
-			stopped = true
-			continue
-		}
-		_, cause := localRefusal(items[i].Source)
-		stopped = cause != nil
-	}
-	return items
 }
 
 func internalCheckedError(err error) bool {
 	return errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrInvalidOutcome)
 }
 
-func checkedSources(items []CheckedObservation) []rpc.SourceSummary {
+func slotSources(items []SlotObservation) []rpc.SourceSummary {
 	out := make([]rpc.SourceSummary, len(items))
 	for i, item := range items {
 		out[i] = item.Source
@@ -157,45 +84,64 @@ func checkedSources(items []CheckedObservation) []rpc.SourceSummary {
 	return out
 }
 
-func checkedRefusal(item CheckedObservation, includeProtocol bool) error {
+func checkedRefusal(item SlotObservation, includeProtocol bool) error {
 	cause := SourceCause(item.Source, includeProtocol)
-	if cause == nil && item.Result == nil {
+	result := checkedSlotValue(item)
+	if cause == nil && result == nil {
 		return fmt.Errorf("successful checked observation has no processed value: %w", rpc.ErrInvalidCanonicalResult)
 	}
-	if cause != nil && item.Result != nil {
+	if cause != nil && result != nil {
 		return fmt.Errorf("failed checked observation carries a processed value: %w", rpc.ErrInvalidCanonicalResult)
 	}
 	return cause
 }
 
-func (f strictFunc) ProcessChecked(item rpc.Observation, view jsonsafe.Value) CheckedObservation {
-	out := processChecked(item, view, f.checked, f.includeRPCError)
-	if out.Result != nil && f.canonicalEncoder() != nil {
-		if out.Result.Canonical == nil {
-			out.Result = nil
-			out.Source.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: fmt.Errorf("canonical-key processor omitted canonical bytes: %w", rpc.ErrInvalidCanonicalResult)}
-		} else if f.encode != nil {
-			out.Result.Key = string(out.Result.Canonical)
-		}
+func (f strictFunc) Corroborating() bool        { return true }
+func (f strictFunc) SingleSource() bool         { return false }
+func (f strictFunc) AcceptsProtocolError() bool { return f.includeRPCError }
+
+func (f strictFunc) Process(_ context.Context, _ rpc.Request, item rpc.Observation, view jsonsafe.Value, _ rpc.AdmissionCaller) SlotObservation {
+	out := requireCheckedCanonical(processChecked(item, view, f.checked, f.includeRPCError), f.canonical)
+	if res := checkedSlotValue(out); res != nil && f.canonicalKey {
+		res.Key = string(res.Canonical)
 	}
 	return out
 }
-func (f medianFunc) ProcessChecked(item rpc.Observation, view jsonsafe.Value) CheckedObservation {
-	return requireCheckedCanonical(processChecked(item, view, f.checked, false), f.encode)
-}
-func (f localFunc) ProcessChecked(item rpc.Observation, view jsonsafe.Value) CheckedObservation {
-	return requireCheckedCanonical(processChecked(item, view, f.checked, false), f.encode)
+
+func (f medianFunc) Corroborating() bool        { return false }
+func (f medianFunc) SingleSource() bool         { return false }
+func (f medianFunc) AcceptsProtocolError() bool { return false }
+
+func (f medianFunc) Process(_ context.Context, _ rpc.Request, item rpc.Observation, view jsonsafe.Value, _ rpc.AdmissionCaller) SlotObservation {
+	return requireCheckedCanonical(processChecked(item, view, f.checked, false), f.canonical)
 }
 
-func requireCheckedCanonical(out CheckedObservation, encode CanonicalEncoder) CheckedObservation {
-	if out.Result != nil && encode != nil && out.Result.Canonical == nil {
-		out.Result = nil
+func (f localFunc) Corroborating() bool        { return false }
+func (f localFunc) SingleSource() bool         { return false }
+func (f localFunc) AcceptsProtocolError() bool { return false }
+
+func (f localFunc) Process(_ context.Context, _ rpc.Request, item rpc.Observation, view jsonsafe.Value, _ rpc.AdmissionCaller) SlotObservation {
+	return requireCheckedCanonical(processChecked(item, view, f.checked, false), f.canonical)
+}
+
+// Once local normalization selects a candidate, encoding cannot select another provider.
+type localEncodingFailure struct{ error }
+
+func (e localEncodingFailure) Unwrap() error { return e.error }
+func isLocalEncodingFailure(err error) bool {
+	var failure localEncodingFailure
+	return errors.As(err, &failure)
+}
+
+func requireCheckedCanonical(out SlotObservation, canonical bool) SlotObservation {
+	if res := checkedSlotValue(out); res != nil && canonical && res.Canonical == nil {
+		out.Value = nil
 		out.Source.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: fmt.Errorf("checked processor omitted canonical bytes: %w", rpc.ErrInvalidCanonicalResult)}
 	}
 	return out
 }
 
-func rankChecked(items []CheckedObservation, material, includeProtocol bool) ([]cluster, []skippedAnswer, error) {
+func rankChecked(items []SlotObservation, material, includeProtocol bool) ([]cluster, []skippedAnswer, error) {
 	groups := make(map[string][]representativeCandidate)
 	var skipped []skippedAnswer
 	seen := make(map[string]int, len(items))
@@ -209,13 +155,13 @@ func rankChecked(items []CheckedObservation, material, includeProtocol bool) ([]
 		}
 		seen[source.ID] = i
 		if cause := checkedRefusal(item, includeProtocol); cause != nil {
-			if item.Source.Answer.Interpretation.State == rpc.InterpretationInternalFailure || internalCheckedError(cause) {
+			if item.Source.Answer.Interpretation.State == rpc.InterpretationInternalFailure || internalCheckedError(cause) && item.Source.Answer.Interpretation.State != rpc.InterpretationExcluded {
 				return nil, skipped, cause
 			}
-			skipped = append(skipped, skippedAnswer{source: source, cause: "response", err: cause})
+			skipped = append(skipped, skippedAnswer{source: source, err: cause})
 			continue
 		}
-		value := item.Result
+		value := checkedSlotValue(item)
 		candidate := representativeCandidate{source: source, canonical: value.Canonical}
 		if material {
 			candidate.value, candidate.evidence = value.value(), value.evidence
@@ -252,37 +198,54 @@ func rankChecked(items []CheckedObservation, material, includeProtocol bool) ([]
 }
 
 func (f strictFunc) finishChecked(decision rpc.Decision, err error, ranked []cluster) (rpc.Decision, error) {
-	if f.canonicalEncoder() != nil {
-		return f.finish(decision, err, ranked)
+	if f.canonical && !f.canonicalKey {
+		return commitProcessed(decision, err, ranked)
 	}
 	decision.Value = bytes.Clone(decision.Value)
 	return decision, err
 }
 
-func (f strictFunc) ResolveChecked(c Corroboration, items []CheckedObservation) (Outcome, error) {
+func (f strictFunc) Resolve(snapshot *Corroboration, pendingLocal bool, items []SlotObservation) (Outcome, error) {
+	c, direct := executionRule(snapshot, f.corroboration)
 	if c.Mode == rpc.CorroborationForwarded {
-		return ResolveForwardedChecked(c, items)
+		return resolveCheckedLocal(c, items, false, true)
 	}
-	obs := checkedSources(items)
+	if pendingLocal {
+		return resolveCheckedLocal(c, items, true, true)
+	}
+	obs := slotSources(items)
 	ranked, skipped, err := rankChecked(items, true, f.includeRPCError)
-	decision, verdicts, err := adjudicationCore(c, obs, ranked, skipped, err, f.finishChecked)
+	var decision rpc.Decision
+	var verdicts []SourceVerdict
+	if direct {
+		decision, verdicts, err = strictAgreement(obs, ranked, skipped, err, f.finishChecked)
+	} else {
+		decision, verdicts, err = adjudicationCore(c, obs, ranked, skipped, err, f.finishChecked)
+	}
 	return completeSourceOutcome(obs, decision, verdicts, err)
 }
-func (f strictFunc) EvaluateChecked(c Corroboration, items []CheckedObservation) (rpc.Decision, error) {
+
+func (f strictFunc) Evaluate(snapshot *Corroboration, items []SlotObservation) (rpc.Decision, error) {
+	c, direct := executionRule(snapshot, f.corroboration)
 	if c.Mode == rpc.CorroborationForwarded {
 		out, err := resolveCheckedLocal(c, items, false, false)
 		return out.Decision, err
 	}
-	obs := checkedSources(items)
+	obs := slotSources(items)
 	ranked, skipped, err := rankChecked(items, false, f.includeRPCError)
-	if decision, resourceErr, handled := resourceAdjudication(c, false, obs, ranked, skipped, err); handled {
+	if decision, resourceErr, handled := resourceAdjudication(c, direct, obs, ranked, err); handled {
 		return decision, resourceErr
 	}
 	if err != nil {
 		return rpc.Decision{Status: rpc.Unknown}, err
 	}
-	decision, err := c.adjudicate(len(items), ranked, nil)
-	if f.canonicalEncoder() != nil {
+	var decision rpc.Decision
+	if direct {
+		decision, _, err = strictAgreement(obs, ranked, skipped, err, func(d rpc.Decision, err error, _ []cluster) (rpc.Decision, error) { return d, err })
+	} else {
+		decision, err = c.adjudicate(len(items), ranked, nil)
+	}
+	if f.canonical && !f.canonicalKey {
 		if cause := checkCanonical(ranked[0].canonical); cause != nil {
 			decision.Status, decision.Adjudication.Reason = rpc.Unknown, rpc.ReasonInternalFailure
 			return decision, cause
@@ -291,14 +254,14 @@ func (f strictFunc) EvaluateChecked(c Corroboration, items []CheckedObservation)
 	return decision, err
 }
 
-func (f medianFunc) checkedSamples(items []CheckedObservation) ([]rpc.SourceSummary, []medianSample, []SourceVerdict, localRefusals) {
-	obs := checkedSources(items)
+func (f medianFunc) checkedSamples(items []SlotObservation) ([]rpc.SourceSummary, []medianSample, []SourceVerdict, localRefusals) {
+	obs := slotSources(items)
 	verdicts := initialSourceVerdicts(obs)
 	samples := make([]medianSample, 0, len(items))
 	var refusals localRefusals
 	for i, item := range items {
 		if cause := checkedRefusal(item, false); cause != nil {
-			if internalCheckedError(cause) {
+			if internalCheckedError(cause) && item.Source.Answer.Interpretation.State != rpc.InterpretationExcluded {
 				rejectVerdict(&verdicts[i], cause)
 				if refusals.internal == nil {
 					refusals.internal = cause
@@ -309,23 +272,31 @@ func (f medianFunc) checkedSamples(items []CheckedObservation) ([]rpc.SourceSumm
 			}
 			continue
 		}
-		n, ok := new(big.Int).SetString(item.Result.Key, 10)
+		res := checkedSlotValue(item)
+		n, ok := new(big.Int).SetString(res.Key, 10)
 		if !ok {
-			rejectVerdict(&verdicts[i], fmt.Errorf("normalize: median selection needs an integer, got %q", item.Result.Key))
+			rejectVerdict(&verdicts[i], fmt.Errorf("normalize: median selection needs an integer, got %q", res.Key))
 			continue
 		}
-		samples = append(samples, medianSample{source: item.Source.Source, value: n, raw: item.Result.value(), canonical: item.Result.Canonical, evidence: item.Result.evidence})
+		samples = append(samples, medianSample{source: item.Source.Source, value: n, raw: res.value(), canonical: res.Canonical, evidence: res.evidence})
 	}
 	return obs, samples, verdicts, refusals
 }
-func (f medianFunc) ResolveChecked(c Corroboration, items []CheckedObservation) (Outcome, error) {
+
+func (f medianFunc) Resolve(snapshot *Corroboration, pendingLocal bool, items []SlotObservation) (Outcome, error) {
+	c, _ := executionRule(snapshot, nil)
 	if c.Mode == rpc.CorroborationForwarded {
-		return ResolveForwardedChecked(c, items)
+		return resolveCheckedLocal(c, items, false, true)
+	}
+	if pendingLocal {
+		return resolveCheckedLocal(c, items, true, true)
 	}
 	obs, samples, verdicts, refusals := f.checkedSamples(items)
 	return f.resolveSamples(obs, samples, verdicts, refusals, true)
 }
-func (f medianFunc) EvaluateChecked(c Corroboration, items []CheckedObservation) (rpc.Decision, error) {
+
+func (f medianFunc) Evaluate(snapshot *Corroboration, items []SlotObservation) (rpc.Decision, error) {
+	c, _ := executionRule(snapshot, nil)
 	if c.Mode == rpc.CorroborationForwarded {
 		out, err := resolveCheckedLocal(c, items, false, false)
 		return out.Decision, err
@@ -334,43 +305,49 @@ func (f medianFunc) EvaluateChecked(c Corroboration, items []CheckedObservation)
 	out, err := f.resolveSamples(obs, samples, verdicts, refusals, false)
 	return out.Decision, err
 }
-func (f localFunc) ResolveChecked(c Corroboration, items []CheckedObservation) (Outcome, error) {
+
+func (f localFunc) Resolve(snapshot *Corroboration, pendingLocal bool, items []SlotObservation) (Outcome, error) {
+	c, _ := executionRule(snapshot, nil)
 	if c.Mode == rpc.CorroborationForwarded {
-		return ResolveForwardedChecked(c, items)
+		return resolveCheckedLocal(c, items, false, true)
+	}
+	if pendingLocal {
+		return resolveCheckedLocal(c, items, true, true)
 	}
 	return resolveCheckedLocal(c, items, false, true)
 }
-func (f localFunc) EvaluateChecked(c Corroboration, items []CheckedObservation) (rpc.Decision, error) {
+
+func (f localFunc) Evaluate(snapshot *Corroboration, items []SlotObservation) (rpc.Decision, error) {
+	c, _ := executionRule(snapshot, nil)
 	out, err := resolveCheckedLocal(c, items, false, false)
 	return out.Decision, err
 }
 
-// ResolvePendingChecked preserves ordered first-usable node-local selection.
-func ResolvePendingChecked(c Corroboration, items []CheckedObservation) (Outcome, error) {
-	return resolveCheckedLocal(c, items, true, true)
-}
-func ResolveForwardedChecked(c Corroboration, items []CheckedObservation) (Outcome, error) {
-	c.Mode = rpc.CorroborationForwarded
-	return resolveCheckedLocal(c, items, false, true)
-}
-func resolveCheckedLocal(c Corroboration, items []CheckedObservation, pending, material bool) (Outcome, error) {
-	obs := checkedSources(items)
+func resolveCheckedLocal(c Corroboration, items []SlotObservation, pending, material bool) (Outcome, error) {
+	obs := slotSources(items)
 	verdicts := initialSourceVerdicts(obs)
 	decision := rpc.Decision{Adjudication: rpc.Adjudication{Basis: len(items), Required: 1, Reason: rpc.ReasonNoCandidate}}
 	for i, item := range items {
 		if cause := checkedRefusal(item, false); cause != nil {
-			if internalCheckedError(cause) {
+			if internalCheckedError(cause) && item.Source.Answer.Interpretation.State != rpc.InterpretationExcluded {
 				rejectVerdict(&verdicts[i], cause)
 				decision.Adjudication.Reason = rpc.ReasonInternalFailure
 				return completeSourceOutcome(obs, decision, verdicts, cause)
 			}
 			unavailableSourceVerdict(&verdicts[i], item.Source)
+			if isLocalEncodingFailure(cause) {
+				if reason, _ := localRefusal(item.Source); reason != rpc.ReasonUnassessed {
+					decision.Adjudication.Reason = reason
+				}
+				return completeSourceOutcome(obs, decision, verdicts, cause)
+			}
 			if reason, err := localRefusal(item.Source); err != nil {
 				decision.Adjudication.Reason = reason
 				return completeSourceOutcome(obs, decision, verdicts, err)
 			}
 			continue
 		}
+		res := checkedSlotValue(item)
 		status := rpc.Selected
 		if !pending && c.Mode == rpc.CorroborationForwarded {
 			status = rpc.Forwarded
@@ -378,9 +355,9 @@ func resolveCheckedLocal(c Corroboration, items []CheckedObservation, pending, m
 		}
 		selectSingleSource(&decision, &verdicts[i], item.Source.Source, status)
 		if material {
-			decision.Value = bytes.Clone(item.Result.value())
+			decision.Value = bytes.Clone(res.value())
 			if pending {
-				decision.Provenance = bytes.Clone(item.Result.evidence)
+				decision.Provenance = bytes.Clone(res.evidence)
 			}
 		}
 		return completeSourceOutcome(obs, decision, verdicts, nil)

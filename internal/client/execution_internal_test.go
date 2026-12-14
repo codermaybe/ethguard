@@ -73,13 +73,13 @@ func lifecycleFleet(t *testing.T) *Client {
 	return client
 }
 
-// TestEstablishAnchorNeverTouchesCapture locks the sub-operation rule: the
-// private anchor execution delivers evidence explicitly and never binds,
+// TestRuntimeAnchorNeverTouchesCapture locks the sub-operation rule: the
+// reference execution delivers evidence explicitly and never binds,
 // consumes, or publishes on a capture owned by an outer operation.
-func TestEstablishAnchorNeverTouchesCapture(t *testing.T) {
+func TestRuntimeAnchorNeverTouchesCapture(t *testing.T) {
 	client := lifecycleFleet(t)
 	ctx, capture := WithResult(context.Background())
-	ref, err := client.establishAnchor(ctx, "")
+	ref, err := client.runtime.Anchor(ctx, "")
 	if err != nil {
 		t.Fatalf("establish: %v", err)
 	}
@@ -107,7 +107,7 @@ func TestOperationPanicPropagatesAndAbortsCapture(t *testing.T) {
 				t.Fatalf("recovered = %v", r)
 			}
 		}()
-		_, _, _ = operation(client, ctx, func(opCtx context.Context) (int, CallResult, error) {
+		_, _, _ = executeOperation(client, ctx, func(*execution) (int, CallResult, error) {
 			panic("boom")
 		})
 		t.Fatal("panicking operation returned normally")
@@ -123,7 +123,7 @@ func TestOperationPublishesBusinessFailure(t *testing.T) {
 	client := lifecycleFleet(t)
 	ctx, capture := WithResult(context.Background())
 	sentinel := errors.New("business failure")
-	value, result, err := operation(client, ctx, func(opCtx context.Context) (int, CallResult, error) {
+	value, result, err := executeOperation(client, ctx, func(*execution) (int, CallResult, error) {
 		return 0, CallResult{Decision: &rpc.Decision{Status: rpc.Unknown}}, sentinel
 	})
 	if value != 0 || err != sentinel || result.Err != sentinel { //nolint:errorlint // Operation and capture must preserve the original business error instance.
@@ -144,14 +144,14 @@ func TestOperationPublishesBusinessFailure(t *testing.T) {
 func TestOperationReuseLetsTheSecondCallRun(t *testing.T) {
 	client := lifecycleFleet(t)
 	ctx, capture := WithResult(context.Background())
-	first, _, err := operation(client, ctx, func(opCtx context.Context) (int, CallResult, error) {
+	first, _, err := executeOperation(client, ctx, func(*execution) (int, CallResult, error) {
 		return 1, CallResult{}, nil
 	})
 	if err != nil || first != 1 {
 		t.Fatalf("first call = %v, %v", first, err)
 	}
 	ran := false
-	second, _, err := operation(client, ctx, func(opCtx context.Context) (int, CallResult, error) {
+	second, _, err := executeOperation(client, ctx, func(*execution) (int, CallResult, error) {
 		ran = true
 		return 2, CallResult{}, nil
 	})
@@ -174,7 +174,7 @@ func TestOperationMaterialRules(t *testing.T) {
 		if withCapture {
 			ctx, _ = WithResult(ctx)
 		}
-		_, result, _ := operation(client, ctx, func(context.Context) (int, CallResult, error) { return 0, CallResult{}, nil })
+		_, result, _ := executeOperation(client, ctx, func(*execution) (int, CallResult, error) { return 0, CallResult{}, nil })
 		if result.SourceEvidence == nil {
 			t.Fatal("explicit source evidence collection omitted")
 		}

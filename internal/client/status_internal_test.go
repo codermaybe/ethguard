@@ -16,8 +16,8 @@ func TestStatusClassifiesSubscriptionMemoryFailures(t *testing.T) {
 	}{
 		{"local budget", sub.ErrMemoryBudget},
 		{"global budget", rpc.ErrMemoryBudget},
-		{"global admission", &sub.AdmissionFailure{Reason: sub.AdmissionResource, Cause: fmt.Errorf("entry limit: %w", rpc.ErrMemoryBudget)}},
-		{"global terminal", &sub.TerminalError{Cause: &sub.AdmissionFailure{Reason: sub.AdmissionResource, Cause: rpc.ErrMemoryBudget}}},
+		{"global wrapped", fmt.Errorf("entry limit: %w", rpc.ErrMemoryBudget)},
+		{"global terminal", &sub.TerminalError{Cause: rpc.ErrMemoryBudget}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tracker := sub.NewStatusTracker(t.Context(), nil, statusError)

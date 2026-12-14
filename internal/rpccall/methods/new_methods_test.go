@@ -1,6 +1,7 @@
 package methods
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -28,13 +29,13 @@ func TestBlockNumberReferenceAndBlobBaseFeeMedian(t *testing.T) {
 	})
 
 	t.Run("blobBaseFee median", func(t *testing.T) {
-		policy := compiledPlan(t, MethodBlobBaseFee).Resolver
+		policy := planResolver(t, MethodBlobBaseFee)
 		observations := []rpc.Observation{
 			{Attempted: true, Source: sources[0], Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x1"`)}}},
 			{Attempted: true, Source: sources[1], Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x3"`)}}},
 			{Attempted: true, Source: sources[2], Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x2"`)}}},
 		}
-		decision, err := policy.Resolve(observations)
+		decision, err := adjudication.ResolveObservations(context.Background(), policy, nil, false, rpc.Request{}, observations)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -58,7 +59,7 @@ func TestCreateAccessListPolicyAnchoringAndNormalization(t *testing.T) {
 			Params: []any{map[string]any{"to": "0x1234"}, "latest"},
 		}
 		ref := rpc.ReferenceEvidence{Hash: anchored, Status: rpc.Corroborated}
-		prepared, pin, err := plan.PrepareWithReference(req, ref, true, planTestBasis())
+		prepared, pin, err := prepareReferenceForTest(plan, req, ref, true, planTestBasis())
 		if err != nil {
 			t.Fatal(err)
 		}

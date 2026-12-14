@@ -23,7 +23,7 @@ MethodSpec／CompilePlan／ReadPlan 是运行时声明；Specs、Catalog 与 Reg
 - 当前固定 execution-apis 来源覆盖全部注册读方法，包括 net_peerCount／net_listening、两个区块交易计数方法与按区块 hash／index 查询交易。字段生命周期逐项核对有效 result schema，不保留 noSchema 豁免；标量声明 `$` 根，复杂结果声明完整嵌套路径。
 - 引用矩阵保持 16 列和每方法唯一行，Tests 只接受可由 Go AST 找到的完整 Test 名称；测试存在不等于每个 cell 已有行为断言。
 - `TestMethodRulesMatchIndex` 从代码渲染并逐字比较，默认不写文件；仅显式 ETHGUARD_UPDATE_METHOD_RULES=1 更新。TestAdmissionIndexRow 另核对 admission 声明。
-- 规则索引报告方法、reference、pending、resolver、compare、key source 和 result，不解释 eth_call 全部分支，也不新增注册维度。pending 使用 local-observation／local-reject／none。
+- 规则索引报告方法、reference、pending、裁决算法、compare、key source 和 result。表中 resolver 列是算法标签，pending 使用 local-observation／local-reject／none。
 
 ## 3. 字段生命周期与安全边界
 
@@ -53,12 +53,9 @@ MethodSpec／CompilePlan／ReadPlan 是运行时声明；Specs、Catalog 与 Reg
 - `Unknown`、`Conflict`、`Selected` 及方法允许的 `Corroborated`；
 - 固定分母下 Support、Reject、Faults、各维度 Abstain；
 - 代表源与 Value 的同源/规范编码关系；
-- Resolver、真实 Aggregator 和 typed adapter 的可观察结果。
+- ReadEngine、真实 Aggregator 和 typed adapter 的可观察结果。
 
-场景矩阵是进程内合成证据，不进入 provider capture 目录、不产生 provider
-兼容性结论。错误、admission failure 与 reference 结果必须沿生产边界构造，
-不能用 mock 绕过实际门禁。EncodeCheck、Admit、typed decode 失败不得改走
-单源值；`Selected`/`Forwarded` 只能由已有方法契约产生，不得为测试方便升格。
+场景矩阵是进程内合成证据。错误、准入失败与 reference 结果沿生产边界构造。处理、准入和 typed 投影按方法合同报告错误，`Selected`／`Forwarded` 按同一合同产生。
 
 合法异值是 dissent，不是 fault；合法 null/空结果/notfound 不等于 malformed。
 不适用的场景也保留显式行并说明契约结果，不能为所有方法强套 Corroborated。
@@ -72,7 +69,7 @@ MethodSpec／CompilePlan／ReadPlan 是运行时声明；Specs、Catalog 与 Reg
 
 ## 5. Raw／canonical 与跨模块验收
 
-只测 resolver 会漏掉前置 admission、typed 和健康／材料归属。baseline 与候选应使用相同编译计划、请求、fixture、来源身份与固定顺序，经过真实 Aggregator 或公开 Client；canonical 对照 baseline 仅清空 ProcessCanonical，保留实际 Admit 和 resolver。不用手工 CanonicalObservations 代替 coordinator。
+读取验收经过真实 Aggregator 或公开 Client，覆盖准入、typed 投影、健康和审计材料归属。对照运行使用相同的编译计划、请求、fixture、来源身份与固定顺序。
 
 比较 Status、Value、具体 Support／Reject 成员、Representative、错误类别与必要文本、SourceFaults／Faults／CollectionFaults、Provenance、Diagnostics／Extensions、原始材料及健康；忽略无业务含义的时间与并发顺序时按 source identity 对齐。不能仅比较 fault 数量或两条共享 helper 的输出，需独立预期与不可合并反例。
 
@@ -86,7 +83,7 @@ G2：只为方法声明的 reference 建立上下文，logs 使用高度范围�
 
 G3：golden 区分 wire／shape、Corroborated、Selected／local、Fault／Forwarded。median spread 是诊断；local、median 不套 Strict 成功公式。固定数值是历史回放预期，不是未来 provider 承诺。
 
-G4：回放离线；网络只发生于显式采集。G5：N 是 Aggregate 入口冻结 Basis，失败和 gate 不缩分母；expect.n 与 sources 数量一致是记录完整性，不代表每个 resolver 成功条件相同。
+G4：回放离线；网络只发生于显式采集。G5：N 是 Aggregate 入口冻结的 Basis 分母，失败和 gate 保留原分母。expect.n 与 sources 数量一致用于核对记录完整性，成功条件遵循对应引擎的裁决规则。
 
 ### 捕获目录、不可变记录与 golden
 
@@ -171,7 +168,7 @@ chain-local 或 variable 方法虚构 anchor。**
 | `reference_records` | 实际 reference 请求/响应的引用，关联来源并经过 SHA-256 校验；有确认轮次也要保留 |
 | `expected_reference` | 离线重算目标：height、hash、status、support |
 
-`reference_records` 是输入，`expected_reference` 只是断言目标，**不能直接注入 resolver**。
+回放从 `reference_records` 建立参考点，并用 `expected_reference` 断言结果。
 离线恢复逻辑请求，用捕获的 reference 响应驱动真实 anchor 路径，再比较准备后的
 业务请求与 record 的 method、params。JSON-RPC ID 是传输关联标识，不要求相同。
 

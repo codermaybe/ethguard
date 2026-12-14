@@ -15,15 +15,11 @@ const MethodEstimateGas = "eth_estimateGas"
 // method.
 func estimateGasSpec() MethodSpec {
 	return MethodSpec{
-		Method:         MethodEstimateGas,
-		Workload:       adjudication.WorkloadDynamic,
-		Resolver:       ResolverMedian,
-		ProcessChecked: standardQuantityProcessing(MethodEstimateGas),
-		Normalize:      standardQuantityResult(MethodEstimateGas),
-		Encode:         standardQuantityEncoding(MethodEstimateGas),
-		CompareKind:    adjudication.RuleCompareQuantity,
-		Reference:      ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true, DefaultTag: "latest"},
-		Pending:        PendingSpec{Mode: PendingObserve, Pos: 1},
+		Method:   MethodEstimateGas,
+		Workload: adjudication.WorkloadDynamic, Engine: adjudication.NewCheckedMedianEngine(standardQuantityProcessing(MethodEstimateGas)), Normalize: standardQuantityResult(MethodEstimateGas),
+
+		Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true, DefaultTag: "latest"},
+		Pending:   PendingSpec{Mode: PendingObserve, Pos: 1},
 	}
 }
 

@@ -6,39 +6,6 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// Resolver resolves raw observations. Standalone normalization, preparation,
-// admission, and reference requirements belong to ReadPlan. The engine owns
-// generic resolution; internal/rpccall/methods supplies method semantics and plans,
-// one file per RPC method. Resolve must cover every input with
-// method judgment and relation. Outcome.ProjectSources derives default source
-// and fault views; custom resolvers only supply non-source diagnostics in Faults.
-type Resolver interface {
-	Resolve([]rpc.Observation) (Outcome, error)
-}
-
-// CorroboratingResolver is the optional capability of a resolver whose resolution
-// is adjudicated against an invocation's fixed voting basis: the aggregator
-// supplies the corroboration mode and support floor captured before any
-// request was issued (decision 0025), overriding construction-time options.
-// Implementing it also selects the fixed-basis collection mode in the
-// aggregator: every voting member is represented in the observation set,
-// including members whose request a scheduling gate skipped.
-// ReadPlan's collection-time and final evaluations may both use this entry.
-type CorroboratingResolver interface {
-	ResolveCorroborated(c Corroboration, obs []rpc.Observation) (Outcome, error)
-}
-
-// RPCErrorResolver is an optional capability for resolvers whose value domain
-// includes JSON-RPC error bodies. Ordinary strict/local/median resolvers leave
-// protocol errors out of normalization; forwarded resolvers return them as the
-// authoritative single-source answer.
-type RPCErrorResolver interface {
-	IncludeRPCError() bool
-}
-
-// SingleSourceResolver requests ordered forwarding instead of symmetric fan-out.
-type SingleSourceResolver interface{ SingleSource() bool }
-
 // MethodRule records the method-rule index declarations. A resolver declares
 // its value semantics; ReadPlan adds reference and pending semantics.
 //
@@ -92,12 +59,6 @@ type MethodRule struct {
 	CompareKind string
 	KeySource   string
 	Result      string
-}
-
-// MethodRuleSource reports a resolver's direct declarations. It does not
-// expose another resolver or participate in normalization and resolution.
-type MethodRuleSource interface {
-	MethodRule() MethodRule
 }
 
 const (

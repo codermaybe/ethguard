@@ -27,7 +27,7 @@ func TestMalformedCandidateCannotStartReferenceDependencies(t *testing.T) {
 			_, hash := frozenAdmissionBlock(t, "valid")
 			stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: hash.Hex(), Height: 1, Status: rpc.Corroborated}}
 			agg := New(p, mustMajorityRule(t), WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{method: planFor(t, method)}))
-			decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: method, Params: []any{hash.Hex()}})
+			decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: method, Params: []any{hash.Hex()}}, TestReceiveLimits())
 			if !errors.Is(err, rpc.ErrMalformedResponse) || len(decision.Value) != 0 {
 				t.Fatalf("malformed candidate accepted: %+v err=%v", decision, err)
 			}
@@ -64,7 +64,7 @@ func TestSerialBindingCallerCancellationJoinsDependency(t *testing.T) {
 	}
 	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: hash.Hex(), Height: 1, Status: rpc.Corroborated}}
 	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{method: planFor(t, method)}))
-	decision, err := agg.Aggregate(ctx, rpc.Request{Method: method, Params: []any{hash.Hex()}})
+	decision, err := agg.Aggregate(ctx, rpc.Request{Method: method, Params: []any{hash.Hex()}}, TestReceiveLimits())
 	if err == nil || ctx.Err() == nil || len(decision.Value) != 0 || len(decision.Support) != 0 {
 		t.Fatalf("incomplete binding published a candidate: %+v err=%v ctx=%v", decision, err, ctx.Err())
 	}

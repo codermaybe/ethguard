@@ -9,6 +9,7 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -47,7 +48,7 @@ func TestAdmissionDoesNotRejectCanceledOrUnscheduledSources(t *testing.T) {
 		t.Fatal("processing ran without an available response")
 		return adjudication.CanonicalResult{}, nil
 	}
-	state := &invocationState{ctx: context.Background(), processorRoute: process, slots: slotsFromEmissions([]pool.Emission{
+	state := &invocationState{ctx: context.Background(), engine: adjudication.NewCanonicalEngine(process, "fixture"), slots: slotsFromEmissions([]pool.Emission{
 		{Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeNotStarted, Cause: context.Canceled}}},
 		{Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: context.DeadlineExceeded}}},
 	})}
@@ -62,9 +63,9 @@ func TestAdmissionDoesNotRejectCanceledOrUnscheduledSources(t *testing.T) {
 func TestCanonicalInternalFailureRetainsFactsAndReleasesBody(t *testing.T) {
 	response := rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`null`)}}
 	state := &invocationState{ctx: context.Background(), slots: slotsFromEmissions([]pool.Emission{{Attempted: true, Response: response}}),
-		processorRoute: func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+		engine: adjudication.NewCanonicalEngine(func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 			return adjudication.CanonicalResult{}, rpc.ErrInvalidCanonicalResult
-		},
+		}, "fixture"),
 	}
 	(&Aggregator{}).admitPhase(state)
 	got := state.slots[0].sourceFacts()
@@ -90,8 +91,10 @@ func TestResolutionUsesConstructionRuleAndFixedBasis(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			sources := namedSources(t, "a", "b", "c")
 			corrob := mustCorroboration(t, rpc.CorroborationMajority, tc.floor)
-			state := invocationState{snap: corrob,
-				plan:       &adjudication.ReadPlan{Resolver: adjudication.Strict(rpc.CanonicalJSON)},
+			engine := adjudicationfixture.Strict(rpc.CanonicalJSON)
+			state := invocationState{ctx: t.Context(), snap: corrob,
+				plan:       &adjudication.ReadPlan{Engine: engine},
+				engine:     engine,
 				invocation: beginInvocation(corrob, sources, nil, false)}
 			for i, source := range sources {
 				response := rpc.Response{Exchange: rpc.Exchange{Cause: errors.New("dial failed")}}
@@ -101,6 +104,7 @@ func TestResolutionUsesConstructionRuleAndFixedBasis(t *testing.T) {
 				emission := pool.Emission{Src: source, Attempted: true, Response: response}
 				state.slots = append(state.slots, memberSlot{Emission: emission})
 			}
+			(&Aggregator{}).admitPhase(&state)
 			decision, err := state.resolveValue()
 			if !errors.Is(err, tc.err) || decision.Status != tc.status || decision.Adjudication.Required != tc.required || decision.Adjudication.Basis != 3 {
 				t.Fatalf("selected resolution contract overwritten: %+v, %v", decision, err)
@@ -122,14 +126,16 @@ func TestPoolCloseAfterFreezePreservesUnattemptedMembers(t *testing.T) {
 				pool.Member{Name: "b", URL: "http://127.0.0.1:9101"},
 			)
 			members := p.VotingMembers()
-			plan := adjudication.ReadPlan{Method: "m", Resolver: adjudication.Strict(rpc.CanonicalJSON),
-				Prepare: func(_ context.Context, req rpc.Request) (rpc.Request, error) {
+			plan := adjudication.ReadPlan{Method: "m", Workload: adjudication.WorkloadSmall, Engine: adjudicationfixture.Strict(rpc.CanonicalJSON),
+				ValidateRequest: func(_ context.Context, view adjudication.RequestView) error {
+					req := view.Request()
+					_ = req
 					p.Close()
-					return req, nil
+					return nil
 				},
 			}
 			if route == "forward policy" {
-				plan.Resolver = adjudication.ForwardResolver{}
+				plan.Engine = adjudication.ForwardEngine()
 			}
 			recorder := &captureRecorder{}
 			opts := []Option{WithPlans(map[string]adjudication.ReadPlan{"m": plan}), WithRecorder(recorder)}
@@ -141,7 +147,7 @@ func TestPoolCloseAfterFreezePreservesUnattemptedMembers(t *testing.T) {
 				}
 				corrob = mustCorroboration(t, mode, floor)
 			}
-			decision, err := New(p, corrob, opts...).Aggregate(context.Background(), rpc.Request{Method: "m"})
+			decision, err := New(p, corrob, opts...).Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
 			if !errors.Is(err, pool.ErrClosed) || errors.Is(err, rpc.ErrInvalidOutcome) || decision.Status != rpc.Unknown || decision.Adjudication.Reason != rpc.ReasonUnassessed {
 				t.Fatalf("close became a resolver failure: %+v, %v", decision, err)
 			}

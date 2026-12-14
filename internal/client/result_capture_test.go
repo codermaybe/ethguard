@@ -206,6 +206,32 @@ func TestCallResultCloneCopiesDirectRevertDataOnly(t *testing.T) {
 	}
 }
 
+type captureCallbackError struct{ asCalls int }
+
+func (*captureCallbackError) Error() string { return "application error" }
+
+func (e *captureCallbackError) As(any) bool {
+	e.asCalls++
+	return false
+}
+
+func TestResultCaptureCopiesWithoutCallingErrorMethods(t *testing.T) {
+	_, capture := WithResult(t.Context())
+	if !capture.bind() {
+		t.Fatal("bind failed")
+	}
+	cause := &captureCallbackError{}
+	result := CallResult{Err: cause}
+	capture.publish(result)
+	got, published, err := capture.Result()
+	if !published || err != nil || !errors.Is(got.Err, cause) {
+		t.Fatalf("capture delivery = %v, %t, %v", got.Err, published, err)
+	}
+	if cause.asCalls != 0 {
+		t.Fatalf("capture called As %d times", cause.asCalls)
+	}
+}
+
 func TestCallResultOperationPredicates(t *testing.T) {
 	var empty CallResult
 	if empty.IsCorroborated() || empty.IsWriteAccepted() {

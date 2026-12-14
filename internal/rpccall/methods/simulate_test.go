@@ -91,7 +91,7 @@ func TestSimulateV1ReferenceForms(t *testing.T) {
 	}
 	req := rpc.Request{Method: MethodSimulateV1, Params: []any{payload}}
 	ref := rpc.ReferenceEvidence{Hash: hash, Height: 16, Status: rpc.Corroborated}
-	prepared, pin, err := plan.PrepareWithReference(req, ref, true, planTestBasis())
+	prepared, pin, err := prepareReferenceForTest(plan, req, ref, true, planTestBasis())
 	if err != nil || pin != hash || !reflect.DeepEqual(prepared.Params, []any{payload, map[string]any{"blockHash": hash}}) {
 		t.Fatalf("prepared = %#v, pin %q, err %v", prepared, pin, err)
 	}
@@ -152,7 +152,7 @@ func TestSimulateV1NormalizationOfficialResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan := compiledPlan(t, MethodSimulateV1)
-	processed, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: MethodSimulateV1}, result, nil)
+	processed, err := processPlanRawForTest(context.Background(), plan, rpc.Request{Method: MethodSimulateV1}, result, nil)
 	if err != nil || !bytes.Equal(processed.Value(), want) {
 		t.Fatalf("canonical processor differs from typed oracle: %v", err)
 	}
@@ -166,7 +166,7 @@ func TestSimulateV1NormalizationOfficialResult(t *testing.T) {
 		if _, err := normalizeSimulateV1(json.RawMessage(invalid)); err == nil {
 			t.Errorf("accepted invalid result %s", invalid)
 		}
-		if value, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: MethodSimulateV1}, json.RawMessage(invalid), nil); err == nil || !value.IsZero() {
+		if value, err := processPlanRawForTest(context.Background(), plan, rpc.Request{Method: MethodSimulateV1}, json.RawMessage(invalid), nil); err == nil || !value.IsZero() {
 			t.Errorf("canonical processor accepted invalid result %s: %v", invalid, err)
 		}
 	}
@@ -184,7 +184,7 @@ func TestSimulateV1RejectsInvalidEIP1898Object(t *testing.T) {
 		{"blockNumber": "safe", "requireCanonical": true},
 	} {
 		req := rpc.Request{Method: MethodSimulateV1, Params: []any{payload, ref}}
-		if _, err := plan.Prepare(context.Background(), req); !errors.Is(err, rpc.ErrInvalidRequest) {
+		if _, err := validatePlanRequest(plan, context.Background(), req); !errors.Is(err, rpc.ErrInvalidRequest) {
 			t.Errorf("reference %#v: error = %v", ref, err)
 		}
 	}
@@ -263,16 +263,5 @@ func TestSimulateV1PreparationConsumesAllOfficialRequests(t *testing.T) {
 }
 
 func prepareOwnedSimulation(plan adjudication.ReadPlan, req rpc.Request) (rpc.Request, error) {
-	_, snapshot, err := adjudication.FreezeParams(req.Params)
-	if err != nil {
-		return rpc.Request{}, err
-	}
-	if snapshot != nil {
-		decoder := json.NewDecoder(bytes.NewReader(snapshot))
-		decoder.UseNumber()
-		if err := decoder.Decode(&req.Params); err != nil {
-			return rpc.Request{}, err
-		}
-	}
-	return plan.Prepare(context.Background(), plan.ApplyReferenceDefault(req))
+	return validatePlanRequest(plan, context.Background(), req)
 }

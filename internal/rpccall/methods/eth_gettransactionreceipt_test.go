@@ -94,31 +94,6 @@ func TestReceiptNullEncodesAsNull(t *testing.T) {
 	}
 }
 
-func TestReceiptCanonicalBytesDisagreeWithinCluster(t *testing.T) {
-	injected := adjudication.Strict(normalizeReceiptObject, adjudication.WithQuorum(1), adjudication.WithCanonicalObject(func(raw json.RawMessage) (json.RawMessage, error) {
-		encoded, err := receiptobj.Encode(raw)
-		if err != nil {
-			return nil, err
-		}
-		if bytes.Contains(raw, []byte(`"mark"`)) {
-			return append(json.RawMessage(nil), append(encoded, ' ')...), nil
-		}
-		return encoded, nil
-	}))
-	body := sampleReceipt(t)
-	marked := injectReceiptField(t, body, "mark", "1")
-	decision, err := injected.(adjudication.CorroboratingResolver).ResolveCorroborated(adjudication.Corroboration{Floor: 1}, []rpc.Observation{
-		observation(rpc.SourceRef{Name: "a", ID: "a"}, string(marked), ""),
-		observation(rpc.SourceRef{Name: "b", ID: "b"}, string(body), ""),
-	})
-	if !errors.Is(err, rpc.ErrInvalidCanonicalResult) || !strings.Contains(err.Error(), "result encoding disagrees within cluster") {
-		t.Fatalf("err = %v", err)
-	}
-	if decision.Decision.Status != rpc.Unknown || len(decision.Decision.Value) != 0 {
-		t.Fatalf("decision = %s status %v", decision.Decision.Value, decision.Decision.Status)
-	}
-}
-
 func sampleReceipt(t *testing.T) json.RawMessage {
 	t.Helper()
 	_, records, err := rpcsample.LoadBatch(filepath.Join("..", "..", "diagnostics", "rpcsample", "testdata", "block-receipt-tx", "2026-09-23"))

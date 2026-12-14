@@ -14,25 +14,9 @@ type localRefusals struct {
 	internal error
 }
 
-func resourceRefusals(obs []rpc.SourceSummary, skipped []skippedAnswer) localRefusals {
-	// Only raw processing failures need a temporary index. Saved-input queries
-	// consume each summary directly without allocating a second source table.
-	var processed map[string]rpc.Interpretation
-	for _, skip := range skipped {
-		if skip.cause != "response" {
-			if processed == nil {
-				processed = make(map[string]rpc.Interpretation)
-			}
-			verdict := SourceVerdict{}
-			rejectVerdict(&verdict, skip.err)
-			processed[skip.source.ID] = verdict.Method
-		}
-	}
+func resourceRefusals(obs []rpc.SourceSummary) localRefusals {
 	var result localRefusals
 	for _, source := range obs {
-		if method, ok := processed[source.Source.ID]; ok {
-			source.Answer.Interpretation = method
-		}
 		result.observe(source)
 	}
 	return result
@@ -41,7 +25,7 @@ func resourceRefusals(obs []rpc.SourceSummary, skipped []skippedAnswer) localRef
 // sourceLocalRefusal reads only existing exchange and interpretation facts.
 func sourceLocalRefusal(source rpc.SourceSummary) (resource, internal error) {
 	cause := SourceCause(source, false)
-	localCause := source.Exchange.Cause != nil || source.Answer.Interpretation.Cause != nil
+	localCause := source.Exchange.Cause != nil || source.Answer.Interpretation.Cause != nil && source.Answer.Interpretation.State != rpc.InterpretationExcluded
 	if source.Answer.Interpretation.State == rpc.InterpretationInternalFailure || localCause && (errors.Is(cause, rpc.ErrInvalidCanonicalResult) || errors.Is(cause, rpc.ErrInvalidOutcome)) {
 		return nil, cause
 	}
@@ -86,7 +70,7 @@ func (r localRefusals) err() error {
 // resourceAdjudication protects the method's conclusion against observations
 // lost locally. It is shared by final resolution and saved-input evaluation;
 // it never commits a body or constructs provenance.
-func resourceAdjudication(c Corroboration, direct bool, obs []rpc.SourceSummary, ranked []cluster, skipped []skippedAnswer, clusterErr error) (rpc.Decision, error, bool) {
+func resourceAdjudication(c Corroboration, direct bool, obs []rpc.SourceSummary, ranked []cluster, clusterErr error) (rpc.Decision, error, bool) {
 	required := c.Required(len(obs))
 	if direct || c.Mode == rpc.CorroborationForwarded {
 		required = 1
@@ -94,7 +78,7 @@ func resourceAdjudication(c Corroboration, direct bool, obs []rpc.SourceSummary,
 	if clusterErr != nil && !errors.Is(clusterErr, rpc.ErrNoValidResponse) {
 		return resourceDecision(obs, ranked, required), clusterErr, true
 	}
-	refusals := resourceRefusals(obs, skipped)
+	refusals := resourceRefusals(obs)
 	if refusals.internal != nil {
 		decision := resourceDecision(obs, ranked, required)
 		decision.Adjudication.Reason = rpc.ReasonInternalFailure

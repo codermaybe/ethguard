@@ -22,11 +22,10 @@ func TestTransactionCountPlanKeepsNullForNotFoundProjection(t *testing.T) {
 	if got, err := plan.Normalize(json.RawMessage(`"0x2"`)); err != nil || got != "2" {
 		t.Fatalf("quantity normalization = %q, %v; want decimal 2", got, err)
 	}
-	resolver, ok := plan.Resolver.(adjudication.CorroboratingResolver)
-	if !ok {
-		t.Fatal("transaction count resolver is not corroborating")
+	if !plan.Corroborating() {
+		t.Fatal("transaction count engine is not corroborating")
 	}
-	decision, err := resolver.ResolveCorroborated(adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}, []rpc.Observation{
+	decision, err := adjudication.ResolveObservations(t.Context(), plan.Engine, &adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}, false, rpc.Request{Method: MethodGetBlockTransactionCountByHash}, []rpc.Observation{
 		{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`null`)}}},
 		{Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`null`)}}},
 		{Attempted: true, Source: rpc.SourceRef{ID: "c"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`null`)}}},

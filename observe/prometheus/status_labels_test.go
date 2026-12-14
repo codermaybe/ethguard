@@ -2,6 +2,7 @@ package prometheus
 
 import (
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
 
 	"context"
 	"encoding/json"
@@ -132,8 +133,16 @@ func emitStatus(t *testing.T, count int, forwarded, wantErr bool, script func(in
 		}
 		corrob = shared
 	}
-	a := read.New(p, corrob, append([]read.Option{read.WithPlans(map[string]adjudication.ReadPlan{"m": {Method: "m", Resolver: quantityPolicy()}})}, opts...)...)
-	if _, err := a.Aggregate(context.Background(), rpc.Request{Method: "m"}); (err != nil) != wantErr {
+	a := read.New(p, corrob, append([]read.Option{read.WithPlans(map[string]adjudication.ReadPlan{"m": {Method: "m", Workload: adjudication.WorkloadSmall, Engine: quantityPolicy()}})}, opts...)...)
+	limits := read.ReceiveLimits{
+		Request:                  adjudication.RequestLimits{MaxBytes: 2 << 20, MaxItems: 16384, MaxDepth: 32, MaxDependencies: 1024},
+		ResponseLimit:            64 << 10,
+		IdentityResponseLimit:    512,
+		ReferenceResponseLimit:   64 << 10,
+		DependencyResponseLimit:  8 << 20,
+		MaxRetainedResponseBytes: 32 << 20,
+	}
+	if _, err := a.Aggregate(context.Background(), rpc.Request{Method: "m"}, limits); (err != nil) != wantErr {
 		t.Fatalf("aggregate error = %v, wantErr %v", err, wantErr)
 	}
 	families, err := metrics.registry.Gather()
@@ -162,8 +171,8 @@ func emitStatus(t *testing.T, count int, forwarded, wantErr bool, script func(in
 	return status
 }
 
-func quantityPolicy() adjudication.Resolver {
-	return adjudication.Strict(func(v json.RawMessage) (string, error) {
+func quantityPolicy() adjudication.ReadEngine {
+	return adjudicationfixture.Strict(func(v json.RawMessage) (string, error) {
 		var s string
 		if err := json.Unmarshal(v, &s); err != nil {
 			return "", err

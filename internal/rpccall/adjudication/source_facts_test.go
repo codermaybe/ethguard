@@ -46,11 +46,11 @@ func TestCanonicalBoundaryRejectsReleasedResponseButAcceptsSummary(t *testing.T)
 	}}
 	facts := SourceFacts(material)
 	material.Response.Answer.Result = nil
-	if _, err := NewCanonicalObservation(material, CanonicalResult{}); !errors.Is(err, rpc.ErrInvalidCanonicalResult) {
+	if _, err := NewCanonicalSlot(material, CanonicalResult{}); !errors.Is(err, rpc.ErrInvalidCanonicalResult) {
 		t.Fatalf("released Response crossed raw boundary: %v", err)
 	}
-	paired, err := CanonicalFromSummary(facts, CanonicalResult{})
-	if err != nil || !errors.Is(SourceCause(paired.Summary(), false), rpc.ErrMalformedResponse) {
+	paired, err := CanonicalSlotFromSummary(facts, CanonicalResult{})
+	if err != nil || !errors.Is(SourceCause(paired.Source, false), rpc.ErrMalformedResponse) {
 		t.Fatalf("summary lost refusal: %+v %v", paired, err)
 	}
 }

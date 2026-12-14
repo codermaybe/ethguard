@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -22,11 +21,11 @@ func TestStandardQuantitiesValidateOriginalSpelling(t *testing.T) {
 			for _, raw := range []string{`"0x0"`, `"0xabc"`, `"\u0030xabc"`} {
 				input := json.RawMessage(raw)
 				before := bytes.Clone(input)
-				got, err := spec.Encode(input)
+				got, err := standardQuantityEncoding(spec.Method)(input)
 				if err != nil {
 					t.Fatal(raw, err)
 				}
-				again, err := spec.Encode(got)
+				again, err := standardQuantityEncoding(spec.Method)(got)
 				if err != nil || !bytes.Equal(got, again) {
 					t.Fatal("unstable canonical scalar", err)
 				}
@@ -35,7 +34,7 @@ func TestStandardQuantitiesValidateOriginalSpelling(t *testing.T) {
 				}
 			}
 			for _, raw := range []string{`"0X1"`, `"0xA"`, `"0x00"`, `"0x01"`, `"10"`, `10`, `null`} {
-				if _, err := spec.Encode(json.RawMessage(raw)); err == nil {
+				if _, err := standardQuantityEncoding(spec.Method)(json.RawMessage(raw)); err == nil {
 					t.Fatalf("nonofficial quantity accepted: %s", raw)
 				}
 			}
@@ -93,22 +92,12 @@ func TestCheckedMethodsRetainMalformedResponseClass(t *testing.T) {
 		{MethodCall, `true`},
 	} {
 		t.Run(tc.method+"/"+tc.raw, func(t *testing.T) {
-			view, err := jsonsafe.Parse([]byte(tc.raw))
-			if err != nil {
-				t.Fatal(err)
-			}
 			spec := compiledSpec(t, tc.method)
-			if spec.ProcessCanonical != nil {
-				value, err := spec.ProcessCanonical(context.Background(), rpc.Request{Method: tc.method}, view, nil)
-				if !errors.Is(err, rpc.ErrMalformedResponse) || value.Value() != nil || value.Evidence() != nil {
-					t.Fatalf("invalid canonical result lost malformed attribution or returned a value: %+v, %v", value, err)
-				}
-				return
+			value, err := processEngineRawForTest(context.Background(), spec.Engine, rpc.Request{Method: tc.method}, json.RawMessage(tc.raw), nil)
+			if !errors.Is(err, rpc.ErrMalformedResponse) || value.Value() != nil || value.Evidence() != nil {
+				t.Fatalf("invalid result lost malformed attribution: %+v, %v", value, err)
 			}
-			value, err := spec.ProcessChecked(view)
-			if !errors.Is(err, rpc.ErrMalformedResponse) || value.Key != "" || value.Canonical != nil {
-				t.Fatalf("invalid method result lost malformed attribution or returned a value: %+v, %v", value, err)
-			}
+
 		})
 	}
 }
@@ -130,11 +119,17 @@ func BenchmarkStandardScalarEncoding(b *testing.B) {
 	} {
 		b.Run(fixture.name, func(b *testing.B) {
 			var encode func(json.RawMessage) (json.RawMessage, error)
-			for _, spec := range Specs() {
-				if spec.Method == fixture.method {
-					encode = spec.Encode
-				}
+			switch fixture.method {
+			case MethodBlockNumber, MethodPeerCount:
+				encode = standardQuantityEncoding(fixture.method)
+			case MethodGetBlockTransactionCountByHash:
+				encode = standardNullableQuantityEncoding(fixture.method, true)
+			case MethodGetCode:
+				encode = standardDataEncoding(fixture.method, 0)
+			case MethodGetStorageAt:
+				encode = standardDataEncoding(fixture.method, 32)
 			}
+
 			raw := json.RawMessage(fixture.raw)
 			if _, err := encode(raw); err != nil {
 				b.Fatal(err)

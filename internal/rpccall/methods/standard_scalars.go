@@ -128,10 +128,6 @@ func normalizeNetworkVersion(raw json.RawMessage) (string, error) {
 	return checkedResult(processNetworkVersion)(raw)
 }
 
-func encodeNetworkVersion(raw json.RawMessage) (json.RawMessage, error) {
-	return checkedEncoding(processNetworkVersion)(raw)
-}
-
 func processListening(view jsonsafe.Value) (adjudication.ProcessedValue, error) {
 	if err := response.ValidateResult(MethodListening, view); err != nil {
 		return adjudication.ProcessedValue{}, fmt.Errorf("%w: listening: %w", rpc.ErrMalformedResponse, err)
@@ -139,8 +135,4 @@ func processListening(view jsonsafe.Value) (adjudication.ProcessedValue, error) 
 	value := view.Kind() == 't'
 	text := strconv.FormatBool(value)
 	return adjudication.ProcessedValue{Key: text, Canonical: json.RawMessage(text)}, nil
-}
-
-func encodeListening(raw json.RawMessage) (json.RawMessage, error) {
-	return checkedEncoding(processListening)(raw)
 }

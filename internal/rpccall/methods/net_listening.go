@@ -16,13 +16,8 @@ const MethodListening = "net_listening"
 // method.
 func listeningSpec() MethodSpec {
 	return MethodSpec{
-		Method:         MethodListening,
-		Workload:       adjudication.WorkloadSmall,
-		Resolver:       ResolverLocal,
-		ProcessChecked: processListening,
-		Normalize:      normalizeListening,
-		Encode:         encodeListening,
-		CompareKind:    adjudication.RuleCompareObject,
+		Method:   MethodListening,
+		Workload: adjudication.WorkloadSmall, Engine: adjudication.NewCheckedLocalEngine(processListening, adjudication.RuleCompareObject), Normalize: normalizeListening,
 	}
 }
 

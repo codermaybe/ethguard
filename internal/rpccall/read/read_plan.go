@@ -1,8 +1,6 @@
 package read
 
 import (
-	"fmt"
-
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -16,7 +14,7 @@ import (
 // pipeline with an empty declaration set — no validation, no reference, no
 // admission hook, no projection.
 func forwardPlan(method string) adjudication.ReadPlan {
-	return adjudication.ReadPlan{Method: method, Resolver: adjudication.ForwardResolver{}}
+	return adjudication.ReadPlan{Method: method, Workload: adjudication.WorkloadSmall, Engine: adjudication.ForwardEngine()}
 }
 
 // WithPlans installs explicit contracts. Missing or mixed execution fails
@@ -27,26 +25,6 @@ func WithPlans(plans map[string]adjudication.ReadPlan) Option {
 			a.plans[method] = plan
 		}
 	}
-}
-
-// resolvePlannedInvocation selects the request's frozen local/corroborating
-// semantics. Every route returns the same mandatory source judgments.
-func resolvePlannedInvocation(plan *adjudication.ReadPlan, snap adjudication.Corroboration, pendingLocal bool, obs []rpc.Observation) (adjudication.Outcome, error) {
-	if plan == nil || plan.Resolver == nil {
-		outcome := adjudication.UnassessedOutcome(obs)
-		outcome.Decision.Adjudication.Reason = rpc.ReasonInternalFailure
-		return outcome, fmt.Errorf("missing resolver: %w", rpc.ErrInvalidOutcome)
-	}
-	if singleSourcePolicy(plan.Resolver) {
-		return plan.Resolver.Resolve(obs)
-	}
-	if pendingLocal {
-		return adjudication.ResolveLocalObservation(plan.Normalize, plan.Resolver, obs)
-	}
-	if resolver, ok := plan.Resolver.(adjudication.CorroboratingResolver); ok {
-		return resolver.ResolveCorroborated(snap, obs)
-	}
-	return plan.Resolver.Resolve(obs)
 }
 
 // planPendingLocalRoute is the plan's pending-local routing check, computed

@@ -289,15 +289,23 @@ func TestSimulateV1RootCaptureAndRawUseNativeStrictPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if rawResult.Decision.Prepared == nil {
+		t.Fatal("raw simulation has no prepared request")
+	}
+	var prepared []json.RawMessage
+	if err := json.Unmarshal(rawResult.Decision.Prepared.Params, &prepared); err != nil {
+		t.Fatal(err)
+	}
 	for i, peer := range peers {
 		loaded := peer.request.Load()
 		if loaded == nil {
 			t.Fatalf("peer %d did not receive eth_simulateV1", i)
 		}
 		request := loaded.(sourceWireRequest)
-		if len(request.Params) != 2 || string(request.Params[0]) != string(wantPayload) {
+		if len(request.Params) != 2 || !reflect.DeepEqual(request.Params, prepared) {
 			t.Fatalf("peer %d params = %s, want official payload and pinned base", i, request.Params)
 		}
+		assertSimulateJSONEqual(t, request.Params[0], wantPayload)
 		if referenceHash(request.Params[1]) != simulatePin {
 			t.Fatalf("peer %d simulation base = %s, want actual anchor hash %s", i, request.Params[1], simulatePin)
 		}
@@ -315,6 +323,34 @@ func TestSimulateV1RootCaptureAndRawUseNativeStrictPlan(t *testing.T) {
 		t.Fatalf("raw SimulateV1 after Close = %v, want ErrPoolClosed", err)
 	}
 	assertSimulateCounts(t, peers, 3)
+}
+
+func TestSimulateV1NormalizesDeclaredRequestScalarsOnWire(t *testing.T) {
+	client, peers := newSimulateFleet(t, []json.RawMessage{json.RawMessage(`[]`), json.RawMessage(`[]`)})
+	for i, tc := range []struct{ raw, want string }{
+		{`{"blockStateCalls":[{"calls":[{"type":"0x02"}]}]}`, `{"blockStateCalls":[{"calls":[{"type":"0x2"}]}]}`},
+		{
+			`{"blockStateCalls":[{"calls":[{"from":"0xABCDEF0000000000000000000000000000000000","vendor":{"from":"0xABCDEF","n":9007199254740993,"explicit":null}}]}]}`,
+			`{"blockStateCalls":[{"calls":[{"from":"0xabcdef0000000000000000000000000000000000","vendor":{"from":"0xABCDEF","n":9007199254740993,"explicit":null}}]}]}`,
+		},
+	} {
+		result, err := client.Call(t.Context(), methods.MethodSimulateV1, json.RawMessage(tc.raw))
+		if err != nil || result.Decision == nil || result.Decision.Prepared == nil {
+			t.Fatalf("request %d: decision=%+v, err=%v", i, result.Decision, err)
+		}
+		var prepared []json.RawMessage
+		if err := json.Unmarshal(result.Decision.Prepared.Params, &prepared); err != nil {
+			t.Fatal(err)
+		}
+		assertSimulateCounts(t, peers, int32(i+1))
+		for _, peer := range peers {
+			request := peer.request.Load().(sourceWireRequest)
+			if len(request.Params) != 2 || !reflect.DeepEqual(request.Params, prepared) {
+				t.Fatalf("wire and audit differ: %s / %s", request.Params, prepared)
+			}
+			assertSimulateJSONEqual(t, request.Params[0], json.RawMessage(tc.want))
+		}
+	}
 }
 
 func TestSimulateV1InnerCallFailureRemainsAResult(t *testing.T) {

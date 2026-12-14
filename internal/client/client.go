@@ -20,17 +20,11 @@ import (
 // corroboration contract. Multiple goroutines may use one Client concurrently;
 // connections are owned and reused by the internal RPC management pool.
 type Client struct {
-	*owner
-}
-
-// owner is shared by the public client and every short-lived adapter view.
-// Its locks, registry and lifecycle are never copied into an execution view.
-type owner struct {
 	subscriptionStatus *sub.StatusTracker
 	delivery           bridge.Registry
 	logger             *slog.Logger
 	runtime            *runtime.Runtime
-	// lifeCtx is the owner lifecycle signal: Close cancels it with the
+	// lifeCtx is the client lifecycle signal: Close cancels it with the
 	// ErrPoolClosed cause, every public operation's merged context watches
 	// it, and in-flight network work converges without depending on what
 	// the caller passed as its own context.
@@ -93,13 +87,13 @@ func open(cfg Config) (*Client, error) {
 		return nil, err
 	}
 	lifeCtx, cancelLife := context.WithCancelCause(context.Background())
-	return &Client{owner: &owner{
+	return &Client{
 		runtime:            engine,
 		logger:             cfg.Logger,
 		subscriptionStatus: sub.NewStatusTracker(lifeCtx, cfg.Logger, statusError),
 		lifeCtx:            lifeCtx,
 		cancelLife:         cancelLife,
-	}}, nil
+	}, nil
 }
 
 // VotingMembers reports the currently configured membership. It is a
@@ -124,8 +118,8 @@ func (c *Client) Normalize(method string, raw json.RawMessage) (string, error) {
 // It is safe to call from any number of goroutines: the mark and the
 // cancellation happen exactly once, and every caller — first or concurrent —
 // waits for the pool and every attached subscription delivery worker. It
-// does not wait for ordinary calls to finish typed projection or publication.
-// Such calls retain their reservations until their own cleanup completes.
+// does not wait for in-flight RPC calls to finish typed projection or
+// publication.
 func (c *Client) Close() {
 	c.closeOnce.Do(func() {
 		stopDelivery, waitDelivery := c.delivery.Seal()
@@ -145,4 +139,3 @@ func (c *Client) isClosed() bool { return c.delivery.Closed() }
 // Mode reports the internally selected adapter route. It is derived from the
 // configured source count and cannot be changed by callers.
 func (c *Client) Mode() rpc.CorroborationMode { return c.runtime.Mode() }
-

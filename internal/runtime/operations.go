@@ -8,7 +8,6 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/read"
-	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/internal/subscription"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
@@ -18,6 +17,7 @@ func (r *Runtime) Close() {
 	r.limiter.Close()
 	r.pool.Close()
 }
+
 func (r *Runtime) VotingMembers() int          { return r.pool.Len() }
 func (r *Runtime) Mode() rpc.CorroborationMode { return r.corroboration.Mode }
 
@@ -31,9 +31,8 @@ func (r *Runtime) Anchor(ctx context.Context, tag string) (rpc.ReferenceEvidence
 		ResponseLimit:          64 << 10,
 		IdentityResponseLimit:  512,
 		ReferenceResponseLimit: 64 << 10,
-		EvidenceCapture:        sourcecapture.FromContext(ctx),
 	}
-	return r.reference.ReferenceForTagBounded(ctx, tag, limits)
+	return r.reference.Establish(ctx, tag, limits)
 }
 
 func (r *Runtime) Normalize(method string, raw json.RawMessage) (string, error) {
@@ -46,27 +45,7 @@ func (r *Runtime) Normalize(method string, raw json.RawMessage) (string, error) 
 
 // Read executes a registered read with the method's declared guarantee.
 func (r *Runtime) Read(ctx context.Context, req rpc.Request) (*rpc.Decision, error) {
-	if err := r.checkReadMethod(req.Method); err != nil {
-		return nil, err
-	}
-	plan := r.plans[req.Method]
-	lane := LaneLight
-	if plan.Workload == adjudication.WorkloadHeavy {
-		lane = LaneHeavy
-	}
-	release, err := r.limiter.Acquire(ctx, lane)
-	if err != nil {
-		decision := callRejection(err)
-		return &decision, err
-	}
-	defer release()
-	limits := defaultReceiveLimits(plan)
-	limits.EvidenceCapture = sourcecapture.FromContext(ctx)
-	decision, err := r.aggregator.AggregateWithLimits(ctx, req, limits)
-	if err != nil {
-		decision.Value = nil
-	}
-	return &decision, err
+	return r.executeRead(ctx, req, false)
 }
 
 // Invalid arbitrary method text must not become an unbounded error or hash
@@ -87,6 +66,17 @@ func (r *Runtime) checkReadMethod(method string) error {
 
 // ReadStrict runs a typed read through the method's corroboration gate.
 func (r *Runtime) ReadStrict(ctx context.Context, req rpc.Request) (rpc.Decision, error) {
+	decision, err := r.executeRead(ctx, req, true)
+	if decision == nil {
+		return rpc.Decision{}, err
+	}
+	return *decision, err
+}
+
+func (r *Runtime) executeRead(ctx context.Context, req rpc.Request, requireCorroboration bool) (*rpc.Decision, error) {
+	if err := r.checkReadMethod(req.Method); err != nil {
+		return nil, err
+	}
 	plan := r.plans[req.Method]
 	lane := LaneLight
 	if plan.Workload == adjudication.WorkloadHeavy {
@@ -94,16 +84,21 @@ func (r *Runtime) ReadStrict(ctx context.Context, req rpc.Request) (rpc.Decision
 	}
 	release, err := r.limiter.Acquire(ctx, lane)
 	if err != nil {
-		return callRejection(err), err
+		decision := callRejection(err)
+		return &decision, err
 	}
 	defer release()
 	limits := defaultReceiveLimits(plan)
-	limits.EvidenceCapture = sourcecapture.FromContext(ctx)
-	decision, err := r.aggregator.AggregateStrict(ctx, req, limits)
+	var decision rpc.Decision
+	if requireCorroboration {
+		decision, err = r.aggregator.AggregateStrict(ctx, req, limits)
+	} else {
+		decision, err = r.aggregator.Aggregate(ctx, req, limits)
+	}
 	if err != nil {
 		decision.Value = nil
 	}
-	return decision, err
+	return &decision, err
 }
 
 func callRejection(err error) rpc.Decision {

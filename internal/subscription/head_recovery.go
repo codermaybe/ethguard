@@ -195,13 +195,13 @@ func (s *HeadSubscription) fetchOne(f *headFetch, target headFetchTarget) {
 		s.pumpFetchLocked(time.Now())
 		return
 	}
-	if lifecycleAdmission(err) || (s.life.Err() != nil && !committedResource(err)) {
+	if s.life.Err() != nil && !memoryFailure(err) {
 		lease.Release()
 		s.finishLocked(nil)
 		return
 	}
 	now := time.Now()
-	if err2 := s.epochs.Accept(target.epoch); err2 != nil && !committedResource(err) {
+	if err2 := s.epochs.Accept(target.epoch); err2 != nil && !memoryFailure(err) {
 		lease.Release()
 		lease = PayloadLease{}
 		err = err2

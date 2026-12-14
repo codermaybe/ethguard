@@ -1,6 +1,7 @@
 package adjudication
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,9 +25,9 @@ func quantity(v json.RawMessage) (string, error) {
 }
 
 func TestLocalSelectsFirstValidInPoolOrder(t *testing.T) {
-	p := Local(quantity)
+	p := NewLocalEngine(quantity)
 	first := src()
-	decision, err := p.Resolve([]rpc.Observation{
+	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
 		{Attempted: true, Source: first, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"3"`)}}},
 		obs(`"9"`),
 	})
@@ -45,9 +46,9 @@ func TestLocalSelectsFirstValidInPoolOrder(t *testing.T) {
 }
 
 func TestLocalSkipsBrokenSourcesToNextValid(t *testing.T) {
-	p := Local(quantity)
+	p := NewLocalEngine(quantity)
 	second := src()
-	decision, err := p.Resolve([]rpc.Observation{
+	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
 		obs(`"junk"`),
 		{Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("timeout")}}},
 		{Attempted: true, Source: second, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"4"`)}}},
@@ -64,8 +65,8 @@ func TestLocalSkipsBrokenSourcesToNextValid(t *testing.T) {
 }
 
 func TestLocalAllInvalidIsNoValidResponse(t *testing.T) {
-	p := Local(quantity)
-	_, err := p.Resolve([]rpc.Observation{obs(`"junk"`), {Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("down")}}}})
+	p := NewLocalEngine(quantity)
+	_, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{obs(`"junk"`), {Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("down")}}}})
 	if !errors.Is(err, rpc.ErrNoValidResponse) {
 		t.Fatalf("expected no-valid-response class, got %v", err)
 	}
@@ -90,7 +91,7 @@ func TestLocalCanonicalFailureDoesNotSelectTheNextSource(t *testing.T) {
 		return json.Marshal(text)
 	}
 	second := src()
-	decision, err := Local(normalize, WithLocalCanonical(encode)).Resolve([]rpc.Observation{
+	decision, err := ResolveObservations(context.Background(), NewLocalEngine(normalize, WithLocalCanonical(encode)), nil, false, rpc.Request{}, []rpc.Observation{
 		{Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"bad"`)}}},
 		{Attempted: true, Source: second, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"ok"`)}}},
 	})

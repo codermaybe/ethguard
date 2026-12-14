@@ -12,7 +12,6 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
-	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -45,6 +44,7 @@ type Option func(*Aggregator)
 func WithDecodeGate(gate DecodeGate) Option {
 	return func(a *Aggregator) { a.decodeGate = gate }
 }
+
 // WithRecorder routes one observability event per aggregate decision into r.
 func WithRecorder(r observe.Recorder) Option {
 	return func(a *Aggregator) {
@@ -90,13 +90,7 @@ func New(p *pool.Pool, corrob adjudication.Corroboration, opts ...Option) *Aggre
 // The phases run in fixed order over one invocation (see invocation.go):
 // Prepare → Observe → Finalize. A moving-tag read's establishment rounds run inside the
 // same invocation — one ID, one frozen basis, no nested aggregate.
-func (a *Aggregator) Aggregate(ctx context.Context, req rpc.Request) (rpc.Decision, error) {
-	return a.aggregate(ctx, req, false, ReceiveLimits{})
-}
-
-// AggregateWithLimits keeps the generic read's declared guarantee while using
-// the root's already-reserved request, receive and processing shape.
-func (a *Aggregator) AggregateWithLimits(ctx context.Context, req rpc.Request, limits ReceiveLimits) (rpc.Decision, error) {
+func (a *Aggregator) Aggregate(ctx context.Context, req rpc.Request, limits ReceiveLimits) (rpc.Decision, error) {
 	return a.aggregate(ctx, req, false, limits)
 }
 
@@ -124,15 +118,6 @@ func (a *Aggregator) aggregate(ctx context.Context, req rpc.Request, requireCorr
 	// caller that wants material installs its own capture. Without a
 	// capture no material is recorded and no business path changes.
 	sourceCapture := sourcecapture.FromContext(ctx)
-	if limits != (ReceiveLimits{}) && sourceCapture != limits.EvidenceCapture {
-		// Reject before copying the voting basis or installing a capture on
-		// an invocation. No failure material may enter an unauthorized owner.
-		err := fmt.Errorf("rpc: evidence capture is not declared by this root: %w", transport.ErrBoundedReadUnsupported)
-		n := a.pool.Len()
-		decision := rpc.Decision{Status: rpc.Unknown, Adjudication: rpc.Adjudication{Basis: n, Required: a.corrob.Required(n)}}
-		RecordRound(a.rec, started, req.Method, decision, err, nil, nil)
-		return decision, err
-	}
 	// Freeze the construction rule and member identities before preparation
 	// or any request. Health and scheduling cannot shrink this basis.
 	snap := a.corrob
@@ -160,7 +145,7 @@ func (a *Aggregator) aggregate(ctx context.Context, req rpc.Request, requireCorr
 			return exit.decision, exit.err
 		}
 	}
-	if err := a.checkReceiveLimits(state, req); err != nil {
+	if err := a.checkReceiveLimits(state); err != nil {
 		exit := a.requestFailureExit(state, started, req, err)
 		return exit.decision, exit.err
 	}
@@ -200,9 +185,7 @@ func unknownDecision(reference *rpc.ReferenceEvidence, participants []rpc.Source
 }
 
 // preparedRequest snapshots the frozen request fact observed at the policy
-// boundary. The bytes come from the one controlled prepare-time
-// serialization (rpc.FreezeParams), so the record and the wire never carry
-// two marshaler executions of the same parameter.
+// boundary. The wire and record use the same final frozen parameter slots.
 func preparedRequest(method string, snapshot json.RawMessage) *rpc.PreparedRequest {
 	return &rpc.PreparedRequest{Method: method, Params: snapshot}
 }

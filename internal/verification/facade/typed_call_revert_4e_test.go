@@ -180,15 +180,14 @@ func assertRule4e(t *testing.T, tc rule4eCase) {
 	if planErr != nil {
 		t.Fatal(planErr)
 	}
-	resolver, ok := plan.Resolver.(adjudication.CorroboratingResolver)
-	if !ok {
-		t.Fatal("eth_call lost ResolveCorroborated")
+	if !plan.Corroborating() {
+		t.Fatal("eth_call lost corroborating engine")
 	}
 	obs := make([]rpc.Observation, len(tc.answers))
 	for i, answer := range tc.answers {
 		obs[i] = observationFor(answer)
 	}
-	policyDecision, policyErr := resolver.ResolveCorroborated(snap, obs)
+	policyDecision, policyErr := adjudication.ResolveObservations(t.Context(), plan.Engine, &snap, false, rpc.Request{Method: methods.MethodCall}, obs)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -208,7 +207,7 @@ func assertRule4e(t *testing.T, tc rule4eCase) {
 		return
 	}
 	assertDataDimension(t, policyDecision.Decision, tc)
-	assertCompletedRule4e(t, resolver, snap, tc, aggDecision)
+	assertCompletedRule4e(t, plan.Engine, snap, tc, aggDecision)
 	for _, needle := range tc.absentBytes {
 		if bytes.Contains(policyDecision.Decision.Value, []byte(needle)) {
 			t.Fatalf("value still contains %s: %s", needle, policyDecision.Decision.Value)
@@ -242,7 +241,7 @@ func assertRule4e(t *testing.T, tc rule4eCase) {
 	if typedResult.Decision == nil {
 		t.Fatal("typed call lost decision")
 	}
-	assertCompletedRule4e(t, resolver, snap, tc, *typedResult.Decision)
+	assertCompletedRule4e(t, plan.Engine, snap, tc, *typedResult.Decision)
 	var typedValue struct {
 		Data *string `json:"data"`
 	}
@@ -262,7 +261,7 @@ func assertRule4e(t *testing.T, tc rule4eCase) {
 // may cancel outstanding work once its execution majority is established, so
 // replay only its explicitly completed observations while retaining every
 // original voting slot. This never invents abstention or shrinks the quorum.
-func assertCompletedRule4e(t *testing.T, resolver adjudication.CorroboratingResolver, snap adjudication.Corroboration, tc rule4eCase, actual rpc.Decision) {
+func assertCompletedRule4e(t *testing.T, engine adjudication.ReadEngine, snap adjudication.Corroboration, tc rule4eCase, actual rpc.Decision) {
 	t.Helper()
 	if len(actual.Sources) != len(tc.answers) || actual.Adjudication.Basis != len(tc.answers) || actual.Adjudication.Required != snap.Required(len(tc.answers)) {
 		t.Fatalf("changed voting basis: sources=%d adjudication=%+v", len(actual.Sources), actual.Adjudication)
@@ -289,7 +288,7 @@ func assertCompletedRule4e(t *testing.T, resolver adjudication.CorroboratingReso
 			t.Fatalf("missing source slot %s", answer.name)
 		}
 	}
-	expected, err := resolver.ResolveCorroborated(snap, obs)
+	expected, err := adjudication.ResolveObservations(t.Context(), engine, &snap, false, rpc.Request{Method: methods.MethodCall}, obs)
 	if err != nil || expected.Decision.Status != actual.Status {
 		t.Fatalf("completed-input oracle = %s/%v, actual %s", expected.Decision.Status, err, actual.Status)
 	}

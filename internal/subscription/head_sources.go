@@ -107,7 +107,7 @@ func (s *HeadSubscription) disconnectNow(epoch SourceEpoch, cause error, setup b
 	if s.stopping {
 		return
 	}
-	if lifecycleAdmission(cause) || (s.life.Err() != nil && !committedResource(cause)) {
+	if s.life.Err() != nil && !memoryFailure(cause) {
 		s.finishLocked(nil)
 		return
 	}
@@ -166,7 +166,7 @@ func (s *HeadSubscription) readSource(epoch SourceEpoch, inner transport.Subscri
 			event.Raw = nil
 			event.Result = nil
 			s.mu.Lock()
-			if s.stopping || lifecycleAdmission(decodeErr) || (s.life.Err() != nil && !committedResource(decodeErr)) {
+			if s.stopping || (s.life.Err() != nil && !memoryFailure(decodeErr)) {
 				lease.Release()
 				s.finishLocked(nil)
 				s.mu.Unlock()
@@ -215,10 +215,11 @@ func (s *HeadSubscription) decodeWithContext(ctx context.Context, raw []byte) (A
 	if uint64(len(raw)) > s.policy.MaxMessageBytes {
 		return AnchorNode{}, PayloadLease{}, transport.ErrBodyTooLarge
 	}
-	working, err := RoundWorkingBytes(uint64(len(raw)))
-	if err != nil {
+	rawBytes := uint64(len(raw))
+	if rawBytes > (^uint64(0)-subscriptionWorkFixedBytes)/subscriptionWorkMultiplier {
 		return AnchorNode{}, PayloadLease{}, ErrMemoryBudget
 	}
+	working := rawBytes*subscriptionWorkMultiplier + subscriptionWorkFixedBytes
 	// JSON token/maps, string decoding, canonical projections and hash bridge
 	// use more space than wire bytes. Charge a conservative structural allowance
 	// before parsing; this is allocation accounting, not a Go heap/RSS limit.

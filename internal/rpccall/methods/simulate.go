@@ -1,10 +1,10 @@
 package methods
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
@@ -19,13 +19,11 @@ const MethodSimulateV1 = "eth_simulateV1"
 func simulateV1Spec() MethodSpec {
 	return MethodSpec{
 		Method:   MethodSimulateV1,
-		Workload: adjudication.WorkloadHeavy, Resolver: ResolverStrict,
-		Normalize:        normalizeSimulateV1,
-		ProcessCanonical: processSimulateV1Canonical,
-		KeySource:        adjudication.RuleKeyCanonicalBytes, CompareKind: adjudication.RuleCompareObject,
-		Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true, DefaultTag: "latest"},
-		Pending:   PendingSpec{Mode: PendingObserve, Pos: 1},
-		Prepare:   prepareSimulateV1Request, PrepareBounded: boundedValidation(prepareSimulateV1Request),
+		Workload: adjudication.WorkloadHeavy, Engine: adjudication.NewCanonicalEngine(processSimulateV1Canonical, adjudication.RuleCompareObject), Normalize: normalizeSimulateV1,
+
+		Reference:    ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true, DefaultTag: "latest"},
+		Pending:      PendingSpec{Mode: PendingObserve, Pos: 1},
+		PrepareParam: &adjudication.RequestParamPreparation{Position: 0, Prepare: prepareSimulatePayload},
 	}
 }
 
@@ -33,46 +31,72 @@ func simulateV1Descriptor() MethodDescriptor {
 	return MethodDescriptor{Adapter: "SimulateV1", Alignment: "v1.17.10", Notes: "Native execution with generated request/result models and official block-reference forms"}
 }
 
-// The shared pipeline supplies owned JSON semantics. This hook validates the
-// official forms without maintaining a second caller-freezing convention.
-func prepareSimulateV1Request(_ context.Context, req rpc.Request) (rpc.Request, error) {
-	invalid := func(err error) (rpc.Request, error) {
-		return rpc.Request{}, fmt.Errorf("%w: %s: %v", rpc.ErrInvalidRequest, MethodSimulateV1, err)
+func prepareSimulatePayload(_ context.Context, view adjudication.RequestView) (json.RawMessage, error) {
+	invalid := func(err error) (json.RawMessage, error) {
+		return nil, fmt.Errorf("%w: %s: %v", rpc.ErrInvalidRequest, MethodSimulateV1, err)
 	}
-	if len(req.Params) != 2 {
+	params := view.Request().Params
+	if len(params) != 2 {
 		return invalid(fmt.Errorf("expected payload and base reference"))
 	}
-	payloadJSON, err := codec.MarshalNoEscape(req.Params[0])
+	payload, err := ethapi.NewSimulateV1Request(view.ParamJSON(0))
 	if err != nil {
 		return invalid(err)
 	}
-	payload, err := ethapi.NewSimulateV1Request(payloadJSON)
+	if _, err := ethapi.NewSimulateBlockReference(view.ParamJSON(1)); err != nil {
+		return invalid(err)
+	}
+	// The previous typed request path normalized these known scalar fields.
+	// Reuse its canonical value only when a validated payload needs a change.
+	if !simulatePayloadNeedsNormalization(params[0].(map[string]any)) {
+		return nil, nil
+	}
+	raw, err := codec.MarshalNoEscape(payload)
 	if err != nil {
 		return invalid(err)
 	}
-	payloadJSON, err = codec.MarshalNoEscape(payload)
-	if err != nil {
-		return invalid(err)
+	return raw, nil
+}
+
+func simulatePayloadNeedsNormalization(payload map[string]any) bool {
+	addressNeedsNormalization := func(object map[string]any, field string) bool {
+		address, _ := object[field].(string)
+		return strings.ContainsAny(address, "ABCDEF")
 	}
-	baseJSON, err := codec.MarshalNoEscape(req.Params[1])
-	if err != nil {
-		return invalid(err)
+	for _, item := range payload["blockStateCalls"].([]any) {
+		block := item.(map[string]any)
+		overrides, _ := block["blockOverrides"].(map[string]any)
+		if addressNeedsNormalization(overrides, "feeRecipient") {
+			return true
+		}
+		withdrawals, _ := overrides["withdrawals"].([]any)
+		for _, row := range withdrawals {
+			if addressNeedsNormalization(row.(map[string]any), "address") {
+				return true
+			}
+		}
+		state, _ := block["stateOverrides"].(map[string]any)
+		for _, account := range state {
+			if addressNeedsNormalization(account.(map[string]any), "movePrecompileToAddress") {
+				return true
+			}
+		}
+		calls, _ := block["calls"].([]any)
+		for _, row := range calls {
+			call := row.(map[string]any)
+			kind, _ := call["type"].(string)
+			if addressNeedsNormalization(call, "from") || addressNeedsNormalization(call, "to") || len(kind) == 4 && kind[2] == '0' {
+				return true
+			}
+			accessList, _ := call["accessList"].([]any)
+			for _, entry := range accessList {
+				if addressNeedsNormalization(entry.(map[string]any), "address") {
+					return true
+				}
+			}
+		}
 	}
-	base, err := ethapi.NewSimulateBlockReference(baseJSON)
-	if err != nil {
-		return invalid(err)
-	}
-	baseJSON, err = codec.MarshalNoEscape(base)
-	if err != nil {
-		return invalid(err)
-	}
-	var reference any
-	decoder := json.NewDecoder(bytes.NewReader(baseJSON))
-	decoder.UseNumber()
-	if err := decoder.Decode(&reference); err != nil {
-		return invalid(err)
-	}
-	return rpc.Request{Method: req.Method, Params: []any{payloadJSON, reference}}, nil
+	return false
 }
 
 func encodeSimulateV1(raw json.RawMessage) (json.RawMessage, error) {

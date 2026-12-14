@@ -27,7 +27,7 @@ func blockReceiptProcessingRequest(t *testing.T, raw json.RawMessage) rpc.Reques
 func TestBlockReceiptsProcessingEntryRegistered(t *testing.T) {
 	spec := getBlockReceiptsSpec()
 	plan, err := CompilePlan(spec)
-	if err != nil || spec.ProcessCanonical == nil || plan.Canonical == nil || plan.Resolver != nil || spec.KeySource != adjudication.RuleKeyCanonicalBytes {
+	if err != nil || spec.Engine == nil || plan.Engine == nil || spec.Engine.MethodRule().KeySource != adjudication.RuleKeyCanonicalBytes {
 		t.Fatalf("incomplete processing registration: %+v, %v", spec, err)
 	}
 }
@@ -47,8 +47,8 @@ func TestBlockReceiptsProcessingDelivery(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if spec.ProcessCanonical != nil {
-			result, err := processCanonicalRawForTest(context.Background(), spec.ProcessCanonical, req, raw, nil)
+		if spec.Engine != nil {
+			result, err := processEngineRawForTest(context.Background(), spec.Engine, req, raw, nil)
 			if err != nil || !bytes.Equal(result.Value(), want) || result.Evidence() != nil {
 				t.Fatalf("processed = %s, evidence=%s: %v; want %s", result.Value(), result.Evidence(), err, want)
 			}
@@ -65,8 +65,8 @@ func TestBlockReceiptsProcessingFailures(t *testing.T) {
 		receiptArray(t, receipt, deleteReceiptField(t, receipt, "logs")),
 	} {
 
-		if spec.ProcessCanonical != nil {
-			result, err := processCanonicalRawForTest(context.Background(), spec.ProcessCanonical, req, raw, nil)
+		if spec.Engine != nil {
+			result, err := processEngineRawForTest(context.Background(), spec.Engine, req, raw, nil)
 			if !errors.Is(err, rpc.ErrMalformedResponse) || result.Value() != nil || result.Evidence() != nil {
 				t.Fatalf("processed failure = %+v, %v", result, err)
 			}

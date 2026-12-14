@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/ethadapter"
@@ -70,32 +69,35 @@ type bridgeSink struct {
 	logs     chan types.Log
 	receipts chan []*types.Receipt
 	query    ethereum.FilterQuery
+	sub      ethereum.Subscription
 }
 
 func newBridgeSink(kind string, capacity int) *bridgeSink {
 	return &bridgeSink{kind: kind, heads: make(chan *types.Header, capacity), logs: make(chan types.Log, capacity), receipts: make(chan []*types.Receipt, capacity)}
 }
 func (s *bridgeSink) subscribe(ctx context.Context, c *ethadapter.Client) (ethereum.Subscription, error) {
+	var err error
 	switch s.kind {
 	case "heads":
-		return c.SubscribeNewHead(ctx, s.heads)
+		s.sub, err = c.SubscribeNewHead(ctx, s.heads)
 	case "logs":
-		return c.SubscribeFilterLogs(ctx, s.query, s.logs)
+		s.sub, err = c.SubscribeFilterLogs(ctx, s.query, s.logs)
 	case "receipts":
-		return c.SubscribeTransactionReceipts(ctx, nil, s.receipts)
+		s.sub, err = c.SubscribeTransactionReceipts(ctx, nil, s.receipts)
 	default:
 		panic("invalid fixture stream")
 	}
+	return s.sub, err
 }
 func (s *bridgeSink) next(t *testing.T) common.Hash {
 	t.Helper()
 	switch s.kind {
 	case "heads":
-		return bridgeAwait(t, s.heads).Hash()
+		return bridgeAwait(t, s.heads, s.sub).Hash()
 	case "logs":
-		return bridgeAwait(t, s.logs).BlockHash
+		return bridgeAwait(t, s.logs, s.sub).BlockHash
 	case "receipts":
-		rows := bridgeAwait(t, s.receipts)
+		rows := bridgeAwait(t, s.receipts, s.sub)
 		if len(rows) == 0 {
 			t.Fatal("expected fixture receipt")
 		}
@@ -161,16 +163,16 @@ func bridgeTerminal(t *testing.T, sub ethereum.Subscription, want error) {
 		} else if ok && err != nil {
 			t.Fatalf("active stop acquired failure: %v", err)
 		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("terminal channel blocked behind unread delivery")
+	case <-t.Context().Done():
+		t.Fatal("test ended before terminal channel completed")
 	}
 	select {
 	case _, ok := <-sub.Err():
 		if ok {
 			t.Fatal("more than one terminal error")
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("terminal channel was not closed")
+	case <-t.Context().Done():
+		t.Fatal("test ended before terminal channel closed")
 	}
 }
 func bridgeWaitClose(t *testing.T, fn func()) {
@@ -179,8 +181,8 @@ func bridgeWaitClose(t *testing.T, fn func()) {
 	go func() { fn(); close(done) }()
 	select {
 	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("close barrier did not finish")
+	case <-t.Context().Done():
+		t.Fatal("test ended before close barrier completed")
 	}
 }
 
@@ -380,8 +382,8 @@ func TestIndependentBridgeCloseRacesRegistrationAndSourceSetup(t *testing.T) {
 		go func() { wg.Wait(); close(done) }()
 		select {
 		case <-done:
-		case <-time.After(10 * time.Second):
-			t.Fatal("registration race leaked work")
+		case <-t.Context().Done():
+			t.Fatal("test ended before registration race joined")
 		}
 	}
 }
@@ -427,7 +429,7 @@ func TestIndependentBindContractWatchConsumesAdapterLogs(t *testing.T) {
 	}
 	defer sub.Unsubscribe()
 	peer.push(t, block)
-	log := bridgeAwait(t, logs)
+	log := bridgeAwait(t, logs, sub)
 	var decoded struct{ Value *big.Int }
 	if err := contract.UnpackLog(&decoded, "Changed", log); err != nil {
 		t.Fatal(err)
@@ -453,7 +455,7 @@ func TestIndependentBridgeReceiptQueryIsFrozenBeforeCallerMutation(t *testing.T)
 	query.TransactionHashes[0] = block.receipts[0].TxHash
 	query.TransactionHashes = append(query.TransactionHashes, block.receipts[0].TxHash)
 	peer.push(t, block)
-	got := bridgeAwait(t, out)
+	got := bridgeAwait(t, out, sub)
 	if len(got) != 1 || !reflect.DeepEqual(got[0], block.receipts[1]) {
 		t.Fatalf("caller mutation changed frozen receipt selection: %+v", got)
 	}
@@ -485,13 +487,13 @@ func TestIndependentDefaultBridgeHandlesRepresentativeLargeBlock(t *testing.T) {
 				}
 			case "logs":
 				for i := range block.logs {
-					got := bridgeAwait(t, sink.logs)
+					got := bridgeAwait(t, sink.logs, sub)
 					if !reflect.DeepEqual(got, block.logs[i]) {
 						t.Fatalf("large log %d changed", i)
 					}
 				}
 			case "receipts":
-				rows := bridgeAwait(t, sink.receipts)
+				rows := bridgeAwait(t, sink.receipts, sub)
 				if !reflect.DeepEqual(rows, block.receipts) {
 					t.Fatal("large receipt set changed")
 				}

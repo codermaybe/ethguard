@@ -21,9 +21,7 @@ type memberSlot struct {
 	pool.Emission
 	dependencyUsage *dependencyUsage
 	summary         *responseFacts
-	result          adjudication.CanonicalResult
-	callResult      *adjudication.CallResult
-	checkedResult   *adjudication.ProcessedValue
+	processed       adjudication.ProcessedSlot
 	extensions      adjudication.ExtensionSample
 	complete        bool
 	judged          bool
@@ -85,38 +83,10 @@ func (state *invocationState) sourceFacts() []rpc.SourceSummary {
 	return sources
 }
 
-func (state *invocationState) observations() []rpc.Observation {
-	obs := make([]rpc.Observation, len(state.slots))
+func (state *invocationState) slotObservations() []adjudication.SlotObservation {
+	obs := make([]adjudication.SlotObservation, len(state.slots))
 	for i, slot := range state.slots {
-		obs[i] = ObservationFromEmission(slot.Emission)
-	}
-	return obs
-}
-
-func (state *invocationState) canonicalObservations() ([]adjudication.CanonicalObservation, error) {
-	obs := make([]adjudication.CanonicalObservation, len(state.slots))
-	for i, slot := range state.slots {
-		var err error
-		obs[i], err = adjudication.CanonicalFromSummary(slot.sourceFacts(), slot.result)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return obs, nil
-}
-
-func (state *invocationState) callObservations() []adjudication.CallObservation {
-	obs := make([]adjudication.CallObservation, len(state.slots))
-	for i, slot := range state.slots {
-		obs[i] = adjudication.CallObservation{Source: slot.sourceFacts(), Result: slot.callResult}
-	}
-	return obs
-}
-
-func (state *invocationState) checkedObservations() []adjudication.CheckedObservation {
-	obs := make([]adjudication.CheckedObservation, len(state.slots))
-	for i, slot := range state.slots {
-		obs[i] = adjudication.CheckedObservation{Source: slot.sourceFacts(), Result: slot.checkedResult}
+		obs[i] = adjudication.SlotObservation{Source: slot.sourceFacts(), Value: slot.processed}
 	}
 	return obs
 }
@@ -186,7 +156,7 @@ func (a *Aggregator) admitSlot(state *invocationState, i int) {
 		errText = evidenceError(state.ctx, state.slots[i].Response.Err())
 	}
 	response := state.slots[i].Response
-	bodyEligible := response.Exchange.Cause == nil && (response.Answer.Kind == rpc.AnswerResult && len(response.Answer.Result) > 0 || state.callResolver != nil && response.Answer.Kind == rpc.AnswerProtocolError)
+	bodyEligible := response.Exchange.Cause == nil && (response.Answer.Kind == rpc.AnswerResult && len(response.Answer.Result) > 0 || state.engine.AcceptsProtocolError() && response.Answer.Kind == rpc.AnswerProtocolError)
 	state.recordEvidence("response", state.preparedMethod, state.slots[i].Src.Ref(), response.Answer.Result, errText)
 	if !bodyEligible || a.decodeGate == nil || state.plan == nil || state.plan.Workload != adjudication.WorkloadHeavy {
 		a.admitSlotProcessing(state, i, nil)
@@ -196,14 +166,12 @@ func (a *Aggregator) admitSlot(state *invocationState, i int) {
 	if gateErr := permit.acquire(state.ctx); gateErr != nil {
 		slot := &state.slots[i]
 		method := slot.Response.Answer.Interpretation
-		eligible := slot.Response.Answer.Kind == rpc.AnswerResult || state.callResolver != nil && slot.Response.Answer.Kind == rpc.AnswerProtocolError
+		eligible := slot.Response.Answer.Kind == rpc.AnswerResult || state.engine.AcceptsProtocolError() && slot.Response.Answer.Kind == rpc.AnswerProtocolError
 		if eligible && slot.Response.Exchange.Cause == nil && method.State == rpc.InterpretationUnassessed && method.Cause == nil {
 			state.recordAdmissionFault(i, pool.ProcessingWaitCanceled(gateErr))
 		}
 		state.slots[i].complete = true
-		if state.processorRoute != nil || state.callResolver != nil || state.checkedResolver != nil {
-			state.slots[i].compactResponse()
-		}
+		state.slots[i].compactResponse()
 		return
 	}
 	defer permit.releaseIfHeld()
@@ -224,23 +192,19 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, permit *
 	// A valid revert has a protocol cause and saved execution facts, so the
 	// resolver's explicit candidate policy controls whether facts are retained.
 	defer func() {
-		if adjudication.SourceCause(slot.sourceFacts(), state.callResolver != nil) != nil {
-			slot.result = adjudication.CanonicalResult{}
-			slot.callResult = nil
-			slot.checkedResult = nil
+		if adjudication.SourceCause(slot.sourceFacts(), state.engine.AcceptsProtocolError()) != nil {
+			slot.processed = nil
 			slot.extensions = adjudication.ExtensionSample{}
 		}
-		if state.processorRoute != nil || state.callResolver != nil || state.checkedResolver != nil {
-			slot.compactResponse()
-		}
+		slot.compactResponse()
 	}()
-	if slot.Response.CandidateErr(state.callResolver != nil) != nil {
+	if slot.Response.CandidateErr(state.engine.AcceptsProtocolError()) != nil {
 		return
 	}
 	var candidate []byte
 	if slot.Response.Answer.Kind == rpc.AnswerResult {
 		candidate = slot.Response.Answer.Result
-	} else if state.callResolver != nil {
+	} else if state.engine.AcceptsProtocolError() {
 		candidate, _ = slot.Response.Candidate(true)
 	}
 	value, err := jsonsafe.Parse(candidate)
@@ -248,48 +212,18 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, permit *
 		slot.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationRejected, Cause: fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)}
 		return
 	}
-	var savedCall adjudication.CallObservation
-	if state.callResolver != nil {
-		savedCall = state.callResolver.ProcessCallChecked(ObservationFromEmission(slot.Emission), value)
-		if savedCall.Result == nil {
-			slot.Response.Answer.Interpretation = savedCall.Source.Answer.Interpretation
-			if slot.Response.Answer.Interpretation.State == rpc.InterpretationInternalFailure {
-				state.internalFault = errors.Join(state.internalFault, slot.Response.Answer.Interpretation.Cause)
-			}
-			if state.sourceCapture != nil && slot.Response.Answer.Interpretation.Cause != nil {
-				state.recordEvidence("admission", state.preparedMethod, slot.Src.Ref(), nil, evidenceError(state.ctx, slot.Response.Answer.Interpretation.Cause))
-			}
-			return
+	processed := state.engine.Process(state.ctx, state.admissionRequest, ObservationFromEmission(slot.Emission), value, a.sameSourceCaller(state, i, permit))
+	if processed.Value == nil {
+		slot.Response.Answer.Interpretation = processed.Source.Answer.Interpretation
+		if processed.Source.Answer.Interpretation.State == rpc.InterpretationInternalFailure {
+			state.internalFault = errors.Join(state.internalFault, processed.Source.Answer.Interpretation.Cause)
 		}
-		slot.callResult = savedCall.Result
-	}
-	if state.processorRoute != nil {
-		result, err := state.processorRoute(state.ctx, state.admissionRequest, value, a.sameSourceCaller(state, i, permit))
-		switch {
-		case errors.Is(err, rpc.ErrInvalidCanonicalResult), err != nil && !result.IsZero(), err == nil && result.IsZero():
-			if !errors.Is(err, rpc.ErrInvalidCanonicalResult) {
-				err = fmt.Errorf("%w: processor returned an inconsistent result/error pair", rpc.ErrInvalidCanonicalResult)
-			}
-			state.internalFault = errors.Join(state.internalFault, err)
-			slot.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: err}
-			return
-		case err != nil:
-			state.recordAdmissionFault(i, err)
-			return
+		if state.sourceCapture != nil && processed.Source.Answer.Interpretation.Cause != nil {
+			state.recordEvidence("admission", state.preparedMethod, slot.Src.Ref(), nil, evidenceError(state.ctx, processed.Source.Answer.Interpretation.Cause))
 		}
-		slot.result = result
+		return
 	}
-	if state.checkedResolver != nil {
-		processed := state.checkedResolver.ProcessChecked(ObservationFromEmission(slot.Emission), value)
-		if processed.Result == nil {
-			slot.Response.Answer.Interpretation = processed.Source.Answer.Interpretation
-			if processed.Source.Answer.Interpretation.State == rpc.InterpretationInternalFailure {
-				state.internalFault = errors.Join(state.internalFault, processed.Source.Answer.Interpretation.Cause)
-			}
-			return
-		}
-		slot.checkedResult = processed.Result
-	}
+	slot.processed = processed.Value
 
 	if state.plan != nil && state.plan.Bind != nil && state.reference != nil && slot.Response.Answer.Kind == rpc.AnswerResult {
 		if err := state.plan.Bind(state.ctx, state.admissionRequest, state.reference, value, a.sameSourceCaller(state, i, permit)); err != nil {
@@ -297,19 +231,9 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, permit *
 			return
 		}
 	}
-	if state.processorRoute != nil || state.callResolver != nil || state.checkedResolver != nil {
-		// The processor and any same-source binding have both completed.
-		slot.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationValidated}
-	}
+	// The processor and any same-source binding have both completed.
+	slot.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationValidated}
 	if slot.Response.Answer.Kind == rpc.AnswerResult && response.HasResult(state.preparedMethod) {
-		// Raw custom resolvers perform method judgment later. Establish the
-		// generated official-shape precondition before walking their unknowns.
-		if state.processorRoute == nil && state.callResolver == nil && state.checkedResolver == nil {
-			if err := response.ValidateResult(state.preparedMethod, value); err != nil {
-				state.recordAdmissionFault(i, fmt.Errorf("%w: official response: %v", rpc.ErrMalformedResponse, err))
-				return
-			}
-		}
 		extensions, err := fieldprojection.Extract(state.preparedMethod, slot.Src.Ref(), value)
 		if err != nil {
 			if errors.Is(err, rpc.ErrInvalidOutcome) || errors.Is(err, rpc.ErrMemoryBudget) {
@@ -323,17 +247,14 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, permit *
 		slot.extensions = extensions
 	}
 
-	if state.processorRoute != nil {
-		paired, err := adjudication.NewCanonicalObservation(ObservationFromEmission(slot.Emission), slot.result)
-		if err == nil && !state.forwarded() && !state.pendingLocal {
-			paired, err = state.candidates.Retain(paired)
-		}
+	if interner, ok := state.engine.(adjudication.SlotInterner); ok && !state.forwarded() && !state.pendingLocal {
+		interned, err := interner.Intern(&state.candidates, slot.sourceFacts(), slot.processed)
 		if err != nil {
 			state.internalFault = errors.Join(state.internalFault, err)
 			slot.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: err}
 			return
 		}
-		slot.result = paired.Result()
+		slot.processed = interned
 	}
 }
 
@@ -349,32 +270,13 @@ func (state *invocationState) freezeUnobserved() {
 	}
 }
 
-// canStop inspects saved candidates only. Raw/custom resolvers without a pure
-// evaluator conservatively wait for all members. eth_call also waits when its
-// saved evaluation withholds the data dimension. No raw hook or commit runs
-// on an incremental arrival.
+// canStop inspects saved candidates only. eth_call also waits when its saved
+// evaluation withholds the data dimension.
 func (state *invocationState) canStop() bool {
 	if state.internalFault != nil || state.snap.Mode == rpc.CorroborationUnanimity || state.forwarded() || state.pendingLocal || state.ctx.Err() != nil {
 		return false
 	}
-	var decision rpc.Decision
-	var err error
-	if state.callResolver != nil {
-		decision, err = state.callResolver.EvaluateCall(state.snap, state.callObservations())
-	} else if state.checkedResolver != nil {
-		decision, err = state.checkedResolver.EvaluateChecked(state.snap, state.checkedObservations())
-	} else {
-		evaluator, ok := state.canonicalResolver.(adjudication.CanonicalEvaluator)
-		if !ok {
-			return false
-		}
-		observations, pairingErr := state.canonicalObservations()
-		if pairingErr != nil {
-			state.internalFault = errors.Join(state.internalFault, pairingErr)
-			return false
-		}
-		decision, err = evaluator.EvaluateCanonical(state.snap, observations)
-	}
+	decision, err := state.engine.Evaluate(&state.snap, state.slotObservations())
 	if err != nil || decision.Status != rpc.Corroborated {
 		return false
 	}

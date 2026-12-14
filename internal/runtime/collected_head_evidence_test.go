@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"fmt"
+	"math/big"
 	"sync"
 	"testing"
 
@@ -45,13 +46,34 @@ func (d *collectedHeadDialer) DialContext(ctx context.Context, endpoint string) 
 	return &collectedHeadTransport{Transport: t, owner: d}, nil
 }
 
+func (d *collectedHeadDialer) SupportsBoundedReads() bool { return true }
+
 type collectedHeadTransport struct {
 	transport.Transport
 	owner *collectedHeadDialer
 }
 
 func (t *collectedHeadTransport) Call(ctx context.Context, method string, params ...any) rpc.Response {
-	response := t.Transport.Call(ctx, method, params...)
+	return t.awaitHead(ctx, method, t.Transport.Call(ctx, method, params...))
+}
+
+func (t *collectedHeadTransport) CallBounded(ctx context.Context, limit int64, method string, params ...any) rpc.Response {
+	bounded, ok := t.Transport.(transport.BoundedCaller)
+	if !ok {
+		return rpc.Response{Exchange: rpc.Exchange{Cause: transport.ErrBoundedReadUnsupported}}
+	}
+	return t.awaitHead(ctx, method, bounded.CallBounded(ctx, limit, method, params...))
+}
+
+func (t *collectedHeadTransport) ChainIDBounded(ctx context.Context, limit int64) (*big.Int, error) {
+	prober, ok := t.Transport.(transport.BoundedIdentityProber)
+	if !ok {
+		return nil, transport.ErrBoundedReadUnsupported
+	}
+	return prober.ChainIDBounded(ctx, limit)
+}
+
+func (t *collectedHeadTransport) awaitHead(ctx context.Context, method string, response rpc.Response) rpc.Response {
 	if method != "eth_getBlockByNumber" || response.Answer.Kind == rpc.AnswerUnassessed {
 		return response
 	}

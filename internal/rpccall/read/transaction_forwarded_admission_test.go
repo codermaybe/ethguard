@@ -30,7 +30,7 @@ func TestTransactionForwardedAdmissionBindingKept(t *testing.T) {
 				request = rpc.Request{Method: method, Params: []any{blockHash, index}}
 			}
 			agg := forwardedFleet(t, method, plan, raw)
-			decision, err := agg.Aggregate(context.Background(), request)
+			decision, err := agg.Aggregate(context.Background(), request, TestReceiveLimits())
 			if err != nil || decision.Status != rpc.Forwarded {
 				t.Fatalf("forwarded round = %+v, %v", decision, err)
 			}
@@ -46,7 +46,7 @@ func TestTransactionForwardedAdmissionBindingKept(t *testing.T) {
 				mismatched.Params = []any{"0x" + other, index}
 			}
 			counts.reset()
-			if _, err := agg.Aggregate(context.Background(), mismatched); !errors.Is(err, rpc.ErrMalformedResponse) {
+			if _, err := agg.Aggregate(context.Background(), mismatched, TestReceiveLimits()); !errors.Is(err, rpc.ErrMalformedResponse) {
 				t.Fatalf("mismatched forwarded request = %v, want the binding's malformed class", err)
 			}
 			if counts.process.Load() != 1 || counts.admit.Load() != 0 || counts.encode.Load() != 0 {

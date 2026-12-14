@@ -25,7 +25,7 @@ func pendingObs(values ...string) []rpc.Observation {
 // resolution over the plan's own resolver.
 func resolveLocalThroughPlan(t *testing.T, plan adjudication.ReadPlan, obs []rpc.Observation) rpc.Decision {
 	t.Helper()
-	decision, err := adjudication.ResolveLocalObservation(plan.Normalize, plan.Resolver, obs)
+	decision, err := adjudication.ResolveObservations(t.Context(), plan.Engine, nil, true, rpc.Request{Method: plan.Method}, obs)
 	if err != nil {
 		t.Fatalf("resolve local: %v", err)
 	}
@@ -88,7 +88,7 @@ func TestPendingLocalSlice(t *testing.T) {
 				first, second, third = `"0x64"`, `"0x65"`, `"0x66"`
 			}
 			obs := pendingObs(first, second, third)
-			decision, err := adjudication.ResolveLocalObservation(tc.plan.Normalize, tc.plan.Resolver, obs)
+			decision, err := adjudication.ResolveObservations(t.Context(), tc.plan.Engine, nil, true, rpc.Request{Method: tc.plan.Method}, obs)
 			if err != nil {
 				t.Fatalf("%s: %v", tc.name, err)
 			}
@@ -104,7 +104,7 @@ func TestPendingLocalSlice(t *testing.T) {
 				{Attempted: true, Source: rpc.SourceRef{Name: "a", ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("down")}}},
 				{Attempted: true, Source: rpc.SourceRef{Name: "b", ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"not-hex"`)}}},
 			}
-			decision, err := adjudication.ResolveLocalObservation(tc.plan.Normalize, tc.plan.Resolver, failed)
+			decision, err := adjudication.ResolveObservations(t.Context(), tc.plan.Engine, nil, true, rpc.Request{Method: tc.plan.Method}, failed)
 			if err == nil || !errors.Is(err, rpc.ErrNoValidResponse) {
 				t.Fatalf("%s: got %v, want ErrNoValidResponse", tc.name, err)
 			}
@@ -128,7 +128,7 @@ func TestPendingLocalSlice(t *testing.T) {
 		call := compiledPlan(t, MethodCall)
 		revert := &rpc.RPCError{Code: -32000, Message: "execution reverted"}
 		obs := []rpc.Observation{{Attempted: true, Source: rpc.SourceRef{Name: "a", ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerProtocolError, RPCError: revert, Cause: rpctest.RPCError(-32000, "execution reverted")}}}}
-		decision, err := adjudication.ResolveLocalObservation(call.Normalize, call.Resolver, obs)
+		decision, err := adjudication.ResolveObservations(t.Context(), call.Engine, nil, true, rpc.Request{Method: call.Method}, obs)
 		if err != nil {
 			t.Fatalf("pending revert: %v", err)
 		}
@@ -155,11 +155,10 @@ func TestPendingLocalSlice(t *testing.T) {
 			default:
 				value = `"0x64"`
 			}
-			corroborating, ok := tc.plan.Resolver.(adjudication.CorroboratingResolver)
-			if !ok {
-				t.Fatalf("%s lost the corroborating resolver", tc.name)
+			if !tc.plan.Corroborating() {
+				t.Fatalf("%s lost the corroborating engine", tc.name)
 			}
-			decision, err := corroborating.ResolveCorroborated(adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}, pendingObs(value, value))
+			decision, err := adjudication.ResolveObservations(t.Context(), tc.plan.Engine, &adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}, false, rpc.Request{Method: tc.plan.Method}, pendingObs(value, value))
 			if err != nil {
 				t.Fatalf("%s: %v", tc.name, err)
 			}
@@ -222,22 +221,18 @@ func TestPendingLocalExtendedMethods(t *testing.T) {
 			if needed {
 				t.Fatalf("%s pending declared a reference need", tc.name)
 			}
-			prepared, _, err := tc.plan.PrepareWithReference(req, evidence, false, planTestBasis())
+			prepared, _, err := prepareReferenceForTest(tc.plan, req, evidence, false, planTestBasis())
 			if err != nil {
 				t.Fatal(err)
 			}
 			if len(prepared.Params) != len(tc.params) {
 				t.Fatalf("%s pending request reshaped: %#v", tc.name, prepared.Params)
 			}
-			if tc.plan.Canonical != nil {
-				if err := tc.plan.ValidateExecution(); err != nil {
-					t.Fatalf("%s lost executable canonical pending route: %v", tc.name, err)
-				}
-				if tc.plan.Resolver != nil {
-					t.Fatalf("%s retained a raw resolver beside canonical processing", tc.name)
-				}
-			} else if _, ok := tc.plan.Resolver.(adjudication.CorroboratingResolver); !ok {
-				t.Fatalf("%s lost corroborating resolver", tc.name)
+			if err := tc.plan.ValidateExecution(); err != nil {
+				t.Fatalf("%s lost executable pending route: %v", tc.name, err)
+			}
+			if !tc.plan.Corroborating() {
+				t.Fatalf("%s lost corroborating engine", tc.name)
 			}
 		})
 	}

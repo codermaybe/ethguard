@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
 
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/rpc"
@@ -17,15 +18,11 @@ import (
 
 // decoratedOutcomePolicy forwards the mandatory Outcome and corroboration
 // contract through a decorator without reinterpreting source responses.
-type decoratedOutcomePolicy struct{ adjudication.Resolver }
-
-func (p decoratedOutcomePolicy) ResolveCorroborated(c adjudication.Corroboration, obs []rpc.Observation) (adjudication.Outcome, error) {
-	return p.Resolver.(adjudication.CorroboratingResolver).ResolveCorroborated(c, obs)
-}
+type decoratedOutcomePolicy struct{ adjudication.ReadEngine }
 
 // quantityStrict is a plain strict policy over hex-quantity strings.
-func quantityStrict(opts ...adjudication.StrictOption) adjudication.Resolver {
-	return adjudication.Strict(func(v json.RawMessage) (string, error) {
+func quantityStrict(opts ...adjudicationfixture.StrictOption) adjudication.ReadEngine {
+	return adjudicationfixture.Strict(func(v json.RawMessage) (string, error) {
 		var s string
 		err := json.Unmarshal(v, &s)
 		return s, err
@@ -57,17 +54,18 @@ func TestDecoratedMandatoryOutcomeParity(t *testing.T) {
 	} {
 		t.Run(variant.name, func(t *testing.T) {
 			members := make([]pool.Member, 0, len(nodes))
-			for i, node := range nodes {
-				members = append(members, pool.Member{Name: fmt.Sprintf("node-%d", i), URL: node.URL()})
+			// Early completion waits for every member before the representative.
+			for _, i := range []int{3, 4, 0, 1, 2} {
+				members = append(members, pool.Member{Name: fmt.Sprintf("node-%d", i), URL: nodes[i].URL()})
 			}
 			p := collectedResponsePool(t, 0, "eth_chainId", members, nil)
-			policy := quantityStrict(adjudication.WithQuorum(2))
+			policy := quantityStrict(adjudicationfixture.WithQuorum(2))
 			if variant.decorated {
-				policy = decoratedOutcomePolicy{Resolver: policy}
+				policy = decoratedOutcomePolicy{ReadEngine: policy}
 			}
 			rec := &captureRecorder{}
-			aggregate := New(p, corrob, WithPlans(map[string]adjudication.ReadPlan{"eth_chainId": {Method: "eth_chainId", Resolver: policy}}), WithRecorder(rec), WithCollectTimeout(2*time.Second))
-			decision, err := aggregate.Aggregate(context.Background(), rpc.Request{Method: "eth_chainId"})
+			aggregate := New(p, corrob, WithPlans(map[string]adjudication.ReadPlan{"eth_chainId": {Method: "eth_chainId", Workload: adjudication.WorkloadSmall, Engine: policy}}), WithRecorder(rec), WithCollectTimeout(2*time.Second))
+			decision, err := aggregate.Aggregate(context.Background(), rpc.Request{Method: "eth_chainId"}, TestReceiveLimits())
 			if err != nil {
 				t.Fatalf("Aggregate: %v", err)
 			}
@@ -128,7 +126,7 @@ func TestRoundSeparatesDialFailureFromSchedulingAbsence(t *testing.T) {
 // is exactly the double semantics the outcome statement exists to remove.
 func TestStatedVerdictsSkipSecondNormalize(t *testing.T) {
 	normalizeCalls := 0
-	policy := adjudication.Strict(func(v json.RawMessage) (string, error) {
+	policy := adjudicationfixture.Strict(func(v json.RawMessage) (string, error) {
 		normalizeCalls++
 		var s string
 		err := json.Unmarshal(v, &s)
@@ -139,7 +137,7 @@ func TestStatedVerdictsSkipSecondNormalize(t *testing.T) {
 	obs := []rpc.Observation{
 		{Attempted: true, Source: rpc.SourceRef{Name: sources[0].Name(), ID: sources[0].ID()}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"1"`)}}},
 	}
-	outcome, err := policy.Resolve(obs)
+	outcome, err := adjudication.ResolveObservations(context.Background(), policy, nil, false, rpc.Request{}, obs)
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
@@ -170,7 +168,7 @@ func TestSourceFaultsAssembledOnceFromResolverJudgments(t *testing.T) {
 	sources := namedSources(t, "normalize", "transport", "good")
 	badMethod, network := errors.New("normalize failed"), errors.New("connection interrupted")
 	calls := 0
-	policy := adjudication.Strict(func(raw json.RawMessage) (string, error) {
+	policy := adjudicationfixture.Strict(func(raw json.RawMessage) (string, error) {
 		calls++
 		if string(raw) == `"bad"` {
 			return "", badMethod
@@ -186,7 +184,7 @@ func TestSourceFaultsAssembledOnceFromResolverJudgments(t *testing.T) {
 	for i, emission := range emissions {
 		obs[i] = ObservationFromEmission(emission)
 	}
-	outcome, err := policy.Resolve(obs)
+	outcome, err := adjudication.ResolveObservations(context.Background(), policy, nil, false, rpc.Request{}, obs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,15 +219,19 @@ func TestSourceFaultsAssembledOnceFromResolverJudgments(t *testing.T) {
 // A custom resolver owns method judgments but need not pre-render the public
 // source/fault views. The coordinator must project them without parsing again.
 type judgmentOnlyPolicy struct {
-	adjudication.Resolver
+	adjudication.ReadEngine
 	cause error
 	calls *int
 }
 
-func (p judgmentOnlyPolicy) Resolve(obs []rpc.Observation) (adjudication.Outcome, error) {
+func (p judgmentOnlyPolicy) Resolve(_ *adjudication.Corroboration, _ bool, slots []adjudication.SlotObservation) (adjudication.Outcome, error) {
+	obs := make([]rpc.SourceSummary, len(slots))
+	for i := range slots {
+		obs[i] = slots[i].Source
+	}
 	*p.calls++
 	return adjudication.Outcome{
-		Decision: rpc.Decision{Status: rpc.Selected, Value: obs[2].Response.Answer.Result,
+		Decision: rpc.Decision{Status: rpc.Selected, Value: json.RawMessage(`"ok"`),
 			Support: []rpc.SourceRef{obs[2].Source},
 			Adjudication: rpc.Adjudication{Basis: len(obs), Required: 1, Reason: rpc.ReasonAccepted,
 				Candidates: []rpc.CandidateGroup{{Sources: []rpc.SourceRef{obs[2].Source}}}}},
@@ -250,9 +252,11 @@ func TestCustomOutcomeGetsIdempotentSourceProjection(t *testing.T) {
 		{Src: sources[2], Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"ok"`)}}},
 	}
 	calls := 0
-	policy := judgmentOnlyPolicy{Resolver: adjudication.ForwardResolver{}, cause: methodErr, calls: &calls}
-	state := invocationState{plan: &adjudication.ReadPlan{Resolver: policy}, slots: slotsFromEmissions(emissions),
+	policy := judgmentOnlyPolicy{ReadEngine: adjudication.ForwardEngine(), cause: methodErr, calls: &calls}
+	engine := policy
+	state := invocationState{ctx: t.Context(), plan: &adjudication.ReadPlan{Engine: engine}, engine: engine, slots: slotsFromEmissions(emissions),
 		invocation: beginInvocation(adjudication.Corroboration{}, sources, nil, false)}
+	(&Aggregator{}).admitPhase(&state)
 	decision, err := state.resolveValue()
 	if err != nil || calls != 1 || len(decision.Sources) != 3 || len(decision.Faults) != 2 || len(decision.SourceFaults) != 2 {
 		t.Fatalf("custom outcome not projected: %+v, %v, calls=%d", decision, err, calls)

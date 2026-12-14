@@ -58,7 +58,7 @@ type processingReference struct {
 	ref  rpc.ReferenceEvidence
 }
 
-func (s processingReference) Establish(ctx context.Context, _ adjudication.Invocation, _ rpc.ReferenceRequest) (*rpc.ReferenceEvidence, error) {
+func (s processingReference) Establish(ctx context.Context, _ adjudication.Invocation, _ rpc.ReferenceRequest, _ ReceiveLimits) (*rpc.ReferenceEvidence, error) {
 	release, err := s.gate.Acquire(ctx)
 	if err != nil {
 		return nil, err
@@ -66,9 +66,6 @@ func (s processingReference) Establish(ctx context.Context, _ adjudication.Invoc
 	defer release()
 	ref := s.ref
 	return &ref, nil
-}
-func (s processingReference) EstablishBounded(ctx context.Context, in adjudication.Invocation, r rpc.ReferenceRequest, _ ReceiveLimits) (*rpc.ReferenceEvidence, error) {
-	return s.Establish(ctx, in, r)
 }
 func processingRead(t *testing.T, node *rpctest.Node, method string, gate *readProcessingGate, opts ...Option) (*Aggregator, *pool.Pool) {
 	t.Helper()
@@ -256,9 +253,8 @@ func TestProcessingHTTPD1UncleFeeAndLogsDependencies(t *testing.T) {
 			a, _ := processingRead(t, node, method, gate, WithReferenceStage(stage))
 			limits := declaredReadLimits()
 			limits.DependencyResponseLimit = 4096
-			capture := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 1 << 20}, true)
+			capture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
 			ctx = sourcecapture.WithCapture(ctx, capture)
-			limits.EvidenceCapture = capture
 			// Exercise the ordinary singleton selection contract with bounded
 			// reception; the typed strict entry additionally requires agreement.
 			d, err := a.aggregate(ctx, rpc.Request{Method: method, Params: params}, false, limits)

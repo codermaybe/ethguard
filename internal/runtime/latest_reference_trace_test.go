@@ -34,7 +34,7 @@ func tracePool(t *testing.T, nodes []*rpctest.Node) *pool.Pool {
 }
 
 // traceRecorder records the pipeline's observable events in order: the
-// plan's Prepare hook and the establishment rounds with the exact
+// plan's request validator and the establishment rounds with the exact
 // invocation each receives. The sharing proof rides the stage — Establish
 // receives the same pre-establishment invocation the business phases
 // continue with — so the recorded invocation carries the frozen basis and
@@ -48,20 +48,20 @@ type traceRecorder struct {
 	kinds       []rpc.ReferenceKind
 }
 
-func (r *traceRecorder) observe(ctx context.Context, req rpc.Request) (rpc.Request, error) {
+func (r *traceRecorder) observe(_ context.Context, _ adjudication.RequestView) error {
 	r.mu.Lock()
 	r.events = append(r.events, "validate")
 	r.mu.Unlock()
-	return req, nil
+	return nil
 }
 
-func (r *traceRecorder) Establish(ctx context.Context, invocation adjudication.Invocation, request rpc.ReferenceRequest) (*rpc.ReferenceEvidence, error) {
+func (r *traceRecorder) Establish(ctx context.Context, invocation adjudication.Invocation, request rpc.ReferenceRequest, limits read.ReceiveLimits) (*rpc.ReferenceEvidence, error) {
 	r.mu.Lock()
 	r.events = append(r.events, "establish")
 	r.invocations = append(r.invocations, invocation)
 	r.kinds = append(r.kinds, request.Kind)
 	r.mu.Unlock()
-	return r.inner.Establish(ctx, invocation, request)
+	return r.inner.Establish(ctx, invocation, request, limits)
 }
 
 func (r *traceRecorder) trace() ([]string, []adjudication.Invocation, []rpc.ReferenceKind) {
@@ -82,7 +82,7 @@ func mustCorroboration(t *testing.T, mode rpc.CorroborationMode, floor int) adju
 }
 
 // traceAggregator builds the composed read pipeline for the trace fixtures:
-// the compiled balance plan with a Prepare hook recording the invocation,
+// the compiled balance plan with a validator recording the invocation,
 // registered beside the recording establishment stage.
 func traceAggregator(t *testing.T, p *pool.Pool) (*read.Aggregator, *traceRecorder) {
 	t.Helper()
@@ -100,11 +100,7 @@ func traceAggregator(t *testing.T, p *pool.Pool) (*read.Aggregator, *traceRecord
 		t.Fatal(err)
 	}
 	recorded := &traceRecorder{inner: bundle.reference.stage}
-	plan.Prepare = recorded.observe
-	// This ordinary observation fixture replaces preparation with an unaudited
-	// hook, so it does not claim the compiled plan's bounded-workload support.
-	plan.Workload = adjudication.WorkloadUnspecified
-	plan.RequestFacts = nil
+	plan.ValidateRequest = recorded.observe
 	return read.New(p, mustCorroboration(t, rpc.CorroborationMajority, 2), read.WithPlans(map[string]adjudication.ReadPlan{
 		methods.MethodGetBalance: plan,
 	}), read.WithCollectTimeout(2*time.Second), read.WithReferenceStage(recorded)), recorded
@@ -137,7 +133,7 @@ func TestLatestReferenceTraceSharesOneInvocation(t *testing.T) {
 	}
 	p := tracePool(t, nodes)
 	aggregate, trace := traceAggregator(t, p)
-	decision, err := aggregate.Aggregate(context.Background(), rpc.Request{Method: "eth_getBalance", Params: []any{"0x1", "latest"}})
+	decision, err := aggregate.Aggregate(context.Background(), rpc.Request{Method: "eth_getBalance", Params: []any{"0x1", "latest"}}, testReceiveLimits())
 	if err != nil {
 		t.Fatalf("Aggregate: %v", err)
 	}
@@ -207,7 +203,7 @@ func TestSafeReferenceTracePreservesTagAndPins(t *testing.T) {
 		node.Return("eth_getBalance", "0x64")
 	}
 	aggregate, trace := traceAggregator(t, tracePool(t, nodes))
-	decision, err := aggregate.Aggregate(context.Background(), rpc.Request{Method: "eth_getBalance", Params: []any{"0x1", "safe"}})
+	decision, err := aggregate.Aggregate(context.Background(), rpc.Request{Method: "eth_getBalance", Params: []any{"0x1", "safe"}}, testReceiveLimits())
 	if err != nil || decision.Reference == nil || decision.Reference.Hash != hash || decision.Reference.Tag != "safe" {
 		t.Fatalf("decision=%+v err=%v", decision, err)
 	}
@@ -231,7 +227,7 @@ func TestReferenceFailureKeepsBusinessFanOutAtZero(t *testing.T) {
 	}
 	p := tracePool(t, nodes)
 	aggregate, trace := traceAggregator(t, p)
-	decision, err := aggregate.Aggregate(context.Background(), rpc.Request{Method: "eth_getBalance", Params: []any{"0x1", "latest"}})
+	decision, err := aggregate.Aggregate(context.Background(), rpc.Request{Method: "eth_getBalance", Params: []any{"0x1", "latest"}}, testReceiveLimits())
 	if err == nil {
 		t.Fatal("expected the failed establishment to fail the read")
 	}
@@ -246,8 +242,7 @@ func TestReferenceFailureKeepsBusinessFanOutAtZero(t *testing.T) {
 		t.Fatalf("pipeline events = %v, want one validate before one establish", events)
 	}
 	if len(invocations) != 1 || invocations[0].HasReference() {
-		// A failed establishment never reaches the second Prepare, so the
-		// only observation is the reference-less pre-establishment invocation.
+		// The stage received only the reference-less pre-establishment invocation.
 		t.Fatalf("a failed establishment must not leave a reference on the invocation: %+v", invocations)
 	}
 	for i, node := range nodes {

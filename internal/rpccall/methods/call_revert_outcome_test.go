@@ -1,6 +1,7 @@
 package methods
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -17,20 +18,17 @@ import (
 // classifies the execution dimension — winner supported, losing groups
 // dissented, admission failures unusable — while the data dimension keeps its
 // abstentions and assertions on the decision's own fields.
-// planCallRevert assembles the call-revert resolver exactly as the plan
-// compiler does: error bodies in, canonical success encoding.
-func planCallRevert() adjudication.Resolver {
-	return adjudication.NewCallRevertResolver(normalizeCallOutcome,
-		adjudication.WithRPCErrorBodies(), adjudication.WithCanonicalValue(encodeCallSuccess))
+func planCallRevert() adjudication.ReadEngine {
+	return adjudication.NewCheckedCallEngine(processCallOutcome)
 }
 
-func callOutcomeOutcome(t *testing.T, policy adjudication.Resolver, obs []rpc.Observation) (adjudication.Outcome, error) {
+func callOutcomeOutcome(t *testing.T, policy adjudication.ReadEngine, obs []rpc.Observation) (adjudication.Outcome, error) {
 	t.Helper()
-	outcome, err := policy.Resolve(obs)
+	outcome, err := adjudication.ResolveObservations(context.Background(), policy, nil, false, rpc.Request{}, obs)
 	return outcome, err
 }
 
-func callOutcomeOutcomeStated(t *testing.T, policy adjudication.Resolver, obs []rpc.Observation) adjudication.Outcome {
+func callOutcomeOutcomeStated(t *testing.T, policy adjudication.ReadEngine, obs []rpc.Observation) adjudication.Outcome {
 	t.Helper()
 	outcome, err := callOutcomeOutcome(t, policy, obs)
 	if err != nil {
@@ -44,11 +42,7 @@ func invocationSnap() adjudication.Corroboration {
 }
 
 func TestCallRevertForwardedPreservesSingleSourceOutcome(t *testing.T) {
-	plan, err := CompilePlan(callSpec())
-	if err != nil {
-		t.Fatal(err)
-	}
-	resolver := plan.Resolver.(adjudication.CorroboratingResolver)
+	resolver := planResolver(t, MethodCall)
 	for _, tc := range []struct {
 		name    string
 		data    string
@@ -67,7 +61,7 @@ func TestCallRevertForwardedPreservesSingleSourceOutcome(t *testing.T) {
 				{Source: rpc.SourceRef{ID: "b"}},
 				{Source: rpc.SourceRef{ID: "c"}},
 			}
-			outcome, err := resolver.ResolveCorroborated(adjudication.Corroboration{Mode: rpc.CorroborationForwarded}, obs)
+			outcome, err := adjudication.ResolveObservations(context.Background(), resolver, &adjudication.Corroboration{Mode: rpc.CorroborationForwarded}, false, rpc.Request{}, obs)
 			if err != nil {
 				t.Fatalf("forwarded revert: %v", err)
 			}
@@ -137,15 +131,15 @@ func TestCallRevertOutcomeMatchesResolve(t *testing.T) {
 		"success": success, "reverted": reverted, "conflict": conflict,
 	} {
 		t.Run(name, func(t *testing.T) {
-			plain, plainErr := policy.Resolve(obs)
+			plain, plainErr := adjudication.ResolveObservations(context.Background(), policy, nil, false, rpc.Request{}, obs)
 			outcome, outcomeErr := callOutcomeOutcome(t, policy, obs)
 			if (plainErr == nil) != (outcomeErr == nil) || plainErr != nil && plainErr.Error() != outcomeErr.Error() {
 				t.Fatalf("%s error mismatch: resolve %v, outcome %v", name, plainErr, outcomeErr)
 			}
 			assertSameAdjudication(t, "plain", plain.Decision, outcome)
 
-			corroborated, corroboratedErr := policy.(adjudication.CorroboratingResolver).ResolveCorroborated(snap, obs)
-			stated, statedErr := policy.(adjudication.CorroboratingResolver).ResolveCorroborated(snap, obs)
+			corroborated, corroboratedErr := adjudication.ResolveObservations(context.Background(), policy, &snap, false, rpc.Request{}, obs)
+			stated, statedErr := adjudication.ResolveObservations(context.Background(), policy, &snap, false, rpc.Request{}, obs)
 			if (corroboratedErr == nil) != (statedErr == nil) || corroboratedErr != nil && corroboratedErr.Error() != statedErr.Error() {
 				t.Fatalf("corroborated error mismatch: resolve %v, outcome %v", corroboratedErr, statedErr)
 			}
@@ -194,7 +188,7 @@ func TestCallRevertOutcomeClassifiesDimensionOnConflict(t *testing.T) {
 		{Attempted: true, Source: rpc.SourceRef{Name: "a", ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x64"`)}}},
 		{Attempted: true, Source: rpc.SourceRef{Name: "b", ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x65"`)}}},
 	}
-	_, resolveErr := policy.Resolve(obs)
+	_, resolveErr := adjudication.ResolveObservations(context.Background(), policy, nil, false, rpc.Request{}, obs)
 	if resolveErr == nil {
 		t.Fatal("expected an execution conflict")
 	}
@@ -222,7 +216,7 @@ func TestCallRevertOutcomeKeepsDataAbstentionStates(t *testing.T) {
 		rpcErrorObs("c", 3, "execution reverted", ``),
 		rpcErrorObs("d", 3, "execution reverted", `null`),
 	}
-	decision, err := policy.Resolve(obs)
+	decision, err := adjudication.ResolveObservations(context.Background(), policy, nil, false, rpc.Request{}, obs)
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
@@ -262,7 +256,7 @@ func TestCallRevertOutcomeWithheldDataStaysAbsent(t *testing.T) {
 		rpcErrorObs("b", 3, "execution reverted", `"0xbeef"`),
 		rpcErrorObs("c", 3, "execution reverted", ``),
 	}
-	decision, err := policy.Resolve(obs)
+	decision, err := adjudication.ResolveObservations(context.Background(), policy, nil, false, rpc.Request{}, obs)
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}

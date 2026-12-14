@@ -1,6 +1,7 @@
 package adjudication
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -18,8 +19,8 @@ func errObs() rpc.Observation {
 }
 
 func TestCorroborationMajorityAcceptsMinorityDissent(t *testing.T) {
-	p := Strict(rpc.CanonicalJSON, WithQuorum(2))
-	decision, err := p.Resolve([]rpc.Observation{
+	p := NewStrictEngine(rpc.CanonicalJSON, WithQuorum(2))
+	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
 		corrObs(`1`), corrObs(`1`), corrObs(`1`),
 		corrObs(`2`), corrObs(`2`),
 	})
@@ -32,8 +33,8 @@ func TestCorroborationMajorityAcceptsMinorityDissent(t *testing.T) {
 }
 
 func TestCorroborationUnanimityRejectsDissent(t *testing.T) {
-	p := Strict(rpc.CanonicalJSON, WithQuorum(2), WithUnanimity())
-	decision, err := p.Resolve([]rpc.Observation{
+	p := NewStrictEngine(rpc.CanonicalJSON, WithQuorum(2), WithUnanimity())
+	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
 		corrObs(`1`), corrObs(`1`), corrObs(`1`),
 		corrObs(`2`), corrObs(`2`),
 	})
@@ -48,8 +49,8 @@ func TestCorroborationUnanimityRejectsDissent(t *testing.T) {
 func TestCorroborationFailuresOccupyTheBasis(t *testing.T) {
 	// 2 valid agreeing answers plus 3 failed members: the required support
 	// is Q=3 of the 5-member basis, so a surviving pair cannot corroborate.
-	p := Strict(rpc.CanonicalJSON, WithQuorum(2))
-	_, err := p.Resolve([]rpc.Observation{
+	p := NewStrictEngine(rpc.CanonicalJSON, WithQuorum(2))
+	_, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
 		corrObs(`1`), corrObs(`1`), errObs(), errObs(), errObs(),
 	})
 	if !errors.Is(err, rpc.ErrInsufficientSupport) {
@@ -57,7 +58,7 @@ func TestCorroborationFailuresOccupyTheBasis(t *testing.T) {
 	}
 	// 3 valid agreeing answers plus 2 failed members corroborate: the denominator
 	// counts failures, and the threshold is met anyway.
-	decision, err := p.Resolve([]rpc.Observation{
+	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
 		corrObs(`1`), corrObs(`1`), corrObs(`1`), errObs(), errObs(),
 	})
 	if err != nil || decision.Decision.Status != rpc.Corroborated || len(decision.Decision.Support) != 3 {
@@ -68,8 +69,8 @@ func TestCorroborationFailuresOccupyTheBasis(t *testing.T) {
 func TestCorroborationSingleAdmittedResponseStaysSelected(t *testing.T) {
 	// Where the floor admits a lone response (H=1, one-member basis), it
 	// stays Selected: a corroboration claim needs two supporters (0028).
-	p := Strict(rpc.CanonicalJSON, WithQuorum(1))
-	decision, err := p.Resolve([]rpc.Observation{corrObs(`1`)})
+	p := NewStrictEngine(rpc.CanonicalJSON, WithQuorum(1))
+	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{corrObs(`1`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +79,7 @@ func TestCorroborationSingleAdmittedResponseStaysSelected(t *testing.T) {
 	}
 	// A multi-member basis with one survivor still refuses: the majority
 	// clause is measured against the whole basis, not the survivors.
-	_, err = p.Resolve([]rpc.Observation{corrObs(`1`), errObs(), errObs()})
+	_, err = ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{corrObs(`1`), errObs(), errObs()})
 	if !errors.Is(err, rpc.ErrInsufficientSupport) {
 		t.Fatalf("1-of-3 must refuse, got %v", err)
 	}
@@ -88,14 +89,12 @@ func TestResolveCorroboratedOverridesConstruction(t *testing.T) {
 	// A policy constructed without corroboration options keeps the legacy
 	// default through Resolve, but an invocation snapshot re-adjudicates the
 	// same observations under the supplied mode and floor.
-	p := Strict(rpc.CanonicalJSON)
-	_, err := p.Resolve([]rpc.Observation{corrObs(`1`), corrObs(`1`), corrObs(`2`)})
+	p := NewStrictEngine(rpc.CanonicalJSON)
+	_, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{corrObs(`1`), corrObs(`1`), corrObs(`2`)})
 	if !errors.Is(err, rpc.ErrConflict) {
 		t.Fatalf("legacy default must conflict on dissent, got %v", err)
 	}
-	corroborated, err := p.(CorroboratingResolver).ResolveCorroborated(Corroboration{Mode: rpc.CorroborationMajority, Floor: 2},
-		[]rpc.Observation{corrObs(`1`), corrObs(`1`), corrObs(`2`)},
-	)
+	corroborated, err := ResolveObservations(context.Background(), p, &Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}, false, rpc.Request{}, []rpc.Observation{corrObs(`1`), corrObs(`1`), corrObs(`2`)})
 	if err != nil || corroborated.Decision.Status != rpc.Corroborated || len(corroborated.Decision.Support) != 2 {
 		t.Fatalf("snapshot must adjudicate by majority, got %+v %v", corroborated, err)
 	}
@@ -141,8 +140,8 @@ func TestCorroborationModeString(t *testing.T) {
 // exists to weight. This pins that structurally — an observation carrying
 // arbitrary vendor noise clusters exactly like a clean one.
 func TestAdjudicationIsBlindToVendorNoise(t *testing.T) {
-	p := Strict(rpc.CanonicalJSON, WithQuorum(2))
-	decision, err := p.Resolve([]rpc.Observation{
+	p := NewStrictEngine(rpc.CanonicalJSON, WithQuorum(2))
+	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
 		corrObs(`{"result":1,"vendorExtra":"x"}`),
 		corrObs(`{"result":1,"vendorExtra":"y"}`),
 	})
@@ -154,7 +153,7 @@ func TestAdjudicationIsBlindToVendorNoise(t *testing.T) {
 	}
 	// The same normalizer output maps to one cluster regardless of payload
 	// spelling: the adjudicator's inputs are canonical keys only.
-	simple, err := p.Resolve([]rpc.Observation{
+	simple, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
 		corrObs(`{"a":1}`),
 		corrObs(`{"a": 1}`),
 	})
@@ -175,8 +174,8 @@ func TestCorroborationRejectsAmbiguousIdentity(t *testing.T) {
 			{"duplicate failure", []rpc.Observation{{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`1`)}}}, {Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("timeout")}}}}},
 		} {
 			t.Run(mode.String()+"/"+tc.name, func(t *testing.T) {
-				p := Strict(rpc.CanonicalJSON).(CorroboratingResolver)
-				if _, err := p.ResolveCorroborated(Corroboration{Mode: mode, Floor: 2}, tc.observations); !errors.Is(err, rpc.ErrInvalidOutcome) {
+				p := NewStrictEngine(rpc.CanonicalJSON)
+				if _, err := ResolveObservations(context.Background(), p, &Corroboration{Mode: mode, Floor: 2}, false, rpc.Request{}, tc.observations); !errors.Is(err, rpc.ErrInvalidOutcome) {
 					t.Fatalf("ambiguous identity accepted: %v", err)
 				}
 			})

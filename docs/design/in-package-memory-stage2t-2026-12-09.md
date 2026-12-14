@@ -1,5 +1,7 @@
 # 内存优化阶段推进：Step 2T
 
+> 历史阶段记录：本文记录 2026-12-09 Step 2T 阶段推进与测量结果；现行并发车道与内存治理实现见 [client-memory-budget.md](client-memory-budget.md)。
+
 日期：2026-12-09。上一阶段基线为 af30736c（生产代码为 9e19f920）。本次完成生成 writer 到 adjudication 的受控 JSON 交接；Step 4 typed/geth 出口仍保留严格验证。
 
 ## 当前状态与任务收尾

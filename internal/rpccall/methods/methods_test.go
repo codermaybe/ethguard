@@ -34,7 +34,7 @@ func TestStateReadPoliciesPinMovingTagsAndPreserveExplicitReferences(t *testing.
 				t.Fatal("the anchored state read declared no reference need")
 			}
 			evidence.Hash = pinned
-			prepared, pin, err := plan.PrepareWithReference(req, evidence, true, planTestBasis())
+			prepared, pin, err := prepareReferenceForTest(plan, req, evidence, true, planTestBasis())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -56,7 +56,7 @@ func TestStateReadPoliciesPinMovingTagsAndPreserveExplicitReferences(t *testing.
 				req := rpc.Request{Method: tc.name, Params: params}
 				// refOK=false: explicit references and pending need no
 				// establishment, and none may be demanded.
-				prepared, _, err := plan.PrepareWithReference(req, rpc.ReferenceEvidence{}, false, planTestBasis())
+				prepared, _, err := prepareReferenceForTest(plan, req, rpc.ReferenceEvidence{}, false, planTestBasis())
 				if err != nil {
 					t.Fatalf("%s %s: %v", tc.name, ref, err)
 				}
@@ -136,7 +136,7 @@ func TestQuantityPoliciesRejectNonCanonicalWireValues(t *testing.T) {
 
 func TestTransactionAdmissionClassifiesUnsupportedTypedObject(t *testing.T) {
 	plan := compiledPlan(t, MethodGetTransactionByHash)
-	_, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{
+	_, err := processPlanRawForTest(context.Background(), plan, rpc.Request{
 		Method: MethodGetTransactionByHash,
 		Params: []any{"0x0000000000000000000000000000000000000000000000000000000000000001"},
 	}, json.RawMessage(`{"type":"0x7f"}`), nil)

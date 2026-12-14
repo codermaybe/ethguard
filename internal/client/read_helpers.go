@@ -7,7 +7,7 @@ import (
 	"math/big"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -34,86 +34,110 @@ func aggregateScalar[T ~string](e *execution, method string, decode func(json.Ra
 	return &value, decision, nil
 }
 
-// decisionOf snapshots the aggregator-produced decision onto the result.
-// A local rejection before any adjudication constructs an empty CallResult
-// directly; this helper is only called with an aggregator outcome, so the
-// pointer always carries that outcome's facts.
-func decisionOf(decision rpc.Decision) *rpc.Decision {
-	return &decision
-}
-
-// readQuantity is the shared shape of the quantity reads: validate inside
-// the operation, aggregate, project through the owning method's normalizer.
-// The projection failure keeps the aggregated facts.
-func readQuantity(ctx context.Context, c *Client, method string, params ...any) (*big.Int, CallResult, error) {
-	return nativeRead(c, ctx, func(e *execution) (*big.Int, CallResult, error) {
-		return readQuantityExec(e.ctx, c, method, params...)
+// readQuantity handles the public quantity methods without input arguments.
+func readQuantity(ctx context.Context, c *Client, method string) (*big.Int, CallResult, error) {
+	return executeOperation(c, ctx, func(e *execution) (*big.Int, CallResult, error) {
+		return e.readQuantity(method)
 	})
 }
 
-func readQuantityExec(ctx context.Context, c *Client, method string, params ...any) (*big.Int, CallResult, error) {
-	decision, err := c.runtime.ReadStrict(ctx, rpc.Request{Method: method, Params: params})
+func (e *execution) readQuantity(method string, params ...any) (*big.Int, CallResult, error) {
+	decision, err := e.callTyped(method, params...)
 	if err != nil {
-		return nil, CallResult{Decision: decisionOf(decision)}, err
+		return nil, CallResult{Decision: &decision}, err
 	}
-	value, projectErr := c.decodedQuantity(method, decision)
-	return value, CallResult{Decision: decisionOf(decision)}, projectErr
+	value, projectErr := decodeQuantity(method, decision)
+	return value, CallResult{Decision: &decision}, projectErr
 }
 
-// decodedQuantity decodes a quantity decision through the owning method's
-// decimal comparison key.
-func (c *Client) decodedQuantity(method string, decision rpc.Decision) (*big.Int, error) {
-	decimal, err := c.Normalize(method, decision.Value)
-	if err != nil {
-		return nil, fmt.Errorf("ethguard: decode %s: %w", method, err)
+// decodeQuantity projects the admitted scalar without calling the method's
+// diagnostic normalizer or repeating its response processing.
+func decodeQuantity(method string, decision rpc.Decision) (*big.Int, error) {
+	var digits string
+	var err error
+	base := 16
+	if method == methods.MethodNetVersion {
+		var value ethapi.DecimalString
+		value, err = ethapi.NewDecimalString(decision.Value)
+		digits, base = string(value), 10
+	} else {
+		var value ethapi.Quantity
+		value, err = ethapi.NewQuantity(decision.Value)
+		if err == nil {
+			digits = string(value)[2:]
+		}
 	}
-	value, ok := new(big.Int).SetString(decimal, 10)
+	if err != nil {
+		return nil, fmt.Errorf("ethguard: decode %s: %w: %w", method, rpc.ErrMalformedResponse, err)
+	}
+	value, ok := new(big.Int).SetString(digits, base)
 	if !ok {
-		return nil, fmt.Errorf("ethguard: invalid %s %q", method, decimal)
+		return nil, fmt.Errorf("ethguard: invalid %s %q: %w", method, digits, rpc.ErrMalformedResponse)
 	}
 	return value, nil
 }
 
 // validateAddress re-validates one caller-supplied generated address value
-// through the generated constructor and returns its canonical lowercase
-// spelling. Directly constructed values can carry any string — including
-// the empty one — so every entry validates before it builds a reference or
-// contacts the network, and only the canonical value rides the wire. The
-// empty string, a wrong prefix, wrong length, or non-hex text is rejected
-// locally as ErrInvalidRequest; the explicit all-zero address is legal.
+// and returns its canonical lowercase spelling. Directly constructed values
+// can carry any string — including the empty one — so every entry validates
+// before it builds a reference or contacts the network, and only the canonical
+// value rides the wire. The empty string, a wrong prefix, wrong length, or
+// non-hex text is rejected locally as ErrInvalidRequest; the explicit all-zero
+// address is legal.
 func validateAddress(v ethapi.Address) (ethapi.Address, error) {
-	// Directly constructed aliases may contain arbitrary strings. Check the
-	// fixed wire width before JSON quoting, folding or diagnostic formatting.
-	if len(v) != 42 {
-		return "", invalidFixedHexLength("address", string(v), 42)
-	}
-	quoted, err := json.Marshal(string(v))
+	canon, err := validateFixedHex("address", string(v), 42)
 	if err != nil {
-		return "", fmt.Errorf("ethguard: invalid address: %w", ErrInvalidRequest)
+		return "", err
 	}
-	canon, err := ethapi.NewAddress(codec.FoldHexSpelling(quoted))
-	if err != nil {
-		return "", fmt.Errorf("ethguard: invalid address %q: %w", string(v), ErrInvalidRequest)
-	}
-	return canon, nil
+	return ethapi.Address(canon), nil
 }
 
-// validateHash is the hash-side twin of validateAddress: the generated
-// constructor validates the explicitly case-folded 32-byte input, and no
-// entry sends the raw spelling.
+// validateHash is the hash-side twin of validateAddress: it validates the
+// fixed 32-byte hex input directly and returns its canonical lowercase
+// spelling so no entry sends a raw spelling.
 func validateHash(v ethapi.Hash) (ethapi.Hash, error) {
-	if len(v) != 66 {
-		return "", invalidFixedHexLength("hash", string(v), 66)
-	}
-	quoted, err := json.Marshal(string(v))
+	canon, err := validateFixedHex("hash", string(v), 66)
 	if err != nil {
-		return "", fmt.Errorf("ethguard: invalid hash: %w", ErrInvalidRequest)
+		return "", err
 	}
-	canon, err := ethapi.NewHash(codec.FoldHexSpelling(quoted))
-	if err != nil {
-		return "", fmt.Errorf("ethguard: invalid hash %q: %w", string(v), ErrInvalidRequest)
+	return ethapi.Hash(canon), nil
+}
+
+// validateFixedHex validates a fixed-width 0x-prefixed ASCII hex string and
+// returns its canonical lowercase spelling without allocating when already
+// lowercase.
+func validateFixedHex(kind, value string, want int) (string, error) {
+	if len(value) != want {
+		return "", invalidFixedHexLength(kind, value, want)
 	}
-	return canon, nil
+	if value[0] != '0' || (value[1] != 'x' && value[1] != 'X') {
+		return "", fmt.Errorf("ethguard: invalid %s %q: %w", kind, value, ErrInvalidRequest)
+	}
+	hasUpper := value[1] == 'X'
+	for i := 2; i < len(value); i++ {
+		c := value[i]
+		switch {
+		case (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'):
+		case c >= 'A' && c <= 'F':
+			hasUpper = true
+		default:
+			return "", fmt.Errorf("ethguard: invalid %s %q: %w", kind, value, ErrInvalidRequest)
+		}
+	}
+	if !hasUpper {
+		return value, nil
+	}
+	buf := make([]byte, len(value))
+	buf[0] = '0'
+	buf[1] = 'x'
+	for i := 2; i < len(value); i++ {
+		c := value[i]
+		if c >= 'A' && c <= 'F' {
+			c += 'a' - 'A'
+		}
+		buf[i] = c
+	}
+	return string(buf), nil
 }
 
 // invalidFixedHexLength preserves short input diagnostics without quoting or
@@ -182,11 +206,6 @@ func toBlockNumArg(number *big.Int) string {
 	}
 	return "0x" + number.Text(16)
 }
-
-func (e *execution) checkedBlockNumArg(number *big.Int) (string, error) {
-	return checkedBlockNumArg(number)
-}
-
 func checkedBlockNumArg(number *big.Int) (string, error) {
 	arg := toBlockNumArg(number)
 	if arg == "" {

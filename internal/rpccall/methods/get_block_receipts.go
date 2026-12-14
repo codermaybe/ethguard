@@ -6,10 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 
 	receiptobject "github.com/codermaybe/ethguard/internal/ethobject/receipt"
 	"github.com/codermaybe/ethguard/rpc"
@@ -19,84 +17,23 @@ import (
 // whole-block receipt list read.
 const MethodGetBlockReceipts = "eth_getBlockReceipts"
 
-// BlockReceiptsArgument freezes the typed reference and preserves its wire
-// form. The read plan and receipt admission own response binding.
-func BlockReceiptsArgument(input ethapi.BlockReference) (any, error) {
-	raw, err := json.Marshal(input)
-	if err != nil {
-		return nil, fmt.Errorf("ethguard: block reference: %w", rpc.ErrInvalidRequest)
-	}
-	ref, err := ethapi.NewBlockReference(raw)
-	if err != nil {
-		return nil, fmt.Errorf("ethguard: block reference: %w", rpc.ErrInvalidRequest)
-	}
-	switch {
-	case ref.BlockHash != nil:
-		return string(*ref.BlockHash), nil
-	case ref.BlockNumber != nil:
-		value := string(*ref.BlockNumber)
-		// A 32-byte word can parse through the generated quantity branch.
-		if strings.HasPrefix(value, "0x") && codec.IsLowerFixedHex(strings.ToLower(value), 64) {
-			return strings.ToLower(value), nil
-		}
-		return blockReceiptsHeight(value)
-	case ref.BlockTag != nil:
-		switch tag := string(*ref.BlockTag); tag {
-		case "earliest":
-			return "0x0", nil
-		case "latest", "safe", "finalized":
-			return tag, nil
-		case "pending":
-			return nil, fmt.Errorf("ethguard: pending block reference is not supported: %w", rpc.ErrInvalidRequest)
-		default:
-			return nil, fmt.Errorf("ethguard: block tag %q is not a reference this method binds: %w", tag, rpc.ErrInvalidRequest)
-		}
-	case ref.Eip1898BlockNumberObject != nil:
-		value, err := blockReceiptsHeight(string(ref.Eip1898BlockNumberObject.BlockNumber))
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"blockNumber": value}, nil
-	case ref.Eip1898BlockHashObject != nil:
-		object := ref.Eip1898BlockHashObject
-		arg := map[string]any{"blockHash": string(object.BlockHash)}
-		if object.RequireCanonical != nil {
-			arg["requireCanonical"] = *object.RequireCanonical
-		}
-		return arg, nil
-	default:
-		return nil, fmt.Errorf("ethguard: empty block reference: %w", rpc.ErrInvalidRequest)
-	}
-}
-
-func blockReceiptsHeight(value string) (string, error) {
-	if _, err := rpc.ParseHexQuantity(value); err != nil {
-		return "", fmt.Errorf("ethguard: block number %s: %w", value, rpc.ErrInvalidRequest)
-	}
-	return value, nil
-}
-
 // getBlockReceiptsSpec is the method's compiled contract: canonical
-// receipt-list comparison over the strict resolver, an explicit block
+// receipt-list comparison under a fixed support rule, an explicit block
 // reference, pending refused locally, and the list admission binding. No
 // whole-key compatibility correction applies to this method.
 func getBlockReceiptsSpec() MethodSpec {
 	spec := MethodSpec{
-		Method:      MethodGetBlockReceipts,
-		Workload:    adjudication.WorkloadHeavy,
-		Resolver:    ResolverStrict,
-		Normalize:   normalizeBlockReceiptList,
-		KeySource:   adjudication.RuleKeyCanonicalBytes,
-		CompareKind: adjudication.RuleCompareMethodSpecific,
-		Reference:   ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{0}, EIP1898: true},
-		Pending:     PendingSpec{Mode: PendingRefuse, Pos: 0},
-		Prepare: func(ctx context.Context, req rpc.Request) (rpc.Request, error) {
-			return req, validateBlockReceiptsRequest(ctx, req)
+		Method:   MethodGetBlockReceipts,
+		Workload: adjudication.WorkloadHeavy, Engine: adjudication.NewCanonicalEngine(processBlockReceipts, adjudication.RuleCompareMethodSpecific), Normalize: normalizeBlockReceiptList,
+
+		Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{0}, EIP1898: true},
+		Pending:   PendingSpec{Mode: PendingRefuse, Pos: 0},
+		ValidateRequest: func(ctx context.Context, view adjudication.RequestView) error {
+			return validateBlockReceiptsRequest(ctx, view.Request())
 		},
-		ProcessCanonical: processBlockReceipts,
-		Bind:             bindReferenceReceipts,
+
+		Bind: bindReferenceReceipts,
 	}
-	spec.PrepareBounded = boundedValidation(spec.Prepare)
 	return spec
 }
 

@@ -78,9 +78,7 @@ func FromContext(ctx context.Context) *Capture {
 type Capture struct {
 	mu sync.Mutex
 
-	evidence    rpc.SourceEvidence
-	controlled  bool
-	retainLimit int
+	evidence rpc.SourceEvidence
 }
 
 // New builds the capture for one call under cfg. Callers must
@@ -127,10 +125,6 @@ func (c *Capture) Record(stage, method string, source rpc.SourceRef, value []byt
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.controlled && c.retainLimit == 0 {
-		c.dropLocked()
-		return
-	}
 
 	source, sourceBytes, sourceTrunc := metadataRef(source)
 	errText, errBytes, errTrunc := metadataText(errText)
@@ -140,7 +134,7 @@ func (c *Capture) Record(stage, method string, source rpc.SourceRef, value []byt
 	// The entry's metadata is retained text: bill it before the payload and
 	// refuse the whole entry when even the metadata cannot fit.
 	metaBytes := sourceBytes + errBytes + stageBytes + methodBytes
-	if metaBytes > c.retentionLimit()-c.evidence.Bytes {
+	if metaBytes > c.evidence.Limit-c.evidence.Bytes {
 		c.evidence.Dropped++
 		c.evidence.Truncated = true
 		return
@@ -170,12 +164,6 @@ func (c *Capture) Record(stage, method string, source rpc.SourceRef, value []byt
 	source = rpc.SourceRef{Name: strings.Clone(source.Name), URL: strings.Clone(source.URL), ID: strings.Clone(source.ID)}
 	errText = strings.Clone(errText)
 	entryTruncated := rawTruncated || sourceTrunc || errTrunc || stageTrunc || methodTrunc
-	if c.controlled && cap(c.evidence.Raw) == 0 {
-		// Both arrays are covered by E. Their combined length still cannot
-		// exceed maxRecords, so no controlled append can grow a backing array.
-		c.evidence.Raw = make([]rpc.CapturedResponse, 0, maxRecords)
-		c.evidence.Fields = make([]rpc.CapturedField, 0, maxRecords)
-	}
 	c.evidence.Raw = append(c.evidence.Raw, rpc.CapturedResponse{
 		Stage:     stageText,
 		Method:    methodText,
@@ -204,7 +192,7 @@ func (c *Capture) Record(stage, method string, source rpc.SourceRef, value []byt
 func (c *Capture) expandFields(stage, method string, source rpc.SourceRef, value []byte) {
 	baseMeta := len(stage) + len(method) + len(source.Name) + len(source.URL) + len(source.ID)
 	complete := scanObjectMembers(value, func() int {
-		remaining := c.retentionLimit() - c.evidence.Bytes - baseMeta
+		remaining := c.evidence.Limit - c.evidence.Bytes - baseMeta
 		if len(c.evidence.Fields)+len(c.evidence.Raw) >= maxRecords || remaining <= 0 {
 			return -1
 		}
@@ -214,7 +202,7 @@ func (c *Capture) expandFields(stage, method string, source rpc.SourceRef, value
 	}, func(key string, member []byte) bool {
 		path, pathBytes, pathTrunc := metadataText(key)
 		fieldMeta := baseMeta + pathBytes
-		if fieldMeta >= c.retentionLimit()-c.evidence.Bytes {
+		if fieldMeta >= c.evidence.Limit-c.evidence.Bytes {
 			return false
 		}
 		c.evidence.Bytes += fieldMeta
@@ -405,7 +393,7 @@ func (c *Capture) retain(value []byte) ([]byte, bool) {
 	if len(value) == 0 {
 		return nil, false
 	}
-	remaining := c.retentionLimit() - c.evidence.Bytes
+	remaining := c.evidence.Limit - c.evidence.Bytes
 	if remaining <= 0 {
 		return nil, true
 	}

@@ -10,53 +10,21 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// Canonical methods compile a processed-only execution contract and keep
-// their standalone diagnostic normalizer. TestRegisteredSpecsDeclareOnlyReviewedProcessors below pins the
-// reviewed object methods in both directions: every reviewed
-// method declares a processor, and no other registered method does.
 func processingSpec(method string, mutate func(*MethodSpec)) MethodSpec {
-	spec := MethodSpec{
-		Method:      method,
-		Resolver:    ResolverStrict,
-		Normalize:   func(raw json.RawMessage) (string, error) { return string(raw), nil },
-		KeySource:   adjudication.RuleKeyCanonicalBytes,
-		CompareKind: adjudication.RuleCompareMethodSpecific,
-	}
+	spec := MethodSpec{Method: method}
 	if mutate != nil {
 		mutate(&spec)
 	}
 	return spec
 }
 
-func TestCompilePlanProcessorRequiresStrictCanonicalBytes(t *testing.T) {
-	processor := func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+func TestCompilePlanDoesNotRequireOfflineNormalize(t *testing.T) {
+	spec := MethodSpec{Method: "canonical", Engine: adjudication.NewCanonicalEngine(func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+		t.Fatal("compile invoked processor")
 		return adjudication.CanonicalResult{}, nil
-	}
-	cases := []struct {
-		name   string
-		mutate func(*MethodSpec)
-	}{
-		{"median-resolver", func(s *MethodSpec) {
-			s.Resolver = ResolverMedian
-			s.KeySource = ""
-			s.CompareKind = adjudication.RuleCompareQuantity
-		}},
-		{"local-resolver", func(s *MethodSpec) { s.Resolver = ResolverLocal; s.KeySource = "" }},
-		{"call-revert-resolver", func(s *MethodSpec) { s.Resolver = ResolverCallRevert; s.KeySource = "" }},
-		{"normalizer-key", func(s *MethodSpec) { s.KeySource = adjudication.RuleKeyNormalizer }},
-		{"no-normalizer-adapter", func(s *MethodSpec) { s.Normalize = nil }},
-		{"raw-encoder", func(s *MethodSpec) { s.Encode = func(raw json.RawMessage) (json.RawMessage, error) { return raw, nil } }},
-	}
-	for _, item := range cases {
-		t.Run(item.name, func(t *testing.T) {
-			spec := processingSpec("test_processor_"+item.name, func(s *MethodSpec) {
-				s.ProcessCanonical = processor
-				item.mutate(s)
-			})
-			if _, err := CompilePlan(spec); err == nil {
-				t.Fatalf("illegal processing assembly compiled: %+v", spec)
-			}
-		})
+	}, adjudication.RuleCompareObject)}
+	if _, err := CompilePlan(spec); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -68,63 +36,56 @@ func TestCompilePlanCanonicalContractHasIndependentNormalize(t *testing.T) {
 			normalizeCalls++
 			return string(raw), nil
 		}
-		s.ProcessCanonical = func(_ context.Context, _ rpc.Request, view jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+		s.Engine = adjudication.NewCanonicalEngine(func(_ context.Context, _ rpc.Request, view jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 			calls++
 			return adjudication.NewCanonicalResult(view.Raw(), nil)
-		}
+		}, adjudication.RuleCompareMethodSpecific)
 	})
 	plan, err := CompilePlan(spec)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.Canonical == nil || plan.Resolver != nil {
-		t.Fatalf("mixed or absent execution: %+v", plan)
+	if plan.Engine == nil {
+		t.Fatalf("absent execution: %+v", plan)
 	}
 	raw := json.RawMessage(`"probe"`)
 	if key, err := plan.Normalize(raw); err != nil || key != string(raw) || calls != 0 {
 		t.Fatalf("standalone normalization = %q, %v; processing calls %d", key, err, calls)
 	}
-	result, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: plan.Method}, raw, nil)
+	view, err := jsonsafe.Parse(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	obs, err := adjudication.NewCanonicalObservation(rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: raw}}}, result)
-	if err != nil {
-		t.Fatal(err)
+	obs := rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: raw}}}
+	slot := plan.Engine.Process(context.Background(), rpc.Request{Method: plan.Method}, obs, view, nil)
+	if slot.Value == nil {
+		t.Fatalf("processing failed: %+v", slot.Source)
 	}
-	outcome, err := plan.Canonical.Resolver.ResolveCanonicalCorroborated(adjudication.Corroboration{Floor: 1}, []adjudication.CanonicalObservation{obs})
+	outcome, err := plan.Engine.Resolve(&adjudication.Corroboration{Floor: 1}, false, []adjudication.SlotObservation{slot})
 	if err != nil || string(outcome.Decision.Value) != string(raw) || calls != 1 {
 		t.Fatalf("canonical resolution = %+v, %v; calls=%d", outcome, err, calls)
 	}
-	pending, err := plan.Canonical.ResolvePending([]adjudication.CanonicalObservation{obs})
+	pending, err := plan.Engine.Resolve(&adjudication.Corroboration{}, true, []adjudication.SlotObservation{slot})
 	if err != nil || pending.Decision.Status != rpc.Selected || plan.Pending != spec.Pending || calls != 1 || normalizeCalls != 1 {
 		t.Fatalf("pending lost its declaration or repeated processing: %+v, %v; process=%d normalize=%d", pending, err, calls, normalizeCalls)
 	}
-	if _, err := assembleResolver(spec, nil); err == nil {
-		t.Fatal("canonical spec assembled a raw resolver")
+}
+
+func TestRegisteredSpecsOwnCompleteEngines(t *testing.T) {
+	for _, spec := range Specs() {
+		if spec.Engine == nil {
+			t.Fatalf("%s missing engine", spec.Method)
+		}
+		owned := &assignedEngine{ReadEngine: spec.Engine}
+		spec.Engine = owned
+		plan, err := CompilePlan(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if plan.Engine != owned {
+			t.Fatalf("%s compiler replaced the method engine", spec.Method)
+		}
 	}
 }
 
-func TestRegisteredSpecsDeclareOnlyReviewedProcessors(t *testing.T) {
-	reviewed := map[string]bool{
-		MethodCreateAccessList:                  true,
-		MethodSimulateV1:                        true,
-		MethodFeeHistory:                        true,
-		MethodGetBlockByNumber:                  true,
-		MethodGetBlockByHash:                    true,
-		MethodGetLogs:                           true,
-		MethodGetTransactionByHash:              true,
-		MethodGetTransactionByBlockHashAndIndex: true,
-		MethodGetTransactionReceipt:             true,
-		MethodGetBlockReceipts:                  true,
-	}
-	for _, spec := range Specs() {
-		if got, want := spec.ProcessCanonical != nil, reviewed[spec.Method]; got != want {
-			t.Errorf("registered method %s declares processor=%t, reviewed=%t", spec.Method, got, want)
-		}
-		delete(reviewed, spec.Method)
-	}
-	for method := range reviewed {
-		t.Errorf("reviewed processor method %s is not registered", method)
-	}
-}
+type assignedEngine struct{ adjudication.ReadEngine }

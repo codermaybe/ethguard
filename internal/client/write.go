@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/client/values"
 	"github.com/codermaybe/ethguard/internal/runtime"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -41,13 +42,14 @@ import (
 // on the winning hash once the caller's confirmation policy decides the
 // window.
 func (c *Client) SendRawTransaction(ctx context.Context, rawTx []byte) (CallResult, error) {
-	return writeOperation(c, ctx, func(e *execution) (CallResult, error) {
+	_, result, err := executeOperation(c, ctx, func(e *execution) (struct{}, CallResult, error) {
 		if maxBytes := c.runtime.MaxRequestBytes(); maxBytes > 0 && len(rawTx) > maxBytes {
-			return CallResult{}, fmt.Errorf("ethguard: raw transaction size %d exceeds limit %d: %w", len(rawTx), maxBytes, rpc.ErrMemoryBudget)
+			return struct{}{}, CallResult{}, fmt.Errorf("ethguard: raw transaction size %d exceeds limit %d: %w", len(rawTx), maxBytes, rpc.ErrMemoryBudget)
 		}
 		decision, err := c.runtime.Broadcast(e.ctx, rawTx)
-		return CallResult{WriteDecision: decision}, err
+		return struct{}{}, CallResult{WriteDecision: decision}, err
 	})
+	return result, err
 }
 
 // SendTransaction mirrors go-ethereum's ethclient.SendTransaction: encode the
@@ -57,17 +59,18 @@ func (c *Client) SendRawTransaction(ctx context.Context, rawTx []byte) (CallResu
 // ErrInvalidRequest rejections; acceptance stays a propagation outcome, not a
 // mining or executability claim.
 func (c *Client) SendTransaction(ctx context.Context, tx BinaryTransaction) (CallResult, error) {
-	return writeOperation(c, ctx, func(e *execution) (CallResult, error) {
+	_, result, err := executeOperation(c, ctx, func(e *execution) (struct{}, CallResult, error) {
 		raw, err := snapshotBinaryTransaction(tx)
 		if err != nil {
-			return CallResult{}, err
+			return struct{}{}, CallResult{}, err
 		}
 		if maxBytes := c.runtime.MaxRequestBytes(); maxBytes > 0 && len(raw) > maxBytes {
-			return CallResult{}, fmt.Errorf("ethguard: raw transaction size %d exceeds limit %d: %w", len(raw), maxBytes, rpc.ErrMemoryBudget)
+			return struct{}{}, CallResult{}, fmt.Errorf("ethguard: raw transaction size %d exceeds limit %d: %w", len(raw), maxBytes, rpc.ErrMemoryBudget)
 		}
 		decision, err := c.runtime.Broadcast(e.ctx, raw)
-		return CallResult{WriteDecision: decision}, err
+		return struct{}{}, CallResult{WriteDecision: decision}, err
 	})
+	return result, err
 }
 
 // SendTransactionSync broadcasts a signed transaction and waits for its
@@ -104,8 +107,19 @@ func (c *Client) broadcastAndWait(ctx context.Context, rawTx []byte, timeout *ti
 			LastObservation: cloneReceiptAttempt(publicReceiptAttempt(wait.LastObservation)),
 		}
 	}
-	return receipt, result, err
+	if err != nil {
+		return nil, result, err
+	}
+	projected, err := values.DecodeReceiptAdmitted(receipt)
+	if err != nil && result.ReceiptWait != nil && result.ReceiptWait.LastAttempt != nil {
+		result.ReceiptWait.LastAttempt.Err = err
+		if result.ReceiptWait.LastObservation != nil && result.ReceiptWait.LastObservation.Sequence == result.ReceiptWait.LastAttempt.Sequence {
+			result.ReceiptWait.LastObservation.Err = err
+		}
+	}
+	return projected, result, err
 }
+
 func publicReceiptAttempt(attempt *runtime.ReceiptAttempt) *ReceiptAttempt {
 	if attempt == nil {
 		return nil

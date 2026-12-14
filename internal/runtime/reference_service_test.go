@@ -62,13 +62,7 @@ func TestComposedReferenceServicePreservesRequestedTags(t *testing.T) {
 					})
 				}
 				service := composedReferenceService(t, nodes)
-				var ref rpc.ReferenceEvidence
-				var err error
-				if tc.direct {
-					ref, err = service.Reference(context.Background())
-				} else {
-					ref, err = service.ReferenceForTag(context.Background(), tc.tag)
-				}
+				ref, err := service.Establish(context.Background(), tc.tag, testReceiveLimits())
 				wireTag, evidenceTag, origin := tc.tag, tc.tag, "tagged-head"
 				if wireTag == "" || wireTag == "latest" {
 					wireTag, evidenceTag, origin = "latest", "", "strict-head"
@@ -114,7 +108,7 @@ func TestComposedReferenceServicePreservesRequestedTags(t *testing.T) {
 func TestComposedReferenceServiceSingleSourceRule(t *testing.T) {
 	nodes := equivFleet(t, nil)
 	service := composedReferenceService(t, nodes)
-	ref, err := service.ReferenceForTag(context.Background(), "safe")
+	ref, err := service.Establish(context.Background(), "safe", testReceiveLimits())
 	if !errors.Is(err, rpc.ErrGuaranteeNotMet) || ref.Status != rpc.Forwarded || ref.Adjudication.Required != 1 || ref.Adjudication.Reason != rpc.ReasonGuaranteeNotMet {
 		t.Fatalf("single-source reference = %+v, error = %v", ref, err)
 	}

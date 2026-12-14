@@ -2,6 +2,7 @@ package adjudication
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -19,68 +20,29 @@ const (
 	callDimensionData      = "data"
 )
 
-// NewCallRevertResolver resolves eth_call on two dimensions. Execution
+// callRevertFunc resolves eth_call on two dimensions. Execution
 // (a successful result versus a revert, including distinct successful
 // return data) is one comparison. Revert data is abstainable: missing and
 // JSON null are non-assertions, not empty bytes. A concrete data cluster
 // that misses quorum, or any concrete split in unanimity mode, is deleted
 // from one admitted payload and kept only as audit evidence. Generic Strict
 // is a different resolver and stays single-key.
-func NewCallRevertResolver(normalize func(json.RawMessage) (string, error), opts ...StrictOption) Resolver {
-	cfg := strictConfig{}
-	for _, opt := range opts {
-		opt(&cfg)
-	}
-	p := callRevertFunc{normalize: normalize, includeRPCError: cfg.includeRPCError, encode: cfg.encode, checked: cfg.checked}
-	if cfg.modeSet || cfg.floorSet {
-		p.fallback = &Corroboration{Mode: cfg.mode, Floor: cfg.floor}
-	}
-	return p
-}
-
 type callRevertFunc struct {
-	normalize       func(json.RawMessage) (string, error)
+	canonical       bool
 	fallback        *Corroboration
 	includeRPCError bool
-	encode          CanonicalEncoder
 	checked         CheckedProcessor
 }
 
-func (p callRevertFunc) IncludeRPCError() bool { return p.includeRPCError }
+func (p callRevertFunc) Corroborating() bool        { return true }
+func (p callRevertFunc) SingleSource() bool         { return false }
+func (p callRevertFunc) AcceptsProtocolError() bool { return p.includeRPCError }
 
 // MethodRule reports the call-revert resolver and its coarse comparison-key
 // class. Revert-data states stay out of the index. This method does not
 // participate in Normalize or Resolve.
 func (p callRevertFunc) MethodRule() MethodRule {
-	return MethodRule{Resolver: RuleResolverCallRevert, CompareKind: RuleCompareMethodSpecific, Result: resultRule(p.encode)}
-}
-
-func (p callRevertFunc) CanonicalValue(raw json.RawMessage) (json.RawMessage, error) {
-	return encodeCanonicalValue(p.encode, raw)
-}
-
-func (p callRevertFunc) Resolve(obs []rpc.Observation) (Outcome, error) {
-	if p.fallback != nil {
-		return p.outcome(*p.fallback, false, obs)
-	}
-	return p.outcome(Corroboration{}, true, obs)
-}
-
-func (p callRevertFunc) ResolveCorroborated(c Corroboration, obs []rpc.Observation) (Outcome, error) {
-	return p.outcome(c, false, obs)
-}
-
-func (p callRevertFunc) outcome(c Corroboration, validAnswersOnly bool, obs []rpc.Observation) (Outcome, error) {
-	if c.Mode == rpc.CorroborationForwarded {
-		return resolveLocalCall(c, rawCallLocal(obs, p), false, true, true)
-	}
-	items := make([]CallObservation, len(obs))
-	for i, item := range obs {
-		items[i] = p.ProcessCall(item)
-	}
-	facts, admitted, skipped, err := savedCallInputs(items)
-	decision, verdicts, err := p.adjudicateSaved(c, validAnswersOnly, facts, admitted, skipped, err, true)
-	return completeSourceOutcome(facts, decision, verdicts, err)
+	return MethodRule{Resolver: RuleResolverCallRevert, CompareKind: RuleCompareMethodSpecific, Result: resultRule(p.canonical)}
 }
 
 // adjudicateSaved is the single execution/data kernel. Evaluation reads saved
@@ -93,7 +55,7 @@ func (p callRevertFunc) adjudicateSaved(c Corroboration, validAnswersOnly bool, 
 	if err != nil {
 		return rpc.Decision{Status: rpc.Unknown, Adjudication: rpc.Adjudication{Basis: len(obs), Required: c.Required(len(obs)), Reason: rpc.ReasonInternalFailure}}, verdictsFromSources(obs, nil, nil, skipped), err
 	}
-	refusals := resourceRefusals(obs, skipped)
+	refusals := resourceRefusals(obs)
 	if len(admitted) == 0 {
 		decision := rpc.Decision{Adjudication: rpc.Adjudication{Basis: len(obs), Required: c.Required(len(obs)), Reason: rpc.ReasonNoCandidate}}
 		cause := noValidResponse("call", len(obs))
@@ -123,7 +85,7 @@ func (p callRevertFunc) adjudicateSaved(c Corroboration, validAnswersOnly bool, 
 	// Check canonical consistency before choosing any outcome, but defer all
 	// delivery copies until execution and protected data are known to be stable.
 	var canonical []json.RawMessage
-	if rep.success && p.encode != nil {
+	if rep.success && p.canonical {
 		canonical = make([]json.RawMessage, len(winner))
 		for i := range winner {
 			canonical[i] = winner[i].canonical
@@ -230,47 +192,18 @@ func callExecutionVerdicts(obs []rpc.SourceSummary, winner, rejected []callAnswe
 	return verdictsFromSources(obs, supported, dissented, skipped)
 }
 
-// processCallView is the single method interpretation kernel. Installed checked
-// processors never call the legacy normalizer or encoder. Custom raw policies
-// without that capability keep their independent method contracts.
 func (p callRevertFunc) processCallView(item rpc.Observation, view jsonsafe.Value) (callAnswer, error) {
-	var flat string
-	var canonical json.RawMessage
-	if p.checked != nil {
-		value, err := p.checked(view)
-		if err != nil {
-			return callAnswer{}, err
-		}
-		flat, canonical = value.Key, value.Canonical
-	} else {
-		if p.normalize == nil {
-			return callAnswer{}, fmt.Errorf("call processor is missing: %w", rpc.ErrInvalidOutcome)
-		}
-		if p.encode != nil {
-			encoded, err := p.encode(view.Raw())
-			if err != nil && (item.Response.Answer.Kind == rpc.AnswerResult || !errors.Is(err, rpc.ErrNotCanonicalScalar)) {
-				if errors.Is(err, rpc.ErrNotCanonicalScalar) {
-					err = fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)
-				}
-				return callAnswer{}, err
-			}
-			if err == nil {
-				canonical = bytes.Clone(encoded)
-			}
-		}
-		var err error
-		flat, err = p.normalize(view.Raw())
-		if err != nil {
-			return callAnswer{}, err
-		}
+	value, err := p.checked(view)
+	if err != nil {
+		return callAnswer{}, err
 	}
-	if strings.HasPrefix(flat, "ok|") != (item.Response.Answer.Kind == rpc.AnswerResult) {
+	if strings.HasPrefix(value.Key, "ok|") != (item.Response.Answer.Kind == rpc.AnswerResult) {
 		return callAnswer{}, fmt.Errorf("%w: call comparison does not match protocol answer kind", rpc.ErrMalformedResponse)
 	}
-	if item.Response.Answer.Kind == rpc.AnswerResult && p.encode != nil && canonical == nil {
+	if item.Response.Answer.Kind == rpc.AnswerResult && p.canonical && value.Canonical == nil {
 		return callAnswer{}, fmt.Errorf("call processor omitted canonical success: %w", rpc.ErrInvalidCanonicalResult)
 	}
-	answer, err := classifyCall(item.Source, view, item.Evidence, flat, canonical)
+	answer, err := classifyCall(item.Source, view, item.Evidence, value.Key, value.Canonical)
 	if err != nil {
 		return callAnswer{}, err
 	}
@@ -621,44 +554,17 @@ func withheldRevertData(answers []callAnswer) json.RawMessage {
 	return raw
 }
 
-// ProcessedCallResolver is eth_call's optional saved-input seam. Processing
-// belongs to the receiving coordinator; EvaluateCall and ResolveCall never
-// invoke a normalizer or encoder. Standalone Resolver entry points remain valid.
-type ProcessedCallResolver interface {
-	ProcessCall(rpc.Observation) CallObservation
-	ProcessCallChecked(rpc.Observation, jsonsafe.Value) CallObservation
-	EvaluateCall(Corroboration, []CallObservation) (rpc.Decision, error)
-	ResolveCall(Corroboration, []CallObservation) (Outcome, error)
-}
-
-// CallObservation is a temporary read-only view of one member slot. The slot
-// owns source/response facts; Result contains only the saved method facts.
-// A nil Result denotes an unavailable, rejected, or not-yet-processed member.
-type CallObservation struct {
-	Source rpc.SourceSummary
-	Result *CallResult
-}
-
-// ProcessCall is the standalone raw boundary. Candidate serializes protocol
-// errors once, and the complete candidate is parsed before method processing.
-func (p callRevertFunc) ProcessCall(item rpc.Observation) CallObservation {
-	raw, err := item.Response.Candidate(p.includeRPCError)
-	if err != nil {
-		return p.ProcessCallChecked(item, jsonsafe.Value{})
+func callSlotValue(item SlotObservation) *CallResult {
+	if cs, ok := item.Value.(callSlot); ok {
+		return cs.result
 	}
-	view, err := jsonsafe.Parse(raw)
-	if err != nil {
-		out := CallObservation{Source: SourceFacts(item)}
-		out.Source.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationRejected, Cause: fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)}
-		return out
-	}
-	return p.ProcessCallChecked(item, view)
+	return nil
 }
 
-// ProcessCallChecked borrows one already checked source view. The saved result
-// owns every retained byte and preserves protocol context without Candidate.
-func (p callRevertFunc) ProcessCallChecked(item rpc.Observation, view jsonsafe.Value) CallObservation {
-	out := CallObservation{Source: SourceFacts(item)}
+// Process borrows one already checked source view. The saved result owns every
+// retained byte and preserves protocol context without Candidate.
+func (p callRevertFunc) Process(_ context.Context, _ rpc.Request, item rpc.Observation, view jsonsafe.Value, _ rpc.AdmissionCaller) SlotObservation {
+	out := SlotObservation{Source: SourceFacts(item)}
 	if err := item.Response.Validate(); err != nil && !errors.Is(err, rpc.ErrNoResponse) {
 		out.Source.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: fmt.Errorf("%w: invalid source response: %w", rpc.ErrInvalidOutcome, err)}
 		return out
@@ -669,14 +575,14 @@ func (p callRevertFunc) ProcessCallChecked(item rpc.Observation, view jsonsafe.V
 		}
 		return out
 	}
-	if view.Kind() == 0 {
-		out.Source.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: fmt.Errorf("call processing requires a parsed view: %w", rpc.ErrInvalidOutcome)}
+	if view.Kind() == 0 || p.checked == nil {
+		out.Source.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: fmt.Errorf("call processing requires a parsed view and processor: %w", rpc.ErrInvalidOutcome)}
 		return out
 	}
 	// A registered call's successful result is DATA, never a protocol-error
 	// object. Keep that source-family rejection distinct from a legal RPC
 	// error that simply cannot contribute an execution observation.
-	if p.checked != nil && item.Response.Answer.Kind == rpc.AnswerResult && view.Kind() != '"' {
+	if p.canonical && item.Response.Answer.Kind == rpc.AnswerResult && view.Kind() != '"' {
 		out.Source.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationRejected, Cause: fmt.Errorf("call result must be DATA: %w", rpc.ErrMalformedResponse)}
 		return out
 	}
@@ -687,35 +593,37 @@ func (p callRevertFunc) ProcessCallChecked(item rpc.Observation, view jsonsafe.V
 		out.Source.Answer.Interpretation = verdict.Method
 		return out
 	}
-	out.Result = &answer.CallResult
+	out.Value = callSlot{result: &answer.CallResult}
 	out.Source.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationValidated}
 	return out
 }
 
-func (p callRevertFunc) EvaluateCall(c Corroboration, items []CallObservation) (rpc.Decision, error) {
+func (p callRevertFunc) Evaluate(snapshot *Corroboration, items []SlotObservation) (rpc.Decision, error) {
+	c, direct := executionRule(snapshot, p.fallback)
 	if c.Mode == rpc.CorroborationForwarded {
 		out, err := resolveLocalCall(c, items, false, true, false)
 		return out.Decision, err
 	}
 	obs, admitted, skipped, err := savedCallInputs(items)
-	decision, _, err := p.adjudicateSaved(c, false, obs, admitted, skipped, err, false)
+	decision, _, err := p.adjudicateSaved(c, direct, obs, admitted, skipped, err, false)
 	return decision, err
 }
 
-func (p callRevertFunc) ResolveCall(c Corroboration, items []CallObservation) (Outcome, error) {
+func (p callRevertFunc) Resolve(snapshot *Corroboration, pendingLocal bool, items []SlotObservation) (Outcome, error) {
+	c, direct := executionRule(snapshot, p.fallback)
 	if c.Mode == rpc.CorroborationForwarded {
 		return resolveLocalCall(c, items, false, true, true)
 	}
+	if pendingLocal {
+		return resolveLocalCall(Corroboration{}, items, true, false, true)
+	}
 	obs, admitted, skipped, err := savedCallInputs(items)
-	decision, verdicts, err := p.adjudicateSaved(c, false, obs, admitted, skipped, err, true)
+	decision, verdicts, err := p.adjudicateSaved(c, direct, obs, admitted, skipped, err, true)
 	return completeSourceOutcome(obs, decision, verdicts, err)
 }
 
-func savedCallInputs(items []CallObservation) ([]rpc.SourceSummary, []callAnswer, []skippedAnswer, error) {
-	obs := make([]rpc.SourceSummary, len(items))
-	for i, item := range items {
-		obs[i] = item.Source
-	}
+func savedCallInputs(items []SlotObservation) ([]rpc.SourceSummary, []callAnswer, []skippedAnswer, error) {
+	obs := slotSources(items)
 	var admitted []callAnswer
 	var skipped []skippedAnswer
 	seen := make(map[string]int, len(items))
@@ -730,69 +638,39 @@ func savedCallInputs(items []CallObservation) ([]rpc.SourceSummary, []callAnswer
 		seen[source.ID] = i
 		response := item.Source
 		cause := SourceCause(response, true)
+		result := callSlotValue(item)
 		if response.Answer.Interpretation.State == rpc.InterpretationInternalFailure {
 			return obs, admitted, skipped, cause
 		}
 		if cause != nil {
-			if item.Result != nil {
+			if result != nil {
 				return obs, admitted, skipped, fmt.Errorf("failed call observation %q carries processed facts: %w", source.ID, rpc.ErrInvalidCanonicalResult)
 			}
-			skipped = append(skipped, skippedAnswer{source: source, cause: "response", err: cause})
+			skipped = append(skipped, skippedAnswer{source: source, err: cause})
 			continue
 		}
-		if item.Result == nil {
+		if result == nil {
 			return obs, admitted, skipped, fmt.Errorf("successful call observation %q has no processed facts: %w", source.ID, rpc.ErrInvalidCanonicalResult)
 		}
-		admitted = append(admitted, callAnswer{source: source, CallResult: *item.Result})
+		admitted = append(admitted, callAnswer{source: source, CallResult: *result})
 	}
 	return obs, admitted, skipped, nil
 }
 
-// ResolvePendingCall selects the first eligible frozen member without making
-// corroboration claims about independent pending node state.
-func ResolvePendingCall(items []CallObservation) (Outcome, error) {
-	return resolveLocalCall(Corroboration{}, items, true, false, true)
-}
-
-func ResolveForwardedCall(items []CallObservation) (Outcome, error) {
-	return resolveLocalCall(Corroboration{Mode: rpc.CorroborationForwarded}, items, false, true, true)
-}
-
-func callRefusal(item CallObservation) error {
+func callRefusal(item SlotObservation) error {
 	cause := SourceCause(item.Source, true)
-	if cause == nil && item.Result == nil {
+	result := callSlotValue(item)
+	if cause == nil && result == nil {
 		return fmt.Errorf("successful call observation has no processed facts: %w", rpc.ErrInvalidCanonicalResult)
 	}
-	if cause != nil && item.Result != nil {
+	if cause != nil && result != nil {
 		return fmt.Errorf("failed call observation carries processed facts: %w", rpc.ErrInvalidCanonicalResult)
 	}
 	return cause
 }
 
-func rawCallLocal(obs []rpc.Observation, policy callRevertFunc) []CallObservation {
-	items := make([]CallObservation, len(obs))
-	stopped := false
-	for i, item := range obs {
-		items[i].Source = SourceFacts(item)
-		if stopped {
-			continue
-		}
-		items[i] = policy.ProcessCall(item)
-		if items[i].Result != nil {
-			stopped = true
-			continue
-		}
-		_, cause := localRefusal(items[i].Source)
-		stopped = cause != nil
-	}
-	return items
-}
-
-func resolveLocalCall(c Corroboration, items []CallObservation, pending, forwarded, material bool) (Outcome, error) {
-	obs := make([]rpc.SourceSummary, len(items))
-	for i, item := range items {
-		obs[i] = item.Source
-	}
+func resolveLocalCall(c Corroboration, items []SlotObservation, pending, forwarded, material bool) (Outcome, error) {
+	obs := slotSources(items)
 	verdicts := initialSourceVerdicts(obs)
 	// Legacy call refusals with no usable answer retain the fixed-basis
 	// threshold. Forwarding lowers it only for a selection or resource refusal.
@@ -835,7 +713,7 @@ func resolveLocalCall(c Corroboration, items []CallObservation, pending, forward
 			}
 			continue
 		}
-		result := item.Result
+		result := callSlotValue(item)
 		status := rpc.Selected
 		if forwarded {
 			status = rpc.Forwarded

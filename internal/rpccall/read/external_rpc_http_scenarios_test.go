@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
 
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	nativehttp "github.com/codermaybe/ethguard/internal/sources/transport/http"
@@ -65,7 +66,8 @@ func httpScenarioAggregator(t *testing.T, endpoints ...string) *Aggregator {
 	return New(p, adjudication.Corroboration{Floor: 1}, WithCollectTimeout(0), WithPlans(map[string]adjudication.ReadPlan{
 		"m": {
 			Method:   "m",
-			Resolver: eventPolicy(adjudication.WithRPCErrorBodies(), adjudication.WithQuorum(1)),
+			Workload: adjudication.WorkloadSmall,
+			Engine:   eventPolicy(adjudicationfixture.WithRPCErrorBodies(), adjudicationfixture.WithQuorum(1)),
 		},
 	}))
 }
@@ -108,7 +110,7 @@ func TestExternalRPCHTTPMalformedPayloadFaultAttribution(t *testing.T) {
 	for _, scenario := range scenarios {
 		t.Run(scenario.name, func(t *testing.T) {
 			agg := httpScenarioAggregator(t, newHTTPFaultServer(t, scenario))
-			decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})
+			decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
 			if err == nil {
 				t.Fatal("malformed payload unexpectedly resolved")
 			}
@@ -134,7 +136,7 @@ func TestExternalRPCHTTPStatusRateLimitedFaultAttribution(t *testing.T) {
 	})
 	agg := httpScenarioAggregator(t, endpoint)
 
-	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})
+	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
 	if err == nil {
 		t.Fatal("HTTP 429 unexpectedly resolved")
 	}
@@ -207,7 +209,7 @@ func TestExternalRPCHTTPErrorDataPresenceEvidence(t *testing.T) {
 			})
 			agg := httpScenarioAggregator(t, endpoint)
 
-			decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})
+			decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
 			if err == nil {
 				t.Fatal("rejected protocol error unexpectedly resolved")
 			}
@@ -255,7 +257,7 @@ func TestExternalRPCHTTPVendorExtensionDoesNotChangeDecision(t *testing.T) {
 	})
 	agg := httpScenarioAggregator(t, endpoint)
 
-	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"})
+	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
 	if err != nil {
 		t.Fatalf("aggregate: %v", err)
 	}
@@ -294,7 +296,7 @@ func TestExternalRPCHTTPCancellationAttribution(t *testing.T) {
 		err      error
 	}, 1)
 	go func() {
-		decision, err := agg.Aggregate(ctx, rpc.Request{Method: "m"})
+		decision, err := agg.Aggregate(ctx, rpc.Request{Method: "m"}, TestReceiveLimits())
 		result <- struct {
 			decision rpc.Decision
 			err      error

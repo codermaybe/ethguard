@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/rpccall/read"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
@@ -81,18 +82,20 @@ func TestReferenceResponseLimitPreservesFleetFacts(t *testing.T) {
 	// Leave room for the ordinary envelope; the vendor extension exceeds it.
 	limit := int64(len(raw) + 512)
 	large := largeReferenceReply(t, raw, limit)
-	for _, cap := range []int64{0, limit} {
+	largeLimit := int64(len(large) + 512)
+	for _, cap := range []int64{largeLimit, limit} {
 		t.Run(fmt.Sprint(cap), func(t *testing.T) {
 			nodes := equivFleet(t, rpctest.Value(large), rpctest.Value(raw), rpctest.Value(raw))
 			p := equivPool(t, nodes)
-			stage := NewReferenceStage(ReferenceStageConfig{Pool: p, Recorder: observe.Nop, Timeout: equivTimeout, ResponseLimit: cap})
+			stage := NewReferenceStage(ReferenceStageConfig{Pool: p, Recorder: observe.Nop, Timeout: equivTimeout})
 			members := p.VotingMembers()
 			before := members[0].Health()
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			// A three-vote floor ensures that no early cancellation can hide
 			// whether the oversized source actually hit its local limit.
-			ref, err := NewReferenceService(stage, adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 3}).Reference(ctx)
+			limits := read.ReceiveLimits{ResponseLimit: cap, IdentityResponseLimit: 512, ReferenceResponseLimit: cap}
+			ref, err := NewReferenceService(stage, adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 3}).Establish(ctx, "", limits)
 			if ctx.Err() != nil || ref.Adjudication.Basis != 3 || ref.Adjudication.Required != 3 || len(ref.Participants) != 3 || len(ref.Sources) != 3 || ref.ObservedAt.IsZero() {
 				t.Fatalf("reference lost frozen facts: %+v err=%v ctx=%v", ref, err, ctx.Err())
 			}
@@ -102,7 +105,7 @@ func TestReferenceResponseLimitPreservesFleetFacts(t *testing.T) {
 				}
 				assertReferenceCallCount(t, nodes[i], "eth_getBlockByNumber", 1)
 			}
-			if cap == 0 {
+			if cap == largeLimit {
 				if err != nil || ref.Status != rpc.Corroborated || ref.Hash != hash || ref.Height != 100 || len(ref.Support) != 3 || len(ref.SourceFaults) != 0 {
 					t.Fatalf("zero limit changed the existing route: %+v %v", ref, err)
 				}
@@ -200,7 +203,8 @@ func TestReferenceResponseLimitKeepsEstablishedRangeEndpoint(t *testing.T) {
 	defer cancel()
 	rule := adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 3}
 	invocation := facadeInvocation(ctx, stage.memberRefs(), rule)
-	ref, err := stage.Establish(ctx, invocation, rpc.ReferenceRequest{Kind: rpc.ReferenceHeight, Height: 100, RangeEnd: &rpc.ReferenceRequest{Kind: rpc.ReferenceHeight, Height: 101}})
+	limits := read.ReceiveLimits{ResponseLimit: limit, IdentityResponseLimit: 512, ReferenceResponseLimit: limit}
+	ref, err := stage.Establish(ctx, invocation, rpc.ReferenceRequest{Kind: rpc.ReferenceHeight, Height: 100, RangeEnd: &rpc.ReferenceRequest{Kind: rpc.ReferenceHeight, Height: 101}}, limits)
 	if err == nil || ctx.Err() != nil || ref == nil || ref.Status != rpc.Corroborated || ref.Hash != lowerHash || ref.Height != 100 || len(ref.Support) != 3 || len(ref.Paths) != 3 || ref.RangeEnd == nil {
 		t.Fatalf("upper endpoint failure erased established lower reference: %+v %v", ref, err)
 	}

@@ -3,7 +3,6 @@ package read
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"testing"
 
@@ -17,9 +16,9 @@ type mutateInputStage struct {
 	mutate func()
 }
 
-func (s *mutateInputStage) Establish(ctx context.Context, invocation adjudication.Invocation, request rpc.ReferenceRequest) (*rpc.ReferenceEvidence, error) {
+func (s *mutateInputStage) Establish(ctx context.Context, invocation adjudication.Invocation, request rpc.ReferenceRequest, limits ReceiveLimits) (*rpc.ReferenceEvidence, error) {
 	s.mutate()
-	return s.scriptedStage.Establish(ctx, invocation, request)
+	return s.scriptedStage.Establish(ctx, invocation, request, limits)
 }
 
 type changingSimulationInput struct{ calls int }
@@ -76,7 +75,7 @@ func TestSimulatePreparationFreezesUserInputBeforeReference(t *testing.T) {
 			pin := "0x" + strings.Repeat("ab", 32)
 			stage := &mutateInputStage{scriptedStage: scriptedStage{ref: rpc.ReferenceEvidence{Hash: pin, Height: 16, Status: rpc.Corroborated}}, mutate: mutate}
 			agg := New(p, mustMajorityRule(t), WithPlans(map[string]adjudication.ReadPlan{methods.MethodSimulateV1: plan}), WithReferenceStage(stage))
-			decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: methods.MethodSimulateV1, Params: []any{payload, base}})
+			decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: methods.MethodSimulateV1, Params: []any{payload, base}}, TestReceiveLimits())
 			if err != nil || decision.Status != rpc.Corroborated || decision.Prepared == nil {
 				t.Fatalf("decision=%+v err=%v", decision, err)
 			}
@@ -115,28 +114,29 @@ func TestSimulatePreparationFreezesUserInputBeforeReference(t *testing.T) {
 	}
 }
 
-func TestPreparationCannotChangeTheAllowedMethod(t *testing.T) {
+func TestValidationCannotChangeTheAllowedMethod(t *testing.T) {
 	nodes, p := probeNodes(t, "0x1", 2)
 	plan, err := methods.CompilePlan(probeSpec())
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan.Prepare = func(_ context.Context, req rpc.Request) (rpc.Request, error) {
+	plan.ValidateRequest = func(_ context.Context, view adjudication.RequestView) error {
+		req := view.Request()
+		_ = req
 		req.Method = "eth_sendRawTransaction"
-		return req, nil
+		return nil
 	}
 	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: "0xabc", Status: rpc.Corroborated}}
 	agg := New(p, mustMajorityRule(t), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}), WithReferenceStage(stage))
-	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}})
-	if !errors.Is(err, rpc.ErrInvalidRequest) || decision.Status != rpc.Unknown || decision.Prepared != nil || len(decision.Faults) != 0 || len(decision.SourceFaults) != 0 {
-		t.Fatalf("method substitution: %+v %v", decision, err)
-	}
-	if len(stage.rounds) != 0 {
-		t.Fatal("method substitution established a reference")
+	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}}, TestReceiveLimits())
+	if err != nil || decision.Prepared == nil || decision.Prepared.Method != probeMethod {
+		t.Fatalf("validation changed method: %+v %v", decision, err)
 	}
 	for _, node := range nodes {
-		if len(node.Calls()) != 0 {
-			t.Fatalf("method substitution reached provider: %+v", node.Calls())
+		for _, call := range node.Calls() {
+			if call.Method == "eth_sendRawTransaction" {
+				t.Fatal("validator substituted method")
+			}
 		}
 	}
 }

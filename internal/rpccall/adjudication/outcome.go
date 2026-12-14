@@ -54,7 +54,7 @@ func SourceCause(source rpc.SourceSummary, includeProtocolError bool) error {
 func SourceResourceCause(source rpc.SourceSummary) error {
 	// Protocol-error causes belong to the upstream answer. Only an exchange
 	// refusal or an actual local interpretation can leave resource-unknown work.
-	if source.Exchange.Cause == nil && source.Answer.Interpretation.Cause == nil {
+	if source.Exchange.Cause == nil && (source.Answer.Interpretation.Cause == nil || source.Answer.Interpretation.State == rpc.InterpretationExcluded) {
 		return nil
 	}
 	cause := SourceCause(source, false)
@@ -394,10 +394,6 @@ func sortSourceVerdicts(verdicts []SourceVerdict) {
 	}
 }
 
-func initialVerdicts(obs []rpc.Observation) []SourceVerdict {
-	return initialSourceVerdicts(sourceFacts(obs))
-}
-
 func initialSourceVerdicts(obs []rpc.SourceSummary) []SourceVerdict {
 	out := make([]SourceVerdict, len(obs))
 	for i, item := range obs {
@@ -407,10 +403,6 @@ func initialSourceVerdicts(obs []rpc.SourceSummary) []SourceVerdict {
 		}
 	}
 	return out
-}
-
-func unavailableVerdict(v *SourceVerdict, response rpc.Response) {
-	unavailableSourceVerdict(v, SourceFacts(rpc.Observation{Response: response}))
 }
 
 func unavailableSourceVerdict(v *SourceVerdict, response rpc.SourceSummary) {
@@ -460,14 +452,6 @@ func applyCandidateVerdicts(verdicts []SourceVerdict, support, reject []rpc.Sour
 			verdicts[i].Method = rpc.Interpretation{State: rpc.InterpretationValidated}
 		}
 	}
-}
-
-func completeOutcome(obs []rpc.Observation, decision rpc.Decision, verdicts []SourceVerdict, err error) (Outcome, error) {
-	if contractErr := validateMaterialObservations(obs); contractErr != nil {
-		err = errors.Join(contractErr, err)
-		decision.Status = rpc.Unknown
-	}
-	return completeSourceOutcome(sourceFacts(obs), decision, verdicts, err)
 }
 
 func completeSourceOutcome(obs []rpc.SourceSummary, decision rpc.Decision, verdicts []SourceVerdict, err error) (Outcome, error) {

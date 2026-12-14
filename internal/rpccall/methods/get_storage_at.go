@@ -14,16 +14,12 @@ const MethodGetStorageAt = "eth_getStorageAt"
 // compatibility correction applies to this method.
 func getStorageAtSpec() MethodSpec {
 	return MethodSpec{
-		Method:         MethodGetStorageAt,
-		Workload:       adjudication.WorkloadSmall,
-		Resolver:       ResolverStrict,
-		ProcessChecked: standardDataProcessing(MethodGetStorageAt, 32),
-		Normalize:      standardDataResult(MethodGetStorageAt, 32),
-		Encode:         standardDataEncoding(MethodGetStorageAt, 32),
-		KeySource:      adjudication.RuleKeyCanonicalBytes,
-		CompareKind:    adjudication.RuleCompareMethodSpecific,
-		Reference:      ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{2}, EIP1898: true},
-		Pending:        PendingSpec{Mode: PendingObserve, Pos: 2},
+		Method:   MethodGetStorageAt,
+		Workload: adjudication.WorkloadSmall, Engine: adjudication.NewCheckedStrictEngine(standardDataProcessing(MethodGetStorageAt, 32), adjudication.
+				RuleCompareMethodSpecific), Normalize: standardDataResult(MethodGetStorageAt, 32),
+
+		Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{2}, EIP1898: true},
+		Pending:   PendingSpec{Mode: PendingObserve, Pos: 2},
 	}
 }
 

@@ -2,6 +2,7 @@ package methods
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"math/big"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
 	"github.com/ethereum/go-ethereum/common/hexutil"
@@ -26,14 +28,14 @@ func TestRepresentativeIsFirstCapturedSource(t *testing.T) {
 	b := rpc.SourceRef{Name: "b", ID: "b"}
 
 	t.Run("strict", func(t *testing.T) {
-		policy := adjudication.Strict(identityKey, adjudication.WithQuorum(2))
+		policy := adjudicationfixture.Strict(identityKey, adjudicationfixture.WithQuorum(2))
 		first := observation(a, `"\u0030xa"`, `{"from":"a"}`)
 		second := observation(b, `"0xa"`, `{"from":"b"}`)
 		assertFirstSource(t, policy, first, second)
 	})
 
 	t.Run("call revert data returned", func(t *testing.T) {
-		policy := planResolver(t, MethodCall, adjudication.WithQuorum(2))
+		policy := planResolver(t, MethodCall, adjudication.Corroboration{Floor: 2})
 		first := revertObservation(a, `"0xDEAD"`, `{"from":"a"}`)
 		second := revertObservation(b, `"0xdead"`, `{"from":"b"}`)
 		decision := resolvePair(t, policy, first, second)
@@ -50,7 +52,7 @@ func TestRepresentativeIsFirstCapturedSource(t *testing.T) {
 	})
 
 	t.Run("call revert data withheld", func(t *testing.T) {
-		policy := planResolver(t, MethodCall, adjudication.WithQuorum(2))
+		policy := planResolver(t, MethodCall, adjudication.Corroboration{Floor: 2})
 		// a and b assert the same data, so they form one data cluster; c and d
 		// assert different data. N is 4, so the quorum is 3: the cluster of
 		// two ranks first but falls short, and its data is withheld. The
@@ -93,7 +95,7 @@ func TestRepresentativeWithoutEvidenceStaysEmpty(t *testing.T) {
 	b := rpc.SourceRef{Name: "b", ID: "b"}
 
 	t.Run("strict", func(t *testing.T) {
-		policy := adjudication.Strict(identityKey, adjudication.WithQuorum(2))
+		policy := adjudicationfixture.Strict(identityKey, adjudicationfixture.WithQuorum(2))
 		decision := resolvePair(t, policy,
 			observation(a, `"\u0030xa"`, ""),
 			observation(b, `"0xa"`, `{"from":"b"}`),
@@ -107,7 +109,7 @@ func TestRepresentativeWithoutEvidenceStaysEmpty(t *testing.T) {
 	})
 
 	t.Run("call revert", func(t *testing.T) {
-		policy := planResolver(t, MethodCall, adjudication.WithQuorum(2))
+		policy := planResolver(t, MethodCall, adjudication.Corroboration{Floor: 2})
 		decision := resolvePair(t, policy,
 			revertObservation(a, `"0xDEAD"`, ""),
 			revertObservation(b, `"0xdead"`, `{"from":"b"}`),
@@ -157,7 +159,7 @@ func revertObservation(source rpc.SourceRef, data, evidence string) rpc.Observat
 	return item
 }
 
-func assertFirstSource(t *testing.T, policy adjudication.Resolver, first, second rpc.Observation) {
+func assertFirstSource(t *testing.T, policy adjudication.ReadEngine, first, second rpc.Observation) {
 	t.Helper()
 	decision := resolvePair(t, policy, first, second)
 	if !bytes.Equal(decision.Value, payloadOf(first)) {
@@ -182,13 +184,10 @@ func assertFirstSource(t *testing.T, policy adjudication.Resolver, first, second
 	}
 }
 
-func resolvePair(t *testing.T, policy adjudication.Resolver, obs ...rpc.Observation) rpc.Decision {
+func resolvePair(t *testing.T, policy adjudication.ReadEngine, obs ...rpc.Observation) rpc.Decision {
 	t.Helper()
-	resolver, ok := policy.(adjudication.CorroboratingResolver)
-	if !ok {
-		t.Fatalf("%T has no ResolveCorroborated", policy)
-	}
-	decision, err := resolver.ResolveCorroborated(adjudication.Corroboration{Floor: 2}, obs)
+	resolver := policy
+	decision, err := adjudication.ResolveObservations(context.Background(), resolver, &adjudication.Corroboration{Floor: 2}, false, rpc.Request{}, obs)
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
@@ -216,18 +215,18 @@ func TestMigratedScalarValueIsCanonical(t *testing.T) {
 
 	cases := []struct {
 		name   string
-		policy adjudication.Resolver
+		policy adjudication.ReadEngine
 		first  string
 		second string
 		want   string
 	}{
-		{"chain id", planResolver(t, MethodChainID, adjudication.WithQuorum(2)), `"\u0030xa"`, `"0xa"`, `"0xa"`},
+		{"chain id", planResolver(t, MethodChainID, adjudication.Corroboration{Floor: 2}), `"\u0030xa"`, `"0xa"`, `"0xa"`},
 		{"balance", planResolver(t, MethodGetBalance), `"\u0030xa"`, `"0xa"`, `"0xa"`},
 		{"nonce", planResolver(t, MethodGetTransactionCount), `"\u0030xa"`, `"0xa"`, `"0xa"`},
 		{"code", planResolver(t, MethodGetCode), `"\u0030xab"`, `"0xab"`, `"0xab"`},
 		{"storage", planResolver(t, MethodGetStorageAt), wordA, wordB, wordCanon},
-		{"net version", planResolver(t, MethodNetVersion, adjudication.WithQuorum(2)), `"\u0031"`, `"1"`, `"1"`},
-		{"call success", planResolver(t, MethodCall, adjudication.WithQuorum(2)), `"\u0030xab"`, `"0xab"`, `"0xab"`},
+		{"net version", planResolver(t, MethodNetVersion, adjudication.Corroboration{Floor: 2}), `"\u0031"`, `"1"`, `"1"`},
+		{"call success", planResolver(t, MethodCall, adjudication.Corroboration{Floor: 2}), `"\u0030xab"`, `"0xab"`, `"0xab"`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -255,7 +254,7 @@ func TestMigratedScalarValueIsCanonical(t *testing.T) {
 }
 
 func TestTypedQuantityReadsCanonicalValue(t *testing.T) {
-	policy := planResolver(t, MethodChainID, adjudication.WithQuorum(2))
+	policy := planResolver(t, MethodChainID, adjudication.Corroboration{Floor: 2})
 	a := rpc.SourceRef{Name: "a", ID: "a"}
 	b := rpc.SourceRef{Name: "b", ID: "b"}
 	decision := resolvePair(t, policy,
@@ -291,7 +290,7 @@ func TestTypedDataReadsCanonicalValue(t *testing.T) {
 }
 
 func TestTypedCallSuccessReadsCanonicalData(t *testing.T) {
-	policy := planResolver(t, MethodCall, adjudication.WithQuorum(2))
+	policy := planResolver(t, MethodCall, adjudication.Corroboration{Floor: 2})
 	a := rpc.SourceRef{Name: "a", ID: "a"}
 	b := rpc.SourceRef{Name: "b", ID: "b"}
 	decision := resolvePair(t, policy,
@@ -330,8 +329,8 @@ func TestScalarMutationCannotManufactureEquality(t *testing.T) {
 	a := rpc.SourceRef{Name: "a", ID: "a"}
 	b := rpc.SourceRef{Name: "b", ID: "b"}
 	policy := planResolver(t, MethodGetCode)
-	resolver := policy.(adjudication.CorroboratingResolver)
-	decision, err := resolver.ResolveCorroborated(adjudication.Corroboration{Floor: 2}, []rpc.Observation{
+	resolver := policy
+	decision, err := adjudication.ResolveObservations(context.Background(), resolver, &adjudication.Corroboration{Floor: 2}, false, rpc.Request{}, []rpc.Observation{
 		observation(a, `"0x00ab"`, ""),
 		observation(b, `"0xab"`, ""),
 	})
@@ -340,12 +339,10 @@ func TestScalarMutationCannotManufactureEquality(t *testing.T) {
 	}
 
 	broken := rpc.SourceRef{Name: "c", ID: "c"}
-	decision, err = planResolver(t, MethodChainID, adjudication.WithQuorum(1)).(adjudication.CorroboratingResolver).ResolveCorroborated(adjudication.Corroboration{Floor: 1},
-		[]rpc.Observation{
-			observation(a, `"0x1"`, ""),
-			observation(broken, `"0x01"`, ""),
-		},
-	)
+	decision, err = adjudication.ResolveObservations(context.Background(), planResolver(t, MethodChainID, adjudication.Corroboration{Floor: 1}), &adjudication.Corroboration{Floor: 1}, false, rpc.Request{}, []rpc.Observation{
+		observation(a, `"0x1"`, ""),
+		observation(broken, `"0x01"`, ""),
+	})
 	if err == nil || !errors.Is(err, rpc.ErrInsufficientSupport) || !strings.Contains(err.Error(), "of 2") {
 		t.Fatalf("leading zero left the denominator: %v %+v", err, decision)
 	}
@@ -383,10 +380,10 @@ func TestCanonicalDisagreementDoesNotRevote(t *testing.T) {
 	encode := func(raw json.RawMessage) (json.RawMessage, error) {
 		return append(json.RawMessage(nil), raw...), nil
 	}
-	policy := adjudication.Strict(normalize, adjudication.WithQuorum(2), adjudication.WithCanonicalValue(encode))
+	policy := adjudicationfixture.Strict(normalize, adjudicationfixture.WithQuorum(2), adjudicationfixture.WithCanonicalValue(encode))
 	a := rpc.SourceRef{Name: "a", ID: "a"}
 	b := rpc.SourceRef{Name: "b", ID: "b"}
-	decision, err := policy.(adjudication.CorroboratingResolver).ResolveCorroborated(adjudication.Corroboration{Floor: 2}, []rpc.Observation{
+	decision, err := adjudication.ResolveObservations(context.Background(), policy, &adjudication.Corroboration{Floor: 2}, false, rpc.Request{}, []rpc.Observation{
 		observation(a, `"\u0030xa"`, ""),
 		observation(b, `"0xa"`, ""),
 	})
@@ -399,12 +396,12 @@ func TestCanonicalDisagreementDoesNotRevote(t *testing.T) {
 }
 
 func TestMigratedQuantityTieUsesCanonicalKey(t *testing.T) {
-	policy := planResolver(t, MethodChainID, adjudication.WithQuorum(1))
+	policy := planResolver(t, MethodChainID, adjudication.Corroboration{Floor: 1})
 	a := rpc.SourceRef{Name: "a", ID: "a"}
 	b := rpc.SourceRef{Name: "b", ID: "b"}
 	c := rpc.SourceRef{Name: "c", ID: "c"}
 	d := rpc.SourceRef{Name: "d", ID: "d"}
-	decision, err := policy.(adjudication.CorroboratingResolver).ResolveCorroborated(adjudication.Corroboration{Floor: 1}, []rpc.Observation{
+	decision, err := adjudication.ResolveObservations(context.Background(), policy, &adjudication.Corroboration{Floor: 1}, false, rpc.Request{}, []rpc.Observation{
 		observation(a, `"0x2"`, `{"from":"a"}`),
 		observation(b, `"\u0030xa"`, `{"from":"b"}`),
 		observation(c, `"0x2"`, `{"from":"c"}`),
@@ -422,11 +419,11 @@ func TestMigratedQuantityTieUsesCanonicalKey(t *testing.T) {
 }
 
 func TestMedianSkipsUnencodableQuantity(t *testing.T) {
-	policy := compiledPlan(t, MethodBlobBaseFee).Resolver
+	policy := planResolver(t, MethodBlobBaseFee)
 	good := rpc.SourceRef{Name: "a", ID: "a"}
 	bad := rpc.SourceRef{Name: "b", ID: "b"}
 	high := rpc.SourceRef{Name: "c", ID: "c"}
-	decision, err := policy.Resolve([]rpc.Observation{
+	decision, err := adjudication.ResolveObservations(context.Background(), policy, nil, false, rpc.Request{}, []rpc.Observation{
 		{Attempted: true, Source: good, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x1"`)}}},
 		{Attempted: true, Source: bad, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x02"`)}}},
 		{Attempted: true, Source: high, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x3"`)}}},
@@ -451,10 +448,10 @@ func TestMedianSkipsUnencodableQuantity(t *testing.T) {
 }
 
 func TestLocalPeerCountEncodesOnlyTheSelectedSource(t *testing.T) {
-	policy := compiledPlan(t, MethodPeerCount).Resolver
+	policy := planResolver(t, MethodPeerCount)
 	first := rpc.SourceRef{Name: "a", ID: "a"}
 	second := rpc.SourceRef{Name: "b", ID: "b"}
-	decision, err := policy.Resolve([]rpc.Observation{
+	decision, err := adjudication.ResolveObservations(context.Background(), policy, nil, false, rpc.Request{}, []rpc.Observation{
 		{Attempted: true, Source: first, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x\u0061"`)}}},
 		{Attempted: true, Source: second, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x1"`)}}},
 	})
@@ -473,9 +470,9 @@ func TestLocalPeerCountEncodesOnlyTheSelectedSource(t *testing.T) {
 }
 
 func TestResolveLocalKeepsRepresentativeZero(t *testing.T) {
-	policy := compiledPlan(t, MethodGetBalance).Resolver
+	policy := planResolver(t, MethodGetBalance)
 	first := rpc.SourceRef{Name: "a", ID: "a"}
-	decision, err := adjudication.ResolveLocalObservation(compiledPlan(t, MethodGetBalance).Normalize, policy, []rpc.Observation{
+	decision, err := adjudication.ResolveObservations(context.Background(), policy, nil, true, rpc.Request{}, []rpc.Observation{
 		{Attempted: true, Source: first, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"\u0030xa"`)}}},
 		{Attempted: true, Source: rpc.SourceRef{Name: "b", ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x1"`)}}},
 	})

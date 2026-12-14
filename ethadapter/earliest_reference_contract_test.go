@@ -101,7 +101,7 @@ func TestIndependentEarliestSubscriptionQueryReachesNativeFilter(t *testing.T) {
 	}
 	defer sub.Unsubscribe()
 	peer.push(t, block)
-	if got := bridgeAwait(t, out); !reflect.DeepEqual(got, block.logs[0]) {
+	if got := bridgeAwait(t, out, sub); !reflect.DeepEqual(got, block.logs[0]) {
 		t.Fatal("earliest subscription bound changed delivered log")
 	}
 	bridgeWaitClose(t, sub.Unsubscribe)

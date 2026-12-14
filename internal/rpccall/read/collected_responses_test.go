@@ -2,6 +2,7 @@ package read
 
 import (
 	"context"
+	"math/big"
 	"sync"
 	"testing"
 
@@ -42,6 +43,8 @@ type collectedResponseDialer struct {
 	wave    chan struct{}
 }
 
+func (d *collectedResponseDialer) SupportsBoundedReads() bool { return true }
+
 func (d *collectedResponseDialer) DialContext(ctx context.Context, url string) (transport.Transport, error) {
 	t, err := d.Dialer.DialContext(ctx, url)
 	if err != nil {
@@ -55,8 +58,28 @@ type collectedResponseTransport struct {
 	owner *collectedResponseDialer
 }
 
+func (t *collectedResponseTransport) CallBounded(ctx context.Context, limit int64, method string, params ...any) rpc.Response {
+	var response rpc.Response
+	if bounded, ok := t.Transport.(transport.BoundedCaller); ok {
+		response = bounded.CallBounded(ctx, limit, method, params...)
+	} else {
+		response = t.Transport.Call(ctx, method, params...)
+	}
+	return t.syncWave(ctx, method, response)
+}
+
+func (t *collectedResponseTransport) ChainIDBounded(ctx context.Context, limit int64) (*big.Int, error) {
+	if bounded, ok := t.Transport.(transport.BoundedIdentityProber); ok {
+		return bounded.ChainIDBounded(ctx, limit)
+	}
+	return t.Transport.ChainID(ctx)
+}
+
 func (t *collectedResponseTransport) Call(ctx context.Context, method string, params ...any) rpc.Response {
-	response := t.Transport.Call(ctx, method, params...)
+	return t.syncWave(ctx, method, t.Transport.Call(ctx, method, params...))
+}
+
+func (t *collectedResponseTransport) syncWave(ctx context.Context, method string, response rpc.Response) rpc.Response {
 	d := t.owner
 	if method != d.method || response.CandidateErr(true) != nil {
 		return response

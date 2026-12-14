@@ -77,7 +77,7 @@ func forwardedCanonicalAggregate(t *testing.T, ctx context.Context, plan adjudic
 	if capture {
 		ctx = sourcecapture.WithCapture(ctx, sourceCapture)
 	}
-	d, err := New(p, shared, opts...).Aggregate(ctx, req)
+	d, err := New(p, shared, opts...).Aggregate(ctx, req, TestReceiveLimits())
 	event := oneEvent(t, recorder)
 	if event.Faults != len(d.Faults) {
 		t.Fatalf("event faults=%d, decision faults=%d", event.Faults, len(d.Faults))
@@ -149,7 +149,7 @@ func forwardedCanonicalExecute(t *testing.T, ctx context.Context, fixture forwar
 		}
 	}
 	// Forwarded uses the plan's declared processing contract.
-	canonical := candidatePlan.Canonical != nil
+	_, canonical := candidatePlan.Engine.(adjudication.SlotInterner)
 	if requests > 0 && canonical && counts.process.Load() != 1 {
 		t.Fatalf("Forwarded processor calls=%d, want one", counts.process.Load())
 	}
@@ -344,7 +344,7 @@ func TestForwardedCanonicalInternalContractFault(t *testing.T) {
 			fixture := forwardedCanonicalFixtures(t)[2]
 			counts := &workCounters{}
 			plan := instrumentedPlan(t, fixture.req.Method, counts)
-			plan.Canonical.Process = func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+			plan.Engine = adjudication.NewCanonicalEngine(func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 				counts.process.Add(1)
 				if withResult {
 					result, err := adjudication.NewCanonicalResult(json.RawMessage(`null`), nil)
@@ -354,7 +354,7 @@ func TestForwardedCanonicalInternalContractFault(t *testing.T) {
 					return result, rpc.ErrMalformedResponse
 				}
 				return adjudication.CanonicalResult{}, nil
-			}
+			}, adjudication.RuleCompareMethodSpecific)
 			members, nodes := forwardedCanonicalNodes(t, fixture.req.Method, fixture.raw)
 			run := forwardedCanonicalAggregate(t, context.Background(), plan, members, fixture.req, true)
 			assertForwardedCanonicalRequests(t, nodes, fixture.req, 1)
@@ -442,7 +442,7 @@ func BenchmarkForwardedCanonicalAggregate(b *testing.B) {
 						b.Fatal(err)
 					}
 					agg := New(p, shared, WithPlans(map[string]adjudication.ReadPlan{fixture.req.Method: plan}))
-					if d, err := agg.Aggregate(context.Background(), fixture.req); err != nil || d.Status != rpc.Forwarded || len(d.Support) != 1 {
+					if d, err := agg.Aggregate(context.Background(), fixture.req, TestReceiveLimits()); err != nil || d.Status != rpc.Forwarded || len(d.Support) != 1 {
 						b.Fatalf("warm-up: %+v, %v", d, err)
 					}
 					for i := range calls {
@@ -453,7 +453,7 @@ func BenchmarkForwardedCanonicalAggregate(b *testing.B) {
 					b.SetBytes(int64(len(fixture.raw)))
 					b.ResetTimer()
 					for range b.N {
-						if d, err := agg.Aggregate(context.Background(), fixture.req); err != nil || d.Status != rpc.Forwarded || len(d.Support) != 1 {
+						if d, err := agg.Aggregate(context.Background(), fixture.req, TestReceiveLimits()); err != nil || d.Status != rpc.Forwarded || len(d.Support) != 1 {
 							b.Fatalf("aggregate: %+v, %v", d, err)
 						}
 					}

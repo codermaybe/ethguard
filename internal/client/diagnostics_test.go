@@ -33,7 +33,7 @@ func (*sampleTransport) ChainID(context.Context) (*big.Int, error) { return big.
 func (s *sampleTransport) ChainIDBounded(ctx context.Context, _ int64) (*big.Int, error) {
 	return s.ChainID(ctx)
 }
-func (*sampleTransport) Close()                                    {}
+func (*sampleTransport) Close() {}
 
 type sampleDialer struct{ transport transport.Transport }
 
@@ -58,7 +58,7 @@ func sampleClient(t *testing.T, timeout time.Duration, callbacks ...func(context
 		p.Close()
 		t.Fatal(err)
 	}
-	c := &Client{owner: &owner{runtime: engine, lifeCtx: life, cancelLife: cancel}}
+	c := &Client{runtime: engine, lifeCtx: life, cancelLife: cancel}
 	t.Cleanup(c.Close)
 	return c
 }

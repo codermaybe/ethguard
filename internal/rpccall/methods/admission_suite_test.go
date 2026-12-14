@@ -360,23 +360,20 @@ func TestAdmissionProtectedDomainClustering(t *testing.T) {
 					observation(rpc.SourceRef{Name: "a", ID: "a"}, a, ""),
 					observation(rpc.SourceRef{Name: "b", ID: "b"}, b, ""),
 				}
-				var outcome adjudication.Outcome
-				var err error
-				if plan.Canonical != nil {
-					req := receiptRequest(t)
-					if item.method == MethodGetBlockReceipts {
-						req = blockReceiptProcessingRequest(t, sampleReceipt(t))
-					} else if item.method == MethodFeeHistory {
-						req = rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(1), "latest", []float64{50}}}
-					} else if item.method == MethodGetLogs {
-						req = rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{}}}
-					} else if item.method == MethodCreateAccessList {
-						req = rpc.Request{Method: MethodCreateAccessList}
-					}
-					outcome, err = resolveCanonical(t, req, adjudication.Corroboration{Floor: 1}, obs)
-				} else {
-					outcome, err = plan.Resolver.(adjudication.CorroboratingResolver).ResolveCorroborated(adjudication.Corroboration{Floor: 1}, obs)
+				req := rpc.Request{Method: item.method}
+				switch item.method {
+				case MethodGetTransactionReceipt:
+					req = receiptRequest(t)
+				case MethodGetBlockReceipts:
+					req = blockReceiptProcessingRequest(t, sampleReceipt(t))
+				case MethodFeeHistory:
+					req = rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(1), "latest", []float64{50}}}
+				case MethodGetLogs:
+					req = rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{}}}
+				case MethodCreateAccessList:
+					req = rpc.Request{Method: MethodCreateAccessList}
 				}
+				outcome, err := adjudication.ResolveObservations(t.Context(), plan.Engine, &adjudication.Corroboration{Floor: 1}, false, req, obs)
 				return outcome.Decision, err
 			}
 			decision, err := resolve(string(item.valid), string(item.outside))

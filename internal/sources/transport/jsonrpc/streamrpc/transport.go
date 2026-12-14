@@ -17,8 +17,8 @@ import (
 // Transport is one duplex JSON-RPC connection. One reader goroutine decodes
 // inbound frames; calls are safe for concurrent use.
 type Transport struct {
-	conn   MessageConn
-	ids    *rpcwire.IDGen
+	conn MessageConn
+	ids  *rpcwire.IDGen
 
 	mu                                    sync.Mutex
 	pending                               map[string]pendingCall

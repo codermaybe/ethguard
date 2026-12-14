@@ -102,27 +102,6 @@ func TestBlockReceiptInvalidElementKeepsWholeSourceInDenominator(t *testing.T) {
 	}
 }
 
-func TestBlockReceiptCanonicalDisagreementFailsWithoutRevote(t *testing.T) {
-	injected := adjudication.Strict(normalizeBlockReceiptList, adjudication.WithCanonicalObject(func(raw json.RawMessage) (json.RawMessage, error) {
-		encoded, err := receiptobj.EncodeBlock(raw)
-		if err != nil {
-			return nil, err
-		}
-		if bytes.Contains(raw, []byte(`"mark"`)) {
-			return append(encoded, ' '), nil
-		}
-		return encoded, nil
-	}))
-	a := receiptArray(t, injectReceiptField(t, sampleReceipt(t), "mark", "1"))
-	b := receiptArray(t, sampleReceipt(t))
-	d, err := injected.(adjudication.CorroboratingResolver).ResolveCorroborated(adjudication.Corroboration{Floor: 2}, []rpc.Observation{
-		observation(rpc.SourceRef{ID: "a"}, string(a), ""), observation(rpc.SourceRef{ID: "b"}, string(b), ""), observation(rpc.SourceRef{ID: "c"}, string(b), ""),
-	})
-	if !errors.Is(err, rpc.ErrInvalidCanonicalResult) || !strings.Contains(err.Error(), "result encoding disagrees within cluster") || d.Decision.Status != rpc.Unknown || len(d.Decision.Value) != 0 || len(d.Decision.Support) != 3 {
-		t.Fatalf("decision = %+v err %v", d, err)
-	}
-}
-
 // TestBlockReceiptComparisonKeyIsASingleCanonicalPass pins the comparison
 // key's ownership: the key is exactly the pruner's canonical bytes, with no
 // second normalization pass that could drift from the committed value's

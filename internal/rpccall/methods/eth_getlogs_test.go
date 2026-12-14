@@ -117,7 +117,7 @@ func TestLogsRejectReversedNumericRangeLocally(t *testing.T) {
 		{"fromBlock": "0x10", "toBlock": "0x10"},
 		{"fromBlock": "latest", "toBlock": "latest"},
 	} {
-		if _, err := plan.Prepare(context.Background(), rpc.Request{Method: MethodGetLogs, Params: []any{filter}}); err != nil {
+		if _, err := validatePlanRequest(plan, context.Background(), rpc.Request{Method: MethodGetLogs, Params: []any{filter}}); err != nil {
 			t.Fatalf("filter %v: got %v, want valid range", filter, err)
 		}
 	}
@@ -149,7 +149,7 @@ func TestLogsHistoricalRangePreparesWithoutPendingRejection(t *testing.T) {
 	if got, needed := plan.ReferenceRequirement(req); !needed || got.Kind != rpc.ReferenceHeight || got.Height != 16 {
 		t.Fatalf("historical range reference = %+v, needed=%v", got, needed)
 	}
-	prepared, _, err := plan.PrepareWithReference(req, rpc.ReferenceEvidence{Tag: "0x10", Hash: fixtureHash, Height: 16, Status: rpc.Corroborated}, true, planTestBasis())
+	prepared, _, err := prepareReferenceForTest(plan, req, rpc.ReferenceEvidence{Tag: "0x10", Hash: fixtureHash, Height: 16, Status: rpc.Corroborated}, true, planTestBasis())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestNormalizeLogsRejectsMalformedEntries(t *testing.T) {
 
 func TestLogsAdmissionRejectsIncompleteLog(t *testing.T) {
 	plan := compiledPlan(t, MethodGetLogs)
-	_, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{}}}, json.RawMessage(`[{"address":"0x0000000000000000000000000000000000000001"}]`), nil)
+	_, err := processPlanRawForTest(context.Background(), plan, rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{}}}, json.RawMessage(`[{"address":"0x0000000000000000000000000000000000000001"}]`), nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("expected malformed response, got %v", err)
 	}
@@ -190,7 +190,7 @@ func TestLogsAdmissionRejectsIncompleteLog(t *testing.T) {
 func TestLogsAdmissionBindsBlockHash(t *testing.T) {
 	plan := compiledPlan(t, MethodGetLogs)
 	row := `{"address":"0x0000000000000000000000000000000000000001","topics":[],"data":"0x","blockNumber":"0x1","transactionHash":"0x0000000000000000000000000000000000000000000000000000000000000001","transactionIndex":"0x0","blockHash":"0x0000000000000000000000000000000000000000000000000000000000000002","logIndex":"0x0","removed":false}`
-	_, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{"blockHash": "0x0000000000000000000000000000000000000000000000000000000000000003"}}}, json.RawMessage("["+row+"]"), nil)
+	_, err := processPlanRawForTest(context.Background(), plan, rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{"blockHash": "0x0000000000000000000000000000000000000000000000000000000000000003"}}}, json.RawMessage("["+row+"]"), nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("expected block binding failure, got %v", err)
 	}
@@ -199,7 +199,7 @@ func TestLogsAdmissionBindsBlockHash(t *testing.T) {
 func TestLogsAdmissionBindsRequestedRange(t *testing.T) {
 	plan := compiledPlan(t, MethodGetLogs)
 	row := `{"address":"0x0000000000000000000000000000000000000001","topics":[],"data":"0x","blockNumber":"0x5","transactionHash":"0x0000000000000000000000000000000000000000000000000000000000000001","transactionIndex":"0x0","blockHash":"0x0000000000000000000000000000000000000000000000000000000000000002","logIndex":"0x0","removed":false}`
-	_, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{"fromBlock": "0x1", "toBlock": "0x4"}}}, json.RawMessage("["+row+"]"), nil)
+	_, err := processPlanRawForTest(context.Background(), plan, rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{"fromBlock": "0x1", "toBlock": "0x4"}}}, json.RawMessage("["+row+"]"), nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("expected range binding failure, got %v", err)
 	}

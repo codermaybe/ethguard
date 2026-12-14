@@ -10,6 +10,7 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
@@ -156,7 +157,7 @@ func BenchmarkAccessListRoute(b *testing.B) {
 	// same resolver class, same reference and pending columns) and swaps only
 	// the value encoder for the pre-migration one.
 	baselinePlan := plan
-	baselinePlan.Resolver = adjudication.Strict(plan.Normalize, adjudication.WithCanonicalValue(baselineAccessListEncode))
+	baselinePlan.Engine = adjudicationfixture.Strict(plan.Normalize, adjudicationfixture.WithCanonicalValue(baselineAccessListEncode))
 	sizes := []struct {
 		name  string
 		items int
@@ -203,14 +204,14 @@ func BenchmarkAccessListRoute(b *testing.B) {
 				} {
 					b.Run(variant.name, func(b *testing.B) {
 						agg := New(p, shared, WithPlans(map[string]adjudication.ReadPlan{methods.MethodCreateAccessList: variant.plan}))
-						warm, warmErr := agg.Aggregate(context.Background(), request)
+						warm, warmErr := agg.Aggregate(context.Background(), request, TestReceiveLimits())
 						if warmErr != nil || warm.Status != wantStatus || len(warm.Support) != sources {
 							b.Fatalf("warm-up = %v, %v (sources %d)", warm.Status, warmErr, sources)
 						}
 						b.ReportAllocs()
 						b.ResetTimer()
 						for range b.N {
-							decision, aggErr := agg.Aggregate(context.Background(), request)
+							decision, aggErr := agg.Aggregate(context.Background(), request, TestReceiveLimits())
 							if aggErr != nil || decision.Status != wantStatus || len(decision.Support) != sources {
 								b.Fatalf("aggregate = %v, %v", decision.Status, aggErr)
 							}

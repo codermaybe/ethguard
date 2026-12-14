@@ -17,21 +17,17 @@ const MethodChainID = "eth_chainId"
 // No whole-key compatibility correction applies to this method.
 func chainIDSpec() MethodSpec {
 	spec := MethodSpec{
-		Method:         MethodChainID,
-		Workload:       adjudication.WorkloadSmall,
-		RequestFacts:   chainIDRequestFacts,
-		Resolver:       ResolverStrict,
-		ProcessChecked: standardQuantityProcessing(MethodChainID),
-		Normalize:      standardQuantityResult(MethodChainID),
-		Encode:         standardQuantityEncoding(MethodChainID),
-		KeySource:      adjudication.RuleKeyCanonicalBytes,
-		CompareKind:    adjudication.RuleCompareQuantity,
-		Prepare: func(_ context.Context, req rpc.Request) (rpc.Request, error) {
-			_, err := chainIDRequestFacts(req)
-			return req, err
+		Method:       MethodChainID,
+		Workload:     adjudication.WorkloadSmall,
+		RequestFacts: chainIDRequestFacts, Engine: adjudication.NewCheckedStrictEngine(standardQuantityProcessing(MethodChainID), adjudication.
+				RuleCompareQuantity,
+		), Normalize: standardQuantityResult(MethodChainID),
+
+		ValidateRequest: func(_ context.Context, view adjudication.RequestView) error {
+			_, err := chainIDRequestFacts(view.Request())
+			return err
 		},
 	}
-	spec.PrepareBounded = boundedValidation(spec.Prepare)
 	return spec
 }
 

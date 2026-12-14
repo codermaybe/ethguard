@@ -1,6 +1,6 @@
 # 用户接入平面、单源语义、IPC 与 `ethadapter` 设计合同
 
-> 本文保存 beta.4 接入实施与验收历史。2026-11-29 后的构造入口、两个公共面及观察者组合以 [现行 DX 合同](developer-experience.md) 为准；文中的第三面与旧 With* 不再是当前 API。
+> 本文保存 beta.4 接入实施与验收历史。构造入口、公共面及观察者组合见 [现行 DX 合同](developer-experience.md)，内部接口与参考重写的现行实现见 [代码库拓扑](codebase-topology.md)。
 
 状态：**S0–S6 已实施并通过本地及 PR #13 远端验收**，2026-11-28。修复提交 `3fdb6b7` 的 CodeQL、Linux CI、Windows adapter race 与真实 named pipe 测试全部通过；PR 已以 `7fdda4b` 合入 master。Windows 运行门禁已关闭；beta.4 尚待最终文档提交入远端 master 后执行独立发布门禁，详情见第 8 节。
 基线：`refactor/convergence-continuation`（`3e3f353` 之后；S0 `rpcwire.DecodeSubscriptionNotification` 与 WSS 通知版本校验及首次终止者/closing abort 合同已于 2026-11-28 完成验收，随本次提交保存）。

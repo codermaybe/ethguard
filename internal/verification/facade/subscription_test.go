@@ -25,13 +25,8 @@ func TestContentSubscriptionRejectsOverflowingConcurrencyBeforeNetwork(t *testin
 	for _, method := range []string{"logs", "receipts"} {
 		t.Run(method, func(t *testing.T) {
 			var requests atomic.Int32
-			contacted := make(chan struct{}, 1)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				requests.Add(1)
-				select {
-				case contacted <- struct{}{}:
-				default:
-				}
 				w.WriteHeader(http.StatusServiceUnavailable)
 			}))
 			t.Cleanup(server.Close)
@@ -59,10 +54,6 @@ func TestContentSubscriptionRejectsOverflowingConcurrencyBeforeNetwork(t *testin
 				}
 			}
 			if closeStream != nil {
-				select {
-				case <-contacted:
-				case <-time.After(time.Second):
-				}
 				if closeErr := closeStream(); closeErr != nil {
 					t.Error(closeErr)
 				}

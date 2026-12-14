@@ -58,15 +58,11 @@ func TestCapturedBlockValueDigestMigrationPreservesSourceDeclarations(t *testing
 				t.Fatal(err)
 			}
 			req := requestOf(t, record)
-			_, admission, faults, _, result := classifySource(t, plan, req, &observation)
-			if admission != "passed" || len(faults) != 0 || plan.Canonical == nil {
-				t.Fatalf("source did not pass canonical processing: %s %v", admission, faults)
+			_, admission, faults, _, slot := classifySource(t, plan, req, &observation)
+			if admission != "passed" || len(faults) != 0 || slot.Value == nil {
+				t.Fatalf("source did not pass engine processing: %s %v", admission, faults)
 			}
-			processed, err := adjudication.NewCanonicalObservation(observation, result)
-			if err != nil {
-				t.Fatal(err)
-			}
-			decision, err := resolveCaptured(plan, req, nil, adjudication.Corroboration{Floor: 1}, []rpc.Observation{observation}, []adjudication.CanonicalObservation{processed})
+			decision, err := resolveCaptured(plan, req, nil, adjudication.Corroboration{Floor: 1}, []rpc.Observation{observation}, []adjudication.SlotObservation{slot})
 			if err != nil || decision.Status != rpc.Selected || len(decision.Value) == 0 {
 				t.Fatalf("source cannot produce a valid value: %s, %v", decision.Status, err)
 			}
@@ -453,11 +449,16 @@ func replayCapturedCase(t *testing.T, mode string, floor int, group []rpcsample.
 	if err != nil {
 		return expectCase{}, err
 	}
-	policy := plan.Resolver
+	engine := plan.Engine
 	prepared := req
-	var prepErr error
-	if plan.Prepare != nil {
-		prepared, prepErr = plan.Prepare(context.Background(), req)
+	frozen, prepErr := adjudication.FreezeRequest(req, adjudication.RequestLimits{
+		MaxBytes: jsonsafe.MaxBodyBytes,
+		MaxItems: 2 * jsonsafe.MaxValues,
+		MaxDepth: jsonsafe.MaxNestingDepth,
+	})
+	if prepErr == nil {
+		_, prepErr = frozen.PrepareMethod(t.Context(), plan)
+		prepared = frozen.Request()
 	}
 	if prepErr == nil && plan.PendingReject != nil {
 		prepErr = plan.PendingReject(prepared)
@@ -471,10 +472,7 @@ func replayCapturedCase(t *testing.T, mode string, floor int, group []rpcsample.
 		}
 	}
 	obs := make([]rpc.Observation, len(group))
-	var processed []adjudication.CanonicalObservation
-	if plan.Canonical != nil {
-		processed = make([]adjudication.CanonicalObservation, len(group))
-	}
+	slots := make([]adjudication.SlotObservation, len(group))
 	sources := make([]expectSource, len(group))
 	payloads := make([]json.RawMessage, len(group))
 	// Content admission uses the actual recorded request. Reference
@@ -482,21 +480,16 @@ func replayCapturedCase(t *testing.T, mode string, floor int, group []rpcsample.
 	admitReq := prepared
 	for i, record := range group {
 		item := observationFromRecord(t, record)
-		payload, admission, faults, key, result := classifySource(t, plan, admitReq, &item)
+		payload, admission, faults, key, slot := classifySource(t, plan, admitReq, &item)
 		payloads[i] = payload
 		if requestDiffers(record, requestRaw) {
 			faults = append(append([]string{}, faults...), "request_differs")
 		}
 		sources[i] = expectSource{ID: record.Source.ID, ComparisonKey: key, Admission: admission, Faults: faults}
-		if plan.Canonical != nil {
-			processed[i], err = adjudication.NewCanonicalObservation(item, result)
-			if err != nil {
-				return expectCase{}, err
-			}
-		}
+		slots[i] = slot
 		obs[i] = item
 	}
-	policyDecision, policyErr := resolveCaptured(plan, prepared, prepErr, snap, obs, processed)
+	policyDecision, policyErr := resolveCaptured(plan, prepared, prepErr, snap, obs, slots)
 
 	if method == methods.MethodBlockNumber {
 		return expectCase{RequestID: id, Method: method, Request: requestRaw, Mode: mode, Floor: floor, N: len(group), Sources: sources}, nil
@@ -505,7 +498,7 @@ func replayCapturedCase(t *testing.T, mode string, floor int, group []rpcsample.
 	if deleted == nil {
 		deleted = []string{}
 	}
-	if err := replayValueAgrees(t, policy, policyDecision, payloads, sources, deleted, true, processed...); err != nil {
+	if err := replayValueAgrees(t, engine, policyDecision, payloads, sources, deleted, true, slots...); err != nil {
 		return expectCase{}, fmt.Errorf("%s %w", id, err)
 	}
 	archivedError, err := archivedDecisionError(policyDecision, policyErr)
@@ -540,31 +533,15 @@ func capturedValueSHA256(method string, value json.RawMessage) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func resolveCaptured(plan adjudication.ReadPlan, prepared rpc.Request, prepErr error, snap adjudication.Corroboration, obs []rpc.Observation, processed []adjudication.CanonicalObservation) (rpc.Decision, error) {
+func resolveCaptured(plan adjudication.ReadPlan, prepared rpc.Request, prepErr error, snap adjudication.Corroboration, obs []rpc.Observation, slots []adjudication.SlotObservation) (rpc.Decision, error) {
 	if prepErr != nil {
 		return rpc.Decision{Status: rpc.Unknown}, prepErr
 	}
-	var outcome adjudication.Outcome
-	var err error
 	pending := plan.Pending.Mode == adjudication.PendingObserve && snap.Mode != rpc.CorroborationForwarded && pendingShapeAt(plan.Pending.Pos, prepared)
-	// Reuse the classification stage's saved results. Canonical pending must
-	// never fall back to the raw resolver or invoke the processor a second time.
-	if plan.Canonical != nil {
-		if len(processed) != len(obs) {
-			return rpc.Decision{Status: rpc.Unknown}, fmt.Errorf("replay canonical observations: %w", rpc.ErrInvalidCanonicalResult)
-		}
-		if pending {
-			outcome, err = plan.Canonical.ResolvePending(processed)
-		} else {
-			outcome, err = plan.Canonical.Resolver.ResolveCanonicalCorroborated(snap, processed)
-		}
-	} else if pending {
-		outcome, err = adjudication.ResolveLocalObservation(plan.Normalize, plan.Resolver, obs)
-	} else if resolver, ok := plan.Resolver.(adjudication.CorroboratingResolver); ok && plan.Corroborating() {
-		outcome, err = resolver.ResolveCorroborated(snap, obs)
-	} else {
-		outcome, err = plan.Resolver.Resolve(obs)
+	if len(slots) != len(obs) {
+		return rpc.Decision{Status: rpc.Unknown}, fmt.Errorf("replay observations: %w", rpc.ErrInvalidCanonicalResult)
 	}
+	outcome, err := plan.Engine.Resolve(&snap, pending, slots)
 	if invalid := outcome.Validate(obs); invalid != nil {
 		return outcome.Decision, fmt.Errorf("replay outcome: %w", invalid)
 	}
@@ -922,16 +899,16 @@ func TestCapturedAdmissionRetainsResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.Canonical == nil {
-		t.Fatal("receipt plan has no canonical contract")
+	if plan.Engine == nil {
+		t.Fatal("receipt plan has no engine")
 	}
 	original := rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: "receipt", Name: "receipt"}, Response: rpc.Response{
 		Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted, HTTPStatus: 200},
 		Answer:   rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`{"status":"0x1"}`)},
 	}}
 	admitted := original
-	_, admission, faults, key, result := classifySource(t, plan, rpc.Request{Method: methods.MethodGetTransactionReceipt, Params: []any{replayHeadHash}}, &admitted)
-	if admission != "rejected" || len(faults) != 1 || key != "" || !result.IsZero() {
+	_, admission, faults, key, slot := classifySource(t, plan, rpc.Request{Method: methods.MethodGetTransactionReceipt, Params: []any{replayHeadHash}}, &admitted)
+	if admission != "rejected" || len(faults) != 1 || key != "" || slot.Value != nil {
 		t.Fatalf("incomplete receipt classification: %s %v %q", admission, faults, key)
 	}
 	if admitted.Response.Exchange != original.Response.Exchange || admitted.Response.Answer.Kind != rpc.AnswerResult ||
@@ -956,16 +933,16 @@ func TestCapturedCanonicalReplayProcessesEachSourceOnce(t *testing.T) {
 					normalizations++
 					return "archived-key", nil
 				},
-				Canonical: &adjudication.CanonicalRead{
-					Process: func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+				Engine: adjudication.NewCanonicalEngine(
+					func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 						calls++
 						if bytes.Equal(raw.Raw(), []byte(`{"bad":true}`)) {
 							return adjudication.CanonicalResult{}, rpc.ErrMalformedResponse
 						}
 						return adjudication.NewCanonicalResult(json.RawMessage(`{"core":1}`), nil)
 					},
-					Resolver: adjudication.CanonicalStrict("captured"),
-				},
+					"captured",
+				),
 			}
 			req := rpc.Request{Method: plan.Method}
 			if pending {
@@ -973,7 +950,7 @@ func TestCapturedCanonicalReplayProcessesEachSourceOnce(t *testing.T) {
 				req.Params = []any{"pending"}
 			}
 			obs := make([]rpc.Observation, 3)
-			processed := make([]adjudication.CanonicalObservation, len(obs))
+			slots := make([]adjudication.SlotObservation, len(obs))
 			payloads := []json.RawMessage{json.RawMessage(`{"bad":true}`), json.RawMessage(`{"core":1,"extension":2}`), json.RawMessage(`{"core":1,"extension":3}`)}
 			sources := make([]expectSource, len(obs))
 			for i := range obs {
@@ -982,26 +959,22 @@ func TestCapturedCanonicalReplayProcessesEachSourceOnce(t *testing.T) {
 					Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted},
 					Answer:   rpc.Answer{Kind: rpc.AnswerResult, Result: payloads[i]},
 				}}
-				payload, admission, faults, key, result := classifySource(t, plan, req, &obs[i])
+				payload, admission, faults, key, slot := classifySource(t, plan, req, &obs[i])
 				if !bytes.Equal(payload, payloads[i]) || !bytes.Equal(obs[i].Response.Answer.Result, payloads[i]) {
 					t.Fatal("classification changed captured provider bytes")
 				}
 				if i == 0 {
-					if admission != "rejected" || len(faults) != 1 || faults[0] != rpc.ErrMalformedResponse.Error() || key != "" {
+					if admission != "rejected" || len(faults) != 1 || !strings.Contains(faults[0], rpc.ErrMalformedResponse.Error()) || key != "" {
 						t.Fatalf("rejection lost its archived stage: %s %v %q", admission, faults, key)
 					}
 				} else if admission != "passed" || len(faults) != 0 || key != "archived-key" {
 					t.Fatalf("classification lost its archived comparison: %s %v %q", admission, faults, key)
 				}
 				sources[i] = expectSource{ID: id, Admission: admission, Faults: faults, ComparisonKey: key}
-				var err error
-				processed[i], err = adjudication.NewCanonicalObservation(obs[i], result)
-				if err != nil {
-					t.Fatal(err)
-				}
+				slots[i] = slot
 			}
 			for repeat := 0; repeat < 2; repeat++ {
-				decision, err := resolveCaptured(plan, req, nil, adjudication.Corroboration{Floor: 1}, obs, processed)
+				decision, err := resolveCaptured(plan, req, nil, adjudication.Corroboration{Floor: 1}, obs, slots)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -1012,7 +985,7 @@ func TestCapturedCanonicalReplayProcessesEachSourceOnce(t *testing.T) {
 				} else if decision.Status != rpc.Corroborated || len(decision.Support) != 2 || decision.Representative != obs[1].Source {
 					t.Fatalf("canonical replay lost fixed-basis support: %+v", decision)
 				}
-				if err := replayValueAgrees(t, nil, decision, payloads, sources, nil, false, processed...); err != nil {
+				if err := replayValueAgrees(t, plan.Engine, decision, payloads, sources, nil, false, slots...); err != nil {
 					t.Fatal(err)
 				}
 				if calls != len(obs) || normalizations != 2 {

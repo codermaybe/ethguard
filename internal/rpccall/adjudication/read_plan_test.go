@@ -29,6 +29,18 @@ func taggedPlanEvidence(tag string) string {
 	return tag
 }
 
+func prepareReferenceForTest(plan ReadPlan, req rpc.Request, ref rpc.ReferenceEvidence, refOK bool, basis Basis) (rpc.Request, string, error) {
+	frozen, err := FreezeRequest(req, frozenLimits())
+	if err != nil {
+		return rpc.Request{}, "", err
+	}
+	if err := frozen.ApplyReferenceDefault(plan); err != nil {
+		return rpc.Request{}, "", err
+	}
+	pin, err := frozen.PrepareWithReference(plan, ref, refOK, basis)
+	return frozen.Request(), pin, err
+}
+
 func TestPlanRequirementDeclaresMovingTagsAtDeclaredPositions(t *testing.T) {
 	plan := ReadPlan{
 		Method:    "eth_plan",
@@ -130,7 +142,7 @@ func TestPlanRequirementFieldsDefaultMissingBoundsToLatest(t *testing.T) {
 
 func TestPlanPrepareRewritesHashPositions(t *testing.T) {
 	plan := ReadPlan{Method: "eth_plan", Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}}}
-	prepared, pin, err := plan.PrepareWithReference(rpc.Request{Method: plan.Method, Params: []any{"0x1", "latest"}}, planEvidence("latest"), true, planTestBasis())
+	prepared, pin, err := prepareReferenceForTest(plan, rpc.Request{Method: plan.Method, Params: []any{"0x1", "latest"}}, planEvidence("latest"), true, planTestBasis())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +156,7 @@ func TestPlanPrepareRewritesHashPositions(t *testing.T) {
 	// pin is invented for them.
 	for _, passthrough := range []any{"0x" + strings.Repeat("ab", 32), "pending"} {
 		params := []any{"0x1", passthrough}
-		prepared, pin, err := plan.PrepareWithReference(rpc.Request{Method: plan.Method, Params: params}, planEvidence("latest"), false, planTestBasis())
+		prepared, pin, err := prepareReferenceForTest(plan, rpc.Request{Method: plan.Method, Params: params}, planEvidence("latest"), false, planTestBasis())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -156,7 +168,7 @@ func TestPlanPrepareRewritesHashPositions(t *testing.T) {
 
 func TestPlanPrepareRewritesHeightPositionsAndFields(t *testing.T) {
 	heightPlan := ReadPlan{Method: "eth_plan", Reference: ReferenceSpec{Kind: ReferenceShapeHeightAt, Positions: []int{1}}}
-	prepared, pin, err := heightPlan.PrepareWithReference(rpc.Request{Method: heightPlan.Method, Params: []any{"0x5", "latest"}}, planEvidence("latest"), true, planTestBasis())
+	prepared, pin, err := prepareReferenceForTest(heightPlan, rpc.Request{Method: heightPlan.Method, Params: []any{"0x5", "latest"}}, planEvidence("latest"), true, planTestBasis())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +180,7 @@ func TestPlanPrepareRewritesHeightPositionsAndFields(t *testing.T) {
 	}
 
 	fieldsPlan := ReadPlan{Method: "eth_plan", Reference: ReferenceSpec{Kind: ReferenceShapeHeightFieldsAt, ParamPos: 0, Fields: []string{"fromBlock", "toBlock"}}}
-	prepared, pin, err = fieldsPlan.PrepareWithReference(rpc.Request{Method: fieldsPlan.Method, Params: []any{map[string]any{"fromBlock": "latest"}}}, planEvidence("latest"), true, planTestBasis())
+	prepared, pin, err = prepareReferenceForTest(fieldsPlan, rpc.Request{Method: fieldsPlan.Method, Params: []any{map[string]any{"fromBlock": "latest"}}}, planEvidence("latest"), true, planTestBasis())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +195,7 @@ func TestPlanPrepareRewritesHeightPositionsAndFields(t *testing.T) {
 
 func TestPlanPrepareRewritesEIP1898ObjectAndPreservesRequireCanonical(t *testing.T) {
 	plan := ReadPlan{Method: "eth_plan", Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true}}
-	prepared, pin, err := plan.PrepareWithReference(rpc.Request{Method: plan.Method, Params: []any{"0x1", map[string]any{"blockNumber": "safe", "requireCanonical": true}}},
+	prepared, pin, err := prepareReferenceForTest(plan, rpc.Request{Method: plan.Method, Params: []any{"0x1", map[string]any{"blockNumber": "safe", "requireCanonical": true}}},
 		planEvidence("safe"), true, planTestBasis())
 	if err != nil {
 		t.Fatal(err)
@@ -206,7 +218,7 @@ func TestPlanPrepareRejectsInvalidEIP1898ObjectsBeforeAnyRewrite(t *testing.T) {
 		{"0x1", map[string]any{"blockNumber": "latest", "requireCanonical": "yes"}},
 	}
 	for _, params := range cases {
-		if _, _, err := plan.PrepareWithReference(rpc.Request{Method: plan.Method, Params: params}, planEvidence("latest"), true, planTestBasis()); !errors.Is(err, rpc.ErrInvalidRequest) {
+		if _, _, err := prepareReferenceForTest(plan, rpc.Request{Method: plan.Method, Params: params}, planEvidence("latest"), true, planTestBasis()); !errors.Is(err, rpc.ErrInvalidRequest) {
 			t.Fatalf("params %v: err=%v, want ErrInvalidRequest", params, err)
 		}
 	}
@@ -216,21 +228,21 @@ func TestPlanPrepareFailsWhenEvidenceDoesNotServeTheTag(t *testing.T) {
 	plan := ReadPlan{Method: "eth_plan", Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{0}}}
 	// The read declared safe; only latest evidence exists. A level is never
 	// silently downgraded: the read fails the way a missing reference would.
-	_, _, err := plan.PrepareWithReference(rpc.Request{Method: plan.Method, Params: []any{"safe"}}, planEvidence("latest"), true, planTestBasis())
+	_, _, err := prepareReferenceForTest(plan, rpc.Request{Method: plan.Method, Params: []any{"safe"}}, planEvidence("latest"), true, planTestBasis())
 	if !errors.Is(err, rpc.ErrReferenceRequired) {
 		t.Fatalf("err=%v, want ErrReferenceRequired", err)
 	}
 	// Uncorroborated evidence never rewrites a request.
 	uncorroborated := planEvidence("latest")
 	uncorroborated.Status = rpc.Unknown
-	if _, _, err := plan.PrepareWithReference(rpc.Request{Method: plan.Method, Params: []any{"latest"}}, uncorroborated, true, planTestBasis()); !errors.Is(err, rpc.ErrGuaranteeNotMet) {
+	if _, _, err := prepareReferenceForTest(plan, rpc.Request{Method: plan.Method, Params: []any{"latest"}}, uncorroborated, true, planTestBasis()); !errors.Is(err, rpc.ErrGuaranteeNotMet) {
 		t.Fatalf("err=%v, want ErrGuaranteeNotMet", err)
 	}
 }
 
 func TestPlanPrepareRejectsMixedMovingTagsLocally(t *testing.T) {
 	plan := ReadPlan{Method: "eth_plan", Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{0, 1}}}
-	_, _, err := plan.PrepareWithReference(rpc.Request{Method: plan.Method, Params: []any{"latest", "safe"}}, planEvidence("latest"), true, planTestBasis())
+	_, _, err := prepareReferenceForTest(plan, rpc.Request{Method: plan.Method, Params: []any{"latest", "safe"}}, planEvidence("latest"), true, planTestBasis())
 	if !errors.Is(err, rpc.ErrInvalidRequest) {
 		t.Fatalf("err=%v, want ErrInvalidRequest", err)
 	}
@@ -253,7 +265,7 @@ func TestPlanPendingRejectMatchesTheDecoratorSpellings(t *testing.T) {
 func TestPlanMethodRuleProjectsDeclarationsAndResolverRule(t *testing.T) {
 	plan := ReadPlan{
 		Method:    "eth_plan",
-		Resolver:  Strict(func(json.RawMessage) (string, error) { return "", nil }, WithRuleCompareKind(RuleCompareQuantity), WithCanonicalValue(func(json.RawMessage) (json.RawMessage, error) { return nil, nil })),
+		Engine:    NewStrictEngine(func(json.RawMessage) (string, error) { return "", nil }, WithRuleCompareKind(RuleCompareQuantity), WithCanonicalValue(func(json.RawMessage) (json.RawMessage, error) { return nil, nil })),
 		Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true},
 		Pending:   PendingSpec{Mode: PendingObserve, Pos: 1},
 	}
@@ -274,13 +286,13 @@ func TestPlanMethodRuleProjectsDeclarationsAndResolverRule(t *testing.T) {
 
 func TestPlanResolveLocalObservationStandsFirstNormalizableSource(t *testing.T) {
 	normalize := func(value json.RawMessage) (string, error) { return string(value), nil }
-	policy := Strict(normalize)
+	policy := NewStrictEngine(normalize)
 	obs := []rpc.Observation{
 		{Attempted: true, Source: rpc.SourceRef{Name: "a", ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("transport fault")}}},
 		{Attempted: true, Source: rpc.SourceRef{Name: "b", ID: "b"}, Evidence: json.RawMessage(`"ev"`), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x64"`)}}},
 		{Attempted: true, Source: rpc.SourceRef{Name: "c", ID: "c"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x65"`)}}},
 	}
-	decision, err := ResolveLocalObservation(normalize, policy, obs)
+	decision, err := ResolveObservations(t.Context(), policy, &Corroboration{}, true, rpc.Request{}, obs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +306,7 @@ func TestPlanResolveLocalObservationStandsFirstNormalizableSource(t *testing.T) 
 		t.Fatalf("provenance=%s, want the source's own evidence", decision.Decision.Provenance)
 	}
 	// No usable source fails Unknown with the no-valid-response class.
-	decision, err = ResolveLocalObservation(normalize, policy, obs[:1])
+	decision, err = ResolveObservations(t.Context(), policy, &Corroboration{}, true, rpc.Request{}, obs[:1])
 	if decision.Decision.Status != rpc.Unknown || err == nil {
 		t.Fatalf("no usable source: status=%v err=%v, want Unknown with an error", decision.Decision.Status, err)
 	}

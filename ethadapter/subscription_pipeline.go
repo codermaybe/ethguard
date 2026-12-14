@@ -106,7 +106,7 @@ func (f *subscriptionFlow[E, T]) convertEvents() {
 			default:
 			}
 			var zero E
-			event = zero
+			event = zero    //nolint:ineffassign,wastedassign // Drop the native payload before transferring or releasing its lease.
 			admission = nil //nolint:wastedassign // Drop the input token before terminal ownership transfers to the owner or is released.
 			if s.stop(cause, adapterCause) && ownsAudit {
 				s.terminalRelease = sourceRelease
@@ -140,7 +140,7 @@ func (f *subscriptionFlow[E, T]) convertEvents() {
 			f.client.observeSubscription(f.observationCtx, f.method, f.started, detail, report, nil, adapterErr)
 		}
 		var zero E
-		event = zero
+		event = zero //nolint:ineffassign,wastedassign // Drop the native payload before releasing its lease and handing off converted values.
 		report = ConversionReport{}
 		admission = nil //nolint:wastedassign // Clear admission before refunding the native event.
 		if sourceRelease != nil {

@@ -15,6 +15,7 @@ import (
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -189,24 +190,24 @@ func replayRevertCase(t *testing.T, snap adjudication.Corroboration, records []r
 	if err != nil {
 		return expectCase{}, err
 	}
-	policy := plan.Resolver
-	resolver, ok := policy.(adjudication.CorroboratingResolver)
-	if !ok {
-		return expectCase{}, errors.New("eth_call policy lost ResolveCorroborated")
+	engine := plan.Engine
+	if !engine.Corroborating() {
+		return expectCase{}, errors.New("eth_call engine is not corroborating")
 	}
 	obs := make([]rpc.Observation, len(records))
+	slots := make([]adjudication.SlotObservation, len(records))
 	sources := make([]expectSource, len(records))
 	payloads := make([]json.RawMessage, len(records))
 	req := requestOf(t, records[0])
 	for i, record := range records {
 		item := observationFromRecord(t, record)
 		obs[i] = item
-		payload, admission, faults, key, _ := classifySource(t, plan, req, &item)
+		payload, admission, faults, key, slot := classifySource(t, plan, req, &item)
 		payloads[i] = payload
+		slots[i] = slot
 		sources[i] = expectSource{ID: record.Source.ID, ComparisonKey: key, Admission: admission, Faults: faults}
 	}
-	policyDecision, policyErr := resolver.ResolveCorroborated(snap, obs)
-
+	policyDecision, policyErr := engine.Resolve(&snap, false, slots)
 	// Captured outcomes are replayed through the production content resolver.
 	// Their original latest reference was not captured, so complete execution is
 	// unassessed; no synthetic reference is attached to historical responses.
@@ -214,7 +215,7 @@ func replayRevertCase(t *testing.T, snap adjudication.Corroboration, records []r
 	if deleted == nil {
 		deleted = []string{}
 	}
-	if err := replayValueAgrees(t, policy, policyDecision.Decision, payloads, sources, deleted, false); err != nil {
+	if err := replayValueAgrees(t, engine, policyDecision.Decision, payloads, sources, deleted, false, slots...); err != nil {
 		return expectCase{}, fmt.Errorf("%s %w", id, err)
 	}
 	archivedError, err := archivedDecisionError(policyDecision.Decision, policyErr)
@@ -240,45 +241,57 @@ func replayRevertCase(t *testing.T, snap adjudication.Corroboration, records []r
 // classifySource keeps the archived admission and comparison-key stages
 // distinct. Canonical processing runs once; its saved result also feeds replay
 // resolution. Normalize remains an independent check of the archived key.
-func classifySource(t *testing.T, plan adjudication.ReadPlan, req rpc.Request, item *rpc.Observation) (json.RawMessage, string, []string, string, adjudication.CanonicalResult) {
+func classifySource(t *testing.T, plan adjudication.ReadPlan, req rpc.Request, item *rpc.Observation) (json.RawMessage, string, []string, string, adjudication.SlotObservation) {
 	t.Helper()
 	faults := []string{}
-	var result adjudication.CanonicalResult
 	if item.Response.Err() == nil {
 		payload := append(json.RawMessage(nil), item.Response.Answer.Result...)
-		if plan.Canonical != nil {
-			var err error
-			view, parseErr := jsonsafe.Parse(item.Response.Answer.Result)
-			if parseErr != nil {
-				err = fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, parseErr)
-			} else {
-				result, err = plan.Canonical.Process(context.Background(), req, view, refuseCaller(t))
-			}
+		view, parseErr := jsonsafe.Parse(item.Response.Answer.Result)
+		if parseErr != nil {
+			err := fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, parseErr)
+			item.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationRejected, Cause: fmt.Errorf("admission: %w", err)}
+			return payload, "rejected", []string{err.Error()}, "", adjudication.SlotObservation{Source: adjudication.SourceFacts(*item)}
+		}
+		slot := plan.Engine.Process(context.Background(), req, *item, view, refuseCaller(t))
+		if slot.Value == nil {
+			err := slot.Source.Answer.Interpretation.Cause
+			item.Response.Answer.Interpretation = slot.Source.Answer.Interpretation
+			errStr := ""
 			if err != nil {
-				state := rpc.InterpretationRejected
-				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-					state = rpc.InterpretationUnassessed
-				}
-				item.Response.Answer.Interpretation = rpc.Interpretation{State: state, Cause: fmt.Errorf("admission: %w", err)}
-				return payload, "rejected", []string{err.Error()}, "", result
+				errStr = strings.TrimPrefix(err.Error(), "admission: ")
 			}
-			item.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationValidated}
+			return payload, "rejected", []string{errStr}, "", slot
 		}
-		key, err := plan.Normalize(item.Response.Answer.Result)
-		if err != nil {
-			return payload, "passed", []string{err.Error()}, "", result
+		item.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationValidated}
+		key, keyErr := plan.Normalize(item.Response.Answer.Result)
+		if keyErr != nil {
+			return payload, "passed", []string{keyErr.Error()}, "", slot
 		}
-		return payload, "passed", faults, key, result
+		return payload, "passed", faults, key, slot
 	}
 	if item.Response.Answer.RPCError == nil {
-		return nil, "not_applicable", []string{"fault"}, "", result
+		return nil, "not_applicable", []string{"fault"}, "", adjudication.SlotObservation{Source: adjudication.SourceFacts(*item)}
 	}
 	payload := item.Response.Answer.RPCError.Raw()
+	var slot adjudication.SlotObservation
+	if plan.Engine.AcceptsProtocolError() {
+		if raw, err := item.Response.Candidate(true); err == nil {
+			if view, parseErr := jsonsafe.Parse(raw); parseErr == nil {
+				slot = plan.Engine.Process(context.Background(), req, *item, view, refuseCaller(t))
+			} else {
+				slot = adjudication.SlotObservation{Source: adjudication.SourceFacts(*item)}
+			}
+		} else {
+			slot = adjudication.SlotObservation{Source: adjudication.SourceFacts(*item)}
+		}
+	} else {
+		slot = adjudication.SlotObservation{Source: adjudication.SourceFacts(*item)}
+	}
 	key, err := plan.Normalize(payload)
 	if err != nil {
-		return payload, "not_applicable", []string{err.Error()}, "", result
+		return payload, "not_applicable", []string{err.Error()}, "", slot
 	}
-	return payload, "not_applicable", faults, key, result
+	return payload, "not_applicable", faults, key, slot
 }
 
 func snapshotOf(mode string, floor int) (adjudication.Corroboration, error) {
@@ -453,15 +466,12 @@ func sameRequest(records []rpcsample.Record) (json.RawMessage, error) {
 // Local / ResolveLocal selected. Canonical plans use saved processed results.
 // An empty value is a failed decision: batch replay does not add a new
 // must-match-an-original assertion for it.
-func replayValueAgrees(t *testing.T, policy adjudication.Resolver, decision rpc.Decision, payloads []json.RawMessage, sources []expectSource, deleted []string, allowEmpty bool, processed ...adjudication.CanonicalObservation) error {
+func replayValueAgrees(t *testing.T, engine adjudication.ReadEngine, decision rpc.Decision, payloads []json.RawMessage, sources []expectSource, deleted []string, allowEmpty bool, slots ...adjudication.SlotObservation) error {
 	t.Helper()
-	if isCallRevertPolicy(policy) && len(decision.Value) > 0 && containsObjectFields(t, decision.Value, []string{"code", "message"}) {
+	if isCallRevertEngine(engine) && len(decision.Value) > 0 && containsObjectFields(t, decision.Value, []string{"code", "message"}) {
 		return fmt.Errorf("eth_call decision Value contains provider envelope fields")
 	}
 	if decision.Revert != nil {
-		// Revert code/message are provider context carried separately from the
-		// protected Value. Compare the remaining envelope fields against one
-		// source payload, then apply the data projection if rule 4e withheld it.
 		contextDeleted := append([]string{"code", "message"}, deleted...)
 		if projectionMatches(t, decision.Value, payloads, contextDeleted) {
 			return nil
@@ -474,28 +484,25 @@ func replayValueAgrees(t *testing.T, policy adjudication.Resolver, decision rpc.
 		}
 		return fmt.Errorf("decision value is not one source payload with %v removed", deleted)
 	}
-	if len(processed) > 0 {
-		// Canonical plans have no raw Resolver. Verify the selected source's
-		// saved processing result instead of processing its payload again.
+	if projectionMatches(t, decision.Value, payloads, deleted) {
+		return nil
+	}
+	if len(slots) > 0 {
 		id := decision.Representative.ID
 		if id == "" && len(decision.Support) == 1 {
 			id = decision.Support[0].ID
 		}
-		for _, item := range processed {
-			if item.Summary().Source.ID == id && !item.Result().IsZero() && bytes.Equal(item.Result().Value(), decision.Value) {
-				return nil
+		for _, item := range slots {
+			if item.Source.Source.ID == id && item.Value != nil {
+				single, err := engine.Resolve(&adjudication.Corroboration{Floor: 1}, false, []adjudication.SlotObservation{item})
+				if err == nil && bytes.Equal(single.Decision.Value, decision.Value) {
+					return nil
+				}
 			}
 		}
 		return fmt.Errorf("decision value differs from its selected source's saved canonical result")
 	}
-	if projectionMatches(t, decision.Value, payloads, deleted) {
-		return nil
-	}
-	encoded, err := adjudication.CanonicalOf(policy, replaySourcePayload(decision, payloads, sources))
-	if err != nil || !bytes.Equal(encoded, decision.Value) {
-		return fmt.Errorf("decision value is not one source payload with %v removed", deleted)
-	}
-	return nil
+	return fmt.Errorf("decision value is not one source payload with %v removed", deleted)
 }
 
 func TestReplayValueAgreesAllowsEmptyCallValue(t *testing.T) {
@@ -503,7 +510,7 @@ func TestReplayValueAgreesAllowsEmptyCallValue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := replayValueAgrees(t, plan.Resolver, rpc.Decision{}, nil, nil, nil, true); err != nil {
+	if err := replayValueAgrees(t, plan.Engine, rpc.Decision{}, nil, nil, nil, true); err != nil {
 		t.Fatalf("empty call decision was rejected: %v", err)
 	}
 }
@@ -514,14 +521,13 @@ func TestReplayValueAgreesAllowsCanonicalCallData(t *testing.T) {
 	if planErr != nil {
 		t.Fatal(planErr)
 	}
-	if err := replayValueAgrees(t, plan.Resolver, rpc.Decision{Value: value}, []json.RawMessage{value}, nil, nil, false); err != nil {
+	if err := replayValueAgrees(t, plan.Engine, rpc.Decision{Value: value}, []json.RawMessage{value}, nil, nil, false); err != nil {
 		t.Fatalf("canonical call data was rejected: %v", err)
 	}
 }
 
-func isCallRevertPolicy(policy adjudication.Resolver) bool {
-	source, ok := policy.(adjudication.MethodRuleSource)
-	return ok && source.MethodRule().Resolver == adjudication.RuleResolverCallRevert
+func isCallRevertEngine(engine adjudication.ReadEngine) bool {
+	return engine != nil && engine.MethodRule().Resolver == adjudication.RuleResolverCallRevert
 }
 
 func containsObjectFields(t *testing.T, raw json.RawMessage, fields []string) bool {
@@ -531,22 +537,6 @@ func containsObjectFields(t *testing.T, raw json.RawMessage, fields []string) bo
 		return false
 	}
 	return containsFields(t, trimmed, fields)
-}
-
-func replaySourcePayload(decision rpc.Decision, payloads []json.RawMessage, sources []expectSource) json.RawMessage {
-	id := decision.Representative.ID
-	if id == "" && len(decision.Support) == 1 {
-		id = decision.Support[0].ID
-	}
-	if id == "" {
-		return nil
-	}
-	for i, source := range sources {
-		if source.ID == id && i < len(payloads) {
-			return payloads[i]
-		}
-	}
-	return nil
 }
 
 func projectionMatches(t *testing.T, value json.RawMessage, payloads []json.RawMessage, deleted []string) bool {
@@ -775,7 +765,7 @@ func TestArchiveErrorLabelKeepsCurrentAdjudicationDistinct(t *testing.T) {
 			if distinct {
 				obs[1].Response = rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`2`)}}
 			}
-			outcome, resolveErr := adjudication.Strict(rpc.CanonicalJSON, adjudication.WithQuorum(2)).Resolve(obs)
+			outcome, resolveErr := adjudication.ResolveObservations(context.Background(), adjudicationfixture.Strict(rpc.CanonicalJSON, adjudicationfixture.WithQuorum(2)), nil, false, rpc.Request{}, obs)
 			wantCause, wantClass := rpc.ErrInsufficientSupport, "insufficient_support"
 			if distinct {
 				wantCause, wantClass = rpc.ErrConflict, "conflict"

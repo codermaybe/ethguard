@@ -20,6 +20,7 @@ import (
 // several internal packages; this records that choice structurally instead
 // of hoping it stays obvious.
 var zeroDirectTestAllowlist = map[string]string{
+	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture": "test-only engine fixtures; exercised by read, methods, diagnostics, and integration tests",
 	"github.com/codermaybe/ethguard":                                              "thin public facade; public behavior, adapter and memory lifecycle contracts are exercised by internal/verification/facade tests",
 	"github.com/codermaybe/ethguard/internal/protocol/gen":                        "offline Python compiler and Go launcher; semantic mutation tests in test_generate.py run in CI/release alongside deterministic freshness checks",
 	"github.com/codermaybe/ethguard/internal/verification/testkit/protocoloracle": "test-only conversion seam; exercised by receipt commitment and subscription content contracts using independent geth encoders",

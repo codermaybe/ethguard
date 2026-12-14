@@ -95,7 +95,7 @@ type ReceiptsSubscription struct {
 	policy   ReceiptsSubscriptionPolicy
 	filter   receiptsFilter
 	rule     adjudication.Corroboration
-	resolver adjudication.CanonicalOutcomeResolver
+	resolver adjudication.ReadEngine
 }
 
 func validateReceiptsPolicy(p ReceiptsSubscriptionPolicy) error {
@@ -124,7 +124,7 @@ func NewReceipts(owner, setup context.Context, load func() ([]Source, error), q 
 	if err != nil {
 		return nil, err
 	}
-	resolver := adjudication.CanonicalStrict(adjudication.RuleCompareMethodSpecific)
+	resolver := adjudication.NewCanonicalEngine(nil, adjudication.RuleCompareMethodSpecific)
 	shared, err := newContentSubscription[ReceiptsEvent](owner, setup, sources, p.Head, p.MemoryBytes, p.MaxConcurrentRequests, uint64(unsafe.Sizeof(ReceiptsSubscription{}))+uint64(len(filter))*192, mode, hooks...)
 	if err != nil {
 		return nil, err
@@ -169,11 +169,11 @@ func (s *ReceiptsSubscription) nextTyped(ctx context.Context, destination Memory
 }
 
 func (s *ReceiptsSubscription) run() {
-	defer func() { s.joinWork(); s.filter = nil; s.budget.retire(); close(s.done) }()
+	defer func() { s.joinWork(); s.filter = nil; close(s.done) }()
 	for {
 		e, hold, err := s.head.queue.NextWithBudget(s.life, s.headTransferBudget())
 		if err != nil {
-			if s.life.Err() != nil && s.pendingResource() == nil && !committedResource(err) {
+			if s.life.Err() != nil && !memoryFailure(err) {
 				if hold != nil {
 					hold()
 				}

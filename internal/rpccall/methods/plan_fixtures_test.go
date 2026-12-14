@@ -3,9 +3,9 @@ package methods
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"testing"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -38,16 +38,52 @@ func compiledPlan(t *testing.T, method string) adjudication.ReadPlan {
 	return plan
 }
 
-// planResolver compiles one method's resolver with explicit strict options —
-// the same assembly CompilePlan runs, with the options a driver pins (a
-// quorum floor, for instance) supplied explicitly instead of the defaults.
-func planResolver(t *testing.T, method string, opts ...adjudication.StrictOption) adjudication.Resolver {
+// planResolver uses the exact registered engine. Tests supply invocation
+// snapshots explicitly through ResolveObservations.
+func planResolver(t *testing.T, method string, defaults ...adjudication.Corroboration) adjudication.ReadEngine {
 	t.Helper()
-	resolver, err := assembleResolver(compiledSpec(t, method), opts)
-	if err != nil {
-		t.Fatalf("%s: assemble resolver: %v", method, err)
+	engine := compiledPlan(t, method).Engine
+	if len(defaults) == 0 {
+		return engine
 	}
-	return resolver
+	return fixtureEngine{ReadEngine: engine, rule: defaults[0]}
+}
+
+type fixtureEngine struct {
+	adjudication.ReadEngine
+	rule adjudication.Corroboration
+}
+
+func (e fixtureEngine) Resolve(snapshot *adjudication.Corroboration, pending bool, slots []adjudication.SlotObservation) (adjudication.Outcome, error) {
+	if snapshot == nil {
+		snapshot = &e.rule
+	}
+	return e.ReadEngine.Resolve(snapshot, pending, slots)
+}
+func (e fixtureEngine) Evaluate(snapshot *adjudication.Corroboration, slots []adjudication.SlotObservation) (rpc.Decision, error) {
+	if snapshot == nil {
+		snapshot = &e.rule
+	}
+	return e.ReadEngine.Evaluate(snapshot, slots)
+}
+
+// processEngineRawForTest runs the registered processing seam and extracts its
+// one-source canonical delivery. Admission failures keep their exact cause.
+func processEngineRawForTest(ctx context.Context, engine adjudication.ReadEngine, req rpc.Request, raw json.RawMessage, call rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	view, err := jsonsafe.Parse(raw)
+	if err != nil {
+		return adjudication.CanonicalResult{}, err
+	}
+	obs := rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: "fixture"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: raw}}}
+	slot := engine.Process(ctx, req, obs, view, call)
+	if err := adjudication.SourceCause(slot.Source, engine.AcceptsProtocolError()); err != nil {
+		return adjudication.CanonicalResult{}, err
+	}
+	outcome, err := engine.Resolve(&adjudication.Corroboration{Floor: 1}, false, []adjudication.SlotObservation{slot})
+	if err != nil {
+		return adjudication.CanonicalResult{}, err
+	}
+	return adjudication.NewCanonicalResult(outcome.Decision.Value, outcome.Decision.Provenance)
 }
 
 // fixtureReference is the established reference the behavior fixtures serve:
@@ -83,21 +119,21 @@ func establishedEvidence(t *testing.T, plan adjudication.ReadPlan, req rpc.Reque
 // prepared request and the recorded pin.
 func preparePlanRequest(t *testing.T, plan adjudication.ReadPlan, req rpc.Request) (rpc.Request, string, error) {
 	t.Helper()
-	req = plan.ApplyReferenceDefault(req)
-	if plan.Prepare != nil {
-		prepared, err := plan.Prepare(context.Background(), req)
-		if err != nil {
-			return rpc.Request{}, "", err
-		}
-		req = prepared
+	frozen, err := freezePlanRequest(plan, req)
+	if err != nil {
+		return rpc.Request{}, "", err
+	}
+	if _, err := frozen.PrepareMethod(context.Background(), plan); err != nil {
+		return rpc.Request{}, "", err
 	}
 	if plan.PendingReject != nil {
-		if err := plan.PendingReject(req); err != nil {
+		if err := plan.PendingReject(frozen.Request()); err != nil {
 			return rpc.Request{}, "", err
 		}
 	}
-	evidence, ok := establishedEvidence(t, plan, req)
-	return plan.PrepareWithReference(req, evidence, ok, planTestBasis())
+	evidence, ok := establishedEvidence(t, plan, frozen.Request())
+	pin, err := frozen.PrepareWithReference(plan, evidence, ok, planTestBasis())
+	return frozen.Request(), pin, err
 }
 
 // resolveCanonical drives the compiled method processor and its processed-only
@@ -105,34 +141,13 @@ func preparePlanRequest(t *testing.T, plan adjudication.ReadPlan, req rpc.Reques
 func resolveCanonical(t *testing.T, req rpc.Request, c adjudication.Corroboration, obs []rpc.Observation) (adjudication.Outcome, error) {
 	t.Helper()
 	plan := compiledPlan(t, req.Method)
-	return plan.Canonical.Resolver.ResolveCanonicalCorroborated(c, canonicalObservationsForTest(t, plan, req, obs))
+	return adjudication.ResolveObservations(context.Background(), plan.Engine, &c, false, req, obs)
 }
 
 func resolveCanonicalPending(t *testing.T, req rpc.Request, obs []rpc.Observation) (adjudication.Outcome, error) {
 	t.Helper()
 	plan := compiledPlan(t, req.Method)
-	return plan.Canonical.ResolvePending(canonicalObservationsForTest(t, plan, req, obs))
-}
-
-func canonicalObservationsForTest(t *testing.T, plan adjudication.ReadPlan, req rpc.Request, obs []rpc.Observation) []adjudication.CanonicalObservation {
-	t.Helper()
-	processed := make([]adjudication.CanonicalObservation, len(obs))
-	for i, item := range obs {
-		var result adjudication.CanonicalResult
-		if item.Response.Err() == nil {
-			var err error
-			result, err = processCanonicalRawForTest(context.Background(), plan.Canonical.Process, req, item.Response.Answer.Result, nil)
-			if err != nil {
-				item.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationRejected, Cause: fmt.Errorf("admission: %w", err)}
-			}
-		}
-		var err error
-		processed[i], err = adjudication.NewCanonicalObservation(item, result)
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	return processed
+	return adjudication.ResolveObservations(context.Background(), plan.Engine, nil, true, req, obs)
 }
 
 func receiptRequest(t *testing.T) rpc.Request {

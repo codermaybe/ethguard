@@ -1,3 +1,5 @@
+//go:build linux
+
 package memorybench_test
 
 // Opt-in, one scenario per process. Peer subprocesses own response fixtures.
@@ -40,6 +42,50 @@ type admissionFixture struct {
 
 func makeAdmissionFixture(t testing.TB, shape string) admissionFixture {
 	t.Helper()
+	if shape == "fullblock" || shape == "fullblock-conflict" {
+		block := mcMakeLargeFixture(t)
+		header := admissionHeader(t, block.Header)
+		fixture := admissionFixture{
+			raw: block.Raw,
+			config: mcServerConfig{
+				Routes:          map[string]json.RawMessage{"eth_chainId": json.RawMessage(`"0x1"`)},
+				HeadersByHash:   map[string]json.RawMessage{string(block.Hash): header},
+				HeadersByNumber: map[string]json.RawMessage{"0x8": header},
+				BlocksByHash:    map[string]json.RawMessage{string(block.Hash): block.Raw},
+				BlocksByNumber:  map[string]json.RawMessage{"0x8": block.Raw},
+			},
+			request: rpc.Request{Method: "eth_getBlockByNumber", Params: []any{"0x8", true}},
+			public: func(ctx context.Context, c *ethguard.Client) (any, ethguard.CallResult, error) {
+				return c.BlockByNumber(ctx, big.NewInt(8))
+			},
+		}
+		if shape == "fullblock-conflict" {
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(block.Raw, &fields); err != nil {
+				t.Fatal(err)
+			}
+			var sizeHex string
+			if err := json.Unmarshal(fields["size"], &sizeHex); err != nil {
+				t.Fatal(err)
+			}
+			size, err := strconv.ParseUint(strings.TrimPrefix(sizeHex, "0x"), 16, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The pinned hash must agree. A source's declared size is an
+			// official comparison field outside the header hash.
+			fixture.config.SourceBlocks = []json.RawMessage{block.Raw}
+			for _, offset := range []uint64{1, 2} {
+				fields["size"] = mcJSON(t, fmt.Sprintf("0x%x", size+offset))
+				raw := mcJSON(t, fields)
+				if len(raw) != len(block.Raw) {
+					t.Fatal("conflict response length changed")
+				}
+				fixture.config.SourceBlocks = append(fixture.config.SourceBlocks, raw)
+			}
+		}
+		return fixture
+	}
 	f := mcMakeFixtures(t)
 	for _, headers := range []map[string]json.RawMessage{f.Config.HeadersByHash, f.Config.HeadersByNumber} {
 		for key, raw := range headers {
@@ -165,6 +211,7 @@ func makeAdmissionFixture(t testing.TB, shape string) admissionFixture {
 
 type admissionMeasure struct {
 	Shape, Mode, FixtureSHA                              string
+	SourceSHAs                                           []string
 	OutputSHA                                            []string
 	RawBytes, Operations                                 int
 	AllocBytes, Allocs                                   uint64
@@ -172,7 +219,11 @@ type admissionMeasure struct {
 	HeapStart, HeapMax, InuseMax, LiveMax, RSSMax        uint64
 	Samples                                              int
 	Requests                                             uint64
+	ReferenceRequests                                    uint64
 	Supports, Validated, Unassessed, Completed, Canceled []int
+	Basis, Required, Candidates                          []int
+	Statuses                                             []rpc.Status
+	Reasons                                              []rpc.DecisionReason
 	MemoryAtReturn, MemoryAfterClose                     ethguard.MemoryStatus
 }
 
@@ -190,11 +241,26 @@ func TestAdmissionMemory(t *testing.T) {
 		t.Skip("opt-in memory measurement")
 	}
 	mode := os.Getenv("ETHGUARD_ADMISSION_MODE")
-	if mode != "source1" && mode != "public1" && mode != "public3" && mode != "overlap3" {
+	if mode != "source1" && mode != "public1" && mode != "public3" && mode != "public3-capture" && mode != "overlap3" {
 		t.Fatal("invalid measurement mode")
 	}
 	fixture := makeAdmissionFixture(t, shape)
 	report := admissionMeasure{Shape: shape, Mode: mode, FixtureSHA: fmt.Sprintf("%x", sha256.Sum256(fixture.raw)), RawBytes: len(fixture.raw), Operations: 1}
+	conflict := shape == "fullblock-conflict"
+	if conflict {
+		if mode == "source1" || mode == "public1" {
+			t.Fatal("conflict fixture requires three sources")
+		}
+		for _, raw := range fixture.config.SourceBlocks {
+			report.SourceSHAs = append(report.SourceSHAs, fmt.Sprintf("%x", sha256.Sum256(raw)))
+		}
+	}
+	expectedError := func(err error) bool {
+		if conflict {
+			return errors.Is(err, rpc.ErrConflict)
+		}
+		return err == nil
+	}
 	plan, err := methods.PlanFor(fixture.request.Method)
 	if err != nil {
 		t.Fatal(err)
@@ -203,10 +269,11 @@ func TestAdmissionMemory(t *testing.T) {
 	var client *ethguard.Client
 	var beforeCounts map[string]uint64
 	type heldResult struct {
-		value     any
-		result    ethguard.CallResult
-		canonical adjudication.CanonicalResult
-		err       error
+		capture *ethguard.ResultCapture
+		value   any
+		result  ethguard.CallResult
+		slot    adjudication.SlotObservation
+		err     error
 	}
 	run := func() *heldResult {
 		held := new(heldResult)
@@ -216,9 +283,17 @@ func TestAdmissionMemory(t *testing.T) {
 				held.err = e
 				return held
 			}
-			held.canonical, held.err = plan.Canonical.Process(t.Context(), fixture.request, view, nil)
+			obs := rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: "bench"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: fixture.raw}}}
+			held.slot = plan.Engine.Process(t.Context(), fixture.request, obs, view, nil)
+			if held.slot.Value == nil {
+				held.err = held.slot.Source.Answer.Interpretation.Cause
+			}
 		} else {
-			held.value, held.result, held.err = fixture.public(t.Context(), client)
+			ctx := t.Context()
+			if mode == "public3-capture" {
+				ctx, held.capture = ethguard.WithResult(ctx)
+			}
+			held.value, held.result, held.err = fixture.public(ctx, client)
 		}
 		return held
 	}
@@ -236,8 +311,8 @@ func TestAdmissionMemory(t *testing.T) {
 		fixture.raw = nil
 		fixture.config = mcServerConfig{}
 	}
-	if warm := run(); warm.err != nil {
-		t.Fatalf("warmup: %v; decision: %+v", warm.err, warm.result.Decision)
+	if warm := run(); !expectedError(warm.err) {
+		t.Fatalf("warmup: unexpected outcome for %s: %v", shape, warm.err)
 	}
 	if server != nil {
 		beforeCounts = server.Counts()
@@ -299,15 +374,28 @@ func TestAdmissionMemory(t *testing.T) {
 	report.Allocs = after.Mallocs - before.Mallocs
 	if server != nil {
 		report.MemoryAtReturn = client.Status().Memory
-		report.Requests = server.Counts()[fixture.request.Method] - beforeCounts[fixture.request.Method]
+		afterCounts := server.Counts()
+		method := fixture.request.Method
+		if shape == "fullblock" || conflict {
+			method = "eth_getBlockByHash"
+			report.ReferenceRequests = afterCounts[fixture.request.Method] - beforeCounts[fixture.request.Method]
+		}
+		report.Requests = afterCounts[method] - beforeCounts[method]
+		if report.Requests < uint64(report.Operations) {
+			t.Fatalf("wire business requests = %d, want at least %d", report.Requests, report.Operations)
+		}
 	}
 	for _, h := range held {
-		if h.err != nil {
+		if !expectedError(h.err) {
 			t.Fatalf("measurement: %v", h.err)
 		}
 		var raw json.RawMessage
 		if mode == "source1" {
-			raw = h.canonical.Value()
+			outcome, err := plan.Engine.Resolve(&adjudication.Corroboration{Floor: 1}, false, []adjudication.SlotObservation{h.slot})
+			if err != nil {
+				t.Fatalf("resolve source1: %v", err)
+			}
+			raw = outcome.Decision.Value
 			report.Validated = append(report.Validated, 1)
 			report.Supports = append(report.Supports, 1)
 			report.Unassessed = append(report.Unassessed, 0)
@@ -316,6 +404,13 @@ func TestAdmissionMemory(t *testing.T) {
 				t.Fatal("missing decision")
 			}
 			d := h.result.Decision
+			if h.capture != nil {
+				captured, published, err := h.capture.Result()
+				if err != nil || !published || !expectedError(captured.Err) || captured.Decision == nil ||
+					!bytes.Equal(captured.Decision.Value, d.Value) {
+					t.Fatalf("capture did not retain the official result: published=%v err=%v", published, err)
+				}
+			}
 			raw = d.Value
 			report.Supports = append(report.Supports, len(d.Support))
 			valid, unassessed, completed, canceled := 0, 0, 0, 0
@@ -334,6 +429,20 @@ func TestAdmissionMemory(t *testing.T) {
 				}
 			}
 			report.Validated = append(report.Validated, valid)
+			a := d.Adjudication
+			report.Basis = append(report.Basis, a.Basis)
+			report.Required = append(report.Required, a.Required)
+			report.Candidates = append(report.Candidates, len(a.Candidates))
+			report.Statuses = append(report.Statuses, d.Status)
+			report.Reasons = append(report.Reasons, a.Reason)
+			if conflict {
+				block, ok := h.value.(*ethapi.Block)
+				if !ok || block != nil || len(raw) != 0 || d.Status != rpc.Unknown ||
+					a.Reason != rpc.ReasonConflictingCandidates || a.Basis != 3 || a.Required != 2 ||
+					valid != 3 || completed != 3 || len(a.Candidates) != 3 {
+					t.Fatalf("conflict expected three distinct valid candidates and no official value: type=%T bytes=%d status=%v adjudication=%+v valid=%d completed=%d", h.value, len(raw), d.Status, a, valid, completed)
+				}
+			}
 			report.Unassessed = append(report.Unassessed, unassessed)
 			report.Completed = append(report.Completed, completed)
 			report.Canceled = append(report.Canceled, canceled)

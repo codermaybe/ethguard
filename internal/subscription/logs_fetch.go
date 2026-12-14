@@ -68,7 +68,7 @@ func (s *LogsSubscription) fetchBlock(head *protocol.Header, headerOwnership *co
 				}()
 			case result := <-results:
 				active--
-				if err := ctx.Err(); err != nil && !committedResource(result.err) {
+				if err := ctx.Err(); err != nil && !memoryFailure(result.err) {
 					if result.release != nil {
 						result.release()
 					}

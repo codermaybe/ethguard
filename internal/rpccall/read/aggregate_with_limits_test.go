@@ -11,7 +11,6 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
-	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/internal/sources/transport"
 	nativehttp "github.com/codermaybe/ethguard/internal/sources/transport/http"
@@ -47,15 +46,18 @@ func TestAggregateWithLimitsPreservesGenericGuarantees(t *testing.T) {
 			}
 			a := New(p, adjudication.Corroboration{Mode: tc.mode, Floor: 1}, WithPlans(map[string]adjudication.ReadPlan{tc.method: plan}))
 			req := rpc.Request{Method: tc.method, Params: tc.params}
-			ordinary, ordinaryErr := a.Aggregate(t.Context(), req)
-			before := len(node.Calls())
-			bounded, boundedErr := a.AggregateWithLimits(t.Context(), req, declaredReadLimits())
-			if delta := len(node.Calls()) - before; delta != 1 {
-				t.Fatalf("bounded generic made %d new requests", delta)
+			bounded, boundedErr := a.Aggregate(t.Context(), req, declaredReadLimits())
+			business := 0
+			for _, c := range node.Calls() {
+				if c.Method == tc.method {
+					business++
+				}
 			}
-			zero, zeroErr := a.AggregateWithLimits(t.Context(), req, ReceiveLimits{})
-			if ordinaryErr != nil || boundedErr != nil || zeroErr != nil || ordinary.Status != tc.status || !reflect.DeepEqual(ordinary, bounded) || !reflect.DeepEqual(ordinary, zero) {
-				t.Fatalf("generic guarantee changed: ordinary=%+v/%v bounded=%+v/%v zero=%+v/%v", ordinary, ordinaryErr, bounded, boundedErr, zero, zeroErr)
+			if business != 1 {
+				t.Fatalf("bounded generic made %d business requests", business)
+			}
+			if boundedErr != nil || bounded.Status != tc.status {
+				t.Fatalf("generic guarantee changed: bounded=%+v/%v want status=%v", bounded, boundedErr, tc.status)
 			}
 			strict, strictErr := a.AggregateStrict(t.Context(), req, declaredReadLimits())
 			if !errors.Is(strictErr, tc.strictError) || strict.Status != tc.status {
@@ -89,7 +91,7 @@ func (p *genericBoundedParam) MarshalJSON() ([]byte, error) {
 }
 
 func TestAggregateWithLimitsRejectsBeforeFreezeAndNetwork(t *testing.T) {
-	for _, kind := range []string{"capture", "request", "canceled", "identity", "capability"} {
+	for _, kind := range []string{"request", "canceled", "identity", "capability"} {
 		t.Run(kind, func(t *testing.T) {
 			p, peer, dialer := receiveLimitsPool(t, 1)
 			plan, err := methods.PlanFor(methods.MethodGetCode)
@@ -100,11 +102,8 @@ func TestAggregateWithLimitsRejectsBeforeFreezeAndNetwork(t *testing.T) {
 			params := []any{param, "pending"}
 			limits := declaredReadLimits()
 			ctx := t.Context()
-			capture := sourcecapture.NewControlled(sourcecapture.Config{BudgetBytes: 4096}, true)
 			want := rpc.ErrMemoryBudget
 			switch kind {
-			case "capture":
-				ctx, want = sourcecapture.WithCapture(ctx, capture), transport.ErrBoundedReadUnsupported
 			case "request":
 				params = []any{param, strings.Repeat("x", 8192)}
 			case "canceled":
@@ -121,8 +120,8 @@ func TestAggregateWithLimitsRejectsBeforeFreezeAndNetwork(t *testing.T) {
 				p = fixedPoolWith(t, 1, []pool.PoolOption{pool.WithDialer(dialer)}, pool.Member{Name: "unsupported", URL: "http://unsupported.test"})
 				want = transport.ErrBoundedReadUnsupported
 			}
-			d, err := New(p, adjudication.Corroboration{Floor: 1}, WithPlans(map[string]adjudication.ReadPlan{plan.Method: plan})).AggregateWithLimits(ctx, rpc.Request{Method: plan.Method, Params: params}, limits)
-			if !errors.Is(err, want) || d.Status != rpc.Unknown || d.Prepared != nil || d.Reference != nil || param.calls != 0 || dialer.dials.Load() != 0 || len(peer.businessCaps) != 0 || capture.Snapshot().Bytes != 0 {
+			d, err := New(p, adjudication.Corroboration{Floor: 1}, WithPlans(map[string]adjudication.ReadPlan{plan.Method: plan})).Aggregate(ctx, rpc.Request{Method: plan.Method, Params: params}, limits)
+			if !errors.Is(err, want) || d.Status != rpc.Unknown || d.Prepared != nil || d.Reference != nil || param.calls != 0 || dialer.dials.Load() != 0 || len(peer.businessCaps) != 0 {
 				t.Fatalf("preflight performed work: %+v/%v marshal=%d dials=%d", d, err, param.calls, dialer.dials.Load())
 			}
 		})
@@ -157,7 +156,7 @@ func TestAggregateWithLimitsD1FreezeNetworkAndRecorder(t *testing.T) {
 		}
 	})))
 	param := &genericBoundedParam{t: t, gate: gate, value: "0x" + strings.Repeat("1", 40)}
-	d, err := a.AggregateWithLimits(ctx, rpc.Request{Method: methods.MethodGetCode, Params: []any{param, "pending"}}, declaredReadLimits())
+	d, err := a.Aggregate(ctx, rpc.Request{Method: methods.MethodGetCode, Params: []any{param, "pending"}}, declaredReadLimits())
 	if err != nil || d.Status != rpc.Selected || string(d.Value) != `"0x0102"` || param.calls != 1 || events != 1 || len(gate.permits) != 0 || p.VotingMembers()[0].Health().Successes != 1 {
 		t.Fatalf("generic D1 execution: %+v/%v marshals=%d events=%d held=%d", d, err, param.calls, events, len(gate.permits))
 	}
@@ -169,7 +168,7 @@ func TestAggregateWithLimitsPassesActualReceiveCeilings(t *testing.T) {
 	a := New(p, adjudication.Corroboration{Floor: 2}, WithPlans(map[string]adjudication.ReadPlan{plan.Method: plan}))
 	limits := declaredReadLimits()
 	limits.ResponseLimit, limits.IdentityResponseLimit = 777, 333
-	d, err := a.AggregateWithLimits(t.Context(), rpc.Request{Method: plan.Method}, limits)
+	d, err := a.Aggregate(t.Context(), rpc.Request{Method: plan.Method}, limits)
 	if err != nil || d.Status != rpc.Corroborated || peer.legacyCalls.Load() != 0 || peer.legacyProbes.Load() != 0 || !reflect.DeepEqual(peer.businessCaps, []int64{777, 777}) || !reflect.DeepEqual(peer.identityCaps, []int64{333, 333}) {
 		t.Fatalf("generic bypassed real ceilings: %+v/%v business=%v identity=%v", d, err, peer.businessCaps, peer.identityCaps)
 	}

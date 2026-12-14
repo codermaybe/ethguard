@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/ethapi"
@@ -29,8 +28,7 @@ func TestIndependentNativeHeadTerminalBypassesUnreadFIFOAndKeepsCause(t *testing
 	}
 	t.Cleanup(func() { _ = sub.Close() })
 	peer.push(t, base)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
+	ctx := t.Context()
 	event, err := sub.Next(ctx)
 	if err != nil || len(event.Path.Appended) != 1 {
 		t.Fatalf("native birth=%+v %v", event, err)
@@ -137,8 +135,7 @@ func TestIndependentNativeContentTerminalBypassesUnreadFIFOAndKeepsCause(t *test
 				}
 			}
 			defer func() { _ = terminal.Close() }()
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-			defer cancel()
+			ctx := t.Context()
 			peer.push(t, base)
 			if got, err := next(ctx); err != nil || got != base.header.Hash() {
 				t.Fatalf("native content birth=%s %v", got, err)
@@ -309,8 +306,7 @@ func TestIndependentNativeBudgetTransferRejectsWithoutConsumingPayload(t *testin
 			native := bridgeNative(t, kind, client.Core())
 			defer func() { _ = native.close() }()
 			peer.push(t, block)
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-			defer cancel()
+			ctx := t.Context()
 			budget := &bridgeBudget{reject: true, rejected: make(chan struct{})}
 			got, release, err := native.transfer(ctx, budget)
 			if !errors.Is(err, ethguard.ErrHeadMemoryBudget) || got != (common.Hash{}) || budget.Used() != 0 {
@@ -337,8 +333,7 @@ func TestIndependentNativeBudgetTransferLeaseOutlivesCloseAndReleasesOnce(t *tes
 			native := bridgeNative(t, kind, client.Core())
 			defer func() { _ = native.close() }()
 			peer.push(t, block)
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-			defer cancel()
+			ctx := t.Context()
 			budget := &bridgeBudget{}
 			got, release, err := native.transfer(ctx, budget)
 			if err != nil || release == nil || got != block.header.Hash() || budget.Used() == 0 {

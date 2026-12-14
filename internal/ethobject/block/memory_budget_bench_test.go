@@ -234,7 +234,7 @@ func BenchmarkMemoryBudgetStrictCanonical(b *testing.B) {
 			b.Run(fmt.Sprintf("bytes-%d/%s", size, name), func(b *testing.B) {
 				raw, _, canonical := memoryBudgetBlock(b, size, 0)
 				obs := memoryBudgetObservations(b, raw, canonical, true)
-				cobs := make([]adjudication.CanonicalObservation, len(obs))
+				cobs := make([]adjudication.SlotObservation, len(obs))
 				for i := range obs {
 					value := canonical
 					if distinct && i != 0 {
@@ -244,12 +244,12 @@ func BenchmarkMemoryBudgetStrictCanonical(b *testing.B) {
 					if err != nil {
 						b.Fatal(err)
 					}
-					cobs[i], err = adjudication.NewCanonicalObservation(obs[i], processed)
+					cobs[i], err = adjudication.NewCanonicalSlot(obs[i], processed)
 					if err != nil {
 						b.Fatal(err)
 					}
 				}
-				resolver := adjudication.CanonicalStrict("memory-benchmark-block")
+				resolver := adjudication.NewCanonicalEngine(nil, "memory-benchmark-block")
 				policy := adjudication.Corroboration{Floor: 3}
 				var result adjudication.Outcome
 				memoryBudgetHeap(b, "inputs", raw, canonical, obs, cobs)
@@ -258,7 +258,7 @@ func BenchmarkMemoryBudgetStrictCanonical(b *testing.B) {
 				b.ResetTimer()
 				for range b.N {
 					var err error
-					result, err = resolver.ResolveCanonicalCorroborated(policy, cobs)
+					result, err = resolver.Resolve(&policy, false, cobs)
 					if distinct {
 						if !errors.Is(err, rpc.ErrConflict) || result.Decision.Status != rpc.Unknown || len(result.Decision.Support) != 1 {
 							b.Fatalf("distinct outcome: status=%v support=%d err=%v", result.Decision.Status, len(result.Decision.Support), err)

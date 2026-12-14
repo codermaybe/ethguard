@@ -139,11 +139,7 @@ func TestRegisteredStandardConsumption(t *testing.T) {
 				for i := range 3 {
 					observations = append(observations, rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: fmt.Sprint(i)}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: raw}}})
 				}
-				if plan.Canonical != nil {
-					result, err := resolveCanonical(t, fixture.request, adjudication.Corroboration{Floor: 2}, observations)
-					return result.Decision.Value, err
-				}
-				result, err := plan.Resolver.Resolve(observations)
+				result, err := adjudication.ResolveObservations(t.Context(), plan.Engine, &adjudication.Corroboration{Floor: 2}, false, fixture.request, observations)
 				return result.Decision.Value, err
 			}
 			original := append([]byte{}, fixture.valid...)

@@ -24,22 +24,17 @@ const MethodFeeHistory = "eth_feeHistory"
 // compatibility correction applies to this method.
 func feeHistorySpec() MethodSpec {
 	spec := MethodSpec{
-		Method:           MethodFeeHistory,
-		Workload:         adjudication.WorkloadHeavy,
-		RequestFacts:     feeHistoryRequestFacts,
-		Resolver:         ResolverStrict,
-		Normalize:        normalizeFeeHistory,
-		ProcessCanonical: processFeeHistory,
-		KeySource:        adjudication.RuleKeyCanonicalBytes,
-		CompareKind:      adjudication.RuleCompareMethodSpecific,
-		Reference:        ReferenceSpec{Kind: ReferenceShapeHeightAt, Positions: []int{1}},
-		Pending:          PendingSpec{Mode: PendingObserve, Pos: 1},
-		Prepare: func(_ context.Context, req rpc.Request) (rpc.Request, error) {
-			return req, validateFeeHistoryRequest(req)
+		Method:       MethodFeeHistory,
+		Workload:     adjudication.WorkloadHeavy,
+		RequestFacts: feeHistoryRequestFacts, Engine: adjudication.NewCanonicalEngine(processFeeHistory, adjudication.RuleCompareMethodSpecific), Normalize: normalizeFeeHistory,
+
+		Reference: ReferenceSpec{Kind: ReferenceShapeHeightAt, Positions: []int{1}},
+		Pending:   PendingSpec{Mode: PendingObserve, Pos: 1},
+		ValidateRequest: func(_ context.Context, view adjudication.RequestView) error {
+			return validateFeeHistoryRequest(view.Request())
 		},
 		Bind: bindFeeHistory,
 	}
-	spec.PrepareBounded = boundedValidation(spec.Prepare)
 	return spec
 }
 

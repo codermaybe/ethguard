@@ -10,6 +10,7 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -24,7 +25,7 @@ func (c *captureRecorder) RecordDecision(e observe.DecisionEvent) {
 
 func TestAggregateEmptyPoolReturnsCollectionError(t *testing.T) {
 	a := New(fixedPool(t), adjudication.Corroboration{Floor: 1})
-	decision, err := a.Aggregate(context.Background(), rpc.Request{Method: "eth_chainId"})
+	decision, err := a.Aggregate(context.Background(), rpc.Request{Method: "eth_chainId"}, TestReceiveLimits())
 	if err == nil {
 		t.Fatal("expected empty pool to fail")
 	}
@@ -39,7 +40,7 @@ func TestAggregateEmptyPoolReturnsCollectionError(t *testing.T) {
 func TestAggregateAttachesSourceFaultsToDecision(t *testing.T) {
 	p := fixedPool(t, pool.Member{Name: "dead", URL: "http://127.0.0.1:1"})
 	a := New(p, adjudication.Corroboration{Floor: 1})
-	decision, err := a.Aggregate(context.Background(), rpc.Request{Method: "eth_unknown"})
+	decision, err := a.Aggregate(context.Background(), rpc.Request{Method: "eth_unknown"}, TestReceiveLimits())
 	if err == nil {
 		t.Fatal("expected unreachable source to fail the call")
 	}
@@ -59,12 +60,12 @@ func TestAggregateDoesNotBlameSourcesWhoseCallsNeverStarted(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	decision, err := New(p, adjudication.Corroboration{Floor: 1}).Aggregate(ctx, rpc.Request{Method: "eth_unknown"})
+	decision, err := New(p, adjudication.Corroboration{Floor: 1}).Aggregate(ctx, rpc.Request{Method: "eth_unknown"}, TestReceiveLimits())
 	if err == nil {
 		t.Fatal("expected canceled collection to fail")
 	}
-	if len(decision.Faults) != 1 {
-		t.Fatalf("expected only the collection fault, got %+v", decision.Faults)
+	if len(decision.SourceFaults) != 0 || len(decision.Sources) != 0 {
+		t.Fatalf("expected no source faults or sources on pre-canceled call, got sources=%+v faults=%+v", decision.Sources, decision.SourceFaults)
 	}
 	if decision.Status != rpc.Unknown {
 		t.Fatalf("canceled collection decision must not claim a success class, got %s: %+v", decision.Status, decision)
@@ -75,7 +76,7 @@ func TestAggregateEmitsDecisionEvent(t *testing.T) {
 	p := fixedPool(t, pool.Member{Name: "dead", URL: "http://127.0.0.1:1"})
 	rec := &captureRecorder{}
 	a := New(p, adjudication.Corroboration{Floor: 1}, WithRecorder(rec))
-	if _, err := a.Aggregate(context.Background(), rpc.Request{Method: "eth_unknown"}); err == nil {
+	if _, err := a.Aggregate(context.Background(), rpc.Request{Method: "eth_unknown"}, TestReceiveLimits()); err == nil {
 		t.Fatal("expected call to fail")
 	}
 	if len(rec.events) != 1 {
@@ -98,7 +99,7 @@ func TestAggregateDefaultsToNopRecorder(t *testing.T) {
 	}()
 	p := fixedPool(t)
 	a := New(p, adjudication.Corroboration{Floor: 1})
-	_, _ = a.Aggregate(context.Background(), rpc.Request{Method: "eth_chainId"})
+	_, _ = a.Aggregate(context.Background(), rpc.Request{Method: "eth_chainId"}, TestReceiveLimits())
 }
 
 // fakeRPCError is a project-owned structured JSON-RPC error fixture: the
@@ -116,8 +117,8 @@ func (e fakeRPCError) ErrorCode() int { return e.code }
 // accepted except a "junk" spelling (malformed-but-delivered), and among
 // protocol error bodies only revert-class envelopes count as observations —
 // anything else the policy rejects.
-func eventPolicy(opts ...adjudication.StrictOption) adjudication.Resolver {
-	return adjudication.Strict(func(v json.RawMessage) (string, error) {
+func eventPolicy(opts ...adjudicationfixture.StrictOption) adjudication.ReadEngine {
+	return adjudicationfixture.Strict(func(v json.RawMessage) (string, error) {
 		var s string
 		if json.Unmarshal(v, &s) == nil {
 			if s == "junk" {
@@ -137,7 +138,7 @@ func eventPolicy(opts ...adjudication.StrictOption) adjudication.Resolver {
 }
 
 func TestEventMarksOnlyUnusableAttemptsFailed(t *testing.T) {
-	policy := eventPolicy(adjudication.WithRPCErrorBodies())
+	policy := eventPolicy(adjudicationfixture.WithRPCErrorBodies())
 	rec := &captureRecorder{}
 
 	sources := namedSources(t, "a", "b", "c", "d", "e", "f")
@@ -203,7 +204,7 @@ func TestNopRecorderSkipsEventAssembly(t *testing.T) {
 	// observable as no panic and no recorder allocation — Nop discards, so
 	// the assertion is that assembly is skipped entirely.
 	p := fixedPool(t, pool.Member{Name: "dead", URL: "http://127.0.0.1:1"})
-	if _, err := New(p, adjudication.Corroboration{Floor: 1}).Aggregate(context.Background(), rpc.Request{Method: "m"}); err == nil {
+	if _, err := New(p, adjudication.Corroboration{Floor: 1}).Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits()); err == nil {
 		t.Fatal("expected the call to fail")
 	}
 }
@@ -242,13 +243,13 @@ func TestStructuredSourceFaultsIncludeGatedMember(t *testing.T) {
 	}
 }
 
-func resolvedEventVerdicts(t *testing.T, policy adjudication.Resolver, emissions []pool.Emission) []adjudication.SourceVerdict {
+func resolvedEventVerdicts(t *testing.T, policy adjudication.ReadEngine, emissions []pool.Emission) []adjudication.SourceVerdict {
 	t.Helper()
 	obs := make([]rpc.Observation, len(emissions))
 	for i, emission := range emissions {
 		obs[i] = ObservationFromEmission(emission)
 	}
-	outcome, _ := policy.Resolve(obs)
+	outcome, _ := adjudication.ResolveObservations(context.Background(), policy, nil, false, rpc.Request{}, obs)
 	return outcome.Verdicts
 }
 

@@ -1,6 +1,7 @@
 package adjudication
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -23,22 +24,22 @@ func TestCallAdmissionPreservesProtocolKindWithoutEncoder(t *testing.T) {
 		{name: "protocol-revert", protocol: true, comparison: "reverted|missing", accepted: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p := NewCallRevertResolver(func(json.RawMessage) (string, error) {
+			p := NewCallRevertEngine(func(json.RawMessage) (string, error) {
 				return tc.comparison, nil
 			}, WithRPCErrorBodies()).(callRevertFunc)
 			item := obs(`{"custom":true}`)
 			if tc.protocol {
 				item.Response.Answer = rpc.ProtocolAnswer(rpctest.RPCError(3, "execution reverted"))
 			}
-			saved := p.ProcessCall(item)
+			saved := p.Process(context.Background(), rpc.Request{}, item, parsedView(t, item), nil)
 			if tc.accepted {
-				if saved.Result == nil || saved.Source.Answer.Interpretation.State != rpc.InterpretationValidated {
+				if callSlotValue(saved) == nil || saved.Source.Answer.Interpretation.State != rpc.InterpretationValidated {
 					t.Fatalf("optional-encoder contract was narrowed: %+v", saved)
 				}
-			} else if saved.Result != nil || saved.Source.Answer.Interpretation.State != rpc.InterpretationRejected || !errors.Is(saved.Source.Answer.Interpretation.Cause, rpc.ErrMalformedResponse) {
+			} else if callSlotValue(saved) != nil || saved.Source.Answer.Interpretation.State != rpc.InterpretationRejected || !errors.Is(saved.Source.Answer.Interpretation.Cause, rpc.ErrMalformedResponse) {
 				t.Fatalf("kind mismatch was not provider-malformed: %+v", saved)
 			}
-			outcome, err := p.Resolve([]rpc.Observation{item})
+			outcome, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{item})
 			if tc.accepted {
 				value, candidateErr := item.Response.Candidate(true)
 				if candidateErr != nil || err != nil || outcome.Decision.Status != rpc.Selected || string(outcome.Decision.Value) != string(value) {
@@ -62,8 +63,8 @@ func TestCallRevertCoreDropsUnadjudicatedAliases(t *testing.T) {
 			name, want = "returned", `{"data":"0xaa"}`
 		}
 		t.Run(name, func(t *testing.T) {
-			var saved []CallObservation
-			p := NewCallRevertResolver(nil).(callRevertFunc)
+			var saved []SlotObservation
+			p := NewCallRevertEngine(nil).(callRevertFunc)
 			for i, id := range []string{"a", "b"} {
 				item := obs(`null`)
 				item.Source = rpc.SourceRef{ID: id, Name: id}
@@ -84,9 +85,9 @@ func TestCallRevertCoreDropsUnadjudicatedAliases(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				saved = append(saved, CallObservation{Source: SourceFacts(item), Result: &answer.CallResult})
+				saved = append(saved, SlotObservation{Source: SourceFacts(item), Value: callSlot{result: &answer.CallResult}})
 			}
-			outcome, err := p.ResolveCall(Corroboration{Floor: 2}, saved)
+			outcome, err := p.Resolve(&Corroboration{Floor: 2}, false, saved)
 			d := outcome.Decision
 			if err != nil || d.Status != rpc.Corroborated || string(d.Value) != want {
 				t.Fatalf("unadjudicated context leaked into Core: %s, %v", d.Value, err)

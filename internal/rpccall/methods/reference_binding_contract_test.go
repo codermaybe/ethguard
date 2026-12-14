@@ -193,11 +193,11 @@ func TestFeeHistoryBindingRejectsOfficialMismatchDespiteAliases(t *testing.T) {
 					}
 					return headers[params[0].(string)], nil
 				}
-				want, err := processCanonicalRawForTest(t.Context(), plan.Canonical.Process, req, official, call)
+				want, err := processPlanRawForTest(t.Context(), plan, req, official, call)
 				if err != nil {
 					t.Fatal(err)
 				}
-				got, err := processCanonicalRawForTest(t.Context(), plan.Canonical.Process, req, raw, call)
+				got, err := processPlanRawForTest(t.Context(), plan, req, raw, call)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -220,7 +220,7 @@ func TestFeeHistoryBindingUsesOfficialFields(t *testing.T) {
 	req := rpc.Request{Method: MethodFeeHistory, Params: []any{"0x2", "0x2", []float64{}}}
 	ref := &rpc.ReferenceEvidence{Height: 2, Hash: h2}
 	good := json.RawMessage(`{"oldestBlock":"0x1","baseFeePerGas":["0xa","0xa","0xb"],"gasUsedRatio":[0.5,0.5]}`)
-	want, err := processCanonicalRawForTest(t.Context(), plan.Canonical.Process, req, good, nil)
+	want, err := processPlanRawForTest(t.Context(), plan, req, good, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestFeeHistoryBindingUsesOfficialFields(t *testing.T) {
 			requested = append(requested, hash)
 			return headers[hash], nil
 		}
-		got, err := processCanonicalRawForTest(t.Context(), plan.Canonical.Process, req, raw, call)
+		got, err := processPlanRawForTest(t.Context(), plan, req, raw, call)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -271,7 +271,7 @@ func TestFeeHistoryBindingUsesOfficialFields(t *testing.T) {
 	})
 	t.Run("different official range", func(t *testing.T) {
 		raw := injectField(t, good, "oldestBlock", `"0x0"`)
-		if _, err := processCanonicalRawForTest(t.Context(), plan.Canonical.Process, req, raw, nil); err != nil {
+		if _, err := processPlanRawForTest(t.Context(), plan, req, raw, nil); err != nil {
 			t.Fatal(err)
 		}
 		call := func(context.Context, string, []any) (json.RawMessage, error) {
@@ -332,7 +332,7 @@ func TestFeeHistoryBindingDoesNotMaskOfficialErrors(t *testing.T) {
 					t.Fatal("malformed official field issued a dependency")
 					return nil, nil
 				}
-				if _, err := processCanonicalRawForTest(t.Context(), plan.Canonical.Process, req, raw, call); !errors.Is(err, rpc.ErrMalformedResponse) {
+				if _, err := processPlanRawForTest(t.Context(), plan, req, raw, call); !errors.Is(err, rpc.ErrMalformedResponse) {
 					t.Fatalf("alias masked malformed official field: %v", err)
 				}
 				if err := bindRawForTest(plan.Bind, t.Context(), req, nil, raw, call); !errors.Is(err, rpc.ErrMalformedResponse) {
@@ -372,7 +372,7 @@ func TestInclusionBindingUsesOfficialFields(t *testing.T) {
 				t.Fatal(err)
 			}
 			req := rpc.Request{Method: method.name, Params: []any{hash}}
-			want, err := processCanonicalRawForTest(t.Context(), plan.Canonical.Process, req, good, nil)
+			want, err := processPlanRawForTest(t.Context(), plan, req, good, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -394,7 +394,7 @@ func TestInclusionBindingUsesOfficialFields(t *testing.T) {
 						}
 						return rawTip, nil
 					}
-					got, err := processCanonicalRawForTest(t.Context(), plan.Canonical.Process, req, raw, call)
+					got, err := processPlanRawForTest(t.Context(), plan, req, raw, call)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -440,7 +440,7 @@ func TestInclusionBindingUsesOfficialFields(t *testing.T) {
 							t.Fatal("malformed official inclusion issued a dependency")
 							return nil, nil
 						}
-						if _, err := processCanonicalRawForTest(t.Context(), plan.Canonical.Process, req, raw, call); !errors.Is(err, rpc.ErrMalformedResponse) {
+						if _, err := processPlanRawForTest(t.Context(), plan, req, raw, call); !errors.Is(err, rpc.ErrMalformedResponse) {
 							t.Fatalf("alias masked malformed official inclusion: %v", err)
 						}
 						if err := bindRawForTest(plan.Bind, t.Context(), req, ref, raw, call); !errors.Is(err, rpc.ErrMalformedResponse) {
@@ -471,7 +471,7 @@ func TestInclusionBindingUsesOfficialFields(t *testing.T) {
 						}
 						return rawTip, nil
 					}
-					if _, err := processCanonicalRawForTest(t.Context(), plan.Canonical.Process, req, raw, call); err != nil {
+					if _, err := processPlanRawForTest(t.Context(), plan, req, raw, call); err != nil {
 						t.Fatal(err)
 					}
 					if err := bindRawForTest(plan.Bind, t.Context(), req, ref, raw, call); err != nil {

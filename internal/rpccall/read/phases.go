@@ -1,15 +1,12 @@
 package read
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
-	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -34,41 +31,24 @@ import (
 func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time, req rpc.Request) *earlyExit {
 	plan := state.plan
 	// Own and validate the complete JSON before any semantic hook or query.
-	owned, frozen, snapshot, err := state.snapshotRequest(req)
+	frozen, err := adjudication.FreezeRequest(req, state.limits.Request)
 	if err != nil {
 		return a.prepareFailureExit(state, started, req, err)
 	}
-	snapshotCurrent := !plan.ReferenceDefaultNeeded(owned)
-	req = plan.ApplyReferenceDefault(owned)
-	if err := state.checkRequestInput(req); err != nil {
+	if err := frozen.ApplyReferenceDefault(*plan); err != nil {
 		return a.prepareFailureExit(state, started, req, err)
 	}
-	// Hooks read owned JSON values and return owned replacements, never caller
-	// values or callbacks. Normalize their output before deriving references.
-	if plan.Prepare != nil {
-		var prepared rpc.Request
-		var err error
-		if state.limits.Request != (adjudication.RequestLimits{}) {
-			if plan.PrepareBounded == nil {
-				return a.prepareFailureExit(state, started, req, fmt.Errorf("rpc: request preparation has no bounded capability: %w", transport.ErrBoundedReadUnsupported))
-			}
-			prepared, err = plan.PrepareBounded(state.ctx, req, state.limits.Request)
-		} else {
-			prepared, err = plan.Prepare(state.ctx, req)
-		}
-		if err != nil {
-			return a.prepareFailureExit(state, started, req, err)
-		}
-		if prepared.Method != req.Method {
-			return a.prepareFailureExit(state, started, req, fmt.Errorf("rpc: prepare changed method %q to %q: %w", req.Method, prepared.Method, rpc.ErrInvalidRequest))
-		}
-		owned, frozen, snapshot, err = state.snapshotRequest(prepared)
-		if err != nil {
-			return a.prepareFailureExit(state, started, prepared, err)
-		}
-		req = owned
-		snapshotCurrent = true
-		if err := state.checkRequestInput(req); err != nil {
+	req = frozen.Request()
+	if err := state.checkRequestInput(frozen); err != nil {
+		return a.prepareFailureExit(state, started, req, err)
+	}
+	changed, err := frozen.PrepareMethod(state.ctx, *plan)
+	if err != nil {
+		return a.prepareFailureExit(state, started, req, err)
+	}
+	if changed {
+		req = frozen.Request()
+		if err := state.checkRequestInput(frozen); err != nil {
 			return a.prepareFailureExit(state, started, req, err)
 		}
 	}
@@ -87,9 +67,6 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 	// ReferenceRequirement: the declaration and the request decide whether
 	// this read needs its reference; a request without a moving tag never
 	// establishes.
-	if err := a.checkReferenceCapability(state, req); err != nil {
-		return a.prepareFailureExit(state, started, req, err)
-	}
 	request, needed := plan.ReferenceRequirement(req)
 	// ReferenceStage: the one establishment path. The rounds run on this
 	// invocation's frozen basis; the evidence belongs to that invocation.
@@ -101,26 +78,20 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 	}
 	// PrepareWithReference: the rewrite reads the established evidence —
 	// never a network callback — and records the pin it introduced.
-	prepared, pin, err := plan.PrepareWithReference(req, ref, refOK, state.invocation.Basis())
+	pin, err := frozen.PrepareWithReference(*plan, ref, refOK, state.invocation.Basis())
 	if err != nil {
 		return a.prepareFailureExit(state, started, req, err)
 	}
-	// Reuse the current snapshot unless defaults or the declared rewrite have
-	// changed it. All re-encoding here consumes only library-owned JSON values.
-	if pin != "" {
-		snapshotCurrent = false
+	prepared := frozen.Request()
+	if err := state.checkRequestInput(frozen); err != nil {
+		return a.prepareFailureExit(state, started, prepared, err)
 	}
-	if !snapshotCurrent {
-		prepared, frozen, snapshot, err = state.snapshotRequest(prepared)
-		if err != nil {
-			return a.prepareFailureExit(state, started, req, err)
-		}
-		if err := state.checkRequestInput(prepared); err != nil {
-			return a.prepareFailureExit(state, started, prepared, err)
-		}
+	wire, snapshot, err := frozen.Wire()
+	if err != nil {
+		return a.prepareFailureExit(state, started, prepared, err)
 	}
 	state.planPin = pin
-	state.wireParams = frozen
+	state.wireParams = wire
 	state.preparedJSON = snapshot
 	// Freeze the invocation's routing facts once, from the final prepared
 	// request and the invocation's captured mode: the pending-local route,
@@ -134,51 +105,10 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 	if refOK && plan.Reference.HashMethod != "" {
 		state.preparedMethod = plan.Reference.HashMethod
 	}
-	if plan.Canonical != nil {
-		state.processorRoute = plan.Canonical.Process
-		state.canonicalResolver = plan.Canonical.Resolver
-	} else if !state.forwarded() && !state.pendingLocal {
-		if saved := adjudication.CanonicalReadFor(plan.Resolver); saved != nil {
-			state.processorRoute = saved.Process
-			state.canonicalResolver = saved.Resolver
-		}
-	}
-	if state.callResolver == nil && state.processorRoute == nil {
-		state.callResolver, _ = plan.Resolver.(adjudication.ProcessedCallResolver)
-	}
-	if state.processorRoute == nil && state.callResolver == nil {
-		state.checkedResolver = adjudication.CheckedResolverFor(plan.Resolver)
-	}
-	// Routing and per-source processing share the final owned semantic fact;
-	// wire and evidence borrow its matching JSON snapshot.
-	if state.processorRoute != nil || state.plan.Read != nil || state.plan.Bind != nil {
-		state.admissionRequest = prepared
-		state.admissionRequest.Method = state.preparedMethod
-	}
+	state.engine = plan.Engine
+	state.admissionRequest = prepared
+	state.admissionRequest.Method = state.preparedMethod
 	return nil
-}
-
-func (state *invocationState) snapshotRequest(req rpc.Request) (rpc.Request, []any, json.RawMessage, error) {
-	var frozen []any
-	var snapshot json.RawMessage
-	var err error
-	if state.limits.Request != (adjudication.RequestLimits{}) {
-		frozen, snapshot, err = adjudication.FreezeParamsBounded(req.Params, state.limits.Request)
-	} else {
-		frozen, snapshot, err = adjudication.FreezeParams(req.Params)
-	}
-	if err != nil {
-		return rpc.Request{}, nil, nil, err
-	}
-	owned := rpc.Request{Method: req.Method}
-	if snapshot != nil {
-		decoder := json.NewDecoder(bytes.NewReader(snapshot))
-		decoder.UseNumber()
-		if err := decoder.Decode(&owned.Params); err != nil {
-			return rpc.Request{}, nil, nil, fmt.Errorf("decode request parameters: %v: %w", err, rpc.ErrInvalidRequest)
-		}
-	}
-	return owned, frozen, snapshot, nil
 }
 
 // preparedTipFreshness reports whether the prepared business request still
@@ -212,18 +142,7 @@ func (a *Aggregator) establishPlannedReference(state *invocationState, started t
 		err := fmt.Errorf("reference: no establishment stage for a read that requires one: %w", rpc.ErrReferenceRequired)
 		return a.phaseFailureExit(state, started, req, true, err)
 	}
-	var evidence *rpc.ReferenceEvidence
-	var err error
-	if state.limits != (ReceiveLimits{}) {
-		bounded, ok := a.stage.(BoundedReferenceStage)
-		if !ok {
-			err = fmt.Errorf("reference: missing bounded establishment contract: %w", transport.ErrBoundedReadUnsupported)
-		} else {
-			evidence, err = bounded.EstablishBounded(state.ctx, state.invocation, request, state.limits)
-		}
-	} else {
-		evidence, err = a.stage.Establish(state.ctx, state.invocation, request)
-	}
+	evidence, err := a.stage.Establish(state.ctx, state.invocation, request, state.limits)
 	state.reference = evidence
 	if err != nil {
 		// A failed establishment keeps its evidence visible to the decision:

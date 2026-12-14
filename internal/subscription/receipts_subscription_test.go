@@ -809,12 +809,12 @@ func TestReceiptsHeadProducerTerminalRetainsAudit(t *testing.T) {
 }
 
 type receiptsTestResolver struct {
-	adjudication.CanonicalOutcomeResolver
-	resolve func(adjudication.Corroboration, []adjudication.CanonicalObservation) (adjudication.Outcome, error)
+	adjudication.ReadEngine
+	resolve func(adjudication.Corroboration, []adjudication.SlotObservation) (adjudication.Outcome, error)
 }
 
-func (r receiptsTestResolver) ResolveCanonicalCorroborated(rule adjudication.Corroboration, observations []adjudication.CanonicalObservation) (adjudication.Outcome, error) {
-	return r.resolve(rule, observations)
+func (r receiptsTestResolver) Resolve(rule *adjudication.Corroboration, _ bool, observations []adjudication.SlotObservation) (adjudication.Outcome, error) {
+	return r.resolve(*rule, observations)
 }
 
 func TestReceiptsBudgetFailuresDoNotCommitOrLoseAudit(t *testing.T) {
@@ -827,11 +827,7 @@ func TestReceiptsBudgetFailuresDoNotCommitOrLoseAudit(t *testing.T) {
 				p.MaxConcurrentRequests = 1
 				p.RetryDelay, p.MaxRecoveryAttempts = time.Millisecond, 3
 				if stage == "workspace" {
-					working, err := RoundWorkingBytes(p.MaxResponseBytes)
-					if err != nil {
-						t.Fatal(err)
-					}
-					p.MemoryBytes = working - 1
+					p.MemoryBytes = p.MaxResponseBytes*subscriptionWorkMultiplier + subscriptionWorkFixedBytes - 1
 				}
 				var s *ReceiptsSubscription
 				reservations := make(chan func(), 1)
@@ -856,8 +852,8 @@ func TestReceiptsBudgetFailuresDoNotCommitOrLoseAudit(t *testing.T) {
 				}
 				if stage == "winner" {
 					base := s.resolver
-					s.resolver = receiptsTestResolver{base, func(rule adjudication.Corroboration, observations []adjudication.CanonicalObservation) (adjudication.Outcome, error) {
-						outcome, err := base.ResolveCanonicalCorroborated(rule, observations)
+					s.resolver = receiptsTestResolver{base, func(rule adjudication.Corroboration, observations []adjudication.SlotObservation) (adjudication.Outcome, error) {
+						outcome, err := base.Resolve(&rule, false, observations)
 						if err == nil {
 							fill()
 						}
@@ -926,7 +922,7 @@ func TestReceiptsOversizeAnswerAndInternalResolverFailureRemainDistinct(t *testi
 					return response
 				})
 				if internal {
-					s.resolver = receiptsTestResolver{s.resolver, func(adjudication.Corroboration, []adjudication.CanonicalObservation) (adjudication.Outcome, error) {
+					s.resolver = receiptsTestResolver{s.resolver, func(adjudication.Corroboration, []adjudication.SlotObservation) (adjudication.Outcome, error) {
 						return adjudication.Outcome{}, rpc.ErrInvalidOutcome
 					}}
 				}

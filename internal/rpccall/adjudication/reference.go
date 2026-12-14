@@ -21,7 +21,7 @@ const (
 
 // ReferenceSpec declares where a request needs a shared block identity. Declaring is
 // all a method does: the aggregator establishes the reference through the
-// reference stage on the invocation's frozen basis, and PrepareWithReference
+// reference stage on the invocation's frozen basis, and the frozen request
 // rewrites from the established evidence. A zero spec means the method never
 // needs a reference. See docs/design/codebase-topology.md.
 type ReferenceSpec struct {
@@ -42,26 +42,7 @@ type ReferenceSpec struct {
 	DefaultTag string
 }
 
-// ApplyReferenceDefault consumes the pipeline's owned JSON semantics. Null in
-// any Go representation has already become nil. It is idempotent and does not
-// modify the input parameter slice.
-func (p ReadPlan) ApplyReferenceDefault(req rpc.Request) rpc.Request {
-	if !p.ReferenceDefaultNeeded(req) {
-		return req
-	}
-	pos := p.Reference.Positions[0]
-	params := append([]any(nil), req.Params...)
-	if pos == len(params) {
-		params = append(params, p.Reference.DefaultTag)
-	} else {
-		params[pos] = p.Reference.DefaultTag
-	}
-	return rpc.Request{Method: req.Method, Params: params}
-}
-
-// ReferenceDefaultNeeded reports an actual default insertion on owned JSON,
-// allowing the pipeline to retain an unchanged snapshot without comparing trees.
-func (p ReadPlan) ReferenceDefaultNeeded(req rpc.Request) bool {
+func (p ReadPlan) referenceDefaultNeeded(req rpc.Request) bool {
 	if p.Reference.DefaultTag == "" || len(p.Reference.Positions) != 1 || (p.Reference.Kind != ReferenceShapeHashAt && p.Reference.Kind != ReferenceShapeHeightAt) {
 		return false
 	}
@@ -71,11 +52,10 @@ func (p ReadPlan) ReferenceDefaultNeeded(req rpc.Request) bool {
 
 // ReferenceRequirement reports the moving tag or fixed height this request
 // needs, and whether establishment is needed at all. The
-// derivation and the rewrite in PrepareWithReference read the same
+// derivation and the rewrite in the frozen request read the same
 // declaration, so a position either declares and rewrites or does neither.
 // Distinct moving range endpoints carry separate requirements on the same basis.
 func (p ReadPlan) ReferenceRequirement(req rpc.Request) (rpc.ReferenceRequest, bool) {
-	req = p.ApplyReferenceDefault(req)
 	if p.Reference.ImplicitTag != "" {
 		return referenceValue(p.Reference.ImplicitTag)
 	}
@@ -194,183 +174,144 @@ func (p ReadPlan) fieldsRequirement(req rpc.Request) (rpc.ReferenceRequest, bool
 	return end, true
 }
 
-// PrepareWithReference rewrites one request for fan-out. The established
-// reference evidence arrives as a value — the plan never establishes, reads
-// no context, and holds no network callback. Basis carries the invocation's
-// frozen members and corroboration rule; refOK is false when the
-// read declared no establishment. The returned pin is the block reference the
-// rewrite introduced (empty for reads that rewrote nothing, including
-// pending shapes), so projection records the security-relevant pin.
-//
-// The EIP-1898 object form is validated and rewritten before string positions are
-// considered, invalid objects fail locally with ErrInvalidRequest before any
-// upstream contact, and established evidence that does not serve the
-// request's tag fails the read the way a missing reference would.
-func (p ReadPlan) PrepareWithReference(req rpc.Request, ref rpc.ReferenceEvidence, refOK bool, basis Basis) (rpc.Request, string, error) {
-	req = p.ApplyReferenceDefault(req)
-	// The copy preserves the parameter list's shape in both directions: nil
-	// stays nil (no params member on the wire), and an empty list stays
-	// empty (and marshals as [] on the wire), never collapsing to nil.
-	var params []any
-	if req.Params != nil {
-		params = make([]any, len(req.Params))
-		copy(params, req.Params)
-	}
+// rewriteReference updates only declared slots through the owning frozen request.
+// The established evidence is a value; rewriting never performs network I/O.
+func (p ReadPlan) rewriteReference(req rpc.Request, ref rpc.ReferenceEvidence, refOK bool, basis Basis, set func(int, any) error) (string, error) {
 	if p.Reference.EIP1898 {
-		// Same empty-declaration guard as ReferenceRequirement: a
-		// hand-assembled EIP1898 plan without positions carries no object,
-		// so the anchored layer below sees the same absence.
 		if len(p.Reference.Positions) == 0 {
-			return rpc.Request{Method: req.Method, Params: params}, "", nil
+			return "", nil
 		}
 		pos := p.Reference.Positions[0]
-		if pos >= 0 && pos < len(params) {
-			if obj, ok := params[pos].(map[string]any); ok {
-				return p.prepareEIP1898Object(req.Method, params, pos, obj, ref, refOK, basis)
+		if pos >= 0 && pos < len(req.Params) {
+			if obj, ok := req.Params[pos].(map[string]any); ok {
+				return p.rewriteEIP1898Object(req.Method, pos, obj, ref, refOK, basis, set)
 			}
-			// Strings and anything else belong to the anchored layer below.
 		}
-		// An out-of-range position cannot carry an object; the anchored layer
-		// below sees the same absence.
 	}
 	switch p.Reference.Kind {
 	case ReferenceShapeHashAt, ReferenceShapeHeightAt:
-		return p.prepareStringPositions(req, params, ref, refOK, basis)
+		return p.rewriteStringPositions(req, ref, refOK, basis, set)
 	case ReferenceShapeHeightFieldsAt:
-		return p.prepareHeightFields(req, params, ref, refOK, basis)
+		return p.rewriteHeightFields(req, ref, refOK, basis, set)
 	}
-	return rpc.Request{Method: req.Method, Params: params}, "", nil
+	return "", nil
 }
 
-// prepareEIP1898Object validates one EIP-1898 object at pos and rewrites it
-// when it carries a moving or numeric blockNumber. An explicit hash and pending
-// pass through untouched; contradictory or malformed objects
-// fail locally before any upstream contact.
-func (p ReadPlan) prepareEIP1898Object(method string, params []any, pos int, obj map[string]any, ref rpc.ReferenceEvidence, refOK bool, basis Basis) (rpc.Request, string, error) {
+func (p ReadPlan) rewriteEIP1898Object(method string, pos int, obj map[string]any, ref rpc.ReferenceEvidence, refOK bool, basis Basis, set func(int, any) error) (string, error) {
 	pinned, _, _, err := rpc.ValidateEIP1898Object(method, obj)
 	if err != nil {
-		return rpc.Request{}, "", err
+		return "", err
 	}
-	requirement, needAnchor := referenceValue(obj["blockNumber"])
-	if !needAnchor {
-		// Explicit or pending pin: complete, untouched.
-		return rpc.Request{Method: method, Params: params}, "", nil
+	requirement, needed := referenceValue(obj["blockNumber"])
+	if !needed {
+		return "", nil
 	}
 	hash, err := servingReferenceHash(ref, refOK, requirement.Spelling(), basis)
 	if err != nil {
-		return rpc.Request{}, "", err
+		return "", err
 	}
-	params[pos] = rpc.EIP1898Rewrite(hash, pinned)
-	return rpc.Request{Method: method, Params: params}, hash, nil
+	return hash, set(pos, rpc.EIP1898Rewrite(hash, pinned))
 }
 
-// prepareStringPositions rewrites moving tags and fixed heights at declared string
-// positions: hash methods rewrite to the anchor hash, height methods to the
-// anchor height spelled as a hex quantity. Explicit hashes and pending pass
-// through untouched; contradictory single-reference positions fail locally.
-func (p ReadPlan) prepareStringPositions(req rpc.Request, params []any, ref rpc.ReferenceEvidence, refOK bool, basis Basis) (rpc.Request, string, error) {
-	_, err := singleAnchorTag(req.Method, params, p.Reference.Positions)
-	if err != nil {
-		return rpc.Request{}, "", err
+func (p ReadPlan) rewriteStringPositions(req rpc.Request, ref rpc.ReferenceEvidence, refOK bool, basis Basis, set func(int, any) error) (string, error) {
+	if _, err := singleAnchorTag(req.Method, req.Params, p.Reference.Positions); err != nil {
+		return "", err
 	}
 	need, needed := p.ReferenceRequirement(req)
 	if !needed {
-		return rpc.Request{Method: req.Method, Params: params}, "", nil
+		return "", nil
 	}
-	anchorTag := need.Spelling()
-	spell, err := servingReferenceSpelling(p.Reference.Kind, ref, refOK, anchorTag, basis)
+	spell, err := servingReferenceSpelling(p.Reference.Kind, ref, refOK, need.Spelling(), basis)
 	if err != nil {
-		return rpc.Request{}, "", err
+		return "", err
 	}
 	for _, pos := range p.Reference.Positions {
-		if pos < 0 || pos >= len(params) {
+		if pos < 0 || pos >= len(req.Params) {
 			continue
 		}
-		if _, ok := referenceValue(params[pos]); ok {
-			if p.Reference.EIP1898 && p.Reference.Kind == ReferenceShapeHashAt {
-				params[pos] = rpc.EIP1898Rewrite(spell, false)
-			} else {
-				params[pos] = spell
-			}
+		if _, ok := referenceValue(req.Params[pos]); !ok {
+			continue
+		}
+		var value any = spell
+		if p.Reference.EIP1898 && p.Reference.Kind == ReferenceShapeHashAt {
+			value = rpc.EIP1898Rewrite(spell, false)
+		}
+		if err := set(pos, value); err != nil {
+			return "", err
 		}
 	}
-	return rpc.Request{Method: req.Method, Params: params}, spell, nil
+	return spell, nil
 }
 
-// prepareHeightFields rewrites named string fields of the object parameter at
-// paramPos to the established height — and defaults them to it when absent,
-// since a provider's implicit default is a moving tag in field clothing. A
-// blockHash pin excludes the range fields: coexisting bounds are
-// contradictory input and fail locally; a pin without range fields is
-// complete and passes untouched.
-func (p ReadPlan) prepareHeightFields(req rpc.Request, params []any, ref rpc.ReferenceEvidence, refOK bool, basis Basis) (rpc.Request, string, error) {
+func (p ReadPlan) rewriteHeightFields(req rpc.Request, ref rpc.ReferenceEvidence, refOK bool, basis Basis, set func(int, any) error) (string, error) {
 	pos := p.Reference.ParamPos
-	if pos < 0 || pos >= len(params) {
-		return rpc.Request{Method: req.Method, Params: params}, "", nil
+	if pos < 0 || pos >= len(req.Params) {
+		return "", nil
 	}
-	obj, ok := params[pos].(map[string]any)
+	obj, ok := req.Params[pos].(map[string]any)
 	if !ok {
-		// Not an object (hash-pin form, malformed): upstream judges.
-		return rpc.Request{Method: req.Method, Params: params}, "", nil
+		return "", nil
 	}
 	if _, pinned := obj["blockHash"]; pinned {
 		for _, field := range p.Reference.Fields {
 			if _, present := obj[field]; present {
-				return rpc.Request{}, "", fmt.Errorf("rpc: %s mixes blockHash with %q: %w", req.Method, field, rpc.ErrInvalidRequest)
+				return "", fmt.Errorf("rpc: %s mixes blockHash with %q: %w", req.Method, field, rpc.ErrInvalidRequest)
 			}
 		}
-		return rpc.Request{Method: req.Method, Params: params}, "", nil
+		return "", nil
 	}
 	requirement, needed := p.fieldsRequirement(req)
 	if !needed {
-		return rpc.Request{Method: req.Method, Params: params}, "", nil
+		return "", nil
 	}
 	if !refOK {
-		return rpc.Request{}, "", rpc.ErrReferenceRequired
+		return "", rpc.ErrReferenceRequired
 	}
 	if err := ValidateReferenceEvidence(ReferencePurposeBusiness, basis, requirement.Spelling(), ref); err != nil {
-		return rpc.Request{}, "", err
+		return "", err
 	}
 	if requirement.RangeEnd != nil {
 		if ref.RangeEnd == nil {
-			return rpc.Request{}, "", rpc.ErrReferenceRequired
+			return "", rpc.ErrReferenceRequired
 		}
 		if err := ValidateReferenceEvidence(ReferencePurposeBusiness, basis, requirement.RangeEnd.Spelling(), *ref.RangeEnd); err != nil {
-			return rpc.Request{}, "", err
+			return "", err
 		}
 		if ref.Height > ref.RangeEnd.Height {
-			return rpc.Request{}, "", fmt.Errorf("%w: range begins after its frozen upper endpoint", rpc.ErrInvalidRequest)
+			return "", fmt.Errorf("%w: range begins after its frozen upper endpoint", rpc.ErrInvalidRequest)
 		}
 	}
-	filtered := make(map[string]any, len(obj))
-	for key, value := range obj {
-		filtered[key] = value
-	}
-	rewritten := false
+	var filtered map[string]any
 	for i, field := range p.Reference.Fields {
-		value, present := filtered[field]
+		value, present := obj[field]
 		tag, isString := value.(string)
-		if !present || (isString && movingTags[strings.ToLower(tag)]) {
+		if !present || isString && movingTags[strings.ToLower(tag)] {
+			if filtered == nil {
+				filtered = make(map[string]any, len(obj)+len(p.Reference.Fields))
+				for key, value := range obj {
+					filtered[key] = value
+				}
+			}
 			selected := ref
 			if requirement.RangeEnd != nil && i == len(p.Reference.Fields)-1 {
 				selected = *ref.RangeEnd
 			}
 			filtered[field] = "0x" + strconv.FormatUint(selected.Height, 16)
-			rewritten = true
 		}
 	}
-	// Numeric lower bounds keep their exact spelling, but cannot exceed the
-	// resolved moving upper endpoint.
-	lower, lowerOK := referenceValue(filtered[p.Reference.Fields[0]])
-	upper, upperOK := referenceValue(filtered[p.Reference.Fields[len(p.Reference.Fields)-1]])
+	checked := obj
+	if filtered != nil {
+		checked = filtered
+	}
+	lower, lowerOK := referenceValue(checked[p.Reference.Fields[0]])
+	upper, upperOK := referenceValue(checked[p.Reference.Fields[len(p.Reference.Fields)-1]])
 	if lowerOK && upperOK && lower.Kind == rpc.ReferenceHeight && upper.Kind == rpc.ReferenceHeight && lower.Height > upper.Height {
-		return rpc.Request{}, "", fmt.Errorf("%w: fromBlock is greater than toBlock", rpc.ErrInvalidRequest)
+		return "", fmt.Errorf("%w: fromBlock is greater than toBlock", rpc.ErrInvalidRequest)
 	}
-	params[pos] = filtered
-	if !rewritten {
-		return rpc.Request{Method: req.Method, Params: params}, "", nil
+	if filtered == nil {
+		return "", nil
 	}
-	return rpc.Request{Method: req.Method, Params: params}, "0x" + strconv.FormatUint(ref.Height, 16), nil
+	return "0x" + strconv.FormatUint(ref.Height, 16), set(pos, filtered)
 }
 
 // servingReferenceHash is the hash spelling of the establishment contract:

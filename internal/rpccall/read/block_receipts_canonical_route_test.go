@@ -125,7 +125,7 @@ func blockReceiptsRouteAggregate(t *testing.T, plan adjudication.ReadPlan, membe
 	opts := []Option{WithReferenceStage(stage), WithRecorder(recorder), WithPlans(map[string]adjudication.ReadPlan{req.Method: plan})}
 	agg := New(p, shared, append(opts, options...)...)
 	sourceCapture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
-	decision, err := agg.Aggregate(sourcecapture.WithCapture(context.Background(), sourceCapture), req)
+	decision, err := agg.Aggregate(sourcecapture.WithCapture(context.Background(), sourceCapture), req, TestReceiveLimits())
 	if event := oneEvent(t, recorder); event.Faults != len(decision.Faults) {
 		t.Fatalf("event faults = %d, decision faults = %d", event.Faults, len(decision.Faults))
 	}
@@ -302,8 +302,16 @@ func (*blockReceiptsSafetyTransport) ChainID(context.Context) (*big.Int, error) 
 }
 
 func (*blockReceiptsSafetyTransport) Close() {}
+func (t *blockReceiptsSafetyTransport) CallBounded(ctx context.Context, _ int64, method string, params ...any) rpc.Response {
+	return t.Call(ctx, method, params...)
+}
+func (t *blockReceiptsSafetyTransport) ChainIDBounded(ctx context.Context, _ int64) (*big.Int, error) {
+	return t.ChainID(ctx)
+}
 
 type blockReceiptsSafetyDialer struct{ transport *blockReceiptsSafetyTransport }
+
+func (blockReceiptsSafetyDialer) SupportsBoundedReads() bool { return true }
 
 func (d blockReceiptsSafetyDialer) DialContext(context.Context, string) (transport.Transport, error) {
 	return d.transport, nil
@@ -343,8 +351,8 @@ func TestBlockReceiptsCanonicalRouteSafetyBeforeProcessor(t *testing.T) {
 			p := fixedPoolWith(t, 0, []pool.PoolOption{pool.WithDialer(blockReceiptsSafetyDialer{tr})}, pool.Member{Name: "unsafe", URL: "http://block-receipts-safety.invalid"})
 			counts := &workCounters{}
 			plan := instrumentedPlan(t, blockReceiptsRouteMethod, counts)
-			if plan.Canonical.Process == nil {
-				t.Fatal("processor is not registered")
+			if plan.Engine == nil {
+				t.Fatal("engine is not registered")
 			}
 			shared, err := adjudication.NewCorroboration(rpc.CorroborationMajority, 1)
 			if err != nil {
@@ -365,7 +373,7 @@ func TestBlockReceiptsCanonicalRouteSafetyBeforeProcessor(t *testing.T) {
 			}
 			stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: fields.BlockHash, Height: height, Status: rpc.Corroborated}}
 			agg := New(p, shared, WithReferenceStage(stage), WithRecorder(recorder), WithPlans(map[string]adjudication.ReadPlan{blockReceiptsRouteMethod: plan}))
-			d, err := agg.Aggregate(context.Background(), blockReceiptsRouteRequest(t, receipt))
+			d, err := agg.Aggregate(context.Background(), blockReceiptsRouteRequest(t, receipt), TestReceiveLimits())
 			if !errors.Is(err, rpc.ErrMalformedResponse) || !strings.Contains(err.Error(), tc.cause.Error()) || d.Status != rpc.Unknown || len(d.SourceFaults) != 1 {
 				t.Fatalf("unsafe response outcome = %+v, %v", d, err)
 			}
@@ -403,8 +411,9 @@ func BenchmarkBlockReceiptsCanonicalMicro(b *testing.B) {
 						if err != nil {
 							b.Fatal(err)
 						}
-						if _, err := plan.Canonical.Process(context.Background(), req, view, nil); err != nil {
-							b.Fatal(err)
+						obs := rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: "bench"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: raw}}}
+						if slot := plan.Engine.Process(context.Background(), req, obs, view, nil); slot.Value == nil {
+							b.Fatalf("process failed: %+v", slot.Source)
 						}
 
 					}
@@ -442,7 +451,7 @@ func BenchmarkBlockReceiptsCanonicalAggregate(b *testing.B) {
 						b.Fatal(err)
 					}
 					agg := New(p, shared, WithPlans(map[string]adjudication.ReadPlan{req.Method: plan}))
-					if d, err := agg.Aggregate(context.Background(), req); err != nil || d.Status != rpc.Corroborated || len(d.Support) != 3 {
+					if d, err := agg.Aggregate(context.Background(), req, TestReceiveLimits()); err != nil || d.Status != rpc.Corroborated || len(d.Support) != 3 {
 						b.Fatalf("warm-up: %+v, %v", d, err)
 					}
 					b.ReportAllocs()
@@ -450,7 +459,7 @@ func BenchmarkBlockReceiptsCanonicalAggregate(b *testing.B) {
 					b.ReportMetric(float64(rows), "receipts/op")
 					b.ResetTimer()
 					for range b.N {
-						if d, err := agg.Aggregate(context.Background(), req); err != nil || d.Status != rpc.Corroborated || len(d.Support) != 3 {
+						if d, err := agg.Aggregate(context.Background(), req, TestReceiveLimits()); err != nil || d.Status != rpc.Corroborated || len(d.Support) != 3 {
 							b.Fatalf("aggregate: %+v, %v", d, err)
 						}
 					}

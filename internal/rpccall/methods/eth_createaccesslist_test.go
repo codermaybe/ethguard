@@ -27,7 +27,7 @@ func TestAccessListCanonicalProcessorOwnsOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan := compiledPlan(t, MethodCreateAccessList)
-	processed, err := processCanonicalRawForTest(context.Background(), plan.Canonical.Process, rpc.Request{Method: MethodCreateAccessList}, raw, nil)
+	processed, err := processPlanRawForTest(context.Background(), plan, rpc.Request{Method: MethodCreateAccessList}, raw, nil)
 	if err != nil || !bytes.Equal(processed.Value(), want) {
 		t.Fatalf("canonical processor differs from typed oracle: %v", err)
 	}
@@ -135,33 +135,6 @@ func TestAccessListEncodeOmitsAbsentFieldsAndKeepsEmptyArrays(t *testing.T) {
 	})
 	if err != nil || string(none.Decision.Value) != `{"accessList":[]}` {
 		t.Fatalf("empty = %s err %v", none.Decision.Value, err)
-	}
-}
-
-func TestAccessListCanonicalBytesDisagreeWithinCluster(t *testing.T) {
-	injected := adjudication.Strict(normalizeAccessList, adjudication.WithQuorum(1), adjudication.WithCanonicalObject(func(raw json.RawMessage) (json.RawMessage, error) {
-		encoded, err := accesslist.Encode(raw)
-		if err != nil {
-			return nil, err
-		}
-		if bytes.Contains(raw, []byte(`"mark"`)) {
-			return append(json.RawMessage(nil), append(encoded, ' ')...), nil
-		}
-		return encoded, nil
-	}))
-	body := accessListBody(accessAddress, []string{accessKey}, "0x5208", "")
-	decision, err := injected.(adjudication.CorroboratingResolver).ResolveCorroborated(adjudication.Corroboration{Floor: 1}, []rpc.Observation{
-		observation(rpc.SourceRef{Name: "a", ID: "a"}, `{"mark":1,`+body[1:], ""),
-		observation(rpc.SourceRef{Name: "b", ID: "b"}, body, ""),
-	})
-	if !errors.Is(err, rpc.ErrInvalidCanonicalResult) || !strings.Contains(err.Error(), "result encoding disagrees within cluster") {
-		t.Fatalf("err = %v", err)
-	}
-	if decision.Decision.Status != rpc.Unknown || len(decision.Decision.Value) != 0 {
-		t.Fatalf("decision = %s status %v", decision.Decision.Value, decision.Decision.Status)
-	}
-	if decision.Decision.Representative != (rpc.SourceRef{Name: "a", ID: "a"}) {
-		t.Fatalf("representative = %+v, want the first captured supporter", decision.Decision.Representative)
 	}
 }
 

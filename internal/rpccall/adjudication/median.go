@@ -3,14 +3,13 @@ package adjudication
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"math/big"
 	"sort"
 
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// Median binds a response normalizer to robust-selection resolution for
+// medianFunc uses checked numeric keys for robust selection of
 // variable results: values with no single true answer (gas prices, fee
 // estimates) are resolved to the fleet's lower median instead of being voted
 // into agreement.
@@ -22,31 +21,8 @@ import (
 // choice resists manipulation the same way the tip gate does: dragging the
 // median requires buying more than half of the fleet, and outliers stay on
 // Reject as spread evidence.
-func Median(normalize func(json.RawMessage) (string, error), opts ...MedianOption) Resolver {
-	f := medianFunc{normalize: normalize}
-	for _, opt := range opts {
-		opt(&f)
-	}
-	return f
-}
-
-// MedianOption attaches a scalar encoder. It does not change the median rule.
-type MedianOption func(*medianFunc)
-
-// WithMedianCanonical encodes samples before they enter the median. A sample
-// that cannot be encoded is a Fault and does not cause a second vote. Status
-// stays Selected.
-func WithMedianCanonical(encode CanonicalEncoder) MedianOption {
-	return func(f *medianFunc) { f.encode = encode }
-}
-
-func WithMedianCheckedProcessing(process CheckedProcessor) MedianOption {
-	return func(f *medianFunc) { f.checked = process }
-}
-
 type medianFunc struct {
-	normalize func(json.RawMessage) (string, error)
-	encode    CanonicalEncoder
+	canonical bool
 	checked   CheckedProcessor
 }
 
@@ -54,11 +30,7 @@ type medianFunc struct {
 // integer key, so the coarse class is quantity. This method does not
 // participate in request handling.
 func (f medianFunc) MethodRule() MethodRule {
-	return MethodRule{Resolver: RuleResolverMedian, CompareKind: RuleCompareQuantity, Result: resultRule(f.encode)}
-}
-
-func (f medianFunc) CanonicalValue(raw json.RawMessage) (json.RawMessage, error) {
-	return encodeCanonicalValue(f.encode, raw)
+	return MethodRule{Resolver: RuleResolverMedian, CompareKind: RuleCompareQuantity, Result: resultRule(f.canonical)}
 }
 
 type medianSample struct {
@@ -67,52 +39,6 @@ type medianSample struct {
 	raw       json.RawMessage
 	evidence  json.RawMessage
 	canonical json.RawMessage
-}
-
-func (f medianFunc) Resolve(obs []rpc.Observation) (Outcome, error) {
-	if f.checked != nil {
-		return f.ResolveChecked(Corroboration{}, rawCheckedObservations(obs, f))
-	}
-	verdicts := initialVerdicts(obs)
-	samples := make([]medianSample, 0, len(obs))
-	var refusals localRefusals
-	for i, item := range obs {
-		if item.Response.Err() != nil {
-			if item.Response.CandidateErr(true) == nil {
-				verdicts[i].Kind, verdicts[i].Method = rpc.VerdictUnusable, rpc.Interpretation{State: rpc.InterpretationExcluded, Cause: item.Response.Err()}
-			} else {
-				unavailableVerdict(&verdicts[i], item.Response)
-			}
-			refusals.observe(SourceFacts(item))
-			continue
-		}
-		var canonical json.RawMessage
-		if f.encode != nil {
-			encoded, err := f.encode(item.Response.Answer.Result)
-			if err != nil {
-				rejectVerdict(&verdicts[i], err)
-				refusals.observe(verdicts[i].Summary(item.Response))
-				continue
-			}
-			canonical = encoded
-		}
-		key, err := f.normalize(item.Response.Answer.Result)
-		if err != nil {
-			rejectVerdict(&verdicts[i], err)
-			refusals.observe(verdicts[i].Summary(item.Response))
-			continue
-		}
-		value, ok := new(big.Int).SetString(key, 10)
-		if !ok {
-			err := fmt.Errorf("normalize: median selection needs an integer, got %q", key)
-			rejectVerdict(&verdicts[i], err)
-			continue
-		}
-		samples = append(samples, medianSample{
-			source: item.Source, value: value, raw: item.Response.Answer.Result, evidence: item.Evidence, canonical: canonical,
-		})
-	}
-	return f.resolveSamples(sourceFacts(obs), samples, verdicts, refusals, true)
 }
 
 func (f medianFunc) resolveSamples(obs []rpc.SourceSummary, samples []medianSample, verdicts []SourceVerdict, refusals localRefusals, material bool) (Outcome, error) {
@@ -170,7 +96,7 @@ func (f medianFunc) resolveSamples(obs []rpc.SourceSummary, samples []medianSamp
 	// Check the known median cluster's encoding before resource stability,
 	// without copying any candidate body into a prospective delivery.
 	var canonical []json.RawMessage
-	if f.encode != nil {
+	if f.canonical {
 		canonical = make([]json.RawMessage, len(equal))
 		for i, candidate := range equal {
 			canonical[i] = candidate.canonical

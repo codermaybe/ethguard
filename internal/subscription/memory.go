@@ -1,13 +1,10 @@
 package subscription
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"math"
 	"sync"
 	"sync/atomic"
-	"time"
 	"unsafe"
 
 	"github.com/codermaybe/ethguard/ethapi"
@@ -31,76 +28,14 @@ const (
 	subscriptionWorkFixedBytes     = uint64(16 << 10)
 )
 
-// RoundWorkingBytes covers one receive, validation and canonicalization phase.
-func RoundWorkingBytes(responseBytes uint64) (uint64, error) {
-	if responseBytes > (math.MaxUint64-subscriptionWorkFixedBytes)/subscriptionWorkMultiplier {
-		return 0, ErrMemoryBudget
-	}
-	return responseBytes*subscriptionWorkMultiplier + subscriptionWorkFixedBytes, nil
-}
-
-type AdmissionReason uint8
-
-const (
-	AdmissionLifecycle AdmissionReason = iota
-	AdmissionParent
-	AdmissionRequest
-	AdmissionResource
-)
-
-// AdmissionFailure is committed while admission holds the ledger lock. A later
-// context cancellation must not replace this already chosen cause or category.
-type AdmissionFailure struct {
-	Reason AdmissionReason
-	Cause  error
-}
-
-func (e *AdmissionFailure) Error() string { return fmt.Sprintf("subscription admission: %v", e.Cause) }
-
-func (e *AdmissionFailure) Unwrap() error { return e.Cause }
-
-func committedResource(err error) bool {
-	var failure *AdmissionFailure
-	return errors.As(err, &failure) && failure.Reason == AdmissionResource
-}
-
-func lifecycleAdmission(err error) bool {
-	var failure *AdmissionFailure
-	return errors.As(err, &failure) && failure.Reason == AdmissionLifecycle
-}
-
 func memoryFailure(err error) bool {
-	var failure *AdmissionFailure
-	return errors.Is(err, ErrMemoryBudget) || errors.Is(err, rpc.ErrMemoryBudget) || (errors.As(err, &failure) && failure.Reason == AdmissionResource)
-}
-
-func subscriptionCancellation(life, parent, request context.Context) error {
-	for _, item := range []struct {
-		ctx    context.Context
-		reason AdmissionReason
-	}{{life, AdmissionLifecycle}, {parent, AdmissionParent}, {request, AdmissionRequest}} {
-		if item.ctx == nil {
-			continue
-		}
-		err := item.ctx.Err()
-		if err == nil {
-			if deadline, ok := item.ctx.Deadline(); ok && !time.Now().Before(deadline) {
-				err = context.DeadlineExceeded
-			}
-		}
-		if err != nil {
-			return &AdmissionFailure{Reason: item.reason, Cause: err}
-		}
-	}
-	return nil
+	return errors.Is(err, ErrMemoryBudget) || errors.Is(err, rpc.ErrMemoryBudget)
 }
 
 type AtomicMemoryBudget struct {
 	mu             sync.Mutex
 	limit          uint64
 	used           uint64
-	retired        bool
-	onDrained      func()
 	onBytesChanged func(int64)
 }
 
@@ -133,30 +68,10 @@ func (b *AtomicMemoryBudget) TryReserve(bytes uint64) (func(), bool) {
 	return release, ok
 }
 
-// reserveSubscription records local nonblocking admission under the same lock
-// as its capacity decision. Already expired scopes win over a new local refusal.
-func (b *AtomicMemoryBudget) reserveSubscription(life, parent, request context.Context, bytes uint64) (func(), error) {
-	b.mu.Lock()
-	if err := subscriptionCancellation(life, parent, request); err != nil {
-		b.mu.Unlock()
-		return nil, err
-	}
-	release, ok := b.tryReserveLocked(bytes)
-	hook := b.onBytesChanged
-	b.mu.Unlock()
-	if ok {
-		if hook != nil && bytes > 0 {
-			hook(int64(bytes))
-		}
-		return release, nil
-	}
-	return nil, &AdmissionFailure{Reason: AdmissionResource, Cause: fmt.Errorf("%w: requested=%d limit=%d", ErrMemoryBudget, bytes, b.limit)}
-}
-
 func (b *AtomicMemoryBudget) tryReserveLocked(bytes uint64) (func(), bool) {
 	// A zero limit removes the configured cap, but the usage ledger must
 	// remain representable so every release can return its own reservation.
-	if (b.retired && b.used == 0) || bytes > ^uint64(0)-b.used || (b.limit > 0 && (bytes > b.limit || b.used > b.limit-bytes)) {
+	if bytes > ^uint64(0)-b.used || (b.limit > 0 && (bytes > b.limit || b.used > b.limit-bytes)) {
 		return nil, false
 	}
 	b.used += bytes
@@ -166,41 +81,13 @@ func (b *AtomicMemoryBudget) tryReserveLocked(bytes uint64) (func(), bool) {
 		once.Do(func() {
 			b.mu.Lock()
 			b.used -= bytes
-			drained := b.drainLocked()
 			b.mu.Unlock()
 			if hook != nil && bytes > 0 {
 				hook(-int64(bytes))
 			}
-			if drained != nil {
-				drained()
-			}
 		})
 	}, true
 }
-
-// retire records that all producers have exited. Outstanding queue, terminal
-// and transferred audit releases keep the global resident lease until the final
-// local reservation returns. Existing delivery may still reserve its overlap;
-// nothing can resurrect ownership after zero. Callbacks run outside the lock.
-func (b *AtomicMemoryBudget) retire() {
-	b.mu.Lock()
-	b.retired = true
-	drained := b.drainLocked()
-	b.mu.Unlock()
-	if drained != nil {
-		drained()
-	}
-}
-
-func (b *AtomicMemoryBudget) drainLocked() func() {
-	if !b.retired || b.used != 0 {
-		return nil
-	}
-	drained := b.onDrained
-	b.onDrained = nil
-	return drained
-}
-
 func (b *AtomicMemoryBudget) Used() uint64 {
 	b.mu.Lock()
 	defer b.mu.Unlock()

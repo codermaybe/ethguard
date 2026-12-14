@@ -14,13 +14,9 @@ const MethodPeerCount = "net_peerCount"
 // method.
 func peerCountSpec() MethodSpec {
 	return MethodSpec{
-		Method:         MethodPeerCount,
-		Workload:       adjudication.WorkloadSmall,
-		Resolver:       ResolverLocal,
-		ProcessChecked: standardQuantityProcessing(MethodPeerCount),
-		Normalize:      standardQuantityResult(MethodPeerCount),
-		Encode:         standardQuantityEncoding(MethodPeerCount),
-		CompareKind:    adjudication.RuleCompareQuantity,
+		Method:   MethodPeerCount,
+		Workload: adjudication.WorkloadSmall, Engine: adjudication.NewCheckedLocalEngine(standardQuantityProcessing(MethodPeerCount), adjudication.
+				RuleCompareQuantity), Normalize: standardQuantityResult(MethodPeerCount),
 	}
 }
 

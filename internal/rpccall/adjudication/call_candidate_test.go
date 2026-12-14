@@ -2,6 +2,7 @@ package adjudication
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -16,11 +17,11 @@ import (
 func TestCallCandidateCanonicalStorage(t *testing.T) {
 	p := callCandidateResolver()
 	item := obs(`"0x` + strings.Repeat("AB", 2048) + `"`)
-	saved := p.ProcessCall(item)
-	if saved.Result == nil {
+	saved := p.Process(context.Background(), rpc.Request{}, item, parsedView(t, item), nil)
+	if callSlotValue(saved) == nil {
 		t.Fatalf("processing failed: %+v", saved.Source)
 	}
-	result := saved.Result
+	result := callSlotValue(saved)
 	want := bytes.ToLower(item.Response.Answer.Result)
 	if !bytes.Equal(result.canonical, want) || result.execution != "" {
 		t.Fatal("canonical success retained a full string key or lost its canonical body")
@@ -50,14 +51,14 @@ func TestCallCandidateDigestCollision(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := callCandidateResolver()
-			var saved []CallObservation
+			var saved []SlotObservation
 			for _, value := range tc.values {
-				item := p.ProcessCall(obs(value))
-				if item.Result == nil {
+				item := processCall(p, obs(value))
+				if callSlotValue(item) == nil {
 					t.Fatalf("processing %s failed", value)
 				}
 				// Force collisions without a global hash hook or a production option.
-				item.Result.executionDigest = [sha256.Size]byte{7}
+				callSlotValue(item).executionDigest = [sha256.Size]byte{7}
 				saved = append(saved, item)
 			}
 			var wantSupport []rpc.SourceRef
@@ -77,9 +78,9 @@ func TestCallCandidateDigestCollision(t *testing.T) {
 					t.Fatalf("%s: collision changed groups or source order: %+v", stage, decision)
 				}
 			}
-			decision, err := p.EvaluateCall(Corroboration{Floor: 2}, saved)
+			decision, err := p.Evaluate(&Corroboration{Floor: 2}, saved)
 			check("evaluate", decision, err)
-			outcome, err := p.ResolveCall(Corroboration{Floor: 2}, saved)
+			outcome, err := p.Resolve(&Corroboration{Floor: 2}, false, saved)
 			check("resolve", outcome.Decision, err)
 			if string(outcome.Decision.Value) != `"0xaa"` {
 				t.Fatalf("resolution selected the wrong canonical bytes: %s", outcome.Decision.Value)
@@ -94,27 +95,27 @@ func TestCallCandidateTieUsesCanonicalBytes(t *testing.T) {
 		{`"0xaa"`, `"0xbb"`, `"0xaa"`, `"0xbb"`},
 	} {
 		p := callCandidateResolver()
-		var saved []CallObservation
+		var saved []SlotObservation
 		var wantSupport []rpc.SourceRef
 		for _, value := range values {
-			item := p.ProcessCall(obs(value))
-			if item.Result == nil {
+			item := processCall(p, obs(value))
+			if callSlotValue(item) == nil {
 				t.Fatalf("processing %s failed", value)
 			}
 			// Reverse the lexical order in the digest; only the original bytes
 			// may decide a tie, and supporters retain their input order.
-			item.Result.executionDigest = [sha256.Size]byte{}
+			callSlotValue(item).executionDigest = [sha256.Size]byte{}
 			if value == `"0xaa"` {
-				item.Result.executionDigest[0] = 255
+				callSlotValue(item).executionDigest[0] = 255
 				wantSupport = append(wantSupport, item.Source.Source)
 			}
 			saved = append(saved, item)
 		}
-		decision, err := p.EvaluateCall(Corroboration{Floor: 2}, saved)
+		decision, err := p.Evaluate(&Corroboration{Floor: 2}, saved)
 		if !errors.Is(err, rpc.ErrConflict) || !reflect.DeepEqual(decision.Support, wantSupport) || decision.Representative != wantSupport[0] {
 			t.Fatalf("tie used digest or arrival order: %+v %v", decision, err)
 		}
-		outcome, err := p.ResolveCall(Corroboration{Floor: 2}, saved)
+		outcome, err := p.Resolve(&Corroboration{Floor: 2}, false, saved)
 		if !errors.Is(err, rpc.ErrConflict) || string(outcome.Decision.Value) != `"0xaa"` || !reflect.DeepEqual(outcome.Decision.Support, decision.Support) || outcome.Decision.Representative != decision.Representative {
 			t.Fatalf("resolution changed evaluated tie: %+v %v", outcome.Decision, err)
 		}
@@ -122,18 +123,17 @@ func TestCallCandidateTieUsesCanonicalBytes(t *testing.T) {
 }
 
 func TestCallCandidateStandaloneWithoutEncoder(t *testing.T) {
-	p := callCandidateResolver()
-	p.encode = nil
+	p := NewCallRevertEngine(callCandidateKey, WithRPCErrorBodies())
 	first := obs(`"0xAA"`)
-	saved := p.ProcessCall(first)
-	if saved.Result == nil || saved.Result.execution != "ok|0xaa" || len(saved.Result.canonical) != 0 {
-		t.Fatalf("no-encoder path lost its normalizer key: %+v", saved.Result)
+	saved := processCall(p, first)
+	if callSlotValue(saved) == nil || callSlotValue(saved).execution != "ok|0xaa" || len(callSlotValue(saved).canonical) != 0 {
+		t.Fatalf("no-encoder path lost its normalizer key: %+v", callSlotValue(saved))
 	}
-	outcome, err := p.Resolve([]rpc.Observation{first, obs(`"0xaa"`)})
+	outcome, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{first, obs(`"0xaa"`)})
 	if err != nil || outcome.Decision.Status != rpc.Corroborated || string(outcome.Decision.Value) != `"0xAA"` || outcome.Decision.Representative != first.Source {
 		t.Fatalf("standalone no-encoder policy changed: %+v %v", outcome.Decision, err)
 	}
-	outcome, err = p.ResolveCorroborated(Corroboration{Floor: 2}, []rpc.Observation{obs(`"0xbb"`), first})
+	outcome, err = ResolveObservations(context.Background(), p, &Corroboration{Floor: 2}, false, rpc.Request{}, []rpc.Observation{obs(`"0xbb"`), first})
 	if !errors.Is(err, rpc.ErrConflict) || outcome.Decision.Representative != first.Source || string(outcome.Decision.Value) != `"0xAA"` {
 		t.Fatalf("no-encoder tie no longer follows normalizer keys: %+v %v", outcome.Decision, err)
 	}
@@ -141,24 +141,21 @@ func TestCallCandidateStandaloneWithoutEncoder(t *testing.T) {
 
 func TestCallCandidateMixedExecutionTie(t *testing.T) {
 	for _, canonical := range []string{`"0xaa"`, `true`} {
-		p := callCandidateResolver()
-		// A custom encoder may place its canonical bytes on either side of
-		// the existing "reverted" execution key.
-		p.encode = func(raw json.RawMessage) (json.RawMessage, error) {
+		p := NewCallRevertEngine(callCandidateKey, WithRPCErrorBodies(), WithCanonicalValue(func(raw json.RawMessage) (json.RawMessage, error) {
 			if len(raw) > 0 && raw[0] == '"' {
 				return json.RawMessage(canonical), nil
 			}
 			return nil, rpc.ErrNotCanonicalScalar
-		}
+		}))
 		reverted := obs(`null`)
 		reverted.Response.Answer = rpc.ProtocolAnswer(rpctest.RPCErrorWithData(3, "execution reverted", nil, false))
 		succeeded := obs(`"0xaa"`)
-		saved := []CallObservation{p.ProcessCall(reverted), p.ProcessCall(succeeded)}
+		saved := []SlotObservation{processCall(p, reverted), processCall(p, succeeded)}
 		want := succeeded.Source
 		if canonical > "reverted" {
 			want = reverted.Source
 		}
-		decision, err := p.EvaluateCall(Corroboration{Floor: 2}, saved)
+		decision, err := p.Evaluate(&Corroboration{Floor: 2}, saved)
 		if !errors.Is(err, rpc.ErrConflict) || decision.Representative != want || len(decision.Adjudication.Candidates) != 2 {
 			t.Fatalf("mixed tie changed original key order for %s: %+v %v", canonical, decision, err)
 		}
@@ -167,22 +164,22 @@ func TestCallCandidateMixedExecutionTie(t *testing.T) {
 
 func TestCallCandidateRevertDataKeepsStringKeys(t *testing.T) {
 	p := callCandidateResolver()
-	var saved []CallObservation
+	var saved []SlotObservation
 	for _, data := range []string{"null", "", `"0xbb"`, `"0xaa"`} {
 		item := obs(`null`)
 		item.Response.Answer = rpc.ProtocolAnswer(rpctest.RPCErrorWithData(3, "execution reverted", json.RawMessage(data), data != ""))
-		processed := p.ProcessCall(item)
-		if processed.Result == nil || processed.Result.execution != "reverted" || len(processed.Result.canonical) != 0 {
-			t.Fatalf("revert execution key changed: %+v", processed.Result)
+		processed := p.Process(context.Background(), rpc.Request{}, item, parsedView(t, item), nil)
+		if callSlotValue(processed) == nil || callSlotValue(processed).execution != "reverted" || len(callSlotValue(processed).canonical) != 0 {
+			t.Fatalf("revert execution key changed: %+v", callSlotValue(processed))
 		}
 		saved = append(saved, processed)
 	}
 	for i, key := range []string{"reverted|null", "reverted|missing", `"0xbb"`, `"0xaa"`} {
-		if saved[i].Result.data != key || saved[i].Result.abstain != (i < 2) {
-			t.Fatalf("revert data key or abstention changed at %d: %+v", i, saved[i].Result)
+		if callSlotValue(saved[i]).data != key || callSlotValue(saved[i]).abstain != (i < 2) {
+			t.Fatalf("revert data key or abstention changed at %d: %+v", i, callSlotValue(saved[i]))
 		}
 	}
-	outcome, err := p.ResolveCall(Corroboration{Floor: 2}, saved)
+	outcome, err := p.Resolve(&Corroboration{Floor: 2}, false, saved)
 	decision := outcome.Decision
 	if err != nil || decision.Status != rpc.Corroborated || decision.Representative != saved[3].Source.Source || len(decision.Dimensions) != 2 {
 		t.Fatalf("revert data tie changed: %+v %v", decision, err)
@@ -193,23 +190,25 @@ func TestCallCandidateRevertDataKeepsStringKeys(t *testing.T) {
 	}
 }
 
+func callCandidateKey(raw json.RawMessage) (string, error) {
+	var scalar string
+	if json.Unmarshal(raw, &scalar) == nil {
+		return "ok|" + strings.ToLower(scalar), nil
+	}
+	var envelope map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return "", err
+	}
+	data, present := envelope["data"]
+	if !present {
+		return "reverted|missing", nil
+	}
+	key, err := rpc.CanonicalJSON(data)
+	return "reverted|" + key, err
+}
+
 func callCandidateResolver() callRevertFunc {
-	return NewCallRevertResolver(func(raw json.RawMessage) (string, error) {
-		var scalar string
-		if json.Unmarshal(raw, &scalar) == nil {
-			return "ok|" + strings.ToLower(scalar), nil
-		}
-		var envelope map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &envelope); err != nil {
-			return "", err
-		}
-		data, present := envelope["data"]
-		if !present {
-			return "reverted|missing", nil
-		}
-		key, err := rpc.CanonicalJSON(data)
-		return "reverted|" + key, err
-	}, WithRPCErrorBodies(), WithCanonicalValue(func(raw json.RawMessage) (json.RawMessage, error) {
+	return NewCallRevertEngine(callCandidateKey, WithRPCErrorBodies(), WithCanonicalValue(func(raw json.RawMessage) (json.RawMessage, error) {
 		var scalar string
 		if json.Unmarshal(raw, &scalar) != nil {
 			return nil, rpc.ErrNotCanonicalScalar

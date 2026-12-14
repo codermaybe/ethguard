@@ -33,7 +33,7 @@ func TestEstimateGasObjectForms(t *testing.T) {
 			t.Fatalf("pin = %q, want %s", pin, fixtureHash)
 		}
 		sources := []rpc.SourceRef{{ID: "a"}, {ID: "b"}, {ID: "c"}}
-		decision, err := plan.Resolver.Resolve([]rpc.Observation{
+		decision, err := adjudication.ResolveObservations(t.Context(), plan.Engine, nil, false, rpc.Request{Method: MethodEstimateGas}, []rpc.Observation{
 			{Attempted: true, Source: sources[0], Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x64"`)}}},
 			{Attempted: true, Source: sources[1], Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x66"`)}}},
 			{Attempted: true, Source: sources[2], Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x68"`)}}},
@@ -47,7 +47,7 @@ func TestEstimateGasObjectForms(t *testing.T) {
 	})
 
 	t.Run("disagreement stays a selected median", func(t *testing.T) {
-		decision, err := plan.Resolver.Resolve([]rpc.Observation{
+		decision, err := adjudication.ResolveObservations(t.Context(), plan.Engine, nil, false, rpc.Request{Method: MethodEstimateGas}, []rpc.Observation{
 			{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x10"`)}}},
 			{Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x30"`)}}},
 		})
@@ -91,7 +91,7 @@ func TestEstimateGasObjectForms(t *testing.T) {
 				}
 			}
 		}
-		decision, err := plan.Resolver.Resolve([]rpc.Observation{
+		decision, err := adjudication.ResolveObservations(t.Context(), plan.Engine, nil, false, rpc.Request{Method: MethodEstimateGas}, []rpc.Observation{
 			{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x64"`)}}},
 			{Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x64"`)}}},
 		})
@@ -104,7 +104,7 @@ func TestEstimateGasObjectForms(t *testing.T) {
 		if plan.Pending.Mode != adjudication.PendingObserve || plan.Pending.Pos != 1 {
 			t.Fatalf("pending declaration = %+v, want observe at 1", plan.Pending)
 		}
-		decision, err := adjudication.ResolveLocalObservation(plan.Normalize, plan.Resolver, []rpc.Observation{
+		decision, err := adjudication.ResolveObservations(t.Context(), plan.Engine, nil, true, rpc.Request{Method: MethodEstimateGas}, []rpc.Observation{
 			{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x10"`)}}},
 			{Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x30"`)}}},
 			{Attempted: true, Source: rpc.SourceRef{ID: "c"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x20"`)}}},
@@ -118,7 +118,7 @@ func TestEstimateGasObjectForms(t *testing.T) {
 	})
 
 	t.Run("provider errors stay unknown", func(t *testing.T) {
-		decision, err := plan.Resolver.Resolve([]rpc.Observation{
+		decision, err := adjudication.ResolveObservations(t.Context(), plan.Engine, nil, false, rpc.Request{Method: MethodEstimateGas}, []rpc.Observation{
 			{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("transport")}}},
 			{Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("rpc")}}},
 		})
@@ -193,7 +193,7 @@ func TestCreateAccessListObjectForms(t *testing.T) {
 		if needed {
 			t.Fatal("pending declared a reference need")
 		}
-		prepared, _, err := plan.PrepareWithReference(req, evidence, false, planTestBasis())
+		prepared, _, err := prepareReferenceForTest(plan, req, evidence, false, planTestBasis())
 		if err != nil {
 			t.Fatal(err)
 		}

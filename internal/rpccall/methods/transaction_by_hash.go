@@ -16,9 +16,7 @@ func transactionByHashSpec() MethodSpec {
 	return MethodSpec{
 		Method:       MethodGetTransactionByHash,
 		Workload:     adjudication.WorkloadDynamic,
-		RequestFacts: transactionByHashRequestFacts,
-		Resolver:     ResolverStrict,
-		Normalize:    normalizeTransactionByHash,
+		RequestFacts: transactionByHashRequestFacts, Engine: adjudication.NewCanonicalEngine(processTransactionByHash, adjudication.RuleCompareMethodSpecific), Normalize: normalizeTransactionByHash,
 		// KeySource is canonical-bytes: the comparison key is the encoder's
 		// output. The normalizer returns exactly those bytes for this method,
 		// so the clusters are unchanged — the declaration converges the
@@ -26,11 +24,9 @@ func transactionByHashSpec() MethodSpec {
 		// bytes by construction. The within-cluster encoding guard becomes
 		// trivially true under this declaration; the commit kernel still
 		// carries it for narrow-key methods.
-		KeySource:        adjudication.RuleKeyCanonicalBytes,
-		CompareKind:      adjudication.RuleCompareMethodSpecific,
-		ProcessCanonical: processTransactionByHash,
-		Reference:        ReferenceSpec{ImplicitTag: "latest"},
-		Bind:             bindInclusion,
+
+		Reference: ReferenceSpec{ImplicitTag: "latest"},
+		Bind:      bindInclusion,
 	}
 }
 

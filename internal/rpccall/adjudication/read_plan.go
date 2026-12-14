@@ -58,10 +58,8 @@ type ReadPlan struct {
 	// and public helpers use it independently of the execution route.
 	Normalize func(json.RawMessage) (string, error)
 
-	// Resolver declares raw execution and may expose a saved-processing seam.
-	// Canonical declares processed-input execution. Exactly one is executable.
-	Resolver  Resolver
-	Canonical *CanonicalRead
+	// Engine is the unified parsing, evaluation, and adjudication contract.
+	Engine ReadEngine
 
 	// Reference declares where the request needs a shared block identity. A zero
 	// value means the read never needs a reference.
@@ -75,12 +73,10 @@ type ReadPlan struct {
 	// this nil; the Pending column still records the declared semantics.
 	PendingReject func(rpc.Request) error
 
-	// Prepare validates owned JSON semantics before establishment. Input is
-	// read-only; replacements must be library-owned JSON values, not user
-	// callbacks. Method must be preserved. The pipeline snapshots the result
-	// before pending validation and reference derivation.
-	Prepare        func(context.Context, rpc.Request) (rpc.Request, error)
-	PrepareBounded func(context.Context, rpc.Request, RequestLimits) (rpc.Request, error)
+	// ValidateRequest checks owned JSON semantics before establishment.
+	ValidateRequest func(context.Context, RequestView) error
+	// PrepareParam optionally validates and normalizes one declared request slot.
+	PrepareParam *RequestParamPreparation
 	// Read performs a source-local composite read at an established reference.
 	// Bind checks path-dependent result facts after ordinary object admission.
 	Read             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, rpc.AdmissionCaller) (json.RawMessage, error)
@@ -88,83 +84,24 @@ type ReadPlan struct {
 	ProjectReference func(rpc.ReferenceEvidence) (json.RawMessage, error)
 }
 
-// CanonicalRead pairs a method processor with a resolver that consumes only
-// processed observations. It carries no raw admission or encoding fallback.
-type CanonicalRead struct {
-	Process  CanonicalProcessor
-	Resolver CanonicalOutcomeResolver
-}
-
-// ResolvePending selects the first usable processed result in frozen member
-// order. Pending answers describe independent source-local states, so even
-// matching values remain Selected. No raw normalizer, processor or encoder is
-// invoked, and later sources retain their unassessed verdicts.
-func (c CanonicalRead) ResolvePending(cobs []CanonicalObservation) (Outcome, error) {
-	obs := make([]rpc.SourceSummary, len(cobs))
-	for i, item := range cobs {
-		obs[i] = item.Summary()
-	}
-	verdicts := initialSourceVerdicts(obs)
-	decision := rpc.Decision{Adjudication: rpc.Adjudication{Basis: len(obs), Required: 1, Reason: rpc.ReasonNoCandidate}}
-	// Pairing defects are internal even when they occur after the first
-	// usable slot. Checking the handoff does not assess provider payloads.
-	for _, item := range cobs {
-		if _, err := CanonicalFromSummary(item.Summary(), item.Result()); err != nil {
-			return completeSourceOutcome(obs, decision, verdicts, err)
-		}
-		if _, internal := sourceLocalRefusal(item.Summary()); internal != nil {
-			decision.Adjudication.Reason = rpc.ReasonInternalFailure
-			return completeSourceOutcome(obs, decision, verdicts, internal)
-		}
-	}
-	for i, item := range cobs {
-		if SourceCause(obs[i], false) != nil {
-			unavailableSourceVerdict(&verdicts[i], obs[i])
-			if reason, cause := localRefusal(obs[i]); cause != nil {
-				decision.Adjudication.Reason = reason
-				return completeSourceOutcome(obs, decision, verdicts, cause)
-			}
-			continue
-		}
-		decision.Value = item.Result().Value()
-		decision.Provenance = item.Result().Evidence()
-		selectSingleSource(&decision, &verdicts[i], obs[i].Source, rpc.Selected)
-		return completeSourceOutcome(obs, decision, verdicts, nil)
-	}
-	return completeSourceOutcome(obs, decision, verdicts, noValidResponse("pending canonical", len(obs)))
-}
-
-// ValidateExecution rejects missing or mixed contracts before network work.
+// ValidateExecution rejects missing or invalid contracts before network work.
 func (p ReadPlan) ValidateExecution() error {
 	if err := p.validateWorkload(); err != nil {
 		return err
 	}
-	if p.Canonical != nil {
-		if p.Resolver != nil || p.Canonical.Process == nil || p.Canonical.Resolver == nil {
-			return fmt.Errorf("rpc: invalid canonical execution for %q: %w", p.Method, rpc.ErrInvalidReadPlan)
-		}
-		return nil
+	if p.Engine == nil {
+		return fmt.Errorf("rpc: read plan for %q has no engine: %w", p.Method, rpc.ErrInvalidReadPlan)
 	}
-	if p.Resolver == nil {
-		return fmt.Errorf("rpc: read plan for %q has no resolver: %w", p.Method, rpc.ErrInvalidReadPlan)
-	}
-	if p.Pending.Mode == PendingObserve && p.Normalize == nil {
-		return fmt.Errorf("rpc: pending read %q has no normalizer: %w", p.Method, rpc.ErrInvalidReadPlan)
+	if p.PrepareParam != nil && (p.PrepareParam.Position < 0 || p.PrepareParam.Prepare == nil) {
+		return fmt.Errorf("rpc: invalid parameter preparation for %q: %w", p.Method, rpc.ErrInvalidReadPlan)
 	}
 	return nil
 }
 
-// validateWorkload checks the declared class before any execution. Every
-// class uses complete request/response bounds; preparation must provide the
-// bounded counterpart when it owns validation or an input snapshot.
+// validateWorkload checks the declared class before any execution.
 func (p ReadPlan) validateWorkload() error {
 	switch p.Workload {
-	case WorkloadUnspecified:
-		return nil
-	case WorkloadSmall, WorkloadDynamic, WorkloadHeavy:
-		if p.Prepare != nil && p.PrepareBounded == nil {
-			return fmt.Errorf("rpc: workload lacks bounded preparation for %q: %w", p.Method, rpc.ErrInvalidReadPlan)
-		}
+	case WorkloadUnspecified, WorkloadSmall, WorkloadDynamic, WorkloadHeavy:
 		return nil
 	default:
 		return fmt.Errorf("rpc: unknown workload class for %q: %w", p.Method, rpc.ErrInvalidReadPlan)
@@ -172,14 +109,8 @@ func (p ReadPlan) validateWorkload() error {
 }
 
 // Corroborating reports the execution contract's fixed-basis capability.
-// Canonical execution always corroborates; raw execution uses the resolver's
-// corroborated entry point as its only capability declaration.
 func (p ReadPlan) Corroborating() bool {
-	if p.Canonical != nil {
-		return true
-	}
-	_, ok := p.Resolver.(CorroboratingResolver)
-	return ok
+	return p.Engine != nil && p.Engine.Corroborating()
 }
 
 // PendingRejectAt returns the standard local pending rejection for one
@@ -203,12 +134,8 @@ func PendingRejectAt(pos int, method string) func(rpc.Request) error {
 // Pending from its declarations.
 func (p ReadPlan) MethodRule() MethodRule {
 	rule := MethodRule{}
-	if p.Canonical != nil {
-		if source, ok := p.Canonical.Resolver.(MethodRuleSource); ok {
-			rule = source.MethodRule()
-		}
-	} else if source, ok := p.Resolver.(MethodRuleSource); ok {
-		rule = source.MethodRule()
+	if p.Engine != nil {
+		rule = p.Engine.MethodRule()
 	}
 	switch p.Reference.Kind {
 	case ReferenceShapeHashAt:

@@ -3,8 +3,6 @@ package client
 import (
 	"bytes"
 	"context"
-	"errors"
-	"reflect"
 	"sync"
 
 	sourcecapture "github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
@@ -62,9 +60,7 @@ func captureFromContext(ctx context.Context) *ResultCapture {
 // bind marks the capture as running for exactly one call. The second bind on
 // the same handle — concurrent or after completion — invalidates it and
 // reports reuse; the calling operation still executes under its normal
-// contract, it only stops publishing here. The caller passes the per-call
-// material capture (nil when collection is off) so publication can attach
-// the evidence snapshot.
+// contract, it only stops publishing here.
 func (c *ResultCapture) bind() bool {
 	if c == nil {
 		return false
@@ -95,21 +91,6 @@ func (c *ResultCapture) publish(result CallResult) {
 		return
 	}
 	c.result = result.Clone()
-	c.state = captureCompleted
-}
-
-// publishOwned accepts the already-independent delivery prepared by an
-// admitted root. No cloning or user error callbacks occur after its commit.
-func (c *ResultCapture) publishOwned(result CallResult) {
-	if c == nil {
-		return
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.state != captureRunning {
-		return
-	}
-	c.result = result
 	c.state = captureCompleted
 }
 
@@ -154,16 +135,6 @@ func (c *ResultCapture) Result() (CallResult, bool, error) {
 // Clone isolates the result's mutable material so a delivered copy can be
 // mutated without reaching the capture's snapshot or another Result copy.
 func (r CallResult) Clone() CallResult {
-	return r.cloneWithError(cloneResultError)
-}
-
-// cloneForDelivery only traverses known library-owned material. In particular
-// it never invokes an unknown error's As, Is, Unwrap or Error under D.
-func (r CallResult) cloneForDelivery() CallResult {
-	return r.cloneWithError(cloneDirectResultError)
-}
-
-func (r CallResult) cloneWithError(copyError func(error) error) CallResult {
 	if r.Decision != nil {
 		d := r.Decision.Clone()
 		r.Decision = &d
@@ -174,23 +145,19 @@ func (r CallResult) cloneWithError(copyError func(error) error) CallResult {
 	}
 	if r.ReceiptWait != nil {
 		wait := *r.ReceiptWait
-		wait.LastAttempt = cloneReceiptAttemptWithError(wait.LastAttempt, copyError)
-		wait.LastObservation = cloneReceiptAttemptWithError(wait.LastObservation, copyError)
+		wait.LastAttempt = cloneReceiptAttempt(wait.LastAttempt)
+		wait.LastObservation = cloneReceiptAttempt(wait.LastObservation)
 		r.ReceiptWait = &wait
 	}
 	if r.SourceEvidence != nil {
 		u := r.SourceEvidence.Clone()
 		r.SourceEvidence = &u
 	}
-	r.Err = copyError(r.Err)
+	r.Err = cloneResultError(r.Err)
 	return r
 }
 
 func cloneReceiptAttempt(attempt *ReceiptAttempt) *ReceiptAttempt {
-	return cloneReceiptAttemptWithError(attempt, cloneResultError)
-}
-
-func cloneReceiptAttemptWithError(attempt *ReceiptAttempt, copyError func(error) error) *ReceiptAttempt {
 	if attempt == nil {
 		return nil
 	}
@@ -199,38 +166,21 @@ func cloneReceiptAttemptWithError(attempt *ReceiptAttempt, copyError func(error)
 		decision := attempt.Decision.Clone()
 		copy.Decision = &decision
 	}
-	copy.Err = copyError(attempt.Err)
+	copy.Err = cloneResultError(attempt.Err)
 	return &copy
 }
 
-func cloneDirectResultError(err error) error {
-	revert, ok := err.(*RevertError) //nolint:errorlint // Only the directly owned concrete error has mutable delivery data.
+func cloneResultError(err error) error {
+	// Only a direct RevertError owns mutable delivery data. Capture may call
+	// this while holding its mutex, so do not invoke arbitrary error methods.
+	revert, ok := err.(*RevertError) //nolint:errorlint // Wrapped errors keep their existing chain.
 	if !ok || revert == nil {
 		return err
 	}
-	owned := *revert
-	owned.Data = bytes.Clone(revert.Data)
-	owned.DataRaw = bytes.Clone(revert.DataRaw)
-	return &owned
-}
-
-func cloneResultError(err error) error {
-	var revert *RevertError
-	// Wrapped errors retain their immutable chain; a direct RevertError owns
-	// mutable data and must isolate it just like a decision payload.
-	if errors.As(err, &revert) && revert != nil && directRevertError(err, revert) {
-		copyRevert := *revert
-		copyRevert.Data = bytes.Clone(revert.Data)
-		copyRevert.DataRaw = bytes.Clone(revert.DataRaw)
-		return &copyRevert
-	}
-	return err
-}
-
-func directRevertError(err error, target *RevertError) bool {
-	value := reflect.ValueOf(err)
-	targetValue := reflect.ValueOf(target)
-	return value.IsValid() && targetValue.IsValid() && value.Kind() == reflect.Pointer && targetValue.Kind() == reflect.Pointer && value.Pointer() == targetValue.Pointer()
+	copyRevert := *revert
+	copyRevert.Data = bytes.Clone(revert.Data)
+	copyRevert.DataRaw = bytes.Clone(revert.DataRaw)
+	return &copyRevert
 }
 
 // WithSourceEvidence configures raw source-evidence retention for the calls

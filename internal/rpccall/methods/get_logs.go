@@ -26,20 +26,17 @@ const MethodGetLogs = "eth_getLogs"
 // No whole-key compatibility correction applies to this method.
 func getLogsSpec() MethodSpec {
 	spec := MethodSpec{
-		Method:           MethodGetLogs,
-		Workload:         adjudication.WorkloadHeavy,
-		RequestFacts:     logsRequestFacts,
-		Resolver:         ResolverStrict,
-		Normalize:        normalizeLogs,
-		ProcessCanonical: processLogs,
-		KeySource:        adjudication.RuleKeyCanonicalBytes,
-		CompareKind:      adjudication.RuleCompareMethodSpecific,
-		Reference:        ReferenceSpec{Kind: ReferenceShapeHeightFieldsAt, ParamPos: 0, Fields: []string{"fromBlock", "toBlock"}},
-		Pending:          PendingSpec{Mode: PendingRefuse, Pos: 0},
-		Prepare:          func(_ context.Context, req rpc.Request) (rpc.Request, error) { return req, validateLogRequest(req) },
-		Read:             readLogsOnReference,
+		Method:       MethodGetLogs,
+		Workload:     adjudication.WorkloadHeavy,
+		RequestFacts: logsRequestFacts, Engine: adjudication.NewCanonicalEngine(processLogs, adjudication.RuleCompareMethodSpecific), Normalize: normalizeLogs,
+
+		Reference: ReferenceSpec{Kind: ReferenceShapeHeightFieldsAt, ParamPos: 0, Fields: []string{"fromBlock", "toBlock"}},
+		Pending:   PendingSpec{Mode: PendingRefuse, Pos: 0},
+		ValidateRequest: func(_ context.Context, view adjudication.RequestView) error {
+			return validateLogRequest(view.Request())
+		},
+		Read: readLogsOnReference,
 	}
-	spec.PrepareBounded = boundedValidation(spec.Prepare)
 	return spec
 }
 

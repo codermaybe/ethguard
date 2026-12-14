@@ -26,7 +26,7 @@ func TestCanonicalInternalFaultStaysInDecisionAndEvent(t *testing.T) {
 	rec := &captureRecorder{}
 	aggregator.rec = rec
 
-	decision, err := aggregator.Aggregate(context.Background(), rpc.Request{Method: "m"})
+	decision, err := aggregator.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
 	if !errors.Is(err, rpc.ErrInvalidCanonicalResult) {
 		t.Fatalf("internal fault must stay identifiable through errors.Is, got %v", err)
 	}

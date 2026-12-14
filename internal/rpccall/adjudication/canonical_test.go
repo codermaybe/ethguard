@@ -1,6 +1,7 @@
 package adjudication
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -61,34 +62,34 @@ func TestCanonicalResultConstructorContracts(t *testing.T) {
 	}
 }
 
-func TestCanonicalObservationPairing(t *testing.T) {
+func TestSlotObservationPairing(t *testing.T) {
 	result, err := NewCanonicalResult(json.RawMessage(`"v"`), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewCanonicalObservation(rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`null`)}}}, CanonicalResult{}); !errors.Is(err, rpc.ErrInvalidCanonicalResult) {
+	if _, err := NewCanonicalSlot(rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`null`)}}}, CanonicalResult{}); !errors.Is(err, rpc.ErrInvalidCanonicalResult) {
 		t.Fatalf("success without result = %v", err)
 	}
-	if _, err := NewCanonicalObservation(rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("transport")}}}, result); !errors.Is(err, rpc.ErrInvalidCanonicalResult) {
+	if _, err := NewCanonicalSlot(rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("transport")}}}, result); !errors.Is(err, rpc.ErrInvalidCanonicalResult) {
 		t.Fatalf("failure with result = %v", err)
 	}
-	if _, err := NewCanonicalObservation(rpc.Observation{Source: rpc.SourceRef{Name: "a"}}, result); !errors.Is(err, rpc.ErrInvalidCanonicalResult) {
+	if _, err := NewCanonicalSlot(rpc.Observation{Source: rpc.SourceRef{Name: "a"}}, result); !errors.Is(err, rpc.ErrInvalidCanonicalResult) {
 		t.Fatalf("missing source identity = %v", err)
 	}
 	failed := rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted, Cause: errors.New("transport")}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"raw"`)}}}
-	bound, err := NewCanonicalObservation(failed, CanonicalResult{})
+	bound, err := NewCanonicalSlot(failed, CanonicalResult{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if SourceCause(bound.Summary(), false) == nil || bound.Summary().Exchange != failed.Response.Exchange {
-		t.Fatalf("failed observation lost its original shape: %+v", bound.Summary())
+	if SourceCause(bound.Source, false) == nil || bound.Source.Exchange != failed.Response.Exchange {
+		t.Fatalf("failed observation lost its original shape: %+v", bound.Source)
 	}
-	successful, err := NewCanonicalObservation(rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"raw"`)}}}, result)
+	successful, err := NewCanonicalSlot(rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"raw"`)}}}, result)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The canonical bytes are never written back into the observation.
-	if successful.Summary().Answer.Kind != rpc.AnswerResult || string(successful.Result().Value()) != `"v"` {
+	if successful.Source.Answer.Kind != rpc.AnswerResult || string(canonicalSlotValue(successful).Value()) != `"v"` {
 		t.Fatalf("processed facts/value changed: %+v", successful)
 	}
 }
@@ -97,13 +98,13 @@ func TestCanonicalObservationPairing(t *testing.T) {
 // raw is the observation's original spelling; value is the processed bytes a
 // processor would have produced — the two may differ, which is the seam's
 // whole point: the key and the commit material are the processed bytes.
-func canonicalObservation(t *testing.T, id, raw, value string) CanonicalObservation {
+func canonicalObservation(t *testing.T, id, raw, value string) SlotObservation {
 	t.Helper()
 	result, err := NewCanonicalResult(json.RawMessage(value), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	bound, err := NewCanonicalObservation(rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: id}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(raw)}}}, result)
+	bound, err := NewCanonicalSlot(rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: id}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(raw)}}}, result)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,8 +115,8 @@ func canonicalObservation(t *testing.T, id, raw, value string) CanonicalObservat
 // the canonical route resolves from the processed bytes alone. The raw
 // resolver exposes only processed entries, with no raw execution hooks.
 func TestStrictCanonicalRouteNeverCallsRawHooks(t *testing.T) {
-	resolver := CanonicalStrict(RuleCompareMethodSpecific)
-	outcome, err := resolver.ResolveCanonicalCorroborated(Corroboration{Floor: 2}, []CanonicalObservation{
+	resolver := NewCanonicalEngine(nil, RuleCompareMethodSpecific)
+	outcome, err := resolver.Resolve(&Corroboration{Floor: 2}, false, []SlotObservation{
 		// Different raw spellings, one processed shape: the convergence a
 		// method processor produces is what the route clusters on.
 		canonicalObservation(t, "a", `{"k":"v","n":1}`, `{"k":"v","n":1}`),
@@ -142,14 +143,14 @@ func TestStrictCanonicalRouteNeverCallsRawHooks(t *testing.T) {
 // identity rules: an empty source identity and a duplicate are the
 // process-conflict sentinel, not per-source skips.
 func TestStrictCanonicalRouteRejectsBrokenIdentity(t *testing.T) {
-	resolver := CanonicalStrict(RuleCompareMethodSpecific)
+	resolver := NewCanonicalEngine(nil, RuleCompareMethodSpecific)
 	empty := canonicalObservation(t, "a", `"x"`, `"x"`)
-	empty.source.Source.ID = ""
-	if _, err := resolver.ResolveCanonicalCorroborated(Corroboration{Floor: 2}, []CanonicalObservation{empty}); !errors.Is(err, rpc.ErrInvalidOutcome) {
+	empty.Source.Source.ID = ""
+	if _, err := resolver.Resolve(&Corroboration{Floor: 2}, false, []SlotObservation{empty}); !errors.Is(err, rpc.ErrInvalidOutcome) {
 		t.Fatalf("empty identity = %v", err)
 	}
-	dup := []CanonicalObservation{canonicalObservation(t, "a", `"x"`, `"x"`), canonicalObservation(t, "a", `"x"`, `"x"`)}
-	if _, err := resolver.ResolveCanonicalCorroborated(Corroboration{Floor: 2}, dup); !errors.Is(err, rpc.ErrInvalidOutcome) {
+	dup := []SlotObservation{canonicalObservation(t, "a", `"x"`, `"x"`), canonicalObservation(t, "a", `"x"`, `"x"`)}
+	if _, err := resolver.Resolve(&Corroboration{Floor: 2}, false, dup); !errors.Is(err, rpc.ErrInvalidOutcome) {
 		t.Fatalf("duplicate identity = %v", err)
 	}
 }
@@ -160,13 +161,13 @@ func TestStrictCanonicalRouteRejectsBrokenIdentity(t *testing.T) {
 // response. Two valid answers beside one failure still corroborate against a
 // three-member basis.
 func TestStrictCanonicalRouteKeepsFailedSlots(t *testing.T) {
-	resolver := CanonicalStrict(RuleCompareMethodSpecific)
+	resolver := NewCanonicalEngine(nil, RuleCompareMethodSpecific)
 	failed := rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: "c"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("transport: refused")}}}
-	bound, err := NewCanonicalObservation(failed, CanonicalResult{})
+	bound, err := NewCanonicalSlot(failed, CanonicalResult{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	outcome, resolveErr := resolver.ResolveCanonicalCorroborated(Corroboration{Floor: 2}, []CanonicalObservation{
+	outcome, resolveErr := resolver.Resolve(&Corroboration{Floor: 2}, false, []SlotObservation{
 		canonicalObservation(t, "a", `"x"`, `"x"`),
 		bound,
 		canonicalObservation(t, "b", `"x"`, `"x"`),
@@ -178,7 +179,7 @@ func TestStrictCanonicalRouteKeepsFailedSlots(t *testing.T) {
 		t.Fatalf("fault shape: %+v", outcome.Decision)
 	}
 	verdict, ok := outcome.VerdictFor("c")
-	if !ok || verdict.Kind != rpc.VerdictUnusable || SourceCause(bound.Summary(), false) == nil {
+	if !ok || verdict.Kind != rpc.VerdictUnusable || SourceCause(bound.Source, false) == nil {
 		t.Fatalf("failed slot verdict: %+v present=%v", verdict, ok)
 	}
 	if len(outcome.Verdicts) != 3 {
@@ -207,15 +208,15 @@ func TestStrictCanonicalRouteEquivalenceWithRawRoute(t *testing.T) {
 		encoded, err := normalize(raw)
 		return json.RawMessage(encoded), err
 	}
-	rawPolicy := Strict(normalize, WithCanonicalValue(encoder), WithQuorum(2))
+	rawPolicy := NewStrictEngine(normalize, WithCanonicalValue(encoder), WithQuorum(2))
 	// The canonical contract consumes the processed values only.
-	canonicalPolicy := CanonicalStrict(RuleCompareMethodSpecific)
+	canonicalPolicy := NewCanonicalEngine(nil, RuleCompareMethodSpecific)
 
 	rawObservations := []rpc.Observation{
 		{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Evidence: json.RawMessage(`"ea"`), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`{"k":"v"}`)}}},
 		{Attempted: true, Source: rpc.SourceRef{ID: "b"}, Evidence: json.RawMessage(`"eb"`), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`{ "k":"v" }`)}}},
 	}
-	var cobs []CanonicalObservation
+	var cobs []SlotObservation
 	for _, item := range rawObservations {
 		processedBytes, err := normalize(item.Response.Answer.Result)
 		if err != nil {
@@ -225,7 +226,7 @@ func TestStrictCanonicalRouteEquivalenceWithRawRoute(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		bound, err := NewCanonicalObservation(item, processed)
+		bound, err := NewCanonicalSlot(item, processed)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -233,11 +234,11 @@ func TestStrictCanonicalRouteEquivalenceWithRawRoute(t *testing.T) {
 	}
 
 	corrob := Corroboration{Floor: 2}
-	rawOutcome, err := rawPolicy.(CorroboratingResolver).ResolveCorroborated(corrob, rawObservations)
+	rawOutcome, err := ResolveObservations(context.Background(), rawPolicy, &corrob, false, rpc.Request{}, rawObservations)
 	if err != nil {
 		t.Fatal(err)
 	}
-	canonicalOutcome, err := canonicalPolicy.ResolveCanonicalCorroborated(corrob, cobs)
+	canonicalOutcome, err := canonicalPolicy.Resolve(&corrob, false, cobs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,19 +258,19 @@ func TestStrictCanonicalRouteEquivalenceWithRawRoute(t *testing.T) {
 // The canonical route always consumes the invocation rule. A high floor
 // rejects insufficient support and a lone answer never claims corroboration.
 func TestStrictCanonicalRouteFloorEnforcement(t *testing.T) {
-	resolver := CanonicalStrict(RuleCompareMethodSpecific)
-	cobs := []CanonicalObservation{
+	resolver := NewCanonicalEngine(nil, RuleCompareMethodSpecific)
+	cobs := []SlotObservation{
 		canonicalObservation(t, "a", `"x"`, `"x"`),
 		canonicalObservation(t, "b", `"x"`, `"x"`),
 	}
-	if _, err := resolver.ResolveCanonicalCorroborated(Corroboration{Floor: 3}, cobs); !errors.Is(err, rpc.ErrInsufficientSupport) {
+	if _, err := resolver.Resolve(&Corroboration{Floor: 3}, false, cobs); !errors.Is(err, rpc.ErrInsufficientSupport) {
 		t.Fatalf("floor 3 over 2 supporters = %v", err)
 	}
-	agreed, err := resolver.ResolveCanonicalCorroborated(Corroboration{Floor: 2}, cobs)
+	agreed, err := resolver.Resolve(&Corroboration{Floor: 2}, false, cobs)
 	if err != nil || agreed.Decision.Status != rpc.Corroborated {
 		t.Fatalf("two agreeing answers = %+v, %v", agreed.Decision, err)
 	}
-	single, err := resolver.ResolveCanonicalCorroborated(Corroboration{Floor: 1}, []CanonicalObservation{canonicalObservation(t, "a", `"x"`, `"x"`)})
+	single, err := resolver.Resolve(&Corroboration{Floor: 1}, false, []SlotObservation{canonicalObservation(t, "a", `"x"`, `"x"`)})
 	if err != nil || single.Decision.Status != rpc.Selected {
 		t.Fatalf("lone answer = %+v, %v", single.Decision, err)
 	}
@@ -280,7 +281,7 @@ func TestStrictCanonicalRouteFloorEnforcement(t *testing.T) {
 // verdict, the winner's provenance is the first supporter's processed
 // evidence, and the committed bytes are the winner's canonical value.
 func TestStrictCanonicalRouteDissentAndProvenance(t *testing.T) {
-	resolver := CanonicalStrict(RuleCompareMethodSpecific)
+	resolver := NewCanonicalEngine(nil, RuleCompareMethodSpecific)
 	winner, err := NewCanonicalResult(json.RawMessage(`"win"`), json.RawMessage(`"winner-evidence"`))
 	if err != nil {
 		t.Fatal(err)
@@ -289,14 +290,14 @@ func TestStrictCanonicalRouteDissentAndProvenance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bind := func(id string, result CanonicalResult) CanonicalObservation {
-		bound, err := NewCanonicalObservation(rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: id}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: result.Value()}}}, result)
+	bind := func(id string, result CanonicalResult) SlotObservation {
+		bound, err := NewCanonicalSlot(rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: id}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: result.Value()}}}, result)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return bound
 	}
-	outcome, resolveErr := resolver.ResolveCanonicalCorroborated(Corroboration{Floor: 2}, []CanonicalObservation{
+	outcome, resolveErr := resolver.Resolve(&Corroboration{Floor: 2}, false, []SlotObservation{
 		bind("b", winner),
 		bind("a", loser),
 		bind("c", winner),

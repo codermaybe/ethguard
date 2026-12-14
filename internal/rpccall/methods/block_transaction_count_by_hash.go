@@ -16,14 +16,10 @@ const MethodGetBlockTransactionCountByHash = "eth_getBlockTransactionCountByHash
 // correction applies to this method.
 func blockTransactionCountByHashSpec() MethodSpec {
 	return MethodSpec{
-		Method:         MethodGetBlockTransactionCountByHash,
-		Workload:       adjudication.WorkloadSmall,
-		Resolver:       ResolverStrict,
-		ProcessChecked: standardNullableQuantityProcessing(MethodGetBlockTransactionCountByHash, true),
-		Normalize:      normalizeTransactionCount,
-		Encode:         encodeTransactionCount,
-		KeySource:      adjudication.RuleKeyNormalizer,
-		CompareKind:    adjudication.RuleCompareQuantity,
+		Method:   MethodGetBlockTransactionCountByHash,
+		Workload: adjudication.WorkloadSmall, Engine: adjudication.NewCheckedStrictEngine(standardNullableQuantityProcessing(MethodGetBlockTransactionCountByHash,
+
+			true), adjudication.RuleCompareQuantity), Normalize: normalizeTransactionCount,
 	}
 }
 
@@ -39,8 +35,4 @@ func blockTransactionCountByHashDescriptor() MethodDescriptor {
 // canonical wire quantity grammar to actual counts.
 func normalizeTransactionCount(value json.RawMessage) (string, error) {
 	return standardNullableQuantityResult(MethodGetBlockTransactionCountByHash, true)(value)
-}
-
-func encodeTransactionCount(value json.RawMessage) (json.RawMessage, error) {
-	return standardNullableQuantityEncoding(MethodGetBlockTransactionCountByHash, true)(value)
 }

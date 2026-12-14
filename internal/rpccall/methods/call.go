@@ -24,14 +24,11 @@ const MethodCall = "eth_call"
 // classification this file owns.
 func callSpec() MethodSpec {
 	return MethodSpec{
-		Method:         MethodCall,
-		Workload:       adjudication.WorkloadDynamic,
-		Resolver:       ResolverCallRevert,
-		ProcessChecked: processCallOutcome,
-		Normalize:      normalizeCallComparisonKey,
-		CompareKind:    adjudication.RuleCompareMethodSpecific,
-		Reference:      ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true},
-		Pending:        PendingSpec{Mode: PendingObserve, Pos: 1},
+		Method:   MethodCall,
+		Workload: adjudication.WorkloadDynamic, Engine: adjudication.NewCheckedCallEngine(processCallOutcome), Normalize: normalizeCallComparisonKey,
+
+		Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true},
+		Pending:   PendingSpec{Mode: PendingObserve, Pos: 1},
 	}
 }
 
@@ -120,21 +117,6 @@ func processCallOutcome(view jsonsafe.Value) (adjudication.ProcessedValue, error
 		return adjudication.ProcessedValue{Key: "reverted|" + state}, nil
 	}
 	return adjudication.ProcessedValue{}, fmt.Errorf("call outcome: protocol error %d is not an execution observation", code)
-}
-
-// encodeCallSuccess canonicalizes a successful eth_call result. The returned
-// JSON is the execution key and the committed Value. Non-scalar results are
-// refused; only protocol errors may use the resolver's revert path.
-func encodeCallSuccess(value json.RawMessage) (json.RawMessage, error) {
-	view, err := jsonsafe.Parse(value)
-	if err != nil {
-		return nil, err
-	}
-	if view.Kind() != '"' {
-		return nil, rpc.ErrNotCanonicalScalar
-	}
-	processed, err := standardDataProcessing(MethodCall, 0)(view)
-	return processed.Canonical, err
 }
 
 // revertDataState is the data half of a revert key. Missing, JSON null,

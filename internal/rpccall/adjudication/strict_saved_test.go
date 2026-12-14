@@ -2,7 +2,6 @@ package adjudication
 
 import (
 	"encoding/json"
-	"errors"
 	"strings"
 	"testing"
 
@@ -10,15 +9,9 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-func TestCanonicalReadForEvaluateDoesNotReplayHooks(t *testing.T) {
-	normalized, encoded, processed := 0, 0, 0
-	resolver := Strict(func(json.RawMessage) (string, error) {
-		normalized++
-		return "normalizer-must-not-run", nil
-	}, WithCanonicalValue(func(raw json.RawMessage) (json.RawMessage, error) {
-		encoded++
-		return nil, errors.New("raw encoder must not run on the checked route")
-	}), WithCheckedProcessing(func(view jsonsafe.Value) (ProcessedValue, error) {
+func TestCheckedStrictEvaluateDoesNotRepeatProcessing(t *testing.T) {
+	processed := 0
+	engine := NewCheckedStrictEngine(func(view jsonsafe.Value) (ProcessedValue, error) {
 		processed++
 		var value string
 		if err := json.Unmarshal(view.Raw(), &value); err != nil {
@@ -26,47 +19,39 @@ func TestCanonicalReadForEvaluateDoesNotReplayHooks(t *testing.T) {
 		}
 		canonical, err := json.Marshal(strings.ToLower(value))
 		return ProcessedValue{Key: string(canonical), Canonical: canonical}, err
-	}))
-	plan := CanonicalReadFor(resolver)
-	if plan == nil {
-		t.Fatal("canonical-bytes strict has no saved route")
-	}
-	var saved []CanonicalObservation
+	}, RuleCompareObject)
+	var saved []SlotObservation
 	for _, raw := range []string{`"0xAA"`, `"0xaa"`, `"0xaA"`} {
 		item := obs(raw)
 		view, err := jsonsafe.Parse(item.Response.Answer.Result)
 		if err != nil {
 			t.Fatal(err)
 		}
-		result, err := plan.Process(t.Context(), rpc.Request{}, view, nil)
-		if err != nil {
-			t.Fatal(err)
+		slot := engine.Process(t.Context(), rpc.Request{}, item, view, nil)
+		if slot.Value == nil {
+			t.Fatalf("processing refused fixture: %+v", slot.Source)
 		}
-		paired, err := NewCanonicalObservation(item, result)
-		if err != nil {
-			t.Fatal(err)
-		}
-		saved = append(saved, paired)
+		saved = append(saved, slot)
 	}
-	if normalized != 0 || encoded != 0 || processed != len(saved) {
-		t.Fatalf("processing hooks: normalize=%d encode=%d checked=%d", normalized, encoded, processed)
+	if processed != len(saved) {
+		t.Fatalf("processed %d of %d observed sources", processed, len(saved))
 	}
-	evaluator := plan.Resolver.(CanonicalEvaluator)
 	for range 4 {
-		decision, err := evaluator.EvaluateCanonical(Corroboration{Floor: 2}, saved)
-		if err != nil || decision.Status != rpc.Corroborated || decision.Representative != saved[0].Summary().Source || len(decision.Support) != 3 || decision.Value != nil || decision.Provenance != nil {
+		decision, err := engine.Evaluate(&Corroboration{Floor: 2}, saved)
+		if err != nil || decision.Status != rpc.Corroborated || decision.Representative != saved[0].Source.Source || len(decision.Support) != 3 || decision.Value != nil || decision.Provenance != nil {
 			t.Fatalf("saved evaluation: %+v %v", decision, err)
 		}
-		if normalized != 0 || encoded != 0 || processed != len(saved) {
-			t.Fatalf("Evaluate replayed hooks: normalize=%d encode=%d checked=%d", normalized, encoded, processed)
+		if processed != len(saved) {
+			t.Fatalf("Evaluate ran the processor again: calls=%d", processed)
 		}
 	}
-	outcome, err := plan.Resolver.ResolveCanonicalCorroborated(Corroboration{Floor: 2}, saved)
-	if err != nil || string(outcome.Decision.Value) != `"0xaa"` || normalized != 0 || encoded != 0 || processed != len(saved) {
-		t.Fatalf("final resolution replayed hooks or changed value: %+v %v hooks=%d/%d/%d", outcome, err, normalized, encoded, processed)
+	outcome, err := engine.Resolve(&Corroboration{Floor: 2}, false, saved)
+	if err != nil || string(outcome.Decision.Value) != `"0xaa"` || processed != len(saved) {
+		t.Fatalf("final resolution replayed processing or changed value: %+v %v calls=%d", outcome, err, processed)
 	}
 	outcome.Decision.Value[1] = 'X'
-	if string(saved[0].Result().Value()) != `"0xaa"` {
+	second, err := engine.Resolve(&Corroboration{Floor: 2}, false, saved)
+	if err != nil || string(second.Decision.Value) != `"0xaa"` {
 		t.Fatal("final delivery aliases saved input")
 	}
 }

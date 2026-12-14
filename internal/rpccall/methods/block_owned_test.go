@@ -22,7 +22,7 @@ func TestFullBlockOwnedRouteKeepsSourceAndEvidenceIsolation(t *testing.T) {
 	head := &types.Header{UncleHash: types.CalcUncleHash([]*types.Header{uncle}), TxHash: types.EmptyTxsHash, Difficulty: big.NewInt(1), Number: big.NewInt(8), GasLimit: 1000000, Time: 12}
 	raw := blockRaw(t, head, []common.Hash{uncle.Hash()})
 	p := compiledPlan(t, MethodGetBlockByHash)
-	result, err := processCanonicalRawForTest(t.Context(), p.Canonical.Process, rpc.Request{Method: MethodGetBlockByHash, Params: []any{head.Hash().Hex(), true}}, raw,
+	result, err := processPlanRawForTest(t.Context(), p, rpc.Request{Method: MethodGetBlockByHash, Params: []any{head.Hash().Hex(), true}}, raw,
 		func(context.Context, string, []any) (json.RawMessage, error) { return uncleRaw, nil })
 	if err != nil {
 		t.Fatal(err)

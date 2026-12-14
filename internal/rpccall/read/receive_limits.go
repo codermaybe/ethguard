@@ -5,15 +5,13 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
 // ReceiveLimits is the root owner's immutable receive ceiling for one call.
 // A bounded call declares its request limits, response ceilings and retained
-// response limit. The zero value preserves ordinary execution. These limits
-// are not proof of resource admission.
+// response limit. These limits are not proof of resource admission.
 type ReceiveLimits struct {
 	Request                 adjudication.RequestLimits
 	ResponseLimit           int64
@@ -21,12 +19,25 @@ type ReceiveLimits struct {
 	ReferenceResponseLimit  int64
 	DependencyResponseLimit int64
 	// MaxRetainedResponseBytes bounds the conservative cumulative successful
-	// chunks of one source-local composite read. Zero keeps ordinary behavior.
+	// chunks of one source-local composite read.
 	MaxRetainedResponseBytes int64
-	// EvidenceCapture is the exact capture declared by consumeCall for
-	// this root, including zero-retention shells. A context pointer alone is
-	// not admission. Direct internal Aggregator callers own their declaration.
-	EvidenceCapture *sourcecapture.Capture
+}
+
+// TestReceiveLimits returns generous valid ReceiveLimits suitable for tests.
+func TestReceiveLimits() ReceiveLimits {
+	return ReceiveLimits{
+		Request: adjudication.RequestLimits{
+			MaxBytes:        1 << 20,
+			MaxItems:        16384,
+			MaxDepth:        32,
+			MaxDependencies: 1024,
+		},
+		ResponseLimit:            8 << 20,
+		IdentityResponseLimit:    4 << 10,
+		ReferenceResponseLimit:   1 << 20,
+		DependencyResponseLimit:  8 << 20,
+		MaxRetainedResponseBytes: 32 << 20,
+	}
 }
 
 func (l ReceiveLimits) ReferenceCeiling() int64 {
@@ -51,25 +62,10 @@ func (l ReceiveLimits) validateAdditional() error {
 	return nil
 }
 
-func (a *Aggregator) checkReferenceCapability(state *invocationState, req rpc.Request) error {
-	if state.limits == (ReceiveLimits{}) {
-		return nil
-	}
-	if _, needed := state.plan.ReferenceRequirement(state.plan.ApplyReferenceDefault(req)); needed {
-		if _, ok := a.stage.(BoundedReferenceStage); !ok {
-			return fmt.Errorf("rpc: reference stage has no bounded establishment contract: %w", transport.ErrBoundedReadUnsupported)
-		}
-	}
-	return nil
-}
-
 // checkReceiveLimits runs before preparation, serialization or reference I/O.
 // Runtime owns admission; this check prevents an unsupported read shape from
 // bypassing bounded reception through a reference or method callback.
-func (a *Aggregator) checkReceiveLimits(state *invocationState, req rpc.Request) error {
-	if state.limits == (ReceiveLimits{}) {
-		return nil
-	}
+func (a *Aggregator) checkReceiveLimits(state *invocationState) error {
 	if err := state.ctx.Err(); err != nil {
 		return err
 	}
@@ -87,24 +83,24 @@ func (a *Aggregator) checkReceiveLimits(state *invocationState, req rpc.Request)
 		if state.limits.MaxRetainedResponseBytes <= 0 {
 			return fmt.Errorf("rpc: declared workload requires a retained-response ceiling: %w", rpc.ErrInvalidRequest)
 		}
-		// This is structural preflight only. Method facts consume the owned
-		// JSON view in preparation, never caller-dependent Go representations.
-		if _, err := adjudication.CheckRequestInput(req.Params, state.limits.Request); err != nil {
-			return err
-		}
 	default:
 		return fmt.Errorf("rpc: read has no supported workload declaration: %w", transport.ErrBoundedReadUnsupported)
 	}
 	return state.plan.ValidateExecution()
 }
 
-func (state *invocationState) checkRequestInput(req rpc.Request) error {
-	if state.limits.Request == (adjudication.RequestLimits{}) {
-		return nil
-	}
+func (state *invocationState) checkRequestInput(frozen *adjudication.FrozenRequest) error {
+	req := frozen.Request()
 	facts, err := adjudication.CheckRequestInput(req.Params, state.limits.Request)
 	if err != nil {
 		return err
+	}
+	// Items include object keys. A count above the document limit might still
+	// fit, so validate the changed snapshot against the exact JSON value count.
+	if facts.Items > jsonsafe.MaxValues {
+		if _, _, err := frozen.Wire(); err != nil {
+			return err
+		}
 	}
 	if state.plan.RequestFacts != nil {
 		extra, err := state.plan.RequestFacts(req)

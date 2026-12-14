@@ -4,12 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
-	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/client/values"
 	"github.com/codermaybe/ethguard/internal/ethobject/transaction"
 	"github.com/codermaybe/ethguard/internal/rpccall/broadcast"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
@@ -112,6 +111,7 @@ func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte) (*rpc.WriteDecisi
 	}
 	return &decision, err
 }
+
 // Keep only the capture's 4KiB metadata window plus one sentinel byte so
 // Record still marks truncation and performs its existing UTF-8 boundary cut.
 // This is a borrowed view; Record accounts the eventual bounded copy.
@@ -138,7 +138,7 @@ type ReceiptAttempt struct {
 
 // BroadcastAndWait submits once, then polls the shared receipt read under
 // the receipt deadline. It returns both phases' evidence.
-func (r *Runtime) BroadcastAndWait(ctx context.Context, rawTx []byte, timeout *time.Duration) (*ethapi.Receipt, *rpc.WriteDecision, *ReceiptWait, error) {
+func (r *Runtime) BroadcastAndWait(ctx context.Context, rawTx []byte, timeout *time.Duration) (json.RawMessage, *rpc.WriteDecision, *ReceiptWait, error) {
 	if timeout != nil && *timeout < 0 {
 		return nil, nil, nil, fmt.Errorf("%w: negative receipt timeout", rpc.ErrInvalidRequest)
 	}
@@ -161,7 +161,7 @@ func (r *Runtime) BroadcastAndWait(ctx context.Context, rawTx []byte, timeout *t
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, effectiveTimeout)
 	defer cancel()
-	hash := ethapi.Hash(decision.Hash)
+	hash := decision.Hash
 	wait := &ReceiptWait{}
 	var sequence uint64
 	ticker := time.NewTicker(100 * time.Millisecond)
@@ -186,7 +186,7 @@ func (r *Runtime) BroadcastAndWait(ctx context.Context, rawTx []byte, timeout *t
 	}
 }
 
-func (r *Runtime) pollReceiptRound(ctx context.Context, hash ethapi.Hash, sequence uint64, wait *ReceiptWait) (*ethapi.Receipt, error) {
+func (r *Runtime) pollReceiptRound(ctx context.Context, hash string, sequence uint64, wait *ReceiptWait) (json.RawMessage, error) {
 	release, err := r.limiter.Acquire(ctx, LaneReceiptPoll)
 	if err != nil {
 		d := callRejection(err)
@@ -196,20 +196,25 @@ func (r *Runtime) pollReceiptRound(ctx context.Context, hash ethapi.Hash, sequen
 	defer release()
 	plan := r.plans[methods.MethodGetTransactionReceipt]
 	limits := defaultReceiveLimits(plan)
-	limits.EvidenceCapture = sourcecapture.FromContext(ctx)
 	decision, err := r.aggregator.AggregateStrict(ctx, rpc.Request{
 		Method: methods.MethodGetTransactionReceipt,
-		Params: []any{string(hash)},
+		Params: []any{hash},
 	}, limits)
 	if err != nil {
 		decision.Value = nil
 		setReceiptAttempt(wait, sequence, &decision, err)
 		return nil, err
 	}
-	receipt, decodeErr := values.DecodeReceiptAdmitted(decision.Value)
-	setReceiptAttempt(wait, sequence, &decision, decodeErr)
-	return receipt, decodeErr
+	// The admitted canonical receipt is either an object or JSON null.
+	// Public typed projection belongs to client; polling needs only absence.
+	if bytes.Equal(decision.Value, []byte("null")) {
+		setReceiptAttempt(wait, sequence, &decision, rpc.ErrNotFound)
+		return nil, rpc.ErrNotFound
+	}
+	setReceiptAttempt(wait, sequence, &decision, nil)
+	return decision.Value, nil
 }
+
 func setReceiptAttempt(wait *ReceiptWait, sequence uint64, decision *rpc.Decision, err error) {
 	attempt := &ReceiptAttempt{Sequence: sequence, Decision: decision, Err: err}
 	wait.LastAttempt = attempt

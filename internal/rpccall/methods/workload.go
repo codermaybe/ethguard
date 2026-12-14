@@ -1,7 +1,6 @@
 package methods
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"math/big"
@@ -37,17 +36,6 @@ func CheckWorkloadInput(method string, params []any, limits adjudication.Request
 }
 func workloadShapeError() error {
 	return fmt.Errorf("method request shape exceeds reserved limits: %w", rpc.ErrMemoryBudget)
-}
-
-// boundedValidation adapts validation-only hooks, without copying or invoking
-// their logic twice. Snapshotting hooks provide their own bounded capability.
-func boundedValidation(prepare func(context.Context, rpc.Request) (rpc.Request, error)) func(context.Context, rpc.Request, adjudication.RequestLimits) (rpc.Request, error) {
-	return func(ctx context.Context, req rpc.Request, limits adjudication.RequestLimits) (rpc.Request, error) {
-		if _, err := adjudication.CheckRequestInput(req.Params, limits); err != nil {
-			return rpc.Request{}, err
-		}
-		return prepare(ctx, req)
-	}
 }
 
 // requestQuantity reads bounded JSON-shaped or native unsigned quantities.

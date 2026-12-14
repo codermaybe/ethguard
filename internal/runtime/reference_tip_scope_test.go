@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -27,8 +28,6 @@ func tipScopedFleet(t *testing.T) (*pool.Pool, []*rpctest.Node, []*pool.Source, 
 		node := rpctest.NewNode(1)
 		t.Cleanup(node.Close)
 		node.Handle("eth_blockNumber", rpctest.Value(height))
-		head, _ := equivHeader(t, 100, "0x1")
-		node.Handle("eth_getBlockByNumber", rpctest.Value(head))
 		nodes[i] = node
 		members = append(members, pool.Member{Name: fmt.Sprintf("node-%d", i), URL: node.URL()})
 	}
@@ -79,8 +78,9 @@ func blockCallCounts(nodes []*rpctest.Node) []int {
 
 // TestReferenceRoundTipScopeFollowsTag proves the establishment round does not
 // apply a latest-tip gate to safe/finalized reads: latest pauses the lagging
-// source, while safe and finalized still contact it. The round's members,
-// basis, and thresholds are unchanged.
+// source, while safe and finalized admit it before the majority can finish.
+// The admitted minority stalls until decision cancellation, so the round must
+// still finish without its answer and retain its frozen basis and thresholds.
 func TestReferenceRoundTipScopeFollowsTag(t *testing.T) {
 	for _, tc := range []struct {
 		tag       string
@@ -92,9 +92,30 @@ func TestReferenceRoundTipScopeFollowsTag(t *testing.T) {
 	} {
 		t.Run(tc.tag, func(t *testing.T) {
 			p, nodes, sources, snap := tipScopedFleet(t)
+			head, hash := equivHeader(t, 100, "0x1")
+			laggingEntered := make(chan struct{})
+			for _, node := range nodes[:2] {
+				node.Handle("eth_getBlockByNumber", func(call rpctest.Call) (any, error) {
+					if tc.wantCalls != 0 {
+						// Eligibility alone does not guarantee HTTP admission before
+						// early completion. Make that admission precede both votes.
+						select {
+						case <-laggingEntered:
+						case <-call.Context.Done():
+							return nil, call.Context.Err()
+						}
+					}
+					return head, nil
+				})
+			}
+			nodes[2].Handle("eth_getBlockByNumber", func(call rpctest.Call) (any, error) {
+				close(laggingEntered)
+				<-call.Context.Done()
+				return nil, call.Context.Err()
+			})
 			engine := NewStrictHeadEstablishment(p, observe.Nop, 2*time.Second)
 			before := blockCallCounts(nodes)
-			_, err := engine.establish(context.Background(), sources, snap, tc.tag, adjudication.ReferencePurposeStandaloneAnchor)
+			round, err := engine.establish(context.Background(), sources, snap, tc.tag, adjudication.ReferencePurposeStandaloneAnchor)
 			if err != nil {
 				t.Fatalf("establish %s: %v", tc.tag, err)
 			}
@@ -102,6 +123,27 @@ func TestReferenceRoundTipScopeFollowsTag(t *testing.T) {
 			got := after[2] - before[2]
 			if got != tc.wantCalls {
 				t.Fatalf("%s round contacted the lagging source %d times, want %d", tc.tag, got, tc.wantCalls)
+			}
+			ref := round.reference
+			if ref.Status != rpc.Corroborated || ref.Hash != hash || ref.Adjudication.Basis != len(sources) || ref.Adjudication.Required != 2 || len(ref.Support) != 2 {
+				t.Fatalf("%s round changed its majority evidence: %+v", tc.tag, ref)
+			}
+			if len(ref.Participants) != len(sources) || len(ref.Sources) != len(sources) || len(round.emissions) != len(sources) {
+				t.Fatalf("%s round changed its frozen membership: %+v", tc.tag, ref)
+			}
+			for i, source := range sources {
+				if ref.Participants[i] != source.Ref() || ref.Sources[i].Source != source.Ref() {
+					t.Fatalf("%s round changed source %d's frozen evidence slot: %+v", tc.tag, i, ref)
+				}
+			}
+			lagging := round.emissions[2]
+			if tc.wantCalls == 0 {
+				var gate *pool.SourceGateError
+				if lagging.Attempted || !errors.As(lagging.Response.Err(), &gate) || gate.Reason != pool.GateReasonTipLag {
+					t.Fatalf("latest round did not freshness-gate the lagging source: %+v", lagging)
+				}
+			} else if !lagging.Attempted || !errors.Is(lagging.Response.Err(), rpc.ErrDecisionComplete) {
+				t.Fatalf("%s round did not cancel the admitted minority after its majority: %+v", tc.tag, lagging)
 			}
 		})
 	}

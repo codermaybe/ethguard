@@ -1,5 +1,7 @@
 # 性能优化终审交接
 
+> 历史验收记录，接口名称与执行路线对应下述提交范围。现行读取合同见 [代码库拓扑](codebase-topology.md)。
+
 **本地主控终审通过，无阻塞项；性能批次尚待用户转交 Gemini 独立外审。** 本轮代码范围为 `0550b7a982adbf6ef42c5fc541f8875e0d0378ef..e40851d`，按 Wave 0 → 1A → 1B → 2A → 2B → 3 执行。均为本地提交，未推送。
 
 主控负责设计、编排、交叉审查、独立验收及提交；两个执行者负责生产改动。详细过程与测量口径见 [分阶段验证](performance-verification.md)，生成合同见 [wire-codegen](wire-codegen.md)。前一轮 ethapi 标准管线的 Gemini PASS 不代表这一轮性能修改已经通过外审。

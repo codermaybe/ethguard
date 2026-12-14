@@ -33,10 +33,7 @@ func BenchmarkHeadDecode(b *testing.B) {
 				lease.Release()
 			}
 			b.ReportMetric(float64(len(tc.raw)), "wire_B")
-			working, err := RoundWorkingBytes(uint64(len(tc.raw)))
-			if err != nil {
-				b.Fatal(err)
-			}
+			working := uint64(len(tc.raw))*subscriptionWorkMultiplier + subscriptionWorkFixedBytes
 			b.ReportMetric(float64(working), "decode_reserved_B")
 			if budget.Used() != 0 {
 				b.Fatal("decode leaked budget")

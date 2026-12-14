@@ -82,7 +82,6 @@ type contentSubscription[E any] struct {
 	terminated                        chan struct{}
 	terminalOnce                      sync.Once
 	terminalCause                     error
-	resourceCause                     error
 	drained                           chan struct{}
 	drainedOnce                       sync.Once
 	head                              *HeadSubscription
@@ -146,12 +145,6 @@ func newContentSubscription[E any](owner, setup context.Context, sources []Sourc
 	}
 	h := firstRuntimeHooks(hooks)
 	budget := newMemoryBudgetWithHook(memory, h.OnBytesChanged)
-	constructed := false
-	defer func() {
-		if !constructed {
-			budget.retire()
-		}
-	}()
 	fixed, err := budget.Reserve(fixedBytes + extra)
 	if err != nil {
 		return nil, err
@@ -172,7 +165,6 @@ func newContentSubscription[E any](owner, setup context.Context, sources []Sourc
 		cancel()
 		fixed()
 		terminalReserve()
-		budget.retire()
 		return nil, err
 	}
 	s := &contentSubscription[E]{progress: observerFrom(setup), life: life, cancel: cancel, done: make(chan struct{}), terminated: make(chan struct{}), drained: make(chan struct{}), watcherDone: make(chan struct{}), head: head, budget: budget, hooks: h, sources: append([]Source(nil), sources...), slots: make(chan struct{}, concurrency), notify: make(chan struct{}, 1), terminalReserve: terminalReserve, fixedRelease: fixed}
@@ -184,12 +176,22 @@ func newContentSubscription[E any](owner, setup context.Context, sources []Sourc
 		case <-s.drained:
 		}
 	}()
-	constructed = true
 	return s, nil
 }
 
 func (s *contentSubscription[E]) reserveContent(parent, request context.Context, bytes uint64) (func(), error) {
-	return s.budget.reserveSubscription(s.life, parent, request, bytes)
+	for _, ctx := range []context.Context{s.life, parent, request} {
+		if ctx == nil {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
+			return nil, context.DeadlineExceeded
+		}
+	}
+	return s.budget.Reserve(bytes)
 }
 
 func (s *contentSubscription[E]) headTransferBudget() MemoryBudget {
@@ -444,10 +446,7 @@ func (s *contentSubscription[E]) finish(err error, audit AuditRange, content []C
 		return
 	}
 	s.closed = true
-	if s.resourceCause != nil {
-		err = s.resourceCause
-	}
-	if lifecycleAdmission(err) || (s.life.Err() != nil && !committedResource(err)) {
+	if s.life.Err() != nil && !memoryFailure(err) {
 		err = nil
 	}
 	s.markTerminatedLocked(err)
@@ -463,39 +462,6 @@ func (s *contentSubscription[E]) finish(err error, audit AuditRange, content []C
 	s.terminalReserve = nil
 	s.mu.Unlock()
 	s.signal()
-}
-
-// A local resource decision survives cancellation of the worker's delivery
-// channel. Wake the producer so a late losing worker cannot strand the cause
-// behind the next Head notification. An existing terminal/Close still wins.
-func (s *contentSubscription[E]) commitResourceFailure(parent, request context.Context, err error) error {
-	if !memoryFailure(err) {
-		return err
-	}
-	s.mu.Lock()
-	if !committedResource(err) {
-		if canceled := subscriptionCancellation(s.life, parent, request); canceled != nil {
-			s.mu.Unlock()
-			return canceled
-		}
-		err = &AdmissionFailure{Reason: AdmissionResource, Cause: err}
-	}
-	if !s.closed && s.resourceCause == nil {
-		s.resourceCause = err
-	}
-	committed := s.resourceCause
-	s.mu.Unlock()
-	if committed != nil {
-		s.cancel()
-		return committed
-	}
-	return err
-}
-
-func (s *contentSubscription[E]) pendingResource() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.resourceCause
 }
 
 func contentReason(err error, otherwise ContentReason) ContentReason {

@@ -70,21 +70,23 @@ func bindingSafetyAggregate(t *testing.T, req rpc.Request, bodies []json.RawMess
 	var release sync.Once
 	var run bindingSafetyRun
 	spec, ok := methods.SpecFor(req.Method)
-	if !ok || spec.ProcessCanonical == nil || spec.Bind == nil {
+	interner, canonical := spec.Engine.(adjudication.SlotInterner)
+	if !ok || !canonical || spec.Bind == nil {
 		t.Fatalf("%s lacks its registered processor/binding", req.Method)
 	}
-	process, bind := spec.ProcessCanonical, spec.Bind
+	bind := spec.Bind
 	var processed json.RawMessage
 	var processOK bool
-	spec.ProcessCanonical = func(ctx context.Context, req rpc.Request, raw jsonsafe.Value, call rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
-		result, err := process(ctx, req, raw, call)
-		processed, processOK = raw.Raw(), err == nil
-		if bytes.Equal(raw.Raw(), bodies[0]) {
-			run.firstProcesses++
-			run.firstProcessErr = err
-		}
-		release.Do(func() { close(ready) })
-		return result, err
+	spec.Engine = observedEngine{
+		ReadEngine: spec.Engine, SlotInterner: interner,
+		observe: func(raw jsonsafe.Value, slot adjudication.SlotObservation) {
+			processed, processOK = raw.Raw(), slot.Value != nil
+			if bytes.Equal(raw.Raw(), bodies[0]) {
+				run.firstProcesses++
+				run.firstProcessErr = slot.Source.Answer.Interpretation.Cause
+			}
+			release.Do(func() { close(ready) })
+		},
 	}
 	spec.Bind = func(ctx context.Context, req rpc.Request, ref *rpc.ReferenceEvidence, raw jsonsafe.Value, call rpc.AdmissionCaller) error {
 		if !processOK || !bytes.Equal(processed, raw.Raw()) {
@@ -169,7 +171,7 @@ func bindingSafetyAggregate(t *testing.T, req rpc.Request, bodies []json.RawMess
 	ref.Support = run.members
 	stage := &scriptedStage{ref: ref}
 	agg := New(p, shared, WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{req.Method: plan}))
-	run.decision, run.err = agg.Aggregate(ctx, req)
+	run.decision, run.err = agg.Aggregate(ctx, req, TestReceiveLimits())
 	if ctx.Err() != nil {
 		t.Fatalf("binding fixture reached its fault deadline: %v", ctx.Err())
 	}

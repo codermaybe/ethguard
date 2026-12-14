@@ -13,11 +13,15 @@ parser.add_argument('--output', type=Path, required=True)
 parser.add_argument('--repeat', type=int, default=1)
 shapes = ['receipts-data', 'receipts-dense', 'logs-data', 'logs-dense', 'hashblock', 'feehistory']
 modes = ['source1', 'public1', 'public3', 'overlap3']
-parser.add_argument('--shapes', nargs='+', choices=shapes, default=shapes)
-parser.add_argument('--modes', nargs='+', choices=modes, default=modes)
+delivery_modes = ['native', 'native-evidence', 'native-head', 'geth', 'geth-head', 'geth-head-evidence']
+parser.add_argument('--shapes', nargs='+', choices=shapes + ['fullblock', 'fullblock-conflict', 'fullblock-delivery'], default=shapes)
+parser.add_argument('--modes', nargs='+', choices=modes + ['public3-capture'] + delivery_modes, default=modes)
 args = parser.parse_args()
 if args.repeat < 1:
     parser.error('--repeat must be positive')
+for shape in args.shapes:
+    if any((shape == 'fullblock-delivery') != (mode in delivery_modes) for mode in args.modes):
+        parser.error('use delivery modes only with --shapes fullblock-delivery')
 root = Path(__file__).resolve().parents[1]
 args.output.mkdir(parents=True, exist_ok=True)
 records = []
@@ -26,8 +30,9 @@ for shape in args.shapes:
         for repeat in range(args.repeat):
             for version, binary in [('baseline', args.baseline_binary), ('current', args.current_binary)]:
                 env = dict(os.environ, GOMAXPROCS='5', ETHGUARD_ADMISSION_SHAPE=shape, ETHGUARD_ADMISSION_MODE=mode)
+                test = 'TestDeliveryMemory' if shape == 'fullblock-delivery' else 'TestAdmissionMemory'
                 result = subprocess.run(
-                    [str(binary.resolve()), '-test.run', '^TestAdmissionMemory$', '-test.v', '-test.timeout', '4m'],
+                    [str(binary.resolve()), '-test.run', f'^{test}$', '-test.v', '-test.timeout', '4m'],
                     cwd=root / 'internal/verification/memorybench', env=env, text=True,
                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
                 )
@@ -41,6 +46,6 @@ for shape in args.shapes:
                 if len(lines) != 1:
                     raise SystemExit(f'{log}: expected exactly one measurement')
                 row = json.loads(lines[0])
-                row.update(Version=version, Repeat=repeat)
+                row.update(Shape=shape, Version=version, Repeat=repeat)
                 records.append(row)
                 (args.output / 'measurements.json').write_text(json.dumps(records, indent=2) + '\n')

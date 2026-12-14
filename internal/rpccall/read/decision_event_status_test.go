@@ -2,6 +2,7 @@ package read
 
 import (
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
 
 	"context"
 	"encoding/json"
@@ -34,7 +35,7 @@ func TestDecisionEventStatusMatchesSuccessClass(t *testing.T) {
 			a, _ := scriptedAggregate(t, tc.nodes, rec, tc.forwarded, quantityPlan(), func(i int, n *rpctest.Node) {
 				n.Return("m", "0x1")
 			})
-			decision, err := a.Aggregate(context.Background(), rpc.Request{Method: "m"})
+			decision, err := a.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -74,7 +75,7 @@ func assertFailedEvent(t *testing.T, want error, wantCalls bool, plan adjudicati
 	t.Helper()
 	rec := &captureRecorder{}
 	a, nodes := scriptedAggregate(t, 2, rec, false, plan, script)
-	decision, err := a.Aggregate(context.Background(), rpc.Request{Method: "m"})
+	decision, err := a.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
 	if !errors.Is(err, want) {
 		t.Fatalf("got %v, want %v", err, want)
 	}
@@ -115,13 +116,15 @@ func assertFailedEvent(t *testing.T, want error, wantCalls bool, plan adjudicati
 // prepareRejectPlan is the plan-level local rejection: the Prepare phase
 // fails the read before any fan-out.
 func prepareRejectPlan() adjudication.ReadPlan {
-	return adjudication.ReadPlan{Method: "m", Prepare: func(_ context.Context, req rpc.Request) (rpc.Request, error) {
-		return req, fmt.Errorf("rejected before fan-out: %w", rpc.ErrInvalidRequest)
+	return adjudication.ReadPlan{Method: "m", Workload: adjudication.WorkloadSmall, Engine: adjudication.ForwardEngine(), ValidateRequest: func(_ context.Context, view adjudication.RequestView) error {
+		req := view.Request()
+		_ = req
+		return fmt.Errorf("rejected before fan-out: %w", rpc.ErrInvalidRequest)
 	}}
 }
 
 func quantityPlan() adjudication.ReadPlan {
-	return adjudication.ReadPlan{Method: "m", Resolver: adjudication.Strict(func(v json.RawMessage) (string, error) {
+	return adjudication.ReadPlan{Method: "m", Workload: adjudication.WorkloadSmall, Engine: adjudicationfixture.Strict(func(v json.RawMessage) (string, error) {
 		var s string
 		if err := json.Unmarshal(v, &s); err != nil {
 			return "", err

@@ -58,8 +58,8 @@ func TestResourceStrictMatrix(t *testing.T) {
 				if mode == rpc.CorroborationUnanimity {
 					want = tc.unanimity
 				}
-				raw, rawErr := Strict(rpc.CanonicalJSON).(CorroboratingResolver).ResolveCorroborated(c, items)
-				saved := make([]CanonicalObservation, len(items))
+				raw, rawErr := ResolveObservations(context.Background(), NewStrictEngine(rpc.CanonicalJSON), &c, false, rpc.Request{}, items)
+				saved := make([]SlotObservation, len(items))
 				for i, item := range items {
 					var result CanonicalResult
 					if item.Response.Answer.Kind == rpc.AnswerResult {
@@ -70,14 +70,14 @@ func TestResourceStrictMatrix(t *testing.T) {
 						}
 					}
 					var err error
-					saved[i], err = NewCanonicalObservation(item, result)
+					saved[i], err = NewCanonicalSlot(item, result)
 					if err != nil {
 						t.Fatal(err)
 					}
 				}
-				canonical := CanonicalStrict("fixture")
-				final, finalErr := canonical.ResolveCanonicalCorroborated(c, saved)
-				evaluate, evalErr := canonical.(CanonicalEvaluator).EvaluateCanonical(c, saved)
+				canonical := NewCanonicalEngine(nil, "fixture")
+				final, finalErr := canonical.Resolve(&c, false, saved)
+				evaluate, evalErr := canonical.Evaluate(&c, saved)
 				for _, run := range []struct {
 					name     string
 					decision rpc.Decision
@@ -122,7 +122,7 @@ func TestResourceDirectStrictKeepsValidAnswerRule(t *testing.T) {
 		reason  rpc.DecisionReason
 	}{{"ALUUU", rpc.ReasonResourceLimit}, {"AAAAL", rpc.ReasonResourceLimit}, {"ABLUU", rpc.ReasonConflictingCandidates}, {"AUUUU", rpc.ReasonAccepted}} {
 		t.Run(tc.pattern, func(t *testing.T) {
-			o, err := Strict(rpc.CanonicalJSON).Resolve(resourceObservations(tc.pattern))
+			o, err := ResolveObservations(context.Background(), NewStrictEngine(rpc.CanonicalJSON), nil, false, rpc.Request{}, resourceObservations(tc.pattern))
 			if o.Decision.Adjudication.Required != 1 || o.Decision.Adjudication.Reason != tc.reason || errors.Is(err, rpc.ErrMemoryBudget) != (tc.reason == rpc.ReasonResourceLimit) {
 				t.Fatalf("direct contract: %+v %v", o, err)
 			}
@@ -153,14 +153,14 @@ func TestResourceStrictLocalProcessingAndInternalPriority(t *testing.T) {
 				return raw, nil
 			}))
 		}
-		o, err := Strict(normalize, options...).Resolve(items)
+		o, err := ResolveObservations(context.Background(), NewStrictEngine(normalize, options...), nil, false, rpc.Request{}, items)
 		if !errors.Is(err, rpc.ErrMemoryBudget) || o.Decision.Adjudication.Reason != rpc.ReasonResourceLimit || o.Decision.Value != nil {
 			t.Fatalf("processing resource refusal ignored: %+v %v", o, err)
 		}
 	}
 	items := resourceObservations("AAAAL")
 	items[0].Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: rpc.ErrInvalidCanonicalResult}
-	o, err := Strict(rpc.CanonicalJSON, WithQuorum(2)).Resolve(items)
+	o, err := ResolveObservations(context.Background(), NewStrictEngine(rpc.CanonicalJSON, WithQuorum(2)), nil, false, rpc.Request{}, items)
 	if !errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrMemoryBudget) || o.Decision.Adjudication.Reason != rpc.ReasonInternalFailure {
 		t.Fatalf("internal failure masked: %+v %v", o, err)
 	}
