@@ -2,16 +2,14 @@ package subscription
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 	"unsafe"
 
-	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/client/values"
+	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
 	"github.com/codermaybe/ethguard/internal/sources/transport"
+	"github.com/codermaybe/ethguard/rpc"
 )
 
 // Each source worker owns one subscription attempt and its cleanup. Epoch
@@ -158,7 +156,7 @@ func (s *HeadSubscription) readSource(epoch SourceEpoch, inner transport.Subscri
 				continue
 			}
 			sequence++
-			node, lease, decodeErr := s.decodeNotification(event.Result)
+			node, lease, decodeErr := s.decode(event.Result)
 			if event.Release != nil {
 				event.Release()
 				event.Release = nil
@@ -203,10 +201,6 @@ func (s *HeadSubscription) readSource(epoch SourceEpoch, inner transport.Subscri
 	return terminal
 }
 
-func (s *HeadSubscription) decodeNotification(raw []byte) (AnchorNode, PayloadLease, error) {
-	return s.decode(raw)
-}
-
 func (s *HeadSubscription) decode(raw []byte) (AnchorNode, PayloadLease, error) {
 	return s.decodeWithContext(s.life, raw)
 }
@@ -233,37 +227,17 @@ func (s *HeadSubscription) decodeWithContext(ctx context.Context, raw []byte) (A
 		return AnchorNode{}, PayloadLease{}, err
 	}
 	defer decodeRelease()
-	h, err := values.DecodeHeader(raw)
+	prepared, err := objectheader.Prepare(raw)
 	if err != nil {
-		return AnchorNode{}, PayloadLease{}, err
+		return AnchorNode{}, PayloadLease{}, fmt.Errorf("%w: decode subscription header: %w", rpc.ErrMalformedResponse, err)
 	}
-	node, err := headerNode(h)
-	if err != nil {
-		return node, PayloadLease{}, err
+	head := prepared.Protocol
+	if !head.Number.IsUint64() {
+		return AnchorNode{}, PayloadLease{}, fmt.Errorf("hex quantity: invalid quantity %q", prepared.Value.Number)
 	}
-	p, err := s.arena.Store(h, uint64(len(raw))*2+uint64(unsafe.Sizeof(*h)))
-	return node, p, err
-}
-
-func headerNode(h *ethapi.Header) (AnchorNode, error) {
-	n, err := values.QuantityHeight(h.Number)
-	if err != nil {
-		return AnchorNode{}, err
-	}
-	hash, err := decodeHeaderHash(string(h.Hash))
-	if err != nil {
-		return AnchorNode{}, err
-	}
-	parent, err := decodeHeaderHash(string(h.ParentHash))
-	return AnchorNode{Number: n, Hash: hash, ParentHash: parent}, err
-}
-
-func decodeHeaderHash(value string) ([32]byte, error) {
-	var h [32]byte
-	b, err := hex.DecodeString(strings.TrimPrefix(value, "0x"))
-	if err != nil || len(b) != 32 {
-		return h, fmt.Errorf("invalid header hash")
-	}
-	copy(h[:], b)
-	return h, nil
+	node := AnchorNode{Number: head.Number.Uint64(), Hash: prepared.Hash, ParentHash: head.ParentHash}
+	// Only the official value outlives the decode workspace. The tracker owns
+	// the node by value, and content consumers verify their own private header.
+	lease, err := s.arena.Store(prepared.Value, rawBytes*2+uint64(unsafe.Sizeof(*prepared.Value)))
+	return node, lease, err
 }

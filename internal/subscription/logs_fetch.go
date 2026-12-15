@@ -3,8 +3,6 @@ package subscription
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"unsafe"
 
 	"github.com/codermaybe/ethguard/ethapi"
@@ -24,11 +22,7 @@ type logsFetchResult struct {
 }
 
 func (s *LogsSubscription) fetchBlock(head *protocol.Header, headerOwnership *contentOwnership, node AnchorNode) ([]ethapi.Log, ObjectSupplier, []func(), error) {
-	ctx, cancel := context.WithCancel(s.life)
-	if s.policy.RecoveryTimeout > 0 {
-		cancel()
-		ctx, cancel = context.WithTimeout(s.life, s.policy.RecoveryTimeout)
-	}
+	ctx, cancel := s.recoveryContext(s.policy.RecoveryTimeout)
 	defer cancel()
 	var holds []func()
 	for attempt := uint64(1); ; attempt++ {
@@ -107,7 +101,9 @@ func (s *LogsSubscription) fetchSupplier(ctx context.Context, source Source, hea
 		return
 	}
 	defer func() {
-		if err := s.head.epochs.Accept(supplier.Epoch); err != nil && (out.err == nil || out.reason != ContentInvalid) {
+		// A reconnect cannot turn a local budget refusal into a retryable
+		// supplier failure.
+		if err := s.head.epochs.Accept(supplier.Epoch); err != nil && !memoryFailure(out.err) && (out.err == nil || out.reason != ContentInvalid) {
 			out.err = err
 			out.reason = ContentStaleEpoch
 		}
@@ -120,11 +116,6 @@ func (s *LogsSubscription) fetchSupplier(ctx context.Context, source Source, hea
 		}
 	}()
 	out.reason = ContentRequestFailure
-	unary, ok := source.(subscriptionUnarySource)
-	if !ok {
-		out.err = fmt.Errorf("ethguard: logs supplier has no unary calls")
-		return
-	}
 	workspace, err := s.budget.Reserve(s.policy.MaxResponseBytes*subscriptionWorkMultiplier + subscriptionWorkFixedBytes)
 	if err != nil {
 		out.err = err
@@ -140,11 +131,7 @@ func (s *LogsSubscription) fetchSupplier(ctx context.Context, source Source, hea
 		if err := ctx.Err(); err != nil && out.err == nil {
 			out.err = err
 		}
-		if errors.Is(out.err, context.DeadlineExceeded) {
-			out.reason = ContentRequestTimeout
-		} else if errors.Is(out.err, context.Canceled) {
-			out.reason = ContentRequestCanceled
-		}
+		out.reason = contentReason(out.err, out.reason)
 	}()
 	call := func(ctx context.Context, method string, args []any) (json.RawMessage, error) {
 		if err := ctx.Err(); err != nil {
@@ -154,14 +141,15 @@ func (s *LogsSubscription) fetchSupplier(ctx context.Context, source Source, hea
 		if err != nil {
 			return nil, err
 		}
-		raw, err := unary.CallContext(ctx, method, args...)
+		response := source.Call(ctx, method, args...)
 		fetchRelease()
 		if canceled := ctx.Err(); canceled != nil {
 			return nil, canceled
 		}
-		if err != nil {
+		if err := response.Err(); err != nil {
 			return nil, err
 		}
+		raw := response.Answer.Result
 		if uint64(len(raw)) > s.policy.MaxResponseBytes {
 			out.reason = ContentResponseTooLarge
 			return nil, transport.ErrBodyTooLarge

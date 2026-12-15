@@ -22,6 +22,15 @@ import (
 // compatibility default while still honoring an explicit positive timeout.
 const defaultTransactionReceiptTimeout = 20 * time.Second
 
+// All four entries borrow caller bytes until admission. Keep one owned
+// snapshot for both local validation and the exact payload sent upstream.
+func snapshotTransaction(rawTx []byte) ([]byte, error) {
+	if len(rawTx) > MaxRequestBytes {
+		return nil, fmt.Errorf("runtime: signed transaction exceeds max request bytes: %w", rpc.ErrMemoryBudget)
+	}
+	return bytes.Clone(rawTx), nil
+}
+
 // Broadcast validates the transaction, sends it, and adjudicates propagation.
 func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte) (*rpc.WriteDecision, error) {
 	release, err := r.limiter.Acquire(ctx, LaneLight)
@@ -29,14 +38,10 @@ func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte) (*rpc.WriteDecisi
 		return writeRejection(err), err
 	}
 	defer release()
-	if len(rawTx) > r.MaxRequestBytes() {
-		err := fmt.Errorf("runtime: signed transaction exceeds max request bytes: %w", rpc.ErrMemoryBudget)
+	rawTx, err = snapshotTransaction(rawTx)
+	if err != nil {
 		return writeRejection(err), err
 	}
-	if len(rawTx) == 0 {
-		return nil, fmt.Errorf("%w: empty raw transaction", rpc.ErrInvalidRequest)
-	}
-	rawTx = bytes.Clone(rawTx)
 	hash, err := transaction.SignedHash(rawTx)
 	if err != nil {
 		return nil, err
@@ -194,12 +199,16 @@ func (r *Runtime) pollReceiptRound(ctx context.Context, hash string, sequence ui
 		return nil, err
 	}
 	defer release()
-	plan := r.plans[methods.MethodGetTransactionReceipt]
+	plan, err := r.readPlan(methods.MethodGetTransactionReceipt)
+	if err != nil {
+		setReceiptAttempt(wait, sequence, nil, err)
+		return nil, err
+	}
 	limits := defaultReceiveLimits(plan)
-	decision, err := r.aggregator.AggregateStrict(ctx, rpc.Request{
+	decision, err := r.aggregator.ExecutePlan(ctx, rpc.Request{
 		Method: methods.MethodGetTransactionReceipt,
 		Params: []any{hash},
-	}, limits)
+	}, plan, true, limits)
 	if err != nil {
 		decision.Value = nil
 		setReceiptAttempt(wait, sequence, &decision, err)

@@ -3,10 +3,26 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/codermaybe/ethguard/rpc"
 )
+
+func TestTransactionSnapshotAtSizeLimit(t *testing.T) {
+	raw := make([]byte, MaxRequestBytes+1)
+	if got, err := snapshotTransaction(raw); !errors.Is(err, rpc.ErrMemoryBudget) || got != nil {
+		t.Fatalf("oversize snapshot returned %d bytes, %v", len(got), err)
+	}
+	owned, err := snapshotTransaction(raw[:MaxRequestBytes])
+	if err != nil || len(owned) != MaxRequestBytes {
+		t.Fatalf("snapshot at limit returned %d bytes, %v", len(owned), err)
+	}
+	raw[0] = 9
+	if owned[0] != 0 {
+		t.Fatal("snapshot aliases caller-owned bytes")
+	}
+}
 
 func TestReceiptObservationRequiresFormedMethodMeaning(t *testing.T) {
 	result := rpc.SourceSummary{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.AnswerSummary{Kind: rpc.AnswerResult}}

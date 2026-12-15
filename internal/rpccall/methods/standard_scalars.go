@@ -25,17 +25,6 @@ func checkedResult(process adjudication.CheckedProcessor) func(json.RawMessage) 
 	}
 }
 
-func checkedEncoding(process adjudication.CheckedProcessor) func(json.RawMessage) (json.RawMessage, error) {
-	return func(raw json.RawMessage) (json.RawMessage, error) {
-		view, err := jsonsafe.Parse(raw)
-		if err != nil {
-			return nil, err
-		}
-		value, err := process(view)
-		return value.Canonical, err
-	}
-}
-
 // Each binding validates the original view through its generated method root.
 // The method wrapper retains the stable scalar diagnostic class, and the
 // generated schema path stays in the wrapped cause.
@@ -98,18 +87,6 @@ func standardNullableQuantityResult(method string, allowNull bool) func(json.Raw
 
 func standardDataResult(method string, size int) func(json.RawMessage) (string, error) {
 	return checkedResult(standardDataProcessing(method, size))
-}
-
-func standardQuantityEncoding(method string) func(json.RawMessage) (json.RawMessage, error) {
-	return checkedEncoding(standardQuantityProcessing(method))
-}
-
-func standardNullableQuantityEncoding(method string, allowNull bool) func(json.RawMessage) (json.RawMessage, error) {
-	return checkedEncoding(standardNullableQuantityProcessing(method, allowNull))
-}
-
-func standardDataEncoding(method string, size int) func(json.RawMessage) (json.RawMessage, error) {
-	return checkedEncoding(standardDataProcessing(method, size))
 }
 
 func processNetworkVersion(view jsonsafe.Value) (adjudication.ProcessedValue, error) {

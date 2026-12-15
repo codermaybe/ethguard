@@ -35,19 +35,19 @@ receipt 已采用官方形态与保护闭环：`from`／`effectiveGasPrice` 必�
 ## 3. 准入、编码和裁决
 
 ```text
-冻结成员与请求 → 收包并通过 JSON 安全 → CanonicalProcessor 或声明的 raw 语义入口
+冻结成员与请求 → 收包并通过 JSON 安全 → 由 ReadEngine.Process 处理单源候选
   → 保存规范候选与有界扩展 → 方法分簇／选择与固定分母裁决
   → 提交同源已验证规范 Value 与附属投影 → CallResult／typed
 ```
 
-- 方法准入、EncodeCheck 或 processor 失败的来源记相应阶段 Fault，不贡献支持，仍留在本轮分母。不得先裁决、再删掉失败来源重算门槛。
+- 来源响应未通过准入、方法处理或参考点绑定时，保留该来源的失败事实。该来源不贡献支持，仍留在本轮分母。不得在裁决后剔除失败来源重算门槛。
 - 完整区块采用canonical字节作为比较键，独立交易的比较与编码使用同一完整候选对象；参考层在完整头部校验后使用中性的高度、哈希、父哈希选择路径，不负责完整block body校验。数量、成功 DATA、feeHistory、logs、accessList 和 receipts 使用各自规范字节。实际装配见生成的 [method-rules.md](method-rules.md)，不在本文复制注册表。
 - 获胜簇内支持源的规范字节必须相同。同键却编码不同是保护域／比较键／实现不一致，返回 `ErrMalformedResponse`，不改选某份原文或逐字段投票。
 - 非获胜簇的同类不一致只形成 Faults，不否决已经达门槛且自身一致的获胜簇，不触发第二次投票。诊断保留 source ID、长度和摘要，不复制完整 Value。
 - Median 和 Local 保持 Selected；显式 Forwarded 没有跨源保护声明。低层 Registry 的默认 forwarding 不使公开 Call 接受未知方法。不能因编码一致把它们升级为 Corroborated。
-- 主聚合失败时清空公开 `Decision.Value`，但最终业务错误不抹去已形成的聚合事实。合法 null、revert，以及读取成功后发生的 typed／派生绑定失败可以保留所属 Decision；失败的业务返回值不因此成为成功结果，`CallResult.Err` 始终等于尾部 error。结果载体、隔离与生命周期以决策 0066 和 `call_result.go` 为准。
+- 主聚合失败时清空公开 `Decision.Value`，但最终业务错误不抹去已形成的聚合事实。合法 null、revert，以及读取成功后发生的 typed／派生绑定失败可以保留所属 Decision。失败的业务返回值不因此成为成功结果，`CallResult.Err` 始终等于尾部 error。结果载体见 [call_result.go](../../internal/client/call_result.go)，捕获副本的隔离规则见 [result_capture.go](../../internal/client/result_capture.go)。
 
-启用内部工作集准入的读取另有最终取消特例：[内存合同 §3.3、§5.2](client-memory-budget.md) 要求在 typed／交付准备完成后的最终提交点检查调用方 ctx。若此时已取消，清零 typed 业务值、将 Decision.Status 置为 Unknown、清空 Decision.Value，并返回对应取消错误；保留已经形成的 Reference、Prepared 与真实来源事实。该特例优先于“后处理错误保留聚合事实”的一般规则，不改变尚未启用准入的普通入口行为，也不抹去同步写入独立保存的历史观察。
+[executeOperation](../../internal/client/execution.go) 在业务操作返回后发布结果。若操作返回取消错误且客户端关闭先触发取消，返回的错误同时匹配 `context.Canceled` 和 `ErrPoolClosed`。发布阶段不会因上下文随后取消而清空已形成的业务值或改写裁决。
 
 字节相等只是必要条件：删掉应保护的字段也能制造相等。验证还必须覆盖字段处置、变异、请求绑定、派生和受保护语义往返，见 [验证管线](method-verification-pipeline.md)。
 

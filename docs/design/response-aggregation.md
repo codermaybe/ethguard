@@ -44,7 +44,7 @@
 | 响应形态 | 某个具体有效分支的完整字段、必需性、可空性、数组元素及值约束 | 同一个生成器的中间模型与产物 |
 | 官方结果 / Core | 通过该具体形态和方法验证、用于官方裁决的值 | ethobject 与方法 processor；adjudication 裁决 |
 | 未知字段 / Extension | 当前具体形态未声明的成员，其 value 按原始字节保留 | 来源处理阶段提取；read 按最终来源资格交付 |
-| 来源资格 | 正式裁决给出的最终支持关系 | ReadEngine 的 Outcome；不由字段集合自行推断 |
+| 来源资格 | 正式裁决给出的最终支持关系 | `adjudication.Resolve` 校验后的 Outcome；不由字段集合自行推断 |
 | 官方候选 | 官方比较值及其独立来源事实 | 现有 CanonicalResult、CandidateTable、memberSlot |
 | 原始审计材料 | 显式启用、独立预算的来源响应记录 | sourcecapture.Capture；不等于 Extensions |
 | 资源限制 | 同时处理的调用、正文大小与结构数量 | runtime 静态车道、decodeGate、ReceiveLimits 与 jsonsafe |
@@ -142,7 +142,7 @@ Path 按解码后的成员名生成并遵守 JSON Pointer 转义；同名 key �
 
 主裁决失败时，即使诊断里保留某些候选支持者，也不交付未知字段。后续业务错误与主裁决是否形成需要分别表达，不用最终 error 是否为 nil 取代官方来源资格。
 
-`Decision.Extensions` 由 read 的最终交付阶段组装。`ReadEngine` 的 `Outcome` 提供官方结果与来源支持关系。交付阶段清除引擎预填的 Extensions，再根据合格样本构造。处理许可失败、主裁决失败、未注册形态或无合格样本时，Extensions 为空。
+`Decision.Extensions` 由 read 的最终交付阶段组装。`Resolve` 校验后的 `Outcome` 提供官方结果与来源支持关系。交付阶段清除引擎预填的 Extensions，再根据合格样本构造。处理许可失败、主裁决失败、未注册形态或无合格样本时，Extensions 为空。
 
 本合同不把 RPC 错误 envelope 自动改成未知字段集合。eth_call 的 execution/data 维度、RevertContext 和原始审计材料保持其既有方法职责。
 

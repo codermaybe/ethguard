@@ -437,14 +437,17 @@ func checkSyncReceiptTimeoutEvidence(t *testing.T, entry syncWriteEntrypoint, co
 	scriptSyncAccepted(nodes, hash)
 	wantRaw := make(map[string]json.RawMessage)
 	wantSources := make(map[string]rpc.SourceRef)
+	if !conflict {
+		scriptSyncNullReceiptPolls(nodes)
+	}
 	for i, node := range nodes {
 		value := json.RawMessage("null")
 		if conflict {
 			value = syncReceiptFixture(t, hash, int64(17+i))
+			node.ReturnRaw(methods.MethodGetTransactionReceipt, value)
 		}
 		wantRaw[node.URL()] = value
 		wantSources[node.URL()] = rpc.SourceRef{Name: fmt.Sprintf("node-%c", 'a'+i), URL: node.URL(), ID: node.URL()}
-		node.ReturnRaw(methods.MethodGetTransactionReceipt, value)
 	}
 	parent, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -561,10 +564,51 @@ func checkSyncReceiptTimeoutEvidence(t *testing.T, entry syncWriteEntrypoint, co
 	if material.Truncated && material.Dropped == 0 {
 		t.Fatal("truncation lost dropped count")
 	}
+	if !conflict && material.Truncated {
+		t.Fatal("unexpected truncation of null receipt observations")
+	}
 	// The deadline can fall between polls or interrupt the final poll. Keep
 	// its transport errors separate from the completed receipt observations.
 	successful, _, _ := assertSyncTimeoutRawEvidence(t, material, nodes, wait.LastAttempt, wantRaw)
 	assertSyncRawEvidence(t, successful, nodes, hash, wantRaw, 2, nil)
+}
+
+// A null quorum can freeze evidence once node zero votes. Its response
+// waits for the other nodes' pinned header checks, which prove that both
+// peers' receipt bodies have been observed. Hold the third anchor until
+// timeout to keep the two complete polls below the evidence record cap.
+func scriptSyncNullReceiptPolls(nodes []*rpctest.Node) {
+	checked := make(chan struct{}, len(nodes)-1)
+	var polls atomic.Int32
+	for i, node := range nodes {
+		node.Handle(methods.MethodGetBlockByNumber, func(call rpctest.Call) (any, error) {
+			if len(call.Params) > 0 && string(call.Params[0]) == `"latest"` {
+				if polls.Load() >= 2 {
+					<-call.Context.Done()
+					return nil, call.Context.Err()
+				}
+			} else if i != 0 {
+				select {
+				case checked <- struct{}{}:
+				case <-call.Context.Done():
+					return nil, call.Context.Err()
+				}
+			}
+			return defaultReference(call)
+		})
+		node.Return(methods.MethodGetTransactionReceipt, nil)
+	}
+	nodes[0].Handle(methods.MethodGetTransactionReceipt, func(call rpctest.Call) (any, error) {
+		for range nodes[1:] {
+			select {
+			case <-checked:
+			case <-call.Context.Done():
+				return nil, call.Context.Err()
+			}
+		}
+		polls.Add(1)
+		return nil, nil
+	})
 }
 
 func assertSyncTimeoutRawEvidence(t *testing.T, material *rpc.SourceEvidence, nodes []*rpctest.Node, last *ethguard.ReceiptAttempt, wantRaw map[string]json.RawMessage) (*rpc.SourceEvidence, int, int) {

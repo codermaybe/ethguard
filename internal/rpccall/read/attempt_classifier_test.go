@@ -47,7 +47,9 @@ func TestAttemptClassifierAppliesVerdictToPayloadFreeFacts(t *testing.T) {
 			rec := &captureRecorder{}
 			slots := slotsFromEmissions([]pool.Emission{emission})
 			slots[0].compactResponse()
-			recordSlots(rec, time.Now(), "m", rpc.Decision{}, nil, slots, []adjudication.SourceVerdict{{Source: source.Ref(), Method: tc.method}})
+			state := invocationState{slots: slots}
+			state.recordVerdicts([]adjudication.SourceVerdict{{Source: source.Ref(), Method: tc.method}})
+			recordSlots(rec, time.Now(), "m", rpc.Decision{}, nil, state.slots)
 			if len(rec.events) != 1 || len(rec.events[0].Attempts) != 1 {
 				t.Fatalf("missing attempt event: %+v", rec.events)
 			}

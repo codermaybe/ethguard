@@ -14,11 +14,11 @@ import (
 	"github.com/codermaybe/ethguard/rpctest"
 )
 
-// Evidence conservation fixtures make all expected head responses observable
+// Evidence conservation fixtures make all expected head attempts observable
 // before permitting a majority decision. Fast completion has separate tests.
-func collectedHeadPool(t *testing.T, nodes []*rpctest.Node, width int) *pool.Pool {
+func collectedHeadPool(t *testing.T, nodes []*rpctest.Node, attempts int) *pool.Pool {
 	t.Helper()
-	d := &collectedHeadDialer{Dialer: nativehttp.NewDialer(), width: width, ready: make(chan struct{})}
+	d := &collectedHeadDialer{Dialer: nativehttp.NewDialer(), attempts: attempts, ready: make(chan struct{})}
 	members := make([]pool.Member, len(nodes))
 	for i, n := range nodes {
 		members[i] = pool.Member{Name: fmt.Sprintf("node-%d", i), URL: n.URL()}
@@ -33,9 +33,9 @@ func collectedHeadPool(t *testing.T, nodes []*rpctest.Node, width int) *pool.Poo
 
 type collectedHeadDialer struct {
 	transport.Dialer
-	mu             sync.Mutex
-	width, arrived int
-	ready          chan struct{}
+	mu                sync.Mutex
+	attempts, arrived int
+	ready             chan struct{}
 }
 
 func (d *collectedHeadDialer) DialContext(ctx context.Context, endpoint string) (transport.Transport, error) {
@@ -74,16 +74,21 @@ func (t *collectedHeadTransport) ChainIDBounded(ctx context.Context, limit int64
 }
 
 func (t *collectedHeadTransport) awaitHead(ctx context.Context, method string, response rpc.Response) rpc.Response {
-	if method != "eth_getBlockByNumber" || response.Answer.Kind == rpc.AnswerUnassessed {
+	if method != "eth_getBlockByNumber" {
 		return response
 	}
 	d := t.owner
 	d.mu.Lock()
 	d.arrived++
-	if d.arrived == d.width {
+	if d.arrived == d.attempts {
 		close(d.ready)
 	}
 	d.mu.Unlock()
+	// Return transport failures immediately so the pool can retry while
+	// the successful responses wait for the last attempt to finish.
+	if response.Answer.Kind == rpc.AnswerUnassessed {
+		return response
+	}
 	select {
 	case <-d.ready:
 	case <-ctx.Done():

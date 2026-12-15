@@ -146,14 +146,14 @@ func TestReferenceServiceStrictEvidence(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			nodes := equivFleet(t, tc.serve...)
+			attempts := len(nodes)
 			if tc.down {
 				nodes[2].Close()
+				// The pool retries a failed read twice. Let both retries finish
+				// before the majority can cancel the failed provider's request.
+				attempts += 2
 			}
-			width := len(nodes)
-			if tc.down {
-				width--
-			}
-			stage := NewReferenceStage(ReferenceStageConfig{Pool: collectedHeadPool(t, nodes, width), Timeout: equivTimeout, Recorder: observe.Nop})
+			stage := NewReferenceStage(ReferenceStageConfig{Pool: collectedHeadPool(t, nodes, attempts), Timeout: equivTimeout, Recorder: observe.Nop})
 			ref, err := NewReferenceService(stage, adjudication.Corroboration{Mode: tc.mode, Floor: tc.floor}).Establish(context.Background(), tc.tag, testReceiveLimits())
 			if !errors.Is(err, tc.err) || ref.Status != tc.status {
 				t.Fatalf("status/error = %s / %v, want %s / %v", ref.Status, err, tc.status, tc.err)

@@ -646,6 +646,35 @@ func TestLogsOversizeAndContentBudgetFailuresKeepAudit(t *testing.T) {
 	}
 }
 
+func TestLogsSupplierKeepsBudgetFailureAcrossEpochChange(t *testing.T) {
+	block := makeLogsBlock(t, nil, 100, 1, 1)
+	source, _ := newHeadSource("a")
+	epochs, err := NewEpochGate([]string{source.ID()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	epoch, err := epochs.Open(source.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &LogsSubscription{policy: testLogsPolicy(), contentSubscription: &contentSubscription[LogsEvent]{
+		head: &HeadSubscription{epochs: epochs}, budget: NewMemoryBudget(0), life: t.Context(),
+	}}
+	s.hooks.FetchGate = func(context.Context) (func(), error) {
+		epochs.Retire(epoch)
+		return nil, rpc.ErrMemoryBudget
+	}
+	head, hold, err := s.decodeHeader(contentHeaderFixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := s.fetchSupplier(t.Context(), &headLookupSource{source, logsFixtureLookup(t, block)}, head, ObjectSupplier{Epoch: epoch})
+	hold.drop()
+	if !errors.Is(result.err, rpc.ErrMemoryBudget) || result.reason != ContentRequestFailure || s.budget.Used() != 0 {
+		t.Fatalf("lost budget refusal: err=%v reason=%v retained=%d", result.err, result.reason, s.budget.Used())
+	}
+}
+
 func TestLogsLateCompletionAuditAppearsInFollowingDelta(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		base := makeLogsBlock(t, nil, 100, 1, 1)

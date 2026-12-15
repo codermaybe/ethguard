@@ -20,16 +20,10 @@ func checkedPolicyObservation(id, raw string) rpc.Observation {
 
 func TestCheckedStrictUsesCanonicalKeyAndStandaloneKernel(t *testing.T) {
 	processed := 0
-	policy := NewStrictEngine(func(json.RawMessage) (string, error) {
-		t.Fatal("checked standalone resolution called the raw normalizer")
-		return "", nil
-	}, WithCanonicalValue(func(json.RawMessage) (json.RawMessage, error) {
-		t.Fatal("checked standalone resolution called the raw encoder")
-		return nil, nil
-	}), WithCheckedProcessing(func(view jsonsafe.Value) (ProcessedValue, error) {
+	policy := NewCheckedStrictEngine(func(view jsonsafe.Value) (ProcessedValue, error) {
 		processed++
 		return ProcessedValue{Key: "1", Canonical: bytes.Clone(view.Raw())}, nil
-	})).(strictFunc)
+	}, RuleCompareQuantity)
 	items := []rpc.Observation{checkedPolicyObservation("a", `"0x1"`), checkedPolicyObservation("b", `"0x2"`)}
 	out, err := ResolveObservations(context.Background(), policy, nil, false, rpc.Request{}, items)
 	if !errors.Is(err, rpc.ErrConflict) || out.Decision.Status != rpc.Unknown || len(out.Decision.Adjudication.Candidates) != 2 || processed != 2 {
@@ -37,16 +31,26 @@ func TestCheckedStrictUsesCanonicalKeyAndStandaloneKernel(t *testing.T) {
 	}
 }
 
+func TestCheckedStrictRequiresCanonicalDelivery(t *testing.T) {
+	engine := NewCheckedStrictEngine(func(jsonsafe.Value) (ProcessedValue, error) {
+		return ProcessedValue{Key: "1"}, nil
+	}, RuleCompareQuantity)
+	out, err := ResolveObservations(t.Context(), engine, nil, false, rpc.Request{}, []rpc.Observation{checkedPolicyObservation("a", `"0x1"`)})
+	if !errors.Is(err, rpc.ErrInvalidCanonicalResult) || out.Decision.Status != rpc.Unknown || out.Decision.Value != nil || out.Decision.Adjudication.Reason != rpc.ReasonInternalFailure {
+		t.Fatalf("missing canonical bytes delivered a representative: %+v, %v", out.Decision, err)
+	}
+}
+
 func TestCheckedMedianKeepsDecimalOrderingAndSavedFacts(t *testing.T) {
 	processed := 0
-	policy := NewMedianEngine(nil, WithMedianCheckedProcessing(func(view jsonsafe.Value) (ProcessedValue, error) {
+	policy := NewCheckedMedianEngine(func(view jsonsafe.Value) (ProcessedValue, error) {
 		processed++
 		key := "32"
 		if string(view.Raw()) == `"0x1"` {
 			key = "1"
 		}
 		return ProcessedValue{Key: key, Canonical: bytes.Clone(view.Raw())}, nil
-	})).(medianFunc)
+	})
 	items := processSlots([]rpc.Observation{checkedPolicyObservation("a", `"0x20"`), checkedPolicyObservation("b", `"0x1"`)}, policy)
 	for range 2 {
 		decision, err := policy.Evaluate(&Corroboration{}, items)
@@ -54,7 +58,7 @@ func TestCheckedMedianKeepsDecimalOrderingAndSavedFacts(t *testing.T) {
 			t.Fatalf("saved median evaluation constructed delivery or failed: %+v, %v", decision, err)
 		}
 	}
-	out, err := policy.Resolve(&Corroboration{}, false, items)
+	out, err := Resolve(policy, &Corroboration{}, false, items)
 	if err != nil || string(out.Decision.Value) != `"0x1"` || out.Decision.Support[0].ID != "b" || processed != 2 {
 		t.Fatalf("median lost numeric ordering or replayed processing: %+v, %v; processed=%d", out.Decision, err, processed)
 	}
@@ -66,7 +70,7 @@ func TestCheckedMissingInputsAreInternalFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, policy := range []ReadEngine{NewStrictEngine(nil), NewMedianEngine(nil), NewLocalEngine(nil)} {
+	for _, policy := range []ReadEngine{NewCheckedStrictEngine(nil, ""), NewCheckedMedianEngine(nil), NewCheckedLocalEngine(nil, "")} {
 		for _, candidate := range []jsonsafe.Value{jsonsafe.Value{}, view} {
 			out := policy.Process(context.Background(), rpc.Request{}, item, candidate, nil)
 			if callSlotValue(out) != nil || out.Source.Answer.Interpretation.State != rpc.InterpretationInternalFailure || !errors.Is(out.Source.Answer.Interpretation.Cause, rpc.ErrInvalidOutcome) {
@@ -74,7 +78,7 @@ func TestCheckedMissingInputsAreInternalFailures(t *testing.T) {
 			}
 		}
 		missing := []SlotObservation{{Source: SourceFacts(item)}}
-		out, err := policy.Resolve(&Corroboration{}, false, missing)
+		out, err := Resolve(policy, &Corroboration{}, false, missing)
 		if !errors.Is(err, rpc.ErrInvalidCanonicalResult) || out.Decision.Status != rpc.Unknown || out.Decision.Adjudication.Reason != rpc.ReasonInternalFailure {
 			t.Fatalf("missing saved result lost its internal cause: %+v, %v", out, err)
 		}
@@ -83,13 +87,10 @@ func TestCheckedMissingInputsAreInternalFailures(t *testing.T) {
 
 func TestCheckedCallOwnsRevertAndOrderedLocalSelection(t *testing.T) {
 	processed := 0
-	policy := NewCallRevertEngine(func(json.RawMessage) (string, error) {
-		t.Fatal("checked call replayed raw normalization")
-		return "", nil
-	}, WithRPCErrorBodies(), WithCheckedProcessing(func(view jsonsafe.Value) (ProcessedValue, error) {
+	policy := NewCheckedCallEngine(func(view jsonsafe.Value) (ProcessedValue, error) {
 		processed++
 		return ProcessedValue{Key: "reverted|hex:0xaa"}, nil
-	})).(callRevertFunc)
+	})
 	item := checkedPolicyObservation("a", `null`)
 	item.Response.Answer = rpc.ProtocolAnswer(rpctest.RPCErrorWithData(3, "execution reverted", json.RawMessage(`"0xAA"`), true))
 	raw, err := item.Response.Candidate(true)
@@ -147,16 +148,10 @@ func TestCheckedCallOwnsRevertAndOrderedLocalSelection(t *testing.T) {
 
 func TestCheckedCallStandaloneUsesCheckedKernel(t *testing.T) {
 	processed := 0
-	policy := NewCallRevertEngine(func(json.RawMessage) (string, error) {
-		t.Fatal("checked standalone call invoked legacy normalization")
-		return "", nil
-	}, WithCanonicalValue(func(json.RawMessage) (json.RawMessage, error) {
-		t.Fatal("checked standalone call invoked legacy encoding")
-		return nil, nil
-	}), WithCheckedProcessing(func(view jsonsafe.Value) (ProcessedValue, error) {
+	policy := NewCheckedCallEngine(func(view jsonsafe.Value) (ProcessedValue, error) {
 		processed++
 		return ProcessedValue{Key: "ok|0xaa", Canonical: bytes.Clone(view.Raw())}, nil
-	})).(callRevertFunc)
+	})
 	out, err := ResolveObservations(context.Background(), policy, nil, false, rpc.Request{}, []rpc.Observation{checkedPolicyObservation("a", `"0xaa"`)})
 	if err != nil || out.Decision.Status != rpc.Selected || string(out.Decision.Value) != `"0xaa"` || processed != 1 {
 		t.Fatalf("raw entry bypassed or replayed checked processing: %+v, %v; processed=%d", out.Decision, err, processed)
@@ -170,10 +165,10 @@ func TestCheckedCallStandaloneUsesCheckedKernel(t *testing.T) {
 
 func TestCheckedLocalStandaloneStopsBeforeLaterProcessing(t *testing.T) {
 	processed := 0
-	policy := NewLocalEngine(nil, WithLocalCheckedProcessing(func(view jsonsafe.Value) (ProcessedValue, error) {
+	policy := NewCheckedLocalEngine(func(view jsonsafe.Value) (ProcessedValue, error) {
 		processed++
-		return ProcessedValue{Key: "local"}, nil
-	}))
+		return ProcessedValue{Key: "local", Canonical: bytes.Clone(view.Raw())}, nil
+	}, "")
 	items := []rpc.Observation{checkedPolicyObservation("a", `true`), checkedPolicyObservation("b", `{"bad":1,"bad":2}`)}
 	out, err := ResolveObservations(context.Background(), policy, nil, false, rpc.Request{}, items)
 	if err != nil || out.Decision.Status != rpc.Selected || string(out.Decision.Value) != "true" || out.Decision.Adjudication.Basis != 2 || processed != 1 {
@@ -182,7 +177,7 @@ func TestCheckedLocalStandaloneStopsBeforeLaterProcessing(t *testing.T) {
 }
 
 func TestCheckedCallMissingViewAndSavedResultAreInternal(t *testing.T) {
-	policy := NewCallRevertEngine(nil).(callRevertFunc)
+	policy := NewCheckedCallEngine(nil)
 	item := checkedPolicyObservation("a", `true`)
 	saved := policy.Process(context.Background(), rpc.Request{}, item, jsonsafe.Value{}, nil)
 	if callSlotValue(saved) != nil || saved.Source.Answer.Interpretation.State != rpc.InterpretationInternalFailure || !errors.Is(saved.Source.Answer.Interpretation.Cause, rpc.ErrInvalidOutcome) {
@@ -210,9 +205,9 @@ func TestCheckedPoliciesPreserveUnavailableSourceCauses(t *testing.T) {
 		name   string
 		policy ReadEngine
 	}{
-		{"strict", NewStrictEngine(nil, WithCheckedProcessing(process))},
-		{"median", NewMedianEngine(nil, WithMedianCheckedProcessing(process))},
-		{"local", NewLocalEngine(nil, WithLocalCheckedProcessing(process))},
+		{"strict", NewCheckedStrictEngine(process, "")},
+		{"median", NewCheckedMedianEngine(process)},
+		{"local", NewCheckedLocalEngine(process, "")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			policy := tc.policy
@@ -227,7 +222,7 @@ func TestCheckedPoliciesPreserveUnavailableSourceCauses(t *testing.T) {
 				for _, item := range observations {
 					items = append(items, SlotObservation{Source: SourceFacts(item)})
 				}
-				out, err := policy.Resolve(&Corroboration{}, false, items)
+				out, err := Resolve(policy, &Corroboration{}, false, items)
 				if !errors.Is(err, rpc.ErrNoValidResponse) || errors.Is(err, rpc.ErrInvalidCanonicalResult) || out.Decision.Status != rpc.Unknown || out.Decision.Value != nil || out.Decision.Adjudication.Reason != rpc.ReasonNoCandidate {
 					t.Fatalf("mixed=%v: unavailable source became internal failure: %+v, %v", mixed, out.Decision, err)
 				}
@@ -248,7 +243,7 @@ func TestCheckedPoliciesPreserveUnavailableSourceCauses(t *testing.T) {
 					}
 					items = append(items, policy.Process(context.Background(), rpc.Request{}, item, view, nil))
 				}
-				out, err = policy.Resolve(&Corroboration{}, false, items)
+				out, err = Resolve(policy, &Corroboration{}, false, items)
 				if err != nil || string(out.Decision.Value) != `"0x1"` || out.Decision.Adjudication.Reason != rpc.ReasonAccepted {
 					t.Fatalf("mixed=%v: unavailable sources hid usable candidates: %+v, %v", mixed, out.Decision, err)
 				}
@@ -263,10 +258,16 @@ func TestCheckedPoliciesPreserveUnavailableSourceCauses(t *testing.T) {
 func TestCheckedStrictIncludesProtocolOnlyWhenDeclared(t *testing.T) {
 	item := checkedPolicyObservation("protocol", `null`)
 	item.Response.Answer = rpc.ProtocolAnswer(rpctest.RPCErrorWithData(-32000, "provider refusal", nil, false))
-	policy := NewStrictEngine(nil, WithRPCErrorBodies(), WithCheckedProcessing(func(view jsonsafe.Value) (ProcessedValue, error) {
+	process := func(view jsonsafe.Value) (ProcessedValue, error) {
 		return ProcessedValue{Key: "protocol", Canonical: bytes.Clone(view.Raw())}, nil
-	}))
-	out, err := ResolveObservations(context.Background(), policy, nil, false, rpc.Request{}, []rpc.Observation{item})
+	}
+	engine := NewCheckedStrictEngine(process, "")
+	out, err := ResolveObservations(t.Context(), engine, nil, false, rpc.Request{}, []rpc.Observation{item})
+	if engine.AcceptsProtocolError() || !errors.Is(err, rpc.ErrNoValidResponse) || out.Decision.Value != nil {
+		t.Fatalf("default strict engine admitted a protocol error: %+v, %v", out.Decision, err)
+	}
+	policy := strictFunc{checked: process, includeRPCError: true, canonical: true, canonicalKey: true}
+	out, err = ResolveObservations(t.Context(), policy, nil, false, rpc.Request{}, []rpc.Observation{item})
 	if err != nil || out.Decision.Status != rpc.Selected || len(out.Decision.Support) != 1 || !bytes.Contains(out.Decision.Value, []byte(`"message":"provider refusal"`)) {
 		t.Fatalf("declared protocol candidate refused: %+v, %v", out.Decision, err)
 	}

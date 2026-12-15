@@ -24,6 +24,15 @@ func (c *Client) NetworkID(ctx context.Context) (*big.Int, CallResult, error) {
 	return readQuantity(ctx, c, methods.MethodNetVersion)
 }
 
+func (e *execution) readBalance(account ethapi.Address, blockArg any) (*big.Int, CallResult, error) {
+	value, result, err := aggregateScalar(e, methods.MethodGetBalance, ethapi.NewQuantity256, string(account), blockArg)
+	if err != nil {
+		return nil, result, err
+	}
+	decoded, _ := new(big.Int).SetString(string(value)[2:], 16)
+	return decoded, result, nil
+}
+
 // BalanceAt returns the corroborated balance of account at blockNumber; nil
 // means the currently corroborated reference behind "latest".
 func (c *Client) BalanceAt(ctx context.Context, account ethapi.Address, blockNumber *big.Int) (*big.Int, CallResult, error) {
@@ -36,12 +45,7 @@ func (c *Client) BalanceAt(ctx context.Context, account ethapi.Address, blockNum
 		if err != nil {
 			return nil, CallResult{}, err
 		}
-		value, decision, err := aggregateScalar(e, methods.MethodGetBalance, ethapi.NewQuantity256, string(account), blockArg)
-		if err != nil {
-			return nil, CallResult{Decision: &decision}, err
-		}
-		decoded, _ := new(big.Int).SetString(string(*value)[2:], 16)
-		return decoded, CallResult{Decision: &decision}, nil
+		return e.readBalance(account, blockArg)
 	})
 }
 
@@ -58,12 +62,7 @@ func (c *Client) BalanceAtHash(ctx context.Context, account ethapi.Address, bloc
 		if err != nil {
 			return nil, CallResult{}, err
 		}
-		value, decision, err := aggregateScalar(e, methods.MethodGetBalance, ethapi.NewQuantity256, string(account), hashBlockArg(blockHash))
-		if err != nil {
-			return nil, CallResult{Decision: &decision}, err
-		}
-		decoded, _ := new(big.Int).SetString(string(*value)[2:], 16)
-		return decoded, CallResult{Decision: &decision}, nil
+		return e.readBalance(account, hashBlockArg(blockHash))
 	})
 }
 
@@ -75,6 +74,15 @@ func (c *Client) PendingBalanceAt(ctx context.Context, account ethapi.Address) (
 		}
 		return e.readQuantity(methods.MethodGetBalance, string(account), "pending")
 	})
+}
+
+func (e *execution) readNonce(account ethapi.Address, blockArg any) (uint64, CallResult, error) {
+	value, result, err := aggregateScalar(e, methods.MethodGetTransactionCount, ethapi.NewQuantity64, string(account), blockArg)
+	if err != nil {
+		return 0, result, err
+	}
+	decoded, _ := strconv.ParseUint(string(value)[2:], 16, 64)
+	return decoded, result, nil
 }
 
 // NonceAt returns the corroborated account nonce of account at blockNumber;
@@ -89,12 +97,7 @@ func (c *Client) NonceAt(ctx context.Context, account ethapi.Address, blockNumbe
 		if err != nil {
 			return 0, CallResult{}, err
 		}
-		nonce, decision, err := aggregateScalar(e, methods.MethodGetTransactionCount, ethapi.NewQuantity64, string(account), blockArg)
-		if err != nil {
-			return 0, CallResult{Decision: &decision}, err
-		}
-		decoded, _ := strconv.ParseUint(string(*nonce)[2:], 16, 64)
-		return decoded, CallResult{Decision: &decision}, nil
+		return e.readNonce(account, blockArg)
 	})
 }
 
@@ -110,12 +113,7 @@ func (c *Client) NonceAtHash(ctx context.Context, account ethapi.Address, blockH
 		if err != nil {
 			return 0, CallResult{}, err
 		}
-		nonce, decision, err := aggregateScalar(e, methods.MethodGetTransactionCount, ethapi.NewQuantity64, string(account), hashBlockArg(blockHash))
-		if err != nil {
-			return 0, CallResult{Decision: &decision}, err
-		}
-		decoded, _ := strconv.ParseUint(string(*nonce)[2:], 16, 64)
-		return decoded, CallResult{Decision: &decision}, nil
+		return e.readNonce(account, hashBlockArg(blockHash))
 	})
 }
 
@@ -125,13 +123,19 @@ func (c *Client) PendingNonceAt(ctx context.Context, account ethapi.Address) (ui
 		if err != nil {
 			return 0, CallResult{}, err
 		}
-		value, decision, err := aggregateScalar(e, methods.MethodGetTransactionCount, ethapi.NewQuantity64, string(account), "pending")
-		if err != nil {
-			return 0, CallResult{Decision: &decision}, err
-		}
-		decoded, _ := strconv.ParseUint(string(*value)[2:], 16, 64)
-		return decoded, CallResult{Decision: &decision}, nil
+		return e.readNonce(account, "pending")
 	})
+}
+
+// Code and storage share the same public byte projection. The method plan
+// enforces the storage word width before this step.
+func (e *execution) readData(method string, params ...any) ([]byte, CallResult, error) {
+	value, result, err := aggregateScalar(e, method, ethapi.NewData, params...)
+	if err != nil {
+		return nil, result, err
+	}
+	decoded, _ := hex.DecodeString(string(value)[2:])
+	return decoded, result, nil
 }
 
 // StorageAt returns the corroborated value of key in account's storage at
@@ -146,12 +150,7 @@ func (c *Client) StorageAt(ctx context.Context, account ethapi.Address, key etha
 		if err != nil {
 			return nil, CallResult{}, err
 		}
-		value, decision, err := aggregateScalar(e, methods.MethodGetStorageAt, ethapi.NewData, string(account), string(key), blockArg)
-		if err != nil {
-			return nil, CallResult{Decision: &decision}, err
-		}
-		decoded, _ := hex.DecodeString(string(*value)[2:])
-		return decoded, CallResult{Decision: &decision}, nil
+		return e.readData(methods.MethodGetStorageAt, string(account), string(key), blockArg)
 	})
 }
 
@@ -168,12 +167,7 @@ func (c *Client) StorageAtHash(ctx context.Context, account ethapi.Address, key 
 		if err != nil {
 			return nil, CallResult{}, err
 		}
-		value, decision, err := aggregateScalar(e, methods.MethodGetStorageAt, ethapi.NewData, string(account), string(key), hashBlockArg(blockHash))
-		if err != nil {
-			return nil, CallResult{Decision: &decision}, err
-		}
-		decoded, _ := hex.DecodeString(string(*value)[2:])
-		return decoded, CallResult{Decision: &decision}, nil
+		return e.readData(methods.MethodGetStorageAt, string(account), string(key), hashBlockArg(blockHash))
 	})
 }
 
@@ -183,12 +177,7 @@ func (c *Client) PendingStorageAt(ctx context.Context, account ethapi.Address, k
 		if err != nil {
 			return nil, CallResult{}, err
 		}
-		value, decision, err := aggregateScalar(e, methods.MethodGetStorageAt, ethapi.NewData, string(account), string(key), "pending")
-		if err != nil {
-			return nil, CallResult{Decision: &decision}, err
-		}
-		decoded, _ := hex.DecodeString(string(*value)[2:])
-		return decoded, CallResult{Decision: &decision}, nil
+		return e.readData(methods.MethodGetStorageAt, string(account), string(key), "pending")
 	})
 }
 
@@ -205,12 +194,7 @@ func (c *Client) CodeAt(ctx context.Context, account ethapi.Address, blockNumber
 		if err != nil {
 			return nil, CallResult{}, err
 		}
-		code, decision, err := aggregateScalar(e, methods.MethodGetCode, ethapi.NewData, string(account), blockArg)
-		if err != nil {
-			return nil, CallResult{Decision: &decision}, err
-		}
-		decoded, _ := hex.DecodeString(string(*code)[2:])
-		return decoded, CallResult{Decision: &decision}, nil
+		return e.readData(methods.MethodGetCode, string(account), blockArg)
 	})
 }
 
@@ -226,12 +210,7 @@ func (c *Client) CodeAtHash(ctx context.Context, account ethapi.Address, blockHa
 		if err != nil {
 			return nil, CallResult{}, err
 		}
-		code, decision, err := aggregateScalar(e, methods.MethodGetCode, ethapi.NewData, string(account), hashBlockArg(blockHash))
-		if err != nil {
-			return nil, CallResult{Decision: &decision}, err
-		}
-		decoded, _ := hex.DecodeString(string(*code)[2:])
-		return decoded, CallResult{Decision: &decision}, nil
+		return e.readData(methods.MethodGetCode, string(account), hashBlockArg(blockHash))
 	})
 }
 
@@ -241,12 +220,7 @@ func (c *Client) PendingCodeAt(ctx context.Context, account ethapi.Address) ([]b
 		if err != nil {
 			return nil, CallResult{}, err
 		}
-		value, decision, err := aggregateScalar(e, methods.MethodGetCode, ethapi.NewData, string(account), "pending")
-		if err != nil {
-			return nil, CallResult{Decision: &decision}, err
-		}
-		decoded, _ := hex.DecodeString(string(*value)[2:])
-		return decoded, CallResult{Decision: &decision}, nil
+		return e.readData(methods.MethodGetCode, string(account), "pending")
 	})
 }
 
@@ -277,7 +251,7 @@ func (c *Client) SyncProgress(ctx context.Context) (*ethapi.SyncProgress, CallRe
 		if err != nil {
 			return nil, CallResult{Decision: &decision}, err
 		}
-		progress, projectErr := values.DecodeSyncProgress(decision.Value)
+		progress, projectErr := values.DecodeSyncProgressAdmitted(decision.Value)
 		return progress, CallResult{Decision: &decision}, projectErr
 	})
 }

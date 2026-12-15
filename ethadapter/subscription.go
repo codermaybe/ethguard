@@ -187,7 +187,7 @@ func startChannel[E, T any](c *Client, ctx context.Context, method string, ch ch
 	}
 	basis := native.Basis()
 	fixed := uint64(16384+len(basis.DomainID)) + uint64(cap(basis.Members))*16
-	if c.observing() {
+	if c.audit != nil {
 		fixed += uint64(len(basis.Members)) * 16 // Independent audit member backing.
 	}
 	for _, member := range basis.Members {
@@ -210,7 +210,7 @@ func startChannel[E, T any](c *Client, ctx context.Context, method string, ch ch
 		return nil, err
 	}
 	var observationCtx context.Context
-	if c.observing() {
+	if c.audit != nil {
 		// Stream observations outlive setup cancellation while retaining values
 		// from the caller's context. Setup observations keep the original context.
 		observationCtx = context.WithoutCancel(ctx)

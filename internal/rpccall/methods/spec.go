@@ -1,13 +1,9 @@
 package methods
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
 
-	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/rpc"
 )
 
 // PendingMode declares a method's pending handling at one position.
@@ -39,35 +35,9 @@ const (
 // See docs/design/codebase-topology.md.
 type ReferenceSpec = adjudication.ReferenceSpec
 
-// MethodSpec is the data form of one read method's contract: resolver, value
-// domain, reference declaration, pending handling, workload shape, and hooks.
-// Compile turns it into the read plan the runtime installs. Workload is a
-// shared resource declaration, not a method-specific execution escape hatch;
-// method-specific behavior continues to use the existing controlled seams.
-type MethodSpec struct {
-	ProjectReference func(rpc.ReferenceEvidence) (json.RawMessage, error)
-	Method           string
-	Workload         adjudication.WorkloadClass
-	RequestFacts     func(rpc.Request) (adjudication.WorkloadFacts, error)
-	Read             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, rpc.AdmissionCaller) (json.RawMessage, error)
-	Bind             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, jsonsafe.Value, rpc.AdmissionCaller) error
-
-	// Engine owns parsing, evaluation, and resolution. Its rule is the sole
-	// declaration of comparison and delivery semantics.
-	Engine adjudication.ReadEngine
-
-	// Normalize is an optional offline comparison-key diagnostic. Execution
-	// never invokes it or derives an engine from it.
-	Normalize func(json.RawMessage) (string, error)
-
-	Reference ReferenceSpec
-	Pending   PendingSpec
-
-	// Request validation and optional single-slot preparation run before
-	// reference establishment.
-	ValidateRequest func(context.Context, adjudication.RequestView) error
-	PrepareParam    *adjudication.RequestParamPreparation
-}
+// MethodSpec names a read plan at its declaration site. CompilePlan validates
+// it before registration without duplicating its fields or execution hooks.
+type MethodSpec = adjudication.ReadPlan
 
 // SpecFor returns the registered spec for one method name. It is the lookup
 // behind PlanFor and the coverage gates.

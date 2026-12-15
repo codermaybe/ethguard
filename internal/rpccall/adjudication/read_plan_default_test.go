@@ -60,7 +60,7 @@ func TestReferenceDefaultPositionalBehavior(t *testing.T) {
 			if !ok || need.Kind != rpc.ReferenceLatest {
 				t.Fatalf("requirement = %#v, %v; want latest", need, ok)
 			}
-			pin, err := frozen.PrepareWithReference(plan, planEvidence("latest"), true, planTestBasis())
+			pin, _, err := frozen.PrepareWithReference(plan, planEvidence("latest"), true, planTestBasis())
 			prepared := frozen.Request()
 			want := "0xabc"
 			if shape == ReferenceShapeHeightAt {

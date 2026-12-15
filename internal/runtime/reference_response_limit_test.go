@@ -17,7 +17,7 @@ import (
 )
 
 // The added extension leaves the complete header and its hash valid. Only the
-// local wire ceiling can reject this fixture; zero must keep accepting it.
+// local wire ceiling can reject this fixture.
 func largeReferenceReply(t *testing.T, raw json.RawMessage, limit int64) json.RawMessage {
 	t.Helper()
 	var fields map[string]json.RawMessage
@@ -107,7 +107,7 @@ func TestReferenceResponseLimitPreservesFleetFacts(t *testing.T) {
 			}
 			if cap == largeLimit {
 				if err != nil || ref.Status != rpc.Corroborated || ref.Hash != hash || ref.Height != 100 || len(ref.Support) != 3 || len(ref.SourceFaults) != 0 {
-					t.Fatalf("zero limit changed the existing route: %+v %v", ref, err)
+					t.Fatalf("large limit rejected the reference: %+v %v", ref, err)
 				}
 				for _, member := range members {
 					if h := member.Health(); h.Successes != 1 || h.Failures != 0 {
@@ -139,8 +139,9 @@ func TestReferenceResponseLimitAppliesToParentLookup(t *testing.T) {
 	}
 	limit := int64(len(parent) + 512)
 	large := largeReferenceReply(t, parent, limit)
-	for _, cap := range []int64{0, limit} {
-		t.Run(fmt.Sprint(cap), func(t *testing.T) {
+	largeLimit := int64(len(large) + 512)
+	for _, override := range []int64{0, limit} {
+		t.Run(fmt.Sprint(override), func(t *testing.T) {
 			nodes := equivFleet(t, rpctest.Value(childRaw))
 			nodes[0].Handle("eth_getBlockByHash", func(call rpctest.Call) (any, error) {
 				if len(call.Params) != 2 || string(call.Params[0]) != `"`+parentHash+`"` || string(call.Params[1]) != "false" {
@@ -149,21 +150,29 @@ func TestReferenceResponseLimitAppliesToParentLookup(t *testing.T) {
 				return large, nil
 			})
 			p := equivPool(t, nodes)
-			stage := NewReferenceStage(ReferenceStageConfig{Pool: p, Recorder: observe.Nop, ResponseLimit: cap})
+			stage := NewReferenceStage(ReferenceStageConfig{Pool: p, Recorder: observe.Nop})
 			members := p.VotingMembers()
 			before := members[0].Health()
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			parent, err := stage.strict.lookupParent(ctx, members, child)
+			bounded, err := stage.boundedStage(ctx, read.ReceiveLimits{ResponseLimit: largeLimit, IdentityResponseLimit: 512, ReferenceResponseLimit: override})
+			if err != nil {
+				t.Fatal(err)
+			}
+			parent, faults, err := bounded.strict.lookupParentWithFaults(ctx, members, child)
 			if ctx.Err() != nil {
 				t.Fatal(ctx.Err())
 			}
-			if cap == 0 {
-				if err != nil || parent.Hash != parentHash || parent.Number != 100 {
-					t.Fatalf("zero limit changed ancestor lookup: %+v %v", parent, err)
+			if override == 0 {
+				if err != nil || parent.Hash != parentHash || parent.Number != 100 || len(faults) != 0 {
+					t.Fatalf("ancestor lookup with business limit: %+v %v (faults: %+v)", parent, err, faults)
 				}
-			} else if !errors.Is(err, rpc.ErrMemoryBudget) || errors.Is(err, rpc.ErrMalformedResponse) || parent.Hash != "" {
-				t.Fatalf("ancestor reply bypassed the local limit: %+v %v", parent, err)
+			} else {
+				assertReferenceBodyLimit(t, err, override)
+				if errors.Is(err, rpc.ErrMalformedResponse) || parent.Hash != "" || len(faults) != 1 || faults[0].Source != members[0].Ref() {
+					t.Fatalf("ancestor reply lost its local limit or supplier: %+v %v (faults: %+v)", parent, err, faults)
+				}
+				assertReferenceBodyLimit(t, faults[0].Err, override)
 			}
 			assertReferenceCallCount(t, nodes[0], "eth_getBlockByHash", 1)
 			// Dependency calls do not independently count successes/failures.
@@ -198,7 +207,7 @@ func TestReferenceResponseLimitKeepsEstablishedRangeEndpoint(t *testing.T) {
 		})
 	}
 	p := equivPool(t, nodes)
-	stage := NewReferenceStage(ReferenceStageConfig{Pool: p, Recorder: observe.Nop, Timeout: equivTimeout, ResponseLimit: limit})
+	stage := NewReferenceStage(ReferenceStageConfig{Pool: p, Recorder: observe.Nop, Timeout: equivTimeout})
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	rule := adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 3}
@@ -245,14 +254,23 @@ func TestReferenceParentLocalLimitsDoNotStartAnotherWave(t *testing.T) {
 		node.ReturnRaw("eth_getBlockByHash", large)
 	}
 	p := equivPool(t, nodes)
-	stage := NewReferenceStage(ReferenceStageConfig{Pool: p, Recorder: observe.Nop, ResponseLimit: limit})
+	stage := NewReferenceStage(ReferenceStageConfig{Pool: p, Recorder: observe.Nop})
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	got, err := stage.strict.lookupParent(ctx, p.VotingMembers(), child)
-	if !errors.Is(err, rpc.ErrMemoryBudget) || got.Hash != "" || ctx.Err() != nil {
+	bounded, err := stage.boundedStage(ctx, read.ReceiveLimits{ResponseLimit: limit, IdentityResponseLimit: 512})
+	if err != nil {
+		t.Fatal(err)
+	}
+	members := p.VotingMembers()
+	got, faults, err := bounded.strict.lookupParentWithFaults(ctx, members, child)
+	if !errors.Is(err, rpc.ErrMemoryBudget) || got.Hash != "" || ctx.Err() != nil || len(faults) != len(members) {
 		t.Fatalf("local parent refusal: %+v %v", got, err)
 	}
-	for i, source := range p.VotingMembers() {
+	for i, source := range members {
+		if faults[i].Source != source.Ref() {
+			t.Fatalf("parent refusal attributed to %v, want %v", faults[i].Source, source.Ref())
+		}
+		assertReferenceBodyLimit(t, faults[i].Err, limit)
 		assertReferenceCallCount(t, nodes[i], "eth_getBlockByHash", 1)
 		if h := source.Health(); h.Successes != 0 || h.Failures != 0 {
 			t.Fatalf("parent local cap changed health: %+v", h)

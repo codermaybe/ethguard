@@ -228,7 +228,7 @@ ReceiptsRoot不覆盖from/to、单笔gasUsed、effectiveGasPrice、contractAddre
 
 ReceiptsSubscriptionPolicy.Head管理路径，MemoryBytes管理内容；MaxResponseBytes与MaxConcurrentRequests必须为正。RequestTimeout限制每个供应任务，RecoveryTimeout覆盖当前块的交易供应和收据裁定，RetryDelay=0关闭重试、MaxRecoveryAttempts=0关闭尝试上限。交易供应与收据裁定各自计attempt，共用该块恢复期限和实际并发槽。达Q可取消剩余任务，任务真正退出才归还槽及头/交易租约；慢少数派不必阻塞已达Q交付，但Close等待其清理。单槽或不设置期限时不承诺及时换源或有限时间返回。
 
-pool.Source.Call保留真实Response，CallContext仅投影，不从raw/error重建交换和回答事实。完整Response、规范候选、resolver临时复制、胜出typed值、队列和审计均计内容预算；无法取得保留预算时显式失败，不让未计费载荷跨任务保留。正常Head交接先预留目的预算，失败审计可继续持有原Head租约，消费或主动关闭后归还；预算不是Go heap/RSS硬上限。
+来源接口的 `Call` 返回真实 `Response`，回执裁决直接保留交换和回答事实。完整Response、规范候选、resolver临时复制、胜出typed值、队列和审计均计内容预算；无法取得保留预算时显式失败，不让未计费载荷跨任务保留。正常Head交接先预留目的预算，失败审计可继续持有原Head租约，消费或主动关闭后归还；预算不是Go heap/RSS硬上限。
 
 每次delta全部成功才原子入队并推进版本。生产失败先排空已提交FIFO，再一次返回ReceiptsTerminalError，包含Cause、最后内容提交位置/版本和剩余Head/ContentAudit；终态冻结时记录未退出任务，慢清理不延迟错误可见。主动Close、Next取消及owner关闭丢弃未消费交付；Close等待实际工作、方法资源清理和独立owner watcher。生产工作结束与交付排空是不同事实，producer结束后owner取消仍能释放未消费材料。
 

@@ -84,7 +84,7 @@ func TestSharedDisconnectCountsAttemptedEmissionsAndRedials(t *testing.T) {
 	if sockets.Load() != 1 || requests.Load() != 2 {
 		t.Fatalf("invocation replay: sockets=%d requests=%d", sockets.Load(), requests.Load())
 	}
-	emissions, err := p.CollectVoting(ctx, "eth_blockNumber", nil, CollectOptions{})
+	emissions, err := p.drainReadStream(ctx, "eth_blockNumber", nil, CollectOptions{})
 	if err != nil || len(emissions) != 1 || string(emissions[0].Response.Answer.Result) != `"0x1"` || sockets.Load() != 2 || requests.Load() != 3 {
 		t.Fatalf("independent redial: emissions=%+v err=%v sockets=%d requests=%d", emissions, err, sockets.Load(), requests.Load())
 	}
@@ -95,13 +95,15 @@ func TestSharedDisconnectCountsAttemptedEmissionsAndRedials(t *testing.T) {
 
 func TestReadLimitDiscardsClosedTransportBeforeNextInvocation(t *testing.T) {
 	for _, chainID := range []uint64{0, 1} {
-		t.Run(fmt.Sprintf("chainID=%d", chainID), func(t *testing.T) {
-			checkReadLimitRedial(t, chainID)
-		})
+		for _, route := range []string{"collect", "stream"} {
+			t.Run(fmt.Sprintf("chainID=%d/%s", chainID, route), func(t *testing.T) {
+				checkReadLimitRedial(t, chainID, route)
+			})
+		}
 	}
 }
 
-func checkReadLimitRedial(t *testing.T, chainID uint64) {
+func checkReadLimitRedial(t *testing.T, chainID uint64, route string) {
 	t.Helper()
 	var sockets atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -141,13 +143,19 @@ func checkReadLimitRedial(t *testing.T, chainID uint64) {
 	t.Cleanup(p.Close)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	emissions, _ := p.CollectVoting(ctx, "eth_blockNumber", nil, CollectOptions{})
-	if len(emissions) != 1 || !errors.Is(emissions[0].Response.Err(), transport.ErrBodyTooLarge) || !errors.Is(emissions[0].Response.Err(), transport.ErrConnectionClosed) {
-		t.Fatalf("read limit=%+v", emissions)
+	// Collect exposes the first failed exchange. A stream retries the same
+	// read on the replacement connection before emitting its one result.
+	read := p.drainReadStream
+	if route == "collect" {
+		read = p.Collect
+		emissions, _ := read(ctx, "eth_blockNumber", nil, CollectOptions{})
+		if len(emissions) != 1 || !errors.Is(emissions[0].Response.Err(), transport.ErrBodyTooLarge) || !errors.Is(emissions[0].Response.Err(), transport.ErrConnectionClosed) {
+			t.Fatalf("read limit=%+v", emissions)
+		}
 	}
-	emissions, err = p.CollectVoting(ctx, "eth_blockNumber", nil, CollectOptions{})
+	emissions, err := read(ctx, "eth_blockNumber", nil, CollectOptions{})
 	if err != nil || len(emissions) != 1 || string(emissions[0].Response.Answer.Result) != `"0x1"` || sockets.Load() != 2 {
-		t.Fatalf("next invocation reused dead transport: %+v err=%v sockets=%d", emissions, err, sockets.Load())
+		t.Fatalf("read failed to replace dead transport: %+v err=%v sockets=%d", emissions, err, sockets.Load())
 	}
 	if h := p.VotingMembers()[0].Health(); h.Failures != 1 || h.Successes != 1 {
 		t.Fatalf("dead socket caused avoidable extra failure: %+v", h)

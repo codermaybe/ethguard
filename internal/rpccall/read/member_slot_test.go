@@ -82,7 +82,7 @@ func TestMemberSlotBindingBeforeValidationAndExtraction(t *testing.T) {
 
 func TestMemberSlotsDeliverAllWinnerVariantsAndCompactRaw(t *testing.T) {
 	a, state := slotFixture(t)
-	a.admitPhase(state)
+	a.admitBatch(state)
 	if exit := a.resolvePhase(state, time.Now()); exit != nil {
 		t.Fatal(exit.err)
 	}
@@ -116,15 +116,15 @@ func TestMemberSlotsDeliverAllWinnerVariantsAndCompactRaw(t *testing.T) {
 
 func TestMemberSlotsExcludeFinalNormalizationFailuresFromExtensions(t *testing.T) {
 	a, state := slotFixture(t)
-	engine := adjudicationfixture.Strict(func(raw json.RawMessage) (string, error) {
+	engine := adjudicationfixture.Strict(func(raw json.RawMessage) (json.RawMessage, error) {
 		if strings.Contains(string(raw), `"vendor":2`) {
-			return "", rpc.ErrMalformedResponse
+			return nil, rpc.ErrMalformedResponse
 		}
-		return "same", nil
+		return json.RawMessage(`{"core":1}`), nil
 	})
 	state.plan.Engine = engine
 	state.engine = engine
-	a.admitPhase(state)
+	a.admitBatch(state)
 	if state.slots[2].extensions.Source.ID != "" {
 		t.Fatal("rejected slot extracted extensions")
 	}
@@ -154,7 +154,7 @@ func TestMemberSlotsExcludeFinalCoreDissenterFromExtensions(t *testing.T) {
 		return adjudication.NewCanonicalResult(json.RawMessage(core), nil)
 	}, "fixture")
 	state.plan.Engine = state.engine
-	a.admitPhase(state)
+	a.admitBatch(state)
 	if state.slots[2].extensions.Source.ID == "" {
 		t.Fatal("dissenter fixture was not staged")
 	}
@@ -175,7 +175,7 @@ func TestMemberSlotsDeliverSelectedCoreBeforeTypedGuaranteeGate(t *testing.T) {
 			state.slots = state.slots[:1]
 			state.snap.Floor = 1
 			state.invocation = beginInvocation(state.snap, []*pool.Source{state.slots[0].Src}, nil, strict)
-			a.admitPhase(state)
+			a.admitBatch(state)
 			decision, err := state.resolveValue()
 			if strict && !errors.Is(err, rpc.ErrGuaranteeNotMet) || !strict && err != nil {
 				t.Fatalf("unexpected resolution: %+v %v", decision, err)
@@ -194,7 +194,7 @@ func TestForwardedMemberSlotDeliversItsOwnExtensions(t *testing.T) {
 	state.slots = state.slots[:1]
 	state.invocation = beginInvocation(state.snap, []*pool.Source{state.slots[0].Src}, nil, false)
 	state.slots[0].Response = slotResult(`{"startingBlock":"0x0","currentBlock":"0x1","highestBlock":"0x2","vendor":{ "opaque": [1, 1.0] }}`)
-	a.admitPhase(state)
+	a.admitBatch(state)
 	if state.slots[0].extensions.Source.ID == "" || !reflect.ValueOf(state.candidates).IsZero() {
 		t.Fatal("Forwarded did not retain its sample independently of candidate sharing")
 	}
@@ -218,7 +218,7 @@ func TestForwardedUnregisteredMethodHasNoExtensions(t *testing.T) {
 	state.preparedMethod, state.plan.Method = "custom_unregistered", "custom_unregistered"
 	state.slots = state.slots[:1]
 	state.invocation = beginInvocation(state.snap, []*pool.Source{state.slots[0].Src}, nil, false)
-	a.admitPhase(state)
+	a.admitBatch(state)
 	decision, err := state.resolveValue()
 	decision, err = a.projectPhase(state, time.Now(), decision, err)
 	if err != nil || decision.Status != rpc.Forwarded || decision.Extensions != nil || state.slots[0].extensions.Source.ID != "" {
@@ -231,8 +231,8 @@ type extensionInjectingEngine struct {
 	injected *rpc.ExtensionSet
 }
 
-func (r extensionInjectingEngine) Resolve(c *adjudication.Corroboration, pendingLocal bool, observations []adjudication.SlotObservation) (adjudication.Outcome, error) {
-	outcome, err := r.ReadEngine.Resolve(c, pendingLocal, observations)
+func (r extensionInjectingEngine) Judge(c *adjudication.Corroboration, pendingLocal bool, observations []adjudication.SlotObservation) (adjudication.Outcome, error) {
+	outcome, err := r.ReadEngine.Judge(c, pendingLocal, observations)
 	outcome.Decision.Extensions = r.injected
 	return outcome, err
 }
@@ -254,7 +254,7 @@ func TestResolverExtensionsCannotBypassFinalSourceQualification(t *testing.T) {
 			}
 			state.engine = extensionInjectingEngine{ReadEngine: state.engine, injected: injected}
 			state.plan.Engine = state.engine
-			a.admitPhase(state)
+			a.admitBatch(state)
 			if name == "no-sample" {
 				for i := range state.slots {
 					state.slots[i].extensions = adjudication.ExtensionSample{}
@@ -486,7 +486,7 @@ func TestForwardAndPendingKeepCandidateTableEmpty(t *testing.T) {
 			if state.canStop() {
 				t.Fatal("local selection entered corroboration early-stop")
 			}
-			outcome, err := state.resolve()
+			outcome, err := adjudication.Resolve(state.engine, &state.snap, state.pendingLocal, state.slotObservations())
 			decision := outcome.Decision
 			wantStatus := rpc.Forwarded
 			wantRepresentative := state.slots[0].Src.Ref()
@@ -636,7 +636,7 @@ func TestLocalFieldExclusionsRemainUnknownThroughProjection(t *testing.T) {
 					return nil
 				}
 			}
-			a.admitPhase(state)
+			a.admitBatch(state)
 			if slot := state.slots[2]; slot.extensions.Source.ID != "" || slot.Response.Answer.Result != nil || slot.processed != nil {
 				t.Fatalf("refused source retained material: %+v", slot)
 			}

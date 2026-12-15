@@ -165,39 +165,12 @@ func validateLogsPolicy(p LogsSubscriptionPolicy) error {
 func (s *LogsSubscription) run() {
 	defer func() { s.joinWork(); s.filter = logsFilter{}; close(s.done) }()
 	for {
-		e, hold, err := s.head.queue.NextWithBudget(s.life, s.headTransferBudget())
-		if err != nil {
-			if s.life.Err() != nil && !memoryFailure(err) {
-				if hold != nil {
-					hold()
-				}
-				s.abort()
-				return
-			}
-			var audit AuditRange
-			var terminal *TerminalError
-			if errors.As(err, &terminal) {
-				audit = terminal.Audit
-			}
-			var transfer *TransferError
-			if errors.As(err, &transfer) {
-				audit = transfer.Audit
-			}
-			s.finish(err, audit, nil, []func(){hold})
-			return
-		}
-		releases := []func(){hold}
-		if e.Delta == nil {
-			s.finish(fmt.Errorf("ethguard: missing logs Head delta"), e.Audit, nil, releases)
+		e, releases, ok := s.nextHeadDelta("logs", uint64(unsafe.Sizeof(LogsDelivery{})))
+		if !ok {
 			return
 		}
 		d := e.Delta
-		deltaHold, reserveErr := s.reserveContent(s.life, s.life, uint64(len(d.Appended))*uint64(unsafe.Sizeof(LogsDelivery{}))+256)
-		if reserveErr != nil {
-			s.finish(reserveErr, e.Audit, nil, releases)
-			return
-		}
-		releases = append(releases, deltaHold)
+		var err error
 		out := LogsEvent{Path: LogsPathDelta{BaseVersion: d.BaseVersion, NewVersion: d.NewVersion, CommonAncestor: d.CommonAncestor, Retracted: d.Retracted, PreBirthProof: d.PreBirthProof, Reason: d.Reason, Appended: make([]LogsDelivery, 0, len(d.Appended))}, Evaluation: e.Evaluation, Audit: e.Audit}
 		for _, entry := range d.Appended {
 			value, ok := entry.HeaderValue.(*ethapi.Header)

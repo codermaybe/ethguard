@@ -61,11 +61,11 @@ func TestCompilePlanCanonicalContractHasIndependentNormalize(t *testing.T) {
 	if slot.Value == nil {
 		t.Fatalf("processing failed: %+v", slot.Source)
 	}
-	outcome, err := plan.Engine.Resolve(&adjudication.Corroboration{Floor: 1}, false, []adjudication.SlotObservation{slot})
+	outcome, err := adjudication.Resolve(plan.Engine, &adjudication.Corroboration{Floor: 1}, false, []adjudication.SlotObservation{slot})
 	if err != nil || string(outcome.Decision.Value) != string(raw) || calls != 1 {
 		t.Fatalf("canonical resolution = %+v, %v; calls=%d", outcome, err, calls)
 	}
-	pending, err := plan.Engine.Resolve(&adjudication.Corroboration{}, true, []adjudication.SlotObservation{slot})
+	pending, err := adjudication.Resolve(plan.Engine, &adjudication.Corroboration{}, true, []adjudication.SlotObservation{slot})
 	if err != nil || pending.Decision.Status != rpc.Selected || plan.Pending != spec.Pending || calls != 1 || normalizeCalls != 1 {
 		t.Fatalf("pending lost its declaration or repeated processing: %+v, %v; process=%d normalize=%d", pending, err, calls, normalizeCalls)
 	}

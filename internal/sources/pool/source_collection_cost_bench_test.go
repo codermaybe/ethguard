@@ -24,23 +24,20 @@ import (
 const benchResultPayload = `{"jsonrpc":"2.0","id":1,"result":"0x1"}`
 
 // benchFleetTransport answers one fixed result and counts the wire requests
-// that actually crossed the transport seam. A non-nil hold point blocks each
-// call until the channel is closed or the call's context fires, which lets a
-// benchmark park requests deterministically.
+// that actually crossed the transport seam. The cancellation benchmark stops
+// the round while the first request still owns its concurrency slot.
 type benchFleetTransport struct {
 	requests atomic.Int64
-	hold     atomic.Value // chan struct{} when set
+	cancel   context.CancelFunc
 	result   json.RawMessage
 }
 
 func (t *benchFleetTransport) Call(ctx context.Context, _ string, _ ...any) rpc.Response {
 	t.requests.Add(1)
-	if hold, ok := t.hold.Load().(chan struct{}); ok {
-		select {
-		case <-hold:
-		case <-ctx.Done():
-			return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: ctx.Err()}}
-		}
+	if t.cancel != nil {
+		t.cancel()
+		<-ctx.Done()
+		return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: ctx.Err()}}
 	}
 	return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: append(json.RawMessage(nil), t.result...)}}
 }
@@ -100,266 +97,133 @@ func newBenchFleet(tb testing.TB, n int) *benchFleet {
 func (f *benchFleet) warmPace(b *testing.B, rounds int) {
 	b.Helper()
 	for range rounds {
-		if _, err := f.p.CollectVoting(context.Background(), "eth_blockNumber", nil, CollectOptions{Timeout: 5 * time.Second}); err != nil {
+		if _, err := f.p.drainReadStream(context.Background(), "eth_blockNumber", nil, CollectOptions{Timeout: 5 * time.Second}); err != nil {
 			b.Fatal(err)
 		}
 	}
 }
 
-// assertSlotFacts pins the slot/attempted/health contract of one collection
-// outside the timed loop, so a benchmark that silently stopped exercising the
-// intended path fails instead of reporting a misleading baseline.
-func assertVotingSlots(b *testing.B, f *benchFleet, emissions []Emission, err error, wantAttempted int) {
+// Measure the stream and its drain. Verify membership, health and wire counts
+// outside the timed loop. The first gated members should never reach the wire.
+func (f *benchFleet) benchmarkStream(b *testing.B, gated int, reason error) {
 	b.Helper()
-	if err != nil {
-		b.Fatalf("collection verdict: %v", err)
+	if gated < len(f.members) {
+		f.warmPace(b, 40)
 	}
-	if len(emissions) != len(f.members) {
-		b.Fatalf("slot count = %d, want %d", len(emissions), len(f.members))
+	before := make([]uint64, len(f.members))
+	for i, src := range f.members {
+		before[i] = src.Health().Successes
+		f.transports[i].requests.Store(0)
 	}
-	attempted := 0
-	for i, em := range emissions {
-		if em.Src != f.members[i] {
-			b.Fatalf("slot %d carries the wrong member", i)
+	var last []Emission
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		emissions, err := f.p.drainReadStream(b.Context(), "eth_blockNumber", nil, CollectOptions{})
+		if err != nil {
+			b.Fatal(err)
 		}
-		if em.Attempted {
-			attempted++
-		}
+		last = emissions
 	}
-	if attempted != wantAttempted {
-		b.Fatalf("attempted = %d, want %d", attempted, wantAttempted)
+	b.StopTimer()
+	if len(last) != len(f.members) {
+		b.Fatalf("slot count = %d, want %d", len(last), len(f.members))
+	}
+	var wire int64
+	var successes uint64
+	for i, src := range f.members {
+		em := emissionForSource(b, last, src)
+		calls := f.transports[i].requests.Load()
+		h := src.Health()
+		if i < gated {
+			if em.Attempted || !errors.Is(em.Response.Err(), reason) || calls != 0 || h.Failures != 0 || h.Successes != before[i] {
+				b.Fatalf("gated member %d = %+v, requests=%d health=%+v", i, em, calls, h)
+			}
+		} else if !em.Attempted || em.Response.Err() != nil || calls != int64(b.N) || h.Successes-before[i] != uint64(b.N) {
+			b.Fatalf("live member %d = %+v, requests=%d health=%+v", i, em, calls, h)
+		}
+		wire += calls
+		successes += h.Successes - before[i]
+	}
+	b.ReportMetric(float64(wire)/float64(b.N), "wire-req/op")
+	if wire != 0 {
+		b.ReportMetric(float64(successes)/float64(wire), "health-successes/req")
 	}
 }
 
-// BenchmarkCollectVotingHealthyBasis is the steady-state cost of the voting
-// fan-out at 1, 3, and 5 members: every slot is attempted, every emission is
-// answered, and health accounting completes once per attempt. ns/op includes
-// the per-source scheduler's steady-state pacing; allocs/op is the pool
-// machinery itself.
-func BenchmarkCollectVotingHealthyBasis(b *testing.B) {
+func BenchmarkReadStreamHealthyBasis(b *testing.B) {
 	for _, members := range []int{1, 3, 5} {
 		b.Run(fmt.Sprintf("members-%d", members), func(b *testing.B) {
-			f := newBenchFleet(b, members)
-			f.warmPace(b, 40)
-			var before []uint64
-			var wireBefore []int64
-			for _, src := range f.members {
-				before = append(before, src.Health().Successes)
-			}
-			for _, tr := range f.transports {
-				wireBefore = append(wireBefore, tr.requests.Load())
-			}
-			b.ReportAllocs()
-			b.ResetTimer()
-			for range b.N {
-				emissions, err := f.p.CollectVoting(context.Background(), "eth_blockNumber", nil, CollectOptions{})
-				if err != nil {
-					b.Fatal(err)
-				}
-				lastEmissions = emissions
-			}
-			b.StopTimer()
-			assertVotingSlots(b, f, lastEmissions, nil, members)
-			wire := int64(0)
-			for i, tr := range f.transports {
-				wire += tr.requests.Load() - wireBefore[i]
-			}
-			successes := f.members[0].Health().Successes - before[0]
-			b.ReportMetric(float64(wire)/float64(b.N), "wire-req/op")
-			b.ReportMetric(float64(successes)/float64(b.N), "health-successes/op")
+			newBenchFleet(b, members).benchmarkStream(b, 0, nil)
 		})
 	}
 }
 
-// lastEmissions keeps one collection's emissions alive past the timed loop so
-// the slot assertions can inspect them without paying the check inside the
-// measurement window.
-var lastEmissions []Emission
-
-// BenchmarkCollectVotingAllGated measures the paused-basis path: every member
-// sits behind an open cooldown circuit, so no request is dispatched, no
-// upstream is contacted, and every slot still reports the structured gate.
-func BenchmarkCollectVotingAllGated(b *testing.B) {
+// Identity quarantine provides a stable gate throughout the benchmark.
+// Cooling members can recover mid-run and are covered by virtual-time tests.
+func BenchmarkReadStreamAllGated(b *testing.B) {
 	f := newBenchFleet(b, 3)
 	for _, src := range f.members {
-		for range eligibleFailureThreshold {
-			src.stats.observeFailure(errors.New("bench: open the circuit"))
-		}
+		src.identityInvalid = true
 	}
-	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
-		emissions, err := f.p.CollectVoting(context.Background(), "eth_blockNumber", nil, CollectOptions{})
-		if !errors.Is(err, ErrNoEligibleSource) {
-			b.Fatalf("all-gated verdict = %v, want ErrNoEligibleSource", err)
-		}
-		lastEmissions = emissions
-	}
-	b.StopTimer()
-	if len(lastEmissions) != 3 {
-		b.Fatalf("slot count = %d, want the full basis", len(lastEmissions))
-	}
-	for i, em := range lastEmissions {
-		if em.Attempted || !errors.Is(em.Response.Err(), ErrSourceGated) || em.Src != f.members[i] {
-			b.Fatalf("slot %d = %+v, want an unattempted gate on its own member", i, em)
-		}
-	}
-	wire := int64(0)
-	for _, tr := range f.transports {
-		wire += tr.requests.Load()
-	}
-	if wire != 0 {
-		b.Fatalf("all-gated basis contacted upstream %d times, want 0", wire)
-	}
-	b.ReportMetric(0, "wire-req/op")
+	f.benchmarkStream(b, len(f.members), ErrChainIDMismatch)
 }
 
-// BenchmarkCollectVotingPartialGate measures the mixed basis the voting path
-// exists for: two members behind cooldown circuits keep their slots while the
-// remaining three are attempted and answered in the same wave.
-func BenchmarkCollectVotingPartialGate(b *testing.B) {
+func BenchmarkReadStreamPartialGate(b *testing.B) {
 	f := newBenchFleet(b, 5)
 	for _, src := range f.members[:2] {
-		for range eligibleFailureThreshold {
-			src.stats.observeFailure(errors.New("bench: open the circuit"))
-		}
+		src.identityInvalid = true
 	}
-	// Warm the attemptable members' pacing without disturbing the circuits.
-	for range 40 {
-		if _, err := f.p.CollectVoting(context.Background(), "eth_blockNumber", nil, CollectOptions{}); err != nil {
-			b.Fatal(err)
-		}
-	}
-	before := f.members[2].Health().Successes
-	wireBefore := int64(0)
-	for _, tr := range f.transports[2:] {
-		wireBefore += tr.requests.Load()
-	}
-	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
-		emissions, err := f.p.CollectVoting(context.Background(), "eth_blockNumber", nil, CollectOptions{})
-		if err != nil {
-			b.Fatal(err)
-		}
-		lastEmissions = emissions
-	}
-	b.StopTimer()
-	assertVotingSlots(b, f, lastEmissions, nil, 3)
-	if lastEmissions[0].Attempted || !errors.Is(lastEmissions[0].Response.Err(), ErrSourceGated) || lastEmissions[1].Attempted || !errors.Is(lastEmissions[1].Response.Err(), ErrSourceGated) {
-		b.Fatalf("gated slots lost their pause: %+v %+v", lastEmissions[0], lastEmissions[1])
-	}
-	wire := int64(0)
-	for _, tr := range f.transports[2:] {
-		wire += tr.requests.Load()
-	}
-	b.ReportMetric(float64(wire-wireBefore)/float64(b.N), "wire-req/op")
-	b.ReportMetric(float64(f.members[2].Health().Successes-before)/float64(b.N), "health-successes/attempted-op")
+	f.benchmarkStream(b, 2, ErrChainIDMismatch)
 }
 
-// BenchmarkCollectVotingCancelledWhileWaiting parks the fleet's transports
-// behind a single concurrency slot and cancels the caller once exactly one
-// request has crossed the wire: the parked member's exchange returns the
-// caller's cancellation, the two slot waiters give up without contacting
-// upstream, and no member records a health failure for the caller's own
-// cancellation.
-func BenchmarkCollectVotingCancelledWhileWaiting(b *testing.B) {
-	f := newBenchFleet(b, 3)
-	// Warm pacing before parking any request: a parked warm-up call would
-	// otherwise hit the fan-out's own deadline.
-	f.warmPace(b, 40)
-	hold := make(chan struct{})
-	for _, tr := range f.transports {
-		tr.hold.Store(hold)
-	}
-	fleetWatermark := func() int64 {
-		total := int64(0)
-		for _, tr := range f.transports {
-			total += tr.requests.Load()
-		}
-		return total
-	}
-	before := fleetWatermark()
-	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
-		watermark := fleetWatermark()
-		ctx, cancel := context.WithCancel(context.Background())
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			emissions, err := f.p.CollectVoting(ctx, "eth_blockNumber", nil, CollectOptions{MaxConcurrent: 1})
-			lastCancelErr, lastCancelEmissions = err, emissions
-		}()
-		// With one slot, the single request that crossed the wire belongs to
-		// the sem holder; every other member is waiting for that slot.
-		for fleetWatermark() == watermark {
-			time.Sleep(time.Microsecond)
-		}
-		cancel()
-		<-done
-	}
-	b.StopTimer()
-	close(hold)
-	if !errors.Is(lastCancelErr, context.Canceled) {
-		b.Fatalf("verdict = %v, want the caller's cancellation", lastCancelErr)
-	}
-	if len(lastCancelEmissions) != 3 {
-		b.Fatalf("slots = %d, want the full basis despite cancellation", len(lastCancelEmissions))
-	}
-	attempted := 0
-	for _, em := range lastCancelEmissions {
-		if em.Attempted {
-			attempted++
-			if !errors.Is(em.Response.Err(), context.Canceled) {
-				b.Fatalf("attempted slot err = %v, want the caller's cancellation", em.Response.Err())
-			}
-		}
-	}
-	if attempted != 1 {
-		b.Fatalf("attempted slots = %d, want exactly the one in-flight member", attempted)
-	}
-	if got := fleetWatermark() - before; got != int64(b.N) {
-		b.Fatalf("cancelled rounds contacted upstream %d times, want exactly %d (one parked exchange per round)", got, b.N)
-	}
-}
-
-var (
-	lastCancelErr       error
-	lastCancelEmissions []Emission
-)
-
-// BenchmarkCollectVotingClosedMember measures the captured-basis slot that
-// failed closed before the wave started: ErrClosed emission, no upstream
-// contact, no health accounting, and the live members still served.
-func BenchmarkCollectVotingClosedMember(b *testing.B) {
+func BenchmarkReadStreamClosedMember(b *testing.B) {
 	f := newBenchFleet(b, 3)
 	f.members[0].close()
+	f.benchmarkStream(b, 1, ErrClosed)
+}
+
+// Cancel at the first transport dispatch while the other members wait for
+// the only concurrency slot. Cancellation must prevent any further dispatch.
+func BenchmarkReadStreamCancelledWhileWaiting(b *testing.B) {
+	f := newBenchFleet(b, 3)
 	f.warmPace(b, 40)
-	wireBefore := int64(0)
-	for _, tr := range f.transports[1:] {
-		wireBefore += tr.requests.Load()
+	var lastEmissions []Emission
+	var before int64
+	for _, tr := range f.transports {
+		before += tr.requests.Load()
 	}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		emissions, err := f.p.CollectVoting(context.Background(), "eth_blockNumber", nil, CollectOptions{})
-		if err != nil {
-			b.Fatal(err)
+		ctx, cancel := context.WithCancel(b.Context())
+		for _, tr := range f.transports {
+			tr.cancel = cancel
+		}
+		emissions, err := f.p.drainReadStream(ctx, "eth_blockNumber", nil, CollectOptions{MaxConcurrent: 1})
+		cancel()
+		if !errors.Is(err, context.Canceled) {
+			b.Fatalf("stream error = %v, want cancellation", err)
 		}
 		lastEmissions = emissions
 	}
 	b.StopTimer()
-	assertVotingSlots(b, f, lastEmissions, nil, 2)
-	if lastEmissions[0].Attempted || !errors.Is(lastEmissions[0].Response.Err(), ErrClosed) {
-		b.Fatalf("closed slot = %+v, want ErrClosed with no attempt", lastEmissions[0])
+	if len(lastEmissions) != len(f.members) {
+		b.Fatalf("slots = %d, want the full basis despite cancellation", len(lastEmissions))
 	}
-	if f.transports[0].requests.Load() != 0 {
-		b.Fatalf("closed member contacted upstream %d times", f.transports[0].requests.Load())
+	attempted := 0
+	var after int64
+	for i, src := range f.members {
+		after += f.transports[i].requests.Load()
+		em := emissionForSource(b, lastEmissions, src)
+		if em.Attempted {
+			attempted++
+		}
+		if !errors.Is(em.Response.Err(), context.Canceled) || src.Health().Failures != 0 {
+			b.Fatalf("unexpected cancellation or penalty: %+v, %+v", em, src.Health())
+		}
 	}
-	wire := int64(0)
-	for _, tr := range f.transports[1:] {
-		wire += tr.requests.Load()
+	if attempted != 1 || after-before != int64(b.N) {
+		b.Fatalf("last round attempted %d, wire requests=%d over %d rounds", attempted, after-before, b.N)
 	}
-	b.ReportMetric(float64(wire-wireBefore)/float64(b.N), "wire-req/op")
 }

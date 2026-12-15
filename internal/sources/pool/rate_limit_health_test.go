@@ -73,6 +73,15 @@ func healthRPCPeer(t *testing.T, websocketMode bool, code int) (string, upstream
 	return server.URL, nativehttp.NewDialer()
 }
 
+func requireHealthRead(t *testing.T, ctx context.Context, p *Pool, src *Source, method string) rpc.Response {
+	t.Helper()
+	emissions, err := p.drainReadStream(ctx, method, nil, CollectOptions{})
+	if err != nil || len(emissions) != 1 || emissions[0].Src != src || !emissions[0].Attempted {
+		t.Fatalf("%s: expected one attempt on %s, got %+v, %v", method, src.ID(), emissions, err)
+	}
+	return emissions[0].Response
+}
+
 func TestRateLimitHealthAcrossTransports(t *testing.T) {
 	for _, websocketMode := range []bool{false, true} {
 		for _, code := range []int{-32005, -32016, 429, -32603} {
@@ -86,10 +95,13 @@ func TestRateLimitHealthAcrossTransports(t *testing.T) {
 				src := p.VotingMembers()[0]
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
-				if _, err := p.CollectVoting(ctx, "eth_ok", nil, CollectOptions{}); err != nil {
-					t.Fatal(err)
+				if answer := requireHealthRead(t, ctx, p, src, "eth_ok"); answer.Err() != nil || string(answer.Answer.Result) != `"0x1"` {
+					t.Fatalf("initial read = %+v", answer)
 				}
 				before := src.Health()
+				if before.Successes != 1 || before.Failures != 0 || before.ConsecutiveFailures != 0 {
+					t.Fatalf("initial health = %+v", before)
+				}
 				emissions, err := p.Broadcast(ctx, "eth_sendRawTransaction", []any{"0x01"})
 				if err != nil {
 					t.Fatalf("protocol answer lost: %v", err)
@@ -110,8 +122,9 @@ func TestRateLimitHealthAcrossTransports(t *testing.T) {
 				} else if after.RateLimited != 1 {
 					t.Fatalf("missing rate-limit count: %+v", after)
 				}
-				if _, err := p.CollectVoting(ctx, "eth_unsupported", nil, CollectOptions{}); err != nil {
-					t.Fatal(err)
+				unsupported := requireHealthRead(t, ctx, p, src, "eth_unsupported")
+				if !errors.As(unsupported.Err(), &protocol) || protocol.ErrorCode() != -32601 {
+					t.Fatalf("expected method not found, got %+v", unsupported)
 				}
 				recovered := src.Health()
 				if recovered.ConsecutiveFailures != 0 || recovered.Successes != before.Successes+1 || recovered.Failures != after.Failures {
@@ -146,12 +159,14 @@ func TestRateLimitCooldownRetainsReadWriteMembership(t *testing.T) {
 			}
 			for _, write := range []bool{false, true} {
 				var emissions []Emission
+				wantErr, wantSourceErr := ErrNoEligibleSource, ErrSourceGated
 				if write {
 					emissions, err = p.Broadcast(ctx, "eth_sendRawTransaction", []any{"0x01"})
 				} else {
-					emissions, err = p.CollectVoting(ctx, "eth_ok", nil, CollectOptions{})
+					wantErr, wantSourceErr = context.DeadlineExceeded, context.DeadlineExceeded
+					emissions, err = p.drainReadStream(ctx, "eth_ok", nil, CollectOptions{Timeout: 20 * time.Millisecond})
 				}
-				if !errors.Is(err, ErrNoEligibleSource) || len(emissions) != 1 || emissions[0].Src != src || emissions[0].Attempted || !errors.Is(emissions[0].Response.Err(), ErrSourceGated) {
+				if !errors.Is(err, wantErr) || len(emissions) != 1 || emissions[0].Src != src || emissions[0].Attempted || !errors.Is(emissions[0].Response.Err(), wantSourceErr) {
 					t.Fatalf("write=%t gated emission=%+v err=%v", write, emissions, err)
 				}
 			}
@@ -165,10 +180,10 @@ func TestRateLimitCooldownRetainsReadWriteMembership(t *testing.T) {
 			src.stats.mu.Lock()
 			src.stats.lastFailure = time.Now().Add(-eligibleFailureCooldown - time.Second)
 			src.stats.mu.Unlock()
-			if _, err := p.CollectVoting(ctx, "eth_ok", nil, CollectOptions{}); err != nil {
-				t.Fatal(err)
+			if answer := requireHealthRead(t, ctx, p, src, "eth_ok"); answer.Err() != nil || string(answer.Answer.Result) != `"0x1"` {
+				t.Fatalf("recovery read = %+v", answer)
 			}
-			if got := src.Health(); got.ConsecutiveFailures != 0 || got.Successes != 1 {
+			if got := src.Health(); got.ConsecutiveFailures != 0 || got.Successes != 1 || got.Failures != before.Failures {
 				t.Fatalf("source did not recover: %+v", got)
 			}
 		})

@@ -40,31 +40,9 @@ func compiledPlan(t *testing.T, method string) adjudication.ReadPlan {
 
 // planResolver uses the exact registered engine. Tests supply invocation
 // snapshots explicitly through ResolveObservations.
-func planResolver(t *testing.T, method string, defaults ...adjudication.Corroboration) adjudication.ReadEngine {
+func planResolver(t *testing.T, method string) adjudication.ReadEngine {
 	t.Helper()
-	engine := compiledPlan(t, method).Engine
-	if len(defaults) == 0 {
-		return engine
-	}
-	return fixtureEngine{ReadEngine: engine, rule: defaults[0]}
-}
-
-type fixtureEngine struct {
-	adjudication.ReadEngine
-	rule adjudication.Corroboration
-}
-
-func (e fixtureEngine) Resolve(snapshot *adjudication.Corroboration, pending bool, slots []adjudication.SlotObservation) (adjudication.Outcome, error) {
-	if snapshot == nil {
-		snapshot = &e.rule
-	}
-	return e.ReadEngine.Resolve(snapshot, pending, slots)
-}
-func (e fixtureEngine) Evaluate(snapshot *adjudication.Corroboration, slots []adjudication.SlotObservation) (rpc.Decision, error) {
-	if snapshot == nil {
-		snapshot = &e.rule
-	}
-	return e.ReadEngine.Evaluate(snapshot, slots)
+	return compiledPlan(t, method).Engine
 }
 
 // processEngineRawForTest runs the registered processing seam and extracts its
@@ -79,7 +57,7 @@ func processEngineRawForTest(ctx context.Context, engine adjudication.ReadEngine
 	if err := adjudication.SourceCause(slot.Source, engine.AcceptsProtocolError()); err != nil {
 		return adjudication.CanonicalResult{}, err
 	}
-	outcome, err := engine.Resolve(&adjudication.Corroboration{Floor: 1}, false, []adjudication.SlotObservation{slot})
+	outcome, err := adjudication.Resolve(engine, &adjudication.Corroboration{Floor: 1}, false, []adjudication.SlotObservation{slot})
 	if err != nil {
 		return adjudication.CanonicalResult{}, err
 	}
@@ -126,13 +104,11 @@ func preparePlanRequest(t *testing.T, plan adjudication.ReadPlan, req rpc.Reques
 	if _, err := frozen.PrepareMethod(context.Background(), plan); err != nil {
 		return rpc.Request{}, "", err
 	}
-	if plan.PendingReject != nil {
-		if err := plan.PendingReject(frozen.Request()); err != nil {
-			return rpc.Request{}, "", err
-		}
+	if err := plan.CheckPending(frozen.Request()); err != nil {
+		return rpc.Request{}, "", err
 	}
 	evidence, ok := establishedEvidence(t, plan, frozen.Request())
-	pin, err := frozen.PrepareWithReference(plan, evidence, ok, planTestBasis())
+	pin, _, err := frozen.PrepareWithReference(plan, evidence, ok, planTestBasis())
 	return frozen.Request(), pin, err
 }
 

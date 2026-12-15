@@ -49,7 +49,7 @@ func TestResourceTerminalLocalDoesNotBlockRepresentative(t *testing.T) {
 	a, state := slotFixture(t)
 	local := &transport.BodyLimitError{Limit: 64, Source: transport.LocalMethodCap}
 	state.slots[0].Response = rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeResponded, HTTPStatus: 200, Cause: local}}
-	a.admitPhase(state)
+	a.admitBatch(state)
 	if !state.canStop() {
 		t.Fatal("terminal local has no material and cannot replace real representative")
 	}

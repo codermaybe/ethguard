@@ -104,8 +104,7 @@ func TestWorkloadLimitsDependenciesShareOneMemberCounter(t *testing.T) {
 	limits.Request.MaxDependencies = 2
 	state := &invocationState{ctx: t.Context(), plan: plan, engine: plan.Engine, snap: snap, invocation: beginInvocation(snap, p.VotingMembers(), nil, false), preparedMethod: "m", reference: &rpc.ReferenceEvidence{}, limits: limits}
 	a := New(p, snap)
-	a.collectPhase(state, p.VotingMembers())
-	a.admitPhase(state)
+	a.observe(state, p.VotingMembers())
 	if exit := a.resolvePhase(state, time.Now()); exit != nil {
 		t.Fatal(exit.err)
 	}
@@ -119,5 +118,22 @@ func TestWorkloadLimitsDependenciesShareOneMemberCounter(t *testing.T) {
 	fresh := &invocationState{ctx: t.Context(), limits: limits, slots: []memberSlot{{Emission: pool.Emission{Src: p2.VotingMembers()[0]}}}}
 	if _, err := New(p2, snap).sameSourceCaller(fresh, 0)(t.Context(), "forbidden", nil); !errors.Is(err, rpc.ErrMemoryBudget) || len(peer2.businessCaps) != 0 {
 		t.Fatalf("zero dependency cap became unlimited: %v", err)
+	}
+}
+
+func TestZeroItemLimitAllowsOnlyNoArguments(t *testing.T) {
+	p, _, dialer := receiveLimitsPool(t, 1)
+	plan := receiveQuantityPlan(t)
+	a := New(p, adjudication.Corroboration{Floor: 1}, WithPlans(map[string]adjudication.ReadPlan{plan.Method: plan}))
+	limits := declaredReadLimits()
+	limits.Request.MaxItems = 0
+	limits.Request.MaxDependencies = 0
+	req := rpc.Request{Method: plan.Method, Params: []any{"0x1"}}
+	if _, err := a.Aggregate(t.Context(), req, limits); !errors.Is(err, rpc.ErrMemoryBudget) || dialer.dials.Load() != 0 {
+		t.Fatalf("parameterized request: %v, dials=%d", err, dialer.dials.Load())
+	}
+	req.Params = nil
+	if d, err := a.Aggregate(t.Context(), req, limits); err != nil || string(d.Value) != `"0x1"` {
+		t.Fatalf("no arguments: %+v, %v", d, err)
 	}
 }

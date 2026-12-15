@@ -10,7 +10,6 @@ import (
 
 	"github.com/codermaybe/ethguard/ethapi"
 	logobject "github.com/codermaybe/ethguard/internal/ethobject/log"
-	syncingobject "github.com/codermaybe/ethguard/internal/ethobject/syncing"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 )
 
@@ -82,11 +81,11 @@ func DecodeLogsAdmitted(raw json.RawMessage) ([]ethapi.Log, error) {
 	return nil, wrapMalformed("decode logs: expected log objects", nil)
 }
 
-// DecodeSyncProgress returns the official generated progress object. A false
+// DecodeSyncProgressAdmitted projects a successful query's canonical value. A false
 // result means the source reports no ongoing sync. Provider-specific counters
 // are delivered separately by the execution evidence channels.
-func DecodeSyncProgress(raw json.RawMessage) (*ethapi.SyncProgress, error) {
-	status, err := syncingobject.Decode(raw)
+func DecodeSyncProgressAdmitted(raw json.RawMessage) (*ethapi.SyncProgress, error) {
+	status, err := ethapi.NewSyncingResult(raw)
 	if err != nil {
 		return nil, wrapMalformed("decode sync progress", err)
 	}

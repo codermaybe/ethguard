@@ -102,7 +102,7 @@ func BenchmarkMemoryBudgetInternedCandidates(b *testing.B) {
 						b.Fatal(err)
 					}
 				}
-				outcome, err := resolver.Resolve(&rule, false, processed)
+				outcome, err := adjudication.Resolve(resolver, &rule, false, processed)
 				if err != nil || outcome.Decision.Status != rpc.Corroborated || len(outcome.Decision.Support) != len(observations) {
 					b.Fatalf("resolution: %v", err)
 				}

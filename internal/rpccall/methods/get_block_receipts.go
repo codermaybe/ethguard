@@ -72,8 +72,8 @@ func validateBlockReceiptsRequest(_ context.Context, req rpc.Request) error {
 	// Installing a validate hook suppresses the auto-installed pending
 	// rejection (CompilePlan only adds it for methods without one), so this
 	// hook owns the pending column's local semantics too: the same standard
-	// spelling check PendingRejectAt would have run.
-	if err := adjudication.PendingRejectAt(0, MethodGetBlockReceipts)(req); err != nil {
+	// spelling check used by the default pending policy.
+	if err := adjudication.RejectPending(req, 0, MethodGetBlockReceipts); err != nil {
 		return err
 	}
 	if len(req.Params) != 1 {

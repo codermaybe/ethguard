@@ -116,7 +116,7 @@ func canonicalObservation(t *testing.T, id, raw, value string) SlotObservation {
 // resolver exposes only processed entries, with no raw execution hooks.
 func TestStrictCanonicalRouteNeverCallsRawHooks(t *testing.T) {
 	resolver := NewCanonicalEngine(nil, RuleCompareMethodSpecific)
-	outcome, err := resolver.Resolve(&Corroboration{Floor: 2}, false, []SlotObservation{
+	outcome, err := Resolve(resolver, &Corroboration{Floor: 2}, false, []SlotObservation{
 		// Different raw spellings, one processed shape: the convergence a
 		// method processor produces is what the route clusters on.
 		canonicalObservation(t, "a", `{"k":"v","n":1}`, `{"k":"v","n":1}`),
@@ -146,11 +146,11 @@ func TestStrictCanonicalRouteRejectsBrokenIdentity(t *testing.T) {
 	resolver := NewCanonicalEngine(nil, RuleCompareMethodSpecific)
 	empty := canonicalObservation(t, "a", `"x"`, `"x"`)
 	empty.Source.Source.ID = ""
-	if _, err := resolver.Resolve(&Corroboration{Floor: 2}, false, []SlotObservation{empty}); !errors.Is(err, rpc.ErrInvalidOutcome) {
+	if _, err := Resolve(resolver, &Corroboration{Floor: 2}, false, []SlotObservation{empty}); !errors.Is(err, rpc.ErrInvalidOutcome) {
 		t.Fatalf("empty identity = %v", err)
 	}
 	dup := []SlotObservation{canonicalObservation(t, "a", `"x"`, `"x"`), canonicalObservation(t, "a", `"x"`, `"x"`)}
-	if _, err := resolver.Resolve(&Corroboration{Floor: 2}, false, dup); !errors.Is(err, rpc.ErrInvalidOutcome) {
+	if _, err := Resolve(resolver, &Corroboration{Floor: 2}, false, dup); !errors.Is(err, rpc.ErrInvalidOutcome) {
 		t.Fatalf("duplicate identity = %v", err)
 	}
 }
@@ -167,7 +167,7 @@ func TestStrictCanonicalRouteKeepsFailedSlots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	outcome, resolveErr := resolver.Resolve(&Corroboration{Floor: 2}, false, []SlotObservation{
+	outcome, resolveErr := Resolve(resolver, &Corroboration{Floor: 2}, false, []SlotObservation{
 		canonicalObservation(t, "a", `"x"`, `"x"`),
 		bound,
 		canonicalObservation(t, "b", `"x"`, `"x"`),
@@ -193,8 +193,7 @@ func TestStrictCanonicalRouteKeepsFailedSlots(t *testing.T) {
 // TestStrictCanonicalRouteEquivalenceWithRawRoute proves the two routes share
 // one kernel: the same answers resolved through the raw hooks and through
 // pre-computed canonical results produce the same decision facts — value,
-// support, provenance, representative, status — for both the corroborated and
-// the legacy (no-snapshot) entries.
+// support, provenance, representative, status — under the same snapshot.
 func TestStrictCanonicalRouteEquivalenceWithRawRoute(t *testing.T) {
 	normalize := func(raw json.RawMessage) (string, error) {
 		var decoded any
@@ -208,7 +207,7 @@ func TestStrictCanonicalRouteEquivalenceWithRawRoute(t *testing.T) {
 		encoded, err := normalize(raw)
 		return json.RawMessage(encoded), err
 	}
-	rawPolicy := NewStrictEngine(normalize, WithCanonicalValue(encoder), WithQuorum(2))
+	rawPolicy := NewStrictEngine(normalize, WithCanonicalValue(encoder))
 	// The canonical contract consumes the processed values only.
 	canonicalPolicy := NewCanonicalEngine(nil, RuleCompareMethodSpecific)
 
@@ -238,7 +237,7 @@ func TestStrictCanonicalRouteEquivalenceWithRawRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	canonicalOutcome, err := canonicalPolicy.Resolve(&corrob, false, cobs)
+	canonicalOutcome, err := Resolve(canonicalPolicy, &corrob, false, cobs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,14 +262,14 @@ func TestStrictCanonicalRouteFloorEnforcement(t *testing.T) {
 		canonicalObservation(t, "a", `"x"`, `"x"`),
 		canonicalObservation(t, "b", `"x"`, `"x"`),
 	}
-	if _, err := resolver.Resolve(&Corroboration{Floor: 3}, false, cobs); !errors.Is(err, rpc.ErrInsufficientSupport) {
+	if _, err := Resolve(resolver, &Corroboration{Floor: 3}, false, cobs); !errors.Is(err, rpc.ErrInsufficientSupport) {
 		t.Fatalf("floor 3 over 2 supporters = %v", err)
 	}
-	agreed, err := resolver.Resolve(&Corroboration{Floor: 2}, false, cobs)
+	agreed, err := Resolve(resolver, &Corroboration{Floor: 2}, false, cobs)
 	if err != nil || agreed.Decision.Status != rpc.Corroborated {
 		t.Fatalf("two agreeing answers = %+v, %v", agreed.Decision, err)
 	}
-	single, err := resolver.Resolve(&Corroboration{Floor: 1}, false, []SlotObservation{canonicalObservation(t, "a", `"x"`, `"x"`)})
+	single, err := Resolve(resolver, &Corroboration{Floor: 1}, false, []SlotObservation{canonicalObservation(t, "a", `"x"`, `"x"`)})
 	if err != nil || single.Decision.Status != rpc.Selected {
 		t.Fatalf("lone answer = %+v, %v", single.Decision, err)
 	}
@@ -297,7 +296,7 @@ func TestStrictCanonicalRouteDissentAndProvenance(t *testing.T) {
 		}
 		return bound
 	}
-	outcome, resolveErr := resolver.Resolve(&Corroboration{Floor: 2}, false, []SlotObservation{
+	outcome, resolveErr := Resolve(resolver, &Corroboration{Floor: 2}, false, []SlotObservation{
 		bind("b", winner),
 		bind("a", loser),
 		bind("c", winner),

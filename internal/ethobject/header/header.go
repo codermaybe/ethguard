@@ -55,28 +55,44 @@ func Projection(raw json.RawMessage) (json.RawMessage, error) {
 	return response.ProjectHeader(view)
 }
 
-// Decode checks the original declared wire hash against the header's own
-// hash. Generated validation runs on the original official spelling before
-// the native protocol projection.
-// A Header has no uncle payload; a historical nonempty uncle root is valid.
+// Prepared holds the products of one header admission. Hash is the computed
+// hash that matched the wire declaration. Callers can retain Value alone.
+type Prepared struct {
+	Value    *ethapi.Header
+	Protocol *protocol.Header
+	Hash     protocol.Hash
+}
+
+// Prepare validates the original official spelling before protocol conversion
+// and checks the declared wire hash against the computed header hash.
+func Prepare(raw json.RawMessage) (Prepared, error) {
+	view, err := jsonsafe.Parse(raw)
+	if err != nil {
+		return Prepared{}, fmt.Errorf("header JSON: %w", err)
+	}
+	return prepareChecked(view)
+}
+
+// Decode returns the verified protocol header. A Header has no uncle payload,
+// so a historical nonempty uncle root is valid.
 func Decode(raw json.RawMessage) (*protocol.Header, error) {
-	_, head, err := prepare(raw)
-	return head, err
+	p, err := Prepare(raw)
+	return p.Protocol, err
 }
 
 // DecodeWithCanonical returns canonical bytes and the protocol Header from
 // the same original-header check. Callers needing both products share the
 // checked generated value rather than independently preparing it twice.
 func DecodeWithCanonical(raw json.RawMessage) (json.RawMessage, *protocol.Header, error) {
-	value, head, err := prepare(raw)
+	p, err := Prepare(raw)
 	if err != nil {
 		return nil, nil, err
 	}
-	canonical, err := codec.MarshalNoEscape(value)
+	canonical, err := codec.MarshalNoEscape(p.Value)
 	if err != nil {
 		return nil, nil, err
 	}
-	return canonical, head, nil
+	return canonical, p.Protocol, nil
 }
 
 // Normalize checks the original commitment and returns the independent
@@ -87,48 +103,50 @@ func Normalize(raw json.RawMessage) (json.RawMessage, error) {
 	return canonical, err
 }
 
-// DecodeValue returns the checked official Header with independent ownership,
-// without encoding bytes that a typed consumer does not need.
-func DecodeValue(raw json.RawMessage) (*ethapi.Header, error) {
-	value, _, err := prepare(raw)
-	return value, err
-}
-
-func prepare(raw json.RawMessage) (*ethapi.Header, *protocol.Header, error) {
-	view, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return nil, nil, fmt.Errorf("header JSON: %w", err)
-	}
-	return prepareChecked(view)
-}
-
 // DecodeValueChecked consumes one complete safety-checked header view.
 func DecodeValueChecked(view jsonsafe.Value) (*ethapi.Header, error) {
-	value, _, err := prepareChecked(view)
-	return value, err
+	p, err := prepareChecked(view)
+	return p.Value, err
 }
 
 // DecodeChecked shares the checked source view with enclosing object owners.
 func DecodeChecked(view jsonsafe.Value) (*protocol.Header, error) {
-	_, head, err := prepareChecked(view)
-	return head, err
+	p, err := prepareChecked(view)
+	return p.Protocol, err
 }
 
-func prepareChecked(view jsonsafe.Value) (*ethapi.Header, *protocol.Header, error) {
+func prepareChecked(view jsonsafe.Value) (Prepared, error) {
 	projected, err := response.ProjectHeader(view)
 	if err != nil {
-		return nil, nil, err
+		return Prepared{}, err
 	}
 	value, err := ethapi.NewHeader(projected)
 	if err != nil {
-		return nil, nil, fmt.Errorf("header: %w", err)
+		return Prepared{}, fmt.Errorf("header: %w", err)
 	}
-	head, err := fromrpc.Header(value)
+	head, hash, err := verify(&value)
 	if err != nil {
-		return nil, nil, fmt.Errorf("header: invalid payload: %w", err)
+		return Prepared{}, err
 	}
-	if protocol.HexToHash(string(value.Hash)) != head.Hash() {
-		return nil, nil, fmt.Errorf("header: wire hash disagrees with computed header hash")
+	return Prepared{Value: &value, Protocol: head, Hash: hash}, nil
+}
+
+// FromAdmitted builds a private protocol header from an immutable Header
+// already checked by the generated schema. Raw responses must go through
+// prepareChecked first, before protocol conversion can pad fixed-width fields.
+func FromAdmitted(value ethapi.Header) (*protocol.Header, error) {
+	head, _, err := verify(&value)
+	return head, err
+}
+
+func verify(value *ethapi.Header) (*protocol.Header, protocol.Hash, error) {
+	head, err := fromrpc.Header(*value)
+	if err != nil {
+		return nil, protocol.Hash{}, fmt.Errorf("header: invalid payload: %w", err)
 	}
-	return &value, head, nil
+	hash := head.Hash()
+	if protocol.HexToHash(string(value.Hash)) != hash {
+		return nil, protocol.Hash{}, fmt.Errorf("header: wire hash disagrees with computed header hash")
+	}
+	return head, hash, nil
 }

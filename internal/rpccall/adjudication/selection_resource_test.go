@@ -1,12 +1,14 @@
 package adjudication
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"math/big"
 	"testing"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
@@ -171,7 +173,7 @@ func TestLocalResourceFirstUsableSelection(t *testing.T) {
 				items := selectionResourceObservations(tc.values...)
 				calls := 0
 				normalize := func(raw json.RawMessage) (string, error) { calls++; return quantity(raw) }
-				policy := NewLocalEngine(normalize)
+				policy := localTestEngine(normalize)
 				var o Outcome
 				var err error
 				if pending {
@@ -194,59 +196,44 @@ func TestLocalResourceFirstUsableSelection(t *testing.T) {
 	}
 }
 
-func TestLocalResourceProcessingAndLegacyEncodeFailure(t *testing.T) {
-	for _, stage := range []string{"normalize", "encode"} {
-		for _, kind := range []string{"local", "internal", "ordinary"} {
-			t.Run(stage+"/"+kind, func(t *testing.T) {
-				cause := error(&transport.BodyLimitError{Limit: 64, Source: transport.LocalMethodCap})
-				switch kind {
-				case "internal":
-					cause = errors.Join(rpc.ErrInvalidOutcome, cause)
-				case "ordinary":
-					cause = errors.New("ordinary failure")
+func TestLocalCheckedProcessingErrors(t *testing.T) {
+	limit := &transport.BodyLimitError{Limit: 64, Source: transport.LocalMethodCap}
+	for _, tc := range []struct {
+		name   string
+		cause  error
+		reason rpc.DecisionReason
+	}{
+		{"local", limit, rpc.ReasonResourceLimit},
+		{"internal", errors.Join(rpc.ErrInvalidOutcome, limit), rpc.ReasonInternalFailure},
+		{"ordinary", errors.New("ordinary failure"), rpc.ReasonAccepted},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			processed := 0
+			policy := NewCheckedLocalEngine(func(view jsonsafe.Value) (ProcessedValue, error) {
+				processed++
+				if processed == 1 {
+					return ProcessedValue{}, tc.cause
 				}
-				processed := 0
-				normalize := func(raw json.RawMessage) (string, error) {
-					processed++
-					key, err := decimal(raw)
-					if stage == "normalize" && key == "large" {
-						return "", cause
-					}
-					return key, err
+				return ProcessedValue{Key: "7", Canonical: bytes.Clone(view.Raw())}, nil
+			}, RuleCompareQuantity)
+			items := selectionResourceObservations("large", "7")
+			out, err := ResolveObservations(t.Context(), policy, nil, false, rpc.Request{}, items)
+			d := out.Decision
+			if d.Adjudication.Reason != tc.reason {
+				t.Fatalf("wrong failure reason: %+v", d)
+			}
+			if tc.reason == rpc.ReasonAccepted {
+				if err != nil || processed != 2 || d.Status != rpc.Selected || string(d.Value) != "\"7\"" || len(d.Support) != 1 || d.Support[0] != items[1].Source {
+					t.Fatalf("ordinary processing error did not skip to next source: %+v %v", d, err)
 				}
-				encode := func(raw json.RawMessage) (json.RawMessage, error) {
-					key, err := decimal(raw)
-					if err != nil {
-						return nil, err
-					}
-					if stage == "encode" && key == "large" {
-						return nil, cause
-					}
-					return raw, nil
-				}
-				o, err := ResolveObservations(context.Background(), NewLocalEngine(normalize, WithLocalCanonical(encode)), nil, false, rpc.Request{}, selectionResourceObservations("large", "7"))
-				if kind == "ordinary" && stage == "normalize" {
-					if err != nil || processed != 2 || string(o.Decision.Value) != `"7"` {
-						t.Fatal("ordinary normalize no longer skips")
-					}
-					return
-				}
-				if !errors.Is(err, cause) || processed != 1 || o.Decision.Value != nil || o.Decision.Status != rpc.Unknown || len(o.Decision.Support) != 0 {
-					t.Fatalf("processing failure changed: %+v %v calls=%d", o, err, processed)
-				}
-				reason := rpc.ReasonResourceLimit
-				if kind == "internal" {
-					reason = rpc.ReasonInternalFailure
-				}
-				if kind == "ordinary" {
-					reason = rpc.ReasonNoCandidate
-				}
-				if o.Decision.Adjudication.Reason != reason {
-					t.Fatalf("wrong failure reason: %+v", o)
-				}
-			})
-		}
+			} else if !errors.Is(err, tc.cause) || processed != 1 || d.Value != nil || d.Status != rpc.Unknown || len(d.Support) != 0 {
+				t.Fatalf("processing failure changed: %+v %v calls=%d", out, err, processed)
+			}
+		})
 	}
+}
+
+func TestPendingRevertPreservesProtocolBody(t *testing.T) {
 	// A pending revert still uses the method's raw single-source surface.
 	protocol := selectionResourceObservations("U")
 	protocol[0].Response = rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.ProtocolAnswer(rpctest.RPCErrorWithData(3, "execution reverted", json.RawMessage(`"0xaa"`), true))}
@@ -263,7 +250,7 @@ func TestSelectionResourceDoesNotPromoteExcludedProtocolCause(t *testing.T) {
 		for _, median := range []bool{false, true} {
 			items := selectionResourceObservations("7", "7")
 			items[0].Response = rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.ProtocolAnswer(resourceProtocolError{wrapped})}
-			resolver := NewLocalEngine(quantity)
+			resolver := localTestEngine(quantity)
 			if median {
 				resolver = NewMedianEngine(decimal)
 			}

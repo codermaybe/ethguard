@@ -165,11 +165,6 @@ func TestLatestReferenceTraceSharesOneInvocation(t *testing.T) {
 	if seen.Basis().Required() != 2 {
 		t.Fatalf("basis required = %d, want the snapshot floor", seen.Basis().Required())
 	}
-	// The establish-time invocation predates WithReference: no reference yet.
-	// The established reference rides the decision (asserted above).
-	if seen.HasReference() {
-		t.Fatal("the pre-establishment invocation already carries a reference")
-	}
 	// The establishment round is the only head read; the business round is
 	// the only balance read. A nested aggregate would multiply the rounds.
 	for i, node := range nodes {
@@ -241,9 +236,8 @@ func TestReferenceFailureKeepsBusinessFanOutAtZero(t *testing.T) {
 	if len(events) != 2 || events[0] != "validate" || events[1] != "establish" {
 		t.Fatalf("pipeline events = %v, want one validate before one establish", events)
 	}
-	if len(invocations) != 1 || invocations[0].HasReference() {
-		// The stage received only the reference-less pre-establishment invocation.
-		t.Fatalf("a failed establishment must not leave a reference on the invocation: %+v", invocations)
+	if len(invocations) != 1 {
+		t.Fatalf("failed establishment ran %d times", len(invocations))
 	}
 	for i, node := range nodes {
 		for _, call := range node.Calls() {

@@ -29,7 +29,6 @@ type Runtime struct {
 	pool           *pool.Pool
 	corroboration  adjudication.Corroboration
 	reference      *ReferenceService
-	plans          map[string]adjudication.ReadPlan
 	aggregator     *read.Aggregator
 	collectTimeout time.Duration
 	limiter        *Limiter
@@ -67,7 +66,6 @@ func Build(in Inputs) (*Runtime, error) {
 	if err := methods.ValidatePlanCoverage(plans); err != nil {
 		return nil, fmt.Errorf("runtime: %w", err)
 	}
-	r.plans = plans
 	r.corroboration = in.Corroboration
 	r.reference = NewReferenceService(stage, in.Corroboration)
 	r.collectTimeout = in.CollectTimeout
@@ -90,8 +88,9 @@ func Build(in Inputs) (*Runtime, error) {
 
 // buildMethodRegistry compiles the registered catalog into execution plans.
 func buildMethodRegistry() (map[string]adjudication.ReadPlan, error) {
-	plans := make(map[string]adjudication.ReadPlan, len(methods.Specs()))
-	for _, spec := range methods.Specs() {
+	specs := methods.Specs()
+	plans := make(map[string]adjudication.ReadPlan, len(specs))
+	for _, spec := range specs {
 		plan, err := methods.CompilePlan(spec)
 		if err != nil {
 			return nil, fmt.Errorf("plan for %s: %w", spec.Method, err)

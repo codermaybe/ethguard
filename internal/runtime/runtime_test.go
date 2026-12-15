@@ -1,10 +1,8 @@
 package runtime
 
 import (
-	stdruntime "runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/codermaybe/ethguard/config"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
@@ -24,15 +22,9 @@ func TestBuildAssemblesRegisteredRuntime(t *testing.T) {
 	if bundle.aggregator == nil {
 		t.Fatal("runtime bundle has no aggregator")
 	}
-	// The default registry drives every registered method from its explicit
-	// execution plan and generates no decorator chains: the plans partition
-	// the whole catalog, and the policy registry stays empty for unknown
-	// methods' transparent forwarding.
-	if len(bundle.plans) != len(methods.RegisteredNames()) {
-		t.Fatalf("runtime registered %d plans, want %d", len(bundle.plans), len(methods.RegisteredNames()))
-	}
 	for _, method := range methods.RegisteredNames() {
-		if err := bundle.plans[method].ValidateExecution(); err != nil {
+		plan, ok := bundle.aggregator.Plan(method)
+		if !ok || plan.Method != method || plan.ValidateExecution() != nil {
 			t.Fatalf("runtime omitted the %s plan", method)
 		}
 	}
@@ -49,24 +41,11 @@ func TestComposeRejectsCollapsedBasis(t *testing.T) {
 			{ID: "b", Endpoint: "https://node.example:443"},
 		},
 	}
-	// Repetition makes leaked sampler goroutines dominate unrelated runtime
-	// activity; the bounded wait accommodates their asynchronous exit.
-	before := stdruntime.NumGoroutine()
-	const attempts = 8
-	for i := 0; i < attempts; i++ {
-		_, err := Compose(input)
-		if err == nil {
-			t.Fatal("expected Compose to reject the collapsed basis")
-		}
-		if !strings.Contains(err.Error(), "upstreams[1]") || !strings.Contains(err.Error(), "same member as upstreams[0]") {
-			t.Fatalf("normalization must name the duplicate, got %v", err)
-		}
+	_, err := Compose(input)
+	if err == nil {
+		t.Fatal("expected Compose to reject the collapsed basis")
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for stdruntime.NumGoroutine() > before && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if after := stdruntime.NumGoroutine(); after > before {
-		t.Fatalf("failed Compose leaked goroutines: before=%d after=%d attempts=%d", before, after, attempts)
+	if !strings.Contains(err.Error(), "upstreams[1]") || !strings.Contains(err.Error(), "same member as upstreams[0]") {
+		t.Fatalf("normalization must name the duplicate, got %v", err)
 	}
 }

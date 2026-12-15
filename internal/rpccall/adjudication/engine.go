@@ -27,8 +27,6 @@ type SlotObservation struct {
 	unprocessed bool
 }
 
-// A nil rule snapshot uses the engine construction default; a non-nil snapshot
-// overrides it, including an explicit zero-floor majority rule.
 // ReadEngine is the single unified parsing, evaluation, and adjudication
 // contract for all read methods (Canonical Strict, Checked Strict/Median/Local,
 // CallRevert, and Forward).
@@ -39,7 +37,8 @@ type ReadEngine interface {
 	MethodRule() MethodRule
 	Process(ctx context.Context, req rpc.Request, obs rpc.Observation, view jsonsafe.Value, call rpc.AdmissionCaller) SlotObservation
 	Evaluate(snapshot *Corroboration, items []SlotObservation) (rpc.Decision, error)
-	Resolve(snapshot *Corroboration, pendingLocal bool, items []SlotObservation) (Outcome, error)
+	// Judge supplies final judgments only. Call Resolve to validate and project them.
+	Judge(snapshot *Corroboration, pendingLocal bool, items []SlotObservation) (Outcome, error)
 }
 
 // SlotInterner is an optional capability for ReadEngine implementations that
@@ -144,12 +143,12 @@ func (e canonicalEngine) Intern(table *CandidateTable, source rpc.SourceSummary,
 }
 
 func (e canonicalEngine) Evaluate(snapshot *Corroboration, items []SlotObservation) (rpc.Decision, error) {
-	c, _ := executionRule(snapshot, nil)
+	c, _ := executionRule(snapshot)
 	return e.evaluateCanonical(c, items)
 }
 
-func (e canonicalEngine) Resolve(snapshot *Corroboration, pendingLocal bool, items []SlotObservation) (Outcome, error) {
-	c, _ := executionRule(snapshot, nil)
+func (e canonicalEngine) Judge(snapshot *Corroboration, pendingLocal bool, items []SlotObservation) (Outcome, error) {
+	c, _ := executionRule(snapshot)
 	if pendingLocal || c.Mode == rpc.CorroborationForwarded {
 		return resolveLocalCanonical(c, pendingLocal, items)
 	}
@@ -157,10 +156,7 @@ func (e canonicalEngine) Resolve(snapshot *Corroboration, pendingLocal bool, ite
 }
 
 func resolveLocalCanonical(c Corroboration, pending bool, cobs []SlotObservation) (Outcome, error) {
-	obs := make([]rpc.SourceSummary, len(cobs))
-	for i, item := range cobs {
-		obs[i] = item.Source
-	}
+	obs := slotSources(cobs)
 	verdicts := initialSourceVerdicts(obs)
 	decision := rpc.Decision{Adjudication: rpc.Adjudication{Basis: len(obs), Required: 1, Reason: rpc.ReasonNoCandidate}}
 	for _, item := range cobs {
@@ -168,11 +164,11 @@ func resolveLocalCanonical(c Corroboration, pending bool, cobs []SlotObservation
 			continue
 		}
 		if err := validateCanonicalSlot(item); err != nil {
-			return completeSourceOutcome(obs, decision, verdicts, err)
+			return judgment(decision, verdicts, err)
 		}
 		if _, internal := sourceLocalRefusal(item.Source); internal != nil {
 			decision.Adjudication.Reason = rpc.ReasonInternalFailure
-			return completeSourceOutcome(obs, decision, verdicts, internal)
+			return judgment(decision, verdicts, internal)
 		}
 	}
 	for i, item := range cobs {
@@ -180,7 +176,7 @@ func resolveLocalCanonical(c Corroboration, pending bool, cobs []SlotObservation
 			unavailableSourceVerdict(&verdicts[i], obs[i])
 			if reason, cause := localRefusal(obs[i]); cause != nil {
 				decision.Adjudication.Reason = reason
-				return completeSourceOutcome(obs, decision, verdicts, cause)
+				return judgment(decision, verdicts, cause)
 			}
 			continue
 		}
@@ -192,9 +188,9 @@ func resolveLocalCanonical(c Corroboration, pending bool, cobs []SlotObservation
 			decision.Representative = obs[i].Source
 		}
 		selectSingleSource(&decision, &verdicts[i], obs[i].Source, status)
-		return completeSourceOutcome(obs, decision, verdicts, nil)
+		return judgment(decision, verdicts, nil)
 	}
-	return completeSourceOutcome(obs, decision, verdicts, noValidResponse("pending canonical", len(obs)))
+	return judgment(decision, verdicts, noValidResponse("pending canonical", len(obs)))
 }
 
 // ForwardEngine returns the single-source forwarding ReadEngine for unknown methods.
@@ -225,11 +221,8 @@ func (forwardEngine) Evaluate(_ *Corroboration, _ []SlotObservation) (rpc.Decisi
 	return rpc.Decision{}, nil
 }
 
-func (forwardEngine) Resolve(_ *Corroboration, _ bool, items []SlotObservation) (Outcome, error) {
-	obs := make([]rpc.SourceSummary, len(items))
-	for i, item := range items {
-		obs[i] = item.Source
-	}
+func (forwardEngine) Judge(_ *Corroboration, _ bool, items []SlotObservation) (Outcome, error) {
+	obs := slotSources(items)
 	verdicts := initialSourceVerdicts(obs)
 	decision := rpc.Decision{Adjudication: rpc.Adjudication{Basis: len(obs), Required: 1, Reason: rpc.ReasonNoCandidate}}
 	for i, item := range items {
@@ -240,16 +233,68 @@ func (forwardEngine) Resolve(_ *Corroboration, _ bool, items []SlotObservation) 
 		fs, ok := item.Value.(forwardSlot)
 		if !ok {
 			decision.Adjudication.Reason = rpc.ReasonInternalFailure
-			return completeSourceOutcome(obs, decision, verdicts, fmt.Errorf("forward: unexpected slot type %T: %w", item.Value, rpc.ErrInvalidOutcome))
+			return judgment(decision, verdicts, fmt.Errorf("forward: unexpected slot type %T: %w", item.Value, rpc.ErrInvalidOutcome))
 		}
 		selectSingleSource(&decision, &verdicts[i], item.Source.Source, rpc.Forwarded)
 		if fs.protocolErr != nil {
-			return completeSourceOutcome(obs, decision, verdicts, fs.protocolErr)
+			return judgment(decision, verdicts, fs.protocolErr)
 		}
 		decision.Value = bytes.Clone(fs.value)
-		return completeSourceOutcome(obs, decision, verdicts, nil)
+		return judgment(decision, verdicts, nil)
 	}
-	return completeSourceOutcome(obs, decision, verdicts, fmt.Errorf("forward: no source responded: %w", rpc.ErrNoValidResponse))
+	return judgment(decision, verdicts, fmt.Errorf("forward: no source responded: %w", rpc.ErrNoValidResponse))
+}
+
+// Resolve is the common completion boundary for built-in and custom engines.
+// Snapshot facts before Judge so an engine cannot rewrite the inputs used to
+// check its own verdicts. Only this boundary derives source and fault views.
+func Resolve(engine ReadEngine, snapshot *Corroboration, pendingLocal bool, items []SlotObservation) (Outcome, error) {
+	return resolve(engine, snapshot, pendingLocal, items, nil)
+}
+
+// Resolve checks live inputs against the invocation's fixed membership. Slot
+// order can differ from member order when the pool forwards a request.
+func (in Invocation) Resolve(engine ReadEngine, pendingLocal bool, items []SlotObservation) (Outcome, error) {
+	return resolve(engine, &in.basis.Corroboration, pendingLocal, items, &in.basis)
+}
+
+func resolve(engine ReadEngine, snapshot *Corroboration, pendingLocal bool, items []SlotObservation, basis *Basis) (Outcome, error) {
+	facts := slotSources(items)
+	rule := snapshot
+	if snapshot != nil {
+		frozen := *snapshot
+		rule = &frozen
+	}
+	outcome, err := engine.Judge(rule, pendingLocal, items)
+	ledger, contractErr := outcome.validate(facts)
+	if contractErr == nil && basis != nil {
+		contractErr = basis.checkMembers(ledger.inputs)
+	}
+	if contractErr != nil {
+		failed := UnassessedSources(facts)
+		failed.Decision.Adjudication.Reason = rpc.ReasonInternalFailure
+		required := outcome.Decision.Adjudication.Required
+		if basis != nil {
+			required = basis.Required()
+		}
+		failed.Decision.Adjudication.Required = max(0, required)
+		failed.Decision.Faults = append(failed.Decision.Faults, contractErr)
+		return failed, errors.Join(contractErr, err)
+	}
+	outcome.projectOwned(facts, ledger.verdicts)
+	return outcome, err
+}
+
+func (b Basis) checkMembers(inputs map[string]rpc.SourceSummary) error {
+	if len(b.Members) != len(inputs) {
+		return invalidOutcome("resolution input differs from frozen membership")
+	}
+	for _, member := range b.Members {
+		if input, ok := inputs[member.ID]; !ok || member != input.Source {
+			return invalidOutcome("resolution input changed a frozen member")
+		}
+	}
+	return nil
 }
 
 // ResolveObservations processes raw observations through engine and resolves
@@ -267,21 +312,19 @@ func ResolveObservations(ctx context.Context, engine ReadEngine, snapshot *Corro
 		slots[i] = processObservation(ctx, req, item, engine)
 		if local {
 			_, cause := localRefusal(slots[i].Source)
-			stopped = slots[i].Value != nil || cause != nil || isLocalEncodingFailure(slots[i].Source.Answer.Interpretation.Cause)
+			stopped = slots[i].Value != nil || cause != nil
 		}
 	}
-	return engine.Resolve(snapshot, pendingLocal, slots)
+	return Resolve(engine, snapshot, pendingLocal, slots)
 }
 
-// executionRule distinguishes standalone defaults from invocation snapshots.
-func executionRule(snapshot, fallback *Corroboration) (Corroboration, bool) {
-	if snapshot != nil {
-		return *snapshot, false
+// A nil snapshot requests standalone resolution. An explicit zero snapshot
+// applies the majority rule with no additional support floor.
+func executionRule(snapshot *Corroboration) (rule Corroboration, standalone bool) {
+	if snapshot == nil {
+		return Corroboration{}, true
 	}
-	if fallback != nil {
-		return *fallback, false
-	}
-	return Corroboration{}, true
+	return *snapshot, false
 }
 
 // processObservation performs the same complete-document validation as live reads.

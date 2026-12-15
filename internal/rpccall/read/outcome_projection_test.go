@@ -20,15 +20,6 @@ import (
 // contract through a decorator without reinterpreting source responses.
 type decoratedOutcomePolicy struct{ adjudication.ReadEngine }
 
-// quantityStrict is a plain strict policy over hex-quantity strings.
-func quantityStrict(opts ...adjudicationfixture.StrictOption) adjudication.ReadEngine {
-	return adjudicationfixture.Strict(func(v json.RawMessage) (string, error) {
-		var s string
-		err := json.Unmarshal(v, &s)
-		return s, err
-	}, opts...)
-}
-
 // Direct and decorated resolvers preserve the same public evidence and
 // per-source events across support, dissent and method-domain exclusion.
 func TestDecoratedMandatoryOutcomeParity(t *testing.T) {
@@ -59,7 +50,7 @@ func TestDecoratedMandatoryOutcomeParity(t *testing.T) {
 				members = append(members, pool.Member{Name: fmt.Sprintf("node-%d", i), URL: nodes[i].URL()})
 			}
 			p := collectedResponsePool(t, 0, "eth_chainId", members, nil)
-			policy := quantityStrict(adjudicationfixture.WithQuorum(2))
+			policy := quantityPlan().Engine
 			if variant.decorated {
 				policy = decoratedOutcomePolicy{ReadEngine: policy}
 			}
@@ -109,7 +100,7 @@ func TestRoundSeparatesDialFailureFromSchedulingAbsence(t *testing.T) {
 		{Src: sources[0], Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Cause: dialErr}}},
 		{Src: sources[1], Response: rpc.Response{Exchange: rpc.Exchange{Cause: pool.ErrSourceGated}}},
 	}
-	outcome := RoundOutcome(emissions)
+	outcome := adjudication.UnassessedOutcome(roundObservations(emissions))
 	if outcome.Verdicts[0].Kind != rpc.VerdictUnusable || outcome.Verdicts[1].Kind != rpc.VerdictAbsent {
 		t.Fatalf("relations: %+v", outcome.Verdicts)
 	}
@@ -126,11 +117,9 @@ func TestRoundSeparatesDialFailureFromSchedulingAbsence(t *testing.T) {
 // is exactly the double semantics the outcome statement exists to remove.
 func TestStatedVerdictsSkipSecondNormalize(t *testing.T) {
 	normalizeCalls := 0
-	policy := adjudicationfixture.Strict(func(v json.RawMessage) (string, error) {
+	policy := adjudicationfixture.Strict(func(v json.RawMessage) (json.RawMessage, error) {
 		normalizeCalls++
-		var s string
-		err := json.Unmarshal(v, &s)
-		return s, err
+		return rpc.EncodeCanonicalJSON(v)
 	})
 	rec := &captureRecorder{}
 	sources := namedSources(t, "a")
@@ -168,12 +157,12 @@ func TestSourceFaultsAssembledOnceFromResolverJudgments(t *testing.T) {
 	sources := namedSources(t, "normalize", "transport", "good")
 	badMethod, network := errors.New("normalize failed"), errors.New("connection interrupted")
 	calls := 0
-	policy := adjudicationfixture.Strict(func(raw json.RawMessage) (string, error) {
+	policy := adjudicationfixture.Strict(func(raw json.RawMessage) (json.RawMessage, error) {
 		calls++
 		if string(raw) == `"bad"` {
-			return "", badMethod
+			return nil, badMethod
 		}
-		return string(raw), nil
+		return rpc.EncodeCanonicalJSON(raw)
 	})
 	emissions := []pool.Emission{
 		{Src: sources[0], Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"bad"`)}}},
@@ -224,7 +213,7 @@ type judgmentOnlyPolicy struct {
 	calls *int
 }
 
-func (p judgmentOnlyPolicy) Resolve(_ *adjudication.Corroboration, _ bool, slots []adjudication.SlotObservation) (adjudication.Outcome, error) {
+func (p judgmentOnlyPolicy) Judge(_ *adjudication.Corroboration, _ bool, slots []adjudication.SlotObservation) (adjudication.Outcome, error) {
 	obs := make([]rpc.SourceSummary, len(slots))
 	for i := range slots {
 		obs[i] = slots[i].Source
@@ -243,6 +232,16 @@ func (p judgmentOnlyPolicy) Resolve(_ *adjudication.Corroboration, _ bool, slots
 	}, nil
 }
 
+func (state *invocationState) verdicts() []adjudication.SourceVerdict {
+	verdicts := make([]adjudication.SourceVerdict, 0, len(state.slots))
+	for _, slot := range state.slots {
+		if slot.judged {
+			verdicts = append(verdicts, adjudication.SourceVerdict{Source: slot.Src.Ref(), Method: slot.sourceFacts().Answer.Interpretation, Kind: slot.relation})
+		}
+	}
+	return verdicts
+}
+
 func TestCustomOutcomeGetsIdempotentSourceProjection(t *testing.T) {
 	sources := namedSources(t, "method", "transport", "good")
 	methodErr, networkErr := errors.New("bad method answer"), errors.New("dial failed")
@@ -256,7 +255,7 @@ func TestCustomOutcomeGetsIdempotentSourceProjection(t *testing.T) {
 	engine := policy
 	state := invocationState{ctx: t.Context(), plan: &adjudication.ReadPlan{Engine: engine}, engine: engine, slots: slotsFromEmissions(emissions),
 		invocation: beginInvocation(adjudication.Corroboration{}, sources, nil, false)}
-	(&Aggregator{}).admitPhase(&state)
+	(&Aggregator{}).admitBatch(&state)
 	decision, err := state.resolveValue()
 	if err != nil || calls != 1 || len(decision.Sources) != 3 || len(decision.Faults) != 2 || len(decision.SourceFaults) != 2 {
 		t.Fatalf("custom outcome not projected: %+v, %v, calls=%d", decision, err, calls)
@@ -271,5 +270,31 @@ func TestCustomOutcomeGetsIdempotentSourceProjection(t *testing.T) {
 		if outcome.Decision.SourceFaults[i].Source.ID != sources[i].ID() || !errors.Is(outcome.Decision.SourceFaults[i].Err, cause) || !errors.Is(outcome.Decision.Faults[i], cause) {
 			t.Fatalf("cause/source lost: %+v", outcome.Decision)
 		}
+	}
+}
+
+// A custom engine may reuse its inputs as scratch. It cannot change the
+// original facts against which the coordinator checks a claimed winner.
+type rewritingEngine struct{ adjudication.ReadEngine }
+
+func (e rewritingEngine) Judge(rule *adjudication.Corroboration, pending bool, items []adjudication.SlotObservation) (adjudication.Outcome, error) {
+	items[0].Source.Source.Name = "changed"
+	rule.Floor = 10
+	return e.ReadEngine.Judge(rule, pending, items)
+}
+
+func TestCustomJudgmentCannotChangeFrozenFacts(t *testing.T) {
+	members := namedSources(t, "original")
+	rule := adjudication.Corroboration{Floor: 1}
+	engine := rewritingEngine{adjudication.ForwardEngine()}
+	state := invocationState{ctx: t.Context(), snap: rule, engine: engine, invocation: beginInvocation(rule, members, nil, false),
+		slots: slotsFromEmissions([]pool.Emission{{Src: members[0], Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`1`)}}}})}
+	(&Aggregator{}).admitSlot(&state, 0)
+	d, err := state.resolveValue()
+	if !errors.Is(err, rpc.ErrInvalidOutcome) || d.Status != rpc.Unknown || d.Value != nil || d.Adjudication.Required != 1 || d.Adjudication.Reason != rpc.ReasonInternalFailure {
+		t.Fatalf("changed membership accepted or threshold lost: %+v, %v", d, err)
+	}
+	if len(d.Sources) != 1 || d.Sources[0].Source != members[0].Ref() || len(d.SourceFaults) != 0 || len(d.Support) != 0 {
+		t.Fatalf("custom engine changed frozen evidence: %+v", d)
 	}
 }

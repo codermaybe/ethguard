@@ -215,7 +215,7 @@ func TestSubscriptionMemoryFixedReportsDoNotGrowWithRows(t *testing.T) {
 		t.Fatal("report grew with event rows")
 	}
 	// Three simultaneous reports: current item, aggregate, and observer copy.
-	fixed := 3*subscriptionGraph(aggregate) + uint64(unsafe.Sizeof(preparedSubscriptionObservation{})) + uint64(unsafe.Sizeof(SubscriptionAudit{}))
+	fixed := 3*subscriptionGraph(aggregate) + uint64(unsafe.Sizeof(AuditEvent{})) + uint64(unsafe.Sizeof(SubscriptionAudit{}))
 	if fixed > 64<<10 {
 		t.Fatalf("fixed observation graph=%d exceeds 64KiB", fixed)
 	}

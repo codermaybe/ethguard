@@ -66,12 +66,6 @@ type ReadPlan struct {
 	Reference ReferenceSpec
 	// Pending declares the pending column the method-rule index records.
 	Pending PendingSpec
-	// PendingReject, when non-nil, is the local rejection the pipeline runs
-	// in the Validate / Prepare phase: a pending spelling at the declared
-	// position fails the read before any establishment or upstream contact.
-	// A method whose own validate hook owns its pending rejection leaves
-	// this nil; the Pending column still records the declared semantics.
-	PendingReject func(rpc.Request) error
 
 	// ValidateRequest checks owned JSON semantics before establishment.
 	ValidateRequest func(context.Context, RequestView) error
@@ -113,19 +107,20 @@ func (p ReadPlan) Corroborating() bool {
 	return p.Engine != nil && p.Engine.Corroborating()
 }
 
-// PendingRejectAt returns the standard local pending rejection for one
-// parameter position, failing the read before reference establishment or
-// an upstream call. Methods that observe pending instead never install it.
-func PendingRejectAt(pos int, method string) func(rpc.Request) error {
-	return func(req rpc.Request) error {
-		if pos < 0 || pos >= len(req.Params) {
-			return nil
-		}
-		if rpc.IsPendingReference(req.Params[pos]) {
-			return fmt.Errorf("rpc: pending is not supported for %s: %w", method, rpc.ErrInvalidRequest)
-		}
+// CheckPending applies the declared refusal after preparation. A method with
+// its own request validator already checked the spelling there.
+func (p ReadPlan) CheckPending(req rpc.Request) error {
+	if p.Pending.Mode != PendingRefuse || p.ValidateRequest != nil {
 		return nil
 	}
+	return RejectPending(req, p.Pending.Pos, p.Method)
+}
+
+func RejectPending(req rpc.Request, pos int, method string) error {
+	if pos >= 0 && pos < len(req.Params) && rpc.IsPendingReference(req.Params[pos]) {
+		return fmt.Errorf("rpc: pending is not supported for %s: %w", method, rpc.ErrInvalidRequest)
+	}
+	return nil
 }
 
 // MethodRule projects the method-rule index row from the plan's declared

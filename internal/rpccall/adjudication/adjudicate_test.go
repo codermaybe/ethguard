@@ -19,8 +19,8 @@ func errObs() rpc.Observation {
 }
 
 func TestCorroborationMajorityAcceptsMinorityDissent(t *testing.T) {
-	p := NewStrictEngine(rpc.CanonicalJSON, WithQuorum(2))
-	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
+	p := NewStrictEngine(rpc.CanonicalJSON)
+	decision, err := ResolveObservations(context.Background(), p, &Corroboration{Floor: 2}, false, rpc.Request{}, []rpc.Observation{
 		corrObs(`1`), corrObs(`1`), corrObs(`1`),
 		corrObs(`2`), corrObs(`2`),
 	})
@@ -33,8 +33,8 @@ func TestCorroborationMajorityAcceptsMinorityDissent(t *testing.T) {
 }
 
 func TestCorroborationUnanimityRejectsDissent(t *testing.T) {
-	p := NewStrictEngine(rpc.CanonicalJSON, WithQuorum(2), WithUnanimity())
-	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
+	p := NewStrictEngine(rpc.CanonicalJSON)
+	decision, err := ResolveObservations(context.Background(), p, &Corroboration{Mode: rpc.CorroborationUnanimity, Floor: 2}, false, rpc.Request{}, []rpc.Observation{
 		corrObs(`1`), corrObs(`1`), corrObs(`1`),
 		corrObs(`2`), corrObs(`2`),
 	})
@@ -49,8 +49,8 @@ func TestCorroborationUnanimityRejectsDissent(t *testing.T) {
 func TestCorroborationFailuresOccupyTheBasis(t *testing.T) {
 	// 2 valid agreeing answers plus 3 failed members: the required support
 	// is Q=3 of the 5-member basis, so a surviving pair cannot corroborate.
-	p := NewStrictEngine(rpc.CanonicalJSON, WithQuorum(2))
-	_, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
+	p := NewStrictEngine(rpc.CanonicalJSON)
+	_, err := ResolveObservations(context.Background(), p, &Corroboration{Floor: 2}, false, rpc.Request{}, []rpc.Observation{
 		corrObs(`1`), corrObs(`1`), errObs(), errObs(), errObs(),
 	})
 	if !errors.Is(err, rpc.ErrInsufficientSupport) {
@@ -58,7 +58,7 @@ func TestCorroborationFailuresOccupyTheBasis(t *testing.T) {
 	}
 	// 3 valid agreeing answers plus 2 failed members corroborate: the denominator
 	// counts failures, and the threshold is met anyway.
-	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
+	decision, err := ResolveObservations(context.Background(), p, &Corroboration{Floor: 2}, false, rpc.Request{}, []rpc.Observation{
 		corrObs(`1`), corrObs(`1`), corrObs(`1`), errObs(), errObs(),
 	})
 	if err != nil || decision.Decision.Status != rpc.Corroborated || len(decision.Decision.Support) != 3 {
@@ -69,8 +69,8 @@ func TestCorroborationFailuresOccupyTheBasis(t *testing.T) {
 func TestCorroborationSingleAdmittedResponseStaysSelected(t *testing.T) {
 	// Where the floor admits a lone response (H=1, one-member basis), it
 	// stays Selected: a corroboration claim needs two supporters (0028).
-	p := NewStrictEngine(rpc.CanonicalJSON, WithQuorum(1))
-	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{corrObs(`1`)})
+	p := NewStrictEngine(rpc.CanonicalJSON)
+	decision, err := ResolveObservations(context.Background(), p, &Corroboration{Floor: 1}, false, rpc.Request{}, []rpc.Observation{corrObs(`1`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,24 +79,35 @@ func TestCorroborationSingleAdmittedResponseStaysSelected(t *testing.T) {
 	}
 	// A multi-member basis with one survivor still refuses: the majority
 	// clause is measured against the whole basis, not the survivors.
-	_, err = ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{corrObs(`1`), errObs(), errObs()})
+	_, err = ResolveObservations(context.Background(), p, &Corroboration{Floor: 1}, false, rpc.Request{}, []rpc.Observation{corrObs(`1`), errObs(), errObs()})
 	if !errors.Is(err, rpc.ErrInsufficientSupport) {
 		t.Fatalf("1-of-3 must refuse, got %v", err)
 	}
 }
 
-func TestResolveCorroboratedOverridesConstruction(t *testing.T) {
-	// A policy constructed without corroboration options keeps the legacy
-	// default through Resolve, but an invocation snapshot re-adjudicates the
-	// same observations under the supplied mode and floor.
-	p := NewStrictEngine(rpc.CanonicalJSON)
-	_, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{corrObs(`1`), corrObs(`1`), corrObs(`2`)})
-	if !errors.Is(err, rpc.ErrConflict) {
-		t.Fatalf("legacy default must conflict on dissent, got %v", err)
-	}
-	corroborated, err := ResolveObservations(context.Background(), p, &Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}, false, rpc.Request{}, []rpc.Observation{corrObs(`1`), corrObs(`1`), corrObs(`2`)})
-	if err != nil || corroborated.Decision.Status != rpc.Corroborated || len(corroborated.Decision.Support) != 2 {
-		t.Fatalf("snapshot must adjudicate by majority, got %+v %v", corroborated, err)
+func TestStrictNilAndZeroSnapshots(t *testing.T) {
+	engine := NewStrictEngine(rpc.CanonicalJSON)
+	items := processSlots([]rpc.Observation{corrObs("1"), corrObs("1"), corrObs("2")}, engine)
+	for _, tc := range []struct {
+		name     string
+		snapshot *Corroboration
+		status   rpc.Status
+		cause    error
+	}{
+		{"standalone", nil, rpc.Unknown, rpc.ErrConflict},
+		{"majority", &Corroboration{}, rpc.Corroborated, nil},
+		{"higher-floor", &Corroboration{Floor: 3}, rpc.Unknown, rpc.ErrConflict},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			evaluated, err := engine.Evaluate(tc.snapshot, items)
+			if !errors.Is(err, tc.cause) || evaluated.Status != tc.status {
+				t.Fatalf("evaluate = %+v, %v", evaluated, err)
+			}
+			out, err := Resolve(engine, tc.snapshot, false, items)
+			if !errors.Is(err, tc.cause) || out.Decision.Status != tc.status || len(out.Decision.Support) != 2 {
+				t.Fatalf("resolve = %+v, %v", out, err)
+			}
+		})
 	}
 }
 
@@ -140,20 +151,17 @@ func TestCorroborationModeString(t *testing.T) {
 // exists to weight. This pins that structurally — an observation carrying
 // arbitrary vendor noise clusters exactly like a clean one.
 func TestAdjudicationIsBlindToVendorNoise(t *testing.T) {
-	p := NewStrictEngine(rpc.CanonicalJSON, WithQuorum(2))
-	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
+	p := NewStrictEngine(rpc.CanonicalJSON)
+	decision, err := ResolveObservations(context.Background(), p, &Corroboration{Floor: 2}, false, rpc.Request{}, []rpc.Observation{
 		corrObs(`{"result":1,"vendorExtra":"x"}`),
 		corrObs(`{"result":1,"vendorExtra":"y"}`),
 	})
-	if err == nil {
-		// Canonical JSON treats differing extra fields as disagreement; the
-		// adjudicator itself never sees the raw payloads either way. The
-		// assertion that matters: clustering is the normalizer's job.
-		_ = decision
+	if !errors.Is(err, rpc.ErrConflict) || len(decision.Decision.Reject) != 1 {
+		t.Fatalf("different canonical keys must conflict, got %+v %v", decision, err)
 	}
 	// The same normalizer output maps to one cluster regardless of payload
 	// spelling: the adjudicator's inputs are canonical keys only.
-	simple, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
+	simple, err := ResolveObservations(context.Background(), p, &Corroboration{Floor: 2}, false, rpc.Request{}, []rpc.Observation{
 		corrObs(`{"a":1}`),
 		corrObs(`{"a": 1}`),
 	})

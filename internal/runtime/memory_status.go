@@ -39,11 +39,6 @@ func (r *Runtime) TrackSubscriptionBytes(delta int64) {
 	r.subBytes.Add(delta)
 }
 
-// MaxRequestBytes returns the maximum allowed request size in bytes.
-func (r *Runtime) MaxRequestBytes() int {
-	return maxRequestBytes
-}
-
 // AdmitSubscription claims one subscription slot from the runtime limiter.
 func (r *Runtime) AdmitSubscription() (func(), error) {
 	return r.limiter.AdmitSubscription()

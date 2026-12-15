@@ -58,24 +58,26 @@ func (a *Aggregator) collectVotingProcessed(state *invocationState, members []*p
 	} else if parent.Err() != nil {
 		state.collectErr = parent.Err()
 	} else {
-		answered := false
-		for _, slot := range state.slots {
-			answered = answered || slot.sourceFacts().Answer.Kind != rpc.AnswerUnassessed
-			answered = answered || adjudication.SourceResourceCause(slot.sourceFacts()) != nil
-			answered = answered || errors.Is(adjudication.SourceCause(slot.sourceFacts(), false), rpc.ErrMalformedResponse) || errors.Is(adjudication.SourceCause(slot.sourceFacts(), false), rpc.ErrAnchorMismatch)
+		state.collectErr = unansweredRoundError(state.slots)
+	}
+}
+
+// unansweredRoundError leaves admission failures to resolution. Only rounds
+// without any answer fall back to a pool error, preferring identity mismatch.
+func unansweredRoundError(slots []memberSlot) error {
+	fallback := pool.ErrAllSourcesDown
+	for _, slot := range slots {
+		source := slot.sourceFacts()
+		if source.Answer.Kind != rpc.AnswerUnassessed || adjudication.SourceResourceCause(source) != nil {
+			return nil
 		}
-		if !answered {
-			state.collectErr = pool.ErrAllSourcesDown
-			for _, slot := range state.slots {
-				if errors.Is(adjudication.SourceCause(slot.sourceFacts(), false), pool.ErrChainIDMismatch) {
-					state.collectErr = pool.ErrChainIDMismatch
-					break
-				}
-			}
+		cause := adjudication.SourceCause(source, false)
+		if errors.Is(cause, rpc.ErrMalformedResponse) || errors.Is(cause, rpc.ErrAnchorMismatch) {
+			return nil
+		}
+		if errors.Is(cause, pool.ErrChainIDMismatch) {
+			fallback = pool.ErrChainIDMismatch
 		}
 	}
-	state.admitted = true
-	if state.sourceCapture != nil && state.collectErr != nil {
-		state.recordEvidence("collect", state.preparedMethod, rpc.SourceRef{}, nil, state.collectErr.Error())
-	}
+	return fallback
 }

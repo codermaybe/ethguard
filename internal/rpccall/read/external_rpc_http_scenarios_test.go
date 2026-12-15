@@ -11,8 +11,7 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
-
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	nativehttp "github.com/codermaybe/ethguard/internal/sources/transport/http"
 	"github.com/codermaybe/ethguard/rpc"
@@ -55,6 +54,10 @@ func newHTTPFaultServer(t *testing.T, scenario httpFaultScenario) string {
 func httpScenarioAggregator(t *testing.T, endpoints ...string) *Aggregator {
 	t.Helper()
 
+	call, err := methods.PlanFor(methods.MethodCall)
+	if err != nil {
+		t.Fatal(err)
+	}
 	members := make([]pool.Member, len(endpoints))
 	for i, endpoint := range endpoints {
 		members[i] = pool.Member{
@@ -67,7 +70,7 @@ func httpScenarioAggregator(t *testing.T, endpoints ...string) *Aggregator {
 		"m": {
 			Method:   "m",
 			Workload: adjudication.WorkloadSmall,
-			Engine:   eventPolicy(adjudicationfixture.WithRPCErrorBodies(), adjudicationfixture.WithQuorum(1)),
+			Engine:   call.Engine,
 		},
 	}))
 }
@@ -250,7 +253,7 @@ func TestExternalRPCHTTPVendorExtensionDoesNotChangeDecision(t *testing.T) {
 		name: "http-vendor-extension",
 		body: func(id json.RawMessage) string {
 			return fmt.Sprintf(
-				`{"jsonrpc":"2.0","id":%s,"result":"stable","vendor":{"region":"test","trace":"ignored"}}`,
+				`{"jsonrpc":"2.0","id":%s,"result":"0x01","vendor":{"region":"test","trace":"ignored"}}`,
 				id,
 			)
 		},
@@ -264,7 +267,7 @@ func TestExternalRPCHTTPVendorExtensionDoesNotChangeDecision(t *testing.T) {
 	if decision.Status != rpc.Selected {
 		t.Fatalf("status = %s, want selected", decision.Status)
 	}
-	if string(decision.Value) != `"stable"` {
+	if string(decision.Value) != `"0x01"` {
 		t.Fatalf("value = %s, want canonical result only", decision.Value)
 	}
 	if len(decision.Support) != 1 || decision.Support[0].Name != "node-a" {

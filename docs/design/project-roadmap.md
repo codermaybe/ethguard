@@ -3,9 +3,9 @@
 **当前架构状态（架构收口重构已完成）。** 当前源码已完成并发与内存治理简化、有界接口收口、读取裁决引擎统一以及 `internal/client` 扁平化：
 - 并发与内存治理：`internal/runtime/lanes.go` 提供 5 条静态并发信号量车道 `Limiter`（`LaneLight=64`、`LaneHeavy=8`、`LaneSync=32`、`LaneReceiptPoll=8`、`LaneSubFetch=4`）与 `subSem=16`；`internal/runtime/decode_gate.go` 提供 `decodeGate`（`min(max(GOMAXPROCS, 1), 2)` 槽位）；`internal/runtime/memory_status.go` 的 `MemorySnapshot` 提供 8 个实时字段；`Config.MaxMemoryBytes` 默认 0 使用默认槽位，正值按比例缩放 `heavySlots` 和 `maxSubs`（下限 1）；`defaultReceiveLimits` 按 `WorkloadSmall`/`WorkloadDynamic`/`WorkloadHeavy` 提供静态响应上限（64KiB / 1MiB / 8MiB）及 `MaxRequestBytes=2MiB`。
 - 订阅内存控制：`internal/subscription/memory.go` 保留单订阅局部 `AtomicMemoryBudget`、`PayloadArena`/`PayloadLease`、`estimateTransferBytes` 与 `RetainedNodes`，经 `RuntimeHooks.OnBytesChanged` 同步至 `runtime.TrackSubscriptionBytes`。
-- 统一读取裁决管线：`ReadPlan.Engine` 指定唯一的 `ReadEngine`，其 `Process`、`Evaluate`、`Resolve` 使用统一的 `ProcessedSlot` 和 `SlotObservation`。规范正文可经 `SlotInterner` 在观察槽之间去重。
+- 统一读取裁决管线：`ReadPlan.Engine` 指定唯一的 `ReadEngine`，其 `Process`、`Evaluate`、`Judge` 使用统一的 `ProcessedSlot` 和 `SlotObservation`。`adjudication` 在 `Resolve` 中校验逐源判断并统一生成摘要和故障。规范正文可经 `SlotInterner` 在观察槽之间去重。
 - 请求固化：`FrozenRequest` 对调用方参数一次有界编码，`ValidateRequest` 校验冻结的 `RequestView`。`PrepareParam` 只允许方法替换一个声明的参数槽，默认值和参考改写也按槽执行。最终快照同时供 wire 和 `Decision.Prepared` 使用。
-- 单一有界接口：`read.ReferenceStage.Establish`、`runtime.ReferenceService.Establish`、`read.Aggregator.Aggregate` 与 `AggregateStrict` 均收口为单一有界路径。
+- 单一有界接口：`read.ReferenceStage.Establish`、`runtime.ReferenceService.Establish`、`read.Aggregator.ExecutePlan` 都接收单次调用的 `ReceiveLimits`。
 - Client 与 Runtime：公开业务操作经 `executeOperation` 绑定生命周期与 capture。Client 负责公开 typed 输入和投影，Runtime 负责装配、准入、读取编排、广播和同步回执轮询。依赖互锁覆盖 Runtime 到 Client 和公开 typed 模型的直接导入限制。
 
 以下各节保留历史阶段记录（包括 R1–R9 内存预算阶段、2026-12-06 响应形态迁移与 2026-12-08 风险审计）以维持历史溯源语境。

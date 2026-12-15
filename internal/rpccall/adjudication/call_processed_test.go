@@ -99,7 +99,7 @@ func TestProcessedCallEvaluateDoesNotReplayHooks(t *testing.T) {
 				}
 				evaluated = decision
 			}
-			outcome, err := savedResolver.Resolve(&Corroboration{Floor: 2}, false, saved)
+			outcome, err := Resolve(savedResolver, &Corroboration{Floor: 2}, false, saved)
 			decision := outcome.Decision
 			if err != nil || string(decision.Value) != tc.value || decision.Representative != evaluated.Representative || !reflect.DeepEqual(decision.Dimensions, evaluated.Dimensions) {
 				t.Fatalf("Resolve disagrees with saved evaluation: %+v %v", decision, err)

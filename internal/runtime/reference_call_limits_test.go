@@ -56,7 +56,7 @@ func TestReferenceCallLimitsConcurrentIsolationAndOrdinaryFallback(t *testing.T)
 		})
 	}
 	p := equivPool(t, nodes)
-	stage := NewReferenceStage(ReferenceStageConfig{Pool: p, Recorder: observe.Nop, ResponseLimit: 123})
+	stage := NewReferenceStage(ReferenceStageConfig{Pool: p, Recorder: observe.Nop})
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	type completed struct {
@@ -87,7 +87,7 @@ func TestReferenceCallLimitsConcurrentIsolationAndOrdinaryFallback(t *testing.T)
 			t.Fatalf("large reference was contaminated by small call: %+v / %v", result.ref, result.err)
 		}
 	}
-	if stage.strict.responseLimit != 123 || stage.strict.identityResponseLimit != 0 {
+	if stage.strict.responseLimit != 0 || stage.strict.identityResponseLimit != 0 {
 		t.Fatal("bounded reference mutated shared configuration")
 	}
 	// Older two-cap callers use the business ceiling for reference replies.

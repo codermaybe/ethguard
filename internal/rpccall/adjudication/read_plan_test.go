@@ -37,7 +37,7 @@ func prepareReferenceForTest(plan ReadPlan, req rpc.Request, ref rpc.ReferenceEv
 	if err := frozen.ApplyReferenceDefault(plan); err != nil {
 		return rpc.Request{}, "", err
 	}
-	pin, err := frozen.PrepareWithReference(plan, ref, refOK, basis)
+	pin, _, err := frozen.PrepareWithReference(plan, ref, refOK, basis)
 	return frozen.Request(), pin, err
 }
 
@@ -249,7 +249,7 @@ func TestPlanPrepareRejectsMixedMovingTagsLocally(t *testing.T) {
 }
 
 func TestPlanPendingRejectMatchesTheDecoratorSpellings(t *testing.T) {
-	reject := PendingRejectAt(0, "eth_plan")
+	reject := ReadPlan{Method: "eth_plan", Pending: PendingSpec{Mode: PendingRefuse}}.CheckPending
 	for _, pending := range []any{"pending", "PENDING", json.RawMessage(`"pending"`), map[string]any{"blockNumber": "pending"}} {
 		if err := reject(rpc.Request{Method: "eth_plan", Params: []any{pending}}); !errors.Is(err, rpc.ErrInvalidRequest) {
 			t.Fatalf("pending %v: err=%v, want ErrInvalidRequest", pending, err)
@@ -265,7 +265,7 @@ func TestPlanPendingRejectMatchesTheDecoratorSpellings(t *testing.T) {
 func TestPlanMethodRuleProjectsDeclarationsAndResolverRule(t *testing.T) {
 	plan := ReadPlan{
 		Method:    "eth_plan",
-		Engine:    NewStrictEngine(func(json.RawMessage) (string, error) { return "", nil }, WithRuleCompareKind(RuleCompareQuantity), WithCanonicalValue(func(json.RawMessage) (json.RawMessage, error) { return nil, nil })),
+		Engine:    NewCheckedStrictEngine(nil, RuleCompareQuantity),
 		Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true},
 		Pending:   PendingSpec{Mode: PendingObserve, Pos: 1},
 	}

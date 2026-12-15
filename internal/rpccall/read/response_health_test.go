@@ -1,6 +1,7 @@
 package read
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -50,8 +51,8 @@ func responseHealthAggregator(t *testing.T, plan adjudication.ReadPlan, mode str
 }
 
 func rawHealthPlan() adjudication.ReadPlan {
-	return adjudication.ReadPlan{Engine: adjudicationfixture.Strict(func(raw json.RawMessage) (string, error) {
-		return string(raw), nil
+	return adjudication.ReadPlan{Engine: adjudicationfixture.Strict(func(raw json.RawMessage) (json.RawMessage, error) {
+		return bytes.Clone(raw), nil
 	})}
 }
 
@@ -114,10 +115,10 @@ func TestResponseHealthValidDissentNullAndVendorDifferences(t *testing.T) {
 		t.Run(bodies[0], func(t *testing.T) {
 			plan := rawHealthPlan()
 			if bodies[0][0] == '{' {
-				plan.Engine = adjudicationfixture.Strict(func(raw json.RawMessage) (string, error) {
+				plan.Engine = adjudicationfixture.Strict(func(raw json.RawMessage) (json.RawMessage, error) {
 					var object map[string]json.RawMessage
 					err := json.Unmarshal(raw, &object)
-					return string(object["core"]), err
+					return object["core"], err
 				})
 			}
 			agg, _ := responseHealthAggregator(t, plan, "voting", bodies...)
@@ -181,14 +182,20 @@ func TestResponseHealthEarlyExitsAndCancellation(t *testing.T) {
 						return adjudication.CanonicalResult{}, rpc.ErrMalformedResponse
 					}, "health")
 				case "encode-failure", "encode-unclassified":
-					plan.Engine = adjudicationfixture.Strict(probeNormalize, adjudicationfixture.WithCanonicalValue(func(json.RawMessage) (json.RawMessage, error) {
+					plan.Engine = adjudicationfixture.Strict(func(json.RawMessage) (json.RawMessage, error) {
 						if exit == "encode-unclassified" {
 							return nil, rpc.ErrUnsupportedTypedObject
 						}
 						return nil, rpc.ErrMalformedResponse
-					}))
+					})
 				case "normalize-failure":
-					plan.Engine = adjudicationfixture.Strict(func(json.RawMessage) (string, error) { return "", rpc.ErrMalformedResponse })
+					body = `{"not":"a string"}`
+					plan.Engine = adjudicationfixture.Strict(func(raw json.RawMessage) (json.RawMessage, error) {
+						if _, err := probeNormalize(raw); err != nil {
+							return nil, fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)
+						}
+						return bytes.Clone(raw), nil
+					})
 				case "prepare-failure":
 					plan.ValidateRequest = func(_ context.Context, view adjudication.RequestView) error {
 						req := view.Request()

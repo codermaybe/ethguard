@@ -51,7 +51,7 @@ type ResultCapture = client.ResultCapture
 // Mode describes the configured rule, not the evidence of a previous call.
 type StatusReport = client.StatusReport
 
-// MemoryStatus is a scalar snapshot of nominal memory reservations.
+// MemoryStatus reports concurrency, rejections and tracked subscription bytes.
 type MemoryStatus = client.MemoryStatus
 
 // SourceStatus reuses existing health counters without retaining error chains.

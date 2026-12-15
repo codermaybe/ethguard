@@ -5,7 +5,8 @@ import "github.com/codermaybe/ethguard/internal/sources/endpoint"
 // Config is the top-level EthGuard configuration. The same fields are
 // available to YAML users and are mapped to ethguard.Config by LoadConfig.
 type Config struct {
-	// MaxMemoryBytes selects nominal memory enforcement; zero observes only.
+	// MaxMemoryBytes scales heavy call and subscription concurrency. Zero uses
+	// the default slot counts. This setting does not cap heap usage or RSS.
 	MaxMemoryBytes uint64 `yaml:"max_memory_bytes" json:"max_memory_bytes"`
 	// ChainID optionally constrains upstreams to one Ethereum network. Zero
 	// leaves chain identity validation to the caller.

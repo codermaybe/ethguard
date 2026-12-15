@@ -18,10 +18,6 @@ type ReferenceStageConfig struct {
 	Pool     *pool.Pool
 	Timeout  time.Duration
 	Recorder observe.Recorder
-	// ResponseLimit is the internal per-response wire ceiling for reference
-	// heads and ancestor lookups. Zero keeps the transport's existing default.
-	// This guard alone does not reserve the reference round's memory budget.
-	ResponseLimit int64
 }
 
 // ReferenceStage implements the aggregator-owned establishment seam over the
@@ -40,9 +36,7 @@ type ReferenceStage struct {
 
 // NewReferenceStage builds the client's common-path reference stage.
 func NewReferenceStage(cfg ReferenceStageConfig) *ReferenceStage {
-	strict := NewStrictHeadEstablishment(cfg.Pool, cfg.Recorder, cfg.Timeout)
-	strict.responseLimit = cfg.ResponseLimit
-	return &ReferenceStage{pool: cfg.Pool, strict: strict}
+	return &ReferenceStage{pool: cfg.Pool, strict: NewStrictHeadEstablishment(cfg.Pool, cfg.Recorder, cfg.Timeout)}
 }
 
 var _ read.ReferenceStage = (*ReferenceStage)(nil)
@@ -61,7 +55,7 @@ func (s *ReferenceStage) memberRefs() []rpc.SourceRef {
 // Establish performs the reference rounds for the declared kind using the
 // root's already-reserved receive ceilings and returns the evidence those
 // rounds formed, whether or not the establishment succeeded: the caller
-// attaches success evidence to the invocation, and a failed round's evidence
+// owns success evidence in its read state, and a failed round's evidence
 // stays visible to the decision.
 func (s *ReferenceStage) Establish(ctx context.Context, invocation adjudication.Invocation, request rpc.ReferenceRequest, limits read.ReceiveLimits) (*rpc.ReferenceEvidence, error) {
 	if !request.IsValid() {
@@ -87,11 +81,16 @@ func (s *ReferenceStage) boundedStage(ctx context.Context, limits read.ReceiveLi
 	if limits.ReferenceResponseLimit < 0 {
 		return nil, fmt.Errorf("reference: negative response ceiling: %w", rpc.ErrInvalidRequest)
 	}
-	if err := s.pool.CheckBoundedRead(limits.ReferenceCeiling(), limits.IdentityResponseLimit); err != nil {
-		return nil, err
+	// The fleet has already accepted both ceilings. Only a larger reference
+	// override can exceed a member's connection limit.
+	ceiling := limits.ReferenceCeiling()
+	if ceiling > max(limits.ResponseLimit, limits.IdentityResponseLimit) {
+		if err := s.pool.CheckBoundedRead(ceiling, limits.IdentityResponseLimit); err != nil {
+			return nil, err
+		}
 	}
 	strict := *s.strict
-	strict.responseLimit = limits.ReferenceCeiling()
+	strict.responseLimit = ceiling
 	strict.identityResponseLimit = limits.IdentityResponseLimit
 	bounded := *s
 	bounded.strict = &strict
@@ -104,40 +103,23 @@ func (s *ReferenceStage) establish(ctx context.Context, invocation adjudication.
 	if !request.IsValid() {
 		return nil, fmt.Errorf("reference: unknown reference kind %q: %w", request.Kind, rpc.ErrInvalidRequest)
 	}
-	// The reference rounds address exactly the invocation's frozen basis. A
-	// member removed from the pool since the basis froze stays resolvable as
-	// a closed source and fails closed inside the round.
-	members, err := s.basisSources(invocation.Basis())
+	// The same frozen basis drives collection and evidence validation.
+	basis := invocation.Basis()
+	members, err := s.basisSources(basis)
 	if err != nil {
 		return nil, err
 	}
-	var (
-		ref        rpc.ReferenceEvidence
-		emissions  []pool.Emission
-		collectErr error
-	)
-	switch request.Kind {
-	case rpc.ReferenceLatest, rpc.ReferenceSafe, rpc.ReferenceFinalized, rpc.ReferenceHeight:
-		// The strict level rides the shared establishment engine: same
-		// members, same snapshot, same assembly as the facade's resolver
-		// service.
-		snapshot := invocation.Basis().Corroboration
-		round, roundErr := s.strict.establish(ctx, members, snapshot, request.Spelling(), purpose)
-		ref, emissions, err = round.reference, round.emissions, roundErr
-		collectErr = round.collectErr
-	default:
-		err = fmt.Errorf("reference: unknown reference kind %q: %w", request.Kind, rpc.ErrInvalidRequest)
+	spelling := request.Spelling()
+	round, err := s.strict.establish(ctx, members, basis.Corroboration, spelling, purpose)
+	if round.collectErr != nil || round.emissions != nil {
+		captureEmission(invocation, round.emissions, round.collectErr)
 	}
-	if collectErr != nil || emissions != nil {
-		// The raw responses of the round stay on the invocation's own trail,
-		// exactly the records the pipeline's collect phase would keep.
-		captureEmission(invocation, emissions, collectErr)
-	}
+	ref := round.reference
 	// The evidence records the requested tag: latest rides as the default
 	// reference with no tag, every other level names itself.
-	ref.Tag = taggedOriginTag(request.Spelling())
+	ref.Tag = taggedOriginTag(spelling)
 	if err == nil {
-		err = adjudication.ValidateReferenceEvidence(purpose, invocation.Basis(), request.Spelling(), ref)
+		err = adjudication.ValidateReferenceEvidence(purpose, basis, spelling, ref)
 	}
 	if err != nil {
 		// A failed establishment hands back the evidence it formed: the
@@ -157,8 +139,8 @@ func (s *ReferenceStage) establish(ctx context.Context, invocation adjudication.
 		}
 	}
 	// The evidence is the caller's: the business read resolves against the
-	// established reference on the same basis, and the caller attaches it to
-	// the invocation exactly once.
+	// established reference on the same basis and holds the evidence in its
+	// own read state.
 	return &ref, nil
 }
 

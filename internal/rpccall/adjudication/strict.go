@@ -24,7 +24,6 @@ type cluster struct {
 type strictFunc struct {
 	canonical       bool
 	canonicalKey    bool
-	corroboration   *Corroboration
 	includeRPCError bool
 	compareKind     string
 	checked         CheckedProcessor
@@ -121,7 +120,7 @@ func adjudicationCore(
 
 // canonicalCore resolves clusters of already processed canonical values.
 func (f canonicalEngine) canonicalCore(c Corroboration, cobs []SlotObservation) (Outcome, error) {
-	obs := observationsOfCanonical(cobs)
+	obs := slotSources(cobs)
 	ranked, skipped, err := clusterCanonical(cobs)
 	decision, verdicts, err := adjudicationCore(c, obs, ranked, skipped, err, func(decision rpc.Decision, err error, ranked []cluster) (rpc.Decision, error) {
 		// Group membership already requires exact canonical byte equality.
@@ -129,15 +128,7 @@ func (f canonicalEngine) canonicalCore(c Corroboration, cobs []SlotObservation) 
 		decision.Value = bytes.Clone(ranked[0].value)
 		return decision, err
 	})
-	return completeSourceOutcome(obs, decision, verdicts, err)
-}
-
-func observationsOfCanonical(cobs []SlotObservation) []rpc.SourceSummary {
-	obs := make([]rpc.SourceSummary, len(cobs))
-	for i, item := range cobs {
-		obs[i] = item.Source
-	}
-	return obs
+	return judgment(decision, verdicts, err)
 }
 
 // strictAgreement implements decision 0006: every valid response must agree,
@@ -209,7 +200,7 @@ func clusterCanonical(cobs []SlotObservation) ([]cluster, []skippedAnswer, error
 // evidence, or updates candidate ownership.
 func (f canonicalEngine) evaluateCanonical(c Corroboration, cobs []SlotObservation) (rpc.Decision, error) {
 	ranked, _, err := rankCanonical(cobs, false)
-	if decision, resourceErr, handled := resourceAdjudication(c, false, observationsOfCanonical(cobs), ranked, err); handled {
+	if decision, resourceErr, handled := resourceAdjudication(c, false, slotSources(cobs), ranked, err); handled {
 		return decision, resourceErr
 	}
 	if err != nil {

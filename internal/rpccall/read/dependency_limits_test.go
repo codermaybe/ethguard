@@ -65,9 +65,7 @@ func TestDependencyLimitsBoundedReferencePortAndResourceFacts(t *testing.T) {
 		snap := adjudication.Corroboration{Floor: 1}
 		state := &invocationState{ctx: t.Context(), limits: limits, invocation: beginInvocation(snap, p.VotingMembers(), nil, false), plan: &adjudication.ReadPlan{Reference: adjudication.ReferenceSpec{ImplicitTag: "latest"}}}
 		a := New(p, snap, WithReferenceStage(stage))
-		var ref rpc.ReferenceEvidence
-		ok := false
-		exit := a.establishPlannedReference(state, time.Now(), rpc.Request{Method: "m"}, rpc.ReferenceRequest{Kind: rpc.ReferenceLatest}, &ref, &ok)
+		exit := a.establishPlannedReference(state, time.Now(), rpc.Request{Method: "m"}, rpc.ReferenceRequest{Kind: rpc.ReferenceLatest})
 		if len(stage.received) != 1 || stage.received[0] != limits || dialer.dials.Load() != 0 {
 			t.Fatal("reference port lost limits or sent business")
 		}
@@ -75,7 +73,7 @@ func TestDependencyLimitsBoundedReferencePortAndResourceFacts(t *testing.T) {
 			if exit == nil || !errors.Is(exit.err, local) || exit.decision.Adjudication.Reason != rpc.ReasonResourceLimit || exit.decision.Reference == nil || exit.decision.Prepared != nil {
 				t.Fatalf("reference local failure lost facts: %+v", exit)
 			}
-		} else if exit != nil || !ok || ref.Hash != "0xabc" {
+		} else if exit != nil || state.reference == nil || state.reference.Hash != "0xabc" {
 			t.Fatalf("reference capability failed: %+v", exit)
 		}
 	}
@@ -97,7 +95,7 @@ func TestDependencyLimitsCompositeHTTPRejectsBeforeNextAppend(t *testing.T) {
 	p := fixedPoolWith(t, 1, nil, pool.Member{Name: "s", URL: node.URL(), Dialer: nativehttp.NewDialer()})
 	snap := adjudication.Corroboration{Floor: 1}
 	var appended atomic.Int32
-	plan := &adjudication.ReadPlan{Method: "m", Engine: adjudicationfixture.Strict(rpc.CanonicalJSON), Read: func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, call rpc.AdmissionCaller) (json.RawMessage, error) {
+	plan := &adjudication.ReadPlan{Method: "m", Engine: adjudicationfixture.Strict(rpc.EncodeCanonicalJSON), Read: func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, call rpc.AdmissionCaller) (json.RawMessage, error) {
 		var chunks []json.RawMessage
 		for range 3 {
 			raw, err := call(ctx, "chunk", nil)
@@ -111,8 +109,7 @@ func TestDependencyLimitsCompositeHTTPRejectsBeforeNextAppend(t *testing.T) {
 	}}
 	state := &invocationState{ctx: t.Context(), plan: plan, engine: plan.Engine, snap: snap, invocation: beginInvocation(snap, p.VotingMembers(), nil, false), preparedMethod: "m", reference: &rpc.ReferenceEvidence{Hash: "0xabc"}, limits: ReceiveLimits{ResponseLimit: 1024, IdentityResponseLimit: 128, DependencyResponseLimit: 256, MaxRetainedResponseBytes: 200}}
 	a := New(p, snap)
-	a.collectPhase(state, p.VotingMembers())
-	a.admitPhase(state)
+	a.observe(state, p.VotingMembers())
 	if exit := a.resolvePhase(state, time.Now()); exit != nil {
 		t.Fatal(exit.err)
 	}
@@ -138,14 +135,14 @@ func TestDependencyLimitsCompositeHTTPRejectsBeforeNextAppend(t *testing.T) {
 func TestDependencyLimitsCompositeZeroRemainingStopsBeforeCall(t *testing.T) {
 	p, peer, _ := receiveLimitsPool(t, 1)
 	snap := adjudication.Corroboration{Floor: 1}
-	plan := &adjudication.ReadPlan{Method: "m", Engine: adjudicationfixture.Strict(rpc.CanonicalJSON), Read: func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, call rpc.AdmissionCaller) (json.RawMessage, error) {
+	plan := &adjudication.ReadPlan{Method: "m", Engine: adjudicationfixture.Strict(rpc.EncodeCanonicalJSON), Read: func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, call rpc.AdmissionCaller) (json.RawMessage, error) {
 		if _, err := call(ctx, "first", nil); err != nil {
 			return nil, err
 		}
 		return call(ctx, "must-not-send", nil)
 	}}
 	state := &invocationState{ctx: t.Context(), plan: plan, engine: plan.Engine, snap: snap, invocation: beginInvocation(snap, p.VotingMembers(), nil, false), preparedMethod: "m", reference: &rpc.ReferenceEvidence{}, limits: ReceiveLimits{ResponseLimit: 1024, IdentityResponseLimit: 128, MaxRetainedResponseBytes: 5}}
-	New(p, snap).collectPhase(state, p.VotingMembers())
+	New(p, snap).observe(state, p.VotingMembers())
 	if len(peer.businessCaps) != 1 || !errors.Is(adjudication.SourceCause(state.slots[0].sourceFacts(), false), rpc.ErrMemoryBudget) {
 		t.Fatalf("exhausted composite sent another dependency: caps=%v err=%v", peer.businessCaps, state.collectErr)
 	}

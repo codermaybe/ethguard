@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -18,7 +17,7 @@ import (
 //	→ ReferenceStage (when the read needs its reference)
 //	→ PrepareWithReference
 //
-// Collect, Admit, Resolve Outcome, and Project / Observe continue through
+// Observe, Resolve, and Project continue through
 // the shared phase implementations, which read the plan's collection mode,
 // admission hook, resolution entry, and recorded pin. A local failure in any
 // planned phase — validation, pending rejection, a missing establishment
@@ -52,16 +51,7 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 			return a.prepareFailureExit(state, started, req, err)
 		}
 	}
-	if plan.PendingReject != nil {
-		if err := plan.PendingReject(req); err != nil {
-			return a.prepareFailureExit(state, started, req, err)
-		}
-	}
-	// A non-empty local-only plan stays installed so its request checks cannot
-	// be bypassed by the unknown-method forward fallback. Once those checks
-	// pass, however, the plan is not executable: fail closed before reference
-	// establishment or any provider fan-out.
-	if err := plan.ValidateExecution(); err != nil {
+	if err := plan.CheckPending(req); err != nil {
 		return a.prepareFailureExit(state, started, req, err)
 	}
 	// ReferenceRequirement: the declaration and the request decide whether
@@ -70,21 +60,26 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 	request, needed := plan.ReferenceRequirement(req)
 	// ReferenceStage: the one establishment path. The rounds run on this
 	// invocation's frozen basis; the evidence belongs to that invocation.
-	ref, refOK := rpc.ReferenceEvidence{}, false
+	var ref rpc.ReferenceEvidence
+	var basis adjudication.Basis
 	if needed {
-		if exit := a.establishPlannedReference(state, started, req, request, &ref, &refOK); exit != nil {
+		if exit := a.establishPlannedReference(state, started, req, request); exit != nil {
 			return exit
 		}
+		ref = *state.reference
+		basis = state.invocation.Basis()
 	}
 	// PrepareWithReference: the rewrite reads the established evidence —
 	// never a network callback — and records the pin it introduced.
-	pin, err := frozen.PrepareWithReference(*plan, ref, refOK, state.invocation.Basis())
+	pin, changed, err := frozen.PrepareWithReference(*plan, ref, needed, basis)
 	if err != nil {
 		return a.prepareFailureExit(state, started, req, err)
 	}
 	prepared := frozen.Request()
-	if err := state.checkRequestInput(frozen); err != nil {
-		return a.prepareFailureExit(state, started, prepared, err)
+	if changed {
+		if err := state.checkRequestInput(frozen); err != nil {
+			return a.prepareFailureExit(state, started, prepared, err)
+		}
 	}
 	wire, snapshot, err := frozen.Wire()
 	if err != nil {
@@ -94,15 +89,14 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 	state.wireParams = wire
 	state.preparedJSON = snapshot
 	// Freeze the invocation's routing facts once, from the final prepared
-	// request and the invocation's captured mode: the pending-local route,
-	// the business round's tip-freshness scope, and the processing route.
+	// request and the invocation's captured mode: the pending-local route
+	// and the processing route.
 	// This is the last read of the prepared Go parameters — every later
 	// phase reads these frozen facts, never the caller's or the prepared
 	// request's mutable values.
 	state.pendingLocal = planPendingLocalRoute(plan, prepared, state.snap)
-	state.freshness = preparedTipFreshness(plan, prepared)
 	state.preparedMethod = prepared.Method
-	if refOK && plan.Reference.HashMethod != "" {
+	if needed && plan.Reference.HashMethod != "" {
 		state.preparedMethod = plan.Reference.HashMethod
 	}
 	state.engine = plan.Engine
@@ -111,33 +105,13 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 	return nil
 }
 
-// preparedTipFreshness reports whether the prepared business request still
-// depends on the sampled latest tip. A moving tag rewritten by Prepare has
-// become an explicit pin, so the business round is exempt: an explicit
-// height/hash is valid regardless of the source's current tip. A request that
-// never carried a moving tag is exempt for the same reason. Reference
-// establishment is scoped separately by the runtime, where the requested tag
-// is still known. This is a prepare-time query over the final prepared
-// request; its result freezes into the invocation and is never recomputed
-// from the parameters afterwards.
-func preparedTipFreshness(plan *adjudication.ReadPlan, prepared rpc.Request) pool.TipFreshnessScope {
-	request, needed := plan.ReferenceRequirement(prepared)
-	if !needed || request.Kind != rpc.ReferenceLatest {
-		return pool.TipFreshnessExempt
+// establishPlannedReference keeps success and partial failure evidence in the
+// same place. Refuse a second attempt before it could issue another RPC.
+func (a *Aggregator) establishPlannedReference(state *invocationState, started time.Time, req rpc.Request, request rpc.ReferenceRequest) *earlyExit {
+	if state.reference != nil {
+		err := fmt.Errorf("anchor: reference already established: %w", rpc.ErrInvalidRequest)
+		return a.phaseFailureExit(state, started, req, true, err)
 	}
-	return pool.TipFreshnessLatest
-}
-
-// establishPlannedReference runs the declared establishment once per
-// invocation. A read that requires a reference without an installed stage
-// fails before any fan-out. The evidence the stage transfers — success or a
-// failure's partial evidence — becomes this invocation's reference fact: the
-// coordinator attaches success evidence to the invocation exactly once, keeps
-// failure evidence visible to the decision, and never starts the business
-// round without its reference. A stage that reports success without evidence
-// fails the read with the reference-required sentinel instead of fabricating
-// an empty reference.
-func (a *Aggregator) establishPlannedReference(state *invocationState, started time.Time, req rpc.Request, request rpc.ReferenceRequest, ref *rpc.ReferenceEvidence, refOK *bool) *earlyExit {
 	if a.stage == nil {
 		err := fmt.Errorf("reference: no establishment stage for a read that requires one: %w", rpc.ErrReferenceRequired)
 		return a.phaseFailureExit(state, started, req, true, err)
@@ -157,15 +131,6 @@ func (a *Aggregator) establishPlannedReference(state *invocationState, started t
 		err := fmt.Errorf("anchor: %w", rpc.ErrReferenceRequired)
 		return a.phaseFailureExit(state, started, req, true, err)
 	}
-	completed, attachErr := state.invocation.WithReference(*evidence)
-	if attachErr != nil {
-		// The invocation refused a second reference: the stage's evidence
-		// stays the decision's, and the read fails internally — the business
-		// round never starts.
-		return a.phaseFailureExit(state, started, req, true, fmt.Errorf("anchor: %w", attachErr))
-	}
-	state.invocation = completed
-	*ref, *refOK = *evidence, true
 	return nil
 }
 
@@ -188,7 +153,7 @@ func (a *Aggregator) requestFailureExit(state *invocationState, started time.Tim
 }
 func (a *Aggregator) phaseFailureExit(state *invocationState, started time.Time, req rpc.Request, reference bool, err error) *earlyExit {
 	ref := state.establishedReference()
-	decision := rpc.Decision{Status: rpc.Unknown, Reference: ref, Adjudication: rpc.Adjudication{Basis: state.invocation.Basis().Size(), Required: state.invocation.Basis().Required()}}
+	decision := rpc.Decision{Status: rpc.Unknown, Reference: ref, Adjudication: state.frozenThreshold()}
 	if errors.Is(err, rpc.ErrInvalidOutcome) || errors.Is(err, rpc.ErrInvalidCanonicalResult) {
 		decision.Adjudication.Reason = rpc.ReasonInternalFailure
 	} else if state.ctx.Err() == nil && errors.Is(err, rpc.ErrMemoryBudget) {

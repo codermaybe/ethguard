@@ -42,6 +42,10 @@ func (s *newHeadTestSource) SubscribeBounded(context.Context, transport.Notifica
 	return s.feed, nil
 }
 
+func (s *newHeadTestSource) Call(context.Context, string, ...any) rpc.Response {
+	return rpc.Response{Exchange: rpc.Exchange{Cause: ErrUnknownSource}}
+}
+
 func testHeader(block *types.Header) json.RawMessage {
 	raw, _ := json.Marshal(block)
 	var object map[string]json.RawMessage
@@ -139,8 +143,12 @@ type headLookupSource struct {
 	lookup func(context.Context, string, ...any) (json.RawMessage, error)
 }
 
-func (s *headLookupSource) CallContext(ctx context.Context, m string, args ...any) (json.RawMessage, error) {
-	return s.lookup(ctx, m, args...)
+func (s *headLookupSource) Call(ctx context.Context, m string, args ...any) rpc.Response {
+	raw, err := s.lookup(ctx, m, args...)
+	if err != nil {
+		return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: err}}
+	}
+	return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: raw}}
 }
 func TestHeadAncestorNeedsOneObjectAndReturnsAtomicGapDelta(t *testing.T) {
 	for _, enough := range []bool{false, true} {

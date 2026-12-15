@@ -29,7 +29,6 @@ const (
 // is a different resolver and stays single-key.
 type callRevertFunc struct {
 	canonical       bool
-	fallback        *Corroboration
 	includeRPCError bool
 	checked         CheckedProcessor
 }
@@ -599,7 +598,7 @@ func (p callRevertFunc) Process(_ context.Context, _ rpc.Request, item rpc.Obser
 }
 
 func (p callRevertFunc) Evaluate(snapshot *Corroboration, items []SlotObservation) (rpc.Decision, error) {
-	c, direct := executionRule(snapshot, p.fallback)
+	c, direct := executionRule(snapshot)
 	if c.Mode == rpc.CorroborationForwarded {
 		out, err := resolveLocalCall(c, items, false, true, false)
 		return out.Decision, err
@@ -609,8 +608,8 @@ func (p callRevertFunc) Evaluate(snapshot *Corroboration, items []SlotObservatio
 	return decision, err
 }
 
-func (p callRevertFunc) Resolve(snapshot *Corroboration, pendingLocal bool, items []SlotObservation) (Outcome, error) {
-	c, direct := executionRule(snapshot, p.fallback)
+func (p callRevertFunc) Judge(snapshot *Corroboration, pendingLocal bool, items []SlotObservation) (Outcome, error) {
+	c, direct := executionRule(snapshot)
 	if c.Mode == rpc.CorroborationForwarded {
 		return resolveLocalCall(c, items, false, true, true)
 	}
@@ -619,7 +618,7 @@ func (p callRevertFunc) Resolve(snapshot *Corroboration, pendingLocal bool, item
 	}
 	obs, admitted, skipped, err := savedCallInputs(items)
 	decision, verdicts, err := p.adjudicateSaved(c, direct, obs, admitted, skipped, err, true)
-	return completeSourceOutcome(obs, decision, verdicts, err)
+	return judgment(decision, verdicts, err)
 }
 
 func savedCallInputs(items []SlotObservation) ([]rpc.SourceSummary, []callAnswer, []skippedAnswer, error) {
@@ -691,7 +690,7 @@ func resolveLocalCall(c Corroboration, items []SlotObservation, pending, forward
 			}
 			if err != nil {
 				decision.Adjudication.Reason = rpc.ReasonInternalFailure
-				return completeSourceOutcome(obs, decision, verdicts, err)
+				return judgment(decision, verdicts, err)
 			}
 			seen[id] = i
 		}
@@ -701,7 +700,7 @@ func resolveLocalCall(c Corroboration, items []SlotObservation, pending, forward
 			if internalCheckedError(cause) {
 				rejectVerdict(&verdicts[i], cause)
 				decision.Adjudication.Reason = rpc.ReasonInternalFailure
-				return completeSourceOutcome(obs, decision, verdicts, cause)
+				return judgment(decision, verdicts, cause)
 			}
 			unavailableSourceVerdict(&verdicts[i], item.Source)
 			if reason, err := localRefusal(item.Source); err != nil {
@@ -709,7 +708,7 @@ func resolveLocalCall(c Corroboration, items []SlotObservation, pending, forward
 				if reason == rpc.ReasonResourceLimit {
 					decision.Adjudication.Required = 1
 				}
-				return completeSourceOutcome(obs, decision, verdicts, err)
+				return judgment(decision, verdicts, err)
 			}
 			continue
 		}
@@ -730,7 +729,7 @@ func resolveLocalCall(c Corroboration, items []SlotObservation, pending, forward
 				decision.Provenance = bytes.Clone(result.evidence)
 			}
 		}
-		return completeSourceOutcome(obs, decision, verdicts, nil)
+		return judgment(decision, verdicts, nil)
 	}
-	return completeSourceOutcome(obs, decision, verdicts, noValidResponse("call", len(items)))
+	return judgment(decision, verdicts, noValidResponse("call", len(items)))
 }

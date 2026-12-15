@@ -2,7 +2,6 @@ package adjudication
 
 import (
 	"encoding/json"
-	"errors"
 	"sync"
 	"testing"
 
@@ -34,73 +33,10 @@ func TestInvocationSharesOneIDAndFrozenBasis(t *testing.T) {
 	}
 }
 
-func TestInvocationReferenceSetExactlyOnce(t *testing.T) {
-	in := NewInvocation(NewInvocationID(), FreezeBasis(nil, Corroboration{}))
-	if _, ok := in.Reference(); ok {
-		t.Fatal("fresh invocation already carries a reference")
-	}
-	completed, err := in.WithReference(rpc.ReferenceEvidence{Tag: "latest", Status: rpc.Corroborated, Hash: "0xabc"})
-	if err != nil {
-		t.Fatalf("WithReference: %v", err)
-	}
-	if _, err := completed.WithReference(rpc.ReferenceEvidence{Hash: "0xdef"}); !errors.Is(err, rpc.ErrInvalidRequest) {
-		t.Fatalf("second WithReference error = %v, want ErrInvalidRequest", err)
-	}
-	// The rejected second establishment must not reach the completed value.
-	ref, ok := completed.Reference()
-	if !ok || ref.Hash != "0xabc" {
-		t.Fatalf("reference after rejected re-establishment = %+v, ok=%v", ref, ok)
-	}
-}
-
-func TestInvocationReferenceReturnsClonedEvidence(t *testing.T) {
-	in := NewInvocation(NewInvocationID(), FreezeBasis(nil, Corroboration{}))
-	completed, err := in.WithReference(rpc.ReferenceEvidence{
-		Participants: []rpc.SourceRef{{ID: "a"}},
-		Support:      []rpc.SourceRef{{ID: "a"}},
-		Faults:       []error{errors.New("first")},
-	})
-	if err != nil {
-		t.Fatalf("WithReference: %v", err)
-	}
-	ref, _ := completed.Reference()
-	ref.Participants[0].ID = "mutated"
-	ref.Faults[0] = errors.New("mutated")
-	again, _ := completed.Reference()
-	if again.Participants[0].ID != "a" || again.Faults[0].Error() != "first" {
-		t.Fatalf("invocation reference shares internal slices: %+v", again)
-	}
-}
-
-func TestInvocationStageVisibility(t *testing.T) {
-	// Prepare and the reference stage observe an invocation without a
-	// reference; resolution observes the completed one. Value semantics are
-	// what enforces the split: WithReference returns a new value, the
-	// pre-establishment value stays without a reference.
-	in := NewInvocation(NewInvocationID(), FreezeBasis(nil, Corroboration{}))
-	if in.HasReference() {
-		t.Fatal("pre-establishment invocation claims a reference")
-	}
-	completed, err := in.WithReference(rpc.ReferenceEvidence{Status: rpc.Corroborated})
-	if err != nil {
-		t.Fatalf("WithReference: %v", err)
-	}
-	if in.HasReference() {
-		t.Fatal("WithReference mutated its receiver instead of returning a new value")
-	}
-	if !completed.HasReference() {
-		t.Fatal("completed invocation lost its reference")
-	}
-}
-
-func TestInvocationConcurrentReadsAfterEstablishment(t *testing.T) {
+func TestInvocationConcurrentBasisAndCapture(t *testing.T) {
 	capture := &countingCapture{}
 	in := NewInvocation(NewInvocationID(), FreezeBasis([]rpc.SourceRef{{ID: "a"}, {ID: "b"}},
 		Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}), WithInvocationCapture(capture))
-	completed, err := in.WithReference(rpc.ReferenceEvidence{Status: rpc.Corroborated, Hash: "0xabc"})
-	if err != nil {
-		t.Fatalf("WithReference: %v", err)
-	}
 	var wg sync.WaitGroup
 	for i := 0; i < 16; i++ {
 		wg.Add(1)
@@ -109,16 +45,16 @@ func TestInvocationConcurrentReadsAfterEstablishment(t *testing.T) {
 			// Fan-out branches copy the invocation by value and read it
 			// concurrently; the capture is shared and records from every
 			// branch.
-			capture.Record("response", "eth_test", rpc.SourceRef{ID: "a"}, json.RawMessage("null"), "")
-			if _, ok := completed.Reference(); !ok {
-				t.Error("concurrent reader lost the reference")
-			}
-			if completed.Basis().Size() != 2 {
+			in.Capture().Record("response", "eth_test", rpc.SourceRef{ID: "a"}, json.RawMessage("null"), "")
+			if in.Basis().Size() != 2 {
 				t.Error("concurrent reader saw a mutated basis")
 			}
 		}()
 	}
 	wg.Wait()
+	if capture.records != 16 {
+		t.Fatalf("capture lost records: %d", capture.records)
+	}
 }
 
 func TestInvocationIDGenerationIsUnique(t *testing.T) {

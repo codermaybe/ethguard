@@ -35,7 +35,7 @@ func (r *Runtime) Sample(ctx context.Context, method string, params ...any) ([]r
 	}
 	defer release()
 	reqLimits := adjudication.RequestLimits{
-		MaxBytes:        maxRequestBytes,
+		MaxBytes:        MaxRequestBytes,
 		MaxItems:        16384,
 		MaxDepth:        32,
 		MaxDependencies: 1024,

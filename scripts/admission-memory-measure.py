@@ -23,17 +23,25 @@ for shape in args.shapes:
     if any((shape == 'fullblock-delivery') != (mode in delivery_modes) for mode in args.modes):
         parser.error('use delivery modes only with --shapes fullblock-delivery')
 root = Path(__file__).resolve().parents[1]
+workdir = root / 'internal/verification/memorybench'
+binaries = [('baseline', args.baseline_binary.resolve()), ('current', args.current_binary.resolve())]
+test = 'TestDeliveryMemory' if 'fullblock-delivery' in args.shapes else 'TestAdmissionMemory'
+for version, binary in binaries:
+    result = subprocess.run([str(binary), '-test.list', f'^{test}$'], cwd=workdir,
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if result.returncode or test not in result.stdout.splitlines():
+        raise SystemExit(f'{version} binary {binary} did not list {test}\n{result.stdout}')
+
 args.output.mkdir(parents=True, exist_ok=True)
 records = []
 for shape in args.shapes:
     for mode in args.modes:
         for repeat in range(args.repeat):
-            for version, binary in [('baseline', args.baseline_binary), ('current', args.current_binary)]:
+            for version, binary in binaries:
                 env = dict(os.environ, GOMAXPROCS='5', ETHGUARD_ADMISSION_SHAPE=shape, ETHGUARD_ADMISSION_MODE=mode)
-                test = 'TestDeliveryMemory' if shape == 'fullblock-delivery' else 'TestAdmissionMemory'
                 result = subprocess.run(
-                    [str(binary.resolve()), '-test.run', f'^{test}$', '-test.v', '-test.timeout', '4m'],
-                    cwd=root / 'internal/verification/memorybench', env=env, text=True,
+                    [str(binary), '-test.run', f'^{test}$', '-test.v', '-test.timeout', '4m'],
+                    cwd=workdir, env=env, text=True,
                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
                 )
                 log = args.output / f'{version}-{shape}-{mode}-{repeat}.log'

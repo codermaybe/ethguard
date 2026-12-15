@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 )
 
 func TestSourceProjectionPrecedesTheClosedOfficialSchema(t *testing.T) {
@@ -14,11 +15,11 @@ func TestSourceProjectionPrecedesTheClosedOfficialSchema(t *testing.T) {
 	if _, err := ethapi.NewSyncingResult(raw); err == nil {
 		t.Fatal("strict constructor accepted unprojected provider response")
 	}
-	got, err := Decode(raw)
+	view, err := jsonsafe.Parse(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	encoded, err := got.MarshalJSON()
+	encoded, err := CanonicalChecked(view)
 	if err != nil || string(encoded) != `{"currentBlock":"0xab","highestBlock":"0xcd"}` {
 		t.Fatalf("projected status = %s, %v", encoded, err)
 	}
@@ -31,7 +32,11 @@ func TestSourceProjectionPrecedesTheClosedOfficialSchema(t *testing.T) {
 		`{"currentBlock":"0XAB"}`, `{"currentBlock":"0xCD"}`, `{"currentBlock":"0X00"}`, `{"currentBlock":"0XAG"}`,
 		`{"currentBlock":"0x1","currentBlock":"0X2"}`,
 	} {
-		if _, err := Decode(json.RawMessage(raw)); err == nil {
+		view, err := jsonsafe.Parse([]byte(raw))
+		if err != nil {
+			continue
+		}
+		if _, err := CanonicalChecked(view); err == nil {
 			t.Errorf("invalid source survived preprocessing: %s", raw)
 		}
 	}

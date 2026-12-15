@@ -71,7 +71,7 @@ func ReferenceKindForTag(tag string) ReferenceKind {
 // position: case-insensitive strings (with surrounding space), JSON strings,
 // and EIP-1898 objects whose blockNumber is pending. A blockHash object is
 // not pending. This is the single pending-grammar authority — the refuse
-// path (PendingRejectAt), the observe path (the aggregator's local-shape
+// path (RejectPending), the observe path (the aggregator's local-shape
 // check), and the methods package's request validation all route through it,
 // so one spelling cannot be pending in one mode and remote in another.
 func IsPendingReference(value any) bool {

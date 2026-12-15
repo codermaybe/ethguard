@@ -121,7 +121,8 @@ func TestSimulateV1NormalizationOfficialResult(t *testing.T) {
 	if len(result) == 0 {
 		t.Fatal("official vector has no result")
 	}
-	encoded, err := encodeSimulateV1(result)
+	encode := registeredResult(t, MethodSimulateV1)
+	encoded, err := encode(result)
 	if err != nil {
 		t.Fatalf("official result: %v", err)
 	}
@@ -129,7 +130,7 @@ func TestSimulateV1NormalizationOfficialResult(t *testing.T) {
 	if err != nil || key != string(encoded) {
 		t.Fatalf("key/encoding disagree: %v", err)
 	}
-	encodedAgain, err := encodeSimulateV1(encoded)
+	encodedAgain, err := encode(encoded)
 	if err != nil || !bytes.Equal(encoded, encodedAgain) {
 		t.Fatalf("canonical result not stable: %v", err)
 	}
@@ -205,7 +206,7 @@ func TestSimulateErrorMessageKeepsTextSemantics(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out, err := encodeSimulateV1(raw)
+		out, err := registeredResult(t, MethodSimulateV1)(raw)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -20,11 +20,13 @@ import (
 
 	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/config"
+	"github.com/codermaybe/ethguard/ethadapter"
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/rpcschema/conformance"
 	"github.com/codermaybe/ethguard/internal/rpcschema/spec"
 	"github.com/codermaybe/ethguard/internal/verification/testkit/anvil"
 	"github.com/codermaybe/ethguard/rpc"
+	ethereum "github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
@@ -116,7 +118,7 @@ func TestTransactionLifecycle(t *testing.T) {
 	oracle.absent("eth_getTransactionReceipt", tx.Hash())
 	oracle.quantity("eth_blockNumber", 0)
 	for _, c := range consumers {
-		c.transaction(t, ctx, evidence, "pending", tx, true)
+		c.pendingTransaction(t, ctx, evidence, "pending", tx.Hash(), pending)
 		c.receipt(t, ctx, evidence, "pending", tx.Hash(), nil)
 	}
 
@@ -187,7 +189,7 @@ func TestTransactionLifecycle(t *testing.T) {
 		t.Fatal("genesis changed after revert")
 	}
 	oracle.absent("eth_getBlockByNumber", "0x1", true)
-	// Snapshot recovery may leave internal/sources/pool/history caches. Identify precisely what
+	// Snapshot recovery may leave transaction pool or history caches. Identify precisely what
 	// survived; only exact prior objects or the same signed pending transaction
 	// are accepted here. This is NOT a claim of complete isolation.
 	recoveredTx := oracle.raw("eth_getTransactionByHash", tx.Hash())
@@ -226,8 +228,10 @@ func TestTransactionLifecycle(t *testing.T) {
 		c.account(t, ctx, evidence, "reverted", big.NewInt(0), initial, 0)
 		if isNull(recoveredTx) {
 			c.transactionAbsent(t, ctx, evidence, "reverted", tx.Hash())
+		} else if jsonEqual(recoveredTx, byHash) {
+			c.minedTransaction(t, ctx, evidence, "reverted", tx)
 		} else {
-			c.transaction(t, ctx, evidence, "reverted", tx, !jsonEqual(recoveredTx, byHash))
+			c.pendingTransaction(t, ctx, evidence, "reverted", tx.Hash(), recoveredTx)
 		}
 		var recoveredReceipt *types.Receipt
 		if evidence.Recovery.ReceiptRetained {
@@ -242,7 +246,7 @@ func TestTransactionLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A fresh process is the isolation boundary even when this particular
-	// snapshot appears complete. No internal/sources/pool/cache reset is silently assumed.
+	// snapshot appears complete. No pool or cache reset is silently assumed.
 	fresh := start()
 	freshOracle := &stateOracle{t: t, ctx: ctx, node: fresh, evidence: evidence}
 	freshOracle.quantity("eth_blockNumber", 0)
@@ -379,8 +383,14 @@ func checkTransaction(t *testing.T, raw json.RawMessage, signed *types.Transacti
 		t.Fatal("direct transaction identity differs")
 	}
 	if block == nil {
-		if inclusion.BlockHash != nil || inclusion.BlockNumber != nil || inclusion.Index != nil {
-			t.Fatal("direct pending transaction has inclusion context")
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil || fields["blockTimestamp"] != nil {
+			t.Fatalf("unexpected pending transaction shape: %s (%v)", raw, err)
+		}
+		for _, key := range []string{"blockHash", "blockNumber", "transactionIndex"} {
+			if !isNull(fields[key]) {
+				t.Fatalf("expected explicit null for pending %s: %s", key, raw)
+			}
 		}
 	} else if inclusion.BlockHash == nil || *inclusion.BlockHash != block.Hash || inclusion.BlockNumber == nil || *inclusion.BlockNumber != block.Number || inclusion.Index == nil || *inclusion.Index != 0 {
 		t.Fatal("direct transaction inclusion differs from mined block")
@@ -410,7 +420,7 @@ func jsonEqual(a, b json.RawMessage) bool {
 type consumer struct {
 	root      *ethguard.Client
 	transport string
-	view      bool
+	adapter   *ethadapter.Client
 }
 
 func openConsumers(t *testing.T, node *anvil.Node) []consumer {
@@ -429,7 +439,7 @@ func openConsumers(t *testing.T, node *anvil.Node) []consumer {
 			t.Fatalf("opening %s consumer: %v", transport.name, err)
 		}
 		t.Cleanup(root.Close)
-		consumers = append(consumers, consumer{root, transport.name, false}, consumer{root, transport.name, true})
+		consumers = append(consumers, consumer{root, transport.name, nil}, consumer{root, transport.name, ethadapter.New(root)})
 	}
 	return consumers
 }
@@ -438,7 +448,7 @@ func openConsumers(t *testing.T, node *anvil.Node) []consumer {
 // result. A rejected legitimate oracle object is a failing, explicit baseline,
 // not an allowed failure, skip, or successful typed read. Non-fatal assertions
 // allow the independent lifecycle/recovery oracle to finish after a rejection.
-func (c consumer) observe(t *testing.T, ctx context.Context, evidence *runEvidence, operation string, want any, wantErr error, read func(context.Context) (any, error)) {
+func (c consumer) observe(t *testing.T, ctx context.Context, evidence *runEvidence, operation string, want any, wantErr error, read func(context.Context) (any, error)) ethguard.CallResult {
 	t.Helper()
 	callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -453,8 +463,14 @@ func (c consumer) observe(t *testing.T, ctx context.Context, evidence *runEviden
 		t.Fatalf("production result capture: published=%v err=%v", published, captureErr)
 	}
 	surface := "Root"
-	if c.view {
-		surface = "EthClient"
+	if c.adapter != nil {
+		surface = "ethadapter"
+	}
+	// The adapter maps absence only on its business surface. WithResult
+	// always captures the underlying core error.
+	coreErr := wantErr
+	if c.adapter != nil && errors.Is(wantErr, ethguard.ErrNotFound) {
+		wantErr = ethereum.NotFound
 	}
 	observation := productionObservation{Operation: operation, Surface: surface, Transport: c.transport, Want: want, Got: got, Result: result}
 	if err != nil {
@@ -463,7 +479,7 @@ func (c consumer) observe(t *testing.T, ctx context.Context, evidence *runEviden
 	if wantErr != nil {
 		observation.WantError = wantErr.Error()
 	}
-	observation.Passed = reflect.DeepEqual(got, want) && ((wantErr == nil && err == nil) || (wantErr != nil && errors.Is(err, wantErr)))
+	observation.Passed = errors.Is(result.Err, coreErr) && errors.Is(err, wantErr) && reflect.DeepEqual(got, want)
 	if result.Decision != nil && len(result.Decision.Support) > 1 {
 		t.Error("local Anvil was counted as multiple sources")
 	}
@@ -472,8 +488,9 @@ func (c consumer) observe(t *testing.T, ctx context.Context, evidence *runEviden
 	}
 	evidence.Production = append(evidence.Production, observation)
 	if !observation.Passed {
-		t.Errorf("production baseline %s/%s %s: got=%+v err=%v; want=%+v err=%v", c.transport, surface, operation, got, err, want, wantErr)
+		t.Errorf("production baseline %s/%s %s: got=%+v err=%v; want=%+v err=%v core=%v", c.transport, surface, operation, got, err, want, wantErr, result.Err)
 	}
+	return result
 }
 
 type transactionValue struct {
@@ -517,42 +534,46 @@ func receiptPayload(receipt *ethapi.Receipt) (*types.Receipt, error) {
 	return &out, nil
 }
 
-func (c consumer) transaction(t *testing.T, ctx context.Context, evidence *runEvidence, stage string, signed *types.Transaction, pending bool) {
+func (c consumer) transactionByHash(t *testing.T, ctx context.Context, evidence *runEvidence, stage string, hash common.Hash, want transactionValue, wantErr error) ethguard.CallResult {
 	t.Helper()
-	c.observe(t, ctx, evidence, stage+"/TransactionByHash", transactionValue{transactionBytes(signed), pending}, nil, func(ctx context.Context) (any, error) {
-		var tx *ethapi.Transaction
-		var isPending bool
-		var err error
-		if c.view {
-			tx, isPending, _, err = c.root.TransactionByHash(ctx, ethapi.Hash(signed.Hash().Hex()))
-		} else {
-			tx, isPending, _, err = c.root.TransactionByHash(ctx, ethapi.Hash(signed.Hash().Hex()))
+	return c.observe(t, ctx, evidence, stage+"/TransactionByHash", want, wantErr, func(ctx context.Context) (any, error) {
+		if c.adapter != nil {
+			tx, pending, err := c.adapter.TransactionByHash(ctx, hash)
+			return transactionValue{transactionBytes(tx), pending}, err
 		}
+		tx, pending, _, err := c.root.TransactionByHash(ctx, ethapi.Hash(hash.Hex()))
 		payload, bridgeErr := transactionPayload(tx)
-		if bridgeErr != nil {
-			return transactionValue{transactionBytes(payload), isPending}, errors.Join(err, bridgeErr)
-		}
-		return transactionValue{transactionBytes(payload), isPending}, err
+		return transactionValue{transactionBytes(payload), pending}, errors.Join(err, bridgeErr)
 	})
+}
+
+// Anvil 1.7.1 omits the required nullable blockTimestamp on pending
+// transactions. The direct signed payload is valid but the RPC object must
+// fail admission. Neither surface may synthesize the absent field.
+func (c consumer) pendingTransaction(t *testing.T, ctx context.Context, evidence *runEvidence, stage string, hash common.Hash, raw json.RawMessage) {
+	t.Helper()
+	result := c.transactionByHash(t, ctx, evidence, stage, hash, transactionValue{"<nil>", false}, rpc.ErrMalformedResponse)
+	if d := result.Decision; d == nil || d.Status != rpc.Unknown || len(d.Value) != 0 || len(d.Support) != 0 || d.Extensions != nil {
+		t.Errorf("invalid pending transaction contributed to decision: %+v", d)
+	}
+	if result.SourceEvidence != nil {
+		for _, record := range result.SourceEvidence.Raw {
+			if record.Method == "eth_getTransactionByHash" && record.Stage == "response" && jsonEqual(record.Value, raw) {
+				return
+			}
+		}
+	}
+	t.Error("pending transaction missing from original source evidence")
+}
+
+func (c consumer) minedTransaction(t *testing.T, ctx context.Context, evidence *runEvidence, stage string, signed *types.Transaction) {
+	t.Helper()
+	c.transactionByHash(t, ctx, evidence, stage, signed.Hash(), transactionValue{transactionBytes(signed), false}, nil)
 }
 
 func (c consumer) transactionAbsent(t *testing.T, ctx context.Context, evidence *runEvidence, stage string, hash common.Hash) {
 	t.Helper()
-	c.observe(t, ctx, evidence, stage+"/TransactionByHash", transactionValue{"<nil>", false}, ethguard.ErrNotFound, func(ctx context.Context) (any, error) {
-		var tx *ethapi.Transaction
-		var pending bool
-		var err error
-		if c.view {
-			tx, pending, _, err = c.root.TransactionByHash(ctx, ethapi.Hash(hash.Hex()))
-		} else {
-			tx, pending, _, err = c.root.TransactionByHash(ctx, ethapi.Hash(hash.Hex()))
-		}
-		payload, bridgeErr := transactionPayload(tx)
-		if bridgeErr != nil {
-			return transactionValue{transactionBytes(payload), pending}, errors.Join(err, bridgeErr)
-		}
-		return transactionValue{transactionBytes(payload), pending}, err
-	})
+	c.transactionByHash(t, ctx, evidence, stage, hash, transactionValue{"<nil>", false}, ethguard.ErrNotFound)
 }
 
 func (c consumer) receipt(t *testing.T, ctx context.Context, evidence *runEvidence, stage string, hash common.Hash, want *types.Receipt) {
@@ -562,20 +583,12 @@ func (c consumer) receipt(t *testing.T, ctx context.Context, evidence *runEviden
 		wantErr = ethguard.ErrNotFound
 	}
 	c.observe(t, ctx, evidence, stage+"/TransactionReceipt", want, wantErr, func(ctx context.Context) (any, error) {
-		if c.view {
-			value, _, err := c.root.TransactionReceipt(ctx, ethapi.Hash(hash.Hex()))
-			payload, bridgeErr := receiptPayload(value)
-			if bridgeErr != nil {
-				return payload, errors.Join(err, bridgeErr)
-			}
-			return payload, err
+		if c.adapter != nil {
+			return c.adapter.TransactionReceipt(ctx, hash)
 		}
 		value, _, err := c.root.TransactionReceipt(ctx, ethapi.Hash(hash.Hex()))
 		payload, bridgeErr := receiptPayload(value)
-		if bridgeErr != nil {
-			return payload, errors.Join(err, bridgeErr)
-		}
-		return payload, err
+		return payload, errors.Join(err, bridgeErr)
 	})
 }
 
@@ -613,21 +626,16 @@ func publicBlockValue(block *ethapi.Block) (*blockValue, error) {
 
 func (c consumer) included(t *testing.T, ctx context.Context, evidence *runEvidence, stage string, signed *types.Transaction, block wireBlock, receipt *types.Receipt) {
 	t.Helper()
-	c.transaction(t, ctx, evidence, stage, signed, false)
+	c.minedTransaction(t, ctx, evidence, stage, signed)
 	c.receipt(t, ctx, evidence, stage, signed.Hash(), receipt)
 	c.observe(t, ctx, evidence, stage+"/TransactionInBlock", transactionBytes(signed), nil, func(ctx context.Context) (any, error) {
-		var tx *ethapi.Transaction
-		var err error
-		if c.view {
-			tx, _, err = c.root.TransactionInBlock(ctx, ethapi.Hash(block.Hash.Hex()), 0)
-		} else {
-			tx, _, err = c.root.TransactionInBlock(ctx, ethapi.Hash(block.Hash.Hex()), 0)
+		if c.adapter != nil {
+			tx, err := c.adapter.TransactionInBlock(ctx, block.Hash, 0)
+			return transactionBytes(tx), err
 		}
+		tx, _, err := c.root.TransactionInBlock(ctx, ethapi.Hash(block.Hash.Hex()), 0)
 		payload, bridgeErr := transactionPayload(tx)
-		if bridgeErr != nil {
-			return transactionBytes(payload), errors.Join(err, bridgeErr)
-		}
-		return transactionBytes(payload), err
+		return transactionBytes(payload), errors.Join(err, bridgeErr)
 	})
 	wantBlock := &blockValue{block.Hash, uint64(block.Number), []string{transactionBytes(signed)}}
 	for _, byHash := range []bool{true, false} {
@@ -636,30 +644,32 @@ func (c consumer) included(t *testing.T, ctx context.Context, evidence *runEvide
 			method = "BlockByHash"
 		}
 		c.observe(t, ctx, evidence, stage+"/"+method, wantBlock, nil, func(ctx context.Context) (any, error) {
-			var got *ethapi.Block
+			number := new(big.Int).SetUint64(uint64(block.Number))
 			var err error
-			if byHash {
-				if c.view {
-					got, _, err = c.root.BlockByHash(ctx, ethapi.Hash(block.Hash.Hex()))
+			if c.adapter != nil {
+				var got *types.Block
+				if byHash {
+					got, err = c.adapter.BlockByHash(ctx, block.Hash)
 				} else {
-					got, _, err = c.root.BlockByHash(ctx, ethapi.Hash(block.Hash.Hex()))
+					got, err = c.adapter.BlockByNumber(ctx, number)
 				}
-			} else {
-				number := new(big.Int).SetUint64(uint64(block.Number))
-				if c.view {
-					got, _, err = c.root.BlockByNumber(ctx, number)
-				} else {
-					got, _, err = c.root.BlockByNumber(ctx, number)
+				if got == nil {
+					return nil, err
 				}
-			}
-			if err != nil {
-				value, valueErr := publicBlockValue(got)
-				if valueErr != nil {
-					return nil, errors.Join(err, valueErr)
+				value := &blockValue{Hash: got.Hash(), Number: got.NumberU64()}
+				for _, tx := range got.Transactions() {
+					value.Transactions = append(value.Transactions, transactionBytes(tx))
 				}
 				return value, err
 			}
-			return publicBlockValue(got)
+			var got *ethapi.Block
+			if byHash {
+				got, _, err = c.root.BlockByHash(ctx, ethapi.Hash(block.Hash.Hex()))
+			} else {
+				got, _, err = c.root.BlockByNumber(ctx, number)
+			}
+			value, valueErr := publicBlockValue(got)
+			return value, errors.Join(err, valueErr)
 		})
 	}
 }
@@ -668,21 +678,15 @@ func (c consumer) account(t *testing.T, ctx context.Context, evidence *runEviden
 	t.Helper()
 	address := ethapi.Address(anvil.Sender)
 	c.observe(t, ctx, evidence, stage+"/BalanceAt", balance, nil, func(ctx context.Context) (any, error) {
-		if c.view {
-			{
-				nativeValue0, _, nativeErr := c.root.BalanceAt(ctx, address, block)
-				return nativeValue0, nativeErr
-			}
+		if c.adapter != nil {
+			return c.adapter.BalanceAt(ctx, common.HexToAddress(anvil.Sender), block)
 		}
 		got, _, err := c.root.BalanceAt(ctx, address, block)
 		return got, err
 	})
 	c.observe(t, ctx, evidence, stage+"/NonceAt", nonce, nil, func(ctx context.Context) (any, error) {
-		if c.view {
-			{
-				nativeValue0, _, nativeErr := c.root.NonceAt(ctx, address, block)
-				return nativeValue0, nativeErr
-			}
+		if c.adapter != nil {
+			return c.adapter.NonceAt(ctx, common.HexToAddress(anvil.Sender), block)
 		}
 		got, _, err := c.root.NonceAt(ctx, address, block)
 		return got, err
@@ -736,7 +740,7 @@ func newEvidence(t *testing.T) *runEvidence {
 	t.Helper()
 	digest := sha256.Sum256(spec.MethodsJSON())
 	evidence := &runEvidence{Format: "ethguard-anvil-transaction-v1", SpecVersion: spec.Version(), SpecSHA256: hex.EncodeToString(digest[:]),
-		Description: "One pinned unforked local Anvil; separate native HTTP/raw WSS Root/EthClient observations are not independent provider evidence.",
+		Description: "One pinned unforked local Anvil; separate native HTTP/raw WSS Root/ethadapter observations are not independent provider evidence.",
 		dir:         os.Getenv("ETHGUARD_ANVIL_ARTIFACT_DIR"),
 	}
 	if evidence.dir != "" {

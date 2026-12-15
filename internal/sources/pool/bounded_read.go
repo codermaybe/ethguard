@@ -10,35 +10,25 @@ import (
 )
 
 // CheckBoundedRead checks the fixed fleet without dialing or filtering it.
-// Runtime can call this before entering an invocation's admission queue.
 // Both ceilings must be positive, even when chain identity is unconstrained.
-func (p *Pool) CheckBoundedRead(responseLimit, identityResponseLimit int64, relatedLimits ...int64) error {
+func (p *Pool) CheckBoundedRead(responseLimit, identityResponseLimit int64) error {
 	if err := validateReadLimits(responseLimit, identityResponseLimit); err != nil {
 		return err
 	}
 	if responseLimit == 0 || identityResponseLimit == 0 {
 		return fmt.Errorf("pool: bounded read requires two positive response limits: %w", rpc.ErrInvalidRequest)
 	}
-	for _, limit := range relatedLimits {
-		if limit < 0 || limit > jsonsafe.MaxBodyBytes {
-			return fmt.Errorf("pool: related response limit must be within 0..%d: %w", jsonsafe.MaxBodyBytes, rpc.ErrInvalidRequest)
-		}
-	}
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	if p.closed {
+	if p.closeDone != nil {
 		return ErrClosed
 	}
-	if err := checkBoundedReadMembers(p.sources, responseLimit, identityResponseLimit); err != nil {
-		return err
-	}
-	return checkBoundedReadMembers(p.sources, relatedLimits...)
+	return checkBoundedReadMembers(p.sources, responseLimit, identityResponseLimit)
 }
 
-// preflightRead runs before source scheduling or goroutine creation. Legacy
-// business-only limits do not require the new dialer declaration. A complete
-// bounded read checks the whole captured basis, before eligibility can hide a
-// member and before Forward can send to its first supported source.
+// Check the captured basis before scheduling can hide a gated member or
+// Forward can dial its first source. A business-only limit requires no
+// identity capability declaration.
 func (p *Pool) preflightRead(ctx context.Context, opts CollectOptions) error {
 	if opts.ResponseLimit == 0 && opts.IdentityResponseLimit == 0 {
 		return nil
@@ -46,23 +36,24 @@ func (p *Pool) preflightRead(ctx context.Context, opts CollectOptions) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if opts.IdentityResponseLimit == 0 {
+		return validateReadLimits(opts.ResponseLimit, 0)
+	}
+	if opts.Sources == nil && opts.SourceIDs == nil {
+		return p.CheckBoundedRead(opts.ResponseLimit, opts.IdentityResponseLimit)
+	}
 	if err := validateReadLimits(opts.ResponseLimit, opts.IdentityResponseLimit); err != nil {
 		return err
 	}
-	if opts.IdentityResponseLimit == 0 {
-		return nil
-	}
-	if opts.Sources != nil {
-		return checkBoundedReadMembers(opts.Sources, opts.ResponseLimit, opts.IdentityResponseLimit)
-	}
-	if opts.SourceIDs != nil {
-		members, err := p.sourcesByIDs(opts.SourceIDs)
+	members := opts.Sources
+	if members == nil {
+		var err error
+		members, err = p.sourcesByIDs(opts.SourceIDs)
 		if err != nil {
 			return err
 		}
-		return checkBoundedReadMembers(members, opts.ResponseLimit, opts.IdentityResponseLimit)
 	}
-	return p.CheckBoundedRead(opts.ResponseLimit, opts.IdentityResponseLimit)
+	return checkBoundedReadMembers(members, opts.ResponseLimit, opts.IdentityResponseLimit)
 }
 
 func validateReadLimits(responseLimit, identityResponseLimit int64) error {
@@ -75,7 +66,7 @@ func validateReadLimits(responseLimit, identityResponseLimit int64) error {
 	return nil
 }
 
-func checkBoundedReadMembers(members []*Source, limits ...int64) error {
+func checkBoundedReadMembers(members []*Source, responseLimit, identityResponseLimit int64) error {
 	if len(members) == 0 {
 		return ErrNoEligibleSource
 	}
@@ -87,7 +78,7 @@ func checkBoundedReadMembers(members []*Source, limits ...int64) error {
 			return fmt.Errorf("pool: member at index %d: %w", i, upstream.ErrBoundedReadUnsupported)
 		}
 		if src.connectionReadLimit > 0 {
-			for _, limit := range limits {
+			for _, limit := range [...]int64{responseLimit, identityResponseLimit} {
 				if limit > src.connectionReadLimit {
 					return fmt.Errorf("pool: response limit %d exceeds member %d connection ceiling %d: %w: %w", limit, i, src.connectionReadLimit, upstream.ErrBoundedReadUnsupported, rpc.ErrInvalidRequest)
 				}

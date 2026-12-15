@@ -12,14 +12,13 @@ import (
 )
 
 // SendRawTransaction broadcasts signed transaction bytes to the full voting
-// basis and adjudicates the outcome as relative trust (decision-map #4, the
-// write-path prototype). The completion result carries WriteDecision — the
-// CallResult.Err and the trailing error are the same conclusion.
+// basis and reports propagation in WriteDecision. CallResult.Err and the
+// trailing error carry the same conclusion.
 //
 // Semantics:
 //
 //   - The request rides pool.Broadcast: every requestable source is contacted
-//     in one wave, with no tip-freshness gate and no first-success
+//     in one wave, with no first-success
 //     short-circuit. The same raw bytes re-sent are idempotent, so this is
 //     safe to retry at the caller level too.
 //   - The voting basis is captured before any request (decision 0025): the
@@ -43,11 +42,7 @@ import (
 // window.
 func (c *Client) SendRawTransaction(ctx context.Context, rawTx []byte) (CallResult, error) {
 	_, result, err := executeOperation(c, ctx, func(e *execution) (struct{}, CallResult, error) {
-		if maxBytes := c.runtime.MaxRequestBytes(); maxBytes > 0 && len(rawTx) > maxBytes {
-			return struct{}{}, CallResult{}, fmt.Errorf("ethguard: raw transaction size %d exceeds limit %d: %w", len(rawTx), maxBytes, rpc.ErrMemoryBudget)
-		}
-		decision, err := c.runtime.Broadcast(e.ctx, rawTx)
-		return struct{}{}, CallResult{WriteDecision: decision}, err
+		return e.broadcast(rawTx)
 	})
 	return result, err
 }
@@ -60,15 +55,11 @@ func (c *Client) SendRawTransaction(ctx context.Context, rawTx []byte) (CallResu
 // mining or executability claim.
 func (c *Client) SendTransaction(ctx context.Context, tx BinaryTransaction) (CallResult, error) {
 	_, result, err := executeOperation(c, ctx, func(e *execution) (struct{}, CallResult, error) {
-		raw, err := snapshotBinaryTransaction(tx)
+		raw, err := marshalBinaryTransaction(tx)
 		if err != nil {
 			return struct{}{}, CallResult{}, err
 		}
-		if maxBytes := c.runtime.MaxRequestBytes(); maxBytes > 0 && len(raw) > maxBytes {
-			return struct{}{}, CallResult{}, fmt.Errorf("ethguard: raw transaction size %d exceeds limit %d: %w", len(raw), maxBytes, rpc.ErrMemoryBudget)
-		}
-		decision, err := c.runtime.Broadcast(e.ctx, raw)
-		return struct{}{}, CallResult{WriteDecision: decision}, err
+		return e.broadcast(raw)
 	})
 	return result, err
 }
@@ -79,7 +70,7 @@ func (c *Client) SendTransaction(ctx context.Context, tx BinaryTransaction) (Cal
 // snapshotted, and every later validation consumes the same bytes.
 func (c *Client) SendTransactionSync(ctx context.Context, tx BinaryTransaction, timeout *time.Duration) (*ethapi.Receipt, CallResult, error) {
 	return executeOperation(c, ctx, func(e *execution) (*ethapi.Receipt, CallResult, error) {
-		raw, err := snapshotBinaryTransaction(tx)
+		raw, err := marshalBinaryTransaction(tx)
 		if err != nil {
 			return nil, CallResult{}, err
 		}
@@ -95,9 +86,25 @@ func (c *Client) SendRawTransactionSync(ctx context.Context, rawTx []byte, timeo
 	})
 }
 
+// Oversize requests fail locally before either lane can queue the write.
+func checkTransactionSize(rawTx []byte) error {
+	if maxBytes := runtime.MaxRequestBytes; len(rawTx) > maxBytes {
+		return fmt.Errorf("ethguard: raw transaction size %d exceeds limit %d: %w", len(rawTx), maxBytes, rpc.ErrMemoryBudget)
+	}
+	return nil
+}
+
+func (e *execution) broadcast(rawTx []byte) (struct{}, CallResult, error) {
+	if err := checkTransactionSize(rawTx); err != nil {
+		return struct{}{}, CallResult{}, err
+	}
+	decision, err := e.client.runtime.Broadcast(e.ctx, rawTx)
+	return struct{}{}, CallResult{WriteDecision: decision}, err
+}
+
 func (c *Client) broadcastAndWait(ctx context.Context, rawTx []byte, timeout *time.Duration) (*ethapi.Receipt, CallResult, error) {
-	if maxBytes := c.runtime.MaxRequestBytes(); maxBytes > 0 && len(rawTx) > maxBytes {
-		return nil, CallResult{}, fmt.Errorf("ethguard: raw transaction size %d exceeds limit %d: %w", len(rawTx), maxBytes, rpc.ErrMemoryBudget)
+	if err := checkTransactionSize(rawTx); err != nil {
+		return nil, CallResult{}, err
 	}
 	receipt, decision, wait, err := c.runtime.BroadcastAndWait(ctx, rawTx, timeout)
 	result := CallResult{WriteDecision: decision}

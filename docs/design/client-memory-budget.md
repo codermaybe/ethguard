@@ -20,7 +20,7 @@
 | 车道 / 槽池 | 常量 / 字段 | 默认容量 | 典型使用方 |
 | --- | --- | --- | --- |
 | 轻型调用 | `LaneLight` (`defaultLightSlots`) | 64 | `Anchor`、`WorkloadSmall` 与 `WorkloadDynamic` 读取、异步发送交易 |
-| 重型调用 | `LaneHeavy` (`defaultHeavySlots`) | 8 | `WorkloadHeavy` 读取、`RawSample` |
+| 重型调用 | `LaneHeavy` (`defaultHeavySlots`) | 8 | `WorkloadHeavy` 读取、`Sample` |
 | 同步写入 | `LaneSync` (`defaultSyncSlots`) | 32 | 同步提交交易（含等待回执的生命周期） |
 | 回执轮询 | `LaneReceiptPoll` (`defaultReceiptPollSlots`) | 8 | 同步交易提交后的单次收据轮询 |
 | 订阅拉取 | `LaneSubFetch` (`defaultSubFetchSlots`) | 4 | 订阅恢复与内容（日志/回执）拉取 |
@@ -62,7 +62,7 @@
 | `WorkloadSmall` 响应上限 | `ResponseLimit` | 64 KiB |
 | `WorkloadDynamic` / 默认响应上限 | `ResponseLimit` | 1 MiB |
 | `WorkloadHeavy` 响应上限 | `ResponseLimit` | 8 MiB |
-| 最大请求体字节数 | `Request.MaxBytes` (`maxRequestBytes`) | 2 MiB |
+| 冻结后的读取参数或原始签名交易的字节上限 | `Request.MaxBytes` (`MaxRequestBytes`) | 2 MiB |
 | 最大请求项数 | `Request.MaxItems` | 16384 |
 | 最大 JSON 嵌套深度 | `Request.MaxDepth` | 32 |
 | 最大同源依赖次数 | `Request.MaxDependencies` | 1024 |
@@ -71,7 +71,7 @@
 | 同源依赖响应上限 | `DependencyResponseLimit` | 8 MiB |
 | 最大留存响应字节数 | `MaxRetainedResponseBytes` | 32 MiB |
 
-这些上限通过有界接口传入 `read.ReferenceStage.Establish(ctx, invocation, request, limits)`、`runtime.ReferenceService.Establish(ctx, tag, limits)`、`read.Aggregator.Aggregate(ctx, req, limits)` 及 `AggregateStrict(ctx, req, limits)`。
+这些上限通过有界接口传入 `read.ReferenceStage.Establish(ctx, invocation, request, limits)`、`runtime.ReferenceService.Establish(ctx, tag, limits)`、`read.Aggregator.ExecutePlan(ctx, req, plan, requireCorroboration, limits)`。
 
 ## 5. 运行时观测快照（`internal/runtime/memory_status.go`）
 

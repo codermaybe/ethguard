@@ -36,12 +36,16 @@ func (c *Client) subscriptionSources() ([]sub.Source, error) {
 	return c.runtime.SubscriptionSources()
 }
 
-// SubscribeNewHead opens a typed stream of atomic path changes.
-func (c *Client) SubscribeNewHead(ctx context.Context, policies ...sub.HeadSubscriptionPolicy) (*sub.HeadSubscription, error) {
+// startSubscription owns admission and rollback until the native stream
+// takes over the slot through OnClose. Each constructor controls when its
+// policy, filter and source membership are checked.
+func startSubscription[P, S any](c *Client, ctx context.Context, method string, policies []P,
+	defaultPolicy func() P, start func(context.Context, P, sub.RuntimeHooks) (*S, error),
+) (*S, error) {
 	if len(policies) > 1 {
 		return nil, fmt.Errorf("%w: at most one subscription policy", ErrInvalidRequest)
 	}
-	policy := sub.DefaultHeadSubscriptionPolicy()
+	policy := defaultPolicy()
 	if len(policies) == 1 {
 		policy = policies[0]
 	}
@@ -52,7 +56,7 @@ func (c *Client) SubscribeNewHead(ctx context.Context, policies ...sub.HeadSubsc
 	if err != nil {
 		return nil, err
 	}
-	ctx, progress, err := c.beginSubscription(ctx, "eth_subscribe:newHeads")
+	ctx, progress, err := c.beginSubscription(ctx, method)
 	if err != nil {
 		releaseSub()
 		return nil, err
@@ -63,12 +67,20 @@ func (c *Client) SubscribeNewHead(ctx context.Context, policies ...sub.HeadSubsc
 		OnBytesChanged: c.runtime.TrackSubscriptionBytes,
 		OnClose:        releaseSub,
 	}
-	stream, err := sub.NewHead(c.lifeCtx, ctx, c.subscriptionSources, policy, c.Mode(), hooks)
+	stream, err := start(ctx, policy, hooks)
 	if err != nil {
 		releaseSub()
 		progress.StopCore(err)
 	}
 	return stream, err
+}
+
+// SubscribeNewHead opens a typed stream of atomic path changes.
+func (c *Client) SubscribeNewHead(ctx context.Context, policies ...sub.HeadSubscriptionPolicy) (*sub.HeadSubscription, error) {
+	return startSubscription(c, ctx, "eth_subscribe:newHeads", policies, sub.DefaultHeadSubscriptionPolicy,
+		func(ctx context.Context, policy sub.HeadSubscriptionPolicy, hooks sub.RuntimeHooks) (*sub.HeadSubscription, error) {
+			return sub.NewHead(c.lifeCtx, ctx, c.subscriptionSources, policy, c.Mode(), hooks)
+		})
 }
 
 // SubscribeFilterLogs follows the committed Head path from its birth anchor.
@@ -77,37 +89,10 @@ func (c *Client) SubscribeNewHead(ctx context.Context, policies ...sub.HeadSubsc
 // crossing toBlock does not stop reorg tracking. latest is live, while safe,
 // finalized, pending and unknown filter extensions are rejected locally.
 func (c *Client) SubscribeFilterLogs(ctx context.Context, q ethapi.FilterQuery, policies ...sub.LogsSubscriptionPolicy) (*sub.LogsSubscription, error) {
-	if len(policies) > 1 {
-		return nil, fmt.Errorf("%w: at most one subscription policy", ErrInvalidRequest)
-	}
-	policy := sub.DefaultLogsSubscriptionPolicy()
-	if len(policies) == 1 {
-		policy = policies[0]
-	}
-	if c.isClosed() {
-		return nil, ErrPoolClosed
-	}
-	releaseSub, err := c.runtime.AdmitSubscription()
-	if err != nil {
-		return nil, err
-	}
-	ctx, progress, err := c.beginSubscription(ctx, "eth_subscribe:logs")
-	if err != nil {
-		releaseSub()
-		return nil, err
-	}
-	hooks := sub.RuntimeHooks{
-		FetchGate:      c.runtime.AcquireSubFetch,
-		DecodeGate:     c.runtime.AcquireDecode,
-		OnBytesChanged: c.runtime.TrackSubscriptionBytes,
-		OnClose:        releaseSub,
-	}
-	stream, err := sub.NewLogs(c.lifeCtx, ctx, c.subscriptionSources, q, policy, c.Mode(), hooks)
-	if err != nil {
-		releaseSub()
-		progress.StopCore(err)
-	}
-	return stream, err
+	return startSubscription(c, ctx, "eth_subscribe:logs", policies, sub.DefaultLogsSubscriptionPolicy,
+		func(ctx context.Context, policy sub.LogsSubscriptionPolicy, hooks sub.RuntimeHooks) (*sub.LogsSubscription, error) {
+			return sub.NewLogs(c.lifeCtx, ctx, c.subscriptionSources, q, policy, c.Mode(), hooks)
+		})
 }
 
 // SubscribeTransactionReceipts follows the committed Head path from birth.
@@ -115,35 +100,8 @@ func (c *Client) SubscribeFilterLogs(ctx context.Context, q ethapi.FilterQuery, 
 // filter selects complete, proven block receipts locally; no older history is
 // replayed. Each Next result atomically includes retractions and empty blocks.
 func (c *Client) SubscribeTransactionReceipts(ctx context.Context, q *ethapi.TransactionReceiptsQuery, policies ...sub.ReceiptsSubscriptionPolicy) (*sub.ReceiptsSubscription, error) {
-	if len(policies) > 1 {
-		return nil, fmt.Errorf("%w: at most one subscription policy", ErrInvalidRequest)
-	}
-	policy := sub.DefaultReceiptsSubscriptionPolicy()
-	if len(policies) == 1 {
-		policy = policies[0]
-	}
-	if c.isClosed() {
-		return nil, ErrPoolClosed
-	}
-	releaseSub, err := c.runtime.AdmitSubscription()
-	if err != nil {
-		return nil, err
-	}
-	ctx, progress, err := c.beginSubscription(ctx, "eth_subscribe:transactionReceipts")
-	if err != nil {
-		releaseSub()
-		return nil, err
-	}
-	hooks := sub.RuntimeHooks{
-		FetchGate:      c.runtime.AcquireSubFetch,
-		DecodeGate:     c.runtime.AcquireDecode,
-		OnBytesChanged: c.runtime.TrackSubscriptionBytes,
-		OnClose:        releaseSub,
-	}
-	stream, err := sub.NewReceipts(c.lifeCtx, ctx, c.subscriptionSources, q, policy, c.Mode(), hooks)
-	if err != nil {
-		releaseSub()
-		progress.StopCore(err)
-	}
-	return stream, err
+	return startSubscription(c, ctx, "eth_subscribe:transactionReceipts", policies, sub.DefaultReceiptsSubscriptionPolicy,
+		func(ctx context.Context, policy sub.ReceiptsSubscriptionPolicy, hooks sub.RuntimeHooks) (*sub.ReceiptsSubscription, error) {
+			return sub.NewReceipts(c.lifeCtx, ctx, c.subscriptionSources, q, policy, c.Mode(), hooks)
+		})
 }

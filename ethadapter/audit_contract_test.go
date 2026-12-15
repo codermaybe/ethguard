@@ -210,6 +210,41 @@ func TestIndependentAuditPanicCannotMakeSuccessfulBroadcastRetryable(t *testing.
 	}
 }
 
+func TestIndependentAuditCoreErrCannotMutateCallerRevert(t *testing.T) {
+	node := rpctest.NewNode(1)
+	t.Cleanup(node.Close)
+	node.Return("eth_getBlockByNumber", contractHeaderFields(t, contractBaseHeader()))
+	node.FailWithData("eth_call", 3, "execution reverted", json.RawMessage(`"0xdead"`), true)
+	var observed bool
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	client, err := ethadapter.Open(ethguard.Config{Endpoints: []string{node.URL()}, Logger: logger}, ethadapter.WithAudit(func(_ context.Context, event ethadapter.AuditEvent) {
+		var revert *ethguard.RevertError
+		if !errors.As(event.CoreErr, &revert) || !bytes.Equal(revert.Data, []byte{0xde, 0xad}) || string(revert.DataRaw) != `"0xdead"` {
+			t.Errorf("audit lost original revert data: %v", event.CoreErr)
+			return
+		}
+		if event.AdapterErr != nil || !errors.Is(event.CallResult.Err, revert) {
+			t.Errorf("audit revert should belong to the core snapshot: core=%v adapter=%v", event.CallResult.Err, event.AdapterErr)
+		}
+		observed = true
+		revert.Data[0] = 0xff
+		revert.DataRaw[3] = 'f'
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(client.Close)
+	_, err = client.CallContract(t.Context(), ethereum.CallMsg{}, big.NewInt(17))
+	var revert *ethguard.RevertError
+	if !observed || !errors.As(err, &revert) || !bytes.Equal(revert.Data, []byte{0xde, 0xad}) || string(revert.DataRaw) != `"0xdead"` {
+		t.Fatalf("audit mutation reached the caller: %#v", err)
+	}
+	if !strings.Contains(logs.String(), "ethadapter call") || !strings.Contains(logs.String(), revert.Error()) {
+		t.Fatalf("log lost original revert: %s", logs.String())
+	}
+}
+
 func TestIndependentRevertErrorDataPreservesNativeChainAndEmptyCapture(t *testing.T) {
 	for _, test := range []struct {
 		name string

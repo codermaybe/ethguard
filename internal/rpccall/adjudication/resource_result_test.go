@@ -76,7 +76,7 @@ func TestResourceStrictMatrix(t *testing.T) {
 					}
 				}
 				canonical := NewCanonicalEngine(nil, "fixture")
-				final, finalErr := canonical.Resolve(&c, false, saved)
+				final, finalErr := Resolve(canonical, &c, false, saved)
 				evaluate, evalErr := canonical.Evaluate(&c, saved)
 				for _, run := range []struct {
 					name     string
@@ -144,7 +144,7 @@ func TestResourceStrictLocalProcessingAndInternalPriority(t *testing.T) {
 			}
 			return string(raw), nil
 		}
-		options := []StrictOption{WithUnanimity(), WithQuorum(2)}
+		var options []StrictOption
 		if encode {
 			options = append(options, WithCanonicalValue(func(raw json.RawMessage) (json.RawMessage, error) {
 				if string(raw) == `"large"` {
@@ -153,14 +153,14 @@ func TestResourceStrictLocalProcessingAndInternalPriority(t *testing.T) {
 				return raw, nil
 			}))
 		}
-		o, err := ResolveObservations(context.Background(), NewStrictEngine(normalize, options...), nil, false, rpc.Request{}, items)
+		o, err := ResolveObservations(context.Background(), NewStrictEngine(normalize, options...), &Corroboration{Mode: rpc.CorroborationUnanimity, Floor: 2}, false, rpc.Request{}, items)
 		if !errors.Is(err, rpc.ErrMemoryBudget) || o.Decision.Adjudication.Reason != rpc.ReasonResourceLimit || o.Decision.Value != nil {
 			t.Fatalf("processing resource refusal ignored: %+v %v", o, err)
 		}
 	}
 	items := resourceObservations("AAAAL")
 	items[0].Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: rpc.ErrInvalidCanonicalResult}
-	o, err := ResolveObservations(context.Background(), NewStrictEngine(rpc.CanonicalJSON, WithQuorum(2)), nil, false, rpc.Request{}, items)
+	o, err := ResolveObservations(context.Background(), NewStrictEngine(rpc.CanonicalJSON), &Corroboration{Floor: 2}, false, rpc.Request{}, items)
 	if !errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrMemoryBudget) || o.Decision.Adjudication.Reason != rpc.ReasonInternalFailure {
 		t.Fatalf("internal failure masked: %+v %v", o, err)
 	}

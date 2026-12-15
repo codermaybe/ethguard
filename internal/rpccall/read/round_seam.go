@@ -26,28 +26,26 @@ func ObservationFromEmission(emission pool.Emission) rpc.Observation {
 	return rpc.Observation{Attempted: emission.Attempted, Source: emission.Src.Ref(), Response: emission.Response, Evidence: emission.Evidence}
 }
 
-// RoundHasUsable reports whether a fan-out produced anything a resolution
-// could even start from: a delivered value or a structured protocol error the
-// policy domain may yet read.
-func RoundHasUsable(emissions []pool.Emission) bool {
-	return hasUsableEmission(emissions)
-}
-
-// RoundMalformedFault reports whether every delivered response failed the
-// structural admission stage, and the classified error the pipeline surfaces
-// for that state.
-func RoundMalformedFault(emissions []pool.Emission) (bool, error) {
-	return hasMalformedAdmission(emissions), firstMalformedAdmission(emissions)
-}
-
-// RoundOutcome preserves source facts on exits before adjudication. Available
-// answers remain unassessed, and the conclusion remains ReasonUnassessed.
-func RoundOutcome(emissions []pool.Emission) adjudication.Outcome {
-	obs := make([]rpc.Observation, len(emissions))
-	for i, emission := range emissions {
-		obs[i] = ObservationFromEmission(emission)
+// RoundHasUsable reports whether a result or protocol answer remains eligible
+// for resolution. Both reference and business reads use the admitted facts.
+func RoundHasUsable(sources []rpc.SourceSummary) bool {
+	for _, source := range sources {
+		if pool.DispositionFacts(source.Exchange, source.Answer, nil, nil).VoteEligible {
+			return true
+		}
 	}
-	return adjudication.UnassessedOutcome(obs)
+	return false
+}
+
+// FirstMalformedSource preserves the first admission error in member order.
+// Callers consult it only after ruling out usable answers and collection errors.
+func FirstMalformedSource(sources []rpc.SourceSummary) error {
+	for _, source := range sources {
+		if cause := adjudication.SourceCause(source, false); errors.Is(cause, rpc.ErrMalformedResponse) {
+			return cause
+		}
+	}
+	return nil
 }
 
 // RecordRound projects the round's decision and existing source judgments into
@@ -57,11 +55,13 @@ func RecordRound(rec observe.Recorder, started time.Time, method string, decisio
 	if rec == nil || rec == observe.Nop {
 		return
 	}
-	recordSlots(rec, started, method, decision, resolveErr, slotsFromEmissions(emissions), verdicts)
+	state := invocationState{slots: slotsFromEmissions(emissions)}
+	state.recordVerdicts(verdicts)
+	recordSlots(rec, started, method, decision, resolveErr, state.slots)
 }
 
 // recordSlots consumes the member's authoritative facts after compaction.
-func recordSlots(rec observe.Recorder, started time.Time, method string, decision rpc.Decision, resolveErr error, slots []memberSlot, verdicts []adjudication.SourceVerdict) {
+func recordSlots(rec observe.Recorder, started time.Time, method string, decision rpc.Decision, resolveErr error, slots []memberSlot) {
 	if rec == nil || rec == observe.Nop {
 		return
 	}
@@ -76,7 +76,6 @@ func recordSlots(rec observe.Recorder, started time.Time, method string, decisio
 	} else {
 		event.Status = decision.Status.String()
 	}
-	attemptClass := sourceAttemptClassifier(verdicts)
 	for _, slot := range slots {
 		if !slot.Attempted {
 			continue
@@ -84,10 +83,26 @@ func recordSlots(rec observe.Recorder, started time.Time, method string, decisio
 		event.Attempts = append(event.Attempts, observe.SourceEvent{
 			Source: slot.Src.Name(),
 			RTT:    slot.RTT,
-			Failed: !attemptClass(slot.sourceFacts()),
+			Failed: !attemptSucceeded(slot.sourceFacts()),
 		})
 	}
 	rec.RecordDecision(event)
+}
+
+// attemptSucceeded classifies recorded judgments without re-running policy.
+func attemptSucceeded(source rpc.SourceSummary) bool {
+	disposition := pool.DispositionFacts(source.Exchange, source.Answer, nil, nil)
+	if disposition.LocalExcluded || source.Answer.Interpretation.State == rpc.InterpretationInternalFailure {
+		return true
+	}
+	if source.Answer.Interpretation.State == rpc.InterpretationRejected {
+		return false
+	}
+	// A protocol answer outside the method domain is still an exchange.
+	if source.Answer.Kind == rpc.AnswerProtocolError && source.Exchange.Cause == nil {
+		return true
+	}
+	return disposition.HealthDelta >= 0
 }
 
 // CollectFault renders one fan-out-level failure the way decision faults

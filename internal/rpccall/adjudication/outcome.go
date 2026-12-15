@@ -113,20 +113,25 @@ func validateMaterialObservations(obs []rpc.Observation) error {
 
 // ValidateSources checks outcomes over already-processed, payload-free facts.
 func (o Outcome) ValidateSources(obs []rpc.SourceSummary) error {
+	_, err := o.validate(obs)
+	return err
+}
+
+func (o Outcome) validate(obs []rpc.SourceSummary) (outcomeLedger, error) {
 	ledger, err := buildOutcomeLedger(o, obs)
-	if err != nil {
-		return err
+	if err == nil {
+		err = validateSupportRejectPartition(o, &ledger)
 	}
-	if err := validateSupportRejectPartition(o, &ledger); err != nil {
-		return err
+	if err == nil {
+		err = validateCandidatesAndAdjudication(o, &ledger)
 	}
-	return validateCandidatesAndAdjudication(o, &ledger)
+	return ledger, err
 }
 
 type outcomeLedger struct {
-	inputs    map[string]rpc.SourceSummary
-	relations map[string]rpc.VerdictKind
-	members   map[string]rpc.VerdictKind
+	inputs   map[string]rpc.SourceSummary
+	verdicts map[string]SourceVerdict
+	members  map[string]rpc.VerdictKind
 }
 
 func invalidOutcome(reason string) error {
@@ -141,13 +146,13 @@ func buildOutcomeLedger(o Outcome, obs []rpc.SourceSummary) (outcomeLedger, erro
 	if err != nil {
 		return outcomeLedger{}, err
 	}
-	relations := make(map[string]rpc.VerdictKind, len(o.Verdicts))
+	verdicts := make(map[string]SourceVerdict, len(o.Verdicts))
 	for _, v := range o.Verdicts {
 		input, exists := inputs[v.Source.ID]
-		if _, duplicate := relations[v.Source.ID]; !exists || duplicate || input.Source != v.Source {
+		if _, duplicate := verdicts[v.Source.ID]; !exists || duplicate || input.Source != v.Source {
 			return outcomeLedger{}, invalidOutcome("unknown, duplicate or changed source")
 		}
-		relations[v.Source.ID] = v.Kind
+		verdicts[v.Source.ID] = v
 		if err := validateVerdictFacts(v, input); err != nil {
 			return outcomeLedger{}, err
 		}
@@ -155,7 +160,7 @@ func buildOutcomeLedger(o Outcome, obs []rpc.SourceSummary) (outcomeLedger, erro
 			return outcomeLedger{}, err
 		}
 	}
-	return outcomeLedger{inputs: inputs, relations: relations}, nil
+	return outcomeLedger{inputs: inputs, verdicts: verdicts}, nil
 }
 
 // Predicate 1: identity & coverage.
@@ -243,7 +248,7 @@ func validateSupportRejectPartition(o Outcome, ledger *outcomeLedger) error {
 			if _, duplicate := members[source.ID]; duplicate {
 				return invalidOutcome("duplicate supporter or source in both support and dissent")
 			}
-			if input, exists := ledger.inputs[source.ID]; !exists || input.Source != source || ledger.relations[source.ID] != set.kind {
+			if input, exists := ledger.inputs[source.ID]; !exists || input.Source != source || ledger.verdicts[source.ID].Kind != set.kind {
 				return invalidOutcome("support/dissent disagrees with source judgment")
 			}
 			members[source.ID] = set.kind
@@ -269,7 +274,7 @@ func validateCandidatesAndAdjudication(o Outcome, ledger *outcomeLedger) error {
 		var relation rpc.VerdictKind
 		for i, source := range group.Sources {
 			input, exists := ledger.inputs[source.ID]
-			kind := ledger.relations[source.ID]
+			kind := ledger.verdicts[source.ID].Kind
 			if !exists || source != input.Source || grouped[source.ID] || (kind != rpc.VerdictSupported && kind != rpc.VerdictDissented) {
 				return invalidOutcome("duplicate or invalid candidate member")
 			}
@@ -314,12 +319,18 @@ func (o *Outcome) ProjectSummaries(obs []rpc.SourceSummary) {
 	for _, verdict := range o.Verdicts {
 		verdicts[verdict.Source.ID] = verdict
 	}
-	o.Decision.Sources = make([]rpc.SourceSummary, len(obs))
-	for i, input := range obs {
-		v := verdicts[input.Source.ID]
-		input.Answer.Interpretation, input.Relation = v.Method, v.Kind
-		o.Decision.Sources[i] = input
+	owned := make([]rpc.SourceSummary, len(obs))
+	copy(owned, obs)
+	o.projectOwned(owned, verdicts)
+}
+
+// projectOwned transfers an isolated snapshot in the original slot order.
+func (o *Outcome) projectOwned(obs []rpc.SourceSummary, verdicts map[string]SourceVerdict) {
+	for i := range obs {
+		v := verdicts[obs[i].Source.ID]
+		obs[i].Answer.Interpretation, obs[i].Relation = v.Method, v.Kind
 	}
+	o.Decision.Sources = obs
 	o.projectSourceFaults()
 }
 
@@ -454,18 +465,11 @@ func applyCandidateVerdicts(verdicts []SourceVerdict, support, reject []rpc.Sour
 	}
 }
 
-func completeSourceOutcome(obs []rpc.SourceSummary, decision rpc.Decision, verdicts []SourceVerdict, err error) (Outcome, error) {
-	o := Outcome{Decision: decision, Verdicts: verdicts}
+func judgment(decision rpc.Decision, verdicts []SourceVerdict, err error) (Outcome, error) {
 	if errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrInvalidOutcome) {
-		o.Decision.Adjudication.Reason = rpc.ReasonInternalFailure
+		decision.Adjudication.Reason = rpc.ReasonInternalFailure
 	}
-	if contractErr := o.ValidateSources(obs); contractErr != nil {
-		err = errors.Join(contractErr, err)
-		o.Decision.Status = rpc.Unknown
-		o.Decision.Adjudication.Reason = rpc.ReasonInternalFailure
-	}
-	o.ProjectSummaries(obs)
-	return o, err
+	return Outcome{Decision: decision, Verdicts: verdicts}, err
 }
 
 // UnassessedOutcome preserves a collected round before a resolver runs. It uses
@@ -487,6 +491,7 @@ func UnassessedSources(obs []rpc.SourceSummary) Outcome {
 			v.Kind = rpc.VerdictUnusable
 		}
 	}
-	outcome, _ := completeSourceOutcome(obs, rpc.Decision{Adjudication: rpc.Adjudication{Basis: len(obs)}}, verdicts, nil)
+	outcome := Outcome{Decision: rpc.Decision{Adjudication: rpc.Adjudication{Basis: len(obs)}}, Verdicts: verdicts}
+	outcome.ProjectSummaries(obs)
 	return outcome
 }

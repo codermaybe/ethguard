@@ -24,6 +24,8 @@ type HealthSnapshot struct {
 	LastSuccess          time.Time
 	LastFailure          time.Time
 	LastError            error
-	TipHeight            uint64
-	TipObservedAt        time.Time
+	// TipHeight and TipObservedAt are retained for compatibility. The pool
+	// does not sample tips, so these fields are zero in its snapshots.
+	TipHeight     uint64
+	TipObservedAt time.Time
 }

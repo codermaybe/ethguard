@@ -47,10 +47,8 @@ func TestPendingLocalSlice(t *testing.T) {
 			}
 			// The declaration never installs a local pending rejection: the
 			// pending shape must reach the providers untouched.
-			if tc.plan.PendingReject != nil {
-				if err := tc.plan.PendingReject(rpc.Request{Method: tc.name, Params: withRef([]any{"0xabc"}, tc.pos, "pending")}); err != nil {
-					t.Fatalf("%s rejected the pending spelling locally: %v", tc.name, err)
-				}
+			if err := tc.plan.CheckPending(rpc.Request{Method: tc.name, Params: withRef([]any{"0xabc"}, tc.pos, "pending")}); err != nil {
+				t.Fatalf("%s rejected the pending spelling locally: %v", tc.name, err)
 			}
 		}
 	})

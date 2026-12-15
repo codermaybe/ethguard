@@ -37,8 +37,8 @@ func TestFrozenRequestRewritesOnlyChangedSlots(t *testing.T) {
 		t.Fatalf("unchanged request rebuilt: %v", err)
 	}
 	plan := ReadPlan{Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, EIP1898: true}}
-	if _, err := frozen.PrepareWithReference(plan, planEvidence("latest"), true, planTestBasis()); err != nil {
-		t.Fatal(err)
+	if _, changed, err := frozen.PrepareWithReference(plan, planEvidence("latest"), true, planTestBasis()); err != nil || !changed {
+		t.Fatalf("reference rewrite changed=%v: %v", changed, err)
 	}
 	if slot := frozen.wire[0].(json.RawMessage); &slot[0] != &original[0] {
 		t.Fatal("unchanged slot copied before final assembly")
@@ -65,6 +65,25 @@ func TestFrozenRequestRewritesOnlyChangedSlots(t *testing.T) {
 	}
 }
 
+func TestFrozenRequestKeepsDefaultWhenReferenceDoesNotRewrite(t *testing.T) {
+	frozen, err := FreezeRequest(rpc.Request{Params: []any{"payload"}}, frozenLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := ReadPlan{Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1}, DefaultTag: "pending"}}
+	if err := frozen.ApplyReferenceDefault(plan); err != nil {
+		t.Fatal(err)
+	}
+	pin, changed, err := frozen.PrepareWithReference(plan, rpc.ReferenceEvidence{}, false, Basis{})
+	if err != nil || changed || pin != "" {
+		t.Fatalf("unexpected reference rewrite: pin=%q changed=%v err=%v", pin, changed, err)
+	}
+	wire, snapshot, err := frozen.Wire()
+	if err != nil || string(snapshot) != `["payload","pending"]` || len(wire) != 2 || string(wire[1].(json.RawMessage)) != `"pending"` {
+		t.Fatalf("default lost: wire=%s snapshot=%s err=%v", wire, snapshot, err)
+	}
+}
+
 func TestFrozenRequestRejectsMultiSlotRewriteAtomically(t *testing.T) {
 	limits := frozenLimits()
 	limits.MaxBytes = 90
@@ -75,7 +94,7 @@ func TestFrozenRequestRejectsMultiSlotRewriteAtomically(t *testing.T) {
 	plan := ReadPlan{Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{0, 1}}}
 	ref := planEvidence("latest")
 	ref.Hash = "0x" + string(bytes.Repeat([]byte{'a'}, 64))
-	if _, err := frozen.PrepareWithReference(plan, ref, true, planTestBasis()); !errors.Is(err, rpc.ErrMemoryBudget) {
+	if _, changed, err := frozen.PrepareWithReference(plan, ref, true, planTestBasis()); changed || !errors.Is(err, rpc.ErrMemoryBudget) {
 		t.Fatalf("oversized combined rewrite: %v", err)
 	}
 	_, snapshot, err := frozen.Wire()

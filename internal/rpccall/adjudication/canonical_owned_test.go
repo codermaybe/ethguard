@@ -61,7 +61,7 @@ func TestCanonicalResultOwnedGettersAndInternedEvidenceStayIndependent(t *testin
 		valueCopy[0], evidenceCopy[0] = '[', '['
 		observed = append(observed, paired)
 	}
-	outcome, err := NewCanonicalEngine(nil, "test").Resolve(&Corroboration{Floor: 2}, false, observed)
+	outcome, err := Resolve(NewCanonicalEngine(nil, "test"), &Corroboration{Floor: 2}, false, observed)
 	if err != nil || string(outcome.Decision.Value) != `{"v":1}` || string(outcome.Decision.Provenance) != `{"source":"a"}` || len(outcome.Decision.Support) != 2 {
 		t.Fatalf("owned candidates changed value, support or representative evidence: %+v %v", outcome.Decision, err)
 	}

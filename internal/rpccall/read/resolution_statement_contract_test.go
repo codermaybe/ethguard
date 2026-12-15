@@ -86,7 +86,7 @@ func TestMedianOutcomeSharesSourceJudgments(t *testing.T) {
 // all projections, without evaluating candidate payloads.
 func TestCollectionTimeoutExitClassifiesFromItsOwnRecords(t *testing.T) {
 	rec := &captureRecorder{}
-	agg, _ := faultAggregator(t, eventPolicy(), false, func(i int, node *rpctest.Node) {
+	agg, _ := faultAggregator(t, quantityPlan().Engine, false, func(i int, node *rpctest.Node) {
 		// The answer never lands before the fan-out deadline: the handler
 		// waits for the request's own context, which the collect timeout
 		// cancels.

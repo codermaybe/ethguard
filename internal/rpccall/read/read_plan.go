@@ -22,6 +22,8 @@ func forwardPlan(method string) adjudication.ReadPlan {
 func WithPlans(plans map[string]adjudication.ReadPlan) Option {
 	return func(a *Aggregator) {
 		for method, plan := range plans {
+			// The registry key owns the wire identity, including for injected plans.
+			plan.Method = method
 			a.plans[method] = plan
 		}
 	}

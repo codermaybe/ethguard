@@ -12,6 +12,7 @@ import (
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/client/values"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
+	"github.com/codermaybe/ethguard/internal/runtime"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -25,16 +26,7 @@ func (c *Client) CallContract(ctx context.Context, msg ethapi.CallMsg, blockNumb
 		if err != nil {
 			return nil, CallResult{}, err
 		}
-		call, err := toCallArg(msg)
-		if err != nil {
-			return nil, CallResult{}, err
-		}
-		decision, err := e.callTyped(methods.MethodCall, call, blockArg)
-		if err != nil {
-			return nil, CallResult{Decision: &decision}, err
-		}
-		data, err := decodeCallDecision(decision)
-		return data, CallResult{Decision: &decision}, err
+		return e.callContract(msg, blockArg)
 	})
 }
 
@@ -44,32 +36,28 @@ func (c *Client) CallContractAtHash(ctx context.Context, msg ethapi.CallMsg, blo
 		if err != nil {
 			return nil, CallResult{}, err
 		}
-		call, err := toCallArg(msg)
-		if err != nil {
-			return nil, CallResult{}, err
-		}
-		decision, err := e.callTyped(methods.MethodCall, call, hashBlockArg(blockHash))
-		if err != nil {
-			return nil, CallResult{Decision: &decision}, err
-		}
-		data, err := decodeCallDecision(decision)
-		return data, CallResult{Decision: &decision}, err
+		return e.callContract(msg, hashBlockArg(blockHash))
 	})
 }
 
 func (c *Client) PendingCallContract(ctx context.Context, msg ethapi.CallMsg) ([]byte, CallResult, error) {
 	return executeOperation(c, ctx, func(e *execution) ([]byte, CallResult, error) {
-		call, err := toCallArg(msg)
-		if err != nil {
-			return nil, CallResult{}, err
-		}
-		decision, err := e.callTyped(methods.MethodCall, call, "pending")
-		if err != nil {
-			return nil, CallResult{Decision: &decision}, err
-		}
-		data, err := decodeCallDecision(decision)
-		return data, CallResult{Decision: &decision}, err
+		return e.callContract(msg, "pending")
 	})
+}
+
+func (e *execution) callContract(msg ethapi.CallMsg, blockArg any) ([]byte, CallResult, error) {
+	call, err := toCallArg(msg)
+	if err != nil {
+		return nil, CallResult{}, err
+	}
+	decision, err := e.callTyped(methods.MethodCall, call, blockArg)
+	result := CallResult{Decision: &decision}
+	if err != nil {
+		return nil, result, err
+	}
+	data, err := decodeCallDecision(decision)
+	return data, result, err
 }
 
 // RevertError reports an accepted eth_call execution revert and preserves its
@@ -139,6 +127,11 @@ func decodeCallDecision(decision rpc.Decision) ([]byte, error) {
 // toCallArg validates the generated request model and freezes its complete
 // official fields as canonical JSON before reference preparation.
 func toCallArg(msg ethapi.CallMsg) (json.RawMessage, error) {
+	// Reject input that cannot fit even by itself before MarshalJSON copies
+	// it. The bounded request encoder still checks the complete parameters.
+	if msg.Input != nil && len(*msg.Input) > runtime.MaxRequestBytes-len(`{"input":""}`) {
+		return nil, fmt.Errorf("ethguard: call input exceeds request size limit: %w", rpc.ErrMemoryBudget)
+	}
 	raw, err := json.Marshal(msg)
 	if err != nil {
 		return nil, fmt.Errorf("%w: call message: %v", rpc.ErrInvalidRequest, err)
@@ -147,6 +140,7 @@ func toCallArg(msg ethapi.CallMsg) (json.RawMessage, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: call message: %v", rpc.ErrInvalidRequest, err)
 	}
+	// Keep canonical spelling and JSON escaping for authorization extensions.
 	raw, err = json.Marshal(checked)
 	if err != nil {
 		return nil, fmt.Errorf("%w: call message: %v", rpc.ErrInvalidRequest, err)
@@ -160,11 +154,7 @@ func toCallArg(msg ethapi.CallMsg) (json.RawMessage, error) {
 // no-valid-response; the revert is never laundered into a number.
 func (c *Client) EstimateGas(ctx context.Context, msg ethapi.CallMsg) (uint64, CallResult, error) {
 	return executeOperation(c, ctx, func(e *execution) (uint64, CallResult, error) {
-		call, err := toCallArg(msg)
-		if err != nil {
-			return 0, CallResult{}, err
-		}
-		return e.estimateGasWithArg(call, "latest")
+		return e.estimateGas(msg, "latest")
 	})
 }
 
@@ -174,11 +164,7 @@ func (c *Client) EstimateGasAtBlock(ctx context.Context, msg ethapi.CallMsg, blo
 		if err != nil {
 			return 0, CallResult{}, err
 		}
-		call, err := toCallArg(msg)
-		if err != nil {
-			return 0, CallResult{}, err
-		}
-		return e.estimateGasWithArg(call, arg)
+		return e.estimateGas(msg, arg)
 	})
 }
 
@@ -188,21 +174,22 @@ func (c *Client) EstimateGasAtBlockHash(ctx context.Context, msg ethapi.CallMsg,
 		if err != nil {
 			return 0, CallResult{}, err
 		}
-		call, err := toCallArg(msg)
-		if err != nil {
-			return 0, CallResult{}, err
-		}
-		return e.estimateGasWithArg(call, hashBlockArg(blockHash))
+		return e.estimateGas(msg, hashBlockArg(blockHash))
 	})
 }
 
-func (e *execution) estimateGasWithArg(call json.RawMessage, blockArg any) (uint64, CallResult, error) {
-	decision, err := e.callTyped(methods.MethodEstimateGas, call, blockArg)
+func (e *execution) estimateGas(msg ethapi.CallMsg, blockArg any) (uint64, CallResult, error) {
+	call, err := toCallArg(msg)
 	if err != nil {
-		return 0, CallResult{Decision: &decision}, err
+		return 0, CallResult{}, err
+	}
+	decision, err := e.callTyped(methods.MethodEstimateGas, call, blockArg)
+	result := CallResult{Decision: &decision}
+	if err != nil {
+		return 0, result, err
 	}
 	gas, err := values.DecodeGasEstimate(decision.Value)
-	return gas, CallResult{Decision: &decision}, err
+	return gas, result, err
 }
 
 // SuggestGasTipCap returns the fleet's lower-median priority-fee estimate —

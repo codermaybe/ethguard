@@ -87,7 +87,7 @@ func TestCallRevertCoreDropsUnadjudicatedAliases(t *testing.T) {
 				}
 				saved = append(saved, SlotObservation{Source: SourceFacts(item), Value: callSlot{result: &answer.CallResult}})
 			}
-			outcome, err := p.Resolve(&Corroboration{Floor: 2}, false, saved)
+			outcome, err := Resolve(p, &Corroboration{Floor: 2}, false, saved)
 			d := outcome.Decision
 			if err != nil || d.Status != rpc.Corroborated || string(d.Value) != want {
 				t.Fatalf("unadjudicated context leaked into Core: %s, %v", d.Value, err)

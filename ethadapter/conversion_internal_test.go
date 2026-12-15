@@ -2,10 +2,12 @@ package ethadapter
 
 import (
 	"encoding/json"
+	"errors"
 	"math/big"
 	"strings"
 	"testing"
 
+	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
@@ -90,5 +92,14 @@ func TestFilterOmitsEmptyAddressAndPreservesTopicWildcard(t *testing.T) {
 	}
 	if string(fields["topics"]) != "[null,[]]" {
 		t.Fatalf("topics=%s", fields["topics"])
+	}
+}
+
+func TestFeeHistoryRejectsMalformedOmittedBlobFee(t *testing.T) {
+	fees := []ethapi.Quantity{"0x0", "0x01"}
+	got, _, err := feeHistoryResult(&ethapi.FeeHistoryResult{OldestBlock: "0x1", BaseFeePerBlobGas: &fees}, ethguard.CallResult{})
+	var failure *ConversionError
+	if got != nil || !errors.As(err, &failure) || failure.Field != "baseFeePerBlobGas" {
+		t.Fatalf("malformed omitted blob fee accepted: %v, %v", got, err)
 	}
 }

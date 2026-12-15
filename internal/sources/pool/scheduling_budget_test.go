@@ -48,7 +48,7 @@ func TestSourceBudgetSharedByReadWriteAndAdmission(t *testing.T) {
 	}
 	completed := make(chan error, 2)
 	go func() {
-		_, err := p.CollectVoting(ctx, "eth_getBlockByNumber", []any{"latest", false}, CollectOptions{})
+		_, err := p.drainReadStream(ctx, "eth_getBlockByNumber", []any{"latest", false}, CollectOptions{})
 		completed <- err
 	}()
 	go func() {
@@ -70,7 +70,7 @@ func TestSourceBudgetSharedByReadWriteAndAdmission(t *testing.T) {
 			var err error
 			switch route {
 			case "voting read":
-				emissions, err = p.CollectVoting(waitCtx, "eth_getBalance", nil, CollectOptions{})
+				emissions, err = p.drainReadStream(waitCtx, "eth_getBalance", nil, CollectOptions{})
 			case "selected read":
 				emissions, err = p.Collect(waitCtx, "eth_blockNumber", nil, CollectOptions{Sources: []*Source{source}})
 			case "forward":
@@ -78,7 +78,7 @@ func TestSourceBudgetSharedByReadWriteAndAdmission(t *testing.T) {
 			case "write":
 				emissions, err = p.Broadcast(waitCtx, "eth_sendRawTransaction", nil)
 			case "admission":
-				_, err = p.CallSource(waitCtx, source, "eth_getUncleByBlockHashAndIndex", nil)
+				_, err = p.CallSourceWithLimits(waitCtx, source, "eth_getUncleByBlockHashAndIndex", nil, 0, 0)
 			}
 			if !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("budget wait err = %v", err)
@@ -105,7 +105,7 @@ func TestSourceBudgetSharedByReadWriteAndAdmission(t *testing.T) {
 			t.Fatal("held calls did not finish")
 		}
 	}
-	emissions, err := p.CollectVoting(ctx, "eth_getBalance", nil, CollectOptions{})
+	emissions, err := p.drainReadStream(ctx, "eth_getBalance", nil, CollectOptions{})
 	if err != nil || len(emissions) != 1 || !emissions[0].Attempted || emissions[0].Response.Err() != nil {
 		t.Fatalf("budget did not recover: %+v, err = %v", emissions, err)
 	}

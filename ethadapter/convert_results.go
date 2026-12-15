@@ -66,7 +66,7 @@ func feeHistoryResult(v *ethapi.FeeHistoryResult, _ ethguard.CallResult) (*ether
 	}
 	if v.BaseFeePerBlobGas != nil {
 		for _, n := range *v.BaseFeePerBlobGas {
-			c.big("baseFeePerBlobGas", string(n))
+			c.quantitySpelling("baseFeePerBlobGas", &n)
 		}
 		c.report.add("baseFeePerBlobGas", "ethereum.FeeHistory has no blob fee field")
 	}

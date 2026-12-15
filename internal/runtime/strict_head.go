@@ -65,17 +65,6 @@ type strictHeadRound struct {
 	collectErr error
 }
 
-// referenceTipFreshness maps an establishment tag to the scheduling scope the
-// pool applies to that round. The sampler observes latest block numbers, so it
-// can gate latest reads; safe and finalized views are not described by those
-// samples and must not be paused as if latest were their freshness level.
-func referenceTipFreshness(tag string) pool.TipFreshnessScope {
-	if rpc.ReferenceKindForTag(tag) == rpc.ReferenceLatest {
-		return pool.TipFreshnessLatest
-	}
-	return pool.TipFreshnessExempt
-}
-
 // establish runs one round for the requested tag. A nil member snapshot
 // selects the pool's current voting members (direct facade calls); an
 // explicit snapshot is the invocation's frozen basis (establishment stage).
@@ -115,21 +104,13 @@ func (e *StrictHeadEstablishment) finishCommon(ctx context.Context, members []*p
 	// the pipeline's does: a malformed body can never win a cluster. The raw
 	// response keeps its original bytes while admission records its judgment.
 	read.RejectUnsafeJSON(emissions)
-	observations := make([]rpc.Observation, len(emissions))
-	participants := make([]rpc.SourceRef, 0, len(emissions))
+	participants := make([]rpc.SourceRef, len(emissions))
 	for i, emission := range emissions {
-		observations[i] = read.ObservationFromEmission(emission)
-		participants = append(participants, observations[i].Source)
+		participants[i] = emission.Src.Ref()
 	}
-
-	decision := rpc.Decision{Status: rpc.Unknown, Participants: participants}
-	slotOutcome := read.RoundOutcome(emissions)
-	decision.Sources, decision.SourceFaults, decision.Faults = slotOutcome.Decision.Sources, slotOutcome.Decision.SourceFaults, slotOutcome.Decision.Faults
-	decision.Adjudication = slotOutcome.Decision.Adjudication
-	decision.Adjudication.Required = snap.Required(len(members))
 	if common.found && collectErr == nil {
 		outcome, paths, err := commonOutcome(common, snap)
-		decision = attachReferenceParentFaults(outcome.Decision, common.parentFaults)
+		decision := attachReferenceParentFaults(outcome.Decision, common.parentFaults)
 		decision.Participants = participants
 		ref := evidenceFromDecision(decision, tag)
 		ref.Hash, ref.Height, ref.Paths = common.target.Hash, common.target.Number, paths
@@ -144,17 +125,22 @@ func (e *StrictHeadEstablishment) finishCommon(ctx context.Context, members []*p
 		read.RecordRound(e.rec, started, anchorMethodName, decision, err, emissions, outcome.Verdicts)
 		return strictHeadRound{reference: ref, emissions: emissions}, err
 	}
-	if collectErr != nil && !read.RoundHasUsable(emissions) {
-		// A terminal collection failure with nothing usable returns the pool's
-		// own sentinel, with the round's faults attached.
-		decision = attachRoundFaults(decision, collectErr)
-		reference := evidenceFromDecision(decision, tag)
-		read.RecordRound(e.rec, started, anchorMethodName, decision, collectErr, emissions, slotOutcome.Verdicts)
-		return strictHeadRound{reference: reference, emissions: emissions, collectErr: collectErr}, collectErr
+	observations := make([]rpc.Observation, len(emissions))
+	for i, emission := range emissions {
+		observations[i] = read.ObservationFromEmission(emission)
 	}
-	if collectErr == nil && !read.RoundHasUsable(emissions) {
-		if malformed, malformedErr := read.RoundMalformedFault(emissions); malformed {
-			err := fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, malformedErr)
+	slotOutcome := adjudication.UnassessedOutcome(observations)
+	decision := slotOutcome.Decision
+	decision.Participants = participants
+	decision.Adjudication.Required = snap.Required(len(members))
+	if !read.RoundHasUsable(decision.Sources) {
+		err := collectErr
+		if err != nil {
+			decision = attachRoundFaults(decision, collectErr)
+		} else if malformed := read.FirstMalformedSource(decision.Sources); malformed != nil {
+			err = fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, malformed)
+		}
+		if err != nil {
 			reference := evidenceFromDecision(decision, tag)
 			read.RecordRound(e.rec, started, anchorMethodName, decision, err, emissions, slotOutcome.Verdicts)
 			return strictHeadRound{reference: reference, emissions: emissions, collectErr: collectErr}, err
@@ -165,21 +151,15 @@ func (e *StrictHeadEstablishment) finishCommon(ctx context.Context, members []*p
 	outcome := slotOutcome
 	resolveErr := processingErr
 	if processingErr == nil {
-		outcome, resolveErr = e.head.Resolve(&snap, false, processed)
+		outcome, resolveErr = adjudication.Resolve(e.head, &snap, false, processed)
 		if common.parentResource == nil && common.parentInternal == nil {
 			outcome.Decision = restoreAnchorSourceValue(outcome.Decision, observations)
 		}
 	} else {
 		outcome.Decision.Adjudication.Reason = rpc.ReasonInternalFailure
 	}
-	// The resolution's own decision does not carry the fan-out's membership;
-	// every emission keeps the participant slot the pipeline's project phase
-	// gives it.
-	if contractErr := outcome.Validate(observations); contractErr != nil {
-		resolveErr = errors.Join(contractErr, resolveErr)
-		outcome = slotOutcome
-		outcome.Decision.Adjudication.Reason = rpc.ReasonInternalFailure
-	}
+	// NewCanonicalSlot has checked each material response. Resolve validates
+	// the resulting source facts and verdicts before restoring wire spelling.
 	decision = attachReferenceParentFaults(outcome.Decision, common.parentFaults)
 	if ctx.Err() == nil && !errors.Is(resolveErr, rpc.ErrInvalidOutcome) && !errors.Is(resolveErr, rpc.ErrInvalidCanonicalResult) && (common.parentInternal != nil || !common.found && common.parentResource != nil) {
 		decision.Status, decision.Value = rpc.Unknown, nil

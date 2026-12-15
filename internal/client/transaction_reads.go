@@ -1,10 +1,8 @@
 package client
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"math/big"
 	"strconv"
 
 	"github.com/codermaybe/ethguard/ethapi"
@@ -61,23 +59,32 @@ func (c *Client) TransactionCount(ctx context.Context, blockHash ethapi.Hash) (u
 		if err != nil {
 			return 0, CallResult{}, err
 		}
-		decision, err := e.callTyped(methods.MethodGetBlockTransactionCountByHash, string(blockHash))
-		if err != nil {
-			return 0, CallResult{Decision: &decision}, err
-		}
-		if bytes.Equal(bytes.TrimSpace(decision.Value), []byte("null")) {
-			return 0, CallResult{Decision: &decision}, rpc.ErrNotFound
-		}
-		decimal, err := c.Normalize(methods.MethodGetBlockTransactionCountByHash, decision.Value)
-		if err != nil {
-			return 0, CallResult{Decision: &decision}, fmt.Errorf("%w: decode %s: %v", rpc.ErrMalformedResponse, methods.MethodGetBlockTransactionCountByHash, err)
-		}
-		value, ok := new(big.Int).SetString(decimal, 10)
-		if !ok || !value.IsUint64() || (strconv.IntSize == 32 && value.BitLen() > 32) {
-			return 0, CallResult{Decision: &decision}, fmt.Errorf("%w: transaction count out of range %q", rpc.ErrMalformedResponse, decimal)
-		}
-		return uint(value.Uint64()), CallResult{Decision: &decision}, nil
+		return e.readTransactionCount(methods.MethodGetBlockTransactionCountByHash, string(blockHash))
 	})
+}
+
+func (e *execution) readTransactionCount(method, block string) (uint, CallResult, error) {
+	decision, err := e.callTyped(method, block)
+	result := CallResult{Decision: &decision}
+	if err != nil {
+		return 0, result, err
+	}
+	if method == methods.MethodGetBlockTransactionCountByHash && codec.IsJSONNull(decision.Value) {
+		return 0, result, rpc.ErrNotFound
+	}
+	quantity, err := ethapi.NewQuantity(decision.Value)
+	if err != nil {
+		return 0, result, fmt.Errorf("%w: decode %s: %w", rpc.ErrMalformedResponse, method, err)
+	}
+	value, err := strconv.ParseUint(string(quantity)[2:], 16, strconv.IntSize)
+	if err != nil {
+		display := string(quantity)
+		if method == methods.MethodGetBlockTransactionCountByHash {
+			display, _ = codec.QuantityDecimal(display)
+		}
+		return 0, result, fmt.Errorf("%w: transaction count out of range %q", rpc.ErrMalformedResponse, display)
+	}
+	return uint(value), result, nil
 }
 
 // TransactionInBlock returns the transaction at an index in an immutable
@@ -141,19 +148,7 @@ func (c *Client) TransactionSender(ctx context.Context, tx *ethapi.Transaction, 
 // transaction count. Pending mempools are not a network-wide consensus value.
 func (c *Client) PendingTransactionCount(ctx context.Context) (uint, CallResult, error) {
 	return executeOperation(c, ctx, func(e *execution) (uint, CallResult, error) {
-		decision, err := e.callTyped(methods.MethodGetBlockTransactionCountByNumber, "pending")
-		if err != nil {
-			return 0, CallResult{Decision: &decision}, err
-		}
-		quantity, err := codec.CanonicalQuantity(decision.Value)
-		if err != nil {
-			return 0, CallResult{Decision: &decision}, fmt.Errorf("%w: decode %s: %w", rpc.ErrMalformedResponse, methods.MethodGetBlockTransactionCountByNumber, err)
-		}
-		value, err := strconv.ParseUint(quantity[2:], 16, strconv.IntSize)
-		if err != nil {
-			return 0, CallResult{Decision: &decision}, fmt.Errorf("%w: transaction count out of range %q", rpc.ErrMalformedResponse, quantity)
-		}
-		return uint(value), CallResult{Decision: &decision}, nil
+		return e.readTransactionCount(methods.MethodGetBlockTransactionCountByNumber, "pending")
 	})
 }
 

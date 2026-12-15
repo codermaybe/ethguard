@@ -113,7 +113,7 @@ func (c *Client) Sources() []SourceSnapshot {
 }
 
 // Sample sends one raw diagnostic request to each currently eligible source.
-// It uses the collection timeout and the default cooldown and latest-tip gates,
+// It uses the collection timeout and the default cooldown gate,
 // accounts transport health, and returns source order without method admission,
 // reference establishment, or adjudication. Evidence is empty. Observations are
 // retained when collection also returns an error.

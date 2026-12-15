@@ -52,7 +52,7 @@ func TestAdmissionDoesNotRejectCanceledOrUnscheduledSources(t *testing.T) {
 		{Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeNotStarted, Cause: context.Canceled}}},
 		{Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: context.DeadlineExceeded}}},
 	})}
-	(&Aggregator{}).admitPhase(state)
+	(&Aggregator{}).admitBatch(state)
 	for _, emission := range state.slots {
 		if emission.Response.Answer.Interpretation.State != rpc.InterpretationUnassessed || emission.Response.Answer.Interpretation.Cause != nil {
 			t.Fatalf("absence became method rejection: %+v", emission.Response)
@@ -67,12 +67,12 @@ func TestCanonicalInternalFailureRetainsFactsAndReleasesBody(t *testing.T) {
 			return adjudication.CanonicalResult{}, rpc.ErrInvalidCanonicalResult
 		}, "fixture"),
 	}
-	(&Aggregator{}).admitPhase(state)
+	(&Aggregator{}).admitBatch(state)
 	got := state.slots[0].sourceFacts()
 	if !errors.Is(state.internalFault, rpc.ErrInvalidCanonicalResult) || got.Answer.Interpretation.State != rpc.InterpretationInternalFailure || got.Exchange != response.Exchange || state.slots[0].Response.Answer.Result != nil || got.Answer.Kind != rpc.AnswerResult {
 		t.Fatalf("internal failure lost attribution/facts: %+v, %v", got, state.internalFault)
 	}
-	if !sourceAttemptClassifier(nil)(got) {
+	if !attemptSucceeded(got) {
 		t.Fatal("internal canonical failure blamed the provider")
 	}
 }
@@ -91,7 +91,7 @@ func TestResolutionUsesConstructionRuleAndFixedBasis(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			sources := namedSources(t, "a", "b", "c")
 			corrob := mustCorroboration(t, rpc.CorroborationMajority, tc.floor)
-			engine := adjudicationfixture.Strict(rpc.CanonicalJSON)
+			engine := adjudicationfixture.Strict(rpc.EncodeCanonicalJSON)
 			state := invocationState{ctx: t.Context(), snap: corrob,
 				plan:       &adjudication.ReadPlan{Engine: engine},
 				engine:     engine,
@@ -104,7 +104,7 @@ func TestResolutionUsesConstructionRuleAndFixedBasis(t *testing.T) {
 				emission := pool.Emission{Src: source, Attempted: true, Response: response}
 				state.slots = append(state.slots, memberSlot{Emission: emission})
 			}
-			(&Aggregator{}).admitPhase(&state)
+			(&Aggregator{}).admitBatch(&state)
 			decision, err := state.resolveValue()
 			if !errors.Is(err, tc.err) || decision.Status != tc.status || decision.Adjudication.Required != tc.required || decision.Adjudication.Basis != 3 {
 				t.Fatalf("selected resolution contract overwritten: %+v, %v", decision, err)
@@ -126,7 +126,7 @@ func TestPoolCloseAfterFreezePreservesUnattemptedMembers(t *testing.T) {
 				pool.Member{Name: "b", URL: "http://127.0.0.1:9101"},
 			)
 			members := p.VotingMembers()
-			plan := adjudication.ReadPlan{Method: "m", Workload: adjudication.WorkloadSmall, Engine: adjudicationfixture.Strict(rpc.CanonicalJSON),
+			plan := adjudication.ReadPlan{Method: "m", Workload: adjudication.WorkloadSmall, Engine: adjudicationfixture.Strict(rpc.EncodeCanonicalJSON),
 				ValidateRequest: func(_ context.Context, view adjudication.RequestView) error {
 					req := view.Request()
 					_ = req

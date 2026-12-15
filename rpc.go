@@ -282,14 +282,13 @@ func (c *Client) SimulateV1(ctx context.Context, payload ethapi.SimulateV1Reques
 }
 
 // SendRawTransaction broadcasts signed transaction bytes to the full voting
-// basis and adjudicates the outcome as relative trust (decision-map #4, the
-// write-path prototype). The completion result carries WriteDecision — the
-// CallResult.Err and the trailing error are the same conclusion.
+// basis and reports propagation in WriteDecision. CallResult.Err and the
+// trailing error carry the same conclusion.
 //
 // Semantics:
 //
 //   - The request rides pool.Broadcast: every requestable source is contacted
-//     in one wave, with no tip-freshness gate and no first-success
+//     in one wave, with no first-success
 //     short-circuit. The same raw bytes re-sent are idempotent, so this is
 //     safe to retry at the caller level too.
 //   - The voting basis is captured before any request (decision 0025): the

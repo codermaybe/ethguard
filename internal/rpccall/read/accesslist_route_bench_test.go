@@ -153,11 +153,17 @@ func BenchmarkAccessListRoute(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	// The baseline variant keeps the route's declared shape (same normalizer,
-	// same resolver class, same reference and pending columns) and swaps only
-	// the value encoder for the pre-migration one.
+	// Keep the baseline's separate encoding and normalization work. As in
+	// the old route, the encoded body determines the comparison key.
 	baselinePlan := plan
-	baselinePlan.Engine = adjudicationfixture.Strict(plan.Normalize, adjudicationfixture.WithCanonicalValue(baselineAccessListEncode))
+	baselinePlan.Engine = adjudicationfixture.Strict(func(raw json.RawMessage) (json.RawMessage, error) {
+		encoded, err := baselineAccessListEncode(raw)
+		if err != nil {
+			return nil, err
+		}
+		_, err = plan.Normalize(raw)
+		return encoded, err
+	})
 	sizes := []struct {
 		name  string
 		items int

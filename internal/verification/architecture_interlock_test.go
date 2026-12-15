@@ -263,6 +263,11 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 				t.Error("sourcecapture imports adjudication; the capture satisfies the invocation capture port directly")
 			}
 		case modulePath + "/internal/subscription":
+			for _, imp := range pkg.Imports {
+				if inPackageTree(imp, clientPath) {
+					t.Errorf("subscription imports client delivery package %s; use shared object admission", imp)
+				}
+			}
 			// The owner orchestrates injected source capabilities. It may use
 			// adjudication and the neutral transport port, including in tests.
 			allImports := append(append(append([]string(nil), pkg.Imports...), pkg.TestImports...), pkg.XTestImports...)

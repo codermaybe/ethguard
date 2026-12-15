@@ -192,7 +192,7 @@ func TestBroadcastLimitsHTTPIdentityBusinessCapsAndRecovery(t *testing.T) {
 	}
 }
 
-func TestBroadcastLimitsKeepsWholeWaveAndIgnoresFreshness(t *testing.T) {
+func TestBroadcastLimitsKeepsWholeWaveAcrossDifferentHeights(t *testing.T) {
 	entered, finish := make(chan int, 3), make(chan struct{})
 	var once sync.Once
 	release := func() { once.Do(func() { close(finish) }) }
@@ -201,6 +201,7 @@ func TestBroadcastLimitsKeepsWholeWaveAndIgnoresFreshness(t *testing.T) {
 	for i := range 3 {
 		node := rpctest.NewNode(1)
 		t.Cleanup(node.Close)
+		node.Return("eth_blockNumber", []string{"0x1", "0x64", "0x65"}[i])
 		node.Handle(boundedBroadcastMethod, func(call rpctest.Call) (any, error) {
 			entered <- i
 			if i != 0 {
@@ -214,16 +215,22 @@ func TestBroadcastLimitsKeepsWholeWaveAndIgnoresFreshness(t *testing.T) {
 		})
 		members = append(members, Member{Name: fmt.Sprint(i), URL: node.URL()})
 	}
-	p, err := NewWithMembers(0, members, WithDialer(nativehttp.NewDialer()), WithTipTracking(time.Hour, 1))
+	p, err := NewWithMembers(0, members, WithDialer(nativehttp.NewDialer()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(p.Close)
-	for i, source := range p.VotingMembers() {
-		source.recordTip([]uint64{1, 100, 101}[i])
-	}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
+	heights, err := p.Collect(ctx, "eth_blockNumber", nil, CollectOptions{})
+	if err != nil || len(heights) != len(members) {
+		t.Fatalf("block numbers: %+v, err=%v", heights, err)
+	}
+	for _, emission := range heights {
+		if !emission.Attempted || emission.Response.Err() != nil {
+			t.Fatalf("block number: %+v", emission)
+		}
+	}
 	type result struct {
 		emissions []Emission
 		err       error

@@ -708,7 +708,7 @@ func TestReceiptAdmissionRetainsResponseFacts(t *testing.T) {
 				plan := receiptRouteCompiledPlan(t)
 				plan.Bind = nil // This witness isolates canonical admission facts.
 				state := &invocationState{ctx: context.Background(), plan: &plan, engine: plan.Engine, admissionRequest: req, preparedMethod: req.Method, slots: slotsFromEmissions(emissions)}
-				New(p, adjudication.Corroboration{Floor: 1}).admitPhase(state)
+				New(p, adjudication.Corroboration{Floor: 1}).admitBatch(state)
 				got := state.slots[0].sourceFacts()
 				if got.Exchange != before.Exchange || got.Exchange.Progress != rpc.ExchangeCompleted || got.Exchange.HTTPStatus != 200 || got.Answer.Kind != rpc.AnswerResult {
 					t.Fatalf("admission changed HTTP/protocol facts: %+v", got)

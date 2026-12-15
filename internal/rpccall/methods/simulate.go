@@ -99,10 +99,6 @@ func simulatePayloadNeedsNormalization(payload map[string]any) bool {
 	return false
 }
 
-func encodeSimulateV1(raw json.RawMessage) (json.RawMessage, error) {
-	return checkedEncoding(processSimulateV1)(raw)
-}
-
 func normalizeSimulateV1(raw json.RawMessage) (string, error) {
 	return checkedResult(processSimulateV1)(raw)
 }

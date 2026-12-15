@@ -17,10 +17,14 @@ import (
 
 func TestClusterKeySourceGuardrail(t *testing.T) {
 	fold := func(view jsonsafe.Value) (ProcessedValue, error) {
-		return ProcessedValue{Key: "one-key", Canonical: bytes.Clone(view.Raw())}, nil
+		var text string
+		if err := json.Unmarshal(view.Raw(), &text); err != nil {
+			return ProcessedValue{}, err
+		}
+		return ProcessedValue{Key: strings.ToLower(text), Canonical: bytes.Clone(view.Raw())}, nil
 	}
-	first := rpc.Observation{Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`{"n":1}`)}}}
-	second := rpc.Observation{Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`{"n":2}`)}}}
+	first, second := obs(`"\u0030xa"`), obs(`"0xa"`)
+	first.Evidence, second.Evidence = json.RawMessage(`{"from":1}`), json.RawMessage(`{"from":2}`)
 
 	t.Run("canonical-bytes separates", func(t *testing.T) {
 		policy := NewCheckedStrictEngine(fold, RuleCompareObject)
@@ -34,14 +38,18 @@ func TestClusterKeySourceGuardrail(t *testing.T) {
 	})
 
 	t.Run("checked key groups and guards delivery", func(t *testing.T) {
-		engine := NewCheckedStrictEngine(fold, RuleCompareObject, WithCheckedKey())
+		_, err := CommitCanonical([]json.RawMessage{first.Response.Answer.Result, second.Response.Answer.Result})
+		if !errors.Is(err, rpc.ErrInvalidCanonicalResult) || !strings.Contains(err.Error(), "result encoding disagrees within cluster") {
+			t.Fatalf("commit err = %v", err)
+		}
+		engine := strictFunc{checked: fold, compareKind: RuleCompareObject, canonical: true}
 		snapshot := &Corroboration{Floor: 1}
 		items := processSlots([]rpc.Observation{first, second}, engine)
 		evaluation, err := engine.Evaluate(snapshot, items)
 		if !errors.Is(err, rpc.ErrInvalidCanonicalResult) || evaluation.Status != rpc.Unknown || evaluation.Adjudication.Reason != rpc.ReasonInternalFailure {
 			t.Fatalf("evaluation would stop on inconsistent delivery: %+v, %v", evaluation, err)
 		}
-		outcome, err := engine.Resolve(snapshot, false, items)
+		outcome, err := Resolve(engine, snapshot, false, items)
 		d := outcome.Decision
 		if !errors.Is(err, rpc.ErrInvalidCanonicalResult) || d.Status != rpc.Unknown || len(d.Support) != 2 || d.Value != nil || len(d.Faults) != 1 {
 			t.Fatalf("one checked-key cluster delivered inconsistent bytes: %+v, %v", d, err)
@@ -52,9 +60,11 @@ func TestClusterKeySourceGuardrail(t *testing.T) {
 	})
 
 	t.Run("representative result keeps original bytes", func(t *testing.T) {
-		policy := NewCheckedStrictEngine(func(jsonsafe.Value) (ProcessedValue, error) {
-			return ProcessedValue{Key: "one-key"}, nil
-		}, RuleCompareObject, WithRepresentativeResult())
+		policy := NewStrictEngine(func(raw json.RawMessage) (string, error) {
+			var text string
+			err := json.Unmarshal(raw, &text)
+			return strings.ToLower(text), err
+		})
 		rule := policy.MethodRule()
 		if rule.KeySource != RuleKeyNormalizer {
 			t.Fatalf("key source = %q, want %q", rule.KeySource, RuleKeyNormalizer)
@@ -62,10 +72,17 @@ func TestClusterKeySourceGuardrail(t *testing.T) {
 		if rule.Result != RuleResultRaw {
 			t.Fatalf("result = %q, want %q", rule.Result, RuleResultRaw)
 		}
-		// Nothing to commit, so a single answer is Selected.
-		decision, err := ResolveObservations(context.Background(), policy, &Corroboration{Floor: 1}, false, rpc.Request{}, []rpc.Observation{first})
-		if err != nil || decision.Decision.Status != rpc.Selected {
-			t.Fatalf("decision = %+v err %v", decision, err)
+		for _, observations := range [][]rpc.Observation{{first}, {first, second}, {second, first}} {
+			want := rpc.Corroborated
+			if len(observations) == 1 {
+				want = rpc.Selected
+			}
+			outcome, err := ResolveObservations(t.Context(), policy, &Corroboration{Floor: len(observations)}, false, rpc.Request{}, observations)
+			decision, representative := outcome.Decision, observations[0]
+			if err != nil || decision.Status != want || decision.Representative != representative.Source ||
+				!bytes.Equal(decision.Value, representative.Response.Answer.Result) || !bytes.Equal(decision.Provenance, representative.Evidence) {
+				t.Fatalf("representative delivery = %+v, err %v", decision, err)
+			}
 		}
 	})
 }
@@ -88,7 +105,7 @@ func TestCheckedStrictClusterDiagnostics(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
-			engine := NewCheckedStrictEngine(func(view jsonsafe.Value) (ProcessedValue, error) {
+			engine := strictFunc{canonical: true, compareKind: RuleCompareObject, checked: func(view jsonsafe.Value) (ProcessedValue, error) {
 				calls++
 				var x struct {
 					Key   string          `json:"key"`
@@ -96,7 +113,7 @@ func TestCheckedStrictClusterDiagnostics(t *testing.T) {
 				}
 				err := json.Unmarshal(view.Raw(), &x)
 				return ProcessedValue{Key: x.Key, Canonical: x.Value}, err
-			}, RuleCompareObject, WithCheckedKey())
+			}}
 			values := []string{`"winner-payload"`, `"winner-payload"`, `"winner-payload"`, `"loser-payload"`, `"loser-payload"`}
 			if tc.winnerBad {
 				values[2] = `"different-winner-payload"`
@@ -115,7 +132,7 @@ func TestCheckedStrictClusterDiagnostics(t *testing.T) {
 				sources[i], observations[i] = item.Source, item
 			}
 			items := processSlots(observations, engine)
-			out, err := engine.Resolve(tc.snapshot, false, items)
+			out, err := Resolve(engine, tc.snapshot, false, items)
 			d := out.Decision
 			if !errors.Is(err, tc.cause) || d.Status != tc.status || calls != len(values) || !slices.Equal(d.Support, sources[:3]) || !slices.Equal(d.Reject, sources[3:]) {
 				t.Fatalf("adjudication or processing changed: %+v, %v; calls=%d", d, err, calls)

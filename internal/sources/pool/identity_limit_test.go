@@ -18,7 +18,7 @@ import (
 )
 
 func TestBoundedIdentityLimitStopsBusinessAndRecovery(t *testing.T) {
-	for _, route := range []string{"collect", "voting", "forward", "stream"} {
+	for _, route := range []string{"collect", "forward", "stream"} {
 		for _, wireLimit := range []int64{0, 128} {
 			t.Run(fmt.Sprintf("%s/wire=%d", route, wireLimit), func(t *testing.T) {
 				node := rpctest.NewNode(1)

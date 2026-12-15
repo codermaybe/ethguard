@@ -33,7 +33,7 @@ type RequestLimits struct {
 	MaxDependencies uint64
 }
 
-// FreezeParams performs the same controlled serialization in both memory modes.
+// FreezeParams serializes parameters under the shared JSON limits.
 // User callbacks run once, the complete snapshot passes the shared safety domain
 // before semantic use, and raw wire views borrow that one owned snapshot.
 // Nil parameters remain nil, distinct from an explicitly empty array.

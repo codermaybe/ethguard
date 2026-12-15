@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
+	"github.com/codermaybe/ethguard/internal/runtime"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -70,31 +72,49 @@ func TestMemoryProtection_StatusAndUnifiedExecution(t *testing.T) {
 	}
 }
 
-func TestMemoryProtection_OversizedRawTxRejectedO1(t *testing.T) {
-	srv := newTestHTTPServer(t)
-	c, err := open(Config{
-		ChainID:        1,
-		Endpoints:      []string{srv.URL},
-		MaxMemoryBytes: 64 << 20,
-	})
+func TestMemoryProtection_TransactionRejection(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("locally rejected transaction reached the network")
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer srv.Close()
+	c, err := Open(Config{Endpoints: []string{srv.URL}})
 	if err != nil {
-		t.Fatalf("open: %v", err)
+		t.Fatal(err)
 	}
 	defer c.Close()
-
-	maxReq := c.runtime.MaxRequestBytes()
-	if maxReq <= 0 {
-		t.Fatalf("expected positive MaxRequestBytes, got %d", maxReq)
-	}
-	oversized := make([]byte, maxReq+1)
-
-	_, err = c.SendRawTransaction(context.Background(), oversized)
-	if !errors.Is(err, rpc.ErrMemoryBudget) {
-		t.Fatalf("SendRawTransaction(oversized) err = %v, want rpc.ErrMemoryBudget", err)
-	}
-
-	_, _, err = c.SendRawTransactionSync(context.Background(), oversized, nil)
-	if !errors.Is(err, rpc.ErrMemoryBudget) {
-		t.Fatalf("SendRawTransactionSync(oversized) err = %v, want rpc.ErrMemoryBudget", err)
+	oversized := make([]byte, runtime.MaxRequestBytes+1)
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	negative := -time.Second
+	for _, tc := range []struct {
+		name    string
+		ctx     context.Context
+		raw     []byte
+		timeout *time.Duration
+		want    error
+	}{
+		{"oversize", t.Context(), oversized, nil, rpc.ErrMemoryBudget},
+		{"oversize before timeout and cancellation", canceled, oversized, &negative, rpc.ErrMemoryBudget},
+		{"cancellation before signature check", canceled, []byte{1}, nil, context.Canceled},
+	} {
+		tx := &countingBinaryTransaction{raw: tc.raw}
+		for _, entry := range transactionEntries(c, tx) {
+			t.Run(tc.name+"/"+entry.name, func(t *testing.T) {
+				tx.calls = 0
+				ctx, capture := WithResult(tc.ctx)
+				result, err := entry.send(ctx, tc.timeout)
+				if !errors.Is(err, tc.want) || !errors.Is(result.Err, err) || tx.calls != entry.encodings {
+					t.Fatalf("error %v, result error %v, encodings %d", err, result.Err, tx.calls)
+				}
+				if errors.Is(tc.want, rpc.ErrMemoryBudget) && (result.WriteDecision != nil || result.ReceiptWait != nil) {
+					t.Fatalf("local rejection carried write evidence: %+v", result)
+				}
+				published, ok, captureErr := capture.Result()
+				if !ok || captureErr != nil || !errors.Is(published.Err, tc.want) {
+					t.Fatalf("capture = %+v, %v, %v", published, ok, captureErr)
+				}
+			})
+		}
 	}
 }

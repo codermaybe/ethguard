@@ -171,39 +171,12 @@ func (s *ReceiptsSubscription) nextTyped(ctx context.Context, destination Memory
 func (s *ReceiptsSubscription) run() {
 	defer func() { s.joinWork(); s.filter = nil; close(s.done) }()
 	for {
-		e, hold, err := s.head.queue.NextWithBudget(s.life, s.headTransferBudget())
-		if err != nil {
-			if s.life.Err() != nil && !memoryFailure(err) {
-				if hold != nil {
-					hold()
-				}
-				s.abort()
-				return
-			}
-			var audit AuditRange
-			var terminal *TerminalError
-			if errors.As(err, &terminal) {
-				audit = terminal.Audit
-			}
-			var transfer *TransferError
-			if errors.As(err, &transfer) {
-				audit = transfer.Audit
-			}
-			s.finish(err, audit, nil, []func(){hold})
-			return
-		}
-		releases := []func(){hold}
-		if e.Delta == nil {
-			s.finish(errors.New("ethguard: missing receipts Head delta"), e.Audit, nil, releases)
+		e, releases, ok := s.nextHeadDelta("receipts", uint64(unsafe.Sizeof(ReceiptsDelivery{})))
+		if !ok {
 			return
 		}
 		d := e.Delta
-		reservation, reserveErr := s.reserveContent(s.life, s.life, uint64(len(d.Appended))*uint64(unsafe.Sizeof(ReceiptsDelivery{}))+256)
-		if reserveErr != nil {
-			s.finish(reserveErr, e.Audit, nil, releases)
-			return
-		}
-		releases = append(releases, reservation)
+		var err error
 		out := ReceiptsEvent{Path: ReceiptsPathDelta{BaseVersion: d.BaseVersion, NewVersion: d.NewVersion, CommonAncestor: d.CommonAncestor, Retracted: d.Retracted, PreBirthProof: d.PreBirthProof, Reason: d.Reason, Appended: make([]ReceiptsDelivery, 0, len(d.Appended))}, Evaluation: e.Evaluation, Audit: e.Audit}
 		for _, entry := range d.Appended {
 			value, ok := entry.HeaderValue.(*ethapi.Header)
@@ -241,11 +214,7 @@ func (s *ReceiptsSubscription) run() {
 }
 
 func (s *ReceiptsSubscription) fetchBlock(head *protocol.Header, headerHold *contentOwnership, node AnchorNode) (ReceiptsDelivery, []func(), error) {
-	ctx, cancel := context.WithCancel(s.life)
-	if s.policy.RecoveryTimeout > 0 {
-		cancel()
-		ctx, cancel = context.WithTimeout(s.life, s.policy.RecoveryTimeout)
-	}
+	ctx, cancel := s.recoveryContext(s.policy.RecoveryTimeout)
 	defer cancel()
 	txs, supplier, txHold, err := s.fetchTransactions(ctx, head, headerHold, node)
 	if err != nil {

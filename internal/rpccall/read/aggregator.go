@@ -5,7 +5,6 @@ package read
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
@@ -59,7 +58,7 @@ func WithCollectTimeout(timeout time.Duration) Option {
 	return func(a *Aggregator) { a.collectTimeout = timeout }
 }
 
-// WithReferenceStage installs the reference establishment seam. The stage is
+// WithReferenceStage installs the reference establishment seam. The
 // coordinator calls it for the plan's declared moving-tag requirement, so
 // reference rounds share the aggregator's invocation.
 func WithReferenceStage(stage ReferenceStage) Option {
@@ -94,7 +93,7 @@ func (a *Aggregator) Aggregate(ctx context.Context, req rpc.Request, limits Rece
 	return a.aggregate(ctx, req, false, limits)
 }
 
-// AggregateStrict is the typed facade's entry point. It records the
+// AggregateStrict runs a directly registered plan. It records the
 // corroboration requirement on the invocation itself — not on the request,
 // not on the context — so the resolved value of a determinism-claiming read
 // must be Corroborated or the call fails closed. The requirement is
@@ -106,6 +105,24 @@ func (a *Aggregator) AggregateStrict(ctx context.Context, req rpc.Request, limit
 }
 
 func (a *Aggregator) aggregate(ctx context.Context, req rpc.Request, requireCorroboration bool, limits ReceiveLimits) (rpc.Decision, error) {
+	plan, ok := a.Plan(req.Method)
+	if !ok {
+		plan = forwardPlan(req.Method)
+	}
+	return a.ExecutePlan(ctx, req, plan, requireCorroboration, limits)
+}
+
+// Plan returns the registered method contract by value. Referenced data is read-only.
+func (a *Aggregator) Plan(method string) (adjudication.ReadPlan, bool) {
+	plan, ok := a.plans[method]
+	return plan, ok
+}
+
+// ExecutePlan runs the same plan used to authorize and budget this request.
+func (a *Aggregator) ExecutePlan(ctx context.Context, req rpc.Request, plan adjudication.ReadPlan, requireCorroboration bool, limits ReceiveLimits) (rpc.Decision, error) {
+	if plan.Method != req.Method {
+		return rpc.Decision{}, fmt.Errorf("read: method differs from execution plan: %w", rpc.ErrInvalidReadPlan)
+	}
 	ctx, cancel := pool.OperationContext(ctx)
 	defer cancel()
 	started := time.Now()
@@ -122,13 +139,6 @@ func (a *Aggregator) aggregate(ctx context.Context, req rpc.Request, requireCorr
 	// or any request. Health and scheduling cannot shrink this basis.
 	snap := a.corrob
 	members := a.pool.VotingMembers()
-	// The plan is the only execution shape. A method outside the registry
-	// rides the explicit forward plan: one bounded single-source attempt, the
-	// first usable answer wins, and no agreement is claimed (decision 0002).
-	plan, planned := a.plans[req.Method]
-	if !planned {
-		plan = forwardPlan(req.Method)
-	}
 	state := &invocationState{
 		ctx:           ctx,
 		plan:          &plan,
@@ -139,12 +149,6 @@ func (a *Aggregator) aggregate(ctx context.Context, req rpc.Request, requireCorr
 	state.invocation = beginInvocation(snap, members, sourceCapture, requireCorroboration)
 	defer state.finalizeHealth()
 
-	if a.decodeGate != nil {
-		if err := state.ctx.Err(); err != nil {
-			exit := a.requestFailureExit(state, started, req, err)
-			return exit.decision, exit.err
-		}
-	}
 	if err := a.checkReceiveLimits(state); err != nil {
 		exit := a.requestFailureExit(state, started, req, err)
 		return exit.decision, exit.err
@@ -163,25 +167,12 @@ func (a *Aggregator) aggregate(ctx context.Context, req rpc.Request, requireCorr
 		RecordRound(a.rec, started, req.Method, decision, err, nil, nil)
 		return decision, err
 	}
-	a.collectPhase(state, members)
-	a.admitPhase(state)
+	a.observe(state, members)
 	if exit := a.resolvePhase(state, started); exit != nil {
 		return exit.decision, exit.err
 	}
 	decision, resolveErr := state.resolveValue()
 	return a.projectPhase(state, started, decision, resolveErr)
-}
-
-// unknownDecision builds the shared shape of the two degraded early-return
-// decisions — everything the invocation knows without a resolved value. Each
-// caller attaches its phase-specific fault lists after it.
-func unknownDecision(reference *rpc.ReferenceEvidence, participants []rpc.SourceRef, prepared *rpc.PreparedRequest) rpc.Decision {
-	return rpc.Decision{
-		Status:       rpc.Unknown,
-		Reference:    reference,
-		Participants: participants,
-		Prepared:     prepared,
-	}
 }
 
 // preparedRequest snapshots the frozen request fact observed at the policy
@@ -195,79 +186,4 @@ func collectionFaultList(collectErr error) []error {
 		return nil
 	}
 	return []error{fmt.Errorf("collect: %w", collectErr)}
-}
-
-func emissionFacts(emissions []pool.Emission) []rpc.SourceSummary {
-	sources := make([]rpc.SourceSummary, len(emissions))
-	for i, emission := range emissions {
-		sources[i] = adjudication.SourceFacts(ObservationFromEmission(emission))
-	}
-	return sources
-}
-
-func hasMalformedAdmission(emissions []pool.Emission) bool {
-	return hasMalformedSources(emissionFacts(emissions))
-}
-func firstMalformedAdmission(emissions []pool.Emission) error {
-	return firstMalformedSource(emissionFacts(emissions))
-}
-
-func hasMalformedSources(sources []rpc.SourceSummary) bool {
-	for _, source := range sources {
-		if errors.Is(adjudication.SourceCause(source, false), rpc.ErrMalformedResponse) {
-			return true
-		}
-	}
-	return false
-}
-func firstMalformedSource(sources []rpc.SourceSummary) error {
-	for _, source := range sources {
-		if cause := adjudication.SourceCause(source, false); errors.Is(cause, rpc.ErrMalformedResponse) {
-			return cause
-		}
-	}
-	return rpc.ErrMalformedResponse
-}
-
-// sourceAttemptClassifier projects recorded judgments without policy hooks.
-func sourceAttemptClassifier(verdicts []adjudication.SourceVerdict) func(rpc.SourceSummary) bool {
-	index := verdictIndexByID(verdicts)
-	return func(source rpc.SourceSummary) bool {
-		if verdict, ok := index[source.Source.ID]; ok {
-			source.Answer.Interpretation = verdict.Method
-		}
-		disposition := pool.DispositionFacts(source.Exchange, source.Answer, nil, nil)
-		if disposition.LocalExcluded || source.Answer.Interpretation.State == rpc.InterpretationInternalFailure {
-			return true
-		}
-		if source.Answer.Interpretation.State == rpc.InterpretationRejected {
-			return false
-		}
-		// A protocol answer outside the method domain is still an exchange.
-		if source.Answer.Kind == rpc.AnswerProtocolError && source.Exchange.Cause == nil {
-			return true
-		}
-		return disposition.HealthDelta >= 0
-	}
-}
-
-func verdictIndexByID(verdicts []adjudication.SourceVerdict) map[string]adjudication.SourceVerdict {
-	index := make(map[string]adjudication.SourceVerdict, len(verdicts))
-	for _, verdict := range verdicts {
-		index[verdict.Source.ID] = verdict
-	}
-	return index
-}
-
-func hasUsableEmission(emissions []pool.Emission) bool {
-	return hasUsableSources(emissionFacts(emissions))
-}
-
-func hasUsableSources(sources []rpc.SourceSummary) bool {
-	for _, source := range sources {
-		if pool.DispositionFacts(source.Exchange, source.Answer, nil, nil).VoteEligible {
-			return true
-		}
-	}
-	return false
 }

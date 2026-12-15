@@ -37,14 +37,15 @@ type commonHeadRound struct {
 // decodeReferenceNode uses the audited header owner, including its commitment
 // check. Bare number/hash identities cannot establish ancestry or a new pin.
 func decodeReferenceNode(raw json.RawMessage) (chainpath.PathNode, error) {
-	_, header, err := objectheader.DecodeWithCanonical(raw)
+	prepared, err := objectheader.Prepare(raw)
 	if err != nil {
 		return chainpath.PathNode{}, fmt.Errorf("%w: reference header: %v", rpc.ErrMalformedResponse, err)
 	}
+	header := prepared.Protocol
 	if !header.Number.IsUint64() {
 		return chainpath.PathNode{}, fmt.Errorf("%w: reference height exceeds uint64", rpc.ErrMalformedResponse)
 	}
-	return chainpath.PathNode{Number: header.Number.Uint64(), Hash: header.Hash().Hex(), ParentHash: header.ParentHash.Hex()}, nil
+	return chainpath.PathNode{Number: header.Number.Uint64(), Hash: prepared.Hash.Hex(), ParentHash: header.ParentHash.Hex()}, nil
 }
 
 // collectCommon drives IO only. The independent reference module owns path
@@ -56,7 +57,7 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 	for i, src := range members {
 		ids[i], indexes[src.ID()], r.emissions[i] = src.ID(), i, pool.Emission{Src: src}
 	}
-	stream, err := e.pool.StreamMemberResponses(ctx, "eth_getBlockByNumber", []any{tag, false}, pool.CollectOptions{Sources: members, Timeout: e.timeout, TipFreshness: referenceTipFreshness(tag), DeferHealth: true, ResponseLimit: e.responseLimit, IdentityResponseLimit: e.identityResponseLimit})
+	stream, err := e.pool.StreamMemberResponses(ctx, "eth_getBlockByNumber", []any{tag, false}, pool.CollectOptions{Sources: members, Timeout: e.timeout, DeferHealth: true, ResponseLimit: e.responseLimit, IdentityResponseLimit: e.identityResponseLimit})
 	if err != nil {
 		r.err = err
 		return r
@@ -291,15 +292,11 @@ func commonOutcome(r commonHeadRound, snap adjudication.Corroboration) (adjudica
 	return outcome, paths, nil
 }
 
-// lookupParent races object suppliers, not votes. A slow supplier cannot
+// lookupParentWithFaults races object suppliers, not votes. A slow supplier cannot
 // consume the complete operation budget while another has the needed object.
 // Every attempt is joined before returning and all object identities are
 // checked against the already verified child commitment.
-func (e *StrictHeadEstablishment) lookupParent(ctx context.Context, members []*pool.Source, child chainpath.PathNode) (chainpath.PathNode, error) {
-	node, _, err := e.lookupParentWithFaults(ctx, members, child)
-	return node, err
-}
-
+//
 // Failed suppliers retain their own diagnostics without replacing the tip
 // observations used as votes. Only local/internal refusals affect this round.
 func (e *StrictHeadEstablishment) lookupParentWithFaults(ctx context.Context, members []*pool.Source, child chainpath.PathNode) (chainpath.PathNode, []rpc.SourceFault, error) {

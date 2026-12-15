@@ -129,6 +129,24 @@ func TestReadStreamUsesOriginalDeadlineAndJoinsCancellation(t *testing.T) {
 	}
 }
 
+func TestReadStreamCanceledBeforeCompositeDispatch(t *testing.T) {
+	p := recoveryPool(t, &recoveryPeer{})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	// Both the free concurrency slot and the cancellation are ready. A
+	// dispatch that wins the slot must still leave the member unattempted.
+	opts := CollectOptions{Read: func(context.Context, *Source) (json.RawMessage, error) {
+		t.Error("composite read started after cancellation")
+		return nil, context.Canceled
+	}}
+	for range 32 {
+		emissions, err := runBoundedReadRoute(ctx, p, "stream", opts)
+		if !errors.Is(err, context.Canceled) || len(emissions) != 1 || emissions[0].Attempted || !errors.Is(emissions[0].Response.Err(), context.Canceled) {
+			t.Fatalf("canceled composite read: emissions=%+v err=%v", emissions, err)
+		}
+	}
+}
+
 func TestReadStreamCloseDoesNotPenalizeCanceledMinority(t *testing.T) {
 	for _, tt := range []struct {
 		name      string
@@ -151,7 +169,7 @@ func TestReadStreamCloseDoesNotPenalizeCanceledMinority(t *testing.T) {
 			opts := CollectOptions{DeferHealth: tt.deferred}
 			if tt.composite {
 				opts.Read = func(ctx context.Context, src *Source) (json.RawMessage, error) {
-					return p.CallSource(ctx, src, "eth_getBalance", nil)
+					return p.CallSourceWithLimits(ctx, src, "eth_getBalance", nil, 0, 0)
 				}
 			}
 			stream, err := p.StreamMemberResponses(t.Context(), "eth_getBalance", nil, opts)
@@ -260,7 +278,7 @@ func TestCompositeReadRecoversCoolingSourceWithoutNestedLease(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	stream, err := p.StreamMemberResponses(ctx, "eth_getLogs", nil, CollectOptions{Read: func(ctx context.Context, member *Source) (json.RawMessage, error) {
-		return p.CallSource(ctx, member, "eth_getBlockByHash", []any{"fixed", false})
+		return p.CallSourceWithLimits(ctx, member, "eth_getBlockByHash", []any{"fixed", false}, 0, 0)
 	}})
 	if err != nil {
 		t.Fatal(err)

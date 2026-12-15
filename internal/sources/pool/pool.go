@@ -65,26 +65,8 @@ type Pool struct {
 
 	dialer          upstream.Dialer
 	expectedChainID uint64
-	closed          bool
 
-	// Tip tracking (see WithTipTracking). maxTipLag zero disables the
-	// freshness gate; stopTips is non-nil only while sampling runs, and
-	// tipsDone is closed by the sampler goroutine on its exit so Close can
-	// wait for the pool-owned cleanup. tipSampleMaxAge is the explicit
-	// validity window for one sampled tip; a sample older than this is
-	// unknown to the gate.
-	maxTipLag       uint64
-	tipInterval     time.Duration
-	tipSampleMaxAge time.Duration
-	stopTips        chan struct{}
-	tipsDone        chan struct{}
-
-	// closeOnce runs the close sequence exactly once; closeDone is closed
-	// when the whole sequence — every source transport closed and the tip
-	// sampler exited — has completed. Every Close caller, first or
-	// concurrent, waits on the same signal, so all of them return under the
-	// identical resource-closure conditions.
-	closeOnce sync.Once
+	// Nil while open, created when shutdown starts, closed after all transports.
 	closeDone chan struct{}
 }
 
@@ -100,31 +82,35 @@ type Member struct {
 	Dialer upstream.Dialer
 }
 
+// PoolOption tunes a Pool at construction time.
+type PoolOption func(*poolConfig)
+
+type poolConfig struct {
+	dialer upstream.Dialer
+}
+
+// WithDialer selects the default connection factory for members without their
+// own Dialer. The composition root supplies native HTTP by default; pool
+// itself has no dependency on a concrete adapter.
+func WithDialer(dialer upstream.Dialer) PoolOption {
+	return func(cfg *poolConfig) { cfg.dialer = dialer }
+}
+
 // NewWithMembers creates a pool whose voting membership is fixed for its
 // lifetime. Membership is admitted here and never changes at runtime; health
 // and scheduling may pause requests to a member, but cannot add, remove, or
 // resize the voting basis.
 func NewWithMembers(chainID uint64, members []Member, opts ...PoolOption) (*Pool, error) {
-	cfg := poolConfig{tipInterval: 10 * time.Second, maxTipLag: 32}
+	var cfg poolConfig
 	for _, opt := range opts {
 		opt(&cfg)
 	}
-	p := &Pool{byID: make(map[string]*Source), dialer: cfg.dialer, expectedChainID: chainID, maxTipLag: cfg.maxTipLag}
+	p := &Pool{byID: make(map[string]*Source), dialer: cfg.dialer, expectedChainID: chainID}
 	for _, member := range members {
 		if _, err := p.admit(member); err != nil {
 			p.Close()
 			return nil, fmt.Errorf("pool: member %q: %w", member.Name, err)
 		}
-	}
-	if cfg.tipEnabled {
-		if !cfg.tipSampleMaxAgeSet {
-			cfg.tipSampleMaxAge = 3 * cfg.tipInterval
-		}
-		p.tipInterval = cfg.tipInterval
-		p.tipSampleMaxAge = cfg.tipSampleMaxAge
-		p.stopTips = make(chan struct{})
-		p.tipsDone = make(chan struct{})
-		go p.tipLoop(cfg.tipInterval)
 	}
 	return p, nil
 }
@@ -148,7 +134,7 @@ func (p *Pool) admit(member Member) (*Source, error) {
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.closed {
+	if p.closeDone != nil {
 		return nil, ErrClosed
 	}
 	if existing := p.byID[id]; existing != nil {
@@ -211,36 +197,23 @@ func (p *Pool) VotingMembers() []*Source {
 	return p.Sources()
 }
 
-func (p *Pool) sourcesForCollect(plan collectPlan) ([]*Source, error) {
+func (p *Pool) sourcesForCollect(opts CollectOptions) ([]*Source, error) {
+	if opts.Sources != nil {
+		return append([]*Source(nil), opts.Sources...), nil
+	}
+	if opts.SourceIDs != nil {
+		return p.sourcesByIDs(opts.SourceIDs)
+	}
 	sources, err := p.snapshotSources(true)
 	if err != nil {
 		return nil, err
 	}
 	now := time.Now()
-	reference := tipReference{}
-	if plan.applyFreshness && plan.tipFreshness.gatesLatestTip() {
-		reference = p.tipReference(sources, now)
-	}
-	// Fresh filtering slice: sources is a snapshot other paths may still
-	// read, so never filter it in place.
-	eligible := make([]*Source, 0, len(sources))
+	eligible := sources[:0]
 	for _, src := range sources {
-		if plan.warmOnly {
-			// Probe path: observe established connections only, ignoring
-			// cooldown circuits so recovery is detected proactively.
-			if !src.hasClient() || src.isIdentityInvalid() {
-				continue
-			}
-		} else if !src.eligible(now) {
-			continue // user path: identity, circuit, closed gates
+		if src.eligible(now) {
+			eligible = append(eligible, src)
 		}
-		if reference.floor > 0 {
-			tip, _, ok := src.freshTip(now, reference.maxAge)
-			if ok && tip < reference.floor {
-				continue // freshness gate: trailing beyond the bound
-			}
-		}
-		eligible = append(eligible, src)
 	}
 	return eligible, nil
 }
@@ -250,7 +223,7 @@ func (p *Pool) sourcesForCollect(plan collectPlan) ([]*Source, error) {
 func (p *Pool) snapshotSources(requireOpen bool) ([]*Source, error) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	if requireOpen && p.closed {
+	if requireOpen && p.closeDone != nil {
 		return nil, ErrClosed
 	}
 	out := make([]*Source, len(p.sources))
@@ -258,37 +231,24 @@ func (p *Pool) snapshotSources(requireOpen bool) ([]*Source, error) {
 	return out, nil
 }
 
-// Close releases all source connections and stops the background tip
-// sampler. The close sequence runs exactly once: it marks the pool closed
-// and stops the sampler synchronously, then closes every source transport
-// and waits for the sampler goroutine to exit on the close goroutine. The
-// shared completion signal closes only after all of that has finished, and
-// every caller — first, concurrent, or repeated — waits on the same signal,
-// so Close returns to all of them under the identical resource-closure
-// conditions. It is safe to call from any number of goroutines.
+// Close releases all source connections once. Concurrent callers wait for
+// every source transport to finish closing.
 func (p *Pool) Close() {
-	p.closeOnce.Do(func() {
-		p.closeDone = make(chan struct{})
-		p.mu.Lock()
-		p.closed = true
-		if p.stopTips != nil {
-			close(p.stopTips)
-		}
-		tipsDone := p.tipsDone
-		sources := make([]*Source, len(p.sources))
-		copy(sources, p.sources)
+	p.mu.Lock()
+	if done := p.closeDone; done != nil {
 		p.mu.Unlock()
-		go func() {
-			defer close(p.closeDone)
-			for _, src := range sources {
-				src.close()
-			}
-			if tipsDone != nil {
-				<-tipsDone
-			}
-		}()
-	})
-	<-p.closeDone
+		<-done
+		return
+	}
+	p.closeDone = make(chan struct{})
+	// Admission is now closed, so the membership slice cannot change.
+	sources := p.sources
+	p.mu.Unlock()
+
+	defer close(p.closeDone)
+	for _, src := range sources {
+		src.close()
+	}
 }
 
 // Len returns the number of registered sources.
@@ -301,7 +261,7 @@ func (p *Pool) Len() int {
 func (p *Pool) isClosed() bool {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	return p.closed
+	return p.closeDone != nil
 }
 
 // SourceByID reports the registered source with this identity. Membership is
@@ -318,7 +278,7 @@ func (p *Pool) SourceByID(id string) (*Source, bool) {
 func (p *Pool) sourcesByIDs(ids []string) ([]*Source, error) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	if p.closed {
+	if p.closeDone != nil {
 		return nil, ErrClosed
 	}
 	selected := make(map[string]bool, len(ids))

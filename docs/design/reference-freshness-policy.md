@@ -26,4 +26,4 @@ Methods supporting hash addressing bind to the accepted hash. A method requiring
 
 ## Observation
 
-Status/logging never start tip polling or active probes. Real execution may fetch headers, ancestors, content, or reconnect to complete an actual request. Source health is observation, not a replacement for reference evidence. The public method returns only when its declared safety conditions hold or returns an explicit failure after permitted recovery is exhausted.
+The pool does not sample block heights or gate members by tip lag. Its health snapshots retain `TipHeight` and `TipObservedAt` as zero values for compatibility. Multi-source references use the requested tag and the verified paths observed during this call. Status/logging never start tip polling or active probes. Real execution may fetch headers, ancestors, content, or reconnect to complete an actual request. Source health is observation, not a replacement for reference evidence. The public method returns only when its declared safety conditions hold or returns an explicit failure after permitted recovery is exhausted.

@@ -78,11 +78,51 @@ func assertNoDuplicateFaults(t *testing.T, decision rpc.Decision) {
 	}
 }
 
+// A chain mismatch outranks transport silence. Any answer or admission
+// failure leaves the round for adjudication, regardless of member order.
+func TestUnansweredRoundErrorMemberOrder(t *testing.T) {
+	sources := namedSources(t, "a", "b")
+	failed := func(cause error) rpc.Response {
+		return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: cause}}
+	}
+	mismatch := rpc.Response{Exchange: rpc.Exchange{Cause: pool.ErrChainIDMismatch}}
+	answer := rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage("0")}}
+	silent := failed(errors.New("connection lost"))
+	for _, tc := range []struct {
+		name          string
+		first, second rpc.Response
+		want          error
+	}{
+		{"answer", mismatch, answer, nil},
+		{"budget", mismatch, failed(rpc.ErrMemoryBudget), nil},
+		{"malformed", mismatch, failed(rpc.ErrMalformedResponse), nil},
+		{"anchor", mismatch, failed(rpc.ErrAnchorMismatch), nil},
+		{"identity", mismatch, silent, pool.ErrChainIDMismatch},
+		{"silence", failed(context.DeadlineExceeded), silent, pool.ErrAllSourcesDown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			slots := slotsFromEmissions([]pool.Emission{
+				{Src: sources[0], Attempted: true, Response: tc.first},
+				{Src: sources[1], Attempted: true, Response: tc.second},
+			})
+			for i := range slots {
+				slots[i].compactResponse()
+			}
+			for order := range 2 {
+				if got := unansweredRoundError(slots); !errors.Is(got, tc.want) {
+					t.Fatalf("order %d: got %v, want %v", order, got, tc.want)
+				}
+				slots[0], slots[1] = slots[1], slots[0]
+			}
+		})
+	}
+}
+
 // Every source failed at the transport level and nothing usable arrived: the
 // collection failure is stated once, every source is attributed once, and the
 // pool sentinel stays unwrapped by any policy error.
 func TestAllSourcesFailedAttribution(t *testing.T) {
-	agg, _ := faultAggregator(t, eventPolicy(), false, func(i int, node *rpctest.Node) {
+	agg, _ := faultAggregator(t, quantityPlan().Engine, false, func(i int, node *rpctest.Node) {
 		node.FailHTTP("m", 503)
 	})
 	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
@@ -118,7 +158,7 @@ func TestAllSourcesFailedAttribution(t *testing.T) {
 // so the response is delivered and then rejected by admission.
 func TestAllMalformedAttribution(t *testing.T) {
 	tooDeep := json.RawMessage(strings.Repeat("[", 40) + strings.Repeat("]", 40))
-	agg, _ := faultAggregator(t, eventPolicy(), false, func(i int, node *rpctest.Node) {
+	agg, _ := faultAggregator(t, quantityPlan().Engine, false, func(i int, node *rpctest.Node) {
 		node.ReturnRaw("m", tooDeep)
 	})
 	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
@@ -169,7 +209,7 @@ func TestPartialSuccessAttribution(t *testing.T) {
 // A clean corroborated resolve carries no faults and keeps the field
 // diagnostics the aggregation produced.
 func TestCorroboratedResolveHasNoInventedFaults(t *testing.T) {
-	agg, _ := faultAggregator(t, eventPolicy(adjudicationfixture.WithRPCErrorBodies()), true, func(i int, node *rpctest.Node) {
+	agg, _ := faultAggregator(t, quantityPlan().Engine, true, func(i int, node *rpctest.Node) {
 		node.Return("m", "v1")
 	})
 	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())

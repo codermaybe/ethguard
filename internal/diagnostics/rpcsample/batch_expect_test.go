@@ -460,8 +460,8 @@ func replayCapturedCase(t *testing.T, mode string, floor int, group []rpcsample.
 		_, prepErr = frozen.PrepareMethod(t.Context(), plan)
 		prepared = frozen.Request()
 	}
-	if prepErr == nil && plan.PendingReject != nil {
-		prepErr = plan.PendingReject(prepared)
+	if prepErr == nil {
+		prepErr = plan.CheckPending(prepared)
 	}
 	if prepErr == nil && plan.Reference.EIP1898 && len(plan.Reference.Positions) > 0 {
 		pos := plan.Reference.Positions[0]
@@ -541,7 +541,7 @@ func resolveCaptured(plan adjudication.ReadPlan, prepared rpc.Request, prepErr e
 	if len(slots) != len(obs) {
 		return rpc.Decision{Status: rpc.Unknown}, fmt.Errorf("replay observations: %w", rpc.ErrInvalidCanonicalResult)
 	}
-	outcome, err := plan.Engine.Resolve(&snap, pending, slots)
+	outcome, err := adjudication.Resolve(plan.Engine, &snap, pending, slots)
 	if invalid := outcome.Validate(obs); invalid != nil {
 		return outcome.Decision, fmt.Errorf("replay outcome: %w", invalid)
 	}

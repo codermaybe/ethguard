@@ -1,11 +1,9 @@
 package methods
 
 import (
-	"encoding/json"
 	"testing"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
 )
 
 // Assembly consumes the method's resolver selection once. The compiled plan's
@@ -33,16 +31,15 @@ func TestDeclaredResolverClassesMapToTheirValues(t *testing.T) {
 }
 
 func TestReadPlanUsesExecutableCorroborationCapability(t *testing.T) {
-	normalize := func(json.RawMessage) (string, error) { return "", nil }
 	for _, tc := range []struct {
 		name string
 		plan adjudication.ReadPlan
 		want bool
 	}{
-		{"strict", adjudication.ReadPlan{Engine: adjudicationfixture.Strict(normalize)}, true},
+		{"strict", adjudication.ReadPlan{Engine: adjudication.NewCheckedStrictEngine(nil, "")}, true},
 		{"call-revert", adjudication.ReadPlan{Engine: adjudication.NewCheckedCallEngine(nil)}, true},
-		{"median", adjudication.ReadPlan{Engine: adjudicationfixture.Median(normalize)}, false},
-		{"local", adjudication.ReadPlan{Engine: adjudicationfixture.Local(normalize)}, false},
+		{"median", adjudication.ReadPlan{Engine: adjudication.NewCheckedMedianEngine(nil)}, false},
+		{"local", adjudication.ReadPlan{Engine: adjudication.NewCheckedLocalEngine(nil, "")}, false},
 		{"forwarded", adjudication.ReadPlan{Engine: adjudication.ForwardEngine()}, false},
 		{"canonical", adjudication.ReadPlan{Engine: adjudication.NewCanonicalEngine(nil, adjudication.RuleCompareMethodSpecific)}, true},
 	} {

@@ -1,6 +1,7 @@
 package read
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -50,7 +51,7 @@ func TestPendingResourceSelectionRawAndCanonical(t *testing.T) {
 				p := fixedPoolWith(t, 1, []pool.PoolOption{pool.WithDialer(dialer)}, members...)
 				var processed atomic.Int32
 				normalize := func(raw json.RawMessage) (string, error) { processed.Add(1); return rpc.CanonicalJSON(raw) }
-				plan := adjudication.ReadPlan{Method: "m", Workload: adjudication.WorkloadSmall, Normalize: normalize, Engine: adjudicationfixture.Strict(normalize), Pending: adjudication.PendingSpec{Mode: adjudication.PendingObserve, Pos: 0}}
+				plan := pendingResourcePlan(normalize)
 				if canonical {
 					plan.Engine = adjudication.NewCanonicalEngine(func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 						processed.Add(1)
@@ -107,7 +108,7 @@ func TestPendingResourceMethodProcessingRawAndCanonical(t *testing.T) {
 				}
 				return rpc.CanonicalJSON(raw)
 			}
-			plan := adjudication.ReadPlan{Method: "m", Workload: adjudication.WorkloadSmall, Normalize: normalize, Engine: adjudicationfixture.Strict(normalize), Pending: adjudication.PendingSpec{Mode: adjudication.PendingObserve, Pos: 0}}
+			plan := pendingResourcePlan(normalize)
 			if canonical {
 				plan.Engine = adjudication.NewCanonicalEngine(func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 					processed.Add(1)
@@ -126,5 +127,17 @@ func TestPendingResourceMethodProcessingRawAndCanonical(t *testing.T) {
 				t.Fatalf("processing count = %d, want 2", processed.Load())
 			}
 		})
+	}
+}
+
+func pendingResourcePlan(normalize func(json.RawMessage) (string, error)) adjudication.ReadPlan {
+	return adjudication.ReadPlan{
+		Method: "m", Workload: adjudication.WorkloadSmall, Normalize: normalize,
+		Pending: adjudication.PendingSpec{Mode: adjudication.PendingObserve, Pos: 0},
+		Engine: adjudicationfixture.Strict(func(raw json.RawMessage) (json.RawMessage, error) {
+			// Pending selects the first usable observation and keeps its spelling.
+			_, err := normalize(raw)
+			return bytes.Clone(raw), err
+		}),
 	}
 }

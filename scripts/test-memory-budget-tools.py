@@ -1,11 +1,11 @@
-"""Offline integrity checks for the memory runners; never compiles or runs Go."""
+"""Offline integrity checks for memory comparisons and historical baselines."""
 
 import importlib.util
 import io
 import json
 from pathlib import Path
-import os
-import sys
+import runpy
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -23,7 +23,42 @@ def module(name):
 
 
 inputs = module("memory-budget-inputs")
-measure = module("memory-budget-measure")
+
+
+class MeasurementPreflightTests(unittest.TestCase):
+    def test_both_binaries_must_list_the_selected_test_before_sampling(self):
+        for shape, mode, test in (("feehistory", "source1", "TestAdmissionMemory"),
+                                  ("fullblock-delivery", "native", "TestDeliveryMemory")):
+            for missing in (None, "baseline", "current"):
+                with self.subTest(shape=shape, missing=missing), tempfile.TemporaryDirectory() as tmp:
+                    output = Path(tmp) / "report"
+                    script = str(ROOT / "admission-memory-measure.py")
+                    argv = [script, "--baseline-binary", "baseline", "--current-binary", "current",
+                            "--output", str(output), "--shapes", shape, "--modes", mode]
+                    calls = []
+
+                    def run(cmd, **kwargs):
+                        binary = Path(cmd[0]).name
+                        calls.append((binary, cmd[1]))
+                        self.assertEqual(cmd[2], f"^{test}$")
+                        if cmd[1] == "-test.list":
+                            text = f"{test}Extra\n" if binary == missing else f"{test}\n"
+                        else:
+                            text = 'ADMISSION_MEASUREMENT {}\n'
+                        return subprocess.CompletedProcess(cmd, 0, stdout=text)
+
+                    expected = [("baseline", "-test.list"), ("current", "-test.list")]
+                    with patch("sys.argv", argv), patch("subprocess.run", run), patch("sys.stdout", io.StringIO()):
+                        if missing:
+                            with self.assertRaisesRegex(SystemExit, f"{missing} binary .* did not list {test}"):
+                                runpy.run_path(script)
+                            self.assertFalse(output.exists())
+                            self.assertEqual(calls, expected[:1] if missing == "baseline" else expected)
+                        else:
+                            runpy.run_path(script)
+                            self.assertEqual(calls, expected + [("baseline", "-test.run"), ("current", "-test.run")])
+                            rows = json.loads((output / "measurements.json").read_text())
+                            self.assertEqual([row["Version"] for row in rows], ["baseline", "current"])
 
 
 class HistoricalIdentityTests(unittest.TestCase):
@@ -70,70 +105,6 @@ class HistoricalIdentityTests(unittest.TestCase):
         with patch.object(inputs, "resolved_archive_manifest", return_value={"fixture.txt": "wrong"}):
             with self.assertRaisesRegex(ValueError, "resolved baseline tree"):
                 inputs.verify_archive(ROOT, data, identity)
-
-
-class MeasurementRunnerTests(unittest.TestCase):
-    def report(self):
-        memory = {key: 0 for key in measure.RETIREMENT_FIELDS}
-        memory["Closed"] = True
-        memory.update({"PeakTotalBytes": 4096, "EverOverflow": False, "CurrentOverflow": False})
-        return {"case": measure.CASES[0], "input_manifest_sha256": "frozen", "passed": True,
-                "fixture_sha256": "a" * 64, "parameters": {"expected_outcomes": {"success": 2}},
-                "outcomes": {"success": 2}, "operation_count": 2,
-                "final": {"memory": memory}, "sample_count": 3, "rss_peak": 4096, "heap_alloc_peak": 2048}
-
-    def test_rejection_is_not_load_success_and_retirement_is_required(self):
-        report = self.report()
-        self.assertEqual(measure.validate_report(report, measure.CASES[0], "frozen"), [])
-        report["outcomes"] = {"resource-rejection": 2}
-        self.assertIn("actual outcomes differ from expected outcomes", measure.validate_report(report, measure.CASES[0], "frozen"))
-        report = self.report()
-        report["final"]["memory"]["ResidentOwners"] = 1
-        self.assertIn("actual dynamic ownership did not retire", measure.validate_report(report, measure.CASES[0], "frozen"))
-
-    def test_heap_coverage_and_accounting_overflow_are_required(self):
-        report = self.report()
-        report["heap_alloc_peak"] = 4097
-        self.assertIn("nominal peak does not cover sampled HeapAlloc", measure.validate_report(report, measure.CASES[0], "frozen"))
-        report = self.report()
-        report["final"]["memory"]["EverOverflow"] = True
-        self.assertIn("nominal memory accounting overflowed", measure.validate_report(report, measure.CASES[0], "frozen"))
-
-    def test_explicit_go_registry_matches_runner(self):
-        source = (ROOT.parent / "internal/verification/facade/memory_measurement_test.go").read_text()
-        registry = source.split("var measurementCases = []string{", 1)[1].split("}", 1)[0]
-        names = tuple(json.loads(line.strip().rstrip(",")) for line in registry.splitlines() if line.strip())
-        self.assertEqual(names, measure.CASES)
-
-    def test_manifest_detects_changed_inputs_and_excludes_run_evidence(self):
-        with tempfile.TemporaryDirectory() as directory:
-            repo = Path(directory)
-            output = repo / "out"
-            output.mkdir()
-            (repo / "source.go").write_text("first")
-            (repo / "repo.bundle").write_text("unrelated bundle")
-            (output / "run.json").write_text("evidence")
-            names = b"source.go\0repo.bundle\0out/run.json\0"
-            with patch.object(measure, "git", return_value=names):
-                frozen = measure.input_manifest(repo, output)
-                self.assertEqual(set(frozen), {"source.go"})
-                measure.check_frozen(repo, output, frozen)
-                (repo / "source.go").write_text("changed")
-                with self.assertRaisesRegex(RuntimeError, "source.go"):
-                    measure.check_frozen(repo, output, frozen)
-
-    def test_failed_and_timed_out_processes_keep_logs(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            log = root / "failure.log"
-            run = measure.run_process([sys.executable, "-c", "print('retained failure'); raise SystemExit(7)"],
-                                      root, dict(os.environ), 5, log)
-            self.assertEqual(run["exit_code"], 7)
-            self.assertIn("retained failure", log.read_text())
-            run = measure.run_process([sys.executable, "-c", "import time; time.sleep(30)"],
-                                      root, dict(os.environ), 0.05, root / "timeout.log")
-            self.assertTrue(run["timed_out"])
-            self.assertIn("partial evidence retained", (root / "timeout.log").read_text())
 
 
 if __name__ == "__main__":

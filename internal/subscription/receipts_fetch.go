@@ -139,11 +139,6 @@ func (s *ReceiptsSubscription) fetchTransactionSupplier(ctx context.Context, sou
 		}
 		out.reason = contentReason(out.err, out.reason)
 	}()
-	unary, ok := source.(subscriptionResponseSource)
-	if !ok {
-		out.err = errors.New("ethguard: receipts supplier has no response calls")
-		return
-	}
 	call := func(ctx context.Context, method string, args []any) (json.RawMessage, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -152,7 +147,7 @@ func (s *ReceiptsSubscription) fetchTransactionSupplier(ctx context.Context, sou
 		if err != nil {
 			return nil, err
 		}
-		response := unary.Call(ctx, method, args...)
+		response := source.Call(ctx, method, args...)
 		fetchRelease()
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -374,11 +369,6 @@ func (s *ReceiptsSubscription) fetchReceiptSupplier(ctx context.Context, source 
 		}
 		out.reason = contentReason(out.err, out.reason)
 	}()
-	unary, ok := source.(subscriptionResponseSource)
-	if !ok {
-		out.err = errors.New("ethguard: receipts supplier has no response calls")
-		return
-	}
 	if err := ctx.Err(); err != nil {
 		out.err = err
 		return
@@ -388,7 +378,7 @@ func (s *ReceiptsSubscription) fetchReceiptSupplier(ctx context.Context, source 
 		out.err = err
 		return
 	}
-	out.observation.Response = unary.Call(ctx, "eth_getBlockReceipts", head.Hash().Hex())
+	out.observation.Response = source.Call(ctx, "eth_getBlockReceipts", head.Hash().Hex())
 	fetchRelease()
 	rawBytes := uint64(len(out.observation.Response.Answer.Result))
 	if body := out.observation.Response.Answer.RPCError; body != nil {
@@ -454,7 +444,7 @@ func (s *ReceiptsSubscription) resolveReceiptAnswers(ctx context.Context, answer
 			return nil, ReceiptSupport{}, nil, err
 		}
 	}
-	outcome, err := s.resolver.Resolve(&s.rule, false, canonical)
+	outcome, err := adjudication.Resolve(s.resolver, &s.rule, false, canonical)
 	if err != nil {
 		return nil, ReceiptSupport{}, nil, err
 	}

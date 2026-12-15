@@ -23,9 +23,8 @@ import (
 
 // fakeNode serves an in-process JSON-RPC server speaking a minimal namespace.
 type fakeNode struct {
-	blockNum    atomic.Int64
-	blockOffset atomic.Int64
-	tracker     *callTracker
+	blockNum atomic.Int64
+	tracker  *callTracker
 }
 
 type callTracker struct {
@@ -74,7 +73,7 @@ func (a *fakeAPI) BlockNumber() (interface{}, error) {
 	if a.n.tracker != nil {
 		defer a.n.tracker.enter()()
 	}
-	return a.n.blockNum.Add(1) + a.n.blockOffset.Load(), nil
+	return a.n.blockNum.Add(1), nil
 }
 
 func (a *fakeAPI) Fail() (interface{}, error) {
@@ -101,18 +100,6 @@ type newFakeDialer struct {
 	clients     map[string][]*ethclient.Client
 	dialEntered chan<- struct{}
 	dialRelease <-chan struct{}
-	offsets     map[string]int64
-	nodes       map[string]*fakeNode
-}
-
-// setOffset moves a node's block height, including an already-dialed node.
-func (d *newFakeDialer) setOffset(rawURL string, off int64) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.offsets[rawURL] = off
-	if n := d.nodes[rawURL]; n != nil {
-		n.blockOffset.Store(off)
-	}
 }
 
 func (d *newFakeDialer) DialContext(ctx context.Context, rawURL string) (upstream.Transport, error) {
@@ -140,17 +127,9 @@ func (d *newFakeDialer) DialContext(ctx context.Context, rawURL string) (upstrea
 	}
 
 	n := &fakeNode{tracker: d.track}
-	if d.offsets != nil {
-		n.blockOffset.Store(d.offsets[rawURL])
-	}
 	server := gethrpc.NewServer()
 	if err := server.RegisterName("eth", &fakeAPI{n: n}); err != nil {
 		return nil, err
-	}
-	if d.nodes != nil {
-		d.mu.Lock()
-		d.nodes[rawURL] = n
-		d.mu.Unlock()
 	}
 
 	client := ethclient.NewClient(gethrpc.DialInProc(server))
@@ -643,7 +622,10 @@ func TestPoolCloseDoesNotBlameOrReviveInFlightSource(t *testing.T) {
 	if err := <-done; err == nil {
 		t.Fatal("expected in-flight collection to stop when pool closes")
 	}
-	if !src.isClosed() || src.hasClient() {
+	src.mu.RLock()
+	closed, client := src.closed, src.client
+	src.mu.RUnlock()
+	if !closed || client != nil {
 		t.Fatal("expected closed source without a retained connection")
 	}
 	if got := src.Health(); got.Successes != 0 || got.Failures != 0 {
@@ -904,6 +886,22 @@ func TestCollectClassifiesDeadFleetAsAllSourcesDown(t *testing.T) {
 		if !errors.Is(em.Response.Err(), dialErr) {
 			t.Fatalf("emission %d: expected original cause preserved, got %v", i, em.Response.Err())
 		}
+	}
+}
+
+func TestForwardPreservesCancellationDuringFinalCall(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	p := recoveryPool(t, &recoveryPeer{call: func(callCtx context.Context, _ string, _ ...any) rpc.Response {
+		cancel()
+		return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: callCtx.Err()}}
+	}})
+	emissions, err := p.Forward(ctx, "m", nil, CollectOptions{})
+	if !errors.Is(err, context.Canceled) || len(emissions) != 1 || !emissions[0].Attempted || !errors.Is(emissions[0].Response.Err(), context.Canceled) {
+		t.Fatalf("final call cancellation lost: emissions=%+v err=%v", emissions, err)
+	}
+	if h := emissions[0].Src.Health(); h.Successes != 0 || h.Failures != 0 || h.RequestInFlight != 0 {
+		t.Fatalf("canceled call changed health or leaked capacity: %+v", h)
 	}
 }
 

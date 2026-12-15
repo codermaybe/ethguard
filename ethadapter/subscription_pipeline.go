@@ -83,7 +83,7 @@ func (f *subscriptionFlow[E, T]) run() {
 	}
 
 drained:
-	if f.client.observing() {
+	if f.client.audit != nil {
 		f.client.observeSubscription(f.observationCtx, f.method, f.started, &SubscriptionAudit{Phase: "terminal", Basis: f.basis}, ConversionReport{}, s.coreErr, s.adapterErr)
 	}
 }
@@ -134,7 +134,7 @@ func (f *subscriptionFlow[E, T]) convertEvents() {
 		if adapterErr != nil {
 			s.stop(nil, adapterErr)
 		}
-		if f.client.observing() {
+		if f.client.audit != nil {
 			detail := f.audit(event)
 			detail.Phase, detail.Basis = "event", f.basis
 			f.client.observeSubscription(f.observationCtx, f.method, f.started, detail, report, nil, adapterErr)

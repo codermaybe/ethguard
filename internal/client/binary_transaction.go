@@ -1,7 +1,6 @@
 package client
 
 import (
-	"bytes"
 	"fmt"
 	"reflect"
 
@@ -16,9 +15,9 @@ type BinaryTransaction interface {
 	MarshalBinary() ([]byte, error)
 }
 
-// snapshotBinaryTransaction invokes caller code once and takes ownership of
-// its output. Validation, hashing and broadcast must all consume this snapshot.
-func snapshotBinaryTransaction(tx BinaryTransaction) ([]byte, error) {
+// marshalBinaryTransaction borrows the encoding for this call. Broadcast
+// takes the only snapshot after checking its size and acquiring a slot.
+func marshalBinaryTransaction(tx BinaryTransaction) ([]byte, error) {
 	if tx == nil {
 		return nil, fmt.Errorf("%w: nil transaction", rpc.ErrInvalidRequest)
 	}
@@ -36,5 +35,5 @@ func snapshotBinaryTransaction(tx BinaryTransaction) ([]byte, error) {
 	if len(raw) == 0 {
 		return nil, fmt.Errorf("%w: empty raw transaction", rpc.ErrInvalidRequest)
 	}
-	return bytes.Clone(raw), nil
+	return raw, nil
 }

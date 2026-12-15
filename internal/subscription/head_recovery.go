@@ -167,16 +167,13 @@ func (s *HeadSubscription) fetchOne(f *headFetch, target headFetchTarget) {
 	var err error
 	reason := ReasonRequestFailure
 	var raw []byte
-	if unary, ok := target.source.(subscriptionUnarySource); ok {
-		fetchRelease, gateErr := s.hooks.acquireFetch(ctx)
-		if gateErr != nil {
-			err = gateErr
-		} else {
-			raw, err = unary.CallContext(ctx, "eth_getBlockByHash", "0x"+hex.EncodeToString(f.request.Hash[:]), false)
-			fetchRelease()
-		}
+	fetchRelease, gateErr := s.hooks.acquireFetch(ctx)
+	if gateErr != nil {
+		err = gateErr
 	} else {
-		err = ErrUnknownSource
+		response := target.source.Call(ctx, "eth_getBlockByHash", "0x"+hex.EncodeToString(f.request.Hash[:]), false)
+		fetchRelease()
+		raw, err = response.Answer.Result, response.Err()
 	}
 	if err == nil {
 		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {

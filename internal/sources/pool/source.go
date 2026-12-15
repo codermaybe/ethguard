@@ -236,51 +236,11 @@ func (s *Source) acquireRequest(ctx context.Context) (func(), error) {
 	return release, nil
 }
 
-// hasClient reports whether an established connection exists, without
-// dialing. Tip probes use it to keep first contact caller-driven.
-func (s *Source) hasClient() bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return !s.closed && s.client != nil
-}
-
 // isIdentityInvalid reports whether the source failed its chain-ID check.
 func (s *Source) isIdentityInvalid() bool {
 	s.identityMu.Lock()
 	defer s.identityMu.Unlock()
 	return s.identityInvalid
-}
-
-// recordTip stores one block-height sample from the tip sampler.
-func (s *Source) recordTip(height uint64) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed {
-		return
-	}
-	s.stats.observeTip(height)
-}
-
-// tipHeight returns the last sampled block height; ok is false when this
-// source has never been sampled.
-func (s *Source) tipHeight() (uint64, bool) {
-	return s.stats.sampledTip()
-}
-
-// freshTip returns the last sampled height only while the observation is
-// younger than maxAge. A sample outside the window (or never observed) is
-// unknown: it is not evidence that the source is fresh or stale. A
-// non-positive maxAge disables expiry for direct low-level callers.
-func (s *Source) freshTip(now time.Time, maxAge time.Duration) (uint64, time.Time, bool) {
-	s.stats.mu.Lock()
-	defer s.stats.mu.Unlock()
-	if s.stats.tipObservedAt.IsZero() {
-		return 0, time.Time{}, false
-	}
-	if maxAge > 0 && now.Sub(s.stats.tipObservedAt) > maxAge {
-		return 0, s.stats.tipObservedAt, false
-	}
-	return s.stats.tipHeight, s.stats.tipObservedAt, true
 }
 
 // Name returns the configured display name.
@@ -415,16 +375,7 @@ func (s *Source) Health() observe.HealthSnapshot {
 // with no observations is eligible for its first lazy dial. After repeated
 // failures it is temporarily held out; the cooldown expiry admits a probe.
 func (s *Source) eligible(now time.Time) bool {
-	if s.isClosed() {
-		return false
-	}
-	s.identityMu.Lock()
-	invalid := s.identityInvalid
-	s.identityMu.Unlock()
-	if invalid {
-		return false
-	}
-	return s.requestable(now)
+	return !s.isClosed() && !s.isIdentityInvalid() && s.requestable(now)
 }
 
 // requestable reports whether the cooldown circuit admits a request to this

@@ -2,28 +2,24 @@
 package syncing
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 
-	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 )
 
-// Decode accepts false or the complete official progress shape. Unknown
-// counters remain outside the official value; no source spelling is repaired.
-func Decode(raw json.RawMessage) (ethapi.SyncingStatus, error) {
-	view, err := jsonsafe.Parse(raw)
+// CanonicalChecked admits false or an official progress object. The generated
+// schema also admits true, which has no meaning for a source reporting progress.
+// Unknown counters stay in the original view for the comparison key and evidence.
+func CanonicalChecked(view jsonsafe.Value) (json.RawMessage, error) {
+	if view.Kind() != 'f' && view.Kind() != '{' {
+		return nil, errors.New("expected false or an object")
+	}
+	canonical, err := response.CanonicalResult("eth_syncing", view)
 	if err != nil {
-		return ethapi.SyncingStatus{}, err
+		return nil, fmt.Errorf("invalid official progress fields: %w", err)
 	}
-	if bytes.Equal(bytes.TrimSpace(raw), []byte("true")) {
-		return ethapi.SyncingStatus{}, errors.New("syncing: expected false or progress object")
-	}
-	projected, err := response.ProjectResult("eth_syncing", view)
-	if err != nil {
-		return ethapi.SyncingStatus{}, err
-	}
-	return ethapi.NewSyncingResult(projected)
+	return canonical, nil
 }

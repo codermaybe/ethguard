@@ -207,7 +207,7 @@ func replayRevertCase(t *testing.T, snap adjudication.Corroboration, records []r
 		slots[i] = slot
 		sources[i] = expectSource{ID: record.Source.ID, ComparisonKey: key, Admission: admission, Faults: faults}
 	}
-	policyDecision, policyErr := engine.Resolve(&snap, false, slots)
+	policyDecision, policyErr := adjudication.Resolve(engine, &snap, false, slots)
 	// Captured outcomes are replayed through the production content resolver.
 	// Their original latest reference was not captured, so complete execution is
 	// unassessed; no synthetic reference is attached to historical responses.
@@ -494,7 +494,7 @@ func replayValueAgrees(t *testing.T, engine adjudication.ReadEngine, decision rp
 		}
 		for _, item := range slots {
 			if item.Source.Source.ID == id && item.Value != nil {
-				single, err := engine.Resolve(&adjudication.Corroboration{Floor: 1}, false, []adjudication.SlotObservation{item})
+				single, err := adjudication.Resolve(engine, &adjudication.Corroboration{Floor: 1}, false, []adjudication.SlotObservation{item})
 				if err == nil && bytes.Equal(single.Decision.Value, decision.Value) {
 					return nil
 				}
@@ -765,7 +765,7 @@ func TestArchiveErrorLabelKeepsCurrentAdjudicationDistinct(t *testing.T) {
 			if distinct {
 				obs[1].Response = rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`2`)}}
 			}
-			outcome, resolveErr := adjudication.ResolveObservations(context.Background(), adjudicationfixture.Strict(rpc.CanonicalJSON, adjudicationfixture.WithQuorum(2)), nil, false, rpc.Request{}, obs)
+			outcome, resolveErr := adjudication.ResolveObservations(context.Background(), adjudicationfixture.Strict(rpc.EncodeCanonicalJSON), &adjudication.Corroboration{Floor: 2}, false, rpc.Request{}, obs)
 			wantCause, wantClass := rpc.ErrInsufficientSupport, "insufficient_support"
 			if distinct {
 				wantCause, wantClass = rpc.ErrConflict, "conflict"

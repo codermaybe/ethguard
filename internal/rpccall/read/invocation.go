@@ -76,11 +76,6 @@ type invocationState struct {
 	// resolution and the processor-route decision read this fact instead of
 	// re-reading the prepared parameters.
 	pendingLocal bool
-	// freshness is the business round's frozen tip-freshness scope, computed
-	// once from the prepared request at prepare time: a rewritten pin and a
-	// request that never carried a moving tag are exempt. Collection reads
-	// this fact instead of re-deriving it from the parameters.
-	freshness pool.TipFreshnessScope
 
 	// engine is the invocation's unified parsing, evaluation, and adjudication
 	// contract, validated before network work and frozen in prepare.
@@ -93,24 +88,10 @@ type invocationState struct {
 	slots      []memberSlot
 	candidates adjudication.CandidateTable
 	collectErr error
-	admitted   bool
 
 	// coreResolved freezes the main adjudication success before a later
 	// typed guarantee gate can add an error to an otherwise formed result.
 	coreResolved bool
-}
-
-// requiresAgreement uses the same execution capability that selects fixed-basis
-// collection and corroborated resolution.
-func (state *invocationState) requiresAgreement() bool {
-	return state.plan != nil && state.plan.Corroborating()
-}
-
-// pendingLocalRoute is the invocation's frozen pending-local fact: computed
-// once from the prepared request at prepare time, never re-derived from the
-// parameters afterwards.
-func (state *invocationState) pendingLocalRoute() bool {
-	return state.pendingLocal
 }
 
 // forwarded reports the invocation's frozen corroboration mode: an explicit
@@ -118,12 +99,6 @@ func (state *invocationState) pendingLocalRoute() bool {
 // phase reads this same construction rule.
 func (state *invocationState) forwarded() bool {
 	return state.snap.Mode == rpc.CorroborationForwarded
-}
-
-// resolve runs the plan's declared resolution semantics through the frozen
-// ReadEngine. Every input has a judgment, including unassessed inputs on early exits.
-func (state *invocationState) resolve() (adjudication.Outcome, error) {
-	return state.engine.Resolve(&state.snap, state.pendingLocal, state.slotObservations())
 }
 
 // establishedReference returns a private copy of the evidence the
@@ -148,7 +123,7 @@ type earlyExit struct {
 // beginInvocation freezes the read invocation: one ID, the voting basis
 // captured before any request, the corroboration snapshot, and the raw-data
 // capture. The typed facade's corroboration requirement rides the invocation
-// itself (AggregateStrict); nothing rides the context.
+// itself, independent of the context.
 func beginInvocation(snap adjudication.Corroboration, members []*pool.Source, capture *sourcecapture.Capture, requireCorroboration bool) adjudication.Invocation {
 	refs := make([]rpc.SourceRef, 0, len(members))
 	for _, member := range members {
@@ -161,21 +136,17 @@ func beginInvocation(snap adjudication.Corroboration, members []*pool.Source, ca
 	return adjudication.NewInvocation(adjudication.NewInvocationID(), adjudication.FreezeBasis(refs, snap), opts...)
 }
 
-// collectPhase fans the prepared request out under the invocation's collection
-// mode: forwarded, single-source, fixed-basis voting, or symmetric collection.
-// The resolver's corroborated entry point selects fixed-basis collection;
-// the tip-freshness scope is the invocation's frozen fact from prepare.
-func (a *Aggregator) collectPhase(state *invocationState, members []*pool.Source) {
+// observe admits voting responses as they arrive. Forwarding and symmetric
+// collection return a batch, which uses the same per-slot admission writer.
+func (a *Aggregator) observe(state *invocationState, members []*pool.Source) {
 	opts := pool.CollectOptions{
 		Timeout:               a.collectTimeout,
 		Sources:               members,
-		TipFreshness:          state.freshness,
 		DeferHealth:           true,
 		ResponseLimit:         state.limits.ResponseLimit,
 		IdentityResponseLimit: state.limits.IdentityResponseLimit,
 	}
 	if state.plan.Read != nil && state.reference != nil {
-		state.initializeMemberSlots(members)
 		opts.Read = func(ctx context.Context, src *pool.Source) (json.RawMessage, error) {
 			var usage *dependencyUsage
 			for i, member := range members {
@@ -222,22 +193,26 @@ func (a *Aggregator) collectPhase(state *invocationState, members []*pool.Source
 			return raw, err
 		}
 	}
-	switch {
-	case opts.Read != nil:
+	forward := state.forwarded() || state.engine.SingleSource()
+	if opts.Read != nil || !forward && state.plan.Corroborating() {
 		a.collectVotingProcessed(state, members, opts)
-	case state.forwarded(), state.engine.SingleSource():
-		// The frozen mode or the resolver's single-source declaration forwards.
-		emissions, err := a.pool.Forward(state.ctx, state.preparedMethod, state.wireParams, opts)
-		state.slots, state.collectErr = slotsFromEmissions(emissions), err
-	case state.plan.Corroborating():
-		// A corroborated read collects over the fixed voting basis — every
-		// member occupies the denominator even when a scheduling gate
-		// skipped its request (decisions 0025 and 0062).
-		a.collectVotingProcessed(state, members, opts)
-	default:
-		emissions, err := a.pool.Collect(state.ctx, state.preparedMethod, state.wireParams, opts)
-		state.slots, state.collectErr = slotsFromEmissions(emissions), err
+	} else {
+		var emissions []pool.Emission
+		if forward {
+			emissions, state.collectErr = a.pool.Forward(state.ctx, state.preparedMethod, state.wireParams, opts)
+		} else {
+			emissions, state.collectErr = a.pool.Collect(state.ctx, state.preparedMethod, state.wireParams, opts)
+		}
+		state.slots = slotsFromEmissions(emissions)
+		state.fillUnvisited(members)
+		a.admitBatch(state)
 	}
+	if state.sourceCapture != nil && state.collectErr != nil {
+		state.recordEvidence("collect", state.preparedMethod, rpc.SourceRef{}, nil, state.collectErr.Error())
+	}
+}
+
+func (state *invocationState) fillUnvisited(members []*pool.Source) {
 	// Forwarding may leave members unvisited; a pool closed before collection
 	// may return no slots at all. Preserve the same frozen membership on every
 	// route, with no attempt or communication cause invented for missing slots.
@@ -252,7 +227,6 @@ func (a *Aggregator) collectPhase(state *invocationState, members []*pool.Source
 			}
 		}
 	}
-
 }
 
 // finalizeHealth consumes the same recorded judgments as public evidence and
@@ -295,23 +269,9 @@ func evidenceError(ctx context.Context, err error) string {
 	return err.Error()
 }
 
-// admitPhase rejects structurally unsafe JSON,
-// and runs the invocation's frozen per-source stage. On the raw route that is
-// structural check; on the canonical route it is the method's complete
-// processor with a same-source caller. The stage runs before normalization and
-// clustering: a malformed body cannot win a cluster, and dependent content is
-// always fetched from the source that supplied the primary response. Both
-// routes share the same serial admission writer and same-source caller.
-func (a *Aggregator) admitPhase(state *invocationState) {
-	if state.admitted {
-		return
-	}
+func (a *Aggregator) admitBatch(state *invocationState) {
 	for i := range state.slots {
 		a.admitSlot(state, i)
-	}
-	state.admitted = true
-	if state.sourceCapture != nil && state.collectErr != nil {
-		state.recordEvidence("collect", state.preparedMethod, rpc.SourceRef{}, nil, state.collectErr.Error())
 	}
 }
 
@@ -360,63 +320,42 @@ func (a *Aggregator) sameSourceCaller(state *invocationState, i int, permits ...
 	}
 }
 
-// resolvePhase checks collection and source admission before adjudication.
-// A non-nil early exit reports the two degraded exits (collection failure
-// with nothing usable, and every-delivered-response-malformed) plus the
-// canonical route's internal-contract abort; otherwise the state carries the
-// resolution outcome.
+// resolvePhase gives internal faults priority even when quorum is in reach.
+// Collection and admission errors terminate only rounds without usable answers.
 func (a *Aggregator) resolvePhase(state *invocationState, started time.Time) *earlyExit {
-	// The canonical seam's internal contract fault terminates the round's
-	// success before any resolution, even with quorum in reach. The decision
-	// stays Unknown; the fault is named once on the decision outside the
-	// per-source tables; the per-source statement comes from the invocation's
-	// own records, so no raw hook re-runs to classify anyone; the other known
-	// transport faults keep their attribution, and the internal fault itself
-	// stays provider-neutral. The canonical fault joins the decision before
-	// the observability event folds it, so the event's fault count equals the
-	// returned decision's.
+	sources := state.sourceFacts()
 	if state.internalFault != nil {
-		outcome := adjudication.UnassessedSources(state.sourceFacts())
-		state.recordVerdicts(outcome.Verdicts)
-		decision := unknownDecision(state.establishedReference(), state.participants(), preparedRequest(state.preparedMethod, state.preparedJSON))
-		decision.Sources, decision.SourceFaults, decision.Faults = outcome.Decision.Sources, outcome.Decision.SourceFaults, outcome.Decision.Faults
-		decision.Adjudication = rpc.Adjudication{Basis: state.invocation.Basis().Size(), Required: state.invocation.Basis().Required(), Reason: rpc.ReasonInternalFailure}
-		state.attachFaults(&decision)
-		decision.Faults = append(decision.Faults, fmt.Errorf("canonical: %w", state.internalFault))
-		recordSlots(a.rec, started, state.preparedMethod, decision, state.internalFault, state.slots, state.verdicts())
-		return &earlyExit{decision: decision, err: state.internalFault}
+		return a.unknownExit(state, started, sources, state.internalFault, fmt.Errorf("canonical: %w", state.internalFault))
 	}
-	if state.collectErr != nil && !hasUsableSources(state.sourceFacts()) {
-		return a.unknownExit(state, started, state.collectErr)
+	if RoundHasUsable(sources) {
+		return nil
 	}
-	// Admission owns malformed-response attribution on every processing route.
-	// If no usable answer remains, preserve that class rather than letting an
-	// implementation detail (checked versus canonical processing) choose the
-	// public error. Protocol and exchange failures alone still reach resolution.
-	if state.collectErr == nil && !hasUsableSources(state.sourceFacts()) && hasMalformedSources(state.sourceFacts()) {
-		admissionErr := firstMalformedSource(state.sourceFacts())
-		return a.unknownExit(state, started, fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, admissionErr))
+	if err := state.collectErr; err != nil {
+		return a.unknownExit(state, started, sources, err, nil)
 	}
-	if state.collectErr == nil && !hasUsableSources(state.sourceFacts()) && state.ctx.Err() != nil {
-		return a.unknownExit(state, started, state.ctx.Err())
+	if err := FirstMalformedSource(sources); err != nil {
+		return a.unknownExit(state, started, sources, fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err), nil)
+	}
+	if err := state.ctx.Err(); err != nil {
+		return a.unknownExit(state, started, sources, err, nil)
 	}
 	return nil
 }
 
-// unknownExit assembles the shared degraded-resolution exit: the Unknown
-// decision carrying the invocation's reference, participants and prepared
-// fact, the shared fault-table assembly, one decision event, and the early
-// exit pair. One unassessed outcome serves faults, events and health.
-func (a *Aggregator) unknownExit(state *invocationState, started time.Time, resolveErr error) *earlyExit {
-	decision := unknownDecision(state.establishedReference(), state.participants(), preparedRequest(state.preparedMethod, state.preparedJSON))
-	outcome := adjudication.UnassessedSources(state.sourceFacts())
+// unknownExit uses one unassessed outcome for faults, events and health. A
+// canonical fault belongs to the decision and must never blame a provider.
+func (a *Aggregator) unknownExit(state *invocationState, started time.Time, sources []rpc.SourceSummary, resolveErr, canonicalFault error) *earlyExit {
+	outcome := adjudication.UnassessedSources(sources)
 	state.recordVerdicts(outcome.Verdicts)
-	decision.Sources, decision.SourceFaults, decision.Faults = outcome.Decision.Sources, outcome.Decision.SourceFaults, outcome.Decision.Faults
-	decision.Adjudication = rpc.Adjudication{Basis: state.invocation.Basis().Size(), Required: state.invocation.Basis().Required()}
-	if errors.Is(resolveErr, rpc.ErrInvalidCanonicalResult) || errors.Is(resolveErr, rpc.ErrInvalidOutcome) {
+	decision := outcome.Decision
+	decision.Reference = state.establishedReference()
+	decision.Participants = state.participants()
+	decision.Prepared = preparedRequest(state.preparedMethod, state.preparedJSON)
+	decision.Adjudication = state.frozenThreshold()
+	if canonicalFault != nil || errors.Is(resolveErr, rpc.ErrInvalidCanonicalResult) || errors.Is(resolveErr, rpc.ErrInvalidOutcome) {
 		decision.Adjudication.Reason = rpc.ReasonInternalFailure
 	} else if state.ctx.Err() == nil && errors.Is(resolveErr, rpc.ErrMemoryBudget) {
-		for _, source := range state.sourceFacts() {
+		for _, source := range sources {
 			if adjudication.SourceResourceCause(source) != nil {
 				decision.Adjudication.Reason = rpc.ReasonResourceLimit
 				break
@@ -424,61 +363,42 @@ func (a *Aggregator) unknownExit(state *invocationState, started time.Time, reso
 		}
 	}
 	state.attachFaults(&decision)
-	recordSlots(a.rec, started, state.preparedMethod, decision, resolveErr, state.slots, state.verdicts())
+	if canonicalFault != nil {
+		decision.Faults = append(decision.Faults, canonicalFault)
+	}
+	recordSlots(a.rec, started, state.preparedMethod, decision, resolveErr, state.slots)
 	return &earlyExit{decision: decision, err: resolveErr}
+}
+
+func (state *invocationState) frozenThreshold() rpc.Adjudication {
+	basis := state.invocation.Basis()
+	return rpc.Adjudication{Basis: basis.Size(), Required: basis.Required()}
 }
 
 // resolveValue resolves the decision through the read's resolution entry —
 // the plan's declared semantics and the resolver's capabilities — then
 // applies the corroboration-required gate. The requirement rides the
-// invocation (AggregateStrict); a read that claims agreement must resolve
+// invocation. A read that claims agreement must resolve
 // Corroborated or fail closed.
 func (state *invocationState) resolveValue() (rpc.Decision, error) {
-	outcome, resolveErr := state.resolve()
-	observations := state.sourceFacts()
-	contractErr := outcome.ValidateSources(observations)
-	if contractErr == nil {
-		members := state.invocation.Basis().Members
-		if len(members) != len(observations) {
-			contractErr = fmt.Errorf("resolution input differs from frozen membership: %w", rpc.ErrInvalidOutcome)
-		} else {
-			frozen := make(map[string]rpc.SourceRef, len(members))
-			for _, member := range members {
-				frozen[member.ID] = member
-			}
-			for _, observation := range observations {
-				if member, exists := frozen[observation.Source.ID]; !exists || member != observation.Source {
-					contractErr = fmt.Errorf("resolution input changed a frozen member: %w", rpc.ErrInvalidOutcome)
-					break
-				}
-			}
-		}
-	}
-	if contractErr != nil {
-		state.internalFault = errors.Join(state.internalFault, contractErr)
-		outcome = adjudication.UnassessedSources(state.sourceFacts())
-		outcome.Decision.Adjudication.Reason = rpc.ReasonInternalFailure
-		outcome.Decision.Adjudication.Required = state.invocation.Basis().Required()
-		outcome.Decision.Faults = append(outcome.Decision.Faults, contractErr)
-		resolveErr = errors.Join(contractErr, resolveErr)
-	}
-	outcome.ProjectSummaries(observations)
+	outcome, resolveErr := state.invocation.Resolve(state.engine, state.pendingLocal, state.slotObservations())
 	decision := outcome.Decision
-	// Required belongs to the selected resolution contract. Corroborating
-	// routes consume the frozen rule; other resolver classes retain their
-	// own thresholds. Validation never repairs a claimed basis or bound.
-	state.recordVerdicts(outcome.Verdicts)
-	state.coreResolved = resolveErr == nil && contractErr == nil
-	if resolveErr == nil && state.forwarded() {
-		decision.Status = rpc.Forwarded
+	if errors.Is(resolveErr, rpc.ErrInvalidOutcome) {
+		state.internalFault = errors.Join(state.internalFault, resolveErr)
 	}
-	requiresAgreement := state.requiresAgreement()
-	// All named conditions are pure queries, so hoisting them out of the
-	// short-circuit chain below cannot change behavior; the remaining checks
-	// keep their original order.
-	gatedByForwarded := state.forwarded()
-	pendingLocal := state.pendingLocalRoute()
-	if requiresAgreement && state.invocation.RequireCorroboration() && !gatedByForwarded && !pendingLocal && resolveErr == nil && decision.Status != rpc.Corroborated {
+	// Resolve projects sources in input order even for unordered verdicts.
+	for i, source := range decision.Sources {
+		slot := &state.slots[i]
+		slot.setInterpretation(source.Answer.Interpretation)
+		slot.relation, slot.judged = source.Relation, true
+	}
+	state.coreResolved = resolveErr == nil
+	if resolveErr != nil {
+		return decision, resolveErr
+	}
+	if state.forwarded() {
+		decision.Status = rpc.Forwarded
+	} else if state.plan != nil && state.plan.Corroborating() && state.invocation.RequireCorroboration() && !state.pendingLocal && decision.Status != rpc.Corroborated {
 		// Fail closed without rewriting the formed Status: the invocation
 		// resolved, so the decision keeps the status its resolution earned
 		// (typically Selected) and the unmet requirement surfaces as the
@@ -523,7 +443,7 @@ func (a *Aggregator) projectPhase(state *invocationState, started time.Time, dec
 			extensions, err := adjudication.CollectExtensions(samples)
 			if err != nil {
 				state.internalFault = errors.Join(state.internalFault, err)
-				exit := a.unknownExit(state, started, fmt.Errorf("collect extensions: %w", err))
+				exit := a.unknownExit(state, started, state.sourceFacts(), fmt.Errorf("collect extensions: %w", err), nil)
 				return exit.decision, exit.err
 			}
 			decision.Extensions = &extensions
@@ -536,6 +456,6 @@ func (a *Aggregator) projectPhase(state *invocationState, started time.Time, dec
 	// The plan records its pin at rewrite time.
 	decision.BlockRef = state.planPin
 	state.attachFaults(&decision)
-	recordSlots(a.rec, started, state.preparedMethod, decision, resolveErr, state.slots, state.verdicts())
+	recordSlots(a.rec, started, state.preparedMethod, decision, resolveErr, state.slots)
 	return decision, resolveErr
 }

@@ -101,6 +101,8 @@ func (c *Client) Close() {
 
 // AuditEvent separates core execution from adapter conversion. CallResult.Err
 // and CoreErr describe the same core call; AdapterErr is never inserted there.
+// For a direct *ethguard.RevertError, both fields share the audit snapshot.
+// Changes to its Data and DataRaw cannot reach the caller's error.
 type AuditEvent struct {
 	Subscription     *SubscriptionAudit
 	Method           string
@@ -138,14 +140,22 @@ func (c *Client) observe(ctx context.Context, method string, started time.Time, 
 			report.add("Decision.Extensions", "provider extensions remain in CallResult and are not embedded in geth objects")
 		}
 	}
-	event := AuditEvent{Method: method, Duration: time.Since(started), CallResult: result.Clone(), ConversionReport: ConversionReport{Omissions: append([]ConversionOmission(nil), report.Omissions...)}, CoreErr: coreErr, AdapterErr: adapterErr, EvidenceScope: scope}
+	duration := time.Since(started)
 	if c.audit != nil {
+		event := AuditEvent{
+			Method: method, Duration: duration, CallResult: result.Clone(),
+			ConversionReport: ConversionReport{Omissions: append([]ConversionOmission(nil), report.Omissions...)},
+			CoreErr:          coreErr, AdapterErr: adapterErr, EvidenceScope: scope,
+		}
+		if _, ok := coreErr.(*ethguard.RevertError); ok { //nolint:errorlint // CallResult.Clone isolates only direct reverts and preserves wrapped errors.
+			event.CoreErr = event.CallResult.Err
+		}
 		func() { defer func() { _ = recover() }(); c.audit(ctx, event) }()
 	}
 	if c.logger == nil {
 		return
 	}
-	attrs := []slog.Attr{slog.String("method", method), slog.Duration("duration", event.Duration), slog.Any("core_error", coreErr), slog.Any("adapter_error", adapterErr), slog.Int("omissions", len(report.Omissions)), slog.Any("evidence_scope", scope)}
+	attrs := []slog.Attr{slog.String("method", method), slog.Duration("duration", duration), slog.Any("core_error", coreErr), slog.Any("adapter_error", adapterErr), slog.Int("omissions", len(report.Omissions)), slog.Any("evidence_scope", scope)}
 	if d := result.Decision; d != nil {
 		attrs = append(attrs, slog.String("status", d.Status.String()), slog.Int("support", len(d.Support)), slog.Int("basis", d.Adjudication.Basis))
 	}

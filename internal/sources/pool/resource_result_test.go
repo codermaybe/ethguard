@@ -12,17 +12,15 @@ import (
 func TestResourceFanoutPreservesCauseAndPrecedence(t *testing.T) {
 	local := &transport.BodyLimitError{Limit: 64, Source: transport.LocalMethodCap}
 	response := rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeResponded, HTTPStatus: 200, Cause: local}}
-	for _, first := range []bool{false, true} {
-		got := fanoutVerdict([]Emission{{Response: response}}, context.Background(), first)
-		var limit *transport.BodyLimitError
-		if got != local || !errors.As(got, &limit) || !errors.Is(got, rpc.ErrMemoryBudget) { //nolint:errorlint // Fanout must preserve the exact local refusal object as well as its capabilities.
-			t.Fatalf("resource cause lost: %v", got)
-		}
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-		if got := fanoutVerdict([]Emission{{Response: response}}, ctx, first); !errors.Is(got, context.Canceled) {
-			t.Fatalf("caller priority: %v", got)
-		}
+	got := fanoutVerdict([]Emission{{Response: response}}, context.Background())
+	var limit *transport.BodyLimitError
+	if got != local || !errors.As(got, &limit) || !errors.Is(got, rpc.ErrMemoryBudget) { //nolint:errorlint // Fanout must preserve the exact local refusal object as well as its capabilities.
+		t.Fatalf("resource cause lost: %v", got)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got := fanoutVerdict([]Emission{{Response: response}}, ctx); !errors.Is(got, context.Canceled) {
+		t.Fatalf("caller priority: %v", got)
 	}
 	for _, tc := range []struct {
 		name   string
@@ -41,14 +39,14 @@ func TestResourceFanoutPreservesCauseAndPrecedence(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := response
 			r.Exchange.Cause, r.Exchange.HTTPStatus = tc.cause, tc.status
-			got := fanoutVerdict([]Emission{{Response: r}}, context.Background(), false)
+			got := fanoutVerdict([]Emission{{Response: r}}, context.Background())
 			if !errors.Is(got, tc.want) {
 				t.Fatalf("got %v want %v", got, tc.want)
 			}
 		})
 	}
 	healthy := rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: []byte(`"0x1"`)}}
-	if err := fanoutVerdict([]Emission{{Response: response}, {Response: healthy}}, context.Background(), false); err != nil {
+	if err := fanoutVerdict([]Emission{{Response: response}, {Response: healthy}}, context.Background()); err != nil {
 		t.Fatal("source resource refusal suppressed usable sibling")
 	}
 	if d := Disposition(response, nil, nil); !d.LocalExcluded || d.Retryable || d.HealthDelta != 0 {

@@ -58,24 +58,14 @@ func WithBroadcastSources(sources []*Source) BroadcastOption {
 }
 
 // Broadcast sends one idempotent request to every requestable source in
-// parallel and collects every source's outcome. The same raw bytes re-sent
-// derive the same transaction hash on every honest node, so re-broadcasting
-// is safe; what Broadcast never does is short-circuit or gate by read
-// freshness. Unlike Collect and CollectVoting it:
-//
-//   - never applies the tip-freshness gate. A source trailing the fleet tip
-//     can still accept a valid transaction; gating a write by read freshness
-//     would shrink propagation for no integrity gain.
-//   - never short-circuits on a first success. Every eligible source is
-//     contacted in one wave so the invocation has the whole fleet's outcome
-//     before any verdict.
+// parallel and waits for the whole wave.
+// Broadcast does not retry or stop at the first success.
 //
 // Chain identity is still verified per source, and a member that fails its
 // identity check fails as one member (ErrChainIDMismatch) without pausing
-// the others. The returned slice has one Emission per contacted source, in
+// the others. The returned slice has one Emission per captured source, in
 // pool order; a source skipped by its cooldown circuit carries ErrSourceGated
-// with Attempted=false and receives no health penalty, mirroring
-// CollectVoting's voting-basis semantics.
+// with Attempted=false and receives no health penalty.
 //
 // The error conventions follow the collection paths: a terminated fan-out
 // with nothing usable returns ErrAllSourcesDown (or the identity sentinel),
@@ -108,17 +98,12 @@ func (p *Pool) Broadcast(ctx context.Context, method string, params []any, opts 
 	// request: closed sources are still visible as failed emissions so the
 	// caller sees the full membership outcome, while identity-invalid members
 	// fail fast without a wire round.
-	var members []*Source
-	if cfg.sources != nil {
-		members = append([]*Source(nil), cfg.sources...)
-	} else {
-		p.mu.RLock()
-		members = make([]*Source, len(p.sources))
-		copy(members, p.sources)
-		closed := p.closed
-		p.mu.RUnlock()
-		if closed {
-			return nil, ErrClosed
+	members := cfg.sources
+	if members == nil {
+		var err error
+		members, err = p.snapshotSources(true)
+		if err != nil {
+			return nil, err
 		}
 	}
 	if len(members) == 0 {
@@ -159,15 +144,9 @@ func (p *Pool) Broadcast(ctx context.Context, method string, params []any, opts 
 		// A member that closed between this precheck and its dispatch was
 		// requestable here, so its slot is still empty and the dispatch's
 		// acquireRequest fails it closed with ErrClosed: a concurrent Close
-		// still leaves a non-zero emission on every member — parity with
-		// CollectVoting's dispatch loop.
+		// still leaves a non-zero emission on every member.
 		dispatchOne(callCtx, ctx, sem, i, src, method, params, emissions, &wg, false, cfg.responseLimit, cfg.identityResponseLimit)
 	}
 	wg.Wait()
-	// A laggard source must not turn the whole broadcast into an error while
-	// other members produced usable answers: the per-source timeout stays on
-	// its own emission (parity with the collection paths' callCtx behavior is
-	// deliberately not copied here — a broadcast's verdict needs every
-	// emission, and the caller's ctx remains the outer bound).
-	return emissions, fanoutVerdict(emissions, callCtx, true)
+	return emissions, fanoutVerdict(emissions, callCtx)
 }

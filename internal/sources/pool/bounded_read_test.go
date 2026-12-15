@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -74,21 +75,10 @@ func runBoundedReadRoute(ctx context.Context, p *Pool, route string, opts Collec
 	switch route {
 	case "collect":
 		return p.Collect(ctx, "m", nil, opts)
-	case "voting":
-		return p.CollectVoting(ctx, "m", nil, opts)
 	case "forward":
 		return p.Forward(ctx, "m", nil, opts)
 	case "stream":
-		stream, err := p.StreamMemberResponses(ctx, "m", nil, opts)
-		if err != nil {
-			return nil, err
-		}
-		defer stream.Close()
-		var emissions []Emission
-		for emission := range stream.Results() {
-			emissions = append(emissions, emission)
-		}
-		return emissions, stream.Err()
+		return p.drainReadStream(ctx, "m", nil, opts)
 	default:
 		panic("unknown test route")
 	}
@@ -121,11 +111,37 @@ func TestBoundedReadCapabilityIsFrozenWithoutDial(t *testing.T) {
 	}
 }
 
+type cappedReadDialer struct{ *declaredReadDialer }
+
+func (cappedReadDialer) ConnectionReadLimit() int64 { return 256 }
+
+func TestBoundedReadChecksBusinessBeforeIdentity(t *testing.T) {
+	dialer := cappedReadDialer{newDeclaredReadDialer(newBoundedReadPeer(), true)}
+	p, err := NewWithMembers(0, []Member{{Name: "limited", URL: "wss://limited.example", Dialer: dialer}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	for _, tc := range []struct{ business, identity, first int64 }{
+		{512, 1024, 512},
+		{256, 1024, 1024},
+	} {
+		err := p.CheckBoundedRead(tc.business, tc.identity)
+		if !errors.Is(err, upstream.ErrBoundedReadUnsupported) || !errors.Is(err, rpc.ErrInvalidRequest) ||
+			!strings.Contains(err.Error(), fmt.Sprintf("response limit %d exceeds member 0", tc.first)) {
+			t.Fatalf("limits %+v: %v", tc, err)
+		}
+	}
+	if dialer.dialCount() != 0 {
+		t.Fatal("connection limit check dialed a source")
+	}
+}
+
 func TestBoundedReadPreflightChecksAllMembersBeforeAnyDial(t *testing.T) {
-	for _, route := range []string{"collect", "voting", "forward", "stream"} {
+	for _, route := range []string{"collect", "forward", "stream"} {
 		for _, expected := range []uint64{0, 1} {
 			for _, scope := range []string{"fleet", "sources", "ids"} {
-				if scope == "ids" && (route == "voting" || route == "stream") {
+				if scope == "ids" && route == "stream" {
 					continue // These entries already reject SourceIDs.
 				}
 				t.Run(fmt.Sprintf("%s/chain=%d/%s", route, expected, scope), func(t *testing.T) {
@@ -172,7 +188,7 @@ func TestBoundedReadPreflightChecksAllMembersBeforeAnyDial(t *testing.T) {
 }
 
 func TestBoundedReadRejectsInvalidLimitsBeforeDial(t *testing.T) {
-	for _, route := range []string{"collect", "voting", "forward", "stream"} {
+	for _, route := range []string{"collect", "forward", "stream"} {
 		for _, limits := range [][2]int64{{0, 1}, {-1, 0}, {1, -1}, {-1, 1}, {math.MaxInt64, 1}, {1, math.MaxInt64}, {jsonsafe.MaxBodyBytes + 1, 0}} {
 			t.Run(fmt.Sprintf("%s/%d/%d", route, limits[0], limits[1]), func(t *testing.T) {
 				dialer := newDeclaredReadDialer(newBoundedReadPeer(), true)
@@ -228,7 +244,7 @@ func TestBoundedReadCompositeContractStillPreflightsAllMembers(t *testing.T) {
 }
 
 func TestBoundedReadChecksTransportBeforeIdentityProbe(t *testing.T) {
-	for _, route := range []string{"collect", "voting", "forward", "stream"} {
+	for _, route := range []string{"collect", "forward", "stream"} {
 		for _, business := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/business-capability=%v", route, business), func(t *testing.T) {
 				plain := &contractTransport{chainID: big.NewInt(1), result: json.RawMessage(`"0x1"`)}
@@ -291,7 +307,7 @@ func TestBoundedReadKeepsLegacyResponseOnlyPath(t *testing.T) {
 }
 
 func TestBoundedReadLegacyMissingCallerIsCapabilityFailure(t *testing.T) {
-	for _, route := range []string{"collect", "voting", "forward", "stream"} {
+	for _, route := range []string{"collect", "forward", "stream"} {
 		t.Run(route, func(t *testing.T) {
 			peer := &contractTransport{chainID: big.NewInt(1), result: json.RawMessage(`"0x1"`)}
 			dialer := &contractDialer{transport: peer}
@@ -328,7 +344,7 @@ func TestBoundedReadLegacyMissingCallerIsCapabilityFailure(t *testing.T) {
 }
 
 func TestBoundedReadIdentityAndBusinessCapsRemainIndependent(t *testing.T) {
-	for _, route := range []string{"collect", "voting", "forward", "stream"} {
+	for _, route := range []string{"collect", "forward", "stream"} {
 		t.Run(route, func(t *testing.T) {
 			peer := newBoundedReadPeer()
 			dialer := newDeclaredReadDialer(peer, true)

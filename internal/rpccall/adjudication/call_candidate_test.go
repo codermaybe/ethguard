@@ -80,7 +80,7 @@ func TestCallCandidateDigestCollision(t *testing.T) {
 			}
 			decision, err := p.Evaluate(&Corroboration{Floor: 2}, saved)
 			check("evaluate", decision, err)
-			outcome, err := p.Resolve(&Corroboration{Floor: 2}, false, saved)
+			outcome, err := Resolve(p, &Corroboration{Floor: 2}, false, saved)
 			check("resolve", outcome.Decision, err)
 			if string(outcome.Decision.Value) != `"0xaa"` {
 				t.Fatalf("resolution selected the wrong canonical bytes: %s", outcome.Decision.Value)
@@ -115,7 +115,7 @@ func TestCallCandidateTieUsesCanonicalBytes(t *testing.T) {
 		if !errors.Is(err, rpc.ErrConflict) || !reflect.DeepEqual(decision.Support, wantSupport) || decision.Representative != wantSupport[0] {
 			t.Fatalf("tie used digest or arrival order: %+v %v", decision, err)
 		}
-		outcome, err := p.Resolve(&Corroboration{Floor: 2}, false, saved)
+		outcome, err := Resolve(p, &Corroboration{Floor: 2}, false, saved)
 		if !errors.Is(err, rpc.ErrConflict) || string(outcome.Decision.Value) != `"0xaa"` || !reflect.DeepEqual(outcome.Decision.Support, decision.Support) || outcome.Decision.Representative != decision.Representative {
 			t.Fatalf("resolution changed evaluated tie: %+v %v", outcome.Decision, err)
 		}
@@ -179,7 +179,7 @@ func TestCallCandidateRevertDataKeepsStringKeys(t *testing.T) {
 			t.Fatalf("revert data key or abstention changed at %d: %+v", i, callSlotValue(saved[i]))
 		}
 	}
-	outcome, err := p.Resolve(&Corroboration{Floor: 2}, false, saved)
+	outcome, err := Resolve(p, &Corroboration{Floor: 2}, false, saved)
 	decision := outcome.Decision
 	if err != nil || decision.Status != rpc.Corroborated || decision.Representative != saved[3].Source.Source || len(decision.Dimensions) != 2 {
 		t.Fatalf("revert data tie changed: %+v %v", decision, err)

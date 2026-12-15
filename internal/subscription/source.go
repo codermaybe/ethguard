@@ -2,7 +2,6 @@ package subscription
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -39,22 +38,12 @@ func (h RuntimeHooks) acquireDecode(ctx context.Context) (func(), error) {
 	return h.DecodeGate(ctx)
 }
 
-// Source supplies one fixed member's identity and bounded subscription capability;
-// the subscription owner never creates or owns the underlying connection.
-// Head recovery and Logs content requests additionally use CallContext when
-// implemented; Receipts content requests use Call returning rpc.Response.
-// These capabilities are checked when the corresponding request runs. Their
-// absence follows the request-failure path without changing fixed membership.
+// Source supplies one fixed member's identity, bounded notifications, and
+// same-source calls for recovery and content proofs. Call preserves the
+// full response for evidence. The subscriber does not own the connection.
 type Source interface {
 	ID() string
 	transport.BoundedSubscriber
-}
-
-type subscriptionUnarySource interface {
-	CallContext(context.Context, string, ...any) (json.RawMessage, error)
-}
-
-type subscriptionResponseSource interface {
 	Call(context.Context, string, ...any) rpc.Response
 }
 

@@ -1,6 +1,7 @@
 package endpoint_test
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -32,20 +33,25 @@ func TestParsedEndpointSeparatesDialTargetAndIdentity(t *testing.T) {
 }
 
 func TestRelativePathFreezeDoesNotFollowLaterWorkingDirectory(t *testing.T) {
-	first, second := t.TempDir(), t.TempDir()
-	t.Chdir(first)
-	parsed, err := endpoint.Parse("./run/../geth #?%.ipc ")
-	if err != nil {
+	first, second := filepath.Join(t.TempDir(), "run"), t.TempDir()
+	if err := os.Mkdir(first, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	want := filepath.Join(first, "geth #?%.ipc ")
-	if parsed.Kind() != endpoint.UnixSocket || parsed.DialTarget() != want {
-		t.Fatalf("path=%q kind=%v, want %q", parsed.DialTarget(), parsed.Kind(), want)
-	}
-	t.Chdir(second)
-	reparsed, err := endpoint.Parse(parsed.DialTarget())
-	if err != nil || reparsed != parsed {
-		t.Fatalf("frozen path changed with cwd: %+v, %v", reparsed, err)
+	for _, relative := range []string{"./run/../geth #?%.ipc ", "../geth.ipc"} {
+		t.Chdir(first)
+		parsed, err := endpoint.Parse(relative)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := filepath.Join(first, relative)
+		if parsed.Kind() != endpoint.UnixSocket || parsed.DialTarget() != want {
+			t.Fatalf("path=%q kind=%v, want %q", parsed.DialTarget(), parsed.Kind(), want)
+		}
+		t.Chdir(second)
+		reparsed, err := endpoint.Parse(parsed.DialTarget())
+		if err != nil || reparsed != parsed {
+			t.Fatalf("frozen path changed with cwd: %+v, %v", reparsed, err)
+		}
 	}
 }
 

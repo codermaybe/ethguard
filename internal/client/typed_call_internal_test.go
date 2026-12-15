@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/codermaybe/ethguard/ethapi"
@@ -164,5 +165,35 @@ func TestDecodeCallResultKeepsRevertDataStates(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCallArgPreservesCanonicalSpellingAndEscapedExtensions(t *testing.T) {
+	address := ethapi.Address("0xAAAABBBBCCCCDDDDEEEEFFFF0000111122223333")
+	kind := ethapi.HexByte("0x02")
+	msg := ethapi.CallMsg{From: &address, Type: &kind}
+	auth := []ethapi.CallAuthorization{{
+		Address: address, ChainId: "0x1", Nonce: "0x1", R: "0x1", S: "0x1", YParity: "0x00",
+		AdditionalProperties: map[string]json.RawMessage{
+			"<tag>&": json.RawMessage(`{"value":"<>&","counter":9007199254740993}`),
+		},
+	}}
+	msg.AuthorizationList = &auth
+	got, err := toCallArg(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`"from":"0xaaaabbbbccccddddeeeeffff0000111122223333"`,
+		`"type":"0x2"`, `"yParity":"0x0"`,
+		`"\u003ctag\u003e\u0026":{"value":"\u003c\u003e\u0026","counter":9007199254740993}`,
+	} {
+		if !strings.Contains(string(got), want) {
+			t.Fatalf("missing %s in %s", want, got)
+		}
+	}
+	auth[0].AdditionalProperties["nonce"] = json.RawMessage("1")
+	if got, err := toCallArg(msg); got != nil || !errors.Is(err, rpc.ErrInvalidRequest) {
+		t.Fatalf("colliding property: %s, %v", got, err)
 	}
 }

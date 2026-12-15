@@ -15,63 +15,22 @@ import (
 type testEncoder func(json.RawMessage) (json.RawMessage, error)
 
 type testEngineConfig struct {
-	rule            *Corroboration
 	includeRPCError bool
-	compareKind     string
 	encode          testEncoder
-	checked         CheckedProcessor
 }
 
 type StrictOption func(*testEngineConfig)
 type MedianOption = StrictOption
-type LocalOption = StrictOption
-
-func (c *testEngineConfig) ensureRule() *Corroboration {
-	if c.rule == nil {
-		c.rule = &Corroboration{}
-	}
-	return c.rule
-}
-
-func WithQuorum(n int) StrictOption {
-	return func(c *testEngineConfig) {
-		if n <= 0 {
-			panic("test quorum must be positive")
-		}
-		c.ensureRule().Floor = n
-	}
-}
-
-func WithUnanimity() StrictOption {
-	return func(c *testEngineConfig) { c.ensureRule().Mode = rpc.CorroborationUnanimity }
-}
 
 func WithRPCErrorBodies() StrictOption {
 	return func(c *testEngineConfig) { c.includeRPCError = true }
-}
-
-func WithRuleCompareKind(kind string) StrictOption {
-	return func(c *testEngineConfig) { c.compareKind = kind }
 }
 
 func WithCanonicalValue(encode testEncoder) StrictOption {
 	return func(c *testEngineConfig) { c.encode = encode }
 }
 
-func WithCheckedProcessing(process CheckedProcessor) StrictOption {
-	return func(c *testEngineConfig) { c.checked = process }
-}
-
 func WithMedianCanonical(encode testEncoder) MedianOption { return WithCanonicalValue(encode) }
-func WithLocalCanonical(encode testEncoder) LocalOption   { return WithCanonicalValue(encode) }
-
-func WithMedianCheckedProcessing(process CheckedProcessor) MedianOption {
-	return WithCheckedProcessing(process)
-}
-
-func WithLocalCheckedProcessing(process CheckedProcessor) LocalOption {
-	return WithCheckedProcessing(process)
-}
 
 func testConfig(opts []StrictOption) testEngineConfig {
 	var c testEngineConfig
@@ -81,27 +40,17 @@ func testConfig(opts []StrictOption) testEngineConfig {
 	return c
 }
 
-func testCheckedProcessor(normalize func(json.RawMessage) (string, error), c testEngineConfig, local, call bool) CheckedProcessor {
-	if c.checked != nil || normalize == nil {
-		return c.checked
+func testCheckedProcessor(normalize func(json.RawMessage) (string, error), c testEngineConfig, call bool) CheckedProcessor {
+	if normalize == nil {
+		return nil
 	}
 	return func(view jsonsafe.Value) (ProcessedValue, error) {
 		raw := view.Raw()
-		var key string
-		if local {
-			var err error
-			key, err = normalize(raw)
-			if err != nil {
-				return ProcessedValue{}, err
-			}
-		}
 		var canonical json.RawMessage
 		if c.encode != nil {
 			encoded, err := c.encode(raw)
 			if err != nil {
 				switch {
-				case local:
-					return ProcessedValue{}, localEncodingFailure{err}
 				case call && errors.Is(err, rpc.ErrNotCanonicalScalar) && view.Kind() != '"':
 				case call && errors.Is(err, rpc.ErrNotCanonicalScalar):
 					return ProcessedValue{}, fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)
@@ -111,37 +60,36 @@ func testCheckedProcessor(normalize func(json.RawMessage) (string, error), c tes
 			}
 			canonical = bytes.Clone(encoded)
 		}
-		if !local {
-			var err error
-			key, err = normalize(raw)
-			if err != nil {
-				return ProcessedValue{}, err
-			}
-		}
-		return ProcessedValue{Key: key, Canonical: canonical}, nil
+		key, err := normalize(raw)
+		return ProcessedValue{Key: key, Canonical: canonical}, err
 	}
 }
 
 func NewStrictEngine(normalize func(json.RawMessage) (string, error), opts ...StrictOption) ReadEngine {
 	c := testConfig(opts)
-	return strictFunc{checked: testCheckedProcessor(normalize, c, false, false), canonical: c.encode != nil, canonicalKey: c.encode != nil,
-		corroboration: c.rule, includeRPCError: c.includeRPCError, compareKind: c.compareKind}
+	return strictFunc{checked: testCheckedProcessor(normalize, c, false), canonical: c.encode != nil, canonicalKey: c.encode != nil,
+		includeRPCError: c.includeRPCError}
 }
 
 func NewMedianEngine(normalize func(json.RawMessage) (string, error), opts ...MedianOption) ReadEngine {
 	c := testConfig(opts)
-	return medianFunc{checked: testCheckedProcessor(normalize, c, false, false), canonical: c.encode != nil}
+	return medianFunc{checked: testCheckedProcessor(normalize, c, false), canonical: c.encode != nil}
 }
 
-func NewLocalEngine(normalize func(json.RawMessage) (string, error), opts ...LocalOption) ReadEngine {
-	c := testConfig(opts)
-	return localFunc{checked: testCheckedProcessor(normalize, c, true, false), canonical: c.encode != nil}
+func localTestEngine(normalize func(json.RawMessage) (string, error)) ReadEngine {
+	return NewCheckedLocalEngine(func(v jsonsafe.Value) (ProcessedValue, error) {
+		key, err := normalize(v.Raw())
+		if err != nil {
+			return ProcessedValue{}, err
+		}
+		return ProcessedValue{Key: key, Canonical: bytes.Clone(v.Raw())}, nil
+	}, "")
 }
 
 func NewCallRevertEngine(normalize func(json.RawMessage) (string, error), opts ...StrictOption) ReadEngine {
 	c := testConfig(opts)
-	return callRevertFunc{checked: testCheckedProcessor(normalize, c, false, true), canonical: c.encode != nil,
-		fallback: c.rule, includeRPCError: c.includeRPCError}
+	return callRevertFunc{checked: testCheckedProcessor(normalize, c, true), canonical: c.encode != nil,
+		includeRPCError: c.includeRPCError}
 }
 
 func processSlots(obs []rpc.Observation, engine ReadEngine) []SlotObservation {

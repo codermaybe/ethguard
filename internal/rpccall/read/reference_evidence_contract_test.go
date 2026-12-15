@@ -20,8 +20,7 @@ import (
 //     immediately — never a fabricated empty reference;
 //   - a failed establishment keeps the partial evidence on the decision and
 //     never starts the business round;
-//   - a refused second reference attachment fails the read internally while
-//     keeping the stage's evidence.
+//   - a second establishment cannot overwrite the first reference.
 func probeAnchorRequest() rpc.Request {
 	return rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}}
 }
@@ -100,41 +99,30 @@ func TestFailedEstablishmentKeepsItsPartialEvidence(t *testing.T) {
 	}
 }
 
-// TestSecondReferenceAttachFailsClosed pins the one-attachment rule at the
-// coordinator: an invocation that already carries its reference refuses the
-// stage's evidence, the read fails internally with the anchor wrapper, the
-// stage's evidence stays the decision's, and no business round starts.
 func TestSecondReferenceAttachFailsClosed(t *testing.T) {
-	_, p := probeNodes(t, "0x64", 2)
-	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: "0xabc", Height: 16, Status: rpc.Corroborated}}
-	plan := probePlanForTest(t)
-	agg := New(p, adjudication.Corroboration{Floor: 1}, WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}))
-	state := &invocationState{ctx: context.Background(), plan: &plan}
-	state.invocation = beginInvocation(adjudication.Corroboration{}, nil, nil, false)
-	pre, err := state.invocation.WithReference(rpc.ReferenceEvidence{Tag: "latest", Status: rpc.Corroborated})
-	if err != nil {
-		t.Fatal(err)
+	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: "0xabc", Height: 16, Status: rpc.Corroborated,
+		Support: []rpc.SourceRef{{ID: "first"}}, Paths: []rpc.ReferencePath{{Hashes: []string{"0xabc"}}}}}
+	agg := New(nil, adjudication.Corroboration{}, WithReferenceStage(stage))
+	state := &invocationState{ctx: t.Context(), invocation: beginInvocation(adjudication.Corroboration{}, nil, nil, false)}
+	establish := func() *earlyExit {
+		return agg.establishPlannedReference(state, time.Now(), probeAnchorRequest(), rpc.ReferenceRequest{Kind: rpc.ReferenceLatest})
 	}
-	state.invocation = pre
-
-	var (
-		ref   rpc.ReferenceEvidence
-		refOK bool
-	)
-	exit := agg.establishPlannedReference(state, time.Now(), probeAnchorRequest(), rpc.ReferenceRequest{Kind: rpc.ReferenceLatest}, &ref, &refOK)
-	if exit == nil {
-		t.Fatal("second attachment succeeded; the invocation must refuse it")
+	if exit := establish(); exit != nil {
+		t.Fatal(exit.err)
 	}
-	if !errors.Is(exit.err, rpc.ErrInvalidRequest) || !strings.Contains(exit.err.Error(), "anchor:") {
-		t.Fatalf("attach refusal lost its shape: %v", exit.err)
+	stage.ref.Hash = "0xdef"
+	exit := establish()
+	if exit == nil || !errors.Is(exit.err, rpc.ErrInvalidRequest) || !strings.Contains(exit.err.Error(), "anchor:") || len(stage.rounds) != 1 {
+		t.Fatalf("second establishment did not stop locally: %+v, rounds=%d", exit, len(stage.rounds))
 	}
-	if state.reference == nil || state.reference.Hash != "0xabc" {
-		t.Fatalf("stage evidence dropped on attach refusal: %+v", state.reference)
+	ref := exit.decision.Reference
+	if ref == nil || ref.Hash != "0xabc" {
+		t.Fatalf("lost original reference: %+v", ref)
 	}
-	if exit.decision.Reference == nil || exit.decision.Reference.Hash != "0xabc" {
-		t.Fatalf("refusal decision lost the stage evidence: %+v", exit.decision.Reference)
-	}
-	if refOK {
-		t.Fatal("rewrite anchor set despite the refused attachment")
+	ref.Support[0].ID = "changed"
+	ref.Paths[0].Hashes[0] = "changed"
+	again := state.establishedReference()
+	if again.Support[0].ID != "first" || again.Paths[0].Hashes[0] != "0xabc" || stage.ref.Support[0].ID != "first" {
+		t.Fatalf("delivery aliases reference evidence: %+v", again)
 	}
 }

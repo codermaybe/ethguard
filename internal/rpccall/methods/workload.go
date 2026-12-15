@@ -7,33 +7,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// CheckWorkloadInput bounds borrowed wire inputs and native auxiliary material
-// before conversion. Method facts run only on the owned JSON semantic request;
-// this preflight never rejects an equivalent wire value by its Go dynamic type.
-func CheckWorkloadInput(method string, params []any, limits adjudication.RequestLimits, auxiliary ...any) (adjudication.WorkloadFacts, error) {
-	_, ok := SpecFor(method)
-	if !ok {
-		return adjudication.WorkloadFacts{}, fmt.Errorf("unknown workload method: %w", rpc.ErrInvalidRequest)
-	}
-	if uint64(len(params))+uint64(len(auxiliary)) > limits.MaxItems {
-		return adjudication.WorkloadFacts{}, workloadShapeError()
-	}
-	combined := params
-	if len(auxiliary) > 0 {
-		combined = make([]any, 0, len(params)+len(auxiliary))
-		combined = append(combined, params...)
-		combined = append(combined, auxiliary...)
-	}
-	facts, err := adjudication.CheckRequestInput(combined, limits)
-	if err != nil {
-		return facts, err
-	}
-	return facts, nil
-}
 func workloadShapeError() error {
 	return fmt.Errorf("method request shape exceeds reserved limits: %w", rpc.ErrMemoryBudget)
 }

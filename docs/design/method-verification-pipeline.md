@@ -17,7 +17,7 @@
 
 ## 2. 方法登记与规则互锁
 
-MethodSpec／CompilePlan／ReadPlan 是运行时声明；Specs、Catalog 与 RegisteredNames 从同一登记清单投影，不能各自增删方法。method-rules.md 是只读生成投影，moving-tag-matrix.md 是人工行为对照，二者不成为第二套运行时字段表或 DSL。
+`MethodSpec` 与 `ReadPlan` 使用同一声明，`CompilePlan` 在登记前校验。Specs、Catalog 与 RegisteredNames 从同一登记清单投影，不能各自增删方法。method-rules.md 是只读生成投影，moving-tag-matrix.md 是人工行为对照，二者不成为第二套运行时字段表或 DSL。
 
 - Registered inventory、官方 schema 映射、引用矩阵、字段生命周期与场景声明双向互锁；缺行、重复和失效测试名失败。
 - 当前固定 execution-apis 来源覆盖全部注册读方法，包括 net_peerCount／net_listening、两个区块交易计数方法与按区块 hash／index 查询交易。字段生命周期逐项核对有效 result schema，不保留 noSchema 豁免；标量声明 `$` 根，复杂结果声明完整嵌套路径。
@@ -196,7 +196,7 @@ L1 要求真实 batch/index/records/expect 齐备，sample-status、实际 expec
 go test -tags=anvil ./internal/verification/anvil -run '^TestTransactionLifecycle$' -count=1 -v
 ```
 
-启动仅监听 loopback，动态端口，有界就绪检查核对 chain ID／区块／账户；正常、失败、取消和启动异常都清理并等待进程。生命周期实际验证 pending → mined、by-hash／block-index／receipt 关系、推进后固定历史对象，以及 snapshot/revert 后可见性与重启隔离。不能只以 revert 返回 true 证明全部状态恢复。既有 88 条消费断言属于日期化本地证据，文档整理未重跑它们。
+启动仅监听 loopback，动态端口，有界就绪检查核对 chain ID／区块／账户；正常、失败、取消和启动异常都清理并等待进程。生命周期实际验证 pending → mined、by-hash／block-index／receipt 关系、推进后固定历史对象，以及 snapshot/revert 后可见性与重启隔离。不能只以 revert 返回 true 证明全部状态恢复。HTTP 和 WSS 分别验证根客户端与共享同一核心的 `ethadapter`。Anvil 1.7.1 的 pending 交易缺少必需的 `blockTimestamp`。直接查询核对签名字节与 pending 状态，两个公开入口均须拒绝该响应，保留原始证据，且不产生成功值。显式 null 的成功路径由方法层和转发层测试覆盖。
 
 fork 是独立在线专项，需固定远端 chain、height 与 hash、版本、预算和截止。dump/load 或 cache 不证明离线可用；必须阻断公网后重跑所需请求证明。真实历史、moving tags、EIP-1898 和更多类型按实际依赖扩充，不把完整平台作为所有规则修复的前提。
 

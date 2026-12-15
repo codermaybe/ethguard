@@ -92,7 +92,7 @@ func TestCallRevertDataConflictIsNotSwallowed(t *testing.T) {
 }
 
 func TestCallRevertContextStaysOutsideProtectedValue(t *testing.T) {
-	policy := planResolver(t, MethodCall, adjudication.Corroboration{Floor: 2})
+	policy := planResolver(t, MethodCall)
 	first := rpc.Observation{Attempted: true,
 		Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{
 			Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted},
@@ -105,7 +105,7 @@ func TestCallRevertContextStaysOutsideProtectedValue(t *testing.T) {
 			Answer:   rpc.Answer{Kind: rpc.AnswerProtocolError, RPCError: &rpc.RPCError{Code: -32000, Message: "execution reverted: provider-b", Data: json.RawMessage(`"0xDEAD"`)}, Cause: rpctest.RPCError(-32000, "execution reverted: provider-b")},
 		},
 	}
-	decision, err := adjudication.ResolveObservations(context.Background(), policy, nil, false, rpc.Request{}, []rpc.Observation{first, second})
+	decision, err := adjudication.ResolveObservations(context.Background(), policy, &adjudication.Corroboration{Floor: 2}, false, rpc.Request{}, []rpc.Observation{first, second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestRevertSamplesUseDistinctDataKeys(t *testing.T) {
 // TestCallRevertCanonicalDataValue pins 0061: the accepted data projection
 // has one spelling, while the representative still follows capture order.
 func TestCallRevertCanonicalDataValue(t *testing.T) {
-	policy := planResolver(t, MethodCall, adjudication.Corroboration{Floor: 2})
+	policy := planResolver(t, MethodCall)
 	a := rpc.SourceRef{Name: "a", ID: "a"}
 	b := rpc.SourceRef{Name: "b", ID: "b"}
 	hexA := rpcErrorObs("a", 3, "execution reverted", `"0xDEAD"`)

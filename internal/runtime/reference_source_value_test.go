@@ -37,7 +37,7 @@ func TestForwardedReferenceRestoresSourceWireSpelling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	outcome, err := adjudication.NewCanonicalEngine(nil, adjudication.RuleCompareMethodSpecific).Resolve(&adjudication.Corroboration{Mode: rpc.CorroborationForwarded}, false, processed)
+	outcome, err := adjudication.Resolve(adjudication.NewCanonicalEngine(nil, adjudication.RuleCompareMethodSpecific), &adjudication.Corroboration{Mode: rpc.CorroborationForwarded}, false, processed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestCanonicalReferenceUsesVerifiedIdentityAndSameSourceEvidence(t *testing.
 	}
 	want := `{"hash":"` + tip.Hash + `","number":"0x64"}`
 	for i, item := range processed {
-		single, resolveErr := adjudication.NewCanonicalEngine(nil, adjudication.RuleCompareMethodSpecific).Resolve(&adjudication.Corroboration{Floor: 1}, false, []adjudication.SlotObservation{item})
+		single, resolveErr := adjudication.Resolve(adjudication.NewCanonicalEngine(nil, adjudication.RuleCompareMethodSpecific), &adjudication.Corroboration{Floor: 1}, false, []adjudication.SlotObservation{item})
 		if resolveErr != nil {
 			t.Fatal(resolveErr)
 		}
@@ -93,7 +93,7 @@ func TestCanonicalReferenceUsesVerifiedIdentityAndSameSourceEvidence(t *testing.
 			t.Fatalf("reference pairing changed identity/facts/evidence: %+v / %s", item.Source, single.Decision.Value)
 		}
 	}
-	outcome, err := adjudication.NewCanonicalEngine(nil, adjudication.RuleCompareMethodSpecific).Resolve(&adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}, false, processed)
+	outcome, err := adjudication.Resolve(adjudication.NewCanonicalEngine(nil, adjudication.RuleCompareMethodSpecific), &adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}, false, processed)
 	if err != nil || outcome.Decision.Status != rpc.Corroborated || len(outcome.Decision.Support) != 2 || string(outcome.Decision.Value) != want || !bytes.Equal(outcome.Decision.Provenance, observations[0].Evidence) {
 		t.Fatalf("reference identity cluster = %+v, %v", outcome.Decision, err)
 	}
@@ -111,7 +111,7 @@ func TestCanonicalReferenceUsesVerifiedIdentityAndSameSourceEvidence(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	replay, err := adjudication.NewCanonicalEngine(nil, adjudication.RuleCompareMethodSpecific).Resolve(&adjudication.Corroboration{Floor: 1}, false, again)
+	replay, err := adjudication.Resolve(adjudication.NewCanonicalEngine(nil, adjudication.RuleCompareMethodSpecific), &adjudication.Corroboration{Floor: 1}, false, again)
 	if err != nil || string(replay.Decision.Value) != want {
 		t.Fatalf("reference reparsed the source: %v", err)
 	}
@@ -138,7 +138,7 @@ func TestCanonicalReferenceRejectsMissingVerifiedTipAndKeepsFailedSlots(t *testi
 	if len(processed) != len(observations) || processed[1].Value != nil || processed[2].Value != nil || !errors.Is(adjudication.SourceCause(processed[1].Source, false), observations[1].Response.Exchange.Cause) || processed[2].Source.Attempted {
 		t.Fatalf("reference projection lost failed or absent slots: %+v", processed)
 	}
-	outcome, err := adjudication.NewCanonicalEngine(nil, adjudication.RuleCompareMethodSpecific).Resolve(&adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}, false, processed)
+	outcome, err := adjudication.Resolve(adjudication.NewCanonicalEngine(nil, adjudication.RuleCompareMethodSpecific), &adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}, false, processed)
 	if err == nil || outcome.Decision.Status != rpc.Unknown || outcome.Decision.Adjudication.Basis != 3 || len(outcome.Verdicts) != 3 {
 		t.Fatalf("failed sources shrank the reference basis: %+v, %v", outcome, err)
 	}

@@ -2,194 +2,202 @@ package pool
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"math/big"
 	"testing"
+	"testing/synctest"
 	"time"
 
-	nativehttp "github.com/codermaybe/ethguard/internal/sources/transport/http"
-	"github.com/codermaybe/ethguard/rpctest"
+	"github.com/codermaybe/ethguard/rpc"
 )
 
-// --- CollectVoting: the fixed voting-basis collection path (decision 0062) ---
+// drainReadStream keeps completion order and leaves per-source errors on the
+// emissions. Tests that defer health still own the final accounting.
+func (p *Pool) drainReadStream(ctx context.Context, method string, params []any, opts CollectOptions) ([]Emission, error) {
+	stream, err := p.StreamMemberResponses(ctx, method, params, opts)
+	if err != nil {
+		return nil, err
+	}
+	defer stream.Close()
+	emissions := make([]Emission, 0, cap(stream.Results()))
+	for emission := range stream.Results() {
+		emissions = append(emissions, emission)
+	}
+	return emissions, stream.Err()
+}
 
-func TestCollectVotingReturnsOneEmissionPerMember(t *testing.T) {
-	d := &newFakeDialer{dials: make(map[string]int)}
-	p := testPool(t, 0, WithDialer(d))
-	for _, name := range []string{"a", "b", "c"} {
-		if _, err := p.join(name, "https://"+name+".example"); err != nil {
-			t.Fatal(err)
+func emissionForSource(t testing.TB, emissions []Emission, src *Source) Emission {
+	t.Helper()
+	var found Emission
+	for _, em := range emissions {
+		if em.Src == src {
+			if found.Src != nil {
+				t.Fatalf("duplicate result for %s", src.ID())
+			}
+			found = em
 		}
 	}
+	if found.Src == nil {
+		t.Fatalf("missing result for %s", src.ID())
+	}
+	return found
+}
 
-	ems, err := p.CollectVoting(context.Background(), "eth_blockNumber", nil, CollectOptions{})
-	if err != nil {
-		t.Fatalf("CollectVoting: %v", err)
+func TestReadStreamReturnsOneEmissionPerMember(t *testing.T) {
+	f := newBenchFleet(t, 3)
+	ems, err := f.p.drainReadStream(t.Context(), "eth_blockNumber", nil, CollectOptions{})
+	if err != nil || len(ems) != len(f.members) {
+		t.Fatalf("emissions=%+v err=%v", ems, err)
 	}
-	if len(ems) != 3 {
-		t.Fatalf("expected one emission per member, got %d", len(ems))
-	}
-	for i, em := range ems {
+	for _, src := range f.members {
+		em := emissionForSource(t, ems, src)
 		if em.Response.Err() != nil || !em.Attempted {
-			t.Fatalf("emission %d not attempted cleanly: %+v", i, em)
+			t.Fatalf("member not attempted cleanly: %+v", em)
 		}
 	}
 }
 
-// A member whose cooldown circuit is open is not requested and receives no
-// health penalty (decision 0062): gating is a pause, not an observation. The
-// shared failing method drives both members onto the circuit together, so
-// the final collection proves denominator preservation at the boundary: the
-// fan-out is impossible (both gated), no upstream was contacted, and no
-// health accounting changed.
-func TestCollectVotingKeepsCoolingMemberInBasis(t *testing.T) {
-	d := &newFakeDialer{dials: make(map[string]int)}
-	p := testPool(t, 0, WithDialer(d))
+func TestBlockNumbersDoNotChangeMemberScheduling(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		heights := []string{`"0x1"`, `"0x64"`, `"0x65"`}
+		fleet := newBenchFleet(t, len(heights))
+		for index, height := range heights {
+			fleet.transports[index].result = json.RawMessage(height)
+		}
+		ctx := t.Context()
+		emissions, err := fleet.p.Collect(ctx, "eth_blockNumber", nil, CollectOptions{})
+		if err != nil || len(emissions) != len(heights) {
+			t.Fatalf("block numbers: %+v, err=%v", emissions, err)
+		}
+		time.Sleep(time.Minute)
+		for index, src := range fleet.members {
+			if emissions[index].Src != src || string(emissions[index].Response.Answer.Result) != heights[index] {
+				t.Fatalf("wrong block number for %s: %+v", src.ID(), emissions[index])
+			}
+			if calls := fleet.transports[index].requests.Load(); calls != 1 {
+				t.Fatalf("%s made %d calls for one request", src.ID(), calls)
+			}
+			if health := src.Health(); health.Successes != 1 || health.Failures != 0 || health.TipHeight != 0 || !health.TipObservedAt.IsZero() {
+				t.Fatalf("unexpected health for %s: %+v", src.ID(), health)
+			}
+		}
+		for _, tag := range []string{"latest", "safe", "finalized"} {
+			emissions, err := fleet.p.drainReadStream(ctx, "eth_getBlockByNumber", []any{tag, false}, CollectOptions{Sources: fleet.members, MaxConcurrent: 1})
+			if err != nil || len(emissions) != len(fleet.members) {
+				t.Fatalf("%s basis: %+v, err=%v", tag, emissions, err)
+			}
+			for _, src := range fleet.members {
+				if emission := emissionForSource(t, emissions, src); !emission.Attempted || emission.Response.Err() != nil {
+					t.Fatalf("%s member %s: %+v", tag, src.ID(), emission)
+				}
+			}
+		}
+		emissions, err = fleet.p.Forward(ctx, "eth_blockNumber", nil, CollectOptions{})
+		if err != nil || len(emissions) != 1 || emissions[0].Src != fleet.members[0] || !emissions[0].Attempted {
+			t.Fatalf("forward skipped the first member: %+v, err=%v", emissions, err)
+		}
+	})
+}
+
+// The caller's budget expires before the next half-open attempt. Each cooling
+// member keeps its slot without a wire request or a new health observation.
+func TestReadStreamKeepsCoolingMemberInBasis(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newBenchFleet(t, 2)
+		for _, src := range f.members {
+			for range eligibleFailureThreshold {
+				src.stats.observeFailure(errors.New("down"))
+			}
+		}
+		ems, err := f.p.drainReadStream(t.Context(), "eth_blockNumber", nil, CollectOptions{Timeout: 500 * time.Millisecond})
+		if !errors.Is(err, context.DeadlineExceeded) || len(ems) != len(f.members) {
+			t.Fatalf("emissions=%+v err=%v", ems, err)
+		}
+		for i, src := range f.members {
+			em := emissionForSource(t, ems, src)
+			if em.Attempted || !errors.Is(em.Response.Err(), context.DeadlineExceeded) || f.transports[i].requests.Load() != 0 {
+				t.Fatalf("cooldown bypassed: %+v", em)
+			}
+			if h := src.Health(); h.Failures != eligibleFailureThreshold || h.Successes != 0 {
+				t.Fatalf("waiting changed health: %+v", h)
+			}
+		}
+	})
+}
+
+func TestReadStreamRejectsEmptyBasisAndSourceIDs(t *testing.T) {
+	p := testPool(t, 0)
+	if _, err := p.drainReadStream(t.Context(), "eth_blockNumber", nil, CollectOptions{}); !errors.Is(err, ErrNoEligibleSource) {
+		t.Fatalf("empty basis: %v", err)
+	}
 	src, err := p.join("a", "https://a.example")
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := p.join("b", "https://b.example")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for i := 0; i < eligibleFailureThreshold; i++ {
-		ems, err := p.CollectVoting(context.Background(), "eth_protocolFailure", nil, CollectOptions{})
-		if err != nil {
-			t.Fatalf("failure round %d: %v", i+1, err)
-		}
-		if len(ems) != 2 || ems[0].Response.Err() == nil || ems[1].Response.Err() == nil {
-			t.Fatalf("failure round %d: expected both members to fail, got %+v", i+1, ems)
-		}
-	}
-	if src.eligible(time.Now()) || b.eligible(time.Now()) {
-		t.Fatal("expected both circuits to open")
-	}
-	healthBefore := src.Health().Failures
-
-	ems, err := p.CollectVoting(context.Background(), "eth_blockNumber", nil, CollectOptions{})
-	if !errors.Is(err, ErrNoEligibleSource) {
-		t.Fatalf("expected both members gated to be impossible fan-out, got %v", err)
-	}
-	if len(ems) != 2 || ems[0].Src != src || ems[1].Src != b {
-		t.Fatalf("expected captured members even when all gated, got %+v", ems)
-	}
-	for _, em := range ems {
-		if em.Attempted || !errors.Is(em.Response.Err(), ErrSourceGated) {
-			t.Fatalf("gated emission must carry no attempt: %+v", em)
-		}
-	}
-	if got := src.Health().Failures; got != healthBefore {
-		t.Fatalf("gating must not change health accounting: %d -> %d", healthBefore, got)
+	if _, err := p.drainReadStream(t.Context(), "eth_blockNumber", nil, CollectOptions{SourceIDs: []string{src.ID()}}); err == nil {
+		t.Fatal("accepted SourceIDs instead of a frozen voting basis")
 	}
 }
 
-// Every member gated yields the impossible-fan-out sentinel: no upstream was
-// contacted, and the caller learns the basis still exists but cannot vote.
-// The pool has no members, so every request is impossible from the start —
-// and separately, a member that fails its identity check is gated without an
-// upstream round-trip.
-func TestCollectVotingAllGatedIsNoEligibleSource(t *testing.T) {
-	t.Run("empty pool", func(t *testing.T) {
-		p := testPool(t, 0, WithDialer(&newFakeDialer{dials: make(map[string]int)}))
-		if _, err := p.CollectVoting(context.Background(), "eth_blockNumber", nil, CollectOptions{}); !errors.Is(err, ErrNoEligibleSource) {
-			t.Fatalf("expected no-eligible-source for an empty basis, got %v", err)
+func TestReadStreamPreservesIdentityGate(t *testing.T) {
+	peer := &contractTransport{chainID: big.NewInt(1)}
+	p := testPool(t, 5, WithDialer(&contractDialer{transport: peer}))
+	src, err := p.join("a", "https://a.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, attempted := range []bool{true, false} {
+		ems, err := p.drainReadStream(t.Context(), "eth_blockNumber", nil, CollectOptions{})
+		if err != nil || len(ems) != 1 || ems[0].Src != src || ems[0].Attempted != attempted || !errors.Is(ems[0].Response.Err(), ErrChainIDMismatch) {
+			t.Fatalf("want identity rejection attempted=%v, got %+v err=%v", attempted, ems, err)
 		}
-	})
+	}
+	if calls, probes, _ := peer.counts(); calls != 0 || probes != 1 {
+		t.Fatalf("identity failure allowed repeated contact: calls=%d probes=%d", calls, probes)
+	}
+}
 
-	t.Run("identity-gated member", func(t *testing.T) {
-		d := &newFakeDialer{dials: make(map[string]int)}
-		p := testPool(t, 5, WithDialer(d)) // pool expects chain 5, node answers 1
-		if _, err := p.join("a", "https://a.example"); err != nil {
+func TestReadStreamTimeoutPreservesCompletedAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fast := &recoveryPeer{call: func(context.Context, string, ...any) rpc.Response { return recoveredAnswer() }}
+		slow := &recoveryPeer{call: func(ctx context.Context, _ string, _ ...any) rpc.Response {
+			<-ctx.Done()
+			return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: ctx.Err()}}
+		}}
+		p, err := NewWithMembers(0, []Member{
+			{Name: "fast", URL: "https://fast.example", Dialer: &contractDialer{transport: fast}},
+			{Name: "slow", URL: "https://slow.example", Dialer: &contractDialer{transport: slow}},
+		})
+		if err != nil {
 			t.Fatal(err)
 		}
-		// First contact verifies identity against the wrong answer and
-		// quarantines the member.
-		if _, err := p.CollectVoting(context.Background(), "eth_blockNumber", nil, CollectOptions{}); !errors.Is(err, ErrChainIDMismatch) {
-			t.Fatalf("expected chain mismatch, got %v", err)
+		t.Cleanup(p.Close)
+		members := p.VotingMembers()
+		ems, err := p.drainReadStream(t.Context(), "eth_blockNumber", nil, CollectOptions{Timeout: 150 * time.Millisecond})
+		if !errors.Is(err, context.DeadlineExceeded) || len(ems) != 2 {
+			t.Fatalf("emissions=%+v err=%v", ems, err)
 		}
-		if _, err := p.CollectVoting(context.Background(), "eth_blockNumber", nil, CollectOptions{}); !errors.Is(err, ErrNoEligibleSource) {
-			t.Fatalf("expected no-eligible-source when every member is gated, got %v", err)
+		if em := emissionForSource(t, ems, members[0]); !em.Attempted || em.Response.Err() != nil || string(em.Response.Answer.Result) != `"0x1"` {
+			t.Fatalf("lost fast answer: %+v", em)
+		}
+		if em := emissionForSource(t, ems, members[1]); !em.Attempted || !errors.Is(em.Response.Err(), context.DeadlineExceeded) {
+			t.Fatalf("lost slow deadline: %+v", em)
 		}
 	})
 }
 
-func TestCollectVotingRejectsFixedMembershipOption(t *testing.T) {
-	p := testPool(t, 0, WithDialer(&newFakeDialer{dials: make(map[string]int)}))
-	if _, err := p.join("a", "https://a.example"); err != nil {
-		t.Fatal(err)
+func TestReadStreamClosedMemberKeepsItsSlotAndFailsClosed(t *testing.T) {
+	f := newBenchFleet(t, 2)
+	f.members[0].close()
+	ems, err := f.p.drainReadStream(t.Context(), "eth_blockNumber", nil, CollectOptions{Sources: f.members})
+	if err != nil || len(ems) != 2 {
+		t.Fatalf("emissions=%+v err=%v", ems, err)
 	}
-	_, err := p.CollectVoting(context.Background(), "eth_blockNumber", nil, CollectOptions{SourceIDs: []string{"https://a.example"}})
-	if err == nil {
-		t.Fatal("expected SourceIDs rejection: the voting basis is pool-managed")
+	if em := emissionForSource(t, ems, f.members[0]); em.Attempted || !errors.Is(em.Response.Err(), ErrClosed) {
+		t.Fatalf("closed member: %+v", em)
 	}
-}
-
-// CollectVoting keeps its callCtx-first contract — the deliberate mirror
-// image of collect's usable-first verdict: a member that answered before
-// the fan-out deadline does not upgrade the verdict past the timeout, and
-// the caller adjudicates usable emissions alongside the timeout fault.
-// The answer must still ride along on its own emission. Without this pin,
-// unifying the three fan-out verdicts would silently flip the priority.
-func TestCollectVotingTimeoutOutranksUsableAnswer(t *testing.T) {
-	fast := rpctest.NewNode(1)
-	defer fast.Close()
-	fast.Handle("eth_blockNumber", rpctest.After(30*time.Millisecond, rpctest.Value("0x11")))
-	laggard := rpctest.NewNode(1)
-	defer laggard.Close()
-	laggard.Hang("eth_blockNumber", time.Second)
-
-	p := testPool(t, 1, WithDialer(nativehttp.NewDialer()))
-	defer p.Close()
-	if _, err := p.join("fast", fast.URL()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.join("laggard", laggard.URL()); err != nil {
-		t.Fatal(err)
-	}
-	emissions, err := p.CollectVoting(context.Background(), "eth_blockNumber", nil, CollectOptions{Timeout: 150 * time.Millisecond})
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("err = %v, want the fan-out deadline to outrank the usable answer", err)
-	}
-	answered := 0
-	for _, em := range emissions {
-		if em.Response.Answer.Result != nil {
-			answered++
-		}
-	}
-	if answered != 1 {
-		t.Fatalf("want the answered member's emission to ride along, got %d answers in %+v", answered, emissions)
-	}
-}
-
-// A member captured into an explicit voting basis that has since closed
-// keeps its slot and fails as ErrClosed with no attempt: closing a member
-// after the basis was captured must not shrink the denominator or skip the
-// slot, and the live members of the same basis still answer.
-func TestCollectVotingClosedMemberKeepsItsSlotAndFailsClosed(t *testing.T) {
-	d := &newFakeDialer{dials: make(map[string]int)}
-	p := testPool(t, 0, WithDialer(d))
-	doomed, err := p.join("doomed", "https://doomed.example")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.join("live", "https://live.example"); err != nil {
-		t.Fatal(err)
-	}
-	doomed.close()
-
-	emissions, err := p.CollectVoting(context.Background(), "eth_blockNumber", nil,
-		CollectOptions{Sources: []*Source{doomed, p.Sources()[1]}})
-	if err != nil {
-		t.Fatalf("closed member must not fail the whole basis: %v", err)
-	}
-	if len(emissions) != 2 {
-		t.Fatalf("emissions = %d, want the closed member's slot preserved", len(emissions))
-	}
-	if emissions[0].Src != doomed || emissions[0].Attempted || !errors.Is(emissions[0].Response.Err(), ErrClosed) {
-		t.Fatalf("closed member emission = %+v, want ErrClosed with no attempt", emissions[0])
-	}
-	if emissions[1].Response.Err() != nil || !emissions[1].Attempted {
-		t.Fatalf("live member emission = %+v, want a clean attempt", emissions[1])
+	if em := emissionForSource(t, ems, f.members[1]); em.Response.Err() != nil || !em.Attempted {
+		t.Fatalf("live member: %+v", em)
 	}
 }

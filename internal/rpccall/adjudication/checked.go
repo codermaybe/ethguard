@@ -121,16 +121,7 @@ func (f localFunc) SingleSource() bool         { return false }
 func (f localFunc) AcceptsProtocolError() bool { return false }
 
 func (f localFunc) Process(_ context.Context, _ rpc.Request, item rpc.Observation, view jsonsafe.Value, _ rpc.AdmissionCaller) SlotObservation {
-	return requireCheckedCanonical(processChecked(item, view, f.checked, false), f.canonical)
-}
-
-// Once local normalization selects a candidate, encoding cannot select another provider.
-type localEncodingFailure struct{ error }
-
-func (e localEncodingFailure) Unwrap() error { return e.error }
-func isLocalEncodingFailure(err error) bool {
-	var failure localEncodingFailure
-	return errors.As(err, &failure)
+	return requireCheckedCanonical(processChecked(item, view, f.checked, false), true)
 }
 
 func requireCheckedCanonical(out SlotObservation, canonical bool) SlotObservation {
@@ -205,8 +196,8 @@ func (f strictFunc) finishChecked(decision rpc.Decision, err error, ranked []clu
 	return decision, err
 }
 
-func (f strictFunc) Resolve(snapshot *Corroboration, pendingLocal bool, items []SlotObservation) (Outcome, error) {
-	c, direct := executionRule(snapshot, f.corroboration)
+func (f strictFunc) Judge(snapshot *Corroboration, pendingLocal bool, items []SlotObservation) (Outcome, error) {
+	c, direct := executionRule(snapshot)
 	if c.Mode == rpc.CorroborationForwarded {
 		return resolveCheckedLocal(c, items, false, true)
 	}
@@ -222,11 +213,11 @@ func (f strictFunc) Resolve(snapshot *Corroboration, pendingLocal bool, items []
 	} else {
 		decision, verdicts, err = adjudicationCore(c, obs, ranked, skipped, err, f.finishChecked)
 	}
-	return completeSourceOutcome(obs, decision, verdicts, err)
+	return judgment(decision, verdicts, err)
 }
 
 func (f strictFunc) Evaluate(snapshot *Corroboration, items []SlotObservation) (rpc.Decision, error) {
-	c, direct := executionRule(snapshot, f.corroboration)
+	c, direct := executionRule(snapshot)
 	if c.Mode == rpc.CorroborationForwarded {
 		out, err := resolveCheckedLocal(c, items, false, false)
 		return out.Decision, err
@@ -283,8 +274,8 @@ func (f medianFunc) checkedSamples(items []SlotObservation) ([]rpc.SourceSummary
 	return obs, samples, verdicts, refusals
 }
 
-func (f medianFunc) Resolve(snapshot *Corroboration, pendingLocal bool, items []SlotObservation) (Outcome, error) {
-	c, _ := executionRule(snapshot, nil)
+func (f medianFunc) Judge(snapshot *Corroboration, pendingLocal bool, items []SlotObservation) (Outcome, error) {
+	c, _ := executionRule(snapshot)
 	if c.Mode == rpc.CorroborationForwarded {
 		return resolveCheckedLocal(c, items, false, true)
 	}
@@ -296,7 +287,7 @@ func (f medianFunc) Resolve(snapshot *Corroboration, pendingLocal bool, items []
 }
 
 func (f medianFunc) Evaluate(snapshot *Corroboration, items []SlotObservation) (rpc.Decision, error) {
-	c, _ := executionRule(snapshot, nil)
+	c, _ := executionRule(snapshot)
 	if c.Mode == rpc.CorroborationForwarded {
 		out, err := resolveCheckedLocal(c, items, false, false)
 		return out.Decision, err
@@ -306,8 +297,8 @@ func (f medianFunc) Evaluate(snapshot *Corroboration, items []SlotObservation) (
 	return out.Decision, err
 }
 
-func (f localFunc) Resolve(snapshot *Corroboration, pendingLocal bool, items []SlotObservation) (Outcome, error) {
-	c, _ := executionRule(snapshot, nil)
+func (f localFunc) Judge(snapshot *Corroboration, pendingLocal bool, items []SlotObservation) (Outcome, error) {
+	c, _ := executionRule(snapshot)
 	if c.Mode == rpc.CorroborationForwarded {
 		return resolveCheckedLocal(c, items, false, true)
 	}
@@ -318,7 +309,7 @@ func (f localFunc) Resolve(snapshot *Corroboration, pendingLocal bool, items []S
 }
 
 func (f localFunc) Evaluate(snapshot *Corroboration, items []SlotObservation) (rpc.Decision, error) {
-	c, _ := executionRule(snapshot, nil)
+	c, _ := executionRule(snapshot)
 	out, err := resolveCheckedLocal(c, items, false, false)
 	return out.Decision, err
 }
@@ -332,18 +323,12 @@ func resolveCheckedLocal(c Corroboration, items []SlotObservation, pending, mate
 			if internalCheckedError(cause) && item.Source.Answer.Interpretation.State != rpc.InterpretationExcluded {
 				rejectVerdict(&verdicts[i], cause)
 				decision.Adjudication.Reason = rpc.ReasonInternalFailure
-				return completeSourceOutcome(obs, decision, verdicts, cause)
+				return judgment(decision, verdicts, cause)
 			}
 			unavailableSourceVerdict(&verdicts[i], item.Source)
-			if isLocalEncodingFailure(cause) {
-				if reason, _ := localRefusal(item.Source); reason != rpc.ReasonUnassessed {
-					decision.Adjudication.Reason = reason
-				}
-				return completeSourceOutcome(obs, decision, verdicts, cause)
-			}
 			if reason, err := localRefusal(item.Source); err != nil {
 				decision.Adjudication.Reason = reason
-				return completeSourceOutcome(obs, decision, verdicts, err)
+				return judgment(decision, verdicts, err)
 			}
 			continue
 		}
@@ -360,7 +345,7 @@ func resolveCheckedLocal(c Corroboration, items []SlotObservation, pending, mate
 				decision.Provenance = bytes.Clone(res.evidence)
 			}
 		}
-		return completeSourceOutcome(obs, decision, verdicts, nil)
+		return judgment(decision, verdicts, nil)
 	}
-	return completeSourceOutcome(obs, decision, verdicts, noValidResponse("local", len(items)))
+	return judgment(decision, verdicts, noValidResponse("local", len(items)))
 }

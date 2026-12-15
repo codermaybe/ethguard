@@ -110,6 +110,17 @@ func TestSubscriptionCapabilityAndPolicyRejectionsAreLocal(t *testing.T) {
 				if !errors.Is(err, ethguard.ErrInvalidRequest) {
 					t.Fatalf("local rejection: %v", err)
 				}
+				status := client.Status()
+				if status.Memory.ActiveSubscriptions != 0 || status.Memory.SubscriptionBytes != 0 {
+					t.Fatalf("failed setup retained resources: %+v", status.Memory)
+				}
+				if len(status.Subscriptions) != 1 {
+					t.Fatalf("failed setup status: %+v", status.Subscriptions)
+				}
+				failed := status.Subscriptions[0]
+				if failed.Phase != "failed" || failed.EndedAt.IsZero() || failed.CoreErr.Message != err.Error() {
+					t.Fatalf("failed setup missing terminal cause %v: %+v", err, failed)
+				}
 				client.Close()
 				if len(http.Calls()) != httpBefore || len(ws.requestedMethods()) != wsBefore {
 					t.Fatal("local rejection contacted provider")

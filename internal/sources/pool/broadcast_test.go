@@ -12,7 +12,7 @@ import (
 	"github.com/codermaybe/ethguard/rpctest"
 )
 
-func TestBroadcastContactsAllSourcesWithoutFreshnessGate(t *testing.T) {
+func TestBroadcastKeepsUsableAnswersOnTimeout(t *testing.T) {
 	nodes := make([]*rpctest.Node, 3)
 	urls := make([]string, 3)
 	for i := range nodes {
@@ -126,31 +126,6 @@ func TestBroadcastEmptyPool(t *testing.T) {
 	_, err := p.Broadcast(context.Background(), "eth_sendRawTransaction", []any{"0x01"})
 	if !errors.Is(err, ErrNoEligibleSource) {
 		t.Fatalf("err = %v, want ErrNoEligibleSource", err)
-	}
-}
-
-func TestBroadcastTrailingSourceStillContacted(t *testing.T) {
-	// A source with a stale tip must still receive the broadcast: writes are
-	// not gated by read freshness.
-	node := rpctest.NewNode(1)
-	defer node.Close()
-	node.Return("eth_sendRawTransaction", "0xabc")
-
-	p := testPool(t, 1, WithDialer(nativehttp.NewDialer()))
-	if _, err := p.join("a", node.URL()); err != nil {
-		t.Fatal(err)
-	}
-	// Record an ancient tip so the freshness gate would exclude this source
-	// from a read fan-out.
-	src := p.Sources()[0]
-	src.recordTip(1)
-
-	emissions, err := p.Broadcast(context.Background(), "eth_sendRawTransaction", []any{"0x01"})
-	if err != nil {
-		t.Fatalf("broadcast failed: %v", err)
-	}
-	if len(emissions) != 1 || emissions[0].Response.Answer.Result == nil {
-		t.Fatalf("stale-tip source must still be contacted: %+v", emissions)
 	}
 }
 

@@ -73,7 +73,7 @@ func TestOutcomeVerdictCarriesSourceIdentityAndError(t *testing.T) {
 // by making two internally consistent-looking copies of the same supporter.
 func TestOutcomeRejectsContradictoryVotingEvidence(t *testing.T) {
 	inputs := []rpc.Observation{obs(`1`), obs(`1`)}
-	base, err := ResolveObservations(context.Background(), NewStrictEngine(rpc.CanonicalJSON, WithQuorum(2)), nil, false, rpc.Request{}, inputs)
+	base, err := ResolveObservations(context.Background(), NewStrictEngine(rpc.CanonicalJSON), &Corroboration{Floor: 2}, false, rpc.Request{}, inputs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func (e nonComparableCause) Error() string { return e[0] }
 func TestOutcomeKeepsNonComparableCauseAndUnassessedTail(t *testing.T) {
 	cause := nonComparableCause{"dial failed"}
 	inputs := []rpc.Observation{obs(`1`), obs(`1`), {Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Cause: cause}}}}
-	outcome, err := ResolveObservations(context.Background(), NewStrictEngine(rpc.CanonicalJSON, WithQuorum(2)), nil, false, rpc.Request{}, inputs)
+	outcome, err := ResolveObservations(context.Background(), NewStrictEngine(rpc.CanonicalJSON), &Corroboration{Floor: 2}, false, rpc.Request{}, inputs)
 	if err != nil || outcome.Validate(inputs) != nil {
 		t.Fatalf("valid non-comparable error rejected: %v", err)
 	}
@@ -138,7 +138,7 @@ func TestOutcomeKeepsNonComparableCauseAndUnassessedTail(t *testing.T) {
 		t.Fatal("cause capability lost")
 	}
 	calls := 0
-	local := NewLocalEngine(func(raw json.RawMessage) (string, error) { calls++; return string(raw), nil })
+	local := localTestEngine(func(raw json.RawMessage) (string, error) { calls++; return string(raw), nil })
 	outcome, err = ResolveObservations(context.Background(), local, nil, false, rpc.Request{}, inputs)
 	if err != nil || calls != 1 || outcome.Verdicts[1].Kind != rpc.VerdictUnassessed || outcome.Verdicts[2].Kind != rpc.VerdictUnassessed {
 		t.Fatalf("local evaluated tail: %v %+v calls=%d", err, outcome.Verdicts, calls)
@@ -151,7 +151,7 @@ func TestOutcomeSourceProjectionPreservesCompositeDiagnostics(t *testing.T) {
 			sourceCause := errors.New("source disconnected")
 			coordinatorCause := errors.New("collection interrupted")
 			inputs := []rpc.Observation{obs(`1`), obs(`1`), {Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Cause: sourceCause}}}}
-			outcome, err := ResolveObservations(context.Background(), NewStrictEngine(rpc.CanonicalJSON, WithQuorum(2)), nil, false, rpc.Request{}, inputs)
+			outcome, err := ResolveObservations(context.Background(), NewStrictEngine(rpc.CanonicalJSON), &Corroboration{Floor: 2}, false, rpc.Request{}, inputs)
 			if err != nil || len(outcome.Decision.Faults) != 1 {
 				t.Fatalf("resolve = %+v, %v", outcome.Decision, err)
 			}

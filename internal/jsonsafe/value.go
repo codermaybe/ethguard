@@ -39,26 +39,6 @@ func (v Value) Kind() byte {
 // It must not be mutated. Retaining a child also retains the original input.
 func (v Value) Raw() []byte { return v.raw }
 
-// ObjectFields returns a shallow index of borrowed member spellings. Unlike
-// unmarshaling into map[string]json.RawMessage, this does not copy each payload.
-// Parse bounds the key count before the index is allocated. The index may be
-// changed by its owner; its byte values retain Raw's immutable borrowing rule.
-func ObjectFields(raw []byte) (map[string]json.RawMessage, error) {
-	value, err := Parse(raw)
-	if err != nil {
-		return nil, err
-	}
-	fields := make(map[string]json.RawMessage)
-	err = value.Members(func(name string, child Value) error {
-		fields[name] = child.Raw()
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return fields, nil
-}
-
 // ArrayLen counts elements without retaining them. A typed decoder can then
 // allocate its final result once, without a second []RawMessage representation.
 func (v Value) ArrayLen() (int, error) {

@@ -32,13 +32,6 @@ type receiptTestSource struct {
 func (s *receiptTestSource) Call(ctx context.Context, method string, args ...any) rpc.Response {
 	return s.call(ctx, method, args...)
 }
-func (s *receiptTestSource) CallContext(ctx context.Context, method string, args ...any) (json.RawMessage, error) {
-	response := s.Call(ctx, method, args...)
-	if err := response.Err(); err != nil {
-		return nil, err
-	}
-	return response.Answer.Result, nil
-}
 
 func receiptLookup(t testing.TB, blocks ...logsBlockFixture) func(context.Context, string, ...any) rpc.Response {
 	t.Helper()
@@ -813,7 +806,7 @@ type receiptsTestResolver struct {
 	resolve func(adjudication.Corroboration, []adjudication.SlotObservation) (adjudication.Outcome, error)
 }
 
-func (r receiptsTestResolver) Resolve(rule *adjudication.Corroboration, _ bool, observations []adjudication.SlotObservation) (adjudication.Outcome, error) {
+func (r receiptsTestResolver) Judge(rule *adjudication.Corroboration, _ bool, observations []adjudication.SlotObservation) (adjudication.Outcome, error) {
 	return r.resolve(*rule, observations)
 }
 
@@ -853,7 +846,7 @@ func TestReceiptsBudgetFailuresDoNotCommitOrLoseAudit(t *testing.T) {
 				if stage == "winner" {
 					base := s.resolver
 					s.resolver = receiptsTestResolver{base, func(rule adjudication.Corroboration, observations []adjudication.SlotObservation) (adjudication.Outcome, error) {
-						outcome, err := base.Resolve(&rule, false, observations)
+						outcome, err := base.Judge(&rule, false, observations)
 						if err == nil {
 							fill()
 						}

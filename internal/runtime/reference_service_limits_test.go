@@ -25,7 +25,7 @@ import (
 func testReceiveLimits() read.ReceiveLimits {
 	return read.ReceiveLimits{
 		Request: adjudication.RequestLimits{
-			MaxBytes:        maxRequestBytes,
+			MaxBytes:        MaxRequestBytes,
 			MaxItems:        16384,
 			MaxDepth:        32,
 			MaxDependencies: 1024,

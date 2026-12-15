@@ -60,13 +60,8 @@ type monitor struct {
 	rttN  uint64 // populated samples, capped at latencyWindow
 	rttAt int    // next write index
 
-	// tip is the latest block height observed by the tip sampler;
-	// tipObservedAt is zero until the first sample arrives.
-	tipHeight     uint64
-	tipObservedAt time.Time
-
 	// Scheduling state is kept with health observations so business calls,
-	// references, confirmations and probes consume one source budget.
+	// references and confirmations consume one source budget.
 	schedulePace      time.Duration
 	scheduleNext      time.Time
 	scheduleInFlight  int
@@ -257,26 +252,6 @@ func isRateLimitError(err error) bool {
 		strings.Contains(message, "throttl")
 }
 
-// observeTip records one block-height sample from the tip sampler.
-func (m *monitor) observeTip(height uint64) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	m.tipHeight = height
-	m.tipObservedAt = time.Now()
-}
-
-// sampledTip returns the last observed tip; ok is false before any sample.
-func (m *monitor) sampledTip() (uint64, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	if m.tipObservedAt.IsZero() {
-		return 0, false
-	}
-	return m.tipHeight, true
-}
-
 // circuitState reports the two fields the eligibility gate reads, without
 // copying the latency window or computing percentiles: eligibility runs per
 // source per request, so its read path must stay cheap.
@@ -300,8 +275,6 @@ func (m *monitor) snapshot() observe.HealthSnapshot {
 		LastSuccess:          m.lastSuccess,
 		LastFailure:          m.lastFailure,
 		LastError:            m.lastError,
-		TipHeight:            m.tipHeight,
-		TipObservedAt:        m.tipObservedAt,
 		RequestPace:          m.schedulePace,
 		RequestInFlight:      m.scheduleInFlight,
 		RequestInFlightLimit: maxSourceInFlight,

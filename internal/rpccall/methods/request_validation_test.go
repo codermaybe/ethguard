@@ -33,6 +33,6 @@ func prepareReferenceForTest(plan adjudication.ReadPlan, req rpc.Request, ref rp
 	if err != nil {
 		return rpc.Request{}, "", err
 	}
-	pin, err := frozen.PrepareWithReference(plan, ref, refOK, basis)
+	pin, _, err := frozen.PrepareWithReference(plan, ref, refOK, basis)
 	return frozen.Request(), pin, err
 }

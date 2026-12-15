@@ -64,7 +64,7 @@ func TestResponseLimitStopsLocalRecoveryAndKeepsHealthNeutral(t *testing.T) {
 					emission.FinalizeHealth(emission.Response.Err())
 				}
 			case "dependency":
-				_, callErr = p.CallSourceBounded(ctx, src, "m", nil, 128)
+				_, callErr = p.CallSourceWithLimits(ctx, src, "m", nil, 128, 0)
 			}
 			if !errors.Is(callErr, rpc.ErrMemoryBudget) {
 				t.Fatalf("lost local budget cause: %v", callErr)

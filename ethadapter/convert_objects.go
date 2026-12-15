@@ -356,7 +356,7 @@ func ToGethBlock(b *ethapi.Block, uncles []*ethapi.Header) (*types.Block, Conver
 		return nil, report, err
 	}
 	c.report.merge(report)
-	c.big("size", string(b.Size))
+	c.quantitySpelling("size", &b.Size)
 	c.report.add("size", "provider-reported size is not retained; types.Block computes its encoded size")
 	if len(uncles) != len(b.Uncles) {
 		return nil, c.report, conversionError("Block", "uncles", "complete matching uncle headers are required", nil)

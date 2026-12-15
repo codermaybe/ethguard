@@ -42,12 +42,7 @@ func TestChainIDOwnsItsInputAndDependencyContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := rpc.Request{Method: MethodChainID}
-	limits := adjudication.RequestLimits{MaxBytes: 4096, MaxItems: 256, MaxDepth: 16, MaxDependencies: 0}
-	facts, err := CheckWorkloadInput(MethodChainID, nil, limits)
-	if err != nil || facts.Dependencies != 0 {
-		t.Fatalf("no-parameter input: %+v / %v", facts, err)
-	}
-	if _, needed := plan.ReferenceRequirement(req); needed || plan.Pending.Mode != PendingNone || plan.Read != nil || plan.Bind != nil {
+	if _, needed := plan.ReferenceRequirement(req); needed || plan.Pending.Mode != PendingNone || plan.Read != nil || plan.Bind != nil || plan.RequestFacts != nil {
 		t.Fatal("chain identity acquired reference, dependency, pending or projector work")
 	}
 	rule := plan.MethodRule()

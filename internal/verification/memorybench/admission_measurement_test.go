@@ -391,7 +391,7 @@ func TestAdmissionMemory(t *testing.T) {
 		}
 		var raw json.RawMessage
 		if mode == "source1" {
-			outcome, err := plan.Engine.Resolve(&adjudication.Corroboration{Floor: 1}, false, []adjudication.SlotObservation{h.slot})
+			outcome, err := adjudication.Resolve(plan.Engine, &adjudication.Corroboration{Floor: 1}, false, []adjudication.SlotObservation{h.slot})
 			if err != nil {
 				t.Fatalf("resolve source1: %v", err)
 			}

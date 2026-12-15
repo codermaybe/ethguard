@@ -17,10 +17,8 @@ import (
 // The normalized form must be a base-10 integer string, which the shared hex
 // quantity normalizers produce. Resolution never claims Corroborated — agreeing
 // on a moving value at one instant is coincidence, not corroboration of a
-// deterministic truth — so every median decision is Selected at best. The
-// choice resists manipulation the same way the tip gate does: dragging the
-// median requires buying more than half of the fleet, and outliers stay on
-// Reject as spread evidence.
+// deterministic truth — so every median decision is Selected at best. Outliers
+// stay on Reject as spread evidence.
 type medianFunc struct {
 	canonical bool
 	checked   CheckedProcessor
@@ -46,13 +44,13 @@ func (f medianFunc) resolveSamples(obs []rpc.SourceSummary, samples []medianSamp
 	if len(samples) == 0 {
 		if refusals.internal != nil {
 			decision.Adjudication.Reason = rpc.ReasonInternalFailure
-			return completeSourceOutcome(obs, decision, verdicts, refusals.internal)
+			return judgment(decision, verdicts, refusals.internal)
 		}
 		if len(refusals.causes) > 0 {
 			decision.Adjudication.Reason = rpc.ReasonResourceLimit
-			return completeSourceOutcome(obs, decision, verdicts, refusals.err())
+			return judgment(decision, verdicts, refusals.err())
 		}
-		return completeSourceOutcome(obs, decision, verdicts, noValidResponse("median", len(obs)))
+		return judgment(decision, verdicts, noValidResponse("median", len(obs)))
 	}
 
 	// Keep equal-valued samples in pool order. When the median value has
@@ -109,12 +107,12 @@ func (f medianFunc) resolveSamples(obs []rpc.SourceSummary, samples []medianSamp
 			}
 			decision.Adjudication.Reason = rpc.ReasonInternalFailure
 			decision.Faults = append(decision.Faults, err)
-			return completeSourceOutcome(obs, decision, verdicts, err)
+			return judgment(decision, verdicts, err)
 		}
 	}
 	if refusals.internal != nil {
 		decision.Adjudication.Reason = rpc.ReasonInternalFailure
-		return completeSourceOutcome(obs, decision, verdicts, refusals.internal)
+		return judgment(decision, verdicts, refusals.internal)
 	}
 	local := len(refusals.causes)
 	if local > 0 {
@@ -124,7 +122,7 @@ func (f medianFunc) resolveSamples(obs []rpc.SourceSummary, samples []medianSamp
 		k := len(samples)
 		if k <= local || samples[(k-local-1)/2].value.Cmp(samples[(k+local-1)/2].value) != 0 {
 			decision.Adjudication.Reason = rpc.ReasonResourceLimit
-			return completeSourceOutcome(obs, decision, verdicts, refusals.err())
+			return judgment(decision, verdicts, refusals.err())
 		}
 	}
 	decision.Status = rpc.Selected
@@ -137,5 +135,5 @@ func (f medianFunc) resolveSamples(obs []rpc.SourceSummary, samples []medianSamp
 			decision.Value = bytes.Clone(rep.value)
 		}
 	}
-	return completeSourceOutcome(obs, decision, verdicts, nil)
+	return judgment(decision, verdicts, nil)
 }

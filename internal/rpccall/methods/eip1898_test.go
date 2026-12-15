@@ -79,10 +79,8 @@ func prepareSliceRequest(t *testing.T, tc slicePlan, params []any, hash string) 
 		}
 		req = prepared
 	}
-	if tc.plan.PendingReject != nil {
-		if err := tc.plan.PendingReject(req); err != nil {
-			return rpc.Request{}, "", err
-		}
+	if err := tc.plan.CheckPending(req); err != nil {
+		return rpc.Request{}, "", err
 	}
 	ref, ok := sliceReference(t, tc.plan, req, hash)
 	return prepareReferenceForTest(tc.plan, req, ref, ok, planTestBasis())

@@ -45,12 +45,12 @@ func TestCheckedStrictEvaluateDoesNotRepeatProcessing(t *testing.T) {
 			t.Fatalf("Evaluate ran the processor again: calls=%d", processed)
 		}
 	}
-	outcome, err := engine.Resolve(&Corroboration{Floor: 2}, false, saved)
+	outcome, err := Resolve(engine, &Corroboration{Floor: 2}, false, saved)
 	if err != nil || string(outcome.Decision.Value) != `"0xaa"` || processed != len(saved) {
 		t.Fatalf("final resolution replayed processing or changed value: %+v %v calls=%d", outcome, err, processed)
 	}
 	outcome.Decision.Value[1] = 'X'
-	second, err := engine.Resolve(&Corroboration{Floor: 2}, false, saved)
+	second, err := Resolve(engine, &Corroboration{Floor: 2}, false, saved)
 	if err != nil || string(second.Decision.Value) != `"0xaa"` {
 		t.Fatal("final delivery aliases saved input")
 	}

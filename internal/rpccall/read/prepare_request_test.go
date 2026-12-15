@@ -3,6 +3,7 @@ package read
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -138,5 +139,51 @@ func TestValidationCannotChangeTheAllowedMethod(t *testing.T) {
 				t.Fatal("validator substituted method")
 			}
 		}
+	}
+}
+
+func TestRequestFactsOnlyRepeatAfterRewrite(t *testing.T) {
+	for _, tc := range []struct {
+		name, tag, hash string
+		checks          int
+	}{
+		{"unchanged", "pending", "", 1},
+		{"rewritten", "latest", "0x" + strings.Repeat("ab", 32), 2},
+		{"empty pin", "latest", "", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := planFor(t, methods.MethodGetBalance)
+			var checks int
+			plan.RequestFacts = func(req rpc.Request) (adjudication.WorkloadFacts, error) {
+				checks++
+				if _, ok := req.Params[1].(map[string]any); ok {
+					return adjudication.WorkloadFacts{Dependencies: 1}, nil
+				}
+				return adjudication.WorkloadFacts{}, nil
+			}
+			a, nodes, stage := ownedRequestFleet(t, plan, newReadProcessingGate(), `"0x1"`)
+			stage.ref.Hash = tc.hash
+			limits := declaredReadLimits()
+			limits.Request.MaxDependencies = 0
+			req := rpc.Request{Method: plan.Method, Params: []any{"0x" + strings.Repeat("01", 20), tc.tag}}
+			d, err := a.Aggregate(t.Context(), req, limits)
+			if checks != tc.checks {
+				t.Fatalf("request facts checked %d times, want %d (err %v)", checks, tc.checks, err)
+			}
+			if tc.tag == "pending" {
+				if err != nil || string(d.Value) != `"0x1"` {
+					t.Fatalf("unchanged read = %s, %v", d.Value, err)
+				}
+				return
+			}
+			if !errors.Is(err, rpc.ErrMemoryBudget) || d.Value != nil {
+				t.Fatalf("rewritten request escaped dependency cap: %+v, %v", d, err)
+			}
+			for _, node := range nodes {
+				if len(node.Calls()) > 0 {
+					t.Fatal("business I/O occurred after exceeding the dependency cap")
+				}
+			}
+		})
 	}
 }

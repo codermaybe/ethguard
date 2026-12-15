@@ -124,7 +124,7 @@ func LoadFile(path string, opts ...Option) (*Client, error)
    - `internal/runtime/strict_head.go` 与 `reference_service.go`：已验证 head 身份的 canonical 裁决与 `restoreAnchorSourceValue`（单源 `Forwarded` 同样保留源 wire 拼写并经 `blockRefFromDecision` 提取小写 hash 与 height）；
    - `internal/rpccall/adjudication/read_plan.go`：`PrepareWithReference` 接收本次调用冻结的 `Corroboration`（或由 `servingReferenceError` 校验用途与模式），允许单源 `Forwarded` reference 重写 pin；
    - `execution.go` / `block_reads.go`：将独立 `Anchor*` 公开入口与 `BlockByNumber` / `HeaderByNumber` / `BlockNumber` 内部使用的 `establishBusinessReference` 分离，共用同一 `ReferenceStage`，不另起第二套网络建立算法；
-   - **单源 `TipTracking`**：显式配置时可保留用于周期健康/RTT 探测，但单源无同侪新鲜度证明，文档明确不以自身样本声称防落后。
+   - **单源新鲜度**：连接池不做周期链头采样。单源没有同侪新鲜度证明。
 
 ---
 

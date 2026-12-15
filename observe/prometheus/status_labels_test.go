@@ -5,7 +5,6 @@ import (
 	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
 
 	"context"
-	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -133,7 +132,7 @@ func emitStatus(t *testing.T, count int, forwarded, wantErr bool, script func(in
 		}
 		corrob = shared
 	}
-	a := read.New(p, corrob, append([]read.Option{read.WithPlans(map[string]adjudication.ReadPlan{"m": {Method: "m", Workload: adjudication.WorkloadSmall, Engine: quantityPolicy()}})}, opts...)...)
+	a := read.New(p, corrob, append([]read.Option{read.WithPlans(map[string]adjudication.ReadPlan{"m": {Method: "m", Workload: adjudication.WorkloadSmall, Engine: adjudicationfixture.Strict(rpc.EncodeCanonicalJSON)}})}, opts...)...)
 	limits := read.ReceiveLimits{
 		Request:                  adjudication.RequestLimits{MaxBytes: 2 << 20, MaxItems: 16384, MaxDepth: 32, MaxDependencies: 1024},
 		ResponseLimit:            64 << 10,
@@ -169,16 +168,6 @@ func emitStatus(t *testing.T, count int, forwarded, wantErr bool, script func(in
 		t.Fatal("decision emitted no status label")
 	}
 	return status
-}
-
-func quantityPolicy() adjudication.ReadEngine {
-	return adjudicationfixture.Strict(func(v json.RawMessage) (string, error) {
-		var s string
-		if err := json.Unmarshal(v, &s); err != nil {
-			return "", err
-		}
-		return s, nil
-	})
 }
 
 func keys(set map[string]struct{}) []string {

@@ -14,8 +14,9 @@ import (
 	gethrpc "github.com/ethereum/go-ethereum/rpc"
 )
 
-// CallContract converts the call input and executes it through core.
-func (c *Client) CallContract(ctx context.Context, msg ethereum.CallMsg, blockNumber *big.Int) ([]byte, error) {
+func executeCallMsg[T any](c *Client, ctx context.Context, method string, msg ethereum.CallMsg,
+	invoke func(context.Context, *ethguard.Client, ethapi.CallMsg) (T, ethguard.CallResult, error),
+) (T, error) {
 	var input ethapi.CallMsg
 	prepare := func() (ConversionReport, error) {
 		var report ConversionReport
@@ -23,87 +24,51 @@ func (c *Client) CallContract(ctx context.Context, msg ethereum.CallMsg, blockNu
 		input, report, err = FromGethCallMsg(msg)
 		return report, err
 	}
-	return execute(c, ctx, "CallContract", prepare, func(ctx context.Context, core *ethguard.Client) ([]byte, ethguard.CallResult, error) {
+	return execute(c, ctx, method, prepare, func(ctx context.Context, core *ethguard.Client) (T, ethguard.CallResult, error) {
+		return invoke(ctx, core, input)
+	}, identity[T])
+}
+
+// CallContract converts the call input and executes it through core.
+func (c *Client) CallContract(ctx context.Context, msg ethereum.CallMsg, blockNumber *big.Int) ([]byte, error) {
+	return executeCallMsg(c, ctx, "CallContract", msg, func(ctx context.Context, core *ethguard.Client, input ethapi.CallMsg) ([]byte, ethguard.CallResult, error) {
 		return core.CallContract(ctx, input, blockNumber)
-	}, identity[[]byte])
+	})
 }
 
 // CallContractAtHash pins the call to an immutable block hash through core.
 func (c *Client) CallContractAtHash(ctx context.Context, msg ethereum.CallMsg, blockHash common.Hash) ([]byte, error) {
-	var nativeBlockHash ethapi.Hash
-	var input ethapi.CallMsg
-	prepare := func() (ConversionReport, error) {
-		var report ConversionReport
-		var err error
-		input, report, err = FromGethCallMsg(msg)
-		if err == nil {
-			nativeBlockHash = hash(blockHash)
-		}
-		return report, err
-	}
-	return execute(c, ctx, "CallContractAtHash", prepare, func(ctx context.Context, core *ethguard.Client) ([]byte, ethguard.CallResult, error) {
-		return core.CallContractAtHash(ctx, input, nativeBlockHash)
-	}, identity[[]byte])
+	return executeCallMsg(c, ctx, "CallContractAtHash", msg, func(ctx context.Context, core *ethguard.Client, input ethapi.CallMsg) ([]byte, ethguard.CallResult, error) {
+		return core.CallContractAtHash(ctx, input, hash(blockHash))
+	})
 }
 
 // PendingCallContract keeps core's node-local pending call semantics.
 func (c *Client) PendingCallContract(ctx context.Context, msg ethereum.CallMsg) ([]byte, error) {
-	var input ethapi.CallMsg
-	prepare := func() (ConversionReport, error) {
-		var report ConversionReport
-		var err error
-		input, report, err = FromGethCallMsg(msg)
-		return report, err
-	}
-	return execute(c, ctx, "PendingCallContract", prepare, func(ctx context.Context, core *ethguard.Client) ([]byte, ethguard.CallResult, error) {
+	return executeCallMsg(c, ctx, "PendingCallContract", msg, func(ctx context.Context, core *ethguard.Client, input ethapi.CallMsg) ([]byte, ethguard.CallResult, error) {
 		return core.PendingCallContract(ctx, input)
-	}, identity[[]byte])
+	})
 }
 
 // EstimateGas executes a gas estimate through core's reference pipeline.
 func (c *Client) EstimateGas(ctx context.Context, msg ethereum.CallMsg) (uint64, error) {
-	var input ethapi.CallMsg
-	prepare := func() (ConversionReport, error) {
-		var report ConversionReport
-		var err error
-		input, report, err = FromGethCallMsg(msg)
-		return report, err
-	}
-	return execute(c, ctx, "EstimateGas", prepare, func(ctx context.Context, core *ethguard.Client) (uint64, ethguard.CallResult, error) {
+	return executeCallMsg(c, ctx, "EstimateGas", msg, func(ctx context.Context, core *ethguard.Client, input ethapi.CallMsg) (uint64, ethguard.CallResult, error) {
 		return core.EstimateGas(ctx, input)
-	}, identity[uint64])
+	})
 }
 
 // EstimateGasAtBlock estimates against the requested block through core.
 func (c *Client) EstimateGasAtBlock(ctx context.Context, msg ethereum.CallMsg, blockNumber *big.Int) (uint64, error) {
-	var input ethapi.CallMsg
-	prepare := func() (ConversionReport, error) {
-		var report ConversionReport
-		var err error
-		input, report, err = FromGethCallMsg(msg)
-		return report, err
-	}
-	return execute(c, ctx, "EstimateGasAtBlock", prepare, func(ctx context.Context, core *ethguard.Client) (uint64, ethguard.CallResult, error) {
+	return executeCallMsg(c, ctx, "EstimateGasAtBlock", msg, func(ctx context.Context, core *ethguard.Client, input ethapi.CallMsg) (uint64, ethguard.CallResult, error) {
 		return core.EstimateGasAtBlock(ctx, input, blockNumber)
-	}, identity[uint64])
+	})
 }
 
 // EstimateGasAtBlockHash estimates against an immutable hash through core.
 func (c *Client) EstimateGasAtBlockHash(ctx context.Context, msg ethereum.CallMsg, blockHash common.Hash) (uint64, error) {
-	var nativeBlockHash ethapi.Hash
-	var input ethapi.CallMsg
-	prepare := func() (ConversionReport, error) {
-		var report ConversionReport
-		var err error
-		input, report, err = FromGethCallMsg(msg)
-		if err == nil {
-			nativeBlockHash = hash(blockHash)
-		}
-		return report, err
-	}
-	return execute(c, ctx, "EstimateGasAtBlockHash", prepare, func(ctx context.Context, core *ethguard.Client) (uint64, ethguard.CallResult, error) {
-		return core.EstimateGasAtBlockHash(ctx, input, nativeBlockHash)
-	}, identity[uint64])
+	return executeCallMsg(c, ctx, "EstimateGasAtBlockHash", msg, func(ctx context.Context, core *ethguard.Client, input ethapi.CallMsg) (uint64, ethguard.CallResult, error) {
+		return core.EstimateGasAtBlockHash(ctx, input, hash(blockHash))
+	})
 }
 
 // FilterLogs preserves core's range and reorganization guarantees.

@@ -5,7 +5,6 @@ import (
 	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
 
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -124,13 +123,7 @@ func prepareRejectPlan() adjudication.ReadPlan {
 }
 
 func quantityPlan() adjudication.ReadPlan {
-	return adjudication.ReadPlan{Method: "m", Workload: adjudication.WorkloadSmall, Engine: adjudicationfixture.Strict(func(v json.RawMessage) (string, error) {
-		var s string
-		if err := json.Unmarshal(v, &s); err != nil {
-			return "", err
-		}
-		return s, nil
-	})}
+	return adjudication.ReadPlan{Method: "m", Workload: adjudication.WorkloadSmall, Engine: adjudicationfixture.Strict(rpc.EncodeCanonicalJSON)}
 }
 
 func scriptedAggregate(t *testing.T, count int, rec observe.Recorder, forwarded bool, plan adjudication.ReadPlan, script func(int, *rpctest.Node)) (*Aggregator, []*rpctest.Node) {

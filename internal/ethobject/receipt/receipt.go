@@ -16,22 +16,12 @@ import (
 // same protected receipt model as Encode. Null is an absent block; [] is an
 // empty block. Null or invalid elements invalidate the whole source response.
 func EncodeBlock(value json.RawMessage) (json.RawMessage, error) {
-	_, canonical, err := decodeBlockValue(value, false)
-	return canonical, err
-}
-
-// DecodeBlockValue validates the whole response before constructing receipts.
-// Its canonical bytes and typed values come from the same checked models.
-func DecodeBlockValue(value json.RawMessage) ([]ethapi.Receipt, json.RawMessage, error) {
-	return decodeBlockValue(value, true)
-}
-
-func decodeBlockValue(value json.RawMessage, retain bool) ([]ethapi.Receipt, json.RawMessage, error) {
 	rows, err := jsonsafe.Parse(value)
 	if err != nil {
-		return nil, nil, fmt.Errorf("receipt JSON: %w", err)
+		return nil, fmt.Errorf("receipt JSON: %w", err)
 	}
-	return decodeBlockValueChecked(rows, retain)
+	_, canonical, err := decodeBlockValueChecked(rows, false)
+	return canonical, err
 }
 
 // DecodeBlockValueChecked consumes an entire safety-checked receipt response;

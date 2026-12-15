@@ -46,7 +46,7 @@ func TestCandidateTableInternsOnlyBodiesAndKeepsProvenance(t *testing.T) {
 	exposed[0] = '['
 	evidence := canonicalSlotValue(first).Evidence()
 	evidence[0] = '['
-	outcome, err := NewCanonicalEngine(nil, "test").Resolve(&Corroboration{Floor: 2}, false, []SlotObservation{first, second})
+	outcome, err := Resolve(NewCanonicalEngine(nil, "test"), &Corroboration{Floor: 2}, false, []SlotObservation{first, second})
 	if err != nil || outcome.Decision.Representative.ID != "a" || string(outcome.Decision.Provenance) != `"from-a"` {
 		t.Fatalf("representative provenance: %+v %v", outcome.Decision, err)
 	}
@@ -75,7 +75,7 @@ func TestCandidateTableDigestCollisionDoesNotMergeVotes(t *testing.T) {
 	if canonicalSlotValue(a).body == canonicalSlotValue(b).body || len(table.bodies) != 1 {
 		t.Fatal("collision bucket lost distinct candidate bodies")
 	}
-	outcome, err := NewCanonicalEngine(nil, "test").Resolve(&Corroboration{Floor: 2}, false, []SlotObservation{a, b})
+	outcome, err := Resolve(NewCanonicalEngine(nil, "test"), &Corroboration{Floor: 2}, false, []SlotObservation{a, b})
 	if !errors.Is(err, rpc.ErrConflict) || len(outcome.Decision.Support) != 1 || len(outcome.Decision.Reject) != 1 {
 		t.Fatalf("collision merged votes: %+v %v", outcome.Decision, err)
 	}
@@ -105,7 +105,7 @@ func TestCanonicalEvaluateIsPureAndDoesNotMaterializeDelivery(t *testing.T) {
 			t.Fatal("Evaluate changed saved state")
 		}
 	}
-	outcome, err := resolver.Resolve(&Corroboration{Floor: 2}, false, observations)
+	outcome, err := Resolve(resolver, &Corroboration{Floor: 2}, false, observations)
 	if err != nil || string(outcome.Decision.Value) != `{"core":1}` || &outcome.Decision.Value[0] == &body.value[0] {
 		t.Fatalf("final delivery did not get independent ownership: %v", err)
 	}
@@ -118,7 +118,7 @@ func TestCompactFailedObservationPreservesItsRefusal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	outcome, err := NewCanonicalEngine(nil, "test").Resolve(&Corroboration{Floor: 2}, false, []SlotObservation{canonicalObservation(t, "a", `1`, `1`), bound, canonicalObservation(t, "b", `1`, `1`)})
+	outcome, err := Resolve(NewCanonicalEngine(nil, "test"), &Corroboration{Floor: 2}, false, []SlotObservation{canonicalObservation(t, "a", `1`, `1`), bound, canonicalObservation(t, "b", `1`, `1`)})
 	if err != nil || len(outcome.Decision.SourceFaults) != 1 || !errors.Is(outcome.Decision.SourceFaults[0].Err, cause) {
 		t.Fatalf("released body lost refusal: %+v %v", outcome.Decision, err)
 	}

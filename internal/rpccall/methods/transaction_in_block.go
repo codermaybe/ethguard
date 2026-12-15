@@ -32,13 +32,8 @@ func transactionInBlockDescriptor() MethodDescriptor {
 	}
 }
 
-// processTransactionInBlock is the method's canonical processing entry. Its
-// acceptance rides the shared object encoding and the official schema
-// branches, with this method's mined-only condition: a transaction addressed
-// by block hash and index is by definition included, so a null inclusion
-// context cannot satisfy the request. No whole-key compatibility correction
-// applies here — by-hash's pending timestamp derivation is not this method's
-// rule and is not copied.
+// processTransactionInBlock checks the shared transaction schema, then
+// requires mined inclusion matching the requested block hash and index.
 func processTransactionInBlock(_ context.Context, req rpc.Request, value jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 	candidate, err := transaction.PrepareChecked(value)
 	if err != nil {

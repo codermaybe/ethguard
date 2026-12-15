@@ -1,6 +1,7 @@
 package adjudication
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"math/big"
 	"testing"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -25,7 +27,7 @@ func quantity(v json.RawMessage) (string, error) {
 }
 
 func TestLocalSelectsFirstValidInPoolOrder(t *testing.T) {
-	p := NewLocalEngine(quantity)
+	p := localTestEngine(quantity)
 	first := src()
 	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
 		{Attempted: true, Source: first, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"3"`)}}},
@@ -46,7 +48,7 @@ func TestLocalSelectsFirstValidInPoolOrder(t *testing.T) {
 }
 
 func TestLocalSkipsBrokenSourcesToNextValid(t *testing.T) {
-	p := NewLocalEngine(quantity)
+	p := localTestEngine(quantity)
 	second := src()
 	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
 		obs(`"junk"`),
@@ -65,43 +67,36 @@ func TestLocalSkipsBrokenSourcesToNextValid(t *testing.T) {
 }
 
 func TestLocalAllInvalidIsNoValidResponse(t *testing.T) {
-	p := NewLocalEngine(quantity)
+	p := localTestEngine(quantity)
 	_, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{obs(`"junk"`), {Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("down")}}}})
 	if !errors.Is(err, rpc.ErrNoValidResponse) {
 		t.Fatalf("expected no-valid-response class, got %v", err)
 	}
 }
 
-func TestLocalCanonicalFailureDoesNotSelectTheNextSource(t *testing.T) {
-	normalize := func(v json.RawMessage) (string, error) {
-		var text string
-		if err := json.Unmarshal(v, &text); err != nil {
-			return "", err
+func TestLocalMissingCanonicalValueStopsReplay(t *testing.T) {
+	calls := 0
+	engine := NewCheckedLocalEngine(func(view jsonsafe.Value) (ProcessedValue, error) {
+		calls++
+		if calls == 1 {
+			return ProcessedValue{Key: "bad"}, nil
 		}
-		return text, nil
+		return ProcessedValue{Key: "ok", Canonical: bytes.Clone(view.Raw())}, nil
+	}, RuleCompareObject)
+	items := selectionResourceObservations("bad", "ok")
+	out, err := ResolveObservations(t.Context(), engine, nil, false, rpc.Request{}, items)
+	d := out.Decision
+	if !errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrInvalidOutcome) || d.Adjudication.Reason != rpc.ReasonInternalFailure || calls != 1 {
+		t.Fatalf("unexpected replay result %+v, %v, calls=%d", out, err, calls)
 	}
-	encode := func(v json.RawMessage) (json.RawMessage, error) {
-		var text string
-		if err := json.Unmarshal(v, &text); err != nil {
-			return nil, err
-		}
-		if text == "bad" {
-			return nil, errors.New("cannot encode")
-		}
-		return json.Marshal(text)
+	if len(d.SourceFaults) != 0 {
+		t.Fatalf("internal encoding failure attributed to a source: %+v", d.SourceFaults)
 	}
-	second := src()
-	decision, err := ResolveObservations(context.Background(), NewLocalEngine(normalize, WithLocalCanonical(encode)), nil, false, rpc.Request{}, []rpc.Observation{
-		{Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"bad"`)}}},
-		{Attempted: true, Source: second, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"ok"`)}}},
-	})
-	if err == nil || decision.Decision.Status != rpc.Unknown {
-		t.Fatalf("err = %v, decision = %+v", err, decision)
+	if d.Status != rpc.Unknown || d.Value != nil || len(d.Support) != 0 || d.Representative != (rpc.SourceRef{}) {
+		t.Fatalf("selected another source: %+v", d)
 	}
-	if string(decision.Decision.Value) == `"ok"` || len(decision.Decision.Support) != 0 || decision.Decision.Representative != (rpc.SourceRef{}) {
-		t.Fatalf("selected another source: %+v", decision)
-	}
-	if len(decision.Decision.Faults) == 0 {
-		t.Fatal("expected an encode fault")
+	verdict, ok := out.VerdictFor(items[0].Source.ID)
+	if !ok || verdict.Method.State != rpc.InterpretationInternalFailure || !errors.Is(verdict.Method.Cause, rpc.ErrInvalidCanonicalResult) {
+		t.Fatalf("missing internal failure verdict: %+v", verdict)
 	}
 }

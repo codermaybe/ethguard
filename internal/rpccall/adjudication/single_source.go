@@ -15,7 +15,6 @@ import "github.com/codermaybe/ethguard/rpc"
 // definition. Consumers needing conservatism over local state should consult
 // several sources themselves or wait for a derivation strategy.
 type localFunc struct {
-	canonical   bool
 	compareKind string
 	checked     CheckedProcessor
 }
@@ -23,7 +22,7 @@ type localFunc struct {
 // MethodRule reports local resolution and the coarse comparison-key class
 // supplied at construction. It does not participate in request handling.
 func (f localFunc) MethodRule() MethodRule {
-	return MethodRule{Resolver: RuleResolverLocal, CompareKind: f.compareKind, Result: resultRule(f.canonical)}
+	return MethodRule{Resolver: RuleResolverLocal, CompareKind: f.compareKind, Result: RuleResultCanonical}
 }
 
 // localRefusal protects the first-usable selection using only a visited source's

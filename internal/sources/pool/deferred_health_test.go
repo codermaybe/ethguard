@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 
 	nativehttp "github.com/codermaybe/ethguard/internal/sources/transport/http"
 	"github.com/codermaybe/ethguard/rpc"
@@ -13,7 +14,7 @@ import (
 )
 
 func TestDeferredHealthPreservesTransportClassification(t *testing.T) {
-	for _, route := range []string{"collect", "voting", "forward"} {
+	for _, route := range []string{"collect", "stream", "forward"} {
 		for _, outcome := range []string{"success", "malformed", "unclassified", "capability", "invalid-params", "revert", "server", "rate-limit", "transport"} {
 			t.Run(route+"/"+outcome, func(t *testing.T) {
 				node := rpctest.NewNode(0)
@@ -45,8 +46,8 @@ func TestDeferredHealthPreservesTransportClassification(t *testing.T) {
 				t.Cleanup(p.Close)
 				collect := p.Collect
 				switch route {
-				case "voting":
-					collect = p.CollectVoting
+				case "stream":
+					collect = p.drainReadStream
 				case "forward":
 					collect = p.Forward
 				}
@@ -57,7 +58,13 @@ func TestDeferredHealthPreservesTransportClassification(t *testing.T) {
 					t.Fatalf("missing attempt: %+v", emissions)
 				}
 				src := emissions[0].Src
-				if h := src.Health(); h.Successes != 0 || h.Failures != 0 {
+				// A stream accounts each failed retry before the next attempt.
+				// Only the final emission is still awaiting validation.
+				var retries uint64
+				if route == "stream" && outcome == "transport" {
+					retries = 2
+				}
+				if h := src.Health(); h.Successes != 0 || h.Failures != retries {
 					t.Fatalf("transport accounted before validation: %+v", h)
 				}
 				originalErr := emissions[0].Response.Err()
@@ -73,7 +80,7 @@ func TestDeferredHealthPreservesTransportClassification(t *testing.T) {
 				wg.Wait()
 				h := src.Health()
 				if wantFailure {
-					if h.Failures != 1 || h.Successes != 0 || h.ConsecutiveFailures != 1 {
+					if h.Failures != retries+1 || h.Successes != 0 || h.ConsecutiveFailures != retries+1 {
 						t.Fatalf("failure not accounted once: %+v", h)
 					}
 					wantErr := originalErr
@@ -105,14 +112,14 @@ func TestDeferredHealthGateAndRecovery(t *testing.T) {
 	t.Cleanup(p.Close)
 	src := p.VotingMembers()[0]
 	for range eligibleFailureThreshold {
-		emissions, err := p.CollectVoting(context.Background(), "m", nil, CollectOptions{DeferHealth: true})
+		emissions, err := p.drainReadStream(context.Background(), "m", nil, CollectOptions{DeferHealth: true})
 		if err != nil || len(emissions) != 1 || !emissions[0].Attempted {
 			t.Fatalf("attempt: %+v, %v", emissions, err)
 		}
 		emissions[0].FinalizeHealth(rpc.ErrMalformedResponse)
 	}
-	emissions, err := p.CollectVoting(context.Background(), "m", nil, CollectOptions{DeferHealth: true})
-	if !errors.Is(err, ErrNoEligibleSource) || len(emissions) != 1 || emissions[0].Attempted || !errors.Is(emissions[0].Response.Err(), ErrSourceGated) {
+	emissions, err := p.drainReadStream(t.Context(), "m", nil, CollectOptions{DeferHealth: true, Timeout: 20 * time.Millisecond})
+	if !errors.Is(err, context.DeadlineExceeded) || len(emissions) != 1 || emissions[0].Src != src || emissions[0].Attempted || !errors.Is(emissions[0].Response.Err(), context.DeadlineExceeded) {
 		t.Fatalf("expected retained gated member: %+v, %v", emissions, err)
 	}
 	emissions[0].FinalizeHealth(rpc.ErrMalformedResponse)
@@ -142,7 +149,7 @@ func TestImmediateHealthCannotBeReclassified(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(p.Close)
-	for _, collect := range []func(context.Context, string, []any, CollectOptions) ([]Emission, error){p.Collect, p.CollectVoting, p.Forward} {
+	for _, collect := range []func(context.Context, string, []any, CollectOptions) ([]Emission, error){p.Collect, p.drainReadStream, p.Forward} {
 		emissions, err := collect(context.Background(), "m", nil, CollectOptions{})
 		if err != nil {
 			t.Fatal(err)

@@ -8,7 +8,6 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
-	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -38,11 +37,7 @@ func eventBenchFleet(b *testing.B) []*pool.Source {
 // decision those facts resolved to.
 func eventBenchResolution(b *testing.B, sources []*pool.Source) (adjudication.ReadEngine, rpc.Decision, []pool.Emission, []adjudication.SourceVerdict) {
 	b.Helper()
-	policy := adjudicationfixture.Strict(func(v json.RawMessage) (string, error) {
-		var s string
-		err := json.Unmarshal(v, &s)
-		return s, err
-	})
+	policy := quantityPlan().Engine
 	observations := make([]rpc.Observation, 0, len(sources))
 	emissions := make([]pool.Emission, 0, len(sources))
 	for _, source := range sources {

@@ -120,7 +120,7 @@ func TestCallResourceMatrixRawSavedAndEvaluate(t *testing.T) {
 					t.Fatalf("evaluation constructed material: %+v", evaluated)
 				}
 			}
-			final, finalErr := savedResolver.Resolve(&c, false, saved)
+			final, finalErr := Resolve(savedResolver, &c, false, saved)
 			if normalized != beforeNormalize || encoded != beforeEncode {
 				t.Fatal("saved query replayed processing hooks")
 			}
@@ -281,7 +281,7 @@ func TestCallResourceProcessingRefusalsAndInternalPriority(t *testing.T) {
 		for i, item := range items {
 			saved[i] = processCall(savedResolver, item)
 		}
-		final, finalErr := savedResolver.Resolve(&c, false, saved)
+		final, finalErr := Resolve(savedResolver, &c, false, saved)
 		for _, run := range []struct {
 			outcome Outcome
 			err     error

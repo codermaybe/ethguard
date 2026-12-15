@@ -21,7 +21,7 @@ type ReferenceStage interface {
 	// evidence beside an error is the failure's partial evidence. Either
 	// way, the evidence records the requested tag. The stage transfers the
 	// evidence it created and must not modify or retain it afterwards; the
-	// caller attaches success evidence to the invocation exactly once, keeps
+	// caller owns the evidence in its invocation state, keeps
 	// failure evidence visible to the decision, and never starts the
 	// business fan-out without its reference.
 	Establish(ctx context.Context, invocation adjudication.Invocation, request rpc.ReferenceRequest, limits ReceiveLimits) (*rpc.ReferenceEvidence, error)

@@ -40,8 +40,8 @@ type Client struct {
 // Config configures one execution owner. Endpoints and Upstreams are mutually
 // exclusive. Runtime observers are never decoded from YAML.
 type Config struct {
-	// MaxMemoryBytes is the nominal memory limit for admission and concurrency
-	// gating. Zero selects the default runtime budget.
+	// MaxMemoryBytes scales heavy call and subscription concurrency. Zero uses
+	// the default slot counts. This setting does not cap heap usage or RSS.
 	MaxMemoryBytes uint64 `yaml:"max_memory_bytes" json:"max_memory_bytes"`
 	Endpoints      []string
 	Upstreams      []Upstream

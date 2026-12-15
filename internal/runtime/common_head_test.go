@@ -4,13 +4,52 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
-	"testing"
-	"time"
 )
+
+func TestDecodeReferenceNodeRejectsInvalidHeaders(t *testing.T) {
+	raw, _ := equivHeader(t, 100, "0x1")
+	_, otherHash := equivHeader(t, 100, "0x2")
+	wide, err := objectheader.Decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wide.Number.SetBit(wide.Number, 64, 1)
+	for _, test := range []struct {
+		name   string
+		fields map[string]string
+		cause  string
+	}{
+		{name: "forged hash", fields: map[string]string{"hash": otherHash}},
+		{name: "short parent hash", fields: map[string]string{"parentHash": "0x1"}},
+		{name: "height overflow", fields: map[string]string{"number": "0x" + wide.Number.Text(16), "hash": wide.Hash().Hex()}, cause: "height exceeds uint64"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var fields map[string]string
+			if err := json.Unmarshal(raw, &fields); err != nil {
+				t.Fatal(err)
+			}
+			for key, value := range test.fields {
+				fields[key] = value
+			}
+			invalid, err := json.Marshal(fields)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if node, err := decodeReferenceNode(invalid); !errors.Is(err, rpc.ErrMalformedResponse) || !strings.Contains(err.Error(), test.cause) || node.Hash != "" {
+				t.Fatalf("invalid reference node = %+v, %v", node, err)
+			}
+		})
+	}
+}
 
 func TestCommonReferenceCompletesAncestryWithoutWaitingForMinority(t *testing.T) {
 	raw100, hash100 := equivHeader(t, 100, "0x1")

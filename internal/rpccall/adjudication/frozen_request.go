@@ -108,16 +108,19 @@ func (f *FrozenRequest) ApplyReferenceDefault(plan ReadPlan) error {
 	return f.setParam(plan.Reference.Positions[0], plan.Reference.DefaultTag)
 }
 
-// PrepareWithReference updates declared reference slots together. Every other
-// slot retains its owned bytes.
-func (f *FrozenRequest) PrepareWithReference(plan ReadPlan, ref rpc.ReferenceEvidence, refOK bool, basis Basis) (string, error) {
+// PrepareWithReference commits all reference slots together. The second result
+// reports whether this step wrote any slots, independently of the pin text.
+func (f *FrozenRequest) PrepareWithReference(plan ReadPlan, ref rpc.ReferenceEvidence, refOK bool, basis Basis) (pin string, changed bool, err error) {
 	next := *f
-	pin, err := plan.rewriteReference(f.Request(), ref, refOK, basis, next.setParam)
+	next.dirty = false // Ignore earlier changes only on the tentative copy.
+	pin, err = plan.rewriteReference(f.Request(), ref, refOK, basis, next.setParam)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	*f = next
-	return pin, nil
+	if next.dirty {
+		*f = next
+	}
+	return pin, next.dirty, nil
 }
 
 func (f *FrozenRequest) setParam(pos int, value any) error {

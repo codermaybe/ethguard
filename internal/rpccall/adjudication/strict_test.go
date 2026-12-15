@@ -117,8 +117,8 @@ func TestQuorumRequiresFloorAndFleetMajority(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			p := NewStrictEngine(rpc.CanonicalJSON, WithQuorum(tc.quorum))
-			decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, fleet(tc.values, tc.failures))
+			p := NewStrictEngine(rpc.CanonicalJSON)
+			decision, err := ResolveObservations(context.Background(), p, &Corroboration{Floor: tc.quorum}, false, rpc.Request{}, fleet(tc.values, tc.failures))
 			if tc.wantErr {
 				want := rpc.ErrInsufficientSupport
 				if tc.name == "floor above top cluster" {
@@ -139,21 +139,11 @@ func TestQuorumRequiresFloorAndFleetMajority(t *testing.T) {
 	}
 }
 
-func TestWithQuorumPanicsOnNonPositive(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("expected panic on non-positive quorum")
-		}
-	}()
-	NewStrictEngine(rpc.CanonicalJSON, WithQuorum(0))
-}
-
 func TestQuorumSingleSourceFleetStaysSelected(t *testing.T) {
 	// Floor and majority both admit a lone response under quorum 1, but
-	// WithQuorum relaxes the agreement clause only: one uncorroborated
-	// response stays Selected, never Corroborated.
-	p := NewStrictEngine(rpc.CanonicalJSON, WithQuorum(1))
-	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{obs(`1`)})
+	// one uncorroborated response stays Selected, never Corroborated.
+	p := NewStrictEngine(rpc.CanonicalJSON)
+	decision, err := ResolveObservations(context.Background(), p, &Corroboration{Floor: 1}, false, rpc.Request{}, []rpc.Observation{obs(`1`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,8 +156,8 @@ func TestQuorumSingleSurvivorConflicts(t *testing.T) {
 	// A multi-source fleet with one survivor fails the fleet majority even
 	// under quorum 1: the participation defense is not bypassed by the
 	// downgrade path.
-	p := NewStrictEngine(rpc.CanonicalJSON, WithQuorum(1))
-	_, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
+	p := NewStrictEngine(rpc.CanonicalJSON)
+	_, err := ResolveObservations(context.Background(), p, &Corroboration{Floor: 1}, false, rpc.Request{}, []rpc.Observation{
 		obs(`1`),
 		{Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("timeout")}}},
 		{Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("timeout")}}},
@@ -179,8 +169,8 @@ func TestQuorumSingleSurvivorConflicts(t *testing.T) {
 
 func TestQuorumTwoSupportersCorroborate(t *testing.T) {
 	// Corroboration, floor, and fleet majority together corroborate as before.
-	p := NewStrictEngine(rpc.CanonicalJSON, WithQuorum(1))
-	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{obs(`1`), obs(`1`)})
+	p := NewStrictEngine(rpc.CanonicalJSON)
+	decision, err := ResolveObservations(context.Background(), p, &Corroboration{Floor: 1}, false, rpc.Request{}, []rpc.Observation{obs(`1`), obs(`1`)})
 	if err != nil {
 		t.Fatal(err)
 	}

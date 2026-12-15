@@ -8,11 +8,12 @@ import (
 
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
+	"github.com/codermaybe/ethguard/internal/runtime"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
 // callTyped is the typed facade's aggregate entry. The corroboration
-// requirement rides the invocation (read.Aggregator.AggregateStrict), never the
+// requirement rides the invocation (runtime.ReadStrict), never the
 // context and never the request; Call stays the generic decision entry, and
 // the two never share a requirement carrier. Forwarded mode and the
 // pending-local route keep their documented exemptions.
@@ -22,16 +23,17 @@ func (e *execution) callTyped(method string, params ...any) (rpc.Decision, error
 
 // aggregateScalar decodes the resolved value through its generated scalar
 // model. Projection failures retain the aggregated decision and its facts.
-func aggregateScalar[T ~string](e *execution, method string, decode func(json.RawMessage) (T, error), params ...any) (*T, rpc.Decision, error) {
+func aggregateScalar[T ~string](e *execution, method string, decode func(json.RawMessage) (T, error), params ...any) (T, CallResult, error) {
 	decision, err := e.callTyped(method, params...)
+	result := CallResult{Decision: &decision}
 	if err != nil {
-		return nil, decision, err
+		return "", result, err
 	}
 	value, err := decode(decision.Value)
 	if err != nil {
-		return nil, decision, fmt.Errorf("%w: decode %s: %w", rpc.ErrMalformedResponse, method, err)
+		return "", result, fmt.Errorf("%w: decode %s: %w", rpc.ErrMalformedResponse, method, err)
 	}
-	return &value, decision, nil
+	return value, result, nil
 }
 
 // readQuantity handles the public quantity methods without input arguments.
@@ -206,9 +208,18 @@ func toBlockNumArg(number *big.Int) string {
 	}
 	return "0x" + number.Text(16)
 }
+
 func checkedBlockNumArg(number *big.Int) (string, error) {
+	// Each hex digit carries four bits. Reject impossible lengths without
+	// materializing the hex quantity or a large decimal diagnostic.
+	if number != nil && number.Sign() > 0 && number.BitLen() > 4*(runtime.MaxRequestBytes-len("0x")) {
+		return "", fmt.Errorf("ethguard: block number exceeds request size limit: %w", rpc.ErrMemoryBudget)
+	}
 	arg := toBlockNumArg(number)
 	if arg == "" {
+		if !number.IsInt64() {
+			return "", fmt.Errorf("ethguard: unsupported block number outside int64 range: %w", ErrInvalidRequest)
+		}
 		return "", fmt.Errorf("ethguard: unsupported block number %s: %w", number.String(), ErrInvalidRequest)
 	}
 	return arg, nil

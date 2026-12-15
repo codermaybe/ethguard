@@ -36,8 +36,8 @@ func (r *Runtime) Anchor(ctx context.Context, tag string) (rpc.ReferenceEvidence
 }
 
 func (r *Runtime) Normalize(method string, raw json.RawMessage) (string, error) {
-	plan, ok := r.plans[method]
-	if !ok {
+	plan, ok := r.aggregator.Plan(method)
+	if !ok || plan.Normalize == nil {
 		return "", fmt.Errorf("ethguard: %s has no comparison-key normalizer: %w", method, rpc.ErrInvalidRequest)
 	}
 	return plan.Normalize(raw)
@@ -50,18 +50,18 @@ func (r *Runtime) Read(ctx context.Context, req rpc.Request) (*rpc.Decision, err
 
 // Invalid arbitrary method text must not become an unbounded error or hash
 // scan before admission.
-func (r *Runtime) checkReadMethod(method string) error {
+func (r *Runtime) readPlan(method string) (adjudication.ReadPlan, error) {
 	const maxMethodDiagnosticBytes = 128
 	if len(method) > maxMethodDiagnosticBytes {
-		return fmt.Errorf("ethguard: method length %d is not a registered executable read: %w", len(method), rpc.ErrInvalidRequest)
+		return adjudication.ReadPlan{}, fmt.Errorf("ethguard: method length %d is not a registered executable read: %w", len(method), rpc.ErrInvalidRequest)
 	}
-	if _, planned := r.plans[method]; planned {
-		return nil
+	if plan, ok := r.aggregator.Plan(method); ok {
+		return plan, nil
 	}
 	if method == rpc.WriteMethodEthSendRawTransaction {
-		return fmt.Errorf("ethguard: %s is a write method; use SendRawTransaction: %w", method, rpc.ErrInvalidRequest)
+		return adjudication.ReadPlan{}, fmt.Errorf("ethguard: %s is a write method; use SendRawTransaction: %w", method, rpc.ErrInvalidRequest)
 	}
-	return fmt.Errorf("ethguard: %s is not a registered executable read: %w", method, rpc.ErrInvalidRequest)
+	return adjudication.ReadPlan{}, fmt.Errorf("ethguard: %s is not a registered executable read: %w", method, rpc.ErrInvalidRequest)
 }
 
 // ReadStrict runs a typed read through the method's corroboration gate.
@@ -74,10 +74,10 @@ func (r *Runtime) ReadStrict(ctx context.Context, req rpc.Request) (rpc.Decision
 }
 
 func (r *Runtime) executeRead(ctx context.Context, req rpc.Request, requireCorroboration bool) (*rpc.Decision, error) {
-	if err := r.checkReadMethod(req.Method); err != nil {
+	plan, err := r.readPlan(req.Method)
+	if err != nil {
 		return nil, err
 	}
-	plan := r.plans[req.Method]
 	lane := LaneLight
 	if plan.Workload == adjudication.WorkloadHeavy {
 		lane = LaneHeavy
@@ -89,12 +89,7 @@ func (r *Runtime) executeRead(ctx context.Context, req rpc.Request, requireCorro
 	}
 	defer release()
 	limits := defaultReceiveLimits(plan)
-	var decision rpc.Decision
-	if requireCorroboration {
-		decision, err = r.aggregator.AggregateStrict(ctx, req, limits)
-	} else {
-		decision, err = r.aggregator.Aggregate(ctx, req, limits)
-	}
+	decision, err := r.aggregator.ExecutePlan(ctx, req, plan, requireCorroboration, limits)
 	if err != nil {
 		decision.Value = nil
 	}
@@ -124,9 +119,8 @@ func (r *Runtime) Sources() []SourceSnapshot {
 	return snapshots
 }
 
-// SubscriptionSources exposes the fixed bounded-subscription membership while
-// retaining each *pool.Source as the dynamic value, including its same-source
-// CallContext and Call capabilities.
+// SubscriptionSources exposes the fixed membership with bounded notifications
+// and same-source calls for recovery and content proofs.
 func (r *Runtime) SubscriptionSources() ([]subscription.Source, error) {
 	sources, err := r.pool.SubscriptionSources()
 	if err != nil {

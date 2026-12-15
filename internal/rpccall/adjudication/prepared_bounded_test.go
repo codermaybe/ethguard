@@ -3,6 +3,7 @@ package adjudication
 import (
 	"encoding/json"
 	"errors"
+	"math/big"
 	"reflect"
 	"strconv"
 	"strings"
@@ -144,6 +145,28 @@ func TestBoundedFreezeOpaqueStateAndProducts(t *testing.T) {
 	}
 	if _, _, err := FreezeParamsBounded([]any{value, make(chan int)}, boundedRequestLimits()); !errors.Is(err, rpc.ErrInvalidRequest) {
 		t.Fatalf("opaque sibling admitted unsupported JSON: %v", err)
+	}
+}
+
+func TestBoundedFreezeRejectsOversizedNativeInputsBeforeCallbacks(t *testing.T) {
+	limits := boundedRequestLimits()
+	limits.MaxBytes = 512
+	data := ethapi.Data("0x" + strings.Repeat("00", 1024))
+	for _, tc := range []struct {
+		name  string
+		value any
+	}{
+		{"call", ethapi.CallMsg{Input: &data}},
+		{"block-number", new(big.Int).Lsh(big.NewInt(1), 4096)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			callback := boundedMarshaler{Raw: []byte("null"), Calls: &calls}
+			_, _, err := FreezeParamsBounded([]any{callback, tc.value}, limits)
+			if !errors.Is(err, rpc.ErrMemoryBudget) || calls != 0 {
+				t.Fatalf("expected preflight rejection, got %v calls=%d", err, calls)
+			}
+		})
 	}
 }
 

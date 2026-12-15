@@ -114,31 +114,6 @@ func accountEmission(callCtx, parent context.Context, e *Emission, deferred bool
 	accountAttempt(e.Src, err, e.RTT, Disposition(e.Response, callerErr, taskErr).HealthDelta)
 }
 
-// TipFreshnessScope tells the pool whether one request's scheduling may
-// depend on the fleet's sampled latest tips. The caller that owns request
-// semantics supplies it; the pool never parses method parameters to infer it.
-//
-// The zero value applies the latest-tip gate. Production callers — the
-// aggregator's business rounds and the runtime's reference rounds — set an
-// explicit scope.
-type TipFreshnessScope uint8
-
-const (
-	// TipFreshnessLatest applies the sampled-latest-tip gate. Use it for a
-	// request that reads the latest moving tag.
-	TipFreshnessLatest TipFreshnessScope = iota
-	// TipFreshnessExempt skips the tip gate. Use it for explicit heights and
-	// hashes, pending reads, methods with no block reference, and
-	// safe/finalized reads: latest block-number samples do not describe
-	// their freshness.
-	TipFreshnessExempt
-)
-
-// gatesLatestTip reports whether the scope consults the sampled latest tip.
-func (s TipFreshnessScope) gatesLatestTip() bool {
-	return s == TipFreshnessLatest
-}
-
 // CollectOptions configures one fan-out. Zero value is a sensible default.
 type CollectOptions struct {
 	// ResponseLimit is a local per-call ceiling; zero uses the transport default.
@@ -150,7 +125,7 @@ type CollectOptions struct {
 	// Zero preserves the legacy path, where only ResponseLimit may be set.
 	IdentityResponseLimit int64
 	// Read is a source-local, idempotent composite operation used by the
-	// read pipeline. Each dependent request still uses CallSource scheduling.
+	// read pipeline. Each dependent request still uses CallSourceWithLimits scheduling.
 	Read func(context.Context, *Source) (json.RawMessage, error)
 	// Sources fixes the exact source objects captured by an outer invocation.
 	// Closed members remain visible as failed emissions instead of being
@@ -158,17 +133,14 @@ type CollectOptions struct {
 	Sources []*Source
 	// SourceIDs fixes membership for a continuation of a previous collection.
 	// Nil selects current eligible sources. Explicit IDs retain pool order and
-	// bypass changing freshness/cooldown gates; identity and lifecycle checks
-	// still apply. Unknown or duplicate IDs are rejected.
+	// bypass cooldowns. Identity and lifecycle checks still apply. Unknown or
+	// duplicate IDs are rejected.
 	SourceIDs []string
 	// Timeout bounds the whole fan-out. Zero uses a conservative default.
 	Timeout time.Duration
 	// MaxConcurrent caps simultaneous in-flight per-source calls.
 	// Zero uses the number of eligible sources (unbounded symmetric fan-out).
 	MaxConcurrent int
-	// TipFreshness declares whether this request may be paused by the
-	// sampled-latest-tip gate. The zero value applies that gate.
-	TipFreshness TipFreshnessScope
 	// DeferHealth leaves final accounting to the caller after response
 	// validation. Every returned attempted emission must be finalized with
 	// FinalizeHealth, including on cancellation and early returns. The default
@@ -177,46 +149,26 @@ type CollectOptions struct {
 }
 
 // ErrSourceGated reports that a voting member's request was skipped by a
-// scheduling gate (cooldown circuit or freshness bound). The member still
+// scheduling gate (cooldown circuit or local pacing). The member still
 // occupies the invocation's voting basis (decision 0062): this error marks a
 // paused request, not a health observation — gated members receive no
 // failure accounting.
-//
-// The default fan-out bound lives in config (DefaultCollectTimeout): one
-// source for both the YAML and Go construction paths, so they cannot drift
-// (decision 0004). A zero CollectOptions.Timeout selects it.
 var ErrSourceGated = errors.New("pool: source gated; request paused, voting basis retained")
 
 // GateReason identifies the scheduling gate that paused a source.
 type GateReason string
 
-const (
-	// GateReasonCooldown is an open availability circuit.
-	GateReasonCooldown GateReason = "cooldown"
-	// GateReasonTipLag is a fresh sample trailing the fleet's tip reference.
-	GateReasonTipLag GateReason = "tip-lag"
-)
+// GateReasonCooldown is an open availability circuit.
+const GateReasonCooldown GateReason = "cooldown"
 
 // SourceGateError is the structured form of a scheduling pause. It unwraps to
-// ErrSourceGated, so existing errors.Is checks keep their meaning, while
-// diagnostics can inspect the reason and the freshness inputs that produced
-// it. A tip-lag diagnosis carries the source's sample, the floor, and the
-// sample's age; a cooldown diagnosis carries only the reason.
+// ErrSourceGated and exposes the reason for diagnostics.
 type SourceGateError struct {
-	Reason    GateReason
-	TipHeight uint64
-	Floor     uint64
-	SampleAge time.Duration
+	Reason GateReason
 }
 
 func (e *SourceGateError) Error() string {
-	switch e.Reason {
-	case GateReasonTipLag:
-		return fmt.Sprintf("%s: source tip %d trails floor %d (sample age %s)",
-			ErrSourceGated, e.TipHeight, e.Floor, e.SampleAge)
-	default:
-		return fmt.Sprintf("%s: source cooldown circuit is open", ErrSourceGated)
-	}
+	return fmt.Sprintf("%s: source cooldown circuit is open", ErrSourceGated)
 }
 
 func (e *SourceGateError) Unwrap() error { return ErrSourceGated }
@@ -259,6 +211,21 @@ func symmetricSemaphore(cap int, members int) chan struct{} {
 	return make(chan struct{}, cap)
 }
 
+// acquireFanoutSlot rechecks cancellation because select can take a free
+// slot even when Done is already closed. Only a successful caller owns it.
+func acquireFanoutSlot(ctx context.Context, sem chan struct{}) error {
+	select {
+	case sem <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-sem
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // Collect fans a single request out to all eligible sources symmetrically and
 // returns each source's raw response, unjudged.
 //
@@ -267,33 +234,12 @@ func symmetricSemaphore(cap int, members int) chan struct{} {
 // whose calls actually start report health automatically; expiration while
 // waiting for a local concurrency slot does not count against a source.
 //
-// Membership selection: an explicit opts.Sources list is requested
-// best-effort, without scheduling gates — no cooldown, freshness, or
-// pre-dispatch identity filtering (a known-invalid identity still fails fast
-// inside its own call). Gate-paused-but-in-basis semantics belong to
-// CollectVoting; Collect serves selection reads where every answer is useful
-// evidence and no voting denominator exists.
+// Explicit Sources or SourceIDs bypass cooldown and pre-dispatch identity
+// filtering. A known-invalid identity still fails fast inside its own call.
+// StreamMemberResponses retains paused members in the voting basis.
 //
 // The returned slice has one Emission per eligible source, in pool order.
 func (p *Pool) Collect(ctx context.Context, method string, params []any, opts CollectOptions) ([]Emission, error) {
-	return p.collect(ctx, method, params, opts, collectPlan{applyFreshness: true, tipFreshness: opts.TipFreshness})
-}
-
-// CollectVoting fans a single request out to the full voting membership and
-// returns one emission per member, in pool order. Membership is fixed at pool
-// construction, so every member of the pool is a member of this basis.
-//
-// Unlike Collect, scheduling gates pause requests rather than removing
-// members (decision 0062): a member whose cooldown circuit is open, whose tip
-// trails the freshness bound, or whose identity is known-invalid is not
-// requested, but keeps its place in the returned basis — corroboration is
-// adjudicated against every voting member, so failures and skips can never
-// shrink the denominator. Gated members carry ErrSourceGated (or
-// ErrChainIDMismatch) with Attempted=false and receive no health penalty.
-//
-// A member that fails its lazily-verified chain identity during this
-// collection fails as one member; the invocation continues without it.
-func (p *Pool) CollectVoting(ctx context.Context, method string, params []any, opts CollectOptions) ([]Emission, error) {
 	callCtx, cancel := boundedFanout(ctx, opts.Timeout)
 	defer cancel()
 	if p.isClosed() {
@@ -302,90 +248,22 @@ func (p *Pool) CollectVoting(ctx context.Context, method string, params []any, o
 	if err := p.preflightRead(callCtx, opts); err != nil {
 		return nil, err
 	}
-	var members []*Source
-	if opts.Sources != nil {
-		members = append([]*Source(nil), opts.Sources...)
-	} else if opts.SourceIDs != nil {
-		return nil, fmt.Errorf("pool: CollectVoting fixes its own membership; SourceIDs does not apply")
-	} else {
-		var err error
-		members, err = p.snapshotSources(true)
-		if err != nil {
-			return nil, err
-		}
+
+	sources, err := p.sourcesForCollect(opts)
+	if err != nil {
+		return nil, err
 	}
-	if len(members) == 0 {
+	if len(sources) == 0 {
 		return nil, ErrNoEligibleSource
 	}
-
-	// Gates are decided before dispatch so paused members never consume a
-	// concurrency slot. Each pause is recorded directly into the slot that
-	// carries it, so the dispatch loop below skips exactly the slots that
-	// already hold their member's outcome; there is no separate gate map to
-	// allocate and consult once per member. The freshness reference is
-	// computed over the whole basis, as in the eligible path, and only when
-	// the request's declared scope depends on the sampled latest tip.
-	now := time.Now()
-	reference := tipReference{}
-	if opts.TipFreshness.gatesLatestTip() {
-		reference = p.tipReference(members, now)
-	}
-	var (
-		emissions   = make([]Emission, len(members))
-		attemptable int
-	)
-	for i, src := range members {
-		if gate := votingGate(src, reference, now); gate != nil {
-			emissions[i] = Emission{Src: src, Response: rpc.Response{Exchange: rpc.Exchange{Cause: gate}}}
-			continue
-		}
-		attemptable++
-	}
-	if attemptable == 0 {
-		// Preserve the captured basis even when no request can start.
-		return emissions, ErrNoEligibleSource
-	}
-
-	sem := symmetricSemaphore(opts.MaxConcurrent, len(members))
-
+	sem := symmetricSemaphore(opts.MaxConcurrent, len(sources))
+	emissions := make([]Emission, len(sources))
 	var wg sync.WaitGroup
-	for i, src := range members {
-		if emissions[i].Src != nil {
-			continue // this slot already records its member's pause
-		}
-		dispatchOne(callCtx, ctx, sem, i, src, method, params, emissions, &wg, opts.DeferHealth, opts.ResponseLimit, opts.IdentityResponseLimit)
+	for index, src := range sources {
+		dispatchOne(callCtx, ctx, sem, index, src, method, params, emissions, &wg, opts.DeferHealth, opts.ResponseLimit, opts.IdentityResponseLimit)
 	}
 	wg.Wait()
-	// Usable answers ride alongside a fan-out timeout: the caller adjudicates
-	// over the emissions and records the timeout as a fault rather than
-	// discarding answered sources. The deadline still outranks them — this
-	// callCtx-first order is the deliberate mirror of collect's.
-	return emissions, fanoutVerdict(emissions, callCtx, false)
-}
-
-// votingGate reports why a member's request is currently paused, or nil when
-// it should be dispatched. Closed members are not gated: attempting them
-// fails fast with ErrClosed and no penalty, keeping a closed pool visible in
-// each captured basis instead of silently shrinking it.
-func votingGate(src *Source, reference tipReference, now time.Time) error {
-	if src.isIdentityInvalid() {
-		return ErrChainIDMismatch
-	}
-	if !src.requestable(now) {
-		return &SourceGateError{Reason: GateReasonCooldown}
-	}
-	if reference.floor > 0 {
-		tip, observedAt, ok := src.freshTip(now, reference.maxAge)
-		if ok && tip < reference.floor {
-			return &SourceGateError{
-				Reason:    GateReasonTipLag,
-				TipHeight: tip,
-				Floor:     reference.floor,
-				SampleAge: now.Sub(observedAt),
-			}
-		}
-	}
-	return nil
+	return emissions, fanoutVerdict(emissions, callCtx)
 }
 
 // dispatchOne attempts one member's call under the shared semaphore and
@@ -403,93 +281,22 @@ func dispatchOne(callCtx, parent context.Context, sem chan struct{}, i int, src 
 }
 
 func requestEmission(callCtx, parent context.Context, sem chan struct{}, src *Source, method string, params []any, deferHealth bool, responseLimit, identityResponseLimit int64) Emission {
-	var response rpc.Response
-	var err error
-	var rtt time.Duration
-	attempted := false
-	select {
-	case sem <- struct{}{}:
-		defer func() { <-sem }()
-		if err = callCtx.Err(); err == nil {
-			var release func()
-			release, err = src.acquireRequest(callCtx)
-			err = gateDeadline(parent, err)
-			if err == nil {
-				attempted = true
-				defer release()
-				response, rtt = collectOne(callCtx, src, method, params, responseLimit, identityResponseLimit)
-			}
-		}
-	case <-callCtx.Done():
-		err = callCtx.Err()
+	emission := Emission{Src: src}
+	if err := acquireFanoutSlot(callCtx, sem); err != nil {
+		emission.Response.Exchange.Cause = err
+		return emission
 	}
-	if !attempted {
-		response.Exchange.Cause = err
+	defer func() { <-sem }()
+	release, err := src.acquireRequest(callCtx)
+	if err != nil {
+		emission.Response.Exchange.Cause = gateDeadline(parent, err)
+		return emission
 	}
-	emission := Emission{Src: src, Response: response, RTT: rtt, Attempted: attempted}
+	defer release()
+	emission.Attempted = true
+	emission.Response, emission.RTT = collectOne(callCtx, src, method, params, responseLimit, identityResponseLimit)
 	accountEmission(callCtx, parent, &emission, deferHealth)
 	return emission
-}
-
-// collectPlan selects which eligibility rules one collection applies. User
-// traffic uses the zero-plus-freshness plan; tip probes relax gates so they
-// can observe and recover the fleet.
-type collectPlan struct {
-	// applyFreshness excludes sources trailing the fleet's tip reference.
-	applyFreshness bool
-	// tipFreshness is the request-level scope supplied with the collection.
-	// It is consulted only when applyFreshness is true.
-	tipFreshness TipFreshnessScope
-	// warmOnly skips sources without an established connection instead of
-	// dialing them, keeping first contact caller-driven. It also bypasses
-	// per-source cooldown circuits: a probe verifies recovery proactively.
-	warmOnly bool
-}
-
-// collect is Collect with a switch for the eligibility rules; tip probes use
-// a relaxed plan so a stale or cooling fleet can still be observed.
-func (p *Pool) collect(ctx context.Context, method string, params []any, opts CollectOptions, plan collectPlan) ([]Emission, error) {
-	callCtx, cancel := boundedFanout(ctx, opts.Timeout)
-	defer cancel()
-	if p.isClosed() {
-		return nil, ErrClosed
-	}
-	if err := p.preflightRead(callCtx, opts); err != nil {
-		return nil, err
-	}
-
-	var sources []*Source
-	var err error
-	if opts.Sources != nil {
-		sources = append([]*Source(nil), opts.Sources...)
-	} else if opts.SourceIDs != nil {
-		sources, err = p.sourcesByIDs(opts.SourceIDs)
-	} else {
-		sources, err = p.sourcesForCollect(plan)
-	}
-	if err != nil {
-		return nil, err
-	}
-	if len(sources) == 0 {
-		return nil, ErrNoEligibleSource
-	}
-	sem := symmetricSemaphore(opts.MaxConcurrent, len(sources))
-
-	var (
-		emissions = make([]Emission, len(sources))
-		wg        sync.WaitGroup
-	)
-
-	for i, src := range sources {
-		dispatchOne(callCtx, ctx, sem, i, src, method, params, emissions, &wg, opts.DeferHealth, opts.ResponseLimit, opts.IdentityResponseLimit)
-	}
-	wg.Wait()
-
-	// Priority as Broadcast's: a usable answer outranks the fan-out deadline,
-	// which outranks the identity sentinel, which outranks fleet silence.
-	// CollectVoting keeps its own callCtx-first contract: its caller
-	// adjudicates usable emissions alongside the timeout fault.
-	return emissions, fanoutVerdict(emissions, callCtx, true)
 }
 
 // Forward sends a request to one eligible source at a time, in deterministic
@@ -509,15 +316,7 @@ func (p *Pool) Forward(ctx context.Context, method string, params []any, opts Co
 		return nil, err
 	}
 
-	var sources []*Source
-	var err error
-	if opts.Sources != nil {
-		sources = append([]*Source(nil), opts.Sources...)
-	} else if opts.SourceIDs != nil {
-		sources, err = p.sourcesByIDs(opts.SourceIDs)
-	} else {
-		sources, err = p.sourcesForCollect(collectPlan{applyFreshness: true, tipFreshness: opts.TipFreshness})
-	}
+	sources, err := p.sourcesForCollect(opts)
 	if err != nil {
 		return nil, err
 	}
@@ -561,23 +360,15 @@ func (p *Pool) Forward(ctx context.Context, method string, params []any, opts Co
 			return emissions, callErr
 		}
 	}
+	// The final attempt has no next iteration to observe cancellation.
+	if err := callCtx.Err(); err != nil {
+		return emissions, err
+	}
 	return emissions, ErrAllSourcesDown
 }
 
-// CallSource performs one dependent request against the captured source. It
-// is used by admission policies for same-source content (such as uncle
-// headers) and deliberately does not alter the voting membership.
-func (p *Pool) CallSource(ctx context.Context, src *Source, method string, params []any) (json.RawMessage, error) {
-	return p.CallSourceBounded(ctx, src, method, params, 0)
-}
-
-// CallSourceBounded applies the parent's pre-reserved dependency ceiling.
-func (p *Pool) CallSourceBounded(ctx context.Context, src *Source, method string, params []any, responseLimit int64) (json.RawMessage, error) {
-	return p.CallSourceWithLimits(ctx, src, method, params, responseLimit, 0)
-}
-
-// CallSourceWithLimits applies both complete-envelope ceilings to a parent's
-// same-source dependency. The parent owns its reservation and total deadline.
+// CallSourceWithLimits applies the parent call's response and identity ceilings
+// to a dependent request on the same captured source.
 func (p *Pool) CallSourceWithLimits(ctx context.Context, src *Source, method string, params []any, responseLimit, identityResponseLimit int64) (json.RawMessage, error) {
 	if responseLimit != 0 || identityResponseLimit != 0 {
 		if err := ctx.Err(); err != nil {
@@ -626,31 +417,16 @@ func shouldRecordFailure(parent context.Context, err error) bool {
 	return err != nil && Disposition(rpc.Response{Exchange: rpc.Exchange{Cause: err}}, parent.Err(), nil).HealthDelta < 0
 }
 
-// fanoutVerdict reduces one completed fan-out's emissions to the call's
-// verdict. The four tiers are shared by Collect, CollectVoting and
-// Broadcast, so the verdict cannot depend on member order. usableFirst
-// orders the top two tiers: Collect and Broadcast accept a usable answer
-// that landed before the fan-out deadline, while CollectVoting keeps its
-// callCtx-first contract — its caller adjudicates usable emissions
-// alongside the timeout fault. The identity sentinel outranks fleet
-// silence in both orders.
-func fanoutVerdict(emissions []Emission, callCtx context.Context, usableFirst bool) error {
-	hasUsable := func() bool {
-		for _, emission := range emissions {
-			if emission.Response.CandidateErr(true) == nil {
-				return true
-			}
+// A usable answer takes precedence over the fan-out deadline in both
+// Collect and Broadcast. Classify failures independently of arrival order.
+func fanoutVerdict(emissions []Emission, callCtx context.Context) error {
+	for _, emission := range emissions {
+		if emission.Response.CandidateErr(true) == nil {
+			return nil
 		}
-		return false
-	}
-	if usableFirst && hasUsable() {
-		return nil
 	}
 	if err := callCtx.Err(); err != nil {
 		return err
-	}
-	if !usableFirst && hasUsable() {
-		return nil
 	}
 	for _, emission := range emissions {
 		if errors.Is(emission.Response.Err(), ErrChainIDMismatch) {

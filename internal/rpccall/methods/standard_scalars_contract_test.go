@@ -11,6 +11,21 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
+// registeredResult exercises processing and resolution together under the
+// comparison and delivery rules installed for this method.
+func registeredResult(t testing.TB, method string) func(json.RawMessage) (json.RawMessage, error) {
+	t.Helper()
+	plan, err := PlanFor(method)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := rpc.Request{Method: method}
+	return func(raw json.RawMessage) (json.RawMessage, error) {
+		result, err := processEngineRawForTest(t.Context(), plan.Engine, req, raw, nil)
+		return result.Value(), err
+	}
+}
+
 func TestStandardQuantitiesValidateOriginalSpelling(t *testing.T) {
 	methods := map[string]bool{MethodChainID: true, MethodBlockNumber: true, MethodGetBalance: true, MethodGetTransactionCount: true, MethodEstimateGas: true, MethodGasPrice: true, MethodMaxPriorityFeePerGas: true, MethodBlobBaseFee: true, MethodPeerCount: true}
 	for _, spec := range Specs() {
@@ -18,14 +33,22 @@ func TestStandardQuantitiesValidateOriginalSpelling(t *testing.T) {
 			continue
 		}
 		t.Run(spec.Method, func(t *testing.T) {
+			encode := registeredResult(t, spec.Method)
 			for _, raw := range []string{`"0x0"`, `"0xabc"`, `"\u0030xabc"`} {
 				input := json.RawMessage(raw)
 				before := bytes.Clone(input)
-				got, err := standardQuantityEncoding(spec.Method)(input)
+				got, err := encode(input)
 				if err != nil {
 					t.Fatal(raw, err)
 				}
-				again, err := standardQuantityEncoding(spec.Method)(got)
+				want, key := `"0xabc"`, "2748"
+				if raw == `"0x0"` {
+					want, key = raw, "0"
+				}
+				if diagnostic, err := spec.Normalize(input); err != nil || diagnostic != key || string(got) != want {
+					t.Fatalf("raw=%s normalized=%s delivered=%s err=%v", raw, diagnostic, got, err)
+				}
+				again, err := encode(got)
 				if err != nil || !bytes.Equal(got, again) {
 					t.Fatal("unstable canonical scalar", err)
 				}
@@ -34,7 +57,7 @@ func TestStandardQuantitiesValidateOriginalSpelling(t *testing.T) {
 				}
 			}
 			for _, raw := range []string{`"0X1"`, `"0xA"`, `"0x00"`, `"0x01"`, `"10"`, `10`, `null`} {
-				if _, err := standardQuantityEncoding(spec.Method)(json.RawMessage(raw)); err == nil {
+				if _, err := encode(json.RawMessage(raw)); err == nil {
 					t.Fatalf("nonofficial quantity accepted: %s", raw)
 				}
 			}
@@ -42,7 +65,7 @@ func TestStandardQuantitiesValidateOriginalSpelling(t *testing.T) {
 	}
 }
 func TestStandardDataKeepsLeadingZeroesAndRejectsRepairs(t *testing.T) {
-	encode := standardDataEncoding(MethodCall, 0)
+	encode := registeredResult(t, MethodCall)
 	for _, raw := range []string{`"0x"`, `"0x0001"`, `"\u0030x00ab"`} {
 		got, err := encode(json.RawMessage(raw))
 		if err != nil {
@@ -101,7 +124,7 @@ func TestCheckedMethodsRetainMalformedResponseClass(t *testing.T) {
 		})
 	}
 }
-func BenchmarkStandardScalarEncoding(b *testing.B) {
+func BenchmarkStandardScalarReadEngine(b *testing.B) {
 	for _, fixture := range []struct {
 		name, method, raw string
 	}{
@@ -118,18 +141,7 @@ func BenchmarkStandardScalarEncoding(b *testing.B) {
 		{"storage", MethodGetStorageAt, `"0x` + strings.Repeat("ab", 32) + `"`},
 	} {
 		b.Run(fixture.name, func(b *testing.B) {
-			var encode func(json.RawMessage) (json.RawMessage, error)
-			switch fixture.method {
-			case MethodBlockNumber, MethodPeerCount:
-				encode = standardQuantityEncoding(fixture.method)
-			case MethodGetBlockTransactionCountByHash:
-				encode = standardNullableQuantityEncoding(fixture.method, true)
-			case MethodGetCode:
-				encode = standardDataEncoding(fixture.method, 0)
-			case MethodGetStorageAt:
-				encode = standardDataEncoding(fixture.method, 32)
-			}
-
+			encode := registeredResult(b, fixture.method)
 			raw := json.RawMessage(fixture.raw)
 			if _, err := encode(raw); err != nil {
 				b.Fatal(err)

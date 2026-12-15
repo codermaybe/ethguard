@@ -35,8 +35,8 @@ func TestCorroboratedRejectsSingleSource(t *testing.T) {
 }
 
 func TestCorroboratedQuorumFailureIsConflict(t *testing.T) {
-	p := NewStrictEngine(rpc.CanonicalJSON, WithQuorum(2))
-	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
+	p := NewStrictEngine(rpc.CanonicalJSON)
+	decision, err := ResolveObservations(context.Background(), p, &Corroboration{Floor: 2}, false, rpc.Request{}, []rpc.Observation{
 		obs(`1`), obs(`1`), obs(`2`), obs(`3`), obs(`4`),
 	})
 	if !errors.Is(err, rpc.ErrConflict) {
@@ -64,7 +64,7 @@ func TestCorroboratedMedianAgreementStaysSelected(t *testing.T) {
 }
 
 func TestCorroboratedLocalAnswersStaySelected(t *testing.T) {
-	p := NewLocalEngine(rpc.CanonicalJSON)
+	p := localTestEngine(rpc.CanonicalJSON)
 	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{obs(`"up"`), obs(`"up"`), obs(`"up"`)})
 	if err != nil {
 		t.Fatal(err)

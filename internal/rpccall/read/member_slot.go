@@ -104,14 +104,12 @@ func (state *invocationState) recordVerdicts(verdicts []adjudication.SourceVerdi
 	}
 }
 
-func (state *invocationState) verdicts() []adjudication.SourceVerdict {
-	verdicts := make([]adjudication.SourceVerdict, 0, len(state.slots))
-	for _, slot := range state.slots {
-		if slot.judged {
-			verdicts = append(verdicts, adjudication.SourceVerdict{Source: slot.Src.Ref(), Method: slot.sourceFacts().Answer.Interpretation, Kind: slot.relation})
-		}
+func verdictIndexByID(verdicts []adjudication.SourceVerdict) map[string]adjudication.SourceVerdict {
+	index := make(map[string]adjudication.SourceVerdict, len(verdicts))
+	for _, verdict := range verdicts {
+		index[verdict.Source.ID] = verdict
 	}
-	return verdicts
+	return index
 }
 
 // decodePermit tracks a single Heavy-tier decode gate lease across
@@ -311,18 +309,11 @@ func (u *dependencyUsage) claim(maximum uint64) error {
 }
 
 func (state *invocationState) initializeMemberSlots(members []*pool.Source) {
-	previous := state.slots
-	if len(state.slots) != len(members) {
-		state.slots = make([]memberSlot, len(members))
-	}
+	state.slots = make([]memberSlot, len(members))
 	for i, src := range members {
-		var usage *dependencyUsage
-		if i < len(previous) && previous[i].Src == src {
-			usage = previous[i].dependencyUsage
+		state.slots[i].Src = src
+		if state.limits.Request != (adjudication.RequestLimits{}) {
+			state.slots[i].dependencyUsage = &dependencyUsage{}
 		}
-		if usage == nil && state.limits.Request != (adjudication.RequestLimits{}) {
-			usage = &dependencyUsage{}
-		}
-		state.slots[i] = memberSlot{Emission: pool.Emission{Src: src}, dependencyUsage: usage}
 	}
 }

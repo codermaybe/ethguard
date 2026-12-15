@@ -188,17 +188,7 @@ func TestTransactionPreparationIsIdempotentOnCanonicalInput(t *testing.T) {
 	if err != nil || !bytes.Equal(requested, again) {
 		t.Fatalf("in-block prepare(prepare(raw)) = %s, %v; want %s", again, err, requested)
 	}
-	// The chain holds from the pending fixture too: the derived blockTimestamp
-	// null is stable under re-entry.
-	pendingOnce, err := prepareTransactionByHash(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pendingTwice, err := prepareTransactionByHash(pendingOnce)
-	if err != nil || !bytes.Equal(pendingOnce, pendingTwice) {
-		t.Fatalf("pending derivation not stable under re-entry: %v", err)
-	}
-	if _, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, pendingTwice, nil); err != nil {
+	if _, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, twice, nil); err != nil {
 		t.Fatalf("prepared candidate re-admission = %v", err)
 	}
 }

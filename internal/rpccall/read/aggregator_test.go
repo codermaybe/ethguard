@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
-	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -113,44 +113,33 @@ type fakeRPCError struct {
 func (e fakeRPCError) Error() string  { return e.msg }
 func (e fakeRPCError) ErrorCode() int { return e.code }
 
-// eventPolicy mirrors the real answer-classifier shape: delivered values are
-// accepted except a "junk" spelling (malformed-but-delivered), and among
-// protocol error bodies only revert-class envelopes count as observations —
-// anything else the policy rejects.
-func eventPolicy(opts ...adjudicationfixture.StrictOption) adjudication.ReadEngine {
-	return adjudicationfixture.Strict(func(v json.RawMessage) (string, error) {
-		var s string
-		if json.Unmarshal(v, &s) == nil {
-			if s == "junk" {
-				return "", fmt.Errorf("not an observation")
-			}
-			return s, nil
-		}
-		var envelope struct {
-			Code    int    `json:"code"`
-			Message string `json:"message"`
-		}
-		if json.Unmarshal(v, &envelope) == nil && envelope.Code == -32000 {
-			return "reverted", nil
-		}
-		return "", fmt.Errorf("not an observation")
-	}, opts...)
-}
-
 func TestEventMarksOnlyUnusableAttemptsFailed(t *testing.T) {
-	policy := eventPolicy(adjudicationfixture.WithRPCErrorBodies())
+	plan, err := methods.PlanFor(methods.MethodCall)
+	if err != nil {
+		t.Fatal(err)
+	}
 	rec := &captureRecorder{}
 
 	sources := namedSources(t, "a", "b", "c", "d", "e", "f")
 	emissions := []pool.Emission{
-		{Src: sources[0], Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"1"`)}}},    // valid answer
+		{Src: sources[0], Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x01"`)}}}, // valid answer
 		{Src: sources[1], Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"junk"`)}}}, // delivered but malformed
 		{Src: sources[2], Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: context.DeadlineExceeded}}},                                                 // transport/timeout fault
-		{Src: sources[3], Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.ProtocolAnswer(fakeRPCError{-32000, "execution reverted"})}},        // opt-in: an observation
-		{Src: sources[4], Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.ProtocolAnswer(fakeRPCError{-32603, "panic"})}},                     // opt-in: still rejected by the normalizer
+		{Src: sources[3], Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.ProtocolAnswer(fakeRPCError{-32000, "execution reverted"})}},        // valid revert observation
+		{Src: sources[4], Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.ProtocolAnswer(fakeRPCError{-32603, "panic"})}},                     // rejected provider error
 		{Src: sources[5]}, // never acquired a slot: absent from attempts
 	}
-	RecordRound(rec, time.Now(), "m", rpc.Decision{Status: rpc.Corroborated}, nil, emissions, resolvedEventVerdicts(t, policy, emissions))
+	verdicts := resolvedEventVerdicts(t, plan.Engine, emissions)
+	revertAdmitted := false
+	for _, verdict := range verdicts {
+		if verdict.Source.ID == sources[3].ID() {
+			revertAdmitted = verdict.Kind == rpc.VerdictSupported || verdict.Kind == rpc.VerdictDissented
+		}
+	}
+	if !revertAdmitted {
+		t.Fatalf("revert did not participate in adjudication: %+v", verdicts)
+	}
+	RecordRound(rec, time.Now(), "m", rpc.Decision{Status: rpc.Corroborated}, nil, emissions, verdicts)
 
 	if len(rec.events) != 1 {
 		t.Fatalf("expected exactly one event, got %d", len(rec.events))
@@ -168,9 +157,7 @@ func TestEventMarksOnlyUnusableAttemptsFailed(t *testing.T) {
 }
 
 func TestEventMethodDomainExclusionDoesNotBlameSource(t *testing.T) {
-	// Without WithRPCErrorBodies the protocol error is not part of the value
-	// domain, so the attempt provided no usable answer.
-	policy := eventPolicy()
+	policy := quantityPlan().Engine
 	rec := &captureRecorder{}
 
 	sources := namedSources(t, "a")
@@ -231,7 +218,7 @@ func TestStructuredSourceFaultsIncludeGatedMember(t *testing.T) {
 		Src:       source,
 		Attempted: false, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: pool.ErrSourceGated}},
 	}}
-	faults := RoundOutcome(emissions).Decision.SourceFaults
+	faults := adjudication.UnassessedOutcome(roundObservations(emissions)).Decision.SourceFaults
 	if len(faults) != 1 {
 		t.Fatalf("faults=%d, want 1", len(faults))
 	}
@@ -243,12 +230,17 @@ func TestStructuredSourceFaultsIncludeGatedMember(t *testing.T) {
 	}
 }
 
-func resolvedEventVerdicts(t *testing.T, policy adjudication.ReadEngine, emissions []pool.Emission) []adjudication.SourceVerdict {
-	t.Helper()
+func roundObservations(emissions []pool.Emission) []rpc.Observation {
 	obs := make([]rpc.Observation, len(emissions))
 	for i, emission := range emissions {
 		obs[i] = ObservationFromEmission(emission)
 	}
+	return obs
+}
+
+func resolvedEventVerdicts(t *testing.T, policy adjudication.ReadEngine, emissions []pool.Emission) []adjudication.SourceVerdict {
+	t.Helper()
+	obs := roundObservations(emissions)
 	outcome, _ := adjudication.ResolveObservations(context.Background(), policy, nil, false, rpc.Request{}, obs)
 	return outcome.Verdicts
 }
@@ -265,7 +257,7 @@ func TestEventSeparatesDecisionCompletionFromCallerCancellation(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			emissions := []pool.Emission{{Src: source, Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: tc.cause}}}}
-			outcome := RoundOutcome(emissions)
+			outcome := adjudication.UnassessedOutcome(roundObservations(emissions))
 			rec := &captureRecorder{}
 			RecordRound(rec, time.Now(), "m", outcome.Decision, nil, emissions, outcome.Verdicts)
 			if len(rec.events) != 1 || len(rec.events[0].Attempts) != 1 {

@@ -144,29 +144,22 @@ func TestDecodeAccessListResultHexGas(t *testing.T) {
 	}
 }
 
-func TestDecodeSyncProgressShapes(t *testing.T) {
-	if progress, err := DecodeSyncProgress(json.RawMessage(`false`)); err != nil || progress != nil {
+func TestDecodeSyncProgressAdmittedShapes(t *testing.T) {
+	if progress, err := DecodeSyncProgressAdmitted(json.RawMessage(`false`)); err != nil || progress != nil {
 		t.Fatalf("false = %+v, %v", progress, err)
 	}
-	for _, raw := range []string{"true", "null", "[]", "1"} {
-		if _, err := DecodeSyncProgress(json.RawMessage(raw)); !errors.Is(err, rpc.ErrMalformedResponse) {
+	for _, raw := range []string{"true", "null", "[]", "1", `{"pulledStates":"0x40"}`} {
+		if _, err := DecodeSyncProgressAdmitted(json.RawMessage(raw)); !errors.Is(err, rpc.ErrMalformedResponse) {
 			t.Fatalf("%s accepted: %v", raw, err)
 		}
 	}
-	raw := json.RawMessage(`{"startingBlock":"0x1","currentBlock":"0x2","highestBlock":"0x3","pulledStates":"0x40","trienodeIndexRemaining":"0x100000017"}`)
-	progress, err := DecodeSyncProgress(raw)
+	raw := json.RawMessage(`{"startingBlock":"0x1","currentBlock":"0x2","highestBlock":"0x3"}`)
+	progress, err := DecodeSyncProgressAdmitted(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if progress.StartingBlock == nil || *progress.StartingBlock != "0x1" || progress.CurrentBlock == nil || *progress.CurrentBlock != "0x2" || progress.HighestBlock == nil || *progress.HighestBlock != "0x3" {
 		t.Fatalf("official core = %+v", progress)
-	}
-	out, err := json.Marshal(progress)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(out), "pulledStates") || strings.Contains(string(out), "trienodeIndexRemaining") {
-		t.Fatalf("provider counters mixed into official core: %s", out)
 	}
 }
 
@@ -179,5 +172,15 @@ func TestFacadeDecodersKeepGeneratedTypeIdentity(t *testing.T) {
 	var _ *ethapi.AccessListResult = result
 	if result.AccessList != nil || result.GasUsed != nil || result.Error != nil {
 		t.Fatalf("missing fields lost absence: %+v", result)
+	}
+}
+
+func BenchmarkDecodeSyncProgressAdmitted(b *testing.B) {
+	raw := json.RawMessage(`{"currentBlock":"0xab","highestBlock":"0xcd","startingBlock":"0x1"}`)
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := DecodeSyncProgressAdmitted(raw); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

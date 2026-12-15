@@ -39,7 +39,7 @@ func processPlanRawForTest(ctx context.Context, plan adjudication.ReadPlan, req 
 	if slot.Value == nil {
 		return adjudication.CanonicalResult{}, slot.Source.Answer.Interpretation.Cause
 	}
-	outcome, err := plan.Engine.Resolve(&adjudication.Corroboration{Floor: 1}, false, []adjudication.SlotObservation{slot})
+	outcome, err := adjudication.Resolve(plan.Engine, &adjudication.Corroboration{Floor: 1}, false, []adjudication.SlotObservation{slot})
 	if err != nil {
 		return adjudication.CanonicalResult{}, err
 	}

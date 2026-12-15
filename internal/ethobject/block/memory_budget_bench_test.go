@@ -258,7 +258,7 @@ func BenchmarkMemoryBudgetStrictCanonical(b *testing.B) {
 				b.ResetTimer()
 				for range b.N {
 					var err error
-					result, err = resolver.Resolve(&policy, false, cobs)
+					result, err = adjudication.Resolve(resolver, &policy, false, cobs)
 					if distinct {
 						if !errors.Is(err, rpc.ErrConflict) || result.Decision.Status != rpc.Unknown || len(result.Decision.Support) != 1 {
 							b.Fatalf("distinct outcome: status=%v support=%d err=%v", result.Decision.Status, len(result.Decision.Support), err)

@@ -145,12 +145,6 @@ func (h *HeadTracker) ArrivalSample(n AnchorNode) (time.Duration, int) {
 	return last.Sub(first), count
 }
 func (h *HeadTracker) RetainedNodes() int { return len(h.graph) }
-func (h *HeadTracker) ActiveRequests() int {
-	if h.request != nil {
-		return 1
-	}
-	return 0
-}
 func (h *HeadTracker) epoch(s SourceEpoch) (*sourceTip, error) {
 	if h.closed {
 		return nil, ErrClosed

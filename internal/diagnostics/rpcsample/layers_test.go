@@ -726,7 +726,7 @@ func TestReplaySourceEvidenceDetectsTampering(t *testing.T) {
 			Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x2"`),
 				Interpretation: rpc.Interpretation{State: rpc.InterpretationRejected, Cause: rpc.ErrMalformedResponse}}}},
 	}
-	outcome, err := adjudication.ResolveObservations(context.Background(), adjudicationfixture.Strict(rpc.CanonicalJSON), nil, false, rpc.Request{}, obs)
+	outcome, err := adjudication.ResolveObservations(context.Background(), adjudicationfixture.Strict(rpc.EncodeCanonicalJSON), nil, false, rpc.Request{}, obs)
 	if err != nil || len(outcome.Decision.SourceFaults) != 2 {
 		t.Fatalf("outcome=%+v err=%v", outcome, err)
 	}

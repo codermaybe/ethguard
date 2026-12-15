@@ -130,7 +130,7 @@ func TestClosedPoolKeepsConfiguredMembersAddressable(t *testing.T) {
 	if !src.isClosed() {
 		t.Fatal("expected Close to close the configured member")
 	}
-	if _, err := p.CollectVoting(context.Background(), "eth_blockNumber", nil, CollectOptions{}); !errors.Is(err, ErrClosed) {
-		t.Fatalf("CollectVoting after Close = %v, want ErrClosed", err)
+	if _, err := p.drainReadStream(context.Background(), "eth_blockNumber", nil, CollectOptions{}); !errors.Is(err, ErrClosed) {
+		t.Fatalf("StreamMemberResponses after Close = %v, want ErrClosed", err)
 	}
 }

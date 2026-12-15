@@ -317,7 +317,7 @@ func (f fleetState) buildSteps(chainID uint64) []step {
 			result, err := f.client.Call(ctx, methods.MethodSyncing)
 			var progress *ethapi.SyncProgress
 			if err == nil {
-				progress, err = values.DecodeSyncProgress(result.Decision.Value)
+				progress, err = values.DecodeSyncProgressAdmitted(result.Decision.Value)
 			}
 			return classify(result.Decision, err, syncingDetail(progress))
 		}},

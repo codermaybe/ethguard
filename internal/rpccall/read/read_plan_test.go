@@ -284,7 +284,6 @@ func TestPlannedPendingRejectFailsBeforeEstablishment(t *testing.T) {
 	// The probe switches to a method-owned rejection only by declaration;
 	// without a validate hook the pipeline owns the rejection.
 	plan.Pending.Mode = methods.PendingRefuse
-	plan.PendingReject = adjudication.PendingRejectAt(plan.Pending.Pos, plan.Method)
 	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}))
 	decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "pending"}}, TestReceiveLimits())
 	if aggErr == nil || decision.Status != rpc.Unknown {

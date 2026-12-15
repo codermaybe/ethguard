@@ -63,10 +63,10 @@ func TestReviewDecoratedMethods(t *testing.T) {
 }
 
 func TestReviewDuplicateObservationCannotCorroborate(t *testing.T) {
-	p := adjudicationfixture.Strict(rpc.CanonicalJSON, adjudicationfixture.WithQuorum(2))
+	p := adjudicationfixture.Strict(rpc.EncodeCanonicalJSON)
 	source := rpc.SourceRef{ID: "same", Name: "same", URL: "https://same.example"}
 	obs := rpc.Observation{Attempted: true, Source: source, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x1"`)}}}
-	d, err := adjudication.ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{obs, obs})
+	d, err := adjudication.ResolveObservations(context.Background(), p, &adjudication.Corroboration{Floor: 2}, false, rpc.Request{}, []rpc.Observation{obs, obs})
 	if err == nil && d.Decision.Status == rpc.Corroborated {
 		t.Fatalf("one source counted twice: %+v", d)
 	}

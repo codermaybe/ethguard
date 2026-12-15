@@ -21,10 +21,9 @@ import (
 // policy, the reference establishment resolver, the method catalog, and the
 // aggregate execution pipeline. Concrete transport knowledge is deliberately
 // owned here, so no other package links a concrete transport.
-// Observation adapters attach ordinary transport lifetimes to the same ledger.
 
 // Composition is the business configuration one client runtime is composed
-// from: the source fleet with its per-source transport, the freshness sampler,
+// from: the source fleet with its per-source transport,
 // the observability sink, and the establishment strategy.
 type Composition struct {
 	// ChainID optionally constrains upstreams to one Ethereum network. Zero

@@ -109,30 +109,12 @@ type InvocationCapture interface {
 	Record(stage, method string, source rpc.SourceRef, value []byte, errText string)
 }
 
-// Invocation is the stage value of one logical call. One invocation owns one
-// frozen basis and at most one reference; every stage of the call — reference
-// establishment, preparation, collection, admission, resolution, projection —
-// works on the same invocation value.
-//
-// Stage visibility contract:
-//
-//   - Prepare and the reference/anchor stage see an invocation without a
-//     reference; the reference is added once, by the reference stage, through
-//     WithReference.
-//   - Resolve and every later stage see the completed invocation.
-//   - A stage that needs the reference before Resolve declares that need
-//     explicitly; there is no implicit second channel.
-//
-// Value semantics: Invocation is passed and copied by value. WithReference
-// returns a new value carrying its own evidence copy; the receiver it was
-// called on stays without a reference. Slices held by an invocation (basis
-// members, reference evidence) are copied on the way in and on the way out, so
-// no stage shares a mutable slice with another. The capture, when present, is
-// shared by design and must be safe for concurrent Record calls.
+// Invocation holds the immutable identity, membership and execution policy
+// shared by all rounds. The read coordinator owns the reference a stage
+// returns. Only the concurrency-safe material capture is shared by pointer.
 type Invocation struct {
 	id                   InvocationID
 	basis                Basis
-	reference            *rpc.ReferenceEvidence
 	requireCorroboration bool
 	capture              InvocationCapture
 }
@@ -179,35 +161,3 @@ func (in Invocation) RequireCorroboration() bool { return in.requireCorroboratio
 
 // Capture reports the invocation's raw-data capture, or nil.
 func (in Invocation) Capture() InvocationCapture { return in.capture }
-
-// HasReference reports whether the reference stage has already established
-// this invocation's reference. Prepare and the anchor stage observe false;
-// resolution observes true for moving-tag reads. Stateless reads keep false
-// for their whole life.
-func (in Invocation) HasReference() bool { return in.reference != nil }
-
-// WithReference attaches the established reference evidence and returns the
-// completed invocation. It succeeds exactly once per invocation: a second
-// call returns an error, because a call that re-established its reference
-// mid-flight would mix evidence from two chains. The evidence is cloned on
-// the way in, so later mutation of the caller's value cannot rewrite recorded
-// evidence. A failed establishment never reaches this method — the call fails
-// before the business round starts.
-func (in Invocation) WithReference(ref rpc.ReferenceEvidence) (Invocation, error) {
-	if in.reference != nil {
-		return in, fmt.Errorf("rpc: invocation %s already carries a reference: %w", in.id, rpc.ErrInvalidRequest)
-	}
-	clone := ref.Clone()
-	in.reference = &clone
-	return in, nil
-}
-
-// Reference returns a copy of the established reference evidence. The bool is
-// false before the reference stage ran and for stateless reads. Callers never
-// share the invocation's internal slice.
-func (in Invocation) Reference() (rpc.ReferenceEvidence, bool) {
-	if in.reference == nil {
-		return rpc.ReferenceEvidence{}, false
-	}
-	return in.reference.Clone(), true
-}

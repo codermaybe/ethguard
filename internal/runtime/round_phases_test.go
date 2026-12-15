@@ -3,7 +3,7 @@ package runtime
 import (
 	"context"
 	"errors"
-	"sync"
+	"slices"
 	"testing"
 
 	"github.com/codermaybe/ethguard/internal/sources/pool"
@@ -164,24 +164,20 @@ func TestReferenceRoundHonorsCancellation(t *testing.T) {
 func TestReferenceRoundSourceIdentityIsFrozenBasis(t *testing.T) {
 	head, _ := equivHeader(t, 100, "0x1")
 	other, _ := equivHeader(t, 100, "0x2")
-	dissenterServed := make(chan struct{})
-	var markDissenter sync.Once
-	_, p := phaseMappingFleet(t, func(i int, node *rpctest.Node) {
-		node.Handle("eth_getBlockByNumber", func(rpctest.Call) (any, error) {
-			if i == 2 {
-				markDissenter.Do(func() { close(dissenterServed) })
-				return other, nil
-			}
-			<-dissenterServed
-			return head, nil
-		})
+	nodes := equivFleet(t, rpctest.Value(head), rpctest.Value(head), rpctest.Value(other))
+	for _, node := range nodes {
 		node.Return("eth_getBalance", "0x64")
-	})
+	}
+	// Wait for the client transports to receive all three heads before the
+	// majority can cancel a dissenting response still in flight.
+	p := collectedHeadPool(t, nodes, len(nodes))
+	members := p.VotingMembers()
+	want := []rpc.SourceRef{members[0].Ref(), members[1].Ref(), members[2].Ref()}
 	ref, _, err := phaseMappingAggregate(t, p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ref.Participants) != 3 || len(ref.Support) != 2 || len(ref.Reject) != 1 {
+	if !slices.Equal(ref.Participants, want) || !slices.Equal(ref.Support, want[:2]) || !slices.Equal(ref.Reject, want[2:]) {
 		t.Fatalf("lost fixed-basis evidence: %+v", ref)
 	}
 	for _, src := range ref.Participants {

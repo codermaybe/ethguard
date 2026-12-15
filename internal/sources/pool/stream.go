@@ -2,7 +2,6 @@ package pool
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -68,17 +67,12 @@ func (p *Pool) StreamMemberResponses(ctx context.Context, method string, params 
 	callCtx, cancel := boundedFanout(ctx, opts.Timeout)
 	s := &MemberResponseStream{results: make(chan Emission, len(members)), cancel: cancel, done: make(chan struct{})}
 	sem := symmetricSemaphore(opts.MaxConcurrent, len(members))
-	now := time.Now()
-	freshness := tipReference{}
-	if opts.TipFreshness.gatesLatestTip() {
-		freshness = p.tipReference(members, now)
-	}
 	var wg sync.WaitGroup
 	for _, src := range members {
 		wg.Add(1)
 		go func(src *Source) {
 			defer wg.Done()
-			release, err := awaitReadGate(callCtx, src, freshness)
+			release, err := awaitReadGate(callCtx, src)
 			if err != nil {
 				e := Emission{Src: src}
 				e.Response.Exchange.Cause = err
@@ -87,18 +81,14 @@ func (p *Pool) StreamMemberResponses(ctx context.Context, method string, params 
 			}
 			defer release()
 			if opts.Read != nil {
-				// This invocation owns the source's half-open lease. CallSource
+				// This invocation owns the source's half-open lease. CallSourceWithLimits
 				// applies request pacing and bounded retries without re-entering
 				// this health gate. Cap composite fan-out just like direct reads.
-				if sem != nil {
-					select {
-					case sem <- struct{}{}:
-						defer func() { <-sem }()
-					case <-callCtx.Done():
-						s.results <- Emission{Src: src, Response: rpc.Response{Exchange: rpc.Exchange{Cause: callCtx.Err()}}}
-						return
-					}
+				if err := acquireFanoutSlot(callCtx, sem); err != nil {
+					s.results <- Emission{Src: src, Response: rpc.Response{Exchange: rpc.Exchange{Cause: err}}}
+					return
 				}
+				defer func() { <-sem }()
 				started := time.Now()
 				raw, err := opts.Read(callCtx, src)
 				e := Emission{Src: src, Attempted: true, RTT: time.Since(started)}
@@ -160,17 +150,14 @@ func retryableReadResponse(ctx context.Context, response rpc.Response) bool {
 
 // awaitReadGate lets a cooling source recover during the caller's budget.
 // A single shared half-open attempt is allowed at most once per second; all
-// waiters keep their source slot and honor cancellation. Identity failures and
-// explicitly scoped freshness gates remain authoritative.
-func awaitReadGate(ctx context.Context, src *Source, freshness tipReference) (func(), error) {
+// waiters keep their source slot and honor cancellation.
+func awaitReadGate(ctx context.Context, src *Source) (func(), error) {
 	for {
-		gate := votingGate(src, freshness, time.Now())
-		if gate == nil {
-			return func() {}, nil
+		if src.isIdentityInvalid() {
+			return nil, ErrChainIDMismatch
 		}
-		var paused *SourceGateError
-		if !errors.As(gate, &paused) || paused.Reason != GateReasonCooldown {
-			return nil, gate
+		if src.requestable(time.Now()) {
+			return func() {}, nil
 		}
 		_, failure := src.stats.circuitState()
 		src.mu.Lock()

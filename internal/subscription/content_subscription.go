@@ -2,7 +2,6 @@ package subscription
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -194,8 +193,48 @@ func (s *contentSubscription[E]) reserveContent(parent, request context.Context,
 	return s.budget.Reserve(bytes)
 }
 
-func (s *contentSubscription[E]) headTransferBudget() MemoryBudget {
-	return s.budget
+func (s *contentSubscription[E]) recoveryContext(timeout time.Duration) (context.Context, context.CancelFunc) {
+	if timeout > 0 {
+		return context.WithTimeout(s.life, timeout)
+	}
+	return context.WithCancel(s.life)
+}
+
+// nextHeadDelta transfers one complete Head event and reserves its delivery
+// slice. The producer passes both holds to publish or finish. On failure this
+// method owns terminal delivery, including the audit of a failed transfer.
+func (s *contentSubscription[E]) nextHeadDelta(kind string, deliveryBytes uint64) (Event, []func(), bool) {
+	e, hold, err := s.head.queue.NextWithBudget(s.life, s.budget)
+	if err != nil {
+		if s.life.Err() != nil && !memoryFailure(err) {
+			if hold != nil {
+				hold()
+			}
+			s.abort()
+			return Event{}, nil, false
+		}
+		var audit AuditRange
+		var terminal *TerminalError
+		if errors.As(err, &terminal) {
+			audit = terminal.Audit
+		}
+		var transfer *TransferError
+		if errors.As(err, &transfer) {
+			audit = transfer.Audit
+		}
+		s.finish(err, audit, nil, []func(){hold})
+		return Event{}, nil, false
+	}
+	if e.Delta == nil {
+		s.finish(fmt.Errorf("ethguard: missing %s Head delta", kind), e.Audit, nil, []func(){hold})
+		return Event{}, nil, false
+	}
+	reservation, err := s.reserveContent(s.life, s.life, uint64(len(e.Delta.Appended))*deliveryBytes+256)
+	if err != nil {
+		s.finish(err, e.Audit, nil, []func(){hold})
+		return Event{}, nil, false
+	}
+	return e, []func(){hold, reservation}, true
 }
 
 func (s *contentSubscription[E]) Basis() EvidenceBasis { return s.head.Basis() }
@@ -586,8 +625,9 @@ func (h *contentOwnership) drop() {
 }
 
 func (s *contentSubscription[E]) decodeHeader(value *ethapi.Header) (*protocol.Header, *contentOwnership, error) {
-	// Header strings are already admitted; reserve their serialization and
-	// decoder workspace before producing another private representation.
+	// Both live and recovered headers enter the arena through decodeWithContext,
+	// which checks the complete wire shape. Keep the existing workspace charge
+	// and decode gate while building an independent protocol header.
 	bytes := uint64(unsafe.Sizeof(*value)) + 8192 + uint64(len(value.ExtraData))
 	release, err := s.budget.Reserve(bytes * 256)
 	if err != nil {
@@ -599,11 +639,7 @@ func (s *contentSubscription[E]) decodeHeader(value *ethapi.Header) (*protocol.H
 		return nil, nil, err
 	}
 	defer decodeRelease()
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return nil, nil, err
-	}
-	head, err := objectheader.Decode(raw)
+	head, err := objectheader.FromAdmitted(*value)
 	if err != nil {
 		return nil, nil, err
 	}
