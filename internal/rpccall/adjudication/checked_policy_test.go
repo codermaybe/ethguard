@@ -255,20 +255,29 @@ func TestCheckedPoliciesPreserveUnavailableSourceCauses(t *testing.T) {
 	}
 }
 
-func TestCheckedStrictIncludesProtocolOnlyWhenDeclared(t *testing.T) {
+func TestCheckedStrictExcludesProtocolErrors(t *testing.T) {
 	item := checkedPolicyObservation("protocol", `null`)
 	item.Response.Answer = rpc.ProtocolAnswer(rpctest.RPCErrorWithData(-32000, "provider refusal", nil, false))
-	process := func(view jsonsafe.Value) (ProcessedValue, error) {
-		return ProcessedValue{Key: "protocol", Canonical: bytes.Clone(view.Raw())}, nil
+	other := item
+	other.Source = src()
+	processed := 0
+	engine := NewCheckedStrictEngine(func(view jsonsafe.Value) (ProcessedValue, error) {
+		processed++
+		return ProcessedValue{Canonical: bytes.Clone(view.Raw())}, nil
+	}, RuleCompareObject)
+	items := processSlots([]rpc.Observation{item, other}, engine)
+	if _, err := engine.Evaluate(nil, items); engine.AcceptsProtocolError() || !errors.Is(err, rpc.ErrNoValidResponse) || processed != 0 {
+		t.Fatalf("protocol errors became candidates: processed=%d, err=%v", processed, err)
 	}
-	engine := NewCheckedStrictEngine(process, "")
-	out, err := ResolveObservations(t.Context(), engine, nil, false, rpc.Request{}, []rpc.Observation{item})
-	if engine.AcceptsProtocolError() || !errors.Is(err, rpc.ErrNoValidResponse) || out.Decision.Value != nil {
-		t.Fatalf("default strict engine admitted a protocol error: %+v, %v", out.Decision, err)
+	out, err := Resolve(engine, nil, false, items)
+	if !errors.Is(err, rpc.ErrNoValidResponse) || out.Decision.Value != nil || len(out.Decision.Support) != 0 {
+		t.Fatalf("matching protocol errors clustered: %+v, %v", out.Decision, err)
 	}
-	policy := strictFunc{checked: process, includeRPCError: true, canonical: true, canonicalKey: true}
-	out, err = ResolveObservations(t.Context(), policy, nil, false, rpc.Request{}, []rpc.Observation{item})
-	if err != nil || out.Decision.Status != rpc.Selected || len(out.Decision.Support) != 1 || !bytes.Contains(out.Decision.Value, []byte(`"message":"provider refusal"`)) {
-		t.Fatalf("declared protocol candidate refused: %+v, %v", out.Decision, err)
+	for _, slot := range items {
+		verdict, ok := out.VerdictFor(slot.Source.Source.ID)
+		var protocol rpc.ProtocolError
+		if !ok || verdict.Kind != rpc.VerdictExcluded || !errors.As(verdict.Method.Cause, &protocol) || protocol.ErrorCode() != -32000 {
+			t.Fatalf("lost protocol exclusion: %+v", verdict)
+		}
 	}
 }

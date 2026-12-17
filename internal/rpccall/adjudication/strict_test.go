@@ -9,8 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
-	"github.com/codermaybe/ethguard/rpctest"
 )
 
 // src returns a distinct source identity without constructing real connections.
@@ -25,8 +25,15 @@ func obs(value string) rpc.Observation {
 	return rpc.Observation{Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(value)}}}
 }
 
+func strictJSONEngine() ReadEngine {
+	return NewCheckedStrictEngine(func(view jsonsafe.Value) (ProcessedValue, error) {
+		canonical, err := jsonsafe.EncodeCanonicalJSON(view)
+		return ProcessedValue{Canonical: canonical}, err
+	}, RuleCompareObject)
+}
+
 func TestStrictUnanimousCorroborates(t *testing.T) {
-	p := NewStrictEngine(rpc.CanonicalJSON)
+	p := strictJSONEngine()
 	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
 		obs(`{"a":1}`),
 		obs(`{"a":1}`),
@@ -44,7 +51,7 @@ func TestStrictUnanimousCorroborates(t *testing.T) {
 }
 
 func TestStrictSingleResponseDowngradesToSelected(t *testing.T) {
-	p := NewStrictEngine(rpc.CanonicalJSON)
+	p := strictJSONEngine()
 	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
 		{Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("timeout")}}},
 		obs(`true`),
@@ -58,7 +65,7 @@ func TestStrictSingleResponseDowngradesToSelected(t *testing.T) {
 }
 
 func TestStrictDissentConflictsByDefault(t *testing.T) {
-	p := NewStrictEngine(rpc.CanonicalJSON)
+	p := strictJSONEngine()
 	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
 		obs(`1`), obs(`1`), obs(`1`),
 		obs(`2`),
@@ -75,7 +82,7 @@ func TestStrictDissentConflictsByDefault(t *testing.T) {
 }
 
 func TestStrictTieBreakIsDeterministic(t *testing.T) {
-	p := NewStrictEngine(rpc.CanonicalJSON)
+	p := strictJSONEngine()
 	for range 32 {
 		decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
 			obs(`2`), obs(`2`),
@@ -117,7 +124,7 @@ func TestQuorumRequiresFloorAndFleetMajority(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			p := NewStrictEngine(rpc.CanonicalJSON)
+			p := strictJSONEngine()
 			decision, err := ResolveObservations(context.Background(), p, &Corroboration{Floor: tc.quorum}, false, rpc.Request{}, fleet(tc.values, tc.failures))
 			if tc.wantErr {
 				want := rpc.ErrInsufficientSupport
@@ -142,7 +149,7 @@ func TestQuorumRequiresFloorAndFleetMajority(t *testing.T) {
 func TestQuorumSingleSourceFleetStaysSelected(t *testing.T) {
 	// Floor and majority both admit a lone response under quorum 1, but
 	// one uncorroborated response stays Selected, never Corroborated.
-	p := NewStrictEngine(rpc.CanonicalJSON)
+	p := strictJSONEngine()
 	decision, err := ResolveObservations(context.Background(), p, &Corroboration{Floor: 1}, false, rpc.Request{}, []rpc.Observation{obs(`1`)})
 	if err != nil {
 		t.Fatal(err)
@@ -156,7 +163,7 @@ func TestQuorumSingleSurvivorConflicts(t *testing.T) {
 	// A multi-source fleet with one survivor fails the fleet majority even
 	// under quorum 1: the participation defense is not bypassed by the
 	// downgrade path.
-	p := NewStrictEngine(rpc.CanonicalJSON)
+	p := strictJSONEngine()
 	_, err := ResolveObservations(context.Background(), p, &Corroboration{Floor: 1}, false, rpc.Request{}, []rpc.Observation{
 		obs(`1`),
 		{Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("timeout")}}},
@@ -169,7 +176,7 @@ func TestQuorumSingleSurvivorConflicts(t *testing.T) {
 
 func TestQuorumTwoSupportersCorroborate(t *testing.T) {
 	// Corroboration, floor, and fleet majority together corroborate as before.
-	p := NewStrictEngine(rpc.CanonicalJSON)
+	p := strictJSONEngine()
 	decision, err := ResolveObservations(context.Background(), p, &Corroboration{Floor: 1}, false, rpc.Request{}, []rpc.Observation{obs(`1`), obs(`1`)})
 	if err != nil {
 		t.Fatal(err)
@@ -184,7 +191,7 @@ func TestQuorumTwoSupportersCorroborate(t *testing.T) {
 // supporter's own, and a later supporter's evidence is never substituted
 // when the first supporter has none.
 func TestStrictProvenanceStaysTheFirstSupporterOwnEvidence(t *testing.T) {
-	p := NewStrictEngine(rpc.CanonicalJSON)
+	p := strictJSONEngine()
 	first, later := src(), src()
 	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
 		{Attempted: true, Source: first, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`1`)}}},
@@ -202,7 +209,7 @@ func TestStrictProvenanceStaysTheFirstSupporterOwnEvidence(t *testing.T) {
 }
 
 func TestNormalizeFailureBecomesFault(t *testing.T) {
-	p := NewStrictEngine(rpc.CanonicalJSON)
+	p := strictJSONEngine()
 	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
 		obs(`1`),
 		obs(`1`),
@@ -220,7 +227,7 @@ func TestNormalizeFailureBecomesFault(t *testing.T) {
 }
 
 func TestStrictClassifiesFleetWithoutValidResponses(t *testing.T) {
-	p := NewStrictEngine(rpc.CanonicalJSON)
+	p := strictJSONEngine()
 	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
 		obs(`not-json`),
 		{Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("timeout")}}},
@@ -240,46 +247,15 @@ func TestForwardWithoutResponseIsNoValidResponse(t *testing.T) {
 	}
 }
 
-func TestStrictCanOptIntoRPCErrorBodyClustering(t *testing.T) {
-	p := NewStrictEngine(rpc.CanonicalJSON, WithRPCErrorBodies())
-	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
-		{Attempted: true, Source: src(), Response: rpc.Response{
-			Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted},
-			Answer:   rpc.Answer{Kind: rpc.AnswerProtocolError, RPCError: &rpc.RPCError{Code: -32000, Message: "execution reverted"}, Cause: rpctest.RPCError(-32000, "execution reverted")},
-		},
-		},
-		{Attempted: true, Source: src(), Response: rpc.Response{
-			Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted},
-			Answer:   rpc.Answer{Kind: rpc.AnswerProtocolError, RPCError: &rpc.RPCError{Code: -32000, Message: "execution reverted"}, Cause: rpctest.RPCError(-32000, "execution reverted")},
-		},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if decision.Decision.Status != rpc.Corroborated || len(decision.Decision.Support) != 2 {
-		t.Fatalf("expected clustered protocol errors, got %+v", decision)
-	}
-}
-
-func TestFinishRejectsCanonicalDisagreement(t *testing.T) {
-	decision := rpc.Decision{
-		Status:         rpc.Corroborated,
-		Value:          json.RawMessage(`"0xA"`),
-		Representative: rpc.SourceRef{Name: "a", ID: "a"},
-	}
-	winner := cluster{canonical: []json.RawMessage{
+func TestCommitCanonicalRejectsDisagreement(t *testing.T) {
+	got, err := CommitCanonical([]json.RawMessage{
 		json.RawMessage(`"0x1"`),
 		json.RawMessage(`"0x01"`),
-	}}
-	got, err := commitProcessed(decision, nil, []cluster{winner})
+	})
 	if !errors.Is(err, rpc.ErrInvalidCanonicalResult) || !strings.Contains(err.Error(), "result encoding disagrees within cluster") {
 		t.Fatalf("err = %v", err)
 	}
-	if got.Status != rpc.Unknown || len(got.Value) != 0 {
-		t.Fatalf("decision = %+v", got)
-	}
-	if got.Representative != decision.Representative {
-		t.Fatalf("representative changed to %+v", got.Representative)
+	if got != nil {
+		t.Fatalf("disagreement delivered %s", got)
 	}
 }

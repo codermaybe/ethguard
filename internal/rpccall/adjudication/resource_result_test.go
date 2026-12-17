@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
@@ -58,7 +59,7 @@ func TestResourceStrictMatrix(t *testing.T) {
 				if mode == rpc.CorroborationUnanimity {
 					want = tc.unanimity
 				}
-				raw, rawErr := ResolveObservations(context.Background(), NewStrictEngine(rpc.CanonicalJSON), &c, false, rpc.Request{}, items)
+				raw, rawErr := ResolveObservations(context.Background(), strictJSONEngine(), &c, false, rpc.Request{}, items)
 				saved := make([]SlotObservation, len(items))
 				for i, item := range items {
 					var result CanonicalResult
@@ -122,7 +123,7 @@ func TestResourceDirectStrictKeepsValidAnswerRule(t *testing.T) {
 		reason  rpc.DecisionReason
 	}{{"ALUUU", rpc.ReasonResourceLimit}, {"AAAAL", rpc.ReasonResourceLimit}, {"ABLUU", rpc.ReasonConflictingCandidates}, {"AUUUU", rpc.ReasonAccepted}} {
 		t.Run(tc.pattern, func(t *testing.T) {
-			o, err := ResolveObservations(context.Background(), NewStrictEngine(rpc.CanonicalJSON), nil, false, rpc.Request{}, resourceObservations(tc.pattern))
+			o, err := ResolveObservations(context.Background(), strictJSONEngine(), nil, false, rpc.Request{}, resourceObservations(tc.pattern))
 			if o.Decision.Adjudication.Required != 1 || o.Decision.Adjudication.Reason != tc.reason || errors.Is(err, rpc.ErrMemoryBudget) != (tc.reason == rpc.ReasonResourceLimit) {
 				t.Fatalf("direct contract: %+v %v", o, err)
 			}
@@ -134,33 +135,29 @@ func TestResourceDirectStrictKeepsValidAnswerRule(t *testing.T) {
 }
 
 func TestResourceStrictLocalProcessingAndInternalPriority(t *testing.T) {
-	for _, encode := range []bool{false, true} {
-		local := &transport.BodyLimitError{Limit: 64, Source: transport.LocalMethodCap}
-		items := resourceObservations("AAAAA")
-		items[4].Response.Answer.Result = json.RawMessage(`"large"`)
-		normalize := func(raw json.RawMessage) (string, error) {
-			if string(raw) == `"large"` {
-				return "", local
-			}
-			return string(raw), nil
+	local := &transport.BodyLimitError{Limit: 64, Source: transport.LocalMethodCap}
+	items := resourceObservations("AAAAA")
+	items[4].Response.Answer.Result = json.RawMessage(`"large"`)
+	engine := NewCheckedStrictEngine(func(view jsonsafe.Value) (ProcessedValue, error) {
+		if string(view.Raw()) == `"large"` {
+			return ProcessedValue{}, local
 		}
-		var options []StrictOption
-		if encode {
-			options = append(options, WithCanonicalValue(func(raw json.RawMessage) (json.RawMessage, error) {
-				if string(raw) == `"large"` {
-					return nil, local
-				}
-				return raw, nil
-			}))
-		}
-		o, err := ResolveObservations(context.Background(), NewStrictEngine(normalize, options...), &Corroboration{Mode: rpc.CorroborationUnanimity, Floor: 2}, false, rpc.Request{}, items)
-		if !errors.Is(err, rpc.ErrMemoryBudget) || o.Decision.Adjudication.Reason != rpc.ReasonResourceLimit || o.Decision.Value != nil {
-			t.Fatalf("processing resource refusal ignored: %+v %v", o, err)
-		}
+		canonical, err := jsonsafe.EncodeCanonicalJSON(view)
+		return ProcessedValue{Canonical: canonical}, err
+	}, RuleCompareObject)
+	observed := processSlots(items, engine)
+	snapshot := &Corroboration{Mode: rpc.CorroborationUnanimity, Floor: 2}
+	evaluation, err := engine.Evaluate(snapshot, observed)
+	if !errors.Is(err, rpc.ErrMemoryBudget) || evaluation.Adjudication.Reason != rpc.ReasonResourceLimit || evaluation.Value != nil {
+		t.Fatalf("evaluation ignored resource refusal: %+v %v", evaluation, err)
 	}
-	items := resourceObservations("AAAAL")
+	out, err := Resolve(engine, snapshot, false, observed)
+	if !errors.Is(err, rpc.ErrMemoryBudget) || out.Decision.Adjudication.Reason != rpc.ReasonResourceLimit || out.Decision.Value != nil {
+		t.Fatalf("processing resource refusal ignored: %+v %v", out, err)
+	}
+	items = resourceObservations("AAAAL")
 	items[0].Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: rpc.ErrInvalidCanonicalResult}
-	o, err := ResolveObservations(context.Background(), NewStrictEngine(rpc.CanonicalJSON), &Corroboration{Floor: 2}, false, rpc.Request{}, items)
+	o, err := ResolveObservations(context.Background(), strictJSONEngine(), &Corroboration{Floor: 2}, false, rpc.Request{}, items)
 	if !errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrMemoryBudget) || o.Decision.Adjudication.Reason != rpc.ReasonInternalFailure {
 		t.Fatalf("internal failure masked: %+v %v", o, err)
 	}

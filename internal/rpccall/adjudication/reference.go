@@ -447,7 +447,7 @@ func ValidateReferenceEvidence(purpose ReferencePurpose, basis Basis, tag string
 			if ref.Status != rpc.Forwarded || basis.Corroboration.Floor != 0 || basis.Size() != 1 {
 				break
 			}
-			member := basis.Members[0]
+			member := basis.members[0]
 			if member.ID == "" || ref.Adjudication.Basis != 1 || ref.Adjudication.Required != 1 || ref.Adjudication.Reason != rpc.ReasonAccepted ||
 				len(ref.Participants) != 1 || ref.Participants[0] != member ||
 				len(ref.Support) != 1 || ref.Support[0] != member || len(ref.Reject) != 0 {

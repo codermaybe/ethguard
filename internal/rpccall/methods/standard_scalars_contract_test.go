@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -27,13 +29,14 @@ func registeredResult(t testing.TB, method string) func(json.RawMessage) (json.R
 }
 
 func TestStandardQuantitiesValidateOriginalSpelling(t *testing.T) {
-	methods := map[string]bool{MethodChainID: true, MethodBlockNumber: true, MethodGetBalance: true, MethodGetTransactionCount: true, MethodEstimateGas: true, MethodGasPrice: true, MethodMaxPriorityFeePerGas: true, MethodBlobBaseFee: true, MethodPeerCount: true}
-	for _, spec := range Specs() {
-		if !methods[spec.Method] {
-			continue
-		}
-		t.Run(spec.Method, func(t *testing.T) {
-			encode := registeredResult(t, spec.Method)
+	for _, method := range []string{
+		MethodChainID, MethodBlockNumber, MethodGetBalance, MethodGetTransactionCount,
+		MethodGetBlockTransactionCountByHash, MethodGetBlockTransactionCountByNumber,
+		MethodEstimateGas, MethodGasPrice, MethodMaxPriorityFeePerGas, MethodBlobBaseFee, MethodPeerCount,
+	} {
+		t.Run(method, func(t *testing.T) {
+			spec := compiledSpec(t, method)
+			encode := registeredResult(t, method)
 			for _, raw := range []string{`"0x0"`, `"0xabc"`, `"\u0030xabc"`} {
 				input := json.RawMessage(raw)
 				before := bytes.Clone(input)
@@ -56,14 +59,55 @@ func TestStandardQuantitiesValidateOriginalSpelling(t *testing.T) {
 					t.Fatal("input mutated")
 				}
 			}
-			for _, raw := range []string{`"0X1"`, `"0xA"`, `"0x00"`, `"0x01"`, `"10"`, `10`, `null`} {
-				if _, err := encode(json.RawMessage(raw)); err == nil {
-					t.Fatalf("nonofficial quantity accepted: %s", raw)
+			for _, raw := range []string{`"0X1"`, `"0xA"`, `"0x\u0041"`, `"0x00"`, `"0x01"`, `"\u0030x01"`, `"10"`, `10`, `null`} {
+				value, readErr := encode(json.RawMessage(raw))
+				key, normalizeErr := spec.Normalize(json.RawMessage(raw))
+				if raw == `null` && method == MethodGetBlockTransactionCountByHash {
+					if readErr != nil || normalizeErr != nil || string(value) != "null" || key != "null" {
+						t.Fatalf("lost null: value=%s key=%q read=%v normalize=%v", value, key, readErr, normalizeErr)
+					}
+					continue
+				}
+				if value != nil || key != "" || !errors.Is(readErr, rpc.ErrMalformedResponse) || !errors.Is(normalizeErr, rpc.ErrMalformedResponse) {
+					t.Fatalf("raw=%s value=%s key=%q read=%v normalize=%v", raw, value, key, readErr, normalizeErr)
 				}
 			}
 		})
 	}
 }
+
+func TestQuantityReadOnlyBuildsDecimalKeyForMedian(t *testing.T) {
+	view, err := jsonsafe.Parse(json.RawMessage(`"\u0030x10000000000000000"`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, process := range []adjudication.CheckedProcessor{
+		standardQuantityProcessing(MethodBlockNumber),
+		standardQuantityProcessing(MethodPeerCount),
+		standardNullableQuantityProcessing(MethodGetBlockTransactionCountByHash, true),
+	} {
+		value, err := process(view)
+		if err != nil || value.Key != "" || string(value.Canonical) != `"0x10000000000000000"` {
+			t.Fatalf("canonical-only result = %+v, %v", value, err)
+		}
+	}
+	for _, method := range []string{MethodEstimateGas, MethodGasPrice, MethodMaxPriorityFeePerGas, MethodBlobBaseFee} {
+		plan := compiledPlan(t, method)
+		if key, err := plan.Normalize(view.Raw()); err != nil || key != "18446744073709551616" {
+			t.Fatalf("%s normalized=%q err=%v", method, key, err)
+		}
+		out, err := adjudication.ResolveObservations(t.Context(), plan.Engine, nil, false, rpc.Request{Method: method}, []rpc.Observation{
+			observation(rpc.SourceRef{ID: "low"}, `"0xf"`, ""),
+			observation(rpc.SourceRef{ID: "high"}, `"0x10000000000000001"`, ""),
+			observation(rpc.SourceRef{ID: "middle"}, string(view.Raw()), ""),
+			observation(rpc.SourceRef{ID: "highest"}, `"0x20000000000000000"`, ""),
+		})
+		if err != nil || out.Decision.Status != rpc.Selected || out.Decision.Representative.ID != "middle" || string(out.Decision.Value) != `"0x10000000000000000"` {
+			t.Fatalf("%s median=%+v err=%v", method, out.Decision, err)
+		}
+	}
+}
+
 func TestStandardDataKeepsLeadingZeroesAndRejectsRepairs(t *testing.T) {
 	encode := registeredResult(t, MethodCall)
 	for _, raw := range []string{`"0x"`, `"0x0001"`, `"\u0030x00ab"`} {

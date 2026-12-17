@@ -285,8 +285,7 @@ func TestPlanMethodRuleProjectsDeclarationsAndResolverRule(t *testing.T) {
 }
 
 func TestPlanResolveLocalObservationStandsFirstNormalizableSource(t *testing.T) {
-	normalize := func(value json.RawMessage) (string, error) { return string(value), nil }
-	policy := NewStrictEngine(normalize)
+	policy := strictJSONEngine()
 	obs := []rpc.Observation{
 		{Attempted: true, Source: rpc.SourceRef{Name: "a", ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("transport fault")}}},
 		{Attempted: true, Source: rpc.SourceRef{Name: "b", ID: "b"}, Evidence: json.RawMessage(`"ev"`), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x64"`)}}},

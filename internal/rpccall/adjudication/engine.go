@@ -254,8 +254,8 @@ func Resolve(engine ReadEngine, snapshot *Corroboration, pendingLocal bool, item
 
 // Resolve checks live inputs against the invocation's fixed membership. Slot
 // order can differ from member order when the pool forwards a request.
-func (in Invocation) Resolve(engine ReadEngine, pendingLocal bool, items []SlotObservation) (Outcome, error) {
-	return resolve(engine, &in.basis.Corroboration, pendingLocal, items, &in.basis)
+func (basis Basis) Resolve(engine ReadEngine, pendingLocal bool, items []SlotObservation) (Outcome, error) {
+	return resolve(engine, &basis.Corroboration, pendingLocal, items, &basis)
 }
 
 func resolve(engine ReadEngine, snapshot *Corroboration, pendingLocal bool, items []SlotObservation, basis *Basis) (Outcome, error) {
@@ -286,10 +286,10 @@ func resolve(engine ReadEngine, snapshot *Corroboration, pendingLocal bool, item
 }
 
 func (b Basis) checkMembers(inputs map[string]rpc.SourceSummary) error {
-	if len(b.Members) != len(inputs) {
+	if len(b.members) != len(inputs) {
 		return invalidOutcome("resolution input differs from frozen membership")
 	}
-	for _, member := range b.Members {
+	for _, member := range b.members {
 		if input, ok := inputs[member.ID]; !ok || member != input.Source {
 			return invalidOutcome("resolution input changed a frozen member")
 		}

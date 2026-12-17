@@ -19,20 +19,20 @@ type testEngineConfig struct {
 	encode          testEncoder
 }
 
-type StrictOption func(*testEngineConfig)
-type MedianOption = StrictOption
+type testEngineOption func(*testEngineConfig)
+type MedianOption = testEngineOption
 
-func WithRPCErrorBodies() StrictOption {
+func WithRPCErrorBodies() testEngineOption {
 	return func(c *testEngineConfig) { c.includeRPCError = true }
 }
 
-func WithCanonicalValue(encode testEncoder) StrictOption {
+func WithCanonicalValue(encode testEncoder) testEngineOption {
 	return func(c *testEngineConfig) { c.encode = encode }
 }
 
 func WithMedianCanonical(encode testEncoder) MedianOption { return WithCanonicalValue(encode) }
 
-func testConfig(opts []StrictOption) testEngineConfig {
+func testConfig(opts []testEngineOption) testEngineConfig {
 	var c testEngineConfig
 	for _, opt := range opts {
 		opt(&c)
@@ -65,12 +65,6 @@ func testCheckedProcessor(normalize func(json.RawMessage) (string, error), c tes
 	}
 }
 
-func NewStrictEngine(normalize func(json.RawMessage) (string, error), opts ...StrictOption) ReadEngine {
-	c := testConfig(opts)
-	return strictFunc{checked: testCheckedProcessor(normalize, c, false), canonical: c.encode != nil, canonicalKey: c.encode != nil,
-		includeRPCError: c.includeRPCError}
-}
-
 func NewMedianEngine(normalize func(json.RawMessage) (string, error), opts ...MedianOption) ReadEngine {
 	c := testConfig(opts)
 	return medianFunc{checked: testCheckedProcessor(normalize, c, false), canonical: c.encode != nil}
@@ -86,7 +80,7 @@ func localTestEngine(normalize func(json.RawMessage) (string, error)) ReadEngine
 	}, "")
 }
 
-func NewCallRevertEngine(normalize func(json.RawMessage) (string, error), opts ...StrictOption) ReadEngine {
+func NewCallRevertEngine(normalize func(json.RawMessage) (string, error), opts ...testEngineOption) ReadEngine {
 	c := testConfig(opts)
 	return callRevertFunc{checked: testCheckedProcessor(normalize, c, true), canonical: c.encode != nil,
 		includeRPCError: c.includeRPCError}

@@ -3,7 +3,7 @@ package adjudication
 // NewCheckedStrictEngine compares and delivers canonical bytes
 // produced by a single checked processor.
 func NewCheckedStrictEngine(process CheckedProcessor, compareKind string) ReadEngine {
-	return strictFunc{checked: process, compareKind: compareKind, canonical: true, canonicalKey: true}
+	return strictFunc{checked: process, compareKind: compareKind}
 }
 
 // NewCheckedMedianEngine selects the lower median of checked numeric keys.

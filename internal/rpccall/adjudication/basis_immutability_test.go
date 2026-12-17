@@ -1,7 +1,6 @@
 package adjudication
 
 import (
-	"reflect"
 	"testing"
 
 	"github.com/codermaybe/ethguard/rpc"
@@ -16,12 +15,13 @@ func TestFreezeBasisCopiesMembersAndRule(t *testing.T) {
 		t.Fatalf("frozen basis followed a later rule: %+v", basis)
 	}
 	members[0].Name = "mutated"
-	if basis.Members[0].Name != "a" {
-		t.Fatalf("frozen basis shares the caller's member slice: %v", basis.Members)
+	if basis.Member(0).Name != "a" {
+		t.Fatalf("frozen basis shares the caller's member slice: %v", basis.members)
 	}
-	basis.Members[1].Name = "mutated"
-	if members[1].Name != "b" {
-		t.Fatalf("mutating a frozen basis leaked into the caller's slice: %v", members)
+	member := basis.Member(1)
+	member.Name = "mutated"
+	if basis.Member(1).Name != "b" || member == basis.Member(1) {
+		t.Fatalf("member accessor leaked a mutable reference: %v", basis)
 	}
 }
 
@@ -38,31 +38,5 @@ func TestBasisSizeCountsEveryMember(t *testing.T) {
 	basis = FreezeBasis([]rpc.SourceRef{{ID: "a"}, {ID: "b"}, {ID: "c"}, {ID: "d"}, {ID: "e"}}, Corroboration{Mode: rpc.CorroborationMajority, Floor: 4})
 	if got, want := basis.Required(), 4; got != want {
 		t.Fatalf("floored basis required = %d, want %d", got, want)
-	}
-}
-
-func TestBasisSortedMembersOrderByID(t *testing.T) {
-	basis := FreezeBasis([]rpc.SourceRef{
-		{Name: "charlie", ID: "c"},
-		{Name: "alpha", ID: "a"},
-		{Name: "bravo", ID: "b"},
-	}, Corroboration{Mode: rpc.CorroborationMajority, Floor: 2})
-	got := basis.SortedMembers()
-	want := []rpc.SourceRef{{Name: "alpha", ID: "a"}, {Name: "bravo", ID: "b"}, {Name: "charlie", ID: "c"}}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("sorted members = %v, want %v", got, want)
-	}
-	// Sorting is a diagnostic view; the captured order is unchanged.
-	if basis.Members[0].ID != "c" {
-		t.Fatalf("SortedMembers reordered the captured basis: %v", basis.Members)
-	}
-}
-
-func TestBasisCloneDoesNotShareMembers(t *testing.T) {
-	basis := FreezeBasis([]rpc.SourceRef{{ID: "a"}, {ID: "b"}}, Corroboration{})
-	clone := basis.Clone()
-	clone.Members[0].ID = "mutated"
-	if basis.Members[0].ID != "a" {
-		t.Fatalf("basis clone shares its member slice: %v", basis.Members)
 	}
 }

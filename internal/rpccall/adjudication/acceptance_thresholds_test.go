@@ -45,7 +45,7 @@ func TestAdmissionRequiredSupportTable(t *testing.T) {
 // corroboration claim through: corroboration needs two independent sources.
 func TestAdmissionSingleSupporterStaysSelected(t *testing.T) {
 	corroboration := Corroboration{Mode: rpc.CorroborationMajority, Floor: 1}
-	single := []cluster{{key: "k", sources: []rpc.SourceRef{{ID: "a"}}}}
+	single := []cluster{{sources: []rpc.SourceRef{{ID: "a"}}}}
 	decision, err := corroboration.adjudicate(1, single, nil)
 	if err != nil {
 		t.Fatalf("adjudicate: %v", err)
@@ -60,8 +60,8 @@ func TestAdmissionSingleSupporterStaysSelected(t *testing.T) {
 func TestAdmissionUnanimityRejectsSplitFleet(t *testing.T) {
 	corroboration := Corroboration{Mode: rpc.CorroborationUnanimity, Floor: 2}
 	ranked := []cluster{
-		{key: "a", sources: []rpc.SourceRef{{ID: "a"}, {ID: "b"}}},
-		{key: "b", sources: []rpc.SourceRef{{ID: "c"}}},
+		{sources: []rpc.SourceRef{{ID: "a"}, {ID: "b"}}},
+		{sources: []rpc.SourceRef{{ID: "c"}}},
 	}
 	_, err := corroboration.adjudicate(3, ranked, nil)
 	if !errors.Is(err, rpc.ErrConflict) {
@@ -74,8 +74,8 @@ func TestAdmissionUnanimityRejectsSplitFleet(t *testing.T) {
 func TestAdmissionMajorityToleratesMinorityDissent(t *testing.T) {
 	corroboration := Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}
 	ranked := []cluster{
-		{key: "a", sources: []rpc.SourceRef{{ID: "a"}, {ID: "b"}, {ID: "c"}}},
-		{key: "b", sources: []rpc.SourceRef{{ID: "d"}}},
+		{sources: []rpc.SourceRef{{ID: "a"}, {ID: "b"}, {ID: "c"}}},
+		{sources: []rpc.SourceRef{{ID: "d"}}},
 	}
 	decision, err := corroboration.adjudicate(4, ranked, nil)
 	if err != nil {
@@ -96,7 +96,7 @@ func TestAdmissionDenominatorNeverShrinks(t *testing.T) {
 	corroboration := Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}
 	// Four voting members, only two delivered and agreed: the denominator is
 	// still four, and the required support is three.
-	ranked := []cluster{{key: "a", sources: []rpc.SourceRef{{ID: "a"}, {ID: "b"}}}}
+	ranked := []cluster{{sources: []rpc.SourceRef{{ID: "a"}, {ID: "b"}}}}
 	_, err := corroboration.adjudicate(4, ranked, nil)
 	if !errors.Is(err, rpc.ErrInsufficientSupport) {
 		t.Fatalf("adjudicate error = %v, want ErrInsufficientSupport", err)
@@ -120,7 +120,7 @@ func TestAdmissionForwardedModeHasNoFloor(t *testing.T) {
 // why a fan-out failed without recomputing the formula.
 func TestAdmissionFailureNamesRequiredAndBasis(t *testing.T) {
 	corroboration := Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}
-	ranked := []cluster{{key: "a", sources: []rpc.SourceRef{{ID: "a"}}}}
+	ranked := []cluster{{sources: []rpc.SourceRef{{ID: "a"}}}}
 	_, err := corroboration.adjudicate(5, ranked, nil)
 	if err == nil {
 		t.Fatal("one supporter over a five-member basis must fail")

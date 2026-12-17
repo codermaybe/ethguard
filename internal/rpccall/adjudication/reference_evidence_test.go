@@ -22,8 +22,8 @@ func TestReferenceEvidenceForwardedAdmission(t *testing.T) {
 		{name: "majority", change: func(b *Basis, _ *rpc.ReferenceEvidence) {
 			b.Corroboration = Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}
 		}, want: rpc.ErrGuaranteeNotMet},
-		{name: "multiple-members", change: func(b *Basis, _ *rpc.ReferenceEvidence) { b.Members = append(b.Members, rpc.SourceRef{ID: "other"}) }, want: rpc.ErrGuaranteeNotMet},
-		{name: "foreign-basis", change: func(b *Basis, _ *rpc.ReferenceEvidence) { b.Members[0].ID = "other" }, want: rpc.ErrGuaranteeNotMet},
+		{name: "multiple-members", change: func(b *Basis, _ *rpc.ReferenceEvidence) { b.members = append(b.members, rpc.SourceRef{ID: "other"}) }, want: rpc.ErrGuaranteeNotMet},
+		{name: "foreign-basis", change: func(b *Basis, _ *rpc.ReferenceEvidence) { b.members[0].ID = "other" }, want: rpc.ErrGuaranteeNotMet},
 		{name: "foreign-support", change: func(_ *Basis, r *rpc.ReferenceEvidence) { r.Support[0].URL = "http://other" }, want: rpc.ErrGuaranteeNotMet},
 		{name: "foreign-participant", change: func(_ *Basis, r *rpc.ReferenceEvidence) { r.Participants[0].Name = "other" }, want: rpc.ErrGuaranteeNotMet},
 		{name: "missing-support", change: func(_ *Basis, r *rpc.ReferenceEvidence) { r.Support = nil }, want: rpc.ErrGuaranteeNotMet},

@@ -14,10 +14,10 @@ const MethodGetBlockTransactionCountByNumber = "eth_getBlockTransactionCountByNu
 // No whole-key compatibility correction applies to this method.
 func blockTransactionCountByNumberSpec() MethodSpec {
 	return MethodSpec{
-		Method:   MethodGetBlockTransactionCountByNumber,
-		Workload: adjudication.WorkloadSmall, Engine: adjudication.NewCheckedStrictEngine(standardNullableQuantityProcessing(MethodGetBlockTransactionCountByNumber,
-
-			false), adjudication.RuleCompareQuantity), Normalize: standardNullableQuantityResult(MethodGetBlockTransactionCountByNumber, false),
+		Method:    MethodGetBlockTransactionCountByNumber,
+		Workload:  adjudication.WorkloadSmall,
+		Engine:    adjudication.NewCheckedStrictEngine(standardQuantityProcessing(MethodGetBlockTransactionCountByNumber), adjudication.RuleCompareQuantity),
+		Normalize: standardQuantityResult(MethodGetBlockTransactionCountByNumber),
 
 		Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{0}, HashMethod: MethodGetBlockTransactionCountByHash},
 		Pending:   PendingSpec{Mode: PendingObserve, Pos: 0},

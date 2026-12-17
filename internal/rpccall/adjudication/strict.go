@@ -2,11 +2,9 @@ package adjudication
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"sort"
-	"strings"
 
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -14,30 +12,18 @@ import (
 // cluster is one equivalence class of admissible answers: every source whose
 // response normalizes to the same key.
 type cluster struct {
-	key       string
-	value     json.RawMessage
-	evidence  json.RawMessage
-	sources   []rpc.SourceRef
-	canonical []json.RawMessage
+	value    json.RawMessage
+	evidence json.RawMessage
+	sources  []rpc.SourceRef
 }
 
 type strictFunc struct {
-	canonical       bool
-	canonicalKey    bool
-	includeRPCError bool
-	compareKind     string
-	checked         CheckedProcessor
+	compareKind string
+	checked     CheckedProcessor
 }
 
 func (f strictFunc) MethodRule() MethodRule {
-	return MethodRule{Resolver: RuleResolverStrict, CompareKind: f.compareKind, KeySource: f.keySource(), Result: resultRule(f.canonical)}
-}
-
-func (f strictFunc) keySource() string {
-	if f.canonicalKey {
-		return RuleKeyCanonicalBytes
-	}
-	return RuleKeyNormalizer
+	return MethodRule{Resolver: RuleResolverStrict, CompareKind: f.compareKind, KeySource: RuleKeyCanonicalBytes, Result: RuleResultCanonical}
 }
 
 // skippedAnswer records the cause that kept an observed source out of a cluster.
@@ -101,98 +87,59 @@ func containsSourceID(set map[string]struct{}, id string) bool {
 // winning value, and records each source's verdict from the saved facts.
 func adjudicationCore(
 	c Corroboration,
+	direct bool,
 	obs []rpc.SourceSummary,
 	ranked []cluster,
 	skipped []skippedAnswer,
 	clusterErr error,
-	commit func(rpc.Decision, error, []cluster) (rpc.Decision, error),
-) (rpc.Decision, []SourceVerdict, error) {
-	if decision, err, handled := resourceAdjudication(c, false, obs, ranked, clusterErr); handled {
-		return decision, verdictsFromRanked(obs, ranked, skipped), err
+) (Outcome, error) {
+	decision, err := evaluateStrict(c, direct, obs, ranked, clusterErr)
+	if clusterErr != nil && decision.Adjudication.Reason == rpc.ReasonUnassessed {
+		required := c.Required(len(obs))
+		if direct {
+			required = 1
+		}
+		decision.Adjudication = rankedAdjudication(len(obs), required, nil)
 	}
-	if clusterErr != nil {
-		return rpc.Decision{Status: rpc.Unknown, Adjudication: rankedAdjudication(len(obs), c.Required(len(obs)), nil), Faults: nil}, verdictsFromRanked(obs, nil, skipped), clusterErr
-	}
-	decision, err := c.adjudicate(len(obs), ranked, nil)
-	decision, err = commit(decision, err, ranked)
-	return decision, verdictsFromRanked(obs, ranked, skipped), err
+	decision.Value = bytes.Clone(decision.Value)
+	return judgment(decision, verdictsFromRanked(obs, ranked, skipped), err)
 }
 
 // canonicalCore resolves clusters of already processed canonical values.
 func (f canonicalEngine) canonicalCore(c Corroboration, cobs []SlotObservation) (Outcome, error) {
-	obs := slotSources(cobs)
-	ranked, skipped, err := clusterCanonical(cobs)
-	decision, verdicts, err := adjudicationCore(c, obs, ranked, skipped, err, func(decision rpc.Decision, err error, ranked []cluster) (rpc.Decision, error) {
-		// Group membership already requires exact canonical byte equality.
-		// Only the delivered winner gets a new body; losers remain borrowed.
-		decision.Value = bytes.Clone(ranked[0].value)
+	ranked, skipped, err := rankCanonical(cobs, true)
+	return adjudicationCore(c, false, slotSources(cobs), ranked, skipped, err)
+}
+
+func evaluateStrict(c Corroboration, direct bool, obs []rpc.SourceSummary, ranked []cluster, clusterErr error) (rpc.Decision, error) {
+	if decision, err, handled := resourceAdjudication(c, direct, obs, ranked, clusterErr); handled {
 		return decision, err
-	})
-	return judgment(decision, verdicts, err)
+	}
+	if clusterErr != nil {
+		return rpc.Decision{}, clusterErr
+	}
+	if !direct {
+		return c.adjudicate(len(obs), ranked, nil)
+	}
+	return strictAgreement(len(obs), ranked)
 }
 
 // strictAgreement implements decision 0006: every valid response must agree,
 // and a lone response is Selected.
-func strictAgreement(obs []rpc.SourceSummary, ranked []cluster, skipped []skippedAnswer, clusterErr error, commit func(rpc.Decision, error, []cluster) (rpc.Decision, error)) (rpc.Decision, []SourceVerdict, error) {
-	if decision, err, handled := resourceAdjudication(Corroboration{}, true, obs, ranked, clusterErr); handled {
-		return decision, verdictsFromRanked(obs, ranked, skipped), err
-	}
-	if clusterErr != nil {
-		return rpc.Decision{Adjudication: rankedAdjudication(len(obs), 1, nil)}, verdictsFromRanked(obs, nil, skipped), clusterErr
-	}
-	winner := ranked[0]
+func strictAgreement(basis int, ranked []cluster) (rpc.Decision, error) {
 	decision := winnerDecision(ranked, nil)
-	decision.Adjudication = rankedAdjudication(len(obs), 1, ranked)
+	decision.Adjudication = rankedAdjudication(basis, 1, ranked)
 	decision.Adjudication.Reason = rpc.ReasonAccepted
-	var ret error
 	switch {
 	case len(ranked) != 1:
 		decision.Adjudication.Reason = rpc.ReasonConflictingCandidates
-		ret = fmt.Errorf("strict: %d disagreeing values: %w", len(ranked), rpc.ErrConflict)
-	case len(winner.sources) == 1:
+		return decision, fmt.Errorf("strict: %d disagreeing values: %w", len(ranked), rpc.ErrConflict)
+	case len(ranked[0].sources) == 1:
 		decision.Status = rpc.Selected // no corroboration, no Corroborated claim
 	default:
 		decision.Status = rpc.Corroborated
 	}
-	decision, ret = commit(decision, ret, ranked)
-	return decision, verdictsFromRanked(obs, ranked, skipped), ret
-}
-
-// commitProcessed checks consistency when a checked key can group different
-// canonical bodies. Rejected clusters contribute diagnostics only.
-func commitProcessed(decision rpc.Decision, err error, ranked []cluster) (rpc.Decision, error) {
-	for _, rejected := range ranked[1:] {
-		if cerr := checkCanonical(rejected.canonical); cerr != nil {
-			decision.Faults = append(decision.Faults, fmt.Errorf("rejected cluster: %w", encodingDiagnostic(rejected, cerr)))
-		}
-	}
-	winner := ranked[0]
-	committed, cerr := CommitCanonical(winner.canonical)
-	if cerr != nil {
-		decision.Status = rpc.Unknown
-		decision.Value = nil
-		decision.Faults = append(decision.Faults, encodingDiagnostic(winner, cerr))
-		return decision, cerr
-	}
-	decision.Value = committed
-	return decision, err
-}
-
-// encodingDiagnostic runs only for an inconsistent cluster. It summarizes
-// the already encoded bytes without copying payloads or interpreting sources.
-func encodingDiagnostic(cl cluster, err error) error {
-	parts := make([]string, len(cl.sources))
-	for i, source := range cl.sources {
-		encoded := cl.canonical[i]
-		digest := sha256.Sum256(encoded)
-		parts[i] = fmt.Sprintf("source %q canonical length %d sha256 %x", source.ID, len(encoded), digest)
-	}
-	return fmt.Errorf("%w; encodings: %s", err, strings.Join(parts, "; "))
-}
-
-// clusterCanonical groups canonical result bodies and retains their delivery bytes.
-func clusterCanonical(cobs []SlotObservation) ([]cluster, []skippedAnswer, error) {
-	return rankCanonical(cobs, true)
+	return decision, nil
 }
 
 // EvaluateCanonical is a pure support query over saved processing outcomes.
@@ -200,13 +147,7 @@ func clusterCanonical(cobs []SlotObservation) ([]cluster, []skippedAnswer, error
 // evidence, or updates candidate ownership.
 func (f canonicalEngine) evaluateCanonical(c Corroboration, cobs []SlotObservation) (rpc.Decision, error) {
 	ranked, _, err := rankCanonical(cobs, false)
-	if decision, resourceErr, handled := resourceAdjudication(c, false, slotSources(cobs), ranked, err); handled {
-		return decision, resourceErr
-	}
-	if err != nil {
-		return rpc.Decision{}, err
-	}
-	return c.adjudicate(len(cobs), ranked, nil)
+	return evaluateStrict(c, false, slotSources(cobs), ranked, err)
 }
 
 func rankCanonical(cobs []SlotObservation, material bool) ([]cluster, []skippedAnswer, error) {

@@ -195,19 +195,7 @@ func TestStrictCanonicalRouteKeepsFailedSlots(t *testing.T) {
 // pre-computed canonical results produce the same decision facts — value,
 // support, provenance, representative, status — under the same snapshot.
 func TestStrictCanonicalRouteEquivalenceWithRawRoute(t *testing.T) {
-	normalize := func(raw json.RawMessage) (string, error) {
-		var decoded any
-		if err := json.Unmarshal(raw, &decoded); err != nil {
-			return "", err
-		}
-		encoded, _ := json.Marshal(decoded)
-		return string(encoded), nil
-	}
-	encoder := func(raw json.RawMessage) (json.RawMessage, error) {
-		encoded, err := normalize(raw)
-		return json.RawMessage(encoded), err
-	}
-	rawPolicy := NewStrictEngine(normalize, WithCanonicalValue(encoder))
+	rawPolicy := strictJSONEngine()
 	// The canonical contract consumes the processed values only.
 	canonicalPolicy := NewCanonicalEngine(nil, RuleCompareMethodSpecific)
 
@@ -217,11 +205,11 @@ func TestStrictCanonicalRouteEquivalenceWithRawRoute(t *testing.T) {
 	}
 	var cobs []SlotObservation
 	for _, item := range rawObservations {
-		processedBytes, err := normalize(item.Response.Answer.Result)
+		processedBytes, err := rpc.EncodeCanonicalJSON(item.Response.Answer.Result)
 		if err != nil {
 			t.Fatal(err)
 		}
-		processed, err := NewCanonicalResult(json.RawMessage(processedBytes), item.Evidence)
+		processed, err := NewCanonicalResult(processedBytes, item.Evidence)
 		if err != nil {
 			t.Fatal(err)
 		}

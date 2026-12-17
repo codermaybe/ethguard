@@ -13,8 +13,10 @@ const MethodBlobBaseFee = "eth_blobBaseFee"
 // internally. No whole-key compatibility correction applies to this method.
 func blobBaseFeeSpec() MethodSpec {
 	return MethodSpec{
-		Method:   MethodBlobBaseFee,
-		Workload: adjudication.WorkloadSmall, Engine: adjudication.NewCheckedMedianEngine(standardQuantityProcessing(MethodBlobBaseFee)), Normalize: standardQuantityResult(MethodBlobBaseFee),
+		Method:    MethodBlobBaseFee,
+		Workload:  adjudication.WorkloadSmall,
+		Engine:    adjudication.NewCheckedMedianEngine(medianQuantityProcessing(MethodBlobBaseFee)),
+		Normalize: standardQuantityResult(MethodBlobBaseFee),
 	}
 }
 

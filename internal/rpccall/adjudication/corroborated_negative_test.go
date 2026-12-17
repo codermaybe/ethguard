@@ -18,7 +18,7 @@ import (
 // carry Status Unknown (the zero value claims nothing, so only a nil error
 // plus Status == Corroborated counts).
 func TestCorroboratedRejectsSingleSource(t *testing.T) {
-	p := NewStrictEngine(rpc.CanonicalJSON)
+	p := strictJSONEngine()
 	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
 		{Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("timeout")}}},
 		obs(`"0x1"`),
@@ -35,7 +35,7 @@ func TestCorroboratedRejectsSingleSource(t *testing.T) {
 }
 
 func TestCorroboratedQuorumFailureIsConflict(t *testing.T) {
-	p := NewStrictEngine(rpc.CanonicalJSON)
+	p := strictJSONEngine()
 	decision, err := ResolveObservations(context.Background(), p, &Corroboration{Floor: 2}, false, rpc.Request{}, []rpc.Observation{
 		obs(`1`), obs(`1`), obs(`2`), obs(`3`), obs(`4`),
 	})
@@ -104,7 +104,7 @@ func TestCorroboratedStatusLabels(t *testing.T) {
 
 func TestCorroboratedEvidenceIsProviderBacked(t *testing.T) {
 	a, b, c := src(), src(), src()
-	p := NewStrictEngine(rpc.CanonicalJSON)
+	p := strictJSONEngine()
 	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{
 		{Attempted: true, Source: a, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: []byte(`"0x1"`)}}},
 		{Attempted: true, Source: b, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: []byte(`"0x1"`)}}},

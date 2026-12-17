@@ -73,7 +73,7 @@ func TestOutcomeVerdictCarriesSourceIdentityAndError(t *testing.T) {
 // by making two internally consistent-looking copies of the same supporter.
 func TestOutcomeRejectsContradictoryVotingEvidence(t *testing.T) {
 	inputs := []rpc.Observation{obs(`1`), obs(`1`)}
-	base, err := ResolveObservations(context.Background(), NewStrictEngine(rpc.CanonicalJSON), &Corroboration{Floor: 2}, false, rpc.Request{}, inputs)
+	base, err := ResolveObservations(context.Background(), strictJSONEngine(), &Corroboration{Floor: 2}, false, rpc.Request{}, inputs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestOutcomeRejectsContradictoryVotingEvidence(t *testing.T) {
 			}
 		})
 	}
-	single, _ := ResolveObservations(context.Background(), NewStrictEngine(rpc.CanonicalJSON), nil, false, rpc.Request{}, inputs[:1])
+	single, _ := ResolveObservations(context.Background(), strictJSONEngine(), nil, false, rpc.Request{}, inputs[:1])
 	single.Decision.Status = rpc.Corroborated
 	if !errors.Is(single.Validate(inputs[:1]), rpc.ErrInvalidOutcome) {
 		t.Fatal("one source manufactured corroboration")
@@ -129,7 +129,7 @@ func (e nonComparableCause) Error() string { return e[0] }
 func TestOutcomeKeepsNonComparableCauseAndUnassessedTail(t *testing.T) {
 	cause := nonComparableCause{"dial failed"}
 	inputs := []rpc.Observation{obs(`1`), obs(`1`), {Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Cause: cause}}}}
-	outcome, err := ResolveObservations(context.Background(), NewStrictEngine(rpc.CanonicalJSON), &Corroboration{Floor: 2}, false, rpc.Request{}, inputs)
+	outcome, err := ResolveObservations(context.Background(), strictJSONEngine(), &Corroboration{Floor: 2}, false, rpc.Request{}, inputs)
 	if err != nil || outcome.Validate(inputs) != nil {
 		t.Fatalf("valid non-comparable error rejected: %v", err)
 	}
@@ -151,7 +151,7 @@ func TestOutcomeSourceProjectionPreservesCompositeDiagnostics(t *testing.T) {
 			sourceCause := errors.New("source disconnected")
 			coordinatorCause := errors.New("collection interrupted")
 			inputs := []rpc.Observation{obs(`1`), obs(`1`), {Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Cause: sourceCause}}}}
-			outcome, err := ResolveObservations(context.Background(), NewStrictEngine(rpc.CanonicalJSON), &Corroboration{Floor: 2}, false, rpc.Request{}, inputs)
+			outcome, err := ResolveObservations(context.Background(), strictJSONEngine(), &Corroboration{Floor: 2}, false, rpc.Request{}, inputs)
 			if err != nil || len(outcome.Decision.Faults) != 1 {
 				t.Fatalf("resolve = %+v, %v", outcome.Decision, err)
 			}

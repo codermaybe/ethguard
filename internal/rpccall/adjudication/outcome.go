@@ -397,6 +397,13 @@ func (o Outcome) VerdictFor(id string) (SourceVerdict, bool) {
 	return SourceVerdict{}, false
 }
 
+func sourceRefLess(left, right rpc.SourceRef) bool {
+	if left.ID != right.ID {
+		return left.ID < right.ID
+	}
+	return left.Name < right.Name
+}
+
 func sortSourceVerdicts(verdicts []SourceVerdict) {
 	for i := 1; i < len(verdicts); i++ {
 		for j := i; j > 0 && sourceRefLess(verdicts[j].Source, verdicts[j-1].Source); j-- {

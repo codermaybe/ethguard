@@ -28,31 +28,82 @@ func checkedResult(process adjudication.CheckedProcessor) func(json.RawMessage) 
 // Each binding validates the original view through its generated method root.
 // The method wrapper retains the stable scalar diagnostic class, and the
 // generated schema path stays in the wrapped cause.
+func readQuantity(method string, view jsonsafe.Value, allowNull bool) (string, error) {
+	if err := response.ValidateResult(method, view); err != nil {
+		return "", fmt.Errorf("%w: hex quantity: %w", rpc.ErrMalformedResponse, err)
+	}
+	if view.Kind() == 'n' {
+		if !allowNull {
+			return "", fmt.Errorf("%w: hex quantity: null is not admitted by this method", rpc.ErrMalformedResponse)
+		}
+		return "", nil
+	}
+	text, err := codec.DecodeJSONString(view.Raw())
+	if err != nil {
+		return "", fmt.Errorf("%w: hex quantity: %w", rpc.ErrMalformedResponse, err)
+	}
+	return text, nil
+}
+
 func standardQuantityProcessing(method string) adjudication.CheckedProcessor {
 	return standardNullableQuantityProcessing(method, false)
 }
 
 func standardNullableQuantityProcessing(method string, allowNull bool) adjudication.CheckedProcessor {
 	return func(view jsonsafe.Value) (adjudication.ProcessedValue, error) {
-		if err := response.ValidateResult(method, view); err != nil {
-			return adjudication.ProcessedValue{}, fmt.Errorf("%w: hex quantity: %w", rpc.ErrMalformedResponse, err)
+		text, err := readQuantity(method, view, allowNull)
+		if err != nil {
+			return adjudication.ProcessedValue{}, err
 		}
 		if view.Kind() == 'n' {
-			if !allowNull {
-				return adjudication.ProcessedValue{}, fmt.Errorf("%w: hex quantity: null is not admitted by this method", rpc.ErrMalformedResponse)
-			}
-			return adjudication.ProcessedValue{Key: "null", Canonical: json.RawMessage("null")}, nil
+			return adjudication.ProcessedValue{Canonical: json.RawMessage("null")}, nil
 		}
-		text, err := codec.DecodeJSONString(view.Raw())
-		if err != nil {
-			return adjudication.ProcessedValue{}, fmt.Errorf("%w: hex quantity: %w", rpc.ErrMalformedResponse, err)
+		if !codec.IsCanonicalQuantity(text) {
+			return adjudication.ProcessedValue{}, fmt.Errorf("%w: hex quantity: invalid canonical quantity %q", rpc.ErrMalformedResponse, text)
 		}
-		key, err := codec.QuantityDecimal(text)
+		canonical, err := json.Marshal(text)
+		return adjudication.ProcessedValue{Canonical: canonical}, err
+	}
+}
+
+func readDecimalQuantity(method string, view jsonsafe.Value, allowNull bool) (text, key string, err error) {
+	text, err = readQuantity(method, view, allowNull)
+	if err != nil {
+		return "", "", err
+	}
+	if view.Kind() == 'n' {
+		return "", "null", nil
+	}
+	key, err = codec.QuantityDecimal(text)
+	if err != nil {
+		return "", "", fmt.Errorf("%w: hex quantity: %w", rpc.ErrMalformedResponse, err)
+	}
+	return text, key, nil
+}
+
+func medianQuantityProcessing(method string) adjudication.CheckedProcessor {
+	return func(view jsonsafe.Value) (adjudication.ProcessedValue, error) {
+		text, key, err := readDecimalQuantity(method, view, false)
 		if err != nil {
-			return adjudication.ProcessedValue{}, fmt.Errorf("%w: hex quantity: %w", rpc.ErrMalformedResponse, err)
+			return adjudication.ProcessedValue{}, err
 		}
 		canonical, err := json.Marshal(text)
 		return adjudication.ProcessedValue{Key: key, Canonical: canonical}, err
+	}
+}
+
+func standardQuantityResult(method string) func(json.RawMessage) (string, error) {
+	return standardNullableQuantityResult(method, false)
+}
+
+func standardNullableQuantityResult(method string, allowNull bool) func(json.RawMessage) (string, error) {
+	return func(raw json.RawMessage) (string, error) {
+		view, err := jsonsafe.Parse(raw)
+		if err != nil {
+			return "", err
+		}
+		_, key, err := readDecimalQuantity(method, view, allowNull)
+		return key, err
 	}
 }
 
@@ -75,14 +126,6 @@ func standardDataProcessing(method string, size int) adjudication.CheckedProcess
 		canonical, err := json.Marshal(text)
 		return adjudication.ProcessedValue{Key: text, Canonical: canonical}, err
 	}
-}
-
-func standardQuantityResult(method string) func(json.RawMessage) (string, error) {
-	return checkedResult(standardQuantityProcessing(method))
-}
-
-func standardNullableQuantityResult(method string, allowNull bool) func(json.RawMessage) (string, error) {
-	return checkedResult(standardNullableQuantityProcessing(method, allowNull))
 }
 
 func standardDataResult(method string, size int) func(json.RawMessage) (string, error) {

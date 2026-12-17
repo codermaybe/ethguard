@@ -1,10 +1,6 @@
 package methods
 
-import (
-	"encoding/json"
-
-	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-)
+import "github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 
 // MethodGetBlockTransactionCountByHash is the JSON-RPC method spelling this
 // file owns. It counts transactions in one immutable block and is distinct
@@ -15,11 +11,12 @@ const MethodGetBlockTransactionCountByHash = "eth_getBlockTransactionCountByHash
 // quantity comparison over the strict resolver. No whole-key compatibility
 // correction applies to this method.
 func blockTransactionCountByHashSpec() MethodSpec {
+	const allowNull = true
 	return MethodSpec{
-		Method:   MethodGetBlockTransactionCountByHash,
-		Workload: adjudication.WorkloadSmall, Engine: adjudication.NewCheckedStrictEngine(standardNullableQuantityProcessing(MethodGetBlockTransactionCountByHash,
-
-			true), adjudication.RuleCompareQuantity), Normalize: normalizeTransactionCount,
+		Method:    MethodGetBlockTransactionCountByHash,
+		Workload:  adjudication.WorkloadSmall,
+		Engine:    adjudication.NewCheckedStrictEngine(standardNullableQuantityProcessing(MethodGetBlockTransactionCountByHash, allowNull), adjudication.RuleCompareQuantity),
+		Normalize: standardNullableQuantityResult(MethodGetBlockTransactionCountByHash, allowNull),
 	}
 }
 
@@ -28,11 +25,4 @@ func blockTransactionCountByHashDescriptor() MethodDescriptor {
 		Adapter:   "TransactionCount",
 		Alignment: "v1.17.10",
 	}
-}
-
-// normalizeTransactionCount admits the protocol's null absence so strict
-// resolution can preserve it for the typed boundary, while applying the
-// canonical wire quantity grammar to actual counts.
-func normalizeTransactionCount(value json.RawMessage) (string, error) {
-	return standardNullableQuantityResult(MethodGetBlockTransactionCountByHash, true)(value)
 }
