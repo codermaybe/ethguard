@@ -90,7 +90,7 @@ type LogsSubscription struct {
 }
 
 // NewLogs freezes the filter and validates its policy before obtaining sources.
-func NewLogs(owner, setup context.Context, load func() ([]Source, error), q ethapi.FilterQuery, p LogsSubscriptionPolicy, mode rpc.CorroborationMode, hooks ...RuntimeHooks) (*LogsSubscription, error) {
+func NewLogs(owner, setup context.Context, load func() ([]Source, error), q ethapi.FilterQuery, p LogsSubscriptionPolicy, mode rpc.CorroborationMode, hooks RuntimeHooks) (*LogsSubscription, error) {
 	filter, err := compileLogsFilter(q)
 	if err != nil {
 		return nil, err
@@ -102,7 +102,7 @@ func NewLogs(owner, setup context.Context, load func() ([]Source, error), q etha
 	if err != nil {
 		return nil, err
 	}
-	shared, err := newContentSubscription[LogsEvent](owner, setup, sources, p.Head, p.MemoryBytes, p.MaxConcurrentRequests, uint64(unsafe.Sizeof(LogsSubscription{}))+logsFilterBytes(filter), mode, hooks...)
+	shared, err := newContentSubscription[LogsEvent](owner, setup, sources, p.Head, p.MemoryBytes, p.MaxConcurrentRequests, uint64(unsafe.Sizeof(LogsSubscription{}))+logsFilterBytes(filter), mode, hooks)
 	if err != nil {
 		return nil, err
 	}

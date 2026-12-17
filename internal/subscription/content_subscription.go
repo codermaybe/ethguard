@@ -121,7 +121,7 @@ type contentRequest struct {
 	release      func()
 }
 
-func newContentSubscription[E any](owner, setup context.Context, sources []Source, headPolicy HeadSubscriptionPolicy, memory uint64, concurrency int, extra uint64, mode rpc.CorroborationMode, hooks ...RuntimeHooks) (*contentSubscription[E], error) {
+func newContentSubscription[E any](owner, setup context.Context, sources []Source, headPolicy HeadSubscriptionPolicy, memory uint64, concurrency int, extra uint64, mode rpc.CorroborationMode, hooks RuntimeHooks) (*contentSubscription[E], error) {
 	if err := setup.Err(); err != nil {
 		return nil, err
 	}
@@ -142,7 +142,7 @@ func newContentSubscription[E any](owner, setup context.Context, sources []Sourc
 	if extra > ^uint64(0)-fixedBytes {
 		return nil, ErrMemoryBudget
 	}
-	h := firstRuntimeHooks(hooks)
+	h := hooks
 	budget := newMemoryBudgetWithHook(memory, h.OnBytesChanged)
 	fixed, err := budget.Reserve(fixedBytes + extra)
 	if err != nil {

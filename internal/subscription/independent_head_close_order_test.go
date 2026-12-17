@@ -14,7 +14,7 @@ func TestIndependentHeadIntentionalTerminalPrecedesVisibleQueueAbort(t *testing.
 			owner, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			source, _ := newHeadSource("independent")
-			s, err := startNewHeadSubscription(owner, context.Background(), []Source{source}, DefaultHeadSubscriptionPolicy(), rpc.CorroborationForwarded)
+			s, err := startNewHeadSubscription(owner, context.Background(), []Source{source}, DefaultHeadSubscriptionPolicy(), rpc.CorroborationForwarded, RuntimeHooks{})
 			if err != nil {
 				t.Fatal(err)
 			}

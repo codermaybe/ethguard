@@ -20,7 +20,7 @@ func TestContentFixedBudgetRejectsExtraOverflowAfterSetupCancellation(t *testing
 		if canceled {
 			cancel()
 		}
-		stream, err := newContentSubscription[LogsEvent](t.Context(), setup, nil, testHeadPolicy(), ^uint64(0), 1, ^uint64(0), rpc.CorroborationForwarded)
+		stream, err := newContentSubscription[LogsEvent](t.Context(), setup, nil, testHeadPolicy(), ^uint64(0), 1, ^uint64(0), rpc.CorroborationForwarded, RuntimeHooks{})
 		cancel()
 		want := ErrMemoryBudget
 		if canceled {

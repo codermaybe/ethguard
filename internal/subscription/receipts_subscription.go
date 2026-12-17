@@ -112,7 +112,7 @@ func validateReceiptsPolicy(p ReceiptsSubscriptionPolicy) error {
 }
 
 // NewReceipts freezes the filter and validates its policy before obtaining sources.
-func NewReceipts(owner, setup context.Context, load func() ([]Source, error), q *ethapi.TransactionReceiptsQuery, p ReceiptsSubscriptionPolicy, mode rpc.CorroborationMode, hooks ...RuntimeHooks) (*ReceiptsSubscription, error) {
+func NewReceipts(owner, setup context.Context, load func() ([]Source, error), q *ethapi.TransactionReceiptsQuery, p ReceiptsSubscriptionPolicy, mode rpc.CorroborationMode, hooks RuntimeHooks) (*ReceiptsSubscription, error) {
 	filter, err := compileReceiptsFilter(q)
 	if err != nil {
 		return nil, err
@@ -125,7 +125,7 @@ func NewReceipts(owner, setup context.Context, load func() ([]Source, error), q 
 		return nil, err
 	}
 	resolver := adjudication.NewCanonicalEngine(nil, adjudication.RuleCompareMethodSpecific)
-	shared, err := newContentSubscription[ReceiptsEvent](owner, setup, sources, p.Head, p.MemoryBytes, p.MaxConcurrentRequests, uint64(unsafe.Sizeof(ReceiptsSubscription{}))+uint64(len(filter))*192, mode, hooks...)
+	shared, err := newContentSubscription[ReceiptsEvent](owner, setup, sources, p.Head, p.MemoryBytes, p.MaxConcurrentRequests, uint64(unsafe.Sizeof(ReceiptsSubscription{}))+uint64(len(filter))*192, mode, hooks)
 	if err != nil {
 		return nil, err
 	}

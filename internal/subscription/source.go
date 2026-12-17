@@ -17,13 +17,6 @@ type RuntimeHooks struct {
 	OnClose        func()
 }
 
-func firstRuntimeHooks(hooks []RuntimeHooks) RuntimeHooks {
-	if len(hooks) == 0 {
-		return RuntimeHooks{}
-	}
-	return hooks[0]
-}
-
 func (h RuntimeHooks) acquireFetch(ctx context.Context) (func(), error) {
 	if h.FetchGate == nil {
 		return func() {}, nil

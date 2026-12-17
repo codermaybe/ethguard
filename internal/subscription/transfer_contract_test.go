@@ -188,7 +188,7 @@ func TestHeadIntentionalTerminationPrecedesQueueAbort(t *testing.T) {
 			owner, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			source, _ := newHeadSource("a")
-			s, err := startNewHeadSubscription(owner, context.Background(), []Source{source}, testHeadPolicy(), rpc.CorroborationForwarded)
+			s, err := startNewHeadSubscription(owner, context.Background(), []Source{source}, testHeadPolicy(), rpc.CorroborationForwarded, RuntimeHooks{})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -89,7 +89,7 @@ func TestNewHeadQuorumDeduplicatesAndReplacesSourceTips(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, fa := newHeadSource("a")
 		b, fb := newHeadSource("b")
-		sub, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{a, b}, testHeadPolicy(), rpc.CorroborationMajority)
+		sub, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{a, b}, testHeadPolicy(), rpc.CorroborationMajority, RuntimeHooks{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -124,7 +124,7 @@ func TestNewHeadOwnerCancelDoesNotPublishIntentionalCloseError(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		a, _ := newHeadSource("a")
 		b, _ := newHeadSource("b")
-		s, err := startNewHeadSubscription(ctx, context.Background(), []Source{a, b}, testHeadPolicy(), rpc.CorroborationMajority)
+		s, err := startNewHeadSubscription(ctx, context.Background(), []Source{a, b}, testHeadPolicy(), rpc.CorroborationMajority, RuntimeHooks{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -172,7 +172,7 @@ func TestHeadAncestorNeedsOneObjectAndReturnsAtomicGapDelta(t *testing.T) {
 				}
 				policy := testHeadPolicy()
 				policy.RecoveryTimeout = time.Second
-				s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{&headLookupSource{a, lookup(false)}, &headLookupSource{b, lookup(!enough)}}, policy, rpc.CorroborationMajority)
+				s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{&headLookupSource{a, lookup(false)}, &headLookupSource{b, lookup(!enough)}}, policy, rpc.CorroborationMajority, RuntimeHooks{})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -242,7 +242,7 @@ func TestHeadOneObjectArrivalDrainsRecoveringAndNewerReadyTargets(t *testing.T) 
 		}
 		policy := testHeadPolicy()
 		policy.MaxConcurrentRequests = 1
-		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{&headLookupSource{a, lookup}, b}, policy, rpc.CorroborationMajority)
+		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{&headLookupSource{a, lookup}, b}, policy, rpc.CorroborationMajority, RuntimeHooks{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -283,7 +283,7 @@ func TestHeadProducerFailureDrainsMultipleDeltasAndCloseReleases(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, fa := newHeadSource("a")
 		b, fb := newHeadSource("b")
-		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{a, b}, testHeadPolicy(), rpc.CorroborationMajority)
+		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{a, b}, testHeadPolicy(), rpc.CorroborationMajority, RuntimeHooks{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -327,7 +327,7 @@ func TestHeadOpenReservesTerminalControlBeforeNetwork(t *testing.T) {
 		policy.MemoryBytes = 16
 		policy.WireBytes = 16
 		policy.MaxMessageBytes = 16
-		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{a, b}, policy, rpc.CorroborationMajority)
+		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{a, b}, policy, rpc.CorroborationMajority, RuntimeHooks{})
 		if s != nil || !errors.Is(err, ErrMemoryBudget) {
 			t.Fatalf("open admission %v %v", s, err)
 		}
@@ -340,7 +340,7 @@ func TestHeadProducerFinishedThenOwnerCancelReleasesUnreadQueue(t *testing.T) {
 		defer cancel()
 		a, fa := newHeadSource("a")
 		b, fb := newHeadSource("b")
-		s, err := startNewHeadSubscription(owner, context.Background(), []Source{a, b}, testHeadPolicy(), rpc.CorroborationMajority)
+		s, err := startNewHeadSubscription(owner, context.Background(), []Source{a, b}, testHeadPolicy(), rpc.CorroborationMajority, RuntimeHooks{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -394,7 +394,7 @@ func TestHeadDisconnectRevokesBeforeSlowCleanupAndHealthyQuorumContinues(t *test
 		started, release := make(chan struct{}), make(chan struct{})
 		unblock := sync.OnceFunc(func() { close(release) })
 		fa.cleanup = sync.OnceFunc(func() { close(started); <-release })
-		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{a, b, c}, testHeadPolicy(), rpc.CorroborationMajority)
+		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{a, b, c}, testHeadPolicy(), rpc.CorroborationMajority, RuntimeHooks{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -448,7 +448,7 @@ func TestHeadInvalidParentHeightRevokesOnlyThatSource(t *testing.T) {
 		a, fa := newHeadSource("a")
 		b, fb := newHeadSource("b")
 		c, fc := newHeadSource("c")
-		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{a, b, c}, testHeadPolicy(), rpc.CorroborationMajority)
+		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{a, b, c}, testHeadPolicy(), rpc.CorroborationMajority, RuntimeHooks{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -490,7 +490,7 @@ func TestHeadDisconnectAuditAdmissionFailureTerminates(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, fa := newHeadSource("a")
 		b, fb := newHeadSource("b")
-		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{a, b}, testHeadPolicy(), rpc.CorroborationMajority)
+		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{a, b}, testHeadPolicy(), rpc.CorroborationMajority, RuntimeHooks{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -524,7 +524,7 @@ func TestHeadRealHeaderLongAdvanceAndForkRetentionPlateaus(t *testing.T) {
 		c, fc := newHeadSource("c")
 		policy := testHeadPolicy()
 		policy.RetainedNodes = 4
-		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{a, b, c}, policy, rpc.CorroborationMajority)
+		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{a, b, c}, policy, rpc.CorroborationMajority, RuntimeHooks{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -585,7 +585,7 @@ func TestHeadAuditClockExpiresOldestFactWithUnreadQueue(t *testing.T) {
 		policy := testHeadPolicy()
 		policy.AuditTimeout = 50 * time.Millisecond
 		policy.Gate = HeadGatePolicy{Initial: time.Millisecond, Min: time.Millisecond, Max: time.Millisecond}
-		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{a, b}, policy, rpc.CorroborationMajority)
+		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{a, b}, policy, rpc.CorroborationMajority, RuntimeHooks{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -647,7 +647,7 @@ func TestHeadEstimatorUsesCommittedSameHashOutsideLockAndClamps(t *testing.T) {
 			return time.Hour
 		}
 		var err error
-		s, err = startNewHeadSubscription(context.Background(), context.Background(), []Source{a, b}, policy, rpc.CorroborationMajority)
+		s, err = startNewHeadSubscription(context.Background(), context.Background(), []Source{a, b}, policy, rpc.CorroborationMajority, RuntimeHooks{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -709,7 +709,7 @@ func TestHeadCanceledObsoleteRequestOccupiesLimitUntilItExits(t *testing.T) {
 		}
 		policy := testHeadPolicy()
 		policy.MaxConcurrentRequests = 1
-		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{&headLookupSource{a, lookup}, b}, policy, rpc.CorroborationMajority)
+		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{&headLookupSource{a, lookup}, b}, policy, rpc.CorroborationMajority, RuntimeHooks{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -765,7 +765,7 @@ func TestHeadUnreadReorgRoundTripKeepsEveryDelta(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, fa := newHeadSource("a")
 		b, fb := newHeadSource("b")
-		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{a, b}, testHeadPolicy(), rpc.CorroborationMajority)
+		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{a, b}, testHeadPolicy(), rpc.CorroborationMajority, RuntimeHooks{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -809,7 +809,7 @@ func TestHeadCloseJoinsCancelledLookupBeforeReturning(t *testing.T) {
 			<-release
 			return nil, ctx.Err()
 		}
-		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{&headLookupSource{a, lookup}, &headLookupSource{b, lookup}}, testHeadPolicy(), rpc.CorroborationMajority)
+		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{&headLookupSource{a, lookup}, &headLookupSource{b, lookup}}, testHeadPolicy(), rpc.CorroborationMajority, RuntimeHooks{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -881,7 +881,7 @@ func TestHeadAncestorResponseCannotBeResignedAfterEpochChange(t *testing.T) {
 		}
 		policy := testHeadPolicy()
 		policy.AuditTimeout = 200 * time.Millisecond
-		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{&headLookupSource{a, lookup}, &headLookupSource{b, lookup}}, policy, rpc.CorroborationMajority)
+		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{&headLookupSource{a, lookup}, &headLookupSource{b, lookup}}, policy, rpc.CorroborationMajority, RuntimeHooks{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -962,7 +962,7 @@ func TestHeadAncestorQuorumDoesNotWaitForBlockedMinority(t *testing.T) {
 		}
 		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{
 			&headLookupSource{a, fast()}, &headLookupSource{b, fast()}, &headLookupSource{c, slow},
-		}, testHeadPolicy(), rpc.CorroborationMajority)
+		}, testHeadPolicy(), rpc.CorroborationMajority, RuntimeHooks{})
 		if err != nil {
 			t.Fatal(err)
 		}

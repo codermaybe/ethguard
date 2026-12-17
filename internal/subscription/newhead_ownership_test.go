@@ -24,7 +24,7 @@ func TestHeadReleasesAcceptedAndRejectedNotifications(t *testing.T) {
 		t.Run(shape, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				source, feed := newHeadSource("a")
-				s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{source}, testHeadPolicy(), rpc.CorroborationForwarded)
+				s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{source}, testHeadPolicy(), rpc.CorroborationForwarded, RuntimeHooks{})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -125,7 +125,7 @@ func TestHeadEstablishmentAndReconnectJoinOwnerClose(t *testing.T) {
 				owner, cancel := context.WithCancel(context.Background())
 				p := testHeadPolicy()
 				p.RetryDelay = time.Millisecond
-				s, err := startNewHeadSubscription(owner, context.Background(), []Source{blocking}, p, rpc.CorroborationForwarded)
+				s, err := startNewHeadSubscription(owner, context.Background(), []Source{blocking}, p, rpc.CorroborationForwarded, RuntimeHooks{})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -189,7 +189,7 @@ func TestHeadExhaustedSourcesPublishTerminalBeforeSlowCleanup(t *testing.T) {
 		releaseOnce := sync.OnceFunc(func() { close(release) })
 		var unsubscribes atomic.Int32
 		feed.cleanup = func() { unsubscribes.Add(1); cleaning <- struct{}{}; <-release }
-		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{source}, testHeadPolicy(), rpc.CorroborationForwarded)
+		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{source}, testHeadPolicy(), rpc.CorroborationForwarded, RuntimeHooks{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -268,7 +268,7 @@ func TestHeadStopBeforeEpochAdmissionPreventsSubscribe(t *testing.T) {
 		source, _ := newHeadSource("a")
 		delayed := &delayedHeadIdentitySource{newHeadTestSource: source, beforeAdmission: make(chan struct{}), releaseAdmission: make(chan struct{})}
 		release := sync.OnceFunc(func() { close(delayed.releaseAdmission) })
-		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{delayed}, testHeadPolicy(), rpc.CorroborationForwarded)
+		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{delayed}, testHeadPolicy(), rpc.CorroborationForwarded, RuntimeHooks{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -307,7 +307,7 @@ func TestHeadBindFailureRetiresOpenedEpochBeforeOtherCleanup(t *testing.T) {
 		fa.cleanup = func() { cleaning <- struct{}{}; <-cleanup }
 		p := testHeadPolicy()
 		p.RetryDelay = time.Millisecond
-		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{a, delayed}, p, rpc.CorroborationMajority)
+		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{a, delayed}, p, rpc.CorroborationMajority, RuntimeHooks{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -355,7 +355,7 @@ func TestHeadSetupFailureRetiresEpochAndKeepsRetryOpportunity(t *testing.T) {
 		}}
 		p := testHeadPolicy()
 		p.RetryDelay = time.Hour
-		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{retrying}, p, rpc.CorroborationForwarded)
+		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{retrying}, p, rpc.CorroborationForwarded, RuntimeHooks{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -405,7 +405,7 @@ func TestHeadConcurrentCloseJoinsEstimatorAndOwnerWatcher(t *testing.T) {
 			return time.Millisecond
 		}}
 		var err error
-		s, err = startNewHeadSubscription(context.Background(), context.Background(), []Source{a, b}, p, rpc.CorroborationMajority)
+		s, err = startNewHeadSubscription(context.Background(), context.Background(), []Source{a, b}, p, rpc.CorroborationMajority, RuntimeHooks{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -453,7 +453,7 @@ func TestHeadVisibleOwnerCancellationWinsBeforeWatcherObtainsControl(t *testing.
 	synctest.Test(t, func(t *testing.T) {
 		source, _ := newHeadSource("a")
 		owner, cancel := context.WithCancel(context.Background())
-		s, err := startNewHeadSubscription(owner, context.Background(), []Source{source}, testHeadPolicy(), rpc.CorroborationForwarded)
+		s, err := startNewHeadSubscription(owner, context.Background(), []Source{source}, testHeadPolicy(), rpc.CorroborationForwarded, RuntimeHooks{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -502,7 +502,7 @@ func TestHeadRepeatedReconnectWindowsKeepFIFOAndReleaseHistory(t *testing.T) {
 		p.RetainedNodes = 4
 		p.RetryDelay, p.TipTTL = 24*time.Hour, 6*time.Hour
 		p.Gate = HeadGatePolicy{Initial: time.Hour, Min: time.Hour, Max: time.Hour}
-		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{reconnecting}, p, rpc.CorroborationForwarded)
+		s, err := startNewHeadSubscription(context.Background(), context.Background(), []Source{reconnecting}, p, rpc.CorroborationForwarded, RuntimeHooks{})
 		if err != nil {
 			t.Fatal(err)
 		}

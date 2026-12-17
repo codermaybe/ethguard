@@ -313,15 +313,15 @@ func validateHeadPolicy(p HeadSubscriptionPolicy) error {
 }
 
 // NewHead captures fixed membership before validating and starting its stream.
-func NewHead(owner, setup context.Context, load func() ([]Source, error), p HeadSubscriptionPolicy, mode rpc.CorroborationMode, hooks ...RuntimeHooks) (*HeadSubscription, error) {
+func NewHead(owner, setup context.Context, load func() ([]Source, error), p HeadSubscriptionPolicy, mode rpc.CorroborationMode, hooks RuntimeHooks) (*HeadSubscription, error) {
 	sources, err := snapshotSources(load, mode)
 	if err != nil {
 		return nil, err
 	}
-	return startNewHeadSubscription(owner, setup, sources, p, mode, hooks...)
+	return startNewHeadSubscription(owner, setup, sources, p, mode, hooks)
 }
 
-func startNewHeadSubscription(ownerCtx, setupCtx context.Context, sources []Source, policy HeadSubscriptionPolicy, mode rpc.CorroborationMode, hooks ...RuntimeHooks) (*HeadSubscription, error) {
+func startNewHeadSubscription(ownerCtx, setupCtx context.Context, sources []Source, policy HeadSubscriptionPolicy, mode rpc.CorroborationMode, hooks RuntimeHooks) (*HeadSubscription, error) {
 	if err := validateHeadPolicy(policy); err != nil {
 		return nil, err
 	}
@@ -332,7 +332,7 @@ func startNewHeadSubscription(ownerCtx, setupCtx context.Context, sources []Sour
 	if mode == rpc.CorroborationForwarded {
 		m = ForwardedMode
 	}
-	h := firstRuntimeHooks(hooks)
+	h := hooks
 	budget := newMemoryBudgetWithHook(policy.MemoryBytes, h.OnBytesChanged)
 	members := make([]string, len(sources))
 	for i, p := range sources {
