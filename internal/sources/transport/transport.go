@@ -150,13 +150,6 @@ type Subscription interface {
 	Unsubscribe()
 }
 
-// Subscriber is an optional transport capability. It deliberately lives
-// beside Transport so adding subscriptions does not widen every unary fake
-// and adapter in the repository.
-type Subscriber interface {
-	SubscribeCapability(context.Context, string, ...any) (Subscription, error)
-}
-
 // ErrConnectionClosed is the neutral sentinel for a call attempted on a
 // transport after Close. Every adapter maps its own closed-connection error
 // onto this sentinel so core packages classify the lifecycle without knowing

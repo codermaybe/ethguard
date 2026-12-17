@@ -194,13 +194,3 @@ func (t *Transport) cancelSubscribeSetupWithLimits(response rpc.Response, writte
 	t.abort(err)
 	return err
 }
-
-// SubscribeCapability adapts the concrete stream subscription to the optional
-// transport capability without widening the unary Transport interface.
-func (t *Transport) SubscribeCapability(ctx context.Context, kind string, args ...any) (transport.Subscription, error) {
-	sub, err := t.Subscribe(ctx, kind, args...)
-	if err != nil {
-		return nil, err
-	}
-	return sub, nil
-}

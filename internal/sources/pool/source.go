@@ -263,35 +263,6 @@ func (s *Source) Ref() rpc.SourceRef {
 	return rpc.SourceRef{Name: s.name, URL: s.url, ID: s.id}
 }
 
-// Subscribe opens an optional streaming capability on this source. Unary
-// transports remain unchanged; adapters without a subscription capability
-// return a local error before any notification state is created.
-func (s *Source) Subscribe(ctx context.Context, kind string, args ...any) (upstream.Subscription, error) {
-	client, err := s.clientForCall(ctx)
-	if err != nil {
-		return nil, err
-	}
-	subscriber, ok := client.(upstream.Subscriber)
-	if !ok {
-		return nil, fmt.Errorf("pool: source %q does not support subscriptions", s.name)
-	}
-	if err := s.verifyChainID(ctx, client, 0); err != nil {
-		s.noteFailedExchange(client, ctx, err)
-		return nil, err
-	}
-	sub, err := subscriber.SubscribeCapability(ctx, kind, args...)
-	if err != nil {
-		// The reconnect loop relies on this path mirroring the unary
-		// transport hygiene: a dead transport must be dropped so the next
-		// attempt redials, and the failure must count toward health (unless
-		// the caller itself went away), or a closed socket stalls the
-		// subscription silently.
-		s.noteFailedExchange(client, ctx, err)
-		return nil, err
-	}
-	return sub, nil
-}
-
 func (s *Source) SubscribeBounded(ctx context.Context, policy upstream.NotificationPolicy, kind string, args ...any) (upstream.Subscription, error) {
 	client, err := s.clientForCall(ctx)
 	if err != nil {

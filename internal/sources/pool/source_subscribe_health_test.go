@@ -68,7 +68,7 @@ type subscribingDeadTransport struct {
 	subs int
 }
 
-func (t *subscribingDeadTransport) SubscribeCapability(context.Context, string, ...any) (upstream.Subscription, error) {
+func (t *subscribingDeadTransport) SubscribeBounded(context.Context, upstream.NotificationPolicy, string, ...any) (upstream.Subscription, error) {
 	t.mu.Lock()
 	t.subs++
 	t.mu.Unlock()
@@ -93,7 +93,7 @@ func TestSubscribeDiscardsDeadTransportSoReconnectRedials(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 3; i++ {
-		if _, err := source.Subscribe(context.Background(), "newHeads"); err == nil {
+		if _, err := source.SubscribeBounded(context.Background(), upstream.NotificationPolicy{Messages: 1, Bytes: 1024, MaxMessageBytes: 1024}, "newHeads"); err == nil {
 			t.Fatal("expected the dead transport's subscribe to fail")
 		}
 	}
