@@ -66,6 +66,8 @@ receipt 已采用官方形态与保护闭环：`from`／`effectiveGasPrice` 必�
 
 公开 raw 解码和订阅原始事件先检查完整 JSON，再判断 null／NotFound 或空集合；非法外围空白及超限空白包围的 null 不能提前返回。raw 交易复用对象 owner 的完整声明与包含上下文检查；内部 `*Admitted` 投影仅供对应已成功准入的 `Decision.Value`，不重跑签名载荷计算，但仍检查最终字节安全与公开形态。统一阶段与信任边界由[JSON 执行合同](codebase-topology.md#json-阶段与信任边界)维护。
 
+根包公开 raw block、header-only block、receipt、receipts、transaction 解码保持独立输入检查；订阅头和 raw 日志由 header/log 对象入口承担准入，不另设 values 包装。raw 完整块的非空 uncle 列表仍须提供匹配的同源叔块证据；成功准入的 canonical block 可仅含 uncle hash 列表，证明独立保存在 `Decision.Provenance`。typed 交付不能因 canonical 值不内嵌证明而重新要求 raw 接受域，也不能将任意 raw 标成 admitted。
+
 ## 5. 代表源和证据
 
 代表源是获胜簇中本次捕获成员顺序的第一个来源，不按到达先后或 source ID 排序。对已规范编码的方法，它决定审计锚点，不决定 Value 拼写。

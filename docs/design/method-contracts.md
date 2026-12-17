@@ -102,6 +102,8 @@ query 模型与 BlockTransaction 各有自己的 inclusion 合同。by-hash 的 
 
 `Candidate` 在单源处理期间复用已检查的类型值；payload hash、签名形态、protected legacy chainId、from 语法、包含上下文和请求绑定继续检查。不做 sender recovery 或 inclusion proof，不按 hash 跨调用缓存。未知 typed payload 无法验证时拒绝，不能因 raw 相同获得已验证交易保证。
 
+by-hash 的所有成功路径（包括 pending 和 Forwarded）均由方法准入绑定请求 hash；by-block/index 的非 null 成功值由方法准入保证 mined、签名载荷自洽及请求 blockHash/index 绑定。typed 交付只构造交易对象，不复制请求上下文或重复绑定；ByHash 在消费处读取 pending，Sender 才读取远端 hash/from，并保留远端 hash 与调用方本地已校验签名 payload hash 的比较。这不证明 transaction trie inclusion、sender recovery 或 blockNumber 对应所请求 blockHash。
+
 官方 type 0–4 向量、跨分支未知字段、required／nullable、原始字节、绑定、来源资格和类型转换字段完整性分别验证。历史 Anvil 生命周期证据保持原日期，不等于本轮运行真实 provider 或链。
 
 ## 6. 逐对象实现与独立限制

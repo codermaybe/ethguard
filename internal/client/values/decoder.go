@@ -1,8 +1,8 @@
 // Package values owns the single production projection from canonical RPC
 // values to public business values. Every business family projects onto the
 // generated ethapi models; the object owners keep structure, integrity and
-// request binding, and this package re-validates and freezes the public
-// values at the typed boundary. Facades share these decoders rather than
+// request binding, and this package constructs the public values at the
+// typed boundary. Facades share these decoders rather than
 // maintaining parallel implementations.
 package values
 
@@ -187,71 +187,15 @@ func DecodeTransaction(raw json.RawMessage) (*ethapi.Transaction, bool, error) {
 // DecodeTransactionAdmitted projects only a successful method admission's
 // canonical value. The owner already checked the signed payload and inclusion;
 // the final encoded bytes still cross their own JSON safety boundary.
-func DecodeTransactionAdmitted(raw json.RawMessage) (*ethapi.Transaction, bool, error) {
+func DecodeTransactionAdmitted(raw json.RawMessage) (*ethapi.Transaction, error) {
 	value, err := ethapi.NewGetTransactionByHashResult(raw)
 	if err != nil {
-		return nil, false, wrapMalformed("decode transaction", err)
+		return nil, wrapMalformed("decode transaction", err)
 	}
 	if value == nil {
-		return nil, false, rpc.ErrNotFound
+		return nil, rpc.ErrNotFound
 	}
-	pending, _ := transactionobject.QueryContext(value)
-	return value, pending, nil
-}
-
-// DecodedTransaction preserves the inclusion metadata needed by
-// TransactionInBlock and TransactionSender. The public transaction value is
-// the generated union; metadata stays inside this typed boundary so it can
-// be validated before projection.
-type DecodedTransaction struct {
-	Tx               *ethapi.Transaction
-	TxHash           ethapi.Hash
-	From             ethapi.Address
-	HasFrom          bool
-	BlockHash        ethapi.Hash
-	HasBlockHash     bool
-	TransactionIndex uint64
-	HasIndex         bool
-}
-
-// DecodeTransactionInBlock decodes one transaction returned by
-// eth_getTransactionByBlockHashAndIndex and binds its inclusion context to
-// the requested block and index. The by-block/index contract keeps its own
-// non-pending admission; the generated union is only the public projection.
-func DecodeTransactionInBlock(raw json.RawMessage, blockHash ethapi.Hash, index uint64) (*DecodedTransaction, error) {
-	tx, err := transactionobject.DecodeInBlockValue(raw, blockHash, index)
-	if err != nil {
-		return nil, err
-	}
-	return projectTransactionInBlock(tx, blockHash, index)
-}
-
-// DecodeTransactionInBlockAdmitted projects a successful block/index admission
-// without repeating the owner's payload checks or request binding.
-func DecodeTransactionInBlockAdmitted(raw json.RawMessage, blockHash ethapi.Hash, index uint64) (*DecodedTransaction, error) {
-	tx, _, err := DecodeTransactionAdmitted(raw)
-	if err != nil {
-		return nil, err
-	}
-	return projectTransactionInBlock(tx, blockHash, index)
-}
-
-func projectTransactionInBlock(tx *ethapi.Transaction, blockHash ethapi.Hash, index uint64) (*DecodedTransaction, error) {
-	declared, err := transactionobject.DeclaredHash(tx)
-	if err != nil {
-		return nil, wrapMalformed("decode transaction inclusion context", err)
-	}
-	_, from := transactionobject.QueryContext(tx)
-	return &DecodedTransaction{
-		Tx:               tx,
-		TxHash:           declared,
-		From:             from,
-		HasFrom:          true,
-		BlockHash:        blockHash,
-		HasBlockHash:     true,
-		TransactionIndex: index,
-		HasIndex:         true,
-	}, nil
+	return value, nil
 }
 
 // wrapMalformed keeps every decode failure inside the malformed response

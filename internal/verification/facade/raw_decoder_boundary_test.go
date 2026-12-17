@@ -72,7 +72,7 @@ func TestPublicRawTransactionChecksLegacyChainDeclaration(t *testing.T) {
 		t.Fatalf("forged legacy chain declaration accepted or misclassified: %v", err)
 	}
 	blockHash := ethapi.Hash("0x" + strings.Repeat("11", 32))
-	if tx, err := values.DecodeTransactionInBlock(raw, blockHash, 3); tx != nil || !errors.Is(err, rpc.ErrMalformedResponse) {
+	if tx, err := transactionobject.DecodeInBlockValue(raw, blockHash, 3); tx != nil || !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("in-block bypassed legacy chain consistency: %v", err)
 	}
 }
@@ -122,9 +122,9 @@ func TestPublicRawTransactionChecksCompleteInclusionContext(t *testing.T) {
 				t.Fatalf("mixed pending/mined context accepted: pending=%v, err=%v", pending, err)
 			}
 			blockHash := ethapi.Hash("0x" + strings.Repeat("11", 32))
-			inBlock, err := values.DecodeTransactionInBlock(raw, blockHash, 3)
+			inBlock, err := transactionobject.DecodeInBlockValue(raw, blockHash, 3)
 			if mask == 15 {
-				if err != nil || inBlock == nil || inBlock.TxHash != tx.SignedLegacyTransaction.Hash || inBlock.TransactionIndex != 3 || !inBlock.HasFrom {
+				if err != nil || !reflect.DeepEqual(inBlock, tx) {
 					t.Fatalf("matching mined binding failed: %+v, %v", inBlock, err)
 				}
 			} else if inBlock != nil || !errors.Is(err, rpc.ErrMalformedResponse) {
@@ -149,13 +149,22 @@ func TestPublicRawTransactionChecksCompleteInclusionContext(t *testing.T) {
 }
 
 func TestRawTransactionInBlockBindsWithoutRecoveringSender(t *testing.T) {
+	for _, raw := range []json.RawMessage{[]byte("null"), []byte(" \tnull\n")} {
+		if tx, err := transactionobject.DecodeInBlockValue(raw, "", 0); tx != nil || !errors.Is(err, rpc.ErrNotFound) {
+			t.Fatalf("null must remain absence before request binding: %+v, %v", tx, err)
+		}
+	}
 	fields := rawDecoderLegacyFields(t)
 	fields["from"] = json.RawMessage(`"0x` + strings.Repeat("22", 20) + `"`)
 	raw := marshalRawDecoderFields(t, fields)
 	blockHash := ethapi.Hash("0x" + strings.Repeat("11", 32))
-	decoded, err := values.DecodeTransactionInBlock(raw, blockHash, 3)
-	if err != nil || decoded == nil || decoded.From != ethapi.Address("0x"+strings.Repeat("22", 20)) {
-		t.Fatalf("declared sender unexpectedly recovered or rejected: %+v, %v", decoded, err)
+	decoded, err := transactionobject.DecodeInBlockValue(raw, blockHash, 3)
+	if err != nil || decoded == nil {
+		t.Fatalf("matching mined binding failed: %+v, %v", decoded, err)
+	}
+	pending, from := transactionobject.QueryContext(decoded)
+	if pending || from != ethapi.Address("0x"+strings.Repeat("22", 20)) {
+		t.Fatalf("declared sender unexpectedly recovered: %s, pending=%v", from, pending)
 	}
 	for _, binding := range []struct {
 		hash  ethapi.Hash
@@ -164,7 +173,7 @@ func TestRawTransactionInBlockBindsWithoutRecoveringSender(t *testing.T) {
 		{ethapi.Hash("0x" + strings.Repeat("33", 32)), 3},
 		{blockHash, 2},
 	} {
-		if got, err := values.DecodeTransactionInBlock(raw, binding.hash, binding.index); got != nil || !errors.Is(err, rpc.ErrMalformedResponse) {
+		if got, err := transactionobject.DecodeInBlockValue(raw, binding.hash, binding.index); got != nil || !errors.Is(err, rpc.ErrMalformedResponse) {
 			t.Fatalf("foreign block/index accepted: %+v, %v", got, err)
 		}
 	}
@@ -217,8 +226,12 @@ func TestAdmittedTransactionMatchesOwnerAdmittedCanonicalValue(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, gotPending, err := values.DecodeTransactionAdmitted(canonical)
-			if err != nil || !reflect.DeepEqual(got, want) || gotPending != wantPending || gotPending != pending {
+			got, err := values.DecodeTransactionAdmitted(canonical)
+			if err != nil {
+				t.Fatal(err)
+			}
+			gotPending, _ := transactionobject.QueryContext(got)
+			if !reflect.DeepEqual(got, want) || gotPending != wantPending || gotPending != pending {
 				t.Fatalf("admitted projection changed transaction: %+v, %v, %v", got, gotPending, err)
 			}
 			if !pending {
@@ -226,11 +239,11 @@ func TestAdmittedTransactionMatchesOwnerAdmittedCanonicalValue(t *testing.T) {
 				if _, err := candidate.AdmitInBlock(rpc.Request{Params: []any{string(blockHash), uint64(3)}}); err != nil {
 					t.Fatal(err)
 				}
-				want, err := values.DecodeTransactionInBlock(canonical, blockHash, 3)
+				want, err := transactionobject.DecodeInBlockValue(canonical, blockHash, 3)
 				if err != nil {
 					t.Fatal(err)
 				}
-				got, err := values.DecodeTransactionInBlockAdmitted(canonical, blockHash, 3)
+				got, err := values.DecodeTransactionAdmitted(candidate.Canonical())
 				if err != nil || !reflect.DeepEqual(got, want) {
 					t.Fatalf("admitted in-block projection changed context: %+v, %v", got, err)
 				}
@@ -248,6 +261,10 @@ func TestPublicRawDecodersRejectOversizedPaddedNull(t *testing.T) {
 		func(raw json.RawMessage) error { _, err := ethguard.DecodeReceipt(raw); return err },
 		func(raw json.RawMessage) error { _, err := ethguard.DecodeReceipts(raw); return err },
 		func(raw json.RawMessage) error { _, _, err := ethguard.DecodeTransaction(raw); return err },
+		func(raw json.RawMessage) error {
+			_, err := transactionobject.DecodeInBlockValue(raw, "", 0)
+			return err
+		},
 	}
 	for i, decode := range decoders {
 		if err := decode(raw); !errors.Is(err, ethguard.ErrMalformedResponse) || !errors.Is(err, jsonsafe.ErrTooLarge) || errors.Is(err, ethguard.ErrNotFound) {

@@ -21,7 +21,7 @@ import (
 	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/config"
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/client/values"
+	logobject "github.com/codermaybe/ethguard/internal/ethobject/log"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
 )
@@ -770,7 +770,7 @@ func t09DecodeTransaction(raw json.RawMessage) (string, error) {
 // the summary. Hex spelling is representation; the typed value compares by
 // value, not by the wire's case.
 func t09DecodeLogs(raw json.RawMessage) (string, error) {
-	logs, err := values.DecodeLogs(raw)
+	logs, err := logobject.Decode(raw)
 	if err != nil {
 		return "", err
 	}

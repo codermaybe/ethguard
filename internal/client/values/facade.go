@@ -9,8 +9,6 @@ import (
 	"strconv"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	logobject "github.com/codermaybe/ethguard/internal/ethobject/log"
-	"github.com/codermaybe/ethguard/internal/jsonsafe"
 )
 
 // DecodeAccessListResult returns the official generated object with optional
@@ -45,23 +43,6 @@ func DecodeGasEstimate(raw json.RawMessage) (uint64, error) {
 		return 0, wrapMalformed("decode gas estimate", err)
 	}
 	return value, nil
-}
-
-// DecodeLogs checks raw provider logs, including complete mined-log fields and
-// strict official field spelling. Successful queries use DecodeLogsAdmitted instead.
-func DecodeLogs(raw json.RawMessage) ([]ethapi.Log, error) {
-	view, err := jsonsafe.Parse(raw)
-	if err != nil {
-		return nil, wrapMalformed("decode logs", err)
-	}
-	if view.Kind() == 'n' {
-		return nil, wrapMalformed("log array is JSON null", nil)
-	}
-	logs, err := logobject.DecodeChecked(view)
-	if err != nil {
-		return nil, wrapMalformed("decode logs", err)
-	}
-	return logs, nil
 }
 
 // DecodeLogsAdmitted projects only a successful query's canonical value. The

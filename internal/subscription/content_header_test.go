@@ -8,17 +8,17 @@ import (
 	"unsafe"
 
 	"github.com/codermaybe/ethguard/ethapi"
-	"github.com/codermaybe/ethguard/internal/client/values"
+	"github.com/codermaybe/ethguard/internal/ethobject/header"
 )
 
 func contentHeaderFixture(t testing.TB) *ethapi.Header {
 	t.Helper()
 	raw := testHeader(makeLogsBlock(t, nil, 100, 1, 1).head)
-	value, err := values.DecodeHeader(raw)
+	prepared, err := header.Prepare(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return value
+	return prepared.Value
 }
 
 func TestContentHeaderRequiresAdmissionBeforeStorage(t *testing.T) {

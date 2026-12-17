@@ -16,19 +16,6 @@ func subLogBase() string {
 		`"blockHash":"0x` + strings.Repeat("44", 32) + `","logIndex":"0x0","removed":false`
 }
 
-func TestSubscriptionLogProjectionTreatsCaseAliasesAsUnknown(t *testing.T) {
-	want, err := DecodeLog(json.RawMessage(subLogBase() + `}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, extra := range []string{`,"Address":"0x` + strings.Repeat("55", 20) + `"`, `,"Data":"oops"`, `,"BlockTimestamp":"0x2"`, `,"BlockTimestamp":"oops"`} {
-		got, err := DecodeLog(json.RawMessage(subLogBase() + extra + `}`))
-		if err != nil || !reflect.DeepEqual(got, want) {
-			t.Fatalf("unknown member changed log: %+v %v", got, err)
-		}
-	}
-}
-
 func TestAdmittedLogsReuseCanonicalValues(t *testing.T) {
 	for _, raw := range []json.RawMessage{
 		[]byte(`[]`),
@@ -39,7 +26,7 @@ func TestAdmittedLogsReuseCanonicalValues(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want, err := DecodeLogs(raw)
+		want, err := logobject.Decode(raw)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -58,7 +45,7 @@ func TestAdmittedLogsReuseCanonicalValues(t *testing.T) {
 
 func TestAdmittedLogsKeepTheirDistinctBoundary(t *testing.T) {
 	alias := []byte(`[` + subLogBase() + `,"Address":"0x` + strings.Repeat("55", 20) + `"}]`)
-	if _, err := DecodeLogs(alias); err != nil {
+	if _, err := logobject.Decode(alias); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := DecodeLogsAdmitted(alias); err == nil {

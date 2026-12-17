@@ -103,12 +103,13 @@ func TestPublicTransactionInBlockRetainsSenderCaseCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decoded, err := values.DecodeTransactionInBlock(raw, blockHash, 0)
+	decoded, err := transaction.DecodeInBlockValue(raw, blockHash, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if decoded.From != "0x2252f216f4a494a87025123425181ca1bb754fb8" {
-		t.Fatalf("declared sender changed: %s", decoded.From)
+	_, from := transaction.QueryContext(decoded)
+	if from != "0x2252f216f4a494a87025123425181ca1bb754fb8" {
+		t.Fatalf("declared sender changed: %s", from)
 	}
 }
 

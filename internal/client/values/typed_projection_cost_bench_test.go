@@ -8,6 +8,8 @@ import (
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
+
+	logobject "github.com/codermaybe/ethguard/internal/ethobject/log"
 )
 
 // The typed-projection baseline: the projection work the delivery layer adds
@@ -19,6 +21,8 @@ import (
 // additionally re-checks the header self-hash and the payload bridge — the
 // gap between the rows is the price of lacking admission proof, not a
 // projection inefficiency.
+// The receipt and raw log rows instead measure their full raw object entry,
+// including admission; they are not admitted-only projection measurements.
 
 // projectionBlockFixture builds one complete official uncle-bearing block
 // value shaped like the committed canonical form, with geth computing the
@@ -175,7 +179,7 @@ func BenchmarkTypedProjectionReceipt(b *testing.B) {
 	}
 }
 
-func BenchmarkTypedProjectionLogArray(b *testing.B) {
+func BenchmarkRawLogArrayDecode(b *testing.B) {
 	var rows []json.RawMessage
 	for i := 0; i < 8; i++ {
 		rows = append(rows, projectionReceiptFixture(b, 1))
@@ -199,7 +203,7 @@ func BenchmarkTypedProjectionLogArray(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := DecodeLogs(raw); err != nil {
+		if _, err := logobject.Decode(raw); err != nil {
 			b.Fatal(err)
 		}
 	}

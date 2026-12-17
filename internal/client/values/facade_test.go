@@ -115,18 +115,6 @@ func TestDecodeCallResultScalarPresence(t *testing.T) {
 	}
 }
 
-func TestDecodeLogsNullIsMalformedNot(t *testing.T) {
-	for _, spelling := range []string{"null", "  null  ", "\tnull\n"} {
-		if logs, err := DecodeLogs(json.RawMessage(spelling)); err == nil || !errors.Is(err, rpc.ErrMalformedResponse) {
-			t.Fatalf("null array (%q) must fail malformed, got logs=%v err=%v", spelling, logs, err)
-		}
-	}
-	logs, err := DecodeLogs(json.RawMessage(`[]`))
-	if err != nil || logs == nil || len(logs) != 0 {
-		t.Fatalf("empty array must stay an empty non-nil slice, got %v err=%v", logs, err)
-	}
-}
-
 func TestDecodeAccessListResultHexGas(t *testing.T) {
 	raw := json.RawMessage(`{"accessList":[{"address":"` + common.HexToAddress("0x1").Hex() + `","storageKeys":[]}],"gasUsed":"0x5208"}`)
 	result, err := DecodeAccessListResult(raw)

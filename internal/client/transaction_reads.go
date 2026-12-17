@@ -33,19 +33,11 @@ func (c *Client) TransactionByHash(ctx context.Context, hash ethapi.Hash) (*etha
 		if err != nil {
 			return txWithPending{}, CallResult{Decision: &decision}, err
 		}
-		tx, pending, err := values.DecodeTransactionAdmitted(decision.Value)
+		tx, err := values.DecodeTransactionAdmitted(decision.Value)
 		if err != nil {
 			return txWithPending{}, CallResult{Decision: &decision}, err
 		}
-		declared, err := transactionobject.DeclaredHash(tx)
-		if err != nil || declared != hash {
-			got := string(declared)
-			if err != nil {
-				got = err.Error()
-			}
-			return txWithPending{}, CallResult{Decision: &decision}, fmt.Errorf("%w: transaction hash %s does not match requested hash %s",
-				rpc.ErrMalformedResponse, got, hash)
-		}
+		pending, _ := transactionobject.QueryContext(tx)
 		return txWithPending{tx: tx, pending: pending}, CallResult{Decision: &decision}, nil
 	})
 	return out.tx, out.pending, result, err
@@ -99,11 +91,8 @@ func (c *Client) TransactionInBlock(ctx context.Context, blockHash ethapi.Hash, 
 		if err != nil {
 			return nil, CallResult{Decision: &decision}, err
 		}
-		decoded, err := values.DecodeTransactionInBlockAdmitted(decision.Value, blockHash, uint64(index))
-		if err != nil {
-			return nil, CallResult{Decision: &decision}, err
-		}
-		return decoded.Tx, CallResult{Decision: &decision}, nil
+		tx, err := values.DecodeTransactionAdmitted(decision.Value)
+		return tx, CallResult{Decision: &decision}, err
 	})
 }
 
@@ -130,17 +119,19 @@ func (c *Client) TransactionSender(ctx context.Context, tx *ethapi.Transaction, 
 		if err != nil {
 			return "", CallResult{Decision: &decision}, err
 		}
-		decoded, err := values.DecodeTransactionInBlockAdmitted(decision.Value, blockHash, uint64(index))
+		remote, err := values.DecodeTransactionAdmitted(decision.Value)
 		if err != nil {
 			return "", CallResult{Decision: &decision}, err
 		}
-		if string(decoded.TxHash) != payload.Hash().Hex() {
-			return "", CallResult{Decision: &decision}, fmt.Errorf("%w: remote transaction hash %s does not match input %s", rpc.ErrMalformedResponse, decoded.TxHash, payload.Hash())
+		declared, err := transactionobject.DeclaredHash(remote)
+		if err != nil {
+			return "", CallResult{Decision: &decision}, fmt.Errorf("%w: remote transaction hash: %w", rpc.ErrMalformedResponse, err)
 		}
-		if !decoded.HasFrom {
-			return "", CallResult{Decision: &decision}, fmt.Errorf("%w: transaction response has no sender", rpc.ErrMalformedResponse)
+		if string(declared) != payload.Hash().Hex() {
+			return "", CallResult{Decision: &decision}, fmt.Errorf("%w: remote transaction hash %s does not match input %s", rpc.ErrMalformedResponse, declared, payload.Hash())
 		}
-		return decoded.From, CallResult{Decision: &decision}, nil
+		_, from := transactionobject.QueryContext(remote)
+		return from, CallResult{Decision: &decision}, nil
 	})
 }
 

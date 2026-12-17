@@ -7,13 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
 func TestDecoderNullSafetyBoundaries(t *testing.T) {
-	blockHash := ethapi.Hash("0x" + strings.Repeat("11", 32))
 	decoders := []struct {
 		name      string
 		decode    func(json.RawMessage) error
@@ -29,17 +27,9 @@ func TestDecoderNullSafetyBoundaries(t *testing.T) {
 		{"receipt-batch", func(raw json.RawMessage) error { _, _, err := DecodeReceiptBatch(raw); return err }, rpc.ErrNotFound},
 		{"receipts-admitted", func(raw json.RawMessage) error { _, err := DecodeReceiptsAdmitted(raw); return err }, rpc.ErrNotFound},
 		{"transaction", func(raw json.RawMessage) error { _, _, err := DecodeTransaction(raw); return err }, rpc.ErrNotFound},
-		{"transaction-admitted", func(raw json.RawMessage) error { _, _, err := DecodeTransactionAdmitted(raw); return err }, rpc.ErrNotFound},
-		{"transaction-in-block", func(raw json.RawMessage) error { _, err := DecodeTransactionInBlock(raw, blockHash, 0); return err }, rpc.ErrNotFound},
-		{"transaction-in-block-admitted", func(raw json.RawMessage) error {
-			_, err := DecodeTransactionInBlockAdmitted(raw, blockHash, 0)
-			return err
-		}, rpc.ErrNotFound},
+		{"transaction-admitted", func(raw json.RawMessage) error { _, err := DecodeTransactionAdmitted(raw); return err }, rpc.ErrNotFound},
 		{"gas", func(raw json.RawMessage) error { _, err := DecodeGasEstimate(raw); return err }, rpc.ErrMalformedResponse},
-		{"logs", func(raw json.RawMessage) error { _, err := DecodeLogs(raw); return err }, rpc.ErrMalformedResponse},
 		{"logs-admitted", func(raw json.RawMessage) error { _, err := DecodeLogsAdmitted(raw); return err }, rpc.ErrMalformedResponse},
-		{"subscription-header", func(raw json.RawMessage) error { _, err := DecodeHeader(raw); return err }, rpc.ErrMalformedResponse},
-		{"subscription-log", func(raw json.RawMessage) error { _, err := DecodeLog(raw); return err }, rpc.ErrMalformedResponse},
 	}
 	oversized := bytes.Repeat([]byte{' '}, int(jsonsafe.MaxBodyBytes)+1)
 	copy(oversized[len(oversized)-4:], "null")
