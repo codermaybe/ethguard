@@ -192,6 +192,20 @@ func OperationContext(ctx context.Context) (context.Context, context.CancelFunc)
 	return context.WithTimeout(ctx, 30*time.Second)
 }
 
+// ContextError snapshots cancellation where it is selected as the stopping
+// reason, preserving both the standard class and the first cancellation cause.
+// Callers must not use it to reclassify an already completed business result.
+func ContextError(ctx context.Context) error {
+	err := ctx.Err()
+	if err == nil {
+		return nil
+	}
+	if cause := context.Cause(ctx); !errors.Is(err, cause) {
+		return errors.Join(err, cause)
+	}
+	return err
+}
+
 // gateDeadline distinguishes a scheduling pause from a caller deadline: an
 // acquire timeout under a still-live caller is the source's local pacing
 // gate, not the request's own deadline.
@@ -216,13 +230,13 @@ func symmetricSemaphore(cap int, members int) chan struct{} {
 func acquireFanoutSlot(ctx context.Context, sem chan struct{}) error {
 	select {
 	case sem <- struct{}{}:
-		if err := ctx.Err(); err != nil {
+		if err := ContextError(ctx); err != nil {
 			<-sem
 			return err
 		}
 		return nil
 	case <-ctx.Done():
-		return ctx.Err()
+		return ContextError(ctx)
 	}
 }
 
@@ -326,7 +340,7 @@ func (p *Pool) Forward(ctx context.Context, method string, params []any, opts Co
 
 	emissions := make([]Emission, 0, len(sources))
 	for _, src := range sources {
-		if err := callCtx.Err(); err != nil {
+		if err := ContextError(callCtx); err != nil {
 			return emissions, err
 		}
 		release, waitErr := src.acquireRequest(callCtx)
@@ -336,7 +350,7 @@ func (p *Pool) Forward(ctx context.Context, method string, params []any, opts Co
 			// The caller's cancellation is not fleet silence. In particular,
 			// the final member may never have acquired a scheduling slot;
 			// preserve that cause instead of falling through to AllSourcesDown.
-			if err := ctx.Err(); err != nil {
+			if err := ContextError(ctx); err != nil {
 				return emissions, err
 			}
 			// A local scheduling gate is not an upstream transport failure;
@@ -361,7 +375,7 @@ func (p *Pool) Forward(ctx context.Context, method string, params []any, opts Co
 		}
 	}
 	// The final attempt has no next iteration to observe cancellation.
-	if err := callCtx.Err(); err != nil {
+	if err := ContextError(callCtx); err != nil {
 		return emissions, err
 	}
 	return emissions, ErrAllSourcesDown
@@ -371,7 +385,7 @@ func (p *Pool) Forward(ctx context.Context, method string, params []any, opts Co
 // to a dependent request on the same captured source.
 func (p *Pool) CallSourceWithLimits(ctx context.Context, src *Source, method string, params []any, responseLimit, identityResponseLimit int64) (json.RawMessage, error) {
 	if responseLimit != 0 || identityResponseLimit != 0 {
-		if err := ctx.Err(); err != nil {
+		if err := ContextError(ctx); err != nil {
 			return nil, err
 		}
 		if err := validateReadLimits(responseLimit, identityResponseLimit); err != nil {
@@ -406,7 +420,7 @@ func (p *Pool) CallSourceWithLimits(ctx context.Context, src *Source, method str
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return nil, ctx.Err()
+			return nil, ContextError(ctx)
 		case <-timer.C:
 		}
 	}
@@ -425,7 +439,7 @@ func fanoutVerdict(emissions []Emission, callCtx context.Context) error {
 			return nil
 		}
 	}
-	if err := callCtx.Err(); err != nil {
+	if err := ContextError(callCtx); err != nil {
 		return err
 	}
 	for _, emission := range emissions {

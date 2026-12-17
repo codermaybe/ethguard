@@ -45,9 +45,9 @@ receipt 已采用官方形态与保护闭环：`from`／`effectiveGasPrice` 必�
 - 获胜簇内支持源的规范字节必须相同。同键却编码不同是保护域／比较键／实现不一致，返回 `ErrMalformedResponse`，不改选某份原文或逐字段投票。
 - 非获胜簇的同类不一致只形成 Faults，不否决已经达门槛且自身一致的获胜簇，不触发第二次投票。诊断保留 source ID、长度和摘要，不复制完整 Value。
 - Median 和 Local 保持 Selected；显式 Forwarded 没有跨源保护声明。低层 Registry 的默认 forwarding 不使公开 Call 接受未知方法。不能因编码一致把它们升级为 Corroborated。
-- 主聚合失败时清空公开 `Decision.Value`，但最终业务错误不抹去已形成的聚合事实。合法 null、revert，以及读取成功后发生的 typed／派生绑定失败可以保留所属 Decision。失败的业务返回值不因此成为成功结果，`CallResult.Err` 始终等于尾部 error。结果载体见 [call_result.go](../../internal/client/call_result.go)，捕获副本的隔离规则见 [result_capture.go](../../internal/client/result_capture.go)。
+- 主聚合失败由读取裁决清空公开 `Decision.Value`；后置 `GuaranteeNotMet` 不属于主聚合失败，保留已形成的 Status、Value 及证据。最终业务错误不抹去已形成的聚合事实。合法 null、revert，以及读取成功后发生的 typed／派生绑定失败可以保留所属 Decision。失败的业务返回值不因此成为成功结果，`CallResult.Err` 始终等于尾部 error。结果载体见 [call_result.go](../../internal/client/call_result.go)，捕获副本的隔离规则见 [result_capture.go](../../internal/client/result_capture.go)。
 
-[executeOperation](../../internal/client/execution.go) 在业务操作返回后发布结果。若操作返回取消错误且客户端关闭先触发取消，返回的错误同时匹配 `context.Canceled` 和 `ErrPoolClosed`。发布阶段不会因上下文随后取消而清空已形成的业务值或改写裁决。
+[executeOperation](../../internal/client/execution.go) 统一接受调用并在完成后发布一次结果。入口已生效的取消或关闭先于本地静态检查及用户编码；未形成读取事实时不合成零值 Decision。实际选择取消终止的停止点保存当时的 `ctx.Err()` 和首个 `context.Cause`，owner 关闭触发的取消因此同时匹配 `context.Canceled` 和 `ErrPoolClosed`。发布出口不按当前上下文追改先前业务错误，也不因随后取消清空已形成的业务值或改写裁决。
 
 字节相等只是必要条件：删掉应保护的字段也能制造相等。验证还必须覆盖字段处置、变异、请求绑定、派生和受保护语义往返，见 [验证管线](method-verification-pipeline.md)。
 
@@ -116,7 +116,7 @@ revert 字节只由原生 typed 投影解释，hex 接受大小写；`RevertErro
 | ReceiptWait.LastObservation | 最近一次形成收据方法含义或裁定的查询，保留该轮自己的Sequence、Decision和Err |
 | CallResult.Err | 整个公开操作的最终结论，与尾部error及capture一致 |
 
-Sequence从1开始，每次实际调用前递增，表示收据查询轮次，不是单节点请求数。未进入等待时ReceiptWait为nil；等待已开始但未查询时可以没有LastAttempt。最近观察可以是合法null、实际分歧、单组支持不足、保证未达成或方法拒绝。仅通信中断、未形成方法判断的协议失败和内部中止不构成新的收据含义，不能覆盖此前观察。
+Sequence从1开始，每次实际调用前递增，表示收据查询轮次，不是单节点请求数。未进入等待时ReceiptWait为nil；等待已开始但未查询时可以没有LastAttempt。最近观察可以是合法null、实际分歧、单组支持不足、保证未达成或方法拒绝。查询完成后的 typed receipt 投影失败只进入整个公开操作的最终错误，不重写 LastAttempt／LastObservation 中已经完成的查询 Err，也不触发重新查询或广播。仅通信中断、未形成方法判断的协议失败和内部中止不构成新的收据含义，不能覆盖此前观察。
 
 例如第1轮null、第2轮合法异值、第3轮等待中断，最后尝试属于第3轮，最近观察属于第2轮；两者不共享票数。最终timeout只表达等待终止，错误链不包装历史NotFound或Conflict；历史错误在所属观察内消费。正常成功时两个位置可以指向同一轮，但各自拥有隔离的可变Decision数据。默认只保留这两个位置，内存不随轮询次数增长，不承诺完整历史、持续冲突、连续缺失或reorg证明。
 

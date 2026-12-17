@@ -33,7 +33,7 @@ func (p *Pool) preflightRead(ctx context.Context, opts CollectOptions) error {
 	if opts.ResponseLimit == 0 && opts.IdentityResponseLimit == 0 {
 		return nil
 	}
-	if err := ctx.Err(); err != nil {
+	if err := ContextError(ctx); err != nil {
 		return err
 	}
 	if opts.IdentityResponseLimit == 0 {

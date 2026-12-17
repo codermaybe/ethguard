@@ -140,7 +140,7 @@ func (a *Aggregator) observe(state *invocationState, members []*pool.Source) {
 			}
 			remaining := state.limits.MaxRetainedResponseBytes
 			call := func(ctx context.Context, method string, params []any) (json.RawMessage, error) {
-				if err := ctx.Err(); err != nil {
+				if err := pool.ContextError(ctx); err != nil {
 					return nil, err
 				}
 				if usage != nil {
@@ -272,7 +272,7 @@ func (a *Aggregator) sameSourceCaller(state *invocationState, i int, permits ...
 	}
 	usage := state.slots[i].dependencyUsage
 	return func(callCtx context.Context, method string, params []any) (json.RawMessage, error) {
-		if err := callCtx.Err(); err != nil {
+		if err := pool.ContextError(callCtx); err != nil {
 			return nil, err
 		}
 		if usage != nil {
@@ -319,7 +319,7 @@ func (a *Aggregator) resolvePhase(state *invocationState, started time.Time) *ea
 	if err := FirstMalformedSource(sources); err != nil {
 		return a.unknownExit(state, started, sources, fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err), nil)
 	}
-	if err := state.ctx.Err(); err != nil {
+	if err := pool.ContextError(state.ctx); err != nil {
 		return a.unknownExit(state, started, sources, err, nil)
 	}
 	return nil
@@ -377,6 +377,7 @@ func (state *invocationState) resolveValue() (rpc.Decision, error) {
 	}
 	state.coreResolved = resolveErr == nil
 	if resolveErr != nil {
+		decision.Value = nil
 		return decision, resolveErr
 	}
 	if state.forwarded() {

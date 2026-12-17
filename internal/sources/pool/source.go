@@ -131,7 +131,7 @@ func (s *Source) clientForCall(ctx context.Context) (upstream.Transport, error) 
 			// stack stays flat no matter how many rounds it takes.
 			continue
 		case <-ctx.Done():
-			return nil, fmt.Errorf("%w: %w", ctx.Err(), errWaitingForDial)
+			return nil, fmt.Errorf("%w: %w", ContextError(ctx), errWaitingForDial)
 		}
 	}
 }
@@ -402,7 +402,7 @@ func (s *Source) verifyChainID(ctx context.Context, client upstream.Transport, r
 		case <-wait:
 			return s.verifyChainID(ctx, client, responseLimit)
 		case <-ctx.Done():
-			return ctx.Err()
+			return ContextError(ctx)
 		}
 	}
 	checking := make(chan struct{})

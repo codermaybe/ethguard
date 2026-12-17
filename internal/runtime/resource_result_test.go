@@ -90,6 +90,55 @@ func runtimeResourceFleet(t *testing.T, shape string, wireCap int64, mode rpc.Co
 	return r, counts
 }
 
+func TestRuntimeSingletonStrictKeepsSelectedValue(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var call struct {
+			ID json.RawMessage `json:"id"`
+		}
+		if err := json.NewDecoder(req.Body).Decode(&call); err != nil {
+			t.Error(err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":"0x1"}`, call.ID)
+	}))
+	defer server.Close()
+	p, err := pool.NewWithMembers(1, []pool.Member{{Name: "only", URL: server.URL}}, pool.WithDialer(nativehttp.Dialer{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule, err := adjudication.NewCorroboration(rpc.CorroborationMajority, 1)
+	if err != nil {
+		p.Close()
+		t.Fatal(err)
+	}
+	r, err := Build(Inputs{Pool: p, Corroboration: rule})
+	if err != nil {
+		p.Close()
+		t.Fatal(err)
+	}
+	defer r.Close()
+	for _, tc := range []struct {
+		name   string
+		read   func(context.Context, rpc.Request) (*rpc.Decision, error)
+		want   error
+		reason rpc.DecisionReason
+	}{
+		{"generic", r.Read, nil, rpc.ReasonAccepted},
+		{"strict", r.ReadStrict, rpc.ErrGuaranteeNotMet, rpc.ReasonGuaranteeNotMet},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, err := tc.read(t.Context(), rpc.Request{Method: methods.MethodChainID})
+			if !errors.Is(err, tc.want) || d == nil {
+				t.Fatalf("read = %+v, %v; want %v", d, err, tc.want)
+			}
+			if d.Status != rpc.Selected || string(d.Value) != `"0x1"` || d.Adjudication.Reason != tc.reason || d.Adjudication.Basis != 1 || d.Adjudication.Required != 1 || len(d.Support) != 1 || len(d.Sources) != 1 || len(d.Adjudication.Candidates) != 1 || d.Prepared == nil {
+				t.Fatalf("lost formed singleton selection: %+v", d)
+			}
+		})
+	}
+}
+
 func TestRuntimeResourceResultUnanimity(t *testing.T) {
 	for _, tc := range []struct {
 		shape                   string

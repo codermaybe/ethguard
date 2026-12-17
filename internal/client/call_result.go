@@ -17,8 +17,9 @@ import "github.com/codermaybe/ethguard/rpc"
 // non-nil Err.
 type CallResult struct {
 	// Decision is the read-side result: reference evidence, the resolved
-	// value, status, and diagnostics. nil for writes and for calls that
-	// failed before any read adjudication.
+	// value, status, and diagnostics. nil for writes and entry rejections
+	// before read facts formed. Actual admission or adjudication evidence is
+	// retained, including resource refusals and unmet typed guarantees.
 	Decision *rpc.Decision
 	// WriteDecision is the broadcast result of a write operation. nil for
 	// reads.

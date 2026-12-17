@@ -81,7 +81,7 @@ func (p *Pool) Broadcast(ctx context.Context, method string, params []any, opts 
 		return nil, ErrClosed
 	}
 	if cfg.responseLimit != 0 || cfg.identityResponseLimit != 0 {
-		if err := callCtx.Err(); err != nil {
+		if err := ContextError(callCtx); err != nil {
 			return nil, err
 		}
 		if cfg.responseLimit <= 0 || cfg.identityResponseLimit <= 0 {

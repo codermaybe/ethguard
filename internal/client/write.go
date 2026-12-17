@@ -2,7 +2,7 @@ package client
 
 import (
 	"context"
-	"fmt"
+	"encoding/json"
 	"time"
 
 	"github.com/codermaybe/ethguard/ethapi"
@@ -42,7 +42,8 @@ import (
 // window.
 func (c *Client) SendRawTransaction(ctx context.Context, rawTx []byte) (CallResult, error) {
 	_, result, err := executeOperation(c, ctx, func(e *execution) (struct{}, CallResult, error) {
-		return e.broadcast(rawTx)
+		decision, err := c.runtime.Broadcast(e.ctx, rawTx)
+		return struct{}{}, CallResult{WriteDecision: decision}, err
 	})
 	return result, err
 }
@@ -55,11 +56,8 @@ func (c *Client) SendRawTransaction(ctx context.Context, rawTx []byte) (CallResu
 // mining or executability claim.
 func (c *Client) SendTransaction(ctx context.Context, tx BinaryTransaction) (CallResult, error) {
 	_, result, err := executeOperation(c, ctx, func(e *execution) (struct{}, CallResult, error) {
-		raw, err := marshalBinaryTransaction(tx)
-		if err != nil {
-			return struct{}{}, CallResult{}, err
-		}
-		return e.broadcast(raw)
+		decision, err := c.runtime.BroadcastTransaction(e.ctx, tx)
+		return struct{}{}, CallResult{WriteDecision: decision}, err
 	})
 	return result, err
 }
@@ -70,11 +68,8 @@ func (c *Client) SendTransaction(ctx context.Context, tx BinaryTransaction) (Cal
 // snapshotted, and every later validation consumes the same bytes.
 func (c *Client) SendTransactionSync(ctx context.Context, tx BinaryTransaction, timeout *time.Duration) (*ethapi.Receipt, CallResult, error) {
 	return executeOperation(c, ctx, func(e *execution) (*ethapi.Receipt, CallResult, error) {
-		raw, err := marshalBinaryTransaction(tx)
-		if err != nil {
-			return nil, CallResult{}, err
-		}
-		return c.broadcastAndWait(e.ctx, raw, timeout)
+		receipt, decision, wait, err := c.runtime.BroadcastTransactionAndWait(e.ctx, tx, timeout)
+		return projectReceiptWait(receipt, decision, wait, err)
 	})
 }
 
@@ -82,31 +77,12 @@ func (c *Client) SendTransactionSync(ctx context.Context, tx BinaryTransaction, 
 // corresponding receipt.
 func (c *Client) SendRawTransactionSync(ctx context.Context, rawTx []byte, timeout *time.Duration) (*ethapi.Receipt, CallResult, error) {
 	return executeOperation(c, ctx, func(e *execution) (*ethapi.Receipt, CallResult, error) {
-		return c.broadcastAndWait(e.ctx, rawTx, timeout)
+		receipt, decision, wait, err := c.runtime.BroadcastAndWait(e.ctx, rawTx, timeout)
+		return projectReceiptWait(receipt, decision, wait, err)
 	})
 }
 
-// Oversize requests fail locally before either lane can queue the write.
-func checkTransactionSize(rawTx []byte) error {
-	if maxBytes := runtime.MaxRequestBytes; len(rawTx) > maxBytes {
-		return fmt.Errorf("ethguard: raw transaction size %d exceeds limit %d: %w", len(rawTx), maxBytes, rpc.ErrMemoryBudget)
-	}
-	return nil
-}
-
-func (e *execution) broadcast(rawTx []byte) (struct{}, CallResult, error) {
-	if err := checkTransactionSize(rawTx); err != nil {
-		return struct{}{}, CallResult{}, err
-	}
-	decision, err := e.client.runtime.Broadcast(e.ctx, rawTx)
-	return struct{}{}, CallResult{WriteDecision: decision}, err
-}
-
-func (c *Client) broadcastAndWait(ctx context.Context, rawTx []byte, timeout *time.Duration) (*ethapi.Receipt, CallResult, error) {
-	if err := checkTransactionSize(rawTx); err != nil {
-		return nil, CallResult{}, err
-	}
-	receipt, decision, wait, err := c.runtime.BroadcastAndWait(ctx, rawTx, timeout)
+func projectReceiptWait(receipt json.RawMessage, decision *rpc.WriteDecision, wait *runtime.ReceiptWait, err error) (*ethapi.Receipt, CallResult, error) {
 	result := CallResult{WriteDecision: decision}
 	if wait != nil {
 		result.ReceiptWait = &ReceiptWaitResult{
@@ -118,12 +94,6 @@ func (c *Client) broadcastAndWait(ctx context.Context, rawTx []byte, timeout *ti
 		return nil, result, err
 	}
 	projected, err := values.DecodeReceiptAdmitted(receipt)
-	if err != nil && result.ReceiptWait != nil && result.ReceiptWait.LastAttempt != nil {
-		result.ReceiptWait.LastAttempt.Err = err
-		if result.ReceiptWait.LastObservation != nil && result.ReceiptWait.LastObservation.Sequence == result.ReceiptWait.LastAttempt.Sequence {
-			result.ReceiptWait.LastObservation.Err = err
-		}
-	}
 	return projected, result, err
 }
 

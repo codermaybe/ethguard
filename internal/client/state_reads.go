@@ -228,18 +228,18 @@ func (c *Client) PendingCodeAt(ctx context.Context, account ethapi.Address) ([]b
 // upstream-local result, selected not compared.
 func (c *Client) PeerCount(ctx context.Context) (uint64, CallResult, error) {
 	return executeOperation(c, ctx, func(e *execution) (uint64, CallResult, error) {
-		decision, err := e.callTyped(methods.MethodPeerCount)
+		result, err := e.callTyped(methods.MethodPeerCount)
 		if err != nil {
-			return 0, CallResult{Decision: &decision}, err
+			return 0, result, err
 		}
-		value, projectErr := decodeQuantity(methods.MethodPeerCount, decision)
+		value, projectErr := decodeQuantity(methods.MethodPeerCount, result.Decision.Value)
 		if projectErr != nil {
-			return 0, CallResult{Decision: &decision}, projectErr
+			return 0, result, projectErr
 		}
 		if !value.IsUint64() {
-			return 0, CallResult{Decision: &decision}, fmt.Errorf("%w: invalid %s %q", rpc.ErrMalformedResponse, methods.MethodPeerCount, decision.Value)
+			return 0, result, fmt.Errorf("%w: invalid %s %q", rpc.ErrMalformedResponse, methods.MethodPeerCount, result.Decision.Value)
 		}
-		return value.Uint64(), CallResult{Decision: &decision}, nil
+		return value.Uint64(), result, nil
 	})
 }
 
@@ -247,11 +247,11 @@ func (c *Client) PeerCount(ctx context.Context) (uint64, CallResult, error) {
 // considers itself fully synced.
 func (c *Client) SyncProgress(ctx context.Context) (*ethapi.SyncProgress, CallResult, error) {
 	return executeOperation(c, ctx, func(e *execution) (*ethapi.SyncProgress, CallResult, error) {
-		decision, err := e.callTyped(methods.MethodSyncing)
+		result, err := e.callTyped(methods.MethodSyncing)
 		if err != nil {
-			return nil, CallResult{Decision: &decision}, err
+			return nil, result, err
 		}
-		progress, projectErr := values.DecodeSyncProgressAdmitted(decision.Value)
-		return progress, CallResult{Decision: &decision}, projectErr
+		progress, projectErr := values.DecodeSyncProgressAdmitted(result.Decision.Value)
+		return progress, result, projectErr
 	})
 }

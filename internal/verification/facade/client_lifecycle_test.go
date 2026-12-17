@@ -96,8 +96,8 @@ func TestAnchorOperationLocalRejectionPublishesCompletion(t *testing.T) {
 	if !errors.Is(result.Err, ethguard.ErrInvalidRequest) {
 		t.Fatalf("completion error = %v", result.Err)
 	}
-	if result.Decision != nil && result.Decision.Reference != nil {
-		t.Fatalf("a pre-adjudication rejection carries no reference: %+v", result.Decision)
+	if result.Decision != nil {
+		t.Fatalf("a local tag rejection formed no decision: %+v", result.Decision)
 	}
 	for _, node := range nodes {
 		for _, call := range node.Calls() {

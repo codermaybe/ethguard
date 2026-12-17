@@ -17,19 +17,19 @@ import (
 // context and never the request; Call stays the generic decision entry, and
 // the two never share a requirement carrier. Forwarded mode and the
 // pending-local route keep their documented exemptions.
-func (e *execution) callTyped(method string, params ...any) (rpc.Decision, error) {
-	return e.client.runtime.ReadStrict(e.ctx, rpc.Request{Method: method, Params: params})
+func (e *execution) callTyped(method string, params ...any) (CallResult, error) {
+	decision, err := e.client.runtime.ReadStrict(e.ctx, rpc.Request{Method: method, Params: params})
+	return CallResult{Decision: decision}, err
 }
 
 // aggregateScalar decodes the resolved value through its generated scalar
 // model. Projection failures retain the aggregated decision and its facts.
 func aggregateScalar[T ~string](e *execution, method string, decode func(json.RawMessage) (T, error), params ...any) (T, CallResult, error) {
-	decision, err := e.callTyped(method, params...)
-	result := CallResult{Decision: &decision}
+	result, err := e.callTyped(method, params...)
 	if err != nil {
 		return "", result, err
 	}
-	value, err := decode(decision.Value)
+	value, err := decode(result.Decision.Value)
 	if err != nil {
 		return "", result, fmt.Errorf("%w: decode %s: %w", rpc.ErrMalformedResponse, method, err)
 	}
@@ -44,27 +44,27 @@ func readQuantity(ctx context.Context, c *Client, method string) (*big.Int, Call
 }
 
 func (e *execution) readQuantity(method string, params ...any) (*big.Int, CallResult, error) {
-	decision, err := e.callTyped(method, params...)
+	result, err := e.callTyped(method, params...)
 	if err != nil {
-		return nil, CallResult{Decision: &decision}, err
+		return nil, result, err
 	}
-	value, projectErr := decodeQuantity(method, decision)
-	return value, CallResult{Decision: &decision}, projectErr
+	value, projectErr := decodeQuantity(method, result.Decision.Value)
+	return value, result, projectErr
 }
 
 // decodeQuantity projects the admitted scalar without calling the method's
 // diagnostic normalizer or repeating its response processing.
-func decodeQuantity(method string, decision rpc.Decision) (*big.Int, error) {
+func decodeQuantity(method string, raw json.RawMessage) (*big.Int, error) {
 	var digits string
 	var err error
 	base := 16
 	if method == methods.MethodNetVersion {
 		var value ethapi.DecimalString
-		value, err = ethapi.NewDecimalString(decision.Value)
+		value, err = ethapi.NewDecimalString(raw)
 		digits, base = string(value), 10
 	} else {
 		var value ethapi.Quantity
-		value, err = ethapi.NewQuantity(decision.Value)
+		value, err = ethapi.NewQuantity(raw)
 		if err == nil {
 			digits = string(value)[2:]
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/codermaybe/ethguard/internal/runtime"
+	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -28,9 +29,11 @@ func (c *Client) Sources() []SourceSnapshot {
 func (c *Client) Sample(ctx context.Context, method string, params ...any) ([]rpc.Observation, error) {
 	ctx, done := c.operationContext(ctx)
 	defer done()
+	if err := pool.ContextError(ctx); err != nil {
+		return nil, err
+	}
 	if c.isClosed() {
 		return nil, ErrPoolClosed
 	}
-	observations, err := c.runtime.Sample(ctx, method, params...)
-	return observations, mapLifecycleError(ctx, err)
+	return c.runtime.Sample(ctx, method, params...)
 }

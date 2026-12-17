@@ -5,6 +5,7 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -49,7 +50,7 @@ func (l ReceiveLimits) validateAdditional() error {
 // Runtime owns admission; this check prevents an unsupported read shape from
 // bypassing bounded reception through a reference or method callback.
 func (a *Aggregator) checkReceiveLimits(state *invocationState) error {
-	if err := state.ctx.Err(); err != nil {
+	if err := pool.ContextError(state.ctx); err != nil {
 		return err
 	}
 	if err := state.limits.validateAdditional(); err != nil {

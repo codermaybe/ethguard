@@ -237,9 +237,8 @@ func TestStrictMinorityFailureWaitsForWholeRound(t *testing.T) {
 							t.Fatalf("minority overrode valid majority: %+v", decision)
 						}
 					} else {
-						// ExecutePlan retains the leading admitted candidate even
-						// when its fixed quorum fails; it is not a successful value.
-						// Runtime owns the current public failure-value cleanup.
+						// Main adjudication failure clears Value at the read owner,
+						// while retaining the admitted candidate and source facts.
 						b, c := decision.Sources[1], decision.Sources[2]
 						wantCandidates := []rpc.CandidateGroup{{Sources: []rpc.SourceRef{b.Source}}}
 						wantReason := rpc.ReasonInsufficientSupport
@@ -255,7 +254,7 @@ func TestStrictMinorityFailureWaitsForWholeRound(t *testing.T) {
 						} else if c.Source.Name != "c" || c.Answer.Kind != rpc.AnswerUnassessed || !errors.Is(c.Exchange.Cause, last.Exchange.Cause) || len(decision.Reject) != 0 {
 							t.Fatalf("unanswered C became dissent or lost its failure: %+v", decision)
 						}
-						if decision.Status != rpc.Unknown || string(decision.Value) != `"0x1"` || decision.Representative != b.Source || len(decision.Support) != 1 || decision.Support[0] != b.Source || decision.Adjudication.Reason != wantReason || !reflect.DeepEqual(decision.Adjudication.Candidates, wantCandidates) {
+						if decision.Status != rpc.Unknown || decision.Value != nil || decision.Representative != b.Source || len(decision.Support) != 1 || decision.Support[0] != b.Source || decision.Adjudication.Reason != wantReason || !reflect.DeepEqual(decision.Adjudication.Candidates, wantCandidates) {
 							t.Fatalf("failed quorum changed the leading candidate or frozen groups: %+v", decision)
 						}
 					}

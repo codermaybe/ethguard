@@ -61,21 +61,21 @@ func (c *Client) HeaderByNumber(ctx context.Context, number *big.Int) (*ethapi.H
 }
 
 func (e *execution) readBlock(method, ref string) (*ethapi.Block, CallResult, error) {
-	decision, err := e.callTyped(method, ref, true)
+	result, err := e.callTyped(method, ref, true)
 	if err != nil {
-		return nil, CallResult{Decision: &decision}, err
+		return nil, result, err
 	}
-	block, err := values.DecodeBlockAdmitted(decision.Value)
-	return block, CallResult{Decision: &decision}, err
+	block, err := values.DecodeBlockAdmitted(result.Decision.Value)
+	return block, result, err
 }
 
 func (e *execution) readHeader(method, ref string) (*ethapi.Header, CallResult, error) {
-	decision, err := e.callTyped(method, ref, false)
+	result, err := e.callTyped(method, ref, false)
 	if err != nil {
-		return nil, CallResult{Decision: &decision}, err
+		return nil, result, err
 	}
-	header, err := values.DecodeBlockHeaderOnly(decision.Value)
-	return header, CallResult{Decision: &decision}, err
+	header, err := values.DecodeBlockHeaderOnly(result.Decision.Value)
+	return header, result, err
 }
 
 func blockProjectionArg(number *big.Int, kind string) (string, error) {
@@ -112,12 +112,12 @@ func (c *Client) BlockReceipts(ctx context.Context, blockRef ethapi.BlockReferen
 		if err != nil {
 			return nil, CallResult{}, err
 		}
-		decision, err := e.callTyped(methods.MethodGetBlockReceipts, arg)
+		result, err := e.callTyped(methods.MethodGetBlockReceipts, arg)
 		if err != nil {
-			return nil, CallResult{Decision: &decision}, err
+			return nil, result, err
 		}
-		receipts, err := values.DecodeReceiptsAdmitted(decision.Value)
-		return receipts, CallResult{Decision: &decision}, err
+		receipts, err := values.DecodeReceiptsAdmitted(result.Decision.Value)
+		return receipts, result, err
 	})
 }
 

@@ -52,11 +52,11 @@ func (a *Aggregator) collectVotingProcessed(state *invocationState, members []*p
 	}
 	if err, cause := stream.Err(), stream.Cause(); err != nil && !errors.Is(cause, rpc.ErrDecisionComplete) {
 		state.collectErr = err
-		if !errors.Is(cause, err) {
+		if cause != nil && !errors.Is(err, cause) {
 			state.collectErr = errors.Join(err, cause)
 		}
 	} else if parent.Err() != nil {
-		state.collectErr = parent.Err()
+		state.collectErr = pool.ContextError(parent)
 	} else {
 		state.collectErr = unansweredRoundError(state.slots)
 	}

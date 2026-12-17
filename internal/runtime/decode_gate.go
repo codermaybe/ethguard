@@ -4,6 +4,8 @@ import (
 	"context"
 	"runtime"
 	"sync"
+
+	"github.com/codermaybe/ethguard/internal/sources/pool"
 )
 
 // decodeGate bounds concurrent heavy response decoding.
@@ -18,7 +20,7 @@ func newDecodeGate() *decodeGate {
 
 // Acquire claims one decode slot, returning an idempotent release function.
 func (g *decodeGate) Acquire(ctx context.Context) (func(), error) {
-	if err := ctx.Err(); err != nil {
+	if err := pool.ContextError(ctx); err != nil {
 		return nil, err
 	}
 	select {
@@ -30,6 +32,6 @@ func (g *decodeGate) Acquire(ctx context.Context) (func(), error) {
 			})
 		}, nil
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, pool.ContextError(ctx)
 	}
 }

@@ -190,7 +190,7 @@ func awaitReadGate(ctx context.Context, src *Source) (func(), error) {
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return nil, ctx.Err()
+			return nil, ContextError(ctx)
 		case <-src.life.Done():
 			timer.Stop()
 			return nil, ErrClosed

@@ -133,7 +133,7 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 		}
 	evaluated:
 		if ctx.Err() != nil {
-			r.err = ctx.Err()
+			r.err = pool.ContextError(ctx)
 			break
 		}
 		if choose(results == nil) {
@@ -171,7 +171,7 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 		}
 		select {
 		case <-ctx.Done():
-			r.err = ctx.Err()
+			r.err = pool.ContextError(ctx)
 		case emission, ok := <-results:
 			if !ok {
 				results = nil
@@ -200,7 +200,7 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 		consume(emission)
 	}
 	if ctx.Err() != nil {
-		r.err, r.found = ctx.Err(), false
+		r.err, r.found = pool.ContextError(ctx), false
 	} else if r.parentInternal != nil {
 		r.err, r.found = r.parentInternal, false
 	} else if !r.found && r.parentResource != nil {

@@ -19,14 +19,14 @@ func (c *Client) SimulateV1(ctx context.Context, payload ethapi.SimulateV1Reques
 			reference = *base
 		}
 		// All entry points share the plan's one input snapshot and schema checks.
-		decision, err := e.callTyped(methods.MethodSimulateV1, payload, reference)
+		result, err := e.callTyped(methods.MethodSimulateV1, payload, reference)
 		if err != nil {
-			return nil, CallResult{Decision: &decision}, err
+			return nil, result, err
 		}
-		result, err := ethapi.NewSimulateV1Result(decision.Value)
+		simulated, err := ethapi.NewSimulateV1Result(result.Decision.Value)
 		if err != nil {
-			return nil, CallResult{Decision: &decision}, fmt.Errorf("%w: simulate projection: %v", rpc.ErrMalformedResponse, err)
+			return nil, result, fmt.Errorf("%w: simulate projection: %v", rpc.ErrMalformedResponse, err)
 		}
-		return result, CallResult{Decision: &decision}, nil
+		return simulated, result, nil
 	})
 }

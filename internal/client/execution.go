@@ -2,7 +2,6 @@ package client
 
 import (
 	"context"
-	"errors"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
@@ -60,15 +59,15 @@ func (e *execution) done() {
 	}
 }
 
-// closedGate rejects a new operation on a closed client before any network
-// contact. A valid capture still receives this completion result.
-func (e *execution) closedGate() (CallResult, error) {
-	if !e.client.isClosed() {
-		return CallResult{}, nil
+// entryError rejects already terminated work before validation or callbacks.
+func (e *execution) entryError() error {
+	if err := pool.ContextError(e.ctx); err != nil {
+		return err
 	}
-	result := CallResult{Err: ErrPoolClosed}
-	result = e.finish(result)
-	return result, ErrPoolClosed
+	if e.client.isClosed() {
+		return ErrPoolClosed
+	}
+	return nil
 }
 
 // finish completes the result — attaching this call's material snapshot —
@@ -86,21 +85,6 @@ func (e *execution) finish(result CallResult) CallResult {
 	return result
 }
 
-// mapLifecycleError keeps the two cancellation causes distinguishable: a
-// user cancellation or deadline that fired first keeps its context error;
-// an owner close that fired first is recognizable as ErrPoolClosed. The
-// joined error preserves both matches.
-func mapLifecycleError(ctx context.Context, err error) error {
-	cause := context.Cause(ctx)
-	if cause == nil || !errors.Is(err, context.Canceled) {
-		return err
-	}
-	if errors.Is(cause, ErrPoolClosed) && !errors.Is(err, ErrPoolClosed) {
-		return errors.Join(ErrPoolClosed, err)
-	}
-	return err
-}
-
 // recoverPanic aborts the capture and rethrows a propagated panic. Capture
 // publication never masks a panic with a half result.
 func (e *execution) recoverPanic() {
@@ -116,17 +100,15 @@ func executeOperation[V any](c *Client, ctx context.Context, body func(*executio
 	defer e.done()
 	defer e.recoverPanic()
 	e.begin(ctx)
-	if result, err := e.closedGate(); err != nil {
-		var zero V
-		return zero, result, err
+	var value V
+	var result CallResult
+	err := e.entryError()
+	if err == nil {
+		value, result, err = body(e)
 	}
-	value, result, err := body(e)
 	result.Err = err
-	if result.Err != nil {
-		result.Err = mapLifecycleError(e.ctx, result.Err)
-	}
 	result = e.finish(result)
-	return value, result, result.Err
+	return value, result, err
 }
 
 // operationContext binds caller work to the owning client's lifecycle and
@@ -137,6 +119,11 @@ func (c *Client) operationContext(ctx context.Context) (context.Context, context
 	bounded, finish := pool.OperationContext(ctx)
 	merged, cancel := context.WithCancelCause(bounded)
 	stop := context.AfterFunc(c.lifeCtx, func() { cancel(pool.ErrClosed) })
+	// AfterFunc is asynchronous; an owner already canceled at entry must
+	// participate in the merged context before any local input callback.
+	if cause := context.Cause(c.lifeCtx); cause != nil {
+		cancel(cause)
+	}
 	return merged, func() {
 		stop()
 		cancel(nil)

@@ -56,6 +56,12 @@ type syncWriteObservation struct {
 func invokeSyncWrite(t *testing.T, entry syncWriteEntrypoint, parent context.Context, client *ethguard.Client, raw []byte, timeout *time.Duration) syncWriteObservation {
 	t.Helper()
 	ctx, capture := ethguard.WithResult(parent)
+	// Capture static admission facts before the operation can close its owner
+	// or the caller deadline can expire during an actual broadcast/query.
+	wantEncodes := 0
+	if entry.typed && parent.Err() == nil && (timeout == nil || *timeout >= 0) {
+		wantEncodes = 1
+	}
 	tx := &countingSyncTransaction{raw: raw}
 	var observation syncWriteObservation
 	switch {
@@ -65,10 +71,6 @@ func invokeSyncWrite(t *testing.T, entry syncWriteEntrypoint, parent context.Con
 		observation.receipt, observation.direct, observation.err = client.SendRawTransactionSync(ctx, raw, timeout)
 	}
 	observation.encodes = tx.calls
-	wantEncodes := 0
-	if entry.typed {
-		wantEncodes = 1
-	}
 	if observation.encodes != wantEncodes {
 		t.Fatalf("MarshalBinary calls = %d, want %d", observation.encodes, wantEncodes)
 	}
@@ -1067,7 +1069,7 @@ func TestSyncWriteNegativeTimeoutDoesNotBroadcast(t *testing.T) {
 			raw, _ := writeTxFixture(t)
 			negative := -time.Second
 			got := invokeSyncWrite(t, entry, context.Background(), client, raw, &negative)
-			if !errors.Is(got.err, rpc.ErrInvalidRequest) || got.captured.WriteDecision != nil {
+			if !errors.Is(got.err, rpc.ErrInvalidRequest) || got.captured.WriteDecision != nil || got.encodes != 0 {
 				t.Fatalf("negative timeout result = %+v, error = %v", got.captured, got.err)
 			}
 			assertSyncMethodCalls(t, nodes, methods.MethodSendRawTransaction, 0)

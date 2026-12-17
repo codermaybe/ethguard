@@ -3,6 +3,7 @@ package ethguard_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -16,7 +17,7 @@ import (
 // Exercise the public generic entry without a reference round: the business
 // fan-out must retain the context class independently of a custom cause.
 func TestCallCancellationClassification(t *testing.T) {
-	for _, order := range []string{"caller", "deadline", "caller-before-close", "close-before-caller", "concurrent-close"} {
+	for _, order := range []string{"caller", "caller-wrapped-cause", "deadline", "caller-before-close", "close-before-caller", "concurrent-close"} {
 		t.Run(order, func(t *testing.T) {
 			client, nodes := fleet(t, 2)
 			started := make(chan struct{}, len(nodes))
@@ -34,6 +35,9 @@ func TestCallCancellationClassification(t *testing.T) {
 				})
 			}
 			cause := errors.New("caller stopped this read")
+			if order == "caller-wrapped-cause" {
+				cause = fmt.Errorf("caller stopped this read: %w", context.Canceled)
+			}
 			ctx, cancel := context.WithCancelCause(t.Context())
 			defer cancel(nil)
 			if order == "deadline" {
@@ -60,7 +64,7 @@ func TestCallCancellationClassification(t *testing.T) {
 				}
 			}
 			switch order {
-			case "caller":
+			case "caller", "caller-wrapped-cause":
 				cancel(cause)
 			case "caller-before-close":
 				cancel(cause)

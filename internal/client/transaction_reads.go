@@ -29,16 +29,16 @@ func (c *Client) TransactionByHash(ctx context.Context, hash ethapi.Hash) (*etha
 		if err != nil {
 			return txWithPending{}, CallResult{}, err
 		}
-		decision, err := e.callTyped(methods.MethodGetTransactionByHash, string(hash))
+		result, err := e.callTyped(methods.MethodGetTransactionByHash, string(hash))
 		if err != nil {
-			return txWithPending{}, CallResult{Decision: &decision}, err
+			return txWithPending{}, result, err
 		}
-		tx, err := values.DecodeTransactionAdmitted(decision.Value)
+		tx, err := values.DecodeTransactionAdmitted(result.Decision.Value)
 		if err != nil {
-			return txWithPending{}, CallResult{Decision: &decision}, err
+			return txWithPending{}, result, err
 		}
 		pending, _ := transactionobject.QueryContext(tx)
-		return txWithPending{tx: tx, pending: pending}, CallResult{Decision: &decision}, nil
+		return txWithPending{tx: tx, pending: pending}, result, nil
 	})
 	return out.tx, out.pending, result, err
 }
@@ -56,15 +56,14 @@ func (c *Client) TransactionCount(ctx context.Context, blockHash ethapi.Hash) (u
 }
 
 func (e *execution) readTransactionCount(method, block string) (uint, CallResult, error) {
-	decision, err := e.callTyped(method, block)
-	result := CallResult{Decision: &decision}
+	result, err := e.callTyped(method, block)
 	if err != nil {
 		return 0, result, err
 	}
-	if method == methods.MethodGetBlockTransactionCountByHash && codec.IsJSONNull(decision.Value) {
+	if method == methods.MethodGetBlockTransactionCountByHash && codec.IsJSONNull(result.Decision.Value) {
 		return 0, result, rpc.ErrNotFound
 	}
-	quantity, err := ethapi.NewQuantity(decision.Value)
+	quantity, err := ethapi.NewQuantity(result.Decision.Value)
 	if err != nil {
 		return 0, result, fmt.Errorf("%w: decode %s: %w", rpc.ErrMalformedResponse, method, err)
 	}
@@ -87,12 +86,12 @@ func (c *Client) TransactionInBlock(ctx context.Context, blockHash ethapi.Hash, 
 		if err != nil {
 			return nil, CallResult{}, err
 		}
-		decision, err := e.callTyped(methods.MethodGetTransactionByBlockHashAndIndex, string(blockHash), "0x"+strconv.FormatUint(uint64(index), 16))
+		result, err := e.callTyped(methods.MethodGetTransactionByBlockHashAndIndex, string(blockHash), "0x"+strconv.FormatUint(uint64(index), 16))
 		if err != nil {
-			return nil, CallResult{Decision: &decision}, err
+			return nil, result, err
 		}
-		tx, err := values.DecodeTransactionAdmitted(decision.Value)
-		return tx, CallResult{Decision: &decision}, err
+		tx, err := values.DecodeTransactionAdmitted(result.Decision.Value)
+		return tx, result, err
 	})
 }
 
@@ -115,23 +114,23 @@ func (c *Client) TransactionSender(ctx context.Context, tx *ethapi.Transaction, 
 		if err != nil {
 			return "", CallResult{}, err
 		}
-		decision, err := e.callTyped(methods.MethodGetTransactionByBlockHashAndIndex, string(blockHash), "0x"+strconv.FormatUint(uint64(index), 16))
+		result, err := e.callTyped(methods.MethodGetTransactionByBlockHashAndIndex, string(blockHash), "0x"+strconv.FormatUint(uint64(index), 16))
 		if err != nil {
-			return "", CallResult{Decision: &decision}, err
+			return "", result, err
 		}
-		remote, err := values.DecodeTransactionAdmitted(decision.Value)
+		remote, err := values.DecodeTransactionAdmitted(result.Decision.Value)
 		if err != nil {
-			return "", CallResult{Decision: &decision}, err
+			return "", result, err
 		}
 		declared, err := transactionobject.DeclaredHash(remote)
 		if err != nil {
-			return "", CallResult{Decision: &decision}, fmt.Errorf("%w: remote transaction hash: %w", rpc.ErrMalformedResponse, err)
+			return "", result, fmt.Errorf("%w: remote transaction hash: %w", rpc.ErrMalformedResponse, err)
 		}
 		if string(declared) != payload.Hash().Hex() {
-			return "", CallResult{Decision: &decision}, fmt.Errorf("%w: remote transaction hash %s does not match input %s", rpc.ErrMalformedResponse, declared, payload.Hash())
+			return "", result, fmt.Errorf("%w: remote transaction hash %s does not match input %s", rpc.ErrMalformedResponse, declared, payload.Hash())
 		}
 		_, from := transactionobject.QueryContext(remote)
-		return from, CallResult{Decision: &decision}, nil
+		return from, result, nil
 	})
 }
 
@@ -151,12 +150,12 @@ func (c *Client) TransactionReceipt(ctx context.Context, hash ethapi.Hash) (*eth
 		if err != nil {
 			return nil, CallResult{}, err
 		}
-		decision, err := e.callTyped(methods.MethodGetTransactionReceipt, string(hash))
+		result, err := e.callTyped(methods.MethodGetTransactionReceipt, string(hash))
 		if err != nil {
-			return nil, CallResult{Decision: &decision}, err
+			return nil, result, err
 		}
-		receipt, err := values.DecodeReceiptAdmitted(decision.Value)
-		return receipt, CallResult{Decision: &decision}, err
+		receipt, err := values.DecodeReceiptAdmitted(result.Decision.Value)
+		return receipt, result, err
 	})
 }
 
@@ -170,11 +169,11 @@ func (c *Client) FilterLogs(ctx context.Context, q ethapi.FilterQuery) ([]ethapi
 		if err != nil {
 			return nil, CallResult{}, err
 		}
-		decision, err := e.callTyped(methods.MethodGetLogs, arg)
+		result, err := e.callTyped(methods.MethodGetLogs, arg)
 		if err != nil {
-			return nil, CallResult{Decision: &decision}, err
+			return nil, result, err
 		}
-		logs, err := values.DecodeLogsAdmitted(decision.Value)
-		return logs, CallResult{Decision: &decision}, err
+		logs, err := values.DecodeLogsAdmitted(result.Decision.Value)
+		return logs, result, err
 	})
 }

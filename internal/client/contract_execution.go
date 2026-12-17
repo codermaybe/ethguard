@@ -51,12 +51,11 @@ func (e *execution) callContract(msg ethapi.CallMsg, blockArg any) ([]byte, Call
 	if err != nil {
 		return nil, CallResult{}, err
 	}
-	decision, err := e.callTyped(methods.MethodCall, call, blockArg)
-	result := CallResult{Decision: &decision}
+	result, err := e.callTyped(methods.MethodCall, call, blockArg)
 	if err != nil {
 		return nil, result, err
 	}
-	data, err := decodeCallDecision(decision)
+	data, err := decodeCallDecision(*result.Decision)
 	return data, result, err
 }
 
@@ -186,12 +185,11 @@ func (e *execution) estimateGas(msg ethapi.CallMsg, blockArg any) (uint64, CallR
 	if err != nil {
 		return 0, CallResult{}, err
 	}
-	decision, err := e.callTyped(methods.MethodEstimateGas, call, blockArg)
-	result := CallResult{Decision: &decision}
+	result, err := e.callTyped(methods.MethodEstimateGas, call, blockArg)
 	if err != nil {
 		return 0, result, err
 	}
-	gas, err := values.DecodeGasEstimate(decision.Value)
+	gas, err := values.DecodeGasEstimate(result.Decision.Value)
 	return gas, result, err
 }
 
@@ -219,12 +217,12 @@ func (c *Client) FeeHistory(ctx context.Context, blockCount uint64, lastBlock *b
 		if err != nil {
 			return nil, CallResult{}, err
 		}
-		decision, err := e.callTyped(methods.MethodFeeHistory, "0x"+strconv.FormatUint(blockCount, 16), lastRef, rewardPercentiles)
+		result, err := e.callTyped(methods.MethodFeeHistory, "0x"+strconv.FormatUint(blockCount, 16), lastRef, rewardPercentiles)
 		if err != nil {
-			return nil, CallResult{Decision: &decision}, err
+			return nil, result, err
 		}
-		history, projectErr := values.DecodeFeeHistory(decision.Value)
-		return history, CallResult{Decision: &decision}, projectErr
+		history, projectErr := values.DecodeFeeHistory(result.Decision.Value)
+		return history, result, projectErr
 	})
 }
 
@@ -245,11 +243,11 @@ func (c *Client) CreateAccessList(ctx context.Context, msg any, blockNrOrHash ..
 		params = append(params, blockNrOrHash[0])
 	}
 	return executeOperation(c, ctx, func(e *execution) (*ethapi.AccessListResult, CallResult, error) {
-		decision, err := e.callTyped(methods.MethodCreateAccessList, params...)
+		result, err := e.callTyped(methods.MethodCreateAccessList, params...)
 		if err != nil {
-			return nil, CallResult{Decision: &decision}, err
+			return nil, result, err
 		}
-		result, err := values.DecodeAccessListResult(decision.Value)
-		return result, CallResult{Decision: &decision}, err
+		accessList, err := values.DecodeAccessListResult(result.Decision.Value)
+		return accessList, result, err
 	})
 }

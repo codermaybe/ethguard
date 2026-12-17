@@ -68,12 +68,8 @@ func (r *Runtime) readPlan(method string) (adjudication.ReadPlan, error) {
 }
 
 // ReadStrict runs a typed read through the method's corroboration gate.
-func (r *Runtime) ReadStrict(ctx context.Context, req rpc.Request) (rpc.Decision, error) {
-	decision, err := r.executeRead(ctx, req, true)
-	if decision == nil {
-		return rpc.Decision{}, err
-	}
-	return *decision, err
+func (r *Runtime) ReadStrict(ctx context.Context, req rpc.Request) (*rpc.Decision, error) {
+	return r.executeRead(ctx, req, true)
 }
 
 func (r *Runtime) executeRead(ctx context.Context, req rpc.Request, requireCorroboration bool) (*rpc.Decision, error) {
@@ -93,9 +89,6 @@ func (r *Runtime) executeRead(ctx context.Context, req rpc.Request, requireCorro
 	defer release()
 	limits := defaultReceiveLimits(plan)
 	decision, err := r.aggregator.ExecutePlan(ctx, req, plan, requireCorroboration, limits)
-	if err != nil {
-		decision.Value = nil
-	}
 	return &decision, err
 }
 

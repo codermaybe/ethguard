@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -21,22 +22,97 @@ func (tx *countingBinaryTransaction) MarshalBinary() ([]byte, error) {
 	return tx.raw, tx.err
 }
 
-func TestBinaryTransactionBorrowsOneEncoding(t *testing.T) {
+func TestBinaryTransactionEncodesOnce(t *testing.T) {
+	c := lifecycleFleet(t)
 	tx := &countingBinaryTransaction{raw: []byte{1, 2, 3}}
-	raw, err := marshalBinaryTransaction(tx)
-	if err != nil || tx.calls != 1 || len(raw) != len(tx.raw) {
-		t.Fatalf("encoding = %x, %v; calls = %d", raw, err, tx.calls)
-	}
-	if &raw[0] != &tx.raw[0] {
-		t.Fatal("encoding copied before size check")
+	for _, entry := range transactionEntries(c, tx) {
+		t.Run(entry.name, func(t *testing.T) {
+			tx.calls = 0
+			result, err := entry.send(t.Context(), nil)
+			if !errors.Is(err, rpc.ErrInvalidRequest) || result.WriteDecision != nil || tx.calls != entry.encodings {
+				t.Fatalf("invalid signed payload: result=%+v err=%v encodings=%d", result, err, tx.calls)
+			}
+		})
 	}
 }
 
 func TestBinaryTransactionRejectsNilAndEncodingFailures(t *testing.T) {
+	c := lifecycleFleet(t)
 	var typedNil *countingBinaryTransaction
 	for _, tx := range []BinaryTransaction{nil, typedNil, &countingBinaryTransaction{}, &countingBinaryTransaction{err: errors.New("cannot encode")}} {
-		if raw, err := marshalBinaryTransaction(tx); !errors.Is(err, rpc.ErrInvalidRequest) || raw != nil {
-			t.Fatalf("encoding = %x, %v; want local invalid request", raw, err)
+		if result, err := c.SendTransaction(t.Context(), tx); !errors.Is(err, rpc.ErrInvalidRequest) || result.WriteDecision != nil {
+			t.Fatalf("encoding = %+v, %v; want local invalid request", result, err)
+		}
+		if _, result, err := c.SendTransactionSync(t.Context(), tx, nil); !errors.Is(err, rpc.ErrInvalidRequest) || result.WriteDecision != nil {
+			t.Fatalf("sync encoding = %+v, %v; want local invalid request", result, err)
+		}
+	}
+}
+
+type callbackBinaryTransaction func() ([]byte, error)
+
+func (tx callbackBinaryTransaction) MarshalBinary() ([]byte, error) { return tx() }
+
+func TestBinaryTransactionAdmissionPanicAndClose(t *testing.T) {
+	for _, syncWrite := range []bool{false, true} {
+		for _, panics := range []bool{false, true} {
+			t.Run(fmt.Sprintf("sync=%v/panic=%v", syncWrite, panics), func(t *testing.T) {
+				c := lifecycleFleet(t)
+				ctx, capture := WithResult(t.Context())
+				calls := 0
+				tx := callbackBinaryTransaction(func() ([]byte, error) {
+					calls++
+					memory := c.Status().Memory
+					wantSync := 0
+					if syncWrite {
+						wantSync = 1
+					}
+					if memory.InFlightLight != 1 || memory.ActiveSyncWrites != wantSync {
+						t.Fatalf("encoding ran outside its admission: %+v", memory)
+					}
+					if panics {
+						panic("binary encoding panic")
+					}
+					// Close must not wait on the unary call's own lane permits.
+					c.Close()
+					return nil, errors.New("encoding rejected after close")
+				})
+				func() {
+					defer func() {
+						if got := recover(); got != nil {
+							if !panics || got != "binary encoding panic" {
+								t.Fatalf("panic = %v", got)
+							}
+						} else if panics {
+							t.Fatal("encoding panic did not propagate")
+						}
+					}()
+					var result CallResult
+					var err error
+					if syncWrite {
+						_, result, err = c.SendTransactionSync(ctx, tx, nil)
+					} else {
+						result, err = c.SendTransaction(ctx, tx)
+					}
+					if !errors.Is(err, rpc.ErrInvalidRequest) || errors.Is(err, ErrPoolClosed) || result.WriteDecision != nil {
+						t.Fatalf("encoding failure was rewritten by Close: %+v / %v", result, err)
+					}
+				}()
+				if calls != 1 {
+					t.Fatalf("encoding calls=%d", calls)
+				}
+				if memory := c.Status().Memory; memory.InFlightLight != 0 || memory.ActiveSyncWrites != 0 {
+					t.Fatalf("encoding leaked admission: %+v", memory)
+				}
+				_, published, err := capture.Result()
+				if panics {
+					if published || !errors.Is(err, ErrCaptureAborted) {
+						t.Fatalf("panic capture=%v/%v", published, err)
+					}
+				} else if !published || err != nil {
+					t.Fatalf("failure capture=%v/%v", published, err)
+				}
+			})
 		}
 	}
 }

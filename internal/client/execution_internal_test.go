@@ -197,6 +197,66 @@ func TestOperationCompletedResultSurvivesOwnerClose(t *testing.T) {
 	}
 }
 
+func TestOperationPreCanceledSkipsBodyAndMarshal(t *testing.T) {
+	client := lifecycleFleet(t)
+	cause := errors.New("caller canceled before entry")
+	parent, cancel := context.WithCancelCause(t.Context())
+	cancel(cause)
+	ctx, capture := WithResult(parent)
+	calls := 0
+	value, result, err := executeOperation(client, ctx, func(*execution) (int, CallResult, error) {
+		calls++
+		return 1, CallResult{}, nil
+	})
+	published, ok, captureErr := capture.Result()
+	if value != 0 || calls != 0 || result.Decision != nil || !errors.Is(err, context.Canceled) || !errors.Is(err, cause) || !ok || captureErr != nil || published.Err != err {
+		t.Fatalf("pre-canceled entry ran or lost cause: calls=%d value=%d result=%+v err=%v capture=%+v/%v/%v", calls, value, result, err, published, ok, captureErr)
+	}
+	tx := &countingBinaryTransaction{raw: []byte{1}}
+	for _, entry := range transactionEntries(client, tx) {
+		t.Run(entry.name, func(t *testing.T) {
+			ctx, capture := WithResult(parent)
+			result, err := entry.send(ctx, nil)
+			published, ok, captureErr := capture.Result()
+			if tx.calls != 0 || !errors.Is(err, context.Canceled) || !errors.Is(err, cause) || result.WriteDecision != nil || !ok || captureErr != nil || published.Err != err {
+				t.Fatalf("canceled write encoded or lost cause: calls=%d result=%+v err=%v", tx.calls, result, err)
+			}
+		})
+	}
+	client.Close()
+	ctx, capture = WithResult(parent)
+	_, result, err = executeOperation(client, ctx, func(*execution) (int, CallResult, error) {
+		calls++
+		return 1, CallResult{}, nil
+	})
+	published, ok, captureErr = capture.Result()
+	if calls != 0 || !errors.Is(err, context.Canceled) || !errors.Is(err, cause) || errors.Is(err, ErrPoolClosed) || result.Decision != nil || !ok || captureErr != nil || published.Err != err {
+		t.Fatalf("later owner close replaced entry cancellation: result=%+v err=%v", result, err)
+	}
+}
+
+func TestOperationCompletedFailureSurvivesOwnerClose(t *testing.T) {
+	client := lifecycleFleet(t)
+	ctx, capture := WithResult(t.Context())
+	// A completed business/dependency failure can itself wrap cancellation.
+	// A later owner Close must not adopt that earlier error as its own.
+	formedErr := errors.Join(rpc.ErrMalformedResponse, context.Canceled)
+	_, result, err := executeOperation(client, ctx, func(e *execution) (int, CallResult, error) {
+		decision, err := client.runtime.Read(e.ctx, rpc.Request{Method: "eth_chainId"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		formed := CallResult{Decision: decision}
+		client.Close()
+		<-e.ctx.Done()
+		return 0, formed, formedErr
+	})
+	published, ok, captureErr := capture.Result()
+	if err != formedErr || result.Err != formedErr || errors.Is(err, ErrPoolClosed) || result.Decision == nil || result.Decision.Status != rpc.Corroborated || string(result.Decision.Value) != `"0x1"` || !ok || captureErr != nil || !reflect.DeepEqual(result, published) {
+		t.Fatalf("Close rewrote formed failure: direct=%+v captured=%+v err=%v capture=%v/%v", result, published, err, ok, captureErr)
+	}
+}
+
 // TestOperationReuseLetsTheSecondCallRun: a reused capture invalidates only
 // the delivery — the second business call still executes under its normal
 // contract.

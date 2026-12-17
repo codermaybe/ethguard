@@ -67,7 +67,7 @@ func (c *Client) anchorOperation(ctx context.Context, tag string, tagged bool) (
 			switch lowered {
 			case "latest", "safe", "finalized":
 			default:
-				return rpc.ReferenceEvidence{}, CallResult{Decision: &rpc.Decision{Status: rpc.Unknown}}, fmt.Errorf("ethguard: anchor tag %q is not an anchorable moving tag: %w", tag, rpc.ErrInvalidRequest)
+				return rpc.ReferenceEvidence{}, CallResult{}, fmt.Errorf("ethguard: anchor tag %q is not an anchorable moving tag: %w", tag, rpc.ErrInvalidRequest)
 			}
 		}
 		ref, err := c.runtime.Anchor(e.ctx, lowered)

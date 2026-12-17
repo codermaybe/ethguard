@@ -78,7 +78,7 @@ reference建立失败不发送业务请求，保留失败Reference；业务读�
 
 `SendRawTransactionSync`／`SendTransactionSync` 的 root/view 共用一次广播和后续 receipt read。只有 `WriteAccepted`、非空获胜 hash 且与本地签名交易 hash 一致时才查询 receipt。未接受的广播由 `WriteUnconfirmed` 和 `Adjudication.Reason` 表达；协议拒绝、支持不足、实际分歧、foreign hash 或广播错误均不进入轮询。typed 交易编码一次，receipt 查询绑定已接受的 hash，等待过程不重放广播。
 
-NotFound、Conflict、InsufficientSupport 和 GuaranteeNotMet 均允许继续观察，其他 receipt 执行错误立即返回。显式正 timeout 只约束广播后的等待；nil／zero 使用当前 20 秒默认，父 context 可更早结束。负 timeout 在广播前拒绝；typed 入口先快照再校验 timeout，保持已有本地错误顺序。成功交付请求绑定的 provider-backed receipt，不证明 inclusion、finality 或 reorg safety。
+NotFound、Conflict、InsufficientSupport 和 GuaranteeNotMet 均允许继续观察，其他 receipt 执行错误立即返回。显式正 timeout 只约束广播后的等待；nil／zero 使用当前 20 秒默认，父 context 可更早结束。入口先拒绝已生效的调用取消或关闭，再检查无需用户回调的静态输入；负 timeout、nil／typed-nil 交易在编码、广播和轮询前拒绝。timeout 在用户编码前固定为本次调用的标量；typed 交易取得相应车道许可后仅编码一次、检查长度并取得唯一快照，编码期间关闭不等待该 unary 调用持有的许可。成功交付请求绑定的 provider-backed receipt，不证明 inclusion、finality 或 reorg safety。
 
 `CallResult.WriteDecision` 保留原广播，`ReceiptWait.LastAttempt` 和 `LastObservation` 分别保留最后尝试与最近形成的方法观察，各有自己的序号、Decision 和错误。最后尝试被中断时，不能覆盖此前的有效观察或沿用其票数；最终 timeout 只表达等待终止，不包装历史 NotFound 或 Conflict。默认保留量相对轮询次数有界，不能据两个位置推断连续缺失、持续冲突或完整历史。字段、观察形成条件及 capture 所有权见 [返回值合同](return-value-design.md#同步写入的结果与诊断)。
 
@@ -92,7 +92,7 @@ NotFound、Conflict、InsufficientSupport 和 GuaranteeNotMet 均允许继续观
 - pending-local 与显式 Forwarded `eth_call` 的 raw Value 可保留 provider revert 信封；Corroborated mined 路线只交付受保护 data。typed 边界按同一错误语义投影为 `RevertError`，保留所属 Decision 的状态；差异不能被写成所有 raw 路线完全相同。
 - 单源响应的 malformed／请求绑定失败／无法规范编码不贡献支持，保留故障及分母；标准方法能力错误、合法异见和调用者取消不能一律归为 provider 不规范。
 - 聚合读取在没有可用回答且已记录 malformed 准入故障时，统一返回 `ErrMalformedResponse`，不因 Strict／Median／Local／pending 或 checked／canonical 执行路径改变。只有协议错误、通信失败等不可用来源而没有 malformed 故障时，交由 resolver 返回 `ErrNoValidResponse`；调用取消、collection 失败、内部错误及本地资源拒绝仍遵循各自的终止优先级。逐源原始事实、故障和固定分母始终保留。后置 typed 范围错误按其独立合同处理，不改写已经形成的选择事实。
-- 公开 Call 本地拒绝未知方法；低层 Registry forwarding 不扩张公开 allow-list。主聚合失败清空公开 Decision.Value；后置 typed／派生绑定失败保留已经形成的聚合事实，业务返回值和最终错误仍表达失败。corroborated null／revert 的业务映射按返回值合同区分。
+- 公开 Call 本地拒绝未知方法；低层 Registry forwarding 不扩张公开 allow-list。主聚合失败由读取裁决清空公开 Decision.Value；后置 GuaranteeNotMet 保留已经形成的 Status／Value，typed／派生绑定失败同样保留已经形成的聚合事实，业务返回值和最终错误仍表达失败。corroborated null／revert 的业务映射按返回值合同区分。
 
 ## 5. 独立交易的具体形态与对象合同
 

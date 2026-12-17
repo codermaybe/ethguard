@@ -67,12 +67,14 @@ func TestReadUnknownMethodPrecedesSaturatedLane(t *testing.T) {
 		}
 		before = r.MemoryStatus()
 		probe := &laneMarshalProbe{}
-		decision, err := r.Read(t.Context(), rpc.Request{Method: "eth_unknown", Params: []any{probe}})
-		if !errors.Is(err, rpc.ErrInvalidRequest) || decision != nil || probe.calls != 0 {
-			t.Fatalf("unknown method reached admission/preparation: decision=%+v err=%v callbacks=%d", decision, err, probe.calls)
-		}
-		if after := r.MemoryStatus(); after != before {
-			t.Fatalf("local method rejection changed lane ownership: before=%+v after=%+v", before, after)
+		for _, read := range []func(context.Context, rpc.Request) (*rpc.Decision, error){r.Read, r.ReadStrict} {
+			decision, err := read(t.Context(), rpc.Request{Method: "eth_unknown", Params: []any{probe}})
+			if !errors.Is(err, rpc.ErrInvalidRequest) || decision != nil || probe.calls != 0 {
+				t.Fatalf("unknown method reached admission/preparation: decision=%+v err=%v callbacks=%d", decision, err, probe.calls)
+			}
+			if after := r.MemoryStatus(); after != before {
+				t.Fatalf("local method rejection changed lane ownership: before=%+v after=%+v", before, after)
+			}
 		}
 		cancel()
 		waiters.Wait()

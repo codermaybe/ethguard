@@ -332,6 +332,10 @@ func TestSyncWriteDoesNotAccumulateSupportAcrossRounds(t *testing.T) {
 	})
 }
 
+type orderedBinaryTransaction func() ([]byte, error)
+
+func (tx orderedBinaryTransaction) MarshalBinary() ([]byte, error) { return tx() }
+
 // A receipt deadline starts after broadcast, not when the operation enters.
 // Every source is registered before either side of the deadline is checked.
 func TestSyncWriteVirtualReceiptDeadline(t *testing.T) {
@@ -342,11 +346,13 @@ func TestSyncWriteVirtualReceiptDeadline(t *testing.T) {
 		timeout *time.Duration
 		parent  time.Duration
 		want    time.Duration
+		typed   bool
 	}{
 		{name: "nil-default", want: 20 * time.Second},
 		{name: "zero-default", timeout: &zero, want: 20 * time.Second},
 		{name: "explicit", timeout: &explicit, want: explicit},
 		{name: "parent-earlier", parent: time.Second, want: time.Second},
+		{name: "typed-callback-mutates-timeout", timeout: &explicit, want: explicit, typed: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -401,11 +407,26 @@ func TestSyncWriteVirtualReceiptDeadline(t *testing.T) {
 				done := make(chan struct{})
 				var wait *guardruntime.ReceiptWait
 				var callErr error
+				var encodings int
+				timeout := tc.timeout
+				if timeout != nil {
+					value := *timeout
+					timeout = &value
+				}
 				go func() {
 					defer close(done)
 					var receipt json.RawMessage
 					var write *rpc.WriteDecision
-					receipt, write, wait, callErr = engine.BroadcastAndWait(ctx, raw, tc.timeout)
+					if tc.typed {
+						tx := orderedBinaryTransaction(func() ([]byte, error) {
+							encodings++
+							*timeout = 24 * time.Hour
+							return raw, nil
+						})
+						receipt, write, wait, callErr = engine.BroadcastTransactionAndWait(ctx, tx, timeout)
+					} else {
+						receipt, write, wait, callErr = engine.BroadcastAndWait(ctx, raw, timeout)
+					}
 					if receipt != nil || write == nil || write.Status != rpc.WriteAccepted {
 						t.Errorf("deadline changed broadcast: receipt=%+v write=%+v", receipt, write)
 					}
@@ -441,6 +462,9 @@ func TestSyncWriteVirtualReceiptDeadline(t *testing.T) {
 				synctest.Wait()
 				if !errors.Is(callErr, context.DeadlineExceeded) || errors.Is(callErr, rpc.ErrNotFound) || wait == nil || wait.LastAttempt == nil || wait.LastObservation == nil || !errors.Is(wait.LastObservation.Err, rpc.ErrNotFound) {
 					t.Fatalf("deadline lost semantic history: wait=%+v err=%v", wait, callErr)
+				}
+				if tc.typed && encodings != 1 {
+					t.Fatalf("typed transaction encoded %d times", encodings)
 				}
 				if broadcasts.Load() != 3 || wait.LastAttempt.Sequence < 2 {
 					t.Fatalf("polling did not retry without rebroadcast: sends=%d wait=%+v", broadcasts.Load(), wait)

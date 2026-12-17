@@ -95,7 +95,7 @@ func TestMemoryProtection_TransactionRejection(t *testing.T) {
 		want    error
 	}{
 		{"oversize", t.Context(), oversized, nil, rpc.ErrMemoryBudget},
-		{"oversize before timeout and cancellation", canceled, oversized, &negative, rpc.ErrMemoryBudget},
+		{"cancellation before size and timeout", canceled, oversized, &negative, context.Canceled},
 		{"cancellation before signature check", canceled, []byte{1}, nil, context.Canceled},
 	} {
 		tx := &countingBinaryTransaction{raw: tc.raw}
@@ -104,7 +104,11 @@ func TestMemoryProtection_TransactionRejection(t *testing.T) {
 				tx.calls = 0
 				ctx, capture := WithResult(tc.ctx)
 				result, err := entry.send(ctx, tc.timeout)
-				if !errors.Is(err, tc.want) || !errors.Is(result.Err, err) || tx.calls != entry.encodings {
+				wantEncodings := entry.encodings
+				if tc.ctx.Err() != nil {
+					wantEncodings = 0
+				}
+				if !errors.Is(err, tc.want) || !errors.Is(result.Err, err) || tx.calls != wantEncodings {
 					t.Fatalf("error %v, result error %v, encodings %d", err, result.Err, tx.calls)
 				}
 				if errors.Is(tc.want, rpc.ErrMemoryBudget) && (result.WriteDecision != nil || result.ReceiptWait != nil) {

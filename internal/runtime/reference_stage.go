@@ -62,7 +62,7 @@ func (s *ReferenceStage) Establish(ctx context.Context, basis adjudication.Basis
 // business seam and standalone anchors use this same immutable stage copy;
 // their caller still supplies the distinct establishment purpose.
 func (s *ReferenceStage) boundedStage(ctx context.Context, limits read.ReceiveLimits) (*ReferenceStage, error) {
-	if err := ctx.Err(); err != nil {
+	if err := pool.ContextError(ctx); err != nil {
 		return nil, err
 	}
 	if err := s.pool.CheckBoundedRead(limits.ResponseLimit, limits.IdentityResponseLimit); err != nil {

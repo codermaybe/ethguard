@@ -101,7 +101,7 @@ func (a *Aggregator) ExecutePlan(ctx context.Context, req rpc.Request, plan adju
 		return exit.decision, exit.err
 	}
 	if plan.ProjectReference != nil && state.reference != nil {
-		if err := state.ctx.Err(); err != nil {
+		if err := pool.ContextError(state.ctx); err != nil {
 			exit := a.requestFailureExit(state, started, req, err)
 			return exit.decision, exit.err
 		}

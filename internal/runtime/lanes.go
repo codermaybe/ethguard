@@ -152,7 +152,7 @@ func (l *Limiter) Acquire(ctx context.Context, lane Lane) (func(), error) {
 	if l.closed.Load() {
 		return nil, pool.ErrClosed
 	}
-	if err := ctx.Err(); err != nil {
+	if err := pool.ContextError(ctx); err != nil {
 		return nil, err
 	}
 	sem, waiters := l.laneSlot(lane)
@@ -183,7 +183,7 @@ func (l *Limiter) Acquire(ctx context.Context, lane Lane) (func(), error) {
 	case <-l.closedCh:
 		return nil, pool.ErrClosed
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, pool.ContextError(ctx)
 	}
 }
 

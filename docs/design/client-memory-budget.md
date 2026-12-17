@@ -41,7 +41,7 @@
 
 - `Limiter.Acquire(ctx, lane)` 先尝试非阻塞获取槽位；若当前车道已满，则进入该车道的有界等待队列，最大等待数为 `2 * cap(sem)`。
 - 等待队列已满时，立即递增 `RejectedCalls` 并返回包装了 `rpc.ErrMemoryBudget` 的饱和错误（`runtime: lane saturated`）。
-- 等待过程中若 `ctx` 取消或超时，返回 `ctx.Err()`；若 `Limiter.Close()` 被调用，所有等待者立即以 `pool.ErrClosed` 唤醒。
+- 等待过程中若选择 `ctx` 取消或超时作为终止原因，返回保存当时 `ctx.Err()` 类别及 `context.Cause(ctx)` 首因的错误（相同原因不重复包装）；若 `Limiter.Close()` 被调用，所有等待者立即以 `pool.ErrClosed` 唤醒。
 - `Limiter.AdmitSubscription()` 为非阻塞准入；当 `subSem` 已满时，递增 `RejectedCalls` 并返回包装了 `rpc.ErrMemoryBudget` 的错误（`runtime: subscription limit reached`）。
 - 每次成功获取返回的 `release` 函数通过 `sync.Once` 保证幂等释放。
 

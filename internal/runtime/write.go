@@ -3,10 +3,12 @@ package runtime
 import (
 	"bytes"
 	"context"
+	"encoding"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/ethobject/transaction"
@@ -33,15 +35,72 @@ func snapshotTransaction(rawTx []byte) ([]byte, error) {
 
 // Broadcast validates the transaction, sends it, and adjudicates propagation.
 func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte) (*rpc.WriteDecision, error) {
+	if err := checkTransactionSize(rawTx); err != nil {
+		return nil, err
+	}
+	return r.broadcastRaw(ctx, rawTx)
+}
+
+func checkTransactionSize(rawTx []byte) error {
+	if len(rawTx) > MaxRequestBytes {
+		return fmt.Errorf("runtime: signed transaction exceeds max request bytes: %w", rpc.ErrMemoryBudget)
+	}
+	return nil
+}
+
+func (r *Runtime) broadcastRaw(ctx context.Context, rawTx []byte) (*rpc.WriteDecision, error) {
 	release, err := r.limiter.Acquire(ctx, LaneLight)
 	if err != nil {
 		return writeRejection(err), err
 	}
 	defer release()
-	rawTx, err = snapshotTransaction(rawTx)
+	return r.broadcast(ctx, bytes.Clone(rawTx))
+}
+
+// BroadcastTransaction encodes user input only while holding write admission.
+func (r *Runtime) BroadcastTransaction(ctx context.Context, tx encoding.BinaryMarshaler) (*rpc.WriteDecision, error) {
+	if err := validateBinaryTransaction(tx); err != nil {
+		return nil, err
+	}
+	return r.broadcastBinary(ctx, tx)
+}
+
+func validateBinaryTransaction(tx encoding.BinaryMarshaler) error {
+	if tx == nil {
+		return fmt.Errorf("%w: nil transaction", rpc.ErrInvalidRequest)
+	}
+	v := reflect.ValueOf(tx)
+	switch v.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		if v.IsNil() {
+			return fmt.Errorf("%w: nil transaction", rpc.ErrInvalidRequest)
+		}
+	}
+	return nil
+}
+
+func (r *Runtime) broadcastBinary(ctx context.Context, tx encoding.BinaryMarshaler) (*rpc.WriteDecision, error) {
+	release, err := r.limiter.Acquire(ctx, LaneLight)
 	if err != nil {
 		return writeRejection(err), err
 	}
+	defer release()
+	raw, err := tx.MarshalBinary()
+	if err != nil {
+		return nil, fmt.Errorf("%w: encode transaction: %v", rpc.ErrInvalidRequest, err)
+	}
+	if len(raw) == 0 {
+		return nil, fmt.Errorf("%w: empty raw transaction", rpc.ErrInvalidRequest)
+	}
+	owned, err := snapshotTransaction(raw)
+	if err != nil {
+		return nil, err
+	}
+	return r.broadcast(ctx, owned)
+}
+
+// broadcast consumes the operation's single owned transaction snapshot.
+func (r *Runtime) broadcast(ctx context.Context, rawTx []byte) (*rpc.WriteDecision, error) {
 	hash, err := transaction.SignedHash(rawTx)
 	if err != nil {
 		return nil, err
@@ -133,8 +192,12 @@ type ReceiptAttempt struct {
 // BroadcastAndWait submits once, then polls the shared receipt read under
 // the receipt deadline. It returns both phases' evidence.
 func (r *Runtime) BroadcastAndWait(ctx context.Context, rawTx []byte, timeout *time.Duration) (json.RawMessage, *rpc.WriteDecision, *ReceiptWait, error) {
-	if timeout != nil && *timeout < 0 {
-		return nil, nil, nil, fmt.Errorf("%w: negative receipt timeout", rpc.ErrInvalidRequest)
+	effectiveTimeout, err := receiptTimeout(timeout)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if err := checkTransactionSize(rawTx); err != nil {
+		return nil, nil, nil, err
 	}
 	releaseSync, err := r.limiter.Acquire(ctx, LaneSync)
 	if err != nil {
@@ -142,16 +205,52 @@ func (r *Runtime) BroadcastAndWait(ctx context.Context, rawTx []byte, timeout *t
 	}
 	defer releaseSync()
 
-	decision, err := r.Broadcast(ctx, rawTx)
+	decision, err := r.broadcastRaw(ctx, rawTx)
 	if err != nil {
 		return nil, decision, nil, err
 	}
+	return r.waitReceipt(ctx, decision, effectiveTimeout)
+}
+
+// BroadcastTransactionAndWait holds the sync lifecycle through encoding,
+// one broadcast and receipt waiting. Timeout is captured before user code.
+func (r *Runtime) BroadcastTransactionAndWait(ctx context.Context, tx encoding.BinaryMarshaler, timeout *time.Duration) (json.RawMessage, *rpc.WriteDecision, *ReceiptWait, error) {
+	effectiveTimeout, err := receiptTimeout(timeout)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if err := validateBinaryTransaction(tx); err != nil {
+		return nil, nil, nil, err
+	}
+	releaseSync, err := r.limiter.Acquire(ctx, LaneSync)
+	if err != nil {
+		return nil, writeRejection(err), nil, err
+	}
+	defer releaseSync()
+	decision, err := r.broadcastBinary(ctx, tx)
+	if err != nil {
+		return nil, decision, nil, err
+	}
+	return r.waitReceipt(ctx, decision, effectiveTimeout)
+}
+
+func receiptTimeout(timeout *time.Duration) (time.Duration, error) {
+	value := time.Duration(0)
+	if timeout != nil {
+		value = *timeout
+	}
+	if value < 0 {
+		return 0, fmt.Errorf("%w: negative receipt timeout", rpc.ErrInvalidRequest)
+	}
+	if value == 0 {
+		value = defaultTransactionReceiptTimeout
+	}
+	return value, nil
+}
+
+func (r *Runtime) waitReceipt(ctx context.Context, decision *rpc.WriteDecision, effectiveTimeout time.Duration) (json.RawMessage, *rpc.WriteDecision, *ReceiptWait, error) {
 	if decision == nil || decision.Status != rpc.WriteAccepted || decision.Hash == "" {
 		return nil, decision, nil, fmt.Errorf("%w: transaction was not accepted for synchronous receipt", rpc.ErrNoValidResponse)
-	}
-	effectiveTimeout := defaultTransactionReceiptTimeout
-	if timeout != nil && *timeout > 0 {
-		effectiveTimeout = *timeout
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, effectiveTimeout)
 	defer cancel()
@@ -161,7 +260,7 @@ func (r *Runtime) BroadcastAndWait(ctx context.Context, rawTx []byte, timeout *t
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		if err := waitCtx.Err(); err != nil {
+		if err := pool.ContextError(waitCtx); err != nil {
 			return nil, decision, wait, err
 		}
 		sequence++
@@ -174,7 +273,7 @@ func (r *Runtime) BroadcastAndWait(ctx context.Context, rawTx []byte, timeout *t
 		}
 		select {
 		case <-waitCtx.Done():
-			return nil, decision, wait, waitCtx.Err()
+			return nil, decision, wait, pool.ContextError(waitCtx)
 		case <-ticker.C:
 		}
 	}
@@ -199,7 +298,6 @@ func (r *Runtime) pollReceiptRound(ctx context.Context, hash string, sequence ui
 		Params: []any{hash},
 	}, plan, true, limits)
 	if err != nil {
-		decision.Value = nil
 		setReceiptAttempt(wait, sequence, &decision, err)
 		return nil, err
 	}
