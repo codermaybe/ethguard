@@ -5,11 +5,85 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/rpc"
 )
+
+type laneMarshalProbe struct{ calls int }
+
+func (p *laneMarshalProbe) MarshalJSON() ([]byte, error) {
+	p.calls++
+	return []byte(`"unused"`), nil
+}
+
+func TestReadUnknownMethodPrecedesSaturatedLane(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, err := pool.NewWithMembers(1, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := Build(Inputs{Pool: p})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+		var releases []func()
+		for range cap(r.limiter.lightSem) {
+			release, err := r.limiter.Acquire(t.Context(), LaneLight)
+			if err != nil {
+				t.Fatal(err)
+			}
+			releases = append(releases, release)
+		}
+		defer func() {
+			for _, release := range releases {
+				release()
+			}
+		}()
+		waitCtx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var waiters sync.WaitGroup
+		for range 2 * cap(r.limiter.lightSem) {
+			waiters.Go(func() {
+				release, err := r.limiter.Acquire(waitCtx, LaneLight)
+				if release != nil {
+					release()
+				}
+				if !errors.Is(err, context.Canceled) {
+					t.Errorf("queued acquire=%v", err)
+				}
+			})
+		}
+		synctest.Wait()
+		before := r.MemoryStatus()
+		if before.WaitingCalls != 2*cap(r.limiter.lightSem) {
+			t.Fatalf("waiters did not reach the bounded queue: %+v", before)
+		}
+		if release, err := r.limiter.Acquire(t.Context(), LaneLight); release != nil || !errors.Is(err, rpc.ErrMemoryBudget) {
+			t.Fatalf("fixture did not saturate lane: release=%v err=%v", release != nil, err)
+		}
+		before = r.MemoryStatus()
+		probe := &laneMarshalProbe{}
+		decision, err := r.Read(t.Context(), rpc.Request{Method: "eth_unknown", Params: []any{probe}})
+		if !errors.Is(err, rpc.ErrInvalidRequest) || decision != nil || probe.calls != 0 {
+			t.Fatalf("unknown method reached admission/preparation: decision=%+v err=%v callbacks=%d", decision, err, probe.calls)
+		}
+		if after := r.MemoryStatus(); after != before {
+			t.Fatalf("local method rejection changed lane ownership: before=%+v after=%+v", before, after)
+		}
+		cancel()
+		waiters.Wait()
+		for _, release := range releases {
+			release()
+		}
+		if state := r.MemoryStatus(); state.WaitingCalls != 0 || state.InFlightLight != 0 {
+			t.Fatalf("lane ownership leaked: %+v", state)
+		}
+	})
+}
 
 func TestLimiterWaiterOverflowRejectsWithMemoryBudget(t *testing.T) {
 	// Heavy lane scaled to 1 slot => maxWaiters = 2.

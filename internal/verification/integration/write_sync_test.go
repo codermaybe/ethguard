@@ -109,6 +109,59 @@ func invokeSyncWrite(t *testing.T, entry syncWriteEntrypoint, parent context.Con
 	return observation
 }
 
+func assertPublicReceiptPositionsIndependent(t *testing.T, direct, captured ethguard.CallResult) {
+	t.Helper()
+	if direct.ReceiptWait == nil || direct.ReceiptWait.LastAttempt == nil || direct.ReceiptWait.LastObservation == nil {
+		t.Fatal("missing public receipt positions")
+	}
+	last, observed := direct.ReceiptWait.LastAttempt, direct.ReceiptWait.LastObservation
+	if last == observed || last.Decision == nil || observed.Decision == nil || last.Decision == observed.Decision {
+		t.Fatal("public receipt positions share mutable owners")
+	}
+	wantCaptured := captured.Clone()
+	wantObserved := captured.ReceiptWait.LastObservation
+	last.Sequence++
+	if len(last.Decision.Value) != 0 {
+		last.Decision.Value[0] = '['
+	}
+	if len(last.Decision.Support) != 0 {
+		last.Decision.Support[0].Name = "changed-attempt"
+	}
+	if len(last.Decision.Adjudication.Candidates) != 0 && len(last.Decision.Adjudication.Candidates[0].Sources) != 0 {
+		last.Decision.Adjudication.Candidates[0].Sources[0].Name = "changed-attempt"
+	}
+	if last.Decision.Reference != nil {
+		last.Decision.Reference.Hash = "changed-attempt"
+	}
+	if len(last.Decision.Sources) != 0 {
+		last.Decision.Sources[0].Source.Name = "changed-attempt"
+	}
+	if !reflect.DeepEqual(observed, wantObserved) || !reflect.DeepEqual(captured, wantCaptured) {
+		t.Fatal("attempt mutation changed observation or capture")
+	}
+	// Snapshot the already-mutated attempt, then mutate the other position.
+	wantLast := direct.Clone().ReceiptWait.LastAttempt
+	observed.Sequence++
+	if len(observed.Decision.Value) != 0 {
+		observed.Decision.Value[0] = ']'
+	}
+	if len(observed.Decision.Support) != 0 {
+		observed.Decision.Support[0].Name = "changed-observation"
+	}
+	if len(observed.Decision.Adjudication.Candidates) != 0 && len(observed.Decision.Adjudication.Candidates[0].Sources) != 0 {
+		observed.Decision.Adjudication.Candidates[0].Sources[0].Name = "changed-observation"
+	}
+	if observed.Decision.Reference != nil {
+		observed.Decision.Reference.Hash = "changed-observation"
+	}
+	if len(observed.Decision.Sources) != 0 {
+		observed.Decision.Sources[0].Source.Name = "changed-observation"
+	}
+	if !reflect.DeepEqual(last, wantLast) || !reflect.DeepEqual(captured, wantCaptured) {
+		t.Fatal("observation mutation changed the other public owner")
+	}
+}
+
 func assertSyncWriteAccepted(t *testing.T, result ethguard.CallResult, hash common.Hash, nodes []*rpctest.Node) {
 	t.Helper()
 	decision := writeDecision(t, result)
@@ -287,6 +340,7 @@ func TestSyncWriteReceiptSuccess(t *testing.T) {
 			assertSyncBroadcastOnce(t, nodes)
 			assertSyncReceiptCallsBound(t, nodes, hash)
 			assertSyncMethodCalls(t, nodes, methods.MethodGetTransactionReceipt, 1)
+			assertPublicReceiptPositionsIndependent(t, got.direct, got.captured)
 			for i, node := range nodes {
 				for _, call := range node.Calls() {
 					if call.Method == methods.MethodSendRawTransaction {
@@ -1192,6 +1246,7 @@ func TestSyncWriteRetainsObservationBeforeInterruptedAttempt(t *testing.T) {
 				assertSyncBroadcastOnce(t, nodes)
 				assertSyncReceiptCallsBound(t, nodes, hash)
 				assertSyncMethodCalls(t, nodes, methods.MethodGetTransactionReceipt, 3)
+				assertPublicReceiptPositionsIndependent(t, got.direct, got.captured)
 			})
 		}
 	}

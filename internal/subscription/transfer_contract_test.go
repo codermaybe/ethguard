@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -137,6 +139,112 @@ func TestContentTransferBudgetRejectsBeforeOwnershipAndAllowsRetry(t *testing.T)
 	release()
 	if destination.Used() != 0 {
 		t.Fatal("release leaked")
+	}
+}
+
+func TestContentTerminalBudgetRejectsWithoutConsumingLogsOrReceipts(t *testing.T) {
+	for _, kind := range []string{"logs", "receipts"} {
+		t.Run(kind, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				first := makeLogsBlock(t, nil, 100, 1, 1)
+				missing := makeLogsBlock(t, first.head, 101, 1, 1)
+				if kind == "logs" {
+					s, feeds := startTestLogs(t, context.Background(), `{}`, testLogsPolicy(), logsFixtureLookup(t, first))
+					pushLogsHead(feeds, first.head)
+					event := nextLogs(t, s)
+					pushLogsHead(feeds, missing.head)
+					assertContentTerminalTransferRetry(t, s.contentSubscription, event.Path.Appended[0].Node, event.Path.NewVersion, s.NextWithBudget)
+				} else {
+					s, feeds := startTestReceipts(t, context.Background(), nil, testReceiptsPolicy(), receiptLookup(t, first))
+					pushLogsHead(feeds, first.head)
+					event := nextReceipts(t, s)
+					pushLogsHead(feeds, missing.head)
+					assertContentTerminalTransferRetry(t, s.contentSubscription, event.Path.Appended[0].Node, event.Path.NewVersion, s.NextWithBudget)
+				}
+			})
+		})
+	}
+}
+
+func assertContentTerminalTransferRetry[E any](t *testing.T, s *contentSubscription[E], tip AnchorNode, version uint64, next func(context.Context, MemoryBudget) (E, func(), error)) {
+	t.Helper()
+	<-s.done
+	synctest.Wait()
+	if !errors.Is(s.TerminalError(), ErrRecoveryExhausted) {
+		t.Fatalf("producer cause=%v", s.TerminalError())
+	}
+	// Snapshot the actual frozen failure window, including the pending Head
+	// delta and every completed/unfinished content request, before any transfer.
+	s.mu.Lock()
+	frozen, ok := s.terminal.(*contentTerminalError)
+	if !ok {
+		s.mu.Unlock()
+		t.Fatalf("missing content terminal: %T", s.terminal)
+	}
+	wantAudit := slices.Collect(frozen.Audit.All())
+	wantContent := slices.Clone(frozen.ContentAudit)
+	s.mu.Unlock()
+	if len(wantAudit) == 0 || len(wantContent) == 0 {
+		t.Fatal("fixture failed to produce both terminal audit windows")
+	}
+	before, headBefore := s.budget.Used(), s.head.budget.Used()
+	if before == 0 {
+		t.Fatal("unread terminal has no source ownership")
+	}
+	destination := NewMemoryBudget(0)
+	rejected := errors.New("destination rejected terminal")
+	var zero E
+	event, release, err := next(context.Background(), transferBudgetFunc(func(uint64) (func(), error) {
+		if s.budget.Used() != before || s.head.budget.Used() != headBefore {
+			t.Error("source ownership released before destination admission")
+		}
+		return nil, rejected
+	}))
+	if !errors.Is(err, rejected) || release != nil || !reflect.DeepEqual(event, zero) {
+		t.Fatalf("rejected terminal: event=%+v release=%v err=%v", event, release != nil, err)
+	}
+	if s.budget.Used() != before || s.head.budget.Used() != headBefore {
+		t.Fatal("destination rejection consumed terminal source ownership")
+	}
+	event, release, err = next(context.Background(), transferBudgetFunc(func(n uint64) (func(), error) {
+		if s.budget.Used() != before || s.head.budget.Used() != headBefore {
+			t.Error("retry released source ownership before destination admission")
+		}
+		return destination.Reserve(n)
+	}))
+	if release == nil {
+		t.Fatalf("accepted terminal has no destination lease: %v", err)
+	}
+	defer release()
+	if !reflect.DeepEqual(event, zero) || !errors.Is(err, ErrRecoveryExhausted) {
+		t.Fatalf("retry changed failure: event=%+v err=%v", event, err)
+	}
+	var gotTip AnchorNode
+	var gotVersion uint64
+	var gotAudit AuditRange
+	var gotContent []ContentAudit
+	switch terminal := err.(type) {
+	case *LogsTerminalError:
+		gotTip, gotVersion, gotAudit, gotContent = terminal.CommittedTip, terminal.PathVersion, terminal.Audit, terminal.ContentAudit
+	case *ReceiptsTerminalError:
+		gotTip, gotVersion, gotAudit, gotContent = terminal.CommittedTip, terminal.PathVersion, terminal.Audit, terminal.ContentAudit
+	default:
+		t.Fatalf("wrong public terminal type: %T", err)
+	}
+	if gotTip != tip || gotVersion != version || gotAudit.First != frozen.Audit.First || gotAudit.Last != frozen.Audit.Last || !reflect.DeepEqual(slices.Collect(gotAudit.All()), wantAudit) || !reflect.DeepEqual(gotContent, wantContent) {
+		t.Fatalf("retry lost terminal position or audit: tip=%+v version=%d head=%+v content=%+v", gotTip, gotVersion, gotAudit, gotContent)
+	}
+	if s.budget.Used() != 0 || s.head.budget.Used() != 0 || destination.Used() == 0 {
+		t.Fatalf("accepted ownership: content=%d head=%d destination=%d", s.budget.Used(), s.head.budget.Used(), destination.Used())
+	}
+	event, repeatedRelease, err := next(context.Background(), destination)
+	if !errors.Is(err, ErrNextAfterTerminal) || repeatedRelease != nil || !reflect.DeepEqual(event, zero) {
+		t.Fatalf("terminal repeated: event=%+v release=%v err=%v", event, repeatedRelease != nil, err)
+	}
+	release()
+	release()
+	if s.budget.Used() != 0 || s.head.budget.Used() != 0 || destination.Used() != 0 {
+		t.Fatalf("released ownership: content=%d head=%d destination=%d", s.budget.Used(), s.head.budget.Used(), destination.Used())
 	}
 }
 

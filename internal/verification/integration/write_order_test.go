@@ -231,6 +231,107 @@ func TestSyncWriteDependencyCancellationEvidenceOrder(t *testing.T) {
 	}
 }
 
+func TestSyncWriteDoesNotAccumulateSupportAcrossRounds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		raw, hash := writeTxFixture(t)
+		receipt := syncReceiptFixture(t, hash, 17)
+		header, err := json.Marshal(wireHeader(referenceHeader(17, 0)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var broadcasts atomic.Int32
+		var rounds [3]atomic.Int32
+		thirdEntered := make(chan struct{}, 3)
+		members := make([]pool.Member, 3)
+		for i := range members {
+			members[i] = pool.Member{Name: fmt.Sprintf("node-%c", 'a'+i), URL: fmt.Sprintf("http://round-%d.test", i)}
+			members[i].Dialer = orderedWriteTransport{call: func(ctx context.Context, method string, _ ...any) rpc.Response {
+				switch method {
+				case methods.MethodSendRawTransaction:
+					broadcasts.Add(1)
+					return orderedWriteResponse(json.RawMessage(`"` + hash.Hex() + `"`))
+				case methods.MethodGetBlockByNumber:
+					return orderedWriteResponse(header)
+				case methods.MethodGetTransactionReceipt:
+					round := rounds[i].Add(1)
+					if round >= 3 {
+						thirdEntered <- struct{}{}
+						<-ctx.Done()
+						return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: ctx.Err()}}
+					}
+					if int(round)-1 == i {
+						return orderedWriteResponse(receipt)
+					}
+					return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.ProtocolAnswer(scriptRPCError{code: -32601, msg: "receipt unavailable"})}
+				default:
+					t.Errorf("unexpected method %s", method)
+					return rpc.Response{}
+				}
+			}}
+		}
+		p, err := pool.NewWithMembers(1, members)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.Close()
+		engine, err := guardruntime.Build(guardruntime.Inputs{Pool: p, CollectTimeout: time.Hour, Corroboration: adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan struct{})
+		var wait *guardruntime.ReceiptWait
+		var write *rpc.WriteDecision
+		var callErr error
+		go func() {
+			defer close(done)
+			var got json.RawMessage
+			got, write, wait, callErr = engine.BroadcastAndWait(ctx, raw, nil)
+			if got != nil {
+				t.Errorf("cross-round votes produced a receipt: %s", got)
+			}
+		}()
+		for range members {
+			select {
+			case <-thirdEntered:
+			case <-done:
+				t.Fatal("operation completed before the independent third round started")
+			}
+		}
+		synctest.Wait()
+		select {
+		case <-done:
+			t.Fatal("cross-round votes completed the operation")
+		default:
+		}
+		cancel()
+		<-done
+		synctest.Wait()
+		if !errors.Is(callErr, context.Canceled) || errors.Is(callErr, rpc.ErrInsufficientSupport) || write == nil || write.Status != rpc.WriteAccepted || broadcasts.Load() != 3 {
+			t.Fatalf("round cutoff changed broadcast or terminal: write=%+v sends=%d err=%v", write, broadcasts.Load(), callErr)
+		}
+		if wait == nil || wait.LastAttempt == nil || wait.LastObservation == nil || wait.LastAttempt.Sequence != 3 || wait.LastObservation.Sequence != 2 {
+			t.Fatalf("lost independent receipt rounds: %+v", wait)
+		}
+		observed, last := wait.LastObservation.Decision, wait.LastAttempt.Decision
+		if !errors.Is(wait.LastObservation.Err, rpc.ErrInsufficientSupport) || observed.Adjudication.Basis != 3 || observed.Adjudication.Required != 2 || len(observed.Support) != 1 || observed.Support[0].Name != "node-b" || len(observed.Adjudication.Candidates) != 1 || len(observed.Adjudication.Candidates[0].Sources) != 1 || observed.Adjudication.Candidates[0].Sources[0].Name != "node-b" {
+			t.Fatalf("second round inherited first-round support: %+v", wait.LastObservation)
+		}
+		if last == nil || last.Adjudication.Reason != rpc.ReasonUnassessed || len(last.Support) != 0 || len(last.Adjudication.Candidates) != 0 {
+			t.Fatalf("interrupted third round inherited votes: %+v", last)
+		}
+		for i := range rounds {
+			if rounds[i].Load() != 3 {
+				t.Fatalf("source %d queried %d rounds", i, rounds[i].Load())
+			}
+		}
+		if state := engine.MemoryStatus(); state.ActiveSyncWrites != 0 || state.InFlightLight != 0 || state.WaitingCalls != 0 {
+			t.Fatalf("write permits leaked: %+v", state)
+		}
+	})
+}
+
 // A receipt deadline starts after broadcast, not when the operation enters.
 // Every source is registered before either side of the deadline is checked.
 func TestSyncWriteVirtualReceiptDeadline(t *testing.T) {

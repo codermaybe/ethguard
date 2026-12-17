@@ -330,6 +330,119 @@ func TestIndependentBridgeUnreadDeliveryStopsAtEveryPublicBarrier(t *testing.T) 
 	}
 }
 
+func TestIndependentBridgeBufferedDeliverySurvivesEveryPublicBarrier(t *testing.T) {
+	for _, kind := range []string{"heads", "logs", "receipts"} {
+		for _, stop := range []string{"unsubscribe", "adapter_close", "core_close"} {
+			t.Run(kind+"/"+stop, func(t *testing.T) {
+				block := bridgeFixture(t, common.Hash{}, 17, 1, 1, 1)
+				// Snapshot every serialized Header field before delivery/Close.
+				// big.Int's parsed zero may have non-nil empty backing, unlike
+				// the fixture's new(big.Int); that is not a changed header value.
+				wantHeader := contractJSON(t, block.header)
+				peer := newBridgePeer(t, block)
+				terminalEntered := make(chan bridgeAuditRecord, 2)
+				terminalGate := make(chan struct{})
+				releaseTerminal := sync.OnceFunc(func() { close(terminalGate) })
+				defer releaseTerminal()
+				client := bridgeObservedClient(t, peer, func(_ context.Context, ev ethadapter.AuditEvent) {
+					if ev.Subscription != nil && ev.Subscription.Phase == "terminal" {
+						terminalEntered <- bridgeAuditSnapshot(ev)
+						<-terminalGate
+					}
+				})
+				sink := newBridgeSink(kind, 1)
+				sub, err := sink.subscribe(t.Context(), client)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { releaseTerminal(); sub.Unsubscribe() })
+				peer.push(t, block)
+				// Delivered records the successful channel send, not the native
+				// event audit or the caller's receipt. Leave the value unread.
+				delivered := awaitBridgeStatus(t, client, func(s ethguard.SubscriptionStatus) bool {
+					return !s.LastDeliveredAt.IsZero() && s.PendingDelivery == 0
+				})
+				closed := make(chan struct{})
+				go func() {
+					defer close(closed)
+					switch stop {
+					case "unsubscribe":
+						sub.Unsubscribe()
+					case "adapter_close":
+						client.Close()
+					case "core_close":
+						client.Core().Close()
+					}
+				}()
+				terminal := bridgeAwait(t, terminalEntered)
+				if terminal.coreErr != nil || terminal.adapterErr != nil {
+					t.Fatalf("intentional terminal acquired failure: %+v", terminal)
+				}
+				select {
+				case <-closed:
+					t.Fatal("close returned before the terminal observer exited")
+				case err, ok := <-sub.Err():
+					t.Fatalf("Err completed before cleanup: %v open=%v", err, ok)
+				default:
+				}
+				releaseTerminal()
+				select {
+				case <-closed:
+				case <-t.Context().Done():
+					t.Fatal("test ended before close barrier completed")
+				}
+				bridgeTerminal(t, sub, nil)
+				stopped := awaitBridgeStatus(t, client, func(s ethguard.SubscriptionStatus) bool { return s.Phase == "stopped" })
+				if stopped.CoreErr.Code != "" || stopped.AdapterErr.Code != "" || stopped.EndedAt.IsZero() || stopped.PendingDelivery != 0 || !stopped.LastDeliveredAt.Equal(delivered.LastDeliveredAt) {
+					t.Fatalf("completed delivery changed at close: %+v", stopped)
+				}
+				var got, want any
+				switch kind {
+				case "heads":
+					select {
+					case value, ok := <-sink.heads:
+						if !ok {
+							t.Fatal("caller heads channel closed")
+						}
+						got, want = contractJSON(t, value), wantHeader
+					default:
+						t.Fatal("close discarded the buffered head")
+					}
+				case "logs":
+					select {
+					case value, ok := <-sink.logs:
+						if !ok {
+							t.Fatal("caller logs channel closed")
+						}
+						got, want = value, block.logs[0]
+					default:
+						t.Fatal("close discarded the buffered log")
+					}
+				case "receipts":
+					select {
+					case value, ok := <-sink.receipts:
+						if !ok {
+							t.Fatal("caller receipts channel closed")
+						}
+						got, want = value, block.receipts
+					default:
+						t.Fatal("close discarded the buffered receipts")
+					}
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Fatalf("buffered delivery changed: got %+v want %+v", got, want)
+				}
+				sink.assertOpenAndEmpty(t)
+				select {
+				case event := <-terminalEntered:
+					t.Fatalf("duplicate terminal audit: %+v", event)
+				default:
+				}
+			})
+		}
+	}
+}
+
 func TestIndependentBridgeCloseRacesRegistrationAndSourceSetup(t *testing.T) {
 	for _, kind := range []string{"heads", "logs", "receipts"} {
 		t.Run(kind, func(t *testing.T) {

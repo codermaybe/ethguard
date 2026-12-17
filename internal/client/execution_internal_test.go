@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"github.com/ethereum/go-ethereum/core/types"
 	"math/big"
+	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/codermaybe/ethguard/config"
@@ -135,6 +137,63 @@ func TestOperationPublishesBusinessFailure(t *testing.T) {
 	}
 	if published.Err != sentinel { //nolint:errorlint // Operation and capture must preserve the original business error instance.
 		t.Fatalf("published error = %v", published.Err)
+	}
+}
+
+func TestOperationCompletedResultSurvivesOwnerClose(t *testing.T) {
+	client := lifecycleFleet(t)
+	ctx, capture := WithResult(t.Context())
+	formed := make(chan *rpc.Decision, 1)
+	deliver := make(chan struct{})
+	releaseDelivery := sync.OnceFunc(func() { close(deliver) })
+	defer releaseDelivery()
+	type completion struct {
+		value  string
+		result CallResult
+		err    error
+	}
+	done := make(chan completion, 1)
+	go func() {
+		value, result, err := executeOperation(client, ctx, func(e *execution) (string, CallResult, error) {
+			decision, err := client.runtime.Read(e.ctx, rpc.Request{Method: "eth_chainId"})
+			formed <- decision
+			<-deliver
+			if err != nil {
+				return "", CallResult{Decision: decision}, err
+			}
+			return string(decision.Value), CallResult{Decision: decision}, nil
+		})
+		done <- completion{value, result, err}
+	}()
+	var decision *rpc.Decision
+	select {
+	case decision = <-formed:
+	case <-t.Context().Done():
+		t.Fatal("read did not form its business conclusion")
+	}
+	if decision == nil || decision.Status != rpc.Corroborated || string(decision.Value) != `"0x1"` {
+		releaseDelivery()
+		t.Fatalf("fixture did not form success before closing: %+v", decision)
+	}
+	if _, published, err := capture.Result(); published || err != nil {
+		releaseDelivery()
+		t.Fatalf("capture published before outer delivery: published=%v err=%v", published, err)
+	}
+	wantDecision := decision.Clone()
+	client.Close()
+	releaseDelivery()
+	var got completion
+	select {
+	case got = <-done:
+	case <-t.Context().Done():
+		t.Fatal("close prevented completed success delivery")
+	}
+	published, ok, err := capture.Result()
+	if got.err != nil || got.result.Err != nil || got.value != `"0x1"` || !ok || err != nil || published.Err != nil || !reflect.DeepEqual(got.result.Decision, &wantDecision) || !reflect.DeepEqual(published, got.result) {
+		t.Fatalf("close rewrote completed success: value=%s direct=%+v captured=%+v err=%v/%v", got.value, got.result, published, got.err, err)
+	}
+	if ctx.Err() != nil {
+		t.Fatal("owner Close canceled the caller's context")
 	}
 }
 
