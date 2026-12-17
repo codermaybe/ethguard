@@ -4,8 +4,8 @@
 package ethadapter
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"time"
@@ -223,27 +223,16 @@ func identity[T any](value T, _ ethguard.CallResult) (T, ConversionReport, error
 	return value, ConversionReport{}, nil
 }
 
-// RevertErrorData reads native revert bytes without inventing an RPC error code.
-// A present empty hex value returns a non-nil empty slice and true.
+// RevertErrorData copies the native error's decoded Data without inventing an
+// RPC error code or reinterpreting DataRaw. Non-nil empty Data returns a non-nil
+// empty slice and true; nil Data returns nil and false, even if DataRaw is hex.
 func RevertErrorData(err error) ([]byte, bool) {
 	var revert *ethguard.RevertError
 	if !errors.As(err, &revert) || revert == nil {
 		return nil, false
 	}
-	if len(revert.DataRaw) != 0 {
-		var raw string
-		if json.Unmarshal(revert.DataRaw, &raw) != nil {
-			return nil, false
-		}
-		check := converter{kind: "RevertError"}
-		decoded := check.bytes("data", raw, -1)
-		if check.err != nil {
-			return nil, false
-		}
-		return decoded, true
-	}
 	if revert.Data == nil {
 		return nil, false
 	}
-	return append([]byte{}, revert.Data...), true
+	return bytes.Clone(revert.Data), true
 }

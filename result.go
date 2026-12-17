@@ -72,9 +72,10 @@ type SubscriptionStatus = client.SubscriptionStatus
 type SourceSnapshot = client.SourceSnapshot
 
 // RevertError reports an accepted eth_call execution revert and preserves its
-// data presence and representation. The message is the selected provider's
-// context. The error makes no cross-source agreement claim; that guarantee
-// belongs to CallResult.Decision.Status.
+// data presence and representation. Data holds the native decoded bytes;
+// DataRaw retains the original JSON and is not a fallback for nil Data.
+// The message is the selected provider's context. The error makes no cross-source
+// agreement claim; that guarantee belongs to CallResult.Decision.Status.
 type RevertError = client.RevertError
 
 // BinaryTransaction supplies an encoded transaction for the raw write path.

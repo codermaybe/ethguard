@@ -153,6 +153,12 @@ func TestCallSafetyPublicForwardedAndPending(t *testing.T) {
 				wantError error
 			}{
 				{name: "legal revert", body: `"error":{"code":3,"message":"execution reverted: selected","data":"0XDeAd"}`, wantValue: `{"code":3,"message":"execution reverted: selected","data":"0XDeAd"}`, wantRaw: `"0XDeAd"`, wantData: []byte{0xde, 0xad}},
+				{name: "lowercase revert", body: `"error":{"code":3,"message":"execution reverted: selected","data":"0xdead"}`, wantValue: `{"code":3,"message":"execution reverted: selected","data":"0xdead"}`, wantRaw: `"0xdead"`, wantData: []byte{0xde, 0xad}},
+				{name: "empty revert", body: `"error":{"code":3,"message":"execution reverted: selected","data":"0x"}`, wantValue: `{"code":3,"message":"execution reverted: selected","data":"0x"}`, wantRaw: `"0x"`, wantData: []byte{}},
+				{name: "uppercase empty revert", body: `"error":{"code":3,"message":"execution reverted: selected","data":"0X"}`, wantValue: `{"code":3,"message":"execution reverted: selected","data":"0X"}`, wantRaw: `"0X"`, wantData: []byte{}},
+				{name: "null revert data", body: `"error":{"code":3,"message":"execution reverted: selected","data":null}`, wantValue: `{"code":3,"message":"execution reverted: selected","data":null}`, wantRaw: `null`},
+				{name: "odd revert data", body: `"error":{"code":3,"message":"execution reverted: selected","data":"0x0"}`, wantValue: `{"code":3,"message":"execution reverted: selected","data":"0x0"}`, wantRaw: `"0x0"`},
+				{name: "invalid revert data", body: `"error":{"code":3,"message":"execution reverted: selected","data":"0xzz"}`, wantValue: `{"code":3,"message":"execution reverted: selected","data":"0xzz"}`, wantRaw: `"0xzz"`},
 				{name: "outer error duplicate stays last wins", body: `"error":{"code":3,"message":"execution reverted: selected","data":{"ignored":true},"data":"0XDeAd"}`, wantValue: `{"code":3,"message":"execution reverted: selected","data":"0XDeAd"}`, wantRaw: `"0XDeAd"`, wantData: []byte{0xde, 0xad}},
 				{name: "missing revert data", body: `"error":{"code":3,"message":"execution reverted: selected"}`, wantValue: `{"code":3,"message":"execution reverted: selected"}`},
 				{name: "structured revert data", body: `"error":{"code":3,"message":"execution reverted: selected","data":{"reason":"nope"}}`, wantValue: `{"code":3,"message":"execution reverted: selected","data":{"reason":"nope"}}`, wantRaw: `{"reason":"nope"}`},
@@ -191,6 +197,18 @@ func TestCallSafetyPublicForwardedAndPending(t *testing.T) {
 						}
 					} else if !errors.As(err, &revert) || data != nil || result.Decision == nil || result.Decision.Status != route.status || !bytes.Equal(revert.Data, tc.wantData) || (revert.Data == nil) != (tc.wantData == nil) || string(revert.DataRaw) != tc.wantRaw || !strings.Contains(err.Error(), "execution reverted: selected") {
 						t.Fatalf("typed local revert changed: data=%x revert=%+v result=%+v err=%v", data, revert, result, err)
+					}
+					if revert != nil {
+						got, ok := ethadapter.RevertErrorData(fmt.Errorf("application: %w", err))
+						if ok != (tc.wantData != nil) || !bytes.Equal(got, tc.wantData) || (got == nil) != (tc.wantData == nil) {
+							t.Fatalf("helper changed native projection: data=%#v ok=%v want=%#v", got, ok, tc.wantData)
+						}
+						if len(got) > 0 {
+							got[0] ^= 0xff
+							if !bytes.Equal(revert.Data, tc.wantData) || string(revert.DataRaw) != tc.wantRaw {
+								t.Fatal("helper mutation reached native revert")
+							}
+						}
 					}
 					if route.block == "pending" {
 						for _, peer := range peers {

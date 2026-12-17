@@ -214,13 +214,13 @@ func TestIndependentAuditCoreErrCannotMutateCallerRevert(t *testing.T) {
 	node := rpctest.NewNode(1)
 	t.Cleanup(node.Close)
 	node.Return("eth_getBlockByNumber", contractHeaderFields(t, contractBaseHeader()))
-	node.FailWithData("eth_call", 3, "execution reverted", json.RawMessage(`"0xdead"`), true)
+	node.FailWithData("eth_call", 3, "execution reverted", json.RawMessage(`"0XDeAd"`), true)
 	var observed bool
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
 	client, err := ethadapter.Open(ethguard.Config{Endpoints: []string{node.URL()}, Logger: logger}, ethadapter.WithAudit(func(_ context.Context, event ethadapter.AuditEvent) {
 		var revert *ethguard.RevertError
-		if !errors.As(event.CoreErr, &revert) || !bytes.Equal(revert.Data, []byte{0xde, 0xad}) || string(revert.DataRaw) != `"0xdead"` {
+		if !errors.As(event.CoreErr, &revert) || !bytes.Equal(revert.Data, []byte{0xde, 0xad}) || string(revert.DataRaw) != `"0XDeAd"` {
 			t.Errorf("audit lost original revert data: %v", event.CoreErr)
 			return
 		}
@@ -237,7 +237,7 @@ func TestIndependentAuditCoreErrCannotMutateCallerRevert(t *testing.T) {
 	t.Cleanup(client.Close)
 	_, err = client.CallContract(t.Context(), ethereum.CallMsg{}, big.NewInt(17))
 	var revert *ethguard.RevertError
-	if !observed || !errors.As(err, &revert) || !bytes.Equal(revert.Data, []byte{0xde, 0xad}) || string(revert.DataRaw) != `"0xdead"` {
+	if !observed || !errors.As(err, &revert) || !bytes.Equal(revert.Data, []byte{0xde, 0xad}) || string(revert.DataRaw) != `"0XDeAd"` {
 		t.Fatalf("audit mutation reached the caller: %#v", err)
 	}
 	if !strings.Contains(logs.String(), "ethadapter call") || !strings.Contains(logs.String(), revert.Error()) {
@@ -255,8 +255,11 @@ func TestIndependentRevertErrorDataPreservesNativeChainAndEmptyCapture(t *testin
 		{"missing", "", nil, false},
 		{"null", "null", nil, false},
 		{"empty", `"0x"`, []byte{}, true},
+		{"uppercase_empty", `"0X"`, []byte{}, true},
 		{"bytes", `"0xdead"`, []byte{0xde, 0xad}, true},
+		{"uppercase_bytes", `"0XDeAd"`, []byte{0xde, 0xad}, true},
 		{"object", `{"reason":"denied"}`, nil, false},
+		{"odd_hex", `"0x0"`, nil, false},
 		{"invalid_hex", `"0xzz"`, nil, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -300,5 +303,31 @@ func TestIndependentRevertErrorDataPreservesNativeChainAndEmptyCapture(t *testin
 	}
 	if data, ok := ethadapter.RevertErrorData(errors.New("not a revert")); ok || data != nil {
 		t.Fatal("non-revert error acquired revert semantics")
+	}
+}
+
+func TestIndependentRevertErrorDataUsesNativeData(t *testing.T) {
+	for _, raw := range []string{"", `null`, `"0xdead"`, `"0XDeAd"`, `"0x"`, `"0X"`, `{"reason":"denied"}`, `"0x0"`, `"0xzz"`} {
+		for _, data := range [][]byte{nil, {}, {0xbe, 0xef}} {
+			t.Run(fmt.Sprintf("raw=%s/data=%#v", raw, data), func(t *testing.T) {
+				native := &ethguard.RevertError{Data: bytes.Clone(data), DataRaw: json.RawMessage(raw)}
+				for _, err := range []error{native, fmt.Errorf("application: %w", native)} {
+					got, ok := ethadapter.RevertErrorData(err)
+					if ok != (data != nil) || !bytes.Equal(got, data) || (got == nil) != (data == nil) {
+						t.Fatalf("DataRaw overrode native Data: got %#v/%v, want %#v/%v", got, ok, data, data != nil)
+					}
+					if len(got) > 0 {
+						got[0] ^= 0xff
+						if !bytes.Equal(native.Data, data) || string(native.DataRaw) != raw {
+							t.Fatal("helper mutation reached native error storage")
+						}
+					}
+				}
+			})
+		}
+	}
+	var native *ethguard.RevertError
+	if data, ok := ethadapter.RevertErrorData(native); ok || data != nil {
+		t.Fatal("nil native error acquired revert data")
 	}
 }

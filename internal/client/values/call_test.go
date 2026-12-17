@@ -58,6 +58,12 @@ func TestDecodeRevertDataPreservesMethodContract(t *testing.T) {
 				if !bytes.Equal(raw, []byte(envelope)) {
 					t.Fatalf("revert decoding rewrote original input: %s", raw)
 				}
+				if len(revert.Data) > 0 {
+					revert.Data[0] ^= 0xff
+					if string(revert.DataRaw) != tc.raw || !bytes.Equal(raw, []byte(envelope)) {
+						t.Fatal("decoded bytes share storage with retained or input JSON")
+					}
+				}
 			})
 		}
 	}

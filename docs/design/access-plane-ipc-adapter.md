@@ -233,7 +233,7 @@ func (c *Client) Close()
 //         ethereum.ChainReader（含 SubscribeNewHead）、ethereum.TransactionReader（含 SubscribeTransactionReceipts）
 
 // 错误与纯转换辅助
-func RevertErrorData(err error) ([]byte, bool) // 仅读取 *ethguard.RevertError，不伪造 code 3
+func RevertErrorData(err error) ([]byte, bool) // 复制原生 RevertError.Data（支持包裹错误），不解析 DataRaw，不伪造 code 3
 func ToGethHeader(h *ethapi.Header) (*types.Header, ConversionReport, error)
 func ToGethBlock(b *ethapi.Block, uncles []*ethapi.Header) (*types.Block, ConversionReport, error)
 func ToGethTransaction(tx *ethapi.Transaction) (*types.Transaction, ConversionReport, error)

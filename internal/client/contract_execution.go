@@ -66,10 +66,13 @@ func (e *execution) callContract(msg ethapi.CallMsg, blockArg any) ([]byte, Call
 // belongs to CallResult.Decision.Status.
 type RevertError struct {
 	message string
-	// Data is set only when the provider data is a hex string. Missing and
-	// JSON null leave it nil; empty bytes ("0x") are a non-nil empty slice.
+	// Data is decoded once by the native call projection, accepting either
+	// hex case. Missing, JSON null and non-hex data leave it nil; empty bytes
+	// ("0x" or "0X") are a non-nil empty slice. Byte consumers use Data as
+	// authoritative and must not reinterpret DataRaw to replace it.
 	Data []byte
-	// DataRaw is the original JSON data value. Structured data stays here
+	// DataRaw is the original JSON data value, retained for ErrorData and
+	// inspection, not a fallback for decoded Data. Structured data stays here
 	// and is not forced into hex. Missing data leaves DataRaw empty; JSON
 	// null is retained as the bytes `null`.
 	DataRaw json.RawMessage

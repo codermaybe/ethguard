@@ -119,7 +119,7 @@ Root／Adapter记录入口，RPC记录plan或写入执行路径，HTTP/WSS记录
 | 三种订阅 | 原生policy＋Next/Basis/Close（内容流另有CommittedTip），提供默认policy构造，出生前不补历史；外围ethadapter采用固定默认策略，原生路径撤回含空日志块统一终止，全部关闭入口等待交付结束 |
 | 同步发送 | 对应方法存在，项目执行一次广播＋客户端receipt观察；上游调用服务端`eth_sendRawTransactionSync`。期限与证据按项目同步写入合同，不能认为执行机制等价 |
 | Simulate选项 | 生成模型具备blockStateCalls、traceTransfers、validation、returnFullTransactions及base selector；完整模拟行为及真实provider证据仍独立 |
-| 包级`RevertErrorData` | 外围`ethadapter.RevertErrorData`读取原生错误；核心`RevertError`有Data/DataRaw/ErrorData，但没有ErrorCode。将其交给锁定上游helper得到`nil,false`，不能直接互用；调用方可`errors.As`取得项目错误后读取数据 |
+| 包级`RevertErrorData` | 外围`ethadapter.RevertErrorData`支持包裹的原生错误，只复制已解码的非nil Data（含非nil空切片），不从DataRaw补解码；核心`RevertError`有Data/DataRaw/ErrorData，但没有ErrorCode。将其交给锁定上游helper得到`nil,false`，不能直接互用；调用方可`errors.As`取得项目错误后读取数据 |
 | gethclient扩展 | GetProof、overrides/Trace、pending交易订阅等不属于上述47项；`eth_getProof`明确unsupported，未知公开Call不能补齐它们 |
 
 Revert helper差异已用实际Go程序核对：``&ethguard.RevertError{Data: []byte{0xde,0xad}, DataRaw: json.RawMessage(`"0xdead"`)}``的`ErrorData()`为`0xdead`，上游`ethclient.RevertErrorData`却返回`nil,false`，因为还要求`rpc.Error.ErrorCode()==3`。现有DataError测试不证明该包级helper兼容；这是当前使用方式差异，不据此静默增加JSON-RPC错误码或改变聚合错误语义。

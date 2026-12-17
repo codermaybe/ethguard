@@ -45,7 +45,7 @@ S5 验收覆盖 `bind/v2.DeployBackend` 与无订阅依赖的 `ethereum` 读写�
 
 适配器直接调用原生方法，不重套 `WithResult`。外层 capture 始终记录核心真实结论：核心成功后转换失败，capture 仍是核心成功，方法返回转换错误。`WithSourceEvidence` 原样生效。完整两层交付合同见[返回值合同](return-value-design.md)。
 
-核心 `RevertError` 保留 `Data`／`DataRaw`，不伪造 RPC error code 3。上游 `ethclient.RevertErrorData` 不能直接消费它；可用 `errors.As` 或 `ethadapter.RevertErrorData`。后者区分缺失／null／结构化数据与合法 hex，存在的 `"0x"` 返回非 nil 空字节及 true。
+核心 `RevertError` 保留 `Data`／`DataRaw`，不伪造 RPC error code 3。上游 `ethclient.RevertErrorData` 不能直接消费它；可用 `errors.As` 或 `ethadapter.RevertErrorData`。原生交付统一解码 revert hex，接受 `"0xdead"`、`"0XDeAd"` 等大小写形式，`"0x"`／`"0X"` 保留为非 nil 空字节；成功 DATA 的规范接受域不变。适配器 helper 支持包裹错误，只返回非 nil `Data` 的独立副本及 true，不再解析 `DataRaw`。`Data` 为 nil 时返回 nil、false，包括手工构造的仅含 hex `DataRaw` 的错误；缺失、null、对象、奇数长度及非法 hex 均不被补成字节。`DataRaw` 仍供原文检查与 `ErrorData()` 展示，不能覆盖已形成的 `Data`。
 
 `SyncProgress` 原生模型仅有官方三个计数器；geth 扩展计数器无法表达为已观测值，适配报告明确提示。`FeeHistory` 的 blob 字段不在锁定 geth 结果中，也进入省略报告。`SimulateV1` 仍使用核心注册计划；geth 结果未承载的模拟块字段交付省略报告，类型转换验收不代替完整模拟语义或真实 provider 验收。
 
