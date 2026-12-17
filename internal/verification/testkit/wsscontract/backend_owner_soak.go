@@ -101,7 +101,7 @@ func (d *backendOwnerDialer) DialContext(ctx context.Context, endpoint string) (
 	if conn == nil {
 		return nil, fmt.Errorf("owner-soak dial: %s", class)
 	}
-	return &backendOwnerObservedTransport{Transport: streamrpc.New(conn, streamrpc.Options{}), dialer: d}, nil
+	return &backendOwnerObservedTransport{Transport: streamrpc.New(conn, streamrpc.Options{ResponseLimit: 1 << 16}), dialer: d}, nil
 }
 
 type backendOwnerObservedTransport struct {
@@ -317,7 +317,7 @@ func (b *BackendSuite) backendOwnerSession(ctx context.Context, cfg DialConfig, 
 	life, cancel := context.WithCancel(ctx)
 	defer cancel()
 	policy := subscription.HeadSubscriptionPolicy{MemoryBytes: 8 << 20, RetainedNodes: 32, MaxConcurrentRequests: 2, WireMessages: 16, WireBytes: 1 << 20, MaxMessageBytes: 1 << 18, RetryDelay: schedule.retry, RequestTimeout: SoakBudget}
-	head, err := subscription.NewHead(life, ctx, func() ([]subscription.Source, error) { return []subscription.Source{source}, nil }, policy, rpc.CorroborationForwarded)
+	head, err := subscription.NewHead(life, ctx, func() ([]subscription.Source, error) { return []subscription.Source{source}, nil }, policy, rpc.CorroborationForwarded, subscription.RuntimeHooks{})
 	if err != nil {
 		out.Setup = "owner-setup-failed"
 		return out
@@ -617,7 +617,7 @@ func (b *BackendSuite) TestBackendOwnerSoakLocal(t *testing.T) {
 				case <-ctx.Done():
 					return
 				}
-				isSubscribed := false
+				isSubscribed, slowSubscribed := false, false
 				preSubscribeChains, subscribedChains := 0, 0
 				for {
 					kind, body, err := conn.ReadData(ctx)
@@ -651,11 +651,20 @@ func (b *BackendSuite) TestBackendOwnerSoakLocal(t *testing.T) {
 							return
 						}
 					case "eth_subscribe":
-						if len(req.Params) == 1 && string(req.Params[0]) == `"soakSlow"` {
+						if len(req.Params) != 1 || string(req.Params[0]) != `"newHeads"` {
+							invalid.Add(1)
+							return
+						}
+						if isSubscribed {
+							if slowSubscribed {
+								invalid.Add(1)
+								return
+							}
+							slowSubscribed = true
 							result = fmt.Sprintf(`"slow-%d"`, n)
 							break
 						}
-						if isSubscribed || len(req.Params) != 1 || string(req.Params[0]) != `"newHeads"` || n == 1 && preSubscribeChains == 0 {
+						if n == 1 && preSubscribeChains == 0 {
 							invalid.Add(1)
 							return
 						}

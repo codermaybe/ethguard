@@ -38,7 +38,7 @@ func (d *recoveryBackendDialer) DialContext(ctx context.Context, endpoint string
 	if conn == nil {
 		return nil, fmt.Errorf("recovery dial: %s", class)
 	}
-	return streamrpc.New(conn, streamrpc.Options{}), nil
+	return streamrpc.New(conn, streamrpc.Options{ResponseLimit: 1 << 16}), nil
 }
 
 // A real socket cut ends a pending call. The existing owner must subscribe on a
@@ -151,7 +151,7 @@ func (b *BackendSuite) TestBackendPoolAndSubscriptionOwnerRecoverSocketCut(t *te
 			}
 			source := sources[0]
 			policy := subscription.HeadSubscriptionPolicy{MemoryBytes: 8 << 20, RetainedNodes: 16, MaxConcurrentRequests: 2, WireMessages: 8, WireBytes: 1 << 16, MaxMessageBytes: 1 << 14, RetryDelay: time.Millisecond, RequestTimeout: time.Second}
-			sub, err := subscription.NewHead(ctx, ctx, func() ([]subscription.Source, error) { return []subscription.Source{source}, nil }, policy, rpc.CorroborationForwarded)
+			sub, err := subscription.NewHead(ctx, ctx, func() ([]subscription.Source, error) { return []subscription.Source{source}, nil }, policy, rpc.CorroborationForwarded, subscription.RuntimeHooks{})
 			if err != nil {
 				t.Fatal(err)
 			}

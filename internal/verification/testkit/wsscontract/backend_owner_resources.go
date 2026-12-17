@@ -73,7 +73,7 @@ func (r *backendOwnerResources) sample(phase string, round int) backendOwnerReso
 func backendOwnerSlowConsumer(ctx context.Context, source *pool.Source, resources *backendOwnerResources) error {
 	sub, err := source.SubscribeBounded(ctx, transport.NotificationPolicy{
 		Messages: 2, Bytes: 1 << 20, MaxMessageBytes: 1 << 18, Reserve: resources.reserve,
-	}, "soakSlow")
+	}, "newHeads")
 	if err != nil {
 		return err
 	}
