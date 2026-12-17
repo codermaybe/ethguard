@@ -16,6 +16,25 @@ import (
 
 var errWaitingForDial = errors.New("pool: waiting for shared dial")
 
+const (
+	// Subscription control exchanges use small source-owned ceilings because
+	// their wire shape is fixed and their responses are only a subscription ID
+	// or an unsubscribe boolean.
+	subscriptionSetupResponseLimit   int64  = 256
+	subscriptionCleanupResponseLimit int64  = 64
+	subscriptionIDMaxBytes           uint64 = 256
+	subscriptionCleanupRequestLimit  int64  = 6*int64(subscriptionIDMaxBytes) + 84
+)
+
+func sourceSubscriptionCallLimits() upstream.SubscriptionCallLimits {
+	return upstream.SubscriptionCallLimits{
+		SetupResponseLimit:   subscriptionSetupResponseLimit,
+		CleanupResponseLimit: subscriptionCleanupResponseLimit,
+		MaxIDBytes:           subscriptionIDMaxBytes,
+		MaxRequestBytes:      subscriptionCleanupRequestLimit,
+	}
+}
+
 // Source is a single managed RPC endpoint backed by one long-lived upstream.Transport.
 // Request paths reuse it rather than dialing per call.
 type Source struct {
@@ -268,15 +287,15 @@ func (s *Source) SubscribeBounded(ctx context.Context, policy upstream.Notificat
 	if err != nil {
 		return nil, err
 	}
-	subscriber, ok := client.(upstream.BoundedSubscriber)
+	caller, ok := client.(upstream.BoundedSubscriptionCaller)
 	if !ok {
-		return nil, fmt.Errorf("pool: source %q does not support bounded subscriptions", s.name)
+		return nil, fmt.Errorf("pool: source %q does not support bounded subscription control calls: %w", s.name, upstream.ErrBoundedReadUnsupported)
 	}
 	if err := s.verifyChainID(ctx, client, 0); err != nil {
 		s.noteFailedExchange(client, ctx, err)
 		return nil, err
 	}
-	stream, err := subscriber.SubscribeBounded(ctx, policy, kind, args...)
+	stream, err := caller.SubscribeWithLimits(ctx, policy, sourceSubscriptionCallLimits(), kind, args...)
 	if err != nil {
 		s.noteFailedExchange(client, ctx, err)
 	}

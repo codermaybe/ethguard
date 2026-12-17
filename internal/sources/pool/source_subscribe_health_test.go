@@ -68,7 +68,7 @@ type subscribingDeadTransport struct {
 	subs int
 }
 
-func (t *subscribingDeadTransport) SubscribeBounded(context.Context, upstream.NotificationPolicy, string, ...any) (upstream.Subscription, error) {
+func (t *subscribingDeadTransport) SubscribeWithLimits(context.Context, upstream.NotificationPolicy, upstream.SubscriptionCallLimits, string, ...any) (upstream.Subscription, error) {
 	t.mu.Lock()
 	t.subs++
 	t.mu.Unlock()

@@ -48,11 +48,29 @@ func (s *capabilitySubscription) Unsubscribe() {
 
 type boundedCapabilityTransport struct {
 	contractTransport
+	subscriptions        atomic.Int32
+	limitedSubscriptions atomic.Int32
+	limits               upstream.SubscriptionCallLimits
+}
+
+type legacyBoundedSubscriptionTransport struct {
+	contractTransport
 	subscriptions atomic.Int32
+}
+
+func (tr *legacyBoundedSubscriptionTransport) SubscribeBounded(context.Context, upstream.NotificationPolicy, string, ...any) (upstream.Subscription, error) {
+	tr.subscriptions.Add(1)
+	return &capabilitySubscription{events: make(chan upstream.Notification), err: make(chan error)}, nil
 }
 
 func (tr *boundedCapabilityTransport) SubscribeBounded(context.Context, upstream.NotificationPolicy, string, ...any) (upstream.Subscription, error) {
 	tr.subscriptions.Add(1)
+	return &capabilitySubscription{events: make(chan upstream.Notification), err: make(chan error)}, nil
+}
+
+func (tr *boundedCapabilityTransport) SubscribeWithLimits(_ context.Context, _ upstream.NotificationPolicy, limits upstream.SubscriptionCallLimits, _ string, _ ...any) (upstream.Subscription, error) {
+	tr.limits = limits
+	tr.limitedSubscriptions.Add(1)
 	return &capabilitySubscription{events: make(chan upstream.Notification), err: make(chan error)}, nil
 }
 
@@ -115,8 +133,11 @@ func TestSubscriptionMembershipUsesFrozenDialerCapabilityInsteadOfScheme(t *test
 		t.Fatalf("declared subscription at an HTTP-shaped address failed: %v", err)
 	}
 	stream.Unsubscribe()
-	if enabled.dialCount() != 1 || tr.subscriptions.Load() != 1 {
+	if enabled.dialCount() != 1 || tr.limitedSubscriptions.Load() != 1 || tr.subscriptions.Load() != 0 {
 		t.Fatal("declared source did not use its selected transport")
+	}
+	if tr.limits != sourceSubscriptionCallLimits() {
+		t.Fatalf("subscription call limits = %+v, want %+v", tr.limits, sourceSubscriptionCallLimits())
 	}
 	tr.mu.Lock()
 	tr.err = errors.New("provider unavailable")
@@ -146,7 +167,8 @@ func TestUndeclaredWebSocketAddressDoesNotCreateSubscriptionCapability(t *testin
 }
 
 func TestDeclaredSubscriptionCapabilityStillChecksDialedTransport(t *testing.T) {
-	dialer := newDeclaredSubscriptionDialer(&contractTransport{}, true)
+	tr := &legacyBoundedSubscriptionTransport{}
+	dialer := newDeclaredSubscriptionDialer(tr, true)
 	p, err := NewWithMembers(0, []Member{{Name: "incorrect-declaration", URL: "http://node.example", Dialer: dialer}})
 	if err != nil {
 		t.Fatal(err)
@@ -162,6 +184,9 @@ func TestDeclaredSubscriptionCapabilityStillChecksDialedTransport(t *testing.T) 
 	}
 	if err == nil || stream != nil {
 		t.Fatal("unary-only transport fulfilled a false bounded-subscription declaration")
+	}
+	if calls, chainIDCalls, _ := tr.counts(); calls != 0 || chainIDCalls != 0 || tr.subscriptions.Load() != 0 {
+		t.Fatalf("unsupported control-call capability reached transport setup: calls=%d chain probes=%d unbounded subscriptions=%d", calls, chainIDCalls, tr.subscriptions.Load())
 	}
 	if dialer.dialCount() != 1 {
 		t.Fatalf("dials=%d, want one deferred check", dialer.dialCount())
