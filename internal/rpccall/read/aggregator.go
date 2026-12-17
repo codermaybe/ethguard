@@ -31,9 +31,6 @@ type Aggregator struct {
 	corrob adjudication.Corroboration
 	// stage establishes the plan's required reference within this invocation.
 	stage ReferenceStage
-	// plans own each registered method's execution declaration. Unknown
-	// methods use a forwarding plan in the same pipeline.
-	plans map[string]adjudication.ReadPlan
 }
 
 // Option tunes an Aggregator at construction time.
@@ -70,52 +67,11 @@ func WithReferenceStage(stage ReferenceStage) Option {
 }
 
 func New(p *pool.Pool, corrob adjudication.Corroboration, opts ...Option) *Aggregator {
-	a := &Aggregator{pool: p, corrob: corrob, rec: observe.Nop, plans: make(map[string]adjudication.ReadPlan)}
+	a := &Aggregator{pool: p, corrob: corrob, rec: observe.Nop}
 	for _, opt := range opts {
 		opt(a)
 	}
 	return a
-}
-
-// Aggregate collects one request and resolves it according to its policy.
-//
-// The returned error reports why no classified decision was reached.
-// Failures that did not prevent a decision — a partial pool-level collection
-// error or individual attempted sources failing or timing out — are attached
-// to Decision.Faults instead, keeping partial fan-outs diagnosable. A terminal
-// collection error with no usable emission is returned directly so the pool's
-// public sentinel is not masked by a policy's empty-input error.
-//
-// The phases run in fixed order over one invocation (see invocation.go):
-// Prepare → Observe → Finalize. A moving-tag read's establishment rounds run inside the
-// same invocation — one ID, one frozen basis, no nested aggregate.
-func (a *Aggregator) Aggregate(ctx context.Context, req rpc.Request, limits ReceiveLimits) (rpc.Decision, error) {
-	return a.aggregate(ctx, req, false, limits)
-}
-
-// AggregateStrict runs a directly registered plan. It records the
-// corroboration requirement on the invocation itself — not on the request,
-// not on the context — so the resolved value of a determinism-claiming read
-// must be Corroborated or the call fails closed. The requirement is
-// invocation-scoped: it is set when the invocation is built here and read
-// once at resolution; Forwarded mode and the pending-local route keep their
-// documented exemptions (see resolveValue).
-func (a *Aggregator) AggregateStrict(ctx context.Context, req rpc.Request, limits ReceiveLimits) (rpc.Decision, error) {
-	return a.aggregate(ctx, req, true, limits)
-}
-
-func (a *Aggregator) aggregate(ctx context.Context, req rpc.Request, requireCorroboration bool, limits ReceiveLimits) (rpc.Decision, error) {
-	plan, ok := a.Plan(req.Method)
-	if !ok {
-		plan = forwardPlan(req.Method)
-	}
-	return a.ExecutePlan(ctx, req, plan, requireCorroboration, limits)
-}
-
-// Plan returns the registered method contract by value. Referenced data is read-only.
-func (a *Aggregator) Plan(method string) (adjudication.ReadPlan, bool) {
-	plan, ok := a.plans[method]
-	return plan, ok
 }
 
 // ExecutePlan runs the same plan used to authorize and budget this request.
@@ -126,27 +82,15 @@ func (a *Aggregator) ExecutePlan(ctx context.Context, req rpc.Request, plan adju
 	ctx, cancel := pool.OperationContext(ctx)
 	defer cancel()
 	started := time.Now()
-	// Material collection rides the context's per-call capture, installed
-	// by the operation entry that owns and later snapshots it. Aggregate
-	// never creates a capture: one built here lives on a context that
-	// never escapes the invocation, so its records would have no consumer —
-	// an entry that declines collection (for example a view call without a
-	// bound capture) therefore also declines recording here, and a direct
-	// caller that wants material installs its own capture. Without a
-	// capture no material is recorded and no business path changes.
-	sourceCapture := sourcecapture.FromContext(ctx)
-	// Freeze the construction rule and member identities before preparation
-	// or any request. Health and scheduling cannot shrink this basis.
-	snap := a.corrob
 	members := a.pool.VotingMembers()
 	state := &invocationState{
-		ctx:           ctx,
-		plan:          &plan,
-		snap:          snap,
-		sourceCapture: sourceCapture,
-		limits:        limits,
+		ctx:                  ctx,
+		plan:                 &plan,
+		basis:                FreezeBasis(members, a.corrob),
+		requireCorroboration: requireCorroboration,
+		sourceCapture:        sourcecapture.FromContext(ctx),
+		limits:               limits,
 	}
-	state.invocation = beginInvocation(snap, members, sourceCapture, requireCorroboration)
 	defer state.finalizeHealth()
 
 	if err := a.checkReceiveLimits(state); err != nil {

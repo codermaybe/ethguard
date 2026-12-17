@@ -36,8 +36,11 @@ func (r *Runtime) Anchor(ctx context.Context, tag string) (rpc.ReferenceEvidence
 }
 
 func (r *Runtime) Normalize(method string, raw json.RawMessage) (string, error) {
-	plan, ok := r.aggregator.Plan(method)
-	if !ok || plan.Normalize == nil {
+	plan, err := r.readPlan(method)
+	if err != nil {
+		return "", err
+	}
+	if plan.Normalize == nil {
 		return "", fmt.Errorf("ethguard: %s has no comparison-key normalizer: %w", method, rpc.ErrInvalidRequest)
 	}
 	return plan.Normalize(raw)
@@ -55,7 +58,7 @@ func (r *Runtime) readPlan(method string) (adjudication.ReadPlan, error) {
 	if len(method) > maxMethodDiagnosticBytes {
 		return adjudication.ReadPlan{}, fmt.Errorf("ethguard: method length %d is not a registered executable read: %w", len(method), rpc.ErrInvalidRequest)
 	}
-	if plan, ok := r.aggregator.Plan(method); ok {
+	if plan, ok := r.plans[method]; ok {
 		return plan, nil
 	}
 	if method == rpc.WriteMethodEthSendRawTransaction {

@@ -55,8 +55,9 @@ func TestDecoratedMandatoryOutcomeParity(t *testing.T) {
 				policy = decoratedOutcomePolicy{ReadEngine: policy}
 			}
 			rec := &captureRecorder{}
-			aggregate := New(p, corrob, WithPlans(map[string]adjudication.ReadPlan{"eth_chainId": {Method: "eth_chainId", Workload: adjudication.WorkloadSmall, Engine: policy}}), WithRecorder(rec), WithCollectTimeout(2*time.Second))
-			decision, err := aggregate.Aggregate(context.Background(), rpc.Request{Method: "eth_chainId"}, TestReceiveLimits())
+			plan := adjudication.ReadPlan{Method: "eth_chainId", Workload: adjudication.WorkloadSmall, Engine: policy}
+			aggregate := New(p, corrob, WithRecorder(rec), WithCollectTimeout(2*time.Second))
+			decision, err := aggregate.ExecutePlan(context.Background(), rpc.Request{Method: "eth_chainId"}, plan, false, receiveLimitsForTests())
 			if err != nil {
 				t.Fatalf("Aggregate: %v", err)
 			}
@@ -253,8 +254,8 @@ func TestCustomOutcomeGetsIdempotentSourceProjection(t *testing.T) {
 	calls := 0
 	policy := judgmentOnlyPolicy{ReadEngine: adjudication.ForwardEngine(), cause: methodErr, calls: &calls}
 	engine := policy
-	state := invocationState{ctx: t.Context(), plan: &adjudication.ReadPlan{Engine: engine}, engine: engine, slots: slotsFromEmissions(emissions),
-		invocation: beginInvocation(adjudication.Corroboration{}, sources, nil, false)}
+	state := invocationState{ctx: t.Context(), plan: &adjudication.ReadPlan{Engine: engine}, slots: slotsFromEmissions(emissions),
+		basis: testInvocation(adjudication.Corroboration{}, sources)}
 	(&Aggregator{}).admitBatch(&state)
 	decision, err := state.resolveValue()
 	if err != nil || calls != 1 || len(decision.Sources) != 3 || len(decision.Faults) != 2 || len(decision.SourceFaults) != 2 {
@@ -287,7 +288,7 @@ func TestCustomJudgmentCannotChangeFrozenFacts(t *testing.T) {
 	members := namedSources(t, "original")
 	rule := adjudication.Corroboration{Floor: 1}
 	engine := rewritingEngine{adjudication.ForwardEngine()}
-	state := invocationState{ctx: t.Context(), snap: rule, engine: engine, invocation: beginInvocation(rule, members, nil, false),
+	state := invocationState{ctx: t.Context(), plan: &adjudication.ReadPlan{Engine: engine}, basis: testInvocation(rule, members),
 		slots: slotsFromEmissions([]pool.Emission{{Src: members[0], Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`1`)}}}})}
 	(&Aggregator{}).admitSlot(&state, 0)
 	d, err := state.resolveValue()

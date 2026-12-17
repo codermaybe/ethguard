@@ -271,11 +271,11 @@ func receiptRouteAggregate(t *testing.T, plan adjudication.ReadPlan, members []p
 		t.Fatal(err)
 	}
 	recorder := &captureRecorder{}
-	opts := []Option{WithRecorder(recorder), WithPlans(map[string]adjudication.ReadPlan{req.Method: plan})}
+	opts := []Option{WithRecorder(recorder)}
 	agg := New(p, shared, append(opts, options...)...)
 	sourceCapture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
 	ctx := sourcecapture.WithCapture(context.Background(), sourceCapture)
-	decision, err := agg.Aggregate(ctx, req, TestReceiveLimits())
+	decision, err := agg.ExecutePlan(ctx, req, plan, false, receiveLimitsForTests())
 	if event := oneEvent(t, recorder); event.Faults != len(decision.Faults) {
 		t.Fatalf("event faults = %d, decision faults = %d", event.Faults, len(decision.Faults))
 	}
@@ -625,7 +625,7 @@ func receiptRouteBenchPool(b *testing.B, members []pool.Member) *pool.Pool {
 }
 
 // receiptRouteBenchAggregator installs the registered receipt plan.
-func receiptRouteBenchAggregator(b *testing.B, p *pool.Pool, plan adjudication.ReadPlan, mode rpc.CorroborationMode, floor int) *Aggregator {
+func receiptRouteBenchAggregator(b *testing.B, p *pool.Pool, plan adjudication.ReadPlan, mode rpc.CorroborationMode, floor int) (*Aggregator, adjudication.ReadPlan) {
 	b.Helper()
 	plan.Reference, plan.Bind = adjudication.ReferenceSpec{}, nil
 
@@ -633,7 +633,7 @@ func receiptRouteBenchAggregator(b *testing.B, p *pool.Pool, plan adjudication.R
 	if err != nil {
 		b.Fatal(err)
 	}
-	return New(p, shared, WithPlans(map[string]adjudication.ReadPlan{receiptRouteMethod: plan}))
+	return New(p, shared), plan
 }
 
 // BenchmarkReceiptCanonicalMicro measures the registered processor.
@@ -665,15 +665,15 @@ func BenchmarkReceiptCanonicalAggregate(b *testing.B) {
 		b.Run("canonical", func(b *testing.B) {
 			plan := receiptRouteCompiledPlan(b)
 			p := receiptRouteBenchPool(b, members)
-			agg := receiptRouteBenchAggregator(b, p, plan, rpc.CorroborationMajority, 2)
-			warm, err := agg.Aggregate(context.Background(), req, TestReceiveLimits())
+			agg, plan := receiptRouteBenchAggregator(b, p, plan, rpc.CorroborationMajority, 2)
+			warm, err := agg.ExecutePlan(context.Background(), req, plan, false, receiveLimitsForTests())
 			if err != nil || warm.Status != rpc.Corroborated || len(warm.Support) != 3 {
 				b.Fatalf("warm-up = %v, %v", warm.Status, err)
 			}
 			b.ReportAllocs()
 			b.ResetTimer()
 			for range b.N {
-				decision, err := agg.Aggregate(context.Background(), req, TestReceiveLimits())
+				decision, err := agg.ExecutePlan(context.Background(), req, plan, false, receiveLimitsForTests())
 				if err != nil || decision.Status != rpc.Corroborated || len(decision.Support) != 3 {
 					b.Fatalf("aggregate = %v, %v", decision.Status, err)
 				}
@@ -707,7 +707,7 @@ func TestReceiptAdmissionRetainsResponseFacts(t *testing.T) {
 				before := emissions[0].Response
 				plan := receiptRouteCompiledPlan(t)
 				plan.Bind = nil // This witness isolates canonical admission facts.
-				state := &invocationState{ctx: context.Background(), plan: &plan, engine: plan.Engine, admissionRequest: req, preparedMethod: req.Method, slots: slotsFromEmissions(emissions)}
+				state := &invocationState{ctx: context.Background(), plan: &plan, admissionRequest: req, preparedMethod: req.Method, slots: slotsFromEmissions(emissions)}
 				New(p, adjudication.Corroboration{Floor: 1}).admitBatch(state)
 				got := state.slots[0].sourceFacts()
 				if got.Exchange != before.Exchange || got.Exchange.Progress != rpc.ExchangeCompleted || got.Exchange.HTTPStatus != 200 || got.Answer.Kind != rpc.AnswerResult {

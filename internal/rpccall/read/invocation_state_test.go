@@ -20,11 +20,10 @@ func TestInvocationBasisStaysFrozenAcrossRounds(t *testing.T) {
 	sources := namedSources(t, "a", "b", "c")
 	snap := adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}
 	state := &invocationState{
-		snap: snap,
+		basis: testInvocation(snap, sources),
 	}
-	state.invocation = beginInvocation(snap, sources, nil, false)
 
-	basis := state.invocation.Basis()
+	basis := state.basis
 	if basis.Size() != 3 {
 		t.Fatalf("basis size = %d, want the three captured members", basis.Size())
 	}
@@ -32,14 +31,15 @@ func TestInvocationBasisStaysFrozenAcrossRounds(t *testing.T) {
 		t.Fatalf("basis required = %d, want the frozen threshold", basis.Required())
 	}
 	seen := map[string]bool{}
-	for _, ref := range basis.Members {
+	for index := range basis.Size() {
+		ref := basis.Member(index)
 		seen[ref.ID] = true
 	}
 	if len(seen) != 3 {
 		t.Fatalf("basis members = %v, want exactly the captured three", seen)
 	}
-	if state.invocation.ID() == "" {
-		t.Fatal("the invocation lost its identity")
+	if state.basis.Required() != 2 {
+		t.Fatal("the invocation lost its corroboration snapshot")
 	}
 }
 
@@ -48,7 +48,7 @@ func TestAdmissionDoesNotRejectCanceledOrUnscheduledSources(t *testing.T) {
 		t.Fatal("processing ran without an available response")
 		return adjudication.CanonicalResult{}, nil
 	}
-	state := &invocationState{ctx: context.Background(), engine: adjudication.NewCanonicalEngine(process, "fixture"), slots: slotsFromEmissions([]pool.Emission{
+	state := &invocationState{ctx: context.Background(), plan: &adjudication.ReadPlan{Engine: adjudication.NewCanonicalEngine(process, "fixture")}, slots: slotsFromEmissions([]pool.Emission{
 		{Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeNotStarted, Cause: context.Canceled}}},
 		{Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: context.DeadlineExceeded}}},
 	})}
@@ -63,9 +63,9 @@ func TestAdmissionDoesNotRejectCanceledOrUnscheduledSources(t *testing.T) {
 func TestCanonicalInternalFailureRetainsFactsAndReleasesBody(t *testing.T) {
 	response := rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`null`)}}
 	state := &invocationState{ctx: context.Background(), slots: slotsFromEmissions([]pool.Emission{{Attempted: true, Response: response}}),
-		engine: adjudication.NewCanonicalEngine(func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+		plan: &adjudication.ReadPlan{Engine: adjudication.NewCanonicalEngine(func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 			return adjudication.CanonicalResult{}, rpc.ErrInvalidCanonicalResult
-		}, "fixture"),
+		}, "fixture")},
 	}
 	(&Aggregator{}).admitBatch(state)
 	got := state.slots[0].sourceFacts()
@@ -92,10 +92,9 @@ func TestResolutionUsesConstructionRuleAndFixedBasis(t *testing.T) {
 			sources := namedSources(t, "a", "b", "c")
 			corrob := mustCorroboration(t, rpc.CorroborationMajority, tc.floor)
 			engine := adjudicationfixture.Strict(rpc.EncodeCanonicalJSON)
-			state := invocationState{ctx: t.Context(), snap: corrob,
-				plan:       &adjudication.ReadPlan{Engine: engine},
-				engine:     engine,
-				invocation: beginInvocation(corrob, sources, nil, false)}
+			state := invocationState{ctx: t.Context(),
+				plan:  &adjudication.ReadPlan{Engine: engine},
+				basis: testInvocation(corrob, sources)}
 			for i, source := range sources {
 				response := rpc.Response{Exchange: rpc.Exchange{Cause: errors.New("dial failed")}}
 				if i < tc.available {
@@ -138,7 +137,7 @@ func TestPoolCloseAfterFreezePreservesUnattemptedMembers(t *testing.T) {
 				plan.Engine = adjudication.ForwardEngine()
 			}
 			recorder := &captureRecorder{}
-			opts := []Option{WithPlans(map[string]adjudication.ReadPlan{"m": plan}), WithRecorder(recorder)}
+			opts := []Option{WithRecorder(recorder)}
 			corrob := adjudication.Corroboration{Floor: 1}
 			if route == "voting" || route == "forward mode" {
 				mode, floor := rpc.CorroborationMajority, 2
@@ -147,7 +146,7 @@ func TestPoolCloseAfterFreezePreservesUnattemptedMembers(t *testing.T) {
 				}
 				corrob = mustCorroboration(t, mode, floor)
 			}
-			decision, err := New(p, corrob, opts...).Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
+			decision, err := New(p, corrob, opts...).ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 			if !errors.Is(err, pool.ErrClosed) || errors.Is(err, rpc.ErrInvalidOutcome) || decision.Status != rpc.Unknown || decision.Adjudication.Reason != rpc.ReasonUnassessed {
 				t.Fatalf("close became a resolver failure: %+v, %v", decision, err)
 			}

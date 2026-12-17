@@ -58,7 +58,7 @@ type processingReference struct {
 	ref  rpc.ReferenceEvidence
 }
 
-func (s processingReference) Establish(ctx context.Context, _ adjudication.Invocation, _ rpc.ReferenceRequest, _ ReceiveLimits) (*rpc.ReferenceEvidence, error) {
+func (s processingReference) Establish(ctx context.Context, _ adjudication.Basis, _ rpc.ReferenceRequest, _ ReceiveLimits) (*rpc.ReferenceEvidence, error) {
 	release, err := s.gate.Acquire(ctx)
 	if err != nil {
 		return nil, err
@@ -67,15 +67,15 @@ func (s processingReference) Establish(ctx context.Context, _ adjudication.Invoc
 	ref := s.ref
 	return &ref, nil
 }
-func processingRead(t *testing.T, node *rpctest.Node, method string, gate *readProcessingGate, opts ...Option) (*Aggregator, *pool.Pool) {
+func processingRead(t *testing.T, node *rpctest.Node, method string, gate *readProcessingGate, opts ...Option) (*Aggregator, *pool.Pool, adjudication.ReadPlan) {
 	t.Helper()
 	p := fixedPoolWith(t, 1, nil, pool.Member{Name: "s", URL: node.URL(), Dialer: nativehttp.NewDialer()})
 	plan, err := methods.PlanFor(method)
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts = append(opts, WithDecodeGate(gate), WithPlans(map[string]adjudication.ReadPlan{method: plan}))
-	return New(p, adjudication.Corroboration{Floor: 1}, opts...), p
+	opts = append(opts, WithDecodeGate(gate))
+	return New(p, adjudication.Corroboration{Floor: 1}, opts...), p, plan
 }
 func TestProcessingHTTPCompletedBodyCanceledWhileWaitingForD(t *testing.T) {
 	for _, kind := range []string{"result", "revert"} {
@@ -111,14 +111,14 @@ func TestProcessingHTTPCompletedBodyCanceledWhileWaitingForD(t *testing.T) {
 				t.Fatal(err)
 			}
 			plan.Workload = adjudication.WorkloadHeavy
-			a := New(p, adjudication.Corroboration{Floor: 1}, WithDecodeGate(gate), WithPlans(map[string]adjudication.ReadPlan{method: plan}))
+			a := New(p, adjudication.Corroboration{Floor: 1}, WithDecodeGate(gate))
 			type result struct {
 				d   rpc.Decision
 				err error
 			}
 			done := make(chan result, 1)
 			go func() {
-				d, err := a.AggregateStrict(ctx, rpc.Request{Method: method, Params: params}, declaredReadLimits())
+				d, err := a.ExecutePlan(ctx, rpc.Request{Method: method, Params: params}, plan, true, declaredReadLimits())
 				done <- result{d, err}
 			}()
 			var release func()
@@ -158,7 +158,7 @@ func TestProcessingHTTPRecorderOutsideDAndValidatedHealthSurvivesCancel(t *testi
 	defer node.Close()
 	node.Return(methods.MethodGasPrice, "0x7")
 	var called bool
-	a, p := processingRead(t, node, methods.MethodGasPrice, gate, WithRecorder(processingRecorder(func(observe.DecisionEvent) {
+	a, p, plan := processingRead(t, node, methods.MethodGasPrice, gate, WithRecorder(processingRecorder(func(observe.DecisionEvent) {
 		release, err := gate.Acquire(ctx)
 		if err != nil {
 			t.Error(err)
@@ -168,7 +168,7 @@ func TestProcessingHTTPRecorderOutsideDAndValidatedHealthSurvivesCancel(t *testi
 		called = true
 		cancel()
 	})))
-	d, err := a.AggregateStrict(ctx, rpc.Request{Method: methods.MethodGasPrice}, declaredReadLimits())
+	d, err := a.ExecutePlan(ctx, rpc.Request{Method: methods.MethodGasPrice}, plan, true, declaredReadLimits())
 	if err != nil || !called || len(d.Sources) != 1 || d.Sources[0].Answer.Interpretation.State != rpc.InterpretationValidated {
 		t.Fatalf("validated result rewritten: %+v %v", d, err)
 	}
@@ -250,14 +250,14 @@ func TestProcessingHTTPD1UncleFeeAndLogsDependencies(t *testing.T) {
 				ref.RangeEnd = &upper
 			}
 			stage := processingReference{gate: gate, ref: ref}
-			a, _ := processingRead(t, node, method, gate, WithReferenceStage(stage))
+			a, _, plan := processingRead(t, node, method, gate, WithReferenceStage(stage))
 			limits := declaredReadLimits()
 			limits.DependencyResponseLimit = 4096
 			capture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
 			ctx = sourcecapture.WithCapture(ctx, capture)
 			// Exercise the ordinary singleton selection contract with bounded
 			// reception; the typed strict entry additionally requires agreement.
-			d, err := a.aggregate(ctx, rpc.Request{Method: method, Params: params}, false, limits)
+			d, err := a.ExecutePlan(ctx, rpc.Request{Method: method, Params: params}, plan, false, limits)
 			if err != nil || d.Status != rpc.Selected || len(d.Value) == 0 || deps.Load() == 0 || len(gate.permits) != 0 {
 				t.Fatalf("D1 %s dependency failed: status=%s reason=%v bytes=%d err=%v deps=%d held=%d", kind, d.Status, d.Adjudication.Reason, len(d.Value), err, deps.Load(), len(gate.permits))
 			}

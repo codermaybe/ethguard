@@ -42,8 +42,8 @@ func TestWorkloadLimitsHTTPThreeDeclaredClasses(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			a := New(p, adjudication.Corroboration{Mode: rpc.CorroborationForwarded}, WithPlans(map[string]adjudication.ReadPlan{tc.method: plan}))
-			d, err := a.AggregateStrict(t.Context(), rpc.Request{Method: tc.method, Params: tc.params}, declaredReadLimits())
+			a := New(p, adjudication.Corroboration{Mode: rpc.CorroborationForwarded})
+			d, err := a.ExecutePlan(t.Context(), rpc.Request{Method: tc.method, Params: tc.params}, plan, true, declaredReadLimits())
 			if err != nil || d.Status != rpc.Forwarded || string(d.Value) != tc.value || d.Prepared == nil || d.Reference != nil {
 				t.Fatalf("declared HTTP read: %+v %v", d, err)
 			}
@@ -76,8 +76,8 @@ func TestWorkloadLimitsRejectFactsBeforePrepareAndHTTP(t *testing.T) {
 			limits := declaredReadLimits()
 			limits.Request.MaxItems = 64
 			limits.Request.MaxDependencies = 0
-			a := New(p, adjudication.Corroboration{Floor: 1}, WithPlans(map[string]adjudication.ReadPlan{tc.method: plan}))
-			d, err := a.AggregateStrict(t.Context(), rpc.Request{Method: tc.method, Params: tc.params}, limits)
+			a := New(p, adjudication.Corroboration{Floor: 1})
+			d, err := a.ExecutePlan(t.Context(), rpc.Request{Method: tc.method, Params: tc.params}, plan, true, limits)
 			if !errors.Is(err, rpc.ErrMemoryBudget) || d.Status != rpc.Unknown || d.Value != nil || d.Prepared != nil || d.Reference != nil || d.Adjudication.Reason != rpc.ReasonResourceLimit || len(node.Calls()) != 0 {
 				t.Fatalf("shape reached preparation/network: %+v %v calls=%v", d, err, node.Calls())
 			}
@@ -102,7 +102,7 @@ func TestWorkloadLimitsDependenciesShareOneMemberCounter(t *testing.T) {
 	}}
 	limits := declaredReadLimits()
 	limits.Request.MaxDependencies = 2
-	state := &invocationState{ctx: t.Context(), plan: plan, engine: plan.Engine, snap: snap, invocation: beginInvocation(snap, p.VotingMembers(), nil, false), preparedMethod: "m", reference: &rpc.ReferenceEvidence{}, limits: limits}
+	state := &invocationState{ctx: t.Context(), plan: plan, basis: testInvocation(snap, p.VotingMembers()), preparedMethod: "m", reference: &rpc.ReferenceEvidence{}, limits: limits}
 	a := New(p, snap)
 	a.observe(state, p.VotingMembers())
 	if exit := a.resolvePhase(state, time.Now()); exit != nil {
@@ -124,16 +124,16 @@ func TestWorkloadLimitsDependenciesShareOneMemberCounter(t *testing.T) {
 func TestZeroItemLimitAllowsOnlyNoArguments(t *testing.T) {
 	p, _, dialer := receiveLimitsPool(t, 1)
 	plan := receiveQuantityPlan(t)
-	a := New(p, adjudication.Corroboration{Floor: 1}, WithPlans(map[string]adjudication.ReadPlan{plan.Method: plan}))
+	a := New(p, adjudication.Corroboration{Floor: 1})
 	limits := declaredReadLimits()
 	limits.Request.MaxItems = 0
 	limits.Request.MaxDependencies = 0
 	req := rpc.Request{Method: plan.Method, Params: []any{"0x1"}}
-	if _, err := a.Aggregate(t.Context(), req, limits); !errors.Is(err, rpc.ErrMemoryBudget) || dialer.dials.Load() != 0 {
+	if _, err := a.ExecutePlan(t.Context(), req, plan, false, limits); !errors.Is(err, rpc.ErrMemoryBudget) || dialer.dials.Load() != 0 {
 		t.Fatalf("parameterized request: %v, dials=%d", err, dialer.dials.Load())
 	}
 	req.Params = nil
-	if d, err := a.Aggregate(t.Context(), req, limits); err != nil || string(d.Value) != `"0x1"` {
+	if d, err := a.ExecutePlan(t.Context(), req, plan, false, limits); err != nil || string(d.Value) != `"0x1"` {
 		t.Fatalf("no arguments: %+v, %v", d, err)
 	}
 }

@@ -26,8 +26,9 @@ func TestForwardPlanContactsOneSourceAndAcceptsProtocolAnswer(t *testing.T) {
 		pool.Member{Name: "b", URL: b.URL()},
 	)
 	rec := &captureRecorder{}
-	agg := New(p, adjudication.Corroboration{Floor: 1}, WithPlans(map[string]adjudication.ReadPlan{"custom_write": {Method: "custom_write", Workload: adjudication.WorkloadSmall, Engine: adjudication.ForwardEngine()}}), WithRecorder(rec))
-	d, err := agg.Aggregate(context.Background(), rpc.Request{Method: "custom_write"}, TestReceiveLimits())
+	plan := adjudication.ReadPlan{Method: "custom_write", Workload: adjudication.WorkloadSmall, Engine: adjudication.ForwardEngine()}
+	agg := New(p, adjudication.Corroboration{Floor: 1}, WithRecorder(rec))
+	d, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: "custom_write"}, plan, false, receiveLimitsForTests())
 	// A forwarded protocol answer keeps its formed status beside the error.
 	if err == nil || d.Status != rpc.Forwarded || len(d.Support) != 1 || len(d.Faults) != 0 {
 		t.Fatalf("protocol answer changed: %+v %v", d, err)
@@ -53,7 +54,8 @@ func TestUnregisteredMethodForwards(t *testing.T) {
 		pool.Member{Name: "a", URL: a.URL()},
 		pool.Member{Name: "b", URL: b.URL()},
 	)
-	d, err := New(p, adjudication.Corroboration{Floor: 1}, WithRecorder(&captureRecorder{})).Aggregate(context.Background(), rpc.Request{Method: "eth_unlisted"}, TestReceiveLimits())
+	request := rpc.Request{Method: "eth_unlisted"}
+	d, err := New(p, adjudication.Corroboration{Floor: 1}, WithRecorder(&captureRecorder{})).ExecutePlan(context.Background(), request, adjudication.ReadPlan{Method: request.Method, Workload: adjudication.WorkloadSmall, Engine: adjudication.ForwardEngine()}, false, receiveLimitsForTests())
 	if err != nil || d.Status != rpc.Forwarded {
 		t.Fatalf("unregistered method = %+v %v, want a forwarded answer", d, err)
 	}

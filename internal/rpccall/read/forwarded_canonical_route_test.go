@@ -72,12 +72,12 @@ func forwardedCanonicalAggregate(t *testing.T, ctx context.Context, plan adjudic
 		t.Fatal(err)
 	}
 	recorder := &captureRecorder{}
-	opts := []Option{WithRecorder(recorder), WithPlans(map[string]adjudication.ReadPlan{req.Method: plan})}
+	opts := []Option{WithRecorder(recorder)}
 	sourceCapture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
 	if capture {
 		ctx = sourcecapture.WithCapture(ctx, sourceCapture)
 	}
-	d, err := New(p, shared, opts...).Aggregate(ctx, req, TestReceiveLimits())
+	d, err := New(p, shared, opts...).ExecutePlan(ctx, req, plan, false, receiveLimitsForTests())
 	event := oneEvent(t, recorder)
 	if event.Faults != len(d.Faults) {
 		t.Fatalf("event faults=%d, decision faults=%d", event.Faults, len(d.Faults))
@@ -441,8 +441,8 @@ func BenchmarkForwardedCanonicalAggregate(b *testing.B) {
 					if err != nil {
 						b.Fatal(err)
 					}
-					agg := New(p, shared, WithPlans(map[string]adjudication.ReadPlan{fixture.req.Method: plan}))
-					if d, err := agg.Aggregate(context.Background(), fixture.req, TestReceiveLimits()); err != nil || d.Status != rpc.Forwarded || len(d.Support) != 1 {
+					agg := New(p, shared)
+					if d, err := agg.ExecutePlan(context.Background(), fixture.req, plan, false, receiveLimitsForTests()); err != nil || d.Status != rpc.Forwarded || len(d.Support) != 1 {
 						b.Fatalf("warm-up: %+v, %v", d, err)
 					}
 					for i := range calls {
@@ -453,7 +453,7 @@ func BenchmarkForwardedCanonicalAggregate(b *testing.B) {
 					b.SetBytes(int64(len(fixture.raw)))
 					b.ResetTimer()
 					for range b.N {
-						if d, err := agg.Aggregate(context.Background(), fixture.req, TestReceiveLimits()); err != nil || d.Status != rpc.Forwarded || len(d.Support) != 1 {
+						if d, err := agg.ExecutePlan(context.Background(), fixture.req, plan, false, receiveLimitsForTests()); err != nil || d.Status != rpc.Forwarded || len(d.Support) != 1 {
 							b.Fatalf("aggregate: %+v, %v", d, err)
 						}
 					}

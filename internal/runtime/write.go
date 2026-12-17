@@ -83,7 +83,7 @@ func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte) (*rpc.WriteDecisi
 		if sourceCapture != nil {
 			errText := ""
 			if cause := emission.Response.Err(); cause != nil {
-				errText = boundedWriteEvidenceText(cause.Error())
+				errText = cause.Error()
 			}
 			sourceCapture.Record("broadcast", methods.MethodSendRawTransaction, source, emission.Response.Answer.Result, errText)
 		}
@@ -95,7 +95,7 @@ func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte) (*rpc.WriteDecisi
 		answers = append(answers, answer)
 	}
 	if sourceCapture != nil && collectErr != nil {
-		sourceCapture.Record("broadcast", methods.MethodSendRawTransaction, rpc.SourceRef{}, nil, boundedWriteEvidenceText(collectErr.Error()))
+		sourceCapture.Record("broadcast", methods.MethodSendRawTransaction, rpc.SourceRef{}, nil, collectErr.Error())
 	}
 	// Ordered forwarding may stop before visiting the remaining fixed members.
 	// Their slots record scheduling absence without inventing a network cause.
@@ -115,17 +115,6 @@ func (r *Runtime) Broadcast(ctx context.Context, rawTx []byte) (*rpc.WriteDecisi
 		return &decision, fmt.Errorf("write broadcast: %w", collectErr)
 	}
 	return &decision, err
-}
-
-// Keep only the capture's 4KiB metadata window plus one sentinel byte so
-// Record still marks truncation and performs its existing UTF-8 boundary cut.
-// This is a borrowed view; Record accounts the eventual bounded copy.
-func boundedWriteEvidenceText(text string) string {
-	const limit = (4 << 10) + 1
-	if len(text) <= limit {
-		return text
-	}
-	return text[:limit]
 }
 
 // ReceiptWait holds the latest query and latest formed observation. When a

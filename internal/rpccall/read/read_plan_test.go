@@ -62,7 +62,7 @@ type scriptedStage struct {
 	rounds       []rpc.ReferenceRequest
 }
 
-func (s *scriptedStage) Establish(ctx context.Context, invocation adjudication.Invocation, request rpc.ReferenceRequest, _ ReceiveLimits) (*rpc.ReferenceEvidence, error) {
+func (s *scriptedStage) Establish(ctx context.Context, invocation adjudication.Basis, request rpc.ReferenceRequest, _ ReceiveLimits) (*rpc.ReferenceEvidence, error) {
 	s.rounds = append(s.rounds, request)
 	if s.err != nil {
 		if s.failEvidence != nil {
@@ -95,7 +95,7 @@ func probeNodes(t *testing.T, value string, n int) ([]*rpctest.Node, *pool.Pool)
 	return nodes, p
 }
 
-func probeAggregator(t *testing.T, p *pool.Pool, stage *scriptedStage) *Aggregator {
+func probeAggregator(t *testing.T, p *pool.Pool, stage *scriptedStage) (*Aggregator, adjudication.ReadPlan) {
 	t.Helper()
 	shared, err := adjudication.NewCorroboration(rpc.CorroborationMajority, 2)
 	if err != nil {
@@ -105,7 +105,7 @@ func probeAggregator(t *testing.T, p *pool.Pool, stage *scriptedStage) *Aggregat
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(p, shared, WithCollectTimeout(2*time.Second), WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}))
+	return New(p, shared, WithCollectTimeout(2*time.Second), WithReferenceStage(stage)), plan
 }
 
 func probePlanWithoutResolver(t *testing.T) adjudication.ReadPlan {
@@ -160,7 +160,8 @@ func assertNoProbeBusinessCalls(t *testing.T, nodes []*rpctest.Node) {
 func TestPlannedReadExecutesTheFleetFixture(t *testing.T) {
 	nodes, p := probeNodes(t, "0x64", 3)
 	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: "0xabc", Height: 16, Status: rpc.Corroborated}}
-	decision, aggErr := probeAggregator(t, p, stage).Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}}, TestReceiveLimits())
+	agg, plan := probeAggregator(t, p, stage)
+	decision, aggErr := agg.ExecutePlan(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}}, plan, false, receiveLimitsForTests())
 	if aggErr != nil {
 		t.Fatalf("planned read failed: %v", aggErr)
 	}
@@ -256,8 +257,8 @@ func TestPlannedValidationFailsBeforeAnyFanOut(t *testing.T) {
 		_ = req
 		return errors.New("rpc: probe rejects everything: rpc invalid request")
 	}
-	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}))
-	decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}}, TestReceiveLimits())
+	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage))
+	decision, aggErr := agg.ExecutePlan(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}}, plan, false, receiveLimitsForTests())
 	if aggErr == nil || decision.Status != rpc.Unknown {
 		t.Fatalf("validation failure did not fail the read: %+v %v", decision, aggErr)
 	}
@@ -284,8 +285,8 @@ func TestPlannedPendingRejectFailsBeforeEstablishment(t *testing.T) {
 	// The probe switches to a method-owned rejection only by declaration;
 	// without a validate hook the pipeline owns the rejection.
 	plan.Pending.Mode = methods.PendingRefuse
-	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}))
-	decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "pending"}}, TestReceiveLimits())
+	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage))
+	decision, aggErr := agg.ExecutePlan(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "pending"}}, plan, false, receiveLimitsForTests())
 	if aggErr == nil || decision.Status != rpc.Unknown {
 		t.Fatalf("pending rejection did not fail the read: %+v %v", decision, aggErr)
 	}
@@ -321,15 +322,13 @@ func TestPlanWithoutResolverFailsBeforeReferenceAndFanOut(t *testing.T) {
 				_ = req
 				return nil
 			}
-			opts := []Option{
-				WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}),
-			}
+			opts := []Option{}
 			var stage *scriptedStage
 			if withStage {
 				stage = &scriptedStage{ref: rpc.ReferenceEvidence{Hash: "0xabc", Status: rpc.Corroborated}}
 				opts = append(opts, WithReferenceStage(stage))
 			}
-			decision, aggErr := New(p, mustMajorityRule(t), opts...).Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}}, TestReceiveLimits())
+			decision, aggErr := New(p, mustMajorityRule(t), opts...).ExecutePlan(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}}, plan, false, receiveLimitsForTests())
 			if decision.Status != rpc.Unknown {
 				t.Fatalf("status = %v, want Unknown", decision.Status)
 			}
@@ -358,8 +357,8 @@ func TestPlannedPendingObservationStaysSelected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}))
-	decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "pending"}}, TestReceiveLimits())
+	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage))
+	decision, aggErr := agg.ExecutePlan(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "pending"}}, plan, false, receiveLimitsForTests())
 	if aggErr != nil {
 		t.Fatalf("pending observation failed: %v", aggErr)
 	}
@@ -402,8 +401,8 @@ func TestPlannedEstablishmentFailureKeepsZeroBusinessFanOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}))
-	decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}}, TestReceiveLimits())
+	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage))
+	decision, aggErr := agg.ExecutePlan(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}}, plan, false, receiveLimitsForTests())
 	if aggErr == nil || decision.Status != rpc.Unknown {
 		t.Fatalf("failed establishment did not fail the read: %+v %v", decision, aggErr)
 	}
@@ -426,8 +425,8 @@ func TestPlannedReadRequiresAnEstablishmentStage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	agg := New(p, mustMajorityRule(t), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}))
-	decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}}, TestReceiveLimits())
+	agg := New(p, mustMajorityRule(t))
+	decision, aggErr := agg.ExecutePlan(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}}, plan, false, receiveLimitsForTests())
 	if aggErr == nil || decision.Status != rpc.Unknown {
 		t.Fatalf("missing stage did not fail the read: %+v %v", decision, aggErr)
 	}
@@ -460,12 +459,12 @@ func TestUnregisteredMethodForwardsBesidePlans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	agg := New(p, shared, WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}))
-	decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "pending"}}, TestReceiveLimits())
+	agg := New(p, shared)
+	decision, aggErr := agg.ExecutePlan(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "pending"}}, plan, false, receiveLimitsForTests())
 	if aggErr != nil || decision.Status != rpc.Selected {
 		t.Fatalf("planned read broken beside the forward branch: %+v %v", decision, aggErr)
 	}
-	forwarded, forwardErr := agg.Aggregate(context.Background(), rpc.Request{Method: "eth_other"}, TestReceiveLimits())
+	forwarded, forwardErr := agg.ExecutePlan(context.Background(), rpc.Request{Method: "eth_other"}, adjudication.ReadPlan{Method: "eth_other", Workload: adjudication.WorkloadSmall, Engine: adjudication.ForwardEngine()}, false, receiveLimitsForTests())
 	if forwardErr == nil || forwarded.Status == rpc.Corroborated {
 		t.Fatalf("unregistered method claimed agreement: %+v %v", forwarded, forwardErr)
 	}

@@ -45,10 +45,11 @@ func TestStrictHeadMalformedResponsesKeepRawBytes(t *testing.T) {
 	}
 	capture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
 	ctx := sourcecapture.WithCapture(context.Background(), capture)
-	decision, err := bundle.aggregator.Aggregate(ctx, rpc.Request{
+	request := rpc.Request{
 		Method: methods.MethodGetBalance,
 		Params: []any{"0x1", "latest"},
-	}, testReceiveLimits())
+	}
+	decision, err := executeRuntimeRead(bundle.aggregator, bundle.plans, ctx, request, testReceiveLimits())
 	if err == nil {
 		t.Fatal("expected the malformed head round to fail the read")
 	}
@@ -112,11 +113,11 @@ func TestStrictHeadWellFormedResponsesKeepOneRawRecordPerMember(t *testing.T) {
 	}
 	capture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
 	ctx := sourcecapture.WithCapture(context.Background(), capture)
-	if _, err := bundle.aggregator.Aggregate(ctx, rpc.Request{
+	if _, err := executeRuntimeRead(bundle.aggregator, bundle.plans, ctx, rpc.Request{
 		Method: methods.MethodGetBalance,
 		Params: []any{"0x1", "latest"},
 	}, testReceiveLimits()); err != nil {
-		t.Fatalf("Aggregate: %v", err)
+		t.Fatalf("execute read: %v", err)
 	}
 	headRecords := 0
 	for _, response := range capture.Snapshot().Raw {

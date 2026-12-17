@@ -22,11 +22,12 @@ func TestCanonicalInternalFaultStaysInDecisionAndEvent(t *testing.T) {
 	brokenProcessor := func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 		return adjudication.CanonicalResult{}, rpc.ErrInvalidCanonicalResult
 	}
-	aggregator, _ := canonicalAggregator(t, processingPlan(hooks, brokenProcessor), `"same"`, `"same"`)
+	plan := processingPlan(hooks, brokenProcessor)
+	aggregator, _, _ := canonicalAggregator(t, plan, `"same"`, `"same"`)
 	rec := &captureRecorder{}
 	aggregator.rec = rec
 
-	decision, err := aggregator.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
+	decision, err := aggregator.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 	if !errors.Is(err, rpc.ErrInvalidCanonicalResult) {
 		t.Fatalf("internal fault must stay identifiable through errors.Is, got %v", err)
 	}

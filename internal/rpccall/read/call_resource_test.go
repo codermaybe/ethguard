@@ -55,7 +55,7 @@ func callResourceFixture(t *testing.T, pattern string) (*Aggregator, *invocation
 	snap := adjudication.Corroboration{Floor: 2}
 	engine := adjudication.NewCheckedCallEngine(callResourceProcessor)
 	plan := &adjudication.ReadPlan{Method: "m", Engine: engine}
-	state := &invocationState{ctx: t.Context(), plan: plan, engine: engine, snap: snap, preparedMethod: "m", invocation: beginInvocation(snap, sources, nil, false)}
+	state := &invocationState{ctx: t.Context(), plan: plan, preparedMethod: "m", basis: testInvocation(snap, sources)}
 	for i, kind := range pattern {
 		response := callResourceResponse(`"0xaa"`, i)
 		switch kind {
@@ -95,7 +95,7 @@ func TestCallResourceEarlyStopWaitsForDataAndPendingRepresentative(t *testing.T)
 		for _, i := range []int{0, 1, 2} {
 			deliverCallResourceSlot(a, state, responses, i)
 		}
-		evaluated, evaluationErr := state.engine.Evaluate(&state.snap, state.slotObservations())
+		evaluated, evaluationErr := state.plan.Engine.Evaluate(&state.basis.Corroboration, state.slotObservations())
 		if evaluationErr != nil || len(evaluated.Dimensions) != 2 || !evaluated.Dimensions[0].Returned || evaluated.Dimensions[1].Returned {
 			t.Fatalf("pending facts obscured the data stability check: %+v %v", evaluated, evaluationErr)
 		}
@@ -119,7 +119,7 @@ func TestCallResourceEarlyStopWaitsForDataAndPendingRepresentative(t *testing.T)
 			for _, i := range []int{0, 2, 3, 4} {
 				deliverCallResourceSlot(a, state, responses, i)
 			}
-			evaluated, evaluationErr := state.engine.Evaluate(&state.snap, state.slotObservations())
+			evaluated, evaluationErr := state.plan.Engine.Evaluate(&state.basis.Corroboration, state.slotObservations())
 			if evaluationErr != nil || len(evaluated.Dimensions) != 2 || !evaluated.Dimensions[1].Returned || evaluated.Representative != state.slots[2].Src.Ref() {
 				t.Fatalf("pending facts obscured representative stability: %+v %v", evaluated, evaluationErr)
 			}
@@ -191,10 +191,10 @@ func TestCallResourceLateLocalDoesNotReopenFrozenDecision(t *testing.T) {
 		return callResourceProcessor(view)
 	})
 	plan := adjudication.ReadPlan{Method: "m", Workload: adjudication.WorkloadSmall, Engine: resolver}
-	a := New(p, adjudication.Corroboration{Floor: 2}, WithPlans(map[string]adjudication.ReadPlan{"m": plan}))
+	a := New(p, adjudication.Corroboration{Floor: 2})
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	d, err := a.Aggregate(ctx, rpc.Request{Method: "m"}, TestReceiveLimits())
+	d, err := a.ExecutePlan(ctx, rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 	if err != nil || ctx.Err() != nil || !joined.Load() || normalized.Load() != 3 || d.Status != rpc.Corroborated || string(d.Value) != `{"data":"0xaa"}` || len(d.Support) != 3 || len(d.Dimensions) != 2 || !d.Dimensions[1].Returned {
 		t.Fatalf("late response reopened decision: %+v %v normalize=%d joined=%t", d, err, normalized.Load(), joined.Load())
 	}

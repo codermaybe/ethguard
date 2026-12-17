@@ -30,6 +30,7 @@ type Runtime struct {
 	corroboration  adjudication.Corroboration
 	reference      *ReferenceService
 	aggregator     *read.Aggregator
+	plans          map[string]adjudication.ReadPlan
 	collectTimeout time.Duration
 	limiter        *Limiter
 	decodeGate     *decodeGate
@@ -55,36 +56,22 @@ func Build(in Inputs) (*Runtime, error) {
 		Timeout:  in.CollectTimeout,
 		Recorder: in.Recorder,
 	})
-	// The plan registry is assembled from the frozen MethodSpec inventory:
-	// one explicit plan per registered method. The coverage gate holds the
-	// catalog to its plans; a method
-	// without a plan cannot fall through to transparent forwarding.
 	plans, err := buildMethodRegistry()
 	if err != nil {
 		return nil, fmt.Errorf("runtime: %w", err)
 	}
-	if err := methods.ValidatePlanCoverage(plans); err != nil {
-		return nil, fmt.Errorf("runtime: %w", err)
-	}
+	r.plans = plans
 	r.corroboration = in.Corroboration
 	r.reference = NewReferenceService(stage, in.Corroboration)
 	r.collectTimeout = in.CollectTimeout
-	readOptions := []read.Option{
+	r.aggregator = read.New(in.Pool, in.Corroboration,
 		read.WithRecorder(in.Recorder),
 		read.WithDecodeGate(r.decodeGate),
 		read.WithCollectTimeout(in.CollectTimeout),
 		read.WithReferenceStage(stage),
-		read.WithPlans(plans),
-	}
-	r.aggregator = read.New(in.Pool, in.Corroboration, readOptions...)
+	)
 	return r, nil
 }
-
-// The method registry is the ReadPlan registry of the default composition:
-// one explicit execution plan per registered read method, compiled from the
-// frozen spec inventory. A spec that cannot compose fails the build, so a
-// method that lost its plan can never fall through to transparent
-// forwarding.
 
 // buildMethodRegistry compiles the registered catalog into execution plans.
 func buildMethodRegistry() (map[string]adjudication.ReadPlan, error) {
@@ -97,5 +84,5 @@ func buildMethodRegistry() (map[string]adjudication.ReadPlan, error) {
 		}
 		plans[spec.Method] = plan
 	}
-	return plans, nil
+	return plans, methods.ValidatePlanCoverage(plans)
 }

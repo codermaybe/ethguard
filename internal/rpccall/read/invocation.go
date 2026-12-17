@@ -15,27 +15,21 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// One invocation has three ownership stages:
-//
-//  1. Prepare freezes membership and request facts, including reference rounds.
-//  2. Observe receives into fixed member slots, serially admits/binds/extracts,
-//     then releases raw bodies. Pure evaluation may freeze the observation cut.
-//  3. Finalize joins remaining I/O, resolves saved candidates once, projects
-//     evidence and accounts health. Late cleanup never changes frozen votes.
-//
-// The phase helpers below are steps within these stages. One invocation ID and
-// frozen Basis span reference and business rounds. slots is the sole retained
-// member state; resolver/event views are temporary and borrow their payloads.
+// invocationState holds the frozen facts and per-member state for one read.
+// Prepare captures membership and request facts, Observe collects and admits
+// responses, and Finalize resolves the result and updates health. Slots are
+// the sole retained per-member state; resolver and event views borrow their
+// payloads.
 type invocationState struct {
-	ctx        context.Context
-	invocation adjudication.Invocation
-	// every routing decision (prepare, reference, pending, collection,
-	// resolution, projection).
+	ctx                  context.Context
+	basis                adjudication.Basis
+	requireCorroboration bool
+	// plan supplies the policy for preparation, reference, collection,
+	// resolution and projection.
 	plan *adjudication.ReadPlan
 	// planPin is the block reference the plan's rewrite introduced, recorded
 	// at prepare time for the projection phase.
 	planPin string
-	snap    adjudication.Corroboration
 	// reference is the evidence the establishment stage transferred for this
 	// invocation: non-nil whenever the stage ran and formed anything, whether
 	// the establishment succeeded or failed, nil when no round formed
@@ -77,9 +71,6 @@ type invocationState struct {
 	// re-reading the prepared parameters.
 	pendingLocal bool
 
-	// engine is the invocation's unified parsing, evaluation, and adjudication
-	// contract, validated before network work and frozen in prepare.
-	engine adjudication.ReadEngine
 	// seam (rpc.ErrInvalidCanonicalResult class). It terminates the round's
 	// success regardless of quorum, stays out of the per-source fault tables,
 	// and never blames a provider.
@@ -98,7 +89,7 @@ type invocationState struct {
 // Forwarded snapshot forwards regardless of the method's declaration. Every
 // phase reads this same construction rule.
 func (state *invocationState) forwarded() bool {
-	return state.snap.Mode == rpc.CorroborationForwarded
+	return state.basis.Corroboration.Mode == rpc.CorroborationForwarded
 }
 
 // establishedReference returns a private copy of the evidence the
@@ -120,20 +111,12 @@ type earlyExit struct {
 	err      error
 }
 
-// beginInvocation freezes the read invocation: one ID, the voting basis
-// captured before any request, the corroboration snapshot, and the raw-data
-// capture. The typed facade's corroboration requirement rides the invocation
-// itself, independent of the context.
-func beginInvocation(snap adjudication.Corroboration, members []*pool.Source, capture *sourcecapture.Capture, requireCorroboration bool) adjudication.Invocation {
+func FreezeBasis(members []*pool.Source, rule adjudication.Corroboration) adjudication.Basis {
 	refs := make([]rpc.SourceRef, 0, len(members))
 	for _, member := range members {
 		refs = append(refs, member.Ref())
 	}
-	opts := []adjudication.InvocationOption{adjudication.WithInvocationCapture(capture)}
-	if requireCorroboration {
-		opts = append(opts, adjudication.WithRequiredCorroboration())
-	}
-	return adjudication.NewInvocation(adjudication.NewInvocationID(), adjudication.FreezeBasis(refs, snap), opts...)
+	return adjudication.FreezeBasis(refs, rule)
 }
 
 // observe admits voting responses as they arrive. Forwarding and symmetric
@@ -193,7 +176,7 @@ func (a *Aggregator) observe(state *invocationState, members []*pool.Source) {
 			return raw, err
 		}
 	}
-	forward := state.forwarded() || state.engine.SingleSource()
+	forward := state.forwarded() || state.plan.Engine.SingleSource()
 	if opts.Read != nil || !forward && state.plan.Corroborating() {
 		a.collectVotingProcessed(state, members, opts)
 	} else {
@@ -371,7 +354,7 @@ func (a *Aggregator) unknownExit(state *invocationState, started time.Time, sour
 }
 
 func (state *invocationState) frozenThreshold() rpc.Adjudication {
-	basis := state.invocation.Basis()
+	basis := state.basis
 	return rpc.Adjudication{Basis: basis.Size(), Required: basis.Required()}
 }
 
@@ -381,7 +364,7 @@ func (state *invocationState) frozenThreshold() rpc.Adjudication {
 // invocation. A read that claims agreement must resolve
 // Corroborated or fail closed.
 func (state *invocationState) resolveValue() (rpc.Decision, error) {
-	outcome, resolveErr := state.invocation.Resolve(state.engine, state.pendingLocal, state.slotObservations())
+	outcome, resolveErr := state.basis.Resolve(state.plan.Engine, state.pendingLocal, state.slotObservations())
 	decision := outcome.Decision
 	if errors.Is(resolveErr, rpc.ErrInvalidOutcome) {
 		state.internalFault = errors.Join(state.internalFault, resolveErr)
@@ -398,7 +381,7 @@ func (state *invocationState) resolveValue() (rpc.Decision, error) {
 	}
 	if state.forwarded() {
 		decision.Status = rpc.Forwarded
-	} else if state.plan != nil && state.plan.Corroborating() && state.invocation.RequireCorroboration() && !state.pendingLocal && decision.Status != rpc.Corroborated {
+	} else if state.plan != nil && state.plan.Corroborating() && state.requireCorroboration && !state.pendingLocal && decision.Status != rpc.Corroborated {
 		// Fail closed without rewriting the formed Status: the invocation
 		// resolved, so the decision keeps the status its resolution earned
 		// (typically Selected) and the unmet requirement surfaces as the

@@ -58,8 +58,8 @@ func TestPendingResourceSelectionRawAndCanonical(t *testing.T) {
 						return adjudication.NewCanonicalResult(raw.Raw(), nil)
 					}, "quantity")
 				}
-				a := New(p, adjudication.Corroboration{Floor: 2}, WithPlans(map[string]adjudication.ReadPlan{"m": plan}))
-				d, err := a.Aggregate(t.Context(), rpc.Request{Method: "m", Params: []any{"pending"}}, TestReceiveLimits())
+				a := New(p, adjudication.Corroboration{Floor: 2})
+				d, err := a.ExecutePlan(t.Context(), rpc.Request{Method: "m", Params: []any{"pending"}}, plan, false, receiveLimitsForTests())
 				if errors.Is(err, rpc.ErrMemoryBudget) != tc.resource || d.Adjudication.Basis != len(members) || d.Reference != nil || len(d.Participants) != len(members) {
 					t.Fatalf("pending selection facts changed: %+v %v", d, err)
 				}
@@ -118,8 +118,8 @@ func TestPendingResourceMethodProcessingRawAndCanonical(t *testing.T) {
 					return adjudication.NewCanonicalResult(raw.Raw(), nil)
 				}, "fixture")
 			}
-			a := New(p, adjudication.Corroboration{Floor: 2}, WithPlans(map[string]adjudication.ReadPlan{"m": plan}))
-			d, err := a.Aggregate(t.Context(), rpc.Request{Method: "m", Params: []any{"pending"}}, TestReceiveLimits())
+			a := New(p, adjudication.Corroboration{Floor: 2})
+			d, err := a.ExecutePlan(t.Context(), rpc.Request{Method: "m", Params: []any{"pending"}}, plan, false, receiveLimitsForTests())
 			if !errors.Is(err, local) || d.Status != rpc.Unknown || d.Value != nil || d.Adjudication.Reason != rpc.ReasonResourceLimit || len(d.Sources) != 2 || !errors.Is(d.Sources[0].Answer.Interpretation.Cause, local) {
 				t.Fatalf("pending processing local lost: %+v %v", d, err)
 			}

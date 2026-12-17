@@ -71,7 +71,7 @@ func preparationFleet(b *testing.B, n int) ([]*rpctest.Node, *pool.Pool) {
 
 // probePreparationAggregator assembles the probe read over the scripted
 // establishment stage: the full prepare order runs on every invocation.
-func probePreparationAggregator(b *testing.B, p *pool.Pool) *Aggregator {
+func probePreparationAggregator(b *testing.B, p *pool.Pool) (*Aggregator, adjudication.ReadPlan) {
 	b.Helper()
 	shared, err := adjudication.NewCorroboration(rpc.CorroborationMajority, 2)
 	if err != nil {
@@ -81,12 +81,12 @@ func probePreparationAggregator(b *testing.B, p *pool.Pool) *Aggregator {
 	if err != nil {
 		b.Fatal(err)
 	}
-	return New(p, shared, WithCollectTimeout(2*time.Second), WithReferenceStage(&scriptedStage{ref: rpc.ReferenceEvidence{Hash: "0xabc", Height: 16, Status: rpc.Corroborated}}), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}))
+	return New(p, shared, WithCollectTimeout(2*time.Second), WithReferenceStage(&scriptedStage{ref: rpc.ReferenceEvidence{Hash: "0xabc", Height: 16, Status: rpc.Corroborated}})), plan
 }
 
 // transactionPreparationAggregator assembles the transaction read with
 // counting wrappers over the compiled plan's own hooks.
-func transactionPreparationAggregator(b *testing.B, p *pool.Pool, counts *preparationCounters) *Aggregator {
+func transactionPreparationAggregator(b *testing.B, p *pool.Pool, counts *preparationCounters) (*Aggregator, adjudication.ReadPlan) {
 	b.Helper()
 	spec, ok := methods.SpecFor(methods.MethodGetTransactionByHash)
 	if !ok {
@@ -109,7 +109,7 @@ func transactionPreparationAggregator(b *testing.B, p *pool.Pool, counts *prepar
 	if err != nil {
 		b.Fatal(err)
 	}
-	return New(p, shared, WithPlans(map[string]adjudication.ReadPlan{methods.MethodGetTransactionByHash: plan}))
+	return New(p, shared), plan
 }
 
 type preparationEngine struct {
@@ -149,9 +149,9 @@ func BenchmarkPlannedReadPreparation(b *testing.B) {
 			node.Return(probeMethod, "0x64")
 		}
 		counts := &preparationCounters{}
-		agg := probePreparationAggregator(b, p)
+		agg, plan := probePreparationAggregator(b, p)
 		request := rpc.Request{Method: probeMethod, Params: []any{countedMarshaler{counts: counts}, "latest"}}
-		decision, err := agg.Aggregate(context.Background(), request, TestReceiveLimits())
+		decision, err := agg.ExecutePlan(context.Background(), request, plan, false, receiveLimitsForTests())
 		if err != nil || decision.Status != rpc.Corroborated || decision.Prepared == nil {
 			b.Fatalf("warm-up = %v, %v", decision.Status, err)
 		}
@@ -159,7 +159,7 @@ func BenchmarkPlannedReadPreparation(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for range b.N {
-			decision, aggErr := agg.Aggregate(context.Background(), request, TestReceiveLimits())
+			decision, aggErr := agg.ExecutePlan(context.Background(), request, plan, false, receiveLimitsForTests())
 			if aggErr != nil || decision.Status != rpc.Corroborated {
 				b.Fatalf("aggregate = %v, %v", decision.Status, aggErr)
 			}
@@ -172,13 +172,13 @@ func BenchmarkPlannedReadPreparation(b *testing.B) {
 
 	b.Run("transaction-canonical-route", func(b *testing.B) {
 		counts := &preparationCounters{}
-		agg := transactionPreparationAggregator(b, p, counts)
+		agg, plan := transactionPreparationAggregator(b, p, counts)
 		raw, hash, _, _ := minedTransactionVector(b)
 		for _, node := range nodes {
 			node.ReturnRaw(methods.MethodGetTransactionByHash, raw)
 		}
 		request := rpc.Request{Method: methods.MethodGetTransactionByHash, Params: []any{hash}}
-		decision, err := agg.Aggregate(context.Background(), request, TestReceiveLimits())
+		decision, err := agg.ExecutePlan(context.Background(), request, plan, false, receiveLimitsForTests())
 		if err != nil || decision.Status != rpc.Corroborated || decision.Prepared == nil {
 			b.Fatalf("warm-up = %v, %v", decision.Status, err)
 		}
@@ -186,7 +186,7 @@ func BenchmarkPlannedReadPreparation(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for range b.N {
-			decision, aggErr := agg.Aggregate(context.Background(), request, TestReceiveLimits())
+			decision, aggErr := agg.ExecutePlan(context.Background(), request, plan, false, receiveLimitsForTests())
 			if aggErr != nil || decision.Status != rpc.Corroborated {
 				b.Fatalf("aggregate = %v, %v", decision.Status, aggErr)
 			}

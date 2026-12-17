@@ -61,17 +61,15 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 	// ReferenceStage: the one establishment path. The rounds run on this
 	// invocation's frozen basis; the evidence belongs to that invocation.
 	var ref rpc.ReferenceEvidence
-	var basis adjudication.Basis
 	if needed {
 		if exit := a.establishPlannedReference(state, started, req, request); exit != nil {
 			return exit
 		}
 		ref = *state.reference
-		basis = state.invocation.Basis()
 	}
 	// PrepareWithReference: the rewrite reads the established evidence —
 	// never a network callback — and records the pin it introduced.
-	pin, changed, err := frozen.PrepareWithReference(*plan, ref, needed, basis)
+	pin, changed, err := frozen.PrepareWithReference(*plan, ref, needed, state.basis)
 	if err != nil {
 		return a.prepareFailureExit(state, started, req, err)
 	}
@@ -94,12 +92,11 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 	// This is the last read of the prepared Go parameters — every later
 	// phase reads these frozen facts, never the caller's or the prepared
 	// request's mutable values.
-	state.pendingLocal = planPendingLocalRoute(plan, prepared, state.snap)
+	state.pendingLocal = planPendingLocalRoute(plan, prepared, state.basis.Corroboration)
 	state.preparedMethod = prepared.Method
 	if needed && plan.Reference.HashMethod != "" {
 		state.preparedMethod = plan.Reference.HashMethod
 	}
-	state.engine = plan.Engine
 	state.admissionRequest = prepared
 	state.admissionRequest.Method = state.preparedMethod
 	return nil
@@ -116,7 +113,7 @@ func (a *Aggregator) establishPlannedReference(state *invocationState, started t
 		err := fmt.Errorf("reference: no establishment stage for a read that requires one: %w", rpc.ErrReferenceRequired)
 		return a.phaseFailureExit(state, started, req, true, err)
 	}
-	evidence, err := a.stage.Establish(state.ctx, state.invocation, request, state.limits)
+	evidence, err := a.stage.Establish(state.ctx, state.basis, request, state.limits)
 	state.reference = evidence
 	if err != nil {
 		// A failed establishment keeps its evidence visible to the decision:

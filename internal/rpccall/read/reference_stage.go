@@ -24,5 +24,5 @@ type ReferenceStage interface {
 	// caller owns the evidence in its invocation state, keeps
 	// failure evidence visible to the decision, and never starts the
 	// business fan-out without its reference.
-	Establish(ctx context.Context, invocation adjudication.Invocation, request rpc.ReferenceRequest, limits ReceiveLimits) (*rpc.ReferenceEvidence, error)
+	Establish(ctx context.Context, basis adjudication.Basis, request rpc.ReferenceRequest, limits ReceiveLimits) (*rpc.ReferenceEvidence, error)
 }

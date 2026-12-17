@@ -17,7 +17,7 @@ type mutateInputStage struct {
 	mutate func()
 }
 
-func (s *mutateInputStage) Establish(ctx context.Context, invocation adjudication.Invocation, request rpc.ReferenceRequest, limits ReceiveLimits) (*rpc.ReferenceEvidence, error) {
+func (s *mutateInputStage) Establish(ctx context.Context, invocation adjudication.Basis, request rpc.ReferenceRequest, limits ReceiveLimits) (*rpc.ReferenceEvidence, error) {
 	s.mutate()
 	return s.scriptedStage.Establish(ctx, invocation, request, limits)
 }
@@ -75,8 +75,8 @@ func TestSimulatePreparationFreezesUserInputBeforeReference(t *testing.T) {
 			}
 			pin := "0x" + strings.Repeat("ab", 32)
 			stage := &mutateInputStage{scriptedStage: scriptedStage{ref: rpc.ReferenceEvidence{Hash: pin, Height: 16, Status: rpc.Corroborated}}, mutate: mutate}
-			agg := New(p, mustMajorityRule(t), WithPlans(map[string]adjudication.ReadPlan{methods.MethodSimulateV1: plan}), WithReferenceStage(stage))
-			decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: methods.MethodSimulateV1, Params: []any{payload, base}}, TestReceiveLimits())
+			agg := New(p, mustMajorityRule(t), WithReferenceStage(stage))
+			decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: methods.MethodSimulateV1, Params: []any{payload, base}}, plan, false, receiveLimitsForTests())
 			if err != nil || decision.Status != rpc.Corroborated || decision.Prepared == nil {
 				t.Fatalf("decision=%+v err=%v", decision, err)
 			}
@@ -128,8 +128,8 @@ func TestValidationCannotChangeTheAllowedMethod(t *testing.T) {
 		return nil
 	}
 	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: "0xabc", Status: rpc.Corroborated}}
-	agg := New(p, mustMajorityRule(t), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}), WithReferenceStage(stage))
-	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}}, TestReceiveLimits())
+	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage))
+	decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}}, plan, false, receiveLimitsForTests())
 	if err != nil || decision.Prepared == nil || decision.Prepared.Method != probeMethod {
 		t.Fatalf("validation changed method: %+v %v", decision, err)
 	}
@@ -166,7 +166,7 @@ func TestRequestFactsOnlyRepeatAfterRewrite(t *testing.T) {
 			limits := declaredReadLimits()
 			limits.Request.MaxDependencies = 0
 			req := rpc.Request{Method: plan.Method, Params: []any{"0x" + strings.Repeat("01", 20), tc.tag}}
-			d, err := a.Aggregate(t.Context(), req, limits)
+			d, err := a.ExecutePlan(t.Context(), req, plan, false, limits)
 			if checks != tc.checks {
 				t.Fatalf("request facts checked %d times, want %d (err %v)", checks, tc.checks, err)
 			}

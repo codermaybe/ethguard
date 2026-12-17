@@ -44,7 +44,7 @@ type traceRecorder struct {
 
 	mu          sync.Mutex
 	events      []string
-	invocations []adjudication.Invocation
+	invocations []adjudication.Basis
 	kinds       []rpc.ReferenceKind
 }
 
@@ -55,7 +55,7 @@ func (r *traceRecorder) observe(_ context.Context, _ adjudication.RequestView) e
 	return nil
 }
 
-func (r *traceRecorder) Establish(ctx context.Context, invocation adjudication.Invocation, request rpc.ReferenceRequest, limits read.ReceiveLimits) (*rpc.ReferenceEvidence, error) {
+func (r *traceRecorder) Establish(ctx context.Context, invocation adjudication.Basis, request rpc.ReferenceRequest, limits read.ReceiveLimits) (*rpc.ReferenceEvidence, error) {
 	r.mu.Lock()
 	r.events = append(r.events, "establish")
 	r.invocations = append(r.invocations, invocation)
@@ -64,11 +64,11 @@ func (r *traceRecorder) Establish(ctx context.Context, invocation adjudication.I
 	return r.inner.Establish(ctx, invocation, request, limits)
 }
 
-func (r *traceRecorder) trace() ([]string, []adjudication.Invocation, []rpc.ReferenceKind) {
+func (r *traceRecorder) trace() ([]string, []adjudication.Basis, []rpc.ReferenceKind) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]string(nil), r.events...),
-		append([]adjudication.Invocation(nil), r.invocations...),
+		append([]adjudication.Basis(nil), r.invocations...),
 		append([]rpc.ReferenceKind(nil), r.kinds...)
 }
 
@@ -84,7 +84,7 @@ func mustCorroboration(t *testing.T, mode rpc.CorroborationMode, floor int) adju
 // traceAggregator builds the composed read pipeline for the trace fixtures:
 // the compiled balance plan with a validator recording the invocation,
 // registered beside the recording establishment stage.
-func traceAggregator(t *testing.T, p *pool.Pool) (*read.Aggregator, *traceRecorder) {
+func traceAggregator(t *testing.T, p *pool.Pool) (*read.Aggregator, *traceRecorder, adjudication.ReadPlan) {
 	t.Helper()
 	bundle, err := Build(Inputs{
 		Pool:           p,
@@ -101,9 +101,7 @@ func traceAggregator(t *testing.T, p *pool.Pool) (*read.Aggregator, *traceRecord
 	}
 	recorded := &traceRecorder{inner: bundle.reference.stage}
 	plan.ValidateRequest = recorded.observe
-	return read.New(p, mustCorroboration(t, rpc.CorroborationMajority, 2), read.WithPlans(map[string]adjudication.ReadPlan{
-		methods.MethodGetBalance: plan,
-	}), read.WithCollectTimeout(2*time.Second), read.WithReferenceStage(recorded)), recorded
+	return read.New(p, mustCorroboration(t, rpc.CorroborationMajority, 2), read.WithCollectTimeout(2*time.Second), read.WithReferenceStage(recorded)), recorded, plan
 }
 
 // The trace fixture for a latest moving-tag read: one invocation ID shared by
@@ -132,8 +130,9 @@ func TestLatestReferenceTraceSharesOneInvocation(t *testing.T) {
 		})
 	}
 	p := tracePool(t, nodes)
-	aggregate, trace := traceAggregator(t, p)
-	decision, err := aggregate.Aggregate(context.Background(), rpc.Request{Method: "eth_getBalance", Params: []any{"0x1", "latest"}}, testReceiveLimits())
+	aggregate, trace, plan := traceAggregator(t, p)
+	request := rpc.Request{Method: "eth_getBalance", Params: []any{"0x1", "latest"}}
+	decision, err := aggregate.ExecutePlan(context.Background(), request, plan, false, testReceiveLimits())
 	if err != nil {
 		t.Fatalf("Aggregate: %v", err)
 	}
@@ -159,11 +158,11 @@ func TestLatestReferenceTraceSharesOneInvocation(t *testing.T) {
 	}
 	seen := invocations[0]
 	// One frozen basis, captured before any request: every member occupies it.
-	if seen.Basis().Size() != 3 {
-		t.Fatalf("basis size = %d, want the three voting members", seen.Basis().Size())
+	if seen.Size() != 3 {
+		t.Fatalf("basis size = %d, want the three voting members", seen.Size())
 	}
-	if seen.Basis().Required() != 2 {
-		t.Fatalf("basis required = %d, want the snapshot floor", seen.Basis().Required())
+	if seen.Required() != 2 {
+		t.Fatalf("basis required = %d, want the snapshot floor", seen.Required())
 	}
 	// The establishment round is the only head read; the business round is
 	// the only balance read. A nested aggregate would multiply the rounds.
@@ -197,8 +196,9 @@ func TestSafeReferenceTracePreservesTagAndPins(t *testing.T) {
 		})
 		node.Return("eth_getBalance", "0x64")
 	}
-	aggregate, trace := traceAggregator(t, tracePool(t, nodes))
-	decision, err := aggregate.Aggregate(context.Background(), rpc.Request{Method: "eth_getBalance", Params: []any{"0x1", "safe"}}, testReceiveLimits())
+	aggregate, trace, plan := traceAggregator(t, tracePool(t, nodes))
+	request := rpc.Request{Method: "eth_getBalance", Params: []any{"0x1", "safe"}}
+	decision, err := aggregate.ExecutePlan(context.Background(), request, plan, false, testReceiveLimits())
 	if err != nil || decision.Reference == nil || decision.Reference.Hash != hash || decision.Reference.Tag != "safe" {
 		t.Fatalf("decision=%+v err=%v", decision, err)
 	}
@@ -221,8 +221,9 @@ func TestReferenceFailureKeepsBusinessFanOutAtZero(t *testing.T) {
 		node.Fail("eth_getBlockByNumber", -32000, "head unavailable")
 	}
 	p := tracePool(t, nodes)
-	aggregate, trace := traceAggregator(t, p)
-	decision, err := aggregate.Aggregate(context.Background(), rpc.Request{Method: "eth_getBalance", Params: []any{"0x1", "latest"}}, testReceiveLimits())
+	aggregate, trace, plan := traceAggregator(t, p)
+	request := rpc.Request{Method: "eth_getBalance", Params: []any{"0x1", "latest"}}
+	decision, err := aggregate.ExecutePlan(context.Background(), request, plan, false, testReceiveLimits())
 	if err == nil {
 		t.Fatal("expected the failed establishment to fail the read")
 	}

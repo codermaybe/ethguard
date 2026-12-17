@@ -28,7 +28,7 @@ func medianQuantityPolicy() adjudication.ReadEngine {
 // A median outcome attributes each failed source once across all projections.
 func TestMedianOutcomeSharesSourceJudgments(t *testing.T) {
 	rec := &captureRecorder{}
-	agg, _ := faultAggregator(t, medianQuantityPolicy(), false, func(i int, node *rpctest.Node) {
+	agg, _, plan := faultAggregator(t, medianQuantityPolicy(), false, func(i int, node *rpctest.Node) {
 		if i == 0 {
 			node.Return("m", "5")
 			return
@@ -36,7 +36,7 @@ func TestMedianOutcomeSharesSourceJudgments(t *testing.T) {
 		node.FailHTTP("m", 503)
 	}, WithRecorder(rec))
 
-	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
+	decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 	if err != nil || decision.Status != rpc.Selected {
 		t.Fatalf("median read = %+v, %v, want a selected decision", decision.Status, err)
 	}
@@ -86,7 +86,7 @@ func TestMedianOutcomeSharesSourceJudgments(t *testing.T) {
 // all projections, without evaluating candidate payloads.
 func TestCollectionTimeoutExitClassifiesFromItsOwnRecords(t *testing.T) {
 	rec := &captureRecorder{}
-	agg, _ := faultAggregator(t, quantityPlan().Engine, false, func(i int, node *rpctest.Node) {
+	agg, _, plan := faultAggregator(t, quantityPlan().Engine, false, func(i int, node *rpctest.Node) {
 		// The answer never lands before the fan-out deadline: the handler
 		// waits for the request's own context, which the collect timeout
 		// cancels.
@@ -96,7 +96,7 @@ func TestCollectionTimeoutExitClassifiesFromItsOwnRecords(t *testing.T) {
 		})
 	}, WithRecorder(rec), WithCollectTimeout(50*time.Millisecond))
 
-	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
+	decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err = %v, want the fan-out deadline", err)
 	}
@@ -137,7 +137,7 @@ func TestCollectionTimeoutExitClassifiesFromItsOwnRecords(t *testing.T) {
 }
 
 func TestVotingCollectionTimeoutKeepsRoundFaultAndSourceHealth(t *testing.T) {
-	agg, nodes := responseHealthAggregator(t, rawHealthPlan(), "voting", `"ok"`, `"ok"`, `"ok"`)
+	agg, nodes, plan := responseHealthAggregator(t, rawHealthPlan(), "voting", `"ok"`, `"ok"`, `"ok"`)
 	agg.collectTimeout = 40 * time.Millisecond
 	for _, node := range nodes {
 		node.Handle("m", func(call rpctest.Call) (any, error) {
@@ -145,7 +145,7 @@ func TestVotingCollectionTimeoutKeepsRoundFaultAndSourceHealth(t *testing.T) {
 			return nil, call.Context.Err()
 		})
 	}
-	decision, err := agg.Aggregate(t.Context(), rpc.Request{Method: "m"}, TestReceiveLimits())
+	decision, err := agg.ExecutePlan(t.Context(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 	if !errors.Is(err, context.DeadlineExceeded) || len(decision.CollectionFaults) != 1 || !errors.Is(decision.CollectionFaults[0], context.DeadlineExceeded) || len(decision.SourceFaults) != len(nodes) {
 		t.Fatalf("voting timeout = %+v, %v", decision, err)
 	}

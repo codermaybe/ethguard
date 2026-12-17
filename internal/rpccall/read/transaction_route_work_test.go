@@ -132,7 +132,7 @@ func minedTransactionVector(tb testing.TB) (json.RawMessage, string, string, str
 
 // transactionWorkFleet installs one plan over three scripted HTTP sources,
 // all answering the method with the same official body.
-func transactionWorkFleet(tb testing.TB, method string, plan adjudication.ReadPlan, body json.RawMessage) *Aggregator {
+func transactionWorkFleet(tb testing.TB, method string, plan adjudication.ReadPlan, body json.RawMessage) (*Aggregator, adjudication.ReadPlan) {
 	tb.Helper()
 	// Work counters target object processing, independently of reference IO.
 	plan.Reference, plan.Bind = adjudication.ReferenceSpec{}, nil
@@ -149,13 +149,13 @@ func transactionWorkFleet(tb testing.TB, method string, plan adjudication.ReadPl
 	if err != nil {
 		tb.Fatal(err)
 	}
-	return New(p, shared, WithPlans(map[string]adjudication.ReadPlan{method: plan}))
+	return New(p, shared), plan
 }
 
 // forwardedFleet installs one plan over one scripted source under the
 // Forwarded corroboration mode: one bounded single-source attempt, no
 // agreement claimed.
-func forwardedFleet(tb testing.TB, method string, plan adjudication.ReadPlan, body json.RawMessage) *Aggregator {
+func forwardedFleet(tb testing.TB, method string, plan adjudication.ReadPlan, body json.RawMessage) (*Aggregator, adjudication.ReadPlan) {
 	tb.Helper()
 	// Work counters target object processing, independently of reference IO.
 	plan.Reference, plan.Bind = adjudication.ReferenceSpec{}, nil
@@ -169,7 +169,7 @@ func forwardedFleet(tb testing.TB, method string, plan adjudication.ReadPlan, bo
 	if err != nil {
 		tb.Fatal(err)
 	}
-	return New(p, shared, WithPlans(map[string]adjudication.ReadPlan{method: plan}))
+	return New(p, shared), plan
 }
 
 // Explicit unanimity observes all members so per-source work counts are exact.
@@ -185,9 +185,9 @@ func TestTransactionRouteWorkCounts(t *testing.T) {
 			t.Run("canonical", func(t *testing.T) {
 				counts := &workCounters{}
 				plan := instrumentedPlan(t, method, counts)
-				agg := transactionWorkFleet(t, method, plan, raw)
+				agg, plan := transactionWorkFleet(t, method, plan, raw)
 				for round := 1; round <= 2; round++ {
-					decision, err := agg.Aggregate(context.Background(), request, TestReceiveLimits())
+					decision, err := agg.ExecutePlan(context.Background(), request, plan, false, receiveLimitsForTests())
 					if err != nil || decision.Status != rpc.Corroborated || len(decision.Support) != 3 {
 						t.Fatalf("round %d = %+v, %v", round, decision, err)
 					}

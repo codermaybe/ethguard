@@ -25,7 +25,7 @@ func TestControlledEvidenceRetainedAndDroppedKeepSameDecision(t *testing.T) {
 			ctx := sourcecapture.WithCapture(t.Context(), sourceCapture)
 			limits := declaredReadLimits()
 			limits.ResponseLimit = 1024
-			d, err := New(p, adjudication.Corroboration{Floor: 2}, WithDecodeGate(gate), WithPlans(map[string]adjudication.ReadPlan{plan.Method: plan})).AggregateStrict(ctx, rpc.Request{Method: plan.Method}, limits)
+			d, err := New(p, adjudication.Corroboration{Floor: 2}, WithDecodeGate(gate)).ExecutePlan(ctx, rpc.Request{Method: plan.Method}, plan, true, limits)
 			if err != nil || d.Status != rpc.Corroborated || string(d.Value) != `"0x1"` || d.Adjudication.Basis != 2 || len(d.Support) != 2 || len(gate.permits) != 0 {
 				t.Fatalf("optional evidence changed business: %+v err=%v", d, err)
 			}

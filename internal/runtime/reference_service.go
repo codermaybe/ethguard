@@ -8,7 +8,6 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/read"
-	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -83,8 +82,8 @@ func (s *ReferenceService) Establish(ctx context.Context, tag string, limits rea
 	default:
 		return rpc.ReferenceEvidence{}, fmt.Errorf("anchor: tag %q is not an anchorable moving tag: %w", tag, rpc.ErrInvalidRequest)
 	}
-	invocation := facadeInvocation(ctx, stage.memberRefs(), s.rule)
-	evidence, err := stage.establish(ctx, invocation, rpc.ReferenceRequest{Kind: kind}, adjudication.ReferencePurposeStandaloneAnchor)
+	basis := read.FreezeBasis(stage.pool.VotingMembers(), s.rule)
+	evidence, err := stage.establish(ctx, basis, rpc.ReferenceRequest{Kind: kind}, adjudication.ReferencePurposeStandaloneAnchor)
 	return referenceServiceResult(evidence, err)
 }
 
@@ -99,18 +98,4 @@ func referenceServiceResult(evidence *rpc.ReferenceEvidence, err error) (rpc.Ref
 		return rpc.ReferenceEvidence{}, fmt.Errorf("anchor: establishment completed without evidence: %w", rpc.ErrReferenceRequired)
 	}
 	return *evidence, nil
-}
-
-// facadeInvocation freezes one facade establishment's basis: the pool's
-// current voting members and the service's adjudication snapshot. Freshness
-// is per call, so the invocation is created and completed within one
-// establish round. When the operation's context carries a material
-// capture, the round's raw responses record into it — the establishment
-// is this call's material like any other source round.
-func facadeInvocation(ctx context.Context, refs []rpc.SourceRef, snap adjudication.Corroboration) adjudication.Invocation {
-	opts := []adjudication.InvocationOption(nil)
-	if sourceCapture := sourcecapture.FromContext(ctx); sourceCapture != nil {
-		opts = []adjudication.InvocationOption{adjudication.WithInvocationCapture(sourceCapture)}
-	}
-	return adjudication.NewInvocation(adjudication.NewInvocationID(), adjudication.FreezeBasis(refs, snap), opts...)
 }

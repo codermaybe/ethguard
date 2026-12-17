@@ -44,9 +44,9 @@ func TestAggregateWithLimitsPreservesGenericGuarantees(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			a := New(p, adjudication.Corroboration{Mode: tc.mode, Floor: 1}, WithPlans(map[string]adjudication.ReadPlan{tc.method: plan}))
+			a := New(p, adjudication.Corroboration{Mode: tc.mode, Floor: 1})
 			req := rpc.Request{Method: tc.method, Params: tc.params}
-			bounded, boundedErr := a.Aggregate(t.Context(), req, declaredReadLimits())
+			bounded, boundedErr := a.ExecutePlan(t.Context(), req, plan, false, declaredReadLimits())
 			business := 0
 			for _, c := range node.Calls() {
 				if c.Method == tc.method {
@@ -59,7 +59,7 @@ func TestAggregateWithLimitsPreservesGenericGuarantees(t *testing.T) {
 			if boundedErr != nil || bounded.Status != tc.status {
 				t.Fatalf("generic guarantee changed: bounded=%+v/%v want status=%v", bounded, boundedErr, tc.status)
 			}
-			strict, strictErr := a.AggregateStrict(t.Context(), req, declaredReadLimits())
+			strict, strictErr := a.ExecutePlan(t.Context(), req, plan, true, declaredReadLimits())
 			if !errors.Is(strictErr, tc.strictError) || strict.Status != tc.status {
 				t.Fatalf("strict comparison lost its distinct gate: %+v/%v want %v", strict, strictErr, tc.strictError)
 			}
@@ -120,7 +120,7 @@ func TestAggregateWithLimitsRejectsBeforeFreezeAndNetwork(t *testing.T) {
 				p = fixedPoolWith(t, 1, []pool.PoolOption{pool.WithDialer(dialer)}, pool.Member{Name: "unsupported", URL: "http://unsupported.test"})
 				want = transport.ErrBoundedReadUnsupported
 			}
-			d, err := New(p, adjudication.Corroboration{Floor: 1}, WithPlans(map[string]adjudication.ReadPlan{plan.Method: plan})).Aggregate(ctx, rpc.Request{Method: plan.Method, Params: params}, limits)
+			d, err := New(p, adjudication.Corroboration{Floor: 1}).ExecutePlan(ctx, rpc.Request{Method: plan.Method, Params: params}, plan, false, limits)
 			if !errors.Is(err, want) || d.Status != rpc.Unknown || d.Prepared != nil || d.Reference != nil || param.calls != 0 || dialer.dials.Load() != 0 || len(peer.businessCaps) != 0 {
 				t.Fatalf("preflight performed work: %+v/%v marshal=%d dials=%d", d, err, param.calls, dialer.dials.Load())
 			}
@@ -143,7 +143,7 @@ func TestAggregateWithLimitsD1FreezeNetworkAndRecorder(t *testing.T) {
 		return "0x0102", nil
 	})
 	events := 0
-	a, p := processingRead(t, node, methods.MethodGetCode, gate, WithRecorder(processingRecorder(func(event observe.DecisionEvent) {
+	a, p, plan := processingRead(t, node, methods.MethodGetCode, gate, WithRecorder(processingRecorder(func(event observe.DecisionEvent) {
 		events++
 		select {
 		case gate.permits <- struct{}{}:
@@ -156,7 +156,7 @@ func TestAggregateWithLimitsD1FreezeNetworkAndRecorder(t *testing.T) {
 		}
 	})))
 	param := &genericBoundedParam{t: t, gate: gate, value: "0x" + strings.Repeat("1", 40)}
-	d, err := a.Aggregate(ctx, rpc.Request{Method: methods.MethodGetCode, Params: []any{param, "pending"}}, declaredReadLimits())
+	d, err := a.ExecutePlan(ctx, rpc.Request{Method: methods.MethodGetCode, Params: []any{param, "pending"}}, plan, false, declaredReadLimits())
 	if err != nil || d.Status != rpc.Selected || string(d.Value) != `"0x0102"` || param.calls != 1 || events != 1 || len(gate.permits) != 0 || p.VotingMembers()[0].Health().Successes != 1 {
 		t.Fatalf("generic D1 execution: %+v/%v marshals=%d events=%d held=%d", d, err, param.calls, events, len(gate.permits))
 	}
@@ -165,10 +165,10 @@ func TestAggregateWithLimitsD1FreezeNetworkAndRecorder(t *testing.T) {
 func TestAggregateWithLimitsPassesActualReceiveCeilings(t *testing.T) {
 	p, peer, _ := receiveLimitsPool(t, 2)
 	plan := receiveQuantityPlan(t)
-	a := New(p, adjudication.Corroboration{Floor: 2}, WithPlans(map[string]adjudication.ReadPlan{plan.Method: plan}))
+	a := New(p, adjudication.Corroboration{Floor: 2})
 	limits := declaredReadLimits()
 	limits.ResponseLimit, limits.IdentityResponseLimit = 777, 333
-	d, err := a.Aggregate(t.Context(), rpc.Request{Method: plan.Method}, limits)
+	d, err := a.ExecutePlan(t.Context(), rpc.Request{Method: plan.Method}, plan, false, limits)
 	if err != nil || d.Status != rpc.Corroborated || peer.legacyCalls.Load() != 0 || peer.legacyProbes.Load() != 0 || !reflect.DeepEqual(peer.businessCaps, []int64{777, 777}) || !reflect.DeepEqual(peer.identityCaps, []int64{333, 333}) {
 		t.Fatalf("generic bypassed real ceilings: %+v/%v business=%v identity=%v", d, err, peer.businessCaps, peer.identityCaps)
 	}

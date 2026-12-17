@@ -48,8 +48,8 @@ func TestPreparedPendingRouteStaysFrozenAfterPrepare(t *testing.T) {
 		mutated.Do(func() { pendingObject["blockNumber"] = "latest" })
 		return adjudication.NewCanonicalResult(raw.Raw(), nil)
 	}, "probe")
-	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}))
-	decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", pendingObject}}, TestReceiveLimits())
+	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage))
+	decision, aggErr := agg.ExecutePlan(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", pendingObject}}, plan, false, receiveLimitsForTests())
 	if aggErr != nil {
 		t.Fatalf("pending observation failed: %v", aggErr)
 	}
@@ -73,12 +73,9 @@ func TestPreparedPendingRouteStaysFrozenAfterPrepare(t *testing.T) {
 	}
 }
 
-// TestPreparedRecordCarriesTheRealMethod pins the method fact: the wire, the
-// recorded prepared request, and the block pin come from the prepared
-// request's own method — the lookup key the invocation ran under — never
-// from the plan value's Method field, which a directly installed plan may
-// leave stale.
-func TestPreparedRecordCarriesTheRealMethod(t *testing.T) {
+// TestExecutePlanRejectsMismatchedMethodBeforeRequests pins the method fact:
+// an execution plan cannot be reused for a different request method.
+func TestExecutePlanRejectsMismatchedMethodBeforeRequests(t *testing.T) {
 	nodes, p := probeNodes(t, "0x64", 2)
 	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: "0xabc", Height: 16, Status: rpc.Corroborated}}
 	plan, err := methods.CompilePlan(probeSpec())
@@ -86,22 +83,17 @@ func TestPreparedRecordCarriesTheRealMethod(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan.Method = "eth_planFieldStale"
-	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}))
-	decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}}, TestReceiveLimits())
-	if aggErr != nil || decision.Status != rpc.Corroborated {
-		t.Fatalf("planned read failed: %v, %v", decision.Status, aggErr)
+	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage))
+	decision, aggErr := agg.ExecutePlan(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "latest"}}, plan, false, receiveLimitsForTests())
+	if !errors.Is(aggErr, rpc.ErrInvalidReadPlan) || decision.Status != rpc.Unknown {
+		t.Fatalf("mismatched plan = %+v, %v; want local invalid-plan failure", decision, aggErr)
 	}
-	if decision.Prepared == nil || decision.Prepared.Method != probeMethod {
-		t.Fatalf("prepared record method = %+v, want %q from the prepared request", decision.Prepared, probeMethod)
-	}
-	if decision.BlockRef != "0xabc" {
-		t.Fatalf("rewrite pin = %q, want the established hash", decision.BlockRef)
+	if len(stage.rounds) != 0 {
+		t.Fatalf("mismatched plan established a reference: %+v", stage.rounds)
 	}
 	for _, node := range nodes {
-		for _, call := range node.Calls() {
-			if call.Method == plan.Method {
-				t.Fatalf("a node was asked %q: the plan field leaked into the wire", call.Method)
-			}
+		if len(node.Calls()) != 0 {
+			t.Fatalf("mismatched plan contacted a provider: %+v", node.Calls())
 		}
 	}
 }
@@ -127,7 +119,8 @@ func TestWireParamsKeepNilAndEmptyDistinct(t *testing.T) {
 			p := fixedPoolWith(t, 1, []pool.PoolOption{pool.WithDialer(nativehttp.NewDialer())},
 				pool.Member{Name: "solo", URL: node.URL()})
 			agg := New(p, mustMajorityRule(t))
-			decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: "eth_unregistered", Params: tc.params}, TestReceiveLimits())
+			request := rpc.Request{Method: "eth_unregistered", Params: tc.params}
+			decision, aggErr := agg.ExecutePlan(context.Background(), request, adjudication.ReadPlan{Method: request.Method, Workload: adjudication.WorkloadSmall, Engine: adjudication.ForwardEngine()}, false, receiveLimitsForTests())
 			if aggErr != nil {
 				t.Fatalf("forward read failed: %v", aggErr)
 			}
@@ -174,8 +167,8 @@ func TestAdmissionAndProcessorShareTheFrozenSemantics(t *testing.T) {
 			mu.Unlock()
 		}}
 
-		agg := transactionWorkFleet(t, methods.MethodGetTransactionByHash, plan, raw)
-		decision, aggErr := agg.Aggregate(context.Background(), request, TestReceiveLimits())
+		agg, plan := transactionWorkFleet(t, methods.MethodGetTransactionByHash, plan, raw)
+		decision, aggErr := agg.ExecutePlan(context.Background(), request, plan, false, receiveLimitsForTests())
 		if aggErr != nil || decision.Status != rpc.Corroborated {
 			t.Fatalf("route (canonical) failed: %v, %v", decision.Status, aggErr)
 		}
@@ -217,8 +210,8 @@ func TestFreezeFailurePrecedesReferenceAndFanOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}))
-	decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{failingMarshaler{}, "latest"}}, TestReceiveLimits())
+	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage))
+	decision, aggErr := agg.ExecutePlan(context.Background(), rpc.Request{Method: probeMethod, Params: []any{failingMarshaler{}, "latest"}}, plan, false, receiveLimitsForTests())
 	if !errors.Is(aggErr, rpc.ErrInvalidRequest) || decision.Status != rpc.Unknown {
 		t.Fatalf("freeze failure did not fail the read: %+v %v", decision, aggErr)
 	}
@@ -245,8 +238,8 @@ func TestUnencodableElementKeepsZeroFanOut(t *testing.T) {
 	plan.Engine = adjudication.NewCanonicalEngine(func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 		return adjudication.NewCanonicalResult(raw.Raw(), nil)
 	}, "probe")
-	agg := New(p, mustMajorityRule(t), WithPlans(map[string]adjudication.ReadPlan{probeMethod: plan}))
-	decision, aggErr := agg.Aggregate(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", json.RawMessage(`{"blockNumber":`)}}, TestReceiveLimits())
+	agg := New(p, mustMajorityRule(t))
+	decision, aggErr := agg.ExecutePlan(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", json.RawMessage(`{"blockNumber":`)}}, plan, false, receiveLimitsForTests())
 	if !errors.Is(aggErr, rpc.ErrInvalidRequest) || decision.Status != rpc.Unknown {
 		t.Fatalf("unencodable element did not fail the read: %+v %v", decision, aggErr)
 	}
@@ -273,6 +266,7 @@ func (e *processSpyEngine) Process(ctx context.Context, req rpc.Request, obs rpc
 // business fact and leaves nothing to consume.
 func TestMaterialFollowsTheInstalledCapture(t *testing.T) {
 	request := rpc.Request{Method: "eth_unregistered", Params: []any{"0x1"}}
+	plan := adjudication.ReadPlan{Method: request.Method, Workload: adjudication.WorkloadSmall, Engine: adjudication.ForwardEngine()}
 	run := func(ctx context.Context) (*rpc.SourceEvidence, rpc.Decision, error) {
 		node := rpctest.NewNode(1)
 		t.Cleanup(node.Close)
@@ -280,7 +274,7 @@ func TestMaterialFollowsTheInstalledCapture(t *testing.T) {
 		p := fixedPoolWith(t, 1, []pool.PoolOption{pool.WithDialer(nativehttp.NewDialer())},
 			pool.Member{Name: "solo", URL: node.URL()})
 		agg := New(p, mustMajorityRule(t))
-		decision, err := agg.Aggregate(ctx, request, TestReceiveLimits())
+		decision, err := agg.ExecutePlan(ctx, request, plan, false, receiveLimitsForTests())
 		return nil, decision, err
 	}
 	installed := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})

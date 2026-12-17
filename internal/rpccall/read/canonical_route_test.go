@@ -62,7 +62,7 @@ func echoProcessor(hooks *processingHooks) adjudication.CanonicalProcessor {
 
 // canonicalAggregator installs the processing plan over a scripted fleet; the
 // bodies apply to all members.
-func canonicalAggregator(t *testing.T, plan adjudication.ReadPlan, bodies ...string) (*Aggregator, []*rpctest.Node) {
+func canonicalAggregator(t *testing.T, plan adjudication.ReadPlan, bodies ...string) (*Aggregator, []*rpctest.Node, adjudication.ReadPlan) {
 	t.Helper()
 	var members []pool.Member
 	var nodes []*rpctest.Node
@@ -84,12 +84,11 @@ func canonicalAggregator(t *testing.T, plan adjudication.ReadPlan, bodies ...str
 		}
 	}
 	p := collectedResponsePool(t, 0, "m", members, absent)
-	opts := []Option{WithPlans(map[string]adjudication.ReadPlan{"m": plan})}
 	shared, err := adjudication.NewCorroboration(rpc.CorroborationMajority, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(p, shared, opts...), nodes
+	return New(p, shared), nodes, plan
 }
 
 // TestCanonicalRouteProcessesOncePerSource drives the full pipeline: the
@@ -98,10 +97,10 @@ func canonicalAggregator(t *testing.T, plan adjudication.ReadPlan, bodies ...str
 // the faulting source alone.
 func TestCanonicalRouteProcessesOncePerSource(t *testing.T) {
 	hooks := &processingHooks{}
-	agg, _ := canonicalAggregator(t, processingPlan(hooks, echoProcessor(hooks)), "", `"same"`, `"same"`)
+	agg, _, plan := canonicalAggregator(t, processingPlan(hooks, echoProcessor(hooks)), "", `"same"`, `"same"`)
 	// Wait for the 503 to finish so the round can attribute the observed fault.
 	agg.corrob = mustCorroboration(t, rpc.CorroborationUnanimity, 2)
-	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
+	decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 	if err != nil || decision.Status != rpc.Corroborated {
 		t.Fatalf("canonical round = %+v, %v", decision, err)
 	}
@@ -138,13 +137,13 @@ func TestCanonicalRouteRetainsConfiguredQuorum(t *testing.T) {
 			hooks := &processingHooks{}
 			plan := processingPlan(hooks, echoProcessor(hooks))
 
-			fixture, _ := canonicalAggregator(t, plan, tc.bodies...)
+			fixture, _, plan := canonicalAggregator(t, plan, tc.bodies...)
 			shared, err := adjudication.NewCorroboration(rpc.CorroborationMajority, 3)
 			if err != nil {
 				t.Fatal(err)
 			}
-			agg := New(fixture.pool, shared, WithPlans(map[string]adjudication.ReadPlan{"m": plan}))
-			decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
+			agg := New(fixture.pool, shared)
+			decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 			if !errors.Is(err, tc.err) || decision.Status != tc.status || decision.Adjudication.Required != 3 || decision.Adjudication.Basis != 3 {
 				t.Fatalf("constructor quorum was not retained: %+v, %v", decision, err)
 			}
@@ -168,8 +167,8 @@ func TestCanonicalRouteRetainsConfiguredQuorum(t *testing.T) {
 func TestCanonicalRouteZeroProcessingOnDegradedExits(t *testing.T) {
 	t.Run("jsonsafe-malformed", func(t *testing.T) {
 		hooks := &processingHooks{}
-		agg, _ := canonicalAggregator(t, processingPlan(hooks, echoProcessor(hooks)), `{"duplicate":1,"duplicate":2}`)
-		_, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
+		agg, _, plan := canonicalAggregator(t, processingPlan(hooks, echoProcessor(hooks)), `{"duplicate":1,"duplicate":2}`)
+		_, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 		if !errors.Is(err, rpc.ErrMalformedResponse) {
 			t.Fatalf("duplicate-key round = %v", err)
 		}
@@ -180,8 +179,8 @@ func TestCanonicalRouteZeroProcessingOnDegradedExits(t *testing.T) {
 	})
 	t.Run("transport-fault-only", func(t *testing.T) {
 		hooks := &processingHooks{}
-		agg, _ := canonicalAggregator(t, processingPlan(hooks, echoProcessor(hooks)), "", "")
-		_, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
+		agg, _, plan := canonicalAggregator(t, processingPlan(hooks, echoProcessor(hooks)), "", "")
+		_, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 		if err == nil {
 			t.Fatal("all-transport-fault round succeeded")
 		}
@@ -201,9 +200,9 @@ func TestCanonicalRouteZeroProcessingOnDegradedExits(t *testing.T) {
 			}
 			return adjudication.NewCanonicalResult(raw.Raw(), nil)
 		}
-		agg, _ := canonicalAggregator(t, processingPlan(hooks, rejecting), `"good"`, `"bad"`, `"good"`)
+		agg, _, plan := canonicalAggregator(t, processingPlan(hooks, rejecting), `"good"`, `"bad"`, `"good"`)
 		agg.corrob = mustCorroboration(t, rpc.CorroborationUnanimity, 2)
-		decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
+		decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 		if err != nil || decision.Status != rpc.Corroborated || len(decision.Support) != 2 {
 			t.Fatalf("partial failure round = %+v, %v", decision, err)
 		}
@@ -234,8 +233,8 @@ func TestCanonicalRouteArrivalOrderDoesNotChangeValue(t *testing.T) {
 				bodies[i] = `"alpha"`
 			}
 		}
-		agg, _ := canonicalAggregator(t, processingPlan(hooks, echoProcessor(hooks)), bodies...)
-		decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
+		agg, _, plan := canonicalAggregator(t, processingPlan(hooks, echoProcessor(hooks)), bodies...)
+		decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 		if err != nil || decision.Status != rpc.Corroborated || len(decision.Support) != 2 {
 			t.Fatalf("majority round = %+v, %v", decision, err)
 		}
@@ -262,8 +261,8 @@ func TestCanonicalRouteInternalContractFaultTerminatesRound(t *testing.T) {
 		}
 		return adjudication.NewCanonicalResult(raw.Raw(), nil)
 	}
-	agg, _ := canonicalAggregator(t, processingPlan(hooks, internalProcessor), `"internal"`, `"same"`, "")
-	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
+	agg, _, plan := canonicalAggregator(t, processingPlan(hooks, internalProcessor), `"internal"`, `"same"`, "")
+	decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 	if !errors.Is(err, rpc.ErrInvalidCanonicalResult) {
 		t.Fatalf("internal fault surfaced as %v", err)
 	}
@@ -310,8 +309,8 @@ func TestCanonicalRouteRetainsProcessingProvenance(t *testing.T) {
 		hooks.mu.Unlock()
 		return adjudication.NewCanonicalResult(json.RawMessage(`"same"`), json.RawMessage(`"evidence"`))
 	}
-	agg, _ := canonicalAggregator(t, processingPlan(hooks, process), `"same"`, `"same"`)
-	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
+	agg, _, plan := canonicalAggregator(t, processingPlan(hooks, process), `"same"`, `"same"`)
+	decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 	if err != nil || decision.Status != rpc.Corroborated || string(decision.Provenance) != `"evidence"` {
 		t.Fatalf("processor provenance: %+v, %v", decision, err)
 	}
@@ -325,10 +324,10 @@ func TestCanonicalRouteRetainsProcessingProvenance(t *testing.T) {
 // context fails the round without processing raw material again.
 func TestCanonicalRouteCanceledRound(t *testing.T) {
 	hooks := &processingHooks{}
-	agg, _ := canonicalAggregator(t, processingPlan(hooks, echoProcessor(hooks)), `"same"`)
+	agg, _, plan := canonicalAggregator(t, processingPlan(hooks, echoProcessor(hooks)), `"same"`)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := agg.Aggregate(ctx, rpc.Request{Method: "m"}, TestReceiveLimits())
+	_, err := agg.ExecutePlan(ctx, rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 	if err == nil {
 		t.Fatal("canceled round succeeded")
 	}
@@ -344,10 +343,10 @@ func TestCanonicalRouteCanceledRound(t *testing.T) {
 // no result survives an invocation to answer the next one.
 func TestCanonicalRouteProcessesPerInvocation(t *testing.T) {
 	hooks := &processingHooks{}
-	agg, _ := canonicalAggregator(t, processingPlan(hooks, echoProcessor(hooks)), `"same"`, `"same"`, `"same"`)
+	agg, _, plan := canonicalAggregator(t, processingPlan(hooks, echoProcessor(hooks)), `"same"`, `"same"`, `"same"`)
 	agg.corrob = mustCorroboration(t, rpc.CorroborationUnanimity, 2)
 	for i := 1; i <= 2; i++ {
-		decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
+		decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 		if err != nil || decision.Status != rpc.Corroborated {
 			t.Fatalf("round %d = %+v, %v", i, decision, err)
 		}
@@ -380,13 +379,13 @@ func TestCanonicalRouteGatedMemberStaysAbsentWithGateFault(t *testing.T) {
 		}
 		return adjudication.NewCanonicalResult(raw.Raw(), nil)
 	}
-	agg, nodes := canonicalAggregator(t, processingPlan(hooks, rejecting), `"same"`, `"same"`, `"bad"`)
+	agg, nodes, plan := canonicalAggregator(t, processingPlan(hooks, rejecting), `"same"`, `"same"`, `"bad"`)
 	// Observe every rejection while seeding the gate; then test majority cutoff.
 	agg.corrob = mustCorroboration(t, rpc.CorroborationUnanimity, 2)
 	members := agg.pool.VotingMembers()
 	gated := members[2]
 	for attempt := uint64(1); attempt <= 3; attempt++ {
-		decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
+		decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 		if err != nil || decision.Status != rpc.Corroborated || len(decision.Support) != 2 {
 			t.Fatalf("attempt %d: decision=%+v err=%v", attempt, decision, err)
 		}
@@ -400,7 +399,7 @@ func TestCanonicalRouteGatedMemberStaysAbsentWithGateFault(t *testing.T) {
 	}
 	agg.corrob = mustCorroboration(t, rpc.CorroborationMajority, 2)
 	for range 2 {
-		decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
+		decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 		if err != nil || len(decision.Participants) != 3 || len(decision.Support) != 2 || len(decision.SourceFaults) != 0 || len(decision.Sources) != 3 || decision.Sources[2].Attempted || !errors.Is(decision.Sources[2].Exchange.Cause, rpc.ErrDecisionComplete) {
 			t.Fatalf("gated fixed basis: decision=%+v err=%v", decision, err)
 		}
@@ -436,8 +435,8 @@ func TestCanonicalProcessorResultBesideErrorAbortsInternally(t *testing.T) {
 		}
 		return result, nil
 	}
-	agg, _ := canonicalAggregator(t, processingPlan(hooks, mixed), `"broken"`, `"same"`, `"same"`)
-	decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
+	agg, _, plan := canonicalAggregator(t, processingPlan(hooks, mixed), `"broken"`, `"same"`, `"same"`)
+	decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 	if !errors.Is(err, rpc.ErrInvalidCanonicalResult) {
 		t.Fatalf("result beside error must abort with the internal sentinel; status=%v err=%v support=%d", decision.Status, err, len(decision.Support))
 	}
@@ -481,8 +480,8 @@ func TestCanonicalProcessorPairingOutcomes(t *testing.T) {
 	}
 	run := func(process adjudication.CanonicalProcessor) (rpc.Decision, *Aggregator, error) {
 		hooks := &processingHooks{}
-		agg, _ := canonicalAggregator(t, processingPlan(hooks, process), `"odd"`, `"same"`, `"same"`)
-		decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
+		agg, _, plan := canonicalAggregator(t, processingPlan(hooks, process), `"odd"`, `"same"`, `"same"`)
+		decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 		return decision, agg, err
 	}
 	t.Run("sentinel-beside-result", func(t *testing.T) {
@@ -543,9 +542,9 @@ func TestCanonicalProcessorPairingOutcomes(t *testing.T) {
 	})
 	t.Run("nil-error-with-result", func(t *testing.T) {
 		hooks := &processingHooks{}
-		agg, _ := canonicalAggregator(t, processingPlan(hooks, echoProcessor(hooks)), `"same"`, `"same"`, `"same"`)
+		agg, _, plan := canonicalAggregator(t, processingPlan(hooks, echoProcessor(hooks)), `"same"`, `"same"`, `"same"`)
 		agg.corrob = mustCorroboration(t, rpc.CorroborationUnanimity, 2)
-		decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
+		decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 		if err != nil || decision.Status != rpc.Corroborated || len(decision.Support) != 3 {
 			t.Fatalf("well-formed round = %+v, %v", decision, err)
 		}
@@ -559,8 +558,8 @@ func TestCanonicalExecutionRejectsMissingContractsBeforeRequests(t *testing.T) {
 			hooks := &processingHooks{}
 			plan := processingPlan(hooks, echoProcessor(hooks))
 			plan.Engine = nil
-			agg, nodes := canonicalAggregator(t, plan, `"same"`, `"same"`)
-			decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
+			agg, nodes, plan := canonicalAggregator(t, plan, `"same"`, `"same"`)
+			decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 			if !errors.Is(err, rpc.ErrInvalidReadPlan) || decision.Status != rpc.Unknown {
 				t.Fatalf("invalid contract = %+v, %v", decision, err)
 			}

@@ -69,15 +69,15 @@ func BenchmarkTransactionRouteAggregate(b *testing.B) {
 					counts := &workCounters{}
 					plan := instrumentedPlan(b, method, counts)
 
-					agg := New(p, shared, WithPlans(map[string]adjudication.ReadPlan{method: plan}))
-					warm, warmErr := agg.Aggregate(context.Background(), request, TestReceiveLimits())
+					agg := New(p, shared)
+					warm, warmErr := agg.ExecutePlan(context.Background(), request, plan, false, receiveLimitsForTests())
 					if warmErr != nil || warm.Status != wantStatus || len(warm.Support) != sources {
 						b.Fatalf("warm-up = %v, %v (sources %d)", warm.Status, warmErr, sources)
 					}
 					b.ReportAllocs()
 					b.ResetTimer()
 					for range b.N {
-						decision, aggErr := agg.Aggregate(context.Background(), request, TestReceiveLimits())
+						decision, aggErr := agg.ExecutePlan(context.Background(), request, plan, false, receiveLimitsForTests())
 						if aggErr != nil || decision.Status != wantStatus || len(decision.Support) != sources {
 							b.Fatalf("aggregate = %v, %v", decision.Status, aggErr)
 						}

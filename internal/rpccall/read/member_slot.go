@@ -154,7 +154,7 @@ func (a *Aggregator) admitSlot(state *invocationState, i int) {
 		errText = evidenceError(state.ctx, state.slots[i].Response.Err())
 	}
 	response := state.slots[i].Response
-	bodyEligible := response.Exchange.Cause == nil && (response.Answer.Kind == rpc.AnswerResult && len(response.Answer.Result) > 0 || state.engine.AcceptsProtocolError() && response.Answer.Kind == rpc.AnswerProtocolError)
+	bodyEligible := response.Exchange.Cause == nil && (response.Answer.Kind == rpc.AnswerResult && len(response.Answer.Result) > 0 || state.plan.Engine.AcceptsProtocolError() && response.Answer.Kind == rpc.AnswerProtocolError)
 	state.recordEvidence("response", state.preparedMethod, state.slots[i].Src.Ref(), response.Answer.Result, errText)
 	if !bodyEligible || a.decodeGate == nil || state.plan == nil || state.plan.Workload != adjudication.WorkloadHeavy {
 		a.admitSlotProcessing(state, i, nil)
@@ -164,7 +164,7 @@ func (a *Aggregator) admitSlot(state *invocationState, i int) {
 	if gateErr := permit.acquire(state.ctx); gateErr != nil {
 		slot := &state.slots[i]
 		method := slot.Response.Answer.Interpretation
-		eligible := slot.Response.Answer.Kind == rpc.AnswerResult || state.engine.AcceptsProtocolError() && slot.Response.Answer.Kind == rpc.AnswerProtocolError
+		eligible := slot.Response.Answer.Kind == rpc.AnswerResult || state.plan.Engine.AcceptsProtocolError() && slot.Response.Answer.Kind == rpc.AnswerProtocolError
 		if eligible && slot.Response.Exchange.Cause == nil && method.State == rpc.InterpretationUnassessed && method.Cause == nil {
 			state.recordAdmissionFault(i, pool.ProcessingWaitCanceled(gateErr))
 		}
@@ -190,19 +190,19 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, permit *
 	// A valid revert has a protocol cause and saved execution facts, so the
 	// resolver's explicit candidate policy controls whether facts are retained.
 	defer func() {
-		if adjudication.SourceCause(slot.sourceFacts(), state.engine.AcceptsProtocolError()) != nil {
+		if adjudication.SourceCause(slot.sourceFacts(), state.plan.Engine.AcceptsProtocolError()) != nil {
 			slot.processed = nil
 			slot.extensions = adjudication.ExtensionSample{}
 		}
 		slot.compactResponse()
 	}()
-	if slot.Response.CandidateErr(state.engine.AcceptsProtocolError()) != nil {
+	if slot.Response.CandidateErr(state.plan.Engine.AcceptsProtocolError()) != nil {
 		return
 	}
 	var candidate []byte
 	if slot.Response.Answer.Kind == rpc.AnswerResult {
 		candidate = slot.Response.Answer.Result
-	} else if state.engine.AcceptsProtocolError() {
+	} else if state.plan.Engine.AcceptsProtocolError() {
 		candidate, _ = slot.Response.Candidate(true)
 	}
 	value, err := jsonsafe.Parse(candidate)
@@ -210,7 +210,7 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, permit *
 		slot.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationRejected, Cause: fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)}
 		return
 	}
-	processed := state.engine.Process(state.ctx, state.admissionRequest, ObservationFromEmission(slot.Emission), value, a.sameSourceCaller(state, i, permit))
+	processed := state.plan.Engine.Process(state.ctx, state.admissionRequest, ObservationFromEmission(slot.Emission), value, a.sameSourceCaller(state, i, permit))
 	if processed.Value == nil {
 		slot.Response.Answer.Interpretation = processed.Source.Answer.Interpretation
 		if processed.Source.Answer.Interpretation.State == rpc.InterpretationInternalFailure {
@@ -245,7 +245,7 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, permit *
 		slot.extensions = extensions
 	}
 
-	if interner, ok := state.engine.(adjudication.SlotInterner); ok && !state.forwarded() && !state.pendingLocal {
+	if interner, ok := state.plan.Engine.(adjudication.SlotInterner); ok && !state.forwarded() && !state.pendingLocal {
 		interned, err := interner.Intern(&state.candidates, slot.sourceFacts(), slot.processed)
 		if err != nil {
 			state.internalFault = errors.Join(state.internalFault, err)
@@ -271,10 +271,11 @@ func (state *invocationState) freezeUnobserved() {
 // canStop inspects saved candidates only. eth_call also waits when its saved
 // evaluation withholds the data dimension.
 func (state *invocationState) canStop() bool {
-	if state.internalFault != nil || state.snap.Mode == rpc.CorroborationUnanimity || state.forwarded() || state.pendingLocal || state.ctx.Err() != nil {
+	if state.internalFault != nil || state.basis.Corroboration.Mode == rpc.CorroborationUnanimity || state.forwarded() || state.pendingLocal || state.ctx.Err() != nil {
 		return false
 	}
-	decision, err := state.engine.Evaluate(&state.snap, state.slotObservations())
+	rule := state.basis.Corroboration
+	decision, err := state.plan.Engine.Evaluate(&rule, state.slotObservations())
 	if err != nil || decision.Status != rpc.Corroborated {
 		return false
 	}

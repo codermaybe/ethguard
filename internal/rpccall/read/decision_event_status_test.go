@@ -31,10 +31,11 @@ func TestDecisionEventStatusMatchesSuccessClass(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := &captureRecorder{}
-			a, _ := scriptedAggregate(t, tc.nodes, rec, tc.forwarded, quantityPlan(), func(i int, n *rpctest.Node) {
+			plan := quantityPlan()
+			a, _ := scriptedAggregate(t, tc.nodes, rec, tc.forwarded, plan, func(i int, n *rpctest.Node) {
 				n.Return("m", "0x1")
 			})
-			decision, err := a.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
+			decision, err := a.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -74,7 +75,7 @@ func assertFailedEvent(t *testing.T, want error, wantCalls bool, plan adjudicati
 	t.Helper()
 	rec := &captureRecorder{}
 	a, nodes := scriptedAggregate(t, 2, rec, false, plan, script)
-	decision, err := a.Aggregate(context.Background(), rpc.Request{Method: "m"}, TestReceiveLimits())
+	decision, err := a.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 	if !errors.Is(err, want) {
 		t.Fatalf("got %v, want %v", err, want)
 	}
@@ -149,7 +150,7 @@ func scriptedAggregate(t *testing.T, count int, rec observe.Recorder, forwarded 
 		}
 		corrob = shared
 	}
-	return New(p, corrob, append([]Option{WithPlans(map[string]adjudication.ReadPlan{"m": plan})}, opts...)...), nodes
+	return New(p, corrob, opts...), nodes
 }
 
 func oneEvent(t *testing.T, rec *captureRecorder) observe.DecisionEvent {

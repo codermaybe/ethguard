@@ -90,7 +90,7 @@ func callSafetyAggregate(t *testing.T, handlers [3]rpctest.Handler) (rpc.Decisio
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := New(p, shared, WithPlans(map[string]adjudication.ReadPlan{methods.MethodCall: plan})).Aggregate(ctx, rpc.Request{Method: methods.MethodCall, Params: []any{map[string]any{}, "0x10"}}, TestReceiveLimits())
+	d, err := New(p, shared).ExecutePlan(ctx, rpc.Request{Method: methods.MethodCall, Params: []any{map[string]any{}, "0x10"}}, plan, false, receiveLimitsForTests())
 	if ctx.Err() != nil {
 		t.Fatalf("call safety fixture reached deadline: %v", ctx.Err())
 	}

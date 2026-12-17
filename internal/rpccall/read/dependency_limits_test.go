@@ -24,7 +24,7 @@ type limitsReferenceStage struct {
 	received []ReceiveLimits
 }
 
-func (s *limitsReferenceStage) Establish(ctx context.Context, in adjudication.Invocation, req rpc.ReferenceRequest, limits ReceiveLimits) (*rpc.ReferenceEvidence, error) {
+func (s *limitsReferenceStage) Establish(ctx context.Context, in adjudication.Basis, req rpc.ReferenceRequest, limits ReceiveLimits) (*rpc.ReferenceEvidence, error) {
 	s.received = append(s.received, limits)
 	return s.scriptedStage.Establish(ctx, in, req, limits)
 }
@@ -45,7 +45,7 @@ func TestDependencyLimitsEffectiveCeilingsAndInvalidPreflight(t *testing.T) {
 	} {
 		p, _, dialer := receiveLimitsPool(t, 1)
 		plan := receiveQuantityPlan(t)
-		_, err := New(p, adjudication.Corroboration{Floor: 1}, WithPlans(map[string]adjudication.ReadPlan{plan.Method: plan})).AggregateStrict(t.Context(), rpc.Request{Method: plan.Method}, bad)
+		_, err := New(p, adjudication.Corroboration{Floor: 1}).ExecutePlan(t.Context(), rpc.Request{Method: plan.Method}, plan, true, bad)
 		if !errors.Is(err, rpc.ErrInvalidRequest) || dialer.dials.Load() != 0 {
 			t.Fatalf("invalid ceiling reached network: %v", err)
 		}
@@ -63,7 +63,7 @@ func TestDependencyLimitsBoundedReferencePortAndResourceFacts(t *testing.T) {
 			stage.failEvidence = &rpc.ReferenceEvidence{Tag: "latest", Adjudication: rpc.Adjudication{Reason: rpc.ReasonResourceLimit}}
 		}
 		snap := adjudication.Corroboration{Floor: 1}
-		state := &invocationState{ctx: t.Context(), limits: limits, invocation: beginInvocation(snap, p.VotingMembers(), nil, false), plan: &adjudication.ReadPlan{Reference: adjudication.ReferenceSpec{ImplicitTag: "latest"}}}
+		state := &invocationState{ctx: t.Context(), limits: limits, basis: testInvocation(snap, p.VotingMembers()), plan: &adjudication.ReadPlan{Reference: adjudication.ReferenceSpec{ImplicitTag: "latest"}}}
 		a := New(p, snap, WithReferenceStage(stage))
 		exit := a.establishPlannedReference(state, time.Now(), rpc.Request{Method: "m"}, rpc.ReferenceRequest{Kind: rpc.ReferenceLatest})
 		if len(stage.received) != 1 || stage.received[0] != limits || dialer.dials.Load() != 0 {
@@ -107,7 +107,7 @@ func TestDependencyLimitsCompositeHTTPRejectsBeforeNextAppend(t *testing.T) {
 		}
 		return json.Marshal(chunks)
 	}}
-	state := &invocationState{ctx: t.Context(), plan: plan, engine: plan.Engine, snap: snap, invocation: beginInvocation(snap, p.VotingMembers(), nil, false), preparedMethod: "m", reference: &rpc.ReferenceEvidence{Hash: "0xabc"}, limits: ReceiveLimits{ResponseLimit: 1024, IdentityResponseLimit: 128, DependencyResponseLimit: 256, MaxRetainedResponseBytes: 200}}
+	state := &invocationState{ctx: t.Context(), plan: plan, basis: testInvocation(snap, p.VotingMembers()), preparedMethod: "m", reference: &rpc.ReferenceEvidence{Hash: "0xabc"}, limits: ReceiveLimits{ResponseLimit: 1024, IdentityResponseLimit: 128, DependencyResponseLimit: 256, MaxRetainedResponseBytes: 200}}
 	a := New(p, snap)
 	a.observe(state, p.VotingMembers())
 	if exit := a.resolvePhase(state, time.Now()); exit != nil {
@@ -141,7 +141,7 @@ func TestDependencyLimitsCompositeZeroRemainingStopsBeforeCall(t *testing.T) {
 		}
 		return call(ctx, "must-not-send", nil)
 	}}
-	state := &invocationState{ctx: t.Context(), plan: plan, engine: plan.Engine, snap: snap, invocation: beginInvocation(snap, p.VotingMembers(), nil, false), preparedMethod: "m", reference: &rpc.ReferenceEvidence{}, limits: ReceiveLimits{ResponseLimit: 1024, IdentityResponseLimit: 128, MaxRetainedResponseBytes: 5}}
+	state := &invocationState{ctx: t.Context(), plan: plan, basis: testInvocation(snap, p.VotingMembers()), preparedMethod: "m", reference: &rpc.ReferenceEvidence{}, limits: ReceiveLimits{ResponseLimit: 1024, IdentityResponseLimit: 128, MaxRetainedResponseBytes: 5}}
 	New(p, snap).observe(state, p.VotingMembers())
 	if len(peer.businessCaps) != 1 || !errors.Is(adjudication.SourceCause(state.slots[0].sourceFacts(), false), rpc.ErrMemoryBudget) {
 		t.Fatalf("exhausted composite sent another dependency: caps=%v err=%v", peer.businessCaps, state.collectErr)

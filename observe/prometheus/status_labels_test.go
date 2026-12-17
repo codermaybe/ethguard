@@ -132,7 +132,8 @@ func emitStatus(t *testing.T, count int, forwarded, wantErr bool, script func(in
 		}
 		corrob = shared
 	}
-	a := read.New(p, corrob, append([]read.Option{read.WithPlans(map[string]adjudication.ReadPlan{"m": {Method: "m", Workload: adjudication.WorkloadSmall, Engine: adjudicationfixture.Strict(rpc.EncodeCanonicalJSON)}})}, opts...)...)
+	plan := adjudication.ReadPlan{Method: "m", Workload: adjudication.WorkloadSmall, Engine: adjudicationfixture.Strict(rpc.EncodeCanonicalJSON)}
+	a := read.New(p, corrob, opts...)
 	limits := read.ReceiveLimits{
 		Request:                  adjudication.RequestLimits{MaxBytes: 2 << 20, MaxItems: 16384, MaxDepth: 32, MaxDependencies: 1024},
 		ResponseLimit:            64 << 10,
@@ -141,7 +142,7 @@ func emitStatus(t *testing.T, count int, forwarded, wantErr bool, script func(in
 		DependencyResponseLimit:  8 << 20,
 		MaxRetainedResponseBytes: 32 << 20,
 	}
-	if _, err := a.Aggregate(context.Background(), rpc.Request{Method: "m"}, limits); (err != nil) != wantErr {
+	if _, err := a.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, limits); (err != nil) != wantErr {
 		t.Fatalf("aggregate error = %v, wantErr %v", err, wantErr)
 	}
 	families, err := metrics.registry.Gather()

@@ -50,7 +50,8 @@ func TestPreparedBlockAdmissionUsesFrozenSemanticParams(t *testing.T) {
 								}
 							}
 							full := flag.make()
-							decision, err := frozenAdmissionAggregator(t, method, raw).Aggregate(context.Background(), rpc.Request{Method: method, Params: []any{ref, full}}, TestReceiveLimits())
+							agg, plan := frozenAdmissionAggregator(t, method, raw)
+							decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: method, Params: []any{ref, full}}, plan, false, receiveLimitsForTests())
 							if custom, ok := full.(*firstTrueMarshaler); ok && custom.calls != 1 {
 								t.Fatalf("marshaler ran %d times, want exactly one", custom.calls)
 							}
@@ -90,7 +91,8 @@ func TestPreparedBlockAdmissionRejectsIncompleteBlockFalse(t *testing.T) {
 			if method == methods.MethodGetBlockByHash {
 				ref = hash.Hex()
 			}
-			decision, err := frozenAdmissionAggregator(t, method, raw).Aggregate(context.Background(), rpc.Request{Method: method, Params: []any{ref, false}}, TestReceiveLimits())
+			agg, plan := frozenAdmissionAggregator(t, method, raw)
+			decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: method, Params: []any{ref, false}}, plan, false, receiveLimitsForTests())
 			if !errors.Is(err, rpc.ErrMalformedResponse) || decision.Status != rpc.Unknown || len(decision.Value) != 0 || len(decision.SourceFaults) != 2 || !errors.Is(decision.SourceFaults[0].Err, rpc.ErrMalformedResponse) || !errors.Is(decision.SourceFaults[1].Err, rpc.ErrMalformedResponse) {
 				t.Fatalf("incomplete block rejection: status %v, value %s, sources %+v, err %v", decision.Status, decision.Value, decision.SourceFaults, err)
 			}
@@ -101,7 +103,8 @@ func TestPreparedBlockAdmissionRejectsIncompleteBlockFalse(t *testing.T) {
 func TestPreparedAdmissionPreservesFeeHistoryNumericCount(t *testing.T) {
 	const method = methods.MethodFeeHistory
 	raw := json.RawMessage(`{"oldestBlock":"0x1","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[0.5]}`)
-	decision, err := frozenAdmissionAggregator(t, method, raw).Aggregate(context.Background(), rpc.Request{Method: method, Params: []any{uint64(1), "0x1", []float64{}}}, TestReceiveLimits())
+	agg, plan := frozenAdmissionAggregator(t, method, raw)
+	decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: method, Params: []any{uint64(1), "0x1", []float64{}}}, plan, false, receiveLimitsForTests())
 	if err != nil || decision.Status != rpc.Corroborated || len(decision.Value) == 0 {
 		t.Fatalf("numeric fee-history count rejected: status %v, value %s, err %v", decision.Status, decision.Value, err)
 	}
@@ -154,7 +157,8 @@ func TestPreparedAdmissionPreservesNumericTransactionIndex(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					decision, err := frozenAdmissionAggregator(t, method, raw).Aggregate(context.Background(), rpc.Request{Method: method, Params: []any{blockHash, index.param}}, TestReceiveLimits())
+					agg, plan := frozenAdmissionAggregator(t, method, raw)
+					decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: method, Params: []any{blockHash, index.param}}, plan, false, receiveLimitsForTests())
 					if mismatch {
 						if !errors.Is(err, rpc.ErrMalformedResponse) || len(decision.Value) != 0 {
 							t.Fatalf("wrong index admitted: value %s, err %v", decision.Value, err)
@@ -178,7 +182,7 @@ func TestPreparedAdmissionPreservesNumericTransactionIndex(t *testing.T) {
 	}
 }
 
-func frozenAdmissionAggregator(t *testing.T, method string, raw json.RawMessage) *Aggregator {
+func frozenAdmissionAggregator(t *testing.T, method string, raw json.RawMessage) (*Aggregator, adjudication.ReadPlan) {
 	t.Helper()
 	nodes, p := probeNodes(t, "0x1", 2)
 	for _, node := range nodes {
@@ -193,7 +197,7 @@ func frozenAdmissionAggregator(t *testing.T, method string, raw json.RawMessage)
 	// This fixture tests frozen admission parameters; full reference bindings
 	// are verified against complete chains in runtime/integration tests.
 	plan.Bind = nil
-	return New(p, mustMajorityRule(t), WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{method: plan}))
+	return New(p, mustMajorityRule(t), WithReferenceStage(stage)), plan
 }
 
 func frozenAdmissionBlock(t *testing.T, variant string) (json.RawMessage, common.Hash) {

@@ -23,23 +23,6 @@ type ReceiveLimits struct {
 	MaxRetainedResponseBytes int64
 }
 
-// TestReceiveLimits returns generous valid ReceiveLimits suitable for tests.
-func TestReceiveLimits() ReceiveLimits {
-	return ReceiveLimits{
-		Request: adjudication.RequestLimits{
-			MaxBytes:        1 << 20,
-			MaxItems:        16384,
-			MaxDepth:        32,
-			MaxDependencies: 1024,
-		},
-		ResponseLimit:            8 << 20,
-		IdentityResponseLimit:    4 << 10,
-		ReferenceResponseLimit:   1 << 20,
-		DependencyResponseLimit:  8 << 20,
-		MaxRetainedResponseBytes: 32 << 20,
-	}
-}
-
 func (l ReceiveLimits) ReferenceCeiling() int64 {
 	if l.ReferenceResponseLimit != 0 {
 		return l.ReferenceResponseLimit

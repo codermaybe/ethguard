@@ -187,7 +187,7 @@ func TestReplayCallFixedBasisPrecedesTypedGate(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	gated, gatedErr := agg.AggregateStrict(ctx, callRequest(), read.TestReceiveLimits())
+	gated, gatedErr := agg.ExecutePlan(ctx, callRequest(), plan, true, rpcsampleReceiveLimits())
 	// The fixed-basis resolver already rejects the lone supporter. The typed
 	// gate must preserve that failure instead of replacing it with a weaker
 	// Selected decision or a guarantee-only error.
@@ -204,7 +204,7 @@ func TestReplayCallFixedBasisPrecedesTypedGate(t *testing.T) {
 	if before < 1 {
 		t.Fatal("first call did not establish latest")
 	}
-	if _, err := agg.AggregateStrict(ctx, callRequest(), read.TestReceiveLimits()); !errors.Is(err, rpc.ErrInsufficientSupport) {
+	if _, err := agg.ExecutePlan(ctx, callRequest(), plan, true, rpcsampleReceiveLimits()); !errors.Is(err, rpc.ErrInsufficientSupport) {
 		t.Fatalf("second typed call err = %v", err)
 	}
 	if methodCount(nodes[0], methods.MethodGetBlockByNumber) <= before {
@@ -234,7 +234,7 @@ func TestReplayChainIDAgreesWithoutAnchor(t *testing.T) {
 	agg, nodes := newReplayAggregator(t, 2)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	aggDecision, aggErr := agg.Aggregate(ctx, rpc.Request{Method: methods.MethodChainID}, read.TestReceiveLimits())
+	aggDecision, aggErr := agg.ExecutePlan(ctx, rpc.Request{Method: methods.MethodChainID}, chainPlan, false, rpcsampleReceiveLimits())
 	sameDecision(t, policyDecision.Decision, policyErr, aggDecision, aggErr)
 	if aggDecision.Status != rpc.Corroborated {
 		t.Fatalf("status = %v", aggDecision.Status)
@@ -315,12 +315,25 @@ func aggregateCall(t *testing.T, agg *read.Aggregator, typed bool) (rpc.Decision
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if typed {
-		// The typed gate rides the invocation (AggregateStrict), not the
-		// context and not the request.
-		return agg.AggregateStrict(ctx, callRequest(), read.TestReceiveLimits())
+	plan, err := methods.PlanFor(callRequest().Method)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return agg.Aggregate(ctx, callRequest(), read.TestReceiveLimits())
+	if typed {
+		return agg.ExecutePlan(ctx, callRequest(), plan, true, rpcsampleReceiveLimits())
+	}
+	return agg.ExecutePlan(ctx, callRequest(), plan, false, rpcsampleReceiveLimits())
+}
+
+func rpcsampleReceiveLimits() read.ReceiveLimits {
+	return read.ReceiveLimits{
+		Request:                  adjudication.RequestLimits{MaxBytes: 8 << 20, MaxItems: 16384, MaxDepth: 32, MaxDependencies: 1024},
+		ResponseLimit:            8 << 20,
+		IdentityResponseLimit:    4 << 10,
+		ReferenceResponseLimit:   1 << 20,
+		DependencyResponseLimit:  8 << 20,
+		MaxRetainedResponseBytes: 32 << 20,
+	}
 }
 
 func callRequest() rpc.Request {
@@ -372,13 +385,13 @@ func newSharedReplayAggregator(t *testing.T, names []string, corrob adjudication
 		if tag == "" {
 			tag = "latest"
 		}
-		return service.Establish(ctx, tag, read.TestReceiveLimits())
+		return service.Establish(ctx, tag, rpcsampleReceiveLimits())
 	}
 	opts = append(opts, read.WithReferenceStage(stage))
 	tagged := func(tag string) (rpc.ReferenceEvidence, error) {
 		return reference(context.Background(), tag)
 	}
-	return read.New(sources, corrob, append([]read.Option{read.WithPlans(replayPlans(t))}, opts...)...), nodes, tagged
+	return read.New(sources, corrob, opts...), nodes, tagged
 }
 
 // callPlan compiles the eth_call plan for the replay assertions.
@@ -389,21 +402,6 @@ func callPlan(t *testing.T) adjudication.ReadEngine {
 		t.Fatal(err)
 	}
 	return plan.Engine
-}
-
-// replayPlans compiles the full registered plan inventory: the replay layer
-// drives exactly the plans the runtime registry installs.
-func replayPlans(t *testing.T) map[string]adjudication.ReadPlan {
-	t.Helper()
-	plans := make(map[string]adjudication.ReadPlan, len(methods.RegisteredNames()))
-	for _, name := range methods.RegisteredNames() {
-		plan, err := methods.PlanFor(name)
-		if err != nil {
-			t.Fatalf("%s: compile plan: %v", name, err)
-		}
-		plans[name] = plan
-	}
-	return plans
 }
 
 func scriptLatest(nodes []*rpctest.Node) { scriptTaggedHeads(nodes) }

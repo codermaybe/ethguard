@@ -23,7 +23,7 @@ func TestBuildAssemblesRegisteredRuntime(t *testing.T) {
 		t.Fatal("runtime bundle has no aggregator")
 	}
 	for _, method := range methods.RegisteredNames() {
-		plan, ok := bundle.aggregator.Plan(method)
+		plan, ok := bundle.plans[method]
 		if !ok || plan.Method != method || plan.ValidateExecution() != nil {
 			t.Fatalf("runtime omitted the %s plan", method)
 		}

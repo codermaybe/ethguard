@@ -21,7 +21,7 @@ import (
 	"github.com/codermaybe/ethguard/rpctest"
 )
 
-func boundedReferenceInvocation(ctx context.Context, stage *ReferenceStage) adjudication.Invocation {
+func boundedReferenceInvocation(ctx context.Context, stage *ReferenceStage) adjudication.Basis {
 	return facadeInvocation(ctx, stage.memberRefs(), adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 3})
 }
 

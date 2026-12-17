@@ -170,8 +170,8 @@ func bindingSafetyAggregate(t *testing.T, req rpc.Request, bodies []json.RawMess
 	ref.Participants = run.members
 	ref.Support = run.members
 	stage := &scriptedStage{ref: ref}
-	agg := New(p, shared, WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{req.Method: plan}))
-	run.decision, run.err = agg.Aggregate(ctx, req, TestReceiveLimits())
+	agg := New(p, shared, WithReferenceStage(stage))
+	run.decision, run.err = agg.ExecutePlan(ctx, req, plan, false, receiveLimitsForTests())
 	if ctx.Err() != nil {
 		t.Fatalf("binding fixture reached its fault deadline: %v", ctx.Err())
 	}

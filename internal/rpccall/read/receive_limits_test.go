@@ -25,6 +25,22 @@ type receiveLimitsPeer struct {
 	legacyProbes atomic.Int32
 }
 
+func receiveLimitsForTests() ReceiveLimits {
+	return ReceiveLimits{
+		Request: adjudication.RequestLimits{
+			MaxBytes:        1 << 20,
+			MaxItems:        16384,
+			MaxDepth:        32,
+			MaxDependencies: 1024,
+		},
+		ResponseLimit:            8 << 20,
+		IdentityResponseLimit:    4 << 10,
+		ReferenceResponseLimit:   1 << 20,
+		DependencyResponseLimit:  8 << 20,
+		MaxRetainedResponseBytes: 32 << 20,
+	}
+}
+
 func quantityResponse() rpc.Response {
 	return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"0x1"`)}}
 }
@@ -98,11 +114,11 @@ func TestReceiveLimitsReachCanonicalAndForwardedRoutes(t *testing.T) {
 			plan := receiveQuantityPlan(t)
 			// The same shape remains supported under a different method spelling.
 			plan.Method = "quantity_fixture"
-			a := New(p, adjudication.Corroboration{Mode: tc.mode, Floor: tc.n}, WithPlans(map[string]adjudication.ReadPlan{plan.Method: plan}))
+			a := New(p, adjudication.Corroboration{Mode: tc.mode, Floor: tc.n})
 			for _, cap := range []int64{1024, 2048} {
 				limits := declaredReadLimits()
 				limits.ResponseLimit = cap
-				d, err := a.AggregateStrict(t.Context(), rpc.Request{Method: plan.Method}, limits)
+				d, err := a.ExecutePlan(t.Context(), rpc.Request{Method: plan.Method}, plan, true, limits)
 				if err != nil || d.Status != tc.want || string(d.Value) != `"0x1"` || d.Adjudication.Basis != tc.n || len(d.Support) != tc.n {
 					t.Fatalf("decision=%+v error=%v", d, err)
 				}
@@ -183,8 +199,7 @@ func TestReceiveLimitsRejectBeforePreparationAndNetwork(t *testing.T) {
 				cancel()
 				want = context.Canceled
 			}
-			opts = append(opts, WithPlans(map[string]adjudication.ReadPlan{plan.Method: plan}))
-			d, err := New(p, adjudication.Corroboration{Floor: 2}, opts...).AggregateStrict(ctx, req, limits)
+			d, err := New(p, adjudication.Corroboration{Floor: 2}, opts...).ExecutePlan(ctx, req, plan, true, limits)
 			if !errors.Is(err, want) || errors.Is(err, rpc.ErrMemoryBudget) {
 				t.Fatalf("error=%v want=%v", err, want)
 			}
@@ -206,11 +221,11 @@ func TestReceiveLimitsRejectBeforePreparationAndNetwork(t *testing.T) {
 func TestChainIDRejectsParametersAfterSnapshotBeforeNetwork(t *testing.T) {
 	p, peer, dialer := receiveLimitsPool(t, 1)
 	plan := receiveQuantityPlan(t)
-	a := New(p, adjudication.Corroboration{Mode: rpc.CorroborationForwarded}, WithPlans(map[string]adjudication.ReadPlan{plan.Method: plan}))
+	a := New(p, adjudication.Corroboration{Mode: rpc.CorroborationForwarded})
 	limits := declaredReadLimits()
 	limits.Request.MaxDependencies = 0
 	calls := 0
-	d, err := a.AggregateStrict(t.Context(), rpc.Request{Method: plan.Method, Params: []any{receiveLimitsMarshaler{&calls}}}, limits)
+	d, err := a.ExecutePlan(t.Context(), rpc.Request{Method: plan.Method, Params: []any{receiveLimitsMarshaler{&calls}}}, plan, true, limits)
 	if !errors.Is(err, rpc.ErrInvalidRequest) || calls != 1 || dialer.dials.Load() != 0 || peer.legacyCalls.Load() != 0 || d.Prepared != nil {
 		t.Fatalf("invalid chain identity request reached work: %+v / %v marshals=%d dials=%d", d, err, calls, dialer.dials.Load())
 	}

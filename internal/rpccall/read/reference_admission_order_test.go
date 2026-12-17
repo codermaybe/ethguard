@@ -8,7 +8,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/rpc"
@@ -26,8 +25,9 @@ func TestMalformedCandidateCannotStartReferenceDependencies(t *testing.T) {
 			}
 			_, hash := frozenAdmissionBlock(t, "valid")
 			stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: hash.Hex(), Height: 1, Status: rpc.Corroborated}}
-			agg := New(p, mustMajorityRule(t), WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{method: planFor(t, method)}))
-			decision, err := agg.Aggregate(context.Background(), rpc.Request{Method: method, Params: []any{hash.Hex()}}, TestReceiveLimits())
+			plan := planFor(t, method)
+			agg := New(p, mustMajorityRule(t), WithReferenceStage(stage))
+			decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: method, Params: []any{hash.Hex()}}, plan, false, receiveLimitsForTests())
 			if !errors.Is(err, rpc.ErrMalformedResponse) || len(decision.Value) != 0 {
 				t.Fatalf("malformed candidate accepted: %+v err=%v", decision, err)
 			}
@@ -63,8 +63,9 @@ func TestSerialBindingCallerCancellationJoinsDependency(t *testing.T) {
 		})
 	}
 	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: hash.Hex(), Height: 1, Status: rpc.Corroborated}}
-	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage), WithPlans(map[string]adjudication.ReadPlan{method: planFor(t, method)}))
-	decision, err := agg.Aggregate(ctx, rpc.Request{Method: method, Params: []any{hash.Hex()}}, TestReceiveLimits())
+	plan := planFor(t, method)
+	agg := New(p, mustMajorityRule(t), WithReferenceStage(stage))
+	decision, err := agg.ExecutePlan(ctx, rpc.Request{Method: method, Params: []any{hash.Hex()}}, plan, false, receiveLimitsForTests())
 	if err == nil || ctx.Err() == nil || len(decision.Value) != 0 || len(decision.Support) != 0 {
 		t.Fatalf("incomplete binding published a candidate: %+v err=%v ctx=%v", decision, err, ctx.Err())
 	}

@@ -34,7 +34,7 @@ func slotFixture(t *testing.T, options ...Option) (*Aggregator, *invocationState
 	engine := adjudication.NewCanonicalEngine(process, "fixture")
 	plan := &adjudication.ReadPlan{Method: "eth_syncing", Engine: engine}
 	a := New(nil, snap, options...)
-	state := &invocationState{ctx: t.Context(), snap: snap, plan: plan, engine: engine, preparedMethod: "eth_syncing", invocation: beginInvocation(snap, sources, nil, false)}
+	state := &invocationState{ctx: t.Context(), plan: plan, preparedMethod: "eth_syncing", basis: testInvocation(snap, sources)}
 	for i, src := range sources {
 		raw := `{"startingBlock":"0x0","currentBlock":"0x1","highestBlock":"0x2","vendor":1}`
 		if i == 2 {
@@ -123,7 +123,6 @@ func TestMemberSlotsExcludeFinalNormalizationFailuresFromExtensions(t *testing.T
 		return json.RawMessage(`{"core":1}`), nil
 	})
 	state.plan.Engine = engine
-	state.engine = engine
 	a.admitBatch(state)
 	if state.slots[2].extensions.Source.ID != "" {
 		t.Fatal("rejected slot extracted extensions")
@@ -146,14 +145,13 @@ func TestMemberSlotsExcludeFinalNormalizationFailuresFromExtensions(t *testing.T
 
 func TestMemberSlotsExcludeFinalCoreDissenterFromExtensions(t *testing.T) {
 	a, state := slotFixture(t)
-	state.engine = adjudication.NewCanonicalEngine(func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+	state.plan.Engine = adjudication.NewCanonicalEngine(func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 		core := `{"core":1}`
 		if strings.Contains(string(raw.Raw()), `"vendor":2`) {
 			core = `{"core":2}`
 		}
 		return adjudication.NewCanonicalResult(json.RawMessage(core), nil)
 	}, "fixture")
-	state.plan.Engine = state.engine
 	a.admitBatch(state)
 	if state.slots[2].extensions.Source.ID == "" {
 		t.Fatal("dissenter fixture was not staged")
@@ -172,9 +170,10 @@ func TestMemberSlotsDeliverSelectedCoreBeforeTypedGuaranteeGate(t *testing.T) {
 	for _, strict := range []bool{false, true} {
 		t.Run(map[bool]string{false: "selected", true: "typed-guarantee"}[strict], func(t *testing.T) {
 			a, state := slotFixture(t)
+			state.requireCorroboration = strict
 			state.slots = state.slots[:1]
-			state.snap.Floor = 1
-			state.invocation = beginInvocation(state.snap, []*pool.Source{state.slots[0].Src}, nil, strict)
+			state.basis.Corroboration.Floor = 1
+			state.basis = testInvocation(state.basis.Corroboration, []*pool.Source{state.slots[0].Src})
 			a.admitBatch(state)
 			decision, err := state.resolveValue()
 			if strict && !errors.Is(err, rpc.ErrGuaranteeNotMet) || !strict && err != nil {
@@ -190,9 +189,9 @@ func TestMemberSlotsDeliverSelectedCoreBeforeTypedGuaranteeGate(t *testing.T) {
 
 func TestForwardedMemberSlotDeliversItsOwnExtensions(t *testing.T) {
 	a, state := slotFixture(t)
-	state.snap.Mode = rpc.CorroborationForwarded
+	state.basis.Corroboration.Mode = rpc.CorroborationForwarded
 	state.slots = state.slots[:1]
-	state.invocation = beginInvocation(state.snap, []*pool.Source{state.slots[0].Src}, nil, false)
+	state.basis = testInvocation(state.basis.Corroboration, []*pool.Source{state.slots[0].Src})
 	state.slots[0].Response = slotResult(`{"startingBlock":"0x0","currentBlock":"0x1","highestBlock":"0x2","vendor":{ "opaque": [1, 1.0] }}`)
 	a.admitBatch(state)
 	if state.slots[0].extensions.Source.ID == "" || !reflect.ValueOf(state.candidates).IsZero() {
@@ -214,10 +213,10 @@ func TestForwardedMemberSlotDeliversItsOwnExtensions(t *testing.T) {
 
 func TestForwardedUnregisteredMethodHasNoExtensions(t *testing.T) {
 	a, state := slotFixture(t)
-	state.snap.Mode = rpc.CorroborationForwarded
+	state.basis.Corroboration.Mode = rpc.CorroborationForwarded
 	state.preparedMethod, state.plan.Method = "custom_unregistered", "custom_unregistered"
 	state.slots = state.slots[:1]
-	state.invocation = beginInvocation(state.snap, []*pool.Source{state.slots[0].Src}, nil, false)
+	state.basis = testInvocation(state.basis.Corroboration, []*pool.Source{state.slots[0].Src})
 	a.admitBatch(state)
 	decision, err := state.resolveValue()
 	decision, err = a.projectPhase(state, time.Now(), decision, err)
@@ -246,14 +245,13 @@ func TestResolverExtensionsCannotBypassFinalSourceQualification(t *testing.T) {
 				state.preparedMethod, state.plan.Method = "custom_unregistered", "custom_unregistered"
 			}
 			if name == "core-failure" {
-				state.snap.Floor = 3
-				state.invocation = beginInvocation(state.snap, []*pool.Source{state.slots[0].Src, state.slots[1].Src, state.slots[2].Src}, nil, false)
-				state.engine = adjudication.NewCanonicalEngine(func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+				state.basis.Corroboration.Floor = 3
+				state.basis = testInvocation(state.basis.Corroboration, []*pool.Source{state.slots[0].Src, state.slots[1].Src, state.slots[2].Src})
+				state.plan.Engine = adjudication.NewCanonicalEngine(func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 					return adjudication.NewCanonicalResult(raw.Raw(), nil)
 				}, "fixture")
 			}
-			state.engine = extensionInjectingEngine{ReadEngine: state.engine, injected: injected}
-			state.plan.Engine = state.engine
+			state.plan.Engine = extensionInjectingEngine{ReadEngine: state.plan.Engine, injected: injected}
 			a.admitBatch(state)
 			if name == "no-sample" {
 				for i := range state.slots {
@@ -315,11 +313,11 @@ func TestPureEvaluateRequiresEarlierMembersAndEveryReturnedDimension(t *testing.
 	state.slots[0].Response.Exchange.Cause = errors.New("dial failed")
 	a.admitSlot(state, 0)
 	baseEngine := state.plan.Engine
-	state.engine = slotDimensionEvaluator{ReadEngine: baseEngine}
+	state.plan.Engine = slotDimensionEvaluator{ReadEngine: baseEngine}
 	if state.canStop() {
 		t.Fatal("withheld dimension allowed early completion")
 	}
-	state.engine = slotDimensionEvaluator{ReadEngine: baseEngine, returned: true}
+	state.plan.Engine = slotDimensionEvaluator{ReadEngine: baseEngine, returned: true}
 	if !state.canStop() {
 		t.Fatal("fixed representative and returned dimensions did not permit completion")
 	}
@@ -386,11 +384,11 @@ func TestMajorityFreezeIgnoresLateMaterialAndJoinsCleanup(t *testing.T) {
 	plan := adjudication.ReadPlan{Method: "eth_syncing", Workload: adjudication.WorkloadSmall, Engine: adjudication.NewCanonicalEngine(process, "fixture")}
 	recorder := &captureRecorder{}
 	gate := newReadProcessingGate()
-	a := New(p, adjudication.Corroboration{Floor: 2}, WithDecodeGate(gate), WithPlans(map[string]adjudication.ReadPlan{"eth_syncing": plan}), WithRecorder(recorder))
+	a := New(p, adjudication.Corroboration{Floor: 2}, WithDecodeGate(gate), WithRecorder(recorder))
 	capture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
 	ctx, cancel := context.WithTimeout(sourcecapture.WithCapture(t.Context(), capture), 2*time.Second)
 	defer cancel()
-	decision, err := a.Aggregate(ctx, rpc.Request{Method: "eth_syncing"}, TestReceiveLimits())
+	decision, err := a.ExecutePlan(ctx, rpc.Request{Method: "eth_syncing"}, plan, false, receiveLimitsForTests())
 	if err != nil || ctx.Err() != nil || !joined.Load() || processed.Load() != 2 || len(decision.Support) != 2 || decision.Representative.Name != "a" {
 		t.Fatalf("freeze/cleanup: %+v %v processed=%d joined=%v", decision, err, processed.Load(), joined.Load())
 	}
@@ -437,8 +435,8 @@ func TestCanonicalPendingSelectsSavedFirstMember(t *testing.T) {
 	hooks := &processingHooks{}
 	plan := processingPlan(hooks, echoProcessor(hooks))
 	plan.Pending = adjudication.PendingSpec{Mode: adjudication.PendingObserve, Pos: 0}
-	a, _ := canonicalAggregator(t, plan, `"one"`, `"two"`, `"three"`)
-	decision, err := a.Aggregate(t.Context(), rpc.Request{Method: "m", Params: []any{"pending"}}, TestReceiveLimits())
+	a, _, _ := canonicalAggregator(t, plan, `"one"`, `"two"`, `"three"`)
+	decision, err := a.ExecutePlan(t.Context(), rpc.Request{Method: "m", Params: []any{"pending"}}, plan, false, receiveLimitsForTests())
 	normalize, encode, processed := hooks.snapshot()
 	if err != nil || decision.Status != rpc.Selected || string(decision.Value) != `"one"` || len(decision.Support) != 1 || decision.Support[0].Name != "proc-0" || decision.Representative != (rpc.SourceRef{}) || processed != 3 || normalize != 0 || encode != 0 {
 		t.Fatalf("pending replayed or corroborated local state: %+v %v work=%d/%d/%d", decision, err, processed, normalize, encode)
@@ -455,11 +453,11 @@ func TestForwardAndPendingKeepCandidateTableEmpty(t *testing.T) {
 			if pending {
 				state.plan.Pending = adjudication.PendingSpec{Mode: adjudication.PendingObserve, Pos: 0}
 			} else {
-				state.snap.Mode = rpc.CorroborationForwarded
+				state.basis.Corroboration.Mode = rpc.CorroborationForwarded
 				state.slots = state.slots[:1]
 			}
 			var results []adjudication.CanonicalResult
-			state.engine = adjudication.NewCanonicalEngine(func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+			state.plan.Engine = adjudication.NewCanonicalEngine(func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 				evidence, err := json.Marshal(state.slots[len(results)].Src.Name())
 				if err != nil {
 					t.Fatal(err)
@@ -470,7 +468,6 @@ func TestForwardAndPendingKeepCandidateTableEmpty(t *testing.T) {
 				}
 				return result, err
 			}, "fixture")
-			state.plan.Engine = state.engine
 			for i := range state.slots {
 				a.admitSlot(state, i)
 				if len(results) != i+1 || !state.slots[i].complete || !reflect.ValueOf(state.candidates).IsZero() {
@@ -486,7 +483,7 @@ func TestForwardAndPendingKeepCandidateTableEmpty(t *testing.T) {
 			if state.canStop() {
 				t.Fatal("local selection entered corroboration early-stop")
 			}
-			outcome, err := adjudication.Resolve(state.engine, &state.snap, state.pendingLocal, state.slotObservations())
+			outcome, err := adjudication.Resolve(state.plan.Engine, &state.basis.Corroboration, state.pendingLocal, state.slotObservations())
 			decision := outcome.Decision
 			wantStatus := rpc.Forwarded
 			wantRepresentative := state.slots[0].Src.Ref()
@@ -552,7 +549,7 @@ func TestQueuedResponsesUseOneAdmissionAndBindingWriter(t *testing.T) {
 	a := New(p, adjudication.Corroboration{Mode: rpc.CorroborationUnanimity, Floor: 2})
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
-	state := &invocationState{ctx: ctx, snap: a.corrob, plan: &plan, engine: plan.Engine, preparedMethod: "m", reference: &rpc.ReferenceEvidence{}}
+	state := &invocationState{ctx: ctx, basis: testInvocation(a.corrob, a.pool.VotingMembers()), plan: &plan, preparedMethod: "m", reference: &rpc.ReferenceEvidence{}}
 	done := make(chan struct{})
 	go func() {
 		a.collectVotingProcessed(state, p.VotingMembers(), pool.CollectOptions{Sources: p.VotingMembers(), DeferHealth: true})
@@ -620,13 +617,12 @@ func TestLocalFieldExclusionsRemainUnknownThroughProjection(t *testing.T) {
 			case "receive":
 				state.slots[2].Response = rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeResponded, HTTPStatus: tc.status, Cause: tc.cause}}
 			case "process":
-				state.engine = adjudication.NewCanonicalEngine(func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+				state.plan.Engine = adjudication.NewCanonicalEngine(func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 					if strings.Contains(string(raw.Raw()), `"vendor":2`) {
 						return adjudication.CanonicalResult{}, tc.cause
 					}
 					return adjudication.NewCanonicalResult(json.RawMessage(`{"core":1}`), nil)
 				}, "fixture")
-				state.plan.Engine = state.engine
 			case "bind":
 				state.reference = &rpc.ReferenceEvidence{}
 				state.plan.Bind = func(_ context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, raw jsonsafe.Value, _ rpc.AdmissionCaller) error {

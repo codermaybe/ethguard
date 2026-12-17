@@ -39,8 +39,9 @@ func phaseMappingFleet(t *testing.T, serve func(i int, node *rpctest.Node)) ([]*
 // evidence) next to the business decision.
 func phaseMappingAggregate(t *testing.T, p *pool.Pool) (rpc.ReferenceEvidence, rpc.Decision, error) {
 	t.Helper()
-	aggregate, _ := traceAggregator(t, p)
-	decision, err := aggregate.Aggregate(context.Background(), rpc.Request{Method: "eth_getBalance", Params: []any{"0x1", "latest"}}, testReceiveLimits())
+	aggregate, _, plan := traceAggregator(t, p)
+	request := rpc.Request{Method: "eth_getBalance", Params: []any{"0x1", "latest"}}
+	decision, err := aggregate.ExecutePlan(context.Background(), request, plan, false, testReceiveLimits())
 	// A failed read still carries the reference round's partial evidence —
 	// that visibility is part of the contract under test.
 	if decision.Reference == nil {
@@ -140,8 +141,9 @@ func TestReferenceRoundHonorsCancellation(t *testing.T) {
 		}
 		cancel()
 	}()
-	aggregate, _ := traceAggregator(t, p)
-	_, err := aggregate.Aggregate(ctx, rpc.Request{Method: "eth_getBalance", Params: []any{"0x1", "latest"}}, testReceiveLimits())
+	aggregate, _, plan := traceAggregator(t, p)
+	request := rpc.Request{Method: "eth_getBalance", Params: []any{"0x1", "latest"}}
+	_, err := aggregate.ExecutePlan(ctx, request, plan, false, testReceiveLimits())
 	close(release)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled read err = %v, want context.Canceled", err)

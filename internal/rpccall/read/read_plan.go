@@ -5,30 +5,6 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// Every read runs one execution plan through the fixed invocation pipeline.
-// Registered methods supply their plans; unknown methods use forwardPlan.
-
-// forwardPlan is the explicit forward semantics for a method outside the
-// registry: one bounded single-source attempt, the first usable answer wins,
-// and no agreement is claimed (decision 0002). It rides the same fixed phase
-// pipeline with an empty declaration set — no validation, no reference, no
-// admission hook, no projection.
-func forwardPlan(method string) adjudication.ReadPlan {
-	return adjudication.ReadPlan{Method: method, Workload: adjudication.WorkloadSmall, Engine: adjudication.ForwardEngine()}
-}
-
-// WithPlans installs explicit contracts. Missing or mixed execution fails
-// during local preparation; only unregistered methods use forwardPlan.
-func WithPlans(plans map[string]adjudication.ReadPlan) Option {
-	return func(a *Aggregator) {
-		for method, plan := range plans {
-			// The registry key owns the wire identity, including for injected plans.
-			plan.Method = method
-			a.plans[method] = plan
-		}
-	}
-}
-
 // planPendingLocalRoute is the plan's pending-local routing check, computed
 // once at prepare time from the final prepared request: a pending request
 // shape on a pending-observation method resolves as a node-local
