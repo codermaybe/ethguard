@@ -121,6 +121,8 @@ adapter 文件已存在；本文不再保留完成阶段的逐提交计划，也
 
 transport.NotificationPolicy 表达 Messages、Bytes、MaxMessageBytes 及可选 Reserve 回调；BoundedSubscriber 将策略透传到实际 WSS 流。NewHead 必须使用该能力，没有无界 fallback；普通 Subscribe 使用有限传输默认值：256 条、8 MiB 字节上限、8 MiB 单通知上限。共享连接的默认 ReadLimit 仍为 32 MiB，组帧与通知解包临时量由该连接上限约束，不能声称被单个 Head 的 MemoryBytes 覆盖。
 
+pool 管理的生产 `newHeads` 建流还要求 transport 实现 `BoundedSubscriptionCaller`，并给建立和清理控制调用固定限额：`eth_subscribe` 响应最多 256 B，保留的 subscription ID 最多 256 B，`eth_unsubscribe` 响应最多 64 B，请求最多 1,620 B。ID 的请求编码按每字节最多六个 JSON 转义字节及固定 84 B JSON-RPC 请求开销计算。能力或限额不受支持时，不会发出 `eth_subscribe`；建立后发现 ID 超限或无法满足有界清理请求时，连接退役。清理仍为尽力而为，使用独立的 5 秒调用 context，并在 `Unsubscribe` 返回前保留 ID 与相应限额。上述控制调用限额独立于通知队列、绑定前缓存和连接 ReadLimit。
+
 每流使用私有有界队列和无缓冲交付 pump。字节记账覆盖 Raw 与 Result 各自的 backing capacity、身份字符串及控制余量；Raw/Result 并非默认零复制重叠。通知持有幂等 Release 租约，接收方完成解码后释放；发送成功不等于原文已经释放。队列条数/字节限制控制尚未交付的通知，已交给接收方的租约继续占相应共享预算，接收方不能无限保存而忘记 Release。
 
 绑定前的未知 subscription ID 尚无确定 owner，仅在存在 eth_subscribe 建立尝试期间缓存。Dialer.PendingMessages 与 PendingBytes 约束整个连接的这类暂存；默认分别为 256 条、8 MiB，不按 ID 各给一份额度。超限使受影响建立尝试明确失败，不静默淘汰后继续宣称流完整。预算失败的尝试即使等待 pump 异步退出，也不能重新持有未知 ID 缓存；同连接仍活跃的建立尝试保留其缓存与交付资格。绑定时先取得目标流准入，再释放连接记账；最后一个活跃建立尝试结束后清空剩余未知 ID。

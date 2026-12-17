@@ -20,7 +20,7 @@
 - `internal/sources/transport` 是 Port-only 物理包：`Transport`、`Dialer`、`ErrBodyTooLarge`、
   `ErrConnectionClosed`。适配器实现不得进入该包。
 - native HTTP（`internal/sources/transport/http`）是唯一生产 HTTP adapter。`internal/sources/endpoint` 统一解析端点身份与拨号目标；`config.Normalize` 推导 transport、补齐诊断 id 并冻结相对 IPC 路径。HTTP(S) 使用原生 HTTP，WS(S) 使用 raw WebSocket；显式 transport 必须与端点匹配。不提供 HTTP adapter 单选开关或 dialer 注入。IPC 使用 Unix socket 或 Windows named pipe；Unix 实测已通过，Windows build／vet、IPC race 与真实 pipe CI 也已通过；各平台证据分开记录如下。
-- `BoundedSubscriberDialer` 声明是否支持有界订阅，pool 在构造期保存不可变能力快照，`SubscriptionSources` 不再按 URL scheme 筛选。实际建流仍校验 `BoundedSubscriber`；能力声明不触发拨号，也不随健康或重连改变订阅分母。无可订阅来源返回内部 `ErrNoSubscriptionSource`。
+- `BoundedSubscriberDialer` 声明是否支持有界订阅，pool 在构造期保存不可变能力快照，`SubscriptionSources` 不再按 URL scheme 筛选。pool 的生产建流要求已拨号 transport 实现 `BoundedSubscriptionCaller`，以便同时限制 `newHeads` 建立与清理控制调用；这项能力不触发拨号，也不随健康或重连改变订阅分母。无可订阅来源返回内部 `ErrNoSubscriptionSource`。控制调用的固定资源限额见 [WSS wire 合同](wss-wire-contract.md#24-通知队列绑定前缓存与所有权)。
 - livecanary 新运行固定记录 native provenance；CLI／workflow 不提供 adapter 选择。历史 manifest 的 `HTTPAdapter` 与解析能力保留，geth 观察不能重标为 native 或重跑。
 - native 生产执行图不得链接 `ethclient`；具体 geth RPC client 仅存在于 `internal/verification/testkit/gethoracle`／显式诊断工具等允许位置；公开业务签名使用生成模型，私有算法桥不承担 transport。
 

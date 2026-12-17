@@ -15,7 +15,7 @@ SubscribeNewHead(context.Context, HeadSubscriptionPolicy) (*HeadSubscription, er
 
 不保留旧 NewHead channel、RoundTimeout、PathBytes、逐高度 gap 错误或 V2 出口。Open 冻结成员、校验策略并预留控制空间；首次网络建流和初始锚点建立属于流内阶段。建立 context 在返回前检查，返回后的订阅生命周期由 Client owner、订阅 Close 和 Next context 控制。当前从现场观察建立初始锚点，不提供历史起点、持久化或跨进程恢复。
 
-成员来自构造期声明支持有界订阅的固定来源快照；pool 不按 URL scheme 推断能力，当前支持 WSS 与 IPC；Unix IPC 已实测，Windows pipe 运行门禁仍待 CI。HTTP 能力不产生 push 来源，也不能借其他 endpoint 补票。strict 使用固定多数 Q，并至少要求两个成员；multi-source Client 只有一个可订阅来源时拒绝建立。单源 Client 使用 Forwarded 保证，不升级为 Corroborated；没有公开独立 Selected 订阅模式。
+成员来自构造期声明支持有界订阅的固定来源快照；pool 不按 URL scheme 推断能力，当前支持 WSS 与 IPC；Unix IPC 已实测，Windows pipe 运行门禁仍待 CI。实际生产建流还要求 transport 提供 `BoundedSubscriptionCaller`，并限制订阅建立和清理调用。建立响应上限为 256 B，subscription ID 上限为 256 B，清理响应上限为 64 B，清理请求上限为 1,620 B；不支持该调用能力的 transport 不会降级到普通无界控制调用。HTTP 能力不产生 push 来源，也不能借其他 endpoint 补票。strict 使用固定多数 Q，并至少要求两个成员；multi-source Client 只有一个可订阅来源时拒绝建立。单源 Client 使用 Forwarded 保证，不升级为 Corroborated；没有公开独立 Selected 订阅模式。
 
 Client关闭后，root/view的三个订阅入口均在网络前返回ErrPoolClosed，不创建流句柄。非法查询/策略保留各入口既有的检查顺序；HTTP-only及strict仅一个可订阅来源的能力拒绝也在本地完成。
 
