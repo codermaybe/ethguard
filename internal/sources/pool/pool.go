@@ -61,7 +61,9 @@ func (p *Pool) SubscriptionSources() ([]*Source, error) {
 type Pool struct {
 	mu      sync.RWMutex
 	sources []*Source
-	byID    map[string]*Source
+	// byID is populated before NewWithMembers returns and never changed
+	// afterwards, including during Close. Identity lookups need no lock.
+	byID map[string]*Source
 
 	dialer          upstream.Dialer
 	expectedChainID uint64
@@ -269,8 +271,6 @@ func (p *Pool) isClosed() bool {
 // is an unknown member. A closed pool keeps its objects addressable for
 // callers that still hold them; it does not change membership.
 func (p *Pool) SourceByID(id string) (*Source, bool) {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
 	source := p.byID[id]
 	return source, source != nil
 }

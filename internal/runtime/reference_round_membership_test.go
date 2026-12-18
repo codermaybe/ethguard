@@ -41,6 +41,53 @@ func referenceRoundFleet(t *testing.T) (*pool.Pool, []*rpctest.Node, []*pool.Sou
 	return p, nodes, sources, shared
 }
 
+// A directly constructed basis owns its order and denominator; resolving its
+// IDs must not substitute pool order, deduplicate, or depend on live transports.
+func TestReferenceBasisSourcesPreservesDirectBasis(t *testing.T) {
+	p, err := pool.NewWithMembers(1, []pool.Member{
+		{Name: "a", URL: "http://a.invalid"},
+		{Name: "b", URL: "http://b.invalid"},
+		{Name: "c", URL: "http://c.invalid"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	sources := p.VotingMembers()
+	stage := &ReferenceStage{pool: p}
+	for _, closed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("closed=%t", closed), func(t *testing.T) {
+			if closed {
+				p.Close()
+			}
+			refs := []rpc.SourceRef{sources[2].Ref(), sources[0].Ref(), sources[2].Ref()}
+			refs[0].Name = "caller-owned display"
+			refs[0].URL = "http://display.invalid"
+			rule := adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 3}
+			basis := adjudication.FreezeBasis(refs, rule)
+			members, err := stage.basisSources(basis)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(members) != 3 || members[0] != sources[2] || members[1] != sources[0] || members[2] != sources[2] {
+				t.Fatalf("direct basis order or repeated ID changed: %v", members)
+			}
+			if basis.Size() != 3 || basis.Required() != 3 || basis.Corroboration != rule || basis.Member(0) != refs[0] {
+				t.Fatalf("resolution changed the caller's identity/rule/denominator: %+v", basis)
+			}
+			members[0] = nil
+			again, err := stage.basisSources(basis)
+			if err != nil || len(again) != 3 || again[0] != sources[2] {
+				t.Fatalf("resolution leaked member storage: %v, %v", again, err)
+			}
+			unknown := adjudication.FreezeBasis([]rpc.SourceRef{sources[0].Ref(), {ID: "unknown"}}, rule)
+			if got, err := stage.basisSources(unknown); !errors.Is(err, rpc.ErrInvalidRequest) || got != nil {
+				t.Fatalf("unknown member resolved partially: %v, %v", got, err)
+			}
+		})
+	}
+}
+
 // Reference rounds preserve every member slot even when the majority allows
 // them to cancel an already started minority request.
 func TestReferenceRoundKeepsFrozenMembership(t *testing.T) {
