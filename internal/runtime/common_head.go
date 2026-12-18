@@ -63,9 +63,21 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 		return r
 	}
 	defer stream.Close()
+	internalIndex := len(members)
 	consume := func(emission pool.Emission) {
 		index := indexes[emission.Src.ID()]
-		if raw, candidateErr := emission.Response.Candidate(false); candidateErr == nil {
+		// This is the first handoff of the response into the reference round.
+		// Internal corruption is not a bad provider vote and cannot be hidden
+		// by an otherwise sufficient path. Cleanup never calls consume.
+		fault := emission.Response.Err()
+		if err := emission.Response.Validate(); err != nil && !errors.Is(err, rpc.ErrNoResponse) {
+			fault = fmt.Errorf("%w: invalid reference response: %w", rpc.ErrInvalidOutcome, err)
+		}
+		if errors.Is(fault, rpc.ErrInvalidOutcome) || errors.Is(fault, rpc.ErrInvalidCanonicalResult) {
+			if index < internalIndex {
+				internalIndex, r.err = index, fault
+			}
+		} else if raw, candidateErr := emission.Response.Candidate(false); candidateErr == nil {
 			node, decodeErr := decodeReferenceNode(raw)
 			if decodeErr == nil && strings.HasPrefix(tag, "0x") {
 				want, parseErr := rpc.ParseHexQuantity(tag)
@@ -81,7 +93,11 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 			}
 		}
 		r.emissions[index] = emission
-		emission.FinalizeHealth(emission.Response.Err())
+		if errors.Is(fault, rpc.ErrInvalidOutcome) || errors.Is(fault, rpc.ErrInvalidCanonicalResult) {
+			emission.FinalizeHealth(fault)
+		} else {
+			emission.FinalizeHealth(emission.Response.Err())
+		}
 	}
 	required := snap.Required(len(members))
 	if snap.Mode == rpc.CorroborationForwarded {
@@ -137,13 +153,13 @@ collecting:
 			r.err = pool.ContextError(ctx)
 			break
 		}
-		if choose(results == nil) {
+		if r.err == nil && choose(results == nil) {
 			// Commit completion only while the invoking call is still live.
 			// Cleanup below never consults its later cancellation state.
 			r.err = pool.ContextError(ctx)
 			break
 		}
-		if !active && len(r.tips) >= required && queries < maxReferenceAncestors && !strings.HasPrefix(tag, "0x") {
+		if r.err == nil && !active && len(r.tips) >= required && queries < maxReferenceAncestors && !strings.HasPrefix(tag, "0x") {
 			var frontier chainpath.PathNode
 			found := false
 			for _, id := range ids {
@@ -171,7 +187,9 @@ collecting:
 			}
 		}
 		if results == nil && !active {
-			r.err = pool.ContextError(ctx)
+			if r.err == nil {
+				r.err = pool.ContextError(ctx)
+			}
 			break
 		}
 		select {

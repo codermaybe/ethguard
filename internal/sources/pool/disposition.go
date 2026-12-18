@@ -67,7 +67,9 @@ func DispositionFacts(exchange rpc.Exchange, answer rpc.AnswerSummary, callerErr
 	local := errors.Is(err, rpc.ErrMemoryBudget) && exchange.HTTPStatus < 400
 	capability := errors.Is(err, upstream.ErrBoundedReadUnsupported)
 	completed := errors.Is(err, rpc.ErrDecisionComplete)
-	internal := method.State == rpc.InterpretationInternalFailure || errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrInvalidOutcome)
+	// Invalid Response state is an adapter handoff defect, not malformed
+	// upstream JSON (which transports report through a valid AnswerInvalid).
+	internal := method.State == rpc.InterpretationInternalFailure || errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrInvalidOutcome) || errors.Is(err, rpc.ErrInvalidResponseState)
 	result := SourceDisposition{LocalExcluded: local || capability || completed}
 	methodCanceled := method.State == rpc.InterpretationUnassessed && isProcessingWaitCanceled(method.Cause)
 	completedHealthy := exchange.Progress == rpc.ExchangeCompleted && exchange.Cause == nil && exchange.HTTPStatus < 400 && answer.Kind == rpc.AnswerResult

@@ -142,6 +142,9 @@ func (e *StrictHeadEstablishment) finishCommon(basis adjudication.Basis, tag str
 			err = fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, malformed)
 		}
 		if err != nil {
+			if errors.Is(err, rpc.ErrInvalidOutcome) || errors.Is(err, rpc.ErrInvalidCanonicalResult) {
+				decision.Adjudication.Reason = rpc.ReasonInternalFailure
+			}
 			reference := evidenceFromDecision(decision, tag)
 			read.RecordRound(e.rec, started, anchorMethodName, decision, err, emissions, slotOutcome.Verdicts)
 			return strictHeadRound{reference: reference, emissions: emissions, collectErr: collectErr}, err

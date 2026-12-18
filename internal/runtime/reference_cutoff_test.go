@@ -227,6 +227,7 @@ func TestReferenceCleanupFreezesVotesAndPaths(t *testing.T) {
 		{name: "same", late: head},
 		{name: "different", late: other},
 		{name: "malformed", late: json.RawMessage(`{"duplicate":1,"duplicate":2}`)},
+		{name: "internal", late: head, fault: true},
 		{name: "parent", late: middle, parent: true},
 		{name: "parent-failure", late: middle, parent: true, fault: true},
 	} {
@@ -259,6 +260,9 @@ func TestReferenceCleanupFreezesVotesAndPaths(t *testing.T) {
 					d.Dialer = referenceContractFaultDialer{Dialer: d.Dialer, method: d.method}
 				}
 			}
+			if tc.fault && !tc.parent {
+				d.Dialer = referenceContractFaultDialer{Dialer: d.Dialer, method: d.method, endpoint: d.blocked}
+			}
 			p := cutoffPool(t, nodes, d)
 			capture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
 			ctx := sourcecapture.WithCapture(t.Context(), capture)
@@ -266,7 +270,11 @@ func TestReferenceCleanupFreezesVotesAndPaths(t *testing.T) {
 			stage := NewReferenceStage(ReferenceStageConfig{Pool: p, Recorder: recorder})
 			basis := read.FreezeBasis(p.VotingMembers(), adjudication.Corroboration{Floor: 2})
 			ref, err := stage.establish(ctx, basis, rpc.ReferenceRequest{Kind: rpc.ReferenceLatest}, adjudication.ReferencePurposeBusiness)
-			if err != nil || ref.Status != rpc.Corroborated || ref.Hash != hash || len(ref.Support) != 2 || len(ref.Paths) != 2 || len(ref.Reject) != 0 || len(ref.Adjudication.Candidates) != 1 || len(ref.Faults) != 0 {
+			wantFaults := 0
+			if tc.fault && !tc.parent {
+				wantFaults = 1
+			}
+			if err != nil || ref.Status != rpc.Corroborated || ref.Hash != hash || len(ref.Support) != 2 || len(ref.Paths) != 2 || len(ref.Reject) != 0 || len(ref.Adjudication.Candidates) != 1 || len(ref.Faults) != wantFaults {
 				t.Fatalf("cleanup changed reference: %+v / %v", ref, err)
 			}
 			if len(recorder.events) != 1 || recorder.events[0].Status != "corroborated" || len(recorder.events[0].Attempts) != 3 {
@@ -277,7 +285,9 @@ func TestReferenceCleanupFreezesVotesAndPaths(t *testing.T) {
 				if third.Relation != rpc.VerdictExcluded {
 					t.Fatalf("late parent extended child path: %+v", third)
 				}
-			} else if third.Relation != rpc.VerdictUnassessed || third.Answer.Interpretation.State != rpc.InterpretationUnassessed || third.Exchange.Progress != rpc.ExchangeCompleted || third.Answer.Kind != rpc.AnswerResult {
+			} else if tc.fault && (third.Relation != rpc.VerdictUnusable || third.Answer.Interpretation.State != rpc.InterpretationUnassessed || !errors.Is(third.Exchange.Cause, rpc.ErrInvalidOutcome)) {
+				t.Fatalf("late internal response was judged or lost its cause: %+v", third)
+			} else if !tc.fault && (third.Relation != rpc.VerdictUnassessed || third.Answer.Interpretation.State != rpc.InterpretationUnassessed || third.Exchange.Progress != rpc.ExchangeCompleted || third.Answer.Kind != rpc.AnswerResult) {
 				t.Fatalf("late head was judged or lost its answer: %+v", third)
 			}
 			seen := 0
@@ -294,7 +304,11 @@ func TestReferenceCleanupFreezesVotesAndPaths(t *testing.T) {
 			}
 			for i, member := range p.VotingMembers() {
 				assertReferenceCallCount(t, nodes[i], "eth_getBlockByNumber", 1)
-				if h := member.Health(); h.Successes != 1 || h.Failures != 0 || h.RequestInFlight != 0 {
+				wantSuccess := uint64(1)
+				if tc.fault && !tc.parent && i == 2 {
+					wantSuccess = 0
+				}
+				if h := member.Health(); h.Successes != wantSuccess || h.Failures != 0 || h.RequestInFlight != 0 {
 					t.Fatalf("source %d health: %+v", i, h)
 				}
 			}

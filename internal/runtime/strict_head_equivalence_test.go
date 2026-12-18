@@ -290,13 +290,17 @@ func TestReferenceMissingParentsKeepTipConflict(t *testing.T) {
 // rather than manufacture an all-down sentinel or accept another source's tip.
 type referenceContractFaultDialer struct {
 	transport.Dialer
-	method string
+	method   string
+	endpoint string
 }
 
 func (d referenceContractFaultDialer) DialContext(ctx context.Context, endpoint string) (transport.Transport, error) {
 	conn, err := d.Dialer.DialContext(ctx, endpoint)
 	if err != nil {
 		return nil, err
+	}
+	if d.endpoint != "" && endpoint != d.endpoint {
+		return conn, nil
 	}
 	return referenceContractFaultTransport{Transport: conn, method: d.method}, nil
 }
