@@ -13,6 +13,7 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/read"
+	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/internal/sources/transport"
 	nativehttp "github.com/codermaybe/ethguard/internal/sources/transport/http"
@@ -170,8 +171,8 @@ func (r *cutoffRecorder) RecordDecision(event observe.DecisionEvent) {
 type cleanupCutoffDialer struct {
 	transport.Dialer
 	blocked string
-	joining chan struct{}
-	release chan struct{}
+	method  string
+	hold    func(context.Context)
 }
 
 func (d *cleanupCutoffDialer) DialContext(ctx context.Context, endpoint string) (transport.Transport, error) {
@@ -192,11 +193,113 @@ type cleanupCutoffTransport struct {
 
 func (c *cleanupCutoffTransport) Call(ctx context.Context, method string, params ...any) rpc.Response {
 	response := c.Transport.Call(ctx, method, params...)
-	if method == "eth_getBlockByNumber" {
-		close(c.owner.joining)
-		<-c.owner.release
+	if method == c.owner.method {
+		c.owner.hold(ctx)
 	}
 	return response
+}
+
+func cutoffPool(t *testing.T, nodes []*rpctest.Node, d *cleanupCutoffDialer) *pool.Pool {
+	t.Helper()
+	members := make([]pool.Member, len(nodes))
+	for i, node := range nodes {
+		members[i] = pool.Member{Name: fmt.Sprintf("node-%d", i), URL: node.URL()}
+	}
+	p, err := pool.NewWithMembers(0, members, pool.WithDialer(d))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	return p
+}
+
+func TestReferenceCleanupFreezesVotesAndPaths(t *testing.T) {
+	head, hash := equivHeader(t, 100, "0x1")
+	other, _ := equivHeader(t, 100, "0x2")
+	middle, middleHash := equivHeader(t, 101, hash)
+	child, _ := equivHeader(t, 102, middleHash)
+	for _, tc := range []struct {
+		name   string
+		late   json.RawMessage
+		parent bool
+		fault  bool
+	}{
+		{name: "same", late: head},
+		{name: "different", late: other},
+		{name: "malformed", late: json.RawMessage(`{"duplicate":1,"duplicate":2}`)},
+		{name: "parent", late: middle, parent: true},
+		{name: "parent-failure", late: middle, parent: true, fault: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			held := make(chan struct{})
+			wait := func(call rpctest.Call) (any, error) {
+				select {
+				case <-held:
+					return head, nil
+				case <-call.Context.Done():
+					return nil, call.Context.Err()
+				}
+			}
+			nodes := equivFleet(t, wait, wait, rpctest.Value(tc.late))
+			d := &cleanupCutoffDialer{Dialer: nativehttp.NewDialer(), blocked: nodes[2].URL(), method: "eth_getBlockByNumber", hold: func(ctx context.Context) {
+				close(held)
+				<-ctx.Done()
+			}}
+			if tc.parent {
+				// The child lacks a path until its missing parent is supplied.
+				// Release the second matching head while that supply is in flight.
+				nodes[1].ReturnRaw("eth_getBlockByNumber", head)
+				nodes[2].ReturnRaw("eth_getBlockByNumber", child)
+				d.method = "eth_getBlockByHash"
+				for _, node := range nodes[:2] {
+					node.Handle(d.method, func(rpctest.Call) (any, error) { return nil, rpctest.RPCError(-32000, "missing parent") })
+				}
+				nodes[2].ReturnRaw(d.method, tc.late)
+				if tc.fault {
+					d.Dialer = referenceContractFaultDialer{Dialer: d.Dialer, method: d.method}
+				}
+			}
+			p := cutoffPool(t, nodes, d)
+			capture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
+			ctx := sourcecapture.WithCapture(t.Context(), capture)
+			recorder := &cutoffRecorder{}
+			stage := NewReferenceStage(ReferenceStageConfig{Pool: p, Recorder: recorder})
+			basis := read.FreezeBasis(p.VotingMembers(), adjudication.Corroboration{Floor: 2})
+			ref, err := stage.establish(ctx, basis, rpc.ReferenceRequest{Kind: rpc.ReferenceLatest}, adjudication.ReferencePurposeBusiness)
+			if err != nil || ref.Status != rpc.Corroborated || ref.Hash != hash || len(ref.Support) != 2 || len(ref.Paths) != 2 || len(ref.Reject) != 0 || len(ref.Adjudication.Candidates) != 1 || len(ref.Faults) != 0 {
+				t.Fatalf("cleanup changed reference: %+v / %v", ref, err)
+			}
+			if len(recorder.events) != 1 || recorder.events[0].Status != "corroborated" || len(recorder.events[0].Attempts) != 3 {
+				t.Fatalf("round events: %+v", recorder.events)
+			}
+			third := ref.Sources[2]
+			if tc.parent {
+				if third.Relation != rpc.VerdictExcluded {
+					t.Fatalf("late parent extended child path: %+v", third)
+				}
+			} else if third.Relation != rpc.VerdictUnassessed || third.Answer.Interpretation.State != rpc.InterpretationUnassessed || third.Exchange.Progress != rpc.ExchangeCompleted || third.Answer.Kind != rpc.AnswerResult {
+				t.Fatalf("late head was judged or lost its answer: %+v", third)
+			}
+			seen := 0
+			for _, entry := range capture.Snapshot().Raw {
+				if entry.Source == third.Source && (tc.parent && entry.Stage == "dependency" || !tc.parent && entry.Stage == "response") {
+					seen++
+					if tc.fault && entry.Error != rpc.ErrInvalidOutcome.Error() || !tc.fault && !bytes.Equal(entry.Value, tc.late) {
+						t.Fatalf("lost late material: %+v", entry)
+					}
+				}
+			}
+			if seen != 1 {
+				t.Fatalf("late material recorded %d times", seen)
+			}
+			for i, member := range p.VotingMembers() {
+				assertReferenceCallCount(t, nodes[i], "eth_getBlockByNumber", 1)
+				if h := member.Health(); h.Successes != 1 || h.Failures != 0 || h.RequestInFlight != 0 {
+					t.Fatalf("source %d health: %+v", i, h)
+				}
+			}
+		})
+	}
 }
 
 func TestReferenceCancellationDuringCleanupKeepsCompletedRound(t *testing.T) {
@@ -218,28 +321,12 @@ func TestReferenceCancellationDuringCleanupKeepsCompletedRound(t *testing.T) {
 		<-call.Context.Done()
 		return nil, call.Context.Err()
 	})
-	d := &cleanupCutoffDialer{Dialer: nativehttp.NewDialer(), blocked: nodes[2].URL(), joining: make(chan struct{}), release: make(chan struct{})}
-	members := make([]pool.Member, 3)
-	for i, node := range nodes {
-		members[i] = pool.Member{Name: fmt.Sprintf("node-%d", i), URL: node.URL()}
-	}
-	p, err := pool.NewWithMembers(0, members, pool.WithDialer(d))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(p.Close)
 	ctx, cancel := context.WithCancelCause(t.Context())
 	defer cancel(nil)
 	cause := errors.New("caller canceled during join")
-	go func() {
-		select {
-		case <-d.joining:
-			cancel(cause)
-			close(d.release)
-		case <-ctx.Done():
-			close(d.release)
-		}
-	}()
+	p := cutoffPool(t, nodes, &cleanupCutoffDialer{Dialer: nativehttp.NewDialer(), blocked: nodes[2].URL(), method: "eth_getBlockByNumber", hold: func(context.Context) {
+		cancel(cause)
+	}})
 	recorder := &cutoffRecorder{}
 	e := NewStrictHeadEstablishment(p, recorder, 0)
 	round, err := e.establish(ctx, p.VotingMembers(), read.FreezeBasis(p.VotingMembers(), adjudication.Corroboration{Floor: 2}), "latest", adjudication.ReferencePurposeBusiness)

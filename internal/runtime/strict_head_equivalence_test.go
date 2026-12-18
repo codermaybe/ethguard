@@ -139,23 +139,23 @@ func TestReferenceServiceStrictEvidence(t *testing.T) {
 		candidates int
 		reason     rpc.DecisionReason
 	}{
-		{name: "unanimous-latest", floor: 2, status: rpc.Corroborated, support: all, candidates: 1, reason: rpc.ReasonAccepted},
+		{name: "unanimous-latest", floor: 3, status: rpc.Corroborated, support: all, candidates: 1, reason: rpc.ReasonAccepted},
 		{name: "one-provider-down", down: true, floor: 2, status: rpc.Corroborated, support: pair, faults: 1, candidates: 1, reason: rpc.ReasonAccepted},
 		{name: "one-dissenting-head", serve: []headHandler{nil, nil, rpctest.Value(dissenting)}, floor: 2, status: rpc.Corroborated, support: pair, reject: []string{"node-2"}, candidates: 2, reason: rpc.ReasonAccepted},
 		{name: "encode-failure-stays-in-denominator", serve: []headHandler{nil, nil, rpctest.Value(malformed)}, floor: 2, status: rpc.Corroborated, support: pair, faults: 1, candidates: 1, reason: rpc.ReasonAccepted},
 		{name: "unanimity-floor-with-one-failure", down: true, mode: rpc.CorroborationUnanimity, floor: 3, status: rpc.Unknown, err: rpc.ErrInsufficientSupport, support: pair, faults: 1, candidates: 1, reason: rpc.ReasonInsufficientSupport},
-		{name: "safe-tag", tag: "safe", floor: 2, status: rpc.Corroborated, support: all, candidates: 1, reason: rpc.ReasonAccepted},
+		{name: "safe-tag", tag: "safe", floor: 3, status: rpc.Corroborated, support: all, candidates: 1, reason: rpc.ReasonAccepted},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			nodes := equivFleet(t, tc.serve...)
-			attempts := len(nodes)
 			if tc.down {
 				nodes[2].Close()
-				// The pool retries a failed read twice. Let both retries finish
-				// before the majority can cancel the failed provider's request.
-				attempts += 2
 			}
-			stage := NewReferenceStage(ReferenceStageConfig{Pool: collectedHeadPool(t, nodes, attempts), Timeout: equivTimeout, Recorder: observe.Nop})
+			p := equivPool(t, nodes)
+			if tc.floor == 2 {
+				waitForThirdHead(t, p, nodes[0], raw, tc.down)
+			}
+			stage := NewReferenceStage(ReferenceStageConfig{Pool: p, Timeout: equivTimeout, Recorder: observe.Nop})
 			ref, err := NewReferenceService(stage, adjudication.Corroboration{Mode: tc.mode, Floor: tc.floor}).Establish(context.Background(), tc.tag, testReceiveLimits())
 			if !errors.Is(err, tc.err) || ref.Status != tc.status {
 				t.Fatalf("status/error = %s / %v, want %s / %v", ref.Status, err, tc.status, tc.err)

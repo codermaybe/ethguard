@@ -193,8 +193,9 @@ collecting:
 	// establishment, while cancellation during join cannot revise completion.
 	stopLookup()
 	if active {
-		result := <-lookup
-		r.recordParentLookup(result.node, result.faults, result.err)
+		// Join the supplier without extending a frozen path or changing the
+		// round's failure. Dependency capture is owned by the lookup itself.
+		<-lookup
 	}
 	stream.Close()
 	for emission := range stream.Results() {
@@ -205,7 +206,10 @@ collecting:
 				emission.Response.Exchange.Cause = rpc.ErrDecisionComplete
 			}
 		}
-		consume(emission)
+		// Keep the actual exchange and raw answer for diagnostics. A head
+		// first received during cleanup has no method judgment or path vote.
+		r.emissions[indexes[emission.Src.ID()]] = emission
+		emission.FinalizeHealth(emission.Response.Err())
 	}
 	if r.err != nil {
 		r.found = false

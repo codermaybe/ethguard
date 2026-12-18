@@ -170,9 +170,8 @@ func TestReferenceRoundSourceIdentityIsFrozenBasis(t *testing.T) {
 	for _, node := range nodes {
 		node.Return("eth_getBalance", "0x64")
 	}
-	// Wait for the client transports to receive all three heads before the
-	// majority can cancel a dissenting response still in flight.
-	p := collectedHeadPool(t, nodes, len(nodes))
+	p := equivPool(t, nodes)
+	waitForThirdHead(t, p, nodes[0], head, false)
 	members := p.VotingMembers()
 	want := []rpc.SourceRef{members[0].Ref(), members[1].Ref(), members[2].Ref()}
 	ref, _, err := phaseMappingAggregate(t, p)
