@@ -79,10 +79,10 @@ func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool
 		members = e.pool.VotingMembers()
 	}
 	common := e.collectCommon(ctx, members, snap, tag)
-	return e.finishCommon(ctx, members, snap, tag, purpose, common, started)
+	return e.finishCommon(members, snap, tag, purpose, common, started)
 }
 
-func (e *StrictHeadEstablishment) finishCommon(ctx context.Context, members []*pool.Source, snap adjudication.Corroboration, tag string, purpose adjudication.ReferencePurpose, common commonHeadRound, started time.Time) (strictHeadRound, error) {
+func (e *StrictHeadEstablishment) finishCommon(members []*pool.Source, snap adjudication.Corroboration, tag string, purpose adjudication.ReferencePurpose, common commonHeadRound, started time.Time) (strictHeadRound, error) {
 	emissions, collectErr := common.emissions, common.err
 	if collectErr == nil {
 		answered := false
@@ -100,10 +100,8 @@ func (e *StrictHeadEstablishment) finishCommon(ctx context.Context, members []*p
 			}
 		}
 	}
-	// Admission's shape-reservation stage runs before resolution, exactly as
-	// the pipeline's does: a malformed body can never win a cluster. The raw
-	// response keeps its original bytes while admission records its judgment.
-	read.RejectUnsafeJSON(emissions)
+	// collectCommon admits every candidate through the header owner's full
+	// JSON safety and commitment checks, preserving rejected source bytes too.
 	participants := make([]rpc.SourceRef, len(emissions))
 	for i, emission := range emissions {
 		participants[i] = emission.Src.Ref()
@@ -133,6 +131,15 @@ func (e *StrictHeadEstablishment) finishCommon(ctx context.Context, members []*p
 	decision := slotOutcome.Decision
 	decision.Participants = participants
 	decision.Adjudication.Required = snap.Required(len(members))
+	if errors.Is(collectErr, context.Canceled) || errors.Is(collectErr, context.DeadlineExceeded) {
+		// Collection has already fixed this round's failure. Preserve admitted
+		// source facts without adjudicating partial tips into success or shortage.
+		decision = attachReferenceParentFaults(decision, common.parentFaults)
+		decision = attachRoundFaults(decision, collectErr)
+		reference := evidenceFromDecision(decision, tag)
+		read.RecordRound(e.rec, started, anchorMethodName, decision, collectErr, emissions, slotOutcome.Verdicts)
+		return strictHeadRound{reference: reference, emissions: emissions, collectErr: collectErr}, collectErr
+	}
 	if !read.RoundHasUsable(decision.Sources) {
 		err := collectErr
 		if err != nil {
@@ -161,7 +168,7 @@ func (e *StrictHeadEstablishment) finishCommon(ctx context.Context, members []*p
 	// NewCanonicalSlot has checked each material response. Resolve validates
 	// the resulting source facts and verdicts before restoring wire spelling.
 	decision = attachReferenceParentFaults(outcome.Decision, common.parentFaults)
-	if ctx.Err() == nil && !errors.Is(resolveErr, rpc.ErrInvalidOutcome) && !errors.Is(resolveErr, rpc.ErrInvalidCanonicalResult) && (common.parentInternal != nil || !common.found && common.parentResource != nil) {
+	if !errors.Is(resolveErr, rpc.ErrInvalidOutcome) && !errors.Is(resolveErr, rpc.ErrInvalidCanonicalResult) && (common.parentInternal != nil || !common.found && common.parentResource != nil) {
 		decision.Status, decision.Value = rpc.Unknown, nil
 		decision.Adjudication.Reason = rpc.ReasonResourceLimit
 		resolveErr = common.parentResource

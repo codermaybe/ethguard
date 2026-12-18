@@ -116,6 +116,7 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 	queries := 0
 	tried := make(map[string]bool)
 	results := stream.Results()
+collecting:
 	for {
 		// Consume completions already available before selecting. This avoids
 		// discarding known evidence without waiting for a blocked minority.
@@ -137,6 +138,9 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 			break
 		}
 		if choose(results == nil) {
+			// Commit completion only while the invoking call is still live.
+			// Cleanup below never consults its later cancellation state.
+			r.err = pool.ContextError(ctx)
 			break
 		}
 		if !active && len(r.tips) >= required && queries < maxReferenceAncestors && !strings.HasPrefix(tag, "0x") {
@@ -167,11 +171,13 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 			}
 		}
 		if results == nil && !active {
+			r.err = pool.ContextError(ctx)
 			break
 		}
 		select {
 		case <-ctx.Done():
 			r.err = pool.ContextError(ctx)
+			break collecting
 		case emission, ok := <-results:
 			if !ok {
 				results = nil
@@ -183,6 +189,8 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 			r.recordParentLookup(result.node, result.faults, result.err)
 		}
 	}
+	// The observation cutoff is now fixed: cancellation observed above stops
+	// establishment, while cancellation during join cannot revise completion.
 	stopLookup()
 	if active {
 		result := <-lookup
@@ -190,7 +198,7 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 	}
 	stream.Close()
 	for emission := range stream.Results() {
-		if r.found && ctx.Err() == nil && errors.Is(emission.Response.Exchange.Cause, context.Canceled) {
+		if r.found && r.err == nil && errors.Is(emission.Response.Exchange.Cause, context.Canceled) {
 			if emission.Response.Exchange.Progress == rpc.ExchangeCompleted && emission.Response.Answer.Kind != rpc.AnswerUnassessed {
 				emission.Response.Exchange.Cause = nil
 			} else {
@@ -199,8 +207,8 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 		}
 		consume(emission)
 	}
-	if ctx.Err() != nil {
-		r.err, r.found = pool.ContextError(ctx), false
+	if r.err != nil {
+		r.found = false
 	} else if r.parentInternal != nil {
 		r.err, r.found = r.parentInternal, false
 	} else if !r.found && r.parentResource != nil {
