@@ -131,36 +131,65 @@ func (a *Aggregator) observe(state *invocationState, members []*pool.Source) {
 		IdentityResponseLimit: state.limits.IdentityResponseLimit,
 	}
 	if state.plan.Read != nil && state.reference != nil {
-		opts.Read = func(ctx context.Context, src *pool.Source) (json.RawMessage, error) {
+		opts.Read = func(ctx context.Context, src *pool.Source) pool.Emission {
 			slot := &state.slots[indices[src.ID()]]
 			remaining := state.limits.MaxRetainedResponseBytes
+			var facts pool.ResponseSummary
+			// Local refusals belong to this receive boundary, not the last
+			// dependency's transport. Keep any actual answer already observed.
+			localFailure := func(err error) {
+				if facts.Answer.Kind == rpc.AnswerResult || facts.Answer.Kind == rpc.AnswerProtocolError {
+					facts.Answer.Interpretation = rpc.Interpretation{Cause: err}
+				} else {
+					facts.Exchange.Cause = err
+				}
+			}
 			call := func(ctx context.Context, method string, params []any) (json.RawMessage, error) {
 				if err := slot.dependencyUsage.claim(ctx, state.limits.Request); err != nil {
+					localFailure(err)
 					return nil, err
 				}
 				ceiling := state.limits.DependencyCeiling()
 				if state.limits.MaxRetainedResponseBytes > 0 {
 					if remaining <= 0 {
-						return nil, &transport.BodyLimitError{Source: transport.LocalMethodCap, Limit: 0}
+						err := &transport.BodyLimitError{Source: transport.LocalMethodCap, Limit: 0}
+						localFailure(err)
+						return nil, err
 					}
 					if ceiling == 0 || remaining < ceiling {
 						ceiling = remaining
 					}
 				}
-				raw, err := a.callDependency(ctx, state, src, method, params, ceiling)
+				response := a.callDependency(ctx, state, src, method, params, ceiling)
+				facts = pool.ResponseSummary{Exchange: response.Exchange, Answer: rpc.AnswerSummary{Kind: response.Answer.Kind, Cause: response.Answer.Cause, Interpretation: response.Answer.Interpretation}}
+				raw, err := response.Answer.Result, response.Err()
 				if err == nil && state.limits.MaxRetainedResponseBytes > 0 {
 					if int64(len(raw)) > remaining {
-						return nil, &transport.BodyLimitError{Source: transport.LocalMethodCap, Limit: remaining}
+						err := &transport.BodyLimitError{Source: transport.LocalMethodCap, Limit: remaining}
+						localFailure(err)
+						return nil, err
 					}
 					remaining -= int64(len(raw))
 				}
 				return raw, err
 			}
-			raw, err := state.plan.Read(ctx, state.admissionRequest, state.reference, call)
+			raw, judgment, err := state.plan.Read(ctx, state.admissionRequest, state.reference, call)
 			if err == nil && state.limits.MaxRetainedResponseBytes > 0 && int64(len(raw)) > state.limits.MaxRetainedResponseBytes {
-				return nil, &transport.BodyLimitError{Source: transport.LocalMethodCap, Limit: state.limits.MaxRetainedResponseBytes}
+				err = &transport.BodyLimitError{Source: transport.LocalMethodCap, Limit: state.limits.MaxRetainedResponseBytes}
+				localFailure(err)
 			}
-			return raw, err
+			if err != nil {
+				if judgment.Cause != nil && (facts.Answer.Kind == rpc.AnswerResult || facts.Answer.Kind == rpc.AnswerProtocolError) {
+					facts.Answer.Interpretation = judgment
+				} else if facts.Exchange.Cause == nil && facts.Answer.Kind == rpc.AnswerUnassessed {
+					// No dependency was started; there is no protocol answer.
+					facts.Exchange.Cause = err
+				}
+				return pool.Emission{Summary: &facts}
+			}
+			// A composite result is a new, still-untrusted document. Never
+			// use an individual dependency body as its successful result.
+			return pool.Emission{Response: rpc.Response{Exchange: facts.Exchange, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: raw}}}
 		}
 	}
 	forward := state.forwarded()
@@ -174,7 +203,7 @@ func (a *Aggregator) observe(state *invocationState, members []*pool.Source) {
 			emissions, state.collectErr = a.pool.Collect(state.ctx, state.preparedMethod, state.wireParams, opts)
 		}
 		for _, emission := range emissions {
-			state.slots[indices[emission.Src.ID()]].Emission = emission
+			state.slots[indices[emission.Src.ID()]].receive(emission)
 		}
 		a.admitBatch(state)
 	}
@@ -248,7 +277,8 @@ func (a *Aggregator) sameSourceCaller(state *invocationState, i int, permits ...
 		if hadPermit {
 			permit.releaseIfHeld()
 		}
-		raw, callErr := a.callDependency(callCtx, state, src, method, params, state.limits.DependencyCeiling())
+		response := a.callDependency(callCtx, state, src, method, params, state.limits.DependencyCeiling())
+		raw, callErr := response.Answer.Result, response.Err()
 		if hadPermit {
 			if reacquireErr := permit.acquire(callCtx); reacquireErr != nil {
 				if callErr != nil {
@@ -267,12 +297,12 @@ func (a *Aggregator) sameSourceCaller(state *invocationState, i int, permits ...
 // callDependency executes one logical same-source dependency and records its
 // returned raw/error fact once, before any decode permit is reacquired. The
 // caller owns preflight claims, composite retention and decode-permit policy.
-func (a *Aggregator) callDependency(ctx context.Context, state *invocationState, src *pool.Source, method string, params []any, ceiling int64) (json.RawMessage, error) {
-	raw, err := a.pool.CallSourceWithLimits(ctx, src, method, params, ceiling, state.limits.IdentityResponseLimit)
+func (a *Aggregator) callDependency(ctx context.Context, state *invocationState, src *pool.Source, method string, params []any, ceiling int64) rpc.Response {
+	response := a.pool.CallSourceWithLimits(ctx, src, method, params, ceiling, state.limits.IdentityResponseLimit)
 	if state.sourceCapture != nil {
-		state.recordEvidence("dependency", method, src.Ref(), raw, evidenceError(ctx, err))
+		state.recordEvidence("dependency", method, src.Ref(), response.Answer.Result, evidenceError(ctx, response.Err()))
 	}
-	return raw, err
+	return response
 }
 
 // resolvePhase gives internal faults priority even when quorum is in reach.

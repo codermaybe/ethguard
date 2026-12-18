@@ -18,6 +18,9 @@ import (
 type Emission struct {
 	// Response retains communication, protocol and method facts without flattening.
 	Response rpc.Response
+	// Summary replaces Response when a composite operation failed without a
+	// complete result. It preserves real dependency facts, never a chunk body.
+	Summary *ResponseSummary
 	// Src is the source that answered (or failed).
 	Src *Source
 	// RTT is the round-trip time of the attempted call; zero when the call
@@ -32,6 +35,24 @@ type Emission struct {
 	Evidence json.RawMessage
 
 	health *emissionHealth
+}
+
+// ResponseSummary is the payload-free alternative to a complete Response.
+// Producers must populate exactly one representation in an Emission.
+type ResponseSummary struct {
+	Exchange rpc.Exchange
+	Answer   rpc.AnswerSummary
+}
+
+func (e Emission) responseFacts() (rpc.Exchange, rpc.AnswerSummary, error) {
+	if e.Summary != nil {
+		if e.Response.Exchange.Progress != rpc.ExchangeNotStarted || e.Response.Exchange.HTTPStatus != 0 || e.Response.Exchange.Cause != nil || e.Response.Answer.Kind != rpc.AnswerUnassessed || e.Response.Answer.Result != nil || e.Response.Answer.RPCError != nil || e.Response.Answer.Cause != nil || e.Response.Answer.Interpretation.State != rpc.InterpretationUnassessed || e.Response.Answer.Interpretation.Cause != nil {
+			return rpc.Exchange{}, rpc.AnswerSummary{}, rpc.ErrInvalidResponseState
+		}
+		return e.Summary.Exchange, e.Summary.Answer, e.Summary.Answer.Validate(e.Summary.Exchange)
+	}
+	r := e.Response
+	return r.Exchange, rpc.AnswerSummary{Kind: r.Answer.Kind, Cause: r.Answer.Cause, Interpretation: r.Answer.Interpretation}, r.Validate()
 }
 
 // FinalizeHealth completes deferred health accounting once, even across copies
@@ -100,18 +121,25 @@ func accountEmission(callCtx, parent context.Context, e *Emission, deferred bool
 	if !e.Attempted {
 		return
 	}
-	err := e.Response.Err()
+	exchange, answer, err := e.responseFacts()
+	if err != nil {
+		exchange, answer = rpc.Exchange{Cause: err}, rpc.AnswerSummary{}
+	} else {
+		err = exchange.Cause
+		if err == nil {
+			err = answer.Interpretation.Cause
+		}
+		if err == nil {
+			err = answer.Cause
+		}
+	}
 	callerErr, taskErr := parent.Err(), callCtx.Err()
 	if deferred {
-		response := e.Response
-		if invalid := response.Validate(); invalid != nil {
-			response = rpc.Response{Exchange: rpc.Exchange{Cause: invalid}}
-		}
-		e.health = &emissionHealth{src: e.Src, err: err, rtt: e.RTT, exchange: response.Exchange,
-			answer: rpc.AnswerSummary{Kind: response.Answer.Kind, Cause: response.Answer.Cause, Interpretation: response.Answer.Interpretation}, callerErr: callerErr, taskErr: taskErr}
+		e.health = &emissionHealth{src: e.Src, err: err, rtt: e.RTT, exchange: exchange,
+			answer: answer, callerErr: callerErr, taskErr: taskErr}
 		return
 	}
-	accountAttempt(e.Src, err, e.RTT, Disposition(e.Response, callerErr, taskErr).HealthDelta)
+	accountAttempt(e.Src, err, e.RTT, DispositionFacts(exchange, answer, callerErr, taskErr).HealthDelta)
 }
 
 // CollectOptions configures one fan-out. Zero value is a sensible default.
@@ -126,7 +154,9 @@ type CollectOptions struct {
 	IdentityResponseLimit int64
 	// Read is a source-local, idempotent composite operation used by the
 	// read pipeline. Each dependent request still uses CallSourceWithLimits scheduling.
-	Read func(context.Context, *Source) (json.RawMessage, error)
+	// The callback transfers either Response or Summary, never both. The pool
+	// supplies source, timing, dispatch and health metadata itself.
+	Read func(context.Context, *Source) Emission
 	// Sources fixes the exact source objects captured by an outer invocation.
 	// Closed members remain visible as failed emissions instead of being
 	// replaced by a later membership configuration.
@@ -383,50 +413,54 @@ func (p *Pool) Forward(ctx context.Context, method string, params []any, opts Co
 
 // CallSourceWithLimits applies the parent call's response and identity ceilings
 // to a dependent request on the same captured source.
-func (p *Pool) CallSourceWithLimits(ctx context.Context, src *Source, method string, params []any, responseLimit, identityResponseLimit int64) (json.RawMessage, error) {
+func (p *Pool) CallSourceWithLimits(ctx context.Context, src *Source, method string, params []any, responseLimit, identityResponseLimit int64) rpc.Response {
 	if responseLimit != 0 || identityResponseLimit != 0 {
 		if err := ContextError(ctx); err != nil {
-			return nil, err
+			return rpc.Response{Exchange: rpc.Exchange{Cause: err}}
 		}
 		if err := validateReadLimits(responseLimit, identityResponseLimit); err != nil {
-			return nil, err
+			return rpc.Response{Exchange: rpc.Exchange{Cause: err}}
 		}
 	}
 	if src == nil {
-		return nil, ErrNoEligibleSource
+		return rpc.Response{Exchange: rpc.Exchange{Cause: ErrNoEligibleSource}}
 	}
 	if identityResponseLimit > 0 {
 		if err := checkBoundedReadMembers([]*Source{src}, responseLimit, identityResponseLimit); err != nil {
-			return nil, err
+			return rpc.Response{Exchange: rpc.Exchange{Cause: err}}
 		}
 	}
 	// Admission dependencies are part of validating one primary response;
 	// malformed or unavailable optional content must not alter source health,
 	// but they still consume the source's shared scheduling budget.
-	for attempt := 0; attempt < 3; attempt++ {
+	var response rpc.Response
+	for attempt := range 3 {
 		one, cancel := context.WithTimeout(ctx, 2*time.Second)
 		release, err := src.acquireRequest(one)
 		if err != nil {
 			cancel()
-			return nil, err
+			response.Exchange.Cause = errors.Join(err, response.Exchange.Cause)
+			return response
 		}
-		response, _ := collectOne(one, src, method, params, responseLimit, identityResponseLimit)
+		response, _ = collectOne(one, src, method, params, responseLimit, identityResponseLimit)
 		release()
 		cancel()
 		if !retryableReadResponse(ctx, response) || attempt == 2 {
-			return response.Answer.Result, response.Err()
+			return response
 		}
 		timer := time.NewTimer(time.Duration(50*(1<<attempt)) * time.Millisecond)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return nil, ContextError(ctx)
+			// Waiting for recovery is local work. Preserve the final actual
+			// exchange, including its HTTP status and protocol answer.
+			response.Exchange.Cause = errors.Join(ContextError(ctx), response.Exchange.Cause)
+			return response
 		case <-timer.C:
 		}
 	}
 	panic("unreachable read retry")
 }
-
 func shouldRecordFailure(parent context.Context, err error) bool {
 	return err != nil && Disposition(rpc.Response{Exchange: rpc.Exchange{Cause: err}}, parent.Err(), nil).HealthDelta < 0
 }

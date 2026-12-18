@@ -135,9 +135,9 @@ func TestReadStreamCanceledBeforeCompositeDispatch(t *testing.T) {
 	cancel()
 	// Both the free concurrency slot and the cancellation are ready. A
 	// dispatch that wins the slot must still leave the member unattempted.
-	opts := CollectOptions{Read: func(context.Context, *Source) (json.RawMessage, error) {
+	opts := CollectOptions{Read: func(context.Context, *Source) Emission {
 		t.Error("composite read started after cancellation")
-		return nil, context.Canceled
+		return Emission{Response: rpc.Response{Exchange: rpc.Exchange{Cause: context.Canceled}}}
 	}}
 	for range 32 {
 		emissions, err := runBoundedReadRoute(ctx, p, "stream", opts)
@@ -168,8 +168,8 @@ func TestReadStreamCloseDoesNotPenalizeCanceledMinority(t *testing.T) {
 			p := recoveryPool(t, peer)
 			opts := CollectOptions{DeferHealth: tt.deferred}
 			if tt.composite {
-				opts.Read = func(ctx context.Context, src *Source) (json.RawMessage, error) {
-					return p.CallSourceWithLimits(ctx, src, "eth_getBalance", nil, 0, 0)
+				opts.Read = func(ctx context.Context, src *Source) Emission {
+					return Emission{Response: p.CallSourceWithLimits(ctx, src, "eth_getBalance", nil, 0, 0)}
 				}
 			}
 			stream, err := p.StreamMemberResponses(t.Context(), "eth_getBalance", nil, opts)
@@ -277,8 +277,8 @@ func TestCompositeReadRecoversCoolingSourceWithoutNestedLease(t *testing.T) {
 	src.stats.mu.Unlock()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	stream, err := p.StreamMemberResponses(ctx, "eth_getLogs", nil, CollectOptions{Read: func(ctx context.Context, member *Source) (json.RawMessage, error) {
-		return p.CallSourceWithLimits(ctx, member, "eth_getBlockByHash", []any{"fixed", false}, 0, 0)
+	stream, err := p.StreamMemberResponses(ctx, "eth_getLogs", nil, CollectOptions{Read: func(ctx context.Context, member *Source) Emission {
+		return Emission{Response: p.CallSourceWithLimits(ctx, member, "eth_getBlockByHash", []any{"fixed", false}, 0, 0)}
 	}})
 	if err != nil {
 		t.Fatal(err)

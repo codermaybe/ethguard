@@ -78,7 +78,7 @@ func TestSourceBudgetSharedByReadWriteAndAdmission(t *testing.T) {
 			case "write":
 				emissions, err = p.Broadcast(waitCtx, "eth_sendRawTransaction", nil)
 			case "admission":
-				_, err = p.CallSourceWithLimits(waitCtx, source, "eth_getUncleByBlockHashAndIndex", nil, 0, 0)
+				err = p.CallSourceWithLimits(waitCtx, source, "eth_getUncleByBlockHashAndIndex", nil, 0, 0).Err()
 			}
 			if !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("budget wait err = %v", err)

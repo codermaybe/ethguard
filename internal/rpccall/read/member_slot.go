@@ -35,6 +35,17 @@ type responseFacts struct {
 	answer   rpc.AnswerSummary
 }
 
+// receive transfers a payload-free failure into the slot's existing compact
+// representation. It never retains both a complete response and its summary.
+func (slot *memberSlot) receive(emission pool.Emission) {
+	slot.Emission = emission
+	if emission.Summary != nil {
+		slot.summary = &responseFacts{exchange: emission.Summary.Exchange, answer: emission.Summary.Answer}
+		slot.Response = rpc.Response{}
+		slot.Emission.Summary = nil
+	}
+}
+
 func (slot memberSlot) sourceFacts() rpc.SourceSummary {
 	facts := adjudication.SourceFacts(ObservationFromEmission(slot.Emission))
 	if slot.summary != nil {
@@ -60,7 +71,7 @@ func (slot *memberSlot) compactResponse() {
 func slotsFromEmissions(emissions []pool.Emission) []memberSlot {
 	slots := make([]memberSlot, len(emissions))
 	for i, emission := range emissions {
-		slots[i].Emission = emission
+		slots[i].receive(emission)
 	}
 	return slots
 }
@@ -151,7 +162,7 @@ func (a *Aggregator) admitSlot(state *invocationState, i int) {
 	}
 	var errText string
 	if state.sourceCapture != nil {
-		errText = evidenceError(state.ctx, state.slots[i].Response.Err())
+		errText = evidenceError(state.ctx, adjudication.SourceCause(state.slots[i].sourceFacts(), state.plan.Engine.AcceptsProtocolError()))
 	}
 	response := state.slots[i].Response
 	bodyEligible := response.Exchange.Cause == nil && (response.Answer.Kind == rpc.AnswerResult && len(response.Answer.Result) > 0 || state.plan.Engine.AcceptsProtocolError() && response.Answer.Kind == rpc.AnswerProtocolError)
@@ -182,6 +193,13 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, permit *
 		return
 	}
 	defer func() { slot.complete = true }()
+	if slot.summary != nil {
+		if err := slot.summary.answer.Validate(slot.summary.exchange); err != nil {
+			state.internalFault = errors.Join(state.internalFault, fmt.Errorf("%w: invalid source summary: %w", rpc.ErrInvalidOutcome, err))
+		}
+		// There is no complete composite document to parse or process.
+		return
+	}
 	if err := slot.Response.Validate(); err != nil && !errors.Is(err, rpc.ErrNoResponse) {
 		state.internalFault = errors.Join(state.internalFault, fmt.Errorf("%w: invalid source response: %w", rpc.ErrInvalidOutcome, err))
 		return

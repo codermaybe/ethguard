@@ -90,13 +90,8 @@ func (p *Pool) StreamMemberResponses(ctx context.Context, method string, params 
 				}
 				defer func() { <-sem }()
 				started := time.Now()
-				raw, err := opts.Read(callCtx, src)
-				e := Emission{Src: src, Attempted: true, RTT: time.Since(started)}
-				if err == nil {
-					e.Response = rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: raw}}
-				} else {
-					e.Response.Exchange = rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: err}
-				}
+				e := opts.Read(callCtx, src)
+				e.Src, e.Attempted, e.RTT = src, true, time.Since(started)
 				accountEmission(callCtx, ctx, &e, opts.DeferHealth)
 				s.results <- e
 				return

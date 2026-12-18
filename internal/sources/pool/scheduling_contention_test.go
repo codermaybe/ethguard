@@ -28,7 +28,7 @@ func TestHeadAndParentLookupShareSourceBudget(t *testing.T) {
 
 		completed := make(chan error, 2)
 		go func() {
-			_, err := pool.CallSourceWithLimits(ctx, source, "eth_getBlockByHash", []any{"0xabc", false}, 0, 0)
+			err := pool.CallSourceWithLimits(ctx, source, "eth_getBlockByHash", []any{"0xabc", false}, 0, 0).Err()
 			completed <- err
 		}()
 		go func() {

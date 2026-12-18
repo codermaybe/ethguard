@@ -170,12 +170,12 @@ func TestWorkloadLimitsDependenciesShareOneMemberCounter(t *testing.T) {
 				plan.Engine = dependencyBatchEngine{plan.Engine}
 			}
 			if !tc.batch {
-				plan.Read = func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, call rpc.AdmissionCaller) (json.RawMessage, error) {
+				plan.Read = func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, call rpc.AdmissionCaller) (json.RawMessage, rpc.Interpretation, error) {
 					raw, err := call(ctx, "custom-read", nil)
 					if err == nil && tc.extraFirst && string(raw) == `"0x2"` {
 						_, err = call(ctx, "extra", nil)
 					}
-					return raw, err
+					return raw, rpc.Interpretation{}, err
 				}
 			}
 			limits := declaredReadLimits()

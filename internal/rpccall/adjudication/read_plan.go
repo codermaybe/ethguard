@@ -72,8 +72,12 @@ type ReadPlan struct {
 	// PrepareParam optionally validates and normalizes one declared request slot.
 	PrepareParam *RequestParamPreparation
 	// Read performs a source-local composite read at an established reference.
+	// A failure owned by the method returns its interpretation alongside the
+	// error; dependency failures retain the caller's actual exchange facts.
+	// Successful bytes are untrusted and still require the receiver's Parse;
+	// a composite read obtains its exchange facts through the supplied caller.
 	// Bind checks path-dependent result facts after ordinary object admission.
-	Read             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, rpc.AdmissionCaller) (json.RawMessage, error)
+	Read             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, rpc.AdmissionCaller) (json.RawMessage, rpc.Interpretation, error)
 	Bind             func(context.Context, rpc.Request, *rpc.ReferenceEvidence, jsonsafe.Value, rpc.AdmissionCaller) error
 	ProjectReference func(rpc.ReferenceEvidence) (json.RawMessage, error)
 }

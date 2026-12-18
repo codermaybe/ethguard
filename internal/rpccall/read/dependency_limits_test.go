@@ -96,17 +96,18 @@ func TestDependencyLimitsCompositeHTTPRejectsBeforeNextAppend(t *testing.T) {
 	p := fixedPoolWith(t, 1, nil, pool.Member{Name: "s", URL: node.URL(), Dialer: nativehttp.NewDialer()})
 	snap := adjudication.Corroboration{Floor: 1}
 	var appended atomic.Int32
-	plan := &adjudication.ReadPlan{Method: "m", Engine: adjudicationfixture.Strict(rpc.EncodeCanonicalJSON), Read: func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, call rpc.AdmissionCaller) (json.RawMessage, error) {
+	plan := &adjudication.ReadPlan{Method: "m", Engine: adjudicationfixture.Strict(rpc.EncodeCanonicalJSON), Read: func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, call rpc.AdmissionCaller) (json.RawMessage, rpc.Interpretation, error) {
 		var chunks []json.RawMessage
 		for range 3 {
 			raw, err := call(ctx, "chunk", nil)
 			if err != nil {
-				return nil, err
+				return nil, rpc.Interpretation{}, err
 			}
 			chunks = append(chunks, raw)
 			appended.Add(1)
 		}
-		return json.Marshal(chunks)
+		raw, err := json.Marshal(chunks)
+		return raw, rpc.Interpretation{}, err
 	}}
 	state := &invocationState{ctx: t.Context(), plan: plan, basis: testInvocation(snap, p.VotingMembers()), preparedMethod: "m", reference: &rpc.ReferenceEvidence{Hash: "0xabc"}, limits: ReceiveLimits{ResponseLimit: 1024, IdentityResponseLimit: 128, DependencyResponseLimit: 256, MaxRetainedResponseBytes: 200}}
 	a := New(p, snap)
@@ -169,14 +170,14 @@ func TestDependencyLimitsHTTPExactBoundaries(t *testing.T) {
 			p := fixedPoolWith(t, 1, nil, pool.Member{Name: "s", URL: node.URL(), Dialer: nativehttp.NewDialer()})
 			snap := adjudication.Corroboration{Floor: 1}
 			var accepted atomic.Int32
-			plan := &adjudication.ReadPlan{Method: "m", Engine: adjudicationfixture.Strict(rpc.EncodeCanonicalJSON), Read: func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, call rpc.AdmissionCaller) (json.RawMessage, error) {
+			plan := &adjudication.ReadPlan{Method: "m", Engine: adjudicationfixture.Strict(rpc.EncodeCanonicalJSON), Read: func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, call rpc.AdmissionCaller) (json.RawMessage, rpc.Interpretation, error) {
 				for i := range tc.chunks {
 					if _, err := call(ctx, "chunk"+string(rune('a'+i)), nil); err != nil {
-						return nil, err
+						return nil, rpc.Interpretation{}, err
 					}
 					accepted.Add(1)
 				}
-				return json.RawMessage(tc.result), nil
+				return json.RawMessage(tc.result), rpc.Interpretation{}, nil
 			}}
 			limits := declaredReadLimits()
 			limits.DependencyResponseLimit, limits.MaxRetainedResponseBytes = tc.dependency, tc.retained
@@ -323,10 +324,11 @@ func TestDependencyLimitsCompositeCanceledBeforeClaim(t *testing.T) {
 	p := fixedPoolWith(t, 1, nil, pool.Member{Name: "s", URL: node.URL(), Dialer: nativehttp.NewDialer()})
 	cause := errors.New("composite dependency canceled")
 	capture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 4096})
-	plan := &adjudication.ReadPlan{Method: "m", Engine: adjudicationfixture.Strict(rpc.EncodeCanonicalJSON), Read: func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, call rpc.AdmissionCaller) (json.RawMessage, error) {
+	plan := &adjudication.ReadPlan{Method: "m", Engine: adjudicationfixture.Strict(rpc.EncodeCanonicalJSON), Read: func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, call rpc.AdmissionCaller) (json.RawMessage, rpc.Interpretation, error) {
 		ctx, cancel := context.WithCancelCause(ctx)
 		cancel(cause)
-		return call(ctx, "forbidden", nil)
+		raw, err := call(ctx, "forbidden", nil)
+		return raw, rpc.Interpretation{}, err
 	}}
 	limits := declaredReadLimits()
 	limits.Request.MaxDependencies = 0
@@ -368,8 +370,9 @@ func TestDependencyLimitsHTTPTimeoutJoinsDependency(t *testing.T) {
 			a := New(p, snap)
 			var err error
 			if composite {
-				state.plan = &adjudication.ReadPlan{Method: "m", Engine: adjudicationfixture.Strict(rpc.EncodeCanonicalJSON), Read: func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, call rpc.AdmissionCaller) (json.RawMessage, error) {
-					return call(ctx, "dependency", nil)
+				state.plan = &adjudication.ReadPlan{Method: "m", Engine: adjudicationfixture.Strict(rpc.EncodeCanonicalJSON), Read: func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, call rpc.AdmissionCaller) (json.RawMessage, rpc.Interpretation, error) {
+					raw, err := call(ctx, "dependency", nil)
+					return raw, rpc.Interpretation{}, err
 				}}
 				a.observe(state, p.VotingMembers())
 				err = state.collectErr
@@ -405,11 +408,12 @@ func TestDependencyLimitsHTTPTimeoutJoinsDependency(t *testing.T) {
 func TestDependencyLimitsCompositeZeroRemainingStopsBeforeCall(t *testing.T) {
 	p, peer, _ := receiveLimitsPool(t, 1)
 	snap := adjudication.Corroboration{Floor: 1}
-	plan := &adjudication.ReadPlan{Method: "m", Engine: adjudicationfixture.Strict(rpc.EncodeCanonicalJSON), Read: func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, call rpc.AdmissionCaller) (json.RawMessage, error) {
+	plan := &adjudication.ReadPlan{Method: "m", Engine: adjudicationfixture.Strict(rpc.EncodeCanonicalJSON), Read: func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, call rpc.AdmissionCaller) (json.RawMessage, rpc.Interpretation, error) {
 		if _, err := call(ctx, "first", nil); err != nil {
-			return nil, err
+			return nil, rpc.Interpretation{}, err
 		}
-		return call(ctx, "must-not-send", nil)
+		raw, err := call(ctx, "must-not-send", nil)
+		return raw, rpc.Interpretation{}, err
 	}}
 	state := &invocationState{ctx: t.Context(), plan: plan, basis: testInvocation(snap, p.VotingMembers()), preparedMethod: "m", reference: &rpc.ReferenceEvidence{}, limits: ReceiveLimits{ResponseLimit: 1024, IdentityResponseLimit: 128, MaxRetainedResponseBytes: 5}}
 	New(p, snap).observe(state, p.VotingMembers())

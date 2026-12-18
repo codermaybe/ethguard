@@ -225,9 +225,9 @@ func TestBoundedReadCompositeContractStillPreflightsAllMembers(t *testing.T) {
 			}
 			t.Cleanup(p.Close)
 			calls := 0
-			opts := CollectOptions{ResponseLimit: 1024, IdentityResponseLimit: 256, Read: func(ctx context.Context, src *Source) (json.RawMessage, error) {
+			opts := CollectOptions{ResponseLimit: 1024, IdentityResponseLimit: 256, Read: func(ctx context.Context, src *Source) Emission {
 				calls++
-				return p.CallSourceWithLimits(ctx, src, "m", nil, 512, 256)
+				return Emission{Response: p.CallSourceWithLimits(ctx, src, "m", nil, 512, 256)}
 			}}
 			emissions, err := runBoundedReadRoute(t.Context(), p, "stream", opts)
 			if !supported {

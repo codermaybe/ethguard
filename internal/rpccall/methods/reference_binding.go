@@ -3,6 +3,7 @@ package methods
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/big"
 	"strconv"
@@ -169,28 +170,46 @@ func sourceObservesReference(ctx context.Context, ref *rpc.ReferenceEvidence, ca
 // readLogsOnReference decomposes a height range into hash-addressed requests
 // along one verified path. Empty blocks carry the same frozen path context as
 // nonempty blocks; no provider-local moving tag is sent during the traversal.
-func readLogsOnReference(ctx context.Context, req rpc.Request, ref *rpc.ReferenceEvidence, call rpc.AdmissionCaller) (json.RawMessage, error) {
+func readLogsOnReference(ctx context.Context, req rpc.Request, ref *rpc.ReferenceEvidence, call rpc.AdmissionCaller) (result json.RawMessage, judgment rpc.Interpretation, failure error) {
+	dependencyFailed := false
+	dependency := call
+	call = func(ctx context.Context, method string, params []any) (json.RawMessage, error) {
+		raw, err := dependency(ctx, method, params)
+		dependencyFailed = err != nil
+		return raw, err
+	}
+	defer func() {
+		if failure != nil && !dependencyFailed && judgment.Cause == nil {
+			state := rpc.InterpretationRejected
+			if errors.Is(failure, context.Canceled) || errors.Is(failure, context.DeadlineExceeded) {
+				state = rpc.InterpretationUnassessed
+			}
+			judgment = rpc.Interpretation{State: state, Cause: failure}
+		}
+	}()
+
 	filter, ok := req.Params[0].(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("%w: expected log filter", rpc.ErrInvalidRequest)
+		return nil, rpc.Interpretation{}, fmt.Errorf("%w: expected log filter", rpc.ErrInvalidRequest)
 	}
 	if _, pinned := filter["blockHash"]; pinned {
-		return call(ctx, req.Method, req.Params)
+		raw, err := call(ctx, req.Method, req.Params)
+		return raw, rpc.Interpretation{}, err
 	}
 	from, err := rangeHeight(filter["fromBlock"])
 	if err != nil {
-		return nil, err
+		return nil, rpc.Interpretation{}, err
 	}
 	to, err := rangeHeight(filter["toBlock"])
 	if err != nil {
-		return nil, err
+		return nil, rpc.Interpretation{}, err
 	}
 	end := ref
 	if ref.RangeEnd != nil {
 		end = ref.RangeEnd
 	}
 	if to != end.Height || from > to {
-		return nil, fmt.Errorf("%w: range does not match frozen endpoint", rpc.ErrAnchorMismatch)
+		return nil, rpc.Interpretation{}, fmt.Errorf("%w: range does not match frozen endpoint", rpc.ErrAnchorMismatch)
 	}
 	query := make(map[string]any, len(filter))
 	for key, v := range filter {
@@ -238,7 +257,9 @@ func readLogsOnReference(ctx context.Context, req rpc.Request, ref *rpc.Referenc
 			// Borrowing a row keeps the whole source array alive, including its
 			// outer whitespace. Bound that storage independently of output size.
 			if len(raw) > int(jsonsafe.MaxBodyBytes)-retained {
-				return fmt.Errorf("%w: log range exceeds retained response byte budget", rpc.ErrMalformedResponse)
+				failure := fmt.Errorf("%w: log range exceeds retained response byte budget", rpc.ErrMemoryBudget)
+				judgment = rpc.Interpretation{Cause: failure}
+				return failure
 			}
 			retained += len(raw)
 			chunks = append(chunks, view)
@@ -246,7 +267,7 @@ func readLogsOnReference(ctx context.Context, req rpc.Request, ref *rpc.Referenc
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, judgment, err
 	}
 	out := make(json.RawMessage, 1, total)
 	out[0] = '['
@@ -258,15 +279,14 @@ func readLogsOnReference(ctx context.Context, req rpc.Request, ref *rpc.Referenc
 			out = append(out, row.Raw()...)
 			return nil
 		}); err != nil {
-			return nil, err
+			return nil, rpc.Interpretation{}, err
 		}
 	}
 	out = append(out, ']')
-	// Per-block limits do not imply the combined document's value-count limit.
-	if err := jsonsafe.Validate(out); err != nil {
-		return nil, fmt.Errorf("%w: log range JSON: %v", rpc.ErrMalformedResponse, err)
-	}
-	return out, nil
+	// This is a new document: read's source admission owns its only complete
+	// Parse, including the global value count. Per-block admission is not a
+	// safety credential for these bytes.
+	return out, rpc.Interpretation{}, nil
 }
 
 func rangeHeight(v any) (uint64, error) {

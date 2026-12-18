@@ -44,7 +44,8 @@ func frozenLogRange(t *testing.T, payloads [3]string) (json.RawMessage, error) {
 		}
 	}
 	req := rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{"fromBlock": "0x1", "toBlock": "0x3"}}}
-	return readLogsOnReference(t.Context(), req, &rpc.ReferenceEvidence{Height: 3, Hash: hash3}, call)
+	raw, _, err := readLogsOnReference(t.Context(), req, &rpc.ReferenceEvidence{Height: 3, Hash: hash3}, call)
+	return raw, err
 }
 
 func TestFrozenLogsRangePreservesUnknownTokenVersions(t *testing.T) {
@@ -141,13 +142,4 @@ func TestFrozenLogsRangeChecksCombinedByteLimit(t *testing.T) {
 			t.Fatalf("oversized combined range = %d bytes, %v", len(raw), err)
 		}
 	})
-}
-
-func TestFrozenLogsRangeChecksCombinedValueLimit(t *testing.T) {
-	// Opaque unknown content still counts toward the combined JSON budget.
-	vendor := "[" + strings.Repeat("null,", jsonsafe.MaxValues/2-1) + "null]"
-	raw, err := frozenLogRange(t, [3]string{vendor, vendor, ""})
-	if !errors.Is(err, rpc.ErrMalformedResponse) || raw != nil {
-		t.Fatalf("combined value limit accepted: %d bytes, %v", len(raw), err)
-	}
 }

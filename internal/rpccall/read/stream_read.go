@@ -37,7 +37,7 @@ func (a *Aggregator) collectVotingProcessed(state *invocationState, indices map[
 			continue
 		}
 		i := indices[emission.Src.ID()]
-		state.slots[i].Emission = emission
+		state.slots[i].receive(emission)
 		a.admitSlot(state, i)
 		if state.canStop() {
 			frozen = true
@@ -67,9 +67,6 @@ func unansweredRoundError(slots []memberSlot) error {
 			return nil
 		}
 		cause := adjudication.SourceCause(source, false)
-		if errors.Is(cause, rpc.ErrMalformedResponse) || errors.Is(cause, rpc.ErrAnchorMismatch) {
-			return nil
-		}
 		if errors.Is(cause, pool.ErrChainIDMismatch) {
 			fallback = pool.ErrChainIDMismatch
 		}

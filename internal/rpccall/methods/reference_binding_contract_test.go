@@ -52,7 +52,7 @@ func TestFrozenLogsRangeReadsEveryBlockWithoutNarrowing(t *testing.T) {
 		return json.Marshal([]any{map[string]any{"address": common.Address{}.Hex(), "topics": []string{}, "data": "0x", "blockNumber": fmt.Sprintf("0x%x", heights[hash]), "blockHash": hash, "transactionHash": common.HexToHash("0x7").Hex(), "transactionIndex": "0x0", "logIndex": "0x0", "removed": false}})
 	}
 	req := rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{"fromBlock": "0x1", "toBlock": "0x3"}}}
-	raw, err := readLogsOnReference(t.Context(), req, &rpc.ReferenceEvidence{Height: 3, Hash: h3}, call)
+	raw, _, err := readLogsOnReference(t.Context(), req, &rpc.ReferenceEvidence{Height: 3, Hash: h3}, call)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestFrozenLogsRangeReadsEveryBlockWithoutNarrowing(t *testing.T) {
 	}
 	// A supplier cannot substitute an unrelated but otherwise valid header.
 	headers[h2] = raw1
-	if _, err := readLogsOnReference(t.Context(), req, &rpc.ReferenceEvidence{Height: 3, Hash: h3}, call); !errors.Is(err, rpc.ErrAnchorMismatch) {
+	if _, _, err := readLogsOnReference(t.Context(), req, &rpc.ReferenceEvidence{Height: 3, Hash: h3}, call); !errors.Is(err, rpc.ErrAnchorMismatch) {
 		t.Fatalf("accepted foreign path: %v", err)
 	}
 }
