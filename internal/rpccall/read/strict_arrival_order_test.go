@@ -342,7 +342,7 @@ func TestStrictAllSourceFailuresIgnoreArrivalOrder(t *testing.T) {
 						call.pending(t, order[step+1:]...)
 					}
 				}
-				decision := call.result(t, pool.ErrAllSourcesDown, map[string]int{}, 0)
+				decision := call.result(t, rpc.ErrNoValidResponse, map[string]int{}, 1)
 				if decision.Value != nil || len(decision.Support) != 0 || len(decision.Sources) != 3 {
 					t.Fatalf("failed round fabricated support: %+v", decision)
 				}

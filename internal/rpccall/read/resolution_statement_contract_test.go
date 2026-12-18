@@ -77,13 +77,9 @@ func TestMedianOutcomeSharesSourceJudgments(t *testing.T) {
 	}
 }
 
-// TestCollectionTimeoutExitClassifiesFromItsOwnRecords pins the degraded
-// collection-timeout exit: no usable answer arrives, the fan-out deadline
-// surfaces as the returned error and one collection fault, both attempted
-// sources are attributed in both tables, the event reports the failed class
-// with both attempts marked, and each source's health records the failed
-// attempt exactly once. One early outcome preserves the collected facts for
-// all projections, without evaluating candidate payloads.
+// TestCollectionTimeoutExitClassifiesFromItsOwnRecords pins a local fan-out
+// cutoff as source evidence: the engine forms the round-level no-valid-response
+// result, while each attempted source keeps its own timeout and health failure.
 func TestCollectionTimeoutExitClassifiesFromItsOwnRecords(t *testing.T) {
 	rec := &captureRecorder{}
 	agg, _, plan := faultAggregator(t, quantityPlan().Engine, false, func(i int, node *rpctest.Node) {
@@ -97,23 +93,22 @@ func TestCollectionTimeoutExitClassifiesFromItsOwnRecords(t *testing.T) {
 	}, WithRecorder(rec), WithCollectTimeout(50*time.Millisecond))
 
 	decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("err = %v, want the fan-out deadline", err)
+	if !errors.Is(err, rpc.ErrNoValidResponse) {
+		t.Fatalf("err = %v, want the round-level no-valid-response result", err)
 	}
 	if decision.Status != rpc.Unknown {
 		t.Fatalf("status = %v, want Unknown", decision.Status)
 	}
-	if len(decision.CollectionFaults) != 1 || !errors.Is(decision.CollectionFaults[0], context.DeadlineExceeded) {
-		t.Fatalf("collection fault = %+v, want the pool failure once", decision.CollectionFaults)
+	if len(decision.CollectionFaults) != 0 {
+		t.Fatalf("local fan-out cutoff became a collection failure: %+v", decision.CollectionFaults)
 	}
 	if len(decision.SourceFaults) != 2 {
 		t.Fatalf("both attempted sources must be attributed: %+v", decision.SourceFaults)
 	}
-	if len(decision.Faults) != 3 ||
-		!errors.Is(decision.Faults[0], context.DeadlineExceeded) ||
-		!errors.Is(decision.Faults[1], decision.SourceFaults[0].Err) ||
-		!errors.Is(decision.Faults[2], decision.SourceFaults[1].Err) {
-		t.Fatalf("Faults = %+v, want the collection fault then both source causes in order", decision.Faults)
+	if len(decision.Faults) != 2 ||
+		!errors.Is(decision.Faults[0], decision.SourceFaults[0].Err) ||
+		!errors.Is(decision.Faults[1], decision.SourceFaults[1].Err) {
+		t.Fatalf("Faults = %+v, want only the ordered source causes", decision.Faults)
 	}
 	assertNoDuplicateFaults(t, decision)
 
@@ -136,7 +131,7 @@ func TestCollectionTimeoutExitClassifiesFromItsOwnRecords(t *testing.T) {
 	}
 }
 
-func TestVotingCollectionTimeoutKeepsRoundFaultAndSourceHealth(t *testing.T) {
+func TestVotingCollectionTimeoutKeepsSourceFaultsAndHealth(t *testing.T) {
 	agg, nodes, plan := responseHealthAggregator(t, rawHealthPlan(), "voting", `"ok"`, `"ok"`, `"ok"`)
 	agg.collectTimeout = 40 * time.Millisecond
 	for _, node := range nodes {
@@ -146,7 +141,7 @@ func TestVotingCollectionTimeoutKeepsRoundFaultAndSourceHealth(t *testing.T) {
 		})
 	}
 	decision, err := agg.ExecutePlan(t.Context(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
-	if !errors.Is(err, context.DeadlineExceeded) || len(decision.CollectionFaults) != 1 || !errors.Is(decision.CollectionFaults[0], context.DeadlineExceeded) || len(decision.SourceFaults) != len(nodes) {
+	if !errors.Is(err, rpc.ErrNoValidResponse) || len(decision.CollectionFaults) != 0 || len(decision.SourceFaults) != len(nodes) {
 		t.Fatalf("voting timeout = %+v, %v", decision, err)
 	}
 	for _, source := range agg.pool.VotingMembers() {

@@ -28,8 +28,13 @@ func TestMalformedCandidateCannotStartReferenceDependencies(t *testing.T) {
 			plan := planFor(t, method)
 			agg := New(p, mustMajorityRule(t), WithReferenceStage(stage))
 			decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: method, Params: []any{hash.Hex()}}, plan, false, receiveLimitsForTests())
-			if !errors.Is(err, rpc.ErrMalformedResponse) || len(decision.Value) != 0 {
-				t.Fatalf("malformed candidate accepted: %+v err=%v", decision, err)
+			if !errors.Is(err, rpc.ErrNoValidResponse) || len(decision.Value) != 0 || len(decision.SourceFaults) != len(nodes) {
+				t.Fatalf("malformed candidate attribution: %+v err=%v", decision, err)
+			}
+			for _, fault := range decision.SourceFaults {
+				if !errors.Is(fault.Err, rpc.ErrMalformedResponse) {
+					t.Fatalf("malformed source cause was lost: %+v", fault)
+				}
 			}
 			for _, node := range nodes {
 				for _, call := range node.Calls() {

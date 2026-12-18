@@ -5,6 +5,7 @@ package read
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -116,6 +117,9 @@ func (a *Aggregator) ExecutePlan(ctx context.Context, req rpc.Request, plan adju
 		return exit.decision, exit.err
 	}
 	decision, resolveErr := state.resolveValue()
+	if state.collectErr != nil {
+		resolveErr = errors.Join(state.collectErr, resolveErr)
+	}
 	return a.projectPhase(state, started, decision, resolveErr)
 }
 

@@ -46,8 +46,12 @@ func TestTransactionForwardedAdmissionBindingKept(t *testing.T) {
 				mismatched.Params = []any{"0x" + other, index}
 			}
 			counts.reset()
-			if _, err := agg.ExecutePlan(context.Background(), mismatched, plan, false, receiveLimitsForTests()); !errors.Is(err, rpc.ErrMalformedResponse) {
-				t.Fatalf("mismatched forwarded request = %v, want the binding's malformed class", err)
+			decision, err = agg.ExecutePlan(context.Background(), mismatched, plan, false, receiveLimitsForTests())
+			if !errors.Is(err, rpc.ErrNoValidResponse) {
+				t.Fatalf("mismatched forwarded request = %v, want no valid response", err)
+			}
+			if len(decision.Sources) != 1 || decision.Sources[0].Answer.Interpretation.State != rpc.InterpretationRejected || !errors.Is(decision.Sources[0].Answer.Interpretation.Cause, rpc.ErrMalformedResponse) || len(decision.SourceFaults) != 1 || !errors.Is(decision.SourceFaults[0].Err, rpc.ErrMalformedResponse) || len(decision.CollectionFaults) != 0 {
+				t.Fatalf("binding rejection lost its source attribution: %+v", decision)
 			}
 			if counts.process.Load() != 1 || counts.admit.Load() != 0 || counts.encode.Load() != 0 {
 				t.Fatalf("mismatched round work: process=%d admit=%d encode=%d", counts.process.Load(), counts.admit.Load(), counts.encode.Load())

@@ -2,9 +2,7 @@ package read
 
 import (
 	"context"
-	"errors"
 
-	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/rpc"
 )
@@ -26,7 +24,13 @@ func (a *Aggregator) collectVotingProcessed(state *invocationState, indices map[
 	state.ctx = work
 	defer func() { state.ctx = parent }()
 	frozen := false
+	callerCutoff := false
 	for emission := range stream.Results() {
+		if !frozen && parent.Err() != nil {
+			callerCutoff = true
+			frozen = true
+			state.freezeUnobserved()
+		}
 		if frozen {
 			// Preserve actual dispatch/timing facts for source evidence and
 			// events. Response material stays beyond the observation cutoff;
@@ -39,37 +43,33 @@ func (a *Aggregator) collectVotingProcessed(state *invocationState, indices map[
 		i := indices[emission.Src.ID()]
 		state.slots[i].receive(emission)
 		a.admitSlot(state, i)
-		if state.canStop() {
+		if parent.Err() != nil {
+			callerCutoff = true
+			frozen = true
+			state.freezeUnobserved()
+		}
+		if !frozen && state.canStop() {
 			frozen = true
 			state.freezeUnobserved()
 			cancel(rpc.ErrDecisionComplete)
 		}
 	}
-	if err, cause := stream.Err(), stream.Cause(); err != nil && !errors.Is(cause, rpc.ErrDecisionComplete) {
-		state.collectErr = err
-		if cause != nil && !errors.Is(err, cause) {
-			state.collectErr = errors.Join(err, cause)
+	if !frozen && parent.Err() != nil {
+		for i := range state.slots {
+			if !state.slots[i].complete {
+				callerCutoff = true
+				break
+			}
 		}
-	} else if parent.Err() != nil {
+		if callerCutoff {
+			state.freezeUnobserved()
+		}
+	}
+	if callerCutoff {
+		// Caller cancellation may interrupt admission after a transport has
+		// completed, so the cutoff is determined from the owner context, not
+		// solely from the transport response cause. Fan-out deadlines use a
+		// child context and remain source observations.
 		state.collectErr = pool.ContextError(parent)
-	} else {
-		state.collectErr = unansweredRoundError(state.slots)
 	}
-}
-
-// unansweredRoundError leaves admission failures to resolution. Only rounds
-// without any answer fall back to a pool error, preferring identity mismatch.
-func unansweredRoundError(slots []memberSlot) error {
-	fallback := pool.ErrAllSourcesDown
-	for i := range slots {
-		source := slots[i].sourceFacts()
-		if source.Answer.Kind != rpc.AnswerUnassessed || adjudication.SourceResourceCause(source) != nil {
-			return nil
-		}
-		cause := adjudication.SourceCause(source, false)
-		if errors.Is(cause, pool.ErrChainIDMismatch) {
-			fallback = pool.ErrChainIDMismatch
-		}
-	}
-	return fallback
 }

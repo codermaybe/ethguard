@@ -692,7 +692,10 @@ func TestLogsLateCompletionAuditAppearsInFollowingDelta(t *testing.T) {
 		slow := func(ctx context.Context, m string, args ...any) (json.RawMessage, error) {
 			startOnce()
 			<-release
-			return nil, ctx.Err()
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			return valid(ctx, m, args...)
 		}
 		query := logsQuery(t, `{}`)
 		s, err := NewLogs(context.Background(), context.Background(), func() ([]Source, error) {

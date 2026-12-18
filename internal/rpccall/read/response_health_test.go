@@ -98,8 +98,8 @@ func TestResponseHealthMalformedReachesGateWithFixedBasis(t *testing.T) {
 			bounded, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 			defer cancel()
 			d, err := strict.ExecutePlan(bounded, rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
-			if err == nil || d.Status != rpc.Unknown || d.Adjudication.Required != 3 || len(d.Participants) != 3 || len(d.Support) != 2 {
-				t.Fatalf("gate weakened floor: decision=%+v err=%v", d, err)
+			if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, rpc.ErrInsufficientSupport) || d.Status != rpc.Unknown || d.Adjudication.Reason != rpc.ReasonInsufficientSupport || d.Adjudication.Required != 3 || len(d.Participants) != 3 || len(d.Support) != 2 {
+				t.Fatalf("caller cutoff lost frozen support or changed the floor: decision=%+v err=%v", d, err)
 			}
 		})
 	}
@@ -206,9 +206,14 @@ func TestResponseHealthEarlyExitsAndCancellation(t *testing.T) {
 						return nil, call.Context.Err()
 					})
 				}
-				_, err := agg.ExecutePlan(ctx, rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
+				decision, err := agg.ExecutePlan(ctx, rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
 				if err == nil {
 					t.Fatal("expected early failure")
+				}
+				if exit == "transport-cancel" {
+					if !errors.Is(err, context.Canceled) || len(decision.CollectionFaults) != 1 || !errors.Is(decision.CollectionFaults[0], context.Canceled) || len(decision.SourceFaults) != 0 {
+						t.Fatalf("caller cancellation attribution: %+v / %v", decision, err)
+					}
 				}
 				h := agg.pool.VotingMembers()[0].Health()
 				if exit == "transport-cancel" || exit == "prepare-failure" {

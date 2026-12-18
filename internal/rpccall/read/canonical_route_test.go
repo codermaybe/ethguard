@@ -169,7 +169,7 @@ func TestCanonicalRouteZeroProcessingOnDegradedExits(t *testing.T) {
 		hooks := &processingHooks{}
 		agg, _, plan := canonicalAggregator(t, processingPlan(hooks, echoProcessor(hooks)), `{"duplicate":1,"duplicate":2}`)
 		_, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
-		if !errors.Is(err, rpc.ErrMalformedResponse) {
+		if !errors.Is(err, rpc.ErrNoValidResponse) {
 			t.Fatalf("duplicate-key round = %v", err)
 		}
 		normalize, encode, process := hooks.snapshot()

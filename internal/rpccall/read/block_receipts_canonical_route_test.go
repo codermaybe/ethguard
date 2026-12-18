@@ -187,7 +187,7 @@ func TestBlockReceiptsCanonicalRoute(t *testing.T) {
 		{"dissent", []json.RawMessage{valid, valid, dissent}, rpc.Corroborated, nil, 2, 0},
 		{"array-order", []json.RawMessage{ordered, reversed, ordered}, rpc.Corroborated, nil, 2, 0},
 		{"fixed-five-member-basis", []json.RawMessage{valid, valid, bad, bad, bad}, rpc.Unknown, rpc.ErrInsufficientSupport, 2, 3},
-		{"all-malformed", []json.RawMessage{bad, bad, bad}, rpc.Unknown, rpc.ErrMalformedResponse, 0, 3},
+		{"all-malformed", []json.RawMessage{bad, bad, bad}, rpc.Unknown, rpc.ErrNoValidResponse, 0, 3},
 		{"first-binding-before-next-shape", []json.RawMessage{valid, valid, blockReceiptsRouteArray(t, foreign, receiptRouteDelete(t, receipt, "logs"))}, rpc.Corroborated, nil, 2, 1},
 		{"second-binding", []json.RawMessage{valid, valid, blockReceiptsRouteArray(t, receipt, foreign)}, rpc.Corroborated, nil, 2, 1},
 		{"bloom-mismatch", []json.RawMessage{valid, valid, wrongBloom}, rpc.Corroborated, nil, 2, 1},
@@ -376,7 +376,7 @@ func TestBlockReceiptsCanonicalRouteSafetyBeforeProcessor(t *testing.T) {
 			agg := New(p, shared, WithReferenceStage(stage), WithRecorder(recorder))
 			req := blockReceiptsRouteRequest(t, receipt)
 			d, err := agg.ExecutePlan(context.Background(), req, plan, false, receiveLimitsForTests())
-			if !errors.Is(err, rpc.ErrMalformedResponse) || !strings.Contains(err.Error(), tc.cause.Error()) || d.Status != rpc.Unknown || len(d.SourceFaults) != 1 {
+			if !errors.Is(err, rpc.ErrNoValidResponse) || d.Status != rpc.Unknown || len(d.SourceFaults) != 1 || !errors.Is(d.SourceFaults[0].Err, rpc.ErrMalformedResponse) || !strings.Contains(d.SourceFaults[0].Err.Error(), tc.cause.Error()) {
 				t.Fatalf("unsafe response outcome = %+v, %v", d, err)
 			}
 			if counts.process.Load() != 0 || counts.admit.Load() != 0 || counts.encode.Load() != 0 || counts.normalize.Load() != 0 || tr.calls.Load() != 1 {

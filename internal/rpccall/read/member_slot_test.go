@@ -46,6 +46,30 @@ func slotFixture(t *testing.T, options ...Option) (*Aggregator, *invocationState
 	return a, state
 }
 
+func TestMalformedCompositeSummaryKeepsInternalOwnership(t *testing.T) {
+	a, state := slotFixture(t)
+	protocol := integrityProtocolCause{code: -32000}
+	state.slots[0].receive(pool.Emission{Src: state.slots[0].Src, Attempted: true, Summary: &pool.ResponseSummary{
+		Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted, HTTPStatus: 200},
+		Answer:   rpc.AnswerSummary{Kind: rpc.AnswerResult, Cause: protocol},
+	}})
+	a.admitBatch(state)
+	exit := a.resolvePhase(state, time.Now())
+	if exit == nil || !errors.Is(exit.err, rpc.ErrInvalidOutcome) || !errors.Is(exit.err, rpc.ErrInvalidResponseState) || !errors.Is(exit.err, protocol) {
+		t.Fatalf("malformed composite summary lost internal chain: %+v", exit)
+	}
+	if exit.decision.Status != rpc.Unknown || exit.decision.Adjudication.Reason != rpc.ReasonInternalFailure || len(exit.decision.Value) != 0 {
+		t.Fatalf("majority concealed malformed summary: %+v", exit.decision)
+	}
+	if len(exit.decision.SourceFaults) != 0 || len(exit.decision.CollectionFaults) != 0 || len(exit.decision.Faults) != 1 || !errors.Is(exit.decision.Faults[0], protocol) {
+		t.Fatalf("malformed summary was not one provider-neutral fault: %+v", exit.decision)
+	}
+	fact := exit.decision.Sources[0]
+	if fact.Answer.Interpretation.State != rpc.InterpretationInternalFailure || !errors.Is(fact.Answer.Interpretation.Cause, protocol) {
+		t.Fatalf("malformed summary observation lost internal ownership: %+v", fact)
+	}
+}
+
 func TestCompositeSummaryInternalFailureCannotHideBehindMajority(t *testing.T) {
 	a, state := slotFixture(t)
 	protocol := integrityProtocolCause{code: -32000}

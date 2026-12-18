@@ -72,8 +72,8 @@ func TestPendingResourceSelectionRawAndCanonical(t *testing.T) {
 					if err != nil || d.Status != rpc.Selected || string(d.Value) != `"0x7"` || len(d.Support) != 1 || d.Support[0].Name != fmt.Sprintf("selection-%d", tc.selected) || d.Adjudication.Required != 1 {
 						t.Fatalf("stable pending selection changed: %+v %v", d, err)
 					}
-				} else if !errors.Is(err, pool.ErrAllSourcesDown) {
-					t.Fatalf("ordinary no-source error changed: %v", err)
+				} else if !errors.Is(err, rpc.ErrNoValidResponse) {
+					t.Fatalf("ordinary no-source round result changed: %v", err)
 				}
 				if int(processed.Load()) != known {
 					t.Fatalf("processing replay/late normalization: got=%d want=%d", processed.Load(), known)

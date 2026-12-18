@@ -130,13 +130,9 @@ func forwardedCanonicalExecute(t *testing.T, ctx context.Context, fixture forwar
 	candidate := forwardedCanonicalAggregate(t, ctx, candidatePlan, members, fixture.req, capture)
 	assertForwardedCanonicalRequests(t, nodes, fixture.req, requests)
 	if requests == 1 {
-		// An admission exit keeps the invocation's fixed majority bound; only
-		// completed Forwarded adjudication states the one-source requirement.
-		wantRequired := 2
-		if candidate.err == nil {
-			wantRequired = 1
-		}
-		if candidate.decision.Adjudication.Basis != 3 || candidate.decision.Adjudication.Required != wantRequired || len(candidate.decision.Sources) != 3 || len(candidate.event.Attempts) != 1 {
+		// Forwarded keeps the captured three-member denominator and its
+		// frozen one-source requirement even when admission yields no candidate.
+		if candidate.decision.Adjudication.Basis != 3 || candidate.decision.Adjudication.Required != 1 || len(candidate.decision.Sources) != 3 || len(candidate.event.Attempts) != 1 {
 			t.Fatalf("Forwarded changed its three-member basis or one-attempt contract: %+v / %+v", candidate.decision, candidate.event)
 		}
 		for _, source := range candidate.decision.Sources {
@@ -238,15 +234,20 @@ func TestForwardedCanonicalRegisteredRoutes(t *testing.T) {
 						case "null":
 							tc.raw = json.RawMessage(`null`)
 						case "malformed":
-							tc.raw, want = json.RawMessage(`{}`), rpc.ErrMalformedResponse
+							tc.raw, want = json.RawMessage(`{}`), rpc.ErrNoValidResponse
 						case "binding":
 							tc.req.Params = append([]any(nil), fixture.req.Params...)
 							tc.req.Params[0] = "0x" + strings.Repeat("22", 32)
-							want = rpc.ErrMalformedResponse
+							want = rpc.ErrNoValidResponse
 						}
 						run := forwardedCanonicalExecute(t, context.Background(), tc, capture, 1)
 						if !errors.Is(run.err, want) || (want == nil && run.decision.Status != rpc.Forwarded) {
 							t.Fatalf("outcome=%+v, err=%v, want %v", run.decision, run.err, want)
+						}
+						if variant == "malformed" || variant == "binding" {
+							if len(run.decision.Sources) != 3 || run.decision.Sources[0].Answer.Interpretation.State != rpc.InterpretationRejected || !errors.Is(run.decision.Sources[0].Answer.Interpretation.Cause, rpc.ErrMalformedResponse) || len(run.decision.SourceFaults) != 1 || !errors.Is(run.decision.SourceFaults[0].Err, rpc.ErrMalformedResponse) || len(run.decision.CollectionFaults) != 0 {
+								t.Fatalf("forwarded rejection lost its source attribution: %+v", run.decision)
+							}
 						}
 						if variant == "extensions" {
 							path := "/vendor"
@@ -323,8 +324,11 @@ func TestForwardedCanonicalPendingTransaction(t *testing.T) {
 	// that rejection, then exercise the legal pending shape synthetically.
 	fixture := forwardedCanonicalFixture{rpc.Request{Method: methods.MethodGetTransactionByHash, Params: []any{tx.Hash}}, response.Result}
 	archived := forwardedCanonicalExecute(t, context.Background(), fixture, true, 1)
-	if !errors.Is(archived.err, rpc.ErrMalformedResponse) {
-		t.Fatalf("incomplete captured pending transaction admitted: %v", archived.err)
+	if !errors.Is(archived.err, rpc.ErrNoValidResponse) {
+		t.Fatalf("incomplete captured pending transaction did not resolve to no valid response: %v", archived.err)
+	}
+	if len(archived.decision.Sources) != 3 || archived.decision.Sources[0].Answer.Interpretation.State != rpc.InterpretationRejected || !errors.Is(archived.decision.Sources[0].Answer.Interpretation.Cause, rpc.ErrMalformedResponse) || len(archived.decision.SourceFaults) != 1 || !errors.Is(archived.decision.SourceFaults[0].Err, rpc.ErrMalformedResponse) || len(archived.decision.CollectionFaults) != 0 {
+		t.Fatalf("incomplete pending transaction lost its source rejection: %+v", archived.decision)
 	}
 	fixture.raw = receiptRouteReplace(t, response.Result, "blockTimestamp", `null`)
 	run := forwardedCanonicalExecute(t, context.Background(), fixture, true, 1)
@@ -333,8 +337,11 @@ func TestForwardedCanonicalPendingTransaction(t *testing.T) {
 	}
 	fixture.req = forwardedCanonicalFixtures(t)[1].req
 	run = forwardedCanonicalExecute(t, context.Background(), fixture, true, 1)
-	if !errors.Is(run.err, rpc.ErrMalformedResponse) {
-		t.Fatalf("pending transaction in a mined block = %v", run.err)
+	if !errors.Is(run.err, rpc.ErrNoValidResponse) {
+		t.Fatalf("pending transaction in a mined block did not resolve to no valid response: %v", run.err)
+	}
+	if len(run.decision.Sources) != 3 || run.decision.Sources[0].Answer.Interpretation.State != rpc.InterpretationRejected || !errors.Is(run.decision.Sources[0].Answer.Interpretation.Cause, rpc.ErrMalformedResponse) || len(run.decision.SourceFaults) != 1 || !errors.Is(run.decision.SourceFaults[0].Err, rpc.ErrMalformedResponse) || len(run.decision.CollectionFaults) != 0 {
+		t.Fatalf("pending-in-block rejection lost its source attribution: %+v", run.decision)
 	}
 }
 

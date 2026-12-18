@@ -457,15 +457,15 @@ func TestReceiptCanonicalRouteRejectsNoncanonicalTimestamp(t *testing.T) {
 
 }
 
-// TestReceiptCanonicalRouteAllMalformed keeps the malformed-response class
-// when every delivered response fails the same check.
+// TestReceiptCanonicalRouteAllMalformed keeps each malformed source fact while
+// the engine owns the round-level no-valid-response conclusion.
 func TestReceiptCanonicalRouteAllMalformed(t *testing.T) {
 	valid := receiptRouteFixture(t)
 	self := receiptRouteHash(t, valid)
 	bad := receiptRouteDelete(t, valid, "logs")
 	bodies := []json.RawMessage{bad, bad, bad}
 	candidate := receiptRouteExecute(t, bodies, self, rpc.CorroborationMajority, 2)
-	if candidate.decision.Status != rpc.Unknown || !errors.Is(candidate.err, rpc.ErrMalformedResponse) {
+	if candidate.decision.Status != rpc.Unknown || !errors.Is(candidate.err, rpc.ErrNoValidResponse) {
 		t.Fatalf("status/error = %v/%v", candidate.decision.Status, candidate.err)
 	}
 	if len(candidate.decision.SourceFaults) != 3 {
@@ -523,12 +523,13 @@ func TestReceiptCanonicalRouteForeignRequest(t *testing.T) {
 	other := "0x" + strings.Repeat("22", 32)
 	bodies := []json.RawMessage{valid, valid, valid}
 	candidate := receiptRouteExecute(t, bodies, other, rpc.CorroborationMajority, 2)
-	if !errors.Is(candidate.err, rpc.ErrMalformedResponse) ||
-		!strings.Contains(candidate.err.Error(), "does not match requested hash") {
-		t.Fatalf("error = %v", candidate.err)
+	if !errors.Is(candidate.err, rpc.ErrNoValidResponse) || len(candidate.decision.SourceFaults) != 3 {
+		t.Fatalf("error/source attribution = %v / %+v", candidate.err, candidate.decision.SourceFaults)
 	}
-	if len(candidate.decision.SourceFaults) != 3 {
-		t.Fatalf("source faults = %+v", candidate.decision.SourceFaults)
+	for _, fault := range candidate.decision.SourceFaults {
+		if !errors.Is(fault.Err, rpc.ErrMalformedResponse) || !strings.Contains(fault.Err.Error(), "does not match requested hash") {
+			t.Fatalf("foreign request source cause = %+v", fault)
+		}
 	}
 }
 

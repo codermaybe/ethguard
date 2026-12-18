@@ -334,10 +334,11 @@ func (o *Outcome) projectOwned(obs []rpc.SourceSummary, verdicts map[string]Sour
 	o.projectSourceFaults()
 }
 
-// sourceFaultView marks only errors rendered from Sources. ProjectSources can
-// safely render again at the coordinator boundary (including custom Outcomes)
-// without duplicating source errors or comparing arbitrary error identities.
-// Resolver-owned Faults must contain only non-source diagnostics.
+// sourceFaultView marks provider-attributed errors rendered from Sources.
+// ProjectSources can safely render again at the coordinator boundary,
+// including custom Outcomes, without duplicating errors or comparing arbitrary
+// error identities. Resolver-owned faults are preserved while these derived
+// views are rebuilt.
 type sourceFaultView struct{ rpc.SourceFault }
 
 func (f sourceFaultView) Error() string {
@@ -349,14 +350,60 @@ func (f sourceFaultView) Error() string {
 
 func (f sourceFaultView) Unwrap() error { return f.Err }
 
+type internalSourceFaultView struct {
+	source rpc.SourceRef
+	err    error
+}
+
+func (f internalSourceFaultView) Error() string {
+	if f.source.Name == "" {
+		return fmt.Sprintf("internal response handoff from %q: %v", f.source.ID, f.err)
+	}
+	return fmt.Sprintf("internal response handoff from %q (%s): %v", f.source.Name, f.source.ID, f.err)
+}
+
+func (f internalSourceFaultView) Unwrap() error { return f.err }
+
+// internalSourceFailure reports a coordinator or adapter contract failure. It
+// remains in the source observation and call-level faults, but is not attributed
+// to the provider through Decision.SourceFaults.
+func internalResponseCause(cause error) bool {
+	return errors.Is(cause, rpc.ErrInvalidOutcome) || errors.Is(cause, rpc.ErrInvalidCanonicalResult) || errors.Is(cause, rpc.ErrInvalidResponseState)
+}
+
+func internalSourceFailure(source rpc.SourceSummary) bool {
+	if err := source.Answer.Validate(source.Exchange); err != nil && internalResponseCause(err) {
+		return true
+	}
+	if source.Answer.Interpretation.State == rpc.InterpretationInternalFailure {
+		return true
+	}
+	if internalResponseCause(source.Exchange.Cause) {
+		return true
+	}
+	// An excluded protocol answer carries its upstream cause in the method
+	// projection so the resolver can explain why it was not selected. That
+	// projection is still provider protocol evidence, not local corruption.
+	if !(source.Answer.Kind == rpc.AnswerProtocolError && source.Answer.Interpretation.State == rpc.InterpretationExcluded) && internalResponseCause(source.Answer.Interpretation.Cause) {
+		return true
+	}
+	// A valid protocol answer owns its Cause chain. A provider error may wrap an
+	// application sentinel without turning the answer into local corruption;
+	// structural handoff failures are already exposed through Response.Validate
+	// or the interpretation state above.
+	return source.Answer.Kind != rpc.AnswerProtocolError && internalResponseCause(source.Answer.Cause)
+}
+
 // projectSourceFaults rebuilds the derived views; source facts remain in Sources.
 func (o *Outcome) projectSourceFaults() {
 	o.Decision.SourceFaults = nil
 	faults := make([]error, 0, len(o.Decision.Faults))
 	for _, fault := range o.Decision.Faults {
-		// Only this owner's direct projection is replaceable. An enclosing
+		// Only this owner's direct projections are replaceable. An enclosing
 		// diagnostic may carry independent coordinator context or joined causes.
-		if _, generated := fault.(sourceFaultView); !generated { //nolint:errorlint // Ownership marker, not classification through an error chain.
+		_, providerProjection := fault.(sourceFaultView)
+		_, internalProjection := fault.(internalSourceFaultView)
+		if !providerProjection && !internalProjection { //nolint:errorlint // Ownership markers, not chain classification.
 			faults = append(faults, fault)
 		}
 	}
@@ -365,18 +412,21 @@ func (o *Outcome) projectSourceFaults() {
 		if errors.Is(source.Exchange.Cause, rpc.ErrDecisionComplete) || errors.Is(source.Answer.Interpretation.Cause, rpc.ErrDecisionComplete) {
 			continue
 		}
-		if source.Answer.Interpretation.State == rpc.InterpretationInternalFailure {
-			continue
-		}
-		if source.Relation != rpc.VerdictUnusable && source.Relation != rpc.VerdictAbsent && source.Exchange.Cause == nil && source.Answer.Kind != rpc.AnswerMissing && source.Answer.Kind != rpc.AnswerInvalid {
-			continue
-		}
 		cause := source.Exchange.Cause
 		if cause == nil {
 			cause = source.Answer.Interpretation.Cause
 		}
 		if cause == nil {
 			cause = source.Answer.Cause
+		}
+		if internalSourceFailure(source) {
+			if source.Attempted && cause != nil {
+				o.Decision.Faults = append(o.Decision.Faults, internalSourceFaultView{source: source.Source, err: cause})
+			}
+			continue
+		}
+		if source.Relation != rpc.VerdictUnusable && source.Relation != rpc.VerdictAbsent && source.Exchange.Cause == nil && source.Answer.Kind != rpc.AnswerMissing && source.Answer.Kind != rpc.AnswerInvalid {
+			continue
 		}
 		if cause == nil {
 			continue

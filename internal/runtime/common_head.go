@@ -70,7 +70,7 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 		// Its internal failure cannot be hidden by an otherwise sufficient
 		// path. Cleanup never calls consume.
 		fault := emission.Response.Err()
-		if errors.Is(fault, rpc.ErrInvalidOutcome) || errors.Is(fault, rpc.ErrInvalidCanonicalResult) {
+		if errors.Is(fault, rpc.ErrInvalidOutcome) || errors.Is(fault, rpc.ErrInvalidCanonicalResult) || errors.Is(fault, rpc.ErrInvalidResponseState) {
 			if index < internalIndex {
 				internalIndex, r.err = index, fault
 			}
@@ -90,7 +90,7 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 			}
 		}
 		r.emissions[index] = emission
-		if errors.Is(fault, rpc.ErrInvalidOutcome) || errors.Is(fault, rpc.ErrInvalidCanonicalResult) {
+		if errors.Is(fault, rpc.ErrInvalidOutcome) || errors.Is(fault, rpc.ErrInvalidCanonicalResult) || errors.Is(fault, rpc.ErrInvalidResponseState) {
 			emission.FinalizeHealth(fault)
 		} else {
 			emission.FinalizeHealth(emission.Response.Err())
@@ -245,7 +245,7 @@ func (r *commonHeadRound) recordParentLookup(node chainpath.PathNode, faults []r
 	}
 	for _, fault := range faults {
 		r.parentFaults = append(r.parentFaults, fault)
-		if errors.Is(fault.Err, rpc.ErrInvalidCanonicalResult) || errors.Is(fault.Err, rpc.ErrInvalidOutcome) {
+		if internalReferenceFailure(fault.Err) {
 			r.parentInternal = errors.Join(r.parentInternal, fault.Err)
 		} else if lookupErr != nil {
 			r.parentResource = errors.Join(r.parentResource, fault.Err)
@@ -385,7 +385,7 @@ func (e *StrictHeadEstablishment) lookupParentWithFaults(ctx context.Context, me
 }
 
 func referenceParentRefusal(err error) error {
-	if errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrInvalidOutcome) {
+	if internalReferenceFailure(err) {
 		return err
 	}
 	var protocol rpc.ProtocolError
@@ -401,8 +401,16 @@ func referenceParentRefusal(err error) error {
 
 func attachReferenceParentFaults(decision rpc.Decision, faults []rpc.SourceFault) rpc.Decision {
 	for _, fault := range faults {
+		if internalReferenceFailure(fault.Err) {
+			decision.Faults = append(decision.Faults, fmt.Errorf("reference parent internal failure from %s: %w", fault.Source.ID, fault.Err))
+			continue
+		}
 		decision.SourceFaults = append(decision.SourceFaults, fault)
 		decision.Faults = append(decision.Faults, fmt.Errorf("reference parent from %s: %w", fault.Source.ID, fault.Err))
 	}
 	return decision
+}
+
+func internalReferenceFailure(err error) bool {
+	return errors.Is(err, rpc.ErrInvalidOutcome) || errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrInvalidResponseState)
 }

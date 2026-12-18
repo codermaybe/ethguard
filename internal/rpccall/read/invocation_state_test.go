@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"testing"
+	"time"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
@@ -115,8 +116,99 @@ func TestResolutionUsesConstructionRuleAndFixedBasis(t *testing.T) {
 	}
 }
 
-// Closing the pool after the invocation freezes membership is an operation
-// failure. Every frozen member remains visible without an invented attempt.
+func TestForwardedCancellationAfterTransportFailurePreservesFixedMembership(t *testing.T) {
+	firstFailed := make(chan struct{})
+	allowReturn := make(chan struct{})
+	var secondCalls int
+	transportErr := errors.New("first source transport failure")
+	cause := errors.New("caller stopped round")
+	dialer := slotScriptDialer{
+		"http://a.test": func(context.Context, string) rpc.Response {
+			close(firstFailed)
+			<-allowReturn
+			return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: transportErr}}
+		},
+		"http://b.test": func(context.Context, string) rpc.Response {
+			secondCalls++
+			return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`1`)}}
+		},
+	}
+	p := fixedPoolWith(t, 0, []pool.PoolOption{pool.WithDialer(dialer)},
+		pool.Member{Name: "a", URL: "http://a.test"}, pool.Member{Name: "b", URL: "http://b.test"})
+	recorder := &captureRecorder{}
+	agg := New(p, adjudication.Corroboration{Mode: rpc.CorroborationForwarded}, WithRecorder(recorder))
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	result := make(chan struct {
+		decision rpc.Decision
+		err      error
+	}, 1)
+	go func() {
+		decision, err := agg.ExecutePlan(ctx, rpc.Request{Method: "m"}, adjudication.ReadPlan{
+			Method: "m", Workload: adjudication.WorkloadSmall, Engine: adjudicationfixture.Strict(rpc.EncodeCanonicalJSON),
+		}, false, receiveLimitsForTests())
+		result <- struct {
+			decision rpc.Decision
+			err      error
+		}{decision, err}
+	}()
+	<-firstFailed
+	cancel(cause)
+	close(allowReturn)
+	got := <-result
+	if !errors.Is(got.err, context.Canceled) || !errors.Is(got.err, cause) {
+		t.Fatalf("caller cancellation was lost: decision=%+v err=%v", got.decision, got.err)
+	}
+	members := p.VotingMembers()
+	if secondCalls != 0 || got.decision.Adjudication.Basis != 2 || len(got.decision.Participants) != 2 || len(got.decision.Sources) != 2 {
+		t.Fatalf("forwarding changed frozen membership/dispatch: second=%d decision=%+v", secondCalls, got.decision)
+	}
+	for i, member := range members {
+		if got.decision.Participants[i] != member.Ref() || got.decision.Sources[i].Source != member.Ref() {
+			t.Fatalf("frozen member %d changed: participants=%+v sources=%+v", i, got.decision.Participants, got.decision.Sources)
+		}
+	}
+	if !got.decision.Sources[0].Attempted || !errors.Is(got.decision.Sources[0].Exchange.Cause, transportErr) || got.decision.Sources[1].Attempted || got.decision.Sources[1].Exchange.Cause != nil || got.decision.Sources[1].Answer.Kind != rpc.AnswerUnassessed {
+		t.Fatalf("source facts include fabricated cancellation: %+v", got.decision.Sources)
+	}
+	if len(recorder.events) != 1 || len(recorder.events[0].Attempts) != 1 || recorder.events[0].Attempts[0].Source != "a" || !recorder.events[0].Attempts[0].Failed {
+		t.Fatalf("unexpected decision event: %+v", recorder.events)
+	}
+	health := p.VotingMembers()[0].Health()
+	if health.Failures != 0 || health.Successes != 0 || health.RequestInFlight != 0 {
+		t.Fatalf("caller cancellation rewrote source health: %+v", health)
+	}
+	if health := p.VotingMembers()[1].Health(); health.Failures != 0 || health.Successes != 0 || health.RequestInFlight != 0 {
+		t.Fatalf("undispatched source health changed: %+v", health)
+	}
+}
+
+func TestBatchCallerCutoffUnattemptedEmissionIsCollectionOnly(t *testing.T) {
+	members := namedSources(t, "s")
+	snap := adjudication.Corroboration{Floor: 1}
+	state := &invocationState{
+		ctx: t.Context(), basis: testInvocation(snap, members), preparedMethod: "m",
+	}
+	state.initializeMemberSlots(members)
+	state.collectErr = context.Canceled
+	agg := New(nil, snap)
+	state.receiveBatchEmission(0, pool.Emission{
+		Src:      members[0],
+		Response: rpc.Response{Exchange: rpc.Exchange{Cause: context.Canceled}},
+	}, context.Canceled)
+	exit := agg.unknownExit(state, time.Now(), context.Canceled, rpc.ReasonUnassessed)
+	if exit == nil || len(exit.decision.Sources) != 1 {
+		t.Fatalf("caller cutoff lost its frozen source slot: %+v", exit)
+	}
+	fact := exit.decision.Sources[0]
+	if fact.Attempted || fact.Exchange != (rpc.Exchange{}) || fact.Answer != (rpc.AnswerSummary{}) {
+		t.Fatalf("unattempted emission acquired observed source facts: %+v", fact)
+	}
+	if len(exit.decision.SourceFaults) != 0 || len(exit.decision.CollectionFaults) != 1 || !errors.Is(exit.decision.CollectionFaults[0], context.Canceled) {
+		t.Fatalf("unattempted cancellation attribution: %+v", exit.decision)
+	}
+}
+
 func TestPoolCloseAfterFreezePreservesUnattemptedMembers(t *testing.T) {
 	for _, route := range []string{"symmetric", "voting", "forward mode"} {
 		t.Run(route, func(t *testing.T) {

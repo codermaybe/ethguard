@@ -22,6 +22,7 @@ import (
 // payloads.
 type invocationState struct {
 	ctx                  context.Context
+	callerCtx            context.Context
 	basis                adjudication.Basis
 	requireCorroboration bool
 	// plan supplies the policy for preparation, reference, collection,
@@ -122,6 +123,7 @@ func FreezeBasis(members []*pool.Source, rule adjudication.Corroboration) adjudi
 // observe admits voting responses as they arrive. Forwarding and symmetric
 // collection return a batch, which uses the same per-slot admission writer.
 func (a *Aggregator) observe(state *invocationState, members []*pool.Source) {
+	state.callerCtx = state.ctx
 	indices := state.initializeMemberSlots(members)
 	opts := pool.CollectOptions{
 		Timeout:               a.collectTimeout,
@@ -197,15 +199,40 @@ func (a *Aggregator) observe(state *invocationState, members []*pool.Source) {
 		a.collectVotingProcessed(state, indices, opts)
 	} else {
 		var emissions []pool.Emission
+		var collectErr error
 		if forward {
-			emissions, state.collectErr = a.pool.Forward(state.ctx, state.preparedMethod, state.wireParams, opts)
+			emissions, collectErr = a.pool.Forward(state.ctx, state.preparedMethod, state.wireParams, opts)
 		} else {
-			emissions, state.collectErr = a.pool.Collect(state.ctx, state.preparedMethod, state.wireParams, opts)
+			emissions, collectErr = a.pool.Collect(state.ctx, state.preparedMethod, state.wireParams, opts)
 		}
+		callerErrAtReceive := pool.ContextError(state.ctx)
 		for _, emission := range emissions {
-			state.slots[indices[emission.Src.ID()]].receive(emission)
+			i := indices[emission.Src.ID()]
+			if callerErrAtReceive == nil {
+				callerErrAtReceive = pool.ContextError(state.ctx)
+			}
+			state.receiveBatchEmission(i, emission, callerErrAtReceive)
 		}
 		a.admitBatch(state)
+		// Pool-level verdicts over returned emissions describe source facts,
+		// not a failure to collect the round. Only errors without observations
+		// (setup/preflight) or a caller cancellation that stopped the round
+		// belong to collection.
+		callerErr := pool.ContextError(state.ctx)
+		callerCutoff := collectErr != nil && callerErr != nil && errors.Is(collectErr, state.ctx.Err())
+		if callerCutoff {
+			state.collectErr = collectErr
+		} else if len(emissions) == 0 {
+			state.collectErr = collectErr
+			if state.collectErr == nil {
+				state.collectErr = callerErr
+			}
+		} else if callerErr != nil {
+			// A batch can finish transport collection before its synchronous
+			// admission/processing pass. Cancellation during that pass still
+			// stops the caller's operation and must not become a source refusal.
+			state.collectErr = callerErr
+		}
 	}
 	if state.sourceCapture != nil && state.collectErr != nil {
 		state.recordEvidence("collect", state.preparedMethod, rpc.SourceRef{}, nil, state.collectErr.Error())
@@ -227,6 +254,77 @@ func (state *invocationState) finalizeHealth() {
 	}
 }
 
+// onlyContextTermination reports whether every leaf in an error chain is a
+// caller cancellation/deadline. A distinct source or structural cause remains
+// authoritative even when it is joined with a cutoff.
+func onlyContextTermination(err error) bool {
+	if err == nil {
+		return false
+	}
+	switch wrapped := err.(type) {
+	case interface{ Unwrap() []error }:
+		causes := wrapped.Unwrap()
+		if len(causes) == 0 {
+			return false
+		}
+		for _, cause := range causes {
+			if !onlyContextTermination(cause) {
+				return false
+			}
+		}
+		return true
+	case interface{ Unwrap() error }:
+		return onlyContextTermination(wrapped.Unwrap())
+	default:
+		return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+	}
+}
+
+func (state *invocationState) receiveBatchEmission(i int, emission pool.Emission, callerErr error) {
+	if callerErr != nil && !emission.Attempted {
+		return
+	}
+	if callerErr != nil && emission.CallerCutoff() {
+		slot := &state.slots[i]
+		slot.Attempted, slot.RTT = emission.Attempted, emission.RTT
+		slot.Response.Exchange.Cause = rpc.ErrDecisionComplete
+		emission.FinalizeHealth(rpc.ErrDecisionComplete)
+		return
+	}
+	state.slots[i].receive(emission)
+}
+
+type dependencyCallObservationError struct {
+	cause        error
+	callerCutoff bool
+}
+
+func (e dependencyCallObservationError) Error() string { return e.cause.Error() }
+func (e dependencyCallObservationError) Unwrap() error { return e.cause }
+
+func dependencyObservedBeforeCallerCutoff(err error) bool {
+	switch wrapped := err.(type) {
+	case dependencyCallObservationError:
+		return !wrapped.callerCutoff || dependencyObservedBeforeCallerCutoff(wrapped.cause)
+	case interface{ Unwrap() []error }:
+		for _, cause := range wrapped.Unwrap() {
+			if dependencyObservedBeforeCallerCutoff(cause) {
+				return true
+			}
+		}
+	case interface{ Unwrap() error }:
+		return dependencyObservedBeforeCallerCutoff(wrapped.Unwrap())
+	}
+	return false
+}
+
+func admissionCutoffCause(ctx context.Context, cause error) error {
+	if pool.ContextError(ctx) != nil && onlyContextTermination(cause) && !dependencyObservedBeforeCallerCutoff(cause) {
+		return rpc.ErrDecisionComplete
+	}
+	return cause
+}
+
 // recordAdmissionFault writes one per-source stage failure to the raw
 // material trail and gives the source the admission-stage attribution both
 // routes produce.
@@ -234,11 +332,12 @@ func (state *invocationState) recordAdmissionFault(i int, cause error) {
 	if state.sourceCapture != nil {
 		state.recordEvidence("admission", state.preparedMethod, state.slots[i].Src.Ref(), nil, evidenceError(state.ctx, cause))
 	}
+	cause = admissionCutoffCause(state.ctx, cause)
 	judgment := rpc.InterpretationRejected
-	if errors.Is(cause, rpc.ErrInvalidOutcome) || errors.Is(cause, rpc.ErrInvalidCanonicalResult) {
+	if errors.Is(cause, rpc.ErrInvalidOutcome) || errors.Is(cause, rpc.ErrInvalidCanonicalResult) || errors.Is(cause, rpc.ErrInvalidResponseState) {
 		judgment = rpc.InterpretationInternalFailure
 		state.internalFault = errors.Join(state.internalFault, cause)
-	} else if errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) {
+	} else if errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) || errors.Is(cause, rpc.ErrDecisionComplete) {
 		judgment = rpc.InterpretationUnassessed
 	}
 	state.slots[i].setInterpretation(rpc.Interpretation{State: judgment, Cause: fmt.Errorf("admission: %w", cause)})
@@ -258,6 +357,10 @@ func evidenceError(ctx context.Context, err error) string {
 
 func (a *Aggregator) admitBatch(state *invocationState) {
 	for i := range state.slots {
+		slot := &state.slots[i]
+		if !slot.complete && errors.Is(slot.Response.Exchange.Cause, rpc.ErrDecisionComplete) {
+			continue
+		}
 		a.admitSlot(state, i)
 	}
 }
@@ -273,6 +376,10 @@ func (a *Aggregator) sameSourceCaller(state *invocationState, i int, permits ...
 	}
 	slot := &state.slots[i]
 	src := slot.Src
+	ownerCtx := state.callerCtx
+	if ownerCtx == nil {
+		ownerCtx = state.ctx
+	}
 	return func(callCtx context.Context, method string, params []any) (json.RawMessage, error) {
 		if err := slot.dependencyUsage.claim(callCtx, state.limits.Request); err != nil {
 			return nil, err
@@ -283,6 +390,11 @@ func (a *Aggregator) sameSourceCaller(state *invocationState, i int, permits ...
 		}
 		response := a.callDependency(callCtx, state, src, method, params, state.limits.DependencyCeiling())
 		raw, callErr := response.Answer.Result, response.Err()
+		if callErr != nil {
+			// Freeze whether the dependency failure was observed before the read
+			// owner cut off. Process may return it only after that cutoff.
+			callErr = dependencyCallObservationError{cause: callErr, callerCutoff: ownerCtx.Err() != nil}
+		}
 		if hadPermit {
 			if reacquireErr := permit.acquire(callCtx); reacquireErr != nil {
 				if callErr != nil {
@@ -309,31 +421,37 @@ func (a *Aggregator) callDependency(ctx context.Context, state *invocationState,
 	return response
 }
 
-// resolvePhase gives internal faults priority even when quorum is in reach.
-// Collection and admission errors terminate only rounds without usable answers.
+// resolvePhase consumes failures already fixed by collection or admission.
+// Source failures, including a round with no candidates, belong to the engine.
 func (a *Aggregator) resolvePhase(state *invocationState, started time.Time) *earlyExit {
-	sources := state.sourceFacts()
 	if state.internalFault != nil {
-		return a.unknownExit(state, started, sources, state.internalFault, fmt.Errorf("canonical: %w", state.internalFault))
+		return a.unknownExit(state, started, state.internalFault, rpc.ReasonInternalFailure)
 	}
-	if RoundHasUsable(sources) {
-		return nil
-	}
-	if err := state.collectErr; err != nil {
-		return a.unknownExit(state, started, sources, err, nil)
-	}
-	if err := FirstMalformedSource(sources); err != nil {
-		return a.unknownExit(state, started, sources, fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err), nil)
-	}
-	if err := pool.ContextError(state.ctx); err != nil {
-		return a.unknownExit(state, started, sources, err, nil)
+	if state.collectErr != nil {
+		callerCutoff := errors.Is(state.collectErr, context.Canceled) || errors.Is(state.collectErr, context.DeadlineExceeded)
+		if !callerCutoff || !state.hasProcessedCandidate() {
+			return a.unknownExit(state, started, state.collectErr, rpc.ReasonUnassessed)
+		}
+		// A caller cutoff terminates observation, not the evidence already
+		// admitted. Resolve that frozen partial set once, then return both the
+		// formed outcome and the caller's cutoff cause.
 	}
 	return nil
 }
 
-// unknownExit uses one unassessed outcome for faults, events and health. A
-// canonical fault belongs to the decision and must never blame a provider.
-func (a *Aggregator) unknownExit(state *invocationState, started time.Time, sources []rpc.SourceSummary, resolveErr, canonicalFault error) *earlyExit {
+func (state *invocationState) hasProcessedCandidate() bool {
+	for i := range state.slots {
+		if state.slots[i].processed != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// unknownExit projects a recorded phase failure, without inferring its cause
+// from missing material, source errors, or a later context state.
+func (a *Aggregator) unknownExit(state *invocationState, started time.Time, resolveErr error, reason rpc.DecisionReason) *earlyExit {
+	sources := state.sourceFacts()
 	outcome := adjudication.UnassessedSources(sources)
 	state.recordVerdicts(outcome.Verdicts)
 	decision := outcome.Decision
@@ -341,20 +459,8 @@ func (a *Aggregator) unknownExit(state *invocationState, started time.Time, sour
 	decision.Participants = state.participants()
 	decision.Prepared = preparedRequest(state.preparedMethod, state.preparedJSON)
 	decision.Adjudication = state.frozenThreshold()
-	if canonicalFault != nil || errors.Is(resolveErr, rpc.ErrInvalidCanonicalResult) || errors.Is(resolveErr, rpc.ErrInvalidOutcome) {
-		decision.Adjudication.Reason = rpc.ReasonInternalFailure
-	} else if state.ctx.Err() == nil && errors.Is(resolveErr, rpc.ErrMemoryBudget) {
-		for _, source := range sources {
-			if adjudication.SourceResourceCause(source) != nil {
-				decision.Adjudication.Reason = rpc.ReasonResourceLimit
-				break
-			}
-		}
-	}
+	decision.Adjudication.Reason = reason
 	state.attachFaults(&decision)
-	if canonicalFault != nil {
-		decision.Faults = append(decision.Faults, canonicalFault)
-	}
 	recordSlots(a.rec, started, state.preparedMethod, decision, resolveErr, state.slots)
 	return &earlyExit{decision: decision, err: resolveErr}
 }
@@ -432,11 +538,13 @@ func (a *Aggregator) projectPhase(state *invocationState, started time.Time, dec
 			}
 			extensions, err := response.CollectExtensions(samples)
 			if err != nil {
-				state.internalFault = errors.Join(state.internalFault, err)
-				exit := a.unknownExit(state, started, state.sourceFacts(), fmt.Errorf("collect extensions: %w", err), nil)
-				return exit.decision, exit.err
+				// Extension delivery cannot undo the already formed Core fact.
+				extensionErr := fmt.Errorf("collect extensions: %w", err)
+				resolveErr = errors.Join(resolveErr, extensionErr)
+				decision.Faults = append(decision.Faults, extensionErr)
+			} else {
+				decision.Extensions = &extensions
 			}
-			decision.Extensions = &extensions
 		}
 	}
 	// No source sample remains attached to the invocation after delivery.

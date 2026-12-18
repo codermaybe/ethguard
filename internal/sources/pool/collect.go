@@ -93,6 +93,16 @@ func (e Emission) FinalizeHealth(responseErr error) {
 	})
 }
 
+// CallerCutoff reports whether the deferred attempt ended because its caller
+// context was canceled, rather than because the source-local task timed out.
+func (e Emission) CallerCutoff() bool {
+	if e.health == nil {
+		return false
+	}
+	h := e.health
+	return h.callerErr != nil && h.taskErr != nil && errors.Is(h.err, h.callerErr) && errors.Is(h.taskErr, h.callerErr)
+}
+
 type emissionHealth struct {
 	once               sync.Once
 	src                *Source
@@ -400,7 +410,7 @@ func (p *Pool) Forward(ctx context.Context, method string, params []any, opts Co
 		// An adapter's internal failure is not a provider failure to fail over.
 		// Preserve it even when the original cause chain includes a protocol
 		// error: only a valid protocol answer stops forwarding successfully.
-		if errors.Is(callErr, rpc.ErrInvalidOutcome) || errors.Is(callErr, rpc.ErrInvalidCanonicalResult) {
+		if errors.Is(callErr, rpc.ErrInvalidOutcome) || errors.Is(callErr, rpc.ErrInvalidCanonicalResult) || errors.Is(callErr, rpc.ErrInvalidResponseState) {
 			return emissions, callErr
 		}
 		if callErr == nil || isJSONRPCResponseError(callErr) {

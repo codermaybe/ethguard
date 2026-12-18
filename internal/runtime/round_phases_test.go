@@ -51,9 +51,8 @@ func phaseMappingAggregate(t *testing.T, p *pool.Pool) (rpc.ReferenceEvidence, r
 }
 
 // TestReferenceRoundCollectionFailureMatchesBusinessClassification pins the
-// failure classification mapping: a whole-fleet transport failure is the
-// pool's own sentinel on both rounds, attributed once, with the round's
-// faults on the reference the caller sees.
+// failure classification mapping: a whole-fleet transport failure remains
+// source evidence, and the frozen observations produce the aggregate result.
 func TestReferenceRoundCollectionFailureMatchesBusinessClassification(t *testing.T) {
 	// Every member is closed: both rounds fail at the transport level, which
 	// is the pool's own sentinel — not a JSON-RPC error classification.
@@ -66,17 +65,11 @@ func TestReferenceRoundCollectionFailureMatchesBusinessClassification(t *testing
 		t.Fatal("a dead fleet must fail the read")
 	}
 	t.Logf("err=%v ref=%+v", err, ref)
-	if len(ref.CollectionFaults) == 0 {
-		t.Fatalf("reference collection faults = %v, want the pool sentinel attributed once", ref.CollectionFaults)
+	if !errors.Is(err, rpc.ErrNoValidResponse) {
+		t.Fatalf("aggregate error = %v, want the observation-based no-valid-response conclusion", err)
 	}
-	seen := 0
-	for _, fault := range ref.CollectionFaults {
-		if errors.Is(fault, pool.ErrAllSourcesDown) {
-			seen++
-		}
-	}
-	if seen != 1 {
-		t.Fatalf("the pool sentinel appears %d times, want exactly one statement", seen)
+	if len(ref.SourceFaults) != len(nodes) || len(ref.CollectionFaults) != 0 {
+		t.Fatalf("transport failures were not retained as source facts: source=%v collection=%v", ref.SourceFaults, ref.CollectionFaults)
 	}
 	// Source identity: the reference round's participants are exactly the
 	// frozen basis, in member order.

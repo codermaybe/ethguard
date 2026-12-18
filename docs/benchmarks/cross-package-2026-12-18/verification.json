@@ -121,6 +121,124 @@
         "external providers/Anvil",
         "performance benchmark (correctness prerequisite, no performance claim)"
       ]
+    },
+    {
+      "stage": "S11 prerequisite repair: direct error consumers and subscription cutoff",
+      "input_commit": "a27347960c08caa045d1cec078791f60e0d07138",
+      "authority": "Internal response-state corruption is a producer/adapter integrity failure. It must not be retried, blamed on a provider, hidden by a majority, or downgraded to a protocol refusal. Source and caller cutoffs remain distinct.",
+      "changes": [
+        "Forward stops on standalone or mixed ErrInvalidResponseState and preserves the full cause chain; valid protocol failures retain ordinary forwarding semantics.",
+        "Read binding and payload-free composite summaries retain internal structural causes through the real pool path; internal corruption terminates the round without provider attribution.",
+        "Reference parent refusal checks structural failure before protocol classification and retains the original mixed cause through path selection.",
+        "Subscription Head, Logs and Receipts make active internal supplier failures terminal; epoch/request/owner cutoffs discard late errors, while accepted failures survive cleanup.",
+        "Correct the late-Logs test source to return a valid response on later live requests instead of an empty successful response after its one-shot release."
+      ],
+      "consumers": [
+        "pool Forward and direct source health accounting",
+        "read full response, composite Read summary, same-source Bind and single-source Forwarded routes",
+        "reference parent suppliers and quorum path selection",
+        "subscription Head recovery, Logs content fetch and Receipts content fetch"
+      ],
+      "cutoff": "Active request/epoch scopes own the receive cutoff. Late internal errors cannot reopen a completed scope; internal failure accepted before cleanup remains terminal. Caller cancellation is collection-level, source-local timeout remains a source observation, and no worker or reservation is detached.",
+      "cases": [
+        "Forward standalone/mixed structural failure: no fallback, no ErrAllSourcesDown, exactly one broken-source call, provider health neutral",
+        "Real pool to composite Read to payload-free summary: structural cause survives, valid majority cannot hide it, one provider-neutral fault and no source fault",
+        "Single-source Forwarded internal handoff preserves original cause, event, fixed membership and neutral health",
+        "Reference parent structural minority cannot be hidden by valid suppliers; ordinary protocol response still follows its existing path",
+        "Active subscription internal failures stop before commit; late errors after timeout/epoch/owner cutoff do not reopen results; slow minority and budget cleanup remain covered"
+      ],
+      "verification": [
+        {
+          "command": "GOMAXPROCS=2 go test -buildvcs=false -p=1 -parallel=1 -count=1 -timeout=120s -race ./internal/sources/pool -run '^Test(ForwardStructuralAdapterFailureStopsWithoutFleetError|ForwardInvalidResponseStateStopsWithoutFallback|ForwardValidProtocolErrorKeepsForwardedSemantics)$'",
+          "result": "PASS",
+          "package_seconds": 1.015
+        },
+        {
+          "command": "GOMAXPROCS=2 go test -buildvcs=false -p=1 -parallel=1 -count=1 -timeout=120s -race ./internal/rpccall/read -run '^Test(DependencyLimitsCallerDeadlineJoinsDependency|CompositeCallerCutoffDuringBindIsCollectionOnly|CompositeCallerCancellationStopsReadRound|ResponseHealthEarlyExitsAndCancellation|ExternalRPCHTTPCancellationAttribution|BindingInternalFailureCannotHideBehindMajority|MalformedCompositeSummaryKeepsInternalOwnership|CompositeSummaryInternalFailureCannotHideBehindMajority|CompositeReadSummaryInternalFailureCannotHideBehindMajority|SingleSourceForwardedInternalHandoffIsNotFleetFailure|SingleSourceForwardedInvalidResponseStateIsInternal|InternalTransportHandoffIsNotProviderFault)$'",
+          "result": "PASS",
+          "package_seconds": 4.362
+        },
+        {
+          "command": "GOMAXPROCS=2 go test -buildvcs=false -p=1 -parallel=1 -count=1 -timeout=120s -race ./internal/runtime -run '^Test(ReferenceParentStructuralFailureCannotHideBehindSupplier|ReferenceCancellationAfterRecordedParentInternal|ReferenceCancellationAfterRecordedParentRefusal|ReferenceInternalMinorityCannotHideBehindMajority)$'",
+          "result": "PASS",
+          "package_seconds": 1.027
+        },
+        {
+          "command": "GOMAXPROCS=2 go test -buildvcs=false -p=1 -parallel=1 -count=1 -timeout=90s -race ./internal/subscription -run '^Test(ContentLateInternalFailureRespectsReceiveCutoff|LogsAcceptedInternalFailureSurvivesOwnerCleanup|HeadLateInternalParent.*|HeadInternalParent.*|LogsInternalSource.*|ReceiptsInternalSource.*|LogsStreamInvalidSupplier.*|LogsStreamSlowMinority.*|LogsLate.*|LogsSupplierKeeps.*|HeadAncestor.*|HeadCanceledObsolete.*|ReceiptsOversizeAnswer.*|ReceiptsSlowMinority.*|ReceiptsFailureInLaterBlock.*)$'",
+          "result": "PASS",
+          "package_seconds": 1.204
+        },
+        {
+          "command": "GOMAXPROCS=2 go test -buildvcs=false -p=1 -parallel=1 -count=20 -timeout=90s -race ./internal/subscription -run '^TestLogsLateCompletionAuditAppearsInFollowingDelta$'",
+          "result": "PASS",
+          "package_seconds": 1.283
+        }
+      ],
+      "development_failures": [
+        "The first broad subscription race run exposed a test-fixture defect: after the one-shot release, a later live request returned (nil, nil), which is now correctly rejected as ErrInvalidResponseState. The fixture now returns a valid lookup when active and the context error when canceled; the targeted race case passed 20 consecutive runs.",
+        "An initial caller-cutoff Bind test over-counted the HTTP chain-id probe; it now asserts the exact business read and Bind calls instead."
+      ],
+      "not_run": [
+        "full suite",
+        "external providers/Anvil",
+        "cross-platform runs",
+        "long soak",
+        "performance benchmark (correctness prerequisite, no performance claim)"
+      ]
+    },
+    {
+      "stage": "S12 error ownership closure",
+      "input_commit": "a4d1c71f44e1474ea7d60066260275bd399afcfc",
+      "authority": "A source observation owns ordinary protocol, transport and malformed facts. Adapter/engine response-state corruption is an internal, provider-neutral round failure that cannot be hidden by quorum or Forward failover. The owner context fixes caller receive cutoff; source-local deadlines and dependency failures observed before a later caller cutoff remain source observations. Established parent-tip evidence remains visible even when a later parent supplier is internally broken.",
+      "changes": [
+        "Classify ErrInvalidResponseState as an internal refusal in adjudication and initial reference-head admission before quorum selection.",
+        "Stop internal response corruption from Forward failover, same-source Bind, composite payload-free summaries, and single-source Forwarded routes while preserving mixed protocol causes and neutral source health.",
+        "Project unattempted batch emissions and genuine caller cutoffs as collection facts without fabricating source observations.",
+        "Freeze dependency error ownership at the observation boundary so a timeout observed before a later caller cancellation remains a source fault.",
+        "Reference cutoff projection now consults the live owner context, retains joined internal diagnostics with caller collection faults, and preserves formed head support/reject evidence when parent lookup fails internally."
+      ],
+      "consumers": [
+        "adjudication source/resource refusal and outcome projection",
+        "pool Collect/Forward health and failover",
+        "read batch, Process/Bind dependency, composite summary, Forwarded and unknown-exit paths",
+        "runtime initial heads, parent lookup, reference cutoff and decision event projection",
+        "subscription active terminal delivery and late receive cutoffs"
+      ],
+      "verification": [
+        {
+          "command": "GOMAXPROCS=2 go test -buildvcs=false -p=1 -parallel=1 -count=1 -timeout=150s -race ./internal/rpccall/adjudication ./internal/sources/pool ./internal/rpccall/read ./internal/runtime ./internal/subscription -run '^Test(InvalidResponseStateCannotHideBehindValidQuorum|ReferenceInternalMinorityCannotHideBehindMajority|ReferenceInternalFailurePreservesRoundEvidence|ReferenceInternalDeadlineCauseWithLiveOwnerIsNotCutoff|ReferenceJoinedCallerCutoffKeepsInternalDiagnostic|ReferenceCancellationAfterRecordedParentRefusal|ReferenceCancellationAfterRecordedParentInternal|ReferenceCancellationAfterAdmittedTip|ReferenceSourceDeadlineIsNotCallCancellation|DependencyTimeoutObservedBeforeCallerCutoffRemainsSourceFact|DependencyLimitsCallerDeadlineJoinsDependency|CompositeCallerCutoffDuringBindIsCollectionOnly|CompositeCallerCancellationStopsReadRound|BatchCallerCutoffUnattemptedEmissionIsCollectionOnly|SingleSourceForwardedInternalHandoffIsNotFleetFailure|SingleSourceForwardedInvalidResponseStateIsInternal|CompositeReadSummaryInternalFailureCannotHideBehindMajority|InternalTransportHandoffIsNotProviderFault|ForwardStructuralAdapterFailureStopsWithoutFleetError|ForwardInvalidResponseStateStopsWithoutFallback|ForwardValidProtocolErrorKeepsForwardedSemantics|CollectDoesNotBlameSourceThatNeverAcquiredConcurrencySlot|ContentLateInternalFailureRespectsReceiveCutoff|LogsAcceptedInternalFailureSurvivesOwnerCleanup|HeadLateInternalParentCannotReopenCompletedFetch|HeadLateInternalParentRespectsReceiveCutoff|HeadInternalParentFailureBeforeCutoffIsTerminal|LogsInternalSourceFailureStopsBeforeFallback|ReceiptsInternalSourceFailureStopsBeforeCommit)$'",
+          "result": "PASS",
+          "package_seconds": {
+            "adjudication": 1.020,
+            "pool": 1.034,
+            "read": 4.200,
+            "runtime": 1.213,
+            "subscription": 1.115
+          }
+        },
+        {
+          "command": "GOMAXPROCS=2 go test -buildvcs=false -p=1 -parallel=1 -count=1 -timeout=150s -race ./internal/rpccall/read -run '^Test(AllSourcesFailedAttribution|SingleSourceFailureIsOnlySourceObservation|AllMalformedAttribution|PartialSuccessAttribution|CorroboratedResolveHasNoInventedFaults|PlannedPrepareFailureKeepsFaultTablesEmpty|PlannedReferenceFailureKeepsFaultTablesEmpty|FaultSeamAttachesCollectionStatementOnce|ResponseHealth.*|ForwardedCanonical.*|Dependency.*|CompositeCaller.*|BindingInternal.*|MalformedCompositeSummary.*)'",
+          "result": "PASS",
+          "package_seconds": 7.065
+        },
+        {
+          "command": "GOMAXPROCS=2 go test -buildvcs=false -p=1 -parallel=1 -count=1 -timeout=150s -race ./internal/runtime -run '^Test(ReferenceRound.*|ReferenceService.*|ReferenceNoCommonConclusions|ReferenceMissingParentsKeepTipConflict|ReferenceInternal.*|ReferenceCancellation.*|ReferenceSourceDeadlineIsNotCallCancellation)$'",
+          "result": "PASS",
+          "package_seconds": 2.110
+        }
+      ],
+      "development_failures": [
+        "The first final contract run exposed that the refactored collection-error branch erased already formed parent-tip support/reject evidence; strict_head.go now keeps that evidence and still marks the round internal, and the complete rerun passed.",
+        "An isolated agent run hit Go temporary build-directory cleanup noise after reporting test success; all final verification used a dedicated GOTMPDIR and exited successfully."
+      ],
+      "not_run": [
+        "full suite",
+        "go vet",
+        "external providers/Anvil",
+        "cross-platform runs",
+        "long soak",
+        "performance benchmark (Strict reuse is a later stage)"
+      ]
     }
   ]
 }

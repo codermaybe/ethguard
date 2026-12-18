@@ -62,7 +62,7 @@ func TestPreparedBlockAdmissionUsesFrozenSemanticParams(t *testing.T) {
 								if _, err := ethapi.NewBlock(decision.Value); err != nil {
 									t.Fatalf("committed valid block is incomplete: %v", err)
 								}
-							} else if !errors.Is(err, rpc.ErrMalformedResponse) || decision.Status != rpc.Unknown || len(decision.Value) != 0 {
+							} else if !errors.Is(err, rpc.ErrNoValidResponse) || decision.Status != rpc.Unknown || len(decision.Value) != 0 {
 								t.Fatalf("unsafe full block admitted: status %v, value %s, err %v", decision.Status, decision.Value, err)
 							}
 							if decision.Prepared == nil {
@@ -93,7 +93,7 @@ func TestPreparedBlockAdmissionRejectsIncompleteBlockFalse(t *testing.T) {
 			}
 			agg, plan := frozenAdmissionAggregator(t, method, raw)
 			decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: method, Params: []any{ref, false}}, plan, false, receiveLimitsForTests())
-			if !errors.Is(err, rpc.ErrMalformedResponse) || decision.Status != rpc.Unknown || len(decision.Value) != 0 || len(decision.SourceFaults) != 2 || !errors.Is(decision.SourceFaults[0].Err, rpc.ErrMalformedResponse) || !errors.Is(decision.SourceFaults[1].Err, rpc.ErrMalformedResponse) {
+			if !errors.Is(err, rpc.ErrNoValidResponse) || decision.Status != rpc.Unknown || len(decision.Value) != 0 || len(decision.SourceFaults) != 2 || !errors.Is(decision.SourceFaults[0].Err, rpc.ErrMalformedResponse) || !errors.Is(decision.SourceFaults[1].Err, rpc.ErrMalformedResponse) {
 				t.Fatalf("incomplete block rejection: status %v, value %s, sources %+v, err %v", decision.Status, decision.Value, decision.SourceFaults, err)
 			}
 		})
@@ -160,7 +160,7 @@ func TestPreparedAdmissionPreservesNumericTransactionIndex(t *testing.T) {
 					agg, plan := frozenAdmissionAggregator(t, method, raw)
 					decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: method, Params: []any{blockHash, index.param}}, plan, false, receiveLimitsForTests())
 					if mismatch {
-						if !errors.Is(err, rpc.ErrMalformedResponse) || len(decision.Value) != 0 {
+						if !errors.Is(err, rpc.ErrNoValidResponse) || len(decision.Value) != 0 {
 							t.Fatalf("wrong index admitted: value %s, err %v", decision.Value, err)
 						}
 					} else if err != nil || decision.Status != rpc.Corroborated || len(decision.Value) == 0 {

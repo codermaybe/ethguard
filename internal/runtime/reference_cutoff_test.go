@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -37,6 +38,138 @@ func (c *admissionSignalContext) Err() error {
 		c.once.Do(func() { close(c.ready) })
 	}
 	return c.Context.Err()
+}
+
+func TestReferenceInternalDeadlineCauseWithLiveOwnerIsNotCutoff(t *testing.T) {
+	members := equivPool(t, equivFleet(t)).VotingMembers()
+	internal := errors.Join(context.DeadlineExceeded, rpc.ErrInvalidResponseState)
+	emissions := make([]pool.Emission, len(members))
+	for i, member := range members {
+		emissions[i] = pool.Emission{Src: member}
+	}
+	emissions[0].Attempted = true
+	emissions[0].Response = rpc.Response{
+		Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: context.DeadlineExceeded},
+		Answer:   rpc.Answer{Kind: rpc.AnswerResult, Result: []byte(`{}`)},
+	}
+	common := commonHeadRound{emissions: emissions, err: internal}
+	recorder := &cutoffRecorder{}
+	e := NewStrictHeadEstablishment(nil, recorder, 0)
+	round, err := e.finishCommon(context.Background(), read.FreezeBasis(members, adjudication.Corroboration{Floor: 2}), "latest", adjudication.ReferencePurposeBusiness, common, time.Now())
+	ref := round.reference
+	if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, rpc.ErrInvalidResponseState) || ref.Adjudication.Reason != rpc.ReasonInternalFailure || len(ref.CollectionFaults) != 0 {
+		t.Fatalf("internal deadline cause was promoted to caller cutoff: %+v / %v", ref, err)
+	}
+	internalFaults := 0
+	for _, fault := range ref.Faults {
+		if errors.Is(fault, rpc.ErrInvalidResponseState) {
+			internalFaults++
+		}
+	}
+	if internalFaults != 1 || len(recorder.events) != 1 {
+		t.Fatalf("internal diagnostic was not retained exactly once: %+v / %+v", ref.Faults, recorder.events)
+	}
+}
+
+func TestReferenceJoinedCallerCutoffKeepsInternalDiagnostic(t *testing.T) {
+	members := equivPool(t, equivFleet(t)).VotingMembers()
+	cause := errors.Join(context.Canceled, rpc.ErrInvalidResponseState)
+	ownerCtx, cancel := context.WithCancelCause(context.Background())
+	cancel(cause)
+	emissions := make([]pool.Emission, len(members))
+	for i, member := range members {
+		emissions[i] = pool.Emission{Src: member}
+	}
+	common := commonHeadRound{emissions: emissions, err: errors.Join(context.Canceled, rpc.ErrInvalidResponseState)}
+	recorder := &cutoffRecorder{}
+	e := NewStrictHeadEstablishment(nil, recorder, 0)
+	round, err := e.finishCommon(ownerCtx, read.FreezeBasis(members, adjudication.Corroboration{Floor: 2}), "latest", adjudication.ReferencePurposeBusiness, common, time.Now())
+	ref := round.reference
+	if !errors.Is(err, context.Canceled) || !errors.Is(err, rpc.ErrInvalidResponseState) || ref.Adjudication.Reason != rpc.ReasonUnassessed || len(ref.CollectionFaults) != 1 || !errors.Is(ref.CollectionFaults[0], context.Canceled) || !errors.Is(ref.CollectionFaults[0], rpc.ErrInvalidResponseState) {
+		t.Fatalf("joined cutoff did not project both facts: %+v / %v", ref, err)
+	}
+	if len(ref.Faults) != 2 || !strings.HasPrefix(ref.Faults[0].Error(), "reference internal failure:") || !strings.HasPrefix(ref.Faults[1].Error(), "collect:") || len(recorder.events) != 1 || recorder.events[0].Faults != len(ref.Faults) {
+		t.Fatalf("joined cutoff diagnostics were lost or duplicated: %+v / %+v", ref.Faults, recorder.events)
+	}
+}
+
+func TestReferenceCancellationAfterRecordedParentRefusal(t *testing.T) {
+	cause := errors.New("reference caller stopped after parent refusal")
+	members := equivPool(t, equivFleet(t)).VotingMembers()
+	refusal := &transport.BodyLimitError{Limit: 64, Source: transport.LocalMethodCap}
+	emissions := make([]pool.Emission, len(members))
+	for i, member := range members {
+		emissions[i] = pool.Emission{Src: member}
+	}
+	common := commonHeadRound{
+		emissions: emissions, err: errors.Join(context.Canceled, cause),
+		parentResource: refusal,
+		parentFaults:   []rpc.SourceFault{{Source: members[0].Ref(), Err: refusal}},
+	}
+	if common.parentResource == nil {
+		t.Fatal("parent refusal was not recorded before caller cancellation")
+	}
+	ownerCtx, cancel := context.WithCancelCause(context.Background())
+	cancel(cause)
+	recorder := &cutoffRecorder{}
+	e := NewStrictHeadEstablishment(nil, recorder, 0)
+	round, err := e.finishCommon(ownerCtx, read.FreezeBasis(members, adjudication.Corroboration{Floor: 2}), "latest", adjudication.ReferencePurposeBusiness, common, time.Now())
+	ref := round.reference
+	if !errors.Is(err, context.Canceled) || !errors.Is(err, cause) || ref.Adjudication.Reason != rpc.ReasonUnassessed || len(ref.CollectionFaults) != 1 || !errors.Is(ref.CollectionFaults[0], cause) {
+		t.Fatalf("caller cutoff was replaced by parent refusal: %+v / %v", ref, err)
+	}
+	if len(ref.SourceFaults) != 1 || ref.SourceFaults[0].Source.ID != members[0].ID() || !errors.Is(ref.SourceFaults[0].Err, refusal) {
+		t.Fatalf("parent supplier fact was lost: %+v", ref.SourceFaults)
+	}
+	if len(recorder.events) != 1 {
+		t.Fatalf("round record: %+v", recorder.events)
+	}
+}
+
+func TestReferenceCancellationAfterRecordedParentInternal(t *testing.T) {
+	cause := errors.New("reference caller stopped after parent integrity failure")
+	members := equivPool(t, equivFleet(t)).VotingMembers()
+	internal := errors.Join(rpc.ErrInvalidResponseState, referenceProtocolCause{code: -32000})
+	emissions := make([]pool.Emission, len(members))
+	for i, member := range members {
+		emissions[i] = pool.Emission{Src: member}
+	}
+	common := commonHeadRound{
+		emissions:      emissions,
+		err:            errors.Join(context.Canceled, cause),
+		parentInternal: internal,
+		parentFaults:   []rpc.SourceFault{{Source: members[0].Ref(), Err: internal}},
+	}
+	ownerCtx, cancel := context.WithCancelCause(context.Background())
+	cancel(cause)
+	recorder := &cutoffRecorder{}
+	e := NewStrictHeadEstablishment(nil, recorder, 0)
+	round, err := e.finishCommon(ownerCtx, read.FreezeBasis(members, adjudication.Corroboration{Floor: 2}), "latest", adjudication.ReferencePurposeBusiness, common, time.Now())
+	ref := round.reference
+	if !errors.Is(err, context.Canceled) || !errors.Is(err, cause) || errors.Is(err, internal) {
+		t.Fatalf("recorded parent failure replaced caller cutoff: %+v / %v", ref, err)
+	}
+	if ref.Status != rpc.Unknown || ref.Adjudication.Reason != rpc.ReasonUnassessed || len(ref.CollectionFaults) != 1 || !errors.Is(ref.CollectionFaults[0], cause) {
+		t.Fatalf("caller cutoff did not own the reference result: %+v", ref)
+	}
+	if len(ref.SourceFaults) != 0 {
+		t.Fatalf("internal parent failure blamed its supplier: %+v", ref.SourceFaults)
+	}
+	internalFaults, cutoffFaults := 0, 0
+	for _, fault := range ref.Faults {
+		if errors.Is(fault, rpc.ErrInvalidResponseState) {
+			internalFaults++
+		}
+		if errors.Is(fault, cause) {
+			cutoffFaults++
+		}
+	}
+	if internalFaults != 1 || cutoffFaults != 1 {
+		t.Fatalf("cutoff projection lost or duplicated accepted facts: %+v", ref.Faults)
+	}
+	if len(recorder.events) != 1 || recorder.events[0].Faults != len(ref.Faults) {
+		t.Fatalf("cutoff event disagrees with reference evidence: %+v", recorder.events)
+	}
 }
 
 func TestReferenceCancellationAfterAdmittedTip(t *testing.T) {
@@ -88,7 +221,7 @@ func TestReferenceCancellationAfterAdmittedTip(t *testing.T) {
 			if !errors.Is(common.err, context.Canceled) || !errors.Is(common.err, cause) || common.found || len(common.tips) != 1 || common.tips[members[0].ID()].Hash != hash {
 				t.Fatalf("canceled collection lost admitted tip: %+v", common)
 			}
-			round, err := e.finishCommon(read.FreezeBasis(members, rule), "latest", adjudication.ReferencePurposeBusiness, common, time.Now())
+			round, err := e.finishCommon(ctx, read.FreezeBasis(members, rule), "latest", adjudication.ReferencePurposeBusiness, common, time.Now())
 			ref := round.reference
 			if !errors.Is(err, context.Canceled) || !errors.Is(err, cause) || errors.Is(err, rpc.ErrInsufficientSupport) || ref.Status != rpc.Unknown || ref.Hash != "" || ref.Adjudication.Reason != rpc.ReasonUnassessed || len(ref.Participants) != 3 || len(ref.Sources) != 3 || len(ref.CollectionFaults) != 1 || !errors.Is(ref.CollectionFaults[0], cause) {
 				t.Fatalf("canceled round was adjudicated or lost evidence: %+v / %v", ref, err)
@@ -276,6 +409,9 @@ func TestReferenceCleanupFreezesVotesAndPaths(t *testing.T) {
 			}
 			if err != nil || ref.Status != rpc.Corroborated || ref.Hash != hash || len(ref.Support) != 2 || len(ref.Paths) != 2 || len(ref.Reject) != 0 || len(ref.Adjudication.Candidates) != 1 || len(ref.Faults) != wantFaults {
 				t.Fatalf("cleanup changed reference: %+v / %v", ref, err)
+			}
+			if tc.fault && !tc.parent && (len(ref.SourceFaults) != 0 || len(ref.Faults) != 1 || !errors.Is(ref.Faults[0], rpc.ErrInvalidOutcome)) {
+				t.Fatalf("late internal fault was attributed to a provider or lost: %+v", ref)
 			}
 			if len(recorder.events) != 1 || recorder.events[0].Status != "corroborated" || len(recorder.events[0].Attempts) != 3 {
 				t.Fatalf("round events: %+v", recorder.events)

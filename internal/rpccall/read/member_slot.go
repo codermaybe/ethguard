@@ -198,18 +198,26 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, permit *
 	defer func() { slot.complete = true }()
 	if slot.summary != nil {
 		if err := slot.summary.answer.Validate(slot.summary.exchange); err != nil {
-			state.internalFault = errors.Join(state.internalFault, fmt.Errorf("%w: invalid source summary: %w", rpc.ErrInvalidOutcome, err))
+			cause := fmt.Errorf("%w: invalid source summary: %w", rpc.ErrInvalidOutcome, err)
+			cause = errors.Join(cause, slot.summary.exchange.Cause, slot.summary.answer.Cause, slot.summary.answer.Interpretation.Cause)
+			slot.summary.exchange.Cause = cause
+			slot.summary.answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: cause}
+			state.internalFault = errors.Join(state.internalFault, cause)
 			return
 		}
 	} else if err := slot.Response.Validate(); err != nil && !errors.Is(err, rpc.ErrNoResponse) {
-		state.internalFault = errors.Join(state.internalFault, fmt.Errorf("%w: invalid source response: %w", rpc.ErrInvalidOutcome, err))
+		cause := fmt.Errorf("%w: invalid source response: %w", rpc.ErrInvalidOutcome, err)
+		cause = errors.Join(cause, slot.Response.Exchange.Cause, slot.Response.Answer.Cause, slot.Response.Answer.Interpretation.Cause)
+		slot.Response.Exchange.Cause = cause
+		slot.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: cause}
+		state.internalFault = errors.Join(state.internalFault, cause)
 		return
 	}
 	// The adapter handoff has already fixed internal failure ownership. It
 	// remains a round failure for both full responses and composite summaries,
 	// not a missing candidate that a later majority can repair.
 	cause := adjudication.SourceCause(slot.sourceFacts(), false)
-	if errors.Is(cause, rpc.ErrInvalidOutcome) || errors.Is(cause, rpc.ErrInvalidCanonicalResult) {
+	if errors.Is(cause, rpc.ErrInvalidOutcome) || errors.Is(cause, rpc.ErrInvalidCanonicalResult) || errors.Is(cause, rpc.ErrInvalidResponseState) {
 		state.internalFault = errors.Join(state.internalFault, cause)
 		return
 	}
@@ -243,7 +251,12 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, permit *
 	}
 	processed := state.plan.Engine.Process(state.ctx, state.admissionRequest, ObservationFromEmission(slot.Emission), value, a.sameSourceCaller(state, i, permit))
 	if processed.Value == nil {
-		slot.Response.Answer.Interpretation = processed.Source.Answer.Interpretation
+		method := processed.Source.Answer.Interpretation
+		method.Cause = admissionCutoffCause(state.ctx, method.Cause)
+		if errors.Is(method.Cause, rpc.ErrDecisionComplete) {
+			method.State = rpc.InterpretationUnassessed
+		}
+		slot.Response.Answer.Interpretation = method
 		if processed.Source.Answer.Interpretation.State == rpc.InterpretationInternalFailure {
 			state.internalFault = errors.Join(state.internalFault, processed.Source.Answer.Interpretation.Cause)
 		}

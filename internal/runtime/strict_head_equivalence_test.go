@@ -199,8 +199,8 @@ func TestReferenceServiceCollectionFailureKeepsPartialEvidence(t *testing.T) {
 		node.Close()
 	}
 	ref, err := establishService(t, nodes, adjudication.Corroboration{Floor: 2}, "latest")
-	if !errors.Is(err, pool.ErrAllSourcesDown) {
-		t.Fatalf("collection failure = %v, want the pool sentinel", err)
+	if !errors.Is(err, rpc.ErrNoValidResponse) {
+		t.Fatalf("collection failure = %v, want the round's no-valid-response conclusion", err)
 	}
 	if ref.Status != rpc.Unknown || ref.Hash != "" || ref.Height != 0 || ref.ObservedAt.IsZero() || ref.Tag != "" || ref.Origin != "strict-head" {
 		t.Fatalf("failed reference = %+v", ref)
@@ -208,8 +208,8 @@ func TestReferenceServiceCollectionFailureKeepsPartialEvidence(t *testing.T) {
 	if ref.Adjudication.Basis != 3 || ref.Adjudication.Required != 2 || len(ref.Adjudication.Candidates) != 0 || len(ref.Support) != 0 || len(ref.Reject) != 0 {
 		t.Fatalf("collection failure lost its basis or acquired votes: %+v", ref)
 	}
-	if len(ref.Participants) != 3 || len(ref.Sources) != 3 || len(ref.SourceFaults) != 3 || len(ref.CollectionFaults) != 1 || !errors.Is(ref.CollectionFaults[0], pool.ErrAllSourcesDown) {
-		t.Fatalf("collection failure lost its source/collection evidence: %+v", ref)
+	if len(ref.Participants) != 3 || len(ref.Sources) != 3 || len(ref.SourceFaults) != 3 || len(ref.CollectionFaults) != 0 {
+		t.Fatalf("collection failure lost its source evidence or acquired a collection fault: %+v", ref)
 	}
 }
 
@@ -344,8 +344,13 @@ func TestReferenceInternalFailurePreservesRoundEvidence(t *testing.T) {
 			parents, candidates := 0, 0
 			if method == "eth_getBlockByHash" {
 				parents, candidates = 3, 3
-				if len(ref.Support) != 1 || len(ref.Reject) != 2 || len(ref.SourceFaults) != 9 {
-					t.Fatalf("parent failure erased tips or supplier faults: %+v", ref)
+				if len(ref.Support) != 1 || len(ref.Reject) != 2 || len(ref.SourceFaults) != 0 || len(ref.Faults) != 9 {
+					t.Fatalf("parent failure erased tips or internal fault diagnostics: %+v", ref)
+				}
+				for _, fault := range ref.Faults {
+					if !errors.Is(fault, rpc.ErrInvalidOutcome) {
+						t.Fatalf("parent internal cause was lost: %+v", ref.Faults)
+					}
 				}
 			}
 			if len(ref.Adjudication.Candidates) != candidates || len(recorder.events) != 1 {
@@ -377,8 +382,8 @@ func TestReferenceServiceMalformedBodyKeepsPartialEvidence(t *testing.T) {
 		node.ReturnRaw("eth_getBlockByNumber", bloat.Bytes())
 	}
 	ref, err := establishService(t, nodes, adjudication.Corroboration{Floor: 2}, "safe")
-	if !errors.Is(err, rpc.ErrMalformedResponse) {
-		t.Fatalf("service error = %v, want malformed response", err)
+	if !errors.Is(err, rpc.ErrNoValidResponse) {
+		t.Fatalf("service error = %v, want the round's no-valid-response conclusion", err)
 	}
 	if ref.Status != rpc.Unknown || ref.Hash != "" || ref.Height != 0 || ref.ObservedAt.IsZero() || ref.Tag != "safe" || ref.Origin != "tagged-head" {
 		t.Fatalf("malformed reference = %+v", ref)

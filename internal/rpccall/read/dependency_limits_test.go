@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
@@ -346,7 +347,7 @@ func TestDependencyLimitsCompositeCanceledBeforeClaim(t *testing.T) {
 	}
 }
 
-func TestDependencyLimitsHTTPTimeoutJoinsDependency(t *testing.T) {
+func TestDependencyLimitsCallerDeadlineJoinsDependency(t *testing.T) {
 	for _, composite := range []bool{false, true} {
 		name := "processing"
 		if composite {
@@ -365,6 +366,7 @@ func TestDependencyLimitsHTTPTimeoutJoinsDependency(t *testing.T) {
 			capture := sourcecapture.New(sourcecapture.Config{BudgetBytes: 1 << 20})
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
+
 			snap := adjudication.Corroboration{Floor: 1}
 			state := &invocationState{ctx: ctx, limits: declaredReadLimits(), sourceCapture: capture, preparedMethod: "m", basis: testInvocation(snap, p.VotingMembers()), reference: &rpc.ReferenceEvidence{}}
 			a := New(p, snap)
@@ -375,12 +377,19 @@ func TestDependencyLimitsHTTPTimeoutJoinsDependency(t *testing.T) {
 					return raw, rpc.Interpretation{}, err
 				}}
 				a.observe(state, p.VotingMembers())
-				err = state.collectErr
+				if state.collectErr == nil || !errors.Is(state.collectErr, context.DeadlineExceeded) {
+					t.Fatalf("caller deadline was not retained as collection cutoff: %v", state.collectErr)
+				}
+				err = adjudication.SourceCause(state.slots[0].sourceFacts(), false)
 			} else {
 				state.initializeMemberSlots(p.VotingMembers())
 				_, err = a.sameSourceCaller(state, 0)(ctx, "dependency", nil)
 			}
-			if !errors.Is(err, context.DeadlineExceeded) {
+			if composite {
+				if !errors.Is(err, rpc.ErrDecisionComplete) {
+					t.Fatalf("caller cutoff was projected as a source failure: %v", err)
+				}
+			} else if !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("dependency timeout: %v", err)
 			}
 			node.Close() // Join the real HTTP handler as well as the client call.
@@ -402,6 +411,220 @@ func TestDependencyLimitsHTTPTimeoutJoinsDependency(t *testing.T) {
 				t.Fatalf("timeout retried or double-recorded: evidence=%d calls=%v", count, node.Calls())
 			}
 		})
+	}
+}
+
+// nonCorroboratingReadEngine forces the batch collection path while retaining
+// the wrapped engine's processing semantics.
+type nonCorroboratingReadEngine struct {
+	adjudication.ReadEngine
+}
+
+func (nonCorroboratingReadEngine) Corroborating() bool { return false }
+
+func TestDependencyErrorObservationUsesStableCallerContext(t *testing.T) {
+	ownerCtx := t.Context()
+	workCtx, cancelWork := context.WithCancel(ownerCtx)
+	defer cancelWork()
+	dialer := slotScriptDialer{
+		"http://s.test": func(context.Context, string) rpc.Response {
+			cancelWork()
+			return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: context.DeadlineExceeded}}
+		},
+	}
+	p := fixedPoolWith(t, 0, []pool.PoolOption{pool.WithDialer(dialer)}, pool.Member{Name: "s", URL: "http://s.test"})
+	src := p.VotingMembers()[0]
+	state := &invocationState{
+		ctx: workCtx, callerCtx: ownerCtx,
+		slots: []memberSlot{{Emission: pool.Emission{Src: src}}},
+	}
+	_, err := New(p, adjudication.Corroboration{Floor: 1}).sameSourceCaller(state, 0)(ownerCtx, "dependency", nil)
+	if !errors.Is(err, context.DeadlineExceeded) || !dependencyObservedBeforeCallerCutoff(err) {
+		t.Fatalf("dependency observation lost its stable owner timing: %v", err)
+	}
+	if got := admissionCutoffCause(workCtx, err); !errors.Is(got, context.DeadlineExceeded) || errors.Is(got, rpc.ErrDecisionComplete) {
+		t.Fatalf("later stream-work cancellation rewrote source timeout: %v", got)
+	}
+}
+
+func TestDependencyTimeoutObservedBeforeCallerCutoffRemainsSourceFact(t *testing.T) {
+	observed := make(chan struct{})
+	resume := make(chan struct{})
+	dialer := slotScriptDialer{
+		"http://s.test": func(_ context.Context, method string) rpc.Response {
+			switch method {
+			case "m":
+				return slotResult(`1`)
+			case "dependency":
+				return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: context.DeadlineExceeded}}
+			default:
+				return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("unexpected method")}}
+			}
+		},
+	}
+	p := fixedPoolWith(t, 0, []pool.PoolOption{pool.WithDialer(dialer)}, pool.Member{Name: "s", URL: "http://s.test"})
+	members := p.VotingMembers()
+	engine := adjudication.NewCanonicalEngine(func(ctx context.Context, _ rpc.Request, _ jsonsafe.Value, call rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+		_, err := call(ctx, "dependency", nil)
+		if err == nil {
+			return adjudication.NewCanonicalResult(json.RawMessage(`1`), nil)
+		}
+		close(observed)
+		<-resume
+		return adjudication.CanonicalResult{}, err
+	}, "timeout")
+	plan := adjudication.ReadPlan{Method: "m", Engine: nonCorroboratingReadEngine{ReadEngine: engine}}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	snap := adjudication.Corroboration{Floor: 1}
+	state := &invocationState{
+		ctx: ctx, plan: &plan, basis: testInvocation(snap, members), preparedMethod: "m",
+		limits: declaredReadLimits(),
+	}
+	agg := New(p, snap)
+	defer state.finalizeHealth()
+	done := make(chan struct{})
+	go func() {
+		agg.observe(state, members)
+		close(done)
+	}()
+	select {
+	case <-observed:
+	case <-time.After(5 * time.Second):
+		cancel()
+		close(resume)
+		t.Fatal("processor did not observe dependency timeout")
+	}
+	cancel()
+	close(resume)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("read round did not join after caller cancellation")
+	}
+	if !errors.Is(state.collectErr, context.Canceled) {
+		t.Fatalf("caller cancellation was not retained as collection fact: %v", state.collectErr)
+	}
+	exit := agg.resolvePhase(state, time.Now())
+	if exit == nil || !errors.Is(exit.err, context.Canceled) {
+		t.Fatalf("caller cutoff lost its round outcome: %+v", exit)
+	}
+	fact := exit.decision.Sources[0]
+	if !errors.Is(fact.Answer.Interpretation.Cause, context.DeadlineExceeded) || errors.Is(fact.Answer.Interpretation.Cause, rpc.ErrDecisionComplete) {
+		t.Fatalf("dependency timeout observed before cutoff was rewritten: %+v", fact)
+	}
+	if len(exit.decision.SourceFaults) != 1 || !errors.Is(exit.decision.SourceFaults[0].Err, context.DeadlineExceeded) || len(exit.decision.CollectionFaults) != 1 || !errors.Is(exit.decision.CollectionFaults[0], context.Canceled) {
+		t.Fatalf("source timeout and caller cutoff were not kept separate: %+v", exit.decision)
+	}
+}
+
+func TestCompositeCallerCutoffDuringBindIsCollectionOnly(t *testing.T) {
+	node := rpctest.NewNode(1)
+	defer node.Close()
+	bindExited := make(chan struct{})
+	var readCalls, bindCalls atomic.Int32
+	node.Handle("read-dependency", func(rpctest.Call) (any, error) {
+		readCalls.Add(1)
+		return "0x1", nil
+	})
+	node.Handle("bind-dependency", func(call rpctest.Call) (any, error) {
+		bindCalls.Add(1)
+		defer close(bindExited)
+		<-call.Context.Done()
+		return nil, call.Context.Err()
+	})
+	p := fixedPoolWith(t, 1, nil, pool.Member{Name: "s", URL: node.URL(), Dialer: nativehttp.NewDialer()})
+	members := p.VotingMembers()
+	snap := adjudication.Corroboration{Floor: 1}
+	plan := adjudication.ReadPlan{
+		Method:   "m",
+		Workload: adjudication.WorkloadSmall,
+		Engine:   adjudicationfixture.Strict(rpc.EncodeCanonicalJSON),
+		Read: func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, call rpc.AdmissionCaller) (json.RawMessage, rpc.Interpretation, error) {
+			raw, err := call(ctx, "read-dependency", nil)
+			return raw, rpc.Interpretation{}, err
+		},
+		Bind: func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, _ jsonsafe.Value, call rpc.AdmissionCaller) error {
+			_, err := call(ctx, "bind-dependency", nil)
+			return err
+		},
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	state := &invocationState{
+		ctx: ctx, plan: &plan, basis: testInvocation(snap, members), preparedMethod: "m",
+		admissionRequest: rpc.Request{Method: "m"}, reference: &rpc.ReferenceEvidence{},
+	}
+	agg := New(p, snap)
+	defer state.finalizeHealth()
+	started := time.Now()
+	agg.observe(state, members)
+	if !errors.Is(state.collectErr, context.DeadlineExceeded) {
+		t.Fatalf("Bind caller deadline not retained: %v", state.collectErr)
+	}
+	cause := adjudication.SourceCause(state.slots[0].sourceFacts(), false)
+	if !errors.Is(cause, rpc.ErrDecisionComplete) || errors.Is(cause, context.DeadlineExceeded) {
+		t.Fatalf("caller cutoff escaped into source facts: %v", cause)
+	}
+	exit := agg.resolvePhase(state, started)
+	if exit == nil || !errors.Is(exit.err, context.DeadlineExceeded) || exit.decision.Status != rpc.Unknown {
+		t.Fatalf("Bind caller cutoff lost its round outcome: %+v", exit)
+	}
+	if len(exit.decision.SourceFaults) != 0 || len(exit.decision.CollectionFaults) != 1 || !errors.Is(exit.decision.CollectionFaults[0], context.DeadlineExceeded) {
+		t.Fatalf("Bind caller cutoff attribution: %+v", exit.decision)
+	}
+	state.finalizeHealth()
+	if health := members[0].Health(); health.Failures != 0 || health.RequestInFlight != 0 {
+		t.Fatalf("Bind caller cutoff blamed source or leaked work: %+v", health)
+	}
+	node.Close() // Join the server handler as well as the client dependency call.
+	select {
+	case <-bindExited:
+	default:
+		t.Fatal("canceled Bind dependency outlived the read round")
+	}
+	if readCalls.Load() != 1 || bindCalls.Load() != 1 {
+		t.Fatalf("read and Bind dependency call counts = %d, %d", readCalls.Load(), bindCalls.Load())
+	}
+}
+
+func TestCompositeCallerCancellationStopsReadRound(t *testing.T) {
+	agg, _, plan := faultAggregatorWithCount(t, 1, quantityPlan().Engine, false, nil)
+	members := agg.pool.VotingMembers()
+	started := make(chan struct{})
+	plan.Read = func(ctx context.Context, _ rpc.Request, _ *rpc.ReferenceEvidence, _ rpc.AdmissionCaller) (json.RawMessage, rpc.Interpretation, error) {
+		close(started)
+		<-ctx.Done()
+		return nil, rpc.Interpretation{}, ctx.Err()
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	snap := adjudication.Corroboration{Floor: 1}
+	state := &invocationState{
+		ctx: ctx, plan: &plan, basis: testInvocation(snap, members), preparedMethod: "m",
+		reference: &rpc.ReferenceEvidence{}, limits: declaredReadLimits(),
+	}
+	defer state.finalizeHealth()
+	done := make(chan struct{})
+	go func() {
+		agg.observe(state, members)
+		close(done)
+	}()
+	<-started
+	cancel()
+	<-done
+	exit := agg.resolvePhase(state, time.Now())
+	if exit == nil || !errors.Is(exit.err, context.Canceled) || exit.decision.Status != rpc.Unknown || len(exit.decision.Value) != 0 {
+		t.Fatalf("caller cutoff lost its outcome: %+v", exit)
+	}
+	if len(exit.decision.CollectionFaults) != 1 || !errors.Is(exit.decision.CollectionFaults[0], context.Canceled) {
+		t.Fatalf("caller cutoff was not recorded once as collection: %+v", exit.decision.CollectionFaults)
+	}
+	if len(exit.decision.SourceFaults) != 0 {
+		t.Fatalf("caller cutoff blamed a source: %+v", exit.decision.SourceFaults)
+	}
+	if health := members[0].Health(); health.Failures != 0 || health.RequestInFlight != 0 {
+		t.Fatalf("caller cutoff changed source health or leaked work: %+v", health)
 	}
 }
 

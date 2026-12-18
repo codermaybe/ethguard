@@ -31,15 +31,25 @@ func TestResourceUnknownExitKeepsClassificationAndFrozenFacts(t *testing.T) {
 			for i := range state.slots {
 				state.slots[i].Response = rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeResponded, HTTPStatus: 200, Cause: tc.cause}}
 			}
-			state.collectErr = tc.cause
+			if tc.cancel {
+				state.collectErr = tc.cause
+			}
 			if tc.cancel {
 				ctx, cancel := context.WithCancel(state.ctx)
 				cancel()
 				state.ctx = ctx
 			}
 			exit := a.resolvePhase(state, time.Now())
-			if exit == nil || exit.err != tc.cause || exit.decision.Adjudication.Reason != tc.reason || exit.decision.Value != nil || exit.decision.Adjudication.Basis != 3 || exit.decision.Adjudication.Required != 2 || (exit.decision.Prepared == nil || string(exit.decision.Prepared.Params) != `[]`) || exit.decision.Reference == nil || exit.decision.Reference.Tag != "latest" || len(exit.decision.Sources) != 3 { //nolint:errorlint // Unknown exit must return the original cause instance alongside its frozen source facts.
-				t.Fatalf("unknown exit lost facts: %+v", exit)
+			var decision rpc.Decision
+			var err error
+			if exit != nil {
+				decision, err = exit.decision, exit.err
+			} else {
+				decision, err = state.resolveValue()
+				decision, err = a.projectPhase(state, time.Now(), decision, err)
+			}
+			if !errors.Is(err, tc.cause) || decision.Adjudication.Reason != tc.reason || decision.Value != nil || decision.Adjudication.Basis != 3 || decision.Adjudication.Required != 2 || decision.Prepared == nil || string(decision.Prepared.Params) != `[]` || decision.Reference == nil || decision.Reference.Tag != "latest" || len(decision.Sources) != 3 {
+				t.Fatalf("recorded failure lost facts: %+v / %v", decision, err)
 			}
 		})
 	}

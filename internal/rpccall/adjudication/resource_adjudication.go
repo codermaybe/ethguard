@@ -25,8 +25,14 @@ func resourceRefusals(obs []rpc.SourceSummary) localRefusals {
 // sourceLocalRefusal reads only existing exchange and interpretation facts.
 func sourceLocalRefusal(source rpc.SourceSummary) (resource, internal error) {
 	cause := SourceCause(source, false)
+	if err := source.Answer.Validate(source.Exchange); err != nil && internalResponseCause(err) {
+		return nil, err
+	}
 	localCause := source.Exchange.Cause != nil || source.Answer.Interpretation.Cause != nil && source.Answer.Interpretation.State != rpc.InterpretationExcluded
-	if source.Answer.Interpretation.State == rpc.InterpretationInternalFailure || localCause && (errors.Is(cause, rpc.ErrInvalidCanonicalResult) || errors.Is(cause, rpc.ErrInvalidOutcome)) {
+	if source.Answer.Kind != rpc.AnswerProtocolError && source.Answer.Cause != nil {
+		localCause = true
+	}
+	if source.Answer.Interpretation.State == rpc.InterpretationInternalFailure || localCause && internalResponseCause(cause) {
 		return nil, cause
 	}
 	return SourceResourceCause(source), nil

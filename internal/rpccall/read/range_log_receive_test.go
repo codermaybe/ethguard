@@ -200,7 +200,7 @@ func TestFrozenLogsRangeChecksCombinedValueLimit(t *testing.T) {
 			} else {
 				cause := adjudication.SourceCause(state.slots[0].sourceFacts(), false)
 				facts := state.slots[0].sourceFacts()
-				if !errors.Is(err, rpc.ErrMalformedResponse) || !errors.Is(cause, jsonsafe.ErrTooManyValues) || processed[0] != 0 || len(d.Value) != 0 || facts.Exchange.Progress != rpc.ExchangeCompleted || facts.Exchange.HTTPStatus != 200 || facts.Exchange.Cause != nil || facts.Answer.Kind != rpc.AnswerResult {
+				if !errors.Is(err, rpc.ErrNoValidResponse) || !errors.Is(cause, rpc.ErrMalformedResponse) || !errors.Is(cause, jsonsafe.ErrTooManyValues) || processed[0] != 0 || len(d.Value) != 0 || facts.Exchange.Progress != rpc.ExchangeCompleted || facts.Exchange.HTTPStatus != 200 || facts.Exchange.Cause != nil || facts.Answer.Kind != rpc.AnswerResult {
 					t.Fatalf("combined values entered Process or lost real exchange: %v / %v processed=%v facts=%+v", err, cause, processed, facts)
 				}
 			}

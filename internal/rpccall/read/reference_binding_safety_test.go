@@ -379,8 +379,11 @@ func TestReferenceBindingFeeHistoryMalformedBeforeBind(t *testing.T) {
 			bad := receiptRouteReplace(t, clean, tc.field, tc.value)
 			bad = bindingSafetyAliases(bad, `"BaseFeePerGas":["0xa","0xb"],"GasUsedRatio":[0.5],"badOnly":true`, false)
 			single := bindingSafetyAggregate(t, req, []json.RawMessage{bad}, ref)
-			if !errors.Is(single.err, rpc.ErrMalformedResponse) || single.decision.Status != rpc.Unknown || len(single.decision.Value) != 0 || len(single.decision.Support) != 0 || single.decision.Extensions != nil {
-				t.Fatalf("single malformed source delivered a candidate: %+v err=%v", single.decision, single.err)
+			if !errors.Is(single.err, rpc.ErrNoValidResponse) || single.decision.Status != rpc.Unknown || len(single.decision.Value) != 0 || len(single.decision.Support) != 0 || single.decision.Extensions != nil {
+				t.Fatalf("single malformed source did not resolve to no valid response: %+v err=%v", single.decision, single.err)
+			}
+			if len(single.decision.Sources) != 1 || single.decision.Sources[0].Answer.Interpretation.State != rpc.InterpretationRejected || !errors.Is(single.decision.Sources[0].Answer.Interpretation.Cause, rpc.ErrMalformedResponse) || len(single.decision.SourceFaults) != 1 || !errors.Is(single.decision.SourceFaults[0].Err, rpc.ErrMalformedResponse) || len(single.decision.CollectionFaults) != 0 {
+				t.Fatalf("single malformed source lost its source attribution: %+v", single.decision)
 			}
 			if single.firstProcesses != 1 || !errors.Is(single.firstProcessErr, rpc.ErrMalformedResponse) || single.firstBinds != 0 {
 				t.Fatalf("single malformed source reached Bind: processes=%d err=%v binds=%d", single.firstProcesses, single.firstProcessErr, single.firstBinds)

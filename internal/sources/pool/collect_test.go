@@ -961,6 +961,49 @@ func TestForwardStructuralAdapterFailureStopsWithoutFleetError(t *testing.T) {
 	}
 }
 
+func TestForwardInvalidResponseStateStopsWithoutFallback(t *testing.T) {
+	protocol := fakeRPCError{code: -32000}
+	cases := []struct {
+		name         string
+		cause        error
+		wantProtocol bool
+	}{
+		{name: "standalone", cause: rpc.ErrInvalidResponseState},
+		{name: "mixed-protocol", cause: errors.Join(rpc.ErrInvalidResponseState, protocol), wantProtocol: true},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			var sourceCalls, fallbackCalls atomic.Int32
+			broken := &recoveryPeer{call: func(context.Context, string, ...any) rpc.Response {
+				sourceCalls.Add(1)
+				return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: testCase.cause}}
+			}}
+			fallback := &recoveryPeer{call: func(context.Context, string, ...any) rpc.Response {
+				fallbackCalls.Add(1)
+				return recoveredAnswer()
+			}}
+			p, err := NewWithMembers(1, []Member{
+				{Name: "broken", URL: "https://broken.example", Dialer: &contractDialer{transport: broken}},
+				{Name: "fallback", URL: "https://fallback.example", Dialer: &contractDialer{transport: fallback}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(p.Close)
+			emissions, err := p.Forward(context.Background(), "m", nil, CollectOptions{})
+			if !errors.Is(err, rpc.ErrInvalidResponseState) || testCase.wantProtocol && !errors.Is(err, protocol) || errors.Is(err, ErrAllSourcesDown) {
+				t.Fatalf("forwarded structural error chain = %v", err)
+			}
+			if sourceCalls.Load() != 1 || fallbackCalls.Load() != 0 || len(emissions) != 1 || !emissions[0].Attempted {
+				t.Fatalf("invalid response state retried or lost emission: first=%d fallback=%d emissions=%+v", sourceCalls.Load(), fallbackCalls.Load(), emissions)
+			}
+			if health := emissions[0].Src.Health(); health.Successes != 0 || health.Failures != 0 || health.RequestInFlight != 0 {
+				t.Fatalf("internal response state changed provider health: %+v", health)
+			}
+		})
+	}
+}
+
 func TestForwardValidProtocolErrorKeepsForwardedSemantics(t *testing.T) {
 	protocol := fakeRPCError{code: -32000}
 	var calls atomic.Int32

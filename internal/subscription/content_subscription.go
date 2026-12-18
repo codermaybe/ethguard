@@ -523,7 +523,7 @@ func contentReason(err error, otherwise ContentReason) ContentReason {
 }
 
 func fatalContentError(err error) bool {
-	return memoryFailure(err) || errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrInvalidOutcome)
+	return memoryFailure(err) || errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrInvalidOutcome) || errors.Is(err, rpc.ErrInvalidResponseState)
 }
 
 func (s *contentSubscription[E]) appendAuditLocked(request *contentRequest, reason ContentReason) {

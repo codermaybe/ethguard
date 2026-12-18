@@ -26,28 +26,6 @@ func ObservationFromEmission(emission pool.Emission) rpc.Observation {
 	return rpc.Observation{Attempted: emission.Attempted, Source: emission.Src.Ref(), Response: emission.Response, Evidence: emission.Evidence}
 }
 
-// RoundHasUsable reports whether a result or protocol answer remains eligible
-// for resolution. Both reference and business reads use the admitted facts.
-func RoundHasUsable(sources []rpc.SourceSummary) bool {
-	for _, source := range sources {
-		if pool.DispositionFacts(source.Exchange, source.Answer, nil, nil).VoteEligible {
-			return true
-		}
-	}
-	return false
-}
-
-// FirstMalformedSource preserves the first admission error in member order.
-// Callers consult it only after ruling out usable answers and collection errors.
-func FirstMalformedSource(sources []rpc.SourceSummary) error {
-	for _, source := range sources {
-		if cause := adjudication.SourceCause(source, false); errors.Is(cause, rpc.ErrMalformedResponse) {
-			return cause
-		}
-	}
-	return nil
-}
-
 // RecordRound projects the round's decision and existing source judgments into
 // one event. Reference establishment and business reads share this projection;
 // no resolver or method policy is invoked again. Silent recorders skip assembly.

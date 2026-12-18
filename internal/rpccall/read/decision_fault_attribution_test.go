@@ -27,8 +27,12 @@ import (
 // faultAggregator builds an aggregator over scripted in-process nodes on
 // method "m", with an explicit construction rule.
 func faultAggregator(t *testing.T, policy adjudication.ReadEngine, corroborated bool, script func(i int, node *rpctest.Node), opts ...Option) (*Aggregator, []*rpctest.Node, adjudication.ReadPlan) {
+	return faultAggregatorWithCount(t, 2, policy, corroborated, script, opts...)
+}
+
+func faultAggregatorWithCount(t *testing.T, sourceCount int, policy adjudication.ReadEngine, corroborated bool, script func(i int, node *rpctest.Node), opts ...Option) (*Aggregator, []*rpctest.Node, adjudication.ReadPlan) {
 	t.Helper()
-	nodes := make([]*rpctest.Node, 2)
+	nodes := make([]*rpctest.Node, sourceCount)
 	members := make([]pool.Member, 0, len(nodes))
 	for i := range nodes {
 		node := rpctest.NewNode(0)
@@ -78,59 +82,19 @@ func assertNoDuplicateFaults(t *testing.T, decision rpc.Decision) {
 	}
 }
 
-// A chain mismatch outranks transport silence. Any answer or admission
-// failure leaves the round for adjudication, regardless of member order.
-func TestUnansweredRoundErrorMemberOrder(t *testing.T) {
-	sources := namedSources(t, "a", "b")
-	failed := func(cause error) rpc.Response {
-		return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: cause}}
-	}
-	mismatch := rpc.Response{Exchange: rpc.Exchange{Cause: pool.ErrChainIDMismatch}}
-	answer := rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage("0")}}
-	silent := failed(errors.New("connection lost"))
-	for _, tc := range []struct {
-		name          string
-		first, second rpc.Response
-		want          error
-	}{
-		{"answer", mismatch, answer, nil},
-		{"budget", mismatch, failed(rpc.ErrMemoryBudget), nil},
-		{"malformed", mismatch, failed(rpc.ErrMalformedResponse), nil},
-		{"anchor", mismatch, failed(rpc.ErrAnchorMismatch), nil},
-		{"identity", mismatch, silent, pool.ErrChainIDMismatch},
-		{"silence", failed(context.DeadlineExceeded), silent, pool.ErrAllSourcesDown},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			slots := slotsFromEmissions([]pool.Emission{
-				{Src: sources[0], Attempted: true, Response: tc.first},
-				{Src: sources[1], Attempted: true, Response: tc.second},
-			})
-			for i := range slots {
-				slots[i].compactResponse()
-			}
-			for order := range 2 {
-				if got := unansweredRoundError(slots); !errors.Is(got, tc.want) {
-					t.Fatalf("order %d: got %v, want %v", order, got, tc.want)
-				}
-				slots[0], slots[1] = slots[1], slots[0]
-			}
-		})
-	}
-}
-
-// Every source failed at the transport level and nothing usable arrived: the
-// collection failure is stated once, every source is attributed once, and the
-// pool sentinel stays unwrapped by any policy error.
+// Every source failed at the transport level and nothing usable arrived. Each
+// remains a source observation; the caller receives the engine's no-valid-result
+// outcome rather than a fabricated collection failure.
 func TestAllSourcesFailedAttribution(t *testing.T) {
 	agg, _, plan := faultAggregator(t, quantityPlan().Engine, false, func(i int, node *rpctest.Node) {
 		node.FailHTTP("m", 503)
 	})
 	decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
-	if !errors.Is(err, pool.ErrAllSourcesDown) {
-		t.Fatalf("err = %v, want ErrAllSourcesDown", err)
+	if !errors.Is(err, rpc.ErrNoValidResponse) {
+		t.Fatalf("err = %v, want ErrNoValidResponse", err)
 	}
-	if len(decision.CollectionFaults) != 1 || !errors.Is(decision.CollectionFaults[0], pool.ErrAllSourcesDown) {
-		t.Fatalf("collection fault must state the pool failure once: %+v", decision.CollectionFaults)
+	if len(decision.CollectionFaults) != 0 {
+		t.Fatalf("source failures are not collection failures: %+v", decision.CollectionFaults)
 	}
 	assertNoDuplicateFaults(t, decision)
 	if len(decision.SourceFaults) != 2 {
@@ -147,9 +111,29 @@ func TestAllSourcesFailedAttribution(t *testing.T) {
 			collectFaults++
 		}
 	}
-	if collectFaults != 1 {
-		t.Fatalf("collection failure must appear in Faults exactly once: %+v", decision.Faults)
+	if collectFaults != 0 {
+		t.Fatalf("source failures fabricated a collection failure: %+v", decision.Faults)
 	}
+}
+
+func TestSingleSourceFailureIsOnlySourceObservation(t *testing.T) {
+	agg, _, plan := faultAggregatorWithCount(t, 1, quantityPlan().Engine, false, func(_ int, node *rpctest.Node) {
+		node.FailHTTP("m", 503)
+	})
+	decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
+	if !errors.Is(err, rpc.ErrNoValidResponse) || errors.Is(err, pool.ErrAllSourcesDown) {
+		t.Fatalf("err = %v, want only ErrNoValidResponse", err)
+	}
+	if len(decision.CollectionFaults) != 0 {
+		t.Fatalf("single-source failure was promoted to collection failure: %+v", decision.CollectionFaults)
+	}
+	if len(decision.SourceFaults) != 1 || decision.SourceFaults[0].Source.Name != "node-a" || decision.SourceFaults[0].Err == nil {
+		t.Fatalf("single source observation lost attribution: %+v", decision.SourceFaults)
+	}
+	if len(decision.Faults) != 1 || errors.Is(decision.Faults[0], pool.ErrAllSourcesDown) {
+		t.Fatalf("single source fault projection = %+v", decision.Faults)
+	}
+	assertNoDuplicateFaults(t, decision)
 }
 
 // Every delivered response was malformed: the malformed class stays visible
@@ -162,8 +146,8 @@ func TestAllMalformedAttribution(t *testing.T) {
 		node.ReturnRaw("m", tooDeep)
 	})
 	decision, err := agg.ExecutePlan(context.Background(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
-	if !errors.Is(err, rpc.ErrMalformedResponse) {
-		t.Fatalf("err = %v, want ErrMalformedResponse", err)
+	if !errors.Is(err, rpc.ErrNoValidResponse) {
+		t.Fatalf("err = %v, want ErrNoValidResponse", err)
 	}
 	if len(decision.CollectionFaults) != 0 {
 		t.Fatalf("malformed responses are not collection failures: %+v", decision.CollectionFaults)

@@ -308,8 +308,13 @@ func TestExternalRPCHTTPCancellationAttribution(t *testing.T) {
 	if !errors.Is(got.err, context.Canceled) {
 		t.Fatalf("err = %v, want context canceled", got.err)
 	}
-	fault := assertSingleSourceFault(t, got.decision, "node-a")
-	if !errors.Is(fault, context.Canceled) {
-		t.Fatalf("source fault = %v, want context canceled", fault)
+	if got.decision.Status != rpc.Unknown || len(got.decision.SourceFaults) != 0 {
+		t.Fatalf("caller cancellation was attributed to a source: %+v", got.decision)
+	}
+	if len(got.decision.CollectionFaults) != 1 || !errors.Is(got.decision.CollectionFaults[0], context.Canceled) {
+		t.Fatalf("caller cancellation was not recorded once as collection: %+v", got.decision.CollectionFaults)
+	}
+	if len(got.decision.Faults) != 1 || !errors.Is(got.decision.Faults[0], context.Canceled) {
+		t.Fatalf("caller cancellation fault projection: %+v", got.decision.Faults)
 	}
 }

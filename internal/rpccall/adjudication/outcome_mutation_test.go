@@ -43,6 +43,44 @@ func validCorroboratedFixture() ([]rpc.SourceSummary, Outcome) {
 	return obs, outcome
 }
 
+func TestResolveCandidatesKeepsInternalFaultCallLevel(t *testing.T) {
+	obs, _ := validCorroboratedFixture()
+	cause := errors.Join(rpc.ErrInvalidOutcome, errors.New("broken response handoff"))
+	obs[2].Exchange = rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: cause}
+	obs[2].Answer = rpc.AnswerSummary{Kind: rpc.AnswerUnassessed}
+	groups := []rpc.CandidateGroup{{Sources: []rpc.SourceRef{obs[0].Source, obs[1].Source}}}
+
+	outcome, err := ResolveCandidates(Corroboration{Floor: 2}, obs, groups)
+	if !errors.Is(err, rpc.ErrInvalidOutcome) || outcome.Decision.Status != rpc.Unknown || outcome.Decision.Adjudication.Reason != rpc.ReasonInternalFailure || len(outcome.Decision.Support) != 2 || len(outcome.Decision.SourceFaults) != 0 || len(outcome.Decision.Faults) != 1 || !errors.Is(outcome.Decision.Faults[0], rpc.ErrInvalidOutcome) || !errors.Is(outcome.Decision.Faults[0], cause) {
+		t.Fatalf("internal source failure hidden or attributed to provider: %+v / %v", outcome.Decision, err)
+	}
+}
+
+type outcomeProtocolCause struct{ cause error }
+
+func (e outcomeProtocolCause) Error() string  { return "upstream protocol cause" }
+func (e outcomeProtocolCause) ErrorCode() int { return -32000 }
+func (e outcomeProtocolCause) Unwrap() error  { return e.cause }
+
+func TestProtocolCauseWrappingLocalSentinelRemainsProviderFact(t *testing.T) {
+	obs := []rpc.SourceSummary{{
+		Attempted: true,
+		Source:    rpc.SourceRef{ID: "protocol"},
+		Exchange:  rpc.Exchange{Progress: rpc.ExchangeCompleted},
+		Answer: rpc.AnswerSummary{
+			Kind:  rpc.AnswerProtocolError,
+			Cause: outcomeProtocolCause{cause: rpc.ErrInvalidResponseState},
+		},
+	}}
+	outcome, err := ResolveCandidates(Corroboration{Floor: 1}, obs, nil)
+	if !errors.Is(err, rpc.ErrNoValidResponse) || len(outcome.Decision.SourceFaults) != 1 || len(outcome.Decision.Faults) != 1 {
+		t.Fatalf("protocol answer was not preserved as a source fact: %+v / %v", outcome.Decision, err)
+	}
+	if _, internal := outcome.Decision.Faults[0].(internalSourceFaultView); internal {
+		t.Fatalf("provider protocol answer became an internal fault: %+v", outcome.Decision.Faults)
+	}
+}
+
 func TestResolveCandidatesKeepsSourceFactsIndependent(t *testing.T) {
 	obs, original := validCorroboratedFixture()
 	before := slices.Clone(obs)

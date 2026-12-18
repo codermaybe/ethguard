@@ -53,8 +53,8 @@ func TestStrictHeadMalformedResponsesKeepRawBytes(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected the malformed head round to fail the read")
 	}
-	if !errors.Is(err, rpc.ErrMalformedResponse) {
-		t.Fatalf("err = %v, want the malformed-response classification", err)
+	if !errors.Is(err, rpc.ErrNoValidResponse) {
+		t.Fatalf("err = %v, want the observation-based no-valid-response conclusion", err)
 	}
 	if decision.Status != rpc.Unknown {
 		t.Fatalf("status = %s, want unknown", decision.Status)

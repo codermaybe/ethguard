@@ -192,6 +192,25 @@ func TestSourceResourceCauseUsesLocalAuthoritativeFacts(t *testing.T) {
 	}
 }
 
+func TestInvalidResponseStateCannotHideBehindValidQuorum(t *testing.T) {
+	items := resourceObservations("111")
+	items[2].Response.Exchange.Cause = rpc.ErrInvalidResponseState
+
+	out, err := ResolveObservations(context.Background(), strictJSONEngine(), &Corroboration{Floor: 2}, false, rpc.Request{}, items)
+	if !errors.Is(err, rpc.ErrInvalidResponseState) {
+		t.Fatalf("invalid response state was not preserved: %v", err)
+	}
+	if out.Decision.Status != rpc.Unknown || out.Decision.Value != nil || out.Decision.Adjudication.Reason != rpc.ReasonInternalFailure {
+		t.Fatalf("corrupt source was hidden by quorum: %+v", out.Decision)
+	}
+	if len(out.Decision.SourceFaults) != 0 {
+		t.Fatalf("internal source corruption was attributed to provider: %+v", out.Decision.SourceFaults)
+	}
+	if !errors.Is(out.Decision.Sources[2].Exchange.Cause, rpc.ErrInvalidResponseState) {
+		t.Fatalf("source cause was not preserved: %+v", out.Decision.Sources[2])
+	}
+}
+
 // A legal upstream protocol error can itself wrap an application sentinel.
 // That error chain is not a local processing refusal.
 type resourceProtocolError struct{ error }

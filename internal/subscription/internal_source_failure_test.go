@@ -28,7 +28,7 @@ func TestContentLateInternalFailureRespectsReceiveCutoff(t *testing.T) {
 					release := make(chan struct{})
 					unblock := sync.OnceFunc(func() { close(release) })
 					defer unblock()
-					cause := fmt.Errorf("%w: %w", rpc.ErrInvalidOutcome, rpc.ErrInvalidResponseState)
+					cause := rpc.ErrInvalidResponseState
 					var feeds []*newHeadTestFeed
 					var epochs *EpochGate
 					var next func() error
@@ -124,7 +124,7 @@ func TestContentLateInternalFailureRespectsReceiveCutoff(t *testing.T) {
 						}
 					}
 					_ = closeStream()
-					if errors.Is(terminal(), rpc.ErrInvalidOutcome) || (cutoff == "owner" && terminal() != nil) || used() != 0 {
+					if errors.Is(terminal(), rpc.ErrInvalidOutcome) || errors.Is(terminal(), rpc.ErrInvalidResponseState) || (cutoff == "owner" && terminal() != nil) || used() != 0 {
 						t.Fatalf("late terminal or leaked ownership: %v bytes=%d", terminal(), used())
 					}
 				})
@@ -231,7 +231,7 @@ func TestHeadLateInternalParentRespectsReceiveCutoff(t *testing.T) {
 				started, release := make(chan context.Context, 2), make(chan struct{})
 				unblock := sync.OnceFunc(func() { close(release) })
 				defer unblock()
-				cause := fmt.Errorf("%w: %w", rpc.ErrInvalidOutcome, rpc.ErrInvalidResponseState)
+				cause := rpc.ErrInvalidResponseState
 				lookup := func(ctx context.Context, _ string, _ ...any) (json.RawMessage, error) {
 					started <- ctx
 					<-release
@@ -275,7 +275,7 @@ func TestHeadLateInternalParentRespectsReceiveCutoff(t *testing.T) {
 					}
 				}
 				_ = s.Close()
-				if errors.Is(s.TerminalError(), rpc.ErrInvalidOutcome) || (cutoff == "owner" && s.TerminalError() != nil) || s.budget.Used() != 0 {
+				if errors.Is(s.TerminalError(), rpc.ErrInvalidOutcome) || errors.Is(s.TerminalError(), rpc.ErrInvalidResponseState) || (cutoff == "owner" && s.TerminalError() != nil) || s.budget.Used() != 0 {
 					t.Fatalf("late parent cause/ownership: %v bytes=%d", s.TerminalError(), s.budget.Used())
 				}
 			})
@@ -311,7 +311,7 @@ func TestHeadInternalParentFailureBeforeCutoffIsTerminal(t *testing.T) {
 func TestLogsInternalSourceFailureStopsBeforeFallback(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		block := makeLogsBlock(t, nil, 100, 1, 1)
-		cause := fmt.Errorf("%w: %w", rpc.ErrInvalidOutcome, rpc.ErrInvalidResponseState)
+		cause := rpc.ErrInvalidResponseState
 		var calls atomic.Int32
 		s, feeds := startTestLogs(t, context.Background(), `{}`, testLogsPolicy(), func(context.Context, string, ...any) (json.RawMessage, error) { calls.Add(1); return nil, cause })
 		pushLogsHead(feeds, block.head)
@@ -337,7 +337,7 @@ func TestReceiptsInternalSourceFailureStopsBeforeCommit(t *testing.T) {
 				block := makeLogsBlock(t, nil, 100, 1, 1)
 				lookup := receiptLookup(t, block)
 				calls := 0
-				cause := fmt.Errorf("%w: %w", rpc.ErrInvalidOutcome, rpc.ErrInvalidResponseState)
+				cause := rpc.ErrInvalidResponseState
 				s, feeds := startTestReceipts(t, context.Background(), nil, testReceiptsPolicy(), func(ctx context.Context, m string, args ...any) rpc.Response {
 					if m == method {
 						calls++
