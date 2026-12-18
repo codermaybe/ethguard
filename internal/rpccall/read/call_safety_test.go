@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -19,25 +18,9 @@ import (
 	"github.com/codermaybe/ethguard/rpctest"
 )
 
-// Saved evaluation releases the other HTTP responses after the first member
-// has been admitted or rejected, including failures before method processing.
-// Rejection evidence is therefore observed before a possible early majority.
-type callSafetyEngine struct {
-	adjudication.ReadEngine
-	first string
-	ready chan struct{}
-	once  sync.Once
-}
-
-func (r *callSafetyEngine) Evaluate(c *adjudication.Corroboration, items []adjudication.SlotObservation) (rpc.Decision, error) {
-	for _, item := range items {
-		if item.Source.Source.ID == r.first && item.Source.Answer.Interpretation.State != rpc.InterpretationUnassessed {
-			r.once.Do(func() { close(r.ready) })
-			break
-		}
-	}
-	return r.ReadEngine.Evaluate(c, items)
-}
+// Each response is admitted independently. The fixture deliberately does not
+// wait for Evaluate: S13 may skip impossible pre-floor evaluations, and the
+// safety contract is the fixed source outcome rather than evaluator timing.
 
 func callSafetyAggregate(t *testing.T, handlers [3]rpctest.Handler) (rpc.Decision, rpc.SourceRef, error) {
 	t.Helper()
@@ -65,11 +48,6 @@ func callSafetyAggregate(t *testing.T, handlers [3]rpctest.Handler) (rpc.Decisio
 	p := fixedPoolWith(t, 0, []pool.PoolOption{pool.WithDialer(nativehttp.NewDialer())}, members...)
 	voters := p.VotingMembers()
 	first := voters[0].Ref()
-	resolver := &callSafetyEngine{
-		ReadEngine: plan.Engine,
-		first:      first.ID, ready: make(chan struct{}),
-	}
-	plan.Engine = resolver
 	for i, voter := range voters {
 		handler := handlers[i]
 		if handler == nil {
@@ -77,13 +55,6 @@ func callSafetyAggregate(t *testing.T, handlers [3]rpctest.Handler) (rpc.Decisio
 			continue
 		}
 		nodes[voter.URL()].Handle(methods.MethodCall, func(call rpctest.Call) (any, error) {
-			if i != 0 {
-				select {
-				case <-resolver.ready:
-				case <-call.Context.Done():
-					return nil, call.Context.Err()
-				}
-			}
 			return handler(call)
 		})
 	}
