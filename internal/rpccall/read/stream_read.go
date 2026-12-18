@@ -61,8 +61,8 @@ func (a *Aggregator) collectVotingProcessed(state *invocationState, indices map[
 // without any answer fall back to a pool error, preferring identity mismatch.
 func unansweredRoundError(slots []memberSlot) error {
 	fallback := pool.ErrAllSourcesDown
-	for _, slot := range slots {
-		source := slot.sourceFacts()
+	for i := range slots {
+		source := slots[i].sourceFacts()
 		if source.Answer.Kind != rpc.AnswerUnassessed || adjudication.SourceResourceCause(source) != nil {
 			return nil
 		}

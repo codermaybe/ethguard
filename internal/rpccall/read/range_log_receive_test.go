@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -54,16 +55,20 @@ type rangeReceivePeer struct {
 	headers         map[string]json.RawMessage
 	chunks          map[string]json.RawMessage
 	logs            []string
+	beforeLog       func(context.Context, string)
 	httpFailure     bool
 	protocolFailure bool
 }
 
-func (p *rangeReceivePeer) Call(_ context.Context, method string, params ...any) rpc.Response {
+func (p *rangeReceivePeer) Call(ctx context.Context, method string, params ...any) rpc.Response {
 	var raw json.RawMessage
 	if method == methods.MethodGetBlockByHash {
 		raw = p.headers[params[0].(string)]
 	} else {
 		hash := params[0].(map[string]any)["blockHash"].(string)
+		if p.beforeLog != nil {
+			p.beforeLog(ctx, hash)
+		}
 		p.mu.Lock()
 		p.logs = append(p.logs, hash)
 		p.mu.Unlock()
@@ -300,6 +305,71 @@ func TestFrozenLogsRangeReceivePreservesTokensAndOrder(t *testing.T) {
 	_, d, err, counts := runRangeReceive(t, hashes, []*rangeReceivePeer{peer}, ReceiveLimits{}, true, nil)
 	if err != nil || string(d.Value) != "[]" || counts[0] != 1 || peer.logCount() != 3 {
 		t.Fatalf("empty range: %s %v %v", d.Value, err, counts)
+	}
+}
+
+func TestFrozenLogsRangeConcurrentClaimsAndMajorityCleanup(t *testing.T) {
+	headers, hashes := rangeReceiveChain(t)
+	peers := []*rangeReceivePeer{{headers: headers}, {headers: headers}, {headers: headers}}
+	started := make(chan struct{}, 2)
+	resume := make(chan struct{})
+	late := make(chan struct{})
+	joined := make(chan error, 1)
+	wait := func(ctx context.Context, ch <-chan struct{}) {
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			t.Errorf("range barrier canceled: %v", context.Cause(ctx))
+		}
+	}
+	// Hold B and C in their first chunk until A enters Process. Their next
+	// claims then run concurrently with the coordinator's first canStop.
+	peers[0].beforeLog = func(ctx context.Context, hash string) {
+		if hash == hashes[0] {
+			wait(ctx, started)
+			wait(ctx, started)
+		}
+	}
+	for i := 1; i < len(peers); i++ {
+		peers[i].beforeLog = func(ctx context.Context, hash string) {
+			switch hash {
+			case hashes[2]:
+				started <- struct{}{}
+				wait(ctx, resume)
+			case hashes[1]:
+				if i == 2 {
+					close(late)
+					<-ctx.Done()
+					joined <- context.Cause(ctx)
+				} else {
+					// B can establish the majority only once C is in flight.
+					wait(ctx, late)
+				}
+			}
+		}
+	}
+	limits := receiveLimitsForTests()
+	limits.Request.MaxDependencies = 6 // one header and one log request per height
+	release := sync.OnceFunc(func() { close(resume) })
+	state, d, err, processed := runRangeReceive(t, hashes, peers, limits, false, func(jsonsafe.Value) { release() })
+	if err != nil || d.Status != rpc.Corroborated || string(d.Value) != "[]" || len(d.Support) != 2 || len(d.Sources) != 3 || d.Representative != state.slots[0].Src.Ref() {
+		t.Fatalf("range majority: %+v, %v", d, err)
+	}
+	select {
+	case cause := <-joined:
+		if !errors.Is(cause, rpc.ErrDecisionComplete) {
+			t.Fatalf("late dependency canceled by %v", cause)
+		}
+	default:
+		t.Fatal("range returned before the late dependency exited")
+	}
+	for i, want := range []int{3, 3, 2} {
+		if got := peers[i].logCount(); got != want || state.slots[i].dependencyUsage.calls != uint64(2*want) {
+			t.Fatalf("source %d: chunks=%d claims=%d", i, got, state.slots[i].dependencyUsage.calls)
+		}
+	}
+	if source := d.Sources[2]; processed[0] != 1 || processed[1] != 1 || processed[2] != 0 || !source.Attempted || source.Answer.Kind != rpc.AnswerUnassessed || !errors.Is(source.Exchange.Cause, rpc.ErrDecisionComplete) {
+		t.Fatalf("late chunk crossed cutoff: processed=%v source=%+v", processed, source)
 	}
 }
 

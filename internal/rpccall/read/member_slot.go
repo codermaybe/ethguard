@@ -16,6 +16,8 @@ import (
 // moves its facts to summary and clears Response/Evidence; the remaining
 // Emission retains only dispatch metadata and its payload-free health handle.
 // These two response representations are mutually exclusive.
+// During collection each worker owns dependencyUsage until it sends its
+// emission. The coordinator may inspect other fields but must not copy a slot.
 type memberSlot struct {
 	pool.Emission
 	dependencyUsage dependencyUsage
@@ -45,7 +47,7 @@ func (slot *memberSlot) receive(emission pool.Emission) {
 	}
 }
 
-func (slot memberSlot) sourceFacts() rpc.SourceSummary {
+func (slot *memberSlot) sourceFacts() rpc.SourceSummary {
 	facts := adjudication.SourceFacts(ObservationFromEmission(slot.Emission))
 	if slot.summary != nil {
 		facts.Exchange, facts.Answer = slot.summary.exchange, slot.summary.answer
@@ -79,23 +81,24 @@ func slotsFromEmissions(emissions []pool.Emission) []memberSlot {
 // seams. They borrow payloads; they never clone or retain another body.
 func (state *invocationState) participants() []rpc.SourceRef {
 	participants := make([]rpc.SourceRef, len(state.slots))
-	for i, slot := range state.slots {
-		participants[i] = slot.Src.Ref()
+	for i := range state.slots {
+		participants[i] = state.slots[i].Src.Ref()
 	}
 	return participants
 }
 
 func (state *invocationState) sourceFacts() []rpc.SourceSummary {
 	sources := make([]rpc.SourceSummary, len(state.slots))
-	for i, slot := range state.slots {
-		sources[i] = slot.sourceFacts()
+	for i := range state.slots {
+		sources[i] = state.slots[i].sourceFacts()
 	}
 	return sources
 }
 
 func (state *invocationState) slotObservations() []adjudication.SlotObservation {
 	obs := make([]adjudication.SlotObservation, len(state.slots))
-	for i, slot := range state.slots {
+	for i := range state.slots {
+		slot := &state.slots[i]
 		obs[i] = adjudication.SlotObservation{Source: slot.sourceFacts(), Value: slot.processed}
 	}
 	return obs
@@ -303,7 +306,8 @@ func (state *invocationState) canStop() bool {
 	}
 	// A lower-index unanswered member could replace the representative.
 	// Freeze only once every preceding member's disposition is known.
-	for _, slot := range state.slots {
+	for i := range state.slots {
+		slot := &state.slots[i]
 		if !slot.complete {
 			return false
 		}

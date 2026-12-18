@@ -76,7 +76,8 @@ func recordSlots(rec observe.Recorder, started time.Time, method string, decisio
 	} else {
 		event.Status = decision.Status.String()
 	}
-	for _, slot := range slots {
+	for i := range slots {
+		slot := &slots[i]
 		if !slot.Attempted {
 			continue
 		}

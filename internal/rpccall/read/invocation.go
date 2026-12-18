@@ -215,7 +215,8 @@ func (a *Aggregator) observe(state *invocationState, members []*pool.Source) {
 // finalizeHealth consumes the same recorded judgments as public evidence and
 // events. Internal processing failures never assign provider blame.
 func (state *invocationState) finalizeHealth() {
-	for _, slot := range state.slots {
+	for i := range state.slots {
+		slot := &state.slots[i]
 		cause := adjudication.SourceCause(slot.sourceFacts(), false)
 		if !slot.judged && state.internalFault != nil {
 			cause = state.internalFault
