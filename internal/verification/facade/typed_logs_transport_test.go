@@ -16,6 +16,51 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
+func TestTypedFilterLogsDependencyFailureEvidence(t *testing.T) {
+	client, _ := methodWireClient(t, methods.MethodGetLogs, []string{
+		`"error":{"code":-32602,"message":"invalid filter"}`, `"result":[]`,
+	})
+	ctx, err := ethguard.WithSourceEvidence(t.Context(), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query, err := ethapi.NewFilterQuery(json.RawMessage(`{"fromBlock":"0xf","toBlock":"0x10"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	logs, result, err := client.FilterLogs(ctx, query)
+	d := result.Decision
+	if !errors.Is(err, ethguard.ErrInsufficientSupport) || logs != nil || d == nil || d.Status != rpc.Unknown || len(d.Sources) != 2 || len(d.Support) != 1 || d.Support[0].Name != "call-source-1" {
+		t.Fatalf("logs=%v decision=%+v err=%v", logs, d, err)
+	}
+	if result.SourceEvidence == nil || result.SourceEvidence.Truncated || result.SourceEvidence.Dropped != 0 {
+		t.Fatalf("incomplete evidence: %+v", result.SourceEvidence)
+	}
+	bad := d.Sources[0]
+	if bad.Source.Name != "call-source-0" {
+		bad = d.Sources[1]
+	}
+	if bad.Source.Name != "call-source-0" || bad.Answer.Kind != rpc.AnswerProtocolError || bad.Answer.Cause == nil || bad.Answer.Cause.Error() != "invalid filter" || bad.Relation != rpc.VerdictUnusable {
+		t.Fatalf("dependency failure lost: %+v", bad)
+	}
+	// The failed chunk and the body-free composite summary each carry the
+	// same source's protocol message, once at their respective stages.
+	for _, stage := range []string{"dependency", "response"} {
+		count := 0
+		for _, row := range result.SourceEvidence.Raw {
+			if row.Stage == stage && row.Method == methods.MethodGetLogs && row.Source == bad.Source {
+				count++
+				if row.Error != "invalid filter" || len(row.Value) != 0 {
+					t.Fatalf("lost %s failure: %+v", stage, row)
+				}
+			}
+		}
+		if count != 1 {
+			t.Fatalf("%s failures=%d evidence=%+v", stage, count, result.SourceEvidence)
+		}
+	}
+}
+
 func TestTypedFilterLogsNativeHTTPAndRawWSS(t *testing.T) {
 	rawBlock := fixtureBlock(t, 16)
 	blockHash := blockHashFromFixture(t, rawBlock)

@@ -20,13 +20,13 @@ import (
 	"github.com/ethereum/go-ethereum"
 )
 
-func callSafetyPublicClient(t *testing.T, bodies []string) (*ethguard.Client, []*sourceWirePeer) {
+func methodWireClient(t *testing.T, method string, bodies []string) (*ethguard.Client, []*sourceWirePeer) {
 	t.Helper()
 	cfg := ethguard.Config{ChainID: 1}
 	peers := make([]*sourceWirePeer, len(bodies))
 	for i, body := range bodies {
 		peers[i] = newSourceWirePeer(t, false, func(req sourceWireRequest) string {
-			if req.Method == methods.MethodCall {
+			if req.Method == method {
 				return body
 			}
 			if result := referenceWire(req); result != "" {
@@ -42,6 +42,95 @@ func callSafetyPublicClient(t *testing.T, bodies []string) (*ethguard.Client, []
 	}
 	t.Cleanup(client.Close)
 	return client, peers
+}
+
+func TestCallSafetyPublicResponseEvidence(t *testing.T) {
+	const success = `"result":"0xbeef"`
+	for _, tc := range []struct {
+		name     string
+		body     string
+		message  string
+		value    string
+		rejected bool
+	}{
+		{name: "revert data", body: `"error":{"code":3,"message":"execution reverted: denied","data":"0xdead"}`, message: "execution reverted: denied", value: `{"data":"0xdead"}`},
+		{name: "missing data", body: `"error":{"code":3,"message":"execution reverted"}`, message: "execution reverted", value: `{}`},
+		{name: "null data", body: `"error":{"code":3,"message":"execution reverted","data":null}`, message: "execution reverted", value: `{}`},
+		{name: "ordinary protocol error", body: `"error":{"code":-32602,"message":"invalid params"}`, message: "invalid params", rejected: true},
+		{name: "unsafe revert data", body: `"error":{"code":3,"message":"execution reverted","data":{"reason":1,"reason":2}}`, message: "execution reverted", rejected: true},
+		{name: "success", body: success, value: `"0xbeef"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// With two voters both responses must arrive before a quorum can form.
+			bodies := []string{tc.body, tc.body}
+			if tc.rejected {
+				bodies[1] = success
+			}
+			client, _ := methodWireClient(t, methods.MethodCall, bodies)
+			ctx, err := ethguard.WithSourceEvidence(t.Context(), 1<<20)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, result, err := client.CallContract(ctx, ethapi.CallMsg{}, big.NewInt(16))
+			d := result.Decision
+			if d == nil || d.Adjudication.Basis != 2 || d.Adjudication.Required != 2 || len(d.Sources) != 2 {
+				t.Fatalf("decision=%+v err=%v", d, err)
+			}
+			var revert *ethguard.RevertError
+			if tc.rejected {
+				if !errors.Is(err, ethguard.ErrInsufficientSupport) || errors.As(err, &revert) || data != nil || d.Status != rpc.Unknown || len(d.Support) != 1 || d.Support[0].Name != "call-source-1" {
+					t.Fatalf("rejected source changed outcome: data=%x decision=%+v err=%v", data, d, err)
+				}
+			} else if d.Status != rpc.Corroborated || len(d.Support) != 2 || string(d.Value) != tc.value {
+				t.Fatalf("lost quorum: decision=%+v err=%v", d, err)
+			} else if tc.message == "" {
+				if err != nil || !bytes.Equal(data, []byte{0xbe, 0xef}) {
+					t.Fatalf("success data=%x err=%v", data, err)
+				}
+			} else if data != nil || !errors.As(err, &revert) || (tc.value == `{}` && (revert.Data != nil || revert.DataRaw != nil)) || (tc.value != `{}` && (!bytes.Equal(revert.Data, []byte{0xde, 0xad}) || string(revert.DataRaw) != `"0xdead"`)) {
+				t.Fatalf("typed revert data=%x revert=%+v err=%v", data, revert, err)
+			}
+
+			rows := businessEvidence(result, methods.MethodCall)
+			if len(rows) != 2 || result.SourceEvidence.Truncated || result.SourceEvidence.Dropped != 0 {
+				t.Fatalf("incomplete response evidence: %+v", result.SourceEvidence)
+			}
+			for _, src := range d.Sources {
+				wantErr := tc.message
+				if tc.rejected && src.Source.Name == "call-source-1" {
+					wantErr = ""
+				}
+				wantRaw := ""
+				if wantErr == "" {
+					wantRaw = `"0xbeef"`
+					if src.Answer.Kind != rpc.AnswerResult || src.Answer.Cause != nil {
+						t.Fatalf("successful response=%+v", src)
+					}
+				} else if src.Answer.Kind != rpc.AnswerProtocolError || src.Answer.Cause == nil || src.Answer.Cause.Error() != wantErr {
+					t.Fatalf("protocol response=%+v", src)
+				}
+				if tc.rejected && src.Source.Name == "call-source-0" {
+					if src.Relation != rpc.VerdictUnusable || src.Answer.Interpretation.State != rpc.InterpretationRejected || src.Answer.Interpretation.Cause == nil {
+						t.Fatalf("rejection lost: %+v", src)
+					}
+				} else if src.Relation != rpc.VerdictSupported || src.Answer.Interpretation.State != rpc.InterpretationValidated {
+					t.Fatalf("valid execution lost: %+v", src)
+				}
+				matched := 0
+				for _, row := range rows {
+					if row.Source == src.Source {
+						matched++
+						if row.Error != wantErr || string(row.Value) != wantRaw {
+							t.Fatalf("response=%+v want error=%q value=%s", row, wantErr, wantRaw)
+						}
+					}
+				}
+				if matched != 1 {
+					t.Fatalf("source=%+v responses=%+v", src.Source, rows)
+				}
+			}
+		})
+	}
 }
 
 func callSafetyPublicBasis(t *testing.T, decision *rpc.Decision) {
@@ -85,7 +174,7 @@ func TestCallSafetyPublicThreeSourceAdmission(t *testing.T) {
 		{name: "legal revert majority", bodies: [3]string{illegalResult, legalRevert, legalRevert}, wantValue: `{"data":"0xdead"}`, wantData: []byte{0xde, 0xad}, revert: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			client, _ := callSafetyPublicClient(t, tc.bodies[:])
+			client, _ := methodWireClient(t, methods.MethodCall, tc.bodies[:])
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			decision, err := callDecision(client.Call(ctx, methods.MethodCall, map[string]any{}, "0x10"))
@@ -172,7 +261,7 @@ func TestCallSafetyPublicForwardedAndPending(t *testing.T) {
 					for i := range bodies {
 						bodies[i] = tc.body
 					}
-					client, peers := callSafetyPublicClient(t, bodies)
+					client, peers := methodWireClient(t, methods.MethodCall, bodies)
 					ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 					defer cancel()
 					decision, err := callDecision(client.Call(ctx, methods.MethodCall, map[string]any{}, route.block))

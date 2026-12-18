@@ -164,7 +164,8 @@ func (a *Aggregator) admitSlot(state *invocationState, i int) {
 	}
 	var errText string
 	if state.sourceCapture != nil {
-		errText = evidenceError(state.ctx, adjudication.SourceCause(state.slots[i].sourceFacts(), state.plan.Engine.AcceptsProtocolError()))
+		// Capture the observed failure even when the method can vote on it.
+		errText = evidenceError(state.ctx, adjudication.SourceCause(state.slots[i].sourceFacts(), false))
 	}
 	response := state.slots[i].Response
 	bodyEligible := response.Exchange.Cause == nil && (response.Answer.Kind == rpc.AnswerResult && len(response.Answer.Result) > 0 || state.plan.Engine.AcceptsProtocolError() && response.Answer.Kind == rpc.AnswerProtocolError)
