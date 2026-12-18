@@ -239,6 +239,38 @@
         "long soak",
         "performance benchmark (Strict reuse is a later stage)"
       ]
+    },
+    {
+      "stage": "S12 Strict algorithm reuse assessment",
+      "input_commit": "4436b949c942483a23a4018ff2bae3a6ad2c149c",
+      "authority": "Strict checked processing and canonical processing both compare the same owned canonical bytes, but their upstream ownership and saved evidence differ. Reuse is justified only by a stable production-path benefit without extra modes, a second state model, or loss of deterministic provenance.",
+      "changes": [
+        "Measured rankChecked and rankCanonical on the actual SlotObservation representations for 1, 3, 5, 9 and 31 members, 16-byte and 4096-byte values, and same or distinct candidates.",
+        "Retain the two ranking implementations: checked sorting is consistently cheaper for small values and distinct candidates, while canonical digest bucketing can win for large identical groups; no single replacement dominates and combining them would add mode coupling without a correctness benefit."
+      ],
+      "verification": [
+        {
+          "command": "GOMAXPROCS=2 go test -buildvcs=false -p=1 -run '^$' -bench '^BenchmarkStrictReuseRanking$' -benchtime=200ms -count=5 -cpu=1 ./internal/rpccall/adjudication",
+          "result": "PASS",
+          "package_seconds": 56.960,
+          "observations": [
+            "16-byte values: checked was faster than canonical for 1/3/5/9/31 members in both same and distinct cases, with fewer allocations in every measured case.",
+            "4096-byte values: canonical was faster for same candidates at 9 and 31 members; checked remained faster for distinct candidates and smaller member counts, with the distinct 31-member runs around 14.5-15.5 microseconds versus canonical around 17.8-18.2 microseconds.",
+            "The result is input-shape dependent rather than a universal algorithm win; the benchmark exercised ranking only after processing and did not claim end-to-end latency."
+          ]
+        }
+      ],
+      "development_failures": [
+        "The benchmark was a temporary in-package fixture and was removed after the measurement; no production algorithm change was made."
+      ],
+      "not_run": [
+        "full suite",
+        "go vet",
+        "external providers/Anvil",
+        "cross-platform runs",
+        "long soak",
+        "end-to-end production benchmark including response processing"
+      ]
     }
   ]
 }
