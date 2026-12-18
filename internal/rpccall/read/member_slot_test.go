@@ -46,6 +46,25 @@ func slotFixture(t *testing.T, options ...Option) (*Aggregator, *invocationState
 	return a, state
 }
 
+func TestCompositeSummaryInternalFailureCannotHideBehindMajority(t *testing.T) {
+	a, state := slotFixture(t)
+	protocol := integrityProtocolCause{code: -32000}
+	state.slots[0].receive(pool.Emission{Src: state.slots[0].Src, Attempted: true, Summary: &pool.ResponseSummary{
+		Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted, HTTPStatus: 200},
+		Answer:   rpc.AnswerSummary{Kind: rpc.AnswerResult, Interpretation: rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: errors.Join(rpc.ErrInvalidOutcome, protocol)}},
+	}})
+	a.admitBatch(state)
+	exit := a.resolvePhase(state, time.Now())
+	if exit == nil || !errors.Is(exit.err, rpc.ErrInvalidOutcome) || !errors.Is(exit.err, protocol) || exit.decision.Status != rpc.Unknown || exit.decision.Adjudication.Reason != rpc.ReasonInternalFailure || exit.decision.Value != nil {
+		t.Fatalf("composite summary corruption was hidden: %+v", exit)
+	}
+	for _, fault := range exit.decision.SourceFaults {
+		if fault.Source == state.slots[0].Src.Ref() {
+			t.Fatalf("internal composite failure was attributed to its provider: %+v", fault)
+		}
+	}
+}
+
 func TestMemberSlotBindingBeforeValidationAndExtraction(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		t.Run(map[bool]string{false: "bound", true: "rejected"}[fail], func(t *testing.T) {

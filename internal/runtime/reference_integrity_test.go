@@ -61,6 +61,11 @@ func TestManagedSourceStructuralFailurePreservesInternalCause(t *testing.T) {
 	}
 }
 
+type referenceProtocolCause struct{ code int }
+
+func (e referenceProtocolCause) Error() string  { return "original protocol cause" }
+func (e referenceProtocolCause) ErrorCode() int { return e.code }
+
 func TestReferenceParentStructuralFailureCannotHideBehindSupplier(t *testing.T) {
 	root, hash := equivHeader(t, 0, "0x1")
 	parent, parentHash := equivHeader(t, 1, hash)
@@ -83,6 +88,10 @@ func TestReferenceParentStructuralFailureCannotHideBehindSupplier(t *testing.T) 
 			dialer[url] = &integrityTransport{head: &head, release: make(chan struct{}), response: result(parent)}
 		}
 		dialer[members[0].URL].response.Answer.RPCError = &rpc.RPCError{Code: -32000, Message: "inconsistent"}
+		// Keep an original protocol cause in the corrupt adapter's chain. It
+		// cannot downgrade the already established structural failure.
+		original := referenceProtocolCause{code: -32000}
+		dialer[members[0].URL].response.Answer.Cause = original
 		p, err := pool.NewWithMembers(0, members, pool.WithDialer(dialer))
 		if err != nil {
 			t.Fatal(err)
@@ -106,7 +115,7 @@ func TestReferenceParentStructuralFailureCannotHideBehindSupplier(t *testing.T) 
 		}
 		close(dialer[members[1].URL].release)
 		close(dialer[members[2].URL].release)
-		if err := <-done; !errors.Is(err, rpc.ErrInvalidResponseState) || !errors.Is(err, rpc.ErrInvalidOutcome) {
+		if err := <-done; !errors.Is(err, rpc.ErrInvalidResponseState) || !errors.Is(err, rpc.ErrInvalidOutcome) || !errors.Is(err, original) {
 			t.Fatalf("parent internal cause lost: %v", err)
 		}
 		if calls := dialer[members[0].URL].calls.Load(); calls != 1 {

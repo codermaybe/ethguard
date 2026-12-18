@@ -2,6 +2,7 @@ package pool
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"sync/atomic"
@@ -923,6 +924,54 @@ func TestForwardFailsOverTransportErrorsInPoolOrder(t *testing.T) {
 	}
 	if d.dials["https://a.example"] != 1 || d.dials["https://b.example"] != 1 {
 		t.Fatalf("expected one dial per attempted source, got %+v", d.dials)
+	}
+}
+
+func TestForwardStructuralAdapterFailureStopsWithoutFleetError(t *testing.T) {
+	protocol := fakeRPCError{code: -32000}
+	var calls, fallbackCalls atomic.Int32
+	peer := &recoveryPeer{call: func(context.Context, string, ...any) rpc.Response {
+		calls.Add(1)
+		return rpc.Response{
+			Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted, HTTPStatus: 200},
+			Answer:   rpc.Answer{Kind: rpc.AnswerProtocolError, Result: json.RawMessage(`"unexpected"`), RPCError: &rpc.RPCError{Code: -32000}, Cause: protocol},
+		}
+	}}
+	fallback := &recoveryPeer{call: func(context.Context, string, ...any) rpc.Response {
+		fallbackCalls.Add(1)
+		return recoveredAnswer()
+	}}
+	p, err := NewWithMembers(1, []Member{
+		{Name: "broken", URL: "https://broken.example", Dialer: &contractDialer{transport: peer}},
+		{Name: "fallback", URL: "https://fallback.example", Dialer: &contractDialer{transport: fallback}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	emissions, err := p.Forward(context.Background(), "m", nil, CollectOptions{})
+	if !errors.Is(err, rpc.ErrInvalidOutcome) || !errors.Is(err, rpc.ErrInvalidResponseState) || !errors.Is(err, protocol) || errors.Is(err, ErrAllSourcesDown) {
+		t.Fatalf("structural failure error chain = %v", err)
+	}
+	if calls.Load() != 1 || fallbackCalls.Load() != 0 || len(emissions) != 1 || !emissions[0].Attempted {
+		t.Fatalf("structural failure retried or lost emission: calls=%d fallback=%d emissions=%+v", calls.Load(), fallbackCalls.Load(), emissions)
+	}
+	if health := emissions[0].Src.Health(); health.Successes != 0 || health.Failures != 0 {
+		t.Fatalf("adapter integrity fault changed source health: %+v", health)
+	}
+}
+
+func TestForwardValidProtocolErrorKeepsForwardedSemantics(t *testing.T) {
+	protocol := fakeRPCError{code: -32000}
+	var calls atomic.Int32
+	peer := &recoveryPeer{call: func(context.Context, string, ...any) rpc.Response {
+		calls.Add(1)
+		return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerProtocolError, RPCError: &rpc.RPCError{Code: -32000}, Cause: protocol}}
+	}}
+	p := recoveryPool(t, peer)
+	emissions, err := p.Forward(context.Background(), "m", nil, CollectOptions{})
+	if err != nil || len(emissions) != 1 || calls.Load() != 1 || !errors.Is(emissions[0].Response.Err(), protocol) {
+		t.Fatalf("protocol answer semantics changed: emissions=%+v err=%v calls=%d", emissions, err, calls.Load())
 	}
 }
 

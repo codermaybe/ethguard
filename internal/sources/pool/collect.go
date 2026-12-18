@@ -397,6 +397,12 @@ func (p *Pool) Forward(ctx context.Context, method string, params []any, opts Co
 		accountEmission(callCtx, ctx, &emission, opts.DeferHealth)
 		emissions = append(emissions, emission)
 
+		// An adapter's internal failure is not a provider failure to fail over.
+		// Preserve it even when the original cause chain includes a protocol
+		// error: only a valid protocol answer stops forwarding successfully.
+		if errors.Is(callErr, rpc.ErrInvalidOutcome) || errors.Is(callErr, rpc.ErrInvalidCanonicalResult) {
+			return emissions, callErr
+		}
 		if callErr == nil || isJSONRPCResponseError(callErr) {
 			return emissions, nil
 		}

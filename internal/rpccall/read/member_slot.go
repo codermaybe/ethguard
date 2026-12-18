@@ -199,12 +199,22 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, permit *
 	if slot.summary != nil {
 		if err := slot.summary.answer.Validate(slot.summary.exchange); err != nil {
 			state.internalFault = errors.Join(state.internalFault, fmt.Errorf("%w: invalid source summary: %w", rpc.ErrInvalidOutcome, err))
+			return
 		}
-		// There is no complete composite document to parse or process.
+	} else if err := slot.Response.Validate(); err != nil && !errors.Is(err, rpc.ErrNoResponse) {
+		state.internalFault = errors.Join(state.internalFault, fmt.Errorf("%w: invalid source response: %w", rpc.ErrInvalidOutcome, err))
 		return
 	}
-	if err := slot.Response.Validate(); err != nil && !errors.Is(err, rpc.ErrNoResponse) {
-		state.internalFault = errors.Join(state.internalFault, fmt.Errorf("%w: invalid source response: %w", rpc.ErrInvalidOutcome, err))
+	// The adapter handoff has already fixed internal failure ownership. It
+	// remains a round failure for both full responses and composite summaries,
+	// not a missing candidate that a later majority can repair.
+	cause := adjudication.SourceCause(slot.sourceFacts(), false)
+	if errors.Is(cause, rpc.ErrInvalidOutcome) || errors.Is(cause, rpc.ErrInvalidCanonicalResult) {
+		state.internalFault = errors.Join(state.internalFault, cause)
+		return
+	}
+	if slot.summary != nil {
+		// There is no complete composite document to parse or process.
 		return
 	}
 	// Processing and optional evidence consumers finish before compaction.

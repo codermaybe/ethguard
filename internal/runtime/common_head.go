@@ -385,12 +385,12 @@ func (e *StrictHeadEstablishment) lookupParentWithFaults(ctx context.Context, me
 }
 
 func referenceParentRefusal(err error) error {
+	if errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrInvalidOutcome) {
+		return err
+	}
 	var protocol rpc.ProtocolError
 	if errors.As(err, &protocol) {
 		return nil
-	}
-	if errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrInvalidOutcome) {
-		return err
 	}
 	var status rpc.HTTPStatusError
 	if errors.As(err, &status) && status.HTTPStatusCode() >= 400 {
