@@ -19,8 +19,11 @@ type ReceiveLimits struct {
 	IdentityResponseLimit   int64
 	ReferenceResponseLimit  int64
 	DependencyResponseLimit int64
-	// MaxRetainedResponseBytes bounds the conservative cumulative successful
-	// chunks of one source-local composite read.
+	// MaxRetainedResponseBytes independently bounds both cumulative successful
+	// result chunks and the final result of one source-local composite read.
+	// It is not live retention: consumed headers still count. Each dependency's
+	// HTTP body (including its envelope) is bounded by the smaller of its
+	// response ceiling and positive remaining bytes; zero remaining forbids I/O.
 	MaxRetainedResponseBytes int64
 }
 

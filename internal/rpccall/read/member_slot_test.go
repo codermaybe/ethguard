@@ -552,7 +552,7 @@ func TestQueuedResponsesUseOneAdmissionAndBindingWriter(t *testing.T) {
 	state := &invocationState{ctx: ctx, basis: testInvocation(a.corrob, a.pool.VotingMembers()), plan: &plan, preparedMethod: "m", reference: &rpc.ReferenceEvidence{}}
 	done := make(chan struct{})
 	go func() {
-		a.collectVotingProcessed(state, p.VotingMembers(), pool.CollectOptions{Sources: p.VotingMembers(), DeferHealth: true})
+		a.collectVotingProcessed(state, state.initializeMemberSlots(p.VotingMembers()), pool.CollectOptions{Sources: p.VotingMembers(), DeferHealth: true})
 		close(done)
 	}()
 	for range 3 {

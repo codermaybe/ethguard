@@ -122,6 +122,7 @@ func FreezeBasis(members []*pool.Source, rule adjudication.Corroboration) adjudi
 // observe admits voting responses as they arrive. Forwarding and symmetric
 // collection return a batch, which uses the same per-slot admission writer.
 func (a *Aggregator) observe(state *invocationState, members []*pool.Source) {
+	indices := state.initializeMemberSlots(members)
 	opts := pool.CollectOptions{
 		Timeout:               a.collectTimeout,
 		Sources:               members,
@@ -131,22 +132,11 @@ func (a *Aggregator) observe(state *invocationState, members []*pool.Source) {
 	}
 	if state.plan.Read != nil && state.reference != nil {
 		opts.Read = func(ctx context.Context, src *pool.Source) (json.RawMessage, error) {
-			var usage *dependencyUsage
-			for i, member := range members {
-				if member == src {
-					usage = state.slots[i].dependencyUsage
-					break
-				}
-			}
+			slot := &state.slots[indices[src.ID()]]
 			remaining := state.limits.MaxRetainedResponseBytes
 			call := func(ctx context.Context, method string, params []any) (json.RawMessage, error) {
-				if err := pool.ContextError(ctx); err != nil {
+				if err := slot.dependencyUsage.claim(ctx, state.limits.Request); err != nil {
 					return nil, err
-				}
-				if usage != nil {
-					if err := usage.claim(state.limits.Request.MaxDependencies); err != nil {
-						return nil, err
-					}
 				}
 				ceiling := state.limits.DependencyCeiling()
 				if state.limits.MaxRetainedResponseBytes > 0 {
@@ -157,10 +147,7 @@ func (a *Aggregator) observe(state *invocationState, members []*pool.Source) {
 						ceiling = remaining
 					}
 				}
-				raw, err := a.pool.CallSourceWithLimits(ctx, src, method, params, ceiling, state.limits.IdentityResponseLimit)
-				if state.sourceCapture != nil {
-					state.recordEvidence("dependency", method, src.Ref(), raw, evidenceError(ctx, err))
-				}
+				raw, err := a.callDependency(ctx, state, src, method, params, ceiling)
 				if err == nil && state.limits.MaxRetainedResponseBytes > 0 {
 					if int64(len(raw)) > remaining {
 						return nil, &transport.BodyLimitError{Source: transport.LocalMethodCap, Limit: remaining}
@@ -178,7 +165,7 @@ func (a *Aggregator) observe(state *invocationState, members []*pool.Source) {
 	}
 	forward := state.forwarded()
 	if opts.Read != nil || !forward && state.plan.Corroborating() {
-		a.collectVotingProcessed(state, members, opts)
+		a.collectVotingProcessed(state, indices, opts)
 	} else {
 		var emissions []pool.Emission
 		if forward {
@@ -186,29 +173,13 @@ func (a *Aggregator) observe(state *invocationState, members []*pool.Source) {
 		} else {
 			emissions, state.collectErr = a.pool.Collect(state.ctx, state.preparedMethod, state.wireParams, opts)
 		}
-		state.slots = slotsFromEmissions(emissions)
-		state.fillUnvisited(members)
+		for _, emission := range emissions {
+			state.slots[indices[emission.Src.ID()]].Emission = emission
+		}
 		a.admitBatch(state)
 	}
 	if state.sourceCapture != nil && state.collectErr != nil {
 		state.recordEvidence("collect", state.preparedMethod, rpc.SourceRef{}, nil, state.collectErr.Error())
-	}
-}
-
-func (state *invocationState) fillUnvisited(members []*pool.Source) {
-	// Forwarding may leave members unvisited; a pool closed before collection
-	// may return no slots at all. Preserve the same frozen membership on every
-	// route, with no attempt or communication cause invented for missing slots.
-	if len(state.slots) < len(members) {
-		seen := make(map[string]bool, len(state.slots))
-		for _, emission := range state.slots {
-			seen[emission.Src.ID()] = true
-		}
-		for _, member := range members {
-			if !seen[member.ID()] {
-				state.slots = append(state.slots, memberSlot{Emission: pool.Emission{Src: member}})
-			}
-		}
 	}
 }
 
@@ -267,27 +238,17 @@ func (a *Aggregator) sameSourceCaller(state *invocationState, i int, permits ...
 	if len(permits) > 0 {
 		permit = permits[0]
 	}
-	if state.limits.Request != (adjudication.RequestLimits{}) && state.slots[i].dependencyUsage == nil {
-		state.slots[i].dependencyUsage = &dependencyUsage{}
-	}
-	usage := state.slots[i].dependencyUsage
+	slot := &state.slots[i]
+	src := slot.Src
 	return func(callCtx context.Context, method string, params []any) (json.RawMessage, error) {
-		if err := pool.ContextError(callCtx); err != nil {
+		if err := slot.dependencyUsage.claim(callCtx, state.limits.Request); err != nil {
 			return nil, err
-		}
-		if usage != nil {
-			if err := usage.claim(state.limits.Request.MaxDependencies); err != nil {
-				return nil, err
-			}
 		}
 		hadPermit := permit != nil && permit.release != nil
 		if hadPermit {
 			permit.releaseIfHeld()
 		}
-		raw, callErr := a.pool.CallSourceWithLimits(callCtx, state.slots[i].Src, method, params, state.limits.DependencyCeiling(), state.limits.IdentityResponseLimit)
-		if state.sourceCapture != nil {
-			state.recordEvidence("dependency", method, state.slots[i].Src.Ref(), raw, evidenceError(callCtx, callErr))
-		}
+		raw, callErr := a.callDependency(callCtx, state, src, method, params, state.limits.DependencyCeiling())
 		if hadPermit {
 			if reacquireErr := permit.acquire(callCtx); reacquireErr != nil {
 				if callErr != nil {
@@ -301,6 +262,17 @@ func (a *Aggregator) sameSourceCaller(state *invocationState, i int, permits ...
 		}
 		return raw, nil
 	}
+}
+
+// callDependency executes one logical same-source dependency and records its
+// returned raw/error fact once, before any decode permit is reacquired. The
+// caller owns preflight claims, composite retention and decode-permit policy.
+func (a *Aggregator) callDependency(ctx context.Context, state *invocationState, src *pool.Source, method string, params []any, ceiling int64) (json.RawMessage, error) {
+	raw, err := a.pool.CallSourceWithLimits(ctx, src, method, params, ceiling, state.limits.IdentityResponseLimit)
+	if state.sourceCapture != nil {
+		state.recordEvidence("dependency", method, src.Ref(), raw, evidenceError(ctx, err))
+	}
+	return raw, err
 }
 
 // resolvePhase gives internal faults priority even when quorum is in reach.

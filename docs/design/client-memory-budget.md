@@ -73,6 +73,10 @@
 
 这些上限通过有界接口传入 `read.ReferenceStage.Establish(ctx, invocation, request, limits)`、`runtime.ReferenceService.Establish(ctx, tag, limits)`、`read.Aggregator.ExecutePlan(ctx, req, plan, requireCorroboration, limits)`。
 
+每个冻结成员的 `Read`、`Process`、`Bind` 共享一次调用内的同源依赖计数，来源之间独立；显式声明的零依赖额度禁止发网。该计数是逻辑依赖申领，不是物理发网次数：pool 内部重试不重复申领，最终调用结果只记录一次依赖证据；组合读取先申领再检查剩余留存，后者拒绝可能消耗一次申领但不发网、不制造依赖证据。取消或次数拒绝先于解码许可 D 的让出；依赖网络等待让出原持有的 D，记录调用事实后重取，重取失败不得消费成功原文。调用失败与重取失败并存时保留原调用错误。
+
+`MaxRetainedResponseBytes` 分别限制每源组合读取的累计成功 result 字节与最终组合结果，不是实时存活量；已消费的头仍累计。单次 HTTP 上限包含信封，取依赖响应上限与正的剩余额度之小者，剩余为零直接拒绝而不使用 pool 的零值默认。可选来源留证预算不参与此累计，也不改变业务依赖额度。
+
 ## 5. 运行时观测快照（`internal/runtime/memory_status.go`）
 
 `Status().Memory` 返回 `client.MemoryStatus`（`runtime.MemorySnapshot` 的类型别名），包含 8 个实时字段：

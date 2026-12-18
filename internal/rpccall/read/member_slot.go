@@ -19,7 +19,7 @@ import (
 // These two response representations are mutually exclusive.
 type memberSlot struct {
 	pool.Emission
-	dependencyUsage *dependencyUsage
+	dependencyUsage dependencyUsage
 	summary         *responseFacts
 	processed       adjudication.ProcessedSlot
 	extensions      adjudication.ExtensionSample
@@ -301,20 +301,28 @@ func (state *invocationState) canStop() bool {
 // processing and Bind transfer it with that source instead of resetting quotas.
 type dependencyUsage struct{ calls uint64 }
 
-func (u *dependencyUsage) claim(maximum uint64) error {
-	if u.calls >= maximum {
+func (u *dependencyUsage) claim(ctx context.Context, limits adjudication.RequestLimits) error {
+	if err := pool.ContextError(ctx); err != nil {
+		return err
+	}
+	if limits == (adjudication.RequestLimits{}) {
+		return nil
+	}
+	if u.calls >= limits.MaxDependencies {
 		return fmt.Errorf("rpc: source dependency count exceeds reserved workset: %w", rpc.ErrMemoryBudget)
 	}
 	u.calls++
 	return nil
 }
 
-func (state *invocationState) initializeMemberSlots(members []*pool.Source) {
+// Publish the fixed slots and read-only index before starting source workers.
+// Each source uses its counter serially in Read, then in coordinator Process/Bind.
+func (state *invocationState) initializeMemberSlots(members []*pool.Source) map[string]int {
 	state.slots = make([]memberSlot, len(members))
+	indices := make(map[string]int, len(members))
 	for i, src := range members {
 		state.slots[i].Src = src
-		if state.limits.Request != (adjudication.RequestLimits{}) {
-			state.slots[i].dependencyUsage = &dependencyUsage{}
-		}
+		indices[src.ID()] = i
 	}
+	return indices
 }

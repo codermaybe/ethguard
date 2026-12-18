@@ -13,11 +13,10 @@ import (
 // admission/binding/extraction synchronously (D=1), then releases the raw body.
 // Evaluate reads the saved candidates. Once evidence is frozen, remaining I/O
 // is joined for cleanup only and cannot change votes, diagnostics or provenance.
-func (a *Aggregator) collectVotingProcessed(state *invocationState, members []*pool.Source, opts pool.CollectOptions) {
+func (a *Aggregator) collectVotingProcessed(state *invocationState, indices map[string]int, opts pool.CollectOptions) {
 	parent := state.ctx
 	work, cancel := context.WithCancelCause(parent)
 	defer cancel(nil)
-	state.initializeMemberSlots(members)
 	stream, err := a.pool.StreamMemberResponses(work, state.preparedMethod, state.wireParams, opts)
 	if err != nil {
 		state.collectErr = err
@@ -26,10 +25,6 @@ func (a *Aggregator) collectVotingProcessed(state *invocationState, members []*p
 	defer stream.Close()
 	state.ctx = work
 	defer func() { state.ctx = parent }()
-	indices := make(map[string]int, len(members))
-	for i, src := range members {
-		indices[src.ID()] = i
-	}
 	frozen := false
 	for emission := range stream.Results() {
 		if frozen {
