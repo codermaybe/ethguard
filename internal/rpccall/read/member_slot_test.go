@@ -14,6 +14,7 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/sourcecapture"
+	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
@@ -255,7 +256,7 @@ func TestResolverExtensionsCannotBypassFinalSourceQualification(t *testing.T) {
 			a.admitBatch(state)
 			if name == "no-sample" {
 				for i := range state.slots {
-					state.slots[i].extensions = adjudication.ExtensionSample{}
+					state.slots[i].extensions = response.ExtensionSample{}
 				}
 			}
 			decision, err := state.resolveValue()

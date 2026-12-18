@@ -38,13 +38,14 @@ ethguard/
 │   │   ├── read/               准备、参考点阶段、来源收集与读取编排
 │   │   ├── adjudication/       冻结成员与支持规则，读和订阅的裁决
 │   │   ├── broadcast/          解释发送响应，裁决交易哈希的传播结果
-│   │   ├── fieldprojection/    从已接受的来源字段中识别标准字段和扩展证据
 │   │   └── sourcecapture/      按单次调用的预算保留来源原文
 │   ├── rpcschema/              Ethereum JSON-RPC 有效 schema、勘误装配与模型生成清单
 │   │   ├── spec/               固定 execution-apis 来源包、勘误文件、版本、向量
 │   │   ├── builder/            由 OpenRPC 材料构建固定来源包
 │   │   ├── conformance/        向量符合性、规范差异与迁移检查
 │   │   ├── gen/                生成公开 ethapi 模型和审计产物
+│   │   ├── response/           生成具体形态；手写未知 token 计量、两遍复制、Pointer 与精确来源合并
+│   │   ├── typedresponse/      已安全视图到公开类型的生成桥接
 │   │   ├── sync/               准备和校验下一版候选来源
 │   │   └── codec/              JSON 数值、十六进制标量和确定性编码
 │   ├── runtime/                客户端执行装配、参考点取数、广播和回执轮询
@@ -73,7 +74,7 @@ ethguard/
 
 ## 原目录去向
 
-下表路径相对 `internal/`。每一行以现有的一级目录为单位，涉及拆分的文件单独标明。
+下表路径相对 `internal/`，保留目录迁移时的历史去向，涉及拆分的文件单独标明。原 `projection` 当时迁入的 `rpccall/fieldprojection` 已退出；当前未知字段实现统一归 `rpcschema/response`，生产资格由 `rpccall/read` 决定。
 
 | 原目录 | 目标 | 迁移说明 |
 | --- | --- | --- |
@@ -113,7 +114,7 @@ ethguard/
 | JSON-RPC 字段为什么允许 null？ | `rpcschema/spec` 固定原件与勘误 → `rpcschema` 装配有效定义 → `rpcschema/gen` → `ethapi` 的公开构造器。查某个方法怎样接受来源响应，再进 `ethobject` 或 `rpccall/methods`。 |
 | 为什么发出的交易算作广播成功，回执又从哪里来？ | `runtime` 调度发送 → `sources/pool` → `rpccall/broadcast` 裁决发送响应。随后 `runtime` 用同一个回执读取入口重新发起 `rpccall/read`。 |
 | latest 查询和 newHeads 如何选出共同块？ | 单次查询的驱动在 `runtime`，连续跟踪在 `subscription`。双方把验证好的路径交给 `chainpath` 选共同参考。 |
-| 为什么一个额外字段只出现在证据里？ | `rpccall/fieldprojection` 管来源字段分类，`rpccall/sourcecapture` 管可保留的原文，`client/values` 把受保护的业务值交给调用者。 |
+| 为什么一个额外字段只出现在证据里？ | `rpcschema/response` 按生成具体形态提取完整未知原值并精确合并，`rpccall/read` 决定最终来源资格，`rpccall/sourcecapture` 管独立可保留原文，`client/values` 把受保护的业务值交给调用者。 |
 | 来源究竟传了什么、用哪种连接？ | `sources/endpoint` 找目标身份，`sources/pool` 找选源和调度，`sources/transport` 找实际收发。`diagnostics/rpcsample` 提供采样回放。 |
 
 ## 迁移范围与验收依据

@@ -236,8 +236,23 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 					}
 				}
 			}
+		case modulePath + "/internal/rpcschema/response":
+			// Generated shapes and handwritten opaque-value storage are lower
+			// owners. Neither may depend on execution, public typed models,
+			// diagnostics or test implementations. Adjudication may consume
+			// response.CanonicalDocument, never the reverse.
+			for imp := range imports {
+				if imp == modulePath {
+					t.Errorf("response imports the root facade %s", imp)
+				}
+				for _, owner := range []string{"internal/rpccall", "internal/sources", "internal/runtime", "internal/client", "internal/subscription", "internal/chainpath", "internal/ethobject", "ethapi", "internal/diagnostics", "internal/verification", "rpctest"} {
+					if inPackageTree(imp, modulePath+"/"+owner) {
+						t.Errorf("response imports upper-layer or test dependency %s", imp)
+					}
+				}
+			}
 		case modulePath + "/internal/rpccall/adjudication":
-			for _, owner := range []string{"rpccall/methods", "rpccall/read", "rpccall/broadcast", "sources/pool", "rpccall/fieldprojection", "runtime"} {
+			for _, owner := range []string{"rpccall/methods", "rpccall/read", "rpccall/broadcast", "sources/pool", "runtime"} {
 				if imports[modulePath+"/internal/"+owner] {
 					t.Errorf("adjudication imports its consumer %s", owner)
 				}
@@ -305,13 +320,13 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 			// method plans, adjudication, reference establishment, or typed
 			// projection.
 			for banned := range map[string]string{
-				modulePath + "/internal/rpccall/read":            "aggregator",
-				modulePath + "/internal/rpccall/methods":         "internal/rpccall/methods",
-				modulePath + "/internal/runtime":                 "internal/runtime",
-				modulePath + "/internal/chainpath":               "internal/chainpath",
-				modulePath + "/internal/client/values":           "internal/client/values",
-				modulePath + "/internal/rpccall/adjudication":    "internal/rpccall/adjudication",
-				modulePath + "/internal/rpccall/fieldprojection": "internal/rpccall/fieldprojection",
+				modulePath + "/internal/rpccall/read":         "aggregator",
+				modulePath + "/internal/rpccall/methods":      "internal/rpccall/methods",
+				modulePath + "/internal/runtime":              "internal/runtime",
+				modulePath + "/internal/chainpath":            "internal/chainpath",
+				modulePath + "/internal/client/values":        "internal/client/values",
+				modulePath + "/internal/rpccall/adjudication": "internal/rpccall/adjudication",
+				modulePath + "/internal/rpcschema/response":   "internal/rpcschema/response",
 			} {
 				if imports[banned] {
 					t.Errorf("%s imports %s; WSS owns only the raw-call transport seam", pkg.ImportPath, banned)

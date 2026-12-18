@@ -13,7 +13,7 @@
 | `internal/sources/transport` | Port 表面（`Transport`/`Dialer`）与中立哨兵（`ErrConnectionClosed`、`ErrBodyTooLarge`） |
 | `internal/sources/transport/wss/adapters/native` | 根包唯一生产 wire 实现；自研握手、帧和物理连接 |
 
-除此之外的任何项目内部包（internal/rpccall/adjudication、internal/rpccall/read、internal/rpccall/methods、internal/rpccall/fieldprojection、
+除此之外的任何项目内部包（internal/rpccall/adjudication、internal/rpccall/read、internal/rpccall/methods、internal/rpcschema/response、
 internal/runtime、internal/chainpath、internal/client/values、internal/sources/pool 等）都禁止导入；该规则同时由根目录
 `TestArchitectureDependencyInterlock` 的 WSS 条目锁定。
 

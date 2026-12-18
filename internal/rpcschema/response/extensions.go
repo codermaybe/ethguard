@@ -1,4 +1,4 @@
-package adjudication
+package response
 
 import (
 	"bytes"
@@ -26,10 +26,9 @@ type extensionValue struct {
 	value json.RawMessage
 }
 
-// ExtensionWalker visits the first unknown member of each official subtree.
-// Paths contain decoded, unescaped segments including the unknown key. Both
-// arguments are borrowed for the callback. Unknown values are not descended.
-type ExtensionWalker func(jsonsafe.Value, func([]string, jsonsafe.Value) error) error
+// extensionWalker borrows decoded path segments and whole unknown values only
+// for each callback. Production extraction uses the generated WalkUnknown.
+type extensionWalker func(jsonsafe.Value, func([]string, jsonsafe.Value) error) error
 
 type extensionMeasure struct{ entries, paths, values uint64 }
 
@@ -105,9 +104,18 @@ func (m *extensionMeasure) add(parts []string, value jsonsafe.Value) (uint64, er
 	return pathBytes, nil
 }
 
-// ExtractExtensions counts entries, escaped paths and value bytes before
-// allocating retained records. Every value owns its original token bytes.
-func ExtractExtensions(source rpc.SourceRef, value jsonsafe.Value, walk ExtensionWalker) (ExtensionSample, error) {
+// ExtractExtensions retains whole unknown members after official admission and
+// method binding. The same generated concrete shapes own official membership;
+// no secondary field table is compiled. It measures entries, escaped paths and
+// token bytes before allocation, then copies every retained original value.
+// The caller owns extraction timing and final source qualification.
+func ExtractExtensions(method string, source rpc.SourceRef, value jsonsafe.Value) (ExtensionSample, error) {
+	return extractExtensions(source, value, func(v jsonsafe.Value, visit func([]string, jsonsafe.Value) error) error {
+		return WalkUnknown(method, v, visit)
+	})
+}
+
+func extractExtensions(source rpc.SourceRef, value jsonsafe.Value, walk extensionWalker) (ExtensionSample, error) {
 	if source.ID == "" || walk == nil || value.Kind() == 0 {
 		return ExtensionSample{}, fmt.Errorf("invalid extension extraction input: %w", rpc.ErrInvalidOutcome)
 	}

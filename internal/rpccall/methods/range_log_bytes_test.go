@@ -10,8 +10,7 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
-	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/rpccall/fieldprojection"
+	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -50,7 +49,7 @@ func frozenLogRange(t *testing.T, payloads [3]string) (json.RawMessage, error) {
 
 func TestFrozenLogsRangePreservesUnknownTokenVersions(t *testing.T) {
 	tokens := []string{`{ "n":1.0, "s":"\u0061", "a":[ true, { "x":2 } ] }`, `{"n":1.0,"s":"\u0061","a":[true,{"x":2}]}`}
-	var samples []adjudication.ExtensionSample
+	var samples []response.ExtensionSample
 	var official json.RawMessage
 	for i, token := range tokens {
 		raw, err := frozenLogRange(t, [3]string{token, "", token})
@@ -89,13 +88,13 @@ func TestFrozenLogsRangePreservesUnknownTokenVersions(t *testing.T) {
 		} else if !bytes.Equal(official, []byte(canonical)) {
 			t.Fatal("unknown token spelling changed the official candidate")
 		}
-		sample, err := fieldprojection.Extract(MethodGetLogs, rpc.SourceRef{ID: fmt.Sprintf("source-%d", i)}, view)
+		sample, err := response.ExtractExtensions(MethodGetLogs, rpc.SourceRef{ID: fmt.Sprintf("source-%d", i)}, view)
 		if err != nil {
 			t.Fatal(err)
 		}
 		samples = append(samples, sample)
 	}
-	extensions, err := adjudication.CollectExtensions(samples)
+	extensions, err := response.CollectExtensions(samples)
 	if err != nil {
 		t.Fatal(err)
 	}

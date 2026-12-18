@@ -1,12 +1,10 @@
-package fieldprojection
+package response
 
 import (
 	"encoding/json"
 	"testing"
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
-	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -16,11 +14,11 @@ func TestExtractUsesExactGeneratedNamesAndWholeUnknownValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sample, err := Extract("eth_feeHistory", rpc.SourceRef{ID: "a"}, value)
+	sample, err := ExtractExtensions("eth_feeHistory", rpc.SourceRef{ID: "a"}, value)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fields, err := adjudication.CollectExtensions([]adjudication.ExtensionSample{sample})
+	fields, err := CollectExtensions([]ExtensionSample{sample})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +37,7 @@ func TestExtractRequiresValidOfficialShape(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := response.ValidateResult("eth_feeHistory", value); err == nil {
+		if err := ValidateResult("eth_feeHistory", value); err == nil {
 			t.Fatalf("invalid official shape admitted: %s", raw)
 		}
 	}
@@ -50,15 +48,15 @@ func TestExtractNullableRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sample, err := Extract("eth_getTransactionByHash", rpc.SourceRef{ID: "a"}, value)
+	sample, err := ExtractExtensions("eth_getTransactionByHash", rpc.SourceRef{ID: "a"}, value)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fields, err := adjudication.CollectExtensions([]adjudication.ExtensionSample{sample})
+	fields, err := CollectExtensions([]ExtensionSample{sample})
 	if err != nil || len(fields.Fields) != 0 {
 		t.Fatalf("nullable root: %+v %v", fields, err)
 	}
-	if _, err := Extract("unknown", rpc.SourceRef{ID: "a"}, value); err == nil {
+	if _, err := ExtractExtensions("unknown", rpc.SourceRef{ID: "a"}, value); err == nil {
 		t.Fatal("unknown method silently accepted")
 	}
 }

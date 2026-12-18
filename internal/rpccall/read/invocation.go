@@ -417,7 +417,7 @@ func (a *Aggregator) projectPhase(state *invocationState, started time.Time, dec
 			}
 		}
 		if count > 0 {
-			samples := make([]adjudication.ExtensionSample, count)
+			samples := make([]response.ExtensionSample, count)
 			next := 0
 			for i := range state.slots {
 				slot := &state.slots[i]
@@ -426,7 +426,7 @@ func (a *Aggregator) projectPhase(state *invocationState, started time.Time, dec
 					next++
 				}
 			}
-			extensions, err := adjudication.CollectExtensions(samples)
+			extensions, err := response.CollectExtensions(samples)
 			if err != nil {
 				state.internalFault = errors.Join(state.internalFault, err)
 				exit := a.unknownExit(state, started, state.sourceFacts(), fmt.Errorf("collect extensions: %w", err), nil)
@@ -437,7 +437,7 @@ func (a *Aggregator) projectPhase(state *invocationState, started time.Time, dec
 	}
 	// No source sample remains attached to the invocation after delivery.
 	for i := range state.slots {
-		state.slots[i].extensions = adjudication.ExtensionSample{}
+		state.slots[i].extensions = response.ExtensionSample{}
 	}
 	// The plan records its pin at rewrite time.
 	decision.BlockRef = state.planPin

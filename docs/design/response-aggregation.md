@@ -43,7 +43,7 @@
 | 有效 schema | 固定 execution-apis 来源加已审阅的 schema 勘误 | rpcschema 构建与生成 |
 | 响应形态 | 某个具体有效分支的完整字段、必需性、可空性、数组元素及值约束 | 同一个生成器的中间模型与产物 |
 | 官方结果 / Core | 通过该具体形态和方法验证、用于官方裁决的值 | ethobject 与方法 processor；adjudication 裁决 |
-| 未知字段 / Extension | 当前具体形态未声明的成员，其 value 按原始字节保留 | 来源处理阶段提取；read 按最终来源资格交付 |
+| 未知字段 / Extension | 当前具体形态未声明的成员，其 value 按原始字节保留 | rpcschema/response 拥有计量、提取复制、Pointer 与精确合并；read 控制提取时机、原文释放和最终来源资格 |
 | 来源资格 | 正式裁决给出的最终支持关系 | `adjudication.Resolve` 校验后的 Outcome；不由字段集合自行推断 |
 | 官方候选 | 官方比较值及其独立来源事实 | 现有 CanonicalResult、CandidateTable、memberSlot |
 | 原始审计材料 | 显式启用、独立预算的来源响应记录 | sourcecapture.Capture；不等于 Extensions |
@@ -168,7 +168,7 @@ Path 按解码后的成员名生成并遵守 JSON Pointer 转义；同名 key �
 
 ### 5.2 先计量，再分配
 
-单源提取先用借用视图和有限深度栈统计：未知成员数 E、最终转义路径总字节 P、原始 token 总字节 V。遇到未知成员后不继续计其内部扩展；所有计数和金额计算使用溢出检查。
+`internal/rpcschema/response` 的手写提取模块直接调用同包生成的 `WalkUnknown`，先用借用视图和有限深度栈统计：未知成员数 E、最终转义路径总字节 P、原始 token 总字节 V。遇到未知成员后不继续计其内部扩展；所有计数和金额计算使用溢出检查。`ExtensionSample`、两遍提取与独立原值复制、JSON Pointer 编码以及精确版本来源合并由该模块完整拥有，不经过执行层浅包，也不维护第二份字段表。read 决定提取时机并在原文释放前完成复制；合并只消费 read 已筛选的最终合格样本，不自行判定来源资格。
 
 统计与官方验证完成后，按实际数量分配待保留记录及独立原值。来源身份在每源样本中保存一次，不为每条暂存字段创建单元素 Sources 切片。最终只处理赢家样本，计数去重版本和来源引用后再分配交付数组。
 
@@ -194,13 +194,13 @@ Path 按解码后的成员名生成并遵守 JSON Pointer 转义；同名 key �
 
 当前 schema 可以证明的互斥 kind、required singleton/type discriminator 可用于提前排除分支。匹配候选仍必须经过完整校验；一般 oneOf 匹配数量和 anyOf 合法分支语义不得被 type 猜测取代。生成期无法证明安全的投影/选择组合应显式报错或保留完整校验路径，不得静默使用第一分支。
 
-底层生成产物位于 internal/rpcschema/response，仅依赖 jsonsafe/codec，不依赖 ethapi。唯一生成中间模型提供精确字段固定槽 reader、标量约束 reader、完整 validator、union selector、规范写出及字段遍历。ethapi 私有 parser 复用这些规则构造公开类型，不向公开接口泄漏 internal 类型。完整 block 试点另生成 internal/rpcschema/typedresponse/block.gen.go：单向依赖 ethapi 与 response，从已安全的借用 Value 直接构造单笔 BlockTransaction，避免中间交易 JSON 和公开 raw 构造器重做完整安全检查；它仍检查官方字段，不把安全 Value 当作形态或协议凭证。
+底层生成产物位于 internal/rpcschema/response，仅依赖 jsonsafe/codec，不依赖 ethapi。同包手写未知字段模块另消费 rpc 的来源与扩展数据合同，不依赖执行层、ethapi、diagnostics 或测试实现；adjudication 对 response.CanonicalDocument 的既有合法依赖保持单向。唯一生成中间模型提供精确字段固定槽 reader、标量约束 reader、完整 validator、union selector、规范写出及字段遍历。ethapi 私有 parser 复用这些规则构造公开类型，不向公开接口泄漏 internal 类型。完整 block 试点另生成 internal/rpcschema/typedresponse/block.gen.go：单向依赖 ethapi 与 response，从已安全的借用 Value 直接构造单笔 BlockTransaction，避免中间交易 JSON 和公开 raw 构造器重做完整安全检查；它仍检查官方字段，不把安全 Value 当作形态或协议凭证。
 
 生成的 `RouteX` 仅凭可证明互斥的 JSON kind、必需单值 discriminator 或非空数组首元素 kind 返回唯一可能分支，不证明输入有效。typed parser 仍须完整构造并检查该分支；无法证明唯一候选时使用完整 `SelectX`，保留 oneOf/anyOf 匹配与顺序语义。空数组不能用元素 kind 路由；首元素选择不能免除后续元素及数组约束检查。成功路径避免为外层 union、内层 union 和最终构造重复完整验证与物化大标量，失败路径可重做选择以保持原错误契约。
 
 对象 reader 区分公开 strict constructor 与供应商未知成员分离模式。后者只放宽未知成员处理，不放宽 required、null、标量、not 或分支约束；closed schema 的未知成员不写入官方投影。not.required 必须按完整原对象中精确解码 key 的出现情况检查，即使该 key 未列入 properties 也不能先删除再验证；大小写别名不会命中该 key。typed 输出、Core 投影和未知提取必须通过同一组形态一致性测试。
 
-fieldprojection 消费以下内部接口，不再自行加载 bundle 或判断分支：
+response 的手写提取模块和独立离线字段 inventory 共用以下同一生成入口，不自行加载 bundle 或维护分支表：
 
 ```go
 HasResult(method string) bool
@@ -266,8 +266,7 @@ receipt、transaction 先消除同一对象内部的编码/再解析，再接入
 | --- | --- |
 | rpc/evidence.go、rpc/decision.go | 单一原始未知字段集合与来源事实；保留 Clone 的独立所有权 |
 | rpcschema/gen、ethapi 生成物 | 具体响应形态、严格 typed 读取、生成新鲜度和可审计规则 |
-| rpccall/fieldprojection | 消费生成形态，退出全分支叶路径并集及 accepted 字段投影 |
-| adjudication/extensions.go | 原值计量、提取和精确去重，退出字段投票 |
+| rpcschema/response/extensions.go | 直接消费同包生成形态；拥有 ExtensionSample、溢出计量、两遍提取复制、Pointer 编码和精确原值来源合并，不投票或授予资格 |
 | read/member_slot.go、invocation.go、stream_read.go | 来源处理、最终资格过滤、清理和既有早停 |
 | ethobject 各对象 owner | 原始规范输入验证、协议正确性、绑定及单源模型复用 |
 | client/values | 最终 typed 交付及直接 raw 入口；去掉批量 RawMessage 中间复制 |

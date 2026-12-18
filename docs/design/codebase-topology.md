@@ -12,8 +12,8 @@
 | [ethobject](../../internal/ethobject) | 校验来源声明，核对交易哈希与区块承诺，把响应绑定到请求。 |
 | [jsonsafe](../../internal/jsonsafe) | JSON 结构、资源预算与共享响应体字节上限。 |
 | [protocol](../../internal/protocol) | 协议类型、RLP、哈希与内容承诺。`fromrpc` 将已检查的 `ethapi` 值转换为协议计算输入。`spec` 存固定材料，`gen` 离线生成 Go 与审计产物。 |
-| [rpccall](../../internal/rpccall) | `methods` 装配方法规则，`read` 编排一次读取，`adjudication` 提供读取与订阅使用的冻结支持规则和裁决。`broadcast` 解释发送响应并裁决交易传播。`fieldprojection` 提取具体形态外的未知原值，`sourcecapture` 独立保存显式审计原文。 |
-| [rpcschema](../../internal/rpcschema) | 装配固定 execution-apis 来源与勘误，生成公开 `ethapi` 和内部具体响应 reader／projection，维护升级工具与共享 `codec`。 |
+| [rpccall](../../internal/rpccall) | `methods` 装配方法规则，`read` 编排一次读取，`adjudication` 提供读取与订阅使用的冻结支持规则和裁决。`broadcast` 解释发送响应并裁决交易传播。`sourcecapture` 独立保存显式审计原文。 |
+| [rpcschema](../../internal/rpcschema) | 装配固定 execution-apis 来源与勘误，生成公开 `ethapi` 和内部具体响应 reader／projection；`response` 同时拥有未知原值的计量、复制、Pointer 编码与精确版本来源合并，维护升级工具与共享 `codec`。 |
 | [runtime](../../internal/runtime) | 装配来源与执行计划，驱动参考点取数、广播 I/O、同步回执轮询。 |
 | [sources](../../internal/sources) | `endpoint` 规范化来源身份，`pool` 调度固定成员，`transport` 执行 HTTP、WSS 和 IPC 收发。 |
 | [subscription](../../internal/subscription) | 跟踪连续路径，证明并交付订阅内容。`bridge` 协调适配器交付登记与关闭。 |
@@ -30,13 +30,12 @@
 | `rpc` | 公开 Request、Response、Observation、Decision、来源摘要与 evidence 数据合同，以及纯值辅助函数 | 执行编排、裁决算法、内部执行包依赖 |
 | `internal/rpccall/adjudication` | 统一 `ReadEngine`、`ProcessedSlot`、`SlotObservation`、`ReadPlan`、`Invocation`／`Basis`、`Outcome` 与读取裁决；资源事实查询仅借用 transport Port 的能力 sentinel | 网络连接、对象字段语义、methods／read／pool／runtime 反依赖 |
 | `internal/rpccall/broadcast` | 解释逐源发送响应，按冻结支持规则与本地交易哈希裁决传播结果 | 发送 I/O、回执获取与轮询 |
-| `internal/rpccall/fieldprojection` | 消费生成的具体响应形态，先计量后复制未知成员的完整原始 value | schema 解释、全分支白名单、来源收集、字段投票 |
 | `internal/rpccall/methods` | 请求语义、admission、比较键、encoder 与 reference 需求的装配、catalog | transport 生命周期、另一套 quorum 循环 |
 | `internal/chainpath` | 仅依赖标准库的父子路径与固定多数共同参考选择算法 | pool、methods、read、runtime、ethapi、geth 或网络知识 |
 | `ethapi`／`internal/rpcschema/codec` | 公开 schema 生成业务模型／共享数值和 JSON 原语 | 传输、投票、执行策略 |
 | `internal/rpcschema` | 固定参考 bundle／显式标准勘误的统一读取与身份检查 | 按来源或调用动态改写 schema、响应兼容或方法注册 |
 | `internal/ethobject/{header,block,transaction,receipt,log,accesslist,feehistory,syncing}` | 唯一对象树：结构、显式投影、规范编码、内容承诺与请求绑定；查询和订阅共用相应内核，可消费 rpc 数据合同 | adjudication、methods、read、pool、runtime、subscription、facade 反依赖及投票 |
-| `internal/rpcschema/response` | 共享生成的固定槽 reader、完整 validator／selector、官方投影、未知成员遍历及前缀界 | `ethapi` 反依赖、协议验证、方法绑定、字段投票 |
+| `internal/rpcschema/response` | 共享生成的固定槽 reader、完整 validator／selector、官方投影、未知成员遍历及前缀界；手写模块拥有未知 token 的计量、两遍提取复制、Pointer 编码和精确版本来源合并 | 执行层、`ethapi`、diagnostics 或测试实现依赖；协议验证、方法绑定、来源资格和字段投票 |
 | `internal/protocol`／`internal/protocol/rlp` | 固定官方来源生成的私有协议值／编码及经审计的 RLP、hash、bloom、MPT、签名恢复原语 | RPC 模型、网络、fork 选择、执行有效性与 geth 依赖 |
 | `internal/protocol/fromrpc` | 将已检查的交易、头、回执与提款映射成 `protocol` 值，检查计算所需的数值范围 | JSON 解码、请求绑定、投票 |
 | `internal/protocol/spec`／`internal/protocol/gen` | 固定来源、许可证、选择与兼容 Manifest；离线 AST 提取、协议编码生成及覆盖审计 | 请求期解释、动态来源升级、公开 RPC 模型 |
@@ -92,7 +91,7 @@ Head主锁串行拥有来源 SourceEpoch／attempt 代次的准入与退休、�
 
 订阅内存控制由 `internal/subscription/memory.go` 保留单订阅局部 `AtomicMemoryBudget`（上限来自 `Policy.MemoryBytes`）、`PayloadArena`/`PayloadLease`、`estimateTransferBytes` 与 `RetainedNodes`。局部预算的字节变化经 `RuntimeHooks.OnBytesChanged` 同步至 `runtime.TrackSubscriptionBytes`，供 `Status().Memory.SubscriptionBytes` 汇报；全局订阅数量与订阅取数并发由 `internal/runtime/lanes.go` 的 `subSem`（默认 16）和 `LaneSubFetch`（默认 4）控制。
 
-未知字段的暂存、去重、来源列表与交付复制在单源处理阶段按 `jsonsafe` 整文档安全界与 `ReceiveLimits` 约束执行。`sourcecapture.Capture` 独立拥有显式原始审计材料的留存上限，client 的 `ResultCapture` 拥有一次结果发布。
+未知字段由 `rpcschema/response` 在单源处理阶段按 `jsonsafe` 整文档安全界与 `ReceiveLimits` 计量并复制成独立样本；read 在终局来源资格确定后才调用同一模块合并精确原值与来源列表。交付副本保持独立。`sourcecapture.Capture` 独立拥有显式原始审计材料的留存上限，client 的 `ResultCapture` 拥有一次结果发布。
 
 当前运行时并发与内存治理采用静态并发车道与解码门控：`internal/runtime/lanes.go` 维护 5 条静态并发信号量车道 `Limiter`（`LaneLight=64`、`LaneHeavy=8`、`LaneSync=32`、`LaneReceiptPoll=8`、`LaneSubFetch=4`）以及 `subSem=16`；`internal/runtime/decode_gate.go` 维护 `decodeGate`（`min(max(GOMAXPROCS, 1), 2)` 槽位），用于限制 Heavy 档位并发 JSON 解码。`Config.MaxMemoryBytes` 为 0 时使用默认槽位；为正值时按 `maxMemoryBytes/32MiB` 与 `maxMemoryBytes/16MiB` 分别缩放 `heavySlots`（下限 1）和 `maxSubs`（下限 1），`Open` 接受任意正值。`internal/runtime/memory_status.go` 的 `MemorySnapshot` 提供 8 个实时字段：`LimitBytes`、`InFlightLight`、`InFlightHeavy`、`WaitingCalls`、`ActiveSyncWrites`、`ActiveSubscriptions`、`SubscriptionBytes`、`RejectedCalls`。`defaultReceiveLimits` 按 `WorkloadSmall`/`WorkloadDynamic`/`WorkloadHeavy` 提供静态响应上限（64KiB / 1MiB / 8MiB）及 `MaxRequestBytes=2MiB`。
 
@@ -103,12 +102,12 @@ Head主锁串行拥有来源 SourceEpoch／attempt 代次的准入与退休、�
 | 包 | 从哪里读职责 |
 | --- | --- |
 | `runtime` | `runtime.go`/`composition.go` 装配；`lanes.go` 维护静态并发车道、订阅准入与接收上限；`decode_gate.go` 管理 Heavy 档位的解码并发；`memory_status.go` 提供内存状态快照；`reference_service.go`/`reference_stage.go` 提供有界参考点服务；`operations.go` 提供读取、`write.go` 编排广播与同步回执轮询、`raw_sample.go` 提供原始采样。 |
-| `rpccall/adjudication` | `engine.go` 定义统一的 `ReadEngine`、`ProcessedSlot`、`SlotObservation` 及可选 `SlotInterner`；`read_plan.go` 声明 `ReadPlan` 的执行引擎、请求校验、参考处理和资源要求；`frozen_request.go`/`request_encoder.go` 冻结与编码请求；`reference.go` 集中参考需求与重写；`invocation.go` 冻结成员与上下文；各引擎消费已处理的槽位并返回 `Outcome`；`extensions.go` 按 Path 与原始 Value 去重最终支持来源的扩展。 |
+| `rpccall/adjudication` | `engine.go` 定义统一的 `ReadEngine`、`ProcessedSlot`、`SlotObservation` 及可选 `SlotInterner`；`read_plan.go` 声明 `ReadPlan` 的执行引擎、请求校验、参考处理和资源要求；`frozen_request.go`/`request_encoder.go` 冻结与编码请求；`reference.go` 集中参考需求与重写；`invocation.go` 冻结成员与上下文；各引擎消费已处理的槽位并返回 `Outcome`。未知字段的提取与精确合并由下层 `rpcschema/response` 拥有。 |
 | `rpccall/read` | `aggregator.go` 持有唯一方法索引，`ExecutePlan` 接收已选计划与本次调用的限制；`invocation.go` 持有单一 `engine` 并编排 Prepare/Observe/Finalize 三阶段；`member_slot.go` 持有单一 `processed` 槽位与 `decodePermit`；`receive_limits.go`/`reference_stage.go`/`stream_read.go`/`phases.go`/`evidence.go` 分别负责接收上限、参考阶段 seam、流式读取、阶段辅助与证据投影。 |
 | `client` | `client.go` 直接持有 `Client` 字段，无 `owner` 嵌套；`execution.go` 提供统一的 `executeOperation` 生命周期入口；`state_reads.go`/`block_reads.go`/`transaction_reads.go`/`contract_execution.go`/`simulate.go`/`anchor.go`/`write.go`/`call.go`/`subscription.go`/`status.go`/`diagnostics.go` 按业务分组实现公开入口。 |
 | `subscription` | `memory.go` 拥有单订阅 `AtomicMemoryBudget`、`PayloadArena`/`PayloadLease` 与 `estimateTransferBytes`，经 `RuntimeHooks` 向 `runtime` 同步字节统计；Head 的生命周期、来源尝试和恢复分别在 `newhead_subscription.go`/`head_sources.go`/`head_recovery.go`；Logs/Receipts 的生命周期与内容拉取分别在 `*_subscription.go`/`*_fetch.go`；`block_content.go` 拥有两种内容流共享的交易取数和完整区块承诺证明；`logs_content.go`/`receipts_content.go` 保留各自交付投影；`content_subscription.go`/`source.go`/`status.go` 负责共享内容流、来源能力与状态。 |
 | `rpc` | `request.go`/`reference.go` 为请求与参考，`response.go`/`sources.go` 为响应与来源事实，`decision.go`/`write.go` 为裁决合同，`evidence.go` 为字段和来源材料，`errors.go`/`values.go` 为错误与纯值。各类型的 Clone 跟随类型；包文档统一说明错误共享与可变数据复制合同。 |
-| `rpcschema/gen`／`response` | `response.go` 编译共享形态并证明边界；`emit_response.go` 生成 reader／validator／selector，`emit_response_walk.go` 生成投影、未知遍历与前缀界，`emit_typed_response.go` 连接公开类型。所有产物来自同一 IR。 |
+| `rpcschema/gen`／`response` | `response.go` 编译共享形态并证明边界；`emit_response.go` 生成 reader／validator／selector，`emit_response_walk.go` 生成投影、未知遍历与前缀界，`emit_typed_response.go` 连接公开类型。所有产物来自同一 IR。response 的手写 `extensions.go` 直接调用同包 `WalkUnknown`，拥有计量、两遍复制、Pointer 与精确合并，不再经过执行层浅包。 |
 | `rpcschema/codec` | `hex.go` 拥有严格十六进制原语及调用者输入所需便利；`decimal.go` 拥有精确十进制数值及 ratio；`json.go` 拥有 JSON 字符串、相等和编解码。来源响应不在检查前使用宽松转换。 |
 
 `methods` 的一 RPC 方法一文件、协议原语与平台 build-tag 文件继续保留。
@@ -159,7 +158,7 @@ flowchart TD
     Runtime --> Pool[internal/sources/pool]
     Runtime --> Read[internal/rpccall/read]
     Runtime --> Methods[internal/rpccall/methods]
-    Read --> Projection[internal/rpccall/fieldprojection]
+    Read --> Shape[internal/rpcschema/response]
     Runtime --> Reference[internal/chainpath]
     Runtime --> Objects
     Runtime --> Engine[internal/rpccall/adjudication]
@@ -171,13 +170,12 @@ flowchart TD
     Read --> Stage[ReferenceStage seam]
     Runtime -. 实现 .-> Stage
     Methods --> Engine
-    Projection --> Engine
-    Projection --> Shape[internal/rpcschema/response]
     Engine --> Shape
     Objects --> Shape
     Models --> Shape
     Shape --> Codec
     Shape --> JSON[internal/jsonsafe]
+    Shape --> RPC
     Engine --> RPC[rpc 数据合同与纯值函数]
     Methods --> Objects[internal/ethobject]
     Methods --> Codec[internal/rpcschema/codec]
@@ -303,7 +301,7 @@ read 的长期成员状态仅由冻结顺序的 `[]memberSlot` 拥有。收包�
 
 主流程分 Prepare、Observe、Finalize 三个所有权阶段。Prepare 冻结参数、校验请求、建立参考并提交最终参数。`invocationState` 独占阶段移交的参考证据，拒绝重复建立，交付时复制，失败时仍能查看部分证据。Observe 对投票请求逐项接收和准入，对转发或对称收集的批量结果复用同一个单源准入函数。Finalize 根据冻结的观察集合裁决并投影。早停须保证代表源此前的成员已完成，随后冻结观察，剩余 I/O 用于清理与健康结算。规范处理通过后记录 `InterpretationValidated`。
 
-`jsonsafe` 对整份文档先执行语法、重复 key 和资源检查，包括 `MaxValues=1<<20`。`fieldprojection` 消费生成的 `WalkUnknown`，在第一个未知成员停下，保留完整原始 value token；只生成该成员的 JSON Pointer，不展开其内部对象或数组。提取先计量 E/P/V，再精确分配并取得原值所有权。最终 read 按正式 Outcome 的支持关系筛选样本，adjudication 以 Path、摘要和完整字节去重，交付同路径的所有原文版本与来源。未知值不投票、不按旧条数／字节上限截断；失败官方裁决不交付扩展。只有显式审计捕获按自己的预算保存原文，离线 fieldinventory 不参与生产分类。
+`jsonsafe` 对整份文档先执行语法、重复 key 和资源检查，包括 `MaxValues=1<<20`。`rpcschema/response` 的手写提取模块直接消费同包生成的 `WalkUnknown`，在第一个未知成员停下，保留完整原始 value token；只生成该成员的 JSON Pointer，不展开其内部对象或数组。提取先计量 E/P/V，再精确分配并取得原值所有权。最终 read 按经校验的正式 Outcome 筛选已完成、已裁决且最终 Supported 的样本，response 以 Path、摘要和完整字节去重，交付同路径的所有原文版本与来源。read 先清空 resolver 注入的 Extensions；合法 Selected／Forwarded 仅按实际资格贡献，迟到来源不能加入。未知值不投票、不按旧条数／字节上限截断；失败官方裁决不交付扩展。只有显式审计捕获按自己的预算保存原文，离线 fieldinventory 不参与生产分类。
 
 并发与接收边界由 `runtime` 的 `Limiter`、`decodeGate` 与 `defaultReceiveLimits` 统一控制：读取按方法 `WorkloadClass`（`Small`/`Dynamic`/`Heavy`）在对应车道获取并发槽位并推导静态 `ReceiveLimits`（64KiB / 1MiB / 8MiB，请求上限 2MiB）；Heavy 档位 JSON 解码进入共享 `decodeGate`（`min(max(GOMAXPROCS, 1), 2)` 槽位），同源依赖网络调用期间释放解码槽位，返回后按原 ctx 重新获取。
 

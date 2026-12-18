@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/rpccall/fieldprojection"
 	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/rpc"
@@ -22,7 +21,7 @@ type memberSlot struct {
 	dependencyUsage dependencyUsage
 	summary         *responseFacts
 	processed       adjudication.ProcessedSlot
-	extensions      adjudication.ExtensionSample
+	extensions      response.ExtensionSample
 	complete        bool
 	judged          bool
 	relation        rpc.VerdictKind
@@ -210,7 +209,7 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, permit *
 	defer func() {
 		if adjudication.SourceCause(slot.sourceFacts(), state.plan.Engine.AcceptsProtocolError()) != nil {
 			slot.processed = nil
-			slot.extensions = adjudication.ExtensionSample{}
+			slot.extensions = response.ExtensionSample{}
 		}
 		slot.compactResponse()
 	}()
@@ -250,7 +249,7 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, permit *
 	// The processor and any same-source binding have both completed.
 	slot.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationValidated}
 	if slot.Response.Answer.Kind == rpc.AnswerResult && response.HasResult(state.preparedMethod) {
-		extensions, err := fieldprojection.Extract(state.preparedMethod, slot.Src.Ref(), value)
+		extensions, err := response.ExtractExtensions(state.preparedMethod, slot.Src.Ref(), value)
 		if err != nil {
 			if errors.Is(err, rpc.ErrInvalidOutcome) || errors.Is(err, rpc.ErrMemoryBudget) {
 				state.internalFault = errors.Join(state.internalFault, err)

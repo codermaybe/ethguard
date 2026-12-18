@@ -23,7 +23,7 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/rpccall/fieldprojection"
+	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -311,16 +311,16 @@ func memoryBudgetHeap(b *testing.B, stage string, keep ...any) {
 
 // All supplied fixture sources have the same admitted official value.
 func collectFixtureExtensions(observations []rpc.Observation) (rpc.ExtensionSet, error) {
-	samples := make([]adjudication.ExtensionSample, len(observations))
+	samples := make([]response.ExtensionSample, len(observations))
 	for i, observation := range observations {
 		view, err := jsonsafe.Parse(observation.Response.Answer.Result)
 		if err != nil {
 			return rpc.ExtensionSet{}, err
 		}
-		samples[i], err = fieldprojection.Extract("eth_getBlockByHash", observation.Source, view)
+		samples[i], err = response.ExtractExtensions("eth_getBlockByHash", observation.Source, view)
 		if err != nil {
 			return rpc.ExtensionSet{}, err
 		}
 	}
-	return adjudication.CollectExtensions(samples)
+	return response.CollectExtensions(samples)
 }

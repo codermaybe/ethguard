@@ -1,4 +1,4 @@
-package adjudication
+package response
 
 import (
 	"bytes"
@@ -21,7 +21,7 @@ func extensionFixture(t *testing.T, source, raw string) ExtensionSample {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sample, err := ExtractExtensions(rpc.SourceRef{ID: source}, value, allUnknown)
+	sample, err := extractExtensions(rpc.SourceRef{ID: source}, value, allUnknown)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestExtensionsPreserveWholeOriginalTokens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sample, err := ExtractExtensions(rpc.SourceRef{ID: "a"}, value, allUnknown)
+	sample, err := extractExtensions(rpc.SourceRef{ID: "a"}, value, allUnknown)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestExtensionPointerMeasureMatchesEncoding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sample, err := ExtractExtensions(rpc.SourceRef{ID: "a"}, value, allUnknown)
+	sample, err := extractExtensions(rpc.SourceRef{ID: "a"}, value, allUnknown)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestExtensionsRejectChangingGeneratedWalk(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := 0
-	_, err = ExtractExtensions(rpc.SourceRef{ID: "a"}, value, func(v jsonsafe.Value, visit func([]string, jsonsafe.Value) error) error {
+	_, err = extractExtensions(rpc.SourceRef{ID: "a"}, value, func(v jsonsafe.Value, visit func([]string, jsonsafe.Value) error) error {
 		calls++
 		if calls == 2 {
 			return nil

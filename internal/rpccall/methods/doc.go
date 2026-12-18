@@ -17,7 +17,8 @@
 // interprets and adjudicates its responses.
 //
 // Scalar normalization lives in internal/rpcschema/codec; shared object semantics
-// live in internal/ethobject, with generated shapes in rpcschema/response;
-// standard-field projection in internal/rpccall/fieldprojection. A method file composes those,
-// it does not reimplement them.
+// live in internal/ethobject. internal/rpcschema/response owns generated shapes
+// and official projection, plus complete unknown-token extraction and exact
+// merging. read controls extraction timing and final source qualification.
+// A method file composes those owners; it does not reimplement them.
 package methods
