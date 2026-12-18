@@ -57,7 +57,7 @@ S5 验收覆盖 `bind/v2.DeployBackend` 与无订阅依赖的 `ethereum` 读写�
 
 - 原生事件一旦包含 Retracted，终止桥并通过 Err 返回可由 `errors.Is(err, ethguard.ErrReorgDetected)` 识别的错误；零匹配日志块的撤回同样触发。该事实在转换额度预留及审计回调前确定，不以调用方是否已经从 channel 读取为条件。
 - 正常零匹配日志不发送伪造 Log；Receipts 每个追加块发送一组完整的已选择收据，空组保留。PreBirthProof 和路径审计交给观察回调或 Core 的原生流，不伪造为 geth 对象。
-- 桥固定使用两个待交接批次槽及 256 MiB 所有权额度。先以 NextWithBudget 取得原生事件租约，转换期间另计新对象与工作区；已转换批次单独保留至发送或丢弃。满队列或预算不足显式终止，原生终态观察独立于用户 channel 发送。
+- 桥固定使用两个待交接批次槽及 64 MiB 所有权额度。先以 NextWithBudget 取得原生事件租约，转换期间另计新对象与工作区；已转换批次单独保留至发送或丢弃。满队列或预算不足显式终止，原生终态观察独立于用户 channel 发送。
 - Unsubscribe、adapter.Close 和 Core.Close 都解除发送阻塞，并等待原生 Close、交付任务退出及 Err 关闭；调用方提供的 channel 不由库关闭。建流 context 只约束建立阶段。
 
 首个确定的终止原因胜出，随后观察到的撤回或错误可记录审计但不覆盖终态。原生 Terminated 已就绪时，读取失败路径采用其稳定原因（主动取消为 nil），不把取消引发的移交失败改判为桥故障；桥已确定的失败不会被后来原生关闭覆盖。携带审计的错误发布到调用方可见的缓冲 Err channel 后释放内部租约，不等待调用方实际接收；接口没有接收确认合同。停止与一个已经开始的 channel 发送竞争时，该次发送可能完成；Err 关闭、Unsubscribe 或客户端 Close 返回后不再发送。

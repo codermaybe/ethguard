@@ -2,6 +2,7 @@ package ethadapter
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -149,7 +150,7 @@ func (s *channelSubscription[T]) send(ch chan<- T) {
 // Native ownership is admitted before Next returns. Conversion gets a second
 // reservation (8 times the admitted native graph plus 4 KiB) while both forms
 // coexist. Only converted batches cross the two-slot handoff. Total bridge
-// ownership, including sender and converter, never exceeds 256 MiB.
+// ownership, including sender and converter, never exceeds 64 MiB.
 func startChannel[E, T any](c *Client, ctx context.Context, method string, ch chan<- T, preErr error, setup func(context.Context) (nativeSubscription[E], error), convert func(E) ([]T, ConversionReport, error), audit func(E) *SubscriptionAudit) (ethereum.Subscription, error) {
 	started := time.Time{}
 	if c.observing() {
@@ -202,10 +203,14 @@ func startChannel[E, T any](c *Client, ctx context.Context, method string, ch ch
 			fixedRelease()
 		}
 		_ = native.Close()
-		s.stop(err, nil)
+		coreErr, adapterErr := err, error(nil)
+		if !errors.Is(err, ethguard.ErrPoolClosed) {
+			coreErr, adapterErr = nil, err
+		}
+		s.stop(coreErr, adapterErr)
 		s.complete()
 		if c.observing() {
-			c.observeSubscription(ctx, method, started, &SubscriptionAudit{Phase: "setup", Basis: basis}, ConversionReport{}, err, nil)
+			c.observeSubscription(ctx, method, started, &SubscriptionAudit{Phase: "setup", Basis: basis}, ConversionReport{}, coreErr, adapterErr)
 		}
 		return nil, err
 	}

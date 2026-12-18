@@ -313,6 +313,50 @@
         "long soak",
         "full response-to-freeze benchmark with live transports"
       ]
+    },
+    {
+      "stage": "S14 subscription budget and delivery boundary",
+      "input_commit": "878048c95774663819170b0d06c5adc7a20b69bf",
+      "authority": "Native Head, Logs and Receipts budgets own distinct retained graphs and lifecycle leases. The adapter bridge owns a separate 64 MiB, two-slot ledger for fixed basis, incoming native events, conversion work and queued batches. Limits and dependency direction remain unchanged; terminal attribution follows the owner that rejected the reservation.",
+      "changes": [
+        "Correct current contracts and source comments from the obsolete 256 MiB bridge, 1/2 GiB content budgets, 256x workspace and 64x receipt-retention descriptions to the implemented 64 MiB bridge, 32/128/256 MiB native defaults, 12x plus 16 KiB workspace and 4x receipt retention with support-member accounting.",
+        "Keep native and adapter ledgers separate; no quota increase, dependency widening, shared wrapper or queue/lifecycle relaxation was introduced.",
+        "Attribute a post-setup fixed-basis bridge reservation failure to AuditEvent.AdapterErr while preserving ErrPoolClosed as CoreErr; add a focused regression using an over-limit fixed basis."
+      ],
+      "verification": [
+        {
+          "command": "GOMAXPROCS=2 go test -buildvcs=false -p=1 -parallel=1 -count=1 ./ethadapter -run '^(TestIndependentBridge|TestIndependentSubscription|TestIndependentFixedBasisReservation|TestIndependentNative)'",
+          "result": "PASS",
+          "package_seconds": 1.750
+        },
+        {
+          "command": "GOMAXPROCS=2 go test -buildvcs=false -p=1 -parallel=1 -count=1 ./internal/subscription -run '^(TestTransferReserveCanObserveAndAbortWithoutMainLock|TestContentCloseJoinsInFlightTransferAndPreservesCauseOnly|TestContentTransferBudgetRejectsBeforeOwnershipAndAllowsRetry|TestContentTerminalBudgetRejectsWithoutConsumingLogsOrReceipts|TestContentIntentionalAbortWinsCancellationRace|TestHeadIntentionalTerminationPrecedesQueueAbort|TestEventQueue|TestBudgetRejectsAtomicallyAndReleaseIsIdempotent|TestUnlimitedBudgetRejectsAccountingOverflow)'",
+          "result": "PASS",
+          "package_seconds": 0.011
+        },
+        {
+          "command": "GOMAXPROCS=2 go test -buildvcs=false -p=1 -parallel=1 -count=1 ./internal/verification -run '^(TestArchitectureDependencyInterlock|TestSubscriptionOwnerSurface)'",
+          "result": "PASS",
+          "package_seconds": 2.128
+        },
+        {
+          "command": "GOMAXPROCS=2 go test -buildvcs=false -race -p=1 -parallel=1 -count=1 ./ethadapter -run '^(TestIndependentBridge|TestIndependentSubscription|TestIndependentFixedBasisReservation|TestIndependentNative)' && GOMAXPROCS=2 go test -buildvcs=false -race -p=1 -parallel=1 -count=1 ./internal/subscription -run '^(TestTransferReserveCanObserveAndAbortWithoutMainLock|TestContentCloseJoinsInFlightTransferAndPreservesCauseOnly|TestContentTransferBudgetRejectsBeforeOwnershipAndAllowsRetry|TestContentTerminalBudgetRejectsWithoutConsumingLogsOrReceipts|TestContentIntentionalAbortWinsCancellationRace|TestHeadIntentionalTerminationPrecedesQueueAbort|TestEventQueue|TestBudgetRejectsAtomicallyAndReleaseIsIdempotent|TestUnlimitedBudgetRejectsAccountingOverflow)'",
+          "result": "PASS",
+          "package_seconds": {
+            "ethadapter": 3.180,
+            "subscription": 1.055
+          }
+        }
+      ],
+      "development_failures": [],
+      "not_run": [
+        "full suite",
+        "go vet",
+        "external providers/Anvil",
+        "cross-platform runs",
+        "long soak",
+        "RSS measurement and production provider load"
+      ]
     }
   ]
 }

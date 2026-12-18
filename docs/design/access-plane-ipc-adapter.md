@@ -285,11 +285,9 @@ func DefaultReceiptsSubscriptionPolicy() ReceiptsSubscriptionPolicy
 ```
 
 **默认值验收约束（已用合成代表性大块负载验证，不代表真实主网采集）：**
-- 现行 `internal/subscription` 中 **Head 拓扑与内容（Logs/Receipts）各自拥有独立预算账本**；其中 Logs/Receipts 单次解码工作区预留公式为 `MaxResponseBytes * 256 + 16384`（`logs_subscription.go:333`、`receipts_subscription.go:381`）。在 `ethadapter` 桥接场景下，从 `Next` 接走后的事件与转换对象脱离原生账本，须单独计入桥侧有限资源上限。
-- 若直接按 1 MiB 设置 `MaxResponseBytes`，1 个并发槽就需要 > 256 MiB 虚拟额度，极易导致默认策略在真实大区块上直接 `ErrMemoryBudget`。
-- 因此本切片落地前必须完成两项核验：
-  1. 审计现有 `*256` 预留系数与典型主网区块（含 200+ tx / 500+ logs 区块与完整 receipts）的真实字节大小，给出自洽的默认组合（`Head` 预算与内容预算分别核算，覆盖 `MemoryBytes`、`MaxResponseBytes`、`MaxConcurrentRequests`、`WireMessages`、`WireBytes`、`MaxMessageBytes`、`RequestTimeout`、`RecoveryTimeout`、`RetryDelay`）；
-  2. 用合成代表性主网大区块 fixture 跑通连续推进、20 块重组与多源并发测试，证明 `Default*SubscriptionPolicy()` 在零手工调参下可稳定跑通且 `Close()` 后预算归零。
+- 现行 `internal/subscription` 中 **Head 拓扑与内容（Logs/Receipts）各自拥有独立预算账本**；Logs/Receipts 单次解码工作区预留公式为 `12 * MaxResponseBytes + 16384`。在 `ethadapter` 桥接场景下，从 `Next` 接走后的事件与转换对象脱离原生账本，须单独计入桥侧 64 MiB 有限资源上限；Head、Logs、Receipts 的原生默认内容预算分别为 32 MiB、128 MiB、256 MiB。
+- 以 1 MiB `MaxResponseBytes` 和两个并发槽计算，内容工作区预留约为 24 MiB 加 32 KiB；Receipts 胜出对象另按 4 倍规范字节及支持成员记账。预算是所有权准入额度，不是 RSS 上限。
+- 当前合同的预算边界已固定：保留原生与桥接两套独立账本，不调高额度、不合并实现；连续推进、重组、慢消费者和关闭竞争的实际验收见订阅与适配器合同测试。
 
 ### 6.2 `ethadapter` Channel 订阅桥合同（无 `OnReorg` 开关）
 

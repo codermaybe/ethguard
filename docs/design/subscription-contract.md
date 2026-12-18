@@ -113,11 +113,11 @@ HeadSubscriptionPolicy 不设隐含业务期限。以下资源值必须显式为
 | 预设 | 固定默认值 |
 | --- | --- |
 | Head | MemoryBytes 32 MiB；RetainedNodes 128；MaxConcurrentRequests 4；WireMessages 64；WireBytes 1 MiB；MaxMessageBytes 64 KiB |
-| Logs 内容 | MemoryBytes 1 GiB；MaxResponseBytes 1 MiB；MaxConcurrentRequests 2；Head 使用上述预设 |
-| Receipts 内容 | MemoryBytes 2 GiB；MaxResponseBytes 1 MiB；MaxConcurrentRequests 2；Head 使用上述预设 |
+| Logs 内容 | MemoryBytes 128 MiB；MaxResponseBytes 1 MiB；MaxConcurrentRequests 2；Head 使用上述预设 |
+| Receipts 内容 | MemoryBytes 256 MiB；MaxResponseBytes 1 MiB；MaxConcurrentRequests 2；Head 使用上述预设 |
 | 时间 | RequestTimeout 10 s；RecoveryTimeout 2 min；RetryDelay 250 ms；Head AuditTimeout 2 min |
 
-这些值是所有权准入额度，不是启动时预分配的 heap，也不是 RSS 上限。内容工作区沿用 `256 * MaxResponseBytes + 16384`，两个并发槽合计略高于 512 MiB；Receipts 胜出对象另按既有 64 倍规范字节记账。TTL、Gate 和 MaxRecoveryAttempts 没有新增隐含值；预设不提供 finality 或新的 F1 新鲜度保证。超出单条响应、积压或总额度时仍显式失败；更大负载可通过原生 policy 表达。默认值的负载验收独立记录于第 9 节。
+这些值是所有权准入额度，不是启动时预分配的 heap，也不是 RSS 上限。Logs/Receipts 内容工作区沿用 `12 * MaxResponseBytes + 16384`，因此在 1 MiB 响应上限和两个并发槽下，工作区预留约为 24 MiB 加 32 KiB，而不是 512 MiB 以上；Receipts 胜出对象另按 4 倍规范字节及支持成员记账。TTL、Gate 和 MaxRecoveryAttempts 没有新增隐含值；预设不提供 finality 或新的 F1 新鲜度保证。超出单条响应、积压或总额度时仍显式失败；更大负载可通过原生 policy 表达。默认值的负载验收独立记录于第 9 节。
 
 RequestTimeout、RecoveryTimeout、AuditTimeout、TipTTL 和 MaxRecoveryAttempts 的零值分别关闭对应期限、TTL 或尝试限制；RetryDelay=0 表示不自动重试。负时长和矛盾上下界本地拒绝。未配置期限时不承诺有限时间恢复或审计可见，有限内存仍可能显式终止流。
 

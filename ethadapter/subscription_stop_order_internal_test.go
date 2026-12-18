@@ -26,6 +26,41 @@ func (n *independentRejectedTransfer) NextWithBudget(_ context.Context, budget e
 	return 0, sync.OnceFunc(func() { n.leases.Add(-1) }), err
 }
 
+type fixedBasisBridgeNative struct {
+	*independentBridgeNative
+	basis ethguard.HeadEvidenceBasis
+}
+
+func (n *fixedBasisBridgeNative) Basis() ethguard.HeadEvidenceBasis { return n.basis }
+
+func TestIndependentFixedBasisReservationIsAdapterOwned(t *testing.T) {
+	members := make([]string, 0, int(bridgeMemoryLimit/16)+1)
+	native := &fixedBasisBridgeNative{independentBridgeNative: newIndependentBridgeNative(), basis: ethguard.HeadEvidenceBasis{Members: members}}
+	native.unblockClose()
+	core, err := ethguard.Dial("http://127.0.0.1:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Close()
+	audits := make(chan AuditEvent, 1)
+	client := New(core, WithAudit(func(_ context.Context, event AuditEvent) { audits <- event }))
+	sub, err := startChannel(client, t.Context(), "fixed budget", make(chan int), nil,
+		func(context.Context) (nativeSubscription[int], error) { return native, nil },
+		func(int) ([]int, ConversionReport, error) { return nil, ConversionReport{}, nil },
+		func(int) *SubscriptionAudit { return &SubscriptionAudit{} })
+	if sub != nil || !errors.Is(err, ethguard.ErrHeadMemoryBudget) {
+		t.Fatalf("fixed basis setup result=%v %v", sub, err)
+	}
+	select {
+	case event := <-audits:
+		if event.CoreErr != nil || !errors.Is(event.AdapterErr, ethguard.ErrHeadMemoryBudget) {
+			t.Fatalf("fixed basis rejection attribution=%+v", event)
+		}
+	case <-t.Context().Done():
+		t.Fatal("missing fixed basis setup audit")
+	}
+}
+
 func TestIndependentSubscriptionStopOrderKeepsEstablishedCauseAndReleasesRejectedTransfer(t *testing.T) {
 	for _, first := range []string{"native_failure", "native_intentional", "adapter"} {
 		t.Run(first, func(t *testing.T) {
