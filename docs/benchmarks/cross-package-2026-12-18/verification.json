@@ -1,0 +1,126 @@
+{
+  "plan": "docs/tmp/cross-package-optimization-plan.md",
+  "historical_evidence": {
+    "status": "S00-S11 accepted according to user handoff; historical manifests unavailable in this checkout",
+    "S07_fix": "f6a9288fbd",
+    "S08_fix": "9e095cb681",
+    "S11_input": "16b40b194a17a85e25ebd571821774cec066b403",
+    "excluded": "docs/tmp/package-optimization-delivery-2026-12-15.json is an older large-block performance sample, not stage acceptance evidence"
+  },
+  "stages": [
+    {
+      "stage": "S11 prerequisite: S00/C6 internal response handoff integrity",
+      "input_commit": "16b40b194a17a85e25ebd571821774cec066b403",
+      "authority": "pool operational disposition recognizes violations of rpc.Response state as internal handoff defects; reference consume records that defect before path selection; sources still complete under the existing collection cutoff",
+      "changes": [
+        "Response-state corruption is neither retried nor counted as provider failure; valid AnswerInvalid upstream JSON failures retain source attribution",
+        "Reference admission validates Response structure and prevents known internal minority corruption from being hidden by path quorum",
+        "Representative internal cause follows frozen member order, not completion order",
+        "Cleanup does not admit late heads or parent results and cannot reopen a completed reference",
+        "Reference failure projection preserves the recorded internal reason rather than leaving ReasonUnassessed"
+      ],
+      "consumers": [
+        "runtime reference establishment and business pin",
+        "read strict collection and deferred pool health",
+        "pool source dispositions"
+      ],
+      "preserved": [
+        "ordinary malformed heads remain source failures",
+        "source deadlines are not caller cancellation",
+        "business Forwarded versus independent Anchor purpose gate",
+        "frozen denominator and member order",
+        "S07 dependency ownership",
+        "S08 protocol capture",
+        "S11 reference cutoff and original raw bytes"
+      ],
+      "directed_cases": [
+        "internal cause and structurally inconsistent result/error handoff before majority, both internal-first and valid-candidate-first",
+        "known internal corruption causes exactly one request per source and no provider failure",
+        "internal late head and parent fault after successful cutoff preserve result",
+        "caller cancellation after admitted tip versus during cleanup",
+        "source deadline versus caller cancellation"
+      ],
+      "verification": [
+        {
+          "command": "GOMAXPROCS=2 go test -buildvcs=false -p=1 -parallel=1 -count=1 -timeout=35s ./internal/runtime -run '^TestReference(InternalMinority|InternalFailure|Cleanup|Cancellation|SourceDeadline)'",
+          "result": "PASS",
+          "package_seconds": 0.224
+        },
+        {
+          "command": "GOMAXPROCS=2 go test -buildvcs=false -p=1 -parallel=1 -count=1 -timeout=35s -race ./internal/runtime -run '^Test(Reference(InternalMinority|Cleanup|Cancellation|SourceDeadline|ServiceStrict|Round|CallLimits|InternalFailure|Parent|SuccessfulParent|StageUses|ResponseLimit|Candidate|ServiceMalformed|ServiceCollection).*|CommonReference.*|MixedLogRange.*|StrictHead.*|FixedHeightReference.*|LatestReference.*)$'",
+          "result": "PASS",
+          "package_seconds": 2.906
+        },
+        {
+          "command": "GOMAXPROCS=2 go test -buildvcs=false -p=1 -parallel=1 -count=1 -timeout=35s -race ./internal/sources/pool ./internal/rpccall/read -run '^Test(SourceDisposition.*|Deferred.*|Processing.*|CanonicalRouteInternalContractFaultTerminatesRound|CanonicalProcessorResultBesideErrorAbortsInternally|StrictMinority.*|StrictLater.*|StrictEarly.*|StrictAllSource.*)$'",
+          "result": "PASS",
+          "package_seconds": {
+            "pool": 1.352,
+            "read": 1.267
+          }
+        }
+      ],
+      "development_failures": [
+        "First compile used nonexistent rpc.RPCErrorBody fixture type; corrected to rpc.RPCError",
+        "Initial corruption test exposed invalid interpretation attached to absent Answer, late diagnostic fault expectation, and earliest pool retry/health misclassification; fixed at producer/operational owner rather than weakening consumer guarantee",
+        "Subsequent structural fixture expected only ErrInvalidOutcome; corrected to require original ErrInvalidResponseState chain, allowing existing ErrInvalidCanonicalResult classification",
+        "One failed run also reported Go temporary build-directory unlinkat directory not empty; no timeout, resource limit, assertion or input-size increase was used"
+      ],
+      "not_run": [
+        "full suite",
+        "external providers/Anvil",
+        "performance benchmark (correctness prerequisite, no performance claim)"
+      ],
+      "commit": "23cafb5700608ab7dd3b47d0b965d79b8c52da44"
+    },
+    {
+      "stage": "S11 prerequisite follow-up: shared transport response integrity and direct consumers",
+      "input_commit": "23cafb5700608ab7dd3b47d0b965d79b8c52da44",
+      "authority": "pool.checkedTransportResponse validates the complete adapter handoff once in collectOne (bounded/unbounded) and Source.Call, before retries, health or payload-free projection",
+      "changes": [
+        "Return a valid failure Response retaining valid Exchange progress/status and original error chains; discard impossible adapter Answer material, never reclassify valid AnswerInvalid provider JSON failures",
+        "Do not overwrite internal response corruption with a later source Close",
+        "read Bind internal failures set the existing internal fault and are provider-neutral",
+        "Subscription Logs/Head consume existing fatalContentError for active internal source failures; f.done discards late parent completions; final delivery preserves an already selected internal cause",
+        "Remove now-redundant reference consume validation"
+      ],
+      "consumers": [
+        "pool streaming/batch/forward and direct managed Source.Call",
+        "read primary, composite, Process/Bind dependency handoffs",
+        "reference initial heads and parent suppliers",
+        "subscription Head parent recovery, Logs content supplier, Receipts transaction/receipt supplier"
+      ],
+      "cutoff": "Subscription Source carries no discovery timestamp: cancellation already effective when receiving ends that scope. f.done/stopping discard late completions. An already accepted internal failure cannot be erased by later final cleanup.",
+      "cases": [
+        "parent structurally broken before valid supplier: overall internal failure, no first-error stop and no retries",
+        "managed Source.Call retains original cause, progress/status and neutral health",
+        "Bind internal-first and candidates-first majority cannot hide corruption",
+        "active subscription Head/Logs/Receipts internal failure prevents commit; Head internal parent after successful f.done cannot reopen it",
+        "existing malformed fallback, slow minority cleanup, epochs, source deadline and caller cleanup cancellation"
+      ],
+      "verification": [
+        {
+          "isolation": "Detached temporary worktree based on 23cafb5700 plus only this prerequisite files and the recordAdmissionFault hunk; unfinished S12 changes excluded",
+          "command": "GOMAXPROCS=2 go test -buildvcs=false -p=1 -parallel=1 -count=1 -timeout=35s -race ./internal/runtime ./internal/sources/pool ./internal/rpccall/read ./internal/subscription -run '^Test(ManagedSourceStructural.*|Reference(InternalMinority|ParentStructural|Cleanup|Cancellation|SourceDeadline|ServiceStrict|InternalFailure|Parent|SuccessfulParent|ResponseLimit|ServiceMalformed|ServiceCollection).*|CommonReference.*|StrictHead.*|TransportHandoff.*|SourceDisposition.*|Deferred.*|Processing.*|BindingInternal.*|CanonicalRouteInternalContractFaultTerminatesRound|CanonicalProcessorResultBesideErrorAbortsInternally|StrictMinority.*|StrictLater.*|StrictEarly.*|StrictAllSource.*|HeadInternalParent.*|HeadLateInternalParent.*|LogsInternalSource.*|ReceiptsInternalSource.*|LogsStreamInvalidSupplier.*|LogsStreamSlowMinority.*|LogsLate.*|LogsSupplierKeeps.*|HeadAncestor.*|HeadCanceledObsolete.*|ReceiptsOversizeAnswer.*|ReceiptsSlowMinority.*|ReceiptsFailureInLaterBlock.*)$'",
+          "result": "PASS",
+          "package_seconds": {
+            "runtime": 1.876,
+            "pool": 1.361,
+            "read": 1.273,
+            "subscription": 1.185
+          }
+        }
+      ],
+      "development_failures": [
+        "Parent fixture initially shared a directly supported head and did not need lookup; corrected to missing intermediate parent with a malformed third head",
+        "Some suppliers can be canceled before dispatch after first valid supplier; require exactly one broken supplier call and at most one per other supplier, not fabricated dispatch",
+        "Initial new concurrent Logs test used non-atomic counter; race detector caught test counter; replaced with atomic.Int32 and reran all relevant race cases"
+      ],
+      "not_run": [
+        "full suite",
+        "external providers/Anvil",
+        "performance benchmark (correctness prerequisite, no performance claim)"
+      ]
+    }
+  ]
+}

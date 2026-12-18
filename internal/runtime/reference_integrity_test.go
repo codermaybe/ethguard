@@ -18,13 +18,17 @@ import (
 
 type integrityTransport struct {
 	response rpc.Response
+	head     *rpc.Response
 	release  chan struct{}
 	calls    atomic.Int32
 }
 
 func (c *integrityTransport) ChainID(context.Context) (*big.Int, error) { return big.NewInt(1), nil }
 func (c *integrityTransport) Close()                                    {}
-func (c *integrityTransport) Call(_ context.Context, _ string, _ ...any) rpc.Response {
+func (c *integrityTransport) Call(_ context.Context, method string, _ ...any) rpc.Response {
+	if method == "eth_getBlockByNumber" && c.head != nil {
+		return c.head.Clone()
+	}
 	c.calls.Add(1)
 	<-c.release
 	return c.response.Clone()
@@ -34,6 +38,95 @@ type integrityDialer map[string]*integrityTransport
 
 func (d integrityDialer) DialContext(_ context.Context, endpoint string) (transport.Transport, error) {
 	return d[endpoint], nil
+}
+
+func TestManagedSourceStructuralFailurePreservesInternalCause(t *testing.T) {
+	released := make(chan struct{})
+	close(released)
+	url := "http://direct-integrity.test"
+	original := errors.New("adapter-original")
+	dialer := integrityDialer{url: &integrityTransport{release: released, response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted, HTTPStatus: 200, Cause: original}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: []byte(`null`), RPCError: &rpc.RPCError{Code: -32000}}}}}
+	p, err := pool.NewWithMembers(0, []pool.Member{{Name: "a", URL: url}}, pool.WithDialer(dialer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	source := p.VotingMembers()[0]
+	response := source.Call(t.Context(), "eth_getBlockByHash")
+	if response.Validate() != nil || !errors.Is(response.Err(), rpc.ErrInvalidOutcome) || !errors.Is(response.Err(), rpc.ErrInvalidResponseState) || !errors.Is(response.Err(), original) || response.Exchange.Progress != rpc.ExchangeCompleted || response.Exchange.HTTPStatus != 200 {
+		t.Fatalf("direct handoff: %+v / %v", response, response.Err())
+	}
+	if h := source.Health(); h.Failures != 0 || h.Successes != 0 || h.RequestInFlight != 0 {
+		t.Fatalf("internal handoff health: %+v", h)
+	}
+}
+
+func TestReferenceParentStructuralFailureCannotHideBehindSupplier(t *testing.T) {
+	root, hash := equivHeader(t, 0, "0x1")
+	parent, parentHash := equivHeader(t, 1, hash)
+	child, _ := equivHeader(t, 2, parentHash)
+	synctest.Test(t, func(t *testing.T) {
+		result := func(raw []byte) rpc.Response {
+			return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: raw}}
+		}
+		dialer := integrityDialer{}
+		members := make([]pool.Member, 3)
+		for i := range members {
+			url := fmt.Sprintf("http://parent-integrity-%d.test", i)
+			members[i] = pool.Member{Name: fmt.Sprint(i), URL: url}
+			head := result(child)
+			if i == 0 {
+				head = result(root)
+			} else if i == 2 {
+				head = rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerInvalid, Cause: rpc.ErrMalformedResponse}}
+			}
+			dialer[url] = &integrityTransport{head: &head, release: make(chan struct{}), response: result(parent)}
+		}
+		dialer[members[0].URL].response.Answer.RPCError = &rpc.RPCError{Code: -32000, Message: "inconsistent"}
+		p, err := pool.NewWithMembers(0, members, pool.WithDialer(dialer))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(p.Close)
+		done := make(chan error, 1)
+		go func() {
+			round, err := NewStrictHeadEstablishment(p, nil, 0).establish(t.Context(), p.VotingMembers(), read.FreezeBasis(p.VotingMembers(), adjudication.Corroboration{Floor: 2}), "latest", adjudication.ReferencePurposeBusiness)
+			if ref := round.reference; ref.Status != rpc.Unknown || ref.Hash != "" || ref.Adjudication.Reason != rpc.ReasonInternalFailure {
+				t.Errorf("parent corruption hidden: %+v / %v", ref, err)
+			}
+			done <- err
+		}()
+		synctest.Wait()
+		close(dialer[members[0].URL].release)
+		synctest.Wait()
+		select {
+		case err := <-done:
+			t.Fatalf("first supplier failure ended round: %v", err)
+		default:
+		}
+		close(dialer[members[1].URL].release)
+		close(dialer[members[2].URL].release)
+		if err := <-done; !errors.Is(err, rpc.ErrInvalidResponseState) || !errors.Is(err, rpc.ErrInvalidOutcome) {
+			t.Fatalf("parent internal cause lost: %v", err)
+		}
+		if calls := dialer[members[0].URL].calls.Load(); calls != 1 {
+			t.Fatalf("broken supplier calls: %d", calls)
+		}
+		for _, conn := range dialer {
+			if conn.calls.Load() > 1 {
+				t.Fatalf("parent supplier retried: %d", conn.calls.Load())
+			}
+		}
+		for i, source := range p.VotingMembers() {
+			wantFailures := uint64(0)
+			if i == 2 {
+				wantFailures = 1
+			}
+			if h := source.Health(); h.Failures != wantFailures || h.RequestInFlight != 0 {
+				t.Fatalf("parent health/work: %+v", h)
+			}
+		}
+	})
 }
 
 func TestReferenceInternalMinorityCannotHideBehindMajority(t *testing.T) {

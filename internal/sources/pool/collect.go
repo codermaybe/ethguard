@@ -569,8 +569,9 @@ func collectOne(ctx context.Context, src *Source, method string, params []any, r
 	} else {
 		response = client.Call(ctx, method, params...)
 	}
+	response = checkedTransportResponse(response)
 	rtt := time.Since(start)
-	if src.isClosed() {
+	if src.isClosed() && !errors.Is(response.Exchange.Cause, rpc.ErrInvalidOutcome) {
 		response.Exchange.Cause = ErrClosed
 	}
 	if shouldDiscardClient(response.Err()) {

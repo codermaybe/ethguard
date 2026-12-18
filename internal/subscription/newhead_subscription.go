@@ -247,7 +247,7 @@ func (s *HeadSubscription) finishLocked(err error) {
 	// Owner cancellation may reach a source before the owner watcher obtains
 	// this lock. Visible cancellation owns the stop; it cannot become a new
 	// producer failure merely because the source runs first.
-	if s.life.Err() != nil && !memoryFailure(err) {
+	if s.life.Err() != nil && !fatalContentError(err) {
 		err = nil
 	}
 	s.stopping = true

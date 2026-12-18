@@ -334,7 +334,7 @@ func (s *Source) Call(ctx context.Context, method string, args ...any) rpc.Respo
 		return rpc.Response{Exchange: rpc.Exchange{Cause: err}}
 	}
 	started := time.Now()
-	response := client.Call(ctx, method, args...)
+	response := checkedTransportResponse(client.Call(ctx, method, args...))
 	err = response.Err()
 	if shouldDiscardClient(err) {
 		s.discardClient(client)

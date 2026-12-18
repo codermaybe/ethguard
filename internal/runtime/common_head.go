@@ -66,13 +66,10 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 	internalIndex := len(members)
 	consume := func(emission pool.Emission) {
 		index := indexes[emission.Src.ID()]
-		// This is the first handoff of the response into the reference round.
-		// Internal corruption is not a bad provider vote and cannot be hidden
-		// by an otherwise sufficient path. Cleanup never calls consume.
+		// Pool validates the complete adapter handoff before any projection.
+		// Its internal failure cannot be hidden by an otherwise sufficient
+		// path. Cleanup never calls consume.
 		fault := emission.Response.Err()
-		if err := emission.Response.Validate(); err != nil && !errors.Is(err, rpc.ErrNoResponse) {
-			fault = fmt.Errorf("%w: invalid reference response: %w", rpc.ErrInvalidOutcome, err)
-		}
 		if errors.Is(fault, rpc.ErrInvalidOutcome) || errors.Is(fault, rpc.ErrInvalidCanonicalResult) {
 			if index < internalIndex {
 				internalIndex, r.err = index, fault

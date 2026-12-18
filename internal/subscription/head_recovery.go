@@ -187,7 +187,7 @@ func (s *HeadSubscription) fetchOne(f *headFetch, target headFetchTarget) {
 	defer s.mu.Unlock()
 	s.activeRequests--
 	f.active--
-	if s.stopping || (f.done && !memoryFailure(err)) {
+	if s.stopping || f.done {
 		lease.Release()
 		s.pumpFetchLocked(time.Now())
 		return
@@ -203,7 +203,7 @@ func (s *HeadSubscription) fetchOne(f *headFetch, target headFetchTarget) {
 		lease = PayloadLease{}
 		err = err2
 	}
-	if memoryFailure(err) {
+	if fatalContentError(err) {
 		lease.Release()
 		s.finishLocked(err)
 		return

@@ -74,7 +74,7 @@ func (s *LogsSubscription) fetchBlock(head *protocol.Header, headerOwnership *co
 					holds = append(holds, result.release)
 					return result.logs, result.supplier, holds, nil
 				}
-				if memoryFailure(result.err) {
+				if fatalContentError(result.err) {
 					stop()
 					return nil, ObjectSupplier{}, holds, result.err
 				}
@@ -103,7 +103,7 @@ func (s *LogsSubscription) fetchSupplier(ctx context.Context, source Source, hea
 	defer func() {
 		// A reconnect cannot turn a local budget refusal into a retryable
 		// supplier failure.
-		if err := s.head.epochs.Accept(supplier.Epoch); err != nil && !memoryFailure(out.err) && (out.err == nil || out.reason != ContentInvalid) {
+		if err := s.head.epochs.Accept(supplier.Epoch); err != nil && !fatalContentError(out.err) && (out.err == nil || out.reason != ContentInvalid) {
 			out.err = err
 			out.reason = ContentStaleEpoch
 		}

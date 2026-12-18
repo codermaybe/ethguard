@@ -485,7 +485,7 @@ func (s *contentSubscription[E]) finish(err error, audit AuditRange, content []C
 		return
 	}
 	s.closed = true
-	if s.life.Err() != nil && !memoryFailure(err) {
+	if s.life.Err() != nil && !fatalContentError(err) {
 		err = nil
 	}
 	s.markTerminatedLocked(err)

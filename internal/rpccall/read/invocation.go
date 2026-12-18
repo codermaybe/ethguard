@@ -235,7 +235,10 @@ func (state *invocationState) recordAdmissionFault(i int, cause error) {
 		state.recordEvidence("admission", state.preparedMethod, state.slots[i].Src.Ref(), nil, evidenceError(state.ctx, cause))
 	}
 	judgment := rpc.InterpretationRejected
-	if errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) {
+	if errors.Is(cause, rpc.ErrInvalidOutcome) || errors.Is(cause, rpc.ErrInvalidCanonicalResult) {
+		judgment = rpc.InterpretationInternalFailure
+		state.internalFault = errors.Join(state.internalFault, cause)
+	} else if errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) {
 		judgment = rpc.InterpretationUnassessed
 	}
 	state.slots[i].setInterpretation(rpc.Interpretation{State: judgment, Cause: fmt.Errorf("admission: %w", cause)})

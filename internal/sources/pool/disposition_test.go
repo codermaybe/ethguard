@@ -59,6 +59,23 @@ func TestSourceDispositionPreservesFactsAndLocalNeutrality(t *testing.T) {
 	}
 }
 
+func TestTransportHandoffCorruptionRetainsCauseWithoutProviderBlame(t *testing.T) {
+	original := errors.New("original adapter cause")
+	bad := rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted, HTTPStatus: 200, Cause: original}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: []byte(`null`), RPCError: &rpc.RPCError{Code: -32000}}}
+	failed := checkedTransportResponse(bad)
+	if failed.Validate() != nil || !errors.Is(failed.Err(), rpc.ErrInvalidOutcome) || !errors.Is(failed.Err(), rpc.ErrInvalidResponseState) || !errors.Is(failed.Err(), original) || failed.Exchange.Progress != rpc.ExchangeCompleted || failed.Exchange.HTTPStatus != 200 || failed.Answer.Kind != rpc.AnswerUnassessed {
+		t.Fatalf("internal handoff lost valid exchange or cause: %+v / %v", failed, failed.Err())
+	}
+	if got := Disposition(failed, nil, nil); got.Retryable || got.HealthDelta != 0 || got.VoteEligible {
+		t.Fatalf("internal failure became provider failure: %+v", got)
+	}
+	malformed := rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerInvalid, Cause: rpc.ErrMalformedResponse}}
+	kept := checkedTransportResponse(malformed)
+	if !errors.Is(kept.Err(), rpc.ErrMalformedResponse) || errors.Is(kept.Err(), rpc.ErrInvalidOutcome) || Disposition(kept, nil, nil).HealthDelta != -1 {
+		t.Fatalf("upstream malformed upgraded to internal: %+v", kept)
+	}
+}
+
 func TestDeferredLocalRejectionDoesNotRecordHealthyTransport(t *testing.T) {
 	for _, cause := range []error{rpc.ErrMemoryBudget, rpc.ErrInvalidCanonicalResult, rpc.ErrInvalidOutcome} {
 		t.Run(cause.Error(), func(t *testing.T) {

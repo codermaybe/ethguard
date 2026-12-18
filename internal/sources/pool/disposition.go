@@ -3,10 +3,29 @@ package pool
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	upstream "github.com/codermaybe/ethguard/internal/sources/transport"
 	"github.com/codermaybe/ethguard/rpc"
 )
+
+// checkedTransportResponse owns the complete adapter handoff. An impossible
+// Response is internal data corruption, not a provider's malformed JSON answer.
+// Discard its inconsistent payload instead of letting downstream summaries
+// erase the defect or Response.Err replace the internal cause with a bare one.
+func checkedTransportResponse(response rpc.Response) rpc.Response {
+	if err := response.Validate(); err != nil && !errors.Is(err, rpc.ErrNoResponse) {
+		cause := errors.Join(fmt.Errorf("%w: transport response: %w", rpc.ErrInvalidOutcome, err), response.Exchange.Cause, response.Answer.Cause, response.Answer.Interpretation.Cause)
+		exchange := response.Exchange
+		exchange.Cause = cause
+		failed := rpc.Response{Exchange: exchange}
+		if failed.Validate() != nil {
+			failed.Exchange = rpc.Exchange{Cause: cause}
+		}
+		return failed
+	}
+	return response
+}
 
 // ProcessingWaitCanceled identifies cancellation before a completed Result
 // received its first processing permit. Ordinary method cancellation retains
