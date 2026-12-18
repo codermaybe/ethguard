@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/config"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 )
@@ -47,5 +48,28 @@ func TestComposeRejectsCollapsedBasis(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "upstreams[1]") || !strings.Contains(err.Error(), "same member as upstreams[0]") {
 		t.Fatalf("normalization must name the duplicate, got %v", err)
+	}
+}
+
+func TestMethodRegistryRejectsInvalidDeclarations(t *testing.T) {
+	for _, name := range []string{"duplicate", "composition", "engine", "workload"} {
+		t.Run(name, func(t *testing.T) {
+			declarations := methods.Specs()
+			switch name {
+			case "duplicate":
+				declarations = append(declarations, declarations[0])
+			case "composition":
+				declarations[0].Reference = adjudication.ReferenceSpec{EIP1898: true}
+			case "engine":
+				declarations[0].Engine = nil
+			case "workload":
+				declarations[0].Workload = adjudication.WorkloadUnspecified
+			}
+			if plans, err := buildMethodRegistry(declarations); err == nil || plans != nil {
+				t.Fatalf("invalid %s registry installed: %v, %v", name, plans, err)
+			} else if name == "duplicate" && !strings.Contains(err.Error(), "duplicate read method") {
+				t.Fatalf("duplicate was not explicitly rejected: %v", err)
+			}
+		})
 	}
 }

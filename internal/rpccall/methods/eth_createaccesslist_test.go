@@ -26,7 +26,7 @@ func TestAccessListCanonicalProcessorOwnsOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan := compiledPlan(t, MethodCreateAccessList)
+	plan := registeredPlan(t, MethodCreateAccessList)
 	processed, err := processPlanRawForTest(context.Background(), plan, rpc.Request{Method: MethodCreateAccessList}, raw, nil)
 	if err != nil || !bytes.Equal(processed.Value(), want) {
 		t.Fatalf("canonical processor differs from typed oracle: %v", err)
@@ -191,11 +191,11 @@ func TestAccessListHexErrorTextCannotSilentlyMerge(t *testing.T) {
 	request := rpc.Request{Method: MethodCreateAccessList}
 	first := json.RawMessage(`{"accessList":[],"error":"0xAB"}`)
 	second := json.RawMessage(`{"accessList":[],"error":"0xab"}`)
-	firstKey, err := compiledPlan(t, MethodCreateAccessList).Normalize(first)
+	firstKey, err := registeredPlan(t, MethodCreateAccessList).Normalize(first)
 	if err != nil {
 		t.Fatal(err)
 	}
-	secondKey, err := compiledPlan(t, MethodCreateAccessList).Normalize(second)
+	secondKey, err := registeredPlan(t, MethodCreateAccessList).Normalize(second)
 	if err != nil {
 		t.Fatal(err)
 	}

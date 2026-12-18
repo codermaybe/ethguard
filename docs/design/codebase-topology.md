@@ -129,7 +129,7 @@ Head主锁串行拥有来源 SourceEpoch／attempt 代次的准入与退休、�
 
 ### 方法自治组织
 
-全部注册读方法采用同一组织：每个方法文件拥有自己的 RPC 名称、公开业务接口映射、现有 MethodSpec／只读 MethodDescriptor，以及方法特定的准备、业务校验与请求绑定。公开 Go 签名仍在 root／ethadapter；一个底层 RPC 策略可服务多个公开入口，不为目录整齐复制策略。
+全部注册读方法采用同一组织：每个方法文件拥有自己的 RPC 名称、公开业务接口映射、ReadPlan／只读 MethodDescriptor，以及方法特定的准备、业务校验与请求绑定。公开 Go 签名仍在 root／ethadapter；一个底层 RPC 策略可服务多个公开入口，不为目录整齐复制策略。
 
 `spec_inventory.go` 与 catalog 对全部方法只收集其所属文件给出的定义，不再次展开配置；集中方法名称表已退役，每个 RPC 拼写由其方法文件唯一声明。方法之间不得调用对方的准备或校验函数；共用对象校验和编码依赖相应 internal/ethobject，通用 codec 依赖 internal/rpcschema/codec。按方法的白盒测试随同名文件，跨方法输出一致性与公开路径测试仍按既有验证 owner 保留。
 
@@ -201,7 +201,7 @@ flowchart TD
 
 1. 消费者定义所需接口。Transport Port 提供通信能力，纯路径算法消费已验证路径值，Runtime 装配方法引擎。
 2. Adapter 负责协议、传输形状和生命周期，不做 admit、quorum、conflict。
-3. `rpc` 保留公开数据、协议合同与纯值函数。`internal/rpccall/adjudication` 定义 `ReadEngine`、`ReadPlan`、`Outcome` 与规范处理类型。方法文件通过 `MethodSpec` 声明 processor，`read` 按编译后的计划执行单源处理和裁决，具体形态由 schema 与对象模块解释。
+3. `rpc` 保留公开数据、协议合同与纯值函数。`internal/rpccall/adjudication` 定义 `ReadEngine`、`ReadPlan`、`Outcome` 与规范处理类型。方法文件通过 `ReadPlan` 声明引擎，`read` 按显式计划执行单源处理和裁决，具体形态由 schema 与对象模块解释。
 4. pool 不解释 Ethereum 方法参数；read 不解释字段表；生产不导入 verification／testkit。
 5. 只有一个 Composition Root 和一个原生 typed 实现。ethadapter 转换公开 geth 类型及 NotFound sentinel，通过内置桥接登记 channel 交付；原生客户端负责执行、重试、JSON 接受和证据。Core以审计补全的ethapi模型接受业务对象，原生错误归 rpc 数据合同，普通标量编解码不依赖 geth。对象、typed 与订阅内容检查统一消费原生协议投影；RLP 使用仓库内 Go 实现，核心直接导入及完整原生编译图均禁止所有 geth 包；协议层不得反向依赖 RPC 或执行层。
 6. 对象结构、编码与请求绑定只属于 internal/ethobject 单树；对象允许依赖 rpc 数据合同，禁止反向导入 adjudication、methods、read、pool、projection、runtime 或 root facade。标量原语属于 rpcschema/codec，离线生成器属于 rpcschema/gen；生产不得导入 testkit 的 encoder coverage helper。
@@ -279,7 +279,7 @@ SDK 成员与 Corroboration 在构造时确定，read／runtime 接收值配置�
 
 配置只保留现行能力。旧 AnchorCacheTTL 字段及迁移专用校验已删除；YAML 未知字段仍由通用配置解析拒绝，reference 每次调用重新建立。原始材料捕获必须提供明确预算，不保留过渡默认值。见决策 0075。
 
-`MethodSpec` 是 `ReadPlan` 在登记处的别名。`CompilePlan` 校验字段组合和执行条件。`runtime` 只查一次登记表，用同一份计划决定方法准入、资源限制和实际执行。`MethodRule` 从引擎与计划投影实际规则。所有引擎返回 `Outcome`。Block 对象处理一次验证 head 身份、full/header/null、请求绑定及 body 承诺。
+`spec_inventory.go` 的新鲜工厂直接声明 `ReadPlan`。`runtime` 装配时一次验证名称唯一、声明组合、引擎与工作量；重复名称明确拒绝。独立 `PlanFor` 只实例化按名命中的工厂，不缓存计划。`ReadPlan.ValidateExecution` 拥有组合与执行合同校验，直接构造的外来计划在执行入口仍需独立验证，不能因注册校验而跳过。可变声明切片与参数准备描述符不跨客户端或工具调用共享。`runtime` 只查一次登记表，用同一份计划决定方法准入、资源限制和实际执行。`MethodRule` 从引擎与计划投影实际规则。所有引擎返回 `Outcome`。Block 对象处理一次验证 head 身份、full/header/null、请求绑定及 body 承诺。
 
 ### 统一读取执行管线
 

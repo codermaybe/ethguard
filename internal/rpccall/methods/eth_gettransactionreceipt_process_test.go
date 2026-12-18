@@ -20,8 +20,8 @@ import (
 // wraps, or the result/evidence pairing fails here.
 
 func TestReceiptProcessingEntryIsRegistered(t *testing.T) {
-	spec, ok := SpecFor(MethodGetTransactionReceipt)
-	if !ok {
+	spec, lookupErr := PlanFor(MethodGetTransactionReceipt)
+	if lookupErr != nil {
 		t.Fatal("receipt spec missing")
 	}
 	if spec.Engine == nil {
@@ -30,12 +30,13 @@ func TestReceiptProcessingEntryIsRegistered(t *testing.T) {
 	if spec.Engine.MethodRule().KeySource != adjudication.RuleKeyCanonicalBytes || spec.Engine.MethodRule().Result != adjudication.RuleResultCanonical {
 		t.Fatalf("processing assembly prerequisites changed: %+v", spec)
 	}
-	plan, err := CompilePlan(spec)
+	plan := spec
+	err := plan.ValidateExecution()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if plan.Engine == nil {
-		t.Fatalf("compiled plan lost its engine: %+v", plan)
+		t.Fatalf("registered plan lost its engine: %+v", plan)
 	}
 }
 

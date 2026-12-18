@@ -354,7 +354,7 @@ func admissionCases(t *testing.T) []admissionCase {
 func TestAdmissionProtectedDomainClustering(t *testing.T) {
 	for _, item := range admissionCases(t) {
 		t.Run(item.method, func(t *testing.T) {
-			plan := compiledPlan(t, item.method)
+			plan := registeredPlan(t, item.method)
 			resolve := func(a, b string) (rpc.Decision, error) {
 				obs := []rpc.Observation{
 					observation(rpc.SourceRef{Name: "a", ID: "a"}, a, ""),
@@ -514,7 +514,7 @@ func TestAdmissionMethodEdges(t *testing.T) {
 func TestAdmissionIndexRow(t *testing.T) {
 	for _, item := range admissionCases(t) {
 		t.Run(item.method, func(t *testing.T) {
-			rule := compiledPlan(t, item.method).MethodRule()
+			rule := registeredPlan(t, item.method).MethodRule()
 			if rule.KeySource != item.keySource {
 				t.Fatalf("key source = %q, want %q", rule.KeySource, item.keySource)
 			}

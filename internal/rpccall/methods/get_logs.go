@@ -20,12 +20,12 @@ import (
 // read, and the read plan the logs subscription Pull reuses.
 const MethodGetLogs = "eth_getLogs"
 
-// getLogsSpec is the method's compiled contract: canonical log-list
+// getLogsSpec is the method's execution contract: canonical log-list
 // comparison over the strict resolver, a range reference over the filter's
 // height fields, pending refused locally, and the list admission binding.
 // No whole-key compatibility correction applies to this method.
-func getLogsSpec() MethodSpec {
-	spec := MethodSpec{
+func getLogsSpec() adjudication.ReadPlan {
+	spec := adjudication.ReadPlan{
 		Method:       MethodGetLogs,
 		Workload:     adjudication.WorkloadHeavy,
 		RequestFacts: logsRequestFacts, Engine: adjudication.NewCanonicalEngine(processLogs, adjudication.RuleCompareMethodSpecific), Normalize: normalizeLogs,

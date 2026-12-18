@@ -241,8 +241,8 @@ func TestStrictClassifiesFleetWithoutValidResponses(t *testing.T) {
 }
 
 func TestForwardWithoutResponseIsNoValidResponse(t *testing.T) {
-	p := ForwardEngine()
-	if _, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{{Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("down")}}}}); !errors.Is(err, rpc.ErrNoValidResponse) {
+	p := strictJSONEngine()
+	if _, err := ResolveObservations(context.Background(), p, &Corroboration{Mode: rpc.CorroborationForwarded}, false, rpc.Request{}, []rpc.Observation{{Attempted: true, Source: src(), Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("down")}}}}); !errors.Is(err, rpc.ErrNoValidResponse) {
 		t.Fatalf("expected no-valid-response class, got %v", err)
 	}
 }

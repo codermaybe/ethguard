@@ -14,7 +14,7 @@ import (
 // establishment, pending stays a node-local observation (Selected at best,
 // first source), and the mined path is the fleet median.
 func TestEstimateGasObjectForms(t *testing.T) {
-	plan := compiledPlan(t, MethodEstimateGas)
+	plan := registeredPlan(t, MethodEstimateGas)
 	call := map[string]any{"to": "0xabc", "data": "0x18160ddd"}
 
 	t.Run("success rewrites moving-tag object and stays selected", func(t *testing.T) {
@@ -135,7 +135,7 @@ func TestEstimateGasObjectForms(t *testing.T) {
 // object form rewrites and corroborates, conflicts fail closed, malformed
 // objects fail locally, and pending stays a node-local observation.
 func TestCreateAccessListObjectForms(t *testing.T) {
-	plan := compiledPlan(t, MethodCreateAccessList)
+	plan := registeredPlan(t, MethodCreateAccessList)
 	call := map[string]any{"to": "0xabc", "data": "0x18160ddd"}
 	body := json.RawMessage(`{"accessList":[{"address":"0x0000000000000000000000000000000000000ABC","storageKeys":["0x0000000000000000000000000000000000000000000000000000000000000001"]}],"gasUsed":"0x5208"}`)
 	other := json.RawMessage(`{"accessList":[{"address":"0x0000000000000000000000000000000000000ABC","storageKeys":["0x0000000000000000000000000000000000000000000000000000000000000002"]}],"gasUsed":"0x5208"}`)

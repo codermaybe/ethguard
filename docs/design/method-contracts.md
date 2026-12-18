@@ -4,7 +4,7 @@
 
 ## 1. 权威来源与职责
 
-方法声明位于 `internal/rpccall/methods` 各自文件；`Specs()`／Catalog 只收集，`CompilePlan` 产生唯一生产 ReadPlan。[method-rules.md](method-rules.md)是自动生成的装配索引，不手改。模块与执行流程由 [拓扑](codebase-topology.md)拥有；字段来源与生成由 [生成合同](wire-codegen.md)拥有；Value 和材料交付由 [返回值合同](return-value-design.md)拥有。
+方法声明位于 `internal/rpccall/methods` 各自文件；`spec_inventory.go` 的工厂直接产生新鲜 `ReadPlan`，Specs／Catalog 从同一清单投影；Runtime 装配时验证名称唯一、声明组合、引擎与工作量。PlanFor 只实例化按名命中的工厂，不建立第二张计划表。独立 ExecutePlan 仍在发网前验证外来计划、方法匹配、动态限额与能力。[method-rules.md](method-rules.md)是自动生成的装配索引，不手改。模块与执行流程由 [拓扑](codebase-topology.md)拥有；字段来源与生成由 [生成合同](wire-codegen.md)拥有；Value 和材料交付由 [返回值合同](return-value-design.md)拥有。
 
 每个方法说明它返回什么事实、参考什么状态、比较和保护什么、失败如何表达，以及成本和未证明范围。schema requiredness、方法绑定、算法承诺和多源信任是不同职责；不能用其中一项通过推导其他项完成。
 
@@ -92,7 +92,7 @@ NotFound、Conflict、InsufficientSupport 和 GuaranteeNotMet 均允许继续观
 - pending-local 与显式 Forwarded `eth_call` 的 raw Value 可保留 provider revert 信封；Corroborated mined 路线只交付受保护 data。typed 边界按同一错误语义投影为 `RevertError`，保留所属 Decision 的状态；差异不能被写成所有 raw 路线完全相同。
 - 单源响应的 malformed／请求绑定失败／无法规范编码不贡献支持，保留故障及分母；标准方法能力错误、合法异见和调用者取消不能一律归为 provider 不规范。
 - 聚合读取在没有可用回答且已记录 malformed 准入故障时，统一返回 `ErrMalformedResponse`，不因 Strict／Median／Local／pending 或 checked／canonical 执行路径改变。只有协议错误、通信失败等不可用来源而没有 malformed 故障时，交由 resolver 返回 `ErrNoValidResponse`；调用取消、collection 失败、内部错误及本地资源拒绝仍遵循各自的终止优先级。逐源原始事实、故障和固定分母始终保留。后置 typed 范围错误按其独立合同处理，不改写已经形成的选择事实。
-- 公开 Call 本地拒绝未知方法；低层 Registry forwarding 不扩张公开 allow-list。主聚合失败由读取裁决清空公开 Decision.Value；后置 GuaranteeNotMet 保留已经形成的 Status／Value，typed／派生绑定失败同样保留已经形成的聚合事实，业务返回值和最终错误仍表达失败。corroborated null／revert 的业务映射按返回值合同区分。
+- 公开 Call 本地拒绝未知、写入与显式不支持的方法；已注册方法在单上游模式仍按自身引擎处理并交付 Forwarded，不扩张公开 allow-list。主聚合失败由读取裁决清空公开 Decision.Value；后置 GuaranteeNotMet 保留已经形成的 Status／Value，typed／派生绑定失败同样保留已经形成的聚合事实，业务返回值和最终错误仍表达失败。corroborated null／revert 的业务映射按返回值合同区分。
 
 ## 5. 独立交易的具体形态与对象合同
 

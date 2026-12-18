@@ -16,14 +16,14 @@ import (
 // execution observation behind CallContract.
 const MethodCall = "eth_call"
 
-// callSpec is the method's compiled contract: the call-revert controlled
+// callSpec is the method's execution contract: the call-revert controlled
 // escape (error bodies in, canonical success encoding out) with a moving
-// reference riding the block parameter. The resolver owns the value domain
-// fixed in compile.go; the spec carries no encoder of its own. No whole-key
+// reference riding the block parameter. The engine owns the value domain;
+// the plan carries no encoder of its own. No whole-key
 // compatibility correction applies to this method beyond the outcome
 // classification this file owns.
-func callSpec() MethodSpec {
-	return MethodSpec{
+func callSpec() adjudication.ReadPlan {
+	return adjudication.ReadPlan{
 		Method:   MethodCall,
 		Workload: adjudication.WorkloadDynamic, Engine: adjudication.NewCheckedCallEngine(processCallOutcome), Normalize: normalizeCallComparisonKey,
 

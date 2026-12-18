@@ -12,8 +12,8 @@ import (
 
 const MethodGetTransactionByHash = "eth_getTransactionByHash"
 
-func transactionByHashSpec() MethodSpec {
-	return MethodSpec{
+func transactionByHashSpec() adjudication.ReadPlan {
+	return adjudication.ReadPlan{
 		Method:       MethodGetTransactionByHash,
 		Workload:     adjudication.WorkloadDynamic,
 		RequestFacts: transactionByHashRequestFacts, Engine: adjudication.NewCanonicalEngine(processTransactionByHash, adjudication.RuleCompareMethodSpecific), Normalize: normalizeTransactionByHash,

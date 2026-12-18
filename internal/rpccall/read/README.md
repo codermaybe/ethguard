@@ -1,6 +1,6 @@
 # Read orchestration
 
-This module owns one invocation between the source pool and its compiled `adjudication.ReadPlan`. It freezes membership and caller parameters, validates the owned request, establishes any required reference, rewrites the declared parameter slots, gathers and admits source results, then finalizes and projects one decision.
+This module owns one invocation between the source pool and its explicit `adjudication.ReadPlan`. It freezes membership and caller parameters, validates the owned request, establishes any required reference, rewrites the declared parameter slots, gathers and admits source results, then finalizes and projects one decision.
 
 One `[]memberSlot` in frozen member order owns the source state. A single processing slot validates the complete JSON once, then shares its immutable checked view with method processing, same-source binding and complete unknown-member extraction. Only after those consumers finish may canonical, scalar, local and eth_call routes release the original body in favor of saved processing results. Communication facts and method judgments survive this replacement; per-source provenance stays independent. Protocol errors retain the error capabilities and data required by their contract and are a separate retention cost.
 

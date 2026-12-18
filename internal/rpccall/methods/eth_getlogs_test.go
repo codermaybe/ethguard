@@ -17,7 +17,7 @@ import (
 )
 
 func TestLogsPolicyRejectsMixedBlockSelectors(t *testing.T) {
-	plan := compiledPlan(t, MethodGetLogs)
+	plan := registeredPlan(t, MethodGetLogs)
 	_, _, err := preparePlanRequest(t, plan, rpc.Request{Method: MethodGetLogs, Params: []any{
 		map[string]any{"blockHash": "0xabc", "fromBlock": "0x1"},
 	}})
@@ -27,7 +27,7 @@ func TestLogsPolicyRejectsMixedBlockSelectors(t *testing.T) {
 }
 
 func TestLogsPolicyRejectsPendingBounds(t *testing.T) {
-	plan := compiledPlan(t, MethodGetLogs)
+	plan := registeredPlan(t, MethodGetLogs)
 	for _, key := range []string{"fromBlock", "toBlock"} {
 		_, _, err := preparePlanRequest(t, plan, rpc.Request{Method: MethodGetLogs, Params: []any{
 			map[string]any{key: "pending"},
@@ -41,7 +41,7 @@ func TestLogsPolicyRejectsPendingBounds(t *testing.T) {
 func TestLogsRejectPendingRangeLocally(t *testing.T) {
 	// The rejection is the plan's local Prepare phase: no establishment
 	// exists on the plan path, so a pending range cannot reach one.
-	plan := compiledPlan(t, MethodGetLogs)
+	plan := registeredPlan(t, MethodGetLogs)
 	filters := []map[string]any{
 		{"fromBlock": "pending"},
 		{"toBlock": "pending"},
@@ -73,7 +73,7 @@ func TestLogsRejectPendingRangeLocally(t *testing.T) {
 }
 
 func TestLogsRejectAbnormalPendingBoundsLocally(t *testing.T) {
-	plan := compiledPlan(t, MethodGetLogs)
+	plan := registeredPlan(t, MethodGetLogs)
 	filters := []map[string]any{
 		{"fromBlock": 1},
 		{"toBlock": nil},
@@ -96,7 +96,7 @@ func TestLogsRejectAbnormalPendingBoundsLocally(t *testing.T) {
 }
 
 func TestLogsRejectReversedNumericRangeLocally(t *testing.T) {
-	plan := compiledPlan(t, MethodGetLogs)
+	plan := registeredPlan(t, MethodGetLogs)
 	for _, filter := range []map[string]any{
 		{"fromBlock": "0x10", "toBlock": "0xf"},
 		{"fromBlock": "0X10", "toBlock": "0x0f"},
@@ -127,7 +127,7 @@ func TestLogsPendingDoesNotConsultAnchor(t *testing.T) {
 	// The rejection is the plan's local Prepare phase: the pending shape
 	// fails with a request-class error before any establishment could run,
 	// never with a reference or conflict classification.
-	plan := compiledPlan(t, MethodGetLogs)
+	plan := registeredPlan(t, MethodGetLogs)
 	_, _, err := preparePlanRequest(t, plan, rpc.Request{Method: MethodGetLogs, Params: []any{
 		map[string]any{"fromBlock": "latest", "toBlock": "Pending"},
 	}})
@@ -142,7 +142,7 @@ func TestLogsPendingDoesNotConsultAnchor(t *testing.T) {
 func TestLogsHistoricalRangePreparesWithoutPendingRejection(t *testing.T) {
 	// An explicit historical range resolves the ending block identity while
 	// preserving both requested heights.
-	plan := compiledPlan(t, MethodGetLogs)
+	plan := registeredPlan(t, MethodGetLogs)
 	req := rpc.Request{Method: MethodGetLogs, Params: []any{
 		map[string]any{"fromBlock": "0x1", "toBlock": "0x10", "address": "0x0000000000000000000000000000000000000001"},
 	}}
@@ -180,7 +180,7 @@ func TestNormalizeLogsRejectsMalformedEntries(t *testing.T) {
 }
 
 func TestLogsAdmissionRejectsIncompleteLog(t *testing.T) {
-	plan := compiledPlan(t, MethodGetLogs)
+	plan := registeredPlan(t, MethodGetLogs)
 	_, err := processPlanRawForTest(context.Background(), plan, rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{}}}, json.RawMessage(`[{"address":"0x0000000000000000000000000000000000000001"}]`), nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
 		t.Fatalf("expected malformed response, got %v", err)
@@ -188,7 +188,7 @@ func TestLogsAdmissionRejectsIncompleteLog(t *testing.T) {
 }
 
 func TestLogsAdmissionBindsBlockHash(t *testing.T) {
-	plan := compiledPlan(t, MethodGetLogs)
+	plan := registeredPlan(t, MethodGetLogs)
 	row := `{"address":"0x0000000000000000000000000000000000000001","topics":[],"data":"0x","blockNumber":"0x1","transactionHash":"0x0000000000000000000000000000000000000000000000000000000000000001","transactionIndex":"0x0","blockHash":"0x0000000000000000000000000000000000000000000000000000000000000002","logIndex":"0x0","removed":false}`
 	_, err := processPlanRawForTest(context.Background(), plan, rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{"blockHash": "0x0000000000000000000000000000000000000000000000000000000000000003"}}}, json.RawMessage("["+row+"]"), nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
@@ -197,7 +197,7 @@ func TestLogsAdmissionBindsBlockHash(t *testing.T) {
 }
 
 func TestLogsAdmissionBindsRequestedRange(t *testing.T) {
-	plan := compiledPlan(t, MethodGetLogs)
+	plan := registeredPlan(t, MethodGetLogs)
 	row := `{"address":"0x0000000000000000000000000000000000000001","topics":[],"data":"0x","blockNumber":"0x5","transactionHash":"0x0000000000000000000000000000000000000000000000000000000000000001","transactionIndex":"0x0","blockHash":"0x0000000000000000000000000000000000000000000000000000000000000002","logIndex":"0x0","removed":false}`
 	_, err := processPlanRawForTest(context.Background(), plan, rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{"fromBlock": "0x1", "toBlock": "0x4"}}}, json.RawMessage("["+row+"]"), nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {

@@ -236,7 +236,7 @@ go run ./internal/rpcschema/gen -source-dir /tmp/candidate/spec -manifest intern
 
 运行时方法先检查原始 JSON 与具体官方形态，再执行对象、请求和协议规则。比较键、typed uint64 范围、storage 固定字节宽度及内容承诺保留各自责任。`rpcschema/codec` 不反向调用 ethapi；生成模型和实际消费者共享严格原语，来源响应不再通过宽松转换取得官方身份。
 
-实际消费由 [`standard_consumption_test.go`](../../internal/rpccall/methods/standard_consumption_test.go) 枚举实际注册读方法并执行 CompilePlan 正反例，再用独立有效 schema 检查成功输出；typed 范围与对象内容关系由各入口合同测试补证。每个 source 的错误大小写 key、非规范数量或 decimal、非法 null、缺失必需 timestamp 均按严格合同拒绝或归入未知成员，不修复后参与官方裁决。
+实际消费由 [`standard_consumption_test.go`](../../internal/rpccall/methods/standard_consumption_test.go) 枚举实际注册读方法并执行方法引擎的正反例，再用独立有效 schema 检查成功输出；typed 范围与对象内容关系由各入口合同测试补证。每个 source 的错误大小写 key、非规范数量或 decimal、非法 null、缺失必需 timestamp 均按严格合同拒绝或归入未知成员，不修复后参与官方裁决。
 
 AccessList、FeeHistory 和 Logs 使用完整生成结果根；Log 的 `Validate` 与 `EncodeOne` 共享官方字段检查，optional blockTimestamp 的非法值在方法绑定前即被拒绝。交易、区块、收据及 nullable/数组外层按实际入口核对；reference/header 范围不等同完整 Block。`Syncing` 的 schema 布尔分支没有 const false，因此对象 owner 继续明确拒绝 true，不能从通用生成类型反推更宽的方法保证。
 

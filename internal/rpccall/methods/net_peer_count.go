@@ -8,12 +8,12 @@ import (
 // The result is node-local and makes no cross-source agreement claim.
 const MethodPeerCount = "net_peerCount"
 
-// peerCountSpec is the method's compiled contract: strict official quantity sampling
+// peerCountSpec is the method's execution contract: strict official quantity sampling
 // over the local resolver; the value is node-local, so sources are sampled
 // without clustering. No whole-key compatibility correction applies to this
 // method.
-func peerCountSpec() MethodSpec {
-	return MethodSpec{
+func peerCountSpec() adjudication.ReadPlan {
+	return adjudication.ReadPlan{
 		Method:   MethodPeerCount,
 		Workload: adjudication.WorkloadSmall, Engine: adjudication.NewCheckedLocalEngine(standardQuantityProcessing(MethodPeerCount), adjudication.
 				RuleCompareQuantity), Normalize: standardQuantityResult(MethodPeerCount),

@@ -25,7 +25,8 @@ func callSafetyResult(id, payload string) rpc.Observation {
 
 func resolveCallSafety(t *testing.T, route string, obs []rpc.Observation) (adjudication.Outcome, error) {
 	t.Helper()
-	plan, err := CompilePlan(callSpec())
+	plan := callSpec()
+	err := plan.ValidateExecution()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +175,8 @@ func TestCallRevertCandidateSafetyLimits(t *testing.T) {
 				}
 
 				legal := rpcErrorObs("a", 3, "execution reverted", tc.legal)
-				plan, compileErr := CompilePlan(callSpec())
+				plan := callSpec()
+				compileErr := plan.ValidateExecution()
 				if compileErr != nil {
 					t.Fatal(compileErr)
 				}

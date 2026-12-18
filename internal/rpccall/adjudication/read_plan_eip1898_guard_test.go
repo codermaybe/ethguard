@@ -12,9 +12,9 @@ import (
 // EIP1898 declaration with no positions (the field docs describe the zero
 // spec as "never needs a reference", which invites exactly this assembly),
 // and both requirement derivation and the prepare rewrite must degrade to
-// not-needed instead of indexing into the empty position list. CompilePlan
-// rejects the combination for compiled plans; these seams own the runtime
-// half of the guard.
+// not-needed instead of indexing into the empty position list. ValidateExecution
+// rejects this declaration before execution; these pure helpers remain safe
+// when invoked independently.
 func TestEIP1898DeclarationWithoutPositionsNeverPanics(t *testing.T) {
 	plan := ReadPlan{Reference: ReferenceSpec{EIP1898: true}}
 	req := rpc.Request{Method: "eth_custom", Params: []any{"a", map[string]any{"blockNumber": "latest"}}}

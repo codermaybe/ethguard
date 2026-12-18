@@ -124,7 +124,7 @@ func TestEmptyBlockUnclesAreLegalAndForeignBlockIsRejected(t *testing.T) {
 	if err := json.Unmarshal(empty, &head); err != nil {
 		t.Fatal(err)
 	}
-	plan := compiledPlan(t, MethodGetBlockByHash)
+	plan := registeredPlan(t, MethodGetBlockByHash)
 	if _, err := processPlanRawForTest(context.Background(), plan, rpc.Request{Method: MethodGetBlockByHash, Params: []any{head.Hash, true}}, empty, nil); err != nil {
 		t.Fatalf("empty uncle list and empty transaction list must be legal: %v", err)
 	}

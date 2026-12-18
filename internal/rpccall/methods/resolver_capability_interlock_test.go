@@ -6,7 +6,7 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 )
 
-// Assembly consumes the method's resolver selection once. The compiled plan's
+// Assembly consumes the method's resolver selection once. The registered plan's
 // collection, resolution, and agreement gate all use its executable capability.
 func TestDeclaredResolverClassesMapToTheirValues(t *testing.T) {
 	kinds := map[string]bool{
@@ -16,9 +16,10 @@ func TestDeclaredResolverClassesMapToTheirValues(t *testing.T) {
 		adjudication.RuleResolverLocal:      false,
 	}
 	for _, spec := range Specs() {
-		plan, err := CompilePlan(spec)
+		plan := spec
+		err := plan.ValidateExecution()
 		if err != nil {
-			t.Fatalf("%s: compile plan: %v", spec.Method, err)
+			t.Fatalf("%s: validate plan: %v", spec.Method, err)
 		}
 		want, declared := kinds[spec.Engine.MethodRule().Resolver]
 		if !declared {
@@ -40,7 +41,6 @@ func TestReadPlanUsesExecutableCorroborationCapability(t *testing.T) {
 		{"call-revert", adjudication.ReadPlan{Engine: adjudication.NewCheckedCallEngine(nil)}, true},
 		{"median", adjudication.ReadPlan{Engine: adjudication.NewCheckedMedianEngine(nil)}, false},
 		{"local", adjudication.ReadPlan{Engine: adjudication.NewCheckedLocalEngine(nil, "")}, false},
-		{"forwarded", adjudication.ReadPlan{Engine: adjudication.ForwardEngine()}, false},
 		{"canonical", adjudication.ReadPlan{Engine: adjudication.NewCanonicalEngine(nil, adjudication.RuleCompareMethodSpecific)}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

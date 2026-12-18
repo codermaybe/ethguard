@@ -7,12 +7,12 @@ import "github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 // from eth_getTransactionCount, which returns an account nonce.
 const MethodGetBlockTransactionCountByHash = "eth_getBlockTransactionCountByHash"
 
-// blockTransactionCountByHashSpec is the method's compiled contract:
+// blockTransactionCountByHashSpec is the method's execution contract:
 // quantity comparison over the strict resolver. No whole-key compatibility
 // correction applies to this method.
-func blockTransactionCountByHashSpec() MethodSpec {
+func blockTransactionCountByHashSpec() adjudication.ReadPlan {
 	const allowNull = true
-	return MethodSpec{
+	return adjudication.ReadPlan{
 		Method:    MethodGetBlockTransactionCountByHash,
 		Workload:  adjudication.WorkloadSmall,
 		Engine:    adjudication.NewCheckedStrictEngine(standardNullableQuantityProcessing(MethodGetBlockTransactionCountByHash, allowNull), adjudication.RuleCompareQuantity),

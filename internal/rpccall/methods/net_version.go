@@ -8,11 +8,11 @@ import (
 // decimal network identity behind NetworkID.
 const MethodNetVersion = "net_version"
 
-// netVersionSpec is the method's compiled contract: decimal identity over
+// netVersionSpec is the method's execution contract: decimal identity over
 // the strict resolver. No whole-key compatibility correction applies to this
 // method.
-func netVersionSpec() MethodSpec {
-	return MethodSpec{
+func netVersionSpec() adjudication.ReadPlan {
+	return adjudication.ReadPlan{
 		Method:   MethodNetVersion,
 		Workload: adjudication.WorkloadSmall, Engine: adjudication.NewCheckedStrictEngine(processNetworkVersion, adjudication.RuleCompareQuantity), Normalize: normalizeNetworkVersion,
 	}

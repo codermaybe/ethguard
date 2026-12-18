@@ -25,7 +25,7 @@ func (c *captureRecorder) RecordDecision(e observe.DecisionEvent) {
 
 func TestAggregateEmptyPoolReturnsCollectionError(t *testing.T) {
 	a := New(fixedPool(t), adjudication.Corroboration{Floor: 1})
-	decision, err := a.ExecutePlan(context.Background(), rpc.Request{Method: "eth_chainId"}, adjudication.ReadPlan{Method: "eth_chainId", Workload: adjudication.WorkloadSmall, Engine: adjudication.ForwardEngine()}, false, receiveLimitsForTests())
+	decision, err := a.ExecutePlan(context.Background(), rpc.Request{Method: "eth_chainId"}, receiveQuantityPlan(t), false, receiveLimitsForTests())
 	if err == nil {
 		t.Fatal("expected empty pool to fail")
 	}
@@ -37,7 +37,7 @@ func TestAggregateEmptyPoolReturnsCollectionError(t *testing.T) {
 func TestAggregateAttachesSourceFaultsToDecision(t *testing.T) {
 	p := fixedPool(t, pool.Member{Name: "dead", URL: "http://127.0.0.1:1"})
 	a := New(p, adjudication.Corroboration{Floor: 1})
-	decision, err := a.ExecutePlan(context.Background(), rpc.Request{Method: "eth_unknown"}, adjudication.ReadPlan{Method: "eth_unknown", Workload: adjudication.WorkloadSmall, Engine: adjudication.ForwardEngine()}, false, receiveLimitsForTests())
+	decision, err := a.ExecutePlan(context.Background(), rpc.Request{Method: "eth_chainId"}, receiveQuantityPlan(t), false, receiveLimitsForTests())
 	if err == nil {
 		t.Fatal("expected unreachable source to fail the call")
 	}
@@ -57,7 +57,7 @@ func TestAggregateDoesNotBlameSourcesWhoseCallsNeverStarted(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	decision, err := New(p, adjudication.Corroboration{Floor: 1}).ExecutePlan(ctx, rpc.Request{Method: "eth_unknown"}, adjudication.ReadPlan{Method: "eth_unknown", Workload: adjudication.WorkloadSmall, Engine: adjudication.ForwardEngine()}, false, receiveLimitsForTests())
+	decision, err := New(p, adjudication.Corroboration{Floor: 1}).ExecutePlan(ctx, rpc.Request{Method: "eth_chainId"}, receiveQuantityPlan(t), false, receiveLimitsForTests())
 	if err == nil {
 		t.Fatal("expected canceled collection to fail")
 	}
@@ -73,14 +73,14 @@ func TestAggregateEmitsDecisionEvent(t *testing.T) {
 	p := fixedPool(t, pool.Member{Name: "dead", URL: "http://127.0.0.1:1"})
 	rec := &captureRecorder{}
 	a := New(p, adjudication.Corroboration{Floor: 1}, WithRecorder(rec))
-	if _, err := a.ExecutePlan(context.Background(), rpc.Request{Method: "eth_unknown"}, adjudication.ReadPlan{Method: "eth_unknown", Workload: adjudication.WorkloadSmall, Engine: adjudication.ForwardEngine()}, false, receiveLimitsForTests()); err == nil {
+	if _, err := a.ExecutePlan(context.Background(), rpc.Request{Method: "eth_chainId"}, receiveQuantityPlan(t), false, receiveLimitsForTests()); err == nil {
 		t.Fatal("expected call to fail")
 	}
 	if len(rec.events) != 1 {
 		t.Fatalf("expected exactly one event per aggregate, got %d", len(rec.events))
 	}
 	event := rec.events[0]
-	if event.Method != "eth_unknown" || event.Status != "failed" || event.Conflict {
+	if event.Method != "eth_chainId" || event.Status != "failed" || event.Conflict {
 		t.Fatalf("unexpected event: %+v", event)
 	}
 	if event.Duration > time.Second {
@@ -96,7 +96,7 @@ func TestAggregateDefaultsToNopRecorder(t *testing.T) {
 	}()
 	p := fixedPool(t)
 	a := New(p, adjudication.Corroboration{Floor: 1})
-	_, _ = a.ExecutePlan(context.Background(), rpc.Request{Method: "eth_chainId"}, adjudication.ReadPlan{Method: "eth_chainId", Workload: adjudication.WorkloadSmall, Engine: adjudication.ForwardEngine()}, false, receiveLimitsForTests())
+	_, _ = a.ExecutePlan(context.Background(), rpc.Request{Method: "eth_chainId"}, receiveQuantityPlan(t), false, receiveLimitsForTests())
 }
 
 // fakeRPCError is a project-owned structured JSON-RPC error fixture: the
@@ -188,7 +188,7 @@ func TestNopRecorderSkipsEventAssembly(t *testing.T) {
 	// observable as no panic and no recorder allocation — Nop discards, so
 	// the assertion is that assembly is skipped entirely.
 	p := fixedPool(t, pool.Member{Name: "dead", URL: "http://127.0.0.1:1"})
-	if _, err := New(p, adjudication.Corroboration{Floor: 1}).ExecutePlan(context.Background(), rpc.Request{Method: "m"}, adjudication.ReadPlan{Method: "m", Workload: adjudication.WorkloadSmall, Engine: adjudication.ForwardEngine()}, false, receiveLimitsForTests()); err == nil {
+	if _, err := New(p, adjudication.Corroboration{Floor: 1}).ExecutePlan(context.Background(), rpc.Request{Method: "eth_chainId"}, receiveQuantityPlan(t), false, receiveLimitsForTests()); err == nil {
 		t.Fatal("expected the call to fail")
 	}
 }

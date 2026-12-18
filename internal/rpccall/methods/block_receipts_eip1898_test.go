@@ -16,7 +16,7 @@ const testReceiptsAnchorHash = "0x1111111111111111111111111111111111111111111111
 // like the string form. Without the EIP1898 declaration the object form
 // silently skips anchoring and fails after fan-out at the admission layer.
 func TestBlockReceiptsMovingTagObjectAnchorsLikeTheMatrix(t *testing.T) {
-	plan := compiledPlan(t, MethodGetBlockReceipts)
+	plan := registeredPlan(t, MethodGetBlockReceipts)
 	req := rpc.Request{Method: MethodGetBlockReceipts, Params: []any{map[string]any{"blockNumber": "latest"}}}
 	prepared, err := validatePlanRequest(plan, context.Background(), req)
 	if err != nil {
@@ -49,7 +49,7 @@ func TestBlockReceiptsMovingTagObjectAnchorsLikeTheMatrix(t *testing.T) {
 // ErrInvalidRequest before any establishment or provider contact — never
 // silently dropped and never resolved after fan-out.
 func TestBlockReceiptsRequireCanonicalWithMovingTagRejectedLocally(t *testing.T) {
-	plan := compiledPlan(t, MethodGetBlockReceipts)
+	plan := registeredPlan(t, MethodGetBlockReceipts)
 	for _, obj := range []map[string]any{
 		{"blockNumber": "latest", "requireCanonical": true},
 		{"blockNumber": "safe", "requireCanonical": true},
@@ -71,7 +71,7 @@ func TestBlockReceiptsRequireCanonicalWithMovingTagRejectedLocally(t *testing.T)
 // TestBlockReceiptsExplicitObjectResolvesIdentityWithRequireCanonical pins the
 // explicit heights resolve to hashes; explicit hashes and requireCanonical survive.
 func TestBlockReceiptsExplicitObjectResolvesIdentityWithRequireCanonical(t *testing.T) {
-	plan := compiledPlan(t, MethodGetBlockReceipts)
+	plan := registeredPlan(t, MethodGetBlockReceipts)
 	for _, obj := range []map[string]any{
 		{"blockNumber": "0x10"},
 		{"blockNumber": "0x10", "requireCanonical": true},

@@ -35,27 +35,18 @@ const (
 // See docs/design/codebase-topology.md.
 type ReferenceSpec = adjudication.ReferenceSpec
 
-// MethodSpec names a read plan at its declaration site. CompilePlan validates
-// it before registration without duplicating its fields or execution hooks.
-type MethodSpec = adjudication.ReadPlan
-
-// SpecFor returns the registered spec for one method name. It is the lookup
-// behind PlanFor and the coverage gates.
-func SpecFor(method string) (MethodSpec, bool) {
-	for _, spec := range Specs() {
-		if spec.Method == method {
-			return spec, true
+// PlanFor returns a fresh registered plan by name for tools and offline replay.
+// Catalog and readMethods share the inventory's stable order; only the matched
+// factory runs. No execution plan is cached or shared with another consumer.
+func PlanFor(method string) (adjudication.ReadPlan, error) {
+	for i, descriptor := range methodCatalog[:len(readMethods)] {
+		if descriptor.Name == method {
+			plan := readMethods[i].spec()
+			if err := plan.ValidateExecution(); err != nil {
+				return adjudication.ReadPlan{}, err
+			}
+			return plan, nil
 		}
 	}
-	return MethodSpec{}, false
-}
-
-// PlanFor compiles the registered spec for one method. Tools and offline
-// verifiers use it to run exactly the resolver the registry installs.
-func PlanFor(method string) (adjudication.ReadPlan, error) {
-	spec, ok := SpecFor(method)
-	if !ok {
-		return adjudication.ReadPlan{}, fmt.Errorf("methods: %s is not a registered read method", method)
-	}
-	return CompilePlan(spec)
+	return adjudication.ReadPlan{}, fmt.Errorf("methods: %s is not a registered read method", method)
 }

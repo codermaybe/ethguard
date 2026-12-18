@@ -117,7 +117,8 @@ func TestSimulatePreparationFreezesUserInputBeforeReference(t *testing.T) {
 
 func TestValidationCannotChangeTheAllowedMethod(t *testing.T) {
 	nodes, p := probeNodes(t, "0x1", 2)
-	plan, err := methods.CompilePlan(probeSpec())
+	plan := probeSpec()
+	err := plan.ValidateExecution()
 	if err != nil {
 		t.Fatal(err)
 	}

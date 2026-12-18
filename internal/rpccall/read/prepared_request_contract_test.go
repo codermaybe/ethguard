@@ -36,7 +36,8 @@ import (
 func TestPreparedPendingRouteStaysFrozenAfterPrepare(t *testing.T) {
 	nodes, p := probeNodes(t, "0x64", 3)
 	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: "0xabc", Height: 16, Status: rpc.Corroborated}}
-	plan, err := methods.CompilePlan(probeSpec())
+	plan := probeSpec()
+	err := plan.ValidateExecution()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +79,8 @@ func TestPreparedPendingRouteStaysFrozenAfterPrepare(t *testing.T) {
 func TestExecutePlanRejectsMismatchedMethodBeforeRequests(t *testing.T) {
 	nodes, p := probeNodes(t, "0x64", 2)
 	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: "0xabc", Height: 16, Status: rpc.Corroborated}}
-	plan, err := methods.CompilePlan(probeSpec())
+	plan := probeSpec()
+	err := plan.ValidateExecution()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,12 +117,12 @@ func TestWireParamsKeepNilAndEmptyDistinct(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			node := rpctest.NewNode(1)
 			t.Cleanup(node.Close)
-			node.Return("eth_unregistered", "0x64")
+			node.Return(methods.MethodNetVersion, "100")
 			p := fixedPoolWith(t, 1, []pool.PoolOption{pool.WithDialer(nativehttp.NewDialer())},
 				pool.Member{Name: "solo", URL: node.URL()})
-			agg := New(p, mustMajorityRule(t))
-			request := rpc.Request{Method: "eth_unregistered", Params: tc.params}
-			decision, aggErr := agg.ExecutePlan(context.Background(), request, adjudication.ReadPlan{Method: request.Method, Workload: adjudication.WorkloadSmall, Engine: adjudication.ForwardEngine()}, false, receiveLimitsForTests())
+			agg := New(p, adjudication.Corroboration{Mode: rpc.CorroborationForwarded})
+			request := rpc.Request{Method: methods.MethodNetVersion, Params: tc.params}
+			decision, aggErr := agg.ExecutePlan(context.Background(), request, planFor(t, methods.MethodNetVersion), false, receiveLimitsForTests())
 			if aggErr != nil {
 				t.Fatalf("forward read failed: %v", aggErr)
 			}
@@ -129,7 +131,7 @@ func TestWireParamsKeepNilAndEmptyDistinct(t *testing.T) {
 			}
 			var wire []rpctest.Call
 			for _, call := range node.Calls() {
-				if call.Method == "eth_unregistered" {
+				if call.Method == methods.MethodNetVersion {
 					wire = append(wire, call)
 				}
 			}
@@ -206,7 +208,8 @@ func TestAdmissionAndProcessorShareTheFrozenSemantics(t *testing.T) {
 func TestFreezeFailurePrecedesReferenceAndFanOut(t *testing.T) {
 	nodes, p := probeNodes(t, "0x64", 2)
 	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: "0xabc", Height: 16, Status: rpc.Corroborated}}
-	plan, err := methods.CompilePlan(probeSpec())
+	plan := probeSpec()
+	err := plan.ValidateExecution()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,14 +234,15 @@ func TestFreezeFailurePrecedesReferenceAndFanOut(t *testing.T) {
 // fan-out — the decode failure is a request error, not a provider fault.
 func TestUnencodableElementKeepsZeroFanOut(t *testing.T) {
 	nodes, p := probeNodes(t, "0x64", 2)
-	plan, err := methods.CompilePlan(probeSpec())
+	plan := probeSpec()
+	err := plan.ValidateExecution()
 	if err != nil {
 		t.Fatal(err)
 	}
 	plan.Engine = adjudication.NewCanonicalEngine(func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 		return adjudication.NewCanonicalResult(raw.Raw(), nil)
 	}, "probe")
-	agg := New(p, mustMajorityRule(t))
+	agg := New(p, adjudication.Corroboration{Mode: rpc.CorroborationForwarded})
 	decision, aggErr := agg.ExecutePlan(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", json.RawMessage(`{"blockNumber":`)}}, plan, false, receiveLimitsForTests())
 	if !errors.Is(aggErr, rpc.ErrInvalidRequest) || decision.Status != rpc.Unknown {
 		t.Fatalf("unencodable element did not fail the read: %+v %v", decision, aggErr)
@@ -265,15 +269,15 @@ func (e *processSpyEngine) Process(ctx context.Context, req rpc.Request, obs rpc
 // evidence configuration alone — without an installed capture — changes no
 // business fact and leaves nothing to consume.
 func TestMaterialFollowsTheInstalledCapture(t *testing.T) {
-	request := rpc.Request{Method: "eth_unregistered", Params: []any{"0x1"}}
-	plan := adjudication.ReadPlan{Method: request.Method, Workload: adjudication.WorkloadSmall, Engine: adjudication.ForwardEngine()}
+	request := rpc.Request{Method: methods.MethodNetVersion}
+	plan := planFor(t, methods.MethodNetVersion)
 	run := func(ctx context.Context) (*rpc.SourceEvidence, rpc.Decision, error) {
 		node := rpctest.NewNode(1)
 		t.Cleanup(node.Close)
-		node.Return("eth_unregistered", "0x64")
+		node.Return(methods.MethodNetVersion, "100")
 		p := fixedPoolWith(t, 1, []pool.PoolOption{pool.WithDialer(nativehttp.NewDialer())},
 			pool.Member{Name: "solo", URL: node.URL()})
-		agg := New(p, mustMajorityRule(t))
+		agg := New(p, adjudication.Corroboration{Mode: rpc.CorroborationForwarded})
 		decision, err := agg.ExecutePlan(ctx, request, plan, false, receiveLimitsForTests())
 		return nil, decision, err
 	}
@@ -287,7 +291,7 @@ func TestMaterialFollowsTheInstalledCapture(t *testing.T) {
 		t.Fatal("no response was recorded into the installed capture")
 	}
 	for _, response := range snapshot.Raw {
-		if response.Method != "eth_unregistered" {
+		if response.Method != methods.MethodNetVersion {
 			t.Fatalf("recorded method = %q, want the prepared method", response.Method)
 		}
 	}

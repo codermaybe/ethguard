@@ -11,7 +11,7 @@ import (
 // T03-A: the pending tag stays a local observation and is not rewritten into
 // an anchored block read. Typed rejection of -1 lives in the adapter.
 func TestBlockByNumberPendingTagIsNotRewrittenToAnchor(t *testing.T) {
-	plan := compiledPlan(t, MethodGetBlockByNumber)
+	plan := registeredPlan(t, MethodGetBlockByNumber)
 	original := rpc.Request{Method: MethodGetBlockByNumber, Params: []any{"PeNdInG", true}}
 	// The pending tag is observed, never rewritten: no reference need, no
 	// pin, and the request rides the fan-out untouched.

@@ -48,8 +48,8 @@ func (e observedEngine) Process(ctx context.Context, req rpc.Request, obs rpc.Ob
 // same compiler — so the counts are the registered plan's real work.
 func instrumentedPlan(tb testing.TB, method string, counts *workCounters) adjudication.ReadPlan {
 	tb.Helper()
-	spec, ok := methods.SpecFor(method)
-	if !ok {
+	spec, lookupErr := methods.PlanFor(method)
+	if lookupErr != nil {
 		tb.Fatalf("%s is not a registered method", method)
 	}
 
@@ -70,7 +70,8 @@ func instrumentedPlan(tb testing.TB, method string, counts *workCounters) adjudi
 			counts.process.Add(1)
 		},
 	}
-	plan, err := methods.CompilePlan(spec)
+	plan := spec
+	err := plan.ValidateExecution()
 	if err != nil {
 		tb.Fatalf("instrumented %s plan does not compile: %v", method, err)
 	}

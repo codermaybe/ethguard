@@ -43,11 +43,12 @@ func callSafetyAggregate(t *testing.T, handlers [3]rpctest.Handler) (rpc.Decisio
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	spec, ok := methods.SpecFor(methods.MethodCall)
-	if !ok {
+	spec, lookupErr := methods.PlanFor(methods.MethodCall)
+	if lookupErr != nil {
 		t.Fatal("missing registered eth_call")
 	}
-	plan, err := methods.CompilePlan(spec)
+	plan := spec
+	err := plan.ValidateExecution()
 	if err != nil {
 		t.Fatal(err)
 	}

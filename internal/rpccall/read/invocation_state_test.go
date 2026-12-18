@@ -118,7 +118,7 @@ func TestResolutionUsesConstructionRuleAndFixedBasis(t *testing.T) {
 // Closing the pool after the invocation freezes membership is an operation
 // failure. Every frozen member remains visible without an invented attempt.
 func TestPoolCloseAfterFreezePreservesUnattemptedMembers(t *testing.T) {
-	for _, route := range []string{"symmetric", "voting", "forward mode", "forward policy"} {
+	for _, route := range []string{"symmetric", "voting", "forward mode"} {
 		t.Run(route, func(t *testing.T) {
 			p := fixedPool(t,
 				pool.Member{Name: "a", URL: "http://127.0.0.1:9100"},
@@ -132,9 +132,6 @@ func TestPoolCloseAfterFreezePreservesUnattemptedMembers(t *testing.T) {
 					p.Close()
 					return nil
 				},
-			}
-			if route == "forward policy" {
-				plan.Engine = adjudication.ForwardEngine()
 			}
 			recorder := &captureRecorder{}
 			opts := []Option{WithRecorder(recorder)}

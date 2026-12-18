@@ -176,7 +176,7 @@ func (a *Aggregator) observe(state *invocationState, members []*pool.Source) {
 			return raw, err
 		}
 	}
-	forward := state.forwarded() || state.plan.Engine.SingleSource()
+	forward := state.forwarded()
 	if opts.Read != nil || !forward && state.plan.Corroborating() {
 		a.collectVotingProcessed(state, members, opts)
 	} else {

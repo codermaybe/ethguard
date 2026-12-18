@@ -8,13 +8,13 @@ import (
 // estimate read.
 const MethodEstimateGas = "eth_estimateGas"
 
-// estimateGasSpec is the method's compiled contract: quantity sampling over
+// estimateGasSpec is the method's execution contract: quantity sampling over
 // the median resolver with a moving reference riding the block parameter.
 // Provider revert shapes stay provider-local estimates, not execution
 // observations. No whole-key compatibility correction applies to this
 // method.
-func estimateGasSpec() MethodSpec {
-	return MethodSpec{
+func estimateGasSpec() adjudication.ReadPlan {
+	return adjudication.ReadPlan{
 		Method:    MethodEstimateGas,
 		Workload:  adjudication.WorkloadDynamic,
 		Engine:    adjudication.NewCheckedMedianEngine(medianQuantityProcessing(MethodEstimateGas)),

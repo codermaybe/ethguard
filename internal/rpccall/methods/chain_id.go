@@ -12,11 +12,11 @@ import (
 // identity read.
 const MethodChainID = "eth_chainId"
 
-// chainIDSpec is the method's compiled contract: canonical quantity
+// chainIDSpec is the method's execution contract: canonical quantity
 // comparison over the strict resolver, no reference, no pending handling.
 // No whole-key compatibility correction applies to this method.
-func chainIDSpec() MethodSpec {
-	return MethodSpec{
+func chainIDSpec() adjudication.ReadPlan {
+	return adjudication.ReadPlan{
 		Method:    MethodChainID,
 		Workload:  adjudication.WorkloadSmall,
 		Engine:    adjudication.NewCheckedStrictEngine(standardQuantityProcessing(MethodChainID), adjudication.RuleCompareQuantity),

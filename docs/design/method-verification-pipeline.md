@@ -17,7 +17,7 @@
 
 ## 2. 方法登记与规则互锁
 
-`MethodSpec` 与 `ReadPlan` 使用同一声明，`CompilePlan` 在登记前校验。Specs、Catalog 与 RegisteredNames 从同一登记清单投影，不能各自增删方法。method-rules.md 是只读生成投影，moving-tag-matrix.md 是人工行为对照，二者不成为第二套运行时字段表或 DSL。
+方法工厂直接声明 `ReadPlan`，Runtime 在装配时一次校验唯一名称、声明组合、引擎与工作量；直接 ExecutePlan 输入仍保留独立执行校验。PlanFor 按名取得新鲜声明，不缓存或共享可变字段。Specs、Catalog 与 RegisteredNames 从同一登记清单投影，不能各自增删方法。method-rules.md 是只读生成投影，moving-tag-matrix.md 是人工行为对照，二者不成为第二套运行时字段表或 DSL。
 
 - Registered inventory、官方 schema 映射、引用矩阵、字段生命周期与场景声明双向互锁；缺行、重复和失效测试名失败。
 - 当前固定 execution-apis 来源覆盖全部注册读方法，包括 net_peerCount／net_listening、两个区块交易计数方法与按区块 hash／index 查询交易。字段生命周期逐项核对有效 result schema，不保留 noSchema 豁免；标量声明 `$` 根，复杂结果声明完整嵌套路径。

@@ -80,6 +80,9 @@ type ReadPlan struct {
 
 // ValidateExecution rejects missing or invalid contracts before network work.
 func (p ReadPlan) ValidateExecution() error {
+	if err := p.validateComposition(); err != nil {
+		return err
+	}
 	if err := p.validateWorkload(); err != nil {
 		return err
 	}
@@ -150,4 +153,56 @@ func (p ReadPlan) MethodRule() MethodRule {
 		rule.Pending = RulePendingLocalReject
 	}
 	return rule
+}
+
+// validateComposition checks declarations shared by registration and direct execution.
+func (p ReadPlan) validateComposition() error {
+	if p.Method == "" {
+		return invalidReadPlan("rpc: a read plan needs a method name")
+	}
+	switch p.Reference.Kind {
+	case ReferenceShapeNone:
+	case ReferenceShapeHashAt, ReferenceShapeHeightAt:
+		if len(p.Reference.Positions) == 0 {
+			return invalidReadPlan("rpc: %s declares %s without positions", p.Method, p.Reference.Kind)
+		}
+	case ReferenceShapeHeightFieldsAt:
+		if p.Reference.ParamPos < 0 {
+			return invalidReadPlan("rpc: %s declares %s with a negative parameter position", p.Method, p.Reference.Kind)
+		}
+		if len(p.Reference.Fields) == 0 {
+			return invalidReadPlan("rpc: %s declares %s without fields", p.Method, p.Reference.Kind)
+		}
+	default:
+		return invalidReadPlan("rpc: %s declares unknown reference shape %q", p.Method, p.Reference.Kind)
+	}
+	if p.Reference.EIP1898 {
+		if p.Reference.Kind != ReferenceShapeHashAt || len(p.Reference.Positions) != 1 {
+			return invalidReadPlan("rpc: %s declares EIP-1898 without exactly one hash-anchored position", p.Method)
+		}
+	}
+	if p.Reference.DefaultTag != "" {
+		if (p.Reference.Kind != ReferenceShapeHashAt && p.Reference.Kind != ReferenceShapeHeightAt) || len(p.Reference.Positions) != 1 || p.Reference.Positions[0] < 0 {
+			return invalidReadPlan("rpc: %s declares a reference default without one positional reference", p.Method)
+		}
+		switch p.Reference.DefaultTag {
+		case "latest", "safe", "finalized", "earliest", "pending":
+		default:
+			return invalidReadPlan("rpc: %s declares invalid reference default %q", p.Method, p.Reference.DefaultTag)
+		}
+	}
+	switch p.Pending.Mode {
+	case PendingNone:
+	case PendingObserve, PendingRefuse:
+		if p.Pending.Pos < 0 {
+			return invalidReadPlan("rpc: %s declares pending at a negative position", p.Method)
+		}
+	default:
+		return invalidReadPlan("rpc: %s declares unknown pending mode %q", p.Method, p.Pending.Mode)
+	}
+	return nil
+}
+
+func invalidReadPlan(format string, args ...any) error {
+	return fmt.Errorf("%s: %w", fmt.Sprintf(format, args...), rpc.ErrInvalidReadPlan)
 }

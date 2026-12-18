@@ -18,7 +18,7 @@ import (
 // never declared is not an official answer. Without this binding a fleet
 // that is uniformly wrong in the same way clusters into Corroborated.
 func TestFeeHistoryAdmissionBindsRewardWidthToRequestedPercentiles(t *testing.T) {
-	plan := compiledPlan(t, MethodFeeHistory)
+	plan := registeredPlan(t, MethodFeeHistory)
 	head := `{"oldestBlock":"0x1","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[0.5]`
 	reject := []struct {
 		name    string
@@ -111,7 +111,7 @@ func TestFeeHistoryRequestValidatesTypedAndRawInputs(t *testing.T) {
 }
 
 func TestFeeHistoryAdmissionRejectsMalformedResponse(t *testing.T) {
-	plan := compiledPlan(t, MethodFeeHistory)
+	plan := registeredPlan(t, MethodFeeHistory)
 	bad := json.RawMessage(`{"oldestBlock":"0x1","baseFeePerGas":["0x1"],"gasUsedRatio":[0.5]}`)
 	_, err := processPlanRawForTest(context.Background(), plan, rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(1), "latest", []float64{}}}, bad, nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
@@ -120,7 +120,7 @@ func TestFeeHistoryAdmissionRejectsMalformedResponse(t *testing.T) {
 }
 
 func TestFeeHistoryAdmissionRequiresRequestedBlockCount(t *testing.T) {
-	plan := compiledPlan(t, MethodFeeHistory)
+	plan := registeredPlan(t, MethodFeeHistory)
 	value := json.RawMessage(`{"oldestBlock":"0x1","baseFeePerGas":["0x1","0x2","0x3"],"gasUsedRatio":[0.5],"reward":[[]]}`)
 	_, err := processPlanRawForTest(context.Background(), plan, rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(2), "0x2", []float64{}}}, value, nil)
 	if !errors.Is(err, rpc.ErrMalformedResponse) {
@@ -200,7 +200,7 @@ func TestFeeHistoryOutOfRangeRatioStaysInTheDenominator(t *testing.T) {
 // Resolution selects already processed bytes, keeps the representative zero,
 // and remains Selected even when independent pending views agree.
 func TestFeeHistoryPendingEncodesTheSelectedSource(t *testing.T) {
-	plan := compiledPlan(t, MethodFeeHistory)
+	plan := registeredPlan(t, MethodFeeHistory)
 	observations := []rpc.Observation{
 		{Attempted: true, Source: rpc.SourceRef{Name: "a", ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(feeHistory(`0x\u0061`, "0.50", ""))}}},
 		{Attempted: true, Source: rpc.SourceRef{Name: "b", ID: "b"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(feeHistory("0x1", "0.1", ""))}}},

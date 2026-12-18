@@ -219,14 +219,15 @@ func assertReceiptRouteRequests(t *testing.T, nodes []*rpctest.Node, perNode int
 // receiptRouteCompiledPlan compiles the registered receipt contract.
 func receiptRouteCompiledPlan(tb testing.TB) adjudication.ReadPlan {
 	tb.Helper()
-	spec, ok := methods.SpecFor(receiptRouteMethod)
-	if !ok {
+	spec, lookupErr := methods.PlanFor(receiptRouteMethod)
+	if lookupErr != nil {
 		tb.Fatalf("%s is not registered", receiptRouteMethod)
 	}
 	if _, ok := spec.Engine.(adjudication.SlotInterner); !ok {
 		tb.Fatal("receipt spec declares no canonical engine")
 	}
-	plan, err := methods.CompilePlan(spec)
+	plan := spec
+	err := plan.ValidateExecution()
 	if err != nil {
 		tb.Fatal(err)
 	}

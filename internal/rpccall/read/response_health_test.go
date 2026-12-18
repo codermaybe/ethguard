@@ -140,9 +140,6 @@ func TestResponseHealthLegalErrorsKeepTransportClassification(t *testing.T) {
 		for _, mode := range []string{"voting", "symmetric", "forward"} {
 			t.Run(fmt.Sprintf("%d/%s", code, mode), func(t *testing.T) {
 				plan := rawHealthPlan()
-				if mode == "forward" {
-					plan.Engine = adjudication.ForwardEngine()
-				}
 				agg, nodes, plan := responseHealthAggregator(t, plan, mode, `null`)
 				nodes[0].Fail("m", code, "legal error response")
 				for range 4 {
@@ -163,9 +160,6 @@ func TestResponseHealthEarlyExitsAndCancellation(t *testing.T) {
 				ctx, cancel := context.WithCancel(context.Background())
 				defer cancel()
 				plan := rawHealthPlan()
-				if mode == "forward" {
-					plan.Engine = adjudication.ForwardEngine()
-				}
 				body := `"ok"`
 				switch exit {
 				case "all-malformed":

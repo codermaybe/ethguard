@@ -34,7 +34,6 @@ type callRevertFunc struct {
 }
 
 func (p callRevertFunc) Corroborating() bool        { return true }
-func (p callRevertFunc) SingleSource() bool         { return false }
 func (p callRevertFunc) AcceptsProtocolError() bool { return p.includeRPCError }
 
 // MethodRule reports the call-revert resolver and its coarse comparison-key

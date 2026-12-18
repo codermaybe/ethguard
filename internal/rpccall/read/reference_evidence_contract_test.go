@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -27,7 +26,8 @@ func probeAnchorRequest() rpc.Request {
 
 func probePlanForTest(t *testing.T) adjudication.ReadPlan {
 	t.Helper()
-	plan, err := methods.CompilePlan(probeSpec())
+	plan := probeSpec()
+	err := plan.ValidateExecution()
 	if err != nil {
 		t.Fatal(err)
 	}

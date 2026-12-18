@@ -52,11 +52,12 @@ func blockReceiptsRouteRequest(tb testing.TB, receipt json.RawMessage) rpc.Reque
 
 func blockReceiptsRoutePlan(tb testing.TB) adjudication.ReadPlan {
 	tb.Helper()
-	spec, ok := methods.SpecFor(blockReceiptsRouteMethod)
-	if !ok {
+	spec, lookupErr := methods.PlanFor(blockReceiptsRouteMethod)
+	if lookupErr != nil {
 		tb.Fatal("block receipts spec missing")
 	}
-	plan, err := methods.CompilePlan(spec)
+	plan := spec
+	err := plan.ValidateExecution()
 	if err != nil {
 		tb.Fatal(err)
 	}

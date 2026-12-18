@@ -158,7 +158,7 @@ func (m receiveLimitsMarshaler) MarshalJSON() ([]byte, error) {
 
 func TestReceiveLimitsRejectBeforePreparationAndNetwork(t *testing.T) {
 	for _, name := range []string{
-		"undeclared", "params", "processor",
+		"undeclared", "params", "processor", "reference", "eip1898", "pending", "preparation",
 		"business only", "identity only", "missing request", "missing retained", "negative", "overflow", "canceled",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -181,6 +181,14 @@ func TestReceiveLimitsRejectBeforePreparationAndNetwork(t *testing.T) {
 				wantCalls = 1
 			case "processor":
 				plan.Engine = nil
+			case "reference":
+				plan.Reference = adjudication.ReferenceSpec{Kind: adjudication.ReferenceShapeHashAt}
+			case "eip1898":
+				plan.Reference = adjudication.ReferenceSpec{EIP1898: true}
+			case "pending":
+				plan.Pending = adjudication.PendingSpec{Mode: "invalid"}
+			case "preparation":
+				plan.PrepareParam = &adjudication.RequestParamPreparation{Position: 0}
 			case "business only":
 				limits.IdentityResponseLimit, want = 0, rpc.ErrInvalidRequest
 			case "identity only":

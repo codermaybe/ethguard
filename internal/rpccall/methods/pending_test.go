@@ -113,7 +113,7 @@ func TestPendingLocalSlice(t *testing.T) {
 	})
 
 	t.Run("pending keeps winner evidence", func(t *testing.T) {
-		balance := compiledPlan(t, MethodGetBalance)
+		balance := registeredPlan(t, MethodGetBalance)
 		obs := pendingObs(`"0x64"`)
 		obs[0].Evidence = json.RawMessage(`{"admitted":true}`)
 		decision := resolveLocalThroughPlan(t, balance, obs)
@@ -123,7 +123,7 @@ func TestPendingLocalSlice(t *testing.T) {
 	})
 
 	t.Run("pending eth_call keeps revert observations", func(t *testing.T) {
-		call := compiledPlan(t, MethodCall)
+		call := registeredPlan(t, MethodCall)
 		revert := &rpc.RPCError{Code: -32000, Message: "execution reverted"}
 		obs := []rpc.Observation{{Attempted: true, Source: rpc.SourceRef{Name: "a", ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerProtocolError, RPCError: revert, Cause: rpctest.RPCError(-32000, "execution reverted")}}}}
 		decision, err := adjudication.ResolveObservations(t.Context(), call.Engine, nil, true, rpc.Request{Method: call.Method}, obs)
@@ -203,9 +203,9 @@ func TestPendingLocalExtendedMethods(t *testing.T) {
 		params []any
 		pos    int
 	}{
-		{"eth_createAccessList", compiledPlan(t, MethodCreateAccessList), []any{map[string]any{"to": "0xabc"}, "pending"}, 1},
-		{"eth_feeHistory", compiledPlan(t, MethodFeeHistory), []any{uint64(4), "pending", []float64{}}, 1},
-		{"eth_getBlockByNumber", compiledPlan(t, MethodGetBlockByNumber), []any{"pending", false}, 0},
+		{"eth_createAccessList", registeredPlan(t, MethodCreateAccessList), []any{map[string]any{"to": "0xabc"}, "pending"}, 1},
+		{"eth_feeHistory", registeredPlan(t, MethodFeeHistory), []any{uint64(4), "pending", []float64{}}, 1},
+		{"eth_getBlockByNumber", registeredPlan(t, MethodGetBlockByNumber), []any{"pending", false}, 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

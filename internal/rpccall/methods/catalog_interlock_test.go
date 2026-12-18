@@ -1,6 +1,7 @@
 package methods
 
 import (
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"testing"
 )
 
@@ -10,7 +11,7 @@ import (
 // verification method stays listed with its family — an omission must never
 // masquerade as a corroboration guarantee.
 func TestCatalogFamilyCoverageInterlock(t *testing.T) {
-	specs := map[string]MethodSpec{}
+	specs := map[string]adjudication.ReadPlan{}
 	for _, spec := range Specs() {
 		if _, dup := specs[spec.Method]; dup {
 			t.Fatalf("duplicate spec for %s", spec.Method)
@@ -35,7 +36,7 @@ func TestCatalogFamilyCoverageInterlock(t *testing.T) {
 			}
 			spec, ok := specs[name]
 			if !ok {
-				t.Fatalf("%s: registered method has no MethodSpec", name)
+				t.Fatalf("%s: registered method has no adjudication.ReadPlan", name)
 			}
 			if spec.Method != name {
 				t.Fatalf("%s: spec method mismatch", name)

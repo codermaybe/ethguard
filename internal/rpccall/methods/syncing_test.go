@@ -16,7 +16,7 @@ func TestSyncingRejectsMalformedOfficialFieldsBeforeSourceSelection(t *testing.T
 		}
 	}
 	const raw = `{"currentBlock":"0x1","txIndexRemainingBlocks":"0x10"}`
-	spec := compiledSpec(t, MethodSyncing)
+	spec := registeredPlan(t, MethodSyncing)
 	if key, err := spec.Normalize(json.RawMessage(raw)); err != nil || key != raw {
 		t.Fatalf("source comparison key = %q, %v", key, err)
 	}

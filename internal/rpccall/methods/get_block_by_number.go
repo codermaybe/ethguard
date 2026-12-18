@@ -13,12 +13,12 @@ import (
 // reference establishment rides.
 const MethodGetBlockByNumber = "eth_getBlockByNumber"
 
-// getBlockByNumberSpec is the method's compiled contract: block-object
+// getBlockByNumberSpec is the method's execution contract: block-object
 // strict comparison of canonical blocks, pending observed at the height
 // parameter, and the full-block admission binding. No whole-key
 // compatibility correction applies to this method.
-func getBlockByNumberSpec() MethodSpec {
-	return MethodSpec{
+func getBlockByNumberSpec() adjudication.ReadPlan {
+	return adjudication.ReadPlan{
 		Method:       MethodGetBlockByNumber,
 		Workload:     adjudication.WorkloadHeavy,
 		RequestFacts: blockRequestFacts, Engine: adjudication.NewCanonicalEngine(processBlockByNumber, adjudication.RuleCompareMethodSpecific), Normalize: normalizeBlockIdentity,

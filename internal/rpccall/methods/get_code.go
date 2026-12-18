@@ -8,12 +8,12 @@ import (
 // code read.
 const MethodGetCode = "eth_getCode"
 
-// getCodeSpec is the method's compiled contract: canonical DATA comparison
+// getCodeSpec is the method's execution contract: canonical DATA comparison
 // over the strict resolver, a moving reference riding the block parameter,
 // and pending observed as a source-local read. No whole-key compatibility
 // correction applies to this method.
-func getCodeSpec() MethodSpec {
-	return MethodSpec{
+func getCodeSpec() adjudication.ReadPlan {
+	return adjudication.ReadPlan{
 		Method:   MethodGetCode,
 		Workload: adjudication.WorkloadDynamic, Engine: adjudication.NewCheckedStrictEngine(standardDataProcessing(MethodGetCode, 0), adjudication.
 				RuleCompareMethodSpecific,

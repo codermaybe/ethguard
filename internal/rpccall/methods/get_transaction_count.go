@@ -9,12 +9,12 @@ import (
 // eth_getBlockTransactionCountByHash, which counts transactions in a block.
 const MethodGetTransactionCount = "eth_getTransactionCount"
 
-// getTransactionCountSpec is the method's compiled contract: canonical
+// getTransactionCountSpec is the method's execution contract: canonical
 // quantity comparison over the strict resolver, a moving reference riding
 // the block parameter, and pending observed as a source-local read. No
 // whole-key compatibility correction applies to this method.
-func getTransactionCountSpec() MethodSpec {
-	return MethodSpec{
+func getTransactionCountSpec() adjudication.ReadPlan {
+	return adjudication.ReadPlan{
 		Method:   MethodGetTransactionCount,
 		Workload: adjudication.WorkloadSmall, Engine: adjudication.NewCheckedStrictEngine(standardQuantityProcessing(MethodGetTransactionCount),
 			adjudication.

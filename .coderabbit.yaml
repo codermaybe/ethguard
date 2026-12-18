@@ -91,18 +91,18 @@ reviews:
 
     - path: "internal/rpccall/methods/**"
       instructions: |
-        MethodSpec is the business-semantic owner of registered read methods.
+        Method-owned ReadPlan declarations define registered read semantics.
         Check normalization, request binding, reference and pending shapes,
         admission, resolver capability, projector identity, and typed-path
         inventory together. New behavior must enter the spec inventory and
-        compile to one explicit raw or canonical execution contract. Keep
+        supply one explicit ReadEngine execution contract. Keep
         standalone Normalize separate from canonical execution; canonical
         failures must not retry through a raw resolver or encoder fallback.
 
     - path: "internal/runtime/**"
       instructions: |
         This is the sole production Composition Root. Check that it is the only
-        place that compiles MethodSpec values, binds projectors, and assembles
+        place that validates and installs ReadPlan declarations and assembles
         the reference stage and aggregator. Flag any second registry, method
         name based projector fallback, runtime call into retired constructors,
         or method-owned connections and independent network fan-out.

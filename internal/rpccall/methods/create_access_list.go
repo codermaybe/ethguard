@@ -16,12 +16,12 @@ import (
 // callers reach it through the raw Call surface.
 const MethodCreateAccessList = "eth_createAccessList"
 
-// createAccessListSpec is the method's compiled contract: canonical
+// createAccessListSpec is the method's execution contract: canonical
 // access-list comparison over the strict resolver with a moving reference
 // riding the block parameter. The error field keeps its decoded text
 // spelling; no whole-key compatibility correction applies to this method.
-func createAccessListSpec() MethodSpec {
-	return MethodSpec{
+func createAccessListSpec() adjudication.ReadPlan {
+	return adjudication.ReadPlan{
 		Method:   MethodCreateAccessList,
 		Workload: adjudication.WorkloadDynamic, Engine: adjudication.NewCanonicalEngine(processAccessListCanonical, adjudication.RuleCompareMethodSpecific), Normalize: normalizeAccessList,
 

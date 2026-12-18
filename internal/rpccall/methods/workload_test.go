@@ -10,7 +10,8 @@ import (
 
 func TestWorkloadDeclarationCoversRegisteredMethods(t *testing.T) {
 	for _, spec := range Specs() {
-		plan, err := CompilePlan(spec)
+		plan := spec
+		err := plan.ValidateExecution()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -22,7 +23,7 @@ func TestWorkloadDeclarationCoversRegisteredMethods(t *testing.T) {
 	// The validator consumes declared shape, not an Ethereum method-name list.
 	spec := chainIDSpec()
 	spec.Method = "quantity_fixture"
-	if _, err := CompilePlan(spec); err != nil {
+	if err := spec.ValidateExecution(); err != nil {
 		t.Fatalf("same declared shape under another name: %v", err)
 	}
 }
@@ -30,14 +31,15 @@ func TestWorkloadDeclarationCoversRegisteredMethods(t *testing.T) {
 func TestWorkloadDeclarationRejectsUnknownClass(t *testing.T) {
 	spec := chainIDSpec()
 	spec.Workload = adjudication.WorkloadClass(99)
-	if _, err := CompilePlan(spec); !errors.Is(err, rpc.ErrInvalidReadPlan) {
+	if err := spec.ValidateExecution(); !errors.Is(err, rpc.ErrInvalidReadPlan) {
 		t.Fatalf("unsafe workload compiled: %v", err)
 	}
 }
 
 func TestChainIDOwnsItsInputAndDependencyContract(t *testing.T) {
 	spec := chainIDSpec()
-	plan, err := CompilePlan(spec)
+	plan := spec
+	err := plan.ValidateExecution()
 	if err != nil {
 		t.Fatal(err)
 	}

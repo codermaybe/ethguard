@@ -8,11 +8,11 @@ import (
 // blob base-fee estimate.
 const MethodBlobBaseFee = "eth_blobBaseFee"
 
-// blobBaseFeeSpec is the method's compiled contract: quantity sampling over
+// blobBaseFeeSpec is the method's execution contract: quantity sampling over
 // the median resolver; the median resolver pins its comparison-key class
 // internally. No whole-key compatibility correction applies to this method.
-func blobBaseFeeSpec() MethodSpec {
-	return MethodSpec{
+func blobBaseFeeSpec() adjudication.ReadPlan {
+	return adjudication.ReadPlan{
 		Method:    MethodBlobBaseFee,
 		Workload:  adjudication.WorkloadSmall,
 		Engine:    adjudication.NewCheckedMedianEngine(medianQuantityProcessing(MethodBlobBaseFee)),

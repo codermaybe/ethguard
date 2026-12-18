@@ -1,9 +1,7 @@
 package adjudication
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -29,10 +27,9 @@ type SlotObservation struct {
 
 // ReadEngine is the single unified parsing, evaluation, and adjudication
 // contract for all read methods (Canonical Strict, Checked Strict/Median/Local,
-// CallRevert, and Forward).
+// and CallRevert).
 type ReadEngine interface {
 	Corroborating() bool
-	SingleSource() bool
 	AcceptsProtocolError() bool
 	MethodRule() MethodRule
 	Process(ctx context.Context, req rpc.Request, obs rpc.Observation, view jsonsafe.Value, call rpc.AdmissionCaller) SlotObservation
@@ -65,13 +62,6 @@ type callSlot struct {
 
 func (c callSlot) processedSlot() {}
 
-type forwardSlot struct {
-	value       json.RawMessage
-	protocolErr error
-}
-
-func (c forwardSlot) processedSlot() {}
-
 // canonicalEngine implements ReadEngine and SlotInterner for methods that
 // produce immutable CanonicalResult values via a CanonicalProcessor.
 type canonicalEngine struct {
@@ -86,7 +76,6 @@ func NewCanonicalEngine(process CanonicalProcessor, compareKind string) ReadEngi
 }
 
 func (e canonicalEngine) Corroborating() bool        { return true }
-func (e canonicalEngine) SingleSource() bool         { return false }
 func (e canonicalEngine) AcceptsProtocolError() bool { return false }
 
 func (e canonicalEngine) MethodRule() MethodRule {
@@ -193,58 +182,6 @@ func resolveLocalCanonical(c Corroboration, pending bool, cobs []SlotObservation
 	return judgment(decision, verdicts, noValidResponse("pending canonical", len(obs)))
 }
 
-// ForwardEngine returns the single-source forwarding ReadEngine for unknown methods.
-func ForwardEngine() ReadEngine {
-	return forwardEngine{}
-}
-
-type forwardEngine struct{}
-
-func (forwardEngine) Corroborating() bool        { return false }
-func (forwardEngine) SingleSource() bool         { return true }
-func (forwardEngine) AcceptsProtocolError() bool { return true }
-func (forwardEngine) MethodRule() MethodRule     { return MethodRule{} }
-
-func (forwardEngine) Process(_ context.Context, _ rpc.Request, obs rpc.Observation, _ jsonsafe.Value, _ rpc.AdmissionCaller) SlotObservation {
-	source := SourceFacts(obs)
-	if obs.Response.CandidateErr(true) != nil {
-		return SlotObservation{Source: source}
-	}
-	source.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationValidated}
-	if obs.Response.Answer.Kind == rpc.AnswerProtocolError {
-		return SlotObservation{Source: source, Value: forwardSlot{protocolErr: obs.Response.Answer.Cause}}
-	}
-	return SlotObservation{Source: source, Value: forwardSlot{value: bytes.Clone(obs.Response.Answer.Result)}}
-}
-
-func (forwardEngine) Evaluate(_ *Corroboration, _ []SlotObservation) (rpc.Decision, error) {
-	return rpc.Decision{}, nil
-}
-
-func (forwardEngine) Judge(_ *Corroboration, _ bool, items []SlotObservation) (Outcome, error) {
-	obs := slotSources(items)
-	verdicts := initialSourceVerdicts(obs)
-	decision := rpc.Decision{Adjudication: rpc.Adjudication{Basis: len(obs), Required: 1, Reason: rpc.ReasonNoCandidate}}
-	for i, item := range items {
-		if SourceCause(item.Source, true) != nil || item.Value == nil {
-			unavailableSourceVerdict(&verdicts[i], item.Source)
-			continue
-		}
-		fs, ok := item.Value.(forwardSlot)
-		if !ok {
-			decision.Adjudication.Reason = rpc.ReasonInternalFailure
-			return judgment(decision, verdicts, fmt.Errorf("forward: unexpected slot type %T: %w", item.Value, rpc.ErrInvalidOutcome))
-		}
-		selectSingleSource(&decision, &verdicts[i], item.Source.Source, rpc.Forwarded)
-		if fs.protocolErr != nil {
-			return judgment(decision, verdicts, fs.protocolErr)
-		}
-		decision.Value = bytes.Clone(fs.value)
-		return judgment(decision, verdicts, nil)
-	}
-	return judgment(decision, verdicts, fmt.Errorf("forward: no source responded: %w", rpc.ErrNoValidResponse))
-}
-
 // Resolve is the common completion boundary for built-in and custom engines.
 // Snapshot facts before Judge so an engine cannot rewrite the inputs used to
 // check its own verdicts. Only this boundary derives source and fault views.
@@ -301,7 +238,7 @@ func (b Basis) checkMembers(inputs map[string]rpc.SourceSummary) error {
 // them once. It is the standalone replay helper for offline tools and tests.
 func ResolveObservations(ctx context.Context, engine ReadEngine, snapshot *Corroboration, pendingLocal bool, req rpc.Request, obs []rpc.Observation) (Outcome, error) {
 	slots := make([]SlotObservation, len(obs))
-	local := pendingLocal || engine.SingleSource() || engine.MethodRule().Resolver == RuleResolverLocal || snapshot != nil && snapshot.Mode == rpc.CorroborationForwarded
+	local := pendingLocal || engine.MethodRule().Resolver == RuleResolverLocal || snapshot != nil && snapshot.Mode == rpc.CorroborationForwarded
 	stopped := false
 	for i, item := range obs {
 		slots[i].Source = SourceFacts(item)

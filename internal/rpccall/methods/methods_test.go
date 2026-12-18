@@ -27,7 +27,7 @@ func TestStateReadPoliciesPinMovingTagsAndPreserveExplicitReferences(t *testing.
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			plan := compiledPlan(t, tc.method)
+			plan := registeredPlan(t, tc.method)
 			req := rpc.Request{Method: tc.name, Params: tc.params}
 			evidence, needed := establishedEvidence(t, plan, req)
 			if !needed {
@@ -49,7 +49,7 @@ func TestStateReadPoliciesPinMovingTagsAndPreserveExplicitReferences(t *testing.
 
 	for _, tc := range cases {
 		t.Run(tc.name+" explicit", func(t *testing.T) {
-			plan := compiledPlan(t, tc.method)
+			plan := registeredPlan(t, tc.method)
 			for _, ref := range []string{"0x" + strings.Repeat("33", 32), "pending"} {
 				params := append([]any(nil), tc.params...)
 				params[tc.pos] = ref
@@ -69,7 +69,7 @@ func TestStateReadPoliciesPinMovingTagsAndPreserveExplicitReferences(t *testing.
 }
 
 func TestChainIDPolicyNormalizesQuantities(t *testing.T) {
-	p := compiledPlan(t, MethodChainID)
+	p := registeredPlan(t, MethodChainID)
 	first, err := p.Normalize(json.RawMessage(`"0x1"`))
 	if err != nil {
 		t.Fatal(err)
@@ -119,11 +119,11 @@ func TestQuantityPoliciesRejectNonCanonicalWireValues(t *testing.T) {
 		name   string
 		policy adjudication.ReadPlan
 	}{
-		{"chain id", compiledPlan(t, MethodChainID)},
-		{"block number", compiledPlan(t, MethodBlockNumber)},
-		{"blob base fee", compiledPlan(t, MethodBlobBaseFee)},
-		{"gas price", compiledPlan(t, MethodGasPrice)},
-		{"priority fee", compiledPlan(t, MethodMaxPriorityFeePerGas)},
+		{"chain id", registeredPlan(t, MethodChainID)},
+		{"block number", registeredPlan(t, MethodBlockNumber)},
+		{"blob base fee", registeredPlan(t, MethodBlobBaseFee)},
+		{"gas price", registeredPlan(t, MethodGasPrice)},
+		{"priority fee", registeredPlan(t, MethodMaxPriorityFeePerGas)},
 	}
 	for _, tc := range policies {
 		t.Run(tc.name, func(t *testing.T) {
@@ -135,7 +135,7 @@ func TestQuantityPoliciesRejectNonCanonicalWireValues(t *testing.T) {
 }
 
 func TestTransactionAdmissionClassifiesUnsupportedTypedObject(t *testing.T) {
-	plan := compiledPlan(t, MethodGetTransactionByHash)
+	plan := registeredPlan(t, MethodGetTransactionByHash)
 	_, err := processPlanRawForTest(context.Background(), plan, rpc.Request{
 		Method: MethodGetTransactionByHash,
 		Params: []any{"0x0000000000000000000000000000000000000000000000000000000000000001"},
@@ -172,7 +172,7 @@ func TestBlockIdentityUsesExactOfficialScalars(t *testing.T) {
 }
 
 func TestReceiptPolicyIgnoresObjectOrderAndLegalAddressCase(t *testing.T) {
-	p := compiledPlan(t, MethodGetTransactionReceipt)
+	p := registeredPlan(t, MethodGetTransactionReceipt)
 	raw := sampleReceipt(t)
 	first, err := p.Normalize(raw)
 	if err != nil {
@@ -185,16 +185,16 @@ func TestReceiptPolicyIgnoresObjectOrderAndLegalAddressCase(t *testing.T) {
 }
 
 func TestTransactionPoliciesRejectIncompleteObjectsBeforeClustering(t *testing.T) {
-	if _, err := compiledPlan(t, MethodGetTransactionByHash).Normalize(json.RawMessage(`{"hash":"0x01"}`)); err == nil {
+	if _, err := registeredPlan(t, MethodGetTransactionByHash).Normalize(json.RawMessage(`{"hash":"0x01"}`)); err == nil {
 		t.Fatal("expected incomplete transaction context to be rejected")
 	}
-	if _, err := compiledPlan(t, MethodGetTransactionReceipt).Normalize(json.RawMessage(`{"transactionHash":"0x01"}`)); err == nil {
+	if _, err := registeredPlan(t, MethodGetTransactionReceipt).Normalize(json.RawMessage(`{"transactionHash":"0x01"}`)); err == nil {
 		t.Fatal("expected incomplete receipt to be rejected")
 	}
 }
 
 func TestBlockReceiptsPolicyPreservesEmptyArrayAndRejectsNullElement(t *testing.T) {
-	p := compiledPlan(t, MethodGetBlockReceipts)
+	p := registeredPlan(t, MethodGetBlockReceipts)
 	if got, err := p.Normalize(json.RawMessage(`[]`)); err != nil || got != `[]` {
 		t.Fatalf("expected empty receipt list to remain valid, got %q: %v", got, err)
 	}
@@ -230,7 +230,7 @@ func TestNormalizeHexDataFoldsCaseAndAllowsEmpty(t *testing.T) {
 }
 
 func TestNormalizeStorageWordRequiresExactly32Bytes(t *testing.T) {
-	p := compiledPlan(t, MethodGetStorageAt)
+	p := registeredPlan(t, MethodGetStorageAt)
 	word := `"0x00000000000000000000000000000000000000000000000000000000000000ab"`
 	canonical, err := p.Normalize(json.RawMessage(word))
 	if err != nil {
@@ -247,7 +247,7 @@ func TestNormalizeStorageWordRequiresExactly32Bytes(t *testing.T) {
 }
 
 func TestNormalizeDecimalStringComparesNumerically(t *testing.T) {
-	p := compiledPlan(t, MethodNetVersion)
+	p := registeredPlan(t, MethodNetVersion)
 	first, err := p.Normalize(json.RawMessage(`"\u0031"`))
 	if err != nil {
 		t.Fatal(err)

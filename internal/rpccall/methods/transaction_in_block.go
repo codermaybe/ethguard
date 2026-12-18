@@ -13,8 +13,8 @@ import (
 
 const MethodGetTransactionByBlockHashAndIndex = "eth_getTransactionByBlockHashAndIndex"
 
-func transactionInBlockSpec() MethodSpec {
-	return MethodSpec{
+func transactionInBlockSpec() adjudication.ReadPlan {
+	return adjudication.ReadPlan{
 		Method:   MethodGetTransactionByBlockHashAndIndex,
 		Workload: adjudication.WorkloadDynamic, Engine: adjudication.NewCanonicalEngine(processTransactionInBlock, adjudication.RuleCompareMethodSpecific), Normalize: normalizeTransactionInBlock,
 		// KeySource is canonical-bytes for the same convergence as by-hash:

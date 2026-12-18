@@ -17,12 +17,12 @@ import (
 // whole-block receipt list read.
 const MethodGetBlockReceipts = "eth_getBlockReceipts"
 
-// getBlockReceiptsSpec is the method's compiled contract: canonical
+// getBlockReceiptsSpec is the method's execution contract: canonical
 // receipt-list comparison under a fixed support rule, an explicit block
 // reference, pending refused locally, and the list admission binding. No
 // whole-key compatibility correction applies to this method.
-func getBlockReceiptsSpec() MethodSpec {
-	spec := MethodSpec{
+func getBlockReceiptsSpec() adjudication.ReadPlan {
+	spec := adjudication.ReadPlan{
 		Method:   MethodGetBlockReceipts,
 		Workload: adjudication.WorkloadHeavy, Engine: adjudication.NewCanonicalEngine(processBlockReceipts, adjudication.RuleCompareMethodSpecific), Normalize: normalizeBlockReceiptList,
 
@@ -69,9 +69,8 @@ func normalizeBlockReceiptList(value json.RawMessage) (string, error) {
 // explicit heights, hashes, pins, and canonical-free moving tags pass
 // through to the reference machinery.
 func validateBlockReceiptsRequest(_ context.Context, req rpc.Request) error {
-	// Installing a validate hook suppresses the auto-installed pending
-	// rejection (CompilePlan only adds it for methods without one), so this
-	// hook owns the pending column's local semantics too: the same standard
+	// A request validator owns pending refusal instead of CheckPending, so
+	// this hook checks the same standard
 	// spelling check used by the default pending policy.
 	if err := adjudication.RejectPending(req, 0, MethodGetBlockReceipts); err != nil {
 		return err

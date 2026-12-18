@@ -10,27 +10,27 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-func processingSpec(method string, mutate func(*MethodSpec)) MethodSpec {
-	spec := MethodSpec{Method: method}
+func processingSpec(method string, mutate func(*adjudication.ReadPlan)) adjudication.ReadPlan {
+	spec := adjudication.ReadPlan{Method: method}
 	if mutate != nil {
 		mutate(&spec)
 	}
 	return spec
 }
 
-func TestCompilePlanDoesNotRequireOfflineNormalize(t *testing.T) {
-	spec := MethodSpec{Method: "canonical", Engine: adjudication.NewCanonicalEngine(func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+func TestReadPlanValidationDoesNotRequireOfflineNormalize(t *testing.T) {
+	spec := adjudication.ReadPlan{Method: "canonical", Engine: adjudication.NewCanonicalEngine(func(context.Context, rpc.Request, jsonsafe.Value, rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 		t.Fatal("compile invoked processor")
 		return adjudication.CanonicalResult{}, nil
 	}, adjudication.RuleCompareObject)}
-	if _, err := CompilePlan(spec); err != nil {
+	if err := spec.ValidateExecution(); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestCompilePlanCanonicalContractHasIndependentNormalize(t *testing.T) {
+func TestReadPlanValidationCanonicalContractHasIndependentNormalize(t *testing.T) {
 	calls, normalizeCalls := 0, 0
-	spec := processingSpec("test_processor_valid", func(s *MethodSpec) {
+	spec := processingSpec("test_processor_valid", func(s *adjudication.ReadPlan) {
 		s.Pending = PendingSpec{Mode: PendingObserve, Pos: 0}
 		s.Normalize = func(raw json.RawMessage) (string, error) {
 			normalizeCalls++
@@ -41,7 +41,8 @@ func TestCompilePlanCanonicalContractHasIndependentNormalize(t *testing.T) {
 			return adjudication.NewCanonicalResult(view.Raw(), nil)
 		}, adjudication.RuleCompareMethodSpecific)
 	})
-	plan, err := CompilePlan(spec)
+	plan := spec
+	err := plan.ValidateExecution()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,26 +67,7 @@ func TestCompilePlanCanonicalContractHasIndependentNormalize(t *testing.T) {
 		t.Fatalf("canonical resolution = %+v, %v; calls=%d", outcome, err, calls)
 	}
 	pending, err := adjudication.Resolve(plan.Engine, &adjudication.Corroboration{}, true, []adjudication.SlotObservation{slot})
-	if err != nil || pending.Decision.Status != rpc.Selected || plan.Pending != spec.Pending || calls != 1 || normalizeCalls != 1 {
+	if err != nil || pending.Decision.Status != rpc.Selected || calls != 1 || normalizeCalls != 1 {
 		t.Fatalf("pending lost its declaration or repeated processing: %+v, %v; process=%d normalize=%d", pending, err, calls, normalizeCalls)
 	}
 }
-
-func TestRegisteredSpecsOwnCompleteEngines(t *testing.T) {
-	for _, spec := range Specs() {
-		if spec.Engine == nil {
-			t.Fatalf("%s missing engine", spec.Method)
-		}
-		owned := &assignedEngine{ReadEngine: spec.Engine}
-		spec.Engine = owned
-		plan, err := CompilePlan(spec)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if plan.Engine != owned {
-			t.Fatalf("%s compiler replaced the method engine", spec.Method)
-		}
-	}
-}
-
-type assignedEngine struct{ adjudication.ReadEngine }

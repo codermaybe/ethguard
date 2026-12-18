@@ -8,12 +8,12 @@ import (
 // contract storage slot read.
 const MethodGetStorageAt = "eth_getStorageAt"
 
-// getStorageAtSpec is the method's compiled contract: canonical storage-word
+// getStorageAtSpec is the method's execution contract: canonical storage-word
 // comparison over the strict resolver, a moving reference riding the block
 // parameter, and pending observed as a source-local read. No whole-key
 // compatibility correction applies to this method.
-func getStorageAtSpec() MethodSpec {
-	return MethodSpec{
+func getStorageAtSpec() adjudication.ReadPlan {
+	return adjudication.ReadPlan{
 		Method:   MethodGetStorageAt,
 		Workload: adjudication.WorkloadSmall, Engine: adjudication.NewCheckedStrictEngine(standardDataProcessing(MethodGetStorageAt, 32), adjudication.
 				RuleCompareMethodSpecific), Normalize: standardDataResult(MethodGetStorageAt, 32),

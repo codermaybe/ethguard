@@ -252,7 +252,7 @@ func TestCustomOutcomeGetsIdempotentSourceProjection(t *testing.T) {
 		{Src: sources[2], Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`"ok"`)}}},
 	}
 	calls := 0
-	policy := judgmentOnlyPolicy{ReadEngine: adjudication.ForwardEngine(), cause: methodErr, calls: &calls}
+	policy := judgmentOnlyPolicy{ReadEngine: rawHealthPlan().Engine, cause: methodErr, calls: &calls}
 	engine := policy
 	state := invocationState{ctx: t.Context(), plan: &adjudication.ReadPlan{Engine: engine}, slots: slotsFromEmissions(emissions),
 		basis: testInvocation(adjudication.Corroboration{}, sources)}
@@ -287,7 +287,7 @@ func (e rewritingEngine) Judge(rule *adjudication.Corroboration, pending bool, i
 func TestCustomJudgmentCannotChangeFrozenFacts(t *testing.T) {
 	members := namedSources(t, "original")
 	rule := adjudication.Corroboration{Floor: 1}
-	engine := rewritingEngine{adjudication.ForwardEngine()}
+	engine := rewritingEngine{rawHealthPlan().Engine}
 	state := invocationState{ctx: t.Context(), plan: &adjudication.ReadPlan{Engine: engine}, basis: testInvocation(rule, members),
 		slots: slotsFromEmissions([]pool.Emission{{Src: members[0], Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`1`)}}}})}
 	(&Aggregator{}).admitSlot(&state, 0)

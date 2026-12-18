@@ -35,7 +35,7 @@ func TestStandardQuantitiesValidateOriginalSpelling(t *testing.T) {
 		MethodEstimateGas, MethodGasPrice, MethodMaxPriorityFeePerGas, MethodBlobBaseFee, MethodPeerCount,
 	} {
 		t.Run(method, func(t *testing.T) {
-			spec := compiledSpec(t, method)
+			spec := registeredPlan(t, method)
 			encode := registeredResult(t, method)
 			for _, raw := range []string{`"0x0"`, `"0xabc"`, `"\u0030xabc"`} {
 				input := json.RawMessage(raw)
@@ -92,7 +92,7 @@ func TestQuantityReadOnlyBuildsDecimalKeyForMedian(t *testing.T) {
 		}
 	}
 	for _, method := range []string{MethodEstimateGas, MethodGasPrice, MethodMaxPriorityFeePerGas, MethodBlobBaseFee} {
-		plan := compiledPlan(t, method)
+		plan := registeredPlan(t, method)
 		if key, err := plan.Normalize(view.Raw()); err != nil || key != "18446744073709551616" {
 			t.Fatalf("%s normalized=%q err=%v", method, key, err)
 		}
@@ -159,7 +159,7 @@ func TestCheckedMethodsRetainMalformedResponseClass(t *testing.T) {
 		{MethodCall, `true`},
 	} {
 		t.Run(tc.method+"/"+tc.raw, func(t *testing.T) {
-			spec := compiledSpec(t, tc.method)
+			spec := registeredPlan(t, tc.method)
 			value, err := processEngineRawForTest(context.Background(), spec.Engine, rpc.Request{Method: tc.method}, json.RawMessage(tc.raw), nil)
 			if !errors.Is(err, rpc.ErrMalformedResponse) || value.Value() != nil || value.Evidence() != nil {
 				t.Fatalf("invalid result lost malformed attribution: %+v, %v", value, err)

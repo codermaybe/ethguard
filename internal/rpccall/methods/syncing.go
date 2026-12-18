@@ -14,12 +14,12 @@ import (
 // sync-state read behind SyncProgress.
 const MethodSyncing = "eth_syncing"
 
-// syncingSpec is the method's compiled contract: canonical JSON comparison
+// syncingSpec is the method's execution contract: canonical JSON comparison
 // over the local resolver; the value is node-local, so sources are sampled
 // without clustering. No whole-key compatibility correction applies to this
 // method.
-func syncingSpec() MethodSpec {
-	return MethodSpec{
+func syncingSpec() adjudication.ReadPlan {
+	return adjudication.ReadPlan{
 		Method:   MethodSyncing,
 		Workload: adjudication.WorkloadDynamic, Engine: adjudication.NewCheckedLocalEngine(processSyncing, adjudication.RuleCompareObject), Normalize: normalizeSyncing,
 	}

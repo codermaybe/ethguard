@@ -8,12 +8,12 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// The eth_feeHistory plan seam. The compiled plan is the only assembly: its
+// The eth_feeHistory plan seam. The registered plan is the only assembly: its
 // canonical resolver owns the full outcome capability, and the tests below
 // verify the plan's behavior directly.
 func feeHistoryPlan(t *testing.T) adjudication.ReadPlan {
 	t.Helper()
-	return compiledPlan(t, MethodFeeHistory)
+	return registeredPlan(t, MethodFeeHistory)
 }
 
 func feeHistoryObservations() []rpc.Observation {

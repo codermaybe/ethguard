@@ -17,7 +17,7 @@ func TestBlockNumberReferenceAndBlobBaseFeeMedian(t *testing.T) {
 	}
 
 	t.Run("blockNumber projects the established reference", func(t *testing.T) {
-		plan := compiledPlan(t, MethodBlockNumber)
+		plan := registeredPlan(t, MethodBlockNumber)
 		request, needed := plan.ReferenceRequirement(rpc.Request{Method: MethodBlockNumber})
 		if !needed || request.Kind != rpc.ReferenceLatest || plan.ProjectReference == nil {
 			t.Fatal("block number lacks a latest reference projection")
@@ -50,7 +50,7 @@ func TestBlockNumberReferenceAndBlobBaseFeeMedian(t *testing.T) {
 }
 
 func TestCreateAccessListPolicyAnchoringAndNormalization(t *testing.T) {
-	plan := compiledPlan(t, MethodCreateAccessList)
+	plan := registeredPlan(t, MethodCreateAccessList)
 	const anchored = "0x1122334455667788990011223344556677889900112233445566778899001122"
 
 	t.Run("prepares latest tag to anchor hash", func(t *testing.T) {

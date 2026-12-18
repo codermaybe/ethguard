@@ -13,7 +13,6 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
-	nativehttp "github.com/codermaybe/ethguard/internal/sources/transport/http"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
@@ -35,8 +34,8 @@ func probeNormalize(value json.RawMessage) (string, error) {
 	return s, nil
 }
 
-func probeSpec() methods.MethodSpec {
-	return methods.MethodSpec{
+func probeSpec() adjudication.ReadPlan {
+	return adjudication.ReadPlan{
 		Method:    probeMethod,
 		Workload:  adjudication.WorkloadSmall,
 		Normalize: probeNormalize,
@@ -101,7 +100,8 @@ func probeAggregator(t *testing.T, p *pool.Pool, stage *scriptedStage) (*Aggrega
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := methods.CompilePlan(probeSpec())
+	plan := probeSpec()
+	err = plan.ValidateExecution()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,8 @@ func probeAggregator(t *testing.T, p *pool.Pool, stage *scriptedStage) (*Aggrega
 
 func probePlanWithoutResolver(t *testing.T) adjudication.ReadPlan {
 	t.Helper()
-	plan, err := methods.CompilePlan(probeSpec())
+	plan := probeSpec()
+	err := plan.ValidateExecution()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +249,8 @@ func TestPlannedReadExecutesTheFleetFixture(t *testing.T) {
 func TestPlannedValidationFailsBeforeAnyFanOut(t *testing.T) {
 	nodes, p := probeNodes(t, "0x64", 2)
 	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: "0xabc", Status: rpc.Corroborated}}
-	plan, err := methods.CompilePlan(probeSpec())
+	plan := probeSpec()
+	err := plan.ValidateExecution()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +280,8 @@ func TestPlannedValidationFailsBeforeAnyFanOut(t *testing.T) {
 func TestPlannedPendingRejectFailsBeforeEstablishment(t *testing.T) {
 	nodes, p := probeNodes(t, "0x64", 2)
 	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: "0xabc", Status: rpc.Corroborated}}
-	plan, err := methods.CompilePlan(probeSpec())
+	plan := probeSpec()
+	err := plan.ValidateExecution()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +356,8 @@ func TestPlanWithoutResolverFailsBeforeReferenceAndFanOut(t *testing.T) {
 func TestPlannedPendingObservationStaysSelected(t *testing.T) {
 	nodes, p := probeNodes(t, "0x64", 3)
 	stage := &scriptedStage{ref: rpc.ReferenceEvidence{Hash: "0xabc", Status: rpc.Corroborated}}
-	plan, err := methods.CompilePlan(probeSpec())
+	plan := probeSpec()
+	err := plan.ValidateExecution()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +401,8 @@ func TestPlannedPendingObservationStaysSelected(t *testing.T) {
 func TestPlannedEstablishmentFailureKeepsZeroBusinessFanOut(t *testing.T) {
 	nodes, p := probeNodes(t, "0x64", 2)
 	stage := &scriptedStage{err: errors.New("reference: fleet disagreed")}
-	plan, err := methods.CompilePlan(probeSpec())
+	plan := probeSpec()
+	err := plan.ValidateExecution()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,7 +426,8 @@ func TestPlannedEstablishmentFailureKeepsZeroBusinessFanOut(t *testing.T) {
 // establishment seam is installed.
 func TestPlannedReadRequiresAnEstablishmentStage(t *testing.T) {
 	nodes, p := probeNodes(t, "0x64", 2)
-	plan, err := methods.CompilePlan(probeSpec())
+	plan := probeSpec()
+	err := plan.ValidateExecution()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,36 +443,6 @@ func TestPlannedReadRequiresAnEstablishmentStage(t *testing.T) {
 		if len(node.Calls()) != 0 {
 			t.Fatalf("stageless read fanned out: %+v", node.Calls())
 		}
-	}
-}
-
-// TestUnregisteredMethodForwardsBesidePlans pins the explicit forward
-// branch beside installed plans: a method outside the registry rides the
-// forward plan — one bounded attempt, no agreement claim — while the
-// registered plans keep driving their own methods.
-func TestUnregisteredMethodForwardsBesidePlans(t *testing.T) {
-	a, b := rpctest.NewNode(1), rpctest.NewNode(1)
-	defer a.Close()
-	defer b.Close()
-	a.Return(probeMethod, "0x64")
-	b.Return("eth_other", "0x64")
-	p := fixedPoolWith(t, 1, []pool.PoolOption{pool.WithDialer(nativehttp.NewDialer())},
-		pool.Member{Name: "a", URL: a.URL()},
-		pool.Member{Name: "b", URL: b.URL()},
-	)
-	shared := mustMajorityRule(t)
-	plan, err := methods.CompilePlan(probeSpec())
-	if err != nil {
-		t.Fatal(err)
-	}
-	agg := New(p, shared)
-	decision, aggErr := agg.ExecutePlan(context.Background(), rpc.Request{Method: probeMethod, Params: []any{"0x1", "pending"}}, plan, false, receiveLimitsForTests())
-	if aggErr != nil || decision.Status != rpc.Selected {
-		t.Fatalf("planned read broken beside the forward branch: %+v %v", decision, aggErr)
-	}
-	forwarded, forwardErr := agg.ExecutePlan(context.Background(), rpc.Request{Method: "eth_other"}, adjudication.ReadPlan{Method: "eth_other", Workload: adjudication.WorkloadSmall, Engine: adjudication.ForwardEngine()}, false, receiveLimitsForTests())
-	if forwardErr == nil || forwarded.Status == rpc.Corroborated {
-		t.Fatalf("unregistered method claimed agreement: %+v %v", forwarded, forwardErr)
 	}
 }
 

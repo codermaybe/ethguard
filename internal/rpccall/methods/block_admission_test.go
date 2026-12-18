@@ -16,7 +16,7 @@ import (
 
 func TestBlockAdmissionRejectsMissingRequiredBody(t *testing.T) {
 	raw, hash := admissionBlock(t, nil)
-	p := compiledPlan(t, MethodGetBlockByHash)
+	p := registeredPlan(t, MethodGetBlockByHash)
 	_, err := processPlanRawForTest(context.Background(), p, rpc.Request{Method: MethodGetBlockByHash, Params: []any{hash.Hex(), true}}, raw, nil)
 	if err == nil || !strings.Contains(err.Error(), "transactions") {
 		t.Fatalf("expected missing transactions rejection, got %v", err)
@@ -33,7 +33,7 @@ func TestBlockAdmissionRejectsTransactionRootMismatch(t *testing.T) {
 	obj["hash"], _ = json.Marshal(head.Hash())
 	// An empty body cannot produce the deliberately non-empty transaction root.
 	raw, _ = json.Marshal(obj)
-	p := compiledPlan(t, MethodGetBlockByHash)
+	p := registeredPlan(t, MethodGetBlockByHash)
 	_, err := processPlanRawForTest(context.Background(), p, rpc.Request{Method: MethodGetBlockByHash, Params: []any{head.Hash().Hex(), true}}, raw, nil)
 	if err == nil || !strings.Contains(err.Error(), "transactions root") {
 		t.Fatalf("expected transaction-root rejection, got %v", err)
@@ -56,7 +56,7 @@ func TestBlockAdmissionFetchesAndBindsUnclesFromSameSource(t *testing.T) {
 	hash := head.Hash()
 	obj["hash"], _ = json.Marshal(hash)
 	raw, _ = json.Marshal(obj)
-	p := compiledPlan(t, MethodGetBlockByHash)
+	p := registeredPlan(t, MethodGetBlockByHash)
 	calls := 0
 	result, err := processPlanRawForTest(context.Background(), p, rpc.Request{Method: MethodGetBlockByHash, Params: []any{hash.Hex(), true}}, raw, func(_ context.Context, method string, params []any) (json.RawMessage, error) {
 		calls++
@@ -78,7 +78,7 @@ func TestBlockAdmissionUsesDeclaredIdentity(t *testing.T) {
 	raw, hash := admissionBlock(t, []json.RawMessage{})
 	// The plan's hash identity is a compiled fact. A caller-side method label
 	// cannot silently turn the same full-block response into a number request.
-	hashPlan := compiledPlan(t, MethodGetBlockByHash)
+	hashPlan := registeredPlan(t, MethodGetBlockByHash)
 	if _, err := processPlanRawForTest(context.Background(), hashPlan, rpc.Request{
 		Method: MethodGetBlockByNumber,
 		Params: []any{hash.Hex(), true},
@@ -88,7 +88,7 @@ func TestBlockAdmissionUsesDeclaredIdentity(t *testing.T) {
 
 	// Number reads are rewritten to the declared hash route before admission.
 	// Admission must validate that frozen hash, not the old input height.
-	numberPlan := compiledPlan(t, MethodGetBlockByNumber)
+	numberPlan := registeredPlan(t, MethodGetBlockByNumber)
 	if _, err := processPlanRawForTest(context.Background(), numberPlan, rpc.Request{
 		Method: MethodGetBlockByHash,
 		Params: []any{hash.Hex(), true},

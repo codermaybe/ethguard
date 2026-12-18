@@ -14,20 +14,14 @@ import (
 // the value itself — never by walking decorators — so the corroboration
 // snapshot reaches exactly the classes that declare it, and the per-source
 // verdicts come from the resolver's own statement.
-// planFor compiles one registered method's plan.
+// planFor obtains one fresh registered plan.
 func planFor(t *testing.T, method string) adjudication.ReadPlan {
 	t.Helper()
-	for _, spec := range methods.Specs() {
-		if spec.Method == method {
-			plan, err := methods.CompilePlan(spec)
-			if err != nil {
-				t.Fatalf("%s: compile plan: %v", method, err)
-			}
-			return plan
-		}
+	plan, err := methods.PlanFor(method)
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Fatalf("%s is not a registered read method", method)
-	return adjudication.ReadPlan{}
+	return plan
 }
 
 func quantityObservations() []rpc.Observation {

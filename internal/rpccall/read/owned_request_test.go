@@ -81,7 +81,8 @@ func TestOwnedRequestReferenceRepresentations(t *testing.T) {
 					}
 					spec := probeSpec()
 					spec.Workload = adjudication.WorkloadDynamic
-					plan, err := methods.CompilePlan(spec)
+					plan := spec
+					err := plan.ValidateExecution()
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -224,7 +225,8 @@ func TestOwnedRequestDefaultsAndPending(t *testing.T) {
 func TestOwnedRequestChecksDefaultAndRewrittenReferenceBudgets(t *testing.T) {
 	spec := probeSpec()
 	spec.Reference.DefaultTag = "latest"
-	plan, err := methods.CompilePlan(spec)
+	plan := spec
+	err := plan.ValidateExecution()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +276,8 @@ func TestOwnedRequestRejectsUnsafeWholeDocumentBeforeSources(t *testing.T) {
 			t.Run(tc.name+map[bool]string{false: "/ordinary", true: "/bounded"}[bounded], func(t *testing.T) {
 				spec := probeSpec()
 				spec.Workload = adjudication.WorkloadDynamic
-				plan, err := methods.CompilePlan(spec)
+				plan := spec
+				err := plan.ValidateExecution()
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -344,7 +347,8 @@ func TestOwnedRequestBudgetAndGatePrecedeCallbacks(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			spec := probeSpec()
 			spec.Workload = adjudication.WorkloadDynamic
-			plan, err := methods.CompilePlan(spec)
+			plan := spec
+			err := plan.ValidateExecution()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -385,7 +389,8 @@ func TestOwnedRequestKeepsJSONUTF8ReplacementSemantics(t *testing.T) {
 		t.Run(map[bool]string{false: "ordinary", true: "bounded"}[bounded], func(t *testing.T) {
 			spec := probeSpec()
 			spec.Workload = adjudication.WorkloadDynamic
-			plan, err := methods.CompilePlan(spec)
+			plan := spec
+			err := plan.ValidateExecution()
 			if err != nil {
 				t.Fatal(err)
 			}

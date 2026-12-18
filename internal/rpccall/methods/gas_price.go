@@ -8,11 +8,11 @@ import (
 // price suggestion.
 const MethodGasPrice = "eth_gasPrice"
 
-// gasPriceSpec is the method's compiled contract: quantity sampling over the
+// gasPriceSpec is the method's execution contract: quantity sampling over the
 // median resolver; the median resolver pins its comparison-key class
 // internally. No whole-key compatibility correction applies to this method.
-func gasPriceSpec() MethodSpec {
-	return MethodSpec{
+func gasPriceSpec() adjudication.ReadPlan {
+	return adjudication.ReadPlan{
 		Method:    MethodGasPrice,
 		Workload:  adjudication.WorkloadSmall,
 		Engine:    adjudication.NewCheckedMedianEngine(medianQuantityProcessing(MethodGasPrice)),

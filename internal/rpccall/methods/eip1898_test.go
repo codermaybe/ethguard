@@ -19,7 +19,7 @@ const (
 
 // slicePlans are the five default-block state reads whose EIP-1898 object
 // form rides position 1 (position 2 for storage): the T02 first vertical
-// slice, assembled through their compiled plans.
+// slice, assembled through their registered plans.
 type slicePlan struct {
 	name string
 	plan adjudication.ReadPlan
@@ -29,11 +29,11 @@ type slicePlan struct {
 func slicePlans(t *testing.T) []slicePlan {
 	t.Helper()
 	return []slicePlan{
-		{"eth_getBalance", compiledPlan(t, MethodGetBalance), 1},
-		{"eth_getTransactionCount", compiledPlan(t, MethodGetTransactionCount), 1},
-		{"eth_getCode", compiledPlan(t, MethodGetCode), 1},
-		{"eth_getStorageAt", compiledPlan(t, MethodGetStorageAt), 2},
-		{"eth_call", compiledPlan(t, MethodCall), 1},
+		{"eth_getBalance", registeredPlan(t, MethodGetBalance), 1},
+		{"eth_getTransactionCount", registeredPlan(t, MethodGetTransactionCount), 1},
+		{"eth_getCode", registeredPlan(t, MethodGetCode), 1},
+		{"eth_getStorageAt", registeredPlan(t, MethodGetStorageAt), 2},
+		{"eth_call", registeredPlan(t, MethodCall), 1},
 	}
 }
 
@@ -89,7 +89,7 @@ func prepareSliceRequest(t *testing.T, tc slicePlan, params []any, hash string) 
 // TestEIP1898BlockRefSlice covers the T02 first vertical slice: moving tags,
 // explicit numbers/hashes, pending, EIP-1898 objects, requireCanonical, the
 // tag-serving establishment contract, and local rejection of malformed
-// requests — all through the compiled plans.
+// requests — all through the registered plans.
 func TestEIP1898BlockRefSlice(t *testing.T) {
 	t.Run("string moving tags rewrite to their own level's reference", func(t *testing.T) {
 		for _, tc := range slicePlans(t) {
@@ -278,7 +278,7 @@ func TestEIP1898BlockRefSlice(t *testing.T) {
 // 32-byte hash must fail locally instead of riding the BlockNumber position
 // to providers.
 func TestFeeHistoryRejectsHashInNewestBlock(t *testing.T) {
-	plan := compiledPlan(t, MethodFeeHistory)
+	plan := registeredPlan(t, MethodFeeHistory)
 	hash := "0x" + strings.Repeat("ab", 32)
 	for _, newest := range []any{hash, map[string]any{"blockHash": hash}, map[string]any{"blockNumber": "0x10"}} {
 		req := rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(4), newest, []any{}}}

@@ -1,6 +1,6 @@
 # RPC execution engine
 
-This module owns ReadEngine, ReadPlan, Invocation, Basis, Outcome and generic adjudication. Strict, Median, Local, CallRevert and forwarding implement the same Process, Evaluate and Resolve contract. A SlotObservation holds payload-free source facts and an opaque engine value. The module also handles winner extension collection and write propagation adjudication. Its algorithms consume public rpc data contracts.
+This module owns ReadEngine, ReadPlan, Basis, Outcome and generic adjudication. Strict, Median, Local and CallRevert implement the same Process, Evaluate and Judge contract; Resolve validates their outcomes. Registered engines also retain Forwarded semantics in single-source mode. A SlotObservation holds payload-free source facts and an opaque engine value. The module also handles winner extension collection. Dedicated broadcast adjudication lives in broadcast. Its algorithms consume public rpc data contracts.
 
 internal/rpccall/methods assembles registered method plans. The read coordinator can explicitly select a Forwarded plan, while public Client.Call checks method authorization. internal/rpccall/read coordinates collection and execution; internal/chainpath can consume the shared engine while retaining its own HeadReader and HeadCodec ports.
 

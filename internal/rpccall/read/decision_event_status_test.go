@@ -116,7 +116,7 @@ func assertFailedEvent(t *testing.T, want error, wantCalls bool, plan adjudicati
 // prepareRejectPlan is the plan-level local rejection: the Prepare phase
 // fails the read before any fan-out.
 func prepareRejectPlan() adjudication.ReadPlan {
-	return adjudication.ReadPlan{Method: "m", Workload: adjudication.WorkloadSmall, Engine: adjudication.ForwardEngine(), ValidateRequest: func(_ context.Context, view adjudication.RequestView) error {
+	return adjudication.ReadPlan{Method: "m", Workload: adjudication.WorkloadSmall, Engine: rawHealthPlan().Engine, ValidateRequest: func(_ context.Context, view adjudication.RequestView) error {
 		req := view.Request()
 		_ = req
 		return fmt.Errorf("rejected before fan-out: %w", rpc.ErrInvalidRequest)

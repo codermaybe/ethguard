@@ -8,12 +8,12 @@ import (
 // account balance read.
 const MethodGetBalance = "eth_getBalance"
 
-// getBalanceSpec is the method's compiled contract: canonical quantity
+// getBalanceSpec is the method's execution contract: canonical quantity
 // comparison over the strict resolver, a moving reference riding the block
 // parameter, and pending observed as a source-local read. No whole-key
 // compatibility correction applies to this method.
-func getBalanceSpec() MethodSpec {
-	return MethodSpec{
+func getBalanceSpec() adjudication.ReadPlan {
+	return adjudication.ReadPlan{
 		Method:   MethodGetBalance,
 		Workload: adjudication.WorkloadSmall, Engine: adjudication.NewCheckedStrictEngine(standardQuantityProcessing(MethodGetBalance), adjudication.
 				RuleCompareQuantity), Normalize: standardQuantityResult(MethodGetBalance),

@@ -1,11 +1,5 @@
 package methods
 
-import (
-	"fmt"
-
-	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-)
-
 // MethodKind describes how a JSON-RPC method is exposed by EthGuard.  A
 // registered method has a method-aware policy in this package.  Derived
 // methods are intentionally absent from the RPC registry because the root
@@ -73,8 +67,8 @@ func Catalog() []MethodDescriptor {
 }
 
 // RegisteredNames returns the methods that have method-aware policies in the
-// default ethguard registry.  The order is stable and follows client.go's
-// construction order so diagnostics remain deterministic.
+// default ethguard registry.  The order is stable and follows the inventory's
+// declaration order so diagnostics remain deterministic.
 func RegisteredNames() []string {
 	names := make([]string, 0, len(methodCatalog))
 	for _, method := range methodCatalog {
@@ -83,22 +77,6 @@ func RegisteredNames() []string {
 		}
 	}
 	return names
-}
-
-// ValidatePlanCoverage checks that every registered descriptor is driven by
-// an explicit execution plan: a registered method without a plan would fall
-// through to transparent forwarding, and the catalog does not allow that to
-// happen silently.
-func ValidatePlanCoverage(plans map[string]adjudication.ReadPlan) error {
-	for _, method := range methodCatalog {
-		if method.Kind != RegisteredMethod {
-			continue
-		}
-		if err := plans[method.Name].ValidateExecution(); err != nil {
-			return fmt.Errorf("method catalog: registered method %q has no execution plan", method.Name)
-		}
-	}
-	return nil
 }
 
 var methodCatalog = func() []MethodDescriptor {

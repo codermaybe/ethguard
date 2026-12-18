@@ -56,7 +56,7 @@ func Build(in Inputs) (*Runtime, error) {
 		Timeout:  in.CollectTimeout,
 		Recorder: in.Recorder,
 	})
-	plans, err := buildMethodRegistry()
+	plans, err := buildMethodRegistry(methods.Specs())
 	if err != nil {
 		return nil, fmt.Errorf("runtime: %w", err)
 	}
@@ -73,16 +73,29 @@ func Build(in Inputs) (*Runtime, error) {
 	return r, nil
 }
 
-// buildMethodRegistry compiles the registered catalog into execution plans.
-func buildMethodRegistry() (map[string]adjudication.ReadPlan, error) {
-	specs := methods.Specs()
-	plans := make(map[string]adjudication.ReadPlan, len(specs))
-	for _, spec := range specs {
-		plan, err := methods.CompilePlan(spec)
-		if err != nil {
-			return nil, fmt.Errorf("plan for %s: %w", spec.Method, err)
+// buildMethodRegistry validates and installs each declaration once.
+func buildMethodRegistry(declarations []adjudication.ReadPlan) (map[string]adjudication.ReadPlan, error) {
+	plans := make(map[string]adjudication.ReadPlan, len(declarations))
+	for _, plan := range declarations {
+		if _, exists := plans[plan.Method]; exists {
+			return nil, fmt.Errorf("duplicate read method %q", plan.Method)
 		}
-		plans[spec.Method] = plan
+		if err := plan.ValidateExecution(); err != nil {
+			return nil, fmt.Errorf("plan for %s: %w", plan.Method, err)
+		}
+		switch plan.Workload {
+		case adjudication.WorkloadSmall, adjudication.WorkloadDynamic, adjudication.WorkloadHeavy:
+		default:
+			return nil, fmt.Errorf("plan for %s has no supported workload", plan.Method)
+		}
+		plans[plan.Method] = plan
 	}
-	return plans, methods.ValidatePlanCoverage(plans)
+	for _, descriptor := range methods.Catalog() {
+		if descriptor.Kind == methods.RegisteredMethod {
+			if _, exists := plans[descriptor.Name]; !exists {
+				return nil, fmt.Errorf("registered method %q has no execution plan", descriptor.Name)
+			}
+		}
+	}
+	return plans, nil
 }

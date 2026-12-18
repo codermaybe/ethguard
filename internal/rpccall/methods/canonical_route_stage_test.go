@@ -17,11 +17,11 @@ import (
 // encode-only failures now reject processing; exact-key admission and request
 // binding follow validation of the complete official shape.
 func TestBlockAndLogsDeclareOnlyCanonicalProcessing(t *testing.T) {
-	for _, spec := range []MethodSpec{getBlockByHashSpec(), getBlockByNumberSpec(), getLogsSpec()} {
+	for _, spec := range []adjudication.ReadPlan{getBlockByHashSpec(), getBlockByNumberSpec(), getLogsSpec()} {
 		if spec.Engine == nil || spec.Engine.MethodRule().Result != adjudication.RuleResultCanonical {
 			t.Fatalf("%s does not declare exclusively canonical processing", spec.Method)
 		}
-		plan := compiledPlan(t, spec.Method)
+		plan := registeredPlan(t, spec.Method)
 		if plan.Engine == nil || plan.Normalize == nil {
 			t.Fatalf("%s compiled missing engine or lost standalone Normalize", spec.Method)
 		}
@@ -77,7 +77,7 @@ func TestBlockProcessingReusesCanonicalValueAndPreservesRequestBinding(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, spec := range []MethodSpec{getBlockByHashSpec(), getBlockByNumberSpec()} {
+	for _, spec := range []adjudication.ReadPlan{getBlockByHashSpec(), getBlockByNumberSpec()} {
 		for _, full := range []any{true, json.RawMessage(`true`), false, json.RawMessage(`false`)} {
 			reference := "0x1"
 			if spec.Method == MethodGetBlockByHash {

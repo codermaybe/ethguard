@@ -1,10 +1,12 @@
 package methods
 
+import "github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+
 // readMethods is the single registration inventory. Each entry binds a
 // method-owned execution contract to its independent coverage metadata.
 // Order is stable for registry diagnostics and coverage tooling.
 var readMethods = []struct {
-	spec       func() MethodSpec
+	spec       func() adjudication.ReadPlan
 	descriptor func() MethodDescriptor
 }{
 	{chainIDSpec, chainIDDescriptor},
@@ -37,8 +39,8 @@ var readMethods = []struct {
 }
 
 // Specs returns the registered method contracts with fresh declaration slices.
-func Specs() []MethodSpec {
-	specs := make([]MethodSpec, len(readMethods))
+func Specs() []adjudication.ReadPlan {
+	specs := make([]adjudication.ReadPlan, len(readMethods))
 	for i, method := range readMethods {
 		specs[i] = method.spec()
 	}

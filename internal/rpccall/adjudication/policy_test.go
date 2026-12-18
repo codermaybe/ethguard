@@ -9,8 +9,8 @@ import (
 )
 
 func TestForwardMarksDecisionAsForwarded(t *testing.T) {
-	p := ForwardEngine()
-	decision, err := ResolveObservations(context.Background(), p, nil, false, rpc.Request{}, []rpc.Observation{{Source: rpc.SourceRef{ID: "a"}, Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`true`)}}}})
+	p := strictJSONEngine()
+	decision, err := ResolveObservations(context.Background(), p, &Corroboration{Mode: rpc.CorroborationForwarded}, false, rpc.Request{}, []rpc.Observation{{Source: rpc.SourceRef{ID: "a"}, Attempted: true, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`true`)}}}})
 	if err != nil {
 		t.Fatal(err)
 	}

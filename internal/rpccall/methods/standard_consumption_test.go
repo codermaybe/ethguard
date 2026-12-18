@@ -26,7 +26,7 @@ type standardConsumerCase struct {
 }
 
 // This inventory contains executable evidence, never copied schema rules.
-// Every registered read route must supply an actual CompilePlan execution and
+// Every registered read route must supply an actual ValidateExecution execution and
 // an independent effective-schema oracle for its standard-object branch. This
 // does not extend that guarantee to other branches: Block reference/header
 // contracts have separate executable evidence in standard_block_contract_test.
@@ -133,7 +133,7 @@ func TestRegisteredStandardConsumption(t *testing.T) {
 			if err := decoder.Decode(&schema); err != nil {
 				t.Fatal(err)
 			}
-			plan := compiledPlan(t, registered.Method)
+			plan := registeredPlan(t, registered.Method)
 			run := func(raw json.RawMessage) (json.RawMessage, error) {
 				observations := []rpc.Observation{}
 				for i := range 3 {

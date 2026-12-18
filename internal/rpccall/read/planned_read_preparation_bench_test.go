@@ -77,7 +77,8 @@ func probePreparationAggregator(b *testing.B, p *pool.Pool) (*Aggregator, adjudi
 	if err != nil {
 		b.Fatal(err)
 	}
-	plan, err := methods.CompilePlan(probeSpec())
+	plan := probeSpec()
+	err = plan.ValidateExecution()
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -85,11 +86,11 @@ func probePreparationAggregator(b *testing.B, p *pool.Pool) (*Aggregator, adjudi
 }
 
 // transactionPreparationAggregator assembles the transaction read with
-// counting wrappers over the compiled plan's own hooks.
+// counting wrappers over the registered plan's own hooks.
 func transactionPreparationAggregator(b *testing.B, p *pool.Pool, counts *preparationCounters) (*Aggregator, adjudication.ReadPlan) {
 	b.Helper()
-	spec, ok := methods.SpecFor(methods.MethodGetTransactionByHash)
-	if !ok {
+	spec, lookupErr := methods.PlanFor(methods.MethodGetTransactionByHash)
+	if lookupErr != nil {
 		b.Fatal("eth_getTransactionByHash is not registered")
 	}
 
@@ -101,7 +102,8 @@ func transactionPreparationAggregator(b *testing.B, p *pool.Pool, counts *prepar
 		}
 	}
 	spec.Engine = preparationEngine{ReadEngine: spec.Engine, counts: counts}
-	plan, err := methods.CompilePlan(spec)
+	plan := spec
+	err := plan.ValidateExecution()
 	if err != nil {
 		b.Fatalf("instrumented transaction plan does not compile: %v", err)
 	}

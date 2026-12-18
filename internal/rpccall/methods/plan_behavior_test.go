@@ -1,6 +1,7 @@
 package methods
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -10,7 +11,7 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// The plan behavior matrix: for every registered method, the compiled plan
+// The plan behavior matrix: for every registered method, the registered plan
 // is verified directly against the business expectations — the method-rule
 // projection names the declared facts, the capability projection follows the
 // resolver class, and the prepare phase rewrites exactly the declared
@@ -179,15 +180,16 @@ func repeatAB(n int) string {
 	return out
 }
 
-// TestPlansDriveTheBehaviorMatrix verifies the compiled plans directly: the
+// TestPlansDriveTheBehaviorMatrix verifies the registered plans directly: the
 // rule projection, the capability projection, and the prepare phase over the
 // per-method fixtures above.
 func TestPlansDriveTheBehaviorMatrix(t *testing.T) {
 	for _, spec := range Specs() {
 		t.Run(spec.Method, func(t *testing.T) {
-			plan, err := CompilePlan(spec)
+			plan := spec
+			err := plan.ValidateExecution()
 			if err != nil {
-				t.Fatalf("compile plan: %v", err)
+				t.Fatalf("validate plan: %v", err)
 			}
 
 			// The rule projection names exactly the declared facts.
@@ -320,84 +322,50 @@ func joinPositions(positions []int) string {
 	return out
 }
 
-// TestCompilePlanCoversTheInventory is the registration gate: every
-// registered method compiles as a plan, so the registry can install the
-// whole catalog without a compiler surprise.
-func TestCompilePlanCoversTheInventory(t *testing.T) {
-	for _, spec := range Specs() {
-		plan, err := CompilePlan(spec)
-		if err != nil {
-			t.Fatalf("%s: compile plan: %v", spec.Method, err)
-		}
-		if plan.Method != spec.Method {
-			t.Fatalf("plan method %q, want %q", plan.Method, spec.Method)
-		}
-		if plan.Engine == nil {
-			t.Fatalf("%s compiled no engine", spec.Method)
-		}
-	}
-}
-
-// TestCompilePlanRejectsImpossibleDeclarations pins the composition
-// rejections: a spec that cannot compose into one executable plan fails at
-// compile time with a named reason.
-func TestCompilePlanRejectsImpossibleDeclarations(t *testing.T) {
-	base := func() MethodSpec {
-		return MethodSpec{Method: "eth_broken", Engine: adjudication.NewCheckedStrictEngine(standardQuantityProcessing(MethodChainID), adjudication.RuleCompareQuantity)}
+// TestReadPlanValidationRejectsImpossibleDeclarations checks invalid
+// declaration combinations before execution.
+func TestReadPlanValidationRejectsImpossibleDeclarations(t *testing.T) {
+	base := func() adjudication.ReadPlan {
+		return adjudication.ReadPlan{Method: "eth_broken", Engine: adjudication.NewCheckedStrictEngine(standardQuantityProcessing(MethodChainID), adjudication.RuleCompareQuantity)}
 	}
 	cases := []struct {
 		name   string
-		mutate func(*MethodSpec)
+		mutate func(*adjudication.ReadPlan)
 	}{
-		{"missing method", func(s *MethodSpec) { s.Method = "" }},
-		{"missing engine", func(s *MethodSpec) { s.Engine = nil }},
-		{"hash without positions", func(s *MethodSpec) { s.Reference = ReferenceSpec{Kind: ReferenceShapeHashAt} }},
-		{"height fields without fields", func(s *MethodSpec) { s.Reference = ReferenceSpec{Kind: ReferenceShapeHeightFieldsAt} }},
-		{"eip1898 multiple positions", func(s *MethodSpec) {
+		{"missing method", func(s *adjudication.ReadPlan) { s.Method = "" }},
+		{"missing engine", func(s *adjudication.ReadPlan) { s.Engine = nil }},
+		{"hash without positions", func(s *adjudication.ReadPlan) { s.Reference = ReferenceSpec{Kind: ReferenceShapeHashAt} }},
+		{"height fields without fields", func(s *adjudication.ReadPlan) { s.Reference = ReferenceSpec{Kind: ReferenceShapeHeightFieldsAt} }},
+		{"eip1898 multiple positions", func(s *adjudication.ReadPlan) {
 			s.Reference = ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{1, 2}, EIP1898: true}
 		}},
-		{"eip1898 height", func(s *MethodSpec) {
+		{"eip1898 height", func(s *adjudication.ReadPlan) {
 			s.Reference = ReferenceSpec{Kind: ReferenceShapeHeightAt, Positions: []int{1}, EIP1898: true}
 		}},
-		{"unknown pending", func(s *MethodSpec) { s.Pending = PendingSpec{Mode: "elsewhere"} }},
+		{"unknown pending", func(s *adjudication.ReadPlan) { s.Pending = PendingSpec{Mode: "elsewhere"} }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			spec := base()
 			tc.mutate(&spec)
-			if _, err := CompilePlan(spec); err == nil {
-				t.Fatal("invalid composition compiled")
+			if err := spec.ValidateExecution(); err == nil {
+				t.Fatal("invalid composition accepted")
 			}
 		})
 	}
 }
 
-// The EIP-1898 inconsistency is a named compile error: a plan that declares
+// The EIP-1898 inconsistency is a named declaration error: a plan that declares
 // the object form without exactly one anchored position cannot register.
-func TestCompilePlanReportsInconsistentEIP1898Declaration(t *testing.T) {
-	_, err := CompilePlan(MethodSpec{
+func TestReadPlanValidationReportsInconsistentEIP1898Declaration(t *testing.T) {
+	err := (adjudication.ReadPlan{
 		Method:    "eth_broken",
 		Engine:    adjudication.NewCheckedStrictEngine(standardQuantityProcessing(MethodChainID), adjudication.RuleCompareQuantity),
 		Normalize: codec.NormalizeWireQuantity,
 		Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, EIP1898: true},
-	})
+	}).ValidateExecution()
 	if err == nil {
-		t.Fatal("an EIP-1898 declaration without positions compiled")
-	}
-}
-
-// A declared corroborating class must resolve under a frozen snapshot and a
-// sampling class must not: the collection mode follows the declaration.
-func TestCompilePlanBindingsFollowResolverClass(t *testing.T) {
-	for _, spec := range Specs() {
-		plan, err := CompilePlan(spec)
-		if err != nil {
-			t.Fatalf("%s: compile plan: %v", spec.Method, err)
-		}
-		corroborating := plan.Engine.Corroborating()
-		if plan.Corroborating() != corroborating {
-			t.Fatalf("%s: declared corroborating=%v, engine capability=%v", spec.Method, plan.Corroborating(), corroborating)
-		}
+		t.Fatal("an EIP-1898 declaration without positions accepted")
 	}
 }
 
@@ -411,9 +379,10 @@ func TestPlansServeTheDeclaredTag(t *testing.T) {
 			continue
 		}
 		t.Run(spec.Method, func(t *testing.T) {
-			plan, err := CompilePlan(spec)
+			plan := spec
+			err := plan.ValidateExecution()
 			if err != nil {
-				t.Fatalf("compile plan: %v", err)
+				t.Fatalf("validate plan: %v", err)
 			}
 			params := planPrepareCases(spec.Method)[0].params
 			req := rpc.Request{Method: spec.Method, Params: params}
@@ -461,4 +430,32 @@ func fixtureReference(tag string) rpc.ReferenceEvidence {
 		tag = ""
 	}
 	return rpc.ReferenceEvidence{Hash: fixtureHash, Height: fixtureHeight, Status: rpc.Corroborated, Tag: tag}
+}
+
+func TestPlanLookupKeepsMutableDeclarationsIndependent(t *testing.T) {
+	first := registeredPlan(t, MethodGetBalance)
+	first.Reference.Positions[0] = 0
+	second := registeredPlan(t, MethodGetBalance)
+	req := rpc.Request{Method: MethodGetBalance, Params: []any{"0xabc", "latest"}}
+	prepared, _, err := preparePlanRequest(t, second, req)
+	if err != nil || prepared.Params[0] != "0xabc" {
+		t.Fatalf("another lookup changed the reference position: %#v, %v", prepared.Params, err)
+	}
+	logs := registeredPlan(t, MethodGetLogs)
+	logs.Reference.Fields[0] = "vendor"
+	freshLogs := registeredPlan(t, MethodGetLogs)
+	need, needed := freshLogs.ReferenceRequirement(rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{"fromBlock": "safe", "toBlock": "safe"}}})
+	if !needed || need.Kind != rpc.ReferenceSafe {
+		t.Fatalf("another lookup changed the range fields: %+v, %v", need, needed)
+	}
+	simulate := registeredPlan(t, MethodSimulateV1)
+	simulate.PrepareParam.Prepare = func(context.Context, adjudication.RequestView) (json.RawMessage, error) { return nil, nil }
+	freshSimulate := registeredPlan(t, MethodSimulateV1)
+	frozen, freezeErr := adjudication.FreezeRequest(rpc.Request{Method: MethodSimulateV1, Params: []any{map[string]any{}, "latest"}}, adjudication.RequestLimits{MaxBytes: 1 << 20, MaxItems: 16384, MaxDepth: 32, MaxDependencies: 1024})
+	if freezeErr != nil {
+		t.Fatal(freezeErr)
+	}
+	if _, err := frozen.PrepareMethod(t.Context(), freshSimulate); !errors.Is(err, rpc.ErrInvalidRequest) {
+		t.Fatal("another lookup bypassed simulation parameter validation")
+	}
 }

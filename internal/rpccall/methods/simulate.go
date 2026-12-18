@@ -16,8 +16,8 @@ import (
 
 const MethodSimulateV1 = "eth_simulateV1"
 
-func simulateV1Spec() MethodSpec {
-	return MethodSpec{
+func simulateV1Spec() adjudication.ReadPlan {
+	return adjudication.ReadPlan{
 		Method:   MethodSimulateV1,
 		Workload: adjudication.WorkloadHeavy, Engine: adjudication.NewCanonicalEngine(processSimulateV1Canonical, adjudication.RuleCompareObject), Normalize: normalizeSimulateV1,
 

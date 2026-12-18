@@ -18,12 +18,12 @@ import (
 // history range read.
 const MethodFeeHistory = "eth_feeHistory"
 
-// feeHistorySpec is the method's compiled contract: canonical fee-history
+// feeHistorySpec is the method's execution contract: canonical fee-history
 // comparison over the strict resolver, a moving reference riding the newest
 // block, pending observed, and the request/response validators. No whole-key
 // compatibility correction applies to this method.
-func feeHistorySpec() MethodSpec {
-	spec := MethodSpec{
+func feeHistorySpec() adjudication.ReadPlan {
+	spec := adjudication.ReadPlan{
 		Method:       MethodFeeHistory,
 		Workload:     adjudication.WorkloadHeavy,
 		RequestFacts: feeHistoryRequestFacts, Engine: adjudication.NewCanonicalEngine(processFeeHistory, adjudication.RuleCompareMethodSpecific), Normalize: normalizeFeeHistory,

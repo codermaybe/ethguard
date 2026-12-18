@@ -76,7 +76,7 @@ func TestCorroboratedLocalAnswersStaySelected(t *testing.T) {
 
 func TestCorroboratedForwardingNeverClaimsAgreement(t *testing.T) {
 	observations := []rpc.Observation{obs(`"same"`), obs(`"same"`), obs(`"same"`)}
-	forwarded, err := ResolveObservations(context.Background(), ForwardEngine(), nil, false, rpc.Request{}, observations)
+	forwarded, err := ResolveObservations(context.Background(), strictJSONEngine(), &Corroboration{Mode: rpc.CorroborationForwarded}, false, rpc.Request{}, observations)
 	if err != nil {
 		t.Fatal(err)
 	}

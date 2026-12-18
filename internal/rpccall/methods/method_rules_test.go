@@ -11,7 +11,7 @@ import (
 )
 
 // TestMethodRulesMatchIndex locks docs/design/method-rules.md to runtime
-// declarations of every RegisteredMethod. Every compiled plan must name
+// declarations of every RegisteredMethod. Every registered plan must name
 // its resolver and comparison class; there is no undeclared exception.
 //
 // ETHGUARD_UPDATE_METHOD_RULES=1 rewrites the file. The default does not.
@@ -57,11 +57,7 @@ func methodRuleRows() ([]methodRuleRow, error) {
 		if method.Kind != RegisteredMethod {
 			continue
 		}
-		spec, ok := specForName(method.Name)
-		if !ok {
-			return nil, fmt.Errorf("%s: no spec for a registered method", method.Name)
-		}
-		plan, err := CompilePlan(spec)
+		plan, err := PlanFor(method.Name)
 		if err != nil {
 			return nil, err
 		}
@@ -121,17 +117,6 @@ func assertPendingSemantics(rows []methodRuleRow) error {
 		}
 	}
 	return nil
-}
-
-// specForName looks up the registered spec. A registered method without a
-// spec is a registration error, not a skip.
-func specForName(name string) (MethodSpec, bool) {
-	for _, spec := range Specs() {
-		if spec.Method == name {
-			return spec, true
-		}
-	}
-	return MethodSpec{}, false
 }
 
 type methodRuleRow struct {

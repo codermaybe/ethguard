@@ -11,29 +11,14 @@ import (
 )
 
 // The plan execution fixtures. Every behavior test assembles its subject
-// through CompilePlan or the resolver assembly CompilePlan uses, so the
-// tests verify exactly the code the registry runs — no hand-written chain
-// exists beside the plan to keep honest.
+// through PlanFor, using the same fresh method factories as Runtime.
 
-// compiledSpec returns the registered spec for one method.
-func compiledSpec(t *testing.T, method string) MethodSpec {
+// registeredPlan obtains the method-owned plan through the shared inventory.
+func registeredPlan(t *testing.T, method string) adjudication.ReadPlan {
 	t.Helper()
-	for _, spec := range Specs() {
-		if spec.Method == method {
-			return spec
-		}
-	}
-	t.Fatalf("%s is not a registered read method", method)
-	return MethodSpec{}
-}
-
-// compiledPlan compiles the registered spec for one method: the same
-// assembly the runtime registry installs.
-func compiledPlan(t *testing.T, method string) adjudication.ReadPlan {
-	t.Helper()
-	plan, err := CompilePlan(compiledSpec(t, method))
+	plan, err := PlanFor(method)
 	if err != nil {
-		t.Fatalf("%s: compile plan: %v", method, err)
+		t.Fatalf("%s: validate plan: %v", method, err)
 	}
 	return plan
 }
@@ -42,7 +27,7 @@ func compiledPlan(t *testing.T, method string) adjudication.ReadPlan {
 // snapshots explicitly through ResolveObservations.
 func planResolver(t *testing.T, method string) adjudication.ReadEngine {
 	t.Helper()
-	return compiledPlan(t, method).Engine
+	return registeredPlan(t, method).Engine
 }
 
 // processEngineRawForTest runs the registered processing seam and extracts its
@@ -112,17 +97,17 @@ func preparePlanRequest(t *testing.T, plan adjudication.ReadPlan, req rpc.Reques
 	return frozen.Request(), pin, err
 }
 
-// resolveCanonical drives the compiled method processor and its processed-only
+// resolveCanonical drives the registered method processor and its processed-only
 // resolver with an explicit request. Failed processing retains the source slot.
 func resolveCanonical(t *testing.T, req rpc.Request, c adjudication.Corroboration, obs []rpc.Observation) (adjudication.Outcome, error) {
 	t.Helper()
-	plan := compiledPlan(t, req.Method)
+	plan := registeredPlan(t, req.Method)
 	return adjudication.ResolveObservations(context.Background(), plan.Engine, &c, false, req, obs)
 }
 
 func resolveCanonicalPending(t *testing.T, req rpc.Request, obs []rpc.Observation) (adjudication.Outcome, error) {
 	t.Helper()
-	plan := compiledPlan(t, req.Method)
+	plan := registeredPlan(t, req.Method)
 	return adjudication.ResolveObservations(context.Background(), plan.Engine, nil, true, req, obs)
 }
 

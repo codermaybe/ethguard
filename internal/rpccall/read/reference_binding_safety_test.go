@@ -69,9 +69,9 @@ func bindingSafetyAggregate(t *testing.T, req rpc.Request, bodies []json.RawMess
 	ready := make(chan struct{})
 	var release sync.Once
 	var run bindingSafetyRun
-	spec, ok := methods.SpecFor(req.Method)
+	spec, lookupErr := methods.PlanFor(req.Method)
 	interner, canonical := spec.Engine.(adjudication.SlotInterner)
-	if !ok || !canonical || spec.Bind == nil {
+	if lookupErr != nil || !canonical || spec.Bind == nil {
 		t.Fatalf("%s lacks its registered processor/binding", req.Method)
 	}
 	bind := spec.Bind
@@ -97,7 +97,8 @@ func bindingSafetyAggregate(t *testing.T, req rpc.Request, bodies []json.RawMess
 		}
 		return bind(ctx, req, ref, raw, call)
 	}
-	plan, err := methods.CompilePlan(spec)
+	plan := spec
+	err := plan.ValidateExecution()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -175,7 +175,7 @@ func TestFeeHistoryBindingRejectsOfficialMismatchDespiteAliases(t *testing.T) {
 	raw1, h1 := bindingHeader(t, 1, "0x0")
 	raw2, h2 := bindingHeader(t, 2, h1)
 	headers := map[string]json.RawMessage{h1: raw1, h2: raw2}
-	plan := compiledPlan(t, MethodFeeHistory)
+	plan := registeredPlan(t, MethodFeeHistory)
 	req := rpc.Request{Method: MethodFeeHistory, Params: []any{"0x2", "0x2", []float64{}}}
 	ref := &rpc.ReferenceEvidence{Height: 2, Hash: h2}
 	good := json.RawMessage(`{"oldestBlock":"0x1","baseFeePerGas":["0xa","0xa","0xb"],"gasUsedRatio":[0.5,0.5]}`)
@@ -216,7 +216,7 @@ func TestFeeHistoryBindingUsesOfficialFields(t *testing.T) {
 	raw1, h1 := bindingHeader(t, 1, "0x0")
 	raw2, h2 := bindingHeader(t, 2, h1)
 	headers := map[string]json.RawMessage{h1: raw1, h2: raw2}
-	plan := compiledPlan(t, MethodFeeHistory)
+	plan := registeredPlan(t, MethodFeeHistory)
 	req := rpc.Request{Method: MethodFeeHistory, Params: []any{"0x2", "0x2", []float64{}}}
 	ref := &rpc.ReferenceEvidence{Height: 2, Hash: h2}
 	good := json.RawMessage(`{"oldestBlock":"0x1","baseFeePerGas":["0xa","0xa","0xb"],"gasUsedRatio":[0.5,0.5]}`)
@@ -315,7 +315,7 @@ func TestFeeHistoryBindingRejectsMalformedDimensions(t *testing.T) {
 }
 
 func TestFeeHistoryBindingDoesNotMaskOfficialErrors(t *testing.T) {
-	plan := compiledPlan(t, MethodFeeHistory)
+	plan := registeredPlan(t, MethodFeeHistory)
 	req := rpc.Request{Method: MethodFeeHistory, Params: []any{"0x2", "0x2", []float64{}}}
 	good := json.RawMessage(`{"oldestBlock":"0x1","baseFeePerGas":["0xa","0xa","0xb"],"gasUsedRatio":[0.5,0.5]}`)
 	for _, tc := range []struct {
@@ -355,7 +355,7 @@ func TestInclusionBindingUsesOfficialFields(t *testing.T) {
 		{MethodGetTransactionReceipt, "receipt-one", "transactionHash"},
 	} {
 		t.Run(method.name, func(t *testing.T) {
-			plan := compiledPlan(t, method.name)
+			plan := registeredPlan(t, method.name)
 			good := sampleResults(t, "block-receipt-tx", method.fixture)[0]
 			if method.name == MethodGetTransactionReceipt {
 				good = injectField(t, good, "logs", `[]`)

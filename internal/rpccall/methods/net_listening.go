@@ -10,12 +10,12 @@ import (
 // extension behind the Call-only read.
 const MethodListening = "net_listening"
 
-// listeningSpec is the method's compiled contract: boolean-object sampling
+// listeningSpec is the method's execution contract: boolean-object sampling
 // over the local resolver; the value is node-local, so sources are sampled
 // without clustering. No whole-key compatibility correction applies to this
 // method.
-func listeningSpec() MethodSpec {
-	return MethodSpec{
+func listeningSpec() adjudication.ReadPlan {
+	return adjudication.ReadPlan{
 		Method:   MethodListening,
 		Workload: adjudication.WorkloadSmall, Engine: adjudication.NewCheckedLocalEngine(processListening, adjudication.RuleCompareObject), Normalize: normalizeListening,
 	}

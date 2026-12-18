@@ -8,12 +8,12 @@ import (
 // this file owns: the block transaction count addressed by height or tag.
 const MethodGetBlockTransactionCountByNumber = "eth_getBlockTransactionCountByNumber"
 
-// blockTransactionCountByNumberSpec is the method's compiled contract:
+// blockTransactionCountByNumberSpec is the method's execution contract:
 // canonical quantity comparison over the strict resolver, a moving reference
 // riding the height parameter, and pending observed as a source-local read.
 // No whole-key compatibility correction applies to this method.
-func blockTransactionCountByNumberSpec() MethodSpec {
-	return MethodSpec{
+func blockTransactionCountByNumberSpec() adjudication.ReadPlan {
+	return adjudication.ReadPlan{
 		Method:    MethodGetBlockTransactionCountByNumber,
 		Workload:  adjudication.WorkloadSmall,
 		Engine:    adjudication.NewCheckedStrictEngine(standardQuantityProcessing(MethodGetBlockTransactionCountByNumber), adjudication.RuleCompareQuantity),

@@ -8,12 +8,12 @@ import (
 // the priority-fee suggestion.
 const MethodMaxPriorityFeePerGas = "eth_maxPriorityFeePerGas"
 
-// maxPriorityFeePerGasSpec is the method's compiled contract: quantity
+// maxPriorityFeePerGasSpec is the method's execution contract: quantity
 // sampling over the median resolver; the median resolver pins its
 // comparison-key class internally. No whole-key compatibility correction
 // applies to this method.
-func maxPriorityFeePerGasSpec() MethodSpec {
-	return MethodSpec{
+func maxPriorityFeePerGasSpec() adjudication.ReadPlan {
+	return adjudication.ReadPlan{
 		Method:    MethodMaxPriorityFeePerGas,
 		Workload:  adjudication.WorkloadSmall,
 		Engine:    adjudication.NewCheckedMedianEngine(medianQuantityProcessing(MethodMaxPriorityFeePerGas)),

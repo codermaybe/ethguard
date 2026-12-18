@@ -12,11 +12,11 @@ import (
 // block read addressed by hash.
 const MethodGetBlockByHash = "eth_getBlockByHash"
 
-// getBlockByHashSpec is the method's compiled contract: block-object
+// getBlockByHashSpec is the method's execution contract: block-object
 // strict comparison of canonical blocks with the hash-addressed admission
 // binding. No whole-key compatibility correction applies to this method.
-func getBlockByHashSpec() MethodSpec {
-	return MethodSpec{
+func getBlockByHashSpec() adjudication.ReadPlan {
+	return adjudication.ReadPlan{
 		Method:       MethodGetBlockByHash,
 		Workload:     adjudication.WorkloadHeavy,
 		RequestFacts: blockRequestFacts, Engine: adjudication.NewCanonicalEngine(processBlockByHash, adjudication.RuleCompareMethodSpecific), Normalize: normalizeBlockIdentity,

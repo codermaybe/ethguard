@@ -202,8 +202,8 @@ func TestTypedQuantityReadsCanonicalValue(t *testing.T) {
 	if string(decision.Value) != `"0xa"` {
 		t.Fatalf("value = %s, want canonical 0xa", decision.Value)
 	}
-	got := typedQuantity(t, compiledPlan(t, MethodChainID).Normalize, decision.Value)
-	want := typedQuantity(t, compiledPlan(t, MethodChainID).Normalize, json.RawMessage(`"0xa"`))
+	got := typedQuantity(t, registeredPlan(t, MethodChainID).Normalize, decision.Value)
+	want := typedQuantity(t, registeredPlan(t, MethodChainID).Normalize, json.RawMessage(`"0xa"`))
 	if got.Cmp(want) != 0 {
 		t.Fatalf("typed value = %s, typed canonical = %s", got, want)
 	}

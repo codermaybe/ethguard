@@ -101,7 +101,6 @@ func checkedRefusal(item SlotObservation) error {
 }
 
 func (f strictFunc) Corroborating() bool        { return true }
-func (f strictFunc) SingleSource() bool         { return false }
 func (f strictFunc) AcceptsProtocolError() bool { return false }
 
 func (f strictFunc) Process(_ context.Context, _ rpc.Request, item rpc.Observation, view jsonsafe.Value, _ rpc.AdmissionCaller) SlotObservation {
@@ -109,7 +108,6 @@ func (f strictFunc) Process(_ context.Context, _ rpc.Request, item rpc.Observati
 }
 
 func (f medianFunc) Corroborating() bool        { return false }
-func (f medianFunc) SingleSource() bool         { return false }
 func (f medianFunc) AcceptsProtocolError() bool { return false }
 
 func (f medianFunc) Process(_ context.Context, _ rpc.Request, item rpc.Observation, view jsonsafe.Value, _ rpc.AdmissionCaller) SlotObservation {
@@ -117,7 +115,6 @@ func (f medianFunc) Process(_ context.Context, _ rpc.Request, item rpc.Observati
 }
 
 func (f localFunc) Corroborating() bool        { return false }
-func (f localFunc) SingleSource() bool         { return false }
 func (f localFunc) AcceptsProtocolError() bool { return false }
 
 func (f localFunc) Process(_ context.Context, _ rpc.Request, item rpc.Observation, view jsonsafe.Value, _ rpc.AdmissionCaller) SlotObservation {

@@ -15,12 +15,12 @@ import (
 // owns: the single receipt read.
 const MethodGetTransactionReceipt = "eth_getTransactionReceipt"
 
-// getTransactionReceiptSpec is the method's compiled contract: canonical
+// getTransactionReceiptSpec is the method's execution contract: canonical
 // receipt-object comparison over the strict resolver with the receipt
 // admission binding. No whole-key compatibility correction applies to this
 // method.
-func getTransactionReceiptSpec() MethodSpec {
-	return MethodSpec{
+func getTransactionReceiptSpec() adjudication.ReadPlan {
+	return adjudication.ReadPlan{
 		Method:       MethodGetTransactionReceipt,
 		Workload:     adjudication.WorkloadDynamic,
 		RequestFacts: receiptRequestFacts, Engine: adjudication.NewCanonicalEngine(processReceipt, adjudication.RuleCompareMethodSpecific), Normalize: normalizeReceiptObject,

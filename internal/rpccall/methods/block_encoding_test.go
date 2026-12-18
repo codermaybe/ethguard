@@ -58,7 +58,7 @@ func TestBlockPolicyCanonicalizesCompleteOfficialValue(t *testing.T) {
 func TestOrdinaryBlockRejectsMinimalReferenceShape(t *testing.T) {
 	raw := json.RawMessage(`{"number":"0x10","hash":"0x` + strings.Repeat("a", 64) + `","vendor":true}`)
 	for _, method := range []string{MethodGetBlockByHash, MethodGetBlockByNumber} {
-		spec, _ := SpecFor(method)
+		spec, _ := PlanFor(method)
 		result, err := processEngineRawForTest(t.Context(), spec.Engine, rpc.Request{Method: method, Params: []any{"0x10", false}}, raw, nil)
 		if !errors.Is(err, rpc.ErrMalformedResponse) || len(result.Value()) != 0 {
 			t.Fatalf("ordinary block accepted incomplete reference shape: %v", err)
@@ -229,7 +229,7 @@ func TestBlockReferenceFallbackCannotBypassHeaderOrFullBodyChecks(t *testing.T) 
 			t.Fatalf("reference fallback hid declared %s", field)
 		}
 	}
-	plan := compiledPlan(t, MethodGetBlockByNumber)
+	plan := registeredPlan(t, MethodGetBlockByNumber)
 	if _, err := processPlanRawForTest(context.Background(), plan, rpc.Request{Method: MethodGetBlockByNumber, Params: []any{"0x1", true}}, reference, nil); err == nil {
 		t.Fatal("fullTx admission accepted reference-only object")
 	}

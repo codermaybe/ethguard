@@ -20,7 +20,7 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-func TestCompilePlanReferenceDefaultValidation(t *testing.T) {
+func TestReadPlanValidationReferenceDefaultValidation(t *testing.T) {
 	base := simulateV1Spec()
 	for _, tc := range []struct {
 		name  string
@@ -38,16 +38,17 @@ func TestCompilePlanReferenceDefaultValidation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := base
 			s.Reference = tc.ref
-			_, err := CompilePlan(s)
+			err := (s).ValidateExecution()
 			if (err == nil) != tc.valid {
-				t.Fatalf("CompilePlan error = %v, valid = %v", err, tc.valid)
+				t.Fatalf("ValidateExecution error = %v, valid = %v", err, tc.valid)
 			}
 		})
 	}
 }
 
 func TestSimulateV1ReferenceForms(t *testing.T) {
-	plan, err := CompilePlan(simulateV1Spec())
+	plan := simulateV1Spec()
+	err := plan.ValidateExecution()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +153,7 @@ func TestSimulateV1NormalizationOfficialResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan := compiledPlan(t, MethodSimulateV1)
+	plan := registeredPlan(t, MethodSimulateV1)
 	processed, err := processPlanRawForTest(context.Background(), plan, rpc.Request{Method: MethodSimulateV1}, result, nil)
 	if err != nil || !bytes.Equal(processed.Value(), want) {
 		t.Fatalf("canonical processor differs from typed oracle: %v", err)
@@ -174,7 +175,8 @@ func TestSimulateV1NormalizationOfficialResult(t *testing.T) {
 }
 
 func TestSimulateV1RejectsInvalidEIP1898Object(t *testing.T) {
-	plan, err := CompilePlan(simulateV1Spec())
+	plan := simulateV1Spec()
+	err := plan.ValidateExecution()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +219,8 @@ func TestSimulateErrorMessageKeepsTextSemantics(t *testing.T) {
 }
 
 func TestSimulateV1PreparationConsumesAllOfficialRequests(t *testing.T) {
-	plan, err := CompilePlan(simulateV1Spec())
+	plan := simulateV1Spec()
+	err := plan.ValidateExecution()
 	if err != nil {
 		t.Fatal(err)
 	}
