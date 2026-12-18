@@ -152,6 +152,9 @@ func (s *ReceiptsSubscription) fetchTransactionSupplier(ctx context.Context, sou
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		if err := s.head.epochs.Accept(supplier.Epoch); err != nil {
+			return nil, err
+		}
 		if err := response.Err(); err != nil {
 			return nil, err
 		}
@@ -397,6 +400,16 @@ func (s *ReceiptsSubscription) fetchReceiptSupplier(ctx context.Context, source 
 		// payload before the workspace lease ends; no unowned raw answer crosses
 		// the worker handoff, and no substitute wire facts are manufactured.
 		out.observation = rpc.Observation{}
+		return
+	}
+	// Retain the actual response under its lease, but receive its business
+	// meaning only while this request and source epoch are still current.
+	if err := ctx.Err(); err != nil {
+		out.err = err
+		return
+	}
+	if err := s.head.epochs.Accept(supplier.Epoch); err != nil {
+		out.err, out.reason = err, ContentStaleEpoch
 		return
 	}
 	if err := out.observation.Response.Err(); err != nil {

@@ -146,6 +146,9 @@ func (s *LogsSubscription) fetchSupplier(ctx context.Context, source Source, hea
 		if canceled := ctx.Err(); canceled != nil {
 			return nil, canceled
 		}
+		if err := s.head.epochs.Accept(supplier.Epoch); err != nil {
+			return nil, err
+		}
 		if err := response.Err(); err != nil {
 			return nil, err
 		}

@@ -197,6 +197,11 @@ func (s *HeadSubscription) fetchOne(f *headFetch, target headFetchTarget) {
 		s.finishLocked(nil)
 		return
 	}
+	if canceled := ctx.Err(); canceled != nil && !memoryFailure(err) {
+		lease.Release()
+		lease = PayloadLease{}
+		err = canceled
+	}
 	now := time.Now()
 	if err2 := s.epochs.Accept(target.epoch); err2 != nil && !memoryFailure(err) {
 		lease.Release()
