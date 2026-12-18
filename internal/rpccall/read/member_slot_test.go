@@ -344,6 +344,37 @@ func (e slotDimensionEvaluator) Evaluate(c *adjudication.Corroboration, obs []ad
 	return decision, err
 }
 
+type countingEvaluateEngine struct {
+	adjudication.ReadEngine
+	calls *atomic.Int32
+}
+
+func (e countingEvaluateEngine) Evaluate(c *adjudication.Corroboration, obs []adjudication.SlotObservation) (rpc.Decision, error) {
+	e.calls.Add(1)
+	return e.ReadEngine.Evaluate(c, obs)
+}
+
+func TestCanStopSkipsEvaluationBeforeSupportFloor(t *testing.T) {
+	a, state := slotFixture(t)
+	var calls atomic.Int32
+	state.plan.Engine = countingEvaluateEngine{ReadEngine: state.plan.Engine, calls: &calls}
+	state.slots[2] = memberSlot{Emission: pool.Emission{Src: state.slots[2].Src}}
+	a.admitSlot(state, 0)
+	if state.canStop() {
+		t.Fatal("one completed member reached corroboration")
+	}
+	if got := calls.Load(); got != 0 {
+		t.Fatalf("Evaluate called before support floor: %d", got)
+	}
+	a.admitSlot(state, 1)
+	if !state.canStop() {
+		t.Fatal("two matching completed members did not reach corroboration")
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("Evaluate calls after support floor = %d, want 1", got)
+	}
+}
+
 func TestPureEvaluateRequiresEarlierMembersAndEveryReturnedDimension(t *testing.T) {
 	a, state := slotFixture(t)
 	// The first frozen member has not been accounted yet, even though later

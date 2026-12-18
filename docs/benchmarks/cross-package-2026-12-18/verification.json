@@ -271,6 +271,48 @@
         "long soak",
         "end-to-end production benchmark including response processing"
       ]
+    },
+    {
+      "stage": "S13 early-stop optimization",
+      "input_commit": "d5090c64b715f9ef97691d3dd611e2fe4b603c23",
+      "authority": "The voting basis and support floor are frozen before collection. A Corroborated result cannot exist while fewer completed member observations than the fixed required support have been admitted; skipping Evaluate before that point cannot change a decision, source fact, cutoff, or cleanup action.",
+      "changes": [
+        "canStop counts completed fixed-member observations and returns false before constructing slot views or invoking Evaluate when the support floor is unreachable.",
+        "Retain the existing Evaluate, dimension, predecessor, pending, Forwarded, unanimity, internal-fault, cancellation, and cleanup checks once the floor is reachable.",
+        "Add a focused contract test proving Evaluate is skipped below the floor and still called exactly once when two matching members can corroborate."
+      ],
+      "verification": [
+        {
+          "command": "GOMAXPROCS=2 go test -buildvcs=false -p=1 -parallel=1 -count=1 ./internal/rpccall/read -run '^Test(CanStopSkipsEvaluationBeforeSupportFloor|PureEvaluateRequiresEarlierMembersAndEveryReturnedDimension)$'",
+          "result": "PASS",
+          "package_seconds": 0.004
+        },
+        {
+          "command": "GOMAXPROCS=2 go test -buildvcs=false -p=1 -parallel=1 -count=1 -race ./internal/rpccall/read -run '^Test(CanStopSkipsEvaluationBeforeSupportFloor|PureEvaluateRequiresEarlierMembersAndEveryReturnedDimension|StrictMinorityFailureWaitsForWholeRound|StrictLaterMajorityWaitsForEarlierRepresentative|StrictEarlyMajorityJoinsLateSourceWithoutReopeningDecision|StrictAllSourceFailuresIgnoreArrivalOrder|CallResourceEarlyStopWaitsForDataAndPendingRepresentative|CallResourceLateLocalDoesNotReopenFrozenDecision|MajorityFreezeIgnoresLateMaterialAndJoinsCleanup|CanonicalPendingSelectsSavedFirstMember|ForwardAndPendingKeepCandidateTableEmpty)$'",
+          "result": "PASS"
+        },
+        {
+          "command": "GOMAXPROCS=2 go test -buildvcs=false -p=1 -run '^$' -bench '^BenchmarkCanStopSequence$' -benchmem -benchtime=300ms -count=3 -cpu=1 ./internal/rpccall/read",
+          "result": "PASS",
+          "observations": [
+            "Baseline to optimized quorum-first medians: 3 members 4.4 microseconds/26 allocs/2944 B to 2.0 microseconds/13 allocs/1408 B; 5 members 9.3-13.3 microseconds/45 allocs/7536 B to 3.3-4.1 microseconds/16 allocs/2448 B; 9 members 23.5-24.5 microseconds/100 allocs/24507 B to 5.1-5.3 microseconds/23 allocs/4856 B.",
+            "Baseline to optimized no-quorum medians: 3 members 8.2-8.5 microseconds/59 allocs/5416 B to 8.4-8.9 microseconds/46 allocs/3880 B; 5 members 19.5-26.6 microseconds/128 allocs/15281 B to 13.1-13.6 microseconds/93 allocs/9961 B; 9 members 58.1-60.3 microseconds/346 allocs/54615 B to 36.0-38.8 microseconds/237 allocs/33428 B.",
+            "The one-member case is a fixed-floor control and cannot corroborate; the shortcut reduced it from about 1.6 microseconds/12 allocs to about 70 nanoseconds/1 alloc."
+          ]
+        }
+      ],
+      "development_failures": [
+        "The first focused test fixture left an unobserved slot carrying a successful raw response without a processed value; resetting it to the real unobserved slot shape fixed the fixture, and the targeted test passed.",
+        "The arrival-order helper originally used Evaluate as its coordinator acknowledgement; after the safe pre-floor shortcut it now waits for synctest quiescence, preserving the admission boundary without requiring an evaluation that is intentionally skipped. The temporary benchmark was removed after measurement."
+      ],
+      "not_run": [
+        "full suite",
+        "go vet",
+        "external providers/Anvil",
+        "cross-platform runs",
+        "long soak",
+        "full response-to-freeze benchmark with live transports"
+      ]
     }
   ]
 }

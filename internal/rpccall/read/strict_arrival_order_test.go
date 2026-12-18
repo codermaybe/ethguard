@@ -121,7 +121,8 @@ func startArrivalCall(t *testing.T, ctx context.Context, responses [3]rpc.Respon
 func (c *arrivalCall) admit(t *testing.T, member int) {
 	t.Helper()
 	close(c.sources[member].release)
-	<-c.engine.evaluated
+	// Evaluate is intentionally skipped while the fixed support floor is
+	// unreachable; quiescence acknowledges coordinator admission instead.
 	synctest.Wait()
 }
 func (c *arrivalCall) pending(t *testing.T, blocked ...int) {

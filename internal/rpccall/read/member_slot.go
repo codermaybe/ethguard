@@ -319,6 +319,19 @@ func (state *invocationState) canStop() bool {
 		return false
 	}
 	rule := state.basis.Corroboration
+	required := rule.Required(len(state.slots))
+	completed := 0
+	for i := range state.slots {
+		if state.slots[i].complete {
+			completed++
+		}
+	}
+	// A corroborated result cannot reach the fixed support floor while fewer
+	// than that many member observations have completed. Avoid building a
+	// temporary view and invoking the engine until an early stop is possible.
+	if completed < required {
+		return false
+	}
 	decision, err := state.plan.Engine.Evaluate(&rule, state.slotObservations())
 	if err != nil || decision.Status != rpc.Corroborated {
 		return false
