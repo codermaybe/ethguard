@@ -266,7 +266,7 @@ flowchart TD
 
 `ReferenceSpec` 的 `Kind` 表达 none／hash-at／height-at／height-fields-at，`ImplicitTag`声明无显式区块参数但依赖时间观察的请求；`Positions` 是字符串参数位置，`ParamPos` 与 `Fields` 是对象高度字段，`EIP1898` 表示同一位置的对象形态。requirement 和 rewrite 来自同一声明，不再独立猜测。level 来自请求；safe/finalized 不复用 latest evidence。字段缺省、mixed tags、显式 pin、pending 和 requireCanonical 的逐方法行为见 [引用矩阵](moving-tag-matrix.md)。
 
-`ReferenceStage` 由 Runtime 驱动完整头采集、校验和缺失父路径补取，再调用纯路径选择算法。每次调用建立自己的参考，明确高度保留该高度，safe/finalized 保留请求层级。业务 `ReadPlan.Read` 与 `Bind` 在同一调用边界内执行来源依赖：日志按完整冻结路径逐块按 hash 读取，feeHistory 校验窗口头承诺，交易和回执校验来源报告的包含块。失败保留对应阶段证据及固定分母。
+`ReferenceService` 授权独立查询、规范化移动 tag 并冻结新 Basis；`ReferenceStage` 解析同一 Basis、设置调用私有接收上限、捕获每轮材料，并在原始 deadline 内依次建立范围两端。`StrictHeadEstablishment` 驱动完整头采集、验证和父路径补取，再调用纯路径算法；它在记录整轮结论前按原始 Basis 执行唯一的具体建立用途检查，stage 不再重复检查或重写 Tag。Standalone 只接受 Corroborated；业务 Forwarded 要求 singleton／Floor=0、Accepted／Basis=1／Required=1、完整匹配的 Participants 和 Support、无 Reject 和合法 hash，创世高度 0 有效。每次调用建立自己的参考，明确高度与 safe/finalized 层级不变。可注入 `read.ReferenceStage` 的消费端仍拒绝 nil 成功证据和二次 attach，`PrepareWithReference` 仍独立检查声明、Tag 与 Basis。业务 `ReadPlan.Read` 与 `Bind` 保留路径和对象绑定：日志按完整冻结路径逐块按 hash 读取，feeHistory 校验窗口头承诺，交易和回执校验来源报告的包含块。失败保留已有两端证据及固定分母；`eth_blockNumber` 直接投影参考高度，不另发业务取数。
 
 ### ReadEngine 统一裁决接口
 
@@ -305,7 +305,7 @@ read 的长期成员状态仅由冻结顺序的 `[]memberSlot` 拥有。收包�
 
 并发与接收边界由 `runtime` 的 `Limiter`、`decodeGate` 与 `defaultReceiveLimits` 统一控制：读取按方法 `WorkloadClass`（`Small`/`Dynamic`/`Heavy`）在对应车道获取并发槽位并推导静态 `ReceiveLimits`（64KiB / 1MiB / 8MiB，请求上限 2MiB）；Heavy 档位 JSON 解码进入共享 `decodeGate`（`min(max(GOMAXPROCS, 1), 2)` 槽位），同源依赖网络调用期间释放解码槽位，返回后按原 ctx 重新获取。
 
-有界接口均为单一路径：`read.Aggregator.ExecutePlan(ctx, req, plan, requireCorroboration, limits)`、`read.ReferenceStage.Establish(ctx, invocation, request, limits)` 与 `runtime.ReferenceService.Establish(ctx, tag, limits)` 直接接收 `ReceiveLimits`，不保留无界/有界双入口。`sourcecapture.Capture` 独立管理显式原始审计材料的留存上限。
+有界接口均为单一路径：`read.Aggregator.ExecutePlan(ctx, req, plan, requireCorroboration, limits)`、`read.ReferenceStage.Establish(ctx, basis, request, limits)` 与 `runtime.ReferenceService.Establish(ctx, tag, limits)` 直接接收 `ReceiveLimits`，不保留无界/有界双入口。`sourcecapture.Capture` 独立管理显式原始审计材料的留存上限。
 
 `Client.Close` 标记关闭、取消 owner 生命周期、关闭 `Limiter` 与 `pool`，并等待已登记的适配器订阅交付 worker 完成；普通调用在自身清理结束后归还车道槽位。
 
@@ -328,7 +328,7 @@ read 的长期成员状态仅由冻结顺序的 `[]memberSlot` 拥有。收包�
 | ethobject／client/values／client：交易与回执的单源模型及最终 typed 值 | 单源验证复用模型，跨来源仅保留规范正文；最终 typed 构造保留明确交付边界 | 独立 TransactionPayload 是调用者输入；TransactionSender 关系检查与 provider／adapter 错误归属保持独立 |
 | protocol/fromrpc／client/values／ethadapter：原生计算共同消费选中 ethapi branch，adapter 独立转换 geth 类型 | 核心扩展字段不再受 geth JSON 二次语法约束；adapter 转换仍可独立失败 | `calculation_boundary_test.go` 保留跨分支开放字段反例；原生 ErrMalformedResponse、用户 ErrInvalidRequest、adapter ConversionError 不可混合 |
 | adjudication／read：Outcome 内完成校验投影，`resolveValue` 再 Validate／ProjectSources | 保留 coordinator 接纳边界；健康、事件、证据继续消费同一 verdict，不重跑方法解释 | 自定义 resolver、冻结成员身份核对及派生 fault 去重不能省略；Outcome 不是可选能力 |
-| adjudication／runtime／read：ReferenceEvidence 建立、stage 接纳和 rewrite 复核 | 规则已集中于 `internal/rpccall/adjudication/reference.go`，保留不同信任边界 | standalone Anchor 与单源业务 Forwarded 不同；失败的部分证据不等于已建立 reference |
+| adjudication／runtime／read：ReferenceEvidence 用途与消费校验 | 规则集中于 `internal/rpccall/adjudication/reference.go`；runtime 仅在 StrictHeadEstablishment 检查一次具体建立用途，read／rewrite 保留外来输入边界 | standalone Anchor 与单源业务 Forwarded 不同；失败的部分证据不等于已建立 reference；声明、Basis、Tag 和路径绑定不能因内建实现已检查而删除 |
 | subscription：EpochGate 并发有效性、HeadTracker 串行路径、内容网络前后复核 | 保留各自生命周期，不合并为一个状态 | 请求期间退休需要完成后复核；provider 内容坏与内部 fatal error 不可统一成 stale |
 | endpoint／config／runtime／pool：纯身份解析、可变配置规范化、冻结目标装配和成员保存 | 身份算法只有 endpoint 一个 owner；公开配置可被调用者修改，装配重新解析不是第二套算法 | 显示名不等于 canonical endpoint ID；相对 IPC 路径在配置边界冻结，不能借缓存忽略公开字段变更 |
 | observe／pool／client：HealthSnapshot、健康记账和 Activity 展示 | 保留被动数据、生产和显示分工，不增加独立连接状态推断 | observed 不表示就绪，Activity 不决定投票资格；有界错误文本与 Sources 的错误值快照用途不同 |

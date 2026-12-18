@@ -21,15 +21,11 @@ type ReferenceStageConfig struct {
 	Recorder observe.Recorder
 }
 
-// ReferenceStage implements the aggregator-owned establishment seam over the
-// shared common-path selection algorithm. One stage is constructed per client; each
-// establishment runs on the caller's frozen basis, so the
-// reference rounds and the business round share members, thresholds, and
-// error assembly — the same assembly the facade's resolver service runs,
-// because both drive one StrictHeadEstablishment. Establishment failure
-// returns the evidence the rounds formed beside the error: the caller keeps
-// that evidence visible to the decision and never starts the business
-// fan-out without its reference.
+// ReferenceStage implements the read-owned establishment seam and serves
+// standalone anchors through the same StrictHeadEstablishment. It authorizes
+// call-local ceilings, resolves the frozen Basis, captures each round, and
+// establishes range endpoints under one operation deadline. Strict owns each
+// round's purpose gate; the stage returns its evidence even on failure.
 type ReferenceStage struct {
 	pool   *pool.Pool
 	strict *StrictHeadEstablishment
@@ -90,26 +86,19 @@ func (s *ReferenceStage) boundedStage(ctx context.Context, limits read.ReceiveLi
 func (s *ReferenceStage) establish(ctx context.Context, basis adjudication.Basis, request rpc.ReferenceRequest, purpose adjudication.ReferencePurpose) (*rpc.ReferenceEvidence, error) {
 	ctx, cancel := pool.OperationContext(ctx)
 	defer cancel()
-	if !request.IsValid() {
-		return nil, fmt.Errorf("reference: unknown reference kind %q: %w", request.Kind, rpc.ErrInvalidRequest)
-	}
-	// The same frozen basis drives collection and evidence validation.
+	// Public business requests were validated before authorization; the service
+	// constructs a valid standalone request. Range endpoints were checked with
+	// their containing request. The original Basis reaches the round's gate.
 	members, err := s.basisSources(basis)
 	if err != nil {
 		return nil, err
 	}
 	spelling := request.Spelling()
-	round, err := s.strict.establish(ctx, members, basis.Corroboration, spelling, purpose)
+	round, err := s.strict.establish(ctx, members, basis, spelling, purpose)
 	if round.collectErr != nil || round.emissions != nil {
 		captureEmission(ctx, round.emissions, round.collectErr)
 	}
 	ref := round.reference
-	// The evidence records the requested tag: latest rides as the default
-	// reference with no tag, every other level names itself.
-	ref.Tag = taggedOriginTag(spelling)
-	if err == nil {
-		err = adjudication.ValidateReferenceEvidence(purpose, basis, spelling, ref)
-	}
 	if err != nil {
 		// A failed establishment hands back the evidence it formed: the
 		// caller keeps it visible to the decision and never starts the

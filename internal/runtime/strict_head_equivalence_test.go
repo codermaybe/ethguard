@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/rpccall/read"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/internal/sources/transport"
 	nativehttp "github.com/codermaybe/ethguard/internal/sources/transport/http"
@@ -240,7 +241,7 @@ func TestReferenceNoCommonConclusions(t *testing.T) {
 			recorder := &cutoffRecorder{}
 			e := NewStrictHeadEstablishment(p, recorder, 0)
 			e.responseLimit, e.identityResponseLimit = limit, 512
-			round, err := e.establish(t.Context(), nil, adjudication.Corroboration{Floor: 2}, "latest", adjudication.ReferencePurposeBusiness)
+			round, err := e.establish(t.Context(), p.VotingMembers(), read.FreezeBasis(p.VotingMembers(), adjudication.Corroboration{Floor: 2}), "latest", adjudication.ReferencePurposeBusiness)
 			ref := round.reference
 			if !errors.Is(err, tc.cause) || ref.Status != rpc.Unknown || ref.Hash != "" || ref.Adjudication.Reason != tc.reason || ref.Adjudication.Basis != len(nodes) || ref.Adjudication.Required != len(nodes)/2+1 || len(ref.Adjudication.Candidates) != tc.groups || len(ref.Support) != tc.support || len(ref.Reject) != tc.reject || len(ref.Sources) != len(nodes) || len(ref.Participants) != len(nodes) {
 				t.Fatalf("no-common conclusion: %+v / %v", ref, err)
@@ -269,7 +270,7 @@ func TestReferenceMissingParentsKeepTipConflict(t *testing.T) {
 	}
 	p := equivPool(t, nodes)
 	recorder := &cutoffRecorder{}
-	round, err := NewStrictHeadEstablishment(p, recorder, 0).establish(t.Context(), nil, adjudication.Corroboration{Floor: 2}, "latest", adjudication.ReferencePurposeBusiness)
+	round, err := NewStrictHeadEstablishment(p, recorder, 0).establish(t.Context(), p.VotingMembers(), read.FreezeBasis(p.VotingMembers(), adjudication.Corroboration{Floor: 2}), "latest", adjudication.ReferencePurposeBusiness)
 	ref := round.reference
 	if !errors.Is(err, rpc.ErrConflict) || ref.Status != rpc.Unknown || ref.Hash != "" || ref.Adjudication.Reason != rpc.ReasonConflictingCandidates || len(ref.Adjudication.Candidates) != 3 || len(ref.Support) != 1 || len(ref.Reject) != 2 || len(ref.Paths) != 0 || len(ref.CollectionFaults) != 0 {
 		t.Fatalf("ordinary parent omissions replaced tip conclusion: %+v / %v", ref, err)
@@ -331,7 +332,7 @@ func TestReferenceInternalFailurePreservesRoundEvidence(t *testing.T) {
 			}
 			t.Cleanup(p.Close)
 			recorder := &cutoffRecorder{}
-			round, err := NewStrictHeadEstablishment(p, recorder, 0).establish(t.Context(), nil, adjudication.Corroboration{Floor: 2}, "latest", adjudication.ReferencePurposeBusiness)
+			round, err := NewStrictHeadEstablishment(p, recorder, 0).establish(t.Context(), p.VotingMembers(), read.FreezeBasis(p.VotingMembers(), adjudication.Corroboration{Floor: 2}), "latest", adjudication.ReferencePurposeBusiness)
 			ref := round.reference
 			if !errors.Is(err, rpc.ErrInvalidOutcome) || errors.Is(err, pool.ErrAllSourcesDown) || ref.Status != rpc.Unknown || ref.Hash != "" || ref.Adjudication.Reason != rpc.ReasonInternalFailure || ref.Adjudication.Basis != 3 || ref.Adjudication.Required != 2 || len(ref.Sources) != 3 || len(ref.Participants) != 3 {
 				t.Fatalf("internal failure lost round facts: %+v / %v", ref, err)

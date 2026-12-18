@@ -49,7 +49,25 @@ func TestReferenceEvidenceForwardedAdmission(t *testing.T) {
 			if tc.change != nil {
 				tc.change(&basis, &ref)
 			}
-			err := ValidateReferenceEvidence(tc.purpose, basis, "latest", ref)
+			var err error
+			if tc.purpose == ReferencePurposeStandaloneAnchor {
+				err = ValidateReferenceEvidence(tc.purpose, basis, "latest", ref)
+			} else {
+				// Rewrite is also the consumer boundary for an injected read
+				// stage; it must enforce the rule independently of runtime.
+				plan := ReadPlan{Method: "eth_plan", Reference: ReferenceSpec{Kind: ReferenceShapeHashAt, Positions: []int{0}}}
+				frozen, freezeErr := FreezeRequest(rpc.Request{Method: plan.Method, Params: []any{"latest"}}, frozenLimits())
+				if freezeErr != nil {
+					t.Fatal(freezeErr)
+				}
+				_, _, err = frozen.PrepareWithReference(plan, ref, true, basis)
+				if err == nil && frozen.Request().Params[0] != ref.Hash {
+					t.Fatalf("accepted reference did not pin the request: %+v", frozen.Request())
+				}
+				if err != nil && frozen.Request().Params[0] != "latest" {
+					t.Fatalf("rejected reference changed the request: %+v", frozen.Request())
+				}
+			}
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("admission error = %v, want %v", err, tc.want)
 			}

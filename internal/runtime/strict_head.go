@@ -29,13 +29,11 @@ func taggedOriginTag(tag string) string {
 // voting fan-out over a frozen member snapshot, strict clustering on the head
 // identity under a corroboration snapshot, and the purpose's reference gate.
 //
-// It is the one implementation for strict head references. Both the
-// establishment stage (reference rounds inside a business invocation) and the
-// facade's ReferenceService (direct queries) drive it, so reference
-// rounds and business rounds share members, thresholds, and error assembly.
-// The engine owns the round: collection binding, verified head identities, and
-// evidence projection; it deliberately does not own an invocation or a
-// registry — there is no second aggregation coordinator here.
+// ReferenceStage drives this implementation for both business pins and
+// standalone anchors. The engine owns collection binding, verified identities,
+// evidence projection, and the concrete round's purpose gate on the caller's
+// frozen Basis, including its one recorded outcome. It does not own a business
+// invocation or a method registry.
 type StrictHeadEstablishment struct {
 	pool    *pool.Pool
 	rec     observe.Recorder
@@ -64,24 +62,20 @@ type strictHeadRound struct {
 	collectErr error
 }
 
-// establish runs one round for the requested tag. A nil member snapshot
-// selects the pool's current voting members (direct facade calls); an
-// explicit snapshot is the invocation's frozen basis (establishment stage).
-// Every round uses fixed-basis voting with the caller's construction rule.
-// A failed round returns partial evidence alongside the error: the faults stay
-// on the reference the caller sees.
-func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool.Source, snap adjudication.Corroboration, tag string, purpose adjudication.ReferencePurpose) (strictHeadRound, error) {
+// establish runs one round over the members resolved from the caller's frozen
+// Basis. Collection uses its rule; the purpose gate uses the original identities
+// rather than rebuilding a Basis from the pool's display identities. A failed
+// round returns partial evidence alongside the error.
+func (e *StrictHeadEstablishment) establish(ctx context.Context, members []*pool.Source, basis adjudication.Basis, tag string, purpose adjudication.ReferencePurpose) (strictHeadRound, error) {
 	ctx, cancel := pool.OperationContext(ctx)
 	defer cancel()
 	started := time.Now()
-	if members == nil {
-		members = e.pool.VotingMembers()
-	}
-	common := e.collectCommon(ctx, members, snap, tag)
-	return e.finishCommon(members, snap, tag, purpose, common, started)
+	common := e.collectCommon(ctx, members, basis.Corroboration, tag)
+	return e.finishCommon(basis, tag, purpose, common, started)
 }
 
-func (e *StrictHeadEstablishment) finishCommon(members []*pool.Source, snap adjudication.Corroboration, tag string, purpose adjudication.ReferencePurpose, common commonHeadRound, started time.Time) (strictHeadRound, error) {
+func (e *StrictHeadEstablishment) finishCommon(basis adjudication.Basis, tag string, purpose adjudication.ReferencePurpose, common commonHeadRound, started time.Time) (strictHeadRound, error) {
+	snap := basis.Corroboration
 	emissions, collectErr := common.emissions, common.err
 	if collectErr == nil {
 		answered := false
@@ -113,7 +107,7 @@ func (e *StrictHeadEstablishment) finishCommon(members []*pool.Source, snap adju
 		ref := evidenceFromDecision(decision, tag)
 		ref.Hash, ref.Height, ref.Paths = common.target.Hash, common.target.Number, paths
 		if err == nil {
-			err = adjudication.ValidateReferenceEvidence(purpose, adjudication.FreezeBasis(participants, snap), tag, ref)
+			err = adjudication.ValidateReferenceEvidence(purpose, basis, tag, ref)
 		}
 		if errors.Is(err, rpc.ErrGuaranteeNotMet) {
 			decision.Adjudication.Reason = rpc.ReasonGuaranteeNotMet
@@ -130,7 +124,7 @@ func (e *StrictHeadEstablishment) finishCommon(members []*pool.Source, snap adju
 	slotOutcome := adjudication.UnassessedOutcome(observations)
 	decision := slotOutcome.Decision
 	decision.Participants = participants
-	decision.Adjudication.Required = snap.Required(len(members))
+	decision.Adjudication.Required = basis.Required()
 	if errors.Is(collectErr, context.Canceled) || errors.Is(collectErr, context.DeadlineExceeded) {
 		// Collection has already fixed this round's failure. Preserve admitted
 		// source facts without adjudicating partial tips into success or shortage.

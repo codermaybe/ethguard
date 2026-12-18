@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/rpccall/read"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	"github.com/codermaybe/ethguard/internal/sources/transport"
 	nativehttp "github.com/codermaybe/ethguard/internal/sources/transport/http"
@@ -86,7 +87,7 @@ func TestReferenceCancellationAfterAdmittedTip(t *testing.T) {
 			if !errors.Is(common.err, context.Canceled) || !errors.Is(common.err, cause) || common.found || len(common.tips) != 1 || common.tips[members[0].ID()].Hash != hash {
 				t.Fatalf("canceled collection lost admitted tip: %+v", common)
 			}
-			round, err := e.finishCommon(members, rule, "latest", adjudication.ReferencePurposeBusiness, common, time.Now())
+			round, err := e.finishCommon(read.FreezeBasis(members, rule), "latest", adjudication.ReferencePurposeBusiness, common, time.Now())
 			ref := round.reference
 			if !errors.Is(err, context.Canceled) || !errors.Is(err, cause) || errors.Is(err, rpc.ErrInsufficientSupport) || ref.Status != rpc.Unknown || ref.Hash != "" || ref.Adjudication.Reason != rpc.ReasonUnassessed || len(ref.Participants) != 3 || len(ref.Sources) != 3 || len(ref.CollectionFaults) != 1 || !errors.Is(ref.CollectionFaults[0], cause) {
 				t.Fatalf("canceled round was adjudicated or lost evidence: %+v / %v", ref, err)
@@ -142,7 +143,7 @@ func TestReferenceSourceDeadlineIsNotCallCancellation(t *testing.T) {
 	p := equivPool(t, nodes)
 	recorder := &cutoffRecorder{}
 	e := NewStrictHeadEstablishment(p, recorder, 100*time.Millisecond)
-	round, err := e.establish(t.Context(), nil, adjudication.Corroboration{Floor: 3}, "latest", adjudication.ReferencePurposeBusiness)
+	round, err := e.establish(t.Context(), p.VotingMembers(), read.FreezeBasis(p.VotingMembers(), adjudication.Corroboration{Floor: 3}), "latest", adjudication.ReferencePurposeBusiness)
 	ref := round.reference
 	if !errors.Is(err, rpc.ErrInsufficientSupport) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || t.Context().Err() != nil || ref.Status != rpc.Unknown || len(ref.Support) != 2 || ref.Adjudication.Required != 3 || len(ref.CollectionFaults) != 0 || !errors.Is(ref.Sources[2].Exchange.Cause, context.DeadlineExceeded) {
 		t.Fatalf("source deadline became call cancellation: %+v / %v", ref, err)
@@ -241,7 +242,7 @@ func TestReferenceCancellationDuringCleanupKeepsCompletedRound(t *testing.T) {
 	}()
 	recorder := &cutoffRecorder{}
 	e := NewStrictHeadEstablishment(p, recorder, 0)
-	round, err := e.establish(ctx, nil, adjudication.Corroboration{Floor: 2}, "latest", adjudication.ReferencePurposeBusiness)
+	round, err := e.establish(ctx, p.VotingMembers(), read.FreezeBasis(p.VotingMembers(), adjudication.Corroboration{Floor: 2}), "latest", adjudication.ReferencePurposeBusiness)
 	ref := round.reference
 	if err != nil || ctx.Err() == nil || ref.Status != rpc.Corroborated || ref.Hash != hash || len(ref.Support) != 2 || len(ref.Paths) != 2 || len(ref.CollectionFaults) != 0 || !errors.Is(ref.Sources[2].Exchange.Cause, rpc.ErrDecisionComplete) {
 		t.Fatalf("cleanup cancellation revised completed reference: %+v / %v", ref, err)

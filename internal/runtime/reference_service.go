@@ -14,9 +14,9 @@ import (
 // is what observability events name as the establishment call's method.
 const anchorMethodName = "anchor"
 
-// ReferenceService establishes standalone references through the client's
-// shared stage. The stage owns tag routing and candidate/confirmation rules;
-// the service supplies the construction-time rule and a fresh invocation.
+// ReferenceService authorizes standalone queries, normalizes their moving tag,
+// and freezes a fresh Basis. The shared stage establishes the reference with
+// the standalone purpose; no business read or cross-call reference is reused.
 type ReferenceService struct {
 	stage *ReferenceStage
 	rule  adjudication.Corroboration
@@ -52,18 +52,11 @@ func (s *ReferenceService) Establish(ctx context.Context, tag string, limits rea
 	}
 	basis := read.FreezeBasis(stage.pool.VotingMembers(), s.rule)
 	evidence, err := stage.establish(ctx, basis, rpc.ReferenceRequest{Kind: kind}, adjudication.ReferencePurposeStandaloneAnchor)
-	return referenceServiceResult(evidence, err)
-}
-
-func referenceServiceResult(evidence *rpc.ReferenceEvidence, err error) (rpc.ReferenceEvidence, error) {
-	if err != nil {
-		if evidence == nil {
-			return rpc.ReferenceEvidence{}, err
-		}
-		return *evidence, err
-	}
 	if evidence == nil {
-		return rpc.ReferenceEvidence{}, fmt.Errorf("anchor: establishment completed without evidence: %w", rpc.ErrReferenceRequired)
+		if err == nil {
+			err = fmt.Errorf("anchor: establishment completed without evidence: %w", rpc.ErrReferenceRequired)
+		}
+		return rpc.ReferenceEvidence{}, err
 	}
-	return *evidence, nil
+	return *evidence, err
 }

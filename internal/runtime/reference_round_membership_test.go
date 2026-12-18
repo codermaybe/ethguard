@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/rpccall/read"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
 	nativehttp "github.com/codermaybe/ethguard/internal/sources/transport/http"
 	"github.com/codermaybe/ethguard/observe"
@@ -88,6 +89,45 @@ func TestReferenceBasisSourcesPreservesDirectBasis(t *testing.T) {
 	}
 }
 
+// Resolving an ID to a connection must not replace the frozen identity used by
+// the purpose gate. In particular, a foreign display identity cannot acquire a
+// valid Forwarded pin just because it names the same pool member ID.
+func TestReferenceStageUsesFrozenBasisForPurpose(t *testing.T) {
+	for _, foreign := range []bool{false, true} {
+		t.Run(fmt.Sprintf("foreign=%t", foreign), func(t *testing.T) {
+			raw, hash := equivHeader(t, 0, "0x1")
+			nodes := equivFleet(t, rpctest.Value(raw))
+			p := equivPool(t, nodes)
+			recorder := &cutoffRecorder{}
+			stage := NewReferenceStage(ReferenceStageConfig{Pool: p, Recorder: recorder})
+			member := p.VotingMembers()[0].Ref()
+			frozen := member
+			if foreign {
+				frozen.Name = "caller-owned display"
+			}
+			basis := adjudication.FreezeBasis([]rpc.SourceRef{frozen}, adjudication.Corroboration{Mode: rpc.CorroborationForwarded})
+			ref, err := stage.Establish(t.Context(), basis, rpc.ReferenceRequest{Kind: rpc.ReferenceSafe}, testReceiveLimits())
+			if ref == nil || ref.Status != rpc.Forwarded || ref.Tag != "safe" || ref.Adjudication.Basis != 1 || ref.Adjudication.Required != 1 || len(ref.Participants) != 1 || ref.Participants[0] != member || len(ref.Support) != 1 || ref.Support[0] != member || len(ref.Sources) != 1 {
+				t.Fatalf("lost admitted singleton evidence: %+v / %v", ref, err)
+			}
+			wantEvent := "forwarded"
+			if foreign {
+				wantEvent = "failed"
+				if !errors.Is(err, rpc.ErrGuaranteeNotMet) || ref.Hash != "" || len(ref.Paths) != 0 || ref.Adjudication.Reason != rpc.ReasonGuaranteeNotMet {
+					t.Fatalf("foreign frozen identity acquired a pin: %+v / %v", ref, err)
+				}
+			} else if err != nil || ref.Hash != hash || ref.Height != 0 || ref.Adjudication.Reason != rpc.ReasonAccepted || len(ref.Paths) != 1 {
+				t.Fatalf("valid genesis singleton lost its pin: %+v / %v", ref, err)
+			}
+			if len(recorder.events) != 1 || recorder.events[0].Status != wantEvent {
+				t.Fatalf("purpose gate did not own the recorded outcome: %+v", recorder.events)
+			}
+			assertReferenceCallCount(t, nodes[0], "eth_getBlockByNumber", 1)
+			assertReferenceCallCount(t, nodes[0], "eth_getBalance", 0)
+		})
+	}
+}
+
 // Reference rounds preserve every member slot even when the majority allows
 // them to cancel an already started minority request.
 func TestReferenceRoundKeepsFrozenMembership(t *testing.T) {
@@ -113,7 +153,7 @@ func TestReferenceRoundKeepsFrozenMembership(t *testing.T) {
 				return nil, call.Context.Err()
 			})
 			engine := NewStrictHeadEstablishment(p, observe.Nop, 2*time.Second)
-			round, err := engine.establish(context.Background(), sources, snap, tag, adjudication.ReferencePurposeStandaloneAnchor)
+			round, err := engine.establish(context.Background(), sources, read.FreezeBasis(sources, snap), tag, adjudication.ReferencePurposeStandaloneAnchor)
 			if err != nil {
 				t.Fatalf("establish %s: %v", tag, err)
 			}

@@ -10,6 +10,7 @@ import (
 
 	objectheader "github.com/codermaybe/ethguard/internal/ethobject/header"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
+	"github.com/codermaybe/ethguard/internal/rpccall/read"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/codermaybe/ethguard/rpctest"
@@ -78,7 +79,7 @@ func TestCommonReferenceCompletesAncestryWithoutWaitingForMinority(t *testing.T)
 	engine := NewStrictHeadEstablishment(p, observe.Nop, 0)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	round, err := engine.establish(ctx, p.VotingMembers(), adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}, "latest", adjudication.ReferencePurposeBusiness)
+	round, err := engine.establish(ctx, p.VotingMembers(), read.FreezeBasis(p.VotingMembers(), adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}), "latest", adjudication.ReferencePurposeBusiness)
 	if err != nil || round.reference.Hash != hash101 || len(round.reference.Support) != 2 {
 		t.Fatalf("reference %+v: %v", round.reference, err)
 	}
@@ -91,7 +92,7 @@ func TestFixedHeightReferenceDoesNotFallBackToAncestor(t *testing.T) {
 	raw, _ := equivHeader(t, 100, "0x1")
 	nodes := equivFleet(t, rpctest.Value(raw), rpctest.Value(raw), rpctest.Value(raw))
 	p := equivPool(t, nodes)
-	round, err := NewStrictHeadEstablishment(p, observe.Nop, 0).establish(context.Background(), p.VotingMembers(), adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}, "0x65", adjudication.ReferencePurposeBusiness)
+	round, err := NewStrictHeadEstablishment(p, observe.Nop, 0).establish(context.Background(), p.VotingMembers(), read.FreezeBasis(p.VotingMembers(), adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}), "0x65", adjudication.ReferencePurposeBusiness)
 	if err == nil || round.reference.Hash != "" {
 		t.Fatalf("wrong height accepted: %+v / %v", round.reference, err)
 	}
