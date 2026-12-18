@@ -105,6 +105,53 @@ func adjudicationCore(
 	return judgment(decision, verdictsFromRanked(obs, ranked, skipped), err)
 }
 
+// ResolveCandidates concludes an already admitted, size-ranked candidate set.
+// The caller owns identity comparison and deterministic tie/member order; this
+// boundary owns the same strict/resource rules and outcome validation as Resolve.
+// It neither interprets nor manufactures response material or provenance.
+// The projected source facts and candidate member slices are independently owned.
+func ResolveCandidates(c Corroboration, obs []rpc.SourceSummary, candidates []rpc.CandidateGroup) (Outcome, error) {
+	obs = append([]rpc.SourceSummary(nil), obs...)
+	fail := func(err error) (Outcome, error) {
+		failed := UnassessedSources(obs)
+		failed.Decision.Adjudication.Required = c.Required(len(obs))
+		failed.Decision.Adjudication.Reason = rpc.ReasonInternalFailure
+		return completeOutcome(failed, err, obs, nil)
+	}
+	ranked := make([]cluster, len(candidates))
+	for i, candidate := range candidates {
+		if len(candidate.Sources) == 0 || i > 0 && len(candidate.Sources) > len(candidates[i-1].Sources) {
+			return fail(invalidOutcome("empty or unranked candidate group"))
+		}
+		ranked[i].sources = append([]rpc.SourceRef(nil), candidate.Sources...)
+	}
+	var skipped []skippedAnswer
+	grouped := make(map[string]bool, len(obs))
+	for _, candidate := range candidates {
+		for _, source := range candidate.Sources {
+			grouped[source.ID] = true
+		}
+	}
+	for _, input := range obs {
+		if err := input.Answer.Validate(input.Exchange); err != nil {
+			return fail(invalidOutcome("invalid candidate source facts"))
+		}
+		cause := SourceCause(input, false)
+		if grouped[input.Source.ID] != (cause == nil) {
+			return fail(invalidOutcome("candidate coverage differs from admitted sources"))
+		}
+		if cause != nil {
+			skipped = append(skipped, skippedAnswer{source: input.Source, err: cause})
+		}
+	}
+	var clusterErr error
+	if len(ranked) == 0 {
+		clusterErr = noValidResponse("strict", len(obs))
+	}
+	outcome, err := adjudicationCore(c, false, obs, ranked, skipped, clusterErr)
+	return completeOutcome(outcome, err, obs, nil)
+}
+
 // canonicalCore resolves clusters of already processed canonical values.
 func (f canonicalEngine) canonicalCore(c Corroboration, cobs []SlotObservation) (Outcome, error) {
 	ranked, skipped, err := rankCanonical(cobs, true)

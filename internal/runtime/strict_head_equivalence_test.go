@@ -13,6 +13,7 @@ import (
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/sources/pool"
+	"github.com/codermaybe/ethguard/internal/sources/transport"
 	nativehttp "github.com/codermaybe/ethguard/internal/sources/transport/http"
 	"github.com/codermaybe/ethguard/observe"
 	"github.com/codermaybe/ethguard/rpc"
@@ -208,6 +209,149 @@ func TestReferenceServiceCollectionFailureKeepsPartialEvidence(t *testing.T) {
 	}
 	if len(ref.Participants) != 3 || len(ref.Sources) != 3 || len(ref.SourceFaults) != 3 || len(ref.CollectionFaults) != 1 || !errors.Is(ref.CollectionFaults[0], pool.ErrAllSourcesDown) {
 		t.Fatalf("collection failure lost its source/collection evidence: %+v", ref)
+	}
+}
+
+// Genesis tips have no fetchable parent: these rounds exercise real no-common
+// completion rather than relying on a failed purpose gate after selection.
+func TestReferenceNoCommonConclusions(t *testing.T) {
+	first, _ := equivHeader(t, 0, "0x1")
+	second, _ := equivHeader(t, 0, "0x2")
+	third, _ := equivHeader(t, 0, "0x3")
+	limit := int64(max(len(first), len(second), len(third)) + 512)
+	large := largeReferenceReply(t, first, limit)
+	protocol := func(rpctest.Call) (any, error) { return nil, rpctest.RPCError(-32000, "no head") }
+	for _, tc := range []struct {
+		name                    string
+		serve                   []headHandler
+		cause                   error
+		reason                  rpc.DecisionReason
+		groups, support, reject int
+	}{
+		{"protocol-only", []headHandler{protocol, protocol, protocol}, rpc.ErrNoValidResponse, rpc.ReasonNoCandidate, 0, 0, 0},
+		{"single-cluster-shortage", []headHandler{rpctest.Value(first), protocol, protocol}, rpc.ErrInsufficientSupport, rpc.ReasonInsufficientSupport, 1, 1, 0},
+		{"genesis-conflict", []headHandler{rpctest.Value(first), rpctest.Value(second), protocol}, rpc.ErrConflict, rpc.ReasonConflictingCandidates, 2, 1, 1},
+		{"resource-unknown", []headHandler{rpctest.Value(first), rpctest.Value(second), rpctest.Value(large)}, rpc.ErrMemoryBudget, rpc.ReasonResourceLimit, 2, 1, 1},
+		{"resource-cannot-repair-split", []headHandler{rpctest.Value(first), rpctest.Value(second), rpctest.Value(third), rpctest.Value(large), protocol}, rpc.ErrConflict, rpc.ReasonConflictingCandidates, 3, 1, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			nodes := equivFleet(t, tc.serve...)
+			p := equivPool(t, nodes)
+			recorder := &cutoffRecorder{}
+			e := NewStrictHeadEstablishment(p, recorder, 0)
+			e.responseLimit, e.identityResponseLimit = limit, 512
+			round, err := e.establish(t.Context(), nil, adjudication.Corroboration{Floor: 2}, "latest", adjudication.ReferencePurposeBusiness)
+			ref := round.reference
+			if !errors.Is(err, tc.cause) || ref.Status != rpc.Unknown || ref.Hash != "" || ref.Adjudication.Reason != tc.reason || ref.Adjudication.Basis != len(nodes) || ref.Adjudication.Required != len(nodes)/2+1 || len(ref.Adjudication.Candidates) != tc.groups || len(ref.Support) != tc.support || len(ref.Reject) != tc.reject || len(ref.Sources) != len(nodes) || len(ref.Participants) != len(nodes) {
+				t.Fatalf("no-common conclusion: %+v / %v", ref, err)
+			}
+			for _, node := range nodes {
+				assertReferenceCallCount(t, node, "eth_getBlockByNumber", 1)
+				assertReferenceCallCount(t, node, "eth_getBlockByHash", 0)
+				assertReferenceCallCount(t, node, "eth_getBalance", 0)
+			}
+			if len(recorder.events) != 1 || recorder.events[0].Status != "failed" {
+				t.Fatalf("round conclusion was not recorded once: %+v", recorder.events)
+			}
+		})
+	}
+}
+
+func TestReferenceMissingParentsKeepTipConflict(t *testing.T) {
+	first, _ := equivHeader(t, 1, "0x11")
+	second, _ := equivHeader(t, 1, "0x22")
+	third, _ := equivHeader(t, 1, "0x33")
+	nodes := equivFleet(t, rpctest.Value(first), rpctest.Value(second), rpctest.Value(third))
+	for _, node := range nodes {
+		node.Handle("eth_getBlockByHash", func(rpctest.Call) (any, error) {
+			return nil, rpctest.RPCError(-32000, "missing parent")
+		})
+	}
+	p := equivPool(t, nodes)
+	recorder := &cutoffRecorder{}
+	round, err := NewStrictHeadEstablishment(p, recorder, 0).establish(t.Context(), nil, adjudication.Corroboration{Floor: 2}, "latest", adjudication.ReferencePurposeBusiness)
+	ref := round.reference
+	if !errors.Is(err, rpc.ErrConflict) || ref.Status != rpc.Unknown || ref.Hash != "" || ref.Adjudication.Reason != rpc.ReasonConflictingCandidates || len(ref.Adjudication.Candidates) != 3 || len(ref.Support) != 1 || len(ref.Reject) != 2 || len(ref.Paths) != 0 || len(ref.CollectionFaults) != 0 {
+		t.Fatalf("ordinary parent omissions replaced tip conclusion: %+v / %v", ref, err)
+	}
+	for _, node := range nodes {
+		assertReferenceCallCount(t, node, "eth_getBlockByNumber", 1)
+		assertReferenceCallCount(t, node, "eth_getBlockByHash", 3)
+		assertReferenceCallCount(t, node, "eth_getBalance", 0)
+	}
+	if len(recorder.events) != 1 {
+		t.Fatalf("parent waves duplicated round events: %+v", recorder.events)
+	}
+}
+
+// Inject a broken internal handoff at the transport boundary, after a real
+// response. Both initial admission and parent supply must preserve that cause
+// rather than manufacture an all-down sentinel or accept another source's tip.
+type referenceContractFaultDialer struct {
+	transport.Dialer
+	method string
+}
+
+func (d referenceContractFaultDialer) DialContext(ctx context.Context, endpoint string) (transport.Transport, error) {
+	conn, err := d.Dialer.DialContext(ctx, endpoint)
+	if err != nil {
+		return nil, err
+	}
+	return referenceContractFaultTransport{Transport: conn, method: d.method}, nil
+}
+
+type referenceContractFaultTransport struct {
+	transport.Transport
+	method string
+}
+
+func (c referenceContractFaultTransport) Call(ctx context.Context, method string, params ...any) rpc.Response {
+	response := c.Transport.Call(ctx, method, params...)
+	if method == c.method {
+		return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: rpc.ErrInvalidOutcome}}
+	}
+	return response
+}
+
+func TestReferenceInternalFailurePreservesRoundEvidence(t *testing.T) {
+	first, _ := equivHeader(t, 1, "0x11")
+	second, _ := equivHeader(t, 1, "0x22")
+	third, _ := equivHeader(t, 1, "0x33")
+	for _, method := range []string{"eth_getBlockByNumber", "eth_getBlockByHash"} {
+		t.Run(method, func(t *testing.T) {
+			nodes := equivFleet(t, rpctest.Value(first), rpctest.Value(second), rpctest.Value(third))
+			members := make([]pool.Member, len(nodes))
+			for i, node := range nodes {
+				members[i] = pool.Member{Name: fmt.Sprintf("node-%d", i), URL: node.URL()}
+				node.Handle("eth_getBlockByHash", func(rpctest.Call) (any, error) { return nil, rpctest.RPCError(-32000, "missing parent") })
+			}
+			p, err := pool.NewWithMembers(0, members, pool.WithDialer(referenceContractFaultDialer{Dialer: nativehttp.NewDialer(), method: method}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(p.Close)
+			recorder := &cutoffRecorder{}
+			round, err := NewStrictHeadEstablishment(p, recorder, 0).establish(t.Context(), nil, adjudication.Corroboration{Floor: 2}, "latest", adjudication.ReferencePurposeBusiness)
+			ref := round.reference
+			if !errors.Is(err, rpc.ErrInvalidOutcome) || errors.Is(err, pool.ErrAllSourcesDown) || ref.Status != rpc.Unknown || ref.Hash != "" || ref.Adjudication.Reason != rpc.ReasonInternalFailure || ref.Adjudication.Basis != 3 || ref.Adjudication.Required != 2 || len(ref.Sources) != 3 || len(ref.Participants) != 3 {
+				t.Fatalf("internal failure lost round facts: %+v / %v", ref, err)
+			}
+			parents, candidates := 0, 0
+			if method == "eth_getBlockByHash" {
+				parents, candidates = 3, 3
+				if len(ref.Support) != 1 || len(ref.Reject) != 2 || len(ref.SourceFaults) != 9 {
+					t.Fatalf("parent failure erased tips or supplier faults: %+v", ref)
+				}
+			}
+			if len(ref.Adjudication.Candidates) != candidates || len(recorder.events) != 1 {
+				t.Fatalf("internal failure changed candidates/events: %+v / %+v", ref, recorder.events)
+			}
+			for _, node := range nodes {
+				assertReferenceCallCount(t, node, "eth_getBlockByNumber", 1)
+				assertReferenceCallCount(t, node, "eth_getBlockByHash", parents)
+				assertReferenceCallCount(t, node, "eth_getBalance", 0)
+			}
+		})
 	}
 }
 

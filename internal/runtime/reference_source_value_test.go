@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,7 +13,7 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-func TestForwardedReferenceRestoresSourceWireSpelling(t *testing.T) {
+func TestForwardedReferencePreservesSourceWireSpelling(t *testing.T) {
 	raw, hash := equivHeader(t, 0, "0xabcdef")
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &obj); err != nil {
@@ -33,28 +34,20 @@ func TestForwardedReferenceRestoresSourceWireSpelling(t *testing.T) {
 		Answer:   rpc.Answer{Kind: rpc.AnswerResult, Result: raw},
 	}
 	observations := []rpc.Observation{{Attempted: true, Source: source, Response: response}}
-	processed, err := canonicalReferenceObservations(commonHeadRound{tips: map[string]chainpath.PathNode{source.ID: tip}}, observations)
-	if err != nil {
-		t.Fatal(err)
+	round := commonHeadRound{tips: map[string]chainpath.PathNode{source.ID: tip}}
+	outcome, err := referenceTipOutcome(round, observations, adjudication.Corroboration{Mode: rpc.CorroborationForwarded})
+	decision := outcome.Decision
+	if err != nil || decision.Status != rpc.Forwarded || decision.Representative != source || !bytes.Equal(decision.Value, raw) {
+		t.Fatalf("forwarded reference lost source spelling or identity: %+v, %v", decision, err)
 	}
-	outcome, err := adjudication.Resolve(adjudication.NewCanonicalEngine(nil, adjudication.RuleCompareMethodSpecific), &adjudication.Corroboration{Mode: rpc.CorroborationForwarded}, false, processed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	decision := restoreAnchorSourceValue(outcome.Decision, observations)
-	if decision.Status != rpc.Forwarded || decision.Representative != source || !bytes.Equal(decision.Value, raw) {
-		t.Fatalf("forwarded reference lost source spelling or identity: %+v, value=%s", decision, decision.Value)
-	}
-	gotHash, gotHeight, err := blockRefFromDecision(decision)
-	if err != nil || gotHash != hash || gotHeight != 0 {
-		t.Fatalf("reference = %q/%d, %v; want %q/0", gotHash, gotHeight, err, hash)
+	if got := round.tips[decision.Representative.ID]; got.Hash != hash || got.Number != 0 {
+		t.Fatalf("verified reference = %+v, want %q/0", got, hash)
 	}
 }
 
-// Header admission precedes this seam. Reference comparison consumes the
-// verified identity, so provider metadata and block body spelling cannot split
-// a head cluster or force a second business-block processing pass.
-func TestCanonicalReferenceUsesVerifiedIdentityAndSameSourceEvidence(t *testing.T) {
+// Header admission precedes this seam. Provider metadata and body spelling
+// cannot split a head cluster or force another business-block processing pass.
+func TestReferenceUsesVerifiedIdentityAndSameSourceEvidence(t *testing.T) {
 	raw, _ := equivHeader(t, 100, "0x1234")
 	tip, err := decodeReferenceNode(raw)
 	if err != nil {
@@ -78,46 +71,30 @@ func TestCanonicalReferenceUsesVerifiedIdentityAndSameSourceEvidence(t *testing.
 		if input.Response.Validate() != nil || !bytes.Contains(input.Response.Answer.Result, []byte("providerMetadata")) {
 			t.Fatal("raw reference fixture lost its complete response")
 		}
-	}
-	processed, err := canonicalReferenceObservations(round, observations)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := `{"hash":"` + tip.Hash + `","number":"0x64"}`
-	for i, item := range processed {
-		single, resolveErr := adjudication.Resolve(adjudication.NewCanonicalEngine(nil, adjudication.RuleCompareMethodSpecific), &adjudication.Corroboration{Floor: 1}, false, []adjudication.SlotObservation{item})
-		if resolveErr != nil {
-			t.Fatal(resolveErr)
-		}
-		if string(single.Decision.Value) != want || !bytes.Equal(single.Decision.Provenance, observations[i].Evidence) || item.Source.Source != observations[i].Source || !item.Source.Attempted || item.Source.Exchange != observations[i].Response.Exchange || item.Source.Answer.Kind != rpc.AnswerResult {
-			t.Fatalf("reference pairing changed identity/facts/evidence: %+v / %s", item.Source, single.Decision.Value)
+		single, resolveErr := referenceTipOutcome(round, []rpc.Observation{input}, adjudication.Corroboration{Floor: 1})
+		if resolveErr != nil || single.Decision.Representative != input.Source || !bytes.Equal(single.Decision.Value, input.Response.Answer.Result) || !bytes.Equal(single.Decision.Provenance, input.Evidence) || single.Decision.Sources[0].Source != input.Source || !single.Decision.Sources[0].Attempted || single.Decision.Sources[0].Exchange != input.Response.Exchange {
+			t.Fatalf("reference pairing changed facts/material: %+v, %v", single, resolveErr)
 		}
 	}
-	outcome, err := adjudication.Resolve(adjudication.NewCanonicalEngine(nil, adjudication.RuleCompareMethodSpecific), &adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}, false, processed)
-	if err != nil || outcome.Decision.Status != rpc.Corroborated || len(outcome.Decision.Support) != 2 || string(outcome.Decision.Value) != want || !bytes.Equal(outcome.Decision.Provenance, observations[0].Evidence) {
+	outcome, err := referenceTipOutcome(round, observations, adjudication.Corroboration{Floor: 2})
+	if err != nil || outcome.Decision.Status != rpc.Corroborated || !slices.Equal(outcome.Decision.Support, []rpc.SourceRef{observations[0].Source, observations[1].Source}) || !bytes.Equal(outcome.Decision.Value, observations[0].Response.Answer.Result) || !bytes.Equal(outcome.Decision.Provenance, observations[0].Evidence) {
 		t.Fatalf("reference identity cluster = %+v, %v", outcome.Decision, err)
 	}
-	decision := restoreAnchorSourceValue(outcome.Decision, observations)
-	if !bytes.Equal(decision.Value, observations[0].Response.Answer.Result) || decision.Representative != observations[0].Source {
-		t.Fatalf("reference did not retain its representative: %+v", decision)
+	// A later equal candidate cannot donate its proof to the representative.
+	observations[0].Evidence = nil
+	withoutProof, err := referenceTipOutcome(round, observations, adjudication.Corroboration{Floor: 2})
+	if err != nil || withoutProof.Decision.Provenance != nil || withoutProof.Decision.Representative != observations[0].Source {
+		t.Fatalf("proof donor changed representative material: %+v, %v", withoutProof.Decision, err)
 	}
-	hash, height, err := blockRefFromDecision(decision)
-	if err != nil || hash != tip.Hash || height != tip.Number {
-		t.Fatalf("reference identity = %s/%d, %v", hash, height, err)
-	}
-	// The verified tip is the handoff. Projection must not decode raw again.
+	// Verified identity is the handoff: no source re-decoding at this seam.
 	observations[0].Response.Answer.Result = json.RawMessage(`"already processed"`)
-	again, err := canonicalReferenceObservations(round, observations)
-	if err != nil {
-		t.Fatal(err)
-	}
-	replay, err := adjudication.Resolve(adjudication.NewCanonicalEngine(nil, adjudication.RuleCompareMethodSpecific), &adjudication.Corroboration{Floor: 1}, false, again)
-	if err != nil || string(replay.Decision.Value) != want {
-		t.Fatalf("reference reparsed the source: %v", err)
+	replay, err := referenceTipOutcome(round, observations, adjudication.Corroboration{Floor: 2})
+	if err != nil || replay.Decision.Status != rpc.Corroborated || len(replay.Decision.Support) != 2 || !bytes.Equal(replay.Decision.Value, observations[0].Response.Answer.Result) {
+		t.Fatalf("reference reparsed the source: %+v, %v", replay.Decision, err)
 	}
 }
 
-func TestCanonicalReferenceRejectsMissingVerifiedTipAndKeepsFailedSlots(t *testing.T) {
+func TestReferenceRejectsMissingVerifiedTipAndKeepsFailedSlots(t *testing.T) {
 	raw, _ := equivHeader(t, 1, "0x1234")
 	tip, err := decodeReferenceNode(raw)
 	if err != nil {
@@ -128,21 +105,55 @@ func TestCanonicalReferenceRejectsMissingVerifiedTipAndKeepsFailedSlots(t *testi
 		{Attempted: true, Source: rpc.SourceRef{ID: "failed"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("transport failed")}}},
 		{Source: rpc.SourceRef{ID: "absent"}},
 	}
-	if _, err := canonicalReferenceObservations(commonHeadRound{}, observations); !errors.Is(err, rpc.ErrInvalidCanonicalResult) {
-		t.Fatalf("unverified header accepted by reference projection: %v", err)
+	if failed, err := referenceTipOutcome(commonHeadRound{}, observations, adjudication.Corroboration{Floor: 2}); !errors.Is(err, rpc.ErrInvalidCanonicalResult) || failed.Decision.Adjudication.Reason != rpc.ReasonInternalFailure {
+		t.Fatalf("unverified header accepted: %+v, %v", failed, err)
 	}
-	processed, err := canonicalReferenceObservations(commonHeadRound{tips: map[string]chainpath.PathNode{"a": tip}}, observations)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(processed) != len(observations) || processed[1].Value != nil || processed[2].Value != nil || !errors.Is(adjudication.SourceCause(processed[1].Source, false), observations[1].Response.Exchange.Cause) || processed[2].Source.Attempted {
-		t.Fatalf("reference projection lost failed or absent slots: %+v", processed)
-	}
-	outcome, err := adjudication.Resolve(adjudication.NewCanonicalEngine(nil, adjudication.RuleCompareMethodSpecific), &adjudication.Corroboration{Mode: rpc.CorroborationMajority, Floor: 2}, false, processed)
-	if err == nil || outcome.Decision.Status != rpc.Unknown || outcome.Decision.Adjudication.Basis != 3 || len(outcome.Verdicts) != 3 {
-		t.Fatalf("failed sources shrank the reference basis: %+v, %v", outcome, err)
+	outcome, err := referenceTipOutcome(commonHeadRound{tips: map[string]chainpath.PathNode{"a": tip}}, observations, adjudication.Corroboration{Floor: 2})
+	if !errors.Is(err, rpc.ErrInsufficientSupport) || outcome.Decision.Status != rpc.Unknown || outcome.Decision.Adjudication.Basis != 3 || outcome.Decision.Adjudication.Required != 2 || len(outcome.Verdicts) != 3 || len(outcome.Decision.Support) != 1 || !errors.Is(adjudication.SourceCause(outcome.Decision.Sources[1], false), observations[1].Response.Exchange.Cause) || outcome.Decision.Sources[2].Attempted {
+		t.Fatalf("failed sources shrank reference basis or lost facts: %+v, %v", outcome, err)
 	}
 	if err := outcome.Validate(observations); err != nil {
 		t.Fatal(err)
+	}
+	observations[0].Evidence = json.RawMessage(`not JSON`)
+	if failed, err := referenceTipOutcome(commonHeadRound{tips: map[string]chainpath.PathNode{"a": tip}}, observations, adjudication.Corroboration{Floor: 2}); !errors.Is(err, rpc.ErrInvalidCanonicalResult) || failed.Decision.Adjudication.Reason != rpc.ReasonInternalFailure {
+		t.Fatalf("invalid same-source proof accepted: %+v, %v", failed, err)
+	}
+}
+
+func TestReferenceCandidateTieUsesIdentityAndFrozenRepresentative(t *testing.T) {
+	first, _ := equivHeader(t, 0, "0x1")
+	second, _ := equivHeader(t, 0, "0x2")
+	left, err := decodeReferenceNode(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	right, err := decodeReferenceNode(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left.Hash > right.Hash {
+		left, right, first, second = right, left, second, first
+	}
+	// A tie picks the lower identity, not the earliest group or source ID.
+	ids := []string{"early-loser", "z-first-winner", "a-later-winner", "late-loser", "absent"}
+	round := commonHeadRound{tips: make(map[string]chainpath.PathNode)}
+	observations := make([]rpc.Observation, len(ids))
+	for i, id := range ids {
+		observations[i].Source = rpc.SourceRef{ID: id}
+		if i == 4 {
+			continue
+		}
+		tip, raw := right, second
+		if i == 1 || i == 2 {
+			tip, raw = left, first
+		}
+		round.tips[id] = tip
+		observations[i].Attempted = true
+		observations[i].Response = rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: raw}}
+	}
+	outcome, err := referenceTipOutcome(round, observations, adjudication.Corroboration{Floor: 3})
+	if !errors.Is(err, rpc.ErrConflict) || outcome.Decision.Representative != observations[1].Source || !slices.Equal(outcome.Decision.Support, []rpc.SourceRef{observations[1].Source, observations[2].Source}) || !slices.Equal(outcome.Decision.Reject, []rpc.SourceRef{observations[0].Source, observations[3].Source}) || !bytes.Equal(outcome.Decision.Value, first) {
+		t.Fatalf("unstable candidate tie: %+v, %v", outcome.Decision, err)
 	}
 }

@@ -203,6 +203,10 @@ func resolve(engine ReadEngine, snapshot *Corroboration, pendingLocal bool, item
 		rule = &frozen
 	}
 	outcome, err := engine.Judge(rule, pendingLocal, items)
+	return completeOutcome(outcome, err, facts, basis)
+}
+
+func completeOutcome(outcome Outcome, err error, facts []rpc.SourceSummary, basis *Basis) (Outcome, error) {
 	ledger, contractErr := outcome.validate(facts)
 	if contractErr == nil && basis != nil {
 		contractErr = basis.checkMembers(ledger.inputs)

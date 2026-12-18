@@ -2,7 +2,6 @@ package runtime
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -14,37 +13,6 @@ import (
 // anchorMethodName is the internal registry key for the strict head read. It
 // is what observability events name as the establishment call's method.
 const anchorMethodName = "anchor"
-
-// Anchor comparison uses the canonical head encoder, but the anchor decision
-// is an internal reference observation and must preserve the winning source's
-// wire spelling. The request path lowercases the derived hash separately.
-func restoreAnchorSourceValue(d rpc.Decision, obs []rpc.Observation) rpc.Decision {
-	if (d.Status != rpc.Corroborated && d.Status != rpc.Forwarded) || d.Representative.ID == "" {
-		return d
-	}
-	for _, item := range obs {
-		if item.Source.ID == d.Representative.ID {
-			d.Value = append(json.RawMessage(nil), item.Response.Answer.Result...)
-			break
-		}
-	}
-	return d
-}
-
-func blockRefFromDecision(d rpc.Decision) (string, uint64, error) {
-	var head struct {
-		Number string `json:"number"`
-		Hash   string `json:"hash"`
-	}
-	if err := json.Unmarshal(d.Value, &head); err != nil || len(head.Hash) < 3 {
-		return "", 0, fmt.Errorf("winning anchor carries no hash: %w", rpc.ErrMalformedResponse)
-	}
-	height, err := rpc.ParseHexQuantity(head.Number)
-	if err != nil {
-		return "", 0, fmt.Errorf("invalid anchor height: %w", rpc.ErrMalformedResponse)
-	}
-	return strings.ToLower(head.Hash), height, nil
-}
 
 // ReferenceService establishes standalone references through the client's
 // shared stage. The stage owns tag routing and candidate/confirmation rules;

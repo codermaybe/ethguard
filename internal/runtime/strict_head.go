@@ -1,10 +1,12 @@
 package runtime
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
@@ -31,7 +33,7 @@ func taggedOriginTag(tag string) string {
 // establishment stage (reference rounds inside a business invocation) and the
 // facade's ReferenceService (direct queries) drive it, so reference
 // rounds and business rounds share members, thresholds, and error assembly.
-// The engine owns the round: collection binding, canonical head encoding, and
+// The engine owns the round: collection binding, verified head identities, and
 // evidence projection; it deliberately does not own an invocation or a
 // registry — there is no second aggregation coordinator here.
 type StrictHeadEstablishment struct {
@@ -44,15 +46,12 @@ type StrictHeadEstablishment struct {
 	// identityResponseLimit is independent of reference body reception. Zero
 	// preserves ordinary construction; bounded calls set it on a local copy.
 	identityResponseLimit int64
-	// Reference candidates contain only the hash/number identity already
-	// checked by collectCommon. Business block bodies are not reference keys.
-	head adjudication.ReadEngine
 }
 
 // NewStrictHeadEstablishment builds the strict head establishment engine over
 // one pool. A zero timeout selects the pool's conservative collect default.
 func NewStrictHeadEstablishment(p *pool.Pool, rec observe.Recorder, timeout time.Duration) *StrictHeadEstablishment {
-	return &StrictHeadEstablishment{pool: p, rec: rec, timeout: timeout, head: adjudication.NewCanonicalEngine(nil, adjudication.RuleCompareMethodSpecific)}
+	return &StrictHeadEstablishment{pool: p, rec: rec, timeout: timeout}
 }
 
 // strictHeadRound carries the outcome of one establishment round: the
@@ -89,6 +88,7 @@ func (e *StrictHeadEstablishment) finishCommon(members []*pool.Source, snap adju
 		for _, emission := range emissions {
 			answered = answered || emission.Response.Answer.Kind != rpc.AnswerUnassessed
 			answered = answered || adjudication.SourceResourceCause(adjudication.SourceFacts(read.ObservationFromEmission(emission))) != nil
+			answered = answered || errors.Is(emission.Response.Err(), rpc.ErrInvalidCanonicalResult) || errors.Is(emission.Response.Err(), rpc.ErrInvalidOutcome)
 		}
 		if !answered {
 			collectErr = pool.ErrAllSourcesDown
@@ -154,19 +154,10 @@ func (e *StrictHeadEstablishment) finishCommon(members []*pool.Source, snap adju
 		}
 	}
 
-	processed, processingErr := canonicalReferenceObservations(common, observations)
-	outcome := slotOutcome
-	resolveErr := processingErr
-	if processingErr == nil {
-		outcome, resolveErr = adjudication.Resolve(e.head, &snap, false, processed)
-		if common.parentResource == nil && common.parentInternal == nil {
-			outcome.Decision = restoreAnchorSourceValue(outcome.Decision, observations)
-		}
-	} else {
-		outcome.Decision.Adjudication.Reason = rpc.ReasonInternalFailure
-	}
-	// NewCanonicalSlot has checked each material response. Resolve validates
-	// the resulting source facts and verdicts before restoring wire spelling.
+	outcome, resolveErr := referenceTipOutcome(common, observations, snap)
+	// If a tip cluster met the rule, HighestSupported would already have
+	// selected at least that tip. Without a common path this is a failure
+	// conclusion, not a second attempt to establish a reference from raw JSON.
 	decision = attachReferenceParentFaults(outcome.Decision, common.parentFaults)
 	if !errors.Is(resolveErr, rpc.ErrInvalidOutcome) && !errors.Is(resolveErr, rpc.ErrInvalidCanonicalResult) && (common.parentInternal != nil || !common.found && common.parentResource != nil) {
 		decision.Status, decision.Value = rpc.Unknown, nil
@@ -180,62 +171,78 @@ func (e *StrictHeadEstablishment) finishCommon(members []*pool.Source, snap adju
 	decision.Participants = participants
 	decision = attachRoundFaults(decision, collectErr)
 	reference := evidenceFromDecision(decision, tag)
-	if resolveErr != nil {
-		read.RecordRound(e.rec, started, anchorMethodName, decision, resolveErr, emissions, verdicts)
-		return strictHeadRound{reference: reference, emissions: emissions, collectErr: collectErr}, resolveErr
-	}
-	hash, height, err := blockRefFromDecision(decision)
-	if err == nil {
-		candidate := reference
-		candidate.Hash, candidate.Height = hash, height
-		refs := make([]rpc.SourceRef, len(members))
-		for i, member := range members {
-			refs[i] = member.Ref()
-		}
-		err = adjudication.ValidateReferenceEvidence(purpose, adjudication.FreezeBasis(refs, snap), tag, candidate)
-		if err == nil {
-			reference = candidate
-		} else if errors.Is(err, rpc.ErrGuaranteeNotMet) {
-			decision.Adjudication.Reason = rpc.ReasonGuaranteeNotMet
-			reference.Adjudication.Reason = rpc.ReasonGuaranteeNotMet
-		}
-	}
-	read.RecordRound(e.rec, started, anchorMethodName, decision, err, emissions, verdicts)
-	return strictHeadRound{reference: reference, emissions: emissions, collectErr: collectErr}, err
+	read.RecordRound(e.rec, started, anchorMethodName, decision, resolveErr, emissions, verdicts)
+	return strictHeadRound{reference: reference, emissions: emissions, collectErr: collectErr}, resolveErr
 }
 
-// canonicalReferenceObservations encodes each already verified tip identity
-// once. collectCommon owns header integrity and requested-height binding; this
-// projection never decodes the source again or admits a minimal raw header.
-// Original observations remain paired with their own processed identities.
-func canonicalReferenceObservations(round commonHeadRound, obs []rpc.Observation) ([]adjudication.SlotObservation, error) {
-	out := make([]adjudication.SlotObservation, len(obs))
+// referenceTipOutcome groups only admitted Hash/Number identities. Original
+// wire values and same-source proofs are delivery material, never comparison
+// keys. Group members retain frozen observation order, including the first
+// member's exclusive ownership of the representative and its proof.
+func referenceTipOutcome(round commonHeadRound, obs []rpc.Observation, snap adjudication.Corroboration) (adjudication.Outcome, error) {
+	facts := make([]rpc.SourceSummary, len(obs))
+	groups := make([]rpc.CandidateGroup, 0, len(round.tips))
+	indexes := make(map[struct {
+		hash   string
+		height uint64
+	}]int, len(round.tips))
 	for i, item := range obs {
-		var result adjudication.CanonicalResult
-		if item.Response.Err() == nil {
-			tip, ok := round.tips[item.Source.ID]
-			if !ok {
-				return nil, fmt.Errorf("%w: reference source %q has no verified tip", rpc.ErrInvalidCanonicalResult, item.Source.ID)
-			}
-			value, err := json.Marshal(struct {
-				Hash   string `json:"hash"`
-				Number string `json:"number"`
-			}{Hash: tip.Hash, Number: fmt.Sprintf("0x%x", tip.Number)})
-			if err != nil {
-				return nil, err
-			}
-			result, err = adjudication.NewCanonicalResult(value, item.Evidence)
-			if err != nil {
-				return nil, err
-			}
+		facts[i] = adjudication.SourceFacts(item)
+		if err := item.Response.Validate(); err != nil && !errors.Is(err, rpc.ErrNoResponse) {
+			failed := adjudication.UnassessedOutcome(obs)
+			failed.Decision.Adjudication.Reason = rpc.ReasonInternalFailure
+			failed.Decision.Adjudication.Required = snap.Required(len(obs))
+			return failed, fmt.Errorf("%w: reference source %q: %w", rpc.ErrInvalidCanonicalResult, item.Source.ID, err)
 		}
-		paired, err := adjudication.NewCanonicalSlot(item, result)
-		if err != nil {
-			return nil, err
+		if adjudication.SourceCause(facts[i], false) != nil {
+			continue
 		}
-		out[i] = paired
+		tip, ok := round.tips[item.Source.ID]
+		if !ok {
+			failed := adjudication.UnassessedOutcome(obs)
+			failed.Decision.Adjudication.Reason = rpc.ReasonInternalFailure
+			failed.Decision.Adjudication.Required = snap.Required(len(obs))
+			return failed, fmt.Errorf("%w: reference source %q has no verified tip", rpc.ErrInvalidCanonicalResult, item.Source.ID)
+		}
+		if len(item.Evidence) > 0 && !json.Valid(item.Evidence) {
+			failed := adjudication.UnassessedOutcome(obs)
+			failed.Decision.Adjudication.Reason = rpc.ReasonInternalFailure
+			failed.Decision.Adjudication.Required = snap.Required(len(obs))
+			return failed, fmt.Errorf("%w: reference source %q has invalid evidence", rpc.ErrInvalidCanonicalResult, item.Source.ID)
+		}
+		key := struct {
+			hash   string
+			height uint64
+		}{tip.Hash, tip.Number}
+		index, exists := indexes[key]
+		if !exists {
+			index = len(groups)
+			indexes[key] = index
+			groups = append(groups, rpc.CandidateGroup{})
+		}
+		groups[index].Sources = append(groups[index].Sources, item.Source)
 	}
-	return out, nil
+	sort.Slice(groups, func(i, j int) bool {
+		if len(groups[i].Sources) != len(groups[j].Sources) {
+			return len(groups[i].Sources) > len(groups[j].Sources)
+		}
+		left, right := round.tips[groups[i].Sources[0].ID], round.tips[groups[j].Sources[0].ID]
+		if left.Hash != right.Hash {
+			return left.Hash < right.Hash
+		}
+		return left.Number < right.Number
+	})
+	outcome, err := adjudication.ResolveCandidates(snap, facts, groups)
+	if outcome.Decision.Adjudication.Reason != rpc.ReasonInternalFailure && outcome.Decision.Adjudication.Reason != rpc.ReasonResourceLimit {
+		for _, item := range obs {
+			if item.Source == outcome.Decision.Representative {
+				outcome.Decision.Value = bytes.Clone(item.Response.Answer.Result)
+				outcome.Decision.Provenance = bytes.Clone(item.Evidence)
+				break
+			}
+		}
+	}
+	return outcome, err
 }
 
 // attachRoundFaults folds one completed round's fault tables into the

@@ -2,6 +2,7 @@ package adjudication
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/codermaybe/ethguard/rpc"
@@ -40,6 +41,58 @@ func validCorroboratedFixture() ([]rpc.SourceSummary, Outcome) {
 		},
 	}
 	return obs, outcome
+}
+
+func TestResolveCandidatesKeepsSourceFactsIndependent(t *testing.T) {
+	obs, original := validCorroboratedFixture()
+	before := slices.Clone(obs)
+	groups := original.Decision.Adjudication.Candidates
+	outcome, err := ResolveCandidates(Corroboration{Floor: 2}, obs, groups)
+	if err != nil || outcome.Decision.Status != rpc.Corroborated || !slices.Equal(obs, before) {
+		t.Fatalf("candidate completion rewrote input facts: %+v / %v", outcome, err)
+	}
+	outcome.Decision.Sources[0].Source.ID = "changed-source"
+	outcome.Decision.Support[0].ID = "changed-support"
+	outcome.Decision.Adjudication.Candidates[1].Sources[0].ID = "changed-dissent"
+	if !slices.Equal(obs, before) || groups[0].Sources[0].ID != "s1" || groups[1].Sources[0].ID != "s3" {
+		t.Fatalf("delivered evidence aliases candidate inputs: %+v / %+v", obs, groups)
+	}
+}
+
+func TestResolveCandidatesRejectsInvalidMembership(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func([]rpc.SourceSummary, *[]rpc.CandidateGroup)
+	}{
+		{"empty-group", func(_ []rpc.SourceSummary, groups *[]rpc.CandidateGroup) {
+			*groups = append(*groups, rpc.CandidateGroup{})
+		}},
+		{"unranked-groups", func(_ []rpc.SourceSummary, groups *[]rpc.CandidateGroup) {
+			(*groups)[0], (*groups)[1] = (*groups)[1], (*groups)[0]
+		}},
+		{"missing-candidate", func(_ []rpc.SourceSummary, groups *[]rpc.CandidateGroup) { *groups = (*groups)[:1] }},
+		{"unknown-member", func(_ []rpc.SourceSummary, groups *[]rpc.CandidateGroup) { (*groups)[1].Sources[0].ID = "unknown" }},
+		{"changed-member", func(_ []rpc.SourceSummary, groups *[]rpc.CandidateGroup) { (*groups)[0].Sources[0].Name = "changed" }},
+		{"duplicate-supporter", func(_ []rpc.SourceSummary, groups *[]rpc.CandidateGroup) {
+			(*groups)[0].Sources[1] = (*groups)[0].Sources[0]
+		}},
+		{"member-in-two-groups", func(_ []rpc.SourceSummary, groups *[]rpc.CandidateGroup) {
+			(*groups)[1].Sources[0] = (*groups)[0].Sources[0]
+		}},
+		{"refused-source-votes", func(obs []rpc.SourceSummary, _ *[]rpc.CandidateGroup) { obs[0].Exchange.Cause = rpc.ErrMemoryBudget }},
+		{"malformed-facts", func(obs []rpc.SourceSummary, _ *[]rpc.CandidateGroup) { obs[0].Answer.Kind = rpc.AnswerMissing }},
+		{"duplicate-input", func(obs []rpc.SourceSummary, _ *[]rpc.CandidateGroup) { obs[1].Source = obs[0].Source }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			obs, original := validCorroboratedFixture()
+			groups := original.Decision.Adjudication.Candidates
+			tc.mutate(obs, &groups)
+			outcome, err := ResolveCandidates(Corroboration{Floor: 2}, obs, groups)
+			if !errors.Is(err, rpc.ErrInvalidOutcome) || outcome.Decision.Status != rpc.Unknown || outcome.Decision.Adjudication.Reason != rpc.ReasonInternalFailure || outcome.Decision.Adjudication.Basis != len(obs) || outcome.Decision.Adjudication.Required != 2 || len(outcome.Decision.Support) != 0 {
+				t.Fatalf("corrupt candidates manufactured a conclusion: %+v / %v", outcome, err)
+			}
+		})
+	}
 }
 
 func TestOutcomeValidateSourcesMutations(t *testing.T) {
