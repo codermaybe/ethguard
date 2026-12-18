@@ -289,15 +289,15 @@ func TestSingleSourcePinnedBusinessFailureKeepsReferenceAndCapture(t *testing.T)
 			defer cancel()
 			ctx, capture := ethguard.WithResult(base)
 			block, result, err := client.BlockByNumber(ctx, nil)
-			if block != nil || !errors.Is(err, ethguard.ErrMalformedResponse) {
-				t.Fatalf("foreign block=%+v err=%v, want malformed response", block, err)
+			if block != nil || !errors.Is(err, ethguard.ErrNoValidResponse) {
+				t.Fatalf("foreign block=%+v err=%v, want no valid response", block, err)
 			}
 			ref := result.Decision.Reference
 			if ref == nil || ref.Status != rpc.Forwarded || ref.Hash != hash || ref.Height != 20 {
 				t.Fatalf("business failure lost its established reference: %+v", result)
 			}
 			captured, done, captureErr := capture.Result()
-			if !done || captureErr != nil || !errors.Is(captured.Err, ethguard.ErrMalformedResponse) || !reflect.DeepEqual(captured.Decision, result.Decision) {
+			if !done || captureErr != nil || !errors.Is(captured.Err, ethguard.ErrNoValidResponse) || !reflect.DeepEqual(captured.Decision, result.Decision) {
 				t.Fatalf("failure capture=%+v done=%v err=%v", captured, done, captureErr)
 			}
 		})

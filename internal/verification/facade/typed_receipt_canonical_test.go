@@ -65,11 +65,11 @@ func TestCanonicalReceiptLogTimestampThroughAdapter(t *testing.T) {
 			defer cancel()
 			result, _, err := client.TransactionReceipt(ctx, hash)
 			if !timestamp.valid {
-				if result != nil || !errors.Is(err, rpc.ErrMalformedResponse) {
+				if result != nil || !errors.Is(err, rpc.ErrNoValidResponse) {
 					t.Fatalf("invalid timestamp admitted: result=%+v err=%v", result, err)
 				}
 				decision, callErr := callDecision(client.Call(ctx, methods.MethodGetTransactionReceipt, string(hash)))
-				if !errors.Is(callErr, rpc.ErrMalformedResponse) || decision.Status != rpc.Unknown || len(decision.Support) != 0 || decision.Extensions != nil {
+				if !errors.Is(callErr, rpc.ErrNoValidResponse) || decision.Status != rpc.Unknown || len(decision.Support) != 0 || decision.Extensions != nil {
 					t.Fatalf("invalid timestamp contributed to decision: %+v %v", decision, callErr)
 				}
 				return
@@ -155,11 +155,11 @@ func TestCanonicalReceiptRemovedCannotDefaultFromNull(t *testing.T) {
 				}
 				return
 			}
-			if !errors.Is(err, rpc.ErrMalformedResponse) {
+			if !errors.Is(err, rpc.ErrNoValidResponse) {
 				t.Fatalf("err = %v", err)
 			}
 			decision, err := callDecision(client.Call(ctx, methods.MethodGetTransactionReceipt, string(hash)))
-			if !errors.Is(err, rpc.ErrMalformedResponse) || decision.Status != rpc.Unknown || len(decision.Support) != 0 || len(decision.Faults) != 3 {
+			if !errors.Is(err, rpc.ErrNoValidResponse) || decision.Status != rpc.Unknown || len(decision.Support) != 0 || len(decision.Faults) != 3 {
 				t.Fatalf("decision = %+v err %v", decision, err)
 			}
 		})

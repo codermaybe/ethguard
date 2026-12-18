@@ -21,17 +21,11 @@ import (
 // assembler path (facade → runtime → aggregator → pool → typed), not the
 // local hook benchmark.
 //
-// Boundary fact recorded for the refactor (T02 baseline): rpc.ErrNoValid-
-// Response is unreachable through the planned production path for these two
-// methods. Admission already runs the exact preparation the comparison key
-// needs, so any response that reaches clustering re-prepares successfully;
-// the only per-source skips left are response-cause (transport, admission,
-// malformed). Every complete raw-hook failure therefore happens in the
-// admission phase and surfaces through the malformed-admission early exit
-// (rpc.ErrMalformedResponse), which TestTransactionCompatibilityRejects-
-// IdenticalInvalidSources pins. A processing refactor that moved admission
-// work elsewhere without keeping this coverage would change which sentinel
-// the caller sees.
+// Boundary fact recorded for the refactor: a source's transport, protocol,
+// or admission failure remains in its source observation, while a round with
+// no usable candidate resolves through rpc.ErrNoValidResponse. A processing
+// refactor that moved admission work elsewhere without keeping this coverage
+// would change the fixed-basis evidence or the resolver's sentinel.
 
 // transactionHealthFixture returns one valid mined transaction fixture pair.
 // Both sources answer with byte-identical payloads, so any vote difference
@@ -178,11 +172,11 @@ func TestTransactionDissentingValidSourceIsNotAFault(t *testing.T) {
 	}
 }
 
-// TestTransactionAllSourcesDownRecordsCollectionFault pins the transport
-// exit: an unreachable fleet fails the call with the pool sentinel, the
-// reference stage carries the collection fault once, and the business stage
-// contains no fabricated activity because reference establishment failed first.
-func TestTransactionAllSourcesDownRecordsCollectionFault(t *testing.T) {
+// TestTransactionAllSourcesDownRecordsSourceFaults pins the transport exit:
+// an unreachable fleet fails the call with the resolver sentinel, each source
+// remains attributed at the reference stage, and the business stage contains
+// no fabricated activity because reference establishment failed first.
+func TestTransactionAllSourcesDownRecordsSourceFaults(t *testing.T) {
 	_, hash := transactionHealthFixture(t)
 	client, nodes := fleet(t, 2)
 	for _, node := range nodes {
@@ -191,7 +185,7 @@ func TestTransactionAllSourcesDownRecordsCollectionFault(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, _, result, err := client.TransactionByHash(ctx, hash)
-	if !errors.Is(err, ethguard.ErrAllSourcesDown) || result.Decision == nil {
+	if !errors.Is(err, ethguard.ErrNoValidResponse) || result.Decision == nil {
 		t.Fatalf("all-down fleet = %+v, %v", result, err)
 	}
 	d := result.Decision
@@ -204,8 +198,8 @@ func TestTransactionAllSourcesDownRecordsCollectionFault(t *testing.T) {
 	if len(d.CollectionFaults) != 0 || len(d.SourceFaults) != 0 {
 		t.Fatalf("business stage fabricated activity: collection=%v sources=%v", d.CollectionFaults, d.SourceFaults)
 	}
-	if len(d.Reference.CollectionFaults) != 1 {
-		t.Fatalf("reference pool-level collection fault: %v", d.Reference.CollectionFaults)
+	if len(d.Reference.CollectionFaults) != 0 {
+		t.Fatalf("reference fabricated collection fault: %v", d.Reference.CollectionFaults)
 	}
 	if len(d.Reference.SourceFaults) != 2 {
 		t.Fatalf("reference per-source transport attribution: %v", d.Reference.SourceFaults)

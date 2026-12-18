@@ -79,7 +79,7 @@ func TestTransactionCanonicalRoutePendingKeepsOriginalEvidence(t *testing.T) {
 			defer cancel()
 			transaction, pendingFlag, result, err := client.TransactionByHash(ctx, ethapi.Hash(signed.Hash().Hex()))
 			if tc.timestamp == nil {
-				if transaction != nil || pendingFlag || !errors.Is(err, ethguard.ErrMalformedResponse) || result.Decision == nil || result.Decision.Status != rpc.Unknown || len(result.Decision.Value) != 0 || len(result.Decision.Support) != 0 || result.Decision.Extensions != nil {
+				if transaction != nil || pendingFlag || !errors.Is(err, ethguard.ErrNoValidResponse) || result.Decision == nil || result.Decision.Status != rpc.Unknown || len(result.Decision.Value) != 0 || len(result.Decision.Support) != 0 || result.Decision.Extensions != nil {
 					t.Fatalf("missing timestamp was repaired: transaction=%v pending=%v result=%+v err=%v", transaction, pendingFlag, result, err)
 				}
 			} else {

@@ -163,7 +163,7 @@ func TestSyncWriteDependencyCancellationEvidenceOrder(t *testing.T) {
 					t.Fatalf("cancellation changed fixed-basis evidence: %+v", d)
 				}
 				canceled := d.Sources[1]
-				if canceled.Exchange.Progress != rpc.ExchangeCompleted || canceled.Exchange.Cause != nil || canceled.Answer.Kind != rpc.AnswerResult || canceled.Answer.Interpretation.State != rpc.InterpretationUnassessed || !errors.Is(canceled.Answer.Interpretation.Cause, context.Canceled) {
+				if canceled.Exchange.Progress != rpc.ExchangeCompleted || canceled.Exchange.Cause != nil || canceled.Answer.Kind != rpc.AnswerResult || canceled.Answer.Interpretation.State != rpc.InterpretationUnassessed || !errors.Is(canceled.Answer.Interpretation.Cause, rpc.ErrDecisionComplete) {
 					t.Fatalf("receipt answer must survive canceled dependency admission: %+v", canceled)
 				}
 				material := collector.Snapshot()

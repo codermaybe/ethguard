@@ -139,7 +139,7 @@ func TestTypedFilterLogsNullAndEmptyRemainDistinctAcrossTransports(t *testing.T)
 		wantNonNil bool
 	}{
 		{name: "empty array", response: "[]", wantNonNil: true},
-		{name: "null", response: "null", wantErr: ethguard.ErrMalformedResponse},
+		{name: "null", response: "null", wantErr: ethguard.ErrNoValidResponse},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rawBlock := fixtureBlock(t, 16)
@@ -246,8 +246,8 @@ func TestTypedFilterLogsBlockHashAndRangeBinding(t *testing.T) {
 			t.Fatal(foreignQueryErr)
 		}
 		_, _, err = client.FilterLogs(ctx, foreignQuery)
-		if !errors.Is(err, ethguard.ErrMalformedResponse) {
-			t.Fatalf("foreign blockHash response err=%v, want ErrMalformedResponse", err)
+		if !errors.Is(err, ethguard.ErrNoValidResponse) {
+			t.Fatalf("foreign blockHash response err=%v, want ErrNoValidResponse", err)
 		}
 		if loaded := record.Load(); loaded == nil || loaded.(sourceWireRequest).Method != methods.MethodGetLogs {
 			t.Fatalf("foreign blockHash query was not recorded: %v", loaded)
@@ -278,8 +278,8 @@ func TestTypedFilterLogsBlockHashAndRangeBinding(t *testing.T) {
 			t.Fatal(rangeQueryErr)
 		}
 		_, _, err = client.FilterLogs(ctx, rangeQuery)
-		if !errors.Is(err, ethguard.ErrMalformedResponse) {
-			t.Fatalf("out-of-range log err=%v, want ErrMalformedResponse", err)
+		if !errors.Is(err, ethguard.ErrNoValidResponse) {
+			t.Fatalf("out-of-range log err=%v, want ErrNoValidResponse", err)
 		}
 		for i, slot := range records {
 			if loaded := slot.Load(); loaded == nil || loaded.(sourceWireRequest).Method != methods.MethodGetLogs {

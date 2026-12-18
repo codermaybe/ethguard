@@ -240,13 +240,13 @@ func benchmarkTransactionProductionPath(b *testing.B, method string) {
 				}
 				// One measured round: the error class is part of the measured
 				// path — an invalid shape must fail in-round with the
-				// malformed class, never with the pool's no-eligible-source
-				// gate, which would mean the fleet closed mid-run.
+				// no-valid class, never with a pool collection sentinel, which would mean
+				// the fleet closed mid-run.
 				round := func() {
 					if method == "eth_getTransactionByHash" {
 						_, _, _, err := client.TransactionByHash(ctx, hash)
 						if shape == "all-invalid" {
-							if !errors.Is(err, rpc.ErrMalformedResponse) {
+							if !errors.Is(err, rpc.ErrNoValidResponse) {
 								b.Fatalf("all-invalid round surfaced %v", err)
 							}
 						} else if err != nil {
@@ -255,7 +255,7 @@ func benchmarkTransactionProductionPath(b *testing.B, method string) {
 					} else {
 						_, _, err := client.TransactionInBlock(ctx, ethapi.Hash(transactionCompatibilityBlock), 0)
 						if shape == "all-invalid" {
-							if !errors.Is(err, rpc.ErrMalformedResponse) {
+							if !errors.Is(err, rpc.ErrNoValidResponse) {
 								b.Fatalf("all-invalid round surfaced %v", err)
 							}
 						} else if err != nil {

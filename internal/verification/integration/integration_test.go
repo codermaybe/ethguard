@@ -419,8 +419,8 @@ func TestClientRejectsBlockThatDoesNotMatchRequestedHash(t *testing.T) {
 	defer cancel()
 
 	requested := ethapi.Hash(common.HexToHash("0x" + strings.Repeat("42", 32)).Hex())
-	if _, _, err := client.BlockByHash(ctx, requested); !errors.Is(err, ethguard.ErrMalformedResponse) {
-		t.Fatalf("expected ErrMalformedResponse for wrong requested block, got %v", err)
+	if _, _, err := client.BlockByHash(ctx, requested); !errors.Is(err, ethguard.ErrNoValidResponse) {
+		t.Fatalf("expected ErrNoValidResponse for wrong requested block, got %v", err)
 	}
 }
 
@@ -474,7 +474,7 @@ func TestClientClassifiesFailuresThroughPublicSentinels(t *testing.T) {
 		}
 	})
 
-	t.Run("dead fleet is all sources down", func(t *testing.T) {
+	t.Run("dead fleet has no valid response", func(t *testing.T) {
 		client, err := ethguard.Open(ethguard.Config{
 			Upstreams: []config.Upstream{
 				{ID: "dead-a", Endpoint: "http://127.0.0.1:1"},
@@ -489,19 +489,19 @@ func TestClientClassifiesFailuresThroughPublicSentinels(t *testing.T) {
 		defer cancel()
 
 		_, err = client.Call(ctx, methods.MethodChainID)
-		if !errors.Is(err, ethguard.ErrAllSourcesDown) {
-			t.Fatalf("expected ErrAllSourcesDown, got %v", err)
+		if !errors.Is(err, ethguard.ErrNoValidResponse) {
+			t.Fatalf("expected ErrNoValidResponse, got %v", err)
 		}
 	})
 
-	t.Run("all poisoned fleet is chain ID mismatch", func(t *testing.T) {
+	t.Run("all poisoned fleet has no valid response", func(t *testing.T) {
 		client, _ := fleet(t, 5, 1, 3)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
 		_, err := client.Call(ctx, methods.MethodChainID)
-		if !errors.Is(err, ethguard.ErrChainIDMismatch) {
-			t.Fatalf("expected ErrChainIDMismatch, got %v", err)
+		if !errors.Is(err, ethguard.ErrNoValidResponse) {
+			t.Fatalf("expected ErrNoValidResponse, got %v", err)
 		}
 	})
 
@@ -519,7 +519,7 @@ func TestClientClassifiesFailuresThroughPublicSentinels(t *testing.T) {
 		}
 	})
 
-	t.Run("fleet of malformed blocks is malformed response", func(t *testing.T) {
+	t.Run("fleet of malformed blocks has no valid response", func(t *testing.T) {
 		client, nodes := fleet(t, 1, 1, 3)
 		for _, node := range nodes {
 			node.Return("eth_getBlockByHash", "not-a-block")
@@ -528,8 +528,8 @@ func TestClientClassifiesFailuresThroughPublicSentinels(t *testing.T) {
 		defer cancel()
 
 		decision, err := callDecision(client.Call(ctx, methods.MethodGetBlockByNumber, "0x10", false))
-		if !errors.Is(err, ethguard.ErrMalformedResponse) {
-			t.Fatalf("expected ErrMalformedResponse, got %v", err)
+		if !errors.Is(err, ethguard.ErrNoValidResponse) {
+			t.Fatalf("expected ErrNoValidResponse, got %v", err)
 		}
 		if len(decision.Faults) == 0 {
 			t.Fatal("expected per-source normalize faults on decision")
@@ -1188,8 +1188,8 @@ func TestClientRejectsReceiptThatDoesNotMatchRequestedTransaction(t *testing.T) 
 	defer cancel()
 
 	requested := ethapi.Hash(common.HexToHash("0x" + strings.Repeat("43", 32)).Hex())
-	if _, _, err := client.TransactionReceipt(ctx, requested); !errors.Is(err, ethguard.ErrMalformedResponse) {
-		t.Fatalf("expected ErrMalformedResponse for wrong requested receipt, got %v", err)
+	if _, _, err := client.TransactionReceipt(ctx, requested); !errors.Is(err, ethguard.ErrNoValidResponse) {
+		t.Fatalf("expected ErrNoValidResponse for wrong requested receipt, got %v", err)
 	}
 }
 
@@ -1270,8 +1270,8 @@ func TestClientRejectsUnanimousReceiptMissingRequiredFields(t *testing.T) {
 	// boundary never runs. Scheme B: an error return must not carry
 	// Corroborated even when every source agrees on the bytes.
 	_, decision, err := typedReceiptProbe(ctx, client, ethapi.Hash(common.HexToHash("0x"+strings.Repeat("42", 32)).Hex()))
-	if !errors.Is(err, ethguard.ErrMalformedResponse) {
-		t.Fatalf("expected ErrMalformedResponse for schema-invalid unanimous payload, got %v", err)
+	if !errors.Is(err, ethguard.ErrNoValidResponse) {
+		t.Fatalf("expected ErrNoValidResponse for schema-invalid unanimous payload, got %v", err)
 	}
 	if decision.Status != rpc.Unknown {
 		t.Fatalf("expected Unknown on admission rejection, got %+v", decision)
@@ -1353,8 +1353,8 @@ func TestClientRejectsTransactionThatDoesNotMatchRequestedHash(t *testing.T) {
 	defer cancel()
 
 	requested := ethapi.Hash(common.HexToHash("0x" + strings.Repeat("42", 32)).Hex())
-	if _, _, _, err := client.TransactionByHash(ctx, requested); !errors.Is(err, ethguard.ErrMalformedResponse) {
-		t.Fatalf("expected ErrMalformedResponse for wrong requested transaction, got %v", err)
+	if _, _, _, err := client.TransactionByHash(ctx, requested); !errors.Is(err, ethguard.ErrNoValidResponse) {
+		t.Fatalf("expected ErrNoValidResponse for wrong requested transaction, got %v", err)
 	}
 }
 
@@ -1378,8 +1378,8 @@ func TestClientRejectsTransactionWithFabricatedHash(t *testing.T) {
 
 	// The fleet agrees, so corroboration passes; the wire hash disagrees with
 	// the recomputed signature hash, so the typed boundary rejects it.
-	if _, _, _, err := client.TransactionByHash(ctx, ethapi.Hash(common.HexToHash("0x"+strings.Repeat("42", 32)).Hex())); !errors.Is(err, ethguard.ErrMalformedResponse) {
-		t.Fatalf("expected ErrMalformedResponse for fabricated wire hash, got %v", err)
+	if _, _, _, err := client.TransactionByHash(ctx, ethapi.Hash(common.HexToHash("0x"+strings.Repeat("42", 32)).Hex())); !errors.Is(err, ethguard.ErrNoValidResponse) {
+		t.Fatalf("expected ErrNoValidResponse for fabricated wire hash, got %v", err)
 	}
 }
 
@@ -1474,8 +1474,8 @@ func TestClientRejectsBlockReceiptsFromAnotherBlock(t *testing.T) {
 	defer cancel()
 
 	requested := ethapi.Hash(common.HexToHash("0x" + strings.Repeat("22", 32)).Hex())
-	if _, _, err := client.BlockReceipts(ctx, blockHashRef(string(requested))); !errors.Is(err, ethguard.ErrMalformedResponse) {
-		t.Fatalf("expected ErrMalformedResponse for receipts from another block, got %v", err)
+	if _, _, err := client.BlockReceipts(ctx, blockHashRef(string(requested))); !errors.Is(err, ethguard.ErrNoValidResponse) {
+		t.Fatalf("expected ErrNoValidResponse for receipts from another block, got %v", err)
 	}
 }
 

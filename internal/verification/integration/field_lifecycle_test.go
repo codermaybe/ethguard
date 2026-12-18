@@ -1509,7 +1509,7 @@ func TestVerificationLocalWholeAnswerShapeBoundary(t *testing.T) {
 			t.Fatalf("non-boolean listening lost its decision: %v", err)
 		}
 		decision := result.Decision
-		if !errors.Is(err, rpc.ErrMalformedResponse) || decision.Status != rpc.Unknown || len(decision.Value) != 0 {
+		if !errors.Is(err, rpc.ErrNoValidResponse) || decision.Status != rpc.Unknown || len(decision.Value) != 0 {
 			t.Fatalf("non-boolean listening = status %v value %s err %v", decision.Status, decision.Value, err)
 		}
 		if decision.Adjudication.Basis != 1 || decision.Adjudication.Required != 1 || len(decision.Participants) != 1 || len(decision.Sources) != 1 || len(decision.Support) != 0 || len(decision.Reject) != 0 || decision.Extensions != nil || len(decision.Faults) != 1 || len(decision.SourceFaults) != 1 || len(decision.CollectionFaults) != 0 {
@@ -1533,11 +1533,11 @@ func TestVerificationLocalWholeAnswerShapeBoundary(t *testing.T) {
 		fleet := t09NewFleet(t, 1)
 		fleet.returnOne(methods.MethodSyncing, json.RawMessage(`true`))
 		decision, err := callDecision(fleet.client.Call(fleet.context(t), methods.MethodSyncing))
-		if !errors.Is(err, rpc.ErrMalformedResponse) || decision.Status != rpc.Unknown || len(decision.Value) != 0 {
+		if !errors.Is(err, rpc.ErrNoValidResponse) || decision.Status != rpc.Unknown || len(decision.Value) != 0 {
 			t.Fatalf("true syncing = status %v value %s err %v", decision.Status, decision.Value, err)
 		}
-		if _, _, err := fleet.client.SyncProgress(fleet.context(t)); !errors.Is(err, rpc.ErrMalformedResponse) {
-			t.Fatalf("typed boundary error = %v, want malformed response", err)
+		if _, _, err := fleet.client.SyncProgress(fleet.context(t)); !errors.Is(err, rpc.ErrNoValidResponse) {
+			t.Fatalf("typed boundary error = %v, want no-valid response", err)
 		}
 	})
 }

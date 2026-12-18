@@ -281,7 +281,7 @@ func TestTransactionCompatibilityRejectsIdenticalInvalidSources(t *testing.T) {
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
 				got, _, result, err := transactionCompatibilityRead(ctx, client, method, ethapi.Hash(signed.Hash().Hex()))
-				if got != nil || !errors.Is(err, ethguard.ErrMalformedResponse) || result.Decision == nil {
+				if got != nil || !errors.Is(err, ethguard.ErrNoValidResponse) || result.Decision == nil {
 					t.Fatalf("identical invalid sources: tx=%v result=%+v err=%v input=%s", got, result, err, bad)
 				}
 				d := result.Decision
@@ -324,7 +324,7 @@ func TestTransactionCompatibilityPendingExplicitNulls(t *testing.T) {
 				node.ReturnRaw(methods.MethodGetTransactionByHash, bad)
 			}
 			got, _, result, err := client.TransactionByHash(context.Background(), ethapi.Hash(signed.Hash().Hex()))
-			if got != nil || !errors.Is(err, ethguard.ErrMalformedResponse) || result.Decision == nil || len(result.Decision.Faults) != 2 || len(result.Decision.Support) != 0 {
+			if got != nil || !errors.Is(err, ethguard.ErrNoValidResponse) || result.Decision == nil || len(result.Decision.Faults) != 2 || len(result.Decision.Support) != 0 {
 				t.Fatalf("missing pending %s silently became null: tx=%v result=%+v err=%v", key, got, result, err)
 			}
 		})
@@ -335,7 +335,7 @@ func TestTransactionCompatibilityPendingExplicitNulls(t *testing.T) {
 			node.ReturnRaw(methods.MethodGetTransactionByBlockHashAndIndex, pendingRaw)
 		}
 		got, _, result, err := transactionCompatibilityRead(context.Background(), client, methods.MethodGetTransactionByBlockHashAndIndex, ethapi.Hash(signed.Hash().Hex()))
-		if got != nil || !errors.Is(err, ethguard.ErrMalformedResponse) || result.Decision == nil || len(result.Decision.Faults) != 2 || len(result.Decision.Support) != 0 {
+		if got != nil || !errors.Is(err, ethguard.ErrNoValidResponse) || result.Decision == nil || len(result.Decision.Faults) != 2 || len(result.Decision.Support) != 0 {
 			t.Fatalf("pending accepted at block/index: tx=%v result=%+v err=%v", got, result, err)
 		}
 

@@ -55,7 +55,7 @@ func TestAnchorNamedHeaderHasIndependentHashAndRejectsForgery(t *testing.T) {
 			defer cancel()
 			got, _, err := client.AnchorBlockHashForTag(ctx, "latest")
 			if forged {
-				if !errors.Is(err, rpc.ErrMalformedResponse) || got != "" {
+				if !errors.Is(err, rpc.ErrNoValidResponse) || got != "" {
 					t.Fatalf("unanimous false hash became an anchor: hash %q, error %v", got, err)
 				}
 			} else if err != nil || got != want {

@@ -129,7 +129,7 @@ func TestTransactionInBlockMultiSourceMalformedFailsWithFaults(t *testing.T) {
 	}
 
 	tx, result, err := client.TransactionInBlock(context.Background(), ethapi.Hash("0x"+strings.Repeat("0", 62)+"46"), 0)
-	if tx != nil || !errors.Is(err, ethguard.ErrMalformedResponse) || result.Decision == nil {
+	if tx != nil || !errors.Is(err, ethguard.ErrNoValidResponse) || result.Decision == nil {
 		t.Fatalf("malformed = tx:%v result:%+v err:%v", tx, result, err)
 	}
 	if result.Decision.Status != rpc.Unknown || len(result.Decision.Support) != 0 || len(result.Decision.Faults) != 3 {
@@ -240,7 +240,7 @@ func TestTransactionSenderMultiSourceMalformedFailsWithFaults(t *testing.T) {
 	}
 
 	sender, result, err := client.TransactionSender(context.Background(), &input, blockHash, 0)
-	if sender != "" || !errors.Is(err, ethguard.ErrMalformedResponse) || result.Decision == nil {
+	if sender != "" || !errors.Is(err, ethguard.ErrNoValidResponse) || result.Decision == nil {
 		t.Fatalf("malformed = sender:%s result:%+v err:%v", sender, result, err)
 	}
 	if result.Decision.Status != rpc.Unknown || len(result.Decision.Support) != 0 || len(result.Decision.Faults) != 3 {

@@ -258,8 +258,8 @@ func TestTypedBlockByHashRejectsAnotherSelfConsistentBlock(t *testing.T) {
 	defer cancel()
 
 	requested := ethapi.Hash("0x" + strings.Repeat("42", 32))
-	if _, _, err := client.BlockByHash(ctx, requested); !errors.Is(err, ethguard.ErrMalformedResponse) {
-		t.Fatalf("expected ErrMalformedResponse for wrong requested block, got %v", err)
+	if _, _, err := client.BlockByHash(ctx, requested); !errors.Is(err, ethguard.ErrNoValidResponse) {
+		t.Fatalf("expected ErrNoValidResponse for wrong requested block, got %v", err)
 	}
 }
 
@@ -304,8 +304,8 @@ func TestTypedSurfacesMalformedClass(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	if _, _, err := client.BlockByNumber(ctx, big.NewInt(16)); !errors.Is(err, ethguard.ErrMalformedResponse) {
-		t.Fatalf("expected ErrMalformedResponse, got %v", err)
+	if _, _, err := client.BlockByNumber(ctx, big.NewInt(16)); !errors.Is(err, ethguard.ErrNoValidResponse) {
+		t.Fatalf("expected ErrNoValidResponse, got %v", err)
 	}
 }
 
@@ -566,8 +566,8 @@ func TestTypedTransactionByHashRejectsAnotherTransaction(t *testing.T) {
 	defer cancel()
 
 	requested := ethapi.Hash("0x" + strings.Repeat("42", 32))
-	if _, _, _, err := client.TransactionByHash(ctx, requested); !errors.Is(err, ethguard.ErrMalformedResponse) {
-		t.Fatalf("expected ErrMalformedResponse for wrong requested transaction, got %v", err)
+	if _, _, _, err := client.TransactionByHash(ctx, requested); !errors.Is(err, ethguard.ErrNoValidResponse) {
+		t.Fatalf("expected ErrNoValidResponse for wrong requested transaction, got %v", err)
 	}
 }
 
@@ -732,8 +732,8 @@ func TestTypedBlockReceiptsRejectsAnotherBlockForHashRequest(t *testing.T) {
 
 	requested := ethapi.Hash("0x" + strings.Repeat("22", 32))
 	_, _, err := client.BlockReceipts(ctx, hashRef(requested))
-	if !errors.Is(err, ethguard.ErrMalformedResponse) {
-		t.Fatalf("expected ErrMalformedResponse for receipts from another block, got %v", err)
+	if !errors.Is(err, ethguard.ErrNoValidResponse) {
+		t.Fatalf("expected ErrNoValidResponse for receipts from another block, got %v", err)
 	}
 }
 
@@ -752,8 +752,8 @@ func TestTypedBlockReceiptsNumberFormBindsRequestedHeight(t *testing.T) {
 	defer cancel()
 
 	_, _, err := client.BlockReceipts(ctx, numberRef(t, 16))
-	if !errors.Is(err, ethguard.ErrMalformedResponse) {
-		t.Fatalf("expected ErrMalformedResponse for coherent receipts of another height, got %v", err)
+	if !errors.Is(err, ethguard.ErrNoValidResponse) {
+		t.Fatalf("expected ErrNoValidResponse for coherent receipts of another height, got %v", err)
 	}
 }
 
@@ -769,8 +769,8 @@ func TestTypedBlockReceiptsNumberFormRejectsTruncatedHeight(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, _, err := client.BlockReceipts(ctx, numberRef(t, 16)); !errors.Is(err, ethguard.ErrMalformedResponse) {
-		t.Fatalf("expected full-height mismatch to fail, got %v", err)
+	if _, _, err := client.BlockReceipts(ctx, numberRef(t, 16)); !errors.Is(err, ethguard.ErrNoValidResponse) {
+		t.Fatalf("expected full-height mismatch to fail with ErrNoValidResponse, got %v", err)
 	}
 }
 
@@ -786,8 +786,8 @@ func TestTypedBlockReceiptsNumberFormBindsEveryReceipt(t *testing.T) {
 	defer cancel()
 
 	_, _, err := client.BlockReceipts(ctx, numberRef(t, 16))
-	if !errors.Is(err, ethguard.ErrMalformedResponse) {
-		t.Fatalf("expected one mismatched element to fail the whole array, got %v", err)
+	if !errors.Is(err, ethguard.ErrNoValidResponse) {
+		t.Fatalf("expected one mismatched element to fail the whole array with ErrNoValidResponse, got %v", err)
 	}
 }
 
@@ -810,8 +810,8 @@ func TestTypedBlockReceiptsNumberFormRejectsMissingHeight(t *testing.T) {
 	defer cancel()
 
 	_, _, err = client.BlockReceipts(ctx, numberRef(t, 16))
-	if !errors.Is(err, ethguard.ErrMalformedResponse) {
-		t.Fatalf("expected receipts without a height to fail the number-form binding, got %v", err)
+	if !errors.Is(err, ethguard.ErrNoValidResponse) {
+		t.Fatalf("expected receipts without a height to fail the number-form binding with ErrNoValidResponse, got %v", err)
 	}
 }
 
@@ -833,8 +833,8 @@ func TestTypedBlockReceiptsTagFormBindsToThePinnedReference(t *testing.T) {
 	defer cancel()
 
 	_, _, err := client.BlockReceipts(ctx, tagRef("latest"))
-	if !errors.Is(err, ethguard.ErrMalformedResponse) {
-		t.Fatalf("expected receipts from another block than the pin to fail, got %v", err)
+	if !errors.Is(err, ethguard.ErrNoValidResponse) {
+		t.Fatalf("expected receipts from another block than the pin to fail with ErrNoValidResponse, got %v", err)
 	}
 	// No second establishment: one anchor fan-out per read is the budget.
 	for i, node := range nodes {
@@ -1007,8 +1007,8 @@ func TestTypedBlockAtBindsAnswersToTheRequestedReference(t *testing.T) {
 
 		requested := ethapi.Hash("0x1111111111111111111111111111111111111111111111111111111111111111")
 		_, _, err := adapter.BlockByHash(ctx, requested)
-		if !errors.Is(err, ethguard.ErrMalformedResponse) {
-			t.Fatalf("expected malformed-response binding failure, got %v", err)
+		if !errors.Is(err, ethguard.ErrNoValidResponse) {
+			t.Fatalf("expected no-valid-response binding failure, got %v", err)
 		}
 	})
 
@@ -1021,8 +1021,8 @@ func TestTypedBlockAtBindsAnswersToTheRequestedReference(t *testing.T) {
 		defer cancel()
 
 		_, _, err := adapter.BlockByNumber(ctx, big.NewInt(5))
-		if !errors.Is(err, ethguard.ErrMalformedResponse) {
-			t.Fatalf("expected malformed-response binding failure, got %v", err)
+		if !errors.Is(err, ethguard.ErrNoValidResponse) {
+			t.Fatalf("expected no-valid-response binding failure, got %v", err)
 		}
 	})
 }
@@ -1047,8 +1047,8 @@ func TestReceiptNullLogReturnsMalformed(t *testing.T) {
 			} else {
 				_, _, err = client.TransactionReceipt(context.Background(), hash)
 			}
-			if !errors.Is(err, ethguard.ErrMalformedResponse) {
-				t.Fatalf("expected malformed null log, got %v", err)
+			if !errors.Is(err, ethguard.ErrNoValidResponse) {
+				t.Fatalf("expected no-valid-response null log, got %v", err)
 			}
 		})
 	}

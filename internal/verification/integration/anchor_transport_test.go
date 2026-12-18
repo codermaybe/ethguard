@@ -443,7 +443,7 @@ func TestAnchorRejectsNoncanonicalResponseHash(t *testing.T) {
 		return nil, errScriptPass
 	})
 	decision, err := callMethod(context.Background(), client, methods.MethodGetBalance, "0xaddr", "latest")
-	if !errors.Is(err, rpc.ErrMalformedResponse) || decision.Status != rpc.Unknown {
+	if !errors.Is(err, rpc.ErrNoValidResponse) || decision.Status != rpc.Unknown {
 		t.Fatalf("invalid hash established reference: %+v / %v", decision.Reference, err)
 	}
 	for _, node := range nodes {
@@ -630,7 +630,7 @@ func TestAnchorTransportFailuresMatchAcrossHTTPAndWSS(t *testing.T) {
 		if httpView != wsView {
 			t.Fatalf("dial failure diverged\nhttp %#v\nws %#v", httpView, wsView)
 		}
-		if httpView.Class != "transport" || httpView.Decision != rpc.Unknown || httpView.Status != rpc.Unknown || !httpView.Observed || !httpView.AnchorPrefix || httpView.Faults == 0 {
+		if httpView.Class != "no-valid" || httpView.Decision != rpc.Unknown || httpView.Status != rpc.Unknown || !httpView.Observed || !httpView.AnchorPrefix || httpView.Faults == 0 {
 			t.Fatalf("dial failure view = %#v", httpView)
 		}
 	})
@@ -647,7 +647,7 @@ func TestAnchorTransportFailuresMatchAcrossHTTPAndWSS(t *testing.T) {
 	t.Run("malformed-head", func(t *testing.T) {
 		// An empty head fails normalization. The shared class is
 		// ErrNoValidResponse, not ErrMalformedResponse.
-		assertScriptedFailure(t, "malformed", "reference header", func(method string, args []any) (any, error) {
+		assertScriptedFailure(t, "no-valid", "reference header", func(method string, args []any) (any, error) {
 			if method == "eth_getBlockByNumber" {
 				return map[string]any{}, nil
 			}

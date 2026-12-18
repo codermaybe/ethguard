@@ -42,9 +42,17 @@ type processingWaitCanceled struct{ cause error }
 
 func (*processingWaitCanceled) Error() string   { return "processing permit wait canceled" }
 func (e *processingWaitCanceled) Unwrap() error { return e.cause }
-func isProcessingWaitCanceled(cause error) bool {
+
+// IsProcessingWaitCanceled reports the internal marker used when a completed
+// response lost its first processing permit to cancellation. The marker is a
+// source-side ownership fact and must not be rewritten as decision completion.
+func IsProcessingWaitCanceled(cause error) bool {
 	var canceled *processingWaitCanceled
 	return errors.As(cause, &canceled)
+}
+
+func isProcessingWaitCanceled(cause error) bool {
+	return IsProcessingWaitCanceled(cause)
 }
 
 // SourceDisposition is the single operational projection of source facts.

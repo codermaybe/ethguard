@@ -842,10 +842,10 @@ func TestSyncWriteUnexpectedReceiptErrorStopsPolling(t *testing.T) {
 		name string
 		err  error
 	}{
-		{"foreign receipt", rpc.ErrMalformedResponse},
-		{"missing receipt field", rpc.ErrMalformedResponse},
+		{"foreign receipt", rpc.ErrNoValidResponse},
+		{"missing receipt field", rpc.ErrNoValidResponse},
 		{"provider protocol error", rpc.ErrNoValidResponse},
-		{"provider transport error", ethguard.ErrAllSourcesDown},
+		{"provider transport error", rpc.ErrNoValidResponse},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			for _, entry := range syncWriteEntrypoints {
@@ -891,7 +891,7 @@ func TestSyncWriteUnexpectedReceiptErrorStopsPolling(t *testing.T) {
 						t.Fatalf("terminal attempt missing: %+v", wait)
 					}
 					if scenario.name == "foreign receipt" || scenario.name == "missing receipt field" {
-						if wait.LastObservation == nil || !errors.Is(wait.LastObservation.Err, rpc.ErrMalformedResponse) {
+						if wait.LastObservation == nil || !errors.Is(wait.LastObservation.Err, rpc.ErrNoValidResponse) {
 							t.Fatalf("method rejection not retained: %+v", wait)
 						}
 						for _, source := range wait.LastObservation.Decision.Sources {

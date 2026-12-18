@@ -33,7 +33,7 @@ func TestTypedScalarsValidateOriginalStandardSpelling(t *testing.T) {
 				node.Return(methods.MethodNetVersion, raw)
 			}
 			value, result, err := client.NetworkID(ctx)
-			if value != nil || !errors.Is(err, ethguard.ErrMalformedResponse) {
+			if value != nil || !errors.Is(err, ethguard.ErrNoValidResponse) {
 				t.Fatalf("nonofficial network response %q: value=%v result=%+v err=%v", raw, value, result, err)
 			}
 			requireRejectedScalarEvidence(t, result)
@@ -46,7 +46,7 @@ func TestTypedScalarsValidateOriginalStandardSpelling(t *testing.T) {
 				node.Return(methods.MethodPeerCount, raw)
 			}
 			value, result, err := client.PeerCount(ctx)
-			if value != 0 || !errors.Is(err, ethguard.ErrMalformedResponse) {
+			if value != 0 || !errors.Is(err, ethguard.ErrNoValidResponse) {
 				t.Fatalf("nonofficial peer response %q: value=%v result=%+v err=%v", raw, value, result, err)
 			}
 			requireRejectedScalarEvidence(t, result)

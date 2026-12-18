@@ -319,6 +319,12 @@ func dependencyObservedBeforeCallerCutoff(err error) bool {
 }
 
 func admissionCutoffCause(ctx context.Context, cause error) error {
+	// A completed response that only missed its first processing permit keeps
+	// the marker that lets pool disposition preserve its exchange health. It is
+	// not an unanswered slot produced by an early adjudication cutoff.
+	if pool.IsProcessingWaitCanceled(cause) {
+		return cause
+	}
 	if pool.ContextError(ctx) != nil && onlyContextTermination(cause) && !dependencyObservedBeforeCallerCutoff(cause) {
 		return rpc.ErrDecisionComplete
 	}

@@ -32,7 +32,7 @@ func TestPendingTransactionCountIsSelectedAndUnanchored(t *testing.T) {
 
 }
 
-func TestPendingTransactionCountNullIsMalformed(t *testing.T) {
+func TestPendingTransactionCountNullHasNoValidResponse(t *testing.T) {
 	client, nodes := fleet(t, 1)
 	for _, node := range nodes {
 		node.Return(methods.MethodGetBlockTransactionCountByNumber, nil)
@@ -41,8 +41,8 @@ func TestPendingTransactionCountNullIsMalformed(t *testing.T) {
 	defer cancel()
 
 	count, result, err := client.PendingTransactionCount(ctx)
-	if count != 0 || result.Decision == nil || !errors.Is(err, ethguard.ErrMalformedResponse) {
-		t.Fatalf("pending null = count:%d result:%+v err:%v, want malformed-response", count, result, err)
+	if count != 0 || result.Decision == nil || !errors.Is(err, ethguard.ErrNoValidResponse) {
+		t.Fatalf("pending null = count:%d result:%+v err:%v, want no-valid-response", count, result, err)
 	}
 }
 
@@ -101,11 +101,11 @@ func TestPendingTransactionCountAllMalformedIsUnknown(t *testing.T) {
 	}
 
 	count, result, err := client.PendingTransactionCount(context.Background())
-	if count != 0 || !errors.Is(err, ethguard.ErrMalformedResponse) {
-		t.Fatalf("pending all malformed = %d result=%+v err=%v, want malformed-response", count, result, err)
+	if count != 0 || !errors.Is(err, ethguard.ErrNoValidResponse) {
+		t.Fatalf("pending all malformed = %d result=%+v err=%v, want no-valid-response", count, result, err)
 	}
-	if errors.Is(err, ethguard.ErrConflict) || errors.Is(err, ethguard.ErrNoValidResponse) {
+	if errors.Is(err, ethguard.ErrConflict) || !errors.Is(err, ethguard.ErrNoValidResponse) {
 		t.Fatalf("pending all malformed was misclassified: result=%+v err=%v", result, err)
 	}
-	requireMalformedTransactionCountEvidence(t, client, result)
+	requireMalformedTransactionCountEvidence(t, client, result, 1)
 }

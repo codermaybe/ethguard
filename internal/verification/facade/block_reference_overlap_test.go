@@ -82,7 +82,7 @@ func TestBlockReceiptsBareHashReferenceRejectsForeignBlock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("bare hash reference: %v", err)
 	}
-	if _, _, err := client.BlockReceipts(ctx, bare); !errors.Is(err, ethguard.ErrMalformedResponse) {
-		t.Fatalf("foreign block under bare hash reference = %v, want ErrMalformedResponse", err)
+	if _, _, err := client.BlockReceipts(ctx, bare); !errors.Is(err, ethguard.ErrNoValidResponse) {
+		t.Fatalf("foreign block under bare hash reference = %v, want ErrNoValidResponse", err)
 	}
 }

@@ -25,8 +25,8 @@ func TestReferenceAnchorFailureKeepsPrepareErrorAndSkipsBusinessFanout(t *testin
 	defer cancel()
 
 	decision, err := callDecision(client.Call(ctx, methods.MethodGetBalance, "0xaddr", "latest"))
-	if !errors.Is(err, rpc.ErrMalformedResponse) {
-		t.Fatalf("got %v, want anchor ErrMalformedResponse", err)
+	if !errors.Is(err, rpc.ErrNoValidResponse) {
+		t.Fatalf("got %v, want anchor ErrNoValidResponse", err)
 	}
 	if !strings.Contains(err.Error(), "anchor:") {
 		t.Fatalf("prepare error %q does not wrap the anchor cause", err)

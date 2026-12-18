@@ -53,10 +53,10 @@ func TestTypedRealHeaderRejectsAnotherBlocksContent(t *testing.T) {
 	}
 
 	_, _, typedErr := client.BlockByHash(ctx, ethapi.Hash(common.HexToHash(filledHead.Hash).Hex()))
-	if !errors.Is(typedErr, ethguard.ErrMalformedResponse) {
-		t.Fatalf("foreign header err = %v, want ethguard.ErrMalformedResponse", typedErr)
+	if !errors.Is(typedErr, ethguard.ErrNoValidResponse) {
+		t.Fatalf("foreign header err = %v, want ethguard.ErrNoValidResponse", typedErr)
 	}
-	if errors.Is(typedErr, ethguard.ErrConflict) || errors.Is(typedErr, ethguard.ErrNoValidResponse) || errors.Is(typedErr, ethguard.ErrInvalidRequest) {
+	if errors.Is(typedErr, ethguard.ErrConflict) || errors.Is(typedErr, ethguard.ErrMalformedResponse) || errors.Is(typedErr, ethguard.ErrInvalidRequest) {
 		t.Fatalf("foreign header swallowed as %v", typedErr)
 	}
 }
@@ -102,9 +102,9 @@ func TestTypedReceiptFromAnotherHashIsMalformed(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, _, err := client.TransactionReceipt(ctx, ethapi.Hash(common.HexToHash("0x"+repeatHex(32)).Hex())); !errors.Is(err, ethguard.ErrMalformedResponse) {
-		t.Fatalf("err = %v, want ethguard.ErrMalformedResponse", err)
-	} else if errors.Is(err, ethguard.ErrConflict) || errors.Is(err, ethguard.ErrNoValidResponse) || errors.Is(err, ethguard.ErrNotFound) {
+	if _, _, err := client.TransactionReceipt(ctx, ethapi.Hash(common.HexToHash("0x"+repeatHex(32)).Hex())); !errors.Is(err, ethguard.ErrNoValidResponse) {
+		t.Fatalf("err = %v, want ethguard.ErrNoValidResponse", err)
+	} else if errors.Is(err, ethguard.ErrConflict) || errors.Is(err, ethguard.ErrMalformedResponse) || errors.Is(err, ethguard.ErrNotFound) {
 		t.Fatalf("receipt impersonation swallowed as %v", err)
 	}
 }
@@ -119,10 +119,10 @@ func TestTypedLogsNullIsMalformed(t *testing.T) {
 	decision, err := callDecision(client.Call(ctx, methods.MethodGetLogs, map[string]any{
 		"blockHash": "0x" + repeatHex(32),
 	}))
-	if !errors.Is(err, ethguard.ErrMalformedResponse) || decision.Status != rpc.Unknown {
+	if !errors.Is(err, ethguard.ErrNoValidResponse) || decision.Status != rpc.Unknown {
 		t.Fatalf("logs null = %v status %v", err, decision.Status)
 	}
-	if errors.Is(err, ethguard.ErrNotFound) || errors.Is(err, ethguard.ErrConflict) || errors.Is(err, ethguard.ErrNoValidResponse) {
+	if errors.Is(err, ethguard.ErrNotFound) || errors.Is(err, ethguard.ErrConflict) || errors.Is(err, ethguard.ErrMalformedResponse) {
 		t.Fatalf("logs null swallowed as %v", err)
 	}
 }

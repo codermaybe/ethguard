@@ -59,7 +59,7 @@ func TestStandardBlockConsumptionBranches(t *testing.T) {
 			} {
 				result, err := client.Call(ctx, request.method, request.ref, false)
 				if !tc.block {
-					if !errors.Is(err, ethguard.ErrMalformedResponse) {
+					if !errors.Is(err, ethguard.ErrNoValidResponse) {
 						t.Fatalf("incomplete block response accepted: %v", err)
 					}
 					continue
