@@ -357,6 +357,65 @@
         "long soak",
         "RSS measurement and production provider load"
       ]
+    },
+    {
+      "stage": "S15 documentation and final combination verification",
+      "verified_commits": [
+        "7512f762e63adea3fa53dba75a841a82f2216fe7",
+        "ee55f9e41db20461165c7a4b8f71d15ec35b6bf9",
+        "766f62095065199bf2d7ada3ac86efa554e725a0"
+      ],
+      "authority": "Current topology, method and generator documentation describe the production owners; moving-tag evidence points to live test declarations. Final acceptance records full repository tests, vet, dependency tidiness and generated wire freshness, while preserving unavailable environment checks.",
+      "changes": [
+        "Updated current topology, method transport coverage and wire-codegen documentation; kept generated method and transport descriptions aligned with the actual owners.",
+        "Refreshed the moving-tag matrix after the pending transaction-count assertion was renamed.",
+        "Fixed the handoff test fixture to index atomic counters rather than copy noCopy values, satisfying go vet without changing behavior."
+      ],
+      "verification": [
+        {
+          "command": "env GOTMPDIR=/tmp/ethguard-s15-run2/tmp GOCACHE=/tmp/ethguard-s15-cache GOMAXPROCS=2 go test -buildvcs=false -p=1 -parallel=1 -count=1 -timeout=300s ./...",
+          "result": "PASS",
+          "revision": "ee55f9e41db20461165c7a4b8f71d15ec35b6bf9"
+        },
+        {
+          "command": "env GOTMPDIR=/tmp/ethguard-s15-run2/tmp GOCACHE=/tmp/ethguard-s15-cache GOMAXPROCS=2 go vet -buildvcs=false -p=1 ./...",
+          "result": "PASS",
+          "revision": "766f62095065199bf2d7ada3ac86efa554e725a0"
+        },
+        {
+          "command": "GOMAXPROCS=2 go test -buildvcs=false -p=1 -parallel=1 -count=1 ./internal/rpccall/methods -run '^TestCatalogMatrixInterlock$'",
+          "result": "PASS"
+        },
+        {
+          "command": "GOTMPDIR=/tmp/ethguard-s15-run2/tmp GOCACHE=/tmp/ethguard-s15-cache GOMAXPROCS=2 go test -buildvcs=false -p=1 -parallel=1 -count=1 ./internal/rpccall/read -run '^TestInternalTransportHandoffIsNotProviderFault$'",
+          "result": "PASS"
+        },
+        {
+          "command": "go run ./internal/rpcschema/gen into temporary outputs; cmp types.gen.go, types.audit.json, readers.gen.go, results.gen.go and typedresponse/block.gen.go",
+          "result": "PASS",
+          "observed": "generated wire assets: fresh"
+        },
+        {
+          "command": "GOTMPDIR=/tmp/ethguard-s15-run2/tmp GOCACHE=/tmp/ethguard-s15-cache GOMAXPROCS=2 go mod tidy -diff",
+          "result": "PASS"
+        },
+        {
+          "command": "gofmt -l on changed Go files and the final handoff fixture",
+          "result": "PASS",
+          "observed": "no files listed"
+        }
+      ],
+      "development_failures": [
+        "The first full-suite run failed TestCatalogMatrixInterlock because the moving-tag matrix named the old TestPendingTransactionCountNullIsMalformed assertion. The matrix now names TestPendingTransactionCountNullHasNoValidResponse; the focused interlock and subsequent full suite passed.",
+        "The first vet attempt inherited a removed GOTMPDIR and could not create its work directory. With a valid temporary directory, vet identified a range copy of atomic.Int32 in the handoff test; the fixture was changed to index the array, its focused test passed, and full go vet passed."
+      ],
+      "not_run": [
+        "Python protocol generator freshness and extraction tests: the generator requires Python 3.11.x, the environment has Python 3.12.3, and python3.11 is unavailable.",
+        "external providers/Anvil",
+        "cross-platform runs",
+        "long soak",
+        "production provider load and RSS measurement"
+      ]
     }
   ]
 }
