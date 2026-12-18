@@ -243,9 +243,9 @@ func TestInternalTransportHandoffIsNotProviderFault(t *testing.T) {
 	if !errors.Is(decision.Sources[0].Exchange.Cause, rpc.ErrInvalidResponseState) || !errors.Is(decision.Sources[0].Exchange.Cause, protocol) {
 		t.Fatalf("source observation lost normalized internal cause: %+v", decision.Sources[0])
 	}
-	for i, callCount := range calls {
-		if callCount.Load() != 1 {
-			t.Fatalf("source %d calls = %d, want one", i, callCount.Load())
+	for i := range calls {
+		if calls[i].Load() != 1 {
+			t.Fatalf("source %d calls = %d, want one", i, calls[i].Load())
 		}
 		health := p.VotingMembers()[i].Health()
 		if health.Failures != 0 || health.ConsecutiveFailures != 0 || health.RequestInFlight != 0 {
