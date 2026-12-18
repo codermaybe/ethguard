@@ -78,7 +78,7 @@ Root／Adapter记录入口，RPC记录plan或写入执行路径，HTTP/WSS记录
 | `eth_getCode` | `get_code.go` | strict data + hashAt reference + pending | `CodeAt`、`CodeAtHash`、`PendingCodeAt` |
 | `eth_getTransactionReceipt` | `transaction_receipt.go` | strict receipt 对象 | `TransactionReceipt` |
 | `eth_getBlockReceipts` | `get_block_receipts.go` | strict receipt 列表 + hashAt reference、拒绝 pending | `BlockReceipts` |
-| `eth_getLogs` | `get_logs.go` | strict log 列表 + heightFields reference、拒绝 pending | `FilterLogs`；Logs连续订阅不再走eth_getLogs Pull |
+| `eth_getLogs` | `get_logs.go` | strict log 列表 + heightFields reference、拒绝 pending | `FilterLogs`；Logs订阅由Head路径及完整区块承诺驱动，不复用unary Pull |
 | `eth_syncing` | `syncing.go` | local 对象（canonical JSON） | `SyncProgress` |
 | `eth_feeHistory` | `fee_history.go` | strict feeHistory 对象 + heightAt reference + pending | `FeeHistory` |
 | `eth_createAccessList` | `create_access_list.go` | strict accessList 对象 + hashAt reference + pending | `CreateAccessList`（非 ethclient 表面） |

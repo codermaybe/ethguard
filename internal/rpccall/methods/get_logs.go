@@ -15,7 +15,7 @@ import (
 )
 
 // MethodGetLogs is the JSON-RPC method spelling this file owns: the filter
-// read, and the read plan the logs subscription Pull reuses.
+// read and its registered read plan.
 const MethodGetLogs = "eth_getLogs"
 
 // getLogsSpec is the method's execution contract: canonical log-list
