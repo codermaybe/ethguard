@@ -399,6 +399,11 @@ func BenchmarkBlockReceiptsCanonicalMicro(b *testing.B) {
 			}
 			raw := blockReceiptsRouteArray(b, items...)
 			req := blockReceiptsRouteRequest(b, receipt)
+			frozen, err := adjudication.FreezeRequest(req, adjudication.RequestLimits{MaxBytes: jsonsafe.MaxBodyBytes, MaxItems: 2 * jsonsafe.MaxValues, MaxDepth: jsonsafe.MaxNestingDepth})
+			if err != nil {
+				b.Fatal(err)
+			}
+			req = frozen.Request()
 			{
 				name := "canonical"
 				b.Run(name, func(b *testing.B) {

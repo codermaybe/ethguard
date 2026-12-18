@@ -8,8 +8,12 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
+func freezeRequestForTest(req rpc.Request) (*adjudication.FrozenRequest, error) {
+	return adjudication.FreezeRequest(req, adjudication.RequestLimits{MaxBytes: jsonsafe.MaxBodyBytes, MaxDepth: jsonsafe.MaxNestingDepth, MaxItems: 2 * jsonsafe.MaxValues})
+}
+
 func freezePlanRequest(plan adjudication.ReadPlan, req rpc.Request) (*adjudication.FrozenRequest, error) {
-	frozen, err := adjudication.FreezeRequest(req, adjudication.RequestLimits{MaxBytes: jsonsafe.MaxBodyBytes, MaxDepth: jsonsafe.MaxNestingDepth, MaxItems: 2 * jsonsafe.MaxValues})
+	frozen, err := freezeRequestForTest(req)
 	if err != nil {
 		return nil, err
 	}

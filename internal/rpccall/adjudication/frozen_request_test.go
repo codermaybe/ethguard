@@ -2,10 +2,12 @@ package adjudication
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -18,6 +20,30 @@ func (c *frozenCallback) MarshalJSON() ([]byte, error) {
 
 func frozenLimits() RequestLimits {
 	return RequestLimits{MaxBytes: 4096, MaxDepth: 32, MaxItems: 128}
+}
+
+func TestResolveObservationsFreezesRequestOnce(t *testing.T) {
+	callback := &frozenCallback{}
+	processed := 0
+	engine := NewCanonicalEngine(func(_ context.Context, req rpc.Request, _ jsonsafe.Value, _ rpc.AdmissionCaller) (CanonicalResult, error) {
+		processed++
+		object, ok := req.Params[0].(map[string]any)
+		if !ok || object["n"] != json.Number("9007199254740993") {
+			t.Fatalf("processor did not receive exact frozen semantics: %#v", req.Params)
+		}
+		return NewCanonicalResultOwned(json.RawMessage(`1`), nil)
+	}, RuleCompareMethodSpecific)
+	observations := []rpc.Observation{corrObs(`1`), corrObs(`1`), corrObs(`1`)}
+	out, err := ResolveObservations(t.Context(), engine, &Corroboration{Floor: 2}, false, rpc.Request{Method: "probe", Params: []any{callback}}, observations)
+	if err != nil || out.Decision.Status != rpc.Corroborated || len(out.Decision.Support) != 3 || callback.calls != 1 || processed != 3 {
+		t.Fatalf("outcome=%+v error=%v callbacks=%d processed=%d", out, err, callback.calls, processed)
+	}
+
+	processed = 0
+	out, err = ResolveObservations(t.Context(), engine, &Corroboration{Floor: 2}, false, rpc.Request{Params: []any{make(chan int)}}, observations)
+	if !errors.Is(err, rpc.ErrInvalidRequest) || processed != 0 || len(out.Verdicts) != 0 || out.Decision.Value != nil {
+		t.Fatalf("input failure became a source result: %+v error=%v processed=%d", out, err, processed)
+	}
 }
 
 func TestFrozenRequestRewritesOnlyChangedSlots(t *testing.T) {

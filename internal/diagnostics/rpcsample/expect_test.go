@@ -198,11 +198,11 @@ func replayRevertCase(t *testing.T, snap adjudication.Corroboration, records []r
 	slots := make([]adjudication.SlotObservation, len(records))
 	sources := make([]expectSource, len(records))
 	payloads := make([]json.RawMessage, len(records))
-	req := requestOf(t, records[0])
+	frozen := freezeCapturedRequest(t, requestOf(t, records[0]))
 	for i, record := range records {
 		item := observationFromRecord(t, record)
 		obs[i] = item
-		payload, admission, faults, key, slot := classifySource(t, plan, req, &item)
+		payload, admission, faults, key, slot := classifySource(t, plan, frozen, &item)
 		payloads[i] = payload
 		slots[i] = slot
 		sources[i] = expectSource{ID: record.Source.ID, ComparisonKey: key, Admission: admission, Faults: faults}
@@ -238,11 +238,25 @@ func replayRevertCase(t *testing.T, snap adjudication.Corroboration, records []r
 	}, nil
 }
 
+func freezeCapturedRequest(t testing.TB, req rpc.Request) *adjudication.FrozenRequest {
+	t.Helper()
+	frozen, err := adjudication.FreezeRequest(req, adjudication.RequestLimits{
+		MaxBytes: jsonsafe.MaxBodyBytes,
+		MaxItems: 2 * jsonsafe.MaxValues,
+		MaxDepth: jsonsafe.MaxNestingDepth,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return frozen
+}
+
 // classifySource keeps the archived admission and comparison-key stages
 // distinct. Canonical processing runs once; its saved result also feeds replay
 // resolution. Normalize remains an independent check of the archived key.
-func classifySource(t *testing.T, plan adjudication.ReadPlan, req rpc.Request, item *rpc.Observation) (json.RawMessage, string, []string, string, adjudication.SlotObservation) {
+func classifySource(t *testing.T, plan adjudication.ReadPlan, frozen *adjudication.FrozenRequest, item *rpc.Observation) (json.RawMessage, string, []string, string, adjudication.SlotObservation) {
 	t.Helper()
+	req := frozen.Request()
 	faults := []string{}
 	if item.Response.Err() == nil {
 		payload := append(json.RawMessage(nil), item.Response.Answer.Result...)

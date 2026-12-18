@@ -6,6 +6,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -62,10 +63,18 @@ func BenchmarkTransactionByHashProcess(b *testing.B) {
 		b.Fatal(err)
 	}
 	request := rpc.Request{Method: MethodGetTransactionByHash, Params: []any{fields.Hash}}
+	frozen, err := freezeRequestForTest(request)
+	if err != nil {
+		b.Fatal(err)
+	}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := processCanonicalRawForTest(context.Background(), processTransactionByHash, request, raw, nil); err != nil {
+		view, err := jsonsafe.Parse(raw)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if _, err := processTransactionByHash(context.Background(), frozen.Request(), view, nil); err != nil {
 			b.Fatal(err)
 		}
 	}

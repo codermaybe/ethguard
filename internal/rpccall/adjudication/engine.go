@@ -234,9 +234,19 @@ func (b Basis) checkMembers(inputs map[string]rpc.SourceSummary) error {
 	return nil
 }
 
-// ResolveObservations processes raw observations through engine and resolves
-// them once. It is the standalone replay helper for offline tools and tests.
+// ResolveObservations freezes caller parameters once, processes raw observations
+// through engine and resolves them once. This standalone replay boundary does
+// not select a method plan, apply defaults or establish a reference.
 func ResolveObservations(ctx context.Context, engine ReadEngine, snapshot *Corroboration, pendingLocal bool, req rpc.Request, obs []rpc.Observation) (Outcome, error) {
+	frozen, err := FreezeRequest(req, RequestLimits{
+		MaxBytes: jsonsafe.MaxBodyBytes,
+		MaxItems: 2 * jsonsafe.MaxValues,
+		MaxDepth: jsonsafe.MaxNestingDepth,
+	})
+	if err != nil {
+		return Outcome{}, err
+	}
+	req = frozen.Request()
 	slots := make([]SlotObservation, len(obs))
 	local := pendingLocal || engine.MethodRule().Resolver == RuleResolverLocal || snapshot != nil && snapshot.Mode == rpc.CorroborationForwarded
 	stopped := false

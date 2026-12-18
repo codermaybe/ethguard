@@ -37,8 +37,12 @@ func processEngineRawForTest(ctx context.Context, engine adjudication.ReadEngine
 	if err != nil {
 		return adjudication.CanonicalResult{}, err
 	}
+	frozen, err := freezeRequestForTest(req)
+	if err != nil {
+		return adjudication.CanonicalResult{}, err
+	}
 	obs := rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: "fixture"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: raw}}}
-	slot := engine.Process(ctx, req, obs, view, call)
+	slot := engine.Process(ctx, frozen.Request(), obs, view, call)
 	if err := adjudication.SourceCause(slot.Source, engine.AcceptsProtocolError()); err != nil {
 		return adjudication.CanonicalResult{}, err
 	}

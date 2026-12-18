@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -15,13 +16,21 @@ func BenchmarkFeeHistoryCanonicalProcessing(b *testing.B) {
 	for _, blocks := range []int{1, 64} {
 		value := feeHistoryAdmissionPayload(b, blocks)
 		req := rpc.Request{Method: MethodFeeHistory, Params: []any{uint64(blocks), "latest", []float64{10, 50}}}
+		frozen, err := freezeRequestForTest(req)
+		if err != nil {
+			b.Fatal(err)
+		}
 		b.Run(fmt.Sprintf("blocks-%d", blocks), func(b *testing.B) {
 			ctx := context.Background()
 			b.ReportAllocs()
 			b.SetBytes(int64(len(value)))
 			b.ResetTimer()
 			for range b.N {
-				if _, err := processCanonicalRawForTest(ctx, processFeeHistory, req, value, nil); err != nil {
+				view, err := jsonsafe.Parse(value)
+				if err != nil {
+					b.Fatal(err)
+				}
+				if _, err := processFeeHistory(ctx, frozen.Request(), view, nil); err != nil {
 					b.Fatal(err)
 				}
 			}

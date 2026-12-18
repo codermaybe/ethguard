@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/codermaybe/ethguard/internal/ethobject/receipt"
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/verification/testkit/adjudicationfixture"
 	"github.com/codermaybe/ethguard/rpc"
@@ -29,10 +30,22 @@ func BenchmarkStrictResolveReceipt(b *testing.B) {
 			_, err = normalizeReceiptObject(raw)
 			return encoded, err
 		})
+		frozen, err := freezeRequestForTest(rpc.Request{})
+		if err != nil {
+			b.Fatal(err)
+		}
 		b.ReportAllocs()
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
-			decision, err := adjudication.ResolveObservations(context.Background(), policy, &adjudication.Corroboration{Floor: 2}, false, rpc.Request{}, observations)
+			slots := make([]adjudication.SlotObservation, len(observations))
+			for j, observation := range observations {
+				view, err := jsonsafe.Parse(observation.Response.Answer.Result)
+				if err != nil {
+					b.Fatal(err)
+				}
+				slots[j] = policy.Process(context.Background(), frozen.Request(), observation, view, nil)
+			}
+			decision, err := adjudication.Resolve(policy, &adjudication.Corroboration{Floor: 2}, false, slots)
 			if err != nil || decision.Decision.Status != rpc.Corroborated {
 				b.Fatalf("decision = %+v err %v", decision, err)
 			}

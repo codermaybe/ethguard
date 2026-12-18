@@ -58,7 +58,11 @@ func TestReadPlanValidationCanonicalContractHasIndependentNormalize(t *testing.T
 		t.Fatal(err)
 	}
 	obs := rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: "a"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: raw}}}
-	slot := plan.Engine.Process(context.Background(), rpc.Request{Method: plan.Method}, obs, view, nil)
+	frozen, err := freezeRequestForTest(rpc.Request{Method: plan.Method})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slot := plan.Engine.Process(context.Background(), frozen.Request(), obs, view, nil)
 	if slot.Value == nil {
 		t.Fatalf("processing failed: %+v", slot.Source)
 	}

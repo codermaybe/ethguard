@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -24,18 +25,30 @@ func BenchmarkLogsCanonicalProcessing(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
-			req := rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{"fromBlock": "0x0", "toBlock": "0x10"}}}
+			frozen, err := freezeRequestForTest(rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{"fromBlock": "0x0", "toBlock": "0x10"}}})
+			if err != nil {
+				b.Fatal(err)
+			}
+			req := frozen.Request()
 			ctx := context.Background()
 			if err := validateLogRequest(req); err != nil {
 				b.Fatal(err)
 			}
-			if _, err := processCanonicalRawForTest(ctx, processLogs, req, value, nil); err != nil {
+			view, err := jsonsafe.Parse(value)
+			if err != nil {
+				b.Fatal(err)
+			}
+			if _, err := processLogs(ctx, req, view, nil); err != nil {
 				b.Fatal(err)
 			}
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				if _, err := processCanonicalRawForTest(ctx, processLogs, req, value, nil); err != nil {
+				view, err := jsonsafe.Parse(value)
+				if err != nil {
+					b.Fatal(err)
+				}
+				if _, err := processLogs(ctx, req, view, nil); err != nil {
 					b.Fatal(err)
 				}
 			}

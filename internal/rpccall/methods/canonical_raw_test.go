@@ -10,22 +10,31 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// processCanonicalRawForTest models the response safety boundary which now
-// supplies checked views to canonical processors in production.
+// processCanonicalRawForTest prepares caller input and the checked response view
+// for independent processor tests. Keep the response safety gate first, including
+// when both the request and the response are invalid.
 func processCanonicalRawForTest(ctx context.Context, process adjudication.CanonicalProcessor, req rpc.Request, raw json.RawMessage, call rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 	view, err := jsonsafe.Parse(raw)
 	if err != nil {
 		return adjudication.CanonicalResult{}, fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)
 	}
-	return process(ctx, req, view, call)
+	frozen, err := freezeRequestForTest(req)
+	if err != nil {
+		return adjudication.CanonicalResult{}, err
+	}
+	return process(ctx, frozen.Request(), view, call)
 }
 
-// processPlanRawForTest drives a compiled ReadPlan's Engine through the same
+// processPlanRawForTest drives a ReadPlan's Engine through the same
 // jsonsafe boundary as production and returns its canonical result or refusal.
 func processPlanRawForTest(ctx context.Context, plan adjudication.ReadPlan, req rpc.Request, raw json.RawMessage, call rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
 	view, err := jsonsafe.Parse(raw)
 	if err != nil {
 		return adjudication.CanonicalResult{}, fmt.Errorf("%w: %w", rpc.ErrMalformedResponse, err)
+	}
+	frozen, err := freezeRequestForTest(req)
+	if err != nil {
+		return adjudication.CanonicalResult{}, err
 	}
 	obs := rpc.Observation{
 		Attempted: true,
@@ -35,7 +44,7 @@ func processPlanRawForTest(ctx context.Context, plan adjudication.ReadPlan, req 
 			Answer:   rpc.Answer{Kind: rpc.AnswerResult, Result: raw},
 		},
 	}
-	slot := plan.Engine.Process(ctx, req, obs, view, call)
+	slot := plan.Engine.Process(ctx, frozen.Request(), obs, view, call)
 	if slot.Value == nil {
 		return adjudication.CanonicalResult{}, slot.Source.Answer.Interpretation.Cause
 	}

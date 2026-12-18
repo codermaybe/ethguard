@@ -1,7 +1,6 @@
 package methods
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -35,19 +34,10 @@ func processBlockResponse(ctx context.Context, req rpc.Request, value jsonsafe.V
 	return adjudication.NewCanonicalResultDocument(document, evidence)
 }
 
-// isTrueParam recognizes the fullTx flag in the spellings a generic Call
-// can carry: the bool literal and its JSON encoding. A wrapper type carrying
-// JSON true must enable the full-block admission exactly like the literal,
-// or a whole-block response would skip its cryptographic checks by spelling.
+// isTrueParam reads the fullTx flag from the frozen JSON semantics.
 func isTrueParam(value any) bool {
-	switch typed := value.(type) {
-	case bool:
-		return typed
-	case json.RawMessage:
-		return string(bytes.TrimSpace(typed)) == "true"
-	default:
-		return false
-	}
+	full, _ := value.(bool)
+	return full
 }
 
 // normalizeBlockIdentity extracts the number/hash identity for standalone

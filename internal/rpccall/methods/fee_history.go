@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"reflect"
 	"strconv"
 
 	"github.com/codermaybe/ethguard/internal/ethobject/feehistory"
@@ -31,7 +30,8 @@ func feeHistorySpec() adjudication.ReadPlan {
 		Reference: ReferenceSpec{Kind: ReferenceShapeHeightAt, Positions: []int{1}},
 		Pending:   PendingSpec{Mode: PendingObserve, Pos: 1},
 		ValidateRequest: func(_ context.Context, view adjudication.RequestView) error {
-			return validateFeeHistoryRequest(view.Request())
+			_, err := validateFeeHistoryRequest(view.Request())
+			return err
 		},
 		Bind: bindFeeHistory,
 	}
@@ -45,79 +45,55 @@ func feeHistoryDescriptor() MethodDescriptor {
 }
 
 func processFeeHistory(_ context.Context, req rpc.Request, value jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
-	if err := validateFeeHistoryRequest(req); err != nil {
-		return adjudication.CanonicalResult{}, fmt.Errorf("%w: %v", rpc.ErrInvalidRequest, err)
+	rewardColumns, err := validateFeeHistoryRequest(req)
+	if err != nil {
+		return adjudication.CanonicalResult{}, err
 	}
-	percentiles, _ := requestPercentiles(req.Params[2])
-	canonical, err := feehistory.PrepareResponseDocumentChecked(req, value, len(percentiles))
+	canonical, err := feehistory.PrepareResponseDocumentChecked(req, value, rewardColumns)
 	if err != nil {
 		return adjudication.CanonicalResult{}, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
 	}
 	return adjudication.NewCanonicalResultDocument(canonical, nil)
 }
 
-func validateFeeHistoryRequest(req rpc.Request) error {
+// validateFeeHistoryRequest checks the complete frozen request and returns the
+// reward width in the same pass. Independent processors need the full check too.
+func validateFeeHistoryRequest(req rpc.Request) (int, error) {
 	if len(req.Params) != 3 {
-		return fmt.Errorf("%w: eth_feeHistory expects blockCount, newestBlock, rewardPercentiles", rpc.ErrInvalidRequest)
+		return 0, fmt.Errorf("%w: eth_feeHistory expects blockCount, newestBlock, rewardPercentiles", rpc.ErrInvalidRequest)
 	}
 	if count, err := requestQuantity(req.Params[0], false); err != nil || count == 0 {
-		return fmt.Errorf("%w: eth_feeHistory blockCount must be positive", rpc.ErrInvalidRequest)
+		return 0, fmt.Errorf("%w: eth_feeHistory blockCount must be positive", rpc.ErrInvalidRequest)
 	}
 	if _, err := requestQuantity(req.Params[1], true); err != nil {
-		return fmt.Errorf("%w: eth_feeHistory newestBlock is invalid", rpc.ErrInvalidRequest)
+		return 0, fmt.Errorf("%w: eth_feeHistory newestBlock is invalid", rpc.ErrInvalidRequest)
 	}
-	percentiles, err := requestPercentiles(req.Params[2])
-	if err != nil {
-		return fmt.Errorf("%w: eth_feeHistory rewardPercentiles must be an array", rpc.ErrInvalidRequest)
+	return requestPercentiles(req.Params[2])
+}
+
+// requestPercentiles validates frozen JSON numbers without allocating a second
+// representation of the percentile array.
+func requestPercentiles(value any) (int, error) {
+	if value == nil {
+		return 0, nil
+	}
+	values, ok := value.([]any)
+	if !ok {
+		return 0, fmt.Errorf("%w: eth_feeHistory rewardPercentiles must be an array", rpc.ErrInvalidRequest)
 	}
 	last := -1.0
-	for _, percentile := range percentiles {
-		if math.IsNaN(percentile) || math.IsInf(percentile, 0) || percentile < 0 || percentile > 100 || percentile < last {
-			return fmt.Errorf("%w: eth_feeHistory reward percentiles must be sorted in [0,100]", rpc.ErrInvalidRequest)
+	for _, item := range values {
+		number, ok := item.(json.Number)
+		if !ok {
+			return 0, fmt.Errorf("%w: eth_feeHistory rewardPercentiles must be an array of numbers", rpc.ErrInvalidRequest)
+		}
+		percentile, err := strconv.ParseFloat(string(number), 64)
+		if err != nil || math.IsNaN(percentile) || math.IsInf(percentile, 0) || percentile < 0 || percentile > 100 || percentile < last {
+			return 0, fmt.Errorf("%w: eth_feeHistory reward percentiles must be sorted in [0,100]", rpc.ErrInvalidRequest)
 		}
 		last = percentile
 	}
-	return nil
-}
-
-func requestPercentiles(value any) ([]float64, error) {
-	if value == nil {
-		return nil, nil
-	}
-	switch v := value.(type) {
-	case []float64:
-		return v, nil
-	case []any:
-		out := make([]float64, len(v))
-		for i, item := range v {
-			switch n := item.(type) {
-			case float64:
-				out[i] = n
-			case float32:
-				out[i] = float64(n)
-			case json.Number:
-				parsed, err := strconv.ParseFloat(string(n), 64)
-				if err != nil {
-					return nil, err
-				}
-				out[i] = parsed
-			default:
-				return nil, fmt.Errorf("unsupported percentile type %T", item)
-			}
-		}
-		return out, nil
-	default:
-		// Permit named []float64 aliases without permitting arbitrary slices.
-		rv := reflect.ValueOf(value)
-		if rv.Kind() == reflect.Slice && rv.Type().Elem().Kind() == reflect.Float64 {
-			out := make([]float64, rv.Len())
-			for i := range out {
-				out[i] = rv.Index(i).Float()
-			}
-			return out, nil
-		}
-		return nil, fmt.Errorf("unsupported percentile type %T", value)
-	}
+	return len(values), nil
 }
 
 func normalizeFeeHistory(value json.RawMessage) (string, error) {
@@ -133,13 +109,12 @@ func feeHistoryRequestFacts(req rpc.Request) (adjudication.WorkloadFacts, error)
 	}
 	count, err := requestQuantity(req.Params[0], false)
 	if err != nil {
-		return facts, err
+		return facts, fmt.Errorf("%w: eth_feeHistory blockCount must be positive", rpc.ErrInvalidRequest)
 	}
 	columns := uint64(2)
 	if len(req.Params) > 2 {
-		value := reflect.ValueOf(req.Params[2])
-		if value.IsValid() && (value.Kind() == reflect.Array || value.Kind() == reflect.Slice) {
-			columns += uint64(value.Len())
+		if values, ok := req.Params[2].([]any); ok {
+			columns += uint64(len(values))
 		}
 	}
 	if count > math.MaxUint64/columns {

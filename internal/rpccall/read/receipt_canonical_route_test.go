@@ -642,6 +642,11 @@ func BenchmarkReceiptCanonicalMicro(b *testing.B) {
 	raw := receiptRouteFixture(b)
 	req := receiptRouteRequest(receiptRouteHash(b, raw))
 	plan := receiptRouteCompiledPlan(b)
+	frozen, err := adjudication.FreezeRequest(req, adjudication.RequestLimits{MaxBytes: jsonsafe.MaxBodyBytes, MaxItems: 2 * jsonsafe.MaxValues, MaxDepth: jsonsafe.MaxNestingDepth})
+	if err != nil {
+		b.Fatal(err)
+	}
+	req = frozen.Request()
 	b.ReportAllocs()
 	b.SetBytes(int64(len(raw)))
 	b.ResetTimer()

@@ -265,6 +265,18 @@ func TestAdmissionMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var sourceRequest rpc.Request
+	if mode == "source1" {
+		frozen, err := adjudication.FreezeRequest(fixture.request, adjudication.RequestLimits{
+			MaxBytes: jsonsafe.MaxBodyBytes,
+			MaxItems: 2 * jsonsafe.MaxValues,
+			MaxDepth: jsonsafe.MaxNestingDepth,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sourceRequest = frozen.Request()
+	}
 	var server *mcServer
 	var client *ethguard.Client
 	var beforeCounts map[string]uint64
@@ -284,7 +296,7 @@ func TestAdmissionMemory(t *testing.T) {
 				return held
 			}
 			obs := rpc.Observation{Attempted: true, Source: rpc.SourceRef{ID: "bench"}, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: fixture.raw}}}
-			held.slot = plan.Engine.Process(t.Context(), fixture.request, obs, view, nil)
+			held.slot = plan.Engine.Process(t.Context(), sourceRequest, obs, view, nil)
 			if held.slot.Value == nil {
 				held.err = held.slot.Source.Answer.Interpretation.Cause
 			}

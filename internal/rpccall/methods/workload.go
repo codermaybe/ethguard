@@ -3,7 +3,6 @@ package methods
 import (
 	"encoding/json"
 	"fmt"
-	"math/big"
 	"strconv"
 	"strings"
 
@@ -14,7 +13,7 @@ func workloadShapeError() error {
 	return fmt.Errorf("method request shape exceeds reserved limits: %w", rpc.ErrMemoryBudget)
 }
 
-// requestQuantity reads bounded JSON-shaped or native unsigned quantities.
+// requestQuantity reads unsigned quantities from frozen JSON semantics.
 // Callers explicitly choose whether moving block tags are permitted.
 func requestQuantity(value any, allowTag bool) (uint64, error) {
 	switch v := value.(type) {
@@ -25,36 +24,11 @@ func requestQuantity(value any, allowTag bool) (uint64, error) {
 		if len(v) < 3 || !strings.HasPrefix(v, "0x") {
 			return 0, fmt.Errorf("invalid quantity")
 		}
-		n, ok := new(big.Int).SetString(v[2:], 16)
-		if !ok || n.Sign() < 0 || !n.IsUint64() {
+		n, err := strconv.ParseUint(v[2:], 16, 64)
+		if err != nil {
 			return 0, fmt.Errorf("invalid quantity")
 		}
-		return n.Uint64(), nil
-	case uint64:
-		return v, nil
-	case uint:
-		return uint64(v), nil
-	case uint32:
-		return uint64(v), nil
-	case uint16:
-		return uint64(v), nil
-	case uint8:
-		return uint64(v), nil
-	case int:
-		if v < 0 {
-			return 0, fmt.Errorf("negative quantity")
-		}
-		return uint64(v), nil
-	case int64:
-		if v < 0 {
-			return 0, fmt.Errorf("negative quantity")
-		}
-		return uint64(v), nil
-	case *big.Int:
-		if v == nil || v.Sign() < 0 || !v.IsUint64() {
-			return 0, fmt.Errorf("invalid quantity")
-		}
-		return v.Uint64(), nil
+		return n, nil
 	case json.Number:
 		n, err := strconv.ParseUint(string(v), 10, 64)
 		if err != nil {

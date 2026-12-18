@@ -236,6 +236,10 @@ flowchart TD
 
 `FrozenRequest` 持有有界编码后的参数槽及一次 `UseNumber` 解码得到的语义值。`ValidateRequest` 从同一 `RequestView` 读取语义及现有 JSON 槽，只返回校验错误。`PrepareParam` 可以为一个声明的参数槽产生库内 JSON。Simulate 在此校验请求，并仅在地址拼写或交易类型需要规范化时替换 payload 槽。声明的可选参考默认值在推导 reference 前按解码后的 null／缺失物化，`eth_createAccessList`、`eth_estimateGas` 和 `eth_simulateV1` 使用 latest。必填参考、pending、显式 hash／高度和 requireCanonical 按方法合同处理。
 
+冻结前的有界扫描接受调用者原生值、命名类型、struct、map、RawMessage 和用户序列化回调。冻结后的语义树只含 null、bool、string、`json.Number`、数组与 string-key 对象；wire 槽中的 RawMessage 不属于语义树。方法校验、工作量事实与 fullTx 选择消费这份语义，但冻结不保证方法形状合法：日志 filter 仍须是对象，FeeHistory 的 percentiles 仍须是 null 或有序的 `[0,100]` 数字数组。对象模块的独立原生入口保留自己的接受域。
+
+离线 `ResolveObservations` 在来源循环外按独立 JSON 安全域限额冻结一次请求，所有来源共用这份语义。冻结失败直接返回调用输入错误，不产生来源裁决。它不查方法计划、不插入默认值、不建立 reference，也不把内容回放提升为完整业务执行。已有 FrozenRequest 并完成方法准备的调用者直接执行 `Process → Resolve`，不再次冻结。
+
 **参考与发送：按声明替换参数槽。** reference 只在本 invocation 的冻结 Basis 上建立，失败时结束读取。默认值、方法准备和 reference 重写只编码发生变化的库内参数槽，其他槽沿用首次冻结的字节。默认值和方法准备的结果先通过预算检查才执行 reference I/O。最终参数槽组装为同一份 wire 和 `Decision.Prepared` 快照，pending、freshness 和来源准入读取与之对应的语义值。
 
 **接收与解释：信封不是方法结果。** transport 保持自己的 ID、result/error、正文限长及历史信封兼容合同；不以方法 JSON 检查静默改写信封接受域。只有成功 result 能进入成功处理器；只有声明支持错误语义的方法才解释 RPC error。参与该语义的错误正文也先过完整 JSON 安全检查。完整文档的非法后缀、decoded 重复 key、超深／超多值／超限正文必须在 null、NotFound、空数组、分支选择及任何依赖查询之前拒绝，未知子树不能豁免。

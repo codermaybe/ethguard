@@ -23,8 +23,13 @@ func admitFeeHistoryViaNormalizedKey(_ context.Context, req rpc.Request, value j
 	if err := jsonsafe.Validate(value); err != nil {
 		return nil, fmt.Errorf("%w: feeHistory JSON: %w", rpc.ErrMalformedResponse, err)
 	}
-	if err := validateFeeHistoryRequest(req); err != nil {
-		return nil, fmt.Errorf("%w: %v", rpc.ErrInvalidRequest, err)
+	frozen, err := freezeRequestForTest(req)
+	if err != nil {
+		return nil, err
+	}
+	req = frozen.Request()
+	if _, err := validateFeeHistoryRequest(req); err != nil {
+		return nil, err
 	}
 	if _, err := normalizeFeeHistory(value); err != nil {
 		return nil, fmt.Errorf("%w: %v", rpc.ErrMalformedResponse, err)
@@ -165,7 +170,7 @@ func TestFeeHistoryAdmissionChecksDimensionsBeforeModel(t *testing.T) {
 		{"width before oldest value", 1, `{"oldestBlock":"bad","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[0.5],"reward":[["0x1","0x2"]]}`, rpc.ErrMalformedResponse, "reward row 0 width 2 does not match the 1 requested percentiles"},
 		{"exact reward key differs from struct alias", 1, head + `,"Reward":[["0x1"]]}`, rpc.ErrMalformedResponse, "reward absent but 1 percentiles requested"},
 		{"null alias does not erase exact key for width", 1, head + `,"reward":[["0x1"]],"Reward":null}`, nil, ""},
-		{"range retains its quantity grammar", "0x+1", head + `,"reward":[["0x1"]]}`, rpc.ErrMalformedResponse, "invalid block count"},
+		{"signed count is a request error", "0x+1", head + `,"reward":[["0x1"]]}`, rpc.ErrInvalidRequest, "blockCount must be positive"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			req := rpc.Request{Method: MethodFeeHistory, Params: []any{tt.count, "latest", []float64{10}}}
@@ -204,7 +209,7 @@ func TestFeeHistoryUnknownAliasCannotChangeOfficialReward(t *testing.T) {
 }
 
 func validateFeeHistoryRewardWidth(req rpc.Request, value json.RawMessage) error {
-	percentiles, err := requestPercentiles(req.Params[2])
+	rewardColumns, err := validateFeeHistoryRequest(req)
 	if err != nil {
 		return fmt.Errorf("%w: %v", rpc.ErrInvalidRequest, err)
 	}
@@ -214,8 +219,8 @@ func validateFeeHistoryRewardWidth(req rpc.Request, value json.RawMessage) error
 	}
 	raw, present := fields["reward"]
 	if !present {
-		if len(percentiles) > 0 {
-			return fmt.Errorf("%w: reward absent but %d percentiles requested", rpc.ErrMalformedResponse, len(percentiles))
+		if rewardColumns > 0 {
+			return fmt.Errorf("%w: reward absent but %d percentiles requested", rpc.ErrMalformedResponse, rewardColumns)
 		}
 		return nil
 	}
@@ -224,8 +229,8 @@ func validateFeeHistoryRewardWidth(req rpc.Request, value json.RawMessage) error
 		return fmt.Errorf("%w: reward: %v", rpc.ErrMalformedResponse, err)
 	}
 	if rows == nil {
-		if len(percentiles) > 0 {
-			return fmt.Errorf("%w: reward null but %d percentiles requested", rpc.ErrMalformedResponse, len(percentiles))
+		if rewardColumns > 0 {
+			return fmt.Errorf("%w: reward null but %d percentiles requested", rpc.ErrMalformedResponse, rewardColumns)
 		}
 		return nil
 	}
@@ -234,8 +239,8 @@ func validateFeeHistoryRewardWidth(req rpc.Request, value json.RawMessage) error
 		if err := json.Unmarshal(row, &samples); err != nil {
 			return fmt.Errorf("%w: reward row %d: %v", rpc.ErrMalformedResponse, i, err)
 		}
-		if len(samples) != len(percentiles) {
-			return fmt.Errorf("%w: reward row %d width %d does not match the %d requested percentiles", rpc.ErrMalformedResponse, i, len(samples), len(percentiles))
+		if len(samples) != rewardColumns {
+			return fmt.Errorf("%w: reward row %d width %d does not match the %d requested percentiles", rpc.ErrMalformedResponse, i, len(samples), rewardColumns)
 		}
 	}
 	return nil

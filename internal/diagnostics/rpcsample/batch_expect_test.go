@@ -57,8 +57,9 @@ func TestCapturedBlockValueDigestMigrationPreservesSourceDeclarations(t *testing
 			if err != nil {
 				t.Fatal(err)
 			}
-			req := requestOf(t, record)
-			_, admission, faults, _, slot := classifySource(t, plan, req, &observation)
+			frozen := freezeCapturedRequest(t, requestOf(t, record))
+			req := frozen.Request()
+			_, admission, faults, _, slot := classifySource(t, plan, frozen, &observation)
 			if admission != "passed" || len(faults) != 0 || slot.Value == nil {
 				t.Fatalf("source did not pass engine processing: %s %v", admission, faults)
 			}
@@ -450,16 +451,16 @@ func replayCapturedCase(t *testing.T, mode string, floor int, group []rpcsample.
 		return expectCase{}, err
 	}
 	engine := plan.Engine
-	prepared := req
-	frozen, prepErr := adjudication.FreezeRequest(req, adjudication.RequestLimits{
+	frozen, err := adjudication.FreezeRequest(req, adjudication.RequestLimits{
 		MaxBytes: jsonsafe.MaxBodyBytes,
 		MaxItems: 2 * jsonsafe.MaxValues,
 		MaxDepth: jsonsafe.MaxNestingDepth,
 	})
-	if prepErr == nil {
-		_, prepErr = frozen.PrepareMethod(t.Context(), plan)
-		prepared = frozen.Request()
+	if err != nil {
+		return expectCase{}, err
 	}
+	_, prepErr := frozen.PrepareMethod(t.Context(), plan)
+	prepared := frozen.Request()
 	if prepErr == nil {
 		prepErr = plan.CheckPending(prepared)
 	}
@@ -477,10 +478,9 @@ func replayCapturedCase(t *testing.T, mode string, floor int, group []rpcsample.
 	payloads := make([]json.RawMessage, len(group))
 	// Content admission uses the actual recorded request. Reference
 	// establishment, inclusion dependencies and parent paths are unassessed.
-	admitReq := prepared
 	for i, record := range group {
 		item := observationFromRecord(t, record)
-		payload, admission, faults, key, slot := classifySource(t, plan, admitReq, &item)
+		payload, admission, faults, key, slot := classifySource(t, plan, frozen, &item)
 		payloads[i] = payload
 		if requestDiffers(record, requestRaw) {
 			faults = append(append([]string{}, faults...), "request_differs")
@@ -907,7 +907,8 @@ func TestCapturedAdmissionRetainsResponse(t *testing.T) {
 		Answer:   rpc.Answer{Kind: rpc.AnswerResult, Result: json.RawMessage(`{"status":"0x1"}`)},
 	}}
 	admitted := original
-	_, admission, faults, key, slot := classifySource(t, plan, rpc.Request{Method: methods.MethodGetTransactionReceipt, Params: []any{replayHeadHash}}, &admitted)
+	frozen := freezeCapturedRequest(t, rpc.Request{Method: methods.MethodGetTransactionReceipt, Params: []any{replayHeadHash}})
+	_, admission, faults, key, slot := classifySource(t, plan, frozen, &admitted)
 	if admission != "rejected" || len(faults) != 1 || key != "" || slot.Value != nil {
 		t.Fatalf("incomplete receipt classification: %s %v %q", admission, faults, key)
 	}
@@ -949,6 +950,8 @@ func TestCapturedCanonicalReplayProcessesEachSourceOnce(t *testing.T) {
 				plan.Pending = adjudication.PendingSpec{Mode: adjudication.PendingObserve, Pos: 0}
 				req.Params = []any{"pending"}
 			}
+			frozen := freezeCapturedRequest(t, req)
+			req = frozen.Request()
 			obs := make([]rpc.Observation, 3)
 			slots := make([]adjudication.SlotObservation, len(obs))
 			payloads := []json.RawMessage{json.RawMessage(`{"bad":true}`), json.RawMessage(`{"core":1,"extension":2}`), json.RawMessage(`{"core":1,"extension":3}`)}
@@ -959,7 +962,7 @@ func TestCapturedCanonicalReplayProcessesEachSourceOnce(t *testing.T) {
 					Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted},
 					Answer:   rpc.Answer{Kind: rpc.AnswerResult, Result: payloads[i]},
 				}}
-				payload, admission, faults, key, slot := classifySource(t, plan, req, &obs[i])
+				payload, admission, faults, key, slot := classifySource(t, plan, frozen, &obs[i])
 				if !bytes.Equal(payload, payloads[i]) || !bytes.Equal(obs[i].Response.Answer.Result, payloads[i]) {
 					t.Fatal("classification changed captured provider bytes")
 				}

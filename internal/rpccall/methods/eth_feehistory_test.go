@@ -96,17 +96,28 @@ func TestNormalizeFeeHistoryRejectsInconsistentRewards(t *testing.T) {
 }
 
 func TestFeeHistoryRequestValidatesTypedAndRawInputs(t *testing.T) {
-	if err := validateFeeHistoryRequest(rpc.Request{Params: []any{uint64(2), "latest", []float64{0, 50}}}); err != nil {
-		t.Fatal(err)
+	plan := registeredPlan(t, MethodFeeHistory)
+	for _, params := range [][]any{
+		{uint64(2), "latest", []float64{0, 50}},
+		{"0x2", "latest", []any{float64(0), float64(50)}},
+		{json.Number("2"), "latest", []any{json.Number("0.5")}},
+		{json.RawMessage(`2`), "latest", json.RawMessage(`[0,50]`)},
+	} {
+		if _, err := validatePlanRequest(plan, t.Context(), rpc.Request{Method: MethodFeeHistory, Params: params}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := validateFeeHistoryRequest(rpc.Request{Params: []any{"0x2", "latest", []any{float64(0), float64(50)}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := validateFeeHistoryRequest(rpc.Request{Params: []any{json.Number("2"), "latest", []any{json.Number("0.5")}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := validateFeeHistoryRequest(rpc.Request{Params: []any{uint64(0), "latest", nil}}); !errors.Is(err, rpc.ErrInvalidRequest) {
-		t.Fatalf("expected invalid zero count, got %v", err)
+	for _, params := range [][]any{
+		{uint64(0), "latest", nil},
+		{"0x+1", "latest", nil},
+		{"0X1", "latest", nil},
+		{"0x1", "0X1", nil},
+		{"0x1", "latest", map[string]any{}},
+		{"0x1", "latest", []any{"10"}},
+	} {
+		if _, err := validatePlanRequest(plan, t.Context(), rpc.Request{Method: MethodFeeHistory, Params: params}); !errors.Is(err, rpc.ErrInvalidRequest) {
+			t.Fatalf("expected invalid request for %v, got %v", params, err)
+		}
 	}
 }
 

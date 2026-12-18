@@ -87,6 +87,7 @@ NotFound、Conflict、InsufficientSupport 和 GuaranteeNotMet 均允许继续观
 - latest／safe／finalized在调用内按原请求语义建立共同reference，不隐式改换标签；见[reference合同](reference-freshness-policy.md)。不跨调用缓存，建立失败不切换level。显式hash／高度不换块，EIP-1898的presence与逐方法规则见[引用矩阵](moving-tag-matrix.md)。
 - 参考推导只读取一次受控快照后的 JSON 语义，不依赖调用方的 Go 动态类型。`eth_createAccessList`／`eth_estimateGas` 的可选参考缺失或为 null 时物化 latest；显式 pending、hash／高度和 EIP-1898 不降格为默认值。请求与响应的完整阶段及 raw／admitted 边界见[JSON 执行合同](codebase-topology.md#json-阶段与信任边界)。
 - 请求错误在 reference 和业务 fan-out 前拒绝。reference 失败保留已形成的诊断，不发业务请求。
+- 日志 filter 必须在冻结后为 JSON 对象；数值范围的工作量与范围校验共用数量语法，保留 `0X` 和前导零，并检查包含端点的跨度及依赖乘法溢出。已有非空 tag 的接受域不在这一步收紧。FeeHistory 的 count 使用精确 uint64 解析，hex prefix 仍只接受 `0x`，`0x+1` 是调用输入错误；percentiles 的 null／空数组均表示零列，但 wire 表示保持不同。独立 FeeHistory processor 仍完整检查请求参数，并在同一次校验中取得 reward 列数。
 - pending-local 不建立 moving reference。它可以收集多个成员，但选取第一个可用本地观察，Selected 封顶；Support 恰为所选来源，Participants 仍表达实际冻结成员。
 - typed pending block/header、pending logs 和 block receipts 的拒绝与普通 pending 状态读取分别维护，不概括成全支持或全拒绝。
 - pending-local 与显式 Forwarded `eth_call` 的 raw Value 可保留 provider revert 信封；Corroborated mined 路线只交付受保护 data。typed 边界按同一错误语义投影为 `RevertError`，保留所属 Decision 的状态；差异不能被写成所有 raw 路线完全相同。

@@ -1,12 +1,10 @@
 package methods
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"math"
-	"reflect"
 	"strings"
 
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
@@ -65,10 +63,7 @@ func validateLogRequest(req rpc.Request) error {
 	}
 	filter, ok := req.Params[0].(map[string]any)
 	if !ok {
-		// Keep the policy usable by the generic anchor tests and callers that
-		// perform their own typed decoding. The adapter supplies an object and
-		// receives the full filter validation below.
-		return nil
+		return fmt.Errorf("%w: eth_getLogs filter must be an object", rpc.ErrInvalidRequest)
 	}
 	var (
 		fromBlock any
@@ -129,20 +124,11 @@ func logBoundQuantity(value any) (uint64, bool) {
 		}
 		quantity, err := rpc.ParseHexQuantity(typed)
 		return quantity, err == nil
-	case json.RawMessage:
-		var decoded any
-		if err := json.Unmarshal(bytes.TrimSpace(typed), &decoded); err != nil {
-			return 0, false
-		}
-		return logBoundQuantity(decoded)
 	default:
 		return 0, false
 	}
 }
 
-// pendingTag reports spellings that mean the pending tag, including case
-// variants and non-string encodings that would otherwise skip the string
-// check and reach an anchor or a provider.
 // pendingTag reports spellings that mean the pending tag. It delegates to
 // the rpc package's single pending-grammar authority so request validation
 // and the plan layers can never drift apart on what counts as pending.
@@ -161,15 +147,6 @@ func validateLogBound(key string, value any) error {
 			return fmt.Errorf("%w: eth_getLogs %s is empty", rpc.ErrInvalidRequest, key)
 		}
 		return nil
-	case json.RawMessage:
-		var decoded any
-		if err := json.Unmarshal(bytes.TrimSpace(typed), &decoded); err != nil {
-			return fmt.Errorf("%w: eth_getLogs %s has an unsupported type", rpc.ErrInvalidRequest, key)
-		}
-		if pendingTag(decoded) {
-			return fmt.Errorf("%w: eth_getLogs %s=pending has no stable corroboration semantics", rpc.ErrInvalidRequest, key)
-		}
-		return validateLogBound(key, decoded)
 	default:
 		return fmt.Errorf("%w: eth_getLogs %s has an unsupported type", rpc.ErrInvalidRequest, key)
 	}
@@ -188,8 +165,12 @@ func logsRequestFacts(req rpc.Request) (adjudication.WorkloadFacts, error) {
 	if len(req.Params) == 0 {
 		return facts, nil
 	}
-	from, fromOK := logWorkloadQuantity(reflect.ValueOf(req.Params[0]), "fromblock")
-	to, toOK := logWorkloadQuantity(reflect.ValueOf(req.Params[0]), "toblock")
+	filter, ok := req.Params[0].(map[string]any)
+	if !ok {
+		return facts, nil
+	}
+	from, fromOK := logBoundQuantity(filter["fromBlock"])
+	to, toOK := logBoundQuantity(filter["toBlock"])
 	if fromOK && toOK && to >= from {
 		if to-from == math.MaxUint64 || to-from+1 > math.MaxUint64/2 {
 			return facts, workloadShapeError()
@@ -197,87 +178,4 @@ func logsRequestFacts(req rpc.Request) (adjudication.WorkloadFacts, error) {
 		facts.Dependencies = (to - from + 1) * 2
 	}
 	return facts, nil
-}
-
-// Workload facts consume already bounded native structs or wire maps. Moving
-// tags intentionally yield unknown span; the profile reserves its maximum and
-// the frozen numeric range is checked again before business collection.
-func logWorkloadQuantity(v reflect.Value, name string) (uint64, bool) {
-	return logWorkloadQuantityDepth(v, name, 0)
-}
-func logWorkloadQuantityDepth(v reflect.Value, name string, depth int) (uint64, bool) {
-	if depth > 32 {
-		return 0, false
-	}
-	if !v.IsValid() {
-		return 0, false
-	}
-	for v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
-		if v.IsNil() {
-			return 0, false
-		}
-		v = v.Elem()
-	}
-	switch v.Kind() {
-	case reflect.Map:
-		if v.Type().Key().Kind() != reflect.String {
-			return 0, false
-		}
-		key := reflect.ValueOf(map[string]string{"fromblock": "fromBlock", "toblock": "toBlock"}[name]).Convert(v.Type().Key())
-		value := v.MapIndex(key)
-		if value.IsValid() {
-			return logWorkloadValueDepth(value, depth+1)
-		}
-	case reflect.Struct:
-		for i := 0; i < v.NumField(); i++ {
-			field := v.Type().Field(i)
-			if field.PkgPath != "" {
-				continue
-			}
-			if strings.ToLower(field.Name) == name {
-				return logWorkloadValueDepth(v.Field(i), depth+1)
-			}
-		}
-		for i := 0; i < v.NumField(); i++ {
-			if v.Type().Field(i).PkgPath == "" {
-				if n, ok := logWorkloadQuantityDepth(v.Field(i), name, depth+1); ok {
-					return n, true
-				}
-			}
-		}
-	}
-	return 0, false
-}
-func logWorkloadValueDepth(v reflect.Value, depth int) (uint64, bool) {
-	if depth > 32 {
-		return 0, false
-	}
-	if !v.IsValid() {
-		return 0, false
-	}
-	for v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
-		if v.IsNil() {
-			return 0, false
-		}
-		v = v.Elem()
-	}
-	if v.Kind() != reflect.Struct && v.CanInterface() {
-		if n, err := requestQuantity(v.Interface(), false); err == nil {
-			return n, true
-		}
-	}
-	if v.Kind() == reflect.String {
-		n, err := requestQuantity(v.String(), false)
-		return n, err == nil
-	}
-	if v.Kind() == reflect.Struct {
-		for i := 0; i < v.NumField(); i++ {
-			if v.Type().Field(i).PkgPath == "" {
-				if n, ok := logWorkloadValueDepth(v.Field(i), depth+1); ok {
-					return n, true
-				}
-			}
-		}
-	}
-	return 0, false
 }
