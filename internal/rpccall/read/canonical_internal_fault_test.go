@@ -3,12 +3,54 @@ package read
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/rpc"
 )
+
+func TestCanonicalCallerCauseIsNotAnInternalFailure(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	cause := fmt.Errorf("caller stopped another operation: %w", rpc.ErrInvalidResponseState)
+	process := func(ctx context.Context, _ rpc.Request, _ jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+		cancel(cause)
+		return adjudication.CanonicalResult{}, errors.Join(ctx.Err(), context.Cause(ctx))
+	}
+	agg, _, plan := canonicalAggregator(t, processingPlan(&processingHooks{}, process), `"value"`)
+	decision, err := agg.ExecutePlan(ctx, rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
+	if !errors.Is(err, context.Canceled) || !errors.Is(err, cause) || decision.Adjudication.Reason != rpc.ReasonUnassessed || len(decision.CollectionFaults) != 1 || len(decision.SourceFaults) != 0 || len(decision.Faults) != 1 {
+		t.Fatalf("caller cause became a processor fault: %+v / %v", decision, err)
+	}
+}
+
+func TestCanonicalDependencyFailureDoesNotBlameProvider(t *testing.T) {
+	for _, cause := range []error{rpc.ErrInvalidResponseState, rpc.ErrInvalidOutcome} {
+		t.Run(cause.Error(), func(t *testing.T) {
+			process := func(_ context.Context, _ rpc.Request, raw jsonsafe.Value, _ rpc.AdmissionCaller) (adjudication.CanonicalResult, error) {
+				if string(raw.Raw()) == `"dependency"` {
+					return adjudication.CanonicalResult{}, fmt.Errorf("uncle 0: %w", cause)
+				}
+				return adjudication.NewCanonicalResult(raw.Raw(), nil)
+			}
+			agg, _, plan := canonicalAggregator(t, processingPlan(&processingHooks{}, process), `"dependency"`, `"same"`, `"same"`)
+			rec := &captureRecorder{}
+			agg.rec = rec
+			decision, err := agg.ExecutePlan(t.Context(), rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
+			if !errors.Is(err, cause) || decision.Status != rpc.Unknown || decision.Adjudication.Reason != rpc.ReasonInternalFailure || len(decision.SourceFaults) != 0 {
+				t.Fatalf("dependency failure hidden or attributed to source: %+v / %v", decision, err)
+			}
+			if len(rec.events) != 1 || len(rec.events[0].Attempts) != 3 || rec.events[0].Attempts[0].Failed || rec.events[0].Faults != 1 {
+				t.Fatalf("internal failure must fail the round, not the provider: %+v", rec.events)
+			}
+			if h := agg.pool.VotingMembers()[0].Health(); h.Successes != 0 || h.Failures != 0 || h.RequestInFlight != 0 {
+				t.Fatalf("dependency failure changed provider health: %+v", h)
+			}
+		})
+	}
+}
 
 // A canonical internal contract fault terminates the round without blaming a
 // provider: the returned error stays identifiable through errors.Is, the

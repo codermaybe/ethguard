@@ -77,7 +77,7 @@ func TestTransportHandoffCorruptionRetainsCauseWithoutProviderBlame(t *testing.T
 }
 
 func TestDeferredLocalRejectionDoesNotRecordHealthyTransport(t *testing.T) {
-	for _, cause := range []error{rpc.ErrMemoryBudget, rpc.ErrInvalidCanonicalResult, rpc.ErrInvalidOutcome} {
+	for _, cause := range []error{rpc.ErrMemoryBudget, rpc.ErrInvalidCanonicalResult, rpc.ErrInvalidOutcome, rpc.ErrInvalidResponseState} {
 		t.Run(cause.Error(), func(t *testing.T) {
 			source := &Source{}
 			emission := Emission{Src: source, Attempted: true, RTT: time.Millisecond, Response: rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeCompleted}, Answer: rpc.Answer{Kind: rpc.AnswerResult, Result: []byte(`null`)}}}

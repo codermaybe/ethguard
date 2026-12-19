@@ -792,6 +792,111 @@ func TestHeadUnreadReorgRoundTripKeepsEveryDelta(t *testing.T) {
 	})
 }
 
+func TestHeadParentFailureReceiptPrecedesFetchCleanup(t *testing.T) {
+	internal := fmt.Errorf("%w: %w", rpc.ErrInvalidOutcome, rpc.ErrInvalidResponseState)
+	for _, tc := range []struct {
+		cutoff string
+		before bool
+		cause  error
+		want   error
+	}{
+		{"owner", true, internal, nil},
+		{"owner", false, internal, internal},
+		{"epoch", true, internal, ErrRecoveryExhausted},
+		{"epoch", false, internal, internal},
+		{"timeout", true, internal, ErrRecoveryExhausted},
+		{"timeout", false, internal, internal},
+		{"epoch", true, rpc.ErrMemoryBudget, ErrRecoveryExhausted},
+	} {
+		t.Run(fmt.Sprintf("%s/before=%t/%v", tc.cutoff, tc.before, tc.cause), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				owner, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				source, feed := newHeadSource("a")
+				started, reply := make(chan context.Context), make(chan struct{})
+				cleanup, release := make(chan struct{}), make(chan struct{})
+				lookup := func(ctx context.Context, _ string, _ ...any) (json.RawMessage, error) {
+					started <- ctx
+					<-reply
+					return nil, tc.cause
+				}
+				hooks := RuntimeHooks{FetchGate: func(context.Context) (func(), error) {
+					return func() { close(cleanup); <-release }, nil
+				}}
+				policy := testHeadPolicy()
+				policy.RequestTimeout = time.Second
+				s, err := startNewHeadSubscription(owner, context.Background(), []Source{&headLookupSource{source, lookup}}, policy, rpc.CorroborationForwarded, hooks)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() {
+					close(release)
+					_ = s.Close()
+					if !errors.Is(s.TerminalError(), tc.want) || s.budget.Used() != 0 {
+						t.Fatalf("after cleanup: terminal=%v bytes=%d", s.TerminalError(), s.budget.Used())
+					}
+				}()
+				n100 := &types.Header{Number: big.NewInt(100), Difficulty: big.NewInt(1)}
+				n101 := &types.Header{Number: big.NewInt(101), Difficulty: big.NewInt(1), ParentHash: n100.Hash()}
+				n102 := &types.Header{Number: big.NewInt(102), Difficulty: big.NewInt(1), ParentHash: n101.Hash()}
+				feed.events <- transport.Notification{Result: testHeader(n100)}
+				feed.events <- transport.Notification{Result: testHeader(n102)}
+				request := <-started
+				cut := func() {
+					switch tc.cutoff {
+					case "owner":
+						cancel()
+					case "epoch":
+						if _, err := s.epochs.Open(source.ID()); err != nil {
+							t.Error(err)
+						}
+					case "timeout":
+						<-request.Done()
+						if tc.before && !errors.Is(request.Err(), context.DeadlineExceeded) {
+							t.Errorf("request ended before deadline: %v", request.Err())
+						}
+					}
+				}
+				if tc.before {
+					cut()
+				}
+				close(reply)
+				<-cleanup
+				if !tc.before {
+					cut()
+				}
+				synctest.Wait()
+				select {
+				case <-s.Terminated():
+				default:
+					t.Fatal("producer decision waited for fetch cleanup")
+				}
+				if !errors.Is(s.TerminalError(), tc.want) {
+					t.Fatalf("terminal=%v, want %v", s.TerminalError(), tc.want)
+				}
+				select {
+				case <-s.done:
+					t.Fatal("cleanup skipped the blocked fetch release")
+				default:
+				}
+				if tc.cutoff == "owner" {
+					if _, err := s.Next(context.Background()); !errors.Is(err, ErrClosed) {
+						t.Fatalf("owner did not discard the FIFO: %v", err)
+					}
+					return
+				}
+				if event, err := s.Next(context.Background()); err != nil || event.Path.NewVersion != 1 {
+					t.Fatalf("birth lost before terminal: %+v / %v", event, err)
+				}
+				var terminal *TerminalError
+				if _, err := s.Next(context.Background()); !errors.As(err, &terminal) || !errors.Is(err, tc.want) {
+					t.Fatalf("parent terminal=%v, want %v", err, tc.want)
+				}
+			})
+		})
+	}
+}
+
 func TestHeadCloseJoinsCancelledLookupBeforeReturning(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, fa := newHeadSource("a")

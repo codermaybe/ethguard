@@ -80,7 +80,7 @@ func (e Emission) FinalizeHealth(responseErr error) {
 			case errors.Is(responseErr, rpc.ErrMemoryBudget):
 				answer.Interpretation = rpc.Interpretation{Cause: responseErr}
 				err = responseErr
-			case errors.Is(responseErr, rpc.ErrInvalidCanonicalResult), errors.Is(responseErr, rpc.ErrInvalidOutcome):
+			case internalResponseCause(responseErr):
 				answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: responseErr}
 				err = responseErr
 			case errors.Is(responseErr, rpc.ErrMalformedResponse):
@@ -93,18 +93,15 @@ func (e Emission) FinalizeHealth(responseErr error) {
 	})
 }
 
-// CallerCutoff reports whether the deferred attempt ended because its caller
-// context was canceled, rather than because the source-local task timed out.
+// CallerCutoff reports whether caller cancellation alone ended this deferred
+// attempt. A source-local timeout or independent handoff fault is not a cutoff.
 func (e Emission) CallerCutoff() bool {
-	if e.health == nil {
-		return false
-	}
-	h := e.health
-	return h.callerErr != nil && h.taskErr != nil && errors.Is(h.err, h.callerErr) && errors.Is(h.taskErr, h.callerErr)
+	return e.health != nil && e.health.callerCutoff
 }
 
 type emissionHealth struct {
 	once               sync.Once
+	callerCutoff       bool
 	src                *Source
 	err                error
 	rtt                time.Duration
@@ -146,7 +143,8 @@ func accountEmission(callCtx, parent context.Context, e *Emission, deferred bool
 	callerErr, taskErr := parent.Err(), callCtx.Err()
 	if deferred {
 		e.health = &emissionHealth{src: e.Src, err: err, rtt: e.RTT, exchange: exchange,
-			answer: answer, callerErr: callerErr, taskErr: taskErr}
+			answer: answer, callerErr: callerErr, taskErr: taskErr,
+			callerCutoff: callerErr != nil && errors.Is(taskErr, callerErr) && IsCallerCutoff(parent, err)}
 		return
 	}
 	accountAttempt(e.Src, err, e.RTT, DispositionFacts(exchange, answer, callerErr, taskErr).HealthDelta)
@@ -244,6 +242,42 @@ func ContextError(ctx context.Context) error {
 		return errors.Join(err, cause)
 	}
 	return err
+}
+
+// IsCallerCutoff reports whether err contains only the caller's cancellation
+// and its cause. The caller can supply an arbitrary cause, including one that
+// wraps a structural error; an independent branch must remain observable.
+func IsCallerCutoff(ctx context.Context, err error) bool {
+	class := ctx.Err()
+	if class == nil || err == nil {
+		return false
+	}
+	cause := context.Cause(ctx)
+	return (errors.Is(err, class) || errors.Is(err, cause)) && onlyContextTermination(err, cause)
+}
+
+func onlyContextTermination(err, callerCause error) bool {
+	if err == nil {
+		return false
+	}
+	// Match the caller's whole cause before descending into its own chain.
+	if errors.Is(callerCause, err) && errors.Is(err, callerCause) {
+		return true
+	}
+	switch wrapped := err.(type) {
+	case interface{ Unwrap() []error }:
+		causes := wrapped.Unwrap()
+		for _, cause := range causes {
+			if !onlyContextTermination(cause, callerCause) {
+				return false
+			}
+		}
+		return len(causes) != 0
+	case interface{ Unwrap() error }:
+		return onlyContextTermination(wrapped.Unwrap(), callerCause)
+	default:
+		return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+	}
 }
 
 // gateDeadline distinguishes a scheduling pause from a caller deadline: an
@@ -410,7 +444,7 @@ func (p *Pool) Forward(ctx context.Context, method string, params []any, opts Co
 		// An adapter's internal failure is not a provider failure to fail over.
 		// Preserve it even when the original cause chain includes a protocol
 		// error: only a valid protocol answer stops forwarding successfully.
-		if errors.Is(callErr, rpc.ErrInvalidOutcome) || errors.Is(callErr, rpc.ErrInvalidCanonicalResult) || errors.Is(callErr, rpc.ErrInvalidResponseState) {
+		if internalResponseCause(callErr) {
 			return emissions, callErr
 		}
 		if callErr == nil || isJSONRPCResponseError(callErr) {

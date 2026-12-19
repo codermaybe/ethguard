@@ -162,61 +162,63 @@ func (s *HeadSubscription) fetchOne(f *headFetch, target headFetchTarget) {
 		ctx, cancel = context.WithTimeout(ctx, s.policy.RequestTimeout)
 	}
 	defer cancel()
-	var node AnchorNode
-	var lease PayloadLease
-	var err error
-	reason := ReasonRequestFailure
-	var raw []byte
-	fetchRelease, gateErr := s.hooks.acquireFetch(ctx)
-	if gateErr != nil {
-		err = gateErr
-	} else {
+	result := ObjectResult{Request: f.request, Epoch: target.epoch, Reason: ReasonRequestFailure}
+	fetchRelease, localErr := s.hooks.acquireFetch(ctx)
+	if localErr == nil {
 		response := target.source.Call(ctx, "eth_getBlockByHash", "0x"+hex.EncodeToString(f.request.Hash[:]), false)
-		fetchRelease()
-		raw, err = response.Answer.Result, response.Err()
-	}
-	if err == nil {
-		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-			reason = ReasonNullObject
+		result.Err = response.Err()
+		if result.Err != nil {
+			// A failed reply is ready for the Head owner now. Decide it before
+			// fetch cleanup can cancel the request or retire its epoch. The
+			// release runs outside the lock and remains joined by Close.
+			defer fetchRelease()
 		} else {
-			reason = ReasonInvalidObject
+			fetchRelease()
+			raw := response.Answer.Result
+			result.Reason = ReasonInvalidObject
+			if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+				result.Reason = ReasonNullObject
+			}
+			result.Node, result.Header, localErr = s.decodeWithContext(ctx, raw)
 		}
-		node, lease, err = s.decodeWithContext(ctx, raw)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.activeRequests--
 	f.active--
 	if s.stopping || f.done {
-		lease.Release()
+		result.Header.Release()
 		s.pumpFetchLocked(time.Now())
 		return
 	}
-	if s.life.Err() != nil && !memoryFailure(err) {
-		lease.Release()
-		s.finishLocked(nil)
+	// Only a local admission refusal is independent of supplier validity.
+	// Even a fatal reply must belong to this live request at receipt.
+	if !memoryFailure(localErr) {
+		if s.life.Err() != nil {
+			result.Header.Release()
+			s.finishLocked(nil)
+			return
+		}
+		if stale := s.epochs.Accept(target.epoch); stale != nil {
+			localErr = stale
+		} else if canceled := ctx.Err(); canceled != nil {
+			localErr = canceled
+		}
+	}
+	if localErr != nil {
+		result.Header.Release()
+		result.Header = PayloadLease{}
+		result.Err = localErr
+	}
+	if fatalContentError(result.Err) {
+		s.finishLocked(result.Err)
 		return
 	}
-	if canceled := ctx.Err(); canceled != nil && !memoryFailure(err) {
-		lease.Release()
-		lease = PayloadLease{}
-		err = canceled
+	if errors.Is(result.Err, context.DeadlineExceeded) {
+		result.Reason = ReasonRequestTimeout
 	}
 	now := time.Now()
-	if err2 := s.epochs.Accept(target.epoch); err2 != nil && !memoryFailure(err) {
-		lease.Release()
-		lease = PayloadLease{}
-		err = err2
-	}
-	if fatalContentError(err) {
-		lease.Release()
-		s.finishLocked(err)
-		return
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		reason = ReasonRequestTimeout
-	}
-	acceptErr := s.tracker.AcceptObject(ObjectResult{Request: f.request, Epoch: target.epoch, Node: node, Header: lease, Err: err, Reason: reason}, now)
+	acceptErr := s.tracker.AcceptObject(result, now)
 	if acceptErr != nil && !errors.Is(acceptErr, ErrEpochStale) && !errors.Is(acceptErr, ErrStaleAttempt) {
 		s.finishLocked(acceptErr)
 		return

@@ -49,7 +49,6 @@ func TestContentCloseJoinsInFlightTransferAndPreservesCauseOnly(t *testing.T) {
 				life, cancel := context.WithCancel(context.Background())
 				budget := NewMemoryBudget(0)
 				done, watcher := make(chan struct{}), make(chan struct{})
-				close(done)
 				close(watcher)
 				s := &contentSubscription[LogsEvent]{life: life, cancel: cancel, budget: budget, done: done, watcherDone: watcher, terminated: make(chan struct{}), drained: make(chan struct{}), notify: make(chan struct{}, 1)}
 				hold, _ := budget.Reserve(100)
@@ -67,6 +66,13 @@ func TestContentCloseJoinsInFlightTransferAndPreservesCauseOnly(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
+				go func() {
+					if !terminal {
+						<-life.Done()
+						s.finish(life.Err(), AuditRange{}, nil, nil)
+					}
+					close(done)
+				}()
 				entered, releaseReserve := make(chan struct{}), make(chan struct{})
 				nextDone := make(chan struct{})
 				destination := NewMemoryBudget(0)
@@ -83,6 +89,11 @@ func TestContentCloseJoinsInFlightTransferAndPreservesCauseOnly(t *testing.T) {
 					}
 					if !errors.Is(err, ErrClosed) {
 						t.Errorf("Next=%v", err)
+					}
+					select {
+					case <-s.Terminated():
+					default:
+						t.Error("Next exposed closure before the producer settled its cause")
 					}
 				}()
 				<-entered

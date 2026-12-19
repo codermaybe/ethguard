@@ -158,6 +158,38 @@ func TestDependencyStructuralFailureDuringBindRetainsOwnership(t *testing.T) {
 	}
 }
 
+func TestBindInvalidResponseStateKeepsExchangeNeutral(t *testing.T) {
+	const endpoint = "https://bind-invalid-state.example"
+	dialer := slotScriptDialer{endpoint: func(context.Context, string) rpc.Response { return slotResult(`"0x1"`) }}
+	p := fixedPoolWith(t, 0, []pool.PoolOption{pool.WithDialer(dialer)}, pool.Member{Name: "only", URL: endpoint})
+	members := p.VotingMembers()
+	rule := adjudication.Corroboration{Mode: rpc.CorroborationForwarded, Floor: 1}
+	plan := adjudication.ReadPlan{
+		Method: "m", Workload: adjudication.WorkloadSmall, Engine: adjudicationfixture.Strict(rpc.EncodeCanonicalJSON),
+		Bind: func(context.Context, rpc.Request, *rpc.ReferenceEvidence, jsonsafe.Value, rpc.AdmissionCaller) error {
+			return rpc.ErrInvalidResponseState
+		},
+	}
+	state := &invocationState{
+		ctx: t.Context(), plan: &plan, basis: FreezeBasis(members, rule), preparedMethod: "m",
+		admissionRequest: rpc.Request{Method: "m"}, reference: &rpc.ReferenceEvidence{},
+	}
+	agg := New(p, rule)
+	agg.observe(state, members)
+	exit := agg.resolvePhase(state, time.Now())
+	state.finalizeHealth()
+	if exit == nil || !errors.Is(exit.err, rpc.ErrInvalidResponseState) || exit.decision.Status != rpc.Unknown || exit.decision.Adjudication.Reason != rpc.ReasonInternalFailure {
+		t.Fatalf("Bind failure did not stop resolution: %+v", exit)
+	}
+	d := exit.decision
+	if len(d.SourceFaults) != 0 || len(d.CollectionFaults) != 0 || len(d.Faults) != 1 || !errors.Is(d.Faults[0], rpc.ErrInvalidResponseState) || len(d.Sources) != 1 || d.Sources[0].Answer.Kind != rpc.AnswerResult || d.Sources[0].Answer.Interpretation.State != rpc.InterpretationInternalFailure {
+		t.Fatalf("Bind changed the exchange or blamed the provider: %+v", d)
+	}
+	if h := members[0].Health(); h.Successes != 0 || h.Failures != 0 || h.RequestInFlight != 0 {
+		t.Fatalf("Bind failure changed source health or leaked capacity: %+v", h)
+	}
+}
+
 func TestBindingInternalFailureCannotHideBehindMajority(t *testing.T) {
 	protocol := integrityProtocolCause{code: -32000}
 	causes := []struct {

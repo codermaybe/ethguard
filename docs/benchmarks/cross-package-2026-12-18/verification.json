@@ -416,6 +416,72 @@
         "long soak",
         "production provider load and RSS measurement"
       ]
+    },
+    {
+      "stage": "S15 follow-up: internal failure attribution and subscription receive cutoffs",
+      "authority": "An ordinary source failure is evidence for the aggregate, not a round failure. A detected internal handoff defect is not provider health evidence. Subscription producers decide whether a response is in scope before fetch cleanup; cleanup cannot revise that decision.",
+      "changes": [
+        "Keep local handoff failures health-neutral through Bind and canonical processing. Preserve caller cancellation, its custom cause and any independent internal failure without adding the latter to CollectionFaults.",
+        "Apply the receive cutoff to Head recovery, Logs, transaction supply and receipt votes. A late failure cannot poison a majority or change the fixed denominator. A failure accepted before cleanup survives cancellation.",
+        "Expose the producer's stable terminal cause before an aborted content transfer reports closure to the adapter. Close still joins outstanding work."
+      ],
+      "source_identity": {
+        "scope": "Working tree; SHA-256 of sha256sum output in the following Bash expansion order, relative to repository root",
+        "files": "internal/rpccall/adjudication/engine.go internal/rpccall/read/{binding_integrity_test,canonical_internal_fault_test,internal_handoff_attribution_test,invocation,member_slot}.go internal/sources/pool/{collect,disposition,disposition_test}.go internal/subscription/{content_subscription,head_recovery,internal_source_failure_test,logs_fetch,newhead_integration_test,receipts_fetch,transfer_contract_test}.go",
+        "sha256": "c0759a0a8f98195c235470914cadc45d9b105ef0df68cffee2341d962e4b7657"
+      },
+      "environment": "Go 1.26.11, GOMAXPROCS=2; temporary CPython 3.11.18",
+      "verification": [
+        {
+          "command": "go test -buildvcs=false -p=1 -parallel=1 -count=1 -timeout=45s -v -run '^Test(BindInvalidResponseStateKeepsExchangeNeutral|BatchCallerCutoffSeparatesInternalHandoff|CanonicalCallerCauseIsNotAnInternalFailure|CanonicalDependencyFailureDoesNotBlameProvider|ContentAcceptedFailurePrecedesFetchCleanupCancellation|ReceiptsLateFailureCannotPoisonQuorum|ContentHeadTerminalPrecedesTransferCleanup|HeadParentFailureReceiptPrecedesFetchCleanup|ContentCloseJoinsInFlightTransferAndPreservesCauseOnly|ContentLateInternalFailureRespectsReceiveCutoff|HeadLateInternalParentRespectsReceiveCutoff|DeferredLocalRejectionDoesNotRecordHealthyTransport)$' ./internal/sources/pool ./internal/rpccall/read ./internal/subscription",
+          "result": "PASS",
+          "observed": "12 top-level tests including cancellation, deadline, custom cause, independent internal failure, epoch retirement, three-source receipt quorum and in-flight budget transfer"
+        },
+        {
+          "command": "go test -buildvcs=false -race -p=1 -parallel=1 -count=1 -timeout=90s -run '^Test(Head(Late|Internal|Parent|Ancestor|Close|Canceled|Intentional)|IndependentHead|Content|Logs(Accepted|Internal|Late|Stream|SupplierKeeps|HeadProducer)|Receipts(Internal|Late|Slow|Oversize|Failure|Disconnected|Budget)|TransferReserve|StableTerminalCause)' ./internal/subscription",
+          "result": "PASS"
+        },
+        {
+          "command": "go test -buildvcs=false -race -p=1 -parallel=1 -count=1 -timeout=90s -run '^Test(Deferred|SourceDisposition|Forward|Processing|BatchCallerCutoff|Canonical|Strict(Minority|Early|Later|AllSource)|Bind|PoolDependencyStructural|InternalTransport|SingleSourceForwarded|Composite|Dependency|ResponseHealth|EventSeparates|MajorityFreeze|InvalidResponseState|ProtocolCauseWrapping|ResolveCandidatesKeepsInternal|Reference(JoinedCaller|Cancellation|SourceDeadline|Internal)|CallCancellationClassification|CallMajorityCancellation|UserCancellationKeeps|BalanceReferenceCancellation|ClientSurvivesHungSource|SyncWriteDependencyCancellation|IndependentBridgeNativeFailure|IndependentSubscriptionStopOrder|IndependentBridgeUnreadDelivery)' ./internal/sources/pool ./internal/rpccall/adjudication ./internal/rpccall/read ./internal/runtime ./internal/verification/facade ./internal/verification/integration ./ethadapter",
+          "result": "PASS"
+        },
+        {
+          "command": "go vet -buildvcs=false -p=1 ./internal/sources/pool ./internal/rpccall/adjudication ./internal/rpccall/read ./internal/subscription ./internal/runtime ./internal/verification/facade ./internal/verification/integration ./ethadapter",
+          "result": "PASS"
+        },
+        {
+          "command": "go test -buildvcs=false -p=1 -parallel=1 -count=1 -run '^Test(ArchitectureDependencyInterlock|SubscriptionOwnerSurface|CatalogMatrixInterlock)$' ./internal/verification ./internal/rpccall/methods",
+          "result": "PASS"
+        },
+        {
+          "command": "gofmt -l on the 16 source_identity files; trailing whitespace and conflict marker scan on those files and docs/design/{method-contracts,subscription-contract}.md",
+          "result": "PASS"
+        },
+        {
+          "command": "go run ./internal/rpcschema/gen into temporary outputs; cmp types.gen.go, types.audit.json, readers.gen.go, results.gen.go and typedresponse/block.gen.go",
+          "result": "PASS",
+          "observed": "All five files byte-identical"
+        },
+        {
+          "command": "python3.11 internal/protocol/gen/generate.py --check",
+          "result": "PASS",
+          "observed": "11 roots, 6 signing expressions, 2 sidecar layouts"
+        },
+        {
+          "command": "python3.11 -m unittest discover -s internal/protocol/gen -p 'test_*.py'",
+          "result": "FAIL",
+          "observed": "79 passed; the nested RLP execution test selected Go 1.25.3 with GOTOOLCHAIN=local"
+        },
+        {
+          "command": "PATH=\"$(go env GOROOT)/bin:$PATH\" python3.11 -m unittest discover -s internal/protocol/gen -p 'test_semantics.py' -k test_reapproved_nested_rlp_executes_with_the_correct_preimage -v",
+          "result": "PASS",
+          "observed": "Only the failed case was rerun, with Go 1.26.11; no generator, fixture or system installation changed"
+        }
+      ],
+      "not_run": [
+        "repository-wide Go tests, vet and module tidiness on this follow-up tree; earlier S15 results apply to their recorded revisions only",
+        "external providers/Anvil, cross-platform runs, long soak, release gates and performance measurements"
+      ]
     }
   ]
 }

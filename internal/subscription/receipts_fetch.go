@@ -66,20 +66,23 @@ func (s *ReceiptsSubscription) fetchTransactions(ctx context.Context, head *prot
 				}()
 			case result := <-results:
 				active--
-				if ctx.Err() != nil && !memoryFailure(result.err) {
+				if fatalContentError(result.err) {
+					stop()
+					return nil, ObjectSupplier{}, nil, result.err
+				}
+				if err := ctx.Err(); err != nil {
 					if result.hold != nil {
 						result.hold.drop()
 					}
 					stop()
-					return nil, ObjectSupplier{}, nil, ctx.Err()
+					return nil, ObjectSupplier{}, nil, err
 				}
 				if result.err == nil {
-					stop()
+					if err := s.completeProof(stop); err != nil {
+						result.hold.drop()
+						return nil, ObjectSupplier{}, nil, err
+					}
 					return result.txs, result.supplier, result.hold, nil
-				}
-				if fatalContentError(result.err) {
-					stop()
-					return nil, ObjectSupplier{}, nil, result.err
 				}
 			case <-ctx.Done():
 				stop()
@@ -148,14 +151,9 @@ func (s *ReceiptsSubscription) fetchTransactionSupplier(ctx context.Context, sou
 			return nil, err
 		}
 		response := source.Call(ctx, method, args...)
+		_, err = s.receiveResponse(ctx, supplier.Epoch, &response)
 		fetchRelease()
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if err := s.head.epochs.Accept(supplier.Epoch); err != nil {
-			return nil, err
-		}
-		if err := response.Err(); err != nil {
+		if err != nil {
 			return nil, err
 		}
 		if uint64(len(response.Answer.Result)) > s.policy.MaxResponseBytes {
@@ -215,6 +213,7 @@ var errReceiptUnfinished = errors.New("ethguard: receipt request unfinished at d
 
 type receiptContentResult struct {
 	index       int
+	late        bool
 	observation rpc.Observation
 	canonical   adjudication.CanonicalResult
 	supplier    ObjectSupplier
@@ -239,8 +238,6 @@ func (s *ReceiptsSubscription) fetchReceipts(ctx context.Context, head *protocol
 }
 
 func (s *ReceiptsSubscription) receiptAttempt(ctx context.Context, head *protocol.Header, headerHold *contentOwnership, txs protocol.Transactions, txHold *contentOwnership, indices []int, node AnchorNode, attempt uint64) ([]ethapi.Receipt, ReceiptSupport, func(), error) {
-	group, stop := context.WithCancel(ctx)
-	defer stop()
 	// Fixed slots include failures and members never scheduled before Q. Raw
 	// answers and canonical/resolver copies remain charged until this attempt ends.
 	fixed, err := s.reserveContent(ctx, ctx, uint64(len(s.sources))*2048+1024)
@@ -259,6 +256,8 @@ func (s *ReceiptsSubscription) receiptAttempt(ctx context.Context, head *protoco
 			}
 		}
 	}()
+	group, stop := context.WithCancel(ctx)
+	defer stop()
 	results := make(chan receiptContentResult)
 	next, active, valid := 0, 0, 0
 	var lastErr error = ErrRecoveryExhausted
@@ -300,12 +299,16 @@ func (s *ReceiptsSubscription) receiptAttempt(ctx context.Context, head *protoco
 			}()
 		case result := <-results:
 			active--
-			answers[result.index] = result
-			if ctx.Err() != nil && !memoryFailure(result.err) {
-				return nil, ReceiptSupport{}, nil, ctx.Err()
+			// At cutoff a late member was attempted but had no admitted
+			// answer. Keep that slot, not the post-cutoff wire response.
+			if !result.late {
+				answers[result.index] = result
 			}
 			if fatalContentError(result.err) {
 				return nil, ReceiptSupport{}, nil, result.err
+			}
+			if err := ctx.Err(); err != nil {
+				return nil, ReceiptSupport{}, nil, err
 			}
 			if result.err == nil {
 				valid++
@@ -321,7 +324,10 @@ func (s *ReceiptsSubscription) receiptAttempt(ctx context.Context, head *protoco
 				lastErr = resolveErr
 				continue
 			}
-			stop()
+			if err := s.completeProof(stop); err != nil {
+				hold()
+				return nil, ReceiptSupport{}, nil, err
+			}
 			return values, support, hold, nil
 		case <-ctx.Done():
 			return nil, ReceiptSupport{}, nil, ctx.Err()
@@ -381,8 +387,14 @@ func (s *ReceiptsSubscription) fetchReceiptSupplier(ctx context.Context, source 
 		out.err = err
 		return
 	}
-	out.observation.Response = source.Call(ctx, "eth_getBlockReceipts", head.Hash().Hex())
+	response := source.Call(ctx, "eth_getBlockReceipts", head.Hash().Hex())
+	received, responseErr := s.receiveResponse(ctx, supplier.Epoch, &response)
 	fetchRelease()
+	if !received {
+		out.late, out.err = true, responseErr
+		return
+	}
+	out.observation.Response = response
 	rawBytes := uint64(len(out.observation.Response.Answer.Result))
 	if body := out.observation.Response.Answer.RPCError; body != nil {
 		rawBytes += uint64(len(body.Message) + len(body.Data))
@@ -402,18 +414,8 @@ func (s *ReceiptsSubscription) fetchReceiptSupplier(ctx context.Context, source 
 		out.observation = rpc.Observation{}
 		return
 	}
-	// Retain the actual response under its lease, but receive its business
-	// meaning only while this request and source epoch are still current.
-	if err := ctx.Err(); err != nil {
-		out.err = err
-		return
-	}
-	if err := s.head.epochs.Accept(supplier.Epoch); err != nil {
-		out.err, out.reason = err, ContentStaleEpoch
-		return
-	}
-	if err := out.observation.Response.Err(); err != nil {
-		out.err = err
+	if responseErr != nil {
+		out.err = responseErr
 		return
 	}
 	if rawBytes > s.policy.MaxResponseBytes {

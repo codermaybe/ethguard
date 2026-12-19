@@ -81,6 +81,7 @@ type contentSubscription[E any] struct {
 	terminated                        chan struct{}
 	terminalOnce                      sync.Once
 	terminalCause                     error
+	supplierFailure                   error
 	drained                           chan struct{}
 	drainedOnce                       sync.Once
 	head                              *HeadSubscription
@@ -200,19 +201,40 @@ func (s *contentSubscription[E]) recoveryContext(timeout time.Duration) (context
 	return context.WithCancel(s.life)
 }
 
+// Receive the wire result before releasing the fetch gate or retaining any
+// candidate. A failure admitted here belongs to this producer even if cleanup
+// cancels the worker before it can hand off its result.
+func (s *contentSubscription[E]) receiveResponse(ctx context.Context, epoch SourceEpoch, response *rpc.Response) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if err := s.head.epochs.Accept(epoch); err != nil {
+		return false, err
+	}
+	err := response.Err()
+	if fatalContentError(err) && s.supplierFailure == nil {
+		s.supplierFailure = err
+	}
+	return true, err
+}
+
+// Close the winning attempt at the same cut as response admission. Losing
+// workers that return after this point can only finish their own cleanup.
+func (s *contentSubscription[E]) completeProof(stop context.CancelFunc) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stop()
+	return s.supplierFailure
+}
+
 // nextHeadDelta transfers one complete Head event and reserves its delivery
 // slice. The producer passes both holds to publish or finish. On failure this
 // method owns terminal delivery, including the audit of a failed transfer.
 func (s *contentSubscription[E]) nextHeadDelta(kind string, deliveryBytes uint64) (Event, []func(), bool) {
 	e, hold, err := s.head.queue.NextWithBudget(s.life, s.budget)
 	if err != nil {
-		if s.life.Err() != nil && !memoryFailure(err) {
-			if hold != nil {
-				hold()
-			}
-			s.abort()
-			return Event{}, nil, false
-		}
 		var audit AuditRange
 		var terminal *TerminalError
 		if errors.As(err, &terminal) {
@@ -279,7 +301,17 @@ func (s *contentSubscription[E]) signal() {
 
 func (s *contentSubscription[E]) abort() {
 	s.mu.Lock()
-	s.markTerminatedLocked(nil)
+	// Discard immediately, but only the producer can settle an in-flight
+	// result (including a terminal already transferred from the Head queue).
+	s.discardLocked()
+	s.mu.Unlock()
+	s.signal()
+}
+
+func (s *contentSubscription[E]) discardLocked() {
+	if s.aborted {
+		return
+	}
 	s.aborted, s.closed = true, true
 	s.cancel()
 	for s.first != nil {
@@ -299,8 +331,6 @@ func (s *contentSubscription[E]) abort() {
 		s.terminalReserve()
 		s.terminalReserve = nil
 	}
-	s.mu.Unlock()
-	s.signal()
 }
 
 // Terminated closes at the producer terminal cut without waiting for FIFO
@@ -381,6 +411,7 @@ func (s *contentSubscription[E]) nextWithBudget(ctx context.Context, destination
 				if retained != nil {
 					retained()
 				}
+				<-s.terminated
 				return zero, nil, nil, ErrClosed
 			}
 			if err != nil {
@@ -393,6 +424,9 @@ func (s *contentSubscription[E]) nextWithBudget(ctx context.Context, destination
 		if s.closed {
 			if s.aborted {
 				s.mu.Unlock()
+				// The adapter reads TerminalError as soon as Next reports closure.
+				// Wait for the producer's decision, not for worker cleanup.
+				<-s.terminated
 				return zero, nil, nil, ErrClosed
 			}
 			if s.terminalReturned {
@@ -479,16 +513,23 @@ func (s *contentSubscription[E]) publish(event E, base, version uint64, tip Anch
 
 func (s *contentSubscription[E]) finish(err error, audit AuditRange, content []ContentAudit, releases []func()) {
 	s.mu.Lock()
-	if s.closed {
-		s.mu.Unlock()
-		releaseContentOwnership(releases)
-		return
-	}
-	s.closed = true
-	if s.life.Err() != nil && !fatalContentError(err) {
+	if s.supplierFailure != nil {
+		err = s.supplierFailure
+		s.supplierFailure = nil
+	} else if s.life.Err() != nil && !fatalContentError(err) {
 		err = nil
 	}
 	s.markTerminatedLocked(err)
+	if s.closed || err == nil {
+		if !s.closed {
+			s.discardLocked()
+		}
+		s.mu.Unlock()
+		releaseContentOwnership(releases)
+		s.signal()
+		return
+	}
+	s.closed = true
 	s.cancel()
 	// The terminal cut precedes cleanup. Slow suppliers cannot hide the error.
 	for _, request := range s.active {
@@ -574,9 +615,12 @@ func (s *contentSubscription[E]) beginRequest(parent context.Context, source Sou
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
+	if s.closed || s.supplierFailure != nil {
 		release()
 		auditRelease()
+		if s.supplierFailure != nil {
+			return nil, s.supplierFailure
+		}
 		return nil, ErrClosed
 	}
 	s.requestSequence++

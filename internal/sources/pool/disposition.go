@@ -55,6 +55,10 @@ func isProcessingWaitCanceled(cause error) bool {
 	return IsProcessingWaitCanceled(cause)
 }
 
+func internalResponseCause(err error) bool {
+	return errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrInvalidOutcome) || errors.Is(err, rpc.ErrInvalidResponseState)
+}
+
 // SourceDisposition is the single operational projection of source facts.
 // HealthDelta is -1 (failure), 0 (neutral), or +1 (healthy exchange).
 // VoteEligible means the answer may enter a method's declared value domain;
@@ -96,7 +100,7 @@ func DispositionFacts(exchange rpc.Exchange, answer rpc.AnswerSummary, callerErr
 	completed := errors.Is(err, rpc.ErrDecisionComplete)
 	// Invalid Response state is an adapter handoff defect, not malformed
 	// upstream JSON (which transports report through a valid AnswerInvalid).
-	internal := method.State == rpc.InterpretationInternalFailure || errors.Is(err, rpc.ErrInvalidCanonicalResult) || errors.Is(err, rpc.ErrInvalidOutcome) || errors.Is(err, rpc.ErrInvalidResponseState)
+	internal := method.State == rpc.InterpretationInternalFailure || internalResponseCause(err)
 	result := SourceDisposition{LocalExcluded: local || capability || completed}
 	methodCanceled := method.State == rpc.InterpretationUnassessed && isProcessingWaitCanceled(method.Cause)
 	completedHealthy := exchange.Progress == rpc.ExchangeCompleted && exchange.Cause == nil && exchange.HTTPStatus < 400 && answer.Kind == rpc.AnswerResult

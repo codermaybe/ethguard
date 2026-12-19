@@ -257,8 +257,8 @@ func (a *Aggregator) admitSlotProcessing(state *invocationState, i int, permit *
 			method.State = rpc.InterpretationUnassessed
 		}
 		slot.Response.Answer.Interpretation = method
-		if processed.Source.Answer.Interpretation.State == rpc.InterpretationInternalFailure {
-			state.internalFault = errors.Join(state.internalFault, processed.Source.Answer.Interpretation.Cause)
+		if method.State == rpc.InterpretationInternalFailure {
+			state.internalFault = errors.Join(state.internalFault, method.Cause)
 		}
 		if state.sourceCapture != nil && processed.Source.Answer.Interpretation.Cause != nil {
 			state.recordEvidence("admission", state.preparedMethod, slot.Src.Ref(), nil, evidenceError(state.ctx, processed.Source.Answer.Interpretation.Cause))

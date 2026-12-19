@@ -103,24 +103,25 @@ func (e canonicalEngine) Process(ctx context.Context, req rpc.Request, obs rpc.O
 		return SlotObservation{Source: source}
 	}
 	result, err := e.process(ctx, req, view, call)
-	switch {
-	case errors.Is(err, rpc.ErrInvalidCanonicalResult), err != nil && !result.IsZero(), err == nil && result.IsZero():
-		if !errors.Is(err, rpc.ErrInvalidCanonicalResult) {
-			err = fmt.Errorf("%w: processor returned an inconsistent result/error pair", rpc.ErrInvalidCanonicalResult)
-		}
-		source.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: err}
-		return SlotObservation{Source: source}
-	case err != nil:
-		judgment := rpc.InterpretationRejected
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			judgment = rpc.InterpretationUnassessed
-		}
-		source.Answer.Interpretation = rpc.Interpretation{State: judgment, Cause: fmt.Errorf("admission: %w", err)}
-		return SlotObservation{Source: source}
-	default:
+	if err == nil && !result.IsZero() {
 		source.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationValidated}
 		return SlotObservation{Source: source, Value: canonicalSlot{result: result}}
 	}
+	if err == nil || !result.IsZero() && !errors.Is(err, rpc.ErrInvalidCanonicalResult) {
+		err = fmt.Errorf("%w: processor returned an inconsistent result/error pair", rpc.ErrInvalidCanonicalResult)
+	}
+	// A same-source dependency can fail internally after the primary result
+	// was delivered. It is not a rejection of the provider's result.
+	if internalResponseCause(err) {
+		source.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationInternalFailure, Cause: err}
+		return SlotObservation{Source: source}
+	}
+	judgment := rpc.InterpretationRejected
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		judgment = rpc.InterpretationUnassessed
+	}
+	source.Answer.Interpretation = rpc.Interpretation{State: judgment, Cause: fmt.Errorf("admission: %w", err)}
+	return SlotObservation{Source: source}
 }
 
 func (e canonicalEngine) Intern(table *CandidateTable, source rpc.SourceSummary, slot ProcessedSlot) (ProcessedSlot, error) {

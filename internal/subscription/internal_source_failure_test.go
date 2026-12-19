@@ -133,6 +133,163 @@ func TestContentLateInternalFailureRespectsReceiveCutoff(t *testing.T) {
 	}
 }
 
+func TestContentAcceptedFailurePrecedesFetchCleanupCancellation(t *testing.T) {
+	for _, kind := range []string{"logs", "transactions", "receipts"} {
+		t.Run(kind, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				block := makeLogsBlock(t, nil, 100, 1, 1)
+				owner, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				cleaning, release := make(chan struct{}), make(chan struct{})
+				unblock := sync.OnceFunc(func() { close(release) })
+				defer unblock()
+				cause := fmt.Errorf("%w: %w", rpc.ErrInvalidOutcome, rpc.ErrInvalidResponseState)
+				var failed atomic.Bool
+				gate := func(context.Context) (func(), error) {
+					return func() {
+						if failed.Load() {
+							close(cleaning)
+							<-release
+						}
+					}, nil
+				}
+				var feeds []*newHeadTestFeed
+				var terminated, done <-chan struct{}
+				var terminal, closeStream func() error
+				var budget, headBudget *AtomicMemoryBudget
+				if kind == "logs" {
+					p := testLogsPolicy()
+					p.MaxConcurrentRequests = 1
+					s, f := startTestLogs(t, owner, `{}`, p, func(context.Context, string, ...any) (json.RawMessage, error) {
+						failed.Store(true)
+						return nil, cause
+					})
+					s.hooks.FetchGate = gate
+					feeds, terminated, done = f, s.Terminated(), s.done
+					terminal, closeStream = s.TerminalError, s.Close
+					budget, headBudget = s.budget, s.head.budget
+				} else {
+					lookup := receiptLookup(t, block)
+					target := "eth_getBlockByHash"
+					if kind == "receipts" {
+						target = "eth_getBlockReceipts"
+					}
+					s, f := startTestReceipts(t, owner, nil, testReceiptsPolicy(), func(ctx context.Context, m string, args ...any) rpc.Response {
+						if m == target {
+							failed.Store(true)
+							return rpc.Response{Exchange: rpc.Exchange{Cause: cause}}
+						}
+						return lookup(ctx, m, args...)
+					})
+					s.hooks.FetchGate = gate
+					feeds, terminated, done = f, s.Terminated(), s.done
+					terminal, closeStream = s.TerminalError, s.Close
+					budget, headBudget = s.budget, s.head.budget
+				}
+				pushLogsHead(feeds, block.head)
+				<-cleaning // The call has returned, but the worker cannot send yet.
+				cancel()
+				<-terminated
+				if !errors.Is(terminal(), cause) {
+					t.Fatalf("accepted failure lost during fetch cleanup: %v", terminal())
+				}
+				select {
+				case <-done:
+					t.Fatal("cleanup did not join the supplier")
+				default:
+				}
+				unblock()
+				_ = closeStream()
+				if !errors.Is(terminal(), cause) || budget.Used() != 0 || headBudget.Used() != 0 {
+					t.Fatalf("cleanup changed cause or leaked ownership: %v content=%d head=%d", terminal(), budget.Used(), headBudget.Used())
+				}
+			})
+		})
+	}
+}
+
+func TestReceiptsLateFailureCannotPoisonQuorum(t *testing.T) {
+	for _, cutoff := range []string{"epoch", "timeout"} {
+		t.Run(cutoff, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				block := makeLogsBlock(t, nil, 100, 1, 1)
+				lookup := receiptLookup(t, block)
+				p := testReceiptsPolicy()
+				p.MaxConcurrentRequests = 1
+				started, release := make(chan context.Context, 1), make(chan struct{})
+				unblock := sync.OnceFunc(func() { close(release) })
+				defer unblock()
+				s, feeds := startTestReceipts(t, context.Background(), nil, p, func(ctx context.Context, method string, args ...any) rpc.Response {
+					if method == "eth_getBlockReceipts" {
+						started <- ctx
+						<-release
+						return rpc.Response{Exchange: rpc.Exchange{Cause: rpc.ErrInvalidResponseState}}
+					}
+					return lookup(ctx, method, args...)
+				}, lookup, lookup)
+				pushLogsHead(feeds, block.head)
+				request := <-started
+				want := ContentStaleEpoch
+				if cutoff == "epoch" {
+					if _, err := s.head.epochs.Open("source-0"); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					<-request.Done()
+					if !errors.Is(request.Err(), context.DeadlineExceeded) {
+						t.Fatal(request.Err())
+					}
+					want = ContentRequestTimeout
+				}
+				unblock()
+				e := nextReceipts(t, s)
+				support := e.Path.Appended[0].ReceiptSupport
+				if support.Basis != 3 || support.Required != 2 || support.Attempt != 1 || len(support.Suppliers) != 2 || support.Suppliers[0].Epoch.SourceID != "source-1" || support.Suppliers[1].Epoch.SourceID != "source-2" {
+					t.Fatalf("wrong quorum after rejected response: %+v", support)
+				}
+				var audited bool
+				for _, a := range e.ContentAudit {
+					if a.Kind == ContentReceipts && a.Epoch.SourceID == "source-0" && a.Reason == want {
+						audited = true
+					}
+				}
+				_ = s.Close()
+				if !audited || s.TerminalError() != nil || s.budget.Used() != 0 || s.head.budget.Used() != 0 {
+					t.Fatalf("late result changed audit, cause or ownership: %+v / %v, bytes=%d", e.ContentAudit, s.TerminalError(), s.budget.Used()+s.head.budget.Used())
+				}
+			})
+		})
+	}
+}
+
+func TestContentHeadTerminalPrecedesTransferCleanup(t *testing.T) {
+	life, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	headBudget := NewMemoryBudget(0)
+	s := &contentSubscription[LogsEvent]{
+		life: life, cancel: cancel, head: &HeadSubscription{queue: NewEventQueue(headBudget)},
+		budget: NewMemoryBudget(0), terminated: make(chan struct{}), drained: make(chan struct{}), notify: make(chan struct{}, 1),
+	}
+	hold, err := headBudget.Reserve(128)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The Head queue releases its source lease after accepting the transfer
+	// and before returning the terminal and destination lease to the producer.
+	terminal := &TerminalError{Cause: rpc.ErrInvalidResponseState, release: func() { hold(); s.abort() }}
+	if err := s.head.queue.Close(terminal); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := s.nextHeadDelta("logs", 0); ok {
+		t.Fatal("Head terminal delivered as content")
+	}
+	<-s.Terminated()
+	var owned *TerminalError
+	if !errors.Is(s.TerminalError(), rpc.ErrInvalidResponseState) || errors.As(s.TerminalError(), &owned) || headBudget.Used() != 0 || s.budget.Used() != 0 {
+		t.Fatalf("transfer cleanup lost terminal or retained ownership: %v bytes=%d", s.TerminalError(), headBudget.Used()+s.budget.Used())
+	}
+}
+
 func TestLogsAcceptedInternalFailureSurvivesOwnerCleanup(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		block := makeLogsBlock(t, nil, 100, 1, 1)

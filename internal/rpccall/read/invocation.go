@@ -205,33 +205,18 @@ func (a *Aggregator) observe(state *invocationState, members []*pool.Source) {
 		} else {
 			emissions, collectErr = a.pool.Collect(state.ctx, state.preparedMethod, state.wireParams, opts)
 		}
-		callerErrAtReceive := pool.ContextError(state.ctx)
 		for _, emission := range emissions {
 			i := indices[emission.Src.ID()]
-			if callerErrAtReceive == nil {
-				callerErrAtReceive = pool.ContextError(state.ctx)
-			}
-			state.receiveBatchEmission(i, emission, callerErrAtReceive)
+			state.receiveBatchEmission(i, emission, state.ctx.Err())
 		}
 		a.admitBatch(state)
-		// Pool-level verdicts over returned emissions describe source facts,
-		// not a failure to collect the round. Only errors without observations
-		// (setup/preflight) or a caller cancellation that stopped the round
-		// belong to collection.
-		callerErr := pool.ContextError(state.ctx)
-		callerCutoff := collectErr != nil && callerErr != nil && errors.Is(collectErr, state.ctx.Err())
-		if callerCutoff {
+		// A verdict over emissions (including Forward's handoff error) is
+		// already represented by the slots. Only setup failures stand alone.
+		// Snapshot the caller separately, including cancellation during admission.
+		if len(emissions) == 0 && collectErr != nil {
 			state.collectErr = collectErr
-		} else if len(emissions) == 0 {
-			state.collectErr = collectErr
-			if state.collectErr == nil {
-				state.collectErr = callerErr
-			}
-		} else if callerErr != nil {
-			// A batch can finish transport collection before its synchronous
-			// admission/processing pass. Cancellation during that pass still
-			// stops the caller's operation and must not become a source refusal.
-			state.collectErr = callerErr
+		} else {
+			state.collectErr = pool.ContextError(state.ctx)
 		}
 	}
 	if state.sourceCapture != nil && state.collectErr != nil {
@@ -254,37 +239,11 @@ func (state *invocationState) finalizeHealth() {
 	}
 }
 
-// onlyContextTermination reports whether every leaf in an error chain is a
-// caller cancellation/deadline. A distinct source or structural cause remains
-// authoritative even when it is joined with a cutoff.
-func onlyContextTermination(err error) bool {
-	if err == nil {
-		return false
-	}
-	switch wrapped := err.(type) {
-	case interface{ Unwrap() []error }:
-		causes := wrapped.Unwrap()
-		if len(causes) == 0 {
-			return false
-		}
-		for _, cause := range causes {
-			if !onlyContextTermination(cause) {
-				return false
-			}
-		}
-		return true
-	case interface{ Unwrap() error }:
-		return onlyContextTermination(wrapped.Unwrap())
-	default:
-		return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
-	}
-}
-
 func (state *invocationState) receiveBatchEmission(i int, emission pool.Emission, callerErr error) {
 	if callerErr != nil && !emission.Attempted {
 		return
 	}
-	if callerErr != nil && emission.CallerCutoff() {
+	if emission.CallerCutoff() {
 		slot := &state.slots[i]
 		slot.Attempted, slot.RTT = emission.Attempted, emission.RTT
 		slot.Response.Exchange.Cause = rpc.ErrDecisionComplete
@@ -325,7 +284,7 @@ func admissionCutoffCause(ctx context.Context, cause error) error {
 	if pool.IsProcessingWaitCanceled(cause) {
 		return cause
 	}
-	if pool.ContextError(ctx) != nil && onlyContextTermination(cause) && !dependencyObservedBeforeCallerCutoff(cause) {
+	if pool.IsCallerCutoff(ctx, cause) && !dependencyObservedBeforeCallerCutoff(cause) {
 		return rpc.ErrDecisionComplete
 	}
 	return cause
@@ -431,7 +390,11 @@ func (a *Aggregator) callDependency(ctx context.Context, state *invocationState,
 // Source failures, including a round with no candidates, belong to the engine.
 func (a *Aggregator) resolvePhase(state *invocationState, started time.Time) *earlyExit {
 	if state.internalFault != nil {
-		return a.unknownExit(state, started, state.internalFault, rpc.ReasonInternalFailure)
+		err := state.internalFault
+		if state.collectErr != nil {
+			err = errors.Join(err, state.collectErr)
+		}
+		return a.unknownExit(state, started, err, rpc.ReasonInternalFailure)
 	}
 	if state.collectErr != nil {
 		callerCutoff := errors.Is(state.collectErr, context.Canceled) || errors.Is(state.collectErr, context.DeadlineExceeded)

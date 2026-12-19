@@ -92,6 +92,7 @@ NotFound、Conflict、InsufficientSupport 和 GuaranteeNotMet 均允许继续观
 - typed pending block/header、pending logs 和 block receipts 的拒绝与普通 pending 状态读取分别维护，不概括成全支持或全拒绝。
 - pending-local 与显式 Forwarded `eth_call` 的 raw Value 可保留 provider revert 信封；Corroborated mined 路线只交付受保护 data。typed 边界按同一错误语义投影为 `RevertError`，保留所属 Decision 的状态；差异不能被写成所有 raw 路线完全相同。
 - 单源响应的 malformed／请求绑定失败／无法规范编码不贡献支持，保留故障及分母；标准方法能力错误、合法异见和调用者取消不能一律归为 provider 不规范。
+- 库内响应交接违反约定，不等同于上游返回非法正文。即使主请求通信成功、错误直到同源绑定时才暴露，该来源也不增加成功或失败计数。已观察到的内部故障不能被其余来源的多数掩盖；同一次交接还包含调用方取消时，保留内部故障和调用截止各自的原因，不将两者合并归咎于来源。
 - 聚合读取在没有可用回答时，由 resolver 统一返回 `ErrNoValidResponse`，不因 Strict／Median／Local／pending／Forwarded 或 checked／canonical 执行路径改变。malformed、协议错误、通信失败及来源能力错误只保留在逐源原始事实、`Faults` 和 `SourceFaults` 中；它们不能被提升为 collection failure，也不能让单个来源改写多源终局。调用取消、collection 失败、内部错误及本地资源拒绝仍遵循各自的终止优先级。固定分母和来源观察始终保留。聚合完成后的 typed 投影范围错误，以及独立直接解码器的 malformed 错误，继续按各自的 `ErrMalformedResponse` 合同返回，不改写已经形成的选择事实。
 - 公开 Call 本地拒绝未知、写入与显式不支持的方法；已注册方法在单上游模式仍按自身引擎处理并交付 Forwarded，不扩张公开 allow-list。主聚合失败由读取裁决清空公开 Decision.Value；后置 GuaranteeNotMet 保留已经形成的 Status／Value，typed／派生绑定失败同样保留已经形成的聚合事实，业务返回值和最终错误仍表达失败。corroborated null／revert 的业务映射按返回值合同区分。
 

@@ -62,7 +62,11 @@ func (s *LogsSubscription) fetchBlock(head *protocol.Header, headerOwnership *co
 				}()
 			case result := <-results:
 				active--
-				if err := ctx.Err(); err != nil && !memoryFailure(result.err) {
+				if fatalContentError(result.err) {
+					stop()
+					return nil, ObjectSupplier{}, holds, result.err
+				}
+				if err := ctx.Err(); err != nil {
 					if result.release != nil {
 						result.release()
 					}
@@ -70,13 +74,12 @@ func (s *LogsSubscription) fetchBlock(head *protocol.Header, headerOwnership *co
 					return nil, ObjectSupplier{}, holds, err
 				}
 				if result.err == nil {
-					stop()
+					if err := s.completeProof(stop); err != nil {
+						result.release()
+						return nil, ObjectSupplier{}, holds, err
+					}
 					holds = append(holds, result.release)
 					return result.logs, result.supplier, holds, nil
-				}
-				if fatalContentError(result.err) {
-					stop()
-					return nil, ObjectSupplier{}, holds, result.err
 				}
 			case <-ctx.Done():
 				stop()
@@ -142,14 +145,9 @@ func (s *LogsSubscription) fetchSupplier(ctx context.Context, source Source, hea
 			return nil, err
 		}
 		response := source.Call(ctx, method, args...)
+		_, err = s.receiveResponse(ctx, supplier.Epoch, &response)
 		fetchRelease()
-		if canceled := ctx.Err(); canceled != nil {
-			return nil, canceled
-		}
-		if err := s.head.epochs.Accept(supplier.Epoch); err != nil {
-			return nil, err
-		}
-		if err := response.Err(); err != nil {
+		if err != nil {
 			return nil, err
 		}
 		raw := response.Answer.Result

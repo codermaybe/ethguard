@@ -151,6 +151,8 @@ Audit.First/Last 定义交付范围，通过 All() 逐条读取。不要把直�
 
 `Terminated` 在 producer 确立终态时关闭，独立于未读 FIFO、网络清理和 Next 消费。信号关闭后 `TerminalError` 原因稳定；主动取消为 nil，已有真实故障不会被随后 Close 覆写。该观察只保留原因，不持有带审计所有权的终态包装。完整终态审计仍由 Next 按 FIFO 交付；显式 Close 可丢弃它。
 
+Head 补取父块、Logs 取内容、Receipts 取交易和收据都以接收时的请求和来源代次为准。有效范围内已接收的内部交接故障不能改作普通供应失败或被后续取消抹掉。请求已截止、来源代次已退休或本次取数已完成后才返回的结果只参与清理和适用的审计，不能改变投票或重开终态。普通供应失败仍允许其他成员提供证明；收据裁决的分母不变。
+
 内置适配器通过 `internal/subscription/bridge` 将交付 worker 随建立 context 传入原生入口。原生客户端在建流前登记 `Stop` 和 `Done`，并将交付进度绑定到原生状态记录。`Client.Close` 封闭登记、取消 owner 并停止已登记项，再关闭 pool 和等待全部 `Done`。登记锁外执行停止及等待，并发 Close 共享同一完成屏障。只有在原生 Close、交付退出及 Err 关闭后，worker 才关闭 `Done` 并解除登记。
 
 `NextWithBudget` 在释放源账本前调用目标 `SubscriptionMemoryBudget.Reserve`，成功后由接收方持有 release，租约可以跨越原生 Close。Reserve 必须非阻塞且不重入订阅，调用时不持原生主控制锁；Close 会等待正在移交的读取退出。目标拒绝时 payload 留在原生 FIFO；Head 的失败审计以返回的 release 单独交付，Logs/Receipts 保留完整事件及审计待重试。消费者对成功或失败返回的 release 均负责最终释放。

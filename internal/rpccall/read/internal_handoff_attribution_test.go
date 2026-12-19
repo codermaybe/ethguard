@@ -198,6 +198,73 @@ func TestSingleSourceForwardedInvalidResponseStateIsInternal(t *testing.T) {
 	}
 }
 
+func TestBatchCallerCutoffSeparatesInternalHandoff(t *testing.T) {
+	stopped := errors.New("caller stopped the read")
+	protocol := integrityProtocolCause{code: -32000}
+	for _, route := range []string{"forward", "symmetric"} {
+		for _, tc := range []struct {
+			name     string
+			caller   error
+			internal error
+			deadline bool
+		}{
+			{name: "canceled", caller: stopped, internal: rpc.ErrInvalidResponseState},
+			{name: "deadline", caller: stopped, internal: rpc.ErrInvalidCanonicalResult, deadline: true},
+			{name: "custom-cause", caller: errors.Join(stopped, rpc.ErrInvalidResponseState)},
+			{name: "custom-and-internal", caller: errors.Join(stopped, rpc.ErrInvalidResponseState), internal: rpc.ErrInvalidOutcome},
+		} {
+			t.Run(route+"/"+tc.name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					ctx, stop := context.WithCancelCause(t.Context())
+					defer stop(nil)
+					class := context.Canceled
+					if tc.deadline {
+						var cancel context.CancelFunc
+						ctx, cancel = context.WithTimeoutCause(ctx, time.Second, tc.caller)
+						defer cancel()
+						class = context.DeadlineExceeded
+					}
+					const endpoint = "https://batch-cutoff.example"
+					dialer := slotScriptDialer{endpoint: func(callCtx context.Context, _ string) rpc.Response {
+						if !tc.deadline {
+							stop(tc.caller)
+						}
+						<-callCtx.Done()
+						cause := pool.ContextError(callCtx)
+						if tc.internal != nil {
+							cause = errors.Join(callCtx.Err(), tc.internal, protocol)
+						}
+						return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: cause}}
+					}}
+					p := fixedPoolWith(t, 0, []pool.PoolOption{pool.WithDialer(dialer)}, pool.Member{Name: "only", URL: endpoint})
+					rule := adjudication.Corroboration{Floor: 1}
+					plan := adjudication.ReadPlan{Method: "m", Workload: adjudication.WorkloadSmall, Engine: adjudicationfixture.Local(rpc.CanonicalJSON)}
+					if route == "forward" {
+						rule.Mode = rpc.CorroborationForwarded
+					}
+					d, err := New(p, rule).ExecutePlan(ctx, rpc.Request{Method: "m"}, plan, false, receiveLimitsForTests())
+					if !errors.Is(err, class) || !errors.Is(err, tc.caller) || d.Status != rpc.Unknown || len(d.Value) != 0 || len(d.Sources) != 1 || !d.Sources[0].Attempted || len(d.SourceFaults) != 0 {
+						t.Fatalf("caller cause or observation lost: %+v / %v", d, err)
+					}
+					if len(d.CollectionFaults) != 1 || !errors.Is(d.CollectionFaults[0], class) || !errors.Is(d.CollectionFaults[0], tc.caller) || errors.Is(d.CollectionFaults[0], protocol) {
+						t.Fatalf("collection is not the caller's own cutoff: %+v", d.CollectionFaults)
+					}
+					if tc.internal == nil {
+						if d.Adjudication.Reason != rpc.ReasonUnassessed || len(d.Faults) != 1 || !errors.Is(d.Sources[0].Exchange.Cause, rpc.ErrDecisionComplete) {
+							t.Fatalf("caller cause became a handoff fault: %+v", d)
+						}
+					} else if d.Adjudication.Reason != rpc.ReasonInternalFailure || !errors.Is(err, tc.internal) || !errors.Is(err, protocol) || len(d.Faults) != 2 || !errors.Is(d.Faults[0], tc.internal) || !errors.Is(d.Sources[0].Exchange.Cause, protocol) || errors.Is(d.CollectionFaults[0], tc.internal) {
+						t.Fatalf("independent handoff fault lost or duplicated: %+v / %v", d, err)
+					}
+					if h := p.VotingMembers()[0].Health(); h.Successes != 0 || h.Failures != 0 || h.RequestInFlight != 0 {
+						t.Fatalf("cutoff affected source health or leaked capacity: %+v", h)
+					}
+				})
+			})
+		}
+	}
+}
+
 func TestInternalTransportHandoffIsNotProviderFault(t *testing.T) {
 	protocol := integrityProtocolCause{code: -32000}
 	var calls [3]atomic.Int32
