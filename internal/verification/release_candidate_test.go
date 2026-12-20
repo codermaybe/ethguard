@@ -28,6 +28,20 @@ func TestReleaseCandidateGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	const sha = "cdb8f2b9b0b321136d1d6bf2245dce543b7c7693"
+	ciRun := func(runSHA, branch, event, status, conclusion string) string {
+		return fmt.Sprintf(`{"head_sha":%q,"head_branch":%q,"event":%q,"status":%q,"conclusion":%q}`, runSHA, branch, event, status, conclusion)
+	}
+	ciRuns := func(runs ...string) string {
+		return fmt.Sprintf(`{"workflow_runs":[%s]}`, strings.Join(runs, ","))
+	}
+	matchingRun := ciRun(sha, "master", "push", "completed", "success")
+	nearMatches := []string{
+		ciRun(strings.Repeat("0", 40), "master", "push", "completed", "success"),
+		ciRun(sha, "release", "push", "completed", "success"),
+		ciRun(sha, "master", "pull_request", "completed", "success"),
+		ciRun(sha, "master", "push", "in_progress", "success"),
+		ciRun(sha, "master", "push", "completed", "failure"),
+	}
 	type response struct {
 		out  string
 		err  string
@@ -59,6 +73,9 @@ func TestReleaseCandidateGate(t *testing.T) {
 		{name: "master advanced", endpoint: "master", response: response{out: strings.Repeat("1", 40)}, wantError: "master has moved"},
 		{name: "master API denied", endpoint: "master", response: response{err: "gh: Resource not accessible by integration (HTTP 403)", code: 1}, wantError: "read remote master", wantCause: "HTTP 403"},
 		{name: "push CI API denied", endpoint: "ci", response: response{err: "gh: Resource not accessible by integration (HTTP 403)", code: 1}, wantError: "read push CI status", wantCause: "HTTP 403"},
+		{name: "push CI has no runs", endpoint: "ci", response: response{out: ciRuns()}, wantError: "push CI has not completed successfully"},
+		{name: "push CI all near matches", endpoint: "ci", response: response{out: ciRuns(nearMatches...)}, wantError: "push CI has not completed successfully"},
+		{name: "push CI matching run among near matches", endpoint: "ci", response: response{out: ciRuns(append(append([]string(nil), nearMatches...), matchingRun)...)}},
 		{name: "existing tag", endpoint: "tag", response: response{out: sha + "\trefs/tags/v0.0.1-beta.4"}, wantError: "tag v0.0.1-beta.4 already exists"},
 		{name: "tag lookup failed", endpoint: "tag", response: response{err: "fatal: remote unavailable", code: 128}, wantError: "look up remote tag", wantCause: "remote unavailable"},
 		{name: "release API denied", endpoint: "releases", response: response{err: "gh: Resource not accessible by integration (HTTP 403)", code: 1}, wantError: "list existing releases", wantCause: "HTTP 403"},
@@ -86,7 +103,7 @@ func TestReleaseCandidateGate(t *testing.T) {
 				"head":     {out: sha},
 				"status":   {},
 				"master":   {out: sha},
-				"ci":       {out: fmt.Sprintf(`{"workflow_runs":[{"head_sha":%q,"head_branch":"master","event":"push","status":"completed","conclusion":"success"}]}`, sha)},
+				"ci":       {out: ciRuns(matchingRun)},
 				"tag":      {code: 2},
 				"releases": {out: `[[{"tag_name":"v0.0.1-beta.2","draft":false}]]`},
 			}
