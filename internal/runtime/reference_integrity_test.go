@@ -109,8 +109,11 @@ func TestReferenceParentStructuralFailureCannotHideBehindSupplier(t *testing.T) 
 			}
 			done <- parentRoundResult{reference: round.reference, err: err}
 		}()
-		synctest.Wait()
-		close(dialer[members[0].URL].release)
+		// A supplier waiting for its pacing timer is already quiescent. Hand
+		// the failure to the transport before letting a success cancel peers.
+		broken := dialer[members[0].URL]
+		broken.release <- struct{}{}
+		close(broken.release)
 		synctest.Wait()
 		select {
 		case err := <-done:
