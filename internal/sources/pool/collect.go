@@ -462,7 +462,7 @@ func (p *Pool) Forward(ctx context.Context, method string, params []any, opts Co
 }
 
 // CallSourceWithLimitsStarted is the same bounded dependent request with a
-// once-only notification when the first underlying call enters collection.
+// once-only notification when the supplier call enters bounded admission.
 // Reference suppliers use it to dispatch every member before an early
 // successful supplier cancels the remaining work.
 func (p *Pool) CallSourceWithLimitsStarted(ctx context.Context, src *Source, method string, params []any, responseLimit, identityResponseLimit int64, started func()) rpc.Response {
@@ -476,6 +476,12 @@ func (p *Pool) CallSourceWithLimits(ctx context.Context, src *Source, method str
 }
 
 func (p *Pool) callSourceWithLimits(ctx context.Context, src *Source, method string, params []any, responseLimit, identityResponseLimit int64, started func()) rpc.Response {
+	var notify func()
+	if started != nil {
+		var once sync.Once
+		notify = func() { once.Do(started) }
+		notify()
+	}
 	if responseLimit != 0 || identityResponseLimit != 0 {
 		if err := ContextError(ctx); err != nil {
 			return rpc.Response{Exchange: rpc.Exchange{Cause: err}}
@@ -496,11 +502,6 @@ func (p *Pool) callSourceWithLimits(ctx context.Context, src *Source, method str
 	// malformed or unavailable optional content must not alter source health,
 	// but they still consume the source's shared scheduling budget.
 	var response rpc.Response
-	var notify func()
-	if started != nil {
-		var once sync.Once
-		notify = func() { once.Do(started) }
-	}
 	for attempt := range 3 {
 		one, cancel := context.WithTimeout(ctx, 2*time.Second)
 		release, err := src.acquireRequest(one)
