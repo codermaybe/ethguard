@@ -264,7 +264,7 @@ func (r *Runtime) waitReceipt(ctx context.Context, decision *rpc.WriteDecision, 
 			return nil, decision, wait, err
 		}
 		sequence++
-		receipt, receiptErr := r.pollReceiptRound(waitCtx, hash, sequence, wait)
+		receipt, receiptErr := r.pollReceiptRound(waitCtx, ctx, hash, sequence, wait)
 		if receiptErr == nil {
 			return receipt, decision, wait, nil
 		}
@@ -279,17 +279,17 @@ func (r *Runtime) waitReceipt(ctx context.Context, decision *rpc.WriteDecision, 
 	}
 }
 
-func (r *Runtime) pollReceiptRound(ctx context.Context, hash string, sequence uint64, wait *ReceiptWait) (json.RawMessage, error) {
+func (r *Runtime) pollReceiptRound(ctx, ownerCtx context.Context, hash string, sequence uint64, wait *ReceiptWait) (json.RawMessage, error) {
 	release, err := r.limiter.Acquire(ctx, LaneReceiptPoll)
 	if err != nil {
 		d := callRejection(err)
-		setReceiptAttempt(wait, sequence, &d, err)
+		setReceiptAttempt(wait, sequence, &d, ownerCtx, err)
 		return nil, err
 	}
 	defer release()
 	plan, err := r.readPlan(methods.MethodGetTransactionReceipt)
 	if err != nil {
-		setReceiptAttempt(wait, sequence, nil, err)
+		setReceiptAttempt(wait, sequence, nil, ownerCtx, err)
 		return nil, err
 	}
 	limits := defaultReceiveLimits(plan)
@@ -298,27 +298,30 @@ func (r *Runtime) pollReceiptRound(ctx context.Context, hash string, sequence ui
 		Params: []any{hash},
 	}, plan, true, limits)
 	if err != nil {
-		setReceiptAttempt(wait, sequence, &decision, err)
+		setReceiptAttempt(wait, sequence, &decision, ownerCtx, err)
 		return nil, err
 	}
 	// The admitted canonical receipt is either an object or JSON null.
 	// Public typed projection belongs to client; polling needs only absence.
 	if bytes.Equal(decision.Value, []byte("null")) {
-		setReceiptAttempt(wait, sequence, &decision, rpc.ErrNotFound)
+		setReceiptAttempt(wait, sequence, &decision, ownerCtx, rpc.ErrNotFound)
 		return nil, rpc.ErrNotFound
 	}
-	setReceiptAttempt(wait, sequence, &decision, nil)
+	setReceiptAttempt(wait, sequence, &decision, ownerCtx, nil)
 	return decision.Value, nil
 }
 
-func setReceiptAttempt(wait *ReceiptWait, sequence uint64, decision *rpc.Decision, err error) {
+func setReceiptAttempt(wait *ReceiptWait, sequence uint64, decision *rpc.Decision, ownerCtx context.Context, err error) {
 	attempt := &ReceiptAttempt{Sequence: sequence, Decision: decision, Err: err}
 	wait.LastAttempt = attempt
 	if formedReceiptObservation(decision) {
 		// A cutoff can be joined to a formed adjudication error while the
 		// round is still resolving. Keep the raw query error on LastAttempt;
 		// LastObservation reports the receipt conclusion that was formed.
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		formedCutoff := ownerCtx.Err() == nil &&
+			(errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) &&
+			(errors.Is(err, rpc.ErrConflict) || errors.Is(err, rpc.ErrInsufficientSupport) || errors.Is(err, rpc.ErrGuaranteeNotMet))
+		if formedCutoff {
 			switch decision.Adjudication.Reason {
 			case rpc.ReasonAccepted:
 				wait.LastObservation = &ReceiptAttempt{Sequence: sequence, Decision: decision}

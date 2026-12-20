@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/codermaybe/ethguard/internal/chainpath"
@@ -335,9 +336,12 @@ func (e *StrictHeadEstablishment) lookupParentWithFaults(ctx context.Context, me
 		err    error
 	}
 	completed := make(chan result, len(members))
+	started := make(chan struct{}, len(members))
 	for _, src := range members {
 		go func(src *pool.Source) {
-			response := e.pool.CallSourceWithLimits(attempt, src, "eth_getBlockByHash", []any{child.ParentHash, false}, e.responseLimit, e.identityResponseLimit)
+			var once sync.Once
+			notifyStarted := func() { once.Do(func() { started <- struct{}{} }) }
+			response := e.pool.CallSourceWithLimitsStarted(attempt, src, "eth_getBlockByHash", []any{child.ParentHash, false}, e.responseLimit, e.identityResponseLimit, notifyStarted)
 			raw, err := response.Answer.Result, response.Err()
 			capture := sourcecapture.FromContext(ctx)
 			if capture != nil && err != nil {
@@ -356,6 +360,9 @@ func (e *StrictHeadEstablishment) lookupParentWithFaults(ctx context.Context, me
 			completed <- result{node: node, source: src.Ref(), err: err}
 		}(src)
 	}
+	for range members {
+		<-started
+	}
 	var selected chainpath.PathNode
 	var fault error
 	var faults []rpc.SourceFault
@@ -368,6 +375,7 @@ func (e *StrictHeadEstablishment) lookupParentWithFaults(ctx context.Context, me
 		}
 		if result.err == nil && !found {
 			selected, found = result.node, true
+			cancel()
 		} else if result.err != nil {
 			fault = errors.Join(fault, result.err)
 		}

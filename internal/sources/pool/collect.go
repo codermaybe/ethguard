@@ -461,9 +461,21 @@ func (p *Pool) Forward(ctx context.Context, method string, params []any, opts Co
 	return emissions, ErrAllSourcesDown
 }
 
+// CallSourceWithLimitsStarted is the same bounded dependent request with a
+// once-only notification when the first underlying call enters collection.
+// Reference suppliers use it to dispatch every member before an early
+// successful supplier cancels the remaining work.
+func (p *Pool) CallSourceWithLimitsStarted(ctx context.Context, src *Source, method string, params []any, responseLimit, identityResponseLimit int64, started func()) rpc.Response {
+	return p.callSourceWithLimits(ctx, src, method, params, responseLimit, identityResponseLimit, started)
+}
+
 // CallSourceWithLimits applies the parent call's response and identity ceilings
 // to a dependent request on the same captured source.
 func (p *Pool) CallSourceWithLimits(ctx context.Context, src *Source, method string, params []any, responseLimit, identityResponseLimit int64) rpc.Response {
+	return p.callSourceWithLimits(ctx, src, method, params, responseLimit, identityResponseLimit, nil)
+}
+
+func (p *Pool) callSourceWithLimits(ctx context.Context, src *Source, method string, params []any, responseLimit, identityResponseLimit int64, started func()) rpc.Response {
 	if responseLimit != 0 || identityResponseLimit != 0 {
 		if err := ContextError(ctx); err != nil {
 			return rpc.Response{Exchange: rpc.Exchange{Cause: err}}
@@ -484,6 +496,11 @@ func (p *Pool) CallSourceWithLimits(ctx context.Context, src *Source, method str
 	// malformed or unavailable optional content must not alter source health,
 	// but they still consume the source's shared scheduling budget.
 	var response rpc.Response
+	var notify func()
+	if started != nil {
+		var once sync.Once
+		notify = func() { once.Do(started) }
+	}
 	for attempt := range 3 {
 		one, cancel := context.WithTimeout(ctx, 2*time.Second)
 		release, err := src.acquireRequest(one)
@@ -492,7 +509,7 @@ func (p *Pool) CallSourceWithLimits(ctx context.Context, src *Source, method str
 			response.Exchange.Cause = errors.Join(err, response.Exchange.Cause)
 			return response
 		}
-		response, _ = collectOne(one, src, method, params, responseLimit, identityResponseLimit)
+		response, _ = collectOneStarted(one, src, method, params, responseLimit, identityResponseLimit, notify)
 		release()
 		cancel()
 		if !retryableReadResponse(ctx, response) || attempt == 2 {
@@ -593,6 +610,13 @@ func collectWithSlot(ctx context.Context, src *Source, method string, params []a
 // collectOne retains the transport response and measures only the call, keeping
 // lazy connection setup and identity probing outside the measured window.
 func collectOne(ctx context.Context, src *Source, method string, params []any, responseLimit, identityResponseLimit int64) (rpc.Response, time.Duration) {
+	return collectOneStarted(ctx, src, method, params, responseLimit, identityResponseLimit, nil)
+}
+
+func collectOneStarted(ctx context.Context, src *Source, method string, params []any, responseLimit, identityResponseLimit int64, started func()) (rpc.Response, time.Duration) {
+	if started != nil {
+		started()
+	}
 	client, err := src.clientForCall(ctx)
 	if err != nil {
 		return rpc.Response{Exchange: rpc.Exchange{Cause: err}}, 0
