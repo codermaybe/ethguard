@@ -352,7 +352,7 @@ func mcBuildFixtures(t testing.TB, tx *types.Transaction, to, from common.Addres
 			head.Bloom = receipt.Bloom
 			head.GasUsed = 30000
 		}
-		raw := mcJSON(t, head)
+		raw := admissionHeader(t, mcJSON(t, head))
 		cfg.HeadersByHash[head.Hash().Hex()] = raw
 		cfg.HeadersByNumber[fmt.Sprintf("0x%x", i)] = raw
 		parent = head.Hash()
