@@ -21,6 +21,9 @@ jobs:
     name: validate and prepare exact commit
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     timeout-minutes: 35
     outputs:
       sha: ${{ steps.candidate.outputs.sha }}

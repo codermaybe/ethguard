@@ -58,6 +58,7 @@ func TestReleaseCandidateGate(t *testing.T) {
 		{name: "existing evidence directory", existing: "release-evidence", wantError: "release-evidence already exists"},
 		{name: "master advanced", endpoint: "master", response: response{out: strings.Repeat("1", 40)}, wantError: "master has moved"},
 		{name: "master API denied", endpoint: "master", response: response{err: "gh: Resource not accessible by integration (HTTP 403)", code: 1}, wantError: "read remote master", wantCause: "HTTP 403"},
+		{name: "push CI API denied", endpoint: "ci", response: response{err: "gh: Resource not accessible by integration (HTTP 403)", code: 1}, wantError: "read push CI status", wantCause: "HTTP 403"},
 		{name: "existing tag", endpoint: "tag", response: response{out: sha + "\trefs/tags/v0.0.1-beta.4"}, wantError: "tag v0.0.1-beta.4 already exists"},
 		{name: "tag lookup failed", endpoint: "tag", response: response{err: "fatal: remote unavailable", code: 128}, wantError: "look up remote tag", wantCause: "remote unavailable"},
 		{name: "release API denied", endpoint: "releases", response: response{err: "gh: Resource not accessible by integration (HTTP 403)", code: 1}, wantError: "list existing releases", wantCause: "HTTP 403"},
@@ -85,6 +86,7 @@ func TestReleaseCandidateGate(t *testing.T) {
 				"head":     {out: sha},
 				"status":   {},
 				"master":   {out: sha},
+				"ci":       {out: fmt.Sprintf(`{"workflow_runs":[{"head_sha":%q,"head_branch":"master","event":"push","status":"completed","conclusion":"success"}]}`, sha)},
 				"tag":      {code: 2},
 				"releases": {out: `[[{"tag_name":"v0.0.1-beta.2","draft":false}]]`},
 			}
@@ -162,6 +164,7 @@ case "${0##*/}:$*" in
   'git:status --porcelain --untracked-files=all') response=status ;;
   'git:ls-remote --exit-code --tags https://github.com/fixture/ethguard.git refs/tags/'*) response=tag ;;
   'gh:api repos/fixture/ethguard/git/ref/heads/master --jq .object.sha') response=master ;;
+  'gh:api repos/fixture/ethguard/actions/workflows/ci.yml/runs?branch=master&event=push&head_sha='*'&status=completed&per_page=100') response=ci ;;
   'gh:api repos/fixture/ethguard/releases?per_page=100 --paginate --slurp') response=releases ;;
   *) printf 'unexpected release tool invocation: %s %s\n' "$0" "$*" >&2; exit 97 ;;
 esac

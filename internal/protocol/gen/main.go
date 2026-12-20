@@ -31,7 +31,7 @@ func main() {
 		dir = parent
 	}
 	var python string
-	for _, name := range []string{"python3", "python"} {
+	for _, name := range []string{"python3.11", "python3", "python"} {
 		if path, e := exec.LookPath(name); e == nil {
 			if e = exec.CommandContext(ctx, path, "-c", "import sys; sys.exit(0 if sys.version_info[:2] == (3, 11) else 1)").Run(); e == nil {
 				python = path

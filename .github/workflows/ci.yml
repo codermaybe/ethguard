@@ -57,54 +57,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
-      - name: gofmt
-        run: |
-          unformatted="$(gofmt -l .)"
-          if [ -n "$unformatted" ]; then
-            echo "::error::files not gofmt-ed"
-            echo "$unformatted"
-            exit 1
-          fi
-      - name: go mod tidy
-        run: go mod tidy -diff
-      - name: generated wire freshness
-        run: |
-          generated="$(mktemp)"
-          audit="$(mktemp)"
-          response="$(mktemp -d)"
-          typed_response="$(mktemp -d)"
-          trap 'rm -f "$generated" "$audit"; rm -rf "$response" "$typed_response"' EXIT
-          go run ./internal/rpcschema/gen -out "$generated" -audit-out "$audit" -response-out "$response" -typed-response-out "$typed_response"
-          if ! cmp -s "$generated" ethapi/types.gen.go; then
-            echo "::error::regenerate ethapi/types.gen.go with go generate ./ethapi"
-            diff -u ethapi/types.gen.go "$generated"
-            exit 1
-          fi
-          for response_file in readers.gen.go results.gen.go; do
-            if ! cmp -s "$response/$response_file" "internal/rpcschema/response/$response_file"; then
-              echo "::error::regenerate internal/rpcschema/response/$response_file with go generate ./ethapi"
-              diff -u "internal/rpcschema/response/$response_file" "$response/$response_file"
-              exit 1
-            fi
-          done
-          if ! cmp -s "$typed_response/block.gen.go" internal/rpcschema/typedresponse/block.gen.go; then
-            echo "::error::regenerate internal/rpcschema/typedresponse/block.gen.go with go generate ./ethapi"
-            diff -u internal/rpcschema/typedresponse/block.gen.go "$typed_response/block.gen.go"
-            exit 1
-          fi
-          if ! cmp -s "$audit" ethapi/types.audit.json; then
-            echo "::error::regenerate ethapi/types.audit.json with go generate ./ethapi"
-            diff -u ethapi/types.audit.json "$audit"
-            exit 1
-          fi
-      - name: generated protocol freshness and extraction checks
-        run: |
-          python3 internal/protocol/gen/generate.py --check
-          python3 -m unittest discover -s internal/protocol/gen -p "test_*.py"
-      - name: go vet
-        run: go vet ./...
-      - name: compile opt-in anvil tests without starting a chain
-        run: go test -tags anvil -run '^$' ./...
+      - name: shared source and compile gate
+        run: bash ./scripts/quality_check.sh
 
   # Gate 2: unit + race (part of the full suite; kept as one job while the
   # suite stays this fast — split into shards only when it grows).
@@ -120,9 +74,9 @@ jobs:
         with:
           go-version-file: go.mod
       - name: go test -race (package-local coverage)
-        run: go test -race -covermode=atomic -coverprofile=coverage.out ./...
+        run: ETHGUARD_REQUIRE_COMPLETE=1 go test -race -covermode=atomic -coverprofile=coverage.out ./...
       - name: go test -race (cross-package coverage)
-        run: go test -race -covermode=atomic -coverpkg=./... -coverprofile=coverage-cross.out ./...
+        run: ETHGUARD_REQUIRE_COMPLETE=1 go test -race -covermode=atomic -coverpkg=./... -coverprofile=coverage-cross.out ./...
       - name: coverage summary
         run: |
           go tool cover -func=coverage.out | tail -1

@@ -42,6 +42,20 @@ if ! remote_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq .
     fail 'cannot read remote master; check repository access and contents: read permission'
 fi
 [[ "$remote_sha" == "$EXPECTED_SHA" ]] || fail 'master has moved since dispatch; start a new release run from the current master commit'
+if ! ci_runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=master&event=push&head_sha=$EXPECTED_SHA&status=completed&per_page=100")"; then
+    fail 'cannot read push CI status for the dispatch commit; check repository access and actions: read permission'
+fi
+if ! jq -e --arg sha "$EXPECTED_SHA" '
+    any(.workflow_runs[]?;
+        .head_sha == $sha
+        and .head_branch == "master"
+        and .event == "push"
+        and .status == "completed"
+        and .conclusion == "success"
+    )
+' <<< "$ci_runs" >/dev/null; then
+    fail 'push CI has not completed successfully for the dispatch commit; wait for the matching master run before retrying release'
+fi
 tag_status=0
 git ls-remote --exit-code --tags "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$VERSION" || tag_status=$?
 case "$tag_status" in
