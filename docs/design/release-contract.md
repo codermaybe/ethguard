@@ -42,7 +42,7 @@
 | `bash scripts/release_build.sh --keep-artifacts` | 相同构建验证，但保留候选产物 | 工作流在归档后清理 |
 | `bash scripts/release_build.sh --verify-artifacts` | 只读校验固定 18 项的文件集合与 SHA-256 | 不要求 GoReleaser，不运行或删除二进制 |
 | `release.yml` prepare | 以上入口，加 jsonsafe / wire 各 100 万次 race fuzz | 全部完成后才允许进入发布 job |
-| `bash scripts/ci_check.sh` | 串行执行 Linux push 的全部非定时阻塞门：release-config、quality、两轮 race coverage 与汇总、TestVerification race ×2 shuffled、build、native graph/oracle/传输测试、lint、govulncheck | Linux 本地 pre-push 入口；Go 临时工作区和本地 coverage 均使用受控临时目录，退出时清理，不覆盖仓内 coverage 文件、`release-evidence/` 或 `dist/` |
+| `bash scripts/ci_check.sh` | 串行执行 Linux push 的全部非定时阻塞门：release-config、quality、package-local race coverage、非 race 全图 coverage、未插桩全仓 race、TestVerification race ×2 shuffled、build、native graph/oracle/传输测试、lint、govulncheck | Linux 本地 pre-push 入口；Go 临时工作区和本地 coverage 均使用受控临时目录，退出时清理，不覆盖仓内 coverage 文件、`release-evidence/` 或 `dist/` |
 | `bash scripts/ci_check.sh STAGE` | 运行 CI Linux job 对应的 `release-config`、`quality`、`coverage`、`verification`、`build`、`linktime`、`lint` 或 `govulncheck` 子步骤 | 供单独诊断或 CI job 调用；从仓库外调用也会定位仓库根目录 |
 | `ci.yml` release-config | GoReleaser schema、shell 语法、固定 actionlint v1.7.12 | push / PR 的配置门；CI 通过固定版本的 GoReleaser action 安装工具；不创建产物或发布 |
 
@@ -52,7 +52,7 @@
 
 `bash scripts/quality_check.sh` 是共享快速门，适合先检查格式、模块与生成物、协议规则、vet 和 anvil 纯编译。它需要 `go.mod` 指定的 Go 工具链以及 CPython 3.11.x；可用 `ETHGUARD_PYTHON311=/path/to/python3.11` 指定 CPython 3.11，不接受其他 minor 或实现。
 
-`bash scripts/ci_check.sh` 是 Linux 本地推送门，按 push 参数串行运行 `ci.yml` 的所有非定时 Linux 阻塞步骤。`scripts/ci_check.sh` 是实现入口，`quality_check.sh` 与 `release_check.sh` 是保留的外部转发入口。它需要 Linux、Bash 4+、项目 Go、CPython 3.11.x，以及 PATH 上的 GoReleaser v2.20.0；actionlint v1.7.12、golangci-lint v2.15.0 和 govulncheck v1.9.0 由固定版本命令使用。工具或模块首次下载需要 Go 网络访问，可达漏洞扫描还需要访问 `vuln.go.dev`。本地 coverage 文件写到独立 `/tmp` 目录并随脚本退出清理；脚本保留 `GOCACHE`，不会覆盖仓内 `coverage.out`、`coverage-cross.out`、`release-evidence/` 或 `dist/`。CI coverage job 仍在工作区生成这两个固定文件并上传为 7 天 artifact。该入口接受上述 stage 名作为唯一参数，也可从仓库外运行。
+`bash scripts/ci_check.sh` 是 Linux 本地推送门，按 push 参数串行运行 `ci.yml` 的所有非定时 Linux 阻塞步骤。coverage 阶段先运行包内 `-race -covermode=atomic`，再单独运行 `-coverpkg=./... -covermode=atomic` 全图覆盖率；未将 race 与全图覆盖插桩叠加，避免插桩改变恢复与耗时表现，也不把超时误报为 data race。push 和 release 各要求相同的未插桩 `ETHGUARD_REQUIRE_COMPLETE=1 go test -race ./...` 通过。`scripts/ci_check.sh` 是实现入口，`quality_check.sh` 与 `release_check.sh` 是保留的外部转发入口。它需要 Linux、Bash 4+、项目 Go、CPython 3.11.x，以及 PATH 上的 GoReleaser v2.20.0；actionlint v1.7.12、golangci-lint v2.15.0 和 govulncheck v1.9.0 由固定版本命令使用。工具或模块首次下载需要 Go 网络访问，可达漏洞扫描还需要访问 `vuln.go.dev`。本地 coverage 文件写到独立 `/tmp` 目录并随脚本退出清理；脚本保留 `GOCACHE`，不会覆盖仓内 `coverage.out`、`coverage-cross.out`、`release-evidence/` 或 `dist/`。CI coverage job 仍在工作区生成这两个固定文件并上传为 7 天 artifact。该入口接受上述 stage 名作为唯一参数，也可从仓库外运行。
 
 `bash scripts/release_check.sh` 是较窄的本地发布门：复用共享快速门、lint、build、一次无 coverage 全仓 race 与 govulncheck，不重复 CI coverage，也不要求 GoReleaser。lint/scanner 首次安装需要 Go 网络访问，漏洞扫描还需要访问 `vuln.go.dev`。正式 `release.yml` 另在固定 SHA 上执行 API 报告、发布 fuzz、GoReleaser 产物与 smoke 复验等发布专属步骤；本地脚本成功不替代远端 SHA、CI 状态或发布授权检查。
 

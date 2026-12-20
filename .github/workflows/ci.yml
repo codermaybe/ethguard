@@ -1,8 +1,8 @@
 # EthGuard CI
 #
-# Bench: full unit suite runs in ~16s locally, so every job runs the full
-# test set rather than slicing by package. Concurrency is collapsed so a
-# force-push to an open PR does not queue stale runs.
+# Concurrency is collapsed so a force-push to an open PR does not queue stale
+# runs. Race detection and cross-package coverage run separately because their
+# combined instrumentation can materially change runtime behavior.
 
 name: ci
 

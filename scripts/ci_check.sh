@@ -144,8 +144,8 @@ run_coverage() {
 
     echo '==> running race-enabled package-local coverage'
     ETHGUARD_REQUIRE_COMPLETE=1 go test -race -covermode=atomic -coverprofile="${coverage_dir}/coverage.out" ./...
-    echo '==> running race-enabled cross-package coverage'
-    ETHGUARD_REQUIRE_COMPLETE=1 go test -race -covermode=atomic -coverpkg=./... -coverprofile="${coverage_dir}/coverage-cross.out" ./...
+    echo '==> running cross-package coverage without race instrumentation'
+    ETHGUARD_REQUIRE_COMPLETE=1 go test -covermode=atomic -coverpkg=./... -coverprofile="${coverage_dir}/coverage-cross.out" ./...
     echo '==> summarizing coverage'
     go tool cover -func="${coverage_dir}/coverage.out" | tail -1
     go tool cover -func="${coverage_dir}/coverage-cross.out" | tail -1
@@ -191,12 +191,16 @@ run_govulncheck() {
     bash ./scripts/govulncheck.sh
 }
 
+run_race_suite() {
+    echo '==> running uninstrumented full-suite race detector'
+    ETHGUARD_REQUIRE_COMPLETE=1 go test -race ./...
+}
+
 run_release() {
     run_quality
     run_lint
     run_build
-    echo '==> running race-enabled test suite'
-    ETHGUARD_REQUIRE_COMPLETE=1 go test -race ./...
+    run_race_suite
     run_govulncheck
     echo 'release checks passed'
 }
@@ -206,6 +210,7 @@ case "${stage}" in
         run_release_config
         run_quality
         run_coverage
+        run_race_suite
         run_verification
         run_build
         run_linktime
