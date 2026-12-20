@@ -264,7 +264,7 @@ func onlyContextTermination(err, callerCause error) bool {
 	if errors.Is(callerCause, err) && errors.Is(err, callerCause) {
 		return true
 	}
-	switch wrapped := err.(type) {
+	switch wrapped := err.(type) { //nolint:errorlint // Direct Unwrap traversal preserves every joined cancellation branch.
 	case interface{ Unwrap() []error }:
 		causes := wrapped.Unwrap()
 		for _, cause := range causes {

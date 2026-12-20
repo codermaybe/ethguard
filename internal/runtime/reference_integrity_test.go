@@ -206,7 +206,7 @@ func TestReferenceInternalMinorityCannotHideBehindMajority(t *testing.T) {
 						close(dialer[members[i].URL].release)
 						synctest.Wait()
 					}
-					want := error(rpc.ErrInvalidOutcome)
+					want := rpc.ErrInvalidOutcome
 					if errors.Is(broken.Exchange.Cause, rpc.ErrInvalidResponseState) || broken.Answer.Kind == rpc.AnswerResult {
 						want = rpc.ErrInvalidResponseState
 					}

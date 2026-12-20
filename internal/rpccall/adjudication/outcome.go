@@ -401,9 +401,9 @@ func (o *Outcome) projectSourceFaults() {
 	for _, fault := range o.Decision.Faults {
 		// Only this owner's direct projections are replaceable. An enclosing
 		// diagnostic may carry independent coordinator context or joined causes.
-		_, providerProjection := fault.(sourceFaultView)
-		_, internalProjection := fault.(internalSourceFaultView)
-		if !providerProjection && !internalProjection { //nolint:errorlint // Ownership markers, not chain classification.
+		_, providerProjection := fault.(sourceFaultView) //nolint:errorlint // Direct owner marker; wrapped diagnostics remain independent.
+		_, internalProjection := fault.(internalSourceFaultView) //nolint:errorlint // Direct owner marker; wrapped diagnostics remain independent.
+		if !providerProjection && !internalProjection {
 			faults = append(faults, fault)
 		}
 	}

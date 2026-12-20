@@ -76,7 +76,8 @@ func TestProtocolCauseWrappingLocalSentinelRemainsProviderFact(t *testing.T) {
 	if !errors.Is(err, rpc.ErrNoValidResponse) || len(outcome.Decision.SourceFaults) != 1 || len(outcome.Decision.Faults) != 1 {
 		t.Fatalf("protocol answer was not preserved as a source fact: %+v / %v", outcome.Decision, err)
 	}
-	if _, internal := outcome.Decision.Faults[0].(internalSourceFaultView); internal {
+	var internal internalSourceFaultView
+	if errors.As(outcome.Decision.Faults[0], &internal) {
 		t.Fatalf("provider protocol answer became an internal fault: %+v", outcome.Decision.Faults)
 	}
 }

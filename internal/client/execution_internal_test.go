@@ -17,6 +17,10 @@ import (
 	"github.com/codermaybe/ethguard/rpctest"
 )
 
+func sameErrorIdentity(left, right error) bool {
+	return left == right //nolint:errorlint // Result capture preserves the exact trailing error identity.
+}
+
 func validClientHeader(t *testing.T, raw []byte) json.RawMessage {
 	t.Helper()
 	var fields map[string]json.RawMessage
@@ -209,7 +213,7 @@ func TestOperationPreCanceledSkipsBodyAndMarshal(t *testing.T) {
 		return 1, CallResult{}, nil
 	})
 	published, ok, captureErr := capture.Result()
-	if value != 0 || calls != 0 || result.Decision != nil || !errors.Is(err, context.Canceled) || !errors.Is(err, cause) || !ok || captureErr != nil || published.Err != err {
+	if value != 0 || calls != 0 || result.Decision != nil || !errors.Is(err, context.Canceled) || !errors.Is(err, cause) || !ok || captureErr != nil || !sameErrorIdentity(published.Err, err) {
 		t.Fatalf("pre-canceled entry ran or lost cause: calls=%d value=%d result=%+v err=%v capture=%+v/%v/%v", calls, value, result, err, published, ok, captureErr)
 	}
 	tx := &countingBinaryTransaction{raw: []byte{1}}
@@ -218,7 +222,7 @@ func TestOperationPreCanceledSkipsBodyAndMarshal(t *testing.T) {
 			ctx, capture := WithResult(parent)
 			result, err := entry.send(ctx, nil)
 			published, ok, captureErr := capture.Result()
-			if tx.calls != 0 || !errors.Is(err, context.Canceled) || !errors.Is(err, cause) || result.WriteDecision != nil || !ok || captureErr != nil || published.Err != err {
+			if tx.calls != 0 || !errors.Is(err, context.Canceled) || !errors.Is(err, cause) || result.WriteDecision != nil || !ok || captureErr != nil || !sameErrorIdentity(published.Err, err) {
 				t.Fatalf("canceled write encoded or lost cause: calls=%d result=%+v err=%v", tx.calls, result, err)
 			}
 		})
@@ -230,7 +234,7 @@ func TestOperationPreCanceledSkipsBodyAndMarshal(t *testing.T) {
 		return 1, CallResult{}, nil
 	})
 	published, ok, captureErr = capture.Result()
-	if calls != 0 || !errors.Is(err, context.Canceled) || !errors.Is(err, cause) || errors.Is(err, ErrPoolClosed) || result.Decision != nil || !ok || captureErr != nil || published.Err != err {
+	if calls != 0 || !errors.Is(err, context.Canceled) || !errors.Is(err, cause) || errors.Is(err, ErrPoolClosed) || result.Decision != nil || !ok || captureErr != nil || !sameErrorIdentity(published.Err, err) {
 		t.Fatalf("later owner close replaced entry cancellation: result=%+v err=%v", result, err)
 	}
 }
@@ -252,7 +256,7 @@ func TestOperationCompletedFailureSurvivesOwnerClose(t *testing.T) {
 		return 0, formed, formedErr
 	})
 	published, ok, captureErr := capture.Result()
-	if err != formedErr || result.Err != formedErr || errors.Is(err, ErrPoolClosed) || result.Decision == nil || result.Decision.Status != rpc.Corroborated || string(result.Decision.Value) != `"0x1"` || !ok || captureErr != nil || !reflect.DeepEqual(result, published) {
+	if !sameErrorIdentity(err, formedErr) || !sameErrorIdentity(result.Err, formedErr) || errors.Is(err, ErrPoolClosed) || result.Decision == nil || result.Decision.Status != rpc.Corroborated || string(result.Decision.Value) != `"0x1"` || !ok || captureErr != nil || !reflect.DeepEqual(result, published) {
 		t.Fatalf("Close rewrote formed failure: direct=%+v captured=%+v err=%v capture=%v/%v", result, published, err, ok, captureErr)
 	}
 }

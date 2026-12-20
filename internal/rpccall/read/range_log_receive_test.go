@@ -101,7 +101,7 @@ func (d rangeReceiveDialer) DialContext(context.Context, string) (transport.Tran
 	return d.peer, nil
 }
 
-func runRangeReceive(t *testing.T, hashes [3]string, peers []*rangeReceivePeer, limits ReceiveLimits, useHTTP bool, inspect func(jsonsafe.Value)) (*invocationState, rpc.Decision, error, []int) {
+func runRangeReceive(t *testing.T, hashes [3]string, peers []*rangeReceivePeer, limits ReceiveLimits, useHTTP bool, inspect func(jsonsafe.Value)) (*invocationState, rpc.Decision, []int, error) {
 	t.Helper()
 	members := make([]pool.Member, len(peers))
 	for i, peer := range peers {
@@ -169,12 +169,12 @@ func runRangeReceive(t *testing.T, hashes [3]string, peers []*rangeReceivePeer, 
 	a.observe(state, p.VotingMembers())
 	if exit := a.resolvePhase(state, time.Now()); exit != nil {
 		state.finalizeHealth()
-		return state, exit.decision, exit.err, counts
+		return state, exit.decision, counts, exit.err
 	}
 	d, err := state.resolveValue()
 	d, err = a.projectPhase(state, time.Now(), d, err)
 	state.finalizeHealth()
-	return state, d, err, counts
+	return state, d, counts, err
 }
 
 func TestFrozenLogsRangeChecksCombinedValueLimit(t *testing.T) {
@@ -189,7 +189,7 @@ func TestFrozenLogsRangeChecksCombinedValueLimit(t *testing.T) {
 				hashes[0]: json.RawMessage("[" + rangeReceiveRow(1, hashes[0], nulls(n/2)) + "]"),
 				hashes[1]: json.RawMessage("[" + rangeReceiveRow(2, hashes[1], nulls(n-n/2)) + "]"),
 			}}
-			state, d, err, processed := runRangeReceive(t, hashes, []*rangeReceivePeer{peer}, ReceiveLimits{}, true, nil)
+			state, d, processed, err := runRangeReceive(t, hashes, []*rangeReceivePeer{peer}, ReceiveLimits{}, true, nil)
 			if peer.logCount() != 3 {
 				t.Fatalf("range omitted a chunk: %v", peer.logCount())
 			}
@@ -226,7 +226,7 @@ func TestFrozenLogsRangeReceiveByteAndRetainedBoundaries(t *testing.T) {
 					peer.chunks[hashes[i]] = json.RawMessage(strings.Repeat(" ", int(jsonsafe.MaxBodyBytes)/2) + "[" + rangeReceiveRow(i+1, hashes[i], `0`) + "]")
 				}
 			}
-			state, d, err, processed := runRangeReceive(t, hashes, []*rangeReceivePeer{peer}, ReceiveLimits{}, false, func(v jsonsafe.Value) {
+			state, d, processed, err := runRangeReceive(t, hashes, []*rangeReceivePeer{peer}, ReceiveLimits{}, false, func(v jsonsafe.Value) {
 				if kind == "byte-exact" && int64(len(v.Raw())) != jsonsafe.MaxBodyBytes {
 					t.Fatalf("exact bytes=%d", len(v.Raw()))
 				}
@@ -260,7 +260,7 @@ func TestFrozenLogsRangeReceivePreservesTokensAndOrder(t *testing.T) {
 	var official json.RawMessage
 	for _, token := range tokens {
 		peer := &rangeReceivePeer{headers: headers, chunks: map[string]json.RawMessage{hashes[0]: json.RawMessage("[" + rangeReceiveRow(1, hashes[0], token) + "]"), hashes[2]: json.RawMessage("[" + rangeReceiveRow(3, hashes[2], token) + "]")}}
-		_, d, err, counts := runRangeReceive(t, hashes, []*rangeReceivePeer{peer}, ReceiveLimits{}, true, func(v jsonsafe.Value) {
+		_, d, counts, err := runRangeReceive(t, hashes, []*rangeReceivePeer{peer}, ReceiveLimits{}, true, func(v jsonsafe.Value) {
 			var heights []string
 			if err := v.Elements(func(_ int, row jsonsafe.Value) error {
 				return row.Members(func(name string, value jsonsafe.Value) error {
@@ -302,7 +302,7 @@ func TestFrozenLogsRangeReceivePreservesTokensAndOrder(t *testing.T) {
 		}
 	}
 	peer := &rangeReceivePeer{headers: headers}
-	_, d, err, counts := runRangeReceive(t, hashes, []*rangeReceivePeer{peer}, ReceiveLimits{}, true, nil)
+	_, d, counts, err := runRangeReceive(t, hashes, []*rangeReceivePeer{peer}, ReceiveLimits{}, true, nil)
 	if err != nil || string(d.Value) != "[]" || counts[0] != 1 || peer.logCount() != 3 {
 		t.Fatalf("empty range: %s %v %v", d.Value, err, counts)
 	}
@@ -351,7 +351,7 @@ func TestFrozenLogsRangeConcurrentClaimsAndMajorityCleanup(t *testing.T) {
 	limits := receiveLimitsForTests()
 	limits.Request.MaxDependencies = 6 // one header and one log request per height
 	release := sync.OnceFunc(func() { close(resume) })
-	state, d, err, processed := runRangeReceive(t, hashes, peers, limits, false, func(jsonsafe.Value) { release() })
+	state, d, processed, err := runRangeReceive(t, hashes, peers, limits, false, func(jsonsafe.Value) { release() })
 	if err != nil || d.Status != rpc.Corroborated || string(d.Value) != "[]" || len(d.Support) != 2 || len(d.Sources) != 3 || d.Representative != state.slots[0].Src.Ref() {
 		t.Fatalf("range majority: %+v, %v", d, err)
 	}
@@ -406,7 +406,7 @@ func TestResponseHealthCompositeFailureFactsAndFixedBasis(t *testing.T) {
 				want = rpc.ErrMemoryBudget
 			}
 			peers := []*rangeReceivePeer{bad, {headers: headers}, {headers: headers}}
-			state, d, err, counts := runRangeReceive(t, hashes, peers, limits, true, nil)
+			state, d, counts, err := runRangeReceive(t, hashes, peers, limits, true, nil)
 			if err != nil || d.Status != rpc.Corroborated || d.Adjudication.Basis != 3 || d.Adjudication.Required != 2 || len(d.Support) != 2 || len(d.Participants) != 3 || counts[0] != 0 || counts[1] != 1 || counts[2] != 1 {
 				t.Fatalf("minority failure ended round: %v decision=%+v processed=%v", err, d, counts)
 			}

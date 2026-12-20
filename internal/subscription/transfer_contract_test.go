@@ -187,7 +187,8 @@ func assertContentTerminalTransferRetry[E any](t *testing.T, s *contentSubscript
 	// Snapshot the actual frozen failure window, including the pending Head
 	// delta and every completed/unfinished content request, before any transfer.
 	s.mu.Lock()
-	frozen, ok := s.terminal.(*contentTerminalError)
+	var frozen *contentTerminalError
+	ok := errors.As(s.terminal, &frozen)
 	if !ok {
 		s.mu.Unlock()
 		t.Fatalf("missing content terminal: %T", s.terminal)
@@ -234,11 +235,13 @@ func assertContentTerminalTransferRetry[E any](t *testing.T, s *contentSubscript
 	var gotVersion uint64
 	var gotAudit AuditRange
 	var gotContent []ContentAudit
-	switch terminal := err.(type) {
-	case *LogsTerminalError:
-		gotTip, gotVersion, gotAudit, gotContent = terminal.CommittedTip, terminal.PathVersion, terminal.Audit, terminal.ContentAudit
-	case *ReceiptsTerminalError:
-		gotTip, gotVersion, gotAudit, gotContent = terminal.CommittedTip, terminal.PathVersion, terminal.Audit, terminal.ContentAudit
+	var logsTerminal *LogsTerminalError
+	var receiptsTerminal *ReceiptsTerminalError
+	switch {
+	case errors.As(err, &logsTerminal):
+		gotTip, gotVersion, gotAudit, gotContent = logsTerminal.CommittedTip, logsTerminal.PathVersion, logsTerminal.Audit, logsTerminal.ContentAudit
+	case errors.As(err, &receiptsTerminal):
+		gotTip, gotVersion, gotAudit, gotContent = receiptsTerminal.CommittedTip, receiptsTerminal.PathVersion, receiptsTerminal.Audit, receiptsTerminal.ContentAudit
 	default:
 		t.Fatalf("wrong public terminal type: %T", err)
 	}

@@ -315,6 +315,24 @@ func setReceiptAttempt(wait *ReceiptWait, sequence uint64, decision *rpc.Decisio
 	attempt := &ReceiptAttempt{Sequence: sequence, Decision: decision, Err: err}
 	wait.LastAttempt = attempt
 	if formedReceiptObservation(decision) {
+		// A cutoff can be joined to a formed adjudication error while the
+		// round is still resolving. Keep the raw query error on LastAttempt;
+		// LastObservation reports the receipt conclusion that was formed.
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			switch decision.Adjudication.Reason {
+			case rpc.ReasonAccepted:
+				wait.LastObservation = &ReceiptAttempt{Sequence: sequence, Decision: decision}
+			case rpc.ReasonInsufficientSupport:
+				wait.LastObservation = &ReceiptAttempt{Sequence: sequence, Decision: decision, Err: rpc.ErrInsufficientSupport}
+			case rpc.ReasonConflictingCandidates:
+				wait.LastObservation = &ReceiptAttempt{Sequence: sequence, Decision: decision, Err: rpc.ErrConflict}
+			case rpc.ReasonGuaranteeNotMet:
+				wait.LastObservation = &ReceiptAttempt{Sequence: sequence, Decision: decision, Err: rpc.ErrGuaranteeNotMet}
+			default:
+				wait.LastObservation = attempt
+			}
+			return
+		}
 		wait.LastObservation = attempt
 	}
 }

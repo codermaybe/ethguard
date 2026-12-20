@@ -262,7 +262,7 @@ func (e dependencyCallObservationError) Error() string { return e.cause.Error() 
 func (e dependencyCallObservationError) Unwrap() error { return e.cause }
 
 func dependencyObservedBeforeCallerCutoff(err error) bool {
-	switch wrapped := err.(type) {
+	switch wrapped := err.(type) { //nolint:errorlint // Direct marker dispatch preserves recursive joined-branch semantics.
 	case dependencyCallObservationError:
 		return !wrapped.callerCutoff || dependencyObservedBeforeCallerCutoff(wrapped.cause)
 	case interface{ Unwrap() []error }:

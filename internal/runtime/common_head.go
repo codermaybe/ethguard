@@ -368,7 +368,6 @@ func (e *StrictHeadEstablishment) lookupParentWithFaults(ctx context.Context, me
 		}
 		if result.err == nil && !found {
 			selected, found = result.node, true
-			cancel()
 		} else if result.err != nil {
 			fault = errors.Join(fault, result.err)
 		}

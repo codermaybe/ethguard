@@ -353,7 +353,7 @@ func TestHeadLateInternalParentCannotReopenCompletedFetch(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer s.Close()
+		defer func() { _ = s.Close() }()
 		synctest.Wait()
 		pushLogsHead([]*newHeadTestFeed{fa, fb}, n100)
 		if _, err := s.Next(context.Background()); err != nil {
@@ -453,7 +453,7 @@ func TestHeadInternalParentFailureBeforeCutoffIsTerminal(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer s.Close()
+		defer func() { _ = s.Close() }()
 		pushLogsHead([]*newHeadTestFeed{fa, fb}, n100)
 		if _, err := s.Next(context.Background()); err != nil {
 			t.Fatal(err)
