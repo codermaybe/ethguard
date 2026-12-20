@@ -3,15 +3,12 @@
 # white-box test file depends on.
 #
 # Usage: scripts/whitebox_inventory.sh [package...]
-# With no arguments it audits the packages listed below. See the verification
-# ownership rules (docs/design/method-verification-pipeline.md §9).
+# With no arguments it audits the packages listed below.
 #
-# Method: top-level unexported declarations are collected from the package's
-# non-test sources with grep, then every white-box test file is scanned for
-# word-boundary references to them. The result over-approximates (a symbol
-# named in a comment counts), which is the safe direction for an ownership
-# audit: a file listed with zero unexported references is a true "can move
-# out" candidate, a file with references needs a human look.
+# Review candidates by hand. The scan matches names from top-level declarations
+# in *.go, including tests. Comments can match, and methods, fields or grouped
+# declarations can be missed. Zero matches do not establish that a test can move
+# to a different package. See docs/maintenance/method-verification-pipeline.md.
 
 set -euo pipefail
 

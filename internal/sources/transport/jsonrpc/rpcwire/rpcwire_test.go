@@ -10,11 +10,8 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// The tests in this file are the frozen contract of the project-owned
-// JSON-RPC codec (docs/design/http-transport-differential.md, "EthGuard
-// 自有 HTTP contract"). Deliberate differences from the Geth v1.17.5
-// baseline are called out inline and mirrored in the differential test
-// suite of internal/sources/transport/http.
+// These tests cover the shared JSON-RPC codec (docs/design/transport-contract.md).
+// The HTTP differential suite compares it with the Geth test adapter.
 
 func TestEncodeRequestEnvelope(t *testing.T) {
 	cases := []struct {

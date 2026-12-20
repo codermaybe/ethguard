@@ -1,9 +1,8 @@
 // Package chainlist parses chainlist.org's public RPC registry (rpcs.json)
 // into endpoint lists for EthGuard's internal soak command.
 //
-// This package is a test-tooling aid, deliberately not a runtime dependency:
-// zero-config public endpoint pools are a recorded product rejection (see
-// docs/design/roadmap.md), and nothing here runs inside the library.
+// Registry entries are untrusted candidates for diagnostics. The library
+// uses caller-configured upstreams, not a pool populated from this list.
 package chainlist
 
 import (

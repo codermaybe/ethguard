@@ -2,7 +2,7 @@
 
 2026-12-07。完整 Block 准入试点及定向验收完成。已删除全块 `ProjectBlock → ethapi.NewBlock → MarshalNoEscape` 准入链、整批公开交易模型和正文移交的重复复制。**两类约 5 MiB 官方正文的单源、完整调用及调用重叠均观察到累计分配与 HeapAlloc 采样改善；不构成全部场景、生产峰值、RSS 上界或预算系数证明。** 大未知字段场景并无一致改善，故本轮不扩围、不修改额度系数。
 
-业务权威仍是 [响应聚合合同](../../design/response-aggregation.md)、[生成合同](../../design/wire-codegen.md)和[内存保护合同](../../design/client-memory-budget.md)。完整设计、职责表、开发依赖图与下一阶段条件在 `docs/tmp/schema-gen-response-pipeline-proposal.md`；该阶段路径默认忽略，本次 Git 保存另将其完整快照收录到 `measurements.tar.gz` 的 `design/schema-gen-response-pipeline-proposal.md`，便于无会话上下文时取回。
+业务权威仍是 [响应聚合合同](../../design/response-aggregation.md)、[生成指南](../../maintenance/wire-codegen.md)和[内存保护合同](../../design/client-memory-budget.md)。完整设计、职责表、开发依赖图与下一阶段条件在 `docs/tmp/schema-gen-response-pipeline-proposal.md`；该阶段路径默认忽略，本次 Git 保存另将其完整快照收录到 `measurements.tar.gz` 的 `design/schema-gen-response-pipeline-proposal.md`，便于无会话上下文时取回。
 
 ## 实现边界
 

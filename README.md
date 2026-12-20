@@ -15,25 +15,7 @@ With three configured sources, if two agree on a value at the same block and the
 
 `CallResult` exposes the evidence formed during a call, including the reference block, which sources supported the result, and source faults when available. The adapter delegates execution to a native client and converts the arguments, results, and subscription delivery. Use `ethadapter.New(core)` to wrap an existing client or `client.Core()` to access the native client behind an adapter. Both share its connections and `Close` lifecycle.
 
-## Topology
-
-```text
-ethadapter.Client
-  └─ ethguard.Client (public entry points)
-      └─ internal/client (lifecycle and result delivery)
-          ├─ internal/runtime
-          │   ├─ registered reads ─▶ internal/rpccall/read
-          │   ├─ reference establishment ─▶ internal/chainpath
-          │   ├─ sends and raw sampling ─▶ internal/sources/pool
-          │   └─ propagation decisions ─▶ internal/rpccall/broadcast
-          └─ internal/subscription
-              ├─ path selection ─▶ internal/chainpath
-              └─ source capabilities supplied by internal/runtime
-
-internal/sources/pool ─▶ internal/sources/transport ─▶ HTTP(S) / WS(S) / IPC sources
-```
-
-The root package exposes constructors, RPC and subscription methods, and result types. `internal/client` owns client lifecycle, argument handling, and result capture. `internal/runtime` owns the source pool, read plans, and transaction submission. It assembles the method plans from `internal/rpccall/methods`. `internal/rpccall/read` collects observations and uses `adjudication` to resolve each read. For writes, `broadcast` checks source responses against the locally computed transaction hash. Synchronous submission polls for a receipt through the registered read plan. Subscriptions track a continuous block path and can deliver logs or receipts along it. Reads and subscriptions share the path selection algorithm in `internal/chainpath`. Subscriptions use WebSocket or IPC source capabilities. `internal/protocol/fromrpc` maps checked RPC models to protocol inputs for commitment checks. `internal/client/values` decodes RPC values for callers. See the [map of the 12 internal directories](docs/design/codebase-topology.md).
+Use HTTP(S), WebSocket or IPC for calls. Subscriptions require WebSocket or IPC. See [execution flow and module responsibilities](docs/design/README.md) for how the client establishes a reference, checks answers, decides when to stop and delivers results.
 
 ## Usage
 
@@ -51,7 +33,7 @@ balance, err := client.BalanceAt(ctx, common.HexToAddress("0x0000000000000000000
 
 Use `github.com/codermaybe/ethguard/ethadapter` with geth's `common` and `core/types` packages. Reuse the client across calls and goroutines; each call's context sets its total waiting deadline. [Runnable example](examples/basic/main.go).
 
-For `BalanceAt`, `nil` requests `latest`. If three sources report heights 103, 102, and 101 on the same verified path, the highest block supported by two sources is 102. The client reads the balance at that block. Explicit heights, hashes, `safe`, and `finalized` keep the meaning defined for each method. See the [reference contract](docs/design/reference-freshness-policy.md).
+For `BalanceAt`, `nil` requests `latest`. If three sources report heights 103, 102, and 101 on the same verified path, the highest block supported by two sources is 102. The client reads the balance at that block. Explicit heights, hashes, `safe`, and `finalized` keep the meaning defined for each method. See the [reference contract](docs/design/method-contracts.md).
 
 ### Configure once
 
@@ -76,7 +58,7 @@ if err != nil { return err }
 defer client.Close()
 ```
 
-Use `Endpoints` for URL or IPC strings, or `Upstreams` for named sources. Start with the [sample YAML](config/sample.yaml). Set `Logger` and `Recorder` on the config in Go, and use `ethadapter.WithAudit` for an adapter audit callback. See [configuration and observation](docs/design/developer-experience.md#construction-and-ownership).
+Use `Endpoints` for URL or IPC strings, or `Upstreams` for named sources. Start with the [sample YAML](config/sample.yaml). Set `Logger` and `Recorder` on the config in Go, and use `ethadapter.WithAudit` for an adapter audit callback. See [configuration and observation](docs/guides/developer-experience.md#construction-and-ownership).
 
 ### Subscribe
 
@@ -116,9 +98,9 @@ fmt.Printf("subscriptions: %+v\n", status.Subscriptions)
 fmt.Printf("memory status: %+v\n", status.Memory)
 ```
 
-`Status()` reads memory only. It reports source health, subscription progress, pending delivery, and separate core/adapter terminal causes. An empty log filter result can still have a progressing subscription. See [diagnostics](docs/design/developer-experience.md#status-and-diagnostic-interpretation).
+`Status()` reads memory only. It reports source health, subscription progress, pending delivery, and separate core/adapter terminal causes. An empty log filter result can still have a progressing subscription. See [diagnostics](docs/guides/developer-experience.md#status-and-diagnostic-interpretation).
 
-`Config.MaxMemoryBytes` defaults to zero, which uses the default static concurrency lanes and subscription cap (`LaneLight=64`, `LaneHeavy=8`, `LaneSync=32`, `LaneReceiptPoll=8`, `LaneSubFetch=4`, `maxSubs=16`). A positive byte count scales down `LaneHeavy` (`maxMemoryBytes / 32MiB`, clamped to `[1, 8]`) and `maxSubs` (`maxMemoryBytes / 16MiB`, clamped to `[1, 16]`); `Open` accepts any positive value without rejecting small thresholds. `Status().Memory` (`MemorySnapshot`) reports `LimitBytes`, `InFlightLight`, `InFlightHeavy`, `WaitingCalls`, `ActiveSyncWrites`, `ActiveSubscriptions`, `SubscriptionBytes`, and `RejectedCalls`. These counters reflect runtime concurrency and tracked subscription bytes, not measured Go heap usage or an RSS limit; see the [memory contract](docs/design/client-memory-budget.md).
+`Config.MaxMemoryBytes` adjusts concurrency for heavy calls and subscriptions. Zero uses the defaults. `Status().Memory` reports admission, queued work and tracked subscription bytes, not measured Go heap usage or an RSS limit. See [resource limits](docs/design/client-memory-budget.md).
 
 ### Inspect a call
 
@@ -144,6 +126,6 @@ Use `ethguard.Open(cfg)` to open a native client from the same configuration.
 
 ## Further reading
 
-- [Configuration and diagnostics](docs/design/developer-experience.md) · [YAML and evidence example](examples/migration/main.go)
-- [Compatibility and bind/v2](docs/design/go-ethereum-compatibility-policy.md) · [Method coverage](docs/design/method-transport-coverage.md)
-- [Reference semantics](docs/design/reference-freshness-policy.md) · [Documentation index](docs/design/README.md)
+- [Configuration and diagnostics](docs/guides/developer-experience.md) · [YAML and evidence example](examples/migration/main.go)
+- [Compatibility and bind/v2](docs/guides/go-ethereum-compatibility-policy.md) · [Method coverage](docs/maintenance/method-transport-coverage.md)
+- [Reference semantics](docs/design/method-contracts.md) · [Documentation index](docs/README.md)

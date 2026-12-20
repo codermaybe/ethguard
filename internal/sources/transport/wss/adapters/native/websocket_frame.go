@@ -6,7 +6,7 @@ package native
 // connection reads unmasked server frames and writes masked client frames;
 // the test peers use the same codec from the server side. Malformed input
 // fails closed: a frame that cannot be parsed in full is never delivered to
-// the JSON-RPC layer (docs/design/wss-wire-contract.md §2.2).
+// the JSON-RPC layer (docs/design/transport-contract.md).
 
 import (
 	"bufio"

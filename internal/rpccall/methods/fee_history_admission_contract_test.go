@@ -17,8 +17,7 @@ import (
 
 // Keep the former normalize/admit/encode chain only as a test oracle. The
 // canonical route preserves successful bytes and failure classes after the
-// shared JSON safety gate. Request dimensions now precede model construction;
-// invalid responses need not retain the former full error text or order.
+// shared JSON safety gate, independently of diagnostic wording.
 func admitFeeHistoryViaNormalizedKey(_ context.Context, req rpc.Request, value json.RawMessage, _ rpc.AdmissionCaller) (json.RawMessage, error) {
 	if err := jsonsafe.Validate(value); err != nil {
 		return nil, fmt.Errorf("%w: feeHistory JSON: %w", rpc.ErrMalformedResponse, err)
@@ -150,39 +149,33 @@ func TestFeeHistoryAdmissionPreservesNormalizedChain(t *testing.T) {
 	}
 }
 
-func TestFeeHistoryAdmissionChecksDimensionsBeforeModel(t *testing.T) {
+func TestFeeHistoryAdmissionBindsRequestedDimensions(t *testing.T) {
 	head := `{"oldestBlock":"0x1","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[0.5]`
 	for _, tt := range []struct {
 		name  string
 		count any
 		value string
 		kind  error
-		text  string
 	}{
-		{"request before response", 0, `null`, rpc.ErrInvalidRequest, "blockCount must be positive"},
-		{"count before oldest value", 2, `{"oldestBlock":"bad","baseFeePerGas":[],"gasUsedRatio":[0.5]}`, rpc.ErrMalformedResponse, "gasUsedRatio length 1 does not match requested block count 2"},
-		{"count before array relationship", 2, `{"oldestBlock":"0x1","baseFeePerGas":[],"gasUsedRatio":[0.5]}`, rpc.ErrMalformedResponse, "gasUsedRatio length 1 does not match requested block count 2"},
-		{"count before reward quantity", 2, head + `,"reward":[["bad"]]}`, rpc.ErrMalformedResponse, "gasUsedRatio length 1 does not match requested block count 2"},
-		{"count before absent reward", 2, head + `}`, rpc.ErrMalformedResponse, "gasUsedRatio length 1 does not match requested block count 2"},
-		{"count before reward width", 2, head + `,"reward":[["0x1","0x2"]]}`, rpc.ErrMalformedResponse, "gasUsedRatio length 1 does not match requested block count 2"},
-		{"requested reward width", 1, head + `,"reward":[["0x1","0x2"]]}`, rpc.ErrMalformedResponse, "reward row 0 width 2 does not match the 1 requested percentiles"},
-		{"width before reward quantity", 1, head + `,"reward":[["bad","0x2"]]}`, rpc.ErrMalformedResponse, "reward row 0 width 2 does not match the 1 requested percentiles"},
-		{"width before oldest value", 1, `{"oldestBlock":"bad","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[0.5],"reward":[["0x1","0x2"]]}`, rpc.ErrMalformedResponse, "reward row 0 width 2 does not match the 1 requested percentiles"},
-		{"exact reward key differs from struct alias", 1, head + `,"Reward":[["0x1"]]}`, rpc.ErrMalformedResponse, "reward absent but 1 percentiles requested"},
-		{"null alias does not erase exact key for width", 1, head + `,"reward":[["0x1"]],"Reward":null}`, nil, ""},
-		{"signed count is a request error", "0x+1", head + `,"reward":[["0x1"]]}`, rpc.ErrInvalidRequest, "blockCount must be positive"},
+		{"zero block count", 0, `null`, rpc.ErrInvalidRequest},
+		{"short history", 2, head + `,"reward":[["0x1"]]}`, rpc.ErrMalformedResponse},
+		{"short history and invalid oldest value", 2, `{"oldestBlock":"bad","baseFeePerGas":[],"gasUsedRatio":[0.5]}`, rpc.ErrMalformedResponse},
+		{"short history and missing fees", 2, `{"oldestBlock":"0x1","baseFeePerGas":[],"gasUsedRatio":[0.5]}`, rpc.ErrMalformedResponse},
+		{"short history and invalid reward", 2, head + `,"reward":[["bad"]]}`, rpc.ErrMalformedResponse},
+		{"short history and absent reward", 2, head + `}`, rpc.ErrMalformedResponse},
+		{"short history and extra reward column", 2, head + `,"reward":[["0x1","0x2"]]}`, rpc.ErrMalformedResponse},
+		{"requested reward width", 1, head + `,"reward":[["0x1","0x2"]]}`, rpc.ErrMalformedResponse},
+		{"extra column and invalid reward", 1, head + `,"reward":[["bad","0x2"]]}`, rpc.ErrMalformedResponse},
+		{"extra column and invalid oldest value", 1, `{"oldestBlock":"bad","baseFeePerGas":["0x1","0x2"],"gasUsedRatio":[0.5],"reward":[["0x1","0x2"]]}`, rpc.ErrMalformedResponse},
+		{"exact reward key differs from struct alias", 1, head + `,"Reward":[["0x1"]]}`, rpc.ErrMalformedResponse},
+		{"null alias does not erase exact key for width", 1, head + `,"reward":[["0x1"]],"Reward":null}`, nil},
+		{"signed count is a request error", "0x+1", head + `,"reward":[["0x1"]]}`, rpc.ErrInvalidRequest},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			req := rpc.Request{Method: MethodFeeHistory, Params: []any{tt.count, "latest", []float64{10}}}
-			_, err := processCanonicalRawForTest(context.Background(), processFeeHistory, req, json.RawMessage(tt.value), nil)
-			if tt.kind == nil {
-				if err != nil {
-					t.Fatal(err)
-				}
-				return
-			}
-			if !errors.Is(err, tt.kind) || !bytes.Contains([]byte(err.Error()), []byte(tt.text)) {
-				t.Fatalf("admission error = %v; want %v containing %q", err, tt.kind, tt.text)
+			result, err := processCanonicalRawForTest(context.Background(), processFeeHistory, req, json.RawMessage(tt.value), nil)
+			if !errors.Is(err, tt.kind) || (len(result.Value()) != 0) != (tt.kind == nil) || result.Evidence() != nil {
+				t.Fatalf("value=%s evidence=%s err=%v; want error class %v", result.Value(), result.Evidence(), err, tt.kind)
 			}
 		})
 	}

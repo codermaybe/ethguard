@@ -308,9 +308,9 @@ func TestLogsEncodeOmitsAbsentTimestampAndKeepsEmptyArray(t *testing.T) {
 	}
 }
 
-// Admission validates the complete ordered response before filter binding.
-// Optional timestamps and case aliases are checked after binding in the same processor.
-func TestLogsAdmissionPreservesArrayAndBindingErrorOrder(t *testing.T) {
+// Admission validates each complete response and enforces its filter binding.
+// Optional timestamps and case aliases are checked in the same processor.
+func TestLogsAdmissionRejectsMalformedResponsesAndBindsFilter(t *testing.T) {
 	good := logEntry("0x0000000000000000000000000000000000000001", "0x00ff", "0xa", "false", "")
 	row := func(extra string) string {
 		return logEntry("0x0000000000000000000000000000000000000001", "0x00ff", "0xa", "false", extra)
@@ -318,44 +318,44 @@ func TestLogsAdmissionPreservesArrayAndBindingErrorOrder(t *testing.T) {
 	array := func(value string) string { return "[" + value + "]" }
 	foreignHash := "0x" + strings.Repeat("44", 32)
 	cases := []struct {
-		name             string
-		raw              string
-		filter           map[string]any
-		wantErr          string
-		canonicalErrPart string
-		cause            error
-		syntax           bool
+		name      string
+		raw       string
+		filter    map[string]any
+		malformed bool
+		cause     error
+		syntax    bool
 	}{
 		{name: "empty", cause: io.EOF},
 		{name: "whitespace", raw: " \n\t", cause: io.EOF},
-		{name: "null", raw: "null", wantErr: "logs: response FilterResults"},
-		{name: "spaced null", raw: " \nnull\t", wantErr: "logs: response FilterResults"},
-		{name: "object", raw: `{}`, wantErr: "logs: response FilterResults"},
-		{name: "number", raw: `1`, wantErr: "logs: response FilterResults"},
-		{name: "string", raw: `"[]"`, wantErr: "logs: response FilterResults"},
+		{name: "null", raw: "null", malformed: true},
+		{name: "spaced null", raw: " \nnull\t", malformed: true},
+		{name: "object", raw: `{}`, malformed: true},
+		{name: "number", raw: `1`, malformed: true},
+		{name: "string", raw: `"[]"`, malformed: true},
 		{name: "malformed array", raw: `[`, syntax: true},
 		{name: "trailing value", raw: `[] null`, cause: jsonsafe.ErrTrailingData, syntax: true},
 		{name: "empty array", raw: `[]`},
-		{name: "null row", raw: `[null]`, wantErr: "logs: response FilterResults"},
-		{name: "array row", raw: `[[]]`, wantErr: "logs: response FilterResults"},
-		{name: "first required field", raw: `[{}]`, wantErr: "logs: response FilterResults"},
-		{name: "exact key required", raw: array(strings.Replace(good, `"data":`, `"Data":`, 1)), wantErr: "logs[0]: missing data"},
+		{name: "null row", raw: `[null]`, malformed: true},
+		{name: "array row", raw: `[[]]`, malformed: true},
+		{name: "missing fields", raw: `[{}]`, malformed: true},
+		{name: "exact key required", raw: array(strings.Replace(good, `"data":`, `"Data":`, 1)), malformed: true},
 		{name: "duplicate key", raw: array(row(`"data":"0x00ff"`)), cause: jsonsafe.ErrDuplicateKey},
-		{name: "alias checked during encode", raw: array(row(`"Data":"oops"`))},
-		{name: "timestamp checked during encode", raw: array(row(`"blockTimestamp":"oops"`)), canonicalErrPart: "FilterResults"},
+		{name: "unknown data alias", raw: array(row(`"Data":"oops"`))},
+		{name: "invalid timestamp", raw: array(row(`"blockTimestamp":"oops"`)), malformed: true},
 		{name: "timestamp alias is unknown", raw: array(row(`"BlockTimestamp":"oops"`))},
 		{name: "vendor ignored", raw: array(row(`"vendor":{"data":true}`))},
 		{name: "duplicates retained", raw: array(good + "," + good)},
-		{name: "first row error", raw: `[{},null]`, wantErr: "logs: response FilterResults"},
-		{name: "last row precedes hash binding", raw: array(good + ",{}"), filter: map[string]any{"blockHash": foreignHash}, wantErr: "logs: response FilterResults"},
-		{name: "row precedes range parsing", raw: `[{}]`, filter: map[string]any{"fromBlock": "broken"}, wantErr: "logs: response FilterResults"},
-		{name: "empty array still binds filter", raw: `[]`, filter: map[string]any{"blockHash": "0x1"}, wantErr: "blockHash filter must be a 32-byte hash"},
-		{name: "hash binding", raw: array(good), filter: map[string]any{"blockHash": foreignHash}, wantErr: "log 0 blockHash does not match requested blockHash"},
-		{name: "hash error precedes range", raw: array(good), filter: map[string]any{"blockHash": "0x1", "fromBlock": "broken"}, wantErr: "blockHash filter must be a 32-byte hash"},
-		{name: "from error precedes to", raw: array(good), filter: map[string]any{"fromBlock": "broken", "toBlock": "broken"}, wantErr: "fromBlock is invalid: invalid quantity"},
-		{name: "whole shape before range", raw: array(row(`"blockTimestamp":"oops"`)), filter: map[string]any{"toBlock": "broken"}, wantErr: "FilterResults"},
-		{name: "reversed range", raw: array(good), filter: map[string]any{"fromBlock": "0x10", "toBlock": "0x1"}, wantErr: "fromBlock is greater than toBlock"},
-		{name: "out of range", raw: array(good), filter: map[string]any{"fromBlock": "0x0", "toBlock": "0x9"}, wantErr: "log 0 blockNumber is outside requested range"},
+		{name: "invalid rows", raw: `[{},null]`, malformed: true},
+		{name: "invalid final row", raw: array(good + ",{}"), malformed: true},
+		{name: "invalid row and foreign hash", raw: array(good + ",{}"), filter: map[string]any{"blockHash": foreignHash}, malformed: true},
+		{name: "invalid row and range", raw: `[{}]`, filter: map[string]any{"fromBlock": "broken"}, malformed: true},
+		{name: "empty array still binds filter", raw: `[]`, filter: map[string]any{"blockHash": "0x1"}, malformed: true},
+		{name: "hash binding", raw: array(good), filter: map[string]any{"blockHash": foreignHash}, malformed: true},
+		{name: "invalid hash and range", raw: array(good), filter: map[string]any{"blockHash": "0x1", "fromBlock": "broken"}, malformed: true},
+		{name: "invalid bounds", raw: array(good), filter: map[string]any{"fromBlock": "broken", "toBlock": "broken"}, malformed: true},
+		{name: "invalid timestamp and upper bound", raw: array(row(`"blockTimestamp":"oops"`)), filter: map[string]any{"toBlock": "broken"}, malformed: true},
+		{name: "reversed range", raw: array(good), filter: map[string]any{"fromBlock": "0x10", "toBlock": "0x1"}, malformed: true},
+		{name: "out of range", raw: array(good), filter: map[string]any{"fromBlock": "0x0", "toBlock": "0x9"}, malformed: true},
 		{name: "earliest and upper prefix", raw: array(good), filter: map[string]any{"fromBlock": "earliest", "toBlock": "0XA"}},
 	}
 	for _, tc := range cases {
@@ -373,7 +373,7 @@ func TestLogsAdmissionPreservesArrayAndBindingErrorOrder(t *testing.T) {
 			if result.Evidence() != nil {
 				t.Fatalf("processing returned evidence: %s", result.Evidence())
 			}
-			if tc.cause != nil || tc.syntax {
+			if tc.malformed || tc.cause != nil || tc.syntax {
 				if !errors.Is(err, rpc.ErrMalformedResponse) || len(result.Value()) != 0 {
 					t.Fatalf("unsafe JSON produced a result or lost malformed class: %s, %v", result.Value(), err)
 				}
@@ -383,19 +383,6 @@ func TestLogsAdmissionPreservesArrayAndBindingErrorOrder(t *testing.T) {
 				var syntax *json.SyntaxError
 				if tc.syntax && !errors.As(err, &syntax) {
 					t.Fatalf("JSON syntax cause lost: %v", err)
-				}
-				return
-			}
-			if tc.wantErr != "" {
-				want := rpc.ErrMalformedResponse.Error() + ": " + tc.wantErr
-				if !errors.Is(err, rpc.ErrMalformedResponse) || !strings.Contains(err.Error(), tc.wantErr) || len(result.Value()) != 0 {
-					t.Fatalf("error = %v; want malformed response with text %q", err, want)
-				}
-				return
-			}
-			if tc.canonicalErrPart != "" {
-				if !errors.Is(err, rpc.ErrMalformedResponse) || !strings.Contains(err.Error(), tc.canonicalErrPart) || len(result.Value()) != 0 {
-					t.Fatalf("canonical error = %v; want %s and no result", err, tc.canonicalErrPart)
 				}
 				return
 			}

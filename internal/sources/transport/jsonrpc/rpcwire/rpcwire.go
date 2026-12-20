@@ -18,10 +18,8 @@ import (
 // Adapter can replace go-ethereum's rpc client without teaching the upper
 // layers a third-party wire format.
 //
-// The contract implemented here is the EthGuard native HTTP contract
-// (docs/design/http-transport-differential.md, "EthGuard 自有 HTTP
-// contract"), which deliberately tightens several Geth v1.17.5 behaviors:
-// responses must carry jsonrpc 2.0 and a matching request ID, result and
+// HTTP, WSS and IPC share the codec (docs/design/transport-contract.md).
+// Responses must carry jsonrpc 2.0 and a matching request ID, result and
 // error are mutually exclusive, and an error member that cannot form a valid
 // JSON-RPC error object is a malformed response rather than a code-0
 // protocol error.
@@ -36,8 +34,7 @@ const paramsMemberPrefix = `,"params":`
 
 // Response-classification sentinels. They are transport-level failures, not
 // JSON-RPC protocol errors: pool classifies them as failures and never as
-// usable answers, matching the audited class A semantics for malformed and
-// empty responses.
+// usable answers.
 var (
 	// ErrEmptyResponse reports a 2xx response with an empty (or
 	// whitespace-only) body. It replaces Geth's raw io.EOF with an
@@ -78,7 +75,7 @@ func (g *IDGen) Next() json.RawMessage {
 //
 // params == nil omits the params member entirely; a non-nil empty slice
 // sends "params":[] — the two caller states stay distinguishable on the
-// wire (audited class A). Params values are marshaled with encoding/json;
+// wire. Params values are marshaled with encoding/json;
 // a value that cannot be marshaled fails the request before any bytes are
 // sent.
 func EncodeRequest(id json.RawMessage, method string, params []any) ([]byte, error) {
@@ -298,7 +295,7 @@ func (e *Error) ErrorCode() int { return e.code }
 
 // ErrorDataJSON returns the raw data bytes and whether the data member was
 // present at all. present is false only for an absent member; a JSON null
-// is present with the raw bytes "null" (audited class A three-state rule).
+// is present with the raw bytes "null".
 func (e *Error) ErrorDataJSON() (json.RawMessage, bool) {
 	if e == nil || !e.dataPresent {
 		return nil, false

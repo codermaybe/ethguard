@@ -21,12 +21,9 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// This file is the Slice 1d HTTP behavior baseline. Each test locks one
-// observable behavior of the current Geth compatibility Adapter (go-ethereum
-// v1.17.5, HTTP + capturing transport) so a future project-owned HTTP Adapter
-// can be diffed against it. The companion matrix lives in
-// docs/design/http-transport-differential.md. Nothing here changes production
-// behavior; the adapter under test is the real dial path.
+// These tests record the Geth HTTP client's behavior with response capture
+// for differential testing. They do not define native behavior; see
+// docs/design/transport-contract.md.
 
 // capturedRequest is one request as seen by the baseline server.
 type capturedRequest struct {
@@ -107,8 +104,8 @@ func (b *baselineServer) connections() int {
 	return b.srv.Listener.(*countingListener).count()
 }
 
-// baselineClient dials a loopback server through the production HTTP
-// compatibility path with an explicit capture limit (0 selects the default).
+// baselineClient dials a loopback server through the Geth test adapter
+// with an explicit capture limit (0 selects the default).
 func baselineClient(t *testing.T, rawURL string, limit int64) transport.Transport {
 	t.Helper()
 	client, ok, err := dialHTTPPreservingErrorDataWithLimit(context.Background(), rawURL, limit)
@@ -657,9 +654,8 @@ func TestHTTPBaselineBodyExactLimitSucceeds(t *testing.T) {
 	})
 }
 
-// TestHTTPBaselineDeadlineExceededDominates locks precedence layer 1 for
-// deadlines: a deadline that fires while an oversized body stalls is returned
-// as context.DeadlineExceeded, never as a body or decode classification.
+// TestHTTPBaselineDeadlineExceededDominates checks that a deadline during a
+// stalled oversized body read surfaces as context.DeadlineExceeded.
 func TestHTTPBaselineDeadlineExceededDominates(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Flush headers so the capture read blocks on the body itself.

@@ -7,9 +7,8 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// TestBlockByNumberPendingTagIsNotRewrittenToAnchor locks the policy half of
-// T03-A: the pending tag stays a local observation and is not rewritten into
-// an anchored block read. Typed rejection of -1 lives in the adapter.
+// The raw pending tag stays a local observation, not an anchored block read.
+// The typed adapter rejects -1.
 func TestBlockByNumberPendingTagIsNotRewrittenToAnchor(t *testing.T) {
 	plan := registeredPlan(t, MethodGetBlockByNumber)
 	original := rpc.Request{Method: MethodGetBlockByNumber, Params: []any{"PeNdInG", true}}

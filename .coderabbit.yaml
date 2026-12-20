@@ -31,32 +31,20 @@ reviews:
         Ethereum consensus. Flag terminology that silently upgrades provider
         evidence into consensus, finality, or light-client proof.
 
-    - path: "README.md"
+    - path: "README*.md"
       instructions: |
-        Keep the README factual and user-facing. It must describe the current
-        ReadPlan-driven runtime, the 27 registered read methods, the supported
-        ethclient-shaped subset, native HTTP, raw WSS calls, and bounded
-        notifications. Keep provider evidence gaps and the limits on transport
-        reconnect/replay and general keepalive explicit. Do not describe the
-        project as a complete ethclient replacement or a consensus/light client.
-
-    - path: "README.zh-CN.md"
-      instructions: |
-        Keep this document semantically aligned with README.md. Review the
-        Chinese wording for the same boundaries: ReadPlan declares the runtime
-        execution contract, rpc exposes data contracts, execution belongs to
-        internal/rpccall/adjudication, the go-ethereum compatibility surface is ethadapter.Client, and WSS provides raw calls and bounded notifications with explicit
-        lifecycle limits.
+        Keep both languages consistent and user-facing. Check examples against
+        public APIs, including client ownership, transport capabilities and
+        limits on what provider evidence establishes. Use docs/README.md to
+        locate details; do not require duplicate inventories or stage diagrams.
 
     - path: "docs/design/**"
       instructions: |
-        Check whether the document records current facts, an accepted decision,
-        a historical record, or an open evidence gap. Do not let a live
-        observation become a compatibility guarantee, and do not rewrite
-        historical decisions to match newer code. New architecture concepts
-        must identify their owner, seam, invariants, evidence level, and
-        relationship to an existing decision. Flag parallel documents that
-        create a second source of truth.
+        Start with docs/design/README.md. Review the prerequisites, completion
+        conditions, observable effects and owners for a real request. Keep
+        usage, maintenance, test inventories, plans and historical evidence out
+        of runtime design. Old code, tests and decisions alone do not justify
+        a compatibility rule, internal processing order or first error.
 
     - path: "docs/decisions.md"
       instructions: |
@@ -66,77 +54,37 @@ reviews:
         boundary, and what remains undecided. Do not silently convert an
         observation or a proposal into an implementation claim.
 
-    - path: "internal/rpccall/adjudication/read_plan.go"
+    - path: "internal/rpccall/**"
       instructions: |
-        ReadPlan is a value description of one method's execution facts. Check
-        that plans do not own connections, mutable shared state, a second
-        method registry, or hidden reference/basis construction. Raw
-        Resolver/Admit and Canonical Process/Resolver contracts are mutually
-        exclusive and must be validated before reference or business network
-        work. Normalize is an independent comparison-key capability. Invocation
-        membership and Basis freeze before Prepare. Stage order remains
-        Prepare → ReferenceStage → PrepareWithReference → Freeze prepared
-        request → Collect → Admit or Canonical Process → Resolve → Project,
-        with invocation-scoped Basis and Outcome semantics.
-
-    - path: "internal/rpccall/adjudication/reference.go"
-      instructions: |
-        Reference requirements and request rewriting are the reference part of
-        ReadPlan. Keep invocation membership and Basis frozen before preparation;
-        preserve Prepare -> ReferenceStage -> PrepareWithReference -> Freeze
-        ordering, and keep source-local pending separate from historical anchors.
-        No connection ownership, hidden reference construction or second method
-        registry belongs here. Moving these declarations must not change the
-        method's reference guarantee or retain mutable caller parameters.
-
-    - path: "internal/rpccall/methods/**"
-      instructions: |
-        Method-owned ReadPlan declarations define registered read semantics.
-        Check normalization, request binding, reference and pending shapes,
-        admission, resolver capability, projector identity, and typed-path
-        inventory together. New behavior must enter the spec inventory and
-        supply one explicit ReadEngine execution contract. Keep
-        standalone Normalize separate from canonical execution; canonical
-        failures must not retry through a raw resolver or encoder fallback.
+        Check the request meaning, reference identity and scope, eligible
+        answers, fixed membership and support rule for this method. Do not
+        count reference or dependency work as extra votes. Keep source faults
+        separate from local failures and retain evidence through delivery.
+        Review dependencies and observable effects, not a prescribed sequence
+        of helpers or which of several invalid fields is noticed first.
 
     - path: "internal/runtime/**"
       instructions: |
-        This is the sole production Composition Root. Check that it is the only
-        place that validates and installs ReadPlan declarations and assembles
-        the reference stage and aggregator. Flag any second registry, method
-        name based projector fallback, runtime call into retired constructors,
-        or method-owned connections and independent network fan-out.
-
-    - path: "internal/rpccall/read/**"
-      instructions: |
-        Check the single Invocation/coordinator model, frozen Basis and
-        construction-time corroboration rule, one reference stage, explicit
-        phase ordering, and uniform Decision fault attribution across every
-        exit path. A source failure must remain diagnosable without silently
-        shrinking the voting denominator or lowering the support threshold.
+        Check that composition supplies the registered method rules, source
+        capabilities, resource limits and cancellation scope. Flag paths that
+        bypass required checks or silently change membership, support, retry
+        or the boundary between propagation and receipt observation.
 
     - path: "internal/sources/pool/**"
       instructions: |
         Check fixed membership, basis and denominator preservation, health and
         cooldown classification, sampler and Close lifecycle, cancellation,
-        and write-outcome uncertainty. HTTP and WSS are ordinary Source
-        members; transport type must not create an implicit read-only role or a
-        transport-specific quorum rule.
+        and write-outcome uncertainty. HTTP, WebSocket and IPC are ordinary
+        sources. Transport type must not create an implicit read-only role or
+        a transport-specific quorum rule.
 
     - path: "internal/sources/transport/**"
       instructions: |
-        Check the minimal Transport Port and the shared L1 contract. Native
-        HTTP and raw WSS may have different connection failure distributions,
-        but they must preserve the same source, read/write, health, basis, and
-        unknown-write-result semantics. For WSS, review handshake, masking,
-        fragmentation, sticky failures, close behavior, pending cleanup,
-        cancellation, bounded reads, error-data presence, and the implemented
-        bounded notification queues, ID binding, leases, and owner cleanup.
-        Transport owns raw calls and notifications; internal/subscription owns
-        stream aggregation, recovery, and source sessions. Automatic transport
-        reconnect/replay and general keepalive remain outside the current
-        contract; changes to those guarantees require an explicit design record
-        and lifecycle tests.
+        Check the transport boundary in docs/design/transport-contract.md:
+        correct correlation, bounded messages and notifications, error data,
+        uncertain writes, cancellation and cleanup. Distinguish a failed call
+        from a failed connection. Subscription recovery and path selection are
+        not transport replay.
 
     - path: "internal/verification/testkit/gethoracle/**"
       instructions: |
@@ -153,8 +101,8 @@ reviews:
         failed-member retention, invocation/reference identity, abstain and
         error-data presence semantics, cancellation and Close lifecycle, and
         method-plan equivalence. Require meaningful race coverage for concurrent
-        code. Do not treat a test that only mirrors the implementation as proof
-        of the contract.
+        code. Keep ordering checks when they protect a real dependency or
+        externally meaningful sequence, not incidental traversal or wording.
 
     - path: ".github/**"
       instructions: |

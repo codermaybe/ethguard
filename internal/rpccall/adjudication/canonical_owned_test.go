@@ -9,7 +9,7 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-func TestCanonicalResultOwnedKeepsJSONSafetyAndErrorOrder(t *testing.T) {
+func TestCanonicalResultOwnedKeepsJSONSafetyAndErrorClasses(t *testing.T) {
 	for _, tc := range []struct {
 		name, value, evidence string
 	}{
@@ -21,7 +21,7 @@ func TestCanonicalResultOwnedKeepsJSONSafetyAndErrorOrder(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			copied, want := NewCanonicalResult(json.RawMessage(tc.value), json.RawMessage(tc.evidence))
 			owned, got := NewCanonicalResultOwned(json.RawMessage(tc.value), json.RawMessage(tc.evidence))
-			if !errors.Is(got, rpc.ErrInvalidCanonicalResult) || want == nil || got.Error() != want.Error() || !copied.IsZero() || !owned.IsZero() {
+			if !errors.Is(got, rpc.ErrInvalidCanonicalResult) || !errors.Is(want, rpc.ErrInvalidCanonicalResult) || !copied.IsZero() || !owned.IsZero() {
 				t.Fatalf("owned handoff changed rejection: copied=%v owned=%v", want, got)
 			}
 		})

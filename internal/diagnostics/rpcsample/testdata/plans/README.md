@@ -1,10 +1,25 @@
-# Capture plan fixtures
+# Mainnet capture plans
 
-These files use ethguard.rpc-sample-plan/v1. plans_test.go loads and validates them offline; plan loading never performs network I/O and does not prove that a provider capture has run.
+These `ethguard.rpc-sample-plan/v1` fixtures declare chain ID 1 and an unspecified fork. They describe requests, not observations.
 
-- read-local.plan.json: chain identity, network identity, block number, peer count and listening, without block-reference parameters.
-- read-volatile.plan.json: gas price, priority fee, blob base fee and syncing. The syncing and syncing-active request IDs distinguish desired false/object cases; actual coverage comes from recorded content, not an ID or synthesized response.
+| Plan | Requests |
+| --- | --- |
+| [read-local](read-local.plan.json) | Chain ID, network ID, block number, peer count and listening status. None takes a block selector. |
+| [read-volatile](read-volatile.plan.json) | Gas price, priority fee, blob base fee and two `eth_syncing` observations. `syncing` and `syncing-active` send the same request; only the responses can establish whether `false` or a progress object was observed. |
 
-Endpoints come from environment variables and the plan declares chain ID 1. Non-mainnet observations require their own batch/network provenance. Existing HTTP records and the absence of a plan for logs/feeHistory do not close or create provider evidence by themselves.
+From the repository root, validate the plans **offline**:
 
-New moving-tag logs/feeHistory capture must include real reference_context inputs and drive the actual reference path on replay. See [the capture contract](../../../../docs/design/method-verification-pipeline.md#6-捕获与-golden). Missing syncing object or unavailable provider states stay explicit gaps.
+```sh
+go test ./internal/diagnostics/rpcsample -run '^TestPrepared' -count=1
+```
+
+For a **live HTTP capture**, configure all three sources using the environment variable names in the selected plan's `endpoint_env` and `header_env` fields. Keep credentials out of the plan. Each request is attempted for each source. Use a fresh output directory outside the repository:
+
+```sh
+out=$(mktemp -d)
+go run ./cmd/rpcsample -plan internal/diagnostics/rpcsample/testdata/plans/read-volatile.plan.json -out "$out"
+```
+
+Inspect `index.json` and `records/` for configuration errors, failed or truncated responses and sensitive material before sharing. A successful collection does not establish compatibility or generate a golden. For a different network, use a separate plan and record its provenance. Neither fixture establishes a common reference for moving-tag logs or fee history.
+
+See the [collector guide](../../../../../cmd/rpcsample/README.md) and [capture and replay requirements](../../../../../docs/maintenance/method-verification-pipeline.md).

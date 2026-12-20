@@ -33,6 +33,6 @@ expanded into compiler input. Stale and unused exceptions also fail.
 
 Run `go test ./internal/rpcschema` for independent scope, strictness,
 retirement, escape and atomicity checks. Full rule semantics, source trust and
-upgrade commands are owned by [the engineering contract](../../../../docs/design/wire-codegen.md).
+upgrade commands are covered in [the generation guide](../../../../docs/maintenance/wire-codegen.md).
 Retain this README when no JSON rules remain so an empty overlay inventory can
 still be embedded and tested.

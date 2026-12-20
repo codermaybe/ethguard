@@ -2,7 +2,7 @@
 
 本报告只对照上一阶段 af30736c（生产代码 9e19f920）与新增 CanonicalDocument 路径 7349bfc4。上一轮消除 typed/protocol 中间树的收益不归入本轮。
 
-收尾状态（2026-12-09）：本报告及原始证据已提交为 0d42479e。本次任务按用户要求暂时结束，Step 4 未启动；当前完成项、验证限制与恢复入口见 [阶段收尾记录](../../design/in-package-memory-stage2t-2026-12-09.md)。
+本报告及原始证据对应 `0d42479e`（2026-12-09）。
 
 ## 实测结果
 
@@ -64,4 +64,4 @@ go test ./internal/rpccall/adjudication -run '^$' \
 - protocol 生成器 80 项测试首次 79 项通过，1 项受系统 Go 1.25.3 与 GOTOOLCHAIN=local 冲突影响；将 PATH 指向已使用的 Go 1.26.11 后，该项独立重跑通过。未修改源码或测试来绕过工具链合同。
 - Standards 与 Spec 两轴审计未发现安全或行为阻塞项；状态文档与 evidence 注释已修正。
 
-范围、一次性所有权证明及下一阶段边界见 [阶段推进记录](../../design/in-package-memory-stage2t-2026-12-09.md)。Step 4 typed/geth 出口仍严格，不包含在本轮收益中；runtime 内存系数未调整。
+Step 4 typed/geth 出口不包含在本轮收益中；当时未调整 runtime 内存系数。

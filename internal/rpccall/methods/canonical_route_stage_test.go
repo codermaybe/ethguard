@@ -13,9 +13,7 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// Step 1a makes canonical processing the sole production route. The former
-// encode-only failures now reject processing; exact-key admission and request
-// binding follow validation of the complete official shape.
+// Both the official shape and request binding constrain the canonical value.
 func TestBlockAndLogsDeclareOnlyCanonicalProcessing(t *testing.T) {
 	for _, spec := range []adjudication.ReadPlan{getBlockByHashSpec(), getBlockByNumberSpec(), getLogsSpec()} {
 		if spec.Engine == nil || spec.Engine.MethodRule().Result != adjudication.RuleResultCanonical {
@@ -43,7 +41,7 @@ func TestBlockHashWithoutFullTransactionsValidatesIdentity(t *testing.T) {
 	}
 }
 
-func TestLogsTimestampChecksOfficialShapeBeforeBinding(t *testing.T) {
+func TestLogsTimestampAndBlockHashBinding(t *testing.T) {
 	spec := getLogsSpec()
 	for _, name := range []string{"blockTimestamp", "BlockTimestamp"} {
 		raw := json.RawMessage(strings.Replace(canonicalLogValue(), `"removed":false`, `"removed":false,"`+name+`":"bad"`, 1))
@@ -58,15 +56,9 @@ func TestLogsTimestampChecksOfficialShapeBeforeBinding(t *testing.T) {
 			t.Fatalf("unknown key altered official value: %s / %v / %v", result.Value(), admissionErr, err)
 		}
 		req.Params[0] = map[string]any{"blockHash": "0x" + strings.Repeat("ff", 32)}
-		_, err = processEngineRawForTest(t.Context(), spec.Engine, req, raw, nil)
-		if err == nil {
-			t.Fatal("foreign block accepted")
-		}
-		if name == "blockTimestamp" && strings.Contains(err.Error(), "does not match requested blockHash") {
-			t.Fatalf("binding ran before complete shape: %v", err)
-		}
-		if name == "BlockTimestamp" && !strings.Contains(err.Error(), "does not match requested blockHash") {
-			t.Fatalf("unknown key blocked binding: %v", err)
+		result, err = processEngineRawForTest(t.Context(), spec.Engine, req, raw, nil)
+		if !errors.Is(err, rpc.ErrMalformedResponse) || len(result.Value()) != 0 || result.Evidence() != nil {
+			t.Fatalf("foreign block with %s: %s / %v", name, result.Value(), err)
 		}
 	}
 }

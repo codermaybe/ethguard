@@ -20,12 +20,6 @@ import (
 	rpctest "github.com/codermaybe/ethguard/rpctest"
 )
 
-// The createAccessList route through a real Aggregator: the same request,
-// fixture bytes, and scripted fleet run the production plan and the
-// pre-migration plan, so the per-call cost comparison includes collection,
-// comparison-key normalization, adjudication, and the value commit — not
-// only the encoder function.
-
 // accessListBenchValue builds one createAccessList-shaped result over n
 // items: an empty list, a typical three-item list, and a 64-item list.
 func accessListBenchValue(n int) json.RawMessage {
@@ -38,25 +32,8 @@ func accessListBenchValue(n int) json.RawMessage {
 		strings.Join(items, ",")))
 }
 
-// baselineAccessListEncode is the pre-migration encoder, copied verbatim
-// from the c3188f8 implementation (internal/ethobject/accesslist/encode.go)
-// with only the identifiers renamed: the same typed scalar checks
-// (codec.ValidateWireFixedHex, codec.CanonicalQuantity) and the same
-// serialization (codec.MarshalNoEscape), so the route comparison pins
-// the encoder rather than a re-written approximation.
-// Encode checks one eth_createAccessList result and returns the canonical JSON
-// of the fields the comparison mask retains: accessList, error, and gasUsed.
-// Each access-list item keeps only address and storageKeys. A field the mask
-// drops does not enter the value.
-//
-// Admission is section 4.2 step 1 of return-value-design.md: a field is in the
-// protected domain because it is in the comparison key. A missing address or
-// storageKeys fails. error and gasUsed are omitted when absent and are not
-// filled with null. An empty accessList or storageKeys stays [].
-//
-// Addresses and storage keys are lowercase. gasUsed is canonical QUANTITY.
-// error stays the original JSON string. Array order is unchanged. JSON is
-// compact, HTML escaping is off, and field order is the encoder struct order.
+// baselineAccessListEncode is a benchmark-only struct encoder for the fixture
+// shapes below. It does not define the production response acceptance rules.
 func baselineAccessListEncode(value json.RawMessage) (json.RawMessage, error) {
 	trimmed := bytes.TrimSpace(value)
 	if len(trimmed) == 0 || trimmed[0] != '{' || bytes.Equal(trimmed, []byte("null")) {
@@ -131,8 +108,6 @@ func baselineAccessListEncodeItem(value json.RawMessage) (baselineAccessListEntr
 	return baselineAccessListEntry{Address: address, StorageKeys: keys}, nil
 }
 
-// canonical is the protected eth_createAccessList object. Field order is
-// fixed. error and gasUsed are omitted when the source did not provide them.
 type baselineAccessListObject struct {
 	AccessList []baselineAccessListEntry `json:"accessList"`
 	Error      *string                   `json:"error,omitempty"`
@@ -144,17 +119,15 @@ type baselineAccessListEntry struct {
 	StorageKeys []string `json:"storageKeys"`
 }
 
-// BenchmarkAccessListRoute measures one corroborated Aggregate per source
-// count and list size, once through the production plan and once through the
-// pre-migration value encoder. Server setup and one warm-up invocation stay
-// outside the timed loop.
+// BenchmarkAccessListRoute compares the production plan and a separate
+// struct encoder using the same request, fixture and fleet. Each iteration
+// includes collection, adjudication and result delivery.
 func BenchmarkAccessListRoute(b *testing.B) {
 	plan, err := methods.PlanFor(methods.MethodCreateAccessList)
 	if err != nil {
 		b.Fatal(err)
 	}
-	// Keep the baseline's separate encoding and normalization work. As in
-	// the old route, the encoded body determines the comparison key.
+	// The baseline also normalizes the input separately from encoding it.
 	baselinePlan := plan
 	baselinePlan.Engine = adjudicationfixture.Strict(func(raw json.RawMessage) (json.RawMessage, error) {
 		encoded, err := baselineAccessListEncode(raw)

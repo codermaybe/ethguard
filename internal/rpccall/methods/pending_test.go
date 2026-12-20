@@ -189,13 +189,8 @@ func repeat00(n int) string {
 	return out
 }
 
-// TestPendingLocalExtendedMethods pins decision 0035 beyond the first
-// slice: access-list creation, fee history, and block-by-number serve
-// pending as a node-local observation too. eth_estimateGas does as well,
-// but its mined path is Median, not a corroborating policy, so its pending
-// lock lives with TestEstimateGasObjectForms. Gas-price Median methods have
-// no pending form and stay unwrapped. Logs carries its range in filter
-// fields and stays a documented T03 item.
+// Access-list creation, fee history and raw block-by-number observe pending
+// locally. A log filter with a pending bound is instead rejected locally.
 func TestPendingLocalExtendedMethods(t *testing.T) {
 	cases := []struct {
 		name   string

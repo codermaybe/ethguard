@@ -1,8 +1,6 @@
 # 包内借用视图优化：2026-12-09 验收记录
 
-标准合同：[admission-standards.md](../../design/admission-standards.md)。范围、所有权及未实施项：[实施审计记录](../../design/in-package-memory-implementation-2026-12-09.md)。
-
-本页保留首轮 9e19f920 的测量与当时验证记录。最新状态：Step 2T 已完成，本次任务暂时结束；后续增量结果及已关闭的工具链环境缺口见 [Step 2T 报告](../in-package-memory-stage2t-2026-12-09/README.md)，完整阶段状态见 [收尾记录](../../design/in-package-memory-stage2t-2026-12-09.md)。
+本页保留首轮 `9e19f920` 的测量与当时验证记录。后续增量结果见 [Step 2T 报告](../in-package-memory-stage2t-2026-12-09/README.md)，现行[响应准入与交付](../../design/response-aggregation.md)另述。
 
 ## 实测结论
 
@@ -77,4 +75,4 @@ python3 scripts/admission-memory-measure.py \
 - go vet 全仓通过；golangci-lint 2.15.0 默认/anvil 两种路径均通过。另修复原有 block provider 测试两处 errcheck，以实际处理退出错误并明确关闭响应体。
 - 首轮 protocol 生成 freshness 未通过环境门：当时只有 Python 3.12.3，而生成器要求 3.11.x。后续 Step 2T 已在临时 CPython 3.11.9 环境完成此检查，未绕过 AST 版本限制；详见增量报告。
 
-首轮测量不包含 Step 2T 去 json.Valid；该切片随后已完成并单独测量。Step 4 trusted typed/geth 出口仍未实施，所需可信参数通道见实施审计记录。runtime 内存系数未调整。
+首轮测量不包含后续 Step 2T 去 `json.Valid` 的收益，也不包含 Step 4 typed/geth 出口；当时未调整 runtime 内存系数。

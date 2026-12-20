@@ -146,9 +146,8 @@ func call(t *testing.T, tr *Transport, ctx context.Context, result any, method s
 	return tr.Call(ctx, method, args...).Decode(result)
 }
 
-// TestNativeRequestEnvelope locks the native wire envelope: identical to the
-// audited Geth class A behavior (POST, fixed content headers, params omitted
-// when nil, [] for an empty non-nil slice, ordered array for args).
+// TestNativeRequestEnvelope checks POST, content headers and params:
+// omitted when nil, [] for an empty non-nil slice, ordered array for args.
 func TestNativeRequestEnvelope(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -268,9 +267,7 @@ func TestNativeResponseValidation(t *testing.T) {
 		{name: "neither-result-nor-error", body: `{"jsonrpc":"2.0","id":1}`, want: rpcwire.ErrMalformedResponse},
 		{
 			name: "degenerate-error-object",
-			// Geth treated this as a healthy code-0 protocol error; the
-			// native contract rejects it as malformed (intentional B-class
-			// difference, maintainer ruling 2).
+			// An empty object cannot establish a protocol error.
 			body: `{"jsonrpc":"2.0","id":1,"error":{}}`,
 			want: rpcwire.ErrMalformedResponse,
 		},
@@ -488,8 +485,7 @@ func TestNativeEmptyAndMalformedBodies(t *testing.T) {
 	})
 }
 
-// TestNativeContextPrecedence locks precedence layer 1: cancellation and
-// deadline dominate body outcomes.
+// TestNativeContextPrecedence checks cancellation and deadlines during reads.
 func TestNativeContextPrecedence(t *testing.T) {
 	t.Run("cancel-during-stalled-body", func(t *testing.T) {
 		srv := newNativeServerHandler(t, nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
@@ -662,10 +658,8 @@ func TestNativeClose(t *testing.T) {
 	}
 }
 
-// TestNativeHTTPStatusContextPrecedence locks precedence layer 1 on the
-// non-2xx path (Slice 2 review fix): when a 4xx/5xx body stalls after its
-// headers and the call context fires, the context error wins and the status
-// classification is discarded.
+// TestNativeHTTPStatusContextPrecedence checks that cancellation during
+// a stalled non-2xx body read surfaces as a context error.
 func TestNativeHTTPStatusContextPrecedence(t *testing.T) {
 	cases := []struct {
 		name   string

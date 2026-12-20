@@ -18,8 +18,7 @@ const (
 )
 
 // slicePlans are the five default-block state reads whose EIP-1898 object
-// form rides position 1 (position 2 for storage): the T02 first vertical
-// slice, assembled through their registered plans.
+// form rides position 1 (position 2 for storage).
 type slicePlan struct {
 	name string
 	plan adjudication.ReadPlan
@@ -86,7 +85,7 @@ func prepareSliceRequest(t *testing.T, tc slicePlan, params []any, hash string) 
 	return prepareReferenceForTest(tc.plan, req, ref, ok, planTestBasis())
 }
 
-// TestEIP1898BlockRefSlice covers the T02 first vertical slice: moving tags,
+// TestEIP1898BlockRefSlice covers moving tags,
 // explicit numbers/hashes, pending, EIP-1898 objects, requireCanonical, the
 // tag-serving establishment contract, and local rejection of malformed
 // requests — all through the registered plans.

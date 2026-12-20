@@ -474,7 +474,7 @@ func TestExitCode(t *testing.T) {
 
 func exampleReport(t *testing.T, input livecanary.RunInput) livecanary.Report {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "design", "live-canary", "report.example.json"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "maintenance", "live-canary", "report.example.json"))
 	if err != nil {
 		t.Fatalf("read report example: %v", err)
 	}
@@ -657,7 +657,7 @@ func TestRunLiveRequiresOut(t *testing.T) {
 
 func TestRunVerifyReportsArtifactState(t *testing.T) {
 	dir := t.TempDir()
-	manifestData, err := os.ReadFile(filepath.Join("..", "..", "docs", "design", "live-canary", "manifest.example.json"))
+	manifestData, err := os.ReadFile(filepath.Join("..", "..", "docs", "maintenance", "live-canary", "manifest.example.json"))
 	if err != nil {
 		t.Fatalf("read manifest example: %v", err)
 	}
@@ -673,7 +673,7 @@ func TestRunVerifyReportsArtifactState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal manifest: %v", err)
 	}
-	reportData, err := os.ReadFile(filepath.Join("..", "..", "docs", "design", "live-canary", "report.example.json"))
+	reportData, err := os.ReadFile(filepath.Join("..", "..", "docs", "maintenance", "live-canary", "report.example.json"))
 	if err != nil {
 		t.Fatalf("read report example: %v", err)
 	}
@@ -728,7 +728,7 @@ func TestRunVerifyRequiresDirAndRejectsTampering(t *testing.T) {
 
 func TestRunRerunWritesReportFromManifest(t *testing.T) {
 	dir := t.TempDir()
-	manifestData, err := os.ReadFile(filepath.Join("..", "..", "docs", "design", "live-canary", "manifest.example.json"))
+	manifestData, err := os.ReadFile(filepath.Join("..", "..", "docs", "maintenance", "live-canary", "manifest.example.json"))
 	if err != nil {
 		t.Fatalf("read manifest example: %v", err)
 	}
@@ -747,7 +747,7 @@ func TestRunRerunWritesReportFromManifest(t *testing.T) {
 	}
 	deps := testDependencies(commandProvenance())
 	deps.rerunPlan = func(_ context.Context, bytes []byte) (livecanary.Report, error) {
-		report, err := livecanary.ParseReport(mustReadFile(t, filepath.Join("..", "..", "docs", "design", "live-canary", "report.example.json")))
+		report, err := livecanary.ParseReport(mustReadFile(t, filepath.Join("..", "..", "docs", "maintenance", "live-canary", "report.example.json")))
 		if err != nil {
 			t.Fatalf("ParseReport: %v", err)
 		}
@@ -799,7 +799,7 @@ func TestRerunCommandsCheckProvenanceWithoutChangingEvidence(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var document map[string]json.RawMessage
-			if err := json.Unmarshal(mustReadFile(t, filepath.Join("..", "..", "docs", "design", "live-canary", "manifest.example.json")), &document); err != nil {
+			if err := json.Unmarshal(mustReadFile(t, filepath.Join("..", "..", "docs", "maintenance", "live-canary", "manifest.example.json")), &document); err != nil {
 				t.Fatal(err)
 			}
 			delete(document, "http_adapter")
@@ -874,8 +874,8 @@ func TestRunRerunRequiresFlags(t *testing.T) {
 
 func TestRunCompareWritesRepeatabilityReport(t *testing.T) {
 	dir := t.TempDir()
-	manifestData := mustReadFile(t, filepath.Join("..", "..", "docs", "design", "live-canary", "manifest.example.json"))
-	reportData := mustReadFile(t, filepath.Join("..", "..", "docs", "design", "live-canary", "report.example.json"))
+	manifestData := mustReadFile(t, filepath.Join("..", "..", "docs", "maintenance", "live-canary", "manifest.example.json"))
+	reportData := mustReadFile(t, filepath.Join("..", "..", "docs", "maintenance", "live-canary", "report.example.json"))
 	report, err := livecanary.ParseReport(reportData)
 	if err != nil {
 		t.Fatalf("ParseReport: %v", err)
@@ -918,8 +918,8 @@ func TestRunCompareWritesRepeatabilityReport(t *testing.T) {
 
 func TestRunCompareFailsOnCodeMismatch(t *testing.T) {
 	dir := t.TempDir()
-	manifestData := mustReadFile(t, filepath.Join("..", "..", "docs", "design", "live-canary", "manifest.example.json"))
-	reportData := mustReadFile(t, filepath.Join("..", "..", "docs", "design", "live-canary", "report.example.json"))
+	manifestData := mustReadFile(t, filepath.Join("..", "..", "docs", "maintenance", "live-canary", "manifest.example.json"))
+	reportData := mustReadFile(t, filepath.Join("..", "..", "docs", "maintenance", "live-canary", "report.example.json"))
 	report, err := livecanary.ParseReport(reportData)
 	if err != nil {
 		t.Fatalf("ParseReport: %v", err)

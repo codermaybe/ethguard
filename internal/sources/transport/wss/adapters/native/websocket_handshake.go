@@ -3,7 +3,7 @@ package native
 // The client side of the RFC 6455 opening handshake, implemented directly on
 // the Go standard library: net.Dialer for the TCP connection, crypto/tls for
 // wss, a hand-written HTTP Upgrade request, and net/http + bufio to parse the
-// response. The owned wire contract (docs/design/wss-wire-contract.md §2.1)
+// response. The transport contract (docs/design/transport-contract.md)
 // pins this layer to ws/wss, client masking, and a fail-closed response
 // validation: 101 with a matching Sec-WebSocket-Accept, no extension or
 // subprotocol negotiation, and no redirection.

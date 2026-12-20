@@ -1,4 +1,8 @@
-由 TestMethodRulesMatchIndex 生成，勿手动编辑。
+# 注册读取方法的运行计划
+
+由方法登记表生成，勿手动编辑。
+
+`@` 后是从零开始的参数位置；`none` 表示该栏没有显式声明，不排除隐含参考或同源核对。`resolver` 是常规裁决方式，`pending` 另列；`canonical` 指规范化的结果表示，不是主链保证。参见[方法与支持规则](../design/method-contracts.md)及[逐方法引用矩阵](moving-tag-matrix.md)。
 
 | 方法 | 锚定 | 区块引用形态 | pending 处理 | resolver | 比较键种类 | 键来源 | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |

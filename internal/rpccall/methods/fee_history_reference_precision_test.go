@@ -6,8 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
-	"reflect"
-	"strings"
+	"slices"
 	"testing"
 
 	"github.com/codermaybe/ethguard/rpc"
@@ -83,14 +82,13 @@ func TestFeeHistoryReferenceUsesExactDecimalTolerance(t *testing.T) {
 	}
 }
 
-func TestFeeHistoryExactRatiosPreserveRequestValidationOrder(t *testing.T) {
+func TestFeeHistoryExactRatiosRejectInvalidRequestsAndOutOfRangeValues(t *testing.T) {
 	for _, tc := range []struct {
 		name, count, ratio string
 		want               error
-		message            string
 	}{
-		{"invalid request before out of range decimal", "bad", "1.00000000000000000001", rpc.ErrInvalidRequest, "blockCount must be positive"},
-		{"count before high precision binding", "0x2", "0.50000000000100000000001", rpc.ErrMalformedResponse, "gasUsedRatio length 1 does not match requested block count 2"},
+		{"invalid request with out of range decimal", "bad", "1.00000000000000000001", rpc.ErrInvalidRequest},
+		{"incomplete high precision history", "0x2", "0.50000000000100000000001", rpc.ErrMalformedResponse},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := rpc.Request{Method: MethodFeeHistory, Params: []any{tc.count, "0x1", []float64{}}}
@@ -99,40 +97,44 @@ func TestFeeHistoryExactRatiosPreserveRequestValidationOrder(t *testing.T) {
 				t.Fatal("request failure issued a dependency")
 				return nil, nil
 			}
-			_, err := processCanonicalRawForTest(t.Context(), processFeeHistory, req, raw, call)
-			if !errors.Is(err, tc.want) || !strings.Contains(err.Error(), tc.message) {
-				t.Fatalf("wrong request failure stage: %v", err)
+			result, err := processCanonicalRawForTest(t.Context(), processFeeHistory, req, raw, call)
+			if !errors.Is(err, tc.want) || result.Value() != nil || result.Evidence() != nil {
+				t.Fatalf("invalid history: %v, want %v and no result", err, tc.want)
 			}
 		})
 	}
 }
 
-func TestFeeHistoryExactReferencePreservesFailureOrder(t *testing.T) {
+func TestFeeHistoryExactReferenceRejectsInvalidPathEvidence(t *testing.T) {
 	raw1, hash1 := bindingHeader(t, 1, "0x0")
 	raw2, hash2 := bindingHeader(t, 2, hash1)
 	headers := map[string]json.RawMessage{hash1: raw1, hash2: raw2}
 	ref := &rpc.ReferenceEvidence{Height: 2, Hash: hash2}
 	req := rpc.Request{Method: MethodFeeHistory, Params: []any{"0x2", "0x2", []float64{}}}
 	for _, tc := range []struct {
-		name, oldest, fees, ratios, failure string
-		wantCalls                           []string
+		name, oldest, fees, ratios string
+		wantCalls                  []string
 	}{
-		{"range before walk", "0x2", `["0xa","0xc","0xb"]`, `[0.6,0.6]`, "does not end at frozen reference", nil},
-		{"base fee before same-header ratio", "0x1", `["0xc","0xc","0xb"]`, `[0.6,0.6]`, "base fee disagrees with path at 2", []string{hash2}},
-		{"newer ratio before older fee", "0x1", `["0xc","0xa","0xb"]`, `[0.6,0.50000000000100000000001]`, "gas ratio disagrees with path at 2", []string{hash2}},
-		{"older fee after exact threshold", "0x1", `["0xc","0xa","0xb"]`, `[0.6,0.500000000001]`, "base fee disagrees with path at 1", []string{hash2, hash1}},
+		{"range mismatch", "0x2", `["0xa","0xa","0xb"]`, `[0.5,0.5]`, nil},
+		{"base fee mismatch", "0x1", `["0xa","0xc","0xb"]`, `[0.5,0.5]`, []string{hash2}},
+		{"gas ratio mismatch", "0x1", `["0xa","0xa","0xb"]`, `[0.5,0.50000000000100000000001]`, []string{hash2}},
+		{"older fee mismatch at exact ratio threshold", "0x1", `["0xc","0xa","0xb"]`, `[0.5,0.500000000001]`, []string{hash2, hash1}},
+		{"multiple mismatches at reference", "0x1", `["0xc","0xc","0xb"]`, `[0.6,0.6]`, []string{hash2}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls []string
-			call := func(_ context.Context, _ string, params []any) (json.RawMessage, error) {
+			call := func(_ context.Context, method string, params []any) (json.RawMessage, error) {
+				if method != MethodGetBlockByHash {
+					t.Fatalf("unexpected dependency: %s", method)
+				}
 				hash := params[0].(string)
 				calls = append(calls, hash)
 				return headers[hash], nil
 			}
 			raw := json.RawMessage(fmt.Sprintf(`{"oldestBlock":%q,"baseFeePerGas":%s,"gasUsedRatio":%s}`, tc.oldest, tc.fees, tc.ratios))
 			err := bindRawForTest(bindFeeHistory, t.Context(), req, ref, raw, call)
-			if !errors.Is(err, rpc.ErrAnchorMismatch) || !strings.Contains(err.Error(), tc.failure) || !reflect.DeepEqual(calls, tc.wantCalls) {
-				t.Fatalf("order changed: err=%v calls=%v", err, calls)
+			if !errors.Is(err, rpc.ErrAnchorMismatch) || !slices.Equal(calls, tc.wantCalls) {
+				t.Fatalf("invalid path evidence: err=%v calls=%v", err, calls)
 			}
 		})
 	}

@@ -1,74 +1,65 @@
 # EthGuard 包内优化顺序与验收计划
 
-**状态（2026-12-20）：主控已接受 P00 当前树本地行为与 release gate，允许开始 P01 的单包基线和审查；尚未实施任何 P01 包内改动。** 本文不是 S16 或正式发布许可。跨包执行流、公共签名、方法规则、资源参数和生命周期仍是非目标；下列命令是每个后续步骤的执行入口。
+**P00 已接受；下一步仅为 P01 FeeHistory 单方法基线与审查，尚未实施。** 本文安排工作，不定义程序行为，也不授权 S16 或正式发布。P01–P11 是评估顺序，不是程序的运行顺序。每项只审一个包的一个问题；没有可见收益就保留。
 
-**优先顺序：** 先在单一方法内让正常路径和失败出口读得清楚，再去掉已测得的重复计算或临时分配。先做有确定对照的小范围试点，再看多行对象和完整区块，最后才看共享路径与可选交付。一个编号只审一个包、一个问题；审到不值得改就保留，不以每包都产生提交为目标。实现顺序不改变调用时的执行顺序。
+## P00　已验范围
 
-## P00　确认可以开工
+[跨包验收记录](../benchmarks/cross-package-2026-12-18/verification.json)的 `S15 final combination` 对应 `84584dd7a1`（2026-12-20，Linux amd64）。`6fb758e3ef` 的 race fuzz 等结果只属于早期版本。S00–S11 的历史缺口、未运行环境及 API 差异不能用本地结项代替。当前安排见[项目状态](../project-roadmap.md)，发布另走[发布门禁](../maintenance/release-contract.md)。每项在实际待改版本重建基线，不用上一次通过记录代替新验证。
 
-以[正式跨包验收记录](../benchmarks/cross-package-2026-12-18/verification.json)与[项目路线图](../design/project-roadmap.md)为权威，确认本项范围、后续组合验收要求及结项基线。Release gate 已验证的源码基线为 `6fb758e3ef`；这只标识已验源码基线，不代表 P01–P11 已实施或后续组合验收已通过。后续组合验收、范围与实际结果均以正式记录为准，不预言新结果。以下列出的本地材料（例如 `cross-package-readiness-audit.md`、`cross-package-optimization-plan.md`、`cross-package-stage-verification-2026-12-18.json`）仅是可选历史线索，不是本计划的必要依赖或权威证据。
+## 怎样判断改动是否越界
 
-- **正式证据与历史缺口。** 正式验收记录的 `historical_evidence.status` 描述 S00–S11 的历史接受结论及其证据限制。历史阶段材料（例如 `cross-package-stage-verification-2026-12-18.json`）不能补齐正式记录未提供的证据，也不能代替最终组合验收。
-- **逐项核对同版结果。** 依据正式验收记录、路线图以及本草案对应阶段的验收要求，核对以下三项。缺项回到对应 package owner；不把未运行环境写成通过。
+从[执行流程](../design/README.md)和[方法语义](../design/method-contracts.md)推导必要事实，再对照[结果与证据](../design/response-aggregation.md)、[资源治理](../design/client-memory-budget.md)和[订阅](../design/subscription-contract.md)检查实际消费者。
 
-1. **同版证据。** 标明补修基线、待验提交、未提交差异与生成输入、Go/CPython 版本、平台、命令和实际退出结果。确认 CI 与发布检查使用同一质量入口 `scripts/quality_check.sh`；对照最终脚本核实格式、模块、生成资产、协议提取测试、vet、Anvil 编译检查，以及 S15 要求的全仓普通测试和补修实际差异的空白检查。复用同版结果，不重复跑门禁。编译 Anvil 不算启动链，脚本存在不算执行，发布专属项在 `scripts/release_check.sh` 和[发布合同](../design/release-contract.md)单列。
-2. **补修后行为。** 检查架构、方法互锁和受影响包及其调用者的定向 race 结果。重点对照 `read`、`adjudication`、`pool`、`runtime`、`subscription`、`ethadapter`：普通单源失败不替代整轮结论；已接收的内部故障不被多数掩盖、不扣来源健康；调用者取消与源超时分离；接收截止后清理不能改变结果或再投递。按 `verification.json` 记录的实际用例复核，包含下面的回归组。受影响的输入变过就重验。
-3. **明确结项。** 在正式记录中区分通过、失败、跳过、环境限制及其影响。初始 S15 和后续补修是不同输入，不能拼成一次通过。按 C1–C8 检查当前实现与实际调用者；确认没有未决执行流缺陷，并由主控指定结项基线。真实 provider、长 soak、跨平台实机、生产容量和正式发布各自验收，未做不记通过，也不据此改动相关机制。
-
-`compromise/00-index.md` 是旧版本调查线索，不是待删清单；`post-admission-pipeline-handoff.md` 是可选历史线索，不是实施授权。遇到描述冲突，从[拓扑与 JSON 边界](../design/codebase-topology.md)、[方法合同](../design/method-contracts.md)、[聚合合同](../design/response-aggregation.md)、[返回值](../design/return-value-design.md)、[内存治理](../design/client-memory-budget.md)和[订阅合同](../design/subscription-contract.md)追到当前生产代码、调用者和可观察结果。
-
-## 执行流是验收条件
-
-- 输入只做一次受控序列化。默认参数、工作量检查、方法准备、pending、参考建立与重写、最终 `Wire` 按现有顺序执行。`Decision.Prepared` 和实际发网一致；失败前不预取下一阶段，准备失败不发业务请求。
-- 固定成员、顺序、分母、规则和参考用途。完整 JSON 安全先于方法解释；按方法做形态、协议、请求绑定与同源依赖，再提取未知原值。新生成的字节有独立限额和安全边界。每个可处理来源只 `Process` 一次，`Evaluate` 可多次，进入终局才 `Judge` 一次。不要提前终止、延后报错或用事后挑错模拟原顺序。
-- 对照 `Exchange / Answer / Interpretation / Relation`、`Decision`、`CallResult.Err`、`errors.Is/As`、`ctx.Err()` 与 `context.Cause`，包括首个错误、停止范围、健康、事件、已形成的证据。扩展仅取最终合格支持者；可选留证耗尽不能影响业务。公开值、快照、回执观察、审计保持修改隔离。
-- 不动网络次数与重试、解码许可让出及重取、车道、限额、订阅 FIFO、截止和关闭等待。不把临时对象挂到长寿命切片，不新增缓存、池、并行阶段、可信布尔值或第二条执行链。需要改其他包生产代码、签名、方法规则或所有权时，当前编号停下，回到最早的责任阶段。
+- **保持前提。** 一次取得受控输入快照，准备结果与实际发网一致。所需参考或绑定没有成立时，不发依赖它的请求。固定成员、分母、支持规则与来源身份。整份输入满足安全要求才可据此接受、计票或发起依赖操作。新产生的字节也有自己的安全边界。
+- **保持结论与副作用。** 分开看逐源通信、回答、解释、支持关系、整轮裁决和最终交付。拒绝非法输入，不用局部失败取代其他来源的结论，也不用多数掩盖已接收的内部故障。保持公开错误分类、原因归属、健康结算、已成立的证据、截止与取消、资源释放和可变数据的所有权。
+- **放开内部实现。** 可以移动独立检查、合并扫描、改变表示和局部退出点。多个独立问题同时存在时，不要求同一条先报，也不为了复刻旧顺序额外遍历。单项反例检验各条规则，组合反例检验拒绝、影响范围与不该发生的副作用。旧测试名称仅用于定位；只断言旧首错、文案或循环顺序的部分可替换，真实依赖、结果和错误分类仍要验证。
+- **区分范围。** 影响其他包的生产接口、方法接受域、网络与重试政策、资源限额或生命周期时单独决策。S06 请求模型归属和 S12 两种 Strict 排名暂不调整，发现实际问题或可测收益再评估。
 
 ## 为什么先做这些方法
 
-- [Step 2T 单源对照](../benchmarks/in-package-memory-stage2t-2026-12-09/RESULTS.md)中，FeeHistory、密集回执及密集日志 `public1` CPU 分别下降 6.4%、5.0%、4.8%，累计分配几乎不变。这是过去消除扫描的结果，不是今天的剩余收益。先选有同方法微基准、错误顺序反例和调用者对照的对象；不恢复[已归档的 FeeHistory 私有免检出口](../design/in-package-memory-step4-archived-2026-12-09.md)。
+- [Step 2T 单源对照](../benchmarks/in-package-memory-stage2t-2026-12-09/RESULTS.md)中，FeeHistory、密集回执及密集日志 `public1` CPU 分别下降 6.4%、5.0%、4.8%，累计分配几乎不变。这是过去消除扫描的结果，不是今天的剩余收益。先选有同方法微基准、混合错误反例和调用者对照的对象，不把历史原型的免检路径当作已有保证。
 - [大区块交付对照](../benchmarks/post-convergence-delivery-2026-12-14/README.md)的 5 MiB、64 笔交易、双源三并发样本中，native 约 98.28 MiB/次累计分配，geth 约 106.11 MiB/次；组合场景调换顺序后耗时方向反转。优先看原生对象而非先改 adapter；不把差额定位到某个函数。本地 `package-optimization-delivery-2026-12-15.json` 仅为可选历史线索，不是前后对照或正式验收证据。
 - S12 保留两种 Strict 排名，S13 已做支持门槛不可达时的跳过，S14 保留原生与桥接独立预算。它们不是本轮的待办。当前资源模型是静态车道、解码门控和订阅局部预算，不用旧全局账本系数估算收益。
 
-## 唯一实施顺序
+## 候选顺序与验证入口
 
 每步进入前先在上一步通过的版本上确认调用链，记下“输入 → 当前方法内重复工作 → 直接消费者 → 最后使用点”，跑该步的对照和反例。先选一种目标：**可读性**要求能指出消失的重复判断、嵌套或中间表示，不把代码搬进只转发的 helper；**性能**要求同方法热点及调用者基线支持假设。以下是候选，不预设必改。路径省略 `internal/` 时，`methods`、`read`、`adjudication`、`sourcecapture` 均在 `internal/rpccall/`；`facade`、`integration`、`memorybench` 在 `internal/verification/`。表中 `Test…` 前缀按本节末的方式选取。
 
 ### P01–P04　先把同一 RPC 的对象处理读顺
 
-**P01 · `internal/ethobject/feehistory` — `eth_feeHistory`。** 从 `feehistory.go:feeHistoryFields` 开始。六个已知键的循环匹配、类型判断、reward 行形态和字段收集嵌在一起。先评估用同一方法内的精确分支和失败即返回写清楚，仍忽略未知键。`encode.go:PrepareResponseDocumentChecked` 的请求数量、reward 宽度与 `validateDimensions` 的对象维度是不同责任；重复出现的长度计算只计量，不为省遍历挪动校验、增加状态或把 `Normalize` 并入生产处理。
+**P01 · `internal/ethobject/feehistory` — `eth_feeHistory`。** 从 `feehistory.go:feeHistoryFields` 开始。六个已知键的循环匹配、类型判断、reward 行形态和字段收集嵌在一起。先评估用同一方法内的精确分支和失败即返回写清楚，仍忽略未知键。`encode.go:PrepareResponseDocumentChecked` 的请求数量、reward 宽度与 `validateDimensions` 的对象维度是不同责任；可合并重复工作或提前排除不可能合法的输入，但不能用 `Normalize` 的独立比较键代替请求绑定。
 
 - 调用者：`methods/fee_history.go:processFeeHistory`、独立 `Encode`、`Normalize`、`ValidateForRequest`。对照 `methods.BenchmarkFeeHistoryCanonicalProcessing` 的 `blocks-1/64`、对象包 `BenchmarkFeeHistoryEncode` 与 `memorybench` 的 `FeeHistory`。看 ns/op、B/op、allocs/op，另核对精确小数和规范字节。
-- 必验：对象 `TestPreparedFeeHistory`、`TestBorrowedFeeHistory`；`methods.TestFeeHistoryAdmission`、`TestFeeHistoryExact`、`TestFeeHistoryUnknownAlias`；`facade.TestTypedFeeHistoryTransportFixture`。覆盖缺失、null、同名大小写别名、非法行与错误块数并存；不能把先发生的形态错误改成请求错误。
+- 必验：对象 `TestPreparedFeeHistory`、`TestBorrowedFeeHistory`；`methods.TestFeeHistoryAdmission`、`TestFeeHistoryExact`、`TestFeeHistoryUnknownAlias`；`facade.TestTypedFeeHistoryTransportFixture`。覆盖缺失、null、同名大小写别名。非法行和错误块数分别验证，再组合验证不生成候选；允许先发现任一真实问题，不改变来源归属。是否接受合法的部分窗口另议。
 
-**P02 · `internal/ethobject/receipt` — `eth_getBlockReceipts` 的逐行绑定。** 先看 `binding.go:PrepareBlockDocumentChecked`。同一请求的 `hash.Hex()` 或 `height.Text(16)` 在每行匹配时重复生成。测量是否可在方法内只形成一次所需文本，不在空数组、错误或未绑定分支增加无用工作。绝不把整批语义预检移到首行绑定之前。
+**P02 · `internal/ethobject/receipt` — `eth_getBlockReceipts` 的逐行绑定。** 先看 `binding.go:PrepareBlockDocumentChecked`。同一请求的 `hash.Hex()` 或 `height.Text(16)` 在每行匹配时重复生成。测量是否可在方法内只形成一次所需文本，不在空数组、错误或未绑定分支增加无用工作。比较逐行与整批检查的拒绝成本，任何一行失败都不能交付部分回执。
 
 - 调用者：`methods/get_block_receipts.go`、`client/block_reads.go`、通用 `Call`。以 `read.BenchmarkBlockReceiptsCanonicalMicro` 和 `BenchmarkBlockReceiptsCanonicalAggregate` 的 `Receipts1/16` 对比分配随行数变化；另测 `memorybench` 的 `BlockReceipts`。分别确认 hash、高度命中路径；基准未触达的分支不得宣称收益。
-- 必验：对象 `TestBlockReceiptAdmissionOrder`、`TestPrepareBlockRetainsBytesOrderAndOwnership`；`read.TestBlockReceiptsCanonicalRoute`；`facade.TestTypedBlockReceipts`。全数组安全检查仍先于行错误，保留 null、非 nil 空数组、EIP-1898、超宽高度、首行绑定失败与后行错误的先后，不截为 `uint64`。
+- 必验：对象 `TestBlockReceiptAdmissionOrder`、`TestPrepareBlockRetainsBytesOrderAndOwnership`；`read.TestBlockReceiptsCanonicalRoute`；`facade.TestTypedBlockReceipts`。核对整数组安全、null 与非 nil 空数组、EIP-1898、超宽高度不能截为 `uint64`；首行绑定失败与后行错误并存时拒绝整批。
 
-**P03 · `internal/ethobject/receipt` — 单条与批量共用的 `view.go:validateView`。** 分开看日志完整性、status/root、逐行交易和区块哈希、`bloomFromLogs`、数值宽度。逐阶段读取 `ReadLog` 有不同失败顺序；只评估同一阶段内重复的字段解码、条件和错误构造。禁止为合成一个循环而提前计算 Bloom、缓存整批字段或读出 `log.data`。P02 的数据不得再次记为收益。
+**P03 · `internal/ethobject/receipt` — 单条与批量共用的 `view.go:validateView`。** 分开看日志完整性、status/root、逐行交易和区块哈希、`bloomFromLogs`、数值宽度。评估多次 `ReadLog` 能否共享解码或合并检查；对照失败输入的无用 Bloom 计算、`log.data` 读取及整批字段驻留成本。P02 的数据不得再次记为收益。
 
-- 调用者：`PrepareTransactionDocumentChecked`、`PrepareBlockDocumentChecked`、`receipt.go` 的 raw 与批量入口，间接影响单次查询、同步写回执轮询与内容订阅。看 `read.BenchmarkReceiptCanonicalMicro`、P02 批量基准和 `facade.BenchmarkTransactionReceiptProductionPath`（三源、1/64 条日志）；`BenchmarkCanonicalBloom` 只诊断局部。看每条日志增量、首错位置及处理次数。
-- 必验：对象 `TestReceiptJSONGateAndDirectPreparationKeepErrorOrder`、`TestPrepareTransaction`、`TestCanonicalBloomMatchesGethTree`、`TestEncodeTreatsZeroLogHashAsOmission`；`read.TestReceiptCanonicalRoute` 和 P02；`client/values.TestAdmittedReceipt`、`integration.TestSyncWritePollsNotFoundThenConflictThenReceipt`、`subscription.TestLogsContentRequiresCompleteCommittedReceipts`。增加边界反例仅在缺失时：早行哈希冲突、晚行缺字段、错误状态并存，观察原先哪个先失败。
+- 调用者：`PrepareTransactionDocumentChecked`、`PrepareBlockDocumentChecked`、`receipt.go` 的 raw 与批量入口，间接影响单次查询、同步写回执轮询与内容订阅。看 `read.BenchmarkReceiptCanonicalMicro`、P02 批量基准和 `facade.BenchmarkTransactionReceiptProductionPath`（三源、1/64 条日志）；`BenchmarkCanonicalBloom` 只诊断局部。看每条日志增量、拒绝成本及处理次数。
+- 必验：对象 `TestReceiptJSONGateAndDirectPreparationKeepErrorOrder`、`TestPrepareTransaction`、`TestCanonicalBloomMatchesGethTree`、`TestEncodeTreatsZeroLogHashAsOmission`；`read.TestReceiptCanonicalRoute` 和 P02；`client/values.TestAdmittedReceipt`、`integration.TestSyncWritePollsNotFoundThenConflictThenReceipt`、`subscription.TestLogsContentRequiresCompleteCommittedReceipts`。增加边界反例仅在缺失时：早行哈希冲突、晚行缺字段、错误状态分别及组合出现时，检查拒绝归属和后续取数。
 
-**P04 · `internal/ethobject/log` — `eth_getLogs` 的单行请求匹配。** 看 `binding.go:logBinding.checkFields` 的 hash 与范围两个分支。只在已有分支内简化重复判定或临时转换；核对 `ValidateResponseChecked` 的无约束出口及 `checkValue` 的独立入口，不强行合并。保留 `log.go:validateLogsChecked` 的整批形态、完整性先于过滤器绑定。
+**P04 · `internal/ethobject/log` — `eth_getLogs` 的单行请求匹配。** 看 `binding.go:logBinding.checkFields` 的 hash 与范围两个分支。简化重复判定或临时转换；核对 `ValidateResponseChecked` 的无约束出口及 `checkValue` 的独立入口。整批形态、完整性和过滤器绑定都要成立，不能用过滤掩盖非法行。
 
 - 调用者：`prepare.go:PrepareResponseDocumentChecked` → `methods/get_logs.go`；`methods/reference_binding.go` 还直接检查同源子结果。`methods.BenchmarkLogsCanonicalProcessing` 只测范围查询 1/64 行，不代表 hash 分支；加 `memorybench` 的 `FilterLogs` 和实际 hash 对照。核对每行成本、组合字节、原始 token、依赖申领数与真实请求数。
-- 必验：对象 `TestBorrowedLogBinding`、`TestLogArraySafety`、`TestCaseAliases`；`methods.TestLogsAdmissionPreservesArrayAndBindingErrorOrder`、`TestFrozenLogsRange`；`read.TestFrozenLogsRange`；`facade.TestTypedFilterLogs`。hash 分支不得额外收紧高度宽度；保留合法转义、非法 timestamp、空与 null、组合限制和原顺序。查询不替代订阅内容证明。
+- 必验：对象 `TestBorrowedLogBinding`、`TestLogArraySafety`、`TestCaseAliases`；`methods.TestLogsAdmissionPreservesArrayAndBindingErrorOrder`、`TestFrozenLogsRange`；`read.TestFrozenLogsRange`；`facade.TestTypedFilterLogs`。hash 分支不得额外收紧高度宽度；保留合法转义、非法 timestamp、空与 null、组合限制和日志交付顺序。查询不替代订阅内容证明。
 
 ### P05–P07　再看大对象、借用与持有
 
-**P05 · `internal/ethobject/transaction` — `inclusion.go:AdmitBlockConsensusBytes`。** 先量完整块逐交易的时间戳、索引文本构造；在同一方法内比较直接的有基数整数格式化与现有格式化，保持十六进制时间戳、十进制索引和错误顺序。不改变 `candidate.go:validateValue`、签名载荷、链 ID、分支选择、`head.Hash()` 的验证责任或 `Candidate.Canonical()` 防御副本。
+**P05 · `internal/ethobject/transaction` — `inclusion.go:AdmitBlockConsensusBytes`。** 先量完整块逐交易的时间戳、索引文本构造；在同一方法内比较直接的有基数整数格式化与现有格式化，保持十六进制时间戳、十进制索引和可定位的拒绝原因。不改变 `candidate.go:validateValue`、签名载荷、链 ID、分支选择、`head.Hash()` 的验证责任或 `Candidate.Canonical()` 防御副本。
 
 - 直接调用者 `block/block.go:admitBlockCheckedCore`。以 `block.BenchmarkBlockObject` 的 `transactions-1` 和 `transactions-100` 下 `AdmitBlock`、`BenchmarkBlockCanonicalHandoff`（200 笔，已在计时外过 JSON 门）核对按笔增长的分配和 CPU；完整路径看 `memorybench` 的 `BlockByHash`。`methods.BenchmarkTransactionByHashProcess` 是另一条查询路径，不能为本项作证。
 - 必验：交易 `TestAdmitBlockConsensusBytes`、`TestQueryFromBlockPreservesEveryDeclaredField`；区块 `TestFullBlockCanonicalPipelineMatchesRetainedOracleForEveryTransactionBranch`、`TestFullBlockBindingPrecedesTransactionProtocolFailure`；`integration.TestFullBlockAndReceiptsAgainstIndependentEELSCommitments`。同时验证交易序号跨十进制边界、含前导零的数据、错误块上下文与相同共识字节。
 
-**P06 · `internal/ethobject/block` — `block.go:admitBlockCheckedCore`。** 按头、完整形态、请求绑定、交易、提款、叔块顺序检查局部生命周期。先量 `ArrayLen` 与 `Elements` 的遍历和 `consensus` 的容量，再决定是否存在更直观且不增峰值的局部写法。精确预分配、只保留签名编码可能优于一次遍历扩容；没有证据就保留。不改变完整形态先于交易协议计算，也不把 `FullBlock.Transactions()` 提前到只消费证据的路径。
+**P06 · `internal/ethobject/block` — `block.go:admitBlockCheckedCore`。** 梳理头、对象形态、请求绑定、交易、提款与叔块之间的数据依赖和持有时间。先量 `ArrayLen` 与 `Elements` 的遍历和 `consensus` 的容量，再决定是否存在更直观且不增峰值的局部写法。精确预分配、只保留签名编码可能优于一次遍历扩容；没有证据就保留。比较形态检查与交易计算的组合成本，只消费证据的路径不应无故展开整批交易。
 
 - 调用者：`methods/block.go:processBlockResponse` 的 `fullTx=true` 和 `subscription/block_content.go`；`fullTx=false` 是单独对照。重取 P05 基线，加 `BenchmarkHashOnlyBlockEncode`、`memorybench` 的 `BlockByNumber` 与下文交付场景。记录每笔分配、同时存活的 backing、叔块取数、证据长度、失败后请求与 Close 计数。
-- 必验：区块 `TestFullBlock`、`TestUncle`、`TestBlockBenchmarkFixturePassesFullAdmission`；`methods.TestFullBlockOwnedRouteKeepsSourceAndEvidenceIsolation`、`TestBlockAdmission`；`facade.TestTypedBlockByHash`、`TestTypedBlockByNumber`；`subscription.TestReceiptsStreamProvesCompleteBirthAndSkippedBlocks`、`TestLogsBlockPayloadTemplatePreservesCommitmentsAndOwnership`。晚行形态错误仍先于早行协议错误；取消、叔块超限不再发下一次请求。
+- 必验：区块 `TestFullBlock`、`TestUncle`、`TestBlockBenchmarkFixturePassesFullAdmission`；`methods.TestFullBlockOwnedRouteKeepsSourceAndEvidenceIsolation`、`TestBlockAdmission`；`facade.TestTypedBlockByHash`、`TestTypedBlockByNumber`；`subscription.TestReceiptsStreamProvesCompleteBirthAndSkippedBlocks`、`TestLogsBlockPayloadTemplatePreservesCommitmentsAndOwnership`。晚行形态错误和早行协议错误并存时不能接受整块或触发不满足前提的取数；取消、叔块超限不再发下一次请求。
 
-**P07 · `internal/rpcschema/response` — 只看手写 `extensions.go:collectExtensions`。** 将排序、计组、写出三段对照，检查相邻相等关系中的重复取值和字节比较是否真为热点。保持精确容量、完整字节确认、来源稳定排序和切片容量隔离；不改 `extractExtensions` 先计量再复制，不增加索引，不把原文借到返回后。
+**P07 · `internal/rpcschema/response` — 只看手写 `extensions.go:collectExtensions`。** 将排序、计组、写出三段对照，检查相邻相等关系中的重复取值和字节比较是否真为热点。保持完整字节确认、来源稳定排序、预算和可变切片隔离。比较不同遍历、容量与复制方式的峰值，不把原文借到返回后。
 
 - `read/member_slot.go` 在绑定后提取，`read/invocation.go:projectPhase` 只把最终支持来源交给 `CollectExtensions`。`block.BenchmarkMemoryBudgetCompleteExtensions`、`BenchmarkMemoryBudgetCollectExtensions` 看 B/op、`retained-value-bytes/op`（有报告的行）、ns/op；另核对零扩展、同路径同值/异值、长相同前缀、多来源和不合格来源。提取加合并的总数不能冒充纯合并成本。
 - 必验：`response.TestExtension`，尤其 `TestExtensionsDistinctBytesSurviveHashCollisions`、`TestExtensionsPreserveWholeOriginalTokens`；`read.TestMemberSlotsExcludeFinal`、`TestResolverExtensionsCannotBypassFinalSourceQualification`、`TestMajorityFreezeIgnoresLateMaterialAndJoinsCleanup`。只要影响未知字段内部空白、路径转义、版本来源或支持资格就撤回。
@@ -78,9 +69,9 @@
 | 顺序、位置和限界 | 直接调用者、测量 | 必验反例和测试入口 |
 | --- | --- | --- |
 | **P08 `adjudication/frozen_request.go:FrozenRequest.setParam`**。只检查追加默认槽时先 Clone 再 append 的容量与复制；替换、追加和多槽试写不能共享可改存储。 | `read/phases.go` 的默认值、`PrepareMethod`、`PrepareWithReference`。`read.BenchmarkPlannedReadPreparation` 观察 marshaler、逐源处理次数和分配；必须另用确实省略默认参数的请求对照显式传值，不命中追加分支则不实施。 | `adjudication.TestFrozenRequest`、`TestBoundedFreeze`、`TestReferenceDefault`、`TestResolveObservationsFreezesRequestOnce`；`read.TestPreparedRequestFreezesCustomMarshalers`、`TestFreezeFailurePrecedesReferenceAndFanOut`、`TestSimulatePreparationFreezesUserInputBeforeReference`。失败多槽改写原子回退，nil/[]、大数、字节预算和回调次数不变。 |
-| **P09 `read/round_seam.go:recordSlots`**。只量 `Attempts` 追加成本。静默、零尝试与少数尝试不应为全体成员预分配；不改 `attemptSucceeded`、事件顺序、来源判定或采集截止。 | `read/invocation.go` 直接调用；`runtime/strict_head.go` 经 `RecordRound` 调用。`read.BenchmarkDecisionEventAssembly` 与 `BenchmarkDecisionEventAssemblySilent` 是脚本化事件，不是整轮；再看 `runtime.BenchmarkStrictHeadReferenceEstablishment` 和失败对照。核对每轮事件数、尝试顺序、状态及分配。 | `read.TestNopRecorderSkipsEventAssembly`、`TestDecisionEvent`、`TestCanonicalInternalFaultStaysInDecisionAndEvent`、`TestProcessingHTTPRecorderOutsideDAndValidatedHealthSurvivesCancel`；`facade.TestRecorderWiringKeepsDeliveryIdentical` 和参考 race 组。 |
-| **P10 `sourcecapture/capture.go:Capture.Record`**。只看元数据计量、记录上限和预算耗尽后的无用临时工作；保留锁范围、UTF-8 边界、Raw/Fields 分开计费、拒绝与截断计数。 | `read/evidence.go:recordEvidence`，`client/execution.go` 取 `Snapshot`。`BenchmarkRetentionRecordObjectResponse`、`BenchmarkRetentionRecordAndSnapshot` 分开测；`facade.BenchmarkBalanceAtDeliveryConfigurations` 的 native/adapter × capture/evidence 开关对照，记录 `upstream-requests/op`、Bytes、Dropped、Truncated 和留存量。 | `sourcecapture.TestCapture`、`read.TestMaterialFollowsTheInstalledCapture`、`client.TestResultCapture`、`integration.TestResultCaptureMaterialIsInvocationScopedAndDefensive`、`TestResultCaptureEarlyStopIsInvocationScopedAndDefensive`。原文、快照改写互不影响，预算极小也不改变裁决。 |
-| **P11 `ethadapter/convert_objects.go:ToGethBlock`**。最后区分逐笔转换与 `conversion.go:ConversionReport.merge` 的成本。只选一个方法；若合并非热点，不引入按字段缓存、全局表或绕开签名/根验证的捷径。 | `blockResult`、公开 `ToGethBlock` 和 adapter 完整块查询。`ethadapter.BenchmarkToGethTransaction`、`BenchmarkToGethBlock`，`memorybench.BenchmarkMemoryAdapter` 的 `BlockByHash` 与交付场景。分别报转换增量、首个 `ConversionError`、遗漏项顺序/去重、最终对象和审计值。 | `ethadapter.TestDirectTransaction`、`TestDirectBlockTransactionUnionAndMandatoryContext`、`TestIndependentBlockConversionVerifiesAllContentCommitments`、`TestIndependentClientRestoresAdmittedUnclesWithoutSourceEvidence`、`TestIndependentAudit`。若触及共享报告合并，加 `TestSubscriptionMemoryFixedReportsDoNotGrowWithRows` 和桥接 race 组；转换失败不改核心结果。 |
+| **P09 `read/round_seam.go:recordSlots`**。只量 `Attempts` 追加成本。静默、零尝试与少数尝试不应为全体成员预分配；保持尝试事实、对外事件语义、来源判定与采集截止。 | `read/invocation.go` 直接调用；`runtime/strict_head.go` 经 `RecordRound` 调用。`read.BenchmarkDecisionEventAssembly` 与 `BenchmarkDecisionEventAssemblySilent` 是脚本化事件，不是整轮；再看 `runtime.BenchmarkStrictHeadReferenceEstablishment` 和失败对照。核对每轮事件数、尝试顺序、状态及分配。 | `read.TestNopRecorderSkipsEventAssembly`、`TestDecisionEvent`、`TestCanonicalInternalFaultStaysInDecisionAndEvent`、`TestProcessingHTTPRecorderOutsideDAndValidatedHealthSurvivesCancel`；`facade.TestRecorderWiringKeepsDeliveryIdentical` 和参考 race 组。 |
+| **P10 `sourcecapture/capture.go:Capture.Record`**。只看元数据计量、记录上限和预算耗尽后的无用临时工作；保持并发快照一致性、UTF-8 边界、Raw/Fields 分开计费、拒绝与截断计数。 | `read/evidence.go:recordEvidence`，`client/execution.go` 取 `Snapshot`。`BenchmarkRetentionRecordObjectResponse`、`BenchmarkRetentionRecordAndSnapshot` 分开测；`facade.BenchmarkBalanceAtDeliveryConfigurations` 的 native/adapter × capture/evidence 开关对照，记录 `upstream-requests/op`、Bytes、Dropped、Truncated 和留存量。 | `sourcecapture.TestCapture`、`read.TestMaterialFollowsTheInstalledCapture`、`client.TestResultCapture`、`integration.TestResultCaptureMaterialIsInvocationScopedAndDefensive`、`TestResultCaptureEarlyStopIsInvocationScopedAndDefensive`。原文、快照改写互不影响，预算极小也不改变裁决。 |
+| **P11 `ethadapter/convert_objects.go:ToGethBlock`**。最后区分逐笔转换与 `conversion.go:ConversionReport.merge` 的成本。只选一个方法；若合并非热点，不引入按字段缓存、全局表或绕开签名/根验证的捷径。 | `blockResult`、公开 `ToGethBlock` 和 adapter 完整块查询。`ethadapter.BenchmarkToGethTransaction`、`BenchmarkToGethBlock`，`memorybench.BenchmarkMemoryAdapter` 的 `BlockByHash` 与交付场景。分别报转换增量、`ConversionError` 归属、遗漏项去重与交付、最终对象和审计值。 | `ethadapter.TestDirectTransaction`、`TestDirectBlockTransactionUnionAndMandatoryContext`、`TestIndependentBlockConversionVerifiesAllContentCommitments`、`TestIndependentClientRestoresAdmittedUnclesWithoutSourceEvidence`、`TestIndependentAudit`。若触及共享报告合并，加 `TestSubscriptionMemoryFixedReportsDoNotGrowWithRows` 和桥接 race 组；转换失败不改核心结果。 |
 
 ## 怎么跑、怎样判定
 
@@ -135,10 +126,10 @@ ETHGUARD_ADMISSION_SHAPE=fullblock-delivery-smoke ETHGUARD_ADMISSION_MODE=geth-h
 
 ## 验收、回退与接续
 
-每项交付写明：编号、输入/输出提交、方法与调用者、删掉的具体工作、保留理由、最早失败和释放点、实际命令及命中用例、等量工作证据、前后指标、失败/未覆盖项、结论和回退点。由执行者交付、主控独立验收；只读调查可并行，生产改动串行。
+每项交付写明：编号、输入/输出提交、方法与调用者、删掉的具体工作、保留理由、失败范围和释放点、实际命令及命中用例、等量工作证据、前后指标、失败/未覆盖项、结论和回退点。由执行者交付、主控独立验收；只读调查可并行，生产改动串行。
 
-- **通过：** 反例和调用者均通过，执行流、返回值和资源所有权等价。写法项能直接展示减少了什么阅读负担，且无可重复回退；性能项的主指标在两种运行次序下均可复现改善，其他关键指标和实际调用者无可重复恶化。局部收益只报局部。每个通过的实施步骤单独保存 Git 提交，下一步以该提交重建基线。
+- **通过：** 反例和调用者均通过，业务前提、可交付结果、可见副作用和资源所有权符合上述边界。写法项能直接展示减少了什么阅读负担，且无可重复回退；性能项的主指标在两种运行次序下均可复现改善，其他关键指标和实际调用者无可重复恶化。局部收益只报局部。每个通过的实施步骤单独保存 Git 提交，下一步以该提交重建基线。
 - **保留：** 有独立责任、热点未命中或收益不足，记录依据，撤去纯性能复杂度后进入下一编号。不做空提交。不因顺手发现相邻问题而扩大本次改动。
 - **阻塞：** 反例失败、输入不等量、证据缺失或需要跨包改约定，停止依赖项。只撤回本编号引入的改动，保留已有工作；若已提交则单独反向提交。回到最早受影响阶段修复并重验，不降低输入、延长超时、放宽限额或改期望换通过。
 
-最后用一个固定版本复核所有实际改动的调用链、互锁和受影响的 race 组，按现行 CI 入口完成组合验收。累计对照用 P00 与最终版本直接比较，不相加各步百分比。按[临时材料规则](../design/README.md)，本草案作为明确例外留存在 Git；`docs/tmp/` 中其他材料仍忽略，不作为必要依赖。正式行为合同及必要回归资产仍由原包维护。
+最后用一个固定版本复核所有实际改动的调用链、互锁和受影响的 race 组，按现行 CI 入口完成组合验收。累计对照用 P00 与最终版本直接比较，不相加各步百分比。按[临时材料规则](../README.md)，本草案作为明确例外留存在 Git；除已版本化的协议隔离历史记录外，其余临时材料默认忽略，均不作为必要依赖。正式行为合同及必要回归资产仍由原包维护。

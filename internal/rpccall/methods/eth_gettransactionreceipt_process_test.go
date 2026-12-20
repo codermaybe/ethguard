@@ -13,11 +13,8 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// The receipt processing entry's contract, with expectations written out
-// independently: literal error texts, the encoder's own output, and explicit
-// sentinel classes. Neither the object preparation nor the compatibility
-// admission supplies the expected values, so a drift in the fixed order, the
-// wraps, or the result/evidence pairing fails here.
+// The receipt processing entry's contract is checked independently through
+// the encoder output, sentinel classes, and result/evidence pairing.
 
 func TestReceiptProcessingEntryIsRegistered(t *testing.T) {
 	spec, lookupErr := PlanFor(MethodGetTransactionReceipt)
@@ -142,14 +139,11 @@ func TestReceiptProcessingEntryFailuresReturnZeroResultAndUnchangedErrors(t *tes
 			}
 		})
 	}
-	t.Run("shape-before-binding", func(t *testing.T) {
+	t.Run("invalid-shape-and-binding", func(t *testing.T) {
 		req := rpc.Request{Method: MethodGetTransactionReceipt, Params: []any{otherHash}}
 		result, err := processCanonicalRawForTest(context.Background(), processReceipt, req, deleteReceiptField(t, raw, "logs"), nil)
-		if result.Value() != nil || err == nil || !errors.Is(err, rpc.ErrMalformedResponse) {
-			t.Fatalf("err = %v", err)
-		}
-		if strings.Contains(err.Error(), "does not match requested hash") {
-			t.Fatalf("binding mismatch preempted the shape error: %v", err)
+		if result.Value() != nil || result.Evidence() != nil || !errors.Is(err, rpc.ErrMalformedResponse) {
+			t.Fatalf("invalid receipt: value=%s evidence=%s err=%v", result.Value(), result.Evidence(), err)
 		}
 	})
 }

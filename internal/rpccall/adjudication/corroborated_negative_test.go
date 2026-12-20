@@ -10,9 +10,9 @@ import (
 
 // Negative guarantees for the Corroborated status.
 //
-// Corroborated is provider-backed cross-source evidence: independent sources
-// agreeing under the declared support rule. It is not Ethereum consensus, a
-// canonical proof, cryptographic finality, or light-client verification.
+// Corroborated requires distinct members to agree under the declared support
+// rule. Different endpoints do not establish operator independence, Ethereum
+// consensus, canonical-chain membership or cryptographic finality.
 // These tests pin the negative side of that definition: every resolution
 // path that must NOT claim Corroborated, and the rule that error returns
 // carry Status Unknown (the zero value claims nothing, so only a nil error

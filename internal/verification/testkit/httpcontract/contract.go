@@ -1,13 +1,7 @@
-// Package httpcontract verifies the L1 behavior shared by the HTTP adapters.
-// Adapters run the suite from their own tests against an in-process scripted
-// HTTP server.
-//
-// The suite is normative for the EthGuard-native contract
-// (docs/design/transport-contract.md): malformed bodies fail with the
-// project-owned sentinels, context outcomes dominate body outcomes, Close is
-// idempotent and blocks new calls, and one call is exactly one JSON-RPC
-// request with no retry. Adapter-specific diagnostics (error text, body
-// retention sizes) are L3 and stay outside this suite.
+// Package httpcontract exercises HTTP behavior against a scripted loopback
+// server. It covers response classification, cancellation, Close and one
+// request per call without retry (docs/design/transport-contract.md).
+// Adapter-specific diagnostic text is outside the shared suite.
 package httpcontract
 
 import (
@@ -42,8 +36,7 @@ type Adapter struct {
 	DialWithBodyLimit func(t *testing.T, rawURL string, limit int64) transport.Transport
 }
 
-// RunL1 executes every L1 behavioral clause against the adapter. Each clause
-// gets its own scripted server, so cases cannot observe each other.
+// RunL1 exercises the adapter with a separate scripted server for each case.
 func RunL1(t *testing.T, adapter Adapter) {
 	t.Helper()
 	t.Run(adapter.Name, func(t *testing.T) {
@@ -447,8 +440,7 @@ func testTrailingData(t *testing.T, adapter Adapter) {
 	}
 }
 
-// Duplicate object keys resolve last-wins on the wire decoder. The category
-// is shared behavior; the diagnostic description of the duplicate is L3.
+// The wire decoder takes the last occurrence of a duplicate envelope key.
 func testDuplicateKeys(t *testing.T, adapter Adapter) {
 	t.Helper()
 	srv := newServer(t, func(n int, body []byte) (int, []byte) {

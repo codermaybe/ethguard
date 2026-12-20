@@ -9,24 +9,11 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// The planned-read pipeline. The first four phases of the fixed phase order
-// run here, driven by the plan's declarations:
-//
-//	Validate / Prepare
-//	→ ReferenceRequirement
-//	→ ReferenceStage (when the read needs its reference)
-//	→ PrepareWithReference
-//
-// Observe, Resolve, and Project continue through
-// the shared phase implementations, which read the plan's collection mode,
-// admission hook, resolution entry, and recorded pin. A local failure in any
-// planned phase — validation, pending rejection, a missing establishment
-// stage, a failed establishment, a rejected rewrite — fails the read before
-// any business fan-out.
-//
-// planPreparePhase returns a non-nil early exit when the read failed before
-// producing a prepared request; otherwise the state carries the prepared
-// request and the pin the rewrite recorded.
+// planPreparePhase derives the wire request and response bindings from one
+// owned request snapshot. A locally invalid request cannot trigger reference
+// or business I/O. If the plan requires a reference, dispatch depends on
+// evidence established for this invocation's frozen members and support rule.
+// An early exit prevents business dispatch and retains any reference evidence.
 func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time, req rpc.Request) *earlyExit {
 	plan := state.plan
 	// Own and validate the complete JSON before any semantic hook or query.
@@ -54,12 +41,8 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 	if err := plan.CheckPending(req); err != nil {
 		return a.prepareFailureExit(state, started, req, err)
 	}
-	// ReferenceRequirement: the declaration and the request decide whether
-	// this read needs its reference; a request without a moving tag never
-	// establishes.
+	// The method may require an implicit reference even without a tag parameter.
 	request, needed := plan.ReferenceRequirement(req)
-	// ReferenceStage: the one establishment path. The rounds run on this
-	// invocation's frozen basis; the evidence belongs to that invocation.
 	var ref rpc.ReferenceEvidence
 	if needed {
 		if exit := a.establishPlannedReference(state, started, req, request); exit != nil {
@@ -67,8 +50,7 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 		}
 		ref = *state.reference
 	}
-	// PrepareWithReference: the rewrite reads the established evidence —
-	// never a network callback — and records the pin it introduced.
+	// Any rewritten selector must stay bound to the established reference.
 	pin, changed, err := frozen.PrepareWithReference(*plan, ref, needed, state.basis)
 	if err != nil {
 		return a.prepareFailureExit(state, started, req, err)
@@ -86,12 +68,8 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 	state.planPin = pin
 	state.wireParams = wire
 	state.preparedJSON = snapshot
-	// Freeze the invocation's routing facts once, from the final prepared
-	// request and the invocation's captured mode: the pending-local route
-	// and the processing route.
-	// This is the last read of the prepared Go parameters — every later
-	// phase reads these frozen facts, never the caller's or the prepared
-	// request's mutable values.
+	// Routing and response admission must describe the same prepared request,
+	// independent of later changes to caller-owned values.
 	state.pendingLocal = planPendingLocalRoute(plan, prepared, state.basis.Corroboration)
 	state.preparedMethod = prepared.Method
 	if needed && plan.Reference.HashMethod != "" {
@@ -141,10 +119,8 @@ func (a *Aggregator) prepareFailureExit(state *invocationState, started time.Tim
 	return a.requestFailureExit(state, started, req, err)
 }
 
-// requestFailureExit is the shared request-side failure exit of the prepare
-// and establishment phases: no source was attempted, so the fault tables
-// stay empty by contract, the returned error carries the cause, and the
-// decision keeps the reference evidence captured so far.
+// requestFailureExit reports the cause without inventing business-source
+// faults. Reference attempts, if any, remain visible in the decision.
 func (a *Aggregator) requestFailureExit(state *invocationState, started time.Time, req rpc.Request, err error) *earlyExit {
 	return a.phaseFailureExit(state, started, req, false, err)
 }

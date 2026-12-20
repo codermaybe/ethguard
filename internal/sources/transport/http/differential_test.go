@@ -17,12 +17,9 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// The differential suite runs the native adapter and the Geth compatibility
-// adapter (geth.StandardDialer, the audited baseline) against the same
-// loopback server. Class A behavior must match exactly; every intentional
-// B-class divergence is asserted here and documented in
-// docs/design/http-transport-differential.md §8. Geth quirks are never
-// re-introduced to make a baseline pass.
+// Compare the native transport with the Geth test adapter on the same
+// loopback server. The reference behavior is not a compatibility requirement;
+// see docs/design/transport-contract.md for the native contract.
 
 // dialAdapters opens both adapters against one endpoint.
 func dialAdapters(t *testing.T, rawURL string) (*Transport, transport.Transport) {
@@ -53,7 +50,7 @@ func echoID(t testing.TB, req capturedCall, payload string) []byte {
 	return []byte(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,%s}`, parsed.ID, payload))
 }
 
-// TestDifferentialEnvelopeParity locks class A: both adapters put the same
+// TestDifferentialEnvelopeParity checks that both adapters put the same
 // wire envelope on the connection (method, ID, params rule, POST, headers).
 func TestDifferentialEnvelopeParity(t *testing.T) {
 	cases := []struct {
@@ -206,8 +203,7 @@ func TestDifferentialResponseValidationIsStrictEverywhere(t *testing.T) {
 	}
 }
 
-// TestDifferentialResultSemantics locks the class A result rules and the
-// mutual-exclusion difference.
+// TestDifferentialResultSemantics compares null, missing and conflicting results.
 func TestDifferentialResultSemantics(t *testing.T) {
 	t.Run("result-null-success-both", func(t *testing.T) {
 		srv := newNativeServer(t, func(n int, req capturedCall) []byte {
@@ -236,7 +232,7 @@ func TestDifferentialResultSemantics(t *testing.T) {
 		if nativeErr == nil || gethErr == nil {
 			t.Fatalf("native/geth err = %v/%v, want both to fail", nativeErr, gethErr)
 		}
-		// Class A: neither may look like a usable JSON-RPC answer.
+		// Neither may look like a usable JSON-RPC answer.
 		for _, err := range []error{nativeErr, gethErr} {
 			var protocol rpc.ProtocolError
 			if errors.As(err, &protocol) {
@@ -270,7 +266,7 @@ func TestDifferentialResultSemantics(t *testing.T) {
 	})
 }
 
-// TestDifferentialErrorDataPresence locks class A: both adapters preserve
+// TestDifferentialErrorDataPresence checks that both adapters preserve
 // the absent/null/concrete three-state rule with identical raw bytes.
 func TestDifferentialErrorDataPresence(t *testing.T) {
 	cases := []struct {
@@ -321,10 +317,8 @@ func TestDifferentialErrorDataPresence(t *testing.T) {
 	}
 }
 
-// TestDifferentialDegenerateErrorsRejectedNatively asserts maintainer ruling
-// 2: degenerate error members are healthy code-0 protocol errors in the Geth
-// baseline (B quirk) and malformed transport failures under the native
-// contract.
+// TestDifferentialDegenerateErrorsRejectedNatively checks that neither adapter
+// presents malformed error members as usable protocol answers.
 func TestDifferentialDegenerateErrorsRejectedNatively(t *testing.T) {
 	cases := []struct {
 		name string
@@ -365,7 +359,7 @@ func TestDifferentialDegenerateErrorsRejectedNatively(t *testing.T) {
 	}
 }
 
-// TestDifferentialHTTPStatusParity locks class A: identical status
+// TestDifferentialHTTPStatusParity checks for identical status
 // classification on both adapters, with the body retained in the chain.
 func TestDifferentialHTTPStatusParity(t *testing.T) {
 	cases := []struct {
@@ -408,12 +402,9 @@ func TestDifferentialHTTPStatusParity(t *testing.T) {
 	}
 }
 
-// TestDifferentialBodyLimitNativeMatchesGethClassification asserts the
-// native side of the class A bounded-read rule against the shared
-// ErrBodyTooLarge sentinel. The Geth side of this exact boundary is locked
-// by internal/sources/transport baseline tests (TestHTTPBaselineBodyExactLimitSucceeds,
-// TestCaptureHTTPBodyTooLargeIsClassifiedErr); re-running Geth here would
-// need default 32 MiB bodies, so the baseline is referenced, not repeated.
+// TestDifferentialBodyLimitNativeMatchesGethClassification checks the native
+// ErrBodyTooLarge boundary. The corresponding Geth cases live in
+// internal/verification/testkit/gethoracle.
 func TestDifferentialBodyLimitNativeMatchesGethClassification(t *testing.T) {
 	body := `{"jsonrpc":"2.0","id":1,"result":"0x2a"}`
 	t.Run("exact-limit-succeeds", func(t *testing.T) {
@@ -480,7 +471,7 @@ func TestDifferentialEmptyAndMalformedClassification(t *testing.T) {
 	}
 }
 
-// TestDifferentialContextPrecedence locks class A on both adapters: context
+// TestDifferentialContextPrecedence checks that on both adapters context
 // cancellation and deadlines dominate body outcomes.
 func TestDifferentialContextPrecedence(t *testing.T) {
 	t.Run("cancel", func(t *testing.T) {
@@ -544,7 +535,7 @@ func TestDifferentialContextPrecedence(t *testing.T) {
 	})
 }
 
-// TestDifferentialConcurrentCallsParity locks class A: both adapters issue
+// TestDifferentialConcurrentCallsParity checks that both adapters issue
 // independent POSTs with unique IDs under concurrency.
 func TestDifferentialConcurrentCallsParity(t *testing.T) {
 	const calls = 6
@@ -602,7 +593,7 @@ func TestDifferentialConcurrentCallsParity(t *testing.T) {
 	checkUnique("geth", srv.requests[calls:])
 }
 
-// TestDifferentialConnectionReuseParity locks class A: both adapters ride
+// TestDifferentialConnectionReuseParity checks that both adapters reuse
 // one keep-alive connection across sequential calls.
 func TestDifferentialConnectionReuseParity(t *testing.T) {
 	srv := newNativeServer(t, func(n int, req capturedCall) []byte {
@@ -628,13 +619,9 @@ func TestDifferentialConnectionReuseParity(t *testing.T) {
 	}
 }
 
-// TestDifferentialStalledStatusBodyContextParity locks precedence layer 1
-// across both production adapters (Slice 2 review fix): with a non-2xx body
-// stalled after its headers, context cancellation and deadlines return the
-// context error on the native adapter and — through the capturing transport's
-// own post-read context check — on the Geth compatibility adapter as well.
-// Raw Geth (without the capture layer) would surface the status error; that
-// behavior is baseline-only and must not be reintroduced.
+// TestDifferentialStalledStatusBodyContextParity checks that cancellation
+// during a stalled non-2xx body read surfaces as a context error on both
+// the native transport and the Geth test adapter with response capture.
 func TestDifferentialStalledStatusBodyContextParity(t *testing.T) {
 	cases := []struct {
 		name string

@@ -7,13 +7,8 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// The composition root owns the corroboration default: a multi-upstream
-// client runs majority with the support floor of two (decision 0029), a
-// single-upstream client forwards with no floor (decision 0030). The
-// derivation lives in internal/runtime's composition; these tests pin
-// the composed runtime, so a silent change to either default fails here first.
-// Verification ownership and gates are recorded in
-// docs/design/method-verification-pipeline.md.
+// Composition defaults to majority with a support floor of two for multiple
+// upstreams. A single upstream forwards without a support floor.
 func TestDefaultCorroborationFloorIsTwo(t *testing.T) {
 	client, err := Compose(Composition{Upstreams: []config.Upstream{
 		{ID: "a", Endpoint: "http://a.example"},

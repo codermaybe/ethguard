@@ -15,25 +15,7 @@ EthGuard 是面向 Go 应用的 Ethereum 执行层 RPC 客户端。它用你配�
 
 `CallResult` 记录当次调用实际形成的证据，包括参考区块、支持结果的来源和来源故障。适配器将调用委托给原生客户端，负责转换参数、结果和订阅交付。`ethadapter.New(core)` 可以包装已有的原生客户端，`client.Core()` 可以取回适配器背后的实例。两种入口共享这个实例的连接和 `Close` 生命周期。
 
-## 执行拓扑
-
-```text
-ethadapter.Client
-  └─ ethguard.Client（公开入口）
-      └─ internal/client（生命周期和结果交付）
-          ├─ internal/runtime
-          │   ├─ 已注册读取 ─▶ internal/rpccall/read
-          │   ├─ 建立参考点 ─▶ internal/chainpath
-          │   ├─ 发送及原始采样 ─▶ internal/sources/pool
-          │   └─ 传播裁决 ─▶ internal/rpccall/broadcast
-          └─ internal/subscription
-              ├─ 路径选择 ─▶ internal/chainpath
-              └─ 由 internal/runtime 提供来源能力
-
-internal/sources/pool ─▶ internal/sources/transport ─▶ HTTP(S) / WS(S) / IPC 来源
-```
-
-根包提供构造入口、RPC 和订阅方法以及结果类型。`internal/client` 负责客户端生命周期、入参处理和结果捕获。`internal/runtime` 持有来源池、读取计划和交易提交执行，并从 `internal/rpccall/methods` 装配方法计划。`internal/rpccall/read` 收集逐源观察，由 `adjudication` 裁决读取结果。写入时，`broadcast` 用本地交易哈希核对发送响应并裁决传播结果。同步发送随后通过已注册的读取计划轮询回执。订阅跟踪持续变化的区块路径，并按需交付该路径上的日志或回执。读取和订阅共用 `internal/chainpath` 的路径选择算法。订阅使用 WebSocket 或 IPC 来源能力。`internal/protocol/fromrpc` 将已检查的 RPC 模型转换为承诺计算输入，`internal/client/values` 为调用方解码 RPC 值。见 [12 个内部目录的职责地图](docs/design/codebase-topology.md)。
+调用可使用 HTTP(S)、WebSocket 或 IPC。订阅需要 WebSocket 或 IPC。客户端如何建立参考、核对回答、决定何时停止并交付结果，见[执行流程与模块职责](docs/design/README.md)。
 
 ## 使用
 
@@ -51,7 +33,7 @@ balance, err := client.BalanceAt(ctx, common.HexToAddress("0x0000000000000000000
 
 使用 `github.com/codermaybe/ethguard/ethadapter`，配合 geth 的 `common`、`core/types` 包。多个调用和 goroutine 复用同一个客户端；每次调用通过 context 设置总等待期限。[完整示例](examples/basic/main.go)。
 
-对 `BalanceAt` 来说，`nil` 表示 `latest`。如果三个来源在同一条已验证路径上分别报出 103、102、101，得到两个来源支持的最高区块是 102，客户端会在该区块读取余额。显式高度、哈希以及 `safe`、`finalized` 按各方法的定义处理。详见[参考点契约](docs/design/reference-freshness-policy.md)。
+对 `BalanceAt` 来说，`nil` 表示 `latest`。如果三个来源在同一条已验证路径上分别报出 103、102、101，得到两个来源支持的最高区块是 102，客户端会在该区块读取余额。显式高度、哈希以及 `safe`、`finalized` 按各方法的定义处理。详见[参考点契约](docs/design/method-contracts.md)。
 
 ### 集中配置
 
@@ -76,7 +58,7 @@ if err != nil { return err }
 defer client.Close()
 ```
 
-可以用 `Endpoints` 传入 URL 或 IPC 地址，也可以用 `Upstreams` 给来源命名。YAML 可参考[配置样例](config/sample.yaml)。在 Go 中设置 `Logger` 和 `Recorder`，适配器的审计回调通过 `ethadapter.WithAudit` 添加。详见[配置与观测](docs/design/developer-experience.md#construction-and-ownership)。
+可以用 `Endpoints` 传入 URL 或 IPC 地址，也可以用 `Upstreams` 给来源命名。YAML 可参考[配置样例](config/sample.yaml)。在 Go 中设置 `Logger` 和 `Recorder`，适配器的审计回调通过 `ethadapter.WithAudit` 添加。详见[配置与观测](docs/guides/developer-experience.md#construction-and-ownership)。
 
 ### 订阅
 
@@ -116,9 +98,9 @@ fmt.Printf("subscriptions: %+v\n", status.Subscriptions)
 fmt.Printf("memory status: %+v\n", status.Memory)
 ```
 
-`Status()` 只读内存，包含来源健康、订阅进度、待交付数量及独立的 Core/Adapter 终止原因。没有匹配日志时，订阅仍可能正常推进。参见[诊断说明](docs/design/developer-experience.md#status-and-diagnostic-interpretation)。
+`Status()` 只读内存，包含来源健康、订阅进度、待交付数量及独立的 Core/Adapter 终止原因。没有匹配日志时，订阅仍可能正常推进。参见[诊断说明](docs/guides/developer-experience.md#status-and-diagnostic-interpretation)。
 
-`Config.MaxMemoryBytes` 默认为零，使用默认静态并发车道与订阅上限（`LaneLight=64`、`LaneHeavy=8`、`LaneSync=32`、`LaneReceiptPoll=8`、`LaneSubFetch=4`、`maxSubs=16`）。设为正值时按 `maxMemoryBytes / 32MiB`（下限 1，上限 8）缩放 `LaneHeavy`，按 `maxMemoryBytes / 16MiB`（下限 1，上限 16）缩放 `maxSubs`；`Open` 接受任意正值，不会因数值较小而报错。`Status().Memory`（`MemorySnapshot`）实时报告 `LimitBytes`、`InFlightLight`、`InFlightHeavy`、`WaitingCalls`、`ActiveSyncWrites`、`ActiveSubscriptions`、`SubscriptionBytes` 和 `RejectedCalls`。这些字段反映运行时并发槽位与订阅追踪字节数，不代表实测 Go 堆占用或 RSS 上限，参见[内存与并发治理设计](docs/design/client-memory-budget.md)。
+`Config.MaxMemoryBytes` 调整重调用和订阅的并发上限，零值使用默认设置。`Status().Memory` 报告准入、等待和订阅跟踪的字节数，不代表实测 Go 堆占用或 RSS 上限。参见[资源限制](docs/design/client-memory-budget.md)。
 
 ### 查看单次证据
 
@@ -144,6 +126,6 @@ balance, result, err := core.BalanceAt(ctx, ethapi.Address("0x000000000000000000
 
 ## 延伸阅读
 
-- [配置与诊断](docs/design/developer-experience.md) · [YAML 与证据示例](examples/migration/main.go)
-- [兼容性与 bind/v2](docs/design/go-ethereum-compatibility-policy.md) · [方法覆盖](docs/design/method-transport-coverage.md)
-- [参考点语义](docs/design/reference-freshness-policy.md) · [文档索引](docs/design/README.md)
+- [配置与诊断](docs/guides/developer-experience.md) · [YAML 与证据示例](examples/migration/main.go)
+- [兼容性与 bind/v2](docs/guides/go-ethereum-compatibility-policy.md) · [方法覆盖](docs/maintenance/method-transport-coverage.md)
+- [参考点语义](docs/design/method-contracts.md) · [文档索引](docs/README.md)

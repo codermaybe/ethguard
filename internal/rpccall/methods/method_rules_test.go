@@ -10,7 +10,7 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 )
 
-// TestMethodRulesMatchIndex locks docs/design/method-rules.md to runtime
+// TestMethodRulesMatchIndex locks docs/reference/method-rules.md to runtime
 // declarations of every RegisteredMethod. Every registered plan must name
 // its resolver and comparison class; there is no undeclared exception.
 //
@@ -24,7 +24,7 @@ func TestMethodRulesMatchIndex(t *testing.T) {
 		t.Fatalf("rule rows = %d, registered methods = %d", len(rows), len(RegisteredNames()))
 	}
 	got := renderMethodRules(rows)
-	path := filepath.Join("..", "..", "..", "docs", "design", "method-rules.md")
+	path := filepath.Join("..", "..", "..", "docs", "reference", "method-rules.md")
 	if os.Getenv("ETHGUARD_UPDATE_METHOD_RULES") == "1" {
 		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
 			t.Fatal(err)
@@ -126,7 +126,9 @@ type methodRuleRow struct {
 
 func renderMethodRules(rows []methodRuleRow) string {
 	var b strings.Builder
-	b.WriteString("由 TestMethodRulesMatchIndex 生成，勿手动编辑。\n")
+	b.WriteString("# 注册读取方法的运行计划\n\n")
+	b.WriteString("由方法登记表生成，勿手动编辑。\n\n")
+	b.WriteString("`@` 后是从零开始的参数位置；`none` 表示该栏没有显式声明，不排除隐含参考或同源核对。`resolver` 是常规裁决方式，`pending` 另列；`canonical` 指规范化的结果表示，不是主链保证。参见[方法与支持规则](../design/method-contracts.md)及[逐方法引用矩阵](moving-tag-matrix.md)。\n")
 	b.WriteString("\n")
 	b.WriteString("| 方法 | 锚定 | 区块引用形态 | pending 处理 | resolver | 比较键种类 | 键来源 | result |\n")
 	b.WriteString("| --- | --- | --- | --- | --- | --- | --- | --- |\n")
@@ -174,7 +176,7 @@ func methodRuleDiff(before, after string) string {
 		}
 	}
 	var buf strings.Builder
-	buf.WriteString("--- docs/design/method-rules.md\n+++ introspected\n")
+	buf.WriteString("--- docs/reference/method-rules.md\n+++ introspected\n")
 	i, j := 0, 0
 	for i < n && j < m {
 		if a[i] == b[j] {

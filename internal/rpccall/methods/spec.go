@@ -32,7 +32,7 @@ const (
 // all a method does: the aggregator establishes the reference through the
 // reference stage on the invocation's frozen basis, and the plan rewrites
 // from the established evidence. A zero spec needs no reference.
-// See docs/design/codebase-topology.md.
+// See docs/reference/moving-tag-matrix.md for the supported selectors.
 type ReferenceSpec = adjudication.ReferenceSpec
 
 // PlanFor returns a fresh registered plan by name for tools and offline replay.

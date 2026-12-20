@@ -23,7 +23,7 @@ const (
 // all a method does: the aggregator establishes the reference through the
 // reference stage on the invocation's frozen basis, and the frozen request
 // rewrites from the established evidence. A zero spec means the method never
-// needs a reference. See docs/design/codebase-topology.md.
+// needs a reference. See docs/design/method-contracts.md.
 type ReferenceSpec struct {
 	// ImplicitTag binds inclusion/presence reads whose wire request has no
 	// block selector. HashMethod selects an equivalent immutable wire method.

@@ -188,7 +188,7 @@ func TestBlockReceiptsCanonicalRoute(t *testing.T) {
 		{"array-order", []json.RawMessage{ordered, reversed, ordered}, rpc.Corroborated, nil, 2, 0},
 		{"fixed-five-member-basis", []json.RawMessage{valid, valid, bad, bad, bad}, rpc.Unknown, rpc.ErrInsufficientSupport, 2, 3},
 		{"all-malformed", []json.RawMessage{bad, bad, bad}, rpc.Unknown, rpc.ErrNoValidResponse, 0, 3},
-		{"first-binding-before-next-shape", []json.RawMessage{valid, valid, blockReceiptsRouteArray(t, foreign, receiptRouteDelete(t, receipt, "logs"))}, rpc.Corroborated, nil, 2, 1},
+		{"binding-and-shape-invalid", []json.RawMessage{valid, valid, blockReceiptsRouteArray(t, foreign, receiptRouteDelete(t, receipt, "logs"))}, rpc.Corroborated, nil, 2, 1},
 		{"second-binding", []json.RawMessage{valid, valid, blockReceiptsRouteArray(t, receipt, foreign)}, rpc.Corroborated, nil, 2, 1},
 		{"bloom-mismatch", []json.RawMessage{valid, valid, wrongBloom}, rpc.Corroborated, nil, 2, 1},
 		{"log-binding", []json.RawMessage{valid, valid, wrongLogBinding}, rpc.Corroborated, nil, 2, 1},

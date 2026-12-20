@@ -1,12 +1,14 @@
-# coder/websocket upstream patch review
+# coder/websocket v1.8.15 patch review (archived, December 2026)
+
+This record describes the local review at the time of the [WSS experiments](wss-provider-evidence.md). It does not set production policy or report the current upstream issue, release or submission status. See the [transport design](../design/transport-contract.md) for current behavior.
 
 ## Scope and submission status
 
 Prepared for **github.com/coder/websocket v1.8.15**, native Go (`!js`, upstream minimum Go 1.23). These are local issue/PR drafts and independently applicable source-plus-test bundles. **Nothing has been submitted upstream.** No issue, PR, comment, release, or external repository was created or modified. Production transport selection, project `go.mod`, and Source chainID caching are outside this review.
 
-Each file under `internal/sources/transport/wss/testdata/upstream-*.patch` starts from a pristine v1.8.15 tree. Do not stack them to demonstrate independence. Each contains its own library-package regression and all helpers it needs, using only the standard library and existing upstream internals. None imports ethguard or depends on `candidate_parse_test.go`, another bundle, Go 1.26 `synctest`, or an additional parser/scheduler. The original `coder-v1.8.15-*.patch` files and the combined candidate have not been changed by this review.
+Each `upstream-*.patch` in [testdata](../../internal/sources/transport/wss/testdata/) starts from a pristine v1.8.15 tree. Do not stack them to demonstrate independence. Each contains its own library-package regression and all helpers it needs, using only the standard library and existing upstream internals. None imports ethguard or depends on `candidate_parse_test.go`, another bundle, Go 1.26 `synctest`, or an additional parser/scheduler. The original `coder-v1.8.15-*.patch` files and the combined candidate have not been changed by this review.
 
-Project-side comparison and candidate tests live in the test-only package `internal/sources/transport/wss/adapters/coder`; run them from the repository root with `go test -race -tags=coder_candidate ./internal/sources/transport/wss/adapters/coder -run='TestCoderCandidate|TestCoderControl|TestMessageConn|TestBackendPoolAndSubscriptionOwner'`. Library-local regressions in these patch bundles still run inside the isolated upstream source copy. Production remains the native adapter; patches remain under `internal/sources/transport/wss/testdata/`.
+For the [project-side tests](../../internal/sources/transport/wss/adapters/coder/), follow the [WSS reproduction instructions](../../internal/sources/transport/wss/README.md). The combined candidate requires a temporary modfile pointing at the patched copy; a build tag alone does not select that copy. Run the library-local regressions below inside separate isolated upstream copies.
 
 ## 1. Mask direction
 
@@ -76,7 +78,7 @@ Project-side comparison and candidate tests live in the test-only package `inter
 
 **Compatibility risk:** A canceled write may have delivered bytes before returning its context error; cancellation cannot retract those bytes. A custom transport whose `Close` never returns will now hold that writer until physical shutdown completes. Do not extend this join to full buffer cleanup.
 
-**Important separate blocker:** This cancellation patch is not a general write-error fence. The user has already observed an automatic Pong masking-randomness failure followed by native read failure, then a successful native application write whose data genuinely reached the peer, under three race runs. Treat that observation as established, not something to rerun for confirmation. A complete candidate fix needs failure latched inside the library frame gate before a queued application writer can escape to raw transport, with cleanup initiated after the gate is released. That separate failure-fence design is owned by the candidate integration review; it is not silently folded into this independently reviewable cancellation patch.
+**Separate observation:** The cancellation patch is not a general write-error fence. Three reported race runs showed an automatic Pong masking-randomness failure, a native read failure, and a subsequent successful application write whose data reached the peer. The additional combined-candidate patch described below addresses that case separately.
 
 ## Independent application and validation
 
@@ -89,11 +91,11 @@ Use **four separate writable pristine v1.8.15 copies**, not the module cache and
 | `upstream-limits.patch` | `go test -race . -run '^TestUpstreamReadLimit' -count=1 -timeout=10s` | PASS, independent pristine v1.8.15 copy |
 | `upstream-write-cancel.patch` | `go test -race . -run '^TestUpstreamWriteCancellationJoinsPhysicalClose$' -count=1 -timeout=10s` | PASS, independent pristine v1.8.15 copy |
 
-All four bundles applied separately to writable pristine v1.8.15 copies and passed the focused `-race` checks above. No known baseline failure was rerun for confirmation. In particular, the reported automatic-Pong randomness failure remains established evidence, not a newly reproduced baseline result. The cancellation test uses a bounded negative wait rather than claiming scheduler-exhaustive proof; the candidate's separate Go 1.25+ `synctest` regressions supply deterministic frame-queue ordering. Broader platform/protocol coverage, combined-candidate behavior and live verification remain separate evidence, not implications of these focused commands.
+All four bundles applied separately to writable pristine v1.8.15 copies and passed the focused `-race` checks above. These runs did not remeasure the automatic-Pong failure. The cancellation test uses a bounded negative wait rather than claiming scheduler-exhaustive proof; the candidate's separate Go 1.25+ `synctest` regressions supply deterministic frame-queue ordering. Broader platform/protocol coverage, combined-candidate behavior and live verification remain separate evidence, not implications of these focused commands.
 
 ## Upstream contribution and duplicate review
 
-Public repository reads and search only; no external posting was performed. The [upstream README](https://github.com/coder/websocket/blob/v1.8.15/README.md) points feature/bug discussion to GitHub issues. Current [AGENTS.md](https://github.com/coder/websocket/blob/master/AGENTS.md) requests minimal changes, no additional dependency, native/WASM consideration, conventional commit titles and PR descriptions explaining the cause, alternatives, evidence and non-goals. The inspected [repository tree](https://github.com/coder/websocket/tree/master) and [.github directory](https://github.com/coder/websocket/tree/master/.github) did not present a separate contribution guide or issue/PR template. This is guidance observed from public files, not a claim about maintainer acceptance or authorization to post.
+Public repository reads and search only; no external posting was performed. The [upstream README](https://github.com/coder/websocket/blob/v1.8.15/README.md) points feature/bug discussion to GitHub issues. The then-current [AGENTS.md](https://github.com/coder/websocket/blob/master/AGENTS.md) requests minimal changes, no additional dependency, native/WASM consideration, conventional commit titles and PR descriptions explaining the cause, alternatives, evidence and non-goals. The inspected [repository tree](https://github.com/coder/websocket/tree/master) and [.github directory](https://github.com/coder/websocket/tree/master/.github) did not present a separate contribution guide or issue/PR template. This is guidance observed from public files, not a claim about maintainer acceptance or authorization to post.
 
 Relevant existing reports:
 
@@ -113,4 +115,4 @@ The per-connection, unexported `maskRand` test seam leaves the normal reader as 
 
 `go test -race . -run '^TestCandidateWriteFailure' -count=3 -timeout=10s` passed on the combined candidate. The automatic-Pong test holds the real frame gate, proves the native business writer is queued, fails the mask reader, and holds `closeMu` so zero subsequent raw writes must be due to the sticky fence rather than already-completed retirement. It then observes peer closure with zero bytes. Coverage includes native and a small whole-message gate wrapper, close/protocol replies, streaming writes, compressed writes, short random reads and physical frame stages. The wrapper is **not** the repository adapter; no direct adapter escape is claimed.
 
-Submission remains blocked by the absence of an authenticated publishing channel in this session (`gh` unavailable; no supplied GitHub token). These are review-ready local artifacts, not submitted or accepted upstream patches. A fixed upstream release or separately owned fork maintenance/security-update commitment is still required before production approval.
+At the time of this review these were local artifacts only. No upstream acceptance, released fix or maintenance commitment for a fork was established.

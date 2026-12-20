@@ -1,6 +1,6 @@
 # 核心协议隔离：阶段记录与实施验收
 
-更新：2026-12-01。本文保留协议隔离的研究与前一阶段验收历史；**现行取舍和本轮验收以第 15 节为准**。用户已明确允许必要的工程减法：成熟原语可窄依赖 geth，模型和接受政策继续自主，不再追求绝对零导入或全算法生成。正式合同见 docs/design/protocol-generation.md 和 protocol-primitives.md。此阶段文件继续纳入 Git，其余临时资料保持忽略。
+历史记录（2026-12-01）。下文的“当前”“后续”和第 15 节所述 geth 原语依赖许可仅指当时版本，不是现行要求或实施授权。当前原生执行不链接 geth；以[模块职责](../design/README.md)与[协议生成和原语](../maintenance/protocol-generation.md)为准。
 
 ## 1. 五项前置规划：保持原编号
 
@@ -37,7 +37,7 @@
 - client／typed 普通 DATA、QUANTITY 及请求编码移除 geth hexutil，复用生成模型、ethcodec 与标准库；保留位宽、hex 既有兼容、nil／空字节和负标签合同。
 - runtime 移除直接 geth 错误／hex 工具依赖；交易索引不再携带 geth 标量类型；receipt bloom 的 hex 输出改用标准库，bloom 算法未替换。
 - `internal/verification/architecture_interlock_test.go` 禁止核心直接导入 geth 根包和 `common/hexutil`；client／runtime 禁止直接导入任何 geth 包。
-- 正式边界已同步到 [拓扑](../design/codebase-topology.md)、[兼容政策](../design/go-ethereum-compatibility-policy.md)及[返回值合同](../design/return-value-design.md)。
+- 正式边界已同步到 [拓扑](../design/README.md)、[兼容政策](../guides/go-ethereum-compatibility-policy.md)及[返回值合同](../design/response-aggregation.md)。
 
 这些改动不等于原生生产依赖图已脱离 geth。
 
@@ -67,7 +67,7 @@
 - [EIP-4844](https://eips.ethereum.org/EIPS/eip-4844) 分开定义交易 payload 与带 sidecar 的网络表示；[EIP-4895](https://eips.ethereum.org/EIPS/eip-4895) 定义 withdrawal RLP 与执行层 trie commitment。
 - EELS 是官方可执行 Python 参考规范。本次读取快照为 `b4520550591e1fdac0d18424f10c7d34e9cb3887`：其中 [blocks.py](https://github.com/ethereum/execution-specs/blob/b4520550591e1fdac0d18424f10c7d34e9cb3887/src/ethereum/forks/prague/blocks.py)、[transactions.py](https://github.com/ethereum/execution-specs/blob/b4520550591e1fdac0d18424f10c7d34e9cb3887/src/ethereum/forks/prague/transactions.py) 有有序 dataclass、envelope 分派和显式签名摘要函数；[MPT](https://github.com/ethereum/execution-specs/blob/b4520550591e1fdac0d18424f10c7d34e9cb3887/src/ethereum/merkle_patricia_trie.py) 有可执行定义。
 - EELS 使用 [ethereum-rlp](https://github.com/ethereum/ethereum-rlp)，其 dataclass 编码按字段顺序执行。本轮研究按 EELS 锁文件固定 `ethereum-rlp 0.1.6`／`ethereum-types 0.4.1` 及字节身份（§11）；生产 pin 仍需覆盖审定，不能只固定 EELS 文件。
-- 当前 `internal/wiregen` 只编译 JSON schema；[现有生成合同](../design/wire-codegen.md)明确将方法绑定、内容承诺留给独立 owner。协议生成是缺失的新能力，不是现有生成开关。
+- 当前 `internal/wiregen` 只编译 JSON schema；[现有生成合同](../maintenance/wire-codegen.md)明确将方法绑定、内容承诺留给独立 owner。协议生成是缺失的新能力，不是现有生成开关。
 
 ### 尚未证明／选定
 
@@ -112,7 +112,7 @@ GOTOOLCHAIN=local go test -tags anvil ./internal/verification/anvil -run '^$'
 
 ## 8. 接续入口
 
-当前路线已收束到“兼容层＋固定官方来源＋受审计生成规则”。第 5 项的双 agent 评估及主控整合见 §9 起；后续接续应先闭合协议来源覆盖、接受域差异和 Go 生成／原语验证，再按完整消费者清单实施迁移，不重新做已完成的 NotFound／hexutil 隔离。正式入口：[标准生成](../design/wire-codegen.md)、[方法合同](../design/method-contracts.md)、[订阅合同](../design/subscription-contract.md)、[拓扑](../design/codebase-topology.md)。
+当前路线已收束到“兼容层＋固定官方来源＋受审计生成规则”。第 5 项的双 agent 评估及主控整合见 §9 起；后续接续应先闭合协议来源覆盖、接受域差异和 Go 生成／原语验证，再按完整消费者清单实施迁移，不重新做已完成的 NotFound／hexutil 隔离。正式入口：[标准生成](../maintenance/wire-codegen.md)、[方法合同](../design/method-contracts.md)、[订阅合同](../design/subscription-contract.md)、[拓扑](../design/README.md)。
 
 保存使用本机既有 Git 身份；不复制另一台电脑的身份／签名／凭据，不推送、不发布。旧临时交接文件中的历史提交和完整验收不自动成为当前基线。
 
@@ -274,7 +274,7 @@ Go 向量探针未成功执行：第一次启动临时 test.exe 时提示文件�
 - 全仓普通测试的 coder 取消用例超时和 facade 来源故障归属失败均已在未修改 HEAD `25b0687e8995a5ed916260054b66d8a65a56bc6c` 独立副本重现；facade 除该既有失败用例的整包回归通过。全仓 lint 的 40 项发现均位于与 HEAD 字节一致的旧文件；本次新增／修改文件为 0 项。
 - govulncheck 报本机 Go 1.27.3 标准库 `GO-2026-6859`，扫描给出的修复版为 1.27.4。未擅自升级全局工具链。
 
-完整发布门禁尚未通过；没有禁用既有测试、绕过门禁、启动真实链或发布。具体证据及证明范围见正式 [协议生成合同](../design/protocol-generation.md)。首次并行 race 用尽订阅包 10 分钟总时限，并出现大块 adapter 交付超时；单独复跑 subscription 整包和 adapter 整包均通过。保留首次失败事实，未提高产品的超时或内存预算。
+完整发布门禁尚未通过；没有禁用既有测试、绕过门禁、启动真实链或发布。具体证据及证明范围见正式 [协议生成合同](../maintenance/protocol-generation.md)。首次并行 race 用尽订阅包 10 分钟总时限，并出现大块 adapter 交付超时；单独复跑 subscription 整包和 adapter 整包均通过。保留首次失败事实，未提高产品的超时或内存预算。
 
 
 ## 15. 必要减法与窄原语复用（现行，2026-12-01）

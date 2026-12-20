@@ -1,20 +1,8 @@
 # Decisions
 
-> 2026-11-29 当前接口以 [DX 开发者体验合同](design/developer-experience.md) 为准。下列编号记录保留历史决策；0066/0067 的 EthClient、旧构造 With*、隐式 finalized preset 与观察者覆盖优先级已由本轮收束取代，不是现行用法。
+This is the historical decision archive. IDs, dates and judgments refer to the versions discussed. An Accepted or Implemented status does not require restoring an old interface, processing order or compatibility rule. Historical paths identify the documents used at the time; consult the corresponding revision for their contents.
 
-This is the historical decision/ADR archive. IDs, dates, original judgments and supersession records remain intact. An Accepted or Implemented status describes that decision at the recorded time; it is not a live inventory or an instruction to restore an older implementation.
-
-Current contracts are indexed in [the documentation guide](design/README.md). Read the current contract for behavior, ownership, open choices and implementation gaps; use this archive for rationale. The 2026-11-17 documentation checkpoint consolidates the following former documents without changing executable behavior:
-
-| Historical document | Current owner |
-| --- | --- |
-| resolver-seam-contract.md | [Execution and module topology](design/codebase-topology.md) |
-| acceptance-thresholds.md, business rules | [Method contracts](design/method-contracts.md#2-固定成员与裁定门槛) |
-| acceptance-thresholds.md, reference rules | [Reference/freshness](design/reference-freshness-policy.md#2-finalized-候选与确认) |
-| transaction-semantic-matching.md | [Method contracts](design/method-contracts.md#5-独立交易的有限兼容与对象合同) |
-| capture-golden-contract.md, external-rpc-test-framework.md, tooling.md | [Verification and evidence](design/method-verification-pipeline.md) |
-
-Historical paths below identify the documents used at the time; their original contents remain in Git. Public generated business types and the third processor (single receipt) are current facts recorded by the live contracts, not reasons to rewrite old observations or replay previous migration stages. Pending F1/S1 choices now live in their formal owners rather than unversioned temporary notes.
+For current behavior see [execution flow](design/README.md), [method and reference rules](design/method-contracts.md) and [client usage](guides/developer-experience.md). See the [documentation guide](README.md) for other topics.
 
 ## 0001. Method-aware aggregation
 
@@ -2963,7 +2951,7 @@ correction unit. Organization moves and semantic changes are delivered
 separately, in small batches accepted by the controller with at most two
 active agents. Temporary execution checklists are kept locally and removed
 after migration; permanent documents do not depend on them. The
-[roadmap](design/project-roadmap.md) records remaining work, and object
+[roadmap](project-roadmap.md) records remaining work, and object
 contracts own individual rules.
 
 ## 0070. Explicit schema errata before generic generation and runtime schema consumers
@@ -3371,8 +3359,8 @@ workflow and cross-compilation gates also passed. Real Windows execution,
 additional provider observations, live Anvil and release approval are separate.
 
 Current contracts: [subscriptions](design/subscription-contract.md),
-[geth compatibility](design/go-ethereum-compatibility-policy.md) and
-[access-plane acceptance](design/access-plane-ipc-adapter.md).
+[geth compatibility](guides/go-ethereum-compatibility-policy.md) and
+[access-plane acceptance](guides/access-plane-ipc-adapter.md).
 
 Same-day independent review identified two adapter boundary omissions:
 EarliestBlockNumber (-5) was missing from the adapter's reference conversion,

@@ -8,14 +8,15 @@ is not an Ethereum consensus client or a light client.
 
 ## Source
 
-A configured third-party RPC endpoint that supplies an observation for a
-request. Sources are voting members selected by the caller's configured
-membership; matching URLs do not imply independent operators.
+A configured third-party RPC endpoint. Membership is fixed by configuration;
+a member need not answer or even be scheduled. Distinct endpoints do not
+imply independent operators.
 
 ## Observation
 
-One source's response to one method request, including its value, error,
-latency, and structural or semantic faults.
+What happened for one source on one request. Communication, the JSON-RPC
+answer and the method's interpretation are separate facts. A failed exchange
+need not have an answer; a valid answer need not satisfy the request.
 
 ## Corroboration
 
@@ -59,7 +60,9 @@ delivery property, not a synonym for Ethereum verification.
 
 ## Broadcast decision
 
-The propagation result for a locally hashed, signed transaction. `internal/rpccall/broadcast` interprets each source response and applies the frozen support rule to matching hashes. Synchronous submission then uses a separate receipt read to observe inclusion.
+The propagation result for a locally hashed, signed transaction. Acceptance
+requires support for the submitted hash, not evidence of inclusion. Synchronous
+submission then uses separate receipt reads to observe inclusion.
 
 ## Ethereum consensus
 
@@ -83,11 +86,15 @@ evidence.
 
 ## Canonical result
 
-One source's validated deterministic business JSON, distinct from the original response retained as evidence. Canonical bytes may be reused within an invocation; they do not prove canonical-chain membership. A CanonicalResult additionally carries optional admission evidence and is immutable after construction.
+One source's validated deterministic business JSON, distinct from the original
+response and from a comparison key. It does not imply canonical-chain
+membership. Retaining original source material is optional.
 
 ## Public business model
 
-The generated ethapi representation of a pinned official request or result. `internal/protocol/fromrpc` converts checked model values into the inputs used by protocol hashes and commitments. `internal/client/values` decodes raw or admitted RPC values for Go callers.
+The generated `ethapi` representation of a pinned official request or result.
+Its shape does not establish request binding, protocol commitments or source
+agreement. See [execution and module responsibilities](docs/design/README.md).
 
 ## Forwarded result
 

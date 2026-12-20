@@ -1,11 +1,11 @@
-# WSS Provider Evidence
+# WSS 端点观察：2026-10-31 至 2026-12-01
 
-状态：三轮截至 2026-11-01 的 presence 观察保留如下；2026-11-30 新增自实现／coder 接入对照，见 §4。**provider-backed 四态 golden 证据门仍未满足，显式 `error.data:null` 未观察到。** 本文是 dated evidence，不是当前完整兼容性清单。0056.2 已批准 raw presence 生产保真，0064 已接入统一 Source；这些决定不关闭本证据门。HTTP live canary 不提供 WSS 传输证据。
+这是当时环境的采集与实验记录，不是当前兼容清单、选型决定或发布条件。**三轮真实错误帧都没有出现显式 `error.data:null`。** 短期连接成功也未证明长期稳定性或自然断线恢复。HTTP canary、合成错误与本地断链各自回答不同问题，不能填补这些缺口。当前行为见[传输](../design/transport-contract.md)与[订阅](../design/subscription-contract.md)。
 
 ## 1. 采集方法与保留范围
 
 - 网络：Ethereum mainnet，成功连接的 provider 逐条校验 `eth_chainId == 0x1`。
-- 工具：opt-in `cmd/wsscapture`，不进入默认测试/CI。首轮为 Go 1.25.3、
+- 工具：手动运行 [wsscapture](../../cmd/wsscapture/)，不进入默认测试/CI。首轮为 Go 1.25.3、
   `github.com/gorilla/websocket v1.5.3`；capture 记录 commit、GOOS/GOARCH、
   provider class `public-unauthenticated`。这是当时的工具环境，不是当前 wire 依赖声明。
 - 无需凭据的公开 WSS gateway；首轮匿名编号 p01–p06。具体 host/provider 映射、
@@ -20,12 +20,12 @@
 - 工具只持久化 `scheme://host`，丢弃 userinfo/path/query；request/response/error
   文本（含主请求和 follow-up 的 close reason）脱敏并二次扫描。capture 目录不得提交入库。
 
-```text
-ETHGUARD_WSS_ENDPOINTS=<comma-separated endpoints> \
-  go run ./cmd/wsscapture -out /tmp/ethguard-wss-evidence-<date> \
-  -endpoint-env ETHGUARD_WSS_ENDPOINTS -timeout 15s -chain 1
+仅对获授权的端点采集。将逗号分隔的地址放入环境变量 `ETHGUARD_WSS_ENDPOINTS`，从仓库根目录执行；回放已有材料只需要最后一条命令和相应目录。当前工具使用自研连接，新采集不是对当时环境的精确重现。
 
-go run ./cmd/wsscapture -replay /tmp/ethguard-wss-evidence-<date>
+```sh
+out=$(mktemp -d)
+go run ./cmd/wsscapture -out "$out" -endpoint-env ETHGUARD_WSS_ENDPOINTS -timeout 15s -chain 1
+go run ./cmd/wsscapture -replay "$out"
 ```
 
 ## 2. 三轮观察与离线回放
@@ -68,24 +68,13 @@ bytes，只是该样本内结论。code（如 `-32601`、`-32003`）和 message 
   block-hash-position 后为 `1006 unexpected EOF`。这是 `follow_up.close_code`，
   不是主请求顶层 `close_code`；只查顶层字段或 replay presence 摘要不能断言无断连。
   本轮未观察到握手 429、RPC 限流、read limit、响应超时或迟到响应。
-- 每 probe 新连接，不观察持久会话的普遍可靠性。capture 客户端与 raw WSS adapter
-  均不自动重连；provider 断连不授权 presence 工具改变连接生命周期或引入 replay。
-  连接与 pending 归属见 [wss-wire-contract.md](wss-wire-contract.md)。
+- 每个 probe 使用新连接，采集工具没有自动重连或重放；不能据此判断持久会话的普遍可靠性。
 
 ### 2.3 回放能证明什么
 
-`cmd/wsscapture -replay` 不联网，逐错误帧经 `rpcwire.DecodeResponse` 检查
-jsonrpc/ID/result/error envelope，再核对 `rpc.ErrorDataPresence` 与
-`aggregator.ObservationRPCError` 的 `RPCError.DataPresence`。表中的错误帧均通过
-当时的回放；missing 不改写为 null，null 也不改写为 missing。
+当时的离线回放检查了每条错误帧的信封、请求 ID 和原始 `data` 存在性。表中的错误帧均通过回放，缺席没有改写成 null。`eth_call` 回放以同一捕获错误作为两份观察，得到了 `Corroborated` 和两票支持。缺席的 `data` 在该维度弃权，`0x` 和具体字节保留原值；不同形态没有合并比较。**这只能验证当时的处理路径，不能证明真实来源相互独立或支持同一回答。**
 
-当时的 `eth_call` 回放使用真实 `methods.CallPolicy`（历史构造器名，当前已由编译计划替代），以两个相同捕获错误构造两源观察：
-`Decision.Status=Corroborated`、support=2；missing 的 data 维度弃权，`0x` 与具体
-bytes 的 data 维度返回原值，missing/`0x`/value 不跨形态合并比较键；
-`Decision.Value` 只按既有 rule 4e 处理。**复制同一捕获做两源离线回放只检查政策路径，
-不证明真实 source 独立性或真实多源交叉验证。** 未新增比较键、弃权规则或生产语义。
-
-## 3. 未关闭的证据门
+## 3. 采集未覆盖的情况
 
 | 项 | 实际证据与限制 |
 | --- | --- |
@@ -95,21 +84,13 @@ bytes 的 data 维度返回原值，missing/`0x`/value 不跨形态合并比较�
 | response timeout | 未触发；成功进入主请求的读取均在有界 deadline 内完成；与握手 timeout 分开 |
 | late response on old connection | 未观察，未制造取消后旧响应条件 |
 | auto-reconnect | capture/raw adapter 不实现；provider 侧“重连”不是本轮可观察项 |
-| 其他方法形状 | blobBaseFee、syncing object、EIP-1898、feeHistory 舍入等仍由方法卡片登记，不能用本 presence 样本关闭 |
+| 其他方法形状 | 未用这些错误帧验证 blobBaseFee、syncing object、EIP-1898 或 feeHistory 舍入等语义 |
 
-原阶段名 W4 的 **provider-backed 四态 golden 出口仍未满足**：进程内证据能证明
-adapter 保留 missing/null/`0x`/具体 data，真实 frame 目前只证明 missing/`0x`/value。
-2026-11-01 没有 `0x` 不推翻前两轮已有观察；没有 null 也不表示 provider 永远不返回
-null。0056.2/0064 的生产决定不受该 golden 门阻塞，生产批准也不豁免真实证据门。
-原 geth adapter 的 unknown 限制不能套给 raw WSS 解码。
-
-本记录不关闭 T11/freshness，不证明长期兼容性或 provider 独立性，不生成 golden，
-不改变默认 HTTP、pool 成员、生产裁决或写路径。后续只能以新的真实采集更新观察，
-保留未观察项；不对公开 endpoint 制造负载，不用合成 capture 填缺口。
+补采没有出现 `0x` 不推翻前两轮的记录；三轮都没有 null 也不表示端点永远不返回 null。
 
 ## 4. 自实现与 coder 接入对照（2026-11-30）
 
-使用 opt-in 实验（现入口 `internal/sources/transport/wss/adapters/coder/backend_experiment_test.go`，共享实现 `internal/verification/testkit/wsscontract/backend_interop.go`），源码基于本地三态合同提交 `3c0e0a8` 加本轮未提交测试；coder 固定 `v1.8.15`。三个端点由维护者明确授权，按输入顺序匿名编号；不发布路径、查询或凭据。此记录是本机观察，不是不可变 CI attestation。Gorilla 本轮只参加回环矩阵，不参加这些真实端点实验。
+[实验入口](../../internal/sources/transport/wss/adapters/coder/backend_experiment_test.go)与[互操作场景](../../internal/verification/testkit/wsscontract/backend_interop.go)对应的当时源码基于 `3c0e0a8` 加本轮未提交测试；coder 固定 `v1.8.15`。三个端点由维护者明确授权，按输入顺序匿名编号；不发布路径、查询或凭据。此记录是本机观察，不是不可变 CI attestation。Gorilla 本轮只参加回环矩阵，不参加这些真实端点实验。
 
 每后端／路由／端点最多两条连接、三次 `eth_chainId` 和一次 `newHeads` 建立；阶段超时与被动通知窗均为 3s。不广播、不压测、不重放。直连显式绕过代理；coder 代理组使用环境选定的代理。最后的新连接是关闭旧 owner 后的人工重拨，不是 transport 自动恢复，也没有证明 provider 异常断连后的恢复。
 
@@ -122,11 +103,11 @@ null。0056.2/0064 的生产决定不受该 golden 门阻塞，生产批准也�
 
 已建连接在本地 Close 后的调用均报告关闭。外部测试命令整体 **FAIL**：直连自实现端点 2 的人工重拨超时，未重跑消除该观察；其他分组结果如表。一次顺序运行不足以将差异归因于后端，也不足以比较长期稳定性。环境代理组结果只证明该配置本次可用，不能推广到其他代理。
 
-真实私有认证／mTLS 输入缺失，未覆盖。回环真实 TLS、缺认证 401／带合成认证成功、coder CONNECT 隧道及同连接 RPC／订阅仅验证实验工具，不能补成 provider 认证证据。大多数通知窗为空，代表性通知持续交付证据仍不足。此实验不采集 presence 四态，不关闭 §3 的 golden 门，也不授权实现切换。
+真实私有认证／mTLS 输入缺失，未覆盖。回环真实 TLS、缺认证 401／带合成认证成功、coder CONNECT 隧道及同连接 RPC／订阅仅验证实验工具，不能补成 provider 认证证据。大多数通知窗为空，代表性通知持续交付证据仍不足。此实验没有采集 `error.data` 的存在性。
 
 ## 5. 隔离 coder 候选的配对与持续交付观察
 
-同日追加实验使用相同三个授权端点、直连、自实现与 `v1.8.15` 加四份局部补丁的 coder 隔离副本；补丁和复现入口见 [wire contract](wss-wire-contract.md#隔离候选的复现入口)。项目生产配置未选择候选副本，Gorilla 未参加真实端点实验。命令选择 `TestBackendPairedDialLive` 与 `TestBackendLongConnectionLive`，整体 **PASS**，匿名日志位于本机 `/tmp/ethguard-candidate-live-final.log`；这不是不可变外部 attestation。
+同日追加实验使用相同三个授权端点、直连、自实现与 `v1.8.15` 加四份局部补丁的 coder 隔离副本；补丁和复现入口见 [WSS 包说明](../../internal/sources/transport/wss/README.md)，本次尚不含后加的控制写失败补丁。项目生产配置未选择候选副本，Gorilla 未参加真实端点实验。命令选择 `TestBackendPairedDialLive` 与 `TestBackendLongConnectionLive`，整体 **PASS**，匿名日志位于本机 `/tmp/ethguard-candidate-live-final.log`；这不是不可变外部 attestation。
 
 ### 5.1 端点 2 的三对交替拨号
 
@@ -156,21 +137,15 @@ coder 的实际连接 httptrace 将这三次握手的 TLS 耗时分别记为 51�
 | 3 | 自实现 | 5 | 9609 |
 | 3 | coder 候选 | 5 | 9741 |
 
-首条和间隔统计是实验 reader 解码后的交付时点，不是 provider 出块时点。所有会话均完整结束窗口后本地关闭，未观察到自然断连。该窗口补充了多次通知和空闲后同连接 RPC 的证据，仍不是小时／天级稳定性证明，也没有提供真实自然断连后的恢复样本。此次未执行代理、私有认证或 mTLS；§4 的旧代理观察仍单独保留。
+首条和间隔统计是实验 reader 解码后的交付时点，不是 provider 出块时点。所有会话均完整结束窗口后本地关闭，未观察到自然断连。该窗口补充了多次通知和空闲后同连接 RPC 的证据，仍不是小时／天级稳定性证明，也没有提供真实自然断连后的恢复样本。此次未执行代理、私有认证或 mTLS。
 
-### 5.3 可控断链与生产决策边界
+### 5.3 本地可控断链
 
 本地真实 socket 断链回归经既有 `pool.Source` 和订阅 owner：在途调用失败、不重放；新连接重新订阅并交付新 Epoch 后继 header，Source 和证据分母不变。原版与候选定向 `-race` 均通过。现行 chain ID 成功检查按 Source 生命周期缓存，本例重连没有重新探测身份；这不是候选特有行为，也不在本轮悄然修改。
 
-库内补丁可局限于现有解析／写入路径、共同合同和本地恢复通过，足以继续推进上游最小补丁评审；不等于批准 fork 或切换。仍缺长期可比稳定性、真实自然断连后的恢复观察、按实际部署需要的代理／认证证据，以及明确的上游版本或 fork 更新责任。固定原版 wire 差异、§4 的 FAIL 和 §3 的 presence 四态门均不因本次 PASS 自动关闭。
+## 6. 四补丁候选中的控制写失败
 
-## 6. 控制写非物理失败与上游评审边界
-
-独立复核在上述四补丁隔离候选中让自动 Pong 的 mask key 生成失败一次：原生 Read 返回该错误，后继原生业务 Write 仍成功，同一对端实际收到数据；维护者报告 `-race` 连续三次复现。本轮将该报告视为已确认基线，不重跑以确认。该探针证明库内控制写错误后仍允许后继写；尚未直接证明现有消息适配器收到读错误后 Close 之前，排队写一定抢先进入底层。
-
-生产准入因此继续阻塞，不能用前轮物理写失败封锁通过替代非物理失败回归。修复要求是：自动 Pong 已进入帧写门、后继业务写已排队，mask 生成失败后，写门释放前锁存失败，后继写不得触达底层；物理关闭和 buffer 清理必须遵守既有锁序，不在持有帧门时等待反向取锁的完整清理。Source 级 chain ID 缓存不变。
-
-mask、close reason、长度早拒绝分别准备独立可应用的上游补丁和回归；写取消补丁单独评审“物理关闭先完成、buffer 清理随后完成”的顺序。源码及回归包的准备、定向本地检查不等于上游已受理或已发布；当前尚未向上游发布 issue／PR。生产仍默认自实现，coder 保持唯一第三方候选，Gorilla 仅作对照。
+独立复核向自动 Pong 注入一次 mask key 生成失败：原生 Read 返回该错误，后继原生业务 Write 仍成功，且同一对端收到数据。维护者报告 `-race` 连续三次复现。该探针覆盖库自身，没有证明仓库消息适配器也能在读失败与关闭之间写入。仅验证物理写失败不能覆盖这个例子。
 
 ## 7. 延长 owner 观察与控制写增补（2026-12-01）
 
@@ -190,12 +165,12 @@ mask、close reason、长度早拒绝分别准备独立可应用的上游补丁�
 | 直连／coder 候选 | 3 | 180s | 15 | 全部成功 | 未观察到 |
 | 环境代理／coder 候选 | 3 | 180s | 15 | 全部成功 | 未观察到 |
 
-九条会话均只建立一条物理连接，最后 Epoch 仍为 1，窗口完成后本地关闭；命令整体 **PASS**。没有真实自然断连，因此真实恢复首通知耗时保持“未观察”，不能填 0 或用回环结果代替。旧端点 2 人工重拨 deadline 未归因，继续与 §4 的 FAIL 并列保留；此次成功不推翻旧观察。180s 不是小时／天级稳定性证明。
+九条会话均只建立一条物理连接，最后 Epoch 仍为 1，窗口完成后本地关闭；命令整体 **PASS**。没有真实自然断连，因此真实恢复首通知耗时保持“未观察”，不能填 0 或用回环结果代替。此前端点 2 的人工重拨超时仍未归因，此次成功不推翻旧观察。180s 不是小时／天级稳定性证明。
 
 ### 7.3 恢复计时的可证明边界
 
-新增 harness 只由一个 goroutine 读取底层订阅 Err，并原样转发给 owner；Events、预算 Reserve／Release 和 Unsubscribe 所有权不变。恢复耗时从**观察到旧订阅终止**开始，到 owner 交付第一条更高 Epoch 的已验证 header 为止，包含重拨、重新订阅、等待通知及 owner 交付；不是不可观察的 TCP 实际断开瞬间。窗口关闭与边界原因不确定单独登记，`-1` 表示没有恢复样本，不是零耗时。流无错误值而关闭也按真实事实保留，不伪造断开原因。
+实验记录底层订阅的终止信号并原样转发给 owner。恢复耗时从**观察到旧订阅终止**开始，到 owner 交付第一条更高 Epoch 的已验证 header 为止，包含重拨、重新订阅、等待通知及 owner 交付；不是不可观察的 TCP 实际断开瞬间。窗口关闭与边界原因不确定单独登记，`-1` 表示没有恢复样本，不是零耗时。流无错误值而关闭也按真实事实保留，不伪造断开原因。
 
 回环真实 socket cut 后，在途业务调用失败且未重放，owner 恢复到 Epoch 2；本轮定向 race 观察两后端从旧订阅终止至新 Epoch 首通知均为 6ms。这只证明计时与恢复链可工作，不是 provider 延迟。流终止可以只有 channel close 而没有错误值；计时保留该事实，不要求伪造错误原因。
 
-匿名日志在 `/tmp/ethguard-owner-long-live-final.log`；本地恢复与组合候选检查在 `/tmp/ethguard-upstream-integration-final.log`，控制写三次 race 在 `/tmp/ethguard-control-fence-final.log`。真实私有认证输入缺失，mTLS 没有授权部署输入，仍未覆盖；本地 TLS／认证不能填补这些门。当前仍等待可固定候选版本、可观察关闭错误变化的独立评审、实际部署路径和维护责任结论，不批准生产启用或默认切换。
+匿名日志在 `/tmp/ethguard-owner-long-live-final.log`；本地恢复与组合候选检查在 `/tmp/ethguard-upstream-integration-final.log`，控制写三次 race 在 `/tmp/ethguard-control-fence-final.log`。缺少获授权的真实私有认证或 mTLS 输入，未覆盖相应部署；本地 TLS／认证不替代部署证据。

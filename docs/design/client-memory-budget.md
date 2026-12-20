@@ -1,108 +1,66 @@
-# EthGuard Client 内存与并发治理设计
+# 客户端的资源准入与内存边界
 
-本文描述当前源码中客户端的并发限流、请求/响应字节上限、解码并发门控以及订阅局部内存预算机制。历史阶段的内存实现与测量记录见 [admission-standards.md](admission-standards.md)、[in-package-memory-implementation-2026-12-09.md](in-package-memory-implementation-2026-12-09.md) 与 [in-package-memory-stage2t-2026-12-09.md](in-package-memory-stage2t-2026-12-09.md)。
+一个 Client 分别限制并发工作量、单次输入与接收量、订阅长期持有的内容。**`Config.MaxMemoryBytes` 只缩减重调用和活跃订阅的并发上限，不是可分配字节总额。** 同一调用可能向多个来源收集结果；接收到的字节、解码后的对象和交给调用者的值也不是同一份用量。不能用配置值推算堆峰值或进程 RSS。
 
-## 1. 治理模型概览
+## 哪些工作可以同时进行
 
-客户端通过四层机制约束运行期资源开销，不维护跨调用的全局字节账本：
+[运行时准入](../../internal/runtime/lanes.go)以 Client 为单位。不同种类的工作有独立容量，避免长时间等待收据或恢复订阅占满普通读取的位置。
 
-1. **静态并发信号量车道（`internal/runtime/lanes.go`）**：按操作类别划分 5 条独立车道与 1 个订阅数上限，每条车道配有限等待队列。
-2. **重解码并发门控（`internal/runtime/decode_gate.go`）**：通过 `decodeGate` 限制同时执行的重响应解码数量。
-3. **静态请求与响应字节上限（`internal/runtime/lanes.go`）**：`defaultReceiveLimits` 按方法工作负载档位施加硬字节上限与结构限制。
-4. **单订阅局部内存预算（`internal/subscription/memory.go`）**：每个订阅通过 `AtomicMemoryBudget` 与 `PayloadArena` 独立管控已留存载荷字节数，并通过 `RuntimeHooks` 将变化汇总到运行时观测。
+| 工作 | 默认并发上限 | 占用范围 |
+| --- | ---: | --- |
+| 轻调用 | 64 | `Anchor`、Small 和 Dynamic 读取、交易广播（包括同步提交中的广播） |
+| 重调用 | 8 | Heavy 读取、原始 `Sample` 采样 |
+| 同步提交 | 32 | 一次提交及随后的收据等待 |
+| 收据轮询 | 8 | 同步提交中的单轮查询，不含轮间等待 |
+| 订阅拉取 | 4 | 订阅恢复与内容拉取共享 |
+| 活跃订阅 | 16 | 一次公开订阅占一个名额，建立失败归还，成功后随订阅释放 |
 
-进程级堆内存与 RSS 仍受调用方已接管的对象、Go 运行时/GC 与底层传输库影响。库不会修改宿主的 `GOMEMLIMIT`，也不根据 OS 或 cgroup 内存自动推断上限。
+`MaxMemoryBytes` 为零时用表中默认值。正值按每 32 MiB 一个重调用、每 16 MiB 一个订阅分别向下取整，最低为 1，最高为各自默认值。例如 64 MiB 允许 2 个重调用和 4 个订阅，既不为每个订阅分配 16 MiB，也不改变单次接收上限。
 
-## 2. 运行时并发车道（`internal/runtime/lanes.go`）
+前五类各允许至多两倍当前容量的等待者；订阅名额不排队。排队已满或订阅无空位时，本地拒绝可用 `errors.Is(err, rpc.ErrMemoryBudget)` 识别。它不表明某个来源失败，不触发来源惩罚、重试或投票分母变化。因准入拒绝而返回的读取裁决为 `Unknown`、`ReasonResourceLimit`。
 
-`Limiter` 为不同类别的运行时工作维护 5 条隔离的信号量车道和 1 个非阻塞订阅槽池：
+[重响应解码](../../internal/runtime/decode_gate.go)另有限制：Heavy 读取和使用该许可的订阅解码共享 1 或 2 个位置，取决于创建时 `GOMAXPROCS` 是 1 还是更大。网络等待不是解码工作；同源依赖不能占着解码位置等待网络，也不能在失去许可后无界展开响应。调用准入和解码等待都可取消。
 
-| 车道 / 槽池 | 常量 / 字段 | 默认容量 | 典型使用方 |
-| --- | --- | --- | --- |
-| 轻型调用 | `LaneLight` (`defaultLightSlots`) | 64 | `Anchor`、`WorkloadSmall` 与 `WorkloadDynamic` 读取、异步发送交易 |
-| 重型调用 | `LaneHeavy` (`defaultHeavySlots`) | 8 | `WorkloadHeavy` 读取、`Sample` |
-| 同步写入 | `LaneSync` (`defaultSyncSlots`) | 32 | 同步提交交易（含等待回执的生命周期） |
-| 回执轮询 | `LaneReceiptPoll` (`defaultReceiptPollSlots`) | 8 | 同步交易提交后的单次收据轮询 |
-| 订阅拉取 | `LaneSubFetch` (`defaultSubFetchSlots`) | 4 | 订阅恢复与内容（日志/回执）拉取 |
-| 活跃订阅数 | `subSem` (`defaultMaxSubscriptions`) | 16 | `AdmitSubscription`（非阻塞） |
+## 一次调用限制什么
 
-### 2.1 `Config.MaxMemoryBytes` 缩放规则
+[读取计划](../../internal/runtime/operations.go)决定工作类别，[接收限制](../../internal/rpccall/read/receive_limits.go)随调用适用于实际执行的请求、参考点和依赖。下表是运行时设置的上限，不是单个方法承诺接受的最低容量；方法、JSON 安全和[传输](transport-contract.md)限制仍然适用。
 
-`NewLimiter(maxMemoryBytes uint64)` 根据 `Config.MaxMemoryBytes` 决定 `heavySlots` 和 `maxSubs`：
+| 对象 | 上限与计量单位 |
+| --- | --- |
+| [读取参数](../../internal/rpccall/adjudication/request.go) | 2 MiB，工作量检查最多 16,384 项（包括对象键），深度 32；方法展开的额外工作也受限 |
+| [原始采样](../../internal/runtime/raw_sample.go) | 方法名和参数共用 2 MiB，单源响应 8 MiB；采样不提供读取裁决 |
+| [签名交易](../../internal/runtime/write.go) | 原始二进制 2 MiB，不按 hex 展开后的长度计；广播响应 64 KiB |
+| 普通单源业务响应 | Small 64 KiB、Dynamic 1 MiB、Heavy 8 MiB |
+| 辅助响应 | 链身份 512 B、参考区块 64 KiB、单次同源依赖 8 MiB |
+| 同源依赖 | 每次调用的每个来源最多 1,024 次逻辑申领 |
+| 单源组合读取 | 成功 `result` 片段累计最多 32 MiB，最终组合结果另限 32 MiB |
 
-- `MaxMemoryBytes == 0`：保持默认值 `heavySlots = 8`、`maxSubs = 16`。
-- `MaxMemoryBytes > 0`：
-  - `heavySlots = clampSlots(maxMemoryBytes / 32MiB, 1, 8)`
-  - `maxSubs = clampSlots(maxMemoryBytes / 16MiB, 1, 16)`
+[JSON 文档安全边界](../../internal/jsonsafe/jsonsafe.go)为 32 MiB、嵌套 32 层、单对象最多 4,096 个键、全文最多 1,048,576 个值（含容器和未知字段的值）。这不是把所有响应上限放宽到 32 MiB。超限响应不能截断后当作完整答案；本地容量不足和来源提供了非法内容须按[响应规则](response-aggregation.md)区分。
 
-`Open` 接受任意正数 `MaxMemoryBytes`，不会因较小正值报错；计算结果低于 1 时钳制为 1，高于默认容量时钳制为默认值。`LaneLight`、`LaneSync`、`LaneReceiptPoll`、`LaneSubFetch` 保持默认容量不变。
+[同一来源的依赖额度](../../internal/rpccall/read/member_slot.go)由组合读取、结果处理和请求绑定共享，不随阶段重置，也不与别的来源合并。传输重试不增加逻辑申领；申领不证明已经发网。组合读取按累计成功片段计量，已消费的头仍计入。单次 HTTP 响应连同信封不得超过依赖上限和剩余额度中的较小值；额度耗尽就不能再发起该依赖。可选来源留证另计，不能挤占业务额度或替缺失的调用制造证据。
 
-### 2.2 等待队列与饱和拒绝
+## 订阅怎样持有和交付数据
 
-- `Limiter.Acquire(ctx, lane)` 先尝试非阻塞获取槽位；若当前车道已满，则进入该车道的有界等待队列，最大等待数为 `2 * cap(sem)`。
-- 等待队列已满时，立即递增 `RejectedCalls` 并返回包装了 `rpc.ErrMemoryBudget` 的饱和错误（`runtime: lane saturated`）。
-- 等待过程中若选择 `ctx` 取消或超时作为终止原因，返回保存当时 `ctx.Err()` 类别及 `context.Cause(ctx)` 首因的错误（相同原因不重复包装）；若 `Limiter.Close()` 被调用，所有等待者立即以 `pool.ErrClosed` 唤醒。
-- `Limiter.AdmitSubscription()` 为非阻塞准入；当 `subSem` 已满时，递增 `RejectedCalls` 并返回包装了 `rpc.ErrMemoryBudget` 的错误（`runtime: subscription limit reached`）。
-- 每次成功获取返回的 `release` 函数通过 `sync.Once` 保证幂等释放。
+[客户端订阅入口](../../internal/client/subscription.go)在省略策略时使用下列预设；显式策略须满足各自的资源条件，全零策略不表示无限。日志和收据订阅各自携带一套独立的 Head 策略，内容预算不包含 Head 预算。
 
-## 3. 重解码并发门控（`internal/runtime/decode_gate.go`）
+| 策略 | 局部预算 | 其他默认限制 |
+| --- | ---: | --- |
+| [Head](../../internal/subscription/newhead_subscription.go) | 32 MiB | 保留 128 个节点，并发请求 4；每个通知流最多排队 64 条、共 1 MiB，单条最多 64 KiB |
+| [日志内容](../../internal/subscription/logs_subscription.go) | 128 MiB | 并发请求 2，单次响应 1 MiB |
+| [收据内容](../../internal/subscription/receipts_subscription.go) | 256 MiB | 并发请求 2，单次响应 1 MiB |
 
-`decodeGate` 用于限制高成本响应解码的并发度：
+[局部预算](../../internal/subscription/memory.go)按预留量而非实测堆计费，覆盖控制状态、处理工作区、候选、保留路径和待交付事件等。预留不是预先分配全部上限。跨队列移交时，接收方有预算就须能承担完整交付值；不能提前释放仍由发送方持有的数据，或因空间不足交付半条路径。移交和丢弃只能有一种生效，释放不能重复抵扣。局部预留失败可用 `ErrHeadMemoryBudget` 识别，与 Client 订阅名额已满不同。通知积压、恢复和终止后的交付见[订阅合同](subscription-contract.md)。
 
-- 槽位数量：`min(max(runtime.GOMAXPROCS(0), 1), 2)`，即在 1 核环境下为 1，2 核及以上为 2。
-- `Acquire(ctx)` 阻塞等待可用解码槽或响应 `ctx.Done()`，返回幂等 `release` 函数。
-- `Runtime.AcquireDecode(ctx)` 对外暴露该门控，供订阅解码等路径通过 `RuntimeHooks.DecodeGate` 调用。
+## 所有权、取消与退出
 
-## 4. 静态请求与响应限制（`internal/runtime/lanes.go`）
+- 调用方在库借用参数或交易期间不能并发修改它们。实际发送和验证使用同一份稳定输入；自定义编码器返回的内容也要检查，但库无法限制用户代码内部的分配或执行时间。已交付的结果和事件由调用方持有，不依赖可复用的接收缓冲区。
+- 等待因上下文结束而退出时保留取消或超时类别与原因。取消不补造来源回答，不撤销已经发出的交易；同步提交后的轮询失败也不能改写广播事实。成功、失败、取消和关闭都要归还不再持有的许可与预留。
+- [Client.Close](../../internal/client/client.go)阻止新网络操作，取消客户端生命周期，唤醒等待者并关闭共享池。关闭原因可识别为 `ErrPoolClosed`。并发关闭者都等待池和已挂接的订阅交付工作退出，不等待所有在途 RPC 完成类型转换和返回，也不改写已交付结果。
 
-`defaultReceiveLimits(plan adjudication.ReadPlan)` 根据 `plan.Workload` 返回静态的 `read.ReceiveLimits`：
+## 怎样读 `Status().Memory`
 
-| 项目 | 字段 | 数值 |
-| --- | --- | --- |
-| `WorkloadSmall` 响应上限 | `ResponseLimit` | 64 KiB |
-| `WorkloadDynamic` / 默认响应上限 | `ResponseLimit` | 1 MiB |
-| `WorkloadHeavy` 响应上限 | `ResponseLimit` | 8 MiB |
-| 冻结后的读取参数或原始签名交易的字节上限 | `Request.MaxBytes` (`MaxRequestBytes`) | 2 MiB |
-| 最大请求项数 | `Request.MaxItems` | 16384 |
-| 最大 JSON 嵌套深度 | `Request.MaxDepth` | 32 |
-| 最大同源依赖次数 | `Request.MaxDependencies` | 1024 |
-| 链身份验证响应上限 | `IdentityResponseLimit` | 512 B |
-| 参考区块响应上限 | `ReferenceResponseLimit` | 64 KiB |
-| 同源依赖响应上限 | `DependencyResponseLimit` | 8 MiB |
-| 最大留存响应字节数 | `MaxRetainedResponseBytes` | 32 MiB |
+[状态查询](../../internal/client/status.go)只读内存，不发网、不消耗事件。[运行时计数](../../internal/runtime/memory_status.go)用于定位压力，不是一次跨字段原子结算：
 
-这些上限通过有界接口传入 `read.ReferenceStage.Establish(ctx, invocation, request, limits)`、`runtime.ReferenceService.Establish(ctx, tag, limits)`、`read.Aggregator.ExecutePlan(ctx, req, plan, requireCorroboration, limits)`。
-
-每个冻结成员的 `Read`、`Process`、`Bind` 共享一次调用内的同源依赖计数，来源之间独立；显式声明的零依赖额度禁止发网。该计数是逻辑依赖申领，不是物理发网次数：pool 内部重试不重复申领，最终调用结果只记录一次依赖证据；组合读取先申领再检查剩余留存，后者拒绝可能消耗一次申领但不发网、不制造依赖证据。取消或次数拒绝先于解码许可 D 的让出；依赖网络等待让出原持有的 D，记录调用事实后重取，重取失败不得消费成功原文。调用失败与重取失败并存时保留原调用错误。
-
-`MaxRetainedResponseBytes` 分别限制每源组合读取的累计成功 result 字节与最终组合结果，不是实时存活量；已消费的头仍累计。单次 HTTP 上限包含信封，取依赖响应上限与正的剩余额度之小者，剩余为零直接拒绝而不使用 pool 的零值默认。可选来源留证预算不参与此累计，也不改变业务依赖额度。
-
-## 5. 运行时观测快照（`internal/runtime/memory_status.go`）
-
-`Status().Memory` 返回 `client.MemoryStatus`（`runtime.MemorySnapshot` 的类型别名），包含 8 个实时字段：
-
-| 字段 | 类型 | 含义 |
-| --- | --- | --- |
-| `LimitBytes` | `uint64` | 配置的 `MaxMemoryBytes` 值（默认 0） |
-| `InFlightLight` | `int` | 当前在途的 `LaneLight` 调用数 |
-| `InFlightHeavy` | `int` | 当前在途的 `LaneHeavy` 调用数 |
-| `WaitingCalls` | `int` | 当前在所有车道等待队列中排队的总调用数 |
-| `ActiveSyncWrites` | `int` | 当前在途的 `LaneSync` 同步写入数 |
-| `ActiveSubscriptions` | `int` | 当前已准入且未释放的活跃订阅数 |
-| `SubscriptionBytes` | `uint64` | 所有活跃订阅通过 `TrackSubscriptionBytes` 汇总的当前追踪字节数（负值钳制为 0） |
-| `RejectedCalls` | `uint64` | 累计因车道等待队列饱和或订阅槽池满而被拒绝的次数 |
-
-`Status()` 为纯内存只读快照，不触发网络 I/O。`MemorySnapshot` 反映运行时并发计数与订阅追踪字节，不代表 Go 运行时实测堆内存或进程 RSS。
-
-## 6. 单订阅局部内存控制（`internal/subscription/memory.go`）
-
-订阅包不反向依赖 `internal/runtime`，而是以单订阅局部预算配合 `RuntimeHooks` 工作：
-
-- **`AtomicMemoryBudget`**：每个订阅以 `Policy.MemoryBytes` 为上限创建局部 `AtomicMemoryBudget`（上限为 0 时不限制总额，仍保留已用字节统计）。`TryReserve` / `Reserve` 提供非阻塞原子预留并返回幂等 `release` 函数；超出上限时返回 `ErrMemoryBudget`。
-- **`PayloadArena` 与 `PayloadLease`**：`PayloadArena.Store(value, bytes)` 先向局部 `MemoryBudget` 预留字节，再封装为 `PayloadLease`。调用方可通过 `Take()` 一次性移交不可变载荷，或通过 `Release()` 丢弃并归还预留。
-- **字节估算与留存**：`estimateTransferBytes`、`estimateLogsBytes`、`estimateReceiptsBytes`、`estimateAuditRangeBytes` 为订阅 DTO 提供无反射的字节估算，用于事件入队、跨队列移交与 `RetainedNodes` 留存 accounting。
-- **`RuntimeHooks` 联动（`internal/subscription/source.go`、`internal/client/subscription.go`）**：客户端创建订阅时先通过 `Runtime.AdmitSubscription()` 占用订阅槽，再注入 `RuntimeHooks`：
-  - `FetchGate` → `Runtime.AcquireSubFetch`（受 `LaneSubFetch` 约束）
-  - `DecodeGate` → `Runtime.AcquireDecode`（受 `decodeGate` 约束）
-  - `OnBytesChanged` → `Runtime.TrackSubscriptionBytes`（局部预算预留/释放时同步增减 `MemorySnapshot.SubscriptionBytes`）
-  - `OnClose` → 释放 `AdmitSubscription` 占用的订阅槽
+- `LimitBytes` 原样报告配置值。`InFlightLight`、`InFlightHeavy`、`ActiveSyncWrites` 和 `ActiveSubscriptions` 分别表示占用的对应名额；一个同步提交可能同时占用广播名额，不能直接相加当作调用总数。
+- `WaitingCalls` 汇总五类工作队列，不含解码等待。`RejectedCalls` 累计工作队列和订阅名额饱和的拒绝，不统计所有输入超限、取消或局部预算失败。
+- `SubscriptionBytes` 汇总当前经订阅预算追踪的预留量，不是所有网络缓冲、Go 对象或调用方留存值的大小。库不从 OS 或 cgroup 推算预算，也不设置宿主的 `GOMEMLIMIT`。进程堆、GC 和 RSS 需由宿主另行观测。

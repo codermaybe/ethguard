@@ -5,7 +5,7 @@
 //
 // The WebSocket wire itself — HTTP Upgrade handshake, frame codec, and
 // connection lifecycle — lives in adapters/native and uses the Go standard
-// library only; see docs/design/wss-wire-contract.md.
+// library only; see docs/design/transport-contract.md.
 //
 // Response frames are validated by internal/sources/transport/jsonrpc/rpcwire, the same project-owned
 // codec the native HTTP adapter uses, so protocol errors keep the exact
