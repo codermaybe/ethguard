@@ -62,7 +62,7 @@ Go 1.26 的 duration fuzz 存在到期误报竞态（[golang/go#75804](https://g
 
 ## 3. 工具链与固定版本政策
 
-- 项目工具链来自 `go.mod` 的确切 go patch 指令；当前为 `go1.26.11`。
+- 项目工具链来自 `go.mod` 的确切 go patch 指令；当前为 `go1.26.12`。
   本地 `GOTOOLCHAIN=auto` 可下载工具链，`actions/setup-go` 后的 `local` 使用已安装版本。
   GoReleaser 自身的构建 Go 版本不改变项目二进制的编译工具链。
 - 禁止 `@latest`；固定工具仍需满足项目工具链下限。当前引用：
