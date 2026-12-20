@@ -482,6 +482,72 @@
         "repository-wide Go tests, vet and module tidiness on this follow-up tree; earlier S15 results apply to their recorded revisions only",
         "external providers/Anvil, cross-platform runs, long soak, release gates and performance measurements"
       ]
+    },
+    {
+      "stage": "S15 final combination",
+      "date": "2026-12-20",
+      "input_commit": "84584dd7a1a4e36df760f5d0299e6c7a7f50fa68",
+      "authority": "Local Linux acceptance closes S15 and satisfies P00. P01 may begin with a single-method FeeHistory baseline and review only; no implementation yet. No S16, release authorization or changes to cross-package execution flow, limits, signatures or lifecycle.",
+      "environment": "Linux amd64, Go 1.26.12, CPython 3.11.18, GoReleaser 2.20.0; normal Go caches allowed",
+      "changes": [
+        "Raised go.mod to Go 1.26.12 because of vulnerabilities in Go 1.26.11.",
+        "After the explicit supplier transport rendezvous in the test at 6fb758e3ef, e84b1e6344 removed the ineffective pre-admission started barrier.",
+        "Separated full-graph coverage instrumentation from race detection without changing workloads, deadlines or test assertions."
+      ],
+      "verification": [
+        {
+          "input_commit": "6fb758e3ef",
+          "command": "release.yml race fuzz targets FuzzValidate and FuzzNormalize",
+          "result": "PASS",
+          "observed": "1,000,000 executions each; historical only, not repeated on the final input"
+        },
+        {
+          "input_commit": "e84b1e6344",
+          "command": "go test -race -count=20 -run '^(TestReferenceParentStructuralFailureCannotHideBehindSupplier|TestCommonReferenceCompletesAncestryWithoutWaitingForMinority|TestReferenceRoundSourceIdentityIsFrozenBasis)$' ./internal/runtime",
+          "result": "PASS",
+          "observed": "Related runtime cleanup and cancellation and pool dependency and cancellation tests also passed with -race -count=1."
+        },
+        {
+          "input_commit": "be6c18e822",
+          "command": "go test -count=1 -v -run '^TestReleaseCandidateGate$' ./internal/verification",
+          "result": "PASS",
+          "observed": "Executed with real jq and offline GitHub fixtures, not skipped."
+        },
+        {
+          "input_commit": "a06fef5214",
+          "command": "bash scripts/release_api_diff.sh v0.0.1-beta.5",
+          "result": "INCOMPATIBLE",
+          "observed": "Isolated copy of the same source. Exit 0 means the report-only comparison completed, not that the API was compatible. Removals include UncertainField, UncertainResponse, UncertainResult and rpc.Decision.Diagnostics."
+        },
+        {
+          "command": "bash scripts/ci_check.sh",
+          "result": "PASS",
+          "observed": "Exit 0 on the working tree subsequently saved as 84584dd7a1. Two complete race runs passed: package-local atomic coverage (54.7%) and no coverage. Separate repository-wide atomic -coverpkg=./... coverage was 76.4%. TestVerification with -race -count=2 -shuffle=on and all other Linux gates passed."
+        },
+        {
+          "command": "go test ./...",
+          "result": "PASS",
+          "observed": "After commit: 67 packages passed, 14 had no tests."
+        },
+        {
+          "command": "bash scripts/release_check.sh",
+          "result": "PASS",
+          "observed": "After commit: formatting, module tidiness, generation checks, 80 Python tests, vet, Anvil compilation, both lint runs (zero issues), build and race passed. govulncheck: 0 reachable, 0 imported-package, 2 module-only findings."
+        },
+        {
+          "command": "bash scripts/release_build.sh --keep-artifacts && bash scripts/release_build.sh --verify-artifacts",
+          "result": "PASS",
+          "observed": "18 artifacts verified and 6 Linux amd64 smoke checks passed."
+        }
+      ],
+      "development_failures": [
+        "On a06fef5214 the first full pre-push run passed package-local race coverage. Combining -race with full-graph -coverpkg then timed out in ethadapter large-block logs delivery, internal/rpccall/read oversized JSON document_values and internal/subscription 20-block reorganization. These were timeouts, not data race reports. The final split runs do not constitute a pass of that combined instrumentation."
+      ],
+      "not_run": [
+        "Reconstruction of historical S00-S11 manifests, git diff --check and a repeat of the million-execution fuzz runs on the final input",
+        "Remote GitHub push, candidate workflow, publication or canary",
+        "Real Windows, Anvil or provider runs, long soak or production RSS measurement; no end-to-end performance claim"
+      ]
     }
   ]
 }

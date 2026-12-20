@@ -1,5 +1,7 @@
 # 项目路线图与新会话入口
 
+**当前结论（2026-12-20）。** `84584dd7a1` 的 S15 本地 Linux 组合验收完成，主控接受 P00。相对 `v0.0.1-beta.5` 的 API 比较报告了不兼容变化，不代表发布放行；各版本证据及未跑范围见[正式验收记录](../benchmarks/cross-package-2026-12-18/verification.json)。下一步按[已版本化的包内优化计划](../tmp/package-optimization-order-draft.md)开展 P01 FeeHistory 单方法基线与审查，尚未实施。没有 S16，未授权修改跨包执行流、限额、签名或生命周期。
+
 **当前架构状态（架构收口重构已完成）。** 当前源码已完成并发与内存治理简化、有界接口收口、读取裁决引擎统一以及 `internal/client` 扁平化：
 - 并发与内存治理：`internal/runtime/lanes.go` 提供 5 条静态并发信号量车道 `Limiter`（`LaneLight=64`、`LaneHeavy=8`、`LaneSync=32`、`LaneReceiptPoll=8`、`LaneSubFetch=4`）与 `subSem=16`；`internal/runtime/decode_gate.go` 提供 `decodeGate`（`min(max(GOMAXPROCS, 1), 2)` 槽位）；`internal/runtime/memory_status.go` 的 `MemorySnapshot` 提供 8 个实时字段；`Config.MaxMemoryBytes` 默认 0 使用默认槽位，正值按比例缩放 `heavySlots` 和 `maxSubs`（下限 1）；`defaultReceiveLimits` 按 `WorkloadSmall`/`WorkloadDynamic`/`WorkloadHeavy` 提供静态响应上限（64KiB / 1MiB / 8MiB）及 `MaxRequestBytes=2MiB`。
 - 订阅内存控制：`internal/subscription/memory.go` 保留单订阅局部 `AtomicMemoryBudget`、`PayloadArena`/`PayloadLease`、`estimateTransferBytes` 与 `RetainedNodes`，经 `RuntimeHooks.OnBytesChanged` 同步至 `runtime.TrackSubscriptionBytes`。
