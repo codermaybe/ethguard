@@ -107,6 +107,12 @@ func PrepareBlockDocumentChecked(req rpc.Request, rows jsonsafe.Value) (response
 	if err != nil {
 		return response.CanonicalDocument{}, err
 	}
+	var want string
+	if hash != nil {
+		want = hash.Hex()
+	} else {
+		want = "0x" + height.Text(16)
+	}
 	if err := rows.Elements(func(i int, row jsonsafe.Value) error {
 		fields, err := validateView(row)
 		if err == nil {
@@ -115,10 +121,10 @@ func PrepareBlockDocumentChecked(req rpc.Request, rows jsonsafe.Value) (response
 		if err != nil {
 			return fmt.Errorf("%w: receipt %d: %w", rpc.ErrMalformedResponse, i, err)
 		}
-		if hash != nil && checkedString(fields.BlockHash) != hash.Hex() {
+		if hash != nil && checkedString(fields.BlockHash) != want {
 			return fmt.Errorf("%w: receipt %d block hash does not match requested hash", rpc.ErrMalformedResponse, i)
 		}
-		if height != nil && checkedString(fields.BlockNumber) != "0x"+height.Text(16) {
+		if height != nil && checkedString(fields.BlockNumber) != want {
 			return fmt.Errorf("%w: receipt %d block number does not match requested number", rpc.ErrMalformedResponse, i)
 		}
 		return nil
