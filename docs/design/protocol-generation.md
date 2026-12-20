@@ -45,7 +45,7 @@ Header 可选尾字段是历史表示合同；已支持的新字段应有对应�
 
 ## 验证与维护
 
-生成工具链固定 Python 3.11 和 go.mod 声明的 Go 工具链语义。CI／发布工作流显式安装 Python 3.11；普通编译和运行不需要 Python。`go generate ./internal/protocol` 重建产物，`python internal/protocol/gen/generate.py --check` 校验新鲜度，`python -m unittest discover -s internal/protocol/gen -p "test_*.py"` 验证提取边界。
+生成工具链固定 Python 3.11 和 go.mod 声明的 Go 工具链语义。CI／发布工作流显式安装 Python 3.11；普通编译和运行不需要 Python。`go generate ./internal/protocol` 通过 Go 入口按 `ETHGUARD_PYTHON311`、`python3.11`、`python3`、`python` 顺序选择 CPython 3.11；明确指定的无效解释器直接失败，不回退。Go 入口从仓库根目录以相对脚本路径调用生成器，兼容本机容器包装器。`python internal/protocol/gen/generate.py --check` 校验新鲜度，`python -m unittest discover -s internal/protocol/gen -p "test_*.py"` 验证提取边界；检查路径只读，不写生成产物。
 
 生成验证应包括来源身份、未知语法／字段／表达式漂移失败、确定性、产物新鲜度和生成后的编译。算法验证使用 EIP 明示向量、原语原项目材料和固定官方参考执行；geth 可以作为差分 oracle，不能作为唯一预期来源。官方 tests 仓库中由 geth t8n 填充的样例必须保留其生成元数据。
 

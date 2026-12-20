@@ -10,8 +10,8 @@ on:
   push:
     branches: [master]
   pull_request:
-  # Weekly report-only passes (govulncheck, deadcode inventory) run off this
-  # cron; pull_request and push runs skip the two jobs via their `if`.
+  # Weekly report-only deadcode inventory runs off this cron; govulncheck is a
+# blocking gate on push and pull requests.
   schedule:
     - cron: '0 4 * * 1'
 
@@ -40,10 +40,7 @@ jobs:
           version: v2.20.0
           install-only: true
       - name: validate release configuration
-        run: |
-          goreleaser check
-          for script in scripts/*.sh; do bash -n "$script"; done
-          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+        run: bash ./scripts/ci_check.sh release-config
 
   # Gate 1: fast hygiene. Fail here before paying for the test matrix.
   check:
@@ -58,7 +55,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: shared source and compile gate
-        run: bash ./scripts/quality_check.sh
+        run: bash ./scripts/ci_check.sh quality
 
   # Gate 2: unit + race (part of the full suite; kept as one job while the
   # suite stays this fast — split into shards only when it grows).
@@ -73,14 +70,8 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: go test -race (package-local coverage)
-        run: ETHGUARD_REQUIRE_COMPLETE=1 go test -race -covermode=atomic -coverprofile=coverage.out ./...
-      - name: go test -race (cross-package coverage)
-        run: ETHGUARD_REQUIRE_COMPLETE=1 go test -race -covermode=atomic -coverpkg=./... -coverprofile=coverage-cross.out ./...
-      - name: coverage summary
-        run: |
-          go tool cover -func=coverage.out | tail -1
-          go tool cover -func=coverage-cross.out | tail -1
+      - name: package-local and cross-package race coverage
+        run: bash ./scripts/ci_check.sh coverage
       - uses: actions/upload-artifact@v7
         with:
           name: coverage
@@ -104,7 +95,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: TestVerification race ×2 shuffled
-        run: go test ./internal/verification/integration -run '^TestVerification' -race -count=2 -shuffle=on
+        run: bash ./scripts/ci_check.sh verification
 
   # Build once so compilation failures are distinguishable from test failures
   # in the required checks list.
@@ -118,7 +109,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: go build
-        run: go build ./...
+        run: bash ./scripts/ci_check.sh build
 
   # Cross-platform baseline: the tree must build and vet on Windows too.
   # .gitattributes pins LF checkouts, so the working tree is byte-identical
@@ -155,22 +146,8 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: native execution graph excludes all geth packages
-        run: |
-          native_packages="$(go list -deps . ./internal/runtime ./internal/sources/pool ./internal/rpccall/adjudication ./rpc ./ethapi ./internal/sources/transport/wss)"
-          if grep -Eq '^github\.com/(ethereum/go-ethereum|codermaybe/ethguard/ethadapter)(/|$)' <<< "$native_packages"; then
-            echo "::error::the native execution graph links geth or ethadapter"
-            grep -E '^github\.com/(ethereum/go-ethereum|codermaybe/ethguard/ethadapter)(/|$)' <<< "$native_packages"
-            exit 1
-          fi
-      - name: geth oracle stays in internal testkit
-        run: |
-          if ! go list -deps ./internal/verification/testkit/gethoracle | grep -q 'go-ethereum/ethclient'; then
-            echo "::error::the internal geth oracle does not expose its comparison client"
-            exit 1
-          fi
-      - name: native transport and oracle tests
-        run: go test ./internal/verification/testkit/gethoracle ./internal/sources/transport/http/... ./internal/sources/transport/jsonrpc/streamrpc/... ./internal/sources/transport/wss/... ./internal/sources/transport/ipc/...
+      - name: native graph, oracle, and transport tests
+        run: bash ./scripts/ci_check.sh linktime
 
   # Scheduled fuzzing exercises untrusted JSON and WebSocket frame parsers
   # outside the pull-request critical path. Any discovered input is emitted by
@@ -241,7 +218,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: pinned lint, default and anvil
-        run: bash ./scripts/lint.sh
+        run: bash ./scripts/ci_check.sh lint
 
   # Reachable vulnerabilities are a release gate. The repository-owned script
   # pins the scanner version so @latest cannot silently raise the Go toolchain
@@ -255,7 +232,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Scan reachable vulnerabilities
-        run: bash ./scripts/govulncheck.sh
+        run: bash ./scripts/ci_check.sh govulncheck
 
   # Weekly report-only dead-code inventory. Library exports are normally
   # unreachable from tests because external consumers reach them, so running

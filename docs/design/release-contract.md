@@ -7,7 +7,7 @@
 关联：`decisions.md` 0057（外部消费者前提）、[验证与证据合同](method-verification-pipeline.md#8-工具所有权与材料保留)（工具层所有权）、
 [live-canary-contract.md](live-canary-contract.md)（canary 证据分层）、
 `.github/workflows/{ci,release,live-canary}.yml`、`.goreleaser.yaml`、
-`scripts/{quality_check,lint,release_candidate,release_check,release_api_diff,release_build,govulncheck}.sh`。
+`scripts/{ci_check,quality_check,lint,release_candidate,release_check,release_api_diff,release_build,govulncheck}.sh`。
 
 ---
 
@@ -22,7 +22,7 @@
   即授权该固定提交在自动验证通过后发布。工作流不依赖 `release` Environment，
   不要求第二人审批，也不提供审批模式开关。合并或推送 `master` 只触发 CI，发布仍需
   维护者主动发起；不预先手工创建目标 tag。
-- **权限**：准备阶段只有 `contents: read`；唯一 `contents: write` job 通过
+- **权限**：准备阶段只有 `contents: read` 与 `actions: read`；唯一 `contents: write` job 通过
   `needs: prepare` 等待全部准备检查成功。准备阶段只生成 Actions artifact，
   不创建 tag、draft 或公开 Release。
 - **顺序**：固定 SHA → 质量门禁、API 报告、fuzz、构建与 smoke → 不可变候选 artifact
@@ -33,21 +33,30 @@
 
 | 入口 | 作用 | 输出与限制 |
 | --- | --- | --- |
-| `bash scripts/quality_check.sh` | CI 与 release 共用的格式、tidy、公开类型与内部协议生成新鲜度、协议提取规则测试、vet、anvil 纯编译门 | 需要 CPython 3.11.x；本地可用 `ETHGUARD_PYTHON311` 指定解释器；不运行完整测试或漏洞扫描 |
+| `bash scripts/quality_check.sh` | CI `check`、本地 push 门与 release 共用的格式、tidy、公开类型与内部协议生成新鲜度、协议提取规则测试、vet、anvil 纯编译快速门 | 需要 CPython 3.11.x；本地可用 `ETHGUARD_PYTHON311` 指定解释器；不运行完整测试或漏洞扫描 |
 | `bash scripts/release_candidate.sh` | 固定 SHA 与远端 master 一致、匹配 SHA 的 push CI 成功、清洁 checkout、版本与远端 tag / Release 不存在检查 | 仅执行远端读取；全部通过才写候选证据与 Actions 输出；API 失败标明资源及排查方向 |
-| `bash scripts/release_check.sh` | 调用共用 quality gate，再执行固定版本默认/anvil lint、build、全仓 race、可达漏洞扫描 | 不是离线流程；需要 `vuln.go.dev`；不代表完整发布验证 |
+| `bash scripts/release_check.sh` | 复用 quality、固定版本默认/anvil lint、build、一次无 coverage 全仓 race 与可达漏洞扫描 | 不重跑 CI coverage；需要 GoReleaser 以外的 Go 工具依赖网络及 `vuln.go.dev`；不代表完整发布验证 |
 | `bash scripts/lint.sh` | 固定golangci-lint 2.15.0，默认与anvil全仓扫描 | 生产、测试、`cmd` 与 `internal/verification/testkit`、生成器与生成代码全部纳入；没有本地链或provider请求 |
 | `bash scripts/release_api_diff.sh PREVIOUS_TAG` | 上一已发布版本与当前整模块公共 API 对比，包含删除的包 | `release-evidence/`；API 变化仅报告，工具、下载与导出错误失败 |
 | `bash scripts/release_build.sh` | GoReleaser snapshot、18 个产物校验、6 个本机入口 `-h` smoke | 成功才删除新建的 `dist`；失败保留；拒绝覆盖原有目录 |
 | `bash scripts/release_build.sh --keep-artifacts` | 相同构建验证，但保留候选产物 | 工作流在归档后清理 |
 | `bash scripts/release_build.sh --verify-artifacts` | 只读校验固定 18 项的文件集合与 SHA-256 | 不要求 GoReleaser，不运行或删除二进制 |
 | `release.yml` prepare | 以上入口，加 jsonsafe / wire 各 100 万次 race fuzz | 全部完成后才允许进入发布 job |
-| `ci.yml` release-config | GoReleaser schema、shell 语法、actionlint | push / PR 的配置门；不创建产物或发布 |
+| `bash scripts/ci_check.sh` | 串行执行 Linux push 的全部非定时阻塞门：release-config、quality、两轮 race coverage 与汇总、TestVerification race ×2 shuffled、build、native graph/oracle/传输测试、lint、govulncheck | Linux 本地 pre-push 入口；Go 临时工作区和本地 coverage 均使用受控临时目录，退出时清理，不覆盖仓内 coverage 文件、`release-evidence/` 或 `dist/` |
+| `bash scripts/ci_check.sh STAGE` | 运行 CI Linux job 对应的 `release-config`、`quality`、`coverage`、`verification`、`build`、`linktime`、`lint` 或 `govulncheck` 子步骤 | 供单独诊断或 CI job 调用；从仓库外调用也会定位仓库根目录 |
+| `ci.yml` release-config | GoReleaser schema、shell 语法、固定 actionlint v1.7.12 | push / PR 的配置门；CI 通过固定版本的 GoReleaser action 安装工具；不创建产物或发布 |
 
-本地构建入口要求 Linux amd64、Bash 4+、Go、GoReleaser、`sha256sum`；API 入口要求
-Go 和 jq。质量门禁另要求 CPython 3.11（固定 minor，保证 AST 审计身份一致），协议生成与提取测试仅使用标准库和已固定的本地来源，不在门禁时下载 Python 依赖。`quality_check.sh` 是 CI `check` job 与 `release_check.sh` 共用的入口；它优先寻找 `python3.11`，也接受 `ETHGUARD_PYTHON311` 指定路径，拒绝其他 minor 或实现。
-工作流使用 Ubuntu runner，另使用预装的 gh、jq 和 tar。本地脚本验证当前工作树，不声称绑定提交；发布工作流另行检查 SHA、匹配该 SHA 的 push CI 成功状态与 checkout 清洁性。
-CI 的 coverage、verification、Windows 和 link-time jobs 保持独立门，release candidate 要求同一 SHA 的 push CI workflow 已成功，避免发布绕过这些门。
+日常 Go 功能开发可从仓库根目录运行 `go test ./...`，并按改动范围运行相关包测试；它不要求 Python、GoReleaser 或 CI 专用分析工具。
+
+脚本入口均由 Bash 4+ 驱动并要求 Go 工具链；共享 quality 门还要求 CPython 3.11.x（`ETHGUARD_PYTHON311` 可指定，指定错误不会回退）。Linux pre-push 的 release-config 另要求 PATH 上 GoReleaser v2.20.0；固定 actionlint v1.7.12、golangci-lint v2.15.0、govulncheck v1.9.0 由脚本按版本调用。完整 Linux push、coverage 和 release 门还要求 PATH 上有可执行 `jq`，供候选门禁测试调用；quality 和其他单独 stage 不依赖 jq。候选脚本需 `git` 与 `gh`，以及 GitHub Actions 候选前提：dispatch 对应的固定 SHA 仍为 master HEAD、匹配 SHA 的 push CI 成功、checkout 干净且版本未被 tag 或 Release 占用；它只读远端状态，不替代发布授权。
+
+`bash scripts/quality_check.sh` 是共享快速门，适合先检查格式、模块与生成物、协议规则、vet 和 anvil 纯编译。它需要 `go.mod` 指定的 Go 工具链以及 CPython 3.11.x；可用 `ETHGUARD_PYTHON311=/path/to/python3.11` 指定 CPython 3.11，不接受其他 minor 或实现。
+
+`bash scripts/ci_check.sh` 是 Linux 本地推送门，按 push 参数串行运行 `ci.yml` 的所有非定时 Linux 阻塞步骤。`scripts/ci_check.sh` 是实现入口，`quality_check.sh` 与 `release_check.sh` 是保留的外部转发入口。它需要 Linux、Bash 4+、项目 Go、CPython 3.11.x，以及 PATH 上的 GoReleaser v2.20.0；actionlint v1.7.12、golangci-lint v2.15.0 和 govulncheck v1.9.0 由固定版本命令使用。工具或模块首次下载需要 Go 网络访问，可达漏洞扫描还需要访问 `vuln.go.dev`。本地 coverage 文件写到独立 `/tmp` 目录并随脚本退出清理；脚本保留 `GOCACHE`，不会覆盖仓内 `coverage.out`、`coverage-cross.out`、`release-evidence/` 或 `dist/`。CI coverage job 仍在工作区生成这两个固定文件并上传为 7 天 artifact。该入口接受上述 stage 名作为唯一参数，也可从仓库外运行。
+
+`bash scripts/release_check.sh` 是较窄的本地发布门：复用共享快速门、lint、build、一次无 coverage 全仓 race 与 govulncheck，不重复 CI coverage，也不要求 GoReleaser。lint/scanner 首次安装需要 Go 网络访问，漏洞扫描还需要访问 `vuln.go.dev`。正式 `release.yml` 另在固定 SHA 上执行 API 报告、发布 fuzz、GoReleaser 产物与 smoke 复验等发布专属步骤；本地脚本成功不替代远端 SHA、CI 状态或发布授权检查。
+
+`ci.yml` 的 Windows-only job 在 Windows runner 上执行 build、vet、传输/IPC/geth adapter race 测试和真实 named-pipe 集成；Linux 本地推送门不模拟 Windows I/O。仅 schedule 触发的 fuzz job 是阻塞门，deadcode inventory 是 `continue-on-error` 的报告门；两者不包含在本地 push 入口或 `release_check.sh` 中。
 
 候选校验的回归测试执行实际 `release_candidate.sh`，以隔离的只读 `git` / `gh`
 响应覆盖无 Environment 也能准备候选、权限错误、提交变化、重复版本和成功输出。

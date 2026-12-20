@@ -30,20 +30,30 @@ func main() {
 		}
 		dir = parent
 	}
-	var python string
-	for _, name := range []string{"python3.11", "python3", "python"} {
-		if path, e := exec.LookPath(name); e == nil {
-			if e = exec.CommandContext(ctx, path, "-c", "import sys; sys.exit(0 if sys.version_info[:2] == (3, 11) else 1)").Run(); e == nil {
+	python := os.Getenv("ETHGUARD_PYTHON311")
+	if python != "" {
+		if err := checkPython(ctx, python); err != nil {
+			fmt.Fprintf(os.Stderr, "protocol/gen: ETHGUARD_PYTHON311 must point to CPython 3.11.x: %s\n", python)
+			os.Exit(1)
+		}
+	} else {
+		for _, name := range []string{"python3.11", "python3", "python"} {
+			path, e := exec.LookPath(name)
+			if e == nil && checkPython(ctx, path) == nil {
 				python = path
 				break
 			}
 		}
 	}
 	if python == "" {
-		fmt.Fprintln(os.Stderr, "protocol/gen: Python 3.11.x required (other minors are unsupported)")
+		fmt.Fprintln(os.Stderr, "protocol/gen: CPython 3.11.x required (other versions and implementations are unsupported)")
 		os.Exit(1)
 	}
-	args := append([]string{filepath.Join(dir, "internal", "protocol", "gen", "generate.py")}, os.Args[1:]...)
+	if len(os.Args) == 2 && os.Args[1] == "--print-python" {
+		fmt.Println(python)
+		return
+	}
+	args := append([]string{filepath.Join("internal", "protocol", "gen", "generate.py")}, os.Args[1:]...)
 	cmd := exec.CommandContext(ctx, python, args...)
 	cmd.Dir = dir
 	cmd.Stdout = os.Stdout
@@ -56,4 +66,8 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+func checkPython(ctx context.Context, path string) error {
+	return exec.CommandContext(ctx, path, "-c", "import sys; sys.exit(0 if sys.implementation.name == 'cpython' and sys.version_info[:2] == (3, 11) else 1)").Run()
 }
