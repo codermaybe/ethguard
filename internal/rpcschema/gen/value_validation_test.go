@@ -270,9 +270,13 @@ func runValueGeneratedTests(t *testing.T, reg *registry, roots map[string]*ref, 
 	if err != nil || !bytes.Equal(first, second) {
 		t.Fatal("value emission is nondeterministic", err)
 	}
+	gotmp := filepath.Join(dir, ".gotmp")
+	if err := os.MkdirAll(gotmp, 0700); err != nil {
+		t.Fatal(err)
+	}
 	cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "./...")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOWORK=off", "GOTOOLCHAIN=local", "GOPROXY=off")
+	cmd.Env = append(os.Environ(), "GOWORK=off", "GOTOOLCHAIN=local", "GOPROXY=off", "GOTMPDIR="+gotmp)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("generated value contract: %v\n%s", err, output)
 	}
