@@ -2,6 +2,7 @@ package methods
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 
 	syncingobject "github.com/codermaybe/ethguard/internal/ethobject/syncing"
@@ -10,13 +11,16 @@ import (
 )
 
 func TestSyncingRejectsMalformedOfficialFieldsBeforeSourceSelection(t *testing.T) {
-	for _, raw := range []string{`{"currentBlock":null}`, `{"highestBlock":3}`, `{"startingBlock":"negative"}`} {
-		if _, err := normalizeSyncing(json.RawMessage(raw)); err == nil {
-			t.Fatalf("invalid progress entered local selection: %s", raw)
+	spec := registeredPlan(t, MethodSyncing)
+	for _, raw := range []string{`{"currentBlock":null}`, `{"highestBlock":3}`, `{"startingBlock":"negative"}`, `{"currentBlock":1e1000}`} {
+		if _, err := spec.Normalize(json.RawMessage(raw)); !errors.Is(err, rpc.ErrMalformedResponse) {
+			t.Fatalf("normalize invalid progress %s: %v", raw, err)
+		}
+		if _, err := processEngineRawForTest(t.Context(), spec.Engine, rpc.Request{Method: MethodSyncing}, json.RawMessage(raw), nil); !errors.Is(err, rpc.ErrMalformedResponse) {
+			t.Fatalf("admit invalid progress %s: %v", raw, err)
 		}
 	}
 	const raw = `{"currentBlock":"0x1","txIndexRemainingBlocks":"0x10"}`
-	spec := registeredPlan(t, MethodSyncing)
 	if key, err := spec.Normalize(json.RawMessage(raw)); err != nil || key != raw {
 		t.Fatalf("source comparison key = %q, %v", key, err)
 	}

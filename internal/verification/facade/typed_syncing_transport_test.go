@@ -3,6 +3,7 @@ package ethguard_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/big"
 	"reflect"
@@ -16,6 +17,40 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 	"github.com/ethereum/go-ethereum"
 )
+
+func TestSyncProgressRetainsOpaqueCounterFromSelectedSource(t *testing.T) {
+	const raw = `{"currentBlock":"0x1","opaque":{"count":1e1000}}`
+	for _, tc := range []struct {
+		name   string
+		count  int
+		status rpc.Status
+	}{
+		{"local", 2, rpc.Selected},
+		{"forwarded", 1, rpc.Forwarded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, nodes := fleet(t, tc.count)
+			for _, node := range nodes {
+				node.ReturnRaw(methods.MethodSyncing, json.RawMessage(raw))
+			}
+			if _, err := client.Normalize(methods.MethodSyncing, json.RawMessage(raw)); !errors.Is(err, rpc.ErrMalformedResponse) {
+				t.Fatalf("whole-source comparison key error = %v", err)
+			}
+			progress, result, err := client.SyncProgress(t.Context())
+			if err != nil || progress == nil || progress.CurrentBlock == nil || *progress.CurrentBlock != "0x1" {
+				t.Fatalf("official sync progress = %+v, %v", progress, err)
+			}
+			d := result.Decision
+			if d == nil || d.Status != tc.status || string(d.Value) != `{"currentBlock":"0x1"}` || len(d.Support) != 1 || d.Extensions == nil || len(d.Extensions.Fields) != 1 {
+				t.Fatalf("unexpected progress decision: %+v", d)
+			}
+			field := d.Extensions.Fields[0]
+			if field.Path != "/opaque" || string(field.Value) != `{"count":1e1000}` || !reflect.DeepEqual(field.Sources, d.Support) {
+				t.Fatalf("original counter or supporting source lost: %+v, support=%+v", field, d.Support)
+			}
+		})
+	}
+}
 
 // These synthetic wire fixtures exercise the public projection, not provider
 // behavior. Each remaining counter must independently keep upstream Done false

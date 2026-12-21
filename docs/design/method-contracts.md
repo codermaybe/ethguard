@@ -59,7 +59,7 @@
 - `eth_chainId` 比较十六进制数量，`net_version` 比较规范非负十进制网络 ID，允许零。两者不能互换，也不能用连接时的身份检查代替本次裁决。
 - 余额、账户交易计数、代码和存储比较同一状态上的数量或数据，存储字为 32 字节。跨源一致不等于验证状态树。`pending` 状态只作本地观察。
 - `eth_gasPrice`、`eth_maxPriorityFeePerGas`、`eth_blobBaseFee` 和非 pending 的 `eth_estimateGas` 取较低中位数。估算还要指向同一状态；pending 估算只作本地观察。
-- `net_peerCount`、`net_listening`、`eth_syncing` 是节点本地事实。同步状态只接受 `false` 或符合形态的进度对象，不接受 `true`；可选计数的缺失不等于已同步完成。
+- `net_peerCount`、`net_listening`、`eth_syncing` 是节点本地事实。同步状态只接受 `false` 或符合形态的进度对象，不接受 `true`；可选计数的缺失不等于已同步完成。未知字段按扩展交付，不因数值超出 `float64` 范围而跳过合格来源。
 
 ### 区块、交易与回执
 
