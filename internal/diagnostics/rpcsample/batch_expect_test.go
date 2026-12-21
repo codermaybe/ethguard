@@ -459,18 +459,16 @@ func replayCapturedCase(t *testing.T, mode string, floor int, group []rpcsample.
 	if err != nil {
 		return expectCase{}, err
 	}
-	_, prepErr := frozen.PrepareMethod(t.Context(), plan)
+	prepErr := frozen.ApplyReferenceDefault(plan)
+	if prepErr == nil {
+		_, prepErr = frozen.PrepareMethod(t.Context(), plan)
+	}
 	prepared := frozen.Request()
 	if prepErr == nil {
 		prepErr = plan.CheckPending(prepared)
 	}
-	if prepErr == nil && plan.Reference.EIP1898 && len(plan.Reference.Positions) > 0 {
-		pos := plan.Reference.Positions[0]
-		if pos < len(prepared.Params) {
-			if obj, ok := prepared.Params[pos].(map[string]any); ok {
-				_, _, _, prepErr = rpc.ValidateEIP1898Object(method, obj)
-			}
-		}
+	if prepErr == nil {
+		_, prepErr = plan.ReferenceRequirement(prepared)
 	}
 	obs := make([]rpc.Observation, len(group))
 	slots := make([]adjudication.SlotObservation, len(group))

@@ -2,6 +2,7 @@ package adjudication
 
 import (
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -50,191 +51,201 @@ func (p ReadPlan) referenceDefaultNeeded(req rpc.Request) bool {
 	return pos >= 0 && pos <= len(req.Params) && (pos == len(req.Params) || req.Params[pos] == nil)
 }
 
-// ReferenceRequirement reports the moving tag or fixed height this request
-// needs, and whether establishment is needed at all. The
-// derivation and the rewrite in the frozen request read the same
-// declaration, so a position either declares and rewrites or does neither.
-// Distinct moving range endpoints carry separate requirements on the same basis.
-func (p ReadPlan) ReferenceRequirement(req rpc.Request) (rpc.ReferenceRequest, bool) {
-	if p.Reference.ImplicitTag != "" {
-		return referenceValue(p.Reference.ImplicitTag)
+// ReferenceRequirement returns a zero request only when no establishment is
+// needed. An unsupported selector is a local error, not a pass-through pin.
+func (p ReadPlan) ReferenceRequirement(req rpc.Request) (rpc.ReferenceRequest, error) {
+	s := p.Reference
+	if s.ImplicitTag != "" {
+		return MinedReference(s.ImplicitTag)
 	}
-	if p.Reference.EIP1898 {
-		// A hand-assembled plan can declare EIP1898 without a position: the
-		// compiled-plan validator rejects that combination, but this seam
-		// owns the runtime half of the guard. With no position to carry the
-		// object, no request can need an anchor here.
-		if len(p.Reference.Positions) == 0 {
-			return rpc.ReferenceRequest{}, false
-		}
-		pos := p.Reference.Positions[0]
-		if pos < 0 || pos >= len(req.Params) {
-			return rpc.ReferenceRequest{}, false
-		}
-		if obj, ok := req.Params[pos].(map[string]any); ok {
-			// The object must compose before its tag can declare a need: an
-			// invalid object is the rewrite's local rejection, and a read
-			// that would reject locally never establishes. Explicit hashes and
-			// pending need no reference; numeric heights and earliest do.
-			_, _, _, err := rpc.ValidateEIP1898Object(req.Method, obj)
-			if err != nil {
-				return rpc.ReferenceRequest{}, false
-			}
-			return referenceValue(obj["blockNumber"])
-		}
-		// A string at the position belongs to the anchored layer below.
-	}
-	switch p.Reference.Kind {
+	switch s.Kind {
 	case ReferenceShapeHashAt, ReferenceShapeHeightAt:
 		var selected rpc.ReferenceRequest
-		needed := false
-		for _, pos := range p.Reference.Positions {
+		for _, pos := range s.Positions {
 			if pos < 0 || pos >= len(req.Params) {
+				return rpc.ReferenceRequest{}, fmt.Errorf("rpc: %s missing block reference at %d: %w", req.Method, pos, rpc.ErrInvalidRequest)
+			}
+			need, err := s.positionRequirement(req.Method, req.Params[pos])
+			if err != nil {
+				return rpc.ReferenceRequest{}, err
+			}
+			if need.Kind == "" {
 				continue
 			}
-			request, ok := referenceValue(req.Params[pos])
-			if ok && needed && request != selected {
-				return rpc.ReferenceRequest{}, false
+			if selected.Kind != "" && selected != need {
+				return rpc.ReferenceRequest{}, fmt.Errorf("rpc: %s mixes block references %q and %q: %w", req.Method, selected.Spelling(), need.Spelling(), rpc.ErrInvalidRequest)
 			}
-			if ok {
-				selected, needed = request, true
+			selected = need
+		}
+		return selected, nil
+	case ReferenceShapeHeightFieldsAt:
+		return s.fieldsRequirement(req)
+	}
+	return rpc.ReferenceRequest{}, nil
+}
+
+func (s ReferenceSpec) positionRequirement(method string, value any) (rpc.ReferenceRequest, error) {
+	if s.Kind == ReferenceShapeHeightAt {
+		return HeightReference(value)
+	}
+	if obj, ok := value.(map[string]any); ok && s.EIP1898 {
+		if _, _, _, err := rpc.ValidateEIP1898Object(method, obj); err != nil {
+			return rpc.ReferenceRequest{}, err
+		}
+		if _, pinned := obj["blockHash"]; pinned {
+			return rpc.ReferenceRequest{}, nil
+		}
+		value = obj["blockNumber"]
+	} else if text, ok := value.(string); ok && s.HashMethod == "" && validReferenceHash(text) {
+		// A by-number method switches to HashMethod only after establishment.
+		return rpc.ReferenceRequest{}, nil
+	}
+	if text, ok := value.(string); ok && rpc.IsPendingReference(text) {
+		return rpc.ReferenceRequest{}, nil
+	}
+	return MinedReference(value)
+}
+
+// HeightReference is the positional height grammar used by fee history. Only
+// this shape admits frozen JSON integers. Never round them through float64.
+func HeightReference(value any) (rpc.ReferenceRequest, error) {
+	switch v := value.(type) {
+	case json.Number:
+		height, err := strconv.ParseUint(string(v), 10, 64)
+		if err != nil {
+			return rpc.ReferenceRequest{}, fmt.Errorf("invalid block height: %w", rpc.ErrInvalidRequest)
+		}
+		return rpc.ReferenceRequest{Kind: rpc.ReferenceHeight, Height: height}, nil
+	case string:
+		if strings.EqualFold(v, "pending") {
+			return rpc.ReferenceRequest{}, nil
+		}
+		if strings.HasPrefix(v, "0X") {
+			return rpc.ReferenceRequest{}, fmt.Errorf("invalid block height prefix: %w", rpc.ErrInvalidRequest)
+		}
+	}
+	return MinedReference(value)
+}
+
+// MinedReference parses only selectors that require establishment. A hash is
+// not a height, even when enough leading zeroes make its value fit in uint64.
+func MinedReference(value any) (rpc.ReferenceRequest, error) {
+	text, ok := value.(string)
+	if ok && len(text) != 66 {
+		if strings.HasPrefix(text, "0x") || strings.HasPrefix(text, "0X") {
+			if height, err := rpc.ParseHexQuantity(text); err == nil {
+				return rpc.ReferenceRequest{Kind: rpc.ReferenceHeight, Height: height}, nil
+			}
+		} else {
+			switch tag := strings.ToLower(text); tag {
+			case "latest", "safe", "finalized":
+				return rpc.ReferenceRequest{Kind: rpc.ReferenceKind(tag)}, nil
+			case "earliest":
+				return rpc.ReferenceRequest{Kind: rpc.ReferenceHeight}, nil
 			}
 		}
-		return selected, needed
-	case ReferenceShapeHeightFieldsAt:
-		return p.fieldsRequirement(req)
 	}
-	return rpc.ReferenceRequest{}, false
+	return rpc.ReferenceRequest{}, fmt.Errorf("expected a mined block tag or height: %w", rpc.ErrInvalidRequest)
 }
 
-func referenceValue(value any) (rpc.ReferenceRequest, bool) {
-	spelling, ok := value.(string)
-	if !ok {
-		return rpc.ReferenceRequest{}, false
+func validReferenceHash(text string) bool {
+	if len(text) != 66 || !strings.HasPrefix(text, "0x") {
+		return false
 	}
-	lower := strings.ToLower(spelling)
-	if movingTags[lower] {
-		return rpc.ReferenceRequest{Kind: rpc.ReferenceKindForTag(lower)}, true
-	}
-	if lower == "earliest" {
-		return rpc.ReferenceRequest{Kind: rpc.ReferenceHeight}, true
-	}
-	if len(spelling) == 66 {
-		return rpc.ReferenceRequest{}, false // an explicit block hash
-	}
-	if height, err := rpc.ParseHexQuantity(spelling); err == nil {
-		return rpc.ReferenceRequest{Kind: rpc.ReferenceHeight, Height: height}, true
-	}
-	return rpc.ReferenceRequest{}, false
+	var decoded [32]byte
+	_, err := hex.Decode(decoded[:], []byte(text[2:]))
+	return err == nil
 }
 
-// fieldsRequirement mirrors the field-anchoring declaration: a missing bound
-// inherits an explicit moving tag or defaults to latest. A blockHash pin needs
-// no establishment; different moving range bounds retain separate evidence.
-func (p ReadPlan) fieldsRequirement(req rpc.Request) (rpc.ReferenceRequest, bool) {
-	if p.Reference.ParamPos < 0 || p.Reference.ParamPos >= len(req.Params) {
-		return rpc.ReferenceRequest{}, false
+// A missing raw bound inherits the other moving level, otherwise latest.
+// Typed filters already supply both bounds. The lower fixed height is reached
+// along the upper endpoint's path; only a distinct moving start needs two pins.
+func (s ReferenceSpec) fieldsRequirement(req rpc.Request) (rpc.ReferenceRequest, error) {
+	if s.ParamPos < 0 || s.ParamPos >= len(req.Params) || len(s.Fields) == 0 {
+		return rpc.ReferenceRequest{}, fmt.Errorf("missing range selector: %w", rpc.ErrInvalidRequest)
 	}
-	obj, ok := req.Params[p.Reference.ParamPos].(map[string]any)
+	obj, ok := req.Params[s.ParamPos].(map[string]any)
 	if !ok {
-		return rpc.ReferenceRequest{}, false
+		return rpc.ReferenceRequest{}, fmt.Errorf("expected range object: %w", rpc.ErrInvalidRequest)
 	}
 	if _, pinned := obj["blockHash"]; pinned {
-		return rpc.ReferenceRequest{}, false
+		for _, field := range s.Fields {
+			if _, present := obj[field]; present {
+				return rpc.ReferenceRequest{}, fmt.Errorf("rpc: %s mixes blockHash with %q: %w", req.Method, field, rpc.ErrInvalidRequest)
+			}
+		}
+		return rpc.ReferenceRequest{}, nil
 	}
-	if len(p.Reference.Fields) == 0 {
-		return rpc.ReferenceRequest{}, false
-	}
-	// Missing bounds inherit the other explicit moving level, otherwise
-	// latest. An explicit lower height needs no independent reference; its
-	// identity is established by walking the frozen upper endpoint's path.
-	values := make([]any, len(p.Reference.Fields))
-	defaultTag := "latest"
-	for _, field := range p.Reference.Fields {
-		if tag, ok := obj[field].(string); ok && movingTags[strings.ToLower(tag)] {
-			defaultTag = strings.ToLower(tag)
-			break
+	var start, end rpc.ReferenceRequest
+	fallback := rpc.ReferenceRequest{Kind: rpc.ReferenceLatest}
+	for i, field := range s.Fields {
+		value, present := obj[field]
+		if !present {
+			continue
+		}
+		bound, err := MinedReference(value)
+		if err != nil {
+			return rpc.ReferenceRequest{}, fmt.Errorf("%s: %w", field, err)
+		}
+		if bound.Kind != rpc.ReferenceHeight {
+			fallback = bound
+		}
+		if i == 0 {
+			start = bound
+		}
+		if i == len(s.Fields)-1 {
+			end = bound
 		}
 	}
-	for i, field := range p.Reference.Fields {
-		values[i] = obj[field]
-		if _, ok := obj[field]; !ok {
-			values[i] = defaultTag
-		}
+	if start.Kind == "" {
+		start = fallback
 	}
-	end, ok := referenceValue(values[len(values)-1])
-	if !ok {
-		return rpc.ReferenceRequest{}, false
+	if end.Kind == "" {
+		end = fallback
 	}
-	start, hasStart := referenceValue(values[0])
-	if hasStart && start.Kind != rpc.ReferenceHeight && start != end {
+	if start.Kind != rpc.ReferenceHeight && start != end {
 		start.RangeEnd = &end
-		return start, true
+		return start, nil
 	}
-	return end, true
+	return end, nil
 }
 
 // rewriteReference updates only declared slots through the owning frozen request.
-// The established evidence is a value; rewriting never performs network I/O.
+// Independently invoked rewrites enforce the same selector and evidence checks.
 func (p ReadPlan) rewriteReference(req rpc.Request, ref rpc.ReferenceEvidence, refOK bool, basis Basis, set func(int, any) error) (string, error) {
-	if p.Reference.EIP1898 {
-		if len(p.Reference.Positions) == 0 {
-			return "", nil
-		}
-		pos := p.Reference.Positions[0]
-		if pos >= 0 && pos < len(req.Params) {
-			if obj, ok := req.Params[pos].(map[string]any); ok {
-				return p.rewriteEIP1898Object(req.Method, pos, obj, ref, refOK, basis, set)
+	s := p.Reference
+	if s.Kind == ReferenceShapeNone {
+		return "", nil
+	}
+	need, err := p.ReferenceRequirement(req)
+	if err != nil || need.Kind == "" {
+		return "", err
+	}
+	spell, err := servingReferenceSpelling(s.Kind, ref, refOK, need.Spelling(), basis)
+	if err != nil {
+		return "", err
+	}
+	if s.Kind == ReferenceShapeHeightFieldsAt {
+		return s.rewriteHeightFields(req, need, ref, spell, basis, set)
+	}
+	for _, pos := range s.Positions {
+		if len(s.Positions) > 1 {
+			position, err := s.positionRequirement(req.Method, req.Params[pos])
+			if err != nil {
+				return "", err
+			}
+			if position.Kind == "" {
+				continue
 			}
 		}
-	}
-	switch p.Reference.Kind {
-	case ReferenceShapeHashAt, ReferenceShapeHeightAt:
-		return p.rewriteStringPositions(req, ref, refOK, basis, set)
-	case ReferenceShapeHeightFieldsAt:
-		return p.rewriteHeightFields(req, ref, refOK, basis, set)
-	}
-	return "", nil
-}
-
-func (p ReadPlan) rewriteEIP1898Object(method string, pos int, obj map[string]any, ref rpc.ReferenceEvidence, refOK bool, basis Basis, set func(int, any) error) (string, error) {
-	pinned, _, _, err := rpc.ValidateEIP1898Object(method, obj)
-	if err != nil {
-		return "", err
-	}
-	requirement, needed := referenceValue(obj["blockNumber"])
-	if !needed {
-		return "", nil
-	}
-	hash, err := servingReferenceHash(ref, refOK, requirement.Spelling(), basis)
-	if err != nil {
-		return "", err
-	}
-	return hash, set(pos, rpc.EIP1898Rewrite(hash, pinned))
-}
-
-func (p ReadPlan) rewriteStringPositions(req rpc.Request, ref rpc.ReferenceEvidence, refOK bool, basis Basis, set func(int, any) error) (string, error) {
-	if _, err := singleAnchorTag(req.Method, req.Params, p.Reference.Positions); err != nil {
-		return "", err
-	}
-	need, needed := p.ReferenceRequirement(req)
-	if !needed {
-		return "", nil
-	}
-	spell, err := servingReferenceSpelling(p.Reference.Kind, ref, refOK, need.Spelling(), basis)
-	if err != nil {
-		return "", err
-	}
-	for _, pos := range p.Reference.Positions {
-		if pos < 0 || pos >= len(req.Params) {
-			continue
-		}
-		if _, ok := referenceValue(req.Params[pos]); !ok {
-			continue
-		}
 		var value any = spell
-		if p.Reference.EIP1898 && p.Reference.Kind == ReferenceShapeHashAt {
-			value = rpc.EIP1898Rewrite(spell, false)
+		if s.EIP1898 {
+			obj, _ := req.Params[pos].(map[string]any)
+			pin := rpc.EIP1898Rewrite(spell, false)
+			if flag, present := obj["requireCanonical"]; present {
+				pin["requireCanonical"] = flag
+			}
+			value = pin
 		}
 		if err := set(pos, value); err != nil {
 			return "", err
@@ -243,92 +254,53 @@ func (p ReadPlan) rewriteStringPositions(req rpc.Request, ref rpc.ReferenceEvide
 	return spell, nil
 }
 
-func (p ReadPlan) rewriteHeightFields(req rpc.Request, ref rpc.ReferenceEvidence, refOK bool, basis Basis, set func(int, any) error) (string, error) {
-	pos := p.Reference.ParamPos
-	if pos < 0 || pos >= len(req.Params) {
-		return "", nil
-	}
-	obj, ok := req.Params[pos].(map[string]any)
-	if !ok {
-		return "", nil
-	}
-	if _, pinned := obj["blockHash"]; pinned {
-		for _, field := range p.Reference.Fields {
-			if _, present := obj[field]; present {
-				return "", fmt.Errorf("rpc: %s mixes blockHash with %q: %w", req.Method, field, rpc.ErrInvalidRequest)
-			}
-		}
-		return "", nil
-	}
-	requirement, needed := p.fieldsRequirement(req)
-	if !needed {
-		return "", nil
-	}
-	if !refOK {
-		return "", rpc.ErrReferenceRequired
-	}
-	if err := ValidateReferenceEvidence(ReferencePurposeBusiness, basis, requirement.Spelling(), ref); err != nil {
-		return "", err
-	}
-	if requirement.RangeEnd != nil {
+func (s ReferenceSpec) rewriteHeightFields(req rpc.Request, need rpc.ReferenceRequest, ref rpc.ReferenceEvidence, spell string, basis Basis, set func(int, any) error) (string, error) {
+	end := spell
+	if need.RangeEnd != nil {
 		if ref.RangeEnd == nil {
 			return "", rpc.ErrReferenceRequired
 		}
-		if err := ValidateReferenceEvidence(ReferencePurposeBusiness, basis, requirement.RangeEnd.Spelling(), *ref.RangeEnd); err != nil {
+		if err := ValidateReferenceEvidence(ReferencePurposeBusiness, basis, need.RangeEnd.Spelling(), *ref.RangeEnd); err != nil {
 			return "", err
 		}
 		if ref.Height > ref.RangeEnd.Height {
 			return "", fmt.Errorf("%w: range begins after its frozen upper endpoint", rpc.ErrInvalidRequest)
 		}
+		end = "0x" + strconv.FormatUint(ref.RangeEnd.Height, 16)
 	}
+	obj := req.Params[s.ParamPos].(map[string]any)
 	var filtered map[string]any
-	for i, field := range p.Reference.Fields {
-		value, present := obj[field]
-		tag, isString := value.(string)
-		if !present || isString && movingTags[strings.ToLower(tag)] {
-			if filtered == nil {
-				filtered = make(map[string]any, len(obj)+len(p.Reference.Fields))
-				for key, value := range obj {
-					filtered[key] = value
+	for i, field := range s.Fields {
+		if value, present := obj[field]; present {
+			bound, err := MinedReference(value)
+			if err != nil {
+				return "", err
+			}
+			if bound.Kind == rpc.ReferenceHeight {
+				if i == 0 && bound.Height > ref.Height {
+					return "", fmt.Errorf("%w: fromBlock is greater than toBlock", rpc.ErrInvalidRequest)
 				}
+				continue
 			}
-			selected := ref
-			if requirement.RangeEnd != nil && i == len(p.Reference.Fields)-1 {
-				selected = *ref.RangeEnd
-			}
-			filtered[field] = "0x" + strconv.FormatUint(selected.Height, 16)
 		}
-	}
-	checked := obj
-	if filtered != nil {
-		checked = filtered
-	}
-	lower, lowerOK := referenceValue(checked[p.Reference.Fields[0]])
-	upper, upperOK := referenceValue(checked[p.Reference.Fields[len(p.Reference.Fields)-1]])
-	if lowerOK && upperOK && lower.Kind == rpc.ReferenceHeight && upper.Kind == rpc.ReferenceHeight && lower.Height > upper.Height {
-		return "", fmt.Errorf("%w: fromBlock is greater than toBlock", rpc.ErrInvalidRequest)
+		if filtered == nil {
+			filtered = make(map[string]any, len(obj)+len(s.Fields))
+			for key, value := range obj {
+				filtered[key] = value
+			}
+		}
+		if i == len(s.Fields)-1 {
+			filtered[field] = end
+		} else {
+			filtered[field] = spell
+		}
 	}
 	if filtered == nil {
 		return "", nil
 	}
-	return "0x" + strconv.FormatUint(ref.Height, 16), set(pos, filtered)
+	return spell, set(s.ParamPos, filtered)
 }
 
-// servingReferenceHash is the hash spelling of the establishment contract:
-// the established evidence must serve the tag on the frozen invocation basis.
-func servingReferenceHash(ref rpc.ReferenceEvidence, refOK bool, tag string, basis Basis) (string, error) {
-	if !refOK {
-		return "", fmt.Errorf("reference: missing established evidence: %w", rpc.ErrReferenceRequired)
-	}
-	if err := ValidateReferenceEvidence(ReferencePurposeBusiness, basis, tag, ref); err != nil {
-		return "", err
-	}
-	return ref.Hash, nil
-}
-
-// servingReferenceSpelling is the same contract in the shape the declared
-// reference kind rewrites with: hash kinds take the hash, height kinds take
-// the height spelled as a hex quantity.
 func servingReferenceSpelling(kind ReferenceShape, ref rpc.ReferenceEvidence, refOK bool, tag string, basis Basis) (string, error) {
 	if !refOK {
 		return "", fmt.Errorf("reference: missing established evidence: %w", rpc.ErrReferenceRequired)
@@ -355,48 +327,6 @@ func EvidenceServesTag(ref rpc.ReferenceEvidence, tag string) bool {
 		return ref.Tag == "" || strings.EqualFold(ref.Tag, string(rpc.ReferenceLatest))
 	}
 	return strings.EqualFold(ref.Tag, string(kind))
-}
-
-// singleAnchorTag names the one moving tag present at the positions, or
-// rejects two different tags: mixed moving tags are a request error, never
-// an interchange.
-func singleAnchorTag(method string, params []any, positions []int) (string, error) {
-	anchorTag := ""
-	for _, pos := range positions {
-		if pos < 0 || pos >= len(params) {
-			continue
-		}
-		if tag, ok := params[pos].(string); ok && movingTags[strings.ToLower(tag)] {
-			lowered := strings.ToLower(tag)
-			if anchorTag != "" && anchorTag != lowered {
-				return "", fmt.Errorf("rpc: %s mixes moving tags %q and %q: %w", method, anchorTag, lowered, rpc.ErrInvalidRequest)
-			}
-			anchorTag = lowered
-		}
-	}
-	return anchorTag, nil
-}
-
-// movingTags is the anchor-rewrite set: latest, safe, and finalized. It is
-// not the spelling authority for every block reference in the repo. The
-// other spellings stay local on purpose:
-//
-//   - methods.validateEIP1898Object / isMovingTag: same three tags are
-//     anchored; pending remains local, earliest selects fixed height zero.
-//   - methods.pendingTag: pending only, including case, JSON, and
-//     {blockNumber: pending}. RejectPending uses rpc.IsPendingReference,
-//     which recognizes that same pending shape.
-//   - the facade's toBlockNumArg (and the typed BlockReceipts reference
-//     prep): Geth negative numbers (-1 pending, -2 latest, -3 finalized,
-//     -4 safe, -5 earliest as 0x0). Typed BlockByNumber(-1) is rejected in
-//     blockByNegativeNumber and never reaches this set.
-//
-// Do not fold these into one cross-package table: pending is not a moving
-// tag, and earliest is an explicit height for some entry points.
-var movingTags = map[string]bool{
-	"latest":    true,
-	"safe":      true,
-	"finalized": true,
 }
 
 func anchorRule(kind string, positions []int) string {
@@ -453,11 +383,7 @@ func ValidateReferenceEvidence(purpose ReferencePurpose, basis Basis, tag string
 				len(ref.Support) != 1 || ref.Support[0] != member || len(ref.Reject) != 0 {
 				return fmt.Errorf("anchor: forwarded reference does not match the frozen source: %w", rpc.ErrGuaranteeNotMet)
 			}
-			if len(ref.Hash) != 66 || !strings.HasPrefix(ref.Hash, "0x") {
-				return fmt.Errorf("anchor: invalid forwarded reference hash: %w", rpc.ErrMalformedResponse)
-			}
-			var decoded [32]byte
-			if _, err := hex.Decode(decoded[:], []byte(ref.Hash[2:])); err != nil {
+			if !validReferenceHash(ref.Hash) {
 				return fmt.Errorf("anchor: invalid forwarded reference hash: %w", rpc.ErrMalformedResponse)
 			}
 			return nil

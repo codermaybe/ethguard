@@ -2,7 +2,6 @@ package read
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"testing"
 
@@ -60,34 +59,17 @@ func TestPreparedRequestFreezesCustomMarshalers(t *testing.T) {
 	if wobbly.calls != 1 {
 		t.Fatalf("marshaler ran %d times, want exactly one", wobbly.calls)
 	}
-	for _, call := range nodes[0].Calls() {
-		if call.Method != probeMethod {
-			continue
-		}
-		if len(call.Params) != 2 || string(call.Params[1]) != wobbly.frozen {
-			t.Fatalf("wire param = %s, frozen = %s", call.Params[1], wobbly.frozen)
-		}
-	}
-	var recorded []any
-	if err := json.Unmarshal(decision.Prepared.Params, &recorded); err != nil {
-		t.Fatalf("prepared params are not JSON: %v", err)
-	}
-	// The record is decoded JSON; the wire carries the frozen bytes. Both
-	// spell the one frozen serialization "a".
-	if len(recorded) != 2 || recorded[1] != "a" {
-		t.Fatalf("recorded param = %#v, want the frozen value", recorded[1])
+	assertOwnedWire(t, decision, nodes)
+	recorded := preparedParams(t, decision.Prepared)
+	if len(stage.rounds) != 0 || len(recorded) != 2 || recorded[1] != "0x"+strings.Repeat("a", 64) {
+		t.Fatalf("explicit hash changed: params=%#v rounds=%+v", recorded, stage.rounds)
 	}
 }
 
-// wobblyMarshaler is a parameter that would change its bytes if it were
-// serialized twice.
-type wobblyMarshaler struct {
-	calls  int
-	frozen string
-}
+// The first and second serializations name different valid block hashes.
+type wobblyMarshaler struct{ calls int }
 
 func (w *wobblyMarshaler) MarshalJSON() ([]byte, error) {
 	w.calls++
-	w.frozen = `"` + string(rune('a'+w.calls-1)) + `"`
-	return []byte(w.frozen), nil
+	return []byte(`"0x` + strings.Repeat(string(rune('a'+w.calls-1)), 64) + `"`), nil
 }

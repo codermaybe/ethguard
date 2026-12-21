@@ -42,7 +42,11 @@ func (a *Aggregator) planPreparePhase(state *invocationState, started time.Time,
 		return a.prepareFailureExit(state, started, req, err)
 	}
 	// The method may require an implicit reference even without a tag parameter.
-	request, needed := plan.ReferenceRequirement(req)
+	request, err := plan.ReferenceRequirement(req)
+	if err != nil {
+		return a.prepareFailureExit(state, started, req, err)
+	}
+	needed := request.Kind != ""
 	var ref rpc.ReferenceEvidence
 	if needed {
 		if exit := a.establishPlannedReference(state, started, req, request); exit != nil {

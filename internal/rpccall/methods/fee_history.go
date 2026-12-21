@@ -62,10 +62,10 @@ func validateFeeHistoryRequest(req rpc.Request) (int, error) {
 	if len(req.Params) != 3 {
 		return 0, fmt.Errorf("%w: eth_feeHistory expects blockCount, newestBlock, rewardPercentiles", rpc.ErrInvalidRequest)
 	}
-	if count, err := requestQuantity(req.Params[0], false); err != nil || count == 0 {
+	if count, err := requestQuantity(req.Params[0]); err != nil || count == 0 {
 		return 0, fmt.Errorf("%w: eth_feeHistory blockCount must be positive", rpc.ErrInvalidRequest)
 	}
-	if _, err := requestQuantity(req.Params[1], true); err != nil {
+	if _, err := adjudication.HeightReference(req.Params[1]); err != nil {
 		return 0, fmt.Errorf("%w: eth_feeHistory newestBlock is invalid", rpc.ErrInvalidRequest)
 	}
 	return requestPercentiles(req.Params[2])
@@ -107,7 +107,7 @@ func feeHistoryRequestFacts(req rpc.Request) (adjudication.WorkloadFacts, error)
 	if len(req.Params) == 0 {
 		return facts, nil
 	}
-	count, err := requestQuantity(req.Params[0], false)
+	count, err := requestQuantity(req.Params[0])
 	if err != nil {
 		return facts, fmt.Errorf("%w: eth_feeHistory blockCount must be positive", rpc.ErrInvalidRequest)
 	}

@@ -13,14 +13,10 @@ func workloadShapeError() error {
 	return fmt.Errorf("method request shape exceeds reserved limits: %w", rpc.ErrMemoryBudget)
 }
 
-// requestQuantity reads unsigned quantities from frozen JSON semantics.
-// Callers explicitly choose whether moving block tags are permitted.
-func requestQuantity(value any, allowTag bool) (uint64, error) {
+// requestQuantity reads an unsigned count from frozen JSON semantics.
+func requestQuantity(value any) (uint64, error) {
 	switch v := value.(type) {
 	case string:
-		if allowTag && (strings.EqualFold(v, "latest") || strings.EqualFold(v, "safe") || strings.EqualFold(v, "finalized") || strings.EqualFold(v, "pending")) {
-			return 1, nil
-		}
 		if len(v) < 3 || !strings.HasPrefix(v, "0x") {
 			return 0, fmt.Errorf("invalid quantity")
 		}

@@ -56,9 +56,9 @@ func TestReferenceDefaultPositionalBehavior(t *testing.T) {
 			if err := frozen.ApplyReferenceDefault(plan); err != nil {
 				t.Fatal(err)
 			}
-			need, ok := plan.ReferenceRequirement(frozen.Request())
-			if !ok || need.Kind != rpc.ReferenceLatest {
-				t.Fatalf("requirement = %#v, %v; want latest", need, ok)
+			need, err := plan.ReferenceRequirement(frozen.Request())
+			if err != nil || need.Kind != rpc.ReferenceLatest {
+				t.Fatalf("requirement = %#v, %v; want latest", need, err)
 			}
 			pin, _, err := frozen.PrepareWithReference(plan, planEvidence("latest"), true, planTestBasis())
 			prepared := frozen.Request()

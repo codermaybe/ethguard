@@ -23,7 +23,7 @@ func TestBlockReceiptsMovingTagObjectAnchorsLikeTheMatrix(t *testing.T) {
 		t.Fatalf("a moving-tag object without requireCanonical is a legal request: %v", err)
 	}
 	req = prepared
-	if _, needed := plan.ReferenceRequirement(req); !needed {
+	if need, err := plan.ReferenceRequirement(req); err != nil || need.Kind != rpc.ReferenceLatest {
 		t.Fatal("moving-tag object must declare a reference need")
 	}
 	evidence := rpc.ReferenceEvidence{Hash: testReceiptsAnchorHash, Height: 16, Status: rpc.Corroborated, Tag: "latest"}

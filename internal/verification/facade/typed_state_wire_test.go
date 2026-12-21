@@ -418,22 +418,98 @@ func TestStateRefEarliestAndNumberBindSameHeightHash(t *testing.T) {
 	}
 }
 
-// TestFeeHistoryRejectsHashBeforeUpstream: a hash must fail locally instead
-// of riding the BlockNumber position to providers.
-func TestFeeHistoryRejectsHashBeforeUpstream(t *testing.T) {
+func TestInvalidBlockSelectorsNeverReachProviders(t *testing.T) {
 	client, nodes := fleet(t, 2)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	hashAsNewest := "0x" + strings.Repeat("ab", 32)
-	_, err := client.Call(ctx, methods.MethodFeeHistory, uint64(4), hashAsNewest, []float64{})
-	if err == nil || !errors.Is(err, ethguard.ErrInvalidRequest) {
-		t.Fatalf("hash in newestBlock: got %v, want ErrInvalidRequest", err)
+	paddedHash := "0x" + strings.Repeat("0", 62) + "10"
+	for _, tc := range []struct {
+		method string
+		params []any
+	}{
+		{methods.MethodFeeHistory, []any{4, wireHashExplicit, []float64{}}},
+		{methods.MethodFeeHistory, []any{1, paddedHash, nil}},
+		{methods.MethodFeeHistory, []any{1, json.Number("18446744073709551616"), nil}},
+		{methods.MethodFeeHistory, []any{1, json.RawMessage(`1.0`), nil}},
+		{methods.MethodFeeHistory, []any{1, -1, nil}},
+		{methods.MethodGetBlockByNumber, []any{uint64(16), false}},
+		{methods.MethodGetBlockByNumber, []any{paddedHash, true}},
+		{methods.MethodGetBlockTransactionCountByNumber, []any{json.RawMessage(`16`)}},
+		{methods.MethodGetBalance, []any{"0xabc", uint64(16)}},
+		{methods.MethodGetCode, []any{"0xabc", "0x" + strings.Repeat("z", 64)}},
+		{methods.MethodGetTransactionCount, []any{"0xabc"}},
+		{methods.MethodGetStorageAt, []any{"0xabc", "0x0", nil}},
+		{methods.MethodCall, []any{map[string]any{}, map[string]any{"blockNumber": paddedHash}}},
+		{methods.MethodGetBlockReceipts, []any{"not-a-tag"}},
+		{methods.MethodGetLogs, []any{map[string]any{"blockHash": "0xabc"}}},
+		{methods.MethodGetLogs, []any{map[string]any{"fromBlock": "latest", "toBlock": "typo"}}},
+		{methods.MethodGetLogs, []any{map[string]any{"fromBlock": paddedHash}}},
+		{methods.MethodGetLogs, []any{map[string]any{"fromBlock": "0x1", "toBlock": "earliest"}}},
+	} {
+		d, err := callDecision(client.Call(t.Context(), tc.method, tc.params...))
+		if !errors.Is(err, ethguard.ErrInvalidRequest) || d.Reference != nil || len(d.SourceFaults) != 0 || len(d.Support) != 0 {
+			t.Fatalf("%s %v: decision=%+v err=%v, want local rejection", tc.method, tc.params, d, err)
+		}
 	}
 	for _, node := range nodes {
-		if len(node.Calls()) != 0 {
-			t.Fatalf("rejected feeHistory contacted upstream: %+v", node.Calls())
+		if calls := node.Calls(); len(calls) != 0 {
+			t.Fatalf("rejected selector contacted upstream: %+v", calls)
 		}
+	}
+}
+
+func TestFeeHistoryBindsRawNewestBlockToSourceHeaders(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		newest any
+		pin    string
+		oldest string
+		height uint64
+	}{
+		{"integer", uint64(16), "0x10", "0x10", 16},
+		{"earliest", "earliest", "0x0", "0x0", 0},
+		{"unanimous wrong window", json.RawMessage(`16`), "0x10", "0x20", 16},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, nodes := fleet(t, 2)
+			for _, node := range nodes {
+				node.Return(methods.MethodFeeHistory, map[string]any{
+					"oldestBlock": tc.oldest, "baseFeePerGas": []string{"0x0", "0x1"}, "gasUsedRatio": []int{0},
+				})
+			}
+			d, err := callDecision(client.Call(t.Context(), methods.MethodFeeHistory, 1, tc.newest, nil))
+			hash := referenceHeader(tc.height).Hash().Hex()
+			if d.Reference == nil || d.Reference.Height != tc.height || d.Reference.Hash != hash || d.Reference.Status != rpc.Corroborated {
+				t.Fatalf("reference=%+v err=%v", d.Reference, err)
+			}
+			if tc.pin == tc.oldest {
+				if err != nil || d.Status != rpc.Corroborated || d.BlockRef != tc.pin || len(d.Support) != 2 {
+					t.Fatalf("valid window: %+v err=%v", d, err)
+				}
+			} else {
+				if !errors.Is(err, rpc.ErrNoValidResponse) || d.Status != rpc.Unknown || len(d.Value) != 0 || len(d.Support) != 0 || len(d.SourceFaults) != 2 {
+					t.Fatalf("wrong window: %+v err=%v", d, err)
+				}
+				for _, fault := range d.SourceFaults {
+					if !errors.Is(fault.Err, rpc.ErrAnchorMismatch) {
+						t.Fatalf("window mismatch lost source attribution: %+v", fault)
+					}
+				}
+			}
+			for _, node := range nodes {
+				calls := node.Calls()
+				heads, fees := anchorCalls(calls), businessCalls(calls, methods.MethodFeeHistory)
+				if len(heads) != 1 || wireString(t, heads[0].Params[0]) != tc.pin || len(fees) != 1 || wireString(t, fees[0].Params[1]) != tc.pin || string(fees[0].Params[2]) != "null" {
+					t.Fatalf("wrong reference or fee request: %+v", calls)
+				}
+				path := businessCalls(calls, methods.MethodGetBlockByHash)
+				if tc.pin == tc.oldest {
+					if len(path) != 1 || wireString(t, path[0].Params[0]) != hash {
+						t.Fatalf("missing same-source header: %+v", calls)
+					}
+				} else if len(path) != 0 {
+					t.Fatalf("wrong window started header walk: %+v", path)
+				}
+			}
+		})
 	}
 }
 

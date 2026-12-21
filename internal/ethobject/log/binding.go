@@ -162,7 +162,7 @@ func (b logBinding) checkValue(i int, value ethapi.Log) error {
 }
 
 // requestQuantity parses one block-range bound at admission time. It must
-// mirror the request-side grammar (validateLogBound / logBoundQuantity):
+// mirror the request-side grammar (MinedReference / logBoundQuantity):
 // "earliest" is the genesis bound and compares as height 0, and both hex
 // prefixes are accepted, so a bound the plan layer let through can never
 // resurface here as a per-source response malformation. Pinned moving tags

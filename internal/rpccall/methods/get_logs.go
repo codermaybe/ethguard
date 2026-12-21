@@ -5,12 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"strings"
-
-	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 
 	logobject "github.com/codermaybe/ethguard/internal/ethobject/log"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -65,91 +63,50 @@ func validateLogRequest(req rpc.Request) error {
 	if !ok {
 		return fmt.Errorf("%w: eth_getLogs filter must be an object", rpc.ErrInvalidRequest)
 	}
-	var (
-		fromBlock any
-		toBlock   any
-		hasFrom   bool
-		hasTo     bool
-	)
+	var from rpc.ReferenceRequest
 	for _, key := range []string{"fromBlock", "toBlock"} {
 		value, present := filter[key]
 		if !present {
 			continue
 		}
-		if key == "fromBlock" {
-			fromBlock, hasFrom = value, true
-		} else {
-			toBlock, hasTo = value, true
-		}
-		if pendingTag(value) {
+		if rpc.IsPendingReference(value) {
 			return fmt.Errorf("%w: eth_getLogs %s=pending has no stable corroboration semantics", rpc.ErrInvalidRequest, key)
 		}
-		if err := validateLogBound(key, value); err != nil {
-			return err
+		bound, err := adjudication.MinedReference(value)
+		if err != nil {
+			return fmt.Errorf("eth_getLogs %s: %w", key, err)
 		}
-	}
-	// Numeric ranges have an unambiguous ordering and an inverted range is a
-	// request error. Moving tags (latest/safe/finalized) deliberately stay
-	// incomparable here; the reference preparation phase owns their pinning.
-	if hasFrom && hasTo {
-		from, fromNumeric := logBoundQuantity(fromBlock)
-		to, toNumeric := logBoundQuantity(toBlock)
-		if fromNumeric && toNumeric && from > to {
+		if key == "fromBlock" {
+			from = bound
+		} else if from.Kind == rpc.ReferenceHeight && bound.Kind == rpc.ReferenceHeight && from.Height > bound.Height {
 			return fmt.Errorf("%w: eth_getLogs fromBlock is greater than toBlock", rpc.ErrInvalidRequest)
 		}
 	}
-	if value, present := filter["blockHash"]; present && pendingTag(value) {
-		return fmt.Errorf("%w: eth_getLogs blockHash=pending has no stable corroboration semantics", rpc.ErrInvalidRequest)
-	}
-	if _, hasHash := filter["blockHash"]; hasHash {
+	if hash, present := filter["blockHash"]; present {
+		if rpc.IsPendingReference(hash) {
+			return fmt.Errorf("%w: eth_getLogs blockHash=pending has no stable corroboration semantics", rpc.ErrInvalidRequest)
+		}
 		if _, hasFrom := filter["fromBlock"]; hasFrom {
 			return fmt.Errorf("%w: eth_getLogs blockHash conflicts with fromBlock", rpc.ErrInvalidRequest)
 		}
 		if _, hasTo := filter["toBlock"]; hasTo {
 			return fmt.Errorf("%w: eth_getLogs blockHash conflicts with toBlock", rpc.ErrInvalidRequest)
 		}
+		if _, ok := logobject.ValueHash(hash); !ok {
+			return fmt.Errorf("%w: eth_getLogs blockHash must be a 32-byte hash", rpc.ErrInvalidRequest)
+		}
 	}
 	return nil
 }
 
-// logBoundQuantity extracts a numeric block bound without changing the
-// accepted moving-tag grammar. It is intentionally best-effort: tags are
-// incomparable and continue through the anchor rewrite, while malformed
-// values are reported by validateLogBound.
+// logBoundQuantity is shared by workload accounting and the same-source walk.
 func logBoundQuantity(value any) (uint64, bool) {
-	switch typed := value.(type) {
-	case string:
-		if len(typed) < 2 || (typed[:2] != "0x" && typed[:2] != "0X") {
-			return 0, false
-		}
-		quantity, err := rpc.ParseHexQuantity(typed)
-		return quantity, err == nil
-	default:
+	text, ok := value.(string)
+	if !ok {
 		return 0, false
 	}
-}
-
-// pendingTag reports spellings that mean the pending tag. It delegates to
-// the rpc package's single pending-grammar authority so request validation
-// and the plan layers can never drift apart on what counts as pending.
-func pendingTag(value any) bool {
-	return rpc.IsPendingReference(value)
-}
-
-// validateLogBound rejects empty and wrong-typed range fields locally.
-// Recognized non-pending tags and quantities pass through for anchoring.
-func validateLogBound(key string, value any) error {
-	switch typed := value.(type) {
-	case nil:
-		return fmt.Errorf("%w: eth_getLogs %s is empty", rpc.ErrInvalidRequest, key)
-	case string:
-		if strings.TrimSpace(typed) == "" {
-			return fmt.Errorf("%w: eth_getLogs %s is empty", rpc.ErrInvalidRequest, key)
-		}
-		return nil
-	default:
-		return fmt.Errorf("%w: eth_getLogs %s has an unsupported type", rpc.ErrInvalidRequest, key)
-	}
+	bound, err := adjudication.MinedReference(text)
+	return bound.Height, err == nil && bound.Kind == rpc.ReferenceHeight
 }
 
 // normalizeLogs compares the same complete official value that is delivered.

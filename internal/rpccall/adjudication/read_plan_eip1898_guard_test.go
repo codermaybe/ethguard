@@ -19,7 +19,7 @@ func TestEIP1898DeclarationWithoutPositionsNeverPanics(t *testing.T) {
 	plan := ReadPlan{Reference: ReferenceSpec{EIP1898: true}}
 	req := rpc.Request{Method: "eth_custom", Params: []any{"a", map[string]any{"blockNumber": "latest"}}}
 
-	if _, needed := plan.ReferenceRequirement(req); needed {
+	if need, err := plan.ReferenceRequirement(req); err != nil || need.Kind != "" {
 		t.Fatal("an EIP1898 declaration without positions cannot serve a reference")
 	}
 	prepared, pin, err := prepareReferenceForTest(plan, req, rpc.ReferenceEvidence{}, false, planTestBasis())
@@ -44,21 +44,21 @@ func TestFieldsRequirementMatchesRewriteStrictness(t *testing.T) {
 		{"fromBlock": "safe", "toBlock": "latest"},
 	} {
 		req := rpc.Request{Params: []any{obj}}
-		need, needed := plan.ReferenceRequirement(req)
-		if !needed || need.RangeEnd == nil || need.Spelling() != obj["fromBlock"] || need.RangeEnd.Spelling() != obj["toBlock"] {
+		need, err := plan.ReferenceRequirement(req)
+		if err != nil || need.RangeEnd == nil || need.Spelling() != obj["fromBlock"] || need.RangeEnd.Spelling() != obj["toBlock"] {
 			t.Fatalf("%v: mixed tags lost separate endpoint requirements: %+v", obj, need)
 		}
-		_, _, err := prepareReferenceForTest(plan, req, rpc.ReferenceEvidence{}, false, planTestBasis())
+		_, _, err = prepareReferenceForTest(plan, req, rpc.ReferenceEvidence{}, false, planTestBasis())
 		if !errors.Is(err, rpc.ErrReferenceRequired) {
 			t.Fatalf("%v: missing endpoint evidence error=%v", obj, err)
 		}
 	}
-	reqr, needed := plan.ReferenceRequirement(rpc.Request{Params: []any{map[string]any{"fromBlock": "safe"}}})
-	if !needed || reqr.Kind != rpc.ReferenceKindForTag("safe") {
-		t.Fatalf("safe-only read requirement = %+v needed=%v, want the safe anchor", reqr, needed)
+	reqr, err := plan.ReferenceRequirement(rpc.Request{Params: []any{map[string]any{"fromBlock": "safe"}}})
+	if err != nil || reqr.Kind != rpc.ReferenceSafe {
+		t.Fatalf("safe-only read requirement = %+v err=%v, want the safe anchor", reqr, err)
 	}
-	reqr, needed = plan.ReferenceRequirement(rpc.Request{Params: []any{map[string]any{}}})
-	if !needed || reqr.Kind != rpc.ReferenceKindForTag("latest") {
-		t.Fatalf("all-implicit read requirement = %+v needed=%v, want latest", reqr, needed)
+	reqr, err = plan.ReferenceRequirement(rpc.Request{Params: []any{map[string]any{}}})
+	if err != nil || reqr.Kind != rpc.ReferenceLatest {
+		t.Fatalf("all-implicit read requirement = %+v err=%v, want latest", reqr, err)
 	}
 }

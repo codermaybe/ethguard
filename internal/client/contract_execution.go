@@ -205,12 +205,9 @@ func (c *Client) SuggestGasPrice(ctx context.Context) (*big.Int, CallResult, err
 	return readQuantity(ctx, c, methods.MethodGasPrice)
 }
 
-// FeeHistory returns the fleet-corroborated fee history ending at the
-// corroborated reference: lastBlock nil pins the moving "latest" tag, an
-// explicit number passes through. The range is chain-determined once
-// lastBlock is pinned, so the decision is Corroborated when sources agree;
-// cross-client percentile rounding of Reward is the known liveness gate and
-// fails closed as conflict until the soak measures it.
+// FeeHistory requests a complete window ending at the selected reference.
+// Nil selects latest, an explicit height fixes that exact block, and pending
+// is a node-local observation. Rewards remain source observations.
 func (c *Client) FeeHistory(ctx context.Context, blockCount uint64, lastBlock *big.Int, rewardPercentiles []float64) (*ethapi.FeeHistoryResult, CallResult, error) {
 	return executeOperation(c, ctx, func(e *execution) (*ethapi.FeeHistoryResult, CallResult, error) {
 		lastRef, err := checkedBlockNumArg(lastBlock)

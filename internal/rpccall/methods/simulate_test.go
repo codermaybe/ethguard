@@ -81,12 +81,12 @@ func TestSimulateV1ReferenceForms(t *testing.T) {
 			if (err == nil) != tc.valid || (err != nil && !errors.Is(err, rpc.ErrInvalidRequest)) {
 				t.Fatalf("validation error = %v, valid = %v", err, tc.valid)
 			}
-			_, need := plan.ReferenceRequirement(prepared)
 			if !tc.valid {
 				return
 			}
-			if need != tc.need {
-				t.Fatalf("reference needed = %v, want %v", need, tc.need)
+			need, err := plan.ReferenceRequirement(prepared)
+			if err != nil || (need.Kind != "") != tc.need {
+				t.Fatalf("reference = %v, %v, want establishment=%v", need, err, tc.need)
 			}
 		})
 	}

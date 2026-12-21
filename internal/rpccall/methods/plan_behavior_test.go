@@ -138,6 +138,10 @@ func planPrepareCases(method string) []planPrepareCase {
 				want: []any{json.Number("4"), "0x10", []any{}}, pin: "0x10", establish: true},
 			{name: "explicit height resolves identity", params: []any{uint64(4), "0x10", []any{}},
 				want: []any{json.Number("4"), "0x10", []any{}}, pin: "0x10", establish: true},
+			{name: "integer above float precision resolves its exact height", params: []any{1, json.Number("9007199254740993"), nil},
+				want: []any{json.Number("1"), "0x20000000000001", nil}, pin: "0x20000000000001", establish: true},
+			{name: "maximum unsigned height", params: []any{1, json.RawMessage(`18446744073709551615`), nil},
+				want: []any{json.Number("1"), "0xffffffffffffffff", nil}, pin: "0xffffffffffffffff", establish: true},
 			{name: "pending passes through without establishment", params: []any{uint64(4), "pending", []any{}},
 				want: []any{json.Number("4"), "pending", []any{}}},
 		}
@@ -266,8 +270,8 @@ func TestPlansDriveTheBehaviorMatrix(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					if _, needed := plan.ReferenceRequirement(frozen.Request()); needed != tc.establish {
-						t.Fatalf("reference requirement = %v, want %v", needed, tc.establish)
+					if need, err := plan.ReferenceRequirement(frozen.Request()); err != nil || (need.Kind != "") != tc.establish {
+						t.Fatalf("reference requirement = %v, %v, want establishment=%v", need, err, tc.establish)
 					}
 				})
 			}
@@ -390,8 +394,8 @@ func TestPlansServeTheDeclaredTag(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			request, needed := plan.ReferenceRequirement(frozen.Request())
-			if !needed {
+			request, err := plan.ReferenceRequirement(frozen.Request())
+			if err != nil || request.Kind == "" {
 				t.Fatal("the moving-tag fixture declared no reference need")
 			}
 			tag := request.Spelling()
@@ -444,9 +448,9 @@ func TestPlanLookupKeepsMutableDeclarationsIndependent(t *testing.T) {
 	logs := registeredPlan(t, MethodGetLogs)
 	logs.Reference.Fields[0] = "vendor"
 	freshLogs := registeredPlan(t, MethodGetLogs)
-	need, needed := freshLogs.ReferenceRequirement(rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{"fromBlock": "safe", "toBlock": "safe"}}})
-	if !needed || need.Kind != rpc.ReferenceSafe {
-		t.Fatalf("another lookup changed the range fields: %+v, %v", need, needed)
+	need, err := freshLogs.ReferenceRequirement(rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{"fromBlock": "safe", "toBlock": "safe"}}})
+	if err != nil || need.Kind != rpc.ReferenceSafe {
+		t.Fatalf("another lookup changed the range fields: %+v, %v", need, err)
 	}
 	simulate := registeredPlan(t, MethodSimulateV1)
 	simulate.PrepareParam.Prepare = func(context.Context, adjudication.RequestView) (json.RawMessage, error) { return nil, nil }

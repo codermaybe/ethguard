@@ -146,8 +146,8 @@ func TestLogsHistoricalRangePreparesWithoutPendingRejection(t *testing.T) {
 	req := rpc.Request{Method: MethodGetLogs, Params: []any{
 		map[string]any{"fromBlock": "0x1", "toBlock": "0x10", "address": "0x0000000000000000000000000000000000000001"},
 	}}
-	if got, needed := plan.ReferenceRequirement(req); !needed || got.Kind != rpc.ReferenceHeight || got.Height != 16 {
-		t.Fatalf("historical range reference = %+v, needed=%v", got, needed)
+	if got, err := plan.ReferenceRequirement(req); err != nil || got.Kind != rpc.ReferenceHeight || got.Height != 16 {
+		t.Fatalf("historical range reference = %+v, err=%v", got, err)
 	}
 	prepared, _, err := prepareReferenceForTest(plan, req, rpc.ReferenceEvidence{Tag: "0x10", Hash: fixtureHash, Height: 16, Status: rpc.Corroborated}, true, planTestBasis())
 	if err != nil {

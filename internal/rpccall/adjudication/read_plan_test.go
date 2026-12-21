@@ -50,23 +50,23 @@ func TestPlanRequirementDeclaresMovingTagsAtDeclaredPositions(t *testing.T) {
 		name   string
 		params []any
 		kind   rpc.ReferenceKind
-		needed bool
+		err    error
 	}{
-		{"latest", []any{"0x1", "latest"}, rpc.ReferenceLatest, true},
-		{"safe", []any{"0x1", "Safe"}, rpc.ReferenceSafe, true},
-		{"finalized", []any{"0x1", "finalized"}, rpc.ReferenceFinalized, true},
-		{"number", []any{"0x1", "0x5"}, rpc.ReferenceHeight, true},
-		{"hash", []any{"0x1", "0x" + strings.Repeat("ab", 32)}, "", false},
-		{"pending", []any{"0x1", "pending"}, "", false},
-		{"out of range", []any{"0x1"}, "", false},
+		{"latest", []any{"0x1", "latest"}, rpc.ReferenceLatest, nil},
+		{"safe", []any{"0x1", "Safe"}, rpc.ReferenceSafe, nil},
+		{"finalized", []any{"0x1", "finalized"}, rpc.ReferenceFinalized, nil},
+		{"number", []any{"0x1", "0x5"}, rpc.ReferenceHeight, nil},
+		{"hash", []any{"0x1", "0x" + strings.Repeat("ab", 32)}, "", nil},
+		{"pending", []any{"0x1", "pending"}, "", nil},
+		{"out of range", []any{"0x1"}, "", rpc.ErrInvalidRequest},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			request, needed := plan.ReferenceRequirement(rpc.Request{Method: plan.Method, Params: tc.params})
-			if needed != tc.needed {
-				t.Fatalf("needed=%v, want %v", needed, tc.needed)
+			request, err := plan.ReferenceRequirement(rpc.Request{Method: plan.Method, Params: tc.params})
+			if !errors.Is(err, tc.err) {
+				t.Fatalf("error=%v, want %v", err, tc.err)
 			}
-			if needed && request.Kind != tc.kind {
+			if request.Kind != tc.kind {
 				t.Fatalf("kind=%q, want %q", request.Kind, tc.kind)
 			}
 		})
@@ -80,28 +80,27 @@ func TestPlanRequirementObjectFormIsTheObjectLayersJurisdiction(t *testing.T) {
 	}
 	// An object with a moving blockNumber names its level; the anchored
 	// layer below is never consulted for it.
-	request, needed := plan.ReferenceRequirement(rpc.Request{Method: plan.Method, Params: []any{"0x1", map[string]any{"blockNumber": "safe"}}})
-	if !needed || request.Kind != rpc.ReferenceSafe {
-		t.Fatalf("object form: needed=%v kind=%q, want safe", needed, request.Kind)
+	request, err := plan.ReferenceRequirement(rpc.Request{Method: plan.Method, Params: []any{"0x1", map[string]any{"blockNumber": "safe"}}})
+	if err != nil || request.Kind != rpc.ReferenceSafe {
+		t.Fatalf("object form: err=%v kind=%q, want safe", err, request.Kind)
 	}
 	// A hash pin needs no reference even though the anchored layer would
 	// declare nothing for a non-string either.
-	if _, needed := plan.ReferenceRequirement(rpc.Request{Method: plan.Method, Params: []any{"0x1", map[string]any{"blockHash": "0xabc"}}}); needed {
+	if need, err := plan.ReferenceRequirement(rpc.Request{Method: plan.Method, Params: []any{"0x1", map[string]any{"blockHash": "0x" + strings.Repeat("ab", 32)}}}); err != nil || need.Kind != "" {
 		t.Fatal("hash pin declared a reference")
 	}
 	// A string at the position belongs to the anchored layer below.
-	if _, needed := plan.ReferenceRequirement(rpc.Request{Method: plan.Method, Params: []any{"0x1", "latest"}}); !needed {
+	if need, err := plan.ReferenceRequirement(rpc.Request{Method: plan.Method, Params: []any{"0x1", "latest"}}); err != nil || need.Kind != rpc.ReferenceLatest {
 		t.Fatal("string form was not declared")
 	}
-	// An invalid object is the rewrite's local rejection: it declares no
-	// need, so a rejected read never establishes.
+	// Invalid objects fail before establishment, even for a moving tag.
 	invalid := [][]any{
 		{"0x1", map[string]any{"blockHash": "0xabc", "blockNumber": "latest"}},
 		{"0x1", map[string]any{"blockNumber": "latest", "requireCanonical": "yes"}},
 	}
 	for _, params := range invalid {
-		if _, needed := plan.ReferenceRequirement(rpc.Request{Method: plan.Method, Params: params}); needed {
-			t.Fatalf("invalid object %v declared a reference", params)
+		if need, err := plan.ReferenceRequirement(rpc.Request{Method: plan.Method, Params: params}); !errors.Is(err, rpc.ErrInvalidRequest) || need.Kind != "" {
+			t.Fatalf("invalid object %v: need=%v err=%v", params, need, err)
 		}
 	}
 }
@@ -113,27 +112,23 @@ func TestPlanRequirementFieldsDefaultMissingBoundsToLatest(t *testing.T) {
 	}
 	cases := []struct {
 		name   string
-		filter map[string]any
+		filter any
 		kind   rpc.ReferenceKind
-		needed bool
+		err    error
 	}{
-		{"both moving", map[string]any{"fromBlock": "latest", "toBlock": "latest"}, rpc.ReferenceLatest, true},
-		{"missing toBlock", map[string]any{"fromBlock": "0x5"}, rpc.ReferenceLatest, true},
-		{"explicit numbers", map[string]any{"fromBlock": "0x5", "toBlock": "0x6"}, rpc.ReferenceHeight, true},
-		{"hash pin", map[string]any{"blockHash": "0xabc"}, "", false},
-		{"not an object", nil, "", false},
+		{"both moving", map[string]any{"fromBlock": "latest", "toBlock": "latest"}, rpc.ReferenceLatest, nil},
+		{"missing toBlock", map[string]any{"fromBlock": "0x5"}, rpc.ReferenceLatest, nil},
+		{"explicit numbers", map[string]any{"fromBlock": "0x5", "toBlock": "0x6"}, rpc.ReferenceHeight, nil},
+		{"hash pin", map[string]any{"blockHash": "0x" + strings.Repeat("ab", 32)}, "", nil},
+		{"not an object", nil, "", rpc.ErrInvalidRequest},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			params := []any{any(nil)}
-			if tc.filter != nil {
-				params[0] = tc.filter
+			request, err := plan.ReferenceRequirement(rpc.Request{Method: plan.Method, Params: []any{tc.filter}})
+			if !errors.Is(err, tc.err) {
+				t.Fatalf("error=%v, want %v", err, tc.err)
 			}
-			request, needed := plan.ReferenceRequirement(rpc.Request{Method: plan.Method, Params: params})
-			if needed != tc.needed {
-				t.Fatalf("needed=%v, want %v", needed, tc.needed)
-			}
-			if needed && request.Kind != tc.kind {
+			if request.Kind != tc.kind {
 				t.Fatalf("kind=%q, want %q", request.Kind, tc.kind)
 			}
 		})

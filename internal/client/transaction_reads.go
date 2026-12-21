@@ -155,10 +155,9 @@ func (c *Client) TransactionReceipt(ctx context.Context, hash ethapi.Hash) (*eth
 	})
 }
 
-// FilterLogs returns the fleet-corroborated logs matching q. Range filters are
-// pinned to the corroborated reference exactly like any other anchored read —
-// the policy rewrites moving tags and defaults missing bounds inside the
-// filter object; a blockHash query addresses immutable content directly.
+// FilterLogs defaults an omitted lower bound to genesis and an omitted upper
+// bound to latest before entering the shared read plan. A blockHash query
+// addresses immutable content directly.
 func (c *Client) FilterLogs(ctx context.Context, q ethapi.FilterQuery) ([]ethapi.Log, CallResult, error) {
 	return executeOperation(c, ctx, func(e *execution) ([]ethapi.Log, CallResult, error) {
 		arg, err := objectlog.FilterArgument(q)

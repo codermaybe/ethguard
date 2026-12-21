@@ -44,7 +44,7 @@ func TestChainIDOwnsItsInputAndDependencyContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := rpc.Request{Method: MethodChainID}
-	if _, needed := plan.ReferenceRequirement(req); needed || plan.Pending.Mode != PendingNone || plan.Read != nil || plan.Bind != nil || plan.RequestFacts != nil {
+	if need, err := plan.ReferenceRequirement(req); err != nil || need.Kind != "" || plan.Pending.Mode != PendingNone || plan.Read != nil || plan.Bind != nil || plan.RequestFacts != nil {
 		t.Fatal("chain identity acquired reference, dependency, pending or projector work")
 	}
 	rule := plan.MethodRule()

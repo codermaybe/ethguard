@@ -49,6 +49,8 @@ func TestLogsRequestFactsOverflow(t *testing.T) {
 		{"largest bounded span", "0x1", "0x7fffffffffffffff", math.MaxUint64 - 1, false},
 		{"maximum height one block", "0xffffffffffffffff", "0xffffffffffffffff", 2, false},
 		{"uppercase prefix and leading zeros", "0X01", "0X04", 8, false},
+		{"genesis tag counts every block", "EaRLiest", "0x4", 10, false},
+		{"genesis tag cannot bypass overflow", "earliest", "0xffffffffffffffff", 0, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			frozen, err := freezeRequestForTest(rpc.Request{Method: MethodGetLogs, Params: []any{map[string]any{"fromBlock": tt.from, "toBlock": tt.to}}})

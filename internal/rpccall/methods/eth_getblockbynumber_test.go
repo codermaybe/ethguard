@@ -14,7 +14,7 @@ func TestBlockByNumberPendingTagIsNotRewrittenToAnchor(t *testing.T) {
 	original := rpc.Request{Method: MethodGetBlockByNumber, Params: []any{"PeNdInG", true}}
 	// The pending tag is observed, never rewritten: no reference need, no
 	// pin, and the request rides the fan-out untouched.
-	if _, needed := plan.ReferenceRequirement(original); needed {
+	if need, err := plan.ReferenceRequirement(original); err != nil || need.Kind != "" {
 		t.Fatal("pending tag declared a reference need")
 	}
 	evidence, needed := establishedEvidence(t, plan, original)

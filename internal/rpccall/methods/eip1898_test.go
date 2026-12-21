@@ -51,19 +51,11 @@ func withRef(prefix []any, pos int, ref any) []any {
 // the evidence they serve.
 func sliceReference(t *testing.T, plan adjudication.ReadPlan, req rpc.Request, hash string) (rpc.ReferenceEvidence, bool) {
 	t.Helper()
-	request, needed := plan.ReferenceRequirement(req)
-	if !needed {
-		return rpc.ReferenceEvidence{}, false
+	request, err := plan.ReferenceRequirement(req)
+	if err != nil {
+		t.Fatal(err)
 	}
-	tag := request.Spelling()
-	if tag == string(rpc.ReferenceLatest) {
-		tag = ""
-	}
-	height := uint64(16)
-	if request.Kind == rpc.ReferenceHeight {
-		height = request.Height
-	}
-	return rpc.ReferenceEvidence{Hash: hash, Height: height, Status: rpc.Corroborated, Tag: tag}, true
+	return fixtureEvidence(request, hash)
 }
 
 // prepareSliceRequest prepares one request through the plan's rewrite with
@@ -81,7 +73,11 @@ func prepareSliceRequest(t *testing.T, tc slicePlan, params []any, hash string) 
 	if err := tc.plan.CheckPending(req); err != nil {
 		return rpc.Request{}, "", err
 	}
-	ref, ok := sliceReference(t, tc.plan, req, hash)
+	need, err := tc.plan.ReferenceRequirement(req)
+	if err != nil {
+		return rpc.Request{}, "", err
+	}
+	ref, ok := fixtureEvidence(need, hash)
 	return prepareReferenceForTest(tc.plan, req, ref, ok, planTestBasis())
 }
 
@@ -163,6 +159,7 @@ func TestEIP1898BlockRefSlice(t *testing.T) {
 			for _, obj := range []map[string]any{
 				{"blockNumber": "0x10"},
 				{"blockNumber": "0x10", "requireCanonical": true},
+				{"blockNumber": "0x10", "requireCanonical": false},
 				{"blockNumber": "pending"},
 				{"blockNumber": "earliest"},
 			} {
@@ -224,6 +221,7 @@ func TestEIP1898BlockRefSlice(t *testing.T) {
 			{"blockNumber": 1234},   // non-string number
 			{"blockNumber": "nope"}, // unknown tag, bad quantity
 			{"blockNumber": "0x"},   // bad quantity
+			{"blockNumber": "0x" + strings.Repeat("0", 64)},            // hash width is not a height
 			{"blockHash": testHashExplicit, "requireCanonical": "yes"}, // non-bool flag
 			{"blockHash": testHashExplicit, "extra": 1},                // unknown field
 		}

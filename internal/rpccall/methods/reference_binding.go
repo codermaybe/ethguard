@@ -199,13 +199,10 @@ func readLogsOnReference(ctx context.Context, req rpc.Request, ref *rpc.Referenc
 		raw, err := call(ctx, req.Method, req.Params)
 		return raw, rpc.Interpretation{}, err
 	}
-	from, err := rangeHeight(filter["fromBlock"])
-	if err != nil {
-		return nil, rpc.Interpretation{}, err
-	}
-	to, err := rangeHeight(filter["toBlock"])
-	if err != nil {
-		return nil, rpc.Interpretation{}, err
+	from, fromOK := logBoundQuantity(filter["fromBlock"])
+	to, toOK := logBoundQuantity(filter["toBlock"])
+	if !fromOK || !toOK {
+		return nil, rpc.Interpretation{}, fmt.Errorf("%w: invalid range height", rpc.ErrInvalidRequest)
 	}
 	end := ref
 	if ref.RangeEnd != nil {
@@ -225,7 +222,7 @@ func readLogsOnReference(ctx context.Context, req rpc.Request, ref *rpc.Referenc
 	var chunks []jsonsafe.Value
 	total := 2
 	retained := 0
-	err = walkReference(ctx, end, from, call, func(height uint64, hash string, _ *big.Int, _, _ uint64) error {
+	err := walkReference(ctx, end, from, call, func(height uint64, hash string, _ *big.Int, _, _ uint64) error {
 		if ref.RangeEnd != nil && height == ref.Height && !strings.EqualFold(hash, ref.Hash) {
 			return fmt.Errorf("%w: range endpoints belong to different paths", rpc.ErrAnchorMismatch)
 		}
@@ -290,21 +287,6 @@ func readLogsOnReference(ctx context.Context, req rpc.Request, ref *rpc.Referenc
 	// Parse, including the global value count. Per-block admission is not a
 	// safety credential for these bytes.
 	return out, rpc.Interpretation{}, nil
-}
-
-func rangeHeight(v any) (uint64, error) {
-	s, ok := v.(string)
-	if !ok {
-		return 0, fmt.Errorf("%w: invalid range height", rpc.ErrInvalidRequest)
-	}
-	if s == "earliest" {
-		return 0, nil
-	}
-	h, err := rpc.ParseHexQuantity(s)
-	if err != nil {
-		return 0, fmt.Errorf("%w: invalid range height", rpc.ErrInvalidRequest)
-	}
-	return h, nil
 }
 
 // bindFeeHistory consumes an admitted fee history and verifies the per-block

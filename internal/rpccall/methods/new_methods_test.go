@@ -18,8 +18,8 @@ func TestBlockNumberReferenceAndBlobBaseFeeMedian(t *testing.T) {
 
 	t.Run("blockNumber projects the established reference", func(t *testing.T) {
 		plan := registeredPlan(t, MethodBlockNumber)
-		request, needed := plan.ReferenceRequirement(rpc.Request{Method: MethodBlockNumber})
-		if !needed || request.Kind != rpc.ReferenceLatest || plan.ProjectReference == nil {
+		request, err := plan.ReferenceRequirement(rpc.Request{Method: MethodBlockNumber})
+		if err != nil || request.Kind != rpc.ReferenceLatest || plan.ProjectReference == nil {
 			t.Fatal("block number lacks a latest reference projection")
 		}
 		raw, err := plan.ProjectReference(rpc.ReferenceEvidence{Hash: fixtureHash, Height: 24, Status: rpc.Corroborated})

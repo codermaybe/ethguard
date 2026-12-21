@@ -65,8 +65,15 @@ const (
 // requirement names. ok is false when the request needs no reference.
 func establishedEvidence(t *testing.T, plan adjudication.ReadPlan, req rpc.Request) (rpc.ReferenceEvidence, bool) {
 	t.Helper()
-	request, needed := plan.ReferenceRequirement(req)
-	if !needed {
+	request, err := plan.ReferenceRequirement(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fixtureEvidence(request, fixtureHash)
+}
+
+func fixtureEvidence(request rpc.ReferenceRequest, hash string) (rpc.ReferenceEvidence, bool) {
+	if request.Kind == "" {
 		return rpc.ReferenceEvidence{}, false
 	}
 	tag := request.Spelling()
@@ -77,7 +84,7 @@ func establishedEvidence(t *testing.T, plan adjudication.ReadPlan, req rpc.Reque
 	if request.Kind == rpc.ReferenceHeight {
 		height = request.Height
 	}
-	return rpc.ReferenceEvidence{Hash: fixtureHash, Height: height, Status: rpc.Corroborated, Tag: tag}, true
+	return rpc.ReferenceEvidence{Hash: hash, Height: height, Status: rpc.Corroborated, Tag: tag}, true
 }
 
 // preparePlanRequest drives the plan's local phases — the method's own
@@ -96,7 +103,11 @@ func preparePlanRequest(t *testing.T, plan adjudication.ReadPlan, req rpc.Reques
 	if err := plan.CheckPending(frozen.Request()); err != nil {
 		return rpc.Request{}, "", err
 	}
-	evidence, ok := establishedEvidence(t, plan, frozen.Request())
+	request, err := plan.ReferenceRequirement(frozen.Request())
+	if err != nil {
+		return rpc.Request{}, "", err
+	}
+	evidence, ok := fixtureEvidence(request, fixtureHash)
 	pin, _, err := frozen.PrepareWithReference(plan, evidence, ok, planTestBasis())
 	return frozen.Request(), pin, err
 }

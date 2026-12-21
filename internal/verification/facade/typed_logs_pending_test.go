@@ -94,6 +94,54 @@ func TestLogsPendingRangeSendsNoProviderRequest(t *testing.T) {
 	}
 }
 
+func TestLogsOmittedBoundsRespectEntryPoint(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		filter string
+		tag    string
+		low    int
+		typed  bool
+	}{
+		{"raw latest only", `{}`, "latest", 2, false},
+		{"raw inherits safe", `{"toBlock":"safe"}`, "safe", 2, false},
+		{"raw starts at genesis", `{"fromBlock":"EARLIEST"}`, "latest", 0, false},
+		{"typed genesis through latest", `{}`, "latest", 0, true},
+		{"typed genesis through safe", `{"toBlock":"safe"}`, "safe", 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, nodes := fleet(t, 2)
+			for _, node := range nodes {
+				node.Return(methods.MethodGetBlockByNumber, wireHeader(referenceHeader(2)))
+				node.Return(methods.MethodGetLogs, []any{})
+			}
+			var result ethguard.CallResult
+			var err error
+			if tc.typed {
+				_, result, err = client.FilterLogs(t.Context(), mustFilterQuery(t, tc.filter))
+			} else {
+				result, err = client.Call(t.Context(), methods.MethodGetLogs, json.RawMessage(tc.filter))
+			}
+			if err != nil || !result.IsCorroborated() || string(result.Decision.Value) != "[]" {
+				t.Fatalf("logs=%+v err=%v", result.Decision, err)
+			}
+			for _, node := range nodes {
+				calls := node.Calls()
+				heads := anchorCalls(calls)
+				logs := businessCalls(calls, methods.MethodGetLogs)
+				if len(heads) != 1 || wireString(t, heads[0].Params[0]) != tc.tag || len(logs) != 3-tc.low {
+					t.Fatalf("wrong frozen range: %+v", calls)
+				}
+				for i, call := range logs {
+					filter := wireObject(t, call.Params[0])
+					if filter["blockHash"] != referenceHeader(uint64(2-i)).Hash().Hex() || filter["fromBlock"] != nil || filter["toBlock"] != nil {
+						t.Fatalf("unbound log query: %s", call.Params)
+					}
+				}
+			}
+		})
+	}
+}
+
 func filterMentionsPending(filter any) bool {
 	encoded, err := json.Marshal(filter)
 	if err != nil {
