@@ -57,7 +57,9 @@ jobs:
           VERSION: ${{ steps.candidate.outputs.version }}
         run: |
           set -euo pipefail
-          bash ./scripts/release_check.sh 2>&1 | tee release-evidence/preflight.log
+          # Keep the live log outside specsync's snapshot, even on a failed gate.
+          trap 'mv -- "${RUNNER_TEMP}/preflight.log" release-evidence/' EXIT
+          bash ./scripts/release_check.sh 2>&1 | tee "${RUNNER_TEMP}/preflight.log"
       - name: public API report
         env:
           PREVIOUS: ${{ steps.candidate.outputs.previous }}

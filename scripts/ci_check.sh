@@ -143,12 +143,9 @@ run_quality() {
 }
 
 run_coverage() {
-    local coverage_dir
-    if [[ "${GITHUB_ACTIONS:-}" == 'true' ]]; then
-        coverage_dir="${repo_root}"
-    else
-        coverage_dir="${work_dir}"
-    fi
+    # Go appends each package's coverage while specsync snapshots the checkout.
+    # Runner temp survives this script so the next step can upload both profiles.
+    local coverage_dir="${RUNNER_TEMP:-${work_dir}}"
 
     echo '==> running race-enabled package-local coverage'
     ETHGUARD_REQUIRE_COMPLETE=1 go test -race -covermode=atomic -coverprofile="${coverage_dir}/coverage.out" ./...

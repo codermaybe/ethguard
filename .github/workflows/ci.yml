@@ -99,14 +99,15 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: package-local and cross-package race coverage
+      - name: package-local race coverage and cross-package coverage
         run: bash ./scripts/ci_check.sh coverage
       - uses: actions/upload-artifact@v7
         with:
           name: coverage
           path: |
-            coverage.out
-            coverage-cross.out
+            ${{ runner.temp }}/coverage.out
+            ${{ runner.temp }}/coverage-cross.out
+          if-no-files-found: error
           retention-days: 7
 
   # The roadmap's closing checks declare a dedicated verification gate beyond

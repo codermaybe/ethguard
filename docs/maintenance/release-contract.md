@@ -24,11 +24,11 @@
 
 | 运行 | Go 测试参数（均设 `ETHGUARD_REQUIRE_COMPLETE=1`） | 在哪里运行 |
 | --- | --- | --- |
-| 包内覆盖率，同时查 race | `go test -race -covermode=atomic -coverprofile=coverage.out ./...` | CI `coverage`、本地 `coverage` 和无参入口 |
-| 跨包覆盖率，**不带 race** | `go test -covermode=atomic -coverpkg=./... -coverprofile=coverage-cross.out ./...` | 同上 |
+| 包内覆盖率，同时查 race | `go test -race -covermode=atomic -coverprofile="$coverage_dir/coverage.out" ./...` | CI `coverage`、本地 `coverage` 和无参入口 |
+| 跨包覆盖率，**不带 race** | `go test -covermode=atomic -coverpkg=./... -coverprofile="$coverage_dir/coverage-cross.out" ./...` | 同上 |
 | 全仓 race，**不带覆盖率** | `go test -race ./...` | 本地无参入口、CI `release-race` 和 `release`；CI `coverage` 不包含这一轮 |
 
-两份 profile 描述不同插桩范围，不能相加。CI 上传 `coverage` artifact，保留 7 天；本地写到脚本临时目录，退出清理，不覆盖仓内同名文件。测试超时本身不是 data race 报告。
+两份 profile 描述不同插桩范围，不能相加。`coverage_dir` 在 CI 中为 `$RUNNER_TEMP`，两份文件作为 `coverage` artifact 保留 7 天；本地使用脚本临时目录，退出清理。手动运行时也请把覆盖率文件和实时日志写到仓库外，避免 `specsync` 复制和校验工作区快照时文件发生变化。测试超时本身不是 data race 报告。
 
 - `verification` 在 `internal/verification/integration` 对 `^TestVerification` 使用 `-race -count=2 -shuffle=on`。`build` 覆盖全模块。`linktime` 核对原生依赖图不链接 geth 或 `ethadapter`，另检查内部 geth 对照及传输测试。
 - `release-config` 检查 GoReleaser 配置、脚本语法和 Actions（actionlint v1.7.12）。[lint](../../scripts/lint.sh) 以 golangci-lint v2.15.0 按[仓内规则](../../.golangci.yml) 扫描默认和 `anvil` 两种构建，包括测试和生成代码；`GOLANGCI_LINT` 指定的版本不符会失败。[govulncheck](../../scripts/govulncheck.sh) 固定 v1.9.0，判断当前调用图的可达风险，不担保所有传递依赖无漏洞。
