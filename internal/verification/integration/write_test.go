@@ -47,9 +47,8 @@ func writeTxFixture(t *testing.T) ([]byte, common.Hash) {
 func TestSendRawTransactionAcceptedWithMinorityDissent(t *testing.T) {
 	client, nodes := fleet(t, 1, 0, 3)
 	raw, hash := writeTxFixture(t)
-	for _, node := range nodes[:2] {
-		node.Return(methods.MethodSendRawTransaction, hash.Hex())
-	}
+	nodes[0].Return(methods.MethodSendRawTransaction, hash.Hex())
+	nodes[1].Return(methods.MethodSendRawTransaction, strings.ToUpper(hash.Hex()[2:]))
 	nodes[2].Return(methods.MethodSendRawTransaction, common.HexToHash("0x"+strings.Repeat("11", 32)).Hex())
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -130,7 +129,7 @@ func TestSendRawTransactionReportsUnreachableFleet(t *testing.T) {
 func TestSendRawTransactionForwardedUsesOneSourceBasis(t *testing.T) {
 	client, nodes := fleet(t, 1, 0, 1)
 	raw, hash := writeTxFixture(t)
-	nodes[0].Return(methods.MethodSendRawTransaction, hash.Hex())
+	nodes[0].Return(methods.MethodSendRawTransaction, hash.Hex()[2:])
 
 	result, err := client.SendRawTransaction(context.Background(), raw)
 	if err != nil {
@@ -173,7 +172,7 @@ func TestSendRawTransactionForwardedFailsClosedOnForeignHash(t *testing.T) {
 	client, nodes := fleet(t, 1, 0, 1)
 	raw, localHash := writeTxFixture(t)
 	foreign := common.HexToHash("0x" + strings.Repeat("44", 32))
-	nodes[0].Return(methods.MethodSendRawTransaction, foreign.Hex())
+	nodes[0].Return(methods.MethodSendRawTransaction, foreign.Hex()[2:])
 
 	result, err := client.SendRawTransaction(context.Background(), raw)
 	if !errors.Is(err, ethguard.ErrHashMismatch) {

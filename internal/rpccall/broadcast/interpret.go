@@ -26,6 +26,9 @@ func InterpretSendRawTransaction(source rpc.SourceRef, response *rpc.Response) r
 			} else {
 				response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationValidated}
 				answer.Hash = strings.ToLower(hash)
+				if !strings.HasPrefix(answer.Hash, "0x") {
+					answer.Hash = "0x" + answer.Hash
+				}
 			}
 		}
 	}

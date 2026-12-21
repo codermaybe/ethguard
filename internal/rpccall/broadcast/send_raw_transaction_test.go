@@ -95,7 +95,10 @@ func TestWriteAnswerClassification(t *testing.T) {
 	}{
 		{"hash", `"` + hash + `"`, nil, strings.ToLower(hash)},
 		{"uppercase prefix", `"0X` + hash[2:] + `"`, nil, strings.ToLower(hash)},
-		{"bare hash", `"` + hash[2:] + `"`, nil, strings.ToLower(hash[2:])},
+		{"bare hash", `"` + hash[2:] + `"`, nil, strings.ToLower(hash)},
+		{"short hash", `"` + hash[:len(hash)-1] + `"`, nil, ""},
+		{"long bare hash", `"` + hash[2:] + `0"`, nil, ""},
+		{"double prefix", `"0x` + hash + `"`, nil, ""},
 		{"non-hex hash", `"0xgg` + hash[4:] + `"`, nil, ""},
 		{"invalid result", `"already known"`, nil, ""},
 		{"null result", `null`, nil, ""},
@@ -112,6 +115,11 @@ func TestWriteAnswerClassification(t *testing.T) {
 			got := InterpretSendRawTransaction(source, &response)
 			if got.Source != source || got.Hash != tc.hash || got.Rejection != nil {
 				t.Fatalf("answer=%+v, want hash %q without rejection", got, tc.hash)
+			}
+			if tc.value != "" && tc.err == nil && tc.hash == "" {
+				if judgment := got.Answer.Interpretation; judgment.State != rpc.InterpretationRejected || !errors.Is(judgment.Cause, rpc.ErrMalformedResponse) {
+					t.Fatalf("invalid hash not rejected as malformed: %+v", judgment)
+				}
 			}
 		})
 	}
