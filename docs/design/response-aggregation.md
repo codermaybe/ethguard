@@ -21,7 +21,7 @@
 
 [传输](transport-contract.md)记录通信与协议回答，[对象](../../internal/ethobject/README.md)和方法判断回答是否可用，裁决说明它与结果的关系。这些判断不能相互替代。`Decision.Sources`、`ReferenceEvidence.Sources` 和写入的 `Sources` 都保留逐源摘要，不需要保存所有原文才能区分以下事实：
 
-- `Attempted` 与 `Exchange`：是否尝试、实际进展、观察到的 HTTP 状态及终止原因。开始不证明请求送达，通信完成不证明有合法 RPC 回答。
+- `Attempted` 与 `Exchange`：是否尝试、实际进展、观察到的 HTTP 状态及终止原因。开始不证明请求送达，通信完成不证明有合法 RPC 回答。普通读取已尝试后，若重试在本地被拦截或取消，仍保留最近一次实际尝试的通信事实；重试不增加票数。
 - `Answer.Kind` 与原因：未评估、缺失、非法、实际 `result`（包括 JSON `null`）或协议错误。协议错误保留原有错误能力；`error.data` 的缺失、显式 null、具体值和无法确定是不同的事实。
 - `Answer.Interpretation`：方法是否完成检查、拒绝、排除或遇到内部故障。缺前提或处理中断可保持未评估。非法交易哈希可以是一次已完成通信中的真实 `result` 被方法拒绝，不能改报为没有回答。
 - `Relation`：该来源在本轮的支持、异议、不可用或缺席等关系。合法异值不是畸形回答；候选组内有支持者也不代表整组已获接受。

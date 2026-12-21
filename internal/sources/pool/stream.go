@@ -2,6 +2,7 @@ package pool
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -117,26 +118,42 @@ func (p *Pool) StreamMemberResponses(ctx context.Context, method string, params 
 // the original total context. Protocol answers and malformed payloads are not
 // retried here; writes never use MemberResponseStream.
 func requestReadEmission(ctx, parent context.Context, sem chan struct{}, src *Source, method string, params []any, deferHealth bool, responseLimit, identityResponseLimit int64) Emission {
-	var e Emission
-	for attempt := 0; attempt < 3; attempt++ {
+	var last Emission
+	for attempt := 0; ; attempt++ {
 		one, cancel := context.WithTimeout(ctx, 2*time.Second)
-		e = requestEmission(one, parent, sem, src, method, params, deferHealth, responseLimit, identityResponseLimit)
+		e := requestEmission(one, parent, sem, src, method, params, deferHealth, responseLimit, identityResponseLimit)
 		cancel()
-		err := e.Response.Err()
-		retry := retryableReadResponse(ctx, e.Response)
-		if !retry || attempt == 2 {
+		if attempt == 2 || !retryableReadResponse(ctx, e.Response) {
+			if !e.Attempted && last.Attempted {
+				return stoppedReadRetry(ctx, last, e.Response.Exchange.Cause)
+			}
 			return e
 		}
-		e.FinalizeHealth(err)
+		if e.Attempted {
+			e.FinalizeHealth(e.Response.Err())
+			last = e
+		}
 		timer := time.NewTimer(time.Duration(50*(1<<attempt)) * time.Millisecond)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
+			if last.Attempted {
+				return stoppedReadRetry(ctx, last, ctx.Err())
+			}
 			return e
 		case <-timer.C:
 		}
 	}
-	return e
+}
+
+// A local stop is not another observation. Keep the last actual attempt and
+// its settled health handle, but never admit its answer as a recovered vote.
+func stoppedReadRetry(ctx context.Context, last Emission, stop error) Emission {
+	if IsCallerCutoff(ctx, stop) {
+		stop = ContextError(ctx)
+	}
+	last.Response.Exchange.Cause = errors.Join(stop, last.Response.Err())
+	return last
 }
 
 func retryableReadResponse(ctx context.Context, response rpc.Response) bool {

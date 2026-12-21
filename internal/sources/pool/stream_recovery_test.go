@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/codermaybe/ethguard/rpc"
@@ -70,6 +71,79 @@ func TestReadStreamRecoversTransientFailuresOnSameFrozenRequest(t *testing.T) {
 			if h := all[0].Src.Health(); h.Failures != 1 || h.Successes != 1 {
 				t.Fatalf("lost attempt health: %+v", h)
 			}
+		})
+	}
+}
+
+func TestReadStreamStoppedRetryKeepsLastAttempt(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		attempts    int
+		deferred    bool
+		cancelAfter time.Duration
+	}{
+		{name: "gated before dispatch"},
+		{name: "gated after first", attempts: 1},
+		{name: "gated after second", attempts: 2, deferred: true},
+		{name: "canceled in backoff", attempts: 1, deferred: true, cancelAfter: 10 * time.Millisecond},
+		{name: "canceled at gate", attempts: 1, deferred: true, cancelAfter: time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				peer := &recoveryPeer{}
+				p := recoveryPool(t, peer)
+				src := p.VotingMembers()[0]
+				pause := func() {
+					src.stats.mu.Lock()
+					src.stats.scheduleNext = time.Now().Add(time.Minute)
+					src.stats.mu.Unlock()
+				}
+				if tc.attempts == 0 {
+					pause()
+				}
+				original := errors.New("upstream unavailable")
+				calls := 0
+				peer.call = func(context.Context, string, ...any) rpc.Response {
+					calls++
+					time.Sleep(time.Duration(calls) * time.Millisecond)
+					if calls < tc.attempts {
+						return rpc.Response{Exchange: rpc.Exchange{Progress: rpc.ExchangeStarted, Cause: errors.New("connection lost")}}
+					}
+					pause()
+					r := recoveredAnswer()
+					r.Exchange.HTTPStatus, r.Exchange.Cause = 503, original
+					return r
+				}
+				ctx, cancel := context.WithCancelCause(t.Context())
+				defer cancel(nil)
+				stop := ErrSourceGated
+				class := context.DeadlineExceeded
+				if tc.cancelAfter > 0 {
+					stop = errors.New("stop recovery")
+					class = context.Canceled
+					time.AfterFunc(tc.cancelAfter, func() { cancel(stop) })
+				}
+				ems, err := p.drainReadStream(ctx, "eth_getBalance", nil, CollectOptions{DeferHealth: tc.deferred})
+				if !errors.Is(err, ctx.Err()) || len(ems) != 1 || calls != tc.attempts {
+					t.Fatalf("emissions=%+v calls=%d err=%v", ems, calls, err)
+				}
+				e := ems[0]
+				r := e.Response
+				e.FinalizeHealth(r.Err())
+				if e.Src != src || e.Attempted != (calls > 0) || e.RTT != time.Duration(calls)*time.Millisecond || !errors.Is(r.Err(), stop) || !errors.Is(r.Err(), class) {
+					t.Fatalf("lost dispatch or stop: %+v err=%v", e, r.Err())
+				}
+				if calls == 0 {
+					if r.Exchange.Progress != rpc.ExchangeNotStarted || r.Exchange.HTTPStatus != 0 || r.Answer.Kind != rpc.AnswerUnassessed {
+						t.Fatalf("gate invented a response: %+v", r)
+					}
+				} else if r.Exchange.Progress != rpc.ExchangeCompleted || r.Exchange.HTTPStatus != 503 || !errors.Is(r.Err(), original) || r.Answer.Kind != rpc.AnswerResult || r.CandidateErr(true) == nil {
+					t.Fatalf("lost or admitted failed exchange: %+v", r)
+				}
+				if h := src.Health(); h.Failures != uint64(calls) || h.Successes != 0 || h.RequestInFlight != 0 || calls > 0 && (!errors.Is(h.LastError, original) || errors.Is(h.LastError, stop)) {
+					t.Fatalf("retry stop changed settled health: %+v", h)
+				}
+			})
 		})
 	}
 }
