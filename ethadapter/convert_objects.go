@@ -55,7 +55,9 @@ func ToGethTransaction(tx *ethapi.Transaction) (*types.Transaction, ConversionRe
 	if tx == nil {
 		return nil, ConversionReport{}, conversionError("Transaction", "value", "nil transaction", nil)
 	}
-	return toGethTransactionValue(*tx)
+	var report ConversionReport
+	out, err := toGethTransactionValue(*tx, &report)
+	return out, report, err
 }
 
 // transactionFields borrows the signed payload and RPC context of either public
@@ -91,7 +93,8 @@ func transactionDestination(value **ethapi.Address) *ethapi.Address {
 	return *value
 }
 
-func toGethTransactionValue[T ethapi.Transaction | ethapi.BlockTransaction](tx T) (*types.Transaction, ConversionReport, error) {
+// A nil report requests validation only, as needed for sender lookup.
+func toGethTransactionValue[T ethapi.Transaction | ethapi.BlockTransaction](tx T, report *ConversionReport) (*types.Transaction, error) {
 	var fields transactionFields
 	branches := 0
 	switch value := any(tx).(type) {
@@ -177,9 +180,9 @@ func toGethTransactionValue[T ethapi.Transaction | ethapi.BlockTransaction](tx T
 		}
 	}
 	if branches != 1 {
-		return nil, ConversionReport{}, conversionError("Transaction", "value", "invalid union", nil)
+		return nil, conversionError("Transaction", "value", "invalid union", nil)
 	}
-	return convertTransactionFields(fields)
+	return convertTransactionFields(fields, report)
 }
 
 func (c *converter) uint256(field, value string) *uint256.Int {
@@ -217,7 +220,7 @@ func (c *converter) accessList(value []ethapi.AccessListItem) types.AccessList {
 	return out
 }
 
-func convertTransactionFields(f transactionFields) (*types.Transaction, ConversionReport, error) {
+func convertTransactionFields(f transactionFields, report *ConversionReport) (*types.Transaction, error) {
 	c := converter{kind: "Transaction"}
 	if c.u64("type", string(f.txType)) != uint64(f.typ) {
 		c.fail("type", "disagrees with transaction union branch", nil)
@@ -302,7 +305,7 @@ func convertTransactionFields(f transactionFields) (*types.Transaction, Conversi
 			V: uint256.NewInt(uint64(parity)), R: c.uint256("r", string(f.r)), S: c.uint256("s", string(f.s))})
 	}
 	if c.err != nil {
-		return nil, c.report, c.err
+		return nil, c.err
 	}
 	v, r, sigS := out.RawSignatureValues()
 	var signatureParity big.Int
@@ -316,23 +319,27 @@ func convertTransactionFields(f transactionFields) (*types.Transaction, Conversi
 		}
 	}
 	if !signatureParity.IsUint64() || signatureParity.Uint64() > 1 || !crypto.ValidateSignatureValues(byte(signatureParity.Uint64()), r, sigS, false) {
-		return nil, c.report, conversionError("Transaction", "signature", "invalid signed transaction", nil)
+		return nil, conversionError("Transaction", "signature", "invalid signed transaction", nil)
 	}
 	if out.Hash() != want {
-		return nil, c.report, conversionError("Transaction", "hash", "transaction hash mismatch", nil)
+		return nil, conversionError("Transaction", "hash", "transaction hash mismatch", nil)
+	}
+	// A failed transaction must not contribute omissions to its block.
+	if report == nil {
+		return out, nil
 	}
 	for _, field := range []string{"from", "blockHash", "blockNumber", "blockTimestamp", "transactionIndex"} {
-		c.report.add(field, "RPC context is not carried by types.Transaction")
+		report.add(field, "RPC context is not carried by types.Transaction")
 	}
 	if f.typ == types.DynamicFeeTxType || f.typ == types.BlobTxType || f.typ == types.SetCodeTxType {
 		if f.gasPrice != nil {
-			c.report.add("gasPrice", "effective RPC gas price is not a signed dynamic-fee transaction field")
+			report.add("gasPrice", "effective RPC gas price is not a signed dynamic-fee transaction field")
 		}
 	}
 	if f.typ == types.BlobTxType {
-		c.report.add("blobSidecar", "ethapi exposes signed blob hashes but does not carry a blob sidecar")
+		report.add("blobSidecar", "ethapi exposes signed blob hashes but does not carry a blob sidecar")
 	}
-	return out, c.report, nil
+	return out, nil
 }
 
 // ToGethBlock requires complete transactions and matching uncle headers. It
@@ -385,8 +392,7 @@ func ToGethBlock(b *ethapi.Block, uncles []*ethapi.Header) (*types.Block, Conver
 	if b.Transactions.FullTransactions != nil {
 		body.Transactions = make([]*types.Transaction, len(*b.Transactions.FullTransactions))
 		for i, item := range *b.Transactions.FullTransactions {
-			converted, extra, err := toGethTransactionValue(item)
-			c.report.merge(extra)
+			converted, err := toGethTransactionValue(item, &c.report)
 			if err != nil {
 				return nil, c.report, err
 			}

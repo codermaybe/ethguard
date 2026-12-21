@@ -224,7 +224,7 @@ func fromTransaction(tx *types.Transaction) (*ethapi.Transaction, ConversionRepo
 	if err != nil {
 		return nil, report, conversionError("Transaction", "value", "invalid signed transaction", err)
 	}
-	if _, _, err := toGethTransactionValue(out); err != nil {
+	if _, err := toGethTransactionValue(out, nil); err != nil {
 		return nil, report, err
 	}
 	return &out, report, nil
