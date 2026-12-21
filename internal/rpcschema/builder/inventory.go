@@ -1,7 +1,6 @@
 package builder
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -22,34 +21,60 @@ func BuildSelected(openRPC []byte, version string, manifest rpcschema.Manifest) 
 	if err := jsonsafe.Validate(openRPC); err != nil {
 		return Artifacts{}, err
 	}
-	methods, err := Build(openRPC, version, manifest.ResultMethods)
+	if version == "" {
+		return Artifacts{}, errVersionRequired
+	}
+	var document openRPCDocument
+	if err := json.Unmarshal(openRPC, &document); err != nil {
+		return Artifacts{}, fmt.Errorf("openrpc: %w", err)
+	}
+	// Preserve result, request, then full inventory error precedence.
+	available := make(resultSchemas, len(document.Methods))
+	for _, method := range document.Methods {
+		if err := available.add(method.Name, method.Result.Schema); err != nil {
+			return Artifacts{}, err
+		}
+	}
+	methods, err := available.build(version, manifest.ResultMethods)
 	if err != nil {
 		return Artifacts{}, err
 	}
-	requests, err := BuildRequests(openRPC, version, manifest.RequestInventoryPrefixes...)
+	selected := requestDescriptors{}
+	for _, method := range document.Methods {
+		if err := selected.add(method.Name, method.Params, manifest.RequestInventoryPrefixes); err != nil {
+			return Artifacts{}, err
+		}
+	}
+	requests, err := selected.build(version)
 	if err != nil {
 		return Artifacts{}, err
 	}
-	inventory, err := BuildInventory(openRPC, version)
+	inventory, err := document.inventory(version)
 	if err != nil {
 		return Artifacts{}, err
 	}
 	return Artifacts{methods, requests, inventory}, nil
 }
 
-func BuildInventory(openRPC []byte, version string) ([]byte, error) {
-	var document struct {
-		Methods []struct {
-			Name   string
-			Result struct{ Schema json.RawMessage }
-			Params json.RawMessage
-		}
+type openRPCDocument struct {
+	Methods []struct {
+		Name   string
+		Result struct{ Schema json.RawMessage }
+		Params json.RawMessage
 	}
+}
+
+func BuildInventory(openRPC []byte, version string) ([]byte, error) {
+	var document openRPCDocument
 	if err := json.Unmarshal(openRPC, &document); err != nil {
 		return nil, err
 	}
-	inventory := rpcschema.SourceInventory{Version: version, Methods: []rpcschema.InventoryMethod{}}
-	seen := map[string]bool{}
+	return document.inventory(version)
+}
+
+func (document openRPCDocument) inventory(version string) ([]byte, error) {
+	inventory := rpcschema.SourceInventory{Version: version, Methods: make([]rpcschema.InventoryMethod, 0, len(document.Methods))}
+	seen := make(map[string]bool, len(document.Methods))
 	for index, method := range document.Methods {
 		if method.Name == "" || seen[method.Name] {
 			return nil, fmt.Errorf("duplicate or unnamed upstream method %q", method.Name)
@@ -67,7 +92,14 @@ func BuildInventory(openRPC []byte, version string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		item := rpcschema.InventoryMethod{Name: method.Name, OpenRPCPointer: "/methods/" + strconv.Itoa(index), ParameterDescriptorsSHA256: descriptorSum, ResultSchemaSHA256: sum, ParameterCount: len(params), ParameterSchemaSHA256: []string{}}
+		item := rpcschema.InventoryMethod{
+			Name:                       method.Name,
+			OpenRPCPointer:             "/methods/" + strconv.Itoa(index),
+			ParameterDescriptorsSHA256: descriptorSum,
+			ResultSchemaSHA256:         sum,
+			ParameterCount:             len(params),
+			ParameterSchemaSHA256:      make([]string, 0, len(params)),
+		}
 		for _, param := range params {
 			sum, err := rpcschema.CompactSHA256(param.Schema)
 			if err != nil {
@@ -81,11 +113,5 @@ func BuildInventory(openRPC []byte, version string) ([]byte, error) {
 		return nil, fmt.Errorf("missing source inventory identity or methods")
 	}
 	sort.Slice(inventory.Methods, func(i, j int) bool { return inventory.Methods[i].Name < inventory.Methods[j].Name })
-	var out bytes.Buffer
-	enc := json.NewEncoder(&out)
-	enc.SetIndent("", " ")
-	if err := enc.Encode(inventory); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
+	return encode(inventory)
 }

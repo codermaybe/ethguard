@@ -3,6 +3,7 @@ package receipt
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/protocol"
@@ -57,7 +58,11 @@ func VerifyBlockRows(header *protocol.Header, txs protocol.Transactions, raw jso
 	if count != len(txs) {
 		return nil, fmt.Errorf("receipt commitment: receipt count %d does not match transaction count %d", count, len(txs))
 	}
-	blockHash := header.Hash()
+	var blockHash, blockNumber string
+	if count != 0 {
+		blockHash = header.Hash().Hex()
+		blockNumber = "0x" + header.Number.Text(16)
+	}
 	canonical := make([]json.RawMessage, 0)
 	receipts := make([]*protocol.Receipt, 0)
 	if err := rows.Elements(func(i int, row jsonsafe.Value) error {
@@ -68,16 +73,17 @@ func VerifyBlockRows(header *protocol.Header, txs protocol.Transactions, raw jso
 		if err != nil {
 			return fmt.Errorf("receipt commitment: receipt %d: %w", i, err)
 		}
-		if string(r.value.BlockHash) != blockHash.Hex() || string(r.value.BlockNumber) != "0x"+header.Number.Text(16) {
+		if string(r.value.BlockHash) != blockHash || string(r.value.BlockNumber) != blockNumber {
 			return fmt.Errorf("receipt commitment: receipt %d block identity mismatch", i)
 		}
-		if string(r.value.TransactionHash) != txs[i].Hash().Hex() || string(r.value.TransactionIndex) != fmt.Sprintf("0x%x", i) {
+		if string(r.value.TransactionHash) != txs[i].Hash().Hex() || string(r.value.TransactionIndex) != "0x"+strconv.FormatUint(uint64(i), 16) {
 			return fmt.Errorf("receipt commitment: receipt %d transaction identity or order mismatch", i)
 		}
-		if r.value.Type != nil && r.Type != txs[i].Type() {
+		txType := txs[i].Type()
+		if r.value.Type != nil && r.Type != txType {
 			return fmt.Errorf("receipt commitment: receipt %d transaction type mismatch", i)
 		}
-		r.Type = txs[i].Type()
+		r.Type = txType
 		canonical = append(canonical, checked)
 		receipts = append(receipts, r.Receipt)
 		return nil

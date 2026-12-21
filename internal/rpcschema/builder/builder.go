@@ -11,11 +11,18 @@ import (
 	"strings"
 )
 
+var errVersionRequired = errors.New("version is required")
+
+// The standalone builders decode only their own fields. BuildSelected feeds
+// these same indexes from the complete document needed for the inventory.
+type resultSchemas map[string]json.RawMessage
+type requestDescriptors map[string]json.RawMessage
+
 // Build selects result schemas from a dereferenced OpenRPC document. Methods
 // is an explicit policy boundary: provider observations never influence it.
 func Build(openRPC []byte, version string, methods []string) ([]byte, error) {
 	if version == "" {
-		return nil, errors.New("version is required")
+		return nil, errVersionRequired
 	}
 	if len(methods) == 0 {
 		return nil, errors.New("method set is empty")
@@ -31,44 +38,47 @@ func Build(openRPC []byte, version string, methods []string) ([]byte, error) {
 	if err := json.Unmarshal(openRPC, &document); err != nil {
 		return nil, fmt.Errorf("openrpc: %w", err)
 	}
-	available := make(map[string]json.RawMessage, len(document.Methods))
+	available := make(resultSchemas, len(document.Methods))
 	for _, method := range document.Methods {
-		if method.Name == "" || method.Result == nil || len(method.Result.Schema) == 0 {
+		if method.Result == nil {
 			continue
 		}
-		if _, duplicate := available[method.Name]; duplicate {
-			return nil, fmt.Errorf("duplicate method %q", method.Name)
+		if err := available.add(method.Name, method.Result.Schema); err != nil {
+			return nil, err
 		}
-		available[method.Name] = append(json.RawMessage(nil), method.Result.Schema...)
 	}
+	return available.build(version, methods)
+}
+
+func (available resultSchemas) add(name string, schema json.RawMessage) error {
+	if name == "" || len(schema) == 0 {
+		return nil
+	}
+	if _, duplicate := available[name]; duplicate {
+		return fmt.Errorf("duplicate method %q", name)
+	}
+	available[name] = schema
+	return nil
+}
+
+func (available resultSchemas) build(version string, methods []string) ([]byte, error) {
 	ordered := append([]string(nil), methods...)
 	sort.Strings(ordered)
 	results := make(map[string]json.RawMessage, len(ordered))
-	seen := make(map[string]bool, len(ordered))
 	for _, name := range ordered {
-		if name == "" || seen[name] {
+		if _, duplicate := results[name]; name == "" || duplicate {
 			return nil, fmt.Errorf("invalid or duplicate method %q", name)
 		}
-		seen[name] = true
 		schema, ok := available[name]
 		if !ok {
 			return nil, fmt.Errorf("method %q has no result.schema in openrpc", name)
 		}
 		results[name] = schema
 	}
-	var output struct {
+	return encode(struct {
 		Version string                     `json:"version"`
 		Results map[string]json.RawMessage `json:"results"`
-	}
-	output.Version = version
-	output.Results = results
-	var buf bytes.Buffer
-	encoder := json.NewEncoder(&buf)
-	encoder.SetIndent("", " ")
-	if err := encoder.Encode(output); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	}{version, results})
 }
 
 // BuildRequests preserves the parameter descriptors of official eth_ and net_
@@ -76,7 +86,7 @@ func Build(openRPC []byte, version string, methods []string) ([]byte, error) {
 // catalog/ReadPlan continues to decide which methods callers can execute.
 func BuildRequests(openRPC []byte, version string, prefixes ...string) ([]byte, error) {
 	if version == "" {
-		return nil, errors.New("version is required")
+		return nil, errVersionRequired
 	}
 	var document struct {
 		Methods []struct {
@@ -90,34 +100,49 @@ func BuildRequests(openRPC []byte, version string, prefixes ...string) ([]byte, 
 	if len(prefixes) == 0 {
 		return nil, errors.New("request inventory prefixes are required")
 	}
-	requests := map[string]json.RawMessage{}
+	requests := requestDescriptors{}
 	for _, method := range document.Methods {
-		selected := false
-		for _, prefix := range prefixes {
-			selected = selected || strings.HasPrefix(method.Name, prefix)
+		if err := requests.add(method.Name, method.Params, prefixes); err != nil {
+			return nil, err
 		}
-		if !selected {
+	}
+	return requests.build(version)
+}
+
+func (requests requestDescriptors) add(name string, params json.RawMessage, prefixes []string) error {
+	for _, prefix := range prefixes {
+		if !strings.HasPrefix(name, prefix) {
 			continue
 		}
-		if _, duplicate := requests[method.Name]; duplicate {
-			return nil, fmt.Errorf("duplicate method %q", method.Name)
+		if _, duplicate := requests[name]; duplicate {
+			return fmt.Errorf("duplicate method %q", name)
 		}
-		if len(method.Params) == 0 || bytes.Equal(bytes.TrimSpace(method.Params), []byte("null")) {
-			return nil, fmt.Errorf("method %q has no params descriptor", method.Name)
+		if len(params) == 0 || bytes.Equal(params, []byte("null")) {
+			return fmt.Errorf("method %q has no params descriptor", name)
 		}
-		var params []json.RawMessage
-		if err := json.Unmarshal(method.Params, &params); err != nil {
-			return nil, fmt.Errorf("method %q params must be an array: %w", method.Name, err)
+		// Unmarshal already isolated one valid JSON value. Only ask it for
+		// a type error on non-arrays; the inventory decodes the elements.
+		if params[0] != '[' {
+			var array []json.RawMessage
+			return fmt.Errorf("method %q params must be an array: %w", name, json.Unmarshal(params, &array))
 		}
-		requests[method.Name] = method.Params
+		requests[name] = params
+		break
 	}
+	return nil
+}
+
+func (requests requestDescriptors) build(version string) ([]byte, error) {
 	if len(requests) == 0 {
 		return nil, errors.New("no selected request schemas")
 	}
-	output := struct {
-		Version  string                     `json:"version"`
-		Requests map[string]json.RawMessage `json:"requests"`
-	}{Version: version, Requests: requests}
+	return encode(struct {
+		Version  string             `json:"version"`
+		Requests requestDescriptors `json:"requests"`
+	}{version, requests})
+}
+
+func encode(output any) ([]byte, error) {
 	var buf bytes.Buffer
 	encoder := json.NewEncoder(&buf)
 	encoder.SetIndent("", " ")

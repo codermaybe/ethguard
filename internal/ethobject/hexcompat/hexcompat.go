@@ -114,11 +114,7 @@ func fold(view jsonsafe.Value, tree *fieldTree) (json.RawMessage, error) {
 	if tree == nil {
 		return raw, nil
 	}
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 {
-		return raw, nil
-	}
-	switch trimmed[0] {
+	switch view.Kind() {
 	case '"':
 		if !tree.hex {
 			return raw, nil
@@ -187,22 +183,28 @@ func fold(view jsonsafe.Value, tree *fieldTree) (json.RawMessage, error) {
 		if tree.fields == nil {
 			return raw, nil
 		}
-		out := make(map[string]json.RawMessage, len(members))
+		var out map[string]json.RawMessage
 		for name, member := range members {
-			out[name] = member.Raw()
-		}
-		changed := false
-		for name, child := range tree.fields {
-			if member, present := members[name]; present {
-				value, err := fold(member, child)
-				if err != nil {
-					return nil, err
-				}
-				changed = changed || !bytes.Equal(member.Raw(), value)
-				out[name] = value
+			child := tree.fields[name]
+			if child == nil {
+				continue
 			}
+			value, err := fold(member, child)
+			if err != nil {
+				return nil, err
+			}
+			if bytes.Equal(member.Raw(), value) {
+				continue
+			}
+			if out == nil {
+				out = make(map[string]json.RawMessage, len(members))
+				for key, original := range members {
+					out[key] = original.Raw()
+				}
+			}
+			out[name] = value
 		}
-		if !changed {
+		if out == nil {
 			return raw, nil
 		}
 		return codec.MarshalNoEscape(out)

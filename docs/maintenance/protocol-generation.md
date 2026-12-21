@@ -52,6 +52,8 @@ RLP、有序根和 Bloom 是本地 Go 实现，不是自动翻译的 Python 算�
 
 普通 Go 构建直接使用 `types.gen.go`、`codec.gen.go`。维护时在仓库根目录准备 [go.mod](../../go.mod) 对应的 Go、`gofmt` 与 CPython 3.11.x。Go 入口优先使用 `ETHGUARD_PYTHON311`，显式配置无效会失败；未指定时查找 `python3.11`、`python3`、`python`。
 
+普通生成和 `--check` 都先核对来源及 EELS 的 `uv.lock.txt`。所选 ethereum-rlp、ethereum-types 归档、参考 wheel 和 PyCryptodome 运行时的包名、版本、分发类型、URL 与 SHA-256 必须对应同一条分发记录。另一份同版本文件的摘要不能替代；不一致时先核对所选文件和锁来源，不要直接更新审计。此检查离线进行，不安装或执行参考环境。
+
 ```sh
 # 只读核对已提交产物；不下载参考环境
 go run ./internal/protocol/gen --check

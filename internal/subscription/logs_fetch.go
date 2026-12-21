@@ -192,7 +192,9 @@ func (s *LogsSubscription) fetchSupplier(ctx context.Context, source Source, hea
 		out.err = err
 		return
 	}
-	matched := make([]ethapi.Log, 0, len(all))
+	// The proof handed us the only copy. Compact it before the exact-size
+	// transfer so a sparse match doesn't allocate a second full block.
+	matched := all[:0]
 	for _, entry := range all {
 		if s.filter.matches(entry) {
 			matched = append(matched, entry)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
+	"strconv"
 	"strings"
 )
 
@@ -91,7 +92,13 @@ func QuantityDecimal(text string) (string, error) {
 	if !IsCanonicalQuantity(text) {
 		return "", fmt.Errorf("hex quantity: invalid canonical quantity %q", text)
 	}
-	number, _ := new(big.Int).SetString(text[2:], 16)
+	digits := text[2:]
+	if len(digits) <= 16 {
+		// Canonical hex and at most 16 digits prove the conversion fits.
+		number, _ := strconv.ParseUint(digits, 16, 64)
+		return strconv.FormatUint(number, 10), nil
+	}
+	number, _ := new(big.Int).SetString(digits, 16)
 	return number.String(), nil
 }
 

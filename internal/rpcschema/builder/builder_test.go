@@ -2,10 +2,83 @@ package builder
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/codermaybe/ethguard/internal/rpcschema"
 )
+
+func TestBuildSelectedPreservesSourceBytesAndScope(t *testing.T) {
+	const result = `{"x-extra":{"z":1.2300,"a":false},"type":"number"}`
+	const first = `{"type":"number","minimum":0.30000000000000001}`
+	const second = `{"type":"string"}`
+	const params = `[{"name":"z","summary":"keep","schema":` + first + `},{"name":"a","required":false,"x-extra":42,"schema":` + second + `}]`
+	source := []byte(`{"methods":[
+		{"name":"net_z","params":[],"result":{"schema":` + result + `}},
+		{"name":"eth_a","params":` + params + `,"result":{"schema":true}}
+	]}`)
+	manifest := rpcschema.Manifest{
+		FormatVersion: 1, ResultMethods: []string{"net_z"},
+		RequestInventoryPrefixes: []string{"eth_"}, DefaultExclusionReason: "fixture",
+	}
+	got, err := BuildSelected(source, "pin", manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(label string, raw []byte, want string) {
+		t.Helper()
+		var buf bytes.Buffer
+		if err := json.Indent(&buf, []byte(want), "", " "); err != nil {
+			t.Fatal(err)
+		}
+		buf.WriteByte('\n')
+		if !bytes.Equal(raw, buf.Bytes()) {
+			t.Fatalf("%s = %s, want %s", label, raw, buf.Bytes())
+		}
+	}
+	check("methods", got.Methods, `{"version":"pin","results":{"net_z":`+result+`}}`)
+	check("requests", got.Requests, `{"version":"pin","requests":{"eth_a":`+params+`}}`)
+	sum := func(compact string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(compact))) }
+	check("inventory", got.Inventory, fmt.Sprintf(`{"version":"pin","methods":[
+		{"name":"eth_a","openrpcPointer":"/methods/1","parameterDescriptorsSHA256":%q,
+		 "resultSchemaSHA256":%q,"parameterCount":2,"parameterSchemaSHA256":[%q,%q]},
+		{"name":"net_z","openrpcPointer":"/methods/0","parameterDescriptorsSHA256":%q,
+		 "resultSchemaSHA256":%q,"parameterCount":0,"parameterSchemaSHA256":[]}
+	]}`, sum(params), sum("true"), sum(first), sum(second), sum("[]"), sum(result)))
+}
+
+func TestBuildSelectedRejectsIncompleteInventoryAtomically(t *testing.T) {
+	manifest := rpcschema.Manifest{
+		FormatVersion: 1, ResultMethods: []string{"eth_x"},
+		RequestInventoryPrefixes: []string{"eth_"}, DefaultExclusionReason: "fixture",
+	}
+	source := []byte(`{"methods":[
+		{"name":"eth_x","params":[],"result":{"schema":true}},
+		{"name":"debug_x","params":[{"name":"missingSchema"}],"result":{"schema":true}}
+	]}`)
+	got, err := BuildSelected(source, "pin", manifest)
+	if err == nil || !strings.Contains(err.Error(), "debug_x param:") {
+		t.Fatalf("unexpected inventory error: %v", err)
+	}
+	if got.Methods != nil || got.Requests != nil || got.Inventory != nil {
+		t.Fatal("returned partial artifacts despite incomplete inventory")
+	}
+}
+
+func TestStandaloneBuildersIgnoreUnrelatedFields(t *testing.T) {
+	results, err := Build([]byte(`{"methods":[{"name":"eth_x","params":{},"result":{"schema":true}}]}`), "pin", []string{"eth_x"})
+	if err != nil || !bytes.Contains(results, []byte(`"eth_x": true`)) {
+		t.Fatalf("result selection: %s, %v", results, err)
+	}
+	requests, err := BuildRequests([]byte(`{"methods":[{"name":"eth_x","params":[{"name":"x"}],"result":false}]}`), "pin", "eth_")
+	if err != nil || !bytes.Contains(requests, []byte(`"name": "x"`)) {
+		t.Fatalf("request selection: %s, %v", requests, err)
+	}
+}
 
 func TestBuildSelectsSortedOfficialResultSchemas(t *testing.T) {
 	openRPC := []byte(`{"methods":[{"name":"eth_z","result":{"schema":{"type":"string"}}},{"name":"eth_a","result":{"schema":{"type":"array","items":{"type":"number"}}}}]}`)
@@ -79,6 +152,14 @@ func TestBuildRequestsPreservesDescriptorsAndOrdering(t *testing.T) {
 	}
 	if strings.Index(string(raw), `"eth_a"`) >= strings.Index(string(raw), `"eth_z"`) {
 		t.Fatalf("unstable inventory order: %s", raw)
+	}
+}
+
+func TestBuildRequestsReportsNonArrayForSelectedMethod(t *testing.T) {
+	_, err := BuildRequests([]byte(`{"methods":[{"name":"eth_x","params":{}}]}`), "pin", "eth_")
+	var typeErr *json.UnmarshalTypeError
+	if !errors.As(err, &typeErr) || !strings.HasPrefix(err.Error(), `method "eth_x" params must be an array:`) {
+		t.Fatalf("unexpected params error: %v", err)
 	}
 }
 

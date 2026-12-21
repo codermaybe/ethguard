@@ -31,7 +31,7 @@
       "reason": "Known receipt types use EELS envelope tags; query projections retain previously accepted uint8 receipt type values without adding transaction/execution admission."
     }
   ],
-  "compiler_sha256": "655bacad3c6de5bf7c6c460d08f9cb631d42d9e48bf0b3477b4e62b410890755",
+  "compiler_sha256": "78bdaaf28e6079e9fb9551c4739d069052866fa1dae12e301320c90f4bfc3b5d",
   "generated": {
     "codec.gen.go": "5f3d740ce7cb79d646a1f0f9fac695059185a8cc5c052c894e1aeeeffbcd1ac7",
     "types.gen.go": "3a2eab23400226fac301afbb69e94952e44190650d689f68a5c8b51ef3c87d66"

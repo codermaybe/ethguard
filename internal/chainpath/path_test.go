@@ -33,6 +33,24 @@ func TestHighestSupportedUsesVerifiedPathsAndFixedVotes(t *testing.T) {
 	}
 }
 
+func TestHighestSupportedCountsEachMemberOncePerHash(t *testing.T) {
+	parent := PathNode{Number: 8, Hash: "parent"}
+	tip := PathNode{Number: 9, Hash: "tip", ParentHash: parent.Hash}
+	paths := map[string][]PathNode{
+		"a": {tip, parent, tip},
+		"b": {parent},
+		"":  {tip},
+	}
+	for _, required := range []int{2, 3} {
+		got, ok := HighestSupported([]string{"a", "b", "", "a"}, required,
+			func(id string) []PathNode { return paths[id] },
+			func(n PathNode) (string, uint64) { return n.Hash, n.Number })
+		if required == 2 && (!ok || got != parent) || required == 3 && ok {
+			t.Fatalf("required %d: got %+v, found %v", required, got, ok)
+		}
+	}
+}
+
 func TestUnknownOrNonconsecutiveParentNeverGrantsSupport(t *testing.T) {
 	tip := PathNode{Number: 5, Hash: "five", ParentHash: "two"}
 	if path := Path(tip, map[string]PathNode{"two": {Number: 2, Hash: "two"}}); len(path) != 1 {

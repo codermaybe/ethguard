@@ -88,7 +88,9 @@ func TestOfficialTrieRoots(t *testing.T) {
 					entries := make([]trieEntry, 0, len(values))
 					for k, v := range values {
 						if len(v) > 0 {
-							entries = append(entries, trieEntry{toNibbles([]byte(k)), v})
+							path := make([]byte, 2*len(k))
+							toNibbles(path, []byte(k))
+							entries = append(entries, trieEntry{path, v})
 						}
 					}
 					if got := trieRoot(entries); got != HexToHash(tc.Root) {

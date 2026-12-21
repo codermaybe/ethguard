@@ -42,6 +42,15 @@ func TestTransactionUsesSelectedBranchForHexByte(t *testing.T) {
 	}
 }
 
+func TestTransactionInputPreservesUnchangedNestedSpelling(t *testing.T) {
+	raw := json.RawMessage(` { "type":"0x2", "accessList":[ {"storageKeys":["0xab"],"vendor":"0XAB"} ], "gas":"0x01" } `)
+	before := bytes.Clone(raw)
+	got, err := Transaction(raw)
+	if err != nil || !bytes.Equal(got, before) || !bytes.Equal(raw, before) {
+		t.Fatalf("unchanged transaction was rewritten: %s, %v", got, err)
+	}
+}
+
 func TestTransactionInputRejectsUnsafeJSON(t *testing.T) {
 	for _, raw := range []string{`{"vendor":1,"vendor":2}`, `{"vendor":{"gas":1,"gas":2}}`, `{"vendor":`} {
 		if _, err := Transaction(json.RawMessage(raw)); err == nil {

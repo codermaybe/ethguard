@@ -292,6 +292,29 @@ func TestBinaryWidthsAndFieldRejection(t *testing.T) {
 	}
 }
 
+func TestLegacyRecipientWidthAndOwnership(t *testing.T) {
+	var tx Transaction
+	zero := rlp.EncodeUint64(0)
+	for _, width := range []int{0, 20, 19, 21} {
+		to := rlp.EncodeBytes(bytes.Repeat([]byte{0xab}, width))
+		raw := rlp.EncodeList(zero, zero, zero, to, zero, zero, zero, zero, zero)
+		before, _ := tx.MarshalBinary()
+		err := tx.UnmarshalBinary(raw)
+		if width == 0 || width == 20 {
+			if err != nil {
+				t.Fatalf("recipient width %d: %v", width, err)
+			}
+			before = bytes.Clone(raw)
+			clear(raw)
+		} else if err == nil {
+			t.Fatalf("accepted recipient width %d", width)
+		}
+		if got, err := tx.MarshalBinary(); err != nil || !bytes.Equal(got, before) {
+			t.Fatalf("recipient width %d: got %x, %v; want %x", width, got, err, before)
+		}
+	}
+}
+
 func TestBlobWrappersIdentityAndVersions(t *testing.T) {
 	tx := NewTx(&BlobTx{ChainID: big.NewInt(1), BlobHashes: []Hash{{1}}})
 	consensus, _ := tx.ConsensusBytes()

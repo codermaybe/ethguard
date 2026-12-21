@@ -177,8 +177,11 @@ func TestLogsContentProvesAndConstructsEveryLocation(t *testing.T) {
 			}
 			if len(logs) > 1 {
 				*logs[0].BlockHash = "mutated"
-				if *logs[1].BlockHash == "mutated" {
-					t.Fatal("logs share mutable location pointer")
+				*logs[0].BlockTimestamp = "0x0"
+				*logs[0].TransactionIndex = "0x7"
+				*logs[0].Removed = true
+				if *logs[1].BlockHash == "mutated" || *logs[1].BlockTimestamp != "0xdf" || *logs[1].TransactionIndex != "0x0" || *logs[1].Removed {
+					t.Fatal("logs share mutable location pointers")
 				}
 			}
 		})

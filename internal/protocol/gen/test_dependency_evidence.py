@@ -5,6 +5,9 @@ from pathlib import Path
 import tomllib
 import unittest
 
+import generate
+import provenance
+
 SPEC = Path(__file__).resolve().parents[1] / "spec"
 
 
@@ -36,3 +39,36 @@ class DependencyEvidenceTests(unittest.TestCase):
             with self.subTest(package=pin["name"]):
                 expected = (pin["name"], pin["version"], pin["url"], "sha256:" + pin["sha256"])
                 self.assertIn(expected, locked_files)
+
+    def test_missing_archive_or_pin_fields_cannot_skip_a_dependency(self):
+        source = provenance.verify_source(SPEC)
+        artifacts = source["artifacts"]
+        rlp = next(a for a in artifacts if a.get("name") == "ethereum-rlp")
+        wheel = next(a for a in artifacts if a.get("name") == "typing-extensions")
+        artifacts.remove(rlp)
+        with self.assertRaisesRegex(provenance.SourceDrift, "ethereum-rlp"):
+            generate._check_dependency_lock(SPEC, source)
+        artifacts.append(rlp)
+        del wheel["name"]
+        with self.assertRaisesRegex(provenance.SourceDrift, "typing-extensions"):
+            generate._check_dependency_lock(SPEC, source)
+
+    def test_locked_files_cannot_substitute_for_another_selection(self):
+        source = provenance.verify_source(SPEC)
+        artifacts = source["artifacts"]
+        types = next(a for a in artifacts if a.get("name") == "ethereum-types")
+        runtime = source["oracle_runtime"]
+        source["oracle_runtime"] = types
+        with self.assertRaisesRegex(provenance.SourceDrift, "pycryptodome"):
+            generate._check_dependency_lock(SPEC, source)
+        source["oracle_runtime"] = runtime
+        types["from_lock"] = "another/uv.lock.txt"
+        with self.assertRaisesRegex(provenance.SourceDrift, "from_lock"):
+            generate._check_dependency_lock(SPEC, source)
+
+    def test_runtime_hash_must_belong_to_the_selected_wheel_url(self):
+        source = provenance.verify_source(SPEC)
+        runtime = source["oracle_runtime"]
+        runtime["sha256"] = "0" * 64
+        with self.assertRaisesRegex(provenance.SourceDrift, "pycryptodome"):
+            generate._check_dependency_lock(SPEC, source)

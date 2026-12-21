@@ -1,0 +1,173 @@
+{
+  "baseline": "dd340ab8da303fff36dc58e64028f75f9b201573",
+  "environment": {
+    "platform": "linux/amd64",
+    "cpu": "Intel Core i5-8300H",
+    "go": "go1.26.12",
+    "GOMAXPROCS": 2,
+    "GOGC": 100,
+    "GOMEMLIMIT": "off",
+    "GOWORK": "off"
+  },
+  "tests": {
+    "command": "go test -mod=readonly -buildvcs=false -p=1 -parallel=1 -count=1 -json",
+    "arch386_env": "GOARCH=386 CGO_ENABLED=0",
+    "args": {
+      "core": "./internal/protocol/rlp ./internal/protocol ./internal/chainpath ./internal/rpcschema/codec ./internal/ethobject/hexcompat",
+      "schema": "./internal/rpcschema/builder ./internal/rpcschema ./internal/rpcschema/conformance",
+      "sync": "-run ^Test(OfflineFixtureNoopAndRequestResultDiff|OfflineMaterialsRejectMissingChangedAndForgedInputs|ReadFromVerifiesDescriptorIdentityAndFixtureBoundary|InputModesDoNotFallback)$ ./internal/rpcschema/sync",
+      "generator": "-run ^Test(CompilerRequiresManifestExtractionScope|ManifestUsageAndPublicCollisionGates|GeneratedOutputsRejectEquivalentTargets)$ ./internal/rpcschema/gen",
+      "objects": "./internal/ethobject/receipt ./internal/ethobject/transaction ./internal/ethobject/header ./internal/ethobject/feehistory",
+      "block": "-run ^Test(FullBlock|BlockAdmission|BlockBenchmarkFixturePassesFullAdmission) ./internal/ethobject/block",
+      "methods": "-run ^Test(FeeHistory|BlockAdmission|FullBlock|BlockReceipts|ChainIDPolicy|StrictWireScalar|QuantityPolicies|PlansDriveTheBehaviorMatrix|.*[Mm]edian|.*[Ss]calar|.*[Qq]uantity|.*GasPrice|.*GasTipCap|TransactionAdmission) ./internal/rpccall/methods",
+      "runtime": "-run ^Test(Reference|CommonReference|FixedHeightReference|DecodeReferenceNode|LatestReference|StrictHead) ./internal/runtime",
+      "subscription": "-run ^Test(ContentBlockAdmission|LogsContent|LogsBlock|LogsFilter|LogsStream|ReceiptsStream|ReceiptsOfficial|ReceiptsZeroMatch|ReceiptsPresence|ReceiptsValidate|ReceiptsEmpty|ReceiptsReorg|ReceiptsQuorum|ReceiptsFailureInLaterBlock|DefaultRepresentativeWireSizes|HeadTracker|TipsUseVerified|HeadRecoveryFinds|AnswersDoNotImply|UnknownJump|HigherTips|LowerFork|WitnessReplacement|PreparedPathFailure) ./internal/subscription",
+      "client": "-run ^Test(TransactionCount|TransactionSender|.*[Bb]inaryTransaction|.*[Ss]ignedTransaction) ./internal/client",
+      "facade": "-run ^Test(TransactionSender|TypedScalars|TypedScalarTransport|TypedSuggestGas.*Median|TypedFeeHistoryTransportFixture|CanonicalBlockReceiptsThroughAdapter|PublicDecodeBlockTransactionRootConsistency) ./internal/verification/facade",
+      "integration": "-run ^Test(AnchorNamedHeaderHasIndependentHashAndRejectsForgery|FullBlockAndReceiptsAgainstIndependentEELSCommitments|MaxPriorityFeePerGasTakesLowerMedian|EstimateGasIsAnchoredMedian|VerificationMethodScenario(FeeHistory|GetBlockReceipts|GetTransactionByBlockHashAndIndex)|VerificationRejectsNoncanonicalScalarSpelling|MalformedFullBlockCannotJoinTheWinningCluster)$ ./internal/verification/integration",
+      "architecture": "-run ^TestDefaultBuildExcludesGeth$ ./internal/verification",
+      "arch386": "./internal/protocol/rlp ./internal/protocol"
+    },
+    "cli": "go test -p=1 -buildvcs=false -parallel=1 -count=1 -run '^TestCommandRejectsAmbiguousModesBeforeAcquisition$' -v ./cmd/specsync",
+    "fuzz": "go test -buildvcs=false -p=1 -parallel=1 -run '^$' -fuzz '^FuzzParse$' -fuzztime=10000x ./internal/protocol/rlp",
+    "python": [
+      "python3.11 -B -m unittest discover -s internal/protocol/gen -p test_dependency_evidence.py -v",
+      "cd internal/protocol/gen && python3.11 -B -m unittest -v test_generate.RuntimeTests test_generate.CompilerTests.test_audited_dependency_inventory_and_complete_fingerprints test_generate.CompilerTests.test_generation_preserves_reviewed_ir test_provenance.ProvenanceTests"
+    ]
+  },
+  "benchmarks": {
+    "A": "pre-change files overlaid on B",
+    "B": "tested working tree",
+    "order": "ABBA",
+    "compile": "go test -mod=readonly -buildvcs=false -p=1 -vet=off -overlay $overlay -c -o $binary $package",
+    "run": "$binary -test.parallel=1 -test.cpu=2 -test.run='^$' -test.bench=$pattern -test.benchtime=${N}x -test.benchmem -test.count=2",
+    "N": "iterations per sample",
+    "sample": [
+      "ns/op",
+      "B/op",
+      "allocs/op"
+    ],
+    "retained_peak_B": {
+      "BenchmarkHeadTrackerAdvance/three_sources": 13931,
+      "BenchmarkHeadTrackerAdvance/slow_source": 13707
+    },
+    "temporary_inputs": {
+      "BenchmarkBatchTxDecode": "Legacy list with all numeric fields zero, empty / 20-byte / 21-byte recipient",
+      "BenchmarkBatchRLPReject": "c480c28100",
+      "BenchmarkBatchPaths": "3 members with descending paths of depth d from d,d+1,d+2; require 2",
+      "BenchmarkBatchBuild": "1 or 64 reverse-ordered eth_ methods, one required string parameter and an array result with object items; check all 3 outputs against separate builders",
+      "BenchmarkBatchSpelling": "type 2 transaction with 16 single-key access tuples and an unknown vendor field; lower-case or changed input and keys",
+      "BenchmarkBatchContent": "makeLogsBlock at height 100: empty = 0 tx, sparse = 16 tx without logs, dense = 16 tx with 2 logs each; reject = last transactionIndex set to 0x0",
+      "BenchmarkBatchFilter": "32 transactions, unrestricted or only hash of last transaction"
+    }
+  },
+  "groups": {
+    "rlp": {
+      "package": "./internal/protocol",
+      "replaced": ["internal/protocol/rlp/rlp.go"],
+      "cases": {
+        "BenchmarkProtocolPrimitives/RLP/32": {"A":[[126.3,98,3],[89.87,98,3],[113.8,98,3],[90.5,98,3]],"B":[[117.9,98,3],[130.8,98,3],[128.0,98,3],[138.9,98,3]],"N":50000},
+        "BenchmarkProtocolPrimitives/RLPDecode/32": {"A":[[219.3,128,3],[179.5,128,3],[171.0,128,3],[221.8,128,3]],"B":[[205.8,128,3],[196.8,128,3],[174.2,128,3],[182.8,128,3]],"N":50000},
+        "BenchmarkProtocolPrimitives/RLP/256": {"A":[[172.4,578,3],[184.7,578,3],[166.2,578,3],[158.6,578,3]],"B":[[220.0,578,3],[191.7,578,3],[178.9,578,3],[176.6,578,3]],"N":50000},
+        "BenchmarkProtocolPrimitives/RLPDecode/256": {"A":[[277.7,592,3],[300.1,592,3],[253.2,592,3],[312.1,592,3]],"B":[[298.5,592,3],[298.7,592,3],[265.3,592,3],[258.4,592,3]],"N":50000},
+        "BenchmarkProtocolPrimitives/HeaderEncode/prague": {"A":[[1061.0,1529,22],[848.3,1529,22],[1020.0,1529,22],[988.6,1529,22]],"B":[[1046.0,1529,22],[840.8,1529,22],[933.7,1529,22],[854.2,1529,22]],"N":10000},
+        "BenchmarkBatchRLPReject": {"A":[[252.3,80,2],[218.9,80,2],[255.9,80,2],[216.2,80,2]],"B":[[293.2,80,2],[221.6,80,2],[246.9,80,2],[233.4,80,2]],"N":20000}
+      }
+    },
+    "trie": {
+      "package": "./internal/protocol",
+      "replaced": ["internal/protocol/trie.go", "internal/protocol/trie_test.go"],
+      "cases": {
+        "BenchmarkProtocolPrimitives/Root/1": {"A":[[892.3,88,5],[769.6,88,5],[680.6,88,5],[721.6,88,5]],"B":[[632.9,64,4],[637.6,64,4],[680.4,64,4],[675.4,64,4]],"N":2000},
+        "BenchmarkProtocolPrimitives/Root/16": {"A":[[4594.0,1584,42],[4110.0,1584,42],[5132.0,1584,42],[3876.0,1584,42]],"B":[[3853.0,1448,24],[3309.0,1448,24],[4102.0,1448,24],[3636.0,1448,24]],"N":2000},
+        "BenchmarkProtocolPrimitives/Root/128": {"A":[[72135.0,9072,268],[69378.0,9072,268],[68769.0,9072,268],[66188.0,9072,268]],"B":[[65451.0,8824,138],[63885.0,8824,138],[65670.0,8824,138],[64766.0,8824,138]],"N":200},
+        "BenchmarkProtocolPrimitives/Root/1024": {"A":[[531132.0,64376,2062],[521714.0,64376,2062],[526476.0,64376,2062],[507781.0,64376,2062]],"B":[[595210.0,62744,1036],[530742.0,62744,1036],[534817.0,62744,1036],[514448.0,62744,1036]],"N":32}
+      }
+    },
+    "address": {
+      "package": "./internal/protocol",
+      "replaced": ["internal/protocol/codec_support.go"],
+      "cases": {
+        "BenchmarkBatchTxDecode/empty": {"A":[[763.6,496,8],[767.0,496,8],[778.2,496,8],[690.3,496,8]],"B":[[849.3,496,8],[785.6,496,8],[775.8,496,8],[711.6,496,8]],"N":10000},
+        "BenchmarkBatchTxDecode/recipient": {"A":[[832.2,584,11],[826.6,584,11],[678.1,584,11],[834.1,584,11]],"B":[[841.2,536,9],[659.2,536,9],[673.9,536,9],[763.1,536,9]],"N":10000},
+        "BenchmarkBatchTxDecode/bad-width": {"A":[[917.8,584,11],[878.9,584,11],[1046.0,584,11],[961.6,584,11]],"B":[[912.6,536,9],[934.9,536,9],[902.2,536,9],[1123.0,536,9]],"N":10000}
+      }
+    },
+    "builder": {
+      "package": "./internal/rpcschema/builder",
+      "replaced": ["internal/rpcschema/builder/builder.go", "internal/rpcschema/builder/inventory.go"],
+      "cases": {
+        "BenchmarkBatchBuild/1": {"A":[[37056.0,7672,128],[31385.0,7672,128],[34971.0,7672,128],[28883.0,7672,128]],"B":[[25161.0,6136,94],[25999.0,6136,94],[27466.0,6136,94],[24375.0,6136,94]],"N":400},
+        "BenchmarkBatchBuild/64": {"A":[[1570626.0,462230,3875],[1471185.0,462248,3875],[1588327.0,462239,3875],[1428933.0,462230,3875]],"B":[[1373091.0,395398,2995],[1144318.0,400931,2997],[1212038.0,395388,2995],[1067208.0,395431,2996]],"N":12}
+      }
+    },
+    "path": {
+      "package": "./internal/chainpath",
+      "replaced": ["internal/chainpath/path.go"],
+      "cases": {
+        "BenchmarkBatchPaths/1": {"A":[[413.3,0,0],[425.2,0,0],[449.6,0,0],[422.3,0,0]],"B":[[281.0,0,0],[284.3,0,0],[283.7,0,0],[284.4,0,0]],"N":30000},
+        "BenchmarkBatchPaths/32": {"A":[[25393.0,23312,42],[20935.0,23312,42],[24780.0,23312,42],[20445.0,23312,42]],"B":[[11082.0,9576,7],[11930.0,9576,7],[10998.0,9576,7],[10861.0,9576,7]],"N":400},
+        "BenchmarkBatchPaths/128": {"A":[[84317.0,98192,66],[90684.0,98192,66],[90180.0,98192,66],[85207.0,98192,66]],"B":[[28091.0,42280,11],[33095.0,42280,11],[28673.0,42280,11],[26067.0,42280,11]],"N":400}
+      }
+    },
+    "tracker": {
+      "package": "./internal/subscription",
+      "replaced": ["internal/chainpath/path.go"],
+      "cases": {
+        "BenchmarkHeadTrackerAdvance/three_sources": {"A":[[42162,31107,91],[32955,31107,91],[43313,31107,91],[33947,31108,91]],"B":[[29389,23960,68],[24729,23960,68],[27227,23960,68],[22838,23960,68]],"N":120},
+        "BenchmarkHeadTrackerAdvance/slow_source": {"A":[[17702,24228,73],[17759,24228,73],[17222,24228,73],[19831,24228,73]],"B":[[13543,18716,55],[13054,18716,55],[12178,18716,55],[12387,18716,55]],"N":120}
+      }
+    },
+    "codec": {
+      "package": "./internal/rpcschema/codec",
+      "replaced": ["internal/rpcschema/codec/hex.go"],
+      "cases": {
+        "BenchmarkQuantityPrepare/short/normalize": {"A":[[378.8,56,5],[359.2,56,5],[357.8,56,5],[335.1,56,5]],"B":[[85.82,8,2],[87.22,8,2],[82.52,8,2],[86.09,8,2]],"N":50000},
+        "BenchmarkQuantityPrepare/typical/normalize": {"A":[[433.4,88,5],[432.9,88,5],[420.9,88,5],[424.0,88,5]],"B":[[127.6,32,2],[118.5,32,2],[153.3,32,2],[116.1,32,2]],"N":50000},
+        "BenchmarkQuantityPrepare/long/normalize": {"A":[[773.5,248,7],[790.0,248,7],[811.2,248,7],[837.8,248,7]],"B":[[771.7,248,7],[803.2,248,7],[761.7,248,7],[771.5,248,7]],"N":50000}
+      }
+    },
+    "spelling": {
+      "package": "./internal/ethobject/hexcompat",
+      "replaced": ["internal/ethobject/hexcompat/hexcompat.go"],
+      "cases": {
+        "BenchmarkBatchSpelling/already-canonical": {"A":[[34626.0,7792,109],[31970.0,7792,109],[39460.0,7792,109],[33038.0,7792,109]],"B":[[27337.0,992,75],[35730.0,992,75],[26719.0,992,75],[26197.0,992,75]],"N":300},
+        "BenchmarkBatchSpelling/changed": {"A":[[104057.0,30674,355],[106482.0,30698,355],[106852.0,30663,355],[100231.0,30662,355]],"B":[[112148.0,30688,355],[110904.0,30661,355],[107576.0,30662,355],[102630.0,30689,355]],"N":300}
+      }
+    },
+    "rows": {
+      "package": "./internal/subscription",
+      "replaced": ["internal/ethobject/receipt/block_commitment.go"],
+      "cases": {
+        "BenchmarkBatchContent/empty/proof": {"A":[[3489.0,1144,17],[3364.0,1144,17],[3462.0,1144,17],[3248.0,1144,17]],"B":[[628.9,1,1],[600.4,1,1],[688.0,1,1],[602.1,1,1]],"N":5000},
+        "BenchmarkBatchContent/sparse/proof": {"A":[[905652.0,180068,3679],[1356022.0,178950,3665],[804773.0,180018,3679],[738484.0,178950,3665]],"B":[[904411.0,176884,3603],[1029277.0,175796,3589],[962984.0,177000,3603],[748927.0,175796,3589]],"N":16},
+        "BenchmarkBatchContent/sparse/reject": {"A":[[714882.0,166471,3564],[744945.0,166471,3564],[771504.0,166652,3565],[740283.0,166471,3564]],"B":[[737507.0,163529,3489],[841017.0,163350,3488],[685580.0,163358,3488],[968040.0,163350,3488]],"N":16},
+        "BenchmarkBatchContent/dense/proof": {"A":[[1917356.0,350378,7962],[1849316.0,349341,7954],[2151943.0,350408,7962],[1733180.0,349367,7955]],"B":[[1857225.0,347322,7886],[1909470.0,346060,7878],[2100438.0,346903,7886],[1820117.0,345868,7878]],"N":16},
+        "BenchmarkBatchContent/dense/reject": {"A":[[1839203.0,325409,7677],[1821238.0,326104,7679],[1801225.0,325849,7678],[1688825.0,325632,7678]],"B":[[1692072.0,322384,7601],[1850538.0,322157,7601],[1787931.0,322585,7602],[1826691.0,322151,7601]],"N":16}
+      }
+    },
+    "stream": {
+      "package": "./internal/subscription",
+      "replaced": ["internal/subscription/block_content.go", "internal/subscription/logs_content.go", "internal/subscription/logs_fetch.go", "internal/subscription/logs_filter.go", "internal/subscription/receipts_content.go"],
+      "cases": {
+        "BenchmarkBatchContent/empty/logs": {"A":[[7295.0,2704,43],[6289.0,2704,43],[7418.0,2704,43],[6635.0,2704,43]],"B":[[838.2,1,1],[753.7,1,1],[618.8,1,1],[672.4,1,1]],"N":2000},
+        "BenchmarkBatchContent/empty/receipt": {"A":[[3550.0,1488,25],[3548.0,1488,25],[3834.0,1488,25],[3591.0,1488,25]],"B":[[858.0,137,4],[842.1,137,4],[833.4,137,4],[817.3,137,4]],"N":2000},
+        "BenchmarkBatchContent/sparse/logs": {"A":[[1000423.0,199574,4212],[884650.0,197852,4192],[1109893.0,199614,4213],[874202.0,197852,4192]],"B":[[931561.0,183168,3742],[878868.0,181659,3723],[967964.0,183208,3743],[850082.0,181871,3724]],"N":12},
+        "BenchmarkBatchContent/sparse/receipt": {"A":[[956580.0,215690,3953],[1250047.0,206155,3951],[1159453.0,215690,3953],[941104.0,206155,3951]],"B":[[925190.0,205474,3728],[911577.0,201826,3728],[878970.0,208588,3729],[909486.0,201826,3728]],"N":12},
+        "BenchmarkBatchContent/dense/logs": {"A":[[2306485.0,398126,9352],[2229224.0,396730,9337],[2128332.0,398028,9351],[2273187.0,396081,9335]],"B":[[2127803.0,386721,8882],[2264700.0,384966,8866],[2097158.0,386369,8881],[2268653.0,384696,8866]],"N":12},
+        "BenchmarkBatchContent/dense/receipt": {"A":[[2184600.0,426332,8866],[2221837.0,407934,8864],[2447192.0,415785,8864],[2129354.0,407934,8864]],"B":[[2224102.0,420965,8832],[2280996.0,412721,8833],[3603101.0,421236,8833],[2802955.0,418093,8834]],"N":12},
+        "BenchmarkBatchFilter/all": {"A":[[34583.0,14560,417],[33255.0,14560,417],[36239.0,14560,417],[35733.0,14565,417]],"B":[[138.8,256,1],[48.31,256,1],[150.5,256,1],[149.8,256,1]],"N":1000},
+        "BenchmarkBatchFilter/last": {"A":[[39458.0,14560,417],[40582.0,14560,417],[39278.0,14560,417],[33506.0,14560,417]],"B":[[38893.0,14560,417],[34620.0,14560,417],[38100.0,14560,417],[36826.0,14560,417]],"N":300},
+        "BenchmarkReceiptsContentRoundTrip/forwarded": {"A":[[793846.0,117303,2432],[712560.0,116388,2432],[627019.0,118275,2433],[626842.0,116373,2432]],"B":[[958629.0,115978,2391],[667518.0,115048,2390],[635123.0,116475,2391],[652681.0,117488,2393]],"N":8},
+        "BenchmarkReceiptsContentRoundTrip/zero-match-Q2": {"A":[[334820.0,78731,1734],[334409.0,78746,1734],[372128.0,79443,1735],[367111.0,78782,1734]],"B":[[345277.0,78791,1734],[366101.0,78825,1735],[332822.0,78746,1734],[325322.0,78921,1735]],"N":8}
+      }
+    }
+  },
+  "longer_runs": {
+    "BenchmarkProtocolPrimitives/RLP/32": {"A":[[91.6,98,3],[108.4,98,3],[98.36,98,3],[100.3,98,3]],"B":[[101.6,98,3],[89.96,98,3],[100.6,98,3],[94.14,98,3]],"N":400000},
+    "BenchmarkProtocolPrimitives/RLPDecode/32": {"A":[[176.5,128,3],[181.7,128,3],[185.8,128,3],[195.1,128,3]],"B":[[189.1,128,3],[182.8,128,3],[184.8,128,3],[186.3,128,3]],"N":400000},
+    "BenchmarkProtocolPrimitives/RLP/256": {"A":[[174.9,578,3],[178.6,578,3],[178.8,578,3],[180.8,578,3]],"B":[[183.4,578,3],[192.6,578,3],[172.0,578,3],[174.7,578,3]],"N":400000},
+    "BenchmarkProtocolPrimitives/RLPDecode/256": {"A":[[258.9,592,3],[248.9,592,3],[265.1,592,3],[253.9,592,3]],"B":[[271.2,592,3],[269.4,592,3],[280.0,592,3],[261.3,592,3]],"N":400000},
+    "BenchmarkBatchContent/dense/receipt": {"A":[[2298567.0,415188,8870],[2312801.0,412045,8865],[2289955.0,416023,8870],[2225870.0,414415,8865]],"B":[[2238563.0,414596,8838],[2228739.0,412147,8832],[2184035.0,411320,8837],[2583518.0,412144,8832]],"N":80}
+  }
+}

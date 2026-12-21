@@ -16,32 +16,36 @@ func HighestSupported[N any, K comparable](members []string, required int, path 
 	if required < 1 {
 		return zero, false
 	}
-	counts := make(map[K]int)
-	nodes := make(map[K]N)
-	heights := make(map[K]uint64)
+	type support struct {
+		node       N
+		height     uint64
+		votes      int
+		lastMember int
+	}
+	byHash := make(map[K]support)
 	sources := make(map[string]bool, len(members))
-	for _, member := range members {
+	for i, member := range members {
 		if member == "" || sources[member] {
 			continue
 		}
 		sources[member] = true
-		seen := make(map[K]bool)
+		// Each member's entire path is visited together. Its index therefore
+		// distinguishes a repeat on this path from another member's vote.
 		for _, node := range path(member) {
 			hash, height := identity(node)
-			if seen[hash] {
+			previous, seen := byHash[hash]
+			if seen && previous.lastMember == i {
 				continue
 			}
-			seen[hash] = true
-			counts[hash]++
-			nodes[hash], heights[hash] = node, height
+			byHash[hash] = support{node: node, height: height, votes: previous.votes + 1, lastMember: i}
 		}
 	}
 	var best N
 	var height uint64
 	found := false
-	for hash, count := range counts {
-		if count >= required && (!found || heights[hash] > height) {
-			best, height, found = nodes[hash], heights[hash], true
+	for _, candidate := range byHash {
+		if candidate.votes >= required && (!found || candidate.height > height) {
+			best, height, found = candidate.node, candidate.height, true
 		}
 	}
 	return best, found

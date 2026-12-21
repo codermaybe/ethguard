@@ -2,8 +2,8 @@ package protocol
 
 import (
 	"bytes"
+	"math"
 	"slices"
-	"sort"
 
 	"github.com/codermaybe/ethguard/internal/protocol/rlp"
 )
@@ -24,11 +24,23 @@ var (
 // nonempty transaction, receipt or withdrawal encodings.
 func OrderedRoot(values [][]byte) Hash {
 	entries := make([]trieEntry, 0, len(values))
+	pathBytes := 0
 	for index, value := range values {
 		if len(value) == 0 {
 			continue
 		}
-		entries = append(entries, trieEntry{key: toNibbles(rlp.EncodeUint64(uint64(index))), value: value})
+		key := rlp.EncodeUint64(uint64(index))
+		pathBytes += 2 * len(key)
+		entries = append(entries, trieEntry{key: key, value: value})
+	}
+	// All paths live until the root is built. Size one buffer from the actual
+	// RLP keys, including gaps and changes in index width. Each path uses at
+	// most 2*(word size + 1) bytes, less than its input slice header.
+	paths := make([]byte, pathBytes)
+	for i, entry := range entries {
+		n := 2 * len(entry.key)
+		toNibbles(paths[:n], entry.key)
+		entries[i].key, paths = paths[:n:n], paths[n:]
 	}
 	return trieRoot(entries)
 }
@@ -40,7 +52,7 @@ func trieRoot(entries []trieEntry) Hash {
 		return Keccak(rlp.EncodeBytes(nil))
 	}
 	// RLP integer order is not lexical byte order (notably index 0 and 128).
-	sort.Slice(entries, func(i, j int) bool { return bytes.Compare(entries[i].key, entries[j].key) < 0 })
+	slices.SortFunc(entries, func(a, b trieEntry) int { return bytes.Compare(a.key, b.key) })
 	return Keccak(encodeTrieNode(entries, 0))
 }
 
@@ -74,23 +86,23 @@ func appendTrieNode(dst []byte, entries []trieEntry, depth int) []byte {
 		dst = appendTrieReference(dst, entries, common)
 		return finishTrieList(dst, start)
 	}
-	index := 0
+	// A key ending here sorts before every child but is encoded last.
 	var terminal []byte
-	for index < len(entries) && len(entries[index].key) == depth {
-		terminal = entries[index].value
-		index++
+	for len(entries) != 0 && len(entries[0].key) == depth {
+		terminal = entries[0].value
+		entries = entries[1:]
 	}
-	for nibble := byte(0); nibble < 16; nibble++ {
-		if index == len(entries) || entries[index].key[depth] != nibble {
+	for nibble := range byte(16) {
+		n := 0
+		for n < len(entries) && entries[n].key[depth] == nibble {
+			n++
+		}
+		if n == 0 {
 			dst = append(dst, 0x80)
 			continue
 		}
-		end := index + 1
-		for end < len(entries) && len(entries[end].key) > depth && entries[end].key[depth] == nibble {
-			end++
-		}
-		dst = appendTrieReference(dst, entries[index:end], depth+1)
-		index = end
+		dst = appendTrieReference(dst, entries[:n], depth+1)
+		entries = entries[n:]
 	}
 	dst = rlp.AppendBytes(dst, terminal)
 	return finishTrieList(dst, start)
@@ -101,7 +113,7 @@ func finishTrieList(dst []byte, start int) []byte {
 	prefix := rlp.AppendListPrefix(header[:0], len(dst)-start-1)
 	if extra := len(prefix) - 1; extra != 0 {
 		end := len(dst)
-		if extra > int(^uint(0)>>1)-end {
+		if extra > math.MaxInt-end {
 			panic("rlp: encoded trie node is too large")
 		}
 		dst = slices.Grow(dst, extra)[:end+extra]
@@ -120,34 +132,32 @@ func appendTrieReference(dst []byte, entries []trieEntry, depth int) []byte {
 	digest := Keccak(dst[start:])
 	return rlp.AppendBytes(dst[:start], digest[:])
 }
-func toNibbles(key []byte) []byte {
-	out := make([]byte, len(key)*2)
-	for i, b := range key {
-		out[2*i], out[2*i+1] = b>>4, b&15
+
+func toNibbles(out, key []byte) {
+	for _, b := range key {
+		out[0], out[1] = b>>4, b&15
+		out = out[2:]
 	}
-	return out
 }
+
 func compactPath(path []byte, leaf bool) []byte {
 	return appendCompactPath(nil, path, leaf)
 }
 
 func appendCompactPath(dst, path []byte, leaf bool) []byte {
-	flags := byte(0)
+	dst = slices.Grow(dst, 1+len(path)/2)
+	var first byte
 	if leaf {
-		flags = 2
+		first = 0x20
 	}
-	odd := len(path) % 2
-	start, length := len(dst), 1+len(path)/2
-	dst = slices.Grow(dst, length)[:start+length]
-	out := dst[start:]
-	if odd != 0 {
-		out[0] = (flags+1)<<4 | path[0]
+	if len(path)%2 != 0 {
+		first |= 0x10 | path[0]
 		path = path[1:]
-	} else {
-		out[0] = flags << 4
 	}
-	for i := 0; i < len(path); i += 2 {
-		out[1+i/2] = path[i]<<4 | path[i+1]
+	dst = append(dst, first)
+	for len(path) != 0 {
+		dst = append(dst, path[0]<<4|path[1])
+		path = path[2:]
 	}
 	return dst
 }

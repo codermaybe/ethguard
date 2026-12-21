@@ -48,11 +48,11 @@ func decodeOptionalAddress(v rlp.Value) (*Address, error) {
 	if len(b) == 0 {
 		return nil, nil
 	}
-	var a Address
-	if e = decodeFixed(v, a[:]); e != nil {
-		return nil, e
+	if len(b) != len(Address{}) {
+		return nil, fmt.Errorf("expected %d bytes, got %d", len(Address{}), len(b))
 	}
-	return &a, nil
+	// Bytes returned an owned copy. Its checked span is the address storage.
+	return (*Address)(b), nil
 }
 func encodeHashes(values []Hash) []byte {
 	items := make([][]byte, len(values))

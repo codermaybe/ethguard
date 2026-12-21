@@ -43,6 +43,74 @@ def require_python():
     )
 
 
+def _check_dependency_lock(spec, source):
+    """Bind the verified SOURCE selections to EELS without importing the reference."""
+    import tomllib  # Only available after the Python 3.11 gate.
+
+    lock = "archives/eels/uv.lock.txt"
+
+    def drift(reason):
+        raise provenance.SourceDrift(f"source dependency identity: {lock}: {reason}")
+
+    artifacts = {a["path"]: a for a in source["artifacts"]}
+    locks = [
+        path for path, a in artifacts.items()
+        if isinstance(a.get("url"), str) and a["url"].endswith("/uv.lock")
+    ]
+    upstream = "https://raw.githubusercontent.com/ethereum/execution-specs/"
+    if locks != [lock] or artifacts[lock]["url"] != f"{upstream}{source.get('eels')}/uv.lock":
+        drift("expected one lock from the selected EELS revision")
+
+    # Select by the files consumed, not by the presence of optional pin fields.
+    pins = {}
+    for path in AUDITED_DEPENDENCIES:
+        name = "ethereum-" + path.partition("/")[0]
+        archive = artifacts.get(path, {}).get("archive")
+        if not isinstance(archive, str) or archive not in artifacts:
+            drift(f"{path}: missing {name} archive")
+        if name in pins and pins[name]["path"] != archive:
+            drift(f"{path}: inconsistent {name} archive")
+        pins[name] = artifacts[archive]
+    wheels = provenance.reference_wheels(source)
+    for path in wheels:
+        name = Path(path).name.partition("-")[0].replace("_", "-")
+        pins[name] = artifacts[path]
+    pins["pycryptodome"] = source["oracle_runtime"]
+
+    for name, pin in pins.items():
+        label = pin.get("path", "oracle_runtime")
+        if pin.get("name") != name:
+            drift(f"{label}: expected {name}")
+        if (name != "pycryptodome" or "from_lock" in pin) and pin.get("from_lock") != lock:
+            drift(f"{label}: incorrect from_lock")
+        for field in ("version", "url", "sha256"):
+            if not isinstance(pin.get(field), str) or not pin[field]:
+                drift(f"{label}: invalid {field}")
+
+    try:
+        with (spec / lock).open("rb") as file:
+            packages = tomllib.load(file)["package"]
+        for package in packages:
+            name = package["name"]
+            pin = pins.get(name)
+            if pin is None or package["version"] != pin["version"]:
+                continue
+            files = (
+                package["wheels"]
+                if name == "pycryptodome" or pin["path"] in wheels
+                else (package["sdist"],)
+            )
+            if any(
+                dist["url"] == pin["url"] and dist["hash"] == "sha256:" + pin["sha256"]
+                for dist in files
+            ):
+                del pins[name]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise provenance.SourceDrift(f"source dependency identity: {lock}: {error}") from error
+    if pins:
+        drift("no matching version, URL and sha256 for " + ", ".join(pins))
+
+
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -1529,6 +1597,7 @@ def check_review(ir, approved):
 def main():
     require_python()
     source = provenance.verify_source(SPEC)
+    _check_dependency_lock(SPEC, source)
     m = json.loads((SPEC / "manifest.json").read_bytes())
     ir = extract(m)
     approved = SPEC / "reviewed.json"

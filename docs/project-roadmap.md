@@ -6,9 +6,9 @@
 
 2026-12-20，`84584dd7a1` 完成跨包优化 S15 的本地 Linux 组合验收，P00 已接受。[验收记录](benchmarks/cross-package-2026-12-18/verification.json)区分各版源码、失败与补验、未执行环境和历史证据缺口。该结果不覆盖以后的改动。与 `v0.0.1-beta.5` 的 API 对比报告了不兼容变化，不能据此宣称稳定发布已获放行。
 
-## 下一项：FeeHistory 单方法审查
+## 包内优化与未决问题
 
-[包内优化提案](tmp/package-optimization-order-draft.md)从 P01 开始，目前只进入基线与审查范围，尚未实施。先从 `eth_feeHistory` 所需的合法结果、请求绑定和实际消费者推导必要工作，再比较可读性、失败路径与成本。是否支持仅返回部分窗口是[方法政策](design/method-contracts.md)问题，不与内部校验重排混做一项。
+2026-12-21，[第一批 P01–P11](benchmarks/in-package-optimization-2026-12-21/README.md)与[第二批 P12–P22](benchmarks/in-package-optimization-2026-12-21/README.md#第二批包内优化)分别完成本地定向验证。P01 保留 `eth_feeHistory` 的字段收集方式。通用 `Call` 的 newest block 分类与参考点绑定仍需独立验证；是否支持仅返回部分窗口是[方法政策](design/method-contracts.md)问题，不与内部校验重排混做一项。
 
 请求模型归属（S06）和两种 Strict 排名的合并（S12）暂不调整。若有具体的重复责任、可复现的错误或可测收益，再据此评估；现有布局本身不是长期限制。
 

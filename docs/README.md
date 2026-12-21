@@ -20,4 +20,4 @@
 
 `design/` 只讲程序怎样运行。使用说明、生成与验证操作、工作安排分别维护；包 README 定位代码。方法索引来自登记表，引用矩阵帮助审阅，不另设一套执行定义。
 
-[决策](decisions.md)、[历史实验](archive/)、[测量](benchmarks/)和[样本](samples/)解释当时的选择与证据，不给今天的实现下指令。`tmp/` 默认忽略；其中已版本化的[协议隔离记录](tmp/core-protocol-isolation.md)和[包内优化提案](tmp/package-optimization-order-draft.md)分别是历史资料与工作计划，不是行为规范。
+[决策](decisions.md)、[历史实验](archive/)、[测量](benchmarks/)和[样本](samples/)解释当时的选择与证据，不给今天的实现下指令。`tmp/` 默认忽略；其中已版本化的[协议隔离记录](tmp/core-protocol-isolation.md)和[包内优化提案](tmp/package-optimization-order-draft.md)是历史资料，不是行为规范。两批包内优化的取舍与验收范围见[测量记录](benchmarks/in-package-optimization-2026-12-21/README.md)。

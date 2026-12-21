@@ -5,9 +5,12 @@ package rlp
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
+	"math/bits"
 	"slices"
 )
 
@@ -39,7 +42,7 @@ func AppendBytes(dst, value []byte) []byte {
 	}
 	prefix, size := encodingSize(len(value))
 	start := len(dst)
-	if size > int(^uint(0)>>1)-start {
+	if size > math.MaxInt-start {
 		panic("rlp: encoded value is too large")
 	}
 	dst = slices.Grow(dst, size)[:start+size]
@@ -54,7 +57,7 @@ func AppendBytes(dst, value []byte) []byte {
 func AppendListPrefix(dst []byte, length int) []byte {
 	prefix, _ := encodingSize(length)
 	start := len(dst)
-	if prefix > int(^uint(0)>>1)-start {
+	if prefix > math.MaxInt-start {
 		panic("rlp: encoded value is too large")
 	}
 	dst = slices.Grow(dst, prefix)[:start+prefix]
@@ -65,13 +68,13 @@ func AppendListPrefix(dst []byte, length int) []byte {
 // EncodeUint64 encodes a nonnegative integer in its shortest representation.
 func EncodeUint64(value uint64) []byte {
 	var buf [8]byte
-	start := len(buf)
-	for value != 0 {
-		start--
-		buf[start] = byte(value)
-		value >>= 8
-	}
-	return EncodeBytes(buf[start:])
+	binary.BigEndian.PutUint64(buf[:], value)
+	return EncodeBytes(buf[len(buf)-uintWidth(value):])
+}
+
+// uintWidth is the shortest big-endian width, including zero bytes for zero.
+func uintWidth(value uint64) int {
+	return (bits.Len64(value) + 7) / 8
 }
 
 // EncodeBig treats nil as zero. Negative values panic: callers validate
@@ -83,10 +86,11 @@ func EncodeBig(value *big.Int) []byte {
 	if value.Sign() < 0 {
 		panic("rlp: cannot encode a negative integer")
 	}
-	if value.BitLen() <= 64 {
+	bitLen := value.BitLen()
+	if bitLen <= 64 {
 		return EncodeUint64(value.Uint64())
 	}
-	out, start := encodingBuffer((value.BitLen()-1)/8+1, 0x80)
+	out, start := encodingBuffer((bitLen-1)/8+1, 0x80)
 	value.FillBytes(out[start:])
 	return out
 }
@@ -96,7 +100,7 @@ func EncodeBig(value *big.Int) []byte {
 func EncodeList(items ...[]byte) []byte {
 	length := 0
 	for _, item := range items {
-		if len(item) > int(^uint(0)>>1)-length {
+		if len(item) > math.MaxInt-length {
 			panic("rlp: encoded list is too large")
 		}
 		length += len(item)
@@ -124,26 +128,24 @@ func encodingSize(length int) (int, int) {
 	}
 	prefix := 1
 	if length >= 56 {
-		for n := length; n != 0; n >>= 8 {
-			prefix++
-		}
+		prefix += uintWidth(uint64(length))
 	}
-	if length > int(^uint(0)>>1)-prefix {
+	if length > math.MaxInt-prefix {
 		panic("rlp: encoded value is too large")
 	}
 	return prefix, prefix + length
 }
 
 func writePrefix(out []byte, length int, base byte) {
-	prefix := len(out)
-	if prefix == 1 {
+	width := len(out) - 1
+	if width == 0 {
 		out[0] = base + byte(length)
-	} else {
-		out[0] = base + 55 + byte(prefix-1)
-		for i, n := prefix-1, length; i > 0; i, n = i-1, n>>8 {
-			out[i] = byte(n)
-		}
+		return
 	}
+	out[0] = base + 55 + byte(width)
+	var buf [8]byte
+	binary.BigEndian.PutUint64(buf[:], uint64(length))
+	copy(out[1:], buf[len(buf)-width:])
 }
 
 // Value owns an immutable canonical encoding. A zero Value is invalid.
@@ -168,15 +170,16 @@ func validate(input []byte, depth int) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if list {
-		if depth >= MaxDepth {
-			return nil, fmt.Errorf("%w: nesting exceeds %d", ErrLimit, MaxDepth)
-		}
-		for len(content) != 0 {
-			content, err = validate(content, depth+1)
-			if err != nil {
-				return nil, err
-			}
+	if !list {
+		return rest, nil
+	}
+	if depth >= MaxDepth {
+		return nil, fmt.Errorf("%w: nesting exceeds %d", ErrLimit, MaxDepth)
+	}
+	for len(content) != 0 {
+		content, err = validate(content, depth+1)
+		if err != nil {
+			return nil, err
 		}
 	}
 	return rest, nil
@@ -208,10 +211,7 @@ func split(input []byte) (list bool, content, rest []byte, err error) {
 			return false, nil, nil, fmt.Errorf("%w: length has leading zero", ErrInvalid)
 		}
 		start += width
-		length = 0
-		for _, b := range input[1:start] {
-			length = length<<8 | uint64(b)
-		}
+		length = readUint64(input[1:start])
 		if length < 56 {
 			return false, nil, nil, fmt.Errorf("%w: unnecessary long prefix", ErrInvalid)
 		}
@@ -238,6 +238,7 @@ func (v Value) List() ([]Value, error) {
 	if !list {
 		return nil, fmt.Errorf("%w: expected list", ErrInvalid)
 	}
+	// Count before allocating: even a very wide list needs only its final slice.
 	count := 0
 	for rest := content; len(rest) != 0; count++ {
 		_, _, rest, err = split(rest)
@@ -245,14 +246,14 @@ func (v Value) List() ([]Value, error) {
 			return nil, err
 		}
 	}
-	result := make([]Value, 0, count)
-	for len(content) != 0 {
+	result := make([]Value, count)
+	for i := range result {
 		_, _, rest, err := split(content)
 		if err != nil {
 			return nil, err
 		}
 		end := len(content) - len(rest)
-		result = append(result, Value{raw: content[:end:end]})
+		result[i] = Value{raw: content[:end:end]}
 		content = rest
 	}
 	return result, nil
@@ -271,11 +272,16 @@ func (v Value) Uint64() (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
+	return readUint64(content), nil
+}
+
+// Both the long-prefix tag and integer(64) bound their input to eight bytes.
+func readUint64(content []byte) uint64 {
 	var value uint64
 	for _, b := range content {
 		value = value<<8 | uint64(b)
 	}
-	return value, nil
+	return value
 }
 
 func (v Value) stringBytes() ([]byte, error) {

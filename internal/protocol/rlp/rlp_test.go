@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"os"
 	"strings"
@@ -426,6 +427,25 @@ func TestAppendBytesOwnershipAndGrowth(t *testing.T) {
 			expected := append([]byte{0xde, 0xad}, want...)
 			if !bytes.Equal(got, expected) {
 				t.Fatalf("overlapping source: got %x want %x", got, expected)
+			}
+		}
+	}
+}
+
+func TestBigEndianWidths(t *testing.T) {
+	// The list prefix can exercise wide lengths without allocating the payload.
+	digits := []byte{1, 2, 3, 4, 5, 6, 7, 8}
+	n := uint64(digits[0])
+	for width := 2; width <= len(digits); width++ {
+		n = n<<8 | uint64(digits[width-1])
+		want := append([]byte{0x80 + byte(width)}, digits[:width]...)
+		if got := EncodeUint64(n); !bytes.Equal(got, want) {
+			t.Fatalf("integer %x: got %x want %x", n, got, want)
+		}
+		if n <= math.MaxInt {
+			want[0] = 0xf7 + byte(width)
+			if got := AppendListPrefix(nil, int(n)); !bytes.Equal(got, want) {
+				t.Fatalf("length %x: got %x want %x", n, got, want)
 			}
 		}
 	}

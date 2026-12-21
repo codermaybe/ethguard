@@ -145,21 +145,15 @@ func (f logsFilter) matches(entry ethapi.Log) bool {
 // A negative bloom is sufficient to prove no matching address/topic. A
 // positive bloom is only a hint and must be followed by complete content proof.
 func (f logsFilter) mayMatch(bloom protocol.Bloom) bool {
-	if len(f.addresses) != 0 {
-		found := false
-		for _, address := range f.addresses {
-			found = found || protocol.BloomLookup(bloom, protocol.HexToAddress(address))
-		}
-		if !found {
-			return false
-		}
+	if len(f.addresses) != 0 && !slices.ContainsFunc(f.addresses, func(address string) bool {
+		return protocol.BloomLookup(bloom, protocol.HexToAddress(address))
+	}) {
+		return false
 	}
 	for _, alternatives := range f.topics {
-		found := len(alternatives) == 0
-		for _, topic := range alternatives {
-			found = found || protocol.BloomLookup(bloom, protocol.HexToHash(topic))
-		}
-		if !found {
+		if len(alternatives) != 0 && !slices.ContainsFunc(alternatives, func(topic string) bool {
+			return protocol.BloomLookup(bloom, protocol.HexToHash(topic))
+		}) {
 			return false
 		}
 	}

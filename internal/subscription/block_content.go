@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 
 	"github.com/codermaybe/ethguard/ethapi"
 	objectblock "github.com/codermaybe/ethguard/internal/ethobject/block"
@@ -40,7 +41,8 @@ func verifyBlockTransactions(ctx context.Context, head *protocol.Header, raw jso
 
 // proveBlockReceiptRows checks locations across the complete committed batch,
 // before either method applies its filter. Canonical rows retain presence.
-func proveBlockReceiptRows(head *protocol.Header, txs protocol.Transactions, raw json.RawMessage) ([]json.RawMessage, [][]ethapi.Log, error) {
+// Receipt delivery needs the same proof, but need not retain the decoded logs.
+func proveBlockReceiptRows(head *protocol.Header, txs protocol.Transactions, raw json.RawMessage, collectLogs bool) ([]json.RawMessage, []ethapi.Log, error) {
 	if head == nil || head.Number == nil || !head.Number.IsUint64() {
 		return nil, nil, fmt.Errorf("ethguard: invalid content header")
 	}
@@ -48,24 +50,42 @@ func proveBlockReceiptRows(head *protocol.Header, txs protocol.Transactions, raw
 	if err != nil {
 		return nil, nil, err
 	}
-	logs := make([][]ethapi.Log, len(rows))
-	blockHash, blockNumber, timestamp := head.Hash().Hex(), fmt.Sprintf("0x%x", head.Number.Uint64()), fmt.Sprintf("0x%x", head.Time)
+	logs := make([]ethapi.Log, 0)
+	if len(rows) == 0 {
+		return rows, logs, nil
+	}
+	blockHash := head.Hash().Hex()
+	blockNumber := "0x" + strconv.FormatUint(head.Number.Uint64(), 16)
+	timestamp := ethapi.Quantity("0x" + strconv.FormatUint(head.Time, 16))
 	index := 0
 	for i, row := range rows {
-		txHash, txIndex := txs[i].Hash().Hex(), fmt.Sprintf("0x%x", i)
 		var receipt struct {
 			Logs []ethapi.Log `json:"logs"`
 		}
 		if err := json.Unmarshal(row, &receipt); err != nil {
 			return nil, nil, err
 		}
+		if len(receipt.Logs) == 0 {
+			continue
+		}
+		txHash := txs[i].Hash().Hex()
+		txIndex := "0x" + strconv.FormatUint(uint64(i), 16)
 		for _, entry := range receipt.Logs {
-			if string(*entry.BlockHash) != blockHash || string(*entry.BlockNumber) != blockNumber || string(entry.TransactionHash) != txHash || string(*entry.TransactionIndex) != txIndex || string(*entry.LogIndex) != fmt.Sprintf("0x%x", index) || *entry.Removed || (entry.BlockTimestamp != nil && string(*entry.BlockTimestamp) != timestamp) {
+			if string(*entry.BlockHash) != blockHash || string(*entry.BlockNumber) != blockNumber ||
+				string(entry.TransactionHash) != txHash || string(*entry.TransactionIndex) != txIndex ||
+				string(*entry.LogIndex) != "0x"+strconv.FormatUint(uint64(index), 16) || *entry.Removed ||
+				(entry.BlockTimestamp != nil && *entry.BlockTimestamp != timestamp) {
 				return nil, nil, fmt.Errorf("ethguard: receipt %d log %d disagrees with proven block location", i, index)
+			}
+			if collectLogs {
+				// The decoded location fields are owned and exactly match the proof.
+				// Timestamp alone can be absent; give each log its own header value.
+				ts := timestamp
+				entry.BlockTimestamp = &ts
+				logs = append(logs, entry)
 			}
 			index++
 		}
-		logs[i] = receipt.Logs
 	}
 	return rows, logs, nil
 }

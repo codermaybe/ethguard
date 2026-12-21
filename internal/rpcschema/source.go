@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"strconv"
 	"strings"
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
@@ -55,6 +56,14 @@ func CompactSHA256(raw []byte) (string, error) {
 // ReadOriginalFrom reads a spec-root filesystem without consulting a Manifest
 // or generated audit. Offline tools use this same assembler for candidates.
 func ReadOriginalFrom(files fs.FS) (Bundle, error) {
+	return readBundle(files, false)
+}
+
+func ReadFrom(files fs.FS) (Bundle, error) {
+	return readBundle(files, true)
+}
+
+func readBundle(files fs.FS, withErrata bool) (Bundle, error) {
 	version, err := fs.ReadFile(files, "VERSION")
 	if err != nil {
 		return Bundle{}, err
@@ -113,12 +122,23 @@ func ReadOriginalFrom(files fs.FS) (Bundle, error) {
 	if inventory.Version != pin || len(inventory.Methods) == 0 {
 		return Bundle{}, fmt.Errorf("inventory identity or method set is empty")
 	}
-	available := map[string]InventoryMethod{}
+	available := make(map[string]InventoryMethod, len(inventory.Methods))
+	// The complete inventory is sorted by name, but pointers retain upstream array positions.
+	seen := make([]bool, len(inventory.Methods))
 	last := ""
 	for _, method := range inventory.Methods {
-		if method.Name == "" || method.Name <= last || !strings.HasPrefix(method.OpenRPCPointer, "/methods/") || !isDigest(method.ParameterDescriptorsSHA256, 32) || !isDigest(method.ResultSchemaSHA256, 32) || method.ParameterCount != len(method.ParameterSchemaSHA256) {
+		if method.Name == "" || method.Name <= last || !isDigest(method.ParameterDescriptorsSHA256, 32) || !isDigest(method.ResultSchemaSHA256, 32) || method.ParameterCount != len(method.ParameterSchemaSHA256) {
 			return Bundle{}, fmt.Errorf("inventory invalid method %q", method.Name)
 		}
+		token, ok := strings.CutPrefix(method.OpenRPCPointer, "/methods/")
+		index, err := strconv.Atoi(token)
+		if !ok || err != nil || index < 0 || index >= len(seen) || token != strconv.Itoa(index) {
+			return Bundle{}, fmt.Errorf("inventory method %q: invalid OpenRPC pointer %q", method.Name, method.OpenRPCPointer)
+		}
+		if seen[index] {
+			return Bundle{}, fmt.Errorf("inventory method %q: duplicate OpenRPC pointer %q", method.Name, method.OpenRPCPointer)
+		}
+		seen[index] = true
 		for _, sum := range method.ParameterSchemaSHA256 {
 			if !isDigest(sum, 32) {
 				return Bundle{}, fmt.Errorf("inventory invalid parameter digest: %s", method.Name)
@@ -155,20 +175,10 @@ func ReadOriginalFrom(files fs.FS) (Bundle, error) {
 	}
 	bundle.Source = source
 	bundle.Inventory = inventory.Methods
-	return bundle, nil
-}
-
-func ReadFrom(files fs.FS) (Bundle, error) {
-	bundle, err := ReadOriginalFrom(files)
-	if err != nil {
-		return Bundle{}, err
-	}
-	raw, err := fs.ReadFile(files, "SOURCE.json")
-	if err != nil {
-		return Bundle{}, err
-	}
-	if err := applyErrata(&bundle, raw, files); err != nil {
-		return Bundle{}, err
+	if withErrata {
+		if err := applyErrata(&bundle, sourceRaw, files); err != nil {
+			return Bundle{}, err
+		}
 	}
 	return bundle, nil
 }

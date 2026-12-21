@@ -31,10 +31,16 @@ func compileReceiptsFilter(query *ethapi.TransactionReceiptsQuery) (receiptsFilt
 }
 
 func (filter receiptsFilter) indices(txs protocol.Transactions) []int {
+	if len(filter) == 0 {
+		indices := make([]int, len(txs))
+		for i := range indices {
+			indices[i] = i
+		}
+		return indices
+	}
 	indices := make([]int, 0, len(txs))
 	for i, tx := range txs {
-		_, matches := filter[ethapi.Hash(tx.Hash().Hex())]
-		if len(filter) == 0 || matches {
+		if _, matches := filter[ethapi.Hash(tx.Hash().Hex())]; matches {
 			indices = append(indices, i)
 		}
 	}
@@ -45,7 +51,7 @@ func (filter receiptsFilter) indices(txs protocol.Transactions) []int {
 // It compares the original canonical official rows, preserving optional and
 // nullable fields according to the existing receipt/log encoders.
 func proveSelectedReceipts(head *protocol.Header, txs protocol.Transactions, indices []int, raw json.RawMessage) (json.RawMessage, error) {
-	rows, _, err := proveBlockReceiptRows(head, txs, raw)
+	rows, _, err := proveBlockReceiptRows(head, txs, raw, false)
 	if err != nil {
 		return nil, err
 	}
