@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
-	"slices"
 
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
@@ -156,14 +155,11 @@ func (f *FrozenRequest) setParam(pos int, value any) error {
 			return err
 		}
 	}
-	f.params, f.wire = slices.Clone(f.params), slices.Clone(f.wire)
-	if pos == len(f.params) {
-		f.params = append(f.params, value)
-		f.wire = append(f.wire, json.RawMessage(raw))
-	} else {
-		f.params[pos], f.wire[pos] = value, json.RawMessage(raw)
-	}
-	f.dirty = true
+	params, wire := make([]any, count), make([]any, count)
+	copy(params, f.params)
+	copy(wire, f.wire)
+	params[pos], wire[pos] = value, json.RawMessage(raw)
+	f.params, f.wire, f.dirty = params, wire, true
 	return nil
 }
 
