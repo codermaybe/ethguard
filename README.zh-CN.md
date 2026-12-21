@@ -2,72 +2,100 @@
 
 [English](README.md) · **简体中文**
 
-EthGuard 是面向 Go 应用的 Ethereum 执行层 RPC 客户端。它用你配置的 RPC 端点交叉核对结果。读取指定 `latest` 一类的可变区块标签时，EthGuard 先确定共同参考区块，再按方法规则校验各来源的响应并决定能否返回业务值。
+EthGuard 是面向 Go 应用的以太坊执行层 RPC 客户端。你可以用它查询余额和合约状态、广播已签名交易，或订阅新区块头、日志和回执。既可以沿用 go-ethereum 的类型，也可以查看每次查询有哪些 RPC 来源支持结果。
 
-例如，配置三个来源后，两个来源对同一区块上的值给出一致回答，第三个超时，要求多数一致的方法仍可成功。若只有一个来源回答，多数门槛仍是两个。只配置一个来源时，客户端照常执行该方法适用的检查，成功的读取标记为 `Forwarded`。`Corroborated` 记录的是所配置来源之间的一致性，证据范围限于这些 RPC 来源。
+## 多个来源的回答不一致时会怎样？
 
-## 选择客户端
+假设你要查询 `latest` 的账户余额，三个来源在同一条链上分别报出区块高度 103、102 和 101。EthGuard 核对区块之间的关系后，会在**区块 102** 上查询余额。这是至少两个来源支持的最高区块，避免了把不同区块上的余额拿来比较。
 
-| 客户端 | 调用 | 订阅 |
-| --- | --- | --- |
-| `ethadapter.Client`，适用于 go-ethereum 和 `bind/v2` | geth 类型和熟悉的 `(value, error)` 签名 | 通过 geth channel 交付，路径回撤时以 `ErrReorgDetected` 终止 |
-| `ethguard.Client`，适用于直接读取证据 | 结构化数据使用 `ethapi` 模型，随业务值和错误返回 `CallResult` | 通过 `Next(ctx)` 一次交付路径变化的 `Retracted` 和 `Appended` |
+对于要求多数一致的查询，三个来源中有两个回答一致，即使第三个超时也能成功；只有一个回答就不够。配置两个来源时，两者都需要同意。建议选择由不同运营方提供的端点，两个网址可能指向同一个节点。
 
-`CallResult` 记录当次调用实际形成的证据，包括参考区块、支持结果的来源和来源故障。适配器将调用委托给原生客户端，负责转换参数、结果和订阅交付。`ethadapter.New(core)` 可以包装已有的原生客户端，`client.Core()` 可以取回适配器背后的实例。两种入口共享这个实例的连接和 `Close` 生命周期。
+| 查询状态 | 对用户的含义 |
+| --- | --- |
+| `Corroborated` | 配置的来源满足了该方法的一致性要求。这不代表以太坊共识或区块最终性。 |
+| `Selected` | 方法按规则选出一个值，不要求来源给出相同答案。例如，建议 Gas 价格取较低的中位数。 |
+| `Forwarded` | 只配置了一个来源。客户端仍会执行该方法的检查，但没有其他来源可供交叉核对。 |
 
-调用可使用 HTTP(S)、WebSocket 或 IPC。订阅需要 WebSocket 或 IPC。客户端如何建立参考、核对回答、决定何时停止并交付结果，见[执行流程与模块职责](docs/design/README.md)。
+## 查询余额
 
-## 使用
-
-示例对应当前源码 API；Go 版本要求见 [go.mod](go.mod)。
-
-### 连接与调用
+已使用 go-ethereum 或 `bind/v2` 的应用可以直接接入 `github.com/codermaybe/ethguard/ethadapter`。将示例网址换成同一网络的 RPC 端点。普通调用支持 HTTP(S)、WebSocket 和 IPC。
 
 ```go
-client, err := ethadapter.Dial("wss://rpc-a.example", "wss://rpc-b.example")
-if err != nil { return err }
+client, err := ethadapter.Dial("https://rpc-a.example", "https://rpc-b.example")
+if err != nil {
+    return err
+}
 defer client.Close()
 
-balance, err := client.BalanceAt(ctx, common.HexToAddress("0x000000000000000000000000000000000000dead"), nil)
+ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+defer cancel()
+
+account := common.HexToAddress("0x000000000000000000000000000000000000dead")
+balance, err := client.BalanceAt(ctx, account, nil)
+if err != nil {
+    return err
+}
+fmt.Println("balance (wei):", balance)
 ```
 
-使用 `github.com/codermaybe/ethguard/ethadapter`，配合 geth 的 `common`、`core/types` 包。多个调用和 goroutine 复用同一个客户端；每次调用通过 context 设置总等待期限。[完整示例](examples/basic/main.go)。
+`nil` 表示 `latest`。查询历史余额可以传入区块高度，或用 `BalanceAtHash` 指定区块哈希。多个请求和 goroutine 可以复用一个客户端。超时时间覆盖整次调用，包括确定共同参考区块的时间。
 
-对 `BalanceAt` 来说，`nil` 表示 `latest`。如果三个来源在同一条已验证路径上分别报出 103、102、101，得到两个来源支持的最高区块是 102，客户端会在该区块读取余额。显式高度、哈希以及 `safe`、`finalized` 按各方法的定义处理。详见[参考点契约](docs/design/method-contracts.md)。
+把两个端点的地址分别填入环境变量 `RPC_A` 和 `RPC_B`，即可运行[完整示例](examples/basic/main.go)：
 
-### 集中配置
+```sh
+go run ./examples/basic -rpc-a "$RPC_A" -rpc-b "$RPC_B"
+```
+
+## 配置来源
+
+需要指定网络时，用 `Open` 代替 `Dial`。例如，`ChainID: 1` 表示以太坊主网。`Open` 成功不代表端点已经连通，客户端会在实际使用来源时核对链 ID。
 
 ```go
 client, err := ethadapter.Open(ethguard.Config{
-    Endpoints: []string{"wss://rpc-a.example", "wss://rpc-b.example"},
     ChainID:   1,
+    Endpoints: []string{"wss://rpc-a.example", "wss://rpc-b.example"},
     Logger:    slog.Default(),
 })
-if err != nil { return err }
+if err != nil {
+    return err
+}
 defer client.Close()
 ```
 
-也可以先加载 YAML，再设置运行时观察者：
+要给来源命名，可以用 `Upstreams` 代替 `Endpoints`，也可以用 `ethguard.LoadConfig` 读取 [YAML 配置](config/sample.yaml)，再将结果传给 `Open`。详见[端点配置与 IPC](docs/guides/access-plane-ipc-adapter.md)。
+
+## 查看哪些来源支持本次结果
+
+直接使用 `github.com/codermaybe/ethguard` 可获得原生 `ethapi` 类型和每次调用的证据。可以用 `ethguard.Dial` 或 `ethguard.Open` 创建原生客户端，也可以用 `client.Core()` 复用适配器的连接：
 
 ```go
-cfg, err := ethguard.LoadConfig("config.yaml")
-if err != nil { return err }
-cfg.Logger = slog.Default()
-client, err := ethadapter.Open(cfg)
-if err != nil { return err }
-defer client.Close()
+core := client.Core()
+account := ethapi.Address("0x000000000000000000000000000000000000dead")
+balance, result, err := core.BalanceAt(ctx, account, nil)
+if d := result.Decision; d != nil {
+    fmt.Printf("status=%s support=%d/%d\n", d.Status, len(d.Support), d.Adjudication.Basis)
+    for _, source := range d.Support {
+        fmt.Println("supported by:", source.Name)
+    }
+}
+if err != nil {
+    return err
+}
+fmt.Println("balance (wei):", balance)
 ```
 
-可以用 `Endpoints` 传入 URL 或 IPC 地址，也可以用 `Upstreams` 给来源命名。YAML 可参考[配置样例](config/sample.yaml)。在 Go 中设置 `Logger` 和 `Recorder`，适配器的审计回调通过 `ethadapter.WithAudit` 添加。详见[配置与观测](docs/guides/developer-experience.md#construction-and-ownership)。
+失败的调用也可能留下证据，仍需检查 `err`。如果想保留 geth 方法签名，可以像 [YAML 与证据示例](examples/migration/main.go) 那样，每次调用前使用新的 `ethguard.WithResult(ctx)`。反过来，`ethadapter.New(core)` 可以包装已有的原生客户端。关闭任一方都会关闭双方共享的连接。
 
-### 订阅
+## 订阅实时更新
 
-多源订阅至少配置两个支持 WebSocket 或 IPC 的来源，上面的配置即可使用。
+订阅需要 WebSocket 或 IPC。多源订阅至少要配置两个支持订阅的来源。下面用 go-ethereum 的 `types.Header` 接收新区块头：
 
 ```go
 headers := make(chan *types.Header, 16)
 sub, err := client.SubscribeNewHead(ctx, headers)
-if err != nil { return err }
+if err != nil {
+    return err
+}
 defer sub.Unsubscribe()
 
 for {
@@ -77,55 +105,19 @@ for {
     case head := <-headers:
         fmt.Println(head.Number, head.Hash())
     case err := <-sub.Err():
-        if errors.Is(err, ethguard.ErrReorgDetected) {
-            // 回滚／重扫受影响的业务状态，再重新订阅。
-        }
         return err
     }
 }
 ```
 
-`Subscribe*` 创建订阅句柄，通过 `Status()` 查看实际推进。传入的 context 只约束建立阶段；`Unsubscribe` 或客户端 `Close` 停止已建立的流，调用方的 channel 保持打开。Adapter 遇到路径回撤会以 `ErrReorgDetected` 终止。需要连续处理原子重组事件的索引器可使用 `client.Core().Subscribe*` 与 `Next(ctx)`。
+- **停止订阅：** 传给 `SubscribeNewHead` 的 context 只约束建立阶段。上面的循环在 context 取消后退出并调用 `Unsubscribe`，客户端不会关闭你传入的 channel。
+- **处理链重组：** 如果 `errors.Is(err, ethguard.ErrReorgDetected)` 成立，请先回滚或重扫受影响的业务状态，再重新订阅。索引器可以使用原生 `Next(ctx)`，一次接收 `Retracted` 和 `Appended`，持续跟踪链的变化。
+- **补齐历史：** 订阅不回放历史区块，请通过历史 RPC 查询补齐。`SubscribeTransactionReceipts(ctx, nil, ch)` 会订阅**全部实时回执**，单批数据量可能很大。参见[回执订阅示例](examples/subscription/main.go)。
 
-**`SubscribeTransactionReceipts(ctx, nil, ch)` 订阅所有实时回执，数据量可能很大。** 订阅不回放历史，历史数据通过 RPC 补齐。参见[订阅示例](examples/subscription/main.go)与[订阅契约](docs/design/subscription-contract.md)。
+## 排查调用和订阅问题
 
-### 查看状态
+`client.Status()` 不发送网络请求，可用来查看近期来源健康、订阅进度和排队情况。没有收到匹配的日志时，订阅仍可能在正常推进。`Status().Memory` 显示客户端跟踪的用量和并发计数，不是进程内存占用。`Config.MaxMemoryBytes` 调整并发限制，不是 RSS 上限。
 
-```go
-status := client.Status()
-fmt.Printf("sources: %+v\n", status.Sources)
-fmt.Printf("subscriptions: %+v\n", status.Subscriptions)
-fmt.Printf("memory status: %+v\n", status.Memory)
-```
+广播已签名交易成功不代表交易已被打包，超时也不代表交易没有发出。可以用交易哈希调用 `TransactionReceipt` 查询回执。
 
-`Status()` 只读内存，包含来源健康、订阅进度、待交付数量及独立的 Core/Adapter 终止原因。没有匹配日志时，订阅仍可能正常推进。参见[诊断说明](docs/guides/developer-experience.md#status-and-diagnostic-interpretation)。
-
-`Config.MaxMemoryBytes` 调整重调用和订阅的并发上限，零值使用默认设置。`Status().Memory` 报告准入、等待和订阅跟踪的字节数，不代表实测 Go 堆占用或 RSS 上限。参见[资源限制](docs/design/client-memory-budget.md)。
-
-### 查看单次证据
-
-```go
-callCtx, capture := ethguard.WithResult(ctx)
-balance, err := client.BalanceAt(callCtx, common.HexToAddress("0x000000000000000000000000000000000000dead"), nil)
-result, published, captureErr := capture.Result()
-```
-
-`err` 表示业务结论，`captureErr` 表示捕获过程中的错误。每次调用使用新的捕获器。需要原始来源响应时，可以在调用前给 context 加上 `WithSourceEvidence` 并指定字节预算。参见[证据示例](examples/migration/main.go)。
-
-原生调用直接返回结果：
-
-```go
-core, err := ethguard.Dial("wss://rpc-a.example", "wss://rpc-b.example")
-if err != nil { return err }
-defer core.Close()
-
-balance, result, err := core.BalanceAt(ctx, ethapi.Address("0x000000000000000000000000000000000000dead"), nil)
-```
-
-也可以用 `ethguard.Open(cfg)` 从同一份配置创建原生客户端。
-
-## 延伸阅读
-
-- [配置与诊断](docs/guides/developer-experience.md) · [YAML 与证据示例](examples/migration/main.go)
-- [兼容性与 bind/v2](docs/guides/go-ethereum-compatibility-policy.md) · [方法覆盖](docs/maintenance/method-transport-coverage.md)
-- [参考点语义](docs/design/method-contracts.md) · [文档索引](docs/README.md)
+[配置与诊断](docs/guides/developer-experience.md) · [go-ethereum 与 bind/v2 兼容范围](docs/guides/go-ethereum-compatibility-policy.md)

@@ -2,72 +2,100 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-EthGuard is an Ethereum execution RPC client for Go. It compares answers from the RPC endpoints you configure. For a read against a moving block tag such as `latest`, EthGuard first establishes a common reference block. It checks the responses it receives against the method’s rules before returning a value.
+EthGuard is a Go client for Ethereum execution RPC. Use it to read balances and contract state, broadcast signed transactions, and subscribe to new heads, logs, or receipts. You can use go-ethereum types or get a record of which RPC providers supported each read.
 
-With three configured sources, if two agree on a value at the same block and the third times out, a method that requires majority agreement can still succeed. If only one source answers, the required majority stays at two. With a single configured source, the client applies the method’s checks and reports the successful read as `Forwarded`. A `Corroborated` result records agreement among configured providers. Its scope is provider evidence, independent of Ethereum consensus or protocol finality.
+## What happens when providers disagree?
 
-## Choose a client
+Suppose you ask for the balance at `latest`. Three providers report blocks 103, 102, and 101 on the same chain. EthGuard checks the path and reads the balance at **block 102**, the highest block supported by at least two providers. This avoids comparing balances from different blocks.
 
-| Client | Calls | Subscriptions |
-| --- | --- | --- |
-| `ethadapter.Client` for go-ethereum and `bind/v2` | geth types and familiar `(value, error)` signatures | geth channels that terminate with `ErrReorgDetected` on a path retraction |
-| `ethguard.Client` for direct access to evidence | `ethapi` models for structured values, with `CallResult` alongside the value and error | `Next(ctx)` returns atomic path changes with `Retracted` and `Appended` |
+For a read that requires a majority, two matching answers out of three are enough even if the third provider times out. One answer is not enough. With two providers, both must agree. Choose independently operated providers: different URLs can lead to the same node.
 
-`CallResult` exposes the evidence formed during a call, including the reference block, which sources supported the result, and source faults when available. The adapter delegates execution to a native client and converts the arguments, results, and subscription delivery. Use `ethadapter.New(core)` to wrap an existing client or `client.Core()` to access the native client behind an adapter. Both share its connections and `Close` lifecycle.
+| Read status | What it tells you |
+| --- | --- |
+| `Corroborated` | The configured sources met the method’s agreement rule. This does not establish Ethereum consensus or finality. |
+| `Selected` | The method picked a value without claiming agreement, such as the lower median of gas price estimates. |
+| `Forwarded` | A single configured source answered. The method’s checks still apply, but there is no second source to compare against. |
 
-Use HTTP(S), WebSocket or IPC for calls. Subscriptions require WebSocket or IPC. See [execution flow and module responsibilities](docs/design/README.md) for how the client establishes a reference, checks answers, decides when to stop and delivers results.
+## Read a balance
 
-## Usage
-
-Examples follow the current source API. The required Go version is in [go.mod](go.mod).
-
-### Dial and call
+Use `github.com/codermaybe/ethguard/ethadapter` if your application uses go-ethereum or `bind/v2`. Replace the example URLs with endpoints on the same network. Calls support HTTP(S), WebSocket, and IPC.
 
 ```go
-client, err := ethadapter.Dial("wss://rpc-a.example", "wss://rpc-b.example")
-if err != nil { return err }
+client, err := ethadapter.Dial("https://rpc-a.example", "https://rpc-b.example")
+if err != nil {
+    return err
+}
 defer client.Close()
 
-balance, err := client.BalanceAt(ctx, common.HexToAddress("0x000000000000000000000000000000000000dead"), nil)
+ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+defer cancel()
+
+account := common.HexToAddress("0x000000000000000000000000000000000000dead")
+balance, err := client.BalanceAt(ctx, account, nil)
+if err != nil {
+    return err
+}
+fmt.Println("balance (wei):", balance)
 ```
 
-Use `github.com/codermaybe/ethguard/ethadapter` with geth's `common` and `core/types` packages. Reuse the client across calls and goroutines; each call's context sets its total waiting deadline. [Runnable example](examples/basic/main.go).
+`nil` requests `latest`. Pass a block number for a historical balance or use `BalanceAtHash` for a specific block hash. Reuse the client across calls and goroutines. The deadline covers the whole call, including finding a common block.
 
-For `BalanceAt`, `nil` requests `latest`. If three sources report heights 103, 102, and 101 on the same verified path, the highest block supported by two sources is 102. The client reads the balance at that block. Explicit heights, hashes, `safe`, and `finalized` keep the meaning defined for each method. See the [reference contract](docs/design/method-contracts.md).
+Try the [complete example](examples/basic/main.go) with your two endpoint URLs:
 
-### Configure once
+```sh
+go run ./examples/basic -rpc-a "$RPC_A" -rpc-b "$RPC_B"
+```
+
+## Configure providers
+
+Use `Open` instead of `Dial` to require a particular chain. For example, `ChainID: 1` selects Ethereum mainnet. A successful `Open` does not mean the providers are reachable: EthGuard checks the chain when it uses a source.
 
 ```go
 client, err := ethadapter.Open(ethguard.Config{
-    Endpoints: []string{"wss://rpc-a.example", "wss://rpc-b.example"},
     ChainID:   1,
+    Endpoints: []string{"wss://rpc-a.example", "wss://rpc-b.example"},
     Logger:    slog.Default(),
 })
-if err != nil { return err }
+if err != nil {
+    return err
+}
 defer client.Close()
 ```
 
-Or load YAML, then attach runtime observers:
+For named providers, use `Upstreams` instead of `Endpoints`, or load the [sample YAML](config/sample.yaml) with `ethguard.LoadConfig` and pass the result to `Open`. See [provider and IPC settings](docs/guides/access-plane-ipc-adapter.md).
+
+## See which providers agreed
+
+Use `github.com/codermaybe/ethguard` directly for native `ethapi` types and per-call evidence. Create a client with `ethguard.Dial` or `ethguard.Open`, or use the same connections as the adapter with `client.Core()`:
 
 ```go
-cfg, err := ethguard.LoadConfig("config.yaml")
-if err != nil { return err }
-cfg.Logger = slog.Default()
-client, err := ethadapter.Open(cfg)
-if err != nil { return err }
-defer client.Close()
+core := client.Core()
+account := ethapi.Address("0x000000000000000000000000000000000000dead")
+balance, result, err := core.BalanceAt(ctx, account, nil)
+if d := result.Decision; d != nil {
+    fmt.Printf("status=%s support=%d/%d\n", d.Status, len(d.Support), d.Adjudication.Basis)
+    for _, source := range d.Support {
+        fmt.Println("supported by:", source.Name)
+    }
+}
+if err != nil {
+    return err
+}
+fmt.Println("balance (wei):", balance)
 ```
 
-Use `Endpoints` for URL or IPC strings, or `Upstreams` for named sources. Start with the [sample YAML](config/sample.yaml). Set `Logger` and `Recorder` on the config in Go, and use `ethadapter.WithAudit` for an adapter audit callback. See [configuration and observation](docs/guides/developer-experience.md#construction-and-ownership).
+Check `err` even when evidence is available. To keep geth signatures, use a fresh `ethguard.WithResult(ctx)` for each call, as in the [YAML and evidence example](examples/migration/main.go). `ethadapter.New(core)` wraps an existing native client. Closing either client closes their shared connections.
 
-### Subscribe
+## Subscribe to live updates
 
-For multi-source subscriptions, configure at least two WebSocket or IPC sources, as above.
+Use WebSocket or IPC. For a multi-source subscription, configure at least two subscription-capable sources. This example uses a go-ethereum `types.Header` channel:
 
 ```go
 headers := make(chan *types.Header, 16)
 sub, err := client.SubscribeNewHead(ctx, headers)
-if err != nil { return err }
+if err != nil {
+    return err
+}
 defer sub.Unsubscribe()
 
 for {
@@ -77,55 +105,19 @@ for {
     case head := <-headers:
         fmt.Println(head.Number, head.Hash())
     case err := <-sub.Err():
-        if errors.Is(err, ethguard.ErrReorgDetected) {
-            // Roll back/rescan affected application state before resubscribing.
-        }
         return err
     }
 }
 ```
 
-`Subscribe*` creates a handle; use `Status()` to check progress. Its context bounds setup only; `Unsubscribe` or client `Close` stops an established stream. Caller-owned channels stay open. Adapter subscriptions terminate with `ErrReorgDetected` on a path retraction. Indexers that need continuous atomic reorg events can use `client.Core().Subscribe*` and `Next(ctx)`.
+- **Stopping:** The context passed to `SubscribeNewHead` covers setup only. The loop above stops on cancellation and calls `Unsubscribe`. Your channel stays open.
+- **Reorgs:** If `errors.Is(err, ethguard.ErrReorgDetected)`, roll back or rescan affected state before resubscribing. Indexers can use native `Next(ctx)` to receive `Retracted` and `Appended` together and keep following the chain.
+- **History:** Subscriptions do not replay past blocks. Backfill with historical RPC calls. `SubscribeTransactionReceipts(ctx, nil, ch)` selects **all live receipts** and can deliver large batches. See the [receipts example](examples/subscription/main.go).
 
-**`SubscribeTransactionReceipts(ctx, nil, ch)` selects all live receipts and can carry substantial data.** Subscriptions do not replay history; backfill through historical RPC. See the [subscription example](examples/subscription/main.go) and [subscription contract](docs/design/subscription-contract.md).
+## Diagnose a call or stream
 
-### Check status
+`client.Status()` shows recent source health, subscription progress, and queued work without sending a request. A log subscription can advance without delivering any matching logs. `Status().Memory` shows tracked usage and admission counters, not process memory. `Config.MaxMemoryBytes` adjusts concurrency rather than imposing an RSS limit.
 
-```go
-status := client.Status()
-fmt.Printf("sources: %+v\n", status.Sources)
-fmt.Printf("subscriptions: %+v\n", status.Subscriptions)
-fmt.Printf("memory status: %+v\n", status.Memory)
-```
+For signed transactions, a successful broadcast does not mean the transaction was mined. A timeout does not prove it was never sent. Check `TransactionReceipt` by hash.
 
-`Status()` reads memory only. It reports source health, subscription progress, pending delivery, and separate core/adapter terminal causes. An empty log filter result can still have a progressing subscription. See [diagnostics](docs/guides/developer-experience.md#status-and-diagnostic-interpretation).
-
-`Config.MaxMemoryBytes` adjusts concurrency for heavy calls and subscriptions. Zero uses the defaults. `Status().Memory` reports admission, queued work and tracked subscription bytes, not measured Go heap usage or an RSS limit. See [resource limits](docs/design/client-memory-budget.md).
-
-### Inspect a call
-
-```go
-callCtx, capture := ethguard.WithResult(ctx)
-balance, err := client.BalanceAt(callCtx, common.HexToAddress("0x000000000000000000000000000000000000dead"), nil)
-result, published, captureErr := capture.Result()
-```
-
-`err` reports the business outcome, while `captureErr` reports a capture failure. Use a fresh capture for each call. To include raw source responses up to a byte budget, call `WithSourceEvidence` on the context before invoking the method. See the [evidence example](examples/migration/main.go).
-
-Native callers receive the result directly:
-
-```go
-core, err := ethguard.Dial("wss://rpc-a.example", "wss://rpc-b.example")
-if err != nil { return err }
-defer core.Close()
-
-balance, result, err := core.BalanceAt(ctx, ethapi.Address("0x000000000000000000000000000000000000dead"), nil)
-```
-
-Use `ethguard.Open(cfg)` to open a native client from the same configuration.
-
-## Further reading
-
-- [Configuration and diagnostics](docs/guides/developer-experience.md) · [YAML and evidence example](examples/migration/main.go)
-- [Compatibility and bind/v2](docs/guides/go-ethereum-compatibility-policy.md) · [Method coverage](docs/maintenance/method-transport-coverage.md)
-- [Reference semantics](docs/design/method-contracts.md) · [Documentation index](docs/README.md)
+[Configuration and diagnostics](docs/guides/developer-experience.md) · [go-ethereum and bind/v2 compatibility](docs/guides/go-ethereum-compatibility-policy.md)
