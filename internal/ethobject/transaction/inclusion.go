@@ -2,6 +2,8 @@ package transaction
 
 import (
 	"fmt"
+	"strconv"
+
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/protocol"
 	"github.com/codermaybe/ethguard/internal/protocol/fromrpc"
@@ -88,10 +90,10 @@ func AdmitBlockConsensusBytes(value ethapi.BlockTransaction, head *protocol.Head
 	if wire.blockNumber == nil || string(*wire.blockNumber) != "0x"+head.Number.Text(16) {
 		return nil, fmt.Errorf("blockNumber does not match containing block")
 	}
-	if wire.timestamp == nil || string(*wire.timestamp) != fmt.Sprintf("0x%x", head.Time) {
+	if wire.timestamp == nil || string(*wire.timestamp) != "0x"+strconv.FormatUint(head.Time, 16) {
 		return nil, fmt.Errorf("blockTimestamp does not match containing block")
 	}
-	if !checked.indexPresent || checked.index != fmt.Sprint(index) {
+	if !checked.indexPresent || checked.index != strconv.Itoa(index) {
 		return nil, fmt.Errorf("transactionIndex does not match containing block")
 	}
 	return checked.consensus, nil
