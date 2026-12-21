@@ -29,7 +29,7 @@ const (
 )
 
 type blockWire struct {
-	Hash        *protocol.Hash         `json:"hash"`
+	Hash        protocol.Hash          `json:"hash"`
 	UncleHashes []protocol.Hash        `json:"uncles"`
 	Withdrawals []*protocol.Withdrawal `json:"withdrawals"`
 }
@@ -135,13 +135,10 @@ func admitBlockCheckedCore(ctx context.Context, req rpc.Request, view jsonsafe.V
 	if err != nil {
 		return response.CanonicalDocument{}, nil, malformed("block body", err)
 	}
-	if body.Hash == nil {
-		return response.CanonicalDocument{}, nil, malformed("full block missing hash", nil)
-	}
-	if *body.Hash != head.Hash() {
+	if body.Hash != head.Hash() {
 		return response.CanonicalDocument{}, nil, malformed("wire hash disagrees with computed header hash", nil)
 	}
-	if err := bindBlockRequest(req, head, *body.Hash, byHash); err != nil {
+	if err := bindBlockRequest(req, head, body.Hash, byHash); err != nil {
 		return response.CanonicalDocument{}, nil, err
 	}
 
@@ -176,12 +173,6 @@ func admitBlockCheckedCore(ctx context.Context, req rpc.Request, view jsonsafe.V
 		return response.CanonicalDocument{}, nil, malformed("transactions root mismatch", nil)
 	}
 
-	if fields.Transactions.Kind() == 0 || fields.Transactions.Kind() == 'n' {
-		return response.CanonicalDocument{}, nil, malformed("full block missing transactions", nil)
-	}
-	if fields.Uncles.Kind() == 0 || fields.Uncles.Kind() == 'n' {
-		return response.CanonicalDocument{}, nil, malformed("full block missing uncles", nil)
-	}
 	withdrawalsPresent := fields.Withdrawals.Kind() != 0
 	if head.WithdrawalsHash == nil {
 		if withdrawalsPresent && fields.Withdrawals.Kind() != 'n' {
@@ -190,11 +181,6 @@ func admitBlockCheckedCore(ctx context.Context, req rpc.Request, view jsonsafe.V
 	} else {
 		if !withdrawalsPresent || fields.Withdrawals.Kind() == 'n' {
 			return response.CanonicalDocument{}, nil, malformed("withdrawals missing for header commitment", nil)
-		}
-		for i, withdrawal := range body.Withdrawals {
-			if withdrawal == nil {
-				return response.CanonicalDocument{}, nil, malformed(fmt.Sprintf("withdrawal %d is null", i), nil)
-			}
 		}
 		got := protocol.WithdrawalRoot(body.Withdrawals)
 		if got != *head.WithdrawalsHash {
@@ -293,7 +279,7 @@ func bodyFromFields(fields response.BlockFields) (blockWire, error) {
 	if err != nil {
 		return blockWire{}, err
 	}
-	body := blockWire{Hash: &hash, UncleHashes: make([]protocol.Hash, count)}
+	body := blockWire{Hash: hash, UncleHashes: make([]protocol.Hash, count)}
 	if err := fields.Uncles.Elements(func(i int, item jsonsafe.Value) error {
 		value, err := ethapi.NewHash(item.Raw())
 		if err != nil {
