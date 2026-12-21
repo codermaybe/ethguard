@@ -82,17 +82,21 @@ func (e *execution) readTransactionCount(method, block string) (uint, CallResult
 // block, or ErrNotFound when the block/index has no transaction.
 func (c *Client) TransactionInBlock(ctx context.Context, blockHash ethapi.Hash, index uint) (*ethapi.Transaction, CallResult, error) {
 	return executeOperation(c, ctx, func(e *execution) (*ethapi.Transaction, CallResult, error) {
-		blockHash, err := validateHash(blockHash)
-		if err != nil {
-			return nil, CallResult{}, err
-		}
-		result, err := e.callTyped(methods.MethodGetTransactionByBlockHashAndIndex, string(blockHash), "0x"+strconv.FormatUint(uint64(index), 16))
-		if err != nil {
-			return nil, result, err
-		}
-		tx, err := values.DecodeTransactionAdmitted(result.Decision.Value)
-		return tx, result, err
+		return e.readTransactionInBlock(blockHash, index)
 	})
+}
+
+func (e *execution) readTransactionInBlock(blockHash ethapi.Hash, index uint) (*ethapi.Transaction, CallResult, error) {
+	blockHash, err := validateHash(blockHash)
+	if err != nil {
+		return nil, CallResult{}, err
+	}
+	result, err := e.callTyped(methods.MethodGetTransactionByBlockHashAndIndex, string(blockHash), "0x"+strconv.FormatUint(uint64(index), 16))
+	if err != nil {
+		return nil, result, err
+	}
+	tx, err := values.DecodeTransactionAdmitted(result.Decision.Value)
+	return tx, result, err
 }
 
 // TransactionSender returns the sender reported for the transaction at the
@@ -110,15 +114,7 @@ func (c *Client) TransactionSender(ctx context.Context, tx *ethapi.Transaction, 
 		if err != nil {
 			return "", CallResult{}, err
 		}
-		blockHash, err = validateHash(blockHash)
-		if err != nil {
-			return "", CallResult{}, err
-		}
-		result, err := e.callTyped(methods.MethodGetTransactionByBlockHashAndIndex, string(blockHash), "0x"+strconv.FormatUint(uint64(index), 16))
-		if err != nil {
-			return "", result, err
-		}
-		remote, err := values.DecodeTransactionAdmitted(result.Decision.Value)
+		remote, result, err := e.readTransactionInBlock(blockHash, index)
 		if err != nil {
 			return "", result, err
 		}

@@ -50,7 +50,11 @@ func FromEndpoints(urls ...string) (Config, error) {
 // Unknown fields are rejected: silently ignoring a misspelled security
 // knob (decision 0004) is worse than failing fast at startup.
 func ParseYAML(data []byte) (Config, error) {
-	if err := validateMemoryYAML(data); err != nil {
+	var document yaml.Node
+	if err := yaml.Unmarshal(data, &document); err != nil {
+		return Config{}, fmt.Errorf("config: parse yaml: %w", err)
+	}
+	if err := validateMemoryYAML(&document); err != nil {
 		return Config{}, err
 	}
 	var cfg Config
@@ -72,7 +76,7 @@ func ParseYAML(data []byte) (Config, error) {
 	var presence struct {
 		Upstreams []map[string]any `yaml:"upstreams"`
 	}
-	if err := yaml.Unmarshal(data, &presence); err != nil {
+	if err := document.Decode(&presence); err != nil {
 		return Config{}, fmt.Errorf("config: parse yaml: %w", err)
 	}
 	for i, fields := range presence.Upstreams {

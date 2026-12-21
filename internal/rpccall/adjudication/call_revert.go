@@ -45,13 +45,13 @@ func (p callRevertFunc) MethodRule() MethodRule {
 
 // adjudicateSaved is the single execution/data kernel. Evaluation reads saved
 // facts; only final resolution constructs mutable delivery material.
-func (p callRevertFunc) adjudicateSaved(c Corroboration, validAnswersOnly bool, obs []rpc.SourceSummary, admitted []callAnswer, skipped []skippedAnswer, err error, material bool) (rpc.Decision, []SourceVerdict, error) {
+func (p callRevertFunc) adjudicateSaved(c Corroboration, validAnswersOnly bool, obs []rpc.SourceSummary, admitted []callAnswer, err error, material bool) (rpc.Decision, error) {
 	required := c.Required(len(obs))
 	if validAnswersOnly || c.Mode == rpc.CorroborationForwarded {
 		required = 1
 	}
 	if err != nil {
-		return rpc.Decision{Status: rpc.Unknown, Adjudication: rpc.Adjudication{Basis: len(obs), Required: c.Required(len(obs)), Reason: rpc.ReasonInternalFailure}}, verdictsFromSources(obs, nil, nil, skipped), err
+		return rpc.Decision{Status: rpc.Unknown, Adjudication: rpc.Adjudication{Basis: len(obs), Required: c.Required(len(obs)), Reason: rpc.ReasonInternalFailure}}, err
 	}
 	refusals := resourceRefusals(obs)
 	if len(admitted) == 0 {
@@ -64,12 +64,11 @@ func (p callRevertFunc) adjudicateSaved(c Corroboration, validAnswersOnly bool, 
 			decision.Adjudication.Required = required
 			decision.Adjudication.Reason, cause = rpc.ReasonResourceLimit, refusals.err()
 		}
-		return decision, verdictsFromSources(obs, nil, nil, skipped), cause
+		return decision, cause
 	}
 	ranked := rankCallExecutions(admitted)
 	winner := ranked[0]
 	rejected := flattenCall(ranked[1:])
-	verdicts := callExecutionVerdicts(obs, winner, rejected, skipped)
 	rep := winner[0]
 	decision := rpc.Decision{
 		Representative: rep.source,
@@ -90,21 +89,21 @@ func (p callRevertFunc) adjudicateSaved(c Corroboration, validAnswersOnly bool, 
 		}
 		if cerr := checkCanonical(canonical); cerr != nil {
 			decision.Faults = append(decision.Faults, cerr)
-			return decision, verdicts, cerr
+			return decision, cerr
 		}
 	}
 	if refusals.internal != nil {
 		decision.Adjudication.Reason = rpc.ReasonInternalFailure
-		return decision, verdicts, refusals.internal
+		return decision, refusals.internal
 	}
 	resourceReason := resourceConclusion(c, validAnswersOnly, required, len(ranked), len(winner), len(refusals.causes))
 	if resourceReason != rpc.ReasonUnassessed {
 		decision.Adjudication.Reason = resourceReason
 		decision.Dimensions = []rpc.DimensionEvidence{callDimension(callDimensionExecution, decision.Support, decision.Reject, nil, false)}
 		if resourceReason == rpc.ReasonConflictingCandidates {
-			return decision, verdicts, fmt.Errorf("call: known execution split cannot be repaired: %w", rpc.ErrConflict)
+			return decision, fmt.Errorf("call: known execution split cannot be repaired: %w", rpc.ErrConflict)
 		}
-		return decision, verdicts, refusals.err()
+		return decision, refusals.err()
 	}
 	var failed error
 	switch {
@@ -144,10 +143,9 @@ func (p callRevertFunc) adjudicateSaved(c Corroboration, validAnswersOnly bool, 
 		} else {
 			decision.Dimensions = callExecutionDimensions(decision, winner)
 		}
-		return decision, verdicts, failed
+		return decision, failed
 	}
-	decision, err = projectRevertData(c, validAnswersOnly, len(obs), decision, winner, refusals, material)
-	return decision, verdicts, err
+	return projectRevertData(c, validAnswersOnly, len(obs), decision, winner, refusals, material)
 }
 
 // callAnswer is one admitted observation. Successful canonical bytes identify
@@ -173,21 +171,6 @@ type CallResult struct {
 	abstain         bool
 	success         bool
 	revert          *rpc.RevertContext
-}
-
-// callExecutionVerdicts classifies each observed source on the execution
-// dimension: winning group supported, losing groups dissented, and every
-// answer that failed admission unusable with its own cause.
-func callExecutionVerdicts(obs []rpc.SourceSummary, winner, rejected []callAnswer, skipped []skippedAnswer) []SourceVerdict {
-	supported := make(map[string]struct{}, len(winner))
-	for _, answer := range winner {
-		supported[answer.source.ID] = struct{}{}
-	}
-	dissented := make(map[string]struct{}, len(rejected))
-	for _, answer := range rejected {
-		dissented[answer.source.ID] = struct{}{}
-	}
-	return verdictsFromSources(obs, supported, dissented, skipped)
 }
 
 func (p callRevertFunc) processCallView(item rpc.Observation, view jsonsafe.Value) (callAnswer, error) {
@@ -602,9 +585,8 @@ func (p callRevertFunc) Evaluate(snapshot *Corroboration, items []SlotObservatio
 		out, err := resolveLocalCall(c, items, false, true, false)
 		return out.Decision, err
 	}
-	obs, admitted, skipped, err := savedCallInputs(items)
-	decision, _, err := p.adjudicateSaved(c, direct, obs, admitted, skipped, err, false)
-	return decision, err
+	obs, admitted, _, err := savedCallInputs(items, false)
+	return p.adjudicateSaved(c, direct, obs, admitted, err, false)
 }
 
 func (p callRevertFunc) Judge(snapshot *Corroboration, pendingLocal bool, items []SlotObservation) (Outcome, error) {
@@ -615,12 +597,14 @@ func (p callRevertFunc) Judge(snapshot *Corroboration, pendingLocal bool, items 
 	if pendingLocal {
 		return resolveLocalCall(Corroboration{}, items, true, false, true)
 	}
-	obs, admitted, skipped, err := savedCallInputs(items)
-	decision, verdicts, err := p.adjudicateSaved(c, direct, obs, admitted, skipped, err, true)
+	obs, admitted, skipped, err := savedCallInputs(items, true)
+	decision, err := p.adjudicateSaved(c, direct, obs, admitted, err, true)
+	// Source verdicts follow execution, not the narrower revert-data vote.
+	verdicts := verdictsFromSources(obs, decision.Support, decision.Reject, skipped)
 	return judgment(decision, verdicts, err)
 }
 
-func savedCallInputs(items []SlotObservation) ([]rpc.SourceSummary, []callAnswer, []skippedAnswer, error) {
+func savedCallInputs(items []SlotObservation, material bool) ([]rpc.SourceSummary, []callAnswer, []skippedAnswer, error) {
 	obs := slotSources(items)
 	var admitted []callAnswer
 	var skipped []skippedAnswer
@@ -644,7 +628,9 @@ func savedCallInputs(items []SlotObservation) ([]rpc.SourceSummary, []callAnswer
 			if result != nil {
 				return obs, admitted, skipped, fmt.Errorf("failed call observation %q carries processed facts: %w", source.ID, rpc.ErrInvalidCanonicalResult)
 			}
-			skipped = append(skipped, skippedAnswer{source: source, err: cause})
+			if material {
+				skipped = append(skipped, skippedAnswer{source: source, err: cause})
+			}
 			continue
 		}
 		if result == nil {

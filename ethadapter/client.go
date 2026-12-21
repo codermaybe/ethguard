@@ -132,6 +132,15 @@ func (c *Client) observe(ctx context.Context, method string, started time.Time, 
 	// Observation is not part of the operation's business conclusion. This also
 	// protects successful broadcasts from being made retryable by a bad sink.
 	defer func() { _ = recover() }()
+	level := slog.LevelDebug
+	if coreErr != nil || adapterErr != nil {
+		level = slog.LevelWarn
+	}
+	// An installed audit runs before even consulting the logger: a handler's
+	// Enabled method may panic, and must not suppress the independent event.
+	if c.audit == nil && !c.logger.Enabled(ctx, level) {
+		return
+	}
 	scope := EvidenceScope{SourceEvidenceObserved: result.SourceEvidence != nil}
 	if result.Decision != nil {
 		scope.Forwarded = result.Decision.Status == rpc.Forwarded
@@ -151,9 +160,9 @@ func (c *Client) observe(ctx context.Context, method string, started time.Time, 
 			event.CoreErr = event.CallResult.Err
 		}
 		func() { defer func() { _ = recover() }(); c.audit(ctx, event) }()
-	}
-	if c.logger == nil {
-		return
+		if c.logger == nil || !c.logger.Enabled(ctx, level) {
+			return
+		}
 	}
 	attrs := []slog.Attr{slog.String("method", method), slog.Duration("duration", duration), slog.Any("core_error", coreErr), slog.Any("adapter_error", adapterErr), slog.Int("omissions", len(report.Omissions)), slog.Any("evidence_scope", scope)}
 	if d := result.Decision; d != nil {
@@ -167,10 +176,6 @@ func (c *Client) observe(ctx context.Context, method string, started time.Time, 
 			}
 		}
 		attrs = append(attrs, slog.String("write_status", d.Status.String()), slog.Int("support", support), slog.Int("basis", d.Adjudication.Basis), slog.String("transaction_hash", d.Hash))
-	}
-	level := slog.LevelDebug
-	if coreErr != nil || adapterErr != nil {
-		level = slog.LevelWarn
 	}
 	c.logger.LogAttrs(ctx, level, "ethadapter call", attrs...)
 }

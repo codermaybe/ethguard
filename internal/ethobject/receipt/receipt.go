@@ -8,7 +8,6 @@ import (
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/internal/protocol"
 	"github.com/codermaybe/ethguard/internal/protocol/fromrpc"
-	"github.com/codermaybe/ethguard/internal/rpcschema/codec"
 	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 )
 
@@ -103,25 +102,26 @@ func DecodeValue(value json.RawMessage) (*ethapi.Receipt, error) {
 // DecodeValueChecked applies receipt integrity to a complete safety-checked
 // source view. Newly projected bytes still cross the generated constructor gate.
 func DecodeValueChecked(view jsonsafe.Value) (*ethapi.Receipt, error) {
-	return prepareValue(view)
+	_, native, err := prepareValue(view)
+	return native, err
 }
 
-func prepareValue(view jsonsafe.Value) (*ethapi.Receipt, error) {
+func prepareValue(view jsonsafe.Value) (json.RawMessage, *ethapi.Receipt, error) {
 	if view.Kind() == 'n' {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if _, err := validateView(view); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	canonical, err := response.CanonicalReceipt(view)
 	if err != nil {
-		return nil, fmt.Errorf("receipt: %w", err)
+		return nil, nil, fmt.Errorf("receipt: %w", err)
 	}
 	out, err := ethapi.NewReceipt(canonical)
 	if err != nil {
-		return nil, fmt.Errorf("receipt: %w", err)
+		return nil, nil, fmt.Errorf("receipt: %w", err)
 	}
-	return &out, nil
+	return canonical, &out, nil
 }
 
 // A zero log hash is an explicit omission under the receipt binding contract.
@@ -161,11 +161,7 @@ func DecodeWithCanonical(value json.RawMessage) (json.RawMessage, *Decoded, erro
 // decodeWithCanonicalChecked keeps the checked official model for the
 // calculation bridge without rescanning the original document or child row.
 func decodeWithCanonicalChecked(value jsonsafe.Value) (json.RawMessage, *Decoded, error) {
-	native, err := prepareValue(value)
-	if err != nil {
-		return nil, nil, err
-	}
-	canonical, err := codec.MarshalNoEscape(native)
+	canonical, native, err := prepareValue(value)
 	if err != nil {
 		return nil, nil, err
 	}

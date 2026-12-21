@@ -135,7 +135,7 @@ func TestFailedSetupDoesNotRebuildPendingNotifications(t *testing.T) {
 	pushNotification(t, tr, "after-failure")
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
-	if tr.pendingBytes != 0 || tr.pendingMessages != 0 || len(tr.pendingNotifications) != 0 || len(tr.pendingNotificationOrder) != 0 {
+	if tr.pendingBytes != 0 || tr.pendingMessages != 0 || len(tr.pendingNotifications) != 0 {
 		t.Fatalf("failed setup rebuilt pending notifications: bytes=%d messages=%d ids=%d", tr.pendingBytes, tr.pendingMessages, len(tr.pendingNotifications))
 	}
 }
@@ -181,7 +181,7 @@ func TestFailedAndLiveSetupsKeepPendingOwnership(t *testing.T) {
 			}
 			tr.mu.Lock()
 			defer tr.mu.Unlock()
-			if tr.pendingBytes != 0 || tr.pendingMessages != 0 || len(tr.pendingNotifications) != 0 || len(tr.pendingNotificationOrder) != 0 {
+			if tr.pendingBytes != 0 || tr.pendingMessages != 0 || len(tr.pendingNotifications) != 0 {
 				t.Fatal("last live setup bound but failed setup retained pending notifications")
 			}
 		})

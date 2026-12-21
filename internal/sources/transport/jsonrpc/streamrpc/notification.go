@@ -340,22 +340,14 @@ func (t *Transport) removePendingNotificationsLocked(id string) {
 		t.pendingBytes -= notificationBytes(n)
 	}
 	delete(t.pendingNotifications, id)
-	for i, pendingID := range t.pendingNotificationOrder {
-		if pendingID == id {
-			copy(t.pendingNotificationOrder[i:], t.pendingNotificationOrder[i+1:])
-			t.pendingNotificationOrder[len(t.pendingNotificationOrder)-1] = ""
-			t.pendingNotificationOrder = t.pendingNotificationOrder[:len(t.pendingNotificationOrder)-1]
-			return
-		}
-	}
 }
+
 func (t *Transport) clearPendingNotificationsLocked() {
 	if t.closing || t.closed || t.readerExited {
 		t.pendingNotifications = nil
 	} else {
 		t.pendingNotifications = make(map[string][]Notification)
 	}
-	t.pendingNotificationOrder = nil
 	t.pendingMessages = 0
 	t.pendingBytes = 0
 }
@@ -411,9 +403,6 @@ func (t *Transport) dispatchNotification(message []byte) {
 			t.clearPendingNotificationsLocked()
 		} else {
 			pending := t.pendingNotifications[notification.SubscriptionID]
-			if len(pending) == 0 {
-				t.pendingNotificationOrder = append(t.pendingNotificationOrder, notification.SubscriptionID)
-			}
 			t.pendingNotifications[notification.SubscriptionID] = append(pending, notification)
 			t.pendingMessages++
 			t.pendingBytes += bytes

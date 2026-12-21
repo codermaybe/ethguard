@@ -32,13 +32,15 @@ func resourceCallNormalize(raw json.RawMessage) (string, error) {
 }
 
 // x/y/e assert concrete revert data; -/n abstain (missing/null), S/T are
-// distinct successful results, L is a local cap refusal and U an upstream fault.
+// distinct successes, L is a local cap, U an upstream fault and ? an absent slot.
 func resourceCallObservations(pattern string) []rpc.Observation {
 	items := resourceObservations(pattern)
 	for i, kind := range pattern {
 		item := &items[i]
 		item.Evidence = json.RawMessage(fmt.Sprintf("%q", item.Source.ID))
 		switch kind {
+		case '?':
+			*item = rpc.Observation{Source: item.Source}
 		case 'L', 'U':
 			continue
 		case 'S', 'T':
@@ -71,6 +73,7 @@ func TestCallResourceMatrixRawSavedAndEvaluate(t *testing.T) {
 		representative int
 		execution      bool
 	}{
+		{"nyxS?", rpc.CorroborationMajority, rpc.ReasonAccepted, false, `{}`, 2, true},
 		{"xx-UL", rpc.CorroborationMajority, rpc.ReasonResourceLimit, false, "", 0, true},
 		{"xx-UU", rpc.CorroborationMajority, rpc.ReasonAccepted, false, `{}`, 0, true},
 		{"xxxUL", rpc.CorroborationMajority, rpc.ReasonAccepted, true, `{"data":"0xaa"}`, 0, true},
@@ -118,6 +121,20 @@ func TestCallResourceMatrixRawSavedAndEvaluate(t *testing.T) {
 				checkCallResourceDecision(t, tc.reason, tc.dataReturned, tc.execution, evaluated, err)
 				if evaluated.Value != nil || evaluated.Provenance != nil || evaluated.Revert != nil || len(evaluated.DeletedFields) != 0 {
 					t.Fatalf("evaluation constructed material: %+v", evaluated)
+				}
+			}
+			judged, judgeErr := savedResolver.Judge(&c, false, saved)
+			checkCallResourceDecision(t, tc.reason, tc.dataReturned, tc.execution, judged.Decision, judgeErr)
+			vote := judged.Decision
+			vote.Value, vote.Provenance, vote.Revert, vote.DeletedFields = nil, nil, nil, nil
+			if !reflect.DeepEqual(evaluated, vote) {
+				t.Fatalf("evaluation and judgment disagree: %+v / %+v", evaluated, vote)
+			}
+			if tc.pattern == "nyxS?" {
+				for i, kind := range []rpc.VerdictKind{rpc.VerdictSupported, rpc.VerdictSupported, rpc.VerdictSupported, rpc.VerdictDissented, rpc.VerdictAbsent} {
+					if v, ok := judged.VerdictFor(items[i].Source.ID); !ok || v.Kind != kind {
+						t.Fatalf("source %d: got %+v, want %v", i, v, kind)
+					}
 				}
 			}
 			final, finalErr := Resolve(savedResolver, &c, false, saved)
@@ -280,6 +297,11 @@ func TestCallResourceProcessingRefusalsAndInternalPriority(t *testing.T) {
 		saved := make([]SlotObservation, len(items))
 		for i, item := range items {
 			saved[i] = processCall(savedResolver, item)
+		}
+		evaluated, evalErr := savedResolver.Evaluate(&c, saved)
+		judged, judgeErr := savedResolver.Judge(&c, false, saved)
+		if !reflect.DeepEqual(evaluated, judged.Decision) || !errors.Is(evalErr, processingErr) || !errors.Is(judgeErr, processingErr) {
+			t.Fatalf("refusal changed between evaluation and judgment: %+v %v / %+v %v", evaluated, evalErr, judged.Decision, judgeErr)
 		}
 		final, finalErr := Resolve(savedResolver, &c, false, saved)
 		for _, run := range []struct {

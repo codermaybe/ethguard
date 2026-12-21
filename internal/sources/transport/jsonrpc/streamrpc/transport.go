@@ -25,7 +25,6 @@ type Transport struct {
 	streams                               map[*NotificationStream]struct{}
 	subscriptionIDs                       map[string]*NotificationStream
 	pendingNotifications                  map[string][]Notification
-	pendingNotificationOrder              []string
 	setupStreams                          map[*NotificationStream]bool
 	pendingMessagesLimit, pendingMessages int
 	pendingBytesLimit, pendingBytes       uint64
@@ -300,7 +299,6 @@ func (t *Transport) finishRetirementLocked() {
 	t.subscriptionIDs = nil
 	t.setupStreams = nil
 	t.pendingNotifications = nil
-	t.pendingNotificationOrder = nil
 	t.pendingMessages, t.pendingBytes = 0, 0
 	t.doneClosed = true
 	close(t.done)

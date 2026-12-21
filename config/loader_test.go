@@ -88,6 +88,24 @@ func TestRetiredRuntimePolicyFieldsAreRejected(t *testing.T) {
 	}
 }
 
+func TestParseYAMLMergedIDPresence(t *testing.T) {
+	const first = `upstreams:
+  - <<: &defaults {id: null}
+    id: explicit
+    endpoint: https://first.example
+`
+	cfg, err := ParseYAML([]byte(first))
+	if err != nil || len(cfg.Upstreams) != 1 || cfg.Upstreams[0].ID != "explicit" {
+		t.Fatalf("explicit override of merged id: %+v, %v", cfg, err)
+	}
+	cfg, err = ParseYAML([]byte(first + `  - <<: *defaults
+    endpoint: https://second.example
+`))
+	if err == nil || !strings.Contains(err.Error(), "upstreams[1]: explicit id") || cfg.Upstreams != nil {
+		t.Fatalf("inherited null id must reject the entire config: %+v, %v", cfg, err)
+	}
+}
+
 func TestYAMLRejectsTrailingDocuments(t *testing.T) {
 	const document = "max_memory_bytes: 1024\nchain_id: 7\nupstreams:\n  - endpoint: https://node.example\n"
 	for _, entry := range []string{"ParseYAML", "LoadFile"} {

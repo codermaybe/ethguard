@@ -84,7 +84,8 @@ func Disposition(response rpc.Response, callerErr, taskErr error) SourceDisposit
 // DispositionFacts projects payload-free facts after the body has been released.
 // It is also the authority for deferred accounting at the frozen completion point.
 func DispositionFacts(exchange rpc.Exchange, answer rpc.AnswerSummary, callerErr, taskErr error) SourceDisposition {
-	err := answer.Validate(exchange)
+	validationErr := answer.Validate(exchange)
+	err := validationErr
 	if err == nil {
 		err = exchange.Cause
 	}
@@ -107,12 +108,12 @@ func DispositionFacts(exchange rpc.Exchange, answer rpc.AnswerSummary, callerErr
 	if local || capability || completed || internal || methodCanceled && completedHealthy {
 		return result
 	}
-	result.VoteEligible = answer.Validate(exchange) == nil && exchange.Cause == nil && method.Cause == nil && (answer.Kind == rpc.AnswerResult || answer.Kind == rpc.AnswerProtocolError) && method.State != rpc.InterpretationExcluded
+	result.VoteEligible = validationErr == nil && exchange.Cause == nil && method.Cause == nil && (answer.Kind == rpc.AnswerResult || answer.Kind == rpc.AnswerProtocolError) && method.State != rpc.InterpretationExcluded
 	result.Retryable = callerErr == nil && !errors.Is(err, ErrClosed) && !errors.Is(err, ErrChainIDMismatch) && !errors.Is(err, ErrSourceGated) && (answer.Kind == rpc.AnswerUnassessed || exchange.HTTPStatus == 429 || exchange.HTTPStatus >= 500)
 	// Candidate selection cannot turn a legal protocol answer into an upstream
 	// failure. Health keeps the original exchange/protocol cause; only an
 	// explicitly malformed successful body refines that completed exchange.
-	healthCause := answer.Validate(exchange)
+	healthCause := validationErr
 	if healthCause == nil {
 		healthCause = exchange.Cause
 	}

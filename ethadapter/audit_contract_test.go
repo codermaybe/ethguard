@@ -160,6 +160,34 @@ func TestIndependentAuditAndLoggerBothReceiveCalls(t *testing.T) {
 	}
 }
 
+func TestIndependentAuditWithDebugLogDisabled(t *testing.T) {
+	node := rpctest.NewNode(1)
+	t.Cleanup(node.Close)
+	node.Return("eth_getBalance", "0x2a")
+	node.Return("eth_getBlockByNumber", contractHeaderFields(t, contractBaseHeader()))
+	var output bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&output, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	var events []ethadapter.AuditEvent
+	client, err := ethadapter.Open(ethguard.Config{Endpoints: []string{node.URL()}, Logger: logger}, ethadapter.WithAudit(func(_ context.Context, event ethadapter.AuditEvent) {
+		events = append(events, event)
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(client.Close)
+	if _, err := client.BalanceAt(t.Context(), common.Address{}, big.NewInt(17)); err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].CallResult.Decision == nil || !events[0].EvidenceScope.Forwarded || strings.Contains(output.String(), "ethadapter call") {
+		t.Fatalf("disabled Debug affected audit: events=%+v logs=%q", events, output.String())
+	}
+	_, err = client.CallContract(t.Context(), ethereum.CallMsg{Value: big.NewInt(-1)}, big.NewInt(17))
+	requireConversionError(t, err)
+	if len(events) != 2 || !errors.Is(events[1].AdapterErr, err) || events[1].CoreErr != nil || !strings.Contains(output.String(), "ethadapter call") || !strings.Contains(output.String(), err.Error()) {
+		t.Fatalf("conversion warning lost its cause: events=%+v logs=%q", events, output.String())
+	}
+}
+
 func TestIndependentAuditScopeReflectsExplicitSourceEvidence(t *testing.T) {
 	node := rpctest.NewNode(1)
 	t.Cleanup(node.Close)

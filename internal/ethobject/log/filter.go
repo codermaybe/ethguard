@@ -66,56 +66,35 @@ func FilterArgument(q ethapi.FilterQuery) (map[string]any, error) {
 	if err := decoder.Decode(&members); err != nil {
 		return nil, fmt.Errorf("%w: filter query: %v", rpc.ErrInvalidRequest, err)
 	}
-	arg := make(map[string]any, len(members))
-	if rawHash, present := members["blockHash"]; present {
-		hashText, _ := rawHash.(string)
-		arg["blockHash"] = hashText
-	} else {
-		fromBlock := "0x0"
-		if raw, present := members["fromBlock"]; present {
-			if fromBlock, err = filterBound(raw); err != nil {
-				return nil, err
-			}
-		}
-		toBlock := "latest"
-		if raw, present := members["toBlock"]; present {
-			if toBlock, err = filterBound(raw); err != nil {
-				return nil, err
-			}
-		}
-		arg["fromBlock"] = fromBlock
-		arg["toBlock"] = toBlock
+	// The decoded map is ours. Only range bounds need wire-level changes.
+	if checked.FilterByBlockHash != nil {
+		return members, nil
 	}
-	for _, field := range []string{"address", "topics"} {
-		if raw, present := members[field]; present {
-			arg[field] = raw
-		}
+	if err := filterBound(members, "fromBlock", "0x0"); err != nil {
+		return nil, err
 	}
-	// Open-object extras ride the frozen canonical bytes exactly as
-	// declared — the generated parser has already checked their JSON safety.
-	for key, value := range members {
-		switch key {
-		case "address", "topics", "fromBlock", "toBlock", "blockHash":
-			continue
-		}
-		arg[key] = value
+	if err := filterBound(members, "toBlock", "latest"); err != nil {
+		return nil, err
 	}
-	return arg, nil
+	return members, nil
 }
 
-// filterBound spells one declared range bound. Canonical quantities pass
-// through; the earliest tag keeps the explicit 0x0 height contract; pending
-// is rejected locally before any reference establishment.
-func filterBound(raw any) (string, error) {
+// filterBound defaults only absent bounds and rewrites earliest in place.
+func filterBound(members map[string]any, key, fallback string) error {
+	raw, present := members[key]
+	if !present {
+		members[key] = fallback
+		return nil
+	}
 	text, ok := raw.(string)
 	if !ok {
-		return "", fmt.Errorf("%w: filter block bound must be a string", rpc.ErrInvalidRequest)
+		return fmt.Errorf("%w: filter block bound must be a string", rpc.ErrInvalidRequest)
 	}
 	if strings.EqualFold(text, "pending") {
-		return "", fmt.Errorf("ethguard: pending filter bound is not supported: %w", rpc.ErrInvalidRequest)
+		return fmt.Errorf("ethguard: pending filter bound is not supported: %w", rpc.ErrInvalidRequest)
 	}
 	if strings.EqualFold(text, "earliest") {
-		return "0x0", nil
+		members[key] = "0x0"
 	}
-	return text, nil
+	return nil
 }

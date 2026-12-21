@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
-	"io"
 	"reflect"
 	"slices"
 	"strconv"
@@ -29,7 +28,7 @@ type canonicalMember struct {
 // decoded and encoded with standard-library scalar semantics, preserving JSON
 // comparison semantics without retaining a whole decoded response. Object
 // scalar failures follow sorted member order, and report the scalar's offset.
-func writeCanonicalJSON(out io.Writer, value Value) error {
+func writeCanonicalJSON(out *bytes.Buffer, value Value) error {
 	switch value.Kind() {
 	case '{':
 		var members []canonicalMember
@@ -42,50 +41,35 @@ func writeCanonicalJSON(out io.Writer, value Value) error {
 		slices.SortFunc(members, func(a, b canonicalMember) int {
 			return cmp.Compare(a.name, b.name)
 		})
-		if _, err := io.WriteString(out, "{"); err != nil {
-			return err
-		}
+		out.WriteByte('{')
 		for i, member := range members {
 			if i > 0 {
-				if _, err := io.WriteString(out, ","); err != nil {
-					return err
-				}
+				out.WriteByte(',')
 			}
 			name, err := json.Marshal(member.name)
 			if err != nil {
 				return err
 			}
-			if _, err := out.Write(name); err != nil {
-				return err
-			}
-			if _, err := io.WriteString(out, ":"); err != nil {
-				return err
-			}
+			out.Write(name)
+			out.WriteByte(':')
 			if err := writeCanonicalJSON(out, member.value); err != nil {
 				return err
 			}
 		}
-		_, err := io.WriteString(out, "}")
-		return err
+		out.WriteByte('}')
 	case '[':
-		if _, err := io.WriteString(out, "["); err != nil {
-			return err
-		}
+		out.WriteByte('[')
 		if err := value.Elements(func(index int, child Value) error {
 			if index > 0 {
-				if _, err := io.WriteString(out, ","); err != nil {
-					return err
-				}
+				out.WriteByte(',')
 			}
 			return writeCanonicalJSON(out, child)
 		}); err != nil {
 			return err
 		}
-		_, err := io.WriteString(out, "]")
-		return err
+		out.WriteByte(']')
 	case 'n', 't', 'f':
-		_, err := out.Write(value.Raw())
-		return err
+		out.Write(value.Raw())
 	default:
 		var decoded any
 		if value.Kind() == '"' {
@@ -105,7 +89,7 @@ func writeCanonicalJSON(out io.Writer, value Value) error {
 		if err != nil {
 			return err
 		}
-		_, err = out.Write(encoded)
-		return err
+		out.Write(encoded)
 	}
+	return nil
 }

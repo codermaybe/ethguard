@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,6 +15,46 @@ import (
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/rpc"
 )
+
+func TestTransactionSenderReadsAgainWithIndependentCapture(t *testing.T) {
+	raw, err := os.ReadFile("../ethobject/transaction/testdata/tx-one-mainnet-1559.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var block struct{ BlockHash ethapi.Hash }
+	if err := json.Unmarshal(raw, &block); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	reply := func(_ context.Context, method string, _ ...any) rpc.Response {
+		if method != methods.MethodGetTransactionByBlockHashAndIndex {
+			t.Errorf("unexpected method %s", method)
+		}
+		if calls.Add(1) <= 2 {
+			return sampleResult(raw)
+		}
+		return sampleResult(json.RawMessage(`null`))
+	}
+	client := sampleClient(t, time.Second, reply, reply)
+	ctx, first := WithResult(t.Context())
+	tx, result, err := client.TransactionInBlock(ctx, block.BlockHash, 0)
+	if err != nil || tx == nil || !result.IsCorroborated() || calls.Load() != 2 {
+		t.Fatalf("indexed read: %+v, %v, calls=%d", result, err, calls.Load())
+	}
+	ctx, second := WithResult(t.Context())
+	sender, lookup, err := client.TransactionSender(ctx, tx, block.BlockHash, 0)
+	if sender != "" || !errors.Is(err, rpc.ErrNotFound) || !lookup.IsCorroborated() || calls.Load() != 4 {
+		t.Fatalf("fresh sender read: %s, %+v, %v, calls=%d", sender, lookup, err, calls.Load())
+	}
+	captured, ok, captureErr := second.Result()
+	if !ok || captureErr != nil || !sameErrorIdentity(captured.Err, err) || !captured.IsCorroborated() || string(captured.Decision.Value) != "null" {
+		t.Fatalf("sender capture: %+v, %v", captured, captureErr)
+	}
+	original, ok, captureErr := first.Result()
+	if !ok || captureErr != nil || original.Err != nil || !original.IsCorroborated() || string(original.Decision.Value) != string(result.Decision.Value) {
+		t.Fatalf("indexed read capture changed: %+v, %v", original, captureErr)
+	}
+}
 
 func TestTransactionCountProjectionKeepsAdmittedDecisionAndWireEvidence(t *testing.T) {
 	maximum := `"0x` + strings.Repeat("f", strconv.IntSize/4) + `"`

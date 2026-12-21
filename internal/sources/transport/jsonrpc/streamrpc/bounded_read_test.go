@@ -264,7 +264,7 @@ func TestBoundedReadDoneWaitsForFirstAbortFanout(t *testing.T) {
 		synctest.Wait()
 		<-aborted
 		<-tr.Done()
-		if tr.pending != nil || tr.streams != nil || tr.subscriptionIDs != nil || tr.pendingNotifications != nil || tr.pendingNotificationOrder != nil {
+		if tr.pending != nil || tr.streams != nil || tr.subscriptionIDs != nil || tr.setupStreams != nil || tr.pendingNotifications != nil {
 			t.Fatal("retirement retained high-water container backing")
 		}
 	})

@@ -64,12 +64,21 @@ func TestPendingNotificationsBoundedAndCleanedUp(t *testing.T) {
 
 func TestCloseClearsPendingNotifications(t *testing.T) {
 	tr := newPendingTestTransport(t)
-	pushNotification(t, tr, "never-bound")
-	tr.Close()
-	if got := len(tr.pendingNotifications); got != 0 {
-		t.Fatalf("Close left pending notifications behind: %d", got)
+	stream, err := tr.openNotificationStreamWithID(t.Context(), "a", 1, 8, pendingSubscriptionID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	assertPendingNotificationOrder(t, tr)
+	pushNotification(t, tr, "never-bound")
+	if tr.pendingMessages != 1 || tr.pendingBytes == 0 {
+		t.Fatal("setup did not retain the early notification")
+	}
+	tr.Close()
+	if tr.pendingNotifications != nil || tr.pendingMessages != 0 || tr.pendingBytes != 0 {
+		t.Fatal("Close left pending notifications behind")
+	}
+	if _, ok := <-stream.Events(); ok {
+		t.Fatal("Close delivered an unbound notification")
+	}
 }
 
 func TestCloseDoesNotRebuildPendingNotifications(t *testing.T) {
@@ -128,7 +137,7 @@ func TestCloseDoesNotRebuildPendingNotifications(t *testing.T) {
 	// The first response is a reader barrier for the notification. Keeping
 	// another call pending prevents socket teardown from hiding a rebuilt map.
 	tr.mu.Lock()
-	buffered, ordered := len(tr.pendingNotifications), len(tr.pendingNotificationOrder)
+	retained := tr.pendingNotifications != nil || tr.pendingMessages != 0 || tr.pendingBytes != 0
 	tr.mu.Unlock()
 	close(releaseLast)
 	select {
@@ -139,8 +148,8 @@ func TestCloseDoesNotRebuildPendingNotifications(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if buffered != 0 || ordered != 0 {
-		t.Fatalf("Close rebuilt pending notifications: map=%d order=%d", buffered, ordered)
+	if retained {
+		t.Fatal("Close rebuilt pending notifications")
 	}
 }
 
@@ -148,28 +157,53 @@ func TestClosedTransportIgnoresNotification(t *testing.T) {
 	tr := newPendingTestTransport(t)
 	tr.Close()
 	pushNotification(t, tr, "after-close")
-	if len(tr.pendingNotifications) != 0 || len(tr.pendingNotificationOrder) != 0 {
+	if tr.pendingNotifications != nil || tr.pendingMessages != 0 || tr.pendingBytes != 0 {
 		t.Fatal("closed transport rebuilt pending notifications")
 	}
 }
 
-func assertPendingNotificationOrder(t *testing.T, tr *Transport) {
-	t.Helper()
-	tr.mu.Lock()
-	defer tr.mu.Unlock()
-	if got, want := len(tr.pendingNotificationOrder), len(tr.pendingNotifications); got != want {
-		t.Fatalf("pending eviction order has %d IDs, want %d", got, want)
-	}
-	seen := make(map[string]bool, len(tr.pendingNotificationOrder))
-	for _, id := range tr.pendingNotificationOrder {
-		if seen[id] {
-			t.Fatalf("pending eviction order repeats ID %q", id)
+func TestPendingNotificationsBindInterleavedIDsInPerStreamOrder(t *testing.T) {
+	tr := newPendingTestTransport(t)
+	open := func(source string) *NotificationStream {
+		t.Helper()
+		s, err := tr.openNotificationStreamWithID(t.Context(), source, 1, 8, pendingSubscriptionID)
+		if err != nil {
+			t.Fatal(err)
 		}
-		seen[id] = true
-		if _, ok := tr.pendingNotifications[id]; !ok {
-			t.Fatalf("pending eviction order retains removed ID %q", id)
+		t.Cleanup(s.Unsubscribe)
+		return s
+	}
+	a, b := open("first"), open("second")
+	tr.dispatchNotification(notificationFrame("a", `1`))
+	tr.dispatchNotification(notificationFrame("b", `2`))
+	tr.dispatchNotification(notificationFrame("a", `3`))
+	tr.dispatchNotification(notificationFrame("b", `4`))
+	before := tr.pendingBytes
+	if !b.bindSubscriptionID("b") || tr.pendingMessages != 2 || tr.pendingBytes == 0 || tr.pendingBytes >= before {
+		t.Fatal("binding b did not retire just its own backlog")
+	}
+	tr.dispatchNotification(notificationFrame("a", `5`))
+	tr.dispatchNotification(notificationFrame("b", `6`))
+	pushNotification(t, tr, "foreign")
+	if !a.bindSubscriptionID("a") || tr.pendingMessages != 0 || tr.pendingBytes != 0 || len(tr.pendingNotifications) != 0 {
+		t.Fatal("last binding did not clear remaining backlog")
+	}
+	check := func(s *NotificationStream, id, source string, results ...string) {
+		t.Helper()
+		for _, want := range results {
+			select {
+			case n, ok := <-s.Events():
+				if !ok || n.SubscriptionID != id || n.SourceID != source || string(n.Result) != want {
+					t.Fatalf("want %s/%s result %s, got %+v", source, id, want, n)
+				}
+				n.Release()
+			case <-time.After(time.Second):
+				t.Fatalf("missing %s result %s", id, want)
+			}
 		}
 	}
+	check(b, "b", "second", "2", "4", "6")
+	check(a, "a", "first", "1", "3", "5")
 }
 
 func TestSubscribePendingBudgetOverflowFailsSetup(t *testing.T) {

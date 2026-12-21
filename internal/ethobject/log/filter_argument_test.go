@@ -39,6 +39,7 @@ func TestFilterArgPreservesNullableFieldsAndExactExtras(t *testing.T) {
 		{`{}`, `{"fromBlock":"0x0","toBlock":"latest"}`},
 		{`{"address":null,"topics":null}`, `{"address":null,"fromBlock":"0x0","toBlock":"latest","topics":null}`},
 		{`{"address":[],"topics":[]}`, `{"address":[],"fromBlock":"0x0","toBlock":"latest","topics":[]}`},
+		{`{"blockHash":"0x` + strings.Repeat("ab", 32) + `","address":null,"topics":[],"n":9007199254740993}`, `{"address":null,"blockHash":"0x` + strings.Repeat("ab", 32) + `","n":9007199254740993,"topics":[]}`},
 		{`{"fromBlock":"earliest","toBlock":"earliest","topics":[null,[]]}`, `{"fromBlock":"0x0","toBlock":"0x0","topics":[null,[]]}`},
 		{`{"custom":{"n":123456789012345678901234567890,"e":1e+09,"v":null}}`, `{"custom":{"e":1e+09,"n":123456789012345678901234567890,"v":null},"fromBlock":"0x0","toBlock":"latest"}`},
 	} {

@@ -13,6 +13,51 @@ import (
 	"testing"
 )
 
+func TestCallsIsolatesHistoryFromHandlersAndSnapshots(t *testing.T) {
+	node := NewNode(1)
+	t.Cleanup(node.Close)
+	node.Handle("edit", func(call Call) (any, error) {
+		call.Params[0][1] = 'X'
+		call.Params[1] = nil
+		return "ok", nil
+	})
+	for _, body := range []string{
+		`{"jsonrpc":"2.0","id":1,"method":"eth_chainId"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"edit","params":["abc",{"k":2}]}`,
+		`{"jsonrpc":"2.0","id":3,"method":"eth_chainId","params":[]}`,
+	} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, node.URL(), strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := node.srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := res.Body.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("fixture returned %s", res.Status)
+		}
+	}
+	check := func(calls []Call) {
+		t.Helper()
+		if len(calls) != 3 || calls[0].Params != nil || calls[1].Method != "edit" || calls[2].Params == nil || len(calls[2].Params) != 0 {
+			t.Fatalf("request history lost order or parameter presence: %+v", calls)
+		}
+		if p := calls[1].Params; len(p) != 2 || string(p[0]) != `"abc"` || string(p[1]) != `{"k":2}` {
+			t.Fatalf("recorded parameters mutated: %s", p)
+		}
+	}
+	first, second := node.Calls(), node.Calls()
+	check(first)
+	first[1].Params[0] = nil
+	first[1].Params[1][5] = '9'
+	check(second)
+	check(node.Calls())
+}
+
 func TestInvalidFixtureReturnsHTTPFailure(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

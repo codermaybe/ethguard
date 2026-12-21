@@ -29,6 +29,21 @@ func TestLogLevelsMatchOutcome(t *testing.T) {
 	}
 }
 
+func TestLogWarnThresholdKeepsFaultedSuccess(t *testing.T) {
+	var buf bytes.Buffer
+	rec := NewLog(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	event := DecisionEvent{Method: "eth_chainId", Status: "corroborated", Attempts: []SourceEvent{{Source: "alpha"}}}
+	rec.RecordDecision(event)
+	if buf.Len() != 0 {
+		t.Fatalf("clean decision logged at Warn: %s", buf.String())
+	}
+	event.Faults = 1
+	rec.RecordDecision(event)
+	if !strings.Contains(buf.String(), "faults=1") || !strings.Contains(buf.String(), "source=alpha") {
+		t.Fatalf("faulted decision lost its diagnostics: %s", buf.String())
+	}
+}
+
 func TestLogFoldsAttemptsIntoOneEvent(t *testing.T) {
 	var buf bytes.Buffer
 	rec := NewLog(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))

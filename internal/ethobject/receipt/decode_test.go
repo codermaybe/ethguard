@@ -85,8 +85,8 @@ func decodeShoutedSpelling(t *testing.T, raw json.RawMessage) json.RawMessage {
 // canonical bytes come from the same checked Encode run that fed the private
 // decode — byte-identical to the encoder's own output for the same input —
 // and the decoded receipt carries the mined identity the private checks
-// guarantee. The expectations are built independently of the helper: from
-// the encoder's own output and from literal hash values.
+// guarantee. TestBorrowedReceiptMatchesTypedRepresentation separately
+// checks those bytes against the typed encoder.
 func TestDecodeWithCanonicalReturnsValidatedBytes(t *testing.T) {
 	raw := decodeReceiptFixture(t)
 	canonical, r, err := DecodeWithCanonical(raw)
@@ -127,6 +127,12 @@ func TestDecodeWithCanonicalReturnsValidatedBytes(t *testing.T) {
 	}
 }
 
+func TestDecodeValueAllowsAbsentReceipt(t *testing.T) {
+	if value, err := DecodeValue(json.RawMessage(` null `)); err != nil || value != nil {
+		t.Fatalf("absent receipt returned %+v, %v", value, err)
+	}
+}
+
 // TestDecodeWithCanonicalPreservesErrors pins the failure contract: both
 // returns are nil and Decode reports the same cause,
 // covering the encoder's own rejections and the private geth checks.
@@ -137,6 +143,11 @@ func TestDecodeWithCanonicalPreservesErrors(t *testing.T) {
 		raw  func() json.RawMessage
 		want string
 	}{
+		{
+			name: "null",
+			raw:  func() json.RawMessage { return json.RawMessage(` null `) },
+			want: "receipt: invalid payload",
+		},
 		{
 			name: "missing-status-and-root",
 			raw: func() json.RawMessage {

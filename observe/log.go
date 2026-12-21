@@ -33,11 +33,12 @@ func (l Log) RecordDecision(e DecisionEvent) {
 		logger = slog.Default()
 	}
 	level := slog.LevelDebug
-	switch {
-	case e.Conflict || e.Status == "failed":
+	if e.Conflict || e.Status == "failed" || e.Faults > 0 {
 		level = slog.LevelWarn
-	case e.Faults > 0:
-		level = slog.LevelWarn
+	}
+	ctx := context.Background()
+	if !logger.Enabled(ctx, level) {
+		return
 	}
 
 	attrs := make([]slog.Attr, 0, 7)
@@ -60,5 +61,5 @@ func (l Log) RecordDecision(e DecisionEvent) {
 		}
 		attrs = append(attrs, slog.Any("attempts", group))
 	}
-	logger.LogAttrs(context.Background(), level, "ethguard decision", attrs...)
+	logger.LogAttrs(ctx, level, "ethguard decision", attrs...)
 }

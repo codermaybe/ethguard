@@ -13,12 +13,8 @@ func memoryYAMLError() error {
 
 // Validate the effective node before typed decoding: yaml.v3 otherwise accepts
 // floats by truncating them. Alias and merge precedence follows mapping decode.
-func validateMemoryYAML(data []byte) error {
-	var document yaml.Node
-	if err := yaml.Unmarshal(data, &document); err != nil {
-		return fmt.Errorf("config: parse yaml: %w", err)
-	}
-	node, found, ok := memoryYAMLNode(&document, 0)
+func validateMemoryYAML(document *yaml.Node) error {
+	node, found, ok := memoryYAMLNode(document, 0)
 	if !ok {
 		return memoryYAMLError()
 	}

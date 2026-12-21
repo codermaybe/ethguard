@@ -34,7 +34,15 @@ type skippedAnswer struct {
 
 // verdictsFromSources uses only facts produced by the actual interpretation
 // loop. A source not classified before an internal abort remains unassessed.
-func verdictsFromSources(obs []rpc.SourceSummary, supported, dissented map[string]struct{}, skipped []skippedAnswer) []SourceVerdict {
+func verdictsFromSources(obs []rpc.SourceSummary, support, reject []rpc.SourceRef, skipped []skippedAnswer) []SourceVerdict {
+	supported := make(map[string]struct{}, len(support))
+	for _, source := range support {
+		supported[source.ID] = struct{}{}
+	}
+	dissented := make(map[string]struct{}, len(reject))
+	for _, source := range reject {
+		dissented[source.ID] = struct{}{}
+	}
 	unusable := make(map[string]skippedAnswer, len(skipped))
 	for _, item := range skipped {
 		unusable[item.source.ID] = item
@@ -67,15 +75,7 @@ func verdictsFromSources(obs []rpc.SourceSummary, supported, dissented map[strin
 // every source as unusable instead of panicking on the absent winner.
 func verdictsFromRanked(obs []rpc.SourceSummary, ranked []cluster, skipped []skippedAnswer) []SourceVerdict {
 	support, reject := rankedSupportReject(ranked)
-	supported := make(map[string]struct{}, len(support))
-	for _, source := range support {
-		supported[source.ID] = struct{}{}
-	}
-	dissented := make(map[string]struct{}, len(reject))
-	for _, source := range reject {
-		dissented[source.ID] = struct{}{}
-	}
-	return verdictsFromSources(obs, supported, dissented, skipped)
+	return verdictsFromSources(obs, support, reject, skipped)
 }
 
 func containsSourceID(set map[string]struct{}, id string) bool {

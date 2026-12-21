@@ -36,11 +36,12 @@ func walkReference(ctx context.Context, ref *rpc.ReferenceEvidence, low uint64, 
 		if err != nil {
 			return err
 		}
-		head, err := objectheader.Decode(raw)
+		prepared, err := objectheader.Prepare(raw)
 		if err != nil {
 			return fmt.Errorf("%w: path header: %v", rpc.ErrMalformedResponse, err)
 		}
-		if !head.Number.IsUint64() || head.Number.Uint64() != height || !strings.EqualFold(head.Hash().Hex(), hash) {
+		head := prepared.Protocol
+		if !head.Number.IsUint64() || head.Number.Uint64() != height || !strings.EqualFold(prepared.Hash.Hex(), hash) {
 			return fmt.Errorf("%w: path header does not match frozen reference", rpc.ErrAnchorMismatch)
 		}
 		if err := visit(height, hash, head.BaseFee, head.GasUsed, head.GasLimit); err != nil {
@@ -103,11 +104,12 @@ func bindInclusion(ctx context.Context, _ rpc.Request, ref *rpc.ReferenceEvidenc
 	if err != nil {
 		return err
 	}
-	head, err := objectheader.Decode(raw)
+	prepared, err := objectheader.Prepare(raw)
 	if err != nil {
 		return fmt.Errorf("%w: inclusion header: %v", rpc.ErrMalformedResponse, err)
 	}
-	if !head.Number.IsUint64() || head.Number.Uint64() != height || !strings.EqualFold(head.Hash().Hex(), *fields.BlockHash) {
+	number := prepared.Protocol.Number
+	if !number.IsUint64() || number.Uint64() != height || !strings.EqualFold(prepared.Hash.Hex(), *fields.BlockHash) {
 		return fmt.Errorf("%w: source inclusion differs from its canonical block", rpc.ErrAnchorMismatch)
 	}
 	return nil
@@ -157,11 +159,12 @@ func sourceObservesReference(ctx context.Context, ref *rpc.ReferenceEvidence, ca
 	if err != nil {
 		return err
 	}
-	head, err := objectheader.Decode(raw)
+	prepared, err := objectheader.Prepare(raw)
 	if err != nil {
 		return fmt.Errorf("%w: absence context: %v", rpc.ErrMalformedResponse, err)
 	}
-	if !head.Number.IsUint64() || head.Number.Uint64() != ref.Height || !strings.EqualFold(head.Hash().Hex(), ref.Hash) {
+	number := prepared.Protocol.Number
+	if !number.IsUint64() || number.Uint64() != ref.Height || !strings.EqualFold(prepared.Hash.Hex(), ref.Hash) {
 		return fmt.Errorf("%w: absence source has a different path", rpc.ErrAnchorMismatch)
 	}
 	return nil

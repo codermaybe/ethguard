@@ -105,63 +105,48 @@ func (e *StrictHeadEstablishment) finishCommon(ownerCtx context.Context, basis a
 	for i, emission := range emissions {
 		observations[i] = read.ObservationFromEmission(emission)
 	}
-	slotOutcome := adjudication.UnassessedOutcome(observations)
-	decision := slotOutcome.Decision
-	decision.Participants = participants
-	decision.Adjudication.Required = basis.Required()
-	callerCutoff := ownerCtx.Err() != nil && (errors.Is(collectErr, context.Canceled) || errors.Is(collectErr, context.DeadlineExceeded))
-	if collectErr != nil && callerCutoff {
-		// The owner context fixes this round's receive cutoff. Preserve internal
-		// parent facts as diagnostics, but do not let a recorded failure replace
-		// the already-observed caller termination.
-		decision = attachReferenceParentFaults(decision, common.parentFaults)
-		decision = attachRoundFaults(decision, collectErr, true)
-		reference := evidenceFromDecision(decision, tag)
-		read.RecordRound(e.rec, started, anchorMethodName, decision, collectErr, emissions, slotOutcome.Verdicts)
-		return strictHeadRound{reference: reference, emissions: emissions, collectErr: collectErr}, collectErr
+	ownerErr := ownerCtx.Err()
+	contextFailure := errors.Is(collectErr, context.Canceled) || errors.Is(collectErr, context.DeadlineExceeded)
+	callerCutoff := ownerErr != nil && contextFailure
+	internalErr := common.parentInternal
+	if internalErr == nil && internalReferenceFailure(collectErr) {
+		internalErr = collectErr
 	}
-	if collectErr != nil && (!internalReferenceFailure(collectErr) && common.parentInternal == nil && (common.found || common.parentResource == nil || errors.Is(collectErr, context.Canceled) || errors.Is(collectErr, context.DeadlineExceeded))) {
-		// Collection has already fixed this round's failure. Preserve admitted
-		// source facts without adjudicating partial tips into success or shortage.
-		decision = attachReferenceParentFaults(decision, common.parentFaults)
-		decision = attachRoundFaults(decision, collectErr, false)
-		if internalReferenceFailure(collectErr) {
-			decision.Status, decision.Value = rpc.Unknown, nil
-			decision.Adjudication.Reason = rpc.ReasonInternalFailure
-		}
+	// Caller termination owns the receive cutoff even with an internal cause.
+	// Ordinary collection failures also leave partial tips unassessed, unless
+	// a missing parent requires a resource conclusion.
+	if callerCutoff || (collectErr != nil && internalErr == nil && (common.found || common.parentResource == nil || contextFailure)) {
+		outcome := adjudication.UnassessedOutcome(observations)
+		decision := attachReferenceParentFaults(outcome.Decision, common.parentFaults)
+		decision.Participants = participants
+		decision.Adjudication.Required = basis.Required()
+		decision = attachRoundFaults(decision, collectErr, callerCutoff)
 		reference := evidenceFromDecision(decision, tag)
-		read.RecordRound(e.rec, started, anchorMethodName, decision, collectErr, emissions, slotOutcome.Verdicts)
+		read.RecordRound(e.rec, started, anchorMethodName, decision, collectErr, emissions, outcome.Verdicts)
 		return strictHeadRound{reference: reference, emissions: emissions, collectErr: collectErr}, collectErr
 	}
 	outcome, resolveErr := referenceTipOutcome(common, observations, snap)
 	// If a tip cluster met the rule, HighestSupported would already have
 	// selected at least that tip. Without a common path this is a failure
 	// conclusion, not a second attempt to establish a reference from raw JSON.
-	decision = attachReferenceParentFaults(outcome.Decision, common.parentFaults)
-	if common.parentInternal != nil {
-		// Supplier contract corruption is internal even when a different source
-		// also caused collection to stop or the observed tips already adjudicate.
+	decision := attachReferenceParentFaults(outcome.Decision, common.parentFaults)
+	if internalErr != nil {
+		// Keep verified tip groups, but parent integrity failures take priority
+		// over internal collection faults and either prevents delivery.
 		decision.Status, decision.Value = rpc.Unknown, nil
 		decision.Adjudication.Reason = rpc.ReasonInternalFailure
-		resolveErr = common.parentInternal
-	} else if internalReferenceFailure(collectErr) {
-		// Keep verified initial-tip support and candidate groups as round evidence,
-		// but let the internal handoff fault fail the reference establishment.
-		decision.Status, decision.Value = rpc.Unknown, nil
-		decision.Adjudication.Reason = rpc.ReasonInternalFailure
-		resolveErr = collectErr
+		resolveErr = internalErr
 	} else if !errors.Is(resolveErr, rpc.ErrInvalidOutcome) && !errors.Is(resolveErr, rpc.ErrInvalidCanonicalResult) && !common.found && common.parentResource != nil {
 		decision.Status, decision.Value = rpc.Unknown, nil
 		decision.Adjudication.Reason = rpc.ReasonResourceLimit
 		resolveErr = common.parentResource
 	}
-	verdicts := outcome.Verdicts
 	decision.Participants = participants
 	if common.parentInternal == nil && common.parentResource == nil {
 		decision = attachRoundFaults(decision, collectErr, false)
 	}
 	reference := evidenceFromDecision(decision, tag)
-	read.RecordRound(e.rec, started, anchorMethodName, decision, resolveErr, emissions, verdicts)
+	read.RecordRound(e.rec, started, anchorMethodName, decision, resolveErr, emissions, outcome.Verdicts)
 	return strictHeadRound{reference: reference, emissions: emissions, collectErr: collectErr}, resolveErr
 }
 

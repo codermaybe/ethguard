@@ -70,7 +70,7 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 		// Its internal failure cannot be hidden by an otherwise sufficient
 		// path. Cleanup never calls consume.
 		fault := emission.Response.Err()
-		if errors.Is(fault, rpc.ErrInvalidOutcome) || errors.Is(fault, rpc.ErrInvalidCanonicalResult) || errors.Is(fault, rpc.ErrInvalidResponseState) {
+		if internalReferenceFailure(fault) {
 			if index < internalIndex {
 				internalIndex, r.err = index, fault
 			}
@@ -88,13 +88,10 @@ func (e *StrictHeadEstablishment) collectCommon(ctx context.Context, members []*
 				r.tips[emission.Src.ID()], r.objects[node.Hash] = node, node
 				emission.Response.Answer.Interpretation = rpc.Interpretation{State: rpc.InterpretationValidated}
 			}
+			fault = emission.Response.Err()
 		}
 		r.emissions[index] = emission
-		if errors.Is(fault, rpc.ErrInvalidOutcome) || errors.Is(fault, rpc.ErrInvalidCanonicalResult) || errors.Is(fault, rpc.ErrInvalidResponseState) {
-			emission.FinalizeHealth(fault)
-		} else {
-			emission.FinalizeHealth(emission.Response.Err())
-		}
+		emission.FinalizeHealth(fault)
 	}
 	required := snap.Required(len(members))
 	if snap.Mode == rpc.CorroborationForwarded {

@@ -7,6 +7,7 @@
 package rpctest
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -165,12 +166,27 @@ func (n *Node) Hang(method string, delay time.Duration) {
 	})
 }
 
-// Calls returns a snapshot of every request the node has received.
+func (c Call) clone() Call {
+	if c.Params != nil {
+		params := make([]json.RawMessage, len(c.Params))
+		for i, raw := range c.Params {
+			params[i] = bytes.Clone(raw)
+		}
+		c.Params = params
+	}
+	return c
+}
+
+// Calls returns a snapshot of every request the node has received. Each
+// snapshot owns its parameters and shares the original request contexts.
 func (n *Node) Calls() []Call {
 	n.mu.Lock()
-	defer n.mu.Unlock()
-	out := make([]Call, len(n.calls))
-	copy(out, n.calls)
+	calls := n.calls // Append-only; published entries are immutable.
+	n.mu.Unlock()
+	out := make([]Call, len(calls))
+	for i, call := range calls {
+		out[i] = call.clone()
+	}
 	return out
 }
 
@@ -189,10 +205,12 @@ func (n *Node) serve(w http.ResponseWriter, r *http.Request) {
 	n.mu.Lock()
 	n.calls = append(n.calls, call)
 	handler := n.handlers[req.Method]
+	n.mu.Unlock()
 	if handler == nil {
 		handler = n.defaultHandler()
+	} else {
+		call = call.clone()
 	}
-	n.mu.Unlock()
 
 	result, err := handler(call)
 
