@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/codermaybe/ethguard/internal/jsonsafe"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
@@ -86,28 +87,42 @@ func TestCorroborationSingleAdmittedResponseStaysSelected(t *testing.T) {
 }
 
 func TestStrictNilAndZeroSnapshots(t *testing.T) {
-	engine := strictJSONEngine()
-	items := processSlots([]rpc.Observation{corrObs("1"), corrObs("1"), corrObs("2")}, engine)
-	for _, tc := range []struct {
-		name     string
-		snapshot *Corroboration
-		status   rpc.Status
-		cause    error
+	canonical := NewCanonicalEngine(func(_ context.Context, _ rpc.Request, view jsonsafe.Value, _ rpc.AdmissionCaller) (CanonicalResult, error) {
+		return NewCanonicalResult(view.Raw(), nil)
+	}, RuleCompareObject)
+	observations := []rpc.Observation{corrObs("1"), corrObs("1"), corrObs("2")}
+	for _, route := range []struct {
+		name   string
+		engine ReadEngine
 	}{
-		{"standalone", nil, rpc.Unknown, rpc.ErrConflict},
-		{"majority", &Corroboration{}, rpc.Corroborated, nil},
-		{"higher-floor", &Corroboration{Floor: 3}, rpc.Unknown, rpc.ErrConflict},
+		{"checked", strictJSONEngine()},
+		{"canonical", canonical},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			evaluated, err := engine.Evaluate(tc.snapshot, items)
-			if !errors.Is(err, tc.cause) || evaluated.Status != tc.status {
-				t.Fatalf("evaluate = %+v, %v", evaluated, err)
-			}
-			out, err := Resolve(engine, tc.snapshot, false, items)
-			if !errors.Is(err, tc.cause) || out.Decision.Status != tc.status || len(out.Decision.Support) != 2 {
-				t.Fatalf("resolve = %+v, %v", out, err)
-			}
-		})
+		items := processSlots(observations, route.engine)
+		for _, tc := range []struct {
+			name     string
+			snapshot *Corroboration
+			required int
+			status   rpc.Status
+			cause    error
+		}{
+			{"standalone", nil, 1, rpc.Unknown, rpc.ErrConflict},
+			{"majority", &Corroboration{}, 2, rpc.Corroborated, nil},
+			{"higher-floor", &Corroboration{Floor: 3}, 3, rpc.Unknown, rpc.ErrConflict},
+		} {
+			t.Run(route.name+"/"+tc.name, func(t *testing.T) {
+				evaluated, evalErr := route.engine.Evaluate(tc.snapshot, items)
+				out, err := Resolve(route.engine, tc.snapshot, false, items)
+				if !errors.Is(evalErr, tc.cause) || !errors.Is(err, tc.cause) {
+					t.Fatalf("evaluate = %v, resolve = %v, want %v", evalErr, err, tc.cause)
+				}
+				for _, d := range []rpc.Decision{evaluated, out.Decision} {
+					if d.Status != tc.status || d.Adjudication.Required != tc.required || len(d.Support) != 2 || len(d.Reject) != 1 {
+						t.Fatalf("unexpected strict decision: %+v", d)
+					}
+				}
+			})
+		}
 	}
 }
 

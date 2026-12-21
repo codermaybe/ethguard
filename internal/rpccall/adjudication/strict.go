@@ -152,12 +152,6 @@ func ResolveCandidates(c Corroboration, obs []rpc.SourceSummary, candidates []rp
 	return completeOutcome(outcome, err, obs, nil)
 }
 
-// canonicalCore resolves clusters of already processed canonical values.
-func (f canonicalEngine) canonicalCore(c Corroboration, cobs []SlotObservation) (Outcome, error) {
-	ranked, skipped, err := rankCanonical(cobs, true)
-	return adjudicationCore(c, false, slotSources(cobs), ranked, skipped, err)
-}
-
 func evaluateStrict(c Corroboration, direct bool, obs []rpc.SourceSummary, ranked []cluster, clusterErr error) (rpc.Decision, error) {
 	if decision, err, handled := resourceAdjudication(c, direct, obs, ranked, clusterErr); handled {
 		return decision, err
@@ -187,14 +181,6 @@ func strictAgreement(basis int, ranked []cluster) (rpc.Decision, error) {
 		decision.Status = rpc.Corroborated
 	}
 	return decision, nil
-}
-
-// EvaluateCanonical is a pure support query over saved processing outcomes.
-// It neither invokes method code nor clones a body, commits a result, emits
-// evidence, or updates candidate ownership.
-func (f canonicalEngine) evaluateCanonical(c Corroboration, cobs []SlotObservation) (rpc.Decision, error) {
-	ranked, _, err := rankCanonical(cobs, false)
-	return evaluateStrict(c, false, slotSources(cobs), ranked, err)
 }
 
 func rankCanonical(cobs []SlotObservation, material bool) ([]cluster, []skippedAnswer, error) {

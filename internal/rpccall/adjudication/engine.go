@@ -132,17 +132,20 @@ func (e canonicalEngine) Intern(table *CandidateTable, source rpc.SourceSummary,
 	return paired.Value, nil
 }
 
+// Evaluate queries saved support without materializing a body or provenance.
 func (e canonicalEngine) Evaluate(snapshot *Corroboration, items []SlotObservation) (rpc.Decision, error) {
-	c, _ := executionRule(snapshot)
-	return e.evaluateCanonical(c, items)
+	c, direct := executionRule(snapshot)
+	ranked, _, err := rankCanonical(items, false)
+	return evaluateStrict(c, direct, slotSources(items), ranked, err)
 }
 
 func (e canonicalEngine) Judge(snapshot *Corroboration, pendingLocal bool, items []SlotObservation) (Outcome, error) {
-	c, _ := executionRule(snapshot)
+	c, direct := executionRule(snapshot)
 	if pendingLocal || c.Mode == rpc.CorroborationForwarded {
 		return resolveLocalCanonical(c, pendingLocal, items)
 	}
-	return e.canonicalCore(c, items)
+	ranked, skipped, err := rankCanonical(items, true)
+	return adjudicationCore(c, direct, slotSources(items), ranked, skipped, err)
 }
 
 func resolveLocalCanonical(c Corroboration, pending bool, cobs []SlotObservation) (Outcome, error) {
