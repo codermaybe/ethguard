@@ -115,6 +115,8 @@ func Parse(raw string) (Endpoint, error) {
 		return Endpoint{}, fmt.Errorf("endpoint must include a valid scheme and host")
 	}
 	target := u.String()
+	// Fragments are not sent in HTTP requests or WebSocket handshakes.
+	u.Fragment, u.RawFragment = "", ""
 	u.Host = strings.ToLower(u.Host)
 	if defaultPort(u.Scheme, u.Port()) {
 		u.Host = u.Hostname()

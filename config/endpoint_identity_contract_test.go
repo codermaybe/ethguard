@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/codermaybe/ethguard"
 	"github.com/codermaybe/ethguard/config"
 )
 
@@ -78,7 +79,7 @@ func TestEndpointIdentityPreservesEstablishedURLNormalization(t *testing.T) {
 		{"HTTPS://NODE.EXAMPLE:443/", "https://node.example"},
 		{"WS://NODE.EXAMPLE:80/rpc", "ws://node.example/rpc"},
 		{"WSS://NODE.EXAMPLE:443/rpc", "wss://node.example/rpc"},
-		{"https://NODE.EXAMPLE:8443/a/b?token=AbC#node", "https://node.example:8443/a/b?token=AbC#node"},
+		{"https://NODE.EXAMPLE:8443/a/b?token=AbC#node", "https://node.example:8443/a/b?token=AbC"},
 		{"http://[::1]:80/", "http://[::1]"},
 		{"http://[::1]:8545/rpc", "http://[::1]:8545/rpc"},
 	} {
@@ -102,6 +103,35 @@ func TestEndpointIdentityPreservesEstablishedURLNormalization(t *testing.T) {
 		if cfg, err := config.FromEndpoints(pair[0], pair[1]); err != nil || len(cfg.Upstreams) != 2 {
 			t.Fatalf("distinct URL endpoints=%v config=%+v err=%v", pair, cfg, err)
 		}
+	}
+}
+
+func TestNetworkFragmentsCannotCreateVotingMembers(t *testing.T) {
+	for _, scheme := range []string{"http", "https", "ws", "wss"} {
+		t.Run(scheme, func(t *testing.T) {
+			base := scheme + "://node.example/rpc?key=AbC"
+			first, second := base+"#one", base+"#two"
+			const duplicate = "same member as upstreams[0]"
+			if _, err := config.FromEndpoints(first, second); err == nil || !strings.Contains(err.Error(), duplicate) {
+				t.Fatalf("FromEndpoints duplicate: %v", err)
+			}
+			if _, err := config.ParseYAML(endpointYAML(first, second)); err == nil || !strings.Contains(err.Error(), duplicate) {
+				t.Fatalf("YAML duplicate: %v", err)
+			}
+			for _, cfg := range []ethguard.Config{
+				{Endpoints: []string{first, second}},
+				{Upstreams: []config.Upstream{{ID: "a", Endpoint: first}, {ID: "b", Endpoint: second}}},
+			} {
+				client, err := ethguard.Open(cfg)
+				if client != nil {
+					client.Close()
+					t.Fatal("Open admitted duplicate voting members")
+				}
+				if err == nil || !strings.Contains(err.Error(), duplicate) {
+					t.Fatalf("Open duplicate: %v", err)
+				}
+			}
+		})
 	}
 }
 

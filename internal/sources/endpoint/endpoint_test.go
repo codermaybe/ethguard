@@ -16,6 +16,8 @@ func TestParsedEndpointSeparatesDialTargetAndIdentity(t *testing.T) {
 	}{
 		{" HTTPS://NODE.EXAMPLE:443/ ", "https://NODE.EXAMPLE:443/", "https://node.example", "native-http", endpoint.Network},
 		{"WSS://NODE.EXAMPLE:443/rpc?key=A", "wss://NODE.EXAMPLE:443/rpc?key=A", "wss://node.example/rpc?key=A", "wss", endpoint.Network},
+		{"https://node.example/a%23b?key=%23#one%2Ftwo", "https://node.example/a%23b?key=%23#one%2Ftwo", "https://node.example/a%23b?key=%23", "native-http", endpoint.Network},
+		{"ws://node.example/rpc#node", "ws://node.example/rpc#node", "ws://node.example/rpc", "wss", endpoint.Network},
 		{`\\.\pipe\Geth.IPC`, `\\.\pipe\Geth.IPC`, `ipc://\\.\pipe\geth.ipc`, "ipc", endpoint.NamedPipe},
 		{`ipc:////./pipe/Geth.IPC`, `\\.\pipe\Geth.IPC`, `ipc://\\.\pipe\geth.ipc`, "ipc", endpoint.NamedPipe},
 	} {

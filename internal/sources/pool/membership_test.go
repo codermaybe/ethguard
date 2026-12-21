@@ -50,6 +50,7 @@ func TestNewWithMembersDeduplicatesEndpointsAndRejectsNameCollisions(t *testing.
 	p, err := NewWithMembers(0, []Member{
 		{Name: "a", URL: "https://a.example"},
 		{Name: "other", URL: "https://a.example/"},
+		{Name: "fragment", URL: "https://a.example#alias"},
 	})
 	if err != nil {
 		t.Fatalf("NewWithMembers duplicate endpoint: %v", err)
