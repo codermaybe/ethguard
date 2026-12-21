@@ -672,7 +672,8 @@ func BenchmarkReceiptCanonicalAggregate(b *testing.B) {
 		b.Run("canonical", func(b *testing.B) {
 			plan := receiptRouteCompiledPlan(b)
 			p := receiptRouteBenchPool(b, members)
-			agg, plan := receiptRouteBenchAggregator(b, p, plan, rpc.CorroborationMajority, 2)
+			// Measure all three responses; a two-vote majority could stop early.
+			agg, plan := receiptRouteBenchAggregator(b, p, plan, rpc.CorroborationMajority, 3)
 			warm, err := agg.ExecutePlan(context.Background(), req, plan, false, receiveLimitsForTests())
 			if err != nil || warm.Status != rpc.Corroborated || len(warm.Support) != 3 {
 				b.Fatalf("warm-up = %v, %v", warm.Status, err)

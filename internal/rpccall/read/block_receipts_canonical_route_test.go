@@ -453,7 +453,8 @@ func BenchmarkBlockReceiptsCanonicalAggregate(b *testing.B) {
 					plan := blockReceiptsRoutePlan(b)
 
 					p := receiptRouteBenchPool(b, members)
-					shared, err := adjudication.NewCorroboration(rpc.CorroborationMajority, 2)
+					// Measure all three responses; a two-vote majority could stop early.
+					shared, err := adjudication.NewCorroboration(rpc.CorroborationMajority, 3)
 					if err != nil {
 						b.Fatal(err)
 					}
