@@ -126,6 +126,13 @@ func (c *Capture) Record(stage, method string, source rpc.SourceRef, value []byt
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	// At the record limit only counters move; no empty records.
+	if len(c.evidence.Fields)+len(c.evidence.Raw) >= maxRecords {
+		c.evidence.Dropped++
+		c.evidence.Truncated = true
+		return
+	}
+
 	source, sourceBytes, sourceTrunc := metadataRef(source)
 	errText, errBytes, errTrunc := metadataText(errText)
 	stageText, stageBytes, stageTrunc := metadataText(stage)
@@ -135,13 +142,6 @@ func (c *Capture) Record(stage, method string, source rpc.SourceRef, value []byt
 	// refuse the whole entry when even the metadata cannot fit.
 	metaBytes := sourceBytes + errBytes + stageBytes + methodBytes
 	if metaBytes > c.evidence.Limit-c.evidence.Bytes {
-		c.evidence.Dropped++
-		c.evidence.Truncated = true
-		return
-	}
-
-	// At the record limit only counters move; no empty records.
-	if len(c.evidence.Fields)+len(c.evidence.Raw) >= maxRecords {
 		c.evidence.Dropped++
 		c.evidence.Truncated = true
 		return
