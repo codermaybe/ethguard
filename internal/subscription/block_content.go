@@ -15,6 +15,34 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
+// decodeBlockTransactions owns the decode slot only while proving content.
+// Block admission loads uncles synchronously and stops on the first error, so
+// only a successful fetch needs a new slot before handing back its raw bytes.
+func (s *contentSubscription[E]) decodeBlockTransactions(ctx context.Context, head *protocol.Header, raw json.RawMessage, call rpc.AdmissionCaller) (protocol.Transactions, error) {
+	release, err := s.hooks.acquireDecode(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
+	return verifyBlockTransactions(ctx, head, raw, func(ctx context.Context, method string, args []any) (json.RawMessage, error) {
+		release()
+		release = nil
+		answer, err := call(ctx, method, args)
+		if err != nil {
+			return nil, err
+		}
+		release, err = s.hooks.acquireDecode(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return answer, nil
+	})
+}
+
 // verifyBlockTransactions uses the existing full-block admission, including the
 // transaction root and original declarations. The head is already selected by
 // the Head stream; a supplier only proves content beneath that fixed hash.

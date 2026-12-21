@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
@@ -109,15 +111,8 @@ func TestContentBlockAdmissionContract(t *testing.T) {
 
 func TestContentBlockUsesOnlySuppliedSourceForUncles(t *testing.T) {
 	uncle := makeLogsBlock(t, nil, 7, 1).head
-	f := makeLogsBlock(t, nil, 9, 1)
-	head := f.head
-	head.UncleHash = types.CalcUncleHash([]*types.Header{uncle})
-	var fields map[string]any
-	if err := json.Unmarshal(f.block, &fields); err != nil {
-		t.Fatal(err)
-	}
-	fields["hash"], fields["sha3Uncles"], fields["uncles"] = head.Hash().Hex(), head.UncleHash.Hex(), []string{uncle.Hash().Hex()}
-	raw := logsJSON(t, fields)
+	f := newLogsBlockPayloadTemplate(t, 1, false).block(t, nil, 9, uncle)
+	head, raw := f.head, f.block
 	calls := 0
 	call := func(_ context.Context, method string, params []any) (json.RawMessage, error) {
 		calls++
@@ -132,5 +127,156 @@ func TestContentBlockUsesOnlySuppliedSourceForUncles(t *testing.T) {
 	}
 	if _, err := verifyBlockTransactions(t.Context(), protocoloracle.Header(t, head), raw, nil); !errors.Is(err, rpc.ErrMalformedResponse) || !strings.Contains(err.Error(), "uncle loader unavailable") {
 		t.Fatalf("uncle proof accepted without the supplied source: %v", err)
+	}
+}
+
+func TestContentBlockSupplierDecodePermit(t *testing.T) {
+	payload := newLogsBlockPayloadTemplate(t, 1, false, 1)
+	uncles := []*types.Header{makeLogsBlock(t, nil, 7, 1).head, makeLogsBlock(t, nil, 8, 2).head}
+	fetchErr := errors.New("uncle fetch failed")
+	type testCase struct {
+		name   string
+		count  int
+		err    error
+		reason ContentReason
+	}
+	run := func(t *testing.T, consumer string, tc testCase) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		block := payload.block(t, nil, 9, uncles[:tc.count]...)
+		header := protocoloracle.Header(t, block.head)
+		source, _ := newHeadSource("a")
+		epochs, err := NewEpochGate([]string{source.ID()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		epoch, err := epochs.Open(source.ID())
+		if err != nil {
+			t.Fatal(err)
+		}
+		supplier := ObjectSupplier{Epoch: epoch, Acquisition: ByHash, RequestID: 1}
+		head := &HeadSubscription{epochs: epochs}
+		budget := NewMemoryBudget(0)
+		slot := make(chan int, 1)
+		attempts, calls := 0, 0
+		fetching := false
+		hooks := RuntimeHooks{
+			FetchGate: func(context.Context) (func(), error) {
+				if len(slot) != 0 {
+					t.Fatal("waiting for fetch admission with the only decode slot")
+				}
+				fetching = true
+				return func() { fetching = false }, nil
+			},
+			DecodeGate: func(ctx context.Context) (func(), error) {
+				if fetching {
+					t.Fatal("decoding while holding fetch admission")
+				}
+				attempts++
+				if attempts == 2 && tc.err == rpc.ErrMemoryBudget {
+					return nil, rpc.ErrMemoryBudget
+				}
+				id := attempts
+				select {
+				case slot <- id:
+					return func() {
+						if len(slot) == 0 || <-slot != id {
+							t.Fatal("released an unowned decode slot")
+						}
+					}, nil
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			},
+		}
+		lookup := logsFixtureLookup(t, block)
+		src := &headLookupSource{source, func(ctx context.Context, method string, args ...any) (json.RawMessage, error) {
+			if !fetching || len(slot) != 0 || budget.Used() == 0 {
+				t.Fatalf("wrong gate or workspace ownership during %s", method)
+			}
+			if method != "eth_getUncleByBlockHashAndIndex" {
+				if method == "eth_getBlockReceipts" && (tc.err != nil || consumer != "logs" || attempts != tc.count+1) {
+					t.Fatal("fetched receipts before finishing block proof")
+				}
+				return lookup(ctx, method, args...)
+			}
+			if calls >= tc.count || len(args) != 2 || args[0] != block.head.Hash().Hex() || args[1] != fmt.Sprintf("0x%x", calls) {
+				t.Fatalf("unexpected uncle lookup: %v", args)
+			}
+			calls++
+			switch tc.err {
+			case fetchErr:
+				return nil, fetchErr
+			case context.Canceled:
+				// Another decoder wins the slot during the network call.
+				// Cancel only once this supplier is blocked reacquiring it.
+				slot <- 0
+				go func() { synctest.Wait(); cancel() }()
+			case rpc.ErrMemoryBudget:
+				return json.RawMessage(`null`), nil // Must not decode before readmission.
+			}
+			return testHeader(uncles[calls-1]), nil
+		}}
+		var reason ContentReason
+		if consumer == "logs" {
+			s := &LogsSubscription{policy: testLogsPolicy(), contentSubscription: &contentSubscription[LogsEvent]{
+				head: head, budget: budget, hooks: hooks, life: ctx,
+			}}
+			got := s.fetchSupplier(ctx, src, header, supplier)
+			err, reason = got.err, got.reason
+			if err == nil {
+				if got.supplier != supplier || len(got.logs) != 1 || string(got.logs[0].TransactionHash) != block.txs[0].Hash().Hex() || got.release == nil {
+					t.Fatalf("incomplete log proof: %+v", got)
+				}
+				got.release()
+			} else if got.logs != nil || got.release != nil {
+				t.Fatal("failed proof returned logs or ownership")
+			}
+		} else {
+			s := &ReceiptsSubscription{policy: testReceiptsPolicy(), contentSubscription: &contentSubscription[ReceiptsEvent]{
+				head: head, budget: budget, hooks: hooks, life: ctx,
+			}}
+			got := s.fetchTransactionSupplier(ctx, src, header, supplier)
+			err, reason = got.err, got.reason
+			if err == nil {
+				if got.supplier != supplier || len(got.txs) != 1 || got.txs[0].Hash().Hex() != block.txs[0].Hash().Hex() || got.hold == nil {
+					t.Fatalf("incomplete transaction proof: %+v", got)
+				}
+				got.hold.drop()
+			} else if got.txs != nil || got.hold != nil {
+				t.Fatal("failed proof returned transactions or ownership")
+			}
+		}
+		if !errors.Is(err, tc.err) || reason != tc.reason || calls != tc.count {
+			t.Fatalf("err=%v reason=%v uncle calls=%d", err, reason, calls)
+		}
+		if err == nil {
+			want := 1 + tc.count
+			if consumer == "logs" {
+				want++ // Receipt proof.
+			}
+			if attempts != want {
+				t.Fatalf("decode admissions=%d, want %d", attempts, want)
+			}
+		}
+		if tc.err == context.Canceled && (len(slot) != 1 || <-slot != 0) {
+			t.Fatal("canceled supplier released another decoder's slot")
+		}
+		if fetching || len(slot) != 0 || budget.Used() != 0 {
+			t.Fatalf("leaked resources: fetching=%v decoding=%d bytes=%d", fetching, len(slot), budget.Used())
+		}
+	}
+	for _, consumer := range []string{"logs", "receipts"} {
+		for _, tc := range []testCase{
+			{"no uncles", 0, nil, ContentVerified},
+			{"two uncles", 2, nil, ContentVerified},
+			{"fetch failure", 1, fetchErr, ContentInvalid},
+			{"reacquire refused", 1, rpc.ErrMemoryBudget, ContentRequestFailure},
+			{"reacquire canceled", 1, context.Canceled, ContentRequestCanceled},
+		} {
+			t.Run(consumer+"/"+tc.name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) { run(t, consumer, tc) })
+			})
+		}
 	}
 }

@@ -104,7 +104,7 @@ func newLogsBlockPayloadTemplate(t testing.TB, salt byte, payload bool, counts .
 	return template
 }
 
-func (p *logsBlockPayloadTemplate) block(t testing.TB, parent *types.Header, number uint64) logsBlockFixture {
+func (p *logsBlockPayloadTemplate) block(t testing.TB, parent *types.Header, number uint64, uncles ...*types.Header) logsBlockFixture {
 	t.Helper()
 	// NewTx deep-copies data, addresses and signature integers; callers may mutate
 	// a fixture without changing the template or any other block.
@@ -115,6 +115,13 @@ func (p *logsBlockPayloadTemplate) block(t testing.TB, parent *types.Header, num
 	h := &types.Header{UncleHash: types.EmptyUncleHash, Number: new(big.Int).SetUint64(number), Difficulty: big.NewInt(1), Time: 123 + number, GasLimit: 30000000, GasUsed: uint64(len(txs)) * 21000, Extra: []byte{p.salt}, TxHash: p.txHash, ReceiptHash: p.receiptHash, Bloom: p.bloom}
 	if parent != nil {
 		h.ParentHash = parent.Hash()
+	}
+	uncleHashes := make([]string, len(uncles))
+	if len(uncles) > 0 {
+		h.UncleHash = types.CalcUncleHash(uncles)
+		for i, uncle := range uncles {
+			uncleHashes[i] = uncle.Hash().Hex()
+		}
 	}
 	blockHash := h.Hash().Hex()
 	blockNumber := hexutil.EncodeUint64(number)
@@ -144,7 +151,7 @@ func (p *logsBlockPayloadTemplate) block(t testing.TB, parent *types.Header, num
 	if err := json.Unmarshal(testHeader(h), &block); err != nil {
 		t.Fatal(err)
 	}
-	block["transactions"], block["uncles"], block["size"] = transactions, []string{}, "0x321"
+	block["transactions"], block["uncles"], block["size"] = transactions, uncleHashes, "0x321"
 	return logsBlockFixture{head: h, txs: txs, block: logsJSON(t, block), receipts: rows}
 }
 

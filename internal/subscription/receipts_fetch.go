@@ -167,13 +167,7 @@ func (s *ReceiptsSubscription) fetchTransactionSupplier(ctx context.Context, sou
 		return
 	}
 	out.reason = ContentInvalid
-	decodeRelease, err := s.hooks.acquireDecode(ctx)
-	if err != nil {
-		out.err = err
-		return
-	}
-	out.txs, out.err = verifyBlockTransactions(ctx, head, raw, call)
-	decodeRelease()
+	out.txs, out.err = s.decodeBlockTransactions(ctx, head, raw, call)
 	if out.err != nil {
 		return
 	}

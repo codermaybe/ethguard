@@ -163,13 +163,7 @@ func (s *LogsSubscription) fetchSupplier(ctx context.Context, source Source, hea
 		return
 	}
 	out.reason = ContentInvalid
-	decodeRelease, err := s.hooks.acquireDecode(ctx)
-	if err != nil {
-		out.err = err
-		return
-	}
-	txs, err := verifyBlockTransactions(ctx, head, raw, call)
-	decodeRelease()
+	txs, err := s.decodeBlockTransactions(ctx, head, raw, call)
 	if err != nil {
 		out.err = err
 		return
@@ -181,7 +175,7 @@ func (s *LogsSubscription) fetchSupplier(ctx context.Context, source Source, hea
 		return
 	}
 	out.reason = ContentInvalid
-	decodeRelease, err = s.hooks.acquireDecode(ctx)
+	decodeRelease, err := s.hooks.acquireDecode(ctx)
 	if err != nil {
 		out.err = err
 		return
