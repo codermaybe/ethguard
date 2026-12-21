@@ -1,8 +1,6 @@
 # Local scratch documents, stage plans, audit notes and logs.
 /docs/tmp/*
-# Explicitly tracked protocol-isolation and package-optimization plans; other scratch stays ignored.
-!/docs/tmp/core-protocol-isolation.md
-!/docs/tmp/package-optimization-order-draft.md
+
 # local build artifacts (go build -o <name> dropped in the repo root)
 /soak
 /nativesmoke
@@ -17,3 +15,6 @@
 # GoReleaser output and archived release-candidate evidence.
 /dist/
 /release-evidence/
+
+# Local Agent Guide, ignore intentionally
+AGENTS.md

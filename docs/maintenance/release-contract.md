@@ -45,7 +45,9 @@
 
 `release-candidate-<run_id>-<attempt>` 保留 14 天，包含带权限的 `payload.tar`、manifest、API 报告、notes、检查日志及校验和。manifest 绑定版本、提交、前版、run 和 payload 摘要。失败也可能上传部分诊断；有 artifact 不代表候选合格。
 
-**只有 publish 能写远端。** 它下载同一轮候选，复核 SHA、版本、run、证据及 payload，不重新编译。创建 annotated tag 与草稿后，上传并回下载核对 **18 个二进制和 `checksums.sha256`**，再公开 Release，核对 tag、草稿和预发布标志。预发布不设为 Latest。API 报告和[入口覆盖](method-transport-coverage.md)供兼容性审阅，签名齐全不证明业务语义、平台或 provider 全覆盖。
+**只有 publish 能写远端。** 它下载同一轮候选，复核 SHA、版本、run、证据及 payload，不重新编译。创建 annotated tag 与草稿后，上传并回下载核对 **18 个二进制和 `checksums.sha256`**。所有版本（包括 `-beta.N`）统一公开为普通 GitHub Release 并标为 Latest，再核对 Latest 的 tag、非草稿和非预发布状态。Latest 不代表 API 稳定；升级前请审阅 API 报告和[入口覆盖](method-transport-coverage.md)。
+
+**Go 模块索引独立于 GitHub Latest。** 发布后工作流按确切 tag 请求 Go 公共代理，[pkg.go.dev](https://pkg.go.dev/about#adding-a-package) 异步收录。请求失败只告警，可用 `GOPROXY=https://proxy.golang.org go list -m github.com/codermaybe/ethguard@v0.0.1-beta.6` 重试（替换为实际 tag）。`-beta.N` 在 Go 中仍是预发布版本；[Go 的 `@latest`](https://go.dev/ref/mod#version-queries) 优先选择无预发布后缀的版本，没有时才选择最高预发布版本。
 
 ## 失败时先查远端状态
 

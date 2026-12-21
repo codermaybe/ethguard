@@ -173,7 +173,7 @@ func TestContentBlockSupplierDecodePermit(t *testing.T) {
 					t.Fatal("decoding while holding fetch admission")
 				}
 				attempts++
-				if attempts == 2 && tc.err == rpc.ErrMemoryBudget {
+				if attempts == 2 && errors.Is(tc.err, rpc.ErrMemoryBudget) {
 					return nil, rpc.ErrMemoryBudget
 				}
 				id := attempts
@@ -204,15 +204,15 @@ func TestContentBlockSupplierDecodePermit(t *testing.T) {
 				t.Fatalf("unexpected uncle lookup: %v", args)
 			}
 			calls++
-			switch tc.err {
-			case fetchErr:
+			switch {
+			case errors.Is(tc.err, fetchErr):
 				return nil, fetchErr
-			case context.Canceled:
+			case errors.Is(tc.err, context.Canceled):
 				// Another decoder wins the slot during the network call.
 				// Cancel only once this supplier is blocked reacquiring it.
 				slot <- 0
 				go func() { synctest.Wait(); cancel() }()
-			case rpc.ErrMemoryBudget:
+			case errors.Is(tc.err, rpc.ErrMemoryBudget):
 				return json.RawMessage(`null`), nil // Must not decode before readmission.
 			}
 			return testHeader(uncles[calls-1]), nil
@@ -259,7 +259,7 @@ func TestContentBlockSupplierDecodePermit(t *testing.T) {
 				t.Fatalf("decode admissions=%d, want %d", attempts, want)
 			}
 		}
-		if tc.err == context.Canceled && (len(slot) != 1 || <-slot != 0) {
+		if errors.Is(tc.err, context.Canceled) && (len(slot) != 1 || <-slot != 0) {
 			t.Fatal("canceled supplier released another decoder's slot")
 		}
 		if fetching || len(slot) != 0 || budget.Used() != 0 {
