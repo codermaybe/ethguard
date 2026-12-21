@@ -6,7 +6,7 @@ repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd -- "${repo_root}"
 
 usage() {
-    echo "usage: bash scripts/ci_check.sh [release-config|quality|coverage|verification|build|linktime|lint|govulncheck|release]" >&2
+    echo "usage: bash scripts/ci_check.sh [release-config|release-assets|quality|coverage|verification|build|linktime|lint|govulncheck|race|release]" >&2
 }
 
 if [[ "$#" -gt 1 ]]; then
@@ -15,7 +15,7 @@ if [[ "$#" -gt 1 ]]; then
 fi
 stage="${1:-all}"
 case "${stage}" in
-    all|release-config|quality|coverage|verification|build|linktime|lint|govulncheck|release) ;;
+    all|release-config|release-assets|quality|coverage|verification|build|linktime|lint|govulncheck|race|release) ;;
     *)
         usage
         echo "ci_check: unknown stage: ${stage}" >&2
@@ -79,6 +79,11 @@ run_release_config() {
     go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 }
 
+run_release_assets() {
+    echo '==> building and smoke checking the release snapshot'
+    bash ./scripts/release_build.sh
+}
+
 run_quality() {
     local python311
     python311="$(go run ./internal/protocol/gen --print-python)"
@@ -130,6 +135,9 @@ run_quality() {
     "${python311}" -m unittest discover -s internal/protocol/gen -p 'test_*.py'
     printf '==> running static analysis\n'
     go vet ./...
+    printf '==> checking the Windows package graph (cross-platform build and vet)\n'
+    GOOS=windows GOARCH=amd64 go build ./...
+    GOOS=windows GOARCH=amd64 go vet ./...
     printf '==> compiling the opt-in anvil tests without starting a chain\n'
     go test -tags anvil -run '^$' ./...
 }
@@ -209,6 +217,7 @@ case "${stage}" in
     all)
         run_release_config
         run_quality
+        run_release_assets
         run_coverage
         run_race_suite
         run_verification
@@ -218,6 +227,7 @@ case "${stage}" in
         run_govulncheck
         ;;
     release-config) run_release_config ;;
+    release-assets) run_release_assets ;;
     quality) run_quality ;;
     coverage) run_coverage ;;
     verification) run_verification ;;
@@ -225,5 +235,6 @@ case "${stage}" in
     linktime) run_linktime ;;
     lint) run_lint ;;
     govulncheck) run_govulncheck ;;
+    race) run_race_suite ;;
     release) run_release ;;
 esac

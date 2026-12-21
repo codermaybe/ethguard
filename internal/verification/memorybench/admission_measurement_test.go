@@ -472,19 +472,3 @@ func TestAdmissionMemory(t *testing.T) {
 	}
 	t.Logf("ADMISSION_MEASUREMENT %s", encoded)
 }
-
-// Geth's JSON includes null for optional header members whose official schema
-// permits absence but not null. Fixture setup supplies the strict wire shape.
-func admissionHeader(t testing.TB, raw json.RawMessage) json.RawMessage {
-	t.Helper()
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil {
-		t.Fatal(err)
-	}
-	for key, value := range fields {
-		if string(value) == "null" {
-			delete(fields, key)
-		}
-	}
-	return mcJSON(t, fields)
-}

@@ -256,6 +256,22 @@ func mcFields(t testing.TB, value any) map[string]json.RawMessage {
 	return fields
 }
 
+// Geth's JSON includes null for optional header members whose official schema
+// permits absence but not null. Fixture setup supplies the strict wire shape.
+func admissionHeader(t testing.TB, raw json.RawMessage) json.RawMessage {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range fields {
+		if string(value) == "null" {
+			delete(fields, key)
+		}
+	}
+	return mcJSON(t, fields)
+}
+
 type mcFixtures struct {
 	Config                               mcServerConfig
 	BlockHash, TxHash                    ethapi.Hash
